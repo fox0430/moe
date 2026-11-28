@@ -421,4 +421,4 @@ proc clikeNextToken*(
   g.pos = pos
 
 proc cNextToken*(g: var GeneralTokenizer) =
-  clikeNextToken(g, cKeywords, {hasPreprocessor})
+  clikeNextToken(g, cKeywords, {hasPreprocessor}, ["false", "true"])

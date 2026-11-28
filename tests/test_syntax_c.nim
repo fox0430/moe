@@ -1173,3 +1173,18 @@ suite "syntax_c - carried over states":
     g.cNextToken()
     check g.kind == gtIdentifier
     check g.length == 1
+
+suite "syntax_c - boolean literals":
+  test "true is boolean":
+    var g: GeneralTokenizer
+    g.initGeneralTokenizer("true")
+    g.cNextToken()
+    check g.kind == gtBoolean
+    check g.length == 4
+
+  test "false is boolean":
+    var g: GeneralTokenizer
+    g.initGeneralTokenizer("false")
+    g.cNextToken()
+    check g.kind == gtBoolean
+    check g.length == 5

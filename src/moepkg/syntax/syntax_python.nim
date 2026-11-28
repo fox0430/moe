@@ -34,7 +34,7 @@
 import flags, tokenizer, lexer
 
 const pythonKeywords* = [
-  "False", "None", "True", "and", "as", "assert", "async", "await", "break", "class",
+  "None", "and", "as", "assert", "async", "await", "break", "class",
   "continue", "def", "del", "elif", "else", "except", "finally", "for", "from",
   "global", "if", "import", "in", "is", "lambda", "nonlocal", "not", "or", "pass",
   "raise", "return", "try", "while", "with", "yield",
@@ -143,7 +143,9 @@ proc pythonNextToken*(g: var GeneralTokenizer) =
       while g.buf[pos] in symChars:
         add(id, g.buf[pos])
         inc(pos)
-      if isKeyword(pythonKeywords, id) >= 0:
+      if id == "False" or id == "True":
+        g.kind = gtBoolean
+      elif isKeyword(pythonKeywords, id) >= 0:
         g.kind = gtKeyword
       else:
         g.kind = gtIdentifier
