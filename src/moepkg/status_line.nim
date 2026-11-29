@@ -146,6 +146,17 @@ type
       ## A flag by Vim's file name: kept while the name is cut, then the flags
       ## lose their start as Vim's do
     srName ## Vim's file name: loses its start, `<` marking the cut
+    srBufferName
+      ## A buffer's name in place of a path, such as a terminal's: as `srName`,
+      ## but no path component to keep, so extras go before it is cut
+
+  StatusBuffers* = object
+    ## The two buffers a window's status line reads. They differ where the
+    ## window draws a copy, as Terminal-Normal draws its session's.
+    view*: TextBuffer ## What the window draws: its lines and the cursor's line
+    shown*: TextBuffer
+      ## What the window stands for: its name, path, marks, file type and git
+      ## state
 
   StatusItem = object ## One part of a status line left of the ruler.
     text: string
@@ -184,7 +195,8 @@ proc buildFileDisplay(
 ): seq[StatusItem] =
   ## The file display parts as config settings choose them: the file name,
   ## directory, and changed mark. Special modes (non-file-edit modes) show
-  ## none, since the mode label stands for them.
+  ## none, since the mode label stands for them. A buffer with a display name
+  ## shows that instead, as in the tab line.
 
   # Filer mode: show directory path
   if mode == EditorMode.Filer:
@@ -193,6 +205,16 @@ proc buildFileDisplay(
       if dirExists(textBuffer.filePath.get()) and not path.endsWith(DirSep):
         return @[part(" " & path & DirSep, srName)]
       return @[part(" " & path, srName)]
+    return
+
+  # As in the tab line, no changed mark: such a buffer is no file to save.
+  if textBuffer.displayName.isSome:
+    if mode == EditorMode.Terminal or mode.isFileEditMode:
+      if owesPreservedWork:
+        result.add part(" " & PreservedWorkMark, srMark)
+      result.add part(
+        " " & sanitizeForDisplay(textBuffer.displayName.get), srBufferName
+      )
     return
 
   # For other special modes, the mode label is already shown separately
@@ -295,13 +317,14 @@ proc windowModeText(
 
 proc parseSetupText(
     gc: GitCacheState,
-    textBuffer: TextBuffer,
+    buffers: StatusBuffers,
     cursor: BufferPosition,
     modeText, setupText: string,
     widest = false,
 ): string =
   ## Parse setupText format string and replace placeholders with the values of
-  ## the window showing `textBuffer`. `widest` puts what changes without the
+  ## the window showing `buffers`: lines and columns of its view, the rest of
+  ## the buffer it shows. `widest` puts what changes without the
   ## buffer changing at its widest, for the ruler's field: the last line, the
   ## widest mode, and columns and git counts up to `WidestNumber`.
   ## Supported placeholders:
@@ -320,7 +343,9 @@ proc parseSetupText(
   ##   {gitBranch}     - Git branch name
   ##   {gitChanges}    - Git changes (+N ~N -N)
   let
-    totalLines = textBuffer.len
+    view = buffers.view
+    shown = buffers.shown
+    totalLines = view.len
     # The last line also has the widest percentage
     currentLine =
       if widest:
@@ -335,8 +360,8 @@ proc parseSetupText(
     totalCols =
       if widest:
         WidestNumber
-      elif textBuffer.len > 0 and cursor.line < textBuffer.len:
-        textBuffer.getLineLen(cursor.line)
+      elif view.len > 0 and cursor.line < view.len:
+        view.getLineLen(cursor.line)
       else:
         0
     percentage =
@@ -345,13 +370,13 @@ proc parseSetupText(
       else:
         0
     fileType =
-      if textBuffer.language != SourceLanguage.langNone:
-        sourceLanguageToStr[textBuffer.language]
+      if shown.language != SourceLanguage.langNone:
+        sourceLanguageToStr[shown.language]
       else:
         ""
-    encoding = encodingToString(textBuffer.encoding)
+    encoding = encodingToString(shown.encoding)
     modeStr = if widest: WidestModeText else: modeText
-    rawPath = textBuffer.filePath.get("")
+    rawPath = shown.filePath.get("")
     filePath = shownPath(rawPath)
     filename = shownName(rawPath)
     directory = shownDirectory(rawPath)
@@ -359,13 +384,13 @@ proc parseSetupText(
   # Get git info (uses cached values to avoid per-frame subprocess spawns)
   var gitBranch = ""
   var gitChanges = ""
-  if textBuffer.filePath.isSome:
-    gitBranch = sanitizeForDisplay(gc.gitBranchName(textBuffer))
+  if shown.filePath.isSome:
+    gitBranch = sanitizeForDisplay(gc.gitBranchName(shown))
     let counts =
       if widest:
         (added: WidestNumber, modified: WidestNumber, deleted: WidestNumber)
       else:
-        gc.gitDiffCounts(textBuffer)
+        gc.gitDiffCounts(shown)
     gitChanges = "+" & $counts.added & " ~" & $counts.modified & " -" & $counts.deleted
 
   result = setupText
@@ -374,7 +399,7 @@ proc parseSetupText(
   result = result.replace("{columnNumber}", $currentCol)
   result = result.replace("{totalColumns}", $totalCols)
   result = result.replace("{encoding}", encoding)
-  result = result.replace("{lineEnding}", lineEndingLabel(textBuffer))
+  result = result.replace("{lineEnding}", lineEndingLabel(shown))
   result = result.replace("{fileType}", fileType)
   result = result.replace("{percentage}", $percentage & "%")
   result = result.replace("{mode}", modeStr)
@@ -387,21 +412,21 @@ proc parseSetupText(
 
 proc buildRuler(
     gc: GitCacheState,
-    textBuffer: TextBuffer,
+    buffers: StatusBuffers,
     cursor: BufferPosition,
     modeText: string,
     mode: EditorMode,
     config: StatusLineConfig,
 ): Ruler =
-  ## The ruler of the window showing `textBuffer` in `mode`, in the setupText
+  ## The ruler of the window showing `buffers` in `mode`, in the setupText
   ## format as Vim's 'rulerformat'. Not padded: the layout spaces it.
   if mode == EditorMode.FileTree:
     return
   let format = config.effectiveSetupText
   Ruler(
-    text: parseSetupText(gc, textBuffer, cursor, modeText, format).strip(),
+    text: parseSetupText(gc, buffers, cursor, modeText, format).strip(),
     fieldWidth: charDisplayWidth(
-      parseSetupText(gc, textBuffer, cursor, modeText, format, widest = true).strip()
+      parseSetupText(gc, buffers, cursor, modeText, format, widest = true).strip()
     ),
   )
 
@@ -455,8 +480,8 @@ proc layoutStatusLine(
   ## a ruler: the ruler's field stays right of the middle and its text, flush
   ## right in it, loses its end, and the name gets the columns left of the field, losing its
   ## start. Labels keep their columns, extras go before the name loses its
-  ## last path component, and the marks lose their start once the name is
-  ## gone.
+  ## last path component (or a buffer name, having no path, any of itself),
+  ## and the marks lose their start once the name is gone.
   var
     widths = newSeq[int](left.len)
     labelWidth, extraWidth, markWidth, nameKept = 0
@@ -471,6 +496,8 @@ proc layoutStatusLine(
       markWidth += widths[i]
     of srName:
       nameKept += keptWidth(item.text)
+    of srBufferName:
+      nameKept += widths[i]
 
   # A blank column on each side of the ruler's field
   let field =
@@ -505,7 +532,7 @@ proc layoutStatusLine(
       of srLabel, srExtra:
         # Kept extras fit: only labels wider than the window lose their end
         truncateToWidthWithSuffix(item.text, room - used, "")
-      of srName:
+      of srName, srBufferName:
         cutFromLeft(item.text, nameRoom)
       of srMark:
         # The marks after this one keep their columns, as Vim's trailing flags
@@ -538,7 +565,7 @@ proc drawStatusLineRow(
 
 proc drawStatusLine(
     state: EditorState,
-    textBuffer: TextBuffer,
+    buffers: StatusBuffers,
     cursor: BufferPosition,
     buffer: var Buffer,
     x, y, width: int,
@@ -549,7 +576,7 @@ proc drawStatusLine(
 ) =
   ## Draw the status line of a window in `mode` with its cursor at `cursor`.
   ## Only the active window shows an overlay, LSP progress and
-  ## `recordingLabel`.
+  ## `recordingLabel`. `owesPreservedWork` is for `buffers.shown`.
   let modeText = state.windowModeText(mode, isActiveWindow)
 
   # Use overlay styles if an overlay is active, otherwise use mode styles
@@ -565,8 +592,8 @@ proc drawStatusLine(
   if isActiveWindow and recordingLabel.len > 0:
     # Vim shows it after the mode message
     left.add part(fmt" {recordingLabel} ", srLabel)
-  left.add buildGitInfo(state.git, textBuffer, mode, config, isActiveWindow)
-  left.add buildFileDisplay(textBuffer, mode, config, owesPreservedWork)
+  left.add buildGitInfo(state.git, buffers.shown, mode, config, isActiveWindow)
+  left.add buildFileDisplay(buffers.shown, mode, config, owesPreservedWork)
   if isActiveWindow:
     left.add state.buildSearchCount()
   if isActiveWindow and state.ui.lspProgressText.len > 0:
@@ -578,14 +605,14 @@ proc drawStatusLine(
     y,
     width,
     left,
-    buildRuler(state.git, textBuffer, cursor, modeText, mode, config),
+    buildRuler(state.git, buffers, cursor, modeText, mode, config),
     labelStyle,
     lineStyle,
   )
 
 proc renderStatusLine*(
     state: EditorState,
-    textBuffer: TextBuffer,
+    buffers: StatusBuffers,
     buffer: var Buffer,
     statusLineY: int,
     config: StatusLineConfig,
@@ -597,7 +624,7 @@ proc renderStatusLine*(
     return
 
   state.drawStatusLine(
-    textBuffer,
+    buffers,
     state.cursor,
     buffer,
     buffer.area.x,
@@ -613,7 +640,7 @@ proc renderStatusLine*(
 
 proc renderWindowStatusLine*(
     state: EditorState,
-    textBuffer: TextBuffer,
+    buffers: StatusBuffers,
     buffer: var Buffer,
     statusLineY: int,
     statusLineX: int,
@@ -628,7 +655,7 @@ proc renderWindowStatusLine*(
   ## Render a status line for a specific window. Only the active window shows
   ## `recordingLabel`.
   state.drawStatusLine(
-    textBuffer,
+    buffers,
     windowCursor,
     buffer,
     statusLineX,
