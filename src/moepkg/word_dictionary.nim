@@ -162,6 +162,8 @@ proc getNimKeywords(): seq[string] {.compileTime.} =
 proc getPythonKeywords(): seq[string] {.compileTime.} =
   for s in pythonKeywords:
     result.add s
+  for s in pythonBooleans:
+    result.add s
 
 proc getRustKeywords(): seq[string] {.compileTime.} =
   for s in rustKeywords:

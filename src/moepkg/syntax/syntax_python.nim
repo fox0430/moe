@@ -39,6 +39,7 @@ const pythonKeywords* = [
   "global", "if", "import", "in", "is", "lambda", "nonlocal", "not", "or", "pass",
   "raise", "return", "try", "while", "with", "yield",
 ]
+const pythonBooleans* = ["False", "True"]
 
 proc pythonNextToken*(g: var GeneralTokenizer) =
   const
