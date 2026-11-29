@@ -21,10 +21,32 @@
 ## `FoldState` type and moving the folds across an edit live in `core.nim`
 ## because they are needed by `newTextBuffer` and the mutation helpers.
 
-import std/options
+import std/[algorithm, options]
 
 import core
 import ../unicode_utils
+
+proc setByHand(state: var FoldState, picks: openArray[int], closed: bool) =
+  ## Open or close the folds at `picks` (ascending) by hand, as Vim's
+  ## setManualFoldWin, one after another: each fold around one that goes by
+  ## 'foldlevel' keeps how 'foldlevel' puts it by hand, and the folds right in
+  ## it go by 'foldlevel'.
+  for pick in picks:
+    var chain: seq[int] # outer first
+    var i = pick
+    while i >= 0:
+      chain.add i
+      i = state.parentOf(i)
+    var byLevel = false
+    for k in countdown(chain.high, 0):
+      let fold = chain[k]
+      byLevel = byLevel or state.folds[fold].flag == ffLevel
+      if byLevel:
+        let depth = chain.len - k
+        state.setFlag(fold, if depth > state.level: ffClosed else: ffOpen)
+        for child in state.foldChildren(fold):
+          state.setFlag(child, ffLevel)
+    state.setFlag(pick, if closed: ffClosed else: ffOpen)
 
 proc addFold*(
     state: var FoldState,
@@ -50,6 +72,8 @@ proc addFold*(
     return false
 
   for fold in state.folds:
+    if fold.startLine > endLine:
+      break
     if startLine == fold.startLine and endLine == fold.endLine and source == fsLsp and
         fold.source == fsLsp:
       return false
@@ -70,65 +94,46 @@ proc addFold*(
       insertIdx = i
       break
 
-  state.folds.insert(
+  state.insertFoldAt(
+    insertIdx,
     Fold(
       startLine: startLine,
       endLine: endLine,
-      collapsed: collapsed,
+      flag: if collapsed: ffClosed else: ffOpen,
       collapsedText: collapsedText,
       source: source,
     ),
-    insertIdx,
   )
+  # As asked even in a fold going by 'foldlevel', as Vim's foldCreate.
+  state.setByHand([insertIdx], collapsed)
   return true
 
 proc foldIndexAt*(state: FoldState, line: int): Option[int] =
-  ## Index of the fold containing `line`, if any.
+  ## Index of the outermost fold containing `line`, if any.
   ## Returning an index (rather than a `ptr Fold`) is safe across mutations
-  ## that grow `state.folds` and reallocate its underlying buffer.
-  ##
-  ## `state.folds` is kept start-line sorted by `addFold` (and the line-shift
-  ## adjusters preserve that order), so every line-keyed lookup below stops as
-  ## soon as a fold starts past `line`: nothing further can contain it. This
-  ## keeps the per-call cost proportional to the cursor position rather than the
-  ## total fold count, which matters on the per-frame viewport/cursor walks.
-  for i in 0 ..< state.folds.len:
-    let fold = state.folds[i]
-    if fold.startLine > line:
-      break
-    if line >= fold.startLine and line <= fold.endLine:
-      return some(i)
+  ## that grow the folds and reallocate their buffer.
+  var outer = -1
+  for i in state.foldsAround(line):
+    outer = i
+  if outer >= 0:
+    return some(outer)
 
 proc foldIndexAtInnermost*(state: FoldState, line: int): Option[int] =
-  ## Index of the innermost fold containing `line`, if any.
-  ## Among nested folds covering `line`, returns the one with the largest
-  ## startLine (and, on ties, the smallest endLine) — i.e. the tightest fold.
-  ## This matches vim's "operate on the innermost fold" behaviour for
-  ## open/close/toggle/delete at the cursor.
-  var
-    best = -1
-    bestStart = low(int)
-    bestEnd = high(int)
-  for i in 0 ..< state.folds.len:
-    let fold = state.folds[i]
-    if fold.startLine > line:
-      break
-    if line >= fold.startLine and line <= fold.endLine:
-      if fold.startLine > bestStart or
-          (fold.startLine == bestStart and fold.endLine < bestEnd):
-        best = i
-        bestStart = fold.startLine
-        bestEnd = fold.endLine
-  if best >= 0:
-    return some(best)
+  ## Index of the innermost fold containing `line`, if any: the one vim's
+  ## open/close/toggle/delete at the cursor works on.
+  let i = state.innermostFoldAt(line)
+  if i >= 0:
+    return some(i)
 
 proc foldIndexAtStartLine*(state: FoldState, line: int): Option[int] =
-  ## Index of the fold that starts at `line`, if any.
-  for i in 0 ..< state.folds.len:
-    if state.folds[i].startLine > line:
-      break
-    if state.folds[i].startLine == line:
-      return some(i)
+  ## Index of the outermost fold that starts at `line`, if any.
+  let i = state.folds.lowerBound(
+    line,
+    proc(fold: Fold, row: int): int =
+      cmp(fold.startLine, row),
+  )
+  if i < state.folds.len and state.folds[i].startLine == line:
+    return some(i)
 
 proc getFoldAt*(state: FoldState, line: int): Option[Fold] =
   ## Get a copy of the fold containing `line` (if any). For read-only use.
@@ -142,21 +147,17 @@ proc getFoldAtStartLine*(state: FoldState, line: int): Option[Fold] =
   if idx.isSome:
     return some(state.folds[idx.get])
 
+proc getCollapsedFoldAt*(state: FoldState, line: int): Option[Fold] =
+  ## The fold drawn closed that holds `line`: the outermost one, which hides
+  ## the rest.
+  let i = state.outermostClosedAt(line, drawn = true)
+  if i >= 0:
+    return some(state.folds[i])
+
 proc isLineInCollapsedFold*(state: FoldState, line: int): bool =
   ## Check if a line is inside a collapsed fold (but not the start line)
-  for fold in state.folds:
-    if fold.startLine > line:
-      break
-    if fold.collapsed and line > fold.startLine and line <= fold.endLine:
-      return true
-
-proc getCollapsedFoldAt*(state: FoldState, line: int): Option[Fold] =
-  ## Get the collapsed fold that contains this line (for rendering the fold marker)
-  for fold in state.folds:
-    if fold.startLine > line:
-      break
-    if fold.collapsed and line >= fold.startLine and line <= fold.endLine:
-      return some(fold)
+  let fold = state.getCollapsedFoldAt(line)
+  fold.isSome and line > fold.get.startLine
 
 proc foldStart*(buffer: TextBuffer, line: int): int =
   ## The first line of the closed fold `line` is in, or `line`.
@@ -172,50 +173,33 @@ proc endsInCollapsedFold*(state: FoldState, startLine, endLine: int): bool =
   ## True when either end line of the range lies in a collapsed fold. A fold the
   ## range only contains does not count: its lines are whole lines of the range
   ## anyway, so an operator keeps its shape across it, as in Vim.
-  let
-    lo = min(startLine, endLine)
-    hi = max(startLine, endLine)
-  for fold in state.folds:
-    if fold.startLine > hi:
-      break
-    if fold.collapsed and
-        (lo in fold.startLine .. fold.endLine or hi in fold.startLine .. fold.endLine):
-      return true
+  state.getCollapsedFoldAt(startLine).isSome or state.getCollapsedFoldAt(endLine).isSome
 
 proc snapRangeToFolds*(
     state: FoldState, startLine, endLine: int
 ): tuple[startLine, endLine: int] =
   ## Widen an inclusive line range so every collapsed fold it touches is covered
-  ## whole, as vim does. Iterates to a fixed point for nested and chained folds.
-  ## Does not modify the fold state.
+  ## whole, as vim does. The folds drawn closed at either end are the
+  ## outermost there, so no other one reaches past them. Does not modify the
+  ## fold state.
   var
     lo = min(startLine, endLine)
     hi = max(startLine, endLine)
-    changed = true
-  while changed:
-    changed = false
-    for fold in state.folds:
-      if fold.startLine > hi:
-        break
-      if not fold.collapsed or fold.endLine < lo:
-        continue
-      if fold.startLine < lo:
-        lo = fold.startLine
-        changed = true
-      if fold.endLine > hi:
-        hi = fold.endLine
-        changed = true
+  let
+    atLo = state.getCollapsedFoldAt(lo)
+    atHi = state.getCollapsedFoldAt(hi)
+  if atLo.isSome:
+    lo = atLo.get.startLine
+  if atHi.isSome:
+    hi = atHi.get.endLine
   (lo, hi)
 
 proc collapsedFoldIndexAt(state: FoldState, line: int): Option[int] =
-  ## Index of the outermost collapsed fold containing `line`: the one drawn
-  ## there, which hides any fold nested in it.
-  for i in 0 ..< state.folds.len:
-    let fold = state.folds[i]
-    if fold.startLine > line:
-      break
-    if fold.collapsed and line <= fold.endLine:
-      return some(i)
+  ## Index of the outermost collapsed fold containing `line`, even a one-line
+  ## one, which is not drawn closed: the one Vim's zo opens.
+  let i = state.outermostClosedAt(line)
+  if i >= 0:
+    return some(i)
 
 proc foldIndexUnderCursor(state: FoldState, line: int): Option[int] =
   ## The fold a cursor on `line` is on, as Vim picks it: the collapsed fold
@@ -230,26 +214,24 @@ proc openFold*(state: var FoldState, line: int): bool =
   ## opened, so callers can tell an already-open fold apart.
   let idx = state.collapsedFoldIndexAt(line)
   if idx.isSome:
-    state.folds[idx.get].collapsed = false
+    state.setByHand([idx.get], false)
     return true
 
 proc closeFold*(state: var FoldState, line: int): bool =
   ## Close the innermost open fold at `line`, so a fold around a collapsed one
   ## still closes, as in Vim. One a collapsed fold hides is left alone. Returns
   ## true only when a fold was closed.
+  var chain: seq[int]
+  for i in state.foldsAround(line):
+    chain.add i
   var best = -1
-  for i in 0 ..< state.folds.len:
-    let fold = state.folds[i]
-    if fold.startLine > line:
+  # Outer first: a closed one hides those in it.
+  for k in countdown(chain.high, 0):
+    if state.isClosed(chain[k]):
       break
-    if line > fold.endLine:
-      continue
-    # Sorted outer-first, so a later fold covering the line is nested deeper.
-    if fold.collapsed:
-      break
-    best = i
+    best = chain[k]
   if best >= 0:
-    state.folds[best].collapsed = true
+    state.setByHand([best], true)
     return true
 
 proc openFoldRecursive*(state: var FoldState, line: int): bool =
@@ -259,33 +241,31 @@ proc openFoldRecursive*(state: var FoldState, line: int): bool =
   let idx = state.collapsedFoldIndexAt(line)
   if idx.isNone:
     return false
-  let outer = state.folds[idx.get]
-  # Sorted by startLine, outer-first on ties, so nested folds follow it.
-  for i in idx.get ..< state.folds.len:
-    if state.folds[i].startLine > outer.endLine:
-      break
-    if state.folds[i].endLine <= outer.endLine:
-      state.folds[i].collapsed = false
+  var picks: seq[int]
+  for i in idx.get ..< state.subtreeEnd(idx.get):
+    picks.add i
+  state.setByHand(picks, false)
   return true
 
 proc closeFoldRecursive*(state: var FoldState, line: int): bool =
   ## Close every fold containing `line`, as Vim's zC does. Returns true only
   ## when a fold was closed.
-  for i in 0 ..< state.folds.len:
-    let fold = state.folds[i]
-    if fold.startLine > line:
-      break
-    if line <= fold.endLine and not fold.collapsed:
-      state.folds[i].collapsed = true
-      result = true
+  var picks: seq[int]
+  for i in state.foldsAround(line):
+    picks.add i
+    result = result or not state.isClosed(i)
+  picks.reverse
+  state.setByHand(picks, true)
 
 proc deleteFold*(state: var FoldState, line: int): bool =
   ## Delete the fold under the cursor: the collapsed one drawn at `line`, else
-  ## the innermost. Returns true if a fold was deleted.
+  ## the innermost. Returns true if a fold was deleted. The folds right in one
+  ## going by 'foldlevel' go on so, as Vim's deleteFoldEntry.
   let idx = state.foldIndexUnderCursor(line)
-  if idx.isSome:
-    state.folds.delete(idx.get)
-    return true
+  if idx.isNone:
+    return false
+  state.deleteFoldAt(idx.get)
+  return true
 
 proc openFoldsInRange*(state: var FoldState, startLine, endLine: int): bool =
   ## Open every collapsed fold overlapping the inclusive line range
@@ -295,22 +275,26 @@ proc openFoldsInRange*(state: var FoldState, startLine, endLine: int): bool =
   let
     lo = min(startLine, endLine)
     hi = max(startLine, endLine)
-  for i in 0 ..< state.folds.len:
-    if state.folds[i].collapsed and
-        not (state.folds[i].endLine < lo or state.folds[i].startLine > hi):
-      state.folds[i].collapsed = false
-      result = true
-
-proc foldDepths(state: FoldState): seq[int] =
-  ## Nesting depth of each fold, 1 for a top-level one. The folds are sorted
-  ## outer-first and never cross, so the open ancestors form a stack.
-  result = newSeq[int](state.folds.len)
-  var ends: seq[int]
-  for i, fold in state.folds:
-    while ends.len > 0 and ends[^1] < fold.startLine:
-      discard ends.pop
-    result[i] = ends.len + 1
-    ends.add fold.endLine
+  # The folds overlapping the range: those holding `lo` and starting above
+  # it, and those starting in it.
+  var picks: seq[int]
+  for i in state.foldsAround(lo):
+    if state.folds[i].startLine < lo and state.isClosed(i):
+      picks.add i
+  picks.reverse
+  let first = state.folds.lowerBound(
+    lo,
+    proc(fold: Fold, row: int): int =
+      cmp(fold.startLine, row),
+  )
+  for i in first ..< state.folds.len:
+    if state.folds[i].startLine > hi:
+      break
+    if state.isClosed(i):
+      picks.add i
+  if picks.len > 0:
+    state.setByHand(picks, false)
+    return true
 
 proc deepestNesting*(state: FoldState): int =
   ## The deepest fold nesting, 0 without folds (Vim's getDeepestNesting).
@@ -318,24 +302,21 @@ proc deepestNesting*(state: FoldState): int =
     result = max(result, depth)
 
 proc applyFoldLevel*(state: var FoldState, level: int) =
-  ## Close the folds nested deeper than `level` and open the rest, as Vim's
-  ## newFoldLevel does when 'foldlevel' changes.
-  let depths = state.foldDepths
-  for i in 0 ..< state.folds.len:
-    state.folds[i].collapsed = depths[i] > level
+  ## Set 'foldlevel' to `level` and put every fold on it, closing those nested
+  ## deeper and opening the rest, as Vim's newFoldLevel.
+  state.level = level
+  state.setAllFlags(ffLevel)
 
 proc deleteAllFolds*(state: var FoldState) =
   ## Delete all folds (zD command)
-  state.folds = @[]
+  state.clearFolds()
 
 proc getNextVisibleLine*(state: FoldState, line: int, maxLine: int): int =
   ## Get the next visible line after a folded region
   ## If line is inside a collapsed fold, skip to the line after the fold
-  for fold in state.folds:
-    if fold.startLine > line:
-      break
-    if fold.collapsed and line >= fold.startLine and line <= fold.endLine:
-      return min(fold.endLine + 1, maxLine)
+  let fold = state.getCollapsedFoldAt(line)
+  if fold.isSome:
+    return min(fold.get.endLine + 1, maxLine)
   return line
 
 proc formatFoldText*(b: TextBuffer, fold: Fold): string =
@@ -350,3 +331,14 @@ proc formatFoldText*(b: TextBuffer, fold: Fold): string =
   else:
     let preview = b.getLine(fold.startLine).truncateToCharsWithSuffix(40)
     result = "+-- " & $lineCount & " lines: " & preview
+
+proc setFoldMethod*(b: TextBuffer, foldMethod: FoldMethod) =
+  ## Set 'foldmethod'. Leaving indent keeps the folds as manual ones, as Vim
+  ## does; going to indent makes them from the text at the next sync, each
+  ## kept open or closed as the fold it overlaps.
+  if b.foldMethod == foldMethod:
+    return
+  b.foldMethod = foldMethod
+  b.foldState.indentKey = IndentFoldKey()
+  if foldMethod != fmIndent:
+    b.foldState.relabelFolds(fsIndent, fsManual)

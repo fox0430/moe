@@ -225,7 +225,7 @@ proc beginTransaction*(
       cursorPos: cursorPos,
       namedMarksBefore: b.namedMarks,
       lastVisualBefore: b.lastVisual,
-      foldsBefore: b.foldState,
+      foldsBefore: b.foldState.snapshot,
     )
   )
   return ok(())
@@ -466,14 +466,14 @@ proc rollbackTransaction*(b: TextBuffer): Result[(), string] =
         if r.isErr:
           # Clean up transaction state even if rollback partially fails
           b.lastVisual = transaction.lastVisualBefore
-          b.foldState = transaction.foldsBefore
+          b.foldState.restoreSnapshot(transaction.foldsBefore)
           b.inTransaction = false
           b.currentTransaction = none(BufferTransaction)
           b.discardPendingSnapshot()
           return err("Failed to rollback transaction: " & r.error)
     b.lastVisual = transaction.lastVisualBefore
     # As if it never happened: an undo would keep what fold commands did since.
-    b.foldState = transaction.foldsBefore
+    b.foldState.restoreSnapshot(transaction.foldsBefore)
 
     # Drop every pending-snapshot artifact, matching the commit path, so a later
     # capture/edit never reuses a stale pre-transaction base. Required for the
@@ -629,6 +629,9 @@ proc undo*(b: TextBuffer, count: int = 1): Result[BufferPosition, string] =
     return Result[BufferPosition, string].err "Cannot undo during a transaction"
   if b.undoStack.len == 0:
     return Result[BufferPosition, string].err "Nothing to undo"
+  # The changes move the folds only after them, or after a whole transaction.
+  defer:
+    b.remakeAllIndentFolds()
 
   var undoneChanges: seq[BufferChange] = @[]
   var poppedOriginals: seq[BufferChange] = @[]
@@ -822,6 +825,9 @@ proc redo*(b: TextBuffer, count: int = 1): Result[BufferPosition, string] =
     return Result[BufferPosition, string].err "Cannot redo during a transaction"
   if b.redoStack.len == 0:
     return Result[BufferPosition, string].err "Nothing to redo"
+  # The changes move the folds only after them, or after a whole transaction.
+  defer:
+    b.remakeAllIndentFolds()
 
   var redoneChanges: seq[BufferChange] = @[]
   var poppedOriginals: seq[BufferChange] = @[]

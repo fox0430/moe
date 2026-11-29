@@ -317,6 +317,11 @@ proc handleKeyCombo*(
     else:
       manager.dispatchSubStateMode(e, keyCombo)
 
+  # A key may change the indent options or show a buffer whose indent folds
+  # are not made yet.
+  e.state.syncIndentFolds(startBuffer)
+  if e.activeBuffer != startBuffer:
+    e.state.syncIndentFolds(e.activeBuffer)
   e.openTypingFolds(res, startMode, startBuffer)
   return res
 

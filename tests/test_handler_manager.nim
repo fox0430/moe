@@ -20,7 +20,7 @@
 ## Tests for handler_manager.nim
 ## This module tests the unified handler manager functionality.
 
-import std/[unittest, options, tables, strutils, os, tempfiles]
+import std/[unittest, options, tables, strutils, os, tempfiles, sequtils]
 
 import pkg/results
 
@@ -1392,7 +1392,7 @@ suite "HandlerManager - Replace mode fold auto-expand":
 
     check r.kind == hrHandled
     check r.modeTransition == some(EditorMode.Replace)
-    check buffer.foldState.folds[0].collapsed == false
+    check buffer.foldState.isClosed(0) == false
 
 suite "HandlerManager - Insert-mode line-join backspace":
   test "Line-join backspace does not poison visual-block insert replication":
@@ -1449,7 +1449,7 @@ suite "Insert mode - the cursor line is never folded":
 
     # Line 8 was joined onto line 7, which the fold was hiding.
     check state.cursor.line == 7
-    check not buffer.foldState.folds[0].collapsed
+    check not buffer.foldState.isClosed(0)
 
   test "typing outside every fold leaves them closed":
     let buffer = newTextBuffer("0\n1\n2\n3\n4")
@@ -1466,7 +1466,7 @@ suite "Insert mode - the cursor line is never folded":
     )
 
     check buffer.getLine(0) == "X0"
-    check buffer.foldState.folds[0].collapsed
+    check buffer.foldState.isClosed(0)
 
   test "a key the Insert handler rejects leaves the fold closed":
     # Opening a fold is a visible change, so it must not come out of a dispatch
@@ -1487,7 +1487,7 @@ suite "Insert mode - the cursor line is never folded":
     )
 
     check buffer.getLine(3) == "3"
-    check buffer.foldState.folds[0].collapsed
+    check buffer.foldState.isClosed(0)
 
   test "entering Insert mode opens every enclosing fold, not just the innermost":
     let buffer = newTextBuffer("0\n1\n2\n3\n4\n5\n6\n7\n8\n9\n10")
@@ -1503,5 +1503,4 @@ suite "Insert mode - the cursor line is never folded":
       createTestEditor(buffer, state, viewport, manager.keyBindingRegistry), iKey
     )
 
-    for fold in buffer.foldState.folds:
-      check not fold.collapsed
+    check buffer.foldState.closedFlags.allIt(not it)

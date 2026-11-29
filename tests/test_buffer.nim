@@ -827,7 +827,7 @@ suite "Buffer - Folding":
     check fold.isSome
     check fold.get.startLine == 1
     check fold.get.endLine == 3
-    check fold.get.collapsed == true
+    check fold.get.flag == ffClosed
 
   test "addFold overlapping fails":
     let buf = newTextBuffer("Line1\nLine2\nLine3\nLine4\nLine5")
@@ -838,15 +838,15 @@ suite "Buffer - Folding":
     let buf = newTextBuffer("Line1\nLine2\nLine3")
     discard buf.foldState.addFold(0, 2)
 
-    check buf.foldState.folds[0].collapsed == true
+    check buf.foldState.isClosed(0) == true
     # closeFold on an already-collapsed fold is a no-op and returns false
     # (symmetric with openFold on an already-open fold).
     check buf.foldState.closeFold(1) == false
     check buf.foldState.openFold(1) == true
-    check buf.foldState.folds[0].collapsed == false
+    check buf.foldState.isClosed(0) == false
     check buf.foldState.openFold(1) == false
     check buf.foldState.closeFold(1) == true
-    check buf.foldState.folds[0].collapsed == true
+    check buf.foldState.isClosed(0) == true
     check buf.foldState.closeFold(1) == false
 
   test "deleteFold":
@@ -873,12 +873,12 @@ suite "Buffer - Folding":
     discard buf.foldState.addFold(8, 9, collapsed = true) # C
     # Range [5, 8] overlaps B (4-6) and C (8-9) but not A (0-2).
     check buf.foldState.openFoldsInRange(5, 8) == true
-    check buf.foldState.getFoldAt(0).get.collapsed == true # A untouched
-    check buf.foldState.getFoldAt(4).get.collapsed == false # B opened
-    check buf.foldState.getFoldAt(8).get.collapsed == false # C opened
+    check buf.foldState.isClosed(buf.foldState.foldIndexAt(0).get) == true # A untouched
+    check buf.foldState.isClosed(buf.foldState.foldIndexAt(4).get) == false # B opened
+    check buf.foldState.isClosed(buf.foldState.foldIndexAt(8).get) == false # C opened
     # A range overlapping no collapsed fold is a no-op.
     check buf.foldState.openFoldsInRange(3, 3) == false
-    check buf.foldState.getFoldAt(0).get.collapsed == true
+    check buf.foldState.isClosed(buf.foldState.foldIndexAt(0).get) == true
 
   test "deleteAllFolds":
     let buf = newTextBuffer("Line1\nLine2\nLine3\nLine4\nLine5")
@@ -960,11 +960,11 @@ suite "Buffer - Folding":
     discard buf.foldState.addFold(1, 3) # inner at idx 1
     # The outer fold hides the inner one, so it is the one opened.
     check buf.foldState.openFold(2) == true
-    check buf.foldState.folds[0].collapsed == false
-    check buf.foldState.folds[1].collapsed == true
+    check buf.foldState.isClosed(0) == false
+    check buf.foldState.isClosed(1) == true
     # The inner fold is drawn now and opens next.
     check buf.foldState.openFold(2) == true
-    check buf.foldState.folds[1].collapsed == false
+    check buf.foldState.isClosed(1) == false
     check buf.foldState.openFold(2) == false
 
   test "closeFold closes the innermost open fold":
@@ -972,11 +972,11 @@ suite "Buffer - Folding":
     discard buf.foldState.addFold(0, 5, collapsed = false)
     discard buf.foldState.addFold(1, 3, collapsed = false)
     check buf.foldState.closeFold(2) == true
-    check buf.foldState.folds[1].collapsed == true
-    check buf.foldState.folds[0].collapsed == false
+    check buf.foldState.isClosed(1) == true
+    check buf.foldState.isClosed(0) == false
     # The inner fold is closed already, so the outer one closes next.
     check buf.foldState.closeFold(2) == true
-    check buf.foldState.folds[0].collapsed == true
+    check buf.foldState.isClosed(0) == true
     check buf.foldState.closeFold(2) == false
 
   test "closeFold leaves a fold hidden in a collapsed one alone":
@@ -984,7 +984,7 @@ suite "Buffer - Folding":
     discard buf.foldState.addFold(0, 5, collapsed = true)
     discard buf.foldState.addFold(1, 3, collapsed = false)
     check buf.foldState.closeFold(2) == false
-    check buf.foldState.folds[1].collapsed == false
+    check buf.foldState.isClosed(1) == false
 
   test "deleteFold removes the collapsed fold drawn, else the innermost":
     let buf = newTextBuffer("0\n1\n2\n3\n4\n5")
@@ -1066,11 +1066,11 @@ suite "Buffer - Folding":
     discard buf.foldState.addFold(4, 5, collapsed = false)
     check buf.foldState.deepestNesting == 2
     buf.foldState.applyFoldLevel(1)
-    check buf.foldState.folds.mapIt(it.collapsed) == @[false, true, true]
+    check buf.foldState.closedFlags == @[false, true, true]
     buf.foldState.applyFoldLevel(2)
-    check buf.foldState.folds.mapIt(it.collapsed) == @[false, false, false]
+    check buf.foldState.closedFlags == @[false, false, false]
     buf.foldState.applyFoldLevel(0)
-    check buf.foldState.folds.mapIt(it.collapsed) == @[true, true, true]
+    check buf.foldState.closedFlags == @[true, true, true]
 
   test "fold lookups stay correct after an insert shifts the folds":
     # Every line-keyed lookup breaks out as soon as a fold starts past the

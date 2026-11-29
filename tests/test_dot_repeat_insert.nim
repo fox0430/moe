@@ -461,7 +461,7 @@ suite "what else Insert mode types again":
     check e.activeBuffer.foldState.addFold(1, 3, collapsed = true)
     e.press("iX<Escape>j0.")
     check e.lines[1] == "Xaaa"
-    check not e.activeBuffer.foldState.folds[0].collapsed
+    check not e.activeBuffer.foldState.isClosed(0)
 
   test "a macro records `.`, not the keys it types":
     let e = newVimLikeEditor(@["abc", "def"], 0, 0)

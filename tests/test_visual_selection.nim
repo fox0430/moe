@@ -220,7 +220,7 @@ suite "visual_selection - coverClosedFolds":
     let state = windowOn(buf, EditorMode.Visual).stateOn
     state.visualAnchor = BufferPosition(line: 0, column: 0)
     state.cursor = BufferPosition(line: 1, column: 0)
-    buf.foldState.folds[0].endLine = 7
+    buf.foldState.replaceFolds(@[Fold(startLine: 1, endLine: 7, flag: ffClosed)])
 
     state.coverClosedFolds()
 

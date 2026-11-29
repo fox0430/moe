@@ -654,7 +654,7 @@ suite "renderFoldLine - Basic behavior":
     window.viewport.x = 0
     window.viewport.y = 0
 
-    let fold = Fold(startLine: 0, endLine: 2, collapsed: true)
+    let fold = Fold(startLine: 0, endLine: 2, flag: ffClosed)
 
     e.renderFoldLine(buffer, window, 0, RenderContext(), 0, fold)
 
@@ -672,7 +672,7 @@ suite "renderFoldLine - Basic behavior":
     window.viewport.x = 0
     window.viewport.y = 0
 
-    let fold = Fold(startLine: 0, endLine: 2, collapsed: true)
+    let fold = Fold(startLine: 0, endLine: 2, flag: ffClosed)
 
     e.renderFoldLine(buffer, window, 4, RenderContext(), 0, fold)
 
@@ -689,7 +689,7 @@ suite "renderFoldLine - Basic behavior":
     window.viewport.x = 10
     window.viewport.y = 5
 
-    let fold = Fold(startLine: 0, endLine: 1, collapsed: true)
+    let fold = Fold(startLine: 0, endLine: 1, flag: ffClosed)
 
     e.renderFoldLine(buffer, window, 4, RenderContext(), 0, fold)
 

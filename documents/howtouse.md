@@ -914,6 +914,7 @@ bool, open the enum popup, or start editing an int/float/string/color.
 | `set softtabstop=number` | Change soft tab stop width; e.g. `set softtabstop=4` (alias: `sts`) |
 | `set scrollfriction=number` | Change smooth scroll friction; e.g. `set scrollfriction=80.0` (alias: `sfr`) |
 | `set scrollairdrag=number` | Change smooth scroll air drag; e.g. `set scrollairdrag=2.0` (alias: `sad`) |
+| `set foldmethod=manual` or `set foldmethod=indent` | Change how folds are made: `manual` (by hand, `zf`) or `indent` (from the indent) (alias: `fdm`) |
 | `build` | Build the current buffer |
 | `jobs` | List the external commands running or queued |
 | `jobs!` | Stop every external command running or queued |

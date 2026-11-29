@@ -248,13 +248,20 @@ proc renderSetOptionRows(): string =
   for spec in SetOptionTable:
     if spec.kind == sokBool:
       continue
-    let syntax = "`set " & spec.longName & "=number`"
+    let syntax =
+      if spec.kind == sokChoice:
+        "`set " & spec.longName & "=" &
+          spec.choices.join("` or `set " & spec.longName & "=") & "`"
+      else:
+        "`set " & spec.longName & "=number`"
     var desc = spec.description
     case spec.kind
     of sokInt:
       desc.addStr "; e.g. `set " & spec.longName & "=" & $spec.intExample & "`"
     of sokFloat:
       desc.addStr "; e.g. `set " & spec.longName & "=" & $spec.floatExample & "`"
+    of sokChoice:
+      discard
     of sokBool:
       discard
     if spec.shortName.len > 0:

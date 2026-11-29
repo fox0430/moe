@@ -33,7 +33,7 @@
 ## lines are assembled by the `renderXxxSection` `{.compileTime.}` procs and
 ## embedded into `const HelpLines`, so the runtime cost is zero.
 
-import std/options
+import std/[options, strutils]
 
 import setting_options, command_line_commands, help_description
 import types/help_viewer_types
@@ -1023,7 +1023,11 @@ proc boolSetHead(spec: SetOptionSpec): string =
     result.add " (" & spec.shortName & "/no" & spec.shortName & ")"
 
 proc valueSetHead(spec: SetOptionSpec): string =
-  result = "set " & spec.longName & "=number"
+  result =
+    if spec.kind == sokChoice:
+      "set " & spec.longName & "=name"
+    else:
+      "set " & spec.longName & "=number"
   if spec.shortName.len > 0:
     result.add " (" & spec.shortName & ")"
 
@@ -1035,6 +1039,8 @@ proc valueSetExample(spec: SetOptionSpec): string =
     "set " & spec.longName & "=" & $spec.intExample
   of sokFloat:
     "set " & spec.longName & "=" & $spec.floatExample
+  of sokChoice:
+    "set " & spec.longName & "=" & spec.choices[^1]
   of sokBool:
     raiseAssert "valueSetExample called with bool spec: " & spec.longName
 
@@ -1259,5 +1265,8 @@ proc renderSetOptionsSection*(): seq[HelpLine] {.compileTime.} =
       0,
       valueSetHead(spec),
       vwidth,
-      toPlainText(spec.description) & "; e.g. " & valueSetExample(spec),
+      if spec.kind == sokChoice:
+        toPlainText(spec.description) & "; name is " & spec.choices.join(" or ")
+      else:
+        toPlainText(spec.description) & "; e.g. " & valueSetExample(spec),
     )

@@ -30,7 +30,8 @@ from std/strutils import strip
 import pkg/regex
 
 import ../modes
-import highlight_types
+import highlight_types, fold_method
+export fold_method
 when defined(moe.matter) or defined(features.moe.matter):
   import ../syntax/matter_backend
 
@@ -121,6 +122,11 @@ type
       cfgDocDescription: "Tab/Backspace width in insert mode (0 = use tabStop)"
     .}: int ## Tab/Backspace width in insert mode, 0 = use tabStop (Vim compatible)
     expandTab* {.cfg, cfgDocDescription: "Expand tabs to spaces".}: bool
+    foldMethod* {.
+      cfg,
+      cfgDocDescription:
+        "How folds are made in a new buffer: \"manual\" (zf) or \"indent\" (from the indent of the lines)"
+    .}: FoldMethod
     sidebar* {.cfg, cfgDocDescription: "Enable Sidebars for editor views".}: bool
     scrollbar* {.
       cfg, cfgDocDescription: "Enable scrollbar on the right edge of windows"

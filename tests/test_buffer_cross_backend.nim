@@ -489,7 +489,7 @@ suite "CrossBackend - Undo/Redo":
 
     test "undo multi-line insertText shifts folds back [" & $be & "]":
       let b = buf("l0\nl1\nl2\nl3\nl4", be)
-      b.foldState.folds.add(Fold(startLine: 3, endLine: 4, collapsed: false))
+      discard b.foldState.addFold(3, 4, collapsed = false)
       discard b.insertText(BufferPosition(line: 0, column: 0), "a\nb\nc")
       check b.foldState.folds[0].startLine == 5
       check b.foldState.folds[0].endLine == 6
@@ -550,7 +550,7 @@ suite "CrossBackend - Undo/Redo":
 
     test "deleteRange single-line joined with next shifts folds [" & $be & "]":
       let b = buf("abc\n\ndef\nghi", be)
-      b.foldState.folds.add(Fold(startLine: 2, endLine: 3, collapsed: false))
+      discard b.foldState.addFold(2, 3, collapsed = false)
       discard b.deleteRange(
         BufferPosition(line: 0, column: 2), BufferPosition(line: 0, column: 4)
       )
@@ -587,7 +587,7 @@ suite "CrossBackend - Undo/Redo":
     test "deleteRange single-line joined undo/redo cycle does not drift folds [" & $be &
       "]":
       let b = buf("abc\n\ndef\nghi", be)
-      b.foldState.folds.add(Fold(startLine: 2, endLine: 3, collapsed: false))
+      discard b.foldState.addFold(2, 3, collapsed = false)
       discard b.deleteRange(
         BufferPosition(line: 0, column: 2), BufferPosition(line: 0, column: 4)
       )
@@ -1080,7 +1080,7 @@ suite "PieceTable - Snapshot Undo/Redo Integration":
     let b = buf("line0\nline1\nline2\nline3", PieceTable)
     check b.foldState.addFold(0, 2)
     discard b.replaceLine(0, "CHANGED")
-    b.foldState.folds = @[]
+    b.foldState.clearFolds()
     discard b.undo()
     check b[0] == "line0"
     check b.foldState.folds.len == 0

@@ -20,8 +20,12 @@
 ## Option-setting side effects for `:set`/`:setlocal` results, split out of
 ## result_processor.nim so the set-option arms live next to setting_options.
 
+from std/strutils import parseEnum
+
 import ../[editor, setting_options, types]
 import ../buffer/highlight as buffer_highlight
+import ../buffer/fold
+import ../fold_open
 from ../syntax/tokenizer import SourceLanguage, sourceLanguageToFiletype
 
 import handler_result
@@ -183,6 +187,10 @@ proc shownValue(e: Editor, spec: SetOptionSpec, buffer: TextBuffer): string =
     "  " & spec.longName & "=" & $e.intOptionValue(spec.intOption)
   of sokFloat:
     "  " & spec.longName & "=" & $e.floatOptionValue(spec.floatOption)
+  of sokChoice:
+    case spec.choiceOption
+    of csoFoldMethod:
+      "  " & spec.longName & "=" & $buffer.foldMethod
 
 proc processSetOptionResult*(
     e: Editor, r: HandlerResult, activeBuffer: TextBuffer
@@ -204,6 +212,15 @@ proc processSetOptionResult*(
   of hrSetFloatOption:
     e.setFloatOption(r.floatOption, r.floatValue)
     e.state.statusMessage = r.floatOption.longName & " = " & $r.floatValue
+  of hrSetChoiceOption:
+    case r.choiceOption
+    of csoFoldMethod:
+      # As Vim's `:set` on a window option, the value new buffers take too.
+      let foldMethod = parseEnum[FoldMethod](r.choiceValue)
+      e.config.standard.foldMethod = foldMethod
+      activeBuffer.setFoldMethod(foldMethod)
+      e.state.syncIndentFolds(activeBuffer)
+    e.state.statusMessage = r.choiceOption.longName & " = " & r.choiceValue
   of hrShowOption:
     e.state.statusMessage = e.shownValue(r.shownOption, activeBuffer)
   of hrSetSyntaxLanguage:

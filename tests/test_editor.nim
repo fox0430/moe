@@ -1789,6 +1789,17 @@ suite "Editor - :set toggle and show":
         )
         e.run(show)
         check e.state.statusMessage == "  " & spec.longName & "=1.5"
+      of sokChoice:
+        for choice in spec.choices:
+          e.run(
+            HandlerResult(
+              kind: hrSetChoiceOption,
+              choiceOption: spec.choiceOption,
+              choiceValue: choice,
+            )
+          )
+          e.run(show)
+          check e.state.statusMessage == "  " & spec.longName & "=" & choice
 
   test "The status message names the option as :set does":
     let e = createTestEditor()

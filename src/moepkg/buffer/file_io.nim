@@ -487,6 +487,7 @@ proc loadFileWithDecoded*(
   let newBackend = chooseBackendForFile(effFileSize)
   b.storage = newBufferStorage(newBackend, move decoded.text)
   b.advanceContentVersion()
+  b.remakeAllIndentFolds()
 
   b.filePath = some(path)
 

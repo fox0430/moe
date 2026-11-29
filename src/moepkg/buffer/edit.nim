@@ -415,6 +415,9 @@ type NoUndoSwap* = object
     ## The overlay on each hunk's replaced rows, which moving back across the
     ## swap cannot rebuild: it drops the tokens an edit cuts into.
   version: int ## The buffer's contentVersion just after the swap
+  indentFolds: Option[FoldSnapshot]
+    ## The indent folds before the swap, which a swap leaves as they are and
+    ## taking it back puts back.
 
 proc replaceLineSpansNoUndo*(
     b: TextBuffer, spans: openArray[LineEdit]
@@ -436,15 +439,29 @@ proc replaceLineSpansNoUndo*(
         b.highlight.semantic.withValue(at + i, line):
           semantic[k][i] = some(line[])
       shift += hunk.newText.len - hunk.oldText.len
+  # A preview's text does not remake the indent folds, which the folds opened
+  # by hand it takes away would come back from closed.
+  var indentFolds = none(FoldSnapshot)
+  if b.foldMethod == fmIndent and b.foldState.indentKey.synced:
+    indentFolds = some(b.foldState.snapshot)
   for hunk in hunks:
     b.backendReplaceLines(hunk.start, hunk.oldText.len, hunk.newText)
   b.advanceContentVersion()
   let change = BufferChange(
     kind: ckReplaceLines, replaceLinesHunks: hunks, replaceLinesKeepRows: true
   )
-  b.followChange(change, NoUndoFollowers)
+  b.followChange(change, NoUndoFollowers, indentFolds = false)
+  if indentFolds.isSome:
+    b.foldState.indentKey.stale = true
   b.shiftLineArraysUnmarked(change)
-  some(NoUndoSwap(change: change, semantic: semantic, version: b.contentVersion))
+  some(
+    NoUndoSwap(
+      change: change,
+      semantic: semantic,
+      version: b.contentVersion,
+      indentFolds: indentFolds,
+    )
+  )
 
 proc replaceLinesNoUndo*(
     b: TextBuffer, start, delete: int, lines: openArray[string]
@@ -462,7 +479,9 @@ proc revertNoUndo*(b: TextBuffer, swap: NoUndoSwap): bool =
   for i in countdown(hunks.high, 0):
     b.backendReplaceLines(hunks[i].start, hunks[i].newText.len, hunks[i].oldText)
   b.advanceContentVersion()
-  b.followChange(swap.change, NoUndoFollowers, undone = true)
+  b.followChange(swap.change, NoUndoFollowers, undone = true, indentFolds = false)
+  if swap.indentFolds.isSome and b.foldMethod == fmIndent:
+    b.foldState.restoreSnapshot(swap.indentFolds.get)
   b.shiftLineArraysUnmarked(swap.change, undone = true)
   if not b.highlight.isNil:
     var shift = 0

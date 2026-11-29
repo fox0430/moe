@@ -162,3 +162,18 @@ suite "A typed command opens the closed fold it takes the cursor into, as in Vim
     check e.activeBuffer.foldState.addFold(1, 2, collapsed = true)
     e.press("llllj^j")
     check e.cursorAt == (2, 4)
+
+suite "> and < open the fold the cursor lands in, as Vim's op_shift":
+  # Typed in Vim 9.2 (`vim -u NONE`, sw=2), lines 2-3 folded.
+  for (keys, wantClosed) in [
+    ("2G>>", newSeq[int]()),
+    ("2G>j", newSeq[int]()),
+    ("Vj>", @[1, 2]),
+    ("4G>>", @[1, 2]),
+    ("2G<<", newSeq[int]()),
+  ]:
+    test keys:
+      let e = newVimLikeEditor(@["a", "b", "c", "d", "e"], 0, 0, shiftWidth = 2)
+      check e.activeBuffer.foldState.addFold(1, 2, collapsed = true)
+      e.press(keys)
+      check e.closedLines == wantClosed

@@ -1365,12 +1365,14 @@ flag2(softTabStop, int, standard, softTabStop)
 # .editorconfig override (vim-compatible buffer-local `:set`). activeWindow
 # may be nil in transient states (early init, teardown, test harnesses), so
 # guard before dereferencing its buffer.
-proc tabStop*(s: EditorState): int =
-  if not s.activeWindow.isNil:
-    let buf = s.activeWindow.buffer
-    if not buf.isNil and buf.editorConfig.isSome and buf.editorConfig.get.tabStop.isSome:
-      return buf.editorConfig.get.tabStop.get
+proc tabStop*(s: EditorState, buf: TextBuffer): int =
+  ## 'tabstop' of `buf`, which need not be the active window's.
+  if not buf.isNil and buf.editorConfig.isSome and buf.editorConfig.get.tabStop.isSome:
+    return buf.editorConfig.get.tabStop.get
   s.config.standard.tabStop
+
+proc tabStop*(s: EditorState): int =
+  s.tabStop(if s.activeWindow.isNil: nil else: s.activeWindow.buffer)
 
 proc `tabStop=`*(s: EditorState, v: int) =
   s.config.standard.tabStop = v
@@ -1379,13 +1381,14 @@ proc `tabStop=`*(s: EditorState, v: int) =
     if not buf.isNil and buf.editorConfig.isSome:
       buf.editorConfig.get.tabStop = some(v)
 
-proc shiftWidth*(s: EditorState): int =
-  if not s.activeWindow.isNil:
-    let buf = s.activeWindow.buffer
-    if not buf.isNil and buf.editorConfig.isSome and
-        buf.editorConfig.get.shiftWidth.isSome:
-      return buf.editorConfig.get.shiftWidth.get
+proc shiftWidth*(s: EditorState, buf: TextBuffer): int =
+  ## 'shiftwidth' of `buf`, which need not be the active window's.
+  if not buf.isNil and buf.editorConfig.isSome and buf.editorConfig.get.shiftWidth.isSome:
+    return buf.editorConfig.get.shiftWidth.get
   s.config.standard.shiftWidth
+
+proc shiftWidth*(s: EditorState): int =
+  s.shiftWidth(if s.activeWindow.isNil: nil else: s.activeWindow.buffer)
 
 proc `shiftWidth=`*(s: EditorState, v: int) =
   s.config.standard.shiftWidth = v

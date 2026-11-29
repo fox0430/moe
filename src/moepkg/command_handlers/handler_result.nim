@@ -64,6 +64,7 @@ type
     hrSetBoolOption # Set boolean option
     hrSetIntOption # Set integer option
     hrSetFloatOption # Set float option
+    hrSetChoiceOption # Set an option that takes one of a few names
     hrToggleBoolOption # Invert a boolean option (:set X!, :set invX)
     hrShowOption # Show an option's value (:set X?)
     hrSetSyntaxLanguage # Highlight the current buffer as a language (:set syntax=java)
@@ -243,6 +244,9 @@ type
     of hrSetFloatOption:
       floatOption*: FloatSettingOption
       floatValue*: float
+    of hrSetChoiceOption:
+      choiceOption*: ChoiceSettingOption
+      choiceValue*: string
     of hrToggleBoolOption:
       toggledOption*: BoolSettingOption
     of hrShowOption:
@@ -572,12 +576,12 @@ proc group*(k: HandlerResultKind): HandlerResultGroup =
       hrDebug, hrEnterBookmarkManager, hrConfig:
     hrgExitToNewMode
   of hrCloseWindow, hrGotoLine, hrVSplit, hrHSplit, hrEnew, hrNew, hrVnew, hrEdit,
-      hrSetBoolOption, hrSetIntOption, hrSetFloatOption, hrToggleBoolOption,
-      hrShowOption, hrClearSearchHighlight, hrVersion, hrChangeDir, hrPrintWorkingDir,
-      hrShellCommand, hrMan, hrBackground, hrSave, hrSaveAll, hrSaveAndQuit,
-      hrSaveAllAndQuit, hrBufferNext, hrBufferPrev, hrBufferFirst, hrBufferLast,
-      hrBufferNextTab, hrBufferPrevTab, hrBuffer, hrBufferDelete, hrStripWhitespace,
-      hrOnlyWindow, hrEnterFileTree, hrJumpToBuffer, hrFilerOpenFile,
+      hrSetBoolOption, hrSetIntOption, hrSetFloatOption, hrSetChoiceOption,
+      hrToggleBoolOption, hrShowOption, hrClearSearchHighlight, hrVersion, hrChangeDir,
+      hrPrintWorkingDir, hrShellCommand, hrMan, hrBackground, hrSave, hrSaveAll,
+      hrSaveAndQuit, hrSaveAllAndQuit, hrBufferNext, hrBufferPrev, hrBufferFirst,
+      hrBufferLast, hrBufferNextTab, hrBufferPrevTab, hrBuffer, hrBufferDelete,
+      hrStripWhitespace, hrOnlyWindow, hrEnterFileTree, hrJumpToBuffer, hrFilerOpenFile,
       hrFilerOpenFileVSplit, hrFilerOpenFileHSplit, hrFilerDeleteFile, hrFilerShowInfo,
       hrFilerQuit, hrLogViewerRefresh, hrHelpViewerQuit, hrReferencesQuit,
       hrReferencesJumpTo, hrDocumentSymbolQuit, hrDocumentSymbolJumpTo,

@@ -20,7 +20,7 @@
 ## zo/zc/za take a count, zr/zm move 'foldlevel' and zO/zC/zA work
 ## recursively, as in Vim.
 
-import std/[options, sequtils, strutils, unittest]
+import std/[options, random, sequtils, strutils, unittest]
 
 import pkg/celina
 
@@ -98,7 +98,7 @@ suite "Fold counts and 'foldlevel', as in Vim":
     let e = newVimLikeEditor(@["a", "b", "c"], 0, 0)
     check e.activeBuffer.foldState.addFold(0, 1, collapsed = true)
     e.press("G2zo")
-    check e.activeBuffer.foldState.folds.allIt(it.collapsed)
+    check e.activeBuffer.foldState.closedFlags.allIt(it)
     check "No fold found" in e.state.statusMessage
 
   test "za opens a fold made over another with the same range a level at a time":
@@ -106,11 +106,11 @@ suite "Fold counts and 'foldlevel', as in Vim":
     check e.activeBuffer.foldState.addFold(2, 5, collapsed = true)
     check e.activeBuffer.foldState.addFold(2, 5, collapsed = true)
     e.press("za")
-    check e.activeBuffer.foldState.folds.mapIt(it.collapsed) == @[false, true]
+    check e.activeBuffer.foldState.closedFlags == @[false, true]
     e.press("za")
-    check e.activeBuffer.foldState.folds.mapIt(it.collapsed) == @[false, false]
+    check e.activeBuffer.foldState.closedFlags == @[false, false]
     e.press("za")
-    check e.activeBuffer.foldState.folds.mapIt(it.collapsed) == @[false, true]
+    check e.activeBuffer.foldState.closedFlags == @[false, true]
 
   test "an undo keeps 'foldlevel'":
     let e = newNestedFoldEditor()
@@ -159,7 +159,7 @@ suite "zO/zC/zA, as in Vim":
       let e = newVimLikeEditor(@["a", "b", "c"], 0, 0)
       check e.activeBuffer.foldState.addFold(0, 1, collapsed = false)
       e.press("G" & keys)
-      check e.activeBuffer.foldState.folds.allIt(not it.collapsed)
+      check e.activeBuffer.foldState.closedFlags.allIt(not it)
       check "No fold found" in e.state.statusMessage
 
   test "zC on folds already closed is silent":
@@ -172,7 +172,52 @@ suite "zO/zC/zA, as in Vim":
     check e.activeBuffer.foldState.addFold(2, 5, collapsed = true)
     check e.activeBuffer.foldState.addFold(2, 5, collapsed = true)
     e.press("zO")
-    check e.activeBuffer.foldState.folds.mapIt(it.collapsed) == @[false, false]
+    check e.activeBuffer.foldState.closedFlags == @[false, false]
+
+suite "Folds going by 'foldlevel' until opened or closed by hand, as Vim's FD_LEVEL":
+  # Typed in Vim 9.2 (`vim -u NONE`, lines 1-12, manual folds), foldclosed()
+  # of lines 1 and 3, 0-based.
+  test "a fold made over one zR opened leaves it closed by the deeper level":
+    let e = newVimLikeEditor(toSeq(1 .. 12).mapIt($it), 0, 0)
+    check e.activeBuffer.foldState.addFold(2, 4, collapsed = false)
+    e.press("zRV6jzf")
+    check (e.foldClosed(0), e.foldClosed(2)) == (0, 0)
+    e.press("ggzo")
+    check (e.foldClosed(0), e.foldClosed(2)) == (-1, 2)
+
+  test "zd leaves the folds in it going by 'foldlevel'":
+    let e = newVimLikeEditor(toSeq(1 .. 12).mapIt($it), 0, 0)
+    for (first, last) in [(2, 4), (0, 6)]:
+      check e.activeBuffer.foldState.addFold(first, last, collapsed = false)
+    e.press("zMzr")
+    check (e.foldClosed(0), e.foldClosed(2)) == (-1, 2)
+    e.press("zd")
+    check (e.foldClosed(0), e.foldClosed(2)) == (-1, -1)
+
+  test "zO opens every fold zM closed":
+    let e = newVimLikeEditor(toSeq(1 .. 12).mapIt($it), 0, 0)
+    for (first, last) in [(2, 4), (1, 5), (0, 6)]:
+      check e.activeBuffer.foldState.addFold(first, last, collapsed = false)
+    e.press("zMzO")
+    check e.activeBuffer.foldState.closedFlags == @[false, false, false]
+
+  test "zm puts a fold closed by hand back on 'foldlevel'":
+    let e = newVimLikeEditor(toSeq(1 .. 12).mapIt($it), 0, 0)
+    for (first, last) in [(2, 4), (0, 6)]:
+      check e.activeBuffer.foldState.addFold(first, last, collapsed = false)
+    e.press("zRjjzc")
+    check (e.foldClosed(0), e.foldClosed(2), e.activeBuffer.foldLevel) == (-1, 2, 2)
+    e.press("zm")
+    check (e.foldClosed(0), e.foldClosed(2), e.activeBuffer.foldLevel) == (-1, 2, 1)
+
+  test "zo opens a fold nested deeper than 'foldlevel' and leaves the one around":
+    let e = newVimLikeEditor(toSeq(1 .. 12).mapIt($it), 0, 0)
+    for (first, last) in [(2, 4), (0, 6)]:
+      check e.activeBuffer.foldState.addFold(first, last, collapsed = false)
+    e.press("zMzrjjzo")
+    check (e.foldClosed(0), e.foldClosed(2)) == (-1, -1)
+    e.press("zc")
+    check (e.foldClosed(0), e.foldClosed(2)) == (-1, 2)
 
 suite "An undo leaves folds open or closed, as in Vim":
   # Typed in Vim 9.2 (`vim -u NONE`): an undo or redo never opens or closes a
@@ -267,7 +312,7 @@ suite "An undo leaves folds open or closed, as in Vim":
     b.foldLevel = 1
     b.foldState.applyFoldLevel(1)
     check b.undo().isOk
-    check b.foldState.folds.mapIt((it.startLine, it.endLine, it.collapsed)) ==
+    check b.foldRanges.zip(b.foldState.closedFlags).mapIt((it[0][0], it[0][1], it[1])) ==
       @[(0, 8, false), (1, 7, true), (2, 4, true)]
 
 suite "Undo and redo move the folds as Vim's u_undoredo does":
@@ -338,3 +383,73 @@ suite "Undo and redo move the folds as Vim's u_undoredo does":
         if after.len > 2:
           check b.redo().isOk
           check b.foldRanges == after[2]
+
+proc closedByWalk(folds: seq[Fold], level: int): seq[bool] =
+  ## Whether each fold is closed, walking every fold from the first, as
+  ## Vim's check_closed: the reference for the index.
+  var stack: seq[tuple[endLine: int, byLevel: bool]]
+  for fold in folds:
+    while stack.len > 0 and stack[^1].endLine < fold.startLine:
+      discard stack.pop
+    let byLevel = fold.flag == ffLevel or (stack.len > 0 and stack[^1].byLevel)
+    stack.add (fold.endLine, byLevel)
+    result.add(
+      if byLevel:
+        stack.len > level
+      else:
+        fold.flag == ffClosed
+    )
+
+proc drawnClosedAt(folds: seq[Fold], closed: seq[bool], line: int): int =
+  ## The outermost fold drawn closed holding `line`, -1 for none.
+  for i, fold in folds:
+    if fold.startLine > line:
+      break
+    if fold.hides(closed[i]) and line <= fold.endLine:
+      return i
+  -1
+
+proc innermostAt(folds: seq[Fold], line: int): int =
+  result = -1
+  for i, fold in folds:
+    if fold.startLine > line:
+      break
+    if line <= fold.endLine:
+      result = i
+
+proc checkAgainstWalk(state: FoldState, lines: int) =
+  let closed = closedByWalk(state.folds, state.level)
+  check state.closedFlags == closed
+  for line in 0 ..< lines:
+    let drawn = drawnClosedAt(state.folds, closed, line)
+    check state.outermostClosedAt(line, drawn = true) == drawn
+    check state.innermostFoldAt(line) == innermostAt(state.folds, line)
+
+suite "fold index":
+  test "the index follows every change and copies keep their own":
+    var r = initRand(7)
+    const Lines = 40
+    for round in 0 ..< 200:
+      var state = initFoldState()
+      for step in 0 ..< 40:
+        let saved = state
+        case r.rand(7)
+        of 0, 1, 2:
+          let first = r.rand(Lines - 1)
+          discard state.addFold(
+            first, min(Lines - 1, first + r.rand(10)), collapsed = r.rand(1) == 0
+          )
+        of 3:
+          discard state.openFold(r.rand(Lines - 1))
+        of 4:
+          discard state.closeFold(r.rand(Lines - 1))
+        of 5:
+          state.applyFoldLevel(r.rand(4))
+        of 6:
+          discard state.deleteFold(r.rand(Lines - 1))
+        else:
+          state.level = r.rand(4)
+        state.checkAgainstWalk(Lines)
+        # A copy taken before the change sees its own folds, though it
+        # shares the index.
+        saved.checkAgainstWalk(Lines)

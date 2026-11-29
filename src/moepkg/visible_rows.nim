@@ -94,23 +94,21 @@ iterator visibleLines*(
 ): VisibleLine =
   ## Walk lines from (`topLine`, `topWrapOffset`) downwards, up to `maxRows` rows.
   ## Skips hidden fold interiors; yields marker once. Handles mid-line top.
-  let folds =
-    if rl.buffer.isNil:
-      @[]
-    else:
-      rl.buffer.foldState.folds
+  ## Reads the live fold state at each step, so callers must not open or
+  ## close folds while iterating.
+  let noFolds = rl.buffer.isNil or rl.buffer.foldState.folds.len == 0
   var
     line = max(0, topLine)
     row = 0
     skip = max(0, topWrapOffset)
-    foldIdx = 0
   while line < rl.lineCount and row < maxRows:
-    # `folds` is sorted by startLine, so the index only moves forward.
-    while foldIdx < folds.len and
-        (not folds[foldIdx].collapsed or folds[foldIdx].endLine < line):
-      inc foldIdx
-    if foldIdx < folds.len and folds[foldIdx].startLine <= line:
-      let fold = folds[foldIdx]
+    let closedFold =
+      if noFolds:
+        none(Fold)
+      else:
+        rl.buffer.foldState.getCollapsedFoldAt(line)
+    if closedFold.isSome:
+      let fold = closedFold.get
       if fold.startLine == line:
         yield VisibleLine(
           line: line, startRow: row, skipSegments: 0, rows: 1, fold: some(fold)
@@ -118,7 +116,6 @@ iterator visibleLines*(
         inc row
       # Starting below the marker: the whole fold is off-screen above.
       line = fold.endLine + 1
-      inc foldIdx
     else:
       let
         total = rl.lineRows(line)

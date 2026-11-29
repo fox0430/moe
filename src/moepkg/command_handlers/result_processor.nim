@@ -358,8 +358,8 @@ proc processResultWithHost(
   of hrSaveAll:
     e.processSaveAllResult(r)
     return true # Unified: ops-moved kinds keep their own status message
-  of hrSetBoolOption, hrSetIntOption, hrSetFloatOption, hrToggleBoolOption,
-      hrShowOption, hrSetSyntaxLanguage:
+  of hrSetBoolOption, hrSetIntOption, hrSetFloatOption, hrSetChoiceOption,
+      hrToggleBoolOption, hrShowOption, hrSetSyntaxLanguage:
     return e.processSetOptionResult(r, activeBuffer)
   of hrUndo, hrRedo:
     return e.processHistoryResult(r, activeBuffer)

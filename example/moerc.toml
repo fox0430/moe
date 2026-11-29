@@ -18,6 +18,8 @@ softTabStop = 0                        # Tab/Backspace width in insert mode (0 =
 
 expandTab = false                      # Insert spaces instead of tab
 
+foldMethod = "manual"                  # How folds are made: "manual" (zf) or "indent"
+
 sidebar =  false                       # Show sidebar
 
 scrollbar = true                       # Show scrollbar

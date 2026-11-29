@@ -154,6 +154,7 @@ ignoring case and `_`. `${filetype}` expands to `Name`.
 | shiftWidth | integer | 0 | Indent width (0 = use tabStop) |
 | softTabStop | integer | 0 | Tab/Backspace width in insert mode (0 = use tabStop) |
 | expandTab | bool | false | Expand tabs to spaces |
+| foldMethod | string (enum: manual, indent) | manual | How folds are made in a new buffer: "manual" (zf) or "indent" (from the indent of the lines) |
 | sidebar | bool | true | Enable Sidebars for editor views |
 | scrollbar | bool | false | Enable scrollbar on the right edge of windows |
 | scrollbarWidth | integer | 1 | Scrollbar width in characters (0 = hidden) |
