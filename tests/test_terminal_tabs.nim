@@ -3071,3 +3071,59 @@ suite "WindowView - what a window draws":
     check win.viewerEntry.isNone
     check win.mode == EditorMode.Terminal
     check win.modeState.kind == mskTerminal
+
+suite "Terminal tabs - the status line names the session":
+  proc drawnScreen(e: Editor): seq[string] =
+    ## The rows of the frame, without the tab lines.
+    e.showTabLine = false
+    var buffer = newBuffer(120, 24)
+    buffer.area = Rect(x: 0, y: 0, width: 120, height: 24)
+    e.advanceLayoutForFrame(buffer, false)
+    e.renderSplitView(buffer)
+    e.renderBottomLines(buffer)
+    for y in 0 ..< 24:
+      var row = ""
+      for x in 0 ..< 120:
+        row.add buffer[x, y].symbol
+      result.add row
+
+  proc names(e: Editor, name: string): bool =
+    e.drawnScreen.anyIt(name in it)
+
+  test "in Terminal-Input, Terminal-Normal and Visual, with either status line":
+    for multiple in [true, false]:
+      let e = createTestEditor()
+      e.multiStatusLine = multiple
+      discard registerFakeTerminal(e, "bash")
+      discard registerFakeTerminal(e, "bash")
+      check e.names("[Terminal: bash (1)]")
+      discard e.enterNormal()
+      check e.names("[Terminal: bash (1)]")
+      e.press("v")
+      check e.names("[Terminal: bash (1)]")
+      check not e.names("[No Name]")
+
+  test "each window names its own session":
+    let e = createTestEditor()
+    discard registerFakeTerminal(e, "bash")
+    require e.hsplit().isOk
+    discard registerFakeTerminal(e, "bash")
+    check e.names("[Terminal: bash]")
+    check e.names("[Terminal: bash (1)]")
+
+  test "Visual in Terminal-Normal names the session, not the copy":
+    let e = createTestEditor()
+    discard registerFakeTerminal(e, "bash")
+    discard e.enterNormal()
+    e.press("v")
+    check e.activeWindow.buffer != e.tabBuffer(e.activeWindow)
+    let buffers = e.statusBuffers(e.activeWindow)
+    check buffers.view == e.activeWindow.buffer
+    check buffers.shown == e.tabBuffer(e.activeWindow)
+
+  test "not under the FileTree sidebar":
+    let e = createTestEditor()
+    discard registerFakeTerminal(e, "bash")
+    e.toggleFileTree(none(string), e.activeBuffer)
+    require e.focusFileTreeWindow()
+    check e.statusBuffers(e.activeWindow).shown.displayName.isNone

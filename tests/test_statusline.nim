@@ -35,6 +35,11 @@ import ../src/moepkg/display_path {.all.}
 privateAccess(StatusItem)
 privateAccess(Ruler)
 
+converter alone(textBuffer: TextBuffer): StatusBuffers =
+  ## A window that draws the buffer it shows, as every window but
+  ## Terminal-Normal's.
+  StatusBuffers(view: textBuffer, shown: textBuffer)
+
 proc createTestState(): EditorState =
   ## Create a minimal EditorState for testing
   let cfg = newEditorConfig()
@@ -98,15 +103,11 @@ proc createTestStatusLineConfig(): StatusLineConfig =
   )
 
 proc activeSetupText(
-    state: EditorState, textBuffer: TextBuffer, setupText: string
+    state: EditorState, buffers: StatusBuffers, setupText: string
 ): string =
   ## `setupText` with the active window's values.
   parseSetupText(
-    state.git,
-    textBuffer,
-    state.cursor,
-    state.windowModeText(state.mode, true),
-    setupText,
+    state.git, buffers, state.cursor, state.windowModeText(state.mode, true), setupText
   )
 
 proc activeRuler(
@@ -422,6 +423,41 @@ suite "StatusLine - buildFileDisplay":
 
     check result == " [No Name]"
 
+  test "A named buffer shows its name in Terminal and Normal, with no mark":
+    let textBuffer = createTestTextBuffer(modified = true)
+    textBuffer.displayName = some("[Terminal: sh (1)]")
+    var config = createTestStatusLineConfig()
+    for mode in [EditorMode.Terminal, EditorMode.Normal, EditorMode.Visual]:
+      check buildFileDisplay(textBuffer, mode, config).joined == " [Terminal: sh (1)]"
+
+    check buildFileDisplay(textBuffer, EditorMode.Help, config).len == 0
+
+    # In place of [No Name], which shows whatever these say
+    config.filename = false
+    config.directory = false
+    check buildFileDisplay(textBuffer, EditorMode.Normal, config).joined ==
+      " [Terminal: sh (1)]"
+
+  test "A named buffer still shows the preserved-work mark":
+    let textBuffer = createTestTextBuffer()
+    textBuffer.displayName = some("[Terminal: sh (1)]")
+    let result = buildFileDisplay(
+      textBuffer,
+      EditorMode.Normal,
+      createTestStatusLineConfig(),
+      owesPreservedWork = true,
+    ).joined
+
+    check result == " " & PreservedWorkMark & " [Terminal: sh (1)]"
+
+  test "A buffer name's control characters are not drawn":
+    let textBuffer = createTestTextBuffer()
+    textBuffer.displayName = some("[Terminal: a\x1b[31m]")
+    let shown = buildFileDisplay(
+      textBuffer, EditorMode.Terminal, createTestStatusLineConfig()
+    ).joined
+    check '\x1b' notin shown
+
   test "Display full path when directory is enabled":
     let textBuffer = createTestTextBuffer("/path/to/file.nim")
     var config = createTestStatusLineConfig()
@@ -585,6 +621,20 @@ suite "StatusLine - buildFileDisplay":
     check buildFileDisplay(textBuffer, EditorMode.Normal, config).joined == ""
 
 suite "StatusLine - parseSetupText":
+  test "Lines and columns of the view, the rest of the buffer shown":
+    var state = createTestState()
+    state.cursor.line = 1
+    let
+      view = createMultiLineBuffer(3)
+      shown = createTestTextBuffer("/path/to/file.nim")
+    shown.language = SourceLanguage.langNim
+    let result = activeSetupText(
+      state,
+      StatusBuffers(view: view, shown: shown),
+      "{lineNumber}/{totalLines} {totalColumns} {filename} {fileType}",
+    )
+    check result == "2/3 5 file.nim Nim"
+
   test "Parse lineNumber placeholder":
     var state = createTestState()
     state.cursor.line = 9 # 0-indexed, so line 10
@@ -1421,6 +1471,16 @@ suite "StatusLine - layoutStatusLine":
       (left: @[" NORMAL ", " <atus_line.nim"], ruler: before.text, rulerCol: 30)
     check layoutStatusLine([mode, longName], after, 40) ==
       (left: @[" NORMAL ", " <atus_line.nim"], ruler: after.text, rulerCol: 28)
+
+  test "Extras go before a buffer name is cut, though it has a slash":
+    let left =
+      [mode, part(" +1 ~0 -0", srExtra), part(" [Terminal: ls /tmp/foo]", srBufferName)]
+    check layoutStatusLine(left, Ruler(), 41).left ==
+      @[" NORMAL ", " +1 ~0 -0", " [Terminal: ls /tmp/foo]"]
+    check layoutStatusLine(left, Ruler(), 40).left ==
+      @[" NORMAL ", "", " [Terminal: ls /tmp/foo]"]
+    check layoutStatusLine(left, Ruler(), 30).left ==
+      @[" NORMAL ", "", " <rminal: ls /tmp/foo]"]
 
   test "A wide character at the cut leaves no gap before the next part":
     let left = [part(" 日本語ファイル.nim", srName), part(" [+]", srMark)]

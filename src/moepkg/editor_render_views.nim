@@ -383,6 +383,17 @@ proc advanceLayoutForFrame*(e: Editor, buffer: Buffer, wasResized: bool) =
   ## `advanceLayoutForFrame` for the area of `buffer`.
   e.advanceLayoutForFrame(buffer.area, wasResized)
 
+proc statusBuffers*(e: Editor, window: EditorWindow): StatusBuffers =
+  ## What the status line of `window` reads. It stands for the tab it shows,
+  ## since Terminal-Normal's copy has no name or path of its own, else for what
+  ## it draws (a viewer, the FileTree sidebar).
+  let
+    tab = e.tabBuffer(window)
+    showsTab = e.isShowingTab(window, tab.id)
+  # Only Terminal-Normal draws a copy of its tab; a text tab is drawn itself.
+  assert not showsTab or window.buffer == tab or window.modeState.kind == mskTerminal
+  StatusBuffers(view: window.buffer, shown: if showsTab: tab else: window.buffer)
+
 proc renderSplitView*(e: Editor, buffer: var Buffer) =
   ## Paint the split window view. Read-only: viewport scrolling, selection-list
   ## cursor sync, and screen cursor/visibility are advanced beforehand in
@@ -456,8 +467,9 @@ proc renderSplitView*(e: Editor, buffer: var Buffer) =
           window.viewport.y + window.viewport.height, layout.reservedLines
         ),
       )
+      let statusBuffers = e.statusBuffers(window)
       e.state.renderWindowStatusLine(
-        window.buffer,
+        statusBuffers,
         buffer,
         statusLineY,
         window.viewport.x,
@@ -466,7 +478,7 @@ proc renderSplitView*(e: Editor, buffer: var Buffer) =
         window.shownMode,
         window.cursor,
         e.config.statusLine,
-        e.owesPreservedWork(window.buffer),
+        e.owesPreservedWork(statusBuffers.shown),
         recording,
       )
 
@@ -553,12 +565,13 @@ proc renderBottomLines*(e: Editor, buffer: var Buffer) =
       findMaxBottomY(e.windowManager.windows), e.calculateReservedLines(true)
     )
     if statusY >= buffer.area.y:
+      let statusBuffers = e.statusBuffers(e.activeWindow)
       e.state.renderStatusLine(
-        e.activeBuffer(),
+        statusBuffers,
         buffer,
         statusY,
         e.config.statusLine,
-        e.owesPreservedWork(e.activeBuffer()),
+        e.owesPreservedWork(statusBuffers.shown),
         recording,
       )
 
