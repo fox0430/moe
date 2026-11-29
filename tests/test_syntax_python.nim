@@ -22,10 +22,10 @@ import std/unittest
 import ../src/moepkg/syntax/[tokenizer, syntax_python]
 
 suite "syntax_python - pythonKeywords constant":
-  test "pythonKeywords contains boolean values":
-    check "False" in pythonKeywords
+  test "pythonKeywords excludes boolean values":
+    check "False" notin pythonKeywords
     check "None" in pythonKeywords
-    check "True" in pythonKeywords
+    check "True" notin pythonKeywords
 
   test "pythonKeywords contains control flow keywords":
     check "if" in pythonKeywords
@@ -146,18 +146,18 @@ suite "syntax_python - pythonNextToken keywords":
     check g.kind == gtKeyword
     check g.length == 4
 
-  test "True keyword":
+  test "True boolean":
     var g: GeneralTokenizer
     g.initGeneralTokenizer("True")
     g.pythonNextToken()
-    check g.kind == gtKeyword
+    check g.kind == gtBoolean
     check g.length == 4
 
-  test "False keyword":
+  test "False boolean":
     var g: GeneralTokenizer
     g.initGeneralTokenizer("False")
     g.pythonNextToken()
-    check g.kind == gtKeyword
+    check g.kind == gtBoolean
     check g.length == 5
 
   test "None keyword":
@@ -1163,7 +1163,7 @@ suite "syntax_python - pythonNextToken boolean and None":
     g.pythonNextToken() # space
 
     g.pythonNextToken() # True
-    check g.kind == gtKeyword
+    check g.kind == gtBoolean
     check g.length == 4
 
   test "False in expression":
@@ -1176,7 +1176,7 @@ suite "syntax_python - pythonNextToken boolean and None":
     g.pythonNextToken() # space
 
     g.pythonNextToken() # False
-    check g.kind == gtKeyword
+    check g.kind == gtBoolean
     check g.length == 5
 
   test "None in expression":

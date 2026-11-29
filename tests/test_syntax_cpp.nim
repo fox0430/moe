@@ -841,3 +841,18 @@ suite "syntax_cpp - raw strings":
     g.initGeneralTokenizer("R\"(x)\"")
     g.cNextToken()
     check g.kind == gtIdentifier
+
+suite "syntax_cpp - boolean literals":
+  test "true is boolean":
+    var g: GeneralTokenizer
+    g.initGeneralTokenizer("true")
+    g.cppNextToken()
+    check g.kind == gtBoolean
+    check g.length == 4
+
+  test "false is boolean":
+    var g: GeneralTokenizer
+    g.initGeneralTokenizer("false")
+    g.cppNextToken()
+    check g.kind == gtBoolean
+    check g.length == 5
