@@ -314,7 +314,7 @@ suite "hitAt":
   test "right of a closed fold's first line is the fold's start":
     let buf = newTextBuffer("ab\ncd\nef")
     check buf.foldState.addFold(0, 1)
-    buf.foldState.folds[0].collapsed = true
+    buf.foldState.setFlag(0, ffClosed)
     check buf.noWrap.hit(0, 1) == (at(0, 1), true)
     check buf.noWrap.hit(0, 9) == (at(0, 0), true)
 

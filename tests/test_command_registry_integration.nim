@@ -8262,7 +8262,7 @@ suite "executeCommand - closed folds are edited as a whole":
     # Yank widens like any other operator, but changes no text and opens nothing.
     # A charwise motion stays charwise, to the end of the fold's last line.
     check buffer.len == 4
-    check buffer.foldState.folds[0].collapsed
+    check buffer.foldState.isClosed(0)
     let reg = ctx.state.registers.getNoNamedRegister()
     check reg.getContent() == "hello world\n1\n2"
     check reg.kind == rkChars
@@ -8320,7 +8320,7 @@ suite "executeCommand - closed folds are edited as a whole":
       check buffer[i] != $i
     check buffer[4] == "4"
     check buffer[5] == "5"
-    check buffer.foldState.folds[0].collapsed
+    check buffer.foldState.isClosed(0)
 
   test "dd on a closed fold deletes the fold, not one line":
     let buffer = newTextBuffer("0\n1\n2\n3\n4")
@@ -8347,7 +8347,7 @@ suite "executeCommand - closed folds are edited as a whole":
     check registry.executeCommand(ctx, cmd).isOk
     check buffer.len == 4
     check buffer[1] == "1 2"
-    check buffer.foldState.folds[0].collapsed
+    check buffer.foldState.isClosed(0)
 
   test "r replaces one character and leaves the fold closed":
     # r is not an operator either: it edits the fold's first line in place.
@@ -8363,7 +8363,7 @@ suite "executeCommand - closed folds are edited as a whole":
     check registry.executeCommand(ctx, cmd).isOk
     check buffer.len == 4
     check buffer[0] == "Zbc"
-    check buffer.foldState.folds[0].collapsed
+    check buffer.foldState.isClosed(0)
 
   test "navigation leaves a collapsed fold closed":
     let buffer = newTextBuffer("0\n1\n2\n3\n4")
@@ -8374,7 +8374,7 @@ suite "executeCommand - closed folds are edited as a whole":
 
     let cmd = Command(kind: ctMotion, motion: Motion.Down, count: 1)
     check registry.executeCommand(ctx, cmd).isOk
-    check buffer.foldState.folds[0].collapsed
+    check buffer.foldState.isClosed(0)
 
   test "a rejected edit leaves the fold state untouched":
     # Nothing widens or opens before a command that turns out to be a no-op:
@@ -8387,7 +8387,7 @@ suite "executeCommand - closed folds are edited as a whole":
 
     let cmd = Command(kind: ctCustom, commandId: "edit.paste", count: 1)
     discard registry.executeCommand(ctx, cmd)
-    check buffer.foldState.folds[0].collapsed
+    check buffer.foldState.isClosed(0)
 
   test "a paste that fails to start leaves the cursor where it was":
     # The linewise paste moves the cursor to the fold boundary before it writes
@@ -8406,7 +8406,7 @@ suite "executeCommand - closed folds are edited as a whole":
     let cmd = Command(kind: ctCustom, commandId: "edit.paste", count: 2)
     check registry.executeCommand(ctx, cmd).isErr
     check ctx.cursor == BufferPosition(line: 0, column: 0)
-    check buffer.foldState.folds[0].collapsed
+    check buffer.foldState.isClosed(0)
 
   test "s on a closed fold empties it down to one line and enters Insert":
     let buffer = newTextBuffer("  head\n1\n2\ntail")
@@ -8440,7 +8440,7 @@ suite "executeCommand - closed folds are edited as a whole":
     check buffer.len == 4
     check buffer[0] == "hea"
     check ctx.state.registers.getNoNamedRegister().getContent() == "d"
-    check buffer.foldState.folds[0].collapsed
+    check buffer.foldState.isClosed(0)
 
   test "x on a closed fold is what . repeats afterwards":
     let buffer = newTextBuffer("head\n1\n2\ntail")
@@ -8690,7 +8690,7 @@ suite "executeCommand - visual selections covering a closed fold":
       check registry.executeCommand(ctx, cmd).isOk
       # The buffer and the fold are untouched; only the selection widened.
       check buffer.len == 5
-      check buffer.foldState.folds[0].collapsed
+      check buffer.foldState.isClosed(0)
       ctx.state.registers.getNoNamedRegister().getContent()
 
     let buffer = newTextBuffer("aaa\nbbb\nccc\nddd\ntail")
@@ -8786,7 +8786,7 @@ suite "executeCommand - a visual selection covers closed folds whole":
       check buffer[i] != $i
     check buffer[0] == "0"
     check buffer[5] == "5"
-    check buffer.foldState.getFoldAt(2).get.collapsed
+    check buffer.foldState.isClosed(buffer.foldState.foldIndexAt(2).get)
 
   test "a visual edit leaves folds outside the selection closed":
     let buffer = newTextBuffer("0\n1\n2\n3\n4\n5\n6")
@@ -8800,7 +8800,7 @@ suite "executeCommand - a visual selection covers closed folds whole":
 
     let cmd = Command(kind: ctCustom, commandId: "visual.indent", count: 1)
     check registry.executeCommand(ctx, cmd).isOk
-    check buffer.foldState.getFoldAt(4).get.collapsed
+    check buffer.foldState.isClosed(buffer.foldState.foldIndexAt(4).get)
 
 suite "executeCommand - read-only gate and the visual selection":
   # The gate unwinds the selection only when one is actually active.

@@ -26,7 +26,8 @@ import pkg/results
 
 import
   ../[
-    cursor_util, types, motion, modes, registers, logger, unicode_utils, pending_input
+    cursor_util, types, motion, modes, registers, logger, unicode_utils, pending_input,
+    fold_open,
   ]
 import ../buffer/[core, edit, undo]
 import ../command_handlers/insert_commands
@@ -304,6 +305,8 @@ proc executeOperatorOnRange*(
       return err("Transaction failed: " & txr.error)
 
     moveToFirstNonBlank(ctx, startLine)
+    # The cursor line is not in a closed fold, as Vim's op_shift.
+    ctx.state.openCursorLineFolds(ctx.buffer)
 
     return ok(())
   of OpLowerCase:

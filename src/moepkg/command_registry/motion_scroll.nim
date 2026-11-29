@@ -413,7 +413,6 @@ proc handleFoldToggleRecursive*(
 
 proc setFoldLevel(ctx: CommandContext, level: int) =
   ## Set 'foldlevel' and re-apply it to every fold.
-  ctx.buffer.foldLevel = level
   ctx.buffer.foldState.applyFoldLevel(level)
 
 proc handleFoldReduce*(ctx: CommandContext, args: seq[string]): Result[(), string] =
@@ -444,6 +443,9 @@ proc handleFoldCloseAll*(ctx: CommandContext, args: seq[string]): Result[(), str
 proc handleFoldCreate*(ctx: CommandContext, args: seq[string]): Result[(), string] =
   ## Create fold from visual selection (zf command)
   ## This is called from visual mode with the selection range
+  if ctx.buffer.foldMethod != fmManual:
+    ctx.state.leaveVisual()
+    return err("E350: Cannot create fold with current 'foldmethod'")
   let sel = ctx.state.operandSelection
   if not sel.active:
     ctx.state.statusMessage = "No selection"
@@ -463,6 +465,8 @@ proc handleFoldCreate*(ctx: CommandContext, args: seq[string]): Result[(), strin
 
 proc handleFoldDelete*(ctx: CommandContext, args: seq[string]): Result[(), string] =
   ## Delete fold at cursor position (zd command)
+  if ctx.buffer.foldMethod != fmManual:
+    return err("E351: Cannot delete fold with current 'foldmethod'")
   if ctx.buffer.foldState.deleteFold(ctx.cursor.line):
     ctx.state.statusMessage = "Fold deleted"
     return ok(())
@@ -472,6 +476,8 @@ proc handleFoldDelete*(ctx: CommandContext, args: seq[string]): Result[(), strin
 
 proc handleFoldDeleteAll*(ctx: CommandContext, args: seq[string]): Result[(), string] =
   ## Delete all folds (zD command)
+  if ctx.buffer.foldMethod != fmManual:
+    return err("E352: Cannot erase folds with current 'foldmethod'")
   let foldCount = ctx.buffer.foldState.folds.len
   if foldCount > 0:
     ctx.buffer.foldState.deleteAllFolds()

@@ -37,6 +37,7 @@ import
   background_process_types, persist_types, virtual_text_types, command_config_types,
   config_types, window_manager_types, lsp_integration_types
 import ../path_key
+import ../fold_open
 
 export
   types, motion, commands, command_registry, modes, handler_types,
@@ -296,8 +297,12 @@ proc addBuffer*(e: Editor, buf: TextBuffer) =
   ## Append `buf` to `e.buffers` and register it in `bufferIdIndex`, and
   ## subscribe the editor to the buffer's wholesale content replacements and
   ## row moves. Use this instead of `e.buffers.add` so the lookup table stays
-  ## in sync.
+  ## in sync. A buffer with no folds yet takes the configured 'foldmethod',
+  ## but for text no file holds that cannot be edited, as a command's output.
   e.buffers.add(buf)
+  if buf.foldState.folds.len == 0 and (buf.filePath.isSome or not buf.readOnly):
+    buf.foldMethod = e.config.standard.foldMethod
+    e.state.syncIndentFolds(buf)
   e.bufferIdIndex[buf.id] = buf
   let editor = e
   buf.setRowsMovedHook(

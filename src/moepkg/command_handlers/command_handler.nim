@@ -316,6 +316,12 @@ proc executeSet*(
     parseSetIntValue(spec, value.get)
   of sokFloat:
     parseSetFloatValue(spec, value.get)
+  of sokChoice:
+    if value.get notin spec.choices:
+      return rejected("E474: Invalid argument")
+    HandlerResult(
+      kind: hrSetChoiceOption, choiceOption: spec.choiceOption, choiceValue: value.get
+    )
 
 proc executeHelp*(handler: CommandModeHandler, topic: Option[string]): HandlerResult =
   ## Execute help command (:help, :help topic) - opens the help viewer.

@@ -116,6 +116,11 @@ proc parseHighlightBackend*(s: string): HighlightBackend =
   of "matter": hbMatter
   else: hbBuiltin
 
+proc parseFoldMethod*(s: string): FoldMethod =
+  case s
+  of "indent": fmIndent
+  else: fmManual
+
 proc parseBracketSplitMode*(s: string): BracketSplitMode =
   case s
   of "disable": bsmDisable
@@ -430,3 +435,4 @@ const
   ValidBufferBackendKinds* = ["auto", "gapBuffer", "sqrtDecomp", "rope", "pieceTable"]
   ValidHighlightBackends* = ["builtin", "matter"]
   ValidBracketSplitModes* = ["disable", "noIndent", "indent"]
+  ValidFoldMethods* = ["manual", "indent"]

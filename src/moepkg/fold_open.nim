@@ -8,6 +8,17 @@ import std/options
 import types, modes
 import buffer/[core, fold]
 
+proc syncIndentFolds*(state: EditorState, buffer: TextBuffer) =
+  ## Make `buffer`'s indent folds from its whole text when they are not made
+  ## yet or its 'shiftwidth' (0 is 'tabstop') or 'tabstop' changed. Its edits
+  ## keep them up to date.
+  if buffer.isNil or buffer.foldMethod != fmIndent:
+    return
+  let
+    tabStop = state.tabStop(buffer)
+    shiftWidth = state.shiftWidth(buffer)
+  buffer.syncIndentFolds(if shiftWidth > 0: shiftWidth else: tabStop, tabStop)
+
 proc opensFolds*(state: EditorState): bool =
   state.keyTyped and state.pendingInput.pendingOperator.isNone
 

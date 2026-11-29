@@ -781,6 +781,21 @@ suite "CommandCompletion - triggerArgumentCompletion":
       # argStartX = 1 (":") + 3 ("set") + 1 (space) + the option and its "="
       check mgr.argStartX == line.find('=') + 1
 
+  test "After :set foldmethod= its names complete, past the =":
+    for (line, names) in [
+      (":set foldmethod=", @["manual", "indent"]),
+      (":set fdm=i", @["indent"]),
+      (":set FDM=m", @["manual"]),
+    ]:
+      checkpoint line
+      let mgr = newCommandCompletionManager()
+      mgr.triggerBuiltinArgCompletion(line)
+
+      check mgr.state == ccsActive
+      check mgr.mode == cmSetValue
+      check mgr.menu.entries.mapIt(it.command) == names
+      check mgr.argStartX == line.find('=') + 1
+
   test "After :syntax its subcommands complete":
     for line in [":syntax ", ":sy ", ":SYNTAX ", ":SY "]:
       checkpoint line
@@ -1503,6 +1518,8 @@ suite "CommandCompletion - SetOptions and executeSet sync":
       # Float options
       "scrollfriction",
       "scrollairdrag",
+      # Options taking a name
+      "foldmethod",
     ]
     for opt in executeSetPrimaryOptions:
       check opt in SetOptions
@@ -1529,6 +1546,7 @@ suite "CommandCompletion - SetOptions and executeSet sync":
       "buildonsave", "nobuildonsave", "showgitinactive", "noshowgitinactive", "wrap",
       "nowrap", "expandtab", "noexpandtab", "scrollbar", "noscrollbar", "tabstop",
       "shiftwidth", "softtabstop", "scrollbarwidth", "scrollfriction", "scrollairdrag",
+      "foldmethod",
     ]
     for key in SetOptions.keys:
       check key in executeSetPrimaryOptions

@@ -423,6 +423,13 @@ proc refreshLspFolds*(e: Editor): Future[void] {.async: (raises: []).} =
       return
 
     let activeBuffer = e.activeBuffer()
+    template refuseForFoldMethod() =
+      if activeBuffer.foldMethod != fmManual:
+        e.state.statusMessage =
+          "LSP fold is not available with foldmethod=" & $activeBuffer.foldMethod
+        return
+
+    refuseForFoldMethod()
 
     # hasFoldingRangeSupport indexes the capability table; guard the lookup so
     # this raises-[] proc stays exception-free.
@@ -442,6 +449,8 @@ proc refreshLspFolds*(e: Editor): Future[void] {.async: (raises: []).} =
     if foldResult.isErr:
       e.state.statusMessage = "LSP fold failed: " & sanitizeForLog(foldResult.error)
       return
+    # 'foldmethod' may have changed while the server answered.
+    refuseForFoldMethod()
 
     let count = foldResult.get
     e.state.statusMessage =

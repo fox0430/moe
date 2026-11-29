@@ -80,6 +80,10 @@ type
     fsoScrollFriction
     fsoScrollAirDrag
 
+  ChoiceSettingOption* = enum
+    ## Options that take one of a few names via `:set X=name`.
+    csoFoldMethod
+
   IntBound* = enum
     ## Validation rule for integer-valued options. The variant determines
     ## both the accepted range and the error wording.
@@ -90,6 +94,7 @@ type
     sokBool
     sokInt
     sokFloat
+    sokChoice
 
   SetOptionSpec* = object
     longName*: string
@@ -116,6 +121,9 @@ type
       floatExample*: float
         ## All current float options use `>= 0` with `must be non-negative`,
         ## so no bound variant is needed. Shown in help and completion.
+    of sokChoice:
+      choiceOption*: ChoiceSettingOption
+      choices*: seq[string] ## The names it takes, shown in help and completion
 
 const SetOptionTable*: seq[SetOptionSpec] = @[
   SetOptionSpec(
@@ -405,6 +413,15 @@ const SetOptionTable*: seq[SetOptionSpec] = @[
     floatOption: fsoScrollAirDrag,
     floatExample: 2.0,
   ),
+  SetOptionSpec(
+    longName: "foldmethod",
+    shortName: "fdm",
+    description:
+      "Change how folds are made: `manual` (by hand, `zf`) or `indent` (from the indent)",
+    kind: sokChoice,
+    choiceOption: csoFoldMethod,
+    choices: @["manual", "indent"],
+  ),
 ]
 
 proc intBoundError*(bound: IntBound): string =
@@ -435,6 +452,7 @@ const
   boolOptionNames = optionNames(BoolSettingOption, sokBool, boolOption)
   intOptionNames = optionNames(IntSettingOption, sokInt, intOption)
   floatOptionNames = optionNames(FloatSettingOption, sokFloat, floatOption)
+  choiceOptionNames = optionNames(ChoiceSettingOption, sokChoice, choiceOption)
 
 proc longName*(option: BoolSettingOption): string =
   boolOptionNames[option]
@@ -444,3 +462,6 @@ proc longName*(option: IntSettingOption): string =
 
 proc longName*(option: FloatSettingOption): string =
   floatOptionNames[option]
+
+proc longName*(option: ChoiceSettingOption): string =
+  choiceOptionNames[option]

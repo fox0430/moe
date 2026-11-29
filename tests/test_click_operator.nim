@@ -161,7 +161,7 @@ suite "A click with an operator waiting":
     block:
       let e = createTestEditor("l1 a\nl2 b\nl3 c\nl4 defg\nl5")
       check e.activeBuffer.foldState.addFold(1, 3)
-      e.activeBuffer.foldState.folds[0].collapsed = true
+      e.activeBuffer.foldState.setFlag(0, ffClosed)
       e.cursor = pos(0, 2)
       e.press("d")
       e.click(1, 49)
@@ -170,7 +170,7 @@ suite "A click with an operator waiting":
     block:
       let e = createTestEditor("l1 a\nl2 b\nl3 c\nl4 defg\nl5")
       check e.activeBuffer.foldState.addFold(0, 2)
-      e.activeBuffer.foldState.folds[0].collapsed = true
+      e.activeBuffer.foldState.setFlag(0, ffClosed)
       e.cursor = pos(3, 4)
       e.press("d")
       e.click(0, 49)
@@ -404,7 +404,7 @@ suite "A click with an operator waiting":
     for search in [false, true]:
       let e = createTestEditor("l1 a\nl2 b\nl3 c\nl4 defg\nl5")
       check e.activeBuffer.foldState.addFold(0, 2)
-      e.activeBuffer.foldState.folds[0].collapsed = true
+      e.activeBuffer.foldState.setFlag(0, ffClosed)
       e.cursor = pos(3, 3)
       e.press("c")
       if search:
@@ -418,12 +418,12 @@ suite "A click with an operator waiting":
   test "a yank that ends in a closed fold leaves it closed":
     let e = createTestEditor("l1 a\nl2 b\nl3 c\nl4 defg\nl5")
     check e.activeBuffer.foldState.addFold(0, 2)
-    e.activeBuffer.foldState.folds[0].collapsed = true
+    e.activeBuffer.foldState.setFlag(0, ffClosed)
     e.cursor = pos(3, 3)
     e.press("y")
     e.click(0, 1)
 
-    check e.activeBuffer.foldState.folds[0].collapsed
+    check e.activeBuffer.foldState.isClosed(0)
 
   test "a read-only buffer is left alone":
     let e = createTestEditor()

@@ -98,6 +98,8 @@ const SetOptions*: Table[string, string] = block:
     of sokFloat:
       t[spec.longName] =
         desc & " (e.g., " & spec.longName & "=" & $spec.floatExample & ")"
+    of sokChoice:
+      t[spec.longName] = desc & " (" & spec.choices.join(", ") & ")"
   t
 
 # Command collection
@@ -319,6 +321,18 @@ proc namesSyntaxOption(name: string): bool =
     if spec.kind == sokBool and spec.boolOption == bsoSyntax:
       return name == spec.longName or name == spec.shortName
 
+proc choiceOption(name: string): Option[SetOptionSpec] =
+  ## The option `name` names, long or short, when it takes one of a few names.
+  for spec in SetOptionTable:
+    if spec.kind == sokChoice and (name == spec.longName or name == spec.shortName):
+      return some(spec)
+
+proc collectChoices*(spec: SetOptionSpec, prefix: string): seq[CommandCompletionEntry] =
+  ## The names `spec` takes that `prefix` begins.
+  for choice in spec.choices:
+    if choice.startsWith(prefix):
+      result.add CommandCompletionEntry(command: choice, description: "")
+
 proc collectSyntaxLanguages*(prefix: string): seq[CommandCompletionEntry] =
   ## The values `:set syntax=` takes that `prefix` matches: `on`, `off` and the
   ## languages by their `${filetype}` names.
@@ -492,10 +506,19 @@ proc triggerArgumentCompletion*(
   # Determine completion mode based on command
   if cmd == "set":
     let eq = arg.find('=')
-    if eq >= 0 and arg[0 ..< eq].toLowerAscii.namesSyntaxOption:
+    let choices =
+      if eq >= 0:
+        arg[0 ..< eq].toLowerAscii.choiceOption
+      else:
+        none(SetOptionSpec)
+    if eq >= 0 and (arg[0 ..< eq].toLowerAscii.namesSyntaxOption or choices.isSome):
       mgr.mode = cmSetValue
       prefix = arg[eq + 1 .. ^1]
-      mgr.menu.entries = collectSyntaxLanguages(prefix)
+      mgr.menu.entries =
+        if choices.isSome:
+          choices.get.collectChoices(prefix)
+        else:
+          collectSyntaxLanguages(prefix)
       mgr.argStartX = baseArgX + arg[0 .. eq].charLen
     else:
       mgr.mode = cmSetOption

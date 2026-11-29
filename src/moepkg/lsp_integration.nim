@@ -20,7 +20,7 @@
 ## LSP Integration with Editor
 ## Connects LspService to Editor, TextBuffer, and UI components
 
-import std/[options, json, strutils, algorithm, sequtils, tables, times, unicode]
+import std/[options, json, strutils, algorithm, tables, times, unicode]
 from std/os import fileExists, isAbsolute
 from std/macros import getCustomPragmaVal
 
@@ -2273,9 +2273,29 @@ proc applyLspFoldingRanges*(
   ## When `startCollapsed` is true the folds are added collapsed (fold-all)
   ## and 'foldlevel' drops to 0, so zr/zm start from there. This is zM for the
   ## LSP folds only: manual folds keep their state.
+  ## Nothing is added while the folds are made from the indent, which the
+  ## ranges, starting a line above them, would cross.
+  if buffer.foldMethod != fmManual:
+    return 0
+  # Taken before the old LSP folds go, which the folds in them may go by.
+  var kept = buffer.foldState.closedFlags
   if clearExisting:
-    buffer.foldState.folds.keepItIf(it.source != fsLsp)
+    var gone = newSeq[bool](kept.len)
+    for i, fold in buffer.foldState.folds:
+      gone[i] = fold.source == fsLsp
+    var survivors: seq[bool]
+    for i, closed in kept:
+      if not gone[i]:
+        survivors.add closed
+    kept = survivors
+    buffer.foldState.removeFolds(gone)
 
+  let before = buffer.foldState
+  if startCollapsed:
+    # The folds there keep how they are drawn as 'foldlevel' drops.
+    for i, closed in kept:
+      buffer.foldState.setFlag(i, if closed: ffClosed else: ffOpen)
+    buffer.foldLevel = 0
   var added = 0
   for range in ranges:
     # Skip invalid ranges.
@@ -2298,8 +2318,8 @@ proc applyLspFoldingRanges*(
     ):
       inc added
 
-  if startCollapsed and added > 0:
-    buffer.foldLevel = 0
+  if added == 0:
+    buffer.foldState = before
   return added
 
 # Cleanup

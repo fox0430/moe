@@ -2805,7 +2805,7 @@ suite "CommandModeHandler - Ex ranges cover closed folds whole":
     check result.kind == hrSubstitute
     check buffer.getLine(1) == "bar"
     check buffer.getLine(2) == "bar"
-    check buffer.foldState.getFoldAt(1).get.collapsed == true
+    check buffer.foldState.isClosed(buffer.foldState.foldIndexAt(1).get) == true
 
   test "substitute leaves a fold without a match closed":
     let buffer = setupBuffer(@["foo", "bbb", "ccc", "ddd"])
@@ -2822,7 +2822,7 @@ suite "CommandModeHandler - Ex ranges cover closed folds whole":
     )
     check result.kind == hrSubstitute
     check buffer.getLine(0) == "bar"
-    check buffer.foldState.getFoldAt(1).get.collapsed == true
+    check buffer.foldState.isClosed(buffer.foldState.foldIndexAt(1).get) == true
 
   test "delete widens its range to the whole fold":
     let handler = setupHandler()
@@ -2891,7 +2891,7 @@ suite "CommandModeHandler - Ex ranges cover closed folds whole":
     let result = buffer.executeStripWhitespace()
     check result.kind == hrStripWhitespace
     check buffer.getLine(1) == "bbb"
-    check buffer.foldState.getFoldAt(1).get.collapsed == true
+    check buffer.foldState.isClosed(buffer.foldState.foldIndexAt(1).get) == true
 
 suite "CommandModeHandler - runnable long command forms":
   test "Vim long forms reach their action":

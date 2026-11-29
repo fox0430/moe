@@ -509,7 +509,7 @@ suite "Lines typed below a fold's last line go into the fold, as Vim's foldMarkA
     e.state.cursor = BufferPosition(line: 3, column: 2)
     insertNewline(b, e.state)
     check e.foldRanges == @[(1, 4)]
-    check not b.foldState.folds[0].collapsed
+    check not b.foldState.isClosed(0)
     check b.editAnchor.isNone
 
   test "A line break run in Insert on a buffer no window shows opens no fold":
@@ -520,7 +520,7 @@ suite "Lines typed below a fold's last line go into the fold, as Vim's foldMarkA
     e.state.cursor = BufferPosition(line: 3, column: 2)
     insertNewline(other, e.state)
     check other.len == 7
-    check other.foldState.folds[0].collapsed
+    check other.foldState.isClosed(0)
     check other.editAnchor.isNone
 
   test "A line break a key types leaves the opening of its fold to the key":
@@ -532,7 +532,7 @@ suite "Lines typed below a fold's last line go into the fold, as Vim's foldMarkA
     e.state.anchorEdits(b)
     insertNewline(b, e.state)
     check b.editAnchor.isSome
-    check b.foldState.folds[0].collapsed
+    check b.foldState.isClosed(0)
     b.dropEditAnchor()
 
   test "A line break run outside Insert leaves the fold":

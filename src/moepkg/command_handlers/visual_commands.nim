@@ -29,7 +29,7 @@ import pkg/results
 import
   ../[
     cursor_util, types, registers, modes, config, unicode_utils, visual_selection,
-    visual_block,
+    visual_block, fold_open,
   ]
 import ../buffer/[core, edit, undo]
 import insert_commands, number_increment, put_text
@@ -331,6 +331,8 @@ proc shiftSelection(
       line: startLine, column: firstNonBlankColumn(buffer.getLine(startLine))
     )
   failedVisualEdit(state, txr)
+  # The cursor line is not in a closed fold, as Vim's op_shift.
+  state.openCursorLineFolds(buffer)
 
   state.statusMessage = ""
   state.leaveVisual()

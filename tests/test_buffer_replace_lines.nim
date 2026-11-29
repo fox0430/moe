@@ -207,10 +207,10 @@ suite "Buffer - replaceLines":
     check buf.replaceLines(2, 2, ["1", "2", "3"], keepRows = false).isOk
     check buf.contents == @["a", "b", "1", "2", "3", "e"]
     check buf.foldState.folds[0] ==
-      Fold(startLine: 1, endLine: 3, collapsed: true, source: fsManual)
+      Fold(startLine: 1, endLine: 3, flag: ffClosed, source: fsManual)
     check buf.undo().isOk
     check buf.foldState.folds[0] ==
-      Fold(startLine: 1, endLine: 3, collapsed: true, source: fsManual)
+      Fold(startLine: 1, endLine: 3, flag: ffClosed, source: fsManual)
 
   test "A fold below the span moves with its lines":
     let buf = bufferOf("a", "b", "c", "d", "e")

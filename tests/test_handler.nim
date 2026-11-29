@@ -5638,10 +5638,10 @@ suite "handleKeyCombo - Insert resumes after the Ctrl-o command":
 
     check e.state.mode == EditorMode.Insert
     check e.cursor.line == 1
-    check e.activeBuffer.foldState.folds[0].collapsed
+    check e.activeBuffer.foldState.isClosed(0)
 
     e.press("x")
-    check not e.activeBuffer.foldState.folds[0].collapsed
+    check not e.activeBuffer.foldState.isClosed(0)
 
   test "Ctrl-C in a command line resumes Insert":
     let e = createEditorForCtrlO("abc")

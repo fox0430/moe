@@ -25,14 +25,14 @@ import std/[algorithm, deques, hashes, options, os, tables, times, unicode]
 
 import
   ../[encoding, highlight, logger, path_key, primitives, setting_issue, unicode_utils]
-import ../types/[highlight_types, fold_join]
+import ../types/[highlight_types, fold_join, fold_method]
 when defined(moe.matter) or defined(features.moe.matter):
   import ../syntax/matter_backend
 import ../buffer_backends/[gap_buffer, sqrt_decomp, rope, piece_table]
-import cow_seq, seq_delta, span_edit
+import cow_seq, seq_delta, span_edit, indent_fold
 
-export cow_seq, seq_delta, span_edit
-export fold_join
+export cow_seq, seq_delta, span_edit, indent_fold
+export fold_join, fold_method
 
 export
   CharacterEncoding, encodingToString, detectCharacterEncoding, BufferPosition,
@@ -144,6 +144,23 @@ type
   FoldSource* = enum
     fsManual ## Created by the user (e.g. the `zf` command)
     fsLsp ## Provided by an LSP server (textDocument/foldingRange)
+    fsIndent ## Derived from the indent of the lines ('foldmethod' indent)
+
+  FoldFlag* = enum
+    ## Whether a fold is open, as Vim's fd_flags.
+    ffOpen ## Open by hand
+    ffClosed ## Closed by hand
+    ffLevel ## As 'foldlevel' puts it, it and the folds in it: Vim's FD_LEVEL
+
+  IndentFoldKey* = object
+    ## The indent options the indent folds were made with, which the edits
+    ## keep them up to date with. `synced` false: not made yet.
+    synced*: bool
+    shiftWidth*: int
+    tabStop*: int
+    stale*: bool
+      ## Left as they were across text a substitute preview wrote, so the
+      ## next change makes them all again.
 
   EditAnchor* = object
     ## The line the cursor was on as a key began, moved with the text and -1
@@ -154,12 +171,37 @@ type
   Fold* = object ## Represents a foldable region of text (vim-like manual folding)
     startLine*: int # Fold start line (0-based, inclusive)
     endLine*: int # Fold end line (0-based, inclusive)
-    collapsed*: bool # Whether the fold is currently collapsed
+    flag*: FoldFlag ## Whether it is open; see `foldsClosed` for whether it is drawn so.
     collapsedText*: Option[string] # Custom text to display when collapsed (from LSP)
     source*: FoldSource # Origin of this fold (manual or LSP)
 
-  FoldState* = object ## Manages all folds in a buffer
-    folds*: seq[Fold] # List of all folds (sorted by startLine, outer-first on ties)
+  FoldIndex = object
+    ## What follows from the folds, made when first read after they change.
+    shapeGen: int ## `FoldState.shapeGen` `parent` and the rest were made for
+    parent: seq[int] ## The fold each is right in, -1 for none
+    depth: seq[int] ## 1 for a fold in no other
+    subtreeEnd: seq[int] ## The index past the last fold in it
+    closedFor: tuple[shapeGen, flagGen, level: int] ## What `closed` was made for
+    closed: seq[bool]
+
+  FoldState* = object
+    ## The folds of a buffer, sorted by startLine, outer-first on ties, and
+    ## never crossing. Changed only through the procs here, so what follows
+    ## from them (`FoldIndex`) stays in step.
+    items: seq[Fold]
+    level*: int
+      ## Vim's 'foldlevel', set by zr/zm/zR/zM. An undo puts back only the
+      ## folds, leaving it alone as Vim does.
+    indentKey*: IndentFoldKey
+    shapeGen: int ## Changes with the ranges and the number of the folds
+    flagGen: int ## Changes with their flags
+    index: ref FoldIndex ## Shared by copies, which tell it apart by the gens
+
+  FoldSnapshot* = object
+    ## The folds and the indent options they were made with, which a rollback
+    ## puts back together, leaving 'foldlevel' alone.
+    folds: seq[Fold]
+    indentKey: IndentFoldKey
 
   SearchMatch* = enum
     ## How a search pattern matches.
@@ -480,7 +522,7 @@ type
     cursorPos*: Option[BufferPosition] # Cursor position before the transaction
     namedMarksBefore*: NamedMarks
     lastVisualBefore*: Option[VisualArea]
-    foldsBefore*: FoldState ## Restored wholesale by a rollback
+    foldsBefore*: FoldSnapshot ## Restored by a rollback
 
   BufferStorage* = object
     ## The text backend, held by value on TextBuffer. Keeping the variant
@@ -667,9 +709,10 @@ type
 
     # Line folding state (vim-like manual folding)
     foldState*: FoldState
-    foldLevel*: int
-      ## Vim's 'foldlevel', set by zr/zm/zR/zM. Kept out of `foldState` and the
-      ## undo entries, so an undo leaves it alone as Vim does.
+    foldMethod*: FoldMethod
+      ## Vim's 'foldmethod'. With `fmIndent` the folds are made from the text,
+      ## first by `syncIndentFolds` and then again around each change, keeping
+      ## only whether each is open.
     editAnchor*: Option[EditAnchor]
 
     # Bookmarks (sorted list of bookmarked line numbers)
@@ -841,9 +884,233 @@ proc chooseBackend*(): BufferBackend =
   ## `chooseBackendForFile` instead.
   chooseBackendForFile(0)
 
+var foldGeneration {.threadvar.}: int
+  ## Gives each change to any FoldState its own gen, so copies sharing an
+  ## index never take each other's.
+
 proc initFoldState*(): FoldState =
   ## Initialize an empty fold state
-  FoldState(folds: @[])
+  FoldState()
+
+proc folds*(state: FoldState): lent seq[Fold] =
+  ## The folds, sorted by startLine, outer-first on ties.
+  state.items
+
+proc `==`*(a, b: FoldState): bool =
+  ## The same folds, 'foldlevel' and indent options, whatever the gens.
+  a.items == b.items and a.level == b.level and a.indentKey == b.indentKey
+
+proc foldLevel*(b: TextBuffer): int =
+  ## Vim's 'foldlevel'.
+  b.foldState.level
+
+proc `foldLevel=`*(b: TextBuffer, level: int) =
+  ## Set 'foldlevel', leaving the folds' flags alone.
+  b.foldState.level = level
+
+func hides*(fold: Fold, closed: bool): bool =
+  ## Whether `fold`, `closed` or not, is drawn closed: closed and more than
+  ## one line, as Vim's 'foldminlines' 1 never draws a one-line fold closed.
+  closed and fold.endLine > fold.startLine
+
+func byStartLine(fold: Fold, row: int): int =
+  cmp(fold.startLine, row)
+
+proc newGen(gen: var int, index: var ref FoldIndex) =
+  inc foldGeneration
+  gen = foldGeneration
+  if index.isNil:
+    index = new FoldIndex
+
+proc shapeChanged(state: var FoldState) =
+  newGen(state.shapeGen, state.index)
+
+proc flagsChanged(state: var FoldState) =
+  newGen(state.flagGen, state.index)
+
+proc shapeIndex(state: FoldState): ref FoldIndex =
+  ## The index with `parent`, `depth` and `subtreeEnd` up to date.
+  result = state.index
+  if result.isNil:
+    result = new FoldIndex
+    result.shapeGen = -1
+  if result.shapeGen == state.shapeGen and result.parent.len == state.items.len:
+    return
+  let n = state.items.len
+  result.parent.setLen(n)
+  result.depth.setLen(n)
+  result.subtreeEnd.setLen(n)
+  var stack: seq[int]
+  for i, fold in state.items:
+    while stack.len > 0 and state.items[stack[^1]].endLine < fold.startLine:
+      result.subtreeEnd[stack.pop] = i
+    result.parent[i] =
+      if stack.len > 0:
+        stack[^1]
+      else:
+        -1
+    result.depth[i] = stack.len + 1
+    stack.add i
+  for j in stack:
+    result.subtreeEnd[j] = n
+  result.shapeGen = state.shapeGen
+
+proc closedIndex(state: FoldState): ref FoldIndex =
+  ## The index with `closed` up to date too, as Vim's check_closed: a fold is
+  ## closed by 'foldlevel' when it or a fold around it goes by it.
+  result = state.shapeIndex
+  let key = (state.shapeGen, state.flagGen, state.level)
+  if result.closedFor == key and result.closed.len == state.items.len:
+    return
+  let n = state.items.len
+  result.closed.setLen(n)
+  var byLevel = newSeq[bool](n)
+  for i, fold in state.items:
+    let p = result.parent[i]
+    byLevel[i] = fold.flag == ffLevel or (p >= 0 and byLevel[p])
+    result.closed[i] =
+      if byLevel[i]:
+        result.depth[i] > state.level
+      else:
+        fold.flag == ffClosed
+  result.closedFor = key
+
+proc parentOf*(state: FoldState, index: int): int =
+  ## The fold the one at `index` is right in, -1 for none.
+  state.shapeIndex.parent[index]
+
+proc subtreeEnd*(state: FoldState, index: int): int =
+  ## The index past the last fold in the one at `index`.
+  state.shapeIndex.subtreeEnd[index]
+
+proc foldDepths*(state: FoldState): seq[int] =
+  ## Nesting depth of each fold, 1 for a top-level one.
+  state.shapeIndex.depth
+
+proc isClosed*(state: FoldState, index: int): bool =
+  ## Whether the fold at `index` is closed.
+  state.closedIndex.closed[index]
+
+proc closedFlags*(state: FoldState): seq[bool] =
+  ## Whether each fold is closed.
+  state.closedIndex.closed
+
+iterator foldsClosed*(state: FoldState): tuple[index: int, closed: bool] =
+  ## Each fold in order with whether it is closed. One a closed fold holds
+  ## may be closed or not.
+  let index = state.closedIndex
+  for i in 0 ..< state.items.len:
+    yield (i, index.closed[i])
+
+iterator foldChildren*(state: FoldState, parent: int): int =
+  ## The folds right in the one at `parent`, or in none when it is -1.
+  let index = state.shapeIndex
+  var i = parent + 1
+  let stop =
+    if parent >= 0:
+      index.subtreeEnd[parent]
+    else:
+      state.items.len
+  while i < stop:
+    yield i
+    i = index.subtreeEnd[i]
+
+proc innermostFoldAt*(state: FoldState, line: int): int =
+  ## The innermost fold holding `line`, -1 for none. The last fold starting by
+  ## `line` is in every fold holding it, as they never cross.
+  var i = state.items.upperBound(line, byStartLine) - 1
+  if i < 0:
+    return -1
+  let index = state.shapeIndex
+  while i >= 0 and state.items[i].endLine < line:
+    i = index.parent[i]
+  i
+
+iterator foldsAround*(state: FoldState, line: int): int =
+  ## The folds holding `line`, innermost first.
+  var i = state.innermostFoldAt(line)
+  if i >= 0:
+    let index = state.shapeIndex
+    while i >= 0:
+      yield i
+      i = index.parent[i]
+
+proc outermostClosedAt*(state: FoldState, line: int, drawn = false): int =
+  ## The outermost closed fold holding `line`, -1 for none; with `drawn`, the
+  ## outermost drawn closed (`hides`), which hides the rest.
+  result = -1
+  if state.items.len == 0:
+    return
+  let index = state.closedIndex
+  for i in state.foldsAround(line):
+    if index.closed[i] and (not drawn or state.items[i].hides(true)):
+      result = i
+
+proc setFlag*(state: var FoldState, index: int, flag: FoldFlag) =
+  if state.items[index].flag != flag:
+    state.items[index].flag = flag
+    state.flagsChanged
+
+proc setAllFlags*(state: var FoldState, flag: FoldFlag) =
+  for fold in state.items.mitems:
+    fold.flag = flag
+  state.flagsChanged
+
+proc relabelFolds*(state: var FoldState, source, to: FoldSource) =
+  ## Give the folds from `source` the source `to`.
+  for fold in state.items.mitems:
+    if fold.source == source:
+      fold.source = to
+
+proc insertFoldAt*(state: var FoldState, index: int, fold: Fold) =
+  ## Put `fold` at `index`, which keeps the order and crosses no fold.
+  state.items.insert(fold, index)
+  state.shapeChanged
+
+proc replaceFolds*(state: var FoldState, folds: sink seq[Fold]) =
+  ## Put `folds`, in order and never crossing, in place of the folds.
+  state.items = folds
+  state.shapeChanged
+
+proc clearFolds*(state: var FoldState) =
+  state.replaceFolds(@[])
+
+proc removeFolds*(state: var FoldState, gone: openArray[bool]) =
+  ## Remove the folds `gone` picks. The folds right in one going by
+  ## 'foldlevel' go on so, as Vim's deleteFoldEntry.
+  var anyGone = false
+  for i in 0 ..< state.items.len:
+    if not gone[i]:
+      continue
+    anyGone = true
+    # Parents come first, so one gone in it passes the flag on in turn.
+    if state.items[i].flag == ffLevel:
+      for child in state.foldChildren(i):
+        state.items[child].flag = ffLevel
+  if not anyGone:
+    return
+  var kept = 0
+  for i in 0 ..< state.items.len:
+    if not gone[i]:
+      state.items[kept] = move state.items[i]
+      inc kept
+  state.items.setLen(kept)
+  state.shapeChanged
+  state.flagsChanged
+
+proc deleteFoldAt*(state: var FoldState, index: int) =
+  ## Remove the fold at `index`, see `removeFolds`.
+  var gone = newSeq[bool](state.items.len)
+  gone[index] = true
+  state.removeFolds(gone)
+
+proc snapshot*(state: FoldState): FoldSnapshot =
+  FoldSnapshot(folds: state.items, indentKey: state.indentKey)
+
+proc restoreSnapshot*(state: var FoldState, snapshot: FoldSnapshot) =
+  ## Put the folds and their indent options back, leaving 'foldlevel' alone.
+  state.replaceFolds(snapshot.folds)
+  state.indentKey = snapshot.indentKey
 
 const AllRows = high(int)
   ## Vim's MAXLNUM: up to the last row, or, as the amount, the rows go.
@@ -908,16 +1175,24 @@ proc markAdjust(
   var
     kept = 0
     sorted = true
-  for i in 0 ..< state.folds.len:
-    var fold = state.folds[i]
+    changed = false
+  for i in 0 ..< state.items.len:
+    var fold = state.items[i]
     if fold.markAdjusted(line1, line2, amount, amountAfter, join):
-      if kept > 0 and foldOrder(state.folds[kept - 1], fold) > 0:
+      if kept > 0 and foldOrder(state.items[kept - 1], fold) > 0:
         sorted = false
-      state.folds[kept] = fold
+      if fold.startLine != state.items[i].startLine or
+          fold.endLine != state.items[i].endLine or kept != i:
+        changed = true
+      state.items[kept] = fold
       inc kept
-  state.folds.setLen(kept)
+  if kept != state.items.len:
+    changed = true
+  state.items.setLen(kept)
   if not sorted:
-    state.folds.sort(foldOrder)
+    state.items.sort(foldOrder)
+  if changed:
+    state.shapeChanged
 
 proc insertRows(state: var FoldState, row, count: int, join = false) =
   ## `count` rows added at `row`, as Vim's appended_lines_mark.
@@ -957,17 +1232,17 @@ proc clampFoldsToLineCount*(state: var FoldState, lineCount: int) =
   ## A reload preserves folds (identity) but can shrink the buffer, which would
   ## otherwise leave a fold referencing lines that no longer exist.
   if lineCount <= 0:
-    state.folds.setLen(0)
+    state.clearFolds()
     return
   var kept: seq[Fold]
-  for fold in state.folds:
+  for fold in state.items:
     if fold.startLine >= lineCount:
       continue # entirely past the new end
     var f = fold
     if f.endLine >= lineCount:
       f.endLine = lineCount - 1
     kept.add(f)
-  state.folds = kept
+  state.replaceFolds(kept)
 
 proc toggleBookmark*(b: TextBuffer, line: int) =
   ## Toggle a bookmark on the given line
@@ -2113,6 +2388,348 @@ proc followBack*(
   for i in countdown(edits.high, 0):
     b.follow(edits[i].reversed, followers)
 
+# Folds made from the indent ('foldmethod' indent), which every change keeps
+# up to date as Vim's changed_lines does: only around the rows it changed.
+
+proc newIndentFoldFlag(parent, sibling: Option[Fold]): FoldFlag =
+  ## The flag of a fold an edit made, as Vim's foldUpdateIEMSRecurse picks
+  ## it: open in a fold opened by hand, else as the fold above it in the same
+  ## fold, else as the fold it is in, else by 'foldlevel'.
+  if parent.isSome and parent.get.flag == ffOpen:
+    ffOpen
+  elif sibling.isSome:
+    sibling.get.flag
+  elif parent.isSome:
+    parent.get.flag
+  else:
+    ffLevel
+
+proc placeIndentFolds(
+    olds: openArray[Fold],
+    oldDepths: openArray[int],
+    runs: openArray[IndentFold],
+    continues: openArray[int],
+    prefixDepth: int,
+    prefixSibling: proc(depth: int): Option[Fold],
+): seq[Fold] =
+  ## The folds for `runs`, each open or closed as the old fold it goes on from
+  ## (`continues`, -1 for none), else as the first old fold of its depth it
+  ## overlaps, else as a new fold. A new fold of depth up to `prefixDepth`
+  ## with none above it among `runs` takes `prefixSibling`'s as the one above.
+  var byDepth: seq[seq[int]] # the old folds of depth n + 1, which never overlap
+  for i, depth in oldDepths:
+    while byDepth.len < depth:
+      byDepth.add @[]
+    byDepth[depth - 1].add i
+  var
+    next = newSeq[int](byDepth.len)
+    stack: seq[Fold] # the folds the current one is in
+    lastAt: seq[Option[Fold]] # lastAt[n - 1]: the last fold of depth n so far
+    prefixUntil = prefixDepth
+  result = newSeqOfCap[Fold](runs.len)
+  for k, run in runs:
+    let d = run.depth - 1
+    stack.setLen(min(stack.len, d))
+    while lastAt.len <= d:
+      lastAt.add none(Fold)
+    var new = Fold(startLine: run.startLine, endLine: run.endLine, source: fsIndent)
+    var old = continues[k]
+    if old < 0 and d < byDepth.len:
+      while next[d] < byDepth[d].len and
+          olds[byDepth[d][next[d]]].endLine < run.startLine:
+        inc next[d]
+      if next[d] < byDepth[d].len and olds[byDepth[d][next[d]]].startLine <= run.endLine:
+        old = byDepth[d][next[d]]
+    if old >= 0:
+      new.flag = olds[old].flag
+    else:
+      var sibling = lastAt[d]
+      if sibling.isNone and run.depth <= prefixUntil:
+        sibling = prefixSibling(run.depth)
+      let parent =
+        if stack.len > 0:
+          some(stack[^1])
+        else:
+          none(Fold)
+      new.flag = newIndentFoldFlag(parent, sibling)
+    result.add new
+    stack.add new
+    lastAt[d] = some(new)
+    # The folds deeper than it are in another fold from the ones to come.
+    for deeper in d + 1 ..< lastAt.len:
+      lastAt[deeper] = none(Fold)
+    if continues[k] < 0:
+      prefixUntil = min(prefixUntil, d)
+
+proc noPrefix(depth: int): Option[Fold] =
+  none(Fold)
+
+proc rebuildIndentFolds(b: TextBuffer) =
+  ## Make the indent folds from the whole text.
+  let key = b.foldState.indentKey
+  var levels = newSeqOfCap[int](b.len)
+  for line in b.lines:
+    levels.add indentFoldLevel(line, key.shiftWidth, key.tabStop)
+  levels.resolveIndentFoldLevels
+  let runs = foldsFromLevels(levels)
+  var continues = newSeq[int](runs.len)
+  for k in 0 ..< continues.len:
+    continues[k] = -1
+  b.foldState.replaceFolds(
+    placeIndentFolds(
+      b.foldState.folds, b.foldState.foldDepths, runs, continues, 0, noPrefix
+    )
+  )
+  b.foldState.indentKey.stale = false
+
+proc siblingAbove(state: FoldState, parent, before, lo: int): Option[Fold] =
+  ## The last fold right in the fold at `parent` (-1: in none) among those
+  ## before `before` that ends above row `lo`.
+  proc lastChildBefore(state: FoldState, parent, before: int): int =
+    result = before - 1
+    while result >= 0 and result != parent and state.parentOf(result) != parent:
+      result = state.parentOf(result)
+    if result == parent:
+      result = -1
+
+  var i = state.lastChildBefore(parent, before)
+  # Only the last one can hold `lo`: the ones before end above where it starts.
+  if i >= 0 and state.folds[i].endLine >= lo:
+    i = state.lastChildBefore(parent, i)
+  if i >= 0:
+    return some(state.folds[i])
+
+proc updateIndentFolds(b: TextBuffer, first, last: int) =
+  ## Make the indent folds again for a change to rows `first .. last`, as
+  ## Vim's foldUpdateIEMS: only between the nearest rows above and below with
+  ## a level of their own, which no change moves, the folds going on past
+  ## them as they were.
+  let n = b.len
+  if n == 0:
+    b.foldState.clearFolds()
+    return
+  let key = b.foldState.indentKey
+  template level(row: int): int =
+    indentFoldLevel(b.getLine(row), key.shiftWidth, key.tabStop)
+
+  let
+    first = clamp(first, 0, n - 1)
+    last = clamp(last, first, n - 1)
+  var
+    p = first - 1
+    q = last + 1
+  while p >= 0 and level(p) < 0:
+    dec p
+  while q < n and level(q) < 0:
+    inc q
+  if p < 0 and q >= n:
+    b.rebuildIndentFolds()
+    return
+  let
+    lo = max(p, 0)
+    hi = min(q, n - 1)
+  var levels = newSeq[int](hi - lo + 1)
+  for i in 0 ..< levels.len:
+    levels[i] = level(lo + i)
+  levels.resolveIndentFoldLevels
+  let
+    levelAbove =
+      if p >= 0:
+        levels[0]
+      else:
+        0
+    levelBelow =
+      if q < n:
+        levels[^1]
+      else:
+        0
+
+  # The old folds there: those starting in the rows and those around row `lo`.
+  template folds(): untyped =
+    b.foldState.items
+
+  let
+    blockStart = folds.lowerBound(lo, byStartLine)
+    blockEnd = folds.lowerBound(hi + 1, byStartLine)
+  var atLo = 0
+  while blockStart + atLo < blockEnd and folds[blockStart + atLo].startLine == lo:
+    inc atLo
+  let around = levelAbove - (if p >= 0: atLo else: 0)
+  if around < 0:
+    b.rebuildIndentFolds()
+    return
+  var
+    ancestors = newSeq[int](around) # outer first
+    found = 0
+  for i in b.foldState.foldsAround(lo):
+    if found == around:
+      break
+    if folds[i].startLine < lo:
+      inc found
+      ancestors[around - found] = i
+  if found < around:
+    b.rebuildIndentFolds()
+    return
+
+  var
+    olds: seq[int] # indices in `folds`, outer first
+    oldDepths: seq[int]
+    ends: seq[int]
+  for a in ancestors:
+    olds.add a
+  for j in blockStart ..< blockEnd:
+    olds.add j
+  for j in olds:
+    while ends.len > 0 and ends[^1] < folds[j].startLine:
+      discard ends.pop
+    ends.add folds[j].endLine
+    oldDepths.add ends.len
+  # The old folds holding rows `lo` and `hi`, by depth, which the folds of
+  # the rows go on as past them.
+  var holdingLo, holdingHi: seq[int]
+  for k, j in olds:
+    if p >= 0 and folds[j].startLine <= lo and folds[j].endLine >= lo:
+      holdingLo.add k
+    if q < n and folds[j].startLine <= hi and folds[j].endLine >= hi:
+      holdingHi.add k
+  if holdingLo.len != levelAbove or holdingHi.len != levelBelow:
+    b.rebuildIndentFolds()
+    return
+
+  var
+    runs = foldsFromLevels(levels, lo)
+    continues = newSeq[int](runs.len)
+  for k in 0 ..< runs.len:
+    continues[k] = -1
+    let depth = runs[k].depth
+    if p >= 0 and runs[k].startLine == lo:
+      continues[k] = holdingLo[depth - 1]
+      runs[k].startLine = folds[olds[holdingLo[depth - 1]]].startLine
+    if q < n and runs[k].endLine == hi and depth <= levelBelow:
+      runs[k].endLine = folds[olds[holdingHi[depth - 1]]].endLine
+  var oldFolds = newSeq[Fold](olds.len)
+  for k, j in olds:
+    oldFolds[k] = folds[j]
+  let made = placeIndentFolds(
+    oldFolds,
+    oldDepths,
+    runs,
+    continues,
+    if p >= 0:
+      levelAbove + 1
+    else:
+      1,
+    proc(depth: int): Option[Fold] =
+      let parent =
+        if depth == 1:
+          -1
+        else:
+          olds[holdingLo[depth - 2]]
+      siblingAbove(b.foldState, parent, blockStart, lo),
+  )
+
+  # Bump the gens only for what changed, so an edit leaving the folds as
+  # they were keeps the index.
+  var shape, flags = false
+  template put(i: int, fold: Fold) =
+    let was = b.foldState.items[i]
+    if was.startLine != fold.startLine or was.endLine != fold.endLine:
+      shape = true
+    if was.flag != fold.flag:
+      flags = true
+    b.foldState.items[i] = fold
+
+  # The folds going on from the ones around row `lo` keep their places.
+  for k in 0 ..< around:
+    put(ancestors[k], made[k])
+  let inRows = made.len - around
+  if inRows == blockEnd - blockStart:
+    for k in 0 ..< inRows:
+      put(blockStart + k, made[around + k])
+  else:
+    let below = folds[blockEnd .. ^1]
+    folds.setLen(blockStart)
+    for k in around ..< made.len:
+      folds.add made[k]
+    folds.add below
+    shape = true
+    flags = true
+  if shape:
+    b.foldState.shapeChanged
+  if flags:
+    b.foldState.flagsChanged
+
+func changedRows(
+    change: BufferChange, undone: bool
+): tuple[all: bool, rows: Slice[int]] =
+  ## The rows whose text `change` changed, as the text is after it or, when
+  ## `undone`, before it; maybe more. `all` when it may be any row.
+  case change.kind
+  of ckInsertText:
+    let p = change.insertPos.line
+    (false, p .. p + countNewlines(change.insertText))
+  of ckDeleteText:
+    let p = change.deletePos.line
+    (false, p .. p + countNewlines(change.deletedText))
+  of ckInsertLine:
+    (false, change.insertLineIdx .. change.insertLineIdx)
+  of ckDeleteLine:
+    (false, change.deleteLineIdx .. change.deleteLineIdx)
+  of ckDeleteRange:
+    (false, change.deleteStartPos.line .. change.deleteEndPos.line + 1)
+  of ckReplaceLine:
+    (false, change.replaceLineIdx .. change.replaceLineIdx)
+  of ckReplaceLines:
+    # Each hunk starts where the ones above it left the text.
+    var
+      rows = high(int) .. -1
+      shift = 0
+    for hunk in change.replaceLinesHunks:
+      let
+        start =
+          if undone:
+            hunk.start - shift
+          else:
+            hunk.start
+        count = if undone: hunk.oldText.len else: hunk.newText.len
+      rows = min(rows.a, start) .. max(rows.b, start + max(count, 1) - 1)
+      shift += hunk.newText.len - hunk.oldText.len
+    (false, rows)
+  of ckTransaction:
+    (false, 1 .. 0)
+  of ckSnapshot:
+    (true, 0 .. -1)
+
+proc followIndentFolds(b: TextBuffer, change: BufferChange, undone: bool) =
+  ## Keep the indent folds up to date across `change`, which the text and the
+  ## other followers have taken already.
+  if b.foldMethod != fmIndent or b.isUtilityBuffer or not b.foldState.indentKey.synced:
+    return
+  let (all, rows) = change.changedRows(undone)
+  if all or b.foldState.indentKey.stale:
+    b.rebuildIndentFolds()
+  elif rows.a <= rows.b:
+    b.updateIndentFolds(rows.a, rows.b)
+
+proc syncIndentFolds*(b: TextBuffer, shiftWidth, tabStop: int) =
+  ## With 'foldmethod' indent, make the folds from the whole text when they
+  ## are not made yet or were made with other indent options. The changes keep
+  ## them up to date otherwise.
+  if b.foldMethod != fmIndent or b.isUtilityBuffer:
+    return
+  let key = b.foldState.indentKey
+  if key.synced and key.shiftWidth == shiftWidth and key.tabStop == tabStop:
+    return
+  b.foldState.indentKey =
+    IndentFoldKey(synced: true, shiftWidth: shiftWidth, tabStop: tabStop)
+  b.rebuildIndentFolds()
+
+proc remakeAllIndentFolds*(b: TextBuffer) =
+  ## Make the indent folds from the whole text again, with the indent options
+  ## they were made with: after the text was read anew, or undone or redone.
+  if b.foldMethod == fmIndent and not b.isUtilityBuffer and b.foldState.indentKey.synced:
+    b.rebuildIndentFolds()
+
 proc followChange*(
     b: TextBuffer,
     change: BufferChange,
@@ -2120,10 +2737,12 @@ proc followChange*(
     undone = false,
     recording = false,
     foldJoin = fjNone,
+    indentFolds = true,
 ) =
   ## Move `followers` across `change` (or back when `undone`), joining folds by
   ## `foldJoin`. `recording` saves replaced text for the snapshot entry. Marks
-  ## the semantic overlay up to date.
+  ## the semantic overlay up to date. `indentFolds` false leaves the indent
+  ## folds as they are.
   var edits: seq[SpanEdit]
   for edit in change.spanEdits:
     edits.add edit
@@ -2147,6 +2766,10 @@ proc followChange*(
       # Its columns are stale.
       b.highlight.semantic.del(seam)
     b.highlight.semanticContentVersion = b.contentVersion
+  # Undo and redo move the folds afterwards, and make the indent ones again
+  # once done.
+  if efFolds in followers and indentFolds:
+    b.followIndentFolds(change, undone)
 
 proc markAcross*(
     b: TextBuffer, pos: BufferPosition, change: BufferChange

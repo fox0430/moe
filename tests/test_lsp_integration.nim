@@ -1353,9 +1353,58 @@ suite "LspIntegration - applyLspFoldingRanges":
     buffer.foldLevel = 3
     let count = buffer.applyLspFoldingRanges(ranges, startCollapsed = true)
     check count == 1
-    check buffer.foldState.folds[0].collapsed
+    check buffer.foldState.isClosed(0)
     # Fold-all closes like zM, so the next zm/zr counts from level 0.
     check buffer.foldLevel == 0
+
+  test "fold-all keeps folds 'foldlevel' opened open and zo opens the new one":
+    # A fold zR opened stays open as 'foldlevel' drops, and zo in it opens
+    # the LSP fold rather than closing it.
+    let buffer = newTextBuffer("0\n1\n2\n3\n4\n5\n6\n7\n8\n9")
+    check buffer.foldState.addFold(2, 8, collapsed = true)
+    buffer.foldState.applyFoldLevel(1)
+    let ranges = @[
+      FoldingRange(
+        startLine: 4,
+        startCharacter: none(int),
+        endLine: 6,
+        endCharacter: none(int),
+        kind: none(FoldingRangeKind),
+        collapsedText: none(string),
+      )
+    ]
+    check buffer.applyLspFoldingRanges(
+      ranges, clearExisting = false, startCollapsed = true
+    ) == 1
+    check buffer.foldLevel == 0
+    check buffer.foldState.closedFlags == @[false, true]
+    check buffer.foldState.openFold(4)
+    check buffer.foldState.closedFlags == @[false, false]
+
+  test "fold-all again keeps a fold in an LSP fold as it was drawn":
+    # The old LSP fold goes after the folds are frozen as drawn, so the one
+    # in it does not move up a level and open.
+    var text = ""
+    for i in 0 ..< 25:
+      text.add $i & "\n"
+    let buffer = newTextBuffer(text)
+    check buffer.foldState.addFold(5, 10, collapsed = true)
+    let ranges = @[
+      FoldingRange(
+        startLine: 0,
+        startCharacter: none(int),
+        endLine: 20,
+        endCharacter: none(int),
+        kind: none(FoldingRangeKind),
+        collapsedText: none(string),
+      )
+    ]
+    check buffer.applyLspFoldingRanges(ranges, startCollapsed = true) == 1
+    buffer.foldState.applyFoldLevel(1)
+    check buffer.foldState.closedFlags == @[false, true]
+    check buffer.applyLspFoldingRanges(ranges, startCollapsed = true) == 1
+    check buffer.foldState.openFold(0)
+    check buffer.foldState.closedFlags == @[false, true]
 
   test "applyLspFoldingRanges with multiple non-overlapping folds":
     let buffer = newTextBuffer("0\n1\n2\n3\n4\n5\n6\n7\n8\n9")

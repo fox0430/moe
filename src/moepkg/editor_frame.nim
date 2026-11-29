@@ -51,7 +51,7 @@ import
   config, git_cache, render_utils, logger, message_log, debug_viewer, completion,
   signature_help, hover_popup, modes, notification_popup, unicode_utils, motion, buffer,
   lsp_integration, editor_window_layout, editor_notify, macro_recording, page_scroll,
-  search_ops
+  search_ops, fold_open
 import picker/[session, render, layout]
 
 export editor_notify
@@ -399,6 +399,11 @@ proc updateForFrame*(e: Editor, area: Rect): bool =
   ## screen cursor) and the hover popup's size.
   ## No drawing — the draw pass (`draw`) is a read-only projection of the state
   ## this produces. Returns true if the viewport was resized.
+
+  # Indent options changed outside a key, as by a reloaded .editorconfig,
+  # before anything lays the rows out.
+  for window in e.windowManager.windows:
+    e.state.syncIndentFolds(window.buffer)
 
   # Walk a smooth page scroll on. A resize puts the top where the cursor
   # shows, so the scroll ends first, as one in Vim would have.
