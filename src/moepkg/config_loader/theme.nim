@@ -112,35 +112,45 @@ const StatusLineInactiveFallbacks = block:
         pairs.add (inactive, active)
   pairs
 
-const ItalicFallbacks = block:
-  ## The entry each entry takes `italic` from when a theme leaves it out.
+const ModifierFallbacks = block:
+  ## The entry each entry takes `italic` and `bold` from when a theme leaves
+  ## them out.
   var sources: array[EditorColorPairIndex, Option[EditorColorPairIndex]]
   for (specific, generic) in FallbackColors:
-    # `file` falls back to `default` for colors, but `default` cannot be italic.
+    # `file` falls back to `default` for colors, but `default` cannot be italic
+    # or bold.
     if specific != EditorColorPairIndex.file:
       sources[specific] = some(generic)
   for (inactive, active) in StatusLineInactiveFallbacks:
     sources[inactive] = some(active)
+  # `applyModifierFallback` resolves chains in one pass in enum order.
+  for index, source in sources:
+    doAssert source.isNone or ord(source.get) < ord(index)
   sources
 
-const NoItalicEntries = block:
-  ## Entries that draw no text of their own, only backgrounds and blank cells,
-  ## and ones for frames and guides: slanted box-drawing characters do not join.
+const NoBoldEntries = block:
+  ## Entries that draw no text of their own, only backgrounds and blank cells.
   var entries =
     ColorBgOnlyEntries + {
       EditorColorPairIndex.selectArea, EditorColorPairIndex.snippetTabStop,
       EditorColorPairIndex.highlightTrailingSpaces,
       EditorColorPairIndex.highlightFullWidthSpace, EditorColorPairIndex.scrollBarThumb,
-      EditorColorPairIndex.scrollBarTrack, EditorColorPairIndex.indentationLine,
-      EditorColorPairIndex.popupWindowBorder, EditorColorPairIndex.pickerBorder,
-      EditorColorPairIndex.notificationPopupInfoBorder,
-      EditorColorPairIndex.notificationPopupWarningBorder,
-      EditorColorPairIndex.notificationPopupErrorBorder,
-      EditorColorPairIndex.tempMessageBorder, EditorColorPairIndex.whitespace,
+      EditorColorPairIndex.scrollBarTrack, EditorColorPairIndex.whitespace,
     }
   for index in DiffViewerTints:
     entries.incl index
   entries
+
+# Those and the entries for frames and guides: slanted box-drawing characters
+# do not join.
+const NoItalicEntries =
+  NoBoldEntries + {
+    EditorColorPairIndex.indentationLine, EditorColorPairIndex.popupWindowBorder,
+    EditorColorPairIndex.pickerBorder, EditorColorPairIndex.notificationPopupInfoBorder,
+    EditorColorPairIndex.notificationPopupWarningBorder,
+    EditorColorPairIndex.notificationPopupErrorBorder,
+    EditorColorPairIndex.tempMessageBorder,
+  }
 
 # Named colors from the optional [Palette] table, in file order.
 type ThemePalette* = OrderedTable[string, Rgb]
@@ -167,6 +177,7 @@ type ThemeSource* = object
   statusLineModes*: StatusLineModeColors
   omittedFg*, omittedBg*: set[EditorColorPairIndex]
   explicitItalic*: set[EditorColorPairIndex] ## Entries the file sets `italic` of
+  explicitBold*: set[EditorColorPairIndex] ## Entries the file sets `bold` of
 
 proc isEmpty*(source: ThemeSource): bool =
   ## True without a palette and references to it.
@@ -241,7 +252,7 @@ proc legacyColorIndexes(key: string): Option[seq[EditorColorPairIndex]] =
 
 proc setsColor(colorsTable: TomlTableRef, key: string): bool =
   ## Whether `key` replaces an old key's colors. An entry with neither `fg` nor
-  ## `bg`, such as `{ italic = true }`, does not.
+  ## `bg`, such as `{ italic = true }` or `{ bold = true }`, does not.
   if not colorsTable.hasKey(key):
     return false
   let value = colorsTable[key]
@@ -304,15 +315,20 @@ proc noteThemeColorEdited*(
 
 proc fallbackItalic(colors: ThemeColors, index: EditorColorPairIndex): bool =
   ## The italic `index` loads with when the theme leaves it out.
-  let source = ItalicFallbacks[index]
-  source.isSome and colors[source.get].italic
+  let source = ModifierFallbacks[index]
+  index notin NoItalicEntries and source.isSome and colors[source.get].italic
 
-proc applyItalicFallback(
-    colors: var ThemeColors, explicitItalic: set[EditorColorPairIndex]
-) =
+proc fallbackBold(colors: ThemeColors, index: EditorColorPairIndex): bool =
+  ## The bold `index` loads with when the theme leaves it out.
+  let source = ModifierFallbacks[index]
+  index notin NoBoldEntries and source.isSome and colors[source.get].bold
+
+proc applyModifierFallback(colors: var ThemeColors, source: ThemeSource) =
   for index in EditorColorPairIndex:
-    if index notin explicitItalic:
+    if index notin source.explicitItalic:
       colors[index].italic = colors.fallbackItalic(index)
+    if index notin source.explicitBold:
+      colors[index].bold = colors.fallbackBold(index)
 
 proc applyStatusLineInactiveFallback(
     colors: var ThemeColors, omittedFg, omittedBg: set[EditorColorPairIndex]
@@ -539,6 +555,24 @@ proc loadThemeWithSource*(
           else:
             colors[index].italic = subval.getBool()
             source.explicitItalic.incl index
+      of "bold":
+        let subkeyPath = fullKey(section, key & ".bold")
+        if sharedOpt.isSome:
+          # Bold is drawn per entry, not for a color shared by every mode.
+          vr.addUnknownKey(subkeyPath)
+        elif indexOpt.isNone:
+          vr.addUnknownKey(subkeyPath)
+        else:
+          let index = indexOpt.get
+          if subval.kind != TomlValueKind.Bool:
+            vr.addError(subkeyPath, $subval, themeBoldExpected)
+          elif index == EditorColorPairIndex.default:
+            vr.addError(subkeyPath, $subval, themeBoldOnDefaultExpected)
+          elif index in NoBoldEntries:
+            vr.addError(subkeyPath, $subval, themeBoldNoTextExpected)
+          else:
+            colors[index].bold = subval.getBool()
+            source.explicitBold.incl index
       else:
         vr.addUnknownKey(fullKey(section, key & "." & subkey))
 
@@ -549,7 +583,7 @@ proc loadThemeWithSource*(
     source.statusLineModes, source.omittedFg, source.omittedBg
   )
   colors.applyColorFallback(source.omittedFg, source.omittedBg)
-  colors.applyItalicFallback(source.explicitItalic)
+  colors.applyModifierFallback(source)
 
   return Loaded.ok((colors, source))
 
@@ -737,7 +771,7 @@ proc reloadedColors(colors: ThemeColors, source: ThemeSource): ThemeColors =
 proc sourceFor*(source: ThemeSource, colors: ThemeColors): ThemeSource =
   ## The part of `source` that still describes `colors`: names whose palette
   ## entry holds the color, and omitted channels that would load back as they are.
-  ## Entries whose italic would not load back become explicit.
+  ## Entries whose italic or bold would not load back become explicit.
   result = source
   result.refs.clear()
   for channel, name in source.refs:
@@ -752,6 +786,8 @@ proc sourceFor*(source: ThemeSource, colors: ThemeColors): ThemeSource =
   for index in EditorColorPairIndex:
     if colors[index].italic != colors.fallbackItalic(index):
       result.explicitItalic.incl index
+    if colors[index].bold != colors.fallbackBold(index):
+      result.explicitBold.incl index
 
   # Writing one channel can change what another would load as (the color and
   # Inactive fallbacks and the diff tints), so repeat until nothing more is
@@ -840,6 +876,7 @@ proc saveThemeToToml*(
   lines.add "# \"termDefault\" can be used for both foreground and background."
   lines.add "# Define named colors under [Palette] and reuse them as fg/bg values."
   lines.add "# Add \"italic = true\" to an entry to draw its text in italics."
+  lines.add "# Add \"bold = true\" to an entry to draw its text in bold."
   lines.add "# Examples:"
   lines.add "#   foreground = \"termDefault\"  # Use terminal's default foreground color"
   lines.add "#   background = \"termDefault\"  # Use terminal's default background color"
@@ -906,6 +943,8 @@ proc saveThemeToToml*(
         )
     if index in source.explicitItalic:
       channels.add "italic = " & $colors[index].italic
+    if index in source.explicitBold:
+      channels.add "bold = " & $colors[index].bold
     if channels.len > 0:
       lines.add toTomlColorKey(index) & " = { " & channels.join(", ") & " }"
 

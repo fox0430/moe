@@ -424,6 +424,7 @@ type
     foreground*: ThemeColor
     background*: ThemeColor
     italic*: bool ## Whether the text is drawn in italics, if the terminal has them
+    bold*: bool ## Whether the text is drawn in bold
 
   ## All theme colors indexed by EditorColorPairIndex
   ThemeColors* = array[EditorColorPairIndex, ColorPair]
@@ -1030,32 +1031,27 @@ proc toColorValue*(rgb: Rgb): ColorValue =
       rgb: RgbColor(r: rgb.red.uint8, g: rgb.green.uint8, b: rgb.blue.uint8),
     )
 
+proc styleModifiers*(colorPair: ColorPair): set[StyleModifier] =
+  ## The text attributes the pair itself sets.
+  if colorPair.italic:
+    result.incl StyleModifier.Italic
+  if colorPair.bold:
+    result.incl StyleModifier.Bold
+
 proc toStyle*(colorPair: ColorPair): Style =
   ## Convert ColorPair to celina Style.
-
-  let modifiers =
-    if colorPair.italic:
-      {StyleModifier.Italic}
-    else:
-      {}
   result = Style(
     fg: colorPair.foreground.rgb.toColorValue,
     bg: colorPair.background.rgb.toColorValue,
-    modifiers: modifiers,
+    modifiers: colorPair.styleModifiers,
   )
 
 proc toStyle*(colorPair: ColorPair, modifiers: set[StyleModifier]): Style =
-  ## Convert ColorPair to celina Style with modifiers, plus the pair's italic.
-
-  let styleModifiers =
-    if colorPair.italic:
-      modifiers + {StyleModifier.Italic}
-    else:
-      modifiers
+  ## Convert ColorPair to celina Style with modifiers, plus the pair's own.
   result = Style(
     fg: colorPair.foreground.rgb.toColorValue,
     bg: colorPair.background.rgb.toColorValue,
-    modifiers: styleModifiers,
+    modifiers: modifiers + colorPair.styleModifiers,
   )
 
 # Global theme colors (will be initialized from theme.nim)

@@ -39,6 +39,17 @@ suite "separatorStyle":
     check Italic notin separatorStyle().modifiers
     check separatorStyle().fg == lineNumStyle().fg
 
+  test "Takes the line numbers' bold":
+    let saved = themeColors
+    var colors = saved
+    colors[EditorColorPairIndex.lineNum].italic = true
+    colors[EditorColorPairIndex.lineNum].bold = true
+    setThemeColors(colors)
+    defer:
+      setThemeColors(saved)
+
+    check separatorStyle().modifiers == {Bold}
+
 suite "formatLineNumber":
   # formatLineNumber uses: align($(lineIndex + 1), width - 1) & " "
   # So width 3 means: align to 2 chars + trailing space

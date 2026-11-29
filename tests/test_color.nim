@@ -379,6 +379,18 @@ suite "color - toStyle":
     let style = colorPair.toStyle({Bold, Underline})
     check style.modifiers == {Bold, Underline, Italic}
 
+  test "bold is added to the style, with italic":
+    let colorPair = ColorPair(
+      foreground: ThemeColor(rgb: Rgb(red: 255, green: 255, blue: 255)),
+      background: ThemeColor(rgb: Rgb(red: 0, green: 0, blue: 0)),
+      bold: true,
+    )
+    check colorPair.toStyle.modifiers == {Bold}
+    check colorPair.toStyle({Underline}).modifiers == {Bold, Underline}
+    var both = colorPair
+    both.italic = true
+    check both.toStyle.modifiers == {Bold, Italic}
+
 suite "color - theme colors":
   test "setThemeColors and getThemeColor":
     var colors: ThemeColors

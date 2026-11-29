@@ -44,6 +44,10 @@ const
     "no italic: the entry draws only a background, blanks, a frame or a guide"
   themeItalicOnDefaultExpected* =
     "no italic: the top-level foreground and background cannot set it"
+  themeBoldExpected* = "boolean (true or false)"
+  themeBoldNoTextExpected* = "no bold: the entry draws only a background or blanks"
+  themeBoldOnDefaultExpected* =
+    "no bold: the top-level foreground and background cannot set it"
   themePaletteExpected* = "table of named colors, e.g. dimmed1 = \"#3b3c35\""
   themePaletteNameExpected* =
     "palette name ([A-Za-z_][A-Za-z0-9_-]*, not a hex color or \"termDefault\")"

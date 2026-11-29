@@ -932,7 +932,8 @@ const DiffViewerTints* = [
   EditorColorPairIndex.diffViewerDeletedLineBg, EditorColorPairIndex.diffViewerFiller,
 ]
   ## The diff viewer's tints. It paints them as backgrounds and blank filler, so
-  ## they have no text of their own and a theme cannot set `italic` on them.
+  ## they have no text of their own and a theme cannot set `italic` or `bold` on
+  ## them.
 
 proc isLightColor*(c: Rgb): bool =
   ## W3C perceived-brightness test.
