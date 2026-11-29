@@ -10,6 +10,4 @@ const cppKeywords* = [
 ]
 
 proc cppNextToken*(g: var GeneralTokenizer) =
-  clikeNextToken(
-    g, cppKeywords, {hasPreprocessor, hasRawStrings}, ["false", "true"]
-  )
+  clikeNextToken(g, cppKeywords, {hasPreprocessor, hasRawStrings}, ["false", "true"])
