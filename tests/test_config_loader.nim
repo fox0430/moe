@@ -2901,6 +2901,275 @@ statusLineInsertModeInactive = { italic = false }
         check "italic" notin line
     check loadThemeFromToml(testFile).get == colors
 
+suite "Config - theme bold":
+  test "Bold is loaded on the entries that set it, apart from italic":
+    let testFile = writeItalicTheme(
+      "bold_load",
+      """
+[Colors]
+comment = { fg = "#636d83", bold = true }
+keyword = { bold = true, italic = true }
+stringLit = { bold = false }
+""",
+    )
+    defer:
+      removeFile(testFile)
+
+    let loaded = loadThemeFromToml(testFile)
+    require loaded.isOk
+    let colors = loaded.get
+    check colors[EditorColorPairIndex.comment].bold
+    check not colors[EditorColorPairIndex.comment].italic
+    check colors[EditorColorPairIndex.keyword].bold
+    check colors[EditorColorPairIndex.keyword].italic
+    check colors[EditorColorPairIndex.keyword].foreground ==
+      DefaultColors[EditorColorPairIndex.keyword].foreground
+    check not colors[EditorColorPairIndex.stringLit].bold
+    check not colors[EditorColorPairIndex.identifier].bold
+
+  test "A non-boolean bold is an error":
+    let testFile = writeItalicTheme(
+      "bold_bad_type",
+      """
+[Colors]
+comment = { bold = 1 }
+""",
+    )
+    defer:
+      removeFile(testFile)
+
+    var vr = newValidationResult()
+    let loaded = loadThemeFromToml(testFile, vr)
+    require loaded.isOk
+    check vr.errors.anyIt(
+      it.kind == sikInvalidValue and it.name == "Theme.Colors.comment.bold"
+    )
+    check not loaded.get[EditorColorPairIndex.comment].bold
+
+  test "Bold on an entry that draws no text is an error":
+    const keys = [
+      "currentLine", "currentColumn", "diffViewerAddedLineBg",
+      "diffViewerDeletedLineBg", "diffViewerAddedWord", "diffViewerDeletedWord",
+      "diffViewerFiller", "selectArea", "snippetTabStop", "highlightTrailingSpaces",
+      "highlightFullWidthSpace", "scrollBarThumb", "scrollBarTrack", "whitespace",
+      "default",
+    ]
+    var content = "[Colors]\ncurrentLine = { bg = \"#112233\", bold = true }\n"
+    for key in keys[1 .. ^1]:
+      content.add key & " = { bold = true }\n"
+    let testFile = writeItalicTheme("bold_no_text", content)
+    defer:
+      removeFile(testFile)
+
+    var vr = newValidationResult()
+    let loaded = loadThemeFromToml(testFile, vr)
+    require loaded.isOk
+    for key in keys:
+      check vr.errors.anyIt(
+        it.kind == sikInvalidValue and it.name == "Theme.Colors." & key & ".bold"
+      )
+    for index in EditorColorPairIndex:
+      check not loaded.get[index].bold
+    check loaded.get[EditorColorPairIndex.currentLineBg].background.rgb == rgb(
+      "#112233"
+    )
+
+  test "Bold on frames and guides is allowed":
+    let testFile = writeItalicTheme(
+      "bold_frames",
+      """
+[Colors]
+indentationLine = { bold = true }
+popupWindowBorder = { bold = true }
+notificationPopupInfoBorder = { bold = true }
+notificationPopupWarningBorder = { bold = true }
+notificationPopupErrorBorder = { bold = true }
+tempMessageBorder = { bold = true }
+""",
+    )
+    defer:
+      removeFile(testFile)
+
+    var vr = newValidationResult()
+    let loaded = loadThemeFromToml(testFile, vr)
+    require loaded.isOk
+    check not vr.hasErrors
+    let colors = loaded.get
+
+    let pickerFile = writeItalicTheme(
+      "bold_picker_border",
+      """
+[Colors]
+pickerBorder = { bold = true }
+pickerTitle = { bold = false }
+picker = { bold = true }
+""",
+    )
+    defer:
+      removeFile(pickerFile)
+    var pickerVr = newValidationResult()
+    let picker = loadThemeFromToml(pickerFile, pickerVr)
+    require picker.isOk
+    check not pickerVr.hasErrors
+    check picker.get[EditorColorPairIndex.pickerBorder].bold
+    check not picker.get[EditorColorPairIndex.pickerTitle].bold
+    check not picker.get[EditorColorPairIndex.popupWindowBorder].bold
+    # The preview draws only a background, so it does not take picker's bold.
+    check not picker.get[EditorColorPairIndex.pickerPreview].bold
+    for index in [
+      EditorColorPairIndex.indentationLine, EditorColorPairIndex.popupWindowBorder,
+      EditorColorPairIndex.notificationPopupInfoBorder,
+      EditorColorPairIndex.notificationPopupWarningBorder,
+      EditorColorPairIndex.notificationPopupErrorBorder,
+      EditorColorPairIndex.tempMessageBorder,
+    ]:
+      check colors[index].bold
+    # The picker's frame and titles follow the pop-up window's frame.
+    check colors[EditorColorPairIndex.pickerBorder].bold
+    check colors[EditorColorPairIndex.pickerTitle].bold
+
+  test "An entry that draws no text does not take italic from its fallback":
+    let testFile = writeItalicTheme(
+      "italic_picker_preview",
+      """
+[Colors]
+picker = { italic = true }
+""",
+    )
+    defer:
+      removeFile(testFile)
+    var vr = newValidationResult()
+    let colors = loadThemeFromToml(testFile, vr)
+    require colors.isOk
+    check not vr.hasErrors
+    check colors.get[EditorColorPairIndex.picker].italic
+    check not colors.get[EditorColorPairIndex.pickerPreview].italic
+
+  test "Bold on a key shared by every mode or a legacy key is an unknown key":
+    let testFile = writeItalicTheme(
+      "bold_unknown",
+      """
+[Colors]
+statusLineMode = { bold = true }
+dir = { bold = true }
+""",
+    )
+    defer:
+      removeFile(testFile)
+
+    var vr = newValidationResult()
+    let loaded = loadThemeFromToml(testFile, vr)
+    require loaded.isOk
+    for key in ["statusLineMode", "dir"]:
+      check vr.errors.anyIt(
+        it.kind == sikUnknownKey and it.name == "Theme.Colors." & key & ".bold"
+      )
+    check not loaded.get[EditorColorPairIndex.statusLineNormalMode].bold
+    check not loaded.get[EditorColorPairIndex.filerDirectory].bold
+
+  test "Bold alone on a new Filer key keeps the legacy key's colors":
+    let testFile = writeItalicTheme(
+      "bold_legacy_filer",
+      """
+[Colors]
+filerDirectory = { bold = true }
+dir = { fg = "#030303", bg = "#040404" }
+""",
+    )
+    defer:
+      removeFile(testFile)
+
+    let loaded = loadThemeFromToml(testFile)
+    require loaded.isOk
+    let directory = loaded.get[EditorColorPairIndex.filerDirectory]
+    check directory.foreground.rgb == rgb("#030303")
+    check directory.background.rgb == rgb("#040404")
+    check directory.bold
+
+  test "A Markdown key and an inactive status line take their fallback's bold":
+    let testFile = writeItalicTheme(
+      "bold_fallback",
+      """
+[Colors]
+builtin = { fg = "#111111", bold = true }
+specialVar = { bold = true }
+markdownCode = { bold = false }
+statusLineNormalMode = { bold = true }
+statusLineInsertMode = { bold = true }
+statusLineInsertModeInactive = { bold = false }
+""",
+    )
+    defer:
+      removeFile(testFile)
+
+    let loaded = loadThemeFromToml(testFile)
+    require loaded.isOk
+    let colors = loaded.get
+    check colors[EditorColorPairIndex.markdownHeading].bold
+    check colors[EditorColorPairIndex.markdownLinkUrl].bold
+    check not colors[EditorColorPairIndex.markdownCode].bold
+    check not colors[EditorColorPairIndex.markdownHeading].italic
+    check colors[EditorColorPairIndex.statusLineNormalModeInactive].bold
+    check not colors[EditorColorPairIndex.statusLineInsertModeInactive].bold
+
+  test "A save writes explicit bold, leaves out inherited bold and reloads the same":
+    let testFile = writeItalicTheme(
+      "bold_save",
+      """
+[Colors]
+comment = { fg = "#636d83", bold = true }
+builtin = { bold = true, italic = true }
+markdownCode = { bold = false }
+specialVar = { bold = true }
+""",
+    )
+    defer:
+      removeFile(testFile)
+      removeFile(testFile & ".bac")
+
+    var vr = newValidationResult()
+    let loaded = loadThemeWithSource(testFile, vr)
+    require loaded.isOk
+    var (colors, source) = loaded.get
+    require colors[EditorColorPairIndex.markdownHeading].bold
+    colors[EditorColorPairIndex.stringLit].foreground = ThemeColor(rgb: rgb("#abcdef"))
+    require saveThemeToToml(colors, testFile, source).isOk
+
+    let saved = readFile(testFile)
+    check "comment = { fg = \"#636d83\", bold = true }" in saved
+    check "builtin = { italic = true, bold = true }" in saved
+    check "markdownCode = { bold = false }" in saved
+    for line in saved.splitLines:
+      check not line.startsWith("markdownHeading")
+      if line.startsWith("keyword") or line.startsWith("stringLit"):
+        check "bold" notin line
+    check loadThemeFromToml(testFile).get == colors
+
+  test "A bold edit that differs from the fallback is written by a save":
+    let testFile = writeItalicTheme(
+      "bold_save_edit",
+      """
+[Colors]
+builtin = { bold = true }
+""",
+    )
+    defer:
+      removeFile(testFile)
+      removeFile(testFile & ".bac")
+
+    var vr = newValidationResult()
+    let loaded = loadThemeWithSource(testFile, vr)
+    require loaded.isOk
+    var (colors, source) = loaded.get
+    colors[EditorColorPairIndex.markdownHeading].bold = false
+    colors[EditorColorPairIndex.keyword].bold = true
+    require saveThemeToToml(colors, testFile, source).isOk
+
+    let saved = readFile(testFile)
+    check "markdownHeading = { bold = false }" in saved
+    check "keyword = { bold = true }" in saved
+    check loadThemeFromToml(testFile).get == colors
+
 suite "Config - loadTheme":
   test "tkDefault returns DefaultColors":
     var config = newEditorConfig()

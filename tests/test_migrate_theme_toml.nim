@@ -214,3 +214,34 @@ comment = "#636d83"
 keyword = { fg = "", italic = true }
 """
       )
+
+  test "an inline table's bold survives migration":
+    let src = """
+[Colors]
+comment = "#636d83"
+keyword = { fg = "#111111", italic = true, bold = true }
+markdownCode = { bold = false }
+"""
+    let actual = migrateThemeToml(src)
+    check "keyword = { fg = \"#111111\", italic = true, bold = true }" in actual
+    check "markdownCode = { bold = false }" in actual
+
+  test "bold does not hide an empty color":
+    expect MigrationError:
+      discard migrateThemeToml(
+        """
+[Colors]
+comment = "#636d83"
+keyword = { fg = "", bold = true }
+"""
+      )
+
+  test "a non-boolean bold is rejected":
+    expect MigrationError:
+      discard migrateThemeToml(
+        """
+[Colors]
+comment = "#636d83"
+keyword = { fg = "#111111", bold = "yes" }
+"""
+      )

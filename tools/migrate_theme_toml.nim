@@ -56,6 +56,7 @@ type
     fg: string # empty means "no fg"
     bg: string # empty means "no bg"
     italic: Option[bool]
+    bold: Option[bool]
     emptyColor: bool # a color key is present but empty
 
 const
@@ -86,6 +87,17 @@ proc isAlreadyMigrated(colors: TomlTableRef): bool =
     return false
   true
 
+proc optionalBool(sub: TomlTableRef, name: string): Option[bool] =
+  ## The boolean `name` of an inline table, if it has one.
+  if not sub[].hasKey(name):
+    return none(bool)
+  let v = sub[][name]
+  if v.kind != TomlValueKind.Bool:
+    raise newException(
+      MigrationError, "expected boolean value for '" & name & "', got " & $v.kind
+    )
+  some(v.getBool())
+
 proc collectEntries(colors: TomlTableRef): seq[Entry] =
   ## Walk the legacy [Colors] table and produce the list of new-format
   ## entries in original key insertion order. The first time a base key
@@ -96,7 +108,12 @@ proc collectEntries(colors: TomlTableRef): seq[Entry] =
     entries: seq[Entry] = @[]
     indexOf = initTable[string, int]() # newKey -> position in entries
 
-  template upsert(nk, fgVal, bgVal: string, italicVal = none(bool), empty = false) =
+  template upsert(
+      nk, fgVal, bgVal: string,
+      italicVal = none(bool),
+      boldVal = none(bool),
+      empty = false,
+  ) =
     let newKeyExpr = nk
     if newKeyExpr in indexOf:
       let i = indexOf[newKeyExpr]
@@ -106,12 +123,19 @@ proc collectEntries(colors: TomlTableRef): seq[Entry] =
         entries[i].bg = bgVal
       if italicVal.isSome:
         entries[i].italic = italicVal
+      if boldVal.isSome:
+        entries[i].bold = boldVal
       if empty:
         entries[i].emptyColor = true
     else:
       indexOf[newKeyExpr] = entries.len
       entries.add Entry(
-        newKey: newKeyExpr, fg: fgVal, bg: bgVal, italic: italicVal, emptyColor: empty
+        newKey: newKeyExpr,
+        fg: fgVal,
+        bg: bgVal,
+        italic: italicVal,
+        bold: boldVal,
+        emptyColor: empty,
       )
 
   for key, val in colors[].pairs:
@@ -130,15 +154,7 @@ proc collectEntries(colors: TomlTableRef): seq[Entry] =
       if sub[].hasKey("bg"):
         bg = sub[]["bg"].tomlString
         empty = empty or bg.len == 0
-      var italic = none(bool)
-      if sub[].hasKey("italic"):
-        let v = sub[]["italic"]
-        if v.kind != TomlValueKind.Bool:
-          raise newException(
-            MigrationError, "expected boolean value for 'italic', got " & $v.kind
-          )
-        italic = some(v.getBool())
-      upsert(key, fg, bg, italic, empty)
+      upsert(key, fg, bg, sub.optionalBool("italic"), sub.optionalBool("bold"), empty)
       continue
 
     if val.kind != TomlValueKind.String:
@@ -176,21 +192,25 @@ proc collectEntries(colors: TomlTableRef): seq[Entry] =
   entries
 
 proc renderInlineTable(entry: Entry): string =
-  ## Format `{ fg = "...", bg = "...", italic = true }`, omitting whichever
-  ## part is absent. An entry needs a color, or an `italic` with no color key;
-  ## otherwise the source file has an empty color value (e.g. `lineNum = ""`).
+  ## Format `{ fg = "...", bg = "...", italic = true, bold = true }`, omitting
+  ## whichever part is absent. An entry needs a color, or an `italic` or `bold`
+  ## with no color key; otherwise the source file has an empty color value
+  ## (e.g. `lineNum = ""`).
   var channels: seq[string]
   if entry.fg.len > 0:
     channels.add "fg = \"" & entry.fg & "\""
   if entry.bg.len > 0:
     channels.add "bg = \"" & entry.bg & "\""
-  if channels.len == 0 and (entry.emptyColor or entry.italic.isNone):
+  if channels.len == 0 and
+      (entry.emptyColor or (entry.italic.isNone and entry.bold.isNone)):
     raise newException(
       MigrationError,
       "entry '" & entry.newKey & "' has no fg or bg value (empty color?)",
     )
   if entry.italic.isSome:
     channels.add "italic = " & $entry.italic.get
+  if entry.bold.isSome:
+    channels.add "bold = " & $entry.bold.get
   "{ " & channels.join(", ") & " }"
 
 proc migrateThemeToml*(input: string): string =

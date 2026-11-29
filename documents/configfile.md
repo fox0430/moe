@@ -1932,12 +1932,13 @@ different between terminals. The bundled themes and the ones in
 `italic` belongs to one entry. It cannot be put on `foreground` or `background`,
 which are plain colors, nor on a `default` entry; setting it on an entry that
 draws only a background, blanks, a frame or a guide (`currentLine`,
-`currentColumn`, `selectArea`, `snippetTabStop`, `highlightTrailingSpaces`,
-`highlightFullWidthSpace`, `scrollBarThumb`, `scrollBarTrack`, `whitespace`,
-`indentationLine`, `popupWindowBorder`, `notificationPopup*Border`,
-`tempMessageBorder`, and the diff viewer's line, word and filler tints) is an
-error. `popupWindowBorder` also colors the picker's titles, which stay upright
-with its frame. `gitConflict*` and `documentHighlight*` draw text only where
+`currentColumn`, `pickerPreview`, `selectArea`, `snippetTabStop`,
+`highlightTrailingSpaces`, `highlightFullWidthSpace`, `scrollBarThumb`,
+`scrollBarTrack`, `whitespace`, `indentationLine`, `popupWindowBorder`,
+`pickerBorder`, `notificationPopup*Border`, `tempMessageBorder`, and the diff
+viewer's line, word and filler tints) is an error, and such an entry does not
+take `italic` from the entry it falls back to. The picker's titles have their
+own key, `pickerTitle`, which can be italic. `gitConflict*` and `documentHighlight*` draw text only where
 syntax highlighting is off; elsewhere the text keeps its own shape. Text under a
 search match, the current word, a matching paren, an `f`/`t` candidate, a
 diagnostic or an LSP semantic token takes that entry's shape, as does a reserved
@@ -1946,6 +1947,39 @@ keys shared by all modes (`statusLineMode` and so on) set colors only; put
 `italic` on the per-mode keys instead. The window split lines use the colors of
 `lineNum`, and the frame of the Config mode's popup those of `configModePopup`;
 both stay upright.
+
+An entry can likewise set `bold = true` (the default is `false`) to draw its
+text in bold:
+
+```toml
+keyword = { fg = "#c678dd", bg = "#000000", bold = true }
+```
+
+How bold looks also comes from the terminal: some draw it with a heavier font,
+some with a brighter color, some both. The bundled themes and the ones in
+`example/themes` set no bold.
+
+`bold` follows the rules of `italic` above, except where this paragraph says
+otherwise. It can be put on the entries for frames and guides
+(`indentationLine`, `popupWindowBorder`, `pickerBorder`,
+`notificationPopup*Border` and `tempMessageBorder`), since bold box-drawing
+characters still join. It cannot be put on `foreground`,
+`background`, a `default` entry, the keys shared by all modes, or an entry that
+draws only a background or blanks (`currentLine`, `currentColumn`,
+`pickerPreview`, `selectArea`, `snippetTabStop`, `highlightTrailingSpaces`,
+`highlightFullWidthSpace`, `scrollBarThumb`, `scrollBarTrack`, `whitespace`, and
+the diff viewer's line, word and filler tints). The window split lines and the
+frame of the Config mode's popup are bold when `lineNum` and `configModePopup`
+are. A bold `popupWindowBorder` also makes the picker's frame and titles bold,
+unless `pickerBorder` or `pickerTitle` sets its own `bold`.
+
+Some entries are always drawn in bold, and `bold = false` does not change
+that: the per-mode status line keys (`statusLine<Mode>Mode`, its `Label` and
+`Inactive`), `tab`, `currentLineNum`, `commandLine`, `configModeSection`,
+`configModePopupSelected`, `popupWindowActiveParameter`,
+`sidebarGitConflictSign`, `sidebarSyntaxCheckErrSign`, `sidebarBookmarkSign`,
+`helpViewerSectionHeader`, and `filerDirectory`, `filerSymlinkDir` and
+`filerExecutable`. `bold = true` on those changes nothing.
 
 #### Named colors (`[Palette]`)
 
@@ -1978,8 +2012,8 @@ would load as the same color. A save that changes no color does not rewrite the 
 file at all, so its comments and layout stay. A save that does change a color
 rewrites the whole file: comments are lost, and `[Palette]` entries that
 failed validation when the file was read are not written back. A save
-writes `italic` on the entries the file sets it on, `false` included, and leaves
-it out on the ones that inherit it.
+writes `italic` and `bold` on the entries the file sets them on, `false`
+included, and leaves them out on the ones that inherit them.
 
 #### Status line colors shared by all modes
 
@@ -2037,15 +2071,15 @@ with an unknown-key warning and can be removed.
 
 The old Filer keys `dir` and `pcLink` are still read, as `filerDirectory` and
 as `filerSymlink` and `filerSymlinkDir`. A theme that sets `fg` or `bg` of one of
-the new keys ignores the old key for it. The old keys take no `italic`; put it on
-the new ones. Saving a theme writes the new keys.
+the new keys ignores the old key for it. The old keys take no `italic` or `bold`;
+put them on the new ones. Saving a theme writes the new keys.
 
 #### Filer colors
 
 The Filer and the file tree draw the selected entry with `currentFile` in place
 of the entry's own color and `currentLine`, whether or not the current line
-highlight is on. An italic entry stays italic while selected; `italic` on
-`currentFile` only adds to it. Regular files use `file`; a theme that leaves out
+highlight is on. An italic or bold entry stays so while selected; `italic` and
+`bold` on `currentFile` only add to it. Regular files use `file`; a theme that leaves out
 its `fg` or `bg` takes the top-level `foreground` or `background`. Directories, symbolic
 links, hidden files and executables take `filerDirectory`,
 `filerSymlink`/`filerSymlinkDir`, `filerHiddenFile` and `filerExecutable` in
@@ -2055,8 +2089,8 @@ both.
 
 The `markdownHeading`, `markdownCode`, `markdownLinkUrl`,
 `markdownListMarker` and `markdownFrontmatter` keys were added after the
-generic syntax keys. If a theme does not set `fg`, `bg` or `italic` for one of
-them, that comes from the generic key Markdown used before:
+generic syntax keys. If a theme does not set `fg`, `bg`, `italic` or `bold` for
+one of them, that comes from the generic key Markdown used before:
 
 | Markdown key | Falls back to |
 |:---|:---|
@@ -2072,8 +2106,8 @@ instead.
 
 #### Picker colors
 
-The picker (`:picker`) has its own keys. If a theme does not set `fg`, `bg` or
-`italic` for one of them, that comes from the key it falls back to, so a theme
+The picker (`:picker`) has its own keys. If a theme does not set `fg`, `bg`,
+`italic` or `bold` for one of them, that comes from the key it falls back to, so a theme
 written before these keys draws the picker as the completion menu:
 
 | Picker key | Falls back to |
@@ -2089,7 +2123,7 @@ written before these keys draws the picker as the completion menu:
 
 `pickerBorder`, `pickerTitle` and `pickerDetail` are drawn on the `picker`
 background, and `pickerMatch` and `pickerMatchSel` on the row's: these keys
-give only their foreground and italic. `pickerPreview` gives only its
+give only their foreground, italic and bold. `pickerPreview` gives only its
 background, which the preview's text is drawn on in its syntax colors; a
 background of the line's own, such as a code block's, stays. A VS Code theme colors the picker as its
 Quick Open (`quickInput.*`, `quickInputList.*`, `list.highlightForeground`,
@@ -2109,8 +2143,8 @@ channel is `termDefault`.
 A color set by a key shared by all modes counts as set by the theme, for both
 the active and the inactive entry.
 
-An `italic` left out of `statusLine<Mode>ModeInactive` also comes from
-`statusLine<Mode>Mode`.
+An `italic` or `bold` left out of `statusLine<Mode>ModeInactive` also comes
+from `statusLine<Mode>Mode`.
 
 If a theme sets neither entry, the inactive status line keeps the bundled dark
 colors, as the active one does.
