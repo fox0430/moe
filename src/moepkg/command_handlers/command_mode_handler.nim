@@ -31,7 +31,7 @@ import
     editor, key_bindings, buffer, types, command_line, command_completion,
     unicode_utils, key_router, prompt_line,
   ]
-import editor_ops, result_processor
+import editor_ops, result_processor, theme_preview
 from command_handler import resolveExRange
 export editor_ops
 
@@ -162,6 +162,7 @@ proc cancelCommandLine*(e: Editor) =
   e.state.commandCompletionManager.cancelCompletion()
   # Cancel substitute preview and restore original content
   e.cancelSubstitutePreview()
+  endThemePreview()
   # Exit overlay and restore base mode
   e.state.exitOverlay(okCommand)
   e.setMode(e.state.mode) # Sync window mode
