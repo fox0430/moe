@@ -979,28 +979,40 @@ proc inverseColor*(color: Rgb): Rgb =
   result.green = abs(color.green - 255)
   result.blue = abs(color.blue - 255)
 
+const CubeLevels = [0'i32, 95, 135, 175, 215, 255]
+  ## Channel values of the xterm 6x6x6 color cube (indices 16-231).
+
+proc toCubeLevel(v: int32): int32 =
+  ## Index of the cube level nearest to `v`.
+  if v < 48:
+    0
+  elif v < 114:
+    1
+  else:
+    (v - 35) div 40
+
 proc rgbTo256Color(r, g, b: int16): uint8 =
-  ## Convert RGB values to nearest 256-color palette index.
-  ## Uses the 6x6x6 color cube (indices 16-231) and grayscale ramp (232-255).
-
-  # Check if it's a grayscale color
-  if r == g and g == b:
-    if r < 8:
-      return 16 # Black
-    elif r >= 248:
-      return 231 # White
-    else:
-      # Use grayscale ramp (232-255, 24 levels)
-      return uint8(((r - 8) * 24) div 240 + 232)
-
-  # Convert to 6x6x6 color cube (indices 16-231)
-  # Each component maps to 0-5
+  ## Nearest index of the cube (16-231) or the gray ramp (232-255), as tmux's
+  ## colour_find_rgb. 0-15 are left out: terminals draw them differently.
   let
-    ri = uint8((r * 6) div 256)
-    gi = uint8((g * 6) div 256)
-    bi = uint8((b * 6) div 256)
+    (r, g, b) = (clamp(r.int32, 0, 255), clamp(g.int32, 0, 255), clamp(b.int32, 0, 255))
+    (ri, gi, bi) = (r.toCubeLevel, g.toCubeLevel, b.toCubeLevel)
+    (cr, cg, cb) = (CubeLevels[ri], CubeLevels[gi], CubeLevels[bi])
+    cubeIndex = uint8(16 + 36 * ri + 6 * gi + bi)
+  if cr == r and cg == g and cb == b:
+    return cubeIndex
 
-  return uint8(16 + 36 * ri + 6 * gi + bi)
+  let
+    grayIndex = clamp(((r + g + b) div 3 - 3) div 10, 0, 23)
+    gray = 8 + 10 * grayIndex
+    grayDist =
+      (gray - r) * (gray - r) + (gray - g) * (gray - g) + (gray - b) * (gray - b)
+    cubeDist = (cr - r) * (cr - r) + (cg - g) * (cg - g) + (cb - b) * (cb - b)
+
+  if grayDist < cubeDist:
+    uint8(232 + grayIndex)
+  else:
+    cubeIndex
 
 proc toColorValue*(rgb: Rgb): ColorValue =
   ## Convert Rgb to celina ColorValue, respecting globalColorMode.
