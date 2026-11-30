@@ -74,6 +74,31 @@ const DirectoryCommands*: seq[string] = block:
       s.add(spec.name)
   s
 
+const FilePathActions*: set[CommandLineAction] = block:
+  ## The actions of the `FilePathCommands`, which a user alias or an
+  ## abbreviation may name as well.
+  var actions: set[CommandLineAction]
+  for spec in CommandLineCommandTable:
+    if spec.takesFilePath and spec.action.isSome:
+      actions.incl spec.action.get
+  for spec in CommandLineCommandTable:
+    if spec.action.isSome and spec.action.get in actions and not spec.isTomlOnly:
+      doAssert spec.takesFilePath,
+        spec.name & ": runs a file path command's action without takesFilePath"
+  actions
+
+const DirectoryActions*: set[CommandLineAction] = block:
+  ## The actions of the `DirectoryCommands`.
+  var actions: set[CommandLineAction]
+  for spec in CommandLineCommandTable:
+    if spec.completesDirectories:
+      actions.incl spec.action.get
+  for spec in CommandLineCommandTable:
+    if spec.action.isSome and spec.action.get in actions and not spec.isTomlOnly:
+      doAssert spec.completesDirectories,
+        spec.name & ": runs a directory command's action without completesDirectories"
+  actions
+
 # Set options — derived from the canonical SetOptionTable so the completion
 # popup, the help text, and the :set parser all share the same source of
 # truth. Bool toggles map both positive and negative names to the same
@@ -176,15 +201,19 @@ proc isPastFirstArgument(commandText, cmd: string): bool =
   ## Whether the first argument of `cmd` is over, by whitespace after it.
   commandText.substr(2 + cmd.len).strip(trailing = false).contains(Whitespace)
 
-proc fullCommandName(cmd: string): string =
-  if cmd in CommandAbbreviations:
-    CommandAbbreviations[cmd].name
-  else:
-    cmd
+proc argumentAction*(
+    parser: CommandLineParser, commandText: string
+): CommandLineAction =
+  ## The action `commandText` runs once the parser resolves user aliases,
+  ## abbreviations and shell commands: the same resolution `execute` goes
+  ## through.
+  let parsed = parser.parseCommandLine(commandText)
+  parsed.abbreviatedAction.get(parsed.action)
 
-proc completesDirectories*(cmd: string): bool =
-  ## Whether the arguments of `cmd`, maybe abbreviated, are directories only.
-  cmd.fullCommandName in DirectoryCommands
+proc completesDirectories*(parser: CommandLineParser, commandText: string): bool =
+  ## Whether the arguments of the command `commandText` runs are directories
+  ## only.
+  parser.argumentAction(commandText) in DirectoryActions
 
 proc collectFilePaths*(
     basePath: string, prefix: string, directoriesOnly = false
@@ -471,15 +500,6 @@ proc triggerCompletion*(
   else:
     mgr.state = ccsIdle
 
-proc resolvesAction(
-    parser: CommandLineParser, commandText: string, action: CommandLineAction
-): bool =
-  ## Whether `commandText` runs `action` once the parser resolves user
-  ## aliases, abbreviations and shell commands: the same resolution `execute`
-  ## goes through.
-  let parsed = parser.parseCommandLine(commandText)
-  parsed.abbreviatedAction.get(parsed.action) == action
-
 proc triggerArgumentCompletion*(
     mgr: CommandCompletionManager,
     commandText: string,
@@ -493,18 +513,23 @@ proc triggerArgumentCompletion*(
   ## abbreviation does not get that command's argument completions.
   let (cmd, arg) = parseCommandLine(commandText)
 
+  # A space before the name, as in `: e`, leaves no name to complete for.
+  if cmd.len == 0:
+    mgr.state = ccsIdle
+    return
+
   mgr.baseCommand = cmd
 
   # Base position: 1 for ":" + command length + 1 for space
   let baseArgX = 1 + cmd.charLen + 1
 
-  let name = cmd.fullCommandName
+  let action = parser.argumentAction(commandText)
 
   # What the menu filters by; a `:set` value leaves its option out.
   var prefix = arg
 
   # Determine completion mode based on command
-  if cmd == "set":
+  if action == claSet:
     let eq = arg.find('=')
     let choices =
       if eq >= 0:
@@ -525,7 +550,7 @@ proc triggerArgumentCompletion*(
       mgr.menu.entries = collectSetOptions(arg)
       mgr.argStartX = baseArgX
     mgr.originalDirPrefix = ""
-  elif name == "picker":
+  elif action == claPicker:
     # Only the source: what follows it is the source's own.
     if commandText.isPastFirstArgument(cmd):
       mgr.state = ccsIdle
@@ -534,7 +559,7 @@ proc triggerArgumentCompletion*(
     mgr.menu.entries = collectPickerSources(arg)
     mgr.argStartX = baseArgX
     mgr.originalDirPrefix = ""
-  elif name == "theme":
+  elif action == claTheme:
     # `:theme` takes a single name.
     if commandText.isPastFirstArgument(cmd):
       mgr.state = ccsIdle
@@ -543,7 +568,7 @@ proc triggerArgumentCompletion*(
     mgr.menu.entries = collectThemeNames(arg)
     mgr.argStartX = baseArgX
     mgr.originalDirPrefix = ""
-  elif parser.resolvesAction(commandText, claSyntax):
+  elif action == claSyntax:
     if commandText.isPastFirstArgument(cmd):
       mgr.state = ccsIdle
       return
@@ -551,9 +576,9 @@ proc triggerArgumentCompletion*(
     mgr.menu.entries = collectSyntaxSubcommands(arg)
     mgr.argStartX = baseArgX
     mgr.originalDirPrefix = ""
-  elif name in FilePathCommands:
+  elif action in FilePathActions:
     mgr.mode = cmFilePath
-    mgr.menu.entries = collectFilePaths(basePath, arg, cmd.completesDirectories)
+    mgr.menu.entries = collectFilePaths(basePath, arg, action in DirectoryActions)
     # For file paths, popup appears after directory prefix
     # Save original directory prefix for use in applyCompletion
     mgr.originalDirPrefix =
