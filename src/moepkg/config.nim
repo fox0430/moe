@@ -90,6 +90,7 @@ proc newEditorConfig*(): EditorConfig =
       softTabStop: 0, # 0 = use tabStop (Vim compatible)
       expandTab: false, # Match example/moerc.toml default
       foldMethod: fmManual,
+      foldEnable: true,
       sidebar: true,
       scrollbar: false,
       scrollbarWidth: 1,

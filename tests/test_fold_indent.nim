@@ -20,11 +20,11 @@
 ## 'foldmethod' indent: the folds made from the indent of the lines, kept
 ## open or closed across edits, as in Vim.
 
-import std/[options, random, sequtils, strutils, unittest]
+import std/[options, os, random, sequtils, strutils, unittest]
 
 import pkg/celina
 
-import ../src/moepkg/[buffer, editor, editor_frame]
+import ../src/moepkg/[buffer, config, editor, editor_buffers, editor_frame, registers]
 import ../src/moepkg/handler {.all.}
 import vim_like_test_helper
 
@@ -219,6 +219,44 @@ suite "'foldmethod'":
     e.activeBuffer.editorConfig = some(BufferEditorConfig(shiftWidth: some(4)))
     e.press(":set fdm=indent<Enter>")
     check e.activeBuffer.ranges == @[(2, 3)]
+
+suite "[Standard] foldEnable":
+  template openWith(enable: bool, name: string): Editor =
+    let path = getTempDir() / ("moe_test_fold_enable_" & name & ".txt")
+    writeFile(path, T4.join("\n") & "\n")
+    defer:
+      removeFile(path)
+    var config = newEditorConfig()
+    config.persist.cursorPosition = false
+    config.standard.foldMethod = fmIndent
+    config.standard.foldEnable = enable
+    let e = newEditor(config)
+    e.state.registers = initRegisters()
+    check e.editFile(path).isOk
+    check e.activeBuffer.ranges == @[(1, 4), (2, 3)]
+    e
+
+  test "true opens a file with its indent folds closed, as Vim":
+    let e = openWith(true, "on")
+    check e.foldClosed == @[-1, 1, 1, 1, 1, -1]
+
+  test "false opens it with every fold drawn open, and zN closes them":
+    let e = openWith(false, "off")
+    check not e.activeBuffer.foldEnable
+    check e.foldClosed == @[-1, -1, -1, -1, -1, -1]
+    e.press("zN")
+    check e.foldClosed == @[-1, 1, 1, 1, 1, -1]
+
+  test "a command's output takes false too, though not 'foldmethod'":
+    var config = newEditorConfig()
+    config.standard.foldMethod = fmIndent
+    config.standard.foldEnable = false
+    let e = newEditor(config)
+    let output = newTextBuffer("a\n  b\n  c")
+    output.readOnly = true
+    e.addBuffer(output)
+    check not output.foldEnable
+    check output.foldMethod == fmManual
 
 const C1 =
   @["class A:", "  def f(self):", "    return 1", "  def g(self):", "    return 2"]

@@ -297,12 +297,15 @@ proc addBuffer*(e: Editor, buf: TextBuffer) =
   ## Append `buf` to `e.buffers` and register it in `bufferIdIndex`, and
   ## subscribe the editor to the buffer's wholesale content replacements and
   ## row moves. Use this instead of `e.buffers.add` so the lookup table stays
-  ## in sync. A buffer with no folds yet takes the configured 'foldmethod',
-  ## but for text no file holds that cannot be edited, as a command's output.
+  ## in sync. A buffer with no folds yet takes the configured 'foldenable', and
+  ## 'foldmethod' too unless no file holds its text and it cannot be edited, as
+  ## a command's output.
   e.buffers.add(buf)
-  if buf.foldState.folds.len == 0 and (buf.filePath.isSome or not buf.readOnly):
-    buf.foldMethod = e.config.standard.foldMethod
-    e.state.syncIndentFolds(buf)
+  if buf.foldState.folds.len == 0:
+    buf.foldEnable = e.config.standard.foldEnable
+    if buf.filePath.isSome or not buf.readOnly:
+      buf.foldMethod = e.config.standard.foldMethod
+      e.state.syncIndentFolds(buf)
   e.bufferIdIndex[buf.id] = buf
   let editor = e
   buf.setRowsMovedHook(

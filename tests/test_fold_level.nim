@@ -24,8 +24,9 @@ import std/[options, random, sequtils, strutils, unittest]
 
 import pkg/celina
 
-import ../src/moepkg/[buffer, editor, editor_frame]
+import ../src/moepkg/[buffer, editor, editor_frame, setting_options]
 import ../src/moepkg/handler {.all.}
+import ../src/moepkg/command_handlers/[handler_result, option_ops]
 import vim_like_test_helper
 
 proc press(e: Editor, spec: string) =
@@ -50,6 +51,82 @@ proc newNestedFoldEditor(bufferBackend = bbcAuto): Editor =
     newVimLikeEditor(toSeq(1 .. 12).mapIt($it), 0, 0, bufferBackend = bufferBackend)
   for (first, last) in [(2, 4), (1, 7), (0, 9), (10, 11)]:
     doAssert result.activeBuffer.foldState.addFold(first, last, collapsed = false)
+
+suite "'foldenable', as in Vim":
+  # Typed in Vim 9.2 (`vim -u NONE`, manual folds 3,5 / 2,8 / 1,10 / 11,12,
+  # all closed by zM first); foldclosed() of lines 1, 2, 3 and 11, 0-based,
+  # 'foldenable' and 'foldlevel'.
+  for (keys, closed, enabled, level) in [
+    ("zn", [-1, -1, -1, -1], false, 0),
+    ("zi", [-1, -1, -1, -1], false, 0),
+    ("znzN", [0, 0, 0, 10], true, 0),
+    ("znzi", [0, 0, 0, 10], true, 0),
+    ("znzozN", [-1, 1, 1, 10], true, 0),
+    ("zn3Gzc", [0, 0, 0, 10], true, 0),
+    ("zn3Gza", [0, 0, 0, 10], true, 0),
+    ("zn3GzA", [0, 0, 0, 10], true, 0),
+    ("zn3GzC", [0, 0, 0, 10], true, 0),
+    ("znzm", [0, 0, 0, 10], true, 0),
+    ("znzR", [-1, -1, -1, -1], false, 3),
+    ("znzr", [-1, -1, -1, -1], false, 1),
+    ("zn3GzO", [-1, -1, -1, -1], false, 0),
+    ("zn3GzOzN", [-1, -1, -1, 10], true, 0),
+  ]:
+    test keys:
+      let e = newNestedFoldEditor()
+      e.press("zM" & keys)
+      check [0, 1, 2, 10].mapIt(e.foldClosed(it)) == closed
+      check e.activeBuffer.foldEnable == enabled
+      check e.activeBuffer.foldLevel == level
+
+  test "zf sets it":
+    let e = newVimLikeEditor(toSeq(1 .. 4).mapIt($it), 0, 0)
+    e.press("znVjzf")
+    check e.activeBuffer.foldEnable
+    check e.foldClosed(1) == 0
+
+  test "zf sets it even where the fold is refused":
+    # As Vim's nv_fold, which sets it after the operator, whatever that makes:
+    # lines 9-11 go over no fold drawn closed and cross the folds 1-10 and
+    # 11-12.
+    let e = newNestedFoldEditor()
+    e.press("zMzn9GVjjzf")
+    check e.state.statusMessage == "Cannot create overlapping fold"
+    check e.activeBuffer.foldEnable
+    check e.foldClosed(0) == 0
+
+  test "an edit in a fold drawn open by it opens no fold":
+    let e = newNestedFoldEditor()
+    e.press("zMzn3Gx")
+    e.press("zN")
+    check e.foldClosed(2) == 0
+
+  test "`:set fen?`, `:set nofen` and `:set fen!`":
+    let e = newNestedFoldEditor()
+    e.press("zM:set fen?<Enter>")
+    check e.state.statusMessage == "  foldenable"
+    e.press(":set nofen<Enter>")
+    check not e.activeBuffer.foldEnable
+    check e.foldClosed(0) == -1
+    e.press(":set fen!<Enter>")
+    check e.activeBuffer.foldEnable
+    check e.foldClosed(0) == 0
+
+  test "`:set nofen` and `:set fen!` act on the buffer they are given":
+    let
+      e = newNestedFoldEditor()
+      other = newTextBuffer("a\nb")
+    check e.processSetOptionResult(
+      HandlerResult(kind: hrSetBoolOption, boolOption: bsoFoldEnable, boolValue: false),
+      other,
+    )
+    check not other.foldEnable
+    check e.activeBuffer.foldEnable
+    # Inverts the given buffer's value, not the active one's.
+    check e.processSetOptionResult(
+      HandlerResult(kind: hrToggleBoolOption, toggledOption: bsoFoldEnable), other
+    )
+    check other.foldEnable
 
 suite "Fold counts and 'foldlevel', as in Vim":
   # Typed in Vim 9.2 (`vim -u NONE`, manual folds 3,5 / 2,8 / 1,10 / 11,12);

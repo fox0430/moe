@@ -2373,6 +2373,7 @@ suite "CommandModeHandler - executeSet enum coverage":
       ("wrap", bsoLineWrap),
       ("expandtab", bsoExpandTab),
       ("scrollbar", bsoScrollbar),
+      ("foldenable", bsoFoldEnable),
     ]
 
     # Verify each option returns the expected enum value

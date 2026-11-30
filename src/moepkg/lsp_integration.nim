@@ -2271,8 +2271,9 @@ proc applyLspFoldingRanges*(
   ## When `clearExisting` is true, only previously LSP-provided folds are
   ## removed; manual (`zf`) folds are kept so the two can coexist.
   ## When `startCollapsed` is true the folds are added collapsed (fold-all)
-  ## and 'foldlevel' drops to 0, so zr/zm start from there. This is zM for the
-  ## LSP folds only: manual folds keep their state.
+  ## and 'foldlevel' drops to 0, so zr/zm start from there, with 'foldenable'
+  ## set. This is zM for the LSP folds only: manual folds stay drawn as they
+  ## were, so open where 'foldenable' was reset.
   ## Nothing is added while the folds are made from the indent, which the
   ## ranges, starting a line above them, would cross.
   if buffer.foldMethod != fmManual:
@@ -2292,10 +2293,13 @@ proc applyLspFoldingRanges*(
 
   let before = buffer.foldState
   if startCollapsed:
-    # The folds there keep how they are drawn as 'foldlevel' drops.
+    # The folds there keep how they are drawn as 'foldlevel' drops and
+    # 'foldenable' is set, so all open where it was reset.
+    let wasEnabled = buffer.foldEnable
     for i, closed in kept:
-      buffer.foldState.setFlag(i, if closed: ffClosed else: ffOpen)
+      buffer.foldState.setFlag(i, if closed and wasEnabled: ffClosed else: ffOpen)
     buffer.foldLevel = 0
+    buffer.foldEnable = true
   var added = 0
   for range in ranges:
     # Skip invalid ranges.

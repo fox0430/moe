@@ -155,6 +155,7 @@ ignoring case and `_`. `${filetype}` expands to `Name`.
 | softTabStop | integer | 0 | Tab/Backspace width in insert mode (0 = use tabStop) |
 | expandTab | bool | false | Expand tabs to spaces |
 | foldMethod | string (enum: manual, indent) | manual | How folds are made in a new buffer: "manual" (zf) or "indent" (from the indent of the lines) |
+| foldEnable | bool | true | Show folds closed in a new buffer; false opens every fold (Vim's 'nofoldenable') |
 | sidebar | bool | true | Enable Sidebars for editor views |
 | scrollbar | bool | false | Enable scrollbar on the right edge of windows |
 | scrollbarWidth | integer | 1 | Scrollbar width in characters (0 = hidden) |
@@ -945,6 +946,9 @@ In a visual mode, `switch-to-visual`, `switch-to-visual-line` and `switch-to-vis
 | fold-toggle-recursive | Toggle folds recursively |
 | fold-open-all | Open all folds |
 | fold-close-all | Close all folds |
+| fold-none | Open every fold (nofoldenable) |
+| fold-normal | Show the folds as they were (foldenable) |
+| fold-invert | Toggle foldenable |
 | fold-reduce | Raise the fold level by count |
 | fold-more | Lower the fold level by count |
 | fold-create | Create fold from selection |
