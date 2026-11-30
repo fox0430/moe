@@ -1,0 +1,276 @@
+# Theme color configuration
+# Color format: "#RRGGBB" (hex) or "termDefault" (terminal default color)
+# "termDefault" can be used for both foreground and background.
+# Define named colors under [Palette] and reuse them as fg/bg values.
+# Add "italic = true" to an entry to draw its text in italics.
+# Add "bold = true" to an entry to draw its text in bold.
+# Examples:
+#   foreground = "termDefault"  # Use terminal's default foreground color
+#   background = "termDefault"  # Use terminal's default background color
+
+[Palette]
+
+fg = '#abb2bf'
+bg = '#21252b'
+grey = '#5c6370'
+dark = '#282c34'
+black = '#31353f'
+red = '#e06c75'
+orange = '#d19a66'
+yellow = '#e5c07b'
+green = '#98c379'
+blue = '#61afef'
+cyan = '#56b6c2'
+purple = '#c678dd'
+
+[Colors]
+
+foreground = "fg"
+background = "bg"
+
+lineNum = { fg = "grey", bg = "bg" }
+
+currentLineNum = { fg = "fg", bg = "dark" }
+
+statusLineMode = { fg = "fg", bg = "black" }
+statusLineModeLabel = { fg = "dark", bg = "blue" }
+statusLineModeInactive = { fg = "grey", bg = "black" }
+
+statusLineGitChangedLines = { fg = "fg", bg = "black" }
+statusLineGitBranch = { fg = "fg", bg = "black" }
+
+tab = { fg = "grey", bg = "black" }
+currentTab = { fg = "fg", bg = "bg" }
+
+commandLine = { fg = "fg", bg = "bg" }
+
+errorMessage = { fg = "red", bg = "bg" }
+
+warnMessage = { fg = "yellow", bg = "bg" }
+
+searchResult = { fg = "dark", bg = "green" }
+
+selectArea = { fg = "fg", bg = "black" }
+
+keyword = { fg = "purple" }
+functionName = { fg = "blue" }
+typeName = { fg = "yellow" }
+boolean = { fg = "orange" }
+charLit = { fg = "green" }
+stringLit = { fg = "green" }
+specialVar = { fg = "orange" }
+builtin = { fg = "yellow" }
+binNumber = { fg = "orange" }
+decNumber = { fg = "orange" }
+floatNumber = { fg = "orange" }
+hexNumber = { fg = "orange" }
+octNumber = { fg = "orange" }
+comment = { fg = "grey", italic = true }
+longComment = { fg = "grey", italic = true }
+docComment = { fg = "grey", italic = true }
+docLongComment = { fg = "grey", italic = true }
+whitespace = { fg = "fg" }
+preprocessor = { fg = "purple" }
+pragma = { fg = "green" }
+identifier = { fg = "fg" }
+table = { fg = "cyan" }
+date = { fg = "cyan" }
+logError = { fg = "red" }
+logWarning = { fg = "yellow" }
+logInfo = { fg = "fg" }
+logUuid = { fg = "cyan" }
+operator = { fg = "fg" }
+property = { fg = "fg" }
+
+markdownCodeBlock = { fg = "fg", bg = "dark" }
+markdownHeading = { fg = "red" }
+markdownCode = { fg = "green" }
+markdownLinkUrl = { fg = "blue" }
+markdownListMarker = { fg = "red" }
+markdownFrontmatter = { fg = "green" }
+
+namespace = { fg = "#2ac3de" }
+className = { fg = "#2ac3de" }
+enumName = { fg = "#2ac3de" }
+enumMember = { fg = "#d19a66" }
+interfaceName = { fg = "#2ac3de" }
+typeParameter = { fg = "#2ac3de" }
+parameter = { fg = "#abb2bf" }
+variable = { fg = "#dadada" }
+string = { fg = "#98c379" }
+event = { fg = "#dadada" }
+function = { fg = "#61afef" }
+method = { fg = "#61afef" }
+macro = { fg = "#c678dd" }
+regexp = { fg = "#98c379" }
+decorator = { fg = "#c678dd" }
+angle = { fg = "#dadada" }
+arithmetic = { fg = "#89ddff" }
+attribute = { fg = "#c678dd" }
+attributeBracket = { fg = "#c678dd" }
+bitwise = { fg = "#89ddff" }
+brace = { fg = "#dadada" }
+bracket = { fg = "#dadada" }
+builtinAttribute = { fg = "#c678dd" }
+builtinType = { fg = "yellow" }
+colon = { fg = "#dadada" }
+comma = { fg = "#dadada" }
+comparison = { fg = "#89ddff" }
+constParameter = { fg = "#d19a66" }
+derive = { fg = "#2ac3de" }
+deriveHelper = { fg = "#2ac3de" }
+dot = { fg = "#dadada" }
+escapeSequence = { fg = "#d19a66" }
+invalidEscapeSequence = { fg = "#e06c75" }
+formatSpecifier = { fg = "#d19a66" }
+generic = { fg = "#dadada" }
+label = { fg = "#dadada" }
+lifetime = { fg = "#c678dd" }
+logical = { fg = "#89ddff" }
+macroBang = { fg = "#c678dd" }
+parenthesis = { fg = "#dadada" }
+punctuation = { fg = "#dadada" }
+selfKeyword = { fg = "#e06c75" }
+selfTypeKeyword = { fg = "#2ac3de" }
+semicolon = { fg = "#dadada" }
+typeAlias = { fg = "#2ac3de" }
+toolModule = { fg = "#dadada" }
+union = { fg = "#2ac3de" }
+unresolvedReference = { fg = "#dadada" }
+
+inlayHint = { fg = "#636d83" }
+codeLens = { fg = "#636d83" }
+
+currentFile = { fg = "fg", bg = "dark" }
+file = { fg = "fg", bg = "bg" }
+
+popupWindow = { fg = "fg", bg = "bg" }
+popupWinCurrentLine = { fg = "fg", bg = "dark" }
+popupWindowBorder = { fg = "grey", bg = "bg" }
+popupWindowDetail = { fg = "grey", bg = "bg" }
+popupWindowScrollBar = { fg = "bg", bg = "bg" }
+popupWindowActiveParameter = { fg = "bg", bg = "bg" }
+popupWindowMatch = { fg = "green", bg = "bg" }
+popupWindowMatchSel = { fg = "green", bg = "bg" }
+
+notificationPopupInfo = { fg = "fg", bg = "bg" }
+notificationPopupInfoBorder = { fg = "grey", bg = "bg" }
+notificationPopupWarning = { fg = "yellow", bg = "bg" }
+notificationPopupWarningBorder = { fg = "grey", bg = "bg" }
+notificationPopupError = { fg = "red", bg = "bg" }
+notificationPopupErrorBorder = { fg = "grey", bg = "bg" }
+
+pickerTitle = { fg = "blue" }
+pickerDetail = { fg = "green" }
+
+replaceText = { fg = "dark", bg = "green" }
+
+parenPair = { fg = "fg", bg = "grey" }
+
+currentWord = { fg = "fg", bg = "grey" }
+
+snippetTabStop = { fg = "fg", bg = "grey" }
+
+findCharMatch = { fg = "dark", bg = "green" }
+
+highlightFullWidthSpace = { fg = "fg", bg = "grey" }
+
+highlightTrailingSpaces = { fg = "fg", bg = "grey" }
+
+reservedWord = { fg = "fg", bg = "grey" }
+
+syntaxCheckInfo = { fg = "fg", bg = "bg" }
+syntaxCheckHint = { fg = "cyan", bg = "bg" }
+syntaxCheckWarn = { fg = "yellow", bg = "bg" }
+syntaxCheckErr = { fg = "red", bg = "bg" }
+
+gitConflict = { fg = "fg", bg = "bg" }
+gitConflictMarker = { fg = "fg", bg = "grey" }
+gitConflictOurs = { fg = "fg", bg = "bg" }
+gitConflictBase = { fg = "fg", bg = "bg" }
+gitConflictTheirs = { fg = "fg", bg = "bg" }
+
+backupManagerCurrentLine = { fg = "fg", bg = "dark" }
+
+recoveryManagerCurrentLine = { fg = "fg", bg = "dark" }
+
+diffViewerAddedLine = { fg = "yellow", bg = "bg" }
+diffViewerDeletedLine = { fg = "orange", bg = "bg" }
+diffViewerAddedWord = { bg = "green" }
+diffViewerDeletedWord = { bg = "red" }
+diffViewerAddedLineBg = { bg = "grey" }
+diffViewerDeletedLineBg = { bg = "dark" }
+diffViewerFiller = { fg = "fg", bg = "bg" }
+
+configModeCurrentLine = { fg = "fg", bg = "dark" }
+
+currentLine = { bg = "dark" }
+
+currentColumn = { bg = "dark" }
+
+foldingLine = { fg = "fg", bg = "dark" }
+
+sidebarGitAddedSign = { fg = "green", bg = "bg" }
+sidebarGitDeletedSign = { fg = "red", bg = "bg" }
+sidebarGitChangedSign = { fg = "yellow", bg = "bg" }
+sidebarGitConflictSign = { fg = "orange", bg = "bg" }
+
+sidebarSyntaxCheckInfoSign = { fg = "fg", bg = "bg" }
+sidebarSyntaxCheckHintSign = { fg = "cyan", bg = "bg" }
+sidebarSyntaxCheckWarnSign = { fg = "yellow", bg = "bg" }
+sidebarSyntaxCheckErrSign = { fg = "red", bg = "bg" }
+sidebarSessionModifiedSign = { fg = "yellow", bg = "bg" }
+sidebarSessionInsertedSign = { fg = "green", bg = "bg" }
+sidebarBookmarkSign = { fg = "cyan", bg = "bg" }
+
+# Viewer common colors
+viewerHeader = { fg = "fg", bg = "bg" }
+viewerSelectedLine = { fg = "fg", bg = "dark" }
+viewerEmptyMessage = { fg = "fg", bg = "bg" }
+
+# Filer mode specific
+filerDirectory = { fg = "blue" }
+filerSymlink = { fg = "cyan" }
+filerSymlinkDir = { fg = "cyan" }
+filerHiddenFile = { fg = "fg" }
+filerExecutable = { fg = "green" }
+
+# Buffer manager specific
+bufferManagerActive = { fg = "fg" }
+bufferManagerModified = { fg = "yellow" }
+
+# Configuration mode specific
+configModeSection = { fg = "fg", bg = "bg" }
+configModeEditMode = { fg = "fg", bg = "bg" }
+configModePopup = { fg = "fg", bg = "bg" }
+configModePopupSelected = { fg = "fg", bg = "dark" }
+
+# Diff viewer specific
+diffViewerHeader = { fg = "fg" }
+diffViewerMeta = { fg = "fg" }
+
+# Other viewers
+recentFileMissing = { fg = "fg" }
+debugViewerSectionHeader = { fg = "fg" }
+referencesViewerHeader = { fg = "fg" }
+documentSymbolViewerHeader = { fg = "fg" }
+callHierarchyViewerHeader = { fg = "fg" }
+helpViewerSectionHeader = { fg = "fg" }
+
+# Indentation guide
+indentationLine = { fg = "grey" }
+
+# Undecodable bytes drawn as <xx>
+invalidByte = { fg = "red" }
+
+# Scroll bar
+scrollBarThumb = { fg = "grey", bg = "grey" }
+scrollBarTrack = { fg = "fg", bg = "dark" }
+
+# LSP document highlight
+documentHighlightText = { fg = "termDefault", bg = "#3c3c50" }
+documentHighlightRead = { fg = "termDefault", bg = "#284628" }
+documentHighlightWrite = { fg = "termDefault", bg = "#503232" }
+
+# Temporary message area
+tempMessageBorder = { fg = "grey", bg = "bg" }
