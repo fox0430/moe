@@ -270,32 +270,73 @@ suite "color - rgbTo256Color":
     check rgbTo256Color(255, 255, 255) == 231'u8
 
   test "grayscale mid":
-    # Gray values use 232-255 range
-    let result = rgbTo256Color(128, 128, 128)
-    check result >= 232'u8 and result <= 255'u8
+    # #808080 is gray ramp index 244.
+    check rgbTo256Color(128, 128, 128) == 244'u8
 
   test "grayscale boundary near white does not overflow":
     # Regression: r=248 previously produced uint8(256) which either raised
     # RangeDefect or wrapped to index 0 (black).
     check rgbTo256Color(248, 248, 248) == 231'u8
-    check rgbTo256Color(247, 247, 247) >= 232'u8
-    check rgbTo256Color(247, 247, 247) <= 255'u8
+    check rgbTo256Color(247, 247, 247) == 231'u8
+    check rgbTo256Color(240, 240, 240) == 255'u8
 
   test "pure red":
-    # Should map to red in 6x6x6 cube
-    # ri = (255 * 6) div 256 = 5
-    # 16 + 36*5 + 6*0 + 0 = 196
+    # Cube level (5, 0, 0): 16 + 36*5 = 196
     check rgbTo256Color(255, 0, 0) == 196'u8
 
   test "pure green":
-    # ri = 0, gi = 5, bi = 0
-    # 16 + 36*0 + 6*5 + 0 = 46
+    # Cube level (0, 5, 0): 16 + 6*5 = 46
     check rgbTo256Color(0, 255, 0) == 46'u8
 
   test "pure blue":
-    # ri = 0, gi = 0, bi = 5
-    # 16 + 36*0 + 6*0 + 5 = 21
+    # Cube level (0, 0, 5): 16 + 5 = 21
     check rgbTo256Color(0, 0, 255) == 21'u8
+
+  test "out-of-range channels do not crash":
+    check rgbTo256Color(0, 0, 300) == 21'u8
+    check rgbTo256Color(1000, 1000, 1000) == 231'u8
+    check rgbTo256Color(32767, 32767, 32767) == 231'u8
+    check rgbTo256Color(-5, -5, -5) == 16'u8
+
+  test "a cube color maps to itself":
+    # #5f87af
+    check rgbTo256Color(95, 135, 175) == 67'u8
+
+  test "a channel takes the nearest cube level, not a sixth of 256":
+    # #800000 is nearest to #870000 (88), not #5f0000 (52).
+    check rgbTo256Color(128, 0, 0) == 88'u8
+
+  test "a dark tinted gray takes the gray ramp":
+    # One Dark's #21252b went to #00005f (17), a navy.
+    check rgbTo256Color(0x21, 0x25, 0x2b) == 235'u8
+    # #282c34 went to #005f5f (23), a teal.
+    check rgbTo256Color(0x28, 0x2c, 0x34) == 236'u8
+
+  test "every color takes the nearest of 16-255":
+    const Levels = [0, 95, 135, 175, 215, 255]
+    proc channels(i: int): (int, int, int) =
+      if i >= 232:
+        let v = 8 + (i - 232) * 10
+        (v, v, v)
+      else:
+        let k = i - 16
+        (Levels[k div 36], Levels[(k div 6) mod 6], Levels[k mod 6])
+
+    proc distance(i, r, g, b: int): int =
+      let (x, y, z) = channels(i)
+      (x - r) * (x - r) + (y - g) * (y - g) + (z - b) * (z - b)
+
+    var wrong: seq[(int, int, int)]
+    for r in countup(0, 255, 3):
+      for g in countup(0, 255, 5):
+        for b in countup(0, 255, 7):
+          var best = high(int)
+          for i in 16 .. 255:
+            best = min(best, distance(i, r, g, b))
+          let got = rgbTo256Color(r.int16, g.int16, b.int16).int
+          if got notin 16 .. 255 or distance(got, r, g, b) != best:
+            wrong.add (r, g, b)
+    check wrong.len == 0
 
 suite "color - toColorValue":
   setup:
