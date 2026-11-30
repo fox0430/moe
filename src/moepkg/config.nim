@@ -111,7 +111,7 @@ proc newEditorConfig*(): EditorConfig =
       popupWindowInExmode: true,
       autoDeleteParen: true,
       liveReloadOfFile: true,
-      colorMode: cm256color,
+      colorMode: cm24bit,
       mouse: false,
       lineWrap: true,
       timeoutlen: 1000,
