@@ -493,9 +493,13 @@ proc hostPopupMenus*(e: Editor): bool =
 proc `hostPopupMenus=`*(e: Editor, enabled: bool) =
   e.xHostPopupMenus = enabled
 
+proc hostTakesCommand*(e: Editor, command: ParsedCommand): bool =
+  ## Whether the host's filter elects to handle `command`.
+  not e.hostCommandFilter.isNil and e.hostCommandFilter(e, command)
+
 proc interceptHostCommand*(e: Editor, command: ParsedCommand): bool =
   ## Queue a command for the host when its filter elects to handle it.
-  if not e.hostCommandFilter.isNil and e.hostCommandFilter(e, command):
+  if e.hostTakesCommand(command):
     e.xHostCommandRequests.add(command)
     return true
 
@@ -505,9 +509,13 @@ proc takeHostCommandRequest*(e: Editor): Option[ParsedCommand] =
     result = some(e.xHostCommandRequests[0])
     e.xHostCommandRequests.delete(0)
 
+proc hostTakesResult*(e: Editor, r: handler_result_types.HandlerResult): bool =
+  ## Whether the host elects to own the side effects of `r`.
+  not e.hostResultFilter.isNil and e.hostResultFilter(e, r)
+
 proc interceptHostResult*(e: Editor, r: handler_result_types.HandlerResult): bool =
   ## Queue a result when the host elects to own its side effects.
-  if not e.hostResultFilter.isNil and e.hostResultFilter(e, r):
+  if e.hostTakesResult(r):
     e.xHostResultRequests.add(r)
     inc e.xHostResultRequestCount
     return true

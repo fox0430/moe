@@ -70,7 +70,7 @@ when not defined(moe.embedded):
 import
   command_handlers/[
     handler_manager, command_mode_handler, search_mode_handler, picker_handler,
-    result_processor, command_passthrough,
+    result_processor, command_passthrough, theme_preview,
   ]
 import prompt_line
 from config_mode import clearKeySequence
@@ -1116,6 +1116,12 @@ proc noteWaitAtPrompt(e: Editor) =
       not e.keyRouter.isHoldingKeys:
     e.state.input.line.typed = true
 
+proc followThemePreview(e: Editor) =
+  ## The editor now waits for the user: draw the theme a `:theme` line names.
+  ## Keys a mapping or macro runs leave no preview of their own.
+  if e.state.isCommandOverlay and not e.keyRouter.isHoldingKeys:
+    e.updateThemePreview()
+
 template asInput(e: Editor, body: untyped) =
   ## Run a public input entry as one command (`asCommand`). Whichever way the
   ## input went (a mode, an overlay, the pointer, a mapping timeout), Insert
@@ -1126,6 +1132,7 @@ template asInput(e: Editor, body: untyped) =
     body
   e.settleInsertResume()
   e.noteWaitAtPrompt()
+  e.followThemePreview()
 
 proc handlePaste*(e: Editor, text: string): bool =
   ## Handle pasted text supplied by any frontend.

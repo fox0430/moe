@@ -36,7 +36,7 @@ import
 import
   backup_ops, config_ops, debug_ops, editor_ops, file_ops, handler_result,
   handler_manager, list_ops, lsp_ops, misc_ops, option_ops, picker_ops, recovery_ops,
-  viewer_ops, window_ops
+  theme_preview, viewer_ops, window_ops
 
 type
   ReplayOutcome* = enum
@@ -1234,6 +1234,8 @@ proc executeCommandOverlay*(
   e.state.commandCompletionManager.cancelCompletion()
   if e.state.ui.substitutePreview.isActive:
     e.cancelSubstitutePreview()
+  # A `:theme` it runs replaces the theme from before the preview.
+  endThemePreview()
 
   # 2. dispatch
   let activeBuffer = e.activeBuffer()

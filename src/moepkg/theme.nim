@@ -21,7 +21,7 @@
 ##
 ## This module provides the default dark theme and the bundled light theme.
 
-import std/os
+import std/[os, strutils]
 
 import color, config_dir
 
@@ -35,7 +35,10 @@ proc userThemesDirs*(): seq[string] =
     result.add base / "themes"
 
 proc findUserTheme*(name: string): string =
-  ## The theme file `:theme` loads for `name`, or "" if there is none.
+  ## The theme file `:theme` loads for `name`, or "" if there is none. A name
+  ## is a file in a themes directory, never a path out of it.
+  if name.len == 0 or name.contains({DirSep, AltSep}):
+    return ""
   for dir in userThemesDirs():
     let path = dir / (name & ThemeFileExt)
     if fileExists(path):

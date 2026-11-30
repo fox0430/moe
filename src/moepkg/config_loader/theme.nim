@@ -602,9 +602,9 @@ proc loadThemeFromToml*(path: string): Result[ThemeColors, string] =
   loadThemeFromToml(path, vr)
 
 proc loadThemeWithSource*(
-    config: EditorConfig, vr: var ValidationResult
+    theme: ThemeConfig, vr: var ValidationResult
 ): Result[(ThemeColors, ThemeSource), string] =
-  ## Load theme colors and their palette references based on config settings.
+  ## Load theme colors and their palette references for `theme`.
   ## Invalid keys/values from user theme files are recorded in `vr`.
   ## Only `tkConfig` can have a palette; the other kinds return a source that
   ## only links the fallback colors.
@@ -612,11 +612,11 @@ proc loadThemeWithSource*(
   type Loaded = Result[(ThemeColors, ThemeSource), string]
 
   let loaded =
-    case config.theme.kind
+    case theme.kind
     of tkDefault:
       Loaded.ok((DefaultColors, ThemeSource().withFallbackLinks(DefaultColors)))
     of tkConfig:
-      loadThemeWithSource(config.theme.path, vr)
+      loadThemeWithSource(theme.path, vr)
     of tkVscode:
       let vscode = loadVSCodeTheme()
       if vscode.isErr:
@@ -627,12 +627,18 @@ proc loadThemeWithSource*(
     return loaded
   var colors = loaded.get[0]
   let explicit =
-    if config.theme.kind == tkConfig:
+    if theme.kind == tkConfig:
       loaded.get[1].explicitEntries
     else:
       {}
   colors.adaptDiffTintsToBackground(explicit)
   return Loaded.ok((colors, loaded.get[1]))
+
+proc loadThemeWithSource*(
+    config: EditorConfig, vr: var ValidationResult
+): Result[(ThemeColors, ThemeSource), string] =
+  ## Load theme colors and their palette references based on config settings.
+  loadThemeWithSource(config.theme, vr)
 
 proc loadTheme*(
     config: EditorConfig, vr: var ValidationResult
@@ -669,6 +675,28 @@ var themeSource*: ThemeSource
 # `initTheme`. Applying a config rereads the theme only when its setting differs.
 var loadedThemeConfig*: Option[ThemeConfig]
 
+type ThemeSnapshot* = object
+  ## The loaded theme as a whole, to put back after a temporary load.
+  colors: ThemeColors
+  fileColors: Option[ThemeColors]
+  source: ThemeSource
+  loaded: Option[ThemeConfig]
+
+proc snapshotTheme*(): ThemeSnapshot =
+  ThemeSnapshot(
+    colors: themeColors,
+    fileColors: themeFileColors,
+    source: themeSource,
+    loaded: loadedThemeConfig,
+  )
+
+proc restoreTheme*(snapshot: ThemeSnapshot) =
+  ## Put back what `snapshotTheme` took, as a theme change.
+  setThemeColors(snapshot.colors)
+  themeFileColors = snapshot.fileColors
+  themeSource = snapshot.source
+  loadedThemeConfig = snapshot.loaded
+
 proc sharedStatusLineSource*(colors: ThemeColors): ThemeSource
 proc sourceFor*(source: ThemeSource, colors: ThemeColors): ThemeSource
 
@@ -682,6 +710,15 @@ proc builtinThemeSource*(colors: ThemeColors): ThemeSource =
 proc saveThemeToToml*(
   colors: ThemeColors, path: string, source = ThemeSource()
 ): Result[void, string]
+
+proc useTheme(theme: ThemeConfig, colors: ThemeColors, source: ThemeSource) =
+  setThemeColors(colors)
+  themeFileColors =
+    if theme.kind == tkConfig:
+      some(colors)
+    else:
+      none(ThemeColors)
+  themeSource = source
 
 proc initTheme*(config: EditorConfig, vr: var ValidationResult) =
   ## Initialize the theme based on configuration.
@@ -721,13 +758,7 @@ proc initTheme*(config: EditorConfig, vr: var ValidationResult) =
 
   let themeResult = loadThemeWithSource(config, vr)
   if themeResult.isOk:
-    setThemeColors(themeResult.get[0])
-    themeFileColors =
-      if config.theme.kind == tkConfig:
-        some(themeResult.get[0])
-      else:
-        none(ThemeColors)
-    themeSource = themeResult.get[1]
+    useTheme(config.theme, themeResult.get[0], themeResult.get[1])
   else:
     case config.theme.kind
     of tkConfig:
@@ -744,6 +775,16 @@ proc initTheme*(config: EditorConfig) =
   ## Backwards-compatible wrapper that discards validation errors.
   var vr = newValidationResult()
   initTheme(config, vr)
+
+proc showTheme*(theme: ThemeConfig, vr: var ValidationResult): bool =
+  ## Draw in `theme` as `initTheme` would, but never write a missing file.
+  ## False, with the theme unchanged, when the file does not load.
+  let loaded = loadThemeWithSource(theme, vr)
+  if loaded.isErr:
+    return false
+  loadedThemeConfig = some(theme)
+  useTheme(theme, loaded.get[0], loaded.get[1])
+  true
 
 # Serializers
 
