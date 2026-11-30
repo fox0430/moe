@@ -25,7 +25,8 @@ import pkg/results
 
 import
   ../src/moepkg/
-    [editor, config, config_loader, editor_config_reload, lsp_integration, types, color]
+    [editor, config, config_loader, editor_config_reload, lsp_integration, types]
+import ../src/moepkg/color {.all.}
 import ../src/moepkg/types/editor_types
 import config_test_helper
 
@@ -306,3 +307,30 @@ suite "editor_config_reload - maybeReloadConfig":
       e.state.timing.lastConfigCheck = pastMonoTime(3000)
       e.maybeReloadConfig()
       check e.state.statusMessage == ""
+
+suite "editor_config_reload - colorMode fallback":
+  test "keeps the configured colorMode on a terminal with fewer colors":
+    let
+      savedCapability = cachedTerminalCapability
+      savedMode = globalColorMode
+    defer:
+      cachedTerminalCapability = savedCapability
+      globalColorMode = savedMode
+    cachedTerminalCapability = some(cmk256color)
+
+    let config = newEditorConfig()
+    config.theme.kind = tkDefault
+    config.standard.colorMode = cm24bit
+    let e = newEditor(config, newValidationResult())
+    check globalColorMode == cmk256color
+    check e.config.standard.colorMode == cm24bit
+
+    let path = getTempDir() / "moe_test_color_mode_fallback.toml"
+    defer:
+      removeFile(path)
+    check saveConfigToToml(e.config, path).isOk
+    check "colorMode = \"24bit\"" in readFile(path)
+
+    e.applyConfigSettings(e.config)
+    check globalColorMode == cmk256color
+    check e.config.standard.colorMode == cm24bit

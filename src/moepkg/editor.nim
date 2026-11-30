@@ -107,7 +107,6 @@ proc removeCommandAlias*(e: Editor, alias: string): Result[(), string] =
 proc newEditor*(editorConfig: EditorConfig, vr: ValidationResult): Editor =
   ## Create a new Editor with the given configuration and validation result.
   ## If validation errors exist, they will be displayed in the status message.
-  # Set color mode from configuration with fallback
   let requestedColorMode =
     case editorConfig.standard.colorMode
     of cm8color: cmk8color
@@ -115,16 +114,8 @@ proc newEditor*(editorConfig: EditorConfig, vr: ValidationResult): Editor =
     of cm256color: cmk256color
     of cm24bit: cmk24bit
     of cmNone: cmkNone
+  # Keep the requested mode in config so saving does not pin the fallback.
   globalColorMode = applyColorModeFallback(requestedColorMode)
-
-  if requestedColorMode != globalColorMode:
-    editorConfig.standard.colorMode =
-      case globalColorMode
-      of cmk8color: cm8color
-      of cmk16color: cm16color
-      of cmk256color: cm256color
-      of cmk24bit: cm24bit
-      of cmkNone: cmNone
 
   # Accumulator for validation errors discovered during initialization.
   var configVr = vr
