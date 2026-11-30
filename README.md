@@ -9,7 +9,7 @@ A command line based editor inspired by Vim written in Nim.
 
 This project's goals are easily customizable, high productivity, user friendly, and high performance editor.
 
-![moe](https://user-images.githubusercontent.com/15966436/146791140-e020a07f-7ca1-4bfd-a6a4-f20f4c7885db.png)
+![moe](https://github.com/user-attachments/assets/91fa8fb6-f013-4196-9a76-0919d99452f5)
 
 ## Features
 
