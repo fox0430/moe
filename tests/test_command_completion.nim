@@ -814,7 +814,7 @@ suite "CommandCompletion - triggerArgumentCompletion":
 
   test "A user alias reusing an abbreviation gets no :syntax subcommands":
     let parser = newBuiltinCommandLineParser()
-    parser.addAlias("sy", claSave)
+    parser.addAlias("sy", claQuit)
     let mgr = newCommandCompletionManager()
     mgr.triggerArgumentCompletion(":sy ", parser)
 
@@ -837,6 +837,40 @@ suite "CommandCompletion - triggerArgumentCompletion":
       mgr.triggerArgumentCompletion(line, parser)
 
       check mgr.state == ccsIdle
+
+  test "A shell command or a disabled command gets no built-in argument completions":
+    for (name, line) in [
+      ("theme", ":theme "),
+      ("picker", ":picker "),
+      ("set", ":set "),
+      ("edit", ":edit "),
+      ("cd", ":cd "),
+    ]:
+      checkpoint line
+      let parser = newBuiltinCommandLineParser()
+      parser.removeAlias(name)
+      parser.shellCommands[name] = ShellCommandEntry(command: "echo " & name)
+      let mgr = newCommandCompletionManager()
+      mgr.triggerArgumentCompletion(line, parser, getCurrentDir())
+
+      check mgr.state == ccsIdle
+
+  test "A space before the command name completes nothing":
+    for line in [": e", ": cd ", ": theme ", ":  set "]:
+      checkpoint line
+      let mgr = newCommandCompletionManager()
+      mgr.triggerBuiltinArgCompletion(line, getCurrentDir())
+
+      check mgr.state == ccsIdle
+
+  test "A user alias gets the argument completions of the command it names":
+    let parser = newBuiltinCommandLineParser()
+    parser.addAlias("colo", claTheme)
+    let mgr = newCommandCompletionManager()
+    mgr.triggerArgumentCompletion(":colo ", parser)
+
+    check mgr.state == ccsActive
+    check mgr.mode == cmThemeName
 
   test "Any other option with = completes the options as before":
     for line in [":set nosyntax=ja", ":set tabstop=4"]:

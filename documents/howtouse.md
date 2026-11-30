@@ -979,7 +979,7 @@ prompt has no history yet.
 <!-- AUTO-GEN:start CommandLineEditing -->
 | Keys | Description |
 |:---|:---|
-| <kbd>**Enter**</kbd> | Run the line |
+| <kbd>**Enter**</kbd> | Run the line; with a `:` completion selected, take it, and when that is a command Enter does not run without an argument, put a space and show the argument's completions |
 | <kbd>**Esc**</kbd> OR <kbd>**Ctrl**</kbd> <kbd>**c**</kbd> | Leave without running the line; an Esc a mapping or a register puts in runs it |
 | <kbd>**Left**</kbd> | Move the cursor one character left |
 | <kbd>**Right**</kbd> | Move the cursor one character right |

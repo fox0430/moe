@@ -304,7 +304,9 @@ proc handleCommandModeKeyCombo*(e: Editor, keyCombo: KeyCombo): ReplayOutcome =
       let isDir = mgr.mode == cmFilePath and mgr.getSelectedCommand().endsWith("/")
       let isFile = mgr.mode == cmFilePath and not isDir
       # A directory is all :cd takes, so it runs rather than opens.
-      let isWholeArgument = isFile or (isDir and mgr.baseCommand.completesDirectories)
+      let isWholeArgument =
+        isFile or
+        (isDir and e.commandLineParser.completesDirectories(e.state.commandLine))
       # Check if it's an action that should execute immediately
       let shouldExecuteNow =
         isWholeArgument or
@@ -313,10 +315,20 @@ proc handleCommandModeKeyCombo*(e: Editor, keyCombo: KeyCombo): ReplayOutcome =
           mgr.mode == cmCommand and
           e.commandLineParser.isNoArgumentAction(mgr.getSelectedCommand())
         )
+      let isCommandName = mgr.mode == cmCommand
       mgr.cancelCompletion()
       # If directory was confirmed, re-trigger completion for its contents
       if isDir and not isWholeArgument:
         mgr.triggerArgumentCompletion(e.state.commandLine, e.commandLineParser)
+        return roContinue
+      # A command that takes an argument gets the space before it, and the
+      # argument's completions show as if the space were typed. `:s` takes
+      # its delimiter right after the name, as Vim's does.
+      if isCommandName and not shouldExecuteNow and
+          e.commandLineParser.argumentAction(e.state.commandLine) != claSubstitute:
+        e.state.input.line.text &= " "
+        e.state.input.line.cursor = e.state.input.line.text.charLen
+        e.updateCompletionAfterTyping(" ")
         return roContinue
       # If not a no-argument command, wait for more input
       if not shouldExecuteNow:

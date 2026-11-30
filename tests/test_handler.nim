@@ -23,7 +23,7 @@
 ## - Background process management
 ## - Search mode event handling helpers
 
-import std/[unittest, options, tables, os, times, posix]
+import std/[unittest, options, tables, os, times, posix, sequtils]
 from std/tempfiles import createTempDir
 from std/strutils import
   align, contains, continuesWith, count, endsWith, escape, join, repeat, split,
@@ -6672,7 +6672,7 @@ suite "The search prompt and the command line end as Vim's getcmdline":
       e.press(keys("\r"))
 
       check e.state.isCommandOverlay
-      check e.state.input.line.text == typed
+      check e.state.input.line.text == typed & " "
       check not e.state.commandCompletionManager.isActive()
       check e.buffers.len == count
 
@@ -6680,6 +6680,64 @@ suite "The search prompt and the command line end as Vim's getcmdline":
 
       check not e.state.isCommandOverlay
       check e.buffers.len == count - 1
+
+  test "Enter on a :theme completion puts a space and shows the theme names":
+    let e = createEditorForPrompt("abcdef")
+    e.press(keys(":theme"))
+    e.press(@["Tab"])
+    check e.state.input.line.text == "theme"
+
+    e.press(keys("\r"))
+
+    let mgr = e.state.commandCompletionManager
+    check e.state.isCommandOverlay
+    check e.state.input.line.text == "theme "
+    check e.state.input.line.cursor == "theme ".len
+    check mgr.isActive()
+    check mgr.mode == cmThemeName
+    check "default" in mgr.menu.entries.mapIt(it.command)
+
+  test "Enter on a :e completion puts a space and selects no file":
+    let e = createEditorForPrompt("abcdef")
+    e.press(keys(":e"))
+    e.press(@["Tab"])
+    check e.state.input.line.text == "e"
+
+    e.press(keys("\r"))
+
+    let mgr = e.state.commandCompletionManager
+    check e.state.isCommandOverlay
+    check e.state.input.line.text == "e "
+    check mgr.isActive()
+    check mgr.mode == cmFilePath
+    check mgr.menu.selectedIndex == -1
+
+  test "Enter on a :s completion puts no space, so the delimiter follows the name":
+    for typed in ["s", "substitute"]:
+      let e = createEditorForPrompt("abcdef")
+      e.press(keys(":" & typed))
+      e.press(@["Tab"])
+      checkpoint(typed)
+      check e.state.input.line.text == typed
+
+      e.press(keys("\r"))
+
+      check e.state.isCommandOverlay
+      check e.state.input.line.text == typed
+
+      e.press(keys("/c/X/\r"))
+
+      check e.lines == @["abXdef"]
+
+  test "Enter on a completion of a command that takes nothing still runs it":
+    let e = createEditorForPrompt("abcdef")
+    e.press(keys(":noh"))
+    e.press(@["Tab"])
+    check e.state.input.line.text == "noh"
+
+    e.press(keys("\r"))
+
+    check not e.state.isCommandOverlay
 
   test "A number typed after a :bd completion deletes that buffer":
     let e = createEditorForPrompt("abcdef")

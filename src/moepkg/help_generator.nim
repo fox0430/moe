@@ -665,7 +665,11 @@ const CommandLineEditingCommands*: HelpGroup = HelpGroup(
   ## The keys of the `:` command line, the `/` and `?` search prompt and the
   ## LSP rename prompt (prompt_line).
   entries: @[
-    HelpEntry(syntax: "Enter", description: "Run the line"),
+    HelpEntry(
+      syntax: "Enter",
+      description:
+        "Run the line; with a `:` completion selected, take it, and when that is a command Enter does not run without an argument, put a space and show the argument's completions",
+    ),
     HelpEntry(
       syntax: "Esc or Ctrl-c",
       description:

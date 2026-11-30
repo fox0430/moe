@@ -271,6 +271,7 @@ const CommandLineCommandTable*: seq[CommandLineCommandSpec] = @[
     helpEntries: @[],
     action: some(claSaveIfModifiedAndQuit),
     isCanonicalLong: true,
+    takesFilePath: true,
     keymapBaseDescription: "Save if modified and close the window",
   ),
   CommandLineCommandSpec(
