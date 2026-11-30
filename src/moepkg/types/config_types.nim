@@ -127,6 +127,12 @@ type
       cfgDocDescription:
         "How folds are made in a new buffer: \"manual\" (zf) or \"indent\" (from the indent of the lines)"
     .}: FoldMethod
+    foldEnable* {.
+      cfg,
+      cfgDocDescription:
+        "Show folds closed in a new buffer; false opens every fold " &
+        "(Vim's 'nofoldenable')"
+    .}: bool
     sidebar* {.cfg, cfgDocDescription: "Enable Sidebars for editor views".}: bool
     scrollbar* {.
       cfg, cfgDocDescription: "Enable scrollbar on the right edge of windows"

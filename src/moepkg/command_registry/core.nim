@@ -118,6 +118,9 @@ type
     bcFoldToggleRecursive = "fold.toggle.recursive" # zA - toggle recursively
     bcFoldOpenAll = "fold.open.all" # zR - open all folds
     bcFoldCloseAll = "fold.close.all" # zM - close all folds
+    bcFoldNone = "fold.none" # zn - reset foldenable
+    bcFoldNormal = "fold.normal" # zN - set foldenable
+    bcFoldInvert = "fold.invert" # zi - invert foldenable
     bcFoldReduce = "fold.reduce" # zr - add [count] to foldlevel
     bcFoldMore = "fold.more" # zm - subtract [count] from foldlevel
     bcFoldCreate = "fold.create" # zf - create fold from selection

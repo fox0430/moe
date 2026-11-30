@@ -1406,6 +1406,28 @@ suite "LspIntegration - applyLspFoldingRanges":
     check buffer.foldState.openFold(0)
     check buffer.foldState.closedFlags == @[false, true]
 
+  test "fold-all after zn keeps the manual folds drawn open":
+    # 'nofoldenable' drew the closed one open, so it stays open as fold-all
+    # sets 'foldenable'.
+    let buffer = newTextBuffer("0\n1\n2\n3\n4\n5\n6\n7\n8\n9")
+    check buffer.foldState.addFold(1, 3, collapsed = true)
+    buffer.foldEnable = false
+    let ranges = @[
+      FoldingRange(
+        startLine: 5,
+        startCharacter: none(int),
+        endLine: 7,
+        endCharacter: none(int),
+        kind: none(FoldingRangeKind),
+        collapsedText: none(string),
+      )
+    ]
+    check buffer.applyLspFoldingRanges(
+      ranges, clearExisting = false, startCollapsed = true
+    ) == 1
+    check buffer.foldEnable
+    check buffer.foldState.closedFlags == @[false, true]
+
   test "applyLspFoldingRanges with multiple non-overlapping folds":
     let buffer = newTextBuffer("0\n1\n2\n3\n4\n5\n6\n7\n8\n9")
     let ranges = @[

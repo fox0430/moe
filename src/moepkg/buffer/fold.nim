@@ -271,7 +271,10 @@ proc openFoldsInRange*(state: var FoldState, startLine, endLine: int): bool =
   ## Open every collapsed fold overlapping the inclusive line range
   ## [min(startLine, endLine), max(startLine, endLine)]. Returns true if any
   ## fold was opened. Used so range edits (visual mode, :s, :d) never modify
-  ## lines hidden inside a collapsed fold.
+  ## lines hidden inside a collapsed fold. None is with 'nofoldenable', as
+  ## Vim's foldOpenCursor.
+  if state.disabled:
+    return false
   let
     lo = min(startLine, endLine)
     hi = max(startLine, endLine)

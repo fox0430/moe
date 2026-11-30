@@ -365,18 +365,27 @@ proc handleFoldOpen*(ctx: CommandContext, args: seq[string]): Result[(), string]
     ctx.reportNoFold()
   return ok(())
 
+proc enableFolds(ctx: CommandContext) =
+  ## Set 'foldenable', as Vim's commands that close a fold do.
+  ctx.buffer.foldEnable = true
+
 proc handleFoldClose*(ctx: CommandContext, args: seq[string]): Result[(), string] =
-  ## Close the fold at the cursor, [count] levels deep (zc command)
+  ## Close the fold at the cursor, [count] levels deep, and set 'foldenable'
+  ## (zc command)
+  ctx.enableFolds()
   if not ctx.closeFoldsAtCursor():
     ctx.reportNoFold()
   return ok(())
 
 proc handleFoldToggle*(ctx: CommandContext, args: seq[string]): Result[(), string] =
-  ## Open [count] levels on a closed fold, else close [count] (za command)
+  ## Open [count] levels on a closed fold, else close [count] and set
+  ## 'foldenable' (za command). With 'nofoldenable' no fold is drawn closed,
+  ## so it closes, as Vim's foldClosed() is -1 there.
   let toggled =
     if ctx.buffer.foldState.getCollapsedFoldAt(ctx.cursor.line).isSome:
       ctx.openFoldsAtCursor()
     else:
+      ctx.enableFolds()
       ctx.closeFoldsAtCursor()
   if not toggled:
     ctx.reportNoFold()
@@ -393,7 +402,8 @@ proc handleFoldOpenRecursive*(
 proc handleFoldCloseRecursive*(
     ctx: CommandContext, args: seq[string]
 ): Result[(), string] =
-  ## Close every fold at the cursor (zC command)
+  ## Close every fold at the cursor and set 'foldenable' (zC command)
+  ctx.enableFolds()
   if not ctx.buffer.foldState.closeFoldRecursive(ctx.cursor.line):
     ctx.reportNoFold()
   return ok(())
@@ -406,6 +416,7 @@ proc handleFoldToggleRecursive*(
     if ctx.buffer.foldState.getCollapsedFoldAt(ctx.cursor.line).isSome:
       ctx.buffer.foldState.openFoldRecursive(ctx.cursor.line)
     else:
+      ctx.enableFolds()
       ctx.buffer.foldState.closeFoldRecursive(ctx.cursor.line)
   if not toggled:
     ctx.reportNoFold()
@@ -425,8 +436,9 @@ proc handleFoldReduce*(ctx: CommandContext, args: seq[string]): Result[(), strin
   return ok(())
 
 proc handleFoldMore*(ctx: CommandContext, args: seq[string]): Result[(), string] =
-  ## Subtract [count] from 'foldlevel', at least 0 (zm command). Always
-  ## re-applies the level, as Vim forces the update.
+  ## Subtract [count] from 'foldlevel', at least 0, and set 'foldenable' (zm
+  ## command). Always re-applies the level, as Vim forces the update.
+  ctx.enableFolds()
   ctx.setFoldLevel(max(0, ctx.buffer.foldLevel - ctx.count1))
   return ok(())
 
@@ -436,17 +448,37 @@ proc handleFoldOpenAll*(ctx: CommandContext, args: seq[string]): Result[(), stri
   return ok(())
 
 proc handleFoldCloseAll*(ctx: CommandContext, args: seq[string]): Result[(), string] =
-  ## Set 'foldlevel' to 0, closing every fold (zM command)
+  ## Set 'foldlevel' to 0, closing every fold, and set 'foldenable' (zM
+  ## command)
+  ctx.enableFolds()
   ctx.setFoldLevel(0)
   return ok(())
 
+proc handleFoldNone*(ctx: CommandContext, args: seq[string]): Result[(), string] =
+  ## Reset 'foldenable', drawing every fold open (zn command)
+  ctx.buffer.foldEnable = false
+  return ok(())
+
+proc handleFoldNormal*(ctx: CommandContext, args: seq[string]): Result[(), string] =
+  ## Set 'foldenable', drawing the folds as they were (zN command)
+  ctx.enableFolds()
+  return ok(())
+
+proc handleFoldInvert*(ctx: CommandContext, args: seq[string]): Result[(), string] =
+  ## Invert 'foldenable' (zi command)
+  ctx.buffer.foldEnable = not ctx.buffer.foldEnable
+  return ok(())
+
 proc handleFoldCreate*(ctx: CommandContext, args: seq[string]): Result[(), string] =
-  ## Create fold from visual selection (zf command)
+  ## Create fold from visual selection, setting 'foldenable' (zf command)
   ## This is called from visual mode with the selection range
   if ctx.buffer.foldMethod != fmManual:
     ctx.state.leaveVisual()
     return err("E350: Cannot create fold with current 'foldmethod'")
   let sel = ctx.state.operandSelection
+  # As Vim's nv_fold, after the selection goes over the folds drawn closed and
+  # whether a fold is made or not.
+  ctx.enableFolds()
   if not sel.active:
     ctx.state.statusMessage = "No selection"
     return ok(())
@@ -727,6 +759,33 @@ proc registerMotionAndScrollCommands*(registry: CommandRegistry) =
     "Fold Close All",
     "Close all folds (zM)",
     handleFoldCloseAll,
+    0,
+    0,
+  )
+
+  registry.register(
+    builtin(bcFoldNone),
+    "Fold None",
+    "Draw every fold open: reset 'foldenable' (zn)",
+    handleFoldNone,
+    0,
+    0,
+  )
+
+  registry.register(
+    builtin(bcFoldNormal),
+    "Fold Normal",
+    "Draw the folds as they were: set 'foldenable' (zN)",
+    handleFoldNormal,
+    0,
+    0,
+  )
+
+  registry.register(
+    builtin(bcFoldInvert),
+    "Fold Invert",
+    "Invert 'foldenable' (zi)",
+    handleFoldInvert,
     0,
     0,
   )

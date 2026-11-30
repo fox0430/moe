@@ -192,6 +192,9 @@ type
     level*: int
       ## Vim's 'foldlevel', set by zr/zm/zR/zM. An undo puts back only the
       ## folds, leaving it alone as Vim does.
+    disabled*: bool
+      ## Vim's 'nofoldenable': every fold is drawn open, keeping its flag. Set
+      ## by zn and zi, cleared by the commands that close a fold.
     indentKey*: IndentFoldKey
     shapeGen: int ## Changes with the ranges and the number of the folds
     flagGen: int ## Changes with their flags
@@ -898,7 +901,8 @@ proc folds*(state: FoldState): lent seq[Fold] =
 
 proc `==`*(a, b: FoldState): bool =
   ## The same folds, 'foldlevel' and indent options, whatever the gens.
-  a.items == b.items and a.level == b.level and a.indentKey == b.indentKey
+  a.items == b.items and a.level == b.level and a.disabled == b.disabled and
+    a.indentKey == b.indentKey
 
 proc foldLevel*(b: TextBuffer): int =
   ## Vim's 'foldlevel'.
@@ -907,6 +911,14 @@ proc foldLevel*(b: TextBuffer): int =
 proc `foldLevel=`*(b: TextBuffer, level: int) =
   ## Set 'foldlevel', leaving the folds' flags alone.
   b.foldState.level = level
+
+proc foldEnable*(b: TextBuffer): bool =
+  ## Vim's 'foldenable'.
+  not b.foldState.disabled
+
+proc `foldEnable=`*(b: TextBuffer, enable: bool) =
+  ## Set 'foldenable', leaving the folds' flags alone.
+  b.foldState.disabled = not enable
 
 func hides*(fold: Fold, closed: bool): bool =
   ## Whether `fold`, `closed` or not, is drawn closed: closed and more than
@@ -1037,9 +1049,10 @@ iterator foldsAround*(state: FoldState, line: int): int =
 
 proc outermostClosedAt*(state: FoldState, line: int, drawn = false): int =
   ## The outermost closed fold holding `line`, -1 for none; with `drawn`, the
-  ## outermost drawn closed (`hides`), which hides the rest.
+  ## outermost drawn closed (`hides`), which hides the rest: none with
+  ## 'nofoldenable'.
   result = -1
-  if state.items.len == 0:
+  if state.items.len == 0 or (drawn and state.disabled):
     return
   let index = state.closedIndex
   for i in state.foldsAround(line):

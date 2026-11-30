@@ -67,6 +67,7 @@ type
     bsoLineWrap
     bsoExpandTab
     bsoScrollbar
+    bsoFoldEnable
 
   IntSettingOption* = enum
     ## Integer setting options that can be set via `:set X=N`.
@@ -360,6 +361,13 @@ const SetOptionTable*: seq[SetOptionSpec] = @[
     description: "Enable/disable scrollbar",
     kind: sokBool,
     boolOption: bsoScrollbar,
+  ),
+  SetOptionSpec(
+    longName: "foldenable",
+    shortName: "fen",
+    description: "Show folds closed or every fold open",
+    kind: sokBool,
+    boolOption: bsoFoldEnable,
   ),
   SetOptionSpec(
     longName: "scrollbarwidth",

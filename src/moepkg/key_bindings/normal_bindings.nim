@@ -166,6 +166,9 @@ const NormalBindings: seq[tuple[key, cmd: string]] = @[
   ("z A", "fold-toggle-recursive"),
   ("z R", "fold-open-all"),
   ("z M", "fold-close-all"),
+  ("z n", "fold-none"),
+  ("z N", "fold-normal"),
+  ("z i", "fold-invert"),
   ("z r", "fold-reduce"),
   ("z m", "fold-more"),
   # Suspend to shell (same path as :bg)

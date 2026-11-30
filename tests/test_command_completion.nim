@@ -1510,6 +1510,9 @@ suite "CommandCompletion - SetOptions and executeSet sync":
       # Scrollbar
       "scrollbar",
       "noscrollbar",
+      # Folds
+      "foldenable",
+      "nofoldenable",
       # Integer options
       "tabstop",
       "shiftwidth",
@@ -1544,9 +1547,9 @@ suite "CommandCompletion - SetOptions and executeSet sync":
       "multistatusline", "nomultistatusline", "ignorecase", "noignorecase", "smartcase",
       "nosmartcase", "incsearch", "noincsearch", "hlsearch", "nohlsearch",
       "buildonsave", "nobuildonsave", "showgitinactive", "noshowgitinactive", "wrap",
-      "nowrap", "expandtab", "noexpandtab", "scrollbar", "noscrollbar", "tabstop",
-      "shiftwidth", "softtabstop", "scrollbarwidth", "scrollfriction", "scrollairdrag",
-      "foldmethod",
+      "nowrap", "expandtab", "noexpandtab", "scrollbar", "noscrollbar", "foldenable",
+      "nofoldenable", "tabstop", "shiftwidth", "softtabstop", "scrollbarwidth",
+      "scrollfriction", "scrollairdrag", "foldmethod",
     ]
     for key in SetOptions.keys:
       check key in executeSetPrimaryOptions

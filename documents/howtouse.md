@@ -264,6 +264,9 @@ With several files and `StartUp.FileOpen.autoSplit` (the default), each file ope
 | <kbd>**z**</kbd> <kbd>**A**</kbd> | Toggle folds recursively |
 | <kbd>**z**</kbd> <kbd>**R**</kbd> | Open all folds |
 | <kbd>**z**</kbd> <kbd>**M**</kbd> | Close all folds |
+| <kbd>**z**</kbd> <kbd>**n**</kbd> | Open every fold (nofoldenable) |
+| <kbd>**z**</kbd> <kbd>**N**</kbd> | Show the folds as they were (foldenable) |
+| <kbd>**z**</kbd> <kbd>**i**</kbd> | Toggle foldenable |
 | <kbd>**z**</kbd> <kbd>**r**</kbd> | Raise the fold level by count |
 | <kbd>**z**</kbd> <kbd>**m**</kbd> | Lower the fold level by count |
 | <kbd>**z**</kbd> <kbd>**d**</kbd> | Delete folding lines |
@@ -908,6 +911,7 @@ bool, open the enum popup, or start editing an int/float/string/color.
 | `set wrap` or `set nowrap` | Enable/disable line wrap |
 | `set expandtab` or `set noexpandtab` | Enable/disable expand tab to spaces (alias: `et`, `noet`) |
 | `set scrollbar` or `set noscrollbar` | Enable/disable scrollbar |
+| `set foldenable` or `set nofoldenable` | Show folds closed or every fold open (alias: `fen`, `nofen`) |
 | `set scrollbarwidth=number` | Change scrollbar width (0 = hidden); e.g. `set scrollbarwidth=1` |
 | `set tabstop=number` | Change tab stop width; e.g. `set tabstop=4` (alias: `ts`) |
 | `set shiftwidth=number` | Change indent width; e.g. `set shiftwidth=4` (alias: `sw`) |

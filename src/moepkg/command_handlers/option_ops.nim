@@ -30,7 +30,8 @@ from ../syntax/tokenizer import SourceLanguage, sourceLanguageToFiletype
 
 import handler_result
 
-proc boolOptionValue(e: Editor, option: BoolSettingOption): bool =
+proc boolOptionValue(e: Editor, option: BoolSettingOption, buffer: TextBuffer): bool =
+  ## `buffer` holds the options that are the buffer's own, such as 'foldenable'.
   case option
   of bsoNumber: e.config.standard.number
   of bsoRelativeNumber: e.config.standard.relativeNumber
@@ -65,8 +66,11 @@ proc boolOptionValue(e: Editor, option: BoolSettingOption): bool =
   of bsoLineWrap: e.config.standard.lineWrap
   of bsoExpandTab: e.state.expandTab
   of bsoScrollbar: e.config.standard.scrollbar
+  of bsoFoldEnable: buffer.foldEnable
 
-proc setBoolOption(e: Editor, option: BoolSettingOption, value: bool) =
+proc setBoolOption(
+    e: Editor, option: BoolSettingOption, value: bool, buffer: TextBuffer
+) =
   case option
   of bsoNumber:
     e.config.standard.number = value
@@ -135,6 +139,10 @@ proc setBoolOption(e: Editor, option: BoolSettingOption, value: bool) =
     e.state.expandTab = value
   of bsoScrollbar:
     e.config.standard.scrollbar = value
+  of bsoFoldEnable:
+    # As Vim's `:set` on a window option, the value new buffers take too.
+    e.config.standard.foldEnable = value
+    buffer.foldEnable = value
 
 proc intOptionValue(e: Editor, option: IntSettingOption): int =
   case option
@@ -173,7 +181,7 @@ proc shownValue(e: Editor, spec: SetOptionSpec, buffer: TextBuffer): string =
   ## picked, `nosyntax (syntax=java)`.
   case spec.kind
   of sokBool:
-    let on = e.boolOptionValue(spec.boolOption)
+    let on = e.boolOptionValue(spec.boolOption, buffer)
     if spec.boolOption == bsoSyntax and (on or buffer.syntaxOverride.isSome):
       let value =
         "syntax=" & sourceLanguageToFiletype[buffer.syntaxOverride.get(buffer.language)]
@@ -200,11 +208,11 @@ proc processSetOptionResult*(
   ## continue.
   case r.kind
   of hrSetBoolOption:
-    e.setBoolOption(r.boolOption, r.boolValue)
+    e.setBoolOption(r.boolOption, r.boolValue, activeBuffer)
     e.state.statusMessage = r.boolOption.longName & " = " & $r.boolValue
   of hrToggleBoolOption:
-    let value = not e.boolOptionValue(r.toggledOption)
-    e.setBoolOption(r.toggledOption, value)
+    let value = not e.boolOptionValue(r.toggledOption, activeBuffer)
+    e.setBoolOption(r.toggledOption, value, activeBuffer)
     e.state.statusMessage = r.toggledOption.longName & " = " & $value
   of hrSetIntOption:
     e.setIntOption(r.intOption, r.intValue)
@@ -229,7 +237,7 @@ proc processSetOptionResult*(
     # Drop the pick even on raw bytes, so it does not come back on a reload
     # that decodes them.
     if r.followFiletype:
-      e.setBoolOption(bsoSyntax, true)
+      e.setBoolOption(bsoSyntax, true, activeBuffer)
       activeBuffer.setSyntaxLanguage(activeBuffer.language)
       if r.allBuffers:
         for buffer in e.buffers:
@@ -251,7 +259,7 @@ proc processSetOptionResult*(
       e.state.statusMessage =
         if r.followFiletype and language == langNone:
           "syntax = on"
-        elif e.boolOptionValue(bsoSyntax) or language == langNone:
+        elif e.boolOptionValue(bsoSyntax, activeBuffer) or language == langNone:
           "syntax = " & name
         else:
           "syntax = " & name & " (highlighting is off: :set syntax)"
