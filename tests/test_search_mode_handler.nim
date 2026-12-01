@@ -274,6 +274,11 @@ suite "Search mode - Filer selection sync":
     e.cancelSearch()
     check filerState.selectedIndex == 0
 
+  test "a pattern anchored at the start matches the name, not the icon":
+    e.setSearchText("^c")
+    check finalizeSearch(e)
+    check filerState.selectedIndex == 3
+
 suite "Search mode - Filer searches past the selected entry":
   setup:
     let dir = getTempDir() / "moe_search_mode_filer_past_test"

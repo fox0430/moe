@@ -27,7 +27,7 @@ import
   ../src/moepkg/[
     editor, config, config_loader, config_mode, modes, types, buffer, render_utils,
     editor_window, editor_window_layout, macro_recording, viewer_mode, color,
-    editor_display, handler, buffer_manager, buffer_listings,
+    editor_display, handler, buffer_manager, buffer_listings, filer,
   ]
 import ../src/moepkg/key_bindings except Command
 import ../src/moepkg/types/config_mode_types
@@ -2597,6 +2597,76 @@ suite "renderSplitView - Buffer manager colors":
     check fgOf("plain.nim").isSome
     check fgOf("plain.nim") != some(getThemeStyle(bufferManagerActive).fg)
     check fgOf("plain.nim") != some(getThemeStyle(bufferManagerModified).fg)
+
+suite "renderSplitView - Filer marks":
+  proc openFiler(e: Editor, entries: seq[FileEntry]) =
+    let state = FilerState(currentPath: "/tmp", entries: entries)
+    check e.enterViewerMode(
+      EditorMode.Filer,
+      ModeState(kind: mskFiler, filer: state),
+      state.createFilerTextBuffer(false),
+      vpInPlace,
+    ).isOk
+
+  proc file(name: string): FileEntry =
+    FileEntry(name: name, kind: fekFile, targetKind: fekFile)
+
+  proc rowOf(buffer: Buffer, text: string): int =
+    for y in 0 ..< buffer.area.height:
+      if buffer.rowText(y, text.len).startsWith(text):
+        return y
+    -1
+
+  test "Each name follows its mark, in the name's style":
+    let e = createTestEditor()
+    var buffer = createTestBuffer()
+    e.openFiler(
+      @[
+        FileEntry(name: "src", kind: fekDirectory, targetKind: fekDirectory),
+        file("a.nim"),
+      ]
+    )
+
+    e.renderSplitView(buffer, false)
+
+    let
+      dirRow = buffer.rowOf(" ▸ src/")
+      fileRow = buffer.rowOf("   a.nim")
+    check dirRow >= 0
+    check fileRow == dirRow + 1
+    check buffer[1, dirRow].style == buffer[3, dirRow].style
+    check buffer[1, fileRow].style.fg == buffer[3, fileRow].style.fg
+    check buffer[1, dirRow].style.bg != buffer[1, fileRow].style.bg
+
+  test "A name shaped like a conflict marker is not painted as one":
+    let e = createTestEditor()
+    var buffer = createTestBuffer()
+    e.config.highlight.gitConflict = true
+    e.openFiler(@[file("a.nim"), file("======="), file("b.nim")])
+
+    e.renderSplitView(buffer, false)
+
+    let
+      markerRow = buffer.rowOf("   =======")
+      fileRow = buffer.rowOf("   b.nim")
+    check markerRow >= 0
+    check buffer[3, markerRow].style == buffer[3, fileRow].style
+
+  test "The cursor column does not stripe the names":
+    let e = createTestEditor()
+    var buffer = createTestBuffer()
+    e.openFiler(@[file("a.nim"), file("b.nim")])
+
+    e.showCursorColumn = false
+    e.renderSplitView(buffer, false)
+    let
+      y = buffer.rowOf("   b.nim")
+      plain = buffer[3, y].style
+    check y >= 0
+    e.showCursorColumn = true
+    e.renderSplitView(buffer, false)
+
+    check buffer[3, y].style == plain
 
 suite "advanceLayoutForFrame - Config view follows the config":
   proc setupConfig(e: Editor, section, name: string): ConfigModeState =

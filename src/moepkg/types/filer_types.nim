@@ -48,3 +48,7 @@ type
     needsBufferRefresh*: bool # Flag to trigger buffer regeneration after state changes
     waitingForG*: bool # Waiting for second 'g' for 'gg' command
     lastKeyWasEscape*: bool # Waiting for second Escape to clear highlight
+    marks*: seq[string]
+      ## What each buffer row shows left of its name (icon or kind marker),
+      ## padded to `markWidth` cells. Built with the buffer, so they match its rows.
+    markWidth*: int
