@@ -42,13 +42,19 @@ import command_mode_handler, result_processor
 ## - Escape typed, Ctrl-C: Cancel search, restore cursor if incsearch, return to
 ##   previous mode
 
-proc syncHelpViewerIndex(e: Editor, line: int) =
-  ## Sync help viewer selectedIndex with the given line position.
-  ## No-op if not in Help mode or the variant payload is missing.
-  if e.state.mode == EditorMode.Help:
-    let window = e.activeWindow
-    if window.modeState.kind == mskHelp:
-      window.modeState.help.selectedIndex = line
+proc inFiler(e: Editor): bool =
+  e.state.mode == EditorMode.Filer and e.activeWindow.modeState.kind == mskFiler
+
+proc syncListSelection(e: Editor, line: int) =
+  ## Sync the Help viewer's or the Filer's selectedIndex with the given line
+  ## position. No-op in any other mode or if the variant payload is missing.
+  ## The Filer selects whole entries, so its cursor goes to the row's start.
+  let window = e.activeWindow
+  if e.state.mode == EditorMode.Help and window.modeState.kind == mskHelp:
+    window.modeState.help.selectedIndex = line
+  elif e.inFiler:
+    window.modeState.filer.selectedIndex = line
+    e.cursor = BufferPosition(line: line, column: 0)
 
 proc activeConfigState(e: Editor): ConfigModeState =
   ## Returns the active window's ConfigModeState, or nil when not in Config mode.
@@ -72,8 +78,8 @@ proc showFromSearchStart(e: Editor, pos: BufferPosition) =
 
 proc backToSearchStart(e: Editor) =
   e.cursor = e.state.input.search.startPos
-  e.showFromSearchStart(e.state.input.search.startPos)
-  e.syncHelpViewerIndex(e.state.input.search.startPos.line)
+  e.syncListSelection(e.state.input.search.startPos.line)
+  e.showFromSearchStart(e.cursor)
 
 proc searchFromStart(e: Editor, spec: SearchSpec): bool =
   ## Run `spec` from where the search began, as Vim's Enter does whatever
@@ -83,6 +89,7 @@ proc searchFromStart(e: Editor, spec: SearchSpec): bool =
   )
   if found.isSome:
     e.cursor = found.get
+    e.syncListSelection(e.cursor.line)
     e.state.openCursorFolds()
     if e.state.input.search.incsearch:
       e.showFromSearchStart(e.cursor)
@@ -139,9 +146,8 @@ proc goToSearch(e: Editor, spec: SearchSpec, isRepeat: bool): bool =
     # Vim records a jump for a search that found something, even one that
     # wrapped back to the anchor.
     result = e.searchFromStart(spec)
-    if result:
+    if result and not e.inFiler:
       recordJump(e.state, e.state.input.search.startPos)
-    e.syncHelpViewerIndex(e.cursor.line)
 
 proc finalizeSearch(e: Editor): bool =
   ## Finalize search and return to Normal mode
@@ -245,9 +251,9 @@ proc performIncrementalSearch(e: Editor) =
     e.cursor = pos
     e.state.input.line.wordAt =
       some(BufferPosition(line: match.line, column: match.cols.endCol))
-    e.syncHelpViewerIndex(pos.line)
+    e.syncListSelection(pos.line)
 
-    e.showFromSearchStart(pos)
+    e.showFromSearchStart(e.cursor)
   else:
     e.backToSearchStart()
 

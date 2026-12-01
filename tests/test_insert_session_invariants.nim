@@ -189,7 +189,8 @@ let Invariants = @[
       ("moepkg/buffer_listings.nim", 1),
       # Filer / FileTree listing rebuilds. These were invisible to the old
       # line-based `.buffer =` matcher because the RHS sat on the next line.
-      ("moepkg/command_handlers/result_processor.nim", 2),
+      ("moepkg/command_handlers/result_processor.nim", 1),
+      ("moepkg/command_handlers/file_ops.nim", 1),
       # Diff viewer buffer rebuild on resize (read-only viewer, no session).
       ("moepkg/editor_render_views.nim", 1),
     ],

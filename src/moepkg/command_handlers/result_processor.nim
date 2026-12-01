@@ -27,7 +27,7 @@ import pkg/[results, chronos]
 
 import
   ../[
-    editor, modes, buffer, logger, types, filer, filetree, lsp_service, primitives,
+    editor, modes, buffer, logger, types, filetree, lsp_service, primitives,
     syntax_checker, command_completion, key_bindings, key_router, lsp_integration,
     command_registry, command_line, editor_window_state, pending_input, macro_recording,
     insert_record, wanted_column, search_ops, editor_open, prompt_line,
@@ -524,13 +524,7 @@ proc processResultEpilogue(
 
   # Filer buffer regeneration after state changes (e.g. enterDirectory, toggleHidden)
   if e.state.mode == EditorMode.Filer:
-    let filerWin = e.activeWindow
-    if filerWin.modeState.kind == mskFiler and
-        filerWin.modeState.filer.needsBufferRefresh:
-      filerWin.setView(
-        filerWin.modeState.filer.createFilerTextBuffer(e.config.filer.showIcons)
-      )
-      filerWin.modeState.filer.needsBufferRefresh = false
+    e.refreshFilerBuffer(e.activeWindow)
 
   # FileTree buffer regeneration after state changes (check all windows since
   # the file tree sidebar may not be the active window)
@@ -931,12 +925,18 @@ proc replayRuntimeKeySequence(
     if editor.state.insertResume == irHeld:
       editor.state.insertResume = waiting
 
+proc forgetFilerEscape*(win: EditorWindow) =
+  ## Input the Filer handler never sees comes between two Escapes.
+  if win.modeState.kind == mskFiler:
+    win.modeState.filer.lastKeyWasEscape = false
+
 proc runRuntimeCommand(
     editor: Editor, mapping: RuntimeKeyMapping, standsFor: seq[KeyCombo]
 ): Option[ReplayOutcome] =
   ## Run the command an `rmkCommand` mapping holds, with the arguments it gives,
   ## for the typed keys `standsFor` of its left-hand side. `none` when it holds
   ## none that can run here, which runs nothing and records nothing.
+  editor.activeWindow.forgetFilerEscape()
   editor.recordingIfRan(standsFor):
     let cmdResult = executeCommandDirect(mapping.command)
     if cmdResult.isSome:
@@ -1091,12 +1091,14 @@ proc answerHitEnter(e: Editor, keyCombo: KeyCombo): bool =
 proc runAsItself(manager: HandlerManager, e: Editor, key: KeyInput): ReplayOutcome =
   ## Run `key` with no mapping applied: a layer in front of the mode handlers
   ## takes it if one is up, else the mode handler.
+  let window = e.activeWindow
   let front =
     if frontLayerHook.isNil:
       none(ReplayOutcome)
     else:
       frontLayerHook(e, key.combo)
   if front.isSome:
+    window.forgetFilerEscape()
     return front.get
   let r = manager.handleKeyCombo(e, key.combo)
   result = processReplayedResult(e, r, e.activeBuffer)
@@ -1110,6 +1112,7 @@ proc dispatchNestedKeyCombo(
   # Keys the router holds meet it once they are let go.
   if not e.keyRouter.isHoldingKeys:
     if e.answerHitEnter(key.combo):
+      e.activeWindow.forgetFilerEscape()
       # Vim reads it with the recording off. The typed keys a mapping's key
       # stands for were read before, with the mapping.
       if not key.typed:

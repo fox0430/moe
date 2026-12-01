@@ -318,6 +318,7 @@ proc beginNonKeyInput(e: Editor): tuple[quit, ended: bool] =
   ## ended a wait for keys, which a recording must show.
   result.ended = e.keyRouter.isHoldingKeys
   e.letHeldKeysGoFirst()
+  e.activeWindow.forgetFilerEscape()
   if e.state.quitDecided:
     result.quit = true
     return

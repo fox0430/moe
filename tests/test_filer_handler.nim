@@ -49,6 +49,29 @@ suite "filer_handler: Escape key":
     let result = handleFilerModeKey(state, 20, key)
     check result.kind == frHandled
 
+  test "a second Escape clears the search highlight":
+    let state = newFilerState(testDir)
+    let esc = toSpecialKeyCombo(skEscape)
+    check handleFilerModeKey(state, 20, esc).kind == frHandled
+    check handleFilerModeKey(state, 20, esc).kind == frClearSearchHighlight
+    check handleFilerModeKey(state, 20, esc).kind == frHandled
+
+  test "an Escape that cancels gg is not the first of two":
+    let state = newFilerState(testDir)
+    let esc = toSpecialKeyCombo(skEscape)
+    discard handleFilerModeKey(state, 20, toKeyCombo('g'))
+    check handleFilerModeKey(state, 20, esc).kind == frHandled
+    check not state.waitingForG
+    check handleFilerModeKey(state, 20, esc).kind == frHandled
+    check handleFilerModeKey(state, 20, esc).kind == frClearSearchHighlight
+
+  test "a key between the Escapes starts over":
+    let state = newFilerState(testDir)
+    let esc = toSpecialKeyCombo(skEscape)
+    discard handleFilerModeKey(state, 20, esc)
+    discard handleFilerModeKey(state, 20, toKeyCombo('j'))
+    check handleFilerModeKey(state, 20, esc).kind == frHandled
+
 suite "filer_handler: Navigation keys":
   setup:
     let testDir = getTempDir() / "moe_filer_handler_test"
@@ -556,3 +579,35 @@ suite "filer_handler: Edge cases":
     let result = handleFilerModeKey(state, 20, key2)
     check state.waitingForG == false
     check result.kind == frHandled
+
+suite "filer_handler: Search keys":
+  setup:
+    let testDir = getTempDir() / "moe_filer_handler_test"
+    createDir(testDir)
+    writeFile(testDir / "file.txt", "content")
+
+  teardown:
+    removeDir(testDir)
+
+  test "/ and ? enter search":
+    let state = newFilerState(testDir)
+    check handleFilerModeKey(state, 20, toKeyCombo('/')).kind == frEnterSearch
+    check handleFilerModeKey(state, 20, toKeyCombo('?')).kind == frEnterSearchBackward
+
+  test "n and N repeat the search, N reversed":
+    let state = newFilerState(testDir)
+    let n = handleFilerModeKey(state, 20, toKeyCombo('n'))
+    check n.kind == frRepeatSearch
+    check not n.reverse
+    let bigN = handleFilerModeKey(state, 20, toKeyCombo('N'))
+    check bigN.kind == frRepeatSearch
+    check bigN.reverse
+
+  test "the search keys with Ctrl or Alt are not search commands":
+    let state = newFilerState(testDir)
+    for ch in ["/", "?", "n", "N"]:
+      for m in [kmCtrl, kmAlt]:
+        let r = handleFilerModeKey(
+          state, 20, KeyCombo(isSpecial: false, char: ch, modifiers: {m})
+        )
+        check r.kind notin {frEnterSearch, frEnterSearchBackward, frRepeatSearch}

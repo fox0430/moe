@@ -125,6 +125,13 @@ proc openFileFromSidebar(e: Editor, path: string) =
     side.modeState.fileTree.revealPath(path)
   e.state.statusMessage = "Opened: " & path
 
+proc refreshFilerBuffer*(e: Editor, win: EditorWindow) =
+  ## Rebuild the Filer's rows when its entries changed, so they match the
+  ## entries `n` and `N` search and the cursor indexes.
+  if win.modeState.kind == mskFiler and win.modeState.filer.needsBufferRefresh:
+    win.setView(win.modeState.filer.createFilerTextBuffer(e.config.filer.showIcons))
+    win.modeState.filer.needsBufferRefresh = false
+
 proc processFileResult*(e: Editor, r: HandlerResult, activeBuffer: TextBuffer): bool =
   ## Handle file / buffer open and split kinds. Returns true to continue.
   case r.kind
@@ -197,6 +204,7 @@ proc processFileResult*(e: Editor, r: HandlerResult, activeBuffer: TextBuffer): 
         # Deletion failed
         e.state.statusMessage = "Delete failed: " & deleteResult.error
         logError("filer", "Delete failed: " & deleteResult.error)
+      e.refreshFilerBuffer(activeWin)
     return true
   of hrOpenUri:
     let uri = r.openUri

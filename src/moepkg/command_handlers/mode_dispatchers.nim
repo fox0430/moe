@@ -510,9 +510,20 @@ proc handleReplaceMode*(
   of rmrError:
     return HandlerResult(kind: hrError, errorMessage: r.errorMessage)
 
+proc filerSearchAnchor(buffer: TextBuffer, line: int, backward: bool): BufferPosition =
+  ## Where /, ?, n and N in the Filer search from: the selected row's end (its
+  ## start, going back), so the selected entry is passed over.
+  let column =
+    if backward:
+      0
+    else:
+      max(0, buffer.getLine(line).charLen - 1)
+  BufferPosition(line: line, column: column)
+
 proc handleFilerMode*(
     manager: HandlerManager,
     filerState: FilerState,
+    buffer: TextBuffer,
     state: EditorState,
     viewportHeight: int,
     keyCombo: KeyCombo,
@@ -547,6 +558,33 @@ proc handleFilerMode*(
     return HandlerResult(kind: hrFilerDeleteFile, filerDeletePath: r.deletePath)
   of frShowInfo:
     return HandlerResult(kind: hrFilerShowInfo, filerFileInfo: r.fileInfo)
+  of frEnterSearch, frEnterSearchBackward:
+    let backward = r.kind == frEnterSearchBackward
+    state.cursor = BufferPosition(line: filerState.selectedIndex, column: 0)
+    state.enterSearchOverlay(if backward: Backward else: Forward)
+    state.input.search.startPos =
+      buffer.filerSearchAnchor(filerState.selectedIndex, backward)
+    return HandlerResult(
+      kind: hrHandled, overlayTransition: some(okSearch), statusMessage: ""
+    )
+  of frRepeatSearch:
+    let
+      backward =
+        repeatDirection(state.input.search.last.direction, r.reverse) == Backward
+      anchor = buffer.filerSearchAnchor(filerState.selectedIndex, backward)
+      found = state.searchLast(buffer, anchor, r.reverse, count = 1)
+    if found.isErr:
+      return HandlerResult(kind: hrError, errorMessage: state.statusMessage)
+    state.cursor = BufferPosition(line: found.get.line, column: 0)
+    filerState.selectedIndex = found.get.line
+    return HandlerResult(
+      kind: hrHandled, modeTransition: none(EditorMode), statusMessage: ""
+    )
+  of frClearSearchHighlight:
+    state.hideSearchMatches()
+    return HandlerResult(
+      kind: hrHandled, modeTransition: none(EditorMode), statusMessage: ""
+    )
   of frUnhandled:
     return HandlerResult(kind: hrUnhandled)
   of frError:
@@ -1127,11 +1165,11 @@ proc dispatchSubStateMode*(
   ## object on `EditorWindow` (via the `modeState` variant). Called from the
   ## Editor-based handleKeyCombo for any mode it does not handle directly.
   ##
-  ## 11 sub-state modes (Filer, FileTree, BufferManager, BookmarkManager,
+  ## 10 sub-state modes (FileTree, BufferManager, BookmarkManager,
   ## BackupManager, RecoveryManager, DiffViewer, Config, References,
   ## DocumentSymbol, CallHierarchy) share the same dispatch shape and use the
-  ## `dispatchSubState` template. LogViewer, Help and Terminal have non-standard
-  ## handler signatures and remain as explicit branches.
+  ## `dispatchSubState` template. Filer, LogViewer, Help and Terminal have
+  ## non-standard handler signatures and remain as explicit branches.
   let buffer = editor.activeBuffer
   let state = editor.state
   let viewport = editor.viewport
@@ -1144,7 +1182,12 @@ proc dispatchSubStateMode*(
     # never reach this dispatcher.
     return HandlerResult(kind: hrUnhandled)
   of EditorMode.Filer:
-    dispatchSubState(mskFiler, filer, handleFilerMode, "Filer")
+    if activeWindow.modeState.kind == mskFiler:
+      return manager.handleFilerMode(
+        activeWindow.modeState.filer, buffer, state, viewport.height, keyCombo
+      )
+    else:
+      return HandlerResult(kind: hrError, errorMessage: "Filer state not initialized")
   of EditorMode.FileTree:
     dispatchSubState(mskFileTree, fileTree, handleFileTreeMode, "FileTree")
   of EditorMode.LogViewer:

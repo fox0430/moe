@@ -15364,3 +15364,47 @@ suite "A middle-click paste below a fold's last line":
         e.press("Esc", "G", "$", ".")
         check e.activeBuffer.len == 6 + 2 * text.count('\n')
         check e.foldRanges == want
+
+suite "Filer double Escape":
+  proc filerEditor(): (Editor, FilerState) =
+    let e = createTestEditorWithBuffer("")
+    e.state.mode = EditorMode.Filer
+    let fs = FilerState(currentPath: "/tmp", selectedIndex: 0)
+    for i in 0 ..< 20:
+      fs.entries.add(FileEntry(name: "file" & $i, kind: fekFile))
+    e.activeWindow.modeState = ModeState(kind: mskFiler, filer: fs)
+    (e, fs)
+
+  test "a Ctrl-w command between the Escapes starts over":
+    let (e, fs) = filerEditor()
+    check e.handleKeyCombo(parseKeyCombo("Esc").get)
+    check fs.lastKeyWasEscape
+    check e.handleKeyCombo(parseKeyCombo("C-w").get)
+    check e.handleKeyCombo(parseKeyCombo("Esc").get)
+    check not fs.lastKeyWasEscape
+
+  test "a mouse wheel between the Escapes starts over":
+    let (e, fs) = filerEditor()
+    check e.handleKeyCombo(parseKeyCombo("Esc").get)
+    discard e.handleMouseEvent(makeWheelEvent(mouse_logic.MouseButton.WheelDown, 10, 5))
+    check not fs.lastKeyWasEscape
+
+  test "a mouse wheel after a held Escape starts over":
+    let (e, fs) = filerEditor()
+    check e.keyRouter.registry.addRuntimeMapping(
+      EditorMode.Filer, "Esc x", "j", noremap = true
+    ) == ""
+    discard e.handleKeyCombo(parseKeyCombo("Esc").get)
+    check e.keyRouter.isHoldingKeys
+    discard e.handleMouseEvent(makeWheelEvent(mouse_logic.MouseButton.WheelDown, 10, 5))
+    check not e.keyRouter.isHoldingKeys
+    check not fs.lastKeyWasEscape
+
+  test "a key that only dismisses a hit-enter prompt starts over":
+    let (e, fs) = filerEditor()
+    check e.handleKeyCombo(parseKeyCombo("Esc").get)
+    check fs.lastKeyWasEscape
+    e.state.ui.tempMessages = @["one", "two"]
+    discard e.handleKeyCombo(KeyCombo(isSpecial: false, char: " "))
+    check e.state.ui.tempMessages.len == 0
+    check not fs.lastKeyWasEscape

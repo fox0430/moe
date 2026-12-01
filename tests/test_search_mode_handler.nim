@@ -19,14 +19,14 @@
 
 ## Tests for command_handlers/search_mode_handler.nim
 
-import std/[options, strutils, unittest]
+import std/[options, os, strutils, unittest]
 
 import ../src/moepkg/celina_backend
 
 import
   ../src/moepkg/[
     buffer, types, modes, editor, config, config_mode, help_viewer, editor_reload,
-    search_ops, search_utils, key_bindings, unicode_utils,
+    filer, search_ops, search_utils, key_bindings, unicode_utils,
   ]
 import ../src/moepkg/command_handlers/search_mode_handler {.all.}
 import ../src/moepkg/command_handlers/result_processor
@@ -75,6 +75,20 @@ proc createTestEditorInHelpMode(): Editor =
   result.windowManager.windows[0].bufferIds = @[helpBuffer.id]
   result.windowManager.windows[0].modeState = ModeState(kind: mskHelp, help: helpState)
   result.state.mode = EditorMode.Help
+
+proc createTestEditorInFilerMode(dir: string): (Editor, FilerState) =
+  ## An editor in Filer mode on `dir`: "../" then a.nim, b.txt, c.nim.
+  createDir(dir)
+  for name in ["a.nim", "b.txt", "c.nim"]:
+    writeFile(dir / name, "")
+  let filerState = newFilerState(dir)
+  let e = createTestEditorWithBuffer("")
+  let filerBuffer = filerState.createFilerTextBuffer(false)
+  e.windowManager.windows[0].setTab(filerBuffer)
+  e.windowManager.windows[0].bufferIds = @[filerBuffer.id]
+  e.windowManager.windows[0].modeState = ModeState(kind: mskFiler, filer: filerState)
+  e.state.mode = EditorMode.Filer
+  (e, filerState)
 
 proc createTestEditorInConfigMode(): (Editor, ConfigModeState) =
   ## Create an editor in Config mode with a ConfigModeState window.
@@ -231,6 +245,80 @@ suite "Search mode - incsearch at the end of a line":
 
     check finalizeSearch(e)
     check e.cursor == BufferPosition(line: 0, column: 2)
+
+suite "Search mode - Filer selection sync":
+  setup:
+    let dir = getTempDir() / "moe_search_mode_filer_test"
+    let (e, filerState) = createTestEditorInFilerMode(dir)
+    e.state.enterSearchOverlay(Forward)
+    e.state.input.search.incsearch = true
+    e.state.input.search.startPos = BufferPosition(line: 0, column: 0)
+
+  teardown:
+    removeDir(dir)
+
+  test "typing selects the entry that matches":
+    e.setSearchText("c.n")
+    performIncrementalSearch(e)
+    check filerState.selectedIndex == 3
+
+  test "Enter keeps the entry that matched selected":
+    e.setSearchText("b.t")
+    check finalizeSearch(e)
+    check filerState.selectedIndex == 2
+    check e.state.mode == EditorMode.Filer
+
+  test "cancel restores the entry selected before the search":
+    e.setSearchText("c.n")
+    performIncrementalSearch(e)
+    e.cancelSearch()
+    check filerState.selectedIndex == 0
+
+suite "Search mode - Filer searches past the selected entry":
+  setup:
+    let dir = getTempDir() / "moe_search_mode_filer_past_test"
+    let (e, filerState) = createTestEditorInFilerMode(dir)
+    filerState.selectedIndex = 1
+    let rowEnd = e.activeBuffer.getLine(1).charLen - 1
+    e.cursor = BufferPosition(line: 1, column: 0)
+    e.state.enterSearchOverlay(Forward)
+    e.state.input.search.startPos = BufferPosition(line: 1, column: rowEnd)
+    e.state.input.search.incsearch = true
+
+  teardown:
+    removeDir(dir)
+
+  test "Enter goes on to the next entry that matches, at the row's start":
+    e.setSearchText("nim")
+    check finalizeSearch(e)
+    check filerState.selectedIndex == 3
+    check e.cursor == BufferPosition(line: 3, column: 0)
+
+  test "the selected entry is found again when it is the only match":
+    e.setSearchText("a.n")
+    check finalizeSearch(e)
+    check filerState.selectedIndex == 1
+
+  test "cancel puts the cursor back at the selected row's start":
+    e.setSearchText("c.n")
+    performIncrementalSearch(e)
+    check e.cursor == BufferPosition(line: 3, column: 0)
+    e.cancelSearch()
+    check filerState.selectedIndex == 1
+    check e.cursor == BufferPosition(line: 1, column: 0)
+
+  test "cancel without incsearch leaves the cursor at the row's start":
+    e.state.input.search.incsearch = false
+    e.setSearchText("c.n")
+    e.cancelSearch()
+    check filerState.selectedIndex == 1
+    check e.cursor == BufferPosition(line: 1, column: 0)
+
+  test "Enter records no jump":
+    let before = e.state.jumpList.list.len
+    e.setSearchText("nim")
+    check finalizeSearch(e)
+    check e.state.jumpList.list.len == before
 
 suite "Search mode - Help mode incremental search sync":
   test "performIncrementalSearch syncs selectedIndex on match":

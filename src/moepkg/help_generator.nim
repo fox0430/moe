@@ -801,6 +801,11 @@ const FilerModeCommands*: HelpGroup = HelpGroup(
     HelpEntry(syntax: "D", description: "Delete file"),
     HelpEntry(syntax: "v", description: "Split window and open file or directory"),
     HelpEntry(syntax: "h", description: "Split window horizontally and open file"),
+    HelpEntry(syntax: "/", description: "Search forward"),
+    HelpEntry(syntax: "?", description: "Search backward"),
+    HelpEntry(syntax: "n", description: "Repeat the last search"),
+    HelpEntry(syntax: "N", description: "Repeat the last search the other way"),
+    HelpEntry(syntax: "Esc", description: "Clear search highlight (press twice)"),
   ]
 )
 
