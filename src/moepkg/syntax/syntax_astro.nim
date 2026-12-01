@@ -80,8 +80,11 @@ proc astroNextToken*(g: var GeneralTokenizer) =
       htmlNextToken(g)
       return
     elif g.buf[g.pos] == '{':
-      # This might be a JSX expression, use JavaScript tokenizer
+      # This might be a JSX expression, use JavaScript tokenizer. Only the
+      # `{` goes through it, so keep its bracket context out of the state.
+      let jslike = g.lang.jslike
       javaScriptNextToken(g)
+      g.lang.jslike = jslike
       return
     else:
       # Default to HTML tokenizer for template content

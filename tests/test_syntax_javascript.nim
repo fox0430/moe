@@ -225,8 +225,8 @@ suite "syntaxjavascript - javaScriptNextToken identifiers":
     var g: GeneralTokenizer
     g.initGeneralTokenizer("$element")
     g.javaScriptNextToken()
-    # $ is treated as operator
-    check g.kind == gtOperator
+    check g.kind == gtIdentifier
+    check g.length == 8
 
   test "camelCase identifier":
     var g: GeneralTokenizer
@@ -1875,3 +1875,143 @@ suite "syntaxjavascript - JSDoc highlighting":
         break
       tokens.add(g.kind)
     check gtPreprocessor notin tokens
+
+suite "syntaxjavascript - context":
+  test "a name after a dot is a property, also across lines":
+    check kindOf("p.catch(f)", "catch") == gtFunctionName
+    check kindOf("p.\n  catch(f)", "catch") == gtFunctionName
+    check kindOf("p\n  .delete(k)", "delete") == gtFunctionName
+    check kindOf("a?.delete(k)", "delete") == gtFunctionName
+    check kindOf("o.static", "static") == gtIdentifier
+
+  test "a name before the colon of a ternary is not a key":
+    check kindOf("y = ok ? foo : c", "foo") == gtIdentifier
+    check kindOf("y = ok ? Array : Map", "Array") == gtBuiltin
+    check kindOf("y = ok ?\n  true :\n  false", "true") == gtBoolean
+    check kindOf("y = ok ? 'a' : 'b'", "'a'") == gtStringLit
+
+  test "keywords as object keys are keys":
+    check kindOf("x = { static: 1 }", "static") == gtKey
+    check kindOf("x = { a: 1, default: 2 }", "default") == gtKey
+    check kindOf("const { default: Foo } = m", "default") == gtKey
+    check kindOf("f({\n  delete: 1 })", "delete") == gtKey
+    check kindOf("x = {\n  a: 1,\n  window: 2 }", "window") == gtKey
+
+  test "keywords as method names are method names":
+    check kindOf("class A {\n  delete(k) {}\n}", "delete") == gtFunctionName
+    check kindOf("x = { catch(e) {} }", "catch") == gtFunctionName
+    check kindOf("class A {\n  static delete(k) {}\n}", "delete") == gtFunctionName
+
+  test "switch labels stay keywords":
+    check kindOf("switch (x) {\n  default:\n    break\n}", "default") == gtKeyword
+    check kindOf("switch (x) {\n  case 1: f(); break\n  default: g()\n}", "default") ==
+      gtKeyword
+    check kindOf("switch (x) {\n  case 1: {\n  }\n  default: g()\n}", "default") ==
+      gtKeyword
+
+  test "statements in blocks are not members":
+    check kindOf("if (a) {\n  delete o.x\n}", "delete") == gtKeyword
+    check kindOf("const f = () => {\n  return 1\n}", "return") == gtKeyword
+    check kindOf("function f() {\n  if (a) {}\n}", "if") == gtKeyword
+
+  test "objects in template interpolations and JSX expressions":
+    check kindOf("`${ { static: 1 } }`", "static") == gtKey
+    check kindOf("<div style={{ static: 1 }} />", "static") == gtKey
+
+  test "labels stay keys":
+    check kindOf("outer: for (;;) {}", "outer") == gtKey
+
+  test "calls in arguments inside an object are not members":
+    check kindOf("x = { a: f(y, Number(z)) }", "Number") == gtBuiltin
+    check kindOf("x = { a: f(y, function(z) {}) }", "function") == gtKeyword
+    check kindOf("x = { a: [1, delete(o)] }", "delete") == gtKeyword
+
+  test "an arrow body in a statement head keeps the head's body":
+    check kindOf("switch (f(x => { return 1 })) {\n  default: g()\n}", "default") ==
+      gtKeyword
+    check kindOf(
+      "class A extends mixin(() => { return 1 }) {\n  delete(k) {}\n}", "delete"
+    ) == gtFunctionName
+
+  test "a ternary with an object in a branch":
+    check kindOf("y = c ? { static: 1 } : d", "static") == gtKey
+    check kindOf("y = c ? a > b : d", "b") == gtIdentifier
+    check kindOf("x = { a: c ? d : e, static: 1 }", "static") == gtKey
+
+  test "a case label with a ternary":
+    check kindOf("switch (x) {\n  case a ? b : c: f()\n  default: g()\n}", "default") ==
+      gtKeyword
+
+  test "labels after a line without a semicolon are keys":
+    check kindOf("f()\nouter: for (;;) {}", "outer") == gtKey
+
+  test "regular expression literals":
+    check kindOf("const re = /[{]/g", "/[{]/g") == gtRegularExpression
+    check kindOf("if (/\\(/.test(s)) {}", "/\\(/") == gtRegularExpression
+    check kindOf("const re = /[{]/\nfunction g() {\n  if(a) {}\n}\nif(b) {}", "if") ==
+      gtKeyword
+    check kindOf("x = a / b / c", "/") == gtOperator
+    check kindOf("x = f(a) / 2", "/") == gtOperator
+    check kindOf("x = a /= 2", "/=") == gtOperator
+    check kindOf("return /x/", "/x/") == gtRegularExpression
+
+  test "an unclosed regular expression is a division":
+    check kindOf("x = (/ 2", "/") == gtOperator
+
+  test "constructor in a class body is a method name":
+    check kindOf("class A {\n  constructor(x) {}\n}", "constructor") == gtFunctionName
+
+  test "a slash after a JSX expression is text, not a regular expression":
+    check kindOf("const x = <p>{a} / {b}</p>", "/ {b}</p") == gtEof
+
+  test "division after postfix operators and values is division":
+    check kindOf("x = i++ / 2 + j / 3", "/") == gtOperator
+    check kindOf("x = total$ / 2", "/") == gtOperator
+    check kindOf("x = window / 2 / b", "/") == gtOperator
+    check kindOf("x = {} / 2", "/") == gtOperator
+
+  test "a regular expression after operators and keywords":
+    check kindOf("x = (/a/).test(s)", "/a/") == gtRegularExpression
+    check kindOf("if (typeof /a/ === 'x') {}", "/a/") == gtRegularExpression
+    check kindOf("f(a, /b/)", "/b/") == gtRegularExpression
+
+  test "a class keyword that gets no body does not take a later one":
+    check kindOf("const el = foo.class\nfunction g() {\n  if(a) {}\n}", "if") ==
+      gtKeyword
+    check kindOf("x = class_ = 1\nclass\nfunction g() {\n  if(a) {}\n}", "if") ==
+      gtKeyword
+    check kindOf("class A {\n  switch = 1\n  m() {\n    if(a) {}\n  }\n}", "if") ==
+      gtKeyword
+
+  test "an unfinished case label does not stop keys":
+    check kindOf("switch (x) {\n  case\n}\nconst o = { a: 1 }", "a") == gtKey
+    check kindOf("switch (x) {\n  case f({a: 1}): {\n  }\n}", "a") == gtKey
+
+  test "a regular expression after a prefix operator":
+    check kindOf("if (!/\\{/.test(s)) {}", "/\\{/") == gtRegularExpression
+    check kindOf("x =/a/", "/a/") == gtRegularExpression
+    check kindOf("function f(s) {\n  if (!/\\{/.test(s)) return\n}\nif(x) {}", "if") ==
+      gtKeyword
+
+  test "a ternary colon right after an operator":
+    check kindOf("x = cond ? i++: j\nouter: for (;;) {}", "outer") == gtKey
+
+  test "a labeled block holds statements":
+    check kindOf("foo: {\n  if(a) break foo\n}", "if") == gtKeyword
+    check kindOf("label: {\n  break label\n}\n/re/.test(x)", "/re/") ==
+      gtRegularExpression
+
+  test "no context is left after a switch":
+    var g: GeneralTokenizer
+    g.initGeneralTokenizer(
+      "function f() {\n  switch (x) {\n    case 1: break\n  }\n}\nconst a = 1"
+    )
+    while true:
+      g.javaScriptNextToken()
+      if g.kind == gtEof:
+        break
+    check g.lang.jslike.braces == ""
+    check g.lang.jslike.nextBrace == '\0'
+    check g.lang.jslike.nextBraceAt == 0
+    check not g.lang.jslike.inCaseLabel
+    check g.lang.jslike.caseLabelAt == 0

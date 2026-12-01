@@ -124,9 +124,48 @@ type
     gtListMarker
     gtFrontmatter
 
+  JsPrev* = enum
+    ## The last JS/TS token that is not blank or a comment. It tells what a
+    ## name or a `{` that follows means, also across lines.
+    jpStart ## Start of input
+    jpValue ## Name, number, string, template literal or JSX element
+    jpKeyword ## Keyword, kept in `prevWord`
+    jpDot ## `.` or `?.`
+    jpQuestion ## `?` of a ternary
+    jpColon
+    jpLabelColon ## `:` ending a `case` or `default` label
+    jpComma
+    jpSemicolon
+    jpArrow
+    jpOperator ## Any other operator, including `...` and `${`
+    jpOpenParen
+    jpCloseParen
+    jpOpenBracket
+    jpCloseBracket
+    jpOpenBrace
+    jpCloseBrace
+    jpCloseAngle ## `>` or `>>`, closing TypeScript generics before a body
+    jpJsxBrace ## JSX right before the `{` of an expression container
+
   JsLikeState* = object ## Shared JS/TS/JSX/TSX tokenizer state.
     templateLiteralDepth*: int
     braceDepthStack*: seq[int]
+    prevWord*: string
+      ## The keyword when `prev` is `jpKeyword`, or a modifier such as `get`
+      ## when it is `jpValue`; empty otherwise.
+    nextBraceAt*: int ## `braces.len` where `nextBrace` was set
+    caseLabelAt*: int ## `braces.len` where `inCaseLabel` was set
+    braces*: string
+      ## Open brackets, innermost last. For `{`, what it holds: `b`
+      ## statements, `o` object or type literal members, `c` class, interface
+      ## or enum members, `s` a switch body, `e` an expression (a JSX
+      ## container or a template `${`). Then `(`, `[`, and `?` for a ternary
+      ## waiting for its `:`.
+    prev*: JsPrev
+    nextBrace*: char
+      ## What the `{` ending a statement head opens: `c` after `class`,
+      ## `interface` or `enum`, `s` after `switch`; '\0' when none.
+    inCaseLabel*: bool ## Between a `case`, `default` or statement label and its `:`
     inJsxMode*: bool
     jsxTagDepth*: int
     commentDepth*: int

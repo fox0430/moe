@@ -112,6 +112,272 @@ proc jsLikeGetKeyword*(id: string, tsMode: bool): TokenClass =
 
 # Template literal depth and brace depth are tracked in GeneralTokenizer.
 
+const
+  # Keywords after which `{` opens an object rather than statements.
+  jsExpressionKeywords = [
+    "as", "await", "case", "const", "default", "delete", "export", "extends", "import",
+    "in", "instanceof", "let", "new", "of", "return", "satisfies", "throw", "typeof",
+    "var", "yield",
+  ]
+  # Words that can come before a member name in a class or a type literal.
+  jsModifiers = [
+    "abstract", "accessor", "async", "declare", "get", "override", "private",
+    "protected", "public", "readonly", "set", "static",
+  ]
+  jsBraceKinds = {'b', 'o', 'c', 's', 'e'}
+  # What an operator run goes on with: not `/`, which starts a regular
+  # expression in `!/a/` and `=/a/`, nor `:`, which ends a ternary in `i++: j`.
+  jsRunChars = opChars - {'/', ':'}
+  # Keywords after which `/` starts a regular expression.
+  jsRegExpKeywords = [
+    "await", "case", "delete", "do", "else", "in", "instanceof", "new", "of", "return",
+    "throw", "typeof", "void", "yield",
+  ]
+  # Keywords that start a statement, so end a `class` or `switch` head that
+  # never got its `{`.
+  jsStatementKeywords = [
+    "break", "const", "continue", "do", "else", "export", "for", "function", "if",
+    "import", "let", "return", "throw", "try", "var", "while",
+  ]
+
+proc top(s: JsLikeState): char =
+  ## The innermost open bracket; statements at the top level.
+  if s.braces.len > 0:
+    s.braces[^1]
+  else:
+    'b'
+
+proc popWhile(s: var JsLikeState, kinds: set[char]) =
+  while s.braces.len > 0 and s.braces[^1] in kinds:
+    s.braces.setLen(s.braces.len - 1)
+
+proc clearNextBrace(s: var JsLikeState) =
+  s.nextBrace = '\0'
+  s.nextBraceAt = 0
+
+proc clearCaseLabel(s: var JsLikeState) =
+  s.inCaseLabel = false
+  s.caseLabelAt = 0
+
+proc closeBracket(s: var JsLikeState, kinds: set[char]): char {.discardable.} =
+  ## Close the innermost bracket of `kinds`, with any ternary and (for a
+  ## brace) any bracket left open inside it. Returns the bracket closed, or
+  ## '\0'.
+  if kinds * jsBraceKinds == {}:
+    s.popWhile({'?'})
+  else:
+    s.popWhile({'?', '(', '['})
+  if s.braces.len > 0 and s.braces[^1] in kinds:
+    result = s.braces[^1]
+    s.braces.setLen(s.braces.len - 1)
+  if s.inCaseLabel and s.braces.len < s.caseLabelAt:
+    # The label never got its `:`.
+    s.clearCaseLabel
+
+proc inLabelHead(s: JsLikeState): bool =
+  ## Between `case` or `default` and its `:`, at the label's own depth.
+  s.inCaseLabel and s.braces.len == s.caseLabelAt
+
+proc atStatementStart(s: JsLikeState): bool =
+  s.prev in {jpStart, jpSemicolon, jpCloseBrace, jpLabelColon} or
+    (s.prev == jpOpenBrace and s.top in {'b', 's'})
+
+proc atMemberStart(s: JsLikeState): bool =
+  ## Whether a name here starts a member of an object, a class or a type
+  ## literal, so is a key or a method name rather than a keyword.
+  s.top in {'o', 'c'} and (
+    s.prev in {jpOpenBrace, jpComma, jpSemicolon, jpCloseBrace} or
+    (s.prev in {jpKeyword, jpValue} and binarySearch(jsModifiers, s.prevWord) > -1)
+  )
+
+proc atKey(s: JsLikeState): bool =
+  ## Whether a keyword followed by `:` here is a key: a member, a parameter,
+  ## an index signature or tuple label, or a declared variable with a type.
+  s.top in {'o', 'c'} or s.prev in {jpOpenParen, jpComma, jpOpenBracket} or
+    (s.prev == jpKeyword and s.prevWord in ["const", "let", "var"]) or (
+    s.top == '(' and (
+      # After `...`, a decorator or a modifier such as `private`.
+      s.prev in {jpOperator, jpCloseParen} or binarySearch(jsModifiers, s.prevWord) > -1
+    )
+  )
+
+proc openBraceKind(s: var JsLikeState): char =
+  ## What a `{` opens, from the token before it.
+  if s.nextBrace != '\0' and s.braces.len == s.nextBraceAt and (
+    s.prev in {jpValue, jpCloseParen, jpCloseBracket, jpCloseAngle} or
+    (s.prev == jpKeyword and s.prevWord == "class")
+  ):
+    # The body of `class A<T> extends B {` or `switch (x) {`.
+    result = s.nextBrace
+    s.clearNextBrace
+    return
+  case s.prev
+  of jpJsxBrace:
+    'e'
+  of jpOpenParen, jpOpenBracket, jpComma, jpColon, jpQuestion, jpOperator:
+    'o'
+  of jpOpenBrace:
+    # `{{` is a block in a block, but an object in an expression.
+    if s.top == 'e': 'o' else: 'b'
+  of jpKeyword:
+    # `return {` and `const {` open objects; `else {`, `static {` and a
+    # TypeScript `): void {` open statements.
+    if binarySearch(jsExpressionKeywords, s.prevWord) > -1: 'o' else: 'b'
+  else:
+    'b'
+
+proc noteKeyword(s: var JsLikeState, id: string) =
+  if binarySearch(jsStatementKeywords, id) > -1 and s.braces.len <= s.nextBraceAt:
+    # A statement at the head's depth: the head never got its `{`.
+    s.clearNextBrace
+  if s.atMemberStart:
+    # A member named `class` or `switch`, not a head.
+    discard
+  elif id in ["class", "enum", "interface"]:
+    s.nextBrace = 'c'
+    s.nextBraceAt = s.braces.len
+  elif id == "switch":
+    s.nextBrace = 's'
+    s.nextBraceAt = s.braces.len
+  elif id in ["case", "default"] and s.top == 's':
+    s.inCaseLabel = true
+    s.caseLabelAt = s.braces.len
+  s.prev = jpKeyword
+  s.prevWord = id
+
+proc notePunctuation(s: var JsLikeState, c: char) =
+  case c
+  of '(':
+    s.prev = jpOpenParen
+    s.braces.add '('
+  of ')':
+    s.prev = jpCloseParen
+    s.closeBracket({'('})
+  of '[':
+    s.prev = jpOpenBracket
+    s.braces.add '['
+  of ']':
+    s.prev = jpCloseBracket
+    s.closeBracket({'['})
+  of ',':
+    s.prev = jpComma
+    s.popWhile({'?'})
+  of ';':
+    s.prev = jpSemicolon
+    s.popWhile({'?'})
+    if s.braces.len <= s.nextBraceAt:
+      s.clearNextBrace
+  of ':':
+    if s.top == '?':
+      # The `:` of a ternary.
+      s.braces.setLen(s.braces.len - 1)
+      s.prev = jpColon
+    elif s.inLabelHead:
+      s.clearCaseLabel
+      s.prev = jpLabelColon
+    else:
+      s.prev = jpColon
+  of '.':
+    s.prev = jpDot
+  else:
+    s.prev = jpOperator
+  s.prevWord = ""
+
+proc noteOperator(s: var JsLikeState, buf: cstring, start, len: int, tsMode: bool) =
+  ## Record the operator `buf[start ..< start + len]`.
+  var closesAngle = true
+  for i in start ..< start + len:
+    if buf[i] != '>':
+      closesAngle = false
+  # TypeScript's optional marker, as in `foo?()`, `a?: T` and `(a?, b)`:
+  # right after a name and before the rest of the member or parameter.
+  let isOptional =
+    tsMode and len == 1 and start > 0 and
+    buf[start - 1] in {'A' .. 'Z', 'a' .. 'z', '0' .. '9', '_', '$'} and
+    buf[start + 1] in {'(', '<', ':', ',', ')', ';', '\n', '\r', '\0'}
+  let afterValue = s.prev in {jpValue, jpCloseParen, jpCloseBracket}
+  let isPostfix =
+    afterValue and (
+      (len == 1 and buf[start] == '!' and tsMode) or
+      (len == 2 and buf[start] in {'+', '-'} and buf[start + 1] == buf[start])
+    )
+  s.prev =
+    if isPostfix:
+      # `i++` and TypeScript's non-null `x!` end a value.
+      jpValue
+    elif len == 2 and buf[start] == '=' and buf[start + 1] == '>':
+      jpArrow
+    elif len == 2 and buf[start] == '?' and buf[start + 1] == '.':
+      jpDot
+    elif buf[start] == '?' and (len == 1 or buf[start + 1] != '?') and not isOptional:
+      # A ternary, also in a JavaScript run such as `?-`.
+      s.braces.add '?'
+      jpQuestion
+    elif closesAngle:
+      jpCloseAngle
+    else:
+      jpOperator
+  s.prevWord = ""
+
+proc startsValue(s: JsLikeState): bool =
+  ## Whether a value can start here, so that `/` starts a regular expression
+  ## rather than dividing.
+  case s.prev
+  of jpValue, jpCloseParen, jpCloseBracket, jpCloseAngle, jpDot:
+    false
+  of jpKeyword:
+    binarySearch(jsRegExpKeywords, s.prevWord) > -1
+  else:
+    true
+
+proc scanRegExp(g: GeneralTokenizer, pos: var int): bool =
+  ## Scan the rest of a regular expression literal from `pos` (after the
+  ## opening `/`) to after its flags, on this line. False, with `pos`
+  ## unchanged, when the line ends first.
+  var p = pos
+  var inClass = false
+  while true:
+    case g.buf[p]
+    of '\0', '\n', '\r':
+      return false
+    of '\\':
+      if g.buf[p + 1] in {'\0', '\n', '\r'}:
+        return false
+      inc(p, 2)
+    of '[':
+      inClass = true
+      inc(p)
+    of ']':
+      inClass = false
+      inc(p)
+    of '/':
+      inc(p)
+      if not inClass:
+        break
+    else:
+      inc(p)
+  while g.buf[p] in {'a' .. 'z', 'A' .. 'Z'}:
+    inc(p)
+  pos = p
+  true
+
+proc noteToken(g: var GeneralTokenizer, pos: int, tsMode: bool) =
+  ## Record the token just lexed in `prev`. Names and braces record
+  ## themselves; blanks and comments are not recorded.
+  if g.kind in {gtWhitespace, gtComment, gtLongComment, gtDocLongComment, gtEof} or
+      g.state in {gtLongComment, gtDocLongComment}:
+    return
+  let c = g.buf[g.start]
+  if c in {'{', '}', 'a' .. 'z', 'A' .. 'Z', '_', '$', '\x80' .. '\xFF'}:
+    discard
+  elif g.kind == gtPunctuation:
+    g.lang.jslike.notePunctuation(c)
+  elif g.kind == gtOperator:
+    g.lang.jslike.noteOperator(g.buf, g.start, pos - g.start, tsMode)
+  else:
+    g.lang.jslike.prev = jpValue
+    g.lang.jslike.prevWord = ""
+
 proc jsLikeDocBlockScan(g: var GeneralTokenizer, pos: var int) =
   ## Scan a `{...}` preprocessor block inside a doc comment, maintaining the
   ## nesting in `g.lang.jslike.docBlockDepth` (seeded by the caller). Stops
@@ -136,7 +402,7 @@ proc jsLikeNextToken*(g: var GeneralTokenizer, tsMode: bool) =
     hexChars = {'0' .. '9', 'A' .. 'F', 'a' .. 'f'}
     octChars = {'0' .. '7'}
     binChars = {'0' .. '1'}
-    symChars = {'A' .. 'Z', 'a' .. 'z', '0' .. '9', '_', '\x80' .. '\xFF'}
+    symChars = {'A' .. 'Z', 'a' .. 'z', '0' .. '9', '_', '$', '\x80' .. '\xFF'}
   var pos = g.pos
   g.start = g.pos
 
@@ -151,10 +417,13 @@ proc jsLikeNextToken*(g: var GeneralTokenizer, tsMode: bool) =
   # If we're in JSX/TSX mode, delegate to HTML tokenizer
   if g.lang.jslike.inJsxMode and g.state != gtLongStringLit:
     htmlNextToken(g)
+    g.lang.jslike.prev = jpValue
+    g.lang.jslike.prevWord = ""
     # Check if we should exit JSX mode
     if g.buf[g.pos] == '{' and g.buf[g.pos - 1] != '\\':
       # Entering JSX expression
       g.lang.jslike.inJsxMode = false
+      g.lang.jslike.prev = jpJsxBrace
       return
     elif g.kind == gtOperator and g.buf[g.pos - 1] == '>':
       # Check if this is the end of a closing tag
@@ -280,6 +549,9 @@ proc jsLikeNextToken*(g: var GeneralTokenizer, tsMode: bool) =
             g.state = gtNone # Exit template literal state temporarily
             # Push 0 to track brace depth for this interpolation
             g.lang.jslike.braceDepthStack.add(0)
+            g.lang.jslike.braces.add 'e'
+            g.lang.jslike.prev = jpOperator
+            g.lang.jslike.prevWord = ""
           break
         else:
           inc(pos)
@@ -329,16 +601,18 @@ proc jsLikeNextToken*(g: var GeneralTokenizer, tsMode: bool) =
       # This looks like JSX/TSX, switch to JSX mode
       g.lang.jslike.inJsxMode = true
       htmlNextToken(g)
+      g.lang.jslike.prev = jpValue
+      g.lang.jslike.prevWord = ""
       return
     else:
       # Generic type <T> (TS) or less-than operator
       g.kind = gtOperator
       if tsMode:
         inc(pos)
-        while g.buf[pos] in opChars and g.buf[pos] != '>':
+        while g.buf[pos] in jsRunChars and g.buf[pos] != '>':
           inc(pos)
       else:
-        while g.buf[pos] in opChars:
+        while g.buf[pos] in jsRunChars:
           inc(pos)
   of '/':
     inc(pos)
@@ -399,12 +673,15 @@ proc jsLikeNextToken*(g: var GeneralTokenizer, tsMode: bool) =
           break
         else:
           inc(pos)
+    elif g.lang.jslike.startsValue and g.scanRegExp(pos):
+      # A regular expression literal: where a value starts, not after one.
+      g.kind = gtRegularExpression
     else:
       # Division operator, or the `/=` division-assignment operator.
       g.kind = gtOperator
       if g.buf[pos] == '=':
         inc(pos)
-  of 'a' .. 'z', 'A' .. 'Z', '_', '\x80' .. '\xFF':
+  of 'a' .. 'z', 'A' .. 'Z', '_', '$', '\x80' .. '\xFF':
     var id = ""
     while g.buf[pos] in symChars:
       add(id, g.buf[pos])
@@ -425,15 +702,36 @@ proc jsLikeNextToken*(g: var GeneralTokenizer, tsMode: bool) =
     elif tsMode and g.buf[tempPos] == '?' and g.buf[tempPos + 1] == ':':
       isKey = true
 
+    let s = addr g.lang.jslike
+    let isCall = g.buf[pos] == '('
     let kwKind = jsLikeGetKeyword(id, tsMode)
-    if kwKind != gtIdentifier:
-      g.kind = kwKind
-    elif isKey:
+    if s.prev == jpDot:
+      # A property, never a keyword or a global.
+      g.kind = if isCall: gtFunctionName else: gtIdentifier
+    elif isKey and s[].top != '?' and not s[].inLabelHead and
+        (kwKind == gtIdentifier or s[].atKey):
+      # A key, a label or a parameter name; a keyword only where a key is
+      # expected, as in `{ default: x }`.
       g.kind = gtKey
-    elif g.buf[pos] == '(':
+    elif isCall and s[].atMemberStart:
+      # A method name, even when it is a keyword: `{ delete(k) {} }`.
+      g.kind = gtFunctionName
+    elif kwKind != gtIdentifier:
+      g.kind = kwKind
+    elif isCall:
       g.kind = gtFunctionName
     else:
       g.kind = gtIdentifier
+    if g.kind == gtKey and kwKind == gtIdentifier and s[].atStatementStart and
+        s[].top in {'b', 's'}:
+      # A label: its `:` is followed by a statement, as a `case` label's is.
+      s.inCaseLabel = true
+      s.caseLabelAt = s.braces.len
+    if g.kind == gtKeyword:
+      s[].noteKeyword(id)
+    else:
+      s.prev = jpValue
+      s.prevWord = if binarySearch(jsModifiers, id) > -1: id else: ""
   of '0':
     inc(pos)
     case g.buf[pos]
@@ -515,7 +813,7 @@ proc jsLikeNextToken*(g: var GeneralTokenizer, tsMode: bool) =
         inc(tempPos)
 
     # Set kind based on whether this is a key or value
-    if isKey:
+    if isKey and g.lang.jslike.top != '?' and not g.lang.jslike.inLabelHead:
       g.kind = gtKey
     else:
       g.kind = gtStringLit
@@ -616,7 +914,7 @@ proc jsLikeNextToken*(g: var GeneralTokenizer, tsMode: bool) =
       # JavaScript: consume the maximal operator run (as the generic operator
       # branch below would).
       g.kind = gtOperator
-      while g.buf[pos] in opChars:
+      while g.buf[pos] in jsRunChars:
         inc(pos)
   of '!':
     if tsMode:
@@ -631,29 +929,38 @@ proc jsLikeNextToken*(g: var GeneralTokenizer, tsMode: bool) =
         g.kind = gtOperator
     else:
       g.kind = gtOperator
-      while g.buf[pos] in opChars:
+      while g.buf[pos] in jsRunChars:
         inc(pos)
   of '{':
     inc(pos)
     if g.lang.jslike.braceDepthStack.len > 0:
       inc(g.lang.jslike.braceDepthStack[^1])
     g.kind = gtPunctuation
+    g.lang.jslike.braces.add g.lang.jslike.openBraceKind
+    g.lang.jslike.prev = jpOpenBrace
+    g.lang.jslike.prevWord = ""
   of '}':
     inc(pos)
-    if g.lang.jslike.braceDepthStack.len > 0:
-      if g.lang.jslike.braceDepthStack[^1] == 0:
-        # This closes a template interpolation
-        discard g.lang.jslike.braceDepthStack.pop()
-        g.kind = gtOperator
-        g.state = gtLongStringLit # Go back to template literal
-      else:
+    g.lang.jslike.prev = jpCloseBrace
+    g.lang.jslike.prevWord = ""
+    if g.lang.jslike.braceDepthStack.len > 0 and g.lang.jslike.braceDepthStack[^1] == 0:
+      # This closes a template interpolation
+      discard g.lang.jslike.braceDepthStack.pop()
+      g.lang.jslike.closeBracket({'e'})
+      g.kind = gtOperator
+      g.state = gtLongStringLit # Go back to template literal
+      # The template literal as a whole is a value.
+      g.lang.jslike.prev = jpValue
+    else:
+      if g.lang.jslike.braceDepthStack.len > 0:
         # This is a regular brace inside interpolation
         dec(g.lang.jslike.braceDepthStack[^1])
-        g.kind = gtPunctuation
-    else:
+      if g.lang.jslike.closeBracket(jsBraceKinds) in {'o', 'e'}:
+        # An object literal or a JSX expression container is a value.
+        g.lang.jslike.prev = jpValue
       g.kind = gtPunctuation
       # Check if we should return to JSX mode after closing expression
-      if g.buf[pos] == '<':
+      if g.lang.jslike.braceDepthStack.len == 0 and g.buf[pos] == '<':
         g.lang.jslike.inJsxMode = true
   of '@':
     if tsMode:
@@ -667,22 +974,25 @@ proc jsLikeNextToken*(g: var GeneralTokenizer, tsMode: bool) =
         g.kind = gtOperator
     else:
       g.kind = gtOperator
-      while g.buf[pos] in opChars:
+      while g.buf[pos] in jsRunChars:
         inc(pos)
   of '\0':
     g.kind = gtEof
   else:
     if g.buf[pos] in opChars:
       g.kind = gtOperator
-      while g.buf[pos] in opChars:
+      while g.buf[pos] in jsRunChars:
         inc(pos)
     elif g.buf[pos] == '>' and g.lang.jslike.inJsxMode:
       # Handle JSX closing tags
       htmlNextToken(g)
+      g.lang.jslike.prev = jpValue
+      g.lang.jslike.prevWord = ""
       return
     else:
       inc(pos)
       g.kind = gtNone
+  g.noteToken(pos, tsMode)
   g.length = pos - g.pos
   if g.kind != gtEof and g.length <= 0:
     assert false, "jsLikeNextToken: produced an empty token"
