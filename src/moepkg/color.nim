@@ -1014,6 +1014,33 @@ proc rgbTo256Color(r, g, b: int16): uint8 =
   else:
     cubeIndex
 
+proc xterm256ToRgb(index: uint8): Rgb =
+  ## The RGB of an xterm palette entry in 16..255, which hosts rarely change.
+  if index >= 232:
+    let level = int16(8 + 10 * (index.int - 232))
+    return Rgb(red: level, green: level, blue: level)
+  proc level(i: int): int16 =
+    if i == 0:
+      0'i16
+    else:
+      int16(55 + 40 * i)
+
+  let i = index.int - 16
+  Rgb(red: level(i div 36), green: level((i div 6) mod 6), blue: level(i mod 6))
+
+proc drawnRgb*(rgb: Rgb): Option[Rgb] =
+  ## The RGB `toColorValue` puts on screen, when known: in 8/16 color modes
+  ## the host's palette decides it, and the host's default is the host's.
+  if rgb.isTermDefaultColor:
+    return none(Rgb)
+  case globalColorMode
+  of cmk24bit:
+    some(rgb)
+  of cmk256color:
+    some(xterm256ToRgb(rgbTo256Color(rgb.red, rgb.green, rgb.blue)))
+  of cmkNone, cmk8color, cmk16color:
+    none(Rgb)
+
 proc toColorValue*(rgb: Rgb): ColorValue =
   ## Convert Rgb to celina ColorValue, respecting globalColorMode.
 

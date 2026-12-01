@@ -77,9 +77,10 @@ type
   Highlight* = ref object
     colorSegments*: seq[ColorSegment]
     literalColors*: bool
-      ## The segments' styles are what to draw, default colors included, for
-      ## colors no theme index names. Elsewhere `style.fg` is a copy of `color`
-      ## from when the segment was built, stale after a theme change.
+      ## The segments' styles are what to draw, for colors no theme index
+      ## names, except that their default colors take the theme's `default`
+      ## entry. Elsewhere `style.fg` is a copy of `color` from when the segment
+      ## was built, stale after a theme change.
     cursorLineColor*: Option[EditorColorPairIndex]
       ## What the cursor's line is drawn with, text included, instead of the
       ## current line highlight and whether or not that is on.

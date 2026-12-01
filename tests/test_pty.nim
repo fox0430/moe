@@ -17,12 +17,12 @@
 #                                                                              #
 #[############################################################################]#
 
-import std/[unittest, posix, os, strutils, times, deques]
+import std/[unittest, posix, os, strutils, times, deques, sequtils]
 
 import pkg/results
 
 import ../src/moepkg/deadly_signals
-import ../src/moepkg/terminal/pty
+import ../src/moepkg/terminal/pty {.all.}
 
 proc childIsGone(pid: Pid): bool =
   ## After closePty reaps the child, signalling it must fail with ESRCH.
@@ -467,6 +467,41 @@ suite "queueResponse":
     let pty = PtyHandle(masterFd: -1, childPid: Pid(0), closed: false)
     check pty.queueResponse("").isOk
     check pty.writeQueue.len == 0
+
+suite "openPtyAndSpawn - environment":
+  test "The given variables replace the editor's, the later pair winning":
+    putEnv("MOE_TEST_PTY_ENV", "editor")
+    defer:
+      delEnv("MOE_TEST_PTY_ENV")
+
+    let entries = childEnvironment(
+      [("MOE_TEST_PTY_ENV", "first"), ("TERM", "dumb"), ("MOE_TEST_PTY_ENV", "last")]
+    )
+    check entries.countIt(it.startsWith("MOE_TEST_PTY_ENV=")) == 1
+    check "MOE_TEST_PTY_ENV=last" in entries
+    check entries.countIt(it.startsWith("TERM=")) == 1
+    check "TERM=dumb" in entries
+
+  test "The child sees the variables given to it":
+    let spawned = openPtyAndSpawn(
+      "printf '[%s]' \"$COLORFGBG\"", 80, 24, [("COLORFGBG", "0;15")], shell = "/bin/sh"
+    )
+    require spawned.isOk
+    defer:
+      spawned.get.closePty()
+
+    var
+      buf = newString(4096)
+      output = ""
+    let deadline = getTime() + initDuration(seconds = 5)
+    while getTime() < deadline and "]" notin output:
+      let n = read(spawned.get.masterFd, buf[0].addr, 4096)
+      if n > 0:
+        output.add buf[0 ..< n]
+      else:
+        sleep(10)
+
+    check "[0;15]" in output
 
 suite "openPtyAndSpawn - signal mask":
   test "The child starts with nothing blocked":

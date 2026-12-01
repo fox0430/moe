@@ -3641,7 +3641,7 @@ suite "Terminal-Normal colors":
 
     check style.fg == ColorValue(kind: Indexed256, indexed256: 1'u8)
 
-  test "the default colors stay the terminal's, not the theme's":
+  test "the default colors are the theme's, as in the other windows":
     let e = createTestEditor()
     let buffer = snapshotBuffer()
     buffer.highlight.colorSegments[0].style = Style()
@@ -3654,15 +3654,38 @@ suite "Terminal-Normal colors":
       windowMode = EditorMode.Normal,
     )
 
-    check style.fg.kind == Default
-    check style.bg.kind == Default
+    require normalStyle().bg.kind != Default
+    check style.fg == normalStyle().fg
+    check style.bg == normalStyle().bg
 
-  test "past the text the fill is the default colors":
+  test "a color the program set stays its own":
+    let e = createTestEditor()
+    let buffer = snapshotBuffer()
+    let red = ColorValue(kind: Indexed256, indexed256: 1'u8)
+    buffer.highlight.colorSegments[0].style = Style(bg: red)
+    let style = e.getSelectionStyleAt(
+      buffer,
+      hasSelection = false,
+      pos = BufferPosition(line: 0, column: 0),
+      cursorLine = 5,
+      cursorCol = 0,
+      windowMode = EditorMode.Normal,
+    )
+
+    check style.bg == red
+    check style.fg == normalStyle().fg
+
+  test "past the text the fill is the theme's, as in the other windows":
     let e = createTestEditor()
     e.state.showCursorLine = false
 
-    check e.lineFillPatch(LineStyleContext(defaultFill: true), 10, -1, false, false) ==
-      full(Style())
+    let
+      buffer = snapshotBuffer()
+      lineCtx = e.newLineStyleContext(
+        buffer, 0, "red", RenderContext(windowMode: EditorMode.Normal)
+      )
+
+    check e.lineFillPatch(lineCtx, 10, -1, false, false) == noPatch
 
   test "reverse video goes under an overlay background":
     let e = createTestEditor()

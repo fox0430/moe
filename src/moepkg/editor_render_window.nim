@@ -78,7 +78,6 @@ type
       ## whose syntax segment lacks a bg — inherits this color, so a code block
       ## reads as a uniform stripe rather than only tinted characters. Ranks
       ## below cursor line / cursor column / git conflict / visual selection.
-    defaultFill*: bool ## Past its text the line takes the default colors
     cursorLineColor*: Option[EditorColorPairIndex]
       ## The buffer's own color for the cursor's line
     undecorated*: bool ## The file-edit decorations stay off this line
@@ -188,9 +187,6 @@ proc newLineStyleContext*(
     useTwoColor: e.config.highlight.gitConflictTwoColor,
     trailingSpaceStart: high(int), # disabled: `col >= trailingSpaceStart` never matches
     lineBg: resolveLineBg(e, textBuffer, lineIndex),
-    defaultFill:
-      textBuffer != nil and not textBuffer.highlight.isNil and
-      textBuffer.highlight.literalColors,
     cursorLineColor:
       if textBuffer != nil and not textBuffer.highlight.isNil:
         textBuffer.highlight.cursorLineColor
@@ -387,7 +383,8 @@ proc segmentStyle(
   ## The style of `pos` from its highlight segments. `overlaid`: a background
   ## goes on top, which reverse video would turn into the text's color.
   if highlight.literalColors:
-    result = highlight.literalStyleAt(pos.line, pos.column)
+    result =
+      highlight.literalStyleAt(pos.line, pos.column).withDefaultColors(normalStyle())
     if overlaid:
       result.modifiers.excl(StyleModifier.Reversed)
     return
@@ -573,7 +570,7 @@ proc lineFillPatch(
 ): StylePatch =
   ## Style of a cell past the line's text: the fill and the end-of-line
   ## virtual text. Priority: visualSelection > searchMatch > gitConflict >
-  ## cursorLine > cursorColumn > lineBg > defaultFill > none. Returns `noPatch`
+  ## cursorLine > cursorColumn > lineBg > none. Returns `noPatch`
   ## when the cell should keep `normalStyle()`.
   if inVisualSelection:
     return full(visualStyle())
@@ -587,8 +584,6 @@ proc lineFillPatch(
     return full(cursorColumnHighlightStyle())
   if lineCtx.lineBg.isSome:
     return bgOnly(lineCtx.lineBg.get)
-  if lineCtx.defaultFill:
-    return full(Style())
   noPatch
 
 proc appendEndOfLineVirtualText(

@@ -20,7 +20,7 @@
 import std/[unittest, strutils]
 
 import pkg/results
-from pkg/celina import StyleModifier, `==`
+from pkg/celina import StyleModifier, Style, ColorValue, ColorKind, `==`
 
 import ../src/moepkg/render_utils {.all.}
 import ../src/moepkg/[types, color, config, primitives, unicode_utils]
@@ -49,6 +49,28 @@ suite "separatorStyle":
       setThemeColors(saved)
 
     check separatorStyle().modifiers == {Bold}
+
+suite "withDefaultColors":
+  let base = Style(
+    fg: ColorValue(kind: Indexed256, indexed256: 7'u8),
+    bg: ColorValue(kind: Indexed256, indexed256: 0'u8),
+    modifiers: {Bold},
+  )
+
+  test "The default colors come from the base":
+    let style = Style(modifiers: {Underline}).withDefaultColors(base)
+    check style.fg == base.fg
+    check style.bg == base.bg
+
+  test "The modifiers stay the program's":
+    check Style(modifiers: {Underline}).withDefaultColors(base).modifiers == {Underline}
+    check Style(modifiers: {Reversed}).withDefaultColors(base).modifiers == {Reversed}
+
+  test "A color the program set stays its own":
+    let red = ColorValue(kind: Indexed256, indexed256: 1'u8)
+    let style = Style(fg: red).withDefaultColors(base)
+    check style.fg == red
+    check style.bg == base.bg
 
 suite "formatLineNumber":
   # formatLineNumber uses: align($(lineIndex + 1), width - 1) & " "

@@ -28,10 +28,43 @@ import celina_backend as celina
 
 import terminal/[pty, ansi_parser]
 import buffer/core
-import highlight, logger
+import color, highlight, logger, theme
 
 import types/terminal_mode_types
 export terminal_mode_types
+
+proc colorFgBg*(colors: ThemeColors): Option[string] =
+  ## `COLORFGBG` for a session, as Vim sets it for its terminal's job: the
+  ## session draws its default colors in the theme's, so a program choosing
+  ## colors for the background must see the theme's, not the host's. None when
+  ## the theme's background is the host's own, or `colorMode = "none"` draws
+  ## the host's. The value is fixed at spawn: a later theme change cannot reach
+  ## the running programs' environment. In 8/16 color modes the host's palette
+  ## draws it, so the theme's own RGB stands in for it.
+  let theme = colors[EditorColorPairIndex.default].background.rgb
+  if theme.isTermDefaultColor or globalColorMode == cmkNone:
+    return none(string)
+  let bg = theme.drawnRgb.get(theme)
+  if isLightColor(bg):
+    some("0;15")
+  else:
+    some("15;0")
+
+proc reportedColor(rgb: Rgb): Option[ReportedRgb] =
+  ## What OSC 10/11 answer for a theme color: the RGB drawn, none when only
+  ## the host knows it.
+  let drawn = rgb.drawnRgb
+  if drawn.isSome:
+    some((drawn.get.red.uint8, drawn.get.green.uint8, drawn.get.blue.uint8))
+  else:
+    none(ReportedRgb)
+
+proc syncReportedColors*(grid: TerminalGrid, colors: ThemeColors) =
+  ## Keep the colors OSC 10/11 report the ones the session is drawn in. Read
+  ## per poll, so a program querying again after `:theme` sees the new ones.
+  let pair = colors[EditorColorPairIndex.default]
+  grid.reportedFg = reportedColor(pair.foreground.rgb)
+  grid.reportedBg = reportedColor(pair.background.rgb)
 
 proc newTerminalState*(
     command: string = "", cols: int = 80, rows: int = 24
@@ -46,7 +79,11 @@ proc newTerminalState*(
       command & "; exec " & defaultShell()
     else:
       ""
-  let ptyResult = openPtyAndSpawn(spawnCommand, cols, rows)
+  var env: seq[(string, string)]
+  let fgBg = colorFgBg(themeColors)
+  if fgBg.isSome:
+    env.add ("COLORFGBG", fgBg.get)
+  let ptyResult = openPtyAndSpawn(spawnCommand, cols, rows, env)
   if ptyResult.isErr:
     return err(ptyResult.error)
 
@@ -145,6 +182,8 @@ proc pollOutput*(state: TerminalState): bool =
   var flushBlocked = false
   if state.grid.pendingResponses.len > 0:
     flushBlocked = not state.flushPendingResponses(writeBudget)
+
+  state.grid.syncReportedColors(themeColors)
 
   var updated = false
   var bytesRead = 0

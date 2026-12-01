@@ -21,7 +21,7 @@
 ## Implements a VT100/xterm state machine to process PTY output and
 ## maintain a 2D grid of styled cells.
 
-import std/[strutils, deques, unicode]
+import std/[strutils, deques, unicode, options]
 
 import ../[encoding, unicode_utils]
 
@@ -55,6 +55,8 @@ type
     bg*: TerminalColor # Background color
     attrs*: set[TerminalAttr]
     widePadding*: bool # Second cell of a wide (CJK) character
+
+  ReportedRgb* = tuple[r, g, b: uint8]
 
   AnsiParserState* = enum
     apsNormal # Normal text processing
@@ -105,6 +107,10 @@ type
     # Flags
     needsRedraw*: bool
     title*: string
+    # The default colors OSC 10/11 report. None leaves the query unanswered,
+    # as when the host's own colors are drawn.
+    reportedFg*: Option[ReportedRgb]
+    reportedBg*: Option[ReportedRgb]
 
 const
   # Maximum number of scrolled-off lines retained for scrollback.
@@ -151,6 +157,36 @@ proc dropSentResponses*(grid: TerminalGrid, count: int) =
   for i in 0 ..< count:
     grid.pendingResponseBytes -= grid.pendingResponses[i].len
   grid.pendingResponses = grid.pendingResponses[count ..< grid.pendingResponses.len]
+
+proc oscColorReply(code: string, rgb: ReportedRgb, terminator: string): string =
+  ## xterm's answer to `OSC code ; ?`: 16 bits a channel, the byte doubled.
+  proc channel(c: uint8): string =
+    let h = toHex(c.int, 2).toLowerAscii
+    h & h
+
+  "\x1b]" & code & ";rgb:" & channel(rgb.r) & "/" & channel(rgb.g) & "/" & channel(
+    rgb.b
+  ) & terminator
+
+proc answerColorQuery(grid: TerminalGrid, osc: string, terminator: string) =
+  ## Answer `OSC 10 ; ?` and `OSC 11 ; ?` with the default colors drawn. As in
+  ## xterm each later parameter moves to the next color, so `10;?;?` asks both.
+  let params = osc.split(';')
+  if params.len < 2 or params[0] notin ["10", "11"]:
+    return
+  var code = parseInt(params[0])
+  for param in params[1 ..^ 1]:
+    let reported =
+      case code
+      of 10:
+        grid.reportedFg
+      of 11:
+        grid.reportedBg
+      else:
+        return
+    if param == "?" and reported.isSome:
+      grid.addPendingResponse(oscColorReply($code, reported.get, terminator))
+    code.inc
 
 proc defaultColor*(): TerminalColor =
   TerminalColor(kind: ckDefault)
@@ -1013,6 +1049,9 @@ proc processOutput*(grid: TerminalGrid, data: string) =
           let oscType = oscStr[0]
           if oscType in {'0', '2'}:
             grid.title = oscStr[2 .. ^1]
+        # Answer with the terminator the query used, as xterm does. An ESC
+        # that starts another sequence rather than ST is malformed; it gets ST.
+        grid.answerColorQuery(oscStr, if ch == '\x07': "\x07" else: "\x1b\\")
         if ch == '\x1b':
           # Defer ST's trailing '\' to apsEscape so it's handled even when the
           # chunk ends here (peeking i+1 would leak the '\' into normal output).
