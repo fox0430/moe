@@ -22,6 +22,10 @@ foldMethod = "manual"                  # How folds are made: "manual" (zf) or "i
 
 foldEnable = true                      # false opens every fold (zi toggles)
 
+splitRight = false                     # Open vertical splits right of the window
+
+splitBelow = false                     # Open horizontal splits below the window
+
 sidebar =  false                       # Show sidebar
 
 scrollbar = true                       # Show scrollbar

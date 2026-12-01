@@ -67,6 +67,8 @@ proc boolOptionValue(e: Editor, option: BoolSettingOption, buffer: TextBuffer): 
   of bsoExpandTab: e.state.expandTab
   of bsoScrollbar: e.config.standard.scrollbar
   of bsoFoldEnable: buffer.foldEnable
+  of bsoSplitRight: e.config.standard.splitRight
+  of bsoSplitBelow: e.config.standard.splitBelow
 
 proc setBoolOption(
     e: Editor, option: BoolSettingOption, value: bool, buffer: TextBuffer
@@ -143,6 +145,10 @@ proc setBoolOption(
     # As Vim's `:set` on a window option, the value new buffers take too.
     e.config.standard.foldEnable = value
     buffer.foldEnable = value
+  of bsoSplitRight:
+    e.config.standard.splitRight = value
+  of bsoSplitBelow:
+    e.config.standard.splitBelow = value
 
 proc intOptionValue(e: Editor, option: IntSettingOption): int =
   case option

@@ -317,6 +317,65 @@ suite "closeWindow":
     # Active index should be adjusted
     check e.windowManager.activeWindowIndex < 2
 
+suite "splitRight and splitBelow":
+  proc splitOnce(e: Editor, vertical: bool): bool =
+    if vertical:
+      e.vsplit().isOk
+    else:
+      e.hsplit().isOk
+
+  test "the new window opens left by default and right with splitRight":
+    for splitRight in [false, true]:
+      let e = createTestEditor()
+      e.config.standard.splitRight = splitRight
+      let old = e.activeWindow
+      check e.vsplit().isOk
+      check (e.activeWindow.viewport.x > old.viewport.x) == splitRight
+
+  test "the new window opens above by default and below with splitBelow":
+    for splitBelow in [false, true]:
+      let e = createTestEditor()
+      e.config.standard.splitBelow = splitBelow
+      let old = e.activeWindow
+      check e.hsplit().isOk
+      check (e.activeWindow.viewport.y > old.viewport.y) == splitBelow
+
+  test ":new and :vnew follow them":
+    let e = createTestEditor()
+    e.config.standard.splitRight = true
+    e.config.standard.splitBelow = true
+    let old = e.activeWindow
+    check e.vnew().isOk
+    check e.activeWindow.viewport.x > old.viewport.x
+    e.windowManager.activateWindow(e.windowManager.windows.find(old))
+    check e.new().isOk
+    check e.activeWindow.viewport.y > old.viewport.y
+
+  test "an explicit side wins over the setting":
+    let e = createTestEditor()
+    e.config.standard.splitRight = true
+    let old = e.activeWindow
+    check e.vsplit(right = false).isOk
+    check e.activeWindow.viewport.x < old.viewport.x
+
+  test "closing a window focuses the one it was split from, as Vim does":
+    # Vim gives the space and the focus to the next window, or the previous
+    # one with 'splitright' / 'splitbelow': the window it was split from.
+    for vertical in [true, false]:
+      for on in [false, true]:
+        let e = createTestEditor()
+        e.config.standard.splitRight = on
+        e.config.standard.splitBelow = on
+        # Split A into B, B into C, then go back to B.
+        let a = e.activeWindow
+        check e.splitOnce(vertical)
+        let b = e.activeWindow
+        check e.splitOnce(vertical)
+        e.windowManager.activateWindow(e.windowManager.windows.find(b))
+        check not e.closeWindow()
+        check e.windowManager.windows.len == 2
+        check e.activeWindow == a
+
 suite "saveActiveWindowState":
   test "saves viewport state":
     let e = createTestEditor()

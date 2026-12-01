@@ -91,6 +91,8 @@ proc newEditorConfig*(): EditorConfig =
       expandTab: false, # Match example/moerc.toml default
       foldMethod: fmManual,
       foldEnable: true,
+      splitRight: false,
+      splitBelow: false,
       sidebar: true,
       scrollbar: false,
       scrollbarWidth: 1,

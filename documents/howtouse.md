@@ -912,6 +912,8 @@ bool, open the enum popup, or start editing an int/float/string/color.
 | `set expandtab` or `set noexpandtab` | Enable/disable expand tab to spaces (alias: `et`, `noet`) |
 | `set scrollbar` or `set noscrollbar` | Enable/disable scrollbar |
 | `set foldenable` or `set nofoldenable` | Show folds closed or every fold open (alias: `fen`, `nofen`) |
+| `set splitright` or `set nosplitright` | Open vertical splits right of the window, or left with nosplitright (alias: `spr`, `nospr`) |
+| `set splitbelow` or `set nosplitbelow` | Open horizontal splits below the window, or above with nosplitbelow (alias: `sb`, `nosb`) |
 | `set scrollbarwidth=number` | Change scrollbar width (0 = hidden); e.g. `set scrollbarwidth=1` |
 | `set tabstop=number` | Change tab stop width; e.g. `set tabstop=4` (alias: `ts`) |
 | `set shiftwidth=number` | Change indent width; e.g. `set shiftwidth=4` (alias: `sw`) |

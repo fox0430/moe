@@ -198,11 +198,11 @@ proc registerSplitBuffer(
   logDebug("editor", context & ": buffer added, buffers.len: " & $e.buffers.len)
 
 proc vsplitWithBuffer*(
-  e: Editor, buffer: TextBuffer, checkRoom = true, right = false
+  e: Editor, buffer: TextBuffer, checkRoom = true, right: bool
 ): Result[(), string]
 
 proc hsplitWithBuffer*(
-  e: Editor, buffer: TextBuffer, focus = true, checkRoom = true, below = false
+  e: Editor, buffer: TextBuffer, focus = true, checkRoom = true, below: bool
 ): Result[(), string]
 
 proc loadSplitBuffer(e: Editor, path: string): Result[TextBuffer, string] =
@@ -370,7 +370,7 @@ proc roomForVsplit*(e: Editor): Result[(), string] =
   e.windowManager.roomForVsplit()
 
 proc vsplit*(
-    e: Editor, filename: Option[string] = none(string), right = false
+    e: Editor, filename: Option[string] = none(string), right: bool
 ): Result[(), string] =
   ## Create a vertical split window, showing `filename` when one is given and
   ## the current buffer otherwise. It opens left of the active window, or right
@@ -390,8 +390,12 @@ proc vsplit*(
   # Split the tab, not a mode-swapped view.
   e.vsplitWithBuffer(e.tabBuffer(e.activeWindow), checkRoom = false, right = right)
 
+proc vsplit*(e: Editor, filename: Option[string] = none(string)): Result[(), string] =
+  ## `vsplit` on the side `splitRight` picks.
+  e.vsplit(filename, right = e.config.standard.splitRight)
+
 proc vsplitWithBuffer*(
-    e: Editor, buffer: TextBuffer, checkRoom = true, right = false
+    e: Editor, buffer: TextBuffer, checkRoom = true, right: bool
 ): Result[(), string] =
   ## Create a vertical split window with a specific buffer, left of the active
   ## window or right of it with `right`.
@@ -419,12 +423,18 @@ proc vsplitWithBuffer*(
 
   ok(())
 
+proc vsplitWithBuffer*(
+    e: Editor, buffer: TextBuffer, checkRoom = true
+): Result[(), string] =
+  ## `vsplitWithBuffer` on the side `splitRight` picks.
+  e.vsplitWithBuffer(buffer, checkRoom, right = e.config.standard.splitRight)
+
 proc roomForHsplit*(e: Editor): Result[(), string] =
   ## E36 unless the active window's column fits one more window.
   e.windowManager.roomForHsplit(e.windowStatus, e.showTabLine)
 
 proc hsplit*(
-    e: Editor, filename: Option[string] = none(string), below = false
+    e: Editor, filename: Option[string] = none(string), below: bool
 ): Result[(), string] =
   ## Create a horizontal split window (top and bottom), showing `filename` when
   ## one is given and the current buffer otherwise. It opens above the active
@@ -444,8 +454,12 @@ proc hsplit*(
   # Split the tab, not a mode-swapped view.
   e.hsplitWithBuffer(e.tabBuffer(e.activeWindow), checkRoom = false, below = below)
 
+proc hsplit*(e: Editor, filename: Option[string] = none(string)): Result[(), string] =
+  ## `hsplit` on the side `splitBelow` picks.
+  e.hsplit(filename, below = e.config.standard.splitBelow)
+
 proc hsplitWithBuffer*(
-    e: Editor, buffer: TextBuffer, focus = true, checkRoom = true, below = false
+    e: Editor, buffer: TextBuffer, focus = true, checkRoom = true, below: bool
 ): Result[(), string] =
   ## Create a horizontal split window with a specific buffer, above the active
   ## window or below it with `below`. Without `focus` the active window keeps
@@ -491,6 +505,12 @@ proc hsplitWithBuffer*(
   e.startSplitWindow(newWindow, originWindow, origin.fresh)
 
   ok(())
+
+proc hsplitWithBuffer*(
+    e: Editor, buffer: TextBuffer, focus = true, checkRoom = true
+): Result[(), string] =
+  ## `hsplitWithBuffer` on the side `splitBelow` picks.
+  e.hsplitWithBuffer(buffer, focus, checkRoom, below = e.config.standard.splitBelow)
 
 proc addEmptyBuffer*(e: Editor): TextBuffer =
   ## A new empty buffer in the global buffer list, with config-derived
@@ -650,7 +670,11 @@ proc closeWindow*(e: Editor): bool =
   e.releaseTabLines(e.activeWindow)
   # Pass screen dimensions so the post-close check can flag out-of-screen re-tiles.
   let shouldQuit = e.windowManager.closeWindow(
-    e.windowStatus, screenWidth = e.screenSize.width, screenHeight = e.screenSize.height
+    e.windowStatus,
+    screenWidth = e.screenSize.width,
+    screenHeight = e.screenSize.height,
+    splitRight = e.config.standard.splitRight,
+    splitBelow = e.config.standard.splitBelow,
   )
 
   if shouldQuit:

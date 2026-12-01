@@ -133,6 +133,16 @@ type
         "Show folds closed in a new buffer; false opens every fold " &
         "(Vim's 'nofoldenable')"
     .}: bool
+    splitRight* {.
+      cfg,
+      cfgDocDescription:
+        "Open a vertical split right of the current window (Vim's 'splitright')"
+    .}: bool
+    splitBelow* {.
+      cfg,
+      cfgDocDescription:
+        "Open a horizontal split below the current window (Vim's 'splitbelow')"
+    .}: bool
     sidebar* {.cfg, cfgDocDescription: "Enable Sidebars for editor views".}: bool
     scrollbar* {.
       cfg, cfgDocDescription: "Enable scrollbar on the right edge of windows"

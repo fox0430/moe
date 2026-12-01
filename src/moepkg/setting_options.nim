@@ -68,6 +68,8 @@ type
     bsoExpandTab
     bsoScrollbar
     bsoFoldEnable
+    bsoSplitRight
+    bsoSplitBelow
 
   IntSettingOption* = enum
     ## Integer setting options that can be set via `:set X=N`.
@@ -368,6 +370,20 @@ const SetOptionTable*: seq[SetOptionSpec] = @[
     description: "Show folds closed or every fold open",
     kind: sokBool,
     boolOption: bsoFoldEnable,
+  ),
+  SetOptionSpec(
+    longName: "splitright",
+    shortName: "spr",
+    description: "Open vertical splits right of the window, or left with nosplitright",
+    kind: sokBool,
+    boolOption: bsoSplitRight,
+  ),
+  SetOptionSpec(
+    longName: "splitbelow",
+    shortName: "sb",
+    description: "Open horizontal splits below the window, or above with nosplitbelow",
+    kind: sokBool,
+    boolOption: bsoSplitBelow,
   ),
   SetOptionSpec(
     longName: "scrollbarwidth",
