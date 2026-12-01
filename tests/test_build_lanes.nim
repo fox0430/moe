@@ -446,7 +446,7 @@ suite "Syntax check lanes":
     writeFile(path, "echo (\n")
     e.addBuffer(buf)
     let awaited = buf.awaitReport(dsrcSyntaxCheck)
-    buf.filePath = some(dir / "b.nim")
+    buf.takeName(dir / "b.nim")
 
     e.submitSyntaxCheck(
       (

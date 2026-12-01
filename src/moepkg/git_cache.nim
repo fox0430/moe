@@ -118,7 +118,7 @@ proc reapPendingDiff(entry: var GitDiffCacheEntry, retryIntervalMs: int64): bool
     return
   entry.pending = none(GitDiffProcess)
   let b = entry.sourceBuffer
-  if entry.forced or (not b.isNil and b.filePath.get("") != entry.pathAtRefresh):
+  if entry.forced or (not b.isNil and b.fullPathString != entry.pathAtRefresh):
     entry.forced = true
     entry.pendingDiffInfo = none(GitDiffInfo)
     return
@@ -205,7 +205,7 @@ proc reapGitPipelines*(gc: var GitCacheState) =
 
 proc scheduleGitRefresh*(gc: var GitCacheState, b: TextBuffer) =
   ## Start a diff pipeline for `b` if the cached entry is due for a refresh.
-  if b.filePath.isNone:
+  if b.fullPath.isNone:
     return
 
   let key = bufferKey(b)
@@ -218,7 +218,7 @@ proc scheduleGitRefresh*(gc: var GitCacheState, b: TextBuffer) =
   let needsRefresh =
     entry.forced or not entry.populated or
     entry.contentVersionAtRefresh != b.contentVersion or
-    entry.pathAtRefresh != b.filePath.get or
+    entry.pathAtRefresh != $b.fullPath.get or
     (entry.retryAfter.isSome and now >= entry.retryAfter.get) or (
       gc.refreshMode == grmPeriodic and
       (now - entry.lastRefresh).inMilliseconds >= intervalMs
@@ -230,11 +230,11 @@ proc scheduleGitRefresh*(gc: var GitCacheState, b: TextBuffer) =
   entry.forced = false
   entry.pendingDiffInfo = none(GitDiffInfo)
   entry.sourceBuffer = b
-  if entry.pathAtRefresh != b.filePath.get:
+  if entry.pathAtRefresh != $b.fullPath.get:
     # The last answer was about another file: ask again before reading.
     entry.gitTracked = false
     entry.resolvedOutsideRepo = false
-  entry.pathAtRefresh = b.filePath.get
+  entry.pathAtRefresh = $b.fullPath.get
   entry.repositoryPath = repositoryForFile(entry.pathAtRefresh)
   entry.contentVersionAtRefresh = b.contentVersion
   # A symlink pointing outside has nothing to diff, so it never needs the text.
@@ -255,7 +255,7 @@ proc requestGitRefresh*(gc: var GitCacheState, b: TextBuffer) =
   ## Mark `b`'s diff stale so the next tick re-runs the pipeline. Used by the
   ## events that change the git state without touching the buffer: save,
   ## reload, `:e!`, and toggling the gutter on.
-  if b.filePath.isNone:
+  if b.fullPath.isNone:
     return
   let key = bufferKey(b)
   var entry = gc.diffEntries.getOrDefault(key)
@@ -284,7 +284,7 @@ proc notifyGitRepositoryChanged*(gc: var GitCacheState, rootPath: string) =
   for entry in gc.diffEntries.mvalues:
     if root.repositoryAffectedBy(entry.repositoryPath) or (
       entry.repositoryPath.len == 0 and not entry.sourceBuffer.isNil and
-      repositoryForFile(entry.sourceBuffer.filePath.get("")) == root
+      repositoryForFile(entry.sourceBuffer.fullPathString) == root
     ):
       entry.forced = true
       entry.pendingDiffInfo = none(GitDiffInfo)
@@ -296,10 +296,10 @@ proc notifyGitRepositoryChanged*(gc: var GitCacheState, rootPath: string) =
 proc refreshGitBranch*(gc: var GitCacheState, b: TextBuffer) =
   ## Schedule a branch lookup shared by all buffers in the same worktree.
   ## Completion is delivered by reapGitPipelines; no Git command blocks here.
-  if b.filePath.isNone:
+  if b.fullPath.isNone:
     return
 
-  let filePath = b.filePath.get
+  let filePath = $b.fullPath.get
   let key = bufferKey(b)
   var entry = gc.branchEntries.getOrDefault(key)
 
@@ -359,7 +359,7 @@ proc applyPendingGitMarkers*(gc: var GitCacheState, b: TextBuffer) =
   gc.diffEntries.withValue(bufferKey(b), entry):
     if entry[].pendingDiffInfo.isSome and not entry[].forced and
         entry[].contentVersionAtRefresh == b.contentVersion and
-        entry[].pathAtRefresh == b.filePath.get(""):
+        entry[].pathAtRefresh == b.fullPathString:
       applyGitDiffToBuffer(b, entry[].pendingDiffInfo.get)
       entry[].pendingDiffInfo = none(GitDiffInfo)
 

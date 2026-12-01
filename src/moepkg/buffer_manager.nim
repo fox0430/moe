@@ -35,7 +35,7 @@ proc toBufferInfo*(buf: TextBuffer, isActive: bool): BufferInfo =
   ## Build a `BufferInfo` from a live buffer; the one field mapping.
   BufferInfo(
     number: buf.id.int,
-    filePath: buf.filePath,
+    filePath: buf.bufferName,
     displayName: buf.displayName,
     isModified: buf.isModified,
     isActive: isActive,

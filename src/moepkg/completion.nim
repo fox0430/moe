@@ -706,7 +706,7 @@ const MoercFileName = "moerc.toml"
 
 proc isConfigFileBuffer*(buffer: TextBuffer): bool =
   ## True for `moerc.toml`, the only file the config schema describes.
-  buffer.filePath.isSome and buffer.filePath.get.extractFilename == MoercFileName
+  buffer.fullPath.isSome and ($buffer.fullPath.get).extractFilename == MoercFileName
 
 proc enclosingSection(
     buffer: TextBuffer, line: int
@@ -925,8 +925,8 @@ proc triggerPathCompletion*(
 
   # Determine base path from buffer's file path or current dir
   let basePath =
-    if buffer.filePath.isSome:
-      parentDir(buffer.filePath.get)
+    if buffer.fullPath.isSome:
+      parentDir($buffer.fullPath.get)
     else:
       getCurrentDir()
 

@@ -67,7 +67,8 @@ proc oldfileItems(e: Editor): PickerContents =
   if records.isErr:
     result.message = records.error.forDisplay
     return
-  for path in records.get.keys:
+  for full in records.get.keys:
+    let path = $full
     result.items.add item("", path.homeReplace, PickerTarget(kind: ptkFile, path: path))
 
 proc sourceItems(): PickerContents =

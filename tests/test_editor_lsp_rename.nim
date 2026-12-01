@@ -68,7 +68,7 @@ proc orderedEditReplacingFirstWord(
 
 proc bufferForPath(e: Editor, path: string): TextBuffer =
   for buf in e.buffers:
-    if buf.filePath.isSome and buf.filePath.get == path:
+    if buf.fullPath.isSome and $buf.fullPath.get == path:
       return buf
   nil
 

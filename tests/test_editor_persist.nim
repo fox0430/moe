@@ -24,7 +24,7 @@ import std/[unittest, json, options, os, sequtils, strutils, tables]
 
 import pkg/results
 
-import ../src/moepkg/[editor, config, config_loader, persist]
+import ../src/moepkg/[editor, config, config_loader, path_key, persist]
 import ../src/moepkg/[editor_buffers, editor_file, editor_window]
 import ../src/moepkg/[filer, viewer_mode, window_manager]
 import ../src/moepkg/[editor_persist, search_utils, primitives]
@@ -47,10 +47,26 @@ proc writeTestFile(name: string): string =
   result = cacheHome / name
   writeFile(result, "a\nb\nc\nd\n")
 
-proc savedBookmarks(): OrderedTable[string, seq[int]] =
+converter toFullName(path: string): FullName =
+  ## Lets a test name a record by the text of its key.
+  storedFullName(path)
+
+proc keyed[T](records: Table[string, T]): Table[FullName, T] =
+  for key, value in records:
+    result[storedFullName(key)] = value
+
+proc updateCursorPositions(
+    changes: Table[string, CursorPositionEntry]
+): Result[void, string] =
+  persist.updateCursorPositions(changes.keyed)
+
+proc updateBookmarks(changes: Table[string, seq[int]]): Result[void, string] =
+  persist.updateBookmarks(changes.keyed)
+
+proc savedBookmarks(): OrderedTable[FullName, seq[int]] =
   let loaded = loadBookmarks()
   check loaded.isOk
-  loaded.valueOr(initOrderedTable[string, seq[int]]())
+  loaded.valueOr(initOrderedTable[FullName, seq[int]]())
 
 suite "bookmark persistence":
   setup:
@@ -172,9 +188,11 @@ suite "bookmark persistence":
 
     check savedBookmarks().getOrDefault(path) == @[2]
 
-  test "A differently spelled path finds the same entry":
+  test "A differently spelled path an older moe saved finds the same entry":
     let path = writeTestFile("spelled.txt")
-    check updateBookmarks({cacheHome / "." / "spelled.txt": @[3]}.toTable).isOk
+    let bookmarksPath = getBookmarksPath().get.string
+    createDir(bookmarksPath.parentDir)
+    writeFile(bookmarksPath, $(%*{cacheHome / "." / "spelled.txt": [3]}))
     let e = createTestEditor()
 
     let opened = e.openFileInActiveWindow(path)
@@ -639,7 +657,9 @@ suite "cursor position persistence":
 proc savedOrder(): seq[string] =
   let loaded = loadCursorPositions()
   check loaded.isOk
-  loaded.valueOr(initOrderedTable[string, CursorPositionEntry]()).keys.toSeq
+  loaded.valueOr(initOrderedTable[FullName, CursorPositionEntry]()).keys.toSeq.mapIt(
+    $it
+  )
 
 suite "per-file records in the order files were last shown":
   setup:
@@ -721,7 +741,7 @@ suite "per-file records in the order files were last shown":
 
     e.savePersistData()
 
-    check savedBookmarks().keys.toSeq == @[first, second]
+    check savedBookmarks().keys.toSeq.mapIt($it) == @[first, second]
 
   test "A file renamed by :saveas keeps its place":
     let other = writeLines("rename_other.txt")
@@ -730,7 +750,7 @@ suite "per-file records in the order files were last shown":
     let e = cursorEditor()
     check e.editFile(former).isOk
     check e.editFile(other).isOk
-    let buf = e.buffers.filterIt(it.filePath == some(former))[0]
+    let buf = e.buffers.filterIt(it.fullPathString == former)[0]
 
     check e.saveFile(buf, some(renamed), saveAs = true).isOk
     e.savePersistData()
@@ -762,7 +782,7 @@ suite "per-file records in the order files were last shown":
     check e.editFile(first).isOk
     check e.editFile(deleted).isOk
     check e.editFile(last).isOk
-    let buf = e.buffers.filterIt(it.filePath == some(deleted))[0]
+    let buf = e.buffers.filterIt(it.fullPathString == deleted)[0]
 
     check e.deleteBufferById(buf.id).isOk
     e.savePersistData()
@@ -779,9 +799,9 @@ suite "per-file records in the order files were last shown":
     check e.editFile(between).isOk
     check e.editFile(taken).isOk
     check e.editFile(last).isOk
-    let takenBuf = e.buffers.filterIt(it.filePath == some(taken))[0]
+    let takenBuf = e.buffers.filterIt(it.fullPathString == taken)[0]
     check e.deleteBufferById(takenBuf.id).isOk
-    let buf = e.buffers.filterIt(it.filePath == some(former))[0]
+    let buf = e.buffers.filterIt(it.fullPathString == former)[0]
 
     check e.saveFile(buf, some(taken), force = true, saveAs = true).isOk
     e.savePersistData()

@@ -67,7 +67,7 @@ suite "editor_open - jumpToFile":
 
     check e.jumpToFile(a) == outcome(ooOpened)
 
-    check e.activeBuffer().filePath == some(a)
+    check e.activeBuffer().fullPathString == a
     check e.cursor.line == 2
     check e.state.jumpList.list[^1] == origin
 
@@ -129,8 +129,8 @@ suite "editor_open - jumpToFile":
     check e.jumpToFile(b, at(1, 0), vpHSplit) == outcome(ooOpened)
 
     check e.windowManager.windows.len == windows + 1
-    check original.buffer.filePath == some(a)
-    check e.activeBuffer().filePath == some(b)
+    check original.buffer.fullPathString == a
+    check e.activeBuffer().fullPathString == b
     check e.cursor.line == 1
     check e.activeWindow.viewport.y < original.viewport.y
 
@@ -207,7 +207,7 @@ suite "editor_open - the alternate of the window split":
       let origin = e.activeWindow
       e.pick(file(other), placement)
       check e.windowManager.windows.len == 2
-      check e.activeBuffer().filePath == some(other)
+      check e.activeBuffer().fullPathString == other
       check origin.alternateBufferId == e.activeWindow.tabBufferId
       check e.activeWindow.alternateBufferId == a
 
@@ -258,7 +258,7 @@ suite "editor_open - the alternate of the window split":
     check e.windowManager.windows.len == 1
     e.pick(file(other), vpVSplit)
     check e.windowManager.windows.len == 2
-    check e.activeBuffer().filePath == some(other)
+    check e.activeBuffer().fullPathString == other
     check side.alternateBufferId == BufferId(0)
 
 suite "editor_open - opening the path under the cursor":
@@ -277,7 +277,7 @@ suite "editor_open - opening the path under the cursor":
       HandlerResult(kind: hrOpenUri, openUri: "file://" & a), e.activeBuffer()
     )
 
-    check e.activeBuffer().filePath == some(a)
+    check e.activeBuffer().fullPathString == a
     check e.cursor.line == 2
     check e.state.statusMessage == "Opened: " & a.extractFilename
 
@@ -316,5 +316,5 @@ suite "editor_open - opening the path under the cursor":
         HandlerResult(kind: hrOpenUri, openUri: "file://" & bad), e.activeBuffer()
       )
 
-      check e.activeBuffer().filePath == some(a)
+      check e.activeBuffer().fullPathString == a
       check e.state.statusMessage.startsWith("Failed to open file: ")

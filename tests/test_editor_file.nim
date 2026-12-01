@@ -68,7 +68,7 @@ template failedWriteKeepsTrimScenario(makeEditor: untyped, tag: string) =
     check e.activeBuffer.beginTransaction("user edit").isOk
     discard e.activeBuffer.insertText(BufferPosition(line: 0, column: 0), "x")
     check e.activeBuffer.commitTransaction().isOk
-    e.activeBuffer.filePath = some(dirPath / "missing_subdir" / "file.txt")
+    e.activeBuffer.takeName(dirPath / "missing_subdir" / "file.txt")
 
     check e.saveFile(e.activeBuffer()).isErr
     check e.activeBuffer.getLine(0) == "xhello"
@@ -95,8 +95,8 @@ suite "Editor - loadFile":
 
     let result = e.loadFile(testFile)
     check result.isOk
-    check e.activeBuffer.filePath.isSome
-    check e.activeBuffer.filePath.get == testFile
+    check e.activeBuffer.fullPath.isSome
+    check $e.activeBuffer.fullPath.get == testFile
     check e.activeBuffer.len == 2
     check e.activeBuffer.getLine(0) == "Hello World"
     check e.activeBuffer.getLine(1) == "Line 2"
@@ -163,7 +163,7 @@ suite "Editor - loadFile":
 
     # Set a persisted cursor position
     let absPath = pathKey(testFile)
-    e.persistedCursorPositions.changes[absPath] =
+    e.persistedCursorPositions.changes[fullName(absPath).get] =
       CursorPositionEntry(line: 2, column: 3)
 
     let result = e.loadFile(testFile)
@@ -183,7 +183,7 @@ suite "Editor - loadFile":
     # Close enough below the first screen that update_topline alone would
     # leave it at the bottom.
     let line = rows + rows div 4
-    e.persistedCursorPositions.changes[pathKey(testFile)] =
+    e.persistedCursorPositions.changes[fullName(testFile).get] =
       CursorPositionEntry(line: line, column: 0)
 
     check e.loadFile(testFile).isOk
@@ -203,7 +203,7 @@ suite "Editor - loadFile":
       removeFile(testFile)
     let rows = e.textRows(e.activeWindow)
     let line = rows - 2
-    e.persistedCursorPositions.changes[pathKey(testFile)] =
+    e.persistedCursorPositions.changes[fullName(testFile).get] =
       CursorPositionEntry(line: line, column: 0)
 
     check e.loadFile(testFile).isOk
@@ -225,7 +225,7 @@ suite "Editor - loadFile":
 
     # Set a persisted cursor position that exceeds buffer
     let absPath = pathKey(testFile)
-    e.persistedCursorPositions.changes[absPath] =
+    e.persistedCursorPositions.changes[fullName(absPath).get] =
       CursorPositionEntry(line: 100, column: 100)
 
     let result = e.loadFile(testFile)
@@ -285,7 +285,7 @@ suite "Editor - multi-file startup (no auto-split)":
     e.openAdditionalStartupFiles(@[fileA, fileB, fileC], readonly = false)
 
     check e.buffers.len == 3
-    check e.activeBuffer.filePath.get == fileA
+    check $e.activeBuffer.fullPath.get == fileA
 
     check e.findBufferByPath(fileA) >= 0
     check e.findBufferByPath(fileB) >= 0
@@ -427,7 +427,7 @@ suite "Editor - startup + arguments":
     writeFile(path, Text)
     defer:
       removeFile(path)
-    e.persistedCursorPositions.changes[pathKey(path)] =
+    e.persistedCursorPositions.changes[fullName(path).get] =
       CursorPositionEntry(line: 3, column: 0)
     check e.loadFile(path).isOk
     check e.state.cursor.line == 3
@@ -469,7 +469,7 @@ suite "Editor - startup + arguments":
     writeFile(path, Text)
     defer:
       removeFile(path)
-    e.persistedCursorPositions.changes[pathKey(path)] =
+    e.persistedCursorPositions.changes[fullName(path).get] =
       CursorPositionEntry(line: 2, column: 0)
     check e.loadFile(path).isOk
     e.runStartupCommands([StartupCommand(kind: sckSearch, pattern: "foo")])
@@ -675,7 +675,7 @@ suite "Editor - multi-file startup (auto-split)":
 
     # One window and one buffer per file, the focus back on the first.
     check e.windowManager.windows.len == 3
-    check e.activeBuffer.filePath.get == fileA
+    check $e.activeBuffer.fullPath.get == fileA
     check e.buffers.len == 3
     check e.findBufferByPath(fileA) >= 0
     check e.findBufferByPath(fileB) >= 0
@@ -716,7 +716,7 @@ suite "Editor - multi-file startup (auto-split)":
   proc windowFiles(e: Editor): seq[string] =
     ## The files of the windows, in window order.
     for win in e.windowManager.windows:
-      result.add win.buffer.filePath.get
+      result.add $win.buffer.fullPath.get
 
   test "horizontal splits keep the argument order, the focus on the top window":
     let e = createTestEditor()
@@ -738,7 +738,7 @@ suite "Editor - multi-file startup (auto-split)":
     check wins[0].viewport.y < wins[1].viewport.y
     check wins[1].viewport.y < wins[2].viewport.y
     check e.windowManager.activeWindowIndex == 0
-    check e.activeBuffer.filePath.get == files[0]
+    check $e.activeBuffer.fullPath.get == files[0]
 
   test "vertical splits keep the argument order, the focus on the left window":
     let e = createTestEditor()
@@ -771,7 +771,7 @@ suite "Editor - multi-file startup (auto-split)":
   proc rememberAt(e: Editor, files: seq[string], line: int) =
     ## Each of `files` remembered at `line`, as a session before left it.
     for f in files:
-      e.persistedCursorPositions.changes[pathKey(f)] =
+      e.persistedCursorPositions.changes[fullName(f).get] =
         CursorPositionEntry(line: line, column: 0)
 
   test "each window centres its remembered line at the size the splits leave it":
@@ -960,7 +960,7 @@ suite "Editor - saveFile":
     let e = createTestEditor()
 
     # Buffer has no file path
-    check e.activeBuffer.filePath.isNone
+    check e.activeBuffer.fullPath.isNone
 
     let result = e.saveFile(e.activeBuffer())
     check result.isErr
@@ -1171,7 +1171,7 @@ template saveAllBuffersTrimRevertScenario(makeEditor: untyped, tag: string) =
       some(BufferEditorConfig(trimTrailingWhitespace: some(true)))
 
     # Force save failure by pointing filePath under a missing dir (writeAtomic fails)
-    e.activeBuffer.filePath = some(dirPath / "missing_subdir" / "file.txt")
+    e.activeBuffer.takeName(dirPath / "missing_subdir" / "file.txt")
 
     let res = e.saveAllBuffers(force = false)
     check res.failures.len == 1
@@ -1215,7 +1215,7 @@ template autoSaveFailing(e: Editor, name: string, content: string, body: untyped
   e.activeBuffer.editorConfig =
     some(BufferEditorConfig(trimTrailingWhitespace: some(true)))
   body
-  e.activeBuffer.filePath = some(dir / "missing_subdir" / "file.txt")
+  e.activeBuffer.takeName(dir / "missing_subdir" / "file.txt")
   e.state.timing.lastAutoSave = getMonoTime() - initDuration(hours = 1)
   e.autoSave()
 
@@ -1237,7 +1237,7 @@ template autoSaveTrimRevertScenario(makeEditor: untyped, tag: string) =
       some(BufferEditorConfig(trimTrailingWhitespace: some(true)))
     let before = e.activeBuffer.getLine(0)
     check before.endsWith("   ")
-    e.activeBuffer.filePath = some(dirPath / "missing_subdir" / "file.txt")
+    e.activeBuffer.takeName(dirPath / "missing_subdir" / "file.txt")
       # force write failure
     e.state.timing.lastAutoSave = getMonoTime() - initDuration(hours = 1)
     e.autoSave()
@@ -1309,6 +1309,21 @@ suite "Editor - saveAllBuffers":
     createTestEditorWithBackend(bbcPieceTable), " [PieceTable]"
   )
 
+  test "A failed write is reported under the name shown":
+    let e = createTestEditor()
+    let dirPath = getTempDir() / "moe_test_saveall_shown_name"
+    createDir(dirPath)
+    defer:
+      removeDir(dirPath)
+
+    let target = dirPath / "missing_subdir" / "file.txt"
+    e.activeBuffer.takeName(fullName(target).get, "missing_subdir/file.txt")
+    discard e.activeBuffer.insertText(BufferPosition(line: 0, column: 0), "x")
+
+    let res = e.saveAllBuffers(force = false)
+    check res.failures.len == 1
+    check res.failures[0].path == "missing_subdir/file.txt"
+
 suite "Editor - saveBufferCursorPosition":
   test "Save cursor position when enabled":
     var config = newEditorConfig()
@@ -1330,9 +1345,9 @@ suite "Editor - saveBufferCursorPosition":
 
     # Verify cursor position was saved
     let absPath = pathKey(testFile)
-    check e.persistedCursorPositions.changes.hasKey(absPath)
-    check e.persistedCursorPositions.changes[absPath].line == 0
-    check e.persistedCursorPositions.changes[absPath].column == 3
+    check e.persistedCursorPositions.changes.hasKey(fullName(absPath).get)
+    check e.persistedCursorPositions.changes[fullName(absPath).get].line == 0
+    check e.persistedCursorPositions.changes[fullName(absPath).get].column == 3
 
   test "Do not save cursor position when disabled":
     var config = newEditorConfig()
@@ -1351,7 +1366,7 @@ suite "Editor - saveBufferCursorPosition":
 
     # Cursor position should not be saved
     let absPath = pathKey(testFile)
-    check not e.persistedCursorPositions.changes.hasKey(absPath)
+    check not e.persistedCursorPositions.changes.hasKey(fullName(absPath).get)
 
   test "Do not save cursor position for buffer without path":
     var config = newEditorConfig()
@@ -1359,7 +1374,7 @@ suite "Editor - saveBufferCursorPosition":
     let e = createTestEditorWithConfig(config)
 
     # Buffer has no file path
-    check e.activeBuffer.filePath.isNone
+    check e.activeBuffer.fullPath.isNone
 
     let initialCount = e.persistedCursorPositions.changes.len
     e.saveBufferCursorPosition(e.activeBuffer)
@@ -1384,7 +1399,7 @@ suite "Editor - saveBufferCursorPosition":
     e.saveBufferCursorPosition(e.activeBuffer)
 
     let absPath = pathKey(testFile)
-    check not e.persistedCursorPositions.changes.hasKey(absPath)
+    check not e.persistedCursorPositions.changes.hasKey(fullName(absPath).get)
 
   test "Do not save cursor position for git-rebase-todo":
     var config = newEditorConfig()
@@ -1403,7 +1418,7 @@ suite "Editor - saveBufferCursorPosition":
     e.saveBufferCursorPosition(e.activeBuffer)
 
     let absPath = pathKey(testFile)
-    check not e.persistedCursorPositions.changes.hasKey(absPath)
+    check not e.persistedCursorPositions.changes.hasKey(fullName(absPath).get)
 
   test "Do not restore cursor position for COMMIT_EDITMSG":
     var config = newEditorConfig()
@@ -1418,7 +1433,7 @@ suite "Editor - saveBufferCursorPosition":
 
     # Pre-populate cursor positions with a saved position for this file
     let absPath = pathKey(testFile)
-    e.persistedCursorPositions.changes[absPath] =
+    e.persistedCursorPositions.changes[fullName(absPath).get] =
       CursorPositionEntry(line: 0, column: 10)
 
     discard e.loadFile(testFile)
@@ -1440,7 +1455,7 @@ suite "Editor - saveBufferCursorPosition":
 
     # Pre-populate cursor positions with a saved position for this file
     let absPath = pathKey(testFile)
-    e.persistedCursorPositions.changes[absPath] =
+    e.persistedCursorPositions.changes[fullName(absPath).get] =
       CursorPositionEntry(line: 0, column: 10)
 
     discard e.loadFile(testFile)
@@ -1746,6 +1761,44 @@ suite "Editor - autoBackup":
     for _ in walkDir(backupDir):
       subdirCount += 1
     check subdirCount == 2
+
+  test "Auto backup skips a file in an excluded directory without a failure":
+    let
+      root = getTempDir() / "moe_test_autobackup_excluded"
+      backupDir = root / "backup"
+      excluded = root / "excluded"
+      file = excluded / "a.txt"
+    if dirExists(root):
+      removeDir(root)
+    createDir(excluded)
+    writeFile(file, "original")
+    defer:
+      removeDir(root)
+
+    var config = newEditorConfig()
+    config.autoBackup.enable = true
+    config.autoBackup.idleTime = 0
+    config.autoBackup.interval = 1
+    config.autoBackup.backupDir = some(backupDir)
+    config.autoBackup.dirToExclude = @[excluded]
+    config.notification.screenNotifications = true
+    config.notification.autoBackupScreenNotify = true
+    let e = createTestEditorWithConfig(config)
+
+    discard e.loadFile(file)
+    discard e.activeBuffer.insertText(BufferPosition(line: 0, column: 0), "x")
+    e.state.statusMessage = ""
+    e.state.timing.lastInputTime = getMonoTime() - initDuration(hours = 1)
+    e.state.timing.lastAutoBackup = getMonoTime() - initDuration(hours = 1)
+
+    e.autoBackup()
+
+    check "failed" notin e.state.statusMessage
+    var backedUp = 0
+    if dirExists(backupDir):
+      for _ in walkDir(backupDir):
+        backedUp += 1
+    check backedUp == 0
 
 suite "Editor - refreshGitDiff":
   test "Refresh git diff does not crash on non-git file":
@@ -2169,13 +2222,13 @@ suite "Editor - saveFile explicit buffer":
       removeFile(bgFile)
 
     check e.loadFile(fgFile).isOk
-    check e.activeBuffer.filePath.get == fgFile
+    check $e.activeBuffer.fullPath.get == fgFile
 
     let bgBuf = newTextBuffer("bg-original\n", some(bgFile))
     # Stamped like a real load: the write gate refuses a file no one read.
     bgBuf.noteFileStamp(bgFile)
     e.addBuffer(bgBuf)
-    check e.activeBuffer.filePath.get == fgFile
+    check $e.activeBuffer.fullPath.get == fgFile
     check bgBuf.insertText(BufferPosition(line: 0, column: 0), "B:").isOk
 
     let fgBuf = e.activeBuffer
@@ -2216,9 +2269,9 @@ suite "Editor - saveFile explicit buffer":
 
     check e.saveFile(bgBuf, some(target), saveAs = true).isOk
     check readFile(target) == "B:bg-original\n"
-    check bgBuf.filePath.get == target
+    check $bgBuf.fullPath.get == target
     # Neither the active buffer nor its file is affected.
-    check e.activeBuffer.filePath.get == fgFile
+    check $e.activeBuffer.fullPath.get == fgFile
     check readFile(fgFile) == "fg-original\n"
     check readFile(bgFile) == "bg-original\n"
     # Post-write effects must target the saved buffer, not the active one.
@@ -2243,7 +2296,7 @@ suite "Editor - save-as onto a path another buffer holds":
 
     check e.saveFile(e.activeBuffer(), some(heldFile)).isErr
     # The buffer keeps its own path and the held file is untouched.
-    check e.activeBuffer.filePath.get == srcFile
+    check $e.activeBuffer.fullPath.get == srcFile
     check readFile(heldFile) == "held\n"
 
   test "Refused even with force, as Vim's E139":
@@ -2265,7 +2318,7 @@ suite "Editor - save-as onto a path another buffer holds":
         e.saveFile(e.activeBuffer(), some(heldFile), force = true, saveAs = saveAs)
       check res.isErr and res.error == HeldByAnotherBufferMsg
       check readFile(heldFile) == "held\n"
-      check e.activeBuffer.filePath.get == srcFile
+      check $e.activeBuffer.fullPath.get == srcFile
 
   test "A plain save to the buffer's own path is unaffected":
     # Guard is save-as, not a duplicate already on the path.
@@ -2303,7 +2356,7 @@ suite "Editor - save through a file alias":
       check readFile(real) == "A:original\n"
       check readFile(link) == "A:original\n"
       # Written through the link the buffer is named by, not renamed to `real`.
-      check e.activeBuffer.filePath.get == link
+      check $e.activeBuffer.fullPath.get == link
       check symlinkExists(link)
     else:
       skip()
@@ -2689,7 +2742,7 @@ suite "Editor - save-as onto a file nothing here has read":
     check saved.isErr
     check readFile(target) == "theirs\n"
     # The buffer keeps its own name rather than half-moving to the target.
-    check e.activeBuffer.filePath == some(source)
+    check e.activeBuffer.fullPathString == source
 
   test "Forced overwrites it":
     let e = createTestEditor()
@@ -2795,7 +2848,7 @@ suite "Editor - opening one file through an alias":
       let before = e.buffers.len
       check e.editFile(link).isOk
       check e.buffers.len == before
-      check e.activeBuffer.filePath == some(path)
+      check e.activeBuffer.fullPathString == path
     else:
       skip()
 
@@ -2906,7 +2959,7 @@ suite "Editor - :w {file} writes a copy, as Vim":
     check res.get.path == dst
     check readFile(dst) == "A:orig\n"
     check readFile(src) == "orig\n"
-    check buf.filePath.get == src
+    check $buf.fullPath.get == src
     check buf.isModified
     # Nothing that follows a save of the buffer runs.
     check not e.state.git.diffEntries.hasKey(buf.id)
@@ -2925,7 +2978,7 @@ suite "Editor - :w {file} writes a copy, as Vim":
 
     check e.saveFile(buf, some(dst)).isOk
     check readFile(dst) == "orig\n"
-    check buf.filePath.get == src
+    check $buf.fullPath.get == src
     check not buf.isModified
 
   test "An existing file needs force":
@@ -2941,7 +2994,7 @@ suite "Editor - :w {file} writes a copy, as Vim":
 
     check e.saveFile(buf, some(dst), force = true).isOk
     check readFile(dst) == "A:orig\n"
-    check buf.filePath.get == src
+    check $buf.fullPath.get == src
     check buf.isModified
 
   test "A copy leaves trailing whitespace in the buffer":
@@ -2960,14 +3013,14 @@ suite "Editor - :w {file} writes a copy, as Vim":
   test "A buffer without a name takes the name":
     let e = createTestEditor()
     let buf = e.activeBuffer
-    check buf.filePath.isNone
+    check buf.fullPath.isNone
     check buf.insertText(BufferPosition(line: 0, column: 0), "new").isOk
 
     let res = e.saveFile(buf, some(dst))
     require res.isOk
     check res.get.kind == wkTakesName
     check readFile(dst) == "new\n"
-    check buf.filePath.get == dst
+    check $buf.fullPath.get == dst
     check not buf.isModified
 
   test "saveAs names a named buffer and leaves its old file":
@@ -2981,7 +3034,7 @@ suite "Editor - :w {file} writes a copy, as Vim":
     check res.get.kind == wkTakesName
     check readFile(dst) == "A:orig\n"
     check readFile(src) == "orig\n"
-    check buf.filePath.get == dst
+    check $buf.fullPath.get == dst
     check not buf.isModified
 
   test "saveAs onto an existing file needs force":
@@ -2992,11 +3045,11 @@ suite "Editor - :w {file} writes a copy, as Vim":
 
     let res = e.saveFile(buf, some(dst), saveAs = true)
     check res.isErr and res.error == TargetExistsErrorMsg
-    check buf.filePath.get == src
+    check $buf.fullPath.get == src
     check readFile(dst) == "other\n"
 
     check e.saveFile(buf, some(dst), force = true, saveAs = true).isOk
-    check buf.filePath.get == dst
+    check $buf.fullPath.get == dst
     check readFile(dst) == "orig\n"
 
   test ":wq quits after writing the buffer's own file mid-transaction":
@@ -3028,7 +3081,7 @@ suite "Editor - :w {file} writes a copy, as Vim":
     require res.isOk
     check res.get.kind == wkOwnFile
     check res.get.path == src
-    check buf.filePath.get == src
+    check $buf.fullPath.get == src
     check readFile(src) == "A:orig\n"
     check not buf.isModified
 
@@ -3066,17 +3119,17 @@ suite "Editor - :w on text no file stands behind":
     require res.isOk
     check res.get.kind == wkCopy
     check readFile(dst) == "listing\n"
-    check view.filePath.isNone
+    check view.fullPath.isNone
 
     removeFile(dst)
     check e.saveFile(view, some(dst), saveAs = true).isErr
     check not fileExists(dst)
-    check view.filePath.isNone
+    check view.fullPath.isNone
 
   test "A utility buffer, whose path is the directory it lists":
     let e = createTestEditor()
     let filerLike = newTextBuffer("a.txt\n")
-    filerLike.filePath = some(getTempDir())
+    filerLike.takeName(getTempDir())
     filerLike.isUtilityBuffer = true
     e.addBuffer(filerLike)
     check e.isListing(filerLike)
@@ -3084,7 +3137,7 @@ suite "Editor - :w on text no file stands behind":
     check e.saveFile(filerLike).isErr
     check e.saveFile(filerLike, some(dst)).isOk
     check readFile(dst) == "a.txt\n"
-    check filerLike.filePath.get == getTempDir()
+    check $filerLike.fullPath.get == expandFilename(getTempDir())
 
   test "Command output":
     let e = createTestEditor()
@@ -3095,7 +3148,7 @@ suite "Editor - :w on text no file stands behind":
     check e.saveFile(output).isErr
     check e.saveFile(output, some(dst)).isOk
     check readFile(dst) == "out\n"
-    check output.filePath.isNone
+    check output.fullPath.isNone
 
   test "A terminal":
     when defined(moe.embedded):
@@ -3112,7 +3165,7 @@ suite "Editor - :w on text no file stands behind":
       let res = e.saveFile(term, some(dst))
       require res.isOk
       check res.get.kind == wkCopy
-      check term.filePath.isNone
+      check term.fullPath.isNone
 
   test "Config takes no file name: its view is empty":
     let e = createTestEditor()
@@ -3141,7 +3194,7 @@ suite "Editor - :w on text no file stands behind":
   test "A directory is refused, the listing's own one too":
     let e = createTestEditor()
     let filerLike = newTextBuffer("a.txt\n")
-    filerLike.filePath = some(getTempDir())
+    filerLike.takeName(getTempDir())
     filerLike.isUtilityBuffer = true
     e.addBuffer(filerLike)
     for force in [false, true]:

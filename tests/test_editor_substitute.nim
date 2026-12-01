@@ -542,7 +542,7 @@ suite "editor_substitute - git refresh":
     defer:
       e.state.git.clearGitCache()
     setBufferContent(e, "foo\nbar")
-    e.activeBuffer.filePath = some(getTempDir() / "moe_preview_git.txt")
+    e.activeBuffer.takeName(getTempDir() / "moe_preview_git.txt")
     e.startSubstitutePreview()
     e.updateSubstitutePreview("foo", "x", "".parseSubstituteFlags, smRegex)
     e.tickGitCache()

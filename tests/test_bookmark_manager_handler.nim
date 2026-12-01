@@ -19,7 +19,7 @@
 
 ## Tests for bookmark_manager_handler.nim
 
-import std/[unittest, options]
+import std/[unittest]
 
 import ../src/moepkg/[bookmark_manager, key_bindings]
 import ../src/moepkg/buffer/core
@@ -29,12 +29,12 @@ proc createTestBookmarkManagerState(): BookmarkManagerState =
   ## Create a BookmarkManagerState with test entries from buffers
   let state = newBookmarkManagerState()
   var buf1 = newTextBuffer("line 0\nline 1\nline 2\nline 3")
-  buf1.filePath = some("/file1.nim")
+  buf1.takeName("/file1.nim")
   buf1.toggleBookmark(1)
   buf1.toggleBookmark(3)
 
   var buf2 = newTextBuffer("alpha\nbeta")
-  buf2.filePath = some("/file2.nim")
+  buf2.takeName("/file2.nim")
   buf2.toggleBookmark(0)
 
   state.updateEntries(@[buf1, buf2])
@@ -485,7 +485,7 @@ suite "bookmark_manager_handler: Edge Cases":
   test "Single entry - Enter returns correct jump":
     let bmState = newBookmarkManagerState()
     var buf = newTextBuffer("only line")
-    buf.filePath = some("single.nim")
+    buf.takeName("single.nim")
     buf.toggleBookmark(0)
     bmState.updateEntries(@[buf])
 

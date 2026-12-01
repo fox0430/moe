@@ -23,7 +23,7 @@ import std/[options, sequtils, strutils, unittest]
 
 import pkg/results
 
-import ../src/moepkg/[buffer, config, editor]
+import ../src/moepkg/[buffer, config, editor, path_key]
 
 proc createTestEditor(): Editor =
   newEditor(newEditorConfig())
@@ -39,7 +39,7 @@ suite "Editor frontend buffers":
     let
       e = createTestEditor()
       second = newTextBuffer()
-    second.filePath = some("/tmp/second.nim")
+    second.takeName("/tmp/second.nim")
     second.readOnly = true
     second.changeSeq = 1
     e.addBuffer(second)
@@ -54,11 +54,35 @@ suite "Editor frontend buffers":
       OpenBufferInfo(
         id: second.id,
         title: "second.nim",
-        filePath: some("/tmp/second.nim"),
+        shownName: some("/tmp/second.nim"),
+        fullPath: some($fullName("/tmp/second.nim").get),
         modified: true,
         readOnly: true,
         active: true,
       )
+
+  test "activeWindowBuffers gives the name shown apart from the full path":
+    let
+      e = createTestEditor()
+      buf = newTextBuffer()
+    buf.takeName(fullName("/real/dir/a.nim").get, "link/a.nim")
+    e.addBuffer(buf)
+    e.addBufferToWindowList(buf)
+
+    check e.activeWindowBuffers()[^1].shownName == some("link/a.nim")
+    check e.activeWindowBuffers()[^1].fullPath == some("/real/dir/a.nim")
+
+  test "The deprecated filePath gives the full path, which :cd leaves":
+    let
+      e = createTestEditor()
+      buf = newTextBuffer()
+    buf.takeName(fullName("/real/dir/a.nim").get, "link/a.nim")
+    e.addBuffer(buf)
+    e.addBufferToWindowList(buf)
+
+    {.push warning[Deprecated]: off.}
+    check e.activeWindowBuffers()[^1].filePath == some("/real/dir/a.nim")
+    {.pop.}
 
   test "activeWindowBuffers uses a display name and ignores stale ids":
     let
@@ -187,7 +211,7 @@ suite "Editor frontend buffers":
     check e.closeBuffer(originalId).isOk
     check e.buffers.len == 1
     check e.activeBuffer.id != originalId
-    check e.activeBuffer.filePath.isNone
+    check e.activeBuffer.fullPath.isNone
 
     let missingResult = e.closeBuffer(originalId)
     check missingResult.isErr

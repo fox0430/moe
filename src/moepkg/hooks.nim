@@ -68,11 +68,17 @@ proc matches*(
   entry.event == event and entry.matchesFile(path, language)
 
 proc hooksFor*(
-    config: HookConfig, event: HookEvent, path: string, language: SourceLanguage
+    config: HookConfig,
+    event: HookEvent,
+    path: string,
+    language: SourceLanguage,
+    shown = "",
 ): seq[HookEntry] =
-  ## Every enabled entry that applies, in config order.
+  ## Every enabled entry that applies to the full name `path` or to `shown`,
+  ## the name as shown, as Vim's autocmd patterns, in config order.
   if not config.enable or path.len == 0:
     return @[]
   for entry in config.entries:
-    if entry.matches(event, path, language):
+    if entry.matches(event, path, language) or
+        (shown.len > 0 and entry.matches(event, shown, language)):
       result.add entry

@@ -132,12 +132,18 @@ proc saveCommandHistory*(
 #
 # Several sessions share one file, so a save merges the entries this session
 # changed into what the file holds now instead of writing a table read at
-# startup. Keys are `pathKey`s.
+# startup. Keys are full names.
 
-const MaxRecordedFiles* = 100
-  ## Files a per-file record file keeps, as Vim's viminfo default `'100`.
+const
+  MaxRecordedFiles* = 100
+    ## Files a per-file record file keeps, as Vim's viminfo default `'100`.
+  FullNamesKey = "fullNames"
+    ## Set in a file whose keys are all full names. An older moe skips it and
+    ## drops it on its next write, so its keys are made full again.
 
-type RecordParser[T] = proc(node: JsonNode): Option[T] {.nimcall, raises: [].}
+type
+  RecordParser[T] = proc(node: JsonNode): Option[T] {.nimcall, raises: [].}
+  RecordEmitter[T] = proc(value: T): JsonNode {.nimcall, raises: [].}
 
 proc cacheFilePath*(name: string): Result[Path, string] =
   ## `name` in moe's cache directory.
@@ -151,36 +157,99 @@ proc cacheFilePath*(name: string): Result[Path, string] =
 
   return Result[Path, string].ok p
 
-proc loadRecords[T](
+proc readRecords[T](
     path: Result[Path, string], parse: RecordParser[T]
-): Result[OrderedTable[string, T], string] {.raises: [].} =
+): Result[tuple[records: OrderedTable[FullName, T], stale: bool], string] {.raises: [].} =
   ## Entries in `path` in file order; empty when there is no file. A file that
   ## cannot be read or is not a JSON object is an error, never an empty table.
+  ## The keys of a file without `FullNamesKey`, written by an older moe, are
+  ## made full, the first record of each kept, and `stale` says so; a relative
+  ## one, which has no full name, is kept as it is. Never
+  ## writes: `migrateRecordFiles` does that once.
   if path.isErr:
     return err(path.error)
   let pathStr = path.get.string
-  var records = initOrderedTable[string, T]()
+  var records = initOrderedTable[FullName, T]()
   if not fileExists(pathStr):
-    return ok(records)
+    return ok((records, false))
   try:
     let node = parseJson(readFile(pathStr))
     if node.kind != JObject:
       return err(fmt"{pathStr}: not a JSON object")
+    let marked = node{FullNamesKey} == %true
     for key, value in node.pairs:
+      if key == FullNamesKey:
+        continue
       let parsed = parse(value)
-      if parsed.isSome:
-        records[pathKey(key)] = parsed.get
+      if parsed.isNone:
+        continue
+      let full =
+        if marked:
+          storedFullName(key)
+        else:
+          fullName(key, "").get(storedFullName(key))
+      if full notin records:
+        records[full] = parsed.get
+    ok((records, not marked))
+  except CatchableError as e:
+    err(fmt"{pathStr}: {e.msg}")
+
+proc writeRecords[T](
+    pathStr: string, records: OrderedTable[FullName, T], emit: RecordEmitter[T]
+): Result[void, string] {.raises: [].} =
+  ## Write `records` to `pathStr` marked, or remove it when there are none.
+  if records.len == 0:
+    try:
+      if fileExists(pathStr):
+        removeFile(pathStr)
+    except CatchableError as e:
+      return err(fmt"Failed to remove {pathStr}: {e.msg}")
+    return ok()
+
+  let dir = pathStr.parentDir
+  try:
+    createDir(dir)
+  except CatchableError as e:
+    return err(fmt"Failed to create dir: {e.msg}: {dir}")
+
+  var obj = %*{FullNamesKey: true}
+  for key, value in records:
+    obj[$key] = emit(value)
+  try:
+    # `copyFileWithPermissions` in the hardlink path is declared to raise
+    # `Exception`; it raises only OS and I/O errors.
+    {.cast(raises: [CatchableError]).}:
+      let w = writeAtomic(pathStr, $obj, wpForce)
+      if w.isErr:
+        return err(fmt"{pathStr}: {w.error}")
   except CatchableError as e:
     return err(fmt"{pathStr}: {e.msg}")
-  ok(records)
+  ok()
+
+proc loadRecords[T](
+    path: Result[Path, string], parse: RecordParser[T]
+): Result[OrderedTable[FullName, T], string] {.raises: [].} =
+  ## As `readRecords`, the records alone.
+  ok((?readRecords(path, parse)).records)
+
+proc migrateRecords[T](
+    path: Result[Path, string], parse: RecordParser[T], emit: RecordEmitter[T]
+): Result[void, string] {.raises: [].} =
+  ## Write a file of an older moe back marked, so its keys are made full once
+  ## and not on every lookup. One whose entries all fail to parse is left as
+  ## it is, since nothing would be gained by removing it.
+  let (records, stale) = ?readRecords(path, parse)
+  if not stale or records.len == 0:
+    return ok()
+  writeRecords(path.get.string, records, emit)
 
 proc updateRecords[T](
     path: Result[Path, string],
-    changes: Table[string, T],
-    used: openArray[string],
-    restored: Table[string, T],
+    changes: Table[FullName, T],
+    used: openArray[FullName],
+    restored: Table[FullName, T],
     parse: RecordParser[T],
-    emit: proc(value: T): JsonNode {.nimcall, raises: [].},
+    emit: RecordEmitter[T],
     drop: proc(value: T): bool {.nimcall, raises: [].},
 ): Result[void, string] {.raises: [].} =
   ## Merge this session's records into the entries in `path`, leaving the rest
@@ -196,11 +265,11 @@ proc updateRecords[T](
   ## no change and no used file was restored.
   if changes.len == 0 and not used.anyIt(it in restored):
     return ok()
-  let current = ?loadRecords(path, parse)
+  let (current, stale) = ?readRecords(path, parse)
   var
-    records = initOrderedTable[string, T]()
-    settled: HashSet[string]
-  template put(key: string, value: T) =
+    records = initOrderedTable[FullName, T]()
+    settled: HashSet[FullName]
+  template put(key: FullName, value: T) =
     let v = value
     settled.incl key
     if not drop(v) and records.len < MaxRecordedFiles:
@@ -219,37 +288,10 @@ proc updateRecords[T](
   for key, value in current:
     if key notin settled:
       put(key, value)
-  if records == current:
+  if records == current and not stale:
     return ok()
 
-  let pathStr = path.get.string
-  if records.len == 0:
-    try:
-      if fileExists(pathStr):
-        removeFile(pathStr)
-    except CatchableError as e:
-      return err(fmt"Failed to remove {pathStr}: {e.msg}")
-    return ok()
-
-  let dir = pathStr.parentDir
-  try:
-    createDir(dir)
-  except CatchableError as e:
-    return err(fmt"Failed to create dir: {e.msg}: {dir}")
-
-  var obj = newJObject()
-  for key, value in records:
-    obj[key] = emit(value)
-  try:
-    # `copyFileWithPermissions` in the hardlink path is declared to raise
-    # `Exception`; it raises only OS and I/O errors.
-    {.cast(raises: [CatchableError]).}:
-      let w = writeAtomic(pathStr, $obj, wpForce)
-      if w.isErr:
-        return err(fmt"{pathStr}: {w.error}")
-  except CatchableError as e:
-    return err(fmt"{pathStr}: {e.msg}")
-  ok()
+  writeRecords(path.get.string, records, emit)
 
 # Cursor Position Persistence
 
@@ -273,15 +315,15 @@ proc emitCursorPosition(pos: CursorPositionEntry): JsonNode =
 proc neverDrop(pos: CursorPositionEntry): bool =
   false
 
-proc loadCursorPositions*(): Result[OrderedTable[string, CursorPositionEntry], string] =
-  ## Cursor positions by `pathKey`, the most recently used file first (Vim's
+proc loadCursorPositions*(): Result[OrderedTable[FullName, CursorPositionEntry], string] =
+  ## Cursor positions by full name, the most recently used file first (Vim's
   ## v:oldfiles); empty when there is no file.
   loadRecords(getCursorPositionsPath(), parseCursorPosition)
 
 proc updateCursorPositions*(
-    changes: Table[string, CursorPositionEntry],
-    used: openArray[string] = [],
-    restored = initTable[string, CursorPositionEntry](),
+    changes: Table[FullName, CursorPositionEntry],
+    used: openArray[FullName] = [],
+    restored = initTable[FullName, CursorPositionEntry](),
 ): Result[void, string] =
   ## Merge `changes` into the cursor positions file. `used` are the files this
   ## session showed, the most recent first, and `restored` the positions they
@@ -321,15 +363,15 @@ proc emitBookmarks(lines: seq[int]): JsonNode =
 proc noBookmarks(lines: seq[int]): bool =
   lines.len == 0
 
-proc loadBookmarks*(): Result[OrderedTable[string, seq[int]], string] =
-  ## Bookmarked lines by `pathKey`, the most recently used file first; empty
+proc loadBookmarks*(): Result[OrderedTable[FullName, seq[int]], string] =
+  ## Bookmarked lines by full name, the most recently used file first; empty
   ## when there is no file.
   loadRecords(getBookmarksPath(), parseBookmarks)
 
 proc updateBookmarks*(
-    changes: Table[string, seq[int]],
-    used: openArray[string] = [],
-    restored = initTable[string, seq[int]](),
+    changes: Table[FullName, seq[int]],
+    used: openArray[FullName] = [],
+    restored = initTable[FullName, seq[int]](),
 ): Result[void, string] =
   ## Merge `changes` into the bookmarks file. An empty list removes the entry,
   ## and the file goes away with its last entry. `used` and `restored` are as
@@ -348,7 +390,7 @@ proc updateBookmarks*(
 
 proc lookup[T](
     records: PersistedRecords[T],
-    key: string,
+    key: FullName,
     path: Result[Path, string],
     parse: RecordParser[T],
 ): Result[Option[T], string] =
@@ -361,25 +403,43 @@ proc lookup[T](
   ok(none(T))
 
 proc lookupCursorPosition*(
-    records: PersistedRecords[CursorPositionEntry], key: string
+    records: PersistedRecords[CursorPositionEntry], key: FullName
 ): Result[Option[CursorPositionEntry], string] =
   records.lookup(key, getCursorPositionsPath(), parseCursorPosition)
 
 proc lookupBookmarks*(
-    records: PersistedRecords[seq[int]], key: string
+    records: PersistedRecords[seq[int]], key: FullName
 ): Result[Option[seq[int]], string] =
   records.lookup(key, getBookmarksPath(), parseBookmarks)
 
-proc markRestored*[T](records: var PersistedRecords[T], key: string, value: T) =
+proc markRestored*[T](records: var PersistedRecords[T], key: FullName, value: T) =
   ## Note that the file at `key` was opened with `value`.
   records.restored[key] = value
 
-proc record*[T](records: var PersistedRecords[T], key: string, value: T) =
+proc record*[T](records: var PersistedRecords[T], key: FullName, value: T) =
   ## Record `value` for the next save unless it is what `key` was opened with.
   ## A file never opened counts as opened with the default value.
   if key in records.changes or records.restored.getOrDefault(key) != value:
     records.changes[key] = value
 
-proc recordChanged*[T](records: var PersistedRecords[T], key: string, value: T) =
+proc recordChanged*[T](records: var PersistedRecords[T], key: FullName, value: T) =
   ## Record `value` for the next save whatever `key` was opened with.
   records.changes[key] = value
+
+proc migrateRecordFiles*(cursorPositions, bookmarks: bool): Result[void, string] =
+  ## Write the cursor position and bookmark files of an older moe back with
+  ## full names, each only when it is kept. Called once at startup, so a
+  ## lookup never writes.
+  var errors: seq[string]
+  if cursorPositions:
+    let r =
+      migrateRecords(getCursorPositionsPath(), parseCursorPosition, emitCursorPosition)
+    if r.isErr:
+      errors.add r.error
+  if bookmarks:
+    let r = migrateRecords(getBookmarksPath(), parseBookmarks, emitBookmarks)
+    if r.isErr:
+      errors.add r.error
+  if errors.len > 0:
+    return err(errors.join("; "))
+  ok()

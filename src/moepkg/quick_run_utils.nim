@@ -335,13 +335,17 @@ proc removeQuickRunWorkDir*(workDir: string) =
     discard
 
 proc quickRunEntryFor*(
-    entries: openArray[QuickRunEntry], path: string, language: SourceLanguage
+    entries: openArray[QuickRunEntry],
+    path: string,
+    language: SourceLanguage,
+    shown = "",
 ): Option[QuickRunEntry] =
-  ## The first entry that applies to the file at absolute `path`, in config
-  ## order. A buffer with no file name has an empty `path`, which no `filter`
-  ## matches.
+  ## The first entry that applies to the file at absolute `path` or to
+  ## `shown`, the name as shown, as hooks match, in config order. A buffer
+  ## with no file name has an empty `path`, which no `filter` matches.
   for entry in entries:
-    if entry.matchesFile(path, language):
+    if entry.matchesFile(path, language) or
+        (shown.len > 0 and entry.matchesFile(shown, language)):
       return some(entry)
   none(QuickRunEntry)
 
@@ -383,14 +387,16 @@ proc prepareQuickRun*(
     )
 
   let
-    onDisk = buffer.filePath.isSome and fileExists(buffer.filePath.get)
+    onDisk = buffer.fullPath.isSome and fileExists(buffer.fullPathString)
     # A named buffer is saved to make its file, as `:w` would; only an unnamed
     # one, or a new one QuickRun is not to save, runs from a copy.
     useTempFile =
-      buffer.filePath.isNone or
+      buffer.fullPath.isNone or
       (not onDisk and not settings.quickRun.saveBufferWhenQuickRun)
-    absPath = pathKey(buffer.filePath.get(""))
-    entry = settings.quickRun.entries.quickRunEntryFor(absPath, buffer.language)
+    absPath = buffer.fullPathString
+    entry = settings.quickRun.entries.quickRunEntryFor(
+      absPath, buffer.language, buffer.bufferName.get("")
+    )
 
   var tempName = ""
   if useTempFile:
@@ -418,7 +424,7 @@ proc prepareQuickRun*(
     if useTempFile:
       workDir / tempName
     else:
-      buffer.filePath.get
+      $buffer.fullPath.get
 
   let command =
     if entry.isSome:

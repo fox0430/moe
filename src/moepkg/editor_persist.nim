@@ -27,6 +27,7 @@ import
   types/editor_types,
   path_key,
   persist,
+  backup,
   logger,
   editor_notify,
   editor_window_tab,
@@ -46,7 +47,7 @@ proc reportUnreadable[T](
     "Cannot read " & what & ", not saved until fixed or removed: " & error, nlError
   )
 
-proc savedCursorPosition*(e: Editor, key: string): Option[CursorPositionEntry] =
+proc savedCursorPosition*(e: Editor, key: FullName): Option[CursorPositionEntry] =
   ## The cursor position recorded for the file at `key`.
   let saved = e.persistedCursorPositions.lookupCursorPosition(key)
   if saved.isErr:
@@ -61,7 +62,7 @@ proc keepsCursorPosition*(language: SourceLanguage): bool =
 proc cursorEntry(e: Editor, buffer: TextBuffer): Option[CursorPositionEntry] =
   ## Where the cursor stands in `buffer`, if persist.cursorPosition is enabled
   ## and a window has shown it.
-  if not e.config.persist.cursorPosition or buffer.filePath.isNone or
+  if not e.config.persist.cursorPosition or buffer.fullPath.isNone or
       not buffer.language.keepsCursorPosition:
     return
   let position = e.lastCursorIn(buffer)
@@ -73,15 +74,15 @@ proc saveBufferCursorPosition*(e: Editor, buffer: TextBuffer) =
   ## Record where the cursor stands in `buffer` for the next save.
   let entry = e.cursorEntry(buffer)
   if entry.isSome:
-    e.persistedCursorPositions.record(pathKey(buffer.filePath.get), entry.get)
+    e.persistedCursorPositions.record(buffer.fullPath.get, entry.get)
 
 proc restoreCursorPosition*(e: Editor, buffer: TextBuffer) =
   ## Leave the position recorded for a freshly read `buffer` to the first window
   ## that shows it.
-  if not e.config.persist.cursorPosition or buffer.filePath.isNone or
+  if not e.config.persist.cursorPosition or buffer.fullPath.isNone or
       not buffer.language.keepsCursorPosition:
     return
-  let key = pathKey(buffer.filePath.get)
+  let key = buffer.fullPath.get
   let saved = e.savedCursorPosition(key)
   var position = BufferPosition(line: 0, column: 0)
   if saved.isSome:
@@ -99,9 +100,9 @@ proc restoreCursorPosition*(e: Editor, buffer: TextBuffer) =
 proc restoreBookmarks*(e: Editor, buffer: TextBuffer) =
   ## Give a freshly read `buffer` the bookmarks recorded for its file, minus
   ## lines past its end.
-  if not e.config.persist.bookmarks or buffer.filePath.isNone:
+  if not e.config.persist.bookmarks or buffer.fullPath.isNone:
     return
-  let key = pathKey(buffer.filePath.get)
+  let key = buffer.fullPath.get
   let saved = e.persistedBookmarks.lookupBookmarks(key)
   if saved.isErr:
     e.reportUnreadable(e.persistedBookmarks, "bookmarks", saved.error)
@@ -113,37 +114,49 @@ proc rememberBookmarks*(e: Editor, buffer: TextBuffer) =
   ## Record `buffer`'s bookmarks for the next save if they differ from what its
   ## file was opened with, so an untouched file never overwrites another
   ## session's newer entry. An empty list removes the entry.
-  if not e.config.persist.bookmarks or buffer.filePath.isNone:
+  if not e.config.persist.bookmarks or buffer.fullPath.isNone:
     return
-  e.persistedBookmarks.record(pathKey(buffer.filePath.get), buffer.bookmarks)
+  e.persistedBookmarks.record(buffer.fullPath.get, buffer.bookmarks)
 
 proc noteRenamed*(e: Editor, buffer: TextBuffer) =
   ## `buffer` took a new name. Its records are changes for that file whatever
   ## they are, since the file now holds its text.
-  if buffer.filePath.isNone:
+  if buffer.fullPath.isNone:
     return
-  let key = pathKey(buffer.filePath.get)
+  let key = buffer.fullPath.get
   let entry = e.cursorEntry(buffer)
   if entry.isSome:
     e.persistedCursorPositions.recordChanged(key, entry.get)
   if e.config.persist.bookmarks:
     e.persistedBookmarks.recordChanged(key, buffer.bookmarks)
 
-proc lastUsedFiles*(e: Editor): seq[string] =
-  ## `pathKey`s of the files windows started showing this session, the most
+proc lastUsedFiles*(e: Editor): seq[FullName] =
+  ## Full names of the files windows started showing this session, the most
   ## recent first: each buffer under the name it has now, and a deleted one
   ## under the name it had.
   var stamps = e.bufferUse.closed
   for buffer in e.buffers:
     let used = e.bufferUse.shown.getOrDefault(buffer.id)
-    if used > 0 and buffer.filePath.isSome:
-      let key = pathKey(buffer.filePath.get)
+    if used > 0 and buffer.fullPath.isSome:
+      let key = buffer.fullPath.get
       stamps[key] = max(stamps.getOrDefault(key), used)
-  var order: seq[(int, string)]
+  var order: seq[(int, FullName)]
   for key, used in stamps:
     order.add (used, key)
   order.sort(Descending)
   order.mapIt(it[1])
+
+proc migratePersistedRecords*(e: Editor) =
+  ## Give record files and backup directories an older moe wrote full names,
+  ## once per start, so no lookup has to. A failure only costs each lookup the
+  ## resolving.
+  let r =
+    migrateRecordFiles(e.config.persist.cursorPosition, e.config.persist.bookmarks)
+  if r.isErr:
+    logError("persist", r.error)
+  let b = migrateBackupInfo(getBaseBackupDir(e.config.autoBackup))
+  if b.isErr:
+    logError("backup", b.error)
 
 proc restoreLastSearch*(e: Editor) =
   ## Bring back the last search the previous session left, as Vim's viminfo

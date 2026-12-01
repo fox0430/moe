@@ -29,7 +29,7 @@ proc bufferAt(path: string): TextBuffer =
   ## A buffer whose file path is outside any repository, so scheduling fails
   ## immediately and no subprocess is spawned.
   result = newTextBuffer("line")
-  result.filePath = some(path)
+  result.takeName(path)
 
 const NoRepoDir = "moe_git_cache_absent"
 

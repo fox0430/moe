@@ -224,7 +224,7 @@ ignoring case and `_`. `${filetype}` expands to `Name`.
 | mode | bool | true | Display the current mode |
 | filename | bool | true | Display the filename |
 | changedMark | bool | true | Display the buffer changed mark |
-| directory | bool | true | Display the directory of the path |
+| directory | bool | true | Display the file path as Vim's %f: as opened, but relative to the current directory when the file is under it for a full path given at startup and for every name after a `:cd`; false shows the filename only |
 | gitChangedLines | bool | true | Display number of changed lines |
 | gitBranchName | bool | true | Display the current git branch name |
 | showGitInactive | bool | false | Display the git branch name on the status line in inactive windows |
@@ -279,7 +279,7 @@ ignoring case and `_`. `${filetype}` expands to `Name`.
 | backupDir | string (optional) | "~/.cache/moe/backups" | Directory to save backup files |
 | idleTime | integer | 10 | Start backup when there is no operation times (seconds) |
 | interval | integer | 5 | Backup interval (minutes) |
-| dirToExclude | string array | ["/etc"] | Exclude dirs for where you don't want to produce automatic backups |
+| dirToExclude | string array | ["/etc"] | Exclude dirs for where you don't want to produce automatic backups. A file is excluded when its path with directory symlinks followed lies under one. An entry through a symlinked directory also excludes where it leads. A leading ~ is the home directory; a relative entry excludes nothing |
 <!-- AUTO-GEN:end AutoBackup -->
 
 
@@ -1860,8 +1860,13 @@ Notes:
   opened with. Any spelling the editor accepts elsewhere works: the display
   name (`Nim`, `JavaScriptReact`, `C++`), its abbreviations (`tsx`, `py`), or
   the lowercase `${filetype}` token. A file of no known type cannot be picked
-  this way; use `filter`. `filter` is an unanchored regex matched against the
-  absolute file path; use `^` and `$` to anchor it.
+  this way; use `filter`. `filter` is an unanchored regex matched against two
+  names of the file, as Vim's autocmd patterns: the absolute path with
+  directory symlinks followed, and the name shown, as opened and so relative
+  when opened so. An entry applies when either matches. A full path given at
+  startup and every name after a `:cd` are shortened from the first, so a
+  filter on a path through a symlinked directory matches only a file opened by
+  an absolute path through it. Use `^` and `$` to anchor it.
   A path that is not valid UTF-8 is matched as it would be displayed: each
   undecodable byte is one U+FFFD, so a filter over the rest of the path still
   applies.

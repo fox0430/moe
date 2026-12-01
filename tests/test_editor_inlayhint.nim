@@ -89,7 +89,7 @@ suite "Inlay Hint Cache invalidation":
 suite "Inlay Hint Response processing":
   test "processInlayHintResponse groups hints by line and stamps viewport":
     let e = createTestEditor()
-    e.activeBuffer().filePath = some("/test/file.nim")
+    e.activeBuffer().takeName("/test/file.nim")
     discard e.activeBuffer().insertText(BufferPosition(line: 0, column: 0), "let x = 1")
 
     e.processInlayHintResponse(
@@ -105,7 +105,7 @@ suite "Inlay Hint Response processing":
 
   test "processInlayHintResponse sorts hints on a line by column":
     let e = createTestEditor()
-    e.activeBuffer().filePath = some("/test/file.nim")
+    e.activeBuffer().takeName("/test/file.nim")
     discard e.activeBuffer().insertText(BufferPosition(line: 0, column: 0), "f(a, b)")
 
     # The server returns them out of column order; end-of-line rendering
@@ -121,7 +121,7 @@ suite "Inlay Hint Response processing":
 
   test "processInlayHintResponse converts UTF-16 character to rune column":
     let e = createTestEditor()
-    e.activeBuffer().filePath = some("/test/file.nim")
+    e.activeBuffer().takeName("/test/file.nim")
     # "𐐷" (U+10437) is one rune but two UTF-16 code units.
     discard e.activeBuffer().insertText(BufferPosition(line: 0, column: 0), "𐐷x")
 
@@ -134,7 +134,7 @@ suite "Inlay Hint Response processing":
 
   test "processInlayHintResponse drops hints on out-of-range lines":
     let e = createTestEditor()
-    e.activeBuffer().filePath = some("/test/file.nim")
+    e.activeBuffer().takeName("/test/file.nim")
     discard e.activeBuffer().insertText(BufferPosition(line: 0, column: 0), "x")
 
     e.processInlayHintResponse(@[inlayHint(99, 0, ": int", 1)])
@@ -143,7 +143,7 @@ suite "Inlay Hint Response processing":
 
   test "processInlayHintResponse skips hints with empty labels":
     let e = createTestEditor()
-    e.activeBuffer().filePath = some("/test/file.nim")
+    e.activeBuffer().takeName("/test/file.nim")
     discard e.activeBuffer().insertText(BufferPosition(line: 0, column: 0), "x")
 
     e.processInlayHintResponse(@[inlayHint(0, 0, "")])
@@ -154,7 +154,7 @@ suite "Inlay Hint Response processing":
     let e = createTestEditor()
     e.lsp.enabled = true
     e.config.lsp.inlayHint.enable = true
-    e.activeBuffer().filePath = some("/test/file.nim")
+    e.activeBuffer().takeName("/test/file.nim")
     discard e.activeBuffer().insertText(BufferPosition(line: 0, column: 0), "let x = 1")
     e.lsp.service.capabilities["nim"] =
       ServerCapabilities(inlayHintProvider: some(newJBool(true)))
@@ -170,7 +170,7 @@ suite "Inlay Hint Response processing":
       feature: lrfInlayHint,
       bufferId: buf.id,
       contentVersion: buf.contentVersion,
-      path: buf.filePath.get(""),
+      path: buf.fullPathString,
     )
 
     e.updateInlayHintCache()
@@ -185,7 +185,7 @@ suite "Inlay Hint Response processing":
     let e = createTestEditor()
     e.lsp.enabled = true
     e.config.lsp.inlayHint.enable = true
-    e.activeBuffer().filePath = some("/test/file.nim")
+    e.activeBuffer().takeName("/test/file.nim")
     discard e.activeBuffer().insertText(BufferPosition(line: 0, column: 0), "let x = 1")
     e.lsp.service.capabilities["nim"] =
       ServerCapabilities(inlayHintProvider: some(newJBool(true)))
@@ -216,7 +216,7 @@ suite "Virtual text provider gating":
     let e = createTestEditor()
     e.lsp.enabled = true
     e.config.lsp.inlayHint.enable = true
-    e.activeBuffer().filePath = some("/test/current.nim")
+    e.activeBuffer().takeName("/test/current.nim")
     e.state.lspCache.inlayHintCache.isValid = true
     e.state.lspCache.inlayHintCache.filePath = "/test/previous.nim"
 
@@ -226,7 +226,7 @@ suite "Virtual text provider gating":
     let e = createTestEditor()
     e.lsp.enabled = true
     e.config.lsp.inlayHint.enable = true
-    e.activeBuffer().filePath = some("/test/current.nim")
+    e.activeBuffer().takeName("/test/current.nim")
     e.state.lspCache.inlayHintCache.isValid = true
     e.state.lspCache.inlayHintCache.filePath = "/test/current.nim"
     e.state.lspCache.inlayHintCache.bufferId = e.activeBuffer.id
@@ -237,7 +237,7 @@ suite "Virtual text provider gating":
     let e = createTestEditor()
     e.lsp.enabled = false
     e.config.lsp.inlayHint.enable = true
-    e.activeBuffer().filePath = some("/test/current.nim")
+    e.activeBuffer().takeName("/test/current.nim")
     e.state.lspCache.inlayHintCache.isValid = true
     e.state.lspCache.inlayHintCache.filePath = "/test/current.nim"
     e.state.lspCache.inlayHintCache.bufferId = e.activeBuffer.id
@@ -248,7 +248,7 @@ suite "Virtual text provider gating":
     let e = createTestEditor()
     e.lsp.enabled = true
     e.config.lsp.inlayHint.enable = true
-    e.activeBuffer().filePath = some("/test/current.nim")
+    e.activeBuffer().takeName("/test/current.nim")
     e.state.lspCache.inlayHintCache.isValid = false
     e.state.lspCache.inlayHintCache.filePath = "/test/current.nim"
 

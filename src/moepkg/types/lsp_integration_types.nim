@@ -43,7 +43,6 @@ type
     ## Why a change was not handed over; the dedup key for the degrade log.
     sbNoServer ## No server process is there to receive it.
     sbTransport ## The notification could not be handed to the server.
-    sbEnvironment ## The working directory the path resolves against is gone.
     sbInternal ## A bug on the sync path, not an outage.
 
   SyncVerdictKind* = enum
@@ -199,7 +198,6 @@ proc reason*(verdict: SyncVerdict): string =
       case verdict.blocker
       of sbNoServer: "no running language server for this file"
       of sbTransport: "the edit could not be sent to the language server"
-      of sbEnvironment: "the working directory this file resolves against is gone"
       of sbInternal: "internal error on the document sync path"
     if verdict.detail.len == 0:
       base

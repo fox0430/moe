@@ -585,9 +585,9 @@ proc registerText(
   let name = key.char[0]
   case name
   of '%':
-    if b.filePath.isNone:
+    if b.fullPath.isNone:
       return err("E32: No file name")
-    ok(@[b.filePath.get])
+    ok(@[b.bufferName.get])
   of '/':
     if state.input.search.last.pattern.len == 0:
       return err("E35: No previous regular expression")

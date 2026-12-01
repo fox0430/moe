@@ -33,6 +33,9 @@ import cow_seq, seq_delta, span_edit, indent_fold
 
 export cow_seq, seq_delta, span_edit, indent_fold
 export fold_join, fold_method
+export
+  path_key.FullName, path_key.`$`, path_key.`==`, path_key.`<`, path_key.hash,
+  path_key.len
 
 export
   CharacterEncoding, encodingToString, detectCharacterEncoding, BufferPosition,
@@ -554,7 +557,12 @@ type
 
   TextBuffer* = ref object
     id*: BufferId # Unique buffer identifier
-    filePath*: Option[string]
+    ffname: Option[FullName]
+      ## The full name (Vim's b_ffname): see `fullName`. Read by `fullPath`,
+      ## set only by `takeName`.
+    sfname: string
+      ## The name shown (Vim's b_sfname): as given until `shortenName`.
+      ## Read by `bufferName`; empty shows the full name.
     displayName*: Option[string]
       # Overrides the tab label when set (used for Terminal buffers, etc.).
       # Skips the `[+]` modified mark.
@@ -564,7 +572,7 @@ type
     readOnly*: bool
     isUtilityBuffer*: bool
       # Rendered listings (filer, file tree, recent files): no decorations, and
-      # never read or written as the file at `filePath`.
+      # never read or written as the file at `fullPath`.
     lineEnding*: LineEnding
     encoding*: CharacterEncoding
     hasBom*: bool # BOM stripped on load, re-emitted on save (UTF-8/16/32)
@@ -1372,21 +1380,68 @@ proc markSaved*(b: TextBuffer) {.inline.} =
     b.modifiedLines[i] = lmkUnmodified
 
 proc displayLabel*(
-    displayName, filePath: Option[string], baseNameOnly = false
+    displayName, fileName: Option[string], baseNameOnly = false
 ): string =
-  ## Display-label priority: displayName > filePath > "No Name". Raw; the
+  ## Display-label priority: displayName > fileName > "No Name". Raw; the
   ## display boundary sanitizes. `baseNameOnly` keeps only the last path
   ## component. The one definition every label surface goes through.
   if displayName.isSome:
     displayName.get
-  elif filePath.isSome:
-    if baseNameOnly: filePath.get.extractFilename else: filePath.get
+  elif fileName.isSome:
+    if baseNameOnly: fileName.get.extractFilename else: fileName.get
   else:
     "No Name"
 
+proc fullPath*(b: TextBuffer): Option[FullName] {.inline.} =
+  ## The full name, as Vim's b_ffname: what says which file `b` is. Never for
+  ## display; that is `bufferName`.
+  b.ffname
+
+proc fullPathString*(b: TextBuffer): string =
+  ## The full name as a path to hand the OS or compare as text; "" without
+  ## a file. Not a key: that is `fullPath`.
+  if b.ffname.isSome:
+    $b.ffname.get
+  else:
+    ""
+
+proc bufferName*(b: TextBuffer): Option[string] =
+  ## The file name shown, as Vim's `bufname()`; none without a file.
+  if b.ffname.isNone:
+    none(string)
+  elif b.sfname.len > 0:
+    some(b.sfname)
+  else:
+    some($b.ffname.get)
+
+proc takeName*(b: TextBuffer, full: FullName, given: string) =
+  ## Name `b` the file `full`, shown as `given`. The same file keeps its name.
+  if b.ffname != some(full):
+    b.ffname = some(full)
+    b.sfname = given
+
+proc dropName*(b: TextBuffer) =
+  b.ffname = none(FullName)
+  b.sfname = ""
+
+proc takeName*(b: TextBuffer, path: string) =
+  ## Name `b` the file at `path`, shown as given. A `path` with no full name,
+  ## empty or relative with the current directory gone, drops it.
+  let full = fullName(path)
+  if full.isNone:
+    b.dropName()
+  else:
+    b.takeName(full.get, path)
+
+proc shortenName*(b: TextBuffer, dir: string, force = true) =
+  ## As Vim's shorten_fnames for one buffer: the name shown relative to `dir`
+  ## when under it, else full. Without `force` only a name shown full changes.
+  if b.ffname.isSome and (force or b.sfname.len == 0 or b.sfname.isAbsolute):
+    b.sfname = shortenedName($b.ffname.get, dir)
+
 proc canonicalLabel*(b: TextBuffer, baseNameOnly = false): string {.inline.} =
   ## Full display label for `b`. See `displayLabel` for the priority.
-  displayLabel(b.displayName, b.filePath, baseNameOnly)
+  displayLabel(b.displayName, b.bufferName, baseNameOnly)
 
 type BufferMatchAttempt* = enum
   ## How `:b` compares an argument with a buffer's names, strictest first. Each
@@ -1400,14 +1455,14 @@ type BufferMatchAttempt* = enum
 
 proc fileMatchNames*(b: TextBuffer, cwd: string): seq[string] =
   ## The file names `:b` matches: the path relative to `cwd` when it lies under
-  ## it (Vim's short name) or else the filename, the path as stored, and the
-  ## full path. Session names are `matchAliases`; the display label is never a
+  ## it (Vim's short name) or else the filename, the name shown, and the full
+  ## path. Session names are `matchAliases`; the display label is never a
   ## key, so relabelling cannot change what `:b` takes.
-  if b.filePath.isNone:
+  if b.ffname.isNone:
     return @[]
   let
-    stored = b.filePath.get
-    full = pathKey(stored)
+    stored = b.bufferName.get
+    full = $b.ffname.get
     base =
       if cwd.len == 0 or cwd.endsWith(DirSep):
         cwd
@@ -1512,7 +1567,7 @@ proc newBufferStorage*(backend: BufferBackend, content: sink string): BufferStor
 
 proc newTextBuffer*(
     content: sink string = "",
-    filePath: Option[string] = none(string),
+    path: Option[string] = none(string),
     backend: BufferBackend = chooseBackend(),
     detached = false,
 ): TextBuffer =
@@ -1522,7 +1577,8 @@ proc newTextBuffer*(
 
   let lineCount = result.len
   result.id = genBufferId(detached)
-  result.filePath = filePath
+  if path.isSome:
+    result.takeName(path.get)
   result.lineEnding = LF
   result.encoding = utf8
   result.endOfLine = true # Default to POSIX text file standard

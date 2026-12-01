@@ -23,9 +23,9 @@
 ## (notably `types` and its importers) do not transitively pull in `backup` /
 ## `picker/nav` via the full `backup_manager` module.
 
-import std/times
+import std/[options, times]
 
-import list_viewer_types
+import list_viewer_types, ../path_key
 
 export list_viewer_types
 
@@ -39,5 +39,6 @@ type
     ## State for the backup manager UI.
     ## items (backup entries)/selectedIndex/waitingForG are inherited.
     sourceFilePath*: string # Path of the source file being backed up
+    source*: Option[FullName] ## Which file that is: the backup lookup key.
     backupDir*: string # Directory containing backup files
     baseBackupDir*: string # Base backup directory from config

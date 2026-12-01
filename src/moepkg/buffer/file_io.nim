@@ -430,6 +430,16 @@ proc filesHoldSame*(a, b: string): bool {.raises: [].} =
   except CatchableError:
     false
 
+proc fullNameOf*(path: string): Result[FullName, string] =
+  ## `fullName` of `path`, or why there is none.
+  let full = fullName(path)
+  if path.len == 0:
+    err("E32: No file name")
+  elif full.isNone:
+    err("Can't find the full path of \"" & path & "\": the current directory is gone")
+  else:
+    ok(full.get)
+
 proc loadFile*(b: TextBuffer, path: string): Result[(), string] =
   var content: string
 
@@ -470,6 +480,7 @@ proc loadFileWithDecoded*(
   ## buffer. `stamp` is identity from before the read; omitted means stamp
   ## against the file as it is now.
   let effFileSize = if fileSize >= 0: fileSize else: raw.size.int64
+  let full = ?fullNameOf(path)
 
   if decoded.decodeFailed:
     logWarn(
@@ -479,7 +490,7 @@ proc loadFileWithDecoded*(
         decoded.decodeError & "; keeping raw bytes",
     )
 
-  if b.filePath != some(path):
+  if b.fullPath != some(full):
     b.clearNotices()
   b.adoptFileShape(decoded.shape)
   b.noteDecodedContent(decoded)
@@ -489,7 +500,7 @@ proc loadFileWithDecoded*(
   b.advanceContentVersion()
   b.remakeAllIndentFolds()
 
-  b.filePath = some(path)
+  b.takeName(full, path)
 
   if stamp.isSome:
     b.applyFileStamp(stamp.get)
@@ -650,31 +661,42 @@ proc getFilterInput*(buffer: TextBuffer): string =
 
 proc fileHoldsBuffer*(b: TextBuffer): bool =
   ## Whether `b`'s file is exactly what saving `b` would write.
-  if b.filePath.isNone:
+  if b.fullPath.isNone:
     return false
   try:
-    fileHolds(b.filePath.get, b.getFileContent())
+    fileHolds($b.fullPath.get, b.getFileContent())
   except CatchableError:
     false
 
-proc bufferHoldsFile*(buf: TextBuffer, path: string): bool =
-  ## Whether `buf` holds the file at `path` (spelling or entity).
-  ## This is the "same file?" predicate: overwrite, holder lookup, save-as.
-  if buf.isNil or buf.filePath.isNone or path.len == 0:
+proc holdsFile(buf: TextBuffer, path: string, full: Option[FullName]): bool =
+  if buf.isNil or buf.fullPath.isNone or path.len == 0:
     return false
-  let held = buf.filePath.get
-  samePath(held, path) or sameFileEntity(held, path)
+  let held = buf.fullPath.get
+  full == some(held) or sameFileEntity($held, path)
+
+proc bufferHoldsFile*(buf: TextBuffer, path: string): bool =
+  ## Whether `buf` holds the file at `path` (full name or entity).
+  ## This is the "same file?" predicate: overwrite, holder lookup, save-as.
+  buf.holdsFile(path, fullName(path))
+
+iterator buffersHoldingFile*(buffers: openArray[TextBuffer], path: string): TextBuffer =
+  ## Every buffer holding the file at `path`.
+  let full = fullName(path)
+  for buf in buffers:
+    if buf.holdsFile(path, full):
+      yield buf
 
 proc indexOfBufferHoldingPath*(
     buffers: openArray[TextBuffer], path: string, excluding: TextBuffer = nil
 ): int =
   ## Index of the buffer holding the file at `path`, or -1. Skips utility and directory buffers.
+  let full = fullName(path)
   for i, buf in buffers:
-    if buf.isNil or buf.isUtilityBuffer or buf.filePath.isNone:
+    if buf.isNil or buf.isUtilityBuffer or buf.fullPath.isNone:
       continue
     if not excluding.isNil and buf.id == excluding.id:
       continue
-    if buf.bufferHoldsFile(path):
+    if buf.holdsFile(path, full):
       return i
   -1
 
@@ -692,21 +714,22 @@ proc editedBufferHoldingPath*(
     buffers: openArray[TextBuffer], path: string, excluding: TextBuffer = nil
 ): Option[TextBuffer] =
   ## Buffer holding `path` with unsaved edits, if any. Clean duplicates don't block writes.
+  let full = fullName(path)
   for buf in buffers:
-    if buf.isNil or buf.isUtilityBuffer or buf.filePath.isNone:
+    if buf.isNil or buf.isUtilityBuffer or buf.fullPath.isNone:
       continue
     if not excluding.isNil and buf.id == excluding.id:
       continue
-    if buf.isModified and buf.bufferHoldsFile(path):
+    if buf.isModified and buf.holdsFile(path, full):
       return some(buf)
   none(TextBuffer)
 
 proc diskChangeSince*(b: TextBuffer): DiskChange =
   ## Compare the file at `b`'s path now against its baseline.
-  if b.filePath.isNone:
+  if b.fullPath.isNone:
     return diskUnknown
 
-  let now = captureFileStamp(b.filePath.get)
+  let now = captureFileStamp($b.fullPath.get)
   case b.fileBaseline.observed
   of fileNeverObserved:
     diskUnknown
@@ -822,15 +845,16 @@ proc writeCopy*(
 proc saveFile*(
     buffer: TextBuffer, path: string, checkExternalMod: bool = false
 ): Result[(), string] =
+  let full = ?fullNameOf(path)
   let written = buffer.putBufferOnFile(path, checkExternalMod)
   if written.isErr:
     return Result[(), string].err written.error
 
   buffer.markSaved()
-  if buffer.filePath.isNone or not samePath(buffer.filePath.get, path):
+  if buffer.fullPath != some(full):
     # The check ran on the former path; the LSP layer drops its own report.
     buffer.clearDiagnostics({dsrcSyntaxCheck})
-  buffer.filePath = some(path)
+  buffer.takeName(full, path)
 
   buffer.noteFileStamp(path)
   # The bytes on disk are exactly the ones just written.
@@ -844,10 +868,10 @@ proc reloadFile*(b: TextBuffer): Result[(), string] =
   ## (`:e!`): the contents are replaced wholesale and undo history is dropped.
   ## A change detected on disk goes through `reloadFileIfContentChanged`, which
   ## lands as an undoable edit when it can.
-  if b.filePath.isNone:
+  if b.fullPath.isNone:
     return err("Buffer has no file path")
 
-  let path = b.filePath.get
+  let path = $b.fullPath.get
   b.loadFile(path)
 
 proc undoBytesAtMost(b: TextBuffer, cap: int): int =
@@ -865,10 +889,10 @@ proc reloadFileIfContentChanged*(b: TextBuffer): Result[bool, string] =
   ## The reload lands as a single undoable edit while it fits the undo limits;
   ## past them the contents are replaced and undo history is dropped, as in
   ## `reloadFile`.
-  if b.filePath.isNone:
+  if b.fullPath.isNone:
     return err("Buffer has no file path")
 
-  let path = b.filePath.get
+  let path = $b.fullPath.get
   if not fileExists(path):
     return err("File does not exist: " & path)
 

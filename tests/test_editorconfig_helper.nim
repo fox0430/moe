@@ -194,7 +194,7 @@ suite "EditorConfig Support":
     var conf = newEditorConfig()
     conf.editorConfig.enable = false
     let buf = newTextBuffer()
-    buf.filePath = some("/tmp/test.nim")
+    buf.takeName("/tmp/test.nim")
     applyEditorConfigToBuffer(buf, conf)
     check buf.editorConfig.isNone
 
@@ -419,7 +419,7 @@ trim_trailing_whitespace = true
 
     let conf = newEditorConfig()
     let buf = newTextBuffer()
-    buf.filePath = some(testFile)
+    buf.takeName(testFile)
     applyEditorConfigToBuffer(buf, conf)
 
     check buf.editorConfig.isSome
@@ -451,7 +451,7 @@ indent_size = 2
 
     let conf = newEditorConfig()
     let buf = newTextBuffer()
-    buf.filePath = some(testFile)
+    buf.takeName(testFile)
     applyEditorConfigToBuffer(buf, conf)
 
     # No properties matched for .txt, so editorConfig should remain none
@@ -477,7 +477,7 @@ indent_style = space
 
     let conf = newEditorConfig()
     let buf = newTextBuffer()
-    buf.filePath = some(testFile)
+    buf.takeName(testFile)
     # Simulate an override left over from a prior .editorconfig state.
     buf.editorConfig = some(BufferEditorConfig(expandTab: some(true), tabStop: some(2)))
 
@@ -660,7 +660,7 @@ suite "applyEditorConfig - what the buffer owes the user":
     var props = initTable[string, string]()
     props["tab_width"] = "99"
     let buf = newTextBuffer()
-    buf.filePath = some(getTempDir() / "moe-ec-notice.txt")
+    buf.takeName(getTempDir() / "moe-ec-notice.txt")
 
     applyEditorConfig(buf, props)
     check buf.pendingNotices.len == 1
@@ -676,7 +676,7 @@ suite "applyEditorConfig - what the buffer owes the user":
     var bad = initTable[string, string]()
     bad["tab_width"] = "99"
     let buf = newTextBuffer()
-    buf.filePath = some(getTempDir() / "moe-ec-notice-again.txt")
+    buf.takeName(getTempDir() / "moe-ec-notice-again.txt")
 
     applyEditorConfig(buf, bad)
     discard buf.takeNotices()
@@ -695,7 +695,7 @@ suite "applyEditorConfig - what the buffer owes the user":
     var props = initTable[string, string]()
     props["tab_width"] = "99"
     let buf = newTextBuffer()
-    buf.filePath = some(getTempDir() / "moe-ec-notice-unshown.txt")
+    buf.takeName(getTempDir() / "moe-ec-notice-unshown.txt")
 
     applyEditorConfig(buf, props)
     applyEditorConfig(buf, props)
@@ -708,7 +708,7 @@ suite "applyEditorConfig - what the buffer owes the user":
     var props = initTable[string, string]()
     props["tab_width"] = "99"
     let buf = newTextBuffer()
-    buf.filePath = some(getTempDir() / "moe-ec-notice-reset.txt")
+    buf.takeName(getTempDir() / "moe-ec-notice-reset.txt")
 
     applyEditorConfig(buf, props)
     buf.settingIssues = @[]

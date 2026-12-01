@@ -231,7 +231,7 @@ suite "editor_reload - reloadCurrentFile":
     # Back to the window on file A, in Normal mode, and reload it.
     var activatedA = false
     for i, window in e.windowManager.windows:
-      if window.buffer.filePath.isSome and window.buffer.filePath.get == pathA:
+      if window.buffer.fullPath.isSome and $window.buffer.fullPath.get == pathA:
         e.windowManager.activateWindow(i)
         activatedA = true
         break
@@ -856,7 +856,7 @@ suite "editor_window - opening a file in a split":
     check e.windowManager.windows.len == windowsBefore + 1
     check e.findBufferByPath(path) >= 0
     let splitBuf = e.activeBuffer
-    check splitBuf.filePath == some(path)
+    check splitBuf.fullPathString == path
     check splitBuf.len == 3
     check e.activeWindow.buffer == splitBuf
     # `initLoadedBuffer` ran: conflict scanning is part of it, and a file with

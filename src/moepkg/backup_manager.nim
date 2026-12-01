@@ -45,6 +45,17 @@ proc parseBackupTimestamp(filename: string): Option[DateTime] =
   except CatchableError:
     none(DateTime)
 
+proc sortNewestFirst(entries: var seq[BackupEntry]) =
+  entries.sort(
+    proc(a, b: BackupEntry): int =
+      if a.timestamp > b.timestamp:
+        -1
+      elif a.timestamp < b.timestamp:
+        1
+      else:
+        0
+  )
+
 proc initBackupManagerEntries*(backupDir: string): seq[BackupEntry] =
   ## Create backup entries from a backup directory
   result = @[]
@@ -62,31 +73,47 @@ proc initBackupManagerEntries*(backupDir: string): seq[BackupEntry] =
         )
       )
 
-  # Sort by timestamp descending (newest first)
-  result.sort(
-    proc(a, b: BackupEntry): int =
-      if a.timestamp > b.timestamp:
-        -1
-      elif a.timestamp < b.timestamp:
-        1
-      else:
-        0
-  )
+  result.sortNewestFirst
+
+proc initBackupManagerEntries*(backupDirs: seq[string]): seq[BackupEntry] =
+  ## The backups in all of `backupDirs`, newest first.
+  for dir in backupDirs:
+    result.add initBackupManagerEntries(dir)
+  result.sortNewestFirst
+
+proc backupDirsOf(baseBackupDir: string, source: Option[FullName]): seq[string] =
+  if source.isSome:
+    result = getBackupDirsForSource(baseBackupDir, source.get)
 
 proc initBackupManagerState*(
-    baseBackupDir: string, sourceFilePath: string
+    baseBackupDir: string, source: Option[FullName]
 ): BackupManagerState =
   ## Initialize backup manager state for a source file
   result = newBackupManagerState()
-  result.sourceFilePath = sourceFilePath
+  result.source = source
+  result.sourceFilePath =
+    if source.isSome:
+      $source.get
+    else:
+      ""
   result.baseBackupDir = baseBackupDir
-  result.backupDir = getBackupDirForSource(baseBackupDir, sourceFilePath)
-  result.items = initBackupManagerEntries(result.backupDir)
+  let dirs = backupDirsOf(baseBackupDir, source)
+  result.backupDir =
+    if dirs.len > 0:
+      dirs[0]
+    else:
+      ""
+  result.items = initBackupManagerEntries(dirs)
 
 proc refresh*(state: BackupManagerState) =
   ## Refresh the backup entries list
-  state.backupDir = getBackupDirForSource(state.baseBackupDir, state.sourceFilePath)
-  state.items = initBackupManagerEntries(state.backupDir)
+  let dirs = backupDirsOf(state.baseBackupDir, state.source)
+  state.backupDir =
+    if dirs.len > 0:
+      dirs[0]
+    else:
+      ""
+  state.items = initBackupManagerEntries(dirs)
   # Clamp selectedIndex to valid range
   if state.items.len > 0:
     if state.selectedIndex >= state.items.len:

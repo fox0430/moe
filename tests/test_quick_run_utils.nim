@@ -48,7 +48,7 @@ proc bufferSave(buffer: TextBuffer, calls: ref int = nil): QuickRunSave =
   result = proc(): Result[seq[string], string] =
     if not calls.isNil:
       inc calls[]
-    let saved = buffer.saveFile(buffer.filePath.get, checkExternalMod = true)
+    let saved = buffer.saveFile($buffer.fullPath.get, checkExternalMod = true)
     if saved.isErr:
       return err(saved.error)
     ok(newSeq[string]())
@@ -583,7 +583,7 @@ suite "QuickRunUtils - prepareQuickRun":
     defer:
       removeQuickRunWorkDir(result.get.workDir)
 
-    check buffer.filePath.isNone
+    check buffer.fullPath.isNone
     check buffer.isModified
     check readFile(result.get.filePath) == buffer.getFileContent
 
@@ -875,6 +875,13 @@ suite "QuickRunUtils - quickRunEntryFor":
     check entries.quickRunEntryFor("/scratch/a.py", SourceLanguage.langPython).isSome
     check entries.quickRunEntryFor("/src/a.py", SourceLanguage.langPython).isNone
 
+  test "filter matches the name as opened too":
+    let entries = @[QuickRunEntry(filter: "^/link/.*\\.py$", command: "uv run ${file}")]
+    check entries.quickRunEntryFor(
+      "/real/a.py", SourceLanguage.langPython, "/link/a.py"
+    ).isSome
+    check entries.quickRunEntryFor("/real/a.py", SourceLanguage.langPython).isNone
+
   test "A buffer with no file name matches no filter, not even one matching anything":
     let entries = @[QuickRunEntry(filter: ".*", command: "cat ${file}")]
     check entries.quickRunEntryFor("", SourceLanguage.langPython).isNone
@@ -951,7 +958,7 @@ suite "QuickRunUtils - prepareQuickRun with entries":
     setCurrentDir(dir)
     defer:
       setCurrentDir(saved)
-    buffer.filePath = some("a.nim")
+    buffer.takeName("a.nim")
 
     let result = prepareQuickRun(buffer, config)
     require result.isOk

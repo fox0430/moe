@@ -294,8 +294,8 @@ proc processViewerResult*(e: Editor, r: HandlerResult): bool =
     let startPath =
       if r.enterFilerPath.isSome:
         r.enterFilerPath.get
-      elif originBuffer.filePath.isSome:
-        parentDir(originBuffer.filePath.get)
+      elif originBuffer.fullPath.isSome:
+        parentDir($originBuffer.fullPath.get)
       else:
         getCurrentDir()
     e.enterFilerInActiveWindow(startPath)
@@ -398,10 +398,7 @@ proc processViewerResult*(e: Editor, r: HandlerResult): bool =
     let baseBackupDir = e.config.autoBackup.getBaseBackupDir()
     # The tab, not the view: typed inside a viewer, it is about the file below.
     let source = e.commandTab()
-    var sourceFilePath = ""
-    if source.filePath.isSome:
-      sourceFilePath = absolutePath(source.filePath.get)
-    let bkState = initBackupManagerState(baseBackupDir, sourceFilePath)
+    let bkState = initBackupManagerState(baseBackupDir, source.fullPath)
     let enterResult = e.enterViewerMode(
       EditorMode.BackupManager,
       ModeState(kind: mskBackupManager, backupManager: bkState),
@@ -424,8 +421,8 @@ proc processViewerResult*(e: Editor, r: HandlerResult): bool =
     # The tab, not the view, as for `:backup`.
     let source = e.commandTab()
     var sourceFilePath = ""
-    if not r.allRecovery and not fromRecoveryViewer and source.filePath.isSome:
-      sourceFilePath = absolutePath(source.filePath.get)
+    if not r.allRecovery and not fromRecoveryViewer and source.fullPath.isSome:
+      sourceFilePath = $source.fullPath.get
     if e.focusExistingViewerWindow(EditorMode.RecoveryManager):
       # Re-scope, not just focus: focusing alone would make `:recover!` a
       # no-op, leaving the unnamed copies it exists to reach unreachable.

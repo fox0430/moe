@@ -200,9 +200,9 @@ proc buildFileDisplay(
 
   # Filer mode: show directory path
   if mode == EditorMode.Filer:
-    if textBuffer.filePath.isSome:
-      let path = shownPath(textBuffer.filePath.get())
-      if dirExists(textBuffer.filePath.get()) and not path.endsWith(DirSep):
+    if textBuffer.fullPath.isSome:
+      let path = shownPath(textBuffer.bufferName.get)
+      if dirExists(textBuffer.fullPathString) and not path.endsWith(DirSep):
         return @[part(" " & path & DirSep, srName)]
       return @[part(" " & path, srName)]
     return
@@ -221,10 +221,10 @@ proc buildFileDisplay(
   if not mode.isFileEditMode:
     return
 
-  if textBuffer.filePath.isNone:
+  if textBuffer.fullPath.isNone:
     return @[part(" [No Name]", srName)]
 
-  let rawPath = textBuffer.filePath.get()
+  let rawPath = textBuffer.bufferName.get()
 
   # Not behind a setting: it stands for text that exists nowhere else.
   if owesPreservedWork:
@@ -260,7 +260,7 @@ proc buildGitInfo(
 
   # Git changed lines count (if enabled and active window or showGitInactive)
   if config.gitChangedLines and (isActiveWindow or config.showGitInactive):
-    if textBuffer.filePath.isSome:
+    if textBuffer.fullPath.isSome:
       let counts = gc.gitDiffCounts(textBuffer)
       # Always show +N ~N -N format
       result.add part(
@@ -269,7 +269,7 @@ proc buildGitInfo(
 
   # Git branch name (if enabled and active window or showGitInactive)
   if config.gitBranchName and (isActiveWindow or config.showGitInactive):
-    if textBuffer.filePath.isSome:
+    if textBuffer.fullPath.isSome:
       let branch = sanitizeForDisplay(gc.gitBranchName(textBuffer))
       if branch.len > 0:
         result.add part(" ᚠ " & branch, srExtra)
@@ -337,8 +337,8 @@ proc parseSetupText(
   ##   {percentage}    - Line percentage (e.g., "50%")
   ##   {mode}          - Current editor mode
   ##   {filename}      - Filename only
-  ##   {directory}     - Directory path, with the home shown as `~`
-  ##   {filePath}      - Full file path, with the home shown as `~`
+  ##   {directory}     - Directory of the full name, as Vim's %:p:h, with the home shown as `~`
+  ##   {filePath}      - File name as Vim's %f, with the home shown as `~`
   ##   {lineEnding}    - Line ending (LF, CRLF, CR, or RAW for undecoded bytes)
   ##   {gitBranch}     - Git branch name
   ##   {gitChanges}    - Git changes (+N ~N -N)
@@ -376,15 +376,15 @@ proc parseSetupText(
         ""
     encoding = encodingToString(shown.encoding)
     modeStr = if widest: WidestModeText else: modeText
-    rawPath = shown.filePath.get("")
+    rawPath = shown.bufferName.get("")
     filePath = shownPath(rawPath)
     filename = shownName(rawPath)
-    directory = shownDirectory(rawPath)
+    directory = shownDirectory(shown.fullPathString)
 
   # Get git info (uses cached values to avoid per-frame subprocess spawns)
   var gitBranch = ""
   var gitChanges = ""
-  if shown.filePath.isSome:
+  if shown.fullPath.isSome:
     gitBranch = sanitizeForDisplay(gc.gitBranchName(shown))
     let counts =
       if widest:

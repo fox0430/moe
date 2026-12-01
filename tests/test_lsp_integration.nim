@@ -25,6 +25,7 @@ import
 
 import pkg/results
 
+import ../src/moepkg/path_key
 import ../src/moepkg/lsp_integration {.all.}
 import ../src/moepkg/[buffer, message_log, unicode_utils]
 import ../src/moepkg/types
@@ -1671,7 +1672,7 @@ suite "LspIntegration - Buffer Version Tracking":
   test "didOpen starts at version 1":
     let buffer = newTextBuffer("test", some(tmpDir / "test.nim"))
     check lsp.onBufferOpen(buffer).isOk
-    check lsp.sentDocumentVersion(tmpDir / "test.nim") == some(1)
+    check lsp.sentDocumentVersion(fullName(tmpDir / "test.nim").get) == some(1)
 
   test "version increases monotonically on every change":
     lsp.markReady()
@@ -1681,7 +1682,7 @@ suite "LspIntegration - Buffer Version Tracking":
       # Mutate the content: an unchanged buffer is skipped as a no-op.
       check buffer.insertText(BufferPosition(line: 0, column: 0), "x").isOk
       check lsp.syncedStatus(buffer).kind == svSynced
-      check lsp.sentDocumentVersion(tmpDir / "test.nim") == some(expected)
+      check lsp.sentDocumentVersion(fullName(tmpDir / "test.nim").get) == some(expected)
 
   test "version does not regress when changeSeq rolls back":
     # Undo rolls buffer.changeSeq back; the version sent to the server must
@@ -1691,10 +1692,12 @@ suite "LspIntegration - Buffer Version Tracking":
     check lsp.onBufferOpen(buffer).isOk
     check buffer.insertText(BufferPosition(line: 0, column: 0), "x").isOk
     check lsp.syncedStatus(buffer).kind == svSynced
-    let versionBeforeUndo = lsp.sentDocumentVersion(tmpDir / "test.nim").get
+    let versionBeforeUndo =
+      lsp.sentDocumentVersion(fullName(tmpDir / "test.nim").get).get
     check buffer.undo().isOk # changeSeq rolls back here
     check lsp.syncedStatus(buffer).kind == svSynced
-    check lsp.sentDocumentVersion(tmpDir / "test.nim").get > versionBeforeUndo
+    check lsp.sentDocumentVersion(fullName(tmpDir / "test.nim").get).get >
+      versionBeforeUndo
 
   test "per-document tracking":
     lsp.markReady()
@@ -1706,21 +1709,21 @@ suite "LspIntegration - Buffer Version Tracking":
     check lsp.syncedStatus(bufferA).kind == svSynced
     check bufferA.insertText(BufferPosition(line: 0, column: 0), "y").isOk
     check lsp.syncedStatus(bufferA).kind == svSynced
-    check lsp.sentDocumentVersion(tmpDir / "a.nim") == some(3)
-    check lsp.sentDocumentVersion(tmpDir / "b.nim") == some(1)
+    check lsp.sentDocumentVersion(fullName(tmpDir / "a.nim").get) == some(3)
+    check lsp.sentDocumentVersion(fullName(tmpDir / "b.nim").get) == some(1)
 
   test "version cleared on close":
     let buffer = newTextBuffer("test", some(tmpDir / "test.nim"))
     check lsp.onBufferOpen(buffer).isOk
     lsp.onBufferClose(buffer)
-    check lsp.sentDocumentVersion(tmpDir / "test.nim").isNone
+    check lsp.sentDocumentVersion(fullName(tmpDir / "test.nim").get).isNone
 
   test "change without open sends didOpen with version 1":
     # Frame does not open; request opens at version 1.
     let buffer = newTextBuffer("test", some(tmpDir / "test.nim"))
     check lsp.syncedStatus(buffer).kind == svBehind
     check lsp.requestSyncGate(buffer, lrfDefinition, lrtUserAction).isNone
-    check lsp.sentDocumentVersion(tmpDir / "test.nim") == some(1)
+    check lsp.sentDocumentVersion(fullName(tmpDir / "test.nim").get) == some(1)
 
   test "re-open on tracked path resets version (implicit didClose)":
     # Regression: :bdelete used to leave the path tracked, so a subsequent
@@ -1733,14 +1736,14 @@ suite "LspIntegration - Buffer Version Tracking":
     for _ in 0 ..< 3:
       check buffer.insertText(BufferPosition(line: 0, column: 0), "x").isOk
       check lsp.syncedStatus(buffer).kind == svSynced
-    check lsp.sentDocumentVersion(tmpDir / "reopen.nim") == some(4)
+    check lsp.sentDocumentVersion(fullName(tmpDir / "reopen.nim").get) == some(4)
 
     check lsp.onBufferOpen(buffer).isOk
-    check lsp.sentDocumentVersion(tmpDir / "reopen.nim") == some(1)
+    check lsp.sentDocumentVersion(fullName(tmpDir / "reopen.nim").get) == some(1)
 
     check buffer.insertText(BufferPosition(line: 0, column: 0), "y").isOk
     check lsp.syncedStatus(buffer).kind == svSynced
-    check lsp.sentDocumentVersion(tmpDir / "reopen.nim") == some(2)
+    check lsp.sentDocumentVersion(fullName(tmpDir / "reopen.nim").get) == some(2)
 
   test "serverIsFresh skips defensive didClose on restart re-open":
     lsp.markReady()
@@ -1748,12 +1751,12 @@ suite "LspIntegration - Buffer Version Tracking":
     check lsp.onBufferOpen(buffer).isOk
     check buffer.insertText(BufferPosition(line: 0, column: 0), "x").isOk
     check lsp.syncedStatus(buffer).kind == svSynced
-    check lsp.sentDocumentVersion(tmpDir / "restart.nim") == some(2)
+    check lsp.sentDocumentVersion(fullName(tmpDir / "restart.nim").get) == some(2)
 
     # Server is gone; ledger was told before re-open.
     lsp.forgetServerDocuments("nim")
     check lsp.onBufferOpen(buffer, serverIsFresh = true).isOk
-    check lsp.sentDocumentVersion(tmpDir / "restart.nim") == some(1)
+    check lsp.sentDocumentVersion(fullName(tmpDir / "restart.nim").get) == some(1)
 
   test "a document the replacement server already holds is not re-opened":
     # Already re-opened by the restarting request; skip duplicate didOpen.
@@ -1762,10 +1765,10 @@ suite "LspIntegration - Buffer Version Tracking":
     check lsp.onBufferOpen(buffer).isOk
     check buffer.insertText(BufferPosition(line: 0, column: 0), "x").isOk
     check lsp.syncedStatus(buffer).kind == svSynced
-    check lsp.sentDocumentVersion(tmpDir / "held.nim") == some(2)
+    check lsp.sentDocumentVersion(fullName(tmpDir / "held.nim").get) == some(2)
 
     check lsp.onBufferOpen(buffer, serverIsFresh = true).isOk
-    check lsp.sentDocumentVersion(tmpDir / "held.nim") == some(2)
+    check lsp.sentDocumentVersion(fullName(tmpDir / "held.nim").get) == some(2)
 
 suite "LspIntegration - Path canonicalization":
   # Relative and absolute textual paths for the same file used to occupy
@@ -1785,8 +1788,7 @@ suite "LspIntegration - Path canonicalization":
     setCurrentDir(origCwd)
     lsp.shutdown()
 
-  test "a cwd that is gone is reported as an outage, not as an internal error":
-    # Gone cwd is an outage, reported once.
+  test "a relative name with the cwd gone names nothing, so sync leaves it alone":
     let gone = tmpDir / "lsp_sync_vanished_cwd"
     removeDir(gone)
     createDir(gone)
@@ -1799,11 +1801,11 @@ suite "LspIntegration - Path canonicalization":
 
     setCurrentDir(tmpDir)
 
-    check status.kind == svBehind
-    check getLspMessageLog().len == 1
+    check buf.fullPath.isNone
+    check status.kind == svNotApplicable
+    check getLspMessageLog().len == 0
 
   test "onBufferSave with a gone cwd returns instead of raising":
-    # Same outage through save; void proc returns via verdict.
     let gone = tmpDir / "lsp_save_vanished_cwd"
     removeDir(gone)
     createDir(gone)
@@ -1816,7 +1818,7 @@ suite "LspIntegration - Path canonicalization":
 
     setCurrentDir(tmpDir)
 
-    check getLspMessageLog().len == 1
+    check getLspMessageLog().len == 0
 
   test "onBufferClose with a gone cwd returns instead of raising":
     # Close does no I/O, so nothing shields it.
@@ -1834,7 +1836,7 @@ suite "LspIntegration - Path canonicalization":
 
     check getLspMessageLog().len == 0
 
-  test "onBufferOpen with a gone cwd reports an error instead of raising":
+  test "onBufferOpen with a gone cwd returns instead of raising":
     let gone = tmpDir / "lsp_open_vanished_cwd"
     removeDir(gone)
     createDir(gone)
@@ -1843,11 +1845,11 @@ suite "LspIntegration - Path canonicalization":
 
     clearLspMessageLog()
     let buf = newTextBuffer("hi", some("vanished_open.nim"))
-    check lsp.onBufferOpen(buf).isErr
+    check lsp.onBufferOpen(buf).isOk
 
     setCurrentDir(tmpDir)
 
-    check getLspMessageLog().len == 1
+    check getLspMessageLog().len == 0
 
   test "same file via relative and absolute path collapses to one document":
     let cwd = getCurrentDir()
@@ -1861,8 +1863,8 @@ suite "LspIntegration - Path canonicalization":
     let cwd = getCurrentDir()
     let buffer = newTextBuffer("hi", some(cwd / "canonical_lookup.nim"))
     check lsp.onBufferOpen(buffer).isOk
-    check lsp.sentDocumentVersion(cwd / "canonical_lookup.nim") == some(1)
-    check lsp.sentDocumentVersion("canonical_lookup.nim") == some(1)
+    check lsp.sentDocumentVersion(fullName(cwd / "canonical_lookup.nim").get) == some(1)
+    check lsp.sentDocumentVersion(fullName("canonical_lookup.nim").get) == some(1)
 
   test "version counter stays consistent across relative/absolute re-open":
     let cwd = getCurrentDir()
@@ -1870,12 +1872,12 @@ suite "LspIntegration - Path canonicalization":
     check lsp.onBufferOpen(relBuf).isOk
     check relBuf.insertText(BufferPosition(line: 0, column: 0), "x").isOk
     check lsp.syncedStatus(relBuf).kind == svSynced
-    check lsp.sentDocumentVersion(cwd / "canonical_mono.nim") == some(2)
+    check lsp.sentDocumentVersion(fullName(cwd / "canonical_mono.nim").get) == some(2)
 
     # Re-open via absolute path hits the same entry (didClose + reset to 1).
     let absBuf = newTextBuffer("hi", some(cwd / "canonical_mono.nim"))
     check lsp.onBufferOpen(absBuf).isOk
-    check lsp.sentDocumentVersion("canonical_mono.nim") == some(1)
+    check lsp.sentDocumentVersion(fullName("canonical_mono.nim").get) == some(1)
     check lsp.documents.len == 1
 
   test "onBufferClose via relative path clears entry opened via absolute":
@@ -1906,20 +1908,20 @@ suite "LspIntegration - syncBuffer":
     let path = tmpDir / "flush_drift.nim"
     let buffer = newTextBuffer("hi", some(path))
     check lsp.onBufferOpen(buffer).isOk
-    check lsp.sentDocumentVersion(path) == some(1)
+    check lsp.sentDocumentVersion(fullName(path).get) == some(1)
 
     check buffer.insertText(BufferPosition(line: 0, column: 0), "x").isOk
     check lsp.syncedStatus(buffer).kind == svSynced
-    check lsp.sentDocumentVersion(path) == some(2)
+    check lsp.sentDocumentVersion(fullName(path).get) == some(2)
 
   test "flush is a no-op when server shadow already matches":
     let path = tmpDir / "flush_insync.nim"
     let buffer = newTextBuffer("hi", some(path))
     check lsp.onBufferOpen(buffer).isOk
-    check lsp.sentDocumentVersion(path) == some(1)
+    check lsp.sentDocumentVersion(fullName(path).get) == some(1)
 
     check lsp.syncedStatus(buffer).kind == svSynced
-    check lsp.sentDocumentVersion(path) == some(1)
+    check lsp.sentDocumentVersion(fullName(path).get) == some(1)
 
   test "a worker lost at enqueue time is Behind, not Synced":
     # Regression: enqueue race must read as Behind.
@@ -1932,7 +1934,7 @@ suite "LspIntegration - syncBuffer":
     let path = tmpDir / "enqueue_race.nim"
     let buffer = newTextBuffer("hi", some(path))
     check lsp.onBufferOpen(buffer).isOk
-    check lsp.sentDocumentVersion(path) == some(1)
+    check lsp.sentDocumentVersion(fullName(path).get) == some(1)
     # Short-circuit leaves one pre-check before enqueue.
     freezeAt = calls + 1
 
@@ -1941,8 +1943,8 @@ suite "LspIntegration - syncBuffer":
     check verdict.kind == svBehind
     check verdict.blocker == sbNoServer
     # Nothing handed over; shadow and version unchanged.
-    check lsp.documents[canonicalPath(path)].shadow == "hi"
-    check lsp.sentDocumentVersion(path) == some(1)
+    check lsp.documents[canonicalPath(fullName(path).get)].shadow == "hi"
+    check lsp.sentDocumentVersion(fullName(path).get) == some(1)
 
   test "flush is safe when LSP is disabled":
     lsp.setEnabled(false)
@@ -3847,7 +3849,7 @@ suite "LspIntegration - a worker coming up retires the memos waiting on it":
     defer:
       lsp.shutdown()
 
-    let path = canonicalPath(tmpDir / "waiting.nim")
+    let path = canonicalPath(fullName(tmpDir / "waiting.nim").get)
     lsp.documents[path] = initLspDocumentState(1, "old", delivered = true)
     lsp.documents[path].attempt = some(
       LspSyncAttempt(
@@ -3866,7 +3868,7 @@ suite "LspIntegration - a worker coming up retires the memos waiting on it":
     defer:
       lsp.shutdown()
 
-    let synced = canonicalPath(tmpDir / "landed.nim")
+    let synced = canonicalPath(fullName(tmpDir / "landed.nim").get)
     lsp.documents[synced] = initLspDocumentState(1, "x", delivered = true)
     lsp.documents[synced].attempt = some(
       LspSyncAttempt(
@@ -3874,7 +3876,7 @@ suite "LspIntegration - a worker coming up retires the memos waiting on it":
       )
     )
 
-    let otherLang = canonicalPath(tmpDir / "waiting.rs")
+    let otherLang = canonicalPath(fullName(tmpDir / "waiting.rs").get)
     lsp.documents[otherLang] = initLspDocumentState(1, "y", delivered = true)
     lsp.documents[otherLang].attempt = some(
       LspSyncAttempt(
@@ -4189,7 +4191,7 @@ suite "LspIntegration - incremental didChange":
     check lsp.syncedStatus(buf).kind == svBehind
     check getLspMessageLog().len == 2
 
-  test "syncBuffer reports an unusable path instead of raising":
+  test "syncBuffer with the cwd gone returns instead of raising":
     # Gone cwd must return, not take down the frame.
     clearLspMessageLog()
     let originalDir = getCurrentDir()
@@ -4203,8 +4205,8 @@ suite "LspIntegration - incremental didChange":
     let buf = newTextBuffer("abc", some("relative.nim"))
     lsp.syncBuffer(buf)
 
-    check lsp.syncedStatus(buf).kind == svBehind
-    check getLspMessageLog().len == 1
+    check lsp.syncedStatus(buf).kind == svNotApplicable
+    check getLspMessageLog().len == 0
 
   test "a buffer reopened after an outage can report its next one":
     # Re-open clears streak so next outage logs.
@@ -4295,7 +4297,7 @@ suite "LspIntegration - incremental didChange":
     check lsp.onBufferOpen(buf).isOk
     check Path in lsp.documents
 
-    buf.filePath = some(tmpDir / "test.unclaimed")
+    buf.takeName(tmpDir / "test.unclaimed")
     lsp.markReady()
 
     check lsp.syncedStatus(buf).kind == svNoServer
@@ -4309,7 +4311,7 @@ suite "LspIntegration - incremental didChange":
     lsp.markReady()
 
     let renamed = tmpDir / "renamed.nim"
-    buf.filePath = some(renamed)
+    buf.takeName(renamed)
 
     check lsp.syncedStatus(buf).kind == svSynced
     check Path notin lsp.documents
@@ -4320,7 +4322,7 @@ suite "LspIntegration - incremental didChange":
     let buf = newTextBuffer("abc", some(Path))
     check lsp.onBufferOpen(buf).isOk
 
-    buf.filePath = some(tmpDir / "closed_elsewhere.nim")
+    buf.takeName(tmpDir / "closed_elsewhere.nim")
 
     lsp.onBufferClose(buf)
     check Path notin lsp.documents
@@ -4353,7 +4355,7 @@ suite "LspIntegration - incremental didChange":
     lsp.markReady()
     buf.seedDiagnostics()
 
-    buf.filePath = some(tmpDir / "moved.nim")
+    buf.takeName(tmpDir / "moved.nim")
 
     check lsp.syncedStatus(buf).kind == svSynced
     check buf.diagnostics[dsrcLsp].items.len == 0
@@ -4365,7 +4367,7 @@ suite "LspIntegration - incremental didChange":
     lsp.markReady()
     buf.seedDiagnostics()
 
-    buf.filePath = some(tmpDir / "test.unclaimed")
+    buf.takeName(tmpDir / "test.unclaimed")
 
     check lsp.syncedStatus(buf).kind == svNoServer
     check buf.diagnostics[dsrcLsp].items.len == 0
@@ -4378,7 +4380,7 @@ suite "LspIntegration - incremental didChange":
     buf.seedDiagnostics()
 
     # Built by hand rather than with `/`, which collapses `.` as it joins.
-    buf.filePath = some(tmpDir & "." & $DirSep & "test.nim")
+    buf.takeName(tmpDir & "." & $DirSep & "test.nim")
 
     check lsp.syncedStatus(buf).kind == svSynced
     check buf.diagnostics[dsrcLsp].items.len == 1
@@ -4434,7 +4436,7 @@ suite "LspIntegration - incremental didChange":
     check lsp.onBufferOpen(moves).isOk
     lsp.markReady()
 
-    moves.filePath = some(tmpDir / "moved_away.unclaimed")
+    moves.takeName(tmpDir / "moved_away.unclaimed")
     check lsp.syncedStatus(moves).kind == svNoServer
 
     check Path in lsp.documents
@@ -4480,7 +4482,7 @@ suite "LspIntegration - incremental didChange":
     check lsp.onBufferOpen(buf).isOk
     check Path in lsp.documents
 
-    buf.filePath = some(tmpDir / "restarted_away.unclaimed")
+    buf.takeName(tmpDir / "restarted_away.unclaimed")
     check lsp.onBufferOpen(buf, serverIsFresh = true).isOk
 
     check Path notin lsp.documents
@@ -4493,7 +4495,7 @@ suite "LspIntegration - incremental didChange":
     lsp.markReady()
 
     let renamed = tmpDir / "restarted_renamed.nim"
-    buf.filePath = some(renamed)
+    buf.takeName(renamed)
     check lsp.onBufferOpen(buf, serverIsFresh = true).isOk
 
     check Path notin lsp.documents
@@ -4756,7 +4758,7 @@ suite "LspIntegration - incremental didChange":
   test "reopening a file no server claims forgets the record left behind":
     # Outlived record without a server is forgotten.
     let unclaimed = tmpDir / "notes.unclaimedext"
-    let unclaimedPath = canonicalPath(unclaimed)
+    let unclaimedPath = canonicalPath(fullName(unclaimed).get)
     lsp.documents[unclaimedPath] = initLspDocumentState(1, "old", delivered = true)
 
     check lsp.onBufferOpen(newTextBuffer("new", some(unclaimed))).isOk
@@ -5008,7 +5010,7 @@ suite "LspIntegration - incremental didChange":
 
   test "onBufferClose drops an undelivered entry without sending didClose":
     # Undelivered document needs no didClose.
-    let undelivered = canonicalPath(tmpDir / "undelivered.nim")
+    let undelivered = canonicalPath(fullName(tmpDir / "undelivered.nim").get)
     lsp.documents[undelivered] = initLspDocumentState(1, "hi", delivered = false)
     lsp.onBufferClose(newTextBuffer("hi", some(undelivered)))
     check undelivered notin lsp.documents
@@ -5019,7 +5021,7 @@ suite "LspIntegration - incremental didChange":
     let buf = newTextBuffer("hi", some(badPath))
     check lsp.lspParticipation(buf) == lpNoServer
     check lsp.onBufferOpen(buf).isOk
-    check canonicalPath(badPath) notin lsp.documents
+    check canonicalPath(fullName(badPath).get) notin lsp.documents
 
 suite "LspIntegration - getDiagnosticsAt":
   test "returns diagnostics at cursor position":
@@ -5300,7 +5302,7 @@ suite "LspIntegration - hasStaleServerEditTarget":
 
   proc noteAttempt(lsp: LspIntegration, buf: TextBuffer, attempt: LspSyncAttempt) =
     ## Memo an attempt onto its document record.
-    let path = canonicalPath(buf.filePath.get)
+    let path = canonicalPath(buf.fullPath.get)
     if path notin lsp.documents:
       lsp.documents[path] = initLspDocumentState(1, "", delivered = true)
     lsp.documents[path].attempt = some(attempt)
@@ -5362,7 +5364,7 @@ suite "LspIntegration - hasStaleServerEditTarget":
     # Covering attempt still falls back to disk text.
     lsp.setLiveWorkers(true)
     let buf = newTextBuffer("aaa", some(tmpDir / "a.nim"))
-    lsp.documents[canonicalPath(tmpDir / "a.nim")] =
+    lsp.documents[canonicalPath(fullName(tmpDir / "a.nim").get)] =
       initLspDocumentState(1, "aaa", delivered = true)
     discard buf.insertText(BufferPosition(line: 0, column: 3), "!")
     lsp.noteStale(buf)
@@ -5384,7 +5386,7 @@ suite "LspIntegration - hasStaleServerEditTarget":
     lsp.setLiveWorkers(true)
     let buf = newTextBuffer("aaa", some(tmpDir / "a.nim"))
     lsp.noteSynced(buf)
-    lsp.documents[canonicalPath(tmpDir / "a.nim")] =
+    lsp.documents[canonicalPath(fullName(tmpDir / "a.nim").get)] =
       initLspDocumentState(1, "aaa", delivered = false)
 
     check not lsp.hasStaleServerEditTarget(@[buf], editFor(tmpDir / "a.nim"))

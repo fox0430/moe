@@ -1146,7 +1146,7 @@ template oneUndoScenarios(backend: BufferBackendKind, tag: string) =
       removeDir(dir)
     let buf = editor.activeBuffer
     # An Ex entry: a program would run in the missing directory.
-    buf.filePath = some(dir / "missing" / "a.txt")
+    buf.takeName(dir / "missing" / "a.txt")
     check editor.saveFile(buf).isErr
     check buf.lines == @["b", "x"]
     check buf.isModified
@@ -1195,3 +1195,27 @@ template oneUndoScenarios(backend: BufferBackendKind, tag: string) =
 suite "BufWritePre - one write is one undo":
   oneUndoScenarios(bbcGapBuffer, " [GapBuffer]")
   oneUndoScenarios(bbcPieceTable, " [PieceTable]")
+
+suite "Write hooks - the names a write is matched by":
+  let root = expandFilename(getTempDir()) / "moe_test_hook_names"
+
+  setup:
+    removeDir(root)
+    createDir(root / "real")
+    createSymlink(root / "real", root / "link")
+
+  teardown:
+    removeDir(root)
+
+  test "A first write through a symlinked directory gives the full name":
+    let buf = newTextBuffer("")
+
+    check buf.hookNames(root / "link" / "a.nim") ==
+      (root / "real" / "a.nim", root / "link" / "a.nim")
+
+  test "A later write gives the same names":
+    let buf = newTextBuffer("")
+    buf.takeName(root / "link" / "a.nim")
+
+    check buf.hookNames($buf.fullPath.get) ==
+      (root / "real" / "a.nim", root / "link" / "a.nim")

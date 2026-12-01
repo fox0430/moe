@@ -25,6 +25,7 @@ import std/importutils
 
 import pkg/results
 
+import ../src/moepkg/path_key
 import ../src/moepkg/[editor, config, config_loader, modes, types]
 import ../src/moepkg/buffer/core
 import ../src/moepkg/buffer
@@ -180,8 +181,9 @@ suite "startContextualRequest - pre-request sync":
     let path = getTempDir() / "sync_refused.nim"
     e.lsp.service.liveWorkerOverride = proc(p: string): bool =
       false
-    buf.filePath = some(path)
-    e.lsp.documents[canonicalPath(path)] = initLspDocumentState(1, "", delivered = true)
+    buf.takeName(path)
+    e.lsp.documents[canonicalPath(fullName(path).get)] =
+      initLspDocumentState(1, "", delivered = true)
     check buf.insertText(BufferPosition(line: 0, column: 0), "a").isOk
 
     var started = false
@@ -208,8 +210,9 @@ suite "startContextualRequest - pre-request sync":
     let path = getTempDir() / "sync_tolerated.nim"
     e.lsp.service.liveWorkerOverride = proc(p: string): bool =
       false
-    buf.filePath = some(path)
-    e.lsp.documents[canonicalPath(path)] = initLspDocumentState(1, "", delivered = true)
+    buf.takeName(path)
+    e.lsp.documents[canonicalPath(fullName(path).get)] =
+      initLspDocumentState(1, "", delivered = true)
     check buf.insertText(BufferPosition(line: 0, column: 0), "a").isOk
 
     var started = false
@@ -239,7 +242,7 @@ suite "startContextualRequest - pre-request sync":
       false
     e.lsp.service.runningWorkerOverride = proc(p: string): bool =
       false
-    buf.filePath = some(path)
+    buf.takeName(path)
 
     let ctxRes = e.startContextualRequest(
       lrfCodeLens,

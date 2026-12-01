@@ -95,7 +95,7 @@ proc startLspDocumentLinks*(e: Editor): bool =
     return false
 
   let activeBuffer = e.activeBuffer()
-  if activeBuffer.filePath.isNone:
+  if activeBuffer.fullPath.isNone:
     e.state.statusMessage = "No file path for current buffer"
     return false
 

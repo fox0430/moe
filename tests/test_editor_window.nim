@@ -124,7 +124,7 @@ suite "a split on a file that is already open":
 
     check e.vsplit(some(pathB)).isOk
     check e.buffers.len == bufferCount + 1
-    check e.activeWindow.buffer.filePath == some(pathB)
+    check e.activeWindow.buffer.fullPathString == pathB
 
 suite "hsplit":
   test "horizontal split creates two windows":
@@ -844,7 +844,7 @@ indent_size = 4
     writeFile(testFile, "print('hi')\n")
 
     let e = createTestEditor()
-    let newBuffer = newTextBuffer(filePath = some(testFile))
+    let newBuffer = newTextBuffer(path = some(testFile))
 
     e.registerSplitBuffer(newBuffer, applyConfig = true, context = "test")
 
@@ -863,7 +863,7 @@ indent_size = 4
     writeFile(testFile, "print('hi')\n")
 
     let e = createTestEditor()
-    let newBuffer = newTextBuffer(filePath = some(testFile))
+    let newBuffer = newTextBuffer(path = some(testFile))
 
     e.registerSplitBuffer(newBuffer, applyConfig = false, context = "test")
 
@@ -892,7 +892,7 @@ indent_size = 4
     e.state.showGitDiff = false
     e.config.persist.bookmarks = true
     let testFile = getTempDir() / "moe_split_bookmark.txt"
-    e.persistedBookmarks.changes[pathKey(testFile)] = @[2]
+    e.persistedBookmarks.changes[fullName(testFile).get] = @[2]
     let newBuffer = newTextBuffer("a\nb\nc\n", some(testFile))
 
     e.registerSplitBuffer(newBuffer, applyConfig = true, context = "test")
@@ -905,7 +905,7 @@ indent_size = 4
     let e = createTestEditor()
     e.config.persist.bookmarks = true
     let testFile = getTempDir() / "moe_split_noinit.txt"
-    e.persistedBookmarks.changes[pathKey(testFile)] = @[1]
+    e.persistedBookmarks.changes[fullName(testFile).get] = @[1]
     let newBuffer = newTextBuffer(conflictContent, some(testFile))
 
     e.registerSplitBuffer(newBuffer, applyConfig = false, context = "test")

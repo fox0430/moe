@@ -242,6 +242,24 @@ suite "Hooks - selection":
     disabled.enable = false
     check disabled.hooksFor(heBufWritePost, "/tmp/a.nim", langNim).len == 0
 
+  test "A filter matching only the name as given still applies":
+    let byLink = HookConfig(
+      enable: true,
+      entries: @[HookEntry(event: heBufWritePost, command: "x", filter: "^/link/")],
+    )
+    check byLink.hooksFor(heBufWritePost, "/real/a.nim", langNim, "/link/a.nim").len == 1
+    check byLink.hooksFor(heBufWritePost, "/real/a.nim", langNim).len == 0
+
+  test "A filter matches a relative name as shown, as given":
+    let bySrc = HookConfig(
+      enable: true,
+      entries: @[HookEntry(event: heBufWritePost, command: "x", filter: "^src/")],
+    )
+    check bySrc.hooksFor(heBufWritePost, "/proj/src/a.nim", langNim, "src/a.nim").len ==
+      1
+    check bySrc.hooksFor(heBufWritePost, "/proj/src/a.nim", langNim, "../src/a.nim").len ==
+      0
+
 suite "Hooks - config loading":
   test "Defaults":
     let (config, vr) = loadFromTomlString("")

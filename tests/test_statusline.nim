@@ -75,7 +75,7 @@ proc createTestTextBuffer(
   ## Create a TextBuffer for testing with optional file path and content
   result = newTextBuffer(content)
   if filePath.len > 0:
-    result.filePath = some(filePath)
+    result.takeName(filePath)
   if modified:
     # Simulate modification by incrementing changeSeq
     result.changeSeq = 1
@@ -1547,6 +1547,14 @@ suite "StatusLine - the home as ~":
       let cfg = createTestStatusLineConfig()
       check buildFileDisplay(tb, EditorMode.Filer, cfg).joined == " /"
 
+  test "Filer shows the directory as browsed, not where a symlink leads":
+    withHomes([home]):
+      createDir(home / "real" / "src")
+      createSymlink(home / "real", home / "proj")
+      let tb = createTestTextBuffer(home / "proj" / "src")
+      let cfg = createTestStatusLineConfig()
+      check buildFileDisplay(tb, EditorMode.Filer, cfg).joined == " ~/proj/src/"
+
   test "Filer adds no second separator to a stored trailing one":
     withHomes([home]):
       createDir(home / "a")
@@ -2096,7 +2104,7 @@ suite "StatusLine - sanitize control characters":
     let tb = createTestTextBuffer("/path/to/file.nim", false, "test")
     var gc = GitCacheState()
     gc.branchEntries[tb.id] = GitBranchCacheEntry(
-      path: tb.filePath.get, repositoryPath: "/path", populated: true
+      path: $tb.fullPath.get, repositoryPath: "/path", populated: true
     )
     gc.repositories["/path"] =
       GitRepositoryCacheEntry(name: "feat\x1B/branch\x00test\x7F", populated: true)
@@ -2113,7 +2121,7 @@ suite "StatusLine - sanitize control characters":
     var state = createTestState()
     let tb = createTestTextBuffer("/path/to/file.nim", false, "test")
     state.git.branchEntries[tb.id] = GitBranchCacheEntry(
-      path: tb.filePath.get, repositoryPath: "/path", populated: true
+      path: $tb.fullPath.get, repositoryPath: "/path", populated: true
     )
     state.git.repositories["/path"] =
       GitRepositoryCacheEntry(name: "fix\x00/awful\x1Bbranch", populated: true)
@@ -2126,7 +2134,7 @@ suite "StatusLine - sanitize control characters":
     let tb = createTestTextBuffer("/path/file.nim", false, "test")
     var gc = GitCacheState()
     gc.branchEntries[tb.id] = GitBranchCacheEntry(
-      path: tb.filePath.get, repositoryPath: "/path", populated: true
+      path: $tb.fullPath.get, repositoryPath: "/path", populated: true
     )
     gc.repositories["/path"] =
       GitRepositoryCacheEntry(name: "a\x1Bb\x00c漢\x7F", populated: true)

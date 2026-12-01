@@ -17,9 +17,11 @@
 #                                                                              #
 #[############################################################################]#
 
-import std/[os, unittest]
+import std/[options, os, unittest]
 
-import moepkg/path_key
+import pkg/results
+
+import moepkg/[buffer, path_key]
 
 suite "path_key - pathKey":
   test "An empty path has no key":
@@ -104,3 +106,136 @@ suite "path_key - sameFileEntity":
     check not sameFileEntity(missing, missing)
     check not sameFileEntity(missing, dir)
     check not sameFileEntity(dir, missing)
+
+proc named(path: string): Option[FullName] =
+  some(storedFullName(path))
+
+suite "path_key - fullName":
+  let root = expandFilename(getTempDir()) / "moe_test_full_name"
+
+  setup:
+    removeDir(root)
+    createDir(root / "proj")
+    createDir(root / "other" / "dir")
+    createSymlink(root / "other" / "dir", root / "proj" / "link")
+
+  teardown:
+    removeDir(root)
+
+  test "An empty path has no full name":
+    check fullName("").isNone
+
+  test "A relative path resolves against the current directory":
+    check fullName("a.txt") == named(getCurrentDir() / "a.txt")
+
+  test "A relative path resolves against the directory given":
+    check fullName("a.txt", root / "proj") == named(root / "proj" / "a.txt")
+    check fullName("a.txt", "").isNone
+    check fullName(root / "proj" / "a.txt", "") == named(root / "proj" / "a.txt")
+
+  test "A tilde is a name like any other":
+    check fullName("~" & $DirSep & "a.txt", root) == named(root / "~" / "a.txt")
+
+  test "`..` goes up from where a symlinked directory leads":
+    let sep = $DirSep
+    check fullName(root / "proj" / "link" & sep & ".." & sep & "x.txt") ==
+      named(root / "other" / "x.txt")
+
+  test "A relative `..` goes up from where a symlinked directory leads":
+    let start = getCurrentDir()
+    setCurrentDir(root / "proj")
+    defer:
+      setCurrentDir(start)
+    let sep = $DirSep
+    check fullName("link" & sep & ".." & sep & "x.txt") ==
+      named(root / "other" / "x.txt")
+
+  test "A symlinked directory is followed, the file itself is not":
+    createSymlink(root / "proj" / "a.txt", root / "proj" / "b.txt")
+    check fullName(root / "proj" / "link" / "b.txt") ==
+      named(root / "other" / "dir" / "b.txt")
+    check fullName(root / "proj" / "b.txt") == named(root / "proj" / "b.txt")
+
+  test "Directories that do not exist yet are taken as written":
+    let sep = $DirSep
+    check fullName(root / "new" / "sub" & sep & ".." & sep & "a.txt") ==
+      named(root / "new" / "a.txt")
+
+  test "A relative path has none once the current directory is gone":
+    let start = getCurrentDir()
+    createDir(root / "gone")
+    setCurrentDir(root / "gone")
+    removeDir(root / "gone")
+    defer:
+      setCurrentDir(start)
+    check fullName("a.txt").isNone
+    check fullName(root / "proj" / "a.txt") == named(root / "proj" / "a.txt")
+
+  test "A buffer read through a directory named ~ is named the file it read":
+    let start = getCurrentDir()
+    createDir(root / "~")
+    writeFile(root / "~" / "notes.txt", "x")
+    setCurrentDir(root)
+    defer:
+      setCurrentDir(start)
+    let buf = newTextBuffer()
+    check buf.loadFile("~" & $DirSep & "notes.txt").isOk
+    check buf.fullPath == named(root / "~" / "notes.txt")
+    check buf.bufferName == some("~" & $DirSep & "notes.txt")
+
+suite "path_key - shortenedName":
+  test "A path under the directory is relative to it":
+    check shortenedName("/a/b/c.txt", "/a") == "b/c.txt"
+    check shortenedName("/a/b/c.txt", "/a/") == "b/c.txt"
+
+  test "A path elsewhere stays full, never `../`":
+    check shortenedName("/a/b/c.txt", "/a/x") == "/a/b/c.txt"
+    check shortenedName("/ab/c.txt", "/a") == "/ab/c.txt"
+
+  test "The directory itself is not shortened to nothing":
+    check shortenedName("/a", "/a") == "/a"
+
+  test "Under the root directory the name stays full":
+    check shortenedName("/etc/hosts", "/") == "/etc/hosts"
+
+suite "buffer - the file a buffer holds, through a symlinked directory":
+  let root = expandFilename(getTempDir()) / "moe_test_holds_file"
+
+  setup:
+    removeDir(root)
+    createDir(root / "proj")
+    createDir(root / "other" / "dir")
+    createSymlink(root / "other" / "dir", root / "proj" / "link")
+    writeFile(root / "proj" / "x.txt", "proj")
+    writeFile(root / "other" / "x.txt", "other")
+
+  teardown:
+    removeDir(root)
+
+  test "`..` after a symlinked directory names the file it leads to":
+    let buf = newTextBuffer("", some(root / "proj" / "x.txt"))
+    let sep = $DirSep
+    let viaLink = root / "proj" / "link" & sep & ".." & sep & "x.txt"
+
+    check not buf.bufferHoldsFile(viaLink)
+    check indexOfBufferHoldingPath([buf], viaLink) == -1
+    check buf.bufferHoldsFile(root / "proj" / "x.txt")
+
+  test "A buffer named through the link holds the file it leads to":
+    let buf = newTextBuffer("", some(root / "proj" / "link" / "a.txt"))
+
+    check buf.fullPathString == root / "other" / "dir" / "a.txt"
+    check buf.bufferName == some(root / "proj" / "link" / "a.txt")
+    check buf.bufferHoldsFile(root / "other" / "dir" / "a.txt")
+
+  test "A relative name with the current directory gone names nothing":
+    let start = getCurrentDir()
+    createDir(root / "gone")
+    setCurrentDir(root / "gone")
+    removeDir(root / "gone")
+    defer:
+      setCurrentDir(start)
+    let buf = newTextBuffer("", some("a.txt"))
+
+    check buf.fullPath.isNone
+    check buf.bufferName.isNone

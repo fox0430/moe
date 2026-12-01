@@ -1,6 +1,6 @@
 import std/[unittest, os, options, json, strutils]
 import pkg/results
-import ../src/moepkg/[backup, buffer, config]
+import ../src/moepkg/[backup, buffer, config, path_key]
 
 let TestBackupDir = getTempDir() / "moe_test_backup"
 
@@ -119,11 +119,11 @@ suite "backup - getBackupDirForSource and getBackupFiles":
 
   test "Return empty string when base backup dir doesn't exist":
     cleanupTestDir()
-    let result = getBackupDirForSource("/nonexistent", "/some/file.txt")
+    let result = getBackupDirForSource("/nonexistent", fullName("/some/file.txt").get)
     check result == ""
 
   test "Return empty string when no matching backup exists":
-    let result = getBackupDirForSource(TestBackupDir, "/some/file.txt")
+    let result = getBackupDirForSource(TestBackupDir, fullName("/some/file.txt").get)
     check result == ""
 
   test "Find existing backup directory for source file":
@@ -133,8 +133,59 @@ suite "backup - getBackupDirForSource and getBackupFiles":
     let jsonContent = %*{"path": "/home/user/test.txt"}
     writeFile(backupSubDir / "backup.json", $jsonContent)
 
-    let result = getBackupDirForSource(TestBackupDir, "/home/user/test.txt")
+    let result =
+      getBackupDirForSource(TestBackupDir, fullName("/home/user/test.txt").get)
     check result == backupSubDir
+
+  test "Find a backup recorded through a symlinked directory by its full name":
+    let real = expandFilename(getTempDir()) / "moe_test_backup_real"
+    let link = getTempDir() / "moe_test_backup_link"
+    createDir(real)
+    removeFile(link)
+    createSymlink(real, link)
+    defer:
+      removeFile(link)
+      removeDir(real)
+    let backupSubDir = TestBackupDir / "abc123"
+    createDir(backupSubDir)
+    let old = $(%*{"path": link / "test.txt"})
+    writeFile(backupSubDir / "backup.json", old)
+
+    check getBackupDirForSource(TestBackupDir, fullName(real / "test.txt").get) ==
+      backupSubDir
+    check readFile(backupSubDir / "backup.json") == old
+
+  test "A resolved full name is taken as it is":
+    let backupSubDir = TestBackupDir / "abc123"
+    createDir(backupSubDir)
+    writeFile(
+      backupSubDir / "backup.json",
+      $(%*{"path": "/link/test.txt", "fullPath": "/real/test.txt"}),
+    )
+
+    check getBackupDirForSource(TestBackupDir, fullName("/real/test.txt").get) ==
+      backupSubDir
+
+  test "Of directories for one file, the one with the newest backup is taken":
+    for (dir, path, newest) in [
+      ("a", "/data/./test.txt", "2025-01-15T10:30:45+09:00"),
+      ("b", "/data/test.txt", "2025-01-16T10:30:45+09:00"),
+      ("c", "/data/sub/../test.txt", "2025-01-14T10:30:45+09:00"),
+    ]:
+      createDir(TestBackupDir / dir)
+      writeFile(TestBackupDir / dir / "backup.json", $(%*{"path": path}))
+      writeFile(TestBackupDir / dir / newest, "content")
+
+    check getBackupDirForSource(TestBackupDir, fullName("/data/test.txt").get) ==
+      TestBackupDir / "b"
+
+  test "Of directories for one file with no backups, the first by name is taken":
+    for dir in ["b", "a"]:
+      createDir(TestBackupDir / dir)
+      writeFile(TestBackupDir / dir / "backup.json", $(%*{"path": "/data/test.txt"}))
+
+    check getBackupDirForSource(TestBackupDir, fullName("/data/test.txt").get) ==
+      TestBackupDir / "a"
 
   test "Return empty string for different source file":
     let backupSubDir = TestBackupDir / "abc123"
@@ -142,7 +193,8 @@ suite "backup - getBackupDirForSource and getBackupFiles":
     let jsonContent = %*{"path": "/home/user/test.txt"}
     writeFile(backupSubDir / "backup.json", $jsonContent)
 
-    let result = getBackupDirForSource(TestBackupDir, "/home/user/other.txt")
+    let result =
+      getBackupDirForSource(TestBackupDir, fullName("/home/user/other.txt").get)
     check result == ""
 
   test "getBackupFiles returns files for existing source":
@@ -152,12 +204,12 @@ suite "backup - getBackupDirForSource and getBackupFiles":
     writeFile(backupSubDir / "backup.json", $jsonContent)
     writeFile(backupSubDir / "2025-01-15T10:30:45+09:00", "backup content")
 
-    let files = getBackupFiles(TestBackupDir, "/home/user/myfile.txt")
+    let files = getBackupFiles(TestBackupDir, fullName("/home/user/myfile.txt").get)
     check files.len == 1
     check "2025-01-15T10:30:45+09:00" in files
 
   test "getBackupFiles returns empty seq for non-existent source":
-    let files = getBackupFiles(TestBackupDir, "/nonexistent/file.txt")
+    let files = getBackupFiles(TestBackupDir, fullName("/nonexistent/file.txt").get)
     check files.len == 0
 
   test "Find existing backup directory when baseBackupDir contains glob metachars":
@@ -177,8 +229,52 @@ suite "backup - getBackupDirForSource and getBackupFiles":
     let jsonContent = %*{"path": "/home/user/glob.txt"}
     writeFile(backupSubDir / "backup.json", $jsonContent)
 
-    let result = getBackupDirForSource(bracketDir, "/home/user/glob.txt")
+    let result = getBackupDirForSource(bracketDir, fullName("/home/user/glob.txt").get)
     check result == backupSubDir
+
+suite "backup - migrateBackupInfo":
+  setup:
+    cleanupTestDir()
+    createDir(TestBackupDir)
+
+  teardown:
+    cleanupTestDir()
+
+  test "An older backup.json gets the full name of its path":
+    let real = expandFilename(getTempDir()) / "moe_test_backup_migrate_real"
+    let link = getTempDir() / "moe_test_backup_migrate_link"
+    createDir(real)
+    removeFile(link)
+    createSymlink(real, link)
+    defer:
+      removeFile(link)
+      removeDir(real)
+    let backupSubDir = TestBackupDir / "abc123"
+    createDir(backupSubDir)
+    writeFile(backupSubDir / "backup.json", $(%*{"path": link / "test.txt"}))
+
+    check migrateBackupInfo(TestBackupDir).isOk
+    let migrated = json.parseFile(backupSubDir / "backup.json")
+    check migrated["path"].getStr == link / "test.txt"
+    check migrated["fullPath"].getStr == real / "test.txt"
+    check getBackupDirForSource(TestBackupDir, fullName(real / "test.txt").get) ==
+      backupSubDir
+
+  test "A backup.json with a full name, or a relative path, is left as it is":
+    let known = $(%*{"path": "/link/test.txt", "fullPath": "/real/test.txt"})
+    let relative = $(%*{"path": "rel/test.txt"})
+    createDir(TestBackupDir / "known")
+    createDir(TestBackupDir / "relative")
+    writeFile(TestBackupDir / "known" / "backup.json", known)
+    writeFile(TestBackupDir / "relative" / "backup.json", relative)
+
+    check migrateBackupInfo(TestBackupDir).isOk
+    check readFile(TestBackupDir / "known" / "backup.json") == known
+    check readFile(TestBackupDir / "relative" / "backup.json") == relative
+
+  test "No backup directory is not an error":
+    cleanupTestDir()
+    check migrateBackupInfo(TestBackupDir).isOk
 
 suite "backup - backupBuffer":
   setup:
@@ -193,7 +289,7 @@ suite "backup - backupBuffer":
       config = createTestConfig()
     discard buf.insertText(BufferPosition(line: 0, column: 0), "test content")
 
-    let result = backupBuffer(buf.filePath, buf.getTextString(), config)
+    let result = backupBuffer(buf.fullPath, buf.getTextString(), config)
     check result.isErr
     check result.error == "No file path"
 
@@ -206,7 +302,7 @@ suite "backup - backupBuffer":
     discard buf.insertText(BufferPosition(line: 0, column: 0), "new ")
 
     let config = createTestConfig()
-    let result = backupBuffer(buf.filePath, buf.getTextString(), config)
+    let result = backupBuffer(buf.fullPath, buf.getTextString(), config)
 
     check result.isOk
     check result.get().startsWith(TestBackupDir)
@@ -227,7 +323,7 @@ suite "backup - backupBuffer":
     discard buf.loadFile(testSourceFile)
 
     let config = createTestConfig(dirToExclude = @[getTempDir() / "excluded"])
-    let result = backupBuffer(buf.filePath, buf.getTextString(), config)
+    let result = backupBuffer(buf.fullPath, buf.getTextString(), config)
 
     check result.isErr
     check result.error == "Directory excluded from backup"
@@ -244,7 +340,7 @@ suite "backup - backupBuffer":
     discard buf.loadFile(testSourceFile)
 
     let config = createTestConfig(dirToExclude = @[getTempDir() / "excluded"])
-    let result = backupBuffer(buf.filePath, buf.getTextString(), config)
+    let result = backupBuffer(buf.fullPath, buf.getTextString(), config)
 
     check result.isErr
     check result.error == "Directory excluded from backup"
@@ -252,6 +348,66 @@ suite "backup - backupBuffer":
     removeFile(testSourceFile)
     removeDir(getTempDir() / "excluded/subdir")
     removeDir(getTempDir() / "excluded")
+
+  test "A file opened through a symlinked directory is excluded by either name":
+    let real = expandFilename(getTempDir()) / "moe_test_backup_real"
+    let link = getTempDir() / "moe_test_backup_link"
+    createDir(real)
+    removeFile(link)
+    createSymlink(real, link)
+    defer:
+      removeFile(link)
+      removeDir(real)
+    writeFile(real / "test.txt", "content")
+
+    let buf = newTextBuffer()
+    discard buf.loadFile(link / "test.txt")
+    check buf.fullPathString == real / "test.txt"
+
+    for excluded in [link, real]:
+      let result = backupBuffer(
+        buf.fullPath, buf.getTextString(), createTestConfig(dirToExclude = @[excluded])
+      )
+      check result.isErr
+      check result.error == "Directory excluded from backup"
+
+  test "A name through a symlink and `..` is excluded where it leads":
+    let root = expandFilename(getTempDir()) / "moe_test_backup_dotdot"
+    removeDir(root)
+    createDir(root / "real" / "sub")
+    createDir(root / "real" / "secret")
+    createDir(root / "secret")
+    createSymlink(root / "real" / "sub", root / "link")
+    defer:
+      removeDir(root)
+    writeFile(root / "real" / "secret" / "x.txt", "content")
+
+    let buf = newTextBuffer()
+    discard buf.loadFile(root & "/link/../secret/x.txt")
+    check buf.fullPathString == root / "real" / "secret" / "x.txt"
+
+    let config = createTestConfig(dirToExclude = @[root / "secret"])
+    check backupBuffer(buf.fullPath, buf.getTextString(), config).isOk
+
+  test "A symlinked excluded directory excludes the file shown by where it leads":
+    let real = expandFilename(getTempDir()) / "moe_test_backup_real"
+    let link = getTempDir() / "moe_test_backup_link"
+    createDir(real)
+    removeFile(link)
+    createSymlink(real, link)
+    defer:
+      removeFile(link)
+      removeDir(real)
+    writeFile(real / "test.txt", "content")
+
+    let buf = newTextBuffer()
+    discard buf.loadFile(real / "test.txt")
+
+    let result = backupBuffer(
+      buf.fullPath, buf.getTextString(), createTestConfig(dirToExclude = @[link])
+    )
+    check result.isErr
+    check result.error == "Directory excluded from backup"
 
   test "Do not backup when content unchanged":
     let testSourceFile = getTempDir() / "moe_test_unchanged.txt"
@@ -263,11 +419,11 @@ suite "backup - backupBuffer":
     let config = createTestConfig()
 
     # First backup should succeed
-    let result1 = backupBuffer(buf.filePath, buf.getTextString(), config)
+    let result1 = backupBuffer(buf.fullPath, buf.getTextString(), config)
     check result1.isOk
 
     # Second backup without changes should fail
-    let result2 = backupBuffer(buf.filePath, buf.getTextString(), config)
+    let result2 = backupBuffer(buf.fullPath, buf.getTextString(), config)
     check result2.isErr
     check result2.error == "No changes since last backup"
 
@@ -283,7 +439,7 @@ suite "backup - backupBuffer":
     let config = createTestConfig()
 
     # First backup
-    let result1 = backupBuffer(buf.filePath, buf.getTextString(), config)
+    let result1 = backupBuffer(buf.fullPath, buf.getTextString(), config)
     check result1.isOk
 
     # Modify buffer
@@ -293,7 +449,7 @@ suite "backup - backupBuffer":
     sleep(1100)
 
     # Second backup should succeed
-    let result2 = backupBuffer(buf.filePath, buf.getTextString(), config)
+    let result2 = backupBuffer(buf.fullPath, buf.getTextString(), config)
     check result2.isOk
     check result1.get() != result2.get()
 
@@ -309,7 +465,7 @@ suite "backup - backupBuffer":
     let config = createTestConfig()
 
     # First backup
-    let result1 = backupBuffer(buf.filePath, buf.getTextString(), config)
+    let result1 = backupBuffer(buf.fullPath, buf.getTextString(), config)
     check result1.isOk
     let backupDir1 = result1.get().parentDir
 
@@ -317,7 +473,7 @@ suite "backup - backupBuffer":
     discard buf.insertText(BufferPosition(line: 0, column: 0), "v2 ")
     sleep(1100)
 
-    let result2 = backupBuffer(buf.filePath, buf.getTextString(), config)
+    let result2 = backupBuffer(buf.fullPath, buf.getTextString(), config)
     check result2.isOk
     let backupDir2 = result2.get().parentDir
 
@@ -336,10 +492,44 @@ suite "backup - backupBuffer":
     discard buf.loadFile(testSourceFile)
 
     let config = createTestConfig(dirToExclude = @[getTempDir() / "etc"])
-    let result = backupBuffer(buf.filePath, buf.getTextString(), config)
+    let result = backupBuffer(buf.fullPath, buf.getTextString(), config)
 
     # Should succeed because /tmp/etcfoo is not /tmp/etc
     check result.isOk
 
     removeFile(testSourceFile)
     removeDir(getTempDir() / "etcfoo")
+
+  test "A relative excluded entry excludes nothing, whatever the current directory":
+    let dir = expandFilename(getTempDir()) / "moe_test_backup_rel"
+    createDir(dir / "build")
+    writeFile(dir / "build" / "test.txt", "content")
+    let start = getCurrentDir()
+    setCurrentDir(dir)
+    defer:
+      setCurrentDir(start)
+      removeDir(dir)
+
+    let buf = newTextBuffer()
+    discard buf.loadFile(dir / "build" / "test.txt")
+
+    let config = createTestConfig(dirToExclude = @["build"])
+    check backupBuffer(buf.fullPath, buf.getTextString(), config).isOk
+
+  test "A leading ~ in an excluded entry is the home directory":
+    let home = expandFilename(getTempDir()) / "moe_test_backup_home"
+    createDir(home / "private")
+    writeFile(home / "private" / "test.txt", "content")
+    let savedHome = getEnv("HOME")
+    putEnv("HOME", home)
+    defer:
+      putEnv("HOME", savedHome)
+      removeDir(home)
+
+    let buf = newTextBuffer()
+    discard buf.loadFile(home / "private" / "test.txt")
+
+    let config = createTestConfig(dirToExclude = @["~/private"])
+    let result = backupBuffer(buf.fullPath, buf.getTextString(), config)
+    check result.isErr
+    check result.error == DirExcludedFromBackupError

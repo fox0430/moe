@@ -45,7 +45,10 @@ proc processJumpResult*(e: Editor, r: HandlerResult): bool =
         let fileName =
           if bufOpt.isSome:
             let buf = bufOpt.get
-            if buf.filePath.isSome: buf.filePath.get.extractFilename else: "[No Name]"
+            if buf.fullPath.isSome:
+              ($buf.fullPath.get).extractFilename
+            else:
+              "[No Name]"
           else:
             "[Invalid]"
         e.state.ui.tempMessages.add(

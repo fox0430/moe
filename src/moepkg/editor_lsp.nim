@@ -60,8 +60,8 @@ proc buildModifiedPathSuffix*(e: Editor, res: WorkspaceEditResult): string =
     return ""
   var allPaths: seq[string] = @[]
   for idx in res.modifiedBufferIndexes:
-    if idx >= 0 and idx < e.buffers.len and e.buffers[idx].filePath.isSome:
-      allPaths.add(e.buffers[idx].filePath.get)
+    if idx >= 0 and idx < e.buffers.len and e.buffers[idx].fullPath.isSome:
+      allPaths.add(e.buffers[idx].bufferName.get)
   let pathList = formatPathList(allPaths)
   if pathList.len > 0:
     result = ": " & pathList
@@ -139,18 +139,20 @@ proc applyDiagnosticsForUri*(
   ## Route publishDiagnostics to target buffer; drop stale or raw-buffer frames,
   ## and frames from a server that does not serve the buffer or about a
   ## document it left.
-  let path = pathKey(uriToPath(uri))
-  for buf in e.buffers:
-    if buf.filePath.isNone or not buf.bufferHoldsFile(path):
-      continue
+  # Made full as a buffer's name is, so it compares with the key sent.
+  let full = fullName(uriToPath(uri), "")
+  if full.isNone:
+    return
+  let path = $full.get
+  for buf in e.buffers.buffersHoldingFile(path):
     if e.lsp.requireLangId(buf) != some(langId) or not e.lsp.publishIsFor(buf, path):
       continue
     if not e.lspFeatureEnabled(buf, diagnostics):
       return
-    # Version is the didOpen key (buffer spelling), not the publish URI.
+    # Version is the didOpen key (the full name), not the publish URI.
     # A server that names the real path still compares against the holder.
     if version.isSome:
-      let sent = e.lsp.sentDocumentVersion(buf.filePath.get)
+      let sent = e.lsp.sentDocumentVersion(buf.fullPath.get)
       if sent.isSome and version.get < sent.get:
         return
       # Skip reports made before unsent edits.
@@ -211,7 +213,7 @@ proc resyncBufferAfterReload*(e: Editor, buf: TextBuffer) =
   ## Re-publish diagnostics after a reload. A plain didChange is skipped when
   ## the reloaded text equals the server's shadow, so re-open the document
   ## (didClose + didOpen) to force a fresh publish.
-  if not e.lsp.enabled or buf.filePath.isNone:
+  if not e.lsp.enabled or buf.fullPath.isNone:
     return
   e.lsp.onBufferClose(buf) # re-opened next regardless
   discard e.lsp.onBufferOpen(buf) # onBufferOpen reports its own failure
@@ -253,10 +255,9 @@ proc recoverFromFailedWorkspaceEdit*(
   ## A partial apply may also have shrunk a buffer, so cursors are re-clamped.
   if BufferStateInconsistentSuffix notin applyError:
     for path in collectWorkspaceEditPaths(edit):
-      for buf in e.buffers:
-        # Match by file, as the apply path does, so an alias is resynced too.
-        if buf.filePath.isSome and buf.bufferHoldsFile(path):
-          e.syncBufferAfterEdit(buf)
+      # Match by file, as the apply path does, so an alias is resynced too.
+      for buf in e.buffers.buffersHoldingFile(path):
+        e.syncBufferAfterEdit(buf)
   e.clampAllWindowCursors()
 
 proc editsPreviewedBuffer(e: Editor, edit: WorkspaceEdit): bool =
@@ -473,8 +474,8 @@ proc renotifyOpenBuffers(e: Editor, langId: string): int =
   ## automatic crash-recovery path: a freshly (re)started server has no open
   ## documents, so without this its diagnostics/completion stay dead.
   for buf in e.buffers:
-    if buf.filePath.isSome:
-      let bufLangIdOpt = e.lsp.service.getLanguageIdFromPath(buf.filePath.get)
+    if buf.fullPath.isSome:
+      let bufLangIdOpt = e.lsp.service.getLanguageIdFromPath($buf.fullPath.get)
       if bufLangIdOpt.isSome and bufLangIdOpt.get == langId:
         # Old baseline would cause staleness guard to reject future edits.
         if e.lsp.onBufferOpen(buf, serverIsFresh = true).isErr:
@@ -508,11 +509,11 @@ proc restartLspServer*(e: Editor): bool =
     return false
 
   let activeBuffer = e.activeBuffer()
-  if activeBuffer.filePath.isNone:
+  if activeBuffer.fullPath.isNone:
     e.state.statusMessage = "No file path for current buffer"
     return false
 
-  let langIdOpt = e.lsp.service.getLanguageIdFromPath(activeBuffer.filePath.get)
+  let langIdOpt = e.lsp.service.getLanguageIdFromPath($activeBuffer.fullPath.get)
   if langIdOpt.isNone:
     e.state.statusMessage = "No LSP support for this file type"
     return false

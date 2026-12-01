@@ -34,7 +34,7 @@ proc newBookmarkManagerState*(): BookmarkManagerState =
 proc bookmarkEntries*(buffers: seq[TextBuffer]): seq[BookmarkEntry] =
   ## One entry for each bookmark in `buffers`.
   for buf in buffers:
-    let filePath = if buf.filePath.isSome: buf.filePath.get else: "No Name"
+    let filePath = buf.bufferName.get("No Name")
     for bline in buf.bookmarks:
       let text =
         if bline < buf.len:

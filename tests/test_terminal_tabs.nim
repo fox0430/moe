@@ -2834,7 +2834,7 @@ suite "Terminal tabs - display integration":
   test ":b matches a file by a substring of its own label":
     let e = createTestEditor()
     let textBuf = e.buffers[0]
-    textBuf.filePath = some("/tmp/[Terminal: bash].log")
+    textBuf.takeName("/tmp/[Terminal: bash].log")
     require e.tryActivateBuffer(textBuf.id).isOk
     discard registerFakeTerminal(e, "bash")
     require e.tryActivateBuffer(textBuf.id).isOk
@@ -2846,7 +2846,7 @@ suite "Terminal tabs - display integration":
   test ":b prefers an exact session name over an exact file name":
     let e = createTestEditor()
     let textBuf = e.buffers[0]
-    textBuf.filePath = some("/tmp/bash")
+    textBuf.takeName("/tmp/bash")
     let termBuf = registerFakeTerminal(e, "bash")
     require e.tryActivateBuffer(textBuf.id).isOk
 
@@ -2856,7 +2856,7 @@ suite "Terminal tabs - display integration":
   test ":b prefers a file exact match over a session partial match":
     let e = createTestEditor()
     let textBuf = e.buffers[0]
-    textBuf.filePath = some("/tmp/bash")
+    textBuf.takeName("/tmp/bash")
     let termBuf = registerFakeTerminal(e, "bash_backup")
     require e.tryActivateBuffer(termBuf.id).isOk
 
@@ -2866,7 +2866,7 @@ suite "Terminal tabs - display integration":
   test ":b prefers a session partial match over a file partial match":
     let e = createTestEditor()
     let textBuf = e.buffers[0]
-    textBuf.filePath = some("/tmp/bash_backup.log")
+    textBuf.takeName("/tmp/bash_backup.log")
     let termBuf = registerFakeTerminal(e, "bash_backup")
     require e.tryActivateBuffer(textBuf.id).isOk
 
@@ -2903,7 +2903,7 @@ suite "Terminal tabs - display integration":
   test ":b to the tab under an in-place viewer closes the viewer (name)":
     let e = createTestEditor()
     let textBuf = e.buffers[0]
-    textBuf.filePath = some("/tmp/viewer_covered.txt")
+    textBuf.takeName("/tmp/viewer_covered.txt")
     let bmState = newBufferManagerState()
     bmState.updateEntries(e.getBufferInfos(e.commandTab().id))
     discard e.enterViewerMode(

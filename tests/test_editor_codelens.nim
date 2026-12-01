@@ -78,7 +78,7 @@ suite "CodeLens Cache":
     let e = createTestEditor()
     # The cache must be owned by the active buffer or the filePath guard returns
     # @[] (see "getCodeLensItemsForCurrentLine - foreign cache" below).
-    e.activeBuffer().filePath = some("/test/file.nim")
+    e.activeBuffer().takeName("/test/file.nim")
     e.state.lspCache.codeLensCache.isValid = true
     e.state.lspCache.codeLensCache.filePath = "/test/file.nim"
     e.state.lspCache.codeLensCache.bufferId = e.activeBuffer.id
@@ -95,7 +95,7 @@ suite "CodeLens Cache":
     # After a buffer switch the line-keyed cache may still hold the previous
     # file's lenses; the filePath guard must suppress them.
     let e = createTestEditor()
-    e.activeBuffer().filePath = some("/test/current.nim")
+    e.activeBuffer().takeName("/test/current.nim")
     e.state.lspCache.codeLensCache.isValid = true
     e.state.lspCache.codeLensCache.filePath = "/test/previous.nim"
     e.state.lspCache.codeLensCache.itemsByLine =
@@ -311,7 +311,7 @@ suite "Semantic Tokens Cache":
     # response is stale and must not stamp the cache as valid.
     let e = createTestEditor()
     let buf = e.activeBuffer()
-    buf.filePath = some("/test/file.nim")
+    buf.takeName("/test/file.nim")
 
     let ctx = LspRequestContext(
       requestId: 1,
@@ -360,7 +360,7 @@ suite "Semantic Tokens Cache":
     # was permanently unsatisfiable and the request re-fired every debounce
     # tick.
     let e = createTestEditor()
-    e.activeBuffer().filePath = some("/test/file.nim")
+    e.activeBuffer().takeName("/test/file.nim")
     e.viewport.topLine = 0
     e.viewport.height = 24
     # Fresh buffer is a single empty line, so lastLine == 0 < height.
@@ -377,7 +377,7 @@ suite "Semantic Tokens Cache":
 
   test "semanticTokensCacheCoversViewport - short bottomLine misses on large buffer":
     let e = createTestEditor()
-    e.activeBuffer().filePath = some("/test/file.nim")
+    e.activeBuffer().takeName("/test/file.nim")
     var text = ""
     for _ in 0 ..< 99:
       text.add('\n')
@@ -397,7 +397,7 @@ suite "Semantic Tokens Cache":
 
   test "semanticTokensCacheCoversViewport - rejects on filePath/changeSeq/topLine":
     let e = createTestEditor()
-    e.activeBuffer().filePath = some("/test/file.nim")
+    e.activeBuffer().takeName("/test/file.nim")
     e.viewport.topLine = 0
     e.viewport.height = 24
 
@@ -482,7 +482,7 @@ suite "CodeLens Cache Validation":
     # results out.
     let e = createTestEditor()
     let buf = e.activeBuffer()
-    buf.filePath = some("/path/to/collide.nim")
+    buf.takeName("/path/to/collide.nim")
 
     check buf.insertText(BufferPosition(line: 0, column: 0), "a").isOk
     let seqAfterA = buf.changeSeq
@@ -491,7 +491,7 @@ suite "CodeLens Cache Validation":
     check buf.insertText(BufferPosition(line: 0, column: 1), "b").isOk
     e.state.lspCache.codeLensCache = CodeLensCache(
       isValid: true,
-      filePath: buf.filePath.get,
+      filePath: $buf.fullPath.get,
       contentVersion: buf.contentVersion,
       itemsByLine: initTable[int, seq[CodeLensItem]](),
     )
@@ -511,7 +511,7 @@ suite "CodeLens Cache Validation":
 suite "CodeLens Response Generation":
   test "stale generation does not overwrite a newer cache":
     let e = createTestEditor()
-    e.activeBuffer().filePath = some("/test/file.nim")
+    e.activeBuffer().takeName("/test/file.nim")
     let reqVer = e.activeBuffer().contentVersion
 
     # Generation 2 represents the latest in-flight response.
@@ -761,7 +761,7 @@ proc runnableItem(title = "Run test"): CodeLensItem =
 suite "CodeLens Column Extraction":
   test "extracts UTF-16 character as a rune-index column":
     let e = createTestEditor()
-    e.activeBuffer().filePath = some("/test/file.nim")
+    e.activeBuffer().takeName("/test/file.nim")
     # "a😀b": rune indexes a=0, 😀=1, b=2; UTF-16 offsets a=0, 😀=1..2, b=3
     discard e.activeBuffer().insertText(BufferPosition(line: 0, column: 0), "a😀b")
     e.state.lspCache.featureGeneration[lrfCodeLens] = 1
@@ -776,7 +776,7 @@ suite "CodeLens Column Extraction":
 
   test "sorts items on a line by column (server order out of order)":
     let e = createTestEditor()
-    e.activeBuffer().filePath = some("/test/file.nim")
+    e.activeBuffer().takeName("/test/file.nim")
     discard e.activeBuffer().insertText(BufferPosition(line: 0, column: 0), "abcdefgh")
     e.state.lspCache.featureGeneration[lrfCodeLens] = 1
     waitFor e.processCodeLensResponse(
@@ -799,7 +799,7 @@ suite "CodeLens Column Extraction":
     # still-title-less lens is dropped (no crash, no cached item).
     let e = createTestEditor()
     check not e.lsp.enabled
-    e.activeBuffer().filePath = some("/test/file.nim")
+    e.activeBuffer().takeName("/test/file.nim")
     discard e.activeBuffer().insertText(BufferPosition(line: 0, column: 0), "let x = 1")
     e.state.lspCache.featureGeneration[lrfCodeLens] = 1
 
@@ -816,7 +816,7 @@ suite "CodeLens Virtual Text Provider":
     e.lsp.enabled = true
     e.config.lsp.codeLens.enable = true
     e.config.lsp.inlayHint.enable = false
-    e.activeBuffer().filePath = some("/test/current.nim")
+    e.activeBuffer().takeName("/test/current.nim")
     e.state.lspCache.codeLensCache = CodeLensCache(
       isValid: true,
       filePath: "/test/current.nim",
@@ -833,7 +833,7 @@ suite "CodeLens Virtual Text Provider":
     e.lsp.enabled = true
     e.config.lsp.codeLens.enable = true
     e.config.lsp.inlayHint.enable = false
-    e.activeBuffer().filePath = some("/test/current.nim")
+    e.activeBuffer().takeName("/test/current.nim")
     e.state.lspCache.codeLensCache = CodeLensCache(
       isValid: true,
       filePath: "/test/previous.nim",
@@ -847,7 +847,7 @@ suite "CodeLens Virtual Text Provider":
     e.lsp.enabled = true
     e.config.lsp.codeLens.enable = true
     e.config.lsp.inlayHint.enable = false
-    e.activeBuffer().filePath = some("/test/current.nim")
+    e.activeBuffer().takeName("/test/current.nim")
     e.state.lspCache.codeLensCache = CodeLensCache(
       isValid: false,
       filePath: "/test/current.nim",
@@ -858,7 +858,7 @@ suite "CodeLens Virtual Text Provider":
 
   test "provider yields an end-of-line chunk with the codeLens color":
     let e = createTestEditor()
-    e.activeBuffer().filePath = some("/test/current.nim")
+    e.activeBuffer().takeName("/test/current.nim")
     e.state.lspCache.codeLensCache = CodeLensCache(
       isValid: true,
       filePath: "/test/current.nim",
@@ -879,7 +879,7 @@ suite "CodeLens Virtual Text Provider":
 
   test "renders inlay hints left of code lenses on the same line":
     let e = createTestEditor()
-    e.activeBuffer().filePath = some("/test/current.nim")
+    e.activeBuffer().takeName("/test/current.nim")
     e.lsp.enabled = true
     e.config.lsp.inlayHint.enable = true
     e.config.lsp.codeLens.enable = true
@@ -961,7 +961,7 @@ suite "CodeLens Execution":
   test "executeCurrentLineCodeLens - single item executes directly":
     let e = createTestEditor()
     e.lsp.enabled = true
-    e.activeBuffer().filePath = some("/test/file.nim")
+    e.activeBuffer().takeName("/test/file.nim")
     e.state.lspCache.codeLensCache = CodeLensCache(
       isValid: true,
       filePath: "/test/file.nim",
@@ -979,7 +979,7 @@ suite "CodeLens Execution":
     let e = createTestEditor()
     e.lsp.enabled = true
     e.viewport.height = 24
-    e.activeBuffer().filePath = some("/test/file.nim")
+    e.activeBuffer().takeName("/test/file.nim")
     e.state.lspCache.codeLensCache = CodeLensCache(
       isValid: true,
       filePath: "/test/file.nim",

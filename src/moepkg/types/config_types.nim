@@ -277,7 +277,11 @@ type
     mode* {.cfg, cfgDocDescription: "Display the current mode".}: bool
     filename* {.cfg, cfgDocDescription: "Display the filename".}: bool
     changedMark* {.cfg, cfgDocDescription: "Display the buffer changed mark".}: bool
-    directory* {.cfg, cfgDocDescription: "Display the directory of the path".}: bool
+    directory* {.
+      cfg,
+      cfgDocDescription:
+        "Display the file path as Vim's %f: as opened, but relative to the current directory when the file is under it for a full path given at startup and for every name after a `:cd`; false shows the filename only"
+    .}: bool
     gitChangedLines* {.cfg, cfgDocDescription: "Display number of changed lines".}: bool
     gitBranchName* {.cfg, cfgDocDescription: "Display the current git branch name".}:
       bool
@@ -374,7 +378,11 @@ type
       cfg,
       cfgNoUi,
       cfgDocDescription:
-        "Exclude dirs for where you don't want to produce automatic backups"
+        "Exclude dirs for where you don't want to produce automatic backups. " &
+        "A file is excluded when its path with directory symlinks followed " &
+        "lies under one. " &
+        "An entry through a symlinked directory also excludes where it leads. " &
+        "A leading ~ is the home directory; a relative entry excludes nothing"
     .}: seq[string]
 
   # Quick run settings

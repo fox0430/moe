@@ -1395,7 +1395,7 @@ suite "e2e: LspIntegration document lifecycle driven by lasm":
       check h.openFileNames(served) == @["rename_away." & Ext]
 
       # Save-as off served extension must close the old document.
-      buf.filePath = some(h.workspace / "rename_away.unclaimed")
+      buf.takeName(h.workspace / "rename_away.unclaimed")
       h.lsp.syncBuffer(buf)
 
       check h.openFileNames(served).len == 0
@@ -1411,7 +1411,7 @@ suite "e2e: LspIntegration document lifecycle driven by lasm":
       check h.lsp.onBufferOpen(buf).isOk
       check h.openFileNames(src) == @["move_from." & Ext]
 
-      buf.filePath = some(dst)
+      buf.takeName(dst)
       h.lsp.syncBuffer(buf)
 
       # Moved, not copied: one document, under the new URI.

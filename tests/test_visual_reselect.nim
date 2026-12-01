@@ -699,7 +699,7 @@ suite "gv":
     defer:
       removeFile(path)
     let e = newTestEditor("one\ntwo\nthree")
-    e.activeBuffer.filePath = some(path)
+    e.activeBuffer.takeName(path)
     e.addBuffer(e.activeBuffer)
     check e.keyBindingRegistry.addRuntimeMapping(EditorMode.Visual, "S", "save") == ""
     e.press("j", "v", "j", "S")

@@ -43,7 +43,7 @@ proc newPickerEditor(): Editor =
   result = newEditor(config)
   for i in countdown(files.high, 0):
     check result.executeCommandOverlay(":e " & files[i]) == roContinue
-  check result.activeBuffer.filePath == some(files[0])
+  check result.activeBuffer.fullPathString == files[0]
 
 proc typeKeys(e: Editor, spec: string) =
   ## Type `spec` with no frame between the keys, `<Name>` as one key.
@@ -62,7 +62,7 @@ proc resumeNow(e: Editor): bool =
   )
 
 proc shownFile(e: Editor): string =
-  e.activeBuffer.filePath.get("").extractFilename
+  e.activeBuffer.fullPathString.extractFilename
 
 proc keys(s: PickerSession): seq[string] =
   for item in s.items:
@@ -658,7 +658,7 @@ suite "picker: the screen":
     e.typeKeys(":picker buffers<Enter>beta<Esc>")
     var beta = BufferId(0)
     for b in e.buffers:
-      if b.filePath == some(files[1]):
+      if b.fullPathString == files[1]:
         beta = b.id
     check e.closeBuffer(beta).isOk
     check e.executeCommandOverlay(":log") == roContinue

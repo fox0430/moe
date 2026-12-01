@@ -148,7 +148,7 @@ block superseded_diffs_never_publish:
       doAssert not gc.diffEntries[b.id].pending.get.probe
       b.advanceContentVersion()
     of 1:
-      b.filePath = some(root / "sub/b.txt")
+      b.takeName(root / "sub/b.txt")
     else:
       gc.notifyGitRepositoryChanged(root)
     let revision = gc.revision
@@ -302,7 +302,7 @@ block failed_diff_completion_retries_in_event_mode:
       process: child,
       stage: gdsGitRoot,
       startTime: epochTime() - 10,
-      filePath: b.filePath.get,
+      filePath: $b.fullPath.get,
     )
   )
   gc.reapGitPipelines()
@@ -432,7 +432,7 @@ block a_new_path_is_probed_before_the_buffer_is_read:
   let b = load(root / "a.txt")
   gc.settle(b)
   doAssert gc.isBufferGitTracked(b)
-  b.filePath = some(root / "c.txt")
+  b.takeName(root / "c.txt")
   gc.scheduleGitRefresh(b)
   doAssert gc.diffEntries[b.id].pending.get.probe
   doAssert not gc.isBufferGitTracked(b)
