@@ -75,7 +75,7 @@ type
     ## b_last_used. A deleted buffer leaves its stamp under its file.
     clock*: int
     shown*: Table[BufferId, int] ## Per buffer still in `buffers`.
-    closed*: Table[string, int] ## Per `pathKey` of a deleted buffer.
+    closed*: Table[FullName, int] ## Per full name of a deleted buffer.
 
   Editor* = ref object
     state*: EditorState
@@ -303,7 +303,7 @@ proc addBuffer*(e: Editor, buf: TextBuffer) =
   e.buffers.add(buf)
   if buf.foldState.folds.len == 0:
     buf.foldEnable = e.config.standard.foldEnable
-    if buf.filePath.isSome or not buf.readOnly:
+    if buf.fullPath.isSome or not buf.readOnly:
       buf.foldMethod = e.config.standard.foldMethod
       e.state.syncIndentFolds(buf)
   e.bufferIdIndex[buf.id] = buf
@@ -337,8 +337,8 @@ proc deleteBufferAtNoLsp*(e: Editor, idx: int) =
   let used = e.bufferUse.shown.getOrDefault(id)
   if used > 0:
     e.bufferUse.shown.del(id)
-    if buf.filePath.isSome:
-      let key = pathKey(buf.filePath.get)
+    if buf.fullPath.isSome:
+      let key = buf.fullPath.get
       e.bufferUse.closed[key] = max(e.bufferUse.closed.getOrDefault(key), used)
   e.buffers.delete(idx)
   e.bufferIdIndex.del(id)

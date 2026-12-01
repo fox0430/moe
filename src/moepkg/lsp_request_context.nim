@@ -131,7 +131,11 @@ proc storeContextualRequest*(
       else:
         buffer.id,
     contentVersion: if buffer.isNil: 0 else: buffer.contentVersion,
-    path: if buffer.isNil or buffer.filePath.isNone: "" else: buffer.filePath.get,
+    path:
+      if buffer.isNil or buffer.fullPath.isNone:
+        ""
+      else:
+        $buffer.fullPath.get,
     generation: cache.featureGeneration[feature],
     cursorLine: if cursor.isSome: cursor.get.line else: -1,
     cursorCol: if cursor.isSome: cursor.get.column else: -1,
@@ -294,7 +298,7 @@ proc startContextualRequest*(
   ## preserved — a transient `startImpl` error (worker restart, transport
   ## hiccup) must not destroy a good in-flight response.
   let buf = e.activeBuffer
-  if buf.isNil or buf.filePath.isNone:
+  if buf.isNil or buf.fullPath.isNone:
     return err("no active file")
   startContextualRequestOnCache(
     e.lsp,

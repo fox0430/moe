@@ -200,7 +200,7 @@ See [How to use - Runtime Key Mapping](howtouse.md#runtime-key-mapping) for full
 
 moe supports [EditorConfig](https://editorconfig.org) for maintaining consistent coding styles across editors.
 
-When a file is opened, moe automatically looks for `.editorconfig` files and applies the settings to the buffer. EditorConfig is enabled by default and can be disabled in the configuration file.
+When a file is opened, moe automatically looks for `.editorconfig` files, from the file's directory with symlinks followed up to the root, and applies the settings to the buffer. EditorConfig is enabled by default and can be disabled in the configuration file.
 
 Supported properties:
 

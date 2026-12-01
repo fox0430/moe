@@ -410,7 +410,11 @@ proc writeBuffer(
   let saved = saveResult.get
   let isCopy = saved.kind == wkCopy
   e.logSave(saved.path, isCopy)
-  let wrote = (if isCopy: "Saved a copy: " else: "Saved: ") & saved.path
+  let wrote =
+    if isCopy:
+      "Saved a copy: " & saved.path
+    else:
+      "Saved: " & buffer.bufferName.get(saved.path)
   ok(QuitWrite(outcome: some(saved), wrote: wrote))
 
 proc writeBeforeQuit(
@@ -647,7 +651,10 @@ proc processSaveResult*(e: Editor, r: HandlerResult, activeBuffer: TextBuffer) =
       if e.config.notification.screenNotifications and
           e.config.notification.saveScreenNotify:
         e.state.statusMessage =
-          (if isCopy: "Saved a copy: " else: "Saved: ") & savedPath
+          if isCopy:
+            "Saved a copy: " & savedPath
+          else:
+            "Saved: " & activeBuffer.bufferName.get(savedPath)
       for warning in saveResult.get.warnings:
         e.appendStatus(warning)
       if isCopy:
@@ -669,10 +676,15 @@ proc processGotoLineResult*(e: Editor, r: HandlerResult, activeBuffer: TextBuffe
 proc enterFilerInActiveWindow*(e: Editor, path: string) =
   ## Open the filer on `path`, starting on the current file when it is there.
   let filerState = newFilerState(path)
-  let current = e.commandTab().filePath
+  let current = e.commandTab().fullPath
   if current.isSome:
-    let file = pathKey(current.get)
-    if file.parentDir == filerState.currentPath:
+    let file = $current.get
+    let dir =
+      try:
+        expandFilename(filerState.currentPath)
+      except OSError:
+        filerState.currentPath
+    if file.parentDir == dir:
       filerState.selectEntry(file.extractFilename)
   let entered = e.enterViewerMode(
     EditorMode.Filer,
@@ -711,8 +723,8 @@ proc toggleFileTree*(e: Editor, pathOpt: Option[string], activeBuffer: TextBuffe
   let rootPath =
     if pathOpt.isSome:
       pathOpt.get
-    elif activeBuffer.filePath.isSome:
-      parentDir(activeBuffer.filePath.get)
+    elif activeBuffer.fullPath.isSome:
+      parentDir($activeBuffer.fullPath.get)
     else:
       getCurrentDir()
 

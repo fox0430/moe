@@ -165,7 +165,7 @@ proc initLoadedBuffer*(e: Editor, buf: TextBuffer, origin: ReadOrigin) =
   ## read for the editor rather than the user.
   e.restoreBookmarks(buf)
   e.restoreCursorPosition(buf)
-  if buf.filePath.isSome and e.showGitDiff:
+  if buf.fullPath.isSome and e.showGitDiff:
     e.state.git.requestGitRefresh(buf)
   # Scan conflict markers regardless of the highlight config (like loadFile) so
   # conflict-navigation works as soon as this buffer becomes active.

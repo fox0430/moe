@@ -86,7 +86,7 @@ proc owedOnExit(event: HookEvent): bool =
   event == heBufWritePost
 
 proc matchingEntries(
-    e: Editor, event: HookEvent, path: string, language: SourceLanguage
+    e: Editor, event: HookEvent, path: string, language: SourceLanguage, shown = ""
 ): tuple[absPath: string, entries: seq[HookEntry]] =
   ## The entries matching `event` for `path`, and the absolute path.
   # `hooksFor` checks `enable`; this spares the path work when nothing is set.
@@ -94,7 +94,9 @@ proc matchingEntries(
     return
   let absPath = pathKey(path)
   # Matched first: the checks below stat the file.
-  let entries = e.config.hooks.hooksFor(event, absPath, language)
+  let entries = e.config.hooks.hooksFor(
+    event, absPath, language, if shown == absPath: "" else: shown
+  )
   if entries.len == 0:
     return
   case event
@@ -130,11 +132,11 @@ proc toHookCommand(
   )
 
 proc hookCommands(
-    e: Editor, event: HookEvent, path: string, language: SourceLanguage
+    e: Editor, event: HookEvent, path: string, language: SourceLanguage, shown = ""
 ): seq[HookCommand] =
   ## Every program entry matching `event` for `path`, resolved and ready to
   ## exec. An Ex command runs only where a write waits; see `writePreSteps`.
-  let (absPath, entries) = e.matchingEntries(event, path, language)
+  let (absPath, entries) = e.matchingEntries(event, path, language, shown)
   for entry in entries:
     if not entry.isExHook:
       let command = entry.toHookCommand(event, absPath, language)
@@ -151,10 +153,10 @@ type WritePreStep = object ## One `BufWritePre` entry for one write, in config o
       ## The loader refused what does not read; an entry built in code may not.
 
 proc writePreSteps(
-    e: Editor, path: string, language: SourceLanguage
+    e: Editor, path: string, language: SourceLanguage, shown = ""
 ): seq[WritePreStep] =
   ## Every `BufWritePre` entry matching `path`, programs and Ex commands.
-  let (absPath, entries) = e.matchingEntries(heBufWritePre, path, language)
+  let (absPath, entries) = e.matchingEntries(heBufWritePre, path, language, shown)
   for entry in entries:
     if entry.isExHook:
       result.add WritePreStep(
@@ -287,9 +289,22 @@ proc runHook(
     except Exception as ex:
       e.reportHookFailure($hook.event & " hook error: " & ex.msg)
 
-proc queueHooks*(e: Editor, event: HookEvent, path: string, language: SourceLanguage) =
+proc hookNames*(buf: TextBuffer, path: string): tuple[path, shown: string] =
+  ## The names hooks match for `buf` written to `path`: the full name, and
+  ## the name shown when `path` is its own file, else `path` as given.
+  let full = fullName(path)
+  if full.isSome and buf.fullPath == full:
+    ($full.get, buf.bufferName.get)
+  elif full.isSome:
+    ($full.get, path)
+  else:
+    (path, path)
+
+proc queueHooks*(
+    e: Editor, event: HookEvent, path: string, language: SourceLanguage, shown = ""
+) =
   ## Run the hooks `event` matches for `path` once the hooks ahead are done.
-  let hooks = e.hookCommands(event, path, language)
+  let hooks = e.hookCommands(event, path, language, shown)
   if hooks.len == 0:
     return
 
@@ -323,8 +338,8 @@ proc queueHooks*(e: Editor, event: HookEvent, buf: TextBuffer) =
     return
   if buf.isUtilityBuffer:
     return
-  if buf.filePath.isSome:
-    e.queueHooks(event, buf.filePath.get, buf.language)
+  if buf.fullPath.isSome:
+    e.queueHooks(event, $buf.fullPath.get, buf.language, buf.bufferName.get)
 
 type WritePreResult* = object ## What the `BufWritePre` hooks left a write.
   warnings*: seq[string]
@@ -490,7 +505,8 @@ proc runWritePreHooks*(
   ## order, and wait for them here, as Vim waits for its autocommands. Each
   ## output replaces the buffer. The first failure of a program ends the
   ## chain: the commands after it were to describe text it never changed.
-  let steps = e.writePreSteps(path, language)
+  let names = buf.hookNames(path)
+  let steps = e.writePreSteps(names.path, language, names.shown)
   if steps.len == 0:
     return
   if buf.inTransaction:

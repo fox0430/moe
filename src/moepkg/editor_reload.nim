@@ -172,7 +172,7 @@ proc finishReload*(e: Editor, buf: TextBuffer, filePath: string, announce = true
 
   if isActive:
     if announce:
-      e.state.statusMessage = "File reloaded: " & filePath
+      e.state.statusMessage = "File reloaded: " & buf.bufferName.get(filePath)
     e.refreshGitDiff()
     buf.refreshConflicts()
     e.state.timing.lastConflictScan = getMonoTime()
@@ -202,7 +202,8 @@ proc actOnExternalChange(e: Editor, buf: TextBuffer, filePath: string) =
     if not buf.externalModWarned:
       e.reportExternalChange(
         buf,
-        "Warning: " & filePath & " changed on disk (buffer has unsaved changes)",
+        "Warning: " & buf.bufferName.get(filePath) &
+          " changed on disk (buffer has unsaved changes)",
         isError = false,
       )
       buf.externalModWarned = true
@@ -239,10 +240,10 @@ proc checkBufferForExternalChange(e: Editor, buf: TextBuffer) =
   ## One buffer's half of the poll sweep: detect, then either owe the reload
   ## until the edit group closes or act on it now.
   # A viewer's buffer holds rendered content, not the file it came from.
-  if buf.isUtilityBuffer or buf.filePath.isNone or not buf.isExternallyModified():
+  if buf.isUtilityBuffer or buf.fullPath.isNone or not buf.isExternallyModified():
     return
 
-  let filePath = buf.filePath.get
+  let filePath = $buf.fullPath.get
 
   # Mid-edit: keep the text the session started on, warn now rather than let
   # the user type against a file that moved, and owe the reload.
@@ -251,7 +252,8 @@ proc checkBufferForExternalChange(e: Editor, buf: TextBuffer) =
     if not buf.externalModWarned:
       e.reportExternalChange(
         buf,
-        "Warning: " & filePath & " changed on disk (not reloaded while editing)",
+        "Warning: " & buf.bufferName.get(filePath) &
+          " changed on disk (not reloaded while editing)",
         isError = false,
       )
       buf.externalModWarned = true
@@ -274,8 +276,8 @@ proc maybeReloadExternallyModifiedFile*(e: Editor) =
   for buf in e.buffers:
     if buf.reloadDeferred and not e.isBeingEdited(buf):
       buf.reloadDeferred = false
-      if buf.filePath.isSome and buf.isExternallyModified():
-        e.actOnExternalChange(buf, buf.filePath.get)
+      if buf.fullPath.isSome and buf.isExternallyModified():
+        e.actOnExternalChange(buf, $buf.fullPath.get)
 
   let now = getMonoTime()
   let elapsed = now - e.state.timing.lastFileModCheck
@@ -296,12 +298,12 @@ proc reloadCurrentFile*(e: Editor, origin: ReadOrigin = roUser): Result[void, st
   ## fires `BufReadPost`; any other origin reloads quietly.
   let activeBuffer = e.activeBuffer()
   if activeBuffer.isUtilityBuffer:
-    # Its `filePath` is the directory it lists, not a file to read back.
+    # Its `fullPath` is the directory it lists, not a file to read back.
     return err("Cannot reload a listing")
-  if activeBuffer.filePath.isNone:
+  if activeBuffer.fullPath.isNone:
     return err("No file name")
 
-  let filePath = activeBuffer.filePath.get
+  let filePath = $activeBuffer.fullPath.get
   let reloadResult = activeBuffer.reloadFile()
   if reloadResult.isErr:
     return err(reloadResult.error)

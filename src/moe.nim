@@ -503,6 +503,7 @@ proc main() {.used.} =
   # The last search comes back as Vim's viminfo brings `@/` back. Not in
   # newEditor: tests construct editors and must not read the user's cache.
   editor.restoreLastSearch()
+  editor.migratePersistedRecords()
   # Pruned first so the index never lists what is about to go.
   for dir in newRecoveryStore(getCrashRecoveryBaseDir()).pruneSettledSessions():
     logInfo("moe", "Pruned settled recovery session " & dir.lastPathPart)
@@ -587,6 +588,10 @@ proc main() {.used.} =
         editor.openAdditionalStartupFiles(
           cmdLineConfig.filePaths, cmdLineConfig.isReadonly
         )
+      try:
+        editor.shortenNames(getCurrentDir(), force = false)
+      except OSError:
+        discard
 
   # As Vim's exe_commands, once every file is open, in the first window: on
   # the filer or the empty buffer too, so `moe +/pat` still sets the last

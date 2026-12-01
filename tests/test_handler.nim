@@ -30,6 +30,7 @@ from std/strutils import
   startsWith, strip
 
 import pkg/chronos
+import ../src/moepkg/path_key
 import ../src/moepkg/celina_backend
 import pkg/celina/core/mouse_logic
 
@@ -2739,7 +2740,7 @@ suite "Command mode - :w {file}, :wq {file} and :saveas, as Vim":
     check e.run(":w " & dst)
     check readFile(dst) == "A:orig\n"
     check readFile(src) == "orig\n"
-    check e.activeBuffer.filePath.get == src
+    check $e.activeBuffer.fullPath.get == src
     check e.activeBuffer.isModified
     check e.state.statusMessage == "Saved a copy: " & dst
 
@@ -2775,14 +2776,14 @@ suite "Command mode - :w {file}, :wq {file} and :saveas, as Vim":
     check e.activeBuffer.insertText(BufferPosition(line: 0, column: 0), "new").isOk
     check not e.run(":wq " & dst)
     check readFile(dst) == "new\n"
-    check e.activeBuffer.filePath.get == dst
+    check $e.activeBuffer.fullPath.get == dst
 
   test ":saveas {file} names the buffer":
     let e = modifiedOnSrc()
     check e.run(":saveas " & dst)
     check readFile(dst) == "A:orig\n"
     check readFile(src) == "orig\n"
-    check e.activeBuffer.filePath.get == dst
+    check $e.activeBuffer.fullPath.get == dst
     check not e.activeBuffer.isModified
 
   test ":saveas onto an existing file needs !":
@@ -2790,11 +2791,11 @@ suite "Command mode - :w {file}, :wq {file} and :saveas, as Vim":
     writeFile(dst, "other\n")
     check e.run(":saveas " & dst)
     check readFile(dst) == "other\n"
-    check e.activeBuffer.filePath.get == src
+    check $e.activeBuffer.fullPath.get == src
 
     check e.run(":saveas! " & dst)
     check readFile(dst) == "A:orig\n"
-    check e.activeBuffer.filePath.get == dst
+    check $e.activeBuffer.fullPath.get == dst
 
   test ":w with two file names writes nothing (E172)":
     let e = modifiedOnSrc()
@@ -2806,7 +2807,7 @@ suite "Command mode - :w {file}, :wq {file} and :saveas, as Vim":
     let e = modifiedOnSrc()
     check e.run(":saveas")
     check e.state.statusMessage == "Argument required"
-    check e.activeBuffer.filePath.get == src
+    check $e.activeBuffer.fullPath.get == src
     check e.activeBuffer.isModified
 
 suite "handleCommandModeEvent - exitOverlay on self-managed branches":
@@ -2864,6 +2865,24 @@ suite "enterFilerInActiveWindow":
     check e.state.mode == EditorMode.Filer
     check e.activeWindow.mode == EditorMode.Filer
     check e.activeWindow.modeState.kind == mskFiler
+
+  test "Starts on the current file in a directory reached through a symlink":
+    let real = expandFilename(getTempDir()) / "moe_test_filer_real"
+    let link = getTempDir() / "moe_test_filer_link"
+    createDir(real)
+    writeFile(real / "a.txt", "")
+    writeFile(real / "b.txt", "")
+    removeFile(link)
+    createSymlink(real, link)
+    defer:
+      removeFile(link)
+      removeDir(real)
+    let e = createTestEditorWithBuffer("hello")
+    e.activeBuffer.takeName(fullName(real / "b.txt").get, link / "b.txt")
+
+    e.enterFilerInActiveWindow(link)
+
+    check e.activeWindow.modeState.filer.getSelectedEntry.get.name == "b.txt"
 
 suite "handleCommandModeEvent - :putconfigfile":
   test "Overlay exited and config written":
@@ -5412,7 +5431,7 @@ suite "handleKeyCombo - Insert resumes after the Ctrl-o command":
     # The picker answers the command, so Insert resumes once it is gone.
     let e = createEditorForCtrlO("abc")
     let path = getTempDir() / "ctrl_o_codelens.unknownlang"
-    e.activeBuffer.filePath = some(path)
+    e.activeBuffer.takeName(path)
     e.lsp.enabled = true
     e.state.lspCache.codeLensCache = CodeLensCache(
       isValid: true,
@@ -5443,7 +5462,7 @@ suite "handleKeyCombo - Insert resumes after the Ctrl-o command":
   test "the command's message stays over the line's syntax error, as in Vim":
     let e = createEditorForCtrlO("abc")
     let path = getTempDir() / "ctrl_o_syntax_message.nim"
-    e.activeBuffer.filePath = some(path)
+    e.activeBuffer.takeName(path)
     e.activeBuffer.setDiagnostics(
       dsrcSyntaxCheck,
       @[BufferDiagnostic(startLine: 0, endLine: 0, severity: bdsError, message: "bad")],
@@ -7624,7 +7643,7 @@ suite "handleRecentFileModeKeyCombo - window cleanup":
     check e.state.mode == EditorMode.Normal
     check e.activeWindow.mode == EditorMode.Normal
     check e.state.statusMessage == "Opened: " & testFile
-    check e.activeBuffer.filePath == some(testFile)
+    check e.activeBuffer.fullPathString == testFile
 
   test "Enter on a missing file keeps the recent file window open":
     let e = createTestEditorWithBuffer("hello")
@@ -15061,7 +15080,7 @@ suite "Change directory command":
 
   setup:
     startDir = getCurrentDir()
-    tempRoot = getTempDir() / "moe_test_cd_" & $getCurrentProcessId()
+    tempRoot = expandFilename(getTempDir()) / "moe_test_cd_" & $getCurrentProcessId()
     createDir(tempRoot / "sub")
 
   teardown:
@@ -15101,46 +15120,51 @@ suite "Change directory command":
       "E344: Can't find directory \"" & tempRoot / "missing" & "\" in cdpath"
     check getCurrentDir() == startDir
 
-  test ":cd keeps a relative buffer name on the same file":
+  test ":cd keeps a buffer on its file and shortens the name shown":
     let e = createTestEditorWithBuffer("hello")
     setCurrentDir(tempRoot)
-    e.activeBuffer.filePath = some("a.txt")
+    e.activeBuffer.takeName(fullName(tempRoot / "a.txt").get, "a.txt")
     if e.activeBuffer notin e.buffers:
       e.buffers.add e.activeBuffer
 
     check e.executeCommandOverlay(":cd sub") == roContinue
-    check e.activeBuffer.filePath == some(tempRoot / "a.txt")
+    check e.activeBuffer.fullPathString == tempRoot / "a.txt"
+    check e.activeBuffer.bufferName == some(tempRoot / "a.txt")
+    check e.executeCommandOverlay(":cd -") == roContinue
+    check e.activeBuffer.bufferName == some("a.txt")
 
-  test ":cd normalizes a relative buffer name":
+  test "a name stays as given until :cd shortens it, as Vim":
     let e = createTestEditorWithBuffer("hello")
     setCurrentDir(tempRoot / "sub")
-    e.activeBuffer.filePath = some("../a.txt")
+    check e.activeBuffer.loadFile("../a.txt").isOk
     if e.activeBuffer notin e.buffers:
       e.buffers.add e.activeBuffer
+    check e.activeBuffer.fullPathString == tempRoot / "a.txt"
+    check e.activeBuffer.bufferName == some("../a.txt")
 
     check e.executeCommandOverlay(":cd " & tempRoot) == roContinue
-    check e.activeBuffer.filePath == some(tempRoot / "a.txt")
+    check e.activeBuffer.bufferName == some("a.txt")
 
-    e.activeBuffer.filePath = some("./b.txt")
-    check e.executeCommandOverlay(":cd sub") == roContinue
-    check e.activeBuffer.filePath == some(tempRoot / "b.txt")
+    check e.activeBuffer.loadFile("./b.txt").isOk
+    check e.activeBuffer.bufferName == some("./b.txt")
+    check e.executeCommandOverlay(":cd .") == roContinue
+    check e.activeBuffer.fullPathString == tempRoot / "b.txt"
+    check e.activeBuffer.bufferName == some("b.txt")
 
-  test ":cd refuses when a relative buffer name can't be resolved":
+  test ":cd leaves the current directory gone, the buffers on their files":
     let e = createTestEditorWithBuffer("hello")
     createDir(tempRoot / "gone")
     setCurrentDir(tempRoot / "gone")
-    removeDir(tempRoot / "gone")
-    e.activeBuffer.filePath = some("a.txt")
+    check e.activeBuffer.loadFile("a.txt").isOk
     if e.activeBuffer notin e.buffers:
       e.buffers.add e.activeBuffer
+    removeDir(tempRoot / "gone")
+    check e.activeBuffer.loadFile("b.txt").isErr
 
     check e.executeCommandOverlay(":cd " & tempRoot / "sub") == roContinue
-    check e.state.statusMessage ==
-      "Can't change directory: the current directory is gone; " &
-      "give \"a.txt\" a full path with :saveas or close it"
-    check e.activeBuffer.filePath == some("a.txt")
-    expect OSError:
-      discard getCurrentDir()
+    check getCurrentDir() == tempRoot / "sub"
+    check e.activeBuffer.fullPathString == tempRoot / "gone" / "a.txt"
+    check e.activeBuffer.bufferName == some(tempRoot / "gone" / "a.txt")
 
   test ":cd keeps the previous directory when the current one is gone":
     let e = createTestEditorWithBuffer("hello")
@@ -15183,22 +15207,25 @@ suite "Change directory command":
         osErrorMsg(OSErrorCode(posix.EACCES))
       check getCurrentDir() == startDir
 
-  test ":cd rewrites only relative buffer names":
+  test ":cd changes only the names shown":
     let e = createTestEditorWithBuffer("hello")
     setCurrentDir(tempRoot)
     let
-      relative = newTextBuffer("")
-      absolute = newTextBuffer("")
+      under = newTextBuffer("")
+      elsewhere = newTextBuffer("")
       unnamed = newTextBuffer("")
-    relative.filePath = some("a.txt")
-    absolute.filePath = some("/etc/hosts")
-    unnamed.filePath = some("")
-    e.buffers.add @[relative, absolute, unnamed]
+    under.takeName(fullName(tempRoot / "sub" / "a.txt").get, tempRoot / "sub" / "a.txt")
+    elsewhere.takeName("/etc/hosts")
+    unnamed.takeName("")
+    e.buffers.add @[under, elsewhere, unnamed]
 
     check e.executeCommandOverlay(":cd sub") == roContinue
-    check relative.filePath == some(tempRoot / "a.txt")
-    check absolute.filePath == some("/etc/hosts")
-    check unnamed.filePath == some("")
+    check under.fullPathString == tempRoot / "sub" / "a.txt"
+    check under.bufferName == some("a.txt")
+    check elsewhere.fullPathString == "/etc/hosts"
+    check elsewhere.bufferName == some("/etc/hosts")
+    check unnamed.fullPath.isNone
+    check unnamed.bufferName.isNone
 
   test ":cd ~ goes home":
     let e = createTestEditorWithBuffer("hello")
@@ -15253,15 +15280,16 @@ suite "Change directory command":
     check mgr.isActive()
     check mgr.menu.entries.len == 1 and mgr.menu.entries[0].command == "x.txt"
 
-  test ":cd leaves a buffer name under ~ alone":
+  test ":cd leaves a buffer named through a directory called ~ on its file":
     let e = createTestEditorWithBuffer("hello")
     setCurrentDir(tempRoot)
-    e.activeBuffer.filePath = some("~/a.txt")
+    e.activeBuffer.takeName("~/a.txt")
     if e.activeBuffer notin e.buffers:
       e.buffers.add e.activeBuffer
+    check e.activeBuffer.fullPathString == tempRoot / "~" / "a.txt"
 
     check e.executeCommandOverlay(":cd sub") == roContinue
-    check e.activeBuffer.filePath == some("~/a.txt")
+    check e.activeBuffer.fullPathString == tempRoot / "~" / "a.txt"
 
   test "typing :cd in a removed current directory completes and leaves it":
     proc press(e: Editor, keys: varargs[string]) =

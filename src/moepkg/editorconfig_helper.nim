@@ -239,7 +239,7 @@ proc applyEditorConfig*(buffer: TextBuffer, r: ResolvedEditorConfig) =
   if r.notApplicable.len > 0:
     logDebug(
       "editorconfig",
-      "Not applicable to " & buffer.filePath.get("(unnamed)") & " (held raw): " &
+      "Not applicable to " & buffer.bufferName.get("(unnamed)") & " (held raw): " &
         r.notApplicable.join(", "),
     )
 
@@ -250,18 +250,18 @@ proc applyEditorConfig*(buffer: TextBuffer, props: Table[string, string]) =
 proc applyEditorConfigToBuffer*(buffer: TextBuffer, config: EditorConfig) =
   ## Convenience proc that gets EditorConfig properties and applies them
   ## to a buffer. Does nothing if EditorConfig is disabled or buffer has no path.
-  if not config.editorConfig.enable or buffer.filePath.isNone:
+  if not config.editorConfig.enable or buffer.fullPath.isNone:
     buffer.noteSettingIssues(@[])
     return
 
-  let props = getEditorConfigProperties(buffer.filePath.get)
+  let props = getEditorConfigProperties($buffer.fullPath.get)
   if props.isSome:
     buffer.applyEditorConfig(
       resolveEditorConfig(props.get, buffer.allowsTextTransforms)
     )
     logDebug(
       "editorconfig",
-      "Applied EditorConfig to " & buffer.filePath.get & ": " & $props.get,
+      "Applied EditorConfig to " & buffer.bufferName.get & ": " & $props.get,
     )
   else:
     # No matching section (or file removed) — drop stale overrides so a reload

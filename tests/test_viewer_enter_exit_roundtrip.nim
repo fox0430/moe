@@ -130,7 +130,7 @@ proc injectPending(
     feature: feature,
     bufferId: buf.id,
     contentVersion: buf.contentVersion,
-    path: buf.filePath.get(""),
+    path: buf.fullPathString,
     generation: 1,
     cursorLine: -1,
     cursorCol: -1,
@@ -310,7 +310,7 @@ suite "Viewer round-trip - Filer":
     check e.state.mode == EditorMode.Normal
     check win.modeState.kind == mskNone
     check win.buffer != filerBuf
-    check win.buffer.filePath.get == target
+    check $win.buffer.fullPath.get == target
 
 suite "Viewer round-trip - BufferManager":
   test "hrBufferManagerSelectBuffer leaves the listing buffer behind":
@@ -326,7 +326,7 @@ suite "Viewer round-trip - BufferManager":
 
     var targetId = BufferId(0)
     for buf in e.buffers:
-      if buf.filePath == some(path):
+      if buf.fullPathString == path:
         targetId = buf.id
     check targetId != BufferId(0)
 
@@ -342,7 +342,7 @@ suite "Viewer round-trip - BufferManager":
     check e.state.mode == EditorMode.Normal
     check win.modeState.kind == mskNone
     check win.buffer != listingBuf
-    check win.buffer.filePath.get == path
+    check $win.buffer.fullPath.get == path
 
 suite "Viewer round-trip - BookmarkManager":
   test "hrEnterBookmarkManager resets leftCell on entry":
@@ -663,8 +663,8 @@ suite "Viewer round-trip - CallHierarchy":
     check win.mode == EditorMode.Normal
     check win.modeState.kind == mskNone
     check win.buffer != origBuf
-    check win.buffer.filePath.isSome
-    check win.buffer.filePath.get == targetPath
+    check win.buffer.fullPath.isSome
+    check $win.buffer.fullPath.get == targetPath
     check win.cursor.line == 2
     check e.state.jumpList.list.len > 0
     check e.state.jumpList.list[^1].line == 5
@@ -983,7 +983,7 @@ suite "Viewer round-trip - nested entry":
     let win = e.activeWindow
 
     discard e.processResult(HandlerResult(kind: hrEnterBufferManager), e.activeBuffer())
-    check win.buffer.filePath.isNone
+    check win.buffer.fullPath.isNone
 
     discard e.processResult(HandlerResult(kind: hrEnterFiler), e.activeBuffer())
     check win.modeState.kind == mskFiler

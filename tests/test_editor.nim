@@ -28,6 +28,7 @@ import
     command_config, command_registry, logger, modes, types, viewer_mode, buffer_manager,
     editor_window_state,
   ]
+import ../src/moepkg/path_key
 import ../src/moepkg/filer
 import config_test_helper
 import visual_test_helper
@@ -56,7 +57,7 @@ suite "Editor - git cache refresh gating":
   ## a diff spawns a subprocess and a branch lookup blocks on `git rev-parse`.
   proc editorOnFile(): Editor =
     result = createTestEditor()
-    result.activeBuffer.filePath = some(getTempDir() / "moe_no_repo" / "a.txt")
+    result.activeBuffer.takeName(getTempDir() / "moe_no_repo" / "a.txt")
     result.showStatusLine = true
 
   test "branch is not refreshed when no readout shows it":
@@ -120,8 +121,8 @@ suite "Editor - findBufferByPath":
     # Find the buffer by path
     let index = e.findBufferByPath(testFile)
     check index >= 0
-    check e.buffers[index].filePath.isSome
-    check e.buffers[index].filePath.get == testFile
+    check e.buffers[index].fullPath.isSome
+    check $e.buffers[index].fullPath.get == testFile
 
   test "Return -1 when buffer not found":
     let e = createTestEditor()
@@ -439,7 +440,7 @@ suite "Editor - switchToBuffer":
     # ...and the survivors keep theirs, so `:b <number>` still lands on the
     # same file. A renumbering would silently open the other one.
     check e.switchToBuffer($survivor.number)
-    check e.activeBuffer().filePath == survivor.filePath
+    check e.activeBuffer().bufferName == survivor.filePath
 
   proc openNew(e: Editor): BufferId =
     check e.enew().isOk
@@ -622,8 +623,8 @@ suite "Editor - editFile":
     let result = e.editFile(testFile)
     check result.isOk
     check e.buffers.len == 1
-    check e.activeBuffer().filePath.isSome
-    check e.activeBuffer().filePath.get == testFile
+    check e.activeBuffer().fullPath.isSome
+    check $e.activeBuffer().fullPath.get == testFile
 
   test "Edit new file (file does not exist)":
     let e = createTestEditor()
@@ -636,8 +637,8 @@ suite "Editor - editFile":
     let result = e.editFile(testFile)
     check result.isOk
     check e.buffers.len == 1
-    check e.activeBuffer().filePath.isSome
-    check e.activeBuffer().filePath.get == testFile
+    check e.activeBuffer().fullPath.isSome
+    check $e.activeBuffer().fullPath.get == testFile
 
   test "Edit new file detects language from extension":
     let e = createTestEditor()
@@ -1430,7 +1431,7 @@ suite "Editor - applyConfigSettings syncs display state":
   test "Keeps stored diagnostics while diagnostics stay enabled":
     let e = createTestEditor()
     let buf = e.activeBuffer()
-    buf.filePath = some(getTempDir() / "moe_test_keep_diagnostics.nim")
+    buf.takeName(getTempDir() / "moe_test_keep_diagnostics.nim")
     buf.setDiagnostics(
       dsrcLsp,
       @[
@@ -2430,8 +2431,8 @@ suite "Editor - openFileInNewRightWindow":
 
     # New window is active and contains the loaded file
     check e.windowManager.activeWindowIndex == 1
-    check newWin.buffer.filePath.isSome
-    check newWin.buffer.filePath.get == testFile
+    check newWin.buffer.fullPath.isSome
+    check $newWin.buffer.fullPath.get == testFile
 
     # Per-window bufferIds contains only the new buffer
     check newWin.bufferIds.len == 1
@@ -2457,8 +2458,8 @@ suite "Editor - openFileInNewRightWindow":
     check r.isOk
     check e.buffers.len == bufferCountAfterPreload
     check e.activeWindow.buffer == preloadedBuffer
-    check e.activeWindow.buffer.filePath.isSome
-    check e.activeWindow.buffer.filePath.get == testFile
+    check e.activeWindow.buffer.fullPath.isSome
+    check $e.activeWindow.buffer.fullPath.get == testFile
 
   test "creates new file buffer when path does not exist":
     let e = setupLoneFileTree()
@@ -2475,8 +2476,8 @@ suite "Editor - openFileInNewRightWindow":
     check r.isOk
 
     let newWin = e.windowManager.windows[1]
-    check newWin.buffer.filePath.isSome
-    check newWin.buffer.filePath.get == newPath
+    check newWin.buffer.fullPath.isSome
+    check $newWin.buffer.fullPath.get == newPath
 
   test "returns error when active window is not FileTree":
     let e = createTestEditor()
@@ -2687,13 +2688,13 @@ suite "Editor - bufferIdIndex synchronization":
       removeFile(testFile)
 
     discard e.editFile(testFile)
-    check e.lsp.sentDocumentVersion(testFile).isSome
+    check e.lsp.sentDocumentVersion(fullName(testFile).get).isSome
 
     let idx = e.findBufferByPath(testFile)
     check idx >= 0
     e.deleteBufferAt(idx)
 
-    check e.lsp.sentDocumentVersion(testFile).isNone
+    check e.lsp.sentDocumentVersion(fullName(testFile).get).isNone
 
   test "bufferById returns the same TextBuffer as a linear scan":
     let e = createTestEditor()
@@ -2882,7 +2883,7 @@ suite "Editor - :bdelete (deleteCurrentBuffer) keeps the window open":
     check e.buffers.len == 1 # enew added a replacement
     check e.bufferById(originalId).isNone
     check e.activeBuffer().id != originalId
-    check e.activeBuffer().filePath.isNone # [No Name]
+    check e.activeBuffer().fullPath.isNone # [No Name]
 
   test "leaves other windows showing different buffers untouched":
     let e = createTestEditor()
@@ -3280,7 +3281,7 @@ suite "Editor - :bd with a buffer argument":
     discard e.editFile(d / "real" / "a.nim")
     let realId = e.activeBuffer().id
     let twin = newTextBuffer("")
-    twin.filePath = some(d / "link" / "a.nim")
+    twin.takeName(d / "link" / "a.nim")
     e.addBuffer(twin)
 
     let resolved = e.resolveBufferArg("a.nim")
@@ -3297,7 +3298,7 @@ suite "Editor - :bd with a buffer argument":
     discard e.editFile(f)
     let firstId = e.activeBuffer().id
     let twin = newTextBuffer("")
-    twin.filePath = some(getTempDir() / "." / "moe_test_bd_arg_same.txt")
+    twin.takeName(getTempDir() / "." / "moe_test_bd_arg_same.txt")
     e.addBuffer(twin)
 
     let resolved = e.resolveBufferArg("moe_test_bd_arg_same.txt")
@@ -3413,7 +3414,8 @@ suite "Editor - BackupManager restore failure":
         removeFile(backupFile)
 
     check e.editFile(sourceFile).isOk
-    e.config.autoBackup.dirToExclude = @[sourceFile.parentDir]
+    # Under a regular file, so the safety backup cannot be written.
+    e.config.autoBackup.backupDir = some(sourceFile / "backups")
     let sourceBuffer = e.activeBuffer()
     let win = e.activeWindow
     let bkState = BackupManagerState(
@@ -3526,7 +3528,8 @@ suite "Editor - BackupManager restore failure":
         removeFile(backupFile)
 
     check e.editFile(sourceFile).isOk
-    e.config.autoBackup.dirToExclude = @[sourceFile.parentDir]
+    # Under a regular file, so the safety backup cannot be written.
+    e.config.autoBackup.backupDir = some(sourceFile / "backups")
     let sourceBuffer = e.activeBuffer()
     discard sourceBuffer.insertText(BufferPosition(line: 0, column: 0), "unsaved ")
     let win = e.activeWindow
@@ -3570,7 +3573,8 @@ suite "Editor - BackupManager restore failure":
         removeFile(backupFile)
 
     check e.editFile(sourceFile).isOk
-    e.config.autoBackup.dirToExclude = @[sourceFile.parentDir]
+    # Under a regular file, so the safety backup cannot be written.
+    e.config.autoBackup.backupDir = some(sourceFile / "backups")
     let sourceBuffer = e.activeBuffer()
     let win = e.activeWindow
     let bkState = BackupManagerState(
@@ -3613,7 +3617,8 @@ suite "Editor - BackupManager restore failure":
         removeFile(backupFile)
 
     check e.editFile(sourceFile).isOk
-    e.config.autoBackup.dirToExclude = @[sourceFile.parentDir]
+    # Under a regular file, so the safety backup cannot be written.
+    e.config.autoBackup.backupDir = some(sourceFile / "backups")
     let sourceBuffer = e.activeBuffer()
 
     # Keep the in-memory buffer clean while making the disk content external.
@@ -3693,6 +3698,48 @@ suite "Editor - BackupManager restore failure":
     check readFile(sourceFile) == "external content"
     check e.state.statusMessage.contains("Cannot restore")
     check e.state.statusMessage.contains(":e!")
+
+  test "refuses up front to restore a file in an excluded directory":
+    let e = createTestEditor()
+    let
+      root = getTempDir() / "moe_test_backup_restore_excluded"
+      sourceFile = root / "a.txt"
+      backupFile = root / "a.bak"
+    removeDir(root)
+    createDir(root)
+    writeFile(sourceFile, "original content")
+    writeFile(backupFile, "restored content")
+    defer:
+      removeDir(root)
+
+    check e.editFile(sourceFile).isOk
+    e.config.autoBackup.dirToExclude = @[root]
+    let sourceBuffer = e.activeBuffer()
+    discard sourceBuffer.insertText(BufferPosition(line: 0, column: 0), "unsaved ")
+    let stampBefore = getLastModificationTime(sourceFile)
+
+    let win = e.activeWindow
+    let bkState = BackupManagerState(
+      items: @[BackupEntry(filename: "backup", timestamp: now(), fullPath: backupFile)],
+      selectedIndex: 0,
+      sourceFilePath: sourceFile,
+    )
+    win.setView(newTextBuffer("backup list"))
+    win.mode = EditorMode.BackupManager
+    e.setMode(EditorMode.BackupManager)
+    win.modeState = ModeState(kind: mskBackupManager, backupManager: bkState)
+
+    let result = e.processResult(
+      HandlerResult(kind: hrBackupManagerRestore, restoreBackupIndex: 0),
+      e.activeBuffer(),
+    )
+
+    check result == true
+    check sourceBuffer.getTextString == "unsaved original content"
+    check readFile(sourceFile) == "original content"
+    check getLastModificationTime(sourceFile) == stampBefore
+    check e.state.statusMessage.startsWith("Cannot restore")
+    check e.state.statusMessage.contains("excluded from backup")
 
   test "refuses to restore while another edited buffer holds the file":
     # Restore is editor-driven like `:wa`: it must not pick whose edits survive.

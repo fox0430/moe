@@ -363,7 +363,7 @@ suite "editor_navigation - openFileInActiveWindow per-buffer setup":
     writeFile(testFile, "a\nb\nc\n")
     defer:
       removeFile(testFile)
-    e.persistedBookmarks.changes[pathKey(testFile)] = @[2]
+    e.persistedBookmarks.changes[fullName(testFile).get] = @[2]
 
     let opened = e.openFileInActiveWindow(testFile)
 
@@ -397,7 +397,7 @@ suite "editor_navigation - openFileInActiveWindow per-buffer setup":
     let first = e.openFileInActiveWindow(testFile)
     check first.isOk
     first.get.bookmarks = @[1]
-    e.persistedBookmarks.changes[pathKey(testFile)] = @[2]
+    e.persistedBookmarks.changes[fullName(testFile).get] = @[2]
 
     let second = e.openFileInActiveWindow(testFile)
 
@@ -867,13 +867,13 @@ suite "editor_navigation - openWindow option":
     check e.jumpToLspLocation(loc, "Definition", openWindow = true)
     check e.windowManager.windows.len == 2
     # Active window shows the jump target
-    check e.activeBuffer().filePath.get == testFile2
+    check $e.activeBuffer().fullPath.get == testFile2
     check e.cursor.line == 2
     # The other window still shows the original file at its original position
     var foundOriginal = false
     for win in e.windowManager.windows:
       if not win.active:
-        check win.buffer.filePath.get == testFile1
+        check $win.buffer.fullPath.get == testFile1
         check win.cursor.line == 1
         foundOriginal = true
     check foundOriginal
@@ -949,7 +949,7 @@ suite "editor_navigation - openWindow option":
 
     check e.jumpToLspPosition(testFile2, 1, 0, openWindow = true)
     check e.windowManager.windows.len == windowsBefore + 1
-    check e.activeBuffer().filePath.get == testFile2
+    check $e.activeBuffer().fullPath.get == testFile2
     check e.cursor.line == 1
 
 suite "editor_navigation - moveCursorToLspPosition cursor clamping":

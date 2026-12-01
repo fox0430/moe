@@ -26,16 +26,16 @@ import ../src/moepkg/buffer {.all.}
 proc createTestBuffers(): seq[TextBuffer] =
   ## Create test buffers with bookmarks for testing
   var buf1 = newTextBuffer("line 0\nline 1\nline 2\nline 3\nline 4")
-  buf1.filePath = some("/path/file1.nim")
+  buf1.takeName("/path/file1.nim")
   buf1.toggleBookmark(1)
   buf1.toggleBookmark(3)
 
   var buf2 = newTextBuffer("alpha\nbeta\ngamma")
-  buf2.filePath = some("/path/file2.nim")
+  buf2.takeName("/path/file2.nim")
   buf2.toggleBookmark(0)
 
   var buf3 = newTextBuffer("no bookmarks here")
-  buf3.filePath = some("/path/file3.nim")
+  buf3.takeName("/path/file3.nim")
 
   @[buf1, buf2, buf3]
 
@@ -300,7 +300,7 @@ suite "BookmarkManagerState - createBookmarkManagerTextBuffer":
   test "Create text buffer content matches formatLine":
     let state = newBookmarkManagerState()
     var buf = newTextBuffer("hello\nworld")
-    buf.filePath = some("test.nim")
+    buf.takeName("test.nim")
     buf.toggleBookmark(0)
     buf.toggleBookmark(1)
     state.updateEntries(@[buf])
@@ -367,12 +367,12 @@ suite "BookmarkManagerState - deleteSelectedBookmark":
   test "Delete middle entry preserves correct remaining entries":
     let state = newBookmarkManagerState()
     var buf1 = newTextBuffer("a\nb\nc")
-    buf1.filePath = some("buf1.nim")
+    buf1.takeName("buf1.nim")
     buf1.toggleBookmark(0) # entry 0
     buf1.toggleBookmark(2) # entry 1
 
     var buf2 = newTextBuffer("x\ny")
-    buf2.filePath = some("buf2.nim")
+    buf2.takeName("buf2.nim")
     buf2.toggleBookmark(1) # entry 2
 
     let buffers = @[buf1, buf2]
@@ -423,9 +423,9 @@ suite "BookmarkManagerState - deleteSelectedBookmark":
     # Regression: bufferIndex-based lookup would mis-target after buffers shift.
     let state = newBookmarkManagerState()
     var buf1 = newTextBuffer("a\nb")
-    buf1.filePath = some("buf1.nim")
+    buf1.takeName("buf1.nim")
     var buf2 = newTextBuffer("c\nd")
-    buf2.filePath = some("buf2.nim")
+    buf2.takeName("buf2.nim")
     buf2.toggleBookmark(1)
 
     state.updateEntries(@[buf1, buf2])
@@ -520,12 +520,12 @@ suite "BookmarkManagerState - Integration":
   test "Multiple buffers with bookmarks across all":
     let state = newBookmarkManagerState()
     var buf1 = newTextBuffer("a\nb\nc")
-    buf1.filePath = some("buf1.nim")
+    buf1.takeName("buf1.nim")
     buf1.toggleBookmark(0)
     buf1.toggleBookmark(2)
 
     var buf2 = newTextBuffer("x\ny\nz")
-    buf2.filePath = some("buf2.nim")
+    buf2.takeName("buf2.nim")
     buf2.toggleBookmark(1)
 
     state.updateEntries(@[buf1, buf2])

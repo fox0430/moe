@@ -834,7 +834,8 @@ exec """ & quoteShell(realGit) &
       let buf = newTextBuffer()
       let loadResult = buf.loadFile("file.txt")
       check loadResult.isOk
-      check buf.filePath == some("file.txt")
+      check buf.fullPathString == testFile
+      check buf.bufferName == some("file.txt")
 
       discard buf.insertText(BufferPosition(line: 1, column: 0), "modified ")
 
@@ -875,7 +876,8 @@ exec """ & quoteShell(realGit) &
       let buf = newTextBuffer()
       let loadResult = buf.loadFile("sub/deep/deep.txt")
       check loadResult.isOk
-      check buf.filePath == some("sub/deep/deep.txt")
+      check buf.fullPathString == testFile
+      check buf.bufferName == some("sub/deep/deep.txt")
 
       discard buf.insertText(BufferPosition(line: 1, column: 0), "modified ")
 
@@ -919,7 +921,8 @@ exec """ & quoteShell(realGit) &
       let buf = newTextBuffer()
       let loadResult = buf.loadFile(linkPath / "sub" / "file.txt")
       check loadResult.isOk
-      check buf.filePath == some(linkPath / "sub" / "file.txt")
+      check buf.fullPathString == testFile
+      check buf.bufferName == some(linkPath / "sub" / "file.txt")
 
       discard buf.insertText(BufferPosition(line: 1, column: 0), "modified ")
 

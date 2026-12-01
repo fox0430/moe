@@ -51,11 +51,13 @@ proc refresh*(index: RecoveryIndex) =
   index.originKeys.clear()
   for session in index.sessions:
     for f in session.files:
+      # An older moe wrote `pathKey`s, so each is made full here; a relative
+      # one is kept as it is.
       index.originKeys[f.path] =
         if f.origin.isSome:
-          pathKey(f.origin.get)
+          some(fullName(f.origin.get, "").get(storedFullName(f.origin.get)))
         else:
-          ""
+          none(FullName)
   index.attributions.clear()
   # A session that could not be listed still has its copies, just unseen.
   var unlisted: HashSet[string]
@@ -80,24 +82,23 @@ proc newRecoveryIndex*(baseDir: string): RecoveryIndex =
   result = RecoveryIndex(store: newRecoveryStore(baseDir))
   result.refresh()
 
-proc copiesFrom(index: RecoveryIndex, path: string): HashSet[string] =
-  ## Copies whose origin is the file at `path`: the same spelling, or the same
+proc copiesFrom(index: RecoveryIndex, full: Option[FullName]): HashSet[string] =
+  ## Copies whose origin is the file `full`: the same full name, or the same
   ## file now. Both entities are looked at together, so a file gone since one
   ## was read cannot lend its inode to another.
-  let key = pathKey(path)
-  if key.len == 0 or index.originKeys.len == 0:
+  if full.isNone or index.originKeys.len == 0:
     return
-  let entity = fileEntityId(path)
+  let entity = fileEntityId($full.get)
   for session in index.sessions:
     for f in session.files:
       let originKey = index.originKeys.getOrDefault(f.path)
-      if originKey.len == 0:
+      if originKey.isNone:
         continue
-      if originKey == key or (entity.isSome and fileEntityId(f.origin.get) == entity):
+      if originKey == full or (entity.isSome and fileEntityId(f.origin.get) == entity):
         result.incl f.path
 
 proc seenBy(buf: TextBuffer): BufferSeen =
-  (path: buf.filePath.get(""), observed: buf.fileBaseline.observed)
+  (path: buf.fullPath, observed: buf.fileBaseline.observed)
 
 proc attribute(index: RecoveryIndex, buf: TextBuffer) =
   ## Work out which copies came from `buf`'s file, unless that is known for
@@ -166,7 +167,7 @@ proc heldIn(index: RecoveryIndex, copyPath: string, r: Restored, b: TextBuffer):
     if other != copyPath and later.buffer == b.id and later.change > r.change and
         b.holdsChange(later.change):
       return false
-  index.originKeys.getOrDefault(copyPath).len == 0 or index.cameFrom(copyPath, b)
+  index.originKeys.getOrDefault(copyPath).isNone or index.cameFrom(copyPath, b)
 
 proc restoring*(
     index: RecoveryIndex, copyPath: string, buffers: openArray[TextBuffer]
@@ -197,7 +198,7 @@ proc owes*(
     index: RecoveryIndex, buf: TextBuffer, buffers: openArray[TextBuffer]
 ): bool =
   ## Whether a copy of `buf`'s file is owed. Called per frame.
-  if buf.filePath.isNone or index.originKeys.len == 0:
+  if buf.fullPath.isNone or index.originKeys.len == 0:
     # Only a file's buffer is attributed; skip the entry for the others.
     return false
   index.attribute(buf)
@@ -212,14 +213,14 @@ proc owes*(
 proc sameOrigin*(index: RecoveryIndex, a, b: RecoveredFile): bool =
   ## Whether two copies came from one file.
   let key = index.originKeys.getOrDefault(a.path)
-  key.len > 0 and index.originKeys.getOrDefault(b.path).len > 0 and (
+  key.isSome and index.originKeys.getOrDefault(b.path).isSome and (
     key == index.originKeys.getOrDefault(b.path) or
     sameFileEntity(a.origin.get, b.origin.get)
   )
 
 proc copiesOf*(index: RecoveryIndex, path: string): seq[PreservedCopy] =
   ## Copies preserved from the file at `path`, newest session first.
-  let copies = index.copiesFrom(path)
+  let copies = index.copiesFrom(fullName(path))
   for session in index.sessions:
     for f in session.files:
       if f.path in copies:
@@ -294,7 +295,7 @@ proc noteObserved*(index: RecoveryIndex, buf: TextBuffer): seq[string] =
   ## holds now is dealt with. The fingerprint only picks the candidates; the
   ## mark is for good, so the bytes decide. Returns why each copy that could
   ## not be marked, and is still there, was not.
-  if buf.filePath.isNone or index.originKeys.len == 0:
+  if buf.fullPath.isNone or index.originKeys.len == 0:
     return
   index.attribute(buf)
   if index.attributions[buf.id].copies.len == 0:
@@ -303,7 +304,7 @@ proc noteObserved*(index: RecoveryIndex, buf: TextBuffer): seq[string] =
   for session in index.sessions:
     for f in session.files:
       if f.reviewed or f.path notin index.attributions[buf.id].copies or
-          not index.heldBy(f, buf) or not filesHoldSame(buf.filePath.get, f.path):
+          not index.heldBy(f, buf) or not filesHoldSame($buf.fullPath.get, f.path):
         continue
       var reason = ""
       if not index.setReviewed(f.path, session.dir, true, reason):

@@ -146,7 +146,7 @@ proc reportConfigIssues*(e: Editor, vr: ValidationResult, lead = ""): bool =
 
 proc render(buf: TextBuffer, notice: BufferNotice): string =
   ## The sentence for a notice, kept apart from where the notice is made.
-  let where = buf.filePath.get("(unnamed)")
+  let where = buf.bufferName.get("(unnamed)")
   case notice.kind
   of bnContent:
     let isRaw = notice.content in {ucRaw, ucRawBinary}

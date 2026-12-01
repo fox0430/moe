@@ -26,6 +26,7 @@ import pkg/[chronos, results]
 import
   ../src/moepkg/
     [editor, buffer, config, config_loader, message_log, types, completion, highlight]
+import ../src/moepkg/path_key
 import ../src/moepkg/editor_lsp {.all.}
 import ../src/moepkg/editor_lsp_rename {.all.}
 import ../src/moepkg/editor_substitute
@@ -56,9 +57,9 @@ proc createTestEditorWithLspDisabled(): Editor =
 
 proc syncMemo(e: Editor, buf: TextBuffer): Option[LspSyncAttempt] =
   ## Sync memo for this buffer only.
-  if buf.filePath.isNone:
+  if buf.fullPath.isNone:
     return none(LspSyncAttempt)
-  let path = canonicalPath(buf.filePath.get)
+  let path = canonicalPath(buf.fullPath.get)
   if path notin e.lsp.documents:
     return none(LspSyncAttempt)
   result = e.lsp.documents[path].attempt
@@ -79,7 +80,7 @@ proc markDelivered(e: Editor, path: string) =
 
 proc noteSyncedAt(e: Editor, buf: TextBuffer, version: int) =
   ## Plant the memo a landed sync would have left.
-  let path = canonicalPath(buf.filePath.get)
+  let path = canonicalPath(buf.fullPath.get)
   if path notin e.lsp.documents:
     e.lsp.documents[path] = initLspDocumentState(1, "", delivered = true)
   e.lsp.documents[path].attempt = some(
@@ -102,7 +103,7 @@ suite "editor_lsp - maybeUpdateLsp":
     let e = createTestEditor()
     e.lsp.enabled = true
     let activeBuffer = e.activeBuffer()
-    activeBuffer.filePath = some(getTempDir() / "moe_test_unchanged.nim")
+    activeBuffer.takeName(getTempDir() / "moe_test_unchanged.nim")
     e.noteSyncedAt(activeBuffer, activeBuffer.contentVersion)
 
     e.maybeUpdateLsp()
@@ -113,7 +114,7 @@ suite "editor_lsp - maybeUpdateLsp":
     let e = createTestEditor()
     e.lsp.enabled = true
     let activeBuffer = e.activeBuffer()
-    activeBuffer.filePath = some(getTempDir() / "moe_test_tracking_active.nim")
+    activeBuffer.takeName(getTempDir() / "moe_test_tracking_active.nim")
     # Another buffer's entry must not affect the active buffer's tracking
     let otherBuffer =
       newTextBuffer("other", some(getTempDir() / "moe_test_tracking_other.nim"))
@@ -133,7 +134,7 @@ suite "editor_lsp - maybeUpdateLsp":
     let path = getTempDir() / "moe_test_shared_path.nim"
 
     let first = e.activeBuffer()
-    first.filePath = some(path)
+    first.takeName(path)
     check first.insertText(BufferPosition(line: 0, column: 0), "a").isOk
     e.noteSyncedAt(first, first.contentVersion)
 
@@ -167,20 +168,20 @@ suite "editor_lsp - maybeUpdateLsp":
     e.lsp.service.workers["nim"] = newLspWorker("nim").get
 
     let buf = e.activeBuffer()
-    buf.filePath = some(path)
+    buf.takeName(path)
     e.openBufferWithLsp(buf)
-    check e.lsp.sentDocumentVersion(path) == some(1)
+    check e.lsp.sentDocumentVersion(fullName(path).get) == some(1)
     # Mark didOpen delivered to test steady state.
     e.markDelivered(path)
 
     check buf.insertText(BufferPosition(line: 0, column: 0), "a").isOk
     e.maybeUpdateLsp()
-    check e.lsp.sentDocumentVersion(path) == some(2)
+    check e.lsp.sentDocumentVersion(fullName(path).get) == some(2)
     let seqAfterA = buf.changeSeq
 
     check buf.insertText(BufferPosition(line: 0, column: 1), "b").isOk
     e.maybeUpdateLsp()
-    let syncedVersion = e.lsp.sentDocumentVersion(path).get
+    let syncedVersion = e.lsp.sentDocumentVersion(fullName(path).get).get
     check syncedVersion == 3
     let syncedSeq = buf.changeSeq
 
@@ -198,7 +199,7 @@ suite "editor_lsp - maybeUpdateLsp":
     # The server must have received the "ac" state. With a changeSeq-keyed
     # gate, syncedSeq == the recorded value and the sync is dropped, leaving
     # the server on "ab" forever.
-    check e.lsp.sentDocumentVersion(path).get > syncedVersion
+    check e.lsp.sentDocumentVersion(fullName(path).get).get > syncedVersion
     check e.lsp.documents[path].shadow == "ac"
 
   test "A failed pre-request flush is reported as stale, not swallowed":
@@ -222,8 +223,9 @@ suite "editor_lsp - maybeUpdateLsp":
       false
 
     let buf = e.activeBuffer()
-    buf.filePath = some(path)
-    e.lsp.documents[canonicalPath(path)] = initLspDocumentState(1, "", delivered = true)
+    buf.takeName(path)
+    e.lsp.documents[canonicalPath(fullName(path).get)] =
+      initLspDocumentState(1, "", delivered = true)
     check buf.insertText(BufferPosition(line: 0, column: 0), "a").isOk
 
     check e.lsp.syncedStatus(buf).kind == svBehind
@@ -271,7 +273,7 @@ suite "editor_lsp - maybeUpdateLsp":
     e.lsp.enabled = true
 
     let buf = e.activeBuffer()
-    buf.filePath = some(path)
+    buf.takeName(path)
     check buf.insertText(BufferPosition(line: 0, column: 0), "a").isOk
 
     check e.lsp.lspParticipation(buf) == lpNoServer
@@ -281,7 +283,7 @@ suite "editor_lsp - maybeUpdateLsp":
 
     check getLspMessageLog().len == 0
     # Nothing is tracked for it, so no didClose is owed and no text is held.
-    check canonicalPath(path) notin e.lsp.documents
+    check canonicalPath(fullName(path).get) notin e.lsp.documents
     check not e.hasSyncRecord(buf)
 
   test "A failed sync logs once and is retried on a budget, not per frame":
@@ -304,8 +306,9 @@ suite "editor_lsp - maybeUpdateLsp":
       false
 
     let buf = e.activeBuffer()
-    buf.filePath = some(path)
-    e.lsp.documents[canonicalPath(path)] = initLspDocumentState(1, "", delivered = true)
+    buf.takeName(path)
+    e.lsp.documents[canonicalPath(fullName(path).get)] =
+      initLspDocumentState(1, "", delivered = true)
     check buf.insertText(BufferPosition(line: 0, column: 0), "a").isOk
 
     e.maybeUpdateLsp()
@@ -319,9 +322,9 @@ suite "editor_lsp - maybeUpdateLsp":
     check logAfterFirst.len == 1
     check logAfterFirst[0].startsWith("[LSP] document sync ")
 
-    let sentBefore = e.lsp.documents[canonicalPath(path)].version
+    let sentBefore = e.lsp.documents[canonicalPath(fullName(path).get)].version
     e.maybeUpdateLsp()
-    check e.lsp.documents[canonicalPath(path)].version == sentBefore
+    check e.lsp.documents[canonicalPath(fullName(path).get)].version == sentBefore
     check getLspMessageLog().len == 1
 
     # Edit retries immediately.
@@ -406,7 +409,7 @@ suite "editor_lsp - applyDiagnosticsForUri":
     let e = createTestEditor()
     e.lsp.enabled = true
     let activeBuffer = e.activeBuffer()
-    activeBuffer.filePath = some("/tmp/moe-diag-active.nim")
+    activeBuffer.takeName("/tmp/moe-diag-active.nim")
 
     let other = newTextBuffer("other\nlines", some("/tmp/moe-diag-other.nim"))
     e.addBuffer(other)
@@ -423,7 +426,7 @@ suite "editor_lsp - applyDiagnosticsForUri":
     let e = createTestEditor()
     e.lsp.enabled = true
     let activeBuffer = e.activeBuffer()
-    activeBuffer.filePath = some("/tmp/moe-diag-active.nim")
+    activeBuffer.takeName("/tmp/moe-diag-active.nim")
 
     e.applyDiagnosticsForUri(
       "nim",
@@ -437,7 +440,7 @@ suite "editor_lsp - applyDiagnosticsForUri":
     let e = createTestEditor()
     e.lsp.enabled = true
     let activeBuffer = e.activeBuffer()
-    activeBuffer.filePath = some("/tmp/moe-diag-active.nim")
+    activeBuffer.takeName("/tmp/moe-diag-active.nim")
 
     e.applyDiagnosticsForUri(
       "nim",
@@ -451,7 +454,7 @@ suite "editor_lsp - applyDiagnosticsForUri":
     let e = createTestEditor()
     e.lsp.enabled = true
     let activeBuffer = e.activeBuffer()
-    activeBuffer.filePath = some("/tmp/moe-diag-owner.nim")
+    activeBuffer.takeName("/tmp/moe-diag-owner.nim")
     let uri = pathToUri("/tmp/moe-diag-owner.nim")
 
     e.applyDiagnosticsForUri("rust", uri, oneDiagnostic("foreign"), none(int))
@@ -471,7 +474,7 @@ suite "editor_lsp - applyDiagnosticsForUri":
     let path = dir / "a.nim"
     writeFile(path, "x")
     createSymlink(path, dir / "a")
-    e.activeBuffer().filePath = some(dir / "a")
+    e.activeBuffer().takeName(dir / "a")
     let served = newTextBuffer("x", some(path))
     e.addBuffer(served)
 
@@ -491,7 +494,7 @@ suite "editor_lsp - applyDiagnosticsForUri":
     let path = dir / "a.nim"
     writeFile(path, "x")
     createSymlink(path, dir / "a.rs")
-    e.activeBuffer().filePath = some(dir / "a.rs")
+    e.activeBuffer().takeName(dir / "a.rs")
     let served = newTextBuffer("x", some(path))
     e.addBuffer(served)
 
@@ -523,7 +526,7 @@ suite "editor_lsp - applyDiagnosticsForUri":
     # Direct concat: joinPath ("/") collapses `.` so it can't build this form.
     let unnormalized = dir & "." & $DirSep & name
     let normalized = dir / name
-    activeBuffer.filePath = some(unnormalized)
+    activeBuffer.takeName(unnormalized)
 
     e.applyDiagnosticsForUri(
       "nim", pathToUri(normalized), oneDiagnostic("via normalized"), none(int)
@@ -539,7 +542,7 @@ suite "editor_lsp - applyDiagnosticsForUri":
     let e = createTestEditor()
     e.lsp.enabled = true
     let activeBuffer = e.activeBuffer()
-    activeBuffer.filePath = some("/tmp/moe-diag-raw.nim")
+    activeBuffer.takeName("/tmp/moe-diag-raw.nim")
     activeBuffer.keepRaw = true
 
     e.applyDiagnosticsForUri(
@@ -556,7 +559,7 @@ suite "editor_lsp - applyDiagnosticsForUri":
     e.lsp.enabled = true
     let activeBuffer = e.activeBuffer()
     let path = getTempDir() / "moe_test_diag_disabled.nim"
-    activeBuffer.filePath = some(path)
+    activeBuffer.takeName(path)
 
     e.applyDiagnosticsForUri(
       "nim", pathToUri(path), oneDiagnostic("dropped"), none(int)
@@ -573,7 +576,7 @@ suite "editor_lsp - applyDiagnosticsForUri":
     e.lsp.enabled = true
     let path = normalizedPath(absolutePath(getTempDir() / "moe_test_diag_stale.nim"))
     let activeBuffer = e.activeBuffer()
-    activeBuffer.filePath = some(path)
+    activeBuffer.takeName(path)
     # Simulate the server-side wire state: we've sent up to version 2.
     e.lsp.documents[path] = initLspDocumentState(2, "", delivered = true)
 
@@ -587,7 +590,7 @@ suite "editor_lsp - applyDiagnosticsForUri":
     e.lsp.enabled = true
     let path = normalizedPath(absolutePath(getTempDir() / "moe_test_diag_current.nim"))
     let activeBuffer = e.activeBuffer()
-    activeBuffer.filePath = some(path)
+    activeBuffer.takeName(path)
     e.lsp.documents[path] = initLspDocumentState(1, "", delivered = true)
 
     e.applyDiagnosticsForUri("nim", pathToUri(path), oneDiagnostic("current"), some(1))
@@ -631,7 +634,7 @@ suite "editor_lsp - applyDiagnosticsForUri":
     e.lsp.enabled = true
     let path = getTempDir() / "moe_test_diag_untagged.nim"
     let activeBuffer = e.activeBuffer()
-    activeBuffer.filePath = some(path)
+    activeBuffer.takeName(path)
 
     e.applyDiagnosticsForUri(
       "nim", pathToUri(path), oneDiagnostic("untagged"), none(int)
@@ -652,7 +655,7 @@ suite "editor_lsp - applyDiagnosticsForUri":
       createSymlink(real, link)
 
       let activeBuffer = e.activeBuffer()
-      activeBuffer.filePath = some(link)
+      activeBuffer.takeName(link)
       let didOpenKey = normalizedPath(absolutePath(link))
       e.lsp.documents[didOpenKey] = initLspDocumentState(1, "", delivered = true)
       e.lsp.openedPaths[activeBuffer.id] = didOpenKey
@@ -680,7 +683,7 @@ suite "editor_lsp - applyDiagnosticsForUri":
 
       # Saved from `a.nim` under `link.nim`, another spelling of the same file.
       let buf = e.activeBuffer()
-      buf.filePath = some(link)
+      buf.takeName(link)
       let didOpenKey = normalizedPath(absolutePath(link))
       e.lsp.documents[didOpenKey] = initLspDocumentState(1, "", delivered = true)
       e.lsp.openedPaths[buf.id] = didOpenKey
@@ -712,7 +715,7 @@ suite "editor_lsp - save-as":
         removeFile(target)
     let buf = e.activeBuffer()
     check buf.loadFile(original).isOk
-    let key = canonicalPath(original)
+    let key = canonicalPath(fullName(original).get)
     e.lsp.documents[key] = initLspDocumentState(1, "x\n", delivered = true)
     e.lsp.openedPaths[buf.id] = key
     applyDiagnosticsToBuffer(
@@ -728,14 +731,14 @@ suite "editor_lsp - save-as":
     check e.saveFile(buf, some(target), saveAs = true).isOk
 
     check buf.diagnostics[dsrcLsp].items.len == 0
-    check e.lsp.openedPaths[buf.id] == canonicalPath(target)
+    check e.lsp.openedPaths[buf.id] == canonicalPath(fullName(target).get)
 
 suite "editor_lsp - onLspServerLost":
   test "drops the diagnostics the lost server published, and only those":
     let e = createTestEditor()
     e.lsp.enabled = true
     let lost = e.activeBuffer()
-    lost.filePath = some(getTempDir() / "moe_test_diag_lost.nim")
+    lost.takeName(getTempDir() / "moe_test_diag_lost.nim")
     let kept = newTextBuffer("x", some(getTempDir() / "moe_test_diag_kept.rs"))
     e.addBuffer(kept)
     let diag = @[lspTypes.Diagnostic(`range`: lspTypes.newRange(0, 0, 0, 1))]
@@ -757,7 +760,7 @@ suite "editor_lsp - clearDisabledLspState":
     e.lsp.enabled = true
     let activeBuffer = e.activeBuffer()
     let activePath = getTempDir() / "moe_test_diag_clear_active.nim"
-    activeBuffer.filePath = some(activePath)
+    activeBuffer.takeName(activePath)
 
     let otherPath = getTempDir() / "moe_test_diag_clear_other.nim"
     let other = newTextBuffer("other\nlines", some(otherPath))
@@ -811,7 +814,7 @@ suite "editor_lsp - clearDisabledLspState":
     let e = createTestEditor()
     e.lsp.enabled = true
     let served = e.activeBuffer()
-    served.filePath = some(getTempDir() / "moe_test_diag_served.nim")
+    served.takeName(getTempDir() / "moe_test_diag_served.nim")
     let unserved =
       newTextBuffer("x", some(getTempDir() / "moe_test_diag_unserved.unknownlspext"))
     e.addBuffer(unserved)
@@ -829,7 +832,7 @@ suite "editor_lsp - clearDisabledLspState":
     let e = createTestEditor()
     e.lsp.enabled = true
     let buf = e.activeBuffer()
-    buf.filePath = some(getTempDir() / "moe_test_diag_moved.nim")
+    buf.takeName(getTempDir() / "moe_test_diag_moved.nim")
     buf.seedLspDiagnostics("nimlegacy")
     buf.setDiagnostics(
       dsrcSyntaxCheck,
@@ -894,7 +897,7 @@ suite "editor_lsp - clearDisabledLspState":
     let e = createTestEditor()
     e.lsp.enabled = true
     let nimBuf = e.activeBuffer()
-    nimBuf.filePath = some(getTempDir() / "moe_test_lang_completion.nim")
+    nimBuf.takeName(getTempDir() / "moe_test_lang_completion.nim")
     let rustBuf =
       newTextBuffer("fn main() {}", some(getTempDir() / "moe_test_lang_completion.rs"))
     e.addBuffer(rustBuf)
@@ -916,7 +919,7 @@ suite "editor_lsp - clearDisabledLspState":
     let nimPath = getTempDir() / "moe_test_lang_diag.nim"
     let rustPath = getTempDir() / "moe_test_lang_diag.rs"
     let nimBuf = e.activeBuffer()
-    nimBuf.filePath = some(nimPath)
+    nimBuf.takeName(nimPath)
     let rustBuf = newTextBuffer("fn main() {}", some(rustPath))
     e.addBuffer(rustBuf)
 
@@ -942,7 +945,7 @@ suite "editor_lsp - clearDisabledLspState":
     let e = createTestEditor()
     e.lsp.enabled = true
     let nimBuf = e.activeBuffer()
-    nimBuf.filePath = some(getTempDir() / "moe_test_lang_dochl.nim")
+    nimBuf.takeName(getTempDir() / "moe_test_lang_dochl.nim")
     let rustBuf =
       newTextBuffer("fn main() {}", some(getTempDir() / "moe_test_lang_dochl.rs"))
     e.addBuffer(rustBuf)
@@ -988,7 +991,7 @@ suite "editor_lsp - didOpen bookkeeping":
     let e = createTestEditor()
     e.lsp.enabled = true
     let buf = e.activeBuffer()
-    buf.filePath = some(getTempDir() / "moe_test_note_open_ok.nim")
+    buf.takeName(getTempDir() / "moe_test_note_open_ok.nim")
     check buf.insertText(BufferPosition(line: 0, column: 0), "a").isOk
 
     let opened = e.lsp.onBufferOpen(buf)
@@ -997,14 +1000,14 @@ suite "editor_lsp - didOpen bookkeeping":
     check memo.isSome
     check memo.get.contentVersion == buf.contentVersion
     check (memo.get.verdict.kind == svSynced) == opened.isOk
-    check e.lsp.isDocumentDelivered(buf.filePath.get) == opened.isOk
+    check e.lsp.isDocumentDelivered(buf.fullPath.get) == opened.isOk
 
   test "shutdown forgets what the server was told, memo included":
     # Shutdown clears records and memos.
     let e = createTestEditor()
     e.lsp.enabled = true
     let buf = e.activeBuffer()
-    buf.filePath = some(getTempDir() / "moe_test_shutdown_memo.nim")
+    buf.takeName(getTempDir() / "moe_test_shutdown_memo.nim")
     e.noteSyncedAt(buf, buf.contentVersion)
     check e.hasSyncRecord(buf)
 
@@ -1016,7 +1019,7 @@ suite "editor_lsp - didOpen bookkeeping":
     let e = createTestEditor()
     e.lsp.enabled = true
     let buf = e.activeBuffer()
-    buf.filePath = none(string)
+    buf.dropName()
     check e.lsp.onBufferOpen(buf).isOk
     check not e.hasSyncRecord(buf)
 
@@ -1024,7 +1027,7 @@ suite "editor_lsp - didOpen bookkeeping":
     let e = createTestEditor()
     e.lsp.enabled = false
     let buf = e.activeBuffer()
-    buf.filePath = some(getTempDir() / "moe_test_note_open_disabled.nim")
+    buf.takeName(getTempDir() / "moe_test_note_open_disabled.nim")
     check e.lsp.onBufferOpen(buf).isOk
     check not e.hasSyncRecord(buf)
 
@@ -1033,13 +1036,13 @@ suite "editor_lsp - didOpen bookkeeping":
     let e = createTestEditor()
     e.lsp.enabled = true
     let buf = e.activeBuffer()
-    buf.filePath = some(getTempDir() / "moe_test_note_open_raw.bin")
+    buf.takeName(getTempDir() / "moe_test_note_open_raw.bin")
     buf.keepRaw = true
 
     check e.lsp.onBufferOpen(buf).isOk
 
     check not e.hasSyncRecord(buf)
-    check not e.lsp.isDocumentDelivered(buf.filePath.get)
+    check not e.lsp.isDocumentDelivered(buf.fullPath.get)
 
   test "A failed open is reported once, however many callers watch it":
     # Failed open logs once via the streak.
@@ -1051,7 +1054,7 @@ suite "editor_lsp - didOpen bookkeeping":
     e.lsp.service.enabled = false
 
     let buf = e.activeBuffer()
-    buf.filePath = some(getTempDir() / "moe_test_open_logged_once.nim")
+    buf.takeName(getTempDir() / "moe_test_open_logged_once.nim")
 
     clearLspMessageLog()
     e.openBufferWithLsp(buf)
@@ -1068,7 +1071,7 @@ suite "editor_lsp - renotifyOpenBuffers":
     e.lsp.enabled = true
 
     let buf = e.activeBuffer()
-    buf.filePath = some(getTempDir() / "moe_test_renotify.nim")
+    buf.takeName(getTempDir() / "moe_test_renotify.nim")
     check buf.insertText(BufferPosition(line: 0, column: 0), "a").isOk
     # Stale baseline from before the server died.
     e.noteSyncedAt(buf, buf.contentVersion - 1)
@@ -1181,7 +1184,7 @@ suite "editor_lsp - per-language feature gates":
     let e = createTestEditor()
     e.lsp.enabled = true
     let nimBuf = e.activeBuffer()
-    nimBuf.filePath = some(getTempDir() / "moe_test_lang_gate.nim")
+    nimBuf.takeName(getTempDir() / "moe_test_lang_gate.nim")
     let rustBuf =
       newTextBuffer("fn main() {}", some(getTempDir() / "moe_test_lang_gate.rs"))
     e.addBuffer(rustBuf)
@@ -1255,7 +1258,7 @@ suite "editor_lsp - applyWorkspaceEditFromServer staleness":
     e.lsp.enabled = true
 
     let buf = e.activeBuffer()
-    buf.filePath = some(path)
+    buf.takeName(path)
     check buf.insertText(BufferPosition(line: 0, column: 0), "aaa").isOk
     e.maybeUpdateLsp()
 
@@ -1280,7 +1283,7 @@ suite "editor_lsp - applyWorkspaceEditFromServer staleness":
     e.lsp.enabled = true
 
     let buf = e.activeBuffer()
-    buf.filePath = some(path)
+    buf.takeName(path)
     check buf.insertText(BufferPosition(line: 0, column: 0), "aaa").isOk
     buf.markSaved()
     e.maybeUpdateLsp()
@@ -1306,7 +1309,7 @@ suite "editor_lsp - applyWorkspaceEditFromServer staleness":
     e.lsp.service.workers["nim"] = newLspWorker("nim").get
 
     let buf = e.activeBuffer()
-    buf.filePath = some(path)
+    buf.takeName(path)
     check buf.insertText(BufferPosition(line: 0, column: 0), "aaa").isOk
     e.openBufferWithLsp(buf)
     e.markDelivered(path)
@@ -1334,7 +1337,7 @@ suite "editor_lsp - applyWorkspaceEditFromServer staleness":
     e.lsp.service.workers["nim"] = newLspWorker("nim").get
 
     let buf = e.activeBuffer()
-    buf.filePath = some(path)
+    buf.takeName(path)
     check buf.insertText(BufferPosition(line: 0, column: 0), "aaa").isOk
     e.openBufferWithLsp(buf)
     e.markDelivered(path)
@@ -1679,7 +1682,7 @@ suite "editor_lsp - applyWorkspaceEditFromServer logging":
     clearLspMessageLog()
 
     let buf = e.activeBuffer()
-    buf.filePath = some(path)
+    buf.takeName(path)
     check buf.insertText(BufferPosition(line: 0, column: 0), "aaa").isOk
     e.openBufferWithLsp(buf)
     e.markDelivered(path)
@@ -1774,7 +1777,7 @@ suite "editor_lsp - applyWorkspaceEditFromServer failure logging":
       true
     clearLspMessageLog()
     let buf = e.activeBuffer()
-    buf.filePath = some(path)
+    buf.takeName(path)
     check buf.insertText(BufferPosition(line: 0, column: 0), "aaa").isOk
     e.openBufferWithLsp(buf)
     e.maybeUpdateLsp()
@@ -1806,9 +1809,9 @@ suite "editor_lsp - helper - buildModifiedPathSuffix":
     let p2 = tmpDir / "b.nim"
     let e = createTestEditor()
     let b1 = newTextBuffer()
-    b1.filePath = some(p1)
+    b1.takeName(p1)
     let b2 = newTextBuffer()
-    b2.filePath = some(p2)
+    b2.takeName(p2)
     e.buffers = @[b1, b2]
     let res = WorkspaceEditResult(modifiedCount: 2, modifiedBufferIndexes: @[0, 1])
     let suffix = e.buildModifiedPathSuffix(res)
@@ -1820,7 +1823,7 @@ suite "editor_lsp - helper - buildModifiedPathSuffix":
     let empty = WorkspaceEditResult(modifiedCount: 0, modifiedBufferIndexes: @[])
     check e.buildModifiedPathSuffix(empty) == ""
     let bad = newTextBuffer()
-    bad.filePath = some("/tmp/a\nb.nim")
+    bad.takeName("/tmp/a\nb.nim")
     e.buffers = @[bad]
     let withBad = WorkspaceEditResult(modifiedCount: 1, modifiedBufferIndexes: @[0])
     let s = e.buildModifiedPathSuffix(withBad)
@@ -1852,7 +1855,7 @@ suite "editor_lsp - recoverFromFailedWorkspaceEdit":
     result.lsp.enabled = true
     result.lsp.service.liveWorkerOverride = proc(p: string): bool =
       true
-    result.lsp.documents[canonicalPath(path)] =
+    result.lsp.documents[canonicalPath(fullName(path).get)] =
       initLspDocumentState(1, "", delivered = true)
 
   test "re-syncs a target the half-applied edit left modified":
@@ -1862,12 +1865,13 @@ suite "editor_lsp - recoverFromFailedWorkspaceEdit":
     let path = tmpDir / "modified.nim"
     let e = withReachableServer(path)
     let buf = e.activeBuffer()
-    buf.filePath = some(path)
+    buf.takeName(path)
     check buf.insertText(BufferPosition(line: 0, column: 0), "hello").isOk
 
     e.recoverFromFailedWorkspaceEdit(editTargeting(path), "Failed to apply edits: boom")
 
-    check e.lsp.documents[canonicalPath(path)].shadow == buf.getTextString()
+    check e.lsp.documents[canonicalPath(fullName(path).get)].shadow ==
+      buf.getTextString()
     check e.syncedVersion(buf) == buf.contentVersion
     check buf.contentVersion > 0
 
@@ -1877,20 +1881,20 @@ suite "editor_lsp - recoverFromFailedWorkspaceEdit":
     let path = tmpDir / "inconsistent.nim"
     let e = withReachableServer(path)
     let buf = e.activeBuffer()
-    buf.filePath = some(path)
+    buf.takeName(path)
     check buf.insertText(BufferPosition(line: 0, column: 0), "hello").isOk
 
     e.recoverFromFailedWorkspaceEdit(
       editTargeting(path), "Failed to apply edits: boom" & BufferStateInconsistentSuffix
     )
 
-    check e.lsp.documents[canonicalPath(path)].shadow == ""
+    check e.lsp.documents[canonicalPath(fullName(path).get)].shadow == ""
     check not e.hasSyncRecord(buf)
 
   test "leaves a buffer outside the edit's targets alone":
     let e = createTestEditor()
     let buf = e.activeBuffer()
-    buf.filePath = some(tmpDir / "untouched.nim")
+    buf.takeName(tmpDir / "untouched.nim")
     check buf.insertText(BufferPosition(line: 0, column: 0), "hello").isOk
     e.noteSyncedAt(buf, 0)
 
@@ -1903,7 +1907,7 @@ suite "editor_lsp - recoverFromFailedWorkspaceEdit":
   test "re-clamps a cursor left past a shrunk buffer's end":
     let e = createTestEditor()
     let buf = e.activeBuffer()
-    buf.filePath = some(tmpDir / "shrunk.nim")
+    buf.takeName(tmpDir / "shrunk.nim")
     check buf.insertText(BufferPosition(line: 0, column: 0), "hello").isOk
     e.activeWindow.cursor = BufferPosition(line: 99, column: 99)
 

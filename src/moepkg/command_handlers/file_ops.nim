@@ -220,8 +220,8 @@ proc processFileResult*(e: Editor, r: HandlerResult, activeBuffer: TextBuffer): 
       # Plain file path - resolve relative to current buffer's directory
       let activeBufferLocal = e.activeBuffer()
       let basePath =
-        if activeBufferLocal.filePath.isSome:
-          activeBufferLocal.filePath.get.parentDir
+        if activeBufferLocal.fullPath.isSome:
+          ($activeBufferLocal.fullPath.get).parentDir
         else:
           getCurrentDir()
       discard e.followFileLink(basePath / uri)

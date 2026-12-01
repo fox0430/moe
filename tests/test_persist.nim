@@ -19,11 +19,35 @@
 
 import std/[unittest, os, sequtils, tables, json, strutils]
 import pkg/results
-import ../src/moepkg/persist
+import ../src/moepkg/[path_key, persist]
 
 let TestPersistDir = getTempDir() / "moe_test_persist"
 let TestCacheHome = getTempDir() / "moe_test_persist_cache"
 putEnv("XDG_CACHE_HOME", TestCacheHome)
+
+converter toFullName(path: string): FullName =
+  ## Lets a test name a record by the text of its key.
+  storedFullName(path)
+
+proc keyed[T](records: Table[string, T]): Table[FullName, T] =
+  for key, value in records:
+    result[storedFullName(key)] = value
+
+proc updateCursorPositions(
+    changes: Table[string, CursorPositionEntry],
+    used: openArray[string] = [],
+    restored = initTable[string, CursorPositionEntry](),
+): Result[void, string] =
+  persist.updateCursorPositions(
+    changes.keyed, used.mapIt(storedFullName(it)), restored.keyed
+  )
+
+proc updateBookmarks(
+    changes: Table[string, seq[int]],
+    used: openArray[string] = [],
+    restored = initTable[string, seq[int]](),
+): Result[void, string] =
+  persist.updateBookmarks(changes.keyed, used.mapIt(storedFullName(it)), restored.keyed)
 
 proc cleanupTestDir() =
   if dirExists(TestPersistDir):
@@ -444,7 +468,7 @@ suite "persist - updateBookmarks and loadBookmarks":
 
     let loaded = loadBookmarks().get
     check loaded.len == MaxRecordedFiles
-    check loaded.keys.toSeq[0 .. 2] == @[last, "/new.nim", "/old/0.nim"]
+    check loaded.keys.toSeq.mapIt($it)[0 .. 2] == @[last, "/new.nim", "/old/0.nim"]
     check "/old/" & $(MaxRecordedFiles - 2) & ".nim" notin loaded
 
   test "updateBookmarks refuses to replace an unreadable file":
@@ -488,6 +512,180 @@ suite "persist - updateBookmarks and loadBookmarks":
     check "/a.nim" notin loaded.get
     check "/b.nim" notin loaded.get
     check loaded.get["/c.nim"] == CursorPositionEntry(line: 4, column: 1)
+
+  test "A key saved through a symlinked directory loads under its full name":
+    let real = expandFilename(getTempDir()) / "moe_test_persist_real"
+    let link = getTempDir() / "moe_test_persist_link"
+    createDir(real)
+    removeFile(link)
+    createSymlink(real, link)
+    defer:
+      removeFile(link)
+      removeDir(real)
+    let posPath = getCursorPositionsPath().get.string
+    createDir(posPath.parentDir)
+    writeFile(posPath, $(%*{link / "a.nim": {"line": 4, "column": 1}}))
+
+    check loadCursorPositions().get[real / "a.nim"] ==
+      CursorPositionEntry(line: 4, column: 1)
+
+  test "Two old keys for one file keep the most recent record":
+    let real = expandFilename(getTempDir()) / "moe_test_persist_real"
+    let link = getTempDir() / "moe_test_persist_link"
+    createDir(real)
+    removeFile(link)
+    createSymlink(real, link)
+    defer:
+      removeFile(link)
+      removeDir(real)
+    let posPath = getCursorPositionsPath().get.string
+    createDir(posPath.parentDir)
+    writeFile(
+      posPath,
+      $(
+        %*{
+          link / "a.nim": {"line": 500, "column": 0},
+          real / "a.nim": {"line": 3, "column": 0},
+        }
+      ),
+    )
+
+    check loadCursorPositions().get[real / "a.nim"] ==
+      CursorPositionEntry(line: 500, column: 0)
+
+  test "The keys of a marked file are taken as they are":
+    let real = expandFilename(getTempDir()) / "moe_test_persist_real"
+    let link = getTempDir() / "moe_test_persist_link"
+    createDir(real)
+    removeFile(link)
+    createSymlink(real, link)
+    defer:
+      removeFile(link)
+      removeDir(real)
+    let posPath = getCursorPositionsPath().get.string
+    createDir(posPath.parentDir)
+    writeFile(
+      posPath, $(%*{"fullNames": true, link / "a.nim": {"line": 4, "column": 1}})
+    )
+
+    let loaded = loadCursorPositions().get
+    check loaded.len == 1
+    check loaded[link / "a.nim"] == CursorPositionEntry(line: 4, column: 1)
+
+  test "A file is written back marked":
+    let posPath = getCursorPositionsPath().get.string
+    createDir(posPath.parentDir)
+    writeFile(posPath, $(%*{"/a.nim": {"line": 1, "column": 0}}))
+
+    check updateCursorPositions(
+      {"/b.nim": CursorPositionEntry(line: 2, column: 0)}.toTable, ["/b.nim"]
+    ).isOk
+
+    let node = parseJson(readFile(posPath))
+    check node["fullNames"].getBool
+    check node["/a.nim"]["line"].getInt == 1
+    check loadCursorPositions().get.len == 2
+
+  test "A load leaves an old file as it is":
+    let posPath = getCursorPositionsPath().get.string
+    createDir(posPath.parentDir)
+    let old = $(%*{"/a.nim": {"line": 1, "column": 0}})
+    writeFile(posPath, old)
+
+    check loadCursorPositions().get.len == 1
+    check readFile(posPath) == old
+
+  test "migrateRecordFiles writes an old file back marked":
+    let posPath = getCursorPositionsPath().get.string
+    createDir(posPath.parentDir)
+    writeFile(posPath, $(%*{"/a.nim": {"line": 1, "column": 0}}))
+
+    check migrateRecordFiles(true, true).isOk
+
+    let node = parseJson(readFile(posPath))
+    check node["fullNames"].getBool
+    check node["/a.nim"]["line"].getInt == 1
+
+  test "migrateRecordFiles keeps an old relative key as it is":
+    let bmPath = getBookmarksPath().get.string
+    createDir(bmPath.parentDir)
+    writeFile(bmPath, $(%*{"notes.txt": [3], "/a.nim": [1]}))
+
+    check migrateRecordFiles(true, true).isOk
+
+    let node = parseJson(readFile(bmPath))
+    check node["fullNames"].getBool
+    check node["notes.txt"] == %[3]
+    check node["/a.nim"] == %[1]
+
+  test "migrateRecordFiles leaves a file with no entry it can read":
+    let posPath = getCursorPositionsPath().get.string
+    createDir(posPath.parentDir)
+    let old = $(%*{"/a.nim": {"line": -1, "column": 0}})
+    writeFile(posPath, old)
+
+    check migrateRecordFiles(true, true).isOk
+    check readFile(posPath) == old
+
+  test "migrateRecordFiles leaves a marked file as it is":
+    let posPath = getCursorPositionsPath().get.string
+    createDir(posPath.parentDir)
+    let marked = $(%*{"fullNames": true, "/a.nim": {"line": 1, "column": 0}})
+    writeFile(posPath, marked)
+
+    check migrateRecordFiles(true, true).isOk
+    check readFile(posPath) == marked
+
+  test "migrateRecordFiles leaves a file that is not kept":
+    let posPath = getCursorPositionsPath().get.string
+    createDir(posPath.parentDir)
+    let old = $(%*{"/a.nim": {"line": 1, "column": 0}})
+    writeFile(posPath, old)
+
+    check migrateRecordFiles(false, true).isOk
+    check readFile(posPath) == old
+
+  test "migrateRecordFiles writes bookmarks back past an unreadable cursor file":
+    let posPath = getCursorPositionsPath().get.string
+    let bmPath = getBookmarksPath().get.string
+    createDir(posPath.parentDir)
+    writeFile(posPath, "{")
+    writeFile(bmPath, $(%*{"/a.nim": [1]}))
+
+    check migrateRecordFiles(true, true).isErr
+    check parseJson(readFile(bmPath))["fullNames"].getBool
+
+  test "An unchanged old file is written back marked":
+    let posPath = getCursorPositionsPath().get.string
+    createDir(posPath.parentDir)
+    writeFile(posPath, $(%*{"/a.nim": {"line": 1, "column": 0}}))
+
+    check updateCursorPositions(
+      {"/a.nim": CursorPositionEntry(line: 1, column: 0)}.toTable, ["/a.nim"]
+    ).isOk
+
+    check parseJson(readFile(posPath))["fullNames"].getBool
+
+  test "An old key through a symlinked directory is written back full":
+    let real = expandFilename(getTempDir()) / "moe_test_persist_real"
+    let link = getTempDir() / "moe_test_persist_link"
+    createDir(real)
+    removeFile(link)
+    createSymlink(real, link)
+    defer:
+      removeFile(link)
+      removeDir(real)
+    let posPath = getCursorPositionsPath().get.string
+    createDir(posPath.parentDir)
+    writeFile(posPath, $(%*{link / "a.nim": {"line": 4, "column": 1}}))
+
+    check updateCursorPositions(
+      {"/b.nim": CursorPositionEntry(line: 1, column: 0)}.toTable, ["/b.nim"]
+    ).isOk
+
+    let node = parseJson(readFile(posPath))
+    check (real / "a.nim") in node
+    check (link / "a.nim") notin node
 
   test "loadBookmarks reports corrupt JSON":
     writeBookmarksFile("not valid json {{{")
@@ -533,7 +731,7 @@ suite "persist - records in the order files were last used":
     writeFile(path, $obj)
 
   proc savedKeys(): seq[string] =
-    loadCursorPositions().get.keys.toSeq
+    loadCursorPositions().get.keys.toSeq.mapIt($it)
 
   test "loadCursorPositions keeps the file's order":
     writePositions([("/z.nim", 1), ("/a.nim", 2), ("/m.nim", 3)])
@@ -592,12 +790,15 @@ suite "persist - records in the order files were last used":
 
   test "The file is not rewritten when nothing would change":
     let content =
-      """{ "/a.nim": {"line": 1, "column": 0}, "/b.nim": {"line": 2, "column": 0} }"""
+      """{ "fullNames": true, "/a.nim": {"line": 1, "column": 0},""" &
+      """ "/b.nim": {"line": 2, "column": 0} }"""
     let path = getCursorPositionsPath().get.string
     createDir(path.parentDir)
     writeFile(path, content)
 
-    check updateCursorPositions({"/a.nim": at(1)}.toTable, ["/a.nim"]).isOk
+    check updateCursorPositions(
+      {"/a.nim": CursorPositionEntry(line: 1, column: 0)}.toTable, ["/a.nim"]
+    ).isOk
 
     check readFile(path) == content
 

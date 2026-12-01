@@ -371,7 +371,7 @@ proc createFileTreeTextBuffer*(state: FileTreeState, showIcons: bool): TextBuffe
   result.isUtilityBuffer = true
   result.highlightNeedsUpdate = false
   result.language = langNone
-  result.filePath = some(state.rootPath)
+  result.takeName(state.rootPath)
 
   # Build custom highlight ColorSegments for entry-type coloring. Only fixed
   # modifiers are stored; the rest follows the theme through the color index.

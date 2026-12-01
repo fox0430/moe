@@ -282,7 +282,7 @@ suite "prompt: Ctrl-R, registers of their own":
     check e.state.statusMessage == "E32: No file name"
     e.press("x")
     check e.line == "x"
-    e.activeBuffer.filePath = some("dir/foo.txt")
+    e.activeBuffer.takeName("dir/foo.txt")
     e.press("C-u", "C-r", "%")
     check e.line == "dir/foo.txt"
 

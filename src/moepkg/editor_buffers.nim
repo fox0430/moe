@@ -56,10 +56,21 @@ type OpenBufferInfo* = object
   ## Frontend-neutral information about a buffer in the active window.
   id*: BufferId
   title*: string
-  filePath*: Option[string]
+  shownName*: Option[string]
+    ## The name shown, as Vim's `bufname()`: relative when opened so, and
+    ## changed by `:cd`. Not for saying which file; that is `fullPath`.
+  fullPath*: Option[string]
+    ## Absolute, directories followed through symlinks: which file it is.
   modified*: bool
   readOnly*: bool
   active*: bool
+
+proc filePath*(
+    info: OpenBufferInfo
+): Option[string] {.
+    deprecated: "use fullPath to say which file, or shownName to show it"
+.} =
+  info.fullPath
 
 proc bufferTitle(buffer: TextBuffer): string =
   ## Title for a tab line: the last path component when the buffer has a path.
@@ -69,7 +80,12 @@ proc toOpenBufferInfo(buffer, activeBuffer: TextBuffer): OpenBufferInfo =
   OpenBufferInfo(
     id: buffer.id,
     title: buffer.bufferTitle,
-    filePath: buffer.filePath,
+    shownName: buffer.bufferName,
+    fullPath:
+      if buffer.fullPath.isSome:
+        some($buffer.fullPath.get)
+      else:
+        none(string),
     modified: buffer.isModified,
     readOnly: buffer.readOnly,
     active: buffer == activeBuffer,
@@ -101,6 +117,13 @@ proc deleteBufferAt*(e: Editor, idx: int) =
 proc findBufferByPath*(e: Editor, path: string): int =
   ## Buffer index for `path`, or -1 if not found.
   indexOfBufferHoldingPath(e.buffers, path)
+
+proc shortenNames*(e: Editor, dir: string, force = true) =
+  ## As Vim's shorten_fnames: names under `dir` relative to it, others full.
+  ## Without `force` only a name given as a full path changes.
+  for buf in e.buffers:
+    if not buf.isUtilityBuffer:
+      buf.shortenName(dir, force)
 
 proc addBufferToWindowList*(e: Editor, buffer: TextBuffer) =
   ## Append `buffer.id` to the active window's per-window tab list if absent.
@@ -452,8 +475,8 @@ proc resolveBufferArg*(e: Editor, arg: string): Result[BufferId, string] =
   var paths = newSeq[string](e.buffers.len)
   for i, buf in e.buffers:
     names[i] = buf.fileMatchNames(cwd)
-    if buf.filePath.isSome:
-      paths[i] = pathKey(buf.filePath.get)
+    if buf.fullPath.isSome:
+      paths[i] = $buf.fullPath.get
 
   var ambiguous = false
   for attempt in BufferMatchAttempt:
@@ -675,7 +698,7 @@ proc loadOrCreateBuffer*(
   ## Return the buffer for `path`: reuse an existing one from the global
   ## buffer list, or create, initialise, and register a new buffer.
   ## New buffers are loaded from disk when the file exists, otherwise created
-  ## empty with filePath preset (for saving later), then have EditorConfig and
+  ## empty with its name set (for saving later), then have EditorConfig and
   ## reserved-word highlighting applied. `origin` is as for `initLoadedBuffer`.
   let existingIndex = e.findBufferByPath(path)
   if existingIndex >= 0:
@@ -694,7 +717,11 @@ proc loadOrCreateBuffer*(
         e.unregisterBufferNoLsp(newBuffer)
         return err(loadResult.error)
     else:
-      newBuffer.filePath = some(path)
+      let full = fullNameOf(path)
+      if full.isErr:
+        e.unregisterBufferNoLsp(newBuffer)
+        return err(full.error)
+      newBuffer.takeName(full.get, path)
       newBuffer.language = detectLanguage(path)
       if stamp.observed == fileObservedPresent:
         # File vanished between stat and check; fail closed so unread bytes are not truncated.
@@ -734,7 +761,7 @@ proc isReusableEmptyTab(e: Editor, win: EditorWindow, buf: TextBuffer): bool =
   ## Vim's `curbuf_reusable`: an unnamed, unchanged, empty buffer that no other
   ## window holds or lists. Listings and command output are not files to
   ## replace, as Vim keeps a 'buftype' buffer.
-  if buf.filePath.isSome or buf.isModified or buf.len != 1 or buf[0].len != 0:
+  if buf.fullPath.isSome or buf.isModified or buf.len != 1 or buf[0].len != 0:
     return false
   if e.bufferById(buf.id).isNone or buf.isUtilityBuffer or
       buf.id == e.state.commandOutputBufferId or e.isTerminalBuffer(buf.id):

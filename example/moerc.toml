@@ -114,7 +114,7 @@ filename = true                        # Show filename in status line
 
 changedMark = true                     # Show changed mark [+]
 
-directory = true                       # Show full directory path - false shows just filename
+directory = true                       # Show the path as opened (Vim's %f) - false shows just filename
 
 gitChangedLines = true                 # Show git changed lines count +N ~N -N
 
@@ -137,8 +137,8 @@ searchCount = true                     # Show the cursor's place among the searc
 #   {percentage}    - Line percentage (e.g., "50%")
 #   {mode}          - Current editor mode
 #   {filename}      - Filename only
-#   {directory}     - Directory path, with the home shown as `~`
-#   {filePath}      - Full file path, with the home shown as `~`
+#   {directory}     - Directory of the full name, as Vim's %:p:h, with the home shown as `~`
+#   {filePath}      - File name as Vim's %f, with the home shown as `~`
 #   {gitBranch}     - Git branch name
 #   {lineEnding}    - Line ending (LF, CRLF, CR, or RAW for undecoded bytes)
 #   {gitChanges}    - Git changes (+N ~N -N)

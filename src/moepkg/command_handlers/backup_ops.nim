@@ -20,7 +20,7 @@
 ## Backup manager side effects (refresh, restore, delete, diff), split
 ## out of result_processor.nim.
 
-import std/[os]
+import std/[options, os]
 import pkg/results
 
 import
@@ -128,6 +128,12 @@ proc processBackupResult*(e: Editor, r: HandlerResult): bool =
         e.state.statusMessage = "Cannot restore: source buffer not found"
         return true
       let srcBuf = e.buffers[srcIdx]
+      if srcBuf.fullPath.isSome and
+          srcBuf.fullPath.get.isExcludedFromBackup(e.config.autoBackup):
+        e.state.statusMessage =
+          "Cannot restore: the file is in a directory excluded from backup, " &
+          "so its current content could not be kept"
+        return true
 
       # Same write gate as `:wa`: restore must not pick which buffer's edits survive.
       let decision =
@@ -177,7 +183,7 @@ proc processBackupResult*(e: Editor, r: HandlerResult): bool =
         # the entry being restored; the disk-only copy leaves srcBuf holding
         # the pre-restore content as the undo snapshot.
         let safetyBackupResult =
-          backupBuffer(srcBuf.filePath, previousContent, e.config.autoBackup)
+          backupBuffer(srcBuf.fullPath, previousContent, e.config.autoBackup)
         let safetyBackupFailed =
           safetyBackupResult.isErr and
           safetyBackupResult.error != NoChangesSinceLastBackupError

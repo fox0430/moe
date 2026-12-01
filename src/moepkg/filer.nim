@@ -346,7 +346,7 @@ proc createFilerTextBuffer*(state: FilerState, showIcons: bool): TextBuffer =
   result.isUtilityBuffer = true
   result.highlightNeedsUpdate = false
   result.language = langNone
-  result.filePath = some(state.currentPath)
+  result.takeName(state.currentPath)
 
   # Build custom highlight ColorSegments for entry-type coloring. Only fixed
   # modifiers are stored; the rest follows the theme through the color index.

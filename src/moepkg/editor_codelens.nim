@@ -52,10 +52,10 @@ proc processCodeLensResponse(
   ## buffer advanced in flight the response is stale and must be dropped.
   try:
     let activeBuffer = e.activeBuffer()
-    if activeBuffer.filePath.isNone:
+    if activeBuffer.fullPath.isNone:
       return
 
-    let filePath = activeBuffer.filePath.get
+    let filePath = $activeBuffer.fullPath.get
 
     # Stale-response guard: reject if the buffer content advanced between spawn
     # and handler execution (an edit, undo, reload, etc.).
@@ -169,7 +169,7 @@ proc doUpdateCodeLensCache(e: Editor) =
   e.state.lspCache.codeLensPoll.lastUpdate = getMonoTime()
 
   let activeBuffer = e.activeBuffer()
-  if activeBuffer.filePath.isNone:
+  if activeBuffer.fullPath.isNone:
     return
 
   # Check if CodeLens is supported
@@ -196,10 +196,10 @@ proc updateCodeLensCache*(e: Editor) =
   if not e.lspFeatureEnabled(activeBuffer, codeLens):
     return
 
-  if activeBuffer.filePath.isNone:
+  if activeBuffer.fullPath.isNone:
     return
 
-  let filePath = activeBuffer.filePath.get
+  let filePath = $activeBuffer.fullPath.get
   var poll = addr e.state.lspCache.codeLensPoll
 
   # The guard drops cross-buffer / stale-edit responses before the async
@@ -248,7 +248,7 @@ proc getCodeLensItemsForCurrentLine*(e: Editor): seq[CodeLensItem] =
   ## buildVirtualTextProviders.
   let cache = e.state.lspCache.codeLensCache
   if not cache.isValid or cache.bufferId != e.activeBuffer().id or
-      some(cache.filePath) != e.activeBuffer().filePath:
+      cache.filePath.len == 0 or cache.filePath != e.activeBuffer().fullPathString:
     return @[]
   e.state.lspCache.getCodeLensItemsForLine(e.cursor.line)
 
@@ -440,7 +440,7 @@ const DocumentHighlightValidModes* = {EditorMode.Normal, EditorMode.Visual}
 proc doUpdateDocumentHighlightCache(e: Editor) =
   ## Internal: Start an async Document Highlight request (non-blocking)
   let activeBuffer = e.activeBuffer()
-  if activeBuffer.filePath.isNone:
+  if activeBuffer.fullPath.isNone:
     invalidateDocumentHighlightCache(e.lsp, e.state.lspCache)
     return
 
@@ -479,7 +479,7 @@ proc updateDocumentHighlightCache*(e: Editor) =
     return
 
   let activeBuffer = e.activeBuffer()
-  if activeBuffer.filePath.isNone:
+  if activeBuffer.fullPath.isNone:
     return
 
   var poll = addr e.state.lspCache.documentHighlightPoll
@@ -566,7 +566,7 @@ proc processSemanticTokensResponse(e: Editor, resp: JsonNode, ctx: LspRequestCon
 
   if classifyResponse(e, ctx) != lrsFresh:
     return
-  if ctx.path.len == 0 or activeBuffer.filePath.get("") != ctx.path:
+  if ctx.path.len == 0 or activeBuffer.fullPathString != ctx.path:
     return
 
   let currentChangeSeq = activeBuffer.changeSeq
@@ -641,7 +641,7 @@ proc processSemanticTokensResponse(e: Editor, resp: JsonNode, ctx: LspRequestCon
   # bypass changeSeq), so current changeSeq == request-time changeSeq here.
   e.state.lspCache.semanticTokensCache = SemanticTokensCache(
     changeSeq: currentChangeSeq,
-    filePath: activeBuffer.filePath.get(""),
+    filePath: activeBuffer.fullPathString,
     bufferId: activeBuffer.id,
     isValid: true,
     topLine: extras.viewportTopLine,
@@ -652,14 +652,14 @@ proc processSemanticTokensResponse(e: Editor, resp: JsonNode, ctx: LspRequestCon
 proc doUpdateSemanticTokensCache(e: Editor) =
   ## Internal: Start an async semantic tokens request (non-blocking)
   let activeBuffer = e.activeBuffer()
-  if activeBuffer.filePath.isNone:
+  if activeBuffer.fullPath.isNone:
     invalidateSemanticTokensCache(e.lsp, e.state.lspCache)
     return
 
   # Request semantic tokens for visible range (with margin)
   let (topLine, bottomLine) = e.viewportRequestRange()
 
-  let langIdOpt = e.lsp.service.getLanguageIdFromPath(activeBuffer.filePath.get)
+  let langIdOpt = e.lsp.service.getLanguageIdFromPath($activeBuffer.fullPath.get)
   let isRangeReq =
     langIdOpt.isSome and e.lsp.service.hasSemanticTokensRangeSupport(langIdOpt.get)
 
@@ -722,10 +722,10 @@ proc updateSemanticTokensCache*(e: Editor) =
   if not e.lspFeatureEnabled(activeBuffer, semanticTokens):
     return
 
-  if activeBuffer.filePath.isNone:
+  if activeBuffer.fullPath.isNone:
     return
 
-  let path = activeBuffer.filePath.get
+  let path = $activeBuffer.fullPath.get
   let langIdOpt = e.lsp.service.getLanguageIdFromPath(path)
   if langIdOpt.isNone:
     return
@@ -830,7 +830,7 @@ proc processInlayHintResponse(e: Editor, hints: seq[InlayHint]) =
   e.state.lspCache.inlayHintPoll.lastUpdate = getMonoTime()
 
   let activeBuffer = e.activeBuffer()
-  if activeBuffer.filePath.isNone:
+  if activeBuffer.fullPath.isNone:
     return
 
   # Group by line for O(1) lookup during rendering.
@@ -868,7 +868,7 @@ proc processInlayHintResponse(e: Editor, hints: seq[InlayHint]) =
   e.state.lspCache.inlayHintCache = InlayHintCache(
     itemsByLine: itemsByLine,
     changeSeq: activeBuffer.changeSeq,
-    filePath: activeBuffer.filePath.get,
+    filePath: $activeBuffer.fullPath.get,
     bufferId: activeBuffer.id,
     topLine: e.viewport.topLine,
     bottomLine: e.viewport.topLine + e.viewport.height,
@@ -879,7 +879,7 @@ proc processInlayHintResponse(e: Editor, hints: seq[InlayHint]) =
 proc doUpdateInlayHintCache(e: Editor) =
   ## Internal: Start an async inlay hint request for the visible range (non-blocking)
   let activeBuffer = e.activeBuffer()
-  if activeBuffer.filePath.isNone:
+  if activeBuffer.fullPath.isNone:
     invalidateInlayHintCache(e.lsp, e.state.lspCache)
     return
 
@@ -902,10 +902,10 @@ proc updateInlayHintCache*(e: Editor) =
   if not e.lspFeatureEnabled(activeBuffer, inlayHint):
     return
 
-  if activeBuffer.filePath.isNone:
+  if activeBuffer.fullPath.isNone:
     return
 
-  let path = activeBuffer.filePath.get
+  let path = $activeBuffer.fullPath.get
   let langIdOpt = e.lsp.service.getLanguageIdFromPath(path)
   if langIdOpt.isNone:
     return
@@ -971,8 +971,8 @@ proc buildVirtualTextProviders*(e: Editor): seq[VirtualTextProvider] =
     # runs) it can still hold the previous file's hints. Gate on the owning
     # file once per frame instead of per line.
     let cache = e.state.lspCache.inlayHintCache
-    if cache.isValid and cache.bufferId == e.activeBuffer().id and
-        some(cache.filePath) == e.activeBuffer().filePath:
+    if cache.isValid and cache.bufferId == e.activeBuffer().id and cache.filePath.len > 0 and
+        cache.filePath == e.activeBuffer().fullPathString:
       result.add e.inlayHintVirtualTextProvider()
 
   if e.lspFeatureEnabled(e.activeBuffer(), codeLens):
@@ -980,8 +980,8 @@ proc buildVirtualTextProviders*(e: Editor): seq[VirtualTextProvider] =
     # a buffer switch it can still hold the previous file's lenses. Gate on the
     # owning file once per frame instead of per line.
     let cache = e.state.lspCache.codeLensCache
-    if cache.isValid and cache.bufferId == e.activeBuffer().id and
-        some(cache.filePath) == e.activeBuffer().filePath:
+    if cache.isValid and cache.bufferId == e.activeBuffer().id and cache.filePath.len > 0 and
+        cache.filePath == e.activeBuffer().fullPathString:
       result.add e.codeLensVirtualTextProvider()
 
 proc showCodeLensPicker*(e: Editor, items: seq[CodeLensItem]) =

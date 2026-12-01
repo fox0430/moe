@@ -302,7 +302,10 @@ proc writtenLanguage(buffer: TextBuffer, writtenPath: string): SourceLanguage =
 
 proc queueWriteHooks(e: Editor, buffer: TextBuffer, writtenPath: string) =
   ## Queue `BufWritePost` hooks for `buffer` written to `writtenPath`.
-  e.queueHooks(heBufWritePost, writtenPath, writtenLanguage(buffer, writtenPath))
+  let names = buffer.hookNames(writtenPath)
+  e.queueHooks(
+    heBufWritePost, names.path, writtenLanguage(buffer, writtenPath), names.shown
+  )
 
 func withWarnings(error: string, warnings: seq[string]): string =
   ## `error` with the warnings of the `BufWritePre` commands below it: the
@@ -429,7 +432,7 @@ proc writeKindFor(
     wkCopy
   elif buffer.bufferHoldsFile(savePath):
     wkOwnFile
-  elif saveAs or buffer.filePath.isNone:
+  elif saveAs or buffer.fullPath.isNone:
     wkTakesName
   else:
     wkCopy
@@ -445,7 +448,7 @@ proc saveFile*(
   ## `saveAs`); see `WriteKind` for what the write does to the buffer.
   ## Without `force`, refuse when the target was modified externally or
   ## already exists. Another buffer holding the target refuses even with
-  ## `force`. A listing only writes copies: its `filePath` is the directory it
+  ## `force`. A listing only writes copies: its `fullPath` is the directory it
   ## lists.
   let listing = e.isListing(buffer)
   if listing and (path.isNone or saveAs):
@@ -456,8 +459,8 @@ proc saveFile*(
   let requested =
     if path.isSome:
       expandTilde(path.get)
-    elif buffer.filePath.isSome:
-      buffer.filePath.get
+    elif buffer.fullPath.isSome:
+      $buffer.fullPath.get
     else:
       logError("editor", "Save failed: No file path specified")
       return err("No file path specified")
@@ -466,7 +469,11 @@ proc saveFile*(
     return err("\"" & requested & "\" is a directory")
   let kind = writeKindFor(buffer, requested, saveAs, listing)
   # Another spelling of the buffer's own file keeps the buffer's name, as Vim.
-  let savePath = if kind == wkOwnFile: buffer.filePath.get else: requested
+  let savePath =
+    if kind == wkOwnFile:
+      $buffer.fullPath.get
+    else:
+      requested
 
   # Check before trimming, and again just before writing.
   let refusal = e.writeRefusalInSession(buffer, savePath, force)
@@ -528,13 +535,13 @@ proc prepareQuickRun*(
       ok(written.get.warnings),
   )
 
-proc batchFileKey(path: string): string =
-  ## Batch key for `path`: entity when resolvable, else spelling.
-  let id = fileEntityId(path)
+proc batchFileKey(full: FullName): string =
+  ## Batch key for the file `full`: entity when resolvable, else full name.
+  let id = fileEntityId($full)
   if id.isSome:
     "entity:" & $id.get.dev & ":" & $id.get.ino
   else:
-    "path:" & pathKey(path)
+    "path:" & $full
 
 proc buffersToSave*(e: Editor, force: bool): BatchSaveSelection =
   ## One write per file for `:wa`/auto save, first-seen in `e.buffers`.
@@ -542,11 +549,11 @@ proc buffersToSave*(e: Editor, force: bool): BatchSaveSelection =
   ## names the winner). First-seen is shared with auto save, which has no focus.
   var seen: seq[string]
   for buffer in e.buffers:
-    if buffer.isUtilityBuffer or not buffer.isModified or buffer.filePath.isNone:
+    if buffer.isUtilityBuffer or not buffer.isModified or buffer.fullPath.isNone:
       continue
 
-    let path = buffer.filePath.get
-    let key = batchFileKey(path)
+    let path = $buffer.fullPath.get
+    let key = batchFileKey(buffer.fullPath.get)
     if key in seen:
       # Already decided; report the loser so the first-seen pick is not silent.
       logDebug(
@@ -582,24 +589,26 @@ proc saveAllBuffers*(e: Editor, force: bool = false): SaveAllBuffersResult =
     let (buffer, savePath) = target
     let writePre = e.settleBeforeWrite(buffer, savePath)
     result.warnings.add writePre.warnings
+    let name = buffer.bufferName.get(savePath)
     if writePre.refusal.len > 0:
-      result.failures.add((path: savePath, error: writePre.refusal))
+      result.failures.add((path: name, error: writePre.refusal))
       if writePre.interrupted:
         # As Vim's `:wa`: an interrupt ends the batch. The files it leaves are
         # still unsaved, so they are counted with it.
         for rest in selected.targets[i + 1 .. ^1]:
-          result.failures.add((path: rest.path, error: "Interrupted; not written"))
+          let restName = rest.buffer.bufferName.get(rest.path)
+          result.failures.add((path: restName, error: "Interrupted; not written"))
         break
       continue
 
     let saveResult = buffer.saveFile(savePath, checkExternalMod = not force)
     if saveResult.isErr:
       logError("editor", "Save all failed for " & savePath & ": " & saveResult.error)
-      result.failures.add((path: savePath, error: saveResult.error))
+      result.failures.add((path: name, error: saveResult.error))
       continue
 
     result.savedCount += 1
-    result.savedPaths.add(savePath)
+    result.savedPaths.add(name)
     logInfo("editor", "Saved file: " & savePath)
 
     e.noteBufferSaved(buffer, savePath)
@@ -672,7 +681,7 @@ proc autoSave*(e: Editor) =
       continue
 
     savedCount += 1
-    savedPaths.add(savePath)
+    savedPaths.add(buffer.bufferName.get(savePath))
 
     e.noteBufferSaved(buffer, savePath, automatic = true)
 
@@ -703,7 +712,9 @@ proc autoSave*(e: Editor) =
     if skippedBuffer.isNil or skippedBuffer.autoSaveSkipWarned:
       continue
     skippedBuffer.autoSaveSkipWarned = true
-    let msg = "Auto save skipped " & skippedPath & ": " & reason.message
+    let msg =
+      "Auto save skipped " & skippedBuffer.bufferName.get(skippedPath) & ": " &
+      reason.message
     logWarn("editor", msg)
     skipNotes.add msg
   for (unwrittenBuffer, unwrittenPath) in selected.unwritten:
@@ -711,7 +722,7 @@ proc autoSave*(e: Editor) =
       continue
     unwrittenBuffer.autoSaveSkipWarned = true
     let msg =
-      "Auto save skipped " & unwrittenPath &
+      "Auto save skipped " & unwrittenBuffer.bufferName.get(unwrittenPath) &
       ": another buffer holds the file with unsaved edits"
     logWarn("editor", msg)
     skipNotes.add msg
@@ -758,17 +769,17 @@ proc autoBackup*(e: Editor) =
 
   for buffer in e.buffers:
     # Only backup modified buffers with a file path
-    if buffer.isModified and buffer.filePath.isSome:
+    if buffer.isModified and buffer.fullPath.isSome:
       let backupResult =
-        backupBuffer(buffer.filePath, buffer.getFileContent(), e.config.autoBackup)
+        backupBuffer(buffer.fullPath, buffer.getFileContent(), e.config.autoBackup)
 
       if backupResult.isOk:
         backupCount += 1
         backupPaths.add(backupResult.get)
       else:
-        # "No changes since last backup" is a normal skip, not a failure
-        if NoChangesSinceLastBackupError notin backupResult.error:
-          backupFailures.add(buffer.filePath.get & ": " & backupResult.error)
+        if backupResult.error notin
+            [NoChangesSinceLastBackupError, DirExcludedFromBackupError]:
+          backupFailures.add(buffer.bufferName.get & ": " & backupResult.error)
 
   # Always update last backup time to prevent repeated checks every frame
   e.state.timing.lastAutoBackup = now

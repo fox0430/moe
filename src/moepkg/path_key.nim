@@ -17,20 +17,41 @@
 #                                                                              #
 #[############################################################################]#
 
-## Two identities for a path, used in different questions:
+## Three names for a path, used in different questions:
 ##
-##   - Spelling (`pathKey` / `samePath`): how it was typed, the LSP URI, a
-##     recovery manifest. Display and the wire.
+##   - Given: as typed, a buffer's `bufferName` for display and for hook
+##     filters to match too. Never says which file.
+##   - Full (`fullName`, a `FullName`): absolute, directories followed through
+##     symlinks, as Vim's b_ffname. A buffer's `fullPath`, and every key made
+##     from it: persisted state, the LSP URI, a recovery manifest. A path from
+##     outside is made full once where it comes in, then compared as is.
+##     `pathKey` only normalizes spelling and never says which file.
 ##   - Entity (`fileEntityId` / `sameFileEntity`): the file a path resolves to
-##     (device + inode, following symlinks). Overwrite, holder lookup, "already
-##     open?".
+##     (device + inode, following symlinks).
 ##
-## "Is this the same file?" is always the entity. Do not mix in spelling.
+## "Is this the same file?" is the full name or the entity: the entity catches
+## a symlinked last component and hard links, the full name a file not there
+## yet. Never the given name.
 
-import std/[options, os]
+import std/[hashes, options, os, strutils]
 
-type FileEntityId* = tuple[dev: uint64, ino: uint64]
-  ## Device + inode the path resolves to. Same entity = one file.
+type
+  FullName* = distinct string
+    ## A name `fullName` made. Every "which file?" key takes one, so a name
+    ## as given, or one made absolute some other way, cannot pass for it.
+
+  FileEntityId* = tuple[dev: uint64, ino: uint64]
+    ## Device + inode the path resolves to. Same entity = one file.
+
+proc `$`*(n: FullName): string {.borrow.}
+proc `==`*(a, b: FullName): bool {.borrow.}
+proc `<`*(a, b: FullName): bool {.borrow.}
+proc hash*(n: FullName): Hash {.borrow.}
+proc len*(n: FullName): int {.borrow.}
+
+proc storedFullName*(name: string): FullName =
+  ## A name a record written as full keeps; nothing else makes one this way.
+  FullName(name)
 
 proc pathKey*(path: string): string {.raises: [].} =
   ## Tilde-expanded, absolute, normalized form of `path`. Never raises.
@@ -41,6 +62,82 @@ proc pathKey*(path: string): string {.raises: [].} =
   except ValueError, OSError:
     # Fall back to the raw spelling when there is nothing to resolve against.
     normalizedPath(path)
+
+proc fullName*(path, cwd: string): Option[FullName] {.raises: [].} =
+  ## As Vim's fix_fname: absolute against `cwd`, with the directories followed
+  ## through symlinks, so `..` is taken where a symlink leads, and the last
+  ## component kept. A `~` is a name like any other: expanding it is for
+  ## whoever read the path from the user. None when a relative `path` has no
+  ## `cwd` to go by.
+  if path.len == 0:
+    return none(FullName)
+  var abs = path
+  if not abs.isAbsolute:
+    if cwd.len == 0:
+      return none(FullName)
+    abs = cwd & DirSep & abs
+  when defined(windows):
+    some(FullName(normalizedPath(abs)))
+  else:
+    var parts = abs.split(DirSep)
+    var last = ""
+    if parts[^1] notin ["", ".", ".."]:
+      last = parts.pop()
+    var resolved = "/"
+    for part in parts:
+      case part
+      of "", ".":
+        discard
+      of "..":
+        if resolved != "/":
+          resolved = resolved.parentDir
+      else:
+        let next = resolved / part
+        resolved =
+          if symlinkExists(next) and dirExists(next):
+            try:
+              expandFilename(next)
+            except OSError:
+              next
+          else:
+            next
+    some(
+      FullName(
+        if last.len == 0:
+          resolved
+        else:
+          resolved / last
+      )
+    )
+
+proc fullName*(path: string): Option[FullName] {.raises: [].} =
+  ## `fullName` against the current directory.
+  let cwd =
+    try:
+      getCurrentDir()
+    except OSError:
+      ""
+  fullName(path, cwd)
+
+proc shortenedName*(fullPath, dir: string): string {.raises: [].} =
+  ## As Vim's shorten_fname: `fullPath` relative to `dir` when it lies under
+  ## it, else `fullPath`; never `../`.
+  if dir.len == 0 or dir == $DirSep:
+    return fullPath
+  let base =
+    if dir.endsWith(DirSep):
+      dir
+    else:
+      dir & DirSep
+  let under =
+    when defined(windows) or defined(macosx):
+      fullPath.len > base.len and cmpIgnoreCase(fullPath[0 ..< base.len], base) == 0
+    else:
+      fullPath.len > base.len and fullPath.startsWith(base)
+  if under:
+    fullPath[base.len .. ^1]
+  else:
+    fullPath
 
 proc samePath*(a, b: string): bool {.raises: [].} =
   ## Canonicalized spelling equality. Empty paths match nothing.

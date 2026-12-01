@@ -41,7 +41,7 @@ proc startLspDocumentSymbols*(e: Editor): bool =
     return false
 
   let activeBuffer = e.activeBuffer()
-  if activeBuffer.filePath.isNone:
+  if activeBuffer.fullPath.isNone:
     e.state.statusMessage = "No file path for current buffer"
     return false
 
@@ -67,10 +67,10 @@ proc pollLspDocumentSymbols*(e: Editor) =
   e.pollOneShotLspResponse({lrfDocumentSymbol}, "document symbols"):
     if resultOpt.isSome:
       let activeBuffer = e.activeBuffer()
-      if activeBuffer.filePath.isNone:
+      if activeBuffer.fullPath.isNone:
         return
 
-      let path = activeBuffer.filePath.get
+      let path = $activeBuffer.fullPath.get
       let symResult = parseDocumentSymbolsResponse(resultOpt.get)
       let viewerState = newDocumentSymbolViewerState(symResult, path)
       let symbolCount = viewerState.itemCount()

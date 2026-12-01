@@ -779,7 +779,7 @@ suite "Hooks - BufWritePost firing":
       @[HookEntry(event: heBufWritePost, command: "true ${filetype}", timeout: 5)]
 
     let second = newTextBuffer("x\n")
-    second.filePath = some(path)
+    second.takeName(path)
     second.language = SourceLanguage.langNone
     editor.addBuffer(second)
     check editor.activeBuffer.insertText(BufferPosition(line: 0, column: 0), "y").isOk
@@ -1118,7 +1118,7 @@ suite "Hooks - what fires nothing":
       @[HookEntry(event: heBufReadPost, command: "true", timeout: 5)]
 
     let filerLike = newTextBuffer("")
-    filerLike.filePath = some(dir)
+    filerLike.takeName(dir)
     filerLike.isUtilityBuffer = true
     editor.queueHooks(heBufReadPost, filerLike)
     check editor.hookJobs.len == 0

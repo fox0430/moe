@@ -161,7 +161,7 @@ suite "Editor display status queries":
     let
       e = createTestEditor()
       activeBuffer = e.activeBuffer
-    activeBuffer.filePath = some("moe-frontend-status.txt")
+    activeBuffer.takeName("moe-frontend-status.txt")
     e.state.git.diffEntries[activeBuffer.id] = GitDiffCacheEntry(populated: true)
 
     e.setFrontendGitStatusEnabled(true)

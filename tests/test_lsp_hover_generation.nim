@@ -37,7 +37,7 @@ proc createTestEditor(): Editor =
   result = newEditor(config, vr)
   # Give the active buffer a file path so startContextualRequest does not
   # reject it as unwritten scratch.
-  result.activeBuffer.filePath = some(getTempDir() / "hover_gen.nim")
+  result.activeBuffer.takeName(getTempDir() / "hover_gen.nim")
 
 suite "LspRequestContext consecutive starts":
   test "Consecutive requests replace the stored context (pending eviction)":

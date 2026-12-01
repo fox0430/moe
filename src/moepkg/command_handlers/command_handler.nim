@@ -165,9 +165,7 @@ proc executeEdit*(
     if dirExists(expanded):
       return
         HandlerResult(kind: hrEnterFiler, enterFilerPath: some(absolutePath(expanded)))
-    return HandlerResult(
-      kind: hrEdit, editFilename: some(absolutePath(expanded)), forceEdit: force
-    )
+    return HandlerResult(kind: hrEdit, editFilename: some(expanded), forceEdit: force)
   if not force and buffer.isModified:
     return unsavedChangesErr()
   HandlerResult(kind: hrEdit, editFilename: none(string), forceEdit: force)

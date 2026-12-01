@@ -30,6 +30,7 @@ import
     message_log, recovery_format, recovery_index, recovery_manager, recovery_notice,
     types, viewer_mode,
   ]
+import ../src/moepkg/path_key
 import ../src/moepkg/types/editor_types
 import ../src/moepkg/key_bindings
 import
@@ -356,7 +357,7 @@ suite "recovery manager - restoring":
     check other.processRecoveryResult(
       HandlerResult(kind: hrRecoveryManagerRestore, restoreRecoveryIndex: 0)
     )
-    check other.activeWindow.buffer.filePath == some(file)
+    check other.activeWindow.buffer.fullPathString == file
     check other.state.statusMessage.contains("Opened")
     # Settled on the spot, so it does not ask for a save.
     check other.state.statusMessage.contains("the file already has it")
@@ -400,7 +401,7 @@ suite "recovery manager - restoring":
 
     check other.state.mode != EditorMode.RecoveryManager
     let shown = other.activeWindow.buffer
-    check shown.filePath == some(file)
+    check shown.fullPathString == file
     check shown.getLine(0) == "preserved"
     check shown.id in other.activeWindow.bufferIds
 
@@ -516,7 +517,7 @@ suite "recovery manager - restoring":
       HandlerResult(kind: hrRecoveryManagerRestore, restoreRecoveryIndex: 0)
     )
     let restored = other.activeWindow.buffer
-    check restored.filePath == some(file)
+    check restored.fullPathString == file
     check restored.lineEnding == CRLF
     check restored.getFileContent == "alpha\r\nbeta\r\n"
 
@@ -547,7 +548,7 @@ suite "recovery manager - restoring":
     let restored = other.activeWindow.buffer
     # The restore went into the buffer that was already there.
     check restored == existing
-    check restored.filePath == some(file)
+    check restored.fullPathString == file
     check restored.lineEnding == CRLF
     check restored.getFileContent == "alpha\r\nbeta\r\n"
 
@@ -959,6 +960,28 @@ suite "recovery manager - the mark a file carries":
       check e.state.statusMessage.contains("a file open here")
       check not e.state.statusMessage.contains("not open here")
 
+  test "A copy an older moe preserved through a symlinked directory marks the file":
+    # It recorded the path as given; a file not there has no inode to go by.
+    when defined(posix):
+      let real = expandFilename(getTempDir()) / "moe_rcm_mark_old_real"
+      let link = getTempDir() / "moe_rcm_mark_old_link"
+      createDir(real)
+      removeFile(link)
+      createSymlink(real, link)
+      defer:
+        removeFile(link)
+        removeDir(real)
+
+      let crashed = createTestEditor()
+      crashed.openModified(link / "new.txt", "disk", "work never saved")
+      crashed.activeBuffer.takeName(fullName(link / "new.txt").get, link / "new.txt")
+      check crashed.preserveModified().len == 1
+      removeFile(real / "new.txt")
+
+      let e = createNoticeEditor()
+      discard e.loadFile(link / "new.txt")
+      check e.owesPreservedWork(e.activeBuffer)
+
   test "An editor main did not set up reads no recovery directory":
     # Tests build editors, and one that read the user's cache would pick up
     # whatever a crash left on the machine running them.
@@ -1093,7 +1116,7 @@ suite "recovery manager - settling a restored copy":
 
     let e = createNoticeEditor()
     e.restoreInto(file)
-    check e.activeBuffer.filePath == some(file)
+    check e.activeBuffer.fullPathString == file
     check e.activeBuffer.isModified
     check not e.owesPreservedWork(e.activeBuffer)
 

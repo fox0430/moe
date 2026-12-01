@@ -81,8 +81,8 @@ proc payloadBase(path: string): string =
 
 proc payloadName(buf: TextBuffer, index: int): string =
   let base =
-    if buf.filePath.isSome:
-      payloadBase(buf.filePath.get)
+    if buf.fullPath.isSome:
+      payloadBase($buf.fullPath.get)
     else:
       "untitled"
   payloadFileName(index, base)
@@ -91,9 +91,9 @@ proc originEntry(buf: TextBuffer, name: string): JsonNode =
   ## Stats and reads nothing.
   result = newJObject()
   result[ManifestNameKey] = %name
-  if buf.filePath.isSome:
+  if buf.fullPath.isSome:
     # Absolute: relative names collide across directories.
-    result[ManifestOriginKey] = %pathKey(buf.filePath.get)
+    result[ManifestOriginKey] = %($buf.fullPath.get)
 
 proc addStamp(entry: JsonNode, path: string) =
   ## Tell unsaved work apart from later writes to the file.
@@ -180,8 +180,8 @@ proc emergencySaveBuffers*(
       try:
         let entry = buf.originEntry(finalName)
         entries.add entry
-        if buf.filePath.isSome:
-          unstamped.add (entry, buf.filePath.get)
+        if buf.fullPath.isSome:
+          unstamped.add (entry, $buf.fullPath.get)
       except CatchableError:
         # The origin is enrichment; the copy is preserved either way.
         discard
@@ -233,7 +233,7 @@ proc emergencySaveBuffers*(
     except CatchableError as e:
       failure = sanitizeForDisplay(e.msg)
     if failure.len == 0 and buf.lastLoadedContent == some(fingerprint(content)) and
-        buf.filePath.isSome:
+        buf.fullPath.isSome:
       unchanged.add buf
     else:
       discard preserve(buf, content, failure)
@@ -250,7 +250,7 @@ proc emergencySaveBuffers*(
       discard preserve(buf, "", sanitizeForDisplay(e.msg))
       continue
     # The file is read, not trusted: it may be gone.
-    if not fileHolds(buf.filePath.get, content) and preserve(buf, content):
+    if not fileHolds($buf.fullPath.get, content) and preserve(buf, content):
       describeSaved()
 
   # Stamps only add detail, so they come last.

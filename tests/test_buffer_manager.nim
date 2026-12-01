@@ -157,23 +157,23 @@ suite "BufferEntry - initBufferManagerEntries":
 suite "TextBuffer.fileMatchNames - :b names":
   test "a file under cwd is named by its path relative to cwd":
     let buf = newTextBuffer()
-    buf.filePath = some("/proj/src/main.nim")
+    buf.takeName("/proj/src/main.nim")
     check buf.fileMatchNames("/proj") == @["src/main.nim", "/proj/src/main.nim"]
 
   test "a file outside cwd is named by its filename":
     let buf = newTextBuffer()
-    buf.filePath = some("/proj/src/main.nim")
+    buf.takeName("/proj/src/main.nim")
     check buf.fileMatchNames("/other") == @["main.nim", "/proj/src/main.nim"]
     check buf.fileMatchNames("") == @["main.nim", "/proj/src/main.nim"]
 
   test "cwd at the root still yields a relative name":
     let buf = newTextBuffer()
-    buf.filePath = some("/etc/hosts")
+    buf.takeName("/etc/hosts")
     check buf.fileMatchNames("/") == @["etc/hosts", "/etc/hosts"]
 
   test "the path as stored stays a name":
     let buf = newTextBuffer()
-    buf.filePath = some("../lib/x.nim")
+    buf.takeName("../lib/x.nim")
     check "../lib/x.nim" in buf.fileMatchNames("/proj")
 
   test "each attempt anchors the argument as Vim does":

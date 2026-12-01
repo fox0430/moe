@@ -4712,7 +4712,7 @@ suite "End-of-line virtual text - cursor line highlight":
     e.state.showIndentationLines = false
     e.lsp.enabled = true
     e.config.lsp.inlayHint.enable = true
-    e.activeBuffer().filePath = some("/test/file.nim")
+    e.activeBuffer().takeName("/test/file.nim")
 
     # Populate the inlay hint cache so the real provider yields text.
     e.state.lspCache.inlayHintCache = InlayHintCache(

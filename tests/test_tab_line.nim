@@ -58,7 +58,7 @@ proc createTestTextBuffer(filePath: string = "", modified: bool = false): TextBu
   ## Create a TextBuffer for testing with optional file path
   result = newTextBuffer()
   if filePath.len > 0:
-    result.filePath = some(filePath)
+    result.takeName(filePath)
   if modified:
     # Simulate modification by incrementing changeSeq
     result.changeSeq = 1

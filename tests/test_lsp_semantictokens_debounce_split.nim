@@ -20,7 +20,7 @@
 ## Phase D regression (docs §10.7): after the DebouncedLspPoll split, the
 ## debounce timer and the pending-context table must not perturb each other.
 
-import std/[options, monotimes, os, tables, times, unittest]
+import std/[monotimes, os, tables, times, unittest]
 
 import ../src/moepkg/[editor, config, types]
 import ../src/moepkg/editor_codelens {.all.}
@@ -28,7 +28,7 @@ import ../src/moepkg/editor_codelens {.all.}
 proc createTestEditor(): Editor =
   let cfg = newEditorConfig()
   result = newEditor(cfg)
-  result.activeBuffer.filePath = some(getTempDir() / "semtok_debounce.nim")
+  result.activeBuffer.takeName(getTempDir() / "semtok_debounce.nim")
 
 suite "DebouncedLspPoll x LspRequestContext independence":
   test "Populating pending Table does not touch the debounce timer":
@@ -43,7 +43,7 @@ suite "DebouncedLspPoll x LspRequestContext independence":
       feature: lrfSemanticTokens,
       bufferId: e.activeBuffer.id,
       contentVersion: e.activeBuffer.contentVersion,
-      path: e.activeBuffer.filePath.get(""),
+      path: e.activeBuffer.fullPathString,
     )
 
     check e.state.lspCache.semanticTokensPoll.lastUpdate == stamped

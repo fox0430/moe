@@ -853,8 +853,8 @@ suite "Filer - createFilerTextBuffer":
       currentPath: "/home/user", entries: @[], selectedIndex: 0, showHidden: false
     )
     let buf = state.createFilerTextBuffer(false)
-    check buf.filePath.isSome
-    check buf.filePath.get == "/home/user"
+    check buf.fullPath.isSome
+    check $buf.fullPath.get == "/home/user"
 
   test "highlightNeedsUpdate is false":
     let state =

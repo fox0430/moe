@@ -26,15 +26,19 @@
 
 import std/tables
 
+import ../path_key
+
+export path_key.FullName
+
 type CursorPositionEntry* = object
   line*: int
   column*: int
 
 type PersistedRecords*[T] = object
-  ## Per-file records kept across sessions, keyed by `pathKey`. Saving merges
+  ## Per-file records kept across sessions, keyed by full name. Saving merges
   ## `changes` into the file as it is then, so other sessions' entries survive.
-  changes*: Table[string, T] ## This session's writes, merged on save.
-  restored*: Table[string, T]
+  changes*: Table[FullName, T] ## This session's writes, merged on save.
+  restored*: Table[FullName, T]
     ## The value each path was last opened with. A value equal to it is not a
     ## change, so it never overwrites a value another session saved since. A
     ## file shown without a change is saved with it when the file has no entry,

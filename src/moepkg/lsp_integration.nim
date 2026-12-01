@@ -98,12 +98,9 @@ const MaxProgressTextLen* = 50 ## Maximum display width for progress text
 
 const ProgressCleanupIntervalSeconds* = 1.0 ## Interval between stale progress checks
 
-proc canonicalPath(path: string): string =
-  ## Key for `lsp.documents` and the notify wire. Raises when `path` cannot
-  ## be made absolute since the server needs a resolvable URI.
-  result = pathKey(path)
-  if not result.isAbsolute:
-    raise newException(OSError, "Cannot resolve path: " & path)
+proc canonicalPath(full: FullName): string =
+  ## Key for `lsp.documents` and the notify wire: the full name as it is.
+  $full
 
 proc lspDegradeReason*(status: LspResponseStatus, detail = ""): string =
   ## Human-readable reason for a failed or timed-out LSP response.
@@ -145,11 +142,8 @@ proc applySyncAck*(
     lsp: LspIntegration, uri: string, version, generation: int, ok: bool
 ) {.raises: [].} =
   ## Apply a worker sync ack; only the current epoch counts.
-  let path =
-    try:
-      canonicalPath(uriToPath(uri))
-    except CatchableError:
-      return
+  # The worker acks under the URI made from the key.
+  let path = uriToPath(uri)
   if path notin lsp.documents:
     return
   lsp.documents.withValue(path, doc):
@@ -433,20 +427,20 @@ proc lspParticipation*(lsp: LspIntegration, buffer: TextBuffer): LspParticipatio
   ## Whether the server takes part in `buffer`. Inspection only; sends nothing.
   if not lsp.enabled:
     return lpDisabled
-  if buffer.filePath.isNone:
+  if buffer.fullPath.isNone:
     return lpNoPath
   if not buffer.isLspEligible:
     return lpRawBuffer
-  # Extension lookup only; canonicalPath can raise and is not needed here.
-  if lsp.service.getLanguageIdFromPath(buffer.filePath.get).isNone:
+  # Extension lookup only.
+  if lsp.service.getLanguageIdFromPath($buffer.fullPath.get).isNone:
     return lpNoServer
   lpParticipates
 
 proc requireLangId*(lsp: LspIntegration, buffer: TextBuffer): Option[string] =
   ## The language, and so the server, serving `buffer`, or none if unavailable.
-  if not lsp.enabled or buffer.filePath.isNone:
+  if not lsp.enabled or buffer.fullPath.isNone:
     return none(string)
-  lsp.service.getLanguageIdFromPath(buffer.filePath.get)
+  lsp.service.getLanguageIdFromPath($buffer.fullPath.get)
 
 proc languageFeatureEnabled(
     lsp: LspIntegration,
@@ -528,8 +522,8 @@ proc lspRequestEnabled*(
 
 proc syncLogLabel(buffer: TextBuffer): string =
   ## Single label for document-sync degradation, so dedup by message stays stable.
-  if buffer.filePath.isSome:
-    "document sync " & sanitizeEditPath(buffer.filePath.get)
+  if buffer.fullPath.isSome:
+    "document sync " & sanitizeEditPath(buffer.bufferName.get)
   else:
     "document sync"
 
@@ -614,8 +608,8 @@ proc claimDocument(
 proc dropTrackedDocumentIfAny(lsp: LspIntegration, buffer: TextBuffer) =
   ## Retract what the server holds for `buffer`.
   lsp.releaseClaim(buffer)
-  if lsp.documents.len > 0 and buffer.filePath.isSome:
-    lsp.dropPathUnlessClaimed(canonicalPath(buffer.filePath.get))
+  if lsp.documents.len > 0 and buffer.fullPath.isSome:
+    lsp.dropPathUnlessClaimed(canonicalPath(buffer.fullPath.get))
 
 proc onBufferOpen*(
     lsp: LspIntegration, buffer: TextBuffer, serverIsFresh: bool = false
@@ -625,18 +619,7 @@ proc onBufferOpen*(
   if participation in {lpDisabled, lpNoPath}:
     return ok()
 
-  # Canonicalize once; report a gone cwd like the sync path does.
-  let path =
-    try:
-      canonicalPath(buffer.filePath.get)
-    except OSError as e:
-      let verdict = SyncVerdict(kind: svBehind, blocker: sbEnvironment, detail: e.msg)
-      let key = syncLogKey(buffer.id, verdict)
-      if key.isSome:
-        logLspDegradedOnce(key.get, syncLogLabel(buffer), verdict.reason)
-      return err(verdict.reason)
-    except CatchableError as e:
-      return err(e.msg)
+  let path = canonicalPath(buffer.fullPath.get)
 
   case participation
   of lpDisabled, lpNoPath:
@@ -697,16 +680,10 @@ proc onBufferClose*(lsp: LspIntegration, buffer: TextBuffer) =
   # Diagnostics stay: a reload re-opens, and its publish replaces them.
   lsp.releaseClaim(buffer, notify = lsp.enabled, keepDiagnostics = true)
 
-  if not lsp.enabled or buffer.filePath.isNone:
+  if not lsp.enabled or buffer.fullPath.isNone:
     return
 
-  # Drop the close when the cwd is gone; the next sync re-derives it.
-  let path =
-    try:
-      canonicalPath(buffer.filePath.get)
-    except CatchableError:
-      return
-  lsp.dropPathUnlessClaimed(path)
+  lsp.dropPathUnlessClaimed(canonicalPath(buffer.fullPath.get))
 
 # UTF-16 position conversion helpers
 # LSP uses UTF-16 code units for character positions. Buffer columns are
@@ -1123,7 +1100,7 @@ proc syncAndJudge(
       lsp.dropTrackedDocumentIfAny(buffer)
       return SyncVerdict(kind: svNotApplicable)
     of lpParticipates:
-      let path = canonicalPath(buffer.filePath.get)
+      let path = canonicalPath(buffer.fullPath.get)
       # A rename closes the document opened under the former path.
       lsp.releaseClaim(buffer, keep = path)
       if lsp.syncIsDue(buffer, path, forceRetry):
@@ -1139,13 +1116,6 @@ proc syncAndJudge(
           detail: "the sync memo vanished between the check and the read",
         )
       return memo.get.verdict
-  except OSError as e:
-    # Cwd is gone; nothing to memo it on, so report directly.
-    let verdict = SyncVerdict(kind: svBehind, blocker: sbEnvironment, detail: e.msg)
-    logLspDegradedOnce(
-      syncLogKey(buffer.id, verdict).get, syncLogLabel(buffer), verdict.reason
-    )
-    return verdict
   except Exception as e:
     if e of Defect:
       # Defects stay fatal (codebase policy).
@@ -1180,10 +1150,10 @@ proc staleTolerance*(feature: LspRequestFeature): LspStaleTolerance =
 
 proc canCatchUpOnSave(lsp: LspIntegration, buffer: TextBuffer): bool {.raises: [].} =
   ## Whether a save would hand this server the buffer text.
-  if buffer.isNil or buffer.filePath.isNone:
+  if buffer.isNil or buffer.fullPath.isNone:
     return false
   try:
-    let path = canonicalPath(buffer.filePath.get)
+    let path = canonicalPath(buffer.fullPath.get)
     lsp.service.saveIncludesText(path) and lsp.service.hasLiveWorkerForPath(path)
   except CatchableError:
     false
@@ -1241,12 +1211,12 @@ proc publishIsFor*(lsp: LspIntegration, buffer: TextBuffer, path: string): bool 
     return true
   owned notin lsp.documents or not lsp.documents[owned].publishedUnderUri
 
-proc isDocumentDelivered*(lsp: LspIntegration, path: string): bool =
+proc isDocumentDelivered*(lsp: LspIntegration, path: FullName): bool =
   ## Whether didOpen for `path` was delivered.
   let key = canonicalPath(path)
   key in lsp.documents and lsp.documents[key].delivered
 
-proc sentDocumentVersion*(lsp: LspIntegration, path: string): Option[int] =
+proc sentDocumentVersion*(lsp: LspIntegration, path: FullName): Option[int] =
   ## Last version sent for `path`, or none if not tracked.
   let key = canonicalPath(path)
   if key in lsp.documents:
@@ -1256,9 +1226,9 @@ proc sentDocumentVersion*(lsp: LspIntegration, path: string): Option[int] =
 
 proc hasUnsentEdits*(lsp: LspIntegration, buffer: TextBuffer): bool =
   ## Whether `buffer` has edits not yet sent to the server.
-  if buffer.filePath.isNone:
+  if buffer.fullPath.isNone:
     return false
-  let path = canonicalPath(buffer.filePath.get)
+  let path = canonicalPath(buffer.fullPath.get)
   if path notin lsp.documents or not lsp.documents[path].delivered or
       lsp.validMemo(buffer, path).isSome or
       lsp.service.documentSyncKind(path) == tdskNone:
@@ -1270,10 +1240,10 @@ proc onBufferSave*(lsp: LspIntegration, buffer: TextBuffer) =
   if not lsp.enabled:
     return
 
-  if buffer.filePath.isNone:
+  if buffer.fullPath.isNone:
     return
 
-  # Sync first; `syncAndJudge` also absorbs the gone-cwd outage.
+  # Sync first.
   let verdict = lsp.syncAndJudge(buffer, forceRetry = true, mayRestart = false)
 
   # didSave needs a held document; svUnsyncable is the exception.
@@ -1283,12 +1253,7 @@ proc onBufferSave*(lsp: LspIntegration, buffer: TextBuffer) =
   of svSynced, svUnsyncable:
     discard
 
-  # Guard the re-derived path; this proc cannot raise.
-  let path =
-    try:
-      canonicalPath(buffer.filePath.get)
-    except CatchableError:
-      return
+  let path = canonicalPath(buffer.fullPath.get)
 
   let text = buffer.getTextString()
   let savedVersion =
@@ -1350,21 +1315,21 @@ template requireBufferPath(lsp: LspIntegration, buffer: TextBuffer): string =
   ## Guard for sync LSP requests; returns file path or err. Sync-only.
   if not lsp.enabled:
     return err("LSP disabled")
-  if buffer.filePath.isNone:
+  if buffer.fullPath.isNone:
     return err("Buffer has no file path")
   if not buffer.isLspEligible:
     return err(RawBufferLspRejection)
-  buffer.filePath.get
+  canonicalPath(buffer.fullPath.get)
 
 proc resolveLspPath(lsp: LspIntegration, buffer: TextBuffer): Result[string, string] =
   ## Async-safe counterpart to `requireBufferPath`.
   if not lsp.enabled:
     return err("LSP disabled")
-  if buffer.filePath.isNone:
+  if buffer.fullPath.isNone:
     return err("Buffer has no file path")
   if not buffer.isLspEligible:
     return err(RawBufferLspRejection)
-  ok(buffer.filePath.get)
+  ok(canonicalPath(buffer.fullPath.get))
 
 proc resolveLspPathForRequest(
     lsp: LspIntegration,
@@ -1778,10 +1743,9 @@ proc hasStaleTargetBuffer*(
   ## opened relative, one absolute), and a path-keyed baseline would let one
   ## buffer's contentVersion shadow the other's.
   for path in collectWorkspaceEditPaths(edit):
-    for buf in buffers:
-      if buf.filePath.isSome and buf.bufferHoldsFile(path):
-        if not baseline.hasKey(buf.id) or buf.contentVersion != baseline[buf.id]:
-          return true
+    for buf in buffers.buffersHoldingFile(path):
+      if not baseline.hasKey(buf.id) or buf.contentVersion != baseline[buf.id]:
+        return true
 
   return false
 
@@ -1790,27 +1754,26 @@ proc hasStaleServerEditTarget*(
 ): bool =
   ## True if a server edit would corrupt an open buffer (matched by file).
   for path in collectWorkspaceEditPaths(edit):
-    for buf in buffers:
-      if buf.filePath.isSome and buf.bufferHoldsFile(path):
-        let canonPath = canonicalPath(buf.filePath.get)
-        # No record means nothing sent; another buffer's attempt never counts.
-        let attempt =
-          if canonPath in lsp.documents:
-            lsp.documents[canonPath].syncAttempt
-          else:
-            none(LspSyncAttempt)
-        let landed =
-          attempt.isSome and attempt.get.verdict.kind == svSynced and
-          attempt.get.bufferId == buf.id
-        let serverHolds =
-          landed and lsp.service.hasLiveWorkerForPath(canonPath) and
-          lsp.isDocumentDelivered(canonPath)
+    for buf in buffers.buffersHoldingFile(path):
+      let canonPath = canonicalPath(buf.fullPath.get)
+      # No record means nothing sent; another buffer's attempt never counts.
+      let attempt =
+        if canonPath in lsp.documents:
+          lsp.documents[canonPath].syncAttempt
+        else:
+          none(LspSyncAttempt)
+      let landed =
+        attempt.isSome and attempt.get.verdict.kind == svSynced and
+        attempt.get.bufferId == buf.id
+      let serverHolds =
+        landed and lsp.service.hasLiveWorkerForPath(canonPath) and
+        lsp.isDocumentDelivered(buf.fullPath.get)
 
-        if serverHolds:
-          if buf.contentVersion != attempt.get.contentVersion:
-            return true
-        elif buf.isModified:
+      if serverHolds:
+        if buf.contentVersion != attempt.get.contentVersion:
           return true
+      elif buf.isModified:
+        return true
 
   return false
 
@@ -1919,8 +1882,8 @@ proc applyWorkspaceEdit*(
   for (bufferIdx, _) in openBuffersToModify:
     if not buffers[bufferIdx].isLspEligible:
       let name =
-        if buffers[bufferIdx].filePath.isSome:
-          sanitizeEditPath(buffers[bufferIdx].filePath.get)
+        if buffers[bufferIdx].fullPath.isSome:
+          sanitizeEditPath(buffers[bufferIdx].bufferName.get)
         else:
           "buffer"
       return err(RawBufferLspRejection & ": " & name & "; no edits applied")
@@ -1972,8 +1935,8 @@ proc applyWorkspaceEdit*(
 
     modifiedCount += 1
     modifiedBufferIndexes.add(bufferIdx)
-    if buffer.filePath.isSome:
-      modifiedBufferPaths.add(buffer.filePath.get)
+    if buffer.fullPath.isSome:
+      modifiedBufferPaths.add(buffer.bufferName.get)
 
   return ok(
     WorkspaceEditResult(

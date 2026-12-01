@@ -56,7 +56,8 @@ proc processDebugResult*(e: Editor, r: HandlerResult): bool =
       generateBufferInfo(
         debugLines,
         buf.id,
-        buf.filePath,
+        (if buf.fullPath.isSome: some($buf.fullPath.get)
+        else: none(string)),
         buf.displayName,
         buf.isModified,
         buf.readOnly,

@@ -32,7 +32,7 @@ proc createTestEditor(): Editor =
   let cfg = newEditorConfig()
   let vr = newValidationResult()
   result = newEditor(cfg, vr)
-  result.activeBuffer.filePath = some(getTempDir() / "sighelp_ctx.nim")
+  result.activeBuffer.takeName(getTempDir() / "sighelp_ctx.nim")
 
 suite "LspRequestContext - signatureHelp / completionResolve":
   test "signatureHelp: consecutive requests replace the stored context":

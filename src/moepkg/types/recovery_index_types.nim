@@ -25,7 +25,7 @@
 
 import std/[options, sets, tables, times]
 
-import ../buffer/core
+import ../buffer/core, ../path_key
 
 type
   ContinuityKind* = enum
@@ -75,7 +75,7 @@ type
   RecoveryStore* = object ## Binds listing and discard to one base directory.
     baseDir*: string
 
-  BufferSeen* = tuple[path: string, observed: FileObservation]
+  BufferSeen* = tuple[path: Option[FullName], observed: FileObservation]
     ## What a buffer's file is. Its copies are looked for again only when this
     ## changes. Not the inode: a plain save replaces it every time, and a
     ## linked file, the only kind an inode could attribute, is written in
@@ -107,8 +107,8 @@ type
       ## False: the last refresh could not read the base directory, and the
       ## sessions are what an earlier one read.
     sessions*: seq[RecoverySession] ## Newest first, as the store lists them.
-    originKeys*: Table[string, string]
-      ## By copy path: `pathKey` of its origin, empty without one.
+    originKeys*: Table[string, Option[FullName]]
+      ## By copy path: the full name of its origin, none without one.
     attributions*: Table[BufferId, Attribution]
       ## Which copies came from each buffer's file, worked out on first asking
       ## after a refresh or after the buffer's file changed, not per frame.

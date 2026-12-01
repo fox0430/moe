@@ -595,10 +595,10 @@ proc startGitDiffFromBufferAsync*(
     discard buffer
     return err("Git diff is unavailable in embedded mode on Windows")
 
-  if buffer.filePath.isNone:
+  if buffer.fullPath.isNone:
     return err("Buffer has no associated file path")
 
-  let filePath = buffer.filePath.get
+  let filePath = $buffer.fullPath.get
   let fileDir = filePath.parentDir()
   # Write before starting a child so a buffer read failure cannot orphan it.
   let tempModified =

@@ -221,7 +221,7 @@ suite "Split viewer - covers a split of the active tab":
     let fileWin = e.activeWindow
     require fileWin != helpWin
     check fileWin.viewerEntry.isNone
-    check e.tabBuffer(fileWin).filePath == some(other)
+    check e.tabBuffer(fileWin).fullPathString == other
     check helpWin.mode == EditorMode.Help
 
 suite "Split viewer - tab line":
@@ -823,7 +823,7 @@ suite "Split viewer - what is taken from inside it":
     e.run(HandlerResult(kind: hrEnterBufferManager))
     e.focus(winB)
     require e.deleteBufferById(barBuf.id).isOk
-    require e.tabBuffer(winA).filePath == some(fooPath)
+    require e.tabBuffer(winA).fullPathString == fooPath
     e.focus(winA)
     discard e.openHelp()
 
@@ -1327,7 +1327,7 @@ suite "Split viewer - with the FileTree sidebar":
     e.run(HandlerResult(kind: hrFileTreeOpenFile, fileTreeFilePath: otherPath))
 
     check e.activeWindow == last
-    check e.tabBuffer(last).filePath == some(otherPath)
+    check e.tabBuffer(last).fullPathString == otherPath
     e.checkOnTab(first, fileBuf)
     e.checkSidebar(tree)
 
@@ -1474,7 +1474,7 @@ suite "Split from the FileTree sidebar":
       check e.buffers.len == buffersBefore + 1
       check e.bufferById(treeView.id).isNone
       check win.mode == EditorMode.Normal
-      check win.buffer.filePath == some(other)
+      check win.buffer.fullPathString == other
       e.checkSidebar(tree)
       # Regression: the file opens in a split of a main window, never inside
       # the sidebar strip.
@@ -1507,7 +1507,7 @@ suite "Split from the FileTree sidebar":
       check e.buffers.len == buffersBefore + 1
       check e.bufferById(treeView.id).isNone
       check win.mode == EditorMode.Normal
-      check win.buffer.filePath == some(other)
+      check win.buffer.fullPathString == other
       e.checkSidebar(tree)
       # Regression: the file opens beside the sidebar, never inside its strip.
       check tree.viewport.x == treeX
@@ -1763,7 +1763,7 @@ suite "Tab commands from the FileTree sidebar":
 
       check e.windowManager.windows.len == 3
       check e.activeWindow notin [tree, fileWin]
-      check e.activeBuffer().filePath.isNone
+      check e.activeBuffer().fullPath.isNone
       check tree.viewport.height == height
       e.checkUntouched(tree, width)
 
@@ -1780,7 +1780,7 @@ suite "Tab commands from the FileTree sidebar":
       check e.windowManager.windows.len == 2
       check e.activeWindow != tree
       check e.buffers.len == buffersBefore + 1
-      check e.activeBuffer().filePath.isNone
+      check e.activeBuffer().fullPath.isNone
       e.checkSidebar(tree)
 
   for lone in [false, true]:
@@ -1799,7 +1799,7 @@ suite "Tab commands from the FileTree sidebar":
           else:
             e.openFileTree()
         let width = tree.viewport.width
-        writeFile(second.filePath.get, "changed\n")
+        writeFile($second.fullPath.get, "changed\n")
         discard second.insertText(BufferPosition(line: 0, column: 0), "typed ")
 
         check e.executeCommandOverlay(command) != roQuit
@@ -1925,7 +1925,7 @@ suite "Tab commands from the FileTree sidebar":
 
     check e.windowManager.windows.len == 3
     check e.buffers.len == buffersBefore + 1
-    check e.activeBuffer().filePath == some(absolutePath(third))
+    check e.activeBuffer().fullPathString == absolutePath(third)
     check e.activeWindow != fileWin
     check fileWin.tabBufferId == tabBefore
     check e.state.jumpList.list[^1] ==
@@ -1993,7 +1993,7 @@ suite "Tab commands from the FileTree sidebar":
 
     check e.windowManager.windows.len == 2
     check e.buffers.len == buffersBefore + 1
-    check e.activeBuffer().filePath == some(absolutePath(third))
+    check e.activeBuffer().fullPathString == absolutePath(third)
     check e.activeWindow != tree
     check tree.viewport.x == 0
     check tree.viewport.width == sidebarWidth
@@ -2026,7 +2026,7 @@ suite "Tab commands from the FileTree sidebar":
     check e.activeWindow == fileWin
     check e.windowManager.windows.len == windowsBefore
     check e.buffers.len == buffersBefore + 1
-    check e.activeBuffer().filePath == some(third)
+    check e.activeBuffer().fullPathString == third
     check e.cursor == BufferPosition(line: 1, column: 0)
     check e.state.jumpList.list[^1] ==
       JumpPosition(bufferId: second.id, line: 0, column: 2)
@@ -2054,7 +2054,7 @@ suite "Tab commands from the FileTree sidebar":
 
     check e.windowManager.windows.len == 2
     check e.activeWindow != tree
-    check e.activeBuffer().filePath == some(third)
+    check e.activeBuffer().fullPathString == third
     check e.cursor.line == 1
     check e.state.jumpList.list[^1].bufferId == second.id
     e.checkSidebar(tree)
@@ -2104,7 +2104,7 @@ suite "Tab commands from the FileTree sidebar":
 
     check e.buffers.len == 1
     e.checkOnTab(fileWin, e.buffers[0])
-    check e.buffers[0].filePath.isNone
+    check e.buffers[0].fullPath.isNone
     check e.activeWindow == tree
     check e.bufferById(tree.buffer.id).isNone
     e.checkSidebar(tree)

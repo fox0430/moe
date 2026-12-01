@@ -2565,12 +2565,12 @@ suite "renderSplitView - Buffer manager colors":
     let e = createTestEditor()
     var buffer = createTestBuffer()
     let active = e.tabBuffer(e.activeWindow)
-    active.filePath = some("/active.nim")
+    active.takeName("/active.nim")
     let modified = newTextBuffer("x")
-    modified.filePath = some("/modified.nim")
+    modified.takeName("/modified.nim")
     modified.changeSeq.inc
     let plain = newTextBuffer("x")
-    plain.filePath = some("/plain.nim")
+    plain.takeName("/plain.nim")
     e.addBuffer(plain)
     e.addBuffer(modified)
 

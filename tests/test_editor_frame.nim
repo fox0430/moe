@@ -53,7 +53,7 @@ suite "tick - frontend Git status subscription":
       activeBuffer = e.activeBuffer
     e.config.standard.statusLine = false
     e.config.git.showChangedLine = false
-    activeBuffer.filePath = some(getTempDir() / "moe-no-git-status-consumer.txt")
+    activeBuffer.takeName(getTempDir() / "moe-no-git-status-consumer.txt")
 
     e.tick()
 
@@ -67,7 +67,7 @@ suite "tick - frontend Git status subscription":
       activeBuffer = e.activeBuffer
     e.config.standard.statusLine = false
     e.config.git.showChangedLine = false
-    activeBuffer.filePath = some(getTempDir() / "moe-frontend-git-status.txt")
+    activeBuffer.takeName(getTempDir() / "moe-frontend-git-status.txt")
     e.setFrontendGitStatusEnabled(true)
 
     e.tick()
@@ -82,7 +82,7 @@ suite "buffer content notices":
     let e = newEditor(config)
     e.config.notification.popupNotifications = false
     let buf = e.activeBuffer
-    buf.filePath = some(getTempDir() / "moe-raw-notify.txt")
+    buf.takeName(getTempDir() / "moe-raw-notify.txt")
     buf.keepRaw = true
     clearMessageLog()
 
@@ -107,7 +107,7 @@ suite "buffer content notices":
     let e = newEditor(config)
     e.config.notification.popupNotifications = false
     let buf = e.activeBuffer
-    buf.filePath = some(getTempDir() / "moe-raw-recovered-notify.txt")
+    buf.takeName(getTempDir() / "moe-raw-recovered-notify.txt")
     buf.keepRaw = true
     clearMessageLog()
 
@@ -138,7 +138,7 @@ suite "buffer content notices":
     let e = newEditor(config)
     e.config.notification.popupNotifications = false
     let buf = e.activeBuffer
-    buf.filePath = some(getTempDir() / "moe-raw-nul-notify.txt")
+    buf.takeName(getTempDir() / "moe-raw-nul-notify.txt")
     buf.keepRaw = true
     buf.hasBinaryContent = true
     clearMessageLog()
@@ -155,7 +155,7 @@ suite "buffer content notices":
     let e = newEditor(config)
     e.config.notification.popupNotifications = false
     let buf = e.activeBuffer
-    buf.filePath = some(getTempDir() / "moe-nul-notify.txt")
+    buf.takeName(getTempDir() / "moe-nul-notify.txt")
     buf.hasBinaryContent = true
     clearMessageLog()
 
@@ -178,7 +178,7 @@ suite "buffer content notices":
     let e = newEditor(config)
     e.config.notification.popupNotifications = false
     let buf = e.activeBuffer
-    buf.filePath = some(getTempDir() / "moe-kind-change-notify.txt")
+    buf.takeName(getTempDir() / "moe-kind-change-notify.txt")
     buf.keepRaw = true
     clearMessageLog()
 
@@ -204,7 +204,7 @@ suite "buffer content notices":
     let e = newEditor(config)
     e.config.notification.popupNotifications = false
     let buf = e.activeBuffer
-    buf.filePath = some(getTempDir() / "moe-raw-gains-nul-notify.txt")
+    buf.takeName(getTempDir() / "moe-raw-gains-nul-notify.txt")
     buf.keepRaw = true
     clearMessageLog()
 
@@ -228,7 +228,7 @@ suite "buffer content notices":
     let e = newEditor(config)
     e.config.notification.popupNotifications = false
     let buf = e.activeBuffer
-    buf.filePath = some(getTempDir() / "moe-text-notify.txt")
+    buf.takeName(getTempDir() / "moe-text-notify.txt")
     e.state.setStatusQuiet("")
     clearMessageLog()
 
@@ -242,7 +242,7 @@ suite "buffer content notices":
 suite "drainNotices":
   proc rawBuffer(e: Editor, name: string): TextBuffer =
     result = newTextBuffer()
-    result.filePath = some(getTempDir() / name)
+    result.takeName(getTempDir() / name)
     result.keepRaw = true
     result.noteContent()
 
@@ -289,7 +289,7 @@ suite "drainNotices":
     let e = newEditor(newEditorConfig())
     e.config.notification.popupNotifications = false
     let buf = newTextBuffer()
-    buf.filePath = some(getTempDir() / "moe-drain-quiet.txt")
+    buf.takeName(getTempDir() / "moe-drain-quiet.txt")
     e.state.setStatusQuiet("standing message")
 
     e.drainNotices([buf])
@@ -299,7 +299,7 @@ suite "drainNotices":
 suite "tickBufferNotes":
   proc rawBufferNamed(name: string): TextBuffer =
     result = newTextBuffer()
-    result.filePath = some(getTempDir() / name)
+    result.takeName(getTempDir() / name)
     result.keepRaw = true
     result.noteContent()
 
