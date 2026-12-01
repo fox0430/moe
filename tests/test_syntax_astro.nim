@@ -409,3 +409,15 @@ suite "syntaxastro - string escapes":
 
   test "a backslash does not carry a string past the end of the line":
     check strings("<a x=\"a\\\nb") == @["\"a\\"]
+
+suite "syntax_astro - JavaScript context":
+  test "template expressions leave no open brackets":
+    var g: GeneralTokenizer
+    g.initGeneralTokenizer(
+      "---\nconst a = 1\n---\n<p>{a}</p>\n<p>{a}</p>\n<p>{a}</p>\n"
+    )
+    while true:
+      g.astroNextToken()
+      if g.kind == gtEof:
+        break
+    check g.lang.jslike.braces == ""

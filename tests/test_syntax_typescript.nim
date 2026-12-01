@@ -1971,3 +1971,78 @@ suite "syntax_typescript - JSDoc highlighting":
         break
       tokens.add(g.kind)
     check gtPreprocessor notin tokens
+
+suite "syntax_typescript - context":
+  test "members of a type literal after a semicolon are keys":
+    check kindOf("let o: { a: string; type: string }", "type") == gtKey
+
+  test "members after a modifier are keys":
+    check kindOf("class A {\n  private type: string\n}", "type") == gtKey
+    check kindOf("let o: { readonly type: string }", "type") == gtKey
+    check kindOf("interface I {\n  type: string\n}", "type") == gtKey
+
+  test "parameter names are keys":
+    check kindOf("function f(a, type: P) {}", "type") == gtKey
+    check kindOf("function f(x: P) {}", "x") == gtKey
+
+  test "a name in a ternary is not a key":
+    check kindOf("const y = ok ? foo : c", "foo") == gtIdentifier
+
+  test "type is a keyword in statements":
+    check kindOf("type A = { a: 1 }", "type") == gtKeyword
+    check kindOf("function f(): { a: 1 } {\n  type B = 1\n}", "type") == gtKeyword
+
+  test "members without separators are keys":
+    check kindOf("interface I {\n  a: string\n  b: number\n}", "b") == gtKey
+    check kindOf("class A {\n  a = 1\n  b: number\n}", "b") == gtKey
+    check kindOf("class A {\n  @Input() name: string\n}", "name") == gtKey
+
+  test "declared variables with a type are keys":
+    check kindOf("let x: number = 1", "x") == gtKey
+    check kindOf("let a: A, b: B", "b") == gtKey
+
+  test "a body after a keyword return type holds statements":
+    check kindOf("function f(): void {\n  if(a) {}\n}", "if") == gtKeyword
+    check kindOf("class A {\n  m(): boolean {\n    for(;;) {}\n  }\n}", "for") ==
+      gtKeyword
+
+  test "a body after generics holds what its head says":
+    check kindOf("class A<T> {\n  m() {\n    catch(e)\n  }\n}", "catch") == gtKeyword
+    check kindOf("class A<T> {\n  delete(k) {}\n}", "delete") == gtFunctionName
+    check kindOf("function f(): Promise<T> {\n  if(a) {}\n}", "if") == gtKeyword
+    check kindOf("interface I<T> {\n  a: T\n}\nfunction f() {\n  if(x) {}\n}", "if") ==
+      gtKeyword
+
+  test "optional members and parameters":
+    check kindOf("let o: { a?: string; type?: string }", "type") == gtKey
+    check kindOf("function f(a?, type?: P) {}", "type") == gtKey
+
+  test "parameter names after modifiers, spreads and decorators are keys":
+    check kindOf("constructor(private readonly http: HttpClient) {}", "http") == gtKey
+    check kindOf("function f(...rest: string[]) {}", "rest") == gtKey
+    check kindOf("constructor(@Inject(T) foo: Foo) {}", "foo") == gtKey
+    check kindOf("constructor(private type: T) {}", "type") == gtKey
+
+  test "index signatures and tuple labels are keys":
+    check kindOf("interface I {\n  [key: string]: T\n}", "key") == gtKey
+    check kindOf("type T = [a: string, b: number]", "a") == gtKey
+    check kindOf("let t: [type: string]", "type") == gtKey
+
+  test "a brace in the type parameters keeps the class body":
+    check kindOf("class A<T extends {}> {\n  delete(k) {}\n}", "delete") ==
+      gtFunctionName
+
+  test "a regular expression does not open brackets":
+    check kindOf("x = /a?/\nlet y: number = 1", "y") == gtKey
+
+  test "members after an optional method are keys":
+    check kindOf("interface I {\n  foo?()\n  bar: number\n}", "bar") == gtKey
+    check kindOf("class A {\n  foo?() {}\n  bar: number\n}", "bar") == gtKey
+    check kindOf("function f(a?, b?) {}\nconst o = { c: 1 }", "c") == gtKey
+
+  test "division after a non-null assertion is division":
+    check kindOf("const w = this.width! / 2 + h / 2", "/") == gtOperator
+    check kindOf("x = y as number / 2 / 3", "/") == gtOperator
+
+  test "a regular expression after a prefix not":
+    check kindOf("if (!/a/.test(s)) {}", "/a/") == gtRegularExpression

@@ -661,6 +661,13 @@ suite "smart_indent - enterIndent (brackets)":
     check indentStep("x = 1  # (", langPython) == 0
     check indentStep("  x = 1  # (", langNim) == 0
 
+  test "Brackets in a regular expression are not counted":
+    check indentStep("const re = /[(]/;", langJavaScript) == 0
+    check indentStep("if (/\\{/.test(s)) {", langJavaScript) == 1
+    check indentStep("const re = /[{]/", langTypeScript) == 0
+    check enterAt(langJavaScript, "const re = /[{]/\nfunction f() {\n  g(‸)") ==
+      (1, -1)
+
   test "Brackets in keys, doc tags and text are not counted":
     check indentStep("  \"key[\": 1,", langJson) == 0
     check indentStep("  /** @param {Object", langJavaScript) == 0
