@@ -137,12 +137,20 @@ proc getJavaKeywords(): seq[string] {.compileTime.} =
   for s in javaBuiltinTypes:
     result.add s
 
+const
+  # Words worth completing that no JS/TS word table holds.
+  jsCompletionOnlyWords = ["constructor", "fetch"]
+
 proc getJavaScriptKeywords(): seq[string] {.compileTime.} =
   for s in javaScriptkeywords:
     result.add s
   for s in javaScriptBooleans:
     result.add s
   for s in javaScriptBuiltins:
+    result.add s
+  for s in javaScriptSpecialVars:
+    result.add s
+  for s in jsCompletionOnlyWords:
     result.add s
 
 proc getNimKeywords(): seq[string] {.compileTime.} =
@@ -190,6 +198,12 @@ proc getTypeScriptKeywords(): seq[string] {.compileTime.} =
     result.add s
   for s in typescriptBuiltins:
     result.add s
+  for s in typescriptSpecialVars:
+    result.add s
+  for s in jsCompletionOnlyWords:
+    result.add s
+  # `global` and `module` are both keywords and special variables.
+  result = result.deduplicate
 
 # Pre-computed keyword tables for efficiency
 const

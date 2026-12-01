@@ -41,59 +41,53 @@ import std/algorithm
 import tokenizer, syntax_html
 
 const
-  jsBooleans* = ["false", "null", "true", "undefined"]
+  jsBooleans* = ["Infinity", "NaN", "false", "null", "true", "undefined"]
 
+  # ECMAScript global objects and functions, plus CommonJS `require`. `JSON`
+  # is colored as a special variable instead.
   jsBuiltins* = [
-    "Array", "ArrayBuffer", "Attr", "BigInt64Array", "BigUint64Array", "Boolean",
-    "Buffer", "CDATASection", "CharacterData", "Collator", "Comment", "DOMException",
-    "DOMImplementation", "DOMSTRING_SIZE_ERR", "DataView", "Date", "DateTimeFormat",
-    "Document", "DocumentFragment", "DocumentType", "Element", "Entity",
-    "EntityReference", "Error", "Float32Array", "Float64Array", "Function",
-    "HIERARCHY_REQUEST_ERR", "INDEX_SIZE_ERR", "INUSE_ATTRIBUTE_ERR",
-    "INVALID_ACCESS_ERR", "INVALID_CHARACTER_ERR", "INVALID_MODIFICATION_ERR",
-    "INVALID_STATE_ERR", "Int16Array", "Int32Array", "Int8Array", "Intl", "Iterator",
-    "JSON", "Map", "Math", "NAMESPACE_ERR", "NOT_FOUND_ERR", "NOT_SUPPORTED_ERR",
-    "NO_DATA_ALLOWED_ERR", "NO_MODIFICATION_ALLOWED_ERR", "NamedNodeMap", "Node",
-    "NodeList", "Notation", "Number", "NumberFormat", "Object", "ParallelArray",
-    "ProcessingInstruction", "Promise", "PromiseProxy", "Reflect", "RegExp",
-    "SYNTAX_ERR", "Set", "String", "Symbol", "Text", "Uint16Array", "Uint32Array",
-    "Uint8Array", "Uint8ClampedArray", "WRONG_DOCUMENT_ERR", "WeakMap", "WeakSet",
-    "WebAssembly",
+    "AggregateError", "Array", "ArrayBuffer", "Atomics", "BigInt", "BigInt64Array",
+    "BigUint64Array", "Boolean", "DataView", "Date", "Error", "EvalError",
+    "FinalizationRegistry", "Float16Array", "Float32Array", "Float64Array", "Function",
+    "Int16Array", "Int32Array", "Int8Array", "Intl", "Iterator", "Map", "Math",
+    "Number", "Object", "Promise", "Proxy", "RangeError", "ReferenceError", "Reflect",
+    "RegExp", "Set", "SharedArrayBuffer", "String", "Symbol", "SyntaxError",
+    "TypeError", "URIError", "Uint16Array", "Uint32Array", "Uint8Array",
+    "Uint8ClampedArray", "WeakMap", "WeakRef", "WeakSet", "decodeURI",
+    "decodeURIComponent", "encodeURI", "encodeURIComponent", "eval", "isFinite",
+    "isNaN", "parseFloat", "parseInt", "require",
   ]
 
+  # Implicit bindings, host (browser and Node.js) and module-scope globals,
+  # and `JSON`. TypeScript's `module` and `global` are keywords here; only
+  # the tokenizer tells their value uses from declarations.
+  jsSpecialVars* = [
+    "Buffer", "JSON", "arguments", "console", "document", "exports", "global",
+    "globalThis", "module", "process", "super", "this", "window",
+  ]
+
+  # ECMAScript reserved words, strict-mode reserved words and
+  # `as`/`async`/`from`, which are still matched without context.
   jsKeywords* = [
-    "abstract", "arguments", "as", "assert", "async", "await", "boolean", "break",
-    "byte", "case", "catch", "char", "class", "console", "const", "constructor",
-    "continue", "decodeURI", "decodeURIComponent", "default", "delete", "do",
-    "document", "double", "else", "encodeURI", "encodeURIComponent", "enum", "eval",
-    "except", "export", "fetch", "final", "finally", "float", "for", "from", "function",
-    "global", "globalThis", "goto", "if", "implements", "import", "in", "instanceof",
-    "int", "interface", "is", "isFinite", "isNaN", "let", "long", "native", "new",
-    "onblur", "onclick", "oncontextmenu", "ondblclick", "onfocus", "onkeydown",
-    "onkeypress", "onkeyup", "onmousedown", "onmousemove", "onmouseout", "onmouseover",
-    "onmouseup", "onresize", "or", "package", "parseFloat", "parseInt", "pass",
-    "private", "protected", "public", "require", "return", "short", "static", "switch",
-    "synchronized", "throw", "throws", "transient", "try", "typeof", "uneval", "var",
-    "void", "volatile", "while", "window", "yield",
+    "as", "async", "await", "break", "case", "catch", "class", "const", "continue",
+    "debugger", "default", "delete", "do", "else", "enum", "export", "extends",
+    "finally", "for", "from", "function", "if", "implements", "import", "in",
+    "instanceof", "interface", "let", "new", "package", "private", "protected",
+    "public", "return", "static", "switch", "throw", "try", "typeof", "var", "void",
+    "while", "with", "yield",
   ]
 
+  # JavaScript keywords plus TypeScript-only keywords.
   tsKeywords* = [
-    "abstract", "accessor", "any", "arguments", "as", "assert", "asserts", "async",
-    "await", "bigint", "boolean", "break", "byte", "case", "catch", "char", "class",
-    "console", "const", "constructor", "continue", "declare", "decodeURI",
-    "decodeURIComponent", "default", "delete", "do", "document", "double", "else",
-    "encodeURI", "encodeURIComponent", "enum", "eval", "except", "export", "extends",
-    "fetch", "final", "finally", "float", "for", "from", "function", "global",
-    "globalThis", "goto", "if", "implements", "import", "in", "infer", "instanceof",
-    "int", "interface", "is", "isFinite", "isNaN", "keyof", "let", "long", "module",
-    "namespace", "native", "never", "new", "number", "onblur", "onclick",
-    "oncontextmenu", "ondblclick", "onfocus", "onkeydown", "onkeypress", "onkeyup",
-    "onmousedown", "onmousemove", "onmouseout", "onmouseover", "onmouseup", "onresize",
-    "or", "out", "override", "package", "parseFloat", "parseInt", "pass", "private",
-    "protected", "public", "readonly", "require", "return", "satisfies", "short",
-    "static", "string", "switch", "symbol", "synchronized", "throw", "throws",
-    "transient", "try", "type", "typeof", "uneval", "unique", "unknown", "using", "var",
-    "void", "volatile", "while", "window", "yield",
+    "abstract", "accessor", "any", "as", "asserts", "async", "await", "bigint",
+    "boolean", "break", "case", "catch", "class", "const", "continue", "debugger",
+    "declare", "default", "delete", "do", "else", "enum", "export", "extends",
+    "finally", "for", "from", "function", "global", "if", "implements", "import", "in",
+    "infer", "instanceof", "interface", "is", "keyof", "let", "module", "namespace",
+    "never", "new", "number", "object", "out", "override", "package", "private",
+    "protected", "public", "readonly", "return", "satisfies", "static", "string",
+    "switch", "symbol", "throw", "try", "type", "typeof", "unique", "unknown", "using",
+    "var", "void", "while", "with", "yield",
   ]
 
 proc jsLikeGetKeyword*(id: string, tsMode: bool): TokenClass =
@@ -108,6 +102,9 @@ proc jsLikeGetKeyword*(id: string, tsMode: bool): TokenClass =
       binarySearch(jsKeywords, id) > -1
   if isKeyword:
     return gtKeyword
+  # After keywords so that TypeScript's `module` and `global` stay keywords.
+  if binarySearch(jsSpecialVars, id) > -1:
+    return gtSpecialVar
   return gtIdentifier
 
 # Template literal depth and brace depth are tracked in GeneralTokenizer.
@@ -117,7 +114,7 @@ const
   jsExpressionKeywords = [
     "as", "await", "case", "const", "default", "delete", "export", "extends", "import",
     "in", "instanceof", "let", "new", "of", "return", "satisfies", "throw", "typeof",
-    "var", "yield",
+    "var", "with", "yield",
   ]
   # Words that can come before a member name in a class or a type literal.
   jsModifiers = [
@@ -130,14 +127,14 @@ const
   jsRunChars = opChars - {'/', ':'}
   # Keywords after which `/` starts a regular expression.
   jsRegExpKeywords = [
-    "await", "case", "delete", "do", "else", "in", "instanceof", "new", "of", "return",
-    "throw", "typeof", "void", "yield",
+    "await", "case", "debugger", "delete", "do", "else", "in", "instanceof", "new",
+    "of", "return", "throw", "typeof", "void", "yield",
   ]
   # Keywords that start a statement, so end a `class` or `switch` head that
   # never got its `{`.
   jsStatementKeywords = [
-    "break", "const", "continue", "do", "else", "export", "for", "function", "if",
-    "import", "let", "return", "throw", "try", "var", "while",
+    "break", "const", "continue", "debugger", "do", "else", "export", "for", "function",
+    "if", "import", "let", "return", "throw", "try", "var", "while", "with",
   ]
 
 proc top(s: JsLikeState): char =
@@ -704,7 +701,14 @@ proc jsLikeNextToken*(g: var GeneralTokenizer, tsMode: bool) =
 
     let s = addr g.lang.jslike
     let isCall = g.buf[pos] == '('
-    let kwKind = jsLikeGetKeyword(id, tsMode)
+    let kwKind =
+      if tsMode and id in ["global", "module"] and
+          (g.buf[pos] == '.' or (g.buf[pos] == '?' and g.buf[pos + 1] == '.')):
+        # TypeScript keywords, but values before a dot, as in
+        # `module.exports`; a declaration never has one there.
+        gtSpecialVar
+      else:
+        jsLikeGetKeyword(id, tsMode)
     if s.prev == jpDot:
       # A property, never a keyword or a global.
       g.kind = if isCall: gtFunctionName else: gtIdentifier

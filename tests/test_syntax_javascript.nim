@@ -79,16 +79,15 @@ suite "syntaxjavascript - javaScriptkeywords constant":
     check "Promise" in javaScriptBuiltins
     check "Map" in javaScriptBuiltins
     check "Set" in javaScriptBuiltins
-    check "JSON" in javaScriptBuiltins
+    check "JSON" notin javaScriptBuiltins
     check "RegExp" in javaScriptBuiltins
     check "Error" in javaScriptBuiltins
     check "Date" in javaScriptBuiltins
 
-  test "javaScriptkeywords contains global objects":
-    check "console" in javaScriptkeywords
-    check "document" in javaScriptkeywords
-    check "window" in javaScriptkeywords
-    check "globalThis" in javaScriptkeywords
+  test "host globals are special variables, not keywords":
+    for word in ["console", "document", "window", "globalThis", "arguments"]:
+      check word in javaScriptSpecialVars
+      check word notin javaScriptkeywords
 
   test "javaScriptBuiltins contains typed arrays":
     check "Int8Array" in javaScriptBuiltins
@@ -249,6 +248,11 @@ proc kindOf(src, word: string): TokenClass =
 suite "syntaxjavascript - method names":
   test "keyword table is sorted for binarySearch":
     check javaScriptkeywords.toSeq.isSorted
+
+  test "word tables are sorted for binarySearch":
+    check javaScriptBooleans.toSeq.isSorted
+    check javaScriptBuiltins.toSeq.isSorted
+    check javaScriptSpecialVars.toSeq.isSorted
 
   test "console.log and console.error get the same class":
     check kindOf("console.log(x)", "log") == gtFunctionName
@@ -785,7 +789,7 @@ suite "syntaxjavascript - javaScriptNextToken complete code":
         break
       tokens.add(g.kind)
 
-    check gtKeyword in tokens # async, function, await, fetch
+    check gtKeyword in tokens # async, function, await
     check gtFunctionName in tokens # fetchData
 
   test "class definition":
@@ -799,7 +803,7 @@ suite "syntaxjavascript - javaScriptNextToken complete code":
         break
       tokens.add(g.kind)
 
-    check gtKeyword in tokens # class, constructor
+    check gtKeyword in tokens # class
     check gtIdentifier in tokens # MyClass
 
   test "object literal":
@@ -1541,7 +1545,7 @@ suite "syntaxjavascript - javaScriptBuiltins constant":
     check "Promise" in javaScriptBuiltins
     check "Map" in javaScriptBuiltins
     check "Set" in javaScriptBuiltins
-    check "JSON" in javaScriptBuiltins
+    check "JSON" notin javaScriptBuiltins
     check "RegExp" in javaScriptBuiltins
     check "Error" in javaScriptBuiltins
     check "Date" in javaScriptBuiltins
@@ -1609,11 +1613,11 @@ suite "syntaxjavascript - javaScriptNextToken builtin tokens":
     check g.kind == gtBuiltin
     check g.length == 7
 
-  test "JSON is builtin":
+  test "JSON is a special variable":
     var g: GeneralTokenizer
     g.initGeneralTokenizer("JSON")
     g.javaScriptNextToken()
-    check g.kind == gtBuiltin
+    check g.kind == gtSpecialVar
     check g.length == 4
 
   test "Math is builtin":
@@ -2015,3 +2019,97 @@ suite "syntaxjavascript - context":
     check g.lang.jslike.nextBraceAt == 0
     check not g.lang.jslike.inCaseLabel
     check g.lang.jslike.caseLabelAt == 0
+
+suite "syntaxjavascript - keyword and builtin tables":
+  test "global functions are builtins":
+    for word in ["parseInt", "parseFloat", "isNaN", "eval", "encodeURIComponent"]:
+      check kindOf(word & "(x)", word) == gtBuiltin
+    check kindOf("[].map(parseInt)", "parseInt") == gtBuiltin
+
+  test "JSON is a special variable, not a builtin":
+    check kindOf("JSON.parse(s)", "JSON") == gtSpecialVar
+
+  test "host globals are special variables":
+    for word in [
+      "console", "window", "document", "globalThis", "module", "global", "process",
+      "Buffer",
+    ]:
+      check kindOf(word & ".x", word) == gtSpecialVar
+
+  test "this and super are special variables":
+    check kindOf("return this.x", "this") == gtSpecialVar
+    check kindOf("super(a)", "super") == gtSpecialVar
+
+  test "NaN and Infinity are constants":
+    check kindOf("x = NaN", "NaN") == gtBoolean
+    check kindOf("x = Infinity", "Infinity") == gtBoolean
+
+  test "missing reserved words are keywords":
+    for word in ["extends", "with", "debugger"]:
+      check kindOf(word & " ", word) == gtKeyword
+
+  test "words that are not JavaScript keywords are plain identifiers":
+    for word in ["byte", "int", "char", "goto", "pass", "except", "or", "is", "onclick"]:
+      check kindOf("let " & word & " = 1", word) == gtIdentifier
+
+  test "constructor and fetch are ordinary names":
+    check kindOf("constructor(a) {}", "constructor") == gtFunctionName
+    check kindOf("fetch(url)", "fetch") == gtFunctionName
+
+  test "host DOM names are not builtins":
+    for word in ["Node", "Text", "Comment", "Element", "WebAssembly"]:
+      check kindOf("x = " & word, word) == gtIdentifier
+
+  test "names after a dot are properties":
+    check kindOf("arr.with(0, 1)", "with") == gtFunctionName
+    check kindOf("config.module.rules", "module") == gtIdentifier
+    check kindOf("f(...arguments)", "arguments") == gtSpecialVar
+
+  test "special variables and builtins used as object keys are keys":
+    check kindOf("x = { module: { rules: [] } }", "module") == gtKey
+    check kindOf("x = { exports: 1 }", "exports") == gtKey
+    check kindOf("x = { JSON: 1, Array: 2 }", "Array") == gtKey
+    check kindOf("switch (x) { default: break }", "default") == gtKeyword
+
+  test "a name after a dot and blanks is a property":
+    check kindOf("obj. delete(k)", "delete") == gtFunctionName
+
+  test "globals in a ternary keep their class":
+    check kindOf("const r = ok ? Array : Map", "Array") == gtBuiltin
+    check kindOf("const g = w ? window : global", "window") == gtSpecialVar
+
+  test "a key on its own line is a key":
+    check kindOf("x = {\n  module: {", "module") == gtKey
+
+  test "a global at the start of a ternary line keeps its class":
+    check kindOf("y = cond ?\n  window : global", "window") == gtSpecialVar
+
+  test "keywords and constants used as object keys are keys":
+    check kindOf("x = { extends: ['x'] }", "extends") == gtKey
+    check kindOf("x = { with: 1, debugger: 2 }", "with") == gtKey
+    check kindOf("const o = { NaN: 1 }", "NaN") == gtKey
+
+  test "methods named after new keywords are method names":
+    check kindOf("class Arr {\n  with(i, v) {}\n}", "with") == gtFunctionName
+
+  test "globals followed by a colon keep their class outside keys":
+    # Labels named after globals are not told apart.
+    check kindOf("process: for (;;) {}", "process") == gtSpecialVar
+    check kindOf("switch (x) { case process: break }", "process") == gtSpecialVar
+    check kindOf("const r = ok ? process : 0", "process") == gtSpecialVar
+
+  test "globals are colored by name, also as member names":
+    # Only after `.` and before `:` does the context decide.
+    check kindOf("class A {\n  process = 1\n}", "process") == gtSpecialVar
+    check kindOf("class A { static Proxy = 1 }", "Proxy") == gtBuiltin
+    check kindOf("class A { x = process.env }", "process") == gtSpecialVar
+    check kindOf("if (x) { console.log(1) }", "console") == gtSpecialVar
+
+  test "a regular expression after debugger":
+    check kindOf("debugger\n/foo/.test(s)", "/foo/") == gtRegularExpression
+
+  test "import attributes are an object":
+    check kindOf("import j from './a.json' with { type: 'json' }", "type") == gtKey
+
+  test "constants followed by a colon at a statement start are not labels":
+    check kindOf("x = 1;\ntrue: 1", "true") == gtBoolean
