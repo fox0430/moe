@@ -37,6 +37,10 @@ type
     frEnterCommand # Enter command mode
     frDeleteFile # Delete selected file/directory
     frShowInfo # Show file information
+    frEnterSearch # Enter search mode (forward)
+    frEnterSearchBackward # Enter search mode (backward)
+    frRepeatSearch # n, or N when `reverse`
+    frClearSearchHighlight # Clear search highlight (double-Escape)
     frUnhandled # Command was not handled
     frError # Error occurred
 
@@ -52,6 +56,8 @@ type
       fileInfo*: string
     of frError:
       errorMessage*: string
+    of frRepeatSearch:
+      reverse*: bool
     else:
       discard
 
@@ -71,11 +77,20 @@ proc handleFilerModeKey*(
     if not keyCombo.isSpecial and keyCombo.char == "g":
       filerState.moveToFirst()
       return FilerResult(kind: frHandled)
+    if keyCombo.isSpecial and keyCombo.special == skEscape:
+      filerState.lastKeyWasEscape = false
+      return FilerResult(kind: frHandled)
     # If not 'g', fall through to normal handling
 
-  # Escape key does nothing in Filer mode (use 'q' to quit)
+  # A second Escape clears the search highlight (use 'q' to quit)
   if keyCombo.isSpecial and keyCombo.special == skEscape:
+    if filerState.lastKeyWasEscape:
+      filerState.lastKeyWasEscape = false
+      return FilerResult(kind: frClearSearchHighlight)
+    filerState.lastKeyWasEscape = true
     return FilerResult(kind: frHandled)
+
+  filerState.lastKeyWasEscape = false
 
   # Check for special keys first
   if keyCombo.isSpecial:
@@ -110,6 +125,17 @@ proc handleFilerModeKey*(
     if kmCtrl in keyCombo.modifiers and keyCombo.char == "u":
       filerState.halfPageUp(viewportHeight, reservedLines)
       return FilerResult(kind: frHandled)
+
+    if keyCombo.modifiers - {kmShift} == {}:
+      case keyCombo.char
+      of "/":
+        return FilerResult(kind: frEnterSearch)
+      of "?":
+        return FilerResult(kind: frEnterSearchBackward)
+      of "n", "N":
+        return FilerResult(kind: frRepeatSearch, reverse: keyCombo.char == "N")
+      else:
+        discard
 
     case keyCombo.char
     of ":":

@@ -47,3 +47,4 @@ type
     showHidden*: bool # Whether to show hidden files
     needsBufferRefresh*: bool # Flag to trigger buffer regeneration after state changes
     waitingForG*: bool # Waiting for second 'g' for 'gg' command
+    lastKeyWasEscape*: bool # Waiting for second Escape to clear highlight

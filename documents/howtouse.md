@@ -523,6 +523,11 @@ directory.
 | <kbd>**D**</kbd> | Delete file |
 | <kbd>**v**</kbd> | Split window and open file or directory |
 | <kbd>**h**</kbd> | Split window horizontally and open file |
+| <kbd>**/**</kbd> | Search forward |
+| <kbd>**?**</kbd> | Search backward |
+| <kbd>**n**</kbd> | Repeat the last search |
+| <kbd>**N**</kbd> | Repeat the last search the other way |
+| <kbd>**Esc**</kbd> | Clear search highlight (press twice) |
 <!-- AUTO-GEN:end FilerMode -->
 
 </details>
