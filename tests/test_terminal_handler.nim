@@ -19,7 +19,8 @@
 
 import std/[unittest, options, os, posix, times, deques, strutils, tables]
 import pkg/results
-import ../src/moepkg/[terminal_mode, key_bindings, editor, config, handler, types]
+import
+  ../src/moepkg/[terminal_mode, key_bindings, editor, config, handler, types, color]
 import ../src/moepkg/buffer/core
 import ../src/moepkg/command_handlers/terminal_handler
 import ../src/moepkg/terminal/[pty, ansi_parser]
@@ -898,3 +899,95 @@ suite "sanitizePastedText":
 
   test "NUL is dropped":
     check sanitizePastedText("a\x00b") == "ab"
+
+suite "colorFgBg":
+  proc withBackground(rgb: Rgb): ThemeColors =
+    result = themeColors
+    result[EditorColorPairIndex.default].background.rgb = rgb
+
+  test "A dark theme background says dark":
+    check colorFgBg(withBackground(Rgb(red: 0, green: 0, blue: 0))) == some("15;0")
+
+  test "A light theme background says light":
+    check colorFgBg(withBackground(Rgb(red: 255, green: 255, blue: 255))) == some(
+      "0;15"
+    )
+
+  test "The host's own background leaves the host's value":
+    check colorFgBg(withBackground(TerminalDefaultRgb)).isNone
+
+  test "colorMode none draws the host's background":
+    let saved = globalColorMode
+    defer:
+      globalColorMode = saved
+    globalColorMode = cmkNone
+    check colorFgBg(withBackground(Rgb(red: 255, green: 255, blue: 255))).isNone
+
+suite "syncReportedColors":
+  proc withDefault(fg, bg: Rgb): ThemeColors =
+    result = themeColors
+    result[EditorColorPairIndex.default].foreground.rgb = fg
+    result[EditorColorPairIndex.default].background.rgb = bg
+
+  test "OSC 10/11 report the theme's default colors":
+    let saved = globalColorMode
+    defer:
+      globalColorMode = saved
+    globalColorMode = cmk24bit
+    let grid = newTerminalGrid(20, 3)
+    grid.syncReportedColors(
+      withDefault(Rgb(red: 1, green: 2, blue: 3), Rgb(red: 255, green: 254, blue: 253))
+    )
+    check grid.reportedFg == some((1'u8, 2'u8, 3'u8))
+    check grid.reportedBg == some((255'u8, 254'u8, 253'u8))
+
+  test "The host's own color is left to the host":
+    let saved = globalColorMode
+    defer:
+      globalColorMode = saved
+    globalColorMode = cmk24bit
+    let grid = newTerminalGrid(20, 3)
+    grid.syncReportedColors(
+      withDefault(TerminalDefaultRgb, Rgb(red: 0, green: 0, blue: 0))
+    )
+    check grid.reportedFg.isNone
+    check grid.reportedBg == some((0'u8, 0'u8, 0'u8))
+
+  test "256 colors report the palette entry drawn":
+    let saved = globalColorMode
+    defer:
+      globalColorMode = saved
+    globalColorMode = cmk256color
+    let grid = newTerminalGrid(20, 3)
+    # #ff0000 draws as 196 and #808080 as gray 244.
+    grid.syncReportedColors(
+      withDefault(
+        Rgb(red: 255, green: 0, blue: 0), Rgb(red: 128, green: 128, blue: 128)
+      )
+    )
+    check grid.reportedFg == some((255'u8, 0'u8, 0'u8))
+    check grid.reportedBg == some((128'u8, 128'u8, 128'u8))
+
+  test "16 colors report nothing, the host's palette draws them":
+    let saved = globalColorMode
+    defer:
+      globalColorMode = saved
+    globalColorMode = cmk16color
+    let grid = newTerminalGrid(20, 3)
+    grid.syncReportedColors(
+      withDefault(Rgb(red: 1, green: 2, blue: 3), Rgb(red: 4, green: 5, blue: 6))
+    )
+    check grid.reportedFg.isNone
+    check grid.reportedBg.isNone
+
+  test "colorMode none reports nothing":
+    let saved = globalColorMode
+    defer:
+      globalColorMode = saved
+    globalColorMode = cmkNone
+    let grid = newTerminalGrid(20, 3)
+    grid.syncReportedColors(
+      withDefault(Rgb(red: 1, green: 2, blue: 3), Rgb(red: 4, green: 5, blue: 6))
+    )
+    check grid.reportedFg.isNone
+    check grid.reportedBg.isNone

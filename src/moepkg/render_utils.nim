@@ -53,6 +53,16 @@ proc normalStyle*(): Style =
   ## Get default text style from theme
   getThemeStyle(EditorColorPairIndex.default)
 
+proc withDefaultColors*(style, base: Style): Style =
+  ## `style` with its default fg and bg taken from `base`, the theme's `default`
+  ## entry. Only the colors: the program sets its own modifiers, as in Vim's
+  ## terminal, which does not add Normal's either.
+  result = style
+  if result.fg.kind == Default:
+    result.fg = base.fg
+  if result.bg.kind == Default:
+    result.bg = base.bg
+
 proc visualStyle*(): Style =
   ## Get visual selection style from theme
   getThemeStyle(EditorColorPairIndex.selectArea)

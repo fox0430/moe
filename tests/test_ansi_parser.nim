@@ -17,7 +17,7 @@
 #                                                                              #
 #[############################################################################]#
 
-import std/[unittest, strutils, deques]
+import std/[unittest, strutils, deques, options]
 import ../src/moepkg/terminal/ansi_parser {.all.}
 
 suite "TerminalGrid - Creation":
@@ -1343,3 +1343,46 @@ suite "TerminalGrid - Pending query answers":
     grid.dropSentResponses(1)
     grid.processOutput("\x1b[6n")
     check grid.pendingResponses.len == capacity
+
+suite "OSC 10/11 default color queries":
+  test "OSC 11 answers the reported background, BEL terminated":
+    let grid = newTerminalGrid(20, 3)
+    grid.reportedBg = some((0xff'u8, 0x80'u8, 0x00'u8))
+    grid.processOutput("\x1b]11;?\x07")
+    check grid.pendingResponses == @["\x1b]11;rgb:ffff/8080/0000\x07"]
+
+  test "OSC 10 answers the reported foreground, ST terminated":
+    let grid = newTerminalGrid(20, 3)
+    grid.reportedFg = some((0x12'u8, 0x34'u8, 0x56'u8))
+    grid.processOutput("\x1b]10;?\x1b\\")
+    check grid.pendingResponses == @["\x1b]10;rgb:1212/3434/5656\x1b\\"]
+    check grid.parserState == apsNormal
+
+  test "each later ? asks the next color":
+    let grid = newTerminalGrid(20, 3)
+    grid.reportedFg = some((1'u8, 2'u8, 3'u8))
+    grid.reportedBg = some((4'u8, 5'u8, 6'u8))
+    grid.processOutput("\x1b]10;?;?\x07")
+    check grid.pendingResponses ==
+      @["\x1b]10;rgb:0101/0202/0303\x07", "\x1b]11;rgb:0404/0505/0606\x07"]
+
+  test "a color set before a ? is skipped, not answered":
+    let grid = newTerminalGrid(20, 3)
+    grid.reportedFg = some((1'u8, 2'u8, 3'u8))
+    grid.reportedBg = some((4'u8, 5'u8, 6'u8))
+    grid.processOutput("\x1b]10;#000000;?;?\x07")
+    # 12 (the cursor color) is not reported.
+    check grid.pendingResponses == @["\x1b]11;rgb:0404/0505/0606\x07"]
+
+  test "no reported color leaves the query unanswered":
+    let grid = newTerminalGrid(20, 3)
+    grid.reportedFg = some((0'u8, 0'u8, 0'u8))
+    grid.processOutput("\x1b]11;?\x07")
+    check grid.pendingResponses.len == 0
+
+  test "setting the color is not a query":
+    let grid = newTerminalGrid(20, 3)
+    grid.reportedBg = some((0'u8, 0'u8, 0'u8))
+    grid.processOutput("\x1b]11;#ffffff\x07")
+    check grid.pendingResponses.len == 0
+    check grid.title == ""

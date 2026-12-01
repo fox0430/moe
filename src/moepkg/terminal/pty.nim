@@ -116,11 +116,54 @@ proc defaultShell*(): string =
   let shell = getEnv("SHELL")
   if shell.len > 0: shell else: "/bin/sh"
 
+proc childEnvironment(env: openArray[(string, string)]): seq[string] =
+  ## The editor's environment as `NAME=value` entries, with `TERM` and then
+  ## `env` set on top of it; a later pair wins over an earlier one.
+  var overrides = @[("TERM", "xterm-256color")]
+  for (name, value) in env:
+    var replaced = false
+    for o in overrides.mitems:
+      if o[0] == name:
+        o[1] = value
+        replaced = true
+    if not replaced:
+      overrides.add (name, value)
+
+  for (name, value) in envPairs():
+    var overridden = false
+    for o in overrides:
+      if o[0] == name:
+        overridden = true
+        break
+    if not overridden:
+      result.add name & "=" & value
+  for (name, value) in overrides:
+    result.add name & "=" & value
+
 proc openPtyAndSpawn*(
-    command: string = "", cols: int = 80, rows: int = 24
+    command: string = "",
+    cols: int = 80,
+    rows: int = 24,
+    env: openArray[(string, string)] = [],
+    shell: string = defaultShell(),
 ): Result[PtyHandle, string] =
-  ## Create a PTY pair via forkpty() and spawn a shell (or command) in the child.
+  ## Create a PTY pair via forkpty() and spawn `shell` (running `command` when
+  ## given) in the child, with `env` set on top of the editor's environment.
   ## Returns the master fd and child pid on success.
+
+  # Everything the child needs is built here: between fork and exec it may
+  # only call async-signal-safe functions, since another thread can hold the
+  # allocator's lock at the fork.
+  let
+    argv =
+      if command.len > 0:
+        allocCStringArray([shell, "-c", command])
+      else:
+        allocCStringArray([shell])
+    envp = allocCStringArray(childEnvironment(env))
+  defer:
+    deallocCStringArray(argv)
+    deallocCStringArray(envp)
 
   var masterFd: cint
   var ws: Winsize
@@ -134,17 +177,9 @@ proc openPtyAndSpawn*(
   if pid == 0:
     # `exec` keeps the editor's blocked deadly set.
     discard clearSignalMask()
-
-    putEnv("TERM", "xterm-256color")
-
-    let shell = defaultShell()
-    if command.len > 0:
-      discard execl(shell.cstring, shell.cstring, "-c".cstring, command.cstring, nil)
-    else:
-      discard execl(shell.cstring, shell.cstring, nil)
-
-    # execl only returns on error
-    quit(1)
+    discard execve(argv[0], argv, envp)
+    # execve only returns on error
+    exitnow(1)
 
   # Parent process: set master fd to non-blocking
   let flags = fcntl(masterFd, F_GETFL)

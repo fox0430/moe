@@ -3127,3 +3127,43 @@ suite "Terminal tabs - the status line names the session":
     e.toggleFileTree(none(string), e.activeBuffer)
     require e.focusFileTreeWindow()
     check e.statusBuffers(e.activeWindow).shown.displayName.isNone
+
+suite "Terminal tabs - the default colors are the theme's":
+  proc themedEditor(): Editor =
+    let config = newEditorConfig()
+    config.theme.kind = tkDefault
+    result = newEditor(config)
+    result.syncActiveWindow()
+
+  proc drawn(e: Editor): Buffer =
+    e.showTabLine = false
+    result = newBuffer(80, 24)
+    result.area = Rect(x: 0, y: 0, width: 80, height: 24)
+    e.advanceLayoutForFrame(result, false)
+    e.renderSplitView(result)
+
+  test "Terminal-Input: on the text and past it":
+    let e = themedEditor()
+    require normalStyle().bg.kind != Default
+    let state = fakeTerminalState()
+    state.grid.processOutput("plain \x1b[41mred\x1b[0m")
+    discard registerFakeTerminal(e, "bash", state)
+    let buffer = e.drawn
+
+    check buffer[0, 0].style.bg == normalStyle().bg
+    check buffer[0, 0].style.fg == normalStyle().fg
+    check buffer[6, 0].style.bg == ColorValue(kind: Indexed256, indexed256: 1'u8)
+    check buffer[40, 0].style.bg == normalStyle().bg
+    check buffer[0, 5].style.bg == normalStyle().bg
+
+  test "Terminal-Normal: on the text and past it":
+    let e = themedEditor()
+    e.state.showCursorLine = false
+    require normalStyle().bg.kind != Default
+    discard e.browsing("plain \x1b[41mred\x1b[0m\r\nnext")
+    let buffer = e.drawn
+
+    check buffer[2, 1].style.bg == normalStyle().bg
+    check buffer[2, 1].style.fg == normalStyle().fg
+    check buffer[6, 0].style.bg == ColorValue(kind: Indexed256, indexed256: 1'u8)
+    check buffer[40, 1].style.bg == normalStyle().bg

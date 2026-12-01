@@ -313,21 +313,22 @@ when not defined(moe.embedded):
       maxCols = window.viewport.width
 
     # Render live terminal grid directly to celina buffer
+    let normal = normalStyle()
     for row in 0 ..< min(grid.rows, maxRows):
       for col in 0 ..< min(grid.cols, maxCols):
         let cell = grid.cells[row][col]
         if cell.widePadding:
           continue # celina's setString handles wide char's second column
-        let style = terminalCellToStyle(cell)
+        let style = terminalCellToStyle(cell).withDefaultColors(normal)
         let ch = if cell.ch.len > 0: cell.ch else: " "
         buffer.setString(startX + col, startY + row, ch, style)
       # Clear remaining columns if grid is narrower than viewport
       if grid.cols < maxCols:
         let emptyStr = " ".repeat(maxCols - grid.cols)
-        buffer.setString(startX + grid.cols, startY + row, emptyStr, normalStyle())
+        buffer.setString(startX + grid.cols, startY + row, emptyStr, normal)
 
     # Clear remaining rows
     if grid.rows < maxRows:
       let emptyLine = " ".repeat(maxCols)
       for row in grid.rows ..< maxRows:
-        buffer.setString(startX, startY + row, emptyLine, normalStyle())
+        buffer.setString(startX, startY + row, emptyLine, normal)
