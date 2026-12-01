@@ -28,7 +28,7 @@ import std/[options, os, strutils]
 
 import pkg/results
 
-import ../[modes, command_line, command_config, command_registry, config_loader]
+import ../[modes, command_line, command_config, command_registry]
 import ../buffer/[core, edit, fold, search, undo]
 import ../setting_options
 from ../syntax/tokenizer import SourceLanguage, getSourceLanguage
@@ -891,8 +891,7 @@ proc handleCommandModeInput*(
   of claOnlyWindow:
     HandlerResult(kind: hrOnlyWindow)
   of claEditConfigFile:
-    let configPath = getConfigPath()
-    HandlerResult(kind: hrEdit, editFilename: some(configPath), forceEdit: false)
+    HandlerResult(kind: hrEdit, editConfigFile: true, forceEdit: false)
   of claFileTree:
     HandlerResult(
       kind: hrEnterFileTree,

@@ -185,7 +185,9 @@ type
     insertModeCursor* {.cfg, cfgDocDescription: "The cursor shape in insert mode".}:
       CursorType
     liveReloadOfConf* {.
-      cfg, cfgDocDescription: "Enable live reload of the configuration file"
+      cfg,
+      cfgDocDescription:
+        "Enable live reload of the configuration: moerc.toml, keybindings.toml, the theme file in use (kind = config) and the Matter grammars are watched. A file saved or touched without changing its content is not reloaded. A file that fails to load is reported and its last loaded content stays in use, as it does while a file is missing or empty for a moment. While moerc.toml or the theme file in use is missing or empty, the last one loaded stays in use; a missing keybindings.toml or Matter grammar is dropped"
     .}: bool
     incrementalSearch* {.cfg, cfgDocDescription: "Enable incremental search".}: bool
     popupWindowInExmode* {.

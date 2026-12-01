@@ -51,7 +51,8 @@ import
   types/key_combo_types,
   types/background_process_types,
   types/picker_types,
-  config
+  config,
+  config_sources
 
 when not defined(moe.embedded):
   import types/terminal_mode_types
@@ -579,7 +580,7 @@ type
     fileModCheckInterval*: int64
       # Minimum milliseconds between file mod checks (default: 1000)
     lastConfigCheck*: MonoTime # Timestamp of last config file modification check
-    lastConfigModTime*: times.Time # Last known modification time of config file
+    configSources*: ConfigSources # The config files the config in use was read from
     configCheckInterval*: int64
       # Minimum milliseconds between config mod checks (default: 2000)
     lastDebugUpdate*: MonoTime # Timestamp of last debug buffer update

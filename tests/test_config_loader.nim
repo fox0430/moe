@@ -21,7 +21,8 @@ import std/[unittest, os, strutils, tables, options, sequtils, json]
 
 import pkg/results
 
-import ../src/moepkg/[config_loader, config, config_dir, color, theme, modes]
+import
+  ../src/moepkg/[config_loader, config, config_dir, config_sources, color, theme, modes]
 
 import config_test_helper
 
@@ -1277,6 +1278,52 @@ kind = "invalid"
     check "Theme.kind" in vr.errors[0].name
     check config.theme.kind == tkConfig # Default value
 
+  test "A relative theme path is kept as written and taken from the config dir":
+    withTempHome(tmpDir):
+      let configFile = tmpDir / ".config" / "moe" / "moerc.toml"
+      createDir(configFile.parentDir)
+      writeFile(configFile, "[Theme]\nkind = \"config\"\npath = \"themes/dark.toml\"\n")
+      let (config, _) = loadConfigFromToml(configFile).get
+      check config.theme.path == "themes/dark.toml"
+      check resolveThemePath(config.theme.path, configFile.parentDir) ==
+        tmpDir / ".config" / "moe" / "themes" / "dark.toml"
+      # A save writes it back as written.
+      check saveConfigToToml(config, configFile).isOk
+      check "path = \"themes/dark.toml\"" in readFile(configFile)
+
+  test "A save to a relative path takes a relative theme path from its dir":
+    withTempHome(tmpDir):
+      let configDir = tmpDir / ".config" / "moe"
+      createDir(configDir)
+      let cwd = getCurrentDir()
+      setCurrentDir(configDir)
+      defer:
+        setCurrentDir(cwd)
+      let config = newEditorConfig()
+      config.theme = ThemeConfig(kind: tkConfig, path: "themes/dark.toml")
+      check saveConfigToToml(config, ConfigFileName).isOk
+      check fileExists(configDir / ConfigFileName)
+
+  test "A relative theme path stays put while moerc.toml is missing":
+    withTempHome(tmpDir):
+      let configFile = tmpDir / ".config" / "moe" / "moerc.toml"
+      createDir(configFile.parentDir)
+      writeFile(configFile, "[Theme]\n")
+      # The XDG dir is searched first but has no moerc.toml.
+      putEnv("XDG_CONFIG_HOME", tmpDir / "xdg")
+      let sources = loadConfigSources().sources
+      let expected = tmpDir / ".config" / "moe" / "themes" / "dark.toml"
+      check resolveThemePath("themes/dark.toml", sources.configDir) == expected
+      # As an editor that deletes before writing leaves it.
+      removeFile(configFile)
+      check resolveThemePath("themes/dark.toml", sources.configDir) == expected
+
+  test "An absolute or home-relative theme path is kept as written":
+    withTempHome(tmpDir):
+      let configFile = tmpDir / "moerc.toml"
+      writeFile(configFile, "[Theme]\nkind = \"config\"\npath = \"~/dark.toml\"\n")
+      check loadConfigFromToml(configFile).get[0].theme.path == "~/dark.toml"
+
 suite "Config Validation - AutoSave section":
   test "Valid AutoSave config passes validation":
     let tomlStr = """
@@ -1737,17 +1784,17 @@ scrollbarWidth = "wide"
     let config = newEditorConfig()
     check config.standard.scrollbarWidth == 1
 
-suite "Config - getConfigPath":
+suite "Config - configFilePath":
   test "Path ends with moerc.toml":
-    let path = getConfigPath()
+    let path = ConfigSources().configFilePath
     check path.endsWith("moerc.toml")
 
   test "Path contains moe directory":
-    let path = getConfigPath()
+    let path = ConfigSources().configFilePath
     check "moe" in path
 
   test "Path is not empty":
-    let path = getConfigPath()
+    let path = ConfigSources().configFilePath
     check path.len > 0
 
 suite "Config - loadConfig":
@@ -3728,7 +3775,7 @@ suite "Config - saveConfig":
   test "Default config does not crash":
     withTempHome(tmpDir):
       let config = newEditorConfig()
-      let result = saveConfig(config)
+      let result = saveConfig(config, ConfigSources())
       check result.isOk
 
 suite "Config Validation - Unknown keys":
@@ -4377,13 +4424,11 @@ suite "Config - theme file is written only when colors changed":
       savedThemeColors = themeColors
       savedThemeFileColors = themeFileColors
       savedThemeSource = themeSource
-      savedLoadedThemeConfig = loadedThemeConfig
 
   teardown:
     setThemeColors(savedThemeColors)
     themeFileColors = savedThemeFileColors
     themeSource = savedThemeSource
-    loadedThemeConfig = savedLoadedThemeConfig
 
   let userThemeToml = """
 # Hand-written layout saveThemeToToml would not reproduce.
@@ -4612,7 +4657,6 @@ suite "Config - Theme palette":
       savedThemeColors = themeColors
       savedThemeFileColors = themeFileColors
       savedThemeSource = themeSource
-      savedLoadedThemeConfig = loadedThemeConfig
     setThemeColors(DefaultColors)
     themeFileColors = none(ThemeColors)
     themeSource = ThemeSource()
@@ -4621,7 +4665,6 @@ suite "Config - Theme palette":
     setThemeColors(savedThemeColors)
     themeFileColors = savedThemeFileColors
     themeSource = savedThemeSource
-    loadedThemeConfig = savedLoadedThemeConfig
 
   proc writePaletteTheme(content: string): string =
     inc testFileCounter
@@ -5161,13 +5204,11 @@ suite "Config - Status line colors shared by all modes":
       savedThemeColors = themeColors
       savedThemeFileColors = themeFileColors
       savedThemeSource = themeSource
-      savedLoadedThemeConfig = loadedThemeConfig
 
   teardown:
     setThemeColors(savedThemeColors)
     themeFileColors = savedThemeFileColors
     themeSource = savedThemeSource
-    loadedThemeConfig = savedLoadedThemeConfig
 
   proc writeTheme(content: string): string =
     inc testFileCounter
@@ -5356,10 +5397,10 @@ suite "Config - Theme path containment (regression)":
 
       for xdg in ["", "rel"]:
         putEnv("XDG_CONFIG_HOME", xdg)
-        check getConfigPath() == homeDir / "moerc.toml"
+        check ConfigSources().configFilePath == homeDir / "moerc.toml"
         check getKeyMappingFilePath() == ""
         check isThemePathAllowed(homeDir / "themes" / "dark.toml")
-        check not isThemePathAllowed(xdg / "moe" / "themes" / "dark.toml")
+        check not isThemePathAllowed(project / xdg / "moe" / "themes" / "dark.toml")
 
       writeFile(homeDir / "keybindings.toml", "")
       for xdg in ["", "rel"]:
@@ -5388,7 +5429,7 @@ suite "Config - Theme path containment (regression)":
         when defined(linux):
           removeDir(gone)
           check moeConfigDirs() == dirs
-          check not isThemePathAllowed("rel/.config/moe/themes/dark.toml")
+          check not isThemePathAllowed(gone / "rel/.config/moe/themes/dark.toml")
           check isThemePathAllowed(dirs[0] / "themes" / "dark.toml")
 
   when defined(linux):
@@ -5408,7 +5449,10 @@ suite "Config - Theme path containment (regression)":
         removeDir(gone)
 
         check isThemePathAllowed(themeFile)
-        check not isThemePathAllowed("themes" / "dark.toml")
+        # Relative to the config dir, never the working directory.
+        check isThemePathAllowed(
+          resolveThemePath("themes" / "dark.toml", ConfigSources().configDir)
+        )
 
         var vr = newValidationResult()
         initTheme(config, vr)

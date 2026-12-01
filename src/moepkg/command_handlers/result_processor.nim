@@ -31,7 +31,7 @@ import
     syntax_checker, command_completion, key_bindings, key_router, lsp_integration,
     command_registry, command_line, editor_window_state, pending_input, macro_recording,
     insert_record, wanted_column, search_ops, editor_open, prompt_line,
-    editor_window_layout,
+    editor_window_layout, config_sources,
   ]
 import
   backup_ops, config_ops, debug_ops, editor_ops, file_ops, handler_result,
@@ -266,6 +266,12 @@ proc processResultWithHost(
 ): bool =
   ## Apply the editor-level side effects implied by `r`. Returns true to
   ## continue the main loop, false to quit.
+
+  # The handler has no editor to tell which moerc.toml is in use; the host
+  # sees the path as before.
+  var r = r
+  if r.kind == hrEdit and r.editConfigFile:
+    r.editFilename = some(e.state.timing.configSources.configFilePath)
 
   # A viewer is what the window shows, so `:bd` ends it and leaves the tab it
   # covers alone. A host owning results sees the quit, not a delete of a buffer

@@ -203,7 +203,7 @@ suite "Theme preview on the command line":
     withTempHome(home):
       let path = home / ".config" / "moe" / "themes" / "gone.toml"
       var vr = newValidationResult()
-      check not showTheme(ThemeConfig(kind: tkConfig, path: path), vr)
+      check not showTheme(ThemeConfig(kind: tkConfig, path: path), home, vr)
       check not fileExists(path)
 
   test "A name with a path in it names no theme":

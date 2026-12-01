@@ -40,10 +40,10 @@ from vim_like_test_helper import foldRanges, keysOf
 
 import
   ../src/moepkg/[
-    buffer, types, modes, registers, editor, config, filer, key_bindings, config_loader,
-    render_utils, message_log, frontend_input, pending_input, key_router, completion,
-    signature_help, macro_recording, wanted_column, hover_popup, editor_window_layout,
-    config_mode, viewer_mode, keybind_config,
+    buffer, types, modes, registers, editor, config, filer, key_bindings,
+    config_sources, render_utils, message_log, frontend_input, pending_input,
+    key_router, completion, signature_help, macro_recording, wanted_column, hover_popup,
+    editor_window_layout, config_mode, viewer_mode, keybind_config,
   ]
 import ../src/moepkg/handler {.all.}
 from ../src/moepkg/types/background_process_types import BackgroundProcessCommand
@@ -2889,7 +2889,7 @@ suite "handleCommandModeEvent - :putconfigfile":
       e.config.theme.kind = tkDefault
       e.config.theme.path = ""
 
-      let configPath = getConfigPath()
+      let configPath = e.state.timing.configSources.configFilePath
       let backupPath = configPath & ".bac"
 
       # Ensure config file exists first
@@ -8511,7 +8511,7 @@ suite ":wq, :x and ZZ close only their window":
 
       check e.typeCommand("x")
 
-      check fileExists(getConfigPath())
+      check fileExists(e.state.timing.configSources.configFilePath)
       check e.windowManager.windows.len == 1
       check e.activeWindow == fileWin
       check e.state.mode == EditorMode.Normal
@@ -8543,7 +8543,7 @@ suite ":wq, :x and ZZ close only their window":
 
       check e.typeCommand("wq")
 
-      check fileExists(getConfigPath())
+      check fileExists(e.state.timing.configSources.configFilePath)
       check e.windowManager.windows.len == 1
       check e.activeWindow == fileWin
       check e.state.mode == EditorMode.Normal
@@ -8642,7 +8642,7 @@ suite ":wq, :x and ZZ close only their window":
       check e.typeCommand("wq foo")
 
       check e.state.statusMessage.contains("takes no file name")
-      check not fileExists(getConfigPath())
+      check not fileExists(e.state.timing.configSources.configFilePath)
 
   test ":x in Config on the last window leaves the viewer, as :q there":
     withTempHome(tmpDir):
@@ -8657,7 +8657,7 @@ suite ":wq, :x and ZZ close only their window":
 
       check e.typeCommand("x")
 
-      check fileExists(getConfigPath())
+      check fileExists(e.state.timing.configSources.configFilePath)
       check e.state.mode != EditorMode.Config
       check e.windowManager.windows.len == 1
 

@@ -477,19 +477,12 @@ proc main() {.used.} =
   # Parse command line arguments
   let cmdLineConfig = parseCmdLine()
 
-  # Load configuration
-  let loadResult = loadConfig()
+  # Load configuration. A config file that fails to parse is among the
+  # issues, with the defaults.
+  let loaded = loadConfigSources()
   var
-    editorConfig: EditorConfig
-    validationResult = newValidationResult()
-  if loadResult.isOk:
-    let (config, vr) = loadResult.get
-    editorConfig = config
-    validationResult = vr
-  else:
-    # Config file parse error - add to validation result and use default config
-    validationResult.addLoadFailure("config", "", loadResult.error)
-    editorConfig = newEditorConfig()
+    editorConfig = loaded.config
+    validationResult = loaded.vr
 
   # Apply command-line overrides on top of the TOML-loaded config.
   if cmdLineConfig.bufferBackend.isSome:
@@ -506,7 +499,7 @@ proc main() {.used.} =
     logInfo("moe", "Editor starting with debug logging enabled")
 
   # Create editor with loaded configuration and validation result
-  var editor = newEditor(editorConfig, validationResult)
+  var editor = newEditor(editorConfig, validationResult, loaded.sources)
   # The last search comes back as Vim's viminfo brings `@/` back. Not in
   # newEditor: tests construct editors and must not read the user's cache.
   editor.restoreLastSearch()

@@ -235,6 +235,9 @@ type
     of hrEdit:
       editFilename*: Option[string]
       forceEdit*: bool
+      editConfigFile*: bool
+        ## `:moerc`: `editFilename` is the moerc.toml in use, filled in before
+        ## the host sees it.
     of hrSetBoolOption:
       boolOption*: BoolSettingOption
       boolValue*: bool

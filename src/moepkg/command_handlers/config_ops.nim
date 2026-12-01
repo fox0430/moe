@@ -24,7 +24,8 @@ import std/os
 
 import pkg/results
 
-import ../[config_loader, config_mode, editor, logger, types, viewer_mode]
+import
+  ../[config_loader, config_mode, config_sources, editor, logger, types, viewer_mode]
 
 import handler_result
 
@@ -35,7 +36,7 @@ type ConfigWriteError* = object
 proc writeConfigFile*(e: Editor): Result[string, ConfigWriteError] =
   ## Write the settings to the config file, backing up the one there first.
   ## The path written, or why nothing was.
-  let configPath = getConfigPath()
+  let configPath = e.state.timing.configSources.configFilePath
   if fileExists(configPath):
     let backupPath = configPath & ".bac"
     try:
@@ -44,7 +45,16 @@ proc writeConfigFile*(e: Editor): Result[string, ConfigWriteError] =
     except CatchableError as ex:
       logError("config", "Failed to backup config: " & ex.msg)
       return err(ConfigWriteError(backupFailed: true, reason: ex.msg))
-  let saveResult = saveConfig(e.config)
+  var written: seq[OwnWrite]
+  let saveResult = saveConfigToToml(e.config, configPath, written)
+  # Not a change to reload: that would drop session state such as `:nmap`.
+  # Even a failed save may have written some of them.
+  for (path, role, content) in written:
+    e.state.timing.configSources.recordWrite(path, role, content)
+    if role == cfrConfig:
+      # moerc.toml is written before the theme file, so it holds [Theme] even
+      # when writing the theme fails.
+      e.state.timing.configSources.configTheme = e.config.theme
   if saveResult.isErr:
     return err(ConfigWriteError(reason: saveResult.error))
   ok(configPath)

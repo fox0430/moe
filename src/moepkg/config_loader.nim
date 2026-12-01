@@ -38,7 +38,7 @@ import std/[options, os, strutils, tables]
 
 import pkg/[parsetoml, results]
 
-import config, config_dir, color, config_macros
+import config, config_dir, config_sources, color, config_macros
 
 when defined(moe.matter) or defined(features.moe.matter):
   import syntax/matter_backend
@@ -77,36 +77,53 @@ const StartUpSubSectionNames* = ["FileOpen", "FileTree"]
 
 when defined(moe.matter) or defined(features.moe.matter):
   proc loadMatterGrammarFiles(
-      configPath: string, config: var HighlightConfig, vr: var ValidationResult
+      configPath: string,
+      config: var HighlightConfig,
+      vr, configVr: var ValidationResult,
+      reader: var SourceReader,
   ) =
     ## Load only files contained by the directory holding moerc.toml. Grammar
     ## contents stay in memory; Matter itself never performs implicit I/O.
+    ## The issues with a file go in `vr`, those with an entry, which no file is
+    ## read for, in `configVr`: they are moerc.toml's.
     let configDir = normalizedPath(absolutePath(parentDir(configPath)))
     var sources: seq[MatterGrammarSource]
     for fileName in config.matterGrammarFiles:
       let grammarPath = normalizedPath(absolutePath(configDir / fileName))
       if fileName.isAbsolute or not grammarPath.isRelativeTo(configDir):
-        vr.addError(
+        configVr.addError(
           "Highlight.matterGrammarFiles", fileName, "relative path inside " & configDir
         )
-      elif not fileExists(grammarPath):
-        vr.addError(
-          "Highlight.matterGrammarFiles", fileName, "readable TextMate grammar file"
-        )
       else:
-        try:
-          let source = MatterGrammarSource(
-            content: readFile(grammarPath), path: grammarPath, language: langNone
-          )
-          # Validate each source separately so one malformed file does not
-          # prevent other configured grammars from remaining available.
-          discard newMatterGrammarSet([source])
-          sources.add(source)
-        except CatchableError as error:
+        let (state, content) = reader.read(grammarPath, cfrGrammar)
+        let kept = reader.prior.grammars.getOrDefault(grammarPath)
+        var problem = ""
+        if state == fsMissing:
           vr.addError(
-            "Highlight.matterGrammarFiles",
-            fileName,
-            "valid TextMate grammar: " & error.msg,
+            "Highlight.matterGrammarFiles", fileName, "readable TextMate grammar file"
+          )
+          continue
+        elif content.isNone:
+          problem = "readable TextMate grammar file"
+        else:
+          let source = MatterGrammarSource(
+            content: content.get, path: grammarPath, language: langNone
+          )
+          try:
+            # Validate each source separately so one malformed file does not
+            # prevent other configured grammars from remaining available.
+            discard newMatterGrammarSet([source])
+            reader.next.grammars[grammarPath] = source.content
+            sources.add(source)
+            continue
+          except CatchableError as error:
+            problem = "valid TextMate grammar: " & error.msg
+        vr.addError("Highlight.matterGrammarFiles", fileName, problem)
+        # Being edited: the one in use stays.
+        if grammarPath in reader.prior.grammars:
+          reader.next.grammars[grammarPath] = kept
+          sources.add(
+            MatterGrammarSource(content: kept, path: grammarPath, language: langNone)
           )
     config.matterGrammarSet = newMatterGrammarSet(sources)
 
@@ -122,29 +139,12 @@ proc takeStatusLineMerge(toml: TomlValueRef, vr: var ValidationResult): bool =
   if result:
     vr.addDeprecated("StatusLine.merge", "use multipleStatusLine = false instead")
 
-proc loadConfigFromToml*(
-    path: string
-): Result[(EditorConfig, ValidationResult), string] =
-  ## Load configuration from a TOML file with integrated validation
-  ## Returns (EditorConfig, ValidationResult) on success
-  ## Invalid values are skipped (keeping defaults) and recorded in ValidationResult
-  ## Returns error if file cannot be parsed
-
-  if not fileExists(path):
-    return Result[(EditorConfig, ValidationResult), string].ok(
-      (newEditorConfig(), newValidationResult())
-    )
-
-  var toml: TomlValueRef
-  try:
-    toml = parseFile(path)
-  except CatchableError as e:
-    return Result[(EditorConfig, ValidationResult), string].err(
-      "Failed to parse config file: " & e.msg
-    )
-
-  var config = newEditorConfig()
-  var vr = newValidationResult()
+proc buildConfig(toml: TomlValueRef, vr: var ValidationResult): EditorConfig =
+  ## The config `toml` sets, with integrated validation. Invalid values are
+  ## skipped (keeping defaults) and recorded in `vr`. The Matter grammars are
+  ## left to `loadMatterGrammarFiles`.
+  result = newEditorConfig()
+  let config = result
 
   checkUnknownKeys(toml.getTable(), KnownTopLevelSections, "", vr)
   let mergeStatusLine = takeStatusLineMerge(toml, vr)
@@ -160,9 +160,6 @@ proc loadConfigFromToml*(
   if mergeStatusLine:
     # A merged status line was the bottom windows' only one.
     config.statusLine.multipleStatusLine = false
-
-  when defined(moe.matter) or defined(features.moe.matter):
-    loadMatterGrammarFiles(path, config.highlight, vr)
 
   if expectTable(toml, "Theme", vr):
     loadThemeConfig(toml["Theme"].getTable(), config.theme, vr)
@@ -212,35 +209,164 @@ proc loadConfigFromToml*(
       toml[FiletypeSectionName].getTable(), config.filetypeExtensions, vr
     )
 
-  return Result[(EditorConfig, ValidationResult), string].ok((config, vr))
+proc parseConfig(path, content: string, toml: var TomlValueRef): string =
+  ## Why `content` does not parse, or "" with it parsed into `toml`.
+  try:
+    toml = parseString(content, path)
+  except CatchableError as e:
+    return "Failed to parse config file: " & e.msg
 
-proc getConfigPath*(): string =
-  ## Get the path to the configuration file
-  ## Searches in standard locations:
-  ## 1. $XDG_CONFIG_HOME/moe/moerc.toml
-  ## 2. ~/.config/moe/moerc.toml
+proc loadConfigFromToml*(
+    path: string
+): Result[(EditorConfig, ValidationResult), string] =
+  ## Load configuration from the TOML file at `path`: the defaults when it is
+  ## missing, an error when it cannot be read or parsed.
+  var reader = initSourceReader()
+  let (state, content) = reader.read(path, cfrConfig)
+  var vr = newValidationResult()
+  if state == fsMissing:
+    return Result[(EditorConfig, ValidationResult), string].ok((newEditorConfig(), vr))
+  if content.isNone:
+    return Result[(EditorConfig, ValidationResult), string].err(
+      "Failed to read config file: " & path
+    )
+  var toml: TomlValueRef
+  let failure = parseConfig(path, content.get, toml)
+  if failure.len > 0:
+    return Result[(EditorConfig, ValidationResult), string].err(failure)
+  var config = buildConfig(toml, vr)
+  when defined(moe.matter) or defined(features.moe.matter):
+    var grammarVr = newValidationResult()
+    loadMatterGrammarFiles(path, config.highlight, grammarVr, vr, reader)
+    vr.errors.add grammarVr.errors
+  Result[(EditorConfig, ValidationResult), string].ok((config, vr))
 
-  let dirs = moeConfigDirs()
-  for dir in dirs:
-    let path = dir / "moerc.toml"
-    if fileExists(path):
-      return path
+type LoadedConfig* = object
+  config*: EditorConfig ## Its theme is the one read.
+  issues*: array[ConfigFileRole, ValidationResult]
+    ## What was wrong with the files of each role.
+  sources*: ConfigSources ## The files read, and those in use if adopted.
+  error*: string
+    ## Why moerc.toml failed to load, with nothing in use to keep; `config` is
+    ## then the defaults. Among the moerc.toml issues too.
 
-  # Return the default location even if it doesn't exist
-  return dirs[0] / "moerc.toml"
+const IssueOrder = [cfrConfig, cfrGrammar, cfrKeyMapping, cfrTheme]
+  ## As the files are read at startup.
 
-proc loadConfig*(): Result[(EditorConfig, ValidationResult), string] =
+proc issuesOf*(loaded: LoadedConfig, roles: set[ConfigFileRole]): ValidationResult =
+  ## The issues of the files of `roles`.
+  result = newValidationResult()
+  for role in IssueOrder:
+    if role in roles:
+      result.errors.add loaded.issues[role].errors
+
+proc vr*(loaded: LoadedConfig): ValidationResult =
+  ## Every issue, as reported at startup.
+  loaded.issuesOf({ConfigFileRole.low .. ConfigFileRole.high})
+
+proc loadKept(path, content: string): EditorConfig =
+  ## The config from content that loaded before, or that moe wrote and parsed
+  ## back. Its issues were reported when it did.
+  var quiet = newValidationResult()
+  var toml: TomlValueRef
+  discard parseConfig(path, content, toml)
+  buildConfig(toml, quiet)
+
+proc loadConfigSources*(prior = ConfigSources(), followConfig = true): LoadedConfig =
   ## Load configuration from the default location, then merge the optional
   ## dedicated keymap file (keybindings.toml) on top of moerc.toml [KeyMapping].
-  let configPath = getConfigPath()
-  result = loadConfigFromToml(configPath)
-  if result.isOk:
-    var (config, vr) = result.get
-    loadKeyMappingFile(config.keyMapping, vr)
-    result = Result[(EditorConfig, ValidationResult), string].ok((config, vr))
+  ## A file that fails to load, or a moerc.toml emptied or gone, loads from
+  ## the content `prior`, the sources in use, has for it. Puts nothing in use.
+  ##
+  ## The theme read is the one in use in `prior` while moerc.toml's [Theme]
+  ## stays as `prior` took it, so one `:theme` picked stays; else the one
+  ## moerc.toml names. With `followConfig` false, as for an editor given its
+  ## config, it is the one in use, which counts as taken from moerc.toml.
+  var reader = initSourceReader(prior)
+  for role in ConfigFileRole:
+    result.issues[role] = newValidationResult()
+  let found = reader.searchSource(ConfigFileName, cfrConfig)
+  let kept = prior.config.content
+  var failure = ""
+  var toml: TomlValueRef = nil
+  if found.state in {fsEmpty, fsContent} and not (
+    found.state == fsEmpty and kept.isSome
+  ):
+    failure = parseConfig(found.path, found.content.get, toml)
+  elif found.state == fsUnreadable:
+    failure = "Failed to read config file: " & found.path
 
-proc saveConfigToToml*(config: EditorConfig, path: string): Result[void, string] =
-  ## Save configuration to a TOML file
+  let fresh = failure.len == 0 and not toml.isNil
+  if fresh:
+    result.config = buildConfig(toml, result.issues[cfrConfig])
+    reader.next.config = InUseFile(path: found.path, content: found.content)
+  elif kept.isSome:
+    # Being edited or written again: the settings in use stay. The file in use
+    # is the one the search found, as the next start loads, so that it is the
+    # one watched, opened and saved to; one gone keeps its place.
+    if failure.len > 0:
+      result.issues[cfrConfig].addLoadFailure("config", "", failure)
+    result.config = loadKept(prior.config.path, kept.get)
+    reader.next.config = InUseFile(
+      path: if found.path.len > 0: found.path else: prior.config.path, content: kept
+    )
+  else:
+    result.config = newEditorConfig()
+    if failure.len > 0:
+      result.error = failure
+      result.issues[cfrConfig].addLoadFailure("config", "", failure)
+      reader.next.config = InUseFile(path: found.path)
+
+  let configDir = reader.next.configDir
+  when defined(moe.matter) or defined(features.moe.matter):
+    var entryIssues = newValidationResult()
+    loadMatterGrammarFiles(
+      configDir / ConfigFileName,
+      result.config.highlight,
+      result.issues[cfrGrammar],
+      entryIssues,
+      reader,
+    )
+    # Those of a moerc.toml kept were reported when it loaded.
+    if fresh:
+      result.issues[cfrConfig].errors.add entryIssues.errors
+  loadKeyMappingFile(result.config.keyMapping, result.issues[cfrKeyMapping], reader)
+
+  reader.next.configTheme = result.config.theme
+  if prior.themeSetting.isSome:
+    if not followConfig:
+      result.config.theme = prior.themeSetting.get
+      reader.next.configTheme = result.config.theme
+    else:
+      # Only its content changes moerc.toml's [Theme]: one failing with
+      # nothing to keep loads the defaults'.
+      if reader.next.config.content == prior.config.content:
+        reader.next.configTheme = prior.configTheme
+      if reader.next.configTheme == prior.configTheme:
+        result.config.theme = prior.themeSetting.get
+  loadThemeSource(result.config.theme, configDir, result.issues[cfrTheme], reader)
+  result.sources = reader.next
+  result.sources.fromLoad = true
+
+proc loadConfig*(): Result[(EditorConfig, ValidationResult), string] =
+  ## `loadConfigSources`, dropping the files read. The theme is left to the
+  ## editor given the config, which reads it again.
+  let loaded = loadConfigSources()
+  if loaded.error.len > 0:
+    return Result[(EditorConfig, ValidationResult), string].err(loaded.error)
+  Result[(EditorConfig, ValidationResult), string].ok(
+    (loaded.config, loaded.issuesOf({cfrConfig, cfrGrammar, cfrKeyMapping}))
+  )
+
+type OwnWrite* = tuple[path: string, role: ConfigFileRole, content: string]
+
+proc saveConfigToToml*(
+    config: EditorConfig, path: string, written: var seq[OwnWrite]
+): Result[void, string] =
+  ## Save configuration to a TOML file, and the theme file if its colors were
+  ## edited. Each file written, even by a save that fails, goes in `written`;
+  ## a moerc.toml that does not parse back is left out, so that the next check
+  ## reads it and says so.
   var lines: seq[string] = @[]
 
   # Serialize every {.cfgSection.} section of EditorConfig (in field-declaration
@@ -260,12 +386,14 @@ proc saveConfigToToml*(config: EditorConfig, path: string): Result[void, string]
   appendHookToml(lines, config.hooks)
   appendFiletypeToml(lines, config.filetypeExtensions)
 
-  # Auto-create missing theme files only inside the moe config dir (same rule
-  # as `initTheme`); pre-existing paths stay permissive. Reject before writing
-  # to avoid partial saves.
+  # A save never creates a theme file outside a moe config dir: a missing one
+  # there, relative or not, is refused before anything is written, as edited
+  # colors would create it. Pre-existing paths stay permissive.
+  # Absolute, as a theme path is resolved against it to tell where it is.
+  let configDir = (if path.isAbsolute: path else: absolutePath(path)).parentDir
   if config.theme.kind == tkConfig and config.theme.path.len > 0 and
-      not fileExists(expandTilde(config.theme.path)) and
-      not isThemePathAllowed(config.theme.path):
+      not fileExists(resolveThemePath(config.theme.path, configDir)) and
+      not isThemePathAllowed(resolveThemePath(config.theme.path, configDir)):
     return Result[void, string].err(
       "Theme.path outside moe config dir: " & config.theme.path
     )
@@ -279,34 +407,51 @@ proc saveConfigToToml*(config: EditorConfig, path: string): Result[void, string]
       return Result[void, string].err("Failed to create directory: " & e.msg)
 
   # Write to file
+  let content = lines.join("\n")
   try:
-    writeFile(path, lines.join("\n"))
+    writeFile(path, content)
+    # What a broken moerc.toml loads from later, so only one that parses.
+    var toml: TomlValueRef
+    if parseConfig(path, content, toml).len == 0:
+      written.add (path, cfrConfig, content)
   except CatchableError as e:
     return Result[void, string].err("Failed to write config file: " & e.msg)
 
   # Skip the theme write when the user's file is on disk but `themeColors`
-  # doesn't mirror it (initTheme fell back to defaults). A missing file is
-  # still bootstrapped, and an unchanged theme is left alone so a save that
-  # only touches other settings preserves the file's comments, formatting and
-  # outside edits.
+  # doesn't mirror it (the theme fell back to defaults). A missing file is
+  # still bootstrapped where `seedsMissingTheme` allows, and an unchanged theme
+  # is left alone so a save that only touches other settings preserves the
+  # file's comments, formatting and outside edits.
   if config.theme.kind == tkConfig and config.theme.path.len > 0:
-    let expandedThemePath = expandTilde(config.theme.path)
-    if not fileExists(expandedThemePath) or themeColorsEdited():
+    let themePath = resolveThemePath(config.theme.path, configDir)
+    let seed = not fileExists(themePath) and seedsMissingTheme(config.theme.path)
+    if seed or themeColorsEdited():
       # Colors that came from no theme file are written as a seeded file is
       let source =
         if themeFileColors.isNone:
           builtinThemeSource(themeColors)
         else:
           themeSource
-      let themeResult = saveThemeToToml(themeColors, config.theme.path, source)
+      let themeResult = writeThemeToml(themeColors, themePath, source)
       if themeResult.isErr:
         return Result[void, string].err(themeResult.error)
+      written.add (themePath, cfrTheme, themeResult.get)
       themeFileColors = some(themeColors)
       themeSource = source.sourceFor(themeColors)
 
   return Result[void, string].ok()
 
-proc saveConfig*(config: EditorConfig): Result[void, string] =
-  ## Save configuration to the default location
-  let configPath = getConfigPath()
-  return saveConfigToToml(config, configPath)
+proc saveConfigToToml*(config: EditorConfig, path: string): Result[void, string] =
+  var written: seq[OwnWrite]
+  saveConfigToToml(config, path, written)
+
+proc saveConfig*(
+    config: EditorConfig, sources: ConfigSources, written: var seq[OwnWrite]
+): Result[void, string] =
+  ## Save configuration to the config file `sources` has in use.
+  saveConfigToToml(config, sources.configFilePath, written)
+
+proc saveConfig*(config: EditorConfig, sources: ConfigSources): Result[void, string] =
+  ## Save configuration to the config file `sources` has in use.
+  var written: seq[OwnWrite]
+  saveConfig(config, sources, written)

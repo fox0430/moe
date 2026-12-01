@@ -25,11 +25,11 @@
 ## command-name validity is checked once at apply time against the real registry
 ## (see editor_init.applyKeyMappings), not here.
 
-import std/[os, tables, strutils]
+import std/[options, tables, strutils]
 
 import pkg/parsetoml
 
-import ../[config, config_dir, key_bindings, modes]
+import ../[config, config_dir, config_sources, key_bindings, modes]
 
 import base, save_base
 
@@ -191,25 +191,43 @@ proc getKeyMappingFilePath*(): string =
   ## 2. ~/.config/moe/keybindings.toml
   ## The current directory is never searched: an untrusted checkout could
   ## otherwise bind keys to arbitrary commands.
-  for dir in moeConfigDirs():
-    let path = dir / "keybindings.toml"
-    if fileExists(path):
-      return path
+  findConfigFile(KeyMappingFileName)
 
-proc loadKeyMappingFile*(config: var KeyMappingConfig, vr: var ValidationResult) =
+proc loadKeyMappingFile*(
+    config: var KeyMappingConfig, vr: var ValidationResult, reader: var SourceReader
+) =
   ## Merge the optional dedicated keymap file into `config`. The file uses the
   ## same per-mode entry format as moerc.toml's [KeyMapping] section, but with
   ## the mode tables at the top level (`[Normal]`, `[Insert]`, `[All]`, …) since
   ## the whole file is keymaps. Entries here override moerc.toml [KeyMapping]
   ## entries for the same key in the same mode (it is loaded last).
-  let path = getKeyMappingFilePath()
-  if path.len == 0:
+  ## A file that cannot be read or parsed loads from the content in use.
+  let found = reader.searchSource(KeyMappingFileName, cfrKeyMapping)
+  if found.state == fsMissing:
     return
-  var toml: TomlValueRef
-  try:
-    toml = parseFile(path)
-  except CatchableError:
-    vr.addLoadFailure("keybindings", "", getCurrentExceptionMsg())
+  var toml: TomlValueRef = nil
+  var failure = ""
+  if found.content.isNone:
+    failure = "Failed to read " & found.path
+  else:
+    try:
+      toml = parseString(found.content.get, found.path)
+      reader.next.keyMapping = InUseFile(path: found.path, content: found.content)
+    except CatchableError:
+      failure = getCurrentExceptionMsg()
+  if toml.isNil:
+    vr.addLoadFailure("keybindings", "", failure)
+    let kept = reader.prior.keyMapping
+    if kept.content.isNone:
+      reader.next.keyMapping = InUseFile(path: found.path)
+      return
+    # Being edited: the mappings in use stay. Their issues were reported when
+    # they loaded.
+    reader.next.keyMapping = kept
+    var quiet = newValidationResult()
+    loadKeyMappingConfig(
+      parseString(kept.content.get, kept.path).getTable(), config, quiet, section = ""
+    )
     return
   # Top-level mode sections (no "KeyMapping" prefix) → empty error-label prefix.
   loadKeyMappingConfig(toml.getTable(), config, vr, section = "")
@@ -255,3 +273,7 @@ proc appendKeyMappingToml*(lines: var seq[string], cfg: KeyMappingConfig) =
   emitKeyMappingSection(lines, "VisualAll", cfg.visualAll)
   for mode in EditorMode:
     emitKeyMappingSection(lines, $mode, cfg.perMode[mode])
+
+proc loadKeyMappingFile*(config: var KeyMappingConfig, vr: var ValidationResult) =
+  var reader = initSourceReader()
+  loadKeyMappingFile(config, vr, reader)
