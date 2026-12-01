@@ -100,14 +100,13 @@ suite "syntax_typescript - typescriptKeywords constant":
     check "Promise" in typescriptBuiltins
     check "Map" in typescriptBuiltins
     check "Set" in typescriptBuiltins
-    check "JSON" in typescriptBuiltins
+    check "JSON" notin typescriptBuiltins
     check "RegExp" in typescriptBuiltins
 
-  test "typescriptKeywords contains global objects":
-    check "console" in typescriptKeywords
-    check "document" in typescriptKeywords
-    check "window" in typescriptKeywords
-    check "globalThis" in typescriptKeywords
+  test "host globals are special variables, not keywords":
+    for word in ["console", "document", "window", "globalThis"]:
+      check word in typescriptSpecialVars
+      check word notin typescriptKeywords
 
   test "typescriptBuiltins contains typed arrays":
     check "Int8Array" in typescriptBuiltins
@@ -1222,7 +1221,7 @@ suite "syntax_typescript - typescriptNextToken complete TypeScript code":
         break
       tokens.add(g.kind)
 
-    check gtKeyword in tokens # class, constructor, public, string
+    check gtKeyword in tokens # class, public
 
   test "generic class":
     var g: GeneralTokenizer
@@ -1561,7 +1560,7 @@ suite "syntax_typescript - typescriptBuiltins constant":
     check "Promise" in typescriptBuiltins
     check "Map" in typescriptBuiltins
     check "Set" in typescriptBuiltins
-    check "JSON" in typescriptBuiltins
+    check "JSON" notin typescriptBuiltins
     check "RegExp" in typescriptBuiltins
     check "Math" in typescriptBuiltins
     check "Date" in typescriptBuiltins
@@ -1628,11 +1627,11 @@ suite "syntax_typescript - typescriptNextToken builtin tokens":
     check g.kind == gtBuiltin
     check g.length == 3
 
-  test "JSON is builtin":
+  test "JSON is a special variable":
     var g: GeneralTokenizer
     g.initGeneralTokenizer("JSON")
     g.typescriptNextToken()
-    check g.kind == gtBuiltin
+    check g.kind == gtSpecialVar
     check g.length == 4
 
   test "Math is builtin":
@@ -1734,17 +1733,17 @@ suite "syntax_typescript - keyword bug fixes":
     check "catch" in typescriptKeywords
     check "export" in typescriptKeywords
 
-  test "encodeURIComponent and eval are separate keywords":
-    check "encodeURIComponent" in typescriptKeywords
-    check "eval" in typescriptKeywords
+  test "encodeURIComponent and eval are separate builtins":
+    check "encodeURIComponent" in typescriptBuiltins
+    check "eval" in typescriptBuiltins
 
   test "implements and protected are separate keywords":
     check "implements" in typescriptKeywords
     check "protected" in typescriptKeywords
 
-  test "parseInt and uneval are separate keywords":
-    check "parseInt" in typescriptKeywords
-    check "uneval" in typescriptKeywords
+  test "parseInt is a builtin and uneval is gone":
+    check "parseInt" in typescriptBuiltins
+    check "uneval" notin typescriptKeywords
 
   test "concatenated bugs no longer exist":
     check "DataViewDate" notin typescriptKeywords
@@ -1752,9 +1751,9 @@ suite "syntax_typescript - keyword bug fixes":
     check "MathNumber" notin typescriptKeywords
     check "MathNumber" notin typescriptBuiltins
     check "catchexport" notin typescriptKeywords
-    check "encodeURIComponenteval" notin typescriptKeywords
+    check "encodeURIComponenteval" notin typescriptBuiltins
     check "implementsprotected" notin typescriptKeywords
-    check "parseIntuneval" notin typescriptKeywords
+    check "parseIntuneval" notin typescriptBuiltins
 
 suite "syntax_typescript - JSDoc highlighting":
   test "regular block comment has no JSDoc tokens":
@@ -2046,3 +2045,72 @@ suite "syntax_typescript - context":
 
   test "a regular expression after a prefix not":
     check kindOf("if (!/a/.test(s)) {}", "/a/") == gtRegularExpression
+
+suite "syntax_typescript - keyword and builtin tables":
+  test "module stays a keyword in TypeScript":
+    check kindOf("declare module 'x' {}", "module") == gtKeyword
+
+  test "global stays a keyword in TypeScript":
+    check kindOf("declare global { }", "global") == gtKeyword
+    check kindOf("declare global\n{ }", "global") == gtKeyword
+
+  test "module in older declarations stays a keyword":
+    check kindOf("declare module Foo.Bar {}", "module") == gtKeyword
+    check kindOf("module Foo {}", "module") == gtKeyword
+
+  test "module and global as values are special variables":
+    check kindOf("module.exports = foo", "module") == gtSpecialVar
+    check kindOf("global.fetch = mock", "global") == gtSpecialVar
+    check kindOf("global?.fetch(x)", "global") == gtSpecialVar
+
+  test "parameter names that are globals are keys":
+    check kindOf("function f(process: P) {}", "process") == gtKey
+    check kindOf("function f(a, process: P) {}", "process") == gtKey
+
+  test "type as an object key is a key":
+    check kindOf("const a = { type: 'x' }", "type") == gtKey
+
+  test "module as an object key is a key":
+    check kindOf("const c = { module: 1 }", "module") == gtKey
+
+  test "global functions are builtins":
+    check kindOf("parseInt(s)", "parseInt") == gtBuiltin
+
+  test "host globals are special variables":
+    check kindOf("console.log(x)", "console") == gtSpecialVar
+
+  test "words that are not TypeScript keywords are plain identifiers":
+    for word in ["byte", "int", "goto", "pass", "constructor"]:
+      check kindOf("let " & word & " = 1", word) == gtIdentifier
+
+  test "module and global without a dot after them stay keywords":
+    # Telling other values from declarations needs a syntax tree.
+    check kindOf("(global as any).x = 1", "global") == gtKeyword
+    check kindOf("import module from 'node:module'", "module") == gtKeyword
+    check kindOf("class A {\n  module = 1\n}", "module") == gtKeyword
+
+  test "import attributes are an object":
+    check kindOf("import j from './a.json' with { type: 'json' }", "type") == gtKey
+
+  test "declarations after a line without a semicolon stay keywords":
+    check kindOf(
+      "declare module 'x' {\n  export function f(): void\n  global {\n  }\n}", "global"
+    ) == gtKeyword
+    check kindOf("import x from 'y'\nmodule Foo {}", "module") == gtKeyword
+    check kindOf("export const x = 1\nmodule Foo {}", "module") == gtKeyword
+
+  test "a builtin after a line-end question mark is not a key":
+    check kindOf("const C = isMap?\n  Map : Set", "Map") == gtBuiltin
+
+  test "globals in generic arguments keep their class":
+    check kindOf("interface I { m: Record<string, Promise<void>> }", "Promise") ==
+      gtBuiltin
+    check kindOf("class A { cache = new Map<string, Array<number>>() }", "Array") ==
+      gtBuiltin
+    check kindOf("type T = { a: Map<string, undefined> }", "undefined") == gtBoolean
+
+  test "module in a dotted declaration stays a keyword":
+    check kindOf("module Foo.Bar {}", "module") == gtKeyword
+
+  test "object is a type keyword":
+    check kindOf("let o: object = {}", "object") == gtKeyword

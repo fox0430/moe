@@ -258,6 +258,11 @@ suite "word_dictionary: getLanguageKeywords":
     check "await" in keywords
     check "interface" in keywords
 
+  test "constructor and fetch are completed in JavaScript and TypeScript":
+    check "constructor" in getLanguageKeywords(langJavaScript)
+    check "constructor" in getLanguageKeywords(langTypeScript)
+    check "fetch" in getLanguageKeywords(langJavaScript)
+
   test "Bash":
     let keywords = getLanguageKeywords(langBash)
     check keywords.len > 0

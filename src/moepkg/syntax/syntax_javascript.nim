@@ -39,6 +39,7 @@ import tokenizer, syntax_jslike
 const
   javaScriptBooleans* = jsBooleans
   javaScriptBuiltins* = jsBuiltins
+  javaScriptSpecialVars* = jsSpecialVars
   javaScriptkeywords* = jsKeywords
 
 proc jsGetKeyword*(id: string): TokenClass =
