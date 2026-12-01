@@ -156,6 +156,8 @@ ignoring case and `_`. `${filetype}` expands to `Name`.
 | expandTab | bool | false | Expand tabs to spaces |
 | foldMethod | string (enum: manual, indent) | manual | How folds are made in a new buffer: "manual" (zf) or "indent" (from the indent of the lines) |
 | foldEnable | bool | true | Show folds closed in a new buffer; false opens every fold (Vim's 'nofoldenable') |
+| splitRight | bool | false | Open a vertical split right of the current window (Vim's 'splitright') |
+| splitBelow | bool | false | Open a horizontal split below the current window (Vim's 'splitbelow') |
 | sidebar | bool | true | Enable Sidebars for editor views |
 | scrollbar | bool | false | Enable scrollbar on the right edge of windows |
 | scrollbarWidth | integer | 1 | Scrollbar width in characters (0 = hidden) |

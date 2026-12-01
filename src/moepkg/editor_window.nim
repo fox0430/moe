@@ -198,11 +198,15 @@ proc registerSplitBuffer(
   logDebug("editor", context & ": buffer added, buffers.len: " & $e.buffers.len)
 
 proc vsplitWithBuffer*(
-  e: Editor, buffer: TextBuffer, checkRoom = true, right = false
+  e: Editor, buffer: TextBuffer, checkRoom = true, right = e.config.standard.splitRight
 ): Result[(), string]
 
 proc hsplitWithBuffer*(
-  e: Editor, buffer: TextBuffer, focus = true, checkRoom = true, below = false
+  e: Editor,
+  buffer: TextBuffer,
+  focus = true,
+  checkRoom = true,
+  below = e.config.standard.splitBelow,
 ): Result[(), string]
 
 proc loadSplitBuffer(e: Editor, path: string): Result[TextBuffer, string] =
@@ -370,11 +374,13 @@ proc roomForVsplit*(e: Editor): Result[(), string] =
   e.windowManager.roomForVsplit()
 
 proc vsplit*(
-    e: Editor, filename: Option[string] = none(string), right = false
+    e: Editor,
+    filename: Option[string] = none(string),
+    right = e.config.standard.splitRight,
 ): Result[(), string] =
   ## Create a vertical split window, showing `filename` when one is given and
   ## the current buffer otherwise. It opens left of the active window, or right
-  ## of it with `right`.
+  ## of it with `right` (by default `splitRight`).
   # Check the room first so a refused open registers nothing.
   discard ?e.roomForVsplit()
 
@@ -391,10 +397,13 @@ proc vsplit*(
   e.vsplitWithBuffer(e.tabBuffer(e.activeWindow), checkRoom = false, right = right)
 
 proc vsplitWithBuffer*(
-    e: Editor, buffer: TextBuffer, checkRoom = true, right = false
+    e: Editor,
+    buffer: TextBuffer,
+    checkRoom = true,
+    right = e.config.standard.splitRight,
 ): Result[(), string] =
   ## Create a vertical split window with a specific buffer, left of the active
-  ## window or right of it with `right`.
+  ## window or right of it with `right` (by default `splitRight`).
   if checkRoom:
     discard ?e.roomForVsplit()
 
@@ -424,11 +433,13 @@ proc roomForHsplit*(e: Editor): Result[(), string] =
   e.windowManager.roomForHsplit(e.windowStatus, e.showTabLine)
 
 proc hsplit*(
-    e: Editor, filename: Option[string] = none(string), below = false
+    e: Editor,
+    filename: Option[string] = none(string),
+    below = e.config.standard.splitBelow,
 ): Result[(), string] =
   ## Create a horizontal split window (top and bottom), showing `filename` when
   ## one is given and the current buffer otherwise. It opens above the active
-  ## window, or below it with `below`.
+  ## window, or below it with `below` (by default `splitBelow`).
   # Check the room first so a refused open registers nothing.
   discard ?e.roomForHsplit()
 
@@ -445,11 +456,15 @@ proc hsplit*(
   e.hsplitWithBuffer(e.tabBuffer(e.activeWindow), checkRoom = false, below = below)
 
 proc hsplitWithBuffer*(
-    e: Editor, buffer: TextBuffer, focus = true, checkRoom = true, below = false
+    e: Editor,
+    buffer: TextBuffer,
+    focus = true,
+    checkRoom = true,
+    below = e.config.standard.splitBelow,
 ): Result[(), string] =
   ## Create a horizontal split window with a specific buffer, above the active
-  ## window or below it with `below`. Without `focus` the active window keeps
-  ## the focus and its mode.
+  ## window or below it with `below` (by default `splitBelow`). Without `focus`
+  ## the active window keeps the focus and its mode.
   if checkRoom:
     discard ?e.roomForHsplit()
 
@@ -650,7 +665,11 @@ proc closeWindow*(e: Editor): bool =
   e.releaseTabLines(e.activeWindow)
   # Pass screen dimensions so the post-close check can flag out-of-screen re-tiles.
   let shouldQuit = e.windowManager.closeWindow(
-    e.windowStatus, screenWidth = e.screenSize.width, screenHeight = e.screenSize.height
+    e.windowStatus,
+    screenWidth = e.screenSize.width,
+    screenHeight = e.screenSize.height,
+    splitRight = e.config.standard.splitRight,
+    splitBelow = e.config.standard.splitBelow,
   )
 
   if shouldQuit:

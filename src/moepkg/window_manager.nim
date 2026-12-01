@@ -19,7 +19,7 @@
 
 ## Window management for split window functionality
 
-import std/[options, algorithm]
+import std/[options, algorithm, sequtils]
 
 import pkg/results
 
@@ -678,38 +678,188 @@ proc validateViewportInvariants*(
           $v.height & " screenHeight=" & $screenHeight,
       )
 
-proc closeWindow*(
+type Sibling = object
+  ## The windows along one side of a closed window that cover that side
+  ## exactly: what Vim's win_altframe gives the space to.
+  vertical: bool ## Above or below the closed window, else left or right.
+  previous: bool ## Above or left of it.
+  windows: seq[int]
+
+func span(v: ViewPort, vertical: bool): (int, int) =
+  ## The extent of `v` across a `vertical` stack, else across a row.
+  if vertical:
+    (v.x, v.x + v.width)
+  else:
+    (v.y, v.y + v.height)
+
+proc sideOf(
+    wm: EditorWindowManager, closed: ViewPort, vertical, previous: bool
+): Option[Sibling] =
+  ## The windows touching the `previous` (above or left) or the next side of
+  ## `closed`, when together they cover that side and stay within it.
+  let (lo, hi) = closed.span(vertical)
+  var
+    edge = 0
+    found: seq[int]
+  for i, win in wm.windows:
+    let v = win.viewport
+    let (a, b) = v.span(vertical)
+    if b <= lo or a >= hi:
+      continue
+    # How far the window is from the closed one, on its side only.
+    let gap =
+      if vertical:
+        if previous:
+          closed.y - (v.y + v.height)
+        else:
+          v.y - (closed.y + closed.height)
+      else:
+        if previous:
+          closed.x - (v.x + v.width)
+        else:
+          v.x - (closed.x + closed.width)
+    if gap < 0:
+      continue
+    if found.len == 0 or gap < edge:
+      edge = gap
+      found = @[i]
+    elif gap == edge:
+      found.add i
+  if found.len == 0:
+    return none(Sibling)
+  var a = high(int)
+  var b = low(int)
+  for i in found:
+    let (x, y) = wm.windows[i].viewport.span(vertical)
+    a = min(a, x)
+    b = max(b, y)
+  if a != lo or b != hi:
+    return none(Sibling)
+  some(Sibling(vertical: vertical, previous: previous, windows: found))
+
+func hasFixedWidth(wm: EditorWindowManager, s: Sibling): bool =
+  ## Vim's frame_fixed_width for a column of windows: any one is fixed. A row
+  ## nested in the side needs all fixed in Vim, which takes the frame tree.
+  for i in s.windows:
+    if wm.windows[i].fixedWidth.isSome:
+      return true
+
+proc siblingOf(
+    wm: EditorWindowManager, closed: ViewPort, splitRight, splitBelow: bool
+): Option[Sibling] =
+  ## Which side of `closed` takes its space, as Vim's win_altframe: the next
+  ## side (below or right), the previous one with `splitBelow` / `splitRight`,
+  ## else the other; not a fixed-width one when the other side is not. A stack
+  ## is tried before a row, as the group re-tile does, for a grid could be
+  ## either; Vim picks by the frame tree, so a grid split row by row differs.
+  for vertical in [true, false]:
+    let
+      preferPrevious = if vertical: splitBelow else: splitRight
+      target = wm.sideOf(closed, vertical, preferPrevious)
+      other = wm.sideOf(closed, vertical, not preferPrevious)
+    if target.isNone:
+      if other.isSome:
+        return other
+      continue
+    if not vertical and other.isSome and wm.hasFixedWidth(target.get) and
+        not wm.hasFixedWidth(other.get):
+      return other
+    return target
+  none(Sibling)
+
+func topLeft(wm: EditorWindowManager, windows: seq[int]): int =
+  ## The top-left of `windows`, the one Vim focuses in a frame.
+  result = windows[0]
+  for i in windows:
+    let
+      v = wm.windows[i].viewport
+      r = wm.windows[result].viewport
+    if (v.y, v.x) < (r.y, r.x):
+      result = i
+
+proc lineAround(
+    wm: EditorWindowManager, closed: ViewPort, before: seq[ViewPort], vertical: bool
+): seq[int] =
+  ## The windows of the closed one's stack (`vertical`) or row that run on
+  ## from it with nothing between, by their viewports `before` the close.
+  let (lo, hi) = closed.span(vertical)
+  var line: seq[(int, int)] # (position, index)
+  for i, v in before:
+    if v.span(vertical) == (lo, hi):
+      line.add ((if vertical: v.y else: v.x), i)
+  line.sort()
+  let pos = if vertical: closed.y else: closed.x
+  func between(a, b: int): bool =
+    ## Whether some other window lies between positions `a` and `b`.
+    for v in before:
+      let
+        (s, e) = v.span(vertical)
+        p = if vertical: v.y else: v.x
+      if e > lo and s < hi and p > a and p < b and v.span(vertical) != (lo, hi):
+        return true
+  var at = 0
+  while at < line.len and line[at][0] < pos:
+    at.inc
+  # Walk out both ways from the closed window's place.
+  var prev = pos
+  for k in countdown(at - 1, 0):
+    if between(line[k][0], prev):
+      break
+    result.add line[k][1]
+    prev = line[k][0]
+  prev = pos
+  for k in at ..< line.len:
+    if between(prev, line[k][0]):
+      break
+    result.add line[k][1]
+    prev = line[k][0]
+
+proc takeSpace(
     wm: EditorWindowManager,
+    closed: ViewPort,
+    sibling: Sibling,
+    before: seq[ViewPort],
     status: WindowStatus,
-    screenWidth: int = -1,
-    screenHeight: int = -1,
-): bool =
-  ## Close the active window and redistribute space to remaining windows
-  ## Returns true if this was the last window (editor should quit)
-  ## Note: The last window is never actually deleted - only the quit flag is returned
+) =
+  ## Stretch the `sibling` windows over `closed`, then share the space out
+  ## evenly among the windows of its stack or row that run on from it. Vim's
+  ## 'equalalways' evens out more: every window that way.
+  for i in sibling.windows:
+    let v = wm.windows[i].viewport
+    if sibling.vertical:
+      if sibling.previous:
+        v.height = closed.y + closed.height - v.y
+      else:
+        v.height += v.y - closed.y
+        v.y = closed.y
+    else:
+      if sibling.previous:
+        v.width = closed.x + closed.width - v.x
+      else:
+        v.width += v.x - closed.x
+        v.x = closed.x
+  let line = wm.lineAround(closed, before, sibling.vertical)
+  if line.len < 2:
+    return
+  var
+    a = high(int)
+    b = low(int)
+  for i in line:
+    let v = wm.windows[i].viewport
+    if sibling.vertical:
+      a = min(a, v.y)
+      b = max(b, v.y + v.height)
+    else:
+      a = min(a, v.x)
+      b = max(b, v.x + v.width)
+  if sibling.vertical:
+    wm.equalizeHeightsInGroup(line, b - a, a, status)
+  else:
+    wm.equalizeWidthsInGroup(line, b - a, a)
 
-  # If only one window left, indicate should quit but don't delete the window
-  # This ensures windows.len >= 1 invariant is maintained
-  if wm.windows.len <= 1:
-    return true
-
-  # Store the viewport of the window being closed
-  let
-    closedWindow = wm.windows[wm.activeWindowIndex]
-    closedX = closedWindow.viewport.x
-    closedY = closedWindow.viewport.y
-    closedWidth = closedWindow.viewport.width
-    closedHeight = closedWindow.viewport.height
-
-  # Remove the active window
-  wm.windows.delete(wm.activeWindowIndex)
-
-  # Adjust active index if needed
-  if wm.activeWindowIndex >= wm.windows.len:
-    wm.activeWindowIndex = wm.windows.len - 1
-
-  wm.prunePreviousWindow()
-
+proc retileAfterClose(wm: EditorWindowManager, closed: ViewPort, status: WindowStatus) =
+  ## The space of `closed` when no side of it fits (`siblingOf`): re-equalize
+  ## the group it belonged to, or re-tile the bounding box.
   # Redistribute the closed window's space by re-equalizing the group it belonged to.
   # This correctly handles 3+ windows where the old per-window approach would cause
   # multiple windows to absorb the same space, resulting in overlapping viewports.
@@ -717,15 +867,15 @@ proc closeWindow*(
   # Check for horizontal split group (same x and width, stacked vertically)
   var hSplitGroup: seq[int] = @[]
   for i in 0 ..< wm.windows.len:
-    if wm.windows[i].viewport.x == closedX and
-        wm.windows[i].viewport.width == closedWidth:
+    if wm.windows[i].viewport.x == closed.x and
+        wm.windows[i].viewport.width == closed.width:
       hSplitGroup.add(i)
 
   # Check for vertical split group (same y and height, side by side)
   var vSplitGroup: seq[int] = @[]
   for i in 0 ..< wm.windows.len:
-    if wm.windows[i].viewport.y == closedY and
-        wm.windows[i].viewport.height == closedHeight:
+    if wm.windows[i].viewport.y == closed.y and
+        wm.windows[i].viewport.height == closed.height:
       vSplitGroup.add(i)
 
   if hSplitGroup.len > 0:
@@ -736,10 +886,10 @@ proc closeWindow*(
         cmp(wm.windows[a].viewport.y, wm.windows[b].viewport.y)
     )
     let
-      firstY = min(wm.windows[sortedGroup[0]].viewport.y, closedY)
+      firstY = min(wm.windows[sortedGroup[0]].viewport.y, closed.y)
       lastWin = wm.windows[sortedGroup[^1]]
       lastEnd =
-        max(lastWin.viewport.y + lastWin.viewport.height, closedY + closedHeight)
+        max(lastWin.viewport.y + lastWin.viewport.height, closed.y + closed.height)
       totalHeight = lastEnd - firstY
     if sortedGroup.len > 1:
       wm.equalizeHeightsInGroup(sortedGroup, totalHeight, firstY, status)
@@ -756,9 +906,10 @@ proc closeWindow*(
         cmp(wm.windows[a].viewport.x, wm.windows[b].viewport.x)
     )
     let
-      firstX = min(wm.windows[sortedGroup[0]].viewport.x, closedX)
+      firstX = min(wm.windows[sortedGroup[0]].viewport.x, closed.x)
       lastWin = wm.windows[sortedGroup[^1]]
-      lastEnd = max(lastWin.viewport.x + lastWin.viewport.width, closedX + closedWidth)
+      lastEnd =
+        max(lastWin.viewport.x + lastWin.viewport.width, closed.x + closed.width)
       totalWidth = lastEnd - firstX
     if sortedGroup.len > 1:
       wm.equalizeWidthsInGroup(sortedGroup, totalWidth, firstX)
@@ -771,10 +922,10 @@ proc closeWindow*(
     # No group matched: re-tile the remaining windows over the bounding box
     # that also covers the closed window so its space is reclaimed.
     var
-      boxX = closedX
-      boxY = closedY
-      boxRight = closedX + closedWidth
-      boxBottom = closedY + closedHeight
+      boxX = closed.x
+      boxY = closed.y
+      boxRight = closed.x + closed.width
+      boxBottom = closed.y + closed.height
     for window in wm.windows:
       boxX = min(boxX, window.viewport.x)
       boxY = min(boxY, window.viewport.y)
@@ -819,6 +970,61 @@ proc closeWindow*(
             wm.windows[idx].viewport.x = boxX
             wm.windows[idx].viewport.width = boxWidth
           wm.equalizeHeightsInGroup(allIdx, boxHeight, boxY, status)
+
+proc closeWindow*(
+    wm: EditorWindowManager,
+    status: WindowStatus,
+    screenWidth: int = -1,
+    screenHeight: int = -1,
+    splitRight = false,
+    splitBelow = false,
+): bool =
+  ## Close the active window and redistribute space to remaining windows
+  ## Returns true if this was the last window (editor should quit)
+  ## Note: The last window is never actually deleted - only the quit flag is returned
+  ## The space and the focus go to the windows on one side (`siblingOf`).
+
+  # If only one window left, indicate should quit but don't delete the window
+  # This ensures windows.len >= 1 invariant is maintained
+  if wm.windows.len <= 1:
+    return true
+
+  # Store the viewport of the window being closed
+  let
+    closedWindow = wm.windows[wm.activeWindowIndex]
+    closedX = closedWindow.viewport.x
+    closedY = closedWindow.viewport.y
+    closedWidth = closedWindow.viewport.width
+    closedHeight = closedWindow.viewport.height
+
+  # Remove the active window
+  wm.windows.delete(wm.activeWindowIndex)
+
+  # Adjust active index if needed
+  if wm.activeWindowIndex >= wm.windows.len:
+    wm.activeWindowIndex = wm.windows.len - 1
+
+  # Copies: the re-layout changes the viewports in place.
+  let before = wm.windows.mapIt(
+    ViewPort(
+      x: it.viewport.x,
+      y: it.viewport.y,
+      width: it.viewport.width,
+      height: it.viewport.height,
+    )
+  )
+
+  let closed =
+    ViewPort(x: closedX, y: closedY, width: closedWidth, height: closedHeight)
+  let sibling = wm.siblingOf(closed, splitRight, splitBelow)
+  if sibling.isSome:
+    wm.takeSpace(closed, sibling.get, before, status)
+    wm.activeWindowIndex = wm.topLeft(sibling.get.windows)
+  else:
+    wm.retileAfterClose(closed, status)
+
+  # Only now: the window the clamped index pointed at may stay the previous one.
+  wm.prunePreviousWindow()
 
   # Activate the new active window
   if wm.windows.len > 0:

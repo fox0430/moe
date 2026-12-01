@@ -433,6 +433,163 @@ suite "EditorWindowManager - closeWindow":
     check wm.windows.len == 1
     check wm.windows[0].active == true
 
+suite "EditorWindowManager - closeWindow focus":
+  proc row(): EditorWindowManager =
+    ## Three windows side by side, the middle one active.
+    result = newEditorWindowManager()
+    result.windows.add(createTestWindow(0, 0, 26, 24))
+    result.windows.add(createTestWindow(27, 0, 26, 24, active = true))
+    result.windows.add(createTestWindow(54, 0, 26, 24))
+    result.activeWindowIndex = 1
+
+  proc column(): EditorWindowManager =
+    ## Three stacked windows, the middle one active.
+    result = newEditorWindowManager()
+    result.windows.add(createTestWindow(0, 0, 80, 7))
+    result.windows.add(createTestWindow(0, 8, 80, 7, active = true))
+    result.windows.add(createTestWindow(0, 16, 80, 7))
+    result.activeWindowIndex = 1
+
+  test "the next window by default":
+    for wm in [row(), column()]:
+      let next = wm.windows[2]
+      discard wm.closeWindow(wsBottomWindows)
+      check wm.windows[wm.activeWindowIndex] == next
+      check next.active
+
+  test "the previous window with splitRight / splitBelow":
+    let r = row()
+    let left = r.windows[0]
+    discard r.closeWindow(wsBottomWindows, splitRight = true)
+    check r.windows[r.activeWindowIndex] == left
+
+    let c = column()
+    let above = c.windows[0]
+    discard c.closeWindow(wsBottomWindows, splitBelow = true)
+    check c.windows[c.activeWindowIndex] == above
+
+  test "each way reads only its own setting, as in Vim":
+    let r = row()
+    let right = r.windows[2]
+    discard r.closeWindow(wsBottomWindows, splitBelow = true)
+    check r.windows[r.activeWindowIndex] == right
+
+    let c = column()
+    let below = c.windows[2]
+    discard c.closeWindow(wsBottomWindows, splitRight = true)
+    check c.windows[c.activeWindowIndex] == below
+
+  test "the other side when there is none on that side":
+    let wm = row()
+    wm.activeWindowIndex = 0
+    let next = wm.windows[1]
+    discard wm.closeWindow(wsBottomWindows, splitRight = true)
+    check wm.windows[wm.activeWindowIndex] == next
+
+  test "a fixed-width sidebar does not take the space nor the focus":
+    # Vim's win_altframe skips a 'winfixwidth' frame.
+    let wm = newEditorWindowManager()
+    let side = createTestWindow(0, 0, 20, 24)
+    side.fixedWidth = some(20)
+    wm.windows.add(side)
+    wm.windows.add(createTestWindow(21, 0, 29, 24, active = true))
+    wm.windows.add(createTestWindow(51, 0, 29, 24))
+    wm.activeWindowIndex = 1
+    let right = wm.windows[2]
+    discard wm.closeWindow(wsBottomWindows, splitRight = true)
+    check wm.windows[wm.activeWindowIndex] == right
+    check side.viewport.width == 20
+
+  test "a column beside it: its top window, as Vim does":
+    for splitRight in [false, true]:
+      let wm = newEditorWindowManager()
+      wm.windows.add(createTestWindow(0, 0, 40, 24, active = true))
+      wm.windows.add(createTestWindow(41, 0, 39, 12))
+      wm.windows.add(createTestWindow(41, 13, 39, 11))
+      wm.activeWindowIndex = 0
+      wm.previousWindow = wm.windows[2]
+      let top = wm.windows[1]
+      discard wm.closeWindow(wsBottomWindows, splitRight = splitRight)
+      check wm.windows[wm.activeWindowIndex] == top
+
+  test "the window that took the space, not a same-width one elsewhere":
+    # N | T over N2 | B: the space of N goes down to N2, so the focus does too.
+    let wm = newEditorWindowManager()
+    wm.windows.add(createTestWindow(0, 0, 40, 11, active = true))
+    wm.windows.add(createTestWindow(41, 0, 39, 11))
+    wm.windows.add(createTestWindow(0, 12, 40, 12))
+    wm.windows.add(createTestWindow(41, 12, 39, 12))
+    wm.activeWindowIndex = 0
+    let below = wm.windows[2]
+    discard wm.closeWindow(wsBottomWindows)
+    check wm.windows[wm.activeWindowIndex] == below
+    check below.viewport.y == 0
+
+  test "the previous window stays when the focus goes elsewhere":
+    # A | B | C, C -> B, close B with splitRight: the focus goes to A and
+    # Ctrl-w p still goes to C, as in Vim.
+    let wm = row()
+    let
+      left = wm.windows[0]
+      right = wm.windows[2]
+    wm.previousWindow = right
+    discard wm.closeWindow(wsBottomWindows, splitRight = true)
+    check wm.windows[wm.activeWindowIndex] == left
+    check wm.previousWindow == right
+
+  test "a long row: the next window, though it hardly moves":
+    let wm = newEditorWindowManager()
+    for k in 0 ..< 10:
+      wm.windows.add(createTestWindow(k * 8, 0, 7, 24))
+    wm.activeWindowIndex = 8
+    wm.windows[8].active = true
+    let next = wm.windows[9]
+    discard wm.closeWindow(wsBottomWindows)
+    check wm.windows[wm.activeWindowIndex] == next
+
+  test "a column beside it takes the space without covering others":
+    # C | A1/A2 | B, close B: A1 and A2 take it, C stays put.
+    let wm = newEditorWindowManager()
+    wm.windows.add(createTestWindow(0, 0, 26, 24))
+    wm.windows.add(createTestWindow(27, 0, 26, 12))
+    wm.windows.add(createTestWindow(27, 13, 26, 11))
+    wm.windows.add(createTestWindow(54, 0, 26, 24, active = true))
+    wm.activeWindowIndex = 3
+    let
+      c = wm.windows[0]
+      a1 = wm.windows[1]
+      a2 = wm.windows[2]
+    discard wm.closeWindow(wsBottomWindows)
+    check wm.windows[wm.activeWindowIndex] == a1
+    check c.viewport.x == 0 and c.viewport.width == 26
+    check a1.viewport.x == 27 and a1.viewport.x + a1.viewport.width == 80
+    check a2.viewport.x == 27 and a2.viewport.x + a2.viewport.width == 80
+
+  test "a row below takes the space of the window above":
+    # T over L | R over B, close T: L and R grow up, B stays put.
+    let wm = newEditorWindowManager()
+    wm.windows.add(createTestWindow(0, 0, 80, 7, active = true))
+    wm.windows.add(createTestWindow(0, 8, 40, 7))
+    wm.windows.add(createTestWindow(41, 8, 39, 7))
+    wm.windows.add(createTestWindow(0, 16, 80, 7))
+    wm.activeWindowIndex = 0
+    let
+      l = wm.windows[1]
+      r = wm.windows[2]
+      bottom = wm.windows[3]
+    discard wm.closeWindow(wsBottomWindows)
+    check wm.windows[wm.activeWindowIndex] == l
+    check l.viewport.y == 0 and r.viewport.y == 0
+    check bottom.viewport.y == 16 and bottom.viewport.height == 7
+
+  test "the window order does not decide it":
+    # The list keeps the windows out of their screen order.
+    let wm = row()
+    let left = wm.windows[0]
+    wm.windows = @[wm.windows[2], wm.windows[1], left]
+    discard wm.closeWindow(wsBottomWindows, splitRight = true)
+    check wm.windows[wm.activeWindowIndex] == left
+
 suite "EditorWindowManager - Window Grouping":
   test "groupWindowsByY groups windows with same Y":
     let wm = newEditorWindowManager()
