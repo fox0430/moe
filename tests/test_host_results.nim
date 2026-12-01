@@ -4,7 +4,7 @@ import pkg/results
 
 import ../src/moepkg/frontend
 import
-  ../src/moepkg/[buffer, config_loader, editor, key_bindings, keybind_config, types]
+  ../src/moepkg/[buffer, config_sources, editor, key_bindings, keybind_config, types]
 import ../src/moepkg/command_handlers/result_processor
 from vim_like_test_helper import keysOf
 import config_test_helper
@@ -271,11 +271,28 @@ suite "Host result interception":
 
       check e.executeCommandOverlay(":x") != roQuit
 
-      check fileExists(getConfigPath())
+      check fileExists(e.state.timing.configSources.configFilePath)
       let request = e.takeHostResultRequest()
       require request.isSome
       check request.get.kind == hrConfigQuit
       check e.state.mode == EditorMode.Config
+
+  test ":moerc hands the host the moerc.toml in use to open":
+    withTempHome(tmpDir):
+      let e = testEditor()
+      defer:
+        e.releaseExternalResources()
+      e.hostResultFilter = proc(host: Editor, r: HandlerResult): bool =
+        r.kind == hrEdit
+
+      check e.executeCommandOverlay(":moerc") != roQuit
+
+      let request = e.takeHostResultRequest()
+      require request.isSome
+      check request.get.kind == hrEdit
+      check request.get.editFilename == some(
+        e.state.timing.configSources.configFilePath
+      )
 
   test "a host-owned quit of :bd is host-owned for the command line too":
     let e = testEditor()

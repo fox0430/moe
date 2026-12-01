@@ -35,7 +35,7 @@ import
   ]
 import ../src/moepkg/terminal/[pty, ansi_parser]
 import config_test_helper
-from ../src/moepkg/config_loader import getConfigPath
+from ../src/moepkg/config_sources import configFilePath
 import ../src/moepkg/buffer/[core, edit]
 import
   ../src/moepkg/command_handlers/
@@ -931,7 +931,7 @@ suite "Terminal tabs - a running job keeps the editor open":
       check not e.quits("wq")
 
       check e.state.statusMessage.startsWith("Config saved: ")
-      check fileExists(getConfigPath())
+      check fileExists(e.state.timing.configSources.configFilePath)
       check e.state.mode != EditorMode.Config
       check e.terminalStates.hasKey(termBuf.id)
 

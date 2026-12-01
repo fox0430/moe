@@ -27,7 +27,7 @@ import std/[options, strutils]
 
 import pkg/results
 
-import config, color, types, config_loader, unicode_utils
+import config, color, types, config_loader, config_sources, unicode_utils
 
 import types/config_mode_types
 export config_mode_types
@@ -355,11 +355,16 @@ proc commitChange(
   write()
 
   if isThemeChange:
+    let theme = cfg.theme
+    cfg.theme = previousTheme
     var vr = newValidationResult()
-    initTheme(cfg, vr)
-    if vr.hasErrors:
-      cfg.theme = previousTheme
-      initTheme(cfg)
+    var unwatched: ConfigSources
+    let loaded =
+      if editorState != nil:
+        cfg.setTheme(editorState.timing.configSources, theme, vr)
+      else:
+        cfg.setTheme(unwatched, theme, vr)
+    if not loaded and editorState != nil:
       editorState.statusMessage =
         "Failed to load theme: " & vr.toErrorMessages.join("; ")
 

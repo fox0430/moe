@@ -841,28 +841,19 @@ proc enterTerminalInActiveWindow*(e: Editor, command: string) =
     discard e.installTerminalSession(termResult.get, command)
 
 proc applyThemeCommand*(e: Editor, themeName: string) =
-  ## Apply a `:theme` selection via `initTheme` so `config.theme` and
-  ## `themeColors` stay in sync before saveConfigToToml.
-  if themeName == DefaultThemeName:
-    e.config.theme.kind = tkDefault
-    e.config.theme.path = ""
-    initTheme(e.config)
-    e.state.statusMessage = "Theme changed to: default"
-    return
-
-  let themePath = findUserTheme(themeName)
-  if themePath.len == 0:
-    e.state.statusMessage = "Theme not found: " & themeName
-    return
-
-  let previousTheme = e.config.theme
-  e.config.theme.kind = tkConfig
-  e.config.theme.path = themePath
+  ## Apply a `:theme` selection via `setTheme` so `config.theme`, the theme
+  ## file watched and `themeColors` stay in sync before saveConfigToToml.
+  let theme =
+    if themeName == DefaultThemeName:
+      ThemeConfig(kind: tkDefault)
+    else:
+      let themePath = findUserTheme(themeName)
+      if themePath.len == 0:
+        e.state.statusMessage = "Theme not found: " & themeName
+        return
+      ThemeConfig(kind: tkConfig, path: themePath)
   var vr = newValidationResult()
-  initTheme(e.config, vr)
-  if vr.hasErrors:
-    e.config.theme = previousTheme
-    initTheme(e.config)
-    e.state.statusMessage = "Failed to load theme: " & vr.toErrorMessages.join("; ")
-  else:
+  if e.config.setTheme(e.state.timing.configSources, theme, vr):
     e.state.statusMessage = "Theme changed to: " & themeName
+  else:
+    e.state.statusMessage = "Failed to load theme: " & vr.toErrorMessages.join("; ")

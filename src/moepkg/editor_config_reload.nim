@@ -21,9 +21,7 @@
 ## editor (display, search, color, LSP, theme, mouse, notification, key-router
 ## settings) and poll the config file for external changes.
 
-import std/[monotimes, times, os, options]
-
-import pkg/results
+import std/[monotimes, options, times]
 
 import
   types/editor_types,
@@ -36,6 +34,7 @@ import
   highlight,
   highlight_config,
   config_loader,
+  config_sources,
   sidebar,
   logger,
   registers,
@@ -120,8 +119,9 @@ proc applyConfigSettings*(e: Editor, newConfig: EditorConfig) =
 
   # Theme colors derive from [Theme] alone. Rereading on every apply would drop
   # colors edited in the Config view but not yet saved.
-  if loadedThemeConfig != some(newConfig.theme):
-    initTheme(newConfig)
+  if e.state.timing.configSources.themeSetting != some(newConfig.theme):
+    var ignored = newValidationResult()
+    e.state.timing.configSources.putThemeInUse(newConfig.theme, ignored)
 
   # Files opened from now on detect their language through it.
   setFiletypeExtensions(newConfig.filetypeExtensions)
@@ -176,12 +176,87 @@ proc applyConfigSettings*(e: Editor, newConfig: EditorConfig) =
   # Needs the path-to-language map set just above.
   e.clearDisabledLspState()
 
+proc watchConfigSources*(e: Editor) =
+  ## Watch the files the config would be loaded from now, for an editor whose
+  ## config was not loaded with them. The theme watched is the one in use, as
+  ## it was read for its colors: an edit since then is a change.
+  let inUse = e.state.timing.configSources
+  var watched = loadConfigSources(inUse, followConfig = false).sources
+  watched.replaceRole(cfrTheme, inUse)
+  e.state.timing.configSources = watched
+
+proc themeKind(sources: ConfigSources): Option[ThemeKind] =
+  if sources.themeSetting.isSome:
+    some(sources.themeSetting.get.kind)
+  else:
+    none(ThemeKind)
+
+proc adopt(e: Editor, loaded: LoadedConfig) =
+  ## Put in use what differs between `loaded` and the config in use, and
+  ## report the issues of the files that changed. moerc.toml changing applies
+  ## the whole config; else only the mappings, the grammars or the theme that
+  ## changed are applied, so settings changed in the session, such as `:set`
+  ## and `:nmap`, stay.
+  const reloaded = "Configuration reloaded"
+  let inUse = e.state.timing.configSources
+  var vr = loaded.issuesOf(changedRoles(inUse, loaded.sources))
+  if loaded.error.len > 0:
+    logError("editor", "Failed to reload config: " & loaded.error)
+  # Before the theme: a relative path is taken from the config dir. The theme
+  # it names counts as in use already, for applyConfigSettings.
+  e.state.timing.configSources = loaded.sources
+  # By content, not path: one that fails with nothing to keep records only
+  # its path, and changes nothing in use.
+  let configChanged = loaded.sources.config.content != inUse.config.content
+  var applied = false
+
+  if configChanged:
+    var newConfig = loaded.config
+    e.applyConfigSettings(newConfig)
+    # Keybindings are declarative: the TOML config is authoritative, so reset
+    # the user mapping layer and re-apply it (this drops session `:nmap`
+    # mappings). Done here (file-change-triggered) rather than in
+    # applyConfigSettings, which also runs on every keystroke in Config mode.
+    e.keyBindingRegistry.reapplyKeyMappings(newConfig.keyMapping, vr)
+    # Command aliases/shell commands are declarative too: rebuild them from the
+    # reloaded config (this drops session add/removeCommandAlias changes).
+    e.commandConfig.applyCommandConfig(newConfig, e.commandLineParser)
+    applied = true
+  else:
+    if loaded.sources.keyMapping.content != inUse.keyMapping.content:
+      e.config.keyMapping = loaded.config.keyMapping
+      e.keyBindingRegistry.reapplyKeyMappings(e.config.keyMapping, vr)
+      applied = true
+    if loaded.sources.grammars != inUse.grammars:
+      when defined(moe.matter) or defined(features.moe.matter):
+        e.config.highlight.matterGrammarSet = loaded.config.highlight.matterGrammarSet
+        for buf in e.buffers:
+          applyHighlightConfig(buf, e.config)
+      applied = true
+
+  # The VS Code theme is not watched, so it is read again with the config.
+  if loaded.sources.theme != inUse.theme or loaded.sources.themeKind != inUse.themeKind or
+      (configChanged and loaded.config.theme.kind == tkVscode):
+    e.config.theme = loaded.config.theme
+    useThemeSource(e.config.theme, e.state.timing.configSources, vr)
+    applied = true
+
+  if not applied:
+    # Nothing new loaded: only what is wrong.
+    discard e.reportConfigIssues(vr)
+  # Applied even with issues: they name only what was left out.
+  elif not e.reportConfigIssues(vr, lead = reloaded):
+    e.state.statusMessage = reloaded
+
 proc maybeReloadConfig*(e: Editor) =
-  ## Check if config file was modified and reload if:
+  ## Reload the config if:
   ##   - liveReloadOfConf is enabled in config
   ##   - Enough time has passed since last check (debouncing)
-  ##   - Config file modification time has changed
+  ##   - A file the config is read from has changed: moerc.toml,
+  ##     keybindings.toml, the theme in use or a Matter grammar
 
+  # The files stay as read meanwhile, so edits made while off are picked up
+  # once it is turned on.
   if not e.config.standard.liveReloadOfConf:
     return
 
@@ -194,54 +269,16 @@ proc maybeReloadConfig*(e: Editor) =
 
   e.state.timing.lastConfigCheck = now
 
-  # Check if config file exists and has been modified
-  let configPath = getConfigPath()
-  if not fileExists(configPath):
+  if not e.state.timing.configSources.fromLoad:
+    e.watchConfigSources()
     return
 
-  var currentModTime: times.Time
-  try:
-    currentModTime = getFileInfo(configPath).lastWriteTime
-  except OSError:
+  let changed = checkSources(e.state.timing.configSources)
+  if changed.len == 0:
     return
+  logInfo("editor", "Config file modified, reloading: " & changed[0])
 
-  # Compare modification times
-  if currentModTime == e.state.timing.lastConfigModTime:
+  let loaded = loadConfigSources(e.state.timing.configSources)
+  if e.state.timing.configSources.deferGone(loaded.sources):
     return
-
-  # Config file was modified, reload it. Use loadConfig (not loadConfigFromToml)
-  # so the dedicated keybindings.toml is re-merged too.
-  logInfo("editor", "Config file modified, reloading: " & configPath)
-  # Reported once per change, not on every check until the file is fixed.
-  e.state.timing.lastConfigModTime = currentModTime
-  let loadResult = loadConfig()
-  if loadResult.isErr:
-    logError("editor", "Failed to reload config: " & loadResult.error)
-    var vr = newValidationResult()
-    vr.addLoadFailure("config", "", loadResult.error)
-    discard e.reportConfigIssues(vr)
-    return
-
-  # Collected and reported as at startup.
-  var (newConfig, vr) = loadResult.get
-
-  # The theme file is not watched, so reread it with the config.
-  initTheme(newConfig, vr)
-
-  # Apply the new settings
-  e.applyConfigSettings(newConfig)
-
-  # Keybindings are declarative: the TOML config is authoritative, so reset the
-  # user mapping layer and re-apply it (this drops session `:nmap` mappings).
-  # Done here (file-change-triggered) rather than in applyConfigSettings, which
-  # also runs on every keystroke in Config mode.
-  e.keyBindingRegistry.reapplyKeyMappings(newConfig.keyMapping, vr)
-
-  # Command aliases/shell commands are declarative too: rebuild them from the
-  # reloaded config (this drops session add/removeCommandAlias changes).
-  e.commandConfig.applyCommandConfig(newConfig, e.commandLineParser)
-
-  # Applied even with issues: they name only what was left out.
-  const reloaded = "Configuration reloaded"
-  if not e.reportConfigIssues(vr, lead = reloaded):
-    e.state.statusMessage = reloaded
+  e.adopt(loaded)

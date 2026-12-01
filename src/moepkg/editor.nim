@@ -17,7 +17,7 @@
 #                                                                              #
 #[############################################################################]#
 
-import std/[strformat, strutils, sequtils, options, monotimes, times, os, tables]
+import std/[strformat, strutils, sequtils, options, monotimes, os, tables]
 
 import pkg/[results, chronos]
 
@@ -58,7 +58,7 @@ import
   render_utils, git_conflict, logger, config_loader, search_utils, hover_popup,
   notification_popup, command_completion, color, recent_file_mode, registers, persist,
   command_line, command_config, key_router, config, window_manager, lsp_integration,
-  recovery_notice
+  recovery_notice, config_sources
 
 import command_handlers/handler_manager
 
@@ -104,9 +104,13 @@ proc removeCommandAlias*(e: Editor, alias: string): Result[(), string] =
     e.config.disabledCommandAliases.add(key)
   ok(())
 
-proc newEditor*(editorConfig: EditorConfig, vr: ValidationResult): Editor =
+proc newEditor*(
+    editorConfig: EditorConfig, vr: ValidationResult, sources = ConfigSources()
+): Editor =
   ## Create a new Editor with the given configuration and validation result.
   ## If validation errors exist, they will be displayed in the status message.
+  ## `sources`, the files `editorConfig` was loaded from, are what
+  ## liveReloadOfConf watches.
   let requestedColorMode =
     case editorConfig.standard.colorMode
     of cm8color: cmk8color
@@ -120,9 +124,21 @@ proc newEditor*(editorConfig: EditorConfig, vr: ValidationResult): Editor =
   # Accumulator for validation errors discovered during initialization.
   var configVr = vr
 
-  # Initialize theme from configuration. Invalid keys/values in the user theme
-  # file are recorded in configVr so they surface in the startup status message.
-  initTheme(editorConfig, configVr)
+  # The files the config was read from, stamped as read, so an edit made since
+  # the load is still a change. A config not loaded from files watches them as
+  # they are now, with its own theme.
+  var configSources = sources
+  if not sources.fromLoad:
+    configSources.themeSetting = some(editorConfig.theme)
+    if editorConfig.standard.liveReloadOfConf:
+      let watched = loadConfigSources(configSources, followConfig = false)
+      configSources = watched.sources
+      configVr.errors.add watched.issues[cfrTheme].errors
+    else:
+      configSources.loadThemeInto(editorConfig.theme, configVr)
+  # The colors come from the theme file read there; issues in it surface in
+  # the startup status message.
+  useThemeSource(editorConfig.theme, configSources, configVr)
 
   # Create the command/keybinding registries and load all config-driven
   # built-in commands, default bindings, [KeyMapping] overrides, command
@@ -178,7 +194,6 @@ proc newEditor*(editorConfig: EditorConfig, vr: ValidationResult): Editor =
         lastFileModCheck: getMonoTime(),
         fileModCheckInterval: 1000, # Check file modification every 1 second
         lastConfigCheck: getMonoTime(),
-        lastConfigModTime: times.Time(), # Will be set properly after initialization
         configCheckInterval: 2000, # Check config modification every 2 seconds
         lastLspCleanup: getMonoTime(),
         lspCleanupInterval: 1000, # Sweep timed-out LSP requests every 1 second
@@ -321,18 +336,12 @@ proc newEditor*(editorConfig: EditorConfig, vr: ValidationResult): Editor =
     result.lsp,
   )
 
+  result.state.timing.configSources = configSources
+
   # Route the initial config push through the reload path so the two lists
   # can't drift.
   result.applyConfigSettings(editorConfig)
   result.updateViewportReservedLines()
-
-  # Initialize config file modification time for liveReloadOfConf
-  let configPath = getConfigPath()
-  if fileExists(configPath):
-    try:
-      result.state.timing.lastConfigModTime = getFileInfo(configPath).lastWriteTime
-    except OSError:
-      discard
 
   discard result.reportConfigIssues(configVr)
 
@@ -343,17 +352,8 @@ proc newEditor*(editorConfig: EditorConfig): Editor =
 proc newEditor*(): Editor =
   ## Create a new Editor, loading configuration from default path.
   # Load TOML configuration
-  let loadResult = loadConfig()
-  var
-    editorConfig: EditorConfig
-    vr = newValidationResult()
-  if loadResult.isOk:
-    (editorConfig, vr) = loadResult.get
-  else:
-    vr.addLoadFailure("config", "", loadResult.error)
-    editorConfig = newEditorConfig()
-
-  result = newEditor(editorConfig, vr)
+  let loaded = loadConfigSources()
+  result = newEditor(loaded.config, loaded.vr, loaded.sources)
 
 proc enterRecentFileMode*(e: Editor): Result[void, string] =
   ## Enter Recent File mode in a vertical split window

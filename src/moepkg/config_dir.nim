@@ -49,3 +49,27 @@ proc moeConfigDirs*(): seq[string] =
     result.add normalizedPath(xdg)
   if home notin result:
     result.add home
+
+const
+  ConfigFileName* = "moerc.toml"
+  KeyMappingFileName* = "keybindings.toml"
+
+proc configFileCandidates*(name: string): seq[string] =
+  ## Where `name` is looked for, in search order.
+  for dir in moeConfigDirs():
+    result.add dir / name
+
+proc findConfigFile*(name: string): string =
+  ## The first of `configFileCandidates` that exists, or "".
+  for path in configFileCandidates(name):
+    if fileExists(path):
+      return path
+
+proc resolveThemePath*(path, configDir: string): string =
+  ## The file [Theme] `path` names: `~` expanded, and a relative path taken from
+  ## `configDir`, the dir of the moerc.toml in use, as the Matter grammars are,
+  ## so that no `:cd` moves it. The config keeps it as written, so a save
+  ## writes it back so.
+  result = expandTilde(path)
+  if result.len > 0 and not result.isAbsolute:
+    result = normalizedPath(configDir / result)

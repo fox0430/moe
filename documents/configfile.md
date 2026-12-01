@@ -171,7 +171,7 @@ ignoring case and `_`. `${filetype}` expands to `Name`.
 | defaultCursor | string (enum: terminalDefault, blinkBlock, blinkIbeam, nonBlinkBlock, nonBlinkIbeam) | terminalDefault | The cursor shape of the terminal emulator you are using |
 | normalModeCursor | string (enum: terminalDefault, blinkBlock, blinkIbeam, nonBlinkBlock, nonBlinkIbeam) | blinkBlock | The cursor shape in Normal mode |
 | insertModeCursor | string (enum: terminalDefault, blinkBlock, blinkIbeam, nonBlinkBlock, nonBlinkIbeam) | blinkIbeam | The cursor shape in insert mode |
-| liveReloadOfConf | bool | false | Enable live reload of the configuration file |
+| liveReloadOfConf | bool | false | Enable live reload of the configuration: moerc.toml, keybindings.toml, the theme file in use (kind = config) and the Matter grammars are watched. A file saved or touched without changing its content is not reloaded. A file that fails to load is reported and its last loaded content stays in use, as it does while a file is missing or empty for a moment. While moerc.toml or the theme file in use is missing or empty, the last one loaded stays in use; a missing keybindings.toml or Matter grammar is dropped. Relative paths in moerc.toml settings kept this way (the theme file, Matter grammars) are taken from the directory of the moerc.toml found now, such as a new one earlier in the search order, as the next start does |
 | incrementalSearch | bool | true | Enable incremental search |
 | popupWindowInExmode | bool | true | Show Pop-up window in Command mode |
 | autoDeleteParen | bool | true | Delete adjacent matching brackets or quotes together: Backspace in Insert mode or X between them, or x on the first one (x and X only with a count of 1) |
@@ -1113,7 +1113,7 @@ Key mappings are resolved in two stages.
 
 A mode-specific mapping therefore always overrides an `All` mapping for the same key **regardless of which file each came from** — the file of origin only matters when two entries target the *same* section (Stage 1). For example, `moerc.toml`'s `[KeyMapping.All] "x" = "commandA"` together with `keybindings.toml`'s `[Normal] "x" = "commandB"` resolve to **`commandB`** in Normal mode, because the per-mode section (step 4) overrides `All` (step 2).
 
-When `moerc.toml` is reloaded (it is watched for changes), this configured layer is rebuilt from scratch: removed entries take effect, and session-only `:nmap`/`:map` mappings are reset.
+When the configuration is reloaded (`moerc.toml` and `keybindings.toml` are watched for changes), this configured layer is rebuilt from scratch: removed entries take effect, and session-only `:nmap`/`:map` mappings are reset. A change to only the theme file or the Matter grammars rereads just those and keeps them. A change to only `keybindings.toml` re-applies just the key mappings: other settings changed in the session stay.
 
 Also see [Runtime Key Mapping](howtouse.md#runtime-key-mapping) for session-only mappings.
 
@@ -1898,7 +1898,7 @@ Notes:
 | Name | Type | Default Value | Description |
 |:-----------------------------|:-----------------------------|:---------------------------|:---------------------------|
 | kind | ThemeKind | config | Theme kind |
-| path | string | ~/.config/moe/themes/dark.toml | A path of user theme. Also Please set `"config"` to `Theme.kind`. |
+| path | string | ~/.config/moe/themes/dark.toml | A path of user theme, relative to the directory of `moerc.toml` unless absolute. A missing file is created with the default colors only for an absolute (or `~`) path. Also Please set `"config"` to `Theme.kind`. |
 
 `:theme <name>` searches for `<name>.toml` in the following locations (in order):
 

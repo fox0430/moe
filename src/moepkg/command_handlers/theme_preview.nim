@@ -23,7 +23,7 @@
 
 import std/options
 
-import ../[editor, types, config_loader, command_line, color]
+import ../[editor, types, config_loader, config_sources, command_line, color]
 from ../theme import DefaultThemeName, findUserTheme
 import handler_result
 
@@ -82,7 +82,8 @@ proc updateThemePreview*(e: Editor) =
     preview = some(ThemePreview(original: snapshotTheme()))
 
   var vr = newValidationResult()
-  if not showTheme(target.get, vr) or vr.hasErrors:
+  if not showTheme(target.get, e.state.timing.configSources.configDir, vr) or
+      vr.hasErrors:
     # As `:theme` keeps the theme it cannot load cleanly.
     restoreTheme(preview.get.original)
   preview.get.shown = name

@@ -25,7 +25,7 @@ import std/[os, options, tables, strutils]
 
 import pkg/[parsetoml, results]
 
-import ../[config, config_dir, color, theme as themeMod, vscode_theme]
+import ../[config, config_dir, config_sources, color, theme as themeMod, vscode_theme]
 
 import ../buffer/atomic_write
 
@@ -43,22 +43,14 @@ const ThemeConfigKeys* = ["kind", "path"]
 # [Theme] section loader (kind/path)
 
 proc isThemePathAllowed*(path: string): bool =
-  ## True iff `path` resolves inside a moe config dir. Guards implicit
-  ## theme-file creation from crafted moerc paths; reads/overwrites stay
-  ## permissive.
-  if path.len == 0:
+  ## True iff the theme file at `path`, as `resolveThemePath` gives it, is
+  ## inside a moe config dir. Guards implicit theme-file creation from crafted
+  ## moerc paths; reads/overwrites stay permissive.
+  if path.len == 0 or not path.isAbsolute:
     return false
   let expanded =
     try:
-      # `absolutePath` reads the cwd even for an absolute path, and the cwd may
-      # have been deleted.
-      let tildeExpanded = expandTilde(path)
-      normalizedPath(
-        if tildeExpanded.isAbsolute:
-          tildeExpanded
-        else:
-          absolutePath(tildeExpanded)
-      )
+      normalizedPath(path)
     except CatchableError:
       return false
   for base in moeConfigDirs():
@@ -78,11 +70,11 @@ proc loadThemeConfig*(
   const section = ThemeSectionName
   checkUnknownKeys(table, ThemeConfigKeys, section, vr)
   loadEnum(table, "kind", config.kind, vr, section, parseThemeKind, ValidThemeKinds)
-  # Path existence is not validated here even when kind = tkConfig: `initTheme`
-  # seeds a missing file with DefaultColors so a fresh environment whose
-  # moerc.toml already points at `~/.config/moe/themes/dark.toml` starts
-  # cleanly. Bootstrap failures (unwritable path) are still surfaced from
-  # `initTheme` under `Theme.path`.
+  # Path existence is not validated here even when kind = tkConfig: a missing
+  # file is seeded with DefaultColors so a fresh environment whose moerc.toml
+  # already points at `~/.config/moe/themes/dark.toml` starts cleanly.
+  # Bootstrap failures (unwritable path) are still surfaced under `Theme.path`
+  # when the theme is put in use.
   loadString(table, "path", config.path, vr, section)
 
 # Standalone theme file loader (the [Colors] table)
@@ -392,8 +384,30 @@ proc applyStatusLineColors(
       unsetBg = unsetBg - entries
   colors.applyStatusLineInactiveFallback(unsetFg, unsetBg)
 
+proc loadThemeText*(
+  path, content: string, vr: var ValidationResult
+): Result[(ThemeColors, ThemeSource), string]
+
 proc loadThemeWithSource*(
     path: string, vr: var ValidationResult
+): Result[(ThemeColors, ThemeSource), string] =
+  ## `loadThemeText` with the content of `path`.
+  let expandedPath = path.expandTilde
+  if not fileExists(expandedPath):
+    return Result[(ThemeColors, ThemeSource), string].err(
+      "Theme file not found: " & expandedPath
+    )
+  let content =
+    try:
+      readFile(expandedPath)
+    except CatchableError as e:
+      return Result[(ThemeColors, ThemeSource), string].err(
+        "Failed to read theme file: " & e.msg
+      )
+  loadThemeText(expandedPath, content, vr)
+
+proc loadThemeText*(
+    path, content: string, vr: var ValidationResult
 ): Result[(ThemeColors, ThemeSource), string] =
   ## Load theme colors and the palette references they came from.
   ## Returns ThemeColors based on DefaultColors with overrides from the file.
@@ -406,13 +420,9 @@ proc loadThemeWithSource*(
 
   type Loaded = Result[(ThemeColors, ThemeSource), string]
 
-  let expandedPath = path.expandTilde
-  if not fileExists(expandedPath):
-    return Loaded.err("Theme file not found: " & expandedPath)
-
   var toml: TomlValueRef
   try:
-    toml = parseFile(expandedPath)
+    toml = parseString(content, path)
   except CatchableError as e:
     return Loaded.err("Failed to parse theme file: " & e.msg)
 
@@ -602,9 +612,14 @@ proc loadThemeFromToml*(path: string): Result[ThemeColors, string] =
   loadThemeFromToml(path, vr)
 
 proc loadThemeWithSource*(
-    theme: ThemeConfig, vr: var ValidationResult
+    theme: ThemeConfig,
+    configDir: string,
+    vr: var ValidationResult,
+    content = none(string),
 ): Result[(ThemeColors, ThemeSource), string] =
-  ## Load theme colors and their palette references for `theme`.
+  ## Load theme colors and their palette references for `theme`. A
+  ## `tkConfig` theme is loaded from `content`, the file's, if given; a
+  ## relative path is taken from `configDir`.
   ## Invalid keys/values from user theme files are recorded in `vr`.
   ## Only `tkConfig` can have a palette; the other kinds return a source that
   ## only links the fallback colors.
@@ -616,7 +631,11 @@ proc loadThemeWithSource*(
     of tkDefault:
       Loaded.ok((DefaultColors, ThemeSource().withFallbackLinks(DefaultColors)))
     of tkConfig:
-      loadThemeWithSource(theme.path, vr)
+      let path = resolveThemePath(theme.path, configDir)
+      if content.isSome:
+        loadThemeText(path, content.get, vr)
+      else:
+        loadThemeWithSource(path, vr)
     of tkVscode:
       let vscode = loadVSCodeTheme()
       if vscode.isErr:
@@ -637,8 +656,10 @@ proc loadThemeWithSource*(
 proc loadThemeWithSource*(
     config: EditorConfig, vr: var ValidationResult
 ): Result[(ThemeColors, ThemeSource), string] =
-  ## Load theme colors and their palette references based on config settings.
-  loadThemeWithSource(config.theme, vr)
+  ## Load theme colors and their palette references based on config settings,
+  ## as for an editor given its config: a relative path is taken from the
+  ## config dir the search finds.
+  loadThemeWithSource(config.theme, ConfigSources().configDir, vr)
 
 proc loadTheme*(
     config: EditorConfig, vr: var ValidationResult
@@ -671,31 +692,20 @@ proc themeColorsEdited*(): bool =
 # palette; then it only leaves out the channels linked to their fallback.
 var themeSource*: ThemeSource
 
-# The [Theme] setting `themeColors` was last loaded for; none before the first
-# `initTheme`. Applying a config rereads the theme only when its setting differs.
-var loadedThemeConfig*: Option[ThemeConfig]
-
 type ThemeSnapshot* = object
   ## The loaded theme as a whole, to put back after a temporary load.
   colors: ThemeColors
   fileColors: Option[ThemeColors]
   source: ThemeSource
-  loaded: Option[ThemeConfig]
 
 proc snapshotTheme*(): ThemeSnapshot =
-  ThemeSnapshot(
-    colors: themeColors,
-    fileColors: themeFileColors,
-    source: themeSource,
-    loaded: loadedThemeConfig,
-  )
+  ThemeSnapshot(colors: themeColors, fileColors: themeFileColors, source: themeSource)
 
 proc restoreTheme*(snapshot: ThemeSnapshot) =
   ## Put back what `snapshotTheme` took, as a theme change.
   setThemeColors(snapshot.colors)
   themeFileColors = snapshot.fileColors
   themeSource = snapshot.source
-  loadedThemeConfig = snapshot.loaded
 
 proc sharedStatusLineSource*(colors: ThemeColors): ThemeSource
 proc sourceFor*(source: ThemeSource, colors: ThemeColors): ThemeSource
@@ -705,11 +715,11 @@ proc builtinThemeSource*(colors: ThemeColors): ThemeSource =
   ## all modes share as one key, and fallback colors linked.
   sharedStatusLineSource(colors).withFallbackLinks(colors).sourceFor(colors)
 
-# Forward declaration: `initTheme` bootstraps a missing tkConfig file via
-# `saveThemeToToml`, which is defined further down in the Serializers section.
-proc saveThemeToToml*(
+# Forward declaration: a missing tkConfig file is seeded through
+# `writeThemeToml`, which is defined further down in the Serializers section.
+proc writeThemeToml*(
   colors: ThemeColors, path: string, source = ThemeSource()
-): Result[void, string]
+): Result[string, string]
 
 proc useTheme(theme: ThemeConfig, colors: ThemeColors, source: ThemeSource) =
   setThemeColors(colors)
@@ -720,69 +730,179 @@ proc useTheme(theme: ThemeConfig, colors: ThemeColors, source: ThemeSource) =
       none(ThemeColors)
   themeSource = source
 
-proc initTheme*(config: EditorConfig, vr: var ValidationResult) =
-  ## Initialize the theme based on configuration.
-  ## Falls back to default theme on error; both file-level errors and any
-  ## invalid keys/values within the theme file are recorded in `vr`.
-  ## For `tkVscode`, the underlying error message is recorded under
-  ## `Theme.kind`. `tkDefault` never fails.
-  ##
-  ## Bootstrap: when `tkConfig` names a path that does not yet exist, seed
-  ## it with `DefaultColors` (creating parent dirs as needed) before loading,
-  ## so a fresh environment whose `moerc.toml` already points at
-  ## `~/.config/moe/themes/dark.toml` starts up without a "Theme file not
-  ## found" error every launch. If seeding fails (unwritable path, etc.),
-  ## the write error is recorded under `Theme.path` and the load falls
-  ## through to the default theme.
+proc useDefaultTheme() =
+  initDefaultTheme()
+  themeFileColors = none(ThemeColors)
+  themeSource = ThemeSource().withFallbackLinks(themeColors)
 
-  loadedThemeConfig = some(config.theme)
+proc seedsMissingTheme*(path: string): bool =
+  ## Whether a missing theme file [Theme] `path` names is created with the
+  ## defaults: only an absolute or `~` path inside a moe config dir. A relative
+  ## path was taken from the cwd before, so seeding where it points now would
+  ## silently replace the theme it used to name.
+  let expanded = expandTilde(path)
+  expanded.isAbsolute and isThemePathAllowed(expanded)
 
-  if config.theme.kind == tkConfig and config.theme.path.len > 0:
-    let expandedPath = expandTilde(config.theme.path)
-    if not fileExists(expandedPath):
-      if not isThemePathAllowed(config.theme.path):
-        vr.addError("Theme.path", config.theme.path, "theme file inside moe config dir")
-        initDefaultTheme()
-        themeFileColors = none(ThemeColors)
-        themeSource = ThemeSource().withFallbackLinks(themeColors)
-        return
-      let saveResult = saveThemeToToml(
-        DefaultColors, config.theme.path, builtinThemeSource(DefaultColors)
+proc loadThemeSource*(
+    theme: ThemeConfig,
+    configDir: string,
+    vr: var ValidationResult,
+    reader: var SourceReader,
+) =
+  ## Read the `kind = "config"` file `theme` names into `reader.next.theme`,
+  ## taking a relative path from `configDir`. One missing, emptied, unreadable
+  ## or failing to load keeps the content in use for the same file: it is
+  ## being written again or edited. A missing one a theme is seeded for is left
+  ## to `useThemeSource`. The other kinds read nothing here.
+  reader.next.theme = InUseFile()
+  reader.next.themeSetting = some(theme)
+  if theme.kind != tkConfig or theme.path.len == 0:
+    return
+  let path = resolveThemePath(theme.path, configDir)
+  let (state, content) = reader.read(path, cfrTheme)
+  let kept = reader.prior.theme
+  let keeps = kept.path == path and kept.content.isSome
+  var failure = ""
+  case state
+  of fsMissing:
+    reader.next.theme =
+      if keeps:
+        kept
+      else:
+        InUseFile(path: path)
+    if not keeps and not seedsMissingTheme(theme.path):
+      vr.addError(
+        "Theme.path",
+        theme.path,
+        if expandTilde(theme.path).isAbsolute:
+          "theme file inside moe config dir"
+        else:
+          "existing theme file at " & path,
       )
-      if saveResult.isErr:
-        vr.addLoadFailure("Theme.path", config.theme.path, saveResult.error)
-        initDefaultTheme()
-        themeFileColors = none(ThemeColors)
-        themeSource = ThemeSource().withFallbackLinks(themeColors)
-        return
+    return
+  of fsUnreadable:
+    failure = "Failed to read theme file: " & path
+  of fsEmpty, fsContent:
+    if state == fsEmpty and keeps:
+      reader.next.theme = kept
+      return
+    var fileVr = newValidationResult()
+    let loaded = loadThemeText(path, content.get, fileVr)
+    vr.errors.add fileVr.errors
+    if loaded.isOk:
+      reader.next.theme = InUseFile(path: path, content: content)
+      return
+    failure = loaded.error
+  vr.addLoadFailure("Theme.path", theme.path, failure)
+  reader.next.theme =
+    if keeps:
+      kept
+    else:
+      InUseFile(path: path)
 
-  let themeResult = loadThemeWithSource(config, vr)
-  if themeResult.isOk:
-    useTheme(config.theme, themeResult.get[0], themeResult.get[1])
-  else:
-    case config.theme.kind
-    of tkConfig:
-      vr.addLoadFailure("Theme.path", config.theme.path, themeResult.error)
-    of tkVscode:
-      vr.addLoadFailure("Theme.kind", "vscode", themeResult.error)
-    of tkDefault:
-      discard
-    initDefaultTheme()
-    themeFileColors = none(ThemeColors)
-    themeSource = ThemeSource().withFallbackLinks(themeColors)
+proc loadThemeInto*(
+    sources: var ConfigSources, theme: ThemeConfig, vr: var ValidationResult
+) =
+  ## `loadThemeSource` for `sources` alone: the theme file it reads replaces
+  ## the one in `sources`.
+  var reader = initSourceReader(sources)
+  loadThemeSource(theme, sources.configDir, vr, reader)
+  sources.replaceRole(cfrTheme, reader.next)
+
+proc isMissing(sources: ConfigSources, path: string): bool =
+  let i = sources.find(path)
+  i >= 0 and sources.files[i].stamp.state == fsMissing
+
+proc useThemeSource*(
+    theme: ThemeConfig, sources: var ConfigSources, vr: var ValidationResult
+) =
+  ## Draw in `theme` from `sources` as `loadThemeSource` left it. The colors
+  ## of a `kind = "config"` theme come from the content read, whose issues
+  ## were reported then. A missing file a theme is seeded for is written with
+  ## the defaults here; the other kinds load here. Falls back to the default
+  ## theme.
+  let configDir = sources.configDir
+  case theme.kind
+  of tkConfig:
+    let file = sources.theme
+    if file.content.isNone and file.path.len > 0 and seedsMissingTheme(theme.path) and
+        sources.isMissing(file.path):
+      let written =
+        writeThemeToml(DefaultColors, file.path, builtinThemeSource(DefaultColors))
+      if written.isOk:
+        sources.recordWrite(file.path, cfrTheme, written.get)
+      else:
+        vr.addLoadFailure("Theme.path", theme.path, written.error)
+    if sources.theme.content.isSome:
+      var reported = newValidationResult()
+      let loaded =
+        loadThemeWithSource(theme, configDir, reported, sources.theme.content)
+      if loaded.isOk:
+        useTheme(theme, loaded.get[0], loaded.get[1])
+        return
+    elif theme.path.len == 0:
+      let loaded = loadThemeWithSource(theme, configDir, vr)
+      if loaded.isErr:
+        vr.addLoadFailure("Theme.path", theme.path, loaded.error)
+  of tkVscode:
+    let loaded = loadThemeWithSource(theme, configDir, vr)
+    if loaded.isOk:
+      useTheme(theme, loaded.get[0], loaded.get[1])
+      return
+    vr.addLoadFailure("Theme.kind", "vscode", loaded.error)
+  of tkDefault:
+    discard
+  useDefaultTheme()
+
+proc setTheme*(
+    config: EditorConfig,
+    sources: var ConfigSources,
+    theme: ThemeConfig,
+    vr: var ValidationResult,
+): bool =
+  ## Put `theme` in use, as `:theme` and the Config view do: the setting, the
+  ## theme file read and watched, and the colors change together. False, with
+  ## nothing changed, when it does not load cleanly.
+  var next = sources
+  var issues = newValidationResult()
+  next.loadThemeInto(theme, issues)
+  let before = snapshotTheme()
+  useThemeSource(theme, next, issues)
+  vr.errors.add issues.errors
+  if issues.hasErrors:
+    restoreTheme(before)
+    return false
+  sources = next
+  config.theme = theme
+  true
+
+proc putThemeInUse*(
+    sources: var ConfigSources, theme: ThemeConfig, vr: var ValidationResult
+) =
+  ## Read `theme` into `sources` and draw in it. It is the theme in use even
+  ## when it fails to load, drawn in the default theme then.
+  sources.loadThemeInto(theme, vr)
+  useThemeSource(theme, sources, vr)
+
+proc initTheme*(config: EditorConfig, vr: var ValidationResult) =
+  ## Draw in `config.theme` as an editor given its config does: a relative
+  ## path is taken from the config dir the search finds. Falls back to the
+  ## default theme; issues are recorded in `vr`.
+  var sources = ConfigSources()
+  sources.putThemeInUse(config.theme, vr)
 
 proc initTheme*(config: EditorConfig) =
   ## Backwards-compatible wrapper that discards validation errors.
   var vr = newValidationResult()
   initTheme(config, vr)
 
-proc showTheme*(theme: ThemeConfig, vr: var ValidationResult): bool =
-  ## Draw in `theme` as `initTheme` would, but never write a missing file.
-  ## False, with the theme unchanged, when the file does not load.
-  let loaded = loadThemeWithSource(theme, vr)
+proc showTheme*(theme: ThemeConfig, configDir: string, vr: var ValidationResult): bool =
+  ## Draw in `theme` as `setTheme` would, but never write a missing file nor
+  ## touch the setting or the theme file in use. False, with the theme
+  ## unchanged, when the file does not load.
+  let loaded = loadThemeWithSource(theme, configDir, vr)
   if loaded.isErr:
     return false
-  loadedThemeConfig = some(theme)
   useTheme(theme, loaded.get[0], loaded.get[1])
   true
 
@@ -901,14 +1021,15 @@ proc writeThemeInPlace(path, content: string): Result[void, string] =
       msg.add "; the previous content is in " & path & ".bac"
     Result[void, string].err(msg)
 
-proc saveThemeToToml*(
+proc writeThemeToml*(
     colors: ThemeColors, path: string, source = ThemeSource()
-): Result[void, string] =
+): Result[string, string] =
   ## Save theme colors to a TOML file. With a `source`, its [Palette] is
   ## written first (in file order, unused names included), its `statusLineMode*`
   ## keys are written as they were, the channels the
   ## file wrote by name stay names while the palette still holds the color, and
   ## the ones it left out stay out while they would load as the same color.
+  ## The content written.
   let source = source.sourceFor(colors)
   var lines: seq[string] = @[]
 
@@ -998,7 +1119,7 @@ proc saveThemeToToml*(
     try:
       createDir(dir)
     except CatchableError as e:
-      return Result[void, string].err("Failed to create directory: " & e.msg)
+      return Result[string, string].err("Failed to create directory: " & e.msg)
 
   let content = lines.join("\n")
 
@@ -1006,16 +1127,16 @@ proc saveThemeToToml*(
   if symlinkExists(expandedPath) and not fileExists(expandedPath):
     try:
       writeFile(expandedPath, content)
-      return Result[void, string].ok()
+      return Result[string, string].ok(content)
     except CatchableError as e:
-      return Result[void, string].err("Failed to write theme file: " & e.msg)
+      return Result[string, string].err("Failed to write theme file: " & e.msg)
 
   if fileExists(expandedPath):
     # The rename in `writeAtomic` needs no write access to the file itself, so
     # check that first. Opening for append changes nothing.
     var f: File
     if not open(f, expandedPath, fmAppend):
-      return Result[void, string].err(
+      return Result[string, string].err(
         "Failed to write theme file: cannot open for writing: " & expandedPath
       )
     close(f)
@@ -1024,16 +1145,28 @@ proc saveThemeToToml*(
     try:
       copyFile(expandedPath, expandedPath & ".bac")
     except CatchableError as e:
-      return Result[void, string].err("Failed to backup theme file: " & e.msg)
+      return Result[string, string].err("Failed to backup theme file: " & e.msg)
 
     # The `.bac` file already is the backup of an in-place write; `writeAtomic`
     # would put another at `<path>~`, over whatever is there.
     if mustWriteInPlace(expandedPath):
-      return writeThemeInPlace(expandedPath, content)
+      let inPlace = writeThemeInPlace(expandedPath, content)
+      if inPlace.isErr:
+        return Result[string, string].err(inPlace.error)
+      return Result[string, string].ok(content)
 
   # A failed write must not leave a partial theme: a later save skips
   # unchanged colors and would not repair it.
   let written = writeAtomic(expandedPath, content, wpOverwrite)
   if written.isErr:
-    return Result[void, string].err("Failed to write theme file: " & written.error)
+    return Result[string, string].err("Failed to write theme file: " & written.error)
+  Result[string, string].ok(content)
+
+proc saveThemeToToml*(
+    colors: ThemeColors, path: string, source = ThemeSource()
+): Result[void, string] =
+  ## `writeThemeToml`, dropping the content.
+  let written = writeThemeToml(colors, path, source)
+  if written.isErr:
+    return Result[void, string].err(written.error)
   Result[void, string].ok()
