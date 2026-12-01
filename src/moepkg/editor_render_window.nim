@@ -111,7 +111,8 @@ proc resolveLineConflict(
 ): ConflictMarkerKind =
   ## The git-conflict kind of `line`, line `lineIndex`; none when the highlight
   ## is off.
-  if textBuffer != nil and e.config.highlight.gitConflict:
+  if textBuffer != nil and e.config.highlight.gitConflict and
+      not textBuffer.isUtilityBuffer:
     textBuffer.lineConflictKind(lineIndex, line)
   else:
     cmkNone
@@ -1240,6 +1241,35 @@ proc renderScrollbar*(
       if screenX < buffer.area.width and screenY < buffer.area.height:
         buffer.setCell(screenX, screenY, " ", 1, style)
 
+proc renderFilerMark(
+    e: Editor,
+    buffer: var Buffer,
+    window: EditorWindow,
+    ctx: RenderContext,
+    screenY, line: int,
+) =
+  ## Draw a Filer entry's icon or kind marker left of its name, in the style of
+  ## the name's first character.
+  let filer = window.modeState.filer
+  if line >= filer.marks.len or line >= window.buffer.len or
+      filer.markWidth > window.viewport.width:
+    return
+  let
+    lineCtx = e.newLineStyleContext(
+      window.buffer, line, window.buffer.getLine(line), ctx, showsLine = false
+    )
+    style = e.baseStyleWithOverlay(
+      window.buffer,
+      BufferPosition(line: line, column: 0),
+      ctx.windowMode,
+      -1,
+      ctx.cursorDisplayCol,
+      lineCtx,
+    )
+  discard buffer.setCharString(
+    window.viewport.x, window.viewport.y + screenY, filer.marks[line], style
+  )
+
 proc renderWindow*(
     e: Editor,
     buffer: var Buffer,
@@ -1293,7 +1323,9 @@ proc renderWindow*(
   # The cursor's column on its row, where the screen cursor is placed, or -1,
   # which no cell's column matches, when it is scrolled off the left.
   let cursorDisplayCol =
-    if window.cursor.line < lineCount:
+    if window.modeState.kind == mskFiler:
+      -1
+    elif window.cursor.line < lineCount:
       let cellX = rl.cursorCell(
         window.cursor.line, window.cursor.column, window.viewport.leftCell,
         window.cursorOnTabEnd,
@@ -1358,7 +1390,9 @@ proc renderWindow*(
       sidebarIndex = row.line - window.viewport.topLine
       screenY = tabLineOffset + row.startRow
 
-    if maybeSidebar.isSome:
+    if window.modeState.kind == mskFiler:
+      e.renderFilerMark(buffer, window, ctx, screenY, row.line)
+    elif maybeSidebar.isSome:
       renderWindowSidebar(buffer, window, maybeSidebar.get, screenY, sidebarIndex, 0)
 
     if row.fold.isSome:

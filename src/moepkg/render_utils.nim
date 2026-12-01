@@ -470,8 +470,11 @@ proc scrollbarWidthFor*(
 
 proc sidebarWidthFor*(window: EditorWindow, showSidebar: bool): int =
   ## Sidebar width for a window. Suppressed while the window holds a special
-  ## mode state (Filer, Help, ...) even if its transient mode is Visual.
-  if window.modeState.kind != mskNone:
+  ## mode state (Filer, Help, ...) even if its transient mode is Visual. A
+  ## Filer's column holds its entries' marks instead.
+  if window.modeState.kind == mskFiler:
+    window.modeState.filer.markWidth
+  elif window.modeState.kind != mskNone:
     0
   else:
     sidebarWidthFor(window.mode, showSidebar)

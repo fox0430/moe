@@ -767,8 +767,9 @@ suite "Filer - createFilerTextBuffer":
       currentPath: "/tmp", entries: entries, selectedIndex: 0, showHidden: false
     )
     let buf = state.createFilerTextBuffer(true)
-    # Line 0 should contain the icon for .nim files
-    check buf.getLine(0).contains("👑")
+    check buf.getLine(0) == "main.nim"
+    check state.marks == @[" 👑 "]
+    check state.markWidth == 4
 
   test "Buffer without icons shows kind markers":
     let entries = @[
@@ -786,7 +787,19 @@ suite "Filer - createFilerTextBuffer":
       currentPath: "/tmp", entries: entries, selectedIndex: 0, showHidden: false
     )
     let buf = state.createFilerTextBuffer(false)
-    check buf.getLine(0).contains("▸")
+    check buf.getLine(0) == "mydir/"
+    check state.marks == @[" ▸ "]
+    check state.markWidth == 3
+
+  test "A one-cell icon's mark is padded to the mark width":
+    let state = FilerState(
+      currentPath: "/tmp",
+      entries: @[
+        FileEntry(name: "a.hs", kind: fekFile, modified: getTime(), targetKind: fekFile)
+      ],
+    )
+    discard state.createFilerTextBuffer(true)
+    check state.marks == @[" λ  "]
 
   test "Buffer is read-only and utility":
     let state =
@@ -902,7 +915,8 @@ suite "Filer - createFilerTextBuffer":
       currentPath: "/tmp", entries: entries, selectedIndex: 0, showHidden: false
     )
     let buf = state.createFilerTextBuffer(false)
-    check buf.getLine(0).contains("@ ")
+    check buf.getLine(0) == "link"
+    check state.marks == @[" @ "]
 
   test "Directory entry highlight uses filerDirectory color":
     let entries = @[
@@ -1054,8 +1068,8 @@ suite "Filer - createFilerTextBuffer":
     let state = FilerState(
       currentPath: "/tmp", entries: entries, selectedIndex: 0, showHidden: false
     )
-    let buf = state.createFilerTextBuffer(true)
-    check buf.getLine(0).contains("📁")
+    discard state.createFilerTextBuffer(true)
+    check state.marks[0].contains("📁")
 
   test "Symlink to directory line ends with slash":
     let entries = @[
@@ -1076,30 +1090,6 @@ suite "Filer - createFilerTextBuffer":
     check buf.getLine(0).endsWith("linkdir/")
 
 suite "Filer - createFilerTextBuffer highlight width unicode":
-  test "Highlight lastColumn uses rune length not byte length for emoji icon":
-    let entries = @[
-      FileEntry(
-        name: "test.txt",
-        kind: fekFile,
-        size: 100,
-        modified: getTime(),
-        isHidden: false,
-        isExecutable: false,
-        targetKind: fekFile,
-      )
-    ]
-    let state = FilerState(
-      currentPath: "/tmp", entries: entries, selectedIndex: 0, showHidden: false
-    )
-    let buf = state.createFilerTextBuffer(true)
-    let line = buf.getLine(0)
-    # Line contains emoji icon (📝 for .txt is 4 bytes, 1 rune)
-    check line.toRunes.len < line.len
-    check buf.highlight.colorSegments[0].lastColumn == max(0, line.toRunes.high)
-    check buf.highlight.colorSegments[0].lastColumn == line.toRunes.len - 1
-    # Old buggy code would have produced byte-based high
-    check buf.highlight.colorSegments[0].lastColumn != line.high
-
   test "Highlight width correct for multibyte filename without icons":
     let entries = @[
       FileEntry(
@@ -1120,7 +1110,7 @@ suite "Filer - createFilerTextBuffer highlight width unicode":
     check line.toRunes.len < line.len
     check buf.highlight.colorSegments[0].lastColumn == max(0, line.toRunes.high)
 
-  test "Highlight width correct for directory with emoji icon":
+  test "Highlight covers only the name with icons enabled":
     let entries = @[
       FileEntry(
         name: "mydir",
@@ -1136,10 +1126,8 @@ suite "Filer - createFilerTextBuffer highlight width unicode":
       currentPath: "/tmp", entries: entries, selectedIndex: 0, showHidden: false
     )
     let buf = state.createFilerTextBuffer(true)
-    let line = buf.getLine(0)
-    check line.contains("📁")
-    check buf.highlight.colorSegments[0].lastColumn == max(0, line.toRunes.high)
-    check buf.highlight.colorSegments[0].lastColumn == line.toRunes.len - 1
+    check buf.getLine(0) == "mydir/"
+    check buf.highlight.colorSegments[0].lastColumn == 5
 
   test "Highlight width correct for multiple entries with mixed unicode":
     let entries = @[

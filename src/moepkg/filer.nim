@@ -25,7 +25,7 @@ import std/[os, options, times, strutils, unicode]
 
 import celina_backend as celina
 
-import buffer/core, highlight, color, dir_scan
+import buffer/core, highlight, color, dir_scan, unicode_utils
 import syntax/tokenizer
 
 import types/filer_types
@@ -311,10 +311,14 @@ proc pathToIcon*(entry: FileEntry): string =
 
 proc createFilerTextBuffer*(state: FilerState, showIcons: bool): TextBuffer =
   ## Create a TextBuffer from filer entries for rendering via the normal view path.
+  ## Each row holds only the entry's name, so a search matches names; the icon
+  ## or kind marker goes to `state.marks`, drawn left of the text.
   ## Sets custom highlight ColorSegments for entry-type coloring.
   var content = ""
   var lines: seq[string]
 
+  state.markWidth = if showIcons: 4 else: 3
+  state.marks = @[]
   for i, entry in state.entries:
     let icon =
       if showIcons:
@@ -324,14 +328,14 @@ proc createFilerTextBuffer*(state: FilerState, showIcons: bool): TextBuffer =
         of fekDirectory: "▸ "
         of fekSymlink: "@ "
         of fekFile: "  "
+    state.marks.add alignLeftDisplay(" " & icon, state.markWidth)
 
-    let name =
+    let line =
       if entry.isDirectory:
         entry.name & "/"
       else:
         entry.name
 
-    let line = " " & icon & name
     lines.add(line)
     if i > 0:
       content.add('\n')
