@@ -2154,6 +2154,135 @@ from `statusLine<Mode>Mode`.
 If a theme sets neither entry, the inactive status line keeps the bundled dark
 colors, as the active one does.
 
+#### Coming from Neovim: Tree-sitter captures and LSP semantic tokens
+
+moe has no Tree-sitter. With the `builtin` backend each language's tokenizer
+puts a token in a syntax key, most of them in the table below, and an LSP server's semantic
+tokens are drawn over them with the keys in the next table. moe does not read
+Neovim color schemes; these tables are for writing a moe theme from one.
+
+The Tree-sitter table maps by meaning, so it is approximate: a moe tokenizer
+tells fewer kinds apart than a Tree-sitter query, and not every language's
+tokenizer uses every key. A capture with no row here may still be drawn with
+some key, depending on how the language's tokenizer sorts it. Every key marked
+(LSP) is set only by semantic tokens, never by a tokenizer. Some keys, such as
+`table`, `date`, `logError` and the other `log` keys, `markdownFrontmatter` and
+`whitespace`, have no Tree-sitter counterpart and are not in the table.
+
+Each tokenizer sorts tokens in its own way, so a key can hold more than its row
+says. For example:
+
+- Rust's `#[...]` attributes and JS/TS decorators are `preprocessor`.
+- Of the tokenizers, only Java's uses `builtinType` (rust-analyzer's
+  `builtinType` token uses it too). C and C++ put `int` or `char` in
+  `keyword`, and Rust, Go and Nim put builtin types such as `i32` or `string`
+  in `builtin`, with builtin functions.
+- Go and Lua's `nil`, Java's `null`, and JS/TS's `null` and `undefined` are
+  `boolean`. JSON's `true`, `false` and `null` are `keyword`.
+- The Diff tokenizer goes by the first character of a line, so the `---` and
+  `+++` file headers are `diffViewerDeletedLine` and `diffViewerAddedLine`.
+- `pragma` is Nim's pragma names and the `[...]` parts of log lines.
+- Python's `None` is `keyword`.
+- The tokenizers' escape sequences, Lua's `::label::` and gitignore patterns
+  are drawn in `foreground`, so `escapeSequence`, `label` and `regexp` are
+  used only by semantic tokens.
+
+| Tree-sitter capture | moe key |
+|:---|:---|
+| `@variable` | identifier, variable (LSP) |
+| `@variable.builtin` | specialVar, selfKeyword (LSP) |
+| `@variable.parameter` | parameter (LSP) |
+| `@variable.member`, `@property` | property |
+| `@constant` | enumMember (LSP), constParameter (LSP) |
+| `@module` | namespace (LSP) |
+| `@label` | label (LSP) |
+| `@string` | stringLit, string (LSP) |
+| `@string.regexp` | regexp (LSP) |
+| `@string.escape` | escapeSequence (LSP) |
+| `@character` | charLit |
+| `@boolean` | boolean |
+| `@number` | decNumber, binNumber, hexNumber, octNumber |
+| `@number.float` | floatNumber |
+| `@type` | typeName, className (LSP), enumName (LSP), interfaceName (LSP), event (LSP) |
+| `@type.builtin` | builtinType |
+| `@type.definition` | typeAlias (LSP), typeParameter (LSP) |
+| `@attribute` | attribute (LSP), pragma, decorator (LSP) |
+| `@attribute.builtin` | builtinAttribute (LSP) |
+| `@function`, `@function.call` | functionName, function (LSP) |
+| `@function.builtin` | builtin |
+| `@function.method` | method (LSP) |
+| `@function.macro` | macro (LSP) |
+| `@keyword` and its sub-captures | keyword |
+| `@keyword.directive` | preprocessor |
+| `@operator` | operator, arithmetic (LSP), bitwise (LSP), comparison (LSP), logical (LSP) |
+| `@punctuation.delimiter` | comma (LSP), semicolon (LSP), colon (LSP), dot (LSP), punctuation (LSP) |
+| `@punctuation.bracket` | parenthesis (LSP), bracket (LSP), brace (LSP), angle (LSP), attributeBracket (LSP) |
+| `@punctuation.special` | macroBang (LSP) |
+| `@comment` | comment, longComment (block comments) |
+| `@comment.documentation` | docComment, docLongComment |
+| `@comment.todo`, `@comment.note` and so on | reservedWord (the words in `Highlight.reservedWord`; with the `builtin` backend only in line comments, not in block or doc comments, and also in Diff's deleted lines) |
+| `@markup.heading` | markdownHeading |
+| `@markup.raw` | markdownCode, markdownCodeBlock (the background of a code block, and the text of indented code blocks, of `$$` math, and of fenced blocks that name no known language) |
+| `@markup.link.url` | markdownLinkUrl |
+| `@markup.list` | markdownListMarker |
+| `@diff.plus`, `@diff.minus` | diffViewerAddedLine, diffViewerDeletedLine |
+| `@tag` | keyword (HTML tag names) |
+| `@tag.attribute` | identifier |
+| `@diff.delta` | diffViewerHeader (`@@` lines), diffViewerMeta (`diff`, `index` and other meta lines) |
+
+With `Highlight.backend = "matter"`, a language whose grammar is loaded from
+`Highlight.matterGrammarFiles` puts each TextMate scope in one of `comment`,
+`stringLit`, `decNumber`, `boolean`, `keyword`, `operator`, `preprocessor`,
+`functionName`, `typeName`, `builtin`, `identifier` and `property`.
+`reservedWord` still marks the words in comments, `markdownCodeBlock` still
+gives the background of Markdown code blocks, and semantic tokens still draw
+the (LSP) keys over the scopes. Languages with no grammar loaded, and Diff and
+Log, keep the `builtin` tokenizers and their keys.
+
+Neovim's `@lsp.type.<type>` groups map exactly. A token type with no row here
+or in the rust-analyzer list below is not drawn, so the tokenizer's color stays.
+If it also has `deprecated`, `abstract`, `declaration` or `definition`, it is
+drawn in `foreground` with that style.
+
+| `@lsp.type.*` | moe key |
+|:---|:---|
+| namespace | namespace |
+| type, struct | typeName |
+| class | className |
+| enum | enumName |
+| interface | interfaceName |
+| typeParameter | typeParameter |
+| parameter | parameter |
+| variable | variable (constParameter with `readonly` or `static`) |
+| property | property |
+| enumMember | enumMember |
+| event | event |
+| function | function |
+| method | method |
+| macro | macro |
+| keyword, modifier | keyword |
+| comment | comment |
+| string | string |
+| number | decNumber |
+| regexp | regexp |
+| operator | operator |
+| decorator | decorator |
+
+These rust-analyzer token types each have a key of the same name: `lifetime`,
+`attribute`, `derive`, `union`, `typeAlias`, `builtinType`, `selfKeyword`,
+`selfTypeKeyword`, `formatSpecifier`, `escapeSequence`,
+`invalidEscapeSequence`, `label`, `generic`, `constParameter`,
+`unresolvedReference`, `punctuation`, `angle`, `arithmetic`, `bitwise`,
+`brace`, `bracket`, `colon`, `comma`, `comparison`, `dot`, `logical`,
+`macroBang`, `parenthesis`, `semicolon`, `attributeBracket`,
+`builtinAttribute`, `deriveHelper` and `toolModule`. Its `boolean`,
+`character`, `const`, `static` and `procMacro` types have no key, so they are
+not drawn: the `boolean` key is used only by tokenizers.
+
+Of the `@lsp.mod.*` modifiers, `readonly` and `static` turn a `variable` into
+`constParameter`. `deprecated` draws the token struck through, `abstract` in
+italic, and `declaration` and `definition` in bold. The others change nothing.
+
 <!-- AUTO-GEN:start Colors -->
 | Name | Description |
 |:---|:---|
