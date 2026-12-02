@@ -733,6 +733,48 @@ suite "config_handler: Edit Mode":
       check configState.editCursor == 3
 
 suite "config_handler: Enum Popup":
+  test "modified letters in the enum popup fall through, Ctrl-j moves down":
+    let configState = createTestConfigState()
+    let editorState = createTestEditorState()
+
+    var enumIndex = -1
+    for i, item in configState.items:
+      if item.kind == cvkEnum:
+        enumIndex = i
+        break
+    require enumIndex >= 0
+
+    configState.selectedIndex = enumIndex
+    configState.openEnumPopup()
+    configState.enumPopupIndex = 0
+    for m in [kmCtrl, kmAlt]:
+      # Ctrl-h is <BS>, which the popup takes as it takes other special keys.
+      let keys =
+        if m == kmCtrl:
+          @["l", " ", "k", "q"]
+        else:
+          @["l", "h", " ", "k", "q"]
+      for ch in keys:
+        let r = handleConfigModeKey(
+          configState,
+          editorState,
+          24,
+          KeyCombo(isSpecial: false, char: ch, modifiers: {m}),
+        )
+        check r.kind == cmrUnhandled
+        check configState.isEnumPopupOpen()
+        check configState.enumPopupIndex == 0
+
+    let r = handleConfigModeKey(
+      configState,
+      editorState,
+      24,
+      KeyCombo(isSpecial: false, char: "j", modifiers: {kmCtrl}),
+    )
+    check r.kind == cmrHandled
+    check configState.isEnumPopupOpen()
+    check configState.enumPopupIndex == 1
+
   test "Close enum popup with Escape":
     let configState = createTestConfigState()
     let editorState = createTestEditorState()
@@ -1039,6 +1081,56 @@ suite "config_handler: Waiting for G State":
     # waitingForG should be cleared and j should be handled normally
     check configState.waitingForG == false
     check result.kind == cmrHandled
+
+  test "g followed by a modified g is not gg":
+    let configState = createTestConfigState()
+    let editorState = createTestEditorState()
+    for m in [kmCtrl, kmAlt]:
+      configState.moveToLast()
+      let last = configState.selectedIndex
+      discard handleConfigModeKey(
+        configState, editorState, 24, KeyCombo(isSpecial: false, char: "g")
+      )
+      check configState.waitingForG
+      let r = handleConfigModeKey(
+        configState,
+        editorState,
+        24,
+        KeyCombo(isSpecial: false, char: "g", modifiers: {m}),
+      )
+      check r.kind == cmrUnhandled
+      check not configState.waitingForG
+      check configState.selectedIndex == last
+
+  test "modified letters fall through instead of acting as the plain key":
+    let configState = createTestConfigState()
+    let editorState = createTestEditorState()
+    for m in [kmCtrl, kmAlt]:
+      configState.moveToLast()
+      let last = configState.selectedIndex
+      for ch in (if m == kmAlt: @["g", "G", "j", "k"] else: @["g", "G", "k"]):
+        let r = handleConfigModeKey(
+          configState,
+          editorState,
+          24,
+          KeyCombo(isSpecial: false, char: ch, modifiers: {m}),
+        )
+        check r.kind == cmrUnhandled
+      check not configState.waitingForG
+      check configState.selectedIndex == last
+
+  test "Ctrl-j moves down as j does":
+    let configState = createTestConfigState()
+    let editorState = createTestEditorState()
+    let start = configState.selectedIndex
+    let r = handleConfigModeKey(
+      configState,
+      editorState,
+      24,
+      KeyCombo(isSpecial: false, char: "j", modifiers: {kmCtrl}),
+    )
+    check r.kind == cmrHandled
+    check configState.selectedIndex > start
 
 suite "config_handler: Unhandled Keys":
   test "Unhandled special key returns cmrUnhandled":

@@ -74,7 +74,8 @@ proc handleCallHierarchyModeKey*(
     discard # fall through to call-hierarchy-specific keys
 
   # Call-hierarchy-specific keys: request incoming/outgoing calls for the item.
-  if not keyCombo.isSpecial:
+  # A modified i/o falls through to the router.
+  if keyCombo.isPlainKey:
     case keyCombo.char
     of "i":
       let item = chState.getSelectedItem()

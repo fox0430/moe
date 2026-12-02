@@ -466,3 +466,49 @@ suite "FileTree handler":
     check r2.kind == ftrHandled
     check state.waitingForG == false
     check state.selectedIndex == startIdx + 1
+
+  test "g followed by a modified g is not gg":
+    let tmpDir = createTestTree()
+    defer:
+      removeDir(tmpDir)
+
+    let state = newFileTreeState(tmpDir)
+    for m in [kmCtrl, kmAlt]:
+      state.selectedIndex = 1
+      discard state.handleFileTreeModeKey(20, makeKeyCombo("g"))
+      check state.waitingForG
+      let r = state.handleFileTreeModeKey(
+        20, KeyCombo(isSpecial: false, char: "g", modifiers: {m})
+      )
+      check r.kind == ftrUnhandled
+      check not state.waitingForG
+      check state.selectedIndex == 1
+
+  test "modified letters fall through instead of acting as the plain key":
+    let tmpDir = createTestTree()
+    defer:
+      removeDir(tmpDir)
+
+    let state = newFileTreeState(tmpDir)
+    for m in [kmCtrl, kmAlt]:
+      state.selectedIndex = 1
+      for ch in (if m == kmAlt: @["g", "G", "j", "k"] else: @["g", "G", "k"]):
+        let r = state.handleFileTreeModeKey(
+          20, KeyCombo(isSpecial: false, char: ch, modifiers: {m})
+        )
+        check r.kind == ftrUnhandled
+      check not state.waitingForG
+      check state.selectedIndex == 1
+
+  test "Ctrl-j moves down as j does":
+    let tmpDir = createTestTree()
+    defer:
+      removeDir(tmpDir)
+
+    let state = newFileTreeState(tmpDir)
+    let startIdx = state.selectedIndex
+    let r = state.handleFileTreeModeKey(
+      20, KeyCombo(isSpecial: false, char: "j", modifiers: {kmCtrl})
+    )
+    check r.kind == ftrHandled
+    check state.selectedIndex == startIdx + 1

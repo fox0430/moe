@@ -59,6 +59,9 @@ proc handleRecentFileModeKey*(
 ): RecentFileModeResult =
   ## Handle a key press in Recent File mode
 
+  # Ctrl-h is <BS>, which this mode takes below.
+  let keyCombo = keyCombo.withVimCtrlAlias
+
   # Shared list navigation (gg/G/j/k/Up/Down/Ctrl-d/Ctrl-u).
   case state.handleListNavKey(viewportHeight, keyCombo)
   of lvaConsumed:
@@ -93,6 +96,9 @@ proc handleRecentFileModeKey*(
       return RecentFileModeResult(kind: rfmrHandled, modeTransition: none(EditorMode))
     else:
       return RecentFileModeResult(kind: rfmrUnhandled, modeTransition: none(EditorMode))
+
+  if not keyCombo.isPlainKey:
+    return RecentFileModeResult(kind: rfmrUnhandled, modeTransition: none(EditorMode))
 
   case keyCombo.char
   of "h", "l":

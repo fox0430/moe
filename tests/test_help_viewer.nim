@@ -554,40 +554,40 @@ suite "HelpViewer - Mode sections (snapshot)":
     )
     check state.texts.contains("Esc                  - Go to Normal mode")
 
-  test "# Backup mode section is aligned to width 5":
+  test "# Backup mode section is aligned to width 6":
     let state = newHelpViewerState()
     check state.texts.contains("# Backup mode")
-    check state.texts.contains("j     - Go down")
-    check state.texts.contains("Enter - Open diff")
-    check state.texts.contains("R     - Restore backup file")
+    check state.texts.contains("j      - Go down")
+    check state.texts.contains("Enter  - Open diff")
+    check state.texts.contains("R      - Restore backup file")
 
-  test "# Diff mode section is aligned to width 2":
+  test "# Diff mode section is aligned to width 6":
     let state = newHelpViewerState()
     check state.texts.contains("# Diff mode")
-    check state.texts.contains("j  - Go down")
-    check state.texts.contains("gg - Go to the first line")
-    check state.texts.contains("G  - Go to the last line")
+    check state.texts.contains("j      - Go down")
+    check state.texts.contains("gg     - Go to the first line")
+    check state.texts.contains("G      - Go to the last line")
 
-  test "# References mode section is aligned to width 5":
+  test "# References mode section is aligned to width 6":
     let state = newHelpViewerState()
     check state.texts.contains("# References mode")
-    check state.texts.contains("Enter - Jump to the destination")
-    check state.texts.contains("Esc   - Quit References mode")
+    check state.texts.contains("Enter  - Jump to the destination")
+    check state.texts.contains("Esc    - Quit References mode")
 
-  test "# Call hierarchy viewer mode section is aligned to width 5":
+  test "# Call hierarchy viewer mode section is aligned to width 6":
     let state = newHelpViewerState()
     check state.texts.contains("# Call hierarchy viewer mode")
-    check state.texts.contains("Enter - Jump to the destination")
-    check state.texts.contains("i     - Incoming call")
-    check state.texts.contains("o     - Outgoing call")
+    check state.texts.contains("Enter  - Jump to the destination")
+    check state.texts.contains("i      - Incoming call")
+    check state.texts.contains("o      - Outgoing call")
 
-  test "# Filer mode section is aligned to width 3":
+  test "# Filer mode section is aligned to width 6":
     let state = newHelpViewerState()
     check state.texts.contains("# Filer mode")
-    check state.texts.contains("j   - Go down")
-    check state.texts.contains("D   - Delete file")
-    check state.texts.contains("v   - Split window and open file or directory")
-    check state.texts.contains("Esc - Clear search highlight (press twice)")
+    check state.texts.contains("j      - Go down")
+    check state.texts.contains("D      - Delete file")
+    check state.texts.contains("v      - Split window and open file or directory")
+    check state.texts.contains("Esc    - Clear search highlight (press twice)")
 
   test "# Register section uses the kbd-group syntax + description form":
     # The widest entry is `" any cl or " any s` (19 chars), which sets the

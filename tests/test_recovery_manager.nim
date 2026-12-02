@@ -2370,3 +2370,16 @@ suite "recovery manager - setting a copy aside":
         e.toggle()
         check e.state.statusMessage.contains("Failed to mark")
         check not e.activeWindow.modeState.recoveryManager.items[0].reviewed
+
+suite "recovery manager - keys":
+  test "modified R, x, D and r fall through instead of acting":
+    let state = newRecoveryManagerState()
+    let refresh =
+      handleRecoveryManagerModeKey(state, 24, KeyCombo(isSpecial: false, char: "r"))
+    check refresh.kind == rcmrRefresh
+    for m in [{kmAlt}, {kmCtrl, kmAlt}]:
+      for ch in ["R", "x", "D", "r"]:
+        let r = handleRecoveryManagerModeKey(
+          state, 24, KeyCombo(isSpecial: false, char: ch, modifiers: m)
+        )
+        check r.kind == rcmrUnhandled

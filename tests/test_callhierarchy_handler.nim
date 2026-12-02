@@ -252,6 +252,16 @@ suite "callhierarchy_handler: handleCallHierarchyModeKey - o":
     check result.kind == chvrRequestOutgoing
     check result.targetItem.name == "baz"
 
+  test "modified i and o fall through instead of requesting calls":
+    let state = makeTestState()
+    state.selectedIndex = 2
+    for m in [{kmCtrl}, {kmAlt}]:
+      for ch in ["i", "o"]:
+        let result = handleCallHierarchyModeKey(
+          state, 10, KeyCombo(isSpecial: false, char: ch, modifiers: m)
+        )
+        check result.kind == chvrUnhandled
+
   test "o key with empty state returns chvrError":
     let state = makeEmptyTestState()
     let keyCombo = toKeyCombo('o')
@@ -403,16 +413,16 @@ suite "callhierarchy_handler: handleCallHierarchyModeKey - modifier keys":
     check result.kind == chvrUnhandled
     check state.selectedIndex == 0
 
-  test "Shift+G falls through so caller-level bindings can act on it":
+  test "Shift+G is G, as in Vim":
     # A terminal-typed uppercase G has empty modifiers (shift is baked into the
-    # char); an explicit kmShift is unusual, so let it fall through.
+    # char); an explicit kmShift is still the same key.
     let state = makeTestState()
     let keyCombo = toKeyCombo('G', shift = true)
 
     let result = handleCallHierarchyModeKey(state, 10, keyCombo)
 
-    check result.kind == chvrUnhandled
-    check state.selectedIndex == 0
+    check result.kind == chvrHandled
+    check state.selectedIndex == state.items.high
 
 suite "CallHierarchyViewerState - multiple states independence":
   test "Multiple states have independent waitingForG":

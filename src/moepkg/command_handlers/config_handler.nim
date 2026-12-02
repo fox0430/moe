@@ -114,6 +114,11 @@ proc handleEnumPopupKey(
     else:
       return ConfigModeResult(kind: cmrHandled)
   else:
+    # Modified letters fall through so caller-level bindings (e.g.
+    # `C-q = quit-force`) still work.
+    if not keyCombo.isPlainKey:
+      return ConfigModeResult(kind: cmrUnhandled)
+
     case keyCombo.char
     of "j":
       configState.enumPopupMoveDown()
@@ -149,6 +154,8 @@ proc handleConfigModeKey*(
   if configState.isEditing():
     return handleEditModeKey(configState, editorState, keyCombo)
 
+  let keyCombo = keyCombo.withVimCtrlAlias
+
   # If enum popup is open, handle separately
   if configState.isEnumPopupOpen():
     return handleEnumPopupKey(configState, editorState, keyCombo)
@@ -156,7 +163,7 @@ proc handleConfigModeKey*(
   # Handle 'gg' command (two g presses)
   if configState.waitingForG:
     configState.waitingForG = false
-    if not keyCombo.isSpecial and keyCombo.char == "g":
+    if keyCombo.isPlainChar("g"):
       configState.moveToFirst()
       return ConfigModeResult(kind: cmrHandled)
     # If not 'g', fall through to normal handling
@@ -236,18 +243,23 @@ proc handleConfigModeKey*(
   else:
     # Character keys
     # Check for Ctrl+d (half page down)
-    if kmCtrl in keyCombo.modifiers and keyCombo.char == "d":
+    if keyCombo.isCtrl('d'):
       let halfPage = max(1, viewportHeight div 2)
       for i in 0 ..< halfPage:
         configState.moveDown()
       return ConfigModeResult(kind: cmrHandled)
 
     # Check for Ctrl+u (half page up)
-    if kmCtrl in keyCombo.modifiers and keyCombo.char == "u":
+    if keyCombo.isCtrl('u'):
       let halfPage = max(1, viewportHeight div 2)
       for i in 0 ..< halfPage:
         configState.moveUp()
       return ConfigModeResult(kind: cmrHandled)
+
+    # Any other modifier combination falls through so caller-level bindings
+    # (e.g. `C-q = quit-force`) still reach the router.
+    if not keyCombo.isPlainKey:
+      return ConfigModeResult(kind: cmrUnhandled)
 
     case keyCombo.char
     of ":":

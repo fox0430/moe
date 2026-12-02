@@ -78,7 +78,8 @@ proc handleHelpViewerModeKey*(
     # bindings still reach the router.
     discard
 
-  if keyCombo.isSpecial:
+  # Modified letters fall through so caller-level bindings reach the router.
+  if not keyCombo.isPlainKey:
     return HelpViewerResult(kind: hvrUnhandled)
 
   case keyCombo.char

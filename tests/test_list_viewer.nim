@@ -33,6 +33,9 @@ proc charKey(ch: string): KeyCombo =
 proc ctrlKey(ch: string): KeyCombo =
   KeyCombo(isSpecial: false, char: ch, modifiers: {kmCtrl})
 
+proc altKey(ch: string): KeyCombo =
+  KeyCombo(isSpecial: false, char: ch, modifiers: {kmAlt})
+
 proc specialKey(key: SpecialKey): KeyCombo =
   KeyCombo(isSpecial: true, special: key, modifiers: {})
 
@@ -135,6 +138,21 @@ suite "ListViewer shared key handling":
     check not v.waitingForG
     check v.selectedIndex == 1
 
+  test "g followed by a modified g is not a second g":
+    let v = newView(5)
+    v.selectedIndex = 3
+    discard v.handleListNavKey(10, charKey("g"))
+    check v.waitingForG
+    check v.handleListNavKey(10, ctrlKey("g")) == lvaUnhandled
+    check not v.waitingForG
+    check v.selectedIndex == 3
+
+    discard v.handleListNavKey(10, charKey("g"))
+    check v.waitingForG
+    check v.handleListNavKey(10, altKey("g")) == lvaUnhandled
+    check not v.waitingForG
+    check v.selectedIndex == 3
+
   test "Ctrl-d / Ctrl-u half page":
     let v = newView(40)
     check v.handleListNavKey(10, ctrlKey("d")) == lvaConsumed
@@ -176,8 +194,33 @@ suite "ListViewer shared key handling":
     # C-q (and other modified letter combos) must not be swallowed here so
     # user bindings like `C-q = quit-force` still reach the router.
     check v.handleListNavKey(10, ctrlKey("q")) == lvaUnhandled
-    check v.handleListNavKey(10, ctrlKey("j")) == lvaUnhandled
+    check v.handleListNavKey(10, altKey("j")) == lvaUnhandled
     check v.selectedIndex == 0
+
+  test "Ctrl-Alt-d / Ctrl-Alt-u are not Ctrl-d / Ctrl-u":
+    let v = newView(40)
+    let ctrlAlt = proc(ch: string): KeyCombo =
+      KeyCombo(isSpecial: false, char: ch, modifiers: {kmCtrl, kmAlt})
+    check v.handleListNavKey(10, ctrlAlt("d")) == lvaUnhandled
+    check v.handleListNavKey(10, ctrlAlt("u")) == lvaUnhandled
+    check v.selectedIndex == 0
+
+  test "Ctrl-j and Ctrl-n move down, Ctrl-p up, as in Vim":
+    let v = newView(5)
+    check v.handleListNavKey(10, ctrlKey("j")) == lvaConsumed
+    check v.selectedIndex == 1
+    check v.handleListNavKey(10, ctrlKey("n")) == lvaConsumed
+    check v.selectedIndex == 2
+    check v.handleListNavKey(10, ctrlKey("p")) == lvaConsumed
+    check v.selectedIndex == 1
+
+  test "g then Ctrl-j cancels gg and moves down":
+    let v = newView(5)
+    v.selectedIndex = 2
+    discard v.handleListNavKey(10, charKey("g"))
+    check v.handleListNavKey(10, ctrlKey("j")) == lvaConsumed
+    check not v.waitingForG
+    check v.selectedIndex == 3
 
 suite "ListViewer rendering":
   test "toListTextBuffer renders header + formatted items, read-only":

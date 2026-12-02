@@ -231,6 +231,16 @@ suite "buffer_manager_handler: Buffer Deletion":
     check result.kind == bmrDeleteBuffer
     check result.deleteBufferNumber == BufferId(5)
 
+  test "modified o and D fall through instead of acting":
+    let bmState = createTestBufferManagerState()
+    bmState.selectedIndex = 1
+    for m in [{kmAlt}, {kmCtrl, kmAlt}]:
+      for ch in ["o", "D"]:
+        let result = handleBufferManagerModeKey(
+          bmState, 24, KeyCombo(isSpecial: false, char: ch, modifiers: m)
+        )
+        check result.kind == bmrUnhandled
+
   test "Delete buffer with D on empty entries returns handled":
     let bmState = newBufferManagerState()
     # Empty state
@@ -274,13 +284,15 @@ suite "buffer_manager_handler: Window Navigation (Unhandled)":
 
     check result.kind == bmrUnhandled
 
-  test "Ctrl+j returns unhandled":
+  test "Ctrl+j moves down as j does":
     let bmState = createTestBufferManagerState()
+    bmState.selectedIndex = 0
 
     let keyCombo = KeyCombo(isSpecial: false, char: "j", modifiers: {kmCtrl})
     let result = handleBufferManagerModeKey(bmState, 24, keyCombo)
 
-    check result.kind == bmrUnhandled
+    check result.kind == bmrHandled
+    check bmState.selectedIndex == 1
 
 suite "buffer_manager_handler: Waiting for G State":
   test "First g sets waitingForG true":

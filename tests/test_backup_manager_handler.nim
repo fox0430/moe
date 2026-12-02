@@ -253,6 +253,15 @@ suite "backup_manager_handler: handleBackupManagerModeKey - Backup actions":
     check result.kind == bkmrDelete
     check result.deleteIndex == 3
 
+  test "modified R, D and r fall through instead of acting":
+    let bkState = newTestBackupManagerState(5)
+    bkState.selectedIndex = 3
+    for m in [{kmAlt}, {kmCtrl, kmAlt}]:
+      for ch in ["R", "D", "r"]:
+        let result =
+          handleBackupManagerModeKey(bkState, TestViewportHeight, charKey(ch, m))
+        check result.kind == bkmrUnhandled
+
   test "D returns handled when no entries":
     let bkState = newBackupManagerState()
     check bkState.items.len == 0
@@ -288,7 +297,7 @@ suite "backup_manager_handler: handleBackupManagerModeKey - Backup actions":
     check result.kind == bkmrHandled
 
 suite "backup_manager_handler: handleBackupManagerModeKey - Window switching":
-  test "Ctrl+k returns unhandled for window switching":
+  test "Ctrl+k falls through":
     let bkState = newTestBackupManagerState(5)
 
     let result =
@@ -296,13 +305,14 @@ suite "backup_manager_handler: handleBackupManagerModeKey - Window switching":
 
     check result.kind == bkmrUnhandled
 
-  test "Ctrl+j returns unhandled for window switching":
+  test "Ctrl+j moves down as j does":
     let bkState = newTestBackupManagerState(5)
 
     let result =
       handleBackupManagerModeKey(bkState, TestViewportHeight, charKey("j", {kmCtrl}))
 
-    check result.kind == bkmrUnhandled
+    check result.kind == bkmrHandled
+    check bkState.selectedIndex == 1
 
 suite "backup_manager_handler: handleBackupManagerModeKey - Unhandled keys":
   test "Unbound key returns unhandled":
@@ -695,7 +705,7 @@ suite "backup_manager_handler: waitingForG with modifier keys":
     check bkState.waitingForG == true
     check bkState.selectedIndex == 4
 
-  test "g followed by Ctrl+j cancels g and passes the key through":
+  test "g followed by Ctrl+j cancels g and moves down":
     let bkState = newTestBackupManagerState(10)
     bkState.selectedIndex = 4
 
@@ -704,6 +714,6 @@ suite "backup_manager_handler: waitingForG with modifier keys":
 
     let result =
       handleBackupManagerModeKey(bkState, TestViewportHeight, charKey("j", {kmCtrl}))
-    check result.kind == bkmrUnhandled
+    check result.kind == bkmrHandled
     check bkState.waitingForG == false
-    check bkState.selectedIndex == 4
+    check bkState.selectedIndex == 5

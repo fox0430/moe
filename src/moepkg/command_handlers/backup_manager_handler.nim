@@ -70,14 +70,6 @@ proc handleBackupManagerModeKey*(
   ##
   ## Returns a BackupManagerResult indicating what action should be taken
 
-  # Ctrl-k / Ctrl-j switch windows; the editor handles them. Cancel any pending
-  # 'gg' first, since this early return bypasses handleListNavKey (the only place
-  # that would otherwise clear waitingForG).
-  if not keyCombo.isSpecial and kmCtrl in keyCombo.modifiers and
-      (keyCombo.char == "k" or keyCombo.char == "j"):
-    bkState.waitingForG = false
-    return BackupManagerResult(kind: bkmrUnhandled)
-
   case bkState.handleListNavKey(viewportHeight, keyCombo)
   of lvaConsumed:
     return BackupManagerResult(kind: bkmrHandled)
@@ -95,7 +87,9 @@ proc handleBackupManagerModeKey*(
   of lvaUnhandled:
     discard # fall through to backup-manager-specific keys
 
-  if not keyCombo.isSpecial:
+  # A modified letter is not the plain key: it falls through so caller-level
+  # bindings (e.g. `M-D`) still reach the router.
+  if keyCombo.isPlainKey:
     case keyCombo.char
     of "R":
       # Restore the selected backup
