@@ -225,6 +225,7 @@ const ActionCommands: seq[tuple[name, desc, commandId: string]] = @[
   ("visual-uppercase", "Convert visual selection to uppercase", "visual.uppercase"),
   ("visual-toggle-case", "Toggle case of visual selection", "visual.togglecase"),
   ("visual-joinlines", "Join lines in visual selection", "visual.joinlines"),
+  ("visual-filter", "Filter selected lines through a command", "visual.filter"),
   (
     "visual-swap-selection", "Swap cursor to other end of selection",
     "visual.swap.selection",

@@ -36,7 +36,7 @@ import
 import
   backup_ops, config_ops, debug_ops, editor_ops, file_ops, handler_result,
   handler_manager, list_ops, lsp_ops, misc_ops, option_ops, picker_ops, recovery_ops,
-  theme_preview, viewer_ops, window_ops
+  theme_preview, viewer_ops, visual_commands, window_ops
 
 type
   ReplayOutcome* = enum
@@ -450,7 +450,7 @@ proc processResultEpilogue(
   if overlayTransition.isSome:
     case overlayTransition.get
     of okCommand:
-      e.state.enterCommandOverlay()
+      openCommandLine(e.activeBuffer, e.state)
     of okSearch:
       # Most handlers open the search themselves, with its count.
       if not e.state.isSearchOverlay:

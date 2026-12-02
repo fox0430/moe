@@ -576,6 +576,12 @@ const VisualModeCommands*: HelpGroup = HelpGroup(
       syntax: "g Ctrl-x",
       description: "Decrease the numbers on the selected lines by count, 2*count, ...",
     ),
+    HelpEntry(
+      syntax: "!", description: "Filter the selected lines through a shell command"
+    ),
+    HelpEntry(
+      syntax: ":", description: "Start a command on the selected lines (`:'<,'>`)"
+    ),
     HelpEntry(syntax: "I", description: "Insert character, multiple lines"),
     HelpEntry(syntax: "zf", description: "Fold selected lines"),
     HelpEntry(

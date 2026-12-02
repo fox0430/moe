@@ -131,6 +131,47 @@ proc forVisop*(sel: VisualSelection, inBlock: VisopBlock): VisualSelection =
   of vskLine:
     discard
 
+proc selectionTop(
+    buffer: TextBuffer, sel: VisualSelection, tabStop: int
+): BufferPosition =
+  ## Where Vim puts the cursor for an operator over `sel`: a block's top left, a
+  ## line's first column unless the cursor came up to it from a later line. On
+  ## the line's last character at most, as in Normal mode.
+  result =
+    case sel.kind
+    of vskBlock:
+      buffer.blockArea(sel, tabStop, measureWidest = false).topLeft
+    of vskLine:
+      if sel.current.line < sel.start.line:
+        sel.current
+      else:
+        BufferPosition(line: sel.start.line, column: 0)
+    of vskChar:
+      sel.getSelectionRange()[0]
+  clampCursorToLastChar(result, buffer.getLine(result.line).charLen)
+
+proc openCommandLine*(buffer: TextBuffer, state: EditorState, after = "") =
+  ## Open the command line. From Visual mode it starts as the range of the
+  ## selected lines, as Vim's op_colon, with `after` behind it.
+  let sel = state.operandSelection
+  if not sel.active:
+    state.enterCommandOverlay()
+    return
+  let top = buffer.selectionTop(sel, state.tabStop)
+  # Leaving Visual saves the area `'<` and `'>` name, so the cursor moves after.
+  state.leaveVisual()
+  state.cursor = top
+  state.enterCommandOverlay("'<,'>" & after)
+
+proc visualFilter*(buffer: TextBuffer, state: EditorState) =
+  ## Open the command line to filter the selected lines. A read-only buffer
+  ## refuses when the line runs, as in Vim. Bound outside Visual, it says so.
+  if state.mode.isVisualAllMode:
+    state.statusMessage = ""
+    openCommandLine(buffer, state, "!")
+  else:
+    state.statusMessage = "visual-filter needs a Visual selection"
+
 proc visualYank*(
     buffer: TextBuffer, state: EditorState, register = none(char), lines = false
 ) =
@@ -142,26 +183,7 @@ proc visualYank*(
     if lines:
       sel = sel.forVisop(vbKeep)
     state.registers.storeYanked(register, buffer.selectedRegister(sel, state.tabStop))
-    # Vim puts the cursor on the start of what it took: a block's top left, a
-    # line's first column unless the cursor came up to it from a later line.
-    state.cursor =
-      case sel.kind
-      of vskBlock:
-        buffer.blockArea(sel, state.tabStop, measureWidest = false).topLeft
-      of vskLine:
-        if sel.current.line < sel.start.line:
-          sel.current
-        else:
-          BufferPosition(line: sel.start.line, column: 0)
-      of vskChar:
-        sel.getSelectionRange()[0]
-    # Clamp column to valid range for Normal mode (last char, not past end)
-    let lineLen = buffer.getLine(state.cursor.line).charLen
-    if lineLen > 0:
-      state.cursor.column = min(state.cursor.column, lineLen - 1)
-    else:
-      state.cursor.column = 0
-
+    state.cursor = buffer.selectionTop(sel, state.tabStop)
     state.statusMessage = ""
     state.leaveVisual()
 

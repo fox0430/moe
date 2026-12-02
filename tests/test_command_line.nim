@@ -337,6 +337,21 @@ suite "CommandLine - parseCommandLine":
       check cmd.action == claSubstitute
       check cmd.argText == "/foo/bar/"
 
+  test "The long form after a range with marks":
+    for (input, first) in [
+      ("'<,'>substitute/a/b/", exMark("<")),
+      ("'ssu/a/b/", exMark("s")),
+      (":'s,$su/a/b/", exMark("s")),
+    ]:
+      let cmd = parser.parseCommandLine(input)
+      check cmd.action == claSubstitute
+      check cmd.argText == "/a/b/"
+      check cmd.range.first == first
+
+  test "A mark's letter is not the command's":
+    check parser.parseCommandLine("'ssu/a/b/").action == claSubstitute
+    check parser.parseCommandLine("'su/a/b/").action != claSubstitute
+
   test "A command name that is not a `substitute` prefix is untouched":
     let cmd = parser.parseCommandLine(":set/foo")
     check cmd.action != claSubstitute
@@ -571,6 +586,7 @@ suite "CommandLine - execute":
 
   test "Two addresses move to the last of them, as in vim":
     check parser.parseAndExecute(":1,5").gotoAddress == exLine(5)
+    check parser.parseAndExecute(":'c,5").gotoFirst == exMark("c")
 
   test "Execute :set number":
     let result = parser.parseAndExecute(":set number")
@@ -829,6 +845,24 @@ suite "CommandLine - execute":
   test "Execute empty shell command returns error":
     let result = parser.parseAndExecute(":!")
     check result.kind == claUnknown
+
+  test "A command of `!` is E34, as no previous command is kept":
+    for input in [
+      ":!!", ":!!ls", ":'<,'>!!", ":%!!sort", ":!echo hi!", ":'<,'>!sed 's/x/!/'"
+    ]:
+      let result = parser.parseAndExecute(input)
+      check result.kind == claUnknown
+      check result.errorMessage == "E34: No previous command"
+
+  test "A `\\!` reaches the shell as `!`":
+    let shell = parser.parseAndExecute(":!echo hi\\!")
+    check shell.kind == claShellCommand
+    check shell.shellCommand == "echo hi!"
+    let filter = parser.parseAndExecute(":%!sed 's/x/\\!/'")
+    check filter.kind == claFilter
+    check filter.filterCommand == "sed 's/x/!/'"
+    # Only before `!`: another backslash stays.
+    check parser.parseAndExecute(":!printf 'a\\n'").shellCommand == "printf 'a\\n'"
 
 suite "CommandLine - isQuitCommand and isSaveCommand":
   test "isQuitCommand returns true for quit commands":

@@ -21,9 +21,9 @@
 ##
 ## Parsing stops at the first character that cannot be part of a range, so the
 ## caller recognises its own name from `rest` onwards. Addresses are left
-## unresolved: `.` needs the cursor and `$` needs the buffer.
+## unresolved: `.` needs the cursor, `$` and marks need the buffer.
 
-import std/[parseutils, strutils]
+import std/[parseutils, strutils, unicode]
 
 import pkg/results
 
@@ -35,12 +35,15 @@ type
     eabCurrent ## `.`, or an address that is only an offset.
     eabLine ## A typed line number.
     eabLast ## `$`.
+    eabMark ## `'<`, or `'` and any character: resolving refuses an unknown one.
 
   ExAddress* = object ## One side of a range, unresolved.
     offset*: int ## Signed, applied once the base resolves.
     case base*: ExAddressBase
     of eabLine:
       line*: int ## 1-based, as typed.
+    of eabMark:
+      mark*: string ## The character after the `'`.
     of eabCurrent, eabLast:
       discard
 
@@ -73,9 +76,20 @@ func exLine*(line: int, offset = 0): ExAddress =
 func exLast*(offset = 0): ExAddress =
   ExAddress(base: eabLast, offset: offset)
 
+func exMark*(mark: string, offset = 0): ExAddress =
+  ExAddress(base: eabMark, mark: mark, offset: offset)
+
 func `==`*(a, b: ExAddress): bool =
   # Written out because the compiler cannot derive equality for a case object.
-  a.base == b.base and a.offset == b.offset and (a.base != eabLine or a.line == b.line)
+  if a.base != b.base or a.offset != b.offset:
+    return false
+  case a.base
+  of eabLine:
+    a.line == b.line
+  of eabMark:
+    a.mark == b.mark
+  of eabCurrent, eabLast:
+    true
 
 func `==`*(a, b: ExLineRange): bool =
   a.kind == b.kind and
@@ -94,18 +108,10 @@ func satAdd*(a, b: int): int =
   else:
     a + b
 
-func addressLine*(a: ExAddress, currentLine, lastLine: int): int =
-  ## The 0-based line `a` names before a buffer judges it: -1 is line 0, the
-  ## gap above the first line.
-  let base =
-    case a.base
-    of eabCurrent:
-      currentLine
-    of eabLine:
-      a.line - 1
-    of eabLast:
-      lastLine
-  satAdd(base, a.offset)
+func numberedLine*(a: ExAddress): int =
+  ## The 0-based line an `eabLine` address names before a buffer judges it: -1
+  ## is line 0, the gap above the first line.
+  satAdd(a.line - 1, a.offset)
 
 proc parseAddress(
     cmd: string, i: var int
@@ -115,6 +121,7 @@ proc parseAddress(
   var
     base = eabCurrent
     line = 0
+    mark = ""
     offset = 0
     found = false
 
@@ -138,6 +145,14 @@ proc parseAddress(
         except ValueError:
           return err("Line number out of range: " & digits)
       base = eabLine
+      found = true
+    of '\'':
+      i.inc
+      if i >= cmd.len:
+        return err("Mark name expected after '")
+      mark = cmd[i ..< min(cmd.len, i + cmd.runeLenAt(i))]
+      i += mark.len
+      base = eabMark
       found = true
     else:
       discard
@@ -178,6 +193,8 @@ proc parseAddress(
       exLine(line, offset)
     of eabLast:
       exLast(offset)
+    of eabMark:
+      exMark(mark, offset)
   ok((address: address, found: found))
 
 proc parseExRangePrefix*(cmd: string): ExRangeResult =
@@ -186,7 +203,7 @@ proc parseExRangePrefix*(cmd: string): ExRangeResult =
   ## `cmd` is the command, with or without its leading `:`. Blanks around the
   ## addresses are skipped, and colons before and after the range, as in Vim. No
   ## range is a valid answer, and so is an out-of-buffer address; only an
-  ## unparsable number fails here.
+  ## unparsable number or a `'` at the end fails here.
   const ColonsAndBlanks = Blanks + {':'}
   var i = cmd.skipWhile(ColonsAndBlanks)
 

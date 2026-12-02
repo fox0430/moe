@@ -195,6 +195,7 @@ type
       discard
     of claGoto:
       gotoAddress*: ExAddress
+      gotoFirst*: ExAddress ## Moved past, but still must name a line: `:'c,5`.
     of claSet:
       option*: string
       value*: Option[string]

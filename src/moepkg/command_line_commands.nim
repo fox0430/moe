@@ -1408,7 +1408,7 @@ const CommandLineSpecialHelp*:
     deleteRange: HelpEntry,
   ] = (
   ## Help-only entries with no alias. The parser handles these as special
-  ## syntax (line number jump, `$` / `.` / `+N` / `-N` addresses, `!` shell
+  ## syntax (line number jump, `$` / `.` / `'a` / `+N` / `-N` addresses, `!` shell
   ## escape, `{range}!cmd` filter, `%s/.../.../` substitute, `%d` / `N,Md`
   ## range delete).
   ## Named-field tuple so `help_generator.nim` references them by name rather
@@ -1416,9 +1416,10 @@ const CommandLineSpecialHelp*:
   lineNumber:
     HelpEntry(syntax: "number", description: "Jump to line number; e.g. `:10`"),
   lineAddress: HelpEntry(
-    syntax: "$ or . or +N or -N",
+    syntax: "$ or . or 'a or +N or -N",
     description:
-      "Jump to an address: `$` last line, `.` current line, " &
+      "Jump to an address: `$` last line, `.` current line, `'a` mark " &
+      "(`a` to `z`), `'<` / `'>` first / last selected line, " &
       "`+N` / `-N` relative; e.g. `:.+3`",
   ),
   shellCommand:
@@ -1427,7 +1428,7 @@ const CommandLineSpecialHelp*:
     syntax: "1,10!command",
     description:
       "Replace the lines in range with what `command` makes of them; " &
-      "either side may be an address, e.g. `:%!sort`",
+      "either side may be an address, e.g. `:%!sort` or `:'<,'>!sort`",
   ),
   substitute: HelpEntry(
     syntax: "%s/keyword1/keyword2/",

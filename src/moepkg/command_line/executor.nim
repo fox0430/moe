@@ -86,6 +86,25 @@ proc argumentError*(cmd: ParsedCommand): string =
   else:
     ""
 
+const NoPreviousCommand =
+  CommandLineResult(kind: claUnknown, errorMessage: "E34: No previous command")
+
+func expandBang(command: string): Option[string] =
+  ## The `:!` command with `\!` as a literal `!`. Vim replaces any other `!`
+  ## with the previous command; none is kept, so that is none (E34).
+  var expanded = newStringOfCap(command.len)
+  var i = 0
+  while i < command.len:
+    if command[i] == '\\' and i + 1 < command.len and command[i + 1] == '!':
+      expanded.add '!'
+      i += 2
+    elif command[i] == '!':
+      return none(string)
+    else:
+      expanded.add command[i]
+      inc i
+  some(expanded)
+
 proc execute*(parser: CommandLineParser, cmd: ParsedCommand): CommandLineResult =
   ## Execute a parsed command and return the result
   let argError = cmd.argumentError
@@ -147,7 +166,9 @@ proc execute*(parser: CommandLineParser, cmd: ParsedCommand): CommandLineResult 
       return
         CommandLineResult(kind: claUnknown, errorMessage: "No line number specified")
     # `:1,5` moves to the last address, as in vim.
-    return CommandLineResult(kind: claGoto, gotoAddress: cmd.range.last)
+    return CommandLineResult(
+      kind: claGoto, gotoAddress: cmd.range.last, gotoFirst: cmd.range.first
+    )
   of claSet:
     if cmd.args.len == 0:
       return CommandLineResult(kind: claUnknown, errorMessage: "No option specified")
@@ -309,16 +330,21 @@ proc execute*(parser: CommandLineParser, cmd: ParsedCommand): CommandLineResult 
   of claClearSearchHighlight:
     return CommandLineResult(kind: claClearSearchHighlight)
   of claShellCommand:
-    if cmd.args.len > 0 and cmd.args[0].len > 0:
-      return CommandLineResult(kind: claShellCommand, shellCommand: cmd.args[0])
-    else:
+    if cmd.args.len == 0 or cmd.args[0].len == 0:
       return
         CommandLineResult(kind: claUnknown, errorMessage: "No shell command specified")
+    let command = cmd.args[0].expandBang
+    if command.isNone:
+      return NoPreviousCommand
+    return CommandLineResult(kind: claShellCommand, shellCommand: command.get)
   of claFilter:
     if cmd.args.len == 0 or cmd.args[0].len == 0:
       return CommandLineResult(kind: claUnknown, errorMessage: "No filter command")
+    let command = cmd.args[0].expandBang
+    if command.isNone:
+      return NoPreviousCommand
     return CommandLineResult(
-      kind: claFilter, filterCommand: cmd.args[0], filterRange: cmd.range
+      kind: claFilter, filterCommand: command.get, filterRange: cmd.range
     )
   of claBackground:
     return CommandLineResult(kind: claBackground)

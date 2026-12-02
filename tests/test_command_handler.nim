@@ -2502,6 +2502,80 @@ suite "CommandModeHandler - address resolution":
     check r.kind == hrError
     check buffer.len == 2
 
+suite "CommandModeHandler - marks in a range":
+  proc marked(): TextBuffer =
+    result = setupBuffer(@["1", "2", "3", "4", "5", "6"])
+    result.namedMarks['a'] = some(BufferPosition(line: 1, column: 0))
+    result.namedMarks['b'] = some(BufferPosition(line: 3, column: 0))
+
+  const Area = exAddresses(exMark("<"), exMark(">"))
+
+  proc visual(start, cursor: int): Option[VisualArea] =
+    some(
+      VisualArea(
+        start: BufferPosition(line: start),
+        cursor: BufferPosition(line: cursor),
+        kind: vskLine,
+      )
+    )
+
+  test "The Visual area, whichever way it was selected":
+    let buffer = marked()
+    for area in [visual(1, 4), visual(4, 1)]:
+      buffer.lastVisual = area
+      check buffer.resolveExRange(Area, 0).get == (first: 1, last: 4)
+      check buffer.resolveExRange(exAddresses(exMark("<", 1), exMark(">", -1)), 0).get ==
+        (first: 2, last: 3)
+
+  test "Named marks":
+    check marked().resolveExRange(exAddresses(exMark("a"), exMark("b")), 0).get ==
+      (first: 1, last: 3)
+
+  test "A backwards range is refused":
+    let r = marked().resolveExRange(exAddresses(exMark("b"), exMark("a")), 0)
+    check r.error == "Invalid range: start line > end line"
+
+  test "An unset mark, one whose line is gone and an unknown one are refused":
+    let buffer = marked()
+    check buffer.resolveExRange(Area, 0).error == "Mark not set: <"
+    check buffer.resolveExRange(exAddresses(exMark("c"), exLast()), 0).error ==
+      "Mark not set: c"
+    buffer.namedMarks['c'] = some(BufferPosition(line: 6, column: 0))
+    check buffer.resolveExRange(exAddresses(exMark("c"), exLast()), 0).error ==
+      "Mark not set: c"
+    check buffer.resolveExRange(exAddresses(exMark("A"), exLast()), 0).error ==
+      "E78: Unknown mark: A"
+
+  test "An offset past the end is refused":
+    check marked().resolveExRange(exAddresses(exMark("a"), exMark("b", 3)), 0).error ==
+      "Line out of range"
+
+  test "A closed fold is covered whole":
+    let buffer = marked()
+    check buffer.foldState.addFold(3, 4, collapsed = true)
+    check buffer.resolveExRange(exAddresses(exMark("a"), exMark("b")), 0).get ==
+      (first: 1, last: 4)
+
+  test "A mark alone moves to its line, and is not moved to the last line when unset":
+    let
+      handler = setupHandler()
+      buffer = marked()
+    check handler.executeGotoLine(buffer, exMark("a")).lineNumber == 2
+    check handler.executeGotoLine(buffer, exMark("a", 99)).lineNumber == 6
+    let unset = handler.executeGotoLine(buffer, exMark("c"))
+    check unset.kind == hrError
+    check unset.errorMessage == "Mark not set: c"
+
+  test "A range alone refuses an unset first mark, though it moves to the last":
+    let
+      handler = setupHandler()
+      buffer = marked()
+    let unset = handler.executeGotoLine(buffer, exLine(5), first = some(exMark("c")))
+    check unset.kind == hrError
+    check unset.errorMessage == "Mark not set: c"
+    check handler.executeGotoLine(buffer, exLine(5), first = some(exMark("a"))).lineNumber ==
+      5
+
 suite "CommandModeHandler - executeFilter":
   test "The whole buffer is handed over with every line newline-terminated":
     let handler = setupHandler()

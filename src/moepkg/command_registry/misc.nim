@@ -24,7 +24,7 @@ import std/[options, strutils]
 import pkg/results
 
 import ../[types, buffer, motion, modes, git_conflict, search_ops, fold_open]
-import ../command_handlers/[insert_commands, normal_commands]
+import ../command_handlers/[insert_commands, normal_commands, visual_commands]
 
 import core, insert_entry
 
@@ -144,7 +144,7 @@ proc registerMiscCommands*(registry: CommandRegistry) =
     "Command Mode",
     "Switch to command mode",
     proc(ctx: CommandContext, args: seq[string]): Result[(), string] =
-      ctx.state.enterCommandOverlay()
+      openCommandLine(ctx.buffer, ctx.state)
       ok(()),
     0,
     0,

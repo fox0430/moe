@@ -341,6 +341,17 @@ proc registerVisualCommands*(registry: CommandRegistry) =
   )
 
   registry.register(
+    builtin(bcVisualFilter),
+    "Visual Filter",
+    "Filter the selected lines through a command (! command)",
+    proc(ctx: CommandContext, args: seq[string]): Result[(), string] =
+      visualFilter(ctx.buffer, ctx.state)
+      ok(()),
+    0,
+    0,
+  )
+
+  registry.register(
     builtin(bcVisualSwapSelection),
     "Visual Swap Selection",
     "Swap cursor between start and end of selection (o command)",

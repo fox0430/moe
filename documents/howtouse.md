@@ -352,6 +352,8 @@ With several files and `StartUp.FileOpen.autoSplit` (the default), each file ope
 | <kbd>**Ctrl**</kbd> <kbd>**x**</kbd> | Decrease the first number on each selected line |
 | <kbd>**g**</kbd> <kbd>**Ctrl**</kbd> <kbd>**a**</kbd> | Increase the numbers on the selected lines by count, 2*count, ... |
 | <kbd>**g**</kbd> <kbd>**Ctrl**</kbd> <kbd>**x**</kbd> | Decrease the numbers on the selected lines by count, 2*count, ... |
+| <kbd>**!**</kbd> | Filter the selected lines through a shell command |
+| <kbd>**:**</kbd> | Start a command on the selected lines (`:'<,'>`) |
 | <kbd>**I**</kbd> | Insert character, multiple lines |
 | <kbd>**z**</kbd> <kbd>**f**</kbd> | Fold selected lines |
 | <kbd>**v**</kbd> | Switch to Visual mode, or end it when already in it |
@@ -843,9 +845,9 @@ bool, open the enum popup, or start editing an int/float/string/color.
 | Command | Description |
 |:---|:---|
 | `number` | Jump to line number; e.g. `:10` |
-| `$` or `.` or `+N` or `-N` | Jump to an address: `$` last line, `.` current line, `+N` / `-N` relative; e.g. `:.+3` |
+| `$` or `.` or `'a` or `+N` or `-N` | Jump to an address: `$` last line, `.` current line, `'a` mark (`a` to `z`), `'<` / `'>` first / last selected line, `+N` / `-N` relative; e.g. `:.+3` |
 | `! shell command` | Shell command execution |
-| `1,10!command` | Replace the lines in range with what `command` makes of them; either side may be an address, e.g. `:%!sort` |
+| `1,10!command` | Replace the lines in range with what `command` makes of them; either side may be an address, e.g. `:%!sort` or `:'<,'>!sort` |
 | `bg` | Pause the editor and show the recent terminal output |
 | `man arguments` | Show the given UNIX manual page, if available; e.g. `:man man` |
 | `e filename` | Open file |

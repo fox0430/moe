@@ -57,6 +57,31 @@ suite "ExRangePrefix - whole buffer":
     check r.get.range.kind == erkAll
     check r.get.rest == 1
 
+suite "ExRangePrefix - marks":
+  test "The ends of the Visual area":
+    let r = parsed("'<,'>!sort")
+    check r.get.range == exAddresses(exMark("<"), exMark(">"))
+    check r.get.rest == 5
+
+  test "Named marks and offsets":
+    check parsed("'a,'bd").get.range == exAddresses(exMark("a"), exMark("b"))
+    check parsed("'<+1,'>-1d").get.range == exAddresses(exMark("<", 1), exMark(">", -1))
+    check parsed("'a").get.range == exAddresses(exMark("a"), exMark("a"))
+
+  test "Any character is taken, which resolving refuses":
+    check parsed("'Ad").get.range.first == exMark("A")
+    check parsed("'あd").get.range.first == exMark("あ")
+    check parsed("'あd").get.rest == 4
+
+  test "A quote at the end is refused":
+    check parsed("'").isErr
+    check parsed("1,'").isErr
+
+  test "Marks differ by their name":
+    check exMark("a") != exMark("b")
+    check exMark("a") != exMark("a", 1)
+    check exMark("a") != exCurrent()
+
 suite "ExRangePrefix - a single address":
   test "A line number covers that line alone":
     let r = parsed("5d")
