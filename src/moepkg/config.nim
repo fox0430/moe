@@ -25,9 +25,6 @@
 
 import std/[options, tables, os]
 
-when not defined(moe.embedded):
-  import std/osproc
-
 import types/config_types
 import types/highlight_types
 export config_types, highlight_types
@@ -40,33 +37,37 @@ proc isToolAvailable(toolCommand: string): bool =
   when defined(moe.embedded):
     discard toolCommand
   else:
-    let checkResult = execCmdEx("command -v " & toolCommand)
-    return checkResult.exitCode == 0
+    findExe(toolCommand, followSymlinks = false).len > 0
 
 proc isWaylandSession(): bool =
   ## Check if running in a Wayland session
   getEnv("WAYLAND_DISPLAY").len > 0 or getEnv("XDG_SESSION_TYPE") == "wayland"
 
-proc detectClipboardTool*(): ClipboardTool =
+proc findClipboardTool(): Option[ClipboardTool] =
   ## Detect the best available clipboard tool for the current environment
   ## Prioritizes Wayland tools on Wayland, then X11 tools, then platform-specific
   if isWaylandSession():
     # Wayland: prefer wl-clipboard
     if isToolAvailable("wl-copy"):
-      return cbtWlClipboard
+      return some(cbtWlClipboard)
   # X11 or Wayland fallback: try xsel, then xclip
   if isToolAvailable("xsel"):
-    return cbtXsel
+    return some(cbtXsel)
   if isToolAvailable("xclip"):
-    return cbtXclip
+    return some(cbtXclip)
   # macOS
   if isToolAvailable("pbcopy"):
-    return cbtPbcopy
+    return some(cbtPbcopy)
   # WSL/Windows
   if isToolAvailable("win32yank.exe"):
-    return cbtWin32yank
-  # Default fallback
-  return cbtXsel
+    return some(cbtWin32yank)
+
+var detectedClipboardTool: Option[ClipboardTool]
+
+proc detectClipboardTool*(): ClipboardTool =
+  if detectedClipboardTool.isNone:
+    detectedClipboardTool = findClipboardTool()
+  detectedClipboardTool.get(cbtXsel)
 
 const DefaultStatusLineSetupText* =
   "{lineNumber}/{totalLines} {columnNumber}/{totalColumns} {encoding} {lineEnding} {fileType}"
