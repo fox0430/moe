@@ -69,35 +69,40 @@ suite "syntaxjavascript - javaScriptkeywords constant":
     check "import" in javaScriptkeywords
     check "from" in javaScriptkeywords
 
-  test "javaScriptBuiltins contains built-in objects":
-    check "Array" in javaScriptBuiltins
-    check "Object" in javaScriptBuiltins
-    check "String" in javaScriptBuiltins
-    check "Number" in javaScriptBuiltins
-    check "Boolean" in javaScriptBuiltins
-    check "Function" in javaScriptBuiltins
-    check "Promise" in javaScriptBuiltins
-    check "Map" in javaScriptBuiltins
-    check "Set" in javaScriptBuiltins
-    check "JSON" notin javaScriptBuiltins
-    check "RegExp" in javaScriptBuiltins
-    check "Error" in javaScriptBuiltins
-    check "Date" in javaScriptBuiltins
+  test "javaScriptBuiltinTypes contains built-in objects":
+    check "Array" in javaScriptBuiltinTypes
+    check "Object" in javaScriptBuiltinTypes
+    check "String" in javaScriptBuiltinTypes
+    check "Number" in javaScriptBuiltinTypes
+    check "Boolean" in javaScriptBuiltinTypes
+    check "Function" in javaScriptBuiltinTypes
+    check "Promise" in javaScriptBuiltinTypes
+    check "Map" in javaScriptBuiltinTypes
+    check "Set" in javaScriptBuiltinTypes
+    check "JSON" notin javaScriptBuiltinTypes
+    check "RegExp" in javaScriptBuiltinTypes
+    check "Error" in javaScriptBuiltinTypes
+    check "Date" in javaScriptBuiltinTypes
+
+  test "namespace objects are special variables, not builtin types":
+    for word in ["Atomics", "Intl", "JSON", "Math", "Reflect"]:
+      check word in javaScriptSpecialVars
+      check word notin javaScriptBuiltinTypes
 
   test "host globals are special variables, not keywords":
     for word in ["console", "document", "window", "globalThis", "arguments"]:
       check word in javaScriptSpecialVars
       check word notin javaScriptkeywords
 
-  test "javaScriptBuiltins contains typed arrays":
-    check "Int8Array" in javaScriptBuiltins
-    check "Int16Array" in javaScriptBuiltins
-    check "Int32Array" in javaScriptBuiltins
-    check "Uint8Array" in javaScriptBuiltins
-    check "Uint16Array" in javaScriptBuiltins
-    check "Uint32Array" in javaScriptBuiltins
-    check "Float32Array" in javaScriptBuiltins
-    check "Float64Array" in javaScriptBuiltins
+  test "javaScriptBuiltinTypes contains typed arrays":
+    check "Int8Array" in javaScriptBuiltinTypes
+    check "Int16Array" in javaScriptBuiltinTypes
+    check "Int32Array" in javaScriptBuiltinTypes
+    check "Uint8Array" in javaScriptBuiltinTypes
+    check "Uint16Array" in javaScriptBuiltinTypes
+    check "Uint32Array" in javaScriptBuiltinTypes
+    check "Float32Array" in javaScriptBuiltinTypes
+    check "Float64Array" in javaScriptBuiltinTypes
 
 suite "syntaxjavascript - javaScriptNextToken keywords":
   test "var keyword":
@@ -252,7 +257,21 @@ suite "syntaxjavascript - method names":
   test "word tables are sorted for binarySearch":
     check javaScriptBooleans.toSeq.isSorted
     check javaScriptBuiltins.toSeq.isSorted
+    check javaScriptBuiltinTypes.toSeq.isSorted
     check javaScriptSpecialVars.toSeq.isSorted
+
+  test "no word is in two word tables":
+    # `jsLikeGetKeyword` returns the first table that matches.
+    let tables = [
+      javaScriptBooleans.toSeq, javaScriptBuiltins.toSeq, javaScriptBuiltinTypes.toSeq,
+      javaScriptSpecialVars.toSeq,
+    ]
+    for i in 0 ..< tables.len:
+      for j in i + 1 ..< tables.len:
+        for word in tables[i]:
+          check word notin tables[j]
+      for word in tables[i]:
+        check word notin javaScriptkeywords
 
   test "console.log and console.error get the same class":
     check kindOf("console.log(x)", "log") == gtFunctionName
@@ -1534,33 +1553,32 @@ suite "syntaxjavascript - javaScriptBooleans constant":
     check "null" in javaScriptBooleans
     check "undefined" in javaScriptBooleans
 
-suite "syntaxjavascript - javaScriptBuiltins constant":
-  test "javaScriptBuiltins contains built-in objects":
-    check "Array" in javaScriptBuiltins
-    check "Object" in javaScriptBuiltins
-    check "String" in javaScriptBuiltins
-    check "Number" in javaScriptBuiltins
-    check "Boolean" in javaScriptBuiltins
-    check "Function" in javaScriptBuiltins
-    check "Promise" in javaScriptBuiltins
-    check "Map" in javaScriptBuiltins
-    check "Set" in javaScriptBuiltins
-    check "JSON" notin javaScriptBuiltins
-    check "RegExp" in javaScriptBuiltins
-    check "Error" in javaScriptBuiltins
-    check "Date" in javaScriptBuiltins
-    check "Math" in javaScriptBuiltins
-    check "Symbol" in javaScriptBuiltins
+suite "syntaxjavascript - javaScriptBuiltinTypes constant":
+  test "javaScriptBuiltinTypes contains built-in objects":
+    check "Array" in javaScriptBuiltinTypes
+    check "Object" in javaScriptBuiltinTypes
+    check "String" in javaScriptBuiltinTypes
+    check "Number" in javaScriptBuiltinTypes
+    check "Boolean" in javaScriptBuiltinTypes
+    check "Function" in javaScriptBuiltinTypes
+    check "Promise" in javaScriptBuiltinTypes
+    check "Map" in javaScriptBuiltinTypes
+    check "Set" in javaScriptBuiltinTypes
+    check "JSON" notin javaScriptBuiltinTypes
+    check "RegExp" in javaScriptBuiltinTypes
+    check "Error" in javaScriptBuiltinTypes
+    check "Date" in javaScriptBuiltinTypes
+    check "Symbol" in javaScriptBuiltinTypes
 
-  test "javaScriptBuiltins contains typed arrays":
-    check "Int8Array" in javaScriptBuiltins
-    check "Int16Array" in javaScriptBuiltins
-    check "Int32Array" in javaScriptBuiltins
-    check "Uint8Array" in javaScriptBuiltins
-    check "Uint16Array" in javaScriptBuiltins
-    check "Uint32Array" in javaScriptBuiltins
-    check "Float32Array" in javaScriptBuiltins
-    check "Float64Array" in javaScriptBuiltins
+  test "javaScriptBuiltinTypes contains typed arrays":
+    check "Int8Array" in javaScriptBuiltinTypes
+    check "Int16Array" in javaScriptBuiltinTypes
+    check "Int32Array" in javaScriptBuiltinTypes
+    check "Uint8Array" in javaScriptBuiltinTypes
+    check "Uint16Array" in javaScriptBuiltinTypes
+    check "Uint32Array" in javaScriptBuiltinTypes
+    check "Float32Array" in javaScriptBuiltinTypes
+    check "Float64Array" in javaScriptBuiltinTypes
 
 suite "syntaxjavascript - javaScriptNextToken boolean tokens":
   test "true is boolean":
@@ -1592,25 +1610,25 @@ suite "syntaxjavascript - javaScriptNextToken boolean tokens":
     check g.length == 9
 
 suite "syntaxjavascript - javaScriptNextToken builtin tokens":
-  test "Array is builtin":
+  test "Array is a builtin type":
     var g: GeneralTokenizer
     g.initGeneralTokenizer("Array")
     g.javaScriptNextToken()
-    check g.kind == gtBuiltin
+    check g.kind == gtBuiltinType
     check g.length == 5
 
-  test "Map is builtin":
+  test "Map is a builtin type":
     var g: GeneralTokenizer
     g.initGeneralTokenizer("Map")
     g.javaScriptNextToken()
-    check g.kind == gtBuiltin
+    check g.kind == gtBuiltinType
     check g.length == 3
 
-  test "Promise is builtin":
+  test "Promise is a builtin type":
     var g: GeneralTokenizer
     g.initGeneralTokenizer("Promise")
     g.javaScriptNextToken()
-    check g.kind == gtBuiltin
+    check g.kind == gtBuiltinType
     check g.length == 7
 
   test "JSON is a special variable":
@@ -1620,11 +1638,11 @@ suite "syntaxjavascript - javaScriptNextToken builtin tokens":
     check g.kind == gtSpecialVar
     check g.length == 4
 
-  test "Math is builtin":
+  test "Math is a special variable":
     var g: GeneralTokenizer
     g.initGeneralTokenizer("Math")
     g.javaScriptNextToken()
-    check g.kind == gtBuiltin
+    check g.kind == gtSpecialVar
     check g.length == 4
 
 suite "syntaxjavascript - javaScriptNextToken function name tokens":
@@ -1649,11 +1667,11 @@ suite "syntaxjavascript - javaScriptNextToken function name tokens":
     check g.kind == gtKeyword
     check g.length == 2
 
-  test "builtin followed by paren stays builtin":
+  test "builtin type followed by paren stays a builtin type":
     var g: GeneralTokenizer
     g.initGeneralTokenizer("Array(")
     g.javaScriptNextToken()
-    check g.kind == gtBuiltin
+    check g.kind == gtBuiltinType
     check g.length == 5
 
   test "function call in expression":
@@ -1890,7 +1908,7 @@ suite "syntaxjavascript - context":
 
   test "a name before the colon of a ternary is not a key":
     check kindOf("y = ok ? foo : c", "foo") == gtIdentifier
-    check kindOf("y = ok ? Array : Map", "Array") == gtBuiltin
+    check kindOf("y = ok ? Array : Map", "Array") == gtBuiltinType
     check kindOf("y = ok ?\n  true :\n  false", "true") == gtBoolean
     check kindOf("y = ok ? 'a' : 'b'", "'a'") == gtStringLit
 
@@ -1926,7 +1944,7 @@ suite "syntaxjavascript - context":
     check kindOf("outer: for (;;) {}", "outer") == gtKey
 
   test "calls in arguments inside an object are not members":
-    check kindOf("x = { a: f(y, Number(z)) }", "Number") == gtBuiltin
+    check kindOf("x = { a: f(y, Number(z)) }", "Number") == gtBuiltinType
     check kindOf("x = { a: f(y, function(z) {}) }", "function") == gtKeyword
     check kindOf("x = { a: [1, delete(o)] }", "delete") == gtKeyword
 
@@ -2021,6 +2039,13 @@ suite "syntaxjavascript - context":
     check g.lang.jslike.caseLabelAt == 0
 
 suite "syntaxjavascript - keyword and builtin tables":
+  test "constructors are builtin types, namespace objects special variables":
+    check kindOf("new Array(3)", "Array") == gtBuiltinType
+    check kindOf("Symbol('a')", "Symbol") == gtBuiltinType
+    check kindOf("Buffer.from(s)", "Buffer") == gtBuiltinType
+    for word in ["Math", "Reflect", "Intl", "Atomics"]:
+      check kindOf(word & ".x", word) == gtSpecialVar
+
   test "global functions are builtins":
     for word in ["parseInt", "parseFloat", "isNaN", "eval", "encodeURIComponent"]:
       check kindOf(word & "(x)", word) == gtBuiltin
@@ -2031,8 +2056,7 @@ suite "syntaxjavascript - keyword and builtin tables":
 
   test "host globals are special variables":
     for word in [
-      "console", "window", "document", "globalThis", "module", "global", "process",
-      "Buffer",
+      "console", "window", "document", "globalThis", "module", "global", "process"
     ]:
       check kindOf(word & ".x", word) == gtSpecialVar
 
@@ -2075,7 +2099,7 @@ suite "syntaxjavascript - keyword and builtin tables":
     check kindOf("obj. delete(k)", "delete") == gtFunctionName
 
   test "globals in a ternary keep their class":
-    check kindOf("const r = ok ? Array : Map", "Array") == gtBuiltin
+    check kindOf("const r = ok ? Array : Map", "Array") == gtBuiltinType
     check kindOf("const g = w ? window : global", "window") == gtSpecialVar
 
   test "a key on its own line is a key":
@@ -2101,7 +2125,7 @@ suite "syntaxjavascript - keyword and builtin tables":
   test "globals are colored by name, also as member names":
     # Only after `.` and before `:` does the context decide.
     check kindOf("class A {\n  process = 1\n}", "process") == gtSpecialVar
-    check kindOf("class A { static Proxy = 1 }", "Proxy") == gtBuiltin
+    check kindOf("class A { static Proxy = 1 }", "Proxy") == gtBuiltinType
     check kindOf("class A { x = process.env }", "process") == gtSpecialVar
     check kindOf("if (x) { console.log(1) }", "console") == gtSpecialVar
 

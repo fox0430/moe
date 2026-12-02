@@ -94,28 +94,28 @@ suite "syntax_typescript - typescriptKeywords constant":
     check "unique" in typescriptKeywords
     check "using" in typescriptKeywords
 
-  test "typescriptBuiltins contains built-in objects":
-    check "Object" in typescriptBuiltins
-    check "String" in typescriptBuiltins
-    check "Promise" in typescriptBuiltins
-    check "Map" in typescriptBuiltins
-    check "Set" in typescriptBuiltins
-    check "JSON" notin typescriptBuiltins
-    check "RegExp" in typescriptBuiltins
+  test "typescriptBuiltinTypes contains built-in objects":
+    check "Object" in typescriptBuiltinTypes
+    check "String" in typescriptBuiltinTypes
+    check "Promise" in typescriptBuiltinTypes
+    check "Map" in typescriptBuiltinTypes
+    check "Set" in typescriptBuiltinTypes
+    check "JSON" notin typescriptBuiltinTypes
+    check "RegExp" in typescriptBuiltinTypes
 
   test "host globals are special variables, not keywords":
     for word in ["console", "document", "window", "globalThis"]:
       check word in typescriptSpecialVars
       check word notin typescriptKeywords
 
-  test "typescriptBuiltins contains typed arrays":
-    check "Int8Array" in typescriptBuiltins
-    check "Int16Array" in typescriptBuiltins
-    check "Int32Array" in typescriptBuiltins
-    check "Uint8Array" in typescriptBuiltins
-    check "Uint16Array" in typescriptBuiltins
-    check "Uint32Array" in typescriptBuiltins
-    check "Uint8ClampedArray" in typescriptBuiltins
+  test "typescriptBuiltinTypes contains typed arrays":
+    check "Int8Array" in typescriptBuiltinTypes
+    check "Int16Array" in typescriptBuiltinTypes
+    check "Int32Array" in typescriptBuiltinTypes
+    check "Uint8Array" in typescriptBuiltinTypes
+    check "Uint16Array" in typescriptBuiltinTypes
+    check "Uint32Array" in typescriptBuiltinTypes
+    check "Uint8ClampedArray" in typescriptBuiltinTypes
 
 suite "syntax_typescript - typescriptNextToken keywords":
   test "var keyword":
@@ -385,6 +385,20 @@ proc kindOf(src, word: string): TokenClass =
 suite "syntax_typescript - method names":
   test "keyword table is sorted for binarySearch":
     check typescriptKeywords.toSeq.isSorted
+
+  test "word tables are sorted for binarySearch":
+    check typescriptBooleans.toSeq.isSorted
+    check typescriptBuiltins.toSeq.isSorted
+    check typescriptBuiltinTypes.toSeq.isSorted
+    check typescriptSpecialVars.toSeq.isSorted
+
+  test "no keyword is in a word table matched before keywords":
+    # `module` and `global` are both keywords and special variables on purpose.
+    for table in [
+      typescriptBooleans.toSeq, typescriptBuiltins.toSeq, typescriptBuiltinTypes.toSeq
+    ]:
+      for word in table:
+        check word notin typescriptKeywords
 
   test "console.log and console.error get the same class":
     check kindOf("console.log(x)", "log") == gtFunctionName
@@ -999,7 +1013,7 @@ suite "syntax_typescript - typescriptNextToken TypeScript-specific syntax":
         break
       tokens.add(g.kind)
 
-    check gtBuiltin in tokens # Array
+    check gtBuiltinType in tokens # Array
     check gtKeyword in tokens # string
 
   test "keyof operator":
@@ -1146,7 +1160,7 @@ suite "syntax_typescript - typescriptNextToken TypeScript-specific syntax":
       tokens.add(g.kind)
 
     check gtKeyword in tokens # type, extends, infer
-    check gtBuiltin in tokens # Promise
+    check gtBuiltinType in tokens # Promise
 
   test "mapped type":
     var g: GeneralTokenizer
@@ -1208,7 +1222,7 @@ suite "syntax_typescript - typescriptNextToken complete TypeScript code":
       tokens.add(g.kind)
 
     check gtKeyword in tokens # async, function, string, return, await
-    check gtBuiltin in tokens # Promise
+    check gtBuiltinType in tokens # Promise
 
   test "class with constructor":
     var g: GeneralTokenizer
@@ -1552,29 +1566,29 @@ suite "syntax_typescript - typescriptBooleans constant":
     check "null" in typescriptBooleans
     check "undefined" in typescriptBooleans
 
-suite "syntax_typescript - typescriptBuiltins constant":
-  test "typescriptBuiltins contains built-in objects":
-    check "Object" in typescriptBuiltins
-    check "String" in typescriptBuiltins
-    check "Number" in typescriptBuiltins
-    check "Promise" in typescriptBuiltins
-    check "Map" in typescriptBuiltins
-    check "Set" in typescriptBuiltins
-    check "JSON" notin typescriptBuiltins
-    check "RegExp" in typescriptBuiltins
-    check "Math" in typescriptBuiltins
-    check "Date" in typescriptBuiltins
-    check "DataView" in typescriptBuiltins
-    check "Symbol" in typescriptBuiltins
+suite "syntax_typescript - typescriptBuiltinTypes constant":
+  test "typescriptBuiltinTypes contains built-in objects":
+    check "Object" in typescriptBuiltinTypes
+    check "String" in typescriptBuiltinTypes
+    check "Number" in typescriptBuiltinTypes
+    check "Promise" in typescriptBuiltinTypes
+    check "Map" in typescriptBuiltinTypes
+    check "Set" in typescriptBuiltinTypes
+    check "JSON" notin typescriptBuiltinTypes
+    check "RegExp" in typescriptBuiltinTypes
+    check "Math" in typescriptSpecialVars
+    check "Date" in typescriptBuiltinTypes
+    check "DataView" in typescriptBuiltinTypes
+    check "Symbol" in typescriptBuiltinTypes
 
-  test "typescriptBuiltins contains typed arrays":
-    check "Int8Array" in typescriptBuiltins
-    check "Int16Array" in typescriptBuiltins
-    check "Int32Array" in typescriptBuiltins
-    check "Uint8Array" in typescriptBuiltins
-    check "Uint16Array" in typescriptBuiltins
-    check "Uint32Array" in typescriptBuiltins
-    check "Uint8ClampedArray" in typescriptBuiltins
+  test "typescriptBuiltinTypes contains typed arrays":
+    check "Int8Array" in typescriptBuiltinTypes
+    check "Int16Array" in typescriptBuiltinTypes
+    check "Int32Array" in typescriptBuiltinTypes
+    check "Uint8Array" in typescriptBuiltinTypes
+    check "Uint16Array" in typescriptBuiltinTypes
+    check "Uint32Array" in typescriptBuiltinTypes
+    check "Uint8ClampedArray" in typescriptBuiltinTypes
 
 suite "syntax_typescript - typescriptNextToken boolean tokens":
   test "true is boolean":
@@ -1606,25 +1620,25 @@ suite "syntax_typescript - typescriptNextToken boolean tokens":
     check g.length == 9
 
 suite "syntax_typescript - typescriptNextToken builtin tokens":
-  test "Object is builtin":
+  test "Object is a builtin type":
     var g: GeneralTokenizer
     g.initGeneralTokenizer("Object")
     g.typescriptNextToken()
-    check g.kind == gtBuiltin
+    check g.kind == gtBuiltinType
     check g.length == 6
 
-  test "Promise is builtin":
+  test "Promise is a builtin type":
     var g: GeneralTokenizer
     g.initGeneralTokenizer("Promise")
     g.typescriptNextToken()
-    check g.kind == gtBuiltin
+    check g.kind == gtBuiltinType
     check g.length == 7
 
-  test "Map is builtin":
+  test "Map is a builtin type":
     var g: GeneralTokenizer
     g.initGeneralTokenizer("Map")
     g.typescriptNextToken()
-    check g.kind == gtBuiltin
+    check g.kind == gtBuiltinType
     check g.length == 3
 
   test "JSON is a special variable":
@@ -1634,32 +1648,32 @@ suite "syntax_typescript - typescriptNextToken builtin tokens":
     check g.kind == gtSpecialVar
     check g.length == 4
 
-  test "Math is builtin":
+  test "Math is a special variable":
     var g: GeneralTokenizer
     g.initGeneralTokenizer("Math")
     g.typescriptNextToken()
-    check g.kind == gtBuiltin
+    check g.kind == gtSpecialVar
     check g.length == 4
 
-  test "Date is builtin":
+  test "Date is a builtin type":
     var g: GeneralTokenizer
     g.initGeneralTokenizer("Date")
     g.typescriptNextToken()
-    check g.kind == gtBuiltin
+    check g.kind == gtBuiltinType
     check g.length == 4
 
-  test "DataView is builtin":
+  test "DataView is a builtin type":
     var g: GeneralTokenizer
     g.initGeneralTokenizer("DataView")
     g.typescriptNextToken()
-    check g.kind == gtBuiltin
+    check g.kind == gtBuiltinType
     check g.length == 8
 
-  test "Number is builtin":
+  test "Number is a builtin type":
     var g: GeneralTokenizer
     g.initGeneralTokenizer("Number")
     g.typescriptNextToken()
-    check g.kind == gtBuiltin
+    check g.kind == gtBuiltinType
     check g.length == 6
 
 suite "syntax_typescript - typescriptNextToken function name tokens":
@@ -1684,11 +1698,11 @@ suite "syntax_typescript - typescriptNextToken function name tokens":
     check g.kind == gtKeyword
     check g.length == 2
 
-  test "builtin followed by paren stays builtin":
+  test "builtin type followed by paren stays a builtin type":
     var g: GeneralTokenizer
     g.initGeneralTokenizer("Array(")
     g.typescriptNextToken()
-    check g.kind == gtBuiltin
+    check g.kind == gtBuiltinType
     check g.length == 5
 
   test "function call in expression":
@@ -1722,12 +1736,12 @@ suite "syntax_typescript - typescriptNextToken decorator tokens":
 
 suite "syntax_typescript - keyword bug fixes":
   test "DataView and Date are separate keywords":
-    check "DataView" in typescriptBuiltins
-    check "Date" in typescriptBuiltins
+    check "DataView" in typescriptBuiltinTypes
+    check "Date" in typescriptBuiltinTypes
 
   test "Math and Number are separate keywords":
-    check "Math" in typescriptBuiltins
-    check "Number" in typescriptBuiltins
+    check "Math" in typescriptSpecialVars
+    check "Number" in typescriptBuiltinTypes
 
   test "catch and export are separate keywords":
     check "catch" in typescriptKeywords
@@ -1747,9 +1761,10 @@ suite "syntax_typescript - keyword bug fixes":
 
   test "concatenated bugs no longer exist":
     check "DataViewDate" notin typescriptKeywords
-    check "DataViewDate" notin typescriptBuiltins
+    check "DataViewDate" notin typescriptBuiltinTypes
     check "MathNumber" notin typescriptKeywords
-    check "MathNumber" notin typescriptBuiltins
+    check "MathNumber" notin typescriptBuiltinTypes
+    check "MathNumber" notin typescriptSpecialVars
     check "catchexport" notin typescriptKeywords
     check "encodeURIComponenteval" notin typescriptBuiltins
     check "implementsprotected" notin typescriptKeywords
@@ -2100,13 +2115,13 @@ suite "syntax_typescript - keyword and builtin tables":
     check kindOf("export const x = 1\nmodule Foo {}", "module") == gtKeyword
 
   test "a builtin after a line-end question mark is not a key":
-    check kindOf("const C = isMap?\n  Map : Set", "Map") == gtBuiltin
+    check kindOf("const C = isMap?\n  Map : Set", "Map") == gtBuiltinType
 
   test "globals in generic arguments keep their class":
     check kindOf("interface I { m: Record<string, Promise<void>> }", "Promise") ==
-      gtBuiltin
+      gtBuiltinType
     check kindOf("class A { cache = new Map<string, Array<number>>() }", "Array") ==
-      gtBuiltin
+      gtBuiltinType
     check kindOf("type T = { a: Map<string, undefined> }", "undefined") == gtBoolean
 
   test "module in a dotted declaration stays a keyword":

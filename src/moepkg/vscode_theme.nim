@@ -72,7 +72,8 @@ const TokenScopes = [
   # only text with that scope. So a later scope counts only when no earlier
   # one, nor any of its parents, is colored. rust-analyzer's types use its VS
   # Code extension's scopes or the Rust grammar's; builtinType ends with the Java
-  # grammar's.
+  # grammar's. JS/TS constructors also use builtinType, though grammars scope
+  # them `support.class`, which themes often color apart.
   # Most keywords are keyword.control, which themes may color alone.
   (I.keyword, @["keyword", "keyword.control"]),
   (I.functionName, @["entity.name.function"]),

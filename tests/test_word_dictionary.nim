@@ -263,6 +263,10 @@ suite "word_dictionary: getLanguageKeywords":
     check "constructor" in getLanguageKeywords(langTypeScript)
     check "fetch" in getLanguageKeywords(langJavaScript)
 
+  test "builtin types are completed in JavaScript and TypeScript":
+    check "Promise" in getLanguageKeywords(langJavaScript)
+    check "Promise" in getLanguageKeywords(langTypeScript)
+
   test "Bash":
     let keywords = getLanguageKeywords(langBash)
     check keywords.len > 0

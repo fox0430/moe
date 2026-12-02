@@ -148,6 +148,8 @@ proc getJavaScriptKeywords(): seq[string] {.compileTime.} =
     result.add s
   for s in javaScriptBuiltins:
     result.add s
+  for s in javaScriptBuiltinTypes:
+    result.add s
   for s in javaScriptSpecialVars:
     result.add s
   for s in jsCompletionOnlyWords:
@@ -197,6 +199,8 @@ proc getTypeScriptKeywords(): seq[string] {.compileTime.} =
   for s in typescriptBooleans:
     result.add s
   for s in typescriptBuiltins:
+    result.add s
+  for s in typescriptBuiltinTypes:
     result.add s
   for s in typescriptSpecialVars:
     result.add s

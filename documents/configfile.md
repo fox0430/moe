@@ -2117,6 +2117,14 @@ These keys apply only to the `builtin` syntax backend. With
 `Highlight.backend = "matter"`, Markdown is colored by the generic keys
 instead.
 
+#### Builtin type colors
+
+Java's builtin types such as `int`, JS/TS's constructors such as `Array` and
+rust-analyzer's `builtinType` token (`i32`, `str`) all use the `builtinType`
+key. If a theme does not set `fg`, `bg`, `italic` or `bold` for it, that comes
+from `builtin`, the key JS/TS used for constructors before, so Java's and
+Rust's builtin types take `builtin`'s look too.
+
 #### Picker colors
 
 The picker (`:picker`) has its own keys. If a theme does not set `fg`, `bg`,
@@ -2181,8 +2189,11 @@ Each tokenizer sorts tokens in its own way, so a key can hold more than its row
 says. For example:
 
 - Rust's `#[...]` attributes and JS/TS decorators are `preprocessor`.
-- Of the tokenizers, only Java's uses `builtinType` (rust-analyzer's
-  `builtinType` token uses it too). C and C++ put `int` or `char` in
+- Of the tokenizers, only Java's and JS/TS's use `builtinType` (JS/TS for
+  constructors such as `Array` and `Promise`; rust-analyzer's `builtinType`
+  token uses it too). JS/TS's namespace objects such as `Math` and `JSON` are
+  `specialVar`, and TypeScript's primitive types such as `string` and
+  `number` stay `keyword`. C and C++ put `int` or `char` in
   `keyword`, and Rust, Go and Nim put builtin types such as `i32` or `string`
   in `builtin`, with builtin functions.
 - Go and Lua's `nil`, Java's `null`, and JS/TS's `null` and `undefined` are

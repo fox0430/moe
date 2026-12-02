@@ -87,6 +87,7 @@ const FallbackColors =
     (EditorColorPairIndex.markdownListMarker, EditorColorPairIndex.operator),
     (EditorColorPairIndex.markdownFrontmatter, EditorColorPairIndex.preprocessor),
     (EditorColorPairIndex.file, EditorColorPairIndex.default),
+    (EditorColorPairIndex.builtinType, EditorColorPairIndex.builtin),
   ] & @PickerColorFallbacks
 
 const LegacyColorKeys = {

@@ -43,27 +43,34 @@ import tokenizer, syntax_html
 const
   jsBooleans* = ["Infinity", "NaN", "false", "null", "true", "undefined"]
 
-  # ECMAScript global objects and functions, plus CommonJS `require`. `JSON`
-  # is colored as a special variable instead.
+  # ECMAScript global functions, plus CommonJS `require`.
   jsBuiltins* = [
-    "AggregateError", "Array", "ArrayBuffer", "Atomics", "BigInt", "BigInt64Array",
-    "BigUint64Array", "Boolean", "DataView", "Date", "Error", "EvalError",
+    "decodeURI", "decodeURIComponent", "encodeURI", "encodeURIComponent", "eval",
+    "isFinite", "isNaN", "parseFloat", "parseInt", "require",
+  ]
+
+  # ECMAScript constructors and Node.js `Buffer`, most of which are also
+  # TypeScript type names (`Proxy` is not, and `Buffer` only with
+  # @types/node). `Symbol` and `BigInt` are called rather than constructed,
+  # but are types too.
+  jsBuiltinTypes* = [
+    "AggregateError", "Array", "ArrayBuffer", "BigInt", "BigInt64Array",
+    "BigUint64Array", "Boolean", "Buffer", "DataView", "Date", "Error", "EvalError",
     "FinalizationRegistry", "Float16Array", "Float32Array", "Float64Array", "Function",
-    "Int16Array", "Int32Array", "Int8Array", "Intl", "Iterator", "Map", "Math",
-    "Number", "Object", "Promise", "Proxy", "RangeError", "ReferenceError", "Reflect",
-    "RegExp", "Set", "SharedArrayBuffer", "String", "Symbol", "SyntaxError",
-    "TypeError", "URIError", "Uint16Array", "Uint32Array", "Uint8Array",
-    "Uint8ClampedArray", "WeakMap", "WeakRef", "WeakSet", "decodeURI",
-    "decodeURIComponent", "encodeURI", "encodeURIComponent", "eval", "isFinite",
-    "isNaN", "parseFloat", "parseInt", "require",
+    "Int16Array", "Int32Array", "Int8Array", "Iterator", "Map", "Number", "Object",
+    "Promise", "Proxy", "RangeError", "ReferenceError", "RegExp", "Set",
+    "SharedArrayBuffer", "String", "Symbol", "SyntaxError", "TypeError", "URIError",
+    "Uint16Array", "Uint32Array", "Uint8Array", "Uint8ClampedArray", "WeakMap",
+    "WeakRef", "WeakSet",
   ]
 
   # Implicit bindings, host (browser and Node.js) and module-scope globals,
-  # and `JSON`. TypeScript's `module` and `global` are keywords here; only
-  # the tokenizer tells their value uses from declarations.
+  # and the namespace objects, which are never constructed. TypeScript's
+  # `module` and `global` are keywords here; only the tokenizer tells their
+  # value uses from declarations.
   jsSpecialVars* = [
-    "Buffer", "JSON", "arguments", "console", "document", "exports", "global",
-    "globalThis", "module", "process", "super", "this", "window",
+    "Atomics", "Intl", "JSON", "Math", "Reflect", "arguments", "console", "document",
+    "exports", "global", "globalThis", "module", "process", "super", "this", "window",
   ]
 
   # ECMAScript reserved words, strict-mode reserved words and
@@ -95,6 +102,8 @@ proc jsLikeGetKeyword*(id: string, tsMode: bool): TokenClass =
     return gtBoolean
   if binarySearch(jsBuiltins, id) > -1:
     return gtBuiltin
+  if binarySearch(jsBuiltinTypes, id) > -1:
+    return gtBuiltinType
   let isKeyword =
     if tsMode:
       binarySearch(tsKeywords, id) > -1
