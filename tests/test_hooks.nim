@@ -657,6 +657,12 @@ suite "Hooks - exCommand":
     test "Rejected: the flags " & flag:
       checkRejected(exEntry("%s/a/b/" & flag), "Hook.entries[0].exCommand")
 
+  test "A range with a mark is refused, and says so":
+    for exCommand in ["'<,'>s/a/b/", "'a,$s/a/b/", "1,'bs/a/b/"]:
+      let parsed = parseHookExCommand(exCommand)
+      check parsed.isErr
+      check "mark" in parsed.error
+
   test "Blanks around the command read":
     let (config, vr) =
       loadFromTomlString(exEntry(" %s/a/b/ ") & "\n" & exEntry(" stripwhitespace "))

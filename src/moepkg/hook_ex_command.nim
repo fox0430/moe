@@ -76,14 +76,18 @@ proc usesCurrentLine(range: ExLineRange): bool =
   of erkAddresses:
     range.first.base == eabCurrent or range.last.base == eabCurrent
 
+proc usesMark(range: ExLineRange): bool =
+  ## Whether `range` hangs on where a mark is.
+  range.kind == erkAddresses and eabMark in [range.first.base, range.last.base]
+
 proc outsideEveryBuffer(a: ExAddress): bool =
   ## Whether `a` names a line of no buffer: above line 0, or below `$`.
   case a.base
   of eabLine:
-    a.addressLine(0, 0) < -1
+    a.numberedLine < -1
   of eabLast:
     a.offset > 0
-  of eabCurrent:
+  of eabCurrent, eabMark:
     false
 
 proc isBackwards(range: ExLineRange): bool =
@@ -94,10 +98,10 @@ proc isBackwards(range: ExLineRange): bool =
     return false
   case range.first.base
   of eabLine:
-    range.first.addressLine(0, 0) > range.last.addressLine(0, 0)
+    range.first.numberedLine > range.last.numberedLine
   of eabLast:
     range.first.offset > range.last.offset
-  of eabCurrent:
+  of eabCurrent, eabMark:
     false
 
 proc refusedFlag(flags: string): string =
@@ -136,9 +140,11 @@ proc parseHookExCommand*(exCommand: string): Result[HookExCommand, string] =
     ok HookExCommand(kind: hekStripWhitespace)
   of claSubstitute:
     let range = executed.substituteRange
-    if range.usesCurrentLine:
-      return
-        err("a :s range of `%`, line numbers or `$`, which the cursor does not move")
+    if range.usesCurrentLine or range.usesMark:
+      return err(
+        "a :s range of `%`, line numbers or `$`, which neither the cursor nor a " &
+          "mark moves"
+      )
     if range.kind == erkAddresses and
         (range.first.outsideEveryBuffer or range.last.outsideEveryBuffer):
       return

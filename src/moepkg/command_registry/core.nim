@@ -102,6 +102,7 @@ type
     bcVisualChange = "visual.change"
     bcVisualChangeLines = "visual.change.lines"
     bcVisualChangeToEnd = "visual.change.to.end"
+    bcVisualFilter = "visual.filter"
     bcVisualSwapSelection = "visual.swap.selection"
     bcVisualPaste = "visual.paste"
     bcVisualReselect = "visual.reselect"

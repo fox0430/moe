@@ -117,6 +117,8 @@ const SharedVisualBindings: seq[tuple[key, cmd: string]] = @[
   ("c", "visual-change"),
   ("C", "visual-change-to-end"),
   ("R", "visual-change-lines"),
+  (":", "switch-to-command"),
+  ("!", "visual-filter"),
   ("o", "visual-swap-selection"),
   ("g v", "visual-reselect"),
   ("p", "visual-paste"),

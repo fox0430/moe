@@ -222,7 +222,7 @@ proc executeCommand*(
     # Handle overlay mode switching
     case cmd.targetOverlay
     of okCommand:
-      ctx.state.enterCommandOverlay()
+      openCommandLine(ctx.buffer, ctx.state)
     of okSearch:
       # `/` or `?`. A waiting operator waits on until Enter runs the search
       # (`d/foo`), which goes to the match the counts make together (`2d3/x`,

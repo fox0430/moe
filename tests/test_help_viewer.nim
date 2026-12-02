@@ -341,15 +341,17 @@ suite "HelpViewer - Command mode rendering (snapshot)":
     let state = newHelpViewerState()
     check state.texts.contains("# Command mode")
 
-  test "head group 1 (jump/shell/bg/man) is aligned to width 18":
+  test "head group 1 (jump/shell/bg/man) is aligned to width 24":
     let state = newHelpViewerState()
-    check state.texts.contains("number             - Jump to line number; e.g. :10")
     check state.texts.contains(
-      "$ or . or +N or -N - Jump to an address: $ last line, . current line, +N / -N relative; e.g. :.+3"
+      "number                   - Jump to line number; e.g. :10"
     )
-    check state.texts.contains("! shell command    - Shell command execution")
     check state.texts.contains(
-      "bg                 - Pause the editor and show the recent terminal output"
+      "$ or . or 'a or +N or -N - Jump to an address: $ last line, . current line, 'a mark (a to z), '< / '> first / last selected line, +N / -N relative; e.g. :.+3"
+    )
+    check state.texts.contains("! shell command          - Shell command execution")
+    check state.texts.contains(
+      "bg                       - Pause the editor and show the recent terminal output"
     )
 
   test "head group 2 (:e family) is aligned to width 16":

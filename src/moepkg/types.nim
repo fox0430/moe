@@ -1935,14 +1935,15 @@ proc leaveOverlay(state: EditorState) =
   if state.overlay.isSome:
     state.exitOverlay(state.overlay.get)
 
-proc enterCommandOverlay*(state: EditorState) =
-  ## Enter command mode overlay
+proc enterCommandOverlay*(state: EditorState, text = "") =
+  ## Enter command mode overlay, on a line that starts as `text`, which does
+  ## not count as typed.
   ## The base mode (Normal, Filer, etc.) is preserved; Visual ends first, as
   ## in Vim.
   state.leaveVisual()
   state.leaveOverlay()
   state.overlay = some(okCommand)
-  state.input.line = PromptLine()
+  state.input.line = PromptLine(text: text, cursor: text.charLen)
 
 proc noteSearchStart*(state: EditorState) =
   ## Remember where the cursor is and what the window shows as a search

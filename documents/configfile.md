@@ -998,6 +998,7 @@ In a visual mode, `switch-to-visual`, `switch-to-visual-line` and `switch-to-vis
 | visual-toggle-case | Toggle case of visual selection |
 | visual-replace-char | Replace visual selection with character |
 | visual-surround-char | Surround visual selection with character |
+| visual-filter | Filter selected lines through a command |
 | visual-swap-selection | Swap cursor to other end of selection |
 | visual-reselect | Reselect the previous visual area |
 | visual-increment-number | Increment the first number on each selected line by count times the argument (1 if none) |
@@ -1694,7 +1695,7 @@ A `BufWritePre` entry can run a moe Ex command instead of a program: write
 - Two commands may run: `stripwhitespace`, with nothing after it, and `:s`.
   - A `:s` range is `%`, line numbers or `$`, with `+`/`-` offsets
     (`1,$-1`); a closed fold does not widen it. A range that hangs on the
-    cursor (none, `.`, `+1`, `,$`, `5,`) is refused, so a forgotten `%` is
+    cursor or a mark (none, `.`, `+1`, `,$`, `5,`, `'a`) is refused, so a forgotten `%` is
     reported at startup rather than changing one line.
     So is a range that ends above its start in every file (`10,5`, `$,$-1`),
     and one with a line no file has (`$+1`, `1-2`).

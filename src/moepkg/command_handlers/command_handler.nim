@@ -182,18 +182,66 @@ proc executeFiler*(handler: CommandModeHandler, path: Option[string]): HandlerRe
     return HandlerResult(kind: hrEnterFiler, enterFilerPath: some(parentDir(expanded)))
   HandlerResult(kind: hrError, errorMessage: "E344: Can't find directory: " & path.get)
 
+proc markLine(buffer: TextBuffer, mark: string): Result[int, string] =
+  ## The 0-based line of `mark`. `<` and `>` are the top and bottom line of the
+  ## last Visual area, whichever way it was selected.
+  let line =
+    case mark
+    of "<":
+      buffer.lastVisual.map(
+        proc(area: VisualArea): int =
+          min(area.start.line, area.cursor.line)
+      )
+    of ">":
+      buffer.lastVisual.map(
+        proc(area: VisualArea): int =
+          max(area.start.line, area.cursor.line)
+      )
+    else:
+      if mark.len != 1 or mark[0] notin {'a' .. 'z'}:
+        return err("E78: Unknown mark: " & mark)
+      buffer.namedMarks[mark[0]].map(
+        proc(pos: BufferPosition): int =
+          pos.line
+      )
+  if line.isNone or line.get >= buffer.len:
+    return err("Mark not set: " & mark)
+  ok line.get
+
+proc addressLine(
+    a: ExAddress, buffer: TextBuffer, currentLine: int
+): Result[int, string] =
+  ## The 0-based line `a` names, which may be one the buffer does not have: -1
+  ## is line 0, the gap above the first line. Only a mark can fail.
+  case a.base
+  of eabCurrent:
+    ok satAdd(currentLine, a.offset)
+  of eabLine:
+    ok a.numberedLine
+  of eabLast:
+    ok satAdd(buffer.len - 1, a.offset)
+  of eabMark:
+    ok satAdd(?buffer.markLine(a.mark), a.offset)
+
 proc executeGotoLine*(
     handler: CommandModeHandler,
     buffer: TextBuffer,
     address: ExAddress,
     currentLine: int = 0,
+    first = none(ExAddress),
 ): HandlerResult =
   ## Move to the line an address names.
   ##
   ## Unlike a range, an address past the end lands on the last line rather than
   ## being refused, as in vim. Line 0 is the first line, and above it is E16.
+  ## `first` is the other side of a range, which only fails on an unset mark.
+  if first.isSome:
+    discard first.get.addressLine(buffer, currentLine).valueOr:
+      return HandlerResult(kind: hrError, errorMessage: error)
+  let named = address.addressLine(buffer, currentLine).valueOr:
+    return HandlerResult(kind: hrError, errorMessage: error)
   # Saturating again: the offset may already be at the top.
-  let line = satAdd(address.addressLine(currentLine, buffer.len - 1), 1)
+  let line = satAdd(named, 1)
   if line < 0:
     return HandlerResult(kind: hrError, errorMessage: "E16: Invalid range")
   HandlerResult(kind: hrGotoLine, lineNumber: clamp(line, 1, buffer.len))
@@ -430,7 +478,7 @@ proc resolveAddress(
   ##
   ## The only place an address is judged: the parser cannot tell that `:0` and
   ## `:1-1` name the same line.
-  let line = a.addressLine(currentLine, buffer.len - 1)
+  let line = ?a.addressLine(buffer, currentLine)
   # Line 0 is the gap above the first line and addresses it: `:0,5d` and
   # `:1-1,5d` both start at line 1. Anything further up is refused.
   if line < -1 or line >= buffer.len:
@@ -737,7 +785,9 @@ proc handleCommandModeInput*(
   of claEnew:
     handler.executeEnew()
   of claGoto:
-    handler.executeGotoLine(buffer, cmdResult.gotoAddress, currentLine)
+    handler.executeGotoLine(
+      buffer, cmdResult.gotoAddress, currentLine, some(cmdResult.gotoFirst)
+    )
   of claSet:
     handler.executeSet(cmdResult.option, cmdResult.value, cmdResult.valueAfterSpace)
   of claSyntax:
