@@ -144,7 +144,9 @@ searchCount = true                     # Show the cursor's place among the searc
 #   {gitBranch}     - Git branch name
 #   {lineEnding}    - Line ending (LF, CRLF, CR, or RAW for undecoded bytes)
 #   {gitChanges}    - Git changes (+N ~N -N)
-setupText = "{lineNumber}/{totalLines} {columnNumber}/{totalColumns} {encoding} {lineEnding} {fileType}"
+#   {<}             - Where the text is cut when too wide, as Vim's %<; without it, the start is cut,
+#                     and when what precedes it does not fit, the end is cut with >
+setupText = "{lineNumber}/{totalLines} {columnNumber}/{totalColumns} {<}{encoding} {lineEnding} {fileType}"
 
 [Highlight]
 
