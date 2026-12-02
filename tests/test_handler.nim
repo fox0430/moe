@@ -26,7 +26,7 @@
 import std/[unittest, options, tables, os, times, posix, sequtils]
 from std/tempfiles import createTempDir
 from std/strutils import
-  align, contains, continuesWith, count, endsWith, escape, join, repeat, split,
+  align, contains, continuesWith, count, endsWith, escape, join, repeat, replace, split,
   startsWith, strip
 
 import pkg/chronos
@@ -3878,6 +3878,62 @@ suite "Command line history - only a line a key was typed at, as Vim":
     ) == roContinue
     check e.config.standard.tabStop == 3
     check e.history.len == 0
+
+suite "Command completion - after a range":
+  proc press(e: Editor, spec: string) =
+    for key in keysOf(spec):
+      check e.handleKeyCombo(key)
+
+  test "The range alone shows no menu":
+    let e = createTestEditorWithBuffer("a\nb\nc")
+    for key in [":", "1", ",", "2", "<Space>"]:
+      e.press(key)
+      check not e.state.commandCompletionManager.isActive
+
+  test "A name completes and keeps the range":
+    for range in ["1,2", "1, 2 ", "%"]:
+      let e = createTestEditorWithBuffer("a\nb\nc")
+      e.press(":" & range.replace(" ", "<Space>") & "delet<Tab>")
+      check e.state.commandCompletionManager.isActive
+      check e.state.input.line.text == range & "delete"
+      check e.state.input.line.cursor == e.state.input.line.text.len
+
+  test "The completed command runs on the range":
+    let e = createTestEditorWithBuffer("a\nb\nc")
+    e.press(":1,2delet<Tab><Enter>")
+    check e.activeBuffer.len == 1
+    check e.activeBuffer.getLine(0) == "c"
+
+  test "Erasing the name closes the menu":
+    let e = createTestEditorWithBuffer("a\nb\nc")
+    e.press(":1,2d")
+    check e.state.commandCompletionManager.isActive
+    e.press("<Backspace>")
+    check not e.state.commandCompletionManager.isActive
+
+  test "Editing the range in front of a name shows no menu":
+    let e = createTestEditorWithBuffer("a\nb\nc")
+    e.press(":1,2d<Home>5")
+    check e.state.input.line.text == "51,2d"
+    check not e.state.commandCompletionManager.isActive
+    e.press("<Backspace>")
+    check not e.state.commandCompletionManager.isActive
+
+  test "The menu stays under the name":
+    let e = createTestEditorWithBuffer("a\nb\nc")
+    e.press(":1,2de")
+    check e.state.commandCompletionManager.argStartX == 3
+
+  test "A command that takes no range says so and does nothing":
+    let e = createTestEditorWithBuffer("a\nb\nc")
+    e.press(":1,2noh<Enter>")
+    check e.state.statusMessage == "E481: No range allowed: :1,2noh"
+
+  test "No argument completes for a command that refuses the range":
+    let e = createTestEditorWithBuffer("a\nb\nc")
+    e.press(":1,2set<Space>tabst<Tab>")
+    check e.state.input.line.text == "1,2set tabst"
+    check not e.state.commandCompletionManager.isActive()
 
 suite "A mapping to a : command runs it with the mapping's arguments":
   # `"Space w" = "w out.txt"` in [KeyMapping] runs `:w out.txt`, whichever

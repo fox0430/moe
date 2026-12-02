@@ -27,9 +27,9 @@
 ##                        CommandLineParser, CommandLineResult,
 ##                        ArgumentRequiredActions, NoArgumentActions,
 ##                        isNoArgumentAction
-##   - substitute_parser: parseSubstituteCommand and extract* helpers
+##   - substitute_parser: parseSubstituteArgs and the :s flags
 ##   - parser:            newCommandLineParser, addAlias/removeAlias/
-##                        clearAliases, parseCommandLine
+##                        clearAliases, parseCommandLine, parseSubstitute
 ##   - executor:          execute (case dispatch -> CommandLineResult)
 
 import command_line/[types, substitute_parser, parser, executor]

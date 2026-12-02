@@ -140,6 +140,9 @@ type
       ## host's command filter can claim the name first; `execute` applies it.
     range*: ExLineRange
       ## The range in front of the name, stripped by `parseCommandLine`.
+    refusal*: string
+      ## Why a line whose `action` is `claUnknown` does not run, empty when it
+      ## is no command at all.
     args*: seq[string]
     flags*: seq[string]
     rawText*: string

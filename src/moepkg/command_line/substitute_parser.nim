@@ -21,8 +21,6 @@
 
 import std/strutils
 
-import pkg/results
-
 import range_parser, ../regex_syntax
 
 type SubstituteFlags* = object
@@ -73,25 +71,6 @@ proc refusal*(flags: SubstituteFlags): string =
   else:
     ""
 
-proc normalizeSubstituteLongForm*(commandText: string): string =
-  ## Rewrite the `:substitute/...` long form, or any unambiguous prefix of it
-  ## (`:su/`, `:subs/`, ...), to `:s/...`, with or without the leading `:`,
-  ## so the existing `s/` paths handle both.
-  const Long = "substitute"
-  let prefixStart = if commandText.len > 0 and commandText[0] == ':': 1 else: 0
-  var nameStart = prefixStart
-  while nameStart < commandText.len and commandText[nameStart] in ExRangeChars:
-    nameStart.inc
-  var nameEnd = nameStart
-  while nameEnd < commandText.len and commandText[nameEnd] in {'a' .. 'z'}:
-    nameEnd.inc
-  let name = commandText[nameStart ..< nameEnd]
-  if name.len < 2 or name.len > Long.len or not Long.startsWith(name):
-    return commandText
-  if nameEnd >= commandText.len or commandText[nameEnd] != '/':
-    return commandText
-  commandText[0 ..< nameStart] & "s" & commandText[nameEnd ..^ 1]
-
 type SubstituteParseResult* = object ## Result of parsing a substitute command
   isValid*: bool # Whether this is a valid substitute command
   pattern*: string # Search pattern
@@ -109,67 +88,22 @@ proc skipReplacement(s: string, start: int): int =
     i += (if s[i] == '\\': 2 else: 1)
   min(i, s.len)
 
-proc parseSubstituteCommand*(commandText: string): SubstituteParseResult =
-  ## Parse a substitute command and extract pattern, replacement, and flags
-  ## Supports formats:
-  ##   :s/pattern/replacement/flags - current line only
-  ##   :%s/pattern/replacement/flags - all lines
-  ##   :1,10s/pattern/replacement/flags - lines 1 to 10
-  ##   :.,10s/pattern/replacement/flags - current line to line 10
-  ##   :1,.s/pattern/replacement/flags - line 1 to current line
-  ## The pattern and the replacement are kept as typed, backslashes and all, as
-  ## Vim keeps them: the regex reads `\/` as `/`, and so does the replacement.
-  result = SubstituteParseResult(isValid: false)
-
-  if commandText.len < 2:
+proc parseSubstituteArgs*(args: string): SubstituteParseResult =
+  ## Read what follows the name of a :s, `/pattern/replacement/flags`, which may
+  ## still be being typed. The pattern and the replacement are kept as typed,
+  ## backslashes and all, as Vim keeps them: the regex reads `\/` as `/`, and so
+  ## does the replacement.
+  if not args.startsWith('/'):
     return
-
-  let normalized = normalizeSubstituteLongForm(commandText)
-
-  # Remove leading ":"
-  let cmd =
-    if normalized[0] == ':':
-      normalized[1 ..^ 1]
-    else:
-      normalized
-
-  # The range, then `s` and the `/` opening its pattern.
-  let prefix = parseExRangePrefix(cmd).valueOr:
-    return
-  if not cmd.continuesWith("s/", prefix.rest):
-    return
-  # The executor reads the range `parseCommandLine` stripped, not this copy;
-  # the live preview reads this one.
-  let startIdx = prefix.rest + 2
-
   result.isValid = true
-  result.range = prefix.range
 
-  let patternEnd = cmd.skipPattern(startIdx)
-  result.pattern = cmd[startIdx ..< patternEnd]
-  if patternEnd == cmd.len:
+  let patternEnd = args.skipPattern(1)
+  result.pattern = args[1 ..< patternEnd]
+  if patternEnd == args.len:
     return
   result.hasReplacement = true
 
-  let replacementEnd = cmd.skipReplacement(patternEnd + 1)
-  result.replacement = cmd[patternEnd + 1 ..< replacementEnd]
-  if replacementEnd < cmd.len:
-    result.flags = cmd[replacementEnd + 1 ..^ 1]
-
-proc extractSubstituteReplacement*(
-    commandText: string
-): tuple[replacement: string, hasReplacement: bool] =
-  ## Extract the replacement text from a substitute command
-  ## Returns (replacement, true) if replacement section exists (even if empty)
-  ## Returns ("", false) if we haven't reached the replacement section yet
-  let parsed = parseSubstituteCommand(commandText)
-  if parsed.isValid and parsed.hasReplacement:
-    return (parsed.replacement, true)
-  return ("", false)
-
-proc extractSubstituteFlags*(commandText: string): string =
-  ## Extract the flags from a substitute command
-  let parsed = parseSubstituteCommand(commandText)
-  if parsed.isValid:
-    return parsed.flags
-  return ""
+  let replacementEnd = args.skipReplacement(patternEnd + 1)
+  result.replacement = args[patternEnd + 1 ..< replacementEnd]
+  if replacementEnd < args.len:
+    result.flags = args[replacementEnd + 1 ..^ 1]

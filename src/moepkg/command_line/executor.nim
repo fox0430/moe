@@ -70,7 +70,15 @@ proc argumentError*(cmd: ParsedCommand): string =
   ## holds, empty when none: Vim's E172 for a second file name, as the rest of
   ## the name would be dropped, or a source `:picker` has not.
   let action = cmd.abbreviatedAction.get(cmd.action)
-  if action in FileNameActions and cmd.args.len > 1:
+  if action == claSubstitute and "force" in cmd.flags:
+    # Vim delimits a pattern with `!` too.
+    "Only / is supported as the :s delimiter"
+  elif action == claDeleteLines and "force" in cmd.flags:
+    "E477: No ! allowed"
+  elif action == claDeleteLines and cmd.args.len > 0:
+    # Vim takes a register and a count, which are not supported.
+    "E488: Trailing characters: " & cmd.args.join(" ")
+  elif action in FileNameActions and cmd.args.len > 1:
     "Only one file name allowed"
   elif action == claPicker:
     let spec = parsePickerCommand(cmd.argText, cmd.args)
@@ -178,41 +186,40 @@ proc execute*(parser: CommandLineParser, cmd: ParsedCommand): CommandLineResult 
   of claDeleteLines:
     return CommandLineResult(kind: claDeleteLines, deleteRange: cmd.range)
   of claSubstitute:
-    # Parse substitute command using parseSubstituteCommand
-    if cmd.args.len > 0:
-      let parsed = parseSubstituteCommand(":" & cmd.args[0])
-      if not parsed.isValid:
-        return CommandLineResult(
-          kind: claUnknown,
-          errorMessage:
-            "Invalid substitute command format. Usage: :s/pattern/replacement/flags",
-        )
-      # Flags that refuse the :s do so before its pattern is looked for.
-      let refusal = parsed.flags.parseSubstituteFlags.refusal
-      if refusal.len > 0:
-        return CommandLineResult(kind: claUnknown, errorMessage: refusal)
-      let target = parser.substitutePattern(parsed.pattern)
-      if target.pattern.len == 0:
-        return CommandLineResult(
-          kind: claUnknown, errorMessage: "E35: No previous regular expression"
-        )
-      let flags = parser.substituteFlags(target.pattern, parsed.flags, target.match)
-      return CommandLineResult(
-        kind: claSubstitute,
-        pattern: target.pattern,
-        match: target.match,
-        reusedPattern: target.reused,
-        replacement: parsed.replacement,
-        substituteFlags: flags,
-        substituteFlagsText: parsed.flags,
-        substituteRange: cmd.range,
-      )
-    else:
+    # A mapping's words come after the line's own, as in `:s` + ` /a/b/`.
+    var text = cmd.argText
+    let own = text.splitWhitespace.len
+    if cmd.args.len > own:
+      if text.strip.len > 0:
+        text.add ' '
+      text.add cmd.args[own ..^ 1].join(" ")
+    let parsed = parseSubstituteArgs(text)
+    if not parsed.isValid:
       return CommandLineResult(
         kind: claUnknown,
         errorMessage:
           "Invalid substitute command format. Usage: :s/pattern/replacement/flags",
       )
+    # Flags that refuse the :s do so before its pattern is looked for.
+    let refusal = parsed.flags.parseSubstituteFlags.refusal
+    if refusal.len > 0:
+      return CommandLineResult(kind: claUnknown, errorMessage: refusal)
+    let target = parser.substitutePattern(parsed.pattern)
+    if target.pattern.len == 0:
+      return CommandLineResult(
+        kind: claUnknown, errorMessage: "E35: No previous regular expression"
+      )
+    let flags = parser.substituteFlags(target.pattern, parsed.flags, target.match)
+    return CommandLineResult(
+      kind: claSubstitute,
+      pattern: target.pattern,
+      match: target.match,
+      reusedPattern: target.reused,
+      replacement: parsed.replacement,
+      substituteFlags: flags,
+      substituteFlagsText: parsed.flags,
+      substituteRange: cmd.range,
+    )
   of claHelp:
     return CommandLineResult(
       kind: claHelp,
@@ -527,5 +534,10 @@ proc execute*(parser: CommandLineParser, cmd: ParsedCommand): CommandLineResult 
     )
   of claUnknown:
     return CommandLineResult(
-      kind: claUnknown, errorMessage: "Not an editor command: " & cmd.rawText
+      kind: claUnknown,
+      errorMessage:
+        if cmd.refusal.len > 0:
+          cmd.refusal
+        else:
+          "Not an editor command: " & cmd.rawText,
     )

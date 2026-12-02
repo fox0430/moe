@@ -23,14 +23,11 @@
 ## caller recognises its own name from `rest` onwards. Addresses are left
 ## unresolved: `.` needs the cursor and `$` needs the buffer.
 
-import std/strutils
+import std/[parseutils, strutils]
 
 import pkg/results
 
-const
-  ExAddressChars* = {'.', '$', '+', '-', '0' .. '9'}
-    ## Characters of a single address, the `1` or `.` of `1,.`.
-  ExRangeChars* = ExAddressChars + {'%', ','} ## Characters of a whole range prefix.
+const Blanks = {' ', '\t'}
 
 type
   ExAddressBase* = enum
@@ -63,7 +60,7 @@ type
   ExRangePrefix* = object
     ## A parsed range prefix and where the command name starts after it.
     range*: ExLineRange
-    rest*: int ## Index of the first character past the prefix.
+    rest*: int ## Index past the prefix and the blanks and colons after it.
 
   ExRangeResult* = Result[ExRangePrefix, string]
 
@@ -145,9 +142,18 @@ proc parseAddress(
     else:
       discard
 
-  while i < cmd.len and cmd[i] in {'+', '-'}:
-    let sign = if cmd[i] == '+': 1 else: -1
-    i.inc
+  while true:
+    # Blanks may come before an offset, which adds without its sign (`1 2` is
+    # line 3), as in vim.
+    let at = i + cmd.skipWhile(Blanks, i)
+    if at >= cmd.len or cmd[at] notin {'+', '-'} + (if found: Digits else: {}):
+      break
+    let sign = if cmd[at] == '-': -1 else: 1
+    i =
+      if cmd[at] in Digits:
+        at
+      else:
+        at + 1
     var digits = ""
     while i < cmd.len and cmd[i] in {'0' .. '9'}:
       digits.add cmd[i]
@@ -177,27 +183,34 @@ proc parseAddress(
 proc parseExRangePrefix*(cmd: string): ExRangeResult =
   ## Parse the range in front of an Ex command name, which may be absent.
   ##
-  ## `cmd` is the command without its leading `:`. No range is a valid answer
-  ## at index 0, and so is an out-of-buffer address; only an unparsable number
-  ## fails here.
-  if cmd.len == 0:
-    return ok ExRangePrefix(rest: 0)
+  ## `cmd` is the command, with or without its leading `:`. Blanks around the
+  ## addresses are skipped, and colons before and after the range, as in Vim. No
+  ## range is a valid answer, and so is an out-of-buffer address; only an
+  ## unparsable number fails here.
+  const ColonsAndBlanks = Blanks + {':'}
+  var i = cmd.skipWhile(ColonsAndBlanks)
 
-  if cmd[0] == '%':
+  if i < cmd.len and cmd[i] == '%':
     # `%` stands alone, never combined with a comma.
-    return ok ExRangePrefix(range: ExLineRange(kind: erkAll), rest: 1)
-
-  var i = 0
-  let first = ?parseAddress(cmd, i)
-  var last = first
-
-  let foundComma = i < cmd.len and cmd[i] == ','
-  if foundComma:
     i.inc
+    i += cmd.skipWhile(ColonsAndBlanks, i)
+    return ok ExRangePrefix(range: ExLineRange(kind: erkAll), rest: i)
+
+  let first = ?parseAddress(cmd, i)
+  var
+    last = first
+    foundComma = false
+
+  let comma = i + cmd.skipWhile(Blanks, i)
+  if comma < cmd.len and cmd[comma] == ',':
+    foundComma = true
+    i = comma + 1
+    i += cmd.skipWhile(Blanks, i)
     last = ?parseAddress(cmd, i)
 
   if not (first.found or foundComma):
-    # Nothing that could be a range, so the name starts at 0.
-    return ok ExRangePrefix(rest: 0)
+    # Nothing that could be a range, so the name starts here.
+    return ok ExRangePrefix(rest: i)
 
+  i += cmd.skipWhile(ColonsAndBlanks, i)
   ok ExRangePrefix(range: exAddresses(first.address, last.address), rest: i)

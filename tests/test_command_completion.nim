@@ -54,6 +54,34 @@ suite "CommandCompletion - extractCommandPrefix":
     let prefix = extractCommandPrefix(":e file.txt")
     check prefix == "e"
 
+suite "CommandCompletion - a range in front":
+  test "is no part of the name":
+    check extractCommandPrefix(":1,5so") == "so"
+    check parseCommandLine(":% s x") == ("s", "x")
+    check extractCommandPrefix(":1,5") == ""
+    check rangePart(":1, 5 e foo") == "1, 5 "
+    check rangePart(":e 5") == ""
+    check rangePart(":") == ""
+    check rangePart(": e") == " "
+    check not hasRange(": e")
+    check hasRange(":1,5e")
+
+  test "nor is a blank in it the start of the arguments":
+    check not inArguments(":1 , 5 ")
+    check not inArguments(":1, 5 e")
+    check inArguments(":1, 5 e ")
+    check inArguments(":e foo")
+
+  test "offers no argument for a command that refuses it":
+    for line in [":1,5set num", ":1,2syntax o", ":1,2theme d", ":1,2e fo"]:
+      let mgr = newCommandCompletionManager()
+      mgr.triggerBuiltinArgCompletion(line)
+      check not mgr.isActive()
+
+  test "nor does the range end the first argument":
+    check not isPastFirstArgument(":1,5theme dar", "theme")
+    check isPastFirstArgument(":1,5theme dark x", "theme")
+
 suite "CommandCompletion - parseCommandLine":
   test "Parse command without argument :q":
     let (cmd, arg) = parseCommandLine(":q")
@@ -676,6 +704,20 @@ suite "CommandCompletion - triggerCompletion":
     mgr.triggerCompletion(parser, ":q")
     check mgr.allCommands.len == 1
 
+  test "After a range, only commands that take one":
+    let parser = newCommandLineParser()
+    parser.addAlias("noh", claClearSearchHighlight)
+    parser.addAlias("delete", claDeleteLines)
+
+    let mgr = newCommandCompletionManager()
+    mgr.triggerCompletion(parser, ":1,2no")
+    check mgr.state == ccsIdle
+    mgr.triggerCompletion(parser, ":1,2de")
+    check mgr.state == ccsActive
+    check mgr.menu.entries.len == 1
+    mgr.triggerCompletion(parser, ":no")
+    check mgr.state == ccsActive
+
 suite "CommandCompletion - triggerArgumentCompletion":
   test "Trigger set option completion":
     let mgr = newCommandCompletionManager()
@@ -855,13 +897,19 @@ suite "CommandCompletion - triggerArgumentCompletion":
 
       check mgr.state == ccsIdle
 
-  test "A space before the command name completes nothing":
-    for line in [": e", ": cd ", ": theme ", ":  set "]:
+  test "A blank before the command name completes as without it":
+    for line in [": cd ", ": theme ", ":  set "]:
       checkpoint line
       let mgr = newCommandCompletionManager()
       mgr.triggerBuiltinArgCompletion(line, getCurrentDir())
+      let plain = newCommandCompletionManager()
+      plain.triggerBuiltinArgCompletion(
+        ":" & line.strip(chars = {':', ' '}) & " ", getCurrentDir()
+      )
 
-      check mgr.state == ccsIdle
+      check mgr.state == ccsActive
+      check mgr.mode == plain.mode
+      check mgr.argStartX == line.len
 
   test "A user alias gets the argument completions of the command it names":
     let parser = newBuiltinCommandLineParser()
