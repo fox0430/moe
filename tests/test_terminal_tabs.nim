@@ -180,45 +180,51 @@ suite "Terminal tabs - moveWindowToTab":
     check e.activeWindow.mode == EditorMode.Normal
     check e.activeWindow.modeState.kind == mskNone
 
-suite "Terminal tabs - :bnext across windows":
-  proc textAndTerminalWindows(): tuple[e: Editor, text, term: EditorWindow] =
+suite "Terminal tabs - :bnext reaches every session":
+  proc textAndTerminal(): tuple[e: Editor, text, term: TextBuffer] =
+    ## One window on a text buffer, with a Terminal session in the list.
     let e = createTestEditor()
     let textBuf = e.buffers[0]
     let termBuf = registerFakeTerminal(e, "bash")
     require e.tryActivateBuffer(textBuf.id).isOk
     e.activeWindow.bufferIds = @[textBuf.id]
-    require e.vsplit().isOk
-    e.activeWindow.bufferIds = @[termBuf.id]
-    require e.tryActivateBuffer(termBuf.id).isOk
-    e.activeWindow.bufferIds = @[termBuf.id]
-    let term = e.activeWindow
-    e.focusWindow(e.windowManager.previousWindow)
-    (e, e.activeWindow, term)
+    (e, textBuf, termBuf)
 
-  test "crossing onto a Terminal window resumes the session":
-    let (e, text, term) = textAndTerminalWindows()
+  test ":bnext onto a Terminal session resumes it in the window":
+    let (e, _, term) = textAndTerminal()
+    let win = e.activeWindow
 
     e.runCommand("bnext")
 
-    check e.activeWindow == term
-    checkOnSession(e, term, e.buffers[1])
+    check e.activeWindow == win
+    checkOnSession(e, win, term)
     check e.state.mode == EditorMode.Terminal
-    check text.mode == EditorMode.Normal
 
-  test "a browsing Terminal keeps its snapshot when the focus crosses back":
-    let (e, text, term) = textAndTerminalWindows()
-    e.focusWindow(term)
-    let snapshot = e.enterNormal()
-
-    e.runCommand("bnext")
-    check e.activeWindow == text
-    check term.isBrowsingTerminal
-    check term.buffer == snapshot
+  test "the session of a closed window is reached":
+    let (e, text, term) = textAndTerminal()
+    require e.vsplit().isOk
+    require e.tryActivateBuffer(term.id).isOk
+    e.activeWindow.bufferIds = @[term.id]
+    check not e.closeWindow()
+    require e.windowManager.windows.len == 1
+    require e.activeWindow.tabBufferId == text.id
 
     e.runCommand("bnext")
-    check e.activeWindow == term
-    check term.isBrowsingTerminal
-    check term.buffer == snapshot
+
+    checkOnSession(e, e.activeWindow, term)
+
+  test "a browsing Terminal is browsed again when :bnext comes back":
+    let (e, _, term) = textAndTerminal()
+    let win = e.activeWindow
+    e.runCommand("bnext")
+    require win.tabBufferId == term.id
+    discard e.enterNormal()
+
+    e.runCommand("bnext")
+    check win.tabBufferId != term.id
+    e.runCommand("bnext")
+    check win.tabBufferId == term.id
+    check win.isBrowsingTerminal
 
 suite "Terminal tabs - closeTerminalBuffer":
   test "Closing the terminal removes its state and falls back to a sibling tab":

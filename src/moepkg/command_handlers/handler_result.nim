@@ -73,10 +73,10 @@ type
     hrSaveAll # Save all modified buffers (:wa)
     hrSaveAndQuit # Save file and quit
     hrSaveAllAndQuit # Save all modified buffers and quit (:wqa, :xa)
-    hrBufferNext # Move to next tab, then to next window by default
-    hrBufferPrev # Move to previous tab, then to previous window by default
-    hrBufferFirst # Move to first window by default, or to this window's first tab
-    hrBufferLast # Move to last window by default, or to this window's last tab
+    hrBufferNext # Show next buffer in this window
+    hrBufferPrev # Show previous buffer in this window
+    hrBufferFirst # Show first buffer in this window
+    hrBufferLast # Show last buffer in this window
     hrBufferNextTab # Switch to next tab in the active window
     hrBufferPrevTab # Switch to previous tab in the active window
     hrBuffer # Switch to buffer by number or name

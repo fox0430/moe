@@ -138,7 +138,6 @@ timeoutlen = 1000
     config.standard.incrementalSearch = false
     config.standard.popupWindowInExmode = false
     config.standard.autoDeleteParen = false
-    config.standard.bufferCycleAcrossWindows = false
     config.standard.liveReloadOfFile = false
     config.standard.mouse = true
     config.standard.lineWrap = false
@@ -173,7 +172,6 @@ timeoutlen = 1000
     check loaded.standard.incrementalSearch == false
     check loaded.standard.popupWindowInExmode == false
     check loaded.standard.autoDeleteParen == false
-    check loaded.standard.bufferCycleAcrossWindows == false
     check loaded.standard.liveReloadOfFile == false
     check loaded.standard.mouse == true
     check loaded.standard.lineWrap == false
@@ -1110,6 +1108,24 @@ timeout = -5
     check vr.hasErrors
     check "BuildOnSave.timeout" in vr.errors[0].name
     check config.buildOnSave.timeout == 300 # Default value
+
+suite "Config Validation - removed bufferCycleAcrossWindows":
+  test "A saved true passes silently":
+    let (_, vr) = loadFromTomlString("[Standard]\nbufferCycleAcrossWindows = true\n")
+    check vr.errors.len == 0
+
+  test "false is reported as removed":
+    let (_, vr) = loadFromTomlString("[Standard]\nbufferCycleAcrossWindows = false\n")
+    check not vr.hasErrors
+    check vr.errors.len == 1
+    check vr.errors[0].kind == sikDeprecated
+    check vr.errors[0].name == "Standard.bufferCycleAcrossWindows"
+
+  test "A value that is not a bool is an error":
+    let (_, vr) = loadFromTomlString("[Standard]\nbufferCycleAcrossWindows = 1\n")
+    check vr.hasErrors
+    check vr.errors.len == 1
+    check vr.errors[0].kind == sikInvalidValue
 
 suite "Config Validation - StatusLine section":
   test "fullPath is read":

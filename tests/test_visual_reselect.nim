@@ -684,7 +684,9 @@ suite "gv":
 
   test "a command alias run from Visual mode saves the area":
     let e = newTestEditor("one\ntwo\nthree")
-    check e.keyBindingRegistry.addRuntimeMapping(EditorMode.Visual, "K", "bfirst") == ""
+    # Listed with the highest number, so :blast stays on it.
+    e.addBuffer(e.activeBuffer())
+    check e.keyBindingRegistry.addRuntimeMapping(EditorMode.Visual, "K", "blast") == ""
     e.press("j", "v", "j", "K")
     check e.state.mode == EditorMode.Normal
     check not e.state.visualSelection.active

@@ -139,6 +139,25 @@ proc takeStatusLineMerge(toml: TomlValueRef, vr: var ValidationResult): bool =
   if result:
     vr.addDeprecated("StatusLine.merge", "use multipleStatusLine = false instead")
 
+proc dropBufferCycleAcrossWindows(toml: TomlValueRef, vr: var ValidationResult) =
+  ## Drop the removed `[Standard] bufferCycleAcrossWindows` key. `true` was the
+  ## default `:putConfigFile` wrote, so it passes silently.
+  if not toml.getTable().hasKey("Standard") or
+      toml["Standard"].kind != TomlValueKind.Table:
+    return
+  let table = toml["Standard"].getTable()
+  if not table.hasKey("bufferCycleAcrossWindows"):
+    return
+  var across = true
+  loadBool(table, "bufferCycleAcrossWindows", across, vr, "Standard")
+  table.del("bufferCycleAcrossWindows")
+  if not across:
+    vr.addDeprecated(
+      "Standard.bufferCycleAcrossWindows",
+      "removed: :bnext and :bprev now show every buffer in the active window; " &
+        "gt and gT still turn the window's tabs",
+    )
+
 proc buildConfig(toml: TomlValueRef, vr: var ValidationResult): EditorConfig =
   ## The config `toml` sets, with integrated validation. Invalid values are
   ## skipped (keeping defaults) and recorded in `vr`. The Matter grammars are
@@ -148,6 +167,7 @@ proc buildConfig(toml: TomlValueRef, vr: var ValidationResult): EditorConfig =
 
   checkUnknownKeys(toml.getTable(), KnownTopLevelSections, "", vr)
   let mergeStatusLine = takeStatusLineMerge(toml, vr)
+  dropBufferCycleAcrossWindows(toml, vr)
 
   # Load each top-level {.cfgSection.} section (validation integrated into
   # loading). This single macro call expands to the per-section

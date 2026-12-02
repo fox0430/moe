@@ -534,24 +534,20 @@ const CommandLineCommandTable*: seq[CommandLineCommandSpec] = @[
   ),
   CommandLineCommandSpec(
     name: "bn",
-    completionDescription: "Move to the next tab, then on to the next window by default",
+    completionDescription: "Show the next buffer in this window",
     helpEntries: @[],
     action: some(claBufferNext),
     isCanonicalLong: false,
-    keymapBaseDescription: "Move to next tab, then to next window by default",
+    keymapBaseDescription: "Show next buffer in this window",
   ),
   CommandLineCommandSpec(
     name: "bnext",
-    completionDescription: "Move to the next tab, then on to the next window by default",
-    helpEntries: @[
-      HelpEntry(
-        syntax: "bnext",
-        description: "Move to the next tab, then on to the next window by default",
-      )
-    ],
+    completionDescription: "Show the next buffer in this window",
+    helpEntries:
+      @[HelpEntry(syntax: "bnext", description: "Show the next buffer in this window")],
     action: some(claBufferNext),
     isCanonicalLong: false,
-    keymapBaseDescription: "Move to next tab, then to next window by default",
+    keymapBaseDescription: "Show next buffer in this window",
   ),
   CommandLineCommandSpec(
     name: "buffernext",
@@ -564,36 +560,29 @@ const CommandLineCommandTable*: seq[CommandLineCommandSpec] = @[
   ),
   CommandLineCommandSpec(
     name: "bp",
-    completionDescription:
-      "Move to the previous tab, then back to the previous window by default",
+    completionDescription: "Show the previous buffer in this window",
     helpEntries: @[],
     action: some(claBufferPrev),
     isCanonicalLong: false,
-    keymapBaseDescription: "Move to previous tab, then to previous window by default",
+    keymapBaseDescription: "Show previous buffer in this window",
   ),
   CommandLineCommandSpec(
     name: "bprev",
-    completionDescription:
-      "Move to the previous tab, then back to the previous window by default",
+    completionDescription: "Show the previous buffer in this window",
     helpEntries: @[
-      HelpEntry(
-        syntax: "bprev",
-        description:
-          "Move to the previous tab, then back to the previous window by default",
-      )
+      HelpEntry(syntax: "bprev", description: "Show the previous buffer in this window")
     ],
     action: some(claBufferPrev),
     isCanonicalLong: false,
-    keymapBaseDescription: "Move to previous tab, then to previous window by default",
+    keymapBaseDescription: "Show previous buffer in this window",
   ),
   CommandLineCommandSpec(
     name: "bprevious",
-    completionDescription:
-      "Move to the previous tab, then back to the previous window by default",
+    completionDescription: "Show the previous buffer in this window",
     helpEntries: @[],
     action: some(claBufferPrev),
     isCanonicalLong: false,
-    keymapBaseDescription: "Move to previous tab, then to previous window by default",
+    keymapBaseDescription: "Show previous buffer in this window",
   ),
   CommandLineCommandSpec(
     name: "bufferprev",
@@ -606,34 +595,25 @@ const CommandLineCommandTable*: seq[CommandLineCommandSpec] = @[
   ),
   CommandLineCommandSpec(
     name: "bf",
-    completionDescription:
-      "Move to the first window by default, or to this window's first tab",
+    completionDescription: "Show the first buffer in this window",
     helpEntries: @[],
     action: some(claBufferFirst),
     isCanonicalLong: false,
-    keymapBaseDescription:
-      "Move to first window by default, or to this window's first tab",
+    keymapBaseDescription: "Show first buffer in this window",
   ),
   CommandLineCommandSpec(
     name: "bfirst",
-    completionDescription:
-      "Move to the first window by default, or to this window's first tab",
+    completionDescription: "Show the first buffer in this window",
     helpEntries: @[
-      HelpEntry(
-        syntax: "bfirst",
-        description:
-          "Move to the first window by default, or to this window's first tab",
-      )
+      HelpEntry(syntax: "bfirst", description: "Show the first buffer in this window")
     ],
     action: some(claBufferFirst),
     isCanonicalLong: false,
-    keymapBaseDescription:
-      "Move to first window by default, or to this window's first tab",
+    keymapBaseDescription: "Show first buffer in this window",
   ),
   CommandLineCommandSpec(
     name: "brewind",
-    completionDescription:
-      "Move to the first window by default, or to this window's first tab",
+    completionDescription: "Show the first buffer in this window",
     helpEntries: @[],
     action: some(claBufferFirst),
     isCanonicalLong: false,
@@ -649,28 +629,20 @@ const CommandLineCommandTable*: seq[CommandLineCommandSpec] = @[
   ),
   CommandLineCommandSpec(
     name: "bl",
-    completionDescription:
-      "Move to the last window by default, or to this window's last tab",
+    completionDescription: "Show the last buffer in this window",
     helpEntries: @[],
     action: some(claBufferLast),
     isCanonicalLong: false,
-    keymapBaseDescription:
-      "Move to last window by default, or to this window's last tab",
+    keymapBaseDescription: "Show last buffer in this window",
   ),
   CommandLineCommandSpec(
     name: "blast",
-    completionDescription:
-      "Move to the last window by default, or to this window's last tab",
-    helpEntries: @[
-      HelpEntry(
-        syntax: "blast",
-        description: "Move to the last window by default, or to this window's last tab",
-      )
-    ],
+    completionDescription: "Show the last buffer in this window",
+    helpEntries:
+      @[HelpEntry(syntax: "blast", description: "Show the last buffer in this window")],
     action: some(claBufferLast),
     isCanonicalLong: false,
-    keymapBaseDescription:
-      "Move to last window by default, or to this window's last tab",
+    keymapBaseDescription: "Show last buffer in this window",
   ),
   CommandLineCommandSpec(
     name: "bufferlast",

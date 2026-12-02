@@ -21,7 +21,7 @@
 ## tab lists, buffer switching (:b/:bnext/:bprev/...), deletion, terminal
 ## teardown, and file opening into buffers (:e and friends).
 
-import std/[math, strutils, strformat, options, os]
+import std/[algorithm, math, strutils, strformat, options, os]
 
 when not defined(moe.embedded):
   import std/[sequtils, tables]
@@ -303,130 +303,117 @@ when not defined(moe.embedded):
       termState.cleanup()
     e.terminalStates.clear()
 
-type
-  BufferStop = tuple[window: int, tab: BufferId, focusOnly: bool]
-    ## `focusOnly`: the stop takes the focus and turns no tab.
-
-  CycleScope = enum
-    csActiveWindow ## The active window's tabs (gt).
-    csConfigured ## What `bufferCycleAcrossWindows` says (:bnext).
-
-proc crossesWindows(e: Editor, scope: CycleScope): bool =
-  ## Whether the cycle has a file window to cross to: a second one, or any one
-  ## from the sidebar.
-  if scope != csConfigured or not e.config.standard.bufferCycleAcrossWindows:
-    return false
-  let fileWindows = e.mainWindowCount()
-  fileWindows > 1 or (fileWindows == 1 and e.activeWindow.isSidebar)
-
-proc bufferStops(e: Editor, scope: CycleScope): seq[BufferStop] =
-  ## The stops of a cycle, window by window. Only the active window's tabs can
-  ## turn; any other window is one stop on what it shows, as is a window
-  ## under a viewer when crossing.
-  let
-    crossing = e.crossesWindows(scope)
-    activeIndex = e.windowManager.activeWindowIndex
-  for i, win in e.windowManager.windows:
-    if i == activeIndex and (not crossing or e.isShowingTab(win, win.tabBufferId)):
-      for id in win.bufferIds:
-        if e.bufferById(id).isSome:
-          result.add (i, id, false)
-      if win.tabBufferId notin win.bufferIds and e.bufferById(win.tabBufferId).isSome:
-        result.add (i, win.tabBufferId, false)
-    elif crossing and not win.isSidebar:
-      result.add (i, win.tabBufferId, true)
-
-proc currentStop(e: Editor, stops: seq[BufferStop]): int =
-  ## Position of the active window's stop in `stops`, or -1.
-  for i, stop in stops:
-    if stop.window == e.windowManager.activeWindowIndex and
-        (stop.focusOnly or stop.tab == e.activeWindow.tabBufferId):
-      return i
-  -1
-
-proc isOnStop(e: Editor, stop: BufferStop): bool =
-  stop.window == e.windowManager.activeWindowIndex and
-    (stop.focusOnly or e.isShowingTab(e.activeWindow, stop.tab))
-
-proc isOnlyStop(e: Editor, stops: seq[BufferStop]): bool =
-  ## True when no stop leads anywhere but the active window.
-  stops.len == 0 or
-    (stops.len == 1 and stops[0].window == e.windowManager.activeWindowIndex)
-
-proc landOnStop(e: Editor, stop: BufferStop) =
-  e.state.statusMessage = ""
-  if stop.focusOnly:
-    e.focusWindow(stop.window)
-  else:
-    discard e.activateBufferInWindow(e.bufferById(stop.tab).get)
-
-proc refuseCycle(e: Editor, scope: CycleScope): bool =
-  ## Crossing takes the focus away and turns no tab of the active window, so
-  ## only a cycle inside it can be refused.
-  not e.crossesWindows(scope) and e.refuseTabSwitch()
-
-proc cycleStops(e: Editor, scope: CycleScope, step: int) =
-  ## Land `step` (1 or -1) stops on, wrapping around.
-  if e.refuseCycle(scope):
-    return
-  let stops = e.bufferStops(scope)
-  if e.isOnlyStop(stops):
-    e.state.statusMessage = "E88: There is only one buffer"
-    return
-
-  let curIdx = e.currentStop(stops)
-  # An unknown tab reads as "outside the list", so either way wraps to its end.
-  e.landOnStop(
-    stops[
-      if curIdx < 0:
-        (if step > 0: 0 else: stops.high)
-      else:
-        floorMod(curIdx + step, stops.len)
-    ]
+proc listedBufferIds(e: Editor): seq[BufferId] =
+  ## Every buffer of the list, by buffer number, as `:bnext` walks them.
+  for buf in e.buffers:
+    result.add buf.id
+  result.sort(
+    proc(x, y: BufferId): int =
+      cmp(x.int, y.int)
   )
 
-proc landOnEndStop(e: Editor, last: bool) =
-  if e.refuseCycle(csConfigured):
+proc landOnBuffer(e: Editor, id: BufferId) =
+  ## Show `id` in the active window, as `:b N` does.
+  e.state.statusMessage = ""
+  let buf = e.bufferById(id).get
+  if e.activateBufferInWindow(buf) != tabSwitchRefused:
+    e.addBufferToWindowList(buf)
+
+proc cycleBuffers(e: Editor, step: int) =
+  ## Show the buffer `step` (1 or -1) numbers on from the active window's, in
+  ## the active window, wrapping around (Vim's `:bnext`/`:bprevious`). With one
+  ## buffer it stays, as Vim does.
+  if e.refuseTabSwitch():
     return
-  let stops = e.bufferStops(csConfigured)
-  if not e.isOnlyStop(stops):
-    let stop =
-      if last:
-        stops[^1]
-      else:
-        stops[0]
-    if not e.isOnStop(stop):
-      e.landOnStop(stop)
-      return
-  e.state.statusMessage = "Already at " & (if last: "last" else: "first") & " buffer"
+  let ids = e.listedBufferIds()
+  if ids.len == 0:
+    return
+  let current = e.activeWindow.tabBufferId.int
+  var target = -1
+  if step > 0:
+    for i, id in ids:
+      if id.int > current:
+        target = i
+        break
+    if target < 0:
+      target = 0
+  else:
+    for i in countdown(ids.high, 0):
+      if ids[i].int < current:
+        target = i
+        break
+    if target < 0:
+      target = ids.high
+  e.landOnBuffer(ids[target])
+
+proc landOnEndBuffer(e: Editor, last: bool) =
+  ## Show the buffer with the lowest or highest number (Vim's `:bfirst` /
+  ## `:blast`). Silent when the window already shows it.
+  if e.refuseTabSwitch():
+    return
+  let ids = e.listedBufferIds()
+  if ids.len == 0:
+    return
+  let id =
+    if last:
+      ids[^1]
+    else:
+      ids[0]
+  if e.isShowingTab(e.activeWindow, id):
+    e.state.statusMessage = ""
+  else:
+    e.landOnBuffer(id)
 
 proc switchToNextBuffer*(e: Editor) =
-  ## Move to the next tab (:bnext). With `bufferCycleAcrossWindows`, the focus
-  ## goes on from a window's last tab to what the next window shows.
-  e.cycleStops(csConfigured, 1)
+  ## Show the next buffer by number in the active window (:bnext).
+  e.cycleBuffers(1)
 
 proc switchToPrevBuffer*(e: Editor) =
-  ## Move to the previous tab (:bprev). With `bufferCycleAcrossWindows`, the
-  ## focus goes back from a window's first tab to what the previous window shows.
-  e.cycleStops(csConfigured, -1)
+  ## Show the previous buffer by number in the active window (:bprev).
+  e.cycleBuffers(-1)
 
 proc switchToFirstBuffer*(e: Editor) =
-  ## Move to the first stop (:bfirst): the first window with
-  ## `bufferCycleAcrossWindows`, else the active window's first tab.
-  e.landOnEndStop(last = false)
+  ## Show the buffer with the lowest number in the active window (:bfirst).
+  e.landOnEndBuffer(last = false)
 
 proc switchToLastBuffer*(e: Editor) =
-  ## Move to the last stop (:blast): the last window with
-  ## `bufferCycleAcrossWindows`, else the active window's last tab.
-  e.landOnEndStop(last = true)
+  ## Show the buffer with the highest number in the active window (:blast).
+  e.landOnEndBuffer(last = true)
+
+proc windowTabs(e: Editor): seq[BufferId] =
+  ## The active window's tabs that still name a buffer, in order.
+  let win = e.activeWindow
+  for id in win.bufferIds:
+    if e.bufferById(id).isSome:
+      result.add id
+  if win.tabBufferId notin win.bufferIds and e.bufferById(win.tabBufferId).isSome:
+    result.add win.tabBufferId
+
+proc cycleWindowTabs(e: Editor, step: int) =
+  ## Land `step` (1 or -1) tabs on in the active window, wrapping around. With
+  ## one tab it stays silently, as Vim's `gt` with one tab page.
+  if e.refuseTabSwitch():
+    return
+  let tabs = e.windowTabs()
+  if tabs.len < 2:
+    e.state.statusMessage = ""
+    return
+  let curIdx = tabs.find(e.activeWindow.tabBufferId)
+  let next =
+    if curIdx < 0:
+      (if step > 0: 0 else: tabs.high)
+    else:
+      floorMod(curIdx + step, tabs.len)
+  e.state.statusMessage = ""
+  discard e.activateBufferInWindow(e.bufferById(tabs[next]).get)
 
 proc switchToNextTab*(e: Editor) =
   ## Switch to the next tab in the active window's tab list (gt).
-  e.cycleStops(csActiveWindow, 1)
+  e.cycleWindowTabs(1)
 
 proc switchToPrevTab*(e: Editor) =
   ## Switch to the previous tab in the active window's tab list (gT).
-  e.cycleStops(csActiveWindow, -1)
+  e.cycleWindowTabs(-1)
 
 proc commandAlternate(e: Editor): Option[TextBuffer] =
   ## The alternate buffer of the active window, or from the FileTree sidebar

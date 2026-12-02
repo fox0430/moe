@@ -5003,12 +5003,12 @@ suite "handlePasteEvent":
 
     check e.state.input.line.text == "wor"
 
-suite "handleKeyCombo - :bnext crossing a window under forceInsertMode":
+suite "handleKeyCombo - :bnext under forceInsertMode":
   proc press(e: Editor, keys: varargs[string]) =
     for key in keys:
       check e.handleKeyCombo(parseKeyCombo(key).get)
 
-  test "the window left behind ends its session":
+  test "the buffer left behind ends its session":
     let config = newEditorConfig()
     config.standard.forceInsertMode = true
     let e = newEditor(config)
@@ -5016,8 +5016,8 @@ suite "handleKeyCombo - :bnext crossing a window under forceInsertMode":
     e.syncActiveWindow()
     e.enforceModePolicy()
     let start = e.activeWindow
-    check e.vsplitWithBuffer(newTextBuffer("second")).isOk
-    let target = e.activeWindow
+    let second = newTextBuffer("second")
+    check e.vsplitWithBuffer(second).isOk
     e.focusWindow(e.windowManager.windows.find(start))
     require e.state.mode == EditorMode.Insert
     let startBuffer = start.buffer
@@ -5028,14 +5028,14 @@ suite "handleKeyCombo - :bnext crossing a window under forceInsertMode":
       e.press($ch)
     e.press("Enter")
 
-    check e.activeWindow == target
+    check e.activeWindow == start
+    check start.buffer == second
     check not startBuffer.inTransaction
-    check start.mode != EditorMode.Insert
     check e.state.mode == EditorMode.Insert
-    check target.buffer.inTransaction
+    check second.inTransaction
 
     e.press("y")
-    check $target.buffer.getLine(0) == "ysecond"
+    check $second.getLine(0) == "ysecond"
     check $startBuffer.getLine(0) == "x"
 
 suite "handleKeyCombo - gt and gT stay in the window":
@@ -5054,19 +5054,17 @@ suite "handleKeyCombo - gt and gT stay in the window":
     require e.activeWindow.bufferIds.len == 2
     (e, lone, e.activeWindow)
 
-  for across in [true, false]:
-    test "with bufferCycleAcrossWindows = " & $across:
-      let (e, lone, tabs) = twoTabsBesideOne()
-      e.config.standard.bufferCycleAcrossWindows = across
+  test "gt and gT turn the active window's tabs":
+    let (e, lone, tabs) = twoTabsBesideOne()
 
-      e.press("g", "t")
-      check e.activeWindow == tabs
-      check tabs.tabBufferId == tabs.bufferIds[0]
+    e.press("g", "t")
+    check e.activeWindow == tabs
+    check tabs.tabBufferId == tabs.bufferIds[0]
 
-      e.press("g", "T")
-      check e.activeWindow == tabs
-      check tabs.tabBufferId == tabs.bufferIds[^1]
-      check lone.bufferIds.len == 1
+    e.press("g", "T")
+    check e.activeWindow == tabs
+    check tabs.tabBufferId == tabs.bufferIds[^1]
+    check lone.bufferIds.len == 1
 
 suite "handleKeyCombo - Insert resumes after the Ctrl-o command":
   # Vim 9.2 resumes Insert once the command ends, whether it succeeded, failed
@@ -5088,13 +5086,14 @@ suite "handleKeyCombo - Insert resumes after the Ctrl-o command":
     for key in keys:
       check e.handleKeyCombo(parseKeyCombo(key).get)
 
-  test ":bnext crossing a window resumes Insert in the window landed on":
+  test ":bnext resumes Insert in the buffer it shows":
     let e = newEditor(newEditorConfig())
     e.state.registers = initRegisters()
     e.syncActiveWindow()
     let start = e.activeWindow
-    check e.vsplitWithBuffer(newTextBuffer("second")).isOk
-    let target = e.activeWindow
+    let first = start.buffer
+    let second = newTextBuffer("second")
+    check e.vsplitWithBuffer(second).isOk
     e.focusWindow(e.windowManager.windows.find(start))
 
     e.press("i", "C-o", ":")
@@ -5102,12 +5101,13 @@ suite "handleKeyCombo - Insert resumes after the Ctrl-o command":
       e.press($ch)
     e.press("Enter")
 
-    check e.activeWindow == target
+    check e.activeWindow == start
+    check start.buffer == second
     check e.state.mode == EditorMode.Insert
-    check not start.buffer.inTransaction
+    check not first.inTransaction
     e.press("x")
-    check $target.buffer.getLine(0) == "xsecond"
-    check $start.buffer.getLine(0) == ""
+    check $second.getLine(0) == "xsecond"
+    check $first.getLine(0) == ""
 
   for (name, content, keys, typed) in [
     ("a motion", "abc def", @["w"], "abc xdef"),

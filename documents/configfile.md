@@ -184,7 +184,6 @@ ignoring case and `_`. `${filetype}` expands to `Name`.
 | lineWrap | bool | true | Enable line wrapping |
 | timeoutlen | integer | 1000 | Key mapping timeout in milliseconds (0 = no timeout) |
 | bracketSplit | string (enum: disable, noIndent, indent) | disable | Behavior when pressing Enter between matching bracket pairs (disable/noIndent/indent) |
-| bufferCycleAcrossWindows | bool | true | Let :bnext, :bprev, :bfirst and :blast go on past the ends of a window to what the other windows show, moving only the focus. Other windows keep their tab, so tabs before the shown one take :bprev or gt. false keeps them in the active window |
 <!-- AUTO-GEN:end Standard -->
 
 
@@ -1074,10 +1073,10 @@ modified-buffer guard for `:bdelete` / `:quit` apply automatically. The runtime
 
 | Alias | Description |
 |:----|:----|
-| bn / bnext | Move to next tab, then to next window by default |
-| bp / bprev / bprevious | Move to previous tab, then to previous window by default |
-| bf / bfirst | Move to first window by default, or to this window's first tab |
-| bl / blast | Move to last window by default, or to this window's last tab |
+| bn / bnext | Show next buffer in this window |
+| bp / bprev / bprevious | Show previous buffer in this window |
+| bf / bfirst | Show first buffer in this window |
+| bl / blast | Show last buffer in this window |
 | bd / bdelete | Delete current buffer |
 | filetree | Toggle FileTree sidebar |
 | picker | Pick from a list filtered as you type |
@@ -1503,10 +1502,10 @@ Available command names:
 | hsplit | Horizontal split |
 | new | New buffer in horizontal split |
 | vnew | New buffer in vertical split |
-| buffernext | Next tab, then next window by default |
-| bufferprev | Previous tab, then previous window by default |
-| bufferfirst | First window by default, or this window's first tab |
-| bufferlast | Last window by default, or this window's last tab |
+| buffernext | Show next buffer in this window |
+| bufferprev | Show previous buffer in this window |
+| bufferfirst | Show first buffer in this window |
+| bufferlast | Show last buffer in this window |
 | bufferdelete | Delete buffer |
 | buffer | Switch to buffer |
 | stripwhitespace | Strip trailing whitespace |
