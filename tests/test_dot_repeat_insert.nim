@@ -442,7 +442,9 @@ suite "what else Insert mode types again":
 
   test "the count of [count]i is typed before an Insert mapping's command":
     let e = newVimLikeEditor(@[""], 0, 0)
-    check e.keyBindingRegistry.addRuntimeMapping(EditorMode.Insert, "K", "bnext") == ""
+    # Listed with the highest number, so :blast stays on it.
+    e.addBuffer(e.activeBuffer())
+    check e.keyBindingRegistry.addRuntimeMapping(EditorMode.Insert, "K", "blast") == ""
     e.press("3ixK")
     check e.state.mode == EditorMode.Normal
     check e.lines == @["xxx"]

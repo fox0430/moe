@@ -91,23 +91,25 @@ proc processWindowResult*(e: Editor, r: HandlerResult, activeBuffer: TextBuffer)
     else:
       e.state.statusMessage = activated.error
     return true
-  of hrBufferNext:
-    e.switchToNextBuffer()
-    return true
-  of hrBufferPrev:
-    e.switchToPrevBuffer()
-    return true
-  of hrBufferFirst:
-    e.switchToFirstBuffer()
-    return true
-  of hrBufferLast:
-    e.switchToLastBuffer()
-    return true
-  of hrBufferNextTab:
-    e.switchToNextTab()
-    return true
-  of hrBufferPrevTab:
-    e.switchToPrevTab()
+  of hrBufferNext, hrBufferPrev, hrBufferFirst, hrBufferLast, hrBufferNextTab,
+      hrBufferPrevTab:
+    # As a Vim error, the refusal ends the mapping that ran it.
+    let refused = e.activeWindow.checkTabSwitch().isErr
+    case r.kind
+    of hrBufferNext:
+      e.switchToNextBuffer()
+    of hrBufferPrev:
+      e.switchToPrevBuffer()
+    of hrBufferFirst:
+      e.switchToFirstBuffer()
+    of hrBufferLast:
+      e.switchToLastBuffer()
+    of hrBufferNextTab:
+      e.switchToNextTab()
+    else:
+      e.switchToPrevTab()
+    if refused:
+      e.state.beep()
     return true
   of hrBuffer:
     if not e.switchToBuffer(r.bufferArg):

@@ -863,10 +863,10 @@ bool, open the enum popup, or start editing an int/float/string/color.
 | `delete` | Delete current line and copy to register |
 | `ls` | Display all buffers |
 | `b {number\|name\|#}` | Switch to buffer |
-| `bprev` | Move to the previous tab, then back to the previous window by default |
-| `bnext` | Move to the next tab, then on to the next window by default |
-| `bfirst` | Move to the first window by default, or to this window's first tab |
-| `blast` | Move to the last window by default, or to this window's last tab |
+| `bprev` | Show the previous buffer in this window |
+| `bnext` | Show the next buffer in this window |
+| `bfirst` | Show the first buffer in this window |
+| `blast` | Show the last buffer in this window |
 | `bd [number\|name\|#]` | Delete buffer |
 | `bd! [number\|name\|#]` | Delete buffer, discarding unsaved changes or ending its job |
 | `vs` | Vertical split window |
@@ -968,7 +968,7 @@ bool, open the enum popup, or start editing an int/float/string/color.
 | `conflictprev` | Jump to previous git merge conflict block |
 <!-- AUTO-GEN:end CommandMode -->
 
-`bnext`, `bprev`, `bfirst` and `blast` turn only the active window's tabs. Past the window's ends they move the focus to what the other windows show, leaving those windows as they are, so `bnext` alone does not reach a tab before the one shown: use `bprev` or `gt`. Set `Standard.bufferCycleAcrossWindows` to false to keep them in the active window.
+`bnext`, `bprev`, `bfirst` and `blast` show, in the active window, the next, previous, lowest-numbered and highest-numbered buffer of the list, as Vim does. `bnext` and `bprev` wrap around, and reach every buffer `:ls` lists, also those no window shows (for example after `:q` closed their window). In the FileTree they are refused with E1513, as in a Vim window with 'winfixbuf'.
 
 </details>
 
