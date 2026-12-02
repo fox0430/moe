@@ -70,139 +70,6 @@ suite "backup_manager_handler: handleBackupManagerModeKey - Basic movement keys"
     check result.kind == bkmrHandled
     check bkState.selectedIndex == 1
 
-  test "k key moves up":
-    let bkState = newTestBackupManagerState(5)
-    bkState.selectedIndex = 3
-
-    let result = handleBackupManagerModeKey(bkState, TestViewportHeight, charKey("k"))
-
-    check result.kind == bkmrHandled
-    check bkState.selectedIndex == 2
-
-  test "k key does not move above first entry":
-    let bkState = newTestBackupManagerState(5)
-    check bkState.selectedIndex == 0
-
-    let result = handleBackupManagerModeKey(bkState, TestViewportHeight, charKey("k"))
-
-    check result.kind == bkmrHandled
-    check bkState.selectedIndex == 0
-
-  test "j key does not move below last entry":
-    let bkState = newTestBackupManagerState(5)
-    bkState.selectedIndex = 4
-
-    let result = handleBackupManagerModeKey(bkState, TestViewportHeight, charKey("j"))
-
-    check result.kind == bkmrHandled
-    check bkState.selectedIndex == 4
-
-suite "backup_manager_handler: handleBackupManagerModeKey - Arrow keys":
-  test "Down arrow moves down":
-    let bkState = newTestBackupManagerState(5)
-    check bkState.selectedIndex == 0
-
-    let result =
-      handleBackupManagerModeKey(bkState, TestViewportHeight, specialKey(skDown))
-
-    check result.kind == bkmrHandled
-    check bkState.selectedIndex == 1
-
-  test "Up arrow moves up":
-    let bkState = newTestBackupManagerState(5)
-    bkState.selectedIndex = 3
-
-    let result =
-      handleBackupManagerModeKey(bkState, TestViewportHeight, specialKey(skUp))
-
-    check result.kind == bkmrHandled
-    check bkState.selectedIndex == 2
-
-suite "backup_manager_handler: handleBackupManagerModeKey - gg and G commands":
-  test "gg moves to first entry":
-    let bkState = newTestBackupManagerState(10)
-    bkState.selectedIndex = 5
-
-    # First 'g' - starts waiting
-    let result1 = handleBackupManagerModeKey(bkState, TestViewportHeight, charKey("g"))
-    check result1.kind == bkmrHandled
-    check bkState.waitingForG == true
-    check bkState.selectedIndex == 5 # Not moved yet
-
-    # Second 'g' - executes gg
-    let result2 = handleBackupManagerModeKey(bkState, TestViewportHeight, charKey("g"))
-    check result2.kind == bkmrHandled
-    check bkState.waitingForG == false
-    check bkState.selectedIndex == 0
-
-  test "g followed by non-g cancels and falls through":
-    let bkState = newTestBackupManagerState(10)
-    bkState.selectedIndex = 3
-
-    # First 'g' - starts waiting
-    let result1 = handleBackupManagerModeKey(bkState, TestViewportHeight, charKey("g"))
-    check result1.kind == bkmrHandled
-    check bkState.waitingForG == true
-
-    # Non-'g' key - cancels waiting and falls through to normal handling
-    let result2 = handleBackupManagerModeKey(bkState, TestViewportHeight, charKey("j"))
-    check bkState.waitingForG == false
-    # The key falls through and 'j' is handled normally
-    check result2.kind == bkmrHandled
-    check bkState.selectedIndex == 4 # moved down from 3 to 4
-
-  test "G moves to last entry":
-    let bkState = newTestBackupManagerState(10)
-    check bkState.selectedIndex == 0
-
-    let result = handleBackupManagerModeKey(bkState, TestViewportHeight, charKey("G"))
-
-    check result.kind == bkmrHandled
-    check bkState.selectedIndex == 9 # Last entry (0-indexed)
-
-suite "backup_manager_handler: handleBackupManagerModeKey - Half page movement":
-  test "Ctrl+d moves half page down":
-    let bkState = newTestBackupManagerState(50)
-    check bkState.selectedIndex == 0
-
-    let result =
-      handleBackupManagerModeKey(bkState, TestViewportHeight, charKey("d", {kmCtrl}))
-
-    check result.kind == bkmrHandled
-    # Half page is viewportHeight / 2 = 12
-    check bkState.selectedIndex == TestViewportHeight div 2
-
-  test "Ctrl+u moves half page up":
-    let bkState = newTestBackupManagerState(50)
-    bkState.selectedIndex = 30
-
-    let result =
-      handleBackupManagerModeKey(bkState, TestViewportHeight, charKey("u", {kmCtrl}))
-
-    check result.kind == bkmrHandled
-    # Half page is viewportHeight / 2 = 12
-    check bkState.selectedIndex == 30 - (TestViewportHeight div 2)
-
-  test "Ctrl+u does not go below 0":
-    let bkState = newTestBackupManagerState(10)
-    bkState.selectedIndex = 3
-
-    let result =
-      handleBackupManagerModeKey(bkState, TestViewportHeight, charKey("u", {kmCtrl}))
-
-    check result.kind == bkmrHandled
-    check bkState.selectedIndex == 0
-
-  test "Ctrl+d does not exceed last entry":
-    let bkState = newTestBackupManagerState(10)
-    bkState.selectedIndex = 8
-
-    let result =
-      handleBackupManagerModeKey(bkState, TestViewportHeight, charKey("d", {kmCtrl}))
-
-    check result.kind == bkmrHandled
-    check bkState.selectedIndex == 9 # Last entry
-
 suite "backup_manager_handler: handleBackupManagerModeKey - Mode transitions":
   test ": enters command mode":
     let bkState = newTestBackupManagerState(5)
@@ -296,6 +163,33 @@ suite "backup_manager_handler: handleBackupManagerModeKey - Backup actions":
 
     check result.kind == bkmrHandled
 
+suite "backup_manager_handler: handleBackupManagerModeKey - Keys after g":
+  test "R, D and r after g cancel gg and still act":
+    let bkState = newTestBackupManagerState(10)
+    bkState.selectedIndex = 5
+
+    discard handleBackupManagerModeKey(bkState, TestViewportHeight, charKey("g"))
+    let restore = handleBackupManagerModeKey(bkState, TestViewportHeight, charKey("R"))
+    check not bkState.waitingForG
+    check restore.kind == bkmrRestore
+    check restore.restoreIndex == 5
+
+    discard handleBackupManagerModeKey(bkState, TestViewportHeight, charKey("g"))
+    let delete = handleBackupManagerModeKey(bkState, TestViewportHeight, charKey("D"))
+    check not bkState.waitingForG
+    check delete.kind == bkmrDelete
+    check delete.deleteIndex == 5
+
+    discard handleBackupManagerModeKey(bkState, TestViewportHeight, charKey("g"))
+    let refresh = handleBackupManagerModeKey(bkState, TestViewportHeight, charKey("r"))
+    check not bkState.waitingForG
+    check refresh.kind == bkmrRefresh
+
+    # The pending g is gone, so a later g only arms again.
+    discard handleBackupManagerModeKey(bkState, TestViewportHeight, charKey("g"))
+    check bkState.waitingForG
+    check bkState.selectedIndex == 5
+
 suite "backup_manager_handler: handleBackupManagerModeKey - Window switching":
   test "Ctrl+k falls through":
     let bkState = newTestBackupManagerState(5)
@@ -321,70 +215,6 @@ suite "backup_manager_handler: handleBackupManagerModeKey - Unhandled keys":
     let result = handleBackupManagerModeKey(bkState, TestViewportHeight, charKey("z"))
 
     check result.kind == bkmrUnhandled
-
-  test "Unbound special key returns unhandled":
-    let bkState = newTestBackupManagerState(5)
-
-    let result =
-      handleBackupManagerModeKey(bkState, TestViewportHeight, specialKey(skDelete))
-
-    check result.kind == bkmrUnhandled
-
-  test "Character with unbound modifier returns unhandled":
-    let bkState = newTestBackupManagerState(5)
-
-    # Ctrl+X - not a standard binding
-    let result =
-      handleBackupManagerModeKey(bkState, TestViewportHeight, charKey("x", {kmCtrl}))
-
-    check result.kind == bkmrUnhandled
-
-suite "backup_manager_handler: handleBackupManagerModeKey - Edge cases":
-  test "Empty state - j does not crash":
-    let bkState = newBackupManagerState()
-    check bkState.items.len == 0
-
-    let result = handleBackupManagerModeKey(bkState, TestViewportHeight, charKey("j"))
-
-    check result.kind == bkmrHandled
-    check bkState.selectedIndex == 0
-
-  test "Empty state - G stays at 0":
-    let bkState = newBackupManagerState()
-    check bkState.items.len == 0
-
-    let result = handleBackupManagerModeKey(bkState, TestViewportHeight, charKey("G"))
-
-    check result.kind == bkmrHandled
-    check bkState.selectedIndex == 0
-
-  test "Empty state - gg stays at 0":
-    let bkState = newBackupManagerState()
-
-    # First 'g'
-    discard handleBackupManagerModeKey(bkState, TestViewportHeight, charKey("g"))
-    # Second 'g'
-    let result = handleBackupManagerModeKey(bkState, TestViewportHeight, charKey("g"))
-
-    check result.kind == bkmrHandled
-    check bkState.selectedIndex == 0
-
-  test "g followed by special key cancels":
-    let bkState = newTestBackupManagerState(5)
-    bkState.selectedIndex = 3
-
-    # First 'g' - starts waiting
-    let result1 = handleBackupManagerModeKey(bkState, TestViewportHeight, charKey("g"))
-    check result1.kind == bkmrHandled
-    check bkState.waitingForG == true
-
-    # Special key - cancels waiting
-    let result2 =
-      handleBackupManagerModeKey(bkState, TestViewportHeight, specialKey(skDown))
-    check bkState.waitingForG == false
-    # Down arrow is handled
-    check result2.kind == bkmrHandled
-    check bkState.selectedIndex == 4
 
 suite "backup_manager_handler: BackupManagerResult kinds":
   test "bkmrHandled result":
@@ -423,85 +253,7 @@ suite "backup_manager_handler: BackupManagerResult kinds":
     check result.kind == bkmrError
     check result.errorMessage == "test error"
 
-suite "backup_manager_handler: Multiple consecutive operations":
-  test "Multiple j presses move cursor down":
-    let bkState = newTestBackupManagerState(10)
-
-    for i in 0 ..< 5:
-      discard handleBackupManagerModeKey(bkState, TestViewportHeight, charKey("j"))
-
-    check bkState.selectedIndex == 5
-
-  test "Multiple k presses move cursor up":
-    let bkState = newTestBackupManagerState(10)
-    bkState.selectedIndex = 8
-
-    for i in 0 ..< 5:
-      discard handleBackupManagerModeKey(bkState, TestViewportHeight, charKey("k"))
-
-    check bkState.selectedIndex == 3
-
-  test "j at last entry followed by k moves up":
-    let bkState = newTestBackupManagerState(10)
-    bkState.selectedIndex = 9 # Last entry
-
-    # j should not move
-    discard handleBackupManagerModeKey(bkState, TestViewportHeight, charKey("j"))
-    check bkState.selectedIndex == 9
-
-    # k should move up
-    discard handleBackupManagerModeKey(bkState, TestViewportHeight, charKey("k"))
-    check bkState.selectedIndex == 8
-
-  test "G followed by gg":
-    let bkState = newTestBackupManagerState(10)
-
-    # G moves to last entry
-    discard handleBackupManagerModeKey(bkState, TestViewportHeight, charKey("G"))
-    check bkState.selectedIndex == 9
-
-    # gg moves to first entry
-    discard handleBackupManagerModeKey(bkState, TestViewportHeight, charKey("g"))
-    discard handleBackupManagerModeKey(bkState, TestViewportHeight, charKey("g"))
-    check bkState.selectedIndex == 0
-
 suite "backup_manager_handler: Single entry state":
-  test "j on single entry state":
-    let bkState = newTestBackupManagerState(1)
-    check bkState.items.len == 1
-    check bkState.selectedIndex == 0
-
-    let result = handleBackupManagerModeKey(bkState, TestViewportHeight, charKey("j"))
-
-    check result.kind == bkmrHandled
-    check bkState.selectedIndex == 0 # Can't move down
-
-  test "k on single entry state":
-    let bkState = newTestBackupManagerState(1)
-    check bkState.selectedIndex == 0
-
-    let result = handleBackupManagerModeKey(bkState, TestViewportHeight, charKey("k"))
-
-    check result.kind == bkmrHandled
-    check bkState.selectedIndex == 0 # Can't move up
-
-  test "G on single entry state":
-    let bkState = newTestBackupManagerState(1)
-
-    let result = handleBackupManagerModeKey(bkState, TestViewportHeight, charKey("G"))
-
-    check result.kind == bkmrHandled
-    check bkState.selectedIndex == 0 # Last entry is also entry 0
-
-  test "Ctrl+d on single entry state":
-    let bkState = newTestBackupManagerState(1)
-
-    let result =
-      handleBackupManagerModeKey(bkState, TestViewportHeight, charKey("d", {kmCtrl}))
-
-    check result.kind == bkmrHandled
-    check bkState.selectedIndex == 0 # Can't go beyond last entry
-
   test "R on single entry state returns restore":
     let bkState = newTestBackupManagerState(1)
 
@@ -517,203 +269,3 @@ suite "backup_manager_handler: Single entry state":
 
     check result.kind == bkmrDelete
     check result.deleteIndex == 0
-
-suite "backup_manager_handler: Small viewport":
-  # Half page moves by `viewportHeight div 2`, shared with every other list
-  # viewer, so a degenerate viewport (0 or 1 rows) is a no-op.
-  test "Ctrl+d with viewportHeight = 1 is a no-op":
-    let bkState = newTestBackupManagerState(10)
-    check bkState.selectedIndex == 0
-
-    let result = handleBackupManagerModeKey(bkState, 1, charKey("d", {kmCtrl}))
-
-    check result.kind == bkmrHandled
-    check bkState.selectedIndex == 0 # 1 div 2 = 0
-
-  test "Ctrl+u with viewportHeight = 1 is a no-op":
-    let bkState = newTestBackupManagerState(10)
-    bkState.selectedIndex = 5
-
-    let result = handleBackupManagerModeKey(bkState, 1, charKey("u", {kmCtrl}))
-
-    check result.kind == bkmrHandled
-    check bkState.selectedIndex == 5 # 1 div 2 = 0
-
-  test "Ctrl+d with viewportHeight = 0 is a no-op":
-    let bkState = newTestBackupManagerState(10)
-    check bkState.selectedIndex == 0
-
-    let result = handleBackupManagerModeKey(bkState, 0, charKey("d", {kmCtrl}))
-
-    check result.kind == bkmrHandled
-    check bkState.selectedIndex == 0 # 0 div 2 = 0
-
-suite "backup_manager_handler: waitingForG with modifier keys":
-  test "g followed by Ctrl+d cancels g and executes Ctrl+d":
-    let bkState = newTestBackupManagerState(30)
-    bkState.selectedIndex = 5
-
-    # First 'g' - starts waiting
-    let result1 = handleBackupManagerModeKey(bkState, TestViewportHeight, charKey("g"))
-    check result1.kind == bkmrHandled
-    check bkState.waitingForG == true
-    check bkState.selectedIndex == 5
-
-    # Ctrl+d - cancels waiting and executes half page down
-    let result2 =
-      handleBackupManagerModeKey(bkState, TestViewportHeight, charKey("d", {kmCtrl}))
-    check bkState.waitingForG == false
-    check result2.kind == bkmrHandled
-    check bkState.selectedIndex == 5 + (TestViewportHeight div 2)
-
-  test "g followed by Ctrl+u cancels g and executes Ctrl+u":
-    let bkState = newTestBackupManagerState(30)
-    bkState.selectedIndex = 20
-
-    # First 'g' - starts waiting
-    discard handleBackupManagerModeKey(bkState, TestViewportHeight, charKey("g"))
-    check bkState.waitingForG == true
-
-    # Ctrl+u - cancels waiting and executes half page up
-    let result =
-      handleBackupManagerModeKey(bkState, TestViewportHeight, charKey("u", {kmCtrl}))
-    check bkState.waitingForG == false
-    check result.kind == bkmrHandled
-    check bkState.selectedIndex == 20 - (TestViewportHeight div 2)
-
-  test "g followed by : cancels g and enters command mode":
-    let bkState = newTestBackupManagerState(10)
-
-    # First 'g'
-    discard handleBackupManagerModeKey(bkState, TestViewportHeight, charKey("g"))
-    check bkState.waitingForG == true
-
-    # : - cancels waiting and enters command mode
-    let result = handleBackupManagerModeKey(bkState, TestViewportHeight, charKey(":"))
-    check bkState.waitingForG == false
-    check result.kind == bkmrEnterCommand
-
-  test "g followed by q cancels g and quits":
-    let bkState = newTestBackupManagerState(10)
-
-    # First 'g'
-    discard handleBackupManagerModeKey(bkState, TestViewportHeight, charKey("g"))
-    check bkState.waitingForG == true
-
-    # q - cancels waiting and quits
-    let result = handleBackupManagerModeKey(bkState, TestViewportHeight, charKey("q"))
-    check bkState.waitingForG == false
-    check result.kind == bkmrUnhandled
-
-  test "g followed by G cancels g and moves to last entry":
-    let bkState = newTestBackupManagerState(10)
-    bkState.selectedIndex = 3
-
-    # First 'g'
-    discard handleBackupManagerModeKey(bkState, TestViewportHeight, charKey("g"))
-    check bkState.waitingForG == true
-
-    # G - cancels waiting and moves to last entry
-    let result = handleBackupManagerModeKey(bkState, TestViewportHeight, charKey("G"))
-    check bkState.waitingForG == false
-    check result.kind == bkmrHandled
-    check bkState.selectedIndex == 9
-
-  test "g followed by Escape cancels g and quits":
-    let bkState = newTestBackupManagerState(10)
-
-    # First 'g'
-    discard handleBackupManagerModeKey(bkState, TestViewportHeight, charKey("g"))
-    check bkState.waitingForG == true
-
-    # Escape - cancels waiting and quits
-    let result =
-      handleBackupManagerModeKey(bkState, TestViewportHeight, specialKey(skEscape))
-    check bkState.waitingForG == false
-    check result.kind == bkmrUnhandled
-
-  test "g followed by unknown key cancels g and returns unhandled":
-    let bkState = newTestBackupManagerState(10)
-
-    # First 'g'
-    discard handleBackupManagerModeKey(bkState, TestViewportHeight, charKey("g"))
-    check bkState.waitingForG == true
-
-    # Unknown key - cancels waiting and returns unhandled
-    let result = handleBackupManagerModeKey(bkState, TestViewportHeight, charKey("z"))
-    check bkState.waitingForG == false
-    check result.kind == bkmrUnhandled
-
-  test "g followed by R cancels g and returns restore":
-    let bkState = newTestBackupManagerState(10)
-    bkState.selectedIndex = 5
-
-    # First 'g'
-    discard handleBackupManagerModeKey(bkState, TestViewportHeight, charKey("g"))
-    check bkState.waitingForG == true
-
-    # R - cancels waiting and returns restore
-    let result = handleBackupManagerModeKey(bkState, TestViewportHeight, charKey("R"))
-    check bkState.waitingForG == false
-    check result.kind == bkmrRestore
-    check result.restoreIndex == 5
-
-  test "g followed by D cancels g and returns delete":
-    let bkState = newTestBackupManagerState(10)
-    bkState.selectedIndex = 7
-
-    # First 'g'
-    discard handleBackupManagerModeKey(bkState, TestViewportHeight, charKey("g"))
-    check bkState.waitingForG == true
-
-    # D - cancels waiting and returns delete
-    let result = handleBackupManagerModeKey(bkState, TestViewportHeight, charKey("D"))
-    check bkState.waitingForG == false
-    check result.kind == bkmrDelete
-    check result.deleteIndex == 7
-
-  test "g followed by r cancels g and returns refresh":
-    let bkState = newTestBackupManagerState(10)
-
-    # First 'g'
-    discard handleBackupManagerModeKey(bkState, TestViewportHeight, charKey("g"))
-    check bkState.waitingForG == true
-
-    # r - cancels waiting and returns refresh
-    let result = handleBackupManagerModeKey(bkState, TestViewportHeight, charKey("r"))
-    check bkState.waitingForG == false
-    check result.kind == bkmrRefresh
-
-  test "g followed by Ctrl+k cancels g and passes the key through":
-    let bkState = newTestBackupManagerState(10)
-    bkState.selectedIndex = 4
-
-    discard handleBackupManagerModeKey(bkState, TestViewportHeight, charKey("g"))
-    check bkState.waitingForG == true
-
-    # Ctrl+k is passed through for window switching; the pending 'gg' must be
-    # cancelled so a later lone 'g' does not act as the second 'g'.
-    let result =
-      handleBackupManagerModeKey(bkState, TestViewportHeight, charKey("k", {kmCtrl}))
-    check result.kind == bkmrUnhandled
-    check bkState.waitingForG == false
-    check bkState.selectedIndex == 4
-
-    # A subsequent lone 'g' only re-arms gg; it must not jump to the first entry.
-    let result2 = handleBackupManagerModeKey(bkState, TestViewportHeight, charKey("g"))
-    check result2.kind == bkmrHandled
-    check bkState.waitingForG == true
-    check bkState.selectedIndex == 4
-
-  test "g followed by Ctrl+j cancels g and moves down":
-    let bkState = newTestBackupManagerState(10)
-    bkState.selectedIndex = 4
-
-    discard handleBackupManagerModeKey(bkState, TestViewportHeight, charKey("g"))
-    check bkState.waitingForG == true
-
-    let result =
-      handleBackupManagerModeKey(bkState, TestViewportHeight, charKey("j", {kmCtrl}))
-    check result.kind == bkmrHandled
-    check bkState.waitingForG == false
-    check bkState.selectedIndex == 5

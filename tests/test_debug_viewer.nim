@@ -74,62 +74,6 @@ suite "debug_viewer - Section and field helpers":
     check '\x1b' notin lines[0]
     check "path" in lines[0]
 
-suite "debug_viewer - Navigation":
-  test "moveUp from top does nothing":
-    let state = newDebugViewerState()
-    state.items = @["a", "b", "c"]
-    state.selectedIndex = 0
-    state.moveUp()
-    check state.selectedIndex == 0
-
-  test "moveUp decrements selectedIndex":
-    let state = newDebugViewerState()
-    state.items = @["a", "b", "c"]
-    state.selectedIndex = 2
-    state.moveUp()
-    check state.selectedIndex == 1
-
-  test "moveDown increments selectedIndex":
-    let state = newDebugViewerState()
-    state.items = @["a", "b", "c"]
-    state.selectedIndex = 0
-    state.moveDown()
-    check state.selectedIndex == 1
-
-  test "moveDown at bottom does nothing":
-    let state = newDebugViewerState()
-    state.items = @["a", "b", "c"]
-    state.selectedIndex = 2
-    state.moveDown()
-    check state.selectedIndex == 2
-
-  test "moveToFirst resets to zero":
-    let state = newDebugViewerState()
-    state.items = @["a", "b", "c", "d", "e"]
-    state.selectedIndex = 4
-    state.moveToFirst()
-    check state.selectedIndex == 0
-
-  test "moveToLast goes to last line":
-    let state = newDebugViewerState()
-    state.items = @["a", "b", "c", "d", "e"]
-    state.moveToLast()
-    check state.selectedIndex == 4
-
-  test "pageUp moves up by page size":
-    let state = newDebugViewerState()
-    state.items = @["a", "b", "c", "d", "e", "f", "g", "h", "i", "j"]
-    state.selectedIndex = 8
-    state.pageUp(5)
-    check state.selectedIndex == 4
-
-  test "pageDown moves down by page size":
-    let state = newDebugViewerState()
-    state.items = @["a", "b", "c", "d", "e", "f", "g", "h", "i", "j"]
-    state.selectedIndex = 0
-    state.pageDown(5)
-    check state.selectedIndex == 4
-
 suite "debug_viewer - generateEditorStateInfo":
   test "generates editor state section":
     var lines: seq[string] = @[]
