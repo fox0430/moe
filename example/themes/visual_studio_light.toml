@@ -106,7 +106,7 @@ bitwise = { fg = "#000000" }
 brace = { fg = "#000000" }
 bracket = { fg = "#000000" }
 builtinAttribute = { fg = "#000000" }
-builtinType = { fg = "#0000ff" }
+builtinType = { fg = "#000000" }
 colon = { fg = "#000000" }
 comma = { fg = "#000000" }
 comparison = { fg = "#000000" }

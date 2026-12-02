@@ -2515,6 +2515,20 @@ statusLineNormalMode = { fg = "#111111", bg = "#222222" }
       rgb("#444444")
     check colors[EditorColorPairIndex.markdownCode].foreground.rgb == rgb("#555555")
 
+  test "builtinType falls back to builtin":
+    inc testFileCounter
+    let testFile =
+      getTempDir() / "moe_test_theme_builtin_type_fallback_" & $testFileCounter &
+      ".toml"
+    writeFile(testFile, "[Colors]\n" & "builtin = { fg = \"#0067c0\" }\n")
+    defer:
+      removeFile(testFile)
+
+    let result = loadThemeFromToml(testFile)
+    require result.isOk
+    check result.get[EditorColorPairIndex.builtinType].foreground.rgb ==
+      rgb("#0067c0")
+
   test "Markdown keys without a valid fg take the replaced key's fg":
     inc testFileCounter
     let testFile =

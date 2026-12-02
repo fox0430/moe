@@ -39,6 +39,7 @@ import tokenizer, syntax_jslike
 const
   javaScriptBooleans* = jsBooleans
   javaScriptBuiltins* = jsBuiltins
+  javaScriptBuiltinTypes* = jsBuiltinTypes
   javaScriptSpecialVars* = jsSpecialVars
   javaScriptkeywords* = jsKeywords
 
