@@ -169,7 +169,7 @@ suite "Buffer - replaceLines":
     check buf.modifiedLines[1] == lmkUnmodified
     check buf.modifiedLines[2] == lmkModified
 
-  test "keepRows leaves what is attached to the shared rows where it is":
+  test "rrKeep leaves what is attached to the shared rows where it is":
     let buf = bufferOf("a", "b", "c", "d")
     buf.setLineMarker(1, LineMarkerKind.GitChanged)
     buf.markError(1)
@@ -179,12 +179,12 @@ suite "Buffer - replaceLines":
     check buf.diagnosticMarker(1) == some(LineMarkerKind.SyntaxError)
     check buf.hasBookmark(1)
 
-  test "Without keepRows the old rows take their attachments with them":
+  test "Giving the rows up takes their attachments with them":
     let buf = bufferOf("a", "b", "c", "d")
     buf.setLineMarker(1, LineMarkerKind.GitChanged)
     buf.markError(1)
     buf.toggleBookmark(1)
-    check buf.replaceLines(1, 2, ["B", "C"], keepRows = false).isOk
+    check buf.replaceLines(1, 2, ["B", "C"], rows = rrFilter).isOk
     check buf.contents == @["a", "B", "C", "d"]
     check buf.markers.allIt(it[0].isNone and it[1].isNone)
     check buf.bookmarkLines.len == 0
@@ -200,11 +200,11 @@ suite "Buffer - replaceLines":
     check buf.getLineMarker(2) == some(LineMarkerKind.GitChanged)
     check buf.diagnosticMarker(2) == some(LineMarkerKind.SyntaxError)
 
-  test "Without keepRows a fold moves as Vim's filter moves it":
+  test "A filter moves a fold as Vim's filter moves it":
     # Vim 9.2: fold 2,4, then `:3,4!printf '1\n2\n3\n'` and u keep it 2,4.
     let buf = bufferOf("a", "b", "c", "d", "e")
     check buf.foldState.addFold(1, 3)
-    check buf.replaceLines(2, 2, ["1", "2", "3"], keepRows = false).isOk
+    check buf.replaceLines(2, 2, ["1", "2", "3"], rows = rrFilter).isOk
     check buf.contents == @["a", "b", "1", "2", "3", "e"]
     check buf.foldState.folds[0] ==
       Fold(startLine: 1, endLine: 3, flag: ffClosed, source: fsManual)
@@ -252,7 +252,7 @@ suite "Buffer - replaceLines":
     buf.toggleBookmark(1)
     check buf.foldState.addFold(1, 2)
     check buf.foldState.addFold(3, 4)
-    check buf.replaceLines(0, 5, @["1", "2", "3"], keepRows = false).isOk
+    check buf.replaceLines(0, 5, @["1", "2", "3"], rows = rrFilter).isOk
     check buf.bookmarkLines.len == 0
     check buf.foldState.folds.mapIt((it.startLine, it.endLine)) == @[(1, 2)]
     check buf.undo().isOk
@@ -301,13 +301,144 @@ suite "Buffer - replaceLines":
     check buf.replaceLines(0, 1, ["x\r"]).isOk
     check buf[0] == "x"
 
+suite "Buffer - marks across a filter, as Vim's":
+  # Vim 9.2: '< on line 3, '> on 6, 'a on 4, 'b on 6 column 3 and 'c on 8,
+  # then `:'<,'>!{command}`. The rows the output takes keep their marks; the
+  # rest of the old rows lose theirs, and send '< and '> to the first row.
+  proc pos(line, column: int): BufferPosition =
+    BufferPosition(line: line, column: column)
+
+  proc marked(backend: BufferBackend): TextBuffer =
+    result =
+      bufferOf(backend, @["l1", "l2", "b", "b", "a", "cccc", "l7", "l8", "l9", "l10"])
+    result.lastVisual = some(VisualArea(start: pos(2, 0), cursor: pos(5, 0)))
+    result.namedMarks['a'] = some(pos(3, 0))
+    result.namedMarks['b'] = some(pos(5, 2))
+    result.namedMarks['c'] = some(pos(7, 0))
+
+  proc marks(
+      b: TextBuffer
+  ): (int, int, Option[BufferPosition], Option[BufferPosition], Option[BufferPosition]) =
+    (
+      b.lastVisual.get.start.line,
+      b.lastVisual.get.cursor.line,
+      b.namedMarks['a'],
+      b.namedMarks['b'],
+      b.namedMarks['c'],
+    )
+
+  let
+    unset = none(BufferPosition)
+    before = (2, 5, some(pos(3, 0)), some(pos(5, 2)), some(pos(7, 0)))
+    filters = [
+      ("sort", @["a", "b", "b", "cccc"], before),
+      (
+        "sed p",
+        @["b", "b", "b", "b", "a", "a", "cccc", "cccc"],
+        (2, 5, some(pos(3, 0)), some(pos(5, 2)), some(pos(11, 0))),
+      ),
+      ("sort -u", @["a", "b", "cccc"], (2, 2, some(pos(3, 0)), unset, some(pos(6, 0)))),
+      ("tail -1", @["cccc"], (2, 2, unset, unset, some(pos(4, 0)))),
+      ("true", newSeq[string](), (2, 2, unset, unset, some(pos(3, 0)))),
+    ]
+
+  for backend in BufferBackend:
+    for (command, output, after) in filters:
+      test command & " (" & $backend & ")":
+        let b = marked(backend)
+        check b.replaceLines(2, 4, output, rows = rrFilter).isOk
+        check b.marks == after
+        check b.undo().isOk
+        check b.marks == before
+        check b.redo().isOk
+        check b.marks == after
+
+suite "Buffer - marks set after a filter, across its undo and redo":
+  # Vim 9.2: `:3,6!sort`, then `4mark b` and `u` drops 'b; then `4mark c` and
+  # `<C-r>` drops 'c. Undo and redo move marks as u_undoredo, not as the filter.
+  test "Undo and redo drop the marks on the rows they put back":
+    # PieceTable undoes from a snapshot, which leaves the marks as they are.
+    for backend in BufferBackend:
+      if backend == PieceTable:
+        continue
+      let b = bufferOf(backend, @["l1", "l2", "d", "c", "b", "a", "l7", "l8"])
+      check b.replaceLines(2, 4, ["a", "b", "c", "d"], rows = rrFilter).isOk
+      b.namedMarks['b'] = some(BufferPosition(line: 3))
+      check b.undo().isOk
+      check b.namedMarks['b'].isNone
+      b.namedMarks['c'] = some(BufferPosition(line: 3))
+      check b.redo().isOk
+      check b.namedMarks['c'].isNone
+
+suite "Buffer - marks across a coarse rewrite":
+  # Unrelated text in place of the old rows: the named marks on them go, the
+  # Visual area keeps the rows both sides have, as Vim's commands move it.
+  proc pos(line, column: int): BufferPosition =
+    BufferPosition(line: line, column: column)
+
+  test "The marks on the rows go, '< and '> stay on the rows kept":
+    let b = bufferOf(@["l1", "l2", "a", "b", "c", "d", "l7", "l8"])
+    b.lastVisual = some(VisualArea(start: pos(2, 0), cursor: pos(5, 1)))
+    b.namedMarks['a'] = some(pos(2, 0))
+    b.namedMarks['b'] = some(pos(3, 1))
+    b.namedMarks['c'] = some(pos(6, 0))
+    check b.replaceLines(2, 4, ["x", "y"], rows = rrRewrite).isOk
+    check b.lastVisual.get.start.line == 2
+    check b.lastVisual.get.cursor.line == 4
+    check b.namedMarks['a'].isNone
+    check b.namedMarks['b'].isNone
+    check b.namedMarks['c'] == some(pos(4, 0))
+    check b.undo().isOk
+    check b.namedMarks['a'] == some(pos(2, 0))
+    check b.namedMarks['b'] == some(pos(3, 1))
+    check b.namedMarks['c'] == some(pos(6, 0))
+
+  test "replaceAllLines rewrites a coarse hunk, not as a filter":
+    let b = bufferOf(@["a", "b", "c"])
+    check b.replaceAllLines(["x", "y"]).get.coarse
+    check b.undoStack.peekLast.transactionChanges[0].replaceLinesRows == rrRewrite
+
+suite "Buffer - a filter that answers with nothing":
+  test "The changelist points at line 0":
+    # Vim 9.2: `:%!true` on three lines, then `g;` goes to line 1.
+    let b = bufferOf(@["a", "b", "c"])
+    check b.deleteAllLines().isOk
+    check b.contents == @[""]
+    check b.changeList == @[BufferPosition(line: 0, column: 0)]
+
+  test "Undo and redo put line 0 on the changelist":
+    # Vim 9.2: `:%!true` on three lines, then `u` and `<C-r>`: line 1 both
+    # times, where its saved rows start.
+    for backend in BufferBackend:
+      let b = bufferOf(backend, @["a", "b", "c"])
+      check b.deleteAllLines().isOk
+      check b.undo().isOk
+      check b.changeList[^1] == BufferPosition(line: 0, column: 0)
+      check b.redo().isOk
+      check b.changeList[^1] == BufferPosition(line: 0, column: 0)
+
+  test "Undo of deleted lines puts their first on the changelist":
+    # Vim 9.2: `:2,4d` on five lines, then `u`: line 2.
+    let b = bufferOf(@["a", "b", "c", "d", "e"])
+    check b.deleteLines(1, 3).isOk
+    check b.undo().isOk
+    check b.changeList[^1] == BufferPosition(line: 1, column: 0)
+
+  test "Undo puts the cursor on line 0 when a command deleted every line":
+    # Vim 9.2: `:%d` on three lines, then `u` puts the cursor on line 1.
+    let b = bufferOf(@["a", "b", "c"])
+    let txr = withTransaction(b, "delete lines"):
+      check b.deleteLines(0, 2).isOk
+    check txr.isOk
+    check b.undo().get == BufferPosition(line: 0, column: 0)
+
 suite "Buffer - replaceLines against the per-line sequence":
   ## The bulk change has to land exactly where the insert/delete/replace loop it
   ## replaced did, or a marker, fold or bookmark quietly moves a line.
   proc applyPerLine(
-      b: TextBuffer, start, delete: int, lines: seq[string], keepRows: bool
+      b: TextBuffer, start, delete: int, lines: seq[string], rows: ReplacedRows
   ) =
-    if not keepRows:
+    if rows != rrKeep:
       # The old rows leave, then the replacement arrives in their place.
       for _ in 0 ..< delete:
         check b.deleteLine(start).isOk
@@ -330,7 +461,7 @@ suite "Buffer - replaceLines against the per-line sequence":
         oldLen = 1 + rng.rand(7)
         start = rng.rand(oldLen)
         delete = rng.rand(oldLen - start)
-        keepRows = rng.rand(1) == 0
+        rows = ReplacedRows(rng.rand(2))
       var lines: seq[string]
       for i in 0 ..< oldLen:
         lines.add "line " & $i
@@ -346,7 +477,7 @@ suite "Buffer - replaceLines against the per-line sequence":
         continue
       # Giving the old rows up empties the buffer in the per-line reference
       # when the span is the whole buffer, which no edit API allows.
-      if not keepRows and delete == oldLen:
+      if rows != rrKeep and delete == oldLen:
         continue
 
       let
@@ -360,8 +491,8 @@ suite "Buffer - replaceLines against the per-line sequence":
 
       # Folds move as Vim moves them for the one change, which the per-line
       # sequence does not answer to, so they are checked around the span.
-      check bulk.replaceLines(start, delete, replacement, keepRows = keepRows).isOk
-      perLine.applyPerLine(start, delete, replacement, keepRows)
+      check bulk.replaceLines(start, delete, replacement, rows = rows).isOk
+      perLine.applyPerLine(start, delete, replacement, rows)
       check bulk.state.unfolded == perLine.state.unfolded
       checkFoldsOutside(
         before.folds, bulk.foldState.folds, start, delete, replacement.len
@@ -485,7 +616,8 @@ suite "Buffer - replaceLineSpans":
       let backend = [GapBuffer, SqrtDecomp, Rope, PieceTable][iteration mod 4]
       let
         oldLen = 1 + rng.rand(12)
-        keepRows = rng.rand(3) > 0
+        rows = (if rng.rand(3) > 0: rrKeep
+        else: ReplacedRows(1 + rng.rand(1)))
       var lines: seq[string]
       for i in 0 ..< oldLen:
         lines.add "line " & $i
@@ -518,7 +650,7 @@ suite "Buffer - replaceLineSpans":
         continue
       # Giving the old rows up empties the buffer in the reference when a span
       # takes all of it.
-      if not keepRows and spans.anyIt(it.delete == oldLen):
+      if rows != rrKeep and spans.anyIt(it.delete == oldLen):
         continue
 
       let
@@ -531,10 +663,10 @@ suite "Buffer - replaceLineSpans":
       each.decorate(eachRng)
       let before = bulk.state
 
-      check bulk.replaceLineSpans(spans, keepRows).isOk
+      check bulk.replaceLineSpans(spans, rows).isOk
       var offset = 0
       for s in spans:
-        check each.replaceLines(s.start + offset, s.delete, s.insert, keepRows).isOk
+        check each.replaceLines(s.start + offset, s.delete, s.insert, rows).isOk
         offset += s.insert.len - s.delete
       check bulk.state == each.state
       check bulk.undoStack.len == 1

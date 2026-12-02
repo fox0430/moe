@@ -1029,6 +1029,27 @@ suite "Filter op":
     discard buf.undo()
     check buf.lines == @["b", "a"]
 
+  test "Nothing in place of every line takes the marks on them, as in Vim":
+    # Vim 9.2: 'a and '< on line 1, '> on 3, `:%!true`, then u.
+    let (editor, buf) = filterEditor(@["a", "b", "c"])
+    buf.namedMarks['a'] = some(BufferPosition(line: 0, column: 0))
+    buf.lastVisual =
+      some(VisualArea(start: BufferPosition(line: 0), cursor: BufferPosition(line: 2)))
+
+    waitFor editor.runFilter(buf, "true", 0, 2)
+
+    check buf.lines == @[""]
+    check buf.namedMarks['a'].isNone
+    check buf.lastVisual.get.start.line == 0
+    check buf.lastVisual.get.cursor.line == 0
+    # Vim's u puts the cursor back on line 1.
+    let undone = buf.undo()
+    check undone.isOk
+    check undone.get == BufferPosition(line: 0, column: 0)
+    check buf.lines == @["a", "b", "c"]
+    check buf.namedMarks['a'] == some(BufferPosition(line: 0, column: 0))
+    check buf.lastVisual.get.cursor.line == 2
+
   test "Only the window the filter was typed in follows the output":
     # Vim moves the cursor of the window the command was given to. Another
     # split on the same buffer keeps looking where its user left it.

@@ -330,7 +330,7 @@ proc hunksOf(b: TextBuffer, spans: openArray[LineEdit]): Result[seq[LineHunk], s
   ok(hunks)
 
 proc swapSpans(
-    b: TextBuffer, spans: openArray[LineEdit], keepRows: bool, column: int
+    b: TextBuffer, spans: openArray[LineEdit], rows: ReplacedRows, column: int
 ): Result[(), string] =
   ## Swap `spans`, top down and apart, as one change; see replaceLineSpans.
   var hunks = ?b.hunksOf(spans)
@@ -367,7 +367,7 @@ proc swapSpans(
       kind: ckReplaceLines,
       replaceLinesHunks: move hunks,
       replaceLinesColumn: column,
-      replaceLinesKeepRows: keepRows,
+      replaceLinesRows: rows,
     )
   )
   ok(())
@@ -377,31 +377,29 @@ proc replaceLines*(
     start: int,
     delete: int,
     lines: openArray[string],
-    keepRows: bool = true,
+    rows = rrKeep,
     column = 0,
 ): Result[(), string] =
   ## Swap the `delete` lines at `start` for `lines`, as one change recorded and
   ## reported to the row-remap subscribers once, so the per-line side arrays
   ## shift once instead of once per rewritten line.
   ##
-  ## `keepRows = false` gives the old rows up: their markers and bookmarks go
-  ## with them instead of staying on unrelated replacement text. The folds
-  ## move as Vim's filter moves them.
+  ## `rows` other than `rrKeep` gives the old rows up: their markers and
+  ## bookmarks go with them instead of staying on unrelated replacement text,
+  ## and the marks and folds move as `rows` says.
   ## `column` is where the rewrite starts on the first line, which undo and the
   ## changelist report as the change's position.
   ##
   ## CR is stripped for decoded buffers; lines must not contain separators.
-  b.swapSpans(
-    [LineEdit(start: start, delete: delete, insert: @lines)], keepRows, column
-  )
+  b.swapSpans([LineEdit(start: start, delete: delete, insert: @lines)], rows, column)
 
 proc replaceLineSpans*(
-    b: TextBuffer, spans: openArray[LineEdit], keepRows: bool = true
+    b: TextBuffer, spans: openArray[LineEdit], rows = rrKeep
 ): Result[(), string] =
   ## Swap `spans`, ascending and apart, as one change: undo takes them back
-  ## together, and the side arrays and semantic overlay shift once. `keepRows`
+  ## together, and the side arrays and semantic overlay shift once. `rows`
   ## and CR stripping are as for replaceLines.
-  b.swapSpans(spans, keepRows, column = 0)
+  b.swapSpans(spans, rows, column = 0)
 
 # A NoUndo swap skips undo and changeSeq and moves only what is drawn over the
 # text, which revertNoUndo moves back. Marks, the last Visual area and jumps
@@ -448,7 +446,7 @@ proc replaceLineSpansNoUndo*(
     b.backendReplaceLines(hunk.start, hunk.oldText.len, hunk.newText)
   b.advanceContentVersion()
   let change = BufferChange(
-    kind: ckReplaceLines, replaceLinesHunks: hunks, replaceLinesKeepRows: true
+    kind: ckReplaceLines, replaceLinesHunks: hunks, replaceLinesRows: rrKeep
   )
   b.followChange(change, NoUndoFollowers, indentFolds = false)
   if indentFolds.isSome:
@@ -521,19 +519,27 @@ proc deleteAllLines*(b: TextBuffer): Result[(), string] =
   ## Delete every line, leaving one empty line. The empty line is added below
   ## first so the old rows are all dropped: their marks, folds and bookmarks
   ## go (the folds do not come back on undo, as in Vim), and the last Visual
-  ## area lands on line 0.
+  ## area lands on line 0. Undo and the changelist point at line 0, as in Vim,
+  ## when it is the first change of its command.
   if not b.inTransaction:
     return withTransaction(b, "delete all lines"):
       let r = b.deleteAllLines()
       if r.isErr:
         return r
-  let count = b.len
+  let
+    count = b.len
+    first = b.currentTransaction.isSome and b.currentTransaction.get.changes.len == 0
   # Vim saves them all and the empty line left.
   b.savingRows(RowSpan(start: 0, before: count, after: 1)):
     let inserted = b.insert(count, "")
     if inserted.isErr:
       return inserted
-    result = b.replaceLines(0, count, [], keepRows = false)
+    result = b.replaceLines(0, count, [], rows = rrFilter)
+  if result.isOk and first:
+    # The empty line went in below, at a row that did not stay.
+    b.currentTransaction.get.changedAt = some(BufferPosition(line: 0))
+    if b.currentTransaction.get.cursorPos.isNone:
+      b.currentTransaction.get.cursorPos = some(BufferPosition(line: 0))
 
 proc deleteLines*(b: TextBuffer, first, last: int): Result[(), string] =
   ## Delete lines `first` to `last` as one command, as Vim's del_lines; all of
@@ -958,9 +964,10 @@ proc replaceAllLines*(
   # All hunks as one change, so the side arrays shift once for the lot.
   let txr = withTransaction(b, description):
     # A coarse hunk puts unrelated text on the lines it covers, so markers and
-    # bookmarks go with the old lines and the folds move as over a filter; a
-    # line-by-line script keeps the rows both sides share.
-    let r = b.replaceLineSpans(diff.hunks, keepRows = not diff.coarse)
+    # bookmarks go with the old lines; a line-by-line script keeps the rows
+    # both sides share.
+    let r =
+      b.replaceLineSpans(diff.hunks, rows = (if diff.coarse: rrRewrite else: rrKeep))
     if r.isErr:
       return err(r.error)
   if txr.isErr:

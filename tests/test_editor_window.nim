@@ -1656,6 +1656,90 @@ suite "Other windows on the buffer follow its text":
     e.lspEdit((9, 0), (12, 0), "")
     check other.shows == (9, 11, 1)
 
+  # Expected as Vim 9.2 with `:12,15!{command}`, which the buffer's rewrite
+  # with rrFilter stands for.
+  proc filterRows(e: Editor, output: openArray[string]) =
+    check e.activeBuffer.replaceLines(11, 4, output, rows = rrFilter).isOk
+
+  test "A filter keeps the cursor and the top line on the rows its output takes":
+    for (output, place) in [
+      (@["a", "b", "c"], (12, 12, 0)), (@["a", "b", "c", "d", "e", "f"], (14, 14, 2))
+    ]:
+      let (e, other) = twoWindows()
+      other.place(place[0], place[1], place[2])
+      e.filterRows(output)
+      check other.shows == place
+
+  test "A filter takes the cursor and the top line on the rows it drops above them":
+    for (output, place) in [
+      (@["a", "b", "c"], (14, 14, 2)),
+      (@["a"], (12, 12, 0)),
+      (newSeq[string](), (12, 12, 1)),
+    ]:
+      let (e, other) = twoWindows()
+      other.place(place[0], place[1], place[2])
+      e.filterRows(output)
+      check other.shows == (10, 10, 0)
+
+  test "Jumps on the rows a filter drops go to its first row":
+    let (e, _) = twoWindows()
+    let jumps = e.jumpsOn([10, 11, 12, 13, 14, 15, 19])
+    e.filterRows(["a", "b", "c"])
+    check e.state.jumpList.list.mapIt(it.line) ==
+      jumps.mapIt(
+        if it == 14:
+          11
+        elif it >= 15:
+          it - 1
+        else:
+          it
+      )
+
+  test "A filter takes a top line on its first row to the row above":
+    # Vim 9.2: top line 12, then `:12,15!sort`; its mark_adjust keeps a top
+    # line on the first row it moves, which the old rows then take with them.
+    for output in [@["a", "b", "c", "d"], @["a"]]:
+      let (e, other) = twoWindows()
+      other.place(11, 20, 1)
+      e.filterRows(output)
+      check other.shows == (10, 16 + output.len, 1)
+
+  test "A filter shows its first output row in a top line just below it":
+    # Vim 9.2: top line 16, then `:12,15!{command}`: the output goes in just
+    # above it, which keeps it there, and the old rows go.
+    for output in [@["a", "b", "c"], @["a", "b", "c", "d", "e", "f"]]:
+      let (e, other) = twoWindows()
+      other.place(15, 20, 1)
+      e.filterRows(output)
+      check other.shows == (11, 16 + output.len, 1)
+
+  test "A filter starts a top line it moves onto its output at that row's start":
+    let (e, other) = twoWindows()
+    other.place(12, 12, 0)
+    other.viewport.topWrapOffset = 2
+    e.filterRows(["a", "b", "c"])
+    check other.shows == (12, 12, 0)
+    check other.viewport.topWrapOffset == 0
+
+  # A coarse rewrite (BufWritePre output, reload) moves them as Vim's commands
+  # do: the rows both sides have stay, the rest go.
+  proc rewriteRows(e: Editor, first: int, output: openArray[string]) =
+    check e.activeBuffer.replaceLines(first, 4, output, rows = rrRewrite).isOk
+
+  test "A coarse rewrite keeps the cursor and the top line on the rows it keeps":
+    let (e, other) = twoWindows()
+    other.place(12, 13, 1)
+    e.rewriteRows(11, ["a", "b", "c"])
+    check other.shows == (12, 13, 1)
+
+  test "A coarse rewrite takes the cursor on the rows it drops to the last it keeps":
+    # Rows at the end of the buffer: the line it lands on is still there.
+    let (e, other) = twoWindows()
+    other.place(39, 39, 2)
+    e.rewriteRows(36, ["a", "b"])
+    check other.shows == (37, 37, 0)
+    check e.activeBuffer.len == 38
+
   test "Jumps on lines an LSP edit deletes go to the start of the span":
     let (e, _) = twoWindows()
     let jumps = e.jumpsOn([9, 10, 11, 12, 13])

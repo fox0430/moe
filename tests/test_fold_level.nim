@@ -372,7 +372,7 @@ suite "An undo leaves folds open or closed, as in Vim":
       let b = newTextBuffer(toSeq(1 .. 12).mapIt($it).join("\n"), backend = backend)
       check b.foldState.addFold(10, 11, collapsed = false)
       check b.beginTransaction("filter").isOk
-      check b.replaceLines(9, 3, ["x"], keepRows = false).isOk
+      check b.replaceLines(9, 3, ["x"], rows = rrFilter).isOk
       check b.foldRanges.len == 0
       check b.rollbackTransaction().isOk
       check b.len == 12
@@ -384,7 +384,7 @@ suite "An undo leaves folds open or closed, as in Vim":
     let b = newTextBuffer(toSeq(1 .. 12).mapIt($it).join("\n"))
     for (first, last) in [(2, 4), (1, 7), (0, 9), (10, 11)]:
       check b.foldState.addFold(first, last, collapsed = true)
-    check b.replaceLines(9, 3, ["x", "y", "z"], keepRows = false).isOk
+    check b.replaceLines(9, 3, ["x", "y", "z"], rows = rrFilter).isOk
     check b.foldRanges == @[(0, 9), (1, 7), (2, 4), (10, 11)]
     b.foldLevel = 1
     b.foldState.applyFoldLevel(1)
@@ -439,7 +439,7 @@ suite "Undo and redo move the folds as Vim's u_undoredo does":
           check e.foldRanges == after[i]
 
     # A filter: `:{range}!` in Vim, given the rows as `replaceLines` with
-    # `keepRows = false` gives them.
+    # `rows = rrFilter` gives them.
     for (folds, start, count, lines, after) in [
       (@[(1, 2)], 1, 2, @["a", "b"], @[@[(1, 2)], @[(1, 1)], @[]]),
       (@[(9, 10)], 9, 2, @["a", "b", "c", "d"], @[@[(9, 10)], @[(9, 9)]]),
@@ -452,7 +452,7 @@ suite "Undo and redo move the folds as Vim's u_undoredo does":
         let b = newTextBuffer(toSeq(1 .. 14).mapIt($it).join("\n"), backend = backend)
         for (first, last) in folds:
           check b.foldState.addFold(first, last, collapsed = false)
-        check b.replaceLines(start, count, lines, keepRows = false).isOk
+        check b.replaceLines(start, count, lines, rows = rrFilter).isOk
         check b.foldRanges == after[0]
         if after.len > 1:
           check b.undo().isOk

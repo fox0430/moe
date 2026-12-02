@@ -54,6 +54,10 @@ type
 
   RowMoveKind = enum
     rmCommand ## An edit a command made, as Vim's mark_adjust takes it.
+    rmAdjust
+      ## Marks moved with no text changed, as a command calls Vim's
+      ## mark_adjust for itself: Vim's filter hands those on its old rows
+      ## over to the new ones.
     rmReplace
       ## A span replaced as a whole from outside the commands, as Neovim's
       ## nvim_buf_set_text takes an API edit.
@@ -67,8 +71,13 @@ type
     case kind: RowMoveKind
     of rmCommand, rmReplace:
       edit: SpanEdit
+    of rmAdjust:
+      amount: int ## How far rows `first ..< last` move, or `AllRows`.
     of rmRestore:
       discard
+
+const AllRows* = high(int)
+  ## Vim's MAXLNUM: up to the last row, or, as the amount, the rows go.
 
 func reversed*(edit: SpanEdit): SpanEdit =
   SpanEdit(
@@ -146,6 +155,11 @@ func replaceMove*(edit: SpanEdit): RowMove =
     edit: edit,
   )
 
+func adjustMove*(first, last, amount: int): RowMove =
+  ## The marks on rows `first ..< last` moving by `amount`, or going when it
+  ## is `AllRows`, with no text changed and no other row moved.
+  RowMove(first: first, last: last, kind: rmAdjust, amount: amount)
+
 func restoreMove*(rows: RowSpan): RowMove =
   ## Undo/redo putting `rows` back, as Vim's u_undoredo moves marks: the rows
   ## it saved go, unless as many come back.
@@ -167,7 +181,8 @@ func joinsAbove(move: RowMove): bool =
 
 func drops*(move: RowMove, line: int): bool =
   ## Whether `move` takes `line` away rather than joining it onto the row above.
-  line >= move.first and line < move.last and not move.joinsAbove
+  line >= move.first and line < move.last and not move.joinsAbove and
+    (move.kind != rmAdjust or move.amount == AllRows)
 
 func moved*(line: int, move: RowMove): int =
   ## Where a mark on `line` goes across `move`, as Vim's mark_adjust keeps it:
@@ -175,7 +190,9 @@ func moved*(line: int, move: RowMove): int =
   if line >= move.last:
     line + move.shift
   elif line >= move.first:
-    if move.joinsAbove:
+    if move.kind == rmAdjust and move.amount != AllRows:
+      line + move.amount
+    elif move.joinsAbove:
       move.first - 1
     else:
       move.first
@@ -251,9 +268,13 @@ func windowCursorMoved*(pos: BufferPosition, move: RowMove): BufferPosition =
   ## `move`, as Vim's mark_adjust moves it: with the rows below, onto the line
   ## a join took its own into, or to the start of the line above rows deleted
   ## under it. A line split or rewritten keeps it, past its end if need be. A
-  ## replaced span moves it as Neovim does.
+  ## replaced span moves it as Neovim does. Marks moved with no text changed
+  ## take it along, on its column.
   if move.kind == rmReplace:
     pos.replacedCursorMoved(move.edit)
+  elif move.kind == rmAdjust and move.amount != AllRows and pos.line >= move.first and
+      pos.line < move.last:
+    BufferPosition(line: pos.line + move.amount, column: pos.column)
   elif move.joins(pos.line):
     pos.moved(move.edit, staysAtInsertion = false)
   elif pos.line >= move.last:
@@ -274,8 +295,14 @@ func moveTopAcross*(top, wrapOffset: var int, move: RowMove) =
   ## come into view. A line it no longer shows starts at its first screen row.
   ## A replaced span moves it as Neovim does, except that it stays on the
   ## rows the span has left: Neovim waits for its cursor to bring it back,
-  ## which a window scrolled away from its cursor never does here.
-  if top >= move.first and top < move.last:
+  ## which a window scrolled away from its cursor never does here. Marks
+  ## moved with no text changed take it along, unless it is on their first
+  ## row, as Vim keeps a top line just below lines it inserts.
+  if move.kind == rmAdjust and move.amount != AllRows:
+    if top > move.first and top < move.last:
+      top += move.amount
+      wrapOffset = 0
+  elif top >= move.first and top < move.last:
     top =
       if move.keepsRows:
         min(top, move.edit.newEnd.line)

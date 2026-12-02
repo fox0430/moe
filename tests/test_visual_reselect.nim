@@ -154,21 +154,23 @@ suite "TextBuffer lastVisual":
       check b.rollbackTransaction().isOk
       check b.lastVisual == area(pos(1, 0), pos(2, 0))
 
-    test "a rewrite that gives its rows up keeps the area's lines (" & $backend & ")":
+    test "a rewrite giving its rows up moves the area as a filter (" & $backend & ")":
+      # Vim 9.2: '< on 2 and '> on 4, then `:%!sort -r` keeps them and
+      # `:%!printf 'x\ny\n'` sends '> to line 1, with '< still on 2.
       let b = newTextBuffer("a\nb\nc\nd\ne", backend = backend)
       b.lastVisual = area(pos(1, 0), pos(3, 0))
 
-      check b.replaceLines(0, 5, ["e", "d", "c", "b", "a"], keepRows = false).isOk
+      check b.replaceLines(0, 5, ["e", "d", "c", "b", "a"], rows = rrFilter).isOk
       check b.lastVisual == area(pos(1, 0), pos(3, 0))
 
-      check b.replaceLines(0, 5, ["x", "y"], keepRows = false).isOk
-      check b.lastVisual == area(pos(1, 0), pos(2, 0))
+      check b.replaceLines(0, 5, ["x", "y"], rows = rrFilter).isOk
+      check b.lastVisual == area(pos(1, 0), pos(0, 0))
 
     test "undo moves an area saved after a rewrite, as Vim does (" & $backend & ")":
       # Vim 9.2: `:2,3!printf 'p\nq\nr\n'`, then V over 3-6 is 4-5 after u
       # and 5-6 after Ctrl-r.
       let b = newTextBuffer("a\nb\nc\nd\ne", backend = backend)
-      check b.replaceLines(1, 2, ["p", "q", "r"], keepRows = false).isOk
+      check b.replaceLines(1, 2, ["p", "q", "r"], rows = rrFilter).isOk
       b.lastVisual = area(pos(2, 0), pos(5, 0))
 
       check b.undo().isOk

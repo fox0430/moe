@@ -321,6 +321,20 @@ type
     before*, after*: seq[BufferPosition] ## The changelist either side of it.
     adds*: int ## `changeListAdds` when it landed.
 
+  ReplacedRows* = enum
+    ## What a ckReplaceLines change does to the rows it swaps.
+    rrKeep
+      ## The rows both sides share keep their identity, so what is attached
+      ## to them stays.
+    rrFilter
+      ## The old rows are given up as Vim's filter gives them up: its output
+      ## goes in below them, the marks on as many old rows as it has lines
+      ## move onto it, and the old rows go.
+    rrRewrite
+      ## The old rows are given up at once: the named marks on them go, the
+      ## last Visual area, the jump list and other windows' cursors keep the
+      ## rows both sides share, and the folds stay on the rows.
+
   LineHunk* = object ## One span of lines a ckReplaceLines change swapped.
     start*: int ## Its first row after the hunks above; the same row after the change.
     oldText*: seq[string]
@@ -404,10 +418,7 @@ type
     of ckReplaceLines:
       replaceLinesHunks*: seq[LineHunk] ## The spans swapped, top down.
       replaceLinesColumn*: int ## Where the rewrite starts on its first line
-      replaceLinesKeepRows*: bool
-        ## True when the rows both sides share keep their identity, so what is
-        ## attached to them stays; false gives the old rows up with it, and the
-        ## folds move as Vim's filter moves them.
+      replaceLinesRows*: ReplacedRows
       replaceLinesSavedBookmarks*: seq[int]
         ## Bookmarks before the spans were rewritten; a row that leaves takes
         ## its bookmarks, and undo only puts blank rows back, so restore
@@ -439,6 +450,9 @@ type
       snapshotRows*: CowSeq[RowSpan]
         ## Rows each change rewrote, in order, for the folds, `lastVisual` and
         ## the jump list. Shared like `snapshotEdits`.
+      snapshotNotedRows*: CowSeq[int]
+        ## Rows undo and redo put on the changelist, in order, as the other
+        ## backends note them. Shared like `snapshotEdits`.
 
   InsertOutcome* = object ## What an insertion did to the line it landed on.
     insertEnd*: BufferPosition ## Just past everything that was written.
@@ -526,6 +540,8 @@ type
     description*: string
     startSeq*: int # changeSeq at the start of transaction
     cursorPos*: Option[BufferPosition] # Cursor position before the transaction
+    changedAt*: Option[BufferPosition]
+      ## Where the changelist puts it, when not at its first change.
     namedMarksBefore*: NamedMarks
     lastVisualBefore*: Option[VisualArea]
     foldsBefore*: FoldSnapshot ## Restored by a rollback
@@ -658,6 +674,7 @@ type
     pendingSnapshotBookmarks*: seq[int]
     pendingSnapshotEdits*: seq[SpanEdit] ## Replaced text since the snapshot
     pendingSnapshotRows*: seq[RowSpan] ## Rewritten rows since the snapshot
+    pendingSnapshotNotedRows*: seq[int] ## Rows to note since the snapshot
 
     # Sidebar markers for git diff and conflicts
     lineMarkers*: CowSeq[Option[LineMarkerKind]]
@@ -1133,9 +1150,6 @@ proc restoreSnapshot*(state: var FoldState, snapshot: FoldSnapshot) =
   state.replaceFolds(snapshot.folds)
   state.indentKey = snapshot.indentKey
 
-const AllRows = high(int)
-  ## Vim's MAXLNUM: up to the last row, or, as the amount, the rows go.
-
 func markAdjusted(
     fold: var Fold, line1, line2, amount, amountAfter: int, join: bool
 ): bool =
@@ -1223,21 +1237,29 @@ proc deleteRows(state: var FoldState, row, count: int) =
   ## `count` rows deleted at `row`, as Vim's deleted_lines_mark.
   state.markAdjust(row, row + count - 1, AllRows, -count)
 
-proc filterRows(state: var FoldState, rows: RowSpan) =
-  ## `rows.before` rows at `rows.start` replaced by `rows.after` rows as a
-  ## whole, as Vim's filter does: the new rows go below the old ones, which
-  ## hand their folds over and then go.
+func handOverAdjusts(rows: RowSpan): seq[tuple[first, last, amount: int]] =
+  ## The marks a filter moves off the `rows.before` old rows at `rows.start`
+  ## once it has read its `rows.after` new rows in below them, as Vim's
+  ## do_filter calls mark_adjust: rows `first ..< last` by `amount`. The
+  ## marks on as many old rows as there are new ones move onto those, and the
+  ## rest go.
   let
     first = rows.start
     old = rows.before
     read = rows.after
-  state.insertRows(first + old, read)
-  if read >= old:
-    state.markAdjust(first, first + old - 1, old, 0)
-  else:
-    state.markAdjust(first, first + read - 1, old, 0)
-    state.markAdjust(first + read, first + old - 1, AllRows, 0)
-  state.deleteRows(first, old)
+  result = @[(first, first + min(old, read), old)]
+  if read < old:
+    result.add (first + read, first + old, AllRows)
+
+proc filterRows(state: var FoldState, rows: RowSpan) =
+  ## `rows.before` rows at `rows.start` replaced by `rows.after` rows in the
+  ## steps of Vim's filter: the new rows go below the old ones, which hand
+  ## their folds over and then go. A coarse rewrite moves the folds so.
+  state.insertRows(rows.start + rows.before, rows.after)
+  for (first, last, amount) in rows.handOverAdjusts:
+    if last > first:
+      state.markAdjust(first, last - 1, amount, 0)
+  state.deleteRows(rows.start, rows.before)
 
 proc restore(state: var FoldState, rows: RowSpan) =
   ## Undo/redo putting `rows.after` rows back for `rows.before` rows, as Vim's
@@ -1734,7 +1756,7 @@ func givesRowsUp*(change: BufferChange): bool =
   ## Whether `change` gives rows up, losing their bookmarks for good.
   if change.kind != ckReplaceLines:
     return false
-  if not change.replaceLinesKeepRows:
+  if change.replaceLinesRows != rrKeep:
     return true
   for hunk in change.replaceLinesHunks:
     if hunk.oldText.len > hunk.newText.len:
@@ -1753,7 +1775,7 @@ iterator modifiedLinesOf(change: BufferChange): int =
         pos = hunk.start
         oldCount = hunk.oldText.len
         newCount = hunk.newText.len
-        kept = (if change.replaceLinesKeepRows: min(oldCount, newCount)
+        kept = (if change.replaceLinesRows == rrKeep: min(oldCount, newCount)
         else: 0)
       # A span moves the mark the one above left on the row it closed over.
       let
@@ -1766,7 +1788,7 @@ iterator modifiedLinesOf(change: BufferChange): int =
         else:
           marked[i] += newCount - oldCount
         dec i
-      if change.replaceLinesKeepRows:
+      if change.replaceLinesRows == rrKeep:
         for i in 0 ..< kept:
           if hunk.oldText[i] != hunk.newText[i]:
             marked.add pos + i
@@ -2051,6 +2073,30 @@ func seamLine(change: BufferChange): int =
     discard
   -1
 
+type MadeStep = object
+  ## An edit a change makes, and the rows whose marks a filter hands over to
+  ## the new rows once it is made.
+  edit: SpanEdit
+  handOver: Option[RowSpan]
+
+iterator filterSteps(hunk: LineHunk): MadeStep =
+  ## `hunk` as Vim's filter makes it: its output read in below the old rows,
+  ## the marks on as many old rows handed over to it, then the old rows gone.
+  let
+    old = hunk.oldText.len
+    new = hunk.newText.len
+  if new > 0:
+    yield MadeStep(
+      edit: rowEdit(hunk.start + old, 0, new),
+      handOver:
+        if old > 0:
+          some(RowSpan(start: hunk.start, before: old, after: new))
+        else:
+          none(RowSpan),
+    )
+  if old > 0:
+    yield MadeStep(edit: rowEdit(hunk.start, old, 0))
+
 iterator spanEdits(change: BufferChange): SpanEdit =
   ## Text `change` replaced; skips a seam-broken line so its followers stay.
   case change.kind
@@ -2138,7 +2184,8 @@ iterator spanEdits(change: BufferChange): SpanEdit =
         row = hunk.start
         oldCount = hunk.oldText.len
         newCount = hunk.newText.len
-      if change.replaceLinesKeepRows:
+      case change.replaceLinesRows
+      of rrKeep:
         let overlap = min(oldCount, newCount)
         for i in 0 ..< overlap:
           let edit = lineEdit(row + i, hunk.oldText[i], hunk.newText[i])
@@ -2146,13 +2193,27 @@ iterator spanEdits(change: BufferChange): SpanEdit =
             yield edit.get
         if oldCount != newCount:
           yield rowEdit(row + overlap, oldCount - overlap, newCount - overlap)
-      elif oldCount > 0 or newCount > 0:
-        yield rowEdit(row, oldCount, newCount)
+      of rrFilter:
+        for step in hunk.filterSteps:
+          yield step.edit
+      of rrRewrite:
+        if oldCount > 0 or newCount > 0:
+          yield rowEdit(row, oldCount, newCount)
   of ckSnapshot:
     for i in 0 ..< change.snapshotEdits.len:
       yield change.snapshotEdits[i]
   of ckTransaction:
     discard
+
+iterator madeSteps(change: BufferChange): MadeStep =
+  ## The edits `change` makes, with what a filter hands over between them.
+  if change.kind == ckReplaceLines and change.replaceLinesRows == rrFilter:
+    for hunk in change.replaceLinesHunks:
+      for step in hunk.filterSteps:
+        yield step
+  else:
+    for edit in change.spanEdits:
+      yield MadeStep(edit: edit)
 
 iterator savedRows(change: BufferChange): RowSpan =
   ## Rows `change` rewrote, as Vim's undo saves them. Skipped when it added or
@@ -2187,7 +2248,7 @@ iterator savedRows(change: BufferChange): RowSpan =
       let
         old = hunk.oldText.len
         new = hunk.newText.len
-      if not change.replaceLinesKeepRows and old > 0 and new > 0:
+      if change.replaceLinesRows != rrKeep and old > 0 and new > 0:
         # As Vim's filter saves them: the new rows added below the old ones,
         # then the old ones deleted.
         yield RowSpan(start: hunk.start + old, after: new)
@@ -2394,6 +2455,16 @@ func joins(j: FoldJoin, added: int): bool =
   of fjPasted:
     true
 
+proc moveEditAnchor(b: TextBuffer, move: RowMove) =
+  ## Move the edit anchor across `move`; rows that go take it.
+  if b.editAnchor.isSome and b.editAnchor.get.line >= 0:
+    let line = b.editAnchor.get.line
+    b.editAnchor.get.line =
+      if move.drops(line):
+        -1
+      else:
+        line.moved(move)
+
 proc follow(
     b: TextBuffer, edit: SpanEdit, followers: set[EditFollower], join = fjNone
 ) {.raises: [].} =
@@ -2422,19 +2493,12 @@ proc follow(
       if rows.before == 0 and join.joins(rows.after):
         b.foldState.insertRows(edit.markRows.get.start, rows.after, join = true)
       elif edit.rowsAt == raStart and rows.before > 0 and rows.after > 0:
-        # Whole rows replaced at once, as only a filter or a coarse rewrite
-        # does.
+        # Whole rows replaced at once, as only a coarse rewrite does.
         b.foldState.filterRows(rows)
       else:
         shift(b.foldState.deleteRows, b.foldState.insertRows)
-    if efEditAnchor in followers and b.editAnchor.isSome and move.isSome and
-        b.editAnchor.get.line >= 0:
-      let line = b.editAnchor.get.line
-      b.editAnchor.get.line =
-        if move.get.drops(line):
-          -1
-        else:
-          line.moved(move.get)
+    if efEditAnchor in followers and move.isSome:
+      b.moveEditAnchor(move.get)
     if efBookmarks in followers:
       shift(b.adjustBookmarksForDelete, b.adjustBookmarksForInsert)
     if efLineArrays in followers:
@@ -2449,6 +2513,31 @@ proc follow(
     b.moveNamedMarks(edit)
   if efDiagnostics in followers:
     b.moveDiagnostics(edit)
+
+func handedOver(pos: BufferPosition, move: RowMove): Option[BufferPosition] =
+  ## Where a named mark at `pos` goes across `move`; none when it goes.
+  if move.drops(pos.line):
+    none(BufferPosition)
+  else:
+    some(BufferPosition(line: pos.line.moved(move), column: pos.column))
+
+proc handOver(b: TextBuffer, rows: RowSpan, followers: set[EditFollower]) =
+  ## Move what follows the rows across a filter handing its old rows' marks
+  ## over to its output; see handOverAdjusts.
+  for (line1, last, amount) in rows.handOverAdjusts:
+    let move = adjustMove(line1, last, amount)
+    if efFolds in followers:
+      b.foldState.markAdjust(line1, last - 1, amount, 0)
+    if efEditAnchor in followers:
+      b.moveEditAnchor(move)
+    if efLastVisual in followers:
+      b.moveLastVisual(move)
+    if efRowsMoved in followers:
+      b.notifyRowsMoved(move)
+    if efNamedMarks in followers:
+      for mark in b.namedMarks.mitems:
+        if mark.isSome:
+          mark = mark.get.handedOver(move)
 
 proc followBack*(
     b: TextBuffer, edits: openArray[SpanEdit], followers: set[EditFollower]
@@ -2807,23 +2896,34 @@ proc followChange*(
     recording = false,
     foldJoin = fjNone,
     indentFolds = true,
+    made = false,
 ) =
   ## Move `followers` across `change` (or back when `undone`), joining folds by
   ## `foldJoin`. `recording` saves replaced text for the snapshot entry. Marks
   ## the semantic overlay up to date. `indentFolds` false leaves the indent
-  ## folds as they are.
-  var edits: seq[SpanEdit]
-  for edit in change.spanEdits:
-    edits.add edit
+  ## folds as they are. `made` is `change` being made: a filter hands the
+  ## marks on its old rows over to its output then, not when it is redone.
+  var
+    edits: seq[SpanEdit]
+    handOvers: seq[Option[RowSpan]]
+  for step in change.madeSteps:
+    edits.add step.edit
+    handOvers.add step.handOver
   let each = followers - BatchedFollowers
   if undone:
     b.followBack(edits, each)
     if followers * BatchedFollowers != {}:
       b.followAll(edits.takenBackInOrder, followers)
   else:
-    for edit in edits:
+    for i, edit in edits:
       b.follow(edit, each, foldJoin)
+      if made and handOvers[i].isSome:
+        b.handOver(handOvers[i].get, each)
       if recording and b.pendingSnapshot.isSome:
+        # Noting a row again just after itself changes nothing.
+        if b.pendingSnapshotNotedRows.len == 0 or
+            b.pendingSnapshotNotedRows[^1] != edit.start.line:
+          b.pendingSnapshotNotedRows.add edit.start.line
         b.pendingSnapshotEdits.record(edit)
     b.followAll(edits, followers)
     if recording and b.pendingSnapshot.isSome:
@@ -2843,15 +2943,32 @@ proc followChange*(
 proc markAcross*(
     b: TextBuffer, pos: BufferPosition, change: BufferChange
 ): Option[BufferPosition] =
-  ## Where a mark at `pos` goes across `change`; none when its row is deleted.
+  ## Where a mark at `pos` goes across `change` as it is made; none when its
+  ## row is deleted.
   result = some(pos)
-  for edit in change.spanEdits:
-    # A change of spans edits top down, so the rest are below.
-    if change.kind == ckReplaceLines and edit.start.line > result.get.line:
+  # A change of spans edits top down, so the rest are below; a filter reads
+  # its output in below the rows it then deletes.
+  let topDown = change.kind == ckReplaceLines and change.replaceLinesRows != rrFilter
+  for step in change.madeSteps:
+    if topDown and step.edit.start.line > result.get.line:
       return
-    result = b.markAcrossEdit(result.get, edit)
+    result = b.markAcrossEdit(result.get, step.edit)
     if result.isNone:
       return
+    if step.handOver.isSome:
+      for (first, last, amount) in step.handOver.get.handOverAdjusts:
+        result = result.get.handedOver(adjustMove(first, last, amount))
+        if result.isNone:
+          return
+
+func onFilterOutput(change: BufferChange, pos: BufferPosition): bool =
+  ## Whether `pos`, after `change`, is on the rows a filter in it handed the
+  ## marks on its old rows over to.
+  if change.kind == ckReplaceLines and change.replaceLinesRows == rrFilter:
+    for hunk in change.replaceLinesHunks:
+      if pos.line >= hunk.start and
+          pos.line < hunk.start + min(hunk.oldText.len, hunk.newText.len):
+        return true
 
 var awaitedReportIds = 0
 
@@ -3064,22 +3181,26 @@ proc noteUndoRows*(b: TextBuffer, change: BufferChange, redone: bool) =
   ## u_undoredo meets them: the newest edit first on undo, the oldest on redo.
   case change.kind
   of ckTransaction:
-    if redone:
+    if change.transactionRows.isSome:
+      # One command that saved its rows, as Vim's u_save: undo and redo meet
+      # them once, at their first.
+      b.noteUndoRow(change.transactionRows.get.start)
+    elif redone:
       for inner in change.transactionChanges:
         b.noteUndoRows(inner, redone)
     else:
       for i in countdown(change.transactionChanges.high, 0):
         b.noteUndoRows(change.transactionChanges[i], redone)
   of ckSnapshot:
-    let edits = change.snapshotEdits
-    if edits.len == 0:
+    let rows = change.snapshotNotedRows
+    if rows.len == 0:
       b.noteUndoRow(change.snapshotCursorPos.line)
     elif redone:
-      for i in 0 ..< edits.len:
-        b.noteUndoRow(edits[i].start.line)
+      for i in 0 ..< rows.len:
+        b.noteUndoRow(rows[i])
     else:
-      for i in countdown(edits.len - 1, 0):
-        b.noteUndoRow(edits[i].start.line)
+      for i in countdown(rows.len - 1, 0):
+        b.noteUndoRow(rows[i])
   else:
     # The rows a snapshot of the same change records, so backends agree.
     var rows: seq[int]
@@ -3223,6 +3344,12 @@ proc takePendingSnapshotRows*(b: TextBuffer): CowSeq[RowSpan] =
   if b.pendingSnapshotRows.len > 0:
     result = initCowSeq(move(b.pendingSnapshotRows))
 
+proc takePendingSnapshotNotedRows*(b: TextBuffer): CowSeq[int] =
+  ## Move the rows to note since the snapshot into its undo entry; nil when
+  ## none.
+  if b.pendingSnapshotNotedRows.len > 0:
+    result = initCowSeq(move(b.pendingSnapshotNotedRows))
+
 proc discardPendingSnapshot*(b: TextBuffer) {.inline.} =
   ## Drop every pending snapshot artifact captured for a mutation that ended up
   ## not happening (e.g. backend raised after captureSnapshotIfNeeded). Symmetric
@@ -3237,6 +3364,7 @@ proc discardPendingSnapshot*(b: TextBuffer) {.inline.} =
   # on the buffer for good.
   b.pendingSnapshotEdits = @[]
   b.pendingSnapshotRows = @[]
+  b.pendingSnapshotNotedRows = @[]
   b.hasPendingModifiedLinesSnapshot = false
   b.pendingModifiedLinesSnapshot.setLen(0)
   b.hasPendingLineMarkersSnapshot = false
@@ -3358,7 +3486,7 @@ proc pushUndoChange*(b: TextBuffer, change: BufferChange, foldJoin = fjNone) =
     bookmarksBefore = b.bookmarks
   if b.editAnchor.isSome:
     b.editAnchor.get.edited = true
-  b.followChange(change, recording = true, foldJoin = foldJoin)
+  b.followChange(change, recording = true, foldJoin = foldJoin, made = true)
   let join = change.joinSpan
   if join.isSome:
     for name in 'a' .. 'z':
@@ -3372,7 +3500,16 @@ proc pushUndoChange*(b: TextBuffer, change: BufferChange, foldJoin = fjNone) =
         join.get.acrossJoin(visualBefore.get.cursor, keepDropped = true),
       )
 
-  let namedMarkChanges = diffNamedMarks(marksBefore, b.namedMarks)
+  # A filter keeps the marks on the rows its output takes. Undo and redo drop
+  # every mark on those rows and put back the saved ones, as Vim's u_undoredo,
+  # so the kept ones go in the change though they end where they were.
+  var touchedMarks: set[char]
+  for name in 'a' .. 'z':
+    if marksBefore[name].isSome and b.namedMarks[name].isSome and
+        change.onFilterOutput(b.namedMarks[name].get):
+      touchedMarks.incl name
+
+  let namedMarkChanges = diffNamedMarks(marksBefore, b.namedMarks, touchedMarks)
 
   # Mark highlight as needing update and track the first changed line for
   # incremental highlighting
@@ -3426,7 +3563,9 @@ proc pushUndoChange*(b: TextBuffer, change: BufferChange, foldJoin = fjNone) =
         snapshotBookmarks: b.pendingSnapshotBookmarks,
         snapshotEdits: b.takePendingSnapshotEdits(),
         snapshotRows: b.takePendingSnapshotRows(),
-        namedMarkChanges: diffNamedMarks(b.pendingSnapshotNamedMarks, b.namedMarks),
+        snapshotNotedRows: b.takePendingSnapshotNotedRows(),
+        namedMarkChanges:
+          diffNamedMarks(b.pendingSnapshotNamedMarks, b.namedMarks, touchedMarks),
         visualAcross: visualBefore.boxed,
       )
     )
