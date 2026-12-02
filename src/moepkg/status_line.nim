@@ -201,7 +201,11 @@ proc buildFileDisplay(
   # Filer mode: show directory path
   if mode == EditorMode.Filer:
     if textBuffer.fullPath.isSome:
-      let path = shownPath(textBuffer.bufferName.get)
+      let path =
+        if config.fullPath:
+          shownPath(textBuffer.fullPathString)
+        else:
+          shownPath(textBuffer.bufferName.get)
       if dirExists(textBuffer.fullPathString) and not path.endsWith(DirSep):
         return @[part(" " & path & DirSep, srName)]
       return @[part(" " & path, srName)]
@@ -230,9 +234,10 @@ proc buildFileDisplay(
   if owesPreservedWork:
     result.add part(" " & PreservedWorkMark, srMark)
 
-  # Show directory if enabled
   let name =
-    if config.directory:
+    if config.fullPath:
+      shownPath(textBuffer.fullPathString)
+    elif config.directory:
       shownPath(rawPath)
     elif config.filename:
       shownName(rawPath)

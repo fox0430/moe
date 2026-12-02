@@ -1527,6 +1527,18 @@ suite "StatusLine - the home as ~":
       cfg.directory = true
       check buildFileDisplay(tb, EditorMode.Normal, cfg).joined == " ~/a/file.nim"
 
+  test "The full path for a name shown relative":
+    withHomes([home]):
+      createDir(home / "a")
+      let tb = createTestTextBuffer(home / "a" / "file.nim")
+      tb.shortenName(home / "a")
+      var cfg = createTestStatusLineConfig()
+      check buildFileDisplay(tb, EditorMode.Normal, cfg).joined == " file.nim"
+      cfg.fullPath = true
+      cfg.directory = false
+      cfg.filename = false
+      check buildFileDisplay(tb, EditorMode.Normal, cfg).joined == " ~/a/file.nim"
+
   test "The file name alone":
     withHomes([home]):
       let tb = createTestTextBuffer(home / "a" / "file.nim")
@@ -1553,6 +1565,16 @@ suite "StatusLine - the home as ~":
       createSymlink(home / "real", home / "proj")
       let tb = createTestTextBuffer(home / "proj" / "src")
       let cfg = createTestStatusLineConfig()
+      check buildFileDisplay(tb, EditorMode.Filer, cfg).joined == " ~/proj/src/"
+
+  test "Filer shows the full path with fullPath":
+    withHomes([home]):
+      createDir(home / "proj" / "src")
+      let tb = createTestTextBuffer(home / "proj" / "src")
+      tb.shortenName(home / "proj")
+      var cfg = createTestStatusLineConfig()
+      check buildFileDisplay(tb, EditorMode.Filer, cfg).joined == " src/"
+      cfg.fullPath = true
       check buildFileDisplay(tb, EditorMode.Filer, cfg).joined == " ~/proj/src/"
 
   test "Filer adds no second separator to a stored trailing one":

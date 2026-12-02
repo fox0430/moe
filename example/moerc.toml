@@ -114,7 +114,9 @@ filename = true                        # Show filename in status line
 
 changedMark = true                     # Show changed mark [+]
 
-directory = true                       # Show the path as opened (Vim's %f) - false shows just filename
+directory = true                       # Show the path as opened (Vim's %f) - false shows just filename unless fullPath
+
+fullPath = false                       # Show the full path (Vim's %F) - overrides directory and filename
 
 gitChangedLines = true                 # Show git changed lines count +N ~N -N
 

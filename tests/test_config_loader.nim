@@ -1112,6 +1112,11 @@ timeout = -5
     check config.buildOnSave.timeout == 300 # Default value
 
 suite "Config Validation - StatusLine section":
+  test "fullPath is read":
+    let (config, vr) = loadFromTomlString("[StatusLine]\nfullPath = true\n")
+    check vr.errors.len == 0
+    check config.statusLine.fullPath == true
+
   test "A saved merge = true is read as multipleStatusLine = false":
     let tomlStr = """
 [StatusLine]

@@ -224,7 +224,8 @@ ignoring case and `_`. `${filetype}` expands to `Name`.
 | mode | bool | true | Display the current mode |
 | filename | bool | true | Display the filename |
 | changedMark | bool | true | Display the buffer changed mark |
-| directory | bool | true | Display the file path as Vim's %f: as opened, but relative to the current directory when the file is under it for a full path given at startup and for every name after a `:cd`; false shows the filename only |
+| directory | bool | true | Display the file path as Vim's %f: as opened, but relative to the current directory when the file is under it for a full path given at startup and for every name after a `:cd`; false shows the filename only (unless fullPath is set) |
+| fullPath | bool | false | Display the file path in full as Vim's %F, with the home shown as `~`; takes precedence over directory and filename |
 | gitChangedLines | bool | true | Display number of changed lines |
 | gitBranchName | bool | true | Display the current git branch name |
 | showGitInactive | bool | false | Display the git branch name on the status line in inactive windows |
