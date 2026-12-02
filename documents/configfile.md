@@ -66,6 +66,7 @@ You can use the [example](../example/moerc.toml).
 | lineEnding |
 | fileType |
 | fileTypeIcon |
+| < |
 
 
 ### BufferBackend
@@ -231,7 +232,7 @@ ignoring case and `_`. `${filetype}` expands to `Name`.
 | showGitInactive | bool | false | Display the git branch name on the status line in inactive windows |
 | showModeInactive | bool | false | Display the mode on the status line in inactive windows |
 | searchCount | bool | true | Display the cursor's place among the search matches |
-| setupText | string | "{lineNumber}/{totalLines} {columnNumber}/{totalColumns} {encoding} {lineEnding} {fileType}" | Text to customize the items displayed in the status line. Please check StatusLineItem |
+| setupText | string | "{lineNumber}/{totalLines} {columnNumber}/{totalColumns} {<}{encoding} {lineEnding} {fileType}" | Text to customize the items displayed in the status line. Please check StatusLineItem. When too wide, it loses its start, or with `{<}`, what follows it, with `<` marking the cut, as Vim's %<. When what precedes `{<}` does not fit, it loses its end, with `>`. The former default, without `{<}`, is read as the current one |
 <!-- AUTO-GEN:end StatusLine -->
 
 

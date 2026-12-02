@@ -18,6 +18,7 @@
 #[############################################################################]#
 
 import std/[strformat, options, strutils, os]
+from std/unicode import Rune, fastRuneAt
 
 import celina_backend as celina
 
@@ -167,6 +168,7 @@ type
     fieldWidth: int
       ## Columns kept for `text` wherever the cursor is, as Vim's ruler width:
       ## the file name is cut against them, not against `text`
+    cutAt: int ## Byte in `text` where it is cut, as Vim's %<: `{<}`, else its start
 
 proc shownPath(rawPath: string): string =
   ## `rawPath` as the status line shows it, with the home as `~`.
@@ -322,13 +324,27 @@ proc windowModeText(
 
 const MaxPlaceholderLen = "totalColumns".len
 
-proc parseSetupText(
+proc sanitizeMarked(raw: string, at: int): tuple[text: string, at: int] =
+  ## `raw` as `sanitizeForDisplay` makes it, and where byte `at` of `raw` is in
+  ## it, moved to the next character when inside one.
+  result.at = -1
+  var i = 0
+  while i < raw.len:
+    if result.at < 0 and i >= at:
+      result.at = result.text.len
+    var r: Rune
+    fastRuneAt(raw, i, r, true)
+    result.text.add $sanitizeCellRune(r)
+  if result.at < 0:
+    result.at = result.text.len
+
+proc expandSetupText(
     gc: GitCacheState,
     buffers: StatusBuffers,
     cursor: BufferPosition,
     modeText, setupText: string,
     widest = false,
-): string =
+): tuple[text: string, cutAt: int] =
   ## Parse setupText format string and replace placeholders with the values of
   ## the window showing `buffers`: lines and columns of its view, the rest of
   ## the buffer it shows. `widest` puts what changes without the
@@ -349,6 +365,7 @@ proc parseSetupText(
   ##   {lineEnding}    - Line ending (LF, CRLF, CR, or RAW for undecoded bytes)
   ##   {gitBranch}     - Git branch name
   ##   {gitChanges}    - Git changes (+N ~N -N)
+  ##   {<}             - Where the ruler is cut when too wide; shows nothing
   let
     view = buffers.view
     shown = buffers.shown
@@ -400,7 +417,10 @@ proc parseSetupText(
         gc.gitDiffCounts(shown)
     gitChanges = "+" & $counts.added & " ~" & $counts.modified & " -" & $counts.deleted
 
-  var i = 0
+  var
+    raw = ""
+    cutAt = -1
+    i = 0
   while i < setupText.len:
     let close =
       if setupText[i] == '{':
@@ -408,7 +428,7 @@ proc parseSetupText(
       else:
         -1
     if close < 0:
-      result.add setupText[i]
+      raw.add setupText[i]
       inc i
       continue
     let value =
@@ -441,13 +461,28 @@ proc parseSetupText(
         gitBranch
       of "gitChanges":
         gitChanges
+      of "<":
+        if cutAt < 0:
+          cutAt = raw.len
+        ""
       else:
-        result.add '{'
+        raw.add '{'
         inc i
         continue
-    result.add value
+    raw.add value
     i = close + 1
-  result = sanitizeForDisplay(result)
+  let (text, at) = sanitizeMarked(raw, max(cutAt, 0))
+  (text: text, cutAt: at)
+
+proc parseSetupText(
+    gc: GitCacheState,
+    buffers: StatusBuffers,
+    cursor: BufferPosition,
+    modeText, setupText: string,
+    widest = false,
+): string =
+  ## The status line text `setupText` makes; see `expandSetupText`.
+  expandSetupText(gc, buffers, cursor, modeText, setupText, widest).text
 
 proc buildRuler(
     gc: GitCacheState,
@@ -462,14 +497,30 @@ proc buildRuler(
   if mode == EditorMode.FileTree:
     return
   let format = config.effectiveSetupText
-  Ruler(
-    text: parseSetupText(gc, buffers, cursor, modeText, format).strip(),
-    fieldWidth: charDisplayWidth(
-      parseSetupText(gc, buffers, cursor, modeText, format, widest = true).strip()
-    ),
+  result.fieldWidth = charDisplayWidth(
+    parseSetupText(gc, buffers, cursor, modeText, format, widest = true).strip()
   )
+  let
+    (full, cutAt) = expandSetupText(gc, buffers, cursor, modeText, format)
+    leading = full.len - full.strip(trailing = false).len
+  result.text = full.strip()
+  result.cutAt = clamp(cutAt - leading, 0, result.text.len)
 
 const MinCutWidth = 3 ## Narrower, a cut file name shows nothing but its mark
+
+proc lastColumns(text: string, width: int): string =
+  ## The end of `text` that fits in `width` columns.
+  var
+    shownWidth = charDisplayWidth(text)
+    byteOff = 0
+  # Zero-width marks go with the character they combine with
+  while byteOff < text.len:
+    let (r, size) = text.charAtByte(byteOff)
+    if shownWidth <= width and r.charWidth > 0:
+      break
+    shownWidth -= r.charWidth
+    byteOff += size
+  text[byteOff .. ^1]
 
 proc cutFromLeft(text: string, width: int): string =
   ## `text` in `width` columns, losing its start with `<` marking the cut, or
@@ -479,21 +530,26 @@ proc cutFromLeft(text: string, width: int): string =
     return text
   if width < MinCutWidth:
     return
+  let lead = if text.startsWith(' '): " " else: ""
+  lead & "<" & lastColumns(text[lead.len .. ^1], width - lead.len - 1)
+
+proc cutRuler(ruler: Ruler, width: int): string =
+  ## `ruler`'s text in `width` columns as Vim cuts a ruler: losing what
+  ## follows its cut with `<` marking it, or its end with `>` when what
+  ## precedes the cut does not fit. Blanks fill what half a wide character
+  ## leaves, keeping the start in place.
+  if charDisplayWidth(ruler.text) <= width:
+    return ruler.text
   let
-    lead = if text.startsWith(' '): " " else: ""
-    body = text[lead.len .. ^1]
-    budget = width - lead.len - 1
-  var
-    shownWidth = charDisplayWidth(body)
-    byteOff = 0
-  # Zero-width marks go with the character they combine with
-  while byteOff < body.len:
-    let (r, size) = body.charAtByte(byteOff)
-    if shownWidth <= budget and r.charWidth > 0:
-      break
-    shownWidth -= r.charWidth
-    byteOff += size
-  lead & "<" & body[byteOff .. ^1]
+    at = ruler.cutAt
+    headWidth = charDisplayWidth(ruler.text[0 ..< at])
+  result =
+    if headWidth >= width:
+      truncateToWidthWithSuffix(ruler.text, width, ">")
+    else:
+      ruler.text[0 ..< at] & "<" &
+        lastColumns(ruler.text[at .. ^1], width - headWidth - 1)
+  result.add ' '.repeat(max(width - charDisplayWidth(result), 0))
 
 proc keptWidth(name: string): int =
   ## Columns `name` keeps before extras go: its last path component, behind
@@ -517,10 +573,11 @@ proc layoutStatusLine(
   ## What of `left` and `ruler` a status line `width` columns wide shows, and
   ## the column the ruler starts at, laid out as Vim lays out a file name and
   ## a ruler: the ruler's field stays right of the middle and its text, flush
-  ## right in it, loses its end, and the name gets the columns left of the field, losing its
-  ## start. Labels keep their columns, extras go before the name loses its
-  ## last path component (or a buffer name, having no path, any of itself),
-  ## and the marks lose their start once the name is gone.
+  ## right in it, loses its start (or what follows `{<}`, or its end when what
+  ## precedes `{<}` does not fit), and the name gets the columns left of the
+  ## field, losing its start. Labels keep their columns, extras go before the
+  ## name loses its last path component (or a buffer name, having no path, any
+  ## of itself), and the marks lose their start once the name is gone.
   var
     widths = newSeq[int](left.len)
     labelWidth, extraWidth, markWidth, nameKept = 0
@@ -541,7 +598,7 @@ proc layoutStatusLine(
   # A blank column on each side of the ruler's field
   let field =
     min(ruler.fieldWidth, min(width div 2, width - min(labelWidth, width)) - 2)
-  result.ruler = truncateToWidthWithSuffix(ruler.text, field, "").strip(leading = false)
+  result.ruler = cutRuler(ruler, field)
   var room = width
   if result.ruler.len > 0:
     room = width - field - 2

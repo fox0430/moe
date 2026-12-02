@@ -69,13 +69,21 @@ proc detectClipboardTool*(): ClipboardTool =
     detectedClipboardTool = findClipboardTool()
   detectedClipboardTool.get(cbtXsel)
 
-const DefaultStatusLineSetupText* =
-  "{lineNumber}/{totalLines} {columnNumber}/{totalColumns} {encoding} {lineEnding} {fileType}"
+const
+  DefaultStatusLineSetupText* =
+    "{lineNumber}/{totalLines} {columnNumber}/{totalColumns} {<}{encoding} {lineEnding} {fileType}"
+
+  FormerStatusLineSetupText =
+    "{lineNumber}/{totalLines} {columnNumber}/{totalColumns} {encoding} {lineEnding} {fileType}"
+    ## The default before `{<}`, which example/moerc.toml set explicitly
 
 proc effectiveSetupText*(config: StatusLineConfig): string =
-  ## The format the status line's ruler draws: an empty setupText takes the
-  ## default.
-  if config.setupText.len > 0: config.setupText else: DefaultStatusLineSetupText
+  ## The format the status line's ruler draws: an empty setupText, or the
+  ## former default, takes the default.
+  if config.setupText.len == 0 or config.setupText == FormerStatusLineSetupText:
+    DefaultStatusLineSetupText
+  else:
+    config.setupText
 
 proc newEditorConfig*(): EditorConfig =
   ## Create a new configuration with default values

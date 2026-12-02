@@ -772,6 +772,46 @@ suite "StatusLine - buildRuler":
 
     check activeRuler(state, textBuffer, state.mode, config).text == "1/1"
 
+  test "{<} shows nothing and marks where the ruler is cut":
+    var state = createTestState()
+    let textBuffer = createTestTextBuffer("/p/a.nim", false, "x")
+    var config = createTestStatusLineConfig()
+    config.setupText = "  {lineNumber} {<}{filePath} "
+
+    withHomes(["/nonexistent-home"]):
+      let ruler = activeRuler(state, textBuffer, state.mode, config)
+      check ruler.text == "1 /p/a.nim"
+      check ruler.cutAt == 2
+      check ruler.fieldWidth == "1 /p/a.nim".len
+
+  test "Only the first {<} marks the cut, as Vim's first %<":
+    var state = createTestState()
+    let textBuffer = createTestTextBuffer("", false, "x")
+    var config = createTestStatusLineConfig()
+    config.setupText = "a{<}b{<}c"
+
+    let ruler = activeRuler(state, textBuffer, state.mode, config)
+    check ruler.text == "abc"
+    check ruler.cutAt == 1
+
+  test "Without {<} the ruler is cut at its start, as Vim's without %<":
+    var state = createTestState()
+    let textBuffer = createTestTextBuffer("", false, "x")
+    var config = createTestStatusLineConfig()
+    config.setupText = "{lineNumber}"
+
+    check activeRuler(state, textBuffer, state.mode, config).cutAt == 0
+
+  test "{<} inside a character marks the cut after it":
+    var state = createTestState()
+    let textBuffer = createTestTextBuffer("", false, "x")
+    var config = createTestStatusLineConfig()
+    config.setupText = "a\xC3{<}\xA9b"
+
+    let ruler = activeRuler(state, textBuffer, state.mode, config)
+    check ruler.text == "a\xC3\xA9b"
+    check ruler.cutAt == 3
+
   test "An empty setupText takes the default format":
     var state = createTestState()
     let textBuffer = createTestTextBuffer("/path/file.nim", false, "test")
@@ -782,6 +822,23 @@ suite "StatusLine - buildRuler":
 
     check activeRuler(state, textBuffer, state.mode, config).text ==
       "1/1 1/4 UTF-8 LF Nim"
+
+  test "The former default setupText takes the default with {<}":
+    var state = createTestState()
+    let textBuffer = createTestTextBuffer("/path/file.nim", false, "test")
+    textBuffer.language = SourceLanguage.langNim
+
+    var config = createTestStatusLineConfig()
+    config.setupText =
+      "{lineNumber}/{totalLines} {columnNumber}/{totalColumns} {encoding} {lineEnding} {fileType}"
+
+    let ruler = activeRuler(state, textBuffer, state.mode, config)
+    check ruler.text == "1/1 1/4 UTF-8 LF Nim"
+    check ruler.cutAt == "1/1 1/4 ".len
+
+  test "sanitizeMarked keeps the text sanitizeForDisplay makes":
+    for raw in ["a\xC3b", "\xFF\xFEx", "a\tb\x7F", "\xE3\x81", "é\x01"]:
+      check sanitizeMarked(raw, 0).text == sanitizeForDisplay(raw)
 
   test "No ruler in FileTree mode":
     var state = createTestState()
@@ -1347,8 +1404,9 @@ suite "StatusLine - narrow lines":
     check drawnWindow(60) ==
       " NORMAL  <c/moepkg/status_line.nim    1/1 1/12 UTF-8 LF Nim "
 
-  test "The default config's ruler stays right of the middle and loses its end":
-    check drawnWindow(40) == " NORMAL  <s_line.nim  1/1 1/12 UTF-8 LF "
+  test "The default config's ruler stays right of the middle and keeps its numbers":
+    check drawnWindow(40) == " NORMAL  <s_line.nim 1/1 1/12 <8 LF Nim "
+    check drawnWindow(24) == " NORMAL  <im 1/1 1/12 < "
 
   test "renderStatusLine cuts a long path from the left":
     var state = createTestState()
@@ -1365,7 +1423,7 @@ suite "StatusLine - narrow lines":
     check line.startsWith(" NORMAL  <")
     check line.endsWith("dir/file.nim    1/1 1/12 UTF-8 LF ")
 
-  test "setupText loses its end as Vim's ruler does":
+  test "setupText loses its start as Vim's rulerformat does":
     var state = createTestState()
     state.showStatusLine = true
 
@@ -1378,7 +1436,23 @@ suite "StatusLine - narrow lines":
 
     renderStatusLine(state, textBuffer, displayBuffer, 23, config)
 
-    check getBufferLine(displayBuffer, 23) == " /file.nim 1/1 /fil "
+    check getBufferLine(displayBuffer, 23) == " /file.nim <m UTF-8 "
+
+  test "setupText loses what follows {<} as Vim's rulerformat with %<":
+    var state = createTestState()
+    state.showStatusLine = true
+
+    var displayBuffer = createTestBuffer()
+    displayBuffer.area.width = 20
+    let textBuffer = createTestTextBuffer("/dir/file.nim", false, "test content")
+    var config = createTestStatusLineConfig()
+    config.mode = false
+    config.setupText = "{lineNumber}/{totalLines} {<}{filePath}"
+
+    withHomes(["/nonexistent-home"]):
+      renderStatusLine(state, textBuffer, displayBuffer, 23, config)
+
+    check getBufferLine(displayBuffer, 23) == " <file.nim 1/1 <nim "
 
 suite "StatusLine - layoutStatusLine":
   proc fitted(text: string): Ruler =
@@ -1401,13 +1475,13 @@ suite "StatusLine - layoutStatusLine":
     check layoutStatusLine([mode, part(" file.nim", srName)], ruler, 80) ==
       (left: @[" NORMAL ", " file.nim"], ruler: ruler.text, rulerCol: 54)
 
-  test "The ruler stays right of the middle and loses its end":
+  test "The ruler stays right of the middle and loses its start":
     check layoutStatusLine([mode, longName], ruler, 40) ==
-      (left: @[" NORMAL ", " <s_line.nim"], ruler: "123/456 7/80 UTF-8", rulerCol: 21)
+      (left: @[" NORMAL ", " <s_line.nim"], ruler: "<7/80 UTF-8 LF Nim", rulerCol: 21)
 
   test "Keeps the mode label while the name is cut":
     check layoutStatusLine([mode, longName], ruler, 21) ==
-      (left: @[" NORMAL ", " <m"], ruler: "123/456", rulerCol: 13)
+      (left: @[" NORMAL ", " <m"], ruler: "< LF Nim", rulerCol: 12)
 
   test "Keeps the recording label, as the mode label, while the name is cut":
     let recording = part(" recording @a ", srLabel)
@@ -1468,7 +1542,42 @@ suite "StatusLine - layoutStatusLine":
       mode, part(" [recover]", srMark), part(" file.nim", srName), part(" [+]", srMark)
     ]
     check layoutStatusLine(left, ruler, 23) ==
-      (left: @[" NORMAL ", "", "", " [+]"], ruler: "123/456 7", rulerCol: 13)
+      (left: @[" NORMAL ", "", "", " [+]"], ruler: "<8 LF Nim", rulerCol: 13)
+
+  test "A ruler loses what follows {<}, with < marking the cut":
+    let text = "1/871 ~/git/moe/src/moepkg/command_handlers/editor_ops.nim"
+    var marked = fitted(text)
+    marked.cutAt = 6
+    check layoutStatusLine([mode], marked, 40).ruler == "1/871 <tor_ops.nim"
+
+    # As Vim's %< when what precedes it does not fit: its end, with >
+    marked.cutAt = text.len
+    check layoutStatusLine([mode], marked, 40).ruler == "1/871 ~/git/moe/s>"
+
+    marked.cutAt = 0
+    check layoutStatusLine([mode], marked, 40).ruler == "<rs/editor_ops.nim"
+
+  test "A ruler without {<} loses its start, as Vim's 'rulerformat' without %<":
+    let cut = layoutStatusLine([mode], fitted("abcdefghij0123456789KLMNOPQRST"), 40)
+    check cut.ruler == "<3456789KLMNOPQRST"
+
+  test "A blank fills the column half a wide character leaves, as in Vim":
+    # Vim 9.2, ruler 17 wide, '%17(abcdefghij01234%<56789あいうえ%)'
+    var marked = fitted("abcdefghij0123456789あいうえ")
+    marked.cutAt = 15
+    let cut = layoutStatusLine([mode], marked, 38)
+    check cut.ruler == "abcdefghij01234< "
+    check cut.rulerCol == 38 - 17 - 1
+
+    # '%18(abcdefghij0123あいうえお%<KLMN%)'
+    marked = fitted("abcdefghij0123あいうえおKLMN")
+    marked.cutAt = marked.text.len - 4
+    check layoutStatusLine([mode], marked, 40).ruler == "abcdefghij0123あ> "
+
+  test "A ruler with {<} that fits is not cut":
+    var marked = fitted("1/1 a.nim")
+    marked.cutAt = 4
+    check layoutStatusLine([mode], marked, 80).ruler == "1/1 a.nim"
 
   test "A ruler as wide as its field ends a blank column before the right edge":
     check drawn([part(" file.nim", srName)], fitted("1/1"), 16) == " file.nim   1/1 "
