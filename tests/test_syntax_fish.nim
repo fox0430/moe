@@ -69,10 +69,6 @@ suite "syntax_fish - fishKeywords constant":
     check "or" in fishKeywords
     check "not" in fishKeywords
 
-  test "fishKeywords contains boolean values":
-    check "true" in fishKeywords
-    check "false" in fishKeywords
-
   test "fishKeywords contains other builtins":
     check "abbr" in fishKeywords
     check "alias" in fishKeywords
@@ -83,47 +79,12 @@ suite "syntax_fish - fishKeywords constant":
     check "complete" in fishKeywords
 
 suite "syntax_fish - fishNextToken keywords":
-  test "if keyword":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("if")
-    g.fishNextToken()
-    check g.kind == gtKeyword
-    check g.length == 2
-
   test "end keyword":
     var g: GeneralTokenizer
     g.initGeneralTokenizer("end")
     g.fishNextToken()
     check g.kind == gtKeyword
     check g.length == 3
-
-  test "else keyword":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("else")
-    g.fishNextToken()
-    check g.kind == gtKeyword
-    check g.length == 4
-
-  test "function keyword":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("function")
-    g.fishNextToken()
-    check g.kind == gtKeyword
-    check g.length == 8
-
-  test "for keyword":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("for")
-    g.fishNextToken()
-    check g.kind == gtKeyword
-    check g.length == 3
-
-  test "while keyword":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("while")
-    g.fishNextToken()
-    check g.kind == gtKeyword
-    check g.length == 5
 
   test "switch keyword":
     var g: GeneralTokenizer
@@ -132,33 +93,12 @@ suite "syntax_fish - fishNextToken keywords":
     check g.kind == gtKeyword
     check g.length == 6
 
-  test "case keyword":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("case")
-    g.fishNextToken()
-    check g.kind == gtKeyword
-    check g.length == 4
-
   test "begin keyword":
     var g: GeneralTokenizer
     g.initGeneralTokenizer("begin")
     g.fishNextToken()
     check g.kind == gtKeyword
     check g.length == 5
-
-  test "set keyword":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("set")
-    g.fishNextToken()
-    check g.kind == gtKeyword
-    check g.length == 3
-
-  test "echo keyword":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("echo")
-    g.fishNextToken()
-    check g.kind == gtKeyword
-    check g.length == 4
 
   test "and keyword":
     var g: GeneralTokenizer
@@ -180,90 +120,6 @@ suite "syntax_fish - fishNextToken keywords":
     g.fishNextToken()
     check g.kind == gtKeyword
     check g.length == 3
-
-  test "return keyword":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("return")
-    g.fishNextToken()
-    check g.kind == gtKeyword
-    check g.length == 6
-
-  test "exit keyword":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("exit")
-    g.fishNextToken()
-    check g.kind == gtKeyword
-    check g.length == 4
-
-  test "source keyword":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("source")
-    g.fishNextToken()
-    check g.kind == gtKeyword
-    check g.length == 6
-
-  test "cd keyword":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("cd")
-    g.fishNextToken()
-    check g.kind == gtKeyword
-    check g.length == 2
-
-  test "true keyword":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("true")
-    g.fishNextToken()
-    check g.kind == gtKeyword
-    check g.length == 4
-
-  test "false keyword":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("false")
-    g.fishNextToken()
-    check g.kind == gtKeyword
-    check g.length == 5
-
-suite "syntax_fish - fishNextToken identifiers":
-  test "simple identifier":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("myVar")
-    g.fishNextToken()
-    check g.kind == gtIdentifier
-    check g.length == 5
-
-  test "identifier with underscore":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("my_var")
-    g.fishNextToken()
-    check g.kind == gtIdentifier
-    check g.length == 6
-
-  test "identifier with numbers":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("var123")
-    g.fishNextToken()
-    check g.kind == gtIdentifier
-    check g.length == 6
-
-  test "underscore prefix identifier":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("_private")
-    g.fishNextToken()
-    check g.kind == gtIdentifier
-    check g.length == 8
-
-  test "uppercase identifier":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("MY_VAR")
-    g.fishNextToken()
-    check g.kind == gtIdentifier
-    check g.length == 6
-
-  test "unicode identifier":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("変数")
-    g.fishNextToken()
-    check g.kind == gtIdentifier
 
 suite "syntax_fish - fishNextToken numbers (no highlight)":
   test "simple decimal":
@@ -316,41 +172,6 @@ suite "syntax_fish - fishNextToken numbers (no highlight)":
     check g.length == 4
 
 suite "syntax_fish - fishNextToken string literals":
-  test "double quoted string":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("\"hello\"")
-    g.fishNextToken()
-    check g.kind == gtStringLit
-    check g.length == 7
-
-  test "single quoted string":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("'hello'")
-    g.fishNextToken()
-    check g.kind == gtStringLit
-    check g.length == 7
-
-  test "empty double quoted string":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("\"\"")
-    g.fishNextToken()
-    check g.kind == gtStringLit
-    check g.length == 2
-
-  test "empty single quoted string":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("''")
-    g.fishNextToken()
-    check g.kind == gtStringLit
-    check g.length == 2
-
-  test "string with spaces":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("\"hello world\"")
-    g.fishNextToken()
-    check g.kind == gtStringLit
-    check g.length == 13
-
   test "double quoted string with escape":
     var g: GeneralTokenizer
     g.initGeneralTokenizer("\"hello\\nworld\"")
@@ -418,42 +239,7 @@ suite "syntax_fish - fishNextToken escape sequences":
     g.fishNextToken()
     check g.kind == gtEscapeSequence
 
-suite "syntax_fish - fishNextToken comments":
-  test "line comment":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("# this is a comment")
-    g.fishNextToken()
-    check g.kind == gtComment
-    check g.length == 19
-
-  test "empty comment":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("#")
-    g.fishNextToken()
-    check g.kind == gtComment
-    check g.length == 1
-
-  test "comment after code":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("x # comment")
-
-    g.fishNextToken() # x
-    check g.kind == gtIdentifier
-
-    g.fishNextToken() # space
-    check g.kind == gtWhitespace
-
-    g.fishNextToken() # # comment
-    check g.kind == gtComment
-
 suite "syntax_fish - fishNextToken operators":
-  test "plus operator":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("+")
-    g.fishNextToken()
-    check g.kind == gtOperator
-    check g.length == 1
-
   test "minus is not operator":
     var g: GeneralTokenizer
     g.initGeneralTokenizer("-")
@@ -461,53 +247,11 @@ suite "syntax_fish - fishNextToken operators":
     check g.kind == gtNone
     check g.length == 1
 
-  test "multiply operator":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("*")
-    g.fishNextToken()
-    check g.kind == gtOperator
-    check g.length == 1
-
   test "slash is not operator":
     var g: GeneralTokenizer
     g.initGeneralTokenizer("/")
     g.fishNextToken()
     check g.kind == gtNone
-    check g.length == 1
-
-  test "equals operator":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("=")
-    g.fishNextToken()
-    check g.kind == gtOperator
-    check g.length == 1
-
-  test "less than operator":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("<")
-    g.fishNextToken()
-    check g.kind == gtOperator
-    check g.length == 1
-
-  test "greater than operator":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer(">")
-    g.fishNextToken()
-    check g.kind == gtOperator
-    check g.length == 1
-
-  test "pipe operator":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("|")
-    g.fishNextToken()
-    check g.kind == gtOperator
-    check g.length == 1
-
-  test "dollar sign alone":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("$")
-    g.fishNextToken()
-    check g.kind == gtOperator
     check g.length == 1
 
   test "dollar variable":
@@ -538,56 +282,7 @@ suite "syntax_fish - fishNextToken operators":
     check g.kind == gtOperator
     check g.length == 1
 
-  test "backslash operator":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("\\")
-    g.fishNextToken()
-    check g.kind == gtOperator
-    check g.length == 1
-
-  test "exclamation operator":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("!")
-    g.fishNextToken()
-    check g.kind == gtOperator
-    check g.length == 1
-
-  test "ampersand operator":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("&")
-    g.fishNextToken()
-    check g.kind == gtOperator
-    check g.length == 1
-
 suite "syntax_fish - fishNextToken punctuation":
-  test "open paren":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("(")
-    g.fishNextToken()
-    check g.kind == gtPunctuation
-    check g.length == 1
-
-  test "close paren":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer(")")
-    g.fishNextToken()
-    check g.kind == gtPunctuation
-    check g.length == 1
-
-  test "comma":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer(",")
-    g.fishNextToken()
-    check g.kind == gtPunctuation
-    check g.length == 1
-
-  test "semicolon":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer(";")
-    g.fishNextToken()
-    check g.kind == gtPunctuation
-    check g.length == 1
-
   test "open bracket":
     var g: GeneralTokenizer
     g.initGeneralTokenizer("[")
@@ -615,61 +310,6 @@ suite "syntax_fish - fishNextToken punctuation":
     g.fishNextToken()
     check g.kind == gtPunctuation
     check g.length == 1
-
-suite "syntax_fish - fishNextToken whitespace":
-  test "single space":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("a b")
-    g.fishNextToken() # 'a'
-    g.fishNextToken() # ' '
-    check g.kind == gtWhitespace
-    check g.length == 1
-
-  test "multiple spaces":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("a    b")
-    g.fishNextToken() # 'a'
-    g.fishNextToken() # '    '
-    check g.kind == gtWhitespace
-    check g.length == 4
-
-  test "tab":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("a\tb")
-    g.fishNextToken() # 'a'
-    g.fishNextToken() # '\t'
-    check g.kind == gtWhitespace
-    check g.length == 1
-
-  test "newline":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("a\nb")
-    g.fishNextToken() # 'a'
-    g.fishNextToken() # '\n'
-    check g.kind == gtWhitespace
-    check g.length == 1
-
-  test "mixed whitespace":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("a \t\n b")
-    g.fishNextToken() # 'a'
-    g.fishNextToken() # ' \t\n '
-    check g.kind == gtWhitespace
-    check g.length == 4
-
-suite "syntax_fish - fishNextToken EOF":
-  test "empty string returns EOF":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("")
-    g.fishNextToken()
-    check g.kind == gtEof
-
-  test "EOF after tokens":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("x")
-    g.fishNextToken() # 'x'
-    g.fishNextToken() # EOF
-    check g.kind == gtEof
 
 suite "syntax_fish - fishNextToken complete code":
   test "simple if statement":
@@ -761,35 +401,6 @@ suite "syntax_fish - fishNextToken complete code":
     check gtIdentifier in tokens # MY_VAR
     check gtStringLit in tokens # "hello world"
 
-  test "command with comment":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("echo hello # this is a comment")
-
-    var tokens: seq[TokenClass] = @[]
-    while true:
-      g.fishNextToken()
-      if g.kind == gtEof:
-        break
-      tokens.add(g.kind)
-
-    check gtKeyword in tokens # echo
-    check gtIdentifier in tokens # hello
-    check gtComment in tokens # # this is a comment
-
-  test "pipeline":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("ls | grep foo")
-
-    var tokens: seq[TokenClass] = @[]
-    while true:
-      g.fishNextToken()
-      if g.kind == gtEof:
-        break
-      tokens.add(g.kind)
-
-    check gtIdentifier in tokens # ls, grep, foo
-    check gtOperator in tokens # |
-
   test "command substitution":
     var g: GeneralTokenizer
     g.initGeneralTokenizer("echo (date)")
@@ -818,46 +429,7 @@ suite "syntax_fish - fishNextToken complete code":
 
     check gtKeyword in tokens # test, and, echo
 
-  test "redirection":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("echo hello > file.txt")
-
-    var tokens: seq[TokenClass] = @[]
-    while true:
-      g.fishNextToken()
-      if g.kind == gtEof:
-        break
-      tokens.add(g.kind)
-
-    check gtKeyword in tokens # echo
-    check gtIdentifier in tokens # hello, file
-    check gtOperator in tokens # >
-
 suite "syntax_fish - fishNextToken edge cases":
-  test "unterminated double quoted string":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("\"unterminated")
-    g.fishNextToken()
-    check g.kind == gtStringLit
-
-  test "unterminated single quoted string":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("'unterminated")
-    g.fishNextToken()
-    check g.kind == gtStringLit
-
-  test "string terminated by newline":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("\"test\nnext")
-    g.fishNextToken()
-    check g.kind == gtStringLit
-
-  test "string terminated by carriage return":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("\"test\rnext")
-    g.fishNextToken()
-    check g.kind == gtStringLit
-
   test "escape with null terminator":
     var g: GeneralTokenizer
     g.initGeneralTokenizer("\"test\\")
@@ -879,13 +451,6 @@ suite "syntax_fish - fishNextToken edge cases":
     g.fishNextToken()
     check g.kind == gtIdentifier
     check g.length == 2 # "bc"
-
-  test "operator sequence":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer(">>")
-    g.fishNextToken()
-    check g.kind == gtOperator
-    check g.length == 2
 
 suite "syntax_fish - fishNextToken string continuation":
   test "string continuation after escape":

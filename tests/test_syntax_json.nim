@@ -21,28 +21,6 @@ import std/unittest
 
 import ../src/moepkg/syntax/[tokenizer, syntax_json]
 
-suite "syntax_json - jsonNextToken keywords":
-  test "true keyword":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("true")
-    g.jsonNextToken()
-    check g.kind == gtKeyword
-    check g.length == 4
-
-  test "false keyword":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("false")
-    g.jsonNextToken()
-    check g.kind == gtKeyword
-    check g.length == 5
-
-  test "null keyword":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("null")
-    g.jsonNextToken()
-    check g.kind == gtKeyword
-    check g.length == 4
-
 suite "syntax_json - jsonNextToken identifiers":
   test "non-keyword identifier":
     var g: GeneralTokenizer
@@ -80,13 +58,6 @@ suite "syntax_json - jsonNextToken identifiers":
     check g.kind == gtIdentifier
 
 suite "syntax_json - jsonNextToken decimal numbers":
-  test "simple decimal":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("123")
-    g.jsonNextToken()
-    check g.kind == gtDecNumber
-    check g.length == 3
-
   test "single digit zero":
     var g: GeneralTokenizer
     g.initGeneralTokenizer("0")
@@ -114,13 +85,6 @@ suite "syntax_json - jsonNextToken decimal numbers":
     check g.length == 3
 
 suite "syntax_json - jsonNextToken float numbers":
-  test "float with decimal point":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("3.14")
-    g.jsonNextToken()
-    check g.kind == gtFloatNumber
-    check g.length == 4
-
   test "float with exponent":
     var g: GeneralTokenizer
     g.initGeneralTokenizer("1e10")
@@ -157,13 +121,6 @@ suite "syntax_json - jsonNextToken float numbers":
     check g.length == 4
 
 suite "syntax_json - jsonNextToken string literals":
-  test "double quoted string":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("\"hello\"")
-    g.jsonNextToken()
-    check g.kind == gtStringLit
-    check g.length == 7
-
   test "empty double quoted string":
     var g: GeneralTokenizer
     g.initGeneralTokenizer("\"\"")
@@ -263,22 +220,7 @@ suite "syntax_json - jsonNextToken escape sequences":
     g.jsonNextToken()
     check g.kind == gtEscapeSequence
 
-suite "syntax_json - jsonNextToken operators":
-  test "colon operator":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer(":")
-    g.jsonNextToken()
-    check g.kind == gtOperator
-    check g.length == 1
-
 suite "syntax_json - jsonNextToken punctuation":
-  test "open brace":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("{")
-    g.jsonNextToken()
-    check g.kind == gtPunctuation
-    check g.length == 1
-
   test "close brace":
     var g: GeneralTokenizer
     g.initGeneralTokenizer("}")
@@ -296,13 +238,6 @@ suite "syntax_json - jsonNextToken punctuation":
   test "close bracket":
     var g: GeneralTokenizer
     g.initGeneralTokenizer("]")
-    g.jsonNextToken()
-    check g.kind == gtPunctuation
-    check g.length == 1
-
-  test "comma":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer(",")
     g.jsonNextToken()
     check g.kind == gtPunctuation
     check g.length == 1

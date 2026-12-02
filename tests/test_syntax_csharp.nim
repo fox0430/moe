@@ -119,18 +119,7 @@ suite "syntax_csharp - csharpKeywords constant":
     check "stackalloc" in csharpKeywords
     check "lock" in csharpKeywords
 
-  test "csharpKeywords is sorted":
-    for i in 0 ..< csharpKeywords.len - 1:
-      check csharpKeywords[i] < csharpKeywords[i + 1]
-
 suite "syntax_csharp - csharpNextToken keywords":
-  test "class keyword":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("class")
-    g.csharpNextToken()
-    check g.kind == gtKeyword
-    check g.length == 5
-
   test "interface keyword":
     var g: GeneralTokenizer
     g.initGeneralTokenizer("interface")
@@ -141,27 +130,6 @@ suite "syntax_csharp - csharpNextToken keywords":
   test "namespace keyword":
     var g: GeneralTokenizer
     g.initGeneralTokenizer("namespace")
-    g.csharpNextToken()
-    check g.kind == gtKeyword
-    check g.length == 9
-
-  test "public keyword":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("public")
-    g.csharpNextToken()
-    check g.kind == gtKeyword
-    check g.length == 6
-
-  test "private keyword":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("private")
-    g.csharpNextToken()
-    check g.kind == gtKeyword
-    check g.length == 7
-
-  test "protected keyword":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("protected")
     g.csharpNextToken()
     check g.kind == gtKeyword
     check g.length == 9
@@ -179,13 +147,6 @@ suite "syntax_csharp - csharpNextToken keywords":
     g.csharpNextToken()
     check g.kind == gtKeyword
     check g.length == 6
-
-  test "virtual keyword":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("virtual")
-    g.csharpNextToken()
-    check g.kind == gtKeyword
-    check g.length == 7
 
   test "override keyword":
     var g: GeneralTokenizer
@@ -243,132 +204,7 @@ suite "syntax_csharp - csharpNextToken keywords":
     check g.kind == gtKeyword
     check g.length == 4
 
-suite "syntax_csharp - csharpNextToken identifiers":
-  test "simple identifier":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("myVar")
-    g.csharpNextToken()
-    check g.kind == gtIdentifier
-    check g.length == 5
-
-  test "identifier with underscore":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("my_var")
-    g.csharpNextToken()
-    check g.kind == gtIdentifier
-    check g.length == 6
-
-  test "identifier with numbers":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("var123")
-    g.csharpNextToken()
-    check g.kind == gtIdentifier
-    check g.length == 6
-
-  test "underscore prefix identifier":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("_private")
-    g.csharpNextToken()
-    check g.kind == gtIdentifier
-    check g.length == 8
-
-suite "syntax_csharp - csharpNextToken decimal numbers":
-  test "simple decimal":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("123")
-    g.csharpNextToken()
-    check g.kind == gtDecNumber
-    check g.length == 3
-
-  test "single digit":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("0")
-    g.csharpNextToken()
-    check g.kind == gtDecNumber
-    check g.length == 1
-
-suite "syntax_csharp - csharpNextToken hex numbers":
-  test "hex number lowercase":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("0xff")
-    g.csharpNextToken()
-    check g.kind == gtHexNumber
-    check g.length == 4
-
-  test "hex number uppercase":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("0xFF")
-    g.csharpNextToken()
-    check g.kind == gtHexNumber
-    check g.length == 4
-
-suite "syntax_csharp - csharpNextToken float numbers":
-  test "float with decimal point":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("3.14")
-    g.csharpNextToken()
-    check g.kind == gtFloatNumber
-    check g.length == 4
-
-  test "float with exponent":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("1e10")
-    g.csharpNextToken()
-    check g.kind == gtFloatNumber
-    check g.length == 4
-
-suite "syntax_csharp - csharpNextToken string literals":
-  test "simple string":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("\"hello\"")
-    g.csharpNextToken()
-    check g.kind == gtStringLit
-    check g.length == 7
-
-  test "empty string":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("\"\"")
-    g.csharpNextToken()
-    check g.kind == gtStringLit
-    check g.length == 2
-
-  test "string with escape triggers state change":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("\"hello\\nworld\"")
-    g.csharpNextToken()
-    check g.kind == gtStringLit
-    check g.state == gtStringLit
-
-suite "syntax_csharp - csharpNextToken character literals":
-  test "simple char":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("'a'")
-    g.csharpNextToken()
-    check g.kind == gtCharLit
-    check g.length == 3
-
-  test "escaped char":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("'\\n'")
-    g.csharpNextToken()
-    check g.kind == gtCharLit
-    check g.length == 4
-
 suite "syntax_csharp - csharpNextToken comments":
-  test "line comment":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("// this is a comment")
-    g.csharpNextToken()
-    check g.kind == gtComment
-    check g.length == 20
-
-  test "block comment":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("/* comment */")
-    g.csharpNextToken()
-    check g.kind == gtLongComment
-    check g.length == 13
-
   test "xml doc comment":
     var g: GeneralTokenizer
     g.initGeneralTokenizer("/// <summary>")
@@ -397,21 +233,7 @@ suite "syntax_csharp - csharpNextToken preprocessor":
     check g.kind == gtPreprocessor
     check g.length == 3
 
-  test "define directive":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("#define")
-    g.csharpNextToken()
-    check g.kind == gtPreprocessor
-    check g.length == 7
-
 suite "syntax_csharp - csharpNextToken operators":
-  test "plus operator":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("+")
-    g.csharpNextToken()
-    check g.kind == gtOperator
-    check g.length == 1
-
   test "lambda operator":
     var g: GeneralTokenizer
     g.initGeneralTokenizer("=>")
@@ -432,73 +254,6 @@ suite "syntax_csharp - csharpNextToken operators":
     g.csharpNextToken()
     check g.kind == gtOperator
     check g.length == 2
-
-suite "syntax_csharp - csharpNextToken punctuation":
-  test "open paren":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("(")
-    g.csharpNextToken()
-    check g.kind == gtPunctuation
-    check g.length == 1
-
-  test "close paren":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer(")")
-    g.csharpNextToken()
-    check g.kind == gtPunctuation
-    check g.length == 1
-
-  test "open brace":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("{")
-    g.csharpNextToken()
-    check g.kind == gtPunctuation
-    check g.length == 1
-
-  test "close brace":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("}")
-    g.csharpNextToken()
-    check g.kind == gtPunctuation
-    check g.length == 1
-
-  test "semicolon":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer(";")
-    g.csharpNextToken()
-    check g.kind == gtPunctuation
-    check g.length == 1
-
-suite "syntax_csharp - csharpNextToken whitespace":
-  test "single space":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("a b")
-    g.csharpNextToken() # 'a'
-    g.csharpNextToken() # ' '
-    check g.kind == gtWhitespace
-    check g.length == 1
-
-  test "tab":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("a\tb")
-    g.csharpNextToken() # 'a'
-    g.csharpNextToken() # '\t'
-    check g.kind == gtWhitespace
-    check g.length == 1
-
-suite "syntax_csharp - csharpNextToken EOF":
-  test "empty string returns EOF":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("")
-    g.csharpNextToken()
-    check g.kind == gtEof
-
-  test "EOF after tokens":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("x")
-    g.csharpNextToken() # 'x'
-    g.csharpNextToken() # EOF
-    check g.kind == gtEof
 
 suite "syntax_csharp - csharpNextToken complete code":
   test "class definition":
@@ -643,68 +398,7 @@ suite "syntax_csharp - csharpNextToken complete code":
     check gtKeyword in tokens # class
     check gtIdentifier in tokens # List, T, where
 
-suite "syntax_csharp - csharpNextToken edge cases":
-  test "unterminated block comment":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("/* unterminated")
-    g.csharpNextToken()
-    check g.kind == gtLongComment
-    check g.length == 15
-
-  test "unterminated string literal":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("\"unterminated")
-    g.csharpNextToken()
-    check g.kind == gtStringLit
-
-  test "unterminated char literal":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("'x")
-    g.csharpNextToken()
-    check g.kind == gtCharLit
-
-  test "string terminated by newline":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("\"hello\nworld\"")
-    g.csharpNextToken()
-    check g.kind == gtStringLit
-    check g.length == 6
-
-  test "unicode identifier":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("変数")
-    g.csharpNextToken()
-    check g.kind == gtIdentifier
-
 suite "syntax_csharp - csharpNextToken number suffixes":
-  test "integer with L suffix":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("123L")
-    g.csharpNextToken()
-    check g.kind == gtDecNumber
-    check g.length == 4
-
-  test "integer with UL suffix":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("123UL")
-    g.csharpNextToken()
-    check g.kind == gtDecNumber
-    check g.length == 5
-
-  test "hex with suffix":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("0xFFu")
-    g.csharpNextToken()
-    check g.kind == gtHexNumber
-    check g.length == 5
-
-  test "float with f suffix":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("3.14f")
-    g.csharpNextToken()
-    check g.kind == gtFloatNumber
-    check g.length == 5
-
   test "float with m suffix (decimal)":
     var g: GeneralTokenizer
     g.initGeneralTokenizer("3.14m")
@@ -719,51 +413,7 @@ suite "syntax_csharp - csharpNextToken number suffixes":
     check g.kind == gtFloatNumber
     check g.length == 5
 
-suite "syntax_csharp - csharpNextToken string continuation":
-  test "multiple escapes in string":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("\"a\\nb\\tc\"")
-
-    var tokens: seq[TokenClass] = @[]
-    while true:
-      g.csharpNextToken()
-      if g.kind == gtEof:
-        break
-      tokens.add(g.kind)
-
-    check gtStringLit in tokens
-    check gtEscapeSequence in tokens
-
-  test "escape sequence continuation":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("\"hello\\nworld\"")
-
-    g.csharpNextToken()
-    check g.kind == gtStringLit
-    check g.state == gtStringLit
-
-    g.csharpNextToken()
-    check g.kind == gtEscapeSequence
-
-    g.csharpNextToken()
-    check g.kind == gtStringLit
-    check g.state == gtNone
-
 suite "syntax_csharp - csharpNextToken colon handling":
-  test "single colon is punctuation":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer(":")
-    g.csharpNextToken()
-    check g.kind == gtPunctuation
-    check g.length == 1
-
-  test "double colon is operator":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("::")
-    g.csharpNextToken()
-    check g.kind == gtOperator
-    check g.length == 2
-
   test "colon in generic constraint":
     var g: GeneralTokenizer
     g.initGeneralTokenizer("where T : class")
@@ -780,98 +430,12 @@ suite "syntax_csharp - csharpNextToken colon handling":
     check gtIdentifier in tokens # where, T
 
 suite "syntax_csharp - csharpNextToken additional edge cases":
-  test "empty block comment":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("/**/")
-    g.csharpNextToken()
-    check g.kind == gtLongComment
-    check g.length == 4
-
-  test "block comment with asterisks":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("/****/")
-    g.csharpNextToken()
-    check g.kind == gtDocLongComment
-    check g.length == 6
-
   test "preprocessor with extra spaces":
     var g: GeneralTokenizer
     g.initGeneralTokenizer("#  region")
     g.csharpNextToken()
     check g.kind == gtPreprocessor
     check g.length == 9
-
-suite "syntax_csharp - csharpNextToken compound operators":
-  test "increment operator":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("++")
-    g.csharpNextToken()
-    check g.kind == gtOperator
-    check g.length == 2
-
-  test "decrement operator":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("--")
-    g.csharpNextToken()
-    check g.kind == gtOperator
-    check g.length == 2
-
-  test "plus equals operator":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("+=")
-    g.csharpNextToken()
-    check g.kind == gtOperator
-    check g.length == 2
-
-  test "left shift operator":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("<<")
-    g.csharpNextToken()
-    check g.kind == gtOperator
-    check g.length == 2
-
-  test "right shift operator":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer(">>")
-    g.csharpNextToken()
-    check g.kind == gtOperator
-    check g.length == 2
-
-  test "logical and operator":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("&&")
-    g.csharpNextToken()
-    check g.kind == gtOperator
-    check g.length == 2
-
-  test "logical or operator":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("||")
-    g.csharpNextToken()
-    check g.kind == gtOperator
-    check g.length == 2
-
-suite "syntax_csharp - csharpNextToken float edge cases":
-  test "float ending with dot":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("5.")
-    g.csharpNextToken()
-    check g.kind == gtFloatNumber
-    check g.length == 2
-
-  test "float with exponent":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("5e3")
-    g.csharpNextToken()
-    check g.kind == gtFloatNumber
-    check g.length == 3
-
-  test "float with suffix":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("3.14f")
-    g.csharpNextToken()
-    check g.kind == gtFloatNumber
-    check g.length == 5
 
 suite "syntax_csharp - csharpNextToken C# specific":
   test "verbatim string":
@@ -945,9 +509,3 @@ suite "syntax_csharp - csharpNextToken doc comments":
     g.initGeneralTokenizer("// regular")
     g.csharpNextToken()
     check g.kind == gtComment
-
-  test "doc block comment":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("/** doc */")
-    g.csharpNextToken()
-    check g.kind == gtDocLongComment

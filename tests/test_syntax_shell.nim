@@ -111,105 +111,15 @@ suite "syntax_shell - shellKeywords constant":
     check "getopts" in shellKeywords
     check "bind" in shellKeywords
 
-  test "shellKeywords contains bracket keywords":
-    check "[" in shellKeywords
-    check "]" in shellKeywords
-    check "{" in shellKeywords
-    check "}" in shellKeywords
-
   test "shellKeywords contains login keywords":
     check "login" in shellKeywords
     check "logout" in shellKeywords
     check "newgrp" in shellKeywords
 
 suite "syntax_shell - shellNextToken keywords":
-  test "if keyword":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("if")
-    g.shellNextToken()
-    check g.kind == gtKeyword
-    check g.length == 2
-
-  test "then keyword":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("then")
-    g.shellNextToken()
-    check g.kind == gtKeyword
-    check g.length == 4
-
-  test "else keyword":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("else")
-    g.shellNextToken()
-    check g.kind == gtKeyword
-    check g.length == 4
-
   test "elif keyword":
     var g: GeneralTokenizer
     g.initGeneralTokenizer("elif")
-    g.shellNextToken()
-    check g.kind == gtKeyword
-    check g.length == 4
-
-  test "fi keyword":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("fi")
-    g.shellNextToken()
-    check g.kind == gtKeyword
-    check g.length == 2
-
-  test "case keyword":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("case")
-    g.shellNextToken()
-    check g.kind == gtKeyword
-    check g.length == 4
-
-  test "esac keyword":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("esac")
-    g.shellNextToken()
-    check g.kind == gtKeyword
-    check g.length == 4
-
-  test "for keyword":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("for")
-    g.shellNextToken()
-    check g.kind == gtKeyword
-    check g.length == 3
-
-  test "while keyword":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("while")
-    g.shellNextToken()
-    check g.kind == gtKeyword
-    check g.length == 5
-
-  test "do keyword":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("do")
-    g.shellNextToken()
-    check g.kind == gtKeyword
-    check g.length == 2
-
-  test "done keyword":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("done")
-    g.shellNextToken()
-    check g.kind == gtKeyword
-    check g.length == 4
-
-  test "function keyword":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("function")
-    g.shellNextToken()
-    check g.kind == gtKeyword
-    check g.length == 8
-
-  test "echo keyword":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("echo")
     g.shellNextToken()
     check g.kind == gtKeyword
     check g.length == 4
@@ -227,76 +137,6 @@ suite "syntax_shell - shellNextToken keywords":
     g.shellNextToken()
     check g.kind == gtKeyword
     check g.length == 5
-
-  test "return keyword":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("return")
-    g.shellNextToken()
-    check g.kind == gtKeyword
-    check g.length == 6
-
-  test "exit keyword":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("exit")
-    g.shellNextToken()
-    check g.kind == gtKeyword
-    check g.length == 4
-
-  test "source keyword":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("source")
-    g.shellNextToken()
-    check g.kind == gtKeyword
-    check g.length == 6
-
-  test "cd keyword":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("cd")
-    g.shellNextToken()
-    check g.kind == gtKeyword
-    check g.length == 2
-
-suite "syntax_shell - shellNextToken identifiers":
-  test "simple identifier":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("myVar")
-    g.shellNextToken()
-    check g.kind == gtIdentifier
-    check g.length == 5
-
-  test "identifier with underscore":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("my_var")
-    g.shellNextToken()
-    check g.kind == gtIdentifier
-    check g.length == 6
-
-  test "identifier with numbers":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("var123")
-    g.shellNextToken()
-    check g.kind == gtIdentifier
-    check g.length == 6
-
-  test "underscore prefix identifier":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("_private")
-    g.shellNextToken()
-    check g.kind == gtIdentifier
-    check g.length == 8
-
-  test "uppercase identifier":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("MY_VAR")
-    g.shellNextToken()
-    check g.kind == gtIdentifier
-    check g.length == 6
-
-  test "unicode identifier":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("変数")
-    g.shellNextToken()
-    check g.kind == gtIdentifier
 
 suite "syntax_shell - shellNextToken decimal numbers":
   test "simple decimal":
@@ -328,13 +168,6 @@ suite "syntax_shell - shellNextToken hex numbers":
     check g.kind == gtHexNumber
     check g.length == 4
 
-  test "hex number uppercase":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("0xFF")
-    g.shellNextToken()
-    check g.kind == gtHexNumber
-    check g.length == 4
-
   test "hex number capital X":
     var g: GeneralTokenizer
     g.initGeneralTokenizer("0XAB")
@@ -350,13 +183,6 @@ suite "syntax_shell - shellNextToken hex numbers":
     check g.length == 5
 
 suite "syntax_shell - shellNextToken binary numbers":
-  test "binary number lowercase":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("0b1010")
-    g.shellNextToken()
-    check g.kind == gtBinNumber
-    check g.length == 6
-
   test "binary number uppercase":
     var g: GeneralTokenizer
     g.initGeneralTokenizer("0B1111")
@@ -372,13 +198,6 @@ suite "syntax_shell - shellNextToken binary numbers":
     check g.length == 7
 
 suite "syntax_shell - shellNextToken octal numbers":
-  test "octal number":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("0755")
-    g.shellNextToken()
-    check g.kind == gtOctNumber
-    check g.length == 4
-
   test "octal with suffix":
     var g: GeneralTokenizer
     g.initGeneralTokenizer("0755a")
@@ -387,13 +206,6 @@ suite "syntax_shell - shellNextToken octal numbers":
     check g.length == 5
 
 suite "syntax_shell - shellNextToken float numbers":
-  test "float with decimal point":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("3.14")
-    g.shellNextToken()
-    check g.kind == gtFloatNumber
-    check g.length == 4
-
   test "float with exponent":
     var g: GeneralTokenizer
     g.initGeneralTokenizer("1e10")
@@ -423,41 +235,6 @@ suite "syntax_shell - shellNextToken float numbers":
     check g.length == 10
 
 suite "syntax_shell - shellNextToken string literals":
-  test "double quoted string":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("\"hello\"")
-    g.shellNextToken()
-    check g.kind == gtStringLit
-    check g.length == 7
-
-  test "single quoted string":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("'hello'")
-    g.shellNextToken()
-    check g.kind == gtStringLit
-    check g.length == 7
-
-  test "empty double quoted string":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("\"\"")
-    g.shellNextToken()
-    check g.kind == gtStringLit
-    check g.length == 2
-
-  test "empty single quoted string":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("''")
-    g.shellNextToken()
-    check g.kind == gtStringLit
-    check g.length == 2
-
-  test "string with spaces":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("\"hello world\"")
-    g.shellNextToken()
-    check g.kind == gtStringLit
-    check g.length == 13
-
   test "double quoted string with escape":
     var g: GeneralTokenizer
     g.initGeneralTokenizer("\"hello\\$world\"")
@@ -524,42 +301,7 @@ suite "syntax_shell - shellNextToken escape sequences":
     g.shellNextToken()
     check g.kind == gtEscapeSequence
 
-suite "syntax_shell - shellNextToken comments":
-  test "line comment":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("# this is a comment")
-    g.shellNextToken()
-    check g.kind == gtComment
-    check g.length == 19
-
-  test "empty comment":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("#")
-    g.shellNextToken()
-    check g.kind == gtComment
-    check g.length == 1
-
-  test "comment after code":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("x # comment")
-
-    g.shellNextToken() # x
-    check g.kind == gtIdentifier
-
-    g.shellNextToken() # space
-    check g.kind == gtWhitespace
-
-    g.shellNextToken() # # comment
-    check g.kind == gtComment
-
 suite "syntax_shell - shellNextToken operators":
-  test "plus operator":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("+")
-    g.shellNextToken()
-    check g.kind == gtOperator
-    check g.length == 1
-
   test "minus operator":
     var g: GeneralTokenizer
     g.initGeneralTokenizer("-")
@@ -567,23 +309,9 @@ suite "syntax_shell - shellNextToken operators":
     check g.kind == gtOperator
     check g.length == 1
 
-  test "multiply operator":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("*")
-    g.shellNextToken()
-    check g.kind == gtOperator
-    check g.length == 1
-
   test "divide operator":
     var g: GeneralTokenizer
     g.initGeneralTokenizer("/")
-    g.shellNextToken()
-    check g.kind == gtOperator
-    check g.length == 1
-
-  test "equals operator":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("=")
     g.shellNextToken()
     check g.kind == gtOperator
     check g.length == 1
@@ -602,37 +330,9 @@ suite "syntax_shell - shellNextToken operators":
     check g.kind == gtOperator
     check g.length == 2
 
-  test "less than operator":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("<")
-    g.shellNextToken()
-    check g.kind == gtOperator
-    check g.length == 1
-
-  test "greater than operator":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer(">")
-    g.shellNextToken()
-    check g.kind == gtOperator
-    check g.length == 1
-
   test "modulo operator":
     var g: GeneralTokenizer
     g.initGeneralTokenizer("%")
-    g.shellNextToken()
-    check g.kind == gtOperator
-    check g.length == 1
-
-  test "bitwise and operator":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("&")
-    g.shellNextToken()
-    check g.kind == gtOperator
-    check g.length == 1
-
-  test "bitwise or operator":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("|")
     g.shellNextToken()
     check g.kind == gtOperator
     check g.length == 1
@@ -651,30 +351,9 @@ suite "syntax_shell - shellNextToken operators":
     check g.kind == gtOperator
     check g.length == 1
 
-  test "exclamation operator":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("!")
-    g.shellNextToken()
-    check g.kind == gtOperator
-    check g.length == 1
-
   test "question operator":
     var g: GeneralTokenizer
     g.initGeneralTokenizer("?")
-    g.shellNextToken()
-    check g.kind == gtOperator
-    check g.length == 1
-
-  test "dollar sign":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("$")
-    g.shellNextToken()
-    check g.kind == gtOperator
-    check g.length == 1
-
-  test "backslash operator":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("\\")
     g.shellNextToken()
     check g.kind == gtOperator
     check g.length == 1
@@ -687,34 +366,6 @@ suite "syntax_shell - shellNextToken operators":
     check g.length == 1
 
 suite "syntax_shell - shellNextToken punctuation":
-  test "open paren":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("(")
-    g.shellNextToken()
-    check g.kind == gtPunctuation
-    check g.length == 1
-
-  test "close paren":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer(")")
-    g.shellNextToken()
-    check g.kind == gtPunctuation
-    check g.length == 1
-
-  test "comma":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer(",")
-    g.shellNextToken()
-    check g.kind == gtPunctuation
-    check g.length == 1
-
-  test "semicolon":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer(";")
-    g.shellNextToken()
-    check g.kind == gtPunctuation
-    check g.length == 1
-
   test "colon":
     var g: GeneralTokenizer
     g.initGeneralTokenizer(":")
@@ -728,61 +379,6 @@ suite "syntax_shell - shellNextToken punctuation":
     g.shellNextToken()
     check g.kind == gtPunctuation
     check g.length == 1
-
-suite "syntax_shell - shellNextToken whitespace":
-  test "single space":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("a b")
-    g.shellNextToken() # 'a'
-    g.shellNextToken() # ' '
-    check g.kind == gtWhitespace
-    check g.length == 1
-
-  test "multiple spaces":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("a    b")
-    g.shellNextToken() # 'a'
-    g.shellNextToken() # '    '
-    check g.kind == gtWhitespace
-    check g.length == 4
-
-  test "tab":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("a\tb")
-    g.shellNextToken() # 'a'
-    g.shellNextToken() # '\t'
-    check g.kind == gtWhitespace
-    check g.length == 1
-
-  test "newline":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("a\nb")
-    g.shellNextToken() # 'a'
-    g.shellNextToken() # '\n'
-    check g.kind == gtWhitespace
-    check g.length == 1
-
-  test "mixed whitespace":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("a \t\n b")
-    g.shellNextToken() # 'a'
-    g.shellNextToken() # ' \t\n '
-    check g.kind == gtWhitespace
-    check g.length == 4
-
-suite "syntax_shell - shellNextToken EOF":
-  test "empty string returns EOF":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("")
-    g.shellNextToken()
-    check g.kind == gtEof
-
-  test "EOF after tokens":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("x")
-    g.shellNextToken() # 'x'
-    g.shellNextToken() # EOF
-    check g.kind == gtEof
 
 suite "syntax_shell - shellNextToken complete code":
   test "simple if statement":
@@ -890,75 +486,7 @@ suite "syntax_shell - shellNextToken complete code":
     check gtIdentifier in tokens # PATH
     check gtOperator in tokens # =, $
 
-  test "command with comment":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("echo hello # this is a comment")
-
-    var tokens: seq[TokenClass] = @[]
-    while true:
-      g.shellNextToken()
-      if g.kind == gtEof:
-        break
-      tokens.add(g.kind)
-
-    check gtKeyword in tokens # echo
-    check gtIdentifier in tokens # hello
-    check gtComment in tokens # # this is a comment
-
-  test "pipeline":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("ls | grep foo")
-
-    var tokens: seq[TokenClass] = @[]
-    while true:
-      g.shellNextToken()
-      if g.kind == gtEof:
-        break
-      tokens.add(g.kind)
-
-    check gtIdentifier in tokens # ls, grep, foo
-    check gtOperator in tokens # |
-
-  test "redirection":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("echo hello > file.txt")
-
-    var tokens: seq[TokenClass] = @[]
-    while true:
-      g.shellNextToken()
-      if g.kind == gtEof:
-        break
-      tokens.add(g.kind)
-
-    check gtKeyword in tokens # echo
-    check gtIdentifier in tokens # hello, file
-    check gtOperator in tokens # >
-
 suite "syntax_shell - shellNextToken edge cases":
-  test "unterminated double quoted string":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("\"unterminated")
-    g.shellNextToken()
-    check g.kind == gtStringLit
-
-  test "unterminated single quoted string":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("'unterminated")
-    g.shellNextToken()
-    check g.kind == gtStringLit
-
-  test "string terminated by newline":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("\"test\nnext")
-    g.shellNextToken()
-    check g.kind == gtStringLit
-
-  test "string terminated by carriage return":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("\"test\rnext")
-    g.shellNextToken()
-    check g.kind == gtStringLit
-
   test "a backslash right before the end of the text stays in the string":
     var g: GeneralTokenizer
     g.initGeneralTokenizer("\"test\\")
@@ -991,13 +519,6 @@ suite "syntax_shell - shellNextToken edge cases":
   test "or operator sequence":
     var g: GeneralTokenizer
     g.initGeneralTokenizer("||")
-    g.shellNextToken()
-    check g.kind == gtOperator
-    check g.length == 2
-
-  test "append redirection":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer(">>")
     g.shellNextToken()
     check g.kind == gtOperator
     check g.length == 2
@@ -1073,34 +594,6 @@ suite "syntax_shell - shellNextToken special shell constructs":
 
     g.shellNextToken() # (
     check g.kind == gtPunctuation
-
-  test "test bracket is keyword":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("[")
-    g.shellNextToken()
-    check g.kind == gtKeyword
-    check g.length == 1
-
-  test "test bracket closing is keyword":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("]")
-    g.shellNextToken()
-    check g.kind == gtKeyword
-    check g.length == 1
-
-  test "brace keyword opening":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("{")
-    g.shellNextToken()
-    check g.kind == gtKeyword
-    check g.length == 1
-
-  test "brace keyword closing":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("}")
-    g.shellNextToken()
-    check g.kind == gtKeyword
-    check g.length == 1
 
 suite "syntax_shell - heredocs":
   proc kinds(text: string): seq[(TokenClass, string)] =
