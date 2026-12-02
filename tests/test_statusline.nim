@@ -728,6 +728,20 @@ suite "StatusLine - parseSetupText":
 
     check result == "/path/to/myfile.nim"
 
+  test "A placeholder in a put-in value stays as it is":
+    var state = createTestState()
+    let textBuffer = createTestTextBuffer("/p/{lineNumber}/{filePath}.nim", false, "x")
+
+    check activeSetupText(state, textBuffer, "{filename}") == "{filePath}.nim"
+    check activeSetupText(state, textBuffer, "{directory}") == "/p/{lineNumber}"
+
+  test "An unknown or unclosed placeholder stays as it is":
+    var state = createTestState()
+    let textBuffer = createTestTextBuffer("/p/a.nim", false, "x")
+
+    check activeSetupText(state, textBuffer, "{noSuchItem} {{filename} {filename") ==
+      "{noSuchItem} {a.nim {filename"
+
   test "Parse multiple placeholders":
     var state = createTestState()
     state.cursor.line = 4

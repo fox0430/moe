@@ -320,6 +320,8 @@ proc windowModeText(
   else:
     modeLabel(mode, isActiveWindow and state.resumesInsert)
 
+const MaxPlaceholderLen = "totalColumns".len
+
 proc parseSetupText(
     gc: GitCacheState,
     buffers: StatusBuffers,
@@ -398,21 +400,53 @@ proc parseSetupText(
         gc.gitDiffCounts(shown)
     gitChanges = "+" & $counts.added & " ~" & $counts.modified & " -" & $counts.deleted
 
-  result = setupText
-  result = result.replace("{lineNumber}", $currentLine)
-  result = result.replace("{totalLines}", $totalLines)
-  result = result.replace("{columnNumber}", $currentCol)
-  result = result.replace("{totalColumns}", $totalCols)
-  result = result.replace("{encoding}", encoding)
-  result = result.replace("{lineEnding}", lineEndingLabel(shown))
-  result = result.replace("{fileType}", fileType)
-  result = result.replace("{percentage}", $percentage & "%")
-  result = result.replace("{mode}", modeStr)
-  result = result.replace("{filename}", filename)
-  result = result.replace("{directory}", directory)
-  result = result.replace("{filePath}", filePath)
-  result = result.replace("{gitBranch}", gitBranch)
-  result = result.replace("{gitChanges}", gitChanges)
+  var i = 0
+  while i < setupText.len:
+    let close =
+      if setupText[i] == '{':
+        setupText.find('}', i + 1, min(i + 1 + MaxPlaceholderLen, setupText.high))
+      else:
+        -1
+    if close < 0:
+      result.add setupText[i]
+      inc i
+      continue
+    let value =
+      case setupText[i + 1 ..< close]
+      of "lineNumber":
+        $currentLine
+      of "totalLines":
+        $totalLines
+      of "columnNumber":
+        $currentCol
+      of "totalColumns":
+        $totalCols
+      of "encoding":
+        encoding
+      of "lineEnding":
+        lineEndingLabel(shown)
+      of "fileType":
+        fileType
+      of "percentage":
+        $percentage & "%"
+      of "mode":
+        modeStr
+      of "filename":
+        filename
+      of "directory":
+        directory
+      of "filePath":
+        filePath
+      of "gitBranch":
+        gitBranch
+      of "gitChanges":
+        gitChanges
+      else:
+        result.add '{'
+        inc i
+        continue
+    result.add value
+    i = close + 1
   result = sanitizeForDisplay(result)
 
 proc buildRuler(
