@@ -280,7 +280,12 @@ type
     directory* {.
       cfg,
       cfgDocDescription:
-        "Display the file path as Vim's %f: as opened, but relative to the current directory when the file is under it for a full path given at startup and for every name after a `:cd`; false shows the filename only"
+        "Display the file path as Vim's %f: as opened, but relative to the current directory when the file is under it for a full path given at startup and for every name after a `:cd`; false shows the filename only (unless fullPath is set)"
+    .}: bool
+    fullPath* {.
+      cfg,
+      cfgDocDescription:
+        "Display the file path in full as Vim's %F, with the home shown as `~`; takes precedence over directory and filename"
     .}: bool
     gitChangedLines* {.cfg, cfgDocDescription: "Display number of changed lines".}: bool
     gitBranchName* {.cfg, cfgDocDescription: "Display the current git branch name".}:

@@ -136,6 +136,7 @@ proc newEditorConfig*(): EditorConfig =
       filename: true,
       changedMark: true,
       directory: true,
+      fullPath: false,
       gitChangedLines: true,
       gitBranchName: true,
       showGitInactive: false,

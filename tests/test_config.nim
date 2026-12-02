@@ -132,6 +132,7 @@ suite "Config - newEditorConfig defaults":
     check config.statusLine.filename == true
     check config.statusLine.changedMark == true
     check config.statusLine.directory == true
+    check config.statusLine.fullPath == false
     check config.statusLine.gitChangedLines == true
     check config.statusLine.gitBranchName == true
     check config.statusLine.showGitInactive == false
