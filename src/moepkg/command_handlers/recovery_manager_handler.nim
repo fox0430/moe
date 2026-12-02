@@ -56,13 +56,6 @@ proc handleRecoveryManagerModeKey*(
   let armed = rcState.armedDiscardIndex
   rcState.armedDiscardIndex = none(int)
 
-  # Ctrl-k / Ctrl-j switch windows; the editor handles them. This early return
-  # bypasses handleListNavKey, so clear any pending 'gg' here.
-  if not keyCombo.isSpecial and kmCtrl in keyCombo.modifiers and
-      (keyCombo.char == "k" or keyCombo.char == "j"):
-    rcState.waitingForG = false
-    return RecoveryManagerResult(kind: rcmrUnhandled)
-
   case rcState.handleListNavKey(viewportHeight, keyCombo)
   of lvaConsumed:
     return RecoveryManagerResult(kind: rcmrHandled)
@@ -78,7 +71,9 @@ proc handleRecoveryManagerModeKey*(
   of lvaUnhandled:
     discard # Fall through to recovery-manager-specific keys
 
-  if not keyCombo.isSpecial:
+  # A modified letter is not the plain key: it falls through so caller-level
+  # bindings (e.g. `M-D`) still reach the router.
+  if keyCombo.isPlainKey:
     case keyCombo.char
     of "R":
       if rcState.getSelectedItem().isSome:

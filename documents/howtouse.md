@@ -421,6 +421,9 @@ With several files and `StartUp.FileOpen.autoSplit` (the default), each file ope
 |:---|:---|
 | <kbd>**j**</kbd> | Go down |
 | <kbd>**k**</kbd> | Go up |
+| <kbd>**Ctrl**</kbd> <kbd>**j**</kbd> | Go down |
+| <kbd>**Ctrl**</kbd> <kbd>**n**</kbd> | Go down |
+| <kbd>**Ctrl**</kbd> <kbd>**p**</kbd> | Go up |
 | <kbd>**g**</kbd> <kbd>**g**</kbd> | Go to the first line |
 | <kbd>**G**</kbd> | Go to the last line |
 | <kbd>**Enter**</kbd> | Open diff |
@@ -442,6 +445,9 @@ With several files and `StartUp.FileOpen.autoSplit` (the default), each file ope
 |:---|:---|
 | <kbd>**j**</kbd> | Go down |
 | <kbd>**k**</kbd> | Go up |
+| <kbd>**Ctrl**</kbd> <kbd>**j**</kbd> | Go down |
+| <kbd>**Ctrl**</kbd> <kbd>**n**</kbd> | Go down |
+| <kbd>**Ctrl**</kbd> <kbd>**p**</kbd> | Go up |
 | <kbd>**g**</kbd> <kbd>**g**</kbd> | Go to the first line |
 | <kbd>**G**</kbd> | Go to the last line |
 | <kbd>**R**</kbd> | Restore the preserved copy |
@@ -477,6 +483,9 @@ no open file behind them are counted once at startup.
 |:---|:---|
 | <kbd>**j**</kbd> | Go down |
 | <kbd>**k**</kbd> | Go up |
+| <kbd>**Ctrl**</kbd> <kbd>**j**</kbd> | Go down |
+| <kbd>**Ctrl**</kbd> <kbd>**n**</kbd> | Go down |
+| <kbd>**Ctrl**</kbd> <kbd>**p**</kbd> | Go up |
 | <kbd>**g**</kbd> <kbd>**g**</kbd> | Go to the first line |
 | <kbd>**G**</kbd> | Go to the last line |
 | <kbd>**Enter**</kbd> | Jump to the destination |
@@ -495,6 +504,9 @@ no open file behind them are counted once at startup.
 |:---|:---|
 | <kbd>**j**</kbd> | Go down |
 | <kbd>**k**</kbd> | Go up |
+| <kbd>**Ctrl**</kbd> <kbd>**j**</kbd> | Go down |
+| <kbd>**Ctrl**</kbd> <kbd>**n**</kbd> | Go down |
+| <kbd>**Ctrl**</kbd> <kbd>**p**</kbd> | Go up |
 | <kbd>**g**</kbd> <kbd>**g**</kbd> | Go to the first line |
 | <kbd>**G**</kbd> | Go to the last line |
 | <kbd>**Enter**</kbd> | Jump to the destination |
@@ -517,6 +529,9 @@ directory.
 |:---|:---|
 | <kbd>**j**</kbd> | Go down |
 | <kbd>**k**</kbd> | Go up |
+| <kbd>**Ctrl**</kbd> <kbd>**j**</kbd> | Go down |
+| <kbd>**Ctrl**</kbd> <kbd>**n**</kbd> | Go down |
+| <kbd>**Ctrl**</kbd> <kbd>**p**</kbd> | Go up |
 | <kbd>**g**</kbd> <kbd>**g**</kbd> | Go to the first line |
 | <kbd>**G**</kbd> | Go to the last line |
 | <kbd>**l**</kbd> | Enter directory or open file |
@@ -547,6 +562,9 @@ Open the fileTree sidebar with `:filetree` command. If already open, it will clo
 |:---|:---|
 | <kbd>**j**</kbd> OR <kbd>**Down**</kbd> | Move selection down |
 | <kbd>**k**</kbd> OR <kbd>**Up**</kbd> | Move selection up |
+| <kbd>**Ctrl**</kbd> <kbd>**j**</kbd> | Move selection down |
+| <kbd>**Ctrl**</kbd> <kbd>**n**</kbd> | Move selection down |
+| <kbd>**Ctrl**</kbd> <kbd>**p**</kbd> | Move selection up |
 | <kbd>**g**</kbd> <kbd>**g**</kbd> | Move to first item |
 | <kbd>**G**</kbd> | Move to last item |
 | <kbd>**p**</kbd> | Move to parent node |
@@ -612,6 +630,9 @@ When `:b name` or `:bd name` matches several buffers equally, it reports
 |:---|:---|
 | <kbd>**j**</kbd> OR <kbd>**Down**</kbd> | Go down |
 | <kbd>**k**</kbd> OR <kbd>**Up**</kbd> | Go up |
+| <kbd>**Ctrl**</kbd> <kbd>**j**</kbd> | Go down |
+| <kbd>**Ctrl**</kbd> <kbd>**n**</kbd> | Go down |
+| <kbd>**Ctrl**</kbd> <kbd>**p**</kbd> | Go up |
 | <kbd>**g**</kbd> <kbd>**g**</kbd> | Go to the first buffer |
 | <kbd>**G**</kbd> | Go to the last buffer |
 | <kbd>**Ctrl**</kbd> <kbd>**d**</kbd> | Half page down |
@@ -638,6 +659,9 @@ across all open buffers.
 |:---|:---|
 | <kbd>**j**</kbd> OR <kbd>**Down**</kbd> | Go down |
 | <kbd>**k**</kbd> OR <kbd>**Up**</kbd> | Go up |
+| <kbd>**Ctrl**</kbd> <kbd>**j**</kbd> | Go down |
+| <kbd>**Ctrl**</kbd> <kbd>**n**</kbd> | Go down |
+| <kbd>**Ctrl**</kbd> <kbd>**p**</kbd> | Go up |
 | <kbd>**g**</kbd> <kbd>**g**</kbd> | Go to the first bookmark |
 | <kbd>**G**</kbd> | Go to the last bookmark |
 | <kbd>**Ctrl**</kbd> <kbd>**d**</kbd> | Half page down |
@@ -665,6 +689,9 @@ by the active LSP server for the current buffer.
 |:---|:---|
 | <kbd>**j**</kbd> OR <kbd>**Down**</kbd> | Go down |
 | <kbd>**k**</kbd> OR <kbd>**Up**</kbd> | Go up |
+| <kbd>**Ctrl**</kbd> <kbd>**j**</kbd> | Go down |
+| <kbd>**Ctrl**</kbd> <kbd>**n**</kbd> | Go down |
+| <kbd>**Ctrl**</kbd> <kbd>**p**</kbd> | Go up |
 | <kbd>**g**</kbd> <kbd>**g**</kbd> | Go to the first symbol |
 | <kbd>**G**</kbd> | Go to the last symbol |
 | <kbd>**Ctrl**</kbd> <kbd>**d**</kbd> | Half page down |
@@ -692,6 +719,11 @@ motions and searches.
 | <kbd>**h**</kbd> OR <kbd>**Left**</kbd> | Go left |
 | <kbd>**j**</kbd> OR <kbd>**Down**</kbd> | Go down |
 | <kbd>**k**</kbd> OR <kbd>**Up**</kbd> | Go up |
+| <kbd>**Ctrl**</kbd> <kbd>**j**</kbd> | Go down |
+| <kbd>**Ctrl**</kbd> <kbd>**n**</kbd> | Go down |
+| <kbd>**Ctrl**</kbd> <kbd>**p**</kbd> | Go up |
+| <kbd>**Backspace**</kbd> | Go left, or to the end of the previous line |
+| <kbd>**Ctrl**</kbd> <kbd>**h**</kbd> | Same as Backspace |
 | <kbd>**l**</kbd> OR <kbd>**Right**</kbd> | Go right |
 | <kbd>**0**</kbd> OR <kbd>**Home**</kbd> | Go to the first character of the line |
 | <kbd>**$**</kbd> OR <kbd>**End**</kbd> | Go to the end of the line |
@@ -736,6 +768,9 @@ recorded by the desktop `recently-used.xbel` database.
 |:---|:---|
 | <kbd>**j**</kbd> OR <kbd>**Down**</kbd> | Move selection down |
 | <kbd>**k**</kbd> OR <kbd>**Up**</kbd> | Move selection up |
+| <kbd>**Ctrl**</kbd> <kbd>**j**</kbd> | Move selection down |
+| <kbd>**Ctrl**</kbd> <kbd>**n**</kbd> | Move selection down |
+| <kbd>**Ctrl**</kbd> <kbd>**p**</kbd> | Move selection up |
 | <kbd>**g**</kbd> <kbd>**g**</kbd> | Move to the first file |
 | <kbd>**G**</kbd> | Move to the last file |
 | <kbd>**Ctrl**</kbd> <kbd>**d**</kbd> | Half page down |
@@ -817,6 +852,9 @@ bool, open the enum popup, or start editing an int/float/string/color.
 |:---|:---|
 | <kbd>**j**</kbd> OR <kbd>**Down**</kbd> | Move selection down |
 | <kbd>**k**</kbd> OR <kbd>**Up**</kbd> | Move selection up |
+| <kbd>**Ctrl**</kbd> <kbd>**j**</kbd> | Move selection down |
+| <kbd>**Ctrl**</kbd> <kbd>**n**</kbd> | Move selection down |
+| <kbd>**Ctrl**</kbd> <kbd>**p**</kbd> | Move selection up |
 | <kbd>**g**</kbd> <kbd>**g**</kbd> | Go to the first item |
 | <kbd>**G**</kbd> | Go to the last item |
 | <kbd>**Ctrl**</kbd> <kbd>**d**</kbd> | Half page down |

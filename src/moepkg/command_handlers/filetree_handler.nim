@@ -91,10 +91,12 @@ proc handleFileTreeModeKey*(
       return
         FileTreeResult(kind: ftrHandled, statusMessage: "/" & fileTreeState.searchText)
 
+  let keyCombo = keyCombo.withVimCtrlAlias
+
   # Handle 'gg' command
   if fileTreeState.waitingForG:
     fileTreeState.waitingForG = false
-    if not keyCombo.isSpecial and keyCombo.char == "g":
+    if keyCombo.isPlainChar("g"):
       fileTreeState.moveToFirst()
       return FileTreeResult(kind: ftrHandled)
     # Non-g key cancels the pending g and falls through to handle it normally
@@ -133,6 +135,11 @@ proc handleFileTreeModeKey*(
     else:
       discard
   else:
+    # Any other modifier combination falls through so caller-level bindings
+    # (e.g. `C-q = quit-force`) still reach the router.
+    if not keyCombo.isPlainKey:
+      return FileTreeResult(kind: ftrUnhandled)
+
     case keyCombo.char
     of ":":
       return FileTreeResult(kind: ftrEnterCommand)

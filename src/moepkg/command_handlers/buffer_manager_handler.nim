@@ -56,14 +56,6 @@ proc handleBufferManagerModeKey*(
   ##
   ## Returns a BufferManagerResult indicating what action should be taken
 
-  # Ctrl-k / Ctrl-j switch windows; the editor handles them. Cancel any pending
-  # 'gg' first, since this early return bypasses handleListNavKey (the only place
-  # that would otherwise clear waitingForG).
-  if not keyCombo.isSpecial and kmCtrl in keyCombo.modifiers and
-      (keyCombo.char == "k" or keyCombo.char == "j"):
-    bmState.waitingForG = false
-    return BufferManagerResult(kind: bmrUnhandled)
-
   case bmState.handleListNavKey(viewportHeight, keyCombo)
   of lvaConsumed:
     return BufferManagerResult(kind: bmrHandled)
@@ -82,7 +74,9 @@ proc handleBufferManagerModeKey*(
   of lvaUnhandled:
     discard # fall through to buffer-manager-specific keys
 
-  if not keyCombo.isSpecial:
+  # A modified letter is not the plain key: it falls through so caller-level
+  # bindings (e.g. `M-D`) still reach the router.
+  if keyCombo.isPlainKey:
     case keyCombo.char
     of "o":
       # Open the selected buffer (same as Enter for now)

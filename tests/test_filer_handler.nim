@@ -155,6 +155,43 @@ suite "filer_handler: Navigation keys":
     check result.kind == frHandled
     check state.selectedIndex == 1
 
+  test "g followed by a modified g is not gg":
+    let state = newFilerState(testDir)
+    for m in [kmCtrl, kmAlt]:
+      state.selectedIndex = 2
+      discard handleFilerModeKey(state, 20, toKeyCombo('g'))
+      check state.waitingForG
+      let r = handleFilerModeKey(
+        state, 20, KeyCombo(isSpecial: false, char: "g", modifiers: {m})
+      )
+      check r.kind == frUnhandled
+      check not state.waitingForG
+      check state.selectedIndex == 2
+
+  test "modified letters fall through instead of acting as the plain key":
+    let state = newFilerState(testDir)
+    for m in [kmCtrl, kmAlt]:
+      state.selectedIndex = 1
+      for ch in (if m == kmAlt: @["g", "G", "j", "k"] else: @["g", "G", "k"]):
+        let r = handleFilerModeKey(
+          state, 20, KeyCombo(isSpecial: false, char: ch, modifiers: {m})
+        )
+        check r.kind == frUnhandled
+      check not state.waitingForG
+      check state.selectedIndex == 1
+
+  test "Ctrl-j moves down as j does":
+    let state = newFilerState(testDir)
+    state.selectedIndex = 0
+    let r = handleFilerModeKey(state, 20, toKeyCombo('j', ctrl = true))
+    check r.kind == frHandled
+    check state.selectedIndex == 1
+
+  test "Ctrl-h is <BS>, not h (split)":
+    let state = newFilerState(testDir)
+    let r = handleFilerModeKey(state, 20, toKeyCombo('h', ctrl = true))
+    check r.kind == frUnhandled
+
 suite "filer_handler: Page navigation":
   setup:
     let testDir = getTempDir() / "moe_filer_handler_test"

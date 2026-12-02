@@ -71,10 +71,12 @@ proc handleFilerModeKey*(
   ##
   ## Returns a FilerResult indicating what action should be taken
 
+  let keyCombo = keyCombo.withVimCtrlAlias
+
   # Handle 'gg' command (two g presses)
   if filerState.waitingForG:
     filerState.waitingForG = false
-    if not keyCombo.isSpecial and keyCombo.char == "g":
+    if keyCombo.isPlainChar("g"):
       filerState.moveToFirst()
       return FilerResult(kind: frHandled)
     if keyCombo.isSpecial and keyCombo.special == skEscape:
@@ -117,16 +119,16 @@ proc handleFilerModeKey*(
   else:
     # Character keys
     # Check for Ctrl+d (half page down)
-    if kmCtrl in keyCombo.modifiers and keyCombo.char == "d":
+    if keyCombo.isCtrl('d'):
       filerState.halfPageDown(viewportHeight, reservedLines)
       return FilerResult(kind: frHandled)
 
     # Check for Ctrl+u (half page up)
-    if kmCtrl in keyCombo.modifiers and keyCombo.char == "u":
+    if keyCombo.isCtrl('u'):
       filerState.halfPageUp(viewportHeight, reservedLines)
       return FilerResult(kind: frHandled)
 
-    if keyCombo.modifiers - {kmShift} == {}:
+    if keyCombo.isPlainKey:
       case keyCombo.char
       of "/":
         return FilerResult(kind: frEnterSearch)
@@ -136,6 +138,11 @@ proc handleFilerModeKey*(
         return FilerResult(kind: frRepeatSearch, reverse: keyCombo.char == "N")
       else:
         discard
+
+    # Any other modifier combination falls through so caller-level bindings
+    # (e.g. `C-q = quit-force`) still reach the router.
+    if not keyCombo.isPlainKey:
+      return FilerResult(kind: frUnhandled)
 
     case keyCombo.char
     of ":":

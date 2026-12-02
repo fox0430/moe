@@ -74,6 +74,8 @@ proc handleLogViewerModeKey*(
   # Note: LogViewerState is now stored in EditorWindow, not EditorState
   # The state check is done by the caller (handler_manager.nim)
 
+  let keyCombo = keyCombo.withVimCtrlAlias
+
   let
     maxLine = max(0, buffer.len - 1)
     # Calculate actual content height (viewport height minus reserved lines)
@@ -82,11 +84,11 @@ proc handleLogViewerModeKey*(
   # Handle 'gg', 'g*' and 'g#' (two key presses)
   if logState.waitingForG:
     logState.waitingForG = false
-    if not keyCombo.isSpecial and keyCombo.char == "g":
+    if keyCombo.isPlainChar("g"):
       state.cursor.line = 0
       state.cursor.column = 0
       return LogViewerResult(kind: lvrHandled)
-    if not keyCombo.isSpecial and keyCombo.char in ["*", "#"]:
+    if keyCombo.isPlainKey and keyCombo.char in ["*", "#"]:
       state.searchIdent(buffer, keyCombo.char == "*", bounded = false)
       return LogViewerResult(kind: lvrHandled)
     # If not 'g', fall through to normal handling
@@ -110,6 +112,17 @@ proc handleLogViewerModeKey*(
       if state.cursor.column > 0:
         state.cursor.column.dec
       return LogViewerResult(kind: lvrHandled)
+    of skBackspace:
+      # Vim's <BS> wraps to the end of the previous line ('whichwrap' "b").
+      # A modified Backspace falls through, as modified letters do.
+      if keyCombo.modifiers - {kmShift} != {}:
+        return LogViewerResult(kind: lvrUnhandled)
+      if state.cursor.column > 0:
+        state.cursor.column.dec
+      elif state.cursor.line > 0:
+        state.cursor.line.dec
+        state.cursor.column = max(0, buffer.getLineLen(state.cursor.line) - 1)
+      return LogViewerResult(kind: lvrHandled)
     of skRight:
       let lineLen = buffer.getLineLen(state.cursor.line)
       if state.cursor.column < lineLen - 1:
@@ -127,30 +140,35 @@ proc handleLogViewerModeKey*(
   else:
     # Character keys
     # Check for Ctrl+d (half page down)
-    if kmCtrl in keyCombo.modifiers and keyCombo.char == "d":
+    if keyCombo.isCtrl('d'):
       let halfPage = contentHeight div 2
       state.cursor.line = min(maxLine, state.cursor.line + halfPage)
       return LogViewerResult(kind: lvrHandled)
 
     # Check for Ctrl+u (half page up)
-    if kmCtrl in keyCombo.modifiers and keyCombo.char == "u":
+    if keyCombo.isCtrl('u'):
       let halfPage = contentHeight div 2
       state.cursor.line = max(0, state.cursor.line - halfPage)
       return LogViewerResult(kind: lvrHandled)
 
     # Check for Ctrl+f (full page down)
-    if kmCtrl in keyCombo.modifiers and keyCombo.char == "f":
+    if keyCombo.isCtrl('f'):
       state.cursor.line = min(maxLine, state.cursor.line + contentHeight)
       return LogViewerResult(kind: lvrHandled)
 
     # Check for Ctrl+b (full page up)
-    if kmCtrl in keyCombo.modifiers and keyCombo.char == "b":
+    if keyCombo.isCtrl('b'):
       state.cursor.line = max(0, state.cursor.line - contentHeight)
       return LogViewerResult(kind: lvrHandled)
 
     # Ctrl-v enters VisualBlock mode for column-wise selection.
-    if kmCtrl in keyCombo.modifiers and keyCombo.char == "v":
+    if keyCombo.isCtrl('v'):
       return LogViewerResult(kind: lvrEnterVisual, visualKind: vskBlock)
+
+    # Any other modifier combination falls through so caller-level bindings
+    # (e.g. `C-q = quit-force`) still reach the router.
+    if not keyCombo.isPlainKey:
+      return LogViewerResult(kind: lvrUnhandled)
 
     case keyCombo.char
     of ":":

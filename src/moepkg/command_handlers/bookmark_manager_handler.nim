@@ -55,14 +55,6 @@ proc handleBookmarkManagerModeKey*(
 ): BookmarkManagerResult =
   ## Handle a key press in Bookmark Manager mode
 
-  # Ctrl-k / Ctrl-j switch windows; the editor handles them. Cancel any pending
-  # 'gg' first, since this early return bypasses handleListNavKey (the only place
-  # that would otherwise clear waitingForG).
-  if not keyCombo.isSpecial and kmCtrl in keyCombo.modifiers and
-      (keyCombo.char == "k" or keyCombo.char == "j"):
-    bmState.waitingForG = false
-    return BookmarkManagerResult(kind: bkmrUnhandled)
-
   case bmState.handleListNavKey(viewportHeight, keyCombo)
   of lvaConsumed:
     return BookmarkManagerResult(kind: bkmrHandled)
@@ -83,7 +75,8 @@ proc handleBookmarkManagerModeKey*(
   of lvaUnhandled:
     discard # fall through to bookmark-manager-specific keys
 
-  if not keyCombo.isSpecial and keyCombo.char == "D":
+  # A modified D is not D: it falls through to the router.
+  if keyCombo.isPlainChar("D"):
     let entry = bmState.getSelectedItem()
     if entry.isSome:
       return BookmarkManagerResult(

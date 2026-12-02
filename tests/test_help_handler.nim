@@ -424,6 +424,14 @@ suite "help_handler: handleHelpViewerModeKey - Unhandled keys":
 
     check result.kind == hvrUnhandled
 
+  test "modified search and section keys fall through":
+    let helpState = newHelpViewerState()
+    for m in [{kmAlt}, {kmCtrl, kmAlt}]:
+      for ch in ["/", "?", "n", "N", "{", "}"]:
+        let result =
+          handleHelpViewerModeKey(helpState, TestViewportHeight, charKey(ch, m))
+        check result.kind == hvrUnhandled
+
   test "Unbound special key returns unhandled":
     let helpState = newHelpViewerState()
 

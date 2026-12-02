@@ -113,6 +113,29 @@ suite "recent_file_mode_handler: handleRecentFileModeKey - No-op keys":
     check result.kind == rfmrHandled
     check state.selectedIndex == 5
 
+  test "modified h and l fall through":
+    let state = createTestState()
+    for m in [{kmAlt}, {kmCtrl, kmAlt}]:
+      for ch in ["h", "l"]:
+        let result = handleRecentFileModeKey(
+          state, TestViewportHeight, KeyCombo(isSpecial: false, char: ch, modifiers: m)
+        )
+        check result.kind == rfmrUnhandled
+
+  test "Ctrl-h is <BS>, a no-op as Backspace is":
+    let state = createTestState()
+    state.selectedIndex = 5
+    let result =
+      handleRecentFileModeKey(state, TestViewportHeight, charKey("h", {kmCtrl}))
+    check result.kind == rfmrHandled
+    check state.selectedIndex == 5
+
+  test "Ctrl-l falls through":
+    let state = createTestState()
+    let result =
+      handleRecentFileModeKey(state, TestViewportHeight, charKey("l", {kmCtrl}))
+    check result.kind == rfmrUnhandled
+
   test "l key is handled but does not move":
     let state = createTestState()
     state.selectedIndex = 5

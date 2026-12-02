@@ -456,9 +456,25 @@ proc isCtrlO*(combo: KeyCombo): bool =
 
 const CtrlC* = KeyCombo(isSpecial: false, char: "c", modifiers: {kmCtrl})
 
+proc isPlainKey*(combo: KeyCombo): bool =
+  ## A character key with no modifier but Shift, which is part of the character.
+  not combo.isSpecial and combo.modifiers - {kmShift} == {}
+
 proc isPlainChar*(combo: KeyCombo, ch: string): bool =
-  ## The character `ch`, with no modifier.
-  not combo.isSpecial and combo.modifiers == {} and combo.char == ch
+  ## The character `ch`, with no modifier but Shift.
+  combo.isPlainKey and combo.char == ch
+
+proc withVimCtrlAlias*(combo: KeyCombo): KeyCombo =
+  ## Ctrl-J (<NL>) and Ctrl-N as `j`, Ctrl-P as `k` and Ctrl-H as <BS>, as
+  ## Vim's Normal mode takes them. Any other key is returned as is.
+  if combo.isCtrl('j') or combo.isCtrl('n'):
+    KeyCombo(isSpecial: false, char: "j")
+  elif combo.isCtrl('p'):
+    KeyCombo(isSpecial: false, char: "k")
+  elif combo.isCtrl('h'):
+    KeyCombo(isSpecial: true, special: skBackspace)
+  else:
+    combo
 
 proc isCtrlC*(combo: KeyCombo): bool =
   ## Ctrl-C as a key. A typed one is also an interrupt, unless a mapping takes

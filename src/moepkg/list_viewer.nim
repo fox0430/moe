@@ -95,10 +95,13 @@ proc handleListNavKey*[T](
   ## through the cursor (see `editor_render_views.syncSelectionCursor`), so no
   ## scroll state is maintained on the viewer itself.
 
-  # 'gg' — second 'g' jumps to the first item; any other key falls through.
+  let keyCombo = keyCombo.withVimCtrlAlias
+
+  # 'gg' — second 'g' jumps to the first item; any other key, including a
+  # modified 'g', falls through.
   if v.waitingForG:
     v.waitingForG = false
-    if not keyCombo.isSpecial and keyCombo.char == "g":
+    if keyCombo.isPlainChar("g"):
       v.moveToFirst()
       return lvaConsumed
 
@@ -130,16 +133,16 @@ proc handleListNavKey*[T](
       return lvaUnhandled
 
   # Ctrl-d / Ctrl-u — half page down/up.
-  if kmCtrl in keyCombo.modifiers and keyCombo.char == "d":
+  if keyCombo.isCtrl('d'):
     v.halfPageDown(viewportHeight)
     return lvaConsumed
-  if kmCtrl in keyCombo.modifiers and keyCombo.char == "u":
+  if keyCombo.isCtrl('u'):
     v.halfPageUp(viewportHeight)
     return lvaConsumed
 
   # Any other modifier combination falls through so caller-level bindings
   # (e.g. `C-q = quit-force`) still reach the router.
-  if keyCombo.modifiers != {}:
+  if not keyCombo.isPlainKey:
     return lvaUnhandled
 
   case keyCombo.char

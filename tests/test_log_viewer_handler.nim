@@ -321,6 +321,98 @@ suite "log_viewer_handler: handleLogViewerModeKey - gg and G commands":
     check result2.kind == lvrHandled
     check state.cursor.line == 2 # moved down from line 1 to line 2
 
+  test "g followed by a modified g, * or # is not a g command":
+    let
+      logState = newLogViewerState()
+      buffer = newTestBuffer("foo\nfoo\nline3\nline4\n")
+      state = newTestEditorState()
+    for m in [kmCtrl, kmAlt]:
+      for ch in ["g", "*", "#"]:
+        state.cursor.line = 2
+        discard handleLogViewerModeKey(
+          logState, buffer, state, TestViewportHeight, charKey("g")
+        )
+        check logState.waitingForG
+        let r = handleLogViewerModeKey(
+          logState, buffer, state, TestViewportHeight, charKey(ch, {m})
+        )
+        check r.kind == lvrUnhandled
+        check not logState.waitingForG
+        check state.cursor.line == 2
+
+  test "modified letters fall through instead of acting as the plain key":
+    let
+      logState = newLogViewerState()
+      buffer = newTestBuffer("line1\nline2\nline3\nline4\n")
+      state = newTestEditorState()
+    for m in [kmCtrl, kmAlt]:
+      state.cursor.line = 1
+      for ch in (if m == kmAlt: @["g", "G", "j", "k"] else: @["g", "G", "k"]):
+        let r = handleLogViewerModeKey(
+          logState, buffer, state, TestViewportHeight, charKey(ch, {m})
+        )
+        check r.kind == lvrUnhandled
+      check not logState.waitingForG
+      check state.cursor.line == 1
+
+  test "Backspace and Ctrl-h move left and wrap to the previous line as Vim's <BS>":
+    let
+      logState = newLogViewerState()
+      buffer = newTestBuffer("abc\nxy\n")
+      state = newTestEditorState()
+    state.cursor.line = 1
+    state.cursor.column = 0
+    check handleLogViewerModeKey(
+      logState, buffer, state, TestViewportHeight, specialKey(skBackspace)
+    ).kind == lvrHandled
+    check state.cursor.line == 0
+    check state.cursor.column == 2
+    check handleLogViewerModeKey(
+      logState, buffer, state, TestViewportHeight, charKey("h", {kmCtrl})
+    ).kind == lvrHandled
+    check state.cursor.column == 1
+
+  test "a modified Backspace falls through":
+    let
+      logState = newLogViewerState()
+      buffer = newTestBuffer("abc\nxy\n")
+      state = newTestEditorState()
+    state.cursor.line = 1
+    check handleLogViewerModeKey(
+      logState, buffer, state, TestViewportHeight, specialKey(skBackspace, {kmAlt})
+    ).kind == lvrUnhandled
+    check state.cursor.line == 1
+    check state.cursor.column == 0
+
+  test "Ctrl-n moves down and Ctrl-p up as in Vim":
+    let
+      logState = newLogViewerState()
+      buffer = newTestBuffer("a\nb\nc\n")
+      state = newTestEditorState()
+    check handleLogViewerModeKey(
+      logState, buffer, state, TestViewportHeight, charKey("n", {kmCtrl})
+    ).kind == lvrHandled
+    check state.cursor.line == 1
+    check handleLogViewerModeKey(
+      logState, buffer, state, TestViewportHeight, charKey("p", {kmCtrl})
+    ).kind == lvrHandled
+    check state.cursor.line == 0
+
+  test "Ctrl-j moves down as j does and Ctrl-h left as h does":
+    let
+      logState = newLogViewerState()
+      buffer = newTestBuffer("line1\nline2\n")
+      state = newTestEditorState()
+    state.cursor.column = 2
+    check handleLogViewerModeKey(
+      logState, buffer, state, TestViewportHeight, charKey("j", {kmCtrl})
+    ).kind == lvrHandled
+    check state.cursor.line == 1
+    check handleLogViewerModeKey(
+      logState, buffer, state, TestViewportHeight, charKey("h", {kmCtrl})
+    ).kind == lvrHandled
+    check state.cursor.column == 1
+
   test "G moves to last line":
     let
       logState = newLogViewerState()

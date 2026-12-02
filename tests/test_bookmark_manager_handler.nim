@@ -220,6 +220,15 @@ suite "bookmark_manager_handler: Delete Bookmark":
     check result.kind == bkmrDeleteBookmark
     check result.deleteEntryIndex == 1
 
+  test "modified D falls through instead of deleting":
+    let bmState = createTestBookmarkManagerState()
+    bmState.selectedIndex = 1
+    for m in [{kmAlt}, {kmCtrl, kmAlt}]:
+      let result = handleBookmarkManagerModeKey(
+        bmState, 24, KeyCombo(isSpecial: false, char: "D", modifiers: m)
+      )
+      check result.kind == bkmrUnhandled
+
   test "Delete with D on empty entries returns handled":
     let bmState = newBookmarkManagerState()
 
@@ -262,13 +271,15 @@ suite "bookmark_manager_handler: Window Navigation (Unhandled)":
 
     check result.kind == bkmrUnhandled
 
-  test "Ctrl+j returns unhandled":
+  test "Ctrl+j moves down as j does":
     let bmState = createTestBookmarkManagerState()
+    bmState.selectedIndex = 0
 
     let keyCombo = KeyCombo(isSpecial: false, char: "j", modifiers: {kmCtrl})
     let result = handleBookmarkManagerModeKey(bmState, 24, keyCombo)
 
-    check result.kind == bkmrUnhandled
+    check result.kind == bkmrHandled
+    check bmState.selectedIndex == 1
 
 suite "bookmark_manager_handler: Waiting for G State":
   test "First g sets waitingForG true":

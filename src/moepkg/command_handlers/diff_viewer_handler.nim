@@ -77,7 +77,7 @@ proc handleDiffViewerModeKey*(
   of lvaSelect, lvaUnhandled:
     # Mode-specific toggles before giving up. List nav leaves gg-pending
     # handling to us only via lvaUnhandled; plain s/w must not clash with it.
-    if not keyCombo.isSpecial and keyCombo.modifiers == {}:
+    if keyCombo.isPlainKey:
       case keyCombo.char
       of "s":
         dvState.waitingForG = false

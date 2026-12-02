@@ -522,19 +522,19 @@ suite "diff_viewer_handler: waitingForG with modifier keys":
     check result.kind == dvrUnhandled
 
 suite "diff_viewer_handler: Other modifier combinations":
-  # Only Ctrl+d and Ctrl+u are consumed with a modifier; every other modified
-  # char key falls through so caller-level bindings (e.g. `C-q = quit-force`)
+  # Only Ctrl+d/u and Vim's Ctrl+j/n/p are consumed with a modifier; every other
+  # modified char key falls through so caller-level bindings (e.g. `C-q = quit-force`)
   # still reach the router.
 
-  test "Ctrl+j falls through and does not move selection":
+  test "Ctrl+j moves down as j does (Vim's <NL>)":
     let dvState = newTestDiffViewerState(5)
     check dvState.selectedIndex == 0
 
     let result =
       handleDiffViewerModeKey(dvState, TestViewportHeight, charKey("j", {kmCtrl}))
 
-    check result.kind == dvrUnhandled
-    check dvState.selectedIndex == 0
+    check result.kind == dvrHandled
+    check dvState.selectedIndex == 1
 
   test "Ctrl+k falls through and does not move selection":
     let dvState = newTestDiffViewerState(5)

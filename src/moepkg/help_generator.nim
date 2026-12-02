@@ -402,6 +402,9 @@ const BackupModeCommands*: HelpGroup = HelpGroup(
   entries: @[
     HelpEntry(syntax: "j", description: "Go down"),
     HelpEntry(syntax: "k", description: "Go up"),
+    HelpEntry(syntax: "Ctrl-j", description: "Go down"),
+    HelpEntry(syntax: "Ctrl-n", description: "Go down"),
+    HelpEntry(syntax: "Ctrl-p", description: "Go up"),
     HelpEntry(syntax: "gg", description: "Go to the first line"),
     HelpEntry(syntax: "G", description: "Go to the last line"),
     HelpEntry(syntax: "Enter", description: "Open diff"),
@@ -415,6 +418,9 @@ const RecoveryModeCommands*: HelpGroup = HelpGroup(
   entries: @[
     HelpEntry(syntax: "j", description: "Go down"),
     HelpEntry(syntax: "k", description: "Go up"),
+    HelpEntry(syntax: "Ctrl-j", description: "Go down"),
+    HelpEntry(syntax: "Ctrl-n", description: "Go down"),
+    HelpEntry(syntax: "Ctrl-p", description: "Go up"),
     HelpEntry(syntax: "gg", description: "Go to the first line"),
     HelpEntry(syntax: "G", description: "Go to the last line"),
     HelpEntry(syntax: "R", description: "Restore the preserved copy"),
@@ -428,6 +434,9 @@ const DiffModeCommands*: HelpGroup = HelpGroup(
   entries: @[
     HelpEntry(syntax: "j", description: "Go down"),
     HelpEntry(syntax: "k", description: "Go up"),
+    HelpEntry(syntax: "Ctrl-j", description: "Go down"),
+    HelpEntry(syntax: "Ctrl-n", description: "Go down"),
+    HelpEntry(syntax: "Ctrl-p", description: "Go up"),
     HelpEntry(syntax: "gg", description: "Go to the first line"),
     HelpEntry(syntax: "G", description: "Go to the last line"),
     HelpEntry(syntax: "s", description: "Toggle unified/side-by-side view"),
@@ -439,6 +448,9 @@ const ReferencesModeCommands*: HelpGroup = HelpGroup(
   entries: @[
     HelpEntry(syntax: "j", description: "Go down"),
     HelpEntry(syntax: "k", description: "Go up"),
+    HelpEntry(syntax: "Ctrl-j", description: "Go down"),
+    HelpEntry(syntax: "Ctrl-n", description: "Go down"),
+    HelpEntry(syntax: "Ctrl-p", description: "Go up"),
     HelpEntry(syntax: "gg", description: "Go to the first line"),
     HelpEntry(syntax: "G", description: "Go to the last line"),
     HelpEntry(syntax: "Enter", description: "Jump to the destination"),
@@ -450,6 +462,9 @@ const CallHierarchyModeCommands*: HelpGroup = HelpGroup(
   entries: @[
     HelpEntry(syntax: "j", description: "Go down"),
     HelpEntry(syntax: "k", description: "Go up"),
+    HelpEntry(syntax: "Ctrl-j", description: "Go down"),
+    HelpEntry(syntax: "Ctrl-n", description: "Go down"),
+    HelpEntry(syntax: "Ctrl-p", description: "Go up"),
     HelpEntry(syntax: "gg", description: "Go to the first line"),
     HelpEntry(syntax: "G", description: "Go to the last line"),
     HelpEntry(syntax: "Enter", description: "Jump to the destination"),
@@ -799,6 +814,9 @@ const FilerModeCommands*: HelpGroup = HelpGroup(
   entries: @[
     HelpEntry(syntax: "j", description: "Go down"),
     HelpEntry(syntax: "k", description: "Go up"),
+    HelpEntry(syntax: "Ctrl-j", description: "Go down"),
+    HelpEntry(syntax: "Ctrl-n", description: "Go down"),
+    HelpEntry(syntax: "Ctrl-p", description: "Go up"),
     HelpEntry(syntax: "gg", description: "Go to the first line"),
     HelpEntry(syntax: "G", description: "Go to the last line"),
     HelpEntry(syntax: "l", description: "Enter directory or open file"),
@@ -819,6 +837,9 @@ const FileTreeModeCommands*: HelpGroup = HelpGroup(
   entries: @[
     HelpEntry(syntax: "j or Down", description: "Move selection down"),
     HelpEntry(syntax: "k or Up", description: "Move selection up"),
+    HelpEntry(syntax: "Ctrl-j", description: "Move selection down"),
+    HelpEntry(syntax: "Ctrl-n", description: "Move selection down"),
+    HelpEntry(syntax: "Ctrl-p", description: "Move selection up"),
     HelpEntry(syntax: "gg", description: "Move to first item"),
     HelpEntry(syntax: "G", description: "Move to last item"),
     HelpEntry(syntax: "p", description: "Move to parent node"),
@@ -845,6 +866,9 @@ const BufferManagerModeCommands*: HelpGroup = HelpGroup(
   entries: @[
     HelpEntry(syntax: "j or Down", description: "Go down"),
     HelpEntry(syntax: "k or Up", description: "Go up"),
+    HelpEntry(syntax: "Ctrl-j", description: "Go down"),
+    HelpEntry(syntax: "Ctrl-n", description: "Go down"),
+    HelpEntry(syntax: "Ctrl-p", description: "Go up"),
     HelpEntry(syntax: "gg", description: "Go to the first buffer"),
     HelpEntry(syntax: "G", description: "Go to the last buffer"),
     HelpEntry(syntax: "Ctrl-d", description: "Half page down"),
@@ -860,6 +884,9 @@ const BookmarkManagerModeCommands*: HelpGroup = HelpGroup(
   entries: @[
     HelpEntry(syntax: "j or Down", description: "Go down"),
     HelpEntry(syntax: "k or Up", description: "Go up"),
+    HelpEntry(syntax: "Ctrl-j", description: "Go down"),
+    HelpEntry(syntax: "Ctrl-n", description: "Go down"),
+    HelpEntry(syntax: "Ctrl-p", description: "Go up"),
     HelpEntry(syntax: "gg", description: "Go to the first bookmark"),
     HelpEntry(syntax: "G", description: "Go to the last bookmark"),
     HelpEntry(syntax: "Ctrl-d", description: "Half page down"),
@@ -875,6 +902,9 @@ const DocumentSymbolModeCommands*: HelpGroup = HelpGroup(
   entries: @[
     HelpEntry(syntax: "j or Down", description: "Go down"),
     HelpEntry(syntax: "k or Up", description: "Go up"),
+    HelpEntry(syntax: "Ctrl-j", description: "Go down"),
+    HelpEntry(syntax: "Ctrl-n", description: "Go down"),
+    HelpEntry(syntax: "Ctrl-p", description: "Go up"),
     HelpEntry(syntax: "gg", description: "Go to the first symbol"),
     HelpEntry(syntax: "G", description: "Go to the last symbol"),
     HelpEntry(syntax: "Ctrl-d", description: "Half page down"),
@@ -889,6 +919,9 @@ const ConfigModeCommands*: HelpGroup = HelpGroup(
   entries: @[
     HelpEntry(syntax: "j or Down", description: "Move selection down"),
     HelpEntry(syntax: "k or Up", description: "Move selection up"),
+    HelpEntry(syntax: "Ctrl-j", description: "Move selection down"),
+    HelpEntry(syntax: "Ctrl-n", description: "Move selection down"),
+    HelpEntry(syntax: "Ctrl-p", description: "Move selection up"),
     HelpEntry(syntax: "gg", description: "Go to the first item"),
     HelpEntry(syntax: "G", description: "Go to the last item"),
     HelpEntry(syntax: "Ctrl-d", description: "Half page down"),
@@ -921,6 +954,13 @@ const LogViewerModeCommands*: HelpGroup = HelpGroup(
     HelpEntry(syntax: "h or Left", description: "Go left"),
     HelpEntry(syntax: "j or Down", description: "Go down"),
     HelpEntry(syntax: "k or Up", description: "Go up"),
+    HelpEntry(syntax: "Ctrl-j", description: "Go down"),
+    HelpEntry(syntax: "Ctrl-n", description: "Go down"),
+    HelpEntry(syntax: "Ctrl-p", description: "Go up"),
+    HelpEntry(
+      syntax: "Backspace", description: "Go left, or to the end of the previous line"
+    ),
+    HelpEntry(syntax: "Ctrl-h", description: "Same as Backspace"),
     HelpEntry(syntax: "l or Right", description: "Go right"),
     HelpEntry(syntax: "0 or Home", description: "Go to the first character of the line"),
     HelpEntry(syntax: "$ or End", description: "Go to the end of the line"),
@@ -999,6 +1039,9 @@ const RecentFileModeCommands*: HelpGroup = HelpGroup(
   entries: @[
     HelpEntry(syntax: "j or Down", description: "Move selection down"),
     HelpEntry(syntax: "k or Up", description: "Move selection up"),
+    HelpEntry(syntax: "Ctrl-j", description: "Move selection down"),
+    HelpEntry(syntax: "Ctrl-n", description: "Move selection down"),
+    HelpEntry(syntax: "Ctrl-p", description: "Move selection up"),
     HelpEntry(syntax: "gg", description: "Move to the first file"),
     HelpEntry(syntax: "G", description: "Move to the last file"),
     HelpEntry(syntax: "Ctrl-d", description: "Half page down"),
