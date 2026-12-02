@@ -178,6 +178,7 @@ proc makeInverseSnapshotEntry(b: TextBuffer, change: BufferChange): BufferChange
     snapshotBookmarks: b.bookmarks,
     snapshotEdits: change.snapshotEdits,
     snapshotRows: change.snapshotRows,
+    snapshotNotedRows: change.snapshotNotedRows,
     namedMarkChanges: change.namedMarkChanges,
     isReload: change.isReload,
     reloadChangeList: change.reloadChangeList,
@@ -254,7 +255,7 @@ proc commitTransaction*(b: TextBuffer): Result[(), string] =
     var touchedMarks: set[char]
     for change in transaction.changes:
       touchedMarks = touchedMarks + changedMarkNames(change)
-    b.noteChangePosition(firstChangePos)
+    b.noteChangePosition(transaction.changedAt.get(firstChangePos))
     if b.pendingSnapshot.isSome:
       # PieceTable: single O(1) snapshot undo entry for entire transaction
       b.undoStack.addLast(
@@ -275,6 +276,7 @@ proc commitTransaction*(b: TextBuffer): Result[(), string] =
           snapshotBookmarks: b.pendingSnapshotBookmarks,
           snapshotEdits: b.takePendingSnapshotEdits(),
           snapshotRows: b.takePendingSnapshotRows(),
+          snapshotNotedRows: b.takePendingSnapshotNotedRows(),
           namedMarkChanges:
             diffNamedMarks(b.pendingSnapshotNamedMarks, b.namedMarks, touchedMarks),
           visualAcross: transaction.lastVisualBefore.boxed,
@@ -311,7 +313,7 @@ proc commitTransaction*(b: TextBuffer): Result[(), string] =
   return ok(())
 
 type SavedRowsMark = object ## Where the edits `savingRows` groups begin.
-  changes, seq, snapshotRows: int
+  changes, seq, snapshotRows, snapshotNotedRows: int
 
 proc markSavedRows(b: TextBuffer): SavedRowsMark =
   doAssert b.inTransaction and b.currentTransaction.isSome
@@ -319,6 +321,7 @@ proc markSavedRows(b: TextBuffer): SavedRowsMark =
     changes: b.currentTransaction.get.changes.len,
     seq: b.changeSeq,
     snapshotRows: b.pendingSnapshotRows.len,
+    snapshotNotedRows: b.pendingSnapshotNotedRows.len,
   )
 
 proc putSavedRows(b: TextBuffer, mark: SavedRowsMark, rows: RowSpan) =
@@ -328,6 +331,9 @@ proc putSavedRows(b: TextBuffer, mark: SavedRowsMark, rows: RowSpan) =
   if b.pendingSnapshot.isSome:
     b.pendingSnapshotRows.setLen(mark.snapshotRows)
     b.pendingSnapshotRows.add rows
+    # Noted once, at their first, as the other backends note them.
+    b.pendingSnapshotNotedRows.setLen(mark.snapshotNotedRows)
+    b.pendingSnapshotNotedRows.add rows.start
   else:
     template changes(): untyped =
       b.currentTransaction.get.changes
@@ -534,11 +540,14 @@ proc joinedSnapshot(b: TextBuffer, first: int): BufferChange =
   var
     edits = entry(0).snapshotEdits
     rows = entry(0).snapshotRows
+    noted = entry(0).snapshotNotedRows
   for k in 1 ..< count:
     for i in 0 ..< entry(k).snapshotEdits.len:
       edits.add entry(k).snapshotEdits[i]
     for i in 0 ..< entry(k).snapshotRows.len:
       rows.add entry(k).snapshotRows[i]
+    for i in 0 ..< entry(k).snapshotNotedRows.len:
+      noted.add entry(k).snapshotNotedRows[i]
   let head = entry(0)
   BufferChange(
     startSeq: head.startSeq,
@@ -552,6 +561,7 @@ proc joinedSnapshot(b: TextBuffer, first: int): BufferChange =
     snapshotBookmarks: head.snapshotBookmarks,
     snapshotEdits: edits,
     snapshotRows: rows,
+    snapshotNotedRows: noted,
     namedMarkChanges: b.joinedMarkChanges(first),
     visualAcross: head.visualAcross,
   )

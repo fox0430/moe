@@ -1656,17 +1656,18 @@ proc runFilterAsync(
         for line in body.split('\n'):
           produced.add line.sanitizeInvalidUtf8()
 
-      let replaced = info.last - info.first + 1
-      if buffer.len - replaced + produced.len == 0:
-        # A buffer always holds at least one line.
-        produced.add ""
-
       # Replace the span rather than diffing a rebuilt buffer: the cost follows
-      # the range, and no line outside it can be rewritten. `keepRows = false`
-      # because the range is rewritten wholesale, leaving marks and bookmarks
-      # on it nothing to point at; folds stay on its rows, as in Vim.
-      let applied =
-        buffer.replaceLines(info.first, replaced, produced, keepRows = false)
+      # the range, and no line outside it can be rewritten. The range is
+      # rewritten wholesale, leaving bookmarks on it nothing to point at; the
+      # marks and folds move as Vim's filter moves them. Nothing in place of
+      # every line leaves one empty line, which takes no mark, as in Vim.
+      let
+        replaced = info.last - info.first + 1
+        applied =
+          if produced.len == 0 and replaced == buffer.len:
+            buffer.deleteAllLines()
+          else:
+            buffer.replaceLines(info.first, replaced, produced, rows = rrFilter)
       if applied.isErr:
         editor.notify("Filter error: " & applied.error, nlError)
         return

@@ -1257,7 +1257,10 @@ suite "CrossBackend - diagnostics through random edits":
     of 6:
       let replacement = @["p", "  q"][0 ..< rng.rand(2)]
       discard b.replaceLines(
-        line, rng.rand(min(2, b.len - line)), replacement, keepRows = rng.rand(1) == 0
+        line,
+        rng.rand(min(2, b.len - line)),
+        replacement,
+        rows = ReplacedRows(rng.rand(2)),
       )
     else:
       if b.beginTransaction("two").isOk:

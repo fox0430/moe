@@ -3366,6 +3366,20 @@ suite "Buffer - NoUndo swaps":
     check b.markAcross(BufferPosition(line: 1, column: 0), swap) ==
       some(BufferPosition(line: 2, column: 0))
 
+  test "markAcross moves a mark across a filter as Vim's do_filter":
+    let b = newTextBuffer("a\nb\nc\nd\ne", backend = GapBuffer)
+    check b.replaceLines(1, 3, ["x", "y"], rows = rrFilter).isOk
+    let swap = b.undoStack[^1]
+    check swap.kind == ckReplaceLines
+    # The marks on the old rows move onto the output; the surplus go.
+    check b.markAcross(BufferPosition(line: 1, column: 0), swap) ==
+      some(BufferPosition(line: 1, column: 0))
+    check b.markAcross(BufferPosition(line: 2, column: 0), swap) ==
+      some(BufferPosition(line: 2, column: 0))
+    check b.markAcross(BufferPosition(line: 3, column: 0), swap).isNone
+    check b.markAcross(BufferPosition(line: 4, column: 0), swap) ==
+      some(BufferPosition(line: 3, column: 0))
+
   test "revertNoUndo puts back the semantic overlay of a swapped row":
     let b = newTextBuffer("aa,bb\ncc")
     if b.highlight.isNil:
