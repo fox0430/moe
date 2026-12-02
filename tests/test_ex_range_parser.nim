@@ -176,3 +176,17 @@ suite "ExRangePrefix - what is not an address":
     let r = parsed("1xd")
     check r.get.range.first == exLine(1)
     check r.get.rest == 1
+
+suite "ExRangePrefix - blanks before an offset":
+  test "are skipped, and a number with no sign adds, as in Vim":
+    for cmd in ["1 +2d", "1 2d", "1+2d"]:
+      let r = parsed(cmd)
+      check r.get.range.first == exLine(1, 2)
+      check cmd[r.get.rest .. ^1] == "d"
+    check parsed(".5d").get.range.first == exCurrent(5)
+    check parsed("$ -1,$d").get.range == exAddresses(exLast(-1), exLast())
+
+  test "A blank before the name is not an offset's":
+    let r = parsed("1 , 2 d")
+    check r.get.range == exAddresses(exLine(1), exLine(2))
+    check r.get.rest == 6

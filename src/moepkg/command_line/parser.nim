@@ -64,70 +64,24 @@ proc isKnownName(parser: CommandLineParser, name: string): bool =
   name in parser.aliases or name in parser.shellCommands or
     parser.abbreviatedAction(name).isSome
 
-proc parseCommandLine*(parser: CommandLineParser, input: string): ParsedCommand =
-  ## Parse a command line input string into a structured command
-  result.rawText = input
-
-  # Remove leading colon if present
-  var cleanInput =
-    if input.startsWith(":"):
-      input[1 ..^ 1]
-    else:
-      input
-
-  cleanInput = normalizeSubstituteLongForm(cleanInput)
-
-  if cleanInput.len == 0:
-    result.action = claUnknown
+proc parseName(parser: CommandLineParser, line: string, result: var ParsedCommand) =
+  ## Look up the command `line` names, its range taken off, and split up what
+  ## follows the name. `result` keeps its range, and gets no action for a name
+  ## that is no command.
+  if line.len == 0:
+    # A bare address moves the cursor there: `:5`, `:$`, `:.+3`.
+    if result.range.kind == erkAddresses:
+      result.action = claGoto
     return
 
-  # The range comes off once, before anything looks at a name.
-  let prefix = parseExRangePrefix(cleanInput).valueOr:
-    result.action = claUnknown
-    return
-  result.range = prefix.range
-  let rest = cleanInput[prefix.rest ..^ 1]
-
-  if result.range.kind != erkCurrent:
-    # A range was given, so only a command that takes one can follow it.
-    if rest.len == 0:
-      # A bare address moves the cursor there: `:5`, `:$`, `:.+3`.
-      result.action = if result.range.kind == erkAddresses: claGoto else: claUnknown
-      return
-    if rest == "d":
-      result.action = claDeleteLines
-      return
-    if rest.startsWith("s/"):
-      result.action = claSubstitute
-      result.args = @[rest]
-      return
-    if rest.startsWith("!"):
-      # A range before `!` filters those lines; a bare `!` drops to the shell.
-      result.action = claFilter
-      result.args = @[rest[1 ..^ 1].strip()]
-      return
-    result.action = claUnknown
+  if line.startsWith("!"):
+    # A range before `!` filters those lines; a bare `!` drops to the shell.
+    result.action = if result.range.kind == erkCurrent: claShellCommand else: claFilter
+    result.args = @[line[1 ..^ 1].strip()]
     return
 
-  # Check if it's a shell command (:!command)
-  if cleanInput.startsWith("!"):
-    result.action = claShellCommand
-    # Get the command after "!"
-    result.args = @[cleanInput[1 ..^ 1].strip()]
-    return
-
-  if cleanInput == "d":
-    result.action = claDeleteLines
-    return
-
-  if cleanInput.startsWith("s/"):
-    result.action = claSubstitute
-    result.args = @[cleanInput]
-    return
-
-  var parts = cleanInput.splitWhitespace()
+  var parts = line.splitWhitespace()
   if parts.len == 0:
-    result.action = claUnknown
     return
 
   # Vim treats ":cmd!arg" as ":cmd! arg" (e.g. ":w!file").
@@ -136,40 +90,52 @@ proc parseCommandLine*(parser: CommandLineParser, input: string): ParsedCommand 
     let bangPos = first.find('!')
     if bangPos <= 0 or bangPos >= first.high:
       break splitEmbeddedBang
-    if not parser.isKnownName(first[0 ..< bangPos].toLowerAscii()):
+    let name = first[0 ..< bangPos]
+    if name != "d" and not parser.isKnownName(name.toLowerAscii()):
       break splitEmbeddedBang
     let rest = first[bangPos + 1 ..^ 1]
     parts[0] = first[0 .. bangPos]
     parts.insert(rest, 1)
 
-  # Vim ends a name at its letters, so ":bd2" is ":bd 2" and ":b#" is ":b #".
-  block splitTrailingBuffer:
+  # Vim ends a name at its letters, so ":bd2" is ":bd 2", ":d2" is ":d 2",
+  # ":b#" is ":b #" and ":s/a/b/" is ":s /a/b/".
+  block splitAtNameEnd:
     let first = parts[0]
     if parser.isKnownName(first.toLowerAscii()):
-      break splitTrailingBuffer
+      break splitAtNameEnd
     var nameEnd = 0
     while nameEnd < first.len and first[nameEnd].isAlphaAscii:
       inc nameEnd
     if nameEnd == 0 or nameEnd == first.len:
-      break splitTrailingBuffer
-    let arg = first[nameEnd .. ^1]
-    if arg != "#" and not arg.allCharsInSet(Digits):
-      break splitTrailingBuffer
-    let name = first[0 ..< nameEnd].toLowerAscii()
-    if parser.aliases.getOrDefault(name, claUnknown) notin BufferArgActions:
-      break splitTrailingBuffer
-    parts[0] = first[0 ..< nameEnd]
-    parts.insert(arg, 1)
+      break splitAtNameEnd
+    let
+      letters = first[0 ..< nameEnd]
+      rest = first[nameEnd .. ^1]
+      action =
+        if rest[0] == '/':
+          # Whatever an alias makes of the letters elsewhere, and in lowercase
+          # only, as Vim.
+          if "substitute".startsWith(letters): claSubstitute else: claUnknown
+        elif letters == "d" and "d" notin parser.aliases:
+          claDeleteLines
+        else:
+          parser.aliases.getOrDefault(letters.toLowerAscii(), claUnknown)
+    if (action == claSubstitute and rest[0] == '/') or
+        (action == claDeleteLines and rest.allCharsInSet(Digits)) or
+        (action in BufferArgActions and (rest == "#" or rest.allCharsInSet(Digits))):
+      parts[0] = letters
+      parts.insert(rest, 1)
+      result.action = action
 
   block:
     # After the name, or after the `!` a name runs into, as `parts` has it.
     var i = 0
-    while i < cleanInput.len and cleanInput[i] in Whitespace:
+    while i < line.len and line[i] in Whitespace:
       inc i
     i += parts[0].len
-    while i < cleanInput.len and cleanInput[i] in Whitespace:
+    while i < line.len and line[i] in Whitespace:
       inc i
-    result.argText = cleanInput[i ..^ 1]
+    result.argText = line[i ..^ 1]
 
   let cmd = parts[0]
 
@@ -183,11 +149,18 @@ proc parseCommandLine*(parser: CommandLineParser, input: string): ParsedCommand 
       cmd[0 ..^ 2].toLowerAscii()
     else:
       cmd.toLowerAscii()
-  if baseCmd in parser.aliases:
+  if result.action != claUnknown:
+    # The name ran into its arguments, which told what it is.
+    result.args = parts[1 ..^ 1]
+  elif baseCmd in parser.aliases:
     result.action = parser.aliases[baseCmd]
     # Collect remaining parts as arguments
     if parts.len > 1:
       result.args = parts[1 ..^ 1]
+  elif cmd in ["d", "d!"]:
+    # Ahead of a shell command, as when a count or a range follows `d`.
+    result.action = claDeleteLines
+    result.args = parts[1 ..^ 1]
   elif baseCmd in parser.shellCommands:
     # Custom command: resolve as shell command
     result.action = claShellCommand
@@ -201,3 +174,37 @@ proc parseCommandLine*(parser: CommandLineParser, input: string): ParsedCommand 
     # Collect remaining parts as arguments
     if parts.len > 1:
       result.args = parts[1 ..^ 1]
+
+proc parseCommandLine*(parser: CommandLineParser, input: string): ParsedCommand =
+  ## Parse a command line input string into a structured command
+  result.action = claUnknown
+  result.rawText = input
+
+  # The range comes off once, before anything looks at a name.
+  let prefix = parseExRangePrefix(input).valueOr:
+    result.refusal = error
+    return
+  result.range = prefix.range
+  parser.parseName(input[prefix.rest ..^ 1], result)
+
+  let action = result.abbreviatedAction.get(result.action)
+  if result.range.kind == erkCurrent or action == claUnknown or
+      RangeUses[action] == ruTaken:
+    return
+  result.action = claUnknown
+  result.abbreviatedAction = none(CommandLineAction)
+  result.refusal =
+    if RangeUses[action] == ruForbidden:
+      "E481: No range allowed: " & input
+    else:
+      "A range is not supported here: " & input
+
+proc parseSubstitute*(
+    parser: CommandLineParser, commandText: string
+): SubstituteParseResult =
+  ## The :s `commandText` is, maybe still being typed; not valid when it is
+  ## another command.
+  let cmd = parser.parseCommandLine(commandText)
+  if cmd.abbreviatedAction.get(cmd.action) == claSubstitute and "force" notin cmd.flags:
+    result = parseSubstituteArgs(cmd.argText)
+    result.range = cmd.range

@@ -80,9 +80,8 @@ proc updateSubstitutePreviewIfNeeded(e: Editor) =
   ## - Pattern + replacement (e.g. ":%s/foo/bar"): also preview the replacement
   ##   in the buffer when config.highlight.replaceText is enabled.
   e.state.input.line.wordAt = none(BufferPosition)
-  let commandText = normalizeSubstituteLongForm(e.state.commandLine)
-  if commandText.contains("s/"):
-    let parsed = parseSubstituteCommand(commandText)
+  let parsed = e.commandLineParser.parseSubstitute(e.state.commandLine)
+  if parsed.isValid:
     let target = e.commandLineParser.typedSubstitutePattern(parsed)
     if target.pattern.len > 0:
       if not e.state.ui.substitutePreview.isActive:
@@ -167,34 +166,41 @@ proc cancelCommandLine*(e: Editor) =
   e.state.exitOverlay(okCommand)
   e.setMode(e.state.mode) # Sync window mode
 
+proc editsRange(e: Editor): bool =
+  ## Whether the cursor is in the range in front of the command's name.
+  e.state.commandLine.hasRange and
+    e.state.input.line.cursor <= e.state.commandLine.rangePart.charLen
+
 proc updateCompletionAfterEdit(e: Editor) =
   ## Follow an erase in the line with the completion menu and the substitute
   ## preview.
   let mgr = e.state.commandCompletionManager
-  if ' ' in e.state.input.line.text:
+  if e.editsRange:
+    mgr.cancelCompletion()
+  elif e.state.commandLine.inArguments:
     # Argument mode
     mgr.triggerArgumentCompletion(e.state.commandLine, e.commandLineParser)
   elif mgr.isActive():
-    if e.state.input.line.text.len == 0 or mgr.mode != cmCommand:
-      # All of it went, or the argument the completions were for.
+    if extractCommandPrefix(e.state.commandLine).len == 0 or mgr.mode != cmCommand:
+      # All of the name went, or the argument the completions were for.
       mgr.cancelCompletion()
     else:
-      mgr.updateFilter(extractCommandPrefix(e.state.commandLine))
+      mgr.triggerCompletion(e.commandLineParser, e.state.commandLine)
   e.updateSubstitutePreviewIfNeeded()
 
 proc updateCompletionAfterTyping(e: Editor, typed: string) =
   ## Follow a typed character with the completion menu and the substitute
   ## preview.
   let mgr = e.state.commandCompletionManager
-  if typed == " ":
+  if e.editsRange or extractCommandPrefix(e.state.commandLine).len == 0:
+    mgr.cancelCompletion()
+  elif typed == " ":
     # Space is a delimiter - trigger argument completion if applicable
     mgr.cancelCompletion()
     mgr.triggerArgumentCompletion(e.state.commandLine, e.commandLineParser)
-  elif ' ' in e.state.input.line.text:
+  elif e.state.commandLine.inArguments:
     # In argument mode - always update argument completion
     mgr.triggerArgumentCompletion(e.state.commandLine, e.commandLineParser)
-  elif mgr.isActive():
-    mgr.updateFilter(extractCommandPrefix(e.state.commandLine))
   else:
     # Auto-trigger command completion on first character
     mgr.triggerCompletion(e.commandLineParser, e.state.commandLine)
@@ -229,20 +235,21 @@ proc applyCompletion(e: Editor): bool =
   template line(): untyped =
     e.state.input.line
 
+  let range = e.state.commandLine.rangePart
   case mgr.mode
   of cmCommand:
-    line.text = selected
+    line.text = range & selected
   of cmFilePath:
     # Use original directory prefix (saved when completion started)
-    line.text = mgr.baseCommand & " " & mgr.originalDirPrefix & selected
+    line.text = range & mgr.baseCommand & " " & mgr.originalDirPrefix & selected
     result = selected.endsWith("/")
   of cmSetOption, cmPickerSource, cmThemeName, cmSyntaxSubcommand:
     # Replace only the argument part
-    line.text = parseCommandLine(e.state.commandLine).cmd & " " & selected
+    line.text = range & parseCommandLine(e.state.commandLine).cmd & " " & selected
   of cmSetValue:
     # Replace only what follows the `=`
     let (cmd, arg) = parseCommandLine(e.state.commandLine)
-    line.text = cmd & " " & arg[0 .. arg.find('=')] & selected
+    line.text = range & cmd & " " & arg[0 .. arg.find('=')] & selected
   line.cursor = line.text.charLen
 
 proc selectCompletion(e: Editor, next: bool) =
@@ -349,7 +356,7 @@ proc handleCommandModeKeyCombo*(e: Editor, keyCombo: KeyCombo): ReplayOutcome =
     if mgr.isActive():
       e.selectCompletion(next)
     elif next:
-      if ' ' in e.state.input.line.text:
+      if e.state.commandLine.inArguments:
         mgr.triggerArgumentCompletion(e.state.commandLine, e.commandLineParser)
       else:
         mgr.triggerCompletion(e.commandLineParser, e.state.commandLine)

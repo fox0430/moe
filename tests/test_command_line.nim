@@ -20,7 +20,11 @@
 import std/[unittest, options, tables, strutils]
 
 import ../src/moepkg/command_line
+from ../src/moepkg/command_config import newBuiltinCommandLineParser
 import ../src/moepkg/buffer/search
+
+proc parseSubstituteCommand(text: string): SubstituteParseResult =
+  newBuiltinCommandLineParser().parseSubstitute(text)
 
 suite "CommandLine - parseSubstituteCommand basic":
   test "Simple substitute command :s/foo/bar/":
@@ -182,37 +186,6 @@ suite "CommandLine - parseSubstituteCommand invalid":
   test ":0s/foo/bar/ parses; the line it names is resolution's business":
     check parseSubstituteCommand(":0s/foo/bar/").isValid == true
 
-suite "CommandLine - extractSubstituteReplacement":
-  test "Extract replacement from :%s/foo/bar/g":
-    let (replacement, hasReplacement) = extractSubstituteReplacement(":%s/foo/bar/g")
-    check hasReplacement == true
-    check replacement == "bar"
-
-  test "Empty replacement from :s/foo//":
-    let (replacement, hasReplacement) = extractSubstituteReplacement(":s/foo//")
-    check hasReplacement == true
-    check replacement == ""
-
-  test "No replacement yet from :s/foo":
-    let (replacement, hasReplacement) = extractSubstituteReplacement(":s/foo")
-    check hasReplacement == false
-    check replacement == ""
-
-  test "Invalid command returns no replacement":
-    let (replacement, hasReplacement) = extractSubstituteReplacement(":q")
-    check hasReplacement == false
-    check replacement == ""
-
-suite "CommandLine - extractSubstituteFlags":
-  test "Extract flags from :%s/foo/bar/gi":
-    check extractSubstituteFlags(":%s/foo/bar/gi") == "gi"
-
-  test "No flags returns empty":
-    check extractSubstituteFlags(":s/foo/bar/") == ""
-
-  test "Invalid command returns empty":
-    check extractSubstituteFlags(":q") == ""
-
 suite "CommandLine - CommandLineParser creation and aliases":
   test "Create new parser":
     let parser = newCommandLineParser()
@@ -345,24 +318,24 @@ suite "CommandLine - parseCommandLine":
   test "Parse substitute :s/foo/bar/":
     let cmd = parser.parseCommandLine(":s/foo/bar/")
     check cmd.action == claSubstitute
-    check cmd.args == @["s/foo/bar/"]
+    check cmd.argText == "/foo/bar/"
 
   test "Parse long form substitute :substitute/foo/bar/":
     let cmd = parser.parseCommandLine(":substitute/foo/bar/")
     check cmd.action == claSubstitute
-    check cmd.args == @["s/foo/bar/"]
+    check cmd.argText == "/foo/bar/"
 
   test "Parse long form range substitute :%substitute/foo/bar/g":
     let cmd = parser.parseCommandLine(":%substitute/foo/bar/g")
     check cmd.action == claSubstitute
-    check cmd.args == @["s/foo/bar/g"]
+    check cmd.argText == "/foo/bar/g"
     check cmd.range.kind == erkAll
 
   test "Parse abbreviated long form substitute :sub/foo/bar/":
     for input in [":su/foo/bar/", ":sub/foo/bar/", ":substitut/foo/bar/"]:
       let cmd = parser.parseCommandLine(input)
       check cmd.action == claSubstitute
-      check cmd.args == @["s/foo/bar/"]
+      check cmd.argText == "/foo/bar/"
 
   test "A command name that is not a `substitute` prefix is untouched":
     let cmd = parser.parseCommandLine(":set/foo")
@@ -376,31 +349,31 @@ suite "CommandLine - parseCommandLine":
   test "Parse global substitute :%s/foo/bar/g":
     let cmd = parser.parseCommandLine(":%s/foo/bar/g")
     check cmd.action == claSubstitute
-    check cmd.args == @["s/foo/bar/g"]
+    check cmd.argText == "/foo/bar/g"
     check cmd.range.kind == erkAll
 
   test "Parse range substitute :1,10s/foo/bar/":
     let cmd = parser.parseCommandLine(":1,10s/foo/bar/")
     check cmd.action == claSubstitute
-    check cmd.args == @["s/foo/bar/"]
+    check cmd.argText == "/foo/bar/"
     check cmd.range == exAddresses(exLine(1), exLine(10))
 
   test "Parse single numeric line substitute :5s/foo/bar/":
     let cmd = parser.parseCommandLine(":5s/foo/bar/")
     check cmd.action == claSubstitute
-    check cmd.args == @["s/foo/bar/"]
+    check cmd.argText == "/foo/bar/"
     check cmd.range == exAddresses(exLine(5), exLine(5))
 
   test "Parse current-to-N range substitute :.,10s/foo/bar/":
     let cmd = parser.parseCommandLine(":.,10s/foo/bar/")
     check cmd.action == claSubstitute
-    check cmd.args == @["s/foo/bar/"]
+    check cmd.argText == "/foo/bar/"
     check cmd.range == exAddresses(exCurrent(), exLine(10))
 
   test "Parse N-to-current range substitute :1,.s/foo/bar/":
     let cmd = parser.parseCommandLine(":1,.s/foo/bar/")
     check cmd.action == claSubstitute
-    check cmd.args == @["s/foo/bar/"]
+    check cmd.argText == "/foo/bar/"
     check cmd.range == exAddresses(exLine(1), exCurrent())
 
   test "Multi-comma range is not a substitute :1,2,3s/foo/bar/":
@@ -655,6 +628,22 @@ suite "CommandLine - execute":
     check result.substituteRange.kind == erkAddresses
     check result.substituteRange.first == exLine(1)
     check result.substituteRange.last == exLine(10)
+
+  test "A mapping's words follow the :s name":
+    parser.addAlias("s", claSubstitute)
+    parser.addAlias("substitute", claSubstitute)
+    for (line, args) in [
+      (":s", @["/foo/bar/g"]),
+      (":substitute", @["/foo/bar/g"]),
+      (":%s", @["/foo/bar/g"]),
+    ]:
+      var cmd = parser.parseCommandLine(line)
+      cmd.args.add args
+      let result = parser.execute(cmd)
+      check result.kind == claSubstitute
+      check result.pattern == "foo"
+      check result.replacement == "bar"
+      check result.substituteFlags.global
 
   test "Execute substitute with empty pattern and no last search is E35":
     let result = parser.parseAndExecute(":s//bar/")
@@ -1252,24 +1241,19 @@ suite "CommandLine - parseCommandLine edge cases":
     check cmd.action == claSave
     check cmd.args == @["file1.txt", "file2.txt"]
 
-  test "Parse current line substitute :.,.s/foo/bar/":
+  test "Parse a substitute a blank after its range":
     let cmd = parser.parseCommandLine(":.,. s/foo/bar/")
-    # This is not a valid substitute pattern (space before s/)
-    check cmd.action == claUnknown
+    check cmd.action == claSubstitute
 
   test "Parse :.s/foo/bar/":
     let cmd = parser.parseCommandLine(":.s/foo/bar/")
     check cmd.action == claSubstitute
 
 suite "CommandLine - parseSubstituteCommand edge cases":
-  test "Current line to current line :.,.s/foo/bar/":
+  test "A blank after the range :.,. s/foo/bar/":
     let result = parseSubstituteCommand(":.,. s/foo/bar/")
-    # Space before s/ makes it invalid
-    check result.isValid == false
-
-  test "Valid :.,.s/foo/bar/ without space":
-    let result = parseSubstituteCommand(":.,. s/foo/bar/")
-    check result.isValid == false
+    check result.isValid
+    check result.pattern == "foo"
 
   test "Invalid range with letters :a,bs/foo/bar/":
     let result = parseSubstituteCommand(":a,bs/foo/bar/")
@@ -1370,9 +1354,108 @@ suite "CommandLine - the range a delete command carries":
   test "A bare % is not a command":
     check parser.parseCommandLine(":%").action == claUnknown
 
-  test "A range in front of a name that takes none is not a command":
-    for input in [":1,10xyz", ":%zzz", ":5w"]:
-      check parser.parseCommandLine(input).action == claUnknown
+  test "A range in front of no command is no command":
+    for input in [":1,10xyz", ":%zzz"]:
+      let cmd = parser.parseCommandLine(input)
+      check cmd.action == claUnknown
+      check parser.execute(cmd).errorMessage == "Not an editor command: " & input
+
+  test "A command that takes no range refuses one (E481)":
+    parser.addAlias("w", claSave)
+    parser.addAlias("pwd", claPrintWorkingDir)
+    parser.addAlias("bd", claBufferDelete)
+    parser.shellCommands["mine"] = ShellCommandEntry(command: "ls")
+    for input in [":1,2 pwd", ":1,2pw", ":.mine"]:
+      let cmd = parser.parseCommandLine(input)
+      check cmd.action == claUnknown
+      check cmd.abbreviatedAction.isNone
+      check parser.execute(cmd).errorMessage == "E481: No range allowed: " & input
+
+  test "A named command that takes a range gets it":
+    parser.addAlias("delete", claDeleteLines)
+    let cmd = parser.parseCommandLine(":2,3delete")
+    check cmd.action == claDeleteLines
+    check cmd.range == exAddresses(exLine(2), exLine(3))
+
+  test "Blanks and colons around the range are skipped, as in Vim":
+    for input in [":1,2 d", ": 1 , 2 d", ":1 ,2d", "::1,2:d", ":1,2\td"]:
+      let cmd = parser.parseCommandLine(input)
+      check cmd.action == claDeleteLines
+      check cmd.range == exAddresses(exLine(1), exLine(2))
+    check parser.parseCommandLine(":% !sort -r").args == @["sort -r"]
+    check parser.parseCommandLine(":% s/a/b/").argText == "/a/b/"
+    check parser.parseCommandLine(":1,2 substitute/a/b/").argText == "/a/b/"
+    check parser.parseCommandLine(": 5 ").action == claGoto
+    check parser.parseCommandLine(": !ls").action == claShellCommand
+
+  test "A command that takes a range in Vim alone says so":
+    parser.addAlias("w", claSave)
+    parser.addAlias("bd", claBufferDelete)
+    for input in [":5w", ":%w!", ":1,2w!file", ":1,2bd2"]:
+      let cmd = parser.parseCommandLine(input)
+      check cmd.action == claUnknown
+      check parser.execute(cmd).errorMessage == "A range is not supported here: " & input
+
+  test "The delete command runs with nothing after it, however it is spelled":
+    parser.addAlias("delete", claDeleteLines)
+    for name in ["d", "delete"]:
+      for rest in ["", " "]:
+        check parser.parseAndExecute(":1,2" & name & rest).kind == claDeleteLines
+      for rest in [" foo", " 3", " a"]:
+        check "E488" in parser.parseAndExecute(":%" & name & rest).errorMessage
+      for rest in ["!", "! foo"]:
+        check "E477" in parser.parseAndExecute(":%" & name & rest).errorMessage
+    # The same however it is spaced.
+    check "E488" in parser.parseAndExecute(":d2").errorMessage
+    check "E477" in parser.parseAndExecute(":%d!foo").errorMessage
+
+  test "A user's alias of d wins":
+    parser.addAlias("d", claBufferDelete)
+    check parser.parseCommandLine(":d 3").action == claBufferDelete
+    # With a range too, so the alias refuses the range it does not take.
+    let cmd = parser.parseCommandLine(":1,2d")
+    check cmd.action == claUnknown
+    check cmd.refusal == "A range is not supported here: :1,2d"
+
+  test "What follows :s is never read as a command of its own":
+    parser.addAlias("s", claSubstitute)
+    for input in [":%s s/a b/c/", ":s s/a/b/", ":%s 1,2s/x/y/", ":%s", ":s x"]:
+      check parser.parseAndExecute(input).kind == claUnknown
+    check parser.parseAndExecute(":%s!a!b!").errorMessage ==
+      "Only / is supported as the :s delimiter"
+
+  test "A blank before the pattern is skipped, as in Vim, and one in it is kept":
+    parser.addAlias("s", claSubstitute)
+    for input in [":%s /a b/c d/g", ":%s/a b/c d/g", ":%substitute/a b/c d/g"]:
+      let r = parser.parseAndExecute(input)
+      check r.kind == claSubstitute
+      check (r.pattern, r.replacement, r.substituteFlagsText) == ("a b", "c d", "g")
+    check parser.parseAndExecute(":s/ a /  ").pattern == " a "
+    check parser.parseAndExecute(":s/ a /  ").replacement == "  "
+
+  test "s runs into its pattern whatever an alias makes of it":
+    parser.addAlias("s", claSave)
+    check parser.parseCommandLine(":s/a/b/").action == claSubstitute
+    check parser.parseCommandLine(":s /tmp/x").action == claSave
+    # In lowercase only, as Vim.
+    check parser.parseCommandLine(":S/a/b/").action == claUnknown
+
+  test "An abbreviation of substitute takes a blank before the pattern":
+    let builtin = newBuiltinCommandLineParser()
+    for input in [":sub /a/b/", ":%subs /a/b/", ":su/a/b/"]:
+      check builtin.parseAndExecute(input).kind == claSubstitute
+    check not parser.parseSubstitute(":s /tmp/x").isValid
+    for input in [":sub /a/b/", ":%subs /a/b/"]:
+      check builtin.parseSubstitute(input).isValid
+
+  test "A shell command named d leaves d to delete, spelled any way":
+    parser.shellCommands["d"] = ShellCommandEntry(command: "true")
+    for input in [":d", ":5d", ":d2", ":5d2"]:
+      check parser.parseCommandLine(input).action == claDeleteLines
+
+  test "An unreadable range says why":
+    let cmd = parser.parseCommandLine(":99999999999999999999d")
+    check "out of range" in parser.execute(cmd).errorMessage
 
 suite "CommandLine - parseCommandLine delete commands":
   var parser: CommandLineParser

@@ -22,13 +22,23 @@
 ## This module provides command completion functionality for command mode.
 ## It collects available commands and presents them in a popup menu for selection.
 
-import std/[algorithm, options, strutils, unicode, tables, os]
+import std/[algorithm, options, sequtils, strutils, unicode, tables, os]
+
+import pkg/results
 
 import celina_backend as celina
 
 import
-  command_line, command_line_commands, fuzzy_match, help_description, setting_options,
-  popup_render, color, unicode_utils, logger
+  command_line,
+  command_line/range_parser,
+  command_line_commands,
+  fuzzy_match,
+  help_description,
+  setting_options,
+  popup_render,
+  color,
+  unicode_utils,
+  logger
 
 import types/command_completion_types
 import picker/catalog
@@ -177,13 +187,33 @@ proc stripQuotes(raw: string): string =
     return trimmed[1 ..^ 2]
   return trimmed
 
+proc rangePart*(commandText: string): string =
+  ## The range in front of the command's name with the blanks and colons around
+  ## it: ":1,5 e foo" -> "1,5 ". Only those blanks and colons when there is no
+  ## range: ": e" -> " ".
+  if commandText.len <= 1:
+    return ""
+  let prefix = parseExRangePrefix(commandText).valueOr:
+    return ""
+  commandText[1 ..< max(1, prefix.rest)]
+
+proc hasRange*(commandText: string): bool =
+  ## Whether a range is in front of the command's name.
+  let prefix = parseExRangePrefix(commandText).valueOr:
+    return false
+  prefix.range.kind != erkCurrent
+
+proc takesRange(parser: CommandLineParser, name: string): bool =
+  let parsed = parser.parseCommandLine(":" & name)
+  RangeUses[parsed.abbreviatedAction.get(parsed.action)] == ruTaken
+
 proc parseCommandLine*(commandText: string): tuple[cmd: string, arg: string] =
-  ## Parse command text into command and argument parts
-  ## Example: ":e foo" -> ("e", "foo"), ":set number" -> ("set", "number")
+  ## Parse command text into command and argument parts, without the range.
+  ## Example: ":e foo" -> ("e", "foo"), ":1,5set number" -> ("set", "number")
   if commandText.len <= 1:
     return ("", "")
 
-  let text = commandText[1 ..^ 1] # Remove ":"
+  let text = commandText[1 + commandText.rangePart.len ..^ 1]
   let spacePos = text.find(' ')
   if spacePos < 0:
     return (text, "")
@@ -199,7 +229,14 @@ proc extractCommandPrefix*(commandText: string): string =
 
 proc isPastFirstArgument(commandText, cmd: string): bool =
   ## Whether the first argument of `cmd` is over, by whitespace after it.
-  commandText.substr(2 + cmd.len).strip(trailing = false).contains(Whitespace)
+  commandText
+    .substr(2 + commandText.rangePart.len + cmd.len)
+    .strip(trailing = false)
+    .contains(Whitespace)
+
+proc inArguments*(commandText: string): bool =
+  ## Whether `commandText` has gone past the command's name.
+  ' ' in commandText.substr(1 + commandText.rangePart.len)
 
 proc argumentAction*(
     parser: CommandLineParser, commandText: string
@@ -489,10 +526,13 @@ proc triggerCompletion*(
 
   mgr.mode = cmCommand
   mgr.baseCommand = ""
-  mgr.argStartX = 0 # Command completion popup starts at column 0
+  mgr.argStartX = commandText.rangePart.charLen # At the `:`, or after the range
 
   # Filter entries
   mgr.updateFilter(prefix)
+  if commandText.hasRange:
+    # Only a command that takes the range, as any other refuses it.
+    mgr.menu.entries.keepItIf(parser.takesRange(it.command))
 
   # Only show if we have entries
   if mgr.menu.entries.len > 0:
@@ -511,17 +551,21 @@ proc triggerArgumentCompletion*(
   ## `parser` decides which command the typed name runs, so a user alias, a
   ## shell command or a disabled command that reuses a built-in name or
   ## abbreviation does not get that command's argument completions.
+  if parser.parseCommandLine(commandText).refusal.len > 0:
+    # Nothing to complete for a line that cannot run, as a refused range.
+    mgr.state = ccsIdle
+    return
   let (cmd, arg) = parseCommandLine(commandText)
 
-  # A space before the name, as in `: e`, leaves no name to complete for.
+  # Nothing but a range, as in `:1,5 `, leaves no name to complete for.
   if cmd.len == 0:
     mgr.state = ccsIdle
     return
 
   mgr.baseCommand = cmd
 
-  # Base position: 1 for ":" + command length + 1 for space
-  let baseArgX = 1 + cmd.charLen + 1
+  # Base position: 1 for ":" + range and command length + 1 for space
+  let baseArgX = 1 + commandText.rangePart.charLen + cmd.charLen + 1
 
   let action = parser.argumentAction(commandText)
 

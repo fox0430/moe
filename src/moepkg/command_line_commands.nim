@@ -47,6 +47,12 @@ type
       ## segments at construction time, so plain-string literals here
       ## still compile.
 
+  RangeUse* = enum
+    ## What a command makes of a range in front of its name.
+    ruForbidden ## It takes none (E481)
+    ruUnsupported ## It takes one in Vim, but not here
+    ruTaken
+
   CommandLineCommandSpec* = object
     name*: string
       ## Lookup key. Short alias (`q`) and long alias (`quit`) live as
@@ -93,6 +99,8 @@ type
       ## characters or more, as Vim's `:ve[rsion]`. Those forms are not aliases:
       ## they stay out of the popup, and work only while `name` runs this
       ## spec's action. Derived as `CommandAbbreviations`.
+    rangeUse*: RangeUse
+      ## Set on the spec with `isCanonicalLong`. Derived as `RangeUses`.
 
 const CommandLineCommandTable*: seq[CommandLineCommandSpec] = @[
   # Quit / save (Exiting section)
@@ -110,6 +118,7 @@ const CommandLineCommandTable*: seq[CommandLineCommandSpec] = @[
     helpEntries: @[],
     action: some(claQuit),
     isCanonicalLong: true,
+    rangeUse: ruUnsupported,
     keymapBaseDescription: "Quit",
   ),
   CommandLineCommandSpec(
@@ -156,6 +165,7 @@ const CommandLineCommandTable*: seq[CommandLineCommandSpec] = @[
     helpEntries: @[],
     action: some(claCquit),
     isCanonicalLong: true,
+    rangeUse: ruUnsupported,
   ),
   CommandLineCommandSpec(
     name: "w",
@@ -172,6 +182,7 @@ const CommandLineCommandTable*: seq[CommandLineCommandSpec] = @[
     helpEntries: @[],
     action: some(claSave),
     isCanonicalLong: true,
+    rangeUse: ruUnsupported,
     isTomlOnly: true,
     keymapBaseDescription: "Save current buffer",
   ),
@@ -242,6 +253,7 @@ const CommandLineCommandTable*: seq[CommandLineCommandSpec] = @[
     helpEntries: @[],
     action: some(claSaveAndQuit),
     isCanonicalLong: true,
+    rangeUse: ruUnsupported,
     isTomlOnly: true,
   ),
   CommandLineCommandSpec(
@@ -272,6 +284,7 @@ const CommandLineCommandTable*: seq[CommandLineCommandSpec] = @[
     action: some(claSaveIfModifiedAndQuit),
     isCanonicalLong: true,
     takesFilePath: true,
+    rangeUse: ruUnsupported,
     keymapBaseDescription: "Save if modified and close the window",
   ),
   CommandLineCommandSpec(
@@ -362,6 +375,7 @@ const CommandLineCommandTable*: seq[CommandLineCommandSpec] = @[
     ],
     action: some(claNew),
     isCanonicalLong: true,
+    rangeUse: ruUnsupported,
   ),
   CommandLineCommandSpec(
     name: "vnew",
@@ -374,6 +388,7 @@ const CommandLineCommandTable*: seq[CommandLineCommandSpec] = @[
     ],
     action: some(claVnew),
     isCanonicalLong: true,
+    rangeUse: ruUnsupported,
   ),
   # Edit history
   CommandLineCommandSpec(
@@ -389,6 +404,7 @@ const CommandLineCommandTable*: seq[CommandLineCommandSpec] = @[
     helpEntries: @[HelpEntry(syntax: "undo", description: "Undo the last change")],
     action: some(claUndo),
     isCanonicalLong: true,
+    rangeUse: ruUnsupported,
   ),
   CommandLineCommandSpec(
     name: "redo",
@@ -412,6 +428,8 @@ const CommandLineCommandTable*: seq[CommandLineCommandSpec] = @[
     helpEntries: @[],
     action: some(claSubstitute),
     isCanonicalLong: true,
+    rangeUse: ruTaken,
+    minAbbrev: 2,
   ),
   CommandLineCommandSpec(
     name: "delete",
@@ -423,6 +441,7 @@ const CommandLineCommandTable*: seq[CommandLineCommandSpec] = @[
     ],
     action: some(claDeleteLines),
     isCanonicalLong: true,
+    rangeUse: ruTaken,
   ),
   # Window split (multi-usage `:vs` / `:sp`)
   CommandLineCommandSpec(
@@ -442,6 +461,7 @@ const CommandLineCommandTable*: seq[CommandLineCommandSpec] = @[
     helpEntries: @[],
     action: some(claVSplit),
     isCanonicalLong: true,
+    rangeUse: ruUnsupported,
     takesFilePath: true,
   ),
   CommandLineCommandSpec(
@@ -461,6 +481,7 @@ const CommandLineCommandTable*: seq[CommandLineCommandSpec] = @[
     helpEntries: @[],
     action: some(claHSplit),
     isCanonicalLong: true,
+    rangeUse: ruUnsupported,
     takesFilePath: true,
   ),
   CommandLineCommandSpec(
@@ -477,6 +498,7 @@ const CommandLineCommandTable*: seq[CommandLineCommandSpec] = @[
     helpEntries: @[HelpEntry(syntax: "only", description: "Close all other windows")],
     action: some(claOnlyWindow),
     isCanonicalLong: true,
+    rangeUse: ruUnsupported,
   ),
   # Buffer management
   CommandLineCommandSpec(
@@ -508,6 +530,7 @@ const CommandLineCommandTable*: seq[CommandLineCommandSpec] = @[
     helpEntries: @[],
     action: some(claBuffer),
     isCanonicalLong: true,
+    rangeUse: ruUnsupported,
   ),
   CommandLineCommandSpec(
     name: "bn",
@@ -536,6 +559,7 @@ const CommandLineCommandTable*: seq[CommandLineCommandSpec] = @[
     helpEntries: @[],
     action: some(claBufferNext),
     isCanonicalLong: true,
+    rangeUse: ruUnsupported,
     isTomlOnly: true,
   ),
   CommandLineCommandSpec(
@@ -577,6 +601,7 @@ const CommandLineCommandTable*: seq[CommandLineCommandSpec] = @[
     helpEntries: @[],
     action: some(claBufferPrev),
     isCanonicalLong: true,
+    rangeUse: ruUnsupported,
     isTomlOnly: true,
   ),
   CommandLineCommandSpec(
@@ -619,6 +644,7 @@ const CommandLineCommandTable*: seq[CommandLineCommandSpec] = @[
     helpEntries: @[],
     action: some(claBufferFirst),
     isCanonicalLong: true,
+    rangeUse: ruUnsupported,
     isTomlOnly: true,
   ),
   CommandLineCommandSpec(
@@ -652,6 +678,7 @@ const CommandLineCommandTable*: seq[CommandLineCommandSpec] = @[
     helpEntries: @[],
     action: some(claBufferLast),
     isCanonicalLong: true,
+    rangeUse: ruUnsupported,
     isTomlOnly: true,
   ),
   CommandLineCommandSpec(
@@ -682,6 +709,7 @@ const CommandLineCommandTable*: seq[CommandLineCommandSpec] = @[
     helpEntries: @[],
     action: some(claBufferDelete),
     isCanonicalLong: true,
+    rangeUse: ruUnsupported,
     isTomlOnly: true,
   ),
   # Picker
@@ -806,6 +834,7 @@ const CommandLineCommandTable*: seq[CommandLineCommandSpec] = @[
       @[HelpEntry(syntax: "log", description: "Open a log viewer for editor log")],
     action: some(claLogViewer),
     isCanonicalLong: true,
+    rangeUse: ruUnsupported,
   ),
   CommandLineCommandSpec(
     name: "messages",
@@ -1042,6 +1071,7 @@ const CommandLineCommandTable*: seq[CommandLineCommandSpec] = @[
     ],
     action: some(claTerminal),
     isCanonicalLong: true,
+    rangeUse: ruUnsupported,
     keymapBaseDescription: "Open terminal emulator (default shell)",
   ),
   CommandLineCommandSpec(
@@ -1337,6 +1367,18 @@ const FileNameActions*: set[CommandLineAction] = block:
     if spec.takesFilePath and spec.action.isSome:
       actions.incl spec.action.get
   actions
+
+const RangeUses*: array[CommandLineAction, RangeUse] = block:
+  ## What each action makes of a range, from `rangeUse`. The two with no name
+  ## of their own are a bare address and `{range}!`.
+  var uses: array[CommandLineAction, RangeUse]
+  for spec in CommandLineCommandTable:
+    if spec.rangeUse != ruForbidden:
+      doAssert spec.isCanonicalLong and spec.action.isSome, spec.name
+      uses[spec.action.get] = spec.rangeUse
+  uses[claGoto] = ruTaken
+  uses[claFilter] = ruTaken
+  uses
 
 const CommandAbbreviations*:
   Table[string, tuple[name: string, action: CommandLineAction]] = block:

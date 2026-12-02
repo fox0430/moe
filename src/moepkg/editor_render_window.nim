@@ -143,7 +143,7 @@ proc shownSearch(e: Editor): SearchSpec =
   let typed =
     if state.isCommandOverlay and state.input.search.incsearch:
       let target = e.commandLineParser.typedSubstitutePattern(
-        parseSubstituteCommand(state.commandLine)
+        e.commandLineParser.parseSubstitute(state.commandLine)
       )
       SearchSpec(pattern: target.pattern, match: target.match)
     else:
