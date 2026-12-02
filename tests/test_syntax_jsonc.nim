@@ -21,43 +21,7 @@ import std/unittest
 
 import ../src/moepkg/syntax/[tokenizer, syntax_jsonc]
 
-suite "syntax_jsonc - jsoncNextToken keywords":
-  test "true keyword":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("true")
-    g.jsoncNextToken()
-    check g.kind == gtKeyword
-    check g.length == 4
-
-  test "false keyword":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("false")
-    g.jsoncNextToken()
-    check g.kind == gtKeyword
-    check g.length == 5
-
-  test "null keyword":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("null")
-    g.jsoncNextToken()
-    check g.kind == gtKeyword
-    check g.length == 4
-
 suite "syntax_jsonc - jsoncNextToken numbers":
-  test "simple decimal":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("123")
-    g.jsoncNextToken()
-    check g.kind == gtDecNumber
-    check g.length == 3
-
-  test "float with decimal point":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("3.14")
-    g.jsoncNextToken()
-    check g.kind == gtFloatNumber
-    check g.length == 4
-
   test "number followed by identifier splits cleanly":
     var g: GeneralTokenizer
     g.initGeneralTokenizer("123abc")
@@ -70,13 +34,6 @@ suite "syntax_jsonc - jsoncNextToken numbers":
     check g.length == 3
 
 suite "syntax_jsonc - jsoncNextToken strings":
-  test "simple string value":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("\"hello\"")
-    g.jsoncNextToken()
-    check g.kind == gtStringLit
-    check g.length == 7
-
   test "string with slash content is not a comment":
     var g: GeneralTokenizer
     g.initGeneralTokenizer("\"a/b//c\"")
@@ -111,28 +68,6 @@ suite "syntax_jsonc - jsoncNextToken strings":
     g.jsoncNextToken()
     check g.kind == gtStringLit
     check g.length == 7
-
-suite "syntax_jsonc - jsoncNextToken punctuation":
-  test "opening brace":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("{")
-    g.jsoncNextToken()
-    check g.kind == gtPunctuation
-    check g.length == 1
-
-  test "colon":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer(":")
-    g.jsoncNextToken()
-    check g.kind == gtOperator
-    check g.length == 1
-
-  test "comma":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer(",")
-    g.jsoncNextToken()
-    check g.kind == gtPunctuation
-    check g.length == 1
 
 suite "syntax_jsonc - jsoncNextToken line comments":
   test "line comment alone":

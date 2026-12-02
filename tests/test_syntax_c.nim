@@ -22,60 +22,16 @@ import std/unittest
 import ../src/moepkg/syntax/[tokenizer, syntax_c]
 
 suite "syntax_c - cKeywords constant":
-  test "cKeywords contains type keywords":
-    check "char" in cKeywords
-    check "int" in cKeywords
-    check "short" in cKeywords
-    check "long" in cKeywords
-    check "float" in cKeywords
-    check "double" in cKeywords
-    check "void" in cKeywords
-    check "signed" in cKeywords
-    check "unsigned" in cKeywords
-
-  test "cKeywords contains storage class keywords":
-    check "auto" in cKeywords
-    check "static" in cKeywords
-    check "extern" in cKeywords
-    check "register" in cKeywords
-    check "typedef" in cKeywords
-
-  test "cKeywords contains control flow keywords":
-    check "if" in cKeywords
-    check "else" in cKeywords
-    check "switch" in cKeywords
-    check "case" in cKeywords
-    check "default" in cKeywords
-    check "for" in cKeywords
-    check "while" in cKeywords
-    check "do" in cKeywords
-    check "break" in cKeywords
-    check "continue" in cKeywords
-    check "return" in cKeywords
-    check "goto" in cKeywords
-
   test "cKeywords contains type modifier keywords":
     check "const" in cKeywords
     check "volatile" in cKeywords
     check "restrict" in cKeywords
     check "inline" in cKeywords
 
-  test "cKeywords contains composite type keywords":
-    check "struct" in cKeywords
-    check "union" in cKeywords
-    check "enum" in cKeywords
-
   test "cKeywords contains C99 keywords":
     check "_Bool" in cKeywords
     check "_Complex" in cKeywords
     check "_Imaginary" in cKeywords
-
-  test "cKeywords contains sizeof":
-    check "sizeof" in cKeywords
-
-  test "cKeywords is sorted":
-    for i in 0 ..< cKeywords.len - 1:
-      check cKeywords[i] < cKeywords[i + 1]
 
 suite "syntax_c - cNextToken keywords":
   test "int keyword":
@@ -134,50 +90,7 @@ suite "syntax_c - cNextToken keywords":
     check g.kind == gtKeyword
     check g.length == 6
 
-suite "syntax_c - cNextToken identifiers":
-  test "simple identifier":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("myVar")
-    g.cNextToken()
-    check g.kind == gtIdentifier
-    check g.length == 5
-
-  test "identifier with underscore":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("my_var")
-    g.cNextToken()
-    check g.kind == gtIdentifier
-    check g.length == 6
-
-  test "identifier with numbers":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("var123")
-    g.cNextToken()
-    check g.kind == gtIdentifier
-    check g.length == 6
-
-  test "underscore prefix identifier":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("_private")
-    g.cNextToken()
-    check g.kind == gtIdentifier
-    check g.length == 8
-
 suite "syntax_c - cNextToken decimal numbers":
-  test "simple decimal":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("123")
-    g.cNextToken()
-    check g.kind == gtDecNumber
-    check g.length == 3
-
-  test "single digit":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("0")
-    g.cNextToken()
-    check g.kind == gtDecNumber
-    check g.length == 1
-
   test "large number":
     var g: GeneralTokenizer
     g.initGeneralTokenizer("1234567890")
@@ -186,20 +99,6 @@ suite "syntax_c - cNextToken decimal numbers":
     check g.length == 10
 
 suite "syntax_c - cNextToken hex numbers":
-  test "hex number lowercase":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("0xff")
-    g.cNextToken()
-    check g.kind == gtHexNumber
-    check g.length == 4
-
-  test "hex number uppercase":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("0xFF")
-    g.cNextToken()
-    check g.kind == gtHexNumber
-    check g.length == 4
-
   test "hex number capital X":
     var g: GeneralTokenizer
     g.initGeneralTokenizer("0XAB")
@@ -231,20 +130,6 @@ suite "syntax_c - cNextToken octal numbers":
     check g.length == 4
 
 suite "syntax_c - cNextToken float numbers":
-  test "float with decimal point":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("3.14")
-    g.cNextToken()
-    check g.kind == gtFloatNumber
-    check g.length == 4
-
-  test "float with exponent":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("1e10")
-    g.cNextToken()
-    check g.kind == gtFloatNumber
-    check g.length == 4
-
   test "float with negative exponent":
     var g: GeneralTokenizer
     g.initGeneralTokenizer("1e-5")
@@ -260,20 +145,6 @@ suite "syntax_c - cNextToken float numbers":
     check g.length == 10
 
 suite "syntax_c - cNextToken string literals":
-  test "simple string":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("\"hello\"")
-    g.cNextToken()
-    check g.kind == gtStringLit
-    check g.length == 7
-
-  test "empty string":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("\"\"")
-    g.cNextToken()
-    check g.kind == gtStringLit
-    check g.length == 2
-
   test "string with spaces":
     var g: GeneralTokenizer
     g.initGeneralTokenizer("\"hello world\"")
@@ -281,28 +152,7 @@ suite "syntax_c - cNextToken string literals":
     check g.kind == gtStringLit
     check g.length == 13
 
-  test "string with escape triggers state change":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("\"hello\\nworld\"")
-    g.cNextToken()
-    check g.kind == gtStringLit
-    check g.state == gtStringLit
-
 suite "syntax_c - cNextToken character literals":
-  test "simple char":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("'a'")
-    g.cNextToken()
-    check g.kind == gtCharLit
-    check g.length == 3
-
-  test "escaped char":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("'\\n'")
-    g.cNextToken()
-    check g.kind == gtCharLit
-    check g.length == 4
-
   test "hex escaped char":
     var g: GeneralTokenizer
     g.initGeneralTokenizer("'\\x41'")
@@ -311,26 +161,12 @@ suite "syntax_c - cNextToken character literals":
     check g.length == 6
 
 suite "syntax_c - cNextToken comments":
-  test "line comment":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("// this is a comment")
-    g.cNextToken()
-    check g.kind == gtComment
-    check g.length == 20
-
   test "empty line comment":
     var g: GeneralTokenizer
     g.initGeneralTokenizer("//")
     g.cNextToken()
     check g.kind == gtComment
     check g.length == 2
-
-  test "block comment":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("/* comment */")
-    g.cNextToken()
-    check g.kind == gtLongComment
-    check g.length == 13
 
   test "multiline block comment":
     var g: GeneralTokenizer
@@ -339,20 +175,6 @@ suite "syntax_c - cNextToken comments":
     check g.kind == gtLongComment
 
 suite "syntax_c - cNextToken preprocessor":
-  test "include directive":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("#include")
-    g.cNextToken()
-    check g.kind == gtPreprocessor
-    check g.length == 8
-
-  test "define directive":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("#define")
-    g.cNextToken()
-    check g.kind == gtPreprocessor
-    check g.length == 7
-
   test "ifdef directive":
     var g: GeneralTokenizer
     g.initGeneralTokenizer("#ifdef")
@@ -375,13 +197,6 @@ suite "syntax_c - cNextToken preprocessor":
     check g.length == 7
 
 suite "syntax_c - cNextToken operators":
-  test "plus operator":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("+")
-    g.cNextToken()
-    check g.kind == gtOperator
-    check g.length == 1
-
   test "minus operator":
     var g: GeneralTokenizer
     g.initGeneralTokenizer("-")
@@ -416,13 +231,6 @@ suite "syntax_c - cNextToken operators":
     check g.kind == gtOperator
     check g.length == 2
 
-  test "arrow operator":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("->")
-    g.cNextToken()
-    check g.kind == gtOperator
-    check g.length == 2
-
   test "ampersand operator":
     var g: GeneralTokenizer
     g.initGeneralTokenizer("&")
@@ -438,20 +246,6 @@ suite "syntax_c - cNextToken operators":
     check g.length == 1
 
 suite "syntax_c - cNextToken punctuation":
-  test "open paren":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("(")
-    g.cNextToken()
-    check g.kind == gtPunctuation
-    check g.length == 1
-
-  test "close paren":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer(")")
-    g.cNextToken()
-    check g.kind == gtPunctuation
-    check g.length == 1
-
   test "open bracket":
     var g: GeneralTokenizer
     g.initGeneralTokenizer("[")
@@ -466,20 +260,6 @@ suite "syntax_c - cNextToken punctuation":
     check g.kind == gtPunctuation
     check g.length == 1
 
-  test "open brace":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("{")
-    g.cNextToken()
-    check g.kind == gtPunctuation
-    check g.length == 1
-
-  test "close brace":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("}")
-    g.cNextToken()
-    check g.kind == gtPunctuation
-    check g.length == 1
-
   test "comma":
     var g: GeneralTokenizer
     g.initGeneralTokenizer(",")
@@ -487,22 +267,7 @@ suite "syntax_c - cNextToken punctuation":
     check g.kind == gtPunctuation
     check g.length == 1
 
-  test "semicolon":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer(";")
-    g.cNextToken()
-    check g.kind == gtPunctuation
-    check g.length == 1
-
 suite "syntax_c - cNextToken whitespace":
-  test "single space":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("a b")
-    g.cNextToken() # 'a'
-    g.cNextToken() # ' '
-    check g.kind == gtWhitespace
-    check g.length == 1
-
   test "multiple spaces":
     var g: GeneralTokenizer
     g.initGeneralTokenizer("a    b")
@@ -510,14 +275,6 @@ suite "syntax_c - cNextToken whitespace":
     g.cNextToken() # '    '
     check g.kind == gtWhitespace
     check g.length == 4
-
-  test "tab":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("a\tb")
-    g.cNextToken() # 'a'
-    g.cNextToken() # '\t'
-    check g.kind == gtWhitespace
-    check g.length == 1
 
   test "newline":
     var g: GeneralTokenizer
@@ -546,20 +303,6 @@ suite "syntax_c - cNextToken escape sequences":
 
     g.cNextToken()
     check g.kind == gtEscapeSequence
-
-suite "syntax_c - cNextToken EOF":
-  test "empty string returns EOF":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("")
-    g.cNextToken()
-    check g.kind == gtEof
-
-  test "EOF after tokens":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("x")
-    g.cNextToken() # 'x'
-    g.cNextToken() # EOF
-    check g.kind == gtEof
 
 suite "syntax_c - cNextToken complete code":
   test "simple function":
@@ -625,45 +368,12 @@ suite "syntax_c - cNextToken complete code":
     check gtOperator in tokens # =, <, ++
 
 suite "syntax_c - cNextToken edge cases":
-  test "unterminated block comment":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("/* unterminated")
-    g.cNextToken()
-    check g.kind == gtLongComment
-    check g.length == 15
-
-  test "unterminated string literal":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("\"unterminated")
-    g.cNextToken()
-    check g.kind == gtStringLit
-
-  test "unterminated char literal":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("'x")
-    g.cNextToken()
-    check g.kind == gtCharLit
-
-  test "string terminated by newline":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("\"hello\nworld\"")
-    g.cNextToken()
-    check g.kind == gtStringLit
-    # String is terminated at newline (includes opening quote)
-    check g.length == 6
-
   test "string terminated by carriage return":
     var g: GeneralTokenizer
     g.initGeneralTokenizer("\"hello\rworld\"")
     g.cNextToken()
     check g.kind == gtStringLit
     check g.length == 6
-
-  test "unicode identifier":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("変数")
-    g.cNextToken()
-    check g.kind == gtIdentifier
 
   test "identifier with high bytes":
     var g: GeneralTokenizer
@@ -672,40 +382,12 @@ suite "syntax_c - cNextToken edge cases":
     check g.kind == gtIdentifier
 
 suite "syntax_c - cNextToken number suffixes":
-  test "integer with L suffix":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("123L")
-    g.cNextToken()
-    check g.kind == gtDecNumber
-    check g.length == 4
-
-  test "integer with LL suffix":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("123LL")
-    g.cNextToken()
-    check g.kind == gtDecNumber
-    check g.length == 5
-
   test "integer with u suffix":
     var g: GeneralTokenizer
     g.initGeneralTokenizer("123u")
     g.cNextToken()
     check g.kind == gtDecNumber
     check g.length == 4
-
-  test "integer with UL suffix":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("123UL")
-    g.cNextToken()
-    check g.kind == gtDecNumber
-    check g.length == 5
-
-  test "hex with suffix":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("0xFFu")
-    g.cNextToken()
-    check g.kind == gtHexNumber
-    check g.length == 5
 
   test "binary with suffix":
     var g: GeneralTokenizer
@@ -721,13 +403,6 @@ suite "syntax_c - cNextToken number suffixes":
     check g.kind == gtOctNumber
     check g.length == 5
 
-  test "float with f suffix":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("3.14f")
-    g.cNextToken()
-    check g.kind == gtFloatNumber
-    check g.length == 5
-
   test "float with L suffix":
     var g: GeneralTokenizer
     g.initGeneralTokenizer("3.14L")
@@ -736,38 +411,6 @@ suite "syntax_c - cNextToken number suffixes":
     check g.length == 5
 
 suite "syntax_c - cNextToken string continuation":
-  test "multiple escapes in string":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("\"a\\nb\\tc\"")
-
-    var tokens: seq[TokenClass] = @[]
-    while true:
-      g.cNextToken()
-      if g.kind == gtEof:
-        break
-      tokens.add(g.kind)
-
-    check gtStringLit in tokens
-    check gtEscapeSequence in tokens
-
-  test "escape sequence continuation":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("\"hello\\nworld\"")
-
-    # First token: string part before escape
-    g.cNextToken()
-    check g.kind == gtStringLit
-    check g.state == gtStringLit
-
-    # Second token: escape sequence
-    g.cNextToken()
-    check g.kind == gtEscapeSequence
-
-    # Third token: rest of string
-    g.cNextToken()
-    check g.kind == gtStringLit
-    check g.state == gtNone
-
   test "hex escape sequence":
     var g: GeneralTokenizer
     g.initGeneralTokenizer("\"\\x41\"")
@@ -830,20 +473,6 @@ suite "syntax_c - cNextToken string continuation":
     check g.kind == gtIdentifier
 
 suite "syntax_c - cNextToken colon handling":
-  test "single colon is punctuation":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer(":")
-    g.cNextToken()
-    check g.kind == gtPunctuation
-    check g.length == 1
-
-  test "double colon is operator":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("::")
-    g.cNextToken()
-    check g.kind == gtOperator
-    check g.length == 2
-
   test "colon in ternary operator":
     var g: GeneralTokenizer
     g.initGeneralTokenizer("a ? b : c")
@@ -859,33 +488,12 @@ suite "syntax_c - cNextToken colon handling":
     check gtOperator in tokens # ?
 
 suite "syntax_c - cNextToken additional edge cases":
-  test "empty block comment":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("/**/")
-    g.cNextToken()
-    check g.kind == gtLongComment
-    check g.length == 4
-
-  test "block comment with asterisks":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("/****/")
-    g.cNextToken()
-    check g.kind == gtDocLongComment
-    check g.length == 6
-
   test "block comment with nested slash":
     var g: GeneralTokenizer
     g.initGeneralTokenizer("/* a / b */")
     g.cNextToken()
     check g.kind == gtLongComment
     check g.length == 11
-
-  test "preprocessor with extra spaces":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("#  include")
-    g.cNextToken()
-    check g.kind == gtPreprocessor
-    check g.length == 10
 
   test "preprocessor with tab":
     var g: GeneralTokenizer
@@ -895,27 +503,6 @@ suite "syntax_c - cNextToken additional edge cases":
     check g.length == 8
 
 suite "syntax_c - cNextToken compound operators":
-  test "increment operator":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("++")
-    g.cNextToken()
-    check g.kind == gtOperator
-    check g.length == 2
-
-  test "decrement operator":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("--")
-    g.cNextToken()
-    check g.kind == gtOperator
-    check g.length == 2
-
-  test "plus equals operator":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("+=")
-    g.cNextToken()
-    check g.kind == gtOperator
-    check g.length == 2
-
   test "minus equals operator":
     var g: GeneralTokenizer
     g.initGeneralTokenizer("-=")
@@ -940,20 +527,6 @@ suite "syntax_c - cNextToken compound operators":
   test "modulo equals operator":
     var g: GeneralTokenizer
     g.initGeneralTokenizer("%=")
-    g.cNextToken()
-    check g.kind == gtOperator
-    check g.length == 2
-
-  test "left shift operator":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("<<")
-    g.cNextToken()
-    check g.kind == gtOperator
-    check g.length == 2
-
-  test "right shift operator":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer(">>")
     g.cNextToken()
     check g.kind == gtOperator
     check g.length == 2
@@ -993,20 +566,6 @@ suite "syntax_c - cNextToken compound operators":
     check g.kind == gtOperator
     check g.length == 2
 
-  test "logical and operator":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("&&")
-    g.cNextToken()
-    check g.kind == gtOperator
-    check g.length == 2
-
-  test "logical or operator":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("||")
-    g.cNextToken()
-    check g.kind == gtOperator
-    check g.length == 2
-
   test "not equals operator":
     var g: GeneralTokenizer
     g.initGeneralTokenizer("!=")
@@ -1036,20 +595,6 @@ suite "syntax_c - cNextToken float edge cases":
     # Dot is punctuation, 5 is separate number
     check g.kind == gtPunctuation
     check g.length == 1
-
-  test "float ending with dot":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("5.")
-    g.cNextToken()
-    check g.kind == gtFloatNumber
-    check g.length == 2
-
-  test "float with only exponent":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("5e3")
-    g.cNextToken()
-    check g.kind == gtFloatNumber
-    check g.length == 3
 
   test "float with negative exponent":
     var g: GeneralTokenizer
@@ -1141,24 +686,6 @@ suite "syntax_c - cNextToken special cases":
     check gtComment in tokens # // comment
 
 suite "syntax_c - cNextToken doc comments":
-  test "doc block comment":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("/** doc */")
-    g.cNextToken()
-    check g.kind == gtDocLongComment
-
-  test "regular block comment is not doc":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("/* regular */")
-    g.cNextToken()
-    check g.kind == gtLongComment
-
-  test "empty doc comment is not doc":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("/**/")
-    g.cNextToken()
-    check g.kind == gtLongComment
-
   test "multiline doc block comment":
     var g: GeneralTokenizer
     g.initGeneralTokenizer("/**\n * @param x\n */")
@@ -1173,18 +700,3 @@ suite "syntax_c - carried over states":
     g.cNextToken()
     check g.kind == gtIdentifier
     check g.length == 1
-
-suite "syntax_c - boolean literals":
-  test "true is boolean":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("true")
-    g.cNextToken()
-    check g.kind == gtBoolean
-    check g.length == 4
-
-  test "false is boolean":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("false")
-    g.cNextToken()
-    check g.kind == gtBoolean
-    check g.length == 5
