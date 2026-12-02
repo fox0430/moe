@@ -263,8 +263,8 @@ suite "syntaxjavascript - method names":
   test "no word is in two word tables":
     # `jsLikeGetKeyword` returns the first table that matches.
     let tables = [
-      javaScriptBooleans.toSeq, javaScriptBuiltins.toSeq,
-      javaScriptBuiltinTypes.toSeq, javaScriptSpecialVars.toSeq,
+      javaScriptBooleans.toSeq, javaScriptBuiltins.toSeq, javaScriptBuiltinTypes.toSeq,
+      javaScriptSpecialVars.toSeq,
     ]
     for i in 0 ..< tables.len:
       for j in i + 1 ..< tables.len:

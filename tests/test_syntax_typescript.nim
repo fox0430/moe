@@ -395,8 +395,7 @@ suite "syntax_typescript - method names":
   test "no keyword is in a word table matched before keywords":
     # `module` and `global` are both keywords and special variables on purpose.
     for table in [
-      typescriptBooleans.toSeq, typescriptBuiltins.toSeq,
-      typescriptBuiltinTypes.toSeq,
+      typescriptBooleans.toSeq, typescriptBuiltins.toSeq, typescriptBuiltinTypes.toSeq
     ]:
       for word in table:
         check word notin typescriptKeywords

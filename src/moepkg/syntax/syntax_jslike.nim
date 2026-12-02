@@ -69,9 +69,8 @@ const
   # `module` and `global` are keywords here; only the tokenizer tells their
   # value uses from declarations.
   jsSpecialVars* = [
-    "Atomics", "Intl", "JSON", "Math", "Reflect", "arguments", "console",
-    "document", "exports", "global", "globalThis", "module", "process", "super",
-    "this", "window",
+    "Atomics", "Intl", "JSON", "Math", "Reflect", "arguments", "console", "document",
+    "exports", "global", "globalThis", "module", "process", "super", "this", "window",
   ]
 
   # ECMAScript reserved words, strict-mode reserved words and
