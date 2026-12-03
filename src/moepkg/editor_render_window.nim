@@ -63,6 +63,7 @@ type
     lineEnd*: int ## Column just past the line's last character
     isActiveWindow*: bool
     isCursorLine*: bool
+    visualActive*: bool ## Visual mode runs in the window
     lineConflict*: ConflictMarkerKind
     useTwoColor*: bool
     blockShown*: BlockShown ## What a block selection shows over on this line
@@ -184,6 +185,7 @@ proc newLineStyleContext*(
         BufferId(0),
     isActiveWindow: ctx.isActiveWindow,
     isCursorLine: lineIndex == ctx.cursorLine,
+    visualActive: ctx.isActiveWindow and ctx.windowMode.isVisualAllMode,
     lineConflict: e.resolveLineConflict(textBuffer, lineIndex, fullLine),
     useTwoColor: e.config.highlight.gitConflictTwoColor,
     trailingSpaceStart: high(int), # disabled: `col >= trailingSpaceStart` never matches
@@ -332,7 +334,10 @@ template gitConflictApplies(lineCtx: LineStyleContext): bool =
   lineCtx.lineConflict != cmkNone
 
 template cursorLineApplies(e: Editor, lineCtx: LineStyleContext): bool =
-  lineCtx.isCursorLine and (e.showCursorLine or lineCtx.cursorLineColor.isSome)
+  ## As in Vim, 'cursorline' is not drawn where Visual mode runs, so the
+  ## selection stays clear. The buffer's own color is not 'cursorline'.
+  lineCtx.isCursorLine and
+    ((e.showCursorLine and not lineCtx.visualActive) or lineCtx.cursorLineColor.isSome)
 
 proc cursorLineStyle(lineCtx: LineStyleContext): Style =
   if lineCtx.cursorLineColor.isSome:
@@ -866,15 +871,10 @@ proc renderLineSegmentWithSelection*(
     lastX = ctx.windowRightEdge - 1
 
   # With no cell left on the row, Vim shows the match over the row's last
-  # cell, but not over a selected line break, nor on the line 'cursorline'
-  # highlights outside Visual mode. The right half of a wide character shows
-  # none of it.
+  # cell, but not over a selected line break, nor on a line the cursor line
+  # highlights. The right half of a wide character shows none of it.
   if matchesLineBreak and screenX + displayX > lastX and lastX >= screenX and
-      selectedEndX < 0 and
-      not (
-        e.cursorLineApplies(lineCtx) and
-        not (lineCtx.isActiveWindow and ctx.windowMode.isVisualAllMode)
-      ):
+      selectedEndX < 0 and not e.cursorLineApplies(lineCtx):
     var last = buffer[lastX, screenY]
     if not last.isShadow:
       last.style = searchHighlightStyle()

@@ -925,7 +925,7 @@ bool, open the enum popup, or start editing an int/float/string/color.
 | `set {option}?` | Show an option's value, as `set {option}` alone does for a value option |
 | `set number` or `set nonumber` | Show/hide line numbers (alias: `nu`, `nonu`) |
 | `set relativenumber` or `set norelativenumber` | Show/hide relative line numbers (alias: `rnu`, `nornu`) |
-| `set cursorline` or `set nocursorline` | Highlight the current line (alias: `cul`, `nocul`) |
+| `set cursorline` or `set nocursorline` | Highlight the current line, except in Visual mode (alias: `cul`, `nocul`) |
 | `set cursorcolumn` or `set nocursorcolumn` | Highlight the current column (alias: `cuc`, `nocuc`) |
 | `set statusline` or `set nostatusline` | Show/hide status line (alias: `stl`, `nostl`) |
 | `set syntax` or `set nosyntax` | Enable/disable syntax highlighting; `set syntax={language}` highlights the current buffer as that language, e.g. `set syntax=java`, and `set syntax=off` (or `none`) highlights it as nothing and `set syntax=on` turns highlighting on with its file type (alias: `syn`, `nosyn`) |
@@ -937,7 +937,7 @@ bool, open the enum popup, or start editing an int/float/string/color.
 | `set smoothscroll` or `set nosmoothscroll` | Enable/disable smooth scroll (alias: `sms`, `nosms`) |
 | `set livereload` or `set nolivereload` | Enable/disable live reload of config (alias: `lr`, `nolr`) |
 | `set icon` or `set noicon` | Show/hide icons in filer mode (alias: `icons`, `noicons`) |
-| `set highlightcurrentline` or `set nohighlightcurrentline` | Highlight the current line (alias: `hcl`, `nohcl`) |
+| `set highlightcurrentline` or `set nohighlightcurrentline` | Highlight the current line, except in Visual mode (alias: `hcl`, `nohcl`) |
 | `set highlightcurrentword` or `set nohighlightcurrentword` | Highlight other uses of the current word (alias: `hcw`, `nohcw`) |
 | `set highlightfullspace` or `set nohighlightfullspace` | Highlight full width space (alias: `hfs`, `nohfs`) |
 | `set highlightparen` or `set nohighlightparen` | Highlight matching paren (alias: `hp`, `nohp`) |
