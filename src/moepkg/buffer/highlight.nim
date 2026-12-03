@@ -159,8 +159,7 @@ proc resumePoint*(
       return some((0, TokenizerState()))
     if start - 1 < upToDate:
       let s = b.incrementalHighlight.lineStates[start - 1]
-      if s.backend == hbBuiltin and s.state notin MultiLineKinds and
-          not chunkHandoffUnsafe(b.syntaxLanguage, s):
+      if s.backend == hbBuiltin and s.state notin MultiLineKinds:
         return some((start, s))
 
 proc ensureHighlight(b: TextBuffer) =
@@ -224,44 +223,21 @@ proc continueInitialHighlight*(
   if parsedUpTo >= b.len - 1:
     return false
 
-  var startLine = parsedUpTo + 1
-
-  # The boundary state may not resume in a fresh chunk (one
-  # `chunkHandoffUnsafe` rejects, e.g. a YAML block scalar header or a shell
-  # heredoc header whose body has not started), so rewind to a safe line and
-  # re-parse the previous chunk's tail together with the new one.
-  while startLine > 0 and
-      b.incrementalHighlight.lineStates[startLine - 1].backend == hbBuiltin and
-      chunkHandoffUnsafe(
-        b.syntaxLanguage, b.incrementalHighlight.lineStates[startLine - 1]
-      )
-  :
-    dec startLine
-
-  # Double the window past the rewound prefix; a fixed window would re-parse
-  # the growing prefix every tick (quadratic total). Under a budget, cap the
-  # growth at 4x it, floored at the rewind depth + one budget.
-  let reparsedLines = parsedUpTo + 1 - startLine
+  let startLine = parsedUpTo + 1
   let endLine =
-    if budgetLines > 0:
-      let target = max(budgetLines, 2 * reparsedLines)
-      let cap = max(budgetLines * 4, reparsedLines + budgetLines)
-      min(startLine + min(target, cap) - 1, b.len - 1)
-    else:
-      min(startLine + max(ChunkSize, 2 * reparsedLines) - 1, b.len - 1)
+    min(startLine + (if budgetLines > 0: budgetLines else: ChunkSize) - 1, b.len - 1)
 
   var lastState = b.newBufferTokenizerState()
   if startLine > 0:
     lastState = b.incrementalHighlight.lineStates[startLine - 1]
 
   if b.incrementalHighlight.lineStates.len > startLine:
-    # Drop cached results from `startLine` on. Covers the rewound lines
-    # (re-parsed below) and rows beyond the frontier: an edit during the
-    # progressive load runs `updateHighlightIncremental`, which fills the
-    # caches to EOF without advancing `parsedUpTo`, and the unconditional
-    # appends below would then duplicate those rows — leaving `lineStates` longer
-    # than the buffer and `segments` unsorted, breaking the sorted-input
-    # contracts of `segmentCutIndex` and the splice's binary search.
+    # Drop cached results from `startLine` on, the rows beyond the frontier:
+    # an edit during the progressive load runs `updateHighlightIncremental`,
+    # which fills the caches to EOF without advancing `parsedUpTo`, and the
+    # unconditional appends below would then duplicate those rows — leaving
+    # `lineStates` longer than the buffer and `segments` unsorted, breaking the
+    # sorted-input contracts of `segmentCutIndex` and the splice's binary search.
     b.incrementalHighlight.lineStates.setLen(startLine)
     b.highlight.colorSegments.setLen(
       b.highlight.colorSegments.segmentCutIndex(startLine)
@@ -430,8 +406,8 @@ proc advanceUndrawnHighlight*(b: TextBuffer, budget: int): int =
   ## Advance the highlight of a buffer that has no frame of its own by about
   ## `budget` lines: a re-parse in flight or asked for (an edit, LSP
   ## diagnostics, `setReservedWords`), then the initial load. Returns the
-  ## lines charged, those each call actually consumed (lookahead growth,
-  ## rewinds and clamps make nominal chunks differ).
+  ## lines charged, those each call actually consumed (the clamp at the end of
+  ## the buffer makes nominal chunks differ).
   var
     left = budget
     consumed = 0

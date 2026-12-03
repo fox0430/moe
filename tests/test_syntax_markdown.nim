@@ -777,6 +777,12 @@ suite "syntax_markdown - fence lines":
         (gtIdentifier, "Heading"),
       ]
 
+  test "a heredoc marker cut by a `\\` continuation in an indented block":
+    let tokens =
+      collectTokens("  ```bash\n  cat <<EO\\\n  F\n  body\n  EOF\n  echo hi\n  ```")
+    check (gtLongStringLit, "  body\n") in tokens
+    check (gtKeyword, "echo") in tokens
+
   test "a closing fence indented past a continuation-line fence closes":
     check lineTokens("1. item\n\n   ```sh\n   make\n      ```\n# Heading\n") ==
       @[
@@ -1125,6 +1131,22 @@ suite "syntax_markdown - HTML comment edge cases":
     g.initGeneralTokenizer("<!--- comment --->")
     g.markdownNextToken()
     check g.kind == gtLongComment
+
+  test "the text after a closed comment is not comment":
+    let tokens = collectTokens("<!-- a --> text\n# Head")
+    check tokens[0] == (gtLongComment, "<!-- a -->")
+    check tokens.filterIt(it[0] == gtLongComment).len == 1
+    check (gtHeading, "#") in tokens
+    check collectTokens("<!--\nfoo\n-->\n# Head").filterIt(it[0] == gtLongComment).len ==
+      1
+    check collectKinds("- item <!-- c --> more\n- next")
+      .filterIt(it == gtListMarker).len == 2
+
+  test "`<!-->` and `<!--->` are whole comments":
+    for text in ["<!-->", "<!--->"]:
+      let tokens = collectTokens(text & " note\n# Head")
+      check tokens[0] == (gtLongComment, text)
+      check (gtHeading, "#") in tokens
 
 suite "syntax_markdown - frontmatter edge cases":
   test "more than 3 dashes is builtin":
@@ -1494,6 +1516,13 @@ suite "Markdown - math mode does not interfere with other elements":
       if t[0] == gtKeyword and t[1] == "**bold**":
         foundKeyword = true
     check foundKeyword
+
+  test "text right after closing math is not a line start":
+    check gtListMarker notin collectKinds("$$\nx\n$$- item")
+    check gtHeading notin collectKinds("$$\nx\n$$# not heading")
+    check gtHeading notin collectKinds("text $a \\$ b\nc$# x")
+    check gtHeading in collectKinds("$$\nx\n$$\n# heading")
+    check gtListMarker in collectKinds("a $x\ny$\n- item")
 
 suite "Markdown - indented code blocks":
   test "4-space indented code block":

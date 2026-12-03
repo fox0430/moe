@@ -227,7 +227,9 @@ proc closeCodeBlock(lexer: var GeneralTokenizer) =
   lexer.mdBlockText = nil
 
 template isLineStart(lexer: GeneralTokenizer): bool =
-  lexer.state in {gtWhitespace, low(TokenClass)}
+  ## From the position, not from the tokens before: a chunk starts at a line
+  ## start, so a resume answers the same as one full parse.
+  lexer.start == 0 or lexer.buf[lexer.start - 1] == '\n'
 
 proc endLine(lexer: GeneralTokenizer, position: int): int =
   result = position
@@ -320,10 +322,42 @@ proc mathNextToken(lexer: var GeneralTokenizer, position: var int, doubleClose: 
     :
       inc position
 
+proc htmlCommentRest(lexer: var GeneralTokenizer, position: int): int =
+  ## Past an HTML comment's body from `position` through its `-->`. Unclosed at
+  ## the end of the buffer, it stays the state so the next line resumes in it.
+  result = position
+  lexer.state = gtLongComment
+  while true:
+    case lexer.buf[result]
+    of '\0':
+      return
+    of '-':
+      inc result
+      if lexer.buf[result] == '-':
+        while lexer.buf[result] == '-':
+          inc result
+        if lexer.buf[result] == '>':
+          inc result
+          lexer.state = gtNone
+          return
+    else:
+      inc result
+
 proc markdownNextToken*(lexer: var GeneralTokenizer) =
   ## The lexing logic for Markdown.
   var position = lexer.pos
   lexer.start = lexer.pos
+
+  # Inside an HTML comment going on from a line above.
+  if lexer.state == gtLongComment and not lexer.lang.markdown.inCodeBlock:
+    if lexer.buf[position] == '\0':
+      lexer.kind = gtEof
+    else:
+      lexer.kind = gtLongComment
+      position = lexer.htmlCommentRest(position)
+    lexer.length = position - lexer.pos
+    lexer.pos = position
+    return
 
   # Inside display math mode ($$...$$)
   if lexer.lang.markdown.inDisplayMath:
@@ -422,7 +456,6 @@ proc markdownNextToken*(lexer: var GeneralTokenizer) =
     of '\n', '\r':
       lexer.kind = gtWhitespace
       while lexer.buf[position] in {'\n', '\r'}:
-        lexer.state = gtWhitespace
         inc position
     else:
       # Content line or the closing delimiter line. The closing fence mirrors
@@ -488,7 +521,6 @@ proc markdownNextToken*(lexer: var GeneralTokenizer) =
       # Emit only the leading `#` run so inline markers on the heading line
       # (`~~`, `**`, `` ` ``, ...) are still tokenized.
       lexer.kind = gtHeading
-      lexer.state = gtHeading
       while lexer.buf[position] == '#':
         inc position
     else:
@@ -535,20 +567,13 @@ proc markdownNextToken*(lexer: var GeneralTokenizer) =
         if lexer.buf[position] == '-':
           inc position
           lexer.kind = gtLongComment
-          while true:
-            case lexer.buf[position]
-            of '\0':
-              break
-            of '-':
-              inc position
-              if lexer.buf[position] == '-':
-                while lexer.buf[position] == '-':
-                  inc position
-                if lexer.buf[position] == '>':
-                  inc position
-                  break
-            else:
-              inc position
+          if lexer.buf[position] == '>':
+            # `<!-->` and `<!--->` are whole comments.
+            inc position
+          elif lexer.buf[position] == '-' and lexer.buf[position + 1] == '>':
+            inc position, 2
+          else:
+            position = lexer.htmlCommentRest(position)
         else:
           lexer.kind = gtBuiltin
       else:
@@ -651,7 +676,6 @@ proc markdownNextToken*(lexer: var GeneralTokenizer) =
           inc position
     else:
       lexer.kind = gtIdentifier
-      lexer.state = gtIdentifier
       inc position
       while lexer.buf[position] in symChars:
         inc position
@@ -771,16 +795,11 @@ proc markdownNextToken*(lexer: var GeneralTokenizer) =
       inc position
   of 'a' .. 'z', 'A' .. 'Z', '\x80' .. '\xFF':
     lexer.kind = gtIdentifier
-    lexer.state = gtIdentifier
     while lexer.buf[position] in symChars:
       inc position
   of ' ', '\t' .. '\r':
     lexer.kind = gtWhitespace
     while lexer.buf[position] in wsChars:
-      if lexer.buf[position] == '\n':
-        lexer.state = gtWhitespace
-      else:
-        lexer.state = gtNone
       inc position
     # Detect indented code block: 4+ spaces or tab at line start
     if not lexer.lang.markdown.inCodeBlock and lexer.buf[position] notin eolChars:
@@ -831,12 +850,6 @@ proc markdownNextToken*(lexer: var GeneralTokenizer) =
   else:
     lexer.kind = gtNone
     inc position
-
-  if lexer.kind notin {gtWhitespace, gtEof}:
-    # Update state for non-whitespace tokens so that isLineStart works correctly.
-    # Without this, tokens like punctuation (`"`, `)`, etc.) leave state unchanged,
-    # causing a subsequent `-` to be incorrectly treated as a line-start list marker.
-    lexer.state = lexer.kind
 
   # After the document's first token the `---` frontmatter window has closed: any
   # later `---` is a thematic break, not frontmatter. The first call always lands

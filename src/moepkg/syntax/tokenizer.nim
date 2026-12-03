@@ -319,6 +319,11 @@ type
     heredocMarker*: string
       ## End marker of a heredoc whose body is open or starts on the next line,
       ## after `-` for `<<-` (tabs may come before it) or `=`; empty when none.
+      ## While `markerText` is set, only the part of the marker read so far.
+    markerText*: string
+      ## While a `\` line continuation cuts the end marker short, its source
+      ## text so far after `-` or `=`, continuations removed; the next line
+      ## starts with the rest of it. Empty when none.
     contexts*: string
       ## Quoting the lexer is in, innermost last: `"`, `'` and `$` (for `$'`)
       ## strings, `(` and `` ` `` command substitutions, `e` for a `${`

@@ -147,9 +147,6 @@ type
     currentState*: TokenizerState
       ## Tokenizer state entering `currentStart`, captured at the frontier.
     reparseEnd*: int ## Last row fully re-parsed so far (the frontier).
-    chunkLen*: int
-      ## Chunk window; doubles while it sits inside one multi-line construct,
-      ## reset after each accepted chunk.
     staleTail*: seq[ColorSegment]
       ## Segments trimmed at `reparseStart`; spliced back if the re-parse
       ## converges early, dropped at EOF or restart. Empty while the flight
@@ -226,9 +223,8 @@ const
     ## otherwise walk every row of the buffer in a full-doc reply.
 
   ChunkSize* = 100
-    ## Incremental re-parse chunk window; doubles while it sits inside one
-    ## multi-line construct. Exported so tests can place fixtures on a
-    ## boundary without hardcoding row alignment.
+    ## Lines per chunk of a re-parse or the initial load. Exported so tests
+    ## can place fixtures on a boundary without hardcoding row alignment.
 
 let defaultStyle* =
   Style(fg: ColorValue(kind: Default), bg: ColorValue(kind: Default), modifiers: {})
@@ -981,16 +977,15 @@ proc initHighlight*(
   if language == SourceLanguage.langNone:
     return initHighlight(lines)
 
+  # Every line ends with its `\n`, the last too: a lexer reads the end of a
+  # line the same way wherever the buffer ends (see `buildBufferStrCapped`).
   var totalLen = 0
   for i in 0 .. lines.high:
-    totalLen += lines[i].len
-    if i < lines.high:
-      inc totalLen # '\n'
+    totalLen += lines[i].len + 1
   var bufferStr = newStringOfCap(totalLen)
   for i in 0 .. lines.high:
     bufferStr.add lines[i]
-    if i < lines.high:
-      bufferStr.add '\n'
+    bufferStr.add '\n'
   bufferStr.spaceNuls()
 
   var
@@ -1231,31 +1226,6 @@ const MultiLineKinds* =
   ## not start from it. `gtStringLit`/`gtKey`/`gtCharLit` cover strings that
   ## span lines; `gtCData` has no auxiliary state.
 
-proc chunkHandoffUnsafe*(language: SourceLanguage, state: TokenizerState): bool =
-  ## True when a chunked parse must not hand `state` to a fresh chunk. The
-  ## single dispatch point for all chunked drivers (the entry rewind and the
-  ## internal handoff scan in `updateHighlightIncremental`, the resume rewind in
-  ## `continueInitialHighlight`): a language whose constructs resolve against
-  ## lines above the resume point gets an arm here, not a new predicate wired
-  ## into each driver. Context a state can carry instead belongs in
-  ## `carryLineContext`.
-  case language
-  of SourceLanguage.langYaml:
-    # After a header the scalar still needs the header line; inside a scalar
-    # only a state cut at the end of a buffer can resume it (see
-    # `blockScalarActive`). A boundary a finished scalar crossed cannot.
-    state.state == gtCommand or
-      (state.state == gtLongStringLit and not state.lang.yaml.blockScalarActive)
-  of SourceLanguage.langBash, SourceLanguage.langZsh, SourceLanguage.langMarkdown:
-    # A heredoc's body starts at the line break after its `<<EOF`, which a
-    # window cut on that line never reads, so the marker is still pending. A
-    # `\` continuation leaves the same state where resuming would be right;
-    # rewinding there costs only its lines.
-    state.lang.shell.heredocMarker.len > 0 and
-      state.state notin {gtLongStringLit, gtStringLit}
-  else:
-    false
-
 proc carryLineContext(
     language: SourceLanguage,
     lineStates: var seq[TokenizerState],
@@ -1465,16 +1435,16 @@ proc initHighlightIncrementalFromStr*(
   # (gtEof at an interior NUL byte, or the defensive out-of-bounds break
   # above), this also pads the remaining line boundaries with the stop state:
   # consumers rely on one state per line in [startLine, endLine] — a short
-  # array would index out of bounds in the chunked drivers' handoff scans and
-  # desynchronize `parsedUpTo` from the cache (see `continueInitialHighlight`).
+  # array would index out of bounds in the chunked drivers and desynchronize
+  # `parsedUpTo` from the cache (see `continueInitialHighlight`).
   # The padded lines carry no segments (un-highlighted) and resume from the
   # stop state — degraded but stable, matching the break's intent.
   #
-  # At a line-boundary stop, Markdown's newline handler resets to
-  # `gtWhitespace`; normalize to it or the next chunk mis-lexes line-start
-  # tokens (`---`, `#`, `- `). Fenced-code continuation states must NOT be
-  # normalized: the sub-tokenizer consumed the newline and resumes on exactly
-  # the states below. Every pad row must be resumable, not just the last.
+  # Markdown may stop with a state that holds only within a line (`gtCodeFence`
+  # before a fence's language name); normalize it away. Fenced-code
+  # continuation states must NOT be normalized: the sub-tokenizer consumed the
+  # newline and resumes on exactly the states below. Every pad row must be
+  # resumable, not just the last.
   const MarkdownResumableStates = {
     gtDocLongComment, gtLongStringLit, gtLongComment, gtStringLit, gtCData, gtCharLit,
     gtKey,
@@ -1540,7 +1510,9 @@ proc initHighlightIncrementalFromStr*(
 proc buildBufferStrCapped*(
     lines: seq[string], startLine, endLine, maxLineLen: int
 ): tuple[str: string, tails: seq[ColorSegment]] =
-  ## Join `lines[startLine..endLine]` with newlines, truncating any line longer
+  ## Join `lines[startLine..endLine]`, each ending with its `\n` (the last
+  ## too, so a lexer reads a chunk's last line as it does in a full parse, not
+  ## at the end of input), truncating any line longer
   ## than `maxLineLen` runes so the tokenizer never sees the excess (bounds
   ## per-line work to O(cap)). Each truncated line emits a default-colored "tail"
   ## segment over the dropped remainder so it renders as plain text instead of
@@ -1562,9 +1534,7 @@ proc buildBufferStrCapped*(
   var totalLen = 0
   for i in startLine .. rangeEnd:
     let contrib = min(lines[i].len, capBytesHint)
-    totalLen += contrib
-    if i < rangeEnd:
-      inc totalLen # '\n'
+    totalLen += contrib + 1 # '\n'
   result.str = newStringOfCap(totalLen)
   for i in startLine .. rangeEnd:
     let line = lines[i]
@@ -1592,8 +1562,7 @@ proc buildBufferStrCapped*(
         result.str.add line
     else:
       result.str.add line
-    if i < rangeEnd:
-      result.str.add '\n'
+    result.str.add '\n'
   result.str.spaceNuls()
 
 proc initHighlightIncremental*(
@@ -1703,7 +1672,6 @@ proc updateHighlightIncremental*(
     currentStart: int
     currentState: TokenizerState
     reparseEnd: int
-    chunkLen: int
     staleTail: seq[ColorSegment]
       ## Resumed flight: the segments from before it, from `reparseStart` on.
     tailIdx = -1
@@ -1718,7 +1686,6 @@ proc updateHighlightIncremental*(
     currentState = pr.currentState
     reparseStart = pr.reparseStart
     reparseEnd = pr.reparseEnd
-    chunkLen = pr.chunkLen
     staleTail = move pr.staleTail
     tailAligned = pr.tailAligned
     convergeBarrier = pr.convergeBarrier
@@ -1730,12 +1697,9 @@ proc updateHighlightIncremental*(
 
     # Multi-line tokens record the depth at their completion, so restarting
     # mid-token restores a stale depth; rewind to the token's opening line.
-    # Also rewind across chunk-handoff hazards (see `chunkHandoffUnsafe`);
-    # rewinding early is safe: the re-parse restarts from a cached state.
-    while initialState.backend == hbBuiltin and reparseStart > 0 and (
-      initialState.state in MultiLineKinds or chunkHandoffUnsafe(language, initialState)
-    )
-    :
+    # Rewinding early is safe: the re-parse restarts from a cached state.
+    while initialState.backend == hbBuiltin and reparseStart > 0 and
+        initialState.state in MultiLineKinds:
       dec reparseStart
       initialState = incrHighlight.cachedTokenizerState(reparseStart, language)
 
@@ -1743,12 +1707,6 @@ proc updateHighlightIncremental*(
       # Rows between the old frontier and the new anchor were trimmed but
       # never re-parsed; restart from the old start line instead.
       reparseStart = oldReparseStart
-      initialState = incrHighlight.cachedTokenizerState(reparseStart, language)
-    elif oldReparseStart >= 0 and reparseStart - 1 >= incrHighlight.lineStates.len:
-      # The discarded flight's trim left no seed state below the new anchor;
-      # restart from the top of the available cache (fresh flights always
-      # have `lineStates.len >= reparseStart`).
-      reparseStart = incrHighlight.lineStates.len
       initialState = incrHighlight.cachedTokenizerState(reparseStart, language)
 
     when defined(moe.matter) or defined(features.moe.matter):
@@ -1766,7 +1724,6 @@ proc updateHighlightIncremental*(
     currentStart = reparseStart
     currentState = initialState
     reparseEnd = reparseStart - 1
-    chunkLen = ChunkSize
 
   # Convergence is only sound when the line count matches the cache; while a
   # re-parse is in flight the cache only grows, so equality means no rows
@@ -1794,7 +1751,7 @@ proc updateHighlightIncremental*(
   var convergedHandoff = -1
 
   while currentStart <= lastLine:
-    let chunkEnd = min(currentStart + chunkLen - 1, lastLine)
+    let chunkEnd = min(currentStart + ChunkSize - 1, lastLine)
 
     var chunkLines = newSeq[string](chunkEnd - currentStart + 1)
     for i in currentStart .. chunkEnd:
@@ -1806,33 +1763,10 @@ proc updateHighlightIncremental*(
       bufferStr, currentStart, chunkEnd, currentState, reservedWords, language, tails
     )
 
-    let attemptedLines = chunkEnd - currentStart + 1
-    parsedLines += attemptedLines
+    let handoff = chunkEnd + 1
+    parsedLines += handoff - currentStart
     if budgeted:
-      budgetRemaining -= attemptedLines
-
-    # `newLineStates[i]` is the state entering line `currentStart + i + 1`
-    # (padded on early tokenizer stops). An unsafe handoff (see
-    # `chunkHandoffUnsafe`, e.g. a YAML block scalar header or a pending heredoc
-    # marker) moves back so the rewound lines re-parse with their context; the
-    # final chunk keeps the whole window.
-    var handoff = chunkEnd + 1
-    if currentState.backend == hbBuiltin and chunkEnd < lastLine:
-      while handoff > currentStart and
-          chunkHandoffUnsafe(language, newLineStates[handoff - currentStart - 1]):
-        dec handoff
-
-      if handoff == currentStart:
-        # The whole window sits inside one construct: double it until a safe
-        # handoff (or EOF) fits. Exempt from the budget clamp (a clamped
-        # window could never reach the construct's end); refund
-        # `parsedLines` but keep `budgetRemaining` decremented so the retry
-        # still defers.
-        parsedLines -= attemptedLines
-        chunkLen *= 2
-        if budgeted and budgetRemaining <= 0:
-          break
-        continue
+      budgetRemaining -= handoff - currentStart
 
     # Keep lines currentStart .. handoff - 1; segments stay sorted.
     let segCut = newSegments.segmentCutIndex(handoff)
@@ -1862,7 +1796,6 @@ proc updateHighlightIncremental*(
       break
 
     currentState = newLineStates[handoff - currentStart - 1]
-    chunkLen = ChunkSize
 
     # If the state entering the next line matches the cache, later lines
     # re-parse identically — stop. Only sound once past `changedStartLine`
@@ -1898,7 +1831,6 @@ proc updateHighlightIncremental*(
       currentStart: currentStart,
       currentState: currentState,
       reparseEnd: reparseEnd,
-      chunkLen: chunkLen,
       staleTail: move staleTail,
       tailAligned: tailAligned,
       convergeBarrier: convergeBarrier,
