@@ -2206,7 +2206,7 @@ suite "ConfigMode - descriptor completeness":
     let tested = [
       "standard", "bufferBackend", "clipboard", "buildOnSave", "tabLine", "statusLine",
       "highlight", "autoBackup", "quickRun", "notification", "filer", "fileTree",
-      "diffViewer", "autocomplete", "autoSave", "persist", "git", "filter",
+      "diffViewer", "picker", "autocomplete", "autoSave", "persist", "git", "filter",
       "syntaxChecker", "smoothScroll", "startUpFileOpen", "startUpFileTree",
       "editorConfig", "log", "theme", "lsp", "hooks",
     ].toHashSet
@@ -2233,9 +2233,9 @@ suite "ConfigMode - descriptor completeness":
     for name in [
       "Standard", "BufferBackend", "Clipboard", "BuildOnSave", "TabLine", "StatusLine",
       "Highlight", "AutoBackup", "QuickRun", "Notification", "Filer", "FileTree",
-      "DiffViewer", "Autocomplete", "AutoSave", "Persist", "Git", "SyntaxChecker",
-      "SmoothScroll", "StartUp.FileOpen", "StartUp.FileTree", "EditorConfig", "Log",
-      "Theme", "Lsp", "Hook",
+      "DiffViewer", "Picker", "Autocomplete", "AutoSave", "Persist", "Git",
+      "SyntaxChecker", "SmoothScroll", "StartUp.FileOpen", "StartUp.FileTree",
+      "EditorConfig", "Log", "Theme", "Lsp", "Hook",
     ]:
       check name in sections
 
@@ -2338,6 +2338,7 @@ suite "ConfigMode - descriptor completeness":
     collectFieldNames(cfg.filer, "Filer", allFields)
     collectFieldNames(cfg.fileTree, "FileTree", allFields)
     collectFieldNames(cfg.diffViewer, "DiffViewer", allFields)
+    collectFieldNames(cfg.picker, "Picker", allFields)
     collectFieldNames(cfg.autocomplete, "Autocomplete", allFields)
     collectFieldNames(cfg.autoSave, "AutoSave", allFields)
     collectFieldNames(cfg.persist, "Persist", allFields)

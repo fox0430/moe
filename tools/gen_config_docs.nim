@@ -142,6 +142,7 @@ defineSections:
   ("Filer", cfg.filer, FilerConfig)
   ("FileTree", cfg.fileTree, FileTreeConfig)
   ("DiffViewer", cfg.diffViewer, DiffViewerConfig)
+  ("Picker", cfg.picker, PickerConfig)
   ("Autocomplete", cfg.autocomplete, AutocompleteConfig)
   ("AutoSave", cfg.autoSave, AutoSaveConfig)
   ("SmoothScroll", cfg.smoothScroll, SmoothScrollConfig)

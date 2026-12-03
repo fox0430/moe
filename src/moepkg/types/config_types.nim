@@ -568,6 +568,14 @@ type
         "Highlight changed words inside changed lines in the diff viewer"
     .}: bool
 
+  # Picker settings
+  PickerConfig* {.cfgSection: "Picker".} = object
+    fuzzy* {.
+      cfg,
+      cfgDocDescription:
+        "Match the picker's query fuzzily; false matches each word only unbroken"
+    .}: bool
+
   # Autocomplete settings
   AutocompleteConfig* {.cfgSection: "Autocomplete".} = object
     enable* {.cfg, cfgDocDescription: "Enable/Disable General-purpose autocompletion".}:
@@ -1008,6 +1016,7 @@ type
     filer*: FilerConfig
     fileTree*: FileTreeConfig
     diffViewer*: DiffViewerConfig
+    picker*: PickerConfig
     autocomplete*: AutocompleteConfig
     autoSave*: AutoSaveConfig
     persist*: PersistConfig

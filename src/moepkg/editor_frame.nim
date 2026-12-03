@@ -367,7 +367,9 @@ const PickerMatchBudget = initDuration(milliseconds = 4)
 
 proc tickPicker(e: Editor) =
   if e.state.isPickerOverlay:
-    e.state.picker.advancePicker(e.state.input.line.text, some(PickerMatchBudget))
+    e.state.picker.advancePicker(
+      e.state.input.line.text, e.config.picker.fuzzy, some(PickerMatchBudget)
+    )
 
 proc tick*(e: Editor) =
   ## Background processing: LSP, file watching, autosave, etc.

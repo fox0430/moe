@@ -190,3 +190,33 @@ suite "picker/matcher: order":
 
   test "Otherwise the source order":
     check order("a", ["xa", "ya"]) == @["xa", "ya"]
+
+suite "picker/matcher: without fuzzy":
+  proc literalPos(query, key: string): (Option[int], seq[int]) =
+    var
+      mt: FuzzyMatcher
+      positions: seq[int]
+    let score = mt.fuzzyMatchPos(initFuzzyPattern(query, fuzzy = false), key, positions)
+    (score, positions)
+
+  proc literalOrder(query: string, keys: openArray[string]): seq[string] =
+    for r in initFuzzyPattern(query, fuzzy = false).fuzzyFilter(keys):
+      result.add keys[r.index]
+
+  test "A word matches only unbroken":
+    check literalPos("foo", "xfxoxo")[0].isNone
+    check literalPos("foo", "a/foo.nim") == (some(0), @[2, 3, 4])
+
+  test "The first place a word appears, every word in turn":
+    check literalPos("o b", "foo bob") == (some(0), @[1, 4])
+
+  test "Case as in fuzzy matching":
+    check literalPos("foo", "FOO")[0].isSome
+    check literalPos("Foo", "foo")[0].isNone
+
+  test "Positions count characters":
+    check literalPos("b", "éb") == (some(0), @[1])
+
+  test "The matched candidates keep the source order":
+    check literalOrder("foo", ["xfoo", "foo", "fxoo", "foobar"]) ==
+      @["xfoo", "foo", "foobar"]

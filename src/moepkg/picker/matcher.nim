@@ -50,6 +50,10 @@
 ## the query matches either case, an upper case one only itself. Scores are
 ## computed ignoring case. Positions count characters, a character being a
 ## code point with the composing characters after it.
+##
+## A pattern made with `fuzzy = false` matches each word only unbroken, with
+## the same rule for case, and ranks every candidate it matches the same, so
+## they keep the source's order.
 
 import std/[algorithm, math, options, strutils, unicode]
 
@@ -83,6 +87,7 @@ type
   FuzzyPattern* = object ## A query ready to match candidates.
     text: string
     words: seq[FuzzyWord]
+    fuzzy: bool
 
   FuzzyMatcher* = object ## Scratch space reused across candidates.
     hay: seq[int32] ## The candidate's characters in lower case
@@ -125,9 +130,10 @@ proc toLowerVim(c: int32): int32 =
 proc toUpperVim(c: int32): int32 =
   utfToUpper(Rune(c)).int32
 
-proc initFuzzyPattern*(query: string): FuzzyPattern =
+proc initFuzzyPattern*(query: string, fuzzy = true): FuzzyPattern =
   ## Splits `query` into words at spaces and tabs, as Vim's skipwhite().
   result.text = query
+  result.fuzzy = fuzzy
   var i = 0
   while i < query.len:
     if query[i] in {' ', '\t'}:
@@ -148,6 +154,9 @@ proc isEmpty*(p: FuzzyPattern): bool =
   ## Whether the query has no word: empty or blanks only.
   p.words.len == 0
 
+proc isFuzzy*(p: FuzzyPattern): bool =
+  p.fuzzy
+
 proc hasMatch(w: FuzzyWord, key: string): bool =
   ## Vim's has_match(): the word's characters appear in order in the whole
   ## candidate.
@@ -163,6 +172,27 @@ proc hasMatch(w: FuzzyWord, key: string): bool =
     if not found:
       return false
   true
+
+proc literalFind(w: FuzzyWord, key: string): int =
+  ## The character where the word first appears unbroken in `key`, or -1.
+  var
+    i = 0
+    charIndex = 0
+  while i < key.len:
+    var
+      j = i
+      k = 0
+    while k < w.chars.len and j < key.len:
+      let (c, next) = key.charAt(j)
+      if c != w.chars[k] and c != w.upper[k]:
+        break
+      j = next
+      inc k
+    if k == w.chars.len:
+      return charIndex
+    i = key.charAt(i).next
+    inc charIndex
+  -1
 
 proc isWordChar(c: int32): bool =
   ## Vim's vim_iswordc() with the default 'iskeyword'.
@@ -356,6 +386,18 @@ proc matchWords(
   ## positions of the words `wanted`.
   if p.words.len == 0:
     return none(int)
+  if not p.fuzzy:
+    var count = 0
+    for w in p.words:
+      let at = w.literalFind(key)
+      if at < 0:
+        return none(int)
+      if wanted != pwNone:
+        positions.setLen count + w.chars.len
+        for k in 0 ..< w.chars.len:
+          positions[count + k] = at + k
+        count += w.chars.len
+    return some(0)
   var
     total = 0
     count = 0
@@ -393,6 +435,10 @@ proc fuzzyRank*(
   ## The rank of `key`, the `index`th candidate, or none when a word doesn't
   ## match or the query is empty.
   var first: seq[int]
+  if not p.fuzzy:
+    if mt.matchWords(p, key, first, pwNone).isNone:
+      return none(FuzzyRank)
+    return some(FuzzyRank(index: index))
   # Positions are needed only for `exact`, which requires the query in `key`.
   let literal = key.find(p.text) >= 0
   let score = mt.matchWords(p, key, first, if literal: pwFirstWord else: pwNone)

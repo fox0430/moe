@@ -61,7 +61,7 @@ proc pickerAction(key: KeyCombo, previews: bool): Option[PickerAction] =
   none(PickerAction)
 
 proc syncPicker(e: Editor) =
-  e.state.picker.advancePicker(e.state.input.line.text)
+  e.state.picker.advancePicker(e.state.input.line.text, e.config.picker.fuzzy)
 
 proc screenLayout(e: Editor): PickerLayout =
   ## The picker on the screen as it last was.
