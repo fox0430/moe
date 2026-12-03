@@ -1461,6 +1461,7 @@ Please check more [details](lsp.md)
 |:---|:---|:---|:---|
 | fuzzy | bool | true | Match the picker's query fuzzily; false matches each word only unbroken |
 | preview | bool | true | Preview the selected item's file |
+| sortOrder | string (enum: ascending, descending) | ascending | Sort the picker's list in ascending (best on top) or descending (best at the bottom) order |
 <!-- AUTO-GEN:end Picker -->
 
 

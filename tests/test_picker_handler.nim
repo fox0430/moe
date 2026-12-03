@@ -28,6 +28,7 @@ import
     frontend_input, key_bindings, theme,
   ]
 import ../src/moepkg/command_handlers/[result_processor, handler_result]
+import ../src/moepkg/picker/render
 from vim_like_test_helper import keysOf
 
 let dir = getTempDir() / "moe_test_picker_handler"
@@ -676,3 +677,59 @@ suite "picker: the screen":
     e.typeKeys(":picker buffers<Enter>beta<Enter>")
     check e.activeWindow.mode == EditorMode.Normal
     check e.shownFile == "beta.txt"
+
+suite "picker: [Picker] sortOrder":
+  teardown:
+    removeDir(dir)
+
+  proc listRows(e: Editor): seq[string] =
+    ## The rows of the list as drawn, top to bottom.
+    var frame = newBuffer(80, 24)
+    e.render(frame)
+    let layout = e.state.pickerScreenLayout(80, 24)
+    for y in layout.list.y ..< layout.list.y + layout.list.height:
+      var row = ""
+      for x in layout.list.x ..< layout.list.x + layout.list.width:
+        row.add frame[x, y].symbol
+      result.add row.strip
+
+  test "Descending, the best is on the bottom row and the rest go up from it":
+    let e = newPickerEditor()
+    e.config.picker.sortOrder = psoDescending
+    # alpha.txt ranks first for `alpha`, gamma_alpha.txt second.
+    e.typeKeys(":picker buffers<Enter>alpha")
+    let rows = e.listRows
+    check rows[^1].endsWith("/alpha.txt")
+    check rows[^2].endsWith("/gamma_alpha.txt")
+    check rows[0 ..^ 3].allIt(it.len == 0)
+
+  test "Descending, a message shows on the bottom row":
+    let e = newPickerEditor()
+    e.config.picker.sortOrder = psoDescending
+    e.config.persist.cursorPosition = false
+    e.typeKeys(":picker oldfiles<Enter>")
+    let message = e.state.picker.message
+    require message.len > 0
+    let rows = e.listRows
+    check rows[^1] == message
+    check rows[0].len == 0
+
+  test "Descending, Up and Down move up and down the screen":
+    let e = newPickerEditor()
+    e.config.picker.sortOrder = psoDescending
+    e.typeKeys(":picker buffers<Enter>alpha<Up><Up><Down><Up><Enter>")
+    check e.shownFile == "gamma_alpha.txt"
+
+  test "Descending, Ctrl-P goes up to the next best":
+    let e = newPickerEditor()
+    e.config.picker.sortOrder = psoDescending
+    e.typeKeys(":picker buffers<Enter>alpha<C-p><Enter>")
+    check e.shownFile == "gamma_alpha.txt"
+
+  test "Ascending, the best is on the top row":
+    let e = newPickerEditor()
+    check e.config.picker.sortOrder == psoAscending
+    e.typeKeys(":picker buffers<Enter>alpha")
+    let rows = e.listRows
+    check rows[0].endsWith("/alpha.txt")
+    check rows[1].endsWith("/gamma_alpha.txt")
