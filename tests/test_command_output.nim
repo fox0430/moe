@@ -244,6 +244,49 @@ suite "Background command output":
     check e.switchToBuffer("#")
     check former.tabBufferId == e.state.commandOutputBufferId
 
+  test "A later command keeps the output among the tabs of a window that left it":
+    let e = testEditor()
+    let
+      user = e.activeWindow
+      file = user.tabBufferId
+      other = e.addEmptyBuffer().id
+    e.showCommandOutput(@["first"], keepFocus = true)
+    check e.switchToBuffer($e.state.commandOutputBufferId.int)
+    check e.switchToBuffer($other.int)
+    require user.bufferIds == @[file, e.state.commandOutputBufferId, other]
+
+    e.replaceOutput(@["second"], keepFocus = true)
+
+    check user.bufferIds == @[file, e.state.commandOutputBufferId, other]
+
+  test "A command that reopens the output keeps it among the tabs":
+    let e = testEditor()
+    let
+      user = e.activeWindow
+      file = user.tabBufferId
+    e.showCommandOutput(@["first"], keepFocus = false)
+    let output = e.activeWindow
+    e.focus(user)
+    check e.switchToBuffer($e.state.commandOutputBufferId.int)
+    check e.switchToBuffer($file.int)
+    e.focus(output)
+    discard e.closeWindow()
+    require e.windowManager.windows == @[user]
+
+    e.replaceOutput(@["second"], keepFocus = true)
+
+    check user.bufferIds == @[file, e.state.commandOutputBufferId]
+    check e.windowManager.windows.len == 2
+
+  test "The reused output window lists the new output once":
+    let e = testEditor()
+    e.showCommandOutput(@["first"], keepFocus = false)
+    let output = e.activeWindow
+
+    e.replaceOutput(@["second"], keepFocus = false)
+
+    check output.bufferIds == @[e.state.commandOutputBufferId]
+
   test "A build and a QuickRun share the one output window":
     let e = testEditor()
     e.showCommandOutput(@["build output"], keepFocus = true)
