@@ -336,9 +336,8 @@ template gitConflictApplies(lineCtx: LineStyleContext): bool =
 template cursorLineApplies(e: Editor, lineCtx: LineStyleContext): bool =
   ## As in Vim, 'cursorline' is not drawn where Visual mode runs, so the
   ## selection stays clear. The buffer's own color is not 'cursorline'.
-  lineCtx.isCursorLine and (
-    (e.showCursorLine and not lineCtx.visualActive) or lineCtx.cursorLineColor.isSome
-  )
+  lineCtx.isCursorLine and
+    ((e.showCursorLine and not lineCtx.visualActive) or lineCtx.cursorLineColor.isSome)
 
 proc cursorLineStyle(lineCtx: LineStyleContext): Style =
   if lineCtx.cursorLineColor.isSome:
