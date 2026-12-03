@@ -185,8 +185,8 @@ block revision_advances_only_when_the_shown_answer_changes:
   discard git(
     root,
     [
-      "-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit",
-      "-qam", "more",
+      "-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "-qam",
+      "more",
     ],
   )
   gc.requestGitRefresh(b)
