@@ -790,9 +790,15 @@ when not defined(moe.embedded):
       e: Editor, termState: TerminalState, command: string
   ): TextBuffer =
     ## Register `termState` as a new tab and hand the active window over to it.
-    ## The PTY is tracked in `e.terminalStates` by buffer id, so the session
-    ## survives view swaps and tab switches. Returns the session's buffer.
-    let activeWin = e.activeWindow
+    ## An empty `[No Name]` the window leaves is replaced by the session, as
+    ## `:e` does. The PTY is tracked in `e.terminalStates` by buffer id, so the
+    ## session survives view swaps and tab switches. Returns the session's
+    ## buffer.
+    let
+      activeWin = e.activeWindow
+      oldTab = e.tabBuffer(activeWin)
+      reuse = e.isReusableEmptyTab(activeWin, oldTab)
+      alternate = activeWin.alternateBufferId
     # A session with no command still needs a name, so it takes the shell it
     # runs. The spawn command itself stays empty (an interactive shell).
     let base =
@@ -832,7 +838,9 @@ when not defined(moe.embedded):
     e.terminalStates[result.id] = termState
 
     # Shared tab transition drops viewer bookkeeping and derives Terminal mode.
-    discard e.moveWindowToTab(activeWin, result)
+    if e.moveWindowToTab(activeWin, result) == tabMoved and reuse:
+      # An empty `[No Name]` left behind goes away, as `:e` does.
+      discard e.replaceEmptyTab(oldTab, result, false, alternate)
 
 proc enterTerminalInActiveWindow*(e: Editor, command: string) =
   when defined(moe.embedded):

@@ -276,9 +276,7 @@ when not defined(moe.embedded):
           if e.buffers.len > 0:
             e.buffers[min(max(bidx, 0), e.buffers.len - 1)]
           else:
-            let blank = newTextBuffer("")
-            e.addBuffer(blank)
-            blank
+            e.addEmptyBuffer()
         w.bufferIds.add(target.id)
         e.moveTabUnder(w, target)
     # Re-anchor to the active window and refresh its cursor.
@@ -744,7 +742,7 @@ proc moveAlternates*(editor: Editor, stale: BufferId, buf: TextBuffer) =
     if window.alternateBufferId == stale and window.tabBufferId != buf.id:
       window.alternateBufferId = buf.id
 
-proc isReusableEmptyTab(e: Editor, win: EditorWindow, buf: TextBuffer): bool =
+proc isReusableEmptyTab*(e: Editor, win: EditorWindow, buf: TextBuffer): bool =
   ## Vim's `curbuf_reusable`: an unnamed, unchanged, empty buffer that no other
   ## window holds or lists. Listings and command output are not files to
   ## replace, as Vim keeps a 'buftype' buffer.
@@ -758,6 +756,38 @@ proc isReusableEmptyTab(e: Editor, win: EditorWindow, buf: TextBuffer): bool =
     if other != win and (e.holds(other, buf) or buf.id in other.bufferIds):
       return false
   true
+
+proc replaceEmptyTab*(
+    e: Editor, oldTab, buffer: TextBuffer, listed: bool, alternate: BufferId
+): BufferId =
+  ## After the active window moved from `oldTab` to `buffer`, delete `oldTab`
+  ## and let `buffer` take its place, as Vim reuses the buffer. The caller must
+  ## have checked `isReusableEmptyTab` before the move. `listed` tells whether
+  ## `buffer` was in the window's list and `alternate` is the window's
+  ## alternate, both from before the move. Returns the deleted id, else
+  ## `BufferId(0)`.
+  let win = e.activeWindow
+  if buffer == oldTab or win.tabBufferId != buffer.id or
+      not e.isReusableEmptyTab(win, oldTab):
+    return BufferId(0)
+  let slot = win.bufferIds.find(oldTab.id)
+  if not listed and slot >= 0:
+    discard e.moveBuffer(buffer.id, slot)
+  if e.deleteBufferById(oldTab.id).isErr:
+    return BufferId(0)
+  # Where Vim reuses the buffer number, moe keeps the new buffer's own id and
+  # moves what pointed at the empty buffer to it.
+  for jump in e.state.jumpList.list.mitems:
+    if jump.bufferId == oldTab.id:
+      jump.bufferId = buffer.id
+  e.moveAlternates(oldTab.id, buffer)
+  # The empty buffer was never a file to go back to.
+  win.alternateBufferId =
+    if alternate != buffer.id and e.bufferById(alternate).isSome:
+      alternate
+    else:
+      BufferId(0)
+  oldTab.id
 
 proc openFileInActiveWindow*(
     e: Editor, path: string, replaced: var BufferId
@@ -777,26 +807,8 @@ proc openFileInActiveWindow*(
   let buffer = ?e.loadOrCreateBuffer(path)
   let listed = buffer.id in win.bufferIds
   e.switchToBufferByIndex(e.bufferIndexById(buffer.id))
-  if reuse and buffer != oldTab and win.tabBufferId == buffer.id and
-      e.isReusableEmptyTab(win, oldTab):
-    let slot = win.bufferIds.find(oldTab.id)
-    if not listed and slot >= 0:
-      discard e.moveBuffer(buffer.id, slot)
-    if e.deleteBufferById(oldTab.id).isErr:
-      return ok(buffer)
-    replaced = oldTab.id
-    # Where Vim reuses the buffer number, moe keeps the file's own id and moves
-    # what pointed at the empty buffer to it.
-    for jump in e.state.jumpList.list.mitems:
-      if jump.bufferId == oldTab.id:
-        jump.bufferId = buffer.id
-    e.moveAlternates(oldTab.id, buffer)
-    # The empty buffer was never a file to go back to.
-    win.alternateBufferId =
-      if alternate != buffer.id and e.bufferById(alternate).isSome:
-        alternate
-      else:
-        BufferId(0)
+  if reuse:
+    replaced = e.replaceEmptyTab(oldTab, buffer, listed, alternate)
   ok(buffer)
 
 proc openFileInActiveWindow*(e: Editor, path: string): Result[TextBuffer, string] =
