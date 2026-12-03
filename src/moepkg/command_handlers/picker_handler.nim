@@ -25,7 +25,7 @@
 import std/[monotimes, options]
 
 import ../[editor, types, key_bindings, prompt_line]
-import ../picker/[session, render, layout]
+import ../picker/[session, render, layout, preview]
 import result_processor, handler_result
 
 const PickerKeys = [
@@ -43,9 +43,9 @@ const PickerKeys = [
   ## The keys a picker takes before its prompt does. Up and Down, Ctrl-P and
   ## Ctrl-N go through the list as in Vim's popup menu, not the history
   ## (Ctrl-Up and Ctrl-Down do that), and PageUp and PageDown page it.
-  ## Shift-Down and Shift-Up scroll the preview, so only a picker with nothing
-  ## to preview leaves them to the prompt's unfiltered history; a literal
-  ## character is Ctrl-Q's.
+  ## Shift-Down and Shift-Up scroll the preview, so only a picker showing none
+  ## (nothing to preview, or `[Picker] preview` off) leaves them to the
+  ## prompt's unfiltered history; a literal character is Ctrl-Q's.
 
 proc pickerAction(key: KeyCombo, previews: bool): Option[PickerAction] =
   for (k, action) in PickerKeys:
@@ -147,7 +147,7 @@ proc handlePickerKeyCombo*(e: Editor, keyCombo: KeyCombo): ReplayOutcome =
     # What a Ctrl-R or a Ctrl-V waits for, whatever key it is.
     e.editPickerLine(keyCombo)
     return roContinue
-  let action = pickerAction(keyCombo, e.state.picker.previews)
+  let action = pickerAction(keyCombo, e.state.showsPickerPreview)
   if action.isSome:
     return e.runPickerAction(action.get)
   case key

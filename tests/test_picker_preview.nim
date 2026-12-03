@@ -646,6 +646,51 @@ suite "picker preview: in the picker":
     check not e.state.picker.previews
     check e.state.pickerScreenLayout(120, 40).preview.height == 0
 
+suite "picker preview: [Picker] preview":
+  test "Off, the list takes the room and nothing is read":
+    let e = newPreviewEditor()
+    e.config.picker.preview = false
+    let a = dir / "a.txt"
+    writeFile(a, "a\n")
+    e.openFilePicker([a])
+    check e.state.pickerScreenLayout(120, 40).preview.height == 0
+    e.settlePreview()
+    check e.state.picker.preview.reads.len == 0
+    check e.pickerPreviewView.buffer == nil
+
+  test "Off, Shift-Up recalls the history":
+    let e = newPreviewEditor()
+    e.config.picker.preview = false
+    e.state.input.pickerHistory = @["older"]
+    e.openFilePicker([dir / "a.txt"])
+    check e.handleKeyCombo(ShiftUp)
+    check e.state.input.line.text == "older"
+
+  test "Turned on in an open picker, the preview shows":
+    let e = newPreviewEditor()
+    e.config.picker.preview = false
+    let a = dir / "a.txt"
+    writeFile(a, "a\n")
+    e.openFilePicker([a])
+    e.config.picker.preview = true
+    check e.state.pickerScreenLayout(120, 40).preview.height > 0
+    e.settlePreview()
+    check e.pickerPreviewView.buffer.getLine(0) == "a"
+
+  test "Turned off and on, a file changed meanwhile is read again":
+    let e = newPreviewEditor()
+    let a = dir / "a.txt"
+    writeFile(a, "first\n")
+    e.openFilePicker([a])
+    e.settlePreview()
+    check e.pickerPreviewView.buffer.getLine(0) == "first"
+    e.config.picker.preview = false
+    e.settlePreview()
+    writeFile(a, "second, longer\n")
+    e.config.picker.preview = true
+    e.settlePreview()
+    check e.pickerPreviewView.buffer.getLine(0) == "second, longer"
+
 suite "picker preview: layout":
   test "Beside the list on a wide screen":
     let l = pickerLayout(120, 40, 2, preview = true)

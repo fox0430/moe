@@ -577,6 +577,7 @@ type
       cfgDocDescription:
         "Match the picker's query fuzzily; false matches each word only unbroken"
     .}: bool
+    preview* {.cfg, cfgDocDescription: "Preview the selected item's file".}: bool
 
   # Autocomplete settings
   AutocompleteConfig* {.cfgSection: "Autocomplete".} = object

@@ -995,10 +995,11 @@ const PickerIntro* =
   "fuzzy matching ranks it: `buffers` the buffers, `oldfiles` the files edited\n" &
   "before. Beside the list, or under it on a narrow screen, the selected item's\n" &
   "file shows: its buffer as it is, or the start of the file once the selection\n" &
-  "rests on it. With `[Picker] fuzzy = false` each word of the query matches only\n" &
-  "unbroken and the list keeps the source's order. The query is edited as the\n" &
-  "command line is, but for these keys.\n"
-  ## What comes before the keys of PickerCommands.
+  "rests on it; `[Picker] preview = false` shows none, and Shift-Down and\n" &
+  "Shift-Up then recall the query history as on the command line. With\n" &
+  "`[Picker] fuzzy = false` each word of the query matches only unbroken and the\n" &
+  "list keeps the source's order. The query is edited as the command line is,\n" &
+  "but for these keys.\n" ## What comes before the keys of PickerCommands.
 
 const PickerCommands*: HelpGroup = HelpGroup(
   ## The keys of a picker that differ from the command line's.

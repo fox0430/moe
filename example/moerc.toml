@@ -361,6 +361,7 @@ wordHighlight = true                   # Highlight changed words inside changed 
 
 [Picker]
 fuzzy = true                           # Fuzzy matching; false matches each word as a substring
+preview = true                         # Preview the selected item's file
 
 [StartUp.FileOpen]
 autoSplit = true                       # Auto-split on startup when opening multiple files
