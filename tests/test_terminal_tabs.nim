@@ -41,10 +41,17 @@ import
   ../src/moepkg/command_handlers/
     [editor_ops, handler_result, result_processor, visual_handler]
 
-proc createTestEditor(): Editor =
-  let config = newEditorConfig()
-  result = newEditor(config)
+proc createFreshEditor(): Editor =
+  ## The editor as started: one empty `[No Name]` buffer.
+  result = newEditor(newEditorConfig())
   result.syncActiveWindow()
+
+proc createTestEditor(): Editor =
+  ## Give the start buffer saved text, so a new session keeps it instead of
+  ## reusing it as Vim reuses an empty `[No Name]` buffer.
+  result = createFreshEditor()
+  discard result.activeBuffer.insertText(BufferPosition(line: 0, column: 0), "start")
+  result.activeBuffer.markSaved
 
 proc windowBufferIndex(e: Editor): int =
   e.activeWindow.bufferIds.find(e.activeWindow.tabBufferId)
@@ -180,6 +187,49 @@ suite "Terminal tabs - moveWindowToTab":
     check e.activeWindow.mode == EditorMode.Normal
     check e.activeWindow.modeState.kind == mskNone
 
+suite "Terminal tabs - a new session reuses an empty [No Name] buffer":
+  test "the session replaces the start buffer":
+    let e = createFreshEditor()
+    let empty = e.activeBuffer
+    let termBuf = registerFakeTerminal(e, "bash")
+    check e.bufferById(empty.id).isNone
+    check e.buffers.len == 1
+    check e.activeWindow.bufferIds == @[termBuf.id]
+    check e.activeWindow.alternateBufferId == BufferId(0)
+    checkOnSession(e, e.activeWindow, termBuf)
+
+  test "the session takes the empty buffer's place, and the alternate stays":
+    let e = createTestEditor()
+    let text = e.activeBuffer
+    check e.enew().isOk
+    let empty = e.activeBuffer
+    check e.moveBuffer(empty.id, 0)
+    let termBuf = registerFakeTerminal(e, "bash")
+    check e.bufferById(empty.id).isNone
+    check e.activeWindow.bufferIds == @[termBuf.id, text.id]
+    check e.activeWindow.alternateBufferId == text.id
+
+  test "a buffer with text is kept":
+    let e = createTestEditor()
+    let text = e.activeBuffer
+    discard registerFakeTerminal(e, "bash")
+    check e.bufferById(text.id).isSome
+    check e.activeWindow.alternateBufferId == text.id
+
+  test "an empty buffer another window shows is kept":
+    let e = createFreshEditor()
+    let empty = e.activeBuffer
+    require e.vsplit().isOk
+    discard registerFakeTerminal(e, "bash")
+    check e.bufferById(empty.id).isSome
+
+  test "a second session keeps the first":
+    let e = createFreshEditor()
+    let first = registerFakeTerminal(e, "bash")
+    let second = registerFakeTerminal(e, "bash")
+    check e.bufferById(first.id).isSome
+    check e.activeWindow.bufferIds == @[first.id, second.id]
+
 suite "Terminal tabs - :bnext reaches every session":
   proc textAndTerminal(): tuple[e: Editor, text, term: TextBuffer] =
     ## One window on a text buffer, with a Terminal session in the list.
@@ -265,6 +315,18 @@ suite "Terminal tabs - closeTerminalBuffer":
     check e.activeWindow.buffer.displayName.isNone
     check e.activeWindow.mode == EditorMode.Normal
 
+  test "Closing a session that took the start buffer lands on a configured blank":
+    let e = createFreshEditor()
+    let termBuf = registerFakeTerminal(e, "bash")
+    check e.buffers.len == 1
+
+    e.closeTerminalBuffer(termBuf.id)
+
+    let blank = e.activeWindow.buffer
+    check e.activeWindow.bufferIds == @[blank.id]
+    check blank.displayName.isNone
+    check blank.reservedWords.len == e.config.highlight.reservedWord.len
+
   test "Closing one terminal leaves siblings intact":
     let e = createTestEditor()
     let t1 = registerFakeTerminal(e, "bash")
@@ -334,7 +396,7 @@ suite "Terminal tabs - deleteCurrentBuffer":
     check e.bufferById(termBuf.id).isNone
 
   test "a refused :bd drops the rest of the mapping":
-    let e = createTestEditor()
+    let e = createFreshEditor()
     let textBuf = e.buffers[0]
     check textBuf.insertText(BufferPosition(line: 0, column: 0), "ab").isOk
     let termBuf = registerFakeTerminal(e, "bash")
