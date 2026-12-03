@@ -2099,6 +2099,22 @@ suite "Buffer - save-as drops the syntax check":
       check buf.getLineMarker(3) == some(LineMarkerKind.GitChanged)
       check buf.diagnosticMarker(3).isNone
 
+suite "Buffer - diagnostics redraw":
+  test "The same report again leaves the decorations and highlight alone":
+    let buf = newTextBuffer("abc\n")
+    let item = BufferDiagnostic(endCol: 1, severity: bdsError, message: "x")
+    buf.setDiagnostics(dsrcLsp, @[item], owner = "nim")
+    buf.highlightNeedsUpdate = false
+    let drawn = buf.decorationVersion
+
+    check buf.setDiagnostics(dsrcLsp, @[item], owner = "nim")
+    check buf.decorationVersion == drawn
+    check not buf.highlightNeedsUpdate
+
+    buf.setDiagnostics(dsrcLsp, @[], owner = "nim")
+    check buf.decorationVersion != drawn
+    check buf.highlightNeedsUpdate
+
 suite "Buffer - reloadFile":
   test "A load forgets the server of its diagnostics":
     let path = getTempDir() / "moe_test_load_diag_state.txt"

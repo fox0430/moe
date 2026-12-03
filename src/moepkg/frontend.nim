@@ -27,7 +27,8 @@
 ## status, then call `tick` each frame before reading `frontendStatus`.
 ## Hosts with filesystem/Git watchers can select `grmEventDriven` using
 ## `setFrontendGitRefreshMode`, then call `notifyGitRepositoryChanged` on the
-## editor thread. `frontendGitStatusRevision` changes when the cached results do.
+## editor thread. `frontendGitStatusRevision` changes only when the shown
+## values do; a refresh or notification with the same answer leaves it as is.
 ##
 ## External work (`[Hook]` commands, builds, syntax checks, filters, `:!`)
 ## runs on the event loop and the pending queue, which only the terminal
