@@ -674,6 +674,30 @@ suite "syntax_shell - heredocs":
       ]
     check kinds("cat <<EOF x\\\\\n{\nEOF")[^2] == (gtLongStringLit, "{\n")
 
+  test "a marker cut by a `\\` continuation is read with the next line":
+    check kinds("cat <<E\\\nOF\nbody\nEOF\necho }")[^4 .. ^1] ==
+      @[
+        (gtLongStringLit, "body\n"),
+        (gtKeyword, "EOF"),
+        (gtKeyword, "echo"),
+        (gtKeyword, "}"),
+      ]
+    check kinds("cat <<\"EO\\\nF\"\nbody\nEOF\necho }")[^4 .. ^1] ==
+      @[
+        (gtLongStringLit, "body\n"),
+        (gtKeyword, "EOF"),
+        (gtKeyword, "echo"),
+        (gtKeyword, "}"),
+      ]
+    # An empty quoted marker ends the body at its first empty line.
+    check kinds("cat <<''\\\n\nbody\n\necho }")[^4 .. ^1] ==
+      @[
+        (gtLongStringLit, "body\n"),
+        (gtKeyword, "\n"),
+        (gtKeyword, "echo"),
+        (gtKeyword, "}"),
+      ]
+
   test "a `#` right after a redirection starts a comment":
     check kinds("echo a >#b")[^1] == (gtComment, "#b")
 

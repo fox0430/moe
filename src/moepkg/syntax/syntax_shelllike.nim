@@ -99,10 +99,110 @@ proc inArithmetic(g: GeneralTokenizer): bool =
       discard
   false
 
+proc markerStops(g: GeneralTokenizer): set[char] =
+  ## What ends a heredoc's end marker. In a backquoted substitution, a
+  ## backquote ends it and the marker.
+  wsChars + {'\0', ';', '|', '&', '<', '>', '(', ')'} +
+    (if '`' in g.lang.shell.contexts: {'`'} else: {})
+
+proc charAt(text: string, i: int): char =
+  if i < text.len:
+    text[i]
+  else:
+    '\0'
+
+proc charAt(text: cstring, i: int): char =
+  text[i]
+
+proc scanMarker[T: string | cstring](
+    text: T, start: int, stops: set[char]
+): tuple[marker: string, quoted, goesOn: bool, len: int] =
+  ## Read a heredoc's end marker from `text[start]` on as the shell does:
+  ## quotes and backslashes removed, `quoted` set by a quote. `goesOn` when a
+  ## `\` line continuation cuts it, `len` being where that `\` is from
+  ## `start`. Reads no further than the marker's line.
+  template at(i: int): char =
+    text.charAt(start + i)
+
+  template continues(i: int): bool =
+    at(i) == '\\' and (at(i + 1) == '\n' or (at(i + 1) == '\r' and at(i + 2) == '\n'))
+
+  var p = 0
+  while at(p) notin stops:
+    case at(p)
+    of '\'':
+      result.quoted = true
+      inc(p)
+      while at(p) notin {'\'', '\0', '\n', '\r'}:
+        result.marker.add at(p)
+        inc(p)
+      if at(p) == '\'':
+        inc(p)
+    of '"':
+      result.quoted = true
+      inc(p)
+      while at(p) notin {'"', '\0', '\n', '\r'}:
+        if continues(p):
+          result.goesOn = true
+          result.len = p
+          return
+        if at(p) == '\\' and at(p + 1) in {'$', '`', '"', '\\'}:
+          inc(p)
+        result.marker.add at(p)
+        inc(p)
+      if at(p) == '"':
+        inc(p)
+    of '\\':
+      if continues(p):
+        result.goesOn = true
+        result.len = p
+        return
+      inc(p)
+      if at(p) != '\0':
+        result.marker.add at(p)
+        inc(p)
+    else:
+      result.marker.add at(p)
+      inc(p)
+  result.len = p
+
+proc lineText(g: GeneralTokenizer, position: int): string =
+  ## The line from `position` on, with its line break.
+  var p = position
+  while g.buf[p] notin {'\0', '\n'}:
+    inc(p)
+  if g.buf[p] == '\n':
+    inc(p)
+  result = newString(p - position)
+  for i in position ..< p:
+    result[i - position] = g.buf[i]
+
+proc takeMarker[T: string | cstring](
+    g: var GeneralTokenizer, prefix: char, text: T, start: int
+) =
+  ## Settle the heredoc whose marker's text, joined over `\` line
+  ## continuations so far, starts at `text[start]`.
+  let m = scanMarker(text, start, g.markerStops)
+  if m.goesOn:
+    var cut = newString(m.len + 1)
+    cut[0] = prefix
+    for i in 0 ..< m.len:
+      cut[i + 1] = text.charAt(start + i)
+    g.lang.shell.markerText = cut
+    g.lang.shell.heredocMarker = prefix & m.marker
+  else:
+    g.lang.shell.markerText = ""
+    # An empty quoted marker ends the body at its first empty line; nothing
+    # after `<<` opens no heredoc.
+    g.lang.shell.heredocMarker =
+      if m.marker.len > 0 or m.quoted:
+        prefix & m.marker
+      else:
+        ""
+
 proc noteHeredoc(g: var GeneralTokenizer, position: int) =
-  ## Take the end marker of the heredoc a `<<` at `position` opens, as the
-  ## shell reads it: quotes and backslashes removed. A `<<<` here-string opens
-  ## none, nor does a `<<` in arithmetic, where it is a shift.
+  ## Take the end marker of the heredoc a `<<` at `position` opens. A `<<<`
+  ## here-string opens none, nor does a `<<` in arithmetic, where it is a shift.
   if g.inArithmetic or g.buf[position] != '<' or g.buf[position + 1] != '<' or
       g.buf[position + 2] == '<':
     return
@@ -112,40 +212,29 @@ proc noteHeredoc(g: var GeneralTokenizer, position: int) =
     inc(p)
   while g.buf[p] in {' ', '\t'}:
     inc(p)
-  # In a backquoted substitution, a backquote ends it and the marker.
-  let stops =
-    wsChars + {'\0', ';', '|', '&', '<', '>', '(', ')'} +
-    (if '`' in g.lang.shell.contexts: {'`'} else: {})
-  var
-    marker = ""
-    quoted = false
-  while g.buf[p] notin stops:
-    case g.buf[p]
-    of '\'', '"':
-      quoted = true
-      let quote = g.buf[p]
-      inc(p)
-      while g.buf[p] notin {quote, '\0', '\n', '\r'}:
-        marker.add g.buf[p]
-        inc(p)
-      if g.buf[p] == quote:
-        inc(p)
-    of '\\':
-      inc(p)
-      if g.buf[p] == '\r' and g.buf[p + 1] == '\n':
-        # A `\` line continuation joins the marker with the next line.
-        inc(p, 2)
-      elif g.buf[p] == '\n':
-        inc(p)
-      elif g.buf[p] != '\0':
-        marker.add g.buf[p]
-        inc(p)
-    else:
-      marker.add g.buf[p]
-      inc(p)
-  # An empty quoted marker ends the body at its first empty line.
-  if marker.len > 0 or quoted:
-    g.lang.shell.heredocMarker = (if tabs: "-" else: "=") & marker
+  g.takeMarker((if tabs: '-' else: '='), g.buf, p)
+
+proc lineContentStart(g: GeneralTokenizer, position: int): int =
+  ## Past a Markdown code block's indent to its fence from a line's start.
+  result = position
+  if g.lang.markdown.inCodeBlock:
+    var col = 0
+    while col < g.lang.markdown.fenceBaseCol and g.buf[result] in {' ', '\t'}:
+      col =
+        if g.buf[result] == '\t':
+          (col div 4 + 1) * 4
+        else:
+          col + 1
+      inc(result)
+
+proc takeMarkerRest(g: var GeneralTokenizer, position: int) =
+  ## At the start of a line a `\` continuation carried a heredoc's end marker
+  ## on to: read it again with this line joined.
+  let carried = g.lang.shell.markerText
+  if carried.len > 0 and (position == 0 or g.buf[position - 1] == '\n'):
+    g.takeMarker(
+      carried[0], carried[1 ..^ 1] & g.lineText(g.lineContentStart(position)), 0
+    )
 
 proc heredocLine(g: var GeneralTokenizer, position: int): int =
   ## A line of a heredoc's body from its start at `position`, with its line
@@ -158,18 +247,8 @@ proc heredocLine(g: var GeneralTokenizer, position: int): int =
   while g.buf[lineEnd] notin {'\0', '\n'}:
     inc(lineEnd)
   var
-    first = result
+    first = g.lineContentStart(result)
     last = lineEnd
-  if g.lang.markdown.inCodeBlock:
-    # A Markdown code block's lines are indented to its fence.
-    var col = 0
-    while col < g.lang.markdown.fenceBaseCol and g.buf[first] in {' ', '\t'}:
-      col =
-        if g.buf[first] == '\t':
-          (col div 4 + 1) * 4
-        else:
-          col + 1
-      inc(first)
   if g.lang.shell.heredocMarker[0] == '-':
     while g.buf[first] == '\t':
       inc(first)
@@ -392,6 +471,7 @@ proc shellLikeNextToken*(g: var GeneralTokenizer, dialect: ShellDialect) =
     symChars = {'A' .. 'Z', 'a' .. 'z', '0' .. '9', '_', '\x80' .. '\xFF'}
   var pos = g.pos
   g.start = g.pos
+  g.takeMarkerRest(pos)
   if g.state == gtLongStringLit and g.lang.shell.heredocMarker.len == 0:
     # Not a state this lexer leaves, as one carried over from another language.
     g.state = gtNone

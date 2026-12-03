@@ -297,11 +297,9 @@ proc yamlNextToken*(g: var GeneralTokenizer) =
       # the zero-length header→scalar transition as whitespace explicitly.
       g.kind = gtWhitespace
     of '\0':
-      # End of buffer right after the header line: keep gtCommand so the chunk
-      # boundary capture is truthful. A chunked driver must rewind this
-      # handoff — a fresh buffer cannot resume the scalar without the header
-      # line. At a true end of file nothing follows, so keeping it is
-      # harmless.
+      # End of input right after the header, with no line break: every line
+      # a highlighter passes ends with one, so only a lexer fed raw text gets
+      # here. Nothing follows, so the state is kept as is.
       g.kind = gtEof
     else:
       # illegal here. just don't parse a block scalar

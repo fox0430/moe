@@ -1430,6 +1430,50 @@ proc checkChunkEquivalence(
   ok
 
 suite "Incremental Highlight Chunk Boundary":
+  proc chunkedMatchesFull(
+      buf: var seq[string], lang: SourceLanguage, editRow: int, edit, what: string
+  ): bool =
+    ## Re-parse after replacing `editRow` with `edit`, chunk by chunk, and
+    ## compare with one full parse.
+    let (segs0, states0) =
+      initHighlightIncremental(buf, 0, buf.high, TokenizerState(), @[], lang)
+    var segs = segs0
+    var ih = IncrementalHighlight(lineStates: initLineStateCache(states0))
+    buf[editRow] = edit
+    let lines = buf
+    let getLine = proc(i: int): string =
+      lines[i]
+    updateHighlightIncremental(buf.len, getLine, ih, segs, editRow, @[], lang)
+    checkChunkEquivalence(
+      buf, Highlight(colorSegments: segs), fullHighlight(buf, lang), what
+    )
+
+  test "Markdown: a code block's string at a chunk end closes with its line":
+    # Line 99 ends chunk 1 without its line break; the block's lexer must
+    # still close the string there, as a full parse does at the `\n`.
+    for (fence, line99, line100) in [
+      ("```c", "s = \"a\\n", "return 1;"), ("```python", "s = 'a\\t", "return 1")
+    ]:
+      var buf = @["# Title", "", fence]
+      while buf.len < 99:
+        buf.add("x = 1")
+      buf.add(line99)
+      buf.add(line100)
+      for i in 0 .. 20:
+        buf.add("y = 2")
+      buf.add("```")
+      check chunkedMatchesFull(buf, SourceLanguage.langMarkdown, 1, "text", fence)
+
+  test "Markdown: frontmatter over the chunk boundary stays frontmatter":
+    var buf = @["---"]
+    for i in 1 .. 120:
+      buf.add(&"key{i}: value {i}")
+    buf.add("---")
+    buf.add("# Title")
+    check chunkedMatchesFull(
+      buf, SourceLanguage.langMarkdown, 2, "key2: changed", "frontmatter"
+    )
+
   test "XML: opening a >100-line CDATA section hands state across the chunk boundary":
     # Line 2 initially holds plain markup; the edit replaces it with
     # `<![CDATA[`, so the reparse runs from the top, ends chunk 1 (lines
@@ -1684,3 +1728,106 @@ suite "Monotonic-advance guard":
         # `2 * len` headroom for the few zero-consume steps; a true infinite
         # loop blows any finite bound.
         check tokenizesMonotonically(lang, src, 2 * src.len + 64)
+
+# Line locality
+#
+# The incremental highlighter resumes from the state entering a line and
+# re-parses only from an edit on, and a chunk ends after any line, so what a
+# line holds must follow from the lines up to it: a lexer must not read past a
+# line's break (a lookahead). Checked by cutting each buffer after each line:
+# the lines up to the cut color as in one full parse, and resuming from the
+# state the cut leaves colors the rest as it too.
+
+const LocalitySnippets = [
+  "\\", "\\\n", "\"", "'", "`", "<<EOF", "<<E\\\nOF", "\n", "{", "}", "[[", "]]", "--",
+  "#", "/*", "*/", "|", ": ", "  ", "EOF\n", "```\n", "---\n", "<!--", "-->", "\"\"\"",
+  "${", "$(", ")",
+]
+
+const MarkdownLocalitySnippets =
+  @LocalitySnippets &
+  @["$$", "$", "\\$", "$$\n", "- "]
+    ## Markdown's math tokens return early; text after a closing `$` must not
+    ## read as a line start.
+
+proc localityCorpora(): seq[(SourceLanguage, seq[seq[string]])] =
+  @[
+    (SourceLanguage.langYaml, yamlCorpus()),
+    (SourceLanguage.langRust, rustCorpus()),
+    (SourceLanguage.langNim, nimCorpus()),
+    (SourceLanguage.langJavaScript, javascriptCorpus()),
+    (SourceLanguage.langTypeScript, typescriptCorpus()),
+    (SourceLanguage.langJsx, jsxCorpus()),
+    (SourceLanguage.langTsx, tsxCorpus()),
+    (SourceLanguage.langMarkdown, markdownCorpus()),
+    (SourceLanguage.langPython, pythonCorpus()),
+    (SourceLanguage.langLatex, latexCorpus()),
+    (SourceLanguage.langLisp, lispCorpus()),
+    (SourceLanguage.langC, cCorpus()),
+    (SourceLanguage.langCpp, cppCorpus()),
+    (SourceLanguage.langHtml, htmlCorpus()),
+    (SourceLanguage.langXml, xmlCorpus()),
+    # Astro is left out for now: its frontmatter's JS tokens run past the
+    # closing `---`, which a resume at a line start does not.
+    (SourceLanguage.langBash, shellCorpus()),
+    (SourceLanguage.langZsh, zshCorpus()),
+    (SourceLanguage.langFish, fishCorpus()),
+    (SourceLanguage.langTcl, tclCorpus()),
+    (SourceLanguage.langLua, luaCorpus()),
+    (SourceLanguage.langGo, goCorpus()),
+    (SourceLanguage.langVim, vimCorpus()),
+  ]
+
+proc localityMutants(
+    rng: var Rand, buf: seq[string], count: int, snippets: openArray[string]
+): seq[seq[string]] =
+  ## `buf` and `count` copies with a few snippets inserted or bytes deleted.
+  result.add buf
+  for _ in 0 ..< count:
+    var src = buf.join("\n")
+    for _ in 0 .. rng.rand(2):
+      let at = rng.rand(src.len)
+      if rng.rand(3) == 0 and src.len > 0:
+        src.delete(min(at, src.high) .. min(at, src.high))
+      else:
+        src.insert(snippets[rng.rand(snippets.high)], at)
+    result.add src.split('\n')
+
+proc localityViolation(lang: SourceLanguage, buf: seq[string]): string =
+  ## The first cut that colors differently from one full parse; "" when none.
+  let (fullSegs, _) =
+    initHighlightIncremental(buf, 0, buf.high, TokenizerState(), @[], lang)
+  let full = Highlight(colorSegments: fullSegs)
+  for n in 0 ..< buf.high:
+    let (headSegs, headStates) =
+      initHighlightIncremental(buf[0 .. n], 0, n, TokenizerState(), @[], lang)
+    let (restSegs, _) =
+      initHighlightIncremental(buf, n + 1, buf.high, headStates[n], @[], lang)
+    let (ok, r, c) =
+      firstDivergence(buf, Highlight(colorSegments: headSegs & restSegs), full)
+    if not ok:
+      return &"row {r} col {c} when cut after row {n}"
+
+suite "Line locality":
+  test "a buffer cut after any line colors as one full parse":
+    var rng = initRand(0x10CA1)
+    for (lang, corpus) in localityCorpora():
+      for buf in corpus:
+        let snippets =
+          if lang == SourceLanguage.langMarkdown:
+            MarkdownLocalitySnippets
+          else:
+            @LocalitySnippets
+        for mutant in localityMutants(rng, buf, 20, snippets):
+          let v = localityViolation(lang, mutant)
+          if v.len > 0:
+            echo &"{lang}: {v}\n" & mutant.join("\n")
+          check v.len == 0
+
+  test "Markdown: text after closing math is not a line start":
+    for buf in [
+      @["$$", "x", "$$- item", "end"],
+      @["$$", "x", "$$# not heading", "end"],
+      @["text $a \\$ b", "c$# x", "end"],
+    ]:
+      check localityViolation(SourceLanguage.langMarkdown, buf) == ""

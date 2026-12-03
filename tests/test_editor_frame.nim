@@ -895,55 +895,6 @@ suite "updateForFrame - split buffer re-parse budget":
     check buf.incrementalHighlight.parsedUpTo == buf.len - 1
     check buf.incrementalHighlight.lineStates.len == buf.len
 
-  test "an inactive YAML buffer stuck in a handoff hazard does not drain the shared budget":
-    # Regression: a chunk fully inside a handoff hazard doubles `chunkLen`
-    # and defers; the rejected attempt used to bump `parsedLines` by the
-    # full window, so one stuck buffer drained the shared budget and
-    # starved buffers served later.
-    let config = newEditorConfig()
-    let e = newEditor(config)
-
-    # Buffer 1: YAML whose re-parse windows (100, 200, 400...) each end on a
-    # block scalar header, with the scalars before it reaching back to the
-    # first line: no handoff is safe until the windows pass the last header.
-    var stuck = newTextBuffer()
-    let stuckPath = getTempDir() / "moe_test_frame_stuck.yaml"
-    defer:
-      removeFile(stuckPath)
-    # The rows the windows end on once the edit below inserts a line.
-    var windowEnds: seq[int]
-    for doublings in 0 .. 5:
-      windowEnds.add((ChunkSize shl doublings) - 1)
-    var stuckContent = "  long: |\n"
-    for row in 2 .. windowEnds[^1] * 2:
-      stuckContent.add(if row in windowEnds: "  next: |\n" else: "\n")
-    stuckContent.add("after: tail\n")
-    writeFile(stuckPath, stuckContent)
-    discard stuck.loadFile(stuckPath)
-    while stuck.continueInitialHighlight():
-      discard
-    e.addBuffer(stuck)
-
-    # Buffer 2: a loading buffer served after `stuck`. Its initial load is
-    # the canary — before the fix, the stuck buffer drained the budget and
-    # this load never advanced.
-    let canary = e.addLoadingRust("moe_test_frame_canary.rs", 1500)
-
-    # Edit at the top of the stuck buffer to trigger a flight inside the
-    # handoff hazard.
-    discard stuck.beginTransaction()
-    discard stuck.insert(1, "")
-    discard stuck.commitTransaction()
-
-    let frameBuffer = newBuffer(80, 24)
-    discard e.updateForFrame(frameBuffer)
-
-    # The canary must have made progress in the same frame — its load covers
-    # the rest of it in one chunk.
-    check canary.incrementalHighlight.parsedUpTo == canary.len - 1
-    # And the stuck buffer's flight defers (still pending, no chunk accepted).
-    check stuck.incrementalHighlight.pendingReparse != nil
-
   test "flag-only edit on an inactive buffer is processed by the frame loop":
     # Regression: the inactive-buffer branch used to gate on
     # `pendingReparse != nil`, so a flag-only edit (LSP publishDiagnostics,

@@ -999,19 +999,14 @@ suite "Highlight - budgeted incremental update":
     check ih.pendingReparse == nil
     checkMatchesFullParse(buffer, segs, SourceLanguage.langYaml)
 
-  test "an emptied state cache mid-flight restarts from the cache top":
+  test "an edit past a budgeted flight's frontier restarts from its start":
     # Regression (review finding): a line-count change at the top trims the
-    # state cache; if the first chunk then sits inside a YAML handoff
-    # hazard, the budget break leaves the flight live with an empty cache.
-    # A second edit must restart from the top of the available cache (the
-    # seed for the new anchor is gone), not from the new anchor's margin.
-    # The chunk ends on a header, and the scalar before it reaches back to the
-    # chunk's first line: no handoff in the window is safe.
+    # state cache, and the budget break leaves the flight live with the cache
+    # ending far above the next edit. A second edit there must restart from
+    # the discarded flight's start (the seed for the new anchor is gone), not
+    # from the new anchor's margin.
     var buffer = @["  long: |"]
-    for i in 1 .. ChunkSize - 3:
-      buffer.add("")
-    buffer.add("  next: |")
-    for i in ChunkSize - 1 ..< 1500:
+    for i in 1 ..< 1500:
       buffer.add("key" & $i & ": value")
     buffer.add("after: tail")
     var (ih, segs) = parseFullIncremental(buffer, SourceLanguage.langYaml)
@@ -1019,16 +1014,15 @@ suite "Highlight - budgeted incremental update":
 
     let getLine = proc(i: int): string =
       buffer[i]
-    # First call: the window doubles until the budget (50) is exhausted before
-    # any chunk is accepted; the cache stays empty.
+    # First call: one chunk, then the budget (50) is exhausted.
     check updateHighlightIncremental(
       buffer.len, getLine, ih, segs, 1, @[], SourceLanguage.langYaml, 0, 50, 1
     )
     check ih.pendingReparse != nil
-    check ih.lineStates.len == 0
+    check ih.lineStates.len == ChunkSize
 
-    # A second edit below the cache while the flight is live: the restart
-    # must rewind to the top of the available cache.
+    # A second edit below the frontier while the flight is live: the restart
+    # goes back to the discarded flight's start.
     buffer.insert("let second = 1;", 500)
     check updateHighlightIncremental(
       buffer.len, getLine, ih, segs, 500, @[], SourceLanguage.langYaml, 0, 1000, 2
@@ -1044,15 +1038,11 @@ suite "Highlight - budgeted incremental update":
     check ih.pendingReparse == nil
     checkMatchesFullParse(buffer, segs, SourceLanguage.langYaml)
 
-  test "an emptied-cache flight does not fall back to a full rebuild":
+  test "an edit past a budgeted flight's frontier does not fall back to a full rebuild":
     # Regression (review finding): `updateHighlight`'s cache-validity gate
-    # used to treat a live flight with an emptied state cache as "no cache"
+    # used to treat a live flight with a trimmed state cache as "no cache"
     # and rebuild the whole file in one unbudgeted call.
-    # After the insert the first chunk ends on a header (see the fixture of
-    # the test above), so the first call accepts nothing.
     var content = "  long: |\n"
-    content.add("\n".repeat(ChunkSize - 3))
-    content.add("  next: |\n")
     for i in 0 ..< 1500:
       content.add("key" & $i & ": value\n")
     content.add("after: tail\n")
@@ -1067,7 +1057,7 @@ suite "Highlight - budgeted incremental update":
     discard buf.commitTransaction()
     check buf.updateHighlight(50)
     check buf.incrementalHighlight.pendingReparse != nil
-    check buf.incrementalHighlight.lineStates.len == 0
+    check buf.incrementalHighlight.lineStates.len == ChunkSize
 
     # A second edit must restart the budgeted flight, not rebuild the whole
     # file in one call (which would leave no flight to resume).
@@ -1084,42 +1074,6 @@ suite "Highlight - budgeted incremental update":
     for i in 0 ..< buf.len:
       lines[i] = buf.getLine(i)
     checkMatchesFullParse(lines, buf.highlight.colorSegments, SourceLanguage.langYaml)
-
-  test "geometric growth in a handoff hazard does not over-charge parsedLines":
-    # Regression: a rejected handoff-hazard attempt used to bump
-    # `parsedLines` by the full window, draining the caller's shared budget
-    # on every doubling. Refund the rejection.
-    var buffer = @["  long: |"]
-    for i in 1 .. ChunkSize - 3:
-      buffer.add("")
-    buffer.add("  next: |")
-    for i in ChunkSize - 1 ..< 1500:
-      buffer.add("key" & $i & ": value")
-    buffer.add("after: tail")
-    var (ih, segs) = parseFullIncremental(buffer, SourceLanguage.langYaml)
-    buffer.insert("", 1)
-
-    let getLine = proc(i: int): string =
-      buffer[i]
-    var parsedLines: int
-    check updateHighlightIncremental(
-      buffer.len,
-      getLine,
-      ih,
-      segs,
-      1,
-      @[],
-      SourceLanguage.langYaml,
-      0,
-      50,
-      1,
-      parsedLines,
-    )
-    check ih.pendingReparse != nil
-    # The doubling attempts were rejected, so nothing was accepted; the
-    # shared-budget charge must reflect that (was previously ≥ 50 — the
-    # doubled window's full length).
-    check parsedLines == 0
 
   test "an empty chunk cut right after a YAML block-scalar header keeps the end checks":
     # Regression: a chunk ending at the blank line right after a block-scalar
@@ -2486,44 +2440,6 @@ suite "Highlight - YAML internal chunk boundary handoff":
       maxParsed = max(maxParsed, parsed)
     check maxParsed <= Budget
     check buf.incrementalHighlight.parsedUpTo == buf.len - 1
-
-    var lines = newSeq[string](buf.len)
-    for i in 0 ..< buf.len:
-      lines[i] = buf.getLine(i)
-    checkMatchesFullParse(lines, buf.highlight.colorSegments, SourceLanguage.langYaml)
-
-  test "budgeted progressive load completes across a deep rewind":
-    # Regression: a rewind deeper than 4x the budget used to cap the window
-    # at the old frontier, stalling the load forever. The cap is floored at
-    # the rewind depth + one budget.
-    #
-    # Each load window ends on a block scalar header and the scalars before it
-    # reach back to the first line, so every tick rewinds to the top. The third
-    # rewind (4000 lines) is the one as deep as 4x the budget.
-    const
-      Budget = 1000
-      WindowEnds = [Budget - 1, 2 * Budget - 1, 4 * Budget - 1]
-    var buf = newTextBuffer()
-    let path = getTempDir() / "moe_test_yaml_progressive_deep_rewind.yaml"
-    defer:
-      removeFile(path)
-    var content = "  scalar: |\n"
-    for row in 1 .. 5 * Budget:
-      content.add(if row in WindowEnds: "  next: |\n" else: "\n")
-    content.add("after: tail\n")
-    writeFile(path, content)
-    discard buf.loadFile(path)
-
-    var consumed = 0
-    var maxConsumed = 0
-    var ticks = 0
-    # The tick bound keeps a pre-fix stall a bounded failure, not a hang.
-    while buf.continueInitialHighlight(Budget, consumed) and ticks < 100:
-      inc ticks
-      maxConsumed = max(maxConsumed, consumed)
-    check buf.incrementalHighlight.parsedUpTo == buf.len - 1
-    check ticks < 100
-    check maxConsumed > 4 * Budget
 
     var lines = newSeq[string](buf.len)
     for i in 0 ..< buf.len:
@@ -3933,7 +3849,7 @@ suite "Highlight - line-length cap (synmaxcol)":
     let lines = @["short", "a".repeat(50)]
     let (str, tails) = buildBufferStrCapped(lines, 0, 1, 10)
     # First line untouched; second truncated to 10 runes.
-    check str == "short\n" & "a".repeat(10)
+    check str == "short\n" & "a".repeat(10) & "\n"
     check tails.len == 1
     check tails[0].firstRow == 1
     check tails[0].lastRow == 1
@@ -3944,20 +3860,20 @@ suite "Highlight - line-length cap (synmaxcol)":
     let lines = @["x".repeat(5000), "y"]
     let (str, tails) = buildBufferStrCapped(lines, 0, 1, 0)
     check tails.len == 0
-    check str == lines.join("\n") # full lines joined, nothing dropped
+    check str == lines.join("\n") & "\n" # full lines, nothing dropped
 
   test "cap counts runes, not bytes":
     # 5 multibyte runes = 15 bytes, under a 10-rune cap → not truncated.
     let lines = @["あ".repeat(5)]
     let (str, tails) = buildBufferStrCapped(lines, 0, 0, 10)
     check tails.len == 0
-    check str == lines[0]
+    check str == lines[0] & "\n"
     # 20 runes (60 bytes) over the 10-rune cap → truncated to exactly 10 runes.
     let lines2 = @["あ".repeat(20)]
     let (str2, tails2) = buildBufferStrCapped(lines2, 0, 0, 10)
     check tails2.len == 1
     check tails2[0].firstColumn == 10
-    check str2.runeLen == 10
+    check str2.runeLen == 11
 
   test "line with exactly cap runes (multibyte, byteLen > cap) is not truncated":
     # 10 multibyte runes = 30 bytes: byteLen (30) > cap (10) so the rune scan
@@ -3966,7 +3882,7 @@ suite "Highlight - line-length cap (synmaxcol)":
     let lines = @["あ".repeat(10)]
     let (str, tails) = buildBufferStrCapped(lines, 0, 0, 10)
     check tails.len == 0
-    check str == lines[0]
+    check str == lines[0] & "\n"
 
   test "absurdly large cap does not overflow the capacity hint":
     # maxLineLen * 4 would overflow int for a near-high(int) cap; the saturating
@@ -3974,7 +3890,7 @@ suite "Highlight - line-length cap (synmaxcol)":
     let lines = @["x".repeat(5000)]
     let (str, tails) = buildBufferStrCapped(lines, 0, 0, high(int))
     check tails.len == 0
-    check str == lines[0]
+    check str == lines[0] & "\n"
 
   test "capped line: prefix highlighted, remainder rendered as default":
     let lines = @["# " & "a".repeat(50)] # Nim line comment, 52 chars
@@ -5781,9 +5697,9 @@ suite "Highlight - a NUL in a line":
 
   test "incremental highlighting reads past it too":
     let (str, _) = buildBufferStrCapped(@["a\0b", "c\0"], 0, 1, 0)
-    check str == "a b\nc "
+    check str == "a b\nc \n"
     let (capped, _) = buildBufferStrCapped(@["a\0bcdef"], 0, 0, 3)
-    check capped == "a b"
+    check capped == "a b\n"
 
 suite "Highlight - a missing highlight takes the parse cache with it":
   proc loadRust(buf: TextBuffer, name: string, n: int): string =
