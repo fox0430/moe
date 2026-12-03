@@ -66,16 +66,16 @@ proc merge(ranks: var seq[FuzzyRank], batch: var seq[FuzzyRank]) =
   ranks = move merged
   batch.setLen 0
 
-proc restartMatches(s: PickerSession, query: string) =
+proc restartMatches(s: PickerSession, query: string, fuzzy: bool) =
   ## Match `query` from the start, or only over what the last query matched
   ## when this one adds to it: a longer or an added word matches fewer items.
   template m(): untyped =
     s.matches
 
-  let pattern = initFuzzyPattern(query)
+  let pattern = initFuzzyPattern(query, fuzzy)
   let narrows =
     m.valid and not m.everyItem and s.matchedAll and m.query.len > 0 and
-    query.startsWith(m.query)
+    m.pattern.isFuzzy == fuzzy and query.startsWith(m.query)
   var pending: seq[int]
   var upTo = 0
   if narrows:
@@ -140,12 +140,18 @@ proc selectedRow*(s: PickerSession): int =
       return row
   0
 
-proc advancePicker*(s: PickerSession, query: string, budget = none(Duration)) =
-  ## Bring the list up to `query`: a new query puts the selection back on the
-  ## best, then the items are matched, for `budget` at most.
-  if not s.matches.valid or s.matches.query != query:
+proc advancePicker*(
+    s: PickerSession, query: string, fuzzy: bool, budget = none(Duration)
+) =
+  ## Bring the list up to `query`: a new query, or a change to `fuzzy`, puts
+  ## the selection back on the best, then the items are matched, for `budget`
+  ## at most.
+  template m(): untyped =
+    s.matches
+
+  if not m.valid or m.query != query or m.pattern.isFuzzy != fuzzy:
     s.selected = none(int)
-    s.restartMatches(query)
+    s.restartMatches(query, fuzzy)
   let deadline =
     if budget.isSome:
       some(getMonoTime() + budget.get)

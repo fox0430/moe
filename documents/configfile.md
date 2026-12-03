@@ -1454,6 +1454,15 @@ Please check more [details](lsp.md)
 <!-- AUTO-GEN:end DiffViewer -->
 
 
+### Picker table
+
+<!-- AUTO-GEN:start Picker -->
+| Name | Type | Default Value | Description |
+|:---|:---|:---|:---|
+| fuzzy | bool | true | Match the picker's query fuzzily; false matches each word only unbroken |
+<!-- AUTO-GEN:end Picker -->
+
+
 ### StartUp.FileTree table
 
 <!-- AUTO-GEN:start StartUp.FileTree -->

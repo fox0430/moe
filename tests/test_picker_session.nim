@@ -46,17 +46,17 @@ proc selectedKey(s: PickerSession): string =
 suite "picker: the list":
   test "An empty query lists every item in the source's order":
     let s = sessionOf("b", "a", "c")
-    s.advancePicker("")
+    s.advancePicker("", fuzzy = true)
     check s.rows == @["b", "a", "c"]
 
   test "A blank query is an empty one":
     let s = sessionOf("b", "a")
-    s.advancePicker("  ")
+    s.advancePicker("  ", fuzzy = true)
     check s.rows == @["b", "a"]
 
   test "The items the query matches, best first, as matchfuzzy() ranks them":
     let s = sessionOf("xfxoxo", "foo", "bar", "fo_o")
-    s.advancePicker("foo")
+    s.advancePicker("foo", fuzzy = true)
     check s.rows == vimOrder(@["xfxoxo", "foo", "bar", "fo_o"], "foo")
     check s.rows[0] == "foo"
     check "bar" notin s.rows
@@ -64,18 +64,18 @@ suite "picker: the list":
   test "A query that adds to the last one matches as one from the start does":
     let keys = @["src/main.nim", "src/moe.nim", "tests/test_main.nim", "README.md"]
     let s = sessionOf(keys)
-    s.advancePicker("m")
-    s.advancePicker("ma")
-    s.advancePicker("ma n")
+    s.advancePicker("m", fuzzy = true)
+    s.advancePicker("ma", fuzzy = true)
+    s.advancePicker("ma n", fuzzy = true)
     let fresh = sessionOf(keys)
-    fresh.advancePicker("ma n")
+    fresh.advancePicker("ma n", fuzzy = true)
     check s.rows == fresh.rows
 
   test "Erasing goes back to every item the shorter query matches":
     let s = sessionOf("abc", "abd", "xyz")
-    s.advancePicker("abc")
+    s.advancePicker("abc", fuzzy = true)
     check s.rows == @["abc"]
-    s.advancePicker("ab")
+    s.advancePicker("ab", fuzzy = true)
     check s.rows.len == 2
 
   test "A budget matches a slice per call, to the same list":
@@ -85,58 +85,84 @@ suite "picker: the list":
     let s = sessionOf(keys)
     var calls = 0
     while true:
-      s.advancePicker("f9", some(initDuration(nanoseconds = 1)))
+      s.advancePicker("f9", fuzzy = true, budget = some(initDuration(nanoseconds = 1)))
       inc calls
       if s.matchedAll:
         break
     check calls > 1
     let whole = sessionOf(keys)
-    whole.advancePicker("f9")
+    whole.advancePicker("f9", fuzzy = true)
     check s.rows == whole.rows
 
   test "Items added later are matched too":
     let s = sessionOf("foo")
-    s.advancePicker("fo")
+    s.advancePicker("fo", fuzzy = true)
     s.items.add item("afo")
     check not s.matchedAll
-    s.advancePicker("fo")
+    s.advancePicker("fo", fuzzy = true)
     check s.rows.len == 2
+
+suite "picker: without fuzzy":
+  test "Only the items with each word unbroken, in the source's order":
+    let s = sessionOf("xfxoxo", "src/foo", "foo", "bar")
+    s.advancePicker("foo", fuzzy = false)
+    check s.rows == @["src/foo", "foo"]
+
+  test "Turning fuzzy matching off or on matches again":
+    let s = sessionOf("xfxoxo", "foo")
+    s.advancePicker("foo", fuzzy = true)
+    check s.rows.len == 2
+    s.advancePicker("foo", fuzzy = false)
+    check s.rows == @["foo"]
+    s.advancePicker("foo", fuzzy = true)
+    check s.rows.len == 2
+
+  test "A query that adds to the last one matches as one from the start does":
+    let keys = @["src/main.nim", "src/moe.nim", "tests/test_main.nim", "mxa"]
+    let s = sessionOf(keys)
+    s.advancePicker("m", fuzzy = false)
+    s.advancePicker("ma", fuzzy = false)
+    s.advancePicker("ma n", fuzzy = false)
+    let fresh = sessionOf(keys)
+    fresh.advancePicker("ma n", fuzzy = false)
+    check s.rows == fresh.rows
+    check s.rows == @["src/main.nim", "tests/test_main.nim"]
 
 suite "picker: the selection":
   test "Unmoved, it follows the best":
     let s = sessionOf("bfoo", "foo")
-    s.advancePicker("foo")
+    s.advancePicker("foo", fuzzy = true)
     check s.selectedKey == "foo"
     check s.selectedRow == 0
 
   test "Moved, it stays on its item as the ranks change":
     let s = sessionOf("foo", "xfoo")
-    s.advancePicker("foo")
+    s.advancePicker("foo", fuzzy = true)
     s.moveSelection(1)
     check s.selectedKey == "xfoo"
     s.items.add item("fooo")
-    s.advancePicker("foo")
+    s.advancePicker("foo", fuzzy = true)
     check s.selectedKey == "xfoo"
 
   test "Unmoved, a better item added takes it":
     let s = sessionOf("xfoo")
-    s.advancePicker("foo")
+    s.advancePicker("foo", fuzzy = true)
     s.items.add item("foo")
-    s.advancePicker("foo")
+    s.advancePicker("foo", fuzzy = true)
     check s.selectedKey == "foo"
 
   test "A new query puts it back on the best":
     let s = sessionOf("ab", "abc")
-    s.advancePicker("ab")
+    s.advancePicker("ab", fuzzy = true)
     s.moveSelection(1)
     check s.selectedKey == "abc"
-    s.advancePicker("a")
+    s.advancePicker("a", fuzzy = true)
     check s.selected.isNone
     check s.selectedRow == 0
 
   test "It stops at either end of the list":
     let s = sessionOf("a", "b", "c")
-    s.advancePicker("")
+    s.advancePicker("", fuzzy = true)
     s.moveSelection(-1)
     check s.selectedKey == "a"
     s.moveSelection(10)
@@ -144,7 +170,7 @@ suite "picker: the selection":
 
   test "No rows, nothing selected":
     let s = sessionOf("a")
-    s.advancePicker("zz")
+    s.advancePicker("zz", fuzzy = true)
     check s.selectedRow == -1
     check s.selectedItem.isNone
     s.moveSelection(1)
@@ -152,7 +178,7 @@ suite "picker: the selection":
 
   test "The list scrolls to keep the selection shown":
     let s = sessionOf("a", "b", "c", "d", "e")
-    s.advancePicker("")
+    s.advancePicker("", fuzzy = true)
     s.moveSelection(4)
     s.keepSelectionVisible(2)
     check s.topIndex == 3
@@ -162,7 +188,7 @@ suite "picker: the selection":
 
   test "A taller list shows the rows above the selection it now has room for":
     let s = sessionOf("a", "b", "c", "d", "e")
-    s.advancePicker("")
+    s.advancePicker("", fuzzy = true)
     s.moveSelection(4)
     s.keepSelectionVisible(2)
     check s.topIndex == 3

@@ -69,7 +69,7 @@ proc openFilePicker(e: Editor, paths: openArray[string]) =
   e.state.enterPickerOverlay(
     PickerSession(title: "Files", items: items, previews: true), "", e.activeWindow
   )
-  e.state.picker.advancePicker("")
+  e.state.picker.advancePicker("", fuzzy = true)
 
 proc typeKeys(e: Editor, spec: string) =
   for k in keysOf(spec):
@@ -323,15 +323,15 @@ suite "picker preview: in the picker":
     check scrolled > 0
     # A query that keeps the selection on the item keeps the scroll.
     e.typeKeys("a")
-    e.state.picker.advancePicker(e.state.input.line.text)
+    e.state.picker.advancePicker(e.state.input.line.text, fuzzy = true)
     e.settlePreview()
     check e.pickerPreviewView.topLine == scrolled
     e.typeKeys("<Backspace>b")
-    e.state.picker.advancePicker(e.state.input.line.text)
+    e.state.picker.advancePicker(e.state.input.line.text, fuzzy = true)
     e.settlePreview()
     check e.pickerPreviewView.buffer.getLine(0) == "b 0"
     e.typeKeys("<Backspace>")
-    e.state.picker.advancePicker(e.state.input.line.text)
+    e.state.picker.advancePicker(e.state.input.line.text, fuzzy = true)
     e.settlePreview()
     check e.pickerPreviewView.buffer.getLine(0) == "a 0"
     check e.pickerPreviewView.topLine == 0
@@ -472,7 +472,7 @@ suite "picker preview: in the picker":
     check not e.state.isPickerOverlay
     e.typeKeys(":picker resume<Enter>")
     check e.state.isPickerOverlay
-    e.state.picker.advancePicker(e.state.input.line.text)
+    e.state.picker.advancePicker(e.state.input.line.text, fuzzy = true)
     check e.state.picker.selectedItem.isNone
     e.settlePreview()
     check e.pickerPreviewView.title == ""
@@ -541,7 +541,7 @@ suite "picker preview: in the picker":
     check e.executeCommandOverlay(":e " & b) == roContinue
     e.typeKeys(":picker buffers<Enter>")
     check e.state.isPickerOverlay
-    e.state.picker.advancePicker("")
+    e.state.picker.advancePicker("", fuzzy = true)
     var row = 0
     while e.state.picker.selectedItem.get.target.buffer != aId:
       e.typeKeys("<C-n>")
