@@ -1727,6 +1727,8 @@ proc handlePendingAsyncOperationsImpl(
   {.cast(gcsafe).}:
     let ops = move(e.state.pending)
     e.state.pending.setLen(0)
+    if ops.len > 0:
+      e.state.redraw.request(rrPendingOps)
 
     for index, op in ops:
       try:
@@ -1839,5 +1841,7 @@ proc handleEvent*(e: Editor, event: Event): bool =
 
 proc handleKeyMappingTimeout*(e: Editor): bool =
   ## Handle the key mapping timeout. False when the editor decided to quit.
+  # Keys ran, but no input came for the frontend to draw after.
+  e.state.redraw.request(rrKeyTimeout)
   e.asInput:
     result = e.noteQuit(e.dispatchKeyMappingTimeout())

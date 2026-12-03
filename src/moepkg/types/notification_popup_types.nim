@@ -50,3 +50,4 @@ type
     position*: NotificationPopupPosition
     maxWidth*: int
     showBorder*: bool
+    generation*: int ## Advanced whenever `queue` changes

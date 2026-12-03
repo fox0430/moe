@@ -51,6 +51,7 @@ import
   types/key_combo_types,
   types/background_process_types,
   types/picker_types,
+  types/redraw_types,
   config,
   config_sources
 
@@ -69,7 +70,7 @@ export
   diff_viewer_types, debug_viewer_types, config_mode_types, references_viewer_types,
   documentsymbol_viewer_types, callhierarchy_viewer_types, hover_popup_types,
   notification_popup_types, primitives, syntax_checker_types, recent_file_mode_types,
-  key_combo_types, picker_types, config.BracketSplitMode
+  key_combo_types, picker_types, redraw_types, config.BracketSplitMode
 
 when not defined(moe.embedded):
   export terminal_mode_types
@@ -1271,6 +1272,8 @@ type
       # Round-robin start index for `updateForFrame`'s inactive-buffer
       # highlight budget, so a buffer with sustained work cannot starve the
       # buffers behind it.
+    redraw*: RedrawState
+      ## Frames asked for by what a frame cannot tell changed; see `FrameKey`.
 
   DebouncedLspPoll* = object
     ## Debounce + exponential backoff timer for a single LSP poll feature.

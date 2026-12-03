@@ -30,9 +30,14 @@ import
     editor, editor_window_layout, handler, modes, logger, cmdline, lsp_integration,
     config, config_loader, deadly_signals, emergency, key_router, terminal_mode,
     recovery_format, recovery_index, recovery_notice, signal_watcher, terminal_command,
-    editor_file_jobs, editor_persist,
+    editor_file_jobs, editor_persist, editor_redraw,
   ]
 import moepkg/command_handlers/[command_mode_handler, startup_commands]
+
+when defined(moeRedrawCheck):
+  import moepkg/redraw_check
+
+  var frameCheck = newRedrawCheck()
 
 proc toCursorStyle(ct: CursorType): CursorStyle =
   ## Convert config CursorType to celina CursorStyle
@@ -64,7 +69,7 @@ proc pollTerminalSessions*(e: Editor) =
   ## no window, and a child whose output nobody drains blocks in write().
   var exited: seq[BufferId]
   for id, session in e.terminalStates:
-    discard session.pollOutput()
+    let printed = session.pollOutput()
 
     # A session that exited takes its tab, on screen or not, as Vim wipes out a
     # finished shell — but not while a window browses it in Terminal-Normal.
@@ -77,17 +82,21 @@ proc pollTerminalSessions*(e: Editor) =
     # nothing about which size fits them all.
     let dimensions = e.minimumTerminalAreaDimensions(id)
     if dimensions.isNone:
-      # Backgrounded: no size to follow.
+      # Backgrounded: no size to follow, nothing to draw.
       continue
+    if printed:
+      e.requestRedraw(rrTerminal)
 
     # Sizing follows the window, not the sub-mode.
     let (expectedCols, expectedRows) = dimensions.get
     if expectedCols > 0 and expectedRows > 0 and
         (expectedCols != session.grid.cols or expectedRows != session.grid.rows):
       session.resize(expectedCols, expectedRows)
+      e.requestRedraw(rrTerminal)
 
   for id in exited:
     e.closeTerminalBuffer(id)
+    e.requestRedraw(rrTerminal)
 
 proc handleStartUpWindows(e: Editor, termWidth, termHeight: int) =
   ## Execute startup window actions on the first frame, when the terminal size
@@ -294,7 +303,13 @@ proc blockingWait(app: AsyncApp): BlockingWait =
     render: proc(): bool {.gcsafe, raises: [].} =
       {.cast(gcsafe).}:
         try:
-          app.renderNow()
+          when defined(moeRedrawCheck):
+            var drawn = false
+            frameCheck.forcing:
+              drawn = app.renderNow()
+            drawn
+          else:
+            app.renderNow()
         except Exception:
           false,
     interrupted: proc(): bool {.gcsafe, raises: [].} =
@@ -360,6 +375,8 @@ proc runEditor(
   {.cast(gcsafe).}:
     app.onEventAsync proc(e: Event, app: AsyncApp): Future[EventResult] {.async.} =
       editorCallback(editor, app, cmdLineConfig, log):
+        when defined(moeRedrawCheck):
+          frameCheck.noteInput()
         if e.kind == EventKind.Resize:
           # celina's async_app already updates the terminal size and clears
           # the screen; the next frame redraws against the cleared screen.
@@ -421,6 +438,10 @@ proc runEditor(
       editorCallback(editor, app, cmdLineConfig, log):
         if editor.runFrame(area):
           editor.applyFrontendRequests(app)
+        if editor.wantsRedraw():
+          app.requestRender()
+        when defined(moeRedrawCheck):
+          frameCheck.noteFrame(app.renderRequested(), editor.redrawCause())
 
     app.onRenderAsync proc(buffer: var Buffer) =
       editorCallback(editor, app, cmdLineConfig, log):
@@ -446,6 +467,13 @@ proc runEditor(
           app.showCursor()
         else:
           app.hideCursor()
+
+        editor.noteDrawn()
+        when defined(moeRedrawCheck):
+          let (x, y) = app.getCursorPosition()
+          frameCheck.checkDrawn(
+            buffer, (x, y, app.isCursorVisible(), app.getCursorStyle())
+          )
 
     # Not before the loop runs: until then the default action is better.
     if signalWatcherRunning():

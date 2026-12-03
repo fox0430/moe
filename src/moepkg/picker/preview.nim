@@ -218,6 +218,14 @@ proc showsPickerPreview*(state: EditorState): bool =
   ## `[Picker] preview` is on.
   not state.picker.isNil and state.picker.previews and state.config.picker.preview
 
+proc previewedBuffer*(state: EditorState): Option[BufferId] =
+  ## The editor's buffer the open picker previews, as last worked out.
+  if state.isPickerOverlay and state.showsPickerPreview and
+      state.picker.preview.subject.kind == pvBuffer:
+    some(state.picker.preview.subject.buffer)
+  else:
+    none(BufferId)
+
 proc advancePickerPreview*(e: Editor, now: MonoTime, onScreen: bool) =
   ## Read the selected item's file once the selection rested on it for
   ## `PreviewSettle`, so items gone over at a key's repeat are not read, and
@@ -249,12 +257,17 @@ proc advancePickerPreview*(e: Editor, now: MonoTime, onScreen: bool) =
     reads.insert(readPreview(subject.path, e.config), 0)
     if reads.len > PreviewReadsKept:
       reads.setLen(PreviewReadsKept)
+    # Read once the selection settled, not as a key came.
+    e.state.redraw.request(rrPicker)
   elif i > 0:
     let read = reads[i]
     reads.delete(i)
     reads.insert(read, 0)
-  if reads[0].buffer != nil:
-    discard reads[0].buffer.advanceUndrawnHighlight(PreviewHighlightBudget)
+  let shown = reads[0].buffer
+  if shown != nil:
+    let awaited = shown.highlightAwaited
+    if shown.advanceUndrawnHighlight(PreviewHighlightBudget) > 0 or awaited:
+      e.state.redraw.request(rrPicker)
 
 proc shownBuffer(
     e: Editor, subject: PreviewSubject

@@ -130,6 +130,9 @@ type
     observedWorkerStates: Table[string, LspWorkerState]
     # Generations already reported lost; cleared when a new one starts.
     lostGenerationReported: HashSet[string]
+    activityCount: int
+      # Worker events processed plus answers taken (a response, an error or a
+      # timeout): what may change the screen without a key.
     # Global callbacks (forwarded from individual workers)
     onDiagnosticsUpdate*: proc(
       langId: string, uri: string, diagnostics: seq[Diagnostic], version: Option[int]
@@ -586,6 +589,15 @@ proc processEvent*(svc: LspService, langId: string, evt: LspEvent) =
   ## the thread boundary as serialized strings (JsonNode refs are unsafe to
   ## share under non-atomic ORC refcounting) and are parsed here, on the
   ## owning thread. Exposed for tests.
+  # What these show reaches the frame by its own key (progress text,
+  # notifications, a shown buffer's diagnostics) or not at all (`:lspLog` is a
+  # snapshot). A response counts once taken.
+  const Unseen = {
+    levSyncAck, levRawJson, levLogMessage, levProgress, levStatusUpdate, levResponse,
+    levDiagnostics,
+  }
+  if evt.kind notin Unseen:
+    inc svc.activityCount
   case evt.kind
   of levInitialized:
     svc.onLogMessage(langId, mtInfo, "Language server initialized")
@@ -806,6 +818,7 @@ proc checkResponse*(
 
   # Check if response has arrived
   if requestId in svc.pendingResponses:
+    inc svc.activityCount
     let resp = svc.pendingResponses[requestId]
     svc.pendingResponses.del(requestId)
     svc.activeRequests.del(requestId)
@@ -826,9 +839,11 @@ proc checkResponse*(
     let elapsed = (epochTime() - req.startTime) * 1000.0
     if elapsed > req.timeoutMs.float:
       svc.activeRequests.del(requestId)
+      inc svc.activityCount
       return (lrsTimeout, none(JsonNode), some("Request timed out"))
     return (lrsPending, none(JsonNode), none(string))
 
+  inc svc.activityCount
   return (lrsTimeout, none(JsonNode), some("Request timed out"))
 
 proc checkResponseRaw*(
@@ -836,6 +851,7 @@ proc checkResponseRaw*(
 ): tuple[status: LspResponseStatus, raw: Option[string], error: Option[string]] =
   ## Like checkResponse, but returns raw JSON for typed consumers.
   if requestId in svc.pendingResponses:
+    inc svc.activityCount
     let resp = svc.pendingResponses[requestId]
     svc.pendingResponses.del(requestId)
     svc.activeRequests.del(requestId)
@@ -850,10 +866,17 @@ proc checkResponseRaw*(
     let elapsed = (epochTime() - req.startTime) * 1000.0
     if elapsed > req.timeoutMs.float:
       svc.activeRequests.del(requestId)
+      inc svc.activityCount
       return (lrsTimeout, none(string), some("Request timed out"))
     return (lrsPending, none(string), none(string))
 
+  inc svc.activityCount
   return (lrsTimeout, none(string), some("Request timed out"))
+
+proc activity*(svc: LspService): int =
+  ## Advances with every worker event that may show and every answer taken, a
+  ## timeout included: a frame compares it to tell an answer may show.
+  svc.activityCount
 
 proc hasPendingRequests*(svc: LspService): bool =
   ## Check if there are any pending requests waiting for responses
@@ -932,6 +955,7 @@ proc waitForResponse*(
         let resp = svc.pendingResponses[requestId]
         svc.pendingResponses.del(requestId)
         svc.activeRequests.del(requestId)
+        inc svc.activityCount
 
         if resp.error.isSome:
           return err(resp.error.get)
@@ -947,6 +971,7 @@ proc waitForResponse*(
     if epochTime() - startTime > timeoutSec:
       {.cast(raises: []).}:
         svc.activeRequests.del(requestId)
+        inc svc.activityCount
       return err("Request timed out")
 
     # Async sleep to yield to other tasks
@@ -972,6 +997,7 @@ proc waitForResponseRaw*(
         let resp = svc.pendingResponses[requestId]
         svc.pendingResponses.del(requestId)
         svc.activeRequests.del(requestId)
+        inc svc.activityCount
 
         if resp.error.isSome:
           return err(resp.error.get)
@@ -983,6 +1009,7 @@ proc waitForResponseRaw*(
     if epochTime() - startTime > timeoutSec:
       {.cast(raises: []).}:
         svc.activeRequests.del(requestId)
+        inc svc.activityCount
       return err("Request timed out")
 
     await sleepAsync(timer.milliseconds(PollIntervalMs))

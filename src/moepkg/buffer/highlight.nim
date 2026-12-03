@@ -402,6 +402,12 @@ proc continueIncrementalHighlight*(b: TextBuffer, budgetLines: int = 0): bool =
   var parsedLines: int
   result = continueIncrementalHighlight(b, budgetLines, parsedLines)
 
+proc highlightAwaited*(b: TextBuffer): bool =
+  ## Whether an update was asked for or a re-parse is in flight: a call may
+  ## change the colors while charging no line.
+  b.highlightNeedsUpdate or
+    (b.incrementalHighlight != nil and b.incrementalHighlight.pendingReparse != nil)
+
 proc advanceUndrawnHighlight*(b: TextBuffer, budget: int): int =
   ## Advance the highlight of a buffer that has no frame of its own by about
   ## `budget` lines: a re-parse in flight or asked for (an edit, LSP

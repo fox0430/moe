@@ -30,13 +30,15 @@ proc setLineMarker*(b: TextBuffer, line: int, kind: LineMarkerKind) =
   ## Set the git diff or conflict marker for a line
   assert kind in {GitAdded .. GitConflict}
   b.ensureMarkersSize()
-  if line >= 0 and line < b.lineMarkers.len:
+  if line >= 0 and line < b.lineMarkers.len and b.lineMarkers[line] != some(kind):
     b.lineMarkers[line] = some(kind)
+    inc b.decorationVersion
 
 proc clearLineMarker*(b: TextBuffer, line: int) =
   ## Clear the git diff or conflict marker for a line
-  if line >= 0 and line < b.lineMarkers.len:
+  if line >= 0 and line < b.lineMarkers.len and b.lineMarkers[line].isSome:
     b.lineMarkers[line] = none(LineMarkerKind)
+    inc b.decorationVersion
 
 proc getLineMarker*(b: TextBuffer, line: int): Option[LineMarkerKind] =
   ## Git diff or conflict marker for a line, if any
@@ -93,6 +95,7 @@ proc clearAllMarkers*(b: TextBuffer) =
   ## Clear all sidebar markers and diagnostics. A fresh (all-none) CowSeq node
   ## avoids cloning a shared/frozen array only to overwrite every slot.
   b.lineMarkers = initCowSeq[Option[LineMarkerKind]](b.lineMarkers.len)
+  inc b.decorationVersion
   b.clearDiagnostics()
 
 proc clearGitMarkers*(b: TextBuffer) =
@@ -102,6 +105,20 @@ proc clearGitMarkers*(b: TextBuffer) =
     let m = b.lineMarkers[i]
     if m.isSome and m.get.isGitChangeMarker:
       b.lineMarkers[i] = none(LineMarkerKind)
+      inc b.decorationVersion
+
+proc setGitMarkers*(b: TextBuffer, markers: Table[int, LineMarkerKind]) =
+  ## Make the git-diff markers `markers`, keeping GitConflict. Only the lines
+  ## that change move `decorationVersion`, so the same diff draws nothing.
+  b.ensureMarkersSize()
+  for i in 0 ..< b.lineMarkers.len:
+    let m = b.lineMarkers[i]
+    if m == some(GitConflict):
+      continue
+    if i in markers:
+      b.setLineMarker(i, markers[i])
+    elif m.isSome and m.get.isGitChangeMarker:
+      b.clearLineMarker(i)
 
 func merge(
     marker: var Option[LineMarkerKind],

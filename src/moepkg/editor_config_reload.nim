@@ -282,3 +282,5 @@ proc maybeReloadConfig*(e: Editor) =
   if e.state.timing.configSources.deferGone(loaded.sources):
     return
   e.adopt(loaded)
+  # The theme and the settings change what every frame looks like.
+  e.state.redraw.request(rrReload)

@@ -638,27 +638,16 @@ proc startGitDiffFromBufferAsync*(
 proc applyGitDiffToBuffer*(buffer: TextBuffer, diffInfo: GitDiffInfo) =
   ## Apply git diff information to buffer sidebar markers
   ## This will set appropriate markers for added, modified, and deleted lines
-
-  # Clear existing git change markers only, keeping GitConflict.
-  buffer.clearGitMarkers()
-
-  # Group consecutive changes to identify modified regions
-  var lineKinds = initTable[int, GitDiffLineKind]()
-
+  var markers = initTable[int, LineMarkerKind]()
   for diffLine in diffInfo.lines:
-    lineKinds[diffLine.lineNumber] = diffLine.kind
-
-  # Apply markers based on line kinds
-  for lineNum, kind in lineKinds.pairs():
-    if lineNum >= 0 and lineNum < buffer.len and
-        buffer.getLineMarker(lineNum) != some(GitConflict):
-      let markerKind =
-        case kind
+    if diffLine.lineNumber >= 0 and diffLine.lineNumber < buffer.len:
+      markers[diffLine.lineNumber] =
+        case diffLine.kind
         of Added: GitAdded
         of Modified: GitChanged
         of Deleted: GitDeleted
-
-      buffer.setLineMarker(lineNum, markerKind)
+  # Compared with the markers there, so the same diff draws nothing.
+  buffer.setGitMarkers(markers)
 
 proc countGitChangedLines*(
     diffInfo: GitDiffInfo

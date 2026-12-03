@@ -144,6 +144,8 @@ proc processCodeLensResponse(
       bufferId: activeBuffer.id,
       isValid: true,
     )
+    # After the resolves awaited: the frame the response came in has passed.
+    e.state.redraw.request(rrLspCache)
     # Note: the debounce timer is advanced at request initiation in
     # `doUpdateCodeLensCache`, not here. This handler runs async and can be
     # skipped, so it must not be relied on to gate the debounce.
@@ -166,6 +168,11 @@ proc doUpdateCodeLensCache(e: Editor) =
   ## arrives and fire a fresh request on every round-trip. Stamping on
   ## initiation guarantees at most one request per `codeLensPoll.interval`,
   ## regardless of async completion timing.
+  # A cache dropped here leaves no answer for a frame to see come in.
+  let shown = e.state.lspCache.codeLensCache.isValid
+  defer:
+    if shown and not e.state.lspCache.codeLensCache.isValid:
+      e.state.redraw.request(rrLspCache)
   e.state.lspCache.codeLensPoll.lastUpdate = getMonoTime()
 
   let activeBuffer = e.activeBuffer()
@@ -439,6 +446,11 @@ const DocumentHighlightValidModes* = {EditorMode.Normal, EditorMode.Visual}
 
 proc doUpdateDocumentHighlightCache(e: Editor) =
   ## Internal: Start an async Document Highlight request (non-blocking)
+  # A cache dropped here leaves no answer for a frame to see come in.
+  let shown = e.state.lspCache.documentHighlightCache.isValid
+  defer:
+    if shown and not e.state.lspCache.documentHighlightCache.isValid:
+      e.state.redraw.request(rrLspCache)
   let activeBuffer = e.activeBuffer()
   if activeBuffer.fullPath.isNone:
     invalidateDocumentHighlightCache(e.lsp, e.state.lspCache)
@@ -651,6 +663,11 @@ proc processSemanticTokensResponse(e: Editor, resp: JsonNode, ctx: LspRequestCon
 
 proc doUpdateSemanticTokensCache(e: Editor) =
   ## Internal: Start an async semantic tokens request (non-blocking)
+  # A cache dropped here leaves no answer for a frame to see come in.
+  let shown = e.state.lspCache.semanticTokensCache.isValid
+  defer:
+    if shown and not e.state.lspCache.semanticTokensCache.isValid:
+      e.state.redraw.request(rrLspCache)
   let activeBuffer = e.activeBuffer()
   if activeBuffer.fullPath.isNone:
     invalidateSemanticTokensCache(e.lsp, e.state.lspCache)
@@ -878,6 +895,11 @@ proc processInlayHintResponse(e: Editor, hints: seq[InlayHint]) =
 
 proc doUpdateInlayHintCache(e: Editor) =
   ## Internal: Start an async inlay hint request for the visible range (non-blocking)
+  # A cache dropped here leaves no answer for a frame to see come in.
+  let shown = e.state.lspCache.inlayHintCache.isValid
+  defer:
+    if shown and not e.state.lspCache.inlayHintCache.isValid:
+      e.state.redraw.request(rrLspCache)
   let activeBuffer = e.activeBuffer()
   if activeBuffer.fullPath.isNone:
     invalidateInlayHintCache(e.lsp, e.state.lspCache)
