@@ -992,7 +992,7 @@ func tokenizerLeftBuffer(first, last: int): bool =
   when defined(debugHighlight):
     doAssert not result, "tokenizer left the buffer: first=" & $first & " last=" & $last
 
-proc spaceNuls(text: var string) =
+proc spaceNuls*(text: var string) =
   ## Make each NUL in `text` a space: tokenizers take NUL for end of input,
   ## and a line may hold one (`\n` in a :s replacement does).
   var i = text.find('\0')
