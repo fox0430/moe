@@ -161,11 +161,12 @@ proc cleanupClipboardProcess(p: Process): bool {.discardable.} =
         $p.processID & ")",
     )
     return false
-  logWarn(
-    "clipboard",
-    "child process remains after ReapTimeoutMs; leaving zombie until editor exits (pid=" &
-      $p.processID & ")",
-  )
+  if not leaveToReaper(p.processID):
+    logWarn(
+      "clipboard",
+      "child process remains after ReapTimeoutMs; leaving zombie until editor exits (pid=" &
+        $p.processID & ")",
+    )
   return false
 
 type ToolDiagnostics = object
@@ -875,6 +876,7 @@ proc runClipboardWrite(
   if cmdOpt.isNone:
     return Result[bool, string].err("Clipboard tool not available: " & $tool)
 
+  discard reapLeft()
   let cmd = cmdOpt.get()
   let prefix = "Failed to write to " & label & ": "
   var process: Process = nil
@@ -895,6 +897,10 @@ proc runClipboardWrite(
         return Result[bool, string].err(
           prefix & "exit " & exitCodeDetail(earlyExit.get, toolStderr)
         )
+      if earlyExit.isNone and not leaveToReaper(process.processID):
+        # close() does not wait for it; the parent soon exits, forking the
+        # one that serves.
+        logWarn("clipboard", "wl-copy left with no room to reap it")
       return Result[bool, string].ok(earlyExit.isSome)
     let graceDeadline = getMonoTime() + initDuration(milliseconds = ExitGraceMs)
     let exitDeadline = if graceDeadline > deadline: graceDeadline else: deadline
@@ -915,6 +921,7 @@ proc runClipboardWrite(
     return
       Result[bool, string].err(prefix & "exit " & exitCodeDetail(exitCode, toolStderr))
   except CatchableError as e:
+    cleanupClipboardProcess(process)
     return Result[bool, string].err(prefix & e.msg)
   finally:
     if not process.isNil:

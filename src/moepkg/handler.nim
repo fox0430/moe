@@ -18,9 +18,12 @@
 #[############################################################################]#
 
 import std/[monotimes, options, os, strutils]
+when not defined(moe.embedded):
+  import child_process
 
 when defined(posix):
   from std/posix import nil
+  import posix_wait
 
 import pkg/[results, chronos]
 from pkg/celina/core/mouse_logic import MouseButton
@@ -115,7 +118,9 @@ proc cleanupQuickRunProcesses*(e: Editor) =
 proc releaseExternalResources*(e: Editor) =
   ## Tear down every OS resource the editor owns (background/QuickRun processes,
   ## terminal PTYs, git diff subprocesses, LSP servers), then flush persist data.
-  ## Shared by the normal quit path and the crash path. Idempotent.
+  ## Shared by the normal quit path and the crash path. Idempotent. On Linux it
+  ## reaps the children it ends; those handed to `reapLeft` (a wl-copy or
+  ## xdg-open still running) are reaped only if they have exited.
   e.cleanupBackgroundProcesses()
   e.cleanupQuickRunProcesses()
   when not defined(moe.embedded):
@@ -129,6 +134,15 @@ proc releaseExternalResources*(e: Editor) =
 
   e.shutdown()
   e.savePersistData()
+
+  # What was killed above but not reaped, as a job whose release would need
+  # the event loop to turn again. Not embedded: the thread's children may be
+  # another editor's, and the host's loop turns on. Otherwise a process holds
+  # one editor; a test making several ends the others' children here too.
+  when not defined(moe.embedded):
+    abandonChildren(500.milliseconds)
+  when defined(posix):
+    discard reapLeft()
 
 proc handleRenameModeKeyCombo(e: Editor, keyCombo: KeyCombo): bool =
   ## Handle a KeyCombo in Rename mode - for LSP rename symbol input. It ends

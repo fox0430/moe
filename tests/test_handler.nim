@@ -53,6 +53,7 @@ from ../src/moepkg/command_completion import
 from ../src/moepkg/syntax/tokenizer import SourceLanguage
 import ../src/moepkg/editor_build_jobs {.all.}
 import ../src/moepkg/job_lanes
+import ../src/moepkg/[child_process, posix_wait]
 import ../src/moepkg/terminal_mode
 import ../src/moepkg/terminal/[pty, ansi_parser]
 import ../src/moepkg/command_handlers/result_processor
@@ -1214,6 +1215,36 @@ suite "releaseExternalResources":
 
     check editor.runningBackgroundProcesses.len == 0
     check editor.runningQuickRunProcesses.len == 0
+
+  when defined(linux):
+    test "reaps a child it started and never released":
+      # A job whose release would need the event loop to turn again.
+      let child = startChild("sleep", getTempDir(), @["30"]).get
+      let editor = newQuitPathEditor()
+
+      editor.releaseExternalResources()
+
+      var info: SigInfo
+      check waitidRetrying(child.pid, info, WEXITED or WNOHANG or WNOWAIT) != 0
+      # The pid is no longer the handle's: it signals nobody and releases quietly.
+      check child.fate in {cfReaped, cfUnknown}
+      waitFor child.release()
+
+  test "leaves alone a child it did not start":
+    let pid = posix.fork()
+    require pid >= 0
+    if pid == 0:
+      posix.exitnow(0)
+    defer:
+      var status: cint
+      discard posix.waitpid(pid, status, 0)
+    var info: SigInfo
+    discard waitidRetrying(pid.int, info, WEXITED or WNOWAIT)
+    let editor = newQuitPathEditor()
+
+    editor.releaseExternalResources()
+
+    check waitidRetrying(pid.int, info, WEXITED or WNOHANG or WNOWAIT) == 0
 
   test "is idempotent":
     # A crash during quit runs it twice.

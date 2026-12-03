@@ -17,9 +17,10 @@
 #                                                                              #
 #[############################################################################]#
 
-## Waiting on one child with `waitid`, and what it reports.
+## Waiting on children with `waitid`, what it reports, and reaping the
+## children their owners let go.
 
-import std/posix
+import std/[locks, posix]
 
 # Own names: some systems' `std/posix` declares these and others do not.
 var
@@ -40,3 +41,32 @@ proc decodeSiginfo*(info: SigInfo): int =
   if info.si_code == cldExited:
     return info.si_status.int
   return 128 + info.si_status.int
+
+var
+  leftLock: Lock
+  leftPids: array[64, int]
+    ## Children whose owner let them go unreaped, reaped by `reapLeft` on any
+    ## thread. 0 is free.
+initLock(leftLock)
+
+proc leaveToReaper*(pid: int): bool =
+  ## Hand `pid`, a child nothing else will wait on, to `reapLeft`, which owns
+  ## it from then on. False with no room: it stays a zombie until moe exits.
+  withLock leftLock:
+    for slot in leftPids.mitems:
+      if slot == 0:
+        slot = pid
+        return true
+  false
+
+proc reapLeft*(): bool =
+  ## Reap those handed over that have exited. Whether none is left.
+  result = true
+  withLock leftLock:
+    for pid in leftPids.mitems:
+      if pid != 0:
+        var info: SigInfo
+        if waitidRetrying(pid, info, WEXITED or WNOHANG) != 0 or info.si_pid != Pid(0):
+          pid = 0
+        else:
+          result = false
