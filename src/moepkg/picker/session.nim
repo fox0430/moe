@@ -185,6 +185,62 @@ proc moveSelection*(s: PickerSession, rows: int) =
     s.preview.scrollItem = none(int)
   s.selected = some(item)
 
+proc dropItems*(s: PickerSession, keep: proc(item: PickerItem): bool) =
+  ## Remove the items `keep` refuses. The list keeps its order and the
+  ## selection its item, or follows the best again when that went.
+  var newIndex = newSeq[int](s.items.len)
+  var kept: seq[PickerItem]
+  for i, item in s.items:
+    if keep(item):
+      newIndex[i] = kept.len
+      kept.add item
+    else:
+      newIndex[i] = -1
+  if kept.len == s.items.len:
+    return
+
+  var droppedAbove = 0
+  for row in 0 ..< min(s.topIndex, s.rowCount):
+    if newIndex[s.rowItem(row)] < 0:
+      inc droppedAbove
+  s.topIndex -= droppedAbove
+
+  proc remap(i: Option[int]): Option[int] =
+    if i.isSome and newIndex[i.get] >= 0:
+      some(newIndex[i.get])
+    else:
+      none(int)
+
+  template m(): untyped =
+    s.matches
+
+  var ranks: seq[FuzzyRank]
+  for rank in m.ranks:
+    if newIndex[rank.index] >= 0:
+      var moved = rank
+      moved.index = newIndex[rank.index]
+      ranks.add moved
+  var
+    pending: seq[int]
+    pendingAt = 0
+  for at, i in m.pending:
+    if newIndex[i] >= 0:
+      pending.add newIndex[i]
+      if at < m.pendingAt:
+        inc pendingAt
+  var upTo = 0
+  for i in 0 ..< m.upTo:
+    if newIndex[i] >= 0:
+      inc upTo
+  m.ranks = ranks
+  m.pending = pending
+  m.pendingAt = pendingAt
+  m.upTo = upTo
+  s.selected = remap(s.selected)
+  s.preview.item = remap(s.preview.item)
+  s.preview.scrollItem = remap(s.preview.scrollItem)
+  s.items = kept
+
 proc keepSelectionVisible*(s: PickerSession, height: int) =
   ## Scroll the list so the selection shows in `height` rows, all of them
   ## holding items when the list has enough.

@@ -531,7 +531,7 @@ suite "picker preview: in the picker":
     check e.pickerPreviewView.buffer.id == e.activeBuffer.id
     check e.pickerPreviewView.buffer.getLine(0) == "edited"
 
-  test "The buffers picker shows a buffer, and why once it is gone":
+  test "The buffers picker shows a buffer, and another once it is gone":
     let e = newPreviewEditor()
     let (a, b) = (dir / "a.txt", dir / "b.txt")
     writeFile(a, "a\n")
@@ -546,7 +546,7 @@ suite "picker preview: in the picker":
     while e.state.picker.selectedItem.get.target.buffer != aId:
       e.typeKeys("<C-n>")
       inc row
-      check row < e.buffers.len
+      require row < e.buffers.len
     e.settlePreview()
     check e.state.picker.preview.reads.len == 0
     require e.pickerPreviewView.buffer != nil
@@ -556,6 +556,31 @@ suite "picker preview: in the picker":
     check e.closeBuffer(aId).isOk
     e.typeKeys(":picker resume<Enter>")
     e.settlePreview()
+    # Gone from the list, the selection is back on the best.
+    require e.pickerPreviewView.buffer != nil
+    check e.pickerPreviewView.buffer.id != aId
+    check e.pickerPreviewView.buffer.id == e.state.picker.selectedItem.get.target.buffer
+
+  test "A buffer closed with the picker open shows why":
+    let e = newPreviewEditor()
+    let (a, b) = (dir / "a.txt", dir / "b.txt")
+    writeFile(a, "a\n")
+    writeFile(b, "b\n")
+    check e.executeCommandOverlay(":e " & a) == roContinue
+    let aId = e.activeBuffer.id
+    check e.executeCommandOverlay(":e " & b) == roContinue
+    e.typeKeys(":picker buffers<Enter>")
+    e.state.picker.advancePicker("", fuzzy = true)
+    var row = 0
+    while e.state.picker.selectedItem.get.target.buffer != aId:
+      e.typeKeys("<C-n>")
+      inc row
+      check row < e.buffers.len
+    e.settlePreview()
+    require e.pickerPreviewView.buffer != nil
+    check e.closeBuffer(aId).isOk
+    e.settlePreview()
+    check e.state.isPickerOverlay
     check e.pickerPreviewView.buffer.isNil
     check e.pickerPreviewView.message == "Buffer no longer available"
 
