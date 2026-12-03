@@ -190,7 +190,10 @@ proc applyConflictsToBuffer*(buffer: TextBuffer, blocks: seq[ConflictBlock]) =
   ## Single-pass walk: for each line, decide whether it belongs to a block or
   ## is an orphan marker, then stamp / clear in place. Relies on `blocks`
   ## being sorted by `startLine` (which `scanBufferForConflicts` guarantees).
-  buffer.conflictBlocks = blocks
+  if blocks != buffer.conflictBlocks:
+    # The ours/theirs colors are drawn from the blocks, not the markers.
+    inc buffer.decorationVersion
+    buffer.conflictBlocks = blocks
   var blockIdx = 0
   for line in 0 ..< buffer.len:
     while blockIdx < blocks.len and line > blocks[blockIdx].endLine:
@@ -203,7 +206,7 @@ proc applyConflictsToBuffer*(buffer: TextBuffer, blocks: seq[ConflictBlock]) =
     if shouldMark:
       buffer.setLineMarker(line, GitConflict)
     elif existing.isSome and existing.get == GitConflict:
-      buffer.lineMarkers[line] = none(LineMarkerKind)
+      buffer.clearLineMarker(line)
 
 proc refreshConflicts*(buffer: TextBuffer) =
   ## Rescan the buffer and reapply conflict markers. Safe to call repeatedly.

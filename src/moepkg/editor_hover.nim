@@ -139,6 +139,7 @@ proc maybeAutoHoverDiagnostic*(e: Editor) =
     # Cursor moved off diagnostics — hide popup if it was auto-shown
     if e.state.lspCache.hoverPopup.isActive:
       e.state.lspCache.hoverPopup.hide()
+      e.state.redraw.request(rrAutoHover)
     return
 
   # Debounce — avoid flooding requests on fast cursor movement
@@ -156,6 +157,7 @@ proc maybeAutoHoverDiagnostic*(e: Editor) =
   if diagText.len > 0:
     e.state.lspCache.hoverPopup.show(diagText, cursorLine, cursorCol)
     e.state.lspCache.hoverPopup.isAutoHover = true
+    e.state.redraw.request(rrAutoHover)
 
 proc hideHoverPopup*(cache: var LspCacheState) =
   ## Hide the hover popup

@@ -232,6 +232,8 @@ proc scheduleGitRefresh*(gc: var GitCacheState, b: TextBuffer) =
   entry.sourceBuffer = b
   if entry.pathAtRefresh != $b.fullPath.get:
     # The last answer was about another file: ask again before reading.
+    if entry.gitTracked:
+      inc gc.revision
     entry.gitTracked = false
     entry.resolvedOutsideRepo = false
   entry.pathAtRefresh = $b.fullPath.get

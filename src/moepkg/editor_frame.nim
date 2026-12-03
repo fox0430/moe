@@ -52,7 +52,7 @@ import
   signature_help, hover_popup, modes, notification_popup, unicode_utils, motion, buffer,
   lsp_integration, editor_window_layout, editor_notify, macro_recording, page_scroll,
   search_ops, fold_open
-import picker/[session, render, layout]
+import picker/[session, render, layout, preview]
 
 export editor_notify
 
@@ -416,6 +416,7 @@ proc updateForFrame*(e: Editor, area: Rect): bool =
     e.state.windowDisplay.scrollAnimation.advancePageScroll(
       e.motionController.rowLayout()
     )
+    e.state.redraw.request(rrScroll)
 
   # Update highlight state (skip for the debug viewer)
   let isDebugBuffer = e.activeWindow.modeState.kind == mskDebug
@@ -480,6 +481,11 @@ proc updateForFrame*(e: Editor, area: Rect): bool =
       consumed = 0
       discard activeBuffer.continueInitialHighlight(min(1000, activeBudget), consumed)
       activeBudget -= consumed
+    # Colors went on, or an overlay was made again that counts no lines.
+    # A utility buffer keeps its request.
+    if hadFlight or (hadEdit and not activeBuffer.isUtilityBuffer) or
+        activeBudget < ActiveFrameBudget:
+      e.state.redraw.request(rrHighlight)
     # If the content changed, re-apply semantic tokens
     if contentChanged:
       invalidateSemanticTokensCache(e.lsp, e.state.lspCache)
@@ -497,7 +503,11 @@ proc updateForFrame*(e: Editor, area: Rect): bool =
   # serves every buffer at least once per `e.buffers.len` frames. Runs even
   # while the debug viewer is active.
   const InactiveFrameBudget = 2000
-  var frameBudget = InactiveFrameBudget
+  var
+    frameBudget = InactiveFrameBudget
+    # An overlay made again or a flight ended may count no lines.
+    shownAdvanced = false
+  let previewed = e.state.previewedBuffer
   let bufCount = e.buffers.len
   if bufCount > 0:
     let startIdx = e.state.inactiveHighlightScanIndex mod bufCount
@@ -509,7 +519,20 @@ proc updateForFrame*(e: Editor, area: Rect): bool =
         continue
       if frameBudget <= 0:
         break
-      frameBudget -= buf.advanceUndrawnHighlight(frameBudget)
+      let awaited = buf.highlightAwaited
+      let charged = buf.advanceUndrawnHighlight(frameBudget)
+      frameBudget -= charged
+      if (awaited or charged > 0) and not shownAdvanced:
+        # Only another window or the picker's preview showing it needs a
+        # frame.
+        if previewed == some(buf.id):
+          shownAdvanced = true
+        for window in e.windowManager.windows:
+          if window.buffer == buf:
+            shownAdvanced = true
+            break
+    if shownAdvanced:
+      e.state.redraw.request(rrHighlight)
 
   # The preview of an open picker: a file it read is a buffer of no window.
   if e.state.isPickerOverlay:

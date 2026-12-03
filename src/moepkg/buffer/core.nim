@@ -756,6 +756,9 @@ type
     diagnosticsDirty*: bool
       ## Set when LSP diagnostics change or move; cleared by `updateHighlight`
       ## after rebuilding the overlay. Lets other ticks skip the rebuild.
+    decorationVersion*: int
+      ## Advanced when the sidebar markers or the diagnostics change without
+      ## the text, so a frame can tell them changed. Never goes back.
 
     # Per-buffer EditorConfig overrides
     editorConfig*: Option[BufferEditorConfig]
@@ -964,6 +967,10 @@ proc shapeChanged(state: var FoldState) =
 
 proc flagsChanged(state: var FoldState) =
   newGen(state.flagGen, state.index)
+
+proc drawnKey*(state: FoldState): tuple[shapeGen, flagGen, level: int, disabled: bool] =
+  ## Changes whenever the folds change how they draw.
+  (state.shapeGen, state.flagGen, state.level, state.disabled)
 
 proc shapeIndex(state: FoldState): ref FoldIndex =
   ## The index with `parent`, `depth` and `subtreeEnd` up to date.
@@ -3025,6 +3032,7 @@ proc setDiagnostics*(
       inc kept
   items.setLen(kept)
   b.diagnostics[source] = DiagnosticReport(items: move(items), owner: owner)
+  inc b.decorationVersion
   if source == dsrcLsp:
     b.highlightNeedsUpdate = true
     b.diagnosticsDirty = true
@@ -3036,6 +3044,8 @@ proc clearDiagnostics*(
 ) =
   ## Drop `sources` diagnostics (all by default) and their awaited reports.
   for source in sources:
+    if b.diagnostics[source].items.len > 0:
+      inc b.decorationVersion
     if source == dsrcLsp and b.diagnostics[source].items.len > 0:
       b.highlightNeedsUpdate = true
       b.diagnosticsDirty = true

@@ -118,6 +118,7 @@ proc addNotification*(
   )
 
   mgr.queue.add(item)
+  inc mgr.generation
 
   # Cap queue size
   while mgr.queue.len > MaxQueueSize:
@@ -130,6 +131,7 @@ proc tick*(mgr: NotificationPopupManager) =
   while i < mgr.queue.len:
     if now - mgr.queue[i].createdAt >= timeout:
       mgr.queue.delete(i)
+      inc mgr.generation
     else:
       inc i
 

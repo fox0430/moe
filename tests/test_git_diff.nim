@@ -522,6 +522,28 @@ suite "GitDiff - applyGitDiffToBuffer":
     check buf.getLineMarker(3) == none(LineMarkerKind)
     check buf.getLineMarker(4) == some(GitDeleted)
 
+  test "The same diff again is no change to draw, keeping a conflict":
+    let buf = newTextBuffer()
+    discard buf.insertText(BufferPosition(line: 0, column: 0), "Line 1\nLine 2\nLine 3")
+    buf.setLineMarker(2, GitConflict)
+    let diffInfo = GitDiffInfo(
+      lines: @[
+        GitDiffLine(lineNumber: 0, kind: Added), GitDiffLine(lineNumber: 2, kind: Added)
+      ]
+    )
+    buf.applyGitDiffToBuffer(diffInfo)
+    let drawn = buf.decorationVersion
+    buf.applyGitDiffToBuffer(diffInfo)
+    check buf.decorationVersion == drawn
+    check buf.getLineMarker(2) == some(GitConflict)
+
+    buf.applyGitDiffToBuffer(
+      GitDiffInfo(lines: @[GitDiffLine(lineNumber: 1, kind: Added)])
+    )
+    check buf.decorationVersion != drawn
+    check buf.getLineMarker(0) == none(LineMarkerKind)
+    check buf.getLineMarker(1) == some(GitAdded)
+
   test "Apply empty diff clears markers":
     let buf = newTextBuffer()
     discard buf.insertText(BufferPosition(line: 0, column: 0), "Line 1\nLine 2")

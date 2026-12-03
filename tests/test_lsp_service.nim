@@ -2099,3 +2099,36 @@ suite "LspService - onServerLost":
 
     check svc.stopWorker("nim").isOk
     check lost == 1
+
+suite "LspService - activity":
+  test "advances with an event that may show and with each answer taken, not while one waits":
+    privateAccess(LspService)
+    let svc = newLspService()
+    let start = svc.activity
+    svc.processEvent("nim", LspEvent(kind: levShowMessage))
+    check svc.activity == start + 1
+    # Nothing it shows needs the count.
+    svc.processEvent("nim", LspEvent(kind: levLogMessage))
+    svc.processEvent("nim", LspEvent(kind: levSyncAck))
+    # A response counts once taken.
+    svc.processEvent("nim", LspEvent(kind: levResponse, requestId: 9))
+    # Diagnostics show through the buffer they are set on.
+    svc.processEvent(
+      "nim",
+      LspEvent(kind: levDiagnostics, diagUri: "file:///t.nim", diagnosticsJson: "[]"),
+    )
+    check svc.activity == start + 1
+
+    svc.activeRequests[7] = LspPendingRequest(
+      requestId: 7, langId: "nim", startTime: epochTime(), timeoutMs: 60_000
+    )
+    discard svc.checkResponse(7)
+    check svc.activity == start + 1
+
+    svc.pendingResponses[7] = (some("null"), none(string))
+    discard svc.checkResponseRaw(7)
+    check svc.activity == start + 2
+
+    # Unknown: the caller drops what it waited for.
+    discard svc.checkResponse(7)
+    check svc.activity == start + 3

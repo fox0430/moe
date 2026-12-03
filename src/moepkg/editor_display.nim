@@ -114,7 +114,8 @@ proc notifyGitRepositoryChanged*(e: Editor, rootPath = "") =
 
 proc frontendGitStatusRevision*(e: Editor): uint64 =
   ## Completion revision for hosts to observe after tick, without callbacks.
-  ## A change means cached Git results were published. Use frontendStatus to
+  ## A change means cached Git results changed: results were published, or a
+  ## buffer's new path dropped its tracked state. Use frontendStatus to
   ## read the active buffer; buffer activation can change it independently.
   e.state.git.revision
 

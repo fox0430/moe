@@ -273,6 +273,18 @@ outside again
     check buf.getLineMarker(0).get == GitAdded
     check buf.getLineMarker(1).isNone
 
+  test "a block that changes shape is a change to draw, the same one is not":
+    let buf = newTextBuffer("<<<<<<< HEAD\nours\n=======\ntheirs\n>>>>>>> branch\n")
+    var blocks = scanBufferForConflicts(buf)
+    applyConflictsToBuffer(buf, blocks)
+    let drawn = buf.decorationVersion
+    applyConflictsToBuffer(buf, blocks)
+    check buf.decorationVersion == drawn
+    # The separator moved; every line keeps its marker.
+    blocks[0].separatorLine = 1
+    applyConflictsToBuffer(buf, blocks)
+    check buf.decorationVersion != drawn
+
 suite "git_conflict - orphan marker fallback":
   test "lineConflictKind returns marker kind for orphan start marker":
     let content = """
