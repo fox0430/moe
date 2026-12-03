@@ -41,8 +41,9 @@ const PickerKeys = [
   (KeyCombo(isSpecial: true, special: skUp, modifiers: {kmShift}), paPreviewUp),
 ]
   ## The keys a picker takes before its prompt does. Up and Down, Ctrl-P and
-  ## Ctrl-N go through the list as in Vim's popup menu, not the history
-  ## (Ctrl-Up and Ctrl-Down do that), and PageUp and PageDown page it.
+  ## Ctrl-N go through the list as in Vim's popup menu, round from one end to
+  ## the other, not the history (Ctrl-Up and Ctrl-Down do that), and PageUp
+  ## and PageDown page it, stopping at the ends.
   ## Shift-Down and Shift-Up scroll the preview, so only a picker showing none
   ## (nothing to preview, or `[Picker] preview` off) leaves them to the
   ## prompt's unfiltered history; a literal character is Ctrl-Q's.
@@ -124,9 +125,9 @@ proc runPickerAction(e: Editor, action: PickerAction): ReplayOutcome =
   let down = if e.config.picker.sortOrder == psoDescending: -1 else: 1
   case action
   of paNext:
-    s.moveSelection(down)
+    s.moveSelection(down, wrap = true)
   of paPrevious:
-    s.moveSelection(-down)
+    s.moveSelection(-down, wrap = true)
   of paPageDown:
     s.moveSelection(down * e.listHeight)
   of paPageUp:

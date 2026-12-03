@@ -22,7 +22,7 @@
 ## with a time budget, and to the end before a key that reads the list, so a
 ## key typed ahead of the frame acts on what was typed.
 
-import std/[algorithm, monotimes, options, strutils, times]
+import std/[algorithm, math, monotimes, options, strutils, times]
 
 import ../types
 import nav
@@ -173,14 +173,20 @@ proc selectedItem*(s: PickerSession): Option[PickerItem] =
   else:
     some(s.items[s.rowItem(row)])
 
-proc moveSelection*(s: PickerSession, rows: int) =
-  ## Move the selection `rows` down, up when negative. The item it lands on
+proc moveSelection*(s: PickerSession, rows: int, wrap = false) =
+  ## Move the selection `rows` down, up when negative. It stops at either end
+  ## of the list, or with `wrap` goes on from the other. The item it lands on
   ## shows its preview from the start, also one scrolled before, as
   ## telescope's does.
   let row = s.selectedRow
   if row < 0:
     return
-  let item = s.rowItem(clamp(row + rows, 0, s.rowCount - 1))
+  let target =
+    if wrap:
+      floorMod(row + rows, s.rowCount)
+    else:
+      clamp(row + rows, 0, s.rowCount - 1)
+  let item = s.rowItem(target)
   if item != s.rowItem(row):
     s.preview.scrollItem = none(int)
   s.selected = some(item)

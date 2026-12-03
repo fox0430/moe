@@ -1011,8 +1011,14 @@ const PickerCommands*: HelpGroup = HelpGroup(
       syntax: "Ctrl-v", description: "Open the selected item in a vertical split"
     ),
     HelpEntry(syntax: "Ctrl-x", description: "Open the selected item in a split"),
-    HelpEntry(syntax: "Down or Ctrl-n", description: "Select the item below"),
-    HelpEntry(syntax: "Up or Ctrl-p", description: "Select the item above"),
+    HelpEntry(
+      syntax: "Down or Ctrl-n",
+      description: "Select the item below, the top one from the bottom",
+    ),
+    HelpEntry(
+      syntax: "Up or Ctrl-p",
+      description: "Select the item above, the bottom one from the top",
+    ),
     HelpEntry(syntax: "Page Down", description: "Select the item a page down"),
     HelpEntry(syntax: "Page Up", description: "Select the item a page up"),
     HelpEntry(
