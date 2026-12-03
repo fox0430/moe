@@ -84,4 +84,4 @@ type
     repositories*: Table[string, GitRepositoryCacheEntry]
     diffRefreshIntervalMs*: int64
     refreshMode*: GitRefreshMode
-    revision*: uint64 ## Advances when a completed result is published.
+    revision*: uint64 ## Advances when a shown result (counts, tracked, branch) changes.

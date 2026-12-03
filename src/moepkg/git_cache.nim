@@ -107,7 +107,11 @@ proc deferDiffRetry(entry: var GitDiffCacheEntry, retryIntervalMs: int64) =
   entry.retryAfter =
     some(entry.lastRefresh + initDuration(milliseconds = retryIntervalMs))
 
-proc reapPendingDiff(entry: var GitDiffCacheEntry, retryIntervalMs: int64): bool =
+proc shown(entry: GitDiffCacheEntry): auto =
+  ## What the screen and hosts read from `entry`.
+  (entry.populated, entry.counts, entry.gitTracked)
+
+proc reapPendingDiff(entry: var GitDiffCacheEntry, retryIntervalMs: int64) =
   ## Advance a pending pipeline; on completion release its child, tempfiles and
   ## fds. On error/timeout keep the last known counts.
   if entry.pending.isNone:
@@ -126,7 +130,6 @@ proc reapPendingDiff(entry: var GitDiffCacheEntry, retryIntervalMs: int64): bool
   # the sidebar. The answer does not depend on the text, so it stands even
   # when the diff is stale. A pipeline that ended before git answered leaves
   # the last answer in place.
-  let wasTracked = entry.gitTracked
   case diffProc.head
   of ghTracked:
     entry.gitTracked = true
@@ -139,13 +142,13 @@ proc reapPendingDiff(entry: var GitDiffCacheEntry, retryIntervalMs: int64): bool
   if diffProc.probe and diffProc.head == ghTracked and not diffProc.resolvedOutsideRepo:
     # Tracked: read the buffer and diff it on the next tick.
     entry.forced = true
-    return entry.gitTracked != wasTracked
+    return
   if not diffProc.probe and not b.isNil and
       b.contentVersion != entry.contentVersionAtRefresh:
     # The text changed since it was read.
     entry.forced = true
     entry.pendingDiffInfo = none(GitDiffInfo)
-    return entry.gitTracked != wasTracked
+    return
   if completion.get.isOk:
     let diffInfo = completion.get.get
     entry.counts = countGitChangedLines(diffInfo)
@@ -158,7 +161,6 @@ proc reapPendingDiff(entry: var GitDiffCacheEntry, retryIntervalMs: int64): bool
     # Back off failures in both refresh modes so an unchanged buffer can
     # recover from a transient timeout or later pipeline-stage failure.
     entry.deferDiffRetry(retryIntervalMs)
-  result = true
 
 proc deferBranchRetry(entry: var GitRepositoryCacheEntry) =
   entry.lastRefresh = getMonoTime()
@@ -166,7 +168,7 @@ proc deferBranchRetry(entry: var GitRepositoryCacheEntry) =
   entry.retryAfter =
     some(entry.lastRefresh + initDuration(milliseconds = GitBranchTtlMs))
 
-proc reapBranch(entry: var GitRepositoryCacheEntry): bool =
+proc reapBranch(entry: var GitRepositoryCacheEntry) =
   if entry.pending.isNil:
     return
   try:
@@ -188,7 +190,6 @@ proc reapBranch(entry: var GitRepositoryCacheEntry): bool =
     entry.retryAfter = none(MonoTime)
     entry.lastRefresh = getMonoTime()
     entry.populated = true
-    result = true
   except CatchableError:
     releaseGitProcess(entry.pending)
     entry.deferBranchRetry()
@@ -196,11 +197,17 @@ proc reapBranch(entry: var GitRepositoryCacheEntry): bool =
 proc reapGitPipelines*(gc: var GitCacheState) =
   ## Reap every buffer's pipeline, not just the visible ones — a buffer hidden
   ## mid-flight would otherwise leak its child, tempfiles and pipe fds.
+  ## `revision` advances only when what is shown changes, so a periodic
+  ## refresh with the same answer does not redraw.
   for entry in gc.diffEntries.mvalues:
-    if reapPendingDiff(entry, gc.refreshIntervalMs()):
+    let before = entry.shown
+    reapPendingDiff(entry, gc.refreshIntervalMs())
+    if entry.shown != before:
       inc gc.revision
   for entry in gc.repositories.mvalues:
-    if reapBranch(entry):
+    let before = entry.name
+    reapBranch(entry)
+    if entry.name != before:
       inc gc.revision
 
 proc scheduleGitRefresh*(gc: var GitCacheState, b: TextBuffer) =
@@ -295,6 +302,12 @@ proc notifyGitRepositoryChanged*(gc: var GitCacheState, rootPath: string) =
     if root.repositoryAffectedBy(entry.repositoryPath) or entry.repositoryPath.len == 0:
       entry.populated = false
 
+proc branchNameAt(gc: GitCacheState, repositoryPath: string): string =
+  if repositoryPath in gc.repositories:
+    gc.repositories[repositoryPath].name
+  else:
+    ""
+
 proc refreshGitBranch*(gc: var GitCacheState, b: TextBuffer) =
   ## Schedule a branch lookup shared by all buffers in the same worktree.
   ## Completion is delivered by reapGitPipelines; no Git command blocks here.
@@ -304,6 +317,7 @@ proc refreshGitBranch*(gc: var GitCacheState, b: TextBuffer) =
   let filePath = $b.fullPath.get
   let key = bufferKey(b)
   var entry = gc.branchEntries.getOrDefault(key)
+  let shownBefore = gc.branchNameAt(entry.repositoryPath)
 
   let now = getMonoTime()
   if not entry.populated or entry.path != filePath or (
@@ -315,6 +329,9 @@ proc refreshGitBranch*(gc: var GitCacheState, b: TextBuffer) =
     entry.lastRefresh = now
     entry.populated = true
     gc.branchEntries[key] = entry
+    # Moving to an already cached repository shows its name with nothing to reap.
+    if gc.branchNameAt(entry.repositoryPath) != shownBefore:
+      inc gc.revision
   if entry.repositoryPath.len == 0:
     return
   var repository = gc.repositories.getOrDefault(entry.repositoryPath)
@@ -343,11 +360,7 @@ proc gitDiffCounts*(
   gc.diffEntries.getOrDefault(bufferKey(b)).counts
 
 proc gitBranchName*(gc: GitCacheState, b: TextBuffer): string =
-  let entry = gc.branchEntries.getOrDefault(bufferKey(b))
-  if entry.repositoryPath in gc.repositories:
-    gc.repositories[entry.repositoryPath].name
-  else:
-    ""
+  gc.branchNameAt(gc.branchEntries.getOrDefault(bufferKey(b)).repositoryPath)
 
 proc isBufferGitTracked*(gc: GitCacheState, b: TextBuffer): bool =
   ## Whether `b`'s file is present in HEAD, per the last pipeline git answered.

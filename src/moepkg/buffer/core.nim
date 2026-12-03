@@ -3031,11 +3031,14 @@ proc setDiagnostics*(
         items[kept] = move(items[i])
       inc kept
   items.setLen(kept)
+  # A server may resend the same report on every change; it draws nothing new.
+  let changed = b.diagnostics[source].items != items
   b.diagnostics[source] = DiagnosticReport(items: move(items), owner: owner)
-  inc b.decorationVersion
-  if source == dsrcLsp:
-    b.highlightNeedsUpdate = true
-    b.diagnosticsDirty = true
+  if changed:
+    inc b.decorationVersion
+    if source == dsrcLsp:
+      b.highlightNeedsUpdate = true
+      b.diagnosticsDirty = true
   true
 
 proc clearDiagnostics*(

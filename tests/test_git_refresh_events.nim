@@ -161,6 +161,39 @@ block superseded_diffs_never_publish:
   doAssert not gc.diffEntries[b.id].forced
   doAssert gc.gitDiffCacheCounts(b).isSome
 
+block revision_advances_only_when_the_shown_answer_changes:
+  let root = repository()
+  var gc: GitCacheState
+  defer:
+    gc.clearGitCache()
+    removeDir(root)
+  gc.setGitRefreshMode(grmEventDriven)
+  let b = load(root / "a.txt")
+  gc.refreshGitBranch(b)
+  gc.settle(b)
+  doAssert gc.gitBranchName(b) == "main"
+  let revision = gc.revision
+  # The same answers again, as a periodic refresh would ask.
+  gc.requestGitRefresh(b)
+  gc.repositories[root].forced = true
+  gc.settle(b)
+  gc.refreshGitBranch(b)
+  gc.drain()
+  doAssert gc.revision == revision
+  # HEAD moves away from the buffer's text: the counts change.
+  writeFile(root / "a.txt", "one\nmore\n")
+  discard git(
+    root,
+    [
+      "-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "-qam",
+      "more",
+    ],
+  )
+  gc.requestGitRefresh(b)
+  gc.settle(b)
+  doAssert gc.gitDiffCounts(b) != (0, 0, 0)
+  doAssert gc.revision > revision
+
 block in_flight_branch_notification_discards_old_result:
   let root = repository()
   var gc: GitCacheState
@@ -282,6 +315,41 @@ block notification_discovers_a_nested_repository:
   doAssert gc.diffEntries[b.id].repositoryPath == root
   doAssert gc.gitBranchName(b) == "main"
   doAssert gc.isBufferGitTracked(b)
+
+block revision_advances_when_a_buffer_moves_to_a_cached_repository:
+  let root = repository()
+  var gc: GitCacheState
+  defer:
+    gc.clearGitCache()
+    removeDir(root)
+  gc.setGitRefreshMode(grmEventDriven)
+  let outer = load(root / "a.txt")
+  gc.refreshGitBranch(outer)
+  gc.drain()
+  let nestedRoot = root / "sub"
+  discard git(nestedRoot, ["init", "-q"])
+  discard git(nestedRoot, ["symbolic-ref", "HEAD", "refs/heads/inner"])
+  discard git(
+    nestedRoot,
+    [
+      "-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "-qm",
+      "initial", "--allow-empty",
+    ],
+  )
+  let b = load(nestedRoot / "b.txt")
+  gc.refreshGitBranch(b)
+  gc.drain()
+  doAssert gc.gitBranchName(b) == "inner"
+  doAssert gc.gitBranchName(outer) == "main"
+
+  # The outer repository is already cached, so no process starts or is reaped.
+  removeDir(nestedRoot / ".git")
+  gc.branchEntries[b.id].populated = false
+  let revision = gc.revision
+  gc.refreshGitBranch(b)
+  doAssert gc.repositories[root].pending.isNil
+  doAssert gc.gitBranchName(b) == "main"
+  doAssert gc.revision > revision
 
 block failed_diff_completion_retries_in_event_mode:
   let root = repository()
