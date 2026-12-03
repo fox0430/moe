@@ -17,7 +17,7 @@
 #                                                                              #
 #[############################################################################]#
 
-import std/[options, times, unittest]
+import std/[options, sequtils, times, unittest]
 
 import ../src/moepkg/types
 import ../src/moepkg/picker/session
@@ -196,3 +196,66 @@ suite "picker: the selection":
     check s.topIndex == 1
     s.keepSelectionVisible(10)
     check s.topIndex == 0
+
+suite "picker: dropping items":
+  proc dropKeys(s: PickerSession, gone: varargs[string]) =
+    let gone = @gone
+    s.dropItems(
+      proc(item: PickerItem): bool =
+        item.key notin gone
+    )
+
+  test "The list keeps its order without them":
+    let s = sessionOf("foo", "fob", "bar", "fo_o")
+    s.advancePicker("fo", fuzzy = true)
+    let before = s.rows
+    s.dropKeys("fob")
+    check "fob" in before
+    check s.rows == before.filterIt(it != "fob")
+    check s.matchedAll
+
+  test "A query that adds to the last one matches only the items left":
+    let s = sessionOf("foo", "fob", "bar", "fo_o")
+    s.advancePicker("f", fuzzy = true)
+    s.dropKeys("fob")
+    s.advancePicker("fo", fuzzy = true)
+    let fresh = sessionOf("foo", "bar", "fo_o")
+    fresh.advancePicker("fo", fuzzy = true)
+    check s.rows == fresh.rows
+
+  test "Partly matched, the rest is matched after":
+    var keys: seq[string]
+    for i in 0 ..< 5000:
+      keys.add "file" & $i & ".nim"
+    let s = sessionOf(keys)
+    s.advancePicker("f9", fuzzy = true, budget = some(initDuration(nanoseconds = 1)))
+    require not s.matchedAll
+    s.dropKeys("file9.nim", "file4999.nim")
+    s.advancePicker("f9", fuzzy = true)
+    let whole = sessionOf(keys)
+    whole.dropKeys("file9.nim", "file4999.nim")
+    whole.advancePicker("f9", fuzzy = true)
+    check s.rows == whole.rows
+
+  test "The selection stays on its item":
+    let s = sessionOf("a", "b", "c", "d")
+    s.advancePicker("", fuzzy = true)
+    s.moveSelection(2)
+    s.dropKeys("a")
+    s.advancePicker("", fuzzy = true)
+    check s.selectedKey == "c"
+
+  test "With its item gone, the selection follows the best":
+    let s = sessionOf("a", "b", "c")
+    s.advancePicker("", fuzzy = true)
+    s.moveSelection(1)
+    s.dropKeys("b")
+    check s.selected.isNone
+    check s.selectedKey == "a"
+
+  test "The rows on screen stay when rows above them go":
+    let s = sessionOf("a", "b", "c", "d", "e", "f")
+    s.advancePicker("", fuzzy = true)
+    s.topIndex = 3
+    s.dropKeys("a", "b", "e")
+    check s.rows[s.topIndex] == "d"

@@ -28,7 +28,7 @@ import
     frontend_input, key_bindings, theme,
   ]
 import ../src/moepkg/command_handlers/[result_processor, handler_result]
-import ../src/moepkg/picker/render
+import ../src/moepkg/picker/[render, session]
 from vim_like_test_helper import keysOf
 
 let dir = getTempDir() / "moe_test_picker_handler"
@@ -64,6 +64,11 @@ proc resumeNow(e: Editor): bool =
 
 proc shownFile(e: Editor): string =
   e.activeBuffer.fullPathString.extractFilename
+
+proc bufferIdOf(e: Editor, path: string): BufferId =
+  for b in e.buffers:
+    if b.fullPathString == path:
+      return b.id
 
 proc keys(s: PickerSession): seq[string] =
   for item in s.items:
@@ -382,6 +387,29 @@ suite "picker: resume":
     check e.activeWindow == fresh
     check e.shownFile == "beta.txt"
 
+  test "The buffers closed since it was left are gone from it":
+    let e = newPickerEditor()
+    e.typeKeys(":picker buffers<Enter>beta<Esc>")
+    check e.closeBuffer(e.bufferIdOf(files[1])).isOk
+    e.typeKeys(":picker resume<Enter>")
+    check e.state.picker.keys == @[files[2], files[0]]
+    let beeps = e.state.beepCount
+    e.typeKeys("<Enter>")
+    check e.state.isPickerOverlay
+    check e.state.beepCount > beeps
+
+  test "The selection stays on its item when another goes":
+    let e = newPickerEditor()
+    # alpha is listed after beta, so its place in the list changes; moved
+    # off it and back, the selection stays on it rather than the best.
+    e.typeKeys(":picker buffers<Enter>a<C-n><C-p><Esc>")
+    check e.state.lastPicker.selected.isSome
+    check e.closeBuffer(e.bufferIdOf(files[1])).isOk
+    e.typeKeys(":picker resume<Enter>")
+    check e.state.picker.selectedItem.get.key == files[0]
+    e.typeKeys("<C-n><Enter>")
+    check e.shownFile == "gamma_alpha.txt"
+
   # No key reaches `:picker resume` with a picker open (the picker's mappings
   # run only keys, which must close it before a `:`), so these run it as a
   # command line would.
@@ -656,16 +684,12 @@ suite "picker: the screen":
 
   test "A buffer gone since the list was made leaves the viewer as it was":
     let e = newPickerEditor()
-    e.typeKeys(":picker buffers<Enter>beta<Esc>")
-    var beta = BufferId(0)
-    for b in e.buffers:
-      if b.fullPathString == files[1]:
-        beta = b.id
-    check e.closeBuffer(beta).isOk
     check e.executeCommandOverlay(":log") == roContinue
     require e.activeWindow.mode == EditorMode.LogViewer
+    e.typeKeys(":picker buffers<Enter>beta")
+    check e.closeBuffer(e.bufferIdOf(files[1])).isOk
     let beeps = e.state.beepCount
-    e.typeKeys(":picker resume<Enter><Enter>")
+    e.typeKeys("<Enter>")
     check not e.state.isPickerOverlay
     check e.activeWindow.mode == EditorMode.LogViewer
     check e.state.statusMessage == "Buffer no longer available"

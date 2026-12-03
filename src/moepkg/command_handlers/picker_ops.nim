@@ -28,7 +28,7 @@ import
   ../[
     editor, types, editor_open, editor_window, editor_codelens, hover_popup, viewer_mode
   ]
-import ../picker/sources
+import ../picker/[sources, session]
 import handler_result
 
 proc processPickerEnter*(e: Editor, r: HandlerResult): bool =
@@ -41,6 +41,11 @@ proc processPickerEnter*(e: Editor, r: HandlerResult): bool =
       e.state.statusMessage = "No picker to resume"
       e.state.beep()
       return true
+    # The buffers closed since it was left are gone from it.
+    e.state.picker.dropItems(
+      proc(item: PickerItem): bool =
+        item.target.kind != ptkBuffer or e.bufferById(item.target.buffer).isSome
+    )
     # A buffer may hold the selected item's file now, and with no selection
     # the last subject would stay.
     e.state.picker.preview.item = none(int)
