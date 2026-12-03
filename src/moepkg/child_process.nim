@@ -29,10 +29,10 @@
 ## of its own. The start is over when the call returns. The exit is read from
 ## a pidfd, or polled for.
 ##
-## Only `release` reaps. Until then the pid, and the number of the group it
-## leads, stay the child's even after it has exited, so a signal never reaches
-## somebody else's process and a kill after a timeout still takes out what the
-## command left running in its group.
+## Only `release` reaps, or `abandonChildren` at a teardown. Until then the
+## pid, and the number of the group it leads, stay the child's even after it
+## has exited, so a signal never reaches somebody else's process and a kill
+## after a timeout still takes out what the command left running in its group.
 ##
 ## Elsewhere chronos starts the child and its one wait reaps it. A signal can
 ## then race that reap, and the start changes moe's directory for its
@@ -47,7 +47,6 @@ when defined(posix):
   import std/posix
 
 when defined(linux):
-  import std/locks
   from pkg/chronos/osutils import DescriptorFlag, createOsPipe
   import fork_exec_linux, logger, posix_spawn_setup, posix_wait
 
@@ -118,6 +117,15 @@ proc released*(c: ChildProcess): bool =
   ## Whether `release` has begun: the pipes are closed or closing.
   not c.releasing.isNil
 
+var unreleased {.threadvar.}: seq[ChildProcess]
+  ## Children started on this thread whose release has not finished.
+
+proc forget(c: ChildProcess) =
+  for i, kept in unreleased:
+    if kept == c:
+      unreleased.del(i)
+      return
+
 proc signalled*(c: ChildProcess): bool =
   ## Whether `terminate` or `kill` reached the child while it ran, so that how
   ## it ended may be the signal's doing rather than its own.
@@ -176,32 +184,10 @@ when defined(linux):
     discard waitidRetrying(c.childPid, info, WEXITED or WNOHANG)
     c.ending = ChildEnd(fate: cfReaped, status: c.ending.status)
 
-  var
-    stragglerLock: Lock
-    stragglers: array[32, int]
-      ## Children `release` killed that had not exited by its grace, reaped by
-      ## whichever start or release comes next, on any thread. 0 is free.
-  initLock(stragglerLock)
-
-  proc reapStragglers() =
-    withLock stragglerLock:
-      for pid in stragglers.mitems:
-        if pid != 0:
-          var info: SigInfo
-          if waitidRetrying(pid, info, WEXITED or WNOHANG) != 0 or info.si_pid != Pid(0):
-            pid = 0
-
   proc leaveToReaper(c: ChildProcess) =
-    ## Hand an unreaped child over to `reapStragglers`, which owns its pid
-    ## from then on.
-    var tracked = false
-    withLock stragglerLock:
-      for slot in stragglers.mitems:
-        if slot == 0:
-          slot = c.childPid
-          tracked = true
-          break
-    if not tracked:
+    ## Hand an unreaped child over to `reapLeft`, which owns its pid from then
+    ## on.
+    if not leaveToReaper(c.childPid):
       logWarn "child_process",
         "Process " & $c.childPid & " outlived its kill with no room to track it: " &
           "it stays a zombie until moe exits"
@@ -319,7 +305,8 @@ when defined(linux):
       c.leaveToReaper()
     of cfReaped, cfUnknown:
       discard
-    reapStragglers()
+    c.forget()
+    discard reapLeft()
 
 else:
   proc waitChronos(c: ChildProcess) {.async: (raises: []).} =
@@ -384,6 +371,7 @@ else:
         discard
     # A wait still pending reaps the child once it exits.
     await c.process.closeWait()
+    c.forget()
 
 proc release*(c: ChildProcess) {.async: (raises: []).} =
   ## Let the child go: stopped if it still runs, reaped, pipes closed. A child
@@ -393,6 +381,30 @@ proc release*(c: ChildProcess) {.async: (raises: []).} =
   if c.releasing.isNil:
     c.releasing = c.settle()
   await noCancel c.releasing.join()
+
+proc abandonChildren*(wait: Duration) =
+  ## Kill every child started on this thread and not released yet, whichever
+  ## editor started it, for a teardown whose event loop turns no more. On Linux each is reaped, waiting
+  ## up to `wait` in all; one still running then is handed to `reapLeft` with
+  ## its pid, which the handle never uses again. Elsewhere chronos's wait owns
+  ## the reap.
+  let children = move(unreleased)
+  for c in children:
+    c.kill()
+  when defined(linux):
+    let deadline = Moment.now() + wait
+    for c in children:
+      c.observe()
+      while c.ending.fate == cfRunning and Moment.now() < deadline:
+        discard usleep(5_000)
+        c.observe()
+      case c.ending.fate
+      of cfExited:
+        c.reap()
+      of cfRunning:
+        c.leaveToReaper()
+      of cfReaped, cfUnknown:
+        discard
 
 when defined(linux):
   # The syscall number differs between architectures; the header knows it.
@@ -477,7 +489,7 @@ static int moePidfdOpen(int pid) {
     ## Start `command` (looked up on PATH) in `workingDir`, or in moe's own
     ## when empty, as the leader of a process group of its own. The child
     ## exists when this returns, and its handle must be released.
-    reapStragglers()
+    discard reapLeft()
     var
       output: array[2, cint] = [cint(-1), cint(-1)]
       errors: array[2, cint] = [cint(-1), cint(-1)]
@@ -539,6 +551,7 @@ static int moePidfdOpen(int pid) {
       stdinMode: stdinMode,
       stderrMode: stderrMode,
     )
+    unreleased.add child
     var failure = OSErrorCode(0)
     let transport = transportOf(output[0])
     if transport.isOk:
@@ -612,6 +625,7 @@ else:
       return err("Unable to start a process")
     if started.failed:
       return err(started.error.msg)
-    ok(
+    let child =
       ChildProcess(process: started.value, stdinMode: stdinMode, stderrMode: stderrMode)
-    )
+    unreleased.add child
+    ok(child)

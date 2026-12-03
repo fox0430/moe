@@ -22,8 +22,13 @@
 
 import std/[options, sequtils, strutils, unicode, uri]
 
-when not (defined(moe.embedded) and defined(windows)):
+when defined(linux):
+  import std/[oserrors, posix]
+  import fork_exec_linux
+elif not (defined(moe.embedded) and defined(windows)):
   import std/osproc
+when defined(posix):
+  import logger, posix_wait
 
 import pkg/results
 
@@ -192,17 +197,39 @@ proc fileUriToPath*(uri: string): string =
   return uri
 
 proc openExternalUri*(uri: string): Result[void, string] =
-  ## Open an external URI using the platform's default handler.
-  ## Returns an error when the command cannot be launched.
-  ## The process is fire-and-forget (non-blocking).
+  ## Open an external URI using the platform's default handler, without
+  ## waiting for it. Returns an error when the handler is missing or cannot
+  ## be launched.
   when defined(moe.embedded) and defined(windows):
     return err("Opening external URIs is unavailable in embedded mode on Windows")
   else:
     let cmd = when defined(macosx): "open" else: "xdg-open"
 
-    try:
-      let p = startProcess(cmd, args = @[uri], options = {poUsePath})
-      p.close()
-      return ok()
-    except OSError as e:
-      return err("Failed to open " & uri & ": " & e.msg)
+    when defined(posix):
+      discard reapLeft()
+    when defined(linux):
+      # Never the terminal moe draws on, nor moe's descriptors: started as
+      # child_process starts one where posix_spawn cannot do it all.
+      let null = posix.open("/dev/null", O_RDWR or O_CLOEXEC)
+      if null < 0:
+        return err("Failed to open " & uri & ": " & osErrorMsg(osLastError()))
+      let started = forkExec(cmd, "", @[uri], null, null, null)
+      discard posix.close(null)
+      if started.isErr:
+        if started.error == OSErrorCode(ENOENT):
+          return err("Failed to open " & uri & ": " & cmd & " not found")
+        return err("Failed to open " & uri & ": " & osErrorMsg(started.error))
+      let pid = started.get.int
+    else:
+      var pid: int
+      try:
+        let p = startProcess(cmd, args = @[uri], options = {poUsePath})
+        pid = p.processID
+        p.close()
+      except OSError as e:
+        return err("Failed to open " & uri & ": " & e.msg)
+    # It may run on as the browser; reaped once it exits.
+    when defined(posix):
+      if not leaveToReaper(pid):
+        logWarn("uri", cmd & " left with no room to reap it")
+    ok()
