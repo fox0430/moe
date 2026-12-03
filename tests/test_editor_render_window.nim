@@ -28,6 +28,8 @@ import
     editor, buffer, config, config_loader, render_utils, modes, color, highlight, types
   ]
 import ../src/moepkg/editor_render_window {.all.}
+import ../src/moepkg/handler
+from vim_like_test_helper import keysOf
 import
   ../src/moepkg/[
     editor_render_helpers, editor_window_layout, style_patch, colorcode,
@@ -479,6 +481,76 @@ suite "Cursor line color of the buffer":
       text = colorIndexToStyle(EditorColorPairIndex.filerDirectory)
     check buf[textX, 0].style.fg == text.fg
     check buf[textX, 0].style.bg == cursorLineHighlightStyle().bg
+
+suite "Cursor line in Visual mode":
+  # As Vim draws 'cursorline': not in the window Visual mode runs in.
+  proc cursorLineCells(
+      wrap, showSyntax, visual: bool, active = true, utility = false, keys = ""
+  ): string =
+    ## The first row as `C` for a cell with the cursor line's bg and `.`
+    ## otherwise. The cursor is on the first line, at column 1, which Visual
+    ## mode selects, and then `keys` are pressed.
+    let e = createTestEditor()
+    var buffer = createTestBuffer()
+    e.state.lineWrap = wrap
+    e.state.showSidebar = false
+    e.state.showLineNumbers = false
+    e.state.showCursorLine = true
+    e.showSyntax = showSyntax
+    discard e.activeBuffer.insertText(BufferPosition(line: 0, column: 0), "abc\ndef")
+    if utility:
+      e.activeBuffer.isUtilityBuffer = true
+      e.activeBuffer.highlight =
+        Highlight(cursorLineColor: some(EditorColorPairIndex.currentFile))
+
+    let window = e.windowManager.windows[0]
+    window.viewport.width = 6
+    window.viewport.height = 24
+    window.viewport.x = 0
+    window.viewport.y = 0
+    window.active = active
+    let pos = BufferPosition(line: 0, column: 1)
+    if visual:
+      e.state.selectVisual(pos, pos)
+    else:
+      window.cursor = pos
+    for key in keysOf(keys):
+      discard e.handleKeyCombo(key)
+
+    e.renderWindow(buffer, window, 0, true, active, 0)
+
+    let lineBg =
+      if utility:
+        colorIndexToStyle(EditorColorPairIndex.currentFile).bg
+      else:
+        cursorLineHighlightStyle().bg
+    for x in 0 ..< 6:
+      result.add(if buffer[x, 0].style.bg == lineBg: 'C' else: '.')
+
+  test "Visual mode draws no cursor line":
+    for wrap in [false, true]:
+      for showSyntax in [false, true]:
+        checkpoint $(wrap, showSyntax)
+        check cursorLineCells(wrap, showSyntax, visual = false) == "CCCCCC"
+        check cursorLineCells(wrap, showSyntax, visual = true) == "......"
+
+  test "A window Visual mode does not run in keeps its cursor line":
+    for wrap in [false, true]:
+      check cursorLineCells(wrap, true, visual = true, active = false) == "C.CCCC"
+
+  test "The search prompt over Visual mode draws none":
+    # Visual mode goes on under `/`, as in Vim.
+    for wrap in [false, true]:
+      check cursorLineCells(wrap, true, visual = true, keys = "/") == "......"
+
+  test ": from Visual mode draws it again on the command line":
+    # Visual mode ends when `:'<,'>` opens, as in Vim.
+    for wrap in [false, true]:
+      check cursorLineCells(wrap, true, visual = true, keys = ":") == "CCCCCC"
+
+  test "The buffer's own cursor line color stays in Visual mode":
+    for wrap in [false, true]:
+      check cursorLineCells(wrap, true, visual = true, utility = true) == "C.CCCC"
 
 suite "renderWindowLineNoWrap - Basic behavior":
   test "Render empty line":

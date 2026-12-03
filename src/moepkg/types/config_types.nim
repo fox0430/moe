@@ -321,7 +321,7 @@ type
     when defined(moe.matter) or defined(features.moe.matter):
       matterGrammarSet* {.cfgSkip.}: MatterGrammarSet
         ## Parsed runtime grammar collection; never serialized into TOML.
-    currentLine* {.cfg, cfgDocDescription: "Highlight the current line background".}:
+    currentLine* {.cfg, cfgDocDescription: "Highlight the current line background, except in Visual mode".}:
       bool
     currentColumn* {.cfg, cfgDocDescription: "Highlight the current column background".}:
       bool

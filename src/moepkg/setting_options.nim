@@ -146,7 +146,7 @@ const SetOptionTable*: seq[SetOptionSpec] = @[
   SetOptionSpec(
     longName: "cursorline",
     shortName: "cul",
-    description: "Highlight the current line",
+    description: "Highlight the current line, except in Visual mode",
     kind: sokBool,
     boolOption: bsoCursorLine,
   ),
@@ -231,7 +231,7 @@ const SetOptionTable*: seq[SetOptionSpec] = @[
   SetOptionSpec(
     longName: "highlightcurrentline",
     shortName: "hcl",
-    description: "Highlight the current line",
+    description: "Highlight the current line, except in Visual mode",
     kind: sokBool,
     boolOption: bsoHighlightCurrentLine,
   ),
