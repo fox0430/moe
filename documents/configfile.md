@@ -1460,6 +1460,7 @@ Please check more [details](lsp.md)
 | Name | Type | Default Value | Description |
 |:---|:---|:---|:---|
 | fuzzy | bool | true | Match the picker's query fuzzily; false matches each word only unbroken |
+| preview | bool | true | Preview the selected item's file |
 <!-- AUTO-GEN:end Picker -->
 
 

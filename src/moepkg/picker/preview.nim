@@ -213,15 +213,25 @@ proc previewSubject*(e: Editor, now: MonoTime): PreviewSubject =
         s.preview.reads.delete(i)
   s.preview.subject
 
+proc showsPickerPreview*(state: EditorState): bool =
+  ## Whether the open picker's items have something to preview and
+  ## `[Picker] preview` is on.
+  not state.picker.isNil and state.picker.previews and state.config.picker.preview
+
 proc advancePickerPreview*(e: Editor, now: MonoTime, onScreen: bool) =
   ## Read the selected item's file once the selection rested on it for
   ## `PreviewSettle`, so items gone over at a key's repeat are not read, and
   ## highlight it a frame's budget at a time: the editor's sweep goes over its
   ## own buffers only. Nothing is read while the screen has no room for the
   ## preview (`onScreen` false).
-  let s = e.state.picker
-  if s.isNil or not s.previews or not onScreen:
+  if not e.state.showsPickerPreview:
+    # Turned back on, the selection is looked at anew, file stamp included.
+    if not e.state.picker.isNil:
+      e.state.picker.preview.item = none(int)
     return
+  if not onScreen:
+    return
+  let s = e.state.picker
   let subject = e.previewSubject(now)
   if subject.kind != pvFile:
     return
@@ -272,9 +282,9 @@ proc scrollPickerPreview*(e: Editor, lines: int, now: MonoTime) =
   ## Scroll the selected item's preview `lines` down, up when negative, as
   ## Vim's CTRL-E and CTRL-Y: no further than the last line at the top. A
   ## file still to be read keeps the scroll it is given.
-  let s = e.state.picker
-  if s.isNil or not s.previews:
+  if not e.state.showsPickerPreview:
     return
+  let s = e.state.picker
   let shown = e.shownBuffer(e.previewSubject(now))
   let item = s.preview.item
   if item.isNone:
@@ -294,9 +304,9 @@ proc scrollPickerPreview*(e: Editor, lines: int, now: MonoTime) =
 
 proc pickerPreviewView*(e: Editor): PickerPreviewView =
   ## What the preview shows of the selected item, as the frame worked it out.
-  let s = e.state.picker
-  if s.isNil or not s.previews:
+  if not e.state.showsPickerPreview:
     return
+  let s = e.state.picker
   let item = s.selectedItemIndex
   if item != s.preview.item:
     return
