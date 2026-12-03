@@ -168,12 +168,24 @@ suite "picker: the selection":
     s.moveSelection(10)
     check s.selectedKey == "c"
 
+  test "Wrapping, it goes on from the other end":
+    let s = sessionOf("a", "b", "c")
+    s.advancePicker("", fuzzy = true)
+    s.moveSelection(-1, wrap = true)
+    check s.selectedKey == "c"
+    s.moveSelection(1, wrap = true)
+    check s.selectedKey == "a"
+    s.moveSelection(4, wrap = true)
+    check s.selectedKey == "b"
+
   test "No rows, nothing selected":
     let s = sessionOf("a")
     s.advancePicker("zz", fuzzy = true)
     check s.selectedRow == -1
     check s.selectedItem.isNone
     s.moveSelection(1)
+    check s.selected.isNone
+    s.moveSelection(1, wrap = true)
     check s.selected.isNone
 
   test "The list scrolls to keep the selection shown":

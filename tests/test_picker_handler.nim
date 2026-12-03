@@ -203,8 +203,24 @@ suite "picker: opening an item":
 
   test "Up and Down move through the list":
     let e = newPickerEditor()
-    e.typeKeys(":picker buffers<Enter>alpha<Down><Down><Up><Down><Enter>")
+    e.typeKeys(":picker buffers<Enter>alpha<Down><Up><Down><Enter>")
     check e.shownFile == "gamma_alpha.txt"
+
+  test "Up on the first item goes to the last, Down on the last to the first":
+    let e = newPickerEditor()
+    e.typeKeys(":picker buffers<Enter>alpha<Up><Enter>")
+    check e.shownFile == "gamma_alpha.txt"
+    e.typeKeys(":picker buffers<Enter>alpha<C-n><C-n><Enter>")
+    check e.shownFile == "alpha.txt"
+
+  test "Page Down and Page Up stop at the ends":
+    let e = newPickerEditor()
+    # From both rows, so a wrap shows whatever the list's height.
+    for start in ["", "<Down>"]:
+      e.typeKeys(":picker buffers<Enter>alpha" & start & "<PageDown><Enter>")
+      check e.shownFile == "gamma_alpha.txt"
+      e.typeKeys(":picker buffers<Enter>alpha" & start & "<PageUp><Enter>")
+      check e.shownFile == "alpha.txt"
 
   test "Enter with nothing matched beeps and stays open":
     let e = newPickerEditor()
@@ -741,8 +757,23 @@ suite "picker: [Picker] sortOrder":
   test "Descending, Up and Down move up and down the screen":
     let e = newPickerEditor()
     e.config.picker.sortOrder = psoDescending
-    e.typeKeys(":picker buffers<Enter>alpha<Up><Up><Down><Up><Enter>")
+    e.typeKeys(":picker buffers<Enter>alpha<Up><Down><Up><Enter>")
     check e.shownFile == "gamma_alpha.txt"
+
+  test "Descending, Down on the bottom row goes round to the top":
+    let e = newPickerEditor()
+    e.config.picker.sortOrder = psoDescending
+    e.typeKeys(":picker buffers<Enter>alpha<Down><Enter>")
+    check e.shownFile == "gamma_alpha.txt"
+
+  test "Descending, Page Up and Page Down stop at the ends":
+    let e = newPickerEditor()
+    e.config.picker.sortOrder = psoDescending
+    for start in ["", "<Up>"]:
+      e.typeKeys(":picker buffers<Enter>alpha" & start & "<PageUp><Enter>")
+      check e.shownFile == "gamma_alpha.txt"
+      e.typeKeys(":picker buffers<Enter>alpha" & start & "<PageDown><Enter>")
+      check e.shownFile == "alpha.txt"
 
   test "Descending, Ctrl-P goes up to the next best":
     let e = newPickerEditor()

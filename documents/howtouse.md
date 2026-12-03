@@ -1083,8 +1083,8 @@ is, but for these keys.
 | <kbd>**Enter**</kbd> | Open the selected item |
 | <kbd>**Ctrl**</kbd> <kbd>**v**</kbd> | Open the selected item in a vertical split |
 | <kbd>**Ctrl**</kbd> <kbd>**x**</kbd> | Open the selected item in a split |
-| <kbd>**Down**</kbd> OR <kbd>**Ctrl**</kbd> <kbd>**n**</kbd> | Select the item below |
-| <kbd>**Up**</kbd> OR <kbd>**Ctrl**</kbd> <kbd>**p**</kbd> | Select the item above |
+| <kbd>**Down**</kbd> OR <kbd>**Ctrl**</kbd> <kbd>**n**</kbd> | Select the item below, the top one from the bottom |
+| <kbd>**Up**</kbd> OR <kbd>**Ctrl**</kbd> <kbd>**p**</kbd> | Select the item above, the bottom one from the top |
 | <kbd>**Page Down**</kbd> | Select the item a page down |
 | <kbd>**Page Up**</kbd> | Select the item a page up |
 | <kbd>**Shift**</kbd> <kbd>**Down**</kbd> | Scroll the preview down half its height |
