@@ -80,6 +80,43 @@ proc scanLongBracket(g: var GeneralTokenizer, position: int, level: int): int =
     else:
       inc(result)
 
+proc endString(g: var GeneralTokenizer) =
+  ## The string closes: no state left for a snapshot to carry.
+  g.state = gtNone
+  g.lang.lua.stringQuote = '\0'
+  g.lang.lua.carry = lcNone
+  let n = g.lang.lua.interpolation.len
+  if n > 0 and g.lang.lua.interpolation[n - 1] == '`':
+    g.lang.lua.interpolation.setLen(n - 1)
+
+proc skipLineBreak(g: GeneralTokenizer, position: int): int =
+  ## Past one line break at `position`. Lines split on `\n`, so a `\r` after
+  ## it is the next line's.
+  result = position
+  if g.buf[result] == '\r':
+    inc(result)
+  if g.buf[result] == '\n':
+    inc(result)
+
+proc isBlankLine(g: GeneralTokenizer, position: int): bool =
+  ## Only blanks from `position` to a line break or the end of the buffer.
+  var pos = position
+  while g.buf[pos] in {' ', '\t', '\v', '\f'}:
+    inc(pos)
+  g.buf[pos] in {'\0', '\r', '\n'}
+
+proc skipZBlanks(g: var GeneralTokenizer, position: int): int =
+  ## Past the blanks a `\z` skips on this line, through its line break. Sets
+  ## `lcBlanks` when the skip goes on to the next line. A buffer ending here
+  ## cut that line's break off: a chunk ends on a line without its `\n`.
+  const blanks = {' ', '\t', '\v', '\f'}
+  result = position
+  while g.buf[result] in blanks:
+    inc(result)
+  let past = g.skipLineBreak(result)
+  g.lang.lua.carry = if past > result or g.buf[result] == '\0': lcBlanks else: lcNone
+  result = past
+
 proc luaNumber(g: var GeneralTokenizer, position: int): int =
   ## Hex literals may carry a fraction and a binary exponent (`0x1p-4`), which
   ## `generalNumber` does not handle; everything else falls through to it.
@@ -124,13 +161,45 @@ proc luaNextToken*(g: var GeneralTokenizer) =
     else:
       g.kind = g.state
       pos = g.scanLongBracket(pos, g.lang.lua.longBracketLevel)
-  elif g.state == gtStringLit and g.buf[pos] notin {'\0', '\r', '\n'}:
-    # Resume a string parked on a backslash by `scanStringBody`. Quoted
-    # strings are line-bounded, so this only ever resumes mid-line.
+  elif g.state == gtStringLit and g.buf[pos] == '\0' and (
+    g.lang.lua.carry == lcBlanks or
+    (g.lang.lua.carry == lcLine and pos > 0 and g.buf[pos - 1] != '\n')
+  ):
+    # The buffer ends where a `\` or `\z` carried the string on: a chunk
+    # ends on a line without its `\n`, so keep the string for the next one.
+    # A `\` carries over one break only, not an empty line after it.
+    g.kind = gtEof
+  elif g.state == gtStringLit and g.lang.lua.carry == lcBlanks and g.buf[pos] != '\0' and
+      g.isBlankLine(pos):
+    # Still skipping after a `\z`: a blank line is skipped whole.
     g.kind = gtStringLit
+    pos = g.skipZBlanks(pos)
+  elif g.state == gtStringLit and g.buf[pos] notin {'\0', '\r', '\n'}:
+    # Resume a string parked on an escape or a Luau `{`, or gone on to this
+    # line by a trailing `\` or `\z`. A line break with no escape ends it.
+    g.kind = gtStringLit
+    g.lang.lua.carry = lcNone
     let quote = g.lang.lua.stringQuote
     while true:
       case g.buf[pos]
+      of '{':
+        if quote != '`':
+          inc(pos)
+          continue
+        if pos > g.start:
+          break
+        # The code of a Luau interpolation.
+        inc(pos)
+        g.kind = gtPunctuation
+        g.state = gtNone
+        g.lang.lua.interpolation.add 'i'
+        g.lang.lua.stringQuote = '\0'
+        break
+      of '`':
+        inc(pos)
+        if quote == '`':
+          g.endString()
+          break
       of '\\':
         if pos > g.start:
           # Emit the run of plain string content collected so far as its own
@@ -162,18 +231,23 @@ proc luaNextToken*(g: var GeneralTokenizer) =
             if g.buf[pos] == '}':
               inc(pos)
         of '\0', '\r', '\n':
-          # Trailing backslash at EOL: stay line-bounded.
-          g.state = gtNone
+          # A trailing backslash: the string goes on with the next line. At
+          # `\0` the buffer cut that line's break off.
+          pos = g.skipLineBreak(pos)
+          g.lang.lua.carry = lcLine
+        of 'z':
+          # Skips the blanks after it, line breaks and blank lines too.
+          pos = g.skipZBlanks(pos + 1)
         else:
           inc(pos)
         break
       of '\0', '\r', '\n':
-        g.state = gtNone
+        g.endString()
         break
       of '\"', '\'':
         if g.buf[pos] == quote:
           inc(pos)
-          g.state = gtNone
+          g.endString()
           break
         else:
           inc(pos)
@@ -182,6 +256,8 @@ proc luaNextToken*(g: var GeneralTokenizer) =
   else:
     # A string resume landing on EOL/EOF has no content left; end it rather
     # than emit an empty token.
+    if g.state == gtStringLit:
+      g.endString()
     g.state = gtNone
     case g.buf[pos]
     of ' ', '\t' .. '\r':
@@ -271,12 +347,47 @@ proc luaNextToken*(g: var GeneralTokenizer) =
       let quote = g.buf[pos]
       inc(pos)
       g.kind = gtStringLit
-      # Line-bounded: a string spanning lines would become one token whose
-      # interior boundary state breaks incremental resume.
+      # No token holds a line break but at its end: one inside it would hide
+      # a line boundary state from incremental resume.
       pos = g.scanStringBody(pos, quote)
       if g.state == gtStringLit:
         g.lang.lua.stringQuote = quote
-    of '(', ')', '{', '}', ']', ';', ',':
+    of '`':
+      # A Luau interpolated string: its pieces come as a string resumed, with
+      # the code of each `{ }` between them.
+      inc(pos)
+      g.kind = gtStringLit
+      g.lang.lua.interpolation.add '`'
+      g.lang.lua.stringQuote = '`'
+      g.state = gtStringLit
+      while true:
+        case g.buf[pos]
+        of '\0', '\r', '\n':
+          g.endString()
+          break
+        of '`':
+          inc(pos)
+          g.endString()
+          break
+        of '\\', '{':
+          break
+        else:
+          inc(pos)
+    of '{', '}':
+      inc(pos)
+      g.kind = gtPunctuation
+      let n = g.lang.lua.interpolation.len
+      if n > 0:
+        if g.buf[pos - 1] == '{':
+          g.lang.lua.interpolation.add 'b'
+        elif g.lang.lua.interpolation[n - 1] == 'b':
+          g.lang.lua.interpolation.setLen(n - 1)
+        elif g.lang.lua.interpolation[n - 1] == 'i':
+          # Back in the string.
+          g.lang.lua.interpolation.setLen(n - 1)
+          g.lang.lua.stringQuote = '`'
+          g.state = gtStringLit
+    of '(', ')', ']', ';', ',':
       inc(pos)
       g.kind = gtPunctuation
     of '\0':
