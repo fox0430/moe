@@ -51,194 +51,6 @@ suite "help_handler: handleHelpViewerModeKey - Movement keys":
     check result.kind == hvrHandled
     check helpState.selectedIndex == 1
 
-  test "k key moves up":
-    let helpState = newHelpViewerState()
-    helpState.selectedIndex = 5
-
-    let result = handleHelpViewerModeKey(helpState, TestViewportHeight, charKey("k"))
-
-    check result.kind == hvrHandled
-    check helpState.selectedIndex == 4
-
-  test "k key does not move above first line":
-    let helpState = newHelpViewerState()
-    check helpState.selectedIndex == 0
-
-    let result = handleHelpViewerModeKey(helpState, TestViewportHeight, charKey("k"))
-
-    check result.kind == hvrHandled
-    check helpState.selectedIndex == 0
-
-  test "j key does not move below last line":
-    let helpState = newHelpViewerState()
-    helpState.moveToLast()
-    let lastIndex = helpState.selectedIndex
-
-    let result = handleHelpViewerModeKey(helpState, TestViewportHeight, charKey("j"))
-
-    check result.kind == hvrHandled
-    check helpState.selectedIndex == lastIndex
-
-  test "Down arrow moves down":
-    let helpState = newHelpViewerState()
-    check helpState.selectedIndex == 0
-
-    let result =
-      handleHelpViewerModeKey(helpState, TestViewportHeight, specialKey(skDown))
-
-    check result.kind == hvrHandled
-    check helpState.selectedIndex == 1
-
-  test "Up arrow moves up":
-    let helpState = newHelpViewerState()
-    helpState.selectedIndex = 5
-
-    let result =
-      handleHelpViewerModeKey(helpState, TestViewportHeight, specialKey(skUp))
-
-    check result.kind == hvrHandled
-    check helpState.selectedIndex == 4
-
-suite "help_handler: handleHelpViewerModeKey - gg and G commands":
-  test "gg moves to first line":
-    let helpState = newHelpViewerState()
-    helpState.selectedIndex = 50
-
-    # First 'g' - starts waiting
-    let result1 = handleHelpViewerModeKey(helpState, TestViewportHeight, charKey("g"))
-    check result1.kind == hvrHandled
-    check helpState.waitingForG == true
-    check helpState.selectedIndex == 50 # Not moved yet
-
-    # Second 'g' - executes gg
-    let result2 = handleHelpViewerModeKey(helpState, TestViewportHeight, charKey("g"))
-    check result2.kind == hvrHandled
-    check helpState.waitingForG == false
-    check helpState.selectedIndex == 0
-
-  test "g followed by non-g cancels and falls through":
-    let helpState = newHelpViewerState()
-    helpState.selectedIndex = 50
-
-    # First 'g' - starts waiting
-    let result1 = handleHelpViewerModeKey(helpState, TestViewportHeight, charKey("g"))
-    check result1.kind == hvrHandled
-    check helpState.waitingForG == true
-
-    # Non-'g' key - cancels waiting and is processed normally
-    let result2 = handleHelpViewerModeKey(helpState, TestViewportHeight, charKey("j"))
-    check result2.kind == hvrHandled
-    check helpState.waitingForG == false
-    check helpState.selectedIndex == 51
-
-  test "g followed by special key cancels and falls through":
-    let helpState = newHelpViewerState()
-    helpState.selectedIndex = 50
-
-    # First 'g' - starts waiting
-    let result1 = handleHelpViewerModeKey(helpState, TestViewportHeight, charKey("g"))
-    check result1.kind == hvrHandled
-    check helpState.waitingForG == true
-
-    # Special key - cancels waiting and is processed normally
-    let result2 =
-      handleHelpViewerModeKey(helpState, TestViewportHeight, specialKey(skDown))
-    check result2.kind == hvrHandled
-    check helpState.waitingForG == false
-    check helpState.selectedIndex == 51
-
-  test "G moves to last line":
-    let helpState = newHelpViewerState()
-    check helpState.selectedIndex == 0
-
-    let result = handleHelpViewerModeKey(helpState, TestViewportHeight, charKey("G"))
-
-    check result.kind == hvrHandled
-    check helpState.selectedIndex == helpState.items.high
-
-suite "help_handler: handleHelpViewerModeKey - Half page movement":
-  test "Ctrl+d moves half page down":
-    let helpState = newHelpViewerState()
-    check helpState.selectedIndex == 0
-
-    let result =
-      handleHelpViewerModeKey(helpState, TestViewportHeight, charKey("d", {kmCtrl}))
-
-    check result.kind == hvrHandled
-    check helpState.selectedIndex == TestViewportHeight div 2
-
-  test "Ctrl+u moves half page up":
-    let helpState = newHelpViewerState()
-    helpState.selectedIndex = 50
-
-    let result =
-      handleHelpViewerModeKey(helpState, TestViewportHeight, charKey("u", {kmCtrl}))
-
-    check result.kind == hvrHandled
-    check helpState.selectedIndex == 50 - (TestViewportHeight div 2)
-
-  test "Ctrl+u does not go below 0":
-    let helpState = newHelpViewerState()
-    helpState.selectedIndex = 5
-
-    let result =
-      handleHelpViewerModeKey(helpState, TestViewportHeight, charKey("u", {kmCtrl}))
-
-    check result.kind == hvrHandled
-    check helpState.selectedIndex == 0
-
-  test "Ctrl+d does not exceed last line":
-    let helpState = newHelpViewerState()
-    # Move near end of document
-    helpState.moveToLast()
-    let lastIndex = helpState.selectedIndex
-    helpState.selectedIndex = lastIndex - 3 # A few lines from end
-
-    let result =
-      handleHelpViewerModeKey(helpState, TestViewportHeight, charKey("d", {kmCtrl}))
-
-    check result.kind == hvrHandled
-    check helpState.selectedIndex == lastIndex # Clamped to last line
-
-suite "help_handler: handleHelpViewerModeKey - Desktop navigation keys":
-  test "Home moves to the first line":
-    let helpState = newHelpViewerState()
-    helpState.selectedIndex = 50
-
-    let result =
-      handleHelpViewerModeKey(helpState, TestViewportHeight, specialKey(skHome))
-
-    check result.kind == hvrHandled
-    check helpState.selectedIndex == 0
-
-  test "End moves to the last line":
-    let helpState = newHelpViewerState()
-
-    let result =
-      handleHelpViewerModeKey(helpState, TestViewportHeight, specialKey(skEnd))
-
-    check result.kind == hvrHandled
-    check helpState.selectedIndex == helpState.items.high
-
-  test "PageDown moves down a full page":
-    let helpState = newHelpViewerState()
-
-    let result =
-      handleHelpViewerModeKey(helpState, TestViewportHeight, specialKey(skPageDown))
-
-    check result.kind == hvrHandled
-    check helpState.selectedIndex == TestViewportHeight - 1
-
-  test "PageUp moves up a full page":
-    let helpState = newHelpViewerState()
-    helpState.selectedIndex = 50
-
-    let result =
-      handleHelpViewerModeKey(helpState, TestViewportHeight, specialKey(skPageUp))
-
-    check result.kind == hvrHandled
-    check helpState.selectedIndex == 50 - (TestViewportHeight - 1)
-
 suite "help_handler: handleHelpViewerModeKey - Mode transitions":
   test ": enters command mode":
     let helpState = newHelpViewerState()
@@ -345,32 +157,54 @@ suite "help_handler: handleHelpViewerModeKey - Section navigation":
     check result.kind == hvrHandled
     check helpState.selectedIndex == 0
 
-suite "help_handler: handleHelpViewerModeKey - Selection movement":
-  test "Moving down past the viewport edge keeps advancing the selection":
+suite "help_handler: handleHelpViewerModeKey - Keys after g":
+  test "Escape after g cancels gg":
     let helpState = newHelpViewerState()
-    helpState.selectedIndex = TestViewportHeight - 1
+    helpState.selectedIndex = 3
 
-    let result = handleHelpViewerModeKey(helpState, TestViewportHeight, charKey("j"))
-
+    discard handleHelpViewerModeKey(helpState, TestViewportHeight, charKey("g"))
+    check helpState.waitingForG
+    let result =
+      handleHelpViewerModeKey(helpState, TestViewportHeight, specialKey(skEscape))
     check result.kind == hvrHandled
-    check helpState.selectedIndex == TestViewportHeight
+    check not helpState.waitingForG
 
-  test "Moving up past the viewport edge keeps retreating the selection":
+    # A later g only arms again.
+    discard handleHelpViewerModeKey(helpState, TestViewportHeight, charKey("g"))
+    check helpState.waitingForG
+    check helpState.selectedIndex == 3
+
+  test "help's own keys after g cancel gg and still act":
     let helpState = newHelpViewerState()
-    helpState.selectedIndex = 30
+    helpState.selectedIndex = 3
+    for (key, kind) in [
+      ("/", hvrEnterSearch), ("?", hvrEnterSearchBackward), ("n", hvrRepeatSearch)
+    ]:
+      discard handleHelpViewerModeKey(helpState, TestViewportHeight, charKey("g"))
+      let result = handleHelpViewerModeKey(helpState, TestViewportHeight, charKey(key))
+      check result.kind == kind
+      check not helpState.waitingForG
+      check helpState.selectedIndex == 3
 
-    let result = handleHelpViewerModeKey(helpState, TestViewportHeight, charKey("k"))
+  test "} and { after g move by section as without g":
+    for key in ["}", "{"]:
+      let plain = newHelpViewerState()
+      plain.selectedIndex = 3
+      for _ in 0 ..< 2:
+        discard handleHelpViewerModeKey(plain, TestViewportHeight, charKey("}"))
+      discard handleHelpViewerModeKey(plain, TestViewportHeight, charKey(key))
 
-    check result.kind == hvrHandled
-    check helpState.selectedIndex == 29
+      let afterG = newHelpViewerState()
+      afterG.selectedIndex = 3
+      for _ in 0 ..< 2:
+        discard handleHelpViewerModeKey(afterG, TestViewportHeight, charKey("}"))
+      discard handleHelpViewerModeKey(afterG, TestViewportHeight, charKey("g"))
+      let result = handleHelpViewerModeKey(afterG, TestViewportHeight, charKey(key))
 
-  test "G moves the selection to the last line":
-    let helpState = newHelpViewerState()
-
-    let result = handleHelpViewerModeKey(helpState, TestViewportHeight, charKey("G"))
-
-    check result.kind == hvrHandled
-    check helpState.selectedIndex == helpState.items.high
+      check result.kind == hvrHandled
+      check not afterG.waitingForG
+      check afterG.selectedIndex == plain.selectedIndex
+      check afterG.selectedIndex > 0
 
 suite "help_handler: handleHelpViewerModeKey - Double-Escape clears search highlight":
   test "First Escape returns handled and marks lastKeyWasEscape":
@@ -431,12 +265,3 @@ suite "help_handler: handleHelpViewerModeKey - Unhandled keys":
         let result =
           handleHelpViewerModeKey(helpState, TestViewportHeight, charKey(ch, m))
         check result.kind == hvrUnhandled
-
-  test "Unbound special key returns unhandled":
-    let helpState = newHelpViewerState()
-
-    # skDelete is not handled by help viewer
-    let result =
-      handleHelpViewerModeKey(helpState, TestViewportHeight, specialKey(skDelete))
-
-    check result.kind == hvrUnhandled

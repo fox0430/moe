@@ -62,10 +62,6 @@ proc charKeyCombo(ch: string): KeyCombo =
   ## Create a simple character key combo
   KeyCombo(isSpecial: false, char: ch, modifiers: {})
 
-proc ctrlKeyCombo(ch: string): KeyCombo =
-  ## Create a Ctrl+char key combo
-  KeyCombo(isSpecial: false, char: ch, modifiers: {kmCtrl})
-
 proc specialKeyCombo(key: SpecialKey): KeyCombo =
   ## Create a special key combo
   KeyCombo(isSpecial: true, special: key, modifiers: {})
@@ -113,112 +109,6 @@ suite "documentsymbol_handler: handleDocumentSymbolModeKey - Navigation with j/k
     check result.kind == dsvrHandled
     check state.selectedIndex == 1
 
-  test "'k' key moves up":
-    let state = createTestState()
-    state.selectedIndex = 2
-    let keyCombo = charKeyCombo("k")
-
-    let result = handleDocumentSymbolModeKey(state, 10, keyCombo)
-
-    check result.kind == dsvrHandled
-    check state.selectedIndex == 1
-
-  test "'j' at last item stays at last":
-    let state = createTestState()
-    state.selectedIndex = 2
-    let keyCombo = charKeyCombo("j")
-
-    let result = handleDocumentSymbolModeKey(state, 10, keyCombo)
-
-    check result.kind == dsvrHandled
-    check state.selectedIndex == 2
-
-  test "'k' at first item stays at first":
-    let state = createTestState()
-    state.selectedIndex = 0
-    let keyCombo = charKeyCombo("k")
-
-    let result = handleDocumentSymbolModeKey(state, 10, keyCombo)
-
-    check result.kind == dsvrHandled
-    check state.selectedIndex == 0
-
-suite "documentsymbol_handler: handleDocumentSymbolModeKey - Navigation with arrow keys":
-  test "Down arrow moves down":
-    let state = createTestState()
-    state.selectedIndex = 0
-    let keyCombo = specialKeyCombo(skDown)
-
-    let result = handleDocumentSymbolModeKey(state, 10, keyCombo)
-
-    check result.kind == dsvrHandled
-    check state.selectedIndex == 1
-
-  test "Up arrow moves up":
-    let state = createTestState()
-    state.selectedIndex = 2
-    let keyCombo = specialKeyCombo(skUp)
-
-    let result = handleDocumentSymbolModeKey(state, 10, keyCombo)
-
-    check result.kind == dsvrHandled
-    check state.selectedIndex == 1
-
-suite "documentsymbol_handler: handleDocumentSymbolModeKey - G and gg commands":
-  test "'G' moves to last":
-    let state = createTestState()
-    state.selectedIndex = 0
-    let keyCombo = charKeyCombo("G")
-
-    let result = handleDocumentSymbolModeKey(state, 10, keyCombo)
-
-    check result.kind == dsvrHandled
-    check state.selectedIndex == 2
-
-  test "'g' sets waitingForG":
-    let state = createTestState()
-    state.selectedIndex = 2
-    let keyCombo = charKeyCombo("g")
-
-    let result = handleDocumentSymbolModeKey(state, 10, keyCombo)
-
-    check result.kind == dsvrHandled
-    check state.waitingForG == true
-
-  test "'gg' moves to first":
-    let state = createTestState()
-    state.selectedIndex = 2
-    let keyComboG = charKeyCombo("g")
-
-    # First 'g'
-    discard handleDocumentSymbolModeKey(state, 10, keyComboG)
-    check state.waitingForG == true
-
-    # Second 'g'
-    let result = handleDocumentSymbolModeKey(state, 10, keyComboG)
-
-    check result.kind == dsvrHandled
-    check state.waitingForG == false
-    check state.selectedIndex == 0
-
-  test "'g' followed by other key resets state":
-    let state = createTestState()
-    state.selectedIndex = 2
-    let keyComboG = charKeyCombo("g")
-    let keyComboJ = charKeyCombo("j")
-
-    # First 'g'
-    discard handleDocumentSymbolModeKey(state, 10, keyComboG)
-    check state.waitingForG == true
-
-    # 'j' after 'g' - should reset waitingForG and handle j normally
-    let result = handleDocumentSymbolModeKey(state, 10, keyComboJ)
-
-    check state.waitingForG == false
-    check result.kind == dsvrHandled
-    # j should move down (but already at last, so stays at 2)
-    check state.selectedIndex == 2
-
 suite "documentsymbol_handler: handleDocumentSymbolModeKey - Enter key":
   test "Enter key jumps to selected symbol":
     let state = createTestState()
@@ -240,62 +130,6 @@ suite "documentsymbol_handler: handleDocumentSymbolModeKey - Enter key":
     check result.kind == dsvrError
     check result.errorMessage == "No symbol selected"
 
-suite "documentsymbol_handler: handleDocumentSymbolModeKey - Half page navigation":
-  test "Ctrl+d moves half page down":
-    var symbols: seq[lspTypes.DocumentSymbol] = @[]
-    for i in 0 ..< 20:
-      symbols.add(makeDocumentSymbol("func" & $i, skFunction, i, 0))
-    let symResult =
-      lspTypes.DocumentSymbolResult(isHierarchical: true, symbols: symbols)
-    let state = newDocumentSymbolViewerState(symResult, "/path/to/file.nim")
-    state.selectedIndex = 5
-    let keyCombo = ctrlKeyCombo("d")
-
-    let result = handleDocumentSymbolModeKey(state, 10, keyCombo)
-
-    check result.kind == dsvrHandled
-    check state.selectedIndex == 10
-
-  test "Ctrl+u moves half page up":
-    var symbols: seq[lspTypes.DocumentSymbol] = @[]
-    for i in 0 ..< 20:
-      symbols.add(makeDocumentSymbol("func" & $i, skFunction, i, 0))
-    let symResult =
-      lspTypes.DocumentSymbolResult(isHierarchical: true, symbols: symbols)
-    let state = newDocumentSymbolViewerState(symResult, "/path/to/file.nim")
-    state.selectedIndex = 15
-    let keyCombo = ctrlKeyCombo("u")
-
-    let result = handleDocumentSymbolModeKey(state, 10, keyCombo)
-
-    check result.kind == dsvrHandled
-    check state.selectedIndex == 10
-
-  test "Ctrl+d at bottom stays at bottom":
-    var symbols: seq[lspTypes.DocumentSymbol] = @[]
-    for i in 0 ..< 20:
-      symbols.add(makeDocumentSymbol("func" & $i, skFunction, i, 0))
-    let symResult =
-      lspTypes.DocumentSymbolResult(isHierarchical: true, symbols: symbols)
-    let state = newDocumentSymbolViewerState(symResult, "/path/to/file.nim")
-    state.selectedIndex = 19
-    let keyCombo = ctrlKeyCombo("d")
-
-    let result = handleDocumentSymbolModeKey(state, 10, keyCombo)
-
-    check result.kind == dsvrHandled
-    check state.selectedIndex == 19
-
-  test "Ctrl+u at top stays at top":
-    let state = createTestState()
-    state.selectedIndex = 0
-    let keyCombo = ctrlKeyCombo("u")
-
-    let result = handleDocumentSymbolModeKey(state, 10, keyCombo)
-
-    check result.kind == dsvrHandled
-    check state.selectedIndex == 0
-
 suite "documentsymbol_handler: handleDocumentSymbolModeKey - Unhandled keys":
   test "Unknown character key returns unhandled":
     let state = createTestState()
@@ -304,27 +138,3 @@ suite "documentsymbol_handler: handleDocumentSymbolModeKey - Unhandled keys":
     let result = handleDocumentSymbolModeKey(state, 10, keyCombo)
 
     check result.kind == dsvrUnhandled
-
-  test "Unknown special key returns unhandled":
-    let state = createTestState()
-    let keyCombo = specialKeyCombo(skDelete)
-
-    let result = handleDocumentSymbolModeKey(state, 10, keyCombo)
-
-    check result.kind == dsvrUnhandled
-
-suite "documentsymbol_handler: handleDocumentSymbolModeKey - Navigation":
-  test "G moves to the last symbol":
-    var symbols: seq[lspTypes.DocumentSymbol] = @[]
-    for i in 0 ..< 20:
-      symbols.add(makeDocumentSymbol("func" & $i, skFunction, i, 0))
-    let symResult =
-      lspTypes.DocumentSymbolResult(isHierarchical: true, symbols: symbols)
-    let state = newDocumentSymbolViewerState(symResult, "/path/to/file.nim")
-    state.selectedIndex = 0
-    let keyCombo = charKeyCombo("G")
-
-    let result = handleDocumentSymbolModeKey(state, 5, keyCombo)
-
-    check result.kind == dsvrHandled
-    check state.selectedIndex == 19

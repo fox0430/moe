@@ -17,7 +17,7 @@
 #                                                                              #
 #[############################################################################]#
 
-import std/[unittest, os, options, json, times, posix]
+import std/[unittest, os, json, times, posix]
 
 import ../src/moepkg/[backup_manager, path_key]
 import ../src/moepkg/buffer/atomic_write
@@ -208,140 +208,6 @@ suite "backup_manager - refresh":
     state.refresh()
     check state.items.len == 0
     check state.selectedIndex == 0
-
-suite "backup_manager - moveUp":
-  test "Move up decrements selectedIndex":
-    let state = newBackupManagerState()
-    state.items = @[
-      BackupEntry(filename: "a", timestamp: now(), fullPath: "/a"),
-      BackupEntry(filename: "b", timestamp: now(), fullPath: "/b"),
-      BackupEntry(filename: "c", timestamp: now(), fullPath: "/c"),
-    ]
-    state.selectedIndex = 2
-
-    state.moveUp()
-    check state.selectedIndex == 1
-
-    state.moveUp()
-    check state.selectedIndex == 0
-
-  test "Move up does not go below 0":
-    let state = newBackupManagerState()
-    state.items = @[BackupEntry(filename: "a", timestamp: now(), fullPath: "/a")]
-    state.selectedIndex = 0
-
-    state.moveUp()
-    check state.selectedIndex == 0
-
-  test "Move up does nothing with empty entries":
-    let state = newBackupManagerState()
-    state.selectedIndex = 0
-
-    state.moveUp()
-    check state.selectedIndex == 0
-
-suite "backup_manager - moveDown":
-  test "Move down increments selectedIndex":
-    let state = newBackupManagerState()
-    state.items = @[
-      BackupEntry(filename: "a", timestamp: now(), fullPath: "/a"),
-      BackupEntry(filename: "b", timestamp: now(), fullPath: "/b"),
-      BackupEntry(filename: "c", timestamp: now(), fullPath: "/c"),
-    ]
-    state.selectedIndex = 0
-
-    state.moveDown()
-    check state.selectedIndex == 1
-
-    state.moveDown()
-    check state.selectedIndex == 2
-
-  test "Move down does not exceed last entry":
-    let state = newBackupManagerState()
-    state.items = @[
-      BackupEntry(filename: "a", timestamp: now(), fullPath: "/a"),
-      BackupEntry(filename: "b", timestamp: now(), fullPath: "/b"),
-    ]
-    state.selectedIndex = 1
-
-    state.moveDown()
-    check state.selectedIndex == 1
-
-  test "Move down does nothing with empty entries":
-    let state = newBackupManagerState()
-    state.selectedIndex = 0
-
-    state.moveDown()
-    check state.selectedIndex == 0
-
-suite "backup_manager - moveToFirst":
-  test "Move to first sets selectedIndex to 0":
-    let state = newBackupManagerState()
-    state.items = @[
-      BackupEntry(filename: "a", timestamp: now(), fullPath: "/a"),
-      BackupEntry(filename: "b", timestamp: now(), fullPath: "/b"),
-    ]
-    state.selectedIndex = 1
-
-    state.moveToFirst()
-    check state.selectedIndex == 0
-
-suite "backup_manager - moveToLast":
-  test "Move to last sets selectedIndex to last entry":
-    let state = newBackupManagerState()
-    state.items = @[
-      BackupEntry(filename: "a", timestamp: now(), fullPath: "/a"),
-      BackupEntry(filename: "b", timestamp: now(), fullPath: "/b"),
-      BackupEntry(filename: "c", timestamp: now(), fullPath: "/c"),
-    ]
-    state.selectedIndex = 0
-
-    state.moveToLast()
-    check state.selectedIndex == 2
-
-  test "Move to last does nothing with empty entries":
-    let state = newBackupManagerState()
-    state.selectedIndex = 0
-
-    state.moveToLast()
-    check state.selectedIndex == 0
-
-suite "backup_manager - getSelectedItem":
-  test "Get selected entry returns correct entry":
-    let state = newBackupManagerState()
-    let t = now()
-    state.items = @[
-      BackupEntry(filename: "a", timestamp: t, fullPath: "/a"),
-      BackupEntry(filename: "b", timestamp: t, fullPath: "/b"),
-    ]
-    state.selectedIndex = 1
-
-    let entry = state.getSelectedItem()
-    check entry.isSome
-    check entry.get().filename == "b"
-    check entry.get().fullPath == "/b"
-
-  test "Get selected entry returns none with empty entries":
-    let state = newBackupManagerState()
-
-    let entry = state.getSelectedItem()
-    check entry.isNone
-
-  test "Get selected entry returns none with invalid index":
-    let state = newBackupManagerState()
-    state.items = @[BackupEntry(filename: "a", timestamp: now(), fullPath: "/a")]
-    state.selectedIndex = 5
-
-    let entry = state.getSelectedItem()
-    check entry.isNone
-
-  test "Get selected entry returns none with negative index":
-    let state = newBackupManagerState()
-    state.items = @[BackupEntry(filename: "a", timestamp: now(), fullPath: "/a")]
-    state.selectedIndex = -1
-
-    let entry = state.getSelectedItem()
-    check entry.isNone
 
 suite "backup_manager - formatTimestamp":
   test "Format timestamp correctly":

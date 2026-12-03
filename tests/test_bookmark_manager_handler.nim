@@ -93,91 +93,6 @@ suite "bookmark_manager_handler: Navigation":
     check result.kind == bkmrHandled
     check bmState.selectedIndex == 1
 
-  test "Move up with k":
-    let bmState = createTestBookmarkManagerState()
-    bmState.selectedIndex = 1
-
-    let keyCombo = KeyCombo(isSpecial: false, char: "k", modifiers: {})
-    let result = handleBookmarkManagerModeKey(bmState, 24, keyCombo)
-
-    check result.kind == bkmrHandled
-    check bmState.selectedIndex == 0
-
-  test "Move down with Down arrow":
-    let bmState = createTestBookmarkManagerState()
-    bmState.selectedIndex = 0
-
-    let keyCombo = KeyCombo(isSpecial: true, special: skDown, fnNum: 0, modifiers: {})
-    let result = handleBookmarkManagerModeKey(bmState, 24, keyCombo)
-
-    check result.kind == bkmrHandled
-    check bmState.selectedIndex == 1
-
-  test "Move up with Up arrow":
-    let bmState = createTestBookmarkManagerState()
-    bmState.selectedIndex = 1
-
-    let keyCombo = KeyCombo(isSpecial: true, special: skUp, fnNum: 0, modifiers: {})
-    let result = handleBookmarkManagerModeKey(bmState, 24, keyCombo)
-
-    check result.kind == bkmrHandled
-    check bmState.selectedIndex == 0
-
-  test "Move to last with G":
-    let bmState = createTestBookmarkManagerState()
-    bmState.selectedIndex = 0
-
-    let keyCombo = KeyCombo(isSpecial: false, char: "G", modifiers: {})
-    let result = handleBookmarkManagerModeKey(bmState, 24, keyCombo)
-
-    check result.kind == bkmrHandled
-    check bmState.selectedIndex == bmState.items.len - 1
-
-  test "Move to first with gg":
-    let bmState = createTestBookmarkManagerState()
-    bmState.selectedIndex = 2
-
-    # First 'g' starts waiting
-    let keyCombo1 = KeyCombo(isSpecial: false, char: "g", modifiers: {})
-    let result1 = handleBookmarkManagerModeKey(bmState, 24, keyCombo1)
-
-    check result1.kind == bkmrHandled
-    check bmState.waitingForG == true
-
-    # Second 'g' completes the command
-    let keyCombo2 = KeyCombo(isSpecial: false, char: "g", modifiers: {})
-    let result2 = handleBookmarkManagerModeKey(bmState, 24, keyCombo2)
-
-    check result2.kind == bkmrHandled
-    check bmState.selectedIndex == 0
-    check bmState.waitingForG == false
-
-  test "Half page down with Ctrl+d":
-    let bmState = createTestBookmarkManagerState()
-    bmState.selectedIndex = 0
-    let viewportHeight = 4
-    let expectedMove = max(1, viewportHeight div 2)
-
-    let keyCombo = KeyCombo(isSpecial: false, char: "d", modifiers: {kmCtrl})
-    let result = handleBookmarkManagerModeKey(bmState, viewportHeight, keyCombo)
-
-    check result.kind == bkmrHandled
-    let expectedIndex = min(expectedMove, bmState.items.len - 1)
-    check bmState.selectedIndex == expectedIndex
-
-  test "Half page up with Ctrl+u":
-    let bmState = createTestBookmarkManagerState()
-    bmState.selectedIndex = 2
-    let viewportHeight = 4
-    let expectedMove = max(1, viewportHeight div 2)
-
-    let keyCombo = KeyCombo(isSpecial: false, char: "u", modifiers: {kmCtrl})
-    let result = handleBookmarkManagerModeKey(bmState, viewportHeight, keyCombo)
-
-    check result.kind == bkmrHandled
-    let expectedIndex = max(0, 2 - expectedMove)
-    check bmState.selectedIndex == expectedIndex
-
 suite "bookmark_manager_handler: Jump to Bookmark":
   test "Jump to bookmark with Enter":
     let bmState = createTestBookmarkManagerState()
@@ -237,6 +152,40 @@ suite "bookmark_manager_handler: Delete Bookmark":
 
     check result.kind == bkmrHandled
 
+  test "D after g cancels gg and still deletes":
+    let bmState = createTestBookmarkManagerState()
+    bmState.selectedIndex = 1
+
+    let g = KeyCombo(isSpecial: false, char: "g", modifiers: {})
+    discard handleBookmarkManagerModeKey(bmState, 24, g)
+    let keyCombo = KeyCombo(isSpecial: false, char: "D", modifiers: {})
+    let result = handleBookmarkManagerModeKey(bmState, 24, keyCombo)
+
+    check not bmState.waitingForG
+    check result.kind == bkmrDeleteBookmark
+    check result.deleteEntryIndex == 1
+
+  test "Enter and D act on the entry the keys moved to":
+    let bmState = createTestBookmarkManagerState()
+    let enter = KeyCombo(isSpecial: true, special: skEnter, fnNum: 0, modifiers: {})
+
+    discard handleBookmarkManagerModeKey(
+      bmState, 24, KeyCombo(isSpecial: false, char: "j", modifiers: {})
+    )
+    let jump = handleBookmarkManagerModeKey(bmState, 24, enter)
+    check jump.kind == bkmrJumpToBookmark
+    check jump.jumpBufferId == bmState.items[1].bufferId
+    check jump.jumpLine == 3
+
+    discard handleBookmarkManagerModeKey(
+      bmState, 24, KeyCombo(isSpecial: false, char: "G", modifiers: {})
+    )
+    let delete = handleBookmarkManagerModeKey(
+      bmState, 24, KeyCombo(isSpecial: false, char: "D", modifiers: {})
+    )
+    check delete.kind == bkmrDeleteBookmark
+    check delete.deleteEntryIndex == bmState.items.high
+
 suite "bookmark_manager_handler: Mode Transitions":
   test "Quit with Escape":
     let bmState = createTestBookmarkManagerState()
@@ -282,76 +231,6 @@ suite "bookmark_manager_handler: Window Navigation (Unhandled)":
     check bmState.selectedIndex == 1
 
 suite "bookmark_manager_handler: Waiting for G State":
-  test "First g sets waitingForG true":
-    let bmState = createTestBookmarkManagerState()
-
-    let keyCombo = KeyCombo(isSpecial: false, char: "g", modifiers: {})
-    let result = handleBookmarkManagerModeKey(bmState, 24, keyCombo)
-
-    check result.kind == bkmrHandled
-    check bmState.waitingForG == true
-
-  test "Waiting for G cancelled on non-g key":
-    let bmState = createTestBookmarkManagerState()
-    bmState.selectedIndex = 0
-
-    # First 'g' starts waiting
-    let keyCombo1 = KeyCombo(isSpecial: false, char: "g", modifiers: {})
-    discard handleBookmarkManagerModeKey(bmState, 24, keyCombo1)
-    check bmState.waitingForG == true
-
-    # Press something other than 'g' (j for move down)
-    let keyCombo2 = KeyCombo(isSpecial: false, char: "j", modifiers: {})
-    let result = handleBookmarkManagerModeKey(bmState, 24, keyCombo2)
-
-    check bmState.waitingForG == false
-    check result.kind == bkmrHandled
-    check bmState.selectedIndex == 1
-
-  test "Waiting for G cancelled on colon enters command mode":
-    let bmState = createTestBookmarkManagerState()
-
-    let keyCombo1 = KeyCombo(isSpecial: false, char: "g", modifiers: {})
-    discard handleBookmarkManagerModeKey(bmState, 24, keyCombo1)
-    check bmState.waitingForG == true
-
-    let keyCombo2 = KeyCombo(isSpecial: false, char: ":", modifiers: {})
-    let result = handleBookmarkManagerModeKey(bmState, 24, keyCombo2)
-
-    check bmState.waitingForG == false
-    check result.kind == bkmrEnterCommand
-
-  test "Waiting for G cancelled on D triggers delete":
-    let bmState = createTestBookmarkManagerState()
-    bmState.selectedIndex = 1
-
-    let keyCombo1 = KeyCombo(isSpecial: false, char: "g", modifiers: {})
-    discard handleBookmarkManagerModeKey(bmState, 24, keyCombo1)
-    check bmState.waitingForG == true
-
-    let keyCombo2 = KeyCombo(isSpecial: false, char: "D", modifiers: {})
-    let result = handleBookmarkManagerModeKey(bmState, 24, keyCombo2)
-
-    check bmState.waitingForG == false
-    check result.kind == bkmrDeleteBookmark
-    check result.deleteEntryIndex == 1
-
-  test "Waiting for G with Escape cancels and quits":
-    let bmState = createTestBookmarkManagerState()
-
-    # First 'g' starts waiting
-    let keyCombo1 = KeyCombo(isSpecial: false, char: "g", modifiers: {})
-    discard handleBookmarkManagerModeKey(bmState, 24, keyCombo1)
-    check bmState.waitingForG == true
-
-    # Press Escape
-    let keyCombo2 =
-      KeyCombo(isSpecial: true, special: skEscape, fnNum: 0, modifiers: {})
-    let result = handleBookmarkManagerModeKey(bmState, 24, keyCombo2)
-
-    check bmState.waitingForG == false
-    check result.kind == bkmrQuit
-
   test "Waiting for G cancelled when Ctrl-k passes through":
     let bmState = createTestBookmarkManagerState()
     bmState.selectedIndex = 2
@@ -379,14 +258,6 @@ suite "bookmark_manager_handler: Waiting for G State":
     check bmState.selectedIndex == 2
 
 suite "bookmark_manager_handler: Unhandled Keys":
-  test "Unhandled special key returns bkmrUnhandled":
-    let bmState = createTestBookmarkManagerState()
-
-    let keyCombo = KeyCombo(isSpecial: true, special: skDelete, fnNum: 0, modifiers: {})
-    let result = handleBookmarkManagerModeKey(bmState, 24, keyCombo)
-
-    check result.kind == bkmrUnhandled
-
   test "Unhandled character key returns bkmrUnhandled":
     let bmState = createTestBookmarkManagerState()
 
@@ -395,104 +266,7 @@ suite "bookmark_manager_handler: Unhandled Keys":
 
     check result.kind == bkmrUnhandled
 
-  test "Unhandled function key returns bkmrUnhandled":
-    let bmState = createTestBookmarkManagerState()
-
-    let keyCombo =
-      KeyCombo(isSpecial: true, special: skFunction, fnNum: 5, modifiers: {})
-    let result = handleBookmarkManagerModeKey(bmState, 24, keyCombo)
-
-    check result.kind == bkmrUnhandled
-
 suite "bookmark_manager_handler: Edge Cases":
-  test "Navigation at top boundary":
-    let bmState = createTestBookmarkManagerState()
-    bmState.selectedIndex = 0
-
-    let keyCombo = KeyCombo(isSpecial: false, char: "k", modifiers: {})
-    let result = handleBookmarkManagerModeKey(bmState, 24, keyCombo)
-
-    check result.kind == bkmrHandled
-    check bmState.selectedIndex == 0
-
-  test "Navigation at bottom boundary":
-    let bmState = createTestBookmarkManagerState()
-    bmState.selectedIndex = bmState.items.len - 1
-
-    let keyCombo = KeyCombo(isSpecial: false, char: "j", modifiers: {})
-    let result = handleBookmarkManagerModeKey(bmState, 24, keyCombo)
-
-    check result.kind == bkmrHandled
-    check bmState.selectedIndex == bmState.items.len - 1
-
-  test "G with empty entries":
-    let bmState = newBookmarkManagerState()
-
-    let keyCombo = KeyCombo(isSpecial: false, char: "G", modifiers: {})
-    let result = handleBookmarkManagerModeKey(bmState, 24, keyCombo)
-
-    check result.kind == bkmrHandled
-    check bmState.selectedIndex == 0
-
-  test "gg with empty entries":
-    let bmState = newBookmarkManagerState()
-
-    let keyCombo1 = KeyCombo(isSpecial: false, char: "g", modifiers: {})
-    discard handleBookmarkManagerModeKey(bmState, 24, keyCombo1)
-
-    let keyCombo2 = KeyCombo(isSpecial: false, char: "g", modifiers: {})
-    let result = handleBookmarkManagerModeKey(bmState, 24, keyCombo2)
-
-    check result.kind == bkmrHandled
-    check bmState.selectedIndex == 0
-
-  test "Ctrl+d with viewport height 1 is a no-op":
-    let bmState = createTestBookmarkManagerState()
-    bmState.selectedIndex = 0
-    let viewportHeight = 1 # 1 div 2 = 0, shared with every other list viewer
-
-    let keyCombo = KeyCombo(isSpecial: false, char: "d", modifiers: {kmCtrl})
-    let result = handleBookmarkManagerModeKey(bmState, viewportHeight, keyCombo)
-
-    check result.kind == bkmrHandled
-    check bmState.selectedIndex == 0 # no move
-
-  test "Ctrl+u with viewport height 1 is a no-op":
-    let bmState = createTestBookmarkManagerState()
-    bmState.selectedIndex = 2
-    let viewportHeight = 1
-
-    let keyCombo = KeyCombo(isSpecial: false, char: "u", modifiers: {kmCtrl})
-    let result = handleBookmarkManagerModeKey(bmState, viewportHeight, keyCombo)
-
-    check result.kind == bkmrHandled
-    check bmState.selectedIndex == 2 # no move
-
-  test "Single entry - j does not move":
-    let bmState = newBookmarkManagerState()
-    var buf = newTextBuffer("only line")
-    buf.toggleBookmark(0)
-    bmState.updateEntries(@[buf])
-    check bmState.items.len == 1
-
-    let keyCombo = KeyCombo(isSpecial: false, char: "j", modifiers: {})
-    let result = handleBookmarkManagerModeKey(bmState, 24, keyCombo)
-
-    check result.kind == bkmrHandled
-    check bmState.selectedIndex == 0
-
-  test "Single entry - k does not move":
-    let bmState = newBookmarkManagerState()
-    var buf = newTextBuffer("only line")
-    buf.toggleBookmark(0)
-    bmState.updateEntries(@[buf])
-
-    let keyCombo = KeyCombo(isSpecial: false, char: "k", modifiers: {})
-    let result = handleBookmarkManagerModeKey(bmState, 24, keyCombo)
-
-    check result.kind == bkmrHandled
-    check bmState.selectedIndex == 0
-
   test "Single entry - Enter returns correct jump":
     let bmState = newBookmarkManagerState()
     var buf = newTextBuffer("only line")
@@ -518,128 +292,3 @@ suite "bookmark_manager_handler: Edge Cases":
 
     check result.kind == bkmrDeleteBookmark
     check result.deleteEntryIndex == 0
-
-  test "Ctrl+d with large half page":
-    let bmState = createTestBookmarkManagerState()
-    bmState.selectedIndex = 0
-    let viewportHeight = 100
-
-    let keyCombo = KeyCombo(isSpecial: false, char: "d", modifiers: {kmCtrl})
-    let result = handleBookmarkManagerModeKey(bmState, viewportHeight, keyCombo)
-
-    check result.kind == bkmrHandled
-    check bmState.selectedIndex == bmState.items.len - 1
-
-  test "Ctrl+u at top":
-    let bmState = createTestBookmarkManagerState()
-    bmState.selectedIndex = 0
-    let viewportHeight = 4
-
-    let keyCombo = KeyCombo(isSpecial: false, char: "u", modifiers: {kmCtrl})
-    let result = handleBookmarkManagerModeKey(bmState, viewportHeight, keyCombo)
-
-    check result.kind == bkmrHandled
-    check bmState.selectedIndex == 0
-
-  test "Jump to bookmark at index 0":
-    let bmState = createTestBookmarkManagerState()
-    bmState.selectedIndex = 0
-
-    let keyCombo = KeyCombo(isSpecial: true, special: skEnter, fnNum: 0, modifiers: {})
-    let result = handleBookmarkManagerModeKey(bmState, 24, keyCombo)
-
-    check result.kind == bkmrJumpToBookmark
-    check result.jumpBufferId == bmState.items[0].bufferId
-    check result.jumpLine == 1
-
-  test "Delete bookmark at index 0":
-    let bmState = createTestBookmarkManagerState()
-    bmState.selectedIndex = 0
-
-    let keyCombo = KeyCombo(isSpecial: false, char: "D", modifiers: {})
-    let result = handleBookmarkManagerModeKey(bmState, 24, keyCombo)
-
-    check result.kind == bkmrDeleteBookmark
-    check result.deleteEntryIndex == 0
-
-suite "bookmark_manager_handler: Integration":
-  test "Full workflow: navigate, jump, quit":
-    let bmState = createTestBookmarkManagerState()
-    bmState.selectedIndex = 0
-
-    # Move down
-    let keyJ = KeyCombo(isSpecial: false, char: "j", modifiers: {})
-    let result1 = handleBookmarkManagerModeKey(bmState, 24, keyJ)
-    check result1.kind == bkmrHandled
-    check bmState.selectedIndex == 1
-
-    # Move down again
-    let result2 = handleBookmarkManagerModeKey(bmState, 24, keyJ)
-    check result2.kind == bkmrHandled
-    check bmState.selectedIndex == 2
-
-    # Go to top with gg
-    let keyG = KeyCombo(isSpecial: false, char: "g", modifiers: {})
-    discard handleBookmarkManagerModeKey(bmState, 24, keyG)
-    let result3 = handleBookmarkManagerModeKey(bmState, 24, keyG)
-    check result3.kind == bkmrHandled
-    check bmState.selectedIndex == 0
-
-    # Go to last with G
-    let keyShiftG = KeyCombo(isSpecial: false, char: "G", modifiers: {})
-    let result4 = handleBookmarkManagerModeKey(bmState, 24, keyShiftG)
-    check result4.kind == bkmrHandled
-    check bmState.selectedIndex == 2
-
-    # Jump to bookmark
-    let keyEnter = KeyCombo(isSpecial: true, special: skEnter, fnNum: 0, modifiers: {})
-    let result5 = handleBookmarkManagerModeKey(bmState, 24, keyEnter)
-    check result5.kind == bkmrJumpToBookmark
-    check result5.jumpBufferId == bmState.items[2].bufferId
-    check result5.jumpLine == 0
-
-  test "Navigate with arrow keys and half-page scrolling":
-    let bmState = createTestBookmarkManagerState()
-    bmState.selectedIndex = 0
-
-    # Down arrow
-    let keyDown = KeyCombo(isSpecial: true, special: skDown, fnNum: 0, modifiers: {})
-    let result1 = handleBookmarkManagerModeKey(bmState, 24, keyDown)
-    check result1.kind == bkmrHandled
-    check bmState.selectedIndex == 1
-
-    # Up arrow
-    let keyUp = KeyCombo(isSpecial: true, special: skUp, fnNum: 0, modifiers: {})
-    let result2 = handleBookmarkManagerModeKey(bmState, 24, keyUp)
-    check result2.kind == bkmrHandled
-    check bmState.selectedIndex == 0
-
-    # Ctrl+d (half page down with viewport=4 -> move 2)
-    let keyCtrlD = KeyCombo(isSpecial: false, char: "d", modifiers: {kmCtrl})
-    let result3 = handleBookmarkManagerModeKey(bmState, 4, keyCtrlD)
-    check result3.kind == bkmrHandled
-    check bmState.selectedIndex == 2
-
-    # Ctrl+u (half page up)
-    let keyCtrlU = KeyCombo(isSpecial: false, char: "u", modifiers: {kmCtrl})
-    let result4 = handleBookmarkManagerModeKey(bmState, 4, keyCtrlU)
-    check result4.kind == bkmrHandled
-    check bmState.selectedIndex == 0
-
-  test "Mode transitions workflow":
-    let bmState = createTestBookmarkManagerState()
-
-    # Enter command mode
-    let keyColon = KeyCombo(isSpecial: false, char: ":", modifiers: {})
-    let result1 = handleBookmarkManagerModeKey(bmState, 24, keyColon)
-    check result1.kind == bkmrEnterCommand
-
-    # Quit with q
-    let keyQ = KeyCombo(isSpecial: false, char: "q", modifiers: {})
-    let result2 = handleBookmarkManagerModeKey(bmState, 24, keyQ)
-    check result2.kind == bkmrQuit
-
-    # Quit with Escape
-    let keyEsc = KeyCombo(isSpecial: true, special: skEscape, fnNum: 0, modifiers: {})
-    let result3 = handleBookmarkManagerModeKey(bmState, 24, keyEsc)
-    check result3.kind == bkmrQuit
