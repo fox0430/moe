@@ -225,9 +225,13 @@ proc advancePickerPreview*(e: Editor, now: MonoTime, onScreen: bool) =
   ## own buffers only. Nothing is read while the screen has no room for the
   ## preview (`onScreen` false).
   if not e.state.showsPickerPreview:
-    # Turned back on, the selection is looked at anew, file stamp included.
+    # Turned back on, the selection is looked at anew, file stamp included;
+    # with no selection the last subject would stay.
     if not e.state.picker.isNil:
       e.state.picker.preview.item = none(int)
+      e.state.picker.preview.subject = PreviewSubject(kind: pvNone)
+      e.state.picker.preview.reads.setLen(0)
+      e.state.picker.preview.scrollItem = none(int)
     return
   if not onScreen:
     return

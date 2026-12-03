@@ -1068,8 +1068,10 @@ file shows: its buffer as it is, or the start of the file once the selection
 rests on it; `[Picker] preview = false` shows none, and Shift-Down and
 Shift-Up then recall the query history as on the command line. With
 `[Picker] fuzzy = false` each word of the query matches only unbroken and the
-list keeps the source's order. The query is edited as the command line is,
-but for these keys.
+list keeps the source's order. With `[Picker] sortOrder = "descending"` the
+best item is on the list's bottom row and the rest go up from it; the keys
+still move down and up the screen. The query is edited as the command line
+is, but for these keys.
 <!-- AUTO-GEN:end PickerIntro -->
 
 <details open>
@@ -1081,8 +1083,8 @@ but for these keys.
 | <kbd>**Enter**</kbd> | Open the selected item |
 | <kbd>**Ctrl**</kbd> <kbd>**v**</kbd> | Open the selected item in a vertical split |
 | <kbd>**Ctrl**</kbd> <kbd>**x**</kbd> | Open the selected item in a split |
-| <kbd>**Down**</kbd> OR <kbd>**Ctrl**</kbd> <kbd>**n**</kbd> | Select the next item |
-| <kbd>**Up**</kbd> OR <kbd>**Ctrl**</kbd> <kbd>**p**</kbd> | Select the previous item |
+| <kbd>**Down**</kbd> OR <kbd>**Ctrl**</kbd> <kbd>**n**</kbd> | Select the item below |
+| <kbd>**Up**</kbd> OR <kbd>**Ctrl**</kbd> <kbd>**p**</kbd> | Select the item above |
 | <kbd>**Page Down**</kbd> | Select the item a page down |
 | <kbd>**Page Up**</kbd> | Select the item a page up |
 | <kbd>**Shift**</kbd> <kbd>**Down**</kbd> | Scroll the preview down half its height |

@@ -47,6 +47,8 @@ type
     count*: string ## Matched / all
     message*: string ## Why the source has no items
     rows*: seq[PickerRowView]
+      ## In the list's order; the first on the top row, or the bottom one with `bottomUp`
+    bottomUp*: bool ## The rows go up from the list's bottom row
 
 proc pickerCount*(s: PickerSession): string =
   $s.rowCount & "/" & $s.items.len
@@ -59,6 +61,7 @@ proc pickerView*(state: EditorState, height: int): PickerView =
   (result.query, result.cursor) = state.input.line.shownPromptLine
   result.count = s.pickerCount
   result.message = s.message
+  result.bottomUp = state.config.picker.sortOrder == psoDescending
   let selected = s.selectedRow
   var
     scratch: FuzzyMatcher
@@ -206,13 +209,19 @@ proc renderPicker*(
         buffer.drawText(frame.x + 2, y, right - 1, " " & previewTitle & " ", title)
 
   let list = layout.list
+  template rowY(i: int): int =
+    if view.bottomUp:
+      list.y + list.height - 1 - i
+    else:
+      list.y + i
+
   if view.rows.len == 0 and view.message.len > 0 and list.height > 0:
-    buffer.drawText(list.x + 1, list.y, list.x + list.width, view.message, detail)
+    buffer.drawText(list.x + 1, rowY(0), list.x + list.width, view.message, detail)
   for i, row in view.rows:
     if i >= list.height:
       break
     let
-      y = list.y + i
+      y = rowY(i)
       style = if row.selected: current else: normal
       matchStyle = if row.selected: matchSel else: match
     # Take the match's foreground and modifiers, as Neovim lays PmenuMatch over

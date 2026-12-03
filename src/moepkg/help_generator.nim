@@ -998,8 +998,10 @@ const PickerIntro* =
   "rests on it; `[Picker] preview = false` shows none, and Shift-Down and\n" &
   "Shift-Up then recall the query history as on the command line. With\n" &
   "`[Picker] fuzzy = false` each word of the query matches only unbroken and the\n" &
-  "list keeps the source's order. The query is edited as the command line is,\n" &
-  "but for these keys.\n" ## What comes before the keys of PickerCommands.
+  "list keeps the source's order. With `[Picker] sortOrder = \"descending\"` the\n" &
+  "best item is on the list's bottom row and the rest go up from it; the keys\n" &
+  "still move down and up the screen. The query is edited as the command line\n" &
+  "is, but for these keys.\n" ## What comes before the keys of PickerCommands.
 
 const PickerCommands*: HelpGroup = HelpGroup(
   ## The keys of a picker that differ from the command line's.
@@ -1009,8 +1011,8 @@ const PickerCommands*: HelpGroup = HelpGroup(
       syntax: "Ctrl-v", description: "Open the selected item in a vertical split"
     ),
     HelpEntry(syntax: "Ctrl-x", description: "Open the selected item in a split"),
-    HelpEntry(syntax: "Down or Ctrl-n", description: "Select the next item"),
-    HelpEntry(syntax: "Up or Ctrl-p", description: "Select the previous item"),
+    HelpEntry(syntax: "Down or Ctrl-n", description: "Select the item below"),
+    HelpEntry(syntax: "Up or Ctrl-p", description: "Select the item above"),
     HelpEntry(syntax: "Page Down", description: "Select the item a page down"),
     HelpEntry(syntax: "Page Up", description: "Select the item a page up"),
     HelpEntry(

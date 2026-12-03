@@ -104,6 +104,10 @@ type
     bsmNoIndent = "noIndent" ## Split pair onto 3 lines without indenting
     bsmIndent = "indent" ## Split pair and indent the middle line one step deeper
 
+  PickerSortOrder* = enum
+    psoAscending = "ascending" ## The best match on the list's top row
+    psoDescending = "descending" ## The best match on the list's bottom row
+
   # Standard settings
   StandardConfig* {.cfgSection: "Standard".} = object
     number* {.cfg, cfgDocDescription: "Display line numbers".}: bool
@@ -578,6 +582,11 @@ type
         "Match the picker's query fuzzily; false matches each word only unbroken"
     .}: bool
     preview* {.cfg, cfgDocDescription: "Preview the selected item's file".}: bool
+    sortOrder* {.
+      cfg,
+      cfgDocDescription:
+        "Sort the picker's list in ascending (best on top) or descending (best at the bottom) order"
+    .}: PickerSortOrder
 
   # Autocomplete settings
   AutocompleteConfig* {.cfgSection: "Autocomplete".} = object

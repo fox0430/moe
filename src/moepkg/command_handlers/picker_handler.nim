@@ -25,7 +25,7 @@
 import std/[monotimes, options]
 
 import ../[editor, types, key_bindings, prompt_line]
-import ../picker/[session, render, layout, preview]
+import ../picker/[session, render, layout]
 import result_processor, handler_result
 
 const PickerKeys = [
@@ -119,15 +119,18 @@ proc editPickerLine(e: Editor, key: KeyCombo) =
 proc runPickerAction(e: Editor, action: PickerAction): ReplayOutcome =
   e.syncPicker()
   let s = e.state.picker
+  # The keys move down and up the screen, so toward the best on a list sorted
+  # descending.
+  let down = if e.config.picker.sortOrder == psoDescending: -1 else: 1
   case action
   of paNext:
-    s.moveSelection(1)
+    s.moveSelection(down)
   of paPrevious:
-    s.moveSelection(-1)
+    s.moveSelection(-down)
   of paPageDown:
-    s.moveSelection(e.listHeight)
+    s.moveSelection(down * e.listHeight)
   of paPageUp:
-    s.moveSelection(-e.listHeight)
+    s.moveSelection(-down * e.listHeight)
   of paSplit:
     return e.confirmPicker(vpHSplit)
   of paVSplit:

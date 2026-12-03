@@ -223,7 +223,7 @@ proc newEditorConfig*(): EditorConfig =
     filer: FilerConfig(showIcons: true),
     fileTree: FileTreeConfig(width: 30),
     diffViewer: DiffViewerConfig(sideBySide: false, wordHighlight: true),
-    picker: PickerConfig(fuzzy: true, preview: true),
+    picker: PickerConfig(fuzzy: true, preview: true, sortOrder: psoAscending),
     autocomplete:
       AutocompleteConfig(enable: true, windowBorder: true, lspOnlyAfterDot: false),
     autoSave: AutoSaveConfig(enable: true, interval: 5),

@@ -691,6 +691,49 @@ suite "picker preview: [Picker] preview":
     e.settlePreview()
     check e.pickerPreviewView.buffer.getLine(0) == "second, longer"
 
+  test "Turned off, the files read are let go":
+    let e = newPreviewEditor()
+    let a = dir / "a.txt"
+    writeFile(a, "a\n")
+    e.openFilePicker([a])
+    e.settlePreview()
+    check e.state.picker.preview.reads.len == 1
+    e.config.picker.preview = false
+    e.settlePreview()
+    check e.state.picker.preview.reads.len == 0
+
+  test "Turned on with no selection, the last file is not shown":
+    let e = newPreviewEditor()
+    let a = dir / "a.txt"
+    writeFile(a, "a\n")
+    e.openFilePicker([a])
+    e.settlePreview()
+    check e.pickerPreviewView.buffer.getLine(0) == "a"
+    e.config.picker.preview = false
+    e.settlePreview()
+    e.state.picker.advancePicker("zzz", fuzzy = true)
+    check e.state.picker.selectedItemIndex.isNone
+    e.config.picker.preview = true
+    e.settlePreview()
+    check e.pickerPreviewView.buffer == nil
+    check e.state.picker.preview.reads.len == 0
+
+  test "Turned off and on, the preview starts at the top":
+    let e = newPreviewEditor()
+    let a = dir / "a.txt"
+    writeFile(a, numbered("a", 100))
+    e.openFilePicker([a])
+    discard e.frame()
+    e.settlePreview()
+    check e.handleKeyCombo(ShiftDown)
+    check e.halfPreview > 0
+    check e.pickerPreviewView.topLine == e.halfPreview
+    e.config.picker.preview = false
+    e.settlePreview()
+    e.config.picker.preview = true
+    e.settlePreview()
+    check e.pickerPreviewView.topLine == 0
+
 suite "picker preview: layout":
   test "Beside the list on a wide screen":
     let l = pickerLayout(120, 40, 2, preview = true)

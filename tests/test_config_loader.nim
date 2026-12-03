@@ -1578,6 +1578,26 @@ splitType = "diagonal"
     check "StartUp.FileOpen.splitType" in vr.errors[0].name
     check config.startUpFileOpen.splitType == stVertical # Default value
 
+suite "Config Validation - Picker section":
+  test "sortOrder is read":
+    let tomlStr = """
+[Picker]
+sortOrder = "descending"
+"""
+    let (config, vr) = loadFromTomlString(tomlStr)
+    check not vr.hasErrors
+    check config.picker.sortOrder == psoDescending
+
+  test "Invalid sortOrder is detected":
+    let tomlStr = """
+[Picker]
+sortOrder = "random"
+"""
+    let (config, vr) = loadFromTomlString(tomlStr)
+    check vr.hasErrors
+    check "Picker.sortOrder" in vr.errors[0].name
+    check config.picker.sortOrder == psoAscending # Default value
+
 suite "Config Validation - StartUp.FileTree section":
   test "Valid StartUp.FileTree config passes validation":
     let tomlStr = """

@@ -186,8 +186,8 @@ proc moveSelection*(s: PickerSession, rows: int) =
   s.selected = some(item)
 
 proc keepSelectionVisible*(s: PickerSession, height: int) =
-  ## Scroll the list so the selection shows in `height` rows, which the list
-  ## fills down to its last row when it can.
+  ## Scroll the list so the selection shows in `height` rows, all of them
+  ## holding items when the list has enough.
   pickerEnsureVisible(max(0, s.selectedRow), s.topIndex, height)
   if height > 0:
     s.topIndex = min(s.topIndex, max(0, s.rowCount - height))

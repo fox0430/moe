@@ -128,6 +128,11 @@ proc parseBracketSplitMode*(s: string): BracketSplitMode =
   of "indent": bsmIndent
   else: bsmDisable
 
+proc parsePickerSortOrder*(s: string): PickerSortOrder =
+  case s
+  of "descending": psoDescending
+  else: psoAscending
+
 # Integrated load+validate helper functions
 # These functions validate and load in one step.
 # Invalid values are skipped (keeping defaults) and errors are collected.
@@ -436,3 +441,4 @@ const
   ValidHighlightBackends* = ["builtin", "matter"]
   ValidBracketSplitModes* = ["disable", "noIndent", "indent"]
   ValidFoldMethods* = ["manual", "indent"]
+  ValidPickerSortOrders* = ["ascending", "descending"]
