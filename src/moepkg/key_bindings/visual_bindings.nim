@@ -98,6 +98,7 @@ const SharedVisualBindings: seq[tuple[key, cmd: string]] = @[
   ("g #", "search-word-backward-partial"),
   ("C-\\ C-n", "end-command"),
   ("C-\\ C-g", "end-command"),
+  ("C-l", "redraw"),
   # Edit
   ("I", "visual-to-insert"),
   ("d", "visual-delete"),

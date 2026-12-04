@@ -2786,6 +2786,27 @@ suite "NormalModeHandler - dn and cn on the only match":
       check state.cursor == BufferPosition(line: 0, column: 0)
       check state.mode == mode
 
+suite "NormalModeHandler - Ctrl-L":
+  test "Ctrl-L asks the frontend to repaint and changes nothing else":
+    let buf = newTextBuffer()
+    discard buf.insertText(BufferPosition(line: 0, column: 0), "Hello\nWorld")
+    let handler = createTestHandler(buf)
+    let state = createTestState()
+    state.cursor = BufferPosition(line: 1, column: 2)
+
+    let r = handler.handleNormalModeKey(
+      buf,
+      state,
+      createTestViewport(),
+      KeyCombo(isSpecial: false, char: "l", modifiers: {kmCtrl}),
+    )
+
+    check r.kind == nmrHandled
+    check state.mode == EditorMode.Normal
+    check state.cursor == BufferPosition(line: 1, column: 2)
+    check state.takeRepaintRequest()
+    check not state.takeRepaintRequest()
+
 suite "NormalModeHandler - guu / gUU (case operator on lines)":
   proc pressKeys(
       handler: NormalModeHandler,

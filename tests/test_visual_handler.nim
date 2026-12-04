@@ -780,3 +780,24 @@ suite "VisualModeHandler - Escape returns to previousMode":
     check r.modeTransition.get == EditorMode.LogViewer
     check state.mode == EditorMode.LogViewer
     check not state.visualSelection.active
+
+suite "VisualModeHandler - Ctrl-L":
+  test "Ctrl-L repaints and keeps the selection in each Visual mode":
+    for kind in [vskChar, vskLine, vskBlock]:
+      let buf = newTextBuffer()
+      discard buf.insertText(BufferPosition(line: 0, column: 0), "hello world\nfoo")
+      let handler = createTestHandler(buf)
+      let state = createTestState()
+      state.selectVisual(
+        BufferPosition(line: 0, column: 0), BufferPosition(line: 1, column: 2), kind
+      )
+      let viewport = createTestViewport()
+
+      let keyCombo = KeyCombo(isSpecial: false, char: "l", modifiers: {kmCtrl})
+      let r = handler.handleVisualModeKey(buf, state, viewport, keyCombo)
+
+      check r.kind == vmrHandled
+      check state.mode == kind.visualMode
+      check state.visualSelection.active
+      check state.cursor == BufferPosition(line: 1, column: 2)
+      check state.takeRepaintRequest()
