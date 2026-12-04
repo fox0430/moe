@@ -27,6 +27,8 @@ import
     emergency, recovery_format, recovery_index, recovery_store,
   ]
 import ../src/moepkg/types/editor_types
+import ../src/moepkg/editor_substitute
+import ../src/moepkg/command_line/substitute_parser
 
 when defined(posix):
   from std/posix import getuid, mkfifo
@@ -195,6 +197,76 @@ suite "emergency - emergencySaveBuffers":
     check metadata["files"].len == 1
     check metadata["files"][0]["name"].getStr == extractFilename(savedPaths[0])
     check metadata["files"][0]["origin"].getStr == testFile
+
+  test "A substitute preview's copy holds the text from before its lines":
+    let e = createTestEditor()
+
+    let testFile = getTempDir() / "moe_test_emergency_preview.txt"
+    writeFile(testFile, "foo\nkeep\nfoo\n")
+    defer:
+      removeFile(testFile)
+
+    check e.loadFile(testFile).isOk
+    check e.activeBuffer.insertText(BufferPosition(line: 0, column: 0), "x").isOk
+    e.startSubstitutePreview()
+    e.updateSubstitutePreview("foo", "bar", "".parseSubstituteFlags, smRegex)
+    check e.activeBuffer.getLine(0) == "xbar"
+
+    let savedPaths = saveSession(e)
+    check savedPaths.len == 1
+    check readFile(savedPaths[0]) == "xfoo\nkeep\nfoo\n"
+    # Rebuilt, not restored: the buffer still shows the preview.
+    check e.activeBuffer.getLine(0) == "xbar"
+    check e.state.ui.substitutePreview.swap.isSome
+
+  test "A preview's lines the buffer changed under are saved as they are":
+    let e = createTestEditor()
+
+    let testFile = getTempDir() / "moe_test_emergency_preview_kept.txt"
+    writeFile(testFile, "foo\n")
+    defer:
+      removeFile(testFile)
+
+    check e.loadFile(testFile).isOk
+    e.startSubstitutePreview()
+    e.updateSubstitutePreview("foo", "bar", "".parseSubstituteFlags, smRegex)
+    check e.state.ui.substitutePreview.swap.isSome
+    # Something else swaps rows in after the preview, counting no change.
+    check e.activeBuffer.replaceLinesNoUndo(0, 1, ["baz"]).isSome
+    check not e.activeBuffer.isModified
+
+    let savedPaths = saveSession(e)
+    check savedPaths.len == 1
+    check readFile(savedPaths[0]) == "baz\n"
+
+  test "A preview on a buffer in another window is rebuilt too":
+    let e = createTestEditor()
+
+    let
+      previewed = getTempDir() / "moe_test_emergency_preview_a.txt"
+      other = getTempDir() / "moe_test_emergency_preview_b.txt"
+    writeFile(previewed, "foo\n")
+    writeFile(other, "foo")
+    defer:
+      removeFile(previewed)
+      removeFile(other)
+
+    check e.loadFile(previewed).isOk
+    let previewedBuffer = e.activeBuffer
+    check previewedBuffer.insertText(BufferPosition(line: 0, column: 0), "x").isOk
+    e.startSubstitutePreview()
+    e.updateSubstitutePreview("foo", "bar", "".parseSubstituteFlags, smRegex)
+    let otherBuffer = newTextBuffer("foo", some(other))
+    discard e.vsplitWithBuffer(otherBuffer)
+    check e.activeBuffer == otherBuffer
+    check otherBuffer.insertText(BufferPosition(line: 0, column: 0), "y").isOk
+
+    var contents: seq[string]
+    for path in saveSession(e):
+      contents.add readFile(path)
+    check contents.len == 2
+    check "xfoo\n" in contents
+    check contents.anyIt(it.startsWith("yfoo"))
 
   test "A copy is committed from its scratch name, not written in place":
     let e = createTestEditor()

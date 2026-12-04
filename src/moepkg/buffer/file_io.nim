@@ -589,14 +589,14 @@ proc loadFileWithDecoded*(
 
   return Result[(), string].ok ()
 
-proc fileContent(buffer: TextBuffer, endOfLine: bool): string =
-  ## The buffer content as written to a file whose last line ends when
-  ## `endOfLine`. Internal \n line endings are restored to the original line
-  ## ending style and internal UTF-8 is encoded back to the buffer's on-disk
-  ## encoding.
+proc fileContent(buffer: TextBuffer, text: string, endOfLine: bool): string =
+  ## `text`, in getTextString's form, as `buffer` writes it to a file whose
+  ## last line ends when `endOfLine`. Internal \n line endings are restored to
+  ## the original line ending style and internal UTF-8 is encoded back to the
+  ## buffer's on-disk encoding.
+  result = text
   if not buffer.allowsTextTransforms:
     # Raw buffer: return bytes verbatim.
-    result = buffer.getTextString
     # Restore trailing newline from `endOfLine`.
     if endOfLine:
       if not result.endsWith("\n"):
@@ -604,7 +604,6 @@ proc fileContent(buffer: TextBuffer, endOfLine: bool): string =
     elif result.endsWith("\n"):
       result.setLen(result.len - 1)
     return result
-  result = buffer.getTextString
 
   # Restore original line ending style (internal representation uses \n only)
   case buffer.lineEnding
@@ -650,14 +649,18 @@ proc fileContent(buffer: TextBuffer, endOfLine: bool): string =
 proc getFileContent*(buffer: TextBuffer): string =
   ## Get the buffer content as it would be written to a file, its last line
   ## ended or not as `endOfLine` says.
-  buffer.fileContent(buffer.endOfLine)
+  buffer.fileContent(buffer.getTextString, buffer.endOfLine)
+
+proc getFileContent*(buffer: TextBuffer, text: string): string =
+  ## `text`, in getTextString's form, as saving `buffer` would write it.
+  buffer.fileContent(text, buffer.endOfLine)
 
 proc getFilterInput*(buffer: TextBuffer): string =
   ## The buffer as a filter command reads it: as written to its file, but with
   ## the last line always ended, so an unchanged answer reads back through
   ## `decodeTransformedContent` as the same lines. Without its end, a last line
   ## left empty would be lost.
-  buffer.fileContent(endOfLine = true)
+  buffer.fileContent(buffer.getTextString, endOfLine = true)
 
 proc fileHoldsBuffer*(b: TextBuffer): bool =
   ## Whether `b`'s file is exactly what saving `b` would write.

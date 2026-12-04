@@ -44,6 +44,17 @@ proc startSubstitutePreview*(e: Editor) =
     originalView: e.activeWindow.viewport.viewState,
   )
 
+proc previewIsOn*(e: Editor, buffer: TextBuffer): bool =
+  ## Whether a `:s` preview is open on `buffer`, holding its lines or not.
+  e.state.ui.substitutePreview.isActive and e.state.ui.substitutePreview.buffer == buffer
+
+proc holdsPreviewText*(e: Editor, buffer: TextBuffer): bool =
+  ## Whether `buffer` now holds lines the preview wrote, not the user's text.
+  template preview(): untyped =
+    e.state.ui.substitutePreview
+
+  preview.isActive and preview.swap.isSome and preview.buffer == buffer
+
 proc inPreview*(e: Editor, pos: BufferPosition): BufferPosition =
   ## Where the preview took a pre-preview cursor at `pos`: down with its line,
   ## as a mark, and on what is left of it.

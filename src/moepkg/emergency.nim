@@ -31,7 +31,11 @@ when defined(posix):
   from std/posix import mkdir, Mode
 
 import
-  types/editor_types, buffer/[core, file_io], path_key, recovery_format, unicode_utils
+  types/editor_types,
+  buffer/[core, edit, file_io],
+  path_key,
+  recovery_format,
+  unicode_utils
 
 const MaxSessionDirAttempts = 64
 
@@ -221,15 +225,35 @@ proc emergencySaveBuffers*(
   # Their text is taken again then, not held meanwhile.
   var unchanged: seq[TextBuffer]
 
+  # A live `:s` preview's lines are replacements nobody confirmed, so its
+  # buffer's copy holds the text from before them. That text is rebuilt, not
+  # restored: the buffer is left as it is, since the crash may lie in what a
+  # restore would run. If the buffer changed under the preview the lines stay
+  # and count as modified, as cancelling the preview would leave them.
+  template preview(): untyped =
+    editor.state.ui.substitutePreview
+
+  let
+    previewBuffer =
+      if preview.isActive and preview.swap.isSome: preview.buffer else: nil
+    previewKept =
+      not previewBuffer.isNil and not previewBuffer.isLatest(preview.swap.get)
+
+  proc contentOf(buf: TextBuffer): string {.raises: [CatchableError].} =
+    if buf == previewBuffer and not previewKept:
+      buf.getFileContent(buf.textBefore(preview.swap.get).get)
+    else:
+      buf.getFileContent()
+
   # Iterate `e.buffers`, not windows: windows only expose the foreground tab.
   for buf in editor.buffers:
-    if not buf.isModified:
+    if not buf.isModified and not (buf == previewBuffer and previewKept):
       continue
 
     var content = ""
     var failure = ""
     try:
-      content = buf.getFileContent()
+      content = buf.contentOf()
     except CatchableError as e:
       failure = sanitizeForDisplay(e.msg)
     if failure.len == 0 and buf.lastLoadedContent == some(fingerprint(content)) and
@@ -245,7 +269,7 @@ proc emergencySaveBuffers*(
   for buf in unchanged:
     var content = ""
     try:
-      content = buf.getFileContent()
+      content = buf.contentOf()
     except CatchableError as e:
       discard preserve(buf, "", sanitizeForDisplay(e.msg))
       continue

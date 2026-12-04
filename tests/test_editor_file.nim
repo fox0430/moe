@@ -27,7 +27,8 @@ import
     editor_window_layout,
   ]
 import ../src/moepkg/command_handlers/[editor_ops, result_processor]
-import ../src/moepkg/[cmdline, message_log]
+import ../src/moepkg/[cmdline, message_log, editor_substitute]
+import ../src/moepkg/command_line/substitute_parser
 import ../src/moepkg/command_handlers/startup_commands
 import ../src/moepkg/command_handlers/handler_result
 import ../src/moepkg/handler
@@ -1672,6 +1673,94 @@ suite "Editor - autoSave":
     check not bgBuf.isModified
     check readFile(bgFile).startsWith("B:bg-original")
 
+  template autoSaveDuringPreview(name: string, content: string, trim: bool) =
+    test name:
+      let config = newEditorConfig()
+      config.autoSave.enable = true
+      config.autoSave.interval = 1
+      let e = createTestEditorWithConfig(config)
+      let f = getTempDir() / "moe_test_autosave_preview.txt"
+      writeFile(f, content)
+      defer:
+        removeFile(f)
+      check e.loadFile(f).isOk
+      if trim:
+        e.activeBuffer.editorConfig =
+          some(BufferEditorConfig(trimTrailingWhitespace: some(true)))
+      check e.activeBuffer.insertText(BufferPosition(line: 0, column: 0), "x").isOk
+      let edited = e.activeBuffer.getLine(0)
+      e.startSubstitutePreview()
+      e.updateSubstitutePreview("foo", "bar", "".parseSubstituteFlags, smRegex)
+      check e.activeBuffer.getLine(0).startsWith("xbar")
+      e.state.timing.lastAutoSave = getMonoTime() - initDuration(hours = 1)
+
+      e.autoSave()
+
+      check readFile(f) == content
+      # Held back once per interval, not retried on every tick.
+      check getMonoTime() - e.state.timing.lastAutoSave < initDuration(minutes = 1)
+      check e.state.timing.autoSaveAfterPreview
+      e.cancelSubstitutePreview()
+      check e.activeBuffer.getLine(0) == edited
+      check e.activeBuffer.isModified
+
+      # Due again at once, not an interval later.
+      e.autoSave()
+      check not e.activeBuffer.isModified
+      check readFile(f) == e.activeBuffer.getFileContent()
+
+  autoSaveDuringPreview(
+    "Auto save skips a buffer showing a substitute preview", "foo\n", false
+  )
+  autoSaveDuringPreview(
+    "Auto save skips a substitute preview with trim on", "foo   \n", true
+  )
+
+  test "Auto save does not trim under a substitute preview that matched nothing":
+    let config = newEditorConfig()
+    config.autoSave.enable = true
+    config.autoSave.interval = 1
+    let e = createTestEditorWithConfig(config)
+    let f = getTempDir() / "moe_test_autosave_preview_nomatch.txt"
+    writeFile(f, "foo   \n")
+    defer:
+      removeFile(f)
+    check e.loadFile(f).isOk
+    e.activeBuffer.editorConfig =
+      some(BufferEditorConfig(trimTrailingWhitespace: some(true)))
+    check e.activeBuffer.insertText(BufferPosition(line: 0, column: 0), "x").isOk
+    e.startSubstitutePreview()
+    e.updateSubstitutePreview("zzz", "bar", "".parseSubstituteFlags, smRegex)
+    check e.state.ui.substitutePreview.swap.isNone
+    e.state.timing.lastAutoSave = getMonoTime() - initDuration(hours = 1)
+
+    e.autoSave()
+
+    check readFile(f) == "foo   \n"
+    check e.activeBuffer.getLine(0) == "xfoo   "
+    check e.activeBuffer.isModified
+
+  test "Auto save writes a previewed buffer once the preview is cancelled":
+    let config = newEditorConfig()
+    config.autoSave.enable = true
+    config.autoSave.interval = 1
+    let e = createTestEditorWithConfig(config)
+    let f = getTempDir() / "moe_test_autosave_preview_restored.txt"
+    writeFile(f, "foo\n")
+    defer:
+      removeFile(f)
+    check e.loadFile(f).isOk
+    check e.activeBuffer.insertText(BufferPosition(line: 0, column: 0), "x").isOk
+    e.startSubstitutePreview()
+    e.updateSubstitutePreview("foo", "bar", "".parseSubstituteFlags, smRegex)
+    e.cancelSubstitutePreview()
+    e.state.timing.lastAutoSave = getMonoTime() - initDuration(hours = 1)
+
+    e.autoSave()
+
+    check readFile(f) == "xfoo\n"
+    check not e.activeBuffer.isModified
+
   autoSaveTrimRevertScenario(createTestEditor(), " [GapBuffer]")
   autoSaveTrimRevertScenario(
     createTestEditorWithBackend(bbcPieceTable), " [PieceTable]"
@@ -1761,6 +1850,36 @@ suite "Editor - autoBackup":
     for _ in walkDir(backupDir):
       subdirCount += 1
     check subdirCount == 2
+
+  test "Auto backup skips a buffer showing a substitute preview":
+    let root = getTempDir() / "moe_test_autobackup_preview"
+    if dirExists(root):
+      removeDir(root)
+    createDir(root)
+    defer:
+      removeDir(root)
+    let
+      backupDir = root / "backup"
+      file = root / "a.txt"
+    writeFile(file, "foo\n")
+
+    var config = newEditorConfig()
+    config.autoBackup.enable = true
+    config.autoBackup.idleTime = 0
+    config.autoBackup.interval = 1
+    config.autoBackup.backupDir = some(backupDir)
+    let e = createTestEditorWithConfig(config)
+
+    check e.loadFile(file).isOk
+    check e.activeBuffer.insertText(BufferPosition(line: 0, column: 0), "x").isOk
+    e.startSubstitutePreview()
+    e.updateSubstitutePreview("foo", "bar", "".parseSubstituteFlags, smRegex)
+    e.state.timing.lastInputTime = getMonoTime() - initDuration(hours = 1)
+    e.state.timing.lastAutoBackup = getMonoTime() - initDuration(hours = 1)
+
+    e.autoBackup()
+
+    check not dirExists(backupDir)
 
   test "Auto backup skips a file in an excluded directory without a failure":
     let
