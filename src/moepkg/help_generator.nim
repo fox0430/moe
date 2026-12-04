@@ -994,15 +994,15 @@ const LogViewerModeCommands*: HelpGroup = HelpGroup(
 const PickerIntro* =
   "`:picker` lists what a source has, the best match of the query first, as Vim's\n" &
   "fuzzy matching ranks it: `buffers` the buffers, `oldfiles` the files edited\n" &
-  "before. Beside the list, or under it on a narrow screen, the selected item's\n" &
-  "file shows: its buffer as it is, or the start of the file once the selection\n" &
-  "rests on it; `[Picker] preview = false` shows none, and Shift-Down and\n" &
-  "Shift-Up then recall the query history as on the command line. With\n" &
-  "`[Picker] fuzzy = false` each word of the query matches only unbroken and the\n" &
-  "list keeps the source's order. With `[Picker] sortOrder = \"descending\"` the\n" &
-  "best item is on the list's bottom row and the rest go up from it; the keys\n" &
-  "still move down and up the screen. The query is edited as the command line\n" &
-  "is, but for these keys.\n" ## What comes before the keys of PickerCommands.
+  "before that are still there. Beside the list, or under it on a narrow screen,\n" &
+  "the selected item's file shows: its buffer as it is, or the start of the file\n" &
+  "once the selection rests on it; `[Picker] preview = false` shows none, and\n" &
+  "Shift-Down and Shift-Up then recall the query history as on the command line.\n" &
+  "With `[Picker] fuzzy = false` each word of the query matches only unbroken and\n" &
+  "the list keeps the source's order. With `[Picker] sortOrder = \"descending\"` the\n" &
+  "best item is on the list's bottom row and the rest go up from it; the keys still\n" &
+  "move down and up the screen. The query is edited as the command line is, but for\n" &
+  "these keys.\n" ## What comes before the keys of PickerCommands.
 
 const PickerCommands*: HelpGroup = HelpGroup(
   ## The keys of a picker that differ from the command line's.

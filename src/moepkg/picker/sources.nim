@@ -54,10 +54,15 @@ proc bufferItems(e: Editor, current: BufferId): PickerContents =
       prefix, b.canonicalLabel, PickerTarget(kind: ptkBuffer, buffer: b.id)
     )
 
+proc fileStillThere*(path: string): bool =
+  ## Whether `path` is still a regular file, as telescope's oldfiles checks.
+  ## Not a pipe or a device, which a read may block on.
+  regularFileSize(path) >= 0
+
 proc oldfileItems(e: Editor): PickerContents =
   ## The files the cursor positions were saved for, the last edited first, as
   ## Vim's `:oldfiles`: what the file held when the picker opened, without the
-  ## files of this session it has yet to save.
+  ## files of this session it has yet to save, nor those gone.
   result.title = "Old files"
   result.previews = true
   if not e.config.persist.cursorPosition:
@@ -69,7 +74,12 @@ proc oldfileItems(e: Editor): PickerContents =
     return
   for full in records.get.keys:
     let path = $full
+    # The record keeps the gone ones, for a disk plugged in again.
+    if not path.fileStillThere:
+      continue
     result.items.add item("", path.homeReplace, PickerTarget(kind: ptkFile, path: path))
+  if result.items.len == 0 and records.get.len > 0:
+    result.message = "None of the files edited before are there"
 
 proc sourceItems(): PickerContents =
   result.title = "Pickers"

@@ -17,7 +17,7 @@
 #                                                                              #
 #[############################################################################]#
 
-import std/[options, os, sequtils, strutils, unittest]
+import std/[json, options, os, posix, sequtils, strutils, tables, unittest]
 
 import pkg/results
 
@@ -28,6 +28,7 @@ import
     frontend_input, key_bindings, theme,
   ]
 import ../src/moepkg/command_handlers/[result_processor, handler_result]
+import ../src/moepkg/[persist, path_key]
 import ../src/moepkg/picker/[render, session]
 from vim_like_test_helper import keysOf
 
@@ -458,33 +459,73 @@ suite "picker: resume":
     check e.state.statusMessage == "No picker to resume"
     check e.state.beepCount > beeps
 
+template withOldfiles(paths: openArray[string], body: untyped) =
+  ## Run `body` with the cursor positions saved for `paths`, in that order.
+  let cache = dir / "cache"
+  let hadCacheHome = existsEnv("XDG_CACHE_HOME")
+  let cacheHome = getEnv("XDG_CACHE_HOME")
+  putEnv("XDG_CACHE_HOME", cache)
+  try:
+    createDir(cache / "moe")
+    var records = newJObject()
+    for path in paths:
+      records[path] = %*{"line": 0, "column": 0}
+    writeFile(cache / "moe" / "cursor_positions.json", $records)
+    body
+  finally:
+    if hadCacheHome:
+      putEnv("XDG_CACHE_HOME", cacheHome)
+    else:
+      delEnv("XDG_CACHE_HOME")
+
 suite "picker: oldfiles":
   teardown:
     removeDir(dir)
 
   test "The files the cursor positions were saved for, in the file's order":
     let e = newPickerEditor()
-    let cache = dir / "cache"
-    let hadCacheHome = existsEnv("XDG_CACHE_HOME")
-    let cacheHome = getEnv("XDG_CACHE_HOME")
-    putEnv("XDG_CACHE_HOME", cache)
-    defer:
-      if hadCacheHome:
-        putEnv("XDG_CACHE_HOME", cacheHome)
-      else:
-        delEnv("XDG_CACHE_HOME")
-    createDir(cache / "moe")
-    writeFile(
-      cache / "moe" / "cursor_positions.json",
-      "{\"" & files[2] & "\": {\"line\": 0, \"column\": 0}, \"" & files[1] &
-        "\": {\"line\": 0, \"column\": 0}}",
-    )
-    e.typeKeys(":picker oldfiles<Enter>")
-    check e.state.picker.items.len == 2
-    check e.state.picker.items[0].target.path == files[2]
-    check e.state.picker.items[1].target.path == files[1]
-    e.typeKeys("<C-n><Enter>")
-    check e.shownFile == "beta.txt"
+    withOldfiles([files[2], files[1]]):
+      e.typeKeys(":picker oldfiles<Enter>")
+      check e.state.picker.items.len == 2
+      check e.state.picker.items[0].target.path == files[2]
+      check e.state.picker.items[1].target.path == files[1]
+      e.typeKeys("<C-n><Enter>")
+      check e.shownFile == "beta.txt"
+
+  test "The files gone or no longer files are not listed, and stay saved":
+    let e = newPickerEditor()
+    let gone = dir / "gone.txt"
+    let sub = dir / "sub"
+    createDir(sub)
+    let fifo = dir / "fifo"
+    check mkfifo(fifo.cstring, 0o600) == 0
+    withOldfiles([gone, files[1], sub, fifo]):
+      e.typeKeys(":picker oldfiles<Enter>")
+      check e.state.picker.keys == @[files[1]]
+      # A save merges the session into the record and keeps the hidden ones.
+      check updateCursorPositions(
+        {storedFullName(files[1]): CursorPositionEntry(line: 1, column: 0)}.toTable
+      ).isOk
+      let saved = loadCursorPositions().get
+      check storedFullName(gone) in saved
+      check storedFullName(sub) in saved
+
+  test "When none of them are there, it says so":
+    let e = newPickerEditor()
+    withOldfiles([dir / "gone.txt"]):
+      e.typeKeys(":picker oldfiles<Enter>")
+      check e.state.picker.items.len == 0
+      check e.state.picker.message == "None of the files edited before are there"
+
+  test "The files removed since are gone from a resumed one":
+    let e = newPickerEditor()
+    withOldfiles([files[2], files[1]]):
+      e.typeKeys(":picker oldfiles<Enter><Esc>")
+      removeFile(files[2])
+      e.typeKeys(":picker resume<Enter>")
+      check e.state.picker.keys == @[files[1]]
+      e.typeKeys("<Enter>")
+      check e.shownFile == "beta.txt"
 
   test "None when the positions are not saved":
     let e = newPickerEditor()

@@ -41,10 +41,17 @@ proc processPickerEnter*(e: Editor, r: HandlerResult): bool =
       e.state.statusMessage = "No picker to resume"
       e.state.beep()
       return true
-    # The buffers closed since it was left are gone from it.
+    # The buffers closed and the files removed since it was left are gone
+    # from it.
     e.state.picker.dropItems(
       proc(item: PickerItem): bool =
-        item.target.kind != ptkBuffer or e.bufferById(item.target.buffer).isSome
+        case item.target.kind
+        of ptkBuffer:
+          e.bufferById(item.target.buffer).isSome
+        of ptkFile:
+          item.target.path.fileStillThere
+        of ptkExCommand:
+          true
     )
     # A buffer may hold the selected item's file now, and with no selection
     # the last subject would stay.
