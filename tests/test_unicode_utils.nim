@@ -1021,12 +1021,30 @@ suite "unicode_utils - setRuneCell":
     check not isC0Control(Rune(0x41))
     check not isC0Control(Rune(0x80))
 
-  test "sanitizeCellRune substitutes only C0 controls and DEL":
+  test "isC1Control covers U+0080..U+009F":
+    check isC1Control(Rune(0x80))
+    check isC1Control(Rune(0x9B))
+    check isC1Control(Rune(0x9F))
+    check not isC1Control(Rune(0x7F))
+    check not isC1Control(Rune(0xA0))
+
+  test "sanitizeCellRune substitutes only C0/C1 controls and DEL":
     check sanitizeCellRune(Rune(0x1B)) == ' '.Rune
     check sanitizeCellRune(Rune(0x00)) == ' '.Rune
     check sanitizeCellRune(Rune(0x7F)) == ' '.Rune
+    check sanitizeCellRune(Rune(0x80)) == ' '.Rune
+    check sanitizeCellRune(Rune(0x9B)) == ' '.Rune
     check sanitizeCellRune(Rune(0x41)) == 'A'.Rune
-    check sanitizeCellRune(Rune(0x80)) == Rune(0x80)
+    check sanitizeCellRune(Rune(0xA0)) == Rune(0xA0)
+
+  test "sanitizeForDisplay lets no C1 control through":
+    check sanitizeForDisplay("a\xC2\x9Bb") == "a b"
+    check sanitizeForDisplay("a\xC2\x1Bb") == "a<c2> b"
+    check sanitizeForDisplay("a\x9Bb") == "a<9b>b"
+
+  test "sanitizeForDisplay keeps names with different broken bytes apart":
+    check sanitizeForDisplay("caf\xE9.txt") == "caf<e9>.txt"
+    check sanitizeForDisplay("caf\xE8.txt") == "caf<e8>.txt"
 
   test "Wide rune writes main and continuation cell, returns width 2":
     var buf = newBuffer(10, 3)
@@ -1126,9 +1144,10 @@ suite "unicode_utils - sanitizeForDisplay":
     check sanitizeForDisplay(" ") == " "
     check sanitizeForDisplay("~") == "~"
 
-  test "C1 range 0x80 is not substituted":
-    check sanitizeForDisplay($Rune(0x80)) == $Rune(0x80)
-    check not isC0Control(Rune(0x80))
+  test "C1 range is substituted with a single space":
+    for i in 0x80 .. 0x9F:
+      check sanitizeForDisplay($Rune(i)) == " "
+    check sanitizeForDisplay($Rune(0xA0)) == $Rune(0xA0)
 
   test "Mixed C0 controls with normal text":
     check sanitizeForDisplay("a\x00b\x1B c\x7Fd") == "a b  c d"
