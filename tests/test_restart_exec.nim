@@ -194,9 +194,9 @@ suite "restart_exec - closeOnExecFrom3":
 
 suite "restart_exec - signalsForExec":
   test "A failed exec gets SIGPIPE and the mask back":
-    let before = signal(SIGPIPE, SIG_IGN)
+    let before = setSignal(SIGPIPE, SIG_IGN)
     defer:
-      discard signal(SIGPIPE, before)
+      discard setSignal(SIGPIPE, before)
     var blocked, mask: Sigset
     discard sigemptyset(blocked)
     discard sigaddset(blocked, SIGUSR1)
@@ -205,11 +205,11 @@ suite "restart_exec - signalsForExec":
       discard pthreadSigmask(SIG_UNBLOCK, addr blocked, nil)
 
     let saved = signalsForExec()
-    check signal(SIGPIPE, SIG_DFL) == SIG_DFL
+    check setSignal(SIGPIPE, SIG_DFL) == SIG_DFL
     discard pthreadSigmask(SIG_SETMASK, nil, addr mask)
     check sigismember(mask, SIGUSR1) == 0
 
     saved.restore()
-    check signal(SIGPIPE, SIG_IGN) == SIG_IGN
+    check setSignal(SIGPIPE, SIG_IGN) == SIG_IGN
     discard pthreadSigmask(SIG_SETMASK, nil, addr mask)
     check sigismember(mask, SIGUSR1) == 1

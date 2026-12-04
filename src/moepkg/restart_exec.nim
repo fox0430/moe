@@ -222,6 +222,11 @@ proc pthreadSigmask(
   how: cint, set, old: ptr Sigset
 ): cint {.importc: "pthread_sigmask", header: "<signal.h>".}
 
+proc setSignal(
+  sig: cint, handler: typeof(SIG_DFL)
+): typeof(SIG_DFL) {.importc: "signal", header: "<signal.h>".}
+  ## Nim 2.0's posix.signal drops the return value.
+
 proc exec(file: string, args: seq[string]): OSErrorCode =
   ## Replace this process with `file`. Returns only on failure, with the error.
   let argv = allocCStringArray(args)
@@ -246,7 +251,7 @@ proc signalsForExec(): SavedSignals =
   ## SIGPIPE at its default and nothing blocked, returning what was there.
   ## chronos ignores SIGPIPE, and an ignored signal survives exec; caught ones
   ## go back to their default by themselves.
-  result.pipe = signal(SIGPIPE, SIG_DFL)
+  result.pipe = setSignal(SIGPIPE, SIG_DFL)
   var none: Sigset
   discard sigemptyset(none)
   discard pthreadSigmask(SIG_SETMASK, addr none, addr result.mask)
@@ -255,7 +260,7 @@ proc restore(saved: SavedSignals) =
   ## After a failed exec, so writing why to a closed stderr only raises.
   var mask = saved.mask
   discard pthreadSigmask(SIG_SETMASK, addr mask, nil)
-  discard signal(SIGPIPE, saved.pipe)
+  discard setSignal(SIGPIPE, saved.pipe)
 
 proc execAgain*(plan: RestartPlan): string =
   ## Replace this process with moe as `plan` says it was first started.
