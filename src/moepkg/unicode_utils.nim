@@ -34,6 +34,11 @@ proc isC0Control*(r: Rune): bool =
   ## before reaching a terminal cell (terminal injection).
   int(r) < 0x20 or int(r) == 0x7F
 
+proc isC1Control*(r: Rune): bool =
+  ## C1 control character (U+0080..U+009F). Terminals that read 8-bit C1
+  ## take U+009B as CSI, so it must be substituted like a C0 control.
+  int(r) in 0x80 .. 0x9F
+
 const InvalidByteRuneBase = 0xDC00
   ## Undecodable bytes are carried as U+DC80..U+DCFF -- lone low surrogates,
   ## so the byte stays recoverable and distinct from a U+FFFD the file holds
@@ -66,35 +71,21 @@ proc charWidth*(r: Rune): int =
     runeWidth(r)
 
 proc sanitizeCellRune*(r: Rune): Rune =
-  ## Substitute C0 controls and DEL with a space so they never reach a
+  ## Substitute C0/C1 controls and DEL with a space so they never reach a
   ## terminal cell as raw control sequences, and undecodable bytes with the
   ## replacement character (a lone surrogate would emit invalid UTF-8).
-  if isC0Control(r):
+  if isC0Control(r) or isC1Control(r):
     ' '.Rune
   elif isInvalidByteRune(r):
     Rune(0xFFFD)
   else:
     r
 
-proc sanitizeForDisplay*(s: string): string =
-  ## Replace C0 controls and DEL with spaces so metadata (file names, branch
-  ## names, `setupText` interpolations) cannot inject terminal sequences via
-  ## the status/tab lines. Mirrors `sanitizeCellRune` so `displayWidth` stays
-  ## consistent with the rendered cells.
-  result = newStringOfCap(s.len)
-  for r in s.runes:
-    result.add($sanitizeCellRune(r))
-
-proc forDisplay*(msg: string): string =
-  ## Make external text (a path, command output) safe to display: replace
-  ## invalid UTF-8 and control bytes, including ones a byte cut split.
-  msg.sanitizeInvalidUtf8().sanitizeForDisplay()
-
 proc setRuneCell*(buffer: var Buffer, x, y: int, r: Rune, style: Style): int =
   ## Write a single rune at (x, y), returning its display width so callers can
   ## advance the cursor. Wide chars (width 2) get an empty continuation cell so
   ## celina's diff repaints it on overwrite; zero-width runes are folded into
-  ## the preceding base cell. C0 controls and DEL are substituted with a space.
+  ## the preceding base cell. C0/C1 controls and DEL are substituted with a space.
   let rune = sanitizeCellRune(r)
   let w = charWidth(rune)
   if w == 0:
@@ -191,6 +182,28 @@ iterator chars*(text: string): (Rune, int) =
     let (r, size) = text.charAtByte(i)
     yield (r, size)
     i += size
+
+proc displayText*(r: Rune): string =
+  ## `r` as safe display text: an undecodable byte as `<e3>`, anything else
+  ## through `sanitizeCellRune`.
+  if r.isInvalidByteRune:
+    invalidByteText(r)
+  else:
+    $sanitizeCellRune(r)
+
+proc sanitizeForDisplay*(s: string): string =
+  ## Replace C0/C1 controls and DEL with spaces so metadata (file names, branch
+  ## names, `setupText` interpolations) cannot inject terminal sequences via
+  ## the status/tab lines. Undecodable bytes become `<e3>` so distinct names
+  ## stay distinct.
+  result = newStringOfCap(s.len)
+  for (r, _) in s.chars:
+    result.add(r.displayText)
+
+proc forDisplay*(msg: string): string =
+  ## Make external text (a path, command output) safe to display: replace
+  ## invalid UTF-8 and control bytes, including ones a byte cut split.
+  msg.sanitizeInvalidUtf8().sanitizeForDisplay()
 
 proc toCharRunes*(text: string): seq[Rune] =
   ## `text` as one Rune per character in the same model `charLen` counts, so an

@@ -780,7 +780,7 @@ proc renderCodeLensPicker*(e: Editor, buffer: var Buffer) =
       # Leave space for padding and prefix
 
     for rune in item.title.runes:
-      # Never write C0 control characters to a terminal cell raw; the
+      # Never write C0/C1 control characters to a terminal cell raw; the
       # substitution preserves display width.
       let cellRune = sanitizeCellRune(rune)
       let runeW = runeWidth(cellRune)

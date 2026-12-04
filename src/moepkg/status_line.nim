@@ -18,7 +18,6 @@
 #[############################################################################]#
 
 import std/[strformat, options, strutils, os]
-from std/unicode import Rune, fastRuneAt
 
 import celina_backend as celina
 
@@ -354,9 +353,9 @@ proc sanitizeMarked(raw: string, at: int): tuple[text: string, at: int] =
   while i < raw.len:
     if result.at < 0 and i >= at:
       result.at = result.text.len
-    var r: Rune
-    fastRuneAt(raw, i, r, true)
-    result.text.add $sanitizeCellRune(r)
+    let (r, size) = raw.charAtByte(i)
+    result.text.add r.displayText
+    i += size
   if result.at < 0:
     result.at = result.text.len
 
