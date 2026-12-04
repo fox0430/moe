@@ -91,6 +91,7 @@ proc getSelectionStyleAt(
       e.state.visualSelection
     else:
       VisualSelection()
+  var walk = SegmentWalk()
   e.getSelectionStyle(
     buffer,
     selection = selection,
@@ -98,6 +99,7 @@ proc getSelectionStyleAt(
     cursorCol = cursorCol,
     windowMode = windowMode,
     lineCtx = lineCtx,
+    walk = walk,
     displayCol = displayCol,
     cursorDisplayCol = cursorDisplayCol,
   )
@@ -5168,6 +5170,7 @@ suite "newLineStyleContext - substitute preview":
       replaceRanges: @[ColumnRange(startCol: 0, endCol: 3)],
       searchRanges: @[ColumnRange(startCol: 0, endCol: 3)],
     )
+    var walk = SegmentWalk()
     let style = e.getSelectionStyle(
       e.activeBuffer,
       VisualSelection(),
@@ -5175,6 +5178,7 @@ suite "newLineStyleContext - substitute preview":
       cursorCol = 0,
       windowMode = EditorMode.Normal,
       lineCtx = lineCtx,
+      walk = walk,
     )
     check style == replaceTextStyle()
 
@@ -5478,6 +5482,7 @@ suite "newLineStyleContext - URI underline":
           e.state.visualSelection
         else:
           VisualSelection()
+    var walk = SegmentWalk()
     e.getSelectionStyle(
       buffer,
       selection,
@@ -5485,6 +5490,7 @@ suite "newLineStyleContext - URI underline":
       cursorCol = -1,
       windowMode = mode,
       lineCtx = lineCtx,
+      walk = walk,
     )
 
   test "a URI is underlined and the text around it is not":

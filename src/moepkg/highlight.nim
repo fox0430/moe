@@ -497,6 +497,20 @@ proc `[]`*(highlight: Highlight, i: int): ColorSegment {.inline.} =
 proc `[]`*(highlight: Highlight, i: BackwardsIndex): ColorSegment {.inline.} =
   highlight.colorSegments[highlight.colorSegments.len - int(i)]
 
+proc searchSegmentsFrom(highlight: Highlight, first, row, column: int): int =
+  ## Binary search over segments `first..^1` for the last one starting at or
+  ## before (`row`, `column`). Segment `first` must start there or earlier.
+  var
+    lb = first
+    ub = highlight.len
+  while ub - lb > 1:
+    let mid = (lb + ub) div 2
+    if (row, column) >= (highlight[mid].firstRow, highlight[mid].firstColumn):
+      lb = mid
+    else:
+      ub = mid
+  lb
+
 proc indexOf*(highlight: Highlight, row, column: int): int =
   ## Calculate the index of the color segment which the pair (row, column) belongs to.
   ## Uses binary search for O(log n) performance.
@@ -509,17 +523,7 @@ proc indexOf*(highlight: Highlight, row, column: int): int =
       (row, column) > (highlight[^1].lastRow, highlight[^1].lastColumn):
     return 0
 
-  var
-    lb = 0
-    ub = highlight.len
-  while ub - lb > 1:
-    let mid = (lb + ub) div 2
-    if (row, column) >= (highlight[mid].firstRow, highlight[mid].firstColumn):
-      lb = mid
-    else:
-      ub = mid
-
-  return lb
+  highlight.searchSegmentsFrom(0, row, column)
 
 proc findOverlayToken(tokens: openArray[SemanticOverlayToken], col: int): int =
   ## Index of the token containing `col`, or -1. Tokens are sorted and disjoint.
@@ -544,7 +548,46 @@ proc findOverlayToken(tokens: openArray[SemanticOverlayToken], col: int): int =
     return idx
   return -1
 
-proc getColorPair*(highlight: Highlight, line, col: int): EditorColorPairIndex =
+type SegmentWalk* = object
+  ## Where the last segment lookup landed. Lookups that move forward (a row's
+  ## cells, left to right) step from there instead of searching again.
+  index: int = -1
+
+const MaxWalkSteps = 8 ## Segments a lookup steps over before it searches instead.
+
+proc segmentIndex*(highlight: Highlight, walk: var SegmentWalk, line, col: int): int =
+  ## The segment `indexOf` finds for (`line`, `col`), or -1 outside the
+  ## segments.
+  ## The procs that take this as `seg` index `colorSegments` with it
+  ## unchecked: pass it only until the segments change.
+  template segs(): untyped =
+    highlight.colorSegments
+
+  if segs.len == 0 or (line, col) < (segs[0].firstRow, segs[0].firstColumn) or
+      (line, col) > (segs[^1].lastRow, segs[^1].lastColumn):
+    return -1
+  var i = walk.index
+  if i in 0 .. segs.high and (line, col) >= (segs[i].firstRow, segs[i].firstColumn):
+    var steps = 0
+    while i < segs.high and
+        (line, col) >= (segs[i + 1].firstRow, segs[i + 1].firstColumn):
+      inc i
+      inc steps
+      if steps == MaxWalkSteps:
+        # The answer is at or after `i`: search only that part.
+        i = highlight.searchSegmentsFrom(i, line, col)
+        break
+  else:
+    i = highlight.indexOf(line, col)
+  walk.index = i
+  i
+
+proc segmentIndex(highlight: Highlight, line, col: int): int =
+  var walk = SegmentWalk()
+  highlight.segmentIndex(walk, line, col)
+
+proc getColorPair*(highlight: Highlight, line, col, seg: int): EditorColorPairIndex =
+  ## The color at (`line`, `col`), where segment `seg` (`segmentIndex`) is.
   ## Priority: diagnostic overlay > semantic overlay > base segment.
   highlight.diagnosticOverlay.withValue(line, lineOv):
     for i in countdown(lineOv[].cells.high, 0):
@@ -565,31 +608,23 @@ proc getColorPair*(highlight: Highlight, line, col: int): EditorColorPairIndex =
     if hit:
       return hitColor
 
-  if highlight.colorSegments.len == 0:
-    return EditorColorPairIndex.default
+  if seg < 0:
+    EditorColorPairIndex.default
+  else:
+    highlight.colorSegments[seg].color
 
-  if (line, col) < (highlight[0].firstRow, highlight[0].firstColumn) or
-      (line, col) > (highlight[^1].lastRow, highlight[^1].lastColumn):
-    return EditorColorPairIndex.default
-
-  let idx = highlight.indexOf(line, col)
-  return highlight[idx].color
-
-proc segmentStyleAt(highlight: Highlight, line, col: int): Option[Style] =
-  ## The style of the color segment at (`line`, `col`), inside the segments.
-  if highlight.colorSegments.len > 0 and
-      (line, col) >= (highlight[0].firstRow, highlight[0].firstColumn) and
-      (line, col) <= (highlight[^1].lastRow, highlight[^1].lastColumn):
-    return some(highlight[highlight.indexOf(line, col)].style)
-  none(Style)
+proc getColorPair*(highlight: Highlight, line, col: int): EditorColorPairIndex =
+  highlight.getColorPair(line, col, highlight.segmentIndex(line, col))
 
 proc getSegmentModifiers*(
-    highlight: Highlight, line, col: int, syntaxExtra: set[StyleModifier] = {}
+    highlight: Highlight, line, col, seg: int, syntaxExtra: set[StyleModifier] = {}
 ): set[StyleModifier] =
-  ## Syntax and semantic-overlay modifiers are unioned (so e.g. URI underline
-  ## survives a semantic hit). A diagnostic overlay hit replaces the syntax
-  ## layer (matching the bake) but still unions with semantic. `syntaxExtra`
-  ## joins the syntax layer (the URI underline found while drawing).
+  ## The modifiers at (`line`, `col`), where segment `seg` (`segmentIndex`)
+  ## is. Syntax and semantic-overlay modifiers are unioned (so e.g. URI
+  ## underline survives a semantic hit). A diagnostic overlay hit replaces the
+  ## syntax layer (matching the bake) but still unions with semantic.
+  ## `syntaxExtra` joins the syntax layer (the URI underline found while
+  ## drawing).
   var mods: set[StyleModifier] = {}
   var diagHit = false
 
@@ -602,9 +637,8 @@ proc getSegmentModifiers*(
         break
 
   if not diagHit:
-    let seg = highlight.segmentStyleAt(line, col)
-    if seg.isSome:
-      mods = seg.get.modifiers
+    if seg >= 0:
+      mods = highlight.colorSegments[seg].style.modifiers
     mods = mods + syntaxExtra
 
   if highlight.semantic.len > 0:
@@ -615,15 +649,33 @@ proc getSegmentModifiers*(
 
   return mods
 
-proc getSegmentBg*(highlight: Highlight, line, col: int): Option[ColorValue] =
-  let seg = highlight.segmentStyleAt(line, col)
-  if seg.isSome and seg.get.bg.kind != Default:
-    return some(seg.get.bg)
+proc getSegmentModifiers*(
+    highlight: Highlight, line, col: int, syntaxExtra: set[StyleModifier] = {}
+): set[StyleModifier] =
+  highlight.getSegmentModifiers(
+    line, col, highlight.segmentIndex(line, col), syntaxExtra
+  )
+
+proc getSegmentBg*(highlight: Highlight, seg: int): Option[ColorValue] =
+  ## The background segment `seg` (`segmentIndex`) sets, if any.
+  if seg >= 0 and highlight.colorSegments[seg].style.bg.kind != Default:
+    return some(highlight.colorSegments[seg].style.bg)
   none(ColorValue)
+
+proc getSegmentBg*(highlight: Highlight, line, col: int): Option[ColorValue] =
+  highlight.getSegmentBg(highlight.segmentIndex(line, col))
+
+proc literalStyleAt*(highlight: Highlight, seg: int): Style =
+  ## With `literalColors`: the style to draw where segment `seg`
+  ## (`segmentIndex`) is.
+  if seg >= 0:
+    highlight.colorSegments[seg].style
+  else:
+    Style()
 
 proc literalStyleAt*(highlight: Highlight, line, col: int): Style =
   ## With `literalColors`: the style to draw at (`line`, `col`).
-  highlight.segmentStyleAt(line, col).get(Style())
+  highlight.literalStyleAt(highlight.segmentIndex(line, col))
 
 template isIntersect(s, t: ColorSegment): bool =
   not (

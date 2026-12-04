@@ -543,8 +543,10 @@ proc syntaxSpansForLine(highlight: Highlight, line, charLen: int): seq[SideSynta
   ## Extract one line's syntax colors as sorted half-open char-column spans.
   if highlight.isNil or charLen <= 0:
     return @[]
+  var walk = SegmentWalk()
   for col in 0 ..< charLen:
-    let color = highlight.getColorPair(line, col)
+    let color =
+      highlight.getColorPair(line, col, highlight.segmentIndex(walk, line, col))
     if result.len > 0 and result[^1].color == color and result[^1].endCol == col:
       result[^1].endCol = col + 1
     else:
