@@ -295,6 +295,12 @@ proc newEditor*(
     let last = state.input.search.last
     SubstitutePattern(pattern: last.pattern, match: last.match)
 
+  # The preview writes into the buffer, so it must not outlive the command
+  # line, whichever way that closes (another overlay opening included).
+  let editor = result
+  result.state.onCommandLineClose = proc() =
+    editor.cancelSubstitutePreview()
+
   # Subscribe before the first buffer is registered; `addBuffer` installs the
   # hook on each buffer as it joins.
   result.onBufferContentReplaced = invalidateForReplacedContent
