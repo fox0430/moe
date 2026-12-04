@@ -892,7 +892,10 @@ suite "StatusLine - buildRuler":
     check ruler.cutAt == "1/1 1/4 ".len
 
   test "sanitizeMarked keeps the text sanitizeForDisplay makes":
-    for raw in ["a\xC3b", "\xFF\xFEx", "a\tb\x7F", "\xE3\x81", "é\x01", "a\xC2\x9Bb", "a\xC2\x1Bb", "\x9B"]:
+    for raw in [
+      "a\xC3b", "\xFF\xFEx", "a\tb\x7F", "\xE3\x81", "é\x01", "a\xC2\x9Bb",
+      "a\xC2\x1Bb", "\x9B",
+    ]:
       check sanitizeMarked(raw, 0).text == sanitizeForDisplay(raw)
 
   test "No ruler in FileTree mode":
