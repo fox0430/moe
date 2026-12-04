@@ -476,6 +476,7 @@ proc rollbackTransaction*(b: TextBuffer): Result[(), string] =
           b.inTransaction = false
           b.currentTransaction = none(BufferTransaction)
           b.discardPendingSnapshot()
+          b.markHistoryDrift()
           return err("Failed to rollback transaction: " & r.error)
     b.lastVisual = transaction.lastVisualBefore
     # As if it never happened: an undo would keep what fold commands did since.
@@ -689,6 +690,8 @@ proc undo*(b: TextBuffer, count: int = 1): Result[BufferPosition, string] =
       b.undoStack.addLast(change)
       for j in countdown(poppedOriginals.len - 1, 0):
         b.undoStack.addLast(poppedOriginals[j])
+      # Whatever the backend left, the text may differ from the history.
+      b.markHistoryDrift()
       return err("Undo failed: " & r.error)
 
     if change.reloadChangeList != nil:
@@ -881,6 +884,8 @@ proc redo*(b: TextBuffer, count: int = 1): Result[BufferPosition, string] =
       b.redoStack.addLast(change)
       for j in countdown(poppedOriginals.len - 1, 0):
         b.redoStack.addLast(poppedOriginals[j])
+      # Whatever the backend left, the text may differ from the history.
+      b.markHistoryDrift()
       return err("Redo failed: " & r.error)
 
     if change.reloadChangeList != nil:

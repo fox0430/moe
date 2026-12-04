@@ -1420,8 +1420,11 @@ suite "CrossBackend - backend writes advance contentVersion":
     test "a write that raises part way still advances it [" & $be & "]":
       let b = buf("ab\ncd", be)
       let v = b.contentVersion
-      # Deleting past the end fails after line 0 is already replaced.
-      expect IndexDefect, CatchableError:
-        b.backendReplaceLines(0, 5, ["x"])
+      # Deleting line 1 fails after line 0 is already replaced.
+      failBackendEditAt(2)
+      expect IndexDefect:
+        b.backendReplaceLines(0, 2, ["x"])
+      failBackendEditAt(0)
       check b[0] == "x"
       check b.contentVersion > v
+      check b.historyDrifted

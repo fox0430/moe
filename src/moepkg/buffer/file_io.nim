@@ -510,6 +510,7 @@ proc loadFileWithDecoded*(
 
   b.changeSeq = 0
   b.savedSeq = 0
+  b.savedContentVersion = b.contentVersion
 
   b.clearUndoRedoState()
   b.clearDiagnostics()
