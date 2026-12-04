@@ -56,17 +56,27 @@ You can use the [example](../example/moerc.toml).
 
 - type: string
 
-| Name |
-|:-----------------------------|
-| lineNumber |
-| totalLines |
-| columnNumber |
-| totalColumns |
-| encoding |
-| lineEnding |
-| fileType |
-| fileTypeIcon |
-| < |
+| Name | Description |
+|:-----------------------------|:-----------------------------|
+| `{lineNumber}` | Current line number (1-indexed) |
+| `{totalLines}` | Total lines in buffer |
+| `{columnNumber}` | Current column number (1-indexed) |
+| `{totalColumns}` | Total columns in current line |
+| `{encoding}` | File encoding (e.g., UTF-8) |
+| `{lineEnding}` | Line ending (LF, CRLF, CR, or RAW for undecoded bytes) |
+| `{fileType}` | File type/language (e.g., Nim, Toml) |
+| `{fileTypeIcon}` | Not implemented yet: shown as is |
+| `{percentage}` | Line percentage (e.g., 50%) |
+| `{mode}` | Current editor mode |
+| `{filename}` | Last component of the file name, as Vim's %t |
+| `{directory}` | Directory of the full name, as Vim's %:p:h, with the home shown as `~` |
+| `{filePath}` | File name as Vim's %f, with the home shown as `~` |
+| `{fullPath}` | Full name as Vim's %F, with the home shown as `~`. Not the `[StatusLine] fullPath` setting |
+| `{gitBranch}` | Git branch name |
+| `{gitChanges}` | Git changes (+N ~N -N) |
+| `{<}` | Where the text is cut when too wide, as Vim's %<; shows nothing |
+
+`{filename}`, `{filePath}` and `{fullPath}` show a buffer as the file name left of the ruler does: a terminal's name, `[No Name]` without a file (nothing in special modes), and a directory in the Filer with a trailing `/`. A name keeps its own blanks at either end of the text.
 
 
 ### BufferBackend
