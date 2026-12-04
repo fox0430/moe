@@ -467,16 +467,23 @@ proc replaceLinesNoUndo*(
   ## replaceLineSpansNoUndo of one span.
   b.replaceLineSpansNoUndo([LineEdit(start: start, delete: delete, insert: @lines)])
 
+proc isLatest*(b: TextBuffer, swap: NoUndoSwap): bool =
+  ## Whether nothing changed `b` since `swap`, which so still says where its
+  ## rows are.
+  b.contentVersion == swap.version
+
 proc revertNoUndo*(b: TextBuffer, swap: NoUndoSwap): bool =
   ## Take back `swap` as undo does; false when the buffer changed since, as
   ## the swap no longer says where its rows are. Rows it dropped lose their
   ## folds and bookmarks, though previews drop none.
-  if b.contentVersion != swap.version:
+  if not b.isLatest(swap):
     return false
   let hunks = swap.change.replaceLinesHunks
+  # Advanced first: if a hunk fails part way, `swap` no longer says where the
+  # rows are, and isLatest must say so.
+  b.advanceContentVersion()
   for i in countdown(hunks.high, 0):
     b.backendReplaceLines(hunks[i].start, hunks[i].newText.len, hunks[i].oldText)
-  b.advanceContentVersion()
   b.followChange(swap.change, NoUndoFollowers, undone = true, indentFolds = false)
   if swap.indentFolds.isSome and b.foldMethod == fmIndent:
     b.foldState.restoreSnapshot(swap.indentFolds.get)
@@ -508,6 +515,39 @@ proc lineBefore*(b: TextBuffer, swap: NoUndoSwap, index: int): string =
     b.getLine(row)
   else:
     ""
+
+proc textBefore*(b: TextBuffer, swap: NoUndoSwap): Option[string] =
+  ## The text as getTextString had it before `swap`, without touching the
+  ## buffer; none when the buffer changed since.
+  if not b.isLatest(swap):
+    return none(string)
+  var
+    text = ""
+    count = 0
+    lastEmpty = false
+  template add(line: string) =
+    if count > 0:
+      text.add '\n'
+    text.add line
+    lastEmpty = line.len == 0
+    inc count
+
+  # Hunk starts are rows of the swapped text, as revertNoUndo reads them.
+  var row = 0
+  for hunk in swap.change.replaceLinesHunks:
+    while row < hunk.start:
+      add b.getLine(row)
+      inc row
+    for line in hunk.oldText:
+      add line
+    row += hunk.newText.len
+  while row < b.len:
+    add b.getLine(row)
+    inc row
+  # getTextString's form: an empty last line of several keeps its newline.
+  if count > 1 and lastEmpty:
+    text.add '\n'
+  some(text)
 
 proc markAcross*(
     b: TextBuffer, pos: BufferPosition, swap: NoUndoSwap

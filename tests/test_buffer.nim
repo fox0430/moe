@@ -3360,6 +3360,35 @@ suite "Buffer - NoUndo swaps":
       lines.add b.lineBefore(swap, i)
     check lines == @["", "a,b", "c", "d,e", ""]
 
+  test "textBefore is the text revertNoUndo puts back, without touching it":
+    # Grown and shrunk hunks, at the edges and with an empty last line.
+    for (text, spans) in [
+      ("a,b\nc\nd,e", @[LineEdit(start: 0, delete: 1, insert: @["a", "b"])]),
+      (
+        "a\nb\nc\nd",
+        @[
+          LineEdit(start: 0, delete: 2, insert: @["x"]),
+          LineEdit(start: 3, delete: 1, insert: @["y", "z"]),
+        ],
+      ),
+      ("a\nb\n", @[LineEdit(start: 1, delete: 1, insert: @["b", "c"])]),
+      ("a\nb", @[LineEdit(start: 0, delete: 2, insert: @["", ""])]),
+      ("x", @[LineEdit(start: 0, delete: 1, insert: @["y", ""])]),
+    ]:
+      let b = newTextBuffer(text)
+      let swap = b.replaceLineSpansNoUndo(spans).get
+      let swapped = b.getTextString
+      let before = b.textBefore(swap)
+      check b.getTextString == swapped
+      check b.revertNoUndo(swap)
+      check before == some(b.getTextString)
+
+  test "textBefore is none once something else changed the buffer":
+    let b = newTextBuffer("a,b\nc")
+    let swap = b.replaceLinesNoUndo(0, 1, ["a", "b"]).get
+    discard b.replaceLinesNoUndo(2, 1, ["z"])
+    check b.textBefore(swap).isNone
+
   test "revertNoUndo writes nothing once something else changed the buffer":
     let b = newTextBuffer("a,b\nc")
     let swap = b.replaceLinesNoUndo(0, 1, ["a", "b"]).get

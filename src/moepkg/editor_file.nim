@@ -44,7 +44,8 @@ import
   buffer,
   lsp_integration,
   quick_run_utils,
-  recovery_notice
+  recovery_notice,
+  editor_substitute
 
 type SkippedSave* = tuple[path: string, buffer: TextBuffer, reason: WriteRefusal]
   ## File a batch save skipped.
@@ -633,7 +634,11 @@ proc autoSave*(e: Editor) =
   let intervalMinutes = e.config.autoSave.interval
   let threshold = initDuration(minutes = intervalMinutes)
 
-  if elapsed < threshold:
+  # A buffer held back by a preview is due as soon as the preview ends, not a
+  # whole interval later.
+  let previewEnded =
+    e.state.timing.autoSaveAfterPreview and not e.state.ui.substitutePreview.isActive
+  if elapsed < threshold and not previewEnded:
     return
 
   let insertBoundaryResult = e.commitForcedInsertBoundary(restart = false)
@@ -651,7 +656,15 @@ proc autoSave*(e: Editor) =
 
   # Same set as `:wa`: one write per file.
   let selected = e.buffersToSave(force = false)
+  var heldByPreview = false
   for (buffer, savePath) in selected.targets:
+    # Writing a live `:s` preview would save a replacement nobody confirmed and
+    # mark it saved, and even with nothing swapped in the trim would edit the
+    # text the preview restores to; it is retried once the preview ends.
+    if e.previewIsOn(buffer):
+      logDebug("editor", "Auto save deferred for " & savePath & ": :s preview is open")
+      heldByPreview = true
+      continue
     # Reverted on save failure, unlike `:w`'s: an autosave failure is only
     # logged, so a kept trim would be an edit nobody saw.
     let didTrimRes = trimTrailingWhitespaceTracked(buffer)
@@ -685,8 +698,8 @@ proc autoSave*(e: Editor) =
 
     e.noteBufferSaved(buffer, savePath, automatic = true)
 
-  # Update last auto save time
   e.state.timing.lastAutoSave = now
+  e.state.timing.autoSaveAfterPreview = heldByPreview
 
   # Show notification if any files were saved
   if savedCount > 0:
@@ -768,8 +781,8 @@ proc autoBackup*(e: Editor) =
   var backupFailures: seq[string] = @[]
 
   for buffer in e.buffers:
-    # Only backup modified buffers with a file path
-    if buffer.isModified and buffer.fullPath.isSome:
+    # Only backup modified buffers with a file path, never a live `:s` preview
+    if buffer.isModified and buffer.fullPath.isSome and not e.holdsPreviewText(buffer):
       let backupResult =
         backupBuffer(buffer.fullPath, buffer.getFileContent(), e.config.autoBackup)
 

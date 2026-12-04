@@ -575,6 +575,8 @@ type
     lastConflictScanSeq*: int # Buffer changeSeq at last conflict scan
     conflictScanInterval*: int64 # Minimum milliseconds between conflict scans
     lastAutoSave*: MonoTime # Timestamp of last auto save
+    autoSaveAfterPreview*: bool
+      # A `:s` preview held back the last auto save; due again once it ends.
     lastAutoBackup*: MonoTime # Timestamp of last auto backup
     lastInputTime*: MonoTime # Timestamp of last user input (for idle detection)
     lastFileModCheck*: MonoTime # Timestamp of last file modification check
