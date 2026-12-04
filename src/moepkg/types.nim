@@ -1130,6 +1130,7 @@ type
     ## Frontend-side effects requested by editor-core state changes.
     ## Frontends drain these requests from their own event/render loop.
     mouseCapture*: Option[bool]
+    repaint*: bool ## Forget what is on screen and draw all of it again.
 
   FrontendSubscriptions* = object
     ## Optional editor data maintained for an embedding frontend.
@@ -1785,6 +1786,16 @@ proc takeMouseCaptureRequest*(s: EditorState): Option[bool] =
   ## Return and clear the pending mouse-capture frontend request.
   result = s.frontend.mouseCapture
   s.frontend.mouseCapture = none(bool)
+
+proc requestRepaint*(s: EditorState) =
+  ## Queue a frontend request to clear the screen and draw all of it, as Vim's
+  ## CTRL-L does.
+  s.frontend.repaint = true
+
+proc takeRepaintRequest*(s: EditorState): bool =
+  ## Return and clear the pending repaint frontend request.
+  result = s.frontend.repaint
+  s.frontend.repaint = false
 
 proc frontendSubscriptions*(s: EditorState): FrontendSubscriptions =
   ## Return the data subscriptions requested by an embedding frontend.

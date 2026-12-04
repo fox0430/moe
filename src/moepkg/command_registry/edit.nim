@@ -995,6 +995,17 @@ proc registerEditCommands*(registry: CommandRegistry) =
     0,
   )
 
+  registry.register(
+    custom("view.redraw"),
+    "Redraw",
+    "Clear and redraw the screen (Ctrl-L)",
+    proc(ctx: CommandContext, args: seq[string]): Result[(), string] =
+      ctx.state.requestRepaint()
+      ok(()),
+    0,
+    0,
+  )
+
   # Repeat last change command (.)
   registry.register(
     custom("edit.repeat"),

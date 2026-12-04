@@ -872,6 +872,7 @@ In a visual mode, `switch-to-visual`, `switch-to-visual-line` and `switch-to-vis
 | autoindent-line | Auto indent current line |
 | repeat-last-change | Repeat last change |
 | end-command | End the command being built |
+| redraw | Clear and redraw the screen |
 | join-lines | Join count lines, at least two |
 | increment-number | Increment the number at or after cursor by count times the argument (1 if none) |
 | decrement-number | Decrement the number at or after cursor by count times the argument (1 if none) |

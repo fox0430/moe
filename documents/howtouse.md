@@ -121,6 +121,7 @@ With several files and `StartUp.FileOpen.autoSplit` (the default), each file ope
 | <kbd>**Ctrl**</kbd> <kbd>**d**</kbd> | Half Page Down |
 | <kbd>**Ctrl**</kbd> <kbd>**e**</kbd> | Scroll one line down |
 | <kbd>**Ctrl**</kbd> <kbd>**y**</kbd> | Scroll one line up |
+| <kbd>**Ctrl**</kbd> <kbd>**l**</kbd> | Clear and redraw the screen |
 | <kbd>**%**</kbd> | Move to matching pair of paren |
 | <kbd>**d**</kbd> <kbd>**$**</kbd> OR <kbd>**D**</kbd> | Delete until the end of the line |
 | <kbd>**C**</kbd> | Change until the end of the line |

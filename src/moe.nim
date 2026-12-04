@@ -340,6 +340,8 @@ proc applyFrontendRequests(editor: Editor, app: AsyncApp) =
       app.enableMouse()
     else:
       app.disableMouse()
+  if editor.state.takeRepaintRequest():
+    app.invalidate()
 
 proc runFrame(e: Editor, area: Rect): bool =
   ## Everything a frame does before it is drawn, drawn or not. Returns whether
@@ -549,6 +551,12 @@ proc main() {.used.} =
     bracketedPaste: true,
     # `signal_watcher` owns the deadly signals.
     installSignalHandler: false,
+    # The check build draws every frame to compare it against the requests.
+    renderMode:
+      when defined(moeContinuousRender) or defined(moeRedrawCheck):
+        rmContinuous
+      else:
+        rmOnDemand,
   )
   var app = newAsyncApp(appConfig)
 
