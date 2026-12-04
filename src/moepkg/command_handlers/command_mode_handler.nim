@@ -159,10 +159,8 @@ proc cancelCommandLine*(e: Editor) =
   ## Leave the command line without running it. Unlike Vim, the line does not
   ## go into the history, since `@:` runs the newest entry.
   e.state.commandCompletionManager.cancelCompletion()
-  # Cancel substitute preview and restore original content
-  e.cancelSubstitutePreview()
   endThemePreview()
-  # Exit overlay and restore base mode
+  # Exit overlay and restore base mode; closing takes the `:s` preview back.
   e.state.exitOverlay(okCommand)
   e.setMode(e.state.mode) # Sync window mode
 

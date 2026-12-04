@@ -1241,6 +1241,8 @@ proc executeCommandOverlay*(
   # mapping that runs one directly gets here without the overlay.
   e.state.leaveVisual()
   e.state.commandCompletionManager.cancelCompletion()
+  # Before the dispatch, not with the overlay: `:s` runs on the text the
+  # preview replaced.
   if e.state.ui.substitutePreview.isActive:
     e.cancelSubstitutePreview()
   # A `:theme` it runs replaces the theme from before the preview.

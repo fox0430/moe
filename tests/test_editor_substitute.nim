@@ -373,6 +373,56 @@ suite ":s as it is typed":
     check e.cursor == BufferPosition(line: 31, column: 0)
     check e.activeWindow.viewport.topLine == 21
 
+suite "editor_substitute - the preview ends with the command line":
+  # A template, so a failed check fails the test that set the preview up.
+  template previewing(): Editor =
+    let e = createTestEditor()
+    setBufferContent(e, "foo\nfoo")
+    e.activeBuffer.markUnrecordedChange()
+    e.cursor = BufferPosition(line: 1, column: 1)
+    e.state.enterCommandOverlay()
+    for ch in "%s/foo/bar":
+      discard e.handleCommandModeKeyCombo(KeyCombo(isSpecial: false, char: $ch))
+    check e.activeBuffer.getLine(0) == "bar"
+    e
+
+  test "Opening search from the command line takes the preview back":
+    let e = previewing()
+    e.state.enterSearchOverlay(Forward)
+    check e.state.isSearchOverlay
+    check not e.state.ui.substitutePreview.isActive
+    check e.activeBuffer.textLines == @["foo", "foo"]
+    check e.cursor == BufferPosition(line: 1, column: 1)
+
+  test "Opening rename from the command line takes the preview back":
+    let e = previewing()
+    e.state.enterRenameOverlay("foo", 0, 0)
+    check not e.state.ui.substitutePreview.isActive
+    check e.activeBuffer.textLines == @["foo", "foo"]
+
+  test "Opening search keeps the error of a preview that could not be taken back":
+    let e = previewing()
+    e.config.notification.popupNotifications = false
+    discard e.activeBuffer.insertText(BufferPosition(line: 1, column: 0), "x")
+    e.state.enterSearchOverlay(Forward)
+    check e.state.statusMessage ==
+      "The buffer changed under the substitute preview, which stays in it"
+
+  test "Leaving the command line takes the preview back":
+    let e = previewing()
+    e.cancelCommandLine()
+    check e.state.overlay.isNone
+    check not e.state.ui.substitutePreview.isActive
+    check e.activeBuffer.textLines == @["foo", "foo"]
+    check e.cursor == BufferPosition(line: 1, column: 1)
+
+  test "Running the line runs :s on the text the preview replaced":
+    let e = previewing()
+    discard e.handleCommandModeKeyCombo(KeyCombo(isSpecial: true, special: skEnter))
+    check e.state.overlay.isNone
+    check not e.state.ui.substitutePreview.isActive
+    check e.activeBuffer.textLines == @["bar", "bar"]
+
 suite "editor_substitute - a preview that breaks lines":
   test "the line arrays keep the buffer's length and move with their rows":
     let e = createTestEditor()

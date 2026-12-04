@@ -1226,6 +1226,9 @@ type
     # Overlay state for transient modes (Command, Search, Rename, Picker)
     # When set, the editor displays an overlay on top of the base mode
     overlay*: Option[OverlayKind]
+    onCommandLineClose*: proc() {.closure.}
+      ## Run whenever the command line closes, by any path, to end what lives
+      ## only while it is open (the `:s` preview). Nil does nothing.
     picker*: PickerSession ## Set while the picker overlay is open
     lastPicker*: PickerSession ## The one `:picker resume` goes back to
     # Set by Ctrl-o until Insert resumes or is given up (settleInsertResume)
@@ -1922,6 +1925,8 @@ proc exitOverlay*(state: EditorState, kind: OverlayKind) =
   ## prompt a command run from it opened, stays. A picker keeps its query and
   ## becomes the one to resume.
   if state.overlay == some(kind):
+    if kind == okCommand and state.onCommandLineClose != nil:
+      state.onCommandLineClose()
     if kind == okPicker and state.picker != nil:
       state.picker.query = state.input.line.text
       # A resume takes the window it is run in, so the closed one can go.
@@ -1976,6 +1981,9 @@ proc enterSearchOverlay*(
 ) =
   ## Enter search mode overlay, for the `count`-th match (`3/foo`)
   ## The base mode (Normal, LogViewer, etc.) is preserved
+  # The prompt takes the message line, as Vim's command line does. Cleared
+  # first, so an error closing the command line leaves shows.
+  state.statusMessage = ""
   state.leaveOverlay()
   state.overlay = some(okSearch)
   state.input.search.direction = direction
@@ -1983,8 +1991,6 @@ proc enterSearchOverlay*(
   state.input.search.countGiven = countGiven
   state.input.line = PromptLine()
   state.noteSearchStart()
-  # The prompt takes the message line, as Vim's command line does.
-  state.statusMessage = ""
 
 proc enterRenameOverlay*(state: EditorState, word: string, line, col: int) =
   ## Enter rename mode overlay
@@ -2001,13 +2007,14 @@ proc enterPickerOverlay*(
     state: EditorState, session: PickerSession, query: string, origin: EditorWindow
 ) =
   ## Open `session` over `origin`, its query `query`.
+  # The picker takes the message line, as the command line does. Cleared
+  # first, so an error closing the command line leaves shows.
+  state.statusMessage = ""
   state.leaveOverlay()
   state.overlay = some(okPicker)
   session.origin = origin
   state.picker = session
   state.input.line = PromptLine(text: query, cursor: query.charLen)
-  # The picker takes the message line, as the command line does.
-  state.statusMessage = ""
 
 proc resumePickerOverlay*(state: EditorState, origin: EditorWindow): bool =
   ## Open the last picker closed again as it was left, over `origin`; false
