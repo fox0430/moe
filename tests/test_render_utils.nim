@@ -20,11 +20,56 @@
 import std/[unittest, strutils]
 
 import pkg/results
-from pkg/celina import StyleModifier, Style, ColorValue, ColorKind, `==`
+from pkg/celina import
+  StyleModifier, Style, ColorValue, ColorKind, `==`, newBuffer, rect, cell, `[]`, `[]=`,
+  clearDirty, isDirty, getDirtyRegionSize
 
 import ../src/moepkg/render_utils {.all.}
 import ../src/moepkg/[types, color, config, primitives, unicode_utils]
 import ../src/moepkg/buffer/[core, edit]
+
+suite "clearBuffer":
+  setup:
+    let saved = themeColors
+    var colors = saved
+    colors[EditorColorPairIndex.default] = ColorPair(
+      foreground: ThemeColor(rgb: Rgb(red: 1, green: 2, blue: 3)),
+      background: ThemeColor(rgb: Rgb(red: 4, green: 5, blue: 6)),
+    )
+    setThemeColors(colors)
+
+  teardown:
+    setThemeColors(saved)
+
+  test "Every cell becomes a blank in the normal style":
+    # The theme's style must differ from celina's default, or the style check
+    # could not tell the two apart.
+    check normalStyle() != cell(" ").style
+
+    var buffer = newBuffer(rect(0, 0, 5, 2))
+    buffer[0, 0] = cell("あ")
+    buffer[3, 0] = cell("x", hyperlink = "https://example.com")
+    buffer[4, 1] = cell("y")
+
+    clearBuffer(buffer)
+
+    for y in 0 ..< 2:
+      for x in 0 ..< 5:
+        let c = buffer[x, y]
+        check c.symbol == " "
+        check c.style == normalStyle()
+        check c.hyperlink == ""
+
+  test "Every cell is marked dirty, also when the area is offset":
+    for area in [rect(0, 0, 5, 2), rect(3, 4, 5, 2)]:
+      var buffer = newBuffer(area)
+      buffer.clearDirty()
+      check not buffer.isDirty
+
+      clearBuffer(buffer)
+
+      check buffer.isDirty
+      check buffer.getDirtyRegionSize() == area.width * area.height
 
 suite "separatorStyle":
   test "Stays upright when line numbers are italic":
