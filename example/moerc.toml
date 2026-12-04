@@ -136,9 +136,12 @@ searchCount = true                     # Show the cursor's place among the searc
 #   {fileType}      - File type/language (e.g., "Nim", "Toml")
 #   {percentage}    - Line percentage (e.g., "50%")
 #   {mode}          - Current editor mode
-#   {filename}      - Filename only
+#   {filename}      - File name's last component, as Vim's %t
 #   {directory}     - Directory of the full name, as Vim's %:p:h, with the home shown as `~`
 #   {filePath}      - File name as Vim's %f, with the home shown as `~`
+#   {fullPath}      - Full name as Vim's %F, with the home shown as `~`
+#                     {filename}, {filePath} and {fullPath} show a terminal's name, `[No Name]` without a file
+#                     (nothing in special modes), and a directory in the Filer with a trailing `/`
 #   {gitBranch}     - Git branch name
 #   {lineEnding}    - Line ending (LF, CRLF, CR, or RAW for undecoded bytes)
 #   {gitChanges}    - Git changes (+N ~N -N)

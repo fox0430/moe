@@ -107,7 +107,12 @@ proc activeSetupText(
 ): string =
   ## `setupText` with the active window's values.
   parseSetupText(
-    state.git, buffers, state.cursor, state.windowModeText(state.mode, true), setupText
+    state.git,
+    buffers,
+    state.cursor,
+    state.mode,
+    state.windowModeText(state.mode, true),
+    setupText,
   )
 
 proc activeRuler(
@@ -734,6 +739,8 @@ suite "StatusLine - parseSetupText":
 
     check activeSetupText(state, textBuffer, "{filename}") == "{filePath}.nim"
     check activeSetupText(state, textBuffer, "{directory}") == "/p/{lineNumber}"
+    check activeSetupText(state, textBuffer, "{fullPath}") ==
+      "/p/{lineNumber}/{filePath}.nim"
 
   test "An unknown or unclosed placeholder stays as it is":
     var state = createTestState()
@@ -741,6 +748,13 @@ suite "StatusLine - parseSetupText":
 
     check activeSetupText(state, textBuffer, "{noSuchItem} {{filename} {filename") ==
       "{noSuchItem} {a.nim {filename"
+
+  test "Parse fullPath placeholder":
+    var state = createTestState()
+    let textBuffer = createTestTextBuffer("/path/to/myfile.nim", false, "test")
+
+    withHomes(["/nonexistent-home"]):
+      check activeSetupText(state, textBuffer, "{fullPath}") == "/path/to/myfile.nim"
 
   test "Parse multiple placeholders":
     var state = createTestState()
@@ -754,13 +768,34 @@ suite "StatusLine - parseSetupText":
 
     check result == "5/10 10"
 
-  test "Empty placeholders for unnamed buffer":
+  test "Names show [No Name] for unnamed buffer, as Vim's %t, %f and %F":
     var state = createTestState()
     let textBuffer = createTestTextBuffer("", false, "test")
 
-    let result = activeSetupText(state, textBuffer, "{filename} {directory}")
+    let result = activeSetupText(state, textBuffer, "{filename} {directory} {fullPath}")
 
-    check result == " "
+    check result == "[No Name]  [No Name]"
+    check activeSetupText(state, textBuffer, "{filePath}") == "[No Name]"
+
+  test "Names show a named buffer's name":
+    var state = createTestState()
+    let textBuffer = createTestTextBuffer()
+    textBuffer.displayName = some("[Terminal: sh (1)]")
+
+    for mode in [EditorMode.Normal, EditorMode.Terminal]:
+      state.mode = mode
+      for name in ["{filename}", "{filePath}", "{fullPath}"]:
+        check activeSetupText(state, textBuffer, name) == "[Terminal: sh (1)]"
+
+    state.mode = EditorMode.Help
+    check activeSetupText(state, textBuffer, "{fullPath}") == ""
+
+  test "Names show nothing for a special mode's unnamed buffer":
+    var state = createTestState()
+    state.mode = EditorMode.Help
+    let textBuffer = createTestTextBuffer("", false, "test")
+
+    check activeSetupText(state, textBuffer, "{filename}{filePath}{fullPath}") == ""
 
 suite "StatusLine - buildRuler":
   test "Shows the setupText format":
@@ -783,6 +818,26 @@ suite "StatusLine - buildRuler":
       check ruler.text == "1 /p/a.nim"
       check ruler.cutAt == 2
       check ruler.fieldWidth == "1 /p/a.nim".len
+
+  test "A name keeps its own blanks at either end of the ruler":
+    var state = createTestState()
+    let textBuffer = createTestTextBuffer("/p/a ", false, "x")
+    var config = createTestStatusLineConfig()
+    config.setupText = " {lineNumber} {<}{fullPath}  "
+
+    withHomes(["/nonexistent-home"]):
+      let ruler = activeRuler(state, textBuffer, state.mode, config)
+      check ruler.text == "1 /p/a "
+      check ruler.cutAt == 2
+      check ruler.fieldWidth == "1 /p/a ".len
+
+  test "Blanks around an empty value go":
+    var state = createTestState()
+    let textBuffer = createTestTextBuffer("", false, "x")
+    var config = createTestStatusLineConfig()
+    config.setupText = "{gitBranch} {lineNumber} {gitBranch} "
+
+    check activeRuler(state, textBuffer, state.mode, config).text == "1"
 
   test "Only the first {<} marks the cut, as Vim's first %<":
     var state = createTestState()
@@ -1751,11 +1806,33 @@ suite "StatusLine - the home as ~":
       let direct = createTestTextBuffer(home / "file.nim", false, "x")
       check activeSetupText(state, direct, "{directory}") == "~"
 
+  test "setupText fullPath for a name shown relative":
+    withHomes([home]):
+      createDir(home / "a")
+      var state = createTestState()
+      let tb = createTestTextBuffer(home / "a" / "file.nim", false, "x")
+      tb.shortenName(home / "a")
+      check activeSetupText(state, tb, "{filePath}") == "file.nim"
+      check activeSetupText(state, tb, "{fullPath}") == "~/a/file.nim"
+
+  test "setupText names show a directory with / in the Filer, as the file display":
+    withHomes([home]):
+      createDir(home / "proj")
+      var state = createTestState()
+      state.mode = EditorMode.Filer
+      let tb = createTestTextBuffer(home / "proj")
+      check activeSetupText(state, tb, "{fullPath}") == "~/proj/"
+      check activeSetupText(state, tb, "{filename}") == "proj/"
+      var config = createTestStatusLineConfig()
+      config.fullPath = true
+      check buildFileDisplay(tb, state.mode, config).joined == " ~/proj/"
+
   test "setupText placeholders for the home itself":
     withHomes([home]):
       var state = createTestState()
       let tb = createTestTextBuffer(home, false, "x")
       check activeSetupText(state, tb, "{filePath}") == "~"
+      check activeSetupText(state, tb, "{fullPath}") == "~"
       check activeSetupText(state, tb, "{filename}") == "moe_statusline_home"
       check activeSetupText(state, tb, "{directory}") == home.parentDir
 
@@ -2163,7 +2240,7 @@ suite "StatusLine - sanitize control characters":
     check "\x00" notin res
     check "\x7F" notin res
     check "pre [2J mid" in res
-    check "suf " in res or res.endsWith(" ")
+    check res.endsWith(" suf")
 
   test "parseSetupText sanitizes multiple placeholders with controls":
     var state = createTestState()

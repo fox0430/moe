@@ -186,6 +186,37 @@ proc shownDirectory(rawPath: string): string =
   else:
     ""
 
+type NameForm = enum
+  nfTail ## The last component, as Vim's %t
+  nfName ## The name as opened, as Vim's %f
+  nfFull ## The full name, as Vim's %F
+
+proc shownFileName(textBuffer: TextBuffer, mode: EditorMode, form: NameForm): string =
+  ## The name of `textBuffer` in `mode`, for the file display and the
+  ## placeholders alike: a buffer's own name in Terminal and file-edit modes,
+  ## `[No Name]` without a file in file-edit modes, else its path in `form`,
+  ## a directory ending in a separator in the Filer.
+  if textBuffer.displayName.isSome:
+    return
+      if mode == EditorMode.Terminal or mode.isFileEditMode:
+        sanitizeForDisplay(textBuffer.displayName.get)
+      else:
+        ""
+  if textBuffer.fullPath.isNone:
+    return if mode.isFileEditMode: "[No Name]" else: ""
+  let rawPath = textBuffer.bufferName.get
+  result =
+    case form
+    of nfTail:
+      shownName(rawPath)
+    of nfName:
+      shownPath(rawPath)
+    of nfFull:
+      shownPath(textBuffer.fullPathString)
+  if mode == EditorMode.Filer and dirExists(textBuffer.fullPathString) and
+      not result.endsWith(DirSep):
+    result.add DirSep
+
 proc part(text: string, role: StatusRole): StatusItem =
   StatusItem(text: text, role: role)
 
@@ -203,24 +234,17 @@ proc buildFileDisplay(
   # Filer mode: show directory path
   if mode == EditorMode.Filer:
     if textBuffer.fullPath.isSome:
-      let path =
-        if config.fullPath:
-          shownPath(textBuffer.fullPathString)
-        else:
-          shownPath(textBuffer.bufferName.get)
-      if dirExists(textBuffer.fullPathString) and not path.endsWith(DirSep):
-        return @[part(" " & path & DirSep, srName)]
-      return @[part(" " & path, srName)]
+      let form = if config.fullPath: nfFull else: nfName
+      result.add part(" " & shownFileName(textBuffer, mode, form), srName)
     return
 
   # As in the tab line, no changed mark: such a buffer is no file to save.
   if textBuffer.displayName.isSome:
-    if mode == EditorMode.Terminal or mode.isFileEditMode:
+    let name = shownFileName(textBuffer, mode, nfFull)
+    if name.len > 0:
       if owesPreservedWork:
         result.add part(" " & PreservedWorkMark, srMark)
-      result.add part(
-        " " & sanitizeForDisplay(textBuffer.displayName.get), srBufferName
-      )
+      result.add part(" " & name, srBufferName)
     return
 
   # For other special modes, the mode label is already shown separately
@@ -228,9 +252,7 @@ proc buildFileDisplay(
     return
 
   if textBuffer.fullPath.isNone:
-    return @[part(" [No Name]", srName)]
-
-  let rawPath = textBuffer.bufferName.get()
+    return @[part(" " & shownFileName(textBuffer, mode, nfFull), srName)]
 
   # Not behind a setting: it stands for text that exists nowhere else.
   if owesPreservedWork:
@@ -238,11 +260,11 @@ proc buildFileDisplay(
 
   let name =
     if config.fullPath:
-      shownPath(textBuffer.fullPathString)
+      shownFileName(textBuffer, mode, nfFull)
     elif config.directory:
-      shownPath(rawPath)
+      shownFileName(textBuffer, mode, nfName)
     elif config.filename:
-      shownName(rawPath)
+      shownFileName(textBuffer, mode, nfTail)
     else:
       ""
   # Not padded: a file name's own trailing spaces are part of it.
@@ -342,6 +364,7 @@ proc expandSetupText(
     gc: GitCacheState,
     buffers: StatusBuffers,
     cursor: BufferPosition,
+    mode: EditorMode,
     modeText, setupText: string,
     widest = false,
 ): tuple[text: string, cutAt: int] =
@@ -359,13 +382,16 @@ proc expandSetupText(
   ##   {fileType}      - File type/language (e.g., "Nim", "Toml")
   ##   {percentage}    - Line percentage (e.g., "50%")
   ##   {mode}          - Current editor mode
-  ##   {filename}      - Filename only
+  ##   {filename}      - File name's last component, as Vim's %t
   ##   {directory}     - Directory of the full name, as Vim's %:p:h, with the home shown as `~`
   ##   {filePath}      - File name as Vim's %f, with the home shown as `~`
+  ##   {fullPath}      - Full name as Vim's %F, with the home shown as `~`
   ##   {lineEnding}    - Line ending (LF, CRLF, CR, or RAW for undecoded bytes)
   ##   {gitBranch}     - Git branch name
   ##   {gitChanges}    - Git changes (+N ~N -N)
   ##   {<}             - Where the ruler is cut when too wide; shows nothing
+  ## The three names show as the file display does; see `shownFileName`.
+  ## Blanks around the text go, but not those of a value.
   let
     view = buffers.view
     shown = buffers.shown
@@ -400,10 +426,6 @@ proc expandSetupText(
         ""
     encoding = encodingToString(shown.encoding)
     modeStr = if widest: WidestModeText else: modeText
-    rawPath = shown.bufferName.get("")
-    filePath = shownPath(rawPath)
-    filename = shownName(rawPath)
-    directory = shownDirectory(shown.fullPathString)
 
   # Get git info (uses cached values to avoid per-frame subprocess spawns)
   var gitBranch = ""
@@ -420,6 +442,8 @@ proc expandSetupText(
   var
     raw = ""
     cutAt = -1
+    valueStart = -1
+    valueEnd = 0
     i = 0
   while i < setupText.len:
     let close =
@@ -452,11 +476,13 @@ proc expandSetupText(
       of "mode":
         modeStr
       of "filename":
-        filename
+        shownFileName(shown, mode, nfTail)
       of "directory":
-        directory
+        shownDirectory(shown.fullPathString)
       of "filePath":
-        filePath
+        shownFileName(shown, mode, nfName)
+      of "fullPath":
+        shownFileName(shown, mode, nfFull)
       of "gitBranch":
         gitBranch
       of "gitChanges":
@@ -469,20 +495,41 @@ proc expandSetupText(
         raw.add '{'
         inc i
         continue
-    raw.add value
+    if value.len > 0:
+      if valueStart < 0:
+        valueStart = raw.len
+      raw.add value
+      valueEnd = raw.len
     i = close + 1
-  let (text, at) = sanitizeMarked(raw, max(cutAt, 0))
+  # Blanks of the format go, not those of a value such as a file name
+  const Blank = {'\0' .. ' ', '\x7f'}
+  var
+    first = 0
+    last = raw.len
+  let headEnd = if valueStart < 0: raw.len else: valueStart
+  while first < headEnd and raw[first] in Blank:
+    inc first
+  while last > max(valueEnd, first) and raw[last - 1] in Blank:
+    dec last
+  raw = raw[first ..< last]
+  cutAt =
+    if cutAt < 0:
+      0
+    else:
+      clamp(cutAt - first, 0, raw.len)
+  let (text, at) = sanitizeMarked(raw, cutAt)
   (text: text, cutAt: at)
 
 proc parseSetupText(
     gc: GitCacheState,
     buffers: StatusBuffers,
     cursor: BufferPosition,
+    mode: EditorMode,
     modeText, setupText: string,
     widest = false,
 ): string =
   ## The status line text `setupText` makes; see `expandSetupText`.
-  expandSetupText(gc, buffers, cursor, modeText, setupText, widest).text
+  expandSetupText(gc, buffers, cursor, mode, modeText, setupText, widest).text
 
 proc buildRuler(
     gc: GitCacheState,
@@ -498,13 +545,10 @@ proc buildRuler(
     return
   let format = config.effectiveSetupText
   result.fieldWidth = charDisplayWidth(
-    parseSetupText(gc, buffers, cursor, modeText, format, widest = true).strip()
+    parseSetupText(gc, buffers, cursor, mode, modeText, format, widest = true)
   )
-  let
-    (full, cutAt) = expandSetupText(gc, buffers, cursor, modeText, format)
-    leading = full.len - full.strip(trailing = false).len
-  result.text = full.strip()
-  result.cutAt = clamp(cutAt - leading, 0, result.text.len)
+  (result.text, result.cutAt) =
+    expandSetupText(gc, buffers, cursor, mode, modeText, format)
 
 const MinCutWidth = 3 ## Narrower, a cut file name shows nothing but its mark
 
