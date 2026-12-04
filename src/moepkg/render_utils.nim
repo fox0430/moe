@@ -434,11 +434,7 @@ proc getWrapCount*(
 proc clearBuffer*(buffer: var Buffer) =
   ## Clear the entire buffer to prevent rendering artifacts
   ## Uses the theme's default background color for consistent appearance
-  let clearStyle = normalStyle()
-
-  for y in 0 ..< buffer.area.height:
-    for x in 0 ..< buffer.area.width:
-      buffer[x, y] = cell(" ", clearStyle)
+  buffer.clear(cell(" ", normalStyle()))
 
 # Layout calculation functions
 
