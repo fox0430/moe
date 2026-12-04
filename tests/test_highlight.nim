@@ -17,7 +17,8 @@
 #                                                                              #
 #[############################################################################]#
 
-import std/[unittest, unicode, os, strutils, json, tables, random, importutils]
+import
+  std/[unittest, unicode, os, strutils, json, tables, random, importutils, algorithm]
 
 import pkg/celina
 
@@ -446,6 +447,44 @@ suite "Highlight - Segment Operations":
     let idx = h.indexOf(0, 5)
     check idx >= 0
     check idx < h.colorSegments.len
+
+  test "segmentIndex walks to the segment indexOf finds":
+    # One-column segments with gaps between them, on two rows apart, starting
+    # after (0, 0) so lookups before the first segment are covered too.
+    var h = Highlight()
+    for row in [0, 2]:
+      for col in countup(1, 41, 2):
+        h.colorSegments.add ColorSegment(
+          firstRow: row, firstColumn: col, lastRow: row, lastColumn: col
+        )
+    let first = h.colorSegments[0]
+    let last = h.colorSegments[^1]
+    var positions: seq[(int, int)]
+    for row in 0 .. 3:
+      for col in 0 .. 45:
+        positions.add (row, col)
+    # Forward cell by cell, backward, and jumps past the step limit.
+    let orders = [
+      positions,
+      positions.reversed,
+      @[(0, 0), (0, 39), (0, 3), (2, 1), (0, 41), (2, 40), (0, 2), (2, 0)],
+      # Before the first segment, then on into the segments.
+      @[(0, 1), (0, 0), (0, 1), (0, 0), (0, 30)],
+    ]
+    for order in orders:
+      var walk = SegmentWalk()
+      for (row, col) in order:
+        let expected =
+          if (row, col) < (first.firstRow, first.firstColumn) or
+              (row, col) > (last.lastRow, last.lastColumn):
+            -1
+          else:
+            h.indexOf(row, col)
+        check h.segmentIndex(walk, row, col) == expected
+
+  test "segmentIndex is -1 without segments":
+    var walk = SegmentWalk()
+    check Highlight().segmentIndex(walk, 0, 0) == -1
 
   test "overwrite splits an overlapping segment at the boundary":
     var h = Highlight(

@@ -382,15 +382,16 @@ proc overlayPatchSyntax(
 proc segmentStyle(
     highlight: Highlight,
     pos: BufferPosition,
+    seg: int,
     colorPair: EditorColorPairIndex,
     lineCtx: LineStyleContext,
     overlaid: bool,
 ): Style =
-  ## The style of `pos` from its highlight segments. `overlaid`: a background
-  ## goes on top, which reverse video would turn into the text's color.
+  ## The style of `pos`, in segment `seg`, from its highlight segments.
+  ## `overlaid`: a background goes on top, which reverse video would turn
+  ## into the text's color.
   if highlight.literalColors:
-    result =
-      highlight.literalStyleAt(pos.line, pos.column).withDefaultColors(normalStyle())
+    result = highlight.literalStyleAt(seg).withDefaultColors(normalStyle())
     if overlaid:
       result.modifiers.excl(StyleModifier.Reversed)
     return
@@ -401,8 +402,8 @@ proc segmentStyle(
     else:
       {}
   result.modifiers =
-    result.modifiers + highlight.getSegmentModifiers(pos.line, pos.column, uri)
-  let segBg = highlight.getSegmentBg(pos.line, pos.column)
+    result.modifiers + highlight.getSegmentModifiers(pos.line, pos.column, seg, uri)
+  let segBg = highlight.getSegmentBg(seg)
   if segBg.isSome:
     result = result.merge(bgOnly(segBg.get))
   elif lineCtx.lineBg.isSome:
@@ -419,13 +420,16 @@ proc baseStyleWithOverlay(
     displayCol: int,
     cursorDisplayCol: int,
     lineCtx: LineStyleContext,
+    walk: var SegmentWalk,
 ): Style =
   ## Compute base style (syntax highlight + document highlight / cursor line/column overlay).
   if e.hasSyntaxHighlight(buffer, windowMode):
-    let colorPair = buffer.highlight.getColorPair(pos.line, pos.column)
-    let overlay =
-      e.overlayPatchSyntax(pos, lineCtx, displayCol, cursorDisplayCol, colorPair)
-    buffer.highlight.segmentStyle(pos, colorPair, lineCtx, overlay.bg.isSome).merge(
+    let
+      seg = buffer.highlight.segmentIndex(walk, pos.line, pos.column)
+      colorPair = buffer.highlight.getColorPair(pos.line, pos.column, seg)
+      overlay =
+        e.overlayPatchSyntax(pos, lineCtx, displayCol, cursorDisplayCol, colorPair)
+    buffer.highlight.segmentStyle(pos, seg, colorPair, lineCtx, overlay.bg.isSome).merge(
       overlay
     )
   else:
@@ -481,18 +485,23 @@ proc getSelectionStyle*(
     cursorCol: int,
     windowMode: EditorMode,
     lineCtx: LineStyleContext,
+    walk: var SegmentWalk,
     displayCol: int = -1,
     cursorDisplayCol: int = -1,
 ): Style =
   ## Get the appropriate style for a character based on selection state and syntax.
   ## Priority: visualSelection > snippetTabStop > matchingParen > findCharMatch >
   ## replaceText > currentWord > searchHighlight > baseStyleWithOverlay.
+  ## `walk` carries the segment lookup from one character of the row to the
+  ## next.
   # Keep the original foreground (syntax highlight) for bg-only overlays.
   template syntaxBaseStyle(): Style =
     if e.hasSyntaxHighlight(buffer, windowMode):
+      let seg = buffer.highlight.segmentIndex(walk, pos.line, pos.column)
       buffer.highlight.segmentStyle(
         pos,
-        buffer.highlight.getColorPair(pos.line, pos.column),
+        seg,
+        buffer.highlight.getColorPair(pos.line, pos.column, seg),
         lineCtx,
         overlaid = true,
       )
@@ -515,7 +524,7 @@ proc getSelectionStyle*(
     searchHighlightStyle()
   else:
     e.baseStyleWithOverlay(
-      buffer, pos, windowMode, displayCol, cursorDisplayCol, lineCtx
+      buffer, pos, windowMode, displayCol, cursorDisplayCol, lineCtx, walk
     )
 
 proc shouldShowIndentationGuide*(
@@ -696,6 +705,7 @@ proc renderLineSegmentWithSelection*(
   var
     displayX = startCell - leftCell
     afterFiller = false
+    segWalk = SegmentWalk()
 
   # Templates capture displayX / screenX / screenY / e / ctx / lineCtx /
   # indentInfo / buffer from the enclosing scope. They are templates rather
@@ -715,6 +725,7 @@ proc renderLineSegmentWithSelection*(
       displayCol = cell,
       cursorDisplayCol = ctx.cursorDisplayCol,
       lineCtx = lineCtx,
+      walk = segWalk,
     )
 
   template renderTabCell(col: int, style: Style) =
@@ -1254,6 +1265,7 @@ proc renderFilerMark(
   if line >= filer.marks.len or line >= window.buffer.len or
       filer.markWidth > window.viewport.width:
     return
+  var walk = SegmentWalk()
   let
     lineCtx = e.newLineStyleContext(
       window.buffer, line, window.buffer.getLine(line), ctx, showsLine = false
@@ -1265,6 +1277,7 @@ proc renderFilerMark(
       -1,
       ctx.cursorDisplayCol,
       lineCtx,
+      walk,
     )
   discard buffer.setCharString(
     window.viewport.x, window.viewport.y + screenY, filer.marks[line], style
