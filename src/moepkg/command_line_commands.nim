@@ -168,6 +168,33 @@ const CommandLineCommandTable*: seq[CommandLineCommandSpec] = @[
     rangeUse: ruUnsupported,
   ),
   CommandLineCommandSpec(
+    name: "restart",
+    completionDescription:
+      "Quit all windows and start moe again with the files and options it was started with (+ commands are not run again)",
+    helpEntries: @[
+      HelpEntry(
+        syntax: ":restart",
+        description:
+          "Quit all windows and start moe again with the files and options it was started with (+ commands are not run again)",
+      )
+    ],
+    action: some(claRestart),
+    isCanonicalLong: true,
+    keymapBaseDescription: "Restart moe",
+  ),
+  CommandLineCommandSpec(
+    name: "restart!",
+    completionDescription: "",
+    helpEntries: @[
+      HelpEntry(
+        syntax: ":restart!",
+        description: "Discard changes, quit all windows and start moe again",
+      )
+    ],
+    action: none(CommandLineAction),
+    isCanonicalLong: false,
+  ),
+  CommandLineCommandSpec(
     name: "w",
     completionDescription: "Write file",
     helpEntries: @[HelpEntry(syntax: ":w", description: "Write file")],

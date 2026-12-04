@@ -872,6 +872,7 @@ suite "CommandLine - isQuitCommand and isSaveCommand":
     check isQuitCommand(CommandLineResult(kind: claSaveIfModifiedAndQuit)) == true
     check isQuitCommand(CommandLineResult(kind: claSaveAllAndQuit)) == true
     check isQuitCommand(CommandLineResult(kind: claCquit)) == true
+    check isQuitCommand(CommandLineResult(kind: claRestart)) == true
 
   test "isQuitCommand returns false for non-quit commands":
     check isQuitCommand(CommandLineResult(kind: claSave)) == false
@@ -988,6 +989,21 @@ suite "CommandLine - execute additional commands":
     let result = parser.parseAndExecute(":qa!")
     check result.kind == claQuitAll
     check result.forceQuitAll == true
+
+  test "Execute :restart and :restart!":
+    parser.addAlias("restart", claRestart)
+    let plain = parser.parseAndExecute(":restart")
+    check plain.kind == claRestart
+    check plain.forceRestart == false
+    let forced = parser.parseAndExecute(":restart!")
+    check forced.kind == claRestart
+    check forced.forceRestart == true
+
+  test ":restart takes no range (E481)":
+    parser.addAlias("restart", claRestart)
+    for input in [":%restart", ":1,2restart"]:
+      let cmd = parser.parseCommandLine(input)
+      check parser.execute(cmd).errorMessage == "E481: No range allowed: " & input
 
   test "Execute :wa":
     let result = parser.parseAndExecute(":wa")

@@ -1562,7 +1562,12 @@ suite "Hooks - quitting":
     editor.config.hooks.exitWaitTimeout = 0
     editor.showExitWait()
     check "up to" notin editor.state.statusMessage
-    check "Ctrl-C" in editor.state.statusMessage
+    check "Ctrl-C quits now" in editor.state.statusMessage
+
+    # Ctrl-C skips the wait of a `:restart`, which still starts moe again.
+    editor.state.restartRequested = true
+    editor.showExitWait()
+    check "Ctrl-C skips it" in editor.state.statusMessage
 
     editor.abandonExitWait()
 

@@ -213,6 +213,7 @@ type
       statusMessage*: string
     of hrQuit:
       endJobs*: bool ## `:qa!`: end running Terminal jobs instead of refusing.
+      restart*: bool ## `:restart`: start moe again once the session has ended.
     of hrCquit:
       discard
     of hrCloseWindow:

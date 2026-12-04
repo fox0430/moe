@@ -123,6 +123,8 @@ type
     claEditConfigFile # :moerc (open config file for editing)
     claFileTree # :filetree (toggle file tree sidebar)
     claCquit # :cq, :cquit (quit with non-zero exit code)
+    claRestart
+      # :restart (quit all, then start moe again as it was started, `+` commands aside)
     claPicker # :picker (a list to filter by typing and open an item from)
     claUnknown # Unknown command
 
@@ -322,6 +324,8 @@ type
       fileTreePath*: Option[string] # Optional root path for file tree
     of claCquit:
       discard
+    of claRestart:
+      forceRestart*: bool # true for :restart!
     of claPicker:
       pickerSpec*: PickerSpec
     of claUnknown:
@@ -384,7 +388,7 @@ const NoArgumentActions* = {
   claConflictNext, claConflictPrev, claBuild, claDebug, claConfig, claPutConfigFile,
   claLspLog, claLspFormat, claLspRestart, claLspFold, claLspCallHierarchyIncoming,
   claLspCallHierarchyOutgoing, claMapclear, claNmapclear, claImapclear, claVmapclear,
-  claRmapclear, claCmapclear, claOnlyWindow, claEditConfigFile, claCquit,
+  claRmapclear, claCmapclear, claOnlyWindow, claEditConfigFile, claCquit, claRestart,
 }
 
 static:

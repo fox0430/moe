@@ -639,6 +639,11 @@ proc quits(e: Editor, command: string): bool =
     discard e.handleKeyCombo(charKey($ch))
   not e.handleKeyCombo(KeyCombo(isSpecial: true, special: skEnter))
 
+proc canRestart(e: Editor) =
+  ## As the moe frontend, which can start moe again.
+  e.state.restartBlocker = proc(): string =
+    ""
+
 proc hiddenJob(e: Editor): TextBuffer =
   ## A running session behind the buffer the last window shows.
   let fileBuf = e.activeBuffer
@@ -665,14 +670,22 @@ template checkRefusedShowing(e: Editor, termBuf: TextBuffer, hint: string, wrote
   checkOnSession(e, e.activeWindow, termBuf)
 
 suite "Terminal tabs - a running job keeps the editor open":
-  for command in ["q", "qa", "x", "x!", "q!"]:
+  for command in ["q", "qa", "x", "x!", "q!", "restart"]:
     test ":" & command & " is refused and shows the job":
       let e = createTestEditor()
+      e.canRestart()
       let termBuf = e.hiddenJob()
 
       check not e.quits(command)
 
-      e.checkRefusedShowing(termBuf, InputQuitHint)
+      # The hint names the command that does what was asked.
+      let hint =
+        if command == "restart":
+          " (use Ctrl-\\ Ctrl-n, then :restart! to end it)"
+        else:
+          InputQuitHint
+      e.checkRefusedShowing(termBuf, hint)
+      check not e.state.restartRequested
 
   test "Ctrl-w c on the last window is refused":
     let e = createTestEditor()
@@ -889,12 +902,14 @@ suite "Terminal tabs - a running job keeps the editor open":
       "Job still running in buffer \"[Terminal: bash]\"" & InputQuitHint
     check e.activeWindow.tabBufferId == hidden.id
 
-  for command in ["qa!", "wqa!", "cq"]:
+  for command in ["qa!", "wqa!", "cq", "restart!"]:
     test ":" & command & " ends the job":
       let e = createTestEditor()
+      e.canRestart()
       discard e.hiddenJob()
 
       check e.quits(command)
+      check e.state.restartRequested == (command == "restart!")
 
   test ":wqa writes, then is refused without showing the job":
     let dir = createTempDir("moe_quit_job", "")
@@ -3027,6 +3042,48 @@ suite "Terminal tabs - display integration":
 
     check e.activeWindow.viewerEntry.isNone
     check e.activeWindow.tabBufferId == textBuf.id
+
+suite ":restart and the frontend":
+  test ":restart quits to start again":
+    let e = createTestEditor()
+    e.canRestart()
+    check e.quits("restart")
+    check e.state.restartRequested
+
+  test ":restart keeps the session when moe cannot start again":
+    let e = createTestEditor()
+    e.state.restartBlocker = proc(): string =
+      "the start directory is unknown"
+    for command in ["restart", "restart!"]:
+      let beeps = e.state.beepCount
+      check not e.quits(command)
+      check e.state.statusMessage == "Cannot restart: the start directory is unknown"
+      check not e.state.restartRequested
+      # The refusal fails the command, so a mapping stops there.
+      check e.state.beepCount > beeps
+
+  test ":restart with no frontend to start moe again is E319":
+    let e = createTestEditor()
+    for command in ["restart", "restart!"]:
+      check not e.quits(command)
+      check e.state.statusMessage ==
+        "E319: Sorry, the command is not available in this version"
+      check not e.state.restartRequested
+
+  test "A host taking quits does not get a :restart moe cannot do":
+    let e = createTestEditor()
+    var quits = 0
+    e.hostResultFilter = proc(host: Editor, r: HandlerResult): bool =
+      if r.kind == hrQuit:
+        inc quits
+        return true
+    for command in ["restart", "restart!"]:
+      let beeps = e.state.beepCount
+      discard e.quits(command)
+      check e.state.statusMessage ==
+        "E319: Sorry, the command is not available in this version"
+      check e.state.beepCount > beeps
+    check quits == 0
 
 suite "WindowView - what a window draws":
   test "a plain window draws its tab":

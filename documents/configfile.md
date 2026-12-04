@@ -1083,6 +1083,7 @@ modified-buffer guard for `:bdelete` / `:quit` apply automatically. The runtime
 | picker | Pick from a list filtered as you type |
 | q / quit | Quit |
 | qa / quitall | Quit all |
+| restart | Restart moe |
 | terminal | Open terminal emulator (default shell) |
 | w | Save current buffer |
 | wa / saveall | Save all buffers |
