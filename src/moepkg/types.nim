@@ -1248,6 +1248,11 @@ type
     # Exit code (non-zero for :cq)
     exitCode*: int
     previousDir*: string ## Where `:cd -` goes; empty before the first `:cd`.
+    restartRequested*: bool
+      ## `:restart`: once the session ends, the frontend starts moe again.
+    restartBlocker*: proc(): string {.gcsafe, raises: [].}
+      ## Set by a frontend that can start moe again: why it cannot right now,
+      ## so `:restart` keeps the session; empty when nothing stops it.
     quitDecided*: bool
       ## Once set, a signal or crash no longer preserves buffers, and the loop
       ## only waits for the hooks the quit owes.

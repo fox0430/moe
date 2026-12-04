@@ -213,12 +213,14 @@ proc refuseQuitFor*(
     e.state.statusMessage = message
     e.state.beep()
 
-proc refuseQuitForRunningJob*(e: Editor, show: bool, spare = none(BufferId)): bool =
+proc refuseQuitForRunningJob*(
+    e: Editor, show: bool, spare = none(BufferId), endKeys = ":qa!"
+): bool =
   ## Whether a running Terminal job keeps the session from ending, as Vim's
   ## E947: the quit would kill it. See `runningJob` and `refuseQuitFor`.
   let job = e.runningJob(spare)
   if job.isSome:
-    e.refuseQuitFor(job.get, show)
+    e.refuseQuitFor(job.get, show, endKeys = endKeys)
   job.isSome
 
 type

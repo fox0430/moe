@@ -21,6 +21,8 @@
 
 import std/[dynlib, posix]
 
+import linux_close_range
+
 var environ* {.importc, header: "<unistd.h>".}: cstringArray
 
 type
@@ -34,26 +36,20 @@ type
     cdecl, gcsafe, raises: []
   .}
 
-{.
-  emit: """/*TYPESECTION*/
-#include <fcntl.h>
-#include <sys/syscall.h>
-#include <unistd.h>
-static int moeCanCloseFrom(void) {
-  /* What glibc's closefrom action needs in the child: close_range, or else
-     /proc/self/fd to walk. With neither it fails the whole start. */
-#if defined(SYS_close_range) && !defined(__ANDROID__)
-  /* Closes nothing: no descriptor is that high. */
-  if (syscall(SYS_close_range, ~0u, ~0u, 0u) == 0) return 1;
-#endif
-  int dir = open("/proc/self/fd", O_RDONLY | O_DIRECTORY | O_CLOEXEC);
-  if (dir < 0) return 0;
-  close(dir);
-  return 1;
-}
-"""
-.}
-proc moeCanCloseFrom(): cint {.importc, nodecl.}
+var O_DIRECTORY {.importc, header: "<fcntl.h>".}: cint
+
+proc canCloseFrom(): bool =
+  ## What glibc's closefrom action needs in the child: close_range, or else
+  ## /proc/self/fd to walk. With neither it fails the whole start.
+  when HasCloseRange:
+    # Closes nothing: no descriptor is that high.
+    if closeRange(high(uint32), high(uint32), 0'u32):
+      return true
+  let dir = posix.open("/proc/self/fd", O_RDONLY or O_DIRECTORY or O_CLOEXEC)
+  if dir < 0:
+    return false
+  discard posix.close(dir)
+  true
 
 let
   # Looked up rather than linked: an older libc would refuse to start moe.
@@ -62,7 +58,7 @@ let
   addChdir = cast[AddChdir](libc.symAddr("posix_spawn_file_actions_addchdir_np"))
   addClosefrom =
     cast[AddClosefrom](libc.symAddr("posix_spawn_file_actions_addclosefrom_np"))
-  closefromWorks = not addClosefrom.isNil and moeCanCloseFrom() != 0
+  closefromWorks = not addClosefrom.isNil and canCloseFrom()
 
 proc canChdirInChild*(): bool =
   not addChdir.isNil

@@ -23,14 +23,15 @@ when not defined(posix):
 import std/[strformat, os, options, tables]
 
 import pkg/[celina, results, chronos]
-from std/posix import isatty, STDERR_FILENO, Sigset, SIGTTOU
+from std/posix import isatty, STDERR_FILENO, STDIN_FILENO, Sigset, SIGTTOU
+from std/termios import tcFlush, TCIFLUSH
 
 import
   moepkg/[
     editor, editor_window_layout, handler, modes, logger, cmdline, lsp_integration,
     config, config_loader, deadly_signals, emergency, key_router, terminal_mode,
     recovery_format, recovery_index, recovery_notice, signal_watcher, terminal_command,
-    editor_file_jobs, editor_persist, editor_redraw,
+    editor_file_jobs, editor_persist, editor_redraw, restart_exec,
   ]
 import moepkg/command_handlers/[command_mode_handler, startup_commands]
 
@@ -506,6 +507,7 @@ proc main() {.used.} =
 
   # Parse command line arguments
   let cmdLineConfig = parseCmdLine()
+  let restartPlan = captureRestartPlan()
 
   # Load configuration. A config file that fails to parse is among the
   # issues, with the defaults.
@@ -530,6 +532,8 @@ proc main() {.used.} =
 
   # Create editor with loaded configuration and validation result
   var editor = newEditor(editorConfig, validationResult, loaded.sources)
+  editor.state.restartBlocker = proc(): string {.gcsafe, raises: [].} =
+    restartPlan.restartBlocker()
   # The last search comes back as Vim's viminfo brings `@/` back. Not in
   # newEditor: tests construct editors and must not read the user's cache.
   editor.restoreLastSearch()
@@ -640,6 +644,32 @@ proc main() {.used.} =
 
   # Run the async editor main loop
   waitFor runEditor(editor, app, cmdLineConfig, log)
+
+  if editor.state.restartRequested:
+    # The terminal is restored and the session torn down by now.
+    var proceed = true
+    if editor.state.exitReports.len > 0 and isatty(STDERR_FILENO) == 1 and
+        isatty(STDIN_FILENO) == 1:
+      # The new screen would hide the reports. Ctrl-D, or a terminal gone,
+      # leaves moe as a quit would.
+      # Keys typed while the session was ending must not answer it.
+      discard tcFlush(STDIN_FILENO, TCIFLUSH)
+      try:
+        stderr.write "Press ENTER to restart moe (Ctrl-D quits)"
+        discard stdin.readLine()
+      except IOError, EOFError:
+        proceed = false
+        try:
+          stderr.write "\n"
+        except IOError:
+          discard
+    if proceed:
+      let error = execAgain(restartPlan)
+      try:
+        stderr.writeLine "moe: restart failed, moe was not started again: " & error
+      except IOError:
+        discard
+      quit(1)
 
   if editor.state.exitCode != 0:
     quit(editor.state.exitCode)

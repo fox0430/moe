@@ -554,6 +554,8 @@ proc execute*(parser: CommandLineParser, cmd: ParsedCommand): CommandLineResult 
     )
   of claCquit:
     return CommandLineResult(kind: claCquit)
+  of claRestart:
+    return CommandLineResult(kind: claRestart, forceRestart: "force" in cmd.flags)
   of claPicker:
     return CommandLineResult(
       kind: claPicker, pickerSpec: parsePickerCommand(cmd.argText, cmd.args).get

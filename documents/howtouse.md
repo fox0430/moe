@@ -70,6 +70,8 @@ With several files and `StartUp.FileOpen.autoSplit` (the default), each file ope
 | <kbd>**:**</kbd> <kbd>**x**</kbd> <kbd>**!**</kbd> | Force write if modified and close the window |
 | <kbd>**:**</kbd> <kbd>**w**</kbd> <kbd>**q**</kbd> <kbd>**a**</kbd> <kbd>**!**</kbd> | Force write and quit all windows |
 | <kbd>**:**</kbd> <kbd>**c**</kbd> <kbd>**q**</kbd> | Quit with non-zero exit code |
+| <kbd>**:**</kbd> <kbd>**r**</kbd> <kbd>**e**</kbd> <kbd>**s**</kbd> <kbd>**t**</kbd> <kbd>**a**</kbd> <kbd>**r**</kbd> <kbd>**t**</kbd> | Quit all windows and start moe again with the files and options it was started with (+ commands are not run again) |
+| <kbd>**:**</kbd> <kbd>**r**</kbd> <kbd>**e**</kbd> <kbd>**s**</kbd> <kbd>**t**</kbd> <kbd>**a**</kbd> <kbd>**r**</kbd> <kbd>**t**</kbd> <kbd>**!**</kbd> | Discard changes, quit all windows and start moe again |
 <!-- AUTO-GEN:end Exiting -->
 
 </details>

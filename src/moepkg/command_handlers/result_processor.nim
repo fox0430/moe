@@ -290,6 +290,24 @@ proc processResultWithHost(
       if e.activeWindow.modeState.kind == mskTerminal:
         e.syncTerminalWindows(e.activeWindow.modeState.terminal)
 
+  # Before the host: one with no way to start moe again must not take
+  # `:restart` for a quit.
+  if r.kind == hrQuit and r.restart:
+    let blocker =
+      if e.state.restartBlocker.isNil:
+        "E319: Sorry, the command is not available in this version"
+      else:
+        let reason = e.state.restartBlocker()
+        if reason.len > 0:
+          "Cannot restart: " & reason
+        else:
+          ""
+    if blocker.len > 0:
+      e.state.statusMessage = blocker
+      # Fails the command, so a mapping stops there.
+      e.state.beep()
+      return true
+
   if e.interceptHostResult(r):
     hostHandled = true
     return true
@@ -297,8 +315,12 @@ proc processResultWithHost(
   # Process the result
   case r.kind
   of hrQuit:
-    if not r.endJobs and e.refuseQuitForRunningJob(show = true):
+    if not r.endJobs and
+        e.refuseQuitForRunningJob(
+          show = true, endKeys = (if r.restart: ":restart!" else: ":qa!")
+        ):
       return true
+    e.state.restartRequested = r.restart
     return false # Signal app should quit
   of hrCquit:
     e.state.exitCode = 1
@@ -1319,7 +1341,8 @@ proc executeCommandOverlay*(
 
   case r.group
   of hrgAppExit:
-    # Only a quit a running Terminal job refused gets here.
+    # Only a quit a running Terminal job refused, or a refused `:restart`,
+    # gets here.
     e.setMode(e.state.mode)
   of hrgExitToNormal:
     # Text-buffer commands: a viewer they are typed from keeps its own mode.

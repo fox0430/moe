@@ -50,8 +50,10 @@ const
 
   CommandTableHeader = "| Command | Description |\n|:---|:---|\n"
 
-  ExitingHelpNames =
-    @["w", "q", "wq", "x", "q!", "qa", "wqa", "qa!", "w!", "wq!", "x!", "wqa!", "cq"]
+  ExitingHelpNames = @[
+    "w", "q", "wq", "x", "q!", "qa", "wqa", "qa!", "w!", "wq!", "x!", "wqa!", "cq",
+    "restart", "restart!",
+  ]
   ## Hand-curated order matching the existing howtouse.md row sequence.
   ## `help_generator.nim` ships a slightly different list for TUI help; the
   ## divergence is intentional — TUI help groups by action, the markdown

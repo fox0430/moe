@@ -104,6 +104,17 @@ proc executeQuitAll*(
       )
   HandlerResult(kind: hrQuit, endJobs: force)
 
+proc executeRestart*(
+    handler: CommandModeHandler,
+    buffer: TextBuffer,
+    force: bool,
+    otherModifiedCount: int = 0,
+): HandlerResult =
+  ## Execute :restart / :restart!: quit as :qa / :qa! does, then start again.
+  result = handler.executeQuitAll(buffer, force, otherModifiedCount)
+  if result.kind == hrQuit:
+    result.restart = true
+
 proc executeSave*(
     handler: CommandModeHandler,
     buffer: TextBuffer,
@@ -951,6 +962,8 @@ proc handleCommandModeInput*(
     )
   of claCquit:
     HandlerResult(kind: hrCquit)
+  of claRestart:
+    handler.executeRestart(buffer, cmdResult.forceRestart, otherModifiedCount)
   of claPicker:
     HandlerResult(kind: hrPickerEnter, pickerSpec: cmdResult.pickerSpec)
   of claUnknown:

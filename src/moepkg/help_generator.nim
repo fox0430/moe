@@ -1076,8 +1076,10 @@ const DebugModeCommands*: HelpGroup = HelpGroup(
   ]
 )
 
-const ExitingHelpNames =
-  @["w", "q", "wq", "x", "q!", "qa", "qa!", "wqa", "wqa!", "w!", "wq!", "x!", "cq"]
+const ExitingHelpNames = @[
+  "w", "q", "wq", "x", "q!", "qa", "qa!", "wqa", "wqa!", "w!", "wq!", "x!", "cq",
+  "restart", "restart!",
+]
 
 const SetOptionForms*: seq[HelpEntry] = @[
   HelpEntry(

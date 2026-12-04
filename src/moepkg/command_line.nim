@@ -44,7 +44,7 @@ proc isQuitCommand*(cmdResult: CommandLineResult): bool =
   ## Check if the result is a quit command
   cmdResult.kind in {
     claQuit, claQuitAll, claSaveAndQuit, claSaveIfModifiedAndQuit, claSaveAllAndQuit,
-    claCquit,
+    claCquit, claRestart,
   }
 
 proc isSaveCommand*(cmdResult: CommandLineResult): bool =

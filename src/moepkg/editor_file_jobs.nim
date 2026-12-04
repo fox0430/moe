@@ -140,8 +140,6 @@ proc readyToExit*(e: Editor): bool =
   ## Whether the session may end now; `exitWaitState` is the state behind it.
   e.exitWaitState == ewsReady
 
-const ExitWaitHint = "Ctrl-C quits now"
-
 proc exitWaitStatus(e: Editor): string =
   ## What the status line says while a quit waits for its hooks: the bound,
   ## when one is set, so the wait's end is not a surprise.
@@ -149,7 +147,9 @@ proc exitWaitStatus(e: Editor): string =
   let bound = e.config.hooks.exitWaitTimeout
   if bound > 0:
     result &= "up to " & $bound & "s, "
-  result &= ExitWaitHint & ")"
+  # Ctrl-C skips the wait, not what the quit leads to: a restart still asks
+  # to see what the wait stopped.
+  result &= (if e.state.restartRequested: "Ctrl-C skips it)" else: "Ctrl-C quits now)")
 
 proc showExitWait*(e: Editor) =
   ## Say what a quit is waiting for and how to skip it. Called every frame to

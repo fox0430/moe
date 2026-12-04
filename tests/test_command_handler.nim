@@ -1738,6 +1738,53 @@ suite "CommandModeHandler - handleCommandModeInput":
     let result = handler.handleCommandModeInput(buffer, ":cq")
     check result.kind == hrCquit
 
+  test "Handle :restart":
+    let handler = setupHandler()
+    let buffer = setupBuffer()
+    buffer.markSaved()
+
+    let result = handler.handleCommandModeInput(buffer, ":restart")
+    check result.kind == hrQuit
+    check result.restart
+    check not result.endJobs
+
+  test "Handle :restart with a modified buffer, as :qa":
+    let handler = setupHandler()
+    let buffer = setupBuffer(@["Hello"])
+    discard buffer.insertText(BufferPosition(line: 0, column: 5), "!")
+
+    let result = handler.handleCommandModeInput(buffer, ":restart")
+    check result.kind == hrError
+    check result.errorMessage == "No write since last change (add ! to override)"
+
+  test "Handle :restart with another modified buffer, as :qa":
+    let handler = setupHandler()
+    let buffer = setupBuffer()
+    buffer.markSaved()
+
+    let result =
+      handler.handleCommandModeInput(buffer, ":restart", otherModifiedCount = 2)
+    check result.kind == hrError
+
+  test "Handle :restart! with a modified buffer":
+    let handler = setupHandler()
+    let buffer = setupBuffer(@["Hello"])
+    discard buffer.insertText(BufferPosition(line: 0, column: 5), "!")
+
+    let result = handler.handleCommandModeInput(buffer, ":restart!")
+    check result.kind == hrQuit
+    check result.restart
+    check result.endJobs
+
+  test ":qa does not restart":
+    let handler = setupHandler()
+    let buffer = setupBuffer()
+    buffer.markSaved()
+
+    let result = handler.handleCommandModeInput(buffer, ":qa")
+    check result.kind == hrQuit
+    check not result.restart
+
   test "Handle :cq with modified buffer":
     let handler = setupHandler()
     let buffer = setupBuffer(@["Hello"])

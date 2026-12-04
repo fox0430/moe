@@ -90,7 +90,8 @@ proc restoreTerminal() =
       terminalJob() == tjBackground:
     return
   discard tcSetAttr(STDIN_FILENO, TCSANOW, original.addr)
-  let tty = posix.open("/dev/tty", O_WRONLY or O_NONBLOCK or O_NOCTTY)
+  # O_CLOEXEC: `:restart` may exec while this is open.
+  let tty = posix.open("/dev/tty", O_WRONLY or O_NONBLOCK or O_NOCTTY or O_CLOEXEC)
   if tty >= 0:
     discard write(tty, TerminalReset.cstring, TerminalReset.len)
     discard close(tty)
