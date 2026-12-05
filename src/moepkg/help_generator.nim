@@ -1006,7 +1006,10 @@ const PickerIntro* =
   "the list keeps the source's order. With `[Picker] sortOrder = \"descending\"` the\n" &
   "best item is on the list's bottom row and the rest go up from it; the keys still\n" &
   "move down and up the screen. The query is edited as the command line is, but for\n" &
-  "these keys.\n" ## What comes before the keys of PickerCommands.
+  "these keys, or in Normal mode, which Esc goes to. Command-line mappings\n" &
+  "(`cmap`) apply to the query, and none in its Normal mode, which is for going\n" &
+  "through the list: it has no motions but these, no operators but `dd` and `cc`,\n" &
+  "and no counts.\n" ## What comes before the keys of PickerCommands.
 
 const PickerCommands*: HelpGroup = HelpGroup(
   ## The keys of a picker that differ from the command line's.
@@ -1032,7 +1035,8 @@ const PickerCommands*: HelpGroup = HelpGroup(
     HelpEntry(syntax: "Shift-Up", description: "Scroll the preview up half its height"),
     HelpEntry(
       syntax: "Ctrl-Up",
-      description: "Recall an older query that starts with the text before the cursor",
+      description:
+        "Recall an older query that starts with the text before the cursor, in Normal mode the whole query",
     ),
     HelpEntry(
       syntax: "Ctrl-Down",
@@ -1043,11 +1047,47 @@ const PickerCommands*: HelpGroup = HelpGroup(
       syntax: "Ctrl-q",
       description: "Insert the next key as it is, or a character by its code",
     ),
+    HelpEntry(syntax: "Esc", description: "Go to Normal mode"),
+    HelpEntry(syntax: "Ctrl-c", description: "Close the picker"),
+  ]
+)
+
+const PickerNormalCommands*: HelpGroup = HelpGroup(
+  ## The keys of a picker's Normal mode, besides Enter and those of
+  ## PickerCommands that move through the list, open in a split, scroll the
+  ## preview or recall the history. Recalling, Ctrl-Up and Ctrl-Down go by
+  ## the whole query, the character under the cursor too.
+  entries: @[
     HelpEntry(
-      syntax: "Esc or Ctrl-c",
-      description:
-        "Close the picker; an Esc a mapping or a register puts in opens the selected item",
+      syntax: "j or Ctrl-j",
+      description: "Select the item below, the top one from the bottom",
     ),
+    HelpEntry(
+      syntax: "k", description: "Select the item above, the bottom one from the top"
+    ),
+    HelpEntry(syntax: "gg", description: "Select the item on the top row"),
+    HelpEntry(syntax: "G", description: "Select the item on the bottom row"),
+    HelpEntry(syntax: "Ctrl-d", description: "Select the item half a page down"),
+    HelpEntry(syntax: "Ctrl-u", description: "Select the item half a page up"),
+    HelpEntry(syntax: "Ctrl-f", description: "Select the item a page down"),
+    HelpEntry(syntax: "Ctrl-b", description: "Select the item a page up"),
+    HelpEntry(syntax: "h or Left or Backspace", description: "Move the cursor left"),
+    HelpEntry(syntax: "l or Right or Space", description: "Move the cursor right"),
+    HelpEntry(syntax: "0 or Home", description: "Move the cursor to the start"),
+    HelpEntry(syntax: "$ or End", description: "Move the cursor to the end"),
+    HelpEntry(syntax: "i", description: "Type before the cursor"),
+    HelpEntry(syntax: "a", description: "Type after the cursor"),
+    HelpEntry(syntax: "I", description: "Type before the first non-blank"),
+    HelpEntry(syntax: "A", description: "Type at the end"),
+    HelpEntry(
+      syntax: "x or Delete", description: "Delete the character under the cursor"
+    ),
+    HelpEntry(syntax: "dd", description: "Delete the whole query"),
+    HelpEntry(syntax: "cc or S", description: "Delete the whole query, then type"),
+    HelpEntry(
+      syntax: "Esc", description: "End a pending d, c or g, or else close the picker"
+    ),
+    HelpEntry(syntax: "q or Ctrl-c", description: "Close the picker"),
   ]
 )
 
@@ -1203,9 +1243,11 @@ proc renderCommandLineEditingSection*(): seq[HelpLine] {.compileTime.} =
     renderGroup(CommandLineEditingCommands)
 
 proc renderPickerSection*(): seq[HelpLine] {.compileTime.} =
-  ## The "## Picker" section body: its intro and its keys.
+  ## The "## Picker" section body: its intro and its keys, then those of its
+  ## Normal mode.
   prose(parseDescription(PickerIntro).toPlainText) & textLine("") &
-    renderGroup(PickerCommands)
+    renderGroup(PickerCommands) & textLine("") & prose("In Normal mode:") & textLine("") &
+    renderGroup(PickerNormalCommands)
 
 proc renderTerminalInputSection*(): seq[HelpLine] {.compileTime.} =
   ## The "## Terminal-Input sub-mode" body (just the key entry,

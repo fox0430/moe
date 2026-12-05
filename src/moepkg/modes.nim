@@ -158,6 +158,8 @@ proc isNormalOrVisualMode*(mode: EditorMode): bool =
   ## Normal or any Visual variant. Excludes Insert / Replace / viewers.
   mode == EditorMode.Normal or mode.isVisualAllMode
 
+const PickerNormalLabel* = "PICKER NORMAL" ## A picker whose query is in Normal mode
+
 proc overlayLabel*(o: OverlayKind): string =
   case o
   of okCommand: "COMMAND"

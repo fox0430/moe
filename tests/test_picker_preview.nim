@@ -452,7 +452,7 @@ suite "picker preview: in the picker":
     e.openFilePicker([a])
     e.settlePreview()
     check e.state.picker.preview.reads.len == 1
-    e.typeKeys("<Esc>")
+    e.typeKeys("<Esc><Esc>")
     check not e.state.isPickerOverlay
     check e.state.lastPicker.preview.reads.len == 0
     e.typeKeys(":picker resume<Enter>")

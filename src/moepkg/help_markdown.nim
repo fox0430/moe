@@ -338,6 +338,9 @@ proc renderPickerIntro*(): string =
 proc renderPickerTable*(): string =
   renderKbdHelpGroup(PickerCommands)
 
+proc renderPickerNormalTable*(): string =
+  renderKbdHelpGroup(PickerNormalCommands)
+
 proc renderBackupModeTable*(): string =
   renderKbdHelpGroup(BackupModeCommands)
 

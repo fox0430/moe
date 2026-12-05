@@ -17,16 +17,18 @@
 #                                                                              #
 #[############################################################################]#
 
-## The keys of an open picker. Its mappings (`cmap`, as for Vim's input())
-## have had the key. A key that reads the list first brings it up to the
-## query, so keys typed or replayed ahead of the frame act on what was typed;
-## the rest edit the query as the command line's keys do.
+## The keys of an open picker. Its mappings (`cmap`, as for Vim's input(),
+## and none in its Normal mode) have had the key. A key that reads the list
+## first brings it up to the query, so keys typed or replayed ahead of the
+## frame act on what was typed; the rest edit the query as the command line's
+## keys do, or in Normal mode, which Esc goes to, as Vim's keys do
+## (`picker_normal`).
 
 import std/[monotimes, options]
 
 import ../[editor, types, key_bindings, prompt_line]
 import ../picker/[session, render, layout]
-import result_processor, handler_result
+import result_processor, handler_result, picker_normal
 
 const PickerKeys = [
   (KeyCombo(isSpecial: true, special: skDown), paNext),
@@ -117,6 +119,12 @@ proc editPickerLine(e: Editor, key: KeyCombo) =
   if e.state.editPrompt(e.activeBuffer, key, e.state.input.pickerHistory) == leBeep:
     e.state.beep()
 
+proc insertPastedTextInPicker*(e: Editor, text: string) =
+  if e.state.picker.normal:
+    discard e.state.input.line.pasteInNormal(text)
+  else:
+    discard e.state.input.line.insertPasted(text)
+
 proc runPickerAction(e: Editor, action: PickerAction): ReplayOutcome =
   e.syncPicker()
   let s = e.state.picker
@@ -132,6 +140,14 @@ proc runPickerAction(e: Editor, action: PickerAction): ReplayOutcome =
     s.moveSelection(down * e.listHeight)
   of paPageUp:
     s.moveSelection(-down * e.listHeight)
+  of paHalfPageDown:
+    s.moveSelection(down * max(1, e.listHeight div 2))
+  of paHalfPageUp:
+    s.moveSelection(-down * max(1, e.listHeight div 2))
+  of paTop:
+    s.moveSelection(-down * s.rowCount)
+  of paBottom:
+    s.moveSelection(down * s.rowCount)
   of paSplit:
     return e.confirmPicker(vpHSplit)
   of paVSplit:
@@ -142,10 +158,83 @@ proc runPickerAction(e: Editor, action: PickerAction): ReplayOutcome =
     e.scrollPreview(-1)
   roContinue
 
+proc isHistoryKey(key: KeyCombo): bool =
+  ## Ctrl-Up and Ctrl-Down, and Shift-Up and Shift-Down when no preview takes
+  ## them, which recall the query history in Normal mode as in Insert.
+  key.isSpecial and key.special in {skUp, skDown} and
+    key.modifiers * {kmShift, kmCtrl} != {}
+
+proc runNormalKey(e: Editor, key: PromptKey, keyCombo: KeyCombo): ReplayOutcome =
+  ## Esc ends a pending `d`, `c` or `g`, or else closes the picker, as Ctrl-C
+  ## does at any time. Ctrl-J moves down, as in Vim's Normal mode.
+  let s = e.state.picker
+  case key
+  of pkEnter:
+    if not (keyCombo.isCtrl('j') or not keyCombo.isSpecial and keyCombo.char == "\n"):
+      if s.pendingKeys.len > 0:
+        # A `d`, `c` or `g` takes no Enter, as Vim's `g<CR>` beeps.
+        s.pendingKeys = ""
+        e.state.beep()
+        return roContinue
+      return e.confirmPicker(vpInPlace)
+  of pkLeave, pkRun:
+    if s.pendingKeys.len > 0 and not keyCombo.isCtrlC:
+      s.pendingKeys = ""
+    else:
+      e.closePicker()
+    return roContinue
+  of pkOther, pkArgument:
+    discard
+
+  if keyCombo.isHistoryKey:
+    if s.pendingKeys.len > 0:
+      s.pendingKeys = ""
+      e.state.beep()
+    else:
+      # The whole query is what it recalls by, the character under the
+      # cursor too.
+      if e.state.input.line.lookfor.isNone:
+        e.state.input.line.lookfor = some(e.state.input.line.text)
+      e.editPickerLine(keyCombo)
+      e.state.input.line.clampToChar
+    return roContinue
+
+  let action =
+    case e.state.input.line.pickerNormalKey(s.pendingKeys, keyCombo)
+    of pnkWait, pnkStay:
+      return roContinue
+    of pnkBeep:
+      e.state.beep()
+      return roContinue
+    of pnkInsert:
+      s.normal = false
+      return roContinue
+    of pnkClose:
+      e.closePicker()
+      return roContinue
+    of pnkDown:
+      paNext
+    of pnkUp:
+      paPrevious
+    of pnkHalfPageDown:
+      paHalfPageDown
+    of pnkHalfPageUp:
+      paHalfPageUp
+    of pnkPageDown:
+      paPageDown
+    of pnkPageUp:
+      paPageUp
+    of pnkTop:
+      paTop
+    of pnkBottom:
+      paBottom
+  e.runPickerAction(action)
+
 proc handlePickerKeyCombo*(e: Editor, keyCombo: KeyCombo): ReplayOutcome =
-  ## Run `keyCombo` on the open picker. Enter opens the selected item, and so
-  ## does an Esc a mapping or a register puts in, as on the command line; a
-  ## typed Esc and Ctrl-C close it.
+  ## Run `keyCombo` on the open picker. Enter opens the selected item, Esc
+  ## goes to Normal mode and Ctrl-C closes it. An Esc a mapping or a register
+  ## puts in goes to Normal mode too, not opening the item as on the command
+  ## line, so a recording that went to Normal mode does so when replayed.
   let key = e.state.input.line.takeKey(keyCombo, e.state.keyTyped, e.state.interrupted)
   if key == pkArgument:
     # What a Ctrl-R or a Ctrl-V waits for, whatever key it is.
@@ -153,12 +242,24 @@ proc handlePickerKeyCombo*(e: Editor, keyCombo: KeyCombo): ReplayOutcome =
     return roContinue
   let action = pickerAction(keyCombo, e.state.showsPickerPreview)
   if action.isSome:
+    if e.state.picker.pendingKeys.len > 0:
+      # A `d`, `c` or `g` takes none of the list's keys, as Vim's operators
+      # take no Down.
+      e.state.picker.pendingKeys = ""
+      e.state.beep()
+      return roContinue
     return e.runPickerAction(action.get)
+  if e.state.picker.normal:
+    return e.runNormalKey(key, keyCombo)
   case key
-  of pkEnter, pkRun:
+  of pkEnter:
     e.confirmPicker(vpInPlace)
-  of pkLeave:
-    e.closePicker()
+  of pkLeave, pkRun:
+    if keyCombo.isCtrlC:
+      e.closePicker()
+    else:
+      e.state.picker.normal = true
+      e.state.input.line.leaveInsert
     roContinue
   of pkOther, pkArgument:
     e.editPickerLine(keyCombo)
