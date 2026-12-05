@@ -124,6 +124,7 @@ proc newEditorConfig*(): EditorConfig =
       liveReloadOfFile: true,
       colorMode: cm24bit,
       mouse: false,
+      mouseScrollMovesCursor: true,
       lineWrap: true,
       timeoutlen: 1000,
       bracketSplit: bsmDisable,

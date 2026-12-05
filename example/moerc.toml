@@ -73,6 +73,8 @@ colorMode = "24bit"                    # Color mode: "8", "16", "256", "24bit", 
 
 mouse = false                           # Enable mouse support
 
+mouseScrollMovesCursor = true          # Wheel scrolling takes the cursor along (false: cursor stays)
+
 lineWrap = true                        # Wrap long lines
 
 timeoutlen = 1000                      # Key mapping timeout in ms (0 = no timeout)

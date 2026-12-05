@@ -26,7 +26,7 @@ import pkg/results
 import
   ../[
     types, motion, cursor_util, page_scroll, render_utils, visible_rows,
-    visual_selection, wanted_column,
+    visual_selection,
   ]
 import ../buffer/[core, fold]
 
@@ -132,68 +132,13 @@ proc scrollTops(
     else:
       result.last
 
-proc cursorRow(ctx: CommandContext, layout: RowLayout, visibleHeight: int): int =
-  ## The cursor's screen row: negative above the viewport, `visibleHeight` or
-  ## more below it.
-  let
-    viewport = ctx.motionController.viewportManager.viewport
-    (cursorOffset, _) = layout.cursorCell(ctx.cursor.line, ctx.cursor.column)
-  if (line: ctx.cursor.line, offset: cursorOffset) <
-      (line: viewport.topLine, offset: viewport.topWrapOffset):
-    return -1
-  layout.rowOfLine(
-    viewport.topLine, viewport.topWrapOffset, ctx.cursor.line, visibleHeight
-  ) + cursorOffset
-
-proc moveCursorToRow(
-    ctx: CommandContext, layout: RowLayout, row: VisibleRow, visibleHeight: int
-) =
-  let
-    state = ctx.state
-    leftCell = ctx.motionController.viewportManager.viewport.leftCell
-  template sameScreenColumn(): BufferPosition =
-    let (_, cellX) = layout.cursorCell(
-      state.cursor.line, state.cursor.column, leftCell,
-      state.activeWindow.cursorOnTabEnd,
-    )
-    BufferPosition(
-      line: row.line,
-      column: layout.cellToColumn(row.line, row.wrapSeg, cellX, leftCell),
-    )
-
-  if row.fold.isSome:
-    state.scrollCursor(BufferPosition(line: row.line, column: 0))
-  else:
-    state.scrollCursor(row.line)
-    # A wrapped line may show only some of its rows: off them, stay on the row
-    # at the same screen column.
-    if ctx.cursorRow(layout, visibleHeight) notin 0 ..< visibleHeight:
-      state.scrollCursor(sameScreenColumn())
-
 proc keepCursorInScrolledViewport(
     ctx: CommandContext, layout: RowLayout, visibleHeight: int
 ) =
-  ## Bring the cursor back into the scrolled window, as Vim's scrollup and
-  ## scrolldown do: to the top row when it went off the top, to the last row
-  ## of the last line shown whole when it went past that. In a top line
-  ## taller than the window, that is the window's last row.
-  let
-    viewport = ctx.motionController.viewportManager.viewport
-    row = ctx.cursorRow(layout, visibleHeight)
-    lastRow =
-      layout.botline(viewport.topLine, viewport.topWrapOffset, visibleHeight).rows - 1
-  if row in 0 .. lastRow:
-    return
-  let spot = layout.rowAt(
-    viewport.topLine,
-    viewport.topWrapOffset,
-    if row < 0:
-      0
-    else:
-      max(0, lastRow),
+  layout.keepCursorInWindow(
+    ctx.state.activeWindow, ctx.motionController.viewportManager.viewport,
+    visibleHeight, ctx.state.tabStop,
   )
-  if spot.isSome:
-    ctx.moveCursorToRow(layout, spot.get, visibleHeight)
 
 proc handleScrollLineDown*(ctx: CommandContext, args: seq[string]): Result[(), string] =
   ## Scroll viewport down by screen rows (Ctrl-E). Keeps cursor visible.

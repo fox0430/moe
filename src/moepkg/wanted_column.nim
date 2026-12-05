@@ -147,38 +147,55 @@ proc keepAim*(win: EditorWindow, tabStop: int) =
   if win.preferredColumn < 0:
     win.preferredColumn = win.cursorCell(tabStop)
 
-proc aim*(s: EditorState): WantedColumn =
-  ## The column vertical moves and scrolls aim for, with the screen cell gj
-  ## and gk aim for: the one kept, else the cursor's cell, as Vim's
+proc aim*(win: EditorWindow, tabStop: int): WantedColumn =
+  ## The column vertical moves and scrolls in `win` aim for, with the screen
+  ## cell gj and gk aim for: the one kept, else the cursor's cell, as Vim's
   ## update_curswant. Keep it again after moving the cursor.
-  result = s.wanted
+  result = win.wanted
   if result.cell < 0:
-    result.cell = s.cursorCell
+    result.cell = win.cursorCell(tabStop)
+
+proc aim*(s: EditorState): WantedColumn =
+  ## The active window's `aim`.
+  s.activeWindow.aim(s.tabStop)
 
 proc aimedColumn*(s: EditorState): int =
   ## The cell vertical moves and scrolls aim for (`aim`).
   s.aim.cell
 
+proc columnAtCell(win: EditorWindow, line, cell, tabStop: int): int =
+  if win.buffer.isNil or line notin 0 ..< win.buffer.len:
+    return 0
+  win.buffer.getLine(line).columnAtCell(cell, tabStop, win.mode)
+
 proc columnAtCell*(s: EditorState, line, cell: int): int =
   ## The column on `line` of the active buffer a vertical move aiming for
   ## `cell` lands on.
-  let buffer = s.activeWindow.buffer
-  if buffer.isNil or line notin 0 ..< buffer.len:
-    return 0
-  buffer.getLine(line).columnAtCell(cell, s.tabStop, s.mode)
+  s.activeWindow.columnAtCell(line, cell, s.tabStop)
+
+proc scrollCursor*(win: EditorWindow, tabStop: int, to: BufferPosition) =
+  ## Move `win`'s cursor as a scroll does, which keeps the column it aimed for
+  ## as the one vertical moves want, as Vim keeps curswant.
+  if to == win.cursor:
+    return
+  let aimed = win.aim(tabStop)
+  win.cursor = to
+  win.wanted = aimed
+
+proc scrollCursor*(win: EditorWindow, tabStop: int, line: int) =
+  ## Move `win`'s cursor to `line` as a scroll does: onto the column it aims
+  ## for, as Vim's coladvance(curswant).
+  win.scrollCursor(
+    tabStop,
+    BufferPosition(
+      line: line, column: win.columnAtCell(line, win.aim(tabStop).cell, tabStop)
+    ),
+  )
 
 proc scrollCursor*(s: EditorState, to: BufferPosition) =
-  ## Move the cursor as a scroll does, which keeps the column it aimed for as
-  ## the one vertical moves want, as Vim keeps curswant.
-  if to == s.cursor:
-    return
-  let aimed = s.aim
-  s.cursor = to
-  s.wanted = aimed
+  ## The active window's `scrollCursor`.
+  s.activeWindow.scrollCursor(s.tabStop, to)
 
 proc scrollCursor*(s: EditorState, line: int) =
-  ## Move the cursor to `line` as a scroll does: onto the column it aims for,
-  ## as Vim's coladvance(curswant).
-  s.scrollCursor(
-    BufferPosition(line: line, column: s.columnAtCell(line, s.aimedColumn))
-  )
+  ## The active window's `scrollCursor`.
+  s.activeWindow.scrollCursor(s.tabStop, line)

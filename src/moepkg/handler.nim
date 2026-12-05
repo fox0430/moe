@@ -542,7 +542,25 @@ proc scrollTextViewport(e: Editor, window: EditorWindow, deltaPhysicalRows: int)
 
   if result != 0:
     window.viewport.restoreViewportTop(topLine, topWrapOffset)
-    window.viewport.detachedFromCursor = true
+    let isActive = window == e.activeWindow
+    # A prompt keeps the cursor it opened on, which `.` and C-r C-w read.
+    if e.config.standard.mouseScrollMovesCursor and window.modeState.kind == mskNone and
+        not (isActive and e.state.hasOverlay):
+      # The cursor goes along, as Ctrl-E and Ctrl-Y take it and as Vim's wheel
+      # scrolls the window under the pointer. A list keeps its selection.
+      let before = window.cursor
+      layout.keepCursorInWindow(
+        window, window.viewport, e.textRows(window), layout.tabStop
+      )
+      if isActive and window.cursor != before:
+        # A popup left open would replace from its trigger to the new cursor.
+        e.handlerManager.insertHandler.closeInsertPopups()
+        if e.state.mode == EditorMode.Replace:
+          # Backspace must not go back past the move to restore text there.
+          e.state.editState.replaceHistory = @[]
+    else:
+      # The cursor stays, off-screen if need be, until a key moves it.
+      window.viewport.detachedFromCursor = true
 
 proc cancelKeysAtMouse(e: Editor, ended: bool) =
   ## Cancel the keys of an unfinished command at a mouse input, as Vim does.
@@ -831,8 +849,9 @@ proc middleClickPaste(e: Editor, row, col: int) =
   e.activeWindow.cursor = insertResult.get.cursor
   e.state.openFoldsOfEdits(activeBuffer)
   e.state.noteTypedText(pastedText, pos, foldJoin)
-  # The click chose this window, so re-attach its viewport: a wheel-scrolled
-  # split would otherwise keep the cursor off-screen after the insert.
+  # The click chose this window, so re-attach its viewport: one a smooth
+  # scroll still holds, or a wheel scroll with mouseScrollMovesCursor off left,
+  # would otherwise keep the cursor off-screen after the insert.
   e.activeWindow.viewport.detachedFromCursor = false
 
   if ownTransaction:

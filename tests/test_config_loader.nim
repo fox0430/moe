@@ -104,6 +104,7 @@ autoDeleteParen = true
 liveReloadOfFile = true
 colorMode = "24bit"
 mouse = false
+mouseScrollMovesCursor = true
 lineWrap = true
 timeoutlen = 1000
 """
@@ -140,6 +141,7 @@ timeoutlen = 1000
     config.standard.autoDeleteParen = false
     config.standard.liveReloadOfFile = false
     config.standard.mouse = true
+    config.standard.mouseScrollMovesCursor = false
     config.standard.lineWrap = false
     config.standard.timeoutlen = 500
     config.theme.kind = tkDefault
@@ -174,6 +176,7 @@ timeoutlen = 1000
     check loaded.standard.autoDeleteParen == false
     check loaded.standard.liveReloadOfFile == false
     check loaded.standard.mouse == true
+    check loaded.standard.mouseScrollMovesCursor == false
     check loaded.standard.lineWrap == false
     check loaded.standard.timeoutlen == 500
 
@@ -208,6 +211,13 @@ number = true
     let (config, vr) = loadFromTomlString(tomlStr)
     check not vr.hasErrors
     check config.standard.lineWrap == true
+
+  test "mouseScrollMovesCursor defaults to true and loads from TOML":
+    check loadFromTomlString("[Standard]\nnumber = true\n")[0].standard.mouseScrollMovesCursor
+    let (config, vr) =
+      loadFromTomlString("[Standard]\nmouseScrollMovesCursor = false\n")
+    check not vr.hasErrors
+    check not config.standard.mouseScrollMovesCursor
 
   test "timeoutlen loads from TOML":
     let tomlStr = """
