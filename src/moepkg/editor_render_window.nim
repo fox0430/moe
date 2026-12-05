@@ -1252,18 +1252,19 @@ proc renderScrollbar*(
       if screenX < buffer.area.width and screenY < buffer.area.height:
         buffer.setCell(screenX, screenY, " ", 1, style)
 
-proc renderFilerMark(
+proc renderRowMark(
     e: Editor,
     buffer: var Buffer,
     window: EditorWindow,
     ctx: RenderContext,
     screenY, line: int,
 ) =
-  ## Draw a Filer entry's icon or kind marker left of its name, in the style of
-  ## the name's first character.
-  let filer = window.modeState.filer
-  if line >= filer.marks.len or line >= window.buffer.len or
-      filer.markWidth > window.viewport.width:
+  ## Draw a listing entry's mark (a Filer icon, a buffer's number, ...) left of
+  ## its name, in the style of the name's first character.
+  if line >= window.buffer.len:
+    return
+  let mark = window.rowMark(line)
+  if mark.len == 0:
     return
   var walk = SegmentWalk()
   let
@@ -1279,9 +1280,8 @@ proc renderFilerMark(
       lineCtx,
       walk,
     )
-  discard buffer.setCharString(
-    window.viewport.x, window.viewport.y + screenY, filer.marks[line], style
-  )
+  discard
+    buffer.setCharString(window.viewport.x, window.viewport.y + screenY, mark, style)
 
 proc renderWindow*(
     e: Editor,
@@ -1336,7 +1336,7 @@ proc renderWindow*(
   # The cursor's column on its row, where the screen cursor is placed, or -1,
   # which no cell's column matches, when it is scrolled off the left.
   let cursorDisplayCol =
-    if window.modeState.kind == mskFiler:
+    if window.modeState.kind in RowMarkKinds:
       -1
     elif window.cursor.line < lineCount:
       let cellX = rl.cursorCell(
@@ -1403,8 +1403,8 @@ proc renderWindow*(
       sidebarIndex = row.line - window.viewport.topLine
       screenY = tabLineOffset + row.startRow
 
-    if window.modeState.kind == mskFiler:
-      e.renderFilerMark(buffer, window, ctx, screenY, row.line)
+    if window.modeState.kind in RowMarkKinds:
+      e.renderRowMark(buffer, window, ctx, screenY, row.line)
     elif maybeSidebar.isSome:
       renderWindowSidebar(buffer, window, maybeSidebar.get, screenY, sidebarIndex, 0)
 

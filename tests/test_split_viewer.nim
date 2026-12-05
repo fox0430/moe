@@ -490,7 +490,7 @@ suite "In-place viewer - :bd":
     check win.modeState.kind == mskBufferManager
     check first.id.int notin win.listedIds
     check second.id.int in win.listedIds
-    check win.buffer.len == win.listedIds.len + 1
+    check win.buffer.len == win.listedIds.len
     check not win.buffer.getTextString.contains("_a.txt")
 
   test ":bd {number} of the covered buffer keeps the listing over its successor":
@@ -572,7 +572,7 @@ suite "In-place viewer - :bd":
     e.run(HandlerResult(kind: hrBufferDelete, deleteBufferArg: $second.id.int))
 
     check state.selectedIndex == state.items.high
-    check win.cursor.line == state.selectedIndex + 1
+    check win.cursor.line == state.selectedIndex
     check win.cursor.line < win.buffer.len
 
   test "a :vsplit refused for room keeps the viewer's selection":

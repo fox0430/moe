@@ -642,6 +642,10 @@ When `:b name` or `:bd name` matches several buffers equally, it reports
 | <kbd>**Ctrl**</kbd> <kbd>**u**</kbd> | Half page up |
 | <kbd>**Enter**</kbd> OR <kbd>**o**</kbd> | Open the selected buffer |
 | <kbd>**D**</kbd> | Delete the selected buffer |
+| <kbd>**/**</kbd> | Search the names forward |
+| <kbd>**?**</kbd> | Search the names backward |
+| <kbd>**n**</kbd> | Repeat the last search |
+| <kbd>**N**</kbd> | Repeat the last search the other way |
 | <kbd>**:**</kbd> | Enter command mode |
 | <kbd>**q**</kbd> OR <kbd>**Esc**</kbd> | Close Buffer Manager |
 <!-- AUTO-GEN:end BufferManagerMode -->

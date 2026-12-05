@@ -156,8 +156,8 @@ proc adjustViewportForCursor(
 proc syncSelectionCursor(window: EditorWindow) =
   ## Mirror a selection-list mode's selected index onto the window cursor so
   ## `renderWindow` highlights the right row. Modes that render a header at
-  ## line 0 (BufferManager, BookmarkManager, ...) offset the index by 1; flat
-  ## lists (Filer, FileTree, Help, DiffViewer, Debug) map 1:1. A no-op for any
+  ## line 0 (BookmarkManager, BackupManager, ...) offset the index by 1; flat
+  ## lists (Filer, FileTree, Help, DiffViewer, Debug, BufferManager) map 1:1. A no-op for any
   ## other modeState kind (mskNone/Config/Terminal/...), so it is safe to call
   ## unconditionally before `renderWindow`.
   case window.modeState.kind
@@ -172,7 +172,7 @@ proc syncSelectionCursor(window: EditorWindow) =
   of mskDebug:
     window.cursor.line = window.modeState.debug.selectedIndex
   of mskBufferManager:
-    window.cursor.line = window.modeState.bufferManager.selectedIndex + 1
+    window.cursor.line = window.modeState.bufferManager.selectedIndex
   of mskBookmarkManager:
     window.cursor.line = window.modeState.bookmarkManager.selectedIndex + 1
   of mskBackupManager:

@@ -26,7 +26,7 @@ import ../src/moepkg/celina_backend
 import
   ../src/moepkg/[
     buffer, types, modes, editor, config, config_mode, help_viewer, editor_reload,
-    filer, search_ops, search_utils, key_bindings, unicode_utils,
+    filer, search_ops, search_utils, key_bindings, unicode_utils, buffer_manager,
   ]
 import ../src/moepkg/command_handlers/search_mode_handler {.all.}
 import ../src/moepkg/command_handlers/result_processor
@@ -89,6 +89,26 @@ proc createTestEditorInFilerMode(dir: string): (Editor, FilerState) =
   e.windowManager.windows[0].modeState = ModeState(kind: mskFiler, filer: filerState)
   e.state.mode = EditorMode.Filer
   (e, filerState)
+
+proc createTestEditorInBufferManagerMode(): (Editor, BufferManagerState) =
+  ## An editor in Buffer manager mode on /a.nim, /b.txt and /c.nim, numbered 1
+  ## to 3.
+  let bm = newBufferManagerState()
+  bm.updateEntries(
+    @[
+      BufferInfo(number: 1, filePath: some("/a.nim"), isActive: true),
+      BufferInfo(number: 2, filePath: some("/b.txt")),
+      BufferInfo(number: 3, filePath: some("/c.nim")),
+    ]
+  )
+  let e = createTestEditorWithBuffer("")
+  let view = bm.createBufferManagerTextBuffer()
+  e.windowManager.windows[0].setTab(view)
+  e.windowManager.windows[0].bufferIds = @[view.id]
+  e.windowManager.windows[0].modeState =
+    ModeState(kind: mskBufferManager, bufferManager: bm)
+  e.state.mode = EditorMode.BufferManager
+  (e, bm)
 
 proc createTestEditorInConfigMode(): (Editor, ConfigModeState) =
   ## Create an editor in Config mode with a ConfigModeState window.
@@ -323,6 +343,45 @@ suite "Search mode - Filer searches past the selected entry":
     let before = e.state.jumpList.list.len
     e.setSearchText("nim")
     check finalizeSearch(e)
+    check e.state.jumpList.list.len == before
+
+suite "Search mode - Buffer manager selection sync":
+  setup:
+    let (e, bm) = createTestEditorInBufferManagerMode()
+    e.state.enterSearchOverlay(Forward)
+    e.state.input.search.incsearch = true
+    e.state.input.search.startPos =
+      BufferPosition(line: 0, column: e.activeBuffer.getLine(0).charLen - 1)
+
+  test "typing selects the buffer whose name matches":
+    e.setSearchText("c.n")
+    performIncrementalSearch(e)
+    check bm.selectedIndex == 2
+    check e.cursor == BufferPosition(line: 2, column: 0)
+
+  test "Enter keeps the buffer that matched selected":
+    e.setSearchText("b.t")
+    check finalizeSearch(e)
+    check bm.selectedIndex == 1
+    check e.state.mode == EditorMode.BufferManager
+
+  test "cancel restores the buffer selected before the search":
+    e.setSearchText("c.n")
+    performIncrementalSearch(e)
+    e.cancelSearch()
+    check bm.selectedIndex == 0
+    check e.cursor == BufferPosition(line: 0, column: 0)
+
+  test "a pattern anchored at the start matches the name, not the number":
+    e.setSearchText("^/c")
+    check finalizeSearch(e)
+    check bm.selectedIndex == 2
+
+  test "Enter records no jump":
+    let before = e.state.jumpList.list.len
+    e.setSearchText("nim")
+    check finalizeSearch(e)
+    check bm.selectedIndex == 2
     check e.state.jumpList.list.len == before
 
 suite "Search mode - Help mode incremental search sync":

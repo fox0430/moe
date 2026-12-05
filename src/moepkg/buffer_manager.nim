@@ -20,7 +20,7 @@
 ## Buffer Manager module
 ## Provides a UI for viewing and switching between open buffers
 
-import std/options
+import std/[options, strutils]
 
 import buffer/core, list_viewer, unicode_utils, highlight, color
 import types/buffer_manager_types
@@ -43,7 +43,7 @@ proc toBufferInfo*(buf: TextBuffer, isActive: bool): BufferInfo =
 
 proc initBufferManagerEntries*(bufferInfos: seq[BufferInfo]): seq[BufferEntry] =
   ## Create buffer entries from buffer information. Names stay raw; the
-  ## display boundary (`formatLine`) sanitizes them.
+  ## display boundary (`createBufferManagerTextBuffer`) sanitizes them.
   result = @[]
   for info in bufferInfos:
     result.add(
@@ -81,35 +81,30 @@ proc selectActive*(state: BufferManagerState) =
       state.selectedIndex = i
       return
 
-proc formatLine*(entry: BufferEntry): string =
-  ## Format a buffer entry for display, with the name sanitized.
-  let
-    modifiedMark = if entry.modified: "[+] " else: "    "
-    activeMark = if entry.active: "* " else: "  "
-    numberStr = $entry.number & ": "
-  result = activeMark & numberStr & modifiedMark & sanitizeForDisplay(entry.name)
-
 proc createBufferManagerTextBuffer*(state: BufferManagerState): TextBuffer =
-  ## Create a TextBuffer from buffer manager entries for rendering via the normal view path
-  result = state.toListTextBuffer("-- Buffer Manager --", formatLine)
+  ## Create a TextBuffer from buffer manager entries for rendering via the
+  ## normal view path. Each row holds only the entry's name, sanitized, so a
+  ## search matches names; the rest is the entry's `mark`, drawn left of it.
+  var lines: seq[string]
+  for entry in state.items:
+    lines.add sanitizeForDisplay(entry.name)
+
+  result = newTextBuffer(lines.join("\n"))
+  result.readOnly = true
   result.isUtilityBuffer = true
   result.highlightNeedsUpdate = false
 
   # Every row gets a segment: a lookup between segments takes the one above.
   # Modified wins over active: unsaved changes matter more.
   var segments: seq[ColorSegment] = @[]
-  for row in 0 ..< result.len:
+  for row, entry in state.items:
     let color =
-      if row == 0 or state.items.len == 0:
-        EditorColorPairIndex.default
+      if entry.modified:
+        EditorColorPairIndex.bufferManagerModified
+      elif entry.active:
+        EditorColorPairIndex.bufferManagerActive
       else:
-        let entry = state.items[row - 1]
-        if entry.modified:
-          EditorColorPairIndex.bufferManagerModified
-        elif entry.active:
-          EditorColorPairIndex.bufferManagerActive
-        else:
-          EditorColorPairIndex.default
+        EditorColorPairIndex.default
     segments.add(
       ColorSegment(
         firstRow: row,

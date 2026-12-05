@@ -2598,6 +2598,91 @@ suite "renderSplitView - Buffer manager colors":
     check fgOf("plain.nim") != some(getThemeStyle(bufferManagerActive).fg)
     check fgOf("plain.nim") != some(getThemeStyle(bufferManagerModified).fg)
 
+  test "Each name follows its mark, in the name's color":
+    let e = createTestEditor()
+    var buffer = createTestBuffer()
+    let active = e.tabBuffer(e.activeWindow)
+    active.takeName("/active.nim")
+    let modified = newTextBuffer("x")
+    modified.takeName("/modified.nim")
+    modified.changeSeq.inc
+    e.addBuffer(modified)
+
+    let state = newBufferManagerState()
+    state.updateEntries(e.getBufferInfos(active.id))
+    state.selectedIndex = 0
+    check e.enterViewerMode(
+      EditorMode.BufferManager,
+      ModeState(kind: mskBufferManager, bufferManager: state),
+      state.createBufferManagerTextBuffer(),
+      vpInPlace,
+    ).isOk
+
+    e.renderSplitView(buffer, false)
+
+    let want = "  " & $modified.id.int & ": [+] /modified.nim"
+    var row = -1
+    for y in 0 ..< buffer.area.height:
+      if buffer.rowText(y, want.len) == want:
+        row = y
+    check row >= 0
+    if row >= 0:
+      check buffer[2, row].style.fg == getThemeStyle(bufferManagerModified).fg
+    for y in 0 ..< buffer.area.height:
+      check "Buffer Manager" notin buffer.rowText(y, buffer.area.width)
+
+  proc openBufferManager(e: Editor) =
+    let state = newBufferManagerState()
+    state.updateEntries(e.getBufferInfos(e.tabBuffer(e.activeWindow).id))
+    check e.enterViewerMode(
+      EditorMode.BufferManager,
+      ModeState(kind: mskBufferManager, bufferManager: state),
+      state.createBufferManagerTextBuffer(),
+      vpInPlace,
+    ).isOk
+
+  test "A search match at a name's start leaves its mark unpainted":
+    let e = createTestEditor()
+    var buffer = createTestBuffer()
+    e.tabBuffer(e.activeWindow).takeName("/a.nim")
+    e.openBufferManager()
+    e.state.input.search.hlsearch = true
+    e.state.input.search.last = SearchSpec(pattern: "/")
+
+    e.renderSplitView(buffer, false)
+
+    var row = -1
+    for y in 0 ..< buffer.area.height:
+      if buffer.rowText(y, 2) == "* ":
+        row = y
+    check row >= 0
+    if row >= 0:
+      let
+        width = e.activeWindow.rowMarkWidth
+        searchBg = getThemeStyle(EditorColorPairIndex.searchResult).bg
+      check buffer[width, row].style.bg == searchBg
+      for x in 0 ..< width:
+        check buffer[x, row].style.bg != searchBg
+
+  test "A window too narrow for the marks shows the names":
+    let e = createTestEditor()
+    var buffer = newBuffer(8, 24)
+    buffer.area = Rect(x: 0, y: 0, width: 8, height: 24)
+    e.viewport.width = 8
+    e.viewport.height = 23
+    e.tabBuffer(e.activeWindow).takeName("/a.nim")
+    e.openBufferManager()
+
+    e.advanceLayoutForFrame(buffer, false)
+    e.renderSplitView(buffer, false)
+
+    check e.activeWindow.rowMarkWidth == 0
+    var found = false
+    for y in 0 ..< buffer.area.height:
+      if buffer.rowText(y, 6) == "/a.nim":
+        found = true
+    check found
+
 suite "renderSplitView - Filer marks":
   proc openFiler(e: Editor, entries: seq[FileEntry]) =
     let state = FilerState(currentPath: "/tmp", entries: entries)
