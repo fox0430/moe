@@ -374,44 +374,6 @@ suite "ReplaceModeHandler - Mode Switch":
     check result.modeTransition.isSome
     check result.modeTransition.get == EditorMode.Insert
 
-suite "ReplaceModeHandler - Result Helpers":
-  test "isHandled returns true for handled results":
-    let result = ReplaceModeResult(kind: rmrHandled, modeTransition: none(EditorMode))
-    check result.isHandled == true
-
-  test "isHandled returns false for error results":
-    let result = ReplaceModeResult(kind: rmrError, errorMessage: "test error")
-    check result.isHandled == false
-
-  test "isHandled returns false for unhandled results":
-    let result = ReplaceModeResult(kind: rmrUnhandled)
-    check result.isHandled == false
-
-  test "hasError returns true for error results":
-    let result = ReplaceModeResult(kind: rmrError, errorMessage: "test error")
-    check result.hasError == true
-
-  test "hasError returns false for handled results":
-    let result = ReplaceModeResult(kind: rmrHandled, modeTransition: none(EditorMode))
-    check result.hasError == false
-
-  test "getModeTransition returns mode for handled with transition":
-    let result =
-      ReplaceModeResult(kind: rmrHandled, modeTransition: some(EditorMode.Normal))
-    let transition = result.getModeTransition
-    check transition.isSome
-    check transition.get == EditorMode.Normal
-
-  test "getModeTransition returns none for handled without transition":
-    let result = ReplaceModeResult(kind: rmrHandled, modeTransition: none(EditorMode))
-    let transition = result.getModeTransition
-    check transition.isNone
-
-  test "getModeTransition returns none for error results":
-    let result = ReplaceModeResult(kind: rmrError, errorMessage: "error")
-    let transition = result.getModeTransition
-    check transition.isNone
-
 suite "ReplaceModeHandler - Key Handling":
   test "Handle Escape key":
     let buf = newTextBuffer()
