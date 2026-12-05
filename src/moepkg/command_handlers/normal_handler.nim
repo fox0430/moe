@@ -515,6 +515,8 @@ proc handleNormalModeKey*(
     # their commandId table with executeCommandDirect via command_passthrough.
     let ptAction = lookupPassthrough(cmd.commandId)
     if ptAction.isSome:
+      if cmd.hasCount and ptAction.get.countError.len > 0:
+        return NormalModeResult(kind: nmrError, errorMessage: ptAction.get.countError)
       return fromPassthrough(ptAction.get)
     # Handle various actions based on command ID
     case cmd.commandId

@@ -229,6 +229,10 @@ With several files and `StartUp.FileOpen.autoSplit` (the default), each file ope
 | <kbd>**Ctrl**</kbd> <kbd>**w**</kbd> <kbd>**k**</kbd> | Move to the window above |
 | <kbd>**Ctrl**</kbd> <kbd>**w**</kbd> <kbd>**l**</kbd> | Move to the window on the right |
 | <kbd>**Ctrl**</kbd> <kbd>**w**</kbd> <kbd>**c**</kbd> | Close current window |
+| <kbd>**Ctrl**</kbd> <kbd>**w**</kbd> <kbd>**q**</kbd> | Quit current window (as :q) |
+| <kbd>**Ctrl**</kbd> <kbd>**w**</kbd> <kbd>**o**</kbd> | Close all other windows (as :only) |
+| <kbd>**Ctrl**</kbd> <kbd>**w**</kbd> <kbd>**s**</kbd> | Split current window horizontally |
+| <kbd>**Ctrl**</kbd> <kbd>**w**</kbd> <kbd>**v**</kbd> | Split current window vertically |
 | <kbd>**Ctrl**</kbd> <kbd>**w**</kbd> <kbd>**_**</kbd> | Maximize window height |
 | <kbd>**Ctrl**</kbd> <kbd>**w**</kbd> <kbd>**+**</kbd> | Increase window height |
 | <kbd>**Ctrl**</kbd> <kbd>**w**</kbd> <kbd>**-**</kbd> | Decrease window height |
@@ -367,6 +371,25 @@ With several files and `StartUp.FileOpen.autoSplit` (the default), each file ope
 | <kbd>**q**</kbd> | Stop recording operations |
 | <kbd>**"**</kbd> <kbd>**Any key**</kbd> | Use a named register for the next command |
 | <kbd>**Ctrl**</kbd> <kbd>**s**</kbd> | Selection Range (LSP) |
+| <kbd>**Ctrl**</kbd> <kbd>**w**</kbd> <kbd>**w**</kbd> | Move to the next window |
+| <kbd>**Ctrl**</kbd> <kbd>**w**</kbd> <kbd>**p**</kbd> | Move to the last accessed window |
+| <kbd>**Ctrl**</kbd> <kbd>**w**</kbd> <kbd>**h**</kbd> | Move to the window on the left |
+| <kbd>**Ctrl**</kbd> <kbd>**w**</kbd> <kbd>**j**</kbd> | Move to the window below |
+| <kbd>**Ctrl**</kbd> <kbd>**w**</kbd> <kbd>**k**</kbd> | Move to the window above |
+| <kbd>**Ctrl**</kbd> <kbd>**w**</kbd> <kbd>**l**</kbd> | Move to the window on the right |
+| <kbd>**Ctrl**</kbd> <kbd>**w**</kbd> <kbd>**c**</kbd> | Close current window |
+| <kbd>**Ctrl**</kbd> <kbd>**w**</kbd> <kbd>**q**</kbd> | Quit current window (as :q) |
+| <kbd>**Ctrl**</kbd> <kbd>**w**</kbd> <kbd>**o**</kbd> | Close all other windows (as :only) |
+| <kbd>**Ctrl**</kbd> <kbd>**w**</kbd> <kbd>**s**</kbd> | Split current window horizontally |
+| <kbd>**Ctrl**</kbd> <kbd>**w**</kbd> <kbd>**v**</kbd> | Split current window vertically |
+| <kbd>**Ctrl**</kbd> <kbd>**w**</kbd> <kbd>**_**</kbd> | Maximize window height |
+| <kbd>**Ctrl**</kbd> <kbd>**w**</kbd> <kbd>**+**</kbd> | Increase window height |
+| <kbd>**Ctrl**</kbd> <kbd>**w**</kbd> <kbd>**-**</kbd> | Decrease window height |
+| <kbd>**Ctrl**</kbd> <kbd>**w**</kbd> <kbd>**>**</kbd> | Increase window width |
+| <kbd>**Ctrl**</kbd> <kbd>**w**</kbd> <kbd>**<**</kbd> | Decrease window width |
+| <kbd>**Ctrl**</kbd> <kbd>**w**</kbd> <kbd>**=**</kbd> | Equalize all window sizes |
+| <kbd>**Ctrl**</kbd> <kbd>**w**</kbd> <kbd>**x**</kbd> | Swap window with next window |
+| <kbd>**Ctrl**</kbd> <kbd>**w**</kbd> <kbd>**n**</kbd> | Create a new empty buffer in a horizontally split window |
 | <kbd>**Esc**</kbd> | Go to Normal mode |
 <!-- AUTO-GEN:end VisualMode -->
 
@@ -592,6 +615,10 @@ Open the fileTree sidebar with `:filetree` command. If already open, it will clo
 | <kbd>**Ctrl**</kbd> <kbd>**w**</kbd> <kbd>**k**</kbd> | Move to the window above |
 | <kbd>**Ctrl**</kbd> <kbd>**w**</kbd> <kbd>**l**</kbd> | Move to the window on the right |
 | <kbd>**Ctrl**</kbd> <kbd>**w**</kbd> <kbd>**c**</kbd> | Close current window |
+| <kbd>**Ctrl**</kbd> <kbd>**w**</kbd> <kbd>**q**</kbd> | Quit current window (as :q) |
+| <kbd>**Ctrl**</kbd> <kbd>**w**</kbd> <kbd>**o**</kbd> | Close all other windows (as :only) |
+| <kbd>**Ctrl**</kbd> <kbd>**w**</kbd> <kbd>**s**</kbd> | Split current window horizontally |
+| <kbd>**Ctrl**</kbd> <kbd>**w**</kbd> <kbd>**v**</kbd> | Split current window vertically |
 | <kbd>**Ctrl**</kbd> <kbd>**w**</kbd> <kbd>**_**</kbd> | Maximize window height |
 | <kbd>**Ctrl**</kbd> <kbd>**w**</kbd> <kbd>**+**</kbd> | Increase window height |
 | <kbd>**Ctrl**</kbd> <kbd>**w**</kbd> <kbd>**-**</kbd> | Decrease window height |

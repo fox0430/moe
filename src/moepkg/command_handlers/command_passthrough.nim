@@ -54,6 +54,10 @@ type PassthroughKind* = enum
   ptNewWindow
   ptCloseWindow
   ptCloseWindowForce
+  ptQuitWindow
+  ptOnlyWindow
+  ptSplitWindow
+  ptVSplitWindow
   # file.*
   ptSave
   ptSaveAndQuit
@@ -86,16 +90,66 @@ type PassthroughKind* = enum
   # terminal
   ptTerminalQuit
 
+const PicksWindowByCount* =
+  {ptQuitWindow, ptOnlyWindow, ptCloseWindow, ptNextWindow, ptSwapWindow}
+  ## Vim runs these on window N for `N<C-w>q`, `N<C-w>o`, `N<C-w>c`, `N<C-w>w`
+  ## and `N<C-w>x`. Window numbers are not supported yet, so a count is
+  ## refused rather than run on the current window.
+
+const WindowCountUnsupported* = "A window number count is not supported"
+
+const SizesNewWindowByCount* = {ptSplitWindow, ptVSplitWindow, ptNewWindow}
+  ## Vim makes the new window N lines (or columns) for `N<C-w>s`. Refused
+  ## until supported, not split at the default size.
+
+const WindowSizeCountUnsupported* = "A window size count is not supported"
+
+const MovesByCount* =
+  {ptMoveWindowLeft, ptMoveWindowDown, ptMoveWindowUp, ptMoveWindowRight}
+  ## Vim goes N windows over for `N<C-w>j`. Refused until supported.
+
+const WindowMoveCountUnsupported* = "A window move count is not supported"
+
+const ResizesByCount* = {
+  ptMaximizeWindowHeight, ptIncreaseWindowHeight, ptDecreaseWindowHeight,
+  ptIncreaseWindowWidth, ptDecreaseWindowWidth,
+}
+  ## Vim resizes by (or, for `N<C-w>_`, to) N for these. Refused until
+  ## supported.
+
+const WindowResizeCountUnsupported* = "A window resize count is not supported"
+
+const EndsVisualOnFocusChange* = {
+  ptNextWindow, ptPrevWindow, ptMoveWindowLeft, ptMoveWindowDown, ptMoveWindowUp,
+  ptMoveWindowRight,
+}
+  ## Visual ends when the focus moves (`syncActiveWindow`), so with no window
+  ## to go to the selection is kept, as in Vim.
+
+proc countError*(k: PassthroughKind): string =
+  ## Why `k` with a count is refused, empty when the count is fine.
+  if k in PicksWindowByCount:
+    WindowCountUnsupported
+  elif k in SizesNewWindowByCount:
+    WindowSizeCountUnsupported
+  elif k in MovesByCount:
+    WindowMoveCountUnsupported
+  elif k in ResizesByCount:
+    WindowResizeCountUnsupported
+  else:
+    ""
+
 const KeepsVisual* = {
   ptLspSelectionRange, ptMaximizeWindowHeight, ptIncreaseWindowHeight,
   ptDecreaseWindowHeight, ptIncreaseWindowWidth, ptDecreaseWindowWidth,
   ptEqualizeWindows,
 }
   ## Run from Visual mode with the selection kept: selection range grows it,
-  ## and resizing leaves it on as Vim's CTRL-W `+`, `_` and `=` do. The others
-  ## end Visual mode first, as a command typed after `:` does. Moving to
-  ## another window ends it even on the same buffer, where Vim keeps it:
-  ## Visual belongs to one window.
+  ## and resizing leaves it on as Vim's CTRL-W `+`, `_` and `=` do. Most others
+  ## end Visual mode first, as a command typed after `:` does and as Vim's
+  ## CTRL-W `s`, `q` and `c` do even when refused. Moving to another window
+  ## ends it even on the same buffer, where Vim keeps it: Visual belongs to
+  ## one window.
 
 proc lookupPassthrough*(commandId: string): Option[PassthroughKind] =
   ## Return the canonical PassthroughKind for `commandId`, or none for
@@ -133,6 +187,14 @@ proc lookupPassthrough*(commandId: string): Option[PassthroughKind] =
     some(ptCloseWindow)
   of "window.close.force":
     some(ptCloseWindowForce)
+  of "window.quit":
+    some(ptQuitWindow)
+  of "window.only":
+    some(ptOnlyWindow)
+  of "window.split":
+    some(ptSplitWindow)
+  of "window.vsplit":
+    some(ptVSplitWindow)
   of "file.save":
     some(ptSave)
   of "file.save.and.quit":
@@ -222,6 +284,14 @@ proc toHandlerResult*(k: PassthroughKind): HandlerResult =
   of ptCloseWindowForce:
     # ZQ, which is `:q!`.
     HandlerResult(kind: hrCloseWindow, forceClose: true, asQuit: true)
+  of ptQuitWindow:
+    HandlerResult(kind: hrCloseWindow, forceClose: false, asQuit: true)
+  of ptOnlyWindow:
+    HandlerResult(kind: hrOnlyWindow)
+  of ptSplitWindow:
+    HandlerResult(kind: hrHSplit, hsplitFilename: none(string))
+  of ptVSplitWindow:
+    HandlerResult(kind: hrVSplit, vsplitFilename: none(string))
   of ptSave:
     HandlerResult(kind: hrSave, saveFilename: none(string), forceSave: false)
   of ptSaveAndQuit:

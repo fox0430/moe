@@ -775,6 +775,10 @@ Commands are grouped by category below. Any command name listed here can be used
 | window-equalize | Equalize all window sizes |
 | window-swap | Swap window with next window |
 | window-new | Create a new empty buffer in a horizontally split window |
+| window-quit | Quit current window (as :q) |
+| window-only | Close all other windows (as :only) |
+| window-split | Split current window horizontally |
+| window-vsplit | Split current window vertically |
 
 ##### Mode switching
 

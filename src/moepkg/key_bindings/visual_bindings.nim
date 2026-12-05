@@ -34,7 +34,7 @@
 ## which `parseKeyCombo("C-s")` handles identically.
 
 import ../modes
-import ./registry
+import ./[registry, window_commands]
 
 const SharedVisualBindings: seq[tuple[key, cmd: string]] = @[
   # Motion: the same commands as Normal mode
@@ -183,6 +183,9 @@ proc bindVisualModes*(registry: KeyBindingRegistry) =
   for mode in [EditorMode.Visual, EditorMode.VisualBlock, EditorMode.VisualLine]:
     for (key, cmd) in SharedVisualBindings:
       registry.bindKey(mode, key, cmd)
+    for c in WindowSecondKeyCommands:
+      for key in windowSecondKeys(c.key):
+        registry.bindKey(mode, "C-w " & key, c.name)
   for (key, cmd) in VisualOnlyBindings & VisualSwitchBindings:
     registry.bindKey(EditorMode.Visual, key, cmd)
   for (key, cmd) in VisualBlockOnlyBindings:

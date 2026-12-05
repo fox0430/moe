@@ -281,6 +281,13 @@ proc processResultWithHost(
     if quit.isSome:
       return e.processResultWithHost(quit.get, activeBuffer, hostHandled)
 
+  # As `:q` and `:close` there, `<C-w>q` and `<C-w>c` end the Config viewer,
+  # wherever it sits, and a host sees that quit.
+  if r.kind == hrCloseWindow and e.state.mode == EditorMode.Config:
+    return e.processResultWithHost(
+      HandlerResult(kind: hrConfigQuit), activeBuffer, hostHandled
+    )
+
   # A mapping's next key runs with no frame in between.
   defer:
     e.syncBufferListings()
