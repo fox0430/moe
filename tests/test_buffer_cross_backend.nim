@@ -90,6 +90,9 @@ suite "CrossBackend - Basic Operations":
 
     test "getTextString [" & $be & "]":
       let b = buf("Hello\nWorld", be)
+      check b.len == 2
+      check b[0] == "Hello"
+      check b[1] == "World"
       let text = b.getTextString()
       check text.contains("Hello")
       check text.contains("World")
@@ -203,25 +206,29 @@ suite "CrossBackend - Undo/Redo":
     test "undo insertText [" & $be & "]":
       let b = buf("Hello", be)
       discard b.insertText(BufferPosition(line: 0, column: 5), " World")
-      discard b.undo()
+      check b[0] == "Hello World"
+      check b.undo().isOk
       check b[0] == "Hello"
 
     test "redo insertText [" & $be & "]":
       let b = buf("Hello", be)
       discard b.insertText(BufferPosition(line: 0, column: 5), " World")
       discard b.undo()
-      discard b.redo()
+      check b[0] == "Hello"
+      check b.redo().isOk
       check b[0] == "Hello World"
 
     test "undo deleteChar [" & $be & "]":
       let b = buf("Hello", be)
       discard b.deleteChar(BufferPosition(line: 0, column: 4))
+      check b[0] == "Hell"
       discard b.undo()
       check b[0] == "Hello"
 
     test "undo deleteLine [" & $be & "]":
       let b = buf("Line1\nLine2\nLine3", be)
       discard b.deleteLine(1)
+      check b.len == 2
       discard b.undo()
       check b.len == 3
       check b[1] == "Line2"
@@ -698,6 +705,7 @@ suite "CrossBackend - Search":
       let b = buf("Hello World Hello", be)
       let pos = b.findNext("Hello", BufferPosition(line: 0, column: 0))
       check pos.isSome
+      check pos.get.line == 0
       check pos.get.column == 12
 
     test "findNext multiline [" & $be & "]":
@@ -855,6 +863,7 @@ suite "CrossBackend - Word Detection":
     test "getWordAtPosition [" & $be & "]":
       let b = buf("Hello World", be)
       check b.getWordAtPosition(BufferPosition(line: 0, column: 0)) == "Hello"
+      check b.getWordAtPosition(BufferPosition(line: 0, column: 2)) == "Hello"
       check b.getWordAtPosition(BufferPosition(line: 0, column: 6)) == "World"
 
 suite "CrossBackend - Matching Paren":
@@ -989,10 +998,11 @@ suite "CrossBackend - Complex Operation Sequences":
       check b[1] == "second line"
 
 suite "setConfiguredBackend":
+  # Runs before anything in this file configures a backend.
   test "default backend is GapBuffer":
-    setConfiguredBackend(GapBuffer)
     let b = newTextBuffer("hello")
     check b.backendKind == GapBuffer
+    check b.getPerformanceStats().backend == "GapBuffer"
 
   test "setConfiguredBackend to SqrtDecomp":
     setConfiguredBackend(SqrtDecomp)

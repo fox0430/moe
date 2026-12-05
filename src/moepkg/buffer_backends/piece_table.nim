@@ -21,6 +21,10 @@
 ##
 ## Stores text as a set of pieces referencing two buffers (original + add),
 ## organized in a Red-Black Tree for O(log n) operations.
+##
+## The line API (insertLine, insertIntoLine, replaceLine, `[]=`,
+## modifyLineContent) takes text without '\n'; TextBuffer splits on newlines
+## first. What a newline does there is unspecified and differs by backend.
 
 import std/[algorithm, strutils]
 
