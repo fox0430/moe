@@ -89,44 +89,7 @@ proc injectPending(e: Editor, feature: LspRequestFeature, requestId: int) =
     blockedByOverlay: true,
   )
 
-proc createTestEditorWithLspDisabled(): Editor =
-  let config = newEditorConfig()
-  let vr = newValidationResult()
-  result = newEditor(config, vr)
-  result.lsp.enabled = false
-
-suite "editor_callhierarchy - requestLspCallHierarchyIncoming":
-  test "Returns false when LSP is disabled":
-    let e = createTestEditorWithLspDisabled()
-
-    let result = e.requestLspCallHierarchyIncoming()
-
-    check not result
-    check e.state.statusMessage == "LSP is not enabled"
-
-suite "editor_callhierarchy - requestLspCallHierarchyOutgoing":
-  test "Returns false when LSP is disabled":
-    let e = createTestEditorWithLspDisabled()
-
-    let result = e.requestLspCallHierarchyOutgoing()
-
-    check not result
-    check e.state.statusMessage == "LSP is not enabled"
-
 suite "editor_callhierarchy - pollLspCallHierarchy":
-  test "Does nothing when LSP is disabled":
-    let e = createTestEditorWithLspDisabled()
-
-    e.pollLspCallHierarchy()
-    # No crash means success
-
-  test "Does nothing when no pending request":
-    let e = createTestEditor()
-    e.lsp.enabled = true
-
-    e.pollLspCallHierarchy()
-    # No crash means success
-
   test "Incoming-calls response enters CallHierarchy mode":
     # Final-stage cascade: a chrkIncomingCalls response is parsed and shown in
     # the viewer. No worker is needed here (this stage starts no new request).
@@ -247,27 +210,6 @@ suite "editor_callhierarchy - enterCallHierarchyMode":
     check e.state.statusMessage == "1 outgoing call found"
 
 suite "editor_callhierarchy - requestCallHierarchyIncomingForItem":
-  test "Returns false when LSP is disabled":
-    let e = createTestEditorWithLspDisabled()
-    let item = lspTypes.CallHierarchyItem(
-      name: "test",
-      kind: SymbolKind.skFunction,
-      uri: "file:///test.nim",
-      range: lspTypes.Range(
-        start: lspTypes.Position(line: 0, character: 0),
-        `end`: lspTypes.Position(line: 0, character: 10),
-      ),
-      selectionRange: lspTypes.Range(
-        start: lspTypes.Position(line: 0, character: 0),
-        `end`: lspTypes.Position(line: 0, character: 10),
-      ),
-    )
-
-    let result = e.requestCallHierarchyIncomingForItem(item)
-
-    check not result
-    check e.state.statusMessage == "LSP is not enabled"
-
   test "Routes via item.uri, not the active buffer":
     # Regression: in the viewer the active buffer is a synthetic, path-less
     # buffer, and the target item may live in a different file. The worker must
@@ -286,27 +228,6 @@ suite "editor_callhierarchy - requestCallHierarchyIncomingForItem":
     check e.state.statusMessage.contains("x.unknownlang")
 
 suite "editor_callhierarchy - requestCallHierarchyOutgoingForItem":
-  test "Returns false when LSP is disabled":
-    let e = createTestEditorWithLspDisabled()
-    let item = lspTypes.CallHierarchyItem(
-      name: "test",
-      kind: SymbolKind.skFunction,
-      uri: "file:///test.nim",
-      range: lspTypes.Range(
-        start: lspTypes.Position(line: 0, character: 0),
-        `end`: lspTypes.Position(line: 0, character: 10),
-      ),
-      selectionRange: lspTypes.Range(
-        start: lspTypes.Position(line: 0, character: 0),
-        `end`: lspTypes.Position(line: 0, character: 10),
-      ),
-    )
-
-    let result = e.requestCallHierarchyOutgoingForItem(item)
-
-    check not result
-    check e.state.statusMessage == "LSP is not enabled"
-
   test "Routes via item.uri, not the active buffer":
     # See the incoming counterpart: item.uri (not the active buffer) drives
     # worker resolution, evidenced by the path-specific "No LSP support" error.

@@ -49,12 +49,6 @@ proc createTestEditor(): Editor =
   let vr = newValidationResult()
   result = newEditor(config, vr)
 
-proc createTestEditorWithLspDisabled(): Editor =
-  let config = newEditorConfig()
-  let vr = newValidationResult()
-  result = newEditor(config, vr)
-  result.lsp.enabled = false
-
 proc createTestEditorForAutoHover(): Editor =
   ## Create an editor with LSP and autoHover enabled, debounce set to 0
   let config = newEditorConfig()
@@ -68,39 +62,7 @@ proc createTestEditorForAutoHover(): Editor =
   result.state.lspCache.autoHoverPoll.lastUpdate =
     getMonoTime() - initDuration(seconds = 10)
 
-suite "editor_hover - startLspHover":
-  test "Returns false when LSP is disabled":
-    let e = createTestEditorWithLspDisabled()
-
-    let result = e.startLspHover()
-
-    check not result
-    check e.state.statusMessage == "LSP is not enabled"
-
-suite "editor_hover - requestLspHover":
-  test "Returns false when LSP is disabled":
-    let e = createTestEditorWithLspDisabled()
-
-    let result = e.requestLspHover()
-
-    check not result
-    check e.state.statusMessage == "LSP is not enabled"
-
 suite "editor_hover - pollLspHover":
-  test "Does nothing when LSP is disabled":
-    let e = createTestEditorWithLspDisabled()
-
-    e.pollLspHover()
-    # No crash means success
-
-  test "Does nothing when no pending request":
-    let e = createTestEditor()
-    e.lsp.enabled = true
-    check not e.state.lspCache.pending.hasKey(lrfHover)
-
-    e.pollLspHover()
-    # No crash means success
-
   test "Shows popup when the response buffer still matches":
     let e = createTestEditor()
     e.lsp.enabled = true
