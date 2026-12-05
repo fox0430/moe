@@ -629,22 +629,23 @@ iterator chars*(rope: Rope): char =
 iterator lines*(rope: Rope): string =
   ## In-order leaf walk splitting on '\n'; O(n), yields exactly cachedLineCount
   ## lines (leaves store the lines joined by '\n').
-  var cur = ""
-  var stack = @[rope.root]
-  while stack.len > 0:
-    let node = stack.pop()
-    case node.kind
-    of rnkLeaf:
-      for ch in node.text:
-        if ch == '\n':
-          yield cur
-          cur.setLen(0)
-        else:
-          cur.add(ch)
-    of rnkInternal:
-      for i in countdown(node.children.len - 1, 0):
-        stack.add(node.children[i])
-  yield cur
+  if rope.cachedLineCount > 0:
+    var cur = ""
+    var stack = @[rope.root]
+    while stack.len > 0:
+      let node = stack.pop()
+      case node.kind
+      of rnkLeaf:
+        for ch in node.text:
+          if ch == '\n':
+            yield cur
+            cur.setLen(0)
+          else:
+            cur.add(ch)
+      of rnkInternal:
+        for i in countdown(node.children.len - 1, 0):
+          stack.add(node.children[i])
+    yield cur
 
 proc estimateMemoryUsageNode(node: RopeNode): int =
   result = sizeof(RopeNode)
