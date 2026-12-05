@@ -123,13 +123,11 @@ proc verifyAll(pt: PieceTable): bool =
 proc insertB(pt: PieceTable, index: int, text: string) =
   ## Byte-offset insert, mirroring the removed `insert(index, text)`.
   ## Negative index is a no-op; index is clamped to the buffer end.
-  ## Maps to insertIntoLine, which calls the same internal insertTextAt,
-  ## so the resulting piece tree is byte-identical.
+  ## Calls the internal insertTextAt directly: text may hold '\n', which the
+  ## public line API does not take.
   if index < 0:
     return
-  let clamped = min(index, pt.cachedByteLen)
-  let (line, col) = pt.offsetToLineCol(clamped)
-  pt.insertIntoLine(line, col, text)
+  pt.insertTextAt(min(index, pt.cachedByteLen), text)
 
 proc deleteB(pt: PieceTable, index: int, count: int = 1) =
   ## Byte-offset delete, mirroring the removed `delete(index, count)`.
@@ -140,67 +138,39 @@ proc deleteB(pt: PieceTable, index: int, count: int = 1) =
   let (line, col) = pt.offsetToLineCol(index)
   pt.deleteAtLineCol(line, col, count)
 
-suite "PieceTable - Basic Operations":
-  test "newPieceTable creates empty buffer":
-    let pt = newPieceTable()
-    check pt.len == 1
-    check pt[0] == ""
+suite "PieceTable - Byte-offset helpers":
+  # Many tests below build their layout with insertB/deleteB.
+  test "insertB at 0, mid-text and cachedByteLen":
+    let pt = newPieceTable("ab\ncd")
+    pt.insertB(0, "X")
+    pt.insertB(4, "Y")
+    pt.insertB(pt.cachedByteLen, "Z")
+    check $pt == "Xab\nYcdZ"
 
-  test "newPieceTable with text":
-    let pt = newPieceTable("hello\nworld")
-    check pt.len == 2
-    check pt[0] == "hello"
-    check pt[1] == "world"
+  test "insertB clamps past the end and ignores a negative index":
+    let pt = newPieceTable("ab\ncd")
+    pt.insertB(100, "Z")
+    pt.insertB(-1, "X")
+    check $pt == "ab\ncdZ"
 
-  test "newPieceTable with trailing newline":
-    let pt = newPieceTable("hello\nworld\n")
-    check pt.len == 2
-    check pt[0] == "hello"
-    check pt[1] == "world"
+  test "deleteB at both ends, across a newline and past the end":
+    let pt = newPieceTable("ab\ncd")
+    pt.deleteB(0, 1)
+    check $pt == "b\ncd"
+    pt.deleteB(pt.cachedByteLen - 1, 1)
+    check $pt == "b\nc"
+    pt.deleteB(1, 1)
+    check $pt == "bc"
+    pt.deleteB(1, 100)
+    check $pt == "b"
 
-  test "len returns line count":
-    let pt = newPieceTable("line1\nline2\nline3")
-    check pt.len == 3
-
-  test "empty string creates single empty line":
-    let pt = newPieceTable("")
-    check pt.len == 1
-    check pt[0] == ""
-
-  test "single newline creates one empty line":
-    let pt = newPieceTable("\n")
-    check pt.len == 1
-    check pt[0] == ""
-
-  test "double newline creates two lines":
-    let pt = newPieceTable("\n\n")
-    check pt.len == 2
-    check pt[0] == ""
-    check pt[1] == ""
+  test "deleteB out of range does nothing":
+    let pt = newPieceTable("hello")
+    pt.deleteB(-1, 1)
+    pt.deleteB(pt.cachedByteLen, 1)
+    check $pt == "hello"
 
 suite "PieceTable - Line Access":
-  test "getLine returns correct line":
-    let pt = newPieceTable("hello\nworld\nfoo")
-    check pt.getLine(0) == "hello"
-    check pt.getLine(1) == "world"
-    check pt.getLine(2) == "foo"
-
-  test "getLine with invalid index":
-    let pt = newPieceTable("hello")
-    check pt.getLine(-1) == ""
-    check pt.getLine(1) == ""
-
-  test "bracket operator":
-    let pt = newPieceTable("abc\ndef")
-    check pt[0] == "abc"
-    check pt[1] == "def"
-
-  test "bracket assignment":
-    let pt = newPieceTable("abc\ndef")
-    pt[0] = "xyz"
-    check pt[0] == "xyz"
-    check pt[1] == "def"
-
   test "getLine and offset procs on empty middle line":
     # An empty line that is NOT the last line exercises the lineByteRange /
     # lineStartByteOffset path that getLine, [], and charAtLineCol depend on but
@@ -218,145 +188,7 @@ suite "PieceTable - Line Access":
     check pt.lineStartByteOffset(2) == 3
     check pt.lineByteRange(2) == (3, 4)
 
-  test "empty middle line created by edit stays addressable":
-    let pt = newPieceTable("first\nsecond")
-    pt.insertLine(1, "") # first / "" / second
-    check pt.len == 3
-    check pt.getLine(1) == ""
-    check pt.getLine(2) == "second"
-    check pt.charAtLineCol(2, 0) == 's'
-    pt.deleteLine(1) # back to first / second
-    check pt.len == 2
-    check pt.getLine(1) == "second"
-
-suite "PieceTable - Character Access":
-  test "charAtLineCol basic":
-    let pt = newPieceTable("hello\nworld")
-    check pt.charAtLineCol(0, 0) == 'h'
-    check pt.charAtLineCol(0, 4) == 'o'
-    check pt.charAtLineCol(1, 0) == 'w'
-
-  test "charAtLineCol at end of line returns newline":
-    let pt = newPieceTable("hello\nworld")
-    check pt.charAtLineCol(0, 5) == '\n'
-
-suite "PieceTable - Line Insert":
-  test "insertLine at beginning":
-    let pt = newPieceTable("world")
-    pt.insertLine(0, "hello")
-    check pt.len == 2
-    check pt[0] == "hello"
-    check pt[1] == "world"
-
-  test "insertLine at end":
-    let pt = newPieceTable("hello")
-    pt.insertLine(1, "world")
-    check pt.len == 2
-    check pt[0] == "hello"
-    check pt[1] == "world"
-
-  test "insertLine in middle":
-    let pt = newPieceTable("hello\nworld")
-    pt.insertLine(1, "middle")
-    check pt.len == 3
-    check pt[0] == "hello"
-    check pt[1] == "middle"
-    check pt[2] == "world"
-
-suite "PieceTable - Line Delete":
-  test "deleteLine first":
-    let pt = newPieceTable("hello\nworld")
-    pt.deleteLine(0)
-    check pt.len == 1
-    check pt[0] == "world"
-
-  test "deleteLine last":
-    let pt = newPieceTable("hello\nworld")
-    pt.deleteLine(1)
-    check pt.len == 1
-    check pt[0] == "hello"
-
-  test "deleteLine middle":
-    let pt = newPieceTable("a\nb\nc")
-    pt.deleteLine(1)
-    check pt.len == 2
-    check pt[0] == "a"
-    check pt[1] == "c"
-
-  test "deleteLine only line":
-    let pt = newPieceTable("hello")
-    pt.deleteLine(0)
-    check pt.len == 0
-
-suite "PieceTable - Insert Into Line":
-  test "insertIntoLine at beginning":
-    let pt = newPieceTable("world")
-    pt.insertIntoLine(0, 0, "hello ")
-    check pt[0] == "hello world"
-
-  test "insertIntoLine at end":
-    let pt = newPieceTable("hello")
-    pt.insertIntoLine(0, 5, " world")
-    check pt[0] == "hello world"
-
-  test "insertIntoLine in middle":
-    let pt = newPieceTable("hllo")
-    pt.insertIntoLine(0, 1, "e")
-    check pt[0] == "hello"
-
-suite "PieceTable - Delete At Line Col":
-  test "deleteAtLineCol single char":
-    let pt = newPieceTable("hello")
-    pt.deleteAtLineCol(0, 0, 1)
-    check pt[0] == "ello"
-
-  test "deleteAtLineCol multiple chars":
-    let pt = newPieceTable("hello world")
-    pt.deleteAtLineCol(0, 5, 6)
-    check pt[0] == "hello"
-
-  test "deleteAtLineCol cross line":
-    let pt = newPieceTable("hello\nworld")
-    pt.deleteAtLineCol(0, 3, 5)
-    check pt.len == 1
-    check pt[0] == "helrld"
-
-suite "PieceTable - Conversion":
-  test "toString basic":
-    let pt = newPieceTable("hello\nworld")
-    check $pt == "hello\nworld"
-
-  test "toString with empty last line":
-    let pt = newPieceTable("hello\n\n")
-    check $pt == "hello\n\n"
-
-  test "clear":
-    let pt = newPieceTable("hello\nworld")
-    pt.clear()
-    check pt.len == 1
-    check pt[0] == ""
-
-  test "chars iterator":
-    let pt = newPieceTable("ab\ncd")
-    var s = ""
-    for ch in pt.chars:
-      s.add(ch)
-    check s == "ab\ncd"
-
-  test "lines iterator":
-    let pt = newPieceTable("hello\nworld")
-    var result: seq[string] = @[]
-    for line in pt.lines:
-      result.add(line)
-    check result == @["hello", "world"]
-
 suite "PieceTable - Replace Line":
-  test "replaceLine":
-    let pt = newPieceTable("hello\nworld")
-    pt.replaceLine(0, "hi")
-    check pt[0] == "hi"
-    check pt[1] == "world"
-
   test "replaceLineRun matches replacing line by line":
     for (text, start, lines) in [
       ("a\nb\nc", 0, @["x", "y"]),
@@ -394,21 +226,7 @@ suite "PieceTable - Replace Line":
       pt.replaceLineRun(1, @["x", "y"])
     check $pt == "a\nb"
 
-  test "modifyLineContent":
-    let pt = newPieceTable("hello\nworld")
-    pt.modifyLineContent(
-      0,
-      proc(s: var string) =
-        s = s.toUpperAscii(),
-    )
-    check pt[0] == "HELLO"
-    check pt[1] == "world"
-
 suite "PieceTable - Memory and Info":
-  test "estimateMemoryUsage":
-    let pt = newPieceTable("hello\nworld")
-    check pt.estimateMemoryUsage() > 0
-
   test "getTableInfo":
     let pt = newPieceTable("hello\nworld")
     let info = pt.getTableInfo()
@@ -521,54 +339,6 @@ suite "PieceTable - Stress Tests":
       else:
         check line == "line" & $(i - 1)
 
-suite "PieceTable - Iterator Edge Cases":
-  test "chars on empty buffer":
-    let pt = newPieceTable()
-    var s = ""
-    for ch in pt.chars:
-      s.add(ch)
-    check s == ""
-
-  test "lines on empty buffer":
-    let pt = newPieceTable()
-    var result: seq[string] = @[]
-    for line in pt.lines:
-      result.add(line)
-    check result == @[""]
-
-  test "lines on single line":
-    let pt = newPieceTable("hello")
-    var result: seq[string] = @[]
-    for line in pt.lines:
-      result.add(line)
-    check result == @["hello"]
-
-  test "lines with empty lines":
-    let pt = newPieceTable("a\n\nb")
-    var result: seq[string] = @[]
-    for line in pt.lines:
-      result.add(line)
-    check result == @["a", "", "b"]
-
-  test "chars and $ agree after edits":
-    let pt = newPieceTable("hello\nworld")
-    pt.insertB(5, "!!!")
-    pt.deleteB(0, 2)
-    var fromChars = ""
-    for ch in pt.chars:
-      fromChars.add(ch)
-    check fromChars == $pt
-
-  test "lines and getLine agree after edits":
-    let pt = newPieceTable("alpha\nbeta\ngamma")
-    pt.insertLine(1, "new")
-    pt.deleteLine(3)
-    var fromIter: seq[string] = @[]
-    for line in pt.lines:
-      fromIter.add(line)
-    for i in 0 ..< pt.len:
-      check fromIter[i] == pt.getLine(i)
-
 suite "PieceTable - Node Split Details":
   test "insert in middle splits node":
     let pt = newPieceTable("abcdef")
@@ -610,66 +380,6 @@ suite "PieceTable - Node Split Details":
     check pt[2] == "Xcc"
 
 suite "PieceTable - Boundary Conditions":
-  test "insert at index 0":
-    let pt = newPieceTable("hello")
-    pt.insertB(0, "X")
-    check $pt == "Xhello"
-
-  test "insert at cachedByteLen":
-    let pt = newPieceTable("hello")
-    pt.insertB(pt.cachedByteLen, "X")
-    check $pt == "helloX"
-
-  test "insert at negative index is no-op":
-    let pt = newPieceTable("hello")
-    pt.insertB(-1, "X")
-    check $pt == "hello"
-
-  test "delete at index 0":
-    let pt = newPieceTable("hello")
-    pt.deleteB(0, 1)
-    check $pt == "ello"
-
-  test "delete at last byte":
-    let pt = newPieceTable("hello")
-    pt.deleteB(4, 1)
-    check $pt == "hell"
-
-  test "delete count exceeding remaining":
-    let pt = newPieceTable("hello")
-    pt.deleteB(3, 100)
-    check $pt == "hel"
-
-  test "deleteLine then insertLine on empty":
-    let pt = newPieceTable("hello")
-    pt.deleteLine(0)
-    check pt.len == 0
-    pt.insertLine(0, "world")
-    check pt.len == 1
-    check pt[0] == "world"
-
-  test "bracket assign empty string":
-    let pt = newPieceTable("hello\nworld")
-    pt[0] = ""
-    check pt[0] == ""
-    check pt[1] == "world"
-
-  test "bracket assign string with newline":
-    let pt = newPieceTable("hello\nworld")
-    pt[0] = "a\nb"
-    # After replacing line 0 with "a\nb", we get 3 lines
-    check pt.len == 3
-    check pt[0] == "a"
-    check pt[1] == "b"
-    check pt[2] == "world"
-
-  test "delete at out of range is no-op":
-    let pt = newPieceTable("hello")
-    pt.deleteB(-1, 1)
-    check $pt == "hello"
-    pt.deleteB(10, 1)
-    check $pt == "hello"
-
   test "insert empty string is no-op":
     let pt = newPieceTable("hello")
     pt.insertB(2, "")

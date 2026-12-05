@@ -21,6 +21,10 @@
 ##
 ## Stores text as a balanced B-tree of UTF-8 chunks.
 ## All major operations are O(log n).
+##
+## The line API (insertLine, insertIntoLine, replaceLine, `[]=`,
+## modifyLineContent) takes text without '\n'; TextBuffer splits on newlines
+## first. What a newline does there is unspecified and differs by backend.
 
 import std/strutils
 

@@ -29,6 +29,10 @@
 ## Flat-string semantics (POSIX terminator, newline BETWEEN lines, no trailing
 ## newline after the final line except the explicit empty-final-line case) are
 ## identical to GapBuffer.
+##
+## The line API (insertLine, insertIntoLine, replaceLine, `[]=`,
+## modifyLineContent) takes text without '\n'; TextBuffer splits on newlines
+## first. What a newline does there is unspecified and differs by backend.
 
 import std/math
 

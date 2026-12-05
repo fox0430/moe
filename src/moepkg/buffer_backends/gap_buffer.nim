@@ -18,6 +18,10 @@
 #[############################################################################]#
 
 ## Line-based Gap Buffer implementation
+##
+## The line API (insertLine, insertIntoLine, replaceLine, `[]=`,
+## modifyLineContent) takes text without '\n'; TextBuffer splits on newlines
+## first. What a newline does there is unspecified and differs by backend.
 
 const
   DEFAULT_GAP_SIZE = 32

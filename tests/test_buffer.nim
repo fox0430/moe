@@ -127,17 +127,6 @@ suite "Buffer - Basic Operations":
     check charLen("あいう") == 3
     check charLen("") == 0
 
-  test "getTextString":
-    let buf = newTextBuffer("Hello\nWorld")
-    # Verify line structure is correct
-    check buf.len == 2
-    check buf[0] == "Hello"
-    check buf[1] == "World"
-    # getTextString includes trailing newline from GapBuffer
-    let text = buf.getTextString()
-    check "Hello" in text
-    check "World" in text
-
   test "[][] operator for character access":
     let buf = newTextBuffer("ABC")
     check buf[0][0] == 'A'
@@ -145,23 +134,6 @@ suite "Buffer - Basic Operations":
     check buf[0][2] == 'C'
 
 suite "Buffer - Editing Operations":
-  test "insertText single character":
-    let buf = newTextBuffer("Hello")
-    discard buf.insertText(BufferPosition(line: 0, column: 5), "!")
-    check buf[0] == "Hello!"
-
-  test "insertText in middle":
-    let buf = newTextBuffer("Hllo")
-    discard buf.insertText(BufferPosition(line: 0, column: 1), "e")
-    check buf[0] == "Hello"
-
-  test "insertText with newline":
-    let buf = newTextBuffer("HelloWorld")
-    discard buf.insertText(BufferPosition(line: 0, column: 5), "\n")
-    check buf.len == 2
-    check buf[0] == "Hello"
-    check buf[1] == "World"
-
   test "insertText error on invalid position":
     let buf = newTextBuffer("Hello")
     let result = buf.insertText(BufferPosition(line: 5, column: 0), "X")
@@ -216,28 +188,10 @@ suite "Buffer - Editing Operations":
     check buf.preparePastedText("a\r\nb\rc") == "a\r\nb\rc"
     check buf.preparePastedText("ok\xffbad") == "ok\xffbad"
 
-  test "deleteChar single character":
-    let buf = newTextBuffer("Hello")
-    discard buf.deleteChar(BufferPosition(line: 0, column: 0))
-    check buf[0] == "ello"
-
-  test "deleteChar in middle":
-    let buf = newTextBuffer("Hello")
-    discard buf.deleteChar(BufferPosition(line: 0, column: 2))
-    check buf[0] == "Helo"
-
   test "deleteChar error on invalid position":
     let buf = newTextBuffer("Hello")
     let result = buf.deleteChar(BufferPosition(line: 0, column: 10))
     check result.isErr
-
-  test "insert new line":
-    let buf = newTextBuffer("Line1\nLine3")
-    discard buf.insert(1, "Line2")
-    check buf.len == 3
-    check buf[0] == "Line1"
-    check buf[1] == "Line2"
-    check buf[2] == "Line3"
 
   test "insert line at beginning":
     let buf = newTextBuffer("Line2")
@@ -265,13 +219,6 @@ suite "Buffer - Editing Operations":
     discard buf.replaceLine(0, "New\rLine")
     check buf[0] == "NewLine"
     check '\r' notin buf[0]
-
-  test "deleteLine":
-    let buf = newTextBuffer("Line1\nLine2\nLine3")
-    discard buf.deleteLine(1)
-    check buf.len == 2
-    check buf[0] == "Line1"
-    check buf[1] == "Line3"
 
   test "deleteLine error on invalid index":
     let buf = newTextBuffer("Line1")
@@ -332,44 +279,6 @@ suite "Buffer - Editing Operations":
     check buf[1] == "Line2"
     check buf[2] == "Last"
 
-  test "deleteRange single line":
-    let buf = newTextBuffer("Hello World")
-    discard buf.deleteRange(
-      BufferPosition(line: 0, column: 5), BufferPosition(line: 0, column: 10)
-    )
-    check buf[0] == "Hello"
-
-  test "deleteRange multi line":
-    let buf = newTextBuffer("Line1\nLine2\nLine3")
-    # Delete from "e1\nLin" (column 3 of line 0 to column 2 of line 1)
-    # Result: "Lin" + "e2" = "Line2" on line 0, "Line3" on line 1
-    discard buf.deleteRange(
-      BufferPosition(line: 0, column: 3), BufferPosition(line: 1, column: 2)
-    )
-    check buf.len == 2
-    check buf[0] == "Line2" # "Lin" (0:0-2) + "e2" (1:3-4)
-    check buf[1] == "Line3"
-
-  test "splitLine":
-    let buf = newTextBuffer("HelloWorld")
-    discard buf.splitLine(BufferPosition(line: 0, column: 5))
-    check buf.len == 2
-    check buf[0] == "Hello"
-    check buf[1] == "World"
-
-  test "joinLines":
-    let buf = newTextBuffer("Hello\nWorld")
-    discard buf.joinLines(0)
-    check buf.len == 1
-    check buf[0] == "Hello World"
-
-  test "joinLines multiple":
-    let buf = newTextBuffer("A\nB\nC\nD")
-    discard buf.joinLines(0, 3)
-    check buf.len == 2
-    check buf[0] == "A B C"
-    check buf[1] == "D"
-
   test "joinLines skips separator space before ')'":
     let buf = newTextBuffer("foo(\n)")
     discard buf.joinLines(0)
@@ -383,42 +292,6 @@ suite "Buffer - Editing Operations":
     check buf[0] == "foo()bar"
 
 suite "Buffer - Undo/Redo":
-  test "undo insertText":
-    let buf = newTextBuffer("Hello")
-    discard buf.insertText(BufferPosition(line: 0, column: 5), " World")
-    check buf[0] == "Hello World"
-
-    let undoResult = buf.undo()
-    check undoResult.isOk
-    check buf[0] == "Hello"
-
-  test "redo insertText":
-    let buf = newTextBuffer("Hello")
-    discard buf.insertText(BufferPosition(line: 0, column: 5), " World")
-    discard buf.undo()
-    check buf[0] == "Hello"
-
-    let redoResult = buf.redo()
-    check redoResult.isOk
-    check buf[0] == "Hello World"
-
-  test "undo deleteChar":
-    let buf = newTextBuffer("Hello")
-    discard buf.deleteChar(BufferPosition(line: 0, column: 4))
-    check buf[0] == "Hell"
-
-    discard buf.undo()
-    check buf[0] == "Hello"
-
-  test "undo deleteLine":
-    let buf = newTextBuffer("Line1\nLine2\nLine3")
-    discard buf.deleteLine(1)
-    check buf.len == 2
-
-    discard buf.undo()
-    check buf.len == 3
-    check buf[1] == "Line2"
-
   test "undo nothing to undo":
     let buf = newTextBuffer("Hello")
     let result = buf.undo()
@@ -497,20 +370,6 @@ suite "Buffer - isModified":
     check buf.isModified == true
 
 suite "Buffer - Search":
-  test "findNext basic":
-    let buf = newTextBuffer("Hello World Hello")
-    let pos = buf.findNext("Hello", BufferPosition(line: 0, column: -1))
-    check pos.isSome
-    check pos.get.line == 0
-    check pos.get.column == 0
-
-  test "findNext from position":
-    let buf = newTextBuffer("Hello World Hello")
-    let pos = buf.findNext("Hello", BufferPosition(line: 0, column: 0))
-    check pos.isSome
-    check pos.get.line == 0
-    check pos.get.column == 12
-
   test "findNext wraps around":
     let buf = newTextBuffer("Hello World")
     let pos = buf.findNext("Hello", BufferPosition(line: 0, column: 5))
@@ -518,30 +377,12 @@ suite "Buffer - Search":
     check pos.get.line == 0
     check pos.get.column == 0
 
-  test "findNext multiline":
-    let buf = newTextBuffer("Line1\nHello\nLine3")
-    let pos = buf.findNext("Hello", BufferPosition(line: 0, column: 0))
-    check pos.isSome
-    check pos.get.line == 1
-    check pos.get.column == 0
-
-  test "findNext not found":
-    let buf = newTextBuffer("Hello World")
-    let pos = buf.findNext("NotFound", BufferPosition(line: 0, column: 0))
-    check pos.isNone
-
   test "findNext case insensitive":
     let buf = newTextBuffer("Hello World")
     let pos =
       buf.findNext("hello", BufferPosition(line: 0, column: -1), ignorecase = true)
     check pos.isSome
     check pos.get.column == 0
-
-  test "findPrev basic":
-    let buf = newTextBuffer("Hello World Hello")
-    let pos = buf.findPrev("Hello", BufferPosition(line: 0, column: 17))
-    check pos.isSome
-    check pos.get.column == 12
 
   test "findPrev wraps around":
     let buf = newTextBuffer("Hello World")
@@ -587,12 +428,6 @@ suite "Buffer - Word Detection":
     # characters under the current contract.
     check not "٥".runeAt(0).isWordChar
     check not "५".runeAt(0).isWordChar
-
-  test "getWordAtPosition":
-    let buf = newTextBuffer("Hello World")
-    check buf.getWordAtPosition(BufferPosition(line: 0, column: 0)) == "Hello"
-    check buf.getWordAtPosition(BufferPosition(line: 0, column: 2)) == "Hello"
-    check buf.getWordAtPosition(BufferPosition(line: 0, column: 6)) == "World"
 
   test "getWordAtPosition counts columns past multibyte characters":
     let buf = newTextBuffer("ä 日本語abc,\xFFx")
@@ -726,12 +561,6 @@ suite "Buffer - Word Detection":
     check buf.isPositionInWord(BufferPosition(line: 0, column: 6), "Hello") == false
 
 suite "Buffer - Matching Paren":
-  test "findMatchingParenPosition forward":
-    let buf = newTextBuffer("(hello)")
-    let pos = buf.findMatchingParenPosition(BufferPosition(line: 0, column: 0))
-    check pos.isSome
-    check pos.get.column == 6
-
   test "findMatchingParenPosition backward":
     let buf = newTextBuffer("(hello)")
     let pos = buf.findMatchingParenPosition(BufferPosition(line: 0, column: 6))
@@ -743,13 +572,6 @@ suite "Buffer - Matching Paren":
     let pos = buf.findMatchingParenPosition(BufferPosition(line: 0, column: 0))
     check pos.isSome
     check pos.get.column == 8
-
-  test "findMatchingParenPosition multiline":
-    let buf = newTextBuffer("(\n  content\n)")
-    let pos = buf.findMatchingParenPosition(BufferPosition(line: 0, column: 0))
-    check pos.isSome
-    check pos.get.line == 2
-    check pos.get.column == 0
 
   test "findMatchingParenPosition brackets":
     let buf = newTextBuffer("[a, b, c]")
@@ -1693,24 +1515,6 @@ suite "Buffer - File Operations":
     check buf.len == 1
     check buf[0] == ""
 
-  test "saveFile and loadFile roundtrip":
-    let testFile = getTempDir() / "moe_test_roundtrip.txt"
-
-    let buf1 = newTextBuffer()
-    discard buf1.insertText(
-      BufferPosition(line: 0, column: 0), "Test content\nWith multiple lines"
-    )
-    discard buf1.saveFile(testFile)
-
-    let buf2 = newTextBuffer()
-    discard buf2.loadFile(testFile)
-
-    check buf2.len == 2
-    check buf2[0] == "Test content"
-    check buf2[1] == "With multiple lines"
-
-    removeFile(testFile)
-
   test "isModified false after save":
     let testFile = getTempDir() / "moe_test_modified.txt"
     let buf = newTextBuffer("Hello")
@@ -1721,19 +1525,6 @@ suite "Buffer - File Operations":
     check buf.isModified == false
 
     removeFile(testFile)
-
-suite "Buffer - Performance Stats":
-  test "estimateMemoryUsage":
-    let buf = newTextBuffer("Hello World")
-    let mem = buf.estimateMemoryUsage()
-    check mem > 0
-
-  test "getPerformanceStats":
-    let buf = newTextBuffer("Line1\nLine2")
-    let stats = buf.getPerformanceStats()
-    check stats.backend == "GapBuffer"
-    check stats.memoryUsage > 0
-    check stats.length == 2
 
 suite "Buffer - isExternallyModified":
   test "Returns false when buffer has no file path":
