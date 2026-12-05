@@ -19,7 +19,7 @@
 
 ## Tests for buffer_manager.nim
 
-import std/[unittest, options, strutils]
+import std/[unittest, options]
 import ../src/moepkg/buffer/core
 import ../src/moepkg/buffer_manager
 import ../src/moepkg/[highlight, color, unicode_utils]
@@ -136,8 +136,11 @@ suite "BufferEntry - initBufferManagerEntries":
     check entries.len == 1
     # The model keeps the label raw; only the display line is sanitized.
     check entries[0].name == "[Terminal: bad\nname]"
-    check '\n' notin formatLine(entries[0])
-    check "[Terminal: bad name]" in formatLine(entries[0])
+    let state = newBufferManagerState()
+    state.items = entries
+    let view = state.createBufferManagerTextBuffer()
+    check view.len == 1
+    check view.getLine(0) == "[Terminal: bad name]"
 
   test "an escape sequence in displayName is neutralized on display":
     let bufferInfos = @[
@@ -152,7 +155,9 @@ suite "BufferEntry - initBufferManagerEntries":
 
     check entries.len == 1
     check entries[0].name == "\x1b[2J"
-    check '\x1b' notin formatLine(entries[0])
+    let state = newBufferManagerState()
+    state.items = entries
+    check '\x1b' notin state.createBufferManagerTextBuffer().getLine(0)
 
 suite "TextBuffer.fileMatchNames - :b names":
   test "a file under cwd is named by its path relative to cwd":
@@ -248,45 +253,72 @@ suite "BufferManagerState - updateEntries":
     check state.items.len == 3
     check state.selectedIndex == 1
 
-suite "BufferEntry - formatLine":
+suite "BufferEntry - formatMark":
   test "Format active unmodified entry":
     let entry =
       BufferEntry(number: 0, name: "/path/to/file.nim", modified: false, active: true)
-
-    let formatted = formatLine(entry)
-
-    check formatted == "* 0:     /path/to/file.nim"
+    check entry.formatMark == "* 0:     "
 
   test "Format inactive modified entry":
     let entry =
       BufferEntry(number: 1, name: "/path/to/file.nim", modified: true, active: false)
-
-    let formatted = formatLine(entry)
-
-    check formatted == "  1: [+] /path/to/file.nim"
+    check entry.formatMark == "  1: [+] "
 
   test "Format active modified entry":
     let entry =
       BufferEntry(number: 2, name: "/path/to/file.nim", modified: true, active: true)
-
-    let formatted = formatLine(entry)
-
-    check formatted == "* 2: [+] /path/to/file.nim"
+    check entry.formatMark == "* 2: [+] "
 
   test "Format inactive unmodified entry":
     let entry =
       BufferEntry(number: 3, name: "/path/to/file.nim", modified: false, active: false)
+    check entry.formatMark == "  3:     "
 
-    let formatted = formatLine(entry)
+suite "createBufferManagerTextBuffer - names and marks":
+  test "Each row holds only its entry's name, with no header":
+    let state = newBufferManagerState()
+    state.updateEntries(
+      @[
+        BufferInfo(number: 1, filePath: some("/a.nim"), isActive: true),
+        BufferInfo(number: 2, filePath: some("/b.nim"), isModified: true),
+      ]
+    )
+    let buf = state.createBufferManagerTextBuffer()
 
-    check formatted == "  3:     /path/to/file.nim"
+    check buf.len == 2
+    check buf.getLine(0) == "/a.nim"
+    check buf.getLine(1) == "/b.nim"
+    check buf.readOnly
 
-  test "Format entry with No Name":
-    let entry = BufferEntry(number: 0, name: "No Name", modified: false, active: true)
+  test "The marks are padded to the widest one":
+    let state = newBufferManagerState()
+    state.updateEntries(
+      @[
+        BufferInfo(number: 9, filePath: some("/a.nim"), isActive: true),
+        BufferInfo(number: 10, filePath: some("/b.nim"), isModified: true),
+      ]
+    )
 
-    let formatted = formatLine(entry)
+    check state.mark(0) == "* 9:      "
+    check state.mark(1) == "  10: [+] "
+    check state.markWidth == 10
 
-    check formatted == "* 0:     No Name"
+  test "The marks follow the entries":
+    let state = newBufferManagerState()
+    state.updateEntries(@[BufferInfo(number: 1, filePath: some("/a.nim"))])
+    check state.mark(0) == "  1:     "
+    state.updateEntries(@[BufferInfo(number: 100, filePath: some("/a.nim"))])
+    check state.mark(0) == "  100:     "
+    check state.mark(1) == ""
+
+  test "An empty list has no marks":
+    let state = newBufferManagerState()
+    let buf = state.createBufferManagerTextBuffer()
+
+    check buf.len == 1
+    check buf.getLine(0) == ""
+    check state.mark(0) == ""
+    check state.markWidth == 0
 
 suite "BufferManagerState - Integration":
   test "Full workflow: create, update, navigate, select":
@@ -379,15 +411,14 @@ suite "createBufferManagerTextBuffer - colors":
 
     check buf.isUtilityBuffer
     let segments = buf.highlight.colorSegments
-    check segments.len == 4
+    check segments.len == 3
     for row, segment in segments:
       check segment.firstRow == row
       check segment.lastRow == row
       check segment.lastColumn == buf[row].charLen - 1
-    check segments[0].color == EditorColorPairIndex.default
-    check segments[1].color == EditorColorPairIndex.bufferManagerActive
-    check segments[2].color == EditorColorPairIndex.default
-    check segments[3].color == EditorColorPairIndex.bufferManagerModified
+    check segments[0].color == EditorColorPairIndex.bufferManagerActive
+    check segments[1].color == EditorColorPairIndex.default
+    check segments[2].color == EditorColorPairIndex.bufferManagerModified
 
   test "Modified wins over active":
     let state = newBufferManagerState()
@@ -399,4 +430,4 @@ suite "createBufferManagerTextBuffer - colors":
       ]
     )
     let segments = state.createBufferManagerTextBuffer().highlight.colorSegments
-    check segments[1].color == EditorColorPairIndex.bufferManagerModified
+    check segments[0].color == EditorColorPairIndex.bufferManagerModified

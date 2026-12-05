@@ -25,7 +25,7 @@
 
 import std/options
 
-import list_viewer_types
+import list_viewer_types, ../unicode_utils
 export list_viewer_types
 
 type
@@ -49,3 +49,23 @@ type
       ## Tab label override (e.g. Terminal sessions). Shown instead of filePath.
     isModified*: bool
     isActive*: bool
+
+proc formatMark*(entry: BufferEntry): string =
+  ## What a buffer entry shows left of its name: active mark, number and
+  ## modified mark.
+  let
+    activeMark = if entry.active: "* " else: "  "
+    modifiedMark = if entry.modified: "[+] " else: "    "
+  activeMark & $entry.number & ": " & modifiedMark
+
+proc markWidth*(state: BufferManagerState): int =
+  ## Width of the widest entry's mark, which every mark is padded to.
+  for entry in state.items:
+    result = max(result, charDisplayWidth(entry.formatMark))
+
+proc mark*(state: BufferManagerState, row: int): string =
+  ## The mark shown left of row `row`'s name, padded to `markWidth`, or "".
+  if row in 0 ..< state.items.len:
+    alignLeftDisplay(state.items[row].formatMark, state.markWidth)
+  else:
+    ""

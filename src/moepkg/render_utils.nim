@@ -464,12 +464,45 @@ proc scrollbarWidthFor*(
   ## Mode-gated scrollbar width. Scrollbar only renders in file-edit modes.
   if mode.isFileEditMode and scrollbar and scrollbarWidth > 0: scrollbarWidth else: 0
 
+const RowMarkKinds* = {mskFiler, mskBufferManager}
+  ## Listings whose rows hold only their entries' names, with the rest of each
+  ## entry drawn as a mark in the sidebar column.
+
+proc rowMarkWidth*(window: EditorWindow): int =
+  ## Width of the marks column of a listing in `RowMarkKinds`, else 0. Also 0
+  ## when the marks would leave the names no room, so the names show instead.
+  let width =
+    case window.modeState.kind
+    of mskFiler: window.modeState.filer.markWidth
+    of mskBufferManager: window.modeState.bufferManager.markWidth
+    else: 0
+  if width < window.viewport.width: width else: 0
+
+proc rowMark*(window: EditorWindow, line: int): string =
+  ## The mark drawn left of buffer row `line`, or "" when it has none or the
+  ## column is hidden (`rowMarkWidth` 0).
+  if window.rowMarkWidth == 0:
+    return ""
+  template pick(marks: seq[string]): string =
+    if line in 0 ..< marks.len:
+      marks[line]
+    else:
+      ""
+
+  case window.modeState.kind
+  of mskFiler:
+    pick(window.modeState.filer.marks)
+  of mskBufferManager:
+    window.modeState.bufferManager.mark(line)
+  else:
+    ""
+
 proc sidebarWidthFor*(window: EditorWindow, showSidebar: bool): int =
   ## Sidebar width for a window. Suppressed while the window holds a special
   ## mode state (Filer, Help, ...) even if its transient mode is Visual. A
-  ## Filer's column holds its entries' marks instead.
-  if window.modeState.kind == mskFiler:
-    window.modeState.filer.markWidth
+  ## listing in `RowMarkKinds` uses the column for its entries' marks instead.
+  if window.modeState.kind in RowMarkKinds:
+    window.rowMarkWidth
   elif window.modeState.kind != mskNone:
     0
   else:

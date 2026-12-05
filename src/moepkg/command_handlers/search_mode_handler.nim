@@ -42,18 +42,25 @@ import command_mode_handler, result_processor
 ## - Escape typed, Ctrl-C: Cancel search, restore cursor if incsearch, return to
 ##   previous mode
 
-proc inFiler(e: Editor): bool =
-  e.state.mode == EditorMode.Filer and e.activeWindow.modeState.kind == mskFiler
+proc inNameListing(e: Editor): bool =
+  ## In a listing whose rows are its entries' names (Filer, Buffer manager).
+  let kind = e.activeWindow.modeState.kind
+  (e.state.mode == EditorMode.Filer and kind == mskFiler) or
+    (e.state.mode == EditorMode.BufferManager and kind == mskBufferManager)
 
 proc syncListSelection(e: Editor, line: int) =
-  ## Sync the Help viewer's or the Filer's selectedIndex with the given line
-  ## position. No-op in any other mode or if the variant payload is missing.
-  ## The Filer selects whole entries, so its cursor goes to the row's start.
+  ## Sync the Help viewer's, the Filer's or the Buffer manager's selectedIndex
+  ## with the given line position. No-op in any other mode or if the variant
+  ## payload is missing. A listing of names selects whole entries, so its
+  ## cursor goes to the row's start.
   let window = e.activeWindow
   if e.state.mode == EditorMode.Help and window.modeState.kind == mskHelp:
     window.modeState.help.selectedIndex = line
-  elif e.inFiler:
-    window.modeState.filer.selectedIndex = line
+  elif e.inNameListing:
+    if window.modeState.kind == mskFiler:
+      window.modeState.filer.selectedIndex = line
+    else:
+      window.modeState.bufferManager.selectedIndex = line
     e.cursor = BufferPosition(line: line, column: 0)
 
 proc activeConfigState(e: Editor): ConfigModeState =
@@ -146,7 +153,7 @@ proc goToSearch(e: Editor, spec: SearchSpec, isRepeat: bool): bool =
     # Vim records a jump for a search that found something, even one that
     # wrapped back to the anchor.
     result = e.searchFromStart(spec)
-    if result and not e.inFiler:
+    if result and not e.inNameListing:
       recordJump(e.state, e.state.input.search.startPos)
 
 proc finalizeSearch(e: Editor): bool =

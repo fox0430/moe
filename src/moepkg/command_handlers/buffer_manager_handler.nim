@@ -34,6 +34,9 @@ type
     bmrSelectBuffer # Select and switch to a buffer
     bmrDeleteBuffer # Delete the selected buffer
     bmrEnterCommand # Enter command mode
+    bmrEnterSearch # Enter search mode (forward)
+    bmrEnterSearchBackward # Enter search mode (backward)
+    bmrRepeatSearch # n, or N when `reverse`
     bmrQuit # Close buffer manager and return to previous mode
     bmrUnhandled # Command was not handled
     bmrError # Error occurred
@@ -46,6 +49,8 @@ type
       deleteBufferNumber*: BufferId
     of bmrError:
       errorMessage*: string
+    of bmrRepeatSearch:
+      reverse*: bool
     else:
       discard
 
@@ -94,6 +99,12 @@ proc handleBufferManagerModeKey*(
           kind: bmrDeleteBuffer, deleteBufferNumber: BufferId(entry.get.number)
         )
       return BufferManagerResult(kind: bmrHandled)
+    of "/":
+      return BufferManagerResult(kind: bmrEnterSearch)
+    of "?":
+      return BufferManagerResult(kind: bmrEnterSearchBackward)
+    of "n", "N":
+      return BufferManagerResult(kind: bmrRepeatSearch, reverse: keyCombo.char == "N")
     else:
       discard
 

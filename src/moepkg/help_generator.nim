@@ -876,6 +876,10 @@ const BufferManagerModeCommands*: HelpGroup = HelpGroup(
     HelpEntry(syntax: "Ctrl-u", description: "Half page up"),
     HelpEntry(syntax: "Enter or o", description: "Open the selected buffer"),
     HelpEntry(syntax: "D", description: "Delete the selected buffer"),
+    HelpEntry(syntax: "/", description: "Search the names forward"),
+    HelpEntry(syntax: "?", description: "Search the names backward"),
+    HelpEntry(syntax: "n", description: "Repeat the last search"),
+    HelpEntry(syntax: "N", description: "Repeat the last search the other way"),
     HelpEntry(syntax: ":", description: "Enter command mode"),
     HelpEntry(syntax: "q or Esc", description: "Close Buffer Manager"),
   ]

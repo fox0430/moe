@@ -30,7 +30,7 @@ import std/[unittest, os, options, strutils]
 import
   ../src/moepkg/[
     buffer, types, config, config_mode, key_bindings, command_registry, registers,
-    command_line, command_config, filer, filetree, help_viewer, motion,
+    command_line, command_config, filer, filetree, help_viewer, motion, buffer_manager,
   ]
 import
   ../src/moepkg/command_handlers/[
@@ -316,6 +316,81 @@ suite "dispatchSubStateMode - Filer search":
     let r = manager.dispatchSubStateMode(editor, toKeyCombo('n'))
     check r.kind == hrError
     check fs.selectedIndex == 2
+
+proc setupBufferManagerSearchTest(): (HandlerManager, Editor, BufferManagerState) =
+  ## An editor showing a buffer manager on /a.nim, /b.txt and /c.nim,
+  ## numbered 1 to 3.
+  let manager = createTestManager()
+  let bm = newBufferManagerState()
+  bm.updateEntries(
+    @[
+      BufferInfo(number: 1, filePath: some("/a.nim"), isActive: true),
+      BufferInfo(number: 2, filePath: some("/b.txt"), isModified: true),
+      BufferInfo(number: 3, filePath: some("/c.nim")),
+    ]
+  )
+  let state = createTestState()
+  state.activeWindow.mode = EditorMode.BufferManager
+  let editor = createTestEditor(
+    bm.createBufferManagerTextBuffer(),
+    state,
+    createTestViewport(),
+    manager.keyBindingRegistry,
+  )
+  editor.activeWindow.modeState = ModeState(kind: mskBufferManager, bufferManager: bm)
+  (manager, editor, bm)
+
+suite "dispatchSubStateMode - Buffer manager search":
+  setup:
+    let (manager, editor, bm) = setupBufferManagerSearchTest()
+
+  test "/ and ? open the search prompt the way they go":
+    let r = manager.dispatchSubStateMode(editor, toKeyCombo('/'))
+    check r.overlayTransition == some(okSearch)
+    check editor.state.input.search.direction == Forward
+    let back = manager.dispatchSubStateMode(editor, toKeyCombo('?'))
+    check back.overlayTransition == some(okSearch)
+    check editor.state.input.search.direction == Backward
+    check bm.selectedIndex == 0
+
+  test "/ searches from the selected row's end, the cursor staying at its start":
+    bm.selectedIndex = 1
+    discard manager.dispatchSubStateMode(editor, toKeyCombo('/'))
+    check editor.state.input.search.startPos ==
+      BufferPosition(line: 1, column: editor.activeBuffer.getLine(1).charLen - 1)
+    check editor.state.cursor == BufferPosition(line: 1, column: 0)
+
+  test "n selects the next buffer whose name matches, past the selected one":
+    editor.state.input.search.last = SearchSpec(pattern: "nim", direction: Forward)
+    check manager.dispatchSubStateMode(editor, toKeyCombo('n')).kind == hrHandled
+    check bm.selectedIndex == 2
+    discard manager.dispatchSubStateMode(editor, toKeyCombo('n'))
+    check bm.selectedIndex == 0
+
+  test "N goes the other way":
+    editor.state.input.search.last = SearchSpec(pattern: "nim", direction: Forward)
+    bm.selectedIndex = 2
+    discard manager.dispatchSubStateMode(editor, toKeyCombo('N'))
+    check bm.selectedIndex == 0
+
+  test "the numbers and marks are not searched":
+    bm.selectedIndex = 0
+    for pattern in ["2", "+", "\\*", "Buffer"]:
+      editor.state.input.search.last = SearchSpec(pattern: pattern, direction: Forward)
+      check manager.dispatchSubStateMode(editor, toKeyCombo('n')).kind == hrError
+      check bm.selectedIndex == 0
+
+  test "n records no jump":
+    editor.state.input.search.last = SearchSpec(pattern: "txt", direction: Forward)
+    let before = editor.state.jumpList.list.len
+    discard manager.dispatchSubStateMode(editor, toKeyCombo('n'))
+    check bm.selectedIndex == 1
+    check editor.state.jumpList.list.len == before
+
+  test "Escape still closes the buffer manager":
+    let r = manager.dispatchSubStateMode(editor, toSpecialKeyCombo(skEscape))
+    check r.kind == hrBufferManagerQuit
+    check bm.selectedIndex == 0
 
 suite "dispatchSubStateMode - early-return branches":
   test "Migrated modes return hrUnhandled (Normal/Insert/Visual/Replace)":

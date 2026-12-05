@@ -30,10 +30,11 @@ proc getBufferInfos*(e: Editor, activeTabId: BufferId): seq[BufferInfo] =
   for buf in e.buffers:
     result.add(buf.toBufferInfo(buf.id == activeTabId))
 
-proc showListing(win: EditorWindow, view: TextBuffer, selectedIndex: int) =
+proc showListing(win: EditorWindow, view: TextBuffer, line: int) =
+  ## Show `view` with the cursor on `line`, the selected row: the list may have
+  ## shrunk under the old cursor.
   win.setView(view)
-  # Below the header. The list may have shrunk under the old cursor.
-  win.cursor = BufferPosition(line: selectedIndex + 1, column: 0)
+  win.cursor = BufferPosition(line: line, column: 0)
 
 proc syncBufferListings*(e: Editor) =
   ## Bring every listing up to the buffers, however they changed. Rows that still
@@ -55,7 +56,10 @@ proc syncBufferListings*(e: Editor) =
       if entries == state.items:
         continue
       state.setEntries(entries)
-      win.showListing(state.createBookmarkManagerTextBuffer(), state.selectedIndex)
+      win.showListing(
+        state.createBookmarkManagerTextBuffer(),
+        state.selectedIndex + 1, # below the header
+      )
     else:
       continue
     rebind = rebind or win == e.activeWindow

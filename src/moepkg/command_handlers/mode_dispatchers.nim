@@ -510,15 +510,39 @@ proc handleReplaceMode*(
   of rmrError:
     return HandlerResult(kind: hrError, errorMessage: r.errorMessage)
 
-proc filerSearchAnchor(buffer: TextBuffer, line: int, backward: bool): BufferPosition =
-  ## Where /, ?, n and N in the Filer search from: the selected row's end (its
-  ## start, going back), so the selected entry is passed over.
+proc listSearchAnchor(buffer: TextBuffer, line: int, backward: bool): BufferPosition =
+  ## Where /, ?, n and N in a listing of names (Filer, Buffer manager) search
+  ## from: the selected row's end (its start, going back), so the selected
+  ## entry is passed over.
   let column =
     if backward:
       0
     else:
       max(0, buffer.getLine(line).charLen - 1)
   BufferPosition(line: line, column: column)
+
+proc enterListSearch(
+    state: EditorState, buffer: TextBuffer, selected: int, backward: bool
+): HandlerResult =
+  ## Open the search prompt over a listing of names from its selected row.
+  state.cursor = BufferPosition(line: selected, column: 0)
+  state.enterSearchOverlay(if backward: Backward else: Forward)
+  state.input.search.startPos = buffer.listSearchAnchor(selected, backward)
+  HandlerResult(kind: hrHandled, overlayTransition: some(okSearch), statusMessage: "")
+
+proc repeatListSearch(
+    state: EditorState, buffer: TextBuffer, selected: var int, reverse: bool
+): HandlerResult =
+  ## n, or N when `reverse`, over a listing of names: select the row found.
+  let
+    backward = repeatDirection(state.input.search.last.direction, reverse) == Backward
+    anchor = buffer.listSearchAnchor(selected, backward)
+    found = state.searchLast(buffer, anchor, reverse, count = 1)
+  if found.isErr:
+    return HandlerResult(kind: hrError, errorMessage: state.statusMessage)
+  state.cursor = BufferPosition(line: found.get.line, column: 0)
+  selected = found.get.line
+  HandlerResult(kind: hrHandled, modeTransition: none(EditorMode), statusMessage: "")
 
 proc handleFilerMode*(
     manager: HandlerManager,
@@ -559,27 +583,11 @@ proc handleFilerMode*(
   of frShowInfo:
     return HandlerResult(kind: hrFilerShowInfo, filerFileInfo: r.fileInfo)
   of frEnterSearch, frEnterSearchBackward:
-    let backward = r.kind == frEnterSearchBackward
-    state.cursor = BufferPosition(line: filerState.selectedIndex, column: 0)
-    state.enterSearchOverlay(if backward: Backward else: Forward)
-    state.input.search.startPos =
-      buffer.filerSearchAnchor(filerState.selectedIndex, backward)
-    return HandlerResult(
-      kind: hrHandled, overlayTransition: some(okSearch), statusMessage: ""
+    return state.enterListSearch(
+      buffer, filerState.selectedIndex, r.kind == frEnterSearchBackward
     )
   of frRepeatSearch:
-    let
-      backward =
-        repeatDirection(state.input.search.last.direction, r.reverse) == Backward
-      anchor = buffer.filerSearchAnchor(filerState.selectedIndex, backward)
-      found = state.searchLast(buffer, anchor, r.reverse, count = 1)
-    if found.isErr:
-      return HandlerResult(kind: hrError, errorMessage: state.statusMessage)
-    state.cursor = BufferPosition(line: found.get.line, column: 0)
-    filerState.selectedIndex = found.get.line
-    return HandlerResult(
-      kind: hrHandled, modeTransition: none(EditorMode), statusMessage: ""
-    )
+    return state.repeatListSearch(buffer, filerState.selectedIndex, r.reverse)
   of frClearSearchHighlight:
     state.hideSearchMatches()
     return HandlerResult(
@@ -855,6 +863,7 @@ proc handleHelpViewerMode*(
 proc handleBufferManagerMode*(
     manager: HandlerManager,
     bmState: BufferManagerState,
+    buffer: TextBuffer,
     state: EditorState,
     viewportHeight: int,
     keyCombo: KeyCombo,
@@ -878,6 +887,12 @@ proc handleBufferManagerMode*(
     return HandlerResult(
       kind: hrHandled, overlayTransition: some(okCommand), statusMessage: ""
     )
+  of bmrEnterSearch, bmrEnterSearchBackward:
+    return state.enterListSearch(
+      buffer, bmState.selectedIndex, r.kind == bmrEnterSearchBackward
+    )
+  of bmrRepeatSearch:
+    return state.repeatListSearch(buffer, bmState.selectedIndex, r.reverse)
   of bmrQuit:
     return HandlerResult(kind: hrBufferManagerQuit)
   of bmrUnhandled:
@@ -1165,11 +1180,12 @@ proc dispatchSubStateMode*(
   ## object on `EditorWindow` (via the `modeState` variant). Called from the
   ## Editor-based handleKeyCombo for any mode it does not handle directly.
   ##
-  ## 10 sub-state modes (FileTree, BufferManager, BookmarkManager,
-  ## BackupManager, RecoveryManager, DiffViewer, Config, References,
-  ## DocumentSymbol, CallHierarchy) share the same dispatch shape and use the
-  ## `dispatchSubState` template. Filer, LogViewer, Help and Terminal have
-  ## non-standard handler signatures and remain as explicit branches.
+  ## 9 sub-state modes (FileTree, BookmarkManager, BackupManager,
+  ## RecoveryManager, DiffViewer, Config, References, DocumentSymbol,
+  ## CallHierarchy) share the same dispatch shape and use the
+  ## `dispatchSubState` template. Filer, BufferManager, LogViewer, Help and
+  ## Terminal have non-standard handler signatures and remain as explicit
+  ## branches.
   let buffer = editor.activeBuffer
   let state = editor.state
   let viewport = editor.viewport
@@ -1210,9 +1226,14 @@ proc dispatchSubStateMode*(
       return
         HandlerResult(kind: hrError, errorMessage: "Help viewer state not initialized")
   of EditorMode.BufferManager:
-    dispatchSubState(
-      mskBufferManager, bufferManager, handleBufferManagerMode, "Buffer manager"
-    )
+    if activeWindow.modeState.kind == mskBufferManager:
+      return manager.handleBufferManagerMode(
+        activeWindow.modeState.bufferManager, buffer, state, viewport.height, keyCombo
+      )
+    else:
+      return HandlerResult(
+        kind: hrError, errorMessage: "Buffer manager state not initialized"
+      )
   of EditorMode.BookmarkManager:
     dispatchSubState(
       mskBookmarkManager, bookmarkManager, handleBookmarkManagerMode, "Bookmark manager"
