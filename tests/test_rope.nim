@@ -294,6 +294,20 @@ suite "Rope - Conversion":
     let r = newRope()
     check $r == ""
 
+  test "lines, chars and $ yield nothing once the only line is deleted":
+    let r = newRope("hello")
+    r.deleteLine(0)
+    check r.len == 0
+    var lines: seq[string]
+    for line in r.lines:
+      lines.add line
+    check lines.len == 0
+    var chars = ""
+    for ch in r.chars:
+      chars.add ch
+    check chars == ""
+    check $r == ""
+
 suite "Rope - Replace Line":
   test "replaceLine":
     let r = newRope("hello\nworld")
