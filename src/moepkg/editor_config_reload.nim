@@ -109,9 +109,7 @@ proc applyConfigSettings*(e: Editor, newConfig: EditorConfig) =
     of cmNone: cmkNone
   globalColorMode = applyColorModeFallback(requestedColorMode)
 
-  # Update clipboard tool if enabled
-  if newConfig.clipboard.enable:
-    e.state.registers.setClipboardTool(newConfig.clipboard.tool)
+  e.state.registers.followClipboardConfig(newConfig.clipboard)
 
   # Update reserved words and the highlight line-length cap on all buffers
   for buf in e.buffers:
