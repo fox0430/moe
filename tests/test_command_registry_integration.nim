@@ -8924,12 +8924,13 @@ suite "executeCommand - read-only gate allowlists stay in sync":
     const VisualNonEditCommandIds = [
       # Selection-only or non-buffer commands: safe on a read-only buffer.
       "edit.end.command", "fold.create", "lsp.selection.range", "macro.record",
-      "scroll.halfpage.down", "scroll.halfpage.up", "scroll.page.down",
-      "scroll.page.up", "search.next", "search.prev", "search.word.backward",
-      "search.word.backward.partial", "search.word.forward",
-      "search.word.forward.partial", "textobject.around", "textobject.inner",
-      "view.redraw", "visual.filter", "visual.reselect", "visual.swap.selection",
-      "visual.yank", "visual.yank.lines",
+      "scroll.cursor.bottom", "scroll.cursor.center", "scroll.cursor.top",
+      "scroll.halfpage.down", "scroll.halfpage.up", "scroll.line.down",
+      "scroll.line.up", "scroll.page.down", "scroll.page.up", "search.next",
+      "search.prev", "search.word.backward", "search.word.backward.partial",
+      "search.word.forward", "search.word.forward.partial", "textobject.around",
+      "textobject.inner", "view.redraw", "visual.filter", "visual.reselect",
+      "visual.swap.selection", "visual.yank", "visual.yank.lines",
     ]
     for id in visualModeCommandIds():
       # EditCommandIds covers the cursor-edit ids also bound in visual modes.
