@@ -154,7 +154,7 @@ suite "`.` acts again over a Visual area as big at the cursor, as in Vim":
       check e.lines == @["abc", "def"]
       check e.cursorAt == wantCursor
 
-  test "a closed fold is not covered whole":
+  test "`.` after vld does not cover a closed fold whole":
     let e = newVimLikeEditor(@["abcdef", "abcdef", "abcdef", "abcdef", "abcdef"], 0, 0)
     e.press("vld")
     check e.activeBuffer.foldState.addFold(1, 3, collapsed = true)
@@ -276,7 +276,7 @@ suite "`.` replaces a Visual area as big at the cursor, as in Vim":
     check e.state.mode == EditorMode.Normal
     check e.state.editState.lastEditCommand.isNone
 
-  test "a closed fold is not covered whole":
+  test "`.` after vlrX does not cover a closed fold whole":
     let e = newVimLikeEditor(@["abcdef", "abcdef", "abcdef", "abcdef", "abcdef"], 0, 0)
     e.press("vlrX")
     check e.activeBuffer.foldState.addFold(1, 3, collapsed = true)

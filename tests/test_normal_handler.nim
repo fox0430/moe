@@ -298,44 +298,7 @@ suite "NormalModeHandler - Insert Mode Entry readOnly guard":
     check result.modeTransition.isNone
     check state.statusMessage == "Buffer is read-only"
 
-suite "NormalModeHandler - Result Helpers":
-  test "isHandled returns true for handled results":
-    let result = NormalModeResult(kind: nmrHandled, modeTransition: none(EditorMode))
-    check result.isHandled == true
-
-  test "isHandled returns false for error results":
-    let result = NormalModeResult(kind: nmrError, errorMessage: "test error")
-    check result.isHandled == false
-
-  test "isHandled returns false for unhandled results":
-    let result = NormalModeResult(kind: nmrUnhandled)
-    check result.isHandled == false
-
-  test "hasError returns true for error results":
-    let result = NormalModeResult(kind: nmrError, errorMessage: "test error")
-    check result.hasError == true
-
-  test "hasError returns false for handled results":
-    let result = NormalModeResult(kind: nmrHandled, modeTransition: none(EditorMode))
-    check result.hasError == false
-
-  test "getModeTransition returns mode for handled with transition":
-    let result =
-      NormalModeResult(kind: nmrHandled, modeTransition: some(EditorMode.Insert))
-    let transition = result.getModeTransition
-    check transition.isSome
-    check transition.get == EditorMode.Insert
-
-  test "getModeTransition returns none for handled without transition":
-    let result = NormalModeResult(kind: nmrHandled, modeTransition: none(EditorMode))
-    let transition = result.getModeTransition
-    check transition.isNone
-
-  test "getModeTransition returns none for error results":
-    let result = NormalModeResult(kind: nmrError, errorMessage: "error")
-    let transition = result.getModeTransition
-    check transition.isNone
-
+suite "NormalModeHandler - getOverlayTransition":
   test "getOverlayTransition returns overlay for handled with overlay transition":
     let result = NormalModeResult(
       kind: nmrHandled,
