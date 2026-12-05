@@ -10427,6 +10427,45 @@ suite "handleKeyCombo - page scrolls":
     check e.top == half
     check e.cursor.line == half
 
+  for visual in ["v", "V", "C-v"]:
+    for z in ["t", "z", ".", "b"]:
+      test "z" & z & " in " & visual & " scrolls as in Normal and keeps the selection":
+        # A line the window does not already show where z puts it.
+        let line =
+          case z
+          of "t": 10
+          of "b": 100
+          else: 30
+        let plain = createEditorForPages()
+        plain.press(($(line + 1)).mapIt($it) & @["G"])
+        let before = plain.top
+        plain.press("z", z)
+        let e = createEditorForPages()
+        e.press(($line).mapIt($it) & @["G", visual, "j", "z", z])
+        let mode = e.state.mode
+        e.press("Esc")
+
+        check mode != EditorMode.Normal
+        check plain.top != before
+        check e.top == plain.top
+        check e.activeBuffer.lastVisual.get.start.line == line - 1
+        check e.activeBuffer.lastVisual.get.cursor.line == line
+
+  for visual in ["v", "V", "C-v"]:
+    test "Ctrl-E and Ctrl-Y in " & visual & " scroll and take the selection along":
+      let e = createEditorForPages()
+      e.press(visual, "j", "C-e", "C-e")
+      check e.state.mode != EditorMode.Normal
+      check e.top == 2
+      check e.cursor.line == 2
+      e.press("C-y")
+      check e.state.mode != EditorMode.Normal
+      check e.top == 1
+      check e.cursor.line == 2
+      e.press("Esc")
+      check e.activeBuffer.lastVisual.get.start.line == 0
+      check e.activeBuffer.lastVisual.get.cursor.line == 2
+
   test "PageDown in Insert scrolls a page and stays in Insert":
     let e = createEditorForPages()
     e.press("C-f")

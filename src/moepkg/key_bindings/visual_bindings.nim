@@ -64,6 +64,13 @@ const SharedVisualBindings: seq[tuple[key, cmd: string]] = @[
   ("C-u", "half-page-up"),
   ("C-d", "half-page-down"),
   ("C-f", "page-down"),
+  ("C-e", "scroll-line-down"),
+  ("C-y", "scroll-line-up"),
+  # Scroll (z*)
+  ("z t", "scroll-cursor-top"),
+  ("z z", "scroll-cursor-center"),
+  ("z .", "scroll-cursor-center"),
+  ("z b", "scroll-cursor-bottom"),
   # Word motion
   ("w", "word-forward"),
   ("b", "word-backward"),
