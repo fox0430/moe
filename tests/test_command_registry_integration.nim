@@ -31,7 +31,8 @@ import
     visible_rows,
   ]
 import ../src/moepkg/command_registry {.all.}
-import ../src/moepkg/command_handlers/visual_commands
+import ../src/moepkg/key_bindings/window_commands
+import ../src/moepkg/command_handlers/[command_passthrough, visual_commands]
 
 import clipboard_test_helper
 
@@ -8932,10 +8933,15 @@ suite "executeCommand - read-only gate allowlists stay in sync":
       "textobject.inner", "view.redraw", "visual.filter", "visual.reselect",
       "visual.swap.selection", "visual.yank", "visual.yank.lines",
     ]
+    # `C-w` window commands go to the editor before the registry and its gate.
+    var windowCommandIds: HashSet[string]
+    for c in WindowSecondKeyCommands:
+      if lookupPassthrough(c.commandId).isSome:
+        windowCommandIds.incl c.commandId
     for id in visualModeCommandIds():
       # EditCommandIds covers the cursor-edit ids also bound in visual modes.
       check id in VisualEditCommandIds or id in EditCommandIds or
-        id in VisualNonEditCommandIds
+        id in VisualNonEditCommandIds or id in windowCommandIds
 
 suite "executeCommand - a typed count and handler maxArgs":
   # A typed count reaches the handler through `ctx.count`, never its args, so

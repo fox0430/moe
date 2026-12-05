@@ -622,7 +622,7 @@ const VisualModeCommands*: HelpGroup = HelpGroup(
     HelpEntry(syntax: "Ctrl-s", description: "Selection Range (LSP)"),
     HelpEntry(syntax: "Esc", description: "Go to Normal mode"),
   ],
-)
+).withWindowCommands(after = "Ctrl-s")
 
 const ReplaceModeCommands*: HelpGroup = HelpGroup(
   entries: @[

@@ -28,6 +28,10 @@ const WindowSecondKeyCommands*: seq[tuple[key, name, desc, commandId: string]] =
   ("k", "window-move-up", "Move to the window above", "window.move.up"),
   ("l", "window-move-right", "Move to the window on the right", "window.move.right"),
   ("c", "close-window", "Close current window", "window.close"),
+  ("q", "window-quit", "Quit current window (as :q)", "window.quit"),
+  ("o", "window-only", "Close all other windows (as :only)", "window.only"),
+  ("s", "window-split", "Split current window horizontally", "window.split"),
+  ("v", "window-vsplit", "Split current window vertically", "window.vsplit"),
   ("_", "window-maximize-height", "Maximize window height", "window.maximize-height"),
   ("+", "window-increase-height", "Increase window height", "window.increase-height"),
   ("-", "window-decrease-height", "Decrease window height", "window.decrease-height"),
@@ -55,6 +59,10 @@ const WindowSecondKeyAlternates*: seq[tuple[key: string, alternates: seq[string]
   ("l", @["C-l", "Right"]),
   ("x", @["C-x"]),
   ("n", @["C-n"]),
+  ("q", @["C-q"]),
+  ("o", @["C-o"]),
+  ("s", @["C-s", "S"]),
+  ("v", @["C-v"]),
 ]
   ## Other second keys Vim runs the same window command for, so `C-w` works
   ## with Ctrl still held. Not `C-c`, which does nothing in Vim.

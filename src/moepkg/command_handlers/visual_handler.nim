@@ -304,7 +304,10 @@ proc handleVisualModeKey*(
   if cmd.kind in {ctAction, ctTextObject, ctOperator, ctCustom}:
     let passthrough = lookupPassthrough(cmd.commandId)
     if passthrough.isSome:
-      if passthrough.get notin KeepsVisual:
+      if cmd.hasCount and passthrough.get.countError.len > 0:
+        return
+          VisualModeResult(kind: vmrError, errorMessage: passthrough.get.countError)
+      if passthrough.get notin KeepsVisual + EndsVisualOnFocusChange:
         state.leaveVisual()
       return VisualModeResult(kind: vmrPassthrough, passthroughKind: passthrough.get)
 
