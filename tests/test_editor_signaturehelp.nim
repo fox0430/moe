@@ -30,15 +30,10 @@ proc createTestEditor(): Editor =
   let vr = newValidationResult()
   result = newEditor(config, vr)
 
-proc createTestEditorWithLspDisabled(): Editor =
-  let config = newEditorConfig()
-  let vr = newValidationResult()
-  result = newEditor(config, vr)
-  result.lsp.enabled = false
-
 suite "editor_signaturehelp - requestSignatureHelpFromLsp":
   test "Does nothing when LSP is disabled":
-    let e = createTestEditorWithLspDisabled()
+    let e = createTestEditor()
+    e.lsp.enabled = false
     e.state.mode = EditorMode.Insert
 
     e.requestSignatureHelpFromLsp()

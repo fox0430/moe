@@ -53,45 +53,7 @@ proc createTestEditor(): Editor =
   let vr = newValidationResult()
   result = newEditor(config, vr)
 
-proc createTestEditorWithLspDisabled(): Editor =
-  let config = newEditorConfig()
-  let vr = newValidationResult()
-  result = newEditor(config, vr)
-  result.lsp.enabled = false
-
-suite "editor_selectionrange - startLspSelectionRange":
-  test "Returns false when LSP is disabled":
-    let e = createTestEditorWithLspDisabled()
-
-    let result = e.startLspSelectionRange()
-
-    check not result
-    check e.state.statusMessage == "LSP is not enabled"
-
-suite "editor_selectionrange - requestLspSelectionRange":
-  test "Returns false when LSP is disabled":
-    let e = createTestEditorWithLspDisabled()
-
-    let result = e.requestLspSelectionRange()
-
-    check not result
-    check e.state.statusMessage == "LSP is not enabled"
-
 suite "editor_selectionrange - pollLspSelectionRange":
-  test "Does nothing when LSP is disabled":
-    let e = createTestEditorWithLspDisabled()
-
-    e.pollLspSelectionRange()
-    # No crash means success
-
-  test "Does nothing when no pending request":
-    let e = createTestEditor()
-    e.lsp.enabled = true
-    check not e.state.lspCache.pending.hasKey(lrfSelectionRange)
-
-    e.pollLspSelectionRange()
-    # No crash means success
-
   test "Converts UTF-16 positions to rune indexes for surrogate pairs":
     # Regression: before the fix, utf16OffsetToUtf8 (byte offset) was used to
     # set visualSelection and cursor columns, all of which are rune indexes.

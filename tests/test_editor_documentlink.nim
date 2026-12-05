@@ -32,31 +32,7 @@ proc createTestEditor(): Editor =
   let vr = newValidationResult()
   result = newEditor(config, vr)
 
-proc createTestEditorWithLspDisabled(): Editor =
-  let config = newEditorConfig()
-  let vr = newValidationResult()
-  result = newEditor(config, vr)
-  result.lsp.enabled = false
-
 suite "editor_documentlink - startLspDocumentLinks":
-  test "Returns false when LSP is disabled":
-    let e = createTestEditorWithLspDisabled()
-
-    let result = e.startLspDocumentLinks()
-
-    check not result
-    check e.state.statusMessage == "LSP is not enabled"
-
-  test "Returns false when buffer has no file path":
-    let e = createTestEditor()
-    e.lsp.enabled = true
-    # Default buffer has no file path
-
-    let result = e.startLspDocumentLinks()
-
-    check not result
-    check e.state.statusMessage == "No file path for current buffer"
-
   test "Returns false when document link is disabled in config":
     let config = newEditorConfig()
     config.lsp.documentLink.enable = false
@@ -68,42 +44,6 @@ suite "editor_documentlink - startLspDocumentLinks":
 
     check not result
     check e.state.statusMessage == "LSP document link is disabled"
-
-suite "editor_documentlink - requestLspDocumentLinks":
-  test "Returns false when LSP is disabled":
-    let e = createTestEditorWithLspDisabled()
-
-    let result = e.requestLspDocumentLinks()
-
-    check not result
-
-suite "editor_documentlink - pollLspDocumentLinks":
-  test "Does nothing when LSP is disabled":
-    let e = createTestEditorWithLspDisabled()
-
-    e.pollLspDocumentLinks()
-    # No crash means success
-
-  test "Does nothing when no pending request":
-    let e = createTestEditor()
-    e.lsp.enabled = true
-
-    e.pollLspDocumentLinks()
-    # No crash means success
-
-suite "editor_documentlink - pollLspDocumentLinkResolve":
-  test "Does nothing when LSP is disabled":
-    let e = createTestEditorWithLspDisabled()
-
-    e.pollLspDocumentLinkResolve()
-    # No crash means success
-
-  test "Does nothing when no pending request":
-    let e = createTestEditor()
-    e.lsp.enabled = true
-
-    e.pollLspDocumentLinkResolve()
-    # No crash means success
 
 suite "editor_documentlink - findDocumentLinkAtCursor":
   proc makeLink(

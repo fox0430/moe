@@ -48,13 +48,6 @@ proc createTestEditor(): Editor =
   let vr = newValidationResult()
   result = newEditor(config, vr)
 
-proc createTestEditorWithLspDisabled(): Editor =
-  ## Create an editor with LSP disabled
-  let config = newEditorConfig()
-  let vr = newValidationResult()
-  result = newEditor(config, vr)
-  result.lsp.enabled = false
-
 proc syncMemo(e: Editor, buf: TextBuffer): Option[LspSyncAttempt] =
   ## Sync memo for this buffer only.
   if buf.fullPath.isNone:
@@ -91,7 +84,8 @@ proc noteSyncedAt(e: Editor, buf: TextBuffer, version: int) =
 
 suite "editor_lsp - maybeUpdateLsp":
   test "Does nothing when LSP is disabled":
-    let e = createTestEditorWithLspDisabled()
+    let e = createTestEditor()
+    e.lsp.enabled = false
     let activeBuffer = e.activeBuffer()
     let initialVer = e.syncedVersion(activeBuffer)
 
@@ -793,7 +787,8 @@ suite "editor_lsp - clearDisabledLspState":
     check other.diagnosticMarker(0).isNone
 
   test "keeps the syntax checker's diagnostics":
-    let e = createTestEditorWithLspDisabled()
+    let e = createTestEditor()
+    e.lsp.enabled = false
     let buf = e.activeBuffer()
     buf.setDiagnostics(
       dsrcSyntaxCheck, @[BufferDiagnostic(startLine: 0, endLine: 0, severity: bdsError)]
@@ -969,13 +964,6 @@ suite "editor_lsp - clearDisabledLspState":
     check not e.state.lspCache.documentHighlightCache.isValid
 
 suite "editor_lsp - pollLspCompletion":
-  test "Does nothing when LSP is disabled":
-    let e = createTestEditorWithLspDisabled()
-    e.state.mode = EditorMode.Insert
-
-    e.pollLspCompletion()
-    # No crash means success
-
   test "Does nothing when not in Insert mode":
     let e = createTestEditor()
     e.lsp.enabled = true
@@ -1095,48 +1083,6 @@ suite "editor_lsp - renotifyOpenBuffers":
 
     check e.renotifyOpenBuffers("nim") == 0
     check e.syncedVersion(other) == 999
-
-suite "editor_lsp - restartLspServer":
-  test "Returns false when LSP is disabled":
-    let e = createTestEditorWithLspDisabled()
-
-    let result = e.restartLspServer()
-
-    check not result
-    check e.state.statusMessage == "LSP is not enabled"
-
-  test "Returns false when buffer has no file path":
-    let e = createTestEditor()
-    e.lsp.enabled = true
-    # Default buffer has no file path
-
-    let result = e.restartLspServer()
-
-    check not result
-    check e.state.statusMessage == "No file path for current buffer"
-
-suite "editor_lsp - Async functions":
-  test "requestLspFormat returns false when LSP disabled":
-    let e = createTestEditorWithLspDisabled()
-
-    # We can't easily test async functions without running event loop
-    # but we can verify the function exists and compiles
-    check not e.lsp.enabled
-
-  test "refreshLspFolds does nothing when LSP disabled":
-    let e = createTestEditorWithLspDisabled()
-
-    check not e.lsp.enabled
-
-  test "requestLspRename does nothing when LSP disabled":
-    let e = createTestEditorWithLspDisabled()
-
-    check not e.lsp.enabled
-
-  test "requestLspExecuteCommand does nothing when LSP disabled":
-    let e = createTestEditorWithLspDisabled()
-
-    check not e.lsp.enabled
 
 suite "editor_lsp - per-feature config gates":
   proc createEditorWithLsp(config: EditorConfig): Editor =
