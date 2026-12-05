@@ -28,7 +28,7 @@ import
     [editor, config, config_loader, editor_config_reload, lsp_integration, types]
 import ../src/moepkg/color {.all.}
 import ../src/moepkg/types/editor_types
-import ../src/moepkg/[config_dir, config_sources, key_bindings]
+import ../src/moepkg/[config_dir, config_sources, key_bindings, registers]
 import ../src/moepkg/command_handlers/[config_ops, theme_preview]
 import ../src/moepkg/handler
 import config_test_helper, vim_like_test_helper
@@ -121,14 +121,14 @@ suite "editor_config_reload - applyConfigSettings":
     e.applyConfigSettings(newConfig)
     check e.state.registers.clipboardTool == some(cbtWlClipboard)
 
-  test "does not touch the clipboard tool when clipboard is disabled":
+  test "drops the clipboard tool when clipboard is disabled":
     let e = createTestEditor()
+    e.state.registers.setClipboardTool(cbtXsel)
     var newConfig = newEditorConfig()
     newConfig.clipboard.enable = false
     newConfig.clipboard.tool = cbtXsel
-    let before = e.state.registers.clipboardTool
     e.applyConfigSettings(newConfig)
-    check e.state.registers.clipboardTool == before
+    check e.state.registers.clipboardTool.isNone
 
   test "applies highlight config to all buffers":
     let e = createTestEditor()

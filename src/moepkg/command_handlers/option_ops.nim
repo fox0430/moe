@@ -22,7 +22,7 @@
 
 from std/strutils import parseEnum
 
-import ../[editor, setting_options, types]
+import ../[editor, registers, setting_options, types]
 import ../buffer/highlight as buffer_highlight
 import ../buffer/fold
 import ../fold_open
@@ -96,6 +96,7 @@ proc setBoolOption(
     e.config.standard.autoDeleteParen = value
   of bsoClipboard:
     e.config.clipboard.enable = value
+    e.state.registers.followClipboardConfig(e.config.clipboard)
   of bsoSmoothScroll:
     e.config.smoothScroll.enable = value
   of bsoLiveReloadOfConf:

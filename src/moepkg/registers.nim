@@ -60,15 +60,32 @@ proc initRegisters*(): Registers =
   for c in 'a' .. 'z':
     result.named[c] = Register()
 
-proc setClipboardTool*(r: Registers, tool: ClipboardTool) =
-  ## Set the clipboard tool for system clipboard integration
-  r.clipboardTool = some(tool)
+proc setClipboardTool(r: Registers, tool: Option[ClipboardTool]) =
+  r.clipboardTool = tool
+  # A write by the previous tool must not open the claim window for this one.
+  r.lastClipboardWriteTime = MonoTime()
   r.clipboardReadOutcome = croNotAttempted
   r.clipboardReadError = ""
   r.clipboardReadValue = ""
   r.primaryReadOutcome = croNotAttempted
   r.primaryReadError = ""
   r.primaryReadValue = ""
+
+proc setClipboardTool*(r: Registers, tool: ClipboardTool) =
+  ## Set the clipboard tool for system clipboard integration
+  r.setClipboardTool(some(tool))
+
+proc followClipboardConfig*(r: Registers, clipboard: ClipboardConfig) =
+  ## Use the system clipboard only while `clipboard` enables it, so that
+  ## turning it off stops the writes as well as the reads. An embedded build
+  ## leaves it to its frontend.
+  let tool =
+    if clipboard.enable and not defined(moe.embedded):
+      some(clipboard.tool)
+    else:
+      none(ClipboardTool)
+  if r.clipboardTool != tool:
+    r.setClipboardTool(tool)
 
 proc isLine*(r: Register): bool =
   ## The register goes in as whole lines.
