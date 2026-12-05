@@ -1683,7 +1683,7 @@ suite "frontend-neutral pointer and scroll input":
     check e.windowManager.windows[0].viewport.topLine == 1
     check e.windowManager.windows[0].cursor.line == 3
 
-  test "scroll preserves the cursor after its row leaves the viewport":
+  test "scroll takes the cursor along once its row leaves the viewport":
     let e = createTestEditorWithBuffer("line0\nline1\nline2\nline3\nline4\nline5")
     e.windowManager.windows[0].viewport =
       ViewPort(x: 0, y: 0, width: 40, height: 3, topLine: 0, leftCell: 0)
@@ -1693,11 +1693,8 @@ suite "frontend-neutral pointer and scroll input":
 
     check outcome.appliedRows == 3
     check e.windowManager.windows[0].viewport.topLine == 3
-    check e.windowManager.windows[0].viewport.detachedFromCursor
-    check e.windowManager.windows[0].cursor == BufferPosition(line: 1, column: 2)
-
-    check e.handleTextInput("j")
     check not e.windowManager.windows[0].viewport.detachedFromCursor
+    check e.windowManager.windows[0].cursor == BufferPosition(line: 3, column: 2)
 
   test "outcome identifies the scrollable region and viewport movement":
     let e =
@@ -1729,7 +1726,7 @@ suite "frontend-neutral pointer and scroll input":
     check outcome.appliedRows == 2
     check outcome.viewportPhysicalRowsMoved == 2
     check e.viewport.topLine == 2
-    check e.viewport.detachedFromCursor
+    check e.cursor.line == 2
 
     let beyondEdge = e.handleScrollInput(initScrollInput(2, 10, 1))
 
@@ -1737,7 +1734,7 @@ suite "frontend-neutral pointer and scroll input":
     check beyondEdge.appliedRows == 0
     check beyondEdge.viewportPhysicalRowsMoved == 0
     check e.viewport.topLine == 2
-    check e.viewport.detachedFromCursor
+    check e.cursor.line == 2
 
   test "zero row input produces an unhandled outcome":
     let e = createTestEditorWithBuffer("0\n1\n2")
@@ -1818,7 +1815,7 @@ suite "frontend-neutral pointer and scroll input":
     check outcome.region == initGridRegion(0, 40, 23, 40)
     check outcome.appliedRows == 3
     check e.windowManager.windows[0].cursor.line == 0
-    check e.windowManager.windows[1].cursor.line == 0
+    check e.windowManager.windows[1].cursor.line == 3
     check e.windowManager.windows[1].viewport.topLine == 3
 
   test "primary press uses rendered grid coordinates":
@@ -2169,7 +2166,7 @@ suite "handleMouseEvent - Wheel Scroll":
     let handled = e.handleMouseEvent(event)
 
     check handled == true
-    check e.windowManager.windows[0].cursor.line == 0
+    check e.windowManager.windows[0].cursor.line == 3
     check e.windowManager.windows[0].viewport.topLine == 3
 
   test "WheelUp at the buffer top leaves the viewport and cursor unchanged":
@@ -2207,7 +2204,7 @@ suite "handleMouseEvent - Wheel Scroll":
     check e.windowManager.windows[0].cursor.line == 3
     check e.windowManager.windows[0].viewport.topLine == 3
 
-  test "WheelDown preserves the cursor column across shorter lines":
+  test "WheelDown keeps the column the cursor aims for across shorter lines":
     let e = createTestEditorWithBuffer("long line here\nhi\nshort\nanother\nmore\nend")
     # Start on long line with column beyond short line's length
     e.windowManager.windows[0].cursor = BufferPosition(line: 0, column: 10)
@@ -2216,18 +2213,19 @@ suite "handleMouseEvent - Wheel Scroll":
     let handled = e.handleMouseEvent(event)
 
     check handled == true
-    check e.windowManager.windows[0].cursor == BufferPosition(line: 0, column: 10)
+    check e.windowManager.windows[0].cursor == BufferPosition(line: 3, column: 6)
+    check e.windowManager.windows[0].wanted.cell == 10
     check e.windowManager.windows[0].viewport.topLine == 3
 
-  test "WheelDown preserves a multibyte cursor column":
-    let e = createTestEditorWithBuffer("あいうえお\nxx\nxx\nab")
+  test "WheelDown keeps the screen column across multibyte characters":
+    let e = createTestEditorWithBuffer("あいうえお\nxx\nxx\nかきくけこ")
     e.windowManager.windows[0].cursor = BufferPosition(line: 0, column: 4)
 
     let event = makeWheelEvent(mouse_logic.MouseButton.WheelDown, 10, 5)
     let handled = e.handleMouseEvent(event)
 
     check handled == true
-    check e.windowManager.windows[0].cursor == BufferPosition(line: 0, column: 4)
+    check e.windowManager.windows[0].cursor == BufferPosition(line: 3, column: 4)
     check e.windowManager.windows[0].viewport.topLine == 3
 
   test "WheelDown moves the viewport while preserving a visible cursor":
@@ -2249,14 +2247,14 @@ suite "handleMouseEvent - Wheel Scroll":
     check e.windowManager.windows[0].cursor.line == 3
     check e.windowManager.windows[0].viewport.topLine == 3
 
-  test "WheelUp moves the viewport without moving a cursor below the visible rows":
+  test "WheelUp takes a cursor that goes below the window to its last row":
     var lines: string
     for i in 0 ..< 30:
       if i > 0:
         lines.add "\n"
       lines.add "line" & $i
     let e = createTestEditorWithBuffer(lines)
-    # Viewport starts at line 10 with height 5 (visible lines 10..14)
+    # Viewport starts at line 10 with height 5 (visible lines 10..12)
     e.windowManager.windows[0].viewport =
       ViewPort(x: 0, y: 0, width: 80, height: 5, topLine: 10, leftCell: 0)
     e.windowManager.windows[0].cursor = BufferPosition(line: 11, column: 0)
@@ -2265,10 +2263,11 @@ suite "handleMouseEvent - Wheel Scroll":
     let handled = e.handleMouseEvent(event)
 
     check handled == true
-    check e.windowManager.windows[0].cursor.line == 11
+    # Tab and status lines leave 3 rows: lines 7..9.
+    check e.windowManager.windows[0].cursor.line == 9
     check e.windowManager.windows[0].viewport.topLine == 7
 
-  test "WheelDown moves the viewport without moving a cursor above the visible rows":
+  test "WheelDown takes a cursor that goes above the window to its top row":
     var lines: string
     for i in 0 ..< 30:
       if i > 0:
@@ -2283,8 +2282,133 @@ suite "handleMouseEvent - Wheel Scroll":
     let handled = e.handleMouseEvent(event)
 
     check handled == true
-    check e.windowManager.windows[0].cursor.line == 0
+    check e.windowManager.windows[0].cursor.line == 3
     check e.windowManager.windows[0].viewport.topLine == 3
+
+  test "WheelDown in Visual mode extends the selection with the cursor":
+    let e = createTestEditorWithBuffer(
+      "line0\nline1\nline2\nline3\nline4\nline5\nline6\nline7\nline8\nline9"
+    )
+    e.windowManager.windows[0].viewport =
+      ViewPort(x: 0, y: 0, width: 80, height: 5, topLine: 0, leftCell: 0)
+    check e.handleTextInput("v")
+
+    check e.handleMouseEvent(makeWheelEvent(mouse_logic.MouseButton.WheelDown, 10, 2))
+
+    check e.state.mode == EditorMode.Visual
+    check e.cursor == BufferPosition(line: 3, column: 0)
+    check e.state.visualSelection.start == BufferPosition(line: 0, column: 0)
+    check e.state.visualSelection.current == BufferPosition(line: 3, column: 0)
+
+  test "WheelDown in Insert mode takes the cursor along":
+    let e = createTestEditorWithBuffer(
+      "line0\nline1\nline2\nline3\nline4\nline5\nline6\nline7\nline8\nline9"
+    )
+    e.windowManager.windows[0].viewport =
+      ViewPort(x: 0, y: 0, width: 80, height: 5, topLine: 0, leftCell: 0)
+    check e.handleTextInput("A")
+
+    check e.handleMouseEvent(makeWheelEvent(mouse_logic.MouseButton.WheelDown, 10, 2))
+
+    check e.state.mode == EditorMode.Insert
+    check e.cursor == BufferPosition(line: 3, column: 5)
+
+  test "WheelDown that moves the Insert cursor closes the completion popup":
+    let e = createTestEditorWithBuffer(
+      "line0\nline1\nline2\nline3\nline4\nline5\nline6\nline7\nline8\nline9"
+    )
+    e.windowManager.windows[0].viewport =
+      ViewPort(x: 0, y: 0, width: 80, height: 5, topLine: 0, leftCell: 0)
+    check e.handleTextInput("A")
+    let insertHandler = e.handlerManager.insertHandler
+    insertHandler.completionManager.state = csActive
+    insertHandler.signatureHelpManager.state = shsActive
+
+    check e.handleMouseEvent(makeWheelEvent(mouse_logic.MouseButton.WheelDown, 10, 2))
+
+    check e.cursor.line == 3
+    check not insertHandler.completionManager.isActive
+    check not insertHandler.signatureHelpManager.isActive
+    check e.activeBuffer.len == 10
+
+  test "WheelDown over an inactive list leaves its selection and stays scrolled":
+    let e = createTestEditorWithBuffer("left0\nleft1\nleft2\nleft3")
+    e.state.showTabLine = false
+    e.windowManager.windows[0].viewport =
+      ViewPort(x: 0, y: 0, width: 40, height: 24, topLine: 0, leftCell: 0)
+    let rightBuffer = newTextBuffer("r\n".repeat(59) & "r")
+    let rightWindow = EditorWindow(
+      viewBuffer: rightBuffer,
+      tabBufferId: rightBuffer.id,
+      bufferIds: @[rightBuffer.id],
+      viewport: ViewPort(x: 40, y: 0, width: 40, height: 24, topLine: 0, leftCell: 0),
+      cursor: BufferPosition(line: 0, column: 0),
+      active: false,
+      mode: EditorMode.Help,
+    )
+    rightWindow.modeState = ModeState(kind: mskHelp, help: newHelpViewerState())
+    e.windowManager.windows.add(rightWindow)
+
+    let outcome = e.handleScrollInput(initScrollInput(5, 50, 3))
+
+    check outcome.appliedRows == 3
+    check rightWindow.viewport.topLine == 3
+    check rightWindow.viewport.detachedFromCursor
+    check rightWindow.cursor.line == 0
+
+  test "WheelDown leaves the cursor behind with mouseScrollMovesCursor off":
+    let e = createTestEditorWithBuffer(
+      "line0\nline1\nline2\nline3\nline4\nline5\nline6\nline7\nline8\nline9"
+    )
+    e.config.standard.mouseScrollMovesCursor = false
+    e.windowManager.windows[0].viewport =
+      ViewPort(x: 0, y: 0, width: 80, height: 5, topLine: 0, leftCell: 0)
+    e.windowManager.windows[0].cursor = BufferPosition(line: 1, column: 2)
+
+    check e.handleMouseEvent(makeWheelEvent(mouse_logic.MouseButton.WheelDown, 10, 2))
+
+    check e.windowManager.windows[0].viewport.topLine == 3
+    check e.windowManager.windows[0].viewport.detachedFromCursor
+    check e.windowManager.windows[0].cursor == BufferPosition(line: 1, column: 2)
+
+    # A key moves the cursor from where it stayed, and the window follows it.
+    check e.handleTextInput("j")
+    check not e.windowManager.windows[0].viewport.detachedFromCursor
+    check e.windowManager.windows[0].cursor == BufferPosition(line: 2, column: 2)
+
+  test "WheelDown under a command prompt leaves the cursor it opened on":
+    let e = createTestEditorWithBuffer(
+      "line0\nline1\nline2\nline3\nline4\nline5\nline6\nline7\nline8\nline9"
+    )
+    e.windowManager.windows[0].viewport =
+      ViewPort(x: 0, y: 0, width: 80, height: 5, topLine: 0, leftCell: 0)
+    check e.handleTextInput(":")
+    check e.state.hasOverlay
+
+    check e.handleMouseEvent(makeWheelEvent(mouse_logic.MouseButton.WheelDown, 10, 2))
+
+    check e.state.hasOverlay
+    check e.windowManager.windows[0].viewport.topLine == 3
+    check e.windowManager.windows[0].viewport.detachedFromCursor
+    check e.windowManager.windows[0].cursor == BufferPosition(line: 0, column: 0)
+
+  test "Backspace after a wheel move in Replace mode leaves earlier text":
+    let e = createTestEditorWithBuffer(
+      "line0\nline1\nline2\nline3\nline4\nline5\nline6\nline7\nline8\nline9"
+    )
+    e.windowManager.windows[0].viewport =
+      ViewPort(x: 0, y: 0, width: 80, height: 5, topLine: 0, leftCell: 0)
+    for key in ["R", "x", "y", "z"]:
+      check e.handleTextInput(key)
+    check e.activeBuffer.getLine(0) == "xyze0"
+
+    check e.handleMouseEvent(makeWheelEvent(mouse_logic.MouseButton.WheelDown, 10, 2))
+    check e.cursor.line == 3
+    check e.handleKeyCombo(parseKeyCombo("Backspace").get)
+
+    check e.state.mode == EditorMode.Replace
+    check e.activeBuffer.getLine(0) == "xyze0"
+    check e.cursor.line == 3
 
   test "Non-press mouse event is ignored":
     let e = createTestEditorWithBuffer("line0\nline1\nline2\nline3")
@@ -2339,8 +2463,8 @@ suite "handleMouseEvent - Wheel Scroll Multi-Window":
     let handled = e.handleMouseEvent(event)
 
     check handled == true
-    # Second window should scroll, not first
-    check e.windowManager.windows[1].cursor.line == 0
+    # Second window should scroll, not first, taking its own cursor along
+    check e.windowManager.windows[1].cursor.line == 3
     check e.windowManager.windows[1].viewport.topLine == 3
     check e.windowManager.windows[0].cursor.line == 0
 

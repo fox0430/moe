@@ -191,6 +191,7 @@ ignoring case and `_`. `${filetype}` expands to `Name`.
 | liveReloadOfFile | bool | true | Enable live reload of opening files. A reload is one undoable edit while it fits the reload limits; past them the buffer is replaced and the undo history is cleared |
 | colorMode | string (enum: 8, 16, 256, 24bit, none) | 24bit | Terminal color mode |
 | mouse | bool | false | Enable mouse cursor movement |
+| mouseScrollMovesCursor | bool | true | Take the cursor along when the mouse wheel scrolls a window, so it stays in view. When false, the cursor stays where it was |
 | lineWrap | bool | true | Enable line wrapping |
 | timeoutlen | integer | 1000 | Key mapping timeout in milliseconds (0 = no timeout) |
 | bracketSplit | string (enum: disable, noIndent, indent) | disable | Behavior when pressing Enter between matching bracket pairs (disable/noIndent/indent) |

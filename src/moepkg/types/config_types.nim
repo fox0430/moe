@@ -223,6 +223,12 @@ type
     .}: bool
     colorMode* {.cfg, cfgDocDescription: "Terminal color mode".}: ColorMode
     mouse* {.cfg, cfgDocDescription: "Enable mouse cursor movement".}: bool
+    mouseScrollMovesCursor* {.
+      cfg,
+      cfgDocDescription:
+        "Take the cursor along when the mouse wheel scrolls a window, so it " &
+        "stays in view. When false, the cursor stays where it was"
+    .}: bool
     lineWrap* {.cfg, cfgDocDescription: "Enable line wrapping".}: bool
     timeoutlen* {.
       cfg,

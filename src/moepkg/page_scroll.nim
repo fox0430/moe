@@ -24,7 +24,7 @@
 
 import std/[math, monotimes, options, times]
 
-import types, visible_rows, cursor_util
+import types, visible_rows, cursor_util, wanted_column
 import types/config_types
 import buffer/[core, fold]
 
@@ -299,6 +299,64 @@ proc edgeCursor*(
   ## Where a smooth scroll leaves the cursor once the window shows from `top`:
   ## on the window's edge it scrolled to, its last row when it went down.
   rl.onRow(rl.edgeRow(top, height, forward))
+
+proc cursorRow(rl: RowLayout, win: EditorWindow, viewport: ViewPort, height: int): int =
+  ## The screen row of `win`'s cursor in `viewport`: negative above it,
+  ## `height` or more below it.
+  let (cursorOffset, _) = rl.cursorCell(win.cursor.line, win.cursor.column)
+  if (line: win.cursor.line, offset: cursorOffset) <
+      (line: viewport.topLine, offset: viewport.topWrapOffset):
+    return -1
+  rl.rowOfLine(viewport.topLine, viewport.topWrapOffset, win.cursor.line, height) +
+    cursorOffset
+
+proc moveCursorToRow(
+    rl: RowLayout,
+    win: EditorWindow,
+    viewport: ViewPort,
+    row: VisibleRow,
+    height, tabStop: int,
+) =
+  ## Put `win`'s cursor on `row` as a scroll does, onto the column it aims
+  ## for. A wrapped line may show only some of its rows: off them, it stays on
+  ## the row at the same screen column.
+  let leftCell = viewport.leftCell
+  if row.fold.isSome:
+    win.scrollCursor(tabStop, BufferPosition(line: row.line, column: 0))
+    return
+  win.scrollCursor(tabStop, row.line)
+  if rl.cursorRow(win, viewport, height) notin 0 ..< height:
+    let (_, cellX) =
+      rl.cursorCell(win.cursor.line, win.cursor.column, leftCell, win.cursorOnTabEnd)
+    win.scrollCursor(
+      tabStop,
+      BufferPosition(
+        line: row.line, column: rl.cellToColumn(row.line, row.wrapSeg, cellX, leftCell)
+      ),
+    )
+
+proc keepCursorInWindow*(
+    rl: RowLayout, win: EditorWindow, viewport: ViewPort, height, tabStop: int
+) =
+  ## Bring `win`'s cursor back into its scrolled `viewport`, as Vim's scrollup
+  ## and scrolldown do: to the top row when it went off the top, to the last
+  ## row of the last line shown whole when it went past that. In a top line
+  ## taller than the window, that is the window's last row.
+  let
+    row = rl.cursorRow(win, viewport, height)
+    lastRow = rl.botline(viewport.topLine, viewport.topWrapOffset, height).rows - 1
+  if row in 0 .. lastRow:
+    return
+  let spot = rl.rowAt(
+    viewport.topLine,
+    viewport.topWrapOffset,
+    if row < 0:
+      0
+    else:
+      max(0, lastRow),
+  )
+  if spot.isSome:
+    rl.moveCursorToRow(win, viewport, spot.get, height, tabStop)
 
 proc animates*(config: SmoothScrollConfig): bool =
   ## Smooth scrolling is on and something slows a scroll down, so it shows on

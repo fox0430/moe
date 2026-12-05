@@ -304,7 +304,7 @@ suite "A click with an operator waiting":
     check e.activeBuffer.len == 2
     check e.activeBuffer.getLine(1).len == 50
 
-  test "`.` after the wheel goes by the window that shows the cursor":
+  test "`.` after the wheel goes from where the wheel took the cursor":
     for operator in ["d", "c"]:
       let e = createTestEditor("line\n".repeat(99) & "line")
       e.press(operator)
@@ -313,11 +313,13 @@ suite "A click with an operator waiting":
       e.cursor = pos(0, 0)
       discard e.handleScrollInput(initScrollInput(0, 0, 30))
       check e.activeWindow.viewport.topLine == 30
+      check e.cursor == pos(30, 0)
       e.press(".")
 
       check e.activeBuffer.len == 100
-      check e.activeBuffer.getLine(0) == ""
-      check e.activeWindow.viewport.topLine == 0
+      check e.activeBuffer.getLine(0) == "ne"
+      check e.activeBuffer.getLine(30) == "ne"
+      check e.activeWindow.viewport.topLine == 30
 
   test "`.` after keys that were not drawn goes by the window they lead to":
     let e = createTestEditor("line\n".repeat(99) & "line")
@@ -659,7 +661,8 @@ suite "Mouse input while recording":
         e.press("q", "q")
         e.press(keys)
         if wheel:
-          discard e.handleScrollInput(initScrollInput(0, 0, 1))
+          # Up at the top: nothing scrolls, so the cursor stays.
+          discard e.handleScrollInput(initScrollInput(0, 0, -1))
         else:
           # On the status line.
           discard e.handlePointerInput(initPointerInput(23, 0))
@@ -677,9 +680,18 @@ suite "Mouse input while recording":
     e.press("x", "q")
     check e.recordedKeys == @["x", "x"]
 
+  test "a wheel that takes the cursor along records nothing, as a click":
+    let e = createTestEditor("abc\n".repeat(59) & "abc")
+    e.press("q", "q", "x")
+    discard e.handleScrollInput(initScrollInput(0, 0, 3))
+    check e.cursor.line == 3
+    e.press("x", "q")
+    check e.recordedKeys == @["x", "x"]
+
   proc mouse(e: Editor, wheel: bool) =
     if wheel:
-      discard e.handleScrollInput(initScrollInput(0, 0, 1))
+      # Up at the top: nothing scrolls, so the cursor stays.
+      discard e.handleScrollInput(initScrollInput(0, 0, -1))
     else:
       # On the status line.
       discard e.handlePointerInput(initPointerInput(23, 0))
