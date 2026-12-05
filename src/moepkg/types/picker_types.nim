@@ -53,6 +53,10 @@ type
     paPrevious
     paPageDown
     paPageUp
+    paHalfPageDown
+    paHalfPageUp
+    paTop ## The item on the list's top row
+    paBottom ## The item on the list's bottom row
     paSplit ## Open the item in a split
     paVSplit ## Open the item in a vertical split
     paPreviewDown ## Scroll the preview down half its height

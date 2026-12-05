@@ -331,6 +331,8 @@ const
     for overlay in OverlayKind:
       if overlayLabel(overlay).len > widest.len:
         widest = overlayLabel(overlay)
+    if PickerNormalLabel.len > widest.len:
+      widest = PickerNormalLabel
     widest
 
 proc windowModeText(
@@ -339,7 +341,7 @@ proc windowModeText(
   ## The mode a window's status line names. Only the active window has an
   ## overlay or a pending Insert.
   if isActiveWindow and state.overlay.isSome:
-    overlayLabel(state.overlay.get)
+    state.overlayModeLabel
   else:
     modeLabel(mode, isActiveWindow and state.resumesInsert)
 

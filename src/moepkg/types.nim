@@ -551,6 +551,8 @@ type
     query*: string
     previews*: bool ## Whether its items have something to preview
     preview*: PickerPreview
+    normal*: bool ## The query is in Normal mode, not Insert
+    pendingKeys*: string ## A Normal mode `d`, `c` or `g` waiting for the next key
 
   CallHierarchyRequestKind* = enum
     chrkNone
@@ -1922,6 +1924,28 @@ proc isRenameOverlay*(state: EditorState): bool =
 proc isPickerOverlay*(state: EditorState): bool =
   state.overlay == some(okPicker)
 
+proc overlayModeLabel*(state: EditorState): string =
+  ## The open overlay's name on the status line; a picker's tells its Normal
+  ## mode.
+  if state.isPickerOverlay and state.picker.normal:
+    PickerNormalLabel
+  else:
+    overlayLabel(state.overlay.get)
+
+proc cancelPickerPending*(state: EditorState): bool =
+  ## End the `d`, `c` or `g` a picker's Normal mode waits on, as an input that
+  ## is not a key does. True if there was one.
+  if state.isPickerOverlay and state.picker.pendingKeys.len > 0:
+    state.picker.pendingKeys = ""
+    return true
+
+proc showsInsertCursor*(state: EditorState): bool =
+  ## Insert mode, or a picker's query being typed at, not in its Normal mode.
+  if state.isPickerOverlay:
+    not state.picker.normal
+  else:
+    state.mode == EditorMode.Insert
+
 proc commandLine*(state: EditorState): string =
   ## The open command line with its `:`, as the parser and the completion
   ## take it, or "" with none open.
@@ -2031,6 +2055,8 @@ proc enterPickerOverlay*(
   state.leaveOverlay()
   state.overlay = some(okPicker)
   session.origin = origin
+  session.normal = false
+  session.pendingKeys = ""
   state.picker = session
   state.input.line = PromptLine(text: query, cursor: query.charLen)
 

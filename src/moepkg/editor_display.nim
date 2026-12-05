@@ -46,7 +46,7 @@ proc statusModeLabel*(e: Editor): string =
   ## An active command, search, or rename overlay takes precedence over the
   ## editor's underlying mode.
   if e.state.overlay.isSome:
-    overlayLabel(e.state.overlay.get)
+    e.state.overlayModeLabel
   else:
     modeLabel(e.activeWindow.shownMode, e.state.resumesInsert)
 
@@ -57,7 +57,10 @@ proc currentStatusMessage*(e: Editor): string =
 proc pendingKeys*(e: Editor): string =
   ## The keys typed for a command or a mapping not complete yet, as Vim's
   ## showcmd shows them. Keys typed at a prompt or to a terminal job are not,
-  ## nor the first key of a sequence a viewer reads itself (`gg` in the filer).
+  ## nor the first key of a sequence a viewer reads itself (`gg` in the filer),
+  ## but those a picker's Normal mode waits on are.
+  if e.state.isPickerOverlay and e.state.picker.normal:
+    return e.state.picker.pendingKeys & e.keyRouter.heldKeysLabel
   if e.state.hasOverlay:
     return ""
   e.state.pendingInput.typedKeys(e.keyRouter.registry) & e.keyRouter.heldKeysLabel

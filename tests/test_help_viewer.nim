@@ -411,7 +411,7 @@ suite "HelpViewer - Command mode rendering (snapshot)":
     let mapping = state.texts.find("## Runtime Key Mapping")
     check mapping > last + 2
     check state.texts[mapping - 1] == ""
-    check state.texts[mapping - 2].startsWith("Esc or Ctrl-c")
+    check state.texts[mapping - 2].startsWith("q or Ctrl-c")
 
 suite "HelpViewer - Mode sections (snapshot)":
   ## Snapshot assertions for the per-mode `render*Section` procs in

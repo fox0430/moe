@@ -787,6 +787,7 @@ proc playbackBreak(e: Editor): ReplayOutcome =
     e.state.armInsertResume()
     if e.state.hasOverlay:
       discard e.state.input.line.endWait()
+      discard e.state.cancelPickerPending()
     else:
       e.state.pendingInput.cancelAll(e.keyRouter.registry)
   if result != roQuit:
@@ -1060,8 +1061,8 @@ proc runRoute*(
 
 proc routerMode*(e: Editor): EditorMode =
   ## The mode whose mappings a key meets: the command line's in the Command,
-  ## Search and Rename overlays, as Vim maps `:`, `/` and `input()` alike, else
-  ## the window's.
+  ## Search, Rename and Picker overlays, as Vim maps `:`, `/` and `input()`
+  ## alike, else the window's.
   if e.state.hasOverlay: EditorMode.Command else: e.state.mode
 
 proc letHeldKeysGo*(manager: HandlerManager, editor: Editor): ReplayOutcome =
@@ -1088,8 +1089,12 @@ proc cancelEndsCommand(e: Editor, keyCombo: KeyCombo): bool =
 
 proc readsKeyUnmapped*(e: Editor, keyCombo: KeyCombo): bool =
   ## The command being built reads `keyCombo` as it is, before the mappings
-  ## while none hold keys: an operand, or what cancels the command.
-  if e.routerMode == EditorMode.Command:
+  ## while none hold keys: an operand, or what cancels the command. A
+  ## picker's Normal mode reads every key so, as telescope's does: mappings
+  ## made for the buffer's modes would break its keys.
+  if e.state.isPickerOverlay and e.state.picker.normal:
+    true
+  elif e.routerMode == EditorMode.Command:
     e.state.input.line.wait != pwNone
   else:
     e.state.pendingInput.waitsForOperand(e.keyRouter.registry) or

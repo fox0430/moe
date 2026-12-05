@@ -65,6 +65,7 @@ let Sections: seq[tuple[name: string, body: proc(): string]] = @[
   (name: "CommandLineEditing", body: renderCommandLineEditingTable),
   (name: "PickerIntro", body: renderPickerIntro),
   (name: "Picker", body: renderPickerTable),
+  (name: "PickerNormal", body: renderPickerNormalTable),
   (name: "RuntimeKeyMap", body: renderRuntimeKeyMapTable),
 ]
 

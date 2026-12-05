@@ -610,6 +610,8 @@ proc renderBottomLines*(e: Editor, buffer: var Buffer) =
       renderCommandCompletionPopup(
         buffer, e.state.commandCompletionManager.menu, popupPos
       )
+    if pendingKeys.len > 0:
+      buffer.renderPendingKeys(screenBottomY, pendingKeys)
   else:
     let lineCount = e.state.statusMessageLineCount()
     if lineCount == 1:

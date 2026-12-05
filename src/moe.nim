@@ -28,8 +28,8 @@ from std/termios import tcFlush, TCIFLUSH
 
 import
   moepkg/[
-    editor, editor_window_layout, handler, modes, logger, cmdline, lsp_integration,
-    config, config_loader, deadly_signals, emergency, key_router, terminal_mode,
+    editor, editor_window_layout, handler, logger, cmdline, lsp_integration, config,
+    config_loader, deadly_signals, emergency, key_router, terminal_mode,
     recovery_format, recovery_index, recovery_notice, signal_watcher, terminal_command,
     editor_file_jobs, editor_persist, editor_redraw, restart_exec,
   ]
@@ -455,8 +455,7 @@ proc runEditor(
         if not editor.config.standard.disableChangeCursor:
           # Set cursor style based on editor mode (unless disabled)
           let cursorStyle =
-            case editor.state.mode
-            of EditorMode.Insert:
+            if editor.state.showsInsertCursor:
               toCursorStyle(editor.config.standard.insertModeCursor)
             else:
               toCursorStyle(editor.config.standard.normalModeCursor)

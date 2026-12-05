@@ -315,6 +315,8 @@ proc insertPastedTextInPrompt(e: Editor, text: string) =
     e.insertPastedTextInCommand(text)
   elif e.state.isSearchOverlay:
     e.insertPastedTextInSearch(text)
+  elif e.state.isPickerOverlay:
+    e.insertPastedTextInPicker(text)
   else:
     discard e.state.input.line.insertPasted(text)
 
@@ -349,16 +351,18 @@ proc beginPasteInput(e: Editor): bool =
   ## Start a paste, bracketed or by a middle click, as a command of its own: the
   ## keys held for a mapping run first, and it ends the command being built (an
   ## operator, a count, a register), or under an overlay, the wait of the
-  ## prompt's Ctrl-R or Ctrl-V. True if nothing is to be pasted: the held keys
-  ## quit, or the command waited for a motion or an operand, which the paste
-  ## then takes the place of, as Vim's clearopbeep. Insert and Replace have only
+  ## prompt's Ctrl-R or Ctrl-V or of a picker's `d`, `c` or `g`. True if
+  ## nothing is to be pasted: the held keys quit, or the command waited for a
+  ## motion or an operand, which the paste then takes the place of, as Vim's
+  ## clearopbeep. Insert and Replace have only
   ## the first keys of a mapping to a command, which are typed already.
   let begun = e.beginNonKeyInput()
   if begun.quit:
     return true
   var cancelled = false
   if e.state.hasOverlay:
-    cancelled = e.state.input.line.endWait()
+    result = e.state.cancelPickerPending()
+    cancelled = e.state.input.line.endWait() or result
   else:
     result =
       e.state.mode notin {EditorMode.Insert, EditorMode.Replace} and e.waitsForTarget
@@ -551,12 +555,21 @@ proc cancelKeysAtMouse(e: Editor, ended: bool) =
   if ended or cancelled:
     e.state.pendingInput.macroState.recordBreak()
 
+proc cancelPickerKeysAtMouse(e: Editor) =
+  ## A mouse input over a picker ends the `d`, `c` or `g` its Normal mode
+  ## waits on, as one on the windows ends the keys of their command.
+  if e.state.cancelPickerPending():
+    e.state.pendingInput.macroState.recordBreak()
+
 proc handleScrollInputCore(e: Editor, input: ScrollInput): ScrollOutcome =
   ## Apply a frontend-neutral physical-line scroll and describe the affected
   ## rendered region for GUI repainting.
   result.requestedRows = input.deltaPhysicalRows
   # A picker covers the windows, which keep still under it.
-  if not e.config.standard.mouse or e.state.isPickerOverlay:
+  if not e.config.standard.mouse:
+    return
+  if e.state.isPickerOverlay:
+    e.cancelPickerKeysAtMouse()
     return
   if input.deltaPhysicalRows == 0:
     return
@@ -1011,7 +1024,10 @@ proc updatePointerGesture(e: Editor, input: PointerInput): bool =
 proc handlePointerInputCore(e: Editor, input: PointerInput): bool =
   ## Apply a frontend-neutral pointer event expressed in rendered grid cells.
   ## A picker covers the windows, so a click there does nothing to them.
-  if not e.config.standard.mouse or input.button != pbPrimary or e.state.isPickerOverlay:
+  if not e.config.standard.mouse or input.button != pbPrimary:
+    return false
+  if e.state.isPickerOverlay:
+    e.cancelPickerKeysAtMouse()
     return false
 
   if input.action in {paDrag, paRelease}:

@@ -1078,7 +1078,10 @@ With `[Picker] fuzzy = false` each word of the query matches only unbroken and
 the list keeps the source's order. With `[Picker] sortOrder = "descending"` the
 best item is on the list's bottom row and the rest go up from it; the keys still
 move down and up the screen. The query is edited as the command line is, but for
-these keys.
+these keys, or in Normal mode, which Esc goes to. Command-line mappings
+(`cmap`) apply to the query, and none in its Normal mode, which is for going
+through the list: it has no motions but these, no operators but `dd` and `cc`,
+and no counts.
 <!-- AUTO-GEN:end PickerIntro -->
 
 <details open>
@@ -1096,11 +1099,43 @@ these keys.
 | <kbd>**Page Up**</kbd> | Select the item a page up |
 | <kbd>**Shift**</kbd> <kbd>**Down**</kbd> | Scroll the preview down half its height |
 | <kbd>**Shift**</kbd> <kbd>**Up**</kbd> | Scroll the preview up half its height |
-| <kbd>**Ctrl**</kbd> <kbd>**Up**</kbd> | Recall an older query that starts with the text before the cursor |
+| <kbd>**Ctrl**</kbd> <kbd>**Up**</kbd> | Recall an older query that starts with the text before the cursor, in Normal mode the whole query |
 | <kbd>**Ctrl**</kbd> <kbd>**Down**</kbd> | Recall a newer query that starts with the same text, or that text after the newest |
 | <kbd>**Ctrl**</kbd> <kbd>**q**</kbd> | Insert the next key as it is, or a character by its code |
-| <kbd>**Esc**</kbd> OR <kbd>**Ctrl**</kbd> <kbd>**c**</kbd> | Close the picker; an Esc a mapping or a register puts in opens the selected item |
+| <kbd>**Esc**</kbd> | Go to Normal mode |
+| <kbd>**Ctrl**</kbd> <kbd>**c**</kbd> | Close the picker |
 <!-- AUTO-GEN:end Picker -->
+
+</details>
+
+<details open>
+  <summary>Picker Normal mode keys</summary>
+
+<!-- AUTO-GEN:start PickerNormal -->
+| Keys | Description |
+|:---|:---|
+| <kbd>**j**</kbd> OR <kbd>**Ctrl**</kbd> <kbd>**j**</kbd> | Select the item below, the top one from the bottom |
+| <kbd>**k**</kbd> | Select the item above, the bottom one from the top |
+| <kbd>**g**</kbd> <kbd>**g**</kbd> | Select the item on the top row |
+| <kbd>**G**</kbd> | Select the item on the bottom row |
+| <kbd>**Ctrl**</kbd> <kbd>**d**</kbd> | Select the item half a page down |
+| <kbd>**Ctrl**</kbd> <kbd>**u**</kbd> | Select the item half a page up |
+| <kbd>**Ctrl**</kbd> <kbd>**f**</kbd> | Select the item a page down |
+| <kbd>**Ctrl**</kbd> <kbd>**b**</kbd> | Select the item a page up |
+| <kbd>**h**</kbd> OR <kbd>**Left**</kbd> OR <kbd>**Backspace**</kbd> | Move the cursor left |
+| <kbd>**l**</kbd> OR <kbd>**Right**</kbd> OR <kbd>**Space**</kbd> | Move the cursor right |
+| <kbd>**0**</kbd> OR <kbd>**Home**</kbd> | Move the cursor to the start |
+| <kbd>**$**</kbd> OR <kbd>**End**</kbd> | Move the cursor to the end |
+| <kbd>**i**</kbd> | Type before the cursor |
+| <kbd>**a**</kbd> | Type after the cursor |
+| <kbd>**I**</kbd> | Type before the first non-blank |
+| <kbd>**A**</kbd> | Type at the end |
+| <kbd>**x**</kbd> OR <kbd>**Delete**</kbd> | Delete the character under the cursor |
+| <kbd>**d**</kbd> <kbd>**d**</kbd> | Delete the whole query |
+| <kbd>**c**</kbd> <kbd>**c**</kbd> OR <kbd>**S**</kbd> | Delete the whole query, then type |
+| <kbd>**Esc**</kbd> | End a pending d, c or g, or else close the picker |
+| <kbd>**q**</kbd> OR <kbd>**Ctrl**</kbd> <kbd>**c**</kbd> | Close the picker |
+<!-- AUTO-GEN:end PickerNormal -->
 
 </details>
 

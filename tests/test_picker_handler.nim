@@ -25,7 +25,7 @@ import ../src/moepkg/celina_backend
 import
   ../src/moepkg/[
     editor, types, config, keybind_config, registers, editor_frame, color, handler,
-    frontend_input, key_bindings, theme,
+    frontend_input, key_bindings, theme, editor_display,
   ]
 import ../src/moepkg/command_handlers/[result_processor, handler_result]
 import ../src/moepkg/[persist, path_key]
@@ -88,9 +88,9 @@ suite "picker: opening and closing":
       check f in e.state.picker.keys
     check e.state.input.line.text == ""
 
-  test "A typed Esc closes it and leaves the window as it was":
+  test "A typed Esc twice closes it and leaves the window as it was":
     let e = newPickerEditor()
-    e.typeKeys(":picker buffers<Enter>bet<Esc>")
+    e.typeKeys(":picker buffers<Enter>bet<Esc><Esc>")
     check not e.state.isPickerOverlay
     check e.state.picker.isNil
     check e.shownFile == "alpha.txt"
@@ -129,7 +129,7 @@ suite "picker: opening and closing":
 
   test "Closed, it lets the window go":
     let e = newPickerEditor()
-    e.typeKeys(":picker buffers<Enter><Esc>")
+    e.typeKeys(":picker buffers<Enter><Esc><Esc>")
     check e.state.lastPicker.origin.isNil
 
   test "A mapping opens it with its arguments, out of the : history":
@@ -240,11 +240,11 @@ suite "picker: opening an item":
     check e.replay(":picker buffers<Enter>beta<Enter>").kind == hrHandled
     check e.shownFile == "beta.txt"
 
-  test "An Esc a register puts in opens the selected item":
+  test "An Esc a register puts in goes to Normal mode, as a typed one":
     let e = newPickerEditor()
-    check e.replay(":picker buffers<Enter>beta<Esc>").kind == hrHandled
+    discard e.replay(":picker buffers<Enter>alpha<Esc>j<Enter>")
     check not e.state.isPickerOverlay
-    check e.shownFile == "beta.txt"
+    check e.shownFile == "gamma_alpha.txt"
 
   test "Ctrl-V opens it in a vertical split, Ctrl-X in a split":
     let e = newPickerEditor()
@@ -273,7 +273,7 @@ suite "picker: opening an item":
 
   test "Closed from Insert's Ctrl-O, it goes back to Insert":
     let e = newPickerEditor()
-    e.typeKeys("i<C-o>:picker buffers<Enter><Esc>")
+    e.typeKeys("i<C-o>:picker buffers<Enter><Esc><Esc>")
     check not e.state.isPickerOverlay
     check e.shownFile == "alpha.txt"
     check e.activeWindow.mode == EditorMode.Insert
@@ -324,13 +324,13 @@ suite "picker: the query":
   test "A typed query goes into the history, opened or not":
     let e = newPickerEditor()
     e.typeKeys(":picker buffers<Enter>beta<Enter>")
-    e.typeKeys(":picker buffers<Enter>gam<Esc>")
+    e.typeKeys(":picker buffers<Enter>gam<Esc><Esc>")
     e.typeKeys(":picker buffers<Enter>alp<C-c>")
     check e.state.input.pickerHistory == @["alp", "gam", "beta"]
 
   test "An empty query does not go into the history":
     let e = newPickerEditor()
-    e.typeKeys(":picker buffers<Enter><Esc>")
+    e.typeKeys(":picker buffers<Enter><Esc><Esc>")
     e.typeKeys(":picker buffers<Enter>x<Backspace><Enter>")
     check e.state.input.pickerHistory.len == 0
 
@@ -378,7 +378,7 @@ suite "picker: the query":
 
   test "Ctrl-Up recalls a query from the history":
     let e = newPickerEditor()
-    e.typeKeys(":picker buffers<Enter>beta<Esc>")
+    e.typeKeys(":picker buffers<Enter>beta<Esc><Esc>")
     e.typeKeys(":picker buffers<Enter><C-Up>")
     check e.state.input.line.text == "beta"
 
@@ -388,7 +388,7 @@ suite "picker: resume":
 
   test "It goes back to the query and the selection as they were left":
     let e = newPickerEditor()
-    e.typeKeys(":picker buffers<Enter>alpha<C-n><Esc>")
+    e.typeKeys(":picker buffers<Enter>alpha<C-n><Esc><Esc>")
     e.typeKeys(":picker resume<Enter>")
     check e.state.isPickerOverlay
     check e.state.input.line.text == "alpha"
@@ -397,7 +397,7 @@ suite "picker: resume":
 
   test "It opens in the window it was resumed in":
     let e = newPickerEditor()
-    e.typeKeys(":picker buffers<Enter>beta<Esc>")
+    e.typeKeys(":picker buffers<Enter>beta<Esc><Esc>")
     e.typeKeys(":vnew<Enter>")
     let fresh = e.activeWindow
     e.typeKeys(":picker resume<Enter><Enter>")
@@ -406,7 +406,7 @@ suite "picker: resume":
 
   test "The buffers closed since it was left are gone from it":
     let e = newPickerEditor()
-    e.typeKeys(":picker buffers<Enter>beta<Esc>")
+    e.typeKeys(":picker buffers<Enter>beta<Esc><Esc>")
     check e.closeBuffer(e.bufferIdOf(files[1])).isOk
     e.typeKeys(":picker resume<Enter>")
     check e.state.picker.keys == @[files[2], files[0]]
@@ -419,7 +419,7 @@ suite "picker: resume":
     let e = newPickerEditor()
     # alpha is listed after beta, so its place in the list changes; moved
     # off it and back, the selection stays on it rather than the best.
-    e.typeKeys(":picker buffers<Enter>a<C-n><C-p><Esc>")
+    e.typeKeys(":picker buffers<Enter>a<C-n><C-p><Esc><Esc>")
     check e.state.lastPicker.selected.isSome
     check e.closeBuffer(e.bufferIdOf(files[1])).isOk
     e.typeKeys(":picker resume<Enter>")
@@ -432,7 +432,7 @@ suite "picker: resume":
   # command line would.
   test "Run on the one open, it keeps what was typed and its window":
     let e = newPickerEditor()
-    e.typeKeys(":picker buffers<Enter>alp<Esc>")
+    e.typeKeys(":picker buffers<Enter>alp<Esc><Esc>")
     e.typeKeys(":picker resume<Enter>ha")
     check e.resumeNow()
     check e.state.isPickerOverlay
@@ -443,7 +443,7 @@ suite "picker: resume":
 
   test "Run on another, it takes that one back, closed first":
     let e = newPickerEditor()
-    e.typeKeys(":picker<Enter><Esc>")
+    e.typeKeys(":picker<Enter><Esc><Esc>")
     e.typeKeys(":picker buffers<Enter>beta")
     let open = e.state.picker
     check e.resumeNow()
@@ -520,7 +520,7 @@ suite "picker: oldfiles":
   test "The files removed since are gone from a resumed one":
     let e = newPickerEditor()
     withOldfiles([files[2], files[1]]):
-      e.typeKeys(":picker oldfiles<Enter><Esc>")
+      e.typeKeys(":picker oldfiles<Enter><Esc><Esc>")
       removeFile(files[2])
       e.typeKeys(":picker resume<Enter>")
       check e.state.picker.keys == @[files[1]]
@@ -736,7 +736,7 @@ suite "picker: the screen":
     let e = newPickerEditor()
     check e.executeCommandOverlay(":log") == roContinue
     require e.activeWindow.mode == EditorMode.LogViewer
-    e.typeKeys(":picker buffers<Enter><Esc>")
+    e.typeKeys(":picker buffers<Enter><Esc><Esc>")
     check e.activeWindow.mode == EditorMode.LogViewer
 
   test "A buffer gone since the list was made leaves the viewer as it was":
@@ -829,3 +829,261 @@ suite "picker: [Picker] sortOrder":
     let rows = e.listRows
     check rows[0].endsWith("/alpha.txt")
     check rows[1].endsWith("/gamma_alpha.txt")
+
+suite "picker: Normal mode":
+  teardown:
+    removeDir(dir)
+
+  test "A typed Esc goes to it, the cursor on the last character":
+    let e = newPickerEditor()
+    e.typeKeys(":picker buffers<Enter>beta")
+    check e.state.showsInsertCursor
+    e.typeKeys("<Esc>")
+    check e.state.isPickerOverlay
+    check e.state.picker.normal
+    check e.state.input.line.cursor == 3
+    check not e.state.showsInsertCursor
+
+  test "Esc, q and Ctrl-C close the picker":
+    let e = newPickerEditor()
+    for key in ["<Esc>", "q", "<C-c>"]:
+      e.typeKeys(":picker buffers<Enter>bet<Esc>" & key)
+      check not e.state.isPickerOverlay
+      check e.state.lastPicker.query == "bet"
+      check e.shownFile == "alpha.txt"
+
+  test "Ctrl-C in Insert closes it at once":
+    let e = newPickerEditor()
+    e.typeKeys(":picker buffers<Enter>bet<C-c>")
+    check not e.state.isPickerOverlay
+
+  test "Enter opens the selected item":
+    let e = newPickerEditor()
+    e.typeKeys(":picker buffers<Enter>beta<Esc><Enter>")
+    check not e.state.isPickerOverlay
+    check e.shownFile == "beta.txt"
+
+  test "j and k move through the list, round from the ends":
+    let e = newPickerEditor()
+    e.typeKeys(":picker buffers<Enter>alpha<Esc>j<Enter>")
+    check e.shownFile == "gamma_alpha.txt"
+    e.typeKeys(":picker buffers<Enter>alpha<Esc>k<Enter>")
+    check e.shownFile == "gamma_alpha.txt"
+    e.typeKeys(":picker buffers<Enter>alpha<Esc>jk<Enter>")
+    check e.shownFile == "alpha.txt"
+
+  test "The picker's own keys still move through the list":
+    let e = newPickerEditor()
+    e.typeKeys(":picker buffers<Enter>alpha<Esc><Down><Enter>")
+    check e.shownFile == "gamma_alpha.txt"
+
+  test "gg and G select the top and the bottom rows":
+    let e = newPickerEditor()
+    e.typeKeys(":picker buffers<Enter>alpha<Esc>G<Enter>")
+    check e.shownFile == "gamma_alpha.txt"
+    e.typeKeys(":picker buffers<Enter>alpha<Esc>Ggg<Enter>")
+    check e.shownFile == "alpha.txt"
+
+  test "Descending, gg and G go by the screen":
+    let e = newPickerEditor()
+    e.config.picker.sortOrder = psoDescending
+    e.typeKeys(":picker buffers<Enter>alpha<Esc>gg<Enter>")
+    check e.shownFile == "gamma_alpha.txt"
+    e.typeKeys(":picker buffers<Enter>alpha<Esc>ggG<Enter>")
+    check e.shownFile == "alpha.txt"
+
+  test "Ctrl-D and Ctrl-U move half a page, stopping at the ends":
+    let e = newPickerEditor()
+    e.typeKeys(":picker buffers<Enter>alpha<Esc><C-d><C-d><Enter>")
+    check e.shownFile == "gamma_alpha.txt"
+    e.typeKeys(":picker buffers<Enter>alpha<Esc><C-d><C-u><C-u><Enter>")
+    check e.shownFile == "alpha.txt"
+
+  test "An edit to the query changes the list":
+    let e = newPickerEditor()
+    e.typeKeys(":picker buffers<Enter>gammx<Esc>xaa<Enter>")
+    check e.shownFile == "gamma_alpha.txt"
+
+  test "i goes back to Insert, where Esc goes to Normal again":
+    let e = newPickerEditor()
+    e.typeKeys(":picker buffers<Enter>bt<Esc>ie")
+    check not e.state.picker.normal
+    check e.state.showsInsertCursor
+    check e.state.input.line.text == "bet"
+    e.typeKeys("<Esc>")
+    check e.state.picker.normal
+    check e.state.isPickerOverlay
+
+  test "dd empties the query and cc types it anew":
+    let e = newPickerEditor()
+    e.typeKeys(":picker buffers<Enter>zzz<Esc>dd")
+    check e.state.input.line.text == ""
+    check e.state.picker.normal
+    e.typeKeys("ccbeta<Enter>")
+    check e.shownFile == "beta.txt"
+
+  test "Esc ends a pending d, leaving the picker open":
+    let e = newPickerEditor()
+    e.typeKeys(":picker buffers<Enter>beta<Esc>d<Esc>")
+    check e.state.isPickerOverlay
+    check e.state.picker.pendingKeys == ""
+    check e.state.input.line.text == "beta"
+    e.typeKeys("<Esc>")
+    check not e.state.isPickerOverlay
+
+  test "A move through the list ends a pending d":
+    let e = newPickerEditor()
+    e.typeKeys(":picker buffers<Enter>alpha<Esc>d<Down>")
+    check e.state.picker.pendingKeys == ""
+    e.typeKeys("h")
+    check e.state.input.line.text == "alpha"
+
+  test "A key it does not know beeps":
+    let e = newPickerEditor()
+    let beeps = e.state.beepCount
+    e.typeKeys(":picker buffers<Enter>beta<Esc>z")
+    check e.state.beepCount > beeps
+    check e.state.isPickerOverlay
+
+  test "Resumed, it is in Insert":
+    let e = newPickerEditor()
+    e.typeKeys(":picker buffers<Enter>beta<Esc>q")
+    e.typeKeys(":picker resume<Enter>")
+    check e.state.isPickerOverlay
+    check not e.state.picker.normal
+    check e.state.input.line.text == "beta"
+
+  test "No mappings apply in it":
+    let e = newPickerEditor()
+    check e.keyBindingRegistry.addRuntimeMapping(EditorMode.Normal, "j", "g j", true).len ==
+      0
+    check e.keyBindingRegistry.addRuntimeMapping(
+      EditorMode.Normal, "Esc", ": n o h Enter", true
+    ).len == 0
+    check e.keyBindingRegistry.addRuntimeMapping(EditorMode.Command, "j k", "Esc", true).len ==
+      0
+    e.typeKeys(":picker buffers<Enter>alpha<Esc>jk")
+    check e.state.isPickerOverlay
+    check e.state.picker.normal
+    e.typeKeys("d<Esc>")
+    check e.state.input.line.text == "alpha"
+    e.typeKeys("j<Esc>")
+    check not e.state.isPickerOverlay
+    check e.shownFile == "alpha.txt"
+
+  test "Ctrl-J moves down, Enter opens":
+    let e = newPickerEditor()
+    e.typeKeys(":picker buffers<Enter>alpha<Esc><C-j>")
+    check e.state.isPickerOverlay
+    e.typeKeys("<Enter>")
+    check e.shownFile == "gamma_alpha.txt"
+
+  test "A list key after a pending d beeps and does not move":
+    let e = newPickerEditor()
+    let beeps = e.state.beepCount
+    e.typeKeys(":picker buffers<Enter>alpha<Esc>d<Down>")
+    check e.state.beepCount > beeps
+    check e.state.picker.pendingKeys == ""
+    e.typeKeys("<Enter>")
+    check e.shownFile == "alpha.txt"
+
+  test "Enter after a pending g beeps and does not open":
+    let e = newPickerEditor()
+    let beeps = e.state.beepCount
+    e.typeKeys(":picker buffers<Enter>beta<Esc>g<Enter>")
+    check e.state.beepCount > beeps
+    check e.state.isPickerOverlay
+    check e.state.picker.pendingKeys == ""
+    e.typeKeys("<Enter>")
+    check e.shownFile == "beta.txt"
+
+  test "Ctrl-Up recalls a query, the cursor on a character":
+    let e = newPickerEditor()
+    e.typeKeys(":picker buffers<Enter>beta<Esc><Esc>")
+    e.typeKeys(":picker buffers<Enter><Esc><C-Up>")
+    check e.state.picker.normal
+    check e.state.input.line.text == "beta"
+    check e.state.input.line.cursor == 3
+
+  test "Ctrl-Up recalls by the whole query, and Ctrl-Down puts it back":
+    let e = newPickerEditor()
+    e.typeKeys(":picker buffers<Enter>abc<Esc><Esc>")
+    e.typeKeys(":picker buffers<Enter>alpha<Esc><Esc>")
+    e.typeKeys(":picker buffers<Enter>ab<Esc><C-Up>")
+    check e.state.input.line.text == "abc"
+    check e.state.input.line.cursor == 2
+    e.typeKeys("<C-Down>")
+    check e.state.input.line.text == "ab"
+    check e.state.input.line.cursor == 1
+
+  test "With no preview, Shift-Up recalls a query":
+    let e = newPickerEditor()
+    e.config.picker.preview = false
+    e.typeKeys(":picker buffers<Enter>beta<Esc><Esc>")
+    e.typeKeys(":picker buffers<Enter>x<Esc><S-Up>")
+    check e.state.input.line.text == "beta"
+
+  test "A history key after a pending d beeps and recalls nothing":
+    let e = newPickerEditor()
+    e.typeKeys(":picker buffers<Enter>beta<Esc><Esc>")
+    let beeps = e.state.beepCount
+    e.typeKeys(":picker buffers<Enter><Esc>d<C-Up>")
+    check e.state.beepCount > beeps
+    check e.state.picker.pendingKeys == ""
+    check e.state.input.line.text == ""
+
+  test "A paste in Normal mode leaves the cursor on a character":
+    let e = newPickerEditor()
+    e.typeKeys(":picker buffers<Enter><Esc>")
+    check e.handlePaste("beta")
+    check e.state.input.line.text == "beta"
+    check e.state.input.line.cursor == 3
+
+  test "A paste in Normal mode goes after the character under the cursor":
+    let e = newPickerEditor()
+    e.typeKeys(":picker buffers<Enter>foo<Esc>")
+    check e.handlePaste("bar")
+    check e.state.picker.normal
+    check e.state.input.line.text == "foobar"
+    check e.state.input.line.cursor == 5
+
+  test "A click or a scroll ends a pending d or g":
+    let e = newPickerEditor()
+    e.config.standard.mouse = true
+    e.typeKeys(":picker buffers<Enter>foo<Esc>d")
+    var frame = newBuffer(80, 24)
+    e.render(frame)
+    check not e.handlePointerInput(initPointerInput(5, 10))
+    check e.state.picker.pendingKeys == ""
+    e.typeKeys("d")
+    check e.state.input.line.text == "foo"
+    e.typeKeys("<Esc>g")
+    discard e.handleScrollInput(initScrollInput(5, 10, 3))
+    check e.state.picker.pendingKeys == ""
+    check e.state.isPickerOverlay
+
+  test "A paste after a pending d beeps and pastes nothing":
+    let e = newPickerEditor()
+    e.typeKeys(":picker buffers<Enter>foo<Esc>d")
+    let beeps = e.state.beepCount
+    check e.handlePaste("bar")
+    check e.state.beepCount > beeps
+    check e.state.picker.pendingKeys == ""
+    check e.state.input.line.text == "foo"
+
+  test "A recording replays the d a paste ended as ended":
+    let e = newPickerEditor()
+    e.typeKeys("qa:picker buffers<Enter>foo<Esc>d")
+    check e.handlePaste("bar")
+    e.typeKeys("d<C-c>q")
+    check e.state.lastPicker.query == "foo"
+    e.typeKeys("@a")
+    check e.state.lastPicker.query == "foo"
+
+  test "The status line and the pending keys show Normal mode":
+    let e = newPickerEditor()
+    e.typeKeys(":picker buffers<Enter>beta")
+    check e.statusModeLabel == "PICKER"
+    e.typeKeys("<Esc>d")
+    check e.statusModeLabel == "PICKER NORMAL"
+    check e.pendingKeys == "d"
