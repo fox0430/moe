@@ -17,10 +17,72 @@
 #                                                                              #
 #[############################################################################]#
 
-import std/unittest
+import std/[unittest, os]
 
 import ../src/moepkg/highlight
-import ../src/moepkg/syntax/[tokenizer, syntax_hyprland]
+import ../src/moepkg/syntax/[tokenizer, dispatch, syntax_hyprland]
+
+proc tokens(code: string): seq[(TokenClass, int)] =
+  var g: GeneralTokenizer
+  g.initGeneralTokenizer(code)
+  while true:
+    g.hyprlandNextToken()
+    if g.kind == gtEof:
+      break
+    result.add (g.kind, g.length)
+
+proc tokensFrom(code: string, start: int): seq[(TokenClass, int)] =
+  ## Tokens from `start`, as a re-highlight that resumes at a line start sees.
+  var g: GeneralTokenizer
+  g.initGeneralTokenizer(code)
+  g.pos = start
+  while true:
+    g.hyprlandNextToken()
+    if g.kind == gtEof:
+      break
+    result.add (g.kind, g.length)
+
+suite "syntax_hyprland - indented lines start over":
+  const
+    Listener =
+      "listener {\n    timeout = 300\n    on-timeout = hyprctl dispatch dpms off\n}"
+    General = "general {\n    lock_cmd = hyprlock\n    ignore_dbus_inhibit = false\n}"
+    Animations = "animations {\n    enabled = true\n    bezier = b, 0, 1\n}"
+
+  test "a command after a value":
+    check tokens(Listener)[^3] == (gtIdentifier, 3)
+
+  test "a value after a command":
+    check tokens(General)[^3] == (gtBoolean, 5)
+
+  test "a keyword after a value":
+    check (gtKeyword, 6) in tokens(Animations)
+
+  test "in a Markdown fenced block":
+    # Markdown lexes the newline and the indent there, not this lexer.
+    let code = "```hyprlang\n" & General & "\n" & Animations & "\n```\n"
+    var
+      g: GeneralTokenizer
+      found: seq[(TokenClass, string)]
+    g.initGeneralTokenizer(code)
+    while true:
+      g.getNextToken(langMarkdown)
+      if g.kind == gtEof:
+        break
+      found.add (g.kind, code[g.start ..< g.start + g.length])
+    check (gtBoolean, "false") in found
+    check (gtKeyword, "bezier") in found
+    check (gtIdentifier, "hyprlock") in found
+
+  test "resuming at a line start gives the same tokens":
+    for code in [Listener, General, Animations]:
+      # A full pass lexes the newline and the indent as one token, so compare
+      # what follows the indent.
+      let
+        all = tokens(code)
+        rest = tokensFrom(code, code.find('\n') + 1)
+      check rest[0] == (gtWhitespace, 4)
+      check all[^(rest.len - 1) .. ^1] == rest[1 .. ^1]
 
 suite "syntax_hyprland - comments":
   test "hash comment":
@@ -28,6 +90,38 @@ suite "syntax_hyprland - comments":
     g.initGeneralTokenizer("# this is a comment")
     g.hyprlandNextToken()
     check g.kind == gtComment
+
+suite "syntax_hyprland - escaped hash":
+  test "## is not a comment":
+    check tokens("color = ##ff2222 $USER") ==
+      @[
+        (gtIdentifier, 5),
+        (gtWhitespace, 1),
+        (gtOperator, 1),
+        (gtWhitespace, 1),
+        (gtEscapeSequence, 2),
+        (gtIdentifier, 6),
+        (gtWhitespace, 1),
+        (gtSpecialVar, 5),
+      ]
+
+  test "a comment after ## still is one":
+    check tokens("a = ## # c")[^1] == (gtComment, 3)
+
+  test "a line of only hashes is a comment":
+    check tokens("####") == @[(gtComment, 4)]
+
+  test "a banner line is a comment":
+    check tokens("### MONITORS ###") == @[(gtComment, 16)]
+
+  test "## after leading blanks is a comment":
+    check tokens("  ## note") == @[(gtWhitespace, 2), (gtComment, 7)]
+
+  test "## after { is an escape, as hyprlang reads it":
+    check tokens("a { ## b")[4] == (gtEscapeSequence, 2)
+
+  test "## at the start of a later line is a comment":
+    check tokens("a = b\n## note")[^1] == (gtComment, 7)
 
 suite "syntax_hyprland - keywords":
   test "bind keyword":
@@ -65,42 +159,126 @@ suite "syntax_hyprland - keywords":
     check g.kind == gtKeyword
     check g.length == 12
 
+suite "syntax_hyprland - hyprpaper keywords":
+  test "preload and wallpaper":
+    check tokens("preload")[0] == (gtKeyword, 7)
+    check tokens("wallpaper")[0] == (gtKeyword, 9)
+
+suite "syntax_hyprland - keywords only as the key":
+  test "after leading blanks":
+    check tokens("  bind = a")[1] == (gtKeyword, 4)
+
+  test "not in a path":
+    check tokens("path = ~/Pictures/wallpaper.png")[7] == (gtIdentifier, 9)
+
+  test "not in a command":
+    check tokens("exec-once = swww img ~/wallpaper.jpg")[9] == (gtIdentifier, 9)
+
+  test "a dispatcher in a bind":
+    check tokens("bind = SUPER, R, submap, resize")[10] == (gtKeyword, 6)
+
+  test "a rule name in a value":
+    check tokens("windowrule = workspace 2")[4] == (gtKeyword, 9)
+
+  test "not in a field after the dispatcher":
+    check tokens("bind = SUPER, X, exec, a, workspace")[^1] == (gtIdentifier, 9)
+
+  test "not in a bindd description":
+    let t = tokens("bindd = SUPER, 1, workspace one, workspace, 1")
+    check t[10] == (gtIdentifier, 9)
+    check t[15] == (gtKeyword, 9)
+
+  test "any bind flags and exec variant as the key":
+    for key in ["bindle", "bindn", "bindlr", "exec-shutdown", "execr", "execr-once"]:
+      check tokens(key & " = a")[0] == (gtKeyword, key.len)
+
+  test "the binds category is a table":
+    check tokens("binds {")[0] == (gtTable, 5)
+
+  test "not after another word":
+    check tokens("a bind")[2] == (gtIdentifier, 4)
+
 suite "syntax_hyprland - booleans":
   test "true":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("true")
-    g.hyprlandNextToken()
-    check g.kind == gtBoolean
+    check tokens("x = true")[^1] == (gtBoolean, 4)
 
   test "false":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("false")
-    g.hyprlandNextToken()
-    check g.kind == gtBoolean
+    check tokens("x = false")[^1] == (gtBoolean, 5)
 
   test "yes":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("yes")
-    g.hyprlandNextToken()
-    check g.kind == gtBoolean
+    check tokens("x = yes")[^1] == (gtBoolean, 3)
 
   test "no":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("no")
-    g.hyprlandNextToken()
-    check g.kind == gtBoolean
+    check tokens("x = no")[^1] == (gtBoolean, 2)
 
   test "on":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("on")
-    g.hyprlandNextToken()
-    check g.kind == gtBoolean
+    check tokens("x = on")[^1] == (gtBoolean, 2)
 
   test "off":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("off")
-    g.hyprlandNextToken()
-    check g.kind == gtBoolean
+    check tokens("x = off")[^1] == (gtBoolean, 3)
+
+  test "right after = with no blank":
+    check tokens("x=on")[^1] == (gtBoolean, 2)
+
+  test "a word later in a value is not a boolean":
+    check tokens("on-timeout = hyprctl dispatch dpms off")[^1] == (gtIdentifier, 3)
+
+  test "after the rule name in a windowrule":
+    check tokens("windowrule = float on, match:class kitty")[6] == (gtBoolean, 2)
+
+  test "after a colon with no blank":
+    check tokens("windowrule = match:xwayland true")[^1] == (gtBoolean, 4)
+
+  test "not in a label":
+    check tokens("text = Hello, yes I am here")[7] == (gtIdentifier, 3)
+
+  test "not in a bind":
+    check tokens("bind = SUPER, X, exec, true")[^1] == (gtIdentifier, 4)
+
+  test "a binds: option is not a bind":
+    check tokens("binds:allow_workspace_cycles = true")[^1] == (gtBoolean, 4)
+
+  test "not in a path":
+    check tokens("path = ~/Pictures/no/bg.png")[7] == (gtIdentifier, 2)
+    check tokens("preload = ~/on.png")[5] == (gtIdentifier, 2)
+
+  test "not in a plugin or permission path":
+    check tokens("plugin = ~/plugins/on/bars.so")[7] == (gtIdentifier, 2)
+    check tokens("permission = /usr/bin/yes, screencopy, allow")[7] == (gtIdentifier, 3)
+
+  test "not in envd or a keyboard layout":
+    check tokens("envd = MY_FLAG,off")[^1] == (gtIdentifier, 3)
+    check tokens("kb_layout = us,no")[^1] == (gtIdentifier, 2)
+    check tokens("input:kb_layout = no")[^1] == (gtIdentifier, 2)
+
+  test "not in a label key ending in message":
+    check tokens("fingerprint:present_message = Scanning, hold on")[^1] ==
+      (gtIdentifier, 2)
+
+  test "not in a label key ending in text":
+    check tokens("placeholder_text = Say yes")[^1] == (gtIdentifier, 3)
+
+  test "not in a variable's value":
+    check tokens("$dpmsoff = hyprctl dispatch dpms off")[^1] == (gtIdentifier, 3)
+
+  test "the next line starts over":
+    check tokens("exec = a\nx = on")[^1] == (gtBoolean, 2)
+
+  test "not in a hypridle command":
+    check tokens("lock_cmd = hyprlock --on")[^1] == (gtIdentifier, 2)
+
+  test "after a colon in a rule argument":
+    var booleans = 0
+    for t in tokens("workspace = 3, persistent:true, default: true"):
+      if t[0] == gtBoolean:
+        inc booleans
+    check booleans == 2
+
+  test "after a comma":
+    check tokens("windowrule = float, on")[^1] == (gtBoolean, 2)
+
+  test "a word at the start of a line is not a boolean":
+    check tokens("on")[0] == (gtIdentifier, 2)
 
 suite "syntax_hyprland - variables":
   test "variable reference":
@@ -172,15 +350,6 @@ suite "syntax_hyprland - strings with escape sequences":
     check g.length == 6
 
 suite "syntax_hyprland - string cut off after an escape":
-  proc tokens(code: string): seq[(TokenClass, int)] =
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer(code)
-    while true:
-      g.hyprlandNextToken()
-      if g.kind == gtEof:
-        break
-      result.add (g.kind, g.length)
-
   test "at the end of the input":
     check tokens("\"a\\n") == @[(gtStringLit, 2), (gtEscapeSequence, 2)]
 
@@ -270,3 +439,31 @@ suite "syntax_hyprland - detectLanguage":
 
   test "path with hyprland.conf":
     check detectLanguage("/home/user/.config/hypr/hyprland.conf") == langHyprland
+
+  test "hyprlang names the language":
+    check getSourceLanguage("hyprlang") == langHyprland
+
+  test "configs of the other Hyprlang tools":
+    for name in [
+      "hyprlock.conf", "hypridle.conf", "hyprpaper.conf", "hyprsunset.conf",
+      "hyprlauncher.conf", "hyprtoolkit.conf", "hyprqt6engine.conf", "xdph.conf",
+    ]:
+      check detectLanguage(name) == langHyprland
+      check detectLanguage("/home/user/.config/hypr/" & name) == langHyprland
+
+  test "application-style.conf only under hypr/":
+    check detectLanguage("/home/user/.config/hypr/application-style.conf") ==
+      langHyprland
+    check detectLanguage("/home/user/application-style.conf") != langHyprland
+
+  test "application-style.conf by a relative path":
+    let dir = getTempDir() / "moe_hyprlang_test" / "hypr"
+    createDir(dir)
+    defer:
+      removeDir(dir.parentDir)
+    let prev = getCurrentDir()
+    setCurrentDir(dir)
+    defer:
+      setCurrentDir(prev)
+    check detectLanguage("application-style.conf") == langHyprland
+    check detectLanguage("./application-style.conf") == langHyprland

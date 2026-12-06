@@ -56,7 +56,7 @@ This project's goals are easily customizable, high productivity, user friendly, 
   - Vimscript
   - XML
   - YAML
-  - Others: Astro, Dockerfile, Hyprland, Log files
+  - Others: Astro, Dockerfile, Hyprland (Hyprlang), Log files
 
 - Auto-completion
 

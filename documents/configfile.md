@@ -127,7 +127,7 @@ ignoring case and `_`. `${filetype}` expands to `Name`.
 | go | Go | golang |
 | haskell | Haskell | hs |
 | html | HTML |  |
-| hyprland | Hyprland |  |
+| hyprland | Hyprland | hyprlang |
 | java | Java |  |
 | javascript | JavaScript | js |
 | json | Json |  |

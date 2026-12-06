@@ -1967,8 +1967,20 @@ proc detectLanguage*(filename: string): SourceLanguage =
     return SourceLanguage.langGitignore
   of "nimble.lock":
     return SourceLanguage.langJson
-  of "hyprland.conf":
+  of "hyprland.conf", "hyprlock.conf", "hypridle.conf", "hyprpaper.conf",
+      "hyprsunset.conf", "hyprlauncher.conf", "hyprtoolkit.conf", "hyprqt6engine.conf",
+      "xdph.conf":
     return SourceLanguage.langHyprland
+  of "application-style.conf":
+    # hyprland-qt-support's config. The name is generic, so only under hypr/.
+    let dir =
+      try:
+        filename.absolutePath.normalizedPath.parentDir
+      except OSError:
+        # The current directory is gone.
+        filename.normalizedPath.parentDir
+    if dir.lastPathPart == "hypr":
+      return SourceLanguage.langHyprland
   of ".bashrc", ".bash_profile", "bash_profile", ".bash_login", ".bash_logout",
       ".bash_aliases", ".profile":
     return SourceLanguage.langBash
