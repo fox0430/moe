@@ -39,7 +39,8 @@ This project's goals are easily customizable, high productivity, user friendly, 
   - JavaScript/JSX
   - JSON/JSONC
   - LaTeX
-  - Lisp
+  - Lisp:
+    - Common Lisp
   - Lua
   - Markdown/R Markdown
   - Nim
