@@ -288,6 +288,16 @@ proc markdownCorpus(): seq[seq[string]] =
       "10. ```sh", "    make", "    ```", "  - ```python", "\t\"\"\"doc", "\t```",
       "-   ```", "        ```", "    ```", "# after",
     ],
+    @[
+      # Nested lists and indented code: whether a paragraph is open decides it.
+      "- a", "  - b", "    continuation", "", "      code in b", "", "Text", "",
+      "    - code", "    + code", "1) c", "    1.\td", "  * * *", "-     code",
+    ],
+    @[
+      "- a", "  - b", "", "    ```sh", "    make", "    ```", "", "  text in a", "",
+      "      code in a", " Text", "", "    code", "- - c", "-", "  foo", ">q",
+      "        - lazy",
+    ],
   ]
 
 proc pythonCorpus(): seq[seq[string]] =

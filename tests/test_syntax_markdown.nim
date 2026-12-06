@@ -17,7 +17,7 @@
 #                                                                              #
 #[############################################################################]#
 
-import std/[sequtils, unittest]
+import std/[sequtils, strutils, unittest]
 
 import ../src/moepkg/syntax/[tokenizer, dispatch, syntax_markdown]
 
@@ -421,6 +421,125 @@ suite "syntax_markdown - list markers":
     check tokens[0] == (gtIdentifier, "a")
     check tokens[1] == (gtNone, "+")
 
+  test "nested list markers":
+    for marker in ["- ", "* ", "+ ", "1. ", "1) "]:
+      let tokens = collectTokens("- a\n  " & marker & "b\n    " & marker & "c").filterIt(
+          it[0] != gtWhitespace
+        )
+      check tokens[2] == (gtListMarker, marker)
+      check tokens[3] == (gtIdentifier, "b")
+      check tokens[4] == (gtListMarker, marker)
+      check tokens[5] == (gtIdentifier, "c")
+
+  test "a marker after text is not a list marker":
+    let tokens = collectTokens("a - b")
+    check tokens[2] == (gtNone, "-")
+
+  test "a tab after the marker":
+    check collectTokens("-\tb")[0] == (gtListMarker, "-\t")
+    check collectTokens("- a\n    1.\tb")[4] == (gtListMarker, "1.\t")
+
+  test "ordered markers have at most 9 digits":
+    check collectTokens("123456789. b")[0] == (gtListMarker, "123456789. ")
+    check gtListMarker notin collectKinds("1234567890. b")
+
+  test "a thematic break of spaced markers is not a list marker":
+    for line in ["* * *", "  * * *", "- - -", "  - - -", "***"]:
+      check collectTokens(line)[^1] == (gtBuiltin, line.strip)
+
+  test "a list's continuation lines are not indented code":
+    check gtLongStringLit notin collectKinds("- a\n    b")
+    check gtLongStringLit notin collectKinds("- a\n  - b\n    continuation of b")
+
+  test "a fence on a list's continuation line opens a block":
+    for input in [
+      "- a\n    ```sh\n    make\n    ```", "- a\n  - b\n    ```sh\n    make\n    ```"
+    ]:
+      let kinds = collectKinds(input)
+      check gtInlineCode notin kinds
+      check kinds.filterIt(it == gtCodeFence).len == 2
+
+  test "markers in indented code outside a list stay code":
+    check collectKinds("Text\n\n    - removed\n    + added\n     context")
+      .filterIt(it == gtLongStringLit).len == 3
+    check gtListMarker notin collectKinds("    /*\n     * note\n     */")
+
+  test "indented code after a line that is not paragraph text":
+    check collectTokens("- a\n\nText\n\n    - x")[^1] == (gtLongStringLit, "- x")
+    check collectTokens("- a\n# h\n    - x")[^1] == (gtLongStringLit, "- x")
+    check collectTokens("```\nx\n```\n    y")[^1] == (gtLongStringLit, "y")
+    check gtLongStringLit notin collectKinds("> q\n    - x")
+
+  test "indented code after an HTML comment, a setext underline or display math":
+    for input in [
+      "<!-- note -->\n    code", "Title\n===\n    code", "$$\nx\n$$\n    code",
+      "Title\n--\n    code", "Title\n-\n    code", "Text\n___\n    code",
+      "Text\n_ _ _\n    code",
+    ]:
+      check collectTokens(input)[^1] == (gtLongStringLit, "code")
+
+  test "a block too deep under paragraph text is text":
+    for input in [
+      "Text\n    ```sh\nmore\n# H", "- a\n          ```\nb\n\n# H",
+      "> q\n    ```\nb\n\n# H", "Text\n    - ```\nfoo\n# H",
+      "- a\n        - ```\nfoo\n# H", " Text\n    ```\nfoo\n# H",
+      "- a\n  - b\n> quote\n    ```\nfoo\n# H", "Foo\n1986. year\n    ```\nx\n# H",
+    ]:
+      let kinds = collectKinds(input)
+      check gtCodeFence notin kinds
+      check gtHeading in kinds
+    for input in [
+      "See this:\n     * note\n     */", "Total:\n        42. done",
+      "Text\n      - - -", "   Text\n      * * *", "Foo\n1986. year",
+    ]:
+      let kinds = collectKinds(input)
+      check gtListMarker notin kinds
+      check gtBuiltin notin kinds
+
+  test "an ordered list starting at 1 interrupts a paragraph":
+    check collectTokens("Foo\n1. a")[1 .. ^1].filterIt(it[0] != gtWhitespace)[0] ==
+      (gtListMarker, "1. ")
+    check collectTokens("1. a\n2. b").filterIt(it[0] == gtListMarker).len == 2
+
+  test "a thematic break of underscores":
+    check collectTokens("_ _ _")[0] == (gtBuiltin, "_ _ _")
+
+  test "deeper nesting under list items":
+    check collectKinds("- a\n  - b\n    - c\n      - d")
+      .filterIt(it == gtListMarker).len == 4
+    check collectKinds("1.  a\n    - b\n      ```\n      x\n      ```")
+      .filterIt(it == gtCodeFence).len == 2
+
+  test "every line of indented code after a list item is code":
+    check collectKinds("1. a\n\n       c1\n       c2")
+      .filterIt(it == gtLongStringLit).len == 2
+
+  test "a deep fence after a blank line does not run to the end":
+    check gtHeading in collectKinds("- a\n\n    ```\n    foo\n\n# H")
+
+  test "wide spaces mid-line are not indented code":
+    check gtLongStringLit notin collectKinds("a     b")
+    check gtLongStringLit notin collectKinds("- a     b")
+
+  test "the state at a line break does not depend on the next line":
+    for lines in [
+      @["- a", "  - b", "", "x"], @["- a", "", "    more"], @["- a", "    b", "Text"]
+    ]:
+      for n in 0 ..< lines.high:
+        var whole, head: GeneralTokenizer
+        let text = lines.join("\n")
+        whole.initGeneralTokenizer(text)
+        head.initGeneralTokenizer(lines[0 .. n].join("\n") & "\n")
+        let lineEnd = lines[0 .. n].join("\n").len + 1
+        while whole.pos < lineEnd:
+          whole.getNextToken(langMarkdown)
+        while true:
+          head.getNextToken(langMarkdown)
+          if head.kind == gtEof:
+            break
+        check whole.pos == lineEnd
+        check whole.lang.markdown == head.lang.markdown
+
 suite "syntax_markdown - symbols":
   test "lowercase symbol":
     var g: GeneralTokenizer
@@ -612,8 +731,12 @@ suite "syntax_markdown - code block edge cases":
 suite "syntax_markdown - fence lines":
   proc lineTokens(input: string): seq[(TokenClass, string)] =
     ## `collectTokens` without the whitespace between lines.
+    var afterBreak = false
     for (kind, text) in collectTokens(input):
-      if kind != gtWhitespace or '\n' notin text:
+      if kind == gtWhitespace and ('\n' in text or afterBreak):
+        afterBreak = '\n' in text
+      else:
+        afterBreak = false
         result.add((kind, text))
 
   test "an indented closing fence closes an unclosed Go raw string":
@@ -1550,8 +1673,11 @@ suite "Markdown - indented code blocks":
         foundCode = true
     check not foundCode
 
+  test "an indented line right after text continues the paragraph":
+    check gtLongStringLit notin collectKinds("Hello\n    not code")
+
   test "indented code block after normal text":
-    let tokens = collectTokens("Hello\n    code here\nWorld")
+    let tokens = collectTokens("Hello\n\n    code here\nWorld")
     var foundCode = false
     for t in tokens:
       if t[0] == gtLongStringLit and t[1] == "code here":

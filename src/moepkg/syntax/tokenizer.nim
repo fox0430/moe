@@ -225,6 +225,12 @@ type
       ## Column a closing fence's indent counts from while `inCodeBlock`: the
       ## list item's content column when the fence follows its marker, else
       ## the opening fence's own column.
+    inParagraph*: bool
+      ## The line before the current one is paragraph text, which indented
+      ## code cannot interrupt.
+    paragraphCol*: int
+      ## While `inParagraph`, the content column of its list item, else 0.
+      ## Blocks on its lines may be 3 columns deeper at most.
 
   LatexState* = object
     inMathMode*: bool
@@ -373,6 +379,9 @@ type
       ## Per-line transient: set while consuming a markdown line's leading
       ## indent, cleared at content start. Kept off `lang` so it is not
       ## persisted at line boundaries (would emit an empty token on resume).
+    mdMarkerEnd*: int
+      ## Transient: the index of the blank after the last list marker, 0 for
+      ## none.
     mdBlockBase*, mdBlockEnd*: int
       ## Transient: the span of the fenced block being lexed by its own
       ## language, from a line start to the start of its closing fence line
@@ -582,6 +591,7 @@ proc initGeneralTokenizer*(g: var GeneralTokenizer, buf: string) =
   g.pos = 0
   g.lang = defaultLangState()
   g.mdInIndentedCode = false
+  g.mdMarkerEnd = 0
   g.mdBlockBase = 0
   g.mdBlockEnd = 0
   g.mdBlockText = nil
