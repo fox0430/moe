@@ -384,6 +384,18 @@ type
     genericDepth*: int
       ## Transient: open `<` of the type arguments being lexed. They never span
       ## lines, so this is 0 at line boundaries.
+    hyprPart*: HyprlangPart
+      ## Transient: the part of the Hyprlang line being lexed. Reset to `hpKey`
+      ## at each line start.
+    hyprCommasToDispatcher*: int
+      ## Transient: in a bind's value, the commas left before its dispatcher
+      ## field. 0 in that field, negative after it.
+
+  HyprlangPart* = enum
+    hpKey ## Before the first `=` of the line.
+    hpValue
+    hpFreeText ## The value of a key that holds a command, label or path.
+    hpBindValue ## A bind's value: free text, but its fields name dispatchers.
 
   SourceLanguage* = enum
     langNone
@@ -520,6 +532,7 @@ const sourceLanguageAliases* = [
   ("cs", langCsharp),
   ("golang", langGo),
   ("hs", langHaskell),
+  ("hyprlang", langHyprland),
   ("luau", langLua),
   ("tex", langLatex),
   ("viml", langVim),
@@ -573,6 +586,8 @@ proc initGeneralTokenizer*(g: var GeneralTokenizer, buf: string) =
   g.mdBlockEnd = 0
   g.mdBlockText = nil
   g.genericDepth = 0
+  g.hyprPart = hpKey
+  g.hyprCommasToDispatcher = 0
 
 proc scanToTerminator*(buf: cstring, pos: var int, t0, t1, t2: char): bool =
   ## Advance `pos` until the 3-byte terminator `t0 t1 t2` (consumed) or the
