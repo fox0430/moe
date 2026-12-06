@@ -631,6 +631,41 @@ suite "clipboard: error handling (fd/zombie leak regression)":
         if not process.isNil:
           process.close()
 
+    test "readAllWithTimeout strips C1 controls from the tool's message":
+      var process: Process = nil
+      try:
+        process = startProcess(
+          "sh",
+          args = @["-c", "printf 'bad\\302\\2332J display\\n' >&2; exit 1"],
+          options = {poUsePath},
+        )
+        let r = readAllWithTimeout(process, 1000)
+        check r.isErr
+        check r.error.contains("bad 2J display")
+        check not r.error.contains("\xC2\x9B")
+      except CatchableError:
+        check false
+      finally:
+        if not process.isNil:
+          process.close()
+
+    test "readAllWithTimeout shows undecodable bytes in the tool's message as U+FFFD":
+      var process: Process = nil
+      try:
+        process = startProcess(
+          "sh",
+          args = @["-c", "printf 'caf\\351 failed\\n' >&2; exit 1"],
+          options = {poUsePath},
+        )
+        let r = readAllWithTimeout(process, 1000)
+        check r.isErr
+        check r.error.contains("caf\uFFFD failed")
+      except CatchableError:
+        check false
+      finally:
+        if not process.isNil:
+          process.close()
+
     test "readAllWithTimeout reports a silent non-zero exit as a failure":
       var process: Process = nil
       try:
@@ -1392,6 +1427,7 @@ suite "clipboard: empty selection, stderr on writes, and group kill":
         check r.isErr
         # Repairing a partial rune is idempotent only if none is left.
         check sanitizeInvalidUtf8(r.error) == r.error
+        check not r.error.contains("\uFFFD")
         check r.error.len < 400
         check r.error.contains("...")
       finally:

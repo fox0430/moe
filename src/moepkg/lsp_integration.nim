@@ -40,11 +40,14 @@ const MaxEditPathListChars* = 800
   ## Max chars for the joined path list to avoid unbounded error messages.
 
 proc sanitizeEditPath*(s: string): string =
-  ## Replace C0 controls and DEL with '?' to prevent log injection.
+  ## Replace C0/C1 controls and DEL with '?' to prevent log injection.
+  ## Undecodable bytes are written as `<e3>`.
   result = newStringOfCap(s.len)
-  for r in s.runes:
-    if r.int < 0x20 or r.int == 0x7F:
+  for (r, _) in s.chars:
+    if r.isC0Control or r.isC1Control:
       result.add('?')
+    elif r.isInvalidByteRune:
+      result.add(invalidByteText(r))
     else:
       result.add($r)
 
