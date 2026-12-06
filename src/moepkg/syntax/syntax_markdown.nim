@@ -53,10 +53,12 @@ proc fenceBaseCol(lexer: GeneralTokenizer, pos: int): int =
     p = lineStart
     col = 0
   lexer.skipBlanks(p, col)
+  if col > lexer.lang.markdown.paragraphCol + 3:
+    return -1
   if p == pos:
-    # It may be on a list item's continuation line, whose content column is
-    # not tracked; the fence's own column stands in for it.
-    return if col <= 3: col else: -1
+    # On a list item's continuation line, the fence's own column stands in for
+    # the item's content column.
+    return col
   while p < pos:
     # A list marker, then 1 to 4 columns of blanks; more makes the fence
     # indented code in the item.
@@ -219,6 +221,8 @@ proc closeCodeBlock(lexer: var GeneralTokenizer) =
   md.fenceChar = '\0'
   md.fenceLen = 0
   md.fenceBaseCol = 0
+  md.inParagraph = false
+  md.paragraphCol = 0
   lexer.lang = defaultLangState()
   lexer.lang.markdown = md
   lexer.state = gtNone
@@ -235,6 +239,109 @@ proc endLine(lexer: GeneralTokenizer, position: int): int =
   result = position
   while lexer.buf[result] notin eolChars:
     inc result
+
+proc isListMarkerStart(lexer: GeneralTokenizer): bool =
+  ## After only the line's indent, at most 3 columns past the paragraph's.
+  var i = lexer.start
+  while i > 0 and lexer.buf[i - 1] in {' ', '\t'}:
+    dec i
+  if i > 0 and lexer.buf[i - 1] != '\n':
+    return false
+  var col = 0
+  lexer.skipBlanks(i, col)
+  col <= lexer.lang.markdown.paragraphCol + 3
+
+proc itemContentCol(lexer: GeneralTokenizer): int =
+  ## The content column of the list item whose marker the token is.
+  var p = lexer.start
+  while p > 0 and lexer.buf[p - 1] != '\n':
+    dec p
+  lexer.skipBlanks(p, result)
+  inc result, lexer.mdMarkerEnd - p
+  p = lexer.mdMarkerEnd
+  let markerEnd = result
+  lexer.skipBlanks(p, result)
+  if lexer.buf[p] in eolChars or result - markerEnd > 4:
+    result = markerEnd + 1
+
+proc isSetextUnderline(lexer: GeneralTokenizer, pos: int): bool =
+  var p = pos
+  while lexer.buf[p] == lexer.buf[pos]:
+    inc p
+  while lexer.buf[p] in {' ', '\t'}:
+    inc p
+  lexer.buf[p] in eolChars
+
+proc listMarkerLen(lexer: GeneralTokenizer, pos: int): int =
+  ## The length of the list marker at `pos` with the blank after it, 0 when
+  ## there is none.
+  var p = pos
+  case lexer.buf[p]
+  of '-', '*', '+':
+    inc p
+  of '0' .. '9':
+    while lexer.buf[p] in {'0' .. '9'}:
+      inc p
+    if p - pos > 9 or lexer.buf[p] notin {'.', ')'}:
+      return 0
+    inc p
+  else:
+    return 0
+  if lexer.buf[p] in {' ', '\t'}:
+    result = p + 1 - pos
+
+proc itemMarkerLen(lexer: GeneralTokenizer): int =
+  ## `listMarkerLen` at the token when a list item can start there.
+  if not lexer.isListMarkerStart:
+    return 0
+  result = lexer.listMarkerLen(lexer.start)
+  let md = lexer.lang.markdown
+  if result > 0 and lexer.buf[lexer.start] in {'0' .. '9'} and md.inParagraph and
+      md.paragraphCol == 0:
+    # Only a list starting at 1 interrupts a paragraph.
+    var p = lexer.start
+    while lexer.buf[p] == '0':
+      inc p
+    if lexer.buf[p] != '1' or lexer.buf[p + 1] in {'0' .. '9'}:
+      result = 0
+
+proc isThematicBreak(lexer: GeneralTokenizer, pos: int): bool =
+  let c = lexer.buf[pos]
+  var
+    p = pos
+    count = 0
+  while lexer.buf[p] notin eolChars:
+    if lexer.buf[p] == c:
+      inc count
+    elif lexer.buf[p] notin {' ', '\t'}:
+      return false
+    inc p
+  count >= 3
+
+proc openListItem(lexer: var GeneralTokenizer, position: var int, markerLen: int) =
+  lexer.kind = gtListMarker
+  lexer.mdMarkerEnd = position + markerLen - 1
+  inc position, markerLen
+
+proc markerBlankCols(lexer: GeneralTokenizer): int =
+  ## The columns of blanks from the last list marker to the token's end.
+  var
+    p = lexer.mdMarkerEnd
+    lineStart = p
+  while lineStart > 0 and lexer.buf[lineStart - 1] != '\n':
+    dec lineStart
+  var
+    q = lineStart
+    markerEndCol = 0
+  while q < p:
+    if lexer.buf[q] == '\t':
+      markerEndCol = (markerEndCol div 4 + 1) * 4
+    else:
+      inc markerEndCol
+    inc q
+  var col = markerEndCol
+  lexer.skipBlanks(p, col)
+  col - markerEndCol
 
 proc mathNextToken(lexer: var GeneralTokenizer, position: var int, doubleClose: bool) =
   ## Parse a single token inside math mode.
@@ -390,6 +497,8 @@ proc markdownNextToken*(lexer: var GeneralTokenizer) =
       while lexer.buf[position] notin eolChars:
         inc position
       lexer.mdInIndentedCode = false
+      lexer.lang.markdown.inParagraph = false
+      lexer.lang.markdown.paragraphCol = 0
 
     lexer.length = position - lexer.pos
     if lexer.kind != gtEof and lexer.length <= 0:
@@ -475,6 +584,7 @@ proc markdownNextToken*(lexer: var GeneralTokenizer) =
     return
 
   # Normal markdown parsing
+  var blockStart = false
   case lexer.buf[position]
   of '\0':
     lexer.kind = gtEof
@@ -483,6 +593,7 @@ proc markdownNextToken*(lexer: var GeneralTokenizer) =
     if fence.len > 0:
       # Emit just the fence; the language name is lexed on the next call.
       lexer.openCodeBlock(position, fence)
+      blockStart = true
     elif lexer.buf[position + 1] == '`' and lexer.buf[position + 2] == '`':
       # Not a fence (mid-line, or ```abc```): inline code with a triple
       # backtick delimiter (```...```).
@@ -521,41 +632,39 @@ proc markdownNextToken*(lexer: var GeneralTokenizer) =
       # Emit only the leading `#` run so inline markers on the heading line
       # (`~~`, `**`, `` ` ``, ...) are still tokenized.
       lexer.kind = gtHeading
+      blockStart = true
       while lexer.buf[position] == '#':
         inc position
     else:
       lexer.kind = gtPunctuation
       inc position
   of '-':
-    if lexer.isLineStart:
-      if lexer.buf[position + 1] == '-' and lexer.buf[position + 2] == '-':
-        inc position, 3
-        if lexer.buf[position] != '-' and lexer.lang.markdown.firstLine:
-          # Frontmatter start (--- on the very first line of the document).
-          # YAML frontmatter is only valid at the document start; a `---` line
-          # anywhere else is a thematic break (handled by the `else` below),
-          # not frontmatter — otherwise every horizontal rule would flip the
-          # rest of the file into preprocessor styling. Only the opening
-          # delimiter line is emitted here; the `mdInFrontmatter` branch near
-          # the top of this proc handles the body and the closing delimiter so
-          # that the multi-line state survives incremental re-parsing.
-          lexer.kind = gtFrontmatter
-          lexer.lang.markdown.inFrontmatter = true
-          position = lexer.endLine(position)
-        else:
-          # Thematic break / horizontal rule (`---`, `----`, ...).
-          lexer.kind = gtBuiltin
-          while lexer.buf[position] == '-':
-            inc position
-      elif lexer.buf[position + 1] == ' ':
-        # `- ` list marker
-        lexer.kind = gtListMarker
-        inc position, 2
-      else:
-        lexer.kind = gtBuiltin
+    let markerLen = lexer.itemMarkerLen
+    if lexer.isLineStart and lexer.lang.markdown.firstLine and
+        lexer.buf[position + 1] == '-' and lexer.buf[position + 2] == '-' and
+        lexer.buf[position + 3] != '-':
+      # Frontmatter start (--- on the very first line of the document).
+      # YAML frontmatter is only valid at the document start; a `---` line
+      # anywhere else is a thematic break, not frontmatter — otherwise every
+      # horizontal rule would flip the rest of the file into preprocessor
+      # styling. Only the opening delimiter line is emitted here; the
+      # `mdInFrontmatter` branch near the top of this proc handles the body and
+      # the closing delimiter so that the multi-line state survives incremental
+      # re-parsing.
+      lexer.kind = gtFrontmatter
+      lexer.lang.markdown.inFrontmatter = true
+      blockStart = true
+      position = lexer.endLine(position)
+    elif lexer.isListMarkerStart and lexer.isThematicBreak(position):
+      lexer.kind = gtBuiltin
+      blockStart = true
+      position = lexer.endLine(position)
+    elif markerLen > 0:
+      lexer.openListItem(position, markerLen)
+    elif lexer.isLineStart:
+      lexer.kind = gtBuiltin
+      while lexer.buf[position] == '-':
         inc position
-        if lexer.buf[position] == '-':
-          inc position
     else:
       lexer.kind = gtNone
       inc position
@@ -567,6 +676,7 @@ proc markdownNextToken*(lexer: var GeneralTokenizer) =
         if lexer.buf[position] == '-':
           inc position
           lexer.kind = gtLongComment
+          blockStart = true
           if lexer.buf[position] == '>':
             # `<!-->` and `<!--->` are whole comments.
             inc position
@@ -606,10 +716,13 @@ proc markdownNextToken*(lexer: var GeneralTokenizer) =
         lexer.kind = gtPunctuation
         inc position
   of '*':
-    if lexer.isLineStart and lexer.buf[position + 1] == ' ':
-      # `* ` list marker
-      lexer.kind = gtListMarker
-      inc position, 2
+    let markerLen = lexer.itemMarkerLen
+    if lexer.isListMarkerStart and lexer.isThematicBreak(position):
+      lexer.kind = gtBuiltin
+      blockStart = true
+      position = lexer.endLine(position)
+    elif markerLen > 0:
+      lexer.openListItem(position, markerLen)
     elif lexer.buf[position + 1] == '*' and
         lexer.buf[position + 2] notin {' ', '\t', '\0', '\n', '\r'}:
       # **bold** - opening ** must be followed by non-whitespace
@@ -644,7 +757,11 @@ proc markdownNextToken*(lexer: var GeneralTokenizer) =
       lexer.kind = gtNone
       inc position
   of '_':
-    if lexer.buf[position + 1] == '_' and
+    if lexer.isListMarkerStart and lexer.isThematicBreak(position):
+      lexer.kind = gtBuiltin
+      blockStart = true
+      position = lexer.endLine(position)
+    elif lexer.buf[position + 1] == '_' and
         lexer.buf[position + 2] notin {' ', '\t', '\0', '\n', '\r'}:
       # __bold__ - opening __ must be followed by non-whitespace
       lexer.kind = gtKeyword
@@ -683,6 +800,7 @@ proc markdownNextToken*(lexer: var GeneralTokenizer) =
     let fence = lexer.openingFence(position)
     if fence.len > 0:
       lexer.openCodeBlock(position, fence)
+      blockStart = true
     elif lexer.buf[position + 1] == '~':
       # ~~strikethrough~~
       lexer.kind = gtComment
@@ -771,25 +889,16 @@ proc markdownNextToken*(lexer: var GeneralTokenizer) =
       lexer.kind = gtPunctuation
       inc position
   of '+':
-    if lexer.isLineStart and lexer.buf[position + 1] == ' ':
-      # `+ ` list marker
-      lexer.kind = gtListMarker
-      inc position, 2
+    let markerLen = lexer.itemMarkerLen
+    if markerLen > 0:
+      lexer.openListItem(position, markerLen)
     else:
       lexer.kind = gtNone
       inc position
   of '0' .. '9':
-    if lexer.isLineStart:
-      var numEnd = position
-      while lexer.buf[numEnd] in {'0' .. '9'}:
-        inc numEnd
-      if lexer.buf[numEnd] == '.' and lexer.buf[numEnd + 1] == ' ':
-        # Ordered list marker: `1. `
-        lexer.kind = gtListMarker
-        position = numEnd + 2
-      else:
-        lexer.kind = gtNone
-        inc position
+    let markerLen = lexer.itemMarkerLen
+    if markerLen > 0:
+      lexer.openListItem(position, markerLen)
     else:
       lexer.kind = gtNone
       inc position
@@ -799,22 +908,29 @@ proc markdownNextToken*(lexer: var GeneralTokenizer) =
       inc position
   of ' ', '\t' .. '\r':
     lexer.kind = gtWhitespace
+    # Ends at a line break: a line is judged by its own tokens, so the state
+    # saved at the break depends only on the lines above.
+    let lineStart = lexer.isLineStart
     while lexer.buf[position] in wsChars:
       inc position
-    # Detect indented code block: 4+ spaces or tab at line start
-    if not lexer.lang.markdown.inCodeBlock and lexer.buf[position] notin eolChars:
-      # Count leading spaces/tabs after the last newline in the consumed whitespace
-      var i = position - 1
-      var spaceCount = 0
-      while i >= lexer.start and lexer.buf[i] in {' ', '\t'}:
-        if lexer.buf[i] == '\t':
-          spaceCount = 4 # Tab counts as 4 spaces
-          dec i
-          break
-        inc spaceCount
-        dec i
-      # Check that the indent follows a newline (or is at buffer start)
-      if spaceCount >= 4 and (i < lexer.start or lexer.buf[i] == '\n'):
+      if lexer.buf[position - 1] == '\n':
+        if lineStart:
+          lexer.lang.markdown.inParagraph = false
+          lexer.lang.markdown.paragraphCol = 0
+        break
+    # Detect indented code block: 4+ columns of indent at line start, or 5+
+    # blanks after a list marker. It cannot interrupt a paragraph.
+    if lexer.buf[position - 1] != '\n' and not lexer.lang.markdown.inCodeBlock and
+        lexer.buf[position] notin eolChars:
+      if lineStart:
+        var
+          p = lexer.start
+          col = 0
+        lexer.skipBlanks(p, col)
+        if col >= 4 and not lexer.lang.markdown.inParagraph:
+          lexer.mdInIndentedCode = true
+      elif lexer.mdMarkerEnd > 0 and lexer.start == lexer.mdMarkerEnd + 1 and
+          lexer.markerBlankCols > 4:
         lexer.mdInIndentedCode = true
   of '$':
     if lexer.buf[position + 1] == '$':
@@ -822,6 +938,7 @@ proc markdownNextToken*(lexer: var GeneralTokenizer) =
       lexer.kind = gtLongStringLit
       inc position, 2
       lexer.lang.markdown.inDisplayMath = true
+      blockStart = true
     elif lexer.buf[position + 1] in {' ', '\t', '\n', '\r', '\0'}:
       # A `$` followed by whitespace/EOL is not a math delimiter (pandoc rule).
       lexer.kind = gtPunctuation
@@ -856,6 +973,23 @@ proc markdownNextToken*(lexer: var GeneralTokenizer) =
   # in this normal-parsing path (every continuation branch above returns early and
   # only runs once a multi-line state is already set), so clearing it here is enough.
   lexer.lang.markdown.firstLine = false
+
+  if lexer.kind notin {gtWhitespace, gtEof} and lexer.isListMarkerStart:
+    var md = lexer.lang.markdown
+    if blockStart or
+        md.inParagraph and lexer.buf[lexer.start] in {'=', '-'} and
+        lexer.isSetextUnderline(lexer.start):
+      md.inParagraph = false
+      md.paragraphCol = 0
+    elif lexer.kind == gtListMarker:
+      md.inParagraph = true
+      md.paragraphCol = lexer.itemContentCol
+    elif lexer.kind == gtComment and lexer.buf[lexer.start] == '>':
+      md.inParagraph = true
+      md.paragraphCol = 0
+    else:
+      md.inParagraph = true
+    lexer.lang.markdown = md
 
   lexer.length = position - lexer.pos
 
