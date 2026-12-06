@@ -900,6 +900,14 @@ suite "sanitizePastedText":
   test "NUL is dropped":
     check sanitizePastedText("a\x00b") == "ab"
 
+  test "C1 controls are dropped":
+    check sanitizePastedText("foo\xC2\x9B201~rm\r") == "foo201~rm\r"
+    check sanitizePastedText("a\xC2\x85b") == "ab"
+
+  test "undecodable bytes are kept":
+    check sanitizePastedText("a\xE9b") == "a\xE9b"
+    check sanitizePastedText("a\xC2\x1Bb") == "a\xC2b"
+
 suite "colorFgBg":
   proc withBackground(rgb: Rgb): ThemeColors =
     result = themeColors

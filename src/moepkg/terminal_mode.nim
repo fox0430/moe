@@ -28,7 +28,7 @@ import celina_backend as celina
 
 import terminal/[pty, ansi_parser]
 import buffer/core
-import color, highlight, logger, theme
+import color, highlight, logger, theme, unicode_utils
 
 import types/terminal_mode_types
 export terminal_mode_types
@@ -236,25 +236,26 @@ proc sendInput*(state: TerminalState, data: string) =
     state.feedInput(data)
 
 proc sanitizePastedText*(text: string): string =
-  ## Drop control bytes and normalize newlines to CR. The CRs are kept: a
+  ## Drop C0/C1 controls and normalize newlines to CR. The CRs are kept: a
   ## child without bracketed paste runs those lines.
   result = newStringOfCap(text.len)
   var i = 0
   while i < text.len:
-    let c = text[i]
-    case c
-    of '\r':
+    let (r, size) = text.charAtByte(i)
+    case r.int
+    of '\r'.ord:
       result.add('\r')
       if i + 1 < text.len and text[i + 1] == '\n':
         inc i
-    of '\n':
+    of '\n'.ord:
       result.add('\r')
-    of '\t':
+    of '\t'.ord:
       result.add('\t')
     else:
-      if c >= ' ' and c != '\x7f':
-        result.add(c)
-    inc i
+      if not (r.isC0Control or r.isC1Control):
+        for j in i ..< i + size:
+          result.add(text[j])
+    i += size
 
 proc pasteInput*(
     state: TerminalState, text: string

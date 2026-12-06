@@ -29,7 +29,7 @@ import std/posix
 
 import pkg/results
 
-import config, encoding, logger, posix_wait
+import config, encoding, logger, posix_wait, unicode_utils
 
 type
   ClipboardOperation* {.pure.} = enum
@@ -258,17 +258,24 @@ proc firstLine(s: string): string =
 proc sanitizeDiagnosticLine(s: string): string =
   ## Sanitize tool message for display: strip controls, bound length, fix UTF-8.
   var stripped = newStringOfCap(s.len)
-  for c in s:
-    let o = c.ord
-    if o < 0x20 or o == 0x7F:
+  var i = 0
+  for (r, size) in s.chars:
+    if r.isC0Control or r.isC1Control:
       if stripped.len > 0 and stripped[^1] != ' ':
         stripped.add(' ')
+    elif r.isInvalidByteRune:
+      stripped.add("\uFFFD")
     else:
-      stripped.add(c)
+      stripped.add(s[i ..< i + size])
+    i += size
   stripped = stripped.strip()
   if stripped.len > MaxDiagnosticBytes:
-    stripped = stripped[0 ..< MaxDiagnosticBytes] & "..."
-  return sanitizeInvalidUtf8(stripped)
+    stripped.setLen(MaxDiagnosticBytes)
+    let tail = utf8TruncatedTailStart(stripped)
+    if tail >= 0:
+      stripped.setLen(tail)
+    stripped.add("...")
+  return stripped
 
 proc looksLikeEmptySelection(s: string): bool =
   let lowered = s.toLowerAscii

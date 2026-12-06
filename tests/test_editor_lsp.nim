@@ -1710,6 +1710,12 @@ suite "lsp_integration - applyWorkspaceEdit sanitization":
     check not formatted.contains("\x7F")
     check formatted.contains("?")
 
+  test "sanitizeEditPath replaces C1 controls and shows undecodable bytes":
+    check sanitizeEditPath("/tmp/a\xC2\x9B2J.nim") == "/tmp/a?2J.nim"
+    check sanitizeEditPath("/tmp/a\x9Bb.nim") == "/tmp/a<9b>b.nim"
+    check sanitizeEditPath("/tmp/a\xC2\x1Bb.nim") == "/tmp/a<c2>?b.nim"
+    check sanitizeEditPath("/tmp/café.nim") == "/tmp/café.nim"
+
 suite "editor_lsp - applyWorkspaceEditFromServer failure logging":
   test "failure sanitizes and logs to LSP message log":
     let tmpDir = getTempDir() / "moe_test_server_edit_fail_log"
