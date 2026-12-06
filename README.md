@@ -78,6 +78,8 @@ This project's goals are easily customizable, high productivity, user friendly, 
 
 - Incremental search
 
+- Fuzzy search (WIP)
+
 - Auto save
 
 - Suggestions in Command mode
@@ -151,8 +153,6 @@ This project's goals are easily customizable, high productivity, user friendly, 
 - Spell checker
 
 - Edit files over ssh
-
-- Fuzzy search
 
 - Plugin system
 
