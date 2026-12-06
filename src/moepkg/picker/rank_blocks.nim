@@ -17,9 +17,11 @@
 #                                                                              #
 #[############################################################################]#
 
-## A picker's ranks in their order, kept in blocks of a few hundred: one goes
-## in at its place by moving the rest of its block only, so matching an item
-## and placing it is a step of its own and a slice stops by the clock alone.
+## A picker's ranks in their order, kept in blocks of a few hundred so one goes
+## in at its place by moving only the rest of its block: each item is placed
+## as it matches, with no batch to merge when a slice runs out of time.
+
+import std/typetraits
 
 import matcher
 
@@ -80,6 +82,15 @@ proc placeIn[C](b: seq[FuzzyRank], rank: FuzzyRank, cmp: C): int =
       hi = mid
   lo
 
+proc insertAt(b: var seq[FuzzyRank], rank: FuzzyRank, at: int) =
+  ## `insert`, moving the tail at once: system's moves it a rank at a time.
+  static:
+    doAssert supportsCopyMem(FuzzyRank)
+  b.setLen b.len + 1
+  if at < b.high:
+    moveMem(addr b[at + 1], addr b[at], (b.high - at) * sizeof(FuzzyRank))
+  b[at] = rank
+
 proc add*[C](r: var RankBlocks, rank: FuzzyRank, cmp: C) =
   ## Put `rank` at its place in the order `cmp` gives.
   inc r.count
@@ -88,7 +99,7 @@ proc add*[C](r: var RankBlocks, rank: FuzzyRank, cmp: C) =
     r.blocks.add @[rank]
     return
   let at = r.blockFor(rank, cmp)
-  r.blocks[at].insert(rank, r.blocks[at].placeIn(rank, cmp))
+  r.blocks[at].insertAt(rank, r.blocks[at].placeIn(rank, cmp))
   if r.blocks[at].len >= BlockHalf * 2:
     let tail = r.blocks[at][BlockHalf .. ^1]
     r.blocks[at].setLen BlockHalf

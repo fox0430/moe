@@ -23,10 +23,6 @@
 ## - Background process management
 ## - Search mode event handling helpers
 
-# This module's own C is too big to optimize in time when CI passes
-# --opt:size; the modules under test stay optimized.
-{.localPassC: "-O0".}
-
 import std/[unittest, options, tables, os, times, posix, sequtils]
 from std/tempfiles import createTempDir
 from std/strutils import

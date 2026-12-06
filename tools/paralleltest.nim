@@ -168,7 +168,7 @@ proc main() =
   proc withTimeout(sec: int, command: string): string =
     "timeout --foreground --kill-after=5 " & $sec & " " & command
 
-  # CI passes "--opt:size": some bugs show only in optimized C.
+  # Some bugs show only in optimized C.
   let nimC =
     if getEnv("MOE_TEST_NIM_FLAGS").len > 0:
       "nim c " & getEnv("MOE_TEST_NIM_FLAGS") & " "

@@ -364,8 +364,7 @@ proc tickNotifications(e: Editor) =
   e.state.notificationPopup.tick()
 
 const PickerBudget = initDuration(milliseconds = 4)
-  ## A frame's time for the picker: half of it at most to take what the source
-  ## listed, the rest to match.
+  ## A frame's time for the picker (`advancePickerItems`).
 
 proc tickPicker(e: Editor) =
   if e.state.isPickerOverlay:

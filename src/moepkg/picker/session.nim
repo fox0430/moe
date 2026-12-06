@@ -19,15 +19,11 @@
 
 ## A picker's list: the items the query matches, best first, and the selection
 ## over it. `advancePicker` brings the list up to the query, a slice per frame
-## with a time budget, and to the end before a key that reads the list, so a
-## query typed ahead of the frame is matched in full. A key the user gave on
-## the query the frame showed acts on the list as drawn, matched in part or
-## not (`picker_handler.syncPicker`).
+## with a time budget, and to the end when a key needs it
+## (`picker_handler.syncPicker`).
 ##
 ## An item's index is its identity: the selection and the preview hold it, and
-## it does not move while the items come. The order is the ranks': a source
-## that lists in no set order (`keyOrder`) breaks ties by the key, so the list
-## does not depend on the order the items came in.
+## it does not move while the items come.
 
 import std/[algorithm, math, monotimes, options, strutils, times]
 
@@ -55,6 +51,9 @@ proc cmpRanks(s: PickerSession, a, b: FuzzyRank): int =
   ## matchfuzzy()'s order, the key breaking a tie before the index in
   ## `keyOrder`.
   if s.keyOrder and a.score == b.score and a.exact == b.exact:
+    # The order of the keys, ties already broken by the index.
+    if a.index < s.keyRanks.len and b.index < s.keyRanks.len:
+      return cmp(s.keyRanks[a.index], s.keyRanks[b.index])
     result = cmp(s.items[a.index].key, s.items[b.index].key)
     if result != 0:
       return
@@ -66,8 +65,7 @@ proc rankOrder(s: PickerSession): proc(a, b: FuzzyRank): int =
 
 proc rankOf(s: PickerSession, item: int): Option[FuzzyRank] =
   ## How the query ranks `item`, none when it does not match. The same each
-  ## time: an item's key and the session's `keyOrder` do not change once it is
-  ## ranked, so `selectedRow` finds the selection by its rank.
+  ## time, so `selectedRow` finds the selection by its rank.
   template m(): untyped =
     s.matches
 
@@ -102,6 +100,29 @@ proc restartMatches(s: PickerSession, query: string, fuzzy: bool) =
   m.pending = pending
   m.pendingAt = 0
   m.upTo = upTo
+  if pattern.isEmpty and s.keyOrder and s.keyRanks.len > 0 and pending.len == 0:
+    # The items whose places are known are in order already.
+    var ranks = newSeq[FuzzyRank](s.keyRanks.len)
+    for item, place in s.keyRanks:
+      ranks[place] = FuzzyRank(index: item)
+    m.ranks = initRankBlocks(ranks)
+    m.upTo = s.keyRanks.len
+
+proc learnKeyRanks(s: PickerSession) =
+  ## Keep the places in the key order an empty query found for more items
+  ## than known.
+  template m(): untyped =
+    s.matches
+
+  if not s.keyOrder or not m.pattern.isEmpty or not s.matchedAll or
+      s.keyRanks.len >= s.items.len:
+    return
+  assert m.ranks.len == s.items.len, "an empty query ranks every item once"
+  s.keyRanks.setLen s.items.len
+  var place = 0'i32
+  for rank in m.ranks:
+    s.keyRanks[rank.index] = place
+    inc place
 
 proc matchItems(s: PickerSession, deadline: Option[MonoTime]) =
   ## Match the items left, each going in at its place in the list as it
@@ -175,6 +196,7 @@ proc advancePicker*(
     else:
       none(MonoTime)
   s.matchItems(deadline)
+  s.learnKeyRanks()
   # A query that moved the selection off the scrolled item drops its scroll,
   # as `moveSelection` does.
   let scrolled = s.preview.scrollItem
@@ -253,7 +275,8 @@ proc reorderItems(s: PickerSession, newIndex: seq[int], kept: int) =
     if newIndex[i] >= 0:
       items[newIndex[i]] = move s.items[i]
   s.items = move items
-  # Ties go by the index, which moved; the keys are read from the items.
+  s.keyRanks.setLen 0
+  # Sort again: ties go by the index, which moved.
   ranks.sort(s.rankOrder)
   m.ranks = initRankBlocks(ranks)
 

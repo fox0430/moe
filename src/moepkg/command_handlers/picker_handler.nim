@@ -64,15 +64,12 @@ proc pickerAction(key: KeyCombo, previews: bool): Option[PickerAction] =
   none(PickerAction)
 
 proc syncPicker(e: Editor): bool =
-  ## Bring the list up to the query before a key reads it. A key the user
-  ## gave, typed or from a mapping of a typed key, acts on the list as last
-  ## drawn, so nothing that came since moves or reorders it under the key; on
-  ## a query typed ahead of the frame, which no list was drawn for, it acts on
-  ## what was listed by then. A key of a running register waits for all the
-  ## items first, as each command of a Vim macro ends before the next key, so
-  ## what it reads does not depend on how fast they came. With no way to stop
-  ## that wait (a frontend that reads no Ctrl-C meanwhile) it acts as a given
-  ## key. False when Ctrl-C stopped the wait.
+  ## Bring the list up to the query before a key reads it. A key the user gave
+  ## (typed, or mapped from one) acts on the list as last drawn, or on a query
+  ## typed ahead of the frame, on what was listed by then. A register's key
+  ## waits for all the items first, as each command of a Vim macro ends before
+  ## the next, so a replay does not depend on how fast they came; unless
+  ## Ctrl-C cannot stop the wait. False when Ctrl-C stopped it.
   if e.state.pendingInput.macroState.executingDepth == 0 or
       e.blockingWait.interrupted.isNil:
     if e.state.picker.answers(e.state.input.line.text, e.config.picker.fuzzy):

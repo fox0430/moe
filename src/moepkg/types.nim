@@ -558,8 +558,11 @@ type
     root*: string ## The directory the files are listed under
     note*: string ## How the listing went, when not plainly: a warning, a stop
     keyOrder*: bool
-      ## Items that match alike go by their keys, not the order they came in:
-      ## a source that lists them in no set order
+      ## Items that match alike go by their keys, for a source that lists them
+      ## in no set order
+    keyRanks*: seq[int32]
+      ## In `keyOrder`, the first items' places in the order of the keys, from
+      ## an empty query matched in full; cheaper to compare than the keys
 
   CallHierarchyRequestKind* = enum
     chrkNone
@@ -1970,8 +1973,7 @@ proc incrementalSearchLine*(state: EditorState): string =
   if state.input.search.incsearch: state.searchLine else: ""
 
 proc stopListing(s: PickerSession) =
-  ## Stop listing items for a picker that closed. What was listed is left for
-  ## a resume to take.
+  ## Stop the listing of a picker that closed.
   if not s.files.isNil:
     s.files.stop()
 

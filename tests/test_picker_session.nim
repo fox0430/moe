@@ -346,6 +346,54 @@ suite "picker: items in the order of their keys":
     s.selected = some(keys.find("f500"))
     check s.rows[s.selectedRow] == "f500"
 
+suite "picker: the places of the keys an empty query found":
+  proc keyOrdered(keys: varargs[string]): PickerSession =
+    result = sessionOf(keys)
+    result.keyOrder = true
+
+  test "An empty query again lists the items by their keys":
+    let s = keyOrdered("c", "a", "d", "b")
+    s.advancePicker("", fuzzy = true)
+    s.advancePicker("x", fuzzy = true)
+    s.advancePicker("", fuzzy = true)
+    check s.matchedAll
+    check s.rows == @["a", "b", "c", "d"]
+
+  test "Ties of a query go by the key":
+    let s = keyOrdered("b/main", "c", "a/main", "d/main")
+    s.advancePicker("", fuzzy = true)
+    s.advancePicker("main", fuzzy = true)
+    check s.rows == @["a/main", "b/main", "d/main"]
+
+  test "Items that came after go in among them by their keys":
+    let s = keyOrdered("d/main", "b/main")
+    s.advancePicker("", fuzzy = true)
+    s.items.add item("c/main")
+    s.items.add item("a/main")
+    s.advancePicker("main", fuzzy = true)
+    check s.rows == @["a/main", "b/main", "c/main", "d/main"]
+    s.advancePicker("", fuzzy = true)
+    check s.rows == @["a/main", "b/main", "c/main", "d/main"]
+
+  test "Items dropped, the rest keep the order of their keys":
+    let s = keyOrdered("d", "b", "c", "a")
+    s.advancePicker("", fuzzy = true)
+    s.dropItems(
+      proc(it: PickerItem): bool =
+        it.key != "b"
+    )
+    s.items.add item("bb")
+    s.advancePicker("x", fuzzy = true)
+    s.advancePicker("", fuzzy = true)
+    check s.rows == @["a", "bb", "c", "d"]
+
+  test "A query of blanks narrowing an empty one lists each item once":
+    let s = keyOrdered("c", "a", "b")
+    s.advancePicker("", fuzzy = true)
+    s.advancePicker(" ", fuzzy = true)
+    s.advancePicker("  ", fuzzy = true)
+    check s.rows == @["a", "b", "c"]
+
 suite "picker: a slice at a time":
   test "Matched a slice at a time, the order is matchfuzzy()'s":
     var keys: seq[string]

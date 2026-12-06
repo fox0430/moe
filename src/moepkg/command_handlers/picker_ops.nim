@@ -43,9 +43,8 @@ proc processPickerEnter*(e: Editor, r: HandlerResult): bool =
       e.state.beep()
       return true
     # The buffers closed and the files removed since it was left are gone
-    # from it. Not the files listed under a directory: they are what it held
-    # then, as telescope's resume shows them, and as many as a stat each would
-    # hang the screen for.
+    # from it. Not for the files source: it shows what it held, as telescope's
+    # resume does, and a stat for each of that many would hang the screen.
     let checksFiles = not e.state.picker.listsFiles
     e.state.picker.dropItems(
       proc(item: PickerItem): bool =
@@ -96,9 +95,8 @@ proc processPickerOpen*(e: Editor, r: HandlerResult, subject: JumpSubject): bool
     discard e.leaveViewerModeForJump(e.activeWindow.mode)
   var subject = subject
   if not subject.isBuffer:
-    # Named as `:e` with the name relative to the working directory would
-    # name it, as telescope does: the item keeps a full path, which a `:cd`
-    # does not change.
+    # Named relative to the working directory, as `:e` and telescope do; the
+    # item keeps the full path so a `:cd` does not change what it opens.
     subject.path = subject.path.shortName
   let opened =
     e.jumpTo(subject, none(TargetPosition), r.pickerPlacement, asSplitFile = true)

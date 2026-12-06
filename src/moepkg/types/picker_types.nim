@@ -85,8 +85,8 @@ type
     query*: string
     pattern*: FuzzyPattern
     everyItem*: bool
-      ## An empty query: all the items, in the source's order. Not for a
-      ## session in `keyOrder`, whose items are ranked alike instead.
+      ## An empty query: all the items, in the source's order. Not in
+      ## `keyOrder`, which ranks them instead.
     ranks*: RankBlocks
     pending*: seq[int]
     pendingAt*: int
@@ -130,16 +130,13 @@ type
       ## moving to it scrolled nothing
     reads*: seq[PreviewRead] ## Files read, the last shown first
 
-proc shown*(item: PickerItem): lent string =
+proc shown*(item: PickerItem): string =
   ## What the list shows for `item`.
-  # Not an if expression: Nim (2.2 and 2.4 alike) copies it to a temporary,
-  # frees it and returns nil once the C is optimized, so drawing a row crashed.
-  if item.display.len > 0:
-    return item.display
-  return item.key
+  # Not lent: lent through an if expression is nil once optimized.
+  if item.display.len > 0: item.display else: item.key
 
 const StoppedNote* = "Stopped before the end"
-  ## Why a listing is cut short when it was stopped, as by closing the picker.
+  ## The note of a listing stopped, as by closing the picker.
 
 proc stop*(files: PickerFilesRun) =
   files.run.stop()

@@ -25,7 +25,8 @@ import pkg/chronos
 import ../src/moepkg/celina_backend
 import ../src/moepkg/[editor, types, config, handler, editor_redraw]
 import ../src/moepkg/command_handlers/result_processor
-import ../src/moepkg/picker/[files, render, session]
+import ../src/moepkg/picker/[render, session]
+import ../src/moepkg/picker/files {.all.}
 from vim_like_test_helper import keysOf
 from ../src/moepkg/key_bindings/registry import keyComboToString
 
@@ -447,3 +448,10 @@ suite "picker: files":
     discard e.playbackKeyCombos(keysOf("<C-n>"))
     check interruptedLooks == 0
     check e.state.isPickerOverlay
+
+suite "picker: files rootPrefix":
+  test "A root gets one separator at its end, an empty root none":
+    check rootPrefix("/home/u") == "/home/u" & DirSep
+    check rootPrefix("/") == "/"
+    check rootPrefix("") == ""
+    check fileItem(rootPrefix(""), "src/a.nim").target.path == "src/a.nim"

@@ -18,32 +18,25 @@
 #[############################################################################]#
 
 ## The files source: the files under the working directory, listed by shirabe
-## on its own threads as rg would list them, ignore files honored and hidden
-## files passed over.
-##
-## `advancePickerItems` takes what came and matches it: in a frame for its
-## budget, and to the end before a key that reads a list not drawn for the
-## query (`picker_handler.syncPicker`). The walk lists them in no set order,
-## so the files that match alike go by their paths (`keyOrder`), and a key of
-## a running register waits for all of them (`waitForFiles`): a replay opens
-## the same file however fast they came. A listing cut at the limit holds
-## whichever files came first.
+## on its own threads as rg lists them (ignore files honored, hidden files
+## passed over). The walk has no set order, so files that match alike go by
+## path (`keyOrder`); a listing cut at the limit holds whichever came first.
 
-import std/[monotimes, options, os, osproc, times]
+import std/[monotimes, options, os, times]
 
 import pkg/shirabe
 
 import ../types/editor_types
-import ../[types, unicode_utils, logger]
+import ../[types, unicode_utils, logger, cpu_count]
 import session
 
 const
-  MaxPickerItems* = 100_000 ## Files listed at most: the listing is cut there.
+  MaxPickerItems* = 100_000 ## Files listed at most.
   TakeBatch = 256 ## Paths taken between looks at the clock.
   SettleTime = initDuration(milliseconds = 20)
-    ## How long the jobs still at work when the listing ended are waited for,
-    ## a look each frame, so their messages are read too. One stuck on a dead
-    ## mount is left.
+    ## How long, a look each frame, the jobs still at work when the listing
+    ## ended are waited for, for their messages. One stuck on a dead mount is
+    ## left.
   WaitNoticeDelay = initDuration(milliseconds = 300)
     ## A wait for the files longer than this says so on the status line.
 
@@ -52,15 +45,24 @@ var filesPool: Option[Pool]
 
 proc pool(): Pool =
   if filesPool.isNone:
-    filesPool = some(newPool(countProcessors()))
+    filesPool = some(newPool(usableProcessors()))
   filesPool.get
 
-proc fileItem(root, path: string): PickerItem =
-  ## `path`, relative to `root`, shown and matched as it is and opened from
-  ## `root` wherever the working directory is by then. The list shows the
-  ## key, so the item holds it once.
+proc rootPrefix(root: string): string =
+  ## `root` ending in a separator; an empty root stays empty.
+  if root.len == 0 or root[^1] in {DirSep, AltSep}:
+    root
+  else:
+    root & DirSep
+
+proc fileItem(prefix, path: string): PickerItem =
+  ## `path`, relative to the root `prefix` ends in: shown and matched as it
+  ## is, opened by its full path whatever the working directory is by then.
+  # `&`, not `/`, which costs more than the rest of the item: shirabe's paths
+  # are relative and normal.
+  assert not path.isAbsolute and (path.len == 0 or path[0] notin {DirSep, AltSep})
   PickerItem(
-    key: path.forDisplay, target: PickerTarget(kind: ptkFile, path: root / path)
+    key: path.forDisplay, target: PickerTarget(kind: ptkFile, path: prefix & path)
   )
 
 proc startFiles*(s: PickerSession, limit = MaxPickerItems) =
@@ -83,19 +85,19 @@ proc outOfTime(deadline: Option[MonoTime]): bool =
   deadline.isSome and getMonoTime() >= deadline.get
 
 proc takeFiles(s: PickerSession, deadline: Option[MonoTime]) =
-  ## Add the files listed so far: what `deadline` leaves time for, or with no
-  ## deadline what was queued by now. Not until the queue is found empty, as
-  ## the walkers may fill it as fast as it is taken.
+  ## Add the files listed so far, until `deadline`. With none, only what is
+  ## queued now: the walkers may fill the queue as fast as it is taken.
+  let prefix = s.root.rootPrefix
   if deadline.isNone:
     for path in s.files.run.take(int.high):
-      s.items.add fileItem(s.root, path)
+      s.items.add fileItem(prefix, path)
     return
   while true:
     let paths = s.files.run.take(TakeBatch)
     if paths.len == 0:
       return
     for path in paths:
-      s.items.add fileItem(s.root, path)
+      s.items.add fileItem(prefix, path)
     if deadline.outOfTime:
       return
 
@@ -106,9 +108,8 @@ proc finishFiles(s: PickerSession) =
     limit = s.files.limit
   if state == rsRunning:
     return
-  # A cut or stopped run ends without waiting for its other jobs, which may
-  # still add messages. They are looked at without blocking, so a frame or a
-  # key does not stall on them.
+  # A cut or stopped run ends before its other jobs, which may still add
+  # messages: look without blocking, up to `SettleTime`.
   let now = getMonoTime()
   if s.files.endedAt.isNone:
     s.files.endedAt = some(now)
@@ -122,8 +123,7 @@ proc finishFiles(s: PickerSession) =
   for diagnostic in diagnostics:
     logWarn("picker", diagnostic)
   s.files = nil
-  # What could not be read or why the listing could not start comes before a
-  # problem the walk went on past.
+  # An unreadable root or a failed start comes before what the walk went past.
   let said =
     if diagnostics.len > 0:
       diagnostics[0].forDisplay
@@ -142,8 +142,6 @@ proc finishFiles(s: PickerSession) =
     s.note = "Stopped at " & $limit & " files"
   of rsDone:
     if s.items.len == 0 and diagnostics.len > 0:
-      # Nothing listed, for a reason: a root that cannot be read, or a run
-      # that could not start.
       s.state = pssFailed
       s.message = said
     else:
@@ -153,7 +151,7 @@ proc finishFiles(s: PickerSession) =
         s.message = "No files"
 
 proc listsFiles*(s: PickerSession): bool =
-  ## Whether `s` is the files source's: what shirabe listed under `root`.
+  ## Whether `s` is the files source's.
   s.root.len > 0
 
 proc listing*(s: PickerSession): bool =
@@ -161,10 +159,9 @@ proc listing*(s: PickerSession): bool =
   s.state == pssRunning
 
 proc advancePickerItems*(e: Editor, budget = none(Duration)) =
-  ## Bring the open picker up to its source and its query. In a frame
-  ## (`budget`) what the source listed is taken for half the budget, then
-  ## matched for the rest. Before a key that reads a list not drawn for the
-  ## query (no budget) all that came is taken and matched.
+  ## Bring the open picker up to its source and its query: with `budget`, half
+  ## of it to take what the source listed and the rest to match; without, all
+  ## of both.
   let s = e.state.picker
   if s.isNil:
     return
