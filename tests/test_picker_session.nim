@@ -17,7 +17,7 @@
 #                                                                              #
 #[############################################################################]#
 
-import std/[options, sequtils, times, unittest]
+import std/[algorithm, options, sequtils, times, unittest]
 
 import ../src/moepkg/types
 import ../src/moepkg/picker/session
@@ -271,3 +271,87 @@ suite "picker: dropping items":
     s.topIndex = 3
     s.dropKeys("a", "b", "e")
     check s.rows[s.topIndex] == "d"
+
+suite "picker: items in the order of their keys":
+  test "Ties go by the key, not the order the items came in":
+    let s = sessionOf("b/main", "c", "a/main")
+    s.keyOrder = true
+    s.advancePicker("main", fuzzy = true)
+    check s.rows == @["a/main", "b/main"]
+
+  test "Without it, ties go by the order the source gave":
+    let s = sessionOf("b/main", "c", "a/main")
+    s.advancePicker("main", fuzzy = true)
+    check s.rows == @["b/main", "a/main"]
+
+  test "An empty query lists every item by its key":
+    let s = sessionOf("c", "a", "b")
+    s.keyOrder = true
+    s.advancePicker("", fuzzy = true)
+    check s.rows == @["a", "b", "c"]
+
+  test "An item that comes later goes in among the rows, the selection on its item":
+    let s = sessionOf("c", "a")
+    s.keyOrder = true
+    s.advancePicker("", fuzzy = true)
+    s.moveSelection(1)
+    require s.selectedKey == "c"
+    s.items.add item("b")
+    s.advancePicker("", fuzzy = true)
+    check s.rows == @["a", "b", "c"]
+    check s.selectedKey == "c"
+
+  test "Matched a slice at a time, the list is the one matched at once":
+    var keys: seq[string]
+    for i in countdown(4999, 0):
+      keys.add "file" & $i & ".nim"
+    let s = sessionOf(keys)
+    s.keyOrder = true
+    while not s.matchedAll:
+      s.advancePicker("f9", fuzzy = true, budget = some(initDuration(nanoseconds = 1)))
+    let whole = sessionOf(keys)
+    whole.keyOrder = true
+    whole.advancePicker("f9", fuzzy = true)
+    check s.rows == whole.rows
+
+  test "An empty query over many items is ranked a slice at a time":
+    var keys: seq[string]
+    for i in countdown(19999, 0):
+      keys.add "f" & $i
+    let s = sessionOf(keys)
+    s.keyOrder = true
+    s.advancePicker("", fuzzy = true, budget = some(initDuration(nanoseconds = 1)))
+    check not s.matchedAll
+    while not s.matchedAll:
+      s.advancePicker("", fuzzy = true, budget = some(initDuration(nanoseconds = 1)))
+    check s.rows == keys.sorted
+
+  test "A budget long enough ranks all at once":
+    var keys: seq[string]
+    for i in countdown(19999, 0):
+      keys.add "f" & $i
+    let s = sessionOf(keys)
+    s.keyOrder = true
+    s.advancePicker("", fuzzy = true, budget = some(initDuration(seconds = 10)))
+    check s.matchedAll
+    check s.rows == keys.sorted
+
+  test "The selection keeps its row among many items":
+    var keys: seq[string]
+    for i in countdown(999, 0):
+      keys.add "f" & $i
+    let s = sessionOf(keys)
+    s.keyOrder = true
+    s.advancePicker("", fuzzy = true)
+    s.selected = some(keys.find("f500"))
+    check s.rows[s.selectedRow] == "f500"
+
+suite "picker: a slice at a time":
+  test "Matched a slice at a time, the order is matchfuzzy()'s":
+    var keys: seq[string]
+    for i in 0 ..< 3000:
+      keys.add "file" & $((i * 7919) mod 3000) & ".nim"
+    let s = sessionOf(keys)
+    while not s.matchedAll:
+      s.advancePicker("f9", fuzzy = true, budget = some(initDuration(nanoseconds = 1)))
+    check s.rows == vimOrder(keys, "f9")

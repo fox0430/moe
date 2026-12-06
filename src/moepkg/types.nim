@@ -553,6 +553,13 @@ type
     preview*: PickerPreview
     normal*: bool ## The query is in Normal mode, not Insert
     pendingKeys*: string ## A Normal mode `d`, `c` or `g` waiting for the next key
+    state*: PickerSourceState ## Done from the start for a source listed at once
+    files*: PickerFilesRun ## The listing of the files; nil with none left to take
+    root*: string ## The directory the files are listed under
+    note*: string ## How the listing went, when not plainly: a warning, a stop
+    keyOrder*: bool
+      ## Items that match alike go by their keys, not the order they came in:
+      ## a source that lists them in no set order
 
   CallHierarchyRequestKind* = enum
     chrkNone
@@ -1962,6 +1969,12 @@ proc incrementalSearchLine*(state: EditorState): string =
   ## The pattern at the search prompt that 'incsearch' shows as it is typed.
   if state.input.search.incsearch: state.searchLine else: ""
 
+proc stopListing(s: PickerSession) =
+  ## Stop listing items for a picker that closed. What was listed is left for
+  ## a resume to take.
+  if not s.files.isNil:
+    s.files.stop()
+
 proc exitOverlay*(state: EditorState, kind: OverlayKind) =
   ## Close the `kind` overlay and return to the base mode. Another one, as a
   ## prompt a command run from it opened, stays. A picker keeps its query and
@@ -1975,6 +1988,7 @@ proc exitOverlay*(state: EditorState, kind: OverlayKind) =
       state.picker.origin = nil
       # Nor are the files read for the preview kept: a resume reads again.
       state.picker.preview.reads = @[]
+      state.picker.stopListing()
       state.lastPicker = state.picker
       state.picker = nil
     state.overlay = none(OverlayKind)

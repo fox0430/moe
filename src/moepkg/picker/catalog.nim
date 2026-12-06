@@ -27,6 +27,7 @@ import pkg/results
 type
   PickerSourceKind* = enum
     ## The sources `:picker` takes, by the name it takes them by.
+    psFiles = "files"
     psBuffers = "buffers"
     psOldfiles = "oldfiles"
 
@@ -37,6 +38,7 @@ type
 
 const
   PickerSourceDescriptions*: array[PickerSourceKind, string] = [
+    psFiles: "Files under the working directory",
     psBuffers: "Buffers, as :ls lists them",
     psOldfiles: "Files edited before, the last one first",
   ]

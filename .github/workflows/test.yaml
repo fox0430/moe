@@ -91,6 +91,11 @@ jobs:
     env:
       MOE_TEST_SHARD: ${{ matrix.shard }}
       MOE_TEST_SHARDS: 4
+      # Optimized C, so a bug that shows only there fails here, such as a
+      # dangling `lent` the C compiler turns into nil. -Os as it builds faster
+      # than -O3 and still catches that, unlike -O1. Not -d:release, which
+      # drops the stack traces and the debug-only asserts.
+      MOE_TEST_NIM_FLAGS: --opt:size
       # Runs in the lsp-e2e job instead so the shards never pay for
       # `nimble install lasm`.
       MOE_TEST_EXCLUDE: test_lsp_e2e_lasm.nim

@@ -18,6 +18,7 @@ requires "stew >= 0.2.0"
 requires "editorconfig >= 0.1.1"
 requires "regex >= 0.26.1"
 requires "jsony >= 1.1.6"
+requires "shirabe >= 0.1.0"
 # Optional Matter engine. No grammars bundled.
 feature "matter":
   requires "https://github.com/elcritch/matter >= 0.6.0"

@@ -203,7 +203,11 @@ proc sanitizeForDisplay*(s: string): string =
 proc forDisplay*(msg: string): string =
   ## Make external text (a path, command output) safe to display: replace
   ## invalid UTF-8 and control bytes, including ones a byte cut split.
-  msg.sanitizeInvalidUtf8().sanitizeForDisplay()
+  # Printable ASCII, as most paths are, has nothing to replace.
+  for c in msg:
+    if c notin {' ' .. '~'}:
+      return msg.sanitizeInvalidUtf8().sanitizeForDisplay()
+  msg
 
 proc toCharRunes*(text: string): seq[Rune] =
   ## `text` as one Rune per character in the same model `charLen` counts, so an

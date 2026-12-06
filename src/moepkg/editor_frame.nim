@@ -52,7 +52,7 @@ import
   signature_help, hover_popup, modes, notification_popup, unicode_utils, motion, buffer,
   lsp_integration, editor_window_layout, editor_notify, macro_recording, page_scroll,
   search_ops, fold_open
-import picker/[session, render, layout, preview]
+import picker/[render, layout, preview, files]
 
 export editor_notify
 
@@ -363,13 +363,13 @@ proc tickNotifications(e: Editor) =
   ## Dismiss expired popup notifications.
   e.state.notificationPopup.tick()
 
-const PickerMatchBudget = initDuration(milliseconds = 4)
+const PickerBudget = initDuration(milliseconds = 4)
+  ## A frame's time for the picker: half of it at most to take what the source
+  ## listed, the rest to match.
 
 proc tickPicker(e: Editor) =
   if e.state.isPickerOverlay:
-    e.state.picker.advancePicker(
-      e.state.input.line.text, e.config.picker.fuzzy, some(PickerMatchBudget)
-    )
+    e.advancePickerItems(some(PickerBudget))
 
 proc tick*(e: Editor) =
   ## Background processing: LSP, file watching, autosave, etc.

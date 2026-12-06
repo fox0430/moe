@@ -131,6 +131,32 @@
         "sha1": "2b4370390dff5ebb47686f62b9ce71850c417b55"
       }
     },
+    "reni": {
+      "version": "0.4.0",
+      "vcsRevision": "1f181a1fd95d5784d240df5ba423b50351315ff2",
+      "url": "https://github.com/fox0430/reni",
+      "downloadMethod": "git",
+      "dependencies": [
+        "nim",
+        "unicodedb"
+      ],
+      "checksums": {
+        "sha1": "b00e6df8433243a727d4edee6b08be16f9806914"
+      }
+    },
+    "shirabe": {
+      "version": "0.1.0",
+      "vcsRevision": "14fd6285cb9e37a3420f66fde9ed914a680f1e8d",
+      "url": "https://github.com/fox0430/shirabe",
+      "downloadMethod": "git",
+      "dependencies": [
+        "nim",
+        "reni"
+      ],
+      "checksums": {
+        "sha1": "151e7ba02720ad280409c39a03bbe3e84b851ce7"
+      }
+    },
     "regex": {
       "version": "0.27.0",
       "vcsRevision": "a0f1df6a6512340df9ababe59f55140c94a2200f",

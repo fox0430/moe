@@ -18,7 +18,8 @@
 #[############################################################################]#
 
 ## The items each source lists. A source collects them all when the picker
-## opens, so a key typed right after `:picker` finds them there.
+## opens, so a key typed right after `:picker` finds them there; the files
+## come over time (`files.nim`).
 
 import std/[options, strutils, tables]
 
@@ -97,6 +98,8 @@ proc collectPickerItems*(e: Editor, spec: PickerSpec): PickerContents =
   if spec.source.isNone:
     return sourceItems()
   case spec.source.get
+  of psFiles:
+    PickerContents(title: "Files", previews: true)
   of psBuffers:
     e.bufferItems(e.tabBuffer(e.activeWindow).id)
   of psOldfiles:

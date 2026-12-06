@@ -1024,7 +1024,7 @@ bool, open the enum popup, or start editing an int/float/string/color.
 | `filer path` | Open file explorer at specified path (a file opens its parent directory) |
 | `filetree` | Toggle FileTree sidebar |
 | `filetree path` | Toggle FileTree sidebar with specified root path |
-| `picker source` | Pick from a list filtered as you type; e.g. `picker buffers` |
+| `picker source` | Pick from a list filtered as you type; e.g. `picker files` |
 | `picker source -- query` | Pick, the query starting as `query`; e.g. `picker oldfiles -- src` |
 | `picker` | Pick a source to pick from |
 | `picker resume` | Go back to the last picker as it was left |
@@ -1096,19 +1096,21 @@ prompt has no history yet.
 
 <!-- AUTO-GEN:start PickerIntro -->
 `:picker` lists what a source has, the best match of the query first, as Vim's
-fuzzy matching ranks it: `buffers` the buffers, `oldfiles` the files edited
-before that are still there. Beside the list, or under it on a narrow screen,
-the selected item's file shows: its buffer as it is, or the start of the file
-once the selection rests on it; `[Picker] preview = false` shows none, and
-Shift-Down and Shift-Up then recall the query history as on the command line.
-With `[Picker] fuzzy = false` each word of the query matches only unbroken and
-the list keeps the source's order. With `[Picker] sortOrder = "descending"` the
-best item is on the list's bottom row and the rest go up from it; the keys still
-move down and up the screen. The query is edited as the command line is, but for
-these keys, or in Normal mode, which Esc goes to. Command-line mappings
-(`cmap`) apply to the query, and none in its Normal mode, which is for going
-through the list: it has no motions but these, no operators but `dd` and `cc`,
-and no counts.
+fuzzy matching ranks it: `files` the files under the working directory, as rg
+lists them (ignore files honored, hidden files passed over; closing the picker
+stops the listing, so a resume has the files found by then), `buffers` the
+buffers, `oldfiles` the files edited before that are still there. Beside the
+list, or under it on a narrow screen, the selected item's file shows: its buffer
+as it is, or the start of the file once the selection rests on it; `[Picker]
+preview = false` shows none, and Shift-Down and Shift-Up then recall the query
+history as on the command line. With `[Picker] fuzzy = false` each word of the
+query matches only unbroken and the list keeps the source's order. With
+`[Picker] sortOrder = "descending"` the best item is on the list's bottom row
+and the rest go up from it; the keys still move down and up the screen. The
+query is edited as the command line is, but for these keys, or in Normal mode,
+which Esc goes to. Command-line mappings (`cmap`) apply to the query, and none
+in its Normal mode, which is for going through the list: it has no motions but
+these, no operators but `dd` and `cc`, and no counts.
 <!-- AUTO-GEN:end PickerIntro -->
 
 <details open>

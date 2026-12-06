@@ -27,7 +27,7 @@
 import std/[monotimes, options]
 
 import ../[editor, types, key_bindings, prompt_line]
-import ../picker/[session, render, layout]
+import ../picker/[session, render, layout, files]
 import result_processor, handler_result, picker_normal
 
 const PickerKeys = [
@@ -63,8 +63,24 @@ proc pickerAction(key: KeyCombo, previews: bool): Option[PickerAction] =
       return some(action)
   none(PickerAction)
 
-proc syncPicker(e: Editor) =
-  e.state.picker.advancePicker(e.state.input.line.text, e.config.picker.fuzzy)
+proc syncPicker(e: Editor): bool =
+  ## Bring the list up to the query before a key reads it. A key the user
+  ## gave, typed or from a mapping of a typed key, acts on the list as last
+  ## drawn, so nothing that came since moves or reorders it under the key; on
+  ## a query typed ahead of the frame, which no list was drawn for, it acts on
+  ## what was listed by then. A key of a running register waits for all the
+  ## items first, as each command of a Vim macro ends before the next key, so
+  ## what it reads does not depend on how fast they came. With no way to stop
+  ## that wait (a frontend that reads no Ctrl-C meanwhile) it acts as a given
+  ## key. False when Ctrl-C stopped the wait.
+  if e.state.pendingInput.macroState.executingDepth == 0 or
+      e.blockingWait.interrupted.isNil:
+    if e.state.picker.answers(e.state.input.line.text, e.config.picker.fuzzy):
+      return true
+  elif not e.waitForFiles():
+    return false
+  e.advancePickerItems()
+  true
 
 proc screenLayout(e: Editor): PickerLayout =
   ## The picker on the screen as it last was.
@@ -94,8 +110,10 @@ proc closePicker(e: Editor) =
 proc confirmPicker(e: Editor, placement: ViewerPlacement): ReplayOutcome =
   ## Open the selected item from the window the picker was over, once it
   ## closed. With none to open, or a split of a command, it beeps and stays
-  ## open.
-  e.syncPicker()
+  ## open. Ctrl-C stopping the wait for the items stops the replay too.
+  if not e.syncPicker():
+    e.state.beep()
+    return roAbort
   let item = e.state.picker.selectedItem
   if item.isNone or (placement != vpInPlace and item.get.target.kind == ptkExCommand):
     e.state.beep()
@@ -126,7 +144,16 @@ proc insertPastedTextInPicker*(e: Editor, text: string) =
     discard e.state.input.line.insertPasted(text)
 
 proc runPickerAction(e: Editor, action: PickerAction): ReplayOutcome =
-  e.syncPicker()
+  case action
+  of paSplit:
+    return e.confirmPicker(vpHSplit)
+  of paVSplit:
+    return e.confirmPicker(vpVSplit)
+  else:
+    discard
+  if not e.syncPicker():
+    e.state.beep()
+    return roAbort
   let s = e.state.picker
   # The keys move down and up the screen, so toward the best on a list sorted
   # descending.
@@ -148,10 +175,8 @@ proc runPickerAction(e: Editor, action: PickerAction): ReplayOutcome =
     s.moveSelection(-down * s.rowCount)
   of paBottom:
     s.moveSelection(down * s.rowCount)
-  of paSplit:
-    return e.confirmPicker(vpHSplit)
-  of paVSplit:
-    return e.confirmPicker(vpVSplit)
+  of paSplit, paVSplit:
+    discard
   of paPreviewDown:
     e.scrollPreview(1)
   of paPreviewUp:

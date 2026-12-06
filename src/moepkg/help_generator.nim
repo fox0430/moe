@@ -997,19 +997,22 @@ const LogViewerModeCommands*: HelpGroup = HelpGroup(
 
 const PickerIntro* =
   "`:picker` lists what a source has, the best match of the query first, as Vim's\n" &
-  "fuzzy matching ranks it: `buffers` the buffers, `oldfiles` the files edited\n" &
-  "before that are still there. Beside the list, or under it on a narrow screen,\n" &
-  "the selected item's file shows: its buffer as it is, or the start of the file\n" &
-  "once the selection rests on it; `[Picker] preview = false` shows none, and\n" &
-  "Shift-Down and Shift-Up then recall the query history as on the command line.\n" &
-  "With `[Picker] fuzzy = false` each word of the query matches only unbroken and\n" &
-  "the list keeps the source's order. With `[Picker] sortOrder = \"descending\"` the\n" &
-  "best item is on the list's bottom row and the rest go up from it; the keys still\n" &
-  "move down and up the screen. The query is edited as the command line is, but for\n" &
-  "these keys, or in Normal mode, which Esc goes to. Command-line mappings\n" &
-  "(`cmap`) apply to the query, and none in its Normal mode, which is for going\n" &
-  "through the list: it has no motions but these, no operators but `dd` and `cc`,\n" &
-  "and no counts.\n" ## What comes before the keys of PickerCommands.
+  "fuzzy matching ranks it: `files` the files under the working directory, as rg\n" &
+  "lists them (ignore files honored, hidden files passed over; closing the picker\n" &
+  "stops the listing, so a resume has the files found by then), `buffers` the\n" &
+  "buffers, `oldfiles` the files edited before that are still there. Beside the\n" &
+  "list, or under it on a narrow screen, the selected item's file shows: its buffer\n" &
+  "as it is, or the start of the file once the selection rests on it; `[Picker]\n" &
+  "preview = false` shows none, and Shift-Down and Shift-Up then recall the query\n" &
+  "history as on the command line. With `[Picker] fuzzy = false` each word of the\n" &
+  "query matches only unbroken and the list keeps the source's order. With\n" &
+  "`[Picker] sortOrder = \"descending\"` the best item is on the list's bottom row\n" &
+  "and the rest go up from it; the keys still move down and up the screen. The\n" &
+  "query is edited as the command line is, but for these keys, or in Normal mode,\n" &
+  "which Esc goes to. Command-line mappings (`cmap`) apply to the query, and none\n" &
+  "in its Normal mode, which is for going through the list: it has no motions but\n" &
+  "these, no operators but `dd` and `cc`, and no counts.\n"
+  ## What comes before the keys of PickerCommands.
 
 const PickerCommands*: HelpGroup = HelpGroup(
   ## The keys of a picker that differ from the command line's.

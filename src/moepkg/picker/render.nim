@@ -44,14 +44,17 @@ type
     title*: string
     query*: string ## As the prompt shows it
     cursor*: int ## The character of `query` the cursor is on
-    count*: string ## Matched / all
+    count*: string ## Matched / all, and `+` while more may come or more were left
     message*: string ## Why the source has no items
+    note*: string ## How the listing went, when not plainly
     rows*: seq[PickerRowView]
       ## In the list's order; the first on the top row, or the bottom one with `bottomUp`
     bottomUp*: bool ## The rows go up from the list's bottom row
 
 proc pickerCount*(s: PickerSession): string =
-  $s.rowCount & "/" & $s.items.len
+  result = $s.rowCount & "/" & $s.items.len
+  if s.state in {pssRunning, pssCut}:
+    result.add '+'
 
 proc pickerView*(state: EditorState, height: int): PickerView =
   let s = state.picker
@@ -61,6 +64,7 @@ proc pickerView*(state: EditorState, height: int): PickerView =
   (result.query, result.cursor) = state.input.line.shownPromptLine
   result.count = s.pickerCount
   result.message = s.message
+  result.note = s.note
   result.bottomUp = state.config.picker.sortOrder == psoDescending
   let selected = s.selectedRow
   var
@@ -68,8 +72,8 @@ proc pickerView*(state: EditorState, height: int): PickerView =
     positions: seq[int]
   for row in s.topIndex ..< min(s.rowCount, s.topIndex + height):
     let item = s.items[s.rowItem(row)]
-    var view = PickerRowView(text: item.display, selected: row == selected)
-    if not s.matches.everyItem:
+    var view = PickerRowView(text: item.shown, selected: row == selected)
+    if not s.matches.pattern.isEmpty:
       positions.setLen 0
       if scratch.fuzzyMatchPos(s.matches.pattern, item.key, positions).isSome:
         for column in fuzzyRuneColumns(item.key, positions):
@@ -168,6 +172,14 @@ proc renderPicker*(
   buffer.drawBorder(frame.x, frame.y, frame.width, frame.height, border)
   if view.title.len > 0:
     buffer.drawText(frame.x + 2, frame.y, listRight - 1, " " & view.title & " ", title)
+  if view.note.len > 0:
+    buffer.drawText(
+      frame.x + 2,
+      frame.y + frame.height - 1,
+      listRight - 1,
+      " " & view.note & " ",
+      detail,
+    )
 
   let promptY = layout.prompt.y
   buffer.drawText(frame.x + 1, promptY, layout.prompt.x, PromptMark, detail)

@@ -23,9 +23,10 @@
 import std/[monotimes, options]
 
 import ../buffer/core
-import ../picker/[catalog, matcher]
+import pkg/shirabe
+import ../picker/[catalog, matcher, rank_blocks]
 
-export catalog, matcher
+export catalog, matcher, rank_blocks
 
 type
   PickerTargetKind* = enum
@@ -44,9 +45,23 @@ type
 
   PickerItem* = object
     key*: string ## What the query is matched against
-    display*: string ## What the list shows
+    display*: string ## What the list shows; empty to show `key`
     keyAt*: int ## The character of `display` that `key` starts at
     target*: PickerTarget
+
+  PickerSourceState* = enum
+    pssDone ## Every item is listed
+    pssRunning ## More items may come
+    pssCut ## Stopped before the end: closed, or at the item limit
+    pssFailed ## The listing broke off
+
+  PickerFilesRun* = ref object
+    ## A shirabe listing of the files under the session's root. Kept after a
+    ## stop, so a resume still takes what it queued.
+    run*: FilesRun
+    limit*: int ## Files listed at most
+    endedAt*: Option[MonoTime]
+      ## When the listing was first seen over, for the wait for its last jobs.
 
   PickerAction* = enum
     paNext
@@ -69,8 +84,10 @@ type
     valid*: bool ## Built for `query`
     query*: string
     pattern*: FuzzyPattern
-    everyItem*: bool ## An empty query: all the items, in the source's order
-    ranks*: seq[FuzzyRank]
+    everyItem*: bool
+      ## An empty query: all the items, in the source's order. Not for a
+      ## session in `keyOrder`, whose items are ranked alike instead.
+    ranks*: RankBlocks
     pending*: seq[int]
     pendingAt*: int
     upTo*: int
@@ -112,3 +129,17 @@ type
       ## The item `scroll` is for; another starts at the top, as the selection
       ## moving to it scrolled nothing
     reads*: seq[PreviewRead] ## Files read, the last shown first
+
+proc shown*(item: PickerItem): lent string =
+  ## What the list shows for `item`.
+  # Not an if expression: Nim (2.2 and 2.4 alike) copies it to a temporary,
+  # frees it and returns nil once the C is optimized, so drawing a row crashed.
+  if item.display.len > 0:
+    return item.display
+  return item.key
+
+const StoppedNote* = "Stopped before the end"
+  ## Why a listing is cut short when it was stopped, as by closing the picker.
+
+proc stop*(files: PickerFilesRun) =
+  files.run.stop()

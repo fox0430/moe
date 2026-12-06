@@ -26,9 +26,10 @@ import pkg/results
 
 import
   ../[
-    editor, types, editor_open, editor_window, editor_codelens, hover_popup, viewer_mode
+    editor, types, editor_open, editor_window, editor_codelens, hover_popup,
+    viewer_mode, display_path,
   ]
-import ../picker/[sources, session]
+import ../picker/[sources, session, files]
 import handler_result
 
 proc processPickerEnter*(e: Editor, r: HandlerResult): bool =
@@ -42,14 +43,17 @@ proc processPickerEnter*(e: Editor, r: HandlerResult): bool =
       e.state.beep()
       return true
     # The buffers closed and the files removed since it was left are gone
-    # from it.
+    # from it. Not the files listed under a directory: they are what it held
+    # then, as telescope's resume shows them, and as many as a stat each would
+    # hang the screen for.
+    let checksFiles = not e.state.picker.listsFiles
     e.state.picker.dropItems(
       proc(item: PickerItem): bool =
         case item.target.kind
         of ptkBuffer:
           e.bufferById(item.target.buffer).isSome
         of ptkFile:
-          item.target.path.fileStillThere
+          not checksFiles or item.target.path.fileStillThere
         of ptkExCommand:
           true
     )
@@ -66,6 +70,8 @@ proc processPickerEnter*(e: Editor, r: HandlerResult): bool =
       previews: contents.previews,
     )
     e.state.enterPickerOverlay(session, spec.query.get(""), e.activeWindow)
+    if spec.source == some(psFiles):
+      session.startFiles()
   # The picker covers the window the popups belong to.
   e.state.lspCache.hoverPopup.hide()
   e.state.lspCache.hideCodeLensPicker()
@@ -88,6 +94,12 @@ proc processPickerOpen*(e: Editor, r: HandlerResult, subject: JumpSubject): bool
     e.focusWindow(origin)
   if e.activeWindow.viewerEntry.isSome:
     discard e.leaveViewerModeForJump(e.activeWindow.mode)
+  var subject = subject
+  if not subject.isBuffer:
+    # Named as `:e` with the name relative to the working directory would
+    # name it, as telescope does: the item keeps a full path, which a `:cd`
+    # does not change.
+    subject.path = subject.path.shortName
   let opened =
     e.jumpTo(subject, none(TargetPosition), r.pickerPlacement, asSplitFile = true)
   if opened.isErr:

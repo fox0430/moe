@@ -20,7 +20,14 @@
 ## A picker's list: the items the query matches, best first, and the selection
 ## over it. `advancePicker` brings the list up to the query, a slice per frame
 ## with a time budget, and to the end before a key that reads the list, so a
-## key typed ahead of the frame acts on what was typed.
+## query typed ahead of the frame is matched in full. A key the user gave on
+## the query the frame showed acts on the list as drawn, matched in part or
+## not (`picker_handler.syncPicker`).
+##
+## An item's index is its identity: the selection and the preview hold it, and
+## it does not move while the items come. The order is the ranks': a source
+## that lists in no set order (`keyOrder`) breaks ties by the key, so the list
+## does not depend on the order the items came in.
 
 import std/[algorithm, math, monotimes, options, strutils, times]
 
@@ -39,32 +46,36 @@ proc rowItem*(s: PickerSession, row: int): int =
     s.matches.ranks[row].index
 
 proc matchedAll*(s: PickerSession): bool =
-  let m = s.matches
+  template m(): untyped =
+    s.matches
+
   m.everyItem or (m.pendingAt >= m.pending.len and m.upTo >= s.items.len)
 
-proc merge(ranks: var seq[FuzzyRank], batch: var seq[FuzzyRank]) =
-  ## Add `batch` to `ranks`, both kept in the order they show.
-  if batch.len == 0:
-    return
-  batch.sort(cmpFuzzyRank)
-  if ranks.len == 0:
-    swap(ranks, batch)
-    return
-  var merged = newSeqOfCap[FuzzyRank](ranks.len + batch.len)
-  var
-    i = 0
-    j = 0
-  while i < ranks.len and j < batch.len:
-    if cmpFuzzyRank(batch[j], ranks[i]) < 0:
-      merged.add batch[j]
-      inc j
-    else:
-      merged.add ranks[i]
-      inc i
-  merged.add ranks.toOpenArray(i, ranks.high)
-  merged.add batch.toOpenArray(j, batch.high)
-  ranks = move merged
-  batch.setLen 0
+proc cmpRanks(s: PickerSession, a, b: FuzzyRank): int =
+  ## matchfuzzy()'s order, the key breaking a tie before the index in
+  ## `keyOrder`.
+  if s.keyOrder and a.score == b.score and a.exact == b.exact:
+    result = cmp(s.items[a.index].key, s.items[b.index].key)
+    if result != 0:
+      return
+  result = cmpFuzzyRank(a, b)
+
+proc rankOrder(s: PickerSession): proc(a, b: FuzzyRank): int =
+  result = proc(a, b: FuzzyRank): int =
+    s.cmpRanks(a, b)
+
+proc rankOf(s: PickerSession, item: int): Option[FuzzyRank] =
+  ## How the query ranks `item`, none when it does not match. The same each
+  ## time: an item's key and the session's `keyOrder` do not change once it is
+  ## ranked, so `selectedRow` finds the selection by its rank.
+  template m(): untyped =
+    s.matches
+
+  if m.pattern.isEmpty:
+    # Every item, ranked alike (`keyOrder`).
+    some(FuzzyRank(index: item))
+  else:
+    m.scratch.fuzzyRank(m.pattern, s.items[item].key, item)
 
 proc restartMatches(s: PickerSession, query: string, fuzzy: bool) =
   ## Match `query` from the start, or only over what the last query matched
@@ -85,44 +96,43 @@ proc restartMatches(s: PickerSession, query: string, fuzzy: bool) =
     upTo = m.upTo
   m.valid = true
   m.query = query
-  m.everyItem = pattern.isEmpty
+  m.everyItem = pattern.isEmpty and not s.keyOrder
   m.pattern = pattern
-  m.ranks.setLen 0
+  m.ranks.clear()
   m.pending = pending
   m.pendingAt = 0
   m.upTo = upTo
 
 proc matchItems(s: PickerSession, deadline: Option[MonoTime]) =
+  ## Match the items left, each going in at its place in the list as it
+  ## matches, until `deadline`.
   if s.matchedAll:
     return
   template m(): untyped =
     s.matches
 
-  var
-    batch: seq[FuzzyRank]
-    count = 0
+  let order = s.rankOrder
+  var count = 0
   template outOfTime(): bool =
     deadline.isSome and count mod MatchCheckEvery == 0 and count > 0 and
       getMonoTime() >= deadline.get
 
   template matchItem(i: int) =
-    let rank = m.scratch.fuzzyRank(m.pattern, s.items[i].key, i)
+    let rank = s.rankOf(i)
     if rank.isSome:
-      batch.add rank.get
+      m.ranks.add(rank.get, order)
     inc count
 
-  block matching:
-    while m.pendingAt < m.pending.len:
-      if outOfTime():
-        break matching
-      matchItem(m.pending[m.pendingAt])
-      inc m.pendingAt
-    while m.upTo < s.items.len:
-      if outOfTime():
-        break matching
-      matchItem(m.upTo)
-      inc m.upTo
-  m.ranks.merge(batch)
+  while m.pendingAt < m.pending.len:
+    if outOfTime():
+      return
+    matchItem(m.pending[m.pendingAt])
+    inc m.pendingAt
+  while m.upTo < s.items.len:
+    if outOfTime():
+      return
+    matchItem(m.upTo)
+    inc m.upTo
 
 proc selectedRow*(s: PickerSession): int =
   ## The row of the selection, the first while it follows the best; -1 with no
@@ -135,10 +145,20 @@ proc selectedRow*(s: PickerSession): int =
   let item = s.selected.get
   if s.matches.everyItem:
     return (if item < count: item else: 0)
-  for row, rank in s.matches.ranks:
-    if rank.index == item:
-      return row
-  0
+  if item >= s.items.len:
+    return 0
+  let rank = s.rankOf(item)
+  if rank.isNone:
+    return 0
+  max(s.matches.ranks.rowOf(rank.get, s.rankOrder), 0)
+
+proc answers*(s: PickerSession, query: string, fuzzy: bool): bool =
+  ## Whether the list is for `query`: what the last frame drew, or a key since
+  ## acted on.
+  template m(): untyped =
+    s.matches
+
+  m.valid and m.query == query and m.pattern.isFuzzy == fuzzy
 
 proc advancePicker*(
     s: PickerSession, query: string, fuzzy: bool, budget = none(Duration)
@@ -146,10 +166,7 @@ proc advancePicker*(
   ## Bring the list up to `query`: a new query, or a change to `fuzzy`, puts
   ## the selection back on the best, then the items are matched, for `budget`
   ## at most.
-  template m(): untyped =
-    s.matches
-
-  if not m.valid or m.query != query or m.pattern.isFuzzy != fuzzy:
+  if not s.answers(query, fuzzy):
     s.selected = none(int)
     s.restartMatches(query, fuzzy)
   let deadline =
@@ -191,20 +208,10 @@ proc moveSelection*(s: PickerSession, rows: int, wrap = false) =
     s.preview.scrollItem = none(int)
   s.selected = some(item)
 
-proc dropItems*(s: PickerSession, keep: proc(item: PickerItem): bool) =
-  ## Remove the items `keep` refuses. The list keeps its order and the
-  ## selection its item, or follows the best again when that went.
-  var newIndex = newSeq[int](s.items.len)
-  var kept: seq[PickerItem]
-  for i, item in s.items:
-    if keep(item):
-      newIndex[i] = kept.len
-      kept.add item
-    else:
-      newIndex[i] = -1
-  if kept.len == s.items.len:
-    return
-
+proc reorderItems(s: PickerSession, newIndex: seq[int], kept: int) =
+  ## Move each item `i` to `newIndex[i]`, or drop it at -1; `kept` items stay.
+  ## The selection and the preview keep their items, matched items stay
+  ## matched and the rest are left to match.
   var droppedAbove = 0
   for row in 0 ..< min(s.topIndex, s.rowCount):
     if newIndex[s.rowItem(row)] < 0:
@@ -226,26 +233,43 @@ proc dropItems*(s: PickerSession, keep: proc(item: PickerItem): bool) =
       var moved = rank
       moved.index = newIndex[rank.index]
       ranks.add moved
-  var
-    pending: seq[int]
-    pendingAt = 0
-  for at, i in m.pending:
+  # What was left to match is no longer a tail of the items.
+  var pending: seq[int]
+  for at in m.pendingAt ..< m.pending.len:
+    if newIndex[m.pending[at]] >= 0:
+      pending.add newIndex[m.pending[at]]
+  for i in m.upTo ..< s.items.len:
     if newIndex[i] >= 0:
       pending.add newIndex[i]
-      if at < m.pendingAt:
-        inc pendingAt
-  var upTo = 0
-  for i in 0 ..< m.upTo:
-    if newIndex[i] >= 0:
-      inc upTo
-  m.ranks = ranks
+  pending.sort()
   m.pending = pending
-  m.pendingAt = pendingAt
-  m.upTo = upTo
+  m.pendingAt = 0
+  m.upTo = kept
   s.selected = remap(s.selected)
   s.preview.item = remap(s.preview.item)
   s.preview.scrollItem = remap(s.preview.scrollItem)
-  s.items = kept
+  var items = newSeq[PickerItem](kept)
+  for i in 0 ..< s.items.len:
+    if newIndex[i] >= 0:
+      items[newIndex[i]] = move s.items[i]
+  s.items = move items
+  # Ties go by the index, which moved; the keys are read from the items.
+  ranks.sort(s.rankOrder)
+  m.ranks = initRankBlocks(ranks)
+
+proc dropItems*(s: PickerSession, keep: proc(item: PickerItem): bool) =
+  ## Remove the items `keep` refuses. The list keeps its order and the
+  ## selection its item, or follows the best again when that went.
+  var newIndex = newSeq[int](s.items.len)
+  var kept = 0
+  for i, item in s.items:
+    if keep(item):
+      newIndex[i] = kept
+      inc kept
+    else:
+      newIndex[i] = -1
+  if kept < s.items.len:
+    s.reorderItems(newIndex, kept)
 
 proc keepSelectionVisible*(s: PickerSession, height: int) =
   ## Scroll the list so the selection shows in `height` rows, all of them

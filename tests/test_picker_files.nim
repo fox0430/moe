@@ -1,0 +1,449 @@
+#[###################### GNU General Public License 3.0 ######################]#
+#                                                                              #
+#  Copyright (C) 2017─2026 Shuhei Nogawa                                       #
+#                                                                              #
+#  This program is free software: you can redistribute it and/or modify        #
+#  it under the terms of the GNU General Public License as published by        #
+#  the Free Software Foundation, either version 3 of the License, or           #
+#  (at your option) any later version.                                         #
+#                                                                              #
+#  This program is distributed in the hope that it will be useful,             #
+#  but WITHOUT ANY WARRANTY; without even the implied warranty of              #
+#  MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the               #
+#  GNU General Public License for more details.                                #
+#                                                                              #
+#  You should have received a copy of the GNU General Public License           #
+#  along with this program.  If not, see <https://www.gnu.org/licenses/>.      #
+#                                                                              #
+#[############################################################################]#
+
+import std/[algorithm, monotimes, options, os, sequtils, strutils, unittest]
+from std/times import initDuration
+
+import pkg/chronos
+
+import ../src/moepkg/celina_backend
+import ../src/moepkg/[editor, types, config, handler, editor_redraw]
+import ../src/moepkg/command_handlers/result_processor
+import ../src/moepkg/picker/[files, render, session]
+from vim_like_test_helper import keysOf
+from ../src/moepkg/key_bindings/registry import keyComboToString
+
+let dir = getTempDir() / ("moe_test_picker_files_" & $getCurrentProcessId())
+
+var interruptedLooks = 0 ## Looks for a Ctrl-C while a key waited for the files.
+
+proc newFilesEditor(): Editor =
+  ## An editor that reads Ctrl-C while it waits, as the TUI does.
+  let config = newEditorConfig()
+  config.theme.kind = tkDefault
+  result = newEditor(config)
+  result.blockingWait.interrupted = proc(): bool {.closure, gcsafe, raises: [].} =
+    {.cast(gcsafe).}:
+      inc interruptedLooks
+    false
+
+proc runRegister(e: Editor, spec: string) =
+  ## Run `spec` as the keys of a register, as `@q` does.
+  discard e.playbackMacro(keysOf(spec).mapIt(it.keyComboToString))
+
+proc openFiles(e: Editor, limit = MaxPickerItems) =
+  ## Open the files picker over the active window.
+  e.state.enterPickerOverlay(
+    PickerSession(title: "Files", previews: true), "", e.activeWindow
+  )
+  e.state.picker.startFiles(limit)
+
+proc walk() =
+  ## Time for a small walk to end, taking nothing: shirabe says a run ended
+  ## only once all of it is taken.
+  sleep(1000)
+
+proc frame(e: Editor) =
+  ## What a frame does for the picker.
+  e.advancePickerItems(some(initDuration(milliseconds = 4)))
+
+proc waitUntil(e: Editor, cond: proc(): bool, limit = 10.seconds): bool =
+  ## Run frames until `cond` holds, for `limit` at most.
+  let deadline = Moment.now() + limit
+  while not cond():
+    if Moment.now() > deadline:
+      return false
+    waitFor sleepAsync(5.milliseconds)
+    if e.state.isPickerOverlay:
+      e.frame()
+  true
+
+proc settle(e: Editor): bool =
+  ## Run frames until the files are listed.
+  e.waitUntil(
+    proc(): bool =
+      not e.state.picker.listing
+  )
+
+proc keys(s: PickerSession): seq[string] =
+  for item in s.items:
+    result.add item.key
+
+proc sortedKeys(s: PickerSession): seq[string] =
+  s.keys.sorted
+
+template typeKeys(e: Editor, spec: string) =
+  for k in keysOf(spec):
+    check e.handleKeyCombo(k)
+
+suite "picker: files":
+  var home: string
+  setup:
+    home = getCurrentDir()
+    createDir(dir)
+    setCurrentDir(dir)
+  teardown:
+    setCurrentDir(home)
+    removeDir(dir)
+
+  test "The files under the working directory, opened from where they were listed":
+    createDir(dir / "sub")
+    writeFile(dir / "b.txt", "")
+    writeFile(dir / "sub" / "a b.txt", "")
+    let e = newFilesEditor()
+    e.openFiles()
+    check e.state.picker.listing
+    check e.settle()
+    let s = e.state.picker
+    check s.sortedKeys == @["b.txt", "sub" / "a b.txt"]
+    check s.state == pssDone
+    check s.files.isNil
+    check s.note == ""
+    for item in s.items:
+      check item.target.path == getCurrentDir() / item.key
+    check e.state.pickerView(10).title == "Files"
+
+  test "Hidden files, ignored files and links are passed over":
+    createDir(dir / ".git")
+    createDir(dir / "build")
+    writeFile(dir / ".gitignore", "build/\n*.log\n")
+    writeFile(dir / "a.txt", "")
+    writeFile(dir / "x.log", "")
+    writeFile(dir / ".hidden", "")
+    writeFile(dir / ".git" / "config", "")
+    writeFile(dir / "build" / "out.txt", "")
+    createSymlink(dir / "a.txt", dir / "link.txt")
+    let e = newFilesEditor()
+    e.openFiles()
+    check e.settle()
+    check e.state.picker.keys == @["a.txt"]
+    check e.state.picker.state == pssDone
+
+  test "A listing that runs past the limit is cut there":
+    createDir(dir / "many")
+    for i in 0 ..< 15:
+      writeFile(dir / "many" / $i, "")
+    let e = newFilesEditor()
+    e.openFiles(limit = 10)
+    check e.settle()
+    let s = e.state.picker
+    check s.items.len == 10
+    check s.state == pssCut
+    check s.note == "Stopped at 10 files"
+    check s.pickerCount.endsWith("+")
+
+  test "The end of the listing is drawn though no item comes with it":
+    # The last frame of a listing may change only how it went.
+    writeFile(dir / "a.txt", "")
+    let e = newFilesEditor()
+    e.openFiles()
+    check e.settle()
+    let s = e.state.picker
+    var before = e.frameKey
+    s.state = pssCut
+    check e.frameKey != before
+    before = e.frameKey
+    s.note = "Stopped"
+    check e.frameKey != before
+
+  test "The count says more may come while the files are listed":
+    writeFile(dir / "a.txt", "")
+    let e = newFilesEditor()
+    e.openFiles()
+    check e.state.picker.pickerCount == "0/0+"
+    check e.settle()
+    check e.state.picker.pickerCount == "1/1"
+
+  test "What was listed before the picker closed is kept for a resume":
+    writeFile(dir / "a", "")
+    writeFile(dir / "b", "")
+    let e = newFilesEditor()
+    e.openFiles()
+    # Listed both, with no frame to take them.
+    walk()
+    check e.state.picker.items.len == 0
+    e.typeKeys("<Esc><Esc>")
+    check not e.state.isPickerOverlay
+    check e.state.resumePickerOverlay(e.activeWindow)
+    e.frame()
+    let s = e.state.picker
+    check s.files.isNil
+    check s.sortedKeys == @["a", "b"]
+    check s.state == pssDone
+
+  test "Closed at once, the listing stops and a resume takes what came":
+    for i in 0 ..< 50:
+      createDir(dir / $i)
+      writeFile(dir / $i / "f.txt", "")
+    let e = newFilesEditor()
+    e.openFiles()
+    e.typeKeys("<Esc><Esc>")
+    check e.state.resumePickerOverlay(e.activeWindow)
+    check e.settle()
+    let s = e.state.picker
+    check s.files.isNil
+    # The stop may come after the walk ended.
+    if s.state == pssDone:
+      check s.items.len == 50
+    else:
+      check s.state == pssCut
+      check s.note == StoppedNote
+      check s.items.len <= 50
+
+  test "A working directory that is gone fails the listing":
+    let
+      gone = dir / "gone"
+      e = newFilesEditor()
+    createDir(gone)
+    setCurrentDir(gone)
+    removeDir(gone)
+    e.openFiles()
+    check e.state.picker.state == pssFailed
+    check e.state.picker.message.startsWith("Cannot get the working directory")
+    check not e.state.picker.listing
+    setCurrentDir(dir)
+
+  test "A key of a running register waits for the files, then opens":
+    for i in 0 ..< 200:
+      createDir(dir / $i)
+      writeFile(dir / $i / "f.txt", "")
+    writeFile(dir / "zzz.txt", "z\n")
+    let e = newFilesEditor()
+    e.openFiles()
+    # However fast they come, the replay opens the file the query names.
+    e.runRegister("zzz<Enter>")
+    check not e.state.isPickerOverlay
+    check e.activeBuffer.bufferName == some("zzz.txt")
+    check not e.waitingInPlace
+
+  test "Resumed, the files listed are kept though one is gone":
+    writeFile(dir / "a.txt", "")
+    writeFile(dir / "b.txt", "")
+    let e = newFilesEditor()
+    e.openFiles()
+    check e.settle()
+    e.typeKeys("<Esc><Esc>")
+    removeFile(dir / "a.txt")
+    e.typeKeys(":picker resume<Enter>")
+    check e.state.isPickerOverlay
+    check e.state.picker.sortedKeys == @["a.txt", "b.txt"]
+
+  test "An empty directory says there are no files":
+    let e = newFilesEditor()
+    e.openFiles()
+    check e.settle()
+    check e.state.picker.state == pssDone
+    check e.state.picker.message == "No files"
+
+  test "A key typed ahead of the frame finds what was listed":
+    writeFile(dir / "a.txt", "a\n")
+    writeFile(dir / "b.txt", "b\n")
+    let e = newFilesEditor()
+    e.openFiles()
+    walk()
+    check e.state.picker.items.len == 0
+    e.typeKeys("b<Enter>")
+    check e.activeBuffer.bufferName == some("b.txt")
+
+  test "A file opens by its name relative to the working directory, as :e names it":
+    createDir(dir / "sub")
+    writeFile(dir / "sub" / "a.txt", "a\n")
+    let e = newFilesEditor()
+    e.openFiles()
+    check e.settle()
+    let root = getCurrentDir()
+    # Whatever the working directory is by then, as for a resume after a :cd.
+    e.typeKeys("<Esc><Esc>")
+    setCurrentDir(dir / "sub")
+    check e.state.resumePickerOverlay(e.activeWindow)
+    e.typeKeys("<Enter>")
+    check e.activeBuffer.bufferName == some("a.txt")
+    check e.activeBuffer.getLine(0) == "a"
+    setCurrentDir(root)
+
+  test "The preview reads the file the list names, also after a :cd":
+    createDir(dir / "sub")
+    writeFile(dir / "sub" / "a.txt", "a\n")
+    let e = newFilesEditor()
+    e.openFiles()
+    check e.settle()
+    let now = getMonoTime()
+    e.advancePickerPreview(now, onScreen = true)
+    e.advancePickerPreview(now + PreviewSettle, onScreen = true)
+    check e.pickerPreviewView.buffer.getLine(0) == "a"
+    # And after a :cd, as the list still does.
+    let root = getCurrentDir()
+    e.typeKeys("<Esc><Esc>")
+    setCurrentDir(dir / "sub")
+    check e.state.resumePickerOverlay(e.activeWindow)
+    e.advancePickerPreview(now, onScreen = true)
+    e.advancePickerPreview(now + PreviewSettle, onScreen = true)
+    check e.pickerPreviewView.buffer != nil
+    check e.pickerPreviewView.buffer.getLine(0) == "a"
+    setCurrentDir(root)
+
+  test "A typed Enter opens the best shown, not a better match that came since":
+    writeFile(dir / "xmainx.txt", "shown\n")
+    writeFile(dir / "main", "came\n")
+    let e = newFilesEditor()
+    e.state.enterPickerOverlay(PickerSession(title: "Files"), "", e.activeWindow)
+    let s = e.state.picker
+    s.items.add PickerItem(
+      key: "xmainx.txt", target: PickerTarget(kind: ptkFile, path: dir / "xmainx.txt")
+    )
+    e.typeKeys("main")
+    e.frame()
+    check s.selectedItem.get.key == "xmainx.txt"
+    # Taken after the frame drew the list, and a better match.
+    s.items.add PickerItem(
+      key: "main", target: PickerTarget(kind: ptkFile, path: dir / "main")
+    )
+    e.typeKeys("<Enter>")
+    check e.activeBuffer.getLine(0) == "shown"
+
+  test "A replayed move waits for the files, so it lands where it would on all":
+    for i in 0 ..< 200:
+      createDir(dir / $i)
+      writeFile(dir / $i / "f.txt", "")
+    writeFile(dir / "zz.txt", "")
+    writeFile(dir / "zzz.txt", "")
+    writeFile(dir / "zzzz.txt", "")
+    # The second best for the query, with all the files listed.
+    let listed = newFilesEditor()
+    listed.openFiles()
+    check listed.settle()
+    listed.typeKeys("zz")
+    listed.frame()
+    let s = listed.state.picker
+    let second = s.items[s.rowItem(1)].key
+    listed.typeKeys("<Esc><Esc>")
+
+    let e = newFilesEditor()
+    e.openFiles()
+    e.runRegister("zz<C-n><Enter>")
+    check not e.state.isPickerOverlay
+    check e.activeBuffer.bufferName == some(second)
+
+  test "The files are listed in path order, whichever came first":
+    for name in ["c", "a", "b"]:
+      writeFile(dir / name, "")
+    let e = newFilesEditor()
+    e.openFiles()
+    check e.settle()
+    let s = e.state.picker
+    var rows: seq[string]
+    for row in 0 ..< s.rowCount:
+      rows.add s.items[s.rowItem(row)].key
+    check rows == @["a", "b", "c"]
+
+  test "A replay opens the same of the files that match alike, whichever came first":
+    for i in 0 ..< 200:
+      createDir(dir / $i)
+      writeFile(dir / $i / "f.txt", "")
+    createDir(dir / "b")
+    createDir(dir / "a")
+    writeFile(dir / "b" / "main.txt", "b\n")
+    writeFile(dir / "a" / "main.txt", "a\n")
+    let e = newFilesEditor()
+    e.openFiles()
+    e.runRegister("main.txt<Enter>")
+    check e.activeBuffer.bufferName == some("a" / "main.txt")
+
+  test "Scrolling the preview leaves the selection following the best":
+    writeFile(dir / "xmainx.txt", "shown\n")
+    writeFile(dir / "main", "came\n")
+    let e = newFilesEditor()
+    e.state.enterPickerOverlay(
+      PickerSession(title: "Files", previews: true), "", e.activeWindow
+    )
+    let s = e.state.picker
+    s.items.add PickerItem(
+      key: "xmainx.txt", target: PickerTarget(kind: ptkFile, path: dir / "xmainx.txt")
+    )
+    e.typeKeys("main")
+    e.frame()
+    e.typeKeys("<S-Down>")
+    check s.selected.isNone
+    s.items.add PickerItem(
+      key: "main", target: PickerTarget(kind: ptkFile, path: dir / "main")
+    )
+    e.frame()
+    check s.selectedItem.get.key == "main"
+
+  test "Scrolling the preview scrolls the item shown, not a better match that came since":
+    writeFile(dir / "xmainx.txt", "shown\n")
+    writeFile(dir / "main", "came\n")
+    let e = newFilesEditor()
+    e.state.enterPickerOverlay(
+      PickerSession(title: "Files", previews: true), "", e.activeWindow
+    )
+    let s = e.state.picker
+    s.items.add PickerItem(
+      key: "xmainx.txt", target: PickerTarget(kind: ptkFile, path: dir / "xmainx.txt")
+    )
+    e.typeKeys("main")
+    e.frame()
+    s.items.add PickerItem(
+      key: "main", target: PickerTarget(kind: ptkFile, path: dir / "main")
+    )
+    e.typeKeys("<S-Down>")
+    check s.rowCount == 1
+    check s.selectedItem.get.key == "xmainx.txt"
+
+  test "A typed move goes over the rows drawn, not ones that came since":
+    let e = newFilesEditor()
+    e.state.enterPickerOverlay(PickerSession(title: "Files"), "", e.activeWindow)
+    let s = e.state.picker
+    s.items.add PickerItem(
+      key: "za.txt", target: PickerTarget(kind: ptkFile, path: dir / "za.txt")
+    )
+    e.typeKeys("a")
+    e.frame()
+    s.items.add PickerItem(
+      key: "a.txt", target: PickerTarget(kind: ptkFile, path: dir / "a.txt")
+    )
+    # Round the one row drawn.
+    e.typeKeys("<C-n>")
+    check s.rowCount == 1
+    check s.selectedItem.get.key == "za.txt"
+
+  test "A typed Enter on an empty list drawn beeps, though files came since":
+    writeFile(dir / "a.txt", "a\n")
+    let e = newFilesEditor()
+    e.state.enterPickerOverlay(PickerSession(title: "Files"), "", e.activeWindow)
+    let s = e.state.picker
+    e.typeKeys("a")
+    e.frame()
+    s.items.add PickerItem(
+      key: "a.txt", target: PickerTarget(kind: ptkFile, path: dir / "a.txt")
+    )
+    e.typeKeys("<Enter>")
+    check e.state.isPickerOverlay
+    check s.rowCount == 0
+
+  test "A key a mapping of a typed key gives does not wait for the files":
+    # As `cnoremap <C-j> <Down>`: the user is there, so it acts on the list shown.
+    for i in 0 ..< 2000:
+      writeFile(dir / ("f" & $i), "")
+    let e = newFilesEditor()
+    e.openFiles()
+    interruptedLooks = 0
+    discard e.playbackKeyCombos(keysOf("<C-n>"))
+    check interruptedLooks == 0
+    check e.state.isPickerOverlay

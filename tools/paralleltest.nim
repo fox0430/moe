@@ -11,6 +11,7 @@
 #   MOE_TEST_SHARDS    total number of shards (default: 1, i.e. run everything)
 #   MOE_TEST_SHARD     1-based index of the shard to run (default: 1)
 #   MOE_TEST_DRY_RUN   list the selected files and exit without running them
+#   MOE_TEST_NIM_FLAGS extra flags for `nim c`, e.g. "--opt:size"
 
 import std/[algorithm, osproc, os, strutils, sequtils]
 
@@ -167,13 +168,20 @@ proc main() =
   proc withTimeout(sec: int, command: string): string =
     "timeout --foreground --kill-after=5 " & $sec & " " & command
 
+  # CI passes "--opt:size": some bugs show only in optimized C.
+  let nimC =
+    if getEnv("MOE_TEST_NIM_FLAGS").len > 0:
+      "nim c " & getEnv("MOE_TEST_NIM_FLAGS") & " "
+    else:
+      "nim c "
+
   proc buildCommand(file: string): string =
     if timeoutSec > 0:
       let binary = "tests" / file.changeFileExt("")
-      withTimeout(compileTimeoutSec, "nim c tests/" & file) & " && " &
+      withTimeout(compileTimeoutSec, nimC & "tests/" & file) & " && " &
         withTimeout(timeoutSec, binary)
     else:
-      "nim c -r tests/" & file
+      nimC & "-r tests/" & file
 
   let commands = parallelFiles.mapIt(buildCommand(it))
 

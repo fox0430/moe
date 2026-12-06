@@ -76,7 +76,7 @@ type
     lspActivity*: int
     notifications*: int
     screenCursor*: tuple[x, y: int, visible: bool]
-    picker*: tuple[open: bool, items, ranks, upTo, pendingAt: int]
+    picker*: tuple[open: bool, items, ranks, upTo, pendingAt, state: int, note: string]
     pickerPreview*: tuple[bufferId, contentVersion, decorationVersion: int]
       ## The editor's buffer the picker previews, which no window may show
 
