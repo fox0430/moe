@@ -47,7 +47,8 @@ import
   wanted_column,
   search_ops,
   uri_utils
-import command_handlers/visual_handler
+import command_handlers/[visual_handler, ex_range]
+import editor_substitute
 
 type
   LineStyleContext* = object
@@ -135,21 +136,57 @@ proc resolveLineBg(
   else:
     none(ColorValue)
 
-proc shownSearch(e: Editor): SearchSpec =
+type ShownSearch* = object
+  spec*: SearchSpec
+  lines*: Option[Slice[int]]
+    ## The lines it shows on; none for all. From shownSearch, in the text
+    ## before a `:s` preview; from shownSearchIn, in the window's buffer
+
+proc shownSubstituteLines(e: Editor, range: ExLineRange): Option[Slice[int]] =
+  ## The lines of the text before the `:s` preview 'incsearch' highlights in,
+  ## as Vim's search_first_line and search_last_line. Worked out from the
+  ## buffer as it is now, so lines added since the `:s` was typed count, but
+  ## not from the lines the preview broke, which the range no longer names.
+  template preview(): untyped =
+    e.state.ui.substitutePreview
+
+  if e.holdsLatestPreviewText(e.activeBuffer):
+    return preview.searchLines
+  let line = if preview.isActive: preview.originalCursor.line else: e.cursor.line
+  e.activeBuffer.substituteSearchLines(range, line)
+
+proc shownSearch(e: Editor): ShownSearch =
   ## The search the hlsearch highlight draws. With 'incsearch', what the :s
-  ## being typed looks for, as its preview and cursor jump do, or what the
-  ## search prompt holds. The status line counts the same search with
+  ## being typed looks for, in its range, as its preview and cursor jump do, or
+  ## what the search prompt holds. The status line counts the same search with
   ## `updateSearchCount`, but none while a command line is typed.
   let state = e.state
-  let typed =
-    if state.isCommandOverlay and state.input.search.incsearch:
-      let target = e.commandLineParser.typedSubstitutePattern(
-        e.commandLineParser.parseSubstitute(state.commandLine)
-      )
-      SearchSpec(pattern: target.pattern, match: target.match)
-    else:
-      SearchSpec(pattern: state.incrementalSearchLine)
-  state.shownSearch(typed)
+  var typed = SearchSpec()
+  if state.isCommandOverlay and state.input.search.incsearch:
+    let parsed = e.commandLineParser.parseSubstitute(state.commandLine)
+    let target = e.commandLineParser.typedSubstitutePattern(parsed)
+    if target.pattern.len > 0:
+      let lines = e.shownSubstituteLines(parsed.range)
+      # A range that names no line shows the last search, as in Vim.
+      if lines.isSome:
+        return ShownSearch(
+          spec: SearchSpec(pattern: target.pattern, match: target.match), lines: lines
+        )
+  else:
+    typed = SearchSpec(pattern: state.incrementalSearchLine)
+  ShownSearch(spec: state.shownSearch(typed))
+
+proc shownSearchIn*(e: Editor, textBuffer: TextBuffer): ShownSearch =
+  ## What the hlsearch highlight draws in a window on `textBuffer`, worked out
+  ## once a window, and on which of its lines. The lines go by number in every
+  ## window, as Vim's do, and in the buffer a `:s` preview writes, down with
+  ## the lines it broke.
+  if not e.state.input.search.hlsearch:
+    return
+  result = e.shownSearch()
+  if result.lines.isSome and e.holdsLatestPreviewText(textBuffer):
+    result.lines.get.b =
+      e.state.ui.substitutePreview.swap.get.rowAcross(result.lines.get.b)
 
 proc blockShownOn(
     e: Editor, ctx: RenderContext, lineIndex: int, text: string
@@ -234,12 +271,11 @@ proc newLineStyleContext*(
     for m in findAllUris(fullLine, textBuffer.maxHighlightLineLength):
       result.uriRanges.add ColumnRange(startCol: m.start, endCol: m.finish + 1)
 
-  if textBuffer != nil and e.state.input.search.hlsearch:
-    let spec = e.shownSearch()
-    if spec.pattern.len > 0:
-      result.searchRanges = fullLine.findSearchMatchRanges(
-        spec.pattern, e.state.input.search.ignoresCase(spec), spec.match
-      )
+  if textBuffer != nil and ctx.search.pattern.len > 0 and
+      (ctx.searchLines.isNone or lineIndex in ctx.searchLines.get):
+    result.searchRanges = fullLine.findSearchMatchRanges(
+      ctx.search.pattern, e.state.input.search.ignoresCase(ctx.search), ctx.search.match
+    )
 
   template preview(): untyped =
     e.state.ui.substitutePreview
@@ -1348,6 +1384,7 @@ proc renderWindow*(
       window.cursor.column
 
   # Create render context for this window
+  let shown = e.shownSearchIn(window.buffer)
   var ctx = RenderContext(
     cursorLine: window.cursor.line,
     cursorCol: window.cursor.column,
@@ -1363,6 +1400,8 @@ proc renderWindow*(
     windowMode: window.mode,
     windowRightEdge: e.textRightEdge(window),
     isActiveWindow: isActiveWindow,
+    search: shown.spec,
+    searchLines: shown.lines,
     # Virtual text caches (inlay hints, ...) track the active buffer, so only
     # the active window draws them.
     virtualTextProviders:

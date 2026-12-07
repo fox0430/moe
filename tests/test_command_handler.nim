@@ -20,7 +20,7 @@
 import std/[unittest, options, strutils, sets, os]
 import pkg/results
 import ../src/moepkg/[buffer, command_line, command_config, command_registry, modes]
-import ../src/moepkg/command_handlers/[command_handler, handler_result]
+import ../src/moepkg/command_handlers/[command_handler, handler_result, ex_range]
 import ../src/moepkg/syntax/tokenizer
 
 proc setupHandler(): CommandModeHandler =

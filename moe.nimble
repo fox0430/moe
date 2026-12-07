@@ -9,7 +9,7 @@ bin = @["moe"]
 
 # Dependencies
 
-requires "nim >= 2.0.10"
+requires "nim >= 2.2.4"
 requires "results >= 0.5.1"
 requires "celina >= 0.17.0"
 requires "parsetoml >= 0.7.1"
@@ -22,6 +22,8 @@ requires "shirabe >= 0.1.0"
 # Optional Matter engine. No grammars bundled.
 feature "matter":
   requires "https://github.com/elcritch/matter >= 0.6.0"
+  # matter 0.6.x does not compile against reni 0.4.0.
+  requires "https://github.com/fox0430/reni >= 0.4.1"
 
 task release, "Build for release":
   exec "nimble build -d:release"

@@ -165,7 +165,9 @@ We recommend Linux environments.
 ### Requires
 
 
-- [Nim](https://nim-lang.org) 2.0.10 or higher
+- [Nim](https://nim-lang.org) 2.2.4 or higher
+
+- [git](https://git-scm.com)
 
 
 - [xclip](https://github.com/astrand/xclip) v0.13 or higher (Option on GNU/Linux)
@@ -187,8 +189,8 @@ Check [detail](https://github.com/fox0430/moe/blob/v0.4.0/documents/overview.md)
 Version >= 0.5.0 ([Celina](https://github.com/fox0430/celina) base)
 
 ```sh
-# Latest developmental state inside Github repository
-nimble install moe@#head
+nimble refresh               # Update the nimble package list
+nimble install -y moe@#head  # Install moe from the head of the GitHub repository
 ```
 
 Check [detail](https://github.com/fox0430/moe/blob/develop/documents/overview.md)

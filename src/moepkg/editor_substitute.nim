@@ -55,6 +55,11 @@ proc holdsPreviewText*(e: Editor, buffer: TextBuffer): bool =
 
   preview.isActive and preview.swap.isSome and preview.buffer == buffer
 
+proc holdsLatestPreviewText*(e: Editor, buffer: TextBuffer): bool =
+  ## Whether `buffer` holds the preview's lines and nothing changed it since,
+  ## so its swap still maps rows between the two texts.
+  e.holdsPreviewText(buffer) and buffer.isLatest(e.state.ui.substitutePreview.swap.get)
+
 proc inPreview*(e: Editor, pos: BufferPosition): BufferPosition =
   ## Where the preview took a pre-preview cursor at `pos`: down with its line,
   ## as a mark, and on what is left of it.

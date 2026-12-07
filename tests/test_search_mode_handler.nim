@@ -29,7 +29,7 @@ import
     filer, search_ops, search_utils, key_bindings, unicode_utils, buffer_manager,
   ]
 import ../src/moepkg/command_handlers/search_mode_handler {.all.}
-import ../src/moepkg/command_handlers/result_processor
+import ../src/moepkg/command_handlers/[command_mode_handler, result_processor]
 import ../src/moepkg/editor_render_window {.all.}
 
 proc setSearchText(e: Editor, text: string) =
@@ -37,6 +37,16 @@ proc setSearchText(e: Editor, text: string) =
   ## matching the state after the user has typed the text.
   e.state.input.line.text = text
   e.state.input.line.cursor = text.charLen
+
+proc typeCommandLine(e: Editor, text: string) =
+  ## `text` typed on the `:` line in place of what it holds, opened if closed,
+  ## so the `:s` preview follows it.
+  if not e.state.isCommandOverlay:
+    e.state.enterCommandOverlay()
+  e.state.input.line.text = ""
+  e.state.input.line.cursor = 0
+  for ch in text:
+    discard e.handleCommandModeKeyCombo(KeyCombo(isSpecial: false, char: $ch))
 
 proc backspace(e: Editor) =
   discard e.handleSearchModeKeyCombo(KeyCombo(isSpecial: true, special: skBackspace))
@@ -1432,7 +1442,10 @@ suite "Search highlight after :noh":
     Enter = KeyCombo(isSpecial: true, special: skEnter)
 
   proc matchesOnFirstLine(e: Editor): int =
-    let ctx = RenderContext(windowMode: EditorMode.Normal)
+    let shown = e.shownSearchIn(e.activeBuffer)
+    let ctx = RenderContext(
+      windowMode: EditorMode.Normal, search: shown.spec, searchLines: shown.lines
+    )
     e.newLineStyleContext(e.activeBuffer, 0, e.activeBuffer.getLine(0), ctx).searchRanges.len
 
   proc openSearch(e: Editor, typed = "") =
@@ -1513,19 +1526,19 @@ suite "Search highlight after :noh":
 
   test "A :s being typed shows its pattern, and leaving hides it again":
     let e = nohAfterSearch()
-    e.state.enterCommandOverlay()
-    e.state.input.line.text = "s/bar"
+    e.typeCommandLine("s/bar")
     check e.matchesOnFirstLine == 1
     e.state.exitOverlay(okCommand)
     check e.matchesOnFirstLine == 0
 
   test "A :s being typed with an empty pattern shows the last search":
     let e = nohAfterSearch()
-    e.state.enterCommandOverlay()
-    e.state.input.line.text = "s/"
+    # The preview would take the match away.
+    e.config.highlight.replaceText = false
+    e.typeCommandLine("s/")
     check e.matchesOnFirstLine == 0
     # As its cursor jump does, once the delimiter ends the empty pattern.
-    e.state.input.line.text = "s//"
+    e.typeCommandLine("s//")
     check e.matchesOnFirstLine == 2
 
   test "Without 'incsearch' a pattern typed after :noh stays hidden":
@@ -1535,27 +1548,24 @@ suite "Search highlight after :noh":
     check e.matchesOnFirstLine == 0
     discard e.handleSearchModeKeyCombo(Esc)
 
-    e.state.enterCommandOverlay()
-    e.state.input.line.text = "s/fo"
+    e.typeCommandLine("s/fo")
     check e.matchesOnFirstLine == 0
 
   test "A :s being typed highlights what its regex replaces":
     let e = nohAfterSearch("foo abc a.c foo(")
-    e.state.enterCommandOverlay()
-    e.state.input.line.text = "s/a.c"
+    e.typeCommandLine("s/a.c")
     check e.matchesOnFirstLine == 2
     # Not yet a regex, so nothing.
-    e.state.input.line.text = "s/foo("
+    e.typeCommandLine("s/foo(")
     check e.matchesOnFirstLine == 0
 
   test "'smartcase' holds for the :s being typed":
     let e = nohAfterSearch("Foo foo")
     e.state.input.search.ignorecase = true
     e.state.input.search.smartcase = true
-    e.state.enterCommandOverlay()
-    e.state.input.line.text = "s/Foo"
+    e.typeCommandLine("s/Foo")
     check e.matchesOnFirstLine == 1
-    e.state.input.line.text = "s/foo"
+    e.typeCommandLine("s/foo")
     check e.matchesOnFirstLine == 2
 
   test "An executed :s ends :noh and shows the matches it made the last search":
@@ -1601,8 +1611,7 @@ suite "Search highlight after :noh":
 
   test "An escaped delimiter in a :s finds the character, kept as typed":
     let e = nohAfterSearch("foo a/b")
-    e.state.enterCommandOverlay()
-    e.state.input.line.text = "s/a\\/b"
+    e.typeCommandLine("s/a\\/b")
     check e.matchesOnFirstLine == 1
     e.state.exitOverlay(okCommand)
     check e.executeCommandOverlay(":s/a\\/b/x/") == roContinue
@@ -1654,8 +1663,7 @@ suite "Search highlight after :noh":
     check e.matchesOnFirstLine == 2
     discard e.handleSearchModeKeyCombo(Esc)
 
-    e.state.enterCommandOverlay()
-    e.state.input.line.text = "s/bar"
+    e.typeCommandLine("s/bar")
     check e.matchesOnFirstLine == 2
 
   test ":s replaces what the last search it leaves shows":

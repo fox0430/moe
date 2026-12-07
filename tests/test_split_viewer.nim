@@ -22,7 +22,7 @@
 ## never registered as a buffer, so it cannot be listed, switched to, or left
 ## behind, and ending the viewer leaves the window's tab as it was.
 
-import std/[unittest, os, options, strutils, times, monotimes]
+import std/[unittest, os, options, strutils, times, monotimes, tempfiles]
 
 import pkg/[results, celina]
 
@@ -1229,7 +1229,7 @@ suite "Split viewer - with the FileTree sidebar":
       removeFile(path)
     let tree = e.loneSidebar()
     e.resize(100, 30)
-    require tree.viewport.width == tree.fixedWidth.get
+    require tree.viewport.width == e.screenSize.width
 
     let (win, _) = e.openHelp()
 
@@ -1237,6 +1237,39 @@ suite "Split viewer - with the FileTree sidebar":
     check e.windowManager.windows.len == 2
     check win.viewport.x + win.viewport.width == e.screenSize.width
     e.checkSidebar(tree)
+
+  test "a widened tree cuts names at its own width":
+    let dir = createTempDir("moe_sv_tree_", "_names")
+    defer:
+      removeDir(dir)
+    let longName = "a".repeat(60) & ".txt"
+    let path = dir / longName
+    writeFile(path, "line0\n")
+    let e = createTestEditor()
+    require e.editFile(path).isOk
+    var screen = newBuffer(e.screenSize.width, e.screenSize.height)
+
+    proc nameLine(tree: EditorWindow): string =
+      for i in 0 ..< tree.buffer.len:
+        if ($tree.buffer[i]).contains("aaaa"):
+          return $tree.buffer[i]
+
+    let fileWin = e.activeWindow
+    let tree = e.openFileTree()
+    e.render(screen)
+    require tree.viewport.width < longName.len
+    check tree.nameLine.endsWith("~")
+
+    e.focus(fileWin)
+    require not e.closeWindow()
+    require tree.viewport.width == e.screenSize.width
+    e.render(screen)
+    check tree.nameLine.endsWith(longName)
+
+    e.run(HandlerResult(kind: hrFileTreeOpenFile, fileTreeFilePath: path))
+    require tree.viewport.width == tree.fixedWidth.get
+    e.render(screen)
+    check tree.nameLine.endsWith("~")
 
   test "after a resize, a file from a lone sidebar still opens beside it":
     let (e, path) = editorOnFile("moe_sv_tree_resize_open.txt")
@@ -1705,8 +1738,8 @@ suite "Tab commands from the FileTree sidebar":
         cleanup(name)
       discard second.insertText(BufferPosition(line: 0, column: 0), "typed ")
       let tree = e.loneSidebar()
-      # A resize shrinks the lone sidebar to its fixed width.
-      e.resize(e.screenSize.width + 10, e.screenSize.height)
+      # Narrow the tree so the width check catches a window that inherits it.
+      tree.viewport.width = tree.fixedWidth.get
       require tree.viewport.width < e.screenSize.width
       let height = tree.viewport.height
       let buffersBefore = e.buffers.len
