@@ -165,7 +165,7 @@ We recommend Linux environments.
 ### Requires
 
 
-- [Nim](https://nim-lang.org) 2.0.10 or higher
+- [Nim](https://nim-lang.org) 2.2.4 or higher
 
 
 - [xclip](https://github.com/astrand/xclip) v0.13 or higher (Option on GNU/Linux)

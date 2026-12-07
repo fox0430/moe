@@ -225,7 +225,7 @@ proc pthreadSigmask(
 proc setSignal(
   sig: cint, handler: typeof(SIG_DFL)
 ): typeof(SIG_DFL) {.importc: "signal", header: "<signal.h>".}
-  ## Nim 2.0's posix.signal drops the return value.
+  ## posix.signal drops the return value before Nim 2.2.6.
 
 proc exec(file: string, args: seq[string]): OSErrorCode =
   ## Replace this process with `file`. Returns only on failure, with the error.

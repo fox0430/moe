@@ -7,7 +7,7 @@ Currently you can use normal mode, visual mode, replace mode, insert mode, comma
 # Install and compile
 
 ## Requires
-- [Nim](https://nim-lang.org) 2.0.10 or higher
+- [Nim](https://nim-lang.org) 2.2.4 or higher
 
 ### Install
 
