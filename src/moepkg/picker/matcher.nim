@@ -109,12 +109,8 @@ proc vimChar(r: Rune): int32 =
   ## The character Vim reads: an undecodable byte is its value.
   if r.isInvalidByteRune: r.invalidByteValue.int32 else: r.int32
 
-proc charAt(text: string, i: int): tuple[c: int32, next: int] =
-  ## The first code point of the character at byte `i` and the byte after its
-  ## composing characters. A lam and an alef stay two characters, as in the
-  ## editor's columns, unlike Vim with 'arabicshape'.
-  if text[i].uint8 < 0x80'u8 and (i + 1 >= text.len or text[i + 1].uint8 < 0x80'u8):
-    return (text[i].int32, i + 1)
+proc composedCharAt(text: string, i: int): tuple[c: int32, next: int] =
+  ## `charAt` past the ASCII shortcut.
   var (prev, size) = text.charAtByte(i)
   result = (vimChar(prev), i + size)
   while result.next < text.len:
@@ -123,6 +119,17 @@ proc charAt(text: string, i: int): tuple[c: int32, next: int] =
       break
     prev = r
     result.next += rsize
+
+proc charAt(text: string, i: int): tuple[c: int32, next: int] {.inline.} =
+  ## The first code point of the character at byte `i` and the byte after its
+  ## composing characters. A lam and an alef stay two characters, as in the
+  ## editor's columns, unlike Vim with 'arabicshape'.
+  # Inlined for an ASCII character, as most of a path is: the matching loops
+  # spend most of their time here.
+  if text[i].uint8 < 0x80'u8 and (i + 1 >= text.len or text[i + 1].uint8 < 0x80'u8):
+    (text[i].int32, i + 1)
+  else:
+    text.composedCharAt(i)
 
 proc toLowerVim(c: int32): int32 =
   utfToLower(Rune(c)).int32
@@ -162,6 +169,17 @@ proc hasMatch(w: FuzzyWord, key: string): bool =
   ## candidate.
   var h = 0
   for k in 0 ..< w.chars.len:
+    if w.chars[k] < 0x80 and w.upper[k] < 0x80:
+      # An ASCII byte is always the first code point of a character.
+      let
+        a = char(w.chars[k])
+        b = char(w.upper[k])
+      while h < key.len and key[h] != a and key[h] != b:
+        inc h
+      if h >= key.len:
+        return false
+      h = key.charAt(h).next
+      continue
     var found = false
     while h < key.len:
       let (c, next) = key.charAt(h)
@@ -215,17 +233,23 @@ proc bonusOf(last, c: int32): float =
 
 proc setupHaystack(mt: var FuzzyMatcher, key: string) =
   ## Vim's setup_match_struct().
-  mt.hay.setLen 0
-  mt.bonus.setLen 0
+  # Sized for a byte a character and cut after: `add` costs more than the rest.
+  let most = min(key.len, FuzzyMaxChars)
+  mt.hay.setLen most
+  mt.bonus.setLen most
   var
     i = 0
+    n = 0
     prev = '/'.int32
-  while i < key.len and mt.hay.len < FuzzyMaxChars:
+  while i < key.len and n < most:
     let (c, next) = key.charAt(i)
-    mt.hay.add c.toLowerVim
-    mt.bonus.add bonusOf(prev, c)
+    mt.hay[n] = c.toLowerVim
+    mt.bonus[n] = bonusOf(prev, c)
+    inc n
     prev = c
     i = next
+  mt.hay.setLen n
+  mt.bonus.setLen n
 
 proc matchRow(
     hay: openArray[int32],
@@ -293,6 +317,38 @@ proc wordScore(mt: var FuzzyMatcher, w: FuzzyWord): float =
     swap mt.lastM, mt.currM
     matchRow(mt.hay, mt.bonus, w.lower[i], i, n, mt.currD, mt.currM, mt.lastD, mt.lastM)
   mt.currM[m - 1]
+
+proc charWordScore(w: FuzzyWord, key: string, position: var int): float =
+  ## `wordScore` of a one-character word, and its position as `wordPositions`
+  ## finds it, in one pass over `key` with no haystack: the first key typed
+  ## matches nearly every candidate.
+  let needle = w.lower[0]
+  var
+    i = 0
+    j = 0
+    prev = '/'.int32
+    first = 0'i32
+    prevScore = NegInf
+  while i < key.len and j < FuzzyMaxChars:
+    let (c, next) = key.charAt(i)
+    if j == 0:
+      first = c
+    let gapped = prevScore + ScoreGapTrailing
+    if c.toLowerVim == needle:
+      let score = (j.float * ScoreGapLeading) + bonusOf(prev, c)
+      # The latest best path ends where the match scores the row's best.
+      if score >= gapped:
+        position = j
+      prevScore = max(score, gapped)
+    else:
+      prevScore = gapped
+    prev = c
+    i = next
+    inc j
+  if j == 1 and first.toLowerVim == needle:
+    position = 0
+    return Inf
+  prevScore
 
 proc wordPositions(
     mt: var FuzzyMatcher, w: FuzzyWord, positions: var seq[int], offset: int
@@ -408,13 +464,20 @@ proc matchWords(
       return none(int)
     if not w.hasMatch(key):
       return none(int)
-    if not haySet:
+    if not haySet and chars > 1:
       mt.setupHaystack(key)
       haySet = true
+    let wantsPositions = wanted == pwAll or wanted == pwFirstWord and wi == 0
+    if wantsPositions and positions.len < count + chars:
+      positions.setLen count + chars
     let s =
-      if wanted == pwAll or wanted == pwFirstWord and wi == 0:
-        if positions.len < count + chars:
-          positions.setLen count + chars
+      if chars == 1:
+        var position = 0
+        let score = w.charWordScore(key, position)
+        if wantsPositions:
+          positions[count] = position
+        score
+      elif wantsPositions:
         mt.wordPositions(w, positions, count)
       else:
         mt.wordScore(w)

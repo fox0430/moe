@@ -22,6 +22,8 @@
 
 import std/[options, os, strutils]
 
+import path_key
+
 var homeDirs: Option[seq[string]]
   ## `$HOME` and the path it resolves to, read on first use
 
@@ -59,3 +61,11 @@ proc homeReplace*(path: string, homes: openArray[string] = homePrefixes()): stri
         (path.len == home.len or path[home.len] == DirSep):
       return "~" & path[home.len .. ^1]
   path
+
+proc shortName*(path: string): string =
+  ## `path` short against the working directory, or as it is when that is
+  ## gone.
+  try:
+    path.shortenedName(getCurrentDir())
+  except OSError:
+    path

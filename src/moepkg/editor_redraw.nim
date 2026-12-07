@@ -72,8 +72,12 @@ proc frameKey*(e: Editor): FrameKey =
     result.notifications = s.notificationPopup.generation
   result.screenCursor = (s.screenCursor.x, s.screenCursor.y, s.cursorVisible)
   if s.isPickerOverlay and s.picker != nil:
-    let m = s.picker.matches
-    result.picker = (true, s.picker.items.len, m.ranks.len, m.upTo, m.pendingAt)
+    let p = s.picker
+    template m(): untyped =
+      p.matches
+
+    result.picker =
+      (true, p.items.len, m.ranks.len, m.upTo, m.pendingAt, p.state.ord, p.note)
     let previewed = s.previewedBuffer
     if previewed.isSome:
       for b in e.buffers:

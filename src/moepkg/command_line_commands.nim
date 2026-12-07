@@ -714,11 +714,11 @@ const CommandLineCommandTable*: seq[CommandLineCommandSpec] = @[
   # Picker
   CommandLineCommandSpec(
     name: "picker",
-    completionDescription: "Pick from a list filtered as you type; e.g. picker buffers",
+    completionDescription: "Pick from a list filtered as you type; e.g. picker files",
     helpEntries: @[
       HelpEntry(
         syntax: "picker source",
-        description: "Pick from a list filtered as you type; e.g. `picker buffers`",
+        description: "Pick from a list filtered as you type; e.g. `picker files`",
       ),
       HelpEntry(
         syntax: "picker source -- query",
