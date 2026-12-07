@@ -164,6 +164,9 @@ type
     isActiveWindow*: bool ## Whether the window being rendered is the active one
     virtualTextProviders*: seq[VirtualTextProvider]
       ## Feature-agnostic suppliers of virtual text (inlay hints, etc.)
+    searchLines*: Option[Slice[int]]
+      ## The lines of the window's buffer the hlsearch highlight draws on;
+      ## none for all
 
   IndentInfo* = object
     ## Cached indentation analysis for a line to avoid O(n²) performance

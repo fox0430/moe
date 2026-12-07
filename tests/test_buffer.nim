@@ -3202,6 +3202,24 @@ suite "Buffer - NoUndo swaps":
     check b.markAcross(BufferPosition(line: 1, column: 0), swap) ==
       some(BufferPosition(line: 2, column: 0))
 
+  test "rowAcross takes a line to the last row its hunk or a hunk above left":
+    let b = newTextBuffer("a\nb\nc\nd\ne")
+    let swap = b.replaceLineSpansNoUndo(
+      [
+        LineEdit(start: 1, delete: 1, insert: @["b1", "b2"]),
+        LineEdit(start: 3, delete: 1, insert: @["d1", "d2", "d3"]),
+      ]
+    ).get
+    check b.textOf == @["a", "b1", "b2", "c", "d1", "d2", "d3", "e"]
+    check (0 .. 4).toSeq.mapIt(swap.rowAcross(it)) == @[0, 2, 3, 6, 7]
+
+  test "rowAcross keeps every line of a shrunk hunk on its new lines":
+    let b = newTextBuffer("a\nb\nc\nd\ne")
+    let swap =
+      b.replaceLineSpansNoUndo([LineEdit(start: 1, delete: 3, insert: @["x"])]).get
+    check b.textOf == @["a", "x", "e"]
+    check (0 .. 4).toSeq.mapIt(swap.rowAcross(it)) == @[0, 1, 1, 1, 2]
+
   test "markAcross moves a mark across a filter as Vim's do_filter":
     let b = newTextBuffer("a\nb\nc\nd\ne", backend = GapBuffer)
     check b.replaceLines(1, 3, ["x", "y"], rows = rrFilter).isOk

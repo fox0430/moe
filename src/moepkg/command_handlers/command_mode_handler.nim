@@ -32,7 +32,7 @@ import
     unicode_utils, key_router, prompt_line,
   ]
 import editor_ops, result_processor, theme_preview
-from command_handler import resolveExRange
+import ex_range
 export editor_ops
 
 type SubstituteMatch* = tuple[line: int, cols: ColumnRange]
@@ -116,6 +116,11 @@ proc updateSubstitutePreviewIfNeeded(e: Editor) =
       let (firstLine, lastLine) = e.activeBuffer
         .resolveExRange(parsed.range, e.state.ui.substitutePreview.originalCursor.line)
         .valueOr((0, -1))
+      # 'incsearch' looks where it highlights, a backwards range turned around.
+      e.state.ui.substitutePreview.searchLines = e.activeBuffer.substituteSearchLines(
+        parsed.range, e.state.ui.substitutePreview.originalCursor.line
+      )
+      let searched = e.state.ui.substitutePreview.searchLines.get(0 .. -1)
       # Vim's cursor stays put unless 'incsearch' takes it to the end of the
       # match, and comes back once the pattern is followed by more. 'incsearch'
       # goes by the options, as the highlight does: it reads no flags.
@@ -124,8 +129,8 @@ proc updateSubstitutePreviewIfNeeded(e: Editor) =
       let found =
         if e.state.input.search.incsearch:
           findFirstSubstituteMatch(
-            e.activeBuffer, target.pattern, ignoreCase, target.match, firstLine,
-            lastLine,
+            e.activeBuffer, target.pattern, ignoreCase, target.match, searched.a,
+            searched.b,
           )
         else:
           none(SubstituteMatch)

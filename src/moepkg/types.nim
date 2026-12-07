@@ -1073,6 +1073,9 @@ type
     applied*: SubstitutePreviewKey # What the buffer shows, empty when restored
     originalCursor*: BufferPosition # Cursor position when preview started
     originalView*: ViewState # What the window showed when preview started
+    searchLines*: Option[Slice[int]]
+      # The lines of the text before `swap` 'incsearch' highlights in, which
+      # the range can no longer name once the preview broke lines
 
   BuildInfo* =
     tuple
