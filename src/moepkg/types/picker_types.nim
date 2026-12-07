@@ -24,9 +24,9 @@ import std/[monotimes, options]
 
 import ../buffer/core
 import pkg/shirabe
-import ../picker/[catalog, matcher, rank_blocks]
+import ../picker/[catalog, matcher]
 
-export catalog, matcher, rank_blocks
+export catalog, matcher
 
 const
   PickerBlockShift = 10
@@ -90,20 +90,41 @@ type
     paPreviewUp ## Scroll the preview up half its height
 
   PickerMatches* = object
-    ## The items the query matches, best first, as the list shows them. Built
-    ## a slice at a time: `pending` (the items an earlier query matched, when
-    ## this one only narrows it) from `pendingAt`, then the items from `upTo`.
-    valid*: bool ## Built for `query`
+    ## The list shown: the items a query matches, best first. It may be for
+    ## an earlier query until the list for the one typed is made.
+    valid*: bool ## Made for `query`
+    gen*: int ## The request it answers (`PickerAsked.gen`)
     query*: string
     pattern*: FuzzyPattern
     everyItem*: bool
       ## An empty query: all the items, in the source's order. Not in
       ## `keyOrder`, which ranks them instead.
-    ranks*: RankBlocks
-    pending*: seq[int]
-    pendingAt*: int
-    upTo*: int
+    ranks*: seq[FuzzyRank]
+    covered*: int ## It answers for the first `covered` items
     scratch*: FuzzyMatcher
+
+  PickerAsked* = object ## What the matching thread was last asked for.
+    valid*: bool
+    gen*: int ## Stopping the matching, or asking for another query, makes a new one
+    query*: string
+    fuzzy*: bool
+    count*: int ## The items there were
+
+  PickerMatchStateObj* = object
+    ## What the matching thread last made for a session, complete over the
+    ## first `covered` items for `query`. The thread changes it only while it
+    ## matches for the session, the main thread only while it does not (once
+    ## `stopMatching` returned).
+    made*: bool
+    query*: string
+    fuzzy*: bool
+    covered*: int
+    ranks*: seq[FuzzyRank]
+    keyRanks*: seq[int32]
+      ## In `keyOrder`, the first items' places in the order of the keys, from
+      ## an empty query matched in full; cheaper to compare than the keys
+
+  PickerMatchState* = ref PickerMatchStateObj
 
   PreviewSubjectKind* = enum
     pvNone ## Nothing to show
@@ -196,6 +217,27 @@ iterator pairs*(items: PickerItems): (int, lent PickerItem) =
     yield (i, items.at(i))
 
 {.pop.}
+
+type PickerItemsView* = object
+  ## The items as another thread reads them: the blocks where they are, the
+  ## first `count` of them. Valid while the items are only added to.
+  blocks*: seq[ptr UncheckedArray[PickerItem]]
+  count*: int
+
+proc view*(items: PickerItems): PickerItemsView =
+  result.count = items.count
+  for b in items.blocks:
+    result.blocks.add cast[ptr UncheckedArray[PickerItem]](b[0].addr)
+
+type PickerItemsHold* = object
+  ## The blocks of the items, alive while held, for a view of them.
+  blocks: seq[PickerItemBlock]
+
+proc hold*(items: PickerItems): PickerItemsHold =
+  PickerItemsHold(blocks: items.blocks)
+
+template keyAt*(view: PickerItemsView, i: int): string =
+  view.blocks[i shr PickerBlockShift][i and (PickerBlockItems - 1)].key
 
 proc toPickerItems*(list: sink seq[PickerItem]): PickerItems =
   for item in list.mitems:

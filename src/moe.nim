@@ -34,6 +34,7 @@ import
     editor_file_jobs, editor_persist, editor_redraw, restart_exec,
   ]
 import moepkg/command_handlers/[command_mode_handler, startup_commands]
+from moepkg/picker/matching import setMainBusy
 
 when defined(moeRedrawCheck):
   import moepkg/redraw_check
@@ -285,12 +286,18 @@ template editorCallback(
     ed: Editor, app: AsyncApp, clc: CmdLineConfig, lg: Logger, body: untyped
 ): untyped =
   ## Wrap callback body with gcsafe/raises casts and emergency save on crash.
+  ## Marks the main thread busy, for the picker's matching to wait on a lone
+  ## CPU. An await in `body` counts too: it only hands the terminal to a
+  ## foreground program.
   {.cast(gcsafe).}:
     {.cast(raises: []).}:
+      setMainBusy(true)
       try:
         body
       except Exception as e:
         ed.preserveAndExit(app, crashDeath(e), clc, lg)
+      finally:
+        setMainBusy(false)
 
 type HeldInput = ref object
   ## Input read while the editor waited in place, until the wait is over.

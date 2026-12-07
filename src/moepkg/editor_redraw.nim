@@ -24,7 +24,7 @@
 import std/[options, hashes]
 
 import types/editor_types, buffer, lsp_service
-import picker/preview
+import picker/[preview, session]
 
 proc windowKey(window: EditorWindow): WindowFrameKey =
   let b = window.buffer
@@ -73,11 +73,10 @@ proc frameKey*(e: Editor): FrameKey =
   result.screenCursor = (s.screenCursor.x, s.screenCursor.y, s.cursorVisible)
   if s.isPickerOverlay and s.picker != nil:
     let p = s.picker
-    template m(): untyped =
-      p.matches
-
-    result.picker =
-      (true, p.items.len, m.ranks.len, m.upTo, m.pendingAt, p.state.ord, p.note)
+    result.picker = (
+      true, p.items.len, p.matches.gen, p.matches.covered, p.rowCount, p.state.ord,
+      p.note,
+    )
     let previewed = s.previewedBuffer
     if previewed.isSome:
       for b in e.buffers:

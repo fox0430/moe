@@ -76,8 +76,7 @@ proc syncPicker(e: Editor): bool =
       return true
   elif not e.waitForFiles():
     return false
-  e.advancePickerItems()
-  true
+  e.waitForMatches()
 
 proc screenLayout(e: Editor): PickerLayout =
   ## The picker on the screen as it last was.
@@ -252,11 +251,7 @@ proc runNormalKey(e: Editor, key: PromptKey, keyCombo: KeyCombo): ReplayOutcome 
       paBottom
   e.runPickerAction(action)
 
-proc handlePickerKeyCombo*(e: Editor, keyCombo: KeyCombo): ReplayOutcome =
-  ## Run `keyCombo` on the open picker. Enter opens the selected item, Esc
-  ## goes to Normal mode and Ctrl-C closes it. An Esc a mapping or a register
-  ## puts in goes to Normal mode too, not opening the item as on the command
-  ## line, so a recording that went to Normal mode does so when replayed.
+proc handlePickerKey(e: Editor, keyCombo: KeyCombo): ReplayOutcome =
   let key = e.state.input.line.takeKey(keyCombo, e.state.keyTyped, e.state.interrupted)
   if key == pkArgument:
     # What a Ctrl-R or a Ctrl-V waits for, whatever key it is.
@@ -286,3 +281,13 @@ proc handlePickerKeyCombo*(e: Editor, keyCombo: KeyCombo): ReplayOutcome =
   of pkOther, pkArgument:
     e.editPickerLine(keyCombo)
     roContinue
+
+proc handlePickerKeyCombo*(e: Editor, keyCombo: KeyCombo): ReplayOutcome =
+  ## Run `keyCombo` on the open picker. Enter opens the selected item, Esc
+  ## goes to Normal mode and Ctrl-C closes it. An Esc a mapping or a register
+  ## puts in goes to Normal mode too, not opening the item as on the command
+  ## line, so a recording that went to Normal mode does so when replayed. A
+  ## query the key changed is matched from now, not from the next frame.
+  result = e.handlePickerKey(keyCombo)
+  if e.state.isPickerOverlay and not e.state.picker.isNil:
+    e.state.picker.askPicker(e.state.input.line.text, e.config.picker.fuzzy)
