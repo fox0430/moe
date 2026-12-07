@@ -33,7 +33,7 @@ import ../buffer/[core, edit, search, undo]
 import ../setting_options
 from ../syntax/tokenizer import SourceLanguage, getSourceLanguage
 import handler_types, handler_result, ex_range
-export setting_options, handler_types, ex_range
+export setting_options, handler_types
 
 proc newCommandModeHandler*(
     parser: CommandLineParser, config: CommandConfig, commandRegistry: CommandRegistry

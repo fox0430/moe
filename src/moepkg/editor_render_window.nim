@@ -140,7 +140,15 @@ type ShownSearch = object
   lines: Option[Slice[int]]
     # The lines it shows on, in the text before a `:s` preview; none for all
 
-proc substituteSearchLines(e: Editor, range: ExLineRange): Option[Slice[int]] =
+proc previewSwapStandsIn(e: Editor, textBuffer: TextBuffer): bool =
+  ## Whether `textBuffer` shows a `:s` preview's swap that nothing changed since.
+  template preview(): untyped =
+    e.state.ui.substitutePreview
+
+  preview.isActive and preview.swap.isSome and preview.buffer == textBuffer and
+    textBuffer.isLatest(preview.swap.get)
+
+proc shownSubstituteLines(e: Editor, range: ExLineRange): Option[Slice[int]] =
   ## The lines of the text before the `:s` preview 'incsearch' highlights in,
   ## as Vim's search_first_line and search_last_line. Worked out from the
   ## buffer as it is now, so lines added since the `:s` was typed count, but
@@ -148,8 +156,7 @@ proc substituteSearchLines(e: Editor, range: ExLineRange): Option[Slice[int]] =
   template preview(): untyped =
     e.state.ui.substitutePreview
 
-  if preview.isActive and preview.swap.isSome and preview.buffer == e.activeBuffer and
-      preview.buffer.isLatest(preview.swap.get):
+  if e.previewSwapStandsIn(e.activeBuffer):
     return preview.searchLines
   let line = if preview.isActive: preview.originalCursor.line else: e.cursor.line
   e.activeBuffer.substituteSearchLines(range, line)
@@ -165,7 +172,7 @@ proc shownSearch(e: Editor): ShownSearch =
     let parsed = e.commandLineParser.parseSubstitute(state.commandLine)
     let target = e.commandLineParser.typedSubstitutePattern(parsed)
     if target.pattern.len > 0:
-      let lines = e.substituteSearchLines(parsed.range)
+      let lines = e.shownSubstituteLines(parsed.range)
       # A range that names no line shows the last search, as in Vim.
       if lines.isSome:
         return ShownSearch(
@@ -179,13 +186,9 @@ proc searchLinesIn*(e: Editor, textBuffer: TextBuffer): Option[Slice[int]] =
   ## The lines of `textBuffer` the hlsearch highlight draws on, worked out once
   ## a frame; none for all. They go by number in every window, as Vim's do,
   ## and in the buffer a `:s` preview writes, down with the lines it broke.
-  template preview(): untyped =
-    e.state.ui.substitutePreview
-
   result = e.shownSearch().lines
-  if result.isSome and preview.isActive and preview.swap.isSome and
-      preview.buffer == textBuffer and textBuffer.isLatest(preview.swap.get):
-    result.get.b = preview.swap.get.rowAcross(result.get.b)
+  if result.isSome and e.previewSwapStandsIn(textBuffer):
+    result.get.b = e.state.ui.substitutePreview.swap.get.rowAcross(result.get.b)
 
 proc blockShownOn(
     e: Editor, ctx: RenderContext, lineIndex: int, text: string
