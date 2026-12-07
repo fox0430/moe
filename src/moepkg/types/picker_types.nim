@@ -28,6 +28,10 @@ import ../picker/[catalog, matcher, rank_blocks]
 
 export catalog, matcher, rank_blocks
 
+const
+  PickerBlockShift = 10
+  PickerBlockItems = 1 shl PickerBlockShift ## Items in a block of `PickerItems`
+
 type
   PickerTargetKind* = enum
     ptkFile ## A path, opened where `:e` puts the cursor
@@ -48,6 +52,14 @@ type
     display*: string ## What the list shows; empty to show `key`
     keyAt*: int ## The character of `display` that `key` starts at
     target*: PickerTarget
+
+  PickerItemBlock = ref array[PickerBlockItems, PickerItem]
+
+  PickerItems* = object
+    ## A picker's items, kept a block at a time: an item stays where it is
+    ## while more are added, so another thread may read the ones before.
+    blocks: seq[PickerItemBlock]
+    count: int
 
   PickerSourceState* = enum
     pssDone ## Every item is listed
@@ -134,6 +146,60 @@ proc shown*(item: PickerItem): string =
   ## What the list shows for `item`.
   # Not lent: lent through an if expression is nil once optimized.
   if item.display.len > 0: item.display else: item.key
+
+proc `=copy`(dest: var PickerItems, src: PickerItems) {.error.}
+  ## A copy would share the last block, the next item of each landing in the
+  ## same place.
+
+proc len*(items: PickerItems): int =
+  items.count
+
+proc raiseIndex(i, count: int) {.noinline, noreturn.} =
+  raise newException(IndexDefect, "index " & $i & " not in 0 .. " & $(count - 1))
+
+template checkIndex(items: PickerItems, i: int) =
+  # The raise out of line, so the lookup stays small enough to inline: the
+  # matching loops read the keys through it.
+  if i < 0 or i >= items.count:
+    raiseIndex(i, items.count)
+
+template at(items: PickerItems, i: int): untyped =
+  items.blocks[i shr PickerBlockShift][i and (PickerBlockItems - 1)]
+
+# An index below the count has its block: the lookups need no checks of their
+# own, which the matching loops would pay for.
+{.push boundChecks: off.}
+
+proc `[]`*(items: PickerItems, i: int): lent PickerItem =
+  items.checkIndex(i)
+  items.at(i)
+
+proc `[]`*(items: var PickerItems, i: int): var PickerItem =
+  items.checkIndex(i)
+  items.at(i)
+
+proc add*(items: var PickerItems, item: sink PickerItem) =
+  ## Add `item` after the others, which stay where they are.
+  if (items.count and (PickerBlockItems - 1)) == 0:
+    var b: PickerItemBlock
+    new(b)
+    items.blocks.add b
+  items.blocks[^1][items.count and (PickerBlockItems - 1)] = item
+  inc items.count
+
+iterator items*(items: PickerItems): lent PickerItem =
+  for i in 0 ..< items.count:
+    yield items.at(i)
+
+iterator pairs*(items: PickerItems): (int, lent PickerItem) =
+  for i in 0 ..< items.count:
+    yield (i, items.at(i))
+
+{.pop.}
+
+proc toPickerItems*(list: sink seq[PickerItem]): PickerItems =
+  for item in list.mitems:
+    result.add move(item)
 
 const StoppedNote* = "Stopped before the end"
   ## The note of a listing stopped, as by closing the picker.

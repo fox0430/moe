@@ -231,7 +231,8 @@ proc moveSelection*(s: PickerSession, rows: int, wrap = false) =
   s.selected = some(item)
 
 proc reorderItems(s: PickerSession, newIndex: seq[int], kept: int) =
-  ## Move each item `i` to `newIndex[i]`, or drop it at -1; `kept` items stay.
+  ## Move each item `i` to `newIndex[i]`, the kept items keeping their order,
+  ## or drop it at -1; `kept` items stay.
   ## The selection and the preview keep their items, matched items stay
   ## matched and the rest are left to match.
   var droppedAbove = 0
@@ -270,10 +271,11 @@ proc reorderItems(s: PickerSession, newIndex: seq[int], kept: int) =
   s.selected = remap(s.selected)
   s.preview.item = remap(s.preview.item)
   s.preview.scrollItem = remap(s.preview.scrollItem)
-  var items = newSeq[PickerItem](kept)
+  var items: PickerItems
   for i in 0 ..< s.items.len:
     if newIndex[i] >= 0:
-      items[newIndex[i]] = move s.items[i]
+      assert newIndex[i] == items.len, "the items kept keep their order"
+      items.add move(s.items[i])
   s.items = move items
   s.keyRanks.setLen 0
   # Sort again: ties go by the index, which moved.

@@ -67,7 +67,9 @@ proc openFilePicker(e: Editor, paths: openArray[string]) =
       key: name, display: name, target: PickerTarget(kind: ptkFile, path: path)
     )
   e.state.enterPickerOverlay(
-    PickerSession(title: "Files", items: items, previews: true), "", e.activeWindow
+    PickerSession(title: "Files", items: items.toPickerItems, previews: true),
+    "",
+    e.activeWindow,
   )
   e.state.picker.advancePicker("", fuzzy = true)
 

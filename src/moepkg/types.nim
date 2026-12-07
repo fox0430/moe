@@ -541,7 +541,7 @@ type
     ## An open picker, or the last one closed. The query is the prompt's line
     ## while it is open, and `query` once it closed.
     title*: string
-    items*: seq[PickerItem]
+    items*: PickerItems
     message*: string ## What went wrong getting the items
     selected*: Option[int]
       ## The item the selection was moved to; none while it follows the best

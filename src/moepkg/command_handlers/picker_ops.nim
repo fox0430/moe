@@ -64,7 +64,7 @@ proc processPickerEnter*(e: Editor, r: HandlerResult): bool =
     let contents = e.collectPickerItems(spec)
     let session = PickerSession(
       title: contents.title,
-      items: contents.items,
+      items: contents.items.toPickerItems,
       message: contents.message,
       previews: contents.previews,
     )

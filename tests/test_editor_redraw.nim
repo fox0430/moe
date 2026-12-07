@@ -205,7 +205,7 @@ suite "wantsRedraw - requests":
       target: PickerTarget(kind: ptkBuffer, buffer: other.id),
     )
     e.state.enterPickerOverlay(
-      PickerSession(title: "Buffers", items: @[item], previews: true),
+      PickerSession(title: "Buffers", items: @[item].toPickerItems, previews: true),
       "",
       e.activeWindow,
     )
