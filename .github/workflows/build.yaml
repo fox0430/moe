@@ -74,7 +74,12 @@ jobs:
         id: cache-nimble
         uses: actions/cache@v6
         with:
-          path: ~/.nimble
+          # Not the package list: restore-keys would carry it on forever, so a
+          # package registered later would stay unknown. Nimble downloads it
+          # again when it is missing.
+          path: |
+            ~/.nimble
+            !~/.nimble/packages_*.json
           key: ${{ runner.os }}-${{ matrix.nim-version }}-nimble-v3-${{ hashFiles('nimble.lock', 'moe.nimble') }}
           restore-keys: |
             ${{ runner.os }}-${{ matrix.nim-version }}-nimble-v3-
