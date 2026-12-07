@@ -25,7 +25,7 @@ when not defined(moe.embedded):
 
 import pkg/results
 
-import ../[editor, types, viewer_mode, window_manager, fold_open]
+import ../[editor, editor_window_state, types, viewer_mode, window_manager, fold_open]
 
 import editor_ops, handler_result
 
@@ -163,6 +163,10 @@ proc processWindowResult*(e: Editor, r: HandlerResult, activeBuffer: TextBuffer)
       if win != e.activeWindow:
         e.releaseTabLines(win)
     e.windowManager.onlyWindow(e.screenSize.width, e.screenSize.height)
+    if e.activeWindow.isSidebar:
+      # Unlike Vim, the sidebar keeps its fixed width instead of filling the screen.
+      e.activeWindow.viewport.width =
+        min(e.activeWindow.fixedWidth.get, e.screenSize.width)
     e.syncActiveWindow()
     if e.windowManager.windows.len > 0:
       e.setActiveWindowScreenCursor(e.activeWindow)

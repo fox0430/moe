@@ -22,7 +22,7 @@
 
 import std/[unittest, os]
 
-import ../src/moepkg/[editor, modes, types]
+import ../src/moepkg/[editor, editor_window_state, modes, types]
 import ../src/moepkg/command_handlers/[editor_ops, handler_result, result_processor]
 import ../src/moepkg/handler
 import vim_like_test_helper
@@ -71,6 +71,30 @@ suite "C-w o":
       check e.typeKeys(keys)
       check e.windowCount == 1
       check e.activeWindow == active
+
+suite "C-w o in the FileTree sidebar":
+  proc sidebarBeside(e: Editor): EditorWindow =
+    ## Focus on the sidebar, opened beside the window last focused.
+    discard e.processResult(HandlerResult(kind: hrEnterFileTree), e.activeBuffer())
+    for i, win in e.windowManager.windows:
+      if win.isSidebar:
+        e.focusWindow(i)
+    require e.activeWindow.isSidebar
+    e.activeWindow
+
+  for keys in ["<C-w>o", ":only<Enter>"]:
+    test keys & " keeps the sidebar at its fixed width":
+      let e = newEditor()
+      check e.typeKeys("<C-w>v")
+      let tree = e.sidebarBeside()
+
+      check e.typeKeys(keys)
+
+      check e.windowCount == 1
+      check e.activeWindow == tree
+      check tree.isSidebar
+      check e.state.mode == EditorMode.FileTree
+      check tree.viewport.width == tree.fixedWidth.get
 
 suite "C-w q":
   for keys in ["<C-w>q", "<C-w><C-q>"]:
