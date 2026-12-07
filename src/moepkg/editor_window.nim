@@ -302,8 +302,9 @@ proc sidebarTarget*(e: Editor): int =
   -1
 
 proc roomBesideSidebar*(e: Editor): Result[int, string] =
-  ## Width of a window opened right of the active sidebar. Measured to the
-  ## screen's edge: a resize shrinks a lone sidebar to its fixed width.
+  ## Width of a window opened right of the active sidebar. Measured from its
+  ## fixed width to the screen's edge, as a lone sidebar fills the screen and
+  ## shrinks back to its fixed width when a window opens beside it.
   let side = e.activeWindow
   if not side.isSidebar:
     return err("active window is not the FileTree sidebar")
