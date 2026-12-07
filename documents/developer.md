@@ -22,6 +22,35 @@ example/               # Sample configs and themes
 
 ## Building
 
+Building from source requires [Nim](https://nim-lang.org) 2.2.4 or higher and [git](https://git-scm.com).
+
+### Installing from source
+
+```sh
+nimble refresh         # Update the nimble package list
+git clone https://github.com/fox0430/moe
+cd moe
+nimble install -y
+```
+
+To update the installed moe, pull and install again from the moe checkout.
+`-y` answers the prompt to overwrite the installed version, which stays the same between commits.
+
+```sh
+nimble refresh
+git pull
+nimble install -y
+```
+
+If you use `nimble setup` (for example to run the tests), also run it after `git pull`
+and before `nimble install -y` to update `nimble.paths`:
+
+```sh
+nimble setup
+```
+
+### Build commands
+
 ```sh
 nimble build           # Default build
 nimble release         # Optimized release build (-d:release)
@@ -42,6 +71,7 @@ Run `nimble setup` again whenever `nimble.lock` changes, for example after pulli
 ```sh
 git pull
 nimble setup           # Install the pinned dependencies and update nimble.paths
+nimble build
 ```
 
 A plain `nimble setup` and `nimble lock` leave the optional Matter dependency out of
@@ -64,17 +94,26 @@ the newer version, raise the matching `requires` in `moe.nimble` as well.
 ## Running tests
 
 Use the parallel test runner; `nimble test` is **not** the recommended path because it runs serially.
+The runner compiles each test with plain `nim c`, so run `nimble setup` first to generate `nimble.paths`
+(see [Updating dependencies with `nimble.paths`](#updating-dependencies-with-nimblepaths)).
 
 ```sh
-nimble ptest           # Run all tests in parallel (default: 4 jobs)
-nimble ptest 8         # Override job count
+nimble ptest                  # Run all tests in parallel (one job per logical CPU)
+MOE_TEST_JOBS=8 nimble ptest  # Override job count
 ```
+
+Some tests are skipped when optional tools are not available:
+
+- Clipboard tests: xclip or xsel with `DISPLAY` set, or wl-clipboard with `WAYLAND_DISPLAY` set
+- LSP end-to-end tests: [lasm](https://github.com/fox0430/lasm)
+- Some QuickRun tests: gcc
+- Some background process tests: python3
 
 Environment variables understood by the runner (`tools/paralleltest.nim`):
 
 | Variable             | Purpose                                            |
 |----------------------|----------------------------------------------------|
-| `MOE_TEST_JOBS`      | Parallel job count (default: 4)                    |
+| `MOE_TEST_JOBS`      | Parallel job count (default: logical CPU count)    |
 | `MOE_TEST_TIMEOUT`   | Per-file timeout in seconds (default: 120, 0 off)  |
 
 Test files live under `tests/` and follow the `test_<module>.nim` naming convention. They use `std/unittest` (`suite` / `test` / `check`) and are compiled with the chronos async backend (`tests/config.nims` sets `-d:asyncBackend=chronos`).

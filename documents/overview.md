@@ -1,49 +1,22 @@
 # Overview
 
-moe adopts the mode and keybinding like vi/vim.
-You can easily adapt if you have used vi/vim.
-Currently you can use normal mode, visual mode, replace mode, insert mode, command mode, filer mode, terminal mode.
+moe is a terminal text editor with Vi/Vim-style modes and key bindings,
+so you can start using it right away if you know Vi or Vim.
+See [How to use](howtouse.md) for the available modes and commands.
 
-# Install and compile
+## Requirements
 
-## Requires
 - [Nim](https://nim-lang.org) 2.2.4 or higher
+- [git](https://git-scm.com)
 
-### Install
+## Install / Update
 
-I recommend using nimble to install:
+Install the latest development version from GitHub with nimble.
+Run the same commands again to update it:
 
-```
-# Latest developmental state inside Github repository
-$ nimble install moe@#head
-```
-
-If you want to compile moe or use a version in development:
-
-```
-$ git clone https://github.com/fox0430/moe
-$ cd moe
-$ nimble install
+```sh
+nimble refresh               # Update the nimble package list
+nimble install -y moe@#head  # Install moe from the head of the GitHub repository
 ```
 
-### Debug build
-```
-$ cd moe
-$ nimble build
-```
-
-### Release build
-```
-$ cd moe
-$ nimble release
-```
-
-# Test
-
-## Requires
-
-- [nimlangserver](https://github.com/nim-lang/langserver)
-
-```
-nimble test
-```
+To build from source or run the tests, see [developer.md](developer.md).
