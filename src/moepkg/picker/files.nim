@@ -27,7 +27,7 @@ import std/[monotimes, options, os, times]
 import pkg/shirabe
 
 import ../types/editor_types
-import ../[types, unicode_utils, logger, cpu_count]
+import ../[types, unicode_utils, logger, cpu_count, editor_notify, message_log]
 import session
 
 const
@@ -38,7 +38,10 @@ const
     ## ended are waited for, for their messages. One stuck on a dead mount is
     ## left.
   WaitNoticeDelay = initDuration(milliseconds = 300)
-    ## A wait for the files longer than this says so on the status line.
+    ## A wait for the files or the list longer than this says so on the status
+    ## line.
+  MatchWaitSlice = initDuration(milliseconds = 10)
+    ## How long a wait for the list waits between looks at Ctrl-C.
 
 var filesPool: Option[Pool]
   ## Kept for the life of the process, as shirabe asks; made on first use.
@@ -158,36 +161,37 @@ proc listing*(s: PickerSession): bool =
   ## Whether more items may come while the picker is open.
   s.state == pssRunning
 
-proc advancePickerItems*(e: Editor, budget = none(Duration)) =
-  ## Bring the open picker up to its source and its query: with `budget`, half
-  ## of it to take what the source listed and the rest to match; without, all
-  ## of both.
+proc tellMatchFailures(e: Editor, s: PickerSession) =
+  ## Notify the first matching failure; log the later ones.
+  for failure in s.takeMatchFailures():
+    let message = "Picker matching failed: " & failure
+    if s.matchFailureTold:
+      addMessageLog(message)
+    else:
+      s.matchFailureTold = true
+      e.notify(message, nlError)
+
+proc advancePickerItems*(e: Editor, budget: Duration) =
+  ## Bring the open picker up to its source and its query in a frame: half of
+  ## `budget` to take what the source listed, the rest to wait for the list.
   let s = e.state.picker
   if s.isNil:
     return
   let started = getMonoTime()
   if not s.files.isNil:
-    let half =
-      if budget.isSome:
-        some(started + budget.get div 2)
-      else:
-        none(MonoTime)
-    s.takeFiles(half)
+    s.takeFiles(some(started + budget div 2))
     s.finishFiles()
-  let rest =
-    if budget.isSome:
-      some(max(budget.get - (getMonoTime() - started), DurationZero))
-    else:
-      none(Duration)
-  s.advancePicker(e.state.input.line.text, e.config.picker.fuzzy, rest)
+  let rest = max(budget - (getMonoTime() - started), DurationZero)
+  s.advancePicker(e.state.input.line.text, e.config.picker.fuzzy, some(rest))
+  e.tellMatchFailures(s)
 
-proc waitForFiles*(e: Editor): bool =
-  ## Take the files of the open picker until the listing ends, the screen
-  ## drawn and Ctrl-C read meanwhile, as a `BufWritePre` command is waited
-  ## for. False when Ctrl-C stopped the wait.
-  let s = e.state.picker
-  if s.isNil or s.files.isNil:
-    return true
+proc waitInPlace(
+    e: Editor, notice: string, done: proc(): bool, quiet = DurationZero
+): bool =
+  ## Wait until `done`, the screen drawn and Ctrl-C read meanwhile, as a
+  ## `BufWritePre` command is waited for: after a while the status line says
+  ## `notice`. Ctrl-C is read once the wait took `quiet`. False when Ctrl-C
+  ## stopped the wait.
   let
     started = getMonoTime()
     wasWaiting = e.waitingInPlace
@@ -198,15 +202,53 @@ proc waitForFiles*(e: Editor): bool =
     e.state.ui.waitNotice = ""
     if not e.blockingWait.finish.isNil:
       e.blockingWait.finish()
-  while true:
-    s.takeFiles(none(MonoTime))
-    s.finishFiles()
-    if s.files.isNil:
-      return true
+  while not done():
     let wait = e.blockingWait
     if not shown and not wait.render.isNil and getMonoTime() - started >= WaitNoticeDelay:
-      e.state.ui.waitNotice = "Listing files (Ctrl-C to stop)"
+      e.state.ui.waitNotice = notice
       shown = wait.render()
-    if not wait.interrupted.isNil and wait.interrupted():
+    if not wait.interrupted.isNil and getMonoTime() - started >= quiet and
+        wait.interrupted():
       return false
-    sleep(1)
+  true
+
+proc waitForMatches*(e: Editor): bool =
+  ## Take what the source listed so far and wait for the whole list of the
+  ## query over it, before a key that reads a list not drawn for the query.
+  ## False when Ctrl-C stopped the wait.
+  let s = e.state.picker
+  if s.isNil:
+    return true
+  if not s.files.isNil:
+    s.takeFiles(none(MonoTime))
+    s.finishFiles()
+  let
+    query = e.state.input.line.text
+    fuzzy = e.config.picker.fuzzy
+  # A short wait reads no input: Ctrl-C stops it once the status line says
+  # it can.
+  result = e.waitInPlace(
+    "Matching (Ctrl-C to stop)",
+    proc(): bool =
+      s.advancePicker(query, fuzzy, some(MatchWaitSlice))
+      s.matchedAll,
+    quiet = WaitNoticeDelay,
+  )
+  e.tellMatchFailures(s)
+
+proc waitForFiles*(e: Editor): bool =
+  ## Take the files of the open picker until the listing ends, the screen
+  ## drawn and Ctrl-C read meanwhile. False when Ctrl-C stopped the wait.
+  let s = e.state.picker
+  if s.isNil or s.files.isNil:
+    return true
+  e.waitInPlace(
+    "Listing files (Ctrl-C to stop)",
+    proc(): bool =
+      s.takeFiles(none(MonoTime))
+      s.finishFiles()
+      if s.files.isNil:
+        return true
+      sleep(1)
+      false,
+  )

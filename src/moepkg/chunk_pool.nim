@@ -162,7 +162,8 @@ proc runChunk(s: ptr RunShared, onWorker: bool): bool =
   except Defect as error:
     if onWorker:
       keepFailure(s, error)
-    raise
+    # Not a bare `raise`: Nim before 2.2.8 tracks that as raising Exception.
+    raise error
   finally:
     if not finished:
       s.failed.store(true)

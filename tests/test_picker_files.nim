@@ -18,12 +18,12 @@
 #[############################################################################]#
 
 import std/[algorithm, monotimes, options, os, sequtils, strutils, unittest]
-from std/times import initDuration
+from std/times import initDuration, `<`
 
 import pkg/chronos
 
 import ../src/moepkg/celina_backend
-import ../src/moepkg/[editor, types, config, handler, editor_redraw]
+import ../src/moepkg/[editor, types, config, handler, editor_redraw, message_log]
 import ../src/moepkg/command_handlers/result_processor
 import ../src/moepkg/picker/[render, session]
 import ../src/moepkg/picker/files {.all.}
@@ -61,8 +61,12 @@ proc walk() =
   sleep(1000)
 
 proc frame(e: Editor) =
-  ## What a frame does for the picker.
-  e.advancePickerItems(some(initDuration(milliseconds = 4)))
+  ## What a frame does for the picker, the list made before it is drawn, as
+  ## a fast matching thread makes it.
+  e.advancePickerItems(initDuration(milliseconds = 4))
+  let s = e.state.picker
+  if not s.isNil:
+    s.advancePicker(e.state.input.line.text, e.config.picker.fuzzy)
 
 proc waitUntil(e: Editor, cond: proc(): bool, limit = 10.seconds): bool =
   ## Run frames until `cond` holds, for `limit` at most.
@@ -448,6 +452,96 @@ suite "picker: files":
     discard e.playbackKeyCombos(keysOf("<C-n>"))
     check interruptedLooks == 0
     check e.state.isPickerOverlay
+
+  test "A typed key asks for the list of its query, before a frame":
+    let e = newFilesEditor()
+    e.state.enterPickerOverlay(PickerSession(title: "Files"), "", e.activeWindow)
+    let s = e.state.picker
+    s.items.add PickerItem(
+      key: "main", target: PickerTarget(kind: ptkFile, path: "main")
+    )
+    e.typeKeys("ma")
+    check s.asked.valid
+    check s.asked.query == "ma"
+    check s.asked.count == 1
+
+  test "Closed, the picker's items are no more the matching thread's":
+    let e = newFilesEditor()
+    e.state.enterPickerOverlay(PickerSession(title: "Files"), "", e.activeWindow)
+    let s = e.state.picker
+    for i in 0 ..< 5000:
+      s.items.add PickerItem(
+        key: "f" & $i, target: PickerTarget(kind: ptkFile, path: "f" & $i)
+      )
+    holdMatching(true)
+    defer:
+      holdMatching(false)
+    e.typeKeys("f1")
+    var waited = 0
+    while not matchingFor(s.matchState) and waited < 2000:
+      sleep(1)
+      inc waited
+    check matchingFor(s.matchState)
+    e.typeKeys("<Esc><Esc>")
+    check not e.state.isPickerOverlay
+    check not matchingFor(s.matchState)
+
+  test "Ctrl-C stops a replayed key's wait for the list":
+    let e = newFilesEditor()
+    e.blockingWait.interrupted = proc(): bool {.closure, gcsafe, raises: [].} =
+      true
+    e.state.enterPickerOverlay(PickerSession(title: "Files"), "", e.activeWindow)
+    let s = e.state.picker
+    for i in 0 ..< 5000:
+      s.items.add PickerItem(
+        key: "f" & $i, target: PickerTarget(kind: ptkFile, path: "f" & $i)
+      )
+    holdMatching(true)
+    defer:
+      holdMatching(false)
+    let started = getMonoTime()
+    e.runRegister("f1<C-n>")
+    check getMonoTime() - started < initDuration(seconds = 5)
+    check e.state.isPickerOverlay
+    check e.state.input.line.text == "f1"
+    check s.selected.isNone
+    check not s.matchedAll
+
+  test "A failure of the matching is told once, each kept in the message log":
+    proc failures(): int =
+      for message in getMessageLog():
+        if message.startsWith("Picker matching failed: "):
+          inc result
+
+    let e = newFilesEditor()
+    let s = PickerSession(title: "Items")
+    for i in 0 ..< 5000:
+      s.items.add PickerItem(key: "file" & $i)
+    let before = failures()
+    failMerges(true)
+    try:
+      e.state.enterPickerOverlay(s, "f1", e.activeWindow)
+      check e.waitUntil(
+        proc(): bool =
+          failures() == before + 1
+      )
+      check e.state.statusMessage.startsWith("Picker matching failed: ")
+      check s.rowCount == 0
+      # Resumed with another query, it fails again.
+      e.state.enterPickerOverlay(s, "f2", e.activeWindow)
+      check e.waitUntil(
+        proc(): bool =
+          failures() == before + 2
+      )
+      check e.state.statusMessage == ""
+    finally:
+      failMerges(false)
+    e.state.enterPickerOverlay(s, "f3", e.activeWindow)
+    check e.waitUntil(
+      proc(): bool =
+        s.matchedAll and s.rowCount > 0
+    )
+    check failures() == before + 2
 
 suite "picker: files rootPrefix":
   test "A root gets one separator at its end, an empty root none":

@@ -51,6 +51,7 @@ import
   types/key_combo_types,
   types/background_process_types,
   types/picker_types,
+  picker/matching,
   types/redraw_types,
   config,
   config_sources
@@ -548,6 +549,10 @@ type
     topIndex*: int
     origin*: EditorWindow ## The window it is open over; nil once it closed
     matches*: PickerMatches
+    asked*: PickerAsked
+    matchState*: PickerMatchState ## Made with the first query asked for
+    matchFailures*: seq[string] ## Matching failures not told yet
+    matchFailureTold*: bool ## One was told: the next go to the message log only
     query*: string
     previews*: bool ## Whether its items have something to preview
     preview*: PickerPreview
@@ -560,9 +565,6 @@ type
     keyOrder*: bool
       ## Items that match alike go by their keys, for a source that lists them
       ## in no set order
-    keyRanks*: seq[int32]
-      ## In `keyOrder`, the first items' places in the order of the keys, from
-      ## an empty query matched in full; cheaper to compare than the keys
 
   CallHierarchyRequestKind* = enum
     chrkNone
@@ -1994,6 +1996,8 @@ proc exitOverlay*(state: EditorState, kind: OverlayKind) =
       # Nor are the files read for the preview kept: a resume reads again.
       state.picker.preview.reads = @[]
       state.picker.stopListing()
+      # The items and lists are the session's alone from here on.
+      stopMatching(state.picker.matchState)
       state.lastPicker = state.picker
       state.picker = nil
     state.overlay = none(OverlayKind)

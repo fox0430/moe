@@ -17,7 +17,7 @@
 #                                                                              #
 #[############################################################################]#
 
-import std/[algorithm, options, sequtils, times, unittest]
+import std/[algorithm, options, os, random, sequtils, strutils, times, unittest]
 
 import ../src/moepkg/types
 import ../src/moepkg/picker/session
@@ -78,20 +78,19 @@ suite "picker: the list":
     s.advancePicker("ab", fuzzy = true)
     check s.rows.len == 2
 
-  test "A budget matches a slice per call, to the same list":
+  test "With a budget, the list shown is none or the whole one":
     var keys: seq[string]
     for i in 0 ..< 5000:
       keys.add "file" & $i & ".nim"
-    let s = sessionOf(keys)
-    var calls = 0
-    while true:
-      s.advancePicker("f9", fuzzy = true, budget = some(initDuration(nanoseconds = 1)))
-      inc calls
-      if s.matchedAll:
-        break
-    check calls > 1
     let whole = sessionOf(keys)
     whole.advancePicker("f9", fuzzy = true)
+    let s = sessionOf(keys)
+    while true:
+      s.advancePicker("f9", fuzzy = true, budget = some(initDuration(nanoseconds = 1)))
+      if s.matches.valid:
+        check s.rows == whole.rows
+      if s.matchedAll:
+        break
     check s.rows == whole.rows
 
   test "Items added later are matched too":
@@ -235,13 +234,12 @@ suite "picker: dropping items":
     fresh.advancePicker("fo", fuzzy = true)
     check s.rows == fresh.rows
 
-  test "Partly matched, the rest is matched after":
+  test "Dropped while matched, the list is made again over the rest":
     var keys: seq[string]
     for i in 0 ..< 5000:
       keys.add "file" & $i & ".nim"
     let s = sessionOf(keys)
     s.advancePicker("f9", fuzzy = true, budget = some(initDuration(nanoseconds = 1)))
-    require not s.matchedAll
     s.dropKeys("file9.nim", "file4999.nim")
     s.advancePicker("f9", fuzzy = true)
     let whole = sessionOf(keys)
@@ -314,14 +312,12 @@ suite "picker: items in the order of their keys":
     whole.advancePicker("f9", fuzzy = true)
     check s.rows == whole.rows
 
-  test "An empty query over many items is ranked a slice at a time":
+  test "An empty query over many items comes whole, by the keys":
     var keys: seq[string]
     for i in countdown(19999, 0):
       keys.add "f" & $i
     let s = sessionOf(keys)
     s.keyOrder = true
-    s.advancePicker("", fuzzy = true, budget = some(initDuration(nanoseconds = 1)))
-    check not s.matchedAll
     while not s.matchedAll:
       s.advancePicker("", fuzzy = true, budget = some(initDuration(nanoseconds = 1)))
     check s.rows == keys.sorted
@@ -403,3 +399,229 @@ suite "picker: a slice at a time":
     while not s.matchedAll:
       s.advancePicker("f9", fuzzy = true, budget = some(initDuration(nanoseconds = 1)))
     check s.rows == vimOrder(keys, "f9")
+
+suite "picker: the matching thread":
+  proc manyKeys(): seq[string] =
+    for i in 0 ..< 20000:
+      result.add "dir" & $(i mod 97) & "/file" & $i & ".nim"
+
+  test "A query after another ends with its own list, and none older comes after":
+    let keys = manyKeys()
+    let s = sessionOf(keys)
+    s.advancePicker("f1", fuzzy = true, budget = some(initDuration(nanoseconds = 1)))
+    s.advancePicker("d9 f2", fuzzy = true)
+    check s.rows == vimOrder(keys, "d9 f2")
+    sleep(50)
+    s.advancePicker("d9 f2", fuzzy = true, budget = some(initDuration(nanoseconds = 1)))
+    check s.matchedAll
+    check s.rows == vimOrder(keys, "d9 f2")
+
+  test "Stopped, the thread lets go of the session":
+    let s = sessionOf(manyKeys())
+    holdMatching(true)
+    s.advancePicker("f1", fuzzy = true, budget = some(initDuration(nanoseconds = 1)))
+    var waited = 0
+    while not matchingFor(s.matchState) and waited < 2000:
+      sleep(1)
+      inc waited
+    check matchingFor(s.matchState)
+    stopMatching(s.matchState)
+    check not matchingFor(s.matchState)
+    holdMatching(false)
+    s.advancePicker("f1", fuzzy = true)
+    check s.matchedAll
+
+  test "A session dropped while matched leaves the thread its items":
+    holdMatching(true)
+    block:
+      let s = sessionOf(manyKeys())
+      s.advancePicker("f1", fuzzy = true, budget = some(initDuration(nanoseconds = 1)))
+      var waited = 0
+      while not matchingFor(s.matchState) and waited < 2000:
+        sleep(1)
+        inc waited
+    # Freed items would be read here, the session gone.
+    holdMatching(false)
+    let s = sessionOf(manyKeys())
+    s.advancePicker("f2", fuzzy = true)
+    check s.rows == vimOrder(manyKeys(), "f2")
+
+  test "On a lone CPU it waits while the main thread is busy, not while it waits for the list":
+    let keys = manyKeys()
+    let s = sessionOf(keys)
+    pauseForMain(true)
+    setMainBusy(true)
+    s.advancePicker("f1", fuzzy = true, budget = some(initDuration(nanoseconds = 1)))
+    sleep(50)
+    s.advancePicker("f1", fuzzy = true, budget = some(initDuration(nanoseconds = 1)))
+    check not s.matchedAll
+    s.advancePicker("f1", fuzzy = true)
+    check s.matchedAll
+    check s.rows == vimOrder(keys, "f1")
+    setMainBusy(false)
+    pauseForMain(false)
+
+  test "Nested, the main thread is busy until the outer work ends":
+    let keys = manyKeys()
+    let s = sessionOf(keys)
+    pauseForMain(true)
+    setMainBusy(true)
+    setMainBusy(true)
+    setMainBusy(false)
+    s.advancePicker("f1", fuzzy = true, budget = some(initDuration(nanoseconds = 1)))
+    sleep(50)
+    s.advancePicker("f1", fuzzy = true, budget = some(initDuration(nanoseconds = 1)))
+    check not s.matchedAll
+    setMainBusy(false)
+    s.advancePicker("f1", fuzzy = true)
+    check s.rows == vimOrder(keys, "f1")
+    pauseForMain(false)
+
+  test "Each failure is kept to be told, its list empty, and the next query matched":
+    let keys = manyKeys()
+    let s = sessionOf(keys)
+    failMerges(true)
+    try:
+      s.advancePicker("f1", fuzzy = true)
+      check s.matchedAll
+      check s.rowCount == 0
+      let failures = s.takeMatchFailures()
+      check failures.len == 1 and "a merge failed for a test" in failures[0]
+      s.advancePicker("f2", fuzzy = true)
+      check s.matchedAll
+      check s.takeMatchFailures().len == 1
+    finally:
+      failMerges(false)
+    s.advancePicker("f3", fuzzy = true)
+    check s.rows == vimOrder(keys, "f3")
+    check s.takeMatchFailures().len == 0
+
+  test "A failure is kept though a newer list came before it was taken":
+    proc waitMadeFor(s: PickerSession): bool =
+      ## Whether the list of the last request was made, not taken.
+      var waited = 0
+      while madeGen(s.matchState) != s.asked.gen and waited < 10_000:
+        sleep(1)
+        inc waited
+      madeGen(s.matchState) == s.asked.gen
+
+    let keys = manyKeys()
+    let s = sessionOf(keys)
+    failMerges(true)
+    try:
+      s.askPicker("f1", fuzzy = true)
+      check s.waitMadeFor()
+    finally:
+      failMerges(false)
+    s.askPicker("f2", fuzzy = true)
+    check s.waitMadeFor()
+    s.advancePicker("f2", fuzzy = true)
+    check s.rows == vimOrder(keys, "f2")
+    check s.takeMatchFailures().len == 1
+
+  test "A merge failed half done, the list is matched again over every item":
+    var keys = manyKeys()
+    let s = sessionOf(keys)
+    s.advancePicker("f1", fuzzy = true)
+    # Items added, fewer than a chunk: the list made goes into a merge with
+    # theirs.
+    for i in 0 ..< 500:
+      keys.add "more/file1" & $i & ".nim"
+      s.items.add item(keys[^1])
+    failMerges(true)
+    try:
+      s.advancePicker("f1", fuzzy = true)
+    finally:
+      failMerges(false)
+    check s.takeMatchFailures().len == 1
+    keys.add "last/file1.nim"
+    s.items.add item(keys[^1])
+    s.advancePicker("f1", fuzzy = true)
+    check s.rows == vimOrder(keys, "f1")
+
+  test "Dropped, the lists keep their order without matching again":
+    let s = sessionOf("foo", "fob", "afo", "fo")
+    s.advancePicker("fo", fuzzy = true)
+    let gen = s.matches.gen
+    s.dropItems(
+      proc(item: PickerItem): bool =
+        item.key != "fob"
+    )
+    check s.matches.gen == gen
+    check s.rows == vimOrder(@["foo", "afo", "fo"], "fo")
+    s.advancePicker("fo", fuzzy = true)
+    check s.rows == vimOrder(@["foo", "afo", "fo"], "fo")
+
+suite "picker: the lists against a plain sort":
+  proc reference(s: PickerSession, query: string, fuzzy: bool): seq[string] =
+    ## Every item matched at once and sorted, as the lists must end.
+    let pattern = initFuzzyPattern(query, fuzzy)
+    var matcher: FuzzyMatcher
+    var ranks: seq[FuzzyRank]
+    for i, item in s.items:
+      if pattern.isEmpty:
+        ranks.add FuzzyRank(index: i)
+      else:
+        let rank = matcher.fuzzyRank(pattern, item.key, i)
+        if rank.isSome:
+          ranks.add rank.get
+    let keyOrder = s.keyOrder
+    ranks.sort(
+      proc(a, b: FuzzyRank): int =
+        if keyOrder and a.score == b.score and a.exact == b.exact:
+          result = cmp(s.items[a.index].key, s.items[b.index].key)
+          if result != 0:
+            return
+        result = cmpFuzzyRank(a, b)
+    )
+    for rank in ranks:
+      result.add s.items[rank.index].key
+
+  proc randomRun(seed: int, keyOrder: bool) =
+    var r = initRand(seed)
+    const Letters = "abcf/._"
+    proc randomKey(r: var Rand): string =
+      for _ in 0 ..< r.rand(1 .. 12):
+        result.add Letters[r.rand(Letters.high)]
+
+    let s = PickerSession(keyOrder: keyOrder)
+    for _ in 0 ..< r.rand(0 .. 3000):
+      s.items.add item(r.randomKey)
+    var query = ""
+    var fuzzy = true
+    for _ in 0 ..< 60:
+      case r.rand(0 .. 9)
+      of 0 .. 3:
+        query.add (if r.rand(0 .. 5) == 0: ' '
+        else: Letters[r.rand(Letters.high)])
+      of 4 .. 5:
+        if query.len > 0:
+          query.setLen query.len - 1
+      of 6:
+        fuzzy = not fuzzy
+      of 7 .. 8:
+        for _ in 0 ..< r.rand(1 .. 2000):
+          s.items.add item(r.randomKey)
+      else:
+        let gone = r.rand(Letters.high)
+        s.dropItems(
+          proc(item: PickerItem): bool =
+            item.key[0] != Letters[gone] or item.key.len > 3
+        )
+      if r.rand(0 .. 2) == 0:
+        s.advancePicker(query, fuzzy)
+        check s.matchedAll
+        check s.rows == s.reference(query, fuzzy)
+      else:
+        s.advancePicker(query, fuzzy, budget = some(initDuration(nanoseconds = 1)))
+    s.advancePicker(query, fuzzy)
+    check s.rows == s.reference(query, fuzzy)
+    stopMatching(s.matchState)
+
+  test "Typed, erased, switched and with items coming and going":
+    for seed in 1 .. 20:
+      randomRun(seed, keyOrder = false)
+
+  test "The same in the order of the keys":
+    for seed in 21 .. 40:
+      randomRun(seed, keyOrder = true)
