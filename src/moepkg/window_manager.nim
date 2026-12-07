@@ -325,12 +325,21 @@ proc equalizeWidthsInGroup*(
       wm.windows[idx].viewport.width = w
       currentX += w + WindowSeparatorWidth
 
+proc hasSideNeighbor(wm: EditorWindowManager, idx: int): bool =
+  ## Whether another window shares rows with the window at `idx`.
+  let v = wm.windows[idx].viewport
+  for i, other in wm.windows:
+    if i != idx and other.viewport.y < v.y + max(1, v.height) and
+        v.y < other.viewport.y + max(1, other.viewport.height):
+      return true
+
 proc equalizeWidthsForResize*(wm: EditorWindowManager, group: seq[int], newWidth: int) =
   ## Equalize widths during window resize (handles single window case).
-  ## Windows with fixedWidth keep their size; remaining space is distributed.
+  ## Windows with fixedWidth keep their size beside another window; alone in
+  ## their rows they fill the width like any window. Remaining space is distributed.
   if group.len == 1:
     let idx = group[0]
-    if wm.windows[idx].fixedWidth.isSome:
+    if wm.windows[idx].fixedWidth.isSome and wm.hasSideNeighbor(idx):
       wm.windows[idx].viewport.width = wm.windows[idx].fixedWidth.get
     else:
       # A single-element horizontal group can still have vertically-overlapping

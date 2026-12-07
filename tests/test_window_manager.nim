@@ -1197,6 +1197,38 @@ suite "EditorWindowManager - Layout invariants (S10)":
       check win.viewport.height >= 1
     checkNoOverlappingWindows(wm)
 
+  for (oldWidth, newWidth) in [(80, 120), (80, 60), (80, 20)]:
+    test "resize fills " & $newWidth & " columns with a lone fixed-width window":
+      let wm = newEditorWindowManager()
+      wm.windows.add(createTestWindow(0, 0, oldWidth, 24, active = true))
+      wm.windows[0].fixedWidth = some(30)
+      wm.activeWindowIndex = 0
+
+      wm.resizeWindows(newWidth, 24, oldWidth, 24, wsBottomWindows)
+
+      check wm.windows[0].viewport.x == 0
+      check wm.windows[0].viewport.width == newWidth
+
+  for status in [wsBottomWindows, wsEveryWindow]:
+    for fixedOnTop in [true, false]:
+      test "resize fills the width with a fixed-width window stacked with another, " &
+        $status & (if fixedOnTop: ", fixed on top" else: ", fixed below"):
+        let
+          below = 11 + windowSeparatorRows(status)
+          wm = newEditorWindowManager()
+        wm.windows.add(createTestWindow(0, 0, 100, 11, active = true))
+        wm.windows.add(createTestWindow(0, below, 100, 11))
+        let fixed = if fixedOnTop: 0 else: 1
+        wm.windows[fixed].fixedWidth = some(30)
+        wm.activeWindowIndex = 0
+
+        wm.resizeWindows(120, 24, 100, 24, status)
+
+        for win in wm.windows:
+          check win.viewport.x == 0
+          check win.viewport.width == 120
+        checkNoOverlappingWindows(wm)
+
   test "resize shifts a flex group right of an oversized fixed-width window":
     # Same with a two-window flex group under the fixed window: the whole
     # group starts right of it.

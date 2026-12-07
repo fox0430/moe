@@ -42,6 +42,7 @@ import
   unicode_utils,
   command_completion,
   diff_viewer,
+  filetree,
   color,
   window_manager,
   popup_render,
@@ -239,6 +240,15 @@ proc syncDiffViewerBuffer(e: Editor, window: EditorWindow) =
   else:
     dvState.renderedWidth = textWidth
 
+proc syncFileTreeBuffer(e: Editor, window: EditorWindow) =
+  ## Cut names at the window's current width, so a tree widened by `:only` or a
+  ## resize uses the room it has.
+  let ftState = window.modeState.fileTree
+  if ftState.width != window.viewport.width:
+    ftState.width = window.viewport.width
+    window.setView(ftState.createFileTreeTextBuffer(e.config.filer.showIcons))
+    ftState.needsBufferRefresh = false
+
 proc commandAreaTopY(area: Rect, e: Editor): int =
   ## Top row of the command-line area, grown or not.
   area.y + area.height - min(e.state.commandLineAreaHeight(area.width), area.height)
@@ -268,6 +278,8 @@ proc advanceLayoutForFrame*(e: Editor, area: Rect, wasResized: bool) =
   for i, window in e.windowManager.windows:
     if window.modeState.kind == mskDiffViewer:
       e.syncDiffViewerBuffer(window)
+    elif window.modeState.kind == mskFileTree:
+      e.syncFileTreeBuffer(window)
     let layout = e.computeWindowLayout(window, i, maxBottomY, tabLineOffset)
     # Mirror a selection-list mode's selected index onto the cursor *before* the
     # viewport pass so the viewport tracks the selection on the same frame
