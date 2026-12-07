@@ -26,8 +26,8 @@ import pkg/results
 
 import
   ../src/moepkg/[
-    buffer, command_completion, config, editor, handler, key_bindings, keybind_config,
-    modes, prompt_line, registers, render_utils, types,
+    buffer, command_completion, config, editor, editor_render_window, handler,
+    key_bindings, keybind_config, modes, prompt_line, registers, render_utils, types,
   ]
 
 import clipboard_test_helper
@@ -58,6 +58,20 @@ proc press(e: Editor, keys: varargs[string]) =
       discard e.handleInterrupt()
     else:
       discard e.handleKeyCombo(parseKeyCombo(k).get)
+
+proc showSearchHighlight(e: Editor) =
+  e.state.input.search.hlsearch = true
+  e.state.input.search.hlsearchTempDisabled = false
+
+proc highlighted(e: Editor): seq[bool] =
+  ## Whether hlsearch draws on each line of the active buffer.
+  let shown = e.shownSearchIn(e.activeBuffer)
+  let ctx = RenderContext(
+    windowMode: EditorMode.Normal, search: shown.spec, searchLines: shown.lines
+  )
+  for i in 0 ..< e.activeBuffer.len:
+    result.add e.newLineStyleContext(e.activeBuffer, i, e.activeBuffer.getLine(i), ctx).searchRanges.len >
+      0
 
 proc typeText(e: Editor, text: string) =
   for r in text:
@@ -649,6 +663,76 @@ suite "prompt: what follows the line":
     e.setReg('a', "foo")
     e.press(":", "%", "s", "/", "C-r", "a")
     check e.activeWindow.cursor == BufferPosition(line: 1, column: 0)
+
+  test "the typed :s pattern is highlighted only in its range":
+    let e =
+      createEditor(@["hello", "hello", "hello", "hello"], line = 1, incsearch = true)
+    e.showSearchHighlight()
+    e.press("V", "j", ":", "s", "/", "h", "e", "l", "l", "o")
+    check e.line == "'<,'>s/hello"
+    check e.highlighted == @[false, true, true, false]
+    e.press("/", "w")
+    check e.activeBuffer.getLine(1) == "w"
+    check e.highlighted == @[false, false, false, false]
+    # Broken lines move the rest of the buffer down, out of the range.
+    e.press("Backspace", "\\", "r")
+    check e.activeBuffer.len == 6
+    check e.highlighted == @[false, false, false, false, false, false]
+    e.press("Backspace", "Backspace")
+    check e.highlighted == @[false, false, false, false]
+
+  test "the range of the typed :s holds with lines broken in it":
+    let e = createEditor(@["ab", "ab", "ab", "ab"], incsearch = true)
+    e.showSearchHighlight()
+    e.typeText(":2,3s/a/a\\r")
+    check e.activeBuffer.len == 6
+    check e.highlighted == @[false, true, false, true, false, false]
+
+  test "the range of the typed :s is not moved by a preview the buffer outdated":
+    let e = createEditor(@["ab", "ab", "ab", "ab"], incsearch = true)
+    e.showSearchHighlight()
+    e.typeText(":2,3s/a/a\\r")
+    check e.activeBuffer.insertText(BufferPosition(line: 0, column: 0), "\n").isOk
+    check e.highlighted == @[false, true, true, false, false, false, false]
+
+  test "the typed :s pattern is highlighted in its range in a read-only buffer":
+    let e =
+      createEditor(@["hello", "hello", "hello", "hello"], line = 1, incsearch = true)
+    e.activeBuffer.readOnly = true
+    e.showSearchHighlight()
+    e.press("V", "j", ":", "s", "/", "h", "e", "l", "l", "o")
+    check not e.state.ui.substitutePreview.isActive
+    check e.highlighted == @[false, true, true, false]
+
+  test "the range of the typed :s takes in lines a read-only buffer gains":
+    let e = createEditor(@["hello", "hello"], incsearch = true)
+    e.activeBuffer.readOnly = true
+    e.showSearchHighlight()
+    e.typeText(":%s/hello")
+    check e.highlighted == @[true, true]
+    # Output appended while the line is open, as a QuickRun buffer's is.
+    e.activeBuffer.readOnly = false
+    check e.activeBuffer.insertText(BufferPosition(line: 1, column: 5), "\nhello").isOk
+    e.activeBuffer.readOnly = true
+    check e.highlighted == @[true, true, true]
+
+  test "a backwards range of the typed :s is highlighted turned around":
+    let e = createEditor(@["hello", "hello", "hello", "hello"], incsearch = true)
+    e.showSearchHighlight()
+    e.typeText(":3,2s/hello")
+    check e.highlighted == @[false, true, true, false]
+    # And 'incsearch' takes the cursor to its first match.
+    check e.activeWindow.cursor == BufferPosition(line: 1, column: 0)
+
+  test "a range of the typed :s that names no line shows the last search":
+    let e = createEditor(@["hello", "foo", "hello", "foo"], incsearch = true)
+    e.showSearchHighlight()
+    e.state.input.search.last = SearchSpec(pattern: "foo")
+    e.typeText(":10,20s/hello")
+    check e.highlighted == @[false, true, false, true]
+    e.press("C-u")
+    e.typeText("2,3s/hello")
+    check e.highlighted == @[false, false, true, false]
 
   test "Ctrl-R puts a register in a line that then runs":
     let e = createEditor(@["xy foo"])

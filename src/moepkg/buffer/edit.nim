@@ -549,6 +549,20 @@ proc textBefore*(b: TextBuffer, swap: NoUndoSwap): Option[string] =
     text.add '\n'
   some(text)
 
+proc rowAcross*(swap: NoUndoSwap, index: int): int =
+  ## The last row line `index` of the text before `swap` takes after it,
+  ## below every line the hunks at or above it broke theirs into. A line of a
+  ## hunk takes all of its new lines, -1 past its start for none.
+  var shift = 0
+  for hunk in swap.change.replaceLinesHunks:
+    let at = hunk.start - shift
+    if index < at:
+      break
+    if index < at + hunk.oldText.len:
+      return hunk.start + hunk.newText.len - 1
+    shift += hunk.newText.len - hunk.oldText.len
+  index + shift
+
 proc markAcross*(
     b: TextBuffer, pos: BufferPosition, swap: NoUndoSwap
 ): Option[BufferPosition] =
