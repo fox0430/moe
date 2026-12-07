@@ -266,6 +266,7 @@ proc renderPickerPreview*(
   let
     lines = view.buffer
     editorBg = getThemeStyle(EditorColorPairIndex.default).bg
+    search = e.shownSearchIn(lines)
     ctx = RenderContext(
       cursorLine: -1,
       cursorCol: -1,
@@ -273,6 +274,8 @@ proc renderPickerPreview*(
       windowMode: EditorMode.Normal,
       windowRightEdge: right,
       isActiveWindow: false,
+      search: search.spec,
+      searchLines: search.lines,
     )
   for i in 0 ..< rect.height:
     let

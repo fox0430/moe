@@ -1442,7 +1442,10 @@ suite "Search highlight after :noh":
     Enter = KeyCombo(isSpecial: true, special: skEnter)
 
   proc matchesOnFirstLine(e: Editor): int =
-    let ctx = RenderContext(windowMode: EditorMode.Normal)
+    let shown = e.shownSearchIn(e.activeBuffer)
+    let ctx = RenderContext(
+      windowMode: EditorMode.Normal, search: shown.spec, searchLines: shown.lines
+    )
     e.newLineStyleContext(e.activeBuffer, 0, e.activeBuffer.getLine(0), ctx).searchRanges.len
 
   proc openSearch(e: Editor, typed = "") =

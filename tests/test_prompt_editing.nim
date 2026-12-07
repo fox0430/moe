@@ -65,8 +65,9 @@ proc showSearchHighlight(e: Editor) =
 
 proc highlighted(e: Editor): seq[bool] =
   ## Whether hlsearch draws on each line of the active buffer.
+  let shown = e.shownSearchIn(e.activeBuffer)
   let ctx = RenderContext(
-    windowMode: EditorMode.Normal, searchLines: e.searchLinesIn(e.activeBuffer)
+    windowMode: EditorMode.Normal, search: shown.spec, searchLines: shown.lines
   )
   for i in 0 ..< e.activeBuffer.len:
     result.add e.newLineStyleContext(e.activeBuffer, i, e.activeBuffer.getLine(i), ctx).searchRanges.len >

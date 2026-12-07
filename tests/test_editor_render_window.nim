@@ -412,7 +412,12 @@ suite "renderWindowLineWrapped - Basic behavior":
     window.viewport.y = 0
     window.cursor.line = 5
 
-    let ctx = RenderContext(cursorLine: 5, cursorCol: 0, windowRightEdge: 10)
+    let ctx = RenderContext(
+      cursorLine: 5,
+      cursorCol: 0,
+      windowRightEdge: 10,
+      search: e.shownSearchIn(e.activeBuffer).spec,
+    )
 
     var screenY = 0
     var lineIndex = 0
@@ -4411,6 +4416,7 @@ suite "renderLineSegmentWithSelection - end-of-line virtual text":
       windowMode: EditorMode.Normal,
       windowRightEdge: 80,
       virtualTextProviders: @[provider],
+      search: e.shownSearchIn(tb).spec,
     )
 
     e.renderLineSegmentWithSelection(tb, buf, "abc", 0, 0, 0, 0, ctx)
@@ -5185,7 +5191,10 @@ suite "newLineStyleContext - substitute preview":
 suite "newLineStyleContext - search highlight":
   proc searchRangesFor(e: Editor, line: string): seq[ColumnRange] =
     discard e.activeBuffer.insertText(BufferPosition(line: 0, column: 0), line)
-    let ctx = RenderContext(windowMode: EditorMode.Normal)
+    let shown = e.shownSearchIn(e.activeBuffer)
+    let ctx = RenderContext(
+      windowMode: EditorMode.Normal, search: shown.spec, searchLines: shown.lines
+    )
     e.newLineStyleContext(e.activeBuffer, 0, line, ctx).searchRanges
 
   test "Highlight keeps the word boundaries of a * search":
@@ -5213,7 +5222,10 @@ suite "newLineStyleContext - search highlight":
     e.state.input.search.hlsearchTempDisabled = false
     e.state.input.search.last = SearchSpec(pattern: "foo")
     discard e.activeBuffer.insertText(BufferPosition(line: 0, column: 0), "foo")
-    let ctx = RenderContext(windowMode: EditorMode.Normal)
+    let shown = e.shownSearchIn(e.activeBuffer)
+    let ctx = RenderContext(
+      windowMode: EditorMode.Normal, search: shown.spec, searchLines: shown.lines
+    )
 
     check e.newLineStyleContext(e.activeBuffer, 0, "foo", ctx).searchRanges.len == 1
     let lineCtx =

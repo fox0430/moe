@@ -48,6 +48,7 @@ import
   search_ops,
   uri_utils
 import command_handlers/[visual_handler, ex_range]
+import editor_substitute
 
 type
   LineStyleContext* = object
@@ -135,18 +136,11 @@ proc resolveLineBg(
   else:
     none(ColorValue)
 
-type ShownSearch = object
-  spec: SearchSpec
-  lines: Option[Slice[int]]
-    # The lines it shows on, in the text before a `:s` preview; none for all
-
-proc previewSwapStandsIn(e: Editor, textBuffer: TextBuffer): bool =
-  ## Whether `textBuffer` shows a `:s` preview's swap that nothing changed since.
-  template preview(): untyped =
-    e.state.ui.substitutePreview
-
-  preview.isActive and preview.swap.isSome and preview.buffer == textBuffer and
-    textBuffer.isLatest(preview.swap.get)
+type ShownSearch* = object
+  spec*: SearchSpec
+  lines*: Option[Slice[int]]
+    ## The lines it shows on; none for all. From shownSearch, in the text
+    ## before a `:s` preview; from shownSearchIn, in the window's buffer
 
 proc shownSubstituteLines(e: Editor, range: ExLineRange): Option[Slice[int]] =
   ## The lines of the text before the `:s` preview 'incsearch' highlights in,
@@ -156,7 +150,7 @@ proc shownSubstituteLines(e: Editor, range: ExLineRange): Option[Slice[int]] =
   template preview(): untyped =
     e.state.ui.substitutePreview
 
-  if e.previewSwapStandsIn(e.activeBuffer):
+  if e.holdsLatestPreviewText(e.activeBuffer):
     return preview.searchLines
   let line = if preview.isActive: preview.originalCursor.line else: e.cursor.line
   e.activeBuffer.substituteSearchLines(range, line)
@@ -182,13 +176,17 @@ proc shownSearch(e: Editor): ShownSearch =
     typed = SearchSpec(pattern: state.incrementalSearchLine)
   ShownSearch(spec: state.shownSearch(typed))
 
-proc searchLinesIn*(e: Editor, textBuffer: TextBuffer): Option[Slice[int]] =
-  ## The lines of `textBuffer` the hlsearch highlight draws on, worked out once
-  ## a frame; none for all. They go by number in every window, as Vim's do,
-  ## and in the buffer a `:s` preview writes, down with the lines it broke.
-  result = e.shownSearch().lines
-  if result.isSome and e.previewSwapStandsIn(textBuffer):
-    result.get.b = e.state.ui.substitutePreview.swap.get.rowAcross(result.get.b)
+proc shownSearchIn*(e: Editor, textBuffer: TextBuffer): ShownSearch =
+  ## What the hlsearch highlight draws in a window on `textBuffer`, worked out
+  ## once a window, and on which of its lines. The lines go by number in every
+  ## window, as Vim's do, and in the buffer a `:s` preview writes, down with
+  ## the lines it broke.
+  if not e.state.input.search.hlsearch:
+    return
+  result = e.shownSearch()
+  if result.lines.isSome and e.holdsLatestPreviewText(textBuffer):
+    result.lines.get.b =
+      e.state.ui.substitutePreview.swap.get.rowAcross(result.lines.get.b)
 
 proc blockShownOn(
     e: Editor, ctx: RenderContext, lineIndex: int, text: string
@@ -273,13 +271,11 @@ proc newLineStyleContext*(
     for m in findAllUris(fullLine, textBuffer.maxHighlightLineLength):
       result.uriRanges.add ColumnRange(startCol: m.start, endCol: m.finish + 1)
 
-  if textBuffer != nil and e.state.input.search.hlsearch:
-    let spec = e.shownSearch().spec
-    if spec.pattern.len > 0 and
-        (ctx.searchLines.isNone or lineIndex in ctx.searchLines.get):
-      result.searchRanges = fullLine.findSearchMatchRanges(
-        spec.pattern, e.state.input.search.ignoresCase(spec), spec.match
-      )
+  if textBuffer != nil and ctx.search.pattern.len > 0 and
+      (ctx.searchLines.isNone or lineIndex in ctx.searchLines.get):
+    result.searchRanges = fullLine.findSearchMatchRanges(
+      ctx.search.pattern, e.state.input.search.ignoresCase(ctx.search), ctx.search.match
+    )
 
   template preview(): untyped =
     e.state.ui.substitutePreview
@@ -1388,6 +1384,7 @@ proc renderWindow*(
       window.cursor.column
 
   # Create render context for this window
+  let shown = e.shownSearchIn(window.buffer)
   var ctx = RenderContext(
     cursorLine: window.cursor.line,
     cursorCol: window.cursor.column,
@@ -1403,7 +1400,8 @@ proc renderWindow*(
     windowMode: window.mode,
     windowRightEdge: e.textRightEdge(window),
     isActiveWindow: isActiveWindow,
-    searchLines: e.searchLinesIn(window.buffer),
+    search: shown.spec,
+    searchLines: shown.lines,
     # Virtual text caches (inlay hints, ...) track the active buffer, so only
     # the active window draws them.
     virtualTextProviders:

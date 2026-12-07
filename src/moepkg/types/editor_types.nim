@@ -164,6 +164,8 @@ type
     isActiveWindow*: bool ## Whether the window being rendered is the active one
     virtualTextProviders*: seq[VirtualTextProvider]
       ## Feature-agnostic suppliers of virtual text (inlay hints, etc.)
+    search*: SearchSpec
+      ## What the hlsearch highlight draws in the window; no pattern for none
     searchLines*: Option[Slice[int]]
       ## The lines of the window's buffer the hlsearch highlight draws on;
       ## none for all
