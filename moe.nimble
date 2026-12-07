@@ -21,6 +21,8 @@ requires "jsony >= 1.1.6"
 # Optional Matter engine. No grammars bundled.
 feature "matter":
   requires "https://github.com/elcritch/matter >= 0.6.0"
+  # matter 0.6.x does not compile against reni 0.4.0.
+  requires "https://github.com/fox0430/reni >= 0.4.1"
 
 task release, "Build for release":
   exec "nimble build -d:release"
