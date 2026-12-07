@@ -17,7 +17,7 @@
 #                                                                              #
 #[############################################################################]#
 
-import std/unittest
+import std/[unittest, algorithm]
 
 import ../src/moepkg/syntax/[tokenizer, syntax_python]
 
@@ -74,6 +74,32 @@ suite "syntax_python - pythonKeywords constant":
     check "with" in pythonKeywords
     check "assert" in pythonKeywords
     check "del" in pythonKeywords
+
+suite "syntax_python - pythonBuiltins constant":
+  test "pythonBuiltins is sorted for binary search":
+    check pythonBuiltins.toSeq.isSorted
+
+  test "pythonBuiltins covers common functions and predeclared types":
+    for name in [
+      "print", "len", "range", "enumerate", "isinstance", "open", "super",
+      "int", "str", "list", "dict", "tuple", "set",
+    ]:
+      check name in pythonBuiltins
+
+suite "syntax_python - builtin tokens":
+  test "print is a builtin":
+    var g: GeneralTokenizer
+    g.initGeneralTokenizer("print")
+    g.pythonNextToken()
+    check g.kind == gtBuiltin
+    check g.length == 5
+
+  test "an ordinary identifier is not a builtin":
+    var g: GeneralTokenizer
+    g.initGeneralTokenizer("my_print")
+    g.pythonNextToken()
+    check g.kind == gtIdentifier
+    check g.length == 8
 
 suite "syntax_python - pythonNextToken keywords":
   test "def keyword":

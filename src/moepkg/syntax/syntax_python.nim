@@ -40,6 +40,17 @@ const pythonKeywords* = [
   "while", "with", "yield",
 ]
 const pythonBooleans* = ["False", "True"]
+const pythonBuiltins* = [
+  "__import__", "abs", "aiter", "all", "anext", "any", "ascii", "bin", "bool",
+  "breakpoint", "bytearray", "bytes", "callable", "chr", "classmethod", "compile",
+  "complex", "delattr", "dict", "dir", "divmod", "enumerate", "eval", "exec",
+  "filter", "float", "format", "frozenset", "getattr", "globals", "hasattr",
+  "hash", "help", "hex", "id", "input", "int", "isinstance", "issubclass", "iter",
+  "len", "list", "locals", "map", "max", "memoryview", "min", "next", "object",
+  "oct", "open", "ord", "pow", "print", "property", "range", "repr", "reversed",
+  "round", "set", "setattr", "slice", "sorted", "staticmethod", "str", "sum",
+  "super", "tuple", "type", "vars", "zip",
+]
 
 proc pythonNextToken*(g: var GeneralTokenizer) =
   const
@@ -148,6 +159,8 @@ proc pythonNextToken*(g: var GeneralTokenizer) =
         g.kind = gtBoolean
       elif isKeyword(pythonKeywords, id) >= 0:
         g.kind = gtKeyword
+      elif isKeyword(pythonBuiltins, id) >= 0:
+        g.kind = gtBuiltin
       else:
         g.kind = gtIdentifier
     of '0' .. '9':
