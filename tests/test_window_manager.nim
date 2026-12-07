@@ -1229,6 +1229,305 @@ suite "EditorWindowManager - Layout invariants (S10)":
           check win.viewport.width == 120
         checkNoOverlappingWindows(wm)
 
+  for newWidth in [120, 80]:
+    test "resize keeps a full-width window under a split row, wsEveryWindow, " &
+      $newWidth & " columns":
+      # :sp then :vs: the bottom window touches both top windows.
+      let wm = newEditorWindowManager()
+      wm.windows.add(createTestWindow(0, 0, 50, 11, active = true))
+      wm.windows.add(createTestWindow(51, 0, 49, 11))
+      wm.windows.add(createTestWindow(0, 11, 100, 12))
+      wm.activeWindowIndex = 0
+
+      wm.resizeWindows(newWidth, 24, 100, 24, wsEveryWindow)
+
+      check wm.windows[2].viewport.x == 0
+      check wm.windows[2].viewport.width == newWidth
+      check wm.windows[0].viewport.y + wm.windows[0].viewport.height ==
+        wm.windows[2].viewport.y
+      check wm.windows[1].viewport.x + wm.windows[1].viewport.width == newWidth
+      checkNoOverlappingWindows(wm)
+
+    test "resize keeps a split row under a full-width window, wsEveryWindow, " &
+      $newWidth & " columns":
+      # The left window of the row below touches the full-width window.
+      let wm = newEditorWindowManager()
+      wm.windows.add(createTestWindow(0, 0, 100, 11, active = true))
+      wm.windows.add(createTestWindow(0, 11, 50, 12))
+      wm.windows.add(createTestWindow(51, 11, 49, 6))
+      wm.windows.add(createTestWindow(51, 17, 49, 6))
+      wm.activeWindowIndex = 0
+
+      wm.resizeWindows(newWidth, 24, 100, 24, wsEveryWindow)
+
+      check wm.windows[0].viewport.width == newWidth
+      check wm.windows[1].viewport.x == 0
+      check wm.windows[1].viewport.width > 1
+      for i in [2, 3]:
+        check wm.windows[i].viewport.x ==
+          wm.windows[1].viewport.x + wm.windows[1].viewport.width + 1
+        check wm.windows[i].viewport.x + wm.windows[i].viewport.width == newWidth
+      checkNoOverlappingWindows(wm)
+
+  for newWidth in [200, 120]:
+    test "resize leaves no gap right of a fixed-width column, " & $newWidth & " columns":
+      # Sidebar over an output window, an editor window right of them: the
+      # editor takes the room the fixed-width column kept, as Vim.
+      let wm = newEditorWindowManager()
+      wm.windows.add(createTestWindow(0, 0, 30, 11))
+      wm.windows[0].fixedWidth = some(30)
+      wm.windows.add(createTestWindow(0, 12, 30, 11))
+      wm.windows.add(createTestWindow(31, 0, 69, 23, active = true))
+      wm.activeWindowIndex = 2
+
+      wm.resizeWindows(newWidth, 24, 100, 24, wsBottomWindows)
+
+      for i in [0, 1]:
+        check wm.windows[i].viewport.x == 0
+        check wm.windows[i].viewport.width == 30
+      check wm.windows[2].viewport.x == 31
+      check wm.windows[2].viewport.width == newWidth - 31
+      checkNoOverlappingWindows(wm)
+
+  test "growing and shrinking back restores a sidebar over an output window":
+    # At 100 columns the editor's scaled x lands inside the fixed column.
+    let wm = newEditorWindowManager()
+    wm.windows.add(createTestWindow(0, 0, 30, 11))
+    wm.windows[0].fixedWidth = some(30)
+    wm.windows.add(createTestWindow(0, 12, 30, 11))
+    wm.windows.add(createTestWindow(31, 0, 69, 23, active = true))
+    wm.activeWindowIndex = 2
+
+    wm.resizeWindows(200, 24, 100, 24, wsBottomWindows)
+    wm.resizeWindows(100, 24, 200, 24, wsBottomWindows)
+
+    for i in [0, 1]:
+      check wm.windows[i].viewport.x == 0
+      check wm.windows[i].viewport.width == 30
+    check wm.windows[2].viewport.x == 31
+    check wm.windows[2].viewport.width == 69
+    checkNoOverlappingWindows(wm)
+
+  test "growing and shrinking back keeps a window beside a fixed column at the edge":
+    let wm = newEditorWindowManager()
+    wm.windows.add(createTestWindow(0, 0, 30, 23))
+    wm.windows[0].fixedWidth = some(30)
+    wm.windows.add(createTestWindow(31, 0, 69, 11, active = true))
+    wm.windows.add(createTestWindow(31, 12, 69, 11))
+    wm.activeWindowIndex = 1
+
+    wm.resizeWindows(200, 24, 100, 24, wsBottomWindows)
+    wm.resizeWindows(100, 24, 200, 24, wsBottomWindows)
+
+    for i in [1, 2]:
+      check wm.windows[i].viewport.x == 31
+      check wm.windows[i].viewport.width == 69
+    checkNoOverlappingWindows(wm)
+
+  test "resize moves a fixed-width column without growing it":
+    # The fixed column right of another fixed window keeps its width; the
+    # editor after it takes the room.
+    let wm = newEditorWindowManager()
+    wm.windows.add(createTestWindow(0, 0, 20, 23))
+    wm.windows[0].fixedWidth = some(20)
+    wm.windows.add(createTestWindow(21, 0, 20, 11))
+    wm.windows[1].fixedWidth = some(20)
+    wm.windows.add(createTestWindow(21, 12, 20, 11))
+    wm.windows.add(createTestWindow(42, 0, 58, 23, active = true))
+    wm.activeWindowIndex = 3
+
+    wm.resizeWindows(200, 24, 100, 24, wsBottomWindows)
+
+    check wm.windows[0].viewport.width == 20
+    for i in [1, 2]:
+      check wm.windows[i].viewport.x == 21
+      check wm.windows[i].viewport.width == 20
+    check wm.windows[3].viewport.x == 42
+    check wm.windows[3].viewport.width == 158
+    checkNoOverlappingWindows(wm)
+
+  for newWidth in [200, 120]:
+    test "resize keeps a row split across two columns in its columns, " & $newWidth &
+      " columns":
+      # Rows 14..18 hold three windows of the same height: two in the left
+      # column, one in the right. Spread as one row, the right one would
+      # cross the column edge and overlap the left ones.
+      let wm = newEditorWindowManager()
+      wm.windows.add(createTestWindow(0, 0, 23, 3, active = true))
+      wm.windows.add(createTestWindow(0, 3, 23, 11))
+      wm.windows.add(createTestWindow(0, 14, 4, 5))
+      wm.windows.add(createTestWindow(5, 14, 18, 5))
+      wm.windows.add(createTestWindow(24, 0, 3, 11))
+      wm.windows.add(createTestWindow(28, 0, 72, 11))
+      wm.windows.add(createTestWindow(24, 11, 76, 3))
+      wm.windows.add(createTestWindow(24, 14, 76, 5))
+      wm.windows.add(createTestWindow(0, 19, 100, 4))
+      wm.activeWindowIndex = 0
+
+      wm.resizeWindows(newWidth, 24, 100, 24, wsEveryWindow)
+
+      let columnEdge = wm.windows[1].viewport.x + wm.windows[1].viewport.width
+      check wm.windows[3].viewport.x + wm.windows[3].viewport.width == columnEdge
+      for i in [6, 7]:
+        check wm.windows[i].viewport.x == columnEdge + 1
+        check wm.windows[i].viewport.x + wm.windows[i].viewport.width == newWidth
+      checkNoOverlappingWindows(wm)
+
+  test "shrinking the height keeps a window clear of its right neighbor":
+    # Scaled to 12 rows, window 6 lands in the gap between two windows of
+    # the right column; the height pass then moves one of them into its rows.
+    let wm = newEditorWindowManager()
+    wm.windows.add(createTestWindow(0, 0, 6, 2, active = true))
+    wm.windows.add(createTestWindow(0, 3, 6, 6))
+    wm.windows.add(createTestWindow(0, 10, 6, 2))
+    wm.windows.add(createTestWindow(0, 13, 6, 10))
+    wm.windows.add(createTestWindow(7, 0, 44, 9))
+    wm.windows.add(createTestWindow(52, 0, 39, 9))
+    wm.windows.add(createTestWindow(7, 10, 84, 4))
+    wm.windows.add(createTestWindow(7, 15, 84, 8))
+    wm.windows.add(createTestWindow(92, 0, 8, 3))
+    wm.windows.add(createTestWindow(92, 4, 8, 6))
+    wm.windows.add(createTestWindow(92, 11, 8, 12))
+    wm.activeWindowIndex = 0
+
+    wm.resizeWindows(100, 12, 100, 24, wsBottomWindows)
+
+    for i in [6, 7]:
+      check wm.windows[i].viewport.x == 7
+      check wm.windows[i].viewport.width == 84
+    checkNoOverlappingWindows(wm)
+
+  for newWidth in [42, 50, 80]:
+    test "shrinking shares the room right of a sidebar between its columns, " & $newWidth &
+      " columns":
+      let wm = newEditorWindowManager()
+      wm.windows.add(createTestWindow(0, 0, 30, 23))
+      wm.windows[0].fixedWidth = some(30)
+      wm.windows.add(createTestWindow(31, 0, 34, 11, active = true))
+      wm.windows.add(createTestWindow(31, 11, 34, 12))
+      wm.windows.add(createTestWindow(66, 0, 34, 11))
+      wm.windows.add(createTestWindow(66, 11, 34, 12))
+      wm.activeWindowIndex = 1
+
+      wm.resizeWindows(newWidth, 24, 100, 24, wsEveryWindow)
+
+      let half = (newWidth - 30 - 2) div 2
+      check wm.windows[0].viewport.width == 30
+      for i in [1, 2]:
+        check wm.windows[i].viewport.x == 31
+        check wm.windows[i].viewport.width == half
+      for i in [3, 4]:
+        check wm.windows[i].viewport.x == 32 + half
+        check wm.windows[i].viewport.x + wm.windows[i].viewport.width == newWidth
+      checkNoOverlappingWindows(wm)
+
+  test "growing leaves no gap right of a fixed window over a split row":
+    # The row under the fixed window keeps the fixed column's width, as
+    # Vim keeps a column frame holding a fixed-width window.
+    let wm = newEditorWindowManager()
+    wm.windows.add(createTestWindow(0, 0, 34, 11))
+    wm.windows.add(createTestWindow(0, 11, 34, 12))
+    wm.windows.add(createTestWindow(35, 0, 30, 11))
+    wm.windows[2].fixedWidth = some(30)
+    wm.windows.add(createTestWindow(35, 11, 14, 12))
+    wm.windows.add(createTestWindow(50, 11, 15, 12))
+    wm.windows.add(createTestWindow(66, 0, 34, 23, active = true))
+    wm.activeWindowIndex = 5
+
+    wm.resizeWindows(200, 24, 100, 24, wsEveryWindow)
+
+    let columnX = wm.windows[2].viewport.x
+    check wm.windows[2].viewport.width == 30
+    check wm.windows[3].viewport.x == columnX
+    check wm.windows[4].viewport.x + wm.windows[4].viewport.width == columnX + 30
+    check wm.windows[5].viewport.x == columnX + 31
+    check wm.windows[5].viewport.x + wm.windows[5].viewport.width == 200
+    checkNoOverlappingWindows(wm)
+
+  test "shrinking and growing back separates a row squeezed onto one column":
+    # At 51 columns windows 2 and 3 share x=50; the window above them must
+    # not read as a column line between them.
+    let wm = newEditorWindowManager()
+    wm.windows.add(createTestWindow(0, 0, 49, 10))
+    wm.windows[0].fixedWidth = some(49)
+    wm.windows.add(createTestWindow(50, 0, 50, 4, active = true))
+    wm.windows.add(createTestWindow(50, 5, 24, 5))
+    wm.windows.add(createTestWindow(75, 5, 25, 5))
+    wm.windows.add(createTestWindow(0, 11, 100, 12))
+    wm.activeWindowIndex = 1
+
+    wm.resizeWindows(51, 24, 100, 24, wsBottomWindows)
+    wm.resizeWindows(100, 24, 51, 24, wsBottomWindows)
+
+    check wm.windows[2].viewport.x == 50
+    check wm.windows[3].viewport.x ==
+      wm.windows[2].viewport.x + wm.windows[2].viewport.width + 1
+    check wm.windows[3].viewport.x + wm.windows[3].viewport.width == 100
+    checkNoOverlappingWindows(wm)
+
+  test "growing widens a column at the right edge stacked with a fixed window":
+    # Window 4 matches the fixed window 5 below it but has nothing to its
+    # right to take the room.
+    let wm = newEditorWindowManager()
+    wm.windows.add(createTestWindow(0, 0, 24, 23, active = true))
+    wm.windows.add(createTestWindow(25, 0, 24, 23))
+    wm.windows[1].fixedWidth = some(24)
+    wm.windows.add(createTestWindow(50, 0, 24, 11))
+    wm.windows.add(createTestWindow(75, 0, 25, 11))
+    wm.windows.add(createTestWindow(66, 11, 34, 6))
+    wm.windows.add(createTestWindow(66, 17, 34, 6))
+    wm.windows[5].fixedWidth = some(34)
+    wm.activeWindowIndex = 0
+
+    wm.resizeWindows(176, 42, 100, 24, wsEveryWindow)
+
+    for i in [3, 4, 5]:
+      check wm.windows[i].viewport.x + wm.windows[i].viewport.width == 176
+    checkNoOverlappingWindows(wm)
+
+  for newWidth in [120, 100]:
+    test "resize leaves no gap right of a fixed column at the right edge, " & $newWidth &
+      " columns":
+      # The editor left of the column takes the room, as Vim gives it to a
+      # window without a fixed width.
+      let wm = newEditorWindowManager()
+      wm.windows.add(createTestWindow(0, 0, 64, 23, active = true))
+      wm.windows.add(createTestWindow(65, 0, 35, 11))
+      wm.windows[1].fixedWidth = some(30)
+      wm.windows.add(createTestWindow(65, 12, 35, 11))
+      wm.activeWindowIndex = 0
+
+      wm.resizeWindows(newWidth, 24, 100, 24, wsBottomWindows)
+
+      check wm.windows[0].viewport.x == 0
+      check wm.windows[0].viewport.width == newWidth - 31
+      for i in [1, 2]:
+        check wm.windows[i].viewport.x == newWidth - 30
+        check wm.windows[i].viewport.width == 30
+      checkNoOverlappingWindows(wm)
+
+  test "shrinking below a sidebar's width and growing back restores it":
+    let wm = newEditorWindowManager()
+    wm.windows.add(createTestWindow(0, 0, 30, 24))
+    wm.windows[0].fixedWidth = some(30)
+    wm.windows.add(createTestWindow(31, 0, 49, 12, active = true))
+    wm.windows.add(createTestWindow(31, 13, 49, 11))
+    wm.activeWindowIndex = 1
+
+    wm.resizeWindows(20, 24, 80, 24, wsBottomWindows)
+    # The sidebar is cut back to leave the editor column one cell.
+    check wm.windows[0].viewport.width == 18
+    for i in [1, 2]:
+      check wm.windows[i].viewport.x == 19
+      check wm.windows[i].viewport.width == 1
+
+    wm.resizeWindows(80, 24, 20, 24, wsBottomWindows)
+    check wm.windows[0].viewport.width == 30
+    for i in [1, 2]:
+      check wm.windows[i].viewport.x == 31
+      check wm.windows[i].viewport.width == 49
+    checkNoOverlappingWindows(wm)
+
   test "resize shifts a flex group right of an oversized fixed-width window":
     # Same with a two-window flex group under the fixed window: the whole
     # group starts right of it.
@@ -1383,9 +1682,9 @@ suite "EditorWindowManager - Layout invariants (S10)":
     for win in wm.windows:
       check win.viewport.width >= 1
 
-  test "resize bounds a group at a T-junction corner touching its top":
-    # A neighbor row touching the group's top (T-junction corner) still
-    # bounds the group's extension even without vertical overlap.
+  test "a window stacked right above does not bound a group":
+    # Without separator rows a window above touches the group's top; it
+    # shares no row, so the group still fills the width.
     let wm = newEditorWindowManager()
     wm.windows.add(createTestWindow(0, 5, 40, 10))
     wm.windows.add(createTestWindow(41, 5, 39, 10))
@@ -1394,11 +1693,8 @@ suite "EditorWindowManager - Layout invariants (S10)":
 
     wm.equalizeWidthsForResize(@[0, 1], 100)
 
-    # Right boundary = 30: the group stops at the corner neighbor
-    check wm.windows[0].viewport.x + wm.windows[0].viewport.width <= 30
-    check wm.windows[1].viewport.x + wm.windows[1].viewport.width <= 30
-    for win in wm.windows:
-      check win.viewport.width >= 1
+    check wm.windows[0].viewport.x == 0
+    check wm.windows[1].viewport.x + wm.windows[1].viewport.width == 100
 
   test "continuous downscale keeps windows positive and non-overlapping":
     # Regression: ratio-scaling truncated a height-1 window to 0, which then
@@ -2926,9 +3222,10 @@ suite "EditorWindowManager - Layout invariant diagnostics":
     wm.windows.add(createTestWindow(31, 13, 49, 11))
     withCapturedWindowManagerLog(
       proc(logPath: string) =
-        # The sidebar legitimately exceeds the 20-column screen; the
-        # end-point check must receive the screen dims and warn about it.
-        wm.resizeWindows(20, 24, 80, 24, wsBottomWindows)
+        # A 2-column screen has no room to cut the sidebar back to; it
+        # exceeds the screen, and the end-point check must receive the
+        # screen dims and warn about it.
+        wm.resizeWindows(2, 24, 80, 24, wsBottomWindows)
         check readFile(logPath).contains("outside the screen")
     )
 
