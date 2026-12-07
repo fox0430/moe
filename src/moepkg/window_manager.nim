@@ -361,15 +361,11 @@ proc equalizeWidthsForResize*(wm: EditorWindowManager, group: seq[int], newWidth
         let
           other = wm.windows[i]
           otherTop = other.viewport.y
-          # Zero-height/boundary-touching neighbors still bound the width.
+          # A zero-height neighbor still bounds the width as one row.
           otherBottom = other.viewport.y + max(1, other.viewport.height)
-        let boundsWidth =
-          (otherTop < winBottom and winTop < otherBottom) or (
-            winTop <= otherBottom and otherTop < winBottom and
-            win.viewport.x < other.viewport.x + other.viewport.width and
-            other.viewport.x < win.viewport.x + win.viewport.width
-          )
-        if boundsWidth:
+        # Only a window sharing rows is a side neighbor: one stacked right
+        # above (touching, as without separator rows) is not.
+        if otherTop < winBottom and winTop < otherBottom:
           if other.viewport.x > minX and other.viewport.x < rightBoundary:
             rightBoundary = other.viewport.x
           elif other.viewport.x <= minX and
@@ -379,9 +375,13 @@ proc equalizeWidthsForResize*(wm: EditorWindowManager, group: seq[int], newWidth
             leftLimit = other.viewport.x + other.viewport.width
       if leftLimit > minX:
         # A squeezed gap would push the window past the right boundary; pull it back.
-        let width = max(
-          1, rightBoundary - WindowSeparatorWidth - (leftLimit + WindowSeparatorWidth)
-        )
+        let
+          rightLimit =
+            if rightBoundary < newWidth:
+              rightBoundary - WindowSeparatorWidth
+            else:
+              newWidth
+          width = max(1, rightLimit - (leftLimit + WindowSeparatorWidth))
         wm.windows[idx].viewport.x =
           min(leftLimit + WindowSeparatorWidth, rightBoundary - width)
         wm.windows[idx].viewport.width = width
@@ -416,18 +416,10 @@ proc equalizeWidthsForResize*(wm: EditorWindowManager, group: seq[int], newWidth
     if sortedGroup.contains(i):
       continue
     let other = wm.windows[i]
-    # Neighbors touching the group's top still bound its extension (T-junction).
-    let boundsGroup =
-      (
-        firstTop < other.viewport.y + other.viewport.height and
-        other.viewport.y < firstBottom
-      ) or (
-        firstTop <= other.viewport.y + max(1, other.viewport.height) and
-        other.viewport.y < firstBottom and
-        firstWindow.viewport.x < other.viewport.x + other.viewport.width and
-        other.viewport.x < firstWindow.viewport.x + firstWindow.viewport.width
-      )
-    if boundsGroup:
+    # Only a window sharing rows bounds the group; one stacked right above
+    # (touching, as without separator rows) does not.
+    if firstTop < other.viewport.y + max(1, other.viewport.height) and
+        other.viewport.y < firstBottom:
       if other.viewport.x < minX and minX < other.viewport.x + other.viewport.width:
         minX = max(minX, other.viewport.x + other.viewport.width + WindowSeparatorWidth)
       elif other.viewport.x > minX and other.viewport.x < rightBoundary:
@@ -1737,6 +1729,195 @@ proc equalizeAllWindows*(wm: EditorWindowManager, status: WindowStatus) =
         startX = firstWindow.viewport.x
       wm.equalizeWidthsInGroup(sortedGroup, totalWidth, startX)
 
+proc keptWidths(wm: EditorWindowManager): seq[bool] =
+  ## The fixed-width windows beside another window, and the windows stacked
+  ## in their columns: the gap passes move these without resizing them.
+  result = newSeq[bool](wm.windows.len)
+  for i, win in wm.windows:
+    for j, other in wm.windows:
+      if other.fixedWidth.isSome and other.viewport.x == win.viewport.x and
+          other.viewport.width == win.viewport.width and wm.hasSideNeighbor(j):
+        result[i] = true
+
+proc closeLeftGaps(wm: EditorWindowManager, keepsWidth: seq[bool]) =
+  ## Pull each window's left edge to its nearest left neighbor sharing rows
+  ## (or the screen edge), as Vim gives the room a fixed-width window kept
+  ## to the window beside it. A window already over its neighbor (a squeezed
+  ## screen) stays. A fixed-width column moves without growing, left to
+  ## right, so the window after it takes the room; at the right edge it
+  ## grows.
+  var order = toSeq(0 ..< wm.windows.len)
+  order.sort(
+    proc(a, b: int): int =
+      cmp(wm.windows[a].viewport.x, wm.windows[b].viewport.x)
+  )
+  for i in order:
+    let v = wm.windows[i].viewport
+    var
+      leftEdge = 0
+      hasRight = false
+    for j, other in wm.windows:
+      let o = other.viewport
+      if j != i and o.y < v.y + max(1, v.height) and v.y < o.y + max(1, o.height):
+        if o.x < v.x:
+          leftEdge = max(leftEdge, o.x + o.width + WindowSeparatorWidth)
+        elif o.x > v.x:
+          hasRight = true
+    if v.x > leftEdge:
+      # With nothing to its right to take the room, the column grows.
+      if not keepsWidth[i] or not hasRight:
+        wm.windows[i].viewport.width = v.width + v.x - leftEdge
+      wm.windows[i].viewport.x = leftEdge
+
+proc closeRightGaps(wm: EditorWindowManager, keepsWidth: seq[bool], newWidth: int) =
+  ## Push each window's right edge to its nearest right neighbor sharing
+  ## rows (or the screen edge), right to left. A fixed-width column with a
+  ## resizable window to its left moves right instead, so that window takes
+  ## the room, as Vim gives it to a window without a fixed width.
+  var order = toSeq(0 ..< wm.windows.len)
+  order.sort(
+    proc(a, b: int): int =
+      cmp(wm.windows[b].viewport.x, wm.windows[a].viewport.x)
+  )
+  for i in order:
+    let v = wm.windows[i].viewport
+    var
+      rightEdge = newWidth
+      hasFlexLeft = false
+    for j, other in wm.windows:
+      let o = other.viewport
+      if j != i and o.y < v.y + max(1, v.height) and v.y < o.y + max(1, o.height):
+        if o.x > v.x:
+          rightEdge = min(rightEdge, o.x - WindowSeparatorWidth)
+        elif o.x < v.x and not keepsWidth[j]:
+          hasFlexLeft = true
+    if v.x + v.width < rightEdge:
+      if keepsWidth[i] and hasFlexLeft:
+        wm.windows[i].viewport.x = rightEdge - v.width
+      else:
+        wm.windows[i].viewport.width = rightEdge - v.x
+
+proc clipRightOverlaps(wm: EditorWindowManager) =
+  ## Cut each window back to its nearest right neighbor sharing rows. The
+  ## width pass sees the scaled rows, which can fall in the gap between two
+  ## windows of the next column that the height pass then closes.
+  for i in 0 ..< wm.windows.len:
+    let v = wm.windows[i].viewport
+    var rightEdge = v.x + v.width
+    for j, other in wm.windows:
+      let o = other.viewport
+      if j != i and o.x > v.x and o.y < v.y + max(1, v.height) and
+          v.y < o.y + max(1, o.height):
+        rightEdge = min(rightEdge, o.x - WindowSeparatorWidth)
+    if rightEdge < v.x + v.width and rightEdge > v.x:
+      wm.windows[i].viewport.width = rightEdge - v.x
+
+proc splitAtColumnLines(wm: EditorWindowManager, groups: seq[seq[int]]): seq[seq[int]] =
+  ## Split each horizontal group where its separator continues past the
+  ## group's rows: the windows on either side then belong to different
+  ## columns, and spreading the group evenly would cross a column edge.
+  for group in groups:
+    var sortedGroup = group
+    sortedGroup.sort(
+      proc(a, b: int): int =
+        cmp(wm.windows[a].viewport.x, wm.windows[b].viewport.x)
+    )
+    let
+      top = wm.windows[sortedGroup[0]].viewport.y
+      bottom = top + wm.windows[sortedGroup[0]].viewport.height
+    var current = @[sortedGroup[0]]
+    for k in 1 ..< sortedGroup.len:
+      let
+        left = wm.windows[sortedGroup[k - 1]].viewport
+        right = wm.windows[sortedGroup[k]].viewport
+      var continues = false
+      for i, other in wm.windows:
+        let o = other.viewport
+        # Windows squeezed onto each other (a narrow screen) have no
+        # separator between them to continue.
+        if right.x > left.x + left.width and not group.contains(i) and
+            (abs(o.y + o.height - top) <= 1 or abs(o.y - bottom) <= 1) and
+            (o.x + o.width == left.x + left.width or o.x == right.x):
+          continues = true
+          break
+      if continues:
+        result.add current
+        current = @[]
+      current.add sortedGroup[k]
+    result.add current
+
+proc mappedX(columnMap: seq[int], x: int): int =
+  ## A window's new x: right of its separator's new column.
+  if x == 0:
+    0
+  else:
+    columnMap[x - WindowSeparatorWidth] + WindowSeparatorWidth
+
+proc fixedColumnMap(wm: EditorWindowManager, oldWidth, newWidth: int): seq[int] =
+  ## Map each old column boundary to its new column, as a frame layout
+  ## would: the spans of fixed-width windows (from the separator before to
+  ## the one after) keep their length, the rest scales. Empty when nothing
+  ## is fixed or the fixed spans do not fit.
+  var spans: seq[(int, int, int)] # start, end, growth to fixedWidth
+  for i, win in wm.windows:
+    let v = win.viewport
+    if win.fixedWidth.isSome and wm.hasSideNeighbor(i) and v.x + v.width <= oldWidth:
+      spans.add (
+        max(0, v.x - WindowSeparatorWidth),
+        v.x + v.width,
+        max(0, win.fixedWidth.get - v.width),
+      )
+  if spans.len == 0:
+    return
+  spans.sort()
+
+  var merged: seq[(int, int, int)]
+  for s in spans:
+    if merged.len > 0 and s[0] <= merged[^1][1]:
+      merged[^1][1] = max(merged[^1][1], s[1])
+      merged[^1][2] = max(merged[^1][2], s[2])
+    else:
+      merged.add s
+
+  var oldFixed, newFixed = 0
+  for s in merged:
+    oldFixed += s[1] - s[0]
+    newFixed += s[1] - s[0] + s[2]
+  let
+    oldFlex = oldWidth - oldFixed
+    newFlex = newWidth - newFixed
+  if oldFlex <= 0 or newFlex <= 0:
+    return
+
+  result = newSeq[int](oldWidth + 1)
+  var k, fixedBefore, newFixedBefore = 0
+  for b in 0 .. oldWidth:
+    while k < merged.len and b > merged[k][1]:
+      fixedBefore += merged[k][1] - merged[k][0]
+      newFixedBefore += merged[k][1] - merged[k][0] + merged[k][2]
+      inc k
+    let
+      inSpan = k < merged.len and b >= merged[k][0]
+      flexBefore = (if inSpan: merged[k][0] else: b) - fixedBefore
+      base = newFixedBefore + flexBefore * newFlex div oldFlex
+    if inSpan:
+      let growth =
+        if b == merged[k][1]:
+          merged[k][2]
+        else:
+          0
+      result[b] = base + b - merged[k][0] + growth
+    else:
+      result[b] = base
+
+  # A flex window squeezed to nothing would collide with its neighbors;
+  # scaling everything degrades better.
+  for win in wm.windows:
+    let v = win.viewport
+    if v.x + v.width <= oldWidth:
+      if result[v.x + v.width] - mappedX(result, v.x) < 1:
+        return @[]
+
 proc resizeWindows*(
     wm: EditorWindowManager,
     newWidth: int,
@@ -1756,7 +1937,7 @@ proc resizeWindows*(
   # the startup 80x20 layout up to the real terminal size), which would
   # split each window into its own group and make them overlap.
   let
-    horizontalGroups = wm.groupAdjacentWindowsHorizontally()
+    horizontalGroups = wm.splitAtColumnLines(wm.groupAdjacentWindowsHorizontally())
     verticalGroups = wm.groupAdjacentWindowsVertically()
 
   let
@@ -1766,11 +1947,20 @@ proc resizeWindows*(
       max(1, windowAreaHeight(newHeight)).float /
       max(1, windowAreaHeight(oldHeight)).float
 
-  # Scale all windows proportionally
+  let columnMap = wm.fixedColumnMap(oldWidth, newWidth)
+
+  # Scale all windows proportionally, keeping fixed-width columns
   for window in wm.windows.mitems:
-    window.viewport.width = int(window.viewport.width.float * widthRatio)
+    let
+      oldX = window.viewport.x
+      oldEnd = oldX + window.viewport.width
+    if columnMap.len > 0 and oldEnd <= oldWidth:
+      window.viewport.x = mappedX(columnMap, oldX)
+      window.viewport.width = max(1, columnMap[oldEnd] - window.viewport.x)
+    else:
+      window.viewport.width = int(window.viewport.width.float * widthRatio)
+      window.viewport.x = int(window.viewport.x.float * widthRatio)
     window.viewport.height = int(window.viewport.height.float * heightRatio)
-    window.viewport.x = int(window.viewport.x.float * widthRatio)
     window.viewport.y = int(window.viewport.y.float * heightRatio)
 
     # Clamp viewport scroll positions
@@ -1779,8 +1969,24 @@ proc resizeWindows*(
     if window.cursor.line < window.viewport.topLine:
       window.viewport.resetViewportTop(window.cursor.line)
 
-  # Horizontal groups (same y coordinate AND height, horizontally adjacent)
-  for group in horizontalGroups:
+  # Horizontal groups (same y coordinate AND height, horizontally adjacent).
+  # A kept fixed width goes first, then right to left: a window stops at its
+  # right neighbor's final x, not a scaled x inside a fixed-width column.
+  proc keepsFixedWidth(group: seq[int]): bool =
+    group.len == 1 and wm.windows[group[0]].fixedWidth.isSome and
+      wm.hasSideNeighbor(group[0])
+
+  proc groupX(group: seq[int]): int =
+    group.mapIt(wm.windows[it].viewport.x).min
+
+  var orderedGroups = horizontalGroups
+  orderedGroups.sort(
+    proc(a, b: seq[int]): int =
+      result = cmp(keepsFixedWidth(b), keepsFixedWidth(a))
+      if result == 0:
+        result = cmp(groupX(b), groupX(a))
+  )
+  for group in orderedGroups:
     wm.equalizeWidthsForResize(group, newWidth)
 
   # The horizontal pass can shift one member of a column (T-junction
@@ -1807,6 +2013,14 @@ proc resizeWindows*(
   # Vertical groups (same x and width, vertically adjacent)
   for group in verticalGroups:
     wm.equalizeHeightsForResize(group, newHeight, status)
+
+  # After the heights: scaled rows can miss the neighbor they will share.
+  wm.clipRightOverlaps()
+  let keepsWidth = wm.keptWidths()
+  wm.closeLeftGaps(keepsWidth)
+  wm.closeRightGaps(keepsWidth, newWidth)
+  # A column moved right whose left neighbor could not follow comes back.
+  wm.closeLeftGaps(keepsWidth)
 
   # After all resize operations, adjust viewport to keep cursor visible
   # This must be done AFTER equalizeHeightsForResize since that changes viewport.height
