@@ -9,7 +9,7 @@ bin = @["moe"]
 
 # Dependencies
 
-requires "nim >= 2.0.10"
+requires "nim >= 2.2.4"
 requires "results >= 0.5.1"
 requires "celina >= 0.17.0"
 requires "parsetoml >= 0.7.1"

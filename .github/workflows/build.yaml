@@ -53,13 +53,13 @@ jobs:
           - 'ubuntu-latest'
           - 'macOS-latest'
         nim-version:
-          # 2.0.10 is the minimum supported.
-          - '2.0.10'
+          # 2.2.4 is the minimum supported.
+          - '2.2.4'
           - 'stable'
           - 'devel'
         exclude:
           - os: 'macOS-latest'
-            nim-version: '2.0.10'
+            nim-version: '2.2.4'
           - os: 'macOS-latest'
             nim-version: 'devel'
 
@@ -96,12 +96,6 @@ jobs:
           use-nightlies: true
           repo-token: ${{ secrets.GITHUB_TOKEN }}
         if: matrix.nim-version == 'devel'
-
-      # Nim 2.0.10 bundles Nimble 0.16.1, whose lockfile installer fails for
-      # revision-pinned packages when their generated path contains '#'.
-      - name: Update Nimble for revision-pinned dependencies
-        if: matrix.nim-version == '2.0.10'
-        run: nimble install 'nimble@0.24.1' -y --noLockFile
 
       # nimble.lock pins nim; build with the matrix's Nim instead.
       - run: nimble build -y --useSystemNim
