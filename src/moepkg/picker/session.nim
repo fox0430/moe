@@ -34,7 +34,8 @@ import nav, matching
 export
   matching.stopMatching, matching.matchingThreaded, matching.pauseForMain,
   matching.holdMatching, matching.matchingFor, matching.setMainBusy,
-  matching.failMerges, matching.madeGen
+  matching.failMerges, matching.madeGen, matching.holdInserts, matching.heldInInsert,
+  matching.fewInserts
 
 const WaitSlice = initDuration(milliseconds = 100)
   ## How long a wait for the whole list waits between looks at it.
