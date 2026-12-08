@@ -127,6 +127,33 @@ suite "syntax_markdown - nested code block highlighting":
     check (gtKeyword, "pass") in tokens
     check tokens[^1] == (gtCodeFence, "```")
 
+  test "css and scss code blocks are tokenized":
+    let css = collectTokens("```css\na { color: red }\n```")
+    check (gtKeyword, "a") in css
+    check (gtKey, "color") in css
+    check css[^1] == (gtCodeFence, "```")
+    let scss = collectTokens("```scss\n$x: 1; // c\n```")
+    check (gtSpecialVar, "$x") in scss
+    check (gtComment, "// c") in scss
+
+  test "An interpolation in a scss block goes on over lines":
+    let scss =
+      collectTokens("```scss\n.a {\n  b: #{\n    $x\n  };\n  c: d;\n}\n```\n# h")
+    check (gtSpecialVar, "$x") in scss
+    check (gtOperator, "}") in scss
+    check (gtKey, "c") in scss
+    check (gtHeading, "#") in scss
+
+  test "A css string continued over lines ends in the block":
+    let css = collectTokens("```css\na { b: 'x\\\ny' }\n```\n# h")
+    check (gtStringLit, "y'") in css
+    check (gtPunctuation, "}") in css
+    check (gtHeading, "#") in css
+    # Left open, the string still ends at the closing fence.
+    let open = collectTokens("```css\na { b: 'x\\\n```\n# h")
+    check (gtCodeFence, "```") == open[^5]
+    check (gtHeading, "#") in open
+
   test "rust code block is tokenized":
     let tokens = collectTokens("```rust\nfn main() {}\n```")
     check (gtKeyword, "fn") in tokens

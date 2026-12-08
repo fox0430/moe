@@ -2933,6 +2933,11 @@ suite "Highlight - detectLanguage":
     check detectLanguage("class.itcl") == SourceLanguage.langTcl
     check detectLanguage("widget.itk") == SourceLanguage.langTcl
 
+  test "detectLanguage for CSS and SCSS":
+    check detectLanguage("style.css") == SourceLanguage.langCss
+    check detectLanguage("main.scss") == SourceLanguage.langScss
+    check detectLanguage("legacy.less") == SourceLanguage.langNone
+
   test "detectLanguage for TOML":
     check detectLanguage("config.toml") == SourceLanguage.langToml
 

@@ -2009,6 +2009,8 @@ proc detectLanguage*(filename: string): SourceLanguage =
     return SourceLanguage.langCpp
   of ".cs":
     return SourceLanguage.langCsharp
+  of ".css":
+    return SourceLanguage.langCss
   of ".dockerfile":
     return SourceLanguage.langDockerfile
   of ".go":
@@ -2035,6 +2037,8 @@ proc detectLanguage*(filename: string): SourceLanguage =
     return SourceLanguage.langPython
   of ".rs":
     return SourceLanguage.langRust
+  of ".scss":
+    return SourceLanguage.langScss
   of ".bash", ".sh":
     return SourceLanguage.langBash
   of ".fish":

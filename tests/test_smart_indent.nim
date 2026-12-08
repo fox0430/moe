@@ -621,6 +621,14 @@ suite "smart_indent - enterIndent (brackets)":
     check indentStep("f() {", langBash) == 1
     check indentStep("g(a,", langPython) == 1
 
+  test "CSS and SCSS blocks and maps indent":
+    check indentStep(".a {", langCss) == 1
+    check indentStep("@media (min-width: 1px) {", langCss) == 1
+    check indentStep(".a { content: \"{\"; }", langCss) == 0
+    check enterAt(langCss, ".a {‸}") == (1, -1)
+    check indentStep("$m: (", langScss) == 1
+    check indentStep("a { b: c; } // {", langScss) == 0
+
   test "Nested openers still step once":
     check indentStep("foo([", langJavaScript) == 1
 

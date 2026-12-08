@@ -119,6 +119,7 @@ ignoring case and `_`. `${filetype}` expands to `Name`.
 | commiteditmsg | COMMIT_EDITMSG |  |
 | cpp | C++ | cxx |
 | csharp | C# | cs |
+| css | CSS |  |
 | diff | Diff |  |
 | dockerfile | Dockerfile | docker |
 | fish | Fish |  |
@@ -141,6 +142,7 @@ ignoring case and `_`. `${filetype}` expands to `Name`.
 | nim | Nim |  |
 | python | Python | py |
 | rust | Rust | rs |
+| scss | SCSS |  |
 | tcl | Tcl |  |
 | toml | Toml |  |
 | tsx | TypeScriptReact |  |

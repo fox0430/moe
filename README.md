@@ -32,6 +32,7 @@ This project's goals are easily customizable, high productivity, user friendly, 
 - Syntax highlighting:
   - C, C++
   - C#
+  - CSS/SCSS
   - Go
   - Haskell
   - HTML
