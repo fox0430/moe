@@ -63,6 +63,7 @@ type
     fuzzy*: bool
     covered*: int
     ranks*: seq[FuzzyRank]
+    failed*: bool ## The list is empty for a failure, not for no match
 
   Shared = object
     lock: Lock
@@ -490,7 +491,9 @@ proc runStep(s: ptr Shared, r: var Request) =
     r.state.keyRanks = @[]
     s.publish(
       r,
-      Made(gen: r.gen, query: r.query, fuzzy: r.fuzzy, covered: r.items.count),
+      Made(
+        gen: r.gen, query: r.query, fuzzy: r.fuzzy, covered: r.items.count, failed: true
+      ),
       $e.name & ": " & e.msg,
     )
 

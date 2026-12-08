@@ -164,6 +164,20 @@ proc isEmpty*(p: FuzzyPattern): bool =
 proc isFuzzy*(p: FuzzyPattern): bool =
   p.fuzzy
 
+proc beginsWith*(p, q: FuzzyPattern): bool =
+  ## Whether `q` is `p` cut short, compared word by word: `q` then matches
+  ## every candidate `p` matches.
+  if p.fuzzy != q.fuzzy or q.words.len > p.words.len:
+    return false
+  for i, w in q.words:
+    let full = p.words[i].chars
+    if i < q.words.len - 1:
+      if w.chars != full:
+        return false
+    elif w.chars.len > full.len or w.chars != full[0 ..< w.chars.len]:
+      return false
+  true
+
 proc hasMatch(w: FuzzyWord, key: string): bool =
   ## Vim's has_match(): the word's characters appear in order in the whole
   ## candidate.
