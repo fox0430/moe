@@ -195,6 +195,8 @@ suite "help / keybinding consistency":
         "g Up",
         # Tab == Ctrl-i (jump-forward), which is documented as "Ctrl-i".
         "Tab",
+        # z<NL> == z<CR>, which is documented as "z Enter".
+        "z C-j",
         # Text-object trigger chars: documented only via composed forms
         # (di", ci(, ...), never on their own.
         "'",

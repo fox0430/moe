@@ -338,8 +338,16 @@ const NormalModeCommands*: HelpGroup = HelpGroup(
     HelpEntry(
       syntax: "zb", description: "Scroll the screen so the cursor is at the bottom"
     ),
-    HelpEntry(syntax: "z.", description: "Center the screen on the cursor"),
     HelpEntry(syntax: "zz", description: "Center the screen on the cursor"),
+    HelpEntry(
+      syntax: "z Enter", description: "zt, then move to the first non-blank character"
+    ),
+    HelpEntry(
+      syntax: "z.", description: "zz, then move to the first non-blank character"
+    ),
+    HelpEntry(
+      syntax: "z-", description: "zb, then move to the first non-blank character"
+    ),
     HelpEntry(syntax: "ZZ", description: "Same as :x"),
     HelpEntry(syntax: "ZQ", description: "Same as :q!"),
     HelpEntry(syntax: "/", description: "Search forwards"),

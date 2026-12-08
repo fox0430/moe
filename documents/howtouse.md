@@ -218,8 +218,10 @@ With several files and `StartUp.FileOpen.autoSplit` (the default), each file ope
 | <kbd>**,**</kbd> | Repeat last f/F/t/T in reverse |
 | <kbd>**z**</kbd> <kbd>**t**</kbd> | Scroll the screen so the cursor is at the top |
 | <kbd>**z**</kbd> <kbd>**b**</kbd> | Scroll the screen so the cursor is at the bottom |
-| <kbd>**z**</kbd> <kbd>**.**</kbd> | Center the screen on the cursor |
 | <kbd>**z**</kbd> <kbd>**z**</kbd> | Center the screen on the cursor |
+| <kbd>**z**</kbd> <kbd>**Enter**</kbd> | zt, then move to the first non-blank character |
+| <kbd>**z**</kbd> <kbd>**.**</kbd> | zz, then move to the first non-blank character |
+| <kbd>**z**</kbd> <kbd>**-**</kbd> | zb, then move to the first non-blank character |
 | <kbd>**Z**</kbd> <kbd>**Z**</kbd> | Same as :x |
 | <kbd>**Z**</kbd> <kbd>**Q**</kbd> | Same as :q! |
 | <kbd>**Ctrl**</kbd> <kbd>**w**</kbd> <kbd>**w**</kbd> | Move to the next window |

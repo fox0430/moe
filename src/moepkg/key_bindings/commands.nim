@@ -355,6 +355,21 @@ const CustomCommands: seq[tuple[name, desc, commandId: string]] = @[
   ("scroll-cursor-top", "Scroll cursor to top of screen", "scroll.cursor.top"),
   ("scroll-cursor-center", "Scroll cursor to center of screen", "scroll.cursor.center"),
   ("scroll-cursor-bottom", "Scroll cursor to bottom of screen", "scroll.cursor.bottom"),
+  (
+    "scroll-cursor-top-first-non-blank",
+    "Scroll cursor to top of screen, to the first non-blank",
+    "scroll.cursor.top.firstnonblank",
+  ),
+  (
+    "scroll-cursor-center-first-non-blank",
+    "Scroll cursor to center of screen, to the first non-blank",
+    "scroll.cursor.center.firstnonblank",
+  ),
+  (
+    "scroll-cursor-bottom-first-non-blank",
+    "Scroll cursor to bottom of screen, to the first non-blank",
+    "scroll.cursor.bottom.firstnonblank",
+  ),
   ("scroll-line-down", "Scroll viewport one line down", "scroll.line.down"),
   ("scroll-line-up", "Scroll viewport one line up", "scroll.line.up"),
   ("fold-open", "Open fold at cursor", "fold.open"),

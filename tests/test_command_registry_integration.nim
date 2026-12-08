@@ -8925,13 +8925,15 @@ suite "executeCommand - read-only gate allowlists stay in sync":
     const VisualNonEditCommandIds = [
       # Selection-only or non-buffer commands: safe on a read-only buffer.
       "edit.end.command", "fold.create", "lsp.selection.range", "macro.record",
-      "scroll.cursor.bottom", "scroll.cursor.center", "scroll.cursor.top",
-      "scroll.halfpage.down", "scroll.halfpage.up", "scroll.line.down",
-      "scroll.line.up", "scroll.page.down", "scroll.page.up", "search.next",
-      "search.prev", "search.word.backward", "search.word.backward.partial",
-      "search.word.forward", "search.word.forward.partial", "textobject.around",
-      "textobject.inner", "view.redraw", "visual.filter", "visual.reselect",
-      "visual.swap.selection", "visual.yank", "visual.yank.lines",
+      "scroll.cursor.bottom", "scroll.cursor.bottom.firstnonblank",
+      "scroll.cursor.center", "scroll.cursor.center.firstnonblank", "scroll.cursor.top",
+      "scroll.cursor.top.firstnonblank", "scroll.halfpage.down", "scroll.halfpage.up",
+      "scroll.line.down", "scroll.line.up", "scroll.page.down", "scroll.page.up",
+      "search.next", "search.prev", "search.word.backward",
+      "search.word.backward.partial", "search.word.forward",
+      "search.word.forward.partial", "textobject.around", "textobject.inner",
+      "view.redraw", "visual.filter", "visual.reselect", "visual.swap.selection",
+      "visual.yank", "visual.yank.lines",
     ]
     # `C-w` window commands go to the editor before the registry and its gate.
     var windowCommandIds: HashSet[string]
@@ -8959,7 +8961,7 @@ suite "executeCommand - a typed count and handler maxArgs":
     check registry.executeCommand(ctx, cmd).isOk
     check "hello" in ctx.state.registers.getNoNamedRegister().getContent()
 
-  test "a count does not reach a maxArgs=0 scroll handler as an arg (2zz)":
+  test "a count does not reach a maxArgs=0 scroll handler as an arg (13zz)":
     let buffer = newTextBuffer(
       "line1\nline2\nline3\nline4\nline5\nline6\nline7\nline8\nline9\nline10\nline11\nline12\nline13\nline14\nline15\nline16\nline17\nline18\nline19\nline20\nline21\nline22\nline23\nline24\nline25"
     )
@@ -8970,8 +8972,9 @@ suite "executeCommand - a typed count and handler maxArgs":
     ctx.state.windowDisplay.viewportReservedLines = 1
     let registry = createTestRegistry()
 
+    # 13zz goes to the 13th line, the cursor's.
     let cmd = Command(
-      kind: ctCustom, commandId: "scroll.cursor.center", count: 2, hasCount: true
+      kind: ctCustom, commandId: "scroll.cursor.center", count: 13, hasCount: true
     )
     check registry.executeCommand(ctx, cmd).isOk
     check ctx.motionController.viewportManager.viewport.topLine == 12 - (23 div 2)

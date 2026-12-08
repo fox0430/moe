@@ -10480,12 +10480,16 @@ suite "handleKeyCombo - page scrolls":
   # Vim's pagescroll: the window scrolls and the cursor goes along, to the
   # indent of the line it lands on. A smooth scroll ends in the same place,
   # and a key during it runs there.
-  proc createEditorForPages(smooth = false): Editor =
+  proc createEditorForPages(
+      smooth = false, replaced: openArray[(int, string)] = []
+  ): Editor =
     result = newEditor(newEditorConfig())
     result.state.registers = initRegisters()
     var lines: seq[string]
     for i in 1 .. 200:
       lines.add "  line " & $i
+    for (line, text) in replaced:
+      lines[line] = text
     let buf = newTextBuffer(lines.join("\n"))
     result.windowManager.windows[0].setTab(buf)
     result.windowManager.windows[0].bufferIds = @[buf.id]
@@ -10614,6 +10618,143 @@ suite "handleKeyCombo - page scrolls":
         check e.top == plain.top
         check e.activeBuffer.lastVisual.get.start.line == line - 1
         check e.activeBuffer.lastVisual.get.cursor.line == line
+
+  # Each z command, the one that keeps the column, and whether it moves to the
+  # first non-blank.
+  const ZScrolls = [
+    ("t", "t", false),
+    ("z", "z", false),
+    ("b", "b", false),
+    ("Enter", "t", true),
+    (".", "z", true),
+    ("-", "b", true),
+    ("C-j", "t", true),
+  ]
+
+  for (z, plainZ, toFirstNonBlank) in ZScrolls:
+    test "z" & z & " scrolls as z" & plainZ & " and puts the cursor on its column":
+      let plain = createEditorForPages()
+      plain.press("3", "0", "G", "z", plainZ)
+      let e = createEditorForPages()
+      e.press("3", "0", "G", "l", "l", "l", "z", z)
+
+      check e.top == plain.top
+      check e.cursor.line == 29
+      check e.cursor.column == (if toFirstNonBlank: 2 else: 5)
+
+    test "a count moves z" & z & " to that line, a jump away":
+      let plain = createEditorForPages()
+      plain.press("5", "0", "G", "z", plainZ)
+      let e = createEditorForPages()
+      e.press("1", "0", "G", "l", "l", "l")
+      let jumps = e.state.jumpList.list.len
+      e.press("5", "0", "z", z)
+
+      check e.top == plain.top
+      check e.cursor.line == 49
+      check e.cursor.column == (if toFirstNonBlank: 2 else: 5)
+      check e.state.jumpList.list.len == jumps + 1
+
+    test "a count in Visual takes the selection to the line with z" & z:
+      let e = createEditorForPages()
+      e.press("1", "0", "G", "l", "l", "l", "v", "5", "0", "z", z)
+      let mode = e.state.mode
+      e.press("Esc")
+
+      check mode == EditorMode.Visual
+      check e.activeBuffer.lastVisual.get.start == BufferPosition(line: 9, column: 5)
+      check e.activeBuffer.lastVisual.get.cursor ==
+        BufferPosition(line: 49, column: (if toFirstNonBlank: 2 else: 5))
+
+  # Vim counts a closed fold as one line and leaves the cursor in it, on the
+  # count's line and its first non-blank, not the fold's.
+  for (z, top, toFirstNonBlank) in [
+    ("t", 39, false),
+    ("z", 29, false),
+    ("b", 19, false),
+    ("Enter", 39, true),
+    (".", 29, true),
+    ("-", 19, true),
+  ]:
+    test "a count in a closed fold scrolls z" & z & " as Vim":
+      let e = createEditorForPages(replaced = [(39, "        line 40")])
+      check e.activeBuffer.foldState.addFold(39, 59)
+      e.press("1", "0", "G", "l", "l", "l", "5", "0", "z", z)
+
+      check e.top == top
+      check e.cursor == BufferPosition(
+        line: 49, column: (if toFirstNonBlank: 2 else: 5)
+      )
+
+  test "a count past the last line goes to the last line":
+    let e = createEditorForPages()
+    e.press("5", "0", "0", "z", "t")
+    check e.cursor.line == 199
+
+  test "a count on the cursor's line is no jump":
+    let e = createEditorForPages()
+    e.press("1", "0", "G")
+    let jumps = e.state.jumpList.list.len
+    e.press("1", "0", "z", "z")
+    check e.cursor.line == 9
+    check e.state.jumpList.list.len == jumps
+
+  test "a count keeps the column where it can and the one vertical moves want":
+    # Vim keeps curswant: after `$`, `j` goes on to the line's end.
+    let e = createEditorForPages()
+    e.press("5", "0", "G", "d", "$", "1", "0", "G", "$", "5", "0", "z", "t")
+    check e.cursor == BufferPosition(line: 49, column: 1)
+    e.press("j")
+    check e.cursor == BufferPosition(line: 50, column: 8)
+
+  test "a count leaves no column for vertical moves when none was wanted":
+    # Vim works curswant out again from the new line, not the cell left.
+    let e = createEditorForPages(
+      replaced = [(9, "\tfoo"), (49, "abcdefgh"), (50, "abcdefgh")]
+    )
+    e.press("1", "0", "G", "0", "l", "l", "5", "0", "z", "t")
+    check e.cursor == BufferPosition(line: 49, column: 2)
+    e.press("j")
+    check e.cursor == BufferPosition(line: 50, column: 2)
+
+  test "a count past the end from the last line is a jump":
+    let e = createEditorForPages()
+    e.press("G")
+    let jumps = e.state.jumpList.list.len
+    e.press("5", "0", "0", "z", "t")
+    check e.cursor.line == 199
+    check e.state.jumpList.list.len == jumps + 1
+
+  test "a count keeps the byte column, as Vim":
+    let e = createEditorForPages(replaced = [(9, "日本語xyz"), (49, "abcdefghijkl")])
+    e.press("1", "0", "G", "0", "l", "l", "l", "5", "0", "z", "t")
+    check e.cursor == BufferPosition(line: 49, column: 9)
+
+  test "a count lands on the character holding the byte column":
+    let e = createEditorForPages(replaced = [(9, "abcdefgh"), (49, "日本語xyz")])
+    e.press("1", "0", "G", "0", "l", "l", "l", "l", "5", "0", "z", "t")
+    check e.cursor == BufferPosition(line: 49, column: 1)
+
+  test "a count in Visual goes past the end of a shorter line, as Vim":
+    let e = createEditorForPages(replaced = [(49, "ab")])
+    e.press("4", "8", "G", "5", "|", "v", "5", "0", "z", "t")
+    check e.cursor == BufferPosition(line: 49, column: 2)
+    e.press("y")
+    check e.state.registers.getRegister('"').buffer == @["ne 48\n  line 49\nab\n"]
+
+  test "a count after Ctrl-o goes past the end of a shorter line, as Vim":
+    # Vim's check_cursor_col lets the cursor rest there while Insert waits to
+    # resume (restart_edit).
+    let e = createEditorForPages(replaced = [(9, "abcdef"), (49, "xyz")])
+    e.press("1", "0", "G", "A", "C-o", "5", "0", "z", "t", "Z")
+    check e.state.mode == EditorMode.Insert
+    check e.activeBuffer.getLine(49) == "xyzZ"
+
+  test "z puts a cursor left past the last line on that line's last character":
+    let e = createEditorForPages()
+    e.activeWindow.cursor = BufferPosition(line: 250, column: 40)
+    e.press("z", "t")
+    check e.cursor == BufferPosition(line: 199, column: 9)
 
   for visual in ["v", "V", "C-v"]:
     test "Ctrl-E and Ctrl-Y in " & visual & " scroll and take the selection along":

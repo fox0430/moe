@@ -1345,3 +1345,26 @@ suite "unicode_utils - display column padding and scrolling":
     check (charPos, width) == (2, 2)
     check width < 10
     check text.charSubStr(charPos) == ""
+
+suite "unicode_utils - charAtByteOffset":
+  test "an empty line":
+    check "".charAtByteOffset(0, pastEnd = false) == 0
+    check "".charAtByteOffset(3, pastEnd = true) == 0
+
+  test "a byte inside a character lands on that character":
+    let text = "日本語xyz"
+    check text.charAtByteOffset(0, pastEnd = false) == 0
+    check text.charAtByteOffset(4, pastEnd = false) == 1
+    check text.charAtByteOffset(8, pastEnd = false) == 2
+    check text.charAtByteOffset(9, pastEnd = false) == 3
+
+  test "past the end lands on the last character, or the end with pastEnd":
+    check "abc".charAtByteOffset(10, pastEnd = false) == 2
+    check "abc".charAtByteOffset(3, pastEnd = true) == 3
+    check "日本".charAtByteOffset(6, pastEnd = false) == 1
+    check "日本".charAtByteOffset(6, pastEnd = true) == 2
+
+  test "an invalid byte is a character of its own":
+    let text = "a\xffb"
+    check text.charAtByteOffset(1, pastEnd = false) == 1
+    check text.charAtByteOffset(2, pastEnd = false) == 2
