@@ -771,3 +771,58 @@ suite "picker: the lists against a plain sort":
   test "The same in the order of the keys":
     for seed in 21 .. 40:
       randomRun(seed, keyOrder = true)
+
+  test "A long list with a few items coming at a time":
+    # Few keys, so ranks tie and the keys and indexes break the ties.
+    const Letters = "abf/"
+    var r = initRand(41)
+    proc randomKey(r: var Rand): string =
+      for _ in 0 ..< r.rand(1 .. 6):
+        result.add Letters[r.rand(Letters.high)]
+
+    let inserts = fewInserts()
+    for keyOrder in [false, true]:
+      for query in ["", "a", "b/f"]:
+        let s = PickerSession(keyOrder: keyOrder)
+        for _ in 0 ..< 20000:
+          s.items.add item(r.randomKey)
+        s.advancePicker(query, fuzzy = true)
+        for _ in 0 ..< 20:
+          for _ in 0 ..< r.rand(1 .. 800):
+            s.items.add item(r.randomKey)
+          s.advancePicker(query, fuzzy = true)
+          check s.rows == s.reference(query, fuzzy = true)
+        stopMatching(s.matchState)
+    check fewInserts() > inserts
+
+  test "A newer request stops an insert of the few":
+    if not matchingThreaded():
+      skip()
+    else:
+      var r = initRand(42)
+      proc randomKey(r: var Rand): string =
+        for _ in 0 ..< r.rand(1 .. 6):
+          result.add "abf/"[r.rand(3)]
+
+      let s = PickerSession()
+      for _ in 0 ..< 200_000:
+        s.items.add item("f" & r.randomKey)
+      s.advancePicker("f", fuzzy = true)
+      for _ in 0 ..< 100:
+        s.items.add item("f" & r.randomKey)
+      holdInserts(true)
+      try:
+        s.askPicker("f", fuzzy = true)
+        var waited = 0
+        while not heldInInsert() and waited < 10_000:
+          sleep(1)
+          inc waited
+        check heldInInsert()
+        s.askPicker("fa", fuzzy = true)
+      finally:
+        holdInserts(false)
+      s.advancePicker("fa", fuzzy = true)
+      check s.rows == s.reference("fa", fuzzy = true)
+      s.advancePicker("f", fuzzy = true)
+      check s.rows == s.reference("f", fuzzy = true)
+      stopMatching(s.matchState)

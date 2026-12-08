@@ -48,6 +48,10 @@ when not defined(windows):
 const
   CheckEvery = 64 ## Items matched or merged between looks at the request.
   ChunkItems = 1024 ## Items a worker takes at a time
+  CopyEvery = 1024 ## Ranks copied whole between looks at the request
+  FewRatio = 4
+    ## How many times as long a list is, in a segment of a merge of two, for
+    ## the other's ranks to be found in it rather than both merged rank by rank
 
 type
   Request = object
@@ -83,6 +87,9 @@ type
     mainBusy: Atomic[bool]
     held: Atomic[bool] ## For tests: runs wait until let go
     failing: Atomic[bool] ## For tests: each merge fails, as a bug in one would
+    holdingInserts: Atomic[bool] ## For tests: inserts wait for a newer request
+    heldInInsert: Atomic[bool] ## For tests: an insert waited so
+    inserts: Atomic[int] ## For tests: segments merged by inserting the few
     when not defined(windows):
       readFd, writeFd: cint ## Written to as a list is made; -1 when none
     pool: ChunkPool
@@ -243,6 +250,51 @@ proc lowerBound(v: View, list: openArray[FuzzyRank], rank: FuzzyRank): int =
     else:
       hi = mid
 
+proc insertFew(
+    s: ptr Shared, j: ptr MergeJob, few, big: openArray[FuzzyRank], at: int
+): bool =
+  ## Merge `few` into the far longer `big` at `at` in the output: each found
+  ## by galloping on from the last, the ranks of `big` between copied whole.
+  ## False when a newer request came.
+  discard s.inserts.fetchAdd(1, moRelaxed)
+  let v = j.view
+  var taken = 0 # In `big`
+  var outAt = at
+  template look() =
+    if s.threaded and s.holdingInserts.load(moRelaxed):
+      s.heldInInsert.store(true)
+      while not s.stale(j.gen):
+        sleep(1)
+    if s.stale(j.gen):
+      return false
+    s.waitForMain(j.gen)
+
+  template copyBig(upTo: int) =
+    while taken < upTo:
+      let n = min(upTo - taken, CopyEvery)
+      copyMem(j.output[outAt].addr, big[taken].unsafeAddr, n * sizeof(FuzzyRank))
+      outAt += n
+      taken += n
+      if n == CopyEvery:
+        look()
+
+  for i, rank in few:
+    if i mod CheckEvery == CheckEvery - 1:
+      look()
+    # Past every rank of `big` before `rank` by steps that double, then search
+    # the last step.
+    var lo = taken
+    var step = 1
+    while lo + step <= big.len and v.cmpRanks(big[lo + step - 1], rank) < 0:
+      lo += step
+      step *= 2
+    let hi = min(lo + step - 1, big.len)
+    copyBig(lo + v.lowerBound(big.toOpenArray(lo, hi - 1), rank))
+    j.output[outAt] = rank
+    inc outAt
+  copyBig(big.len)
+  true
+
 proc mergeSegment(j: ptr MergeJob, first, last: int) {.nimcall, gcsafe, raises: [].} =
   ## Merge the segments `first ..< last` of the lists, each the ranks between
   ## two splitters, into their places in the output.
@@ -264,6 +316,20 @@ proc mergeSegment(j: ptr MergeJob, first, last: int) {.nimcall, gcsafe, raises: 
         else:
           v.lowerBound(j.lists[k], j.splitters[part])
       at += los[k]
+    if j.listCount == 2:
+      # As a list grows, the items added since: a heap compares for each rank
+      # of both lists, this about twice the log of the gap for each of the few.
+      let (few, big) = (if his[0] - los[0] <= his[1] - los[1]: (0, 1)
+      else: (1, 0))
+      if (his[few] - los[few]) * FewRatio <= his[big] - los[big]:
+        if not s.insertFew(
+          j,
+          j.lists[few].toOpenArray(los[few], his[few] - 1),
+          j.lists[big].toOpenArray(los[big], his[big] - 1),
+          at,
+        ):
+          return
+        continue
     var heap: seq[int]
     template less(x, y: int): bool =
       v.cmpRanks(j.lists[x][los[x]], j.lists[y][los[y]]) < 0
@@ -321,7 +387,7 @@ proc mergeLists(
       if list.len > 0:
         return some(move list)
     return some(newSeq[FuzzyRank]())
-  var merged = newSeq[FuzzyRank](total)
+  var merged = newSeqUninit[FuzzyRank](total)
   # Splitters from a sample of every list, so the segments are about even.
   var samples: seq[FuzzyRank]
   let step = max(1, total div (s.parts * 16))
@@ -711,6 +777,21 @@ proc holdMatching*(on: bool) =
 proc failMerges*(on: bool) =
   ## For tests: make each merge fail, as a bug in one would, or not.
   start().failing.store(on)
+
+proc holdInserts*(on: bool) =
+  ## For tests: make each insert of the few wait there for a newer request,
+  ## or not.
+  let s = start()
+  s.heldInInsert.store(false)
+  s.holdingInserts.store(on)
+
+proc heldInInsert*(): bool =
+  ## For tests: whether an insert waited since `holdInserts`.
+  start().heldInInsert.load(moRelaxed)
+
+proc fewInserts*(): int =
+  ## For tests: the segments merged so far by inserting the few.
+  start().inserts.load(moRelaxed)
 
 proc madeGen*(state: PickerMatchState): int =
   ## For tests: the request of the list made for `state` and not taken; -1
