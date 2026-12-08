@@ -105,7 +105,11 @@ proc invalidatePositionStateForBuffer*(e: Editor, buf: TextBuffer) =
 
   if isActive:
     e.state.snippetSession.active = false
+    # Drop the marks with their key so none points past the new end until the
+    # next frame finds them again.
+    e.state.cursorMarksKey = none(CursorMarksKey)
     e.state.matchingParenPos = none(BufferPosition)
+    e.state.currentWord = ""
     # A search under way still goes back on Esc to where it began, kept in the
     # new text as the windows are above.
     let start = e.motionController.cursorManager.clampPosition(

@@ -1202,6 +1202,15 @@ type
     column*: int
     saved*: bool
 
+  CursorMarksKey* = object
+    ## The inputs of the paren and word under the cursor. Both scan the
+    ## cursor's line, which on a line of megabytes costs a whole frame, so a
+    ## frame with the same inputs keeps the last answer.
+    bufferId*: BufferId
+    contentVersion*: int
+    cursor*: BufferPosition
+    wantParen*, wantWord*: bool
+
   EditorState* = ref object
     activeWindow*: EditorWindow
       ## Reference to the currently active EditorWindow.
@@ -1211,6 +1220,8 @@ type
     matchingParenPos*: Option[BufferPosition]
       # Position of matching paren (for highlighting)
     currentWord*: string # Word under cursor (for currentWord highlighting)
+    cursorMarksKey*: Option[CursorMarksKey]
+      ## What `matchingParenPos` and `currentWord` were found from
     searchCount*: Option[MatchCount]
       ## The cursor's place among the search's matches the status line shows
     statusMessageStr: string # Internal - use statusMessage getter/setter

@@ -660,7 +660,8 @@ type
       ## bypass `changeSeq`) and never reset or rolled back, so unlike `changeSeq`
       ## (which undo restores and reload resets to 0) it uniquely identifies a
       ## buffer's content across its lifetime. Use this, not `changeSeq`, as a
-      ## cache-invalidation key.
+      ## cache-invalidation key. The backend write primitives advance it
+      ## before they write, so a write that fails part way still moves it.
 
     # Transaction support
     currentTransaction*: Option[BufferTransaction]

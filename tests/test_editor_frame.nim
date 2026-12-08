@@ -1150,3 +1150,88 @@ suite "stepFrame and draw":
 
     check e.activeBuffer.undoStack.len == 1
     check e.screenSize == before
+
+suite "updateForFrame - paren and word under the cursor":
+  test "an edit that moves the match is seen with the cursor still":
+    let e = newEditor(newEditorConfig())
+    check e.activeBuffer.insertText(BufferPosition(line: 0, column: 0), "(ab)").isOk
+    e.cursor = BufferPosition(line: 0, column: 0)
+    let frameBuffer = newBuffer(80, 24)
+
+    discard e.updateForFrame(frameBuffer)
+    check e.state.matchingParenPos == some(BufferPosition(line: 0, column: 3))
+
+    check e.activeBuffer.insertText(BufferPosition(line: 0, column: 1), "xy").isOk
+    discard e.updateForFrame(frameBuffer)
+    check e.state.matchingParenPos == some(BufferPosition(line: 0, column: 5))
+
+  test "a cursor move and a config change are seen":
+    let e = newEditor(newEditorConfig())
+    check e.activeBuffer.insertText(BufferPosition(line: 0, column: 0), "(ab)").isOk
+    e.cursor = BufferPosition(line: 0, column: 0)
+    let frameBuffer = newBuffer(80, 24)
+
+    discard e.updateForFrame(frameBuffer)
+    check e.state.matchingParenPos.isSome
+
+    e.cursor = BufferPosition(line: 0, column: 1)
+    discard e.updateForFrame(frameBuffer)
+    check e.state.matchingParenPos.isNone
+    check e.state.currentWord == "ab"
+
+    e.config.highlight.currentWord = false
+    discard e.updateForFrame(frameBuffer)
+    check e.state.currentWord == ""
+
+  test "a frame with the same inputs does not scan the line again":
+    let e = newEditor(newEditorConfig())
+    check e.activeBuffer.insertText(BufferPosition(line: 0, column: 0), "(ab)").isOk
+    e.cursor = BufferPosition(line: 0, column: 0)
+    let frameBuffer = newBuffer(80, 24)
+
+    discard e.updateForFrame(frameBuffer)
+    let sentinel = some(BufferPosition(line: 9, column: 9))
+    e.state.matchingParenPos = sentinel
+    discard e.updateForFrame(frameBuffer)
+    check e.state.matchingParenPos == sentinel
+
+  test "a reload that moves the match is seen with the cursor still":
+    let e = newEditor(newEditorConfig())
+    let path = getTempDir() / "moe_test_frame_cursor_marks_reload.txt"
+    defer:
+      removeFile(path)
+    writeFile(path, "(ab)\n")
+    check e.activeBuffer.loadFile(path).isOk
+    e.cursor = BufferPosition(line: 0, column: 0)
+    let frameBuffer = newBuffer(80, 24)
+
+    discard e.updateForFrame(frameBuffer)
+    check e.state.matchingParenPos == some(BufferPosition(line: 0, column: 3))
+
+    writeFile(path, "(xyab)\n")
+    check e.activeBuffer.loadFile(path).isOk
+    discard e.updateForFrame(frameBuffer)
+    check e.state.matchingParenPos == some(BufferPosition(line: 0, column: 5))
+
+  test "a switch to another buffer at the same version and cursor is seen":
+    let e = newEditor(newEditorConfig())
+    let a = e.activeBuffer
+    check a.insertText(BufferPosition(line: 0, column: 0), "(ab)").isOk
+    check e.enew().isOk
+    let b = e.activeBuffer
+    check b.insertText(BufferPosition(line: 0, column: 0), "xy").isOk
+    # Only the buffer tells them apart.
+    check a.id != b.id
+    check a.contentVersion == b.contentVersion
+    let frameBuffer = newBuffer(80, 24)
+
+    check e.switchToBuffer($a.id.int)
+    e.cursor = BufferPosition(line: 0, column: 0)
+    discard e.updateForFrame(frameBuffer)
+    check e.state.matchingParenPos == some(BufferPosition(line: 0, column: 3))
+
+    check e.switchToBuffer($b.id.int)
+    e.cursor = BufferPosition(line: 0, column: 0)
+    discard e.updateForFrame(frameBuffer)
+    check e.state.matchingParenPos.isNone
+    check e.state.currentWord == "xy"

@@ -1382,3 +1382,37 @@ suite "CrossBackend - diagnostics through random edits":
     check b[1] == "llobc"
     check b.undoStack.peekLast.kind == ckSnapshot
     check b.undoStack.peekLast.snapshotEdits.len == 1
+
+suite "CrossBackend - backend writes advance contentVersion":
+  for be in BufferBackend:
+    test "each write primitive advances it [" & $be & "]":
+      let b = buf("ab\ncd\nef", be)
+      var v = b.contentVersion
+      template advanced(body: untyped) =
+        body
+        check b.contentVersion > v
+        v = b.contentVersion
+
+      advanced(b.backendInsertIntoLine(0, 1, "x"))
+      advanced(b.backendDeleteAtLineCol(0, 0, 1))
+      advanced(b.backendInsertLine(1, "new"))
+      advanced(b.backendDeleteLine(1))
+      advanced(b.backendReplaceLine(0, "AB"))
+      advanced(b.backendReplaceLines(1, 1, ["CD", "GH"]))
+
+    test "a replace of many rows advances it once [" & $be & "]":
+      let b = buf("ab\ncd\nef", be)
+      let v = b.contentVersion
+      b.backendReplaceLines(0, 2, ["1", "2", "3", "4"])
+      check b.contentVersion == v + 1
+      b.backendReplaceLines(0, 4, ["x"])
+      check b.contentVersion == v + 2
+
+    test "a write that raises part way still advances it [" & $be & "]":
+      let b = buf("ab\ncd", be)
+      let v = b.contentVersion
+      # Deleting past the end fails after line 0 is already replaced.
+      expect IndexDefect, CatchableError:
+        b.backendReplaceLines(0, 5, ["x"])
+      check b[0] == "x"
+      check b.contentVersion > v

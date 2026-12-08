@@ -426,18 +426,27 @@ proc updateForFrame*(e: Editor, area: Rect): bool =
   let
     wantParen = e.config.highlight.pairOfParen and not isDebugBuffer and cursorShown
     wantWord = e.config.highlight.currentWord and not isDebugBuffer and cursorShown
-  e.state.matchingParenPos = none(BufferPosition)
-  e.state.currentWord = ""
-  if (wantParen or wantWord) and e.cursor.line >= 0 and
-      e.cursor.line < e.activeBuffer().len:
-    # Read once for both: a second copy of a line of megabytes every frame
-    # costs as much memory as the line.
-    let cursorLine = e.activeBuffer().getLine(e.cursor.line)
-    if wantParen:
-      e.state.matchingParenPos =
-        e.activeBuffer().findMatchingParenPosition(e.cursor, cursorLine)
-    if wantWord:
-      e.state.currentWord = cursorLine.getWordAtPosition(e.cursor.column)
+  let marksKey = CursorMarksKey(
+    bufferId: e.activeBuffer().id,
+    contentVersion: e.activeBuffer().contentVersion,
+    cursor: e.cursor,
+    wantParen: wantParen,
+    wantWord: wantWord,
+  )
+  if e.state.cursorMarksKey != some(marksKey):
+    e.state.cursorMarksKey = some(marksKey)
+    e.state.matchingParenPos = none(BufferPosition)
+    e.state.currentWord = ""
+    if (wantParen or wantWord) and e.cursor.line >= 0 and
+        e.cursor.line < e.activeBuffer().len:
+      # Read once for both: a second copy of a line of megabytes costs as
+      # much memory as the line.
+      let cursorLine = e.activeBuffer().getLine(e.cursor.line)
+      if wantParen:
+        e.state.matchingParenPos =
+          e.activeBuffer().findMatchingParenPosition(e.cursor, cursorLine)
+      if wantWord:
+        e.state.currentWord = cursorLine.getWordAtPosition(e.cursor.column)
 
   # Update syntax highlight before rendering (so semantic tokens can be applied
   # on top). The debug buffer is skipped below; the sweep after it still runs.
