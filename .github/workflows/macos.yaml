@@ -1,0 +1,117 @@
+######################## GNU General Public License 3.0 ########################
+##                                                                            ##
+## Copyright (C) 2017─2026 Shuhei Nogawa                                      ##
+##                                                                            ##
+## This program is free software: you can redistribute it and/or modify       ##
+## it under the terms of the GNU General Public License as published by       ##
+## the Free Software Foundation, either version 3 of the License, or          ##
+## (at your option) any later version.                                        ##
+##                                                                            ##
+## This program is distributed in the hope that it will be useful,            ##
+## but WITHOUT ANY WARRANTY; without even the implied warranty of             ##
+## MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the              ##
+## GNU General Public License for more details.                               ##
+##                                                                            ##
+## You should have received a copy of the GNU General Public License          ##
+## along with this program.  If not, see <https://www.gnu.org/licenses/>.     ##
+##                                                                            ##
+################################################################################
+
+
+# Builds moe on macOS and runs the tests of what differs there: how children
+# are started, waited for and read. Not the whole suite.
+name: macOS
+
+on:
+  push:
+    paths:
+      - '.github/workflows/macos.yaml'
+      - 'config.nims'
+      - 'moe.nimble'
+      - 'nimble.lock'
+      - 'src/**'
+      - 'tests/config.nims'
+      - 'tests/test_backgroundprocess.nim'
+      - 'tests/test_posix_wait.nim'
+      - 'tests/test_line_queue.nim'
+      - 'tests/test_blocking_filter.nim'
+      - 'tests/test_pty.nim'
+      - 'tests/test_terminal_command.nim'
+    branches:
+      - develop
+      - master
+  pull_request:
+    paths:
+      - '.github/workflows/macos.yaml'
+      - 'config.nims'
+      - 'moe.nimble'
+      - 'nimble.lock'
+      - 'src/**'
+      - 'tests/config.nims'
+      - 'tests/test_backgroundprocess.nim'
+      - 'tests/test_posix_wait.nim'
+      - 'tests/test_line_queue.nim'
+      - 'tests/test_blocking_filter.nim'
+      - 'tests/test_pty.nim'
+      - 'tests/test_terminal_command.nim'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  build-and-test:
+    name: build and process tests
+    runs-on: macos-latest
+    timeout-minutes: 30
+    env:
+      TERM: xterm-256color
+    steps:
+    - uses: actions/checkout@v7
+
+    # No nimble cache: actions/cache is unreliable on macOS for now
+    # (https://github.com/orgs/community/discussions/180160).
+
+    - uses: jiro4989/setup-nim-action@v2
+      with:
+        nim-version: 'stable'
+        repo-token: ${{ secrets.GITHUB_TOKEN }}
+
+    - name: Install dependencies
+      id: deps
+      run: |
+        nimble install -d -y
+        nimble setup
+
+    - name: Build
+      run: nimble build -y --useSystemNim
+
+    # Each file on its own, so one failing, or the build, still lets the rest
+    # report.
+    # test_backgroundprocess_fork is left out: its defines are Linux's.
+    - name: Background process
+      if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+      run: nim c -r tests/test_backgroundprocess.nim
+
+    - name: Posix wait
+      if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+      run: nim c -r tests/test_posix_wait.nim
+
+    - name: Line queue
+      if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+      run: nim c -r tests/test_line_queue.nim
+
+    - name: Blocking filter
+      if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+      run: nim c -r tests/test_blocking_filter.nim
+
+    - name: Pty
+      if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+      run: nim c -r tests/test_pty.nim
+
+    - name: Terminal command
+      if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+      run: nim c -r tests/test_terminal_command.nim

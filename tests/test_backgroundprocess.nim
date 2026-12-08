@@ -25,6 +25,10 @@ import pkg/chronos/asyncproc
 import
   ../src/moepkg/[background_process {.all.}, child_process {.all.}, job_stop {.all.}]
 
+when not defined(linux):
+  import std/posix
+  import ../src/moepkg/posix_wait
+
 proc outputOf(bp: BackgroundProcess): Future[seq[string]] {.async.} =
   ## Unbounded wait, for the tests that are about what a command printed
   ## rather than about the bound. Production callers go through
@@ -101,7 +105,8 @@ suite "BackgroundProcess - startBackgroundProcess":
     let r = waitFor runTest()
     check r.success
     check r.output.len > 0
-    check r.output[0] == "/tmp"
+    # macOS's /tmp is a symlink to /private/tmp.
+    check r.output[0] == expandFilename("/tmp")
 
 suite "BackgroundProcess - whether the child runs":
   test "A started child runs":
@@ -896,8 +901,17 @@ suite "BackgroundProcess - waitForAsync with a stop":
     # Blocking, so the loop does not turn.
     var gone = false
     for _ in 0 ..< 200:
-      if not r.get.process.running():
-        gone = true
+      when defined(linux):
+        gone = not r.get.process.running()
+      else:
+        # Elsewhere `running` learns the exit only on a turn of the loop: ask
+        # the kernel, leaving the child unreaped for the wait. Darwin also
+        # reports a stopped child here.
+        var info: SigInfo
+        gone =
+          waitidRetrying(r.get.process.pid, info, WEXITED or WNOHANG or WNOWAIT) == 0 and
+          info.si_pid != Pid(0) and info.si_code != cldStopped
+      if gone:
         break
       os.sleep(10)
     check gone

@@ -25,7 +25,9 @@ import std/posix
 
 import pkg/chronos/timer
 
-import deadly_signals, logger, posix_spawn_setup, posix_wait, signal_watcher_linux
+import
+  deadly_signals, logger, posix_spawn_setup, posix_wait, signal_watcher_linux,
+  tty_byte_reads
 
 proc inBackground*(): bool =
   ## Whether another job holds moe's terminal, as after Ctrl-Z and `kill %1`.
@@ -124,18 +126,19 @@ proc runInTerminal*(command: string): int =
 proc waitForEnter*() =
   ## Wait for Enter, or return once a deadly signal arrives. A byte at a time:
   ## a command may leave the terminal raw, where Enter sends a lone `\r`.
-  var fds = [TPollfd(fd: STDIN_FILENO, events: POLLIN)]
-  while takenSignal() == 0:
-    let ready = poll(fds[0].addr, 1, 100)
-    if ready > 0:
-      var c: char
-      let n = read(STDIN_FILENO, c.addr, 1)
-      if n <= 0 and not (n < 0 and errno == EINTR):
-        return # End of file, or the terminal is gone.
-      if n == 1 and c in {'\n', '\r'}:
+  withByteReads(STDIN_FILENO):
+    var fds = [TPollfd(fd: STDIN_FILENO, events: POLLIN)]
+    while takenSignal() == 0:
+      let ready = poll(fds[0].addr, 1, 100)
+      if ready > 0:
+        var c: char
+        let n = read(STDIN_FILENO, c.addr, 1)
+        if n <= 0 and not (n < 0 and errno == EINTR):
+          return # End of file, or the terminal is gone.
+        if n == 1 and c in {'\n', '\r'}:
+          return
+      elif ready < 0 and errno != EINTR:
         return
-    elif ready < 0 and errno != EINTR:
-      return
 
 proc stayStoppedInBackground*() =
   ## Once continued after Ctrl-Z, stop again while another job holds the

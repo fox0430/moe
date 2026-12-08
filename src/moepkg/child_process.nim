@@ -99,12 +99,14 @@ type
         ## The one wait on `process`, which reaps it: chronos refuses a second
         ## at once, and a reap outside it leaves it waiting forever.
 
-const
-  ReleaseGrace = 2.seconds
-    ## How long `release` waits for a killed child before leaving it to be
-    ## reaped later.
-  PollFirst = 10.milliseconds
-  PollMax = 250.milliseconds
+const ReleaseGrace = 2.seconds
+  ## How long `release` waits for a killed child before leaving it to be
+  ## reaped later.
+
+when defined(linux):
+  const
+    PollFirst = 10.milliseconds
+    PollMax = 250.milliseconds
 
 proc pid*(c: ChildProcess): int =
   when defined(linux): c.childPid else: c.process.pid
