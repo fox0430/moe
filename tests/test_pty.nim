@@ -21,8 +21,21 @@ import std/[unittest, posix, os, strutils, times, deques, sequtils]
 
 import pkg/results
 
-import ../src/moepkg/deadly_signals
 import ../src/moepkg/terminal/pty {.all.}
+
+when defined(linux):
+  # Only the signal mask test uses it, and it reads /proc.
+  import ../src/moepkg/deadly_signals
+
+proc filler(size: int): string =
+  ## `size` bytes of lines under macOS's 1024-byte canonical limit, to fill a
+  ## stopped child's pty. Not one long line: macOS drops the bytes of a line
+  ## past its input buffer instead of making the writer wait, so the pty never
+  ## fills. Not short ones either: there the writer waits until the child read
+  ## every whole line, a line a turn.
+  result = newStringOfCap(size)
+  while result.len < size:
+    result.add(if result.len mod 512 == 511: '\n' else: 'x')
 
 proc childIsGone(pid: Pid): bool =
   ## After closePty reaps the child, signalling it must fail with ESRCH.
@@ -161,7 +174,7 @@ suite "queueWrite - non-blocking against a stopped child":
     require kill(pty.childPid, SIGSTOP) == 0
     sleep(50) # let the stop take effect so the kernel PTY buffer can fill
 
-    let payload = "x".repeat(1024)
+    let payload = filler(1024)
     let start = epochTime()
     var lastResult = pty.queueWrite(payload)
     # Keep writing until we overflow the userspace cap or run out of budget.
@@ -190,7 +203,7 @@ suite "queueWrite - non-blocking against a stopped child":
     sleep(50)
 
     # Fill until we buffer something in userspace.
-    let payload = "y".repeat(4096)
+    let payload = filler(4096)
     for _ in 0 ..< 32:
       if pty.queueWrite(payload).isErr:
         break
@@ -200,12 +213,12 @@ suite "queueWrite - non-blocking against a stopped child":
     # Resume the child; cat starts consuming, so flushWrites should eventually
     # push everything through.
     require kill(pty.childPid, SIGCONT) == 0
-    let deadline = epochTime() + 2.0
+    let deadline = epochTime() + 5.0
     while pty.pendingWriteBytes > 0 and epochTime() < deadline:
       discard pty.flushWrites()
       # Read the echoed bytes so the kernel keeps making room.
       discard pty.readFromPty(65536)
-      sleep(10)
+      sleep(1)
 
     check pty.pendingWriteBytes == 0
 
@@ -229,7 +242,7 @@ suite "queueWrite - non-blocking against a stopped child":
     require kill(pty.childPid, SIGSTOP) == 0
     sleep(50)
 
-    while pty.queueWrite("x".repeat(65536)).isOk:
+    while pty.queueWrite(filler(65536)).isOk:
       discard pty.flushWrites()
     let pending = pty.pendingWriteBytes
     check pty.queueWrite("y".repeat(maxPtyWriteQueueBytes)).isErr
@@ -376,7 +389,7 @@ suite "queueWrite - non-blocking against a stopped child":
     require kill(pty.childPid, SIGSTOP) == 0
     sleep(50)
 
-    while pty.queueWrite("x".repeat(65536)).isOk:
+    while pty.queueWrite(filler(65536)).isOk:
       discard pty.flushWrites()
     require pty.pendingWriteBytes > 0
 

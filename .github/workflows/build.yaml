@@ -45,32 +45,24 @@ concurrency:
 
 jobs:
   build:
+    # macOS builds in macos.yaml, along with its tests.
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     strategy:
       matrix:
         os:
           - 'ubuntu-latest'
-          - 'macOS-latest'
         nim-version:
           # 2.2.4 is the minimum supported.
           - '2.2.4'
           - 'stable'
           - 'devel'
-        exclude:
-          - os: 'macOS-latest'
-            nim-version: '2.2.4'
-          - os: 'macOS-latest'
-            nim-version: 'devel'
 
     name: Build on ${{ matrix.nim-version }} (${{ matrix.os }})
     steps:
       - uses: actions/checkout@v7
 
       - name: Cache nimble
-        # TODO: Remove next line
-        #  temporarily work around: https://github.com/orgs/community/discussions/180160
-        if: runner.os != 'macOS'
         id: cache-nimble
         uses: actions/cache@v6
         with:

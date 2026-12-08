@@ -28,8 +28,38 @@ else:
   proc runInTerminal*(command: string): int =
     execShellCmd(command)
 
+  when defined(posix):
+    import std/posix
+    import tty_byte_reads
+
   proc waitForEnter*() =
-    discard stdin.readLine()
+    when defined(posix):
+      # A byte at a time: a command may leave the terminal raw, where Enter
+      # sends a lone `\r`. Wait for input first: it may also leave stdin
+      # non-blocking or with VMIN=0, where `read` returns at once with
+      # nothing. `select`, not `poll`: Darwin's `poll` rejects ttys.
+      withByteReads(STDIN_FILENO):
+        while true:
+          var fds: TFdSet
+          FD_ZERO(fds)
+          FD_SET(STDIN_FILENO, fds)
+          let ready = select(STDIN_FILENO + 1, fds.addr, nil, nil, nil)
+          if ready < 0:
+            if errno == EINTR:
+              continue
+            return
+          if ready == 0:
+            continue
+          var c: char
+          let n = read(STDIN_FILENO, c.addr, 1)
+          if n < 0 and errno in [EINTR, EAGAIN, EWOULDBLOCK]:
+            continue
+          if n <= 0:
+            return # End of file, or the terminal is gone.
+          if c in {'\n', '\r'}:
+            return
+    else:
+      discard stdin.readLine()
 
   proc stayStoppedInBackground*() =
     discard
