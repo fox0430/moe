@@ -48,12 +48,12 @@ proc runRegister(e: Editor, spec: string) =
   ## Run `spec` as the keys of a register, as `@q` does.
   discard e.playbackMacro(keysOf(spec).mapIt(it.keyComboToString))
 
-proc openFiles(e: Editor, limit = MaxPickerItems) =
+proc openFiles(e: Editor, limit = MaxPickerItems, hidden = false, ignored = false) =
   ## Open the files picker over the active window.
   e.state.enterPickerOverlay(
     PickerSession(title: "Files", previews: true), "", e.activeWindow
   )
-  e.state.picker.startFiles(limit)
+  e.state.picker.startFiles(limit, hidden, ignored)
 
 proc walk() =
   ## Time for a small walk to end, taking nothing: shirabe says a run ended
@@ -139,6 +139,81 @@ suite "picker: files":
     check e.settle()
     check e.state.picker.keys == @["a.txt"]
     check e.state.picker.state == pssDone
+
+  test "With hidden, hidden files are listed, but not VCS dirs nor ignored files":
+    createDir(dir / ".git")
+    for vcs in [".hg", ".svn", ".jj", ".bzr", ".pijul", ".sl"]:
+      createDir(dir / vcs)
+      writeFile(dir / vcs / "store", "")
+    createDir(dir / ".config")
+    createDir(dir / "sub")
+    createDir(dir / "sub" / ".git")
+    writeFile(dir / ".gitignore", "*.log\n")
+    writeFile(dir / "a.txt", "")
+    writeFile(dir / ".hidden", "")
+    writeFile(dir / ".hidden.log", "")
+    writeFile(dir / ".config" / "c.toml", "")
+    writeFile(dir / ".git" / "config", "")
+    writeFile(dir / "sub" / ".git" / "HEAD", "")
+    # A worktree's or a submodule's `.git` is a file.
+    createDir(dir / "wt")
+    writeFile(dir / "wt" / ".git", "gitdir: elsewhere\n")
+    writeFile(dir / "wt" / "b.txt", "")
+    # Fossil's checkout database is a file, `_FOSSIL_` on Windows.
+    writeFile(dir / ".fslckout", "")
+    writeFile(dir / "_FOSSIL_", "")
+    let e = newFilesEditor()
+    e.openFiles(hidden = true)
+    check e.settle()
+    check e.state.picker.sortedKeys ==
+      @[".config" / "c.toml", ".gitignore", ".hidden", "a.txt", "wt" / "b.txt"]
+    check e.state.picker.state == pssDone
+
+  test "With ignored, what every kind of ignore file leaves out is listed":
+    createDir(dir / ".git" / "info")
+    createDir(dir / "build")
+    writeFile(dir / ".gitignore", "build/\n*.log\n")
+    writeFile(dir / ".ignore", "secret.txt\n")
+    writeFile(dir / ".git" / "info" / "exclude", "local.txt\n")
+    writeFile(dir / ".git" / "config", "")
+    writeFile(dir / "a.txt", "")
+    writeFile(dir / "x.log", "")
+    writeFile(dir / "secret.txt", "")
+    writeFile(dir / "local.txt", "")
+    writeFile(dir / ".hidden.log", "")
+    writeFile(dir / "build" / "out.txt", "")
+    # Not hidden, yet a VCS store: out in every mode.
+    writeFile(dir / "_FOSSIL_", "")
+    let ignored = @["build" / "out.txt", "local.txt", "secret.txt", "x.log"]
+    for (hidden, ignore, expected) in [
+      (false, false, @["a.txt"]),
+      (false, true, @["a.txt"] & ignored),
+      (true, true, @[".gitignore", ".hidden.log", ".ignore", "a.txt"] & ignored),
+    ]:
+      let e = newFilesEditor()
+      e.openFiles(hidden = hidden, ignored = ignore)
+      check e.settle()
+      check e.state.picker.sortedKeys == expected
+      check e.state.picker.state == pssDone
+
+  test "`:picker files` lists the files as [Picker] showHiddenFiles and showIgnoredFiles say":
+    createDir(dir / ".git")
+    writeFile(dir / ".gitignore", "*.log\n")
+    writeFile(dir / "a.txt", "")
+    writeFile(dir / "x.log", "")
+    for (hidden, ignored, expected) in [
+      (false, false, @["a.txt"]),
+      (true, false, @[".gitignore", "a.txt"]),
+      (false, true, @["a.txt", "x.log"]),
+      (true, true, @[".gitignore", "a.txt", "x.log"]),
+    ]:
+      let e = newFilesEditor()
+      e.config.picker.showHiddenFiles = hidden
+      e.config.picker.showIgnoredFiles = ignored
+      e.typeKeys(":picker files<Enter>")
+      check e.state.isPickerOverlay
+      check e.settle()
+      check e.state.picker.sortedKeys == expected
 
   test "A listing that runs past the limit is cut there":
     createDir(dir / "many")

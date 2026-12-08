@@ -1007,11 +1007,17 @@ const PickerIntro* =
   "history as on the command line. With `[Picker] fuzzy = false` each word of the\n" &
   "query matches only unbroken and the list keeps the source's order. With\n" &
   "`[Picker] sortOrder = \"descending\"` the best item is on the list's bottom row\n" &
-  "and the rest go up from it; the keys still move down and up the screen. The\n" &
-  "query is edited as the command line is, but for these keys, or in Normal mode,\n" &
-  "which Esc goes to. Command-line mappings (`cmap`) apply to the query, and none\n" &
-  "in its Normal mode, which is for going through the list: it has no motions but\n" &
-  "these, no operators but `dd` and `cc`, and no counts.\n"
+  "and the rest go up from it; the keys still move down and up the screen. With\n" &
+  "`[Picker] showHiddenFiles = true` `files` lists hidden files too, but not `.git`\n" &
+  "and the like of other VCSs, and with `[Picker] showIgnoredFiles = true` ignored\n" &
+  "files too, as `rg --no-ignore` does: a hidden file a `!` rule brought back then\n" &
+  "goes unless hidden files are listed too. Either may reach the limit on files\n" &
+  "listed before the files wanted are found, with `.cache` or `node_modules` and\n" &
+  "the like. A resume keeps the files listed before the options changed. The query\n" &
+  "is edited as the command line is, but for these keys, or in Normal mode, which\n" &
+  "Esc goes to. Command-line mappings (`cmap`) apply to the query, and none in its\n" &
+  "Normal mode, which is for going through the list: it has no motions but these,\n" &
+  "no operators but `dd` and `cc`, and no counts.\n"
   ## What comes before the keys of PickerCommands.
 
 const PickerCommands*: HelpGroup = HelpGroup(

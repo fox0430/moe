@@ -368,6 +368,8 @@ wordHighlight = true                   # Highlight changed words inside changed 
 fuzzy = true                           # Fuzzy matching; false matches each word as a substring
 preview = true                         # Preview the selected item's file
 sortOrder = "ascending"                # "ascending" (best on top) or "descending" (best at the bottom)
+showHiddenFiles = false                # Also list hidden files in the files picker (.git and the like of other VCSs stay out)
+showIgnoredFiles = false               # Also list files that .gitignore and the like leave out in the files picker
 
 [StartUp.FileOpen]
 autoSplit = true                       # Auto-split on startup when opening multiple files
