@@ -43,7 +43,7 @@ const
     "replaceSpan", "replaceAllLines", "refreshRows", "beginTransaction",
     "commitTransaction", "rollbackTransaction", "withTransaction",
     "withTransactionForInsert", "deleteBlockSelection", "deleteLineSelection", "undo",
-    "redo", "putText",
+    "redo", "putText", "undoText", "redoText",
   ].toHashSet
 
   ## Intentional discards that cannot propagate. Keyed by (path suffix,

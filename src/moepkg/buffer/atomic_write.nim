@@ -46,6 +46,7 @@ const
   BackupSuffix = "~"
   CopyChunkSize = 64 * 1024
   MaxNameBytes = 255 ## NAME_MAX on the file systems moe targets.
+  AtomicTmpPrefix* = TmpPrefix ## What temporary files a write makes begin with.
 
 const FileAppearedErrorMsg* =
   "A file appeared at this path while saving. Use :w! to overwrite it."
@@ -210,7 +211,7 @@ when defined(posix):
       return wr
     fsyncFd(fd)
 
-  proc writeTempExclusive(
+  proc writeTempExclusive*(
       dir: string, base: string, content: string, tmpPath: var string
   ): Result[(), string] =
     ## Same-dir temp via mkstemp (kernel-random, O_EXCL). A planted symlink
@@ -235,7 +236,7 @@ when defined(posix):
     Result[(), string].ok ()
 
 else:
-  proc writeTempExclusive(
+  proc writeTempExclusive*(
       dir: string, base: string, content: string, tmpPath: var string
   ): Result[(), string] =
     ## Non-POSIX fallback: predictable name without O_EXCL, so a planted
@@ -253,7 +254,7 @@ else:
       return wr
     Result[(), string].ok ()
 
-proc fsyncDir(dir: string): bool =
+proc fsyncDir*(dir: string): bool =
   ## fsync a directory so a preceding rename is durable across power loss.
   ## No-op on non-POSIX platforms.
   when defined(posix):

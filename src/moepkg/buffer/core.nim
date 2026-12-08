@@ -29,9 +29,9 @@ import ../types/[highlight_types, fold_join, fold_method]
 when defined(moe.matter) or defined(features.moe.matter):
   import ../syntax/matter_backend
 import ../buffer_backends/[gap_buffer, sqrt_decomp, rope, piece_table]
-import cow_seq, seq_delta, span_edit, indent_fold, valid_utf8
+import cow_seq, seq_delta, span_edit, indent_fold, valid_utf8, row_ranges
 
-export cow_seq, seq_delta, span_edit, indent_fold
+export cow_seq, seq_delta, span_edit, indent_fold, row_ranges
 export fold_join, fold_method
 export
   path_key.FullName, path_key.`$`, path_key.`==`, path_key.`<`, path_key.hash,
@@ -394,6 +394,7 @@ type
       ## `lastVisual` on the other side of this entry, nil for none; undo/redo
       ## swap the two as Vim does, so undoing an edit restores the area it was
       ## made with. Boxed because inner transaction changes never set it.
+    time*: int64 ## When it was made, in Unix seconds, for the undofile; 0 for unknown.
     case kind*: BufferChangeKind
     of ckInsertText:
       insertPos*: BufferPosition
@@ -450,6 +451,15 @@ type
         ## Bookmarks before the spans were rewritten; a row that leaves takes
         ## its bookmarks, and undo only puts blank rows back, so restore
         ## wholesale.
+      replaceLinesRestored*: bool
+        ## Read from the undofile: undo and redo check the text against the
+        ## hunks first, the line arrays follow the hunks, the bookmarks stay,
+        ## and the rows below are the session's.
+      replaceLinesCursor*: Option[BufferPosition] ## Where undo puts the cursor, if read
+      replaceLinesSavedRows*: seq[RowSpan]
+        ## The rows undo and redo move the folds and the like across, in redo
+        ## order, if read.
+      replaceLinesNotedRows*: seq[int] ## The rows they put on the changelist, if read
     of ckTransaction:
       transactionChanges*: seq[BufferChange]
       transactionDescription*: string
@@ -484,6 +494,10 @@ type
       snapshotNotedRows*: CowSeq[int]
         ## Rows undo and redo put on the changelist, in order, as the other
         ## backends note them. Shared like `snapshotEdits`.
+      snapshotRanges*: CowSeq[RowRange]
+        ## The rows the change rewrote, as `rowsOf` gives them, for the
+        ## undofile to read from the states either side. Shared like
+        ## `snapshotEdits`.
 
   InsertOutcome* = object ## What an insertion did to the line it landed on.
     insertEnd*: BufferPosition ## Just past everything that was written.
@@ -1526,6 +1540,11 @@ proc historyDrifted*(b: TextBuffer): bool =
   ## record, or a backend fault that may have applied part of one.
   b.textId != b.historyTextId
 
+proc allocateTextId*(b: TextBuffer): int64 =
+  ## A `textId` no text of `b` has had.
+  result = b.nextTextId
+  b.nextTextId.inc
+
 proc advanceContentVersion*(b: TextBuffer) {.inline.} =
   ## Advance the monotonic content version. Call from EVERY content-mutating
   ## path: alongside each `changeSeq` write, and from the no-undo preview
@@ -1535,8 +1554,7 @@ proc advanceContentVersion*(b: TextBuffer) {.inline.} =
   ## A new version is a new text, so it gets a new `textId`; a way back that
   ## knows the text it gives sets that text's id after this.
   b.contentVersion.inc
-  b.textId = b.nextTextId
-  b.nextTextId.inc
+  b.textId = b.allocateTextId()
   # Let the old text go now, not when the next long line is read.
   releaseSharedLine(b.id)
 
@@ -1955,6 +1973,14 @@ iterator lines*(b: TextBuffer): string =
     for line in b.storage.pieceTable.lines:
       yield line
 
+proc textBytes*(b: TextBuffer): int =
+  ## The bytes of the lines, a newline counted after each.
+  if b.backendKind == PieceTable:
+    # It counts the newlines between lines; one more ends the last.
+    return b.storage.pieceTable.cachedByteLen + 1
+  for line in b.lines:
+    result += line.len + 1
+
 proc newBufferStorage*(backend: BufferBackend, content: sink string): BufferStorage =
   ## Build a fresh backend value of `backend` from `content` (consumed exactly
   ## once). Assigning the whole result to `TextBuffer.storage` both constructs a
@@ -2119,6 +2145,8 @@ proc getChangePosition*(change: BufferChange): BufferPosition =
   of ckReplaceLine:
     return BufferPosition(line: change.replaceLineIdx, column: 0)
   of ckReplaceLines:
+    if change.replaceLinesCursor.isSome:
+      return change.replaceLinesCursor.get
     let hunks = change.replaceLinesHunks
     return BufferPosition(
       line: (if hunks.len > 0: hunks[0].start else: 0),
@@ -2150,6 +2178,13 @@ proc copyCommonFields*(dst: var BufferChange, src: BufferChange) =
   dst.reloadChargeLines = src.reloadChargeLines
   dst.reloadChargeBytes = src.reloadChargeBytes
   dst.visualAcross = src.visualAcross
+  dst.time = src.time
+
+func isRestored*(change: BufferChange): bool =
+  ## Whether `change` was read from the undofile, so it checks the text
+  ## before it applies. The PieceTable turns it into a snapshot when first
+  ## applied; the other backends keep it as it is.
+  change.kind == ckReplaceLines and change.replaceLinesRestored
 
 func givesRowsUp*(change: BufferChange): bool =
   ## Whether `change` gives rows up, losing their bookmarks for good.
@@ -2161,7 +2196,7 @@ func givesRowsUp*(change: BufferChange): bool =
     if hunk.oldText.len > hunk.newText.len:
       return true
 
-iterator modifiedLinesOf(change: BufferChange): int =
+iterator modifiedLinesOf*(change: BufferChange): int =
   ## The lines a change leaves marked modified in the sidebar. For
   ## ckReplaceLines, each span marks the rows its line-by-line edits would,
   ## but a row given back its own text stays unmarked.
@@ -2204,6 +2239,73 @@ proc countNewlines(s: string): int {.inline.} =
   for c in s:
     if c == '\n':
       inc result
+
+proc rowsOf*(change: BufferChange): seq[RowRange]
+
+proc rowsOfAll*(changes: openArray[BufferChange]): seq[RowRange] =
+  ## The rows `changes`, one after the other, rewrote.
+  var parts = newSeqOfCap[seq[RowRange]](changes.len)
+  for change in changes:
+    parts.add change.rowsOf
+  composeAll(move parts)
+
+proc everyRow*(before, after: int): seq[RowRange] =
+  ## All rows, for a change that holds a write no one recorded: the undofile
+  ## then compares the two texts whole.
+  @[RowRange(start: 0, before: before, after: after)]
+
+proc rowsOf*(change: BufferChange): seq[RowRange] =
+  ## The rows `change` rewrote, in LineHunk's coordinates: wide rather than
+  ## short, as a row rewritten to itself costs a read and a row missed
+  ## breaks the undofile. A transaction's are composed.
+  case change.kind
+  of ckInsertText:
+    @[
+      RowRange(
+        start: change.insertPos.line,
+        before: 1,
+        after: 1 + countNewlines(change.insertText),
+      )
+    ]
+  of ckDeleteText:
+    @[
+      RowRange(
+        start: change.deletePos.line,
+        before: 1 + countNewlines(change.deletedText),
+        after: 1,
+      )
+    ]
+  of ckInsertLine:
+    @[RowRange(start: change.insertLineIdx, before: 0, after: 1)]
+  of ckDeleteLine:
+    @[RowRange(start: change.deleteLineIdx, before: 1, after: 0)]
+  of ckReplaceLine:
+    @[RowRange(start: change.replaceLineIdx, before: 1, after: 1)]
+  of ckDeleteRange:
+    @[
+      RowRange(
+        start: change.deleteStartPos.line,
+        before: 1 + countNewlines(change.deletedRangeText),
+        after: 1,
+      )
+    ]
+  of ckReplaceLines:
+    var ranges = newSeqOfCap[RowRange](change.replaceLinesHunks.len)
+    for hunk in change.replaceLinesHunks:
+      ranges.add RowRange(
+        start: hunk.start, before: hunk.oldText.len, after: hunk.newText.len
+      )
+    ranges
+  of ckTransaction:
+    change.transactionChanges.rowsOfAll
+  of ckSnapshot:
+    var ranges = newSeqOfCap[RowRange](change.snapshotRanges.len)
+    for i in 0 ..< change.snapshotRanges.len:
+      ranges.add change.snapshotRanges[i]
+    ranges
+
+proc unixNow*(): int64 =
+  getTime().toUnix
 
 func savedMarks*(marks: NamedMarks): seq[SavedMark] =
   ## The marks that are set, for an undo entry to keep.
@@ -2629,17 +2731,21 @@ iterator savedRows(change: BufferChange): RowSpan =
     if dropped > 0:
       yield RowSpan(start: change.deleteStartPos.line, before: dropped + 1, after: 1)
   of ckReplaceLines:
-    for hunk in change.replaceLinesHunks:
-      let
-        old = hunk.oldText.len
-        new = hunk.newText.len
-      if change.replaceLinesRows != rrKeep and old > 0 and new > 0:
-        # As Vim's filter saves them: the new rows added below the old ones,
-        # then the old ones deleted.
-        yield RowSpan(start: hunk.start + old, after: new)
-        yield RowSpan(start: hunk.start, before: old)
-      elif old != new:
-        yield RowSpan(start: hunk.start, before: old, after: new)
+    if change.replaceLinesRestored:
+      for rows in change.replaceLinesSavedRows:
+        yield rows
+    else:
+      for hunk in change.replaceLinesHunks:
+        let
+          old = hunk.oldText.len
+          new = hunk.newText.len
+        if change.replaceLinesRows != rrKeep and old > 0 and new > 0:
+          # As Vim's filter saves them: the new rows added below the old ones,
+          # then the old ones deleted.
+          yield RowSpan(start: hunk.start + old, after: new)
+          yield RowSpan(start: hunk.start, before: old)
+        elif old != new:
+          yield RowSpan(start: hunk.start, before: old, after: new)
   of ckSnapshot:
     for i in 0 ..< change.snapshotRows.len:
       yield change.snapshotRows[i]
@@ -2680,10 +2786,14 @@ proc addNotedRows(rows: var seq[int], change: BufferChange) =
       for i in 0 ..< noted.len:
         rows.add noted[i]
   else:
-    # The rows a snapshot of the same change records, so backends agree.
     let first = rows.len
-    for edit in change.spanEdits:
-      rows.add edit.start.line
+    if change.kind == ckReplaceLines and change.replaceLinesRestored:
+      for row in change.replaceLinesNotedRows:
+        rows.add row
+    else:
+      # The rows a snapshot of the same change records, so backends agree.
+      for edit in change.spanEdits:
+        rows.add edit.start.line
     if rows.len == first:
       rows.add getChangePosition(change).line
 
@@ -2691,6 +2801,24 @@ proc notedRows*(change: BufferChange): seq[int] =
   ## The rows undo and redo of `change` put on the changelist, in the order
   ## redo meets them; undo meets them backwards.
   result.addNotedRows(change)
+
+proc restoredAsSnapshot*(b: TextBuffer, change: BufferChange): BufferChange =
+  ## The PieceTable entry on the other side of the read entry `change`, about
+  ## to be applied: the tree and markers as they are now, the rest from it.
+  ## Its `modifiedLinesDelta` is left to the caller, who has both sides.
+  result = BufferChange(kind: ckSnapshot)
+  result.copyCommonFields(change)
+  result.snapshotData = b.storage.pieceTable.takeSnapshot()
+  result.snapshotCursorPos = getChangePosition(change)
+  result.snapshotLineMarkers = b.lineMarkers
+  result.snapshotBookmarks = b.bookmarks
+  var edits: seq[SpanEdit]
+  for edit in change.spanEdits:
+    edits.add edit
+  result.snapshotEdits = initCowSeq(move edits)
+  result.snapshotRows = initCowSeq(change.replaceLinesSavedRows)
+  result.snapshotNotedRows = initCowSeq(change.notedRows)
+  result.snapshotRanges = initCowSeq(change.rowsOf)
 
 proc notifyRowsMoved(b: TextBuffer, move: RowMove) =
   if b.rowMovesStopped > 0 or b.rowsMovedHook == nil:
@@ -4033,6 +4161,7 @@ proc pushUndoChange*(b: TextBuffer, change: BufferChange, foldJoin = fjNone) =
 
   # Attach pre-mutation modifiedLines snapshot to the change
   var changeWithSnapshot = change
+  changeWithSnapshot.time = unixNow()
   if needsBookmarkRestore:
     changeWithSnapshot.replaceLinesSavedBookmarks = bookmarksBefore
   changeWithSnapshot.startSeq = preSeq
@@ -4080,7 +4209,14 @@ proc pushUndoChange*(b: TextBuffer, change: BufferChange, foldJoin = fjNone) =
         snapshotRows: snapshotRowsOf(change.savedRowSpans),
         snapshotNotedRows: b.takePendingSnapshotNotedRows(),
         marksAcross: marksBefore.savedMarks,
+        snapshotRanges: initCowSeq(
+          if b.pendingSnapshotTextId == changeWithSnapshot.textIdBefore:
+            change.rowsOf
+          else:
+            everyRow(b.pendingSnapshot.get.lineCount, b.len)
+        ),
         visualAcross: visualBefore.boxed,
+        time: changeWithSnapshot.time,
       )
     )
     # Pending snapshot state is now consumed into the entry; reset it all.

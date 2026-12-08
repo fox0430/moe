@@ -143,6 +143,8 @@ proc randomStep*(b: TextBuffer, rng: var Rand, undoRedo = true) =
     b.randomEdit(rng)
   of 4, 5:
     if b.beginTransaction("fuzz").isOk:
+      if rng.rand(1) == 0:
+        b.beginTyping()
       for _ in 0 ..< 1 + rng.rand(5):
         b.randomEdit(rng)
       discard b.commitTransaction()
