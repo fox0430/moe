@@ -27,7 +27,6 @@ Building from source requires [Nim](https://nim-lang.org) 2.2.4 or higher and [g
 ### Installing from source
 
 ```sh
-nimble refresh         # Update the nimble package list
 git clone https://github.com/fox0430/moe
 cd moe
 nimble install -y
@@ -37,7 +36,6 @@ To update the installed moe, pull and install again from the moe checkout.
 `-y` answers the prompt to overwrite the installed version, which stays the same between commits.
 
 ```sh
-nimble refresh
 git pull
 nimble install -y
 ```
