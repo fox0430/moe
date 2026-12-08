@@ -21,6 +21,8 @@
 ## child as they do where libc's `posix_spawn` cannot do all a start needs,
 ## and the child finding moe's descriptors in /proc/self/fd as it does where
 ## close_range cannot mark them (the defines are in
-## test_backgroundprocess_fork.nims).
+## test_backgroundprocess_fork.nims). Linux only: elsewhere there is no fork
+## path.
 
-include test_backgroundprocess
+when defined(linux):
+  include test_backgroundprocess

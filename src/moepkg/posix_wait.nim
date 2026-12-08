@@ -26,6 +26,8 @@ import std/[locks, posix]
 var
   idPid {.importc: "P_PID", header: "<sys/wait.h>".}: cint
   cldExited {.importc: "CLD_EXITED", header: "<signal.h>".}: cint
+  cldKilled {.importc: "CLD_KILLED", header: "<signal.h>".}: cint
+  cldDumped {.importc: "CLD_DUMPED", header: "<signal.h>".}: cint
   cldStopped* {.importc: "CLD_STOPPED", header: "<signal.h>".}: cint
 
 proc waitidRetrying*(pid: int, info: var SigInfo, options: cint): cint =
@@ -36,10 +38,16 @@ proc waitidRetrying*(pid: int, info: var SigInfo, options: cint): cint =
   while result != 0 and errno == EINTR:
     result = waitid(idPid, Id(pid), info, options)
 
+proc exited*(info: SigInfo): bool =
+  ## Whether a `waitid` under `WEXITED` reported an exit. Not only that `si_pid`
+  ## is set: macOS may report a stopped child too.
+  info.si_pid != Pid(0) and info.si_code in [cldExited, cldKilled, cldDumped]
+
 proc decodeSiginfo*(info: SigInfo): int =
   ## Decode a `waitid` result to an exit code as a shell reports it.
   if info.si_code == cldExited:
-    return info.si_status.int
+    # macOS puts the high bits of the value given to exit above these.
+    return info.si_status.int and 0xFF
   return 128 + info.si_status.int
 
 var
@@ -66,7 +74,7 @@ proc reapLeft*(): bool =
     for pid in leftPids.mitems:
       if pid != 0:
         var info: SigInfo
-        if waitidRetrying(pid, info, WEXITED or WNOHANG) != 0 or info.si_pid != Pid(0):
+        if waitidRetrying(pid, info, WEXITED or WNOHANG) != 0 or info.exited:
           pid = 0
         else:
           result = false

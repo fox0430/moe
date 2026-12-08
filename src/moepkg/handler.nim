@@ -118,9 +118,9 @@ proc cleanupQuickRunProcesses*(e: Editor) =
 proc releaseExternalResources*(e: Editor) =
   ## Tear down every OS resource the editor owns (background/QuickRun processes,
   ## terminal PTYs, git diff subprocesses, LSP servers), then flush persist data.
-  ## Shared by the normal quit path and the crash path. Idempotent. On Linux it
-  ## reaps the children it ends; those handed to `reapLeft` (a wl-copy or
-  ## xdg-open still running) are reaped only if they have exited.
+  ## Shared by the normal quit path and the crash path. Idempotent. On Linux and
+  ## macOS it reaps the children it ends; those handed to `reapLeft` (a wl-copy
+  ## or xdg-open still running) are reaped only if they have exited.
   e.cleanupBackgroundProcesses()
   e.cleanupQuickRunProcesses()
   when not defined(moe.embedded):

@@ -19,24 +19,27 @@
 
 ## Starting a child process and waiting for it.
 ##
-## On Linux chronos never starts a child: it changes the whole process's
-## directory around the spawn, lets the child inherit descriptors that are not
-## close-on-exec, and learns of the exit from SIGCHLD, which another thread's
-## dispatcher can take first. The child is started here, by `posix_spawnp`
-## where libc can do everything asked of it in the child, and by fork and exec
-## otherwise. Either way it enters its working directory itself, reads
-## /dev/null or a pipe, holds no descriptor of moe's, and leads a process group
-## of its own. The start is over when the call returns. The exit is read from
-## a pidfd, or polled for.
+## On Linux and macOS chronos never starts a child: it changes the whole
+## process's directory around the spawn, lets the child inherit descriptors
+## that are not close-on-exec, and learns of the exit from SIGCHLD, which
+## another thread's dispatcher can take first. The child is started here, by
+## `posix_spawnp` where libc can do everything asked of it in the child, and
+## on Linux by fork and exec otherwise. Either way it enters its working
+## directory itself, reads /dev/null or a pipe, holds no descriptor of moe's,
+## and leads a process group of its own. The start is over when the call
+## returns. The exit is read from a pidfd on Linux and from kqueue on macOS,
+## or polled for.
 ##
 ## Only `release` reaps, or `abandonChildren` at a teardown. Until then the
 ## pid, and the number of the group it leads, stay the child's even after it
 ## has exited, so a signal never reaches somebody else's process and a kill
 ## after a timeout still takes out what the command left running in its group.
 ##
-## Elsewhere chronos starts the child and its one wait reaps it. A signal can
-## then race that reap, and the start changes moe's directory for its
-## duration.
+## macOS needs 10.15 or later to start a child in a working directory.
+##
+## Elsewhere (Windows and the BSDs) chronos starts the child and its one wait
+## reaps it. A signal can then race that reap, and the start changes moe's
+## directory for its duration.
 
 import std/[options, oserrors]
 
@@ -46,9 +49,14 @@ import pkg/chronos/[asyncproc, streams/asyncstream]
 when defined(posix):
   import std/posix
 
-when defined(linux):
+const ownStart = defined(linux) or defined(macosx)
+  ## Whether the child is started here rather than by chronos.
+
+when ownStart:
   from pkg/chronos/osutils import DescriptorFlag, createOsPipe
-  import fork_exec_linux, logger, posix_spawn_setup, posix_wait
+  import logger, posix_spawn_setup, posix_wait
+when defined(linux):
+  import fork_exec_linux
 
 type
   ChildStdin* = enum
@@ -84,12 +92,17 @@ type
     releasing: FutureBase ## The one `release`; nil until it starts.
     stdinMode: ChildStdin
     stderrMode: ChildStderr
-    when defined(linux):
+    when ownStart:
       childPid: int
       pidfd: cint ## -1 without one, or once closed.
+      when defined(macosx):
+        exitWatch: int
+          ## The kqueue watch on the pid; -1 without one. chronos's ids for
+          ## these are negative, so -1 is the only one never handed out.
+        exitWatchClosed: bool ## Never watched again: the pid may be reused.
       exitReady: Future[void]
-        ## Completes once the pidfd says the child exited, or once the pidfd
-        ## is closed; shared by every waiter. nil until the first wait.
+        ## Completes once the dispatcher says the child exited, or once the
+        ## watch is closed; shared by every waiter. nil until the first wait.
       stdinWriter: AsyncStreamWriter
       stdoutReader: AsyncStreamReader
       stderrReader: AsyncStreamReader
@@ -103,13 +116,13 @@ const ReleaseGrace = 2.seconds
   ## How long `release` waits for a killed child before leaving it to be
   ## reaped later.
 
-when defined(linux):
+when ownStart:
   const
     PollFirst = 10.milliseconds
     PollMax = 250.milliseconds
 
 proc pid*(c: ChildProcess): int =
-  when defined(linux): c.childPid else: c.process.pid
+  when ownStart: c.childPid else: c.process.pid
 
 proc fate*(c: ChildProcess): ChildFate =
   ## As last learnt; `running` and the waits learn more.
@@ -146,13 +159,13 @@ proc stdinStream*(c: ChildProcess): AsyncStreamWriter =
   ## nil unless standard input is a pipe.
   if c.stdinMode != csPipe:
     return nil
-  when defined(linux):
+  when ownStart:
     c.stdinWriter
   else:
     c.process.stdinStream()
 
 proc stdoutStream*(c: ChildProcess): AsyncStreamReader =
-  when defined(linux):
+  when ownStart:
     c.stdoutReader
   else:
     c.process.stdoutStream()
@@ -161,12 +174,12 @@ proc stderrStream*(c: ChildProcess): AsyncStreamReader =
   ## nil when standard error is merged into standard output.
   if c.stderrMode != cePipe:
     return nil
-  when defined(linux):
+  when ownStart:
     c.stderrReader
   else:
     c.process.stderrStream()
 
-when defined(linux):
+when ownStart:
   proc observe(c: ChildProcess) =
     ## Learn whether a running child has exited, without reaping it.
     if c.ending.fate != cfRunning:
@@ -175,7 +188,7 @@ when defined(linux):
     if waitidRetrying(c.childPid, info, WEXITED or WNOHANG or WNOWAIT) != 0:
       # Not moe's child any more: nothing about it can be learnt now.
       c.ending = ChildEnd(fate: cfUnknown)
-    elif info.si_pid != Pid(0):
+    elif info.exited:
       c.ending = ChildEnd(fate: cfExited, status: decodeSiginfo(info))
 
   proc reap(c: ChildProcess) =
@@ -195,38 +208,72 @@ when defined(linux):
           "it stays a zombie until moe exits"
     c.ending = ChildEnd(fate: cfUnknown)
 
+  proc canWatchExit(c: ChildProcess): bool =
+    when defined(macosx):
+      not c.exitWatchClosed
+    else:
+      c.pidfd >= 0
+
   proc watchExit(c: ChildProcess): Result[Future[void], OSErrorCode] =
-    ## `exitReady`, registering the pidfd with the dispatcher only once.
+    ## `exitReady`, registering with the dispatcher only once.
     if not c.exitReady.isNil:
       return ok(c.exitReady)
-    let
-      fd = AsyncFD(c.pidfd)
-      ready = newFuture[void]("child.exit")
-    proc onExit(udata: pointer) {.gcsafe, raises: [].} =
-      discard removeReader2(fd)
-      if not ready.finished:
-        ready.complete()
+    when defined(macosx):
+      # EVFILT_PROC, which does not reap. ESRCH when the child is already a
+      # zombie: the caller's observe then sees the exit.
+      let ready = newFuture[void]("child.exit")
+      proc onExit(udata: pointer) {.gcsafe, raises: [].} =
+        if c.exitWatch != -1:
+          discard removeProcess2(ProcessHandle(c.exitWatch))
+          c.exitWatch = -1
+        if not ready.finished:
+          ready.complete()
 
-    ?register2(fd)
-    let added = addReader2(fd, onExit)
-    if added.isErr:
-      discard unregister2(fd)
-      return err(added.error)
-    c.exitReady = ready
-    ok(ready)
+      c.exitWatch = int(?addProcess2(c.childPid, onExit))
+      c.exitReady = ready
+      # An exit just before the watch was added may not be reported.
+      c.observe()
+      if c.ending.fate != cfRunning:
+        onExit(nil)
+      ok(ready)
+    else:
+      let
+        fd = AsyncFD(c.pidfd)
+        ready = newFuture[void]("child.exit")
+      proc onExit(udata: pointer) {.gcsafe, raises: [].} =
+        discard removeReader2(fd)
+        if not ready.finished:
+          ready.complete()
 
-  proc closePidfd(c: ChildProcess) =
-    ## Let go of the pidfd. Waiters on it go on by polling.
-    if c.pidfd < 0:
-      return
-    if not c.exitReady.isNil:
-      # Out of the dispatcher before the number can be reused.
-      discard removeReader2(AsyncFD(c.pidfd))
-      discard unregister2(AsyncFD(c.pidfd))
-      if not c.exitReady.finished:
+      ?register2(fd)
+      let added = addReader2(fd, onExit)
+      if added.isErr:
+        discard unregister2(fd)
+        return err(added.error)
+      c.exitReady = ready
+      ok(ready)
+
+  proc closeExitWatch(c: ChildProcess) =
+    ## Let go of the pidfd or the kqueue watch. Waiters on it go on by
+    ## polling.
+    when defined(macosx):
+      c.exitWatchClosed = true
+      if c.exitWatch != -1:
+        discard removeProcess2(ProcessHandle(c.exitWatch))
+        c.exitWatch = -1
+      if not c.exitReady.isNil and not c.exitReady.finished:
         c.exitReady.complete()
-    discard posix.close(c.pidfd)
-    c.pidfd = -1
+    else:
+      if c.pidfd < 0:
+        return
+      if not c.exitReady.isNil:
+        # Out of the dispatcher before the number can be reused.
+        discard removeReader2(AsyncFD(c.pidfd))
+        discard unregister2(AsyncFD(c.pidfd))
+        if not c.exitReady.finished:
+          c.exitReady.complete()
+      discard posix.close(c.pidfd)
+      c.pidfd = -1
 
   proc running*(c: ChildProcess): bool =
     ## Whether the child is known to run still.
@@ -261,13 +308,13 @@ when defined(linux):
     ## Wait for the child to exit and return how it ended. Any number of
     ## waiters may overlap. Raises when how it ended is not known.
     c.observe()
-    if c.ending.fate == cfRunning and c.pidfd >= 0:
+    if c.ending.fate == cfRunning and c.canWatchExit():
       let ready = c.watchExit()
       if ready.isOk:
         await ready.get.join()
-        c.observe()
+      c.observe()
     var pause = PollFirst
-    # Without a pidfd, or once it is closed or refused by the dispatcher.
+    # Without a watch, or once it is closed or refused by the dispatcher.
     while c.ending.fate == cfRunning:
       await sleepAsync(pause)
       pause = min(pause * 2, PollMax)
@@ -298,7 +345,7 @@ when defined(linux):
       except AsyncTimeoutError, AsyncProcessError, CancelledError:
         discard
     await c.closePipes()
-    c.closePidfd()
+    c.closeExitWatch()
     case c.ending.fate
     of cfExited:
       c.reap()
@@ -386,20 +433,22 @@ proc release*(c: ChildProcess) {.async: (raises: []).} =
 
 proc abandonChildren*(wait: Duration) =
   ## Kill every child started on this thread and not released yet, whichever
-  ## editor started it, for a teardown whose event loop turns no more. On Linux each is reaped, waiting
-  ## up to `wait` in all; one still running then is handed to `reapLeft` with
-  ## its pid, which the handle never uses again. Elsewhere chronos's wait owns
-  ## the reap.
+  ## editor started it, for a teardown whose event loop turns no more. On Linux
+  ## and macOS each is reaped, waiting up to `wait` in all; one still running
+  ## then is handed to `reapLeft` with its pid, which the handle never uses
+  ## again. Elsewhere chronos's wait owns the reap.
   let children = move(unreleased)
   for c in children:
     c.kill()
-  when defined(linux):
+  when ownStart:
     let deadline = Moment.now() + wait
     for c in children:
       c.observe()
       while c.ending.fate == cfRunning and Moment.now() < deadline:
         discard usleep(5_000)
         c.observe()
+      # Out of the dispatcher before the reap, as in `settle`.
+      c.closeExitWatch()
       case c.ending.fate
       of cfExited:
         c.reap()
@@ -430,12 +479,19 @@ static int moePidfdOpen(int pid) {
 
   const forkAlways = defined(moeSpawnViaFork)
     ## Start every child with fork and exec, so the tests exercise both ways.
+elif defined(moeSpawnViaFork):
+  {.error: "moeSpawnViaFork is Linux's: elsewhere there is no fork path".}
 
+when ownStart:
   proc posixSpawnSuffices(workingDir: string): bool =
     ## Whether libc's `posix_spawn` can do all a start needs in the child.
-    not forkAlways and canCloseInherited() and (
+    ## macOS has entered the directory in the child since 10.15, and always
+    ## closes the rest.
+    when defined(linux):
+      not forkAlways and canCloseInherited() and
+        (workingDir.len == 0 or canChdirInChild())
+    else:
       workingDir.len == 0 or canChdirInChild()
-    )
 
   proc spawnWithPosixSpawn(
       command, workingDir: string, args: seq[string], input, output, errors: cint
@@ -472,7 +528,9 @@ static int moePidfdOpen(int pid) {
   proc makePipe(
       pipe: var array[2, cint], parentReads: bool
   ): Result[void, OSErrorCode] =
-    ## Close-on-exec from the start: another thread may start a child meanwhile.
+    ## Close-on-exec, for children started later. From the start where there is
+    ## pipe2; macOS has none, so a child another thread starts between the two
+    ## steps inherits these.
     let
       parent = {DescriptorFlag.CloseOnExec, DescriptorFlag.NonBlock}
       child = {DescriptorFlag.CloseOnExec}
@@ -537,7 +595,12 @@ static int moePidfdOpen(int pid) {
             command, workingDir, args, input[0], output[1], errorTarget
           )
         else:
-          forkExec(command, workingDir, args, input[0], output[1], errorTarget)
+          when defined(linux):
+            forkExec(command, workingDir, args, input[0], output[1], errorTarget)
+          else:
+            # A macOS before 10.15, which cannot enter the directory in the
+            # child.
+            Result[Pid, OSErrorCode].err(OSErrorCode(posix.ENOSYS))
     # The child's ends are the child's now.
     closeIfOpen(output[1])
     closeIfOpen(errors[1])
@@ -548,11 +611,17 @@ static int moePidfdOpen(int pid) {
     let pid = spawned.get
     let child = ChildProcess(
       childPid: int(pid),
-      # -1 on a kernel without pidfds (before 5.3): the exit is polled for.
-      pidfd: moePidfdOpen(cint(pid)),
+      # -1 off Linux and before Linux 5.3.
+      pidfd:
+        when defined(linux):
+          moePidfdOpen(cint(pid))
+        else:
+          -1,
       stdinMode: stdinMode,
       stderrMode: stderrMode,
     )
+    when defined(macosx):
+      child.exitWatch = -1
     unreleased.add child
     var failure = OSErrorCode(0)
     let transport = transportOf(output[0])

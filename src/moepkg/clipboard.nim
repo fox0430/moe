@@ -82,7 +82,7 @@ proc processGone(p: Process, exitCode: var int): bool =
     if osLastError().cint == ECHILD:
       return true
     return not pidStillExists(p)
-  if info.si_pid == Pid(0):
+  if not info.exited:
     return false
   # Exited but unreaped; reap via stdlib, keep waitid status on race.
   try:

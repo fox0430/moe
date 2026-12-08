@@ -202,10 +202,10 @@ suite "runFilterBlocking":
       check r.isErr
       check r.error.kind == ffCancelled
 
-  when defined(linux):
+  when defined(linux) or defined(macosx):
     test "A run leaves no descriptor open":
       proc openFds(): int =
-        for _ in walkDir("/proc/self/fd"):
+        for _ in walkDir("/dev/fd"):
           inc result
 
       discard runFilter("true", @[], "")
