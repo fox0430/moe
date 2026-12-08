@@ -25,8 +25,8 @@ import pkg/results
 
 import
   ../[
-    types, motion, cursor_util, page_scroll, render_utils, visible_rows,
-    visual_selection,
+    types, modes, motion, cursor_util, page_scroll, render_utils, visible_rows,
+    visual_selection, unicode_utils,
   ]
 import ../buffer/[core, fold]
 
@@ -80,11 +80,51 @@ proc scrollVisibleHeight(ctx: CommandContext): int =
 proc scrollRowLayout(ctx: CommandContext): RowLayout =
   ctx.motionController.rowLayout()
 
-proc scrollCursorLineTo(ctx: CommandContext, spot: CursorLineSpot) =
-  ## Put the cursor line at the top of the window, in its middle or at its
-  ## bottom.
+proc restsPastLineEnd(ctx: CommandContext): bool =
+  ## As Vim's check_cursor_col, which also lets the cursor rest past the end
+  ## while Insert waits to resume after Ctrl-o (restart_edit).
+  ctx.state.mode.restsPastLineEnd or ctx.state.resumesInsert
+
+proc moveToCountLine(ctx: CommandContext) =
+  ## With a count, move the cursor onto that line first, as Vim's nv_zet:
+  ## the byte column stays where it can and vertical moves still aim for
+  ## theirs.
+  if ctx.count == 0:
+    return
+  if ctx.count != ctx.cursor.line + 1:
+    recordJump(ctx.state)
+  let line = min(ctx.count, ctx.buffer.len) - 1
+  if line == ctx.cursor.line:
+    return
+  let byteOffset = ctx.buffer[ctx.cursor.line].charToBytePos(ctx.cursor.column)
+  let to = BufferPosition(
+    line: line,
+    column: ctx.buffer[line].charAtByteOffset(byteOffset, ctx.restsPastLineEnd),
+  )
+  ctx.state.activeWindow.moveCursorKeepingWanted(to)
+
+proc scrollCursorLineTo(
+    ctx: CommandContext, spot: CursorLineSpot, toFirstNonBlank = false
+) =
+  ## Put the cursor line, or the count's line, at the top of the window, in
+  ## its middle or at its bottom. `toFirstNonBlank` then moves the cursor to
+  ## the line's first non-blank, as `z<CR>`, `z.` and `z-`.
   if ctx.buffer.isNil or ctx.buffer.len == 0:
     return
+  if ctx.cursor.line >= ctx.buffer.len:
+    ctx.cursor.line = ctx.buffer.len - 1
+    let lineLen = ctx.buffer[ctx.cursor.line].charLen
+    ctx.cursor.column = min(
+      ctx.cursor.column,
+      if ctx.restsPastLineEnd:
+        lineLen
+      else:
+        max(0, lineLen - 1),
+    )
+  ctx.moveToCountLine()
+  if toFirstNonBlank:
+    ctx.cursor.column = firstNonBlankColumn(ctx.buffer[ctx.cursor.line])
+    ctx.state.preferredColumn = -1
   ctx.scrollRowLayout().scrollCursorLineTo(
     ctx.motionController.viewportManager.viewport,
     ctx.cursor.line,
@@ -106,7 +146,7 @@ proc handleScrollCursorTop*(
 proc handleScrollCursorCenter*(
     ctx: CommandContext, args: seq[string]
 ): Result[(), string] =
-  ## Center cursor in viewport (zz / z.).
+  ## Center cursor in viewport (zz).
 
   ctx.scrollCursorLineTo(clsMiddle)
   return ok(())
@@ -117,6 +157,27 @@ proc handleScrollCursorBottom*(
   ## Place cursor at viewport bottom (zb).
 
   ctx.scrollCursorLineTo(clsBottom)
+  return ok(())
+
+proc handleScrollCursorTopFirstNonBlank*(
+    ctx: CommandContext, args: seq[string]
+): Result[(), string] =
+  ## zt, then to the first non-blank (z<CR>).
+  ctx.scrollCursorLineTo(clsTop, toFirstNonBlank = true)
+  return ok(())
+
+proc handleScrollCursorCenterFirstNonBlank*(
+    ctx: CommandContext, args: seq[string]
+): Result[(), string] =
+  ## zz, then to the first non-blank (z.).
+  ctx.scrollCursorLineTo(clsMiddle, toFirstNonBlank = true)
+  return ok(())
+
+proc handleScrollCursorBottomFirstNonBlank*(
+    ctx: CommandContext, args: seq[string]
+): Result[(), string] =
+  ## zb, then to the first non-blank (z-).
+  ctx.scrollCursorLineTo(clsBottom, toFirstNonBlank = true)
   return ok(())
 
 proc scrollTops(
@@ -566,7 +627,7 @@ proc registerMotionAndScrollCommands*(registry: CommandRegistry) =
   registry.register(
     builtin(bcScrollCursorCenter),
     "Scroll Cursor Center",
-    "Scroll viewport to place cursor line at center (z. or zz)",
+    "Scroll viewport to place cursor line at center (zz)",
     handleScrollCursorCenter,
     0,
     0,
@@ -580,6 +641,25 @@ proc registerMotionAndScrollCommands*(registry: CommandRegistry) =
     0,
     0,
   )
+
+  for (id, name, description, handler) in [
+    (
+      bcScrollCursorTopFirstNonBlank, "Scroll Cursor Top First Non-Blank",
+      "Place cursor line at top, cursor on its first non-blank (z<CR>)",
+      handleScrollCursorTopFirstNonBlank,
+    ),
+    (
+      bcScrollCursorCenterFirstNonBlank, "Scroll Cursor Center First Non-Blank",
+      "Place cursor line at center, cursor on its first non-blank (z.)",
+      handleScrollCursorCenterFirstNonBlank,
+    ),
+    (
+      bcScrollCursorBottomFirstNonBlank, "Scroll Cursor Bottom First Non-Blank",
+      "Place cursor line at bottom, cursor on its first non-blank (z-)",
+      handleScrollCursorBottomFirstNonBlank,
+    ),
+  ]:
+    registry.register(builtin(id), name, description, handler, 0, 0)
 
   registry.register(
     builtin(bcScrollLineDown),

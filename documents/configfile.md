@@ -864,6 +864,9 @@ In a visual mode, `switch-to-visual`, `switch-to-visual-line` and `switch-to-vis
 | scroll-cursor-top | Scroll cursor to top of screen |
 | scroll-cursor-center | Scroll cursor to center of screen |
 | scroll-cursor-bottom | Scroll cursor to bottom of screen |
+| scroll-cursor-top-first-non-blank | Scroll cursor to top of screen, to the first non-blank |
+| scroll-cursor-center-first-non-blank | Scroll cursor to center of screen, to the first non-blank |
+| scroll-cursor-bottom-first-non-blank | Scroll cursor to bottom of screen, to the first non-blank |
 | scroll-line-down | Scroll viewport one line down |
 | scroll-line-up | Scroll viewport one line up |
 

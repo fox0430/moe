@@ -262,6 +262,20 @@ proc byteToCharPos*(text: string, bytePos: int): int =
     currentByte += text.runeSizeAt(currentByte)
     result += 1
 
+proc charAtByteOffset*(text: string, byteOffset: int, pastEnd: bool): int =
+  ## The character of `text` holding byte `byteOffset`, as Vim's
+  ## check_cursor_col with mb_adjust_cursor: past the end, its last one, or
+  ## the end itself when `pastEnd`.
+  if pastEnd and byteOffset >= text.len:
+    return text.charLen
+  var b = 0
+  while b < text.len:
+    let next = b + text.runeSizeAt(b)
+    if next > byteOffset or next >= text.len:
+      break
+    b = next
+    inc result
+
 proc charToBytePos*(text: string, charPos: int): int =
   ## Convert character position to byte position (Unicode-aware)
   var currentChar = 0
