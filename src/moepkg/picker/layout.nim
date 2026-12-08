@@ -100,6 +100,10 @@ proc shown*(layout: PickerLayout): bool =
   ## Whether the box has room for its border.
   layout.frame.width >= 3 and layout.frame.height >= 3
 
+proc previewShown*(layout: PickerLayout): bool =
+  ## Whether the box is drawn with cells for its preview.
+  layout.shown and layout.preview.width > 0 and layout.preview.height > 0
+
 proc promptScroll*(text: string, cursor, width: int): tuple[skip, cursorX: int] =
   ## The cells of `text` scrolled off the left of a `width` field so its
   ## `cursor` (a character) shows, and where the cursor is in the field.

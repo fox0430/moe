@@ -47,8 +47,9 @@ const PickerKeys = [
   ## the other, not the history (Ctrl-Up and Ctrl-Down do that), and PageUp
   ## and PageDown page it, stopping at the ends.
   ## Shift-Down and Shift-Up scroll the preview, so only a picker showing none
-  ## (nothing to preview, or `[Picker] preview` off) leaves them to the
-  ## prompt's unfiltered history; a literal character is Ctrl-Q's.
+  ## (nothing to preview, `[Picker] preview` off, or no room on the screen)
+  ## leaves them to the prompt's unfiltered history; a literal character is
+  ## Ctrl-Q's.
 
 proc pickerAction(key: KeyCombo, previews: bool): Option[PickerAction] =
   for (k, action) in PickerKeys:
@@ -85,9 +86,12 @@ proc screenLayout(e: Editor): PickerLayout =
 proc listHeight(e: Editor): int =
   max(1, e.screenLayout.list.height)
 
+proc previewOnScreen(e: Editor): bool =
+  e.screenLayout.previewShown
+
 proc scrollPreview(e: Editor, direction: int) =
-  ## Scroll the preview half its height, as telescope does. With no room for
-  ## the preview on the screen there is none to scroll.
+  ## Scroll the preview half its height, as telescope does. A frame drawn
+  ## since the key was read may have left it no room.
   let height = e.screenLayout.preview.height
   if height > 0:
     e.scrollPickerPreview(direction * max(1, height div 2), getMonoTime())
@@ -257,7 +261,11 @@ proc handlePickerKey(e: Editor, keyCombo: KeyCombo): ReplayOutcome =
     # What a Ctrl-R or a Ctrl-V waits for, whatever key it is.
     e.editPickerLine(keyCombo)
     return roContinue
-  let action = pickerAction(keyCombo, e.state.showsPickerPreview)
+  # Only Shift-Up and Shift-Down need the layout.
+  let scrollKey =
+    keyCombo.isSpecial and keyCombo.special in {skUp, skDown} and
+    keyCombo.modifiers == {kmShift}
+  let action = pickerAction(keyCombo, scrollKey and e.previewOnScreen)
   if action.isSome:
     if e.state.picker.pendingKeys.len > 0:
       # A `d`, `c` or `g` takes none of the list's keys, as Vim's operators

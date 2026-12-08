@@ -1104,21 +1104,22 @@ stops the listing, so a resume has the files found by then), `buffers` the
 buffers, `oldfiles` the files edited before that are still there. Beside the
 list, or under it on a narrow screen, the selected item's file shows: its buffer
 as it is, or the start of the file once the selection rests on it; `[Picker]
-preview = false` shows none, and Shift-Down and Shift-Up then recall the query
-history as on the command line. With `[Picker] fuzzy = false` each word of the
-query matches only unbroken and the list keeps the source's order. With
-`[Picker] sortOrder = "descending"` the best item is on the list's bottom row
-and the rest go up from it; the keys still move down and up the screen. With
-`[Picker] showHiddenFiles = true` `files` lists hidden files too, but not `.git`
-and the like of other VCSs, and with `[Picker] showIgnoredFiles = true` ignored
-files too, as `rg --no-ignore` does: a hidden file a `!` rule brought back then
-goes unless hidden files are listed too. Either may reach the limit on files
-listed before the files wanted are found, with `.cache` or `node_modules` and
-the like. A resume keeps the files listed before the options changed. The query
-is edited as the command line is, but for these keys, or in Normal mode, which
-Esc goes to. Command-line mappings (`cmap`) apply to the query, and none in its
-Normal mode, which is for going through the list: it has no motions but these,
-no operators but `dd` and `cc`, and no counts.
+preview = false` shows none, nor does a screen too small for it, and Shift-Down
+and Shift-Up then recall the query history as on the command line. With
+`[Picker] fuzzy = false` each word of the query matches only unbroken and the
+list keeps the source's order. With `[Picker] sortOrder = "descending"` the best
+item is on the list's bottom row and the rest go up from it; the keys still move
+down and up the screen. With `[Picker] showHiddenFiles = true` `files` lists
+hidden files too, but not `.git` and the like of other VCSs, and with `[Picker]
+showIgnoredFiles = true` ignored files too, as `rg --no-ignore` does: a hidden
+file a `!` rule brought back then goes unless hidden files are listed too.
+Either may reach the limit on files listed before the files wanted are found,
+with `.cache` or `node_modules` and the like. A resume keeps the files listed
+before the options changed. The query is edited as the command line is, but for
+these keys, or in Normal mode, which Esc goes to. Command-line mappings (`cmap`)
+apply to the query, and none in its Normal mode, which is for going through the
+list: it has no motions but these, no operators but `dd` and `cc`, and no
+counts.
 <!-- AUTO-GEN:end PickerIntro -->
 
 <details open>
@@ -1134,8 +1135,8 @@ no operators but `dd` and `cc`, and no counts.
 | <kbd>**Up**</kbd> OR <kbd>**Ctrl**</kbd> <kbd>**p**</kbd> | Select the item above, the bottom one from the top |
 | <kbd>**Page Down**</kbd> | Select the item a page down |
 | <kbd>**Page Up**</kbd> | Select the item a page up |
-| <kbd>**Shift**</kbd> <kbd>**Down**</kbd> | Scroll the preview down half its height |
-| <kbd>**Shift**</kbd> <kbd>**Up**</kbd> | Scroll the preview up half its height |
+| <kbd>**Shift**</kbd> <kbd>**Down**</kbd> | Scroll the preview down half its height, with none shown recall a newer query |
+| <kbd>**Shift**</kbd> <kbd>**Up**</kbd> | Scroll the preview up half its height, with none shown recall an older query |
 | <kbd>**Ctrl**</kbd> <kbd>**Up**</kbd> | Recall an older query that starts with the text before the cursor, in Normal mode the whole query |
 | <kbd>**Ctrl**</kbd> <kbd>**Down**</kbd> | Recall a newer query that starts with the same text, or that text after the newest |
 | <kbd>**Ctrl**</kbd> <kbd>**q**</kbd> | Insert the next key as it is, or a character by its code |
