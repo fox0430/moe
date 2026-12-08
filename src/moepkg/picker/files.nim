@@ -19,8 +19,9 @@
 
 ## The files source: the files under the working directory, listed by shirabe
 ## on its own threads as rg lists them (ignore files honored, hidden files
-## passed over). The walk has no set order, so files that match alike go by
-## path (`keyOrder`); a listing cut at the limit holds whichever came first.
+## passed over, unless `[Picker] showIgnoredFiles` and `showHiddenFiles` say
+## so). The walk has no set order, so files that match alike go by path
+## (`keyOrder`); a listing cut at the limit holds whichever came first.
 
 import std/[monotimes, options, os, times]
 
@@ -42,6 +43,10 @@ const
     ## line.
   MatchWaitSlice = initDuration(milliseconds = 10)
     ## How long a wait for the list waits between looks at Ctrl-C.
+  VcsStores =
+    [".git", ".hg", ".svn", ".jj", ".bzr", ".pijul", ".sl", ".fslckout", "_FOSSIL_"]
+    ## Always kept out, hidden files listed or not: no ignore file names them.
+    ## Directories but Fossil's checkout databases.
 
 var filesPool: Option[Pool]
   ## Kept for the life of the process, as shirabe asks; made on first use.
@@ -68,9 +73,23 @@ proc fileItem(prefix, path: string): PickerItem =
     key: path.forDisplay, target: PickerTarget(kind: ptkFile, path: prefix & path)
   )
 
-proc startFiles*(s: PickerSession, limit = MaxPickerItems) =
+proc walkOptions(hidden, ignored: bool): WalkOptions =
+  ## shirabe's defaults but `VcsStores`, as `rg -g '!.git'`; with `hidden`,
+  ## hidden entries too; with `ignored`, no ignore file honored, as
+  ## `rg --no-ignore`.
+  result = defaultWalkOptions()
+  for store in VcsStores:
+    result.globs.add "!" & store
+  if hidden:
+    result.hidden = true
+  if ignored:
+    result.ignoreFiles = {}
+
+proc startFiles*(
+    s: PickerSession, limit = MaxPickerItems, hidden = false, ignored = false
+) =
   ## Start listing the files under the working directory into `s`, `limit`
-  ## at most.
+  ## at most, hidden ones too with `hidden` and ignored ones with `ignored`.
   s.state = pssRunning
   s.keyOrder = true
   s.root =
@@ -80,9 +99,16 @@ proc startFiles*(s: PickerSession, limit = MaxPickerItems) =
       s.state = pssFailed
       s.message = "Cannot get the working directory: " & error.msg.forDisplay
       return
-  s.files = PickerFilesRun(
-    run: pool().startFiles(s.root, defaultWalkOptions(), maxFiles = limit), limit: limit
-  )
+  let run =
+    try:
+      pool().startFiles(s.root, walkOptions(hidden, ignored), maxFiles = limit)
+    except GlobError as error:
+      # The globs are the constant `VcsStores`; a test lists with them.
+      s.state = pssFailed
+      s.message =
+        "Internal error: a VcsStores glob does not parse: " & error.msg.forDisplay
+      return
+  s.files = PickerFilesRun(run: run, limit: limit)
 
 proc outOfTime(deadline: Option[MonoTime]): bool =
   deadline.isSome and getMonoTime() >= deadline.get

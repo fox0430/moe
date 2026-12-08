@@ -70,7 +70,10 @@ proc processPickerEnter*(e: Editor, r: HandlerResult): bool =
     )
     e.state.enterPickerOverlay(session, spec.query.get(""), e.activeWindow)
     if spec.source == some(psFiles):
-      session.startFiles()
+      session.startFiles(
+        hidden = e.config.picker.showHiddenFiles,
+        ignored = e.config.picker.showIgnoredFiles,
+      )
   # The picker covers the window the popups belong to.
   e.state.lspCache.hoverPopup.hide()
   e.state.lspCache.hideCodeLensPicker()

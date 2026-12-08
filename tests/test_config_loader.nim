@@ -1608,6 +1608,26 @@ sortOrder = "random"
     check "Picker.sortOrder" in vr.errors[0].name
     check config.picker.sortOrder == psoAscending # Default value
 
+  test "showHiddenFiles is read":
+    let tomlStr = """
+[Picker]
+showHiddenFiles = true
+"""
+    let (config, vr) = loadFromTomlString(tomlStr)
+    check not vr.hasErrors
+    check config.picker.showHiddenFiles
+    check not newEditorConfig().picker.showHiddenFiles
+
+  test "showIgnoredFiles is read":
+    let tomlStr = """
+[Picker]
+showIgnoredFiles = true
+"""
+    let (config, vr) = loadFromTomlString(tomlStr)
+    check not vr.hasErrors
+    check config.picker.showIgnoredFiles
+    check not newEditorConfig().picker.showIgnoredFiles
+
 suite "Config Validation - StartUp.FileTree section":
   test "Valid StartUp.FileTree config passes validation":
     let tomlStr = """
