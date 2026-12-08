@@ -1003,22 +1003,22 @@ const PickerIntro* =
   "buffers, `oldfiles` the files edited before that are still there. Beside the\n" &
   "list, or under it on a narrow screen, the selected item's file shows: its buffer\n" &
   "as it is, or the start of the file once the selection rests on it; `[Picker]\n" &
-  "preview = false` shows none, and Shift-Down and Shift-Up then recall the query\n" &
-  "history as on the command line. With `[Picker] fuzzy = false` each word of the\n" &
-  "query matches only unbroken and the list keeps the source's order. With\n" &
-  "`[Picker] sortOrder = \"descending\"` the best item is on the list's bottom row\n" &
-  "and the rest go up from it; the keys still move down and up the screen. With\n" &
-  "`[Picker] showHiddenFiles = true` `files` lists hidden files too, but not `.git`\n" &
-  "and the like of other VCSs, and with `[Picker] showIgnoredFiles = true` ignored\n" &
-  "files too, as `rg --no-ignore` does: a hidden file a `!` rule brought back then\n" &
-  "goes unless hidden files are listed too. Either may reach the limit on files\n" &
-  "listed before the files wanted are found, with `.cache` or `node_modules` and\n" &
-  "the like. A resume keeps the files listed before the options changed. The query\n" &
-  "is edited as the command line is, but for these keys, or in Normal mode, which\n" &
-  "Esc goes to. Command-line mappings (`cmap`) apply to the query, and none in its\n" &
-  "Normal mode, which is for going through the list: it has no motions but these,\n" &
-  "no operators but `dd` and `cc`, and no counts.\n"
-  ## What comes before the keys of PickerCommands.
+  "preview = false` shows none, nor does a screen too small for it, and Shift-Down\n" &
+  "and Shift-Up then recall the query history as on the command line. With\n" &
+  "`[Picker] fuzzy = false` each word of the query matches only unbroken and the\n" &
+  "list keeps the source's order. With `[Picker] sortOrder = \"descending\"` the best\n" &
+  "item is on the list's bottom row and the rest go up from it; the keys still move\n" &
+  "down and up the screen. With `[Picker] showHiddenFiles = true` `files` lists\n" &
+  "hidden files too, but not `.git` and the like of other VCSs, and with `[Picker]\n" &
+  "showIgnoredFiles = true` ignored files too, as `rg --no-ignore` does: a hidden\n" &
+  "file a `!` rule brought back then goes unless hidden files are listed too.\n" &
+  "Either may reach the limit on files listed before the files wanted are found,\n" &
+  "with `.cache` or `node_modules` and the like. A resume keeps the files listed\n" &
+  "before the options changed. The query is edited as the command line is, but for\n" &
+  "these keys, or in Normal mode, which Esc goes to. Command-line mappings (`cmap`)\n" &
+  "apply to the query, and none in its Normal mode, which is for going through the\n" &
+  "list: it has no motions but these, no operators but `dd` and `cc`, and no\n" &
+  "counts.\n" ## What comes before the keys of PickerCommands.
 
 const PickerCommands*: HelpGroup = HelpGroup(
   ## The keys of a picker that differ from the command line's.
@@ -1039,9 +1039,15 @@ const PickerCommands*: HelpGroup = HelpGroup(
     HelpEntry(syntax: "Page Down", description: "Select the item a page down"),
     HelpEntry(syntax: "Page Up", description: "Select the item a page up"),
     HelpEntry(
-      syntax: "Shift-Down", description: "Scroll the preview down half its height"
+      syntax: "Shift-Down",
+      description:
+        "Scroll the preview down half its height, with none shown recall a newer query",
     ),
-    HelpEntry(syntax: "Shift-Up", description: "Scroll the preview up half its height"),
+    HelpEntry(
+      syntax: "Shift-Up",
+      description:
+        "Scroll the preview up half its height, with none shown recall an older query",
+    ),
     HelpEntry(
       syntax: "Ctrl-Up",
       description:

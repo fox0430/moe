@@ -536,7 +536,7 @@ proc updateForFrame*(e: Editor, area: Rect): bool =
   # The preview of an open picker: a file it read is a buffer of no window.
   if e.state.isPickerOverlay:
     let layout = e.state.pickerScreenLayout(area.width, area.height)
-    e.advancePickerPreview(getMonoTime(), onScreen = layout.preview.height > 0)
+    e.advancePickerPreview(getMonoTime(), onScreen = layout.previewShown)
 
   result = e.updateViewportSize(area)
   e.advanceLayoutForFrame(area, result)

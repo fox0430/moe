@@ -370,6 +370,43 @@ suite "picker preview: in the picker":
     check e.handleKeyCombo(ShiftUp)
     check e.state.input.line.text == ""
 
+  test "Shift-Up recalls the history on a screen with no room for the preview":
+    let e = newPreviewEditor()
+    e.state.input.pickerHistory = @["older"]
+    let a = dir / "a.txt"
+    writeFile(a, numbered("a", 100))
+    e.openFilePicker([a])
+    discard e.frame(40, 12)
+    check e.state.showsPickerPreview
+    check e.halfPreview == 0
+    check e.handleKeyCombo(ShiftUp)
+    check e.state.input.line.text == "older"
+
+  test "Shift-Up recalls the history with the preview under no columns":
+    let e = newPreviewEditor()
+    e.state.input.pickerHistory = @["older"]
+    let a = dir / "a.txt"
+    writeFile(a, numbered("a", 100))
+    e.openFilePicker([a])
+    discard e.frame(2, 20)
+    let layout = e.state.pickerScreenLayout(2, 20)
+    check layout.preview.height > 0
+    check not layout.previewShown
+    check e.handleKeyCombo(ShiftUp)
+    check e.state.input.line.text == "older"
+
+  test "In Normal mode too, on a screen with no room for the preview":
+    let e = newPreviewEditor()
+    e.state.input.pickerHistory = @["older"]
+    let a = dir / "a.txt"
+    writeFile(a, numbered("a", 100))
+    e.openFilePicker([a])
+    discard e.frame(40, 12)
+    e.typeKeys("<Esc>")
+    check e.state.picker.normal
+    check e.handleKeyCombo(ShiftUp)
+    check e.state.input.line.text == "older"
+
   test "A long line draws the cells the row shows, tabs and all":
     let e = newPreviewEditor()
     let a = dir / "long.txt"
