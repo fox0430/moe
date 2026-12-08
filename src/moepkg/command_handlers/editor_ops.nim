@@ -699,16 +699,20 @@ proc enterFilerInActiveWindow*(e: Editor, path: string) =
 
 proc focusFileTreeWindow*(e: Editor): bool =
   ## Focus the fileTree sidebar, or return false if none is open. Unlike
-  ## `toggleFileTree`, it never closes the sidebar.
+  ## `toggleFileTree`, it never closes the sidebar. The window left ends its
+  ## mode as any focus move does.
   for i, win in e.windowManager.windows:
     if win.isSidebar:
-      e.windowManager.activateWindow(i)
-      e.syncActiveWindow()
+      e.focusWindow(i)
       return true
   false
 
-proc toggleFileTree*(e: Editor, pathOpt: Option[string], activeBuffer: TextBuffer) =
-  ## Toggle the fileTree sidebar (open if absent, close if present).
+proc toggleFileTree*(
+    e: Editor, pathOpt: Option[string], activeBuffer: TextBuffer, focus = true
+) =
+  ## Toggle the fileTree sidebar (open if absent, close if present). An opened
+  ## sidebar takes the focus unless `focus` is false. Files open in the window
+  ## last focused before the sidebar.
   var existingIdx = -1
   for i, win in e.windowManager.windows:
     if win.isSidebar:
@@ -785,7 +789,8 @@ proc toggleFileTree*(e: Editor, pathOpt: Option[string], activeBuffer: TextBuffe
         group.add(i)
     e.windowManager.equalizeWidthsInGroup(group, totalWidth, startX)
 
-  e.syncActiveWindow()
+  if not (focus and e.focusFileTreeWindow()):
+    e.syncActiveWindow()
 
 when not defined(moe.embedded):
   proc installTerminalSession*(

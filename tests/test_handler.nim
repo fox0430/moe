@@ -5264,6 +5264,46 @@ suite "handleKeyCombo - Insert resumes after the Ctrl-o command":
     check $second.getLine(0) == "xsecond"
     check $first.getLine(0) == ""
 
+  test ":filetree moves to the sidebar and ends Insert":
+    # Vim resumes Insert in the window the command moved to, even a
+    # nomodifiable one; the FileTree has its own mode instead. Either way the
+    # window left is in Normal.
+    let e = newEditor(newEditorConfig())
+    e.state.registers = initRegisters()
+    e.syncActiveWindow()
+    let start = e.activeWindow
+    let buf = start.buffer
+
+    e.press("i", "C-o", ":")
+    for ch in "filetree":
+      e.press($ch)
+    e.press("Enter")
+
+    check e.activeWindow != start
+    check e.activeWindow.mode == EditorMode.FileTree
+    check e.state.mode == EditorMode.FileTree
+    check not e.state.resumesInsert
+    check not buf.inTransaction
+    check start.mode == EditorMode.Normal
+
+  test "Opening the FileTree from Insert ends the Insert session it leaves":
+    let e = newEditor(newEditorConfig())
+    e.state.registers = initRegisters()
+    e.syncActiveWindow()
+    let start = e.activeWindow
+    let buf = start.buffer
+
+    e.press("i", "x")
+    check buf.inTransaction
+
+    e.toggleFileTree(none(string), buf)
+
+    check e.activeWindow != start
+    check e.state.mode == EditorMode.FileTree
+    check not buf.inTransaction
+    check start.mode == EditorMode.Normal
+    check $buf.getLine(0) == "x"
+
   for (name, content, keys, typed) in [
     ("a motion", "abc def", @["w"], "abc xdef"),
     ("a counted motion", "a b c", @["2", "w"], "a b xc"),
