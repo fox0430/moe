@@ -406,6 +406,11 @@ suite "Buffer - Word Detection":
     check not '-'.Rune.isWordChar
     check not '('.Rune.isWordChar
 
+  test "isWordChar - every ASCII char agrees with the Unicode rule":
+    for c in 0 .. 0x7F:
+      let r = Rune(c)
+      check r.isWordChar == (r.isAlpha or c.char in {'0' .. '9', '_'})
+
   test "isWordChar - Unicode letters are word chars":
     # CJK ideographs
     check "日".runeAt(0).isWordChar
