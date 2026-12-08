@@ -114,7 +114,8 @@ proc handleStartUpWindows(e: Editor, termWidth, termHeight: int) =
 
   # Open file tree sidebar if configured
   if e.config.startUpFileTree.enable:
-    e.toggleFileTree(none(string), e.activeBuffer())
+    # The file opened stays focused, as `NERDTree | wincmd p` does
+    e.toggleFileTree(none(string), e.activeBuffer(), focus = false)
 
 type Death = object ## Why the editor is leaving without the user asking it to.
   exception: ref Exception ## What ended the loop, if anything did.

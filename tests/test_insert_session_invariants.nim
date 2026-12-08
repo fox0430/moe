@@ -213,7 +213,8 @@ let Invariants = @[
       # off a split opened without the focus (no session there yet), and
       # focusWindow, which ends the session first.
       ("moepkg/editor_window.nim", 3),
-      ("moepkg/command_handlers/editor_ops.nim", 2),
+      # Onto the FileTree sidebar just before toggleFileTree closes it.
+      ("moepkg/command_handlers/editor_ops.nim", 1),
     ],
   ),
   Invariant(

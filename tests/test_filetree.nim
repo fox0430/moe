@@ -48,7 +48,7 @@ suite "FileTreeState":
     check state.rootPath == normalizedPath(absolutePath(tmpDir))
     check state.flatList.len > 0
     check state.selectedIndex == 0
-    check state.showHidden == false
+    check state.showHidden == true
 
   test "flatList contains only top-level entries when nothing is expanded":
     let tmpDir = createTestTree()
@@ -57,7 +57,7 @@ suite "FileTreeState":
 
     let state = newFileTreeState(tmpDir)
     # Should have directories (src, tests) and files (README.md) at top level
-    # Hidden files (.hidden) should not be shown by default
+    # Hidden files are shown by default, as in the Filer
     var names: seq[string] = @[]
     for node in state.flatList:
       names.add(node.name)
@@ -66,22 +66,22 @@ suite "FileTreeState":
     check "src" in names
     check "tests" in names
     check "README.md" in names
-    check ".hidden" notin names
+    check ".hidden" in names
 
-  test "toggleHidden shows hidden files":
+  test "toggleHidden hides hidden files":
     let tmpDir = createTestTree()
     defer:
       removeDir(tmpDir)
 
     let state = newFileTreeState(tmpDir)
     state.toggleHidden()
-    check state.showHidden == true
+    check state.showHidden == false
 
     var names: seq[string] = @[]
     for node in state.flatList:
       names.add(node.name)
 
-    check ".hidden" in names
+    check ".hidden" notin names
 
   test "toggleExpand expands a directory":
     let tmpDir = createTestTree()
@@ -349,6 +349,8 @@ suite "FileTreeState":
       removeDir(tmpDir)
 
     let state = newFileTreeState(tmpDir)
+    # Start from hidden files hidden, the default being to show them
+    state.toggleHidden()
 
     # Expand "src" to populate cache
     for i, node in state.flatList:

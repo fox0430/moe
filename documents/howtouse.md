@@ -581,7 +581,7 @@ directory.
 <details open>
   <summary>File Tree Sidebar</summary>
 
-Open the fileTree sidebar with `:filetree` command. If already open, it will close and reopen.
+Open the fileTree sidebar with `:filetree` command; the focus moves to it, and files opened from it open in the window last focused before it. If already open, it closes. Hidden files are shown when it opens; <kbd>**.**</kbd> toggles them.
 
 <!-- AUTO-GEN:start FileTreeMode -->
 | Keys | Description |

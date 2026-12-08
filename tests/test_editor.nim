@@ -2088,6 +2088,22 @@ suite "Startup window - FileTree":
     check e.windowManager.windows.len == 2
     check e.windowManager.windows[0].mode == EditorMode.FileTree
 
+  test "toggleFileTree focuses the opened sidebar":
+    let e = createTestEditor()
+    let editWin = e.activeWindow
+    e.toggleFileTree(none(string), e.activeBuffer())
+    check e.activeWindow.isSidebar
+    check e.state.mode == EditorMode.FileTree
+    # Files picked in the sidebar open in the window left
+    check e.sidebarTarget() == e.windowManager.windows.find(editWin)
+
+  test "toggleFileTree with focus = false keeps the focus":
+    let e = createTestEditor()
+    let editWin = e.activeWindow
+    e.toggleFileTree(none(string), e.activeBuffer(), focus = false)
+    check e.windowManager.windows.len == 2
+    check e.activeWindow == editWin
+
   test "Single window startup reserves command line":
     ## Without fileTree, handleStartUpWindows still reserves the command line.
     let config = newEditorConfig()

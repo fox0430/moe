@@ -36,8 +36,7 @@ from std/strutils import contains
 import
   ../src/moepkg/[
     editor, config, config_loader, types, lsp_service, editor_navigation,
-    editor_documentsymbol, editor_callhierarchy, window_manager, editor_window,
-    editor_buffers, diff_viewer,
+    editor_documentsymbol, editor_callhierarchy, editor_buffers, diff_viewer,
   ]
 import ../src/moepkg/command_handlers/[handler_result, result_processor]
 import ../src/moepkg/buffer/core
@@ -869,20 +868,11 @@ suite "Viewer round-trip - FileTree":
 
     discard e.processResult(HandlerResult(kind: hrEnterFileTree), e.activeBuffer())
     check e.windowManager.windows.len == windowsBefore + 1
-    # The sidebar opens without stealing focus.
-    var treeIdx = -1
-    for i, win in e.windowManager.windows:
-      if win.mode == EditorMode.FileTree:
-        treeIdx = i
-    check treeIdx >= 0
-    let treeWin = e.windowManager.windows[treeIdx]
+    # The sidebar takes the focus, which hrFileTreeQuit acts on.
+    let treeWin = e.activeWindow
+    check treeWin.mode == EditorMode.FileTree
     check treeWin.modeState.kind == mskFileTree
     check treeWin.fixedWidth.isSome
-
-    # hrFileTreeQuit acts on the active window, and is only produced while the
-    # sidebar has focus.
-    e.windowManager.activateWindow(treeIdx)
-    e.syncActiveWindow()
 
     discard e.processResult(HandlerResult(kind: hrFileTreeQuit), e.activeBuffer())
     check e.windowManager.windows.len == windowsBefore

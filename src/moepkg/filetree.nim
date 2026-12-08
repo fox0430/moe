@@ -145,7 +145,7 @@ proc newFileTreeState*(
     rootNodes: @[],
     flatList: @[],
     selectedIndex: 0,
-    showHidden: false,
+    showHidden: true, # As the Filer does
     expandedDirs: initHashSet[string](),
     needsBufferRefresh: true,
     width: width,

@@ -162,10 +162,10 @@ In the sidebar, bookmark markers take priority over git/session change indicator
 
 moe has a file tree sidebar that displays the directory structure alongside the editor window.
 
-- `:filetree` - Open the fileTree sidebar. If already open, it closes and reopens.
-- Can also be opened automatically on startup via `[StartUp.FileTree]` in the configuration file.
+- `:filetree` - Open the fileTree sidebar and move the focus to it. If already open, it closes. Files opened from the sidebar open in the window last focused before it.
+- Can also be opened automatically on startup via `[StartUp.FileTree]` in the configuration file. The focus then stays in the edit window.
 
-The fileTree supports navigation (`j`/`k`/`gg`/`G`), expanding/collapsing directories (`Enter`/`o`/`x`), changing root (`C`/`u`), incremental search (`/`/`n`/`N`), and toggling hidden files (`.`).
+The fileTree supports navigation (`j`/`k`/`gg`/`G`), expanding/collapsing directories (`Enter`/`o`/`x`), changing root (`C`/`u`), incremental search (`/`/`n`/`N`), and toggling hidden files (`.`). Hidden files are shown when the sidebar opens, as in the Filer.
 
 See [How to use - FileTree Mode](howtouse.md#filetree-mode) for key bindings.
 

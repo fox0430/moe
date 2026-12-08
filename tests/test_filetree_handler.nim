@@ -192,11 +192,11 @@ suite "FileTree handler":
 
     let state = newFileTreeState(tmpDir)
 
-    check state.showHidden == false
+    check state.showHidden == true
 
     let result = state.handleFileTreeModeKey(20, makeKeyCombo("."))
     check result.kind == ftrHandled
-    check state.showHidden == true
+    check state.showHidden == false
 
   test "Enter on directory expands":
     let tmpDir = createTestTree()
