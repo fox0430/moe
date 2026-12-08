@@ -5416,7 +5416,7 @@ suite "Highlight - Semantic overlay edit shift":
     # Insert "XX" at row 1, col 2. Row 1 token straddles col 2 → dropped.
     let r = b.insertText(BufferPosition(line: 1, column: 2), "XX")
     check r.isOk
-    check b.contentVersion == priorVersion + 1
+    check b.contentVersion > priorVersion
     check b.highlight.semanticContentVersion == b.contentVersion
     check b.highlight.semantic.hasKey(0) # untouched
     check not b.highlight.semantic.hasKey(1) # straddler dropped

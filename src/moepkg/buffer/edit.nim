@@ -346,6 +346,8 @@ proc swapSpans(
       # IndexDefect is internal inconsistency. A span takes several backend
       # calls, so a failure part way leaves part of it applied; put the old
       # text back, since nothing is recorded yet.
+      # The writes moved contentVersion even when the text ends up as it was,
+      # so the semantic overlay is dropped until the server sends it again.
       let e = getCurrentException()
       var rolledBack = true
       try:
