@@ -75,16 +75,21 @@ jobs:
     # No nimble cache: actions/cache is unreliable on macOS for now
     # (https://github.com/orgs/community/discussions/180160).
 
-    - uses: jiro4989/setup-nim-action@v2
-      with:
-        nim-version: 'stable'
-        repo-token: ${{ secrets.GITHUB_TOKEN }}
+    # setup-nim-action has no macOS binaries and builds Nim from source,
+    # which takes 7-8 minutes. Homebrew's bottle tracks the latest stable.
+    - name: Install Nim
+      env:
+        HOMEBREW_NO_AUTO_UPDATE: 1
+      run: |
+        brew install nim
+        nim -v
+        nimble -v
 
     - name: Install dependencies
       id: deps
       run: |
-        nimble install -d -y
-        nimble setup
+        nimble install -d -y --useSystemNim
+        nimble setup --useSystemNim
 
     - name: Build
       run: nimble build -y --useSystemNim
