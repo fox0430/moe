@@ -27,6 +27,7 @@ import std/strutils
 
 import ../src/moepkg/[types, editor, config, message_log, editor_notify, setting_issue]
 import ../src/moepkg/[highlight, editor_window, hover_popup]
+import ../src/moepkg/command_handlers/[handler_result, result_processor]
 import ../src/moepkg/editor_frame {.all.}
 import ../src/moepkg/buffer {.all.}
 
@@ -1235,3 +1236,32 @@ suite "updateForFrame - paren and word under the cursor":
     discard e.updateForFrame(frameBuffer)
     check e.state.matchingParenPos.isNone
     check e.state.currentWord == "xy"
+
+  test "a list's selection the layout puts the cursor on is seen in that frame":
+    # Found before the layout, the word would be the old row's, and the next
+    # frame, with nothing left to draw, would leave it on screen.
+    let e = newEditor(newEditorConfig())
+    # Text keeps the unnamed buffer from :e: "No Name" on the first row.
+    check e.activeBuffer.insertText(BufferPosition(line: 0, column: 0), "x").isOk
+    let path = getTempDir() / "moe_test_frame_cursor_marks_list.txt"
+    writeFile(path, "")
+    defer:
+      removeFile(path)
+    check e.editFile(path).isOk
+    discard e.processResult(HandlerResult(kind: hrEnterBufferManager), e.activeBuffer())
+    let win = e.activeWindow
+    require win.modeState.kind == mskBufferManager
+    let frameBuffer = newBuffer(80, 24)
+    discard e.updateForFrame(frameBuffer)
+    let listing = win.buffer
+    require listing.len == 2
+    let
+      row = 1 - e.cursor.line
+      word = listing.getLine(row).getWordAtPosition(0)
+    require word != listing.getLine(e.cursor.line).getWordAtPosition(0)
+
+    win.modeState.bufferManager.selectedIndex = row
+    discard e.updateForFrame(frameBuffer)
+
+    check e.cursor.line == row
+    check e.state.currentWord == word

@@ -394,6 +394,41 @@ proc tick*(e: Editor) =
   e.tickNotifications()
   e.tickPicker()
 
+proc activeIsDebugViewer(e: Editor): bool =
+  ## The active window shows the debug viewer, which gets no highlight.
+  e.activeWindow.modeState.kind == mskDebug
+
+proc updateCursorMarks(e: Editor) =
+  ## Find the paren matching the one under the cursor and the word under it,
+  ## unless their inputs are those of the last answer.
+  let
+    buffer = e.activeBuffer()
+    isDebugBuffer = e.activeIsDebugViewer()
+    # Nothing on a line hidden in a closed fold shows.
+    cursorShown = buffer.foldState.getCollapsedFoldAt(e.cursor.line).isNone
+    wantParen = e.config.highlight.pairOfParen and not isDebugBuffer and cursorShown
+    wantWord = e.config.highlight.currentWord and not isDebugBuffer and cursorShown
+    marksKey = CursorMarksKey(
+      bufferId: buffer.id,
+      contentVersion: buffer.contentVersion,
+      cursor: e.cursor,
+      wantParen: wantParen,
+      wantWord: wantWord,
+    )
+  if e.state.cursorMarksKey == some(marksKey):
+    return
+  e.state.cursorMarksKey = some(marksKey)
+  e.state.matchingParenPos = none(BufferPosition)
+  e.state.currentWord = ""
+  if (wantParen or wantWord) and e.cursor.line >= 0 and e.cursor.line < buffer.len:
+    # Read once for both: a second copy of a line of megabytes costs as
+    # much memory as the line.
+    let cursorLine = buffer.getLine(e.cursor.line)
+    if wantParen:
+      e.state.matchingParenPos = buffer.findMatchingParenPosition(e.cursor, cursorLine)
+    if wantWord:
+      e.state.currentWord = cursorLine.getWordAtPosition(e.cursor.column)
+
 proc updateForFrame*(e: Editor, area: Rect): bool =
   ## Advance per-frame editor state for a frame drawn at `area`: smooth-scroll
   ## animation, matching-paren / current-word, syntax + semantic highlight,
@@ -418,35 +453,7 @@ proc updateForFrame*(e: Editor, area: Rect): bool =
     e.state.redraw.request(rrScroll)
 
   # Update highlight state (skip for the debug viewer)
-  let isDebugBuffer = e.activeWindow.modeState.kind == mskDebug
-
-  # Nothing on a line hidden in a closed fold shows.
-  let cursorShown = e.activeBuffer().foldState.getCollapsedFoldAt(e.cursor.line).isNone
-
-  let
-    wantParen = e.config.highlight.pairOfParen and not isDebugBuffer and cursorShown
-    wantWord = e.config.highlight.currentWord and not isDebugBuffer and cursorShown
-  let marksKey = CursorMarksKey(
-    bufferId: e.activeBuffer().id,
-    contentVersion: e.activeBuffer().contentVersion,
-    cursor: e.cursor,
-    wantParen: wantParen,
-    wantWord: wantWord,
-  )
-  if e.state.cursorMarksKey != some(marksKey):
-    e.state.cursorMarksKey = some(marksKey)
-    e.state.matchingParenPos = none(BufferPosition)
-    e.state.currentWord = ""
-    if (wantParen or wantWord) and e.cursor.line >= 0 and
-        e.cursor.line < e.activeBuffer().len:
-      # Read once for both: a second copy of a line of megabytes costs as
-      # much memory as the line.
-      let cursorLine = e.activeBuffer().getLine(e.cursor.line)
-      if wantParen:
-        e.state.matchingParenPos =
-          e.activeBuffer().findMatchingParenPosition(e.cursor, cursorLine)
-      if wantWord:
-        e.state.currentWord = cursorLine.getWordAtPosition(e.cursor.column)
+  let isDebugBuffer = e.activeIsDebugViewer()
 
   # Update syntax highlight before rendering (so semantic tokens can be applied
   # on top). The debug buffer is skipped below; the sweep after it still runs.
@@ -549,7 +556,10 @@ proc updateForFrame*(e: Editor, area: Rect): bool =
 
   result = e.updateViewportSize(area)
   e.advanceLayoutForFrame(area, result)
-  e.state.updateSearchCount(activeBuffer)
+  # After the layout, which may move the cursor onto a list's selection or
+  # show the window another view.
+  e.updateCursorMarks()
+  e.state.updateSearchCount(e.activeBuffer())
   for window in e.windowManager.windows:
     window.viewport.noteHeight()
 
