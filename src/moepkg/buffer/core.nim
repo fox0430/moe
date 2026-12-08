@@ -1644,7 +1644,12 @@ proc isWordChar*(r: Rune): bool =
   ## Cyrillic, Greek, etc.) are treated as word characters. Digits are kept
   ## ASCII-only to match common source-code conventions.
   let c = r.int32
-  return r.isAlpha or (c >= '0'.ord and c <= '9'.ord) or c == '_'.ord
+  if c < 0x80:
+    # ASCII first: `isAlpha` binary-searches the Unicode tables even for ASCII.
+    return
+      c in 'a'.ord .. 'z'.ord or c in 'A'.ord .. 'Z'.ord or c in '0'.ord .. '9'.ord or
+      c == '_'.ord
+  return r.isAlpha
 
 proc isSpaceOrBreak*(r: Rune): bool =
   ## A space, a tab or a line break, which ends a word.
