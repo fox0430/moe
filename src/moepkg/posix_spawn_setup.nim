@@ -23,7 +23,18 @@ import std/[dynlib, posix]
 
 import linux_close_range
 
-var environ* {.importc, header: "<unistd.h>".}: cstringArray
+when defined(macosx):
+  # Apple's headers do not declare environ; this is how they hand it out.
+  proc nsGetEnviron(): ptr cstringArray {.
+    importc: "_NSGetEnviron", header: "<crt_externs.h>"
+  .}
+
+else:
+  var environ* {.importc, header: "<unistd.h>".}: cstringArray
+
+proc currentEnviron(): cstringArray =
+  ## The environment the child inherits.
+  when defined(macosx): nsGetEnviron()[] else: environ
 
 type
   AddActions* =
@@ -37,6 +48,10 @@ type
   .}
 
 var O_DIRECTORY {.importc, header: "<fcntl.h>".}: cint
+
+when defined(macosx):
+  var POSIX_SPAWN_CLOEXEC_DEFAULT {.importc, header: "<spawn.h>".}: cint
+    ## Close every descriptor the file actions leave alone.
 
 proc canCloseFrom(): bool =
   ## What glibc's closefrom action needs in the child: close_range, or else
@@ -69,22 +84,26 @@ proc chdirInChild*(actions: var Tposix_spawn_file_actions, dir: string): cint =
   addChdir(addr actions, dir.cstring)
 
 proc canCloseInherited*(): bool =
-  closefromWorks
+  # macOS closes them by an attribute, set in `initChildAttrs`.
+  defined(macosx) or closefromWorks
 
 proc closeInherited*(actions: var Tposix_spawn_file_actions): cint =
   ## Have the child close every descriptor from 3 up. Not everything moe opens
   ## is close-on-exec (`osproc` pipes for git and the clipboard are not), and a
   ## child holding a pipe's write end keeps its reader from ever seeing EOF.
-  ## 0, doing nothing, where libc cannot.
+  ## 0, doing nothing, where libc cannot, and on macOS, where every child
+  ## closes them.
   if addClosefrom.isNil:
     return 0
   addClosefrom(addr actions, 3)
 
-proc initChildAttrs(attrs: var Tposix_spawnattr, ownGroup: bool): cint =
+proc initChildAttrs(attrs: var Tposix_spawnattr, ownGroup, closeRest: bool): cint =
   ## Initialise `attrs`: nothing blocked, SIGPIPE back to its default (chronos
   ## ignores it in moe, and an ignored signal survives exec), and a process
-  ## group of its own when `ownGroup`. 0, and the caller destroys `attrs`; or
-  ## the error, and there is nothing to destroy.
+  ## group of its own when `ownGroup`. On macOS with `closeRest` the child
+  ## also closes every descriptor but those its file actions give it. 0, and
+  ## the caller destroys `attrs`; or the error, and there is nothing to
+  ## destroy.
   result = posix_spawnattr_init(attrs)
   if result != 0:
     return
@@ -93,6 +112,9 @@ proc initChildAttrs(attrs: var Tposix_spawnattr, ownGroup: bool): cint =
       sigaddset(defaults, SIGPIPE) != 0:
     result = errno
   var flags = POSIX_SPAWN_SETSIGMASK or POSIX_SPAWN_SETSIGDEF
+  when defined(macosx):
+    if closeRest:
+      flags = flags or POSIX_SPAWN_CLOEXEC_DEFAULT
   if result == 0:
     result = posix_spawnattr_setsigmask(attrs, mask)
   if result == 0:
@@ -114,9 +136,10 @@ proc spawnChild*(
 ): cint =
   ## Start `file`, looked up on PATH unless it has a slash, with the
   ## attributes of `initChildAttrs` and the file actions `addActions` adds.
-  ## 0, or the error.
+  ## On macOS a child given actions keeps only the descriptors they give it,
+  ## so they must give it 0 to 2. 0, or the error.
   var attrs: Tposix_spawnattr
-  result = initChildAttrs(attrs, ownGroup)
+  result = initChildAttrs(attrs, ownGroup, closeRest = not addActions.isNil)
   if result != 0:
     return
   defer:
@@ -135,4 +158,4 @@ proc spawnChild*(
   let args = allocCStringArray(argv)
   defer:
     deallocCStringArray(args)
-  result = posix_spawnp(pid, file.cstring, actions, attrs, args, environ)
+  result = posix_spawnp(pid, file.cstring, actions, attrs, args, currentEnviron())

@@ -25,7 +25,7 @@ import pkg/chronos/asyncproc
 import
   ../src/moepkg/[background_process {.all.}, child_process {.all.}, job_stop {.all.}]
 
-when not defined(linux):
+when not (defined(linux) or defined(macosx)):
   import std/posix
   import ../src/moepkg/posix_wait
 
@@ -901,12 +901,11 @@ suite "BackgroundProcess - waitForAsync with a stop":
     # Blocking, so the loop does not turn.
     var gone = false
     for _ in 0 ..< 200:
-      when defined(linux):
+      when defined(linux) or defined(macosx):
         gone = not r.get.process.running()
       else:
         # Elsewhere `running` learns the exit only on a turn of the loop: ask
-        # the kernel, leaving the child unreaped for the wait. Darwin also
-        # reports a stopped child here.
+        # the kernel, leaving the child unreaped for the wait.
         var info: SigInfo
         gone =
           waitidRetrying(r.get.process.pid, info, WEXITED or WNOHANG or WNOWAIT) == 0 and
@@ -1517,8 +1516,11 @@ suite "BackgroundProcess - filterOutput":
     check bp.process.released
     check not bp.process.running()
 
-when defined(linux):
+when defined(linux) or defined(macosx):
+  # Where moe starts the child itself.
   import std/posix
+  when defined(macosx):
+    from std/osproc import execProcess, ProcessOption
 
   proc start(cmd: string, args: seq[string], dir = ""): BackgroundProcess =
     let r = startBackgroundProcess(
@@ -1535,7 +1537,15 @@ when defined(linux):
     doAssert false, "no pid in " & path
 
   proc isZombie(pid: int): bool =
-    readFile("/proc/" & $pid & "/stat").split(' ')[2] == "Z"
+    when defined(linux):
+      readFile("/proc/" & $pid & "/stat").split(' ')[2] == "Z"
+    else:
+      execProcess("ps", args = ["-o", "stat=", "-p", $pid], options = {poUsePath}).strip
+        .startsWith("Z")
+
+  proc exists(pid: int): bool =
+    ## Whether `pid` names a process, a zombie or somebody else's included.
+    posix.kill(Pid(pid), 0) == 0 or errno == EPERM
 
   proc gone(pid: Pid): bool =
     ## Whether `pid` has died; one that is not moe's child is reaped by init.
@@ -1551,18 +1561,26 @@ when defined(linux):
   proc zombieChildren(): int =
     ## Children of this process that exited and were never reaped.
     let me = $getCurrentProcessId()
-    for kind, path in walkDir("/proc"):
-      if kind != pcDir or not path.extractFilename.allCharsInSet(Digits):
-        continue
-      try:
-        let
-          stat = readFile(path / "stat")
-          # After the parenthesised name: state, then the parent's pid.
-          fields = stat[stat.rfind(')') + 2 .. ^1].split(' ')
-        if fields[0] == "Z" and fields[1] == me:
+    when defined(linux):
+      for kind, path in walkDir("/proc"):
+        if kind != pcDir or not path.extractFilename.allCharsInSet(Digits):
+          continue
+        try:
+          let
+            stat = readFile(path / "stat")
+            # After the parenthesised name: state, then the parent's pid.
+            fields = stat[stat.rfind(')') + 2 .. ^1].split(' ')
+          if fields[0] == "Z" and fields[1] == me:
+            result.inc
+        except IOError, OSError:
+          discard
+    else:
+      let table =
+        execProcess("ps", args = ["-ax", "-o", "stat=,ppid="], options = {poUsePath})
+      for line in table.splitLines:
+        let fields = line.splitWhitespace
+        if fields.len == 2 and fields[0].startsWith("Z") and fields[1] == me:
           result.inc
-      except IOError, OSError:
-        discard
 
   suite "BackgroundProcess - how a child is started":
     # Run twice: as is, and from test_backgroundprocess_fork with fork and exec
@@ -1588,7 +1606,8 @@ when defined(linux):
       check missing.isErr
       let output = waitFor pwd.get.waitForAsync(5.seconds)
       check getCurrentDir() == before
-      check output.isOk and output.get == @[b]
+      # `pwd` prints the real path; macOS's temp dir is under the /var symlink.
+      check output.isOk and output.get == @[expandFilename(b)]
 
     test "A command that is not found fails the start and leaves nothing":
       let before = zombieChildren()
@@ -1615,9 +1634,11 @@ when defined(linux):
       check output.isOk and output.get == @["relative"]
 
     test "Standard input is /dev/null, not the terminal":
-      let output =
-        waitFor start("readlink", @["/proc/self/fd/0"]).waitForAsync(5.seconds)
-      check output.isOk and output.get == @["/dev/null"]
+      let output = waitFor start(
+        "sh", @["-c", "[ /dev/stdin -ef /dev/null ] && echo null"]
+      )
+        .waitForAsync(5.seconds)
+      check output.isOk and output.get == @["null"]
 
     test "A descriptor of moe's without close-on-exec stays in moe":
       # `osproc` pipes (git, the clipboard) are not close-on-exec.
@@ -1630,8 +1651,7 @@ when defined(linux):
         discard posix.close(high)
       check high >= 200
 
-      let output =
-        waitFor start("sh", @["-c", "ls /proc/self/fd"]).waitForAsync(5.seconds)
+      let output = waitFor start("sh", @["-c", "ls /dev/fd/"]).waitForAsync(5.seconds)
       check output.isOk
       check $high notin output.get
 
@@ -1682,7 +1702,7 @@ when defined(linux):
       let child = waitFor go()
       check child.fate == cfReaped
       check child.exitCode == some(128 + int(SIGKILL))
-      check not dirExists("/proc/" & $child.pid)
+      check not exists(child.pid)
 
     test "A wait alongside a release sees the end the release brought":
       proc go(): Future[int] {.async.} =
@@ -1728,30 +1748,32 @@ when defined(linux):
       check r.isErr and "Timed out" in r.error
       check gone(leftover)
 
-    test "A timeout is bounded even when the exit is never announced":
-      # As for a command in uninterruptible sleep, which outlives its SIGKILL:
-      # the pidfd watches another process, so the wait for the exit never
-      # returns within the grace. The command closes its output first, so the
-      # run is waiting for the exit alone when the timeout comes.
-      privateAccess(ChildProcess)
-      proc go(): Future[(ProcessOutputResult, Duration, ChildFate)] {.async.} =
-        let
-          bp = start("sh", @["-c", "exec >&- 2>&-; exec sleep 30"])
-          decoy = startChild("sleep", "", @["8"]).get
-        discard posix.close(bp.process.pidfd)
-        bp.process.pidfd = decoy.pidfd
-        decoy.pidfd = -1
-        let started = Moment.now()
-        let r = await bp.waitForAsync(200.milliseconds)
-        let took = Moment.now() - started
-        await decoy.release()
-        return (r, took, bp.process.fate)
+    when defined(linux):
+      # The pidfd stands in for an exit never announced.
+      test "A timeout is bounded even when the exit is never announced":
+        # As for a command in uninterruptible sleep, which outlives its SIGKILL:
+        # the pidfd watches another process, so the wait for the exit never
+        # returns within the grace. The command closes its output first, so the
+        # run is waiting for the exit alone when the timeout comes.
+        privateAccess(ChildProcess)
+        proc go(): Future[(ProcessOutputResult, Duration, ChildFate)] {.async.} =
+          let
+            bp = start("sh", @["-c", "exec >&- 2>&-; exec sleep 30"])
+            decoy = startChild("sleep", "", @["8"]).get
+          discard posix.close(bp.process.pidfd)
+          bp.process.pidfd = decoy.pidfd
+          decoy.pidfd = -1
+          let started = Moment.now()
+          let r = await bp.waitForAsync(200.milliseconds)
+          let took = Moment.now() - started
+          await decoy.release()
+          return (r, took, bp.process.fate)
 
-      let (r, took, fate) = waitFor go()
-      check r.isErr and "Timed out" in r.error
-      # The timeout and the kill's grace, not the decoy's life.
-      check took < 5.seconds
-      check fate == cfReaped
+        let (r, took, fate) = waitFor go()
+        check r.isErr and "Timed out" in r.error
+        # The timeout and the kill's grace, not the decoy's life.
+        check took < 5.seconds
+        check fate == cfReaped
 
     test "A child that has exited stays unreaped until it is released":
       proc go(): Future[(int, ChildFate, bool, ChildFate)] {.async.} =
@@ -1765,11 +1787,40 @@ when defined(linux):
 
       check waitFor(go()) == (7, cfExited, true, cfReaped)
 
-    test "A child is waited for by polling without its pidfd":
-      # As on a kernel without pidfds, or once the dispatcher refused one.
+    test "A child that exits with -1 is reported as a shell would, 255":
+      # Python passes it to exit() as is; macOS keeps its high bits.
+      let python = findExe("python3")
+      if python.len == 0:
+        skip()
+      else:
+        proc go(python: string): Future[int] {.async.} =
+          let child = startChild(python, "", @["-c", "import sys; sys.exit(-1)"]).get
+          let code = await child.waitForExit().wait(5.seconds)
+          await child.release()
+          return code
+
+        check waitFor(go(python)) == 255
+
+    test "A child's exit is seen as it happens, not at the next poll":
+      # Polling would see an exit at 320 ms only at 560 ms, and never sooner:
+      # its sleeps add up to that. The rest is room for a slow start.
+      proc go(): Future[(int, Duration)] {.async.} =
+        let child = startChild("sh", "", @["-c", "sleep 0.32; exit 4"]).get
+        let start = Moment.now()
+        let code = await child.waitForExit().wait(5.seconds)
+        let took = Moment.now() - start
+        await child.release()
+        return (code, took)
+
+      let (code, took) = waitFor go()
+      check code == 4
+      check took < 540.milliseconds
+
+    test "A child is waited for by polling without its exit watch":
+      # As on a kernel without pidfds, or once the dispatcher refused a watch.
       proc go(): Future[int] {.async.} =
         let child = startChild("sh", "", @["-c", "sleep 0.1; exit 5"]).get
-        child.closePidfd()
+        child.closeExitWatch()
         let code = await child.waitForExit().wait(5.seconds)
         await child.release()
         return code
@@ -1784,7 +1835,7 @@ when defined(linux):
 
       let child = waitFor go()
       check child.fate == cfReaped
-      check not dirExists("/proc/" & $child.pid)
+      check not exists(child.pid)
 
     test "A child reaped behind the handle's back is not known, not exited":
       # Its pid may be somebody else's now: nothing may signal it, and how it
@@ -1813,7 +1864,7 @@ when defined(linux):
         sleep(10)
       check isZombie(child.pid)
       let next = startChild("true", "", @[]).get
-      check not dirExists("/proc/" & $child.pid)
+      check not exists(child.pid)
       waitFor next.release()
       waitFor child.release()
 
