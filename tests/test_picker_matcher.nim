@@ -220,3 +220,27 @@ suite "picker/matcher: without fuzzy":
   test "The matched candidates keep the source order":
     check literalOrder("foo", ["xfoo", "foo", "fxoo", "foobar"]) ==
       @["xfoo", "foo", "foobar"]
+
+suite "picker/matcher: beginsWith":
+  proc begins(p, q: string, fuzzy = true, qFuzzy = fuzzy): bool =
+    initFuzzyPattern(p, fuzzy).beginsWith(initFuzzyPattern(q, qFuzzy))
+
+  test "A query cut short, word by word":
+    check begins("abc", "ab")
+    check begins("ab cd", "ab c")
+    check begins("ab cd", "ab")
+    check begins("ab", "")
+    check begins("ab", "ab")
+
+  test "Blanks only part words":
+    check begins("f1", " f1 ")
+    check begins("f  1", "f 1")
+
+  test "Not cut short":
+    check not begins("ab", "abc")
+    check not begins("ab", "ac")
+    check not begins("abc d", "ab d")
+    check not begins("ab", "aB")
+
+  test "The other kind of matching":
+    check not begins("ab", "a", fuzzy = true, qFuzzy = false)

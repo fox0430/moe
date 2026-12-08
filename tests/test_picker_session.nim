@@ -496,25 +496,171 @@ suite "picker: the matching thread":
     check s.rows == vimOrder(keys, "f3")
     check s.takeMatchFailures().len == 0
 
-  test "A failure is kept though a newer list came before it was taken":
-    proc waitMadeFor(s: PickerSession): bool =
-      ## Whether the list of the last request was made, not taken.
-      var waited = 0
-      while madeGen(s.matchState) != s.asked.gen and waited < 10_000:
-        sleep(1)
-        inc waited
-      madeGen(s.matchState) == s.asked.gen
+  proc waitMadeOf(s: PickerSession): bool =
+    ## Whether the list of the last request was made, not taken.
+    var waited = 0
+    while madeGen(s.matchState) != s.asked.gen and waited < 10_000:
+      sleep(1)
+      inc waited
+    madeGen(s.matchState) == s.asked.gen
 
+  test "Erasing, a longer query's list made late is not shown for the shorter one":
+    let keys = manyKeys()
+    let s = sessionOf(keys)
+    s.advancePicker("f1", fuzzy = true)
+    s.moveSelection(3)
+    let selected = s.selectedKey
+    s.askPicker("f12", fuzzy = true)
+    check s.waitMadeOf()
+    holdMatching(true)
+    try:
+      s.advancePicker("f1", fuzzy = true, budget = some(initDuration(nanoseconds = 1)))
+      check s.rows == vimOrder(keys, "f1")
+      check s.selectedKey == selected
+    finally:
+      holdMatching(false)
+    s.advancePicker("f1", fuzzy = true)
+    check s.rows == vimOrder(keys, "f1")
+    check s.selectedKey == selected
+
+  test "A shorter query's list made late stands in for a longer one":
+    let keys = manyKeys()
+    let s = sessionOf(keys)
+    s.advancePicker("f", fuzzy = true)
+    s.askPicker("f1", fuzzy = true)
+    check s.waitMadeOf()
+    holdMatching(true)
+    try:
+      s.advancePicker("f12", fuzzy = true, budget = some(initDuration(nanoseconds = 1)))
+      check s.rows == vimOrder(keys, "f1")
+    finally:
+      holdMatching(false)
+    s.advancePicker("f12", fuzzy = true)
+    check s.rows == vimOrder(keys, "f12")
+
+  test "A list made late for the other kind of matching is not shown":
+    let keys = manyKeys()
+    let s = sessionOf(keys)
+    s.advancePicker("f", fuzzy = true)
+    s.askPicker("f1", fuzzy = false)
+    check s.waitMadeOf()
+    holdMatching(true)
+    try:
+      s.advancePicker("f12", fuzzy = true, budget = some(initDuration(nanoseconds = 1)))
+      check s.rows == vimOrder(keys, "f")
+    finally:
+      holdMatching(false)
+    s.advancePicker("f12", fuzzy = true)
+    check s.rows == vimOrder(keys, "f12")
+
+  test "Erasing again, a list made late nearer than the shown one is shown":
+    let keys = manyKeys()
+    let s = sessionOf(keys)
+    s.advancePicker("f123", fuzzy = true)
+    s.askPicker("f12", fuzzy = true)
+    check s.waitMadeOf()
+    holdMatching(true)
+    try:
+      s.advancePicker("f1", fuzzy = true, budget = some(initDuration(nanoseconds = 1)))
+      check s.rows == vimOrder(keys, "f12")
+    finally:
+      holdMatching(false)
+    s.advancePicker("f1", fuzzy = true)
+    check s.rows == vimOrder(keys, "f1")
+
+  test "Erasing and typing again, a shorter query's list made late does not replace the asked one's":
+    let keys = manyKeys()
+    let s = sessionOf(keys)
+    s.advancePicker("f1", fuzzy = true)
+    s.moveSelection(3)
+    let selected = s.selectedKey
+    s.askPicker("f", fuzzy = true)
+    check s.waitMadeOf()
+    holdMatching(true)
+    try:
+      s.advancePicker("f1", fuzzy = true, budget = some(initDuration(nanoseconds = 1)))
+      check s.rows == vimOrder(keys, "f1")
+      check s.selectedKey == selected
+    finally:
+      holdMatching(false)
+    s.advancePicker("f1", fuzzy = true)
+    check s.rows == vimOrder(keys, "f1")
+    check s.selectedKey == selected
+
+  test "With no list shown yet, a shorter query's list made late is shown":
+    let keys = manyKeys()
+    let s = sessionOf(keys)
+    s.askPicker("f", fuzzy = true)
+    check s.waitMadeOf()
+    holdMatching(true)
+    try:
+      s.advancePicker("f1", fuzzy = true, budget = some(initDuration(nanoseconds = 1)))
+      check s.rows == vimOrder(keys, "f")
+    finally:
+      holdMatching(false)
+    s.advancePicker("f1", fuzzy = true)
+    check s.rows == vimOrder(keys, "f1")
+
+  test "With no list shown yet, a longer query's list made late is not shown":
+    let keys = manyKeys()
+    let s = sessionOf(keys)
+    s.askPicker("f12", fuzzy = true)
+    check s.waitMadeOf()
+    holdMatching(true)
+    try:
+      s.advancePicker("f1", fuzzy = true, budget = some(initDuration(nanoseconds = 1)))
+      check s.rows.len == 0
+    finally:
+      holdMatching(false)
+    s.advancePicker("f1", fuzzy = true)
+    check s.rows == vimOrder(keys, "f1")
+
+  test "A list made late for a query differing in blanks stands in":
+    let keys = manyKeys()
+    let s = sessionOf(keys)
+    s.advancePicker("f", fuzzy = true)
+    s.askPicker(" f1 ", fuzzy = true)
+    check s.waitMadeOf()
+    holdMatching(true)
+    try:
+      s.advancePicker("f1", fuzzy = true, budget = some(initDuration(nanoseconds = 1)))
+      check s.rows == vimOrder(keys, "f1")
+    finally:
+      holdMatching(false)
+    s.advancePicker("f1", fuzzy = true)
+    check s.rows == vimOrder(keys, "f1")
+
+  test "A failed list made late does not stand in":
+    let keys = manyKeys()
+    let s = sessionOf(keys)
+    s.advancePicker("f", fuzzy = true)
+    failMerges(true)
+    try:
+      s.askPicker("f1", fuzzy = true)
+      check s.waitMadeOf()
+    finally:
+      failMerges(false)
+    holdMatching(true)
+    try:
+      s.advancePicker("f12", fuzzy = true, budget = some(initDuration(nanoseconds = 1)))
+      check s.rows == vimOrder(keys, "f")
+    finally:
+      holdMatching(false)
+    s.advancePicker("f12", fuzzy = true)
+    check s.rows == vimOrder(keys, "f12")
+    check s.takeMatchFailures().len == 1
+
+  test "A failure is kept though a newer list came before it was taken":
     let keys = manyKeys()
     let s = sessionOf(keys)
     failMerges(true)
     try:
       s.askPicker("f1", fuzzy = true)
-      check s.waitMadeFor()
+      check s.waitMadeOf()
     finally:
       failMerges(false)
     s.askPicker("f2", fuzzy = true)
-    check s.waitMadeFor()
+    check s.waitMadeOf()
     s.advancePicker("f2", fuzzy = true)
     check s.rows == vimOrder(keys, "f2")
     check s.takeMatchFailures().len == 1

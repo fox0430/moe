@@ -143,10 +143,28 @@ proc askPicker*(s: PickerSession, query: string, fuzzy: bool) =
     s.matchState = PickerMatchState()
   askMatching(s.matchState, a.gen, query, fuzzy, s.keyOrder, s.items)
 
+proc standsIn(s: PickerSession, made: Made): bool =
+  ## Whether `made`, older than the query asked for, may be shown until that
+  ## one's list comes. A query the asked one begins matches no item it does
+  ## not, so its list stands in unless the shown one does and is as near.
+  ## Otherwise one the shown query begins is nearer, unless the shown list
+  ## stands in already. A failure's empty list stands in for nothing.
+  if made.failed:
+    return false
+  let asked = initFuzzyPattern(s.asked.query, s.asked.fuzzy)
+  let pattern = initFuzzyPattern(made.query, made.fuzzy)
+  if not s.matches.valid:
+    return asked.beginsWith(pattern)
+  let shownStandsIn = asked.beginsWith(s.matches.pattern)
+  if asked.beginsWith(pattern):
+    return not (shownStandsIn and s.matches.pattern.beginsWith(pattern))
+  not shownStandsIn and s.matches.pattern.beginsWith(pattern)
+
 proc takeMade(s: PickerSession) =
   ## Show the last list the matching thread made unless older than the one
-  ## shown, keeping its failures to be told. A failed request's list is
-  ## empty, so a wait for it ends.
+  ## shown, or older than the one asked for and not standing in for it,
+  ## keeping its failures to be told. A failed request's list is empty, so a
+  ## wait for it ends.
   s.matchFailures.add takeFailures()
   if s.matchState.isNil:
     return
@@ -155,6 +173,8 @@ proc takeMade(s: PickerSession) =
   if made.isNone:
     return
   if made.get.gen < s.matches.gen:
+    return
+  if made.get.gen < s.asked.gen and not s.standsIn(made.get):
     return
   template m(): untyped =
     made.get
