@@ -1368,3 +1368,15 @@ suite "unicode_utils - charAtByteOffset":
     let text = "a\xffb"
     check text.charAtByteOffset(1, pastEnd = false) == 1
     check text.charAtByteOffset(2, pastEnd = false) == 2
+
+suite "prevCharStart":
+  test "The character before a boundary, as runeSizeAt steps":
+    let text = "aあ\xe3\x81b\xf0\x9f\x98\x80"
+    # a | あ (3) | e3 81 (cut short: two lone bytes) | b | 😀 (4)
+    check text.prevCharStart(1) == 0
+    check text.prevCharStart(4) == 1
+    check text.prevCharStart(5) == 4
+    check text.prevCharStart(6) == 5
+    check text.prevCharStart(7) == 6
+    check text.prevCharStart(11) == 7
+    check "\x80\x80".prevCharStart(2) == 1

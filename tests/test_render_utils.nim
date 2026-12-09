@@ -17,7 +17,7 @@
 #                                                                              #
 #[############################################################################]#
 
-import std/[unittest, strutils]
+import std/[unittest, strutils, unicode]
 
 import pkg/results
 from pkg/celina import
@@ -25,7 +25,7 @@ from pkg/celina import
   clearDirty, isDirty, getDirtyRegionSize
 
 import ../src/moepkg/render_utils {.all.}
-import ../src/moepkg/[types, color, config, primitives, unicode_utils]
+import ../src/moepkg/[types, color, config, primitives, unicode_utils, wanted_column]
 import ../src/moepkg/buffer/[core, edit]
 
 suite "clearBuffer":
@@ -466,21 +466,63 @@ suite "displayWidthUpToWithTabs":
       check displayWidthUpToWithTabs(text, col, 4) == expected
       check expected == text.charDisplayWidth
 
-suite "cellsAt":
+suite "cellSpotOf":
   test "a character's cells":
-    check "ab\tc".cellsAt(1, 4) == (first: 1, last: 1)
-    check "ab\tc".cellsAt(2, 4) == (first: 2, last: 3)
-    check "a日b".cellsAt(1, 4) == (first: 1, last: 2)
+    check "ab\tc".cellSpotOf(1, false, 80, 4) == CellSpot(first: 1, last: 1)
+    check "ab\tc".cellSpotOf(2, false, 80, 4) == CellSpot(first: 2, last: 3, tab: true)
+    check "a日b".cellSpotOf(1, false, 80, 4) == CellSpot(first: 1, last: 2)
 
   test "a combining mark is drawn over the cell after its base":
-    check "e\u0301x".cellsAt(1, 4) == (first: 1, last: 1)
-    check "e\u0301x".cellsAt(2, 4) == (first: 1, last: 1)
+    check "e\u0301x".cellSpotOf(1, false, 80, 4) == CellSpot(first: 1, last: 1)
+    check "e\u0301x".cellSpotOf(2, false, 80, 4) == CellSpot(first: 1, last: 1)
+
+  test "a combining mark past a full wrapped row covers the one cell after it":
+    check "abcde\u0301".cellSpotOf(5, true, 5, 4) == CellSpot(first: 5, last: 5)
+
+  test "a negative column is the line start, as cursorWrapPosition has it":
+    check "\tab".cellSpotOf(-1, true, 80, 4) == CellSpot()
+    check "\tab".cellSpotOf(-1, false, 80, 4) == CellSpot()
 
   test "past the end, the one cell after the text":
-    check "ab".cellsAt(2, 4) == (first: 2, last: 2)
-    check "".cellsAt(0, 4) == (first: 0, last: 0)
+    check "ab".cellSpotOf(2, false, 80, 4) == CellSpot(first: 2, last: 2)
+    check "".cellSpotOf(0, false, 80, 4) == CellSpot()
+    check "abcdefg".cellSpotOf(7, true, 5, 4) == CellSpot(row: 1, first: 2, last: 2)
+
+  test "a wrapped row counts its cells from its own start":
+    check "abcdefghij".cellSpotOf(7, true, 5, 4) == CellSpot(row: 1, first: 2, last: 2)
+    check "aaaaあbc".cellSpotOf(4, true, 5, 4) == CellSpot(row: 1, first: 0, last: 1)
+
+  test "a tab in a wrapped row ends at its right edge":
+    check "\t".cellSpotOf(0, true, 3, 8) == CellSpot(first: 0, last: 2, tab: true)
+    check "\t".cellSpotOf(0, false, 3, 8) == CellSpot(first: 0, last: 7, tab: true)
+
+  test "agrees with cursorWrapPosition and the cell a cursor starts at":
+    let texts = [
+      "", "hello", "abcdefghij", "aaaaあbc", "\tabcdefg", "a\tb\tc",
+      "日本語のテキスト", "e\u0301x\t日", "\xFF\xFEab",
+    ]
+    for text in texts:
+      for width in [1, 3, 5, 8]:
+        for column in 0 .. text.charLen + 1:
+          let
+            wrapped = text.cellSpotOf(column, true, width, 4)
+            flat = text.cellSpotOf(column, false, width, 4)
+          check (wrapped.row, wrapped.first) ==
+            cursorWrapPosition(text, column, width, 4)
+          check wrapped.tab == flat.tab
+          check wrapped.last >= wrapped.first
+          check flat.last >= flat.first
+          if wrapped.tab:
+            check wrapped.last ==
+              min(wrapped.first + tabAdvance(wrapped.first, 4), width) - 1
+          for onTabEnd in [false, true]:
+            check (if onTabEnd and flat.tab: flat.last else: flat.first) ==
+              text.cursorCell(column, 4, onTabEnd)
 
 suite "findTrailingSpaceStart":
+  template findTrailingSpaceStart(text: string): int =
+    render_utils.findTrailingSpaceStart(text, text.charLen)
+
   test "empty string":
     check findTrailingSpaceStart("") == 0
 
@@ -515,6 +557,13 @@ suite "findTrailingSpaceStart":
   test "unicode text":
     check findTrailingSpaceStart("日本語") == 3
     check findTrailingSpaceStart("日本語  ") == 3
+
+  test "a broken byte before the spaces counts as a character":
+    check findTrailingSpaceStart("a\xE3  ") == 2
+    check findTrailingSpaceStart("\xE3\x80\x80\x80 ") == 2
+
+  test "a stray continuation byte after U+3000 is not a space":
+    check findTrailingSpaceStart("\xE3\x80\x80\x80") == 2
 
 proc makeBufferWithLines(count: int): TextBuffer =
   ## Helper to create a buffer with multiple lines
@@ -719,6 +768,59 @@ suite "getWrapCount":
     check cache.gens.len == 1
     check cache.currentGen > genAfterFirst
 
+suite "cachedCellSpot":
+  template poisonedThen(cache: WrapCountCache, ask: CellSpot): int =
+    ## `first` of the spot `ask` gives, 999 when it is the one kept.
+    cache.spot.first = 999
+    ask.first
+
+  test "matches cellSpotOf":
+    let
+      buf = newTextBuffer("ab\tcd日本")
+      cache = WrapCountCache()
+    for column in 0 .. 8:
+      for lineWrap in [false, true]:
+        check cache.cachedCellSpot(buf, 0, column, lineWrap, 4, 4) ==
+          buf.getLine(0).cellSpotOf(column, lineWrap, 4, 4)
+
+  test "asked again for the same position, does not walk the line again":
+    let
+      buf = newTextBuffer("hello")
+      cache = WrapCountCache()
+    discard cache.cachedCellSpot(buf, 0, 3, true, 80, 4)
+    check cache.poisonedThen(cache.cachedCellSpot(buf, 0, 3, true, 80, 4)) == 999
+
+  test "walks the line again when anything it depends on changes":
+    var buf = newTextBuffer("hello\nworld")
+    let
+      other = newTextBuffer("hello\nworld")
+      cache = WrapCountCache()
+    discard cache.cachedCellSpot(buf, 0, 3, true, 80, 4)
+    check cache.poisonedThen(cache.cachedCellSpot(buf, 1, 3, true, 80, 4)) != 999
+    check cache.poisonedThen(cache.cachedCellSpot(buf, 1, 4, true, 80, 4)) != 999
+    check cache.poisonedThen(cache.cachedCellSpot(buf, 1, 4, true, 3, 4)) != 999
+    check cache.poisonedThen(cache.cachedCellSpot(buf, 1, 4, true, 3, 8)) != 999
+    check cache.poisonedThen(cache.cachedCellSpot(buf, 1, 4, false, 3, 8)) != 999
+    check cache.poisonedThen(cache.cachedCellSpot(other, 1, 4, false, 3, 8)) != 999
+
+    discard cache.cachedCellSpot(buf, 1, 4, false, 3, 8)
+    check buf.insertText(BufferPosition(line: 1, column: 0), "XY").isOk
+    check cache.poisonedThen(cache.cachedCellSpot(buf, 1, 4, false, 3, 8)) == 4
+
+  test "without wrap, keeps the spot when only the width changes":
+    let
+      buf = newTextBuffer("hello")
+      cache = WrapCountCache()
+    discard cache.cachedCellSpot(buf, 0, 3, false, 80, 4)
+    check cache.poisonedThen(cache.cachedCellSpot(buf, 0, 3, false, 40, 4)) == 999
+
+  test "walks the line again after a NoUndo swap (changeSeq unchanged)":
+    var buf = newTextBuffer("hello")
+    let cache = WrapCountCache()
+    discard cache.cachedCellSpot(buf, 0, 3, false, 80, 4)
+    discard buf.replaceLinesNoUndo(0, 1, ["\thello"])
+    check cache.poisonedThen(cache.cachedCellSpot(buf, 0, 3, false, 80, 4)) == 6
+
 proc newTestState(showStatusLine: bool = true): EditorState =
   let cfg = newEditorConfig()
   cfg.standard.statusLine = showStatusLine
@@ -800,6 +902,55 @@ suite "wrap walkers - shared grid":
           let (row, col) = cursorWrapPosition(text, cursorChar, width, InputWrapTabStop)
           check row < rows
           check col <= max(1, width)
+
+  test "skipWrapRows lands where the drawn segments do":
+    let texts = [
+      "a".repeat(100),
+      "日本語のテキストです".repeat(8),
+      "a\tb\tc".repeat(10),
+      "\tab\t\t".repeat(7),
+      "éaaa".repeat(20),
+      "e\u0301aa".repeat(20), # a combining mark, some at a row boundary
+      "a\u200Db".repeat(20), # a zero-width joiner
+      "ab\xE0cd".repeat(9),
+      "\xF0\x9F\x98".repeat(7),
+    ]
+    for text in texts:
+      for width in [1, 4, 10, 80]:
+        let total = calculateWrapCount(text, width, InputWrapTabStop)
+        for fromRow in 0 ..< total:
+          # The row start and the characters before it, segment by segment.
+          var startByte, startColumn = 0
+          for _ in 0 ..< fromRow:
+            let (count, _, endByte) =
+              displayWidthSubstrFromByte(text, startByte, width, InputWrapTabStop)
+            startByte = endByte
+            startColumn += count
+          var
+            endByte = startByte
+            columns = 0
+          for rows in 1 .. total - fromRow + 1:
+            if endByte < text.len:
+              let (count, _, nextByte) =
+                displayWidthSubstrFromByte(text, endByte, width, InputWrapTabStop)
+              endByte = nextByte
+              columns += count
+            let skip = text.skipWrapRows(startByte, rows, width, InputWrapTabStop)
+            check skip.endByte == endByte
+            check skip.chars == columns
+            check skip.skipped == min(rows, total - fromRow)
+            check startColumn + skip.chars <= text.charLen
+
+  test "ASCII other than a tab takes one cell":
+    # `charCellsAt` takes this without asking `charWidth`; the walkers that
+    # still ask must get the same.
+    for b in 0 ..< 0x80:
+      if b != 0x09:
+        check charWidth(Rune(b)) == 1
+
+  test "skipWrapRows over nothing":
+    check "abc".skipWrapRows(0, 0, 4, 8) == (endByte: 0, chars: 0, skipped: 0)
+    check "abc".skipWrapRows(3, 2, 4, 8) == (endByte: 3, chars: 0, skipped: 0)
 
   test "a segment never ends past the text":
     # `runeLenAt` reports the length the lead byte advertised, so a truncated

@@ -229,6 +229,19 @@ proc isContinuationByte*(c: char): bool =
   ## A byte that can only appear inside a character, never start one.
   (c.uint8 and 0xC0'u8) == 0x80'u8
 
+proc prevCharStart*(text: string, bytePos: int): int =
+  ## The start of the character ending at boundary `bytePos`, consistent
+  ## with `runeSizeAt`: the nearest lead byte if its character reaches
+  ## `bytePos`, else the lone byte before it.
+  assert bytePos > 0 and bytePos <= text.len
+  var p = bytePos - 1
+  while p > 0 and bytePos - p < 4 and text[p].isContinuationByte:
+    dec p
+  if text.runeSizeAt(p) == bytePos - p:
+    p
+  else:
+    bytePos - 1
+
 proc mayAbsorbAtSeam*(text: string, endByte: int): bool =
   ## Whether `text[0 ..< endByte]` ends in a lead byte still short of the bytes
   ## it advertised, with only continuation bytes since -- the one state that

@@ -84,12 +84,17 @@ type
       ## The buffer's own color for the cursor's line
     undecorated*: bool ## The file-edit decorations stay off this line
 
+  ShownBytes* = tuple[startByte, startCol, endByte: int]
+    ## The bytes of a line its rows show; `startByte` starts character `startCol`.
+
   LinePrecomputed* = object
     ## Per-logical-line values a row is rendered with. The wrap path builds
     ## this once and hands it to every segment call so the O(line) scans in
     ## `newLineStyleContext` / `analyzeIndentation` do not fire per segment.
     indentInfo*: IndentInfo
     lineCtx*: LineStyleContext
+
+const WholeLine*: ShownBytes = (0, 0, int.high)
 
 template decorates(ctx: RenderContext, lineCtx: LineStyleContext): bool =
   ## Whether the file-edit decorations draw on the line.
@@ -199,6 +204,10 @@ proc blockShownOn(
   else:
     BlockShown()
 
+proc looksForWord(e: Editor, textBuffer: TextBuffer): bool =
+  ## Whether rows of `textBuffer` highlight the current word.
+  textBuffer != nil and not e.state.isSearchOverlay and e.state.currentWord.len > 0
+
 proc newLineStyleContext*(
     e: Editor,
     textBuffer: TextBuffer,
@@ -206,14 +215,18 @@ proc newLineStyleContext*(
     fullLine: string,
     ctx: RenderContext,
     showsLine = true,
+    lineEnd = -1,
+    shown = WholeLine,
 ): LineStyleContext =
   ## Compute all per-line state needed by the style pipeline in one place.
+  ## `lineEnd` is `fullLine.charLen`, or -1 to count it here.
   ## For a row that shows none of the line (`showsLine` false), neither a
   ## character nor the line break, the overlays (trailing spaces, color
   ## codes, search, current word) are left empty without scanning the line.
+  ## The current word's occurrences are found only over the `shown` bytes.
   result = LineStyleContext(
     lineIndex: lineIndex,
-    lineEnd: fullLine.charLen,
+    lineEnd: if lineEnd >= 0: lineEnd else: fullLine.charLen,
     blockShown: e.blockShownOn(ctx, lineIndex, fullLine),
     bufferId:
       if textBuffer != nil:
@@ -239,11 +252,11 @@ proc newLineStyleContext*(
     return
 
   # Trailing-space highlighting fires in file-edit mode when enabled (see
-  # styleOverrideAt). Skip the whole-line scan when it cannot fire. Don't clip
-  # to the cap: trailing whitespace lives at the line *end*, past the cap, so
-  # the input must stay the full line.
+  # styleOverrideAt). Skip the trailing-whitespace scan when it cannot fire.
+  # Don't clip to the cap: trailing whitespace lives at the line *end*, past
+  # the cap, so the input must stay the full line.
   if e.config.highlight.trailingSpaces and ctx.decorates(result):
-    result.trailingSpaceStart = findTrailingSpaceStart(fullLine)
+    result.trailingSpaceStart = findTrailingSpaceStart(fullLine, result.lineEnd)
 
   # Bound the color-code scan to the cap: scanLineForColorCodes allocates an
   # O(line) byte->rune map, and past the cap the line is plain text anyway.
@@ -290,27 +303,32 @@ proc newLineStyleContext*(
       result.replaceRanges.add preview.replaced[i].cols
       i.inc
 
-  if textBuffer != nil and not e.state.isSearchOverlay and e.state.currentWord.len > 0:
+  if e.looksForWord(textBuffer):
     let excludeCol = if lineIndex == ctx.cursorLine: ctx.cursorCol else: -1
-    result.wordRanges = fullLine.findWordMatchRanges(e.state.currentWord, excludeCol)
+    result.wordRanges = fullLine.findWordMatchRanges(
+      e.state.currentWord, excludeCol, shown.startByte, shown.startCol, shown.endByte
+    )
 
 proc linePrecomputed(
     e: Editor,
     textBuffer: TextBuffer,
     lineIndex: int,
     line: string,
+    lineEnd: int,
     ctx: RenderContext,
     showsLine = true,
+    shown = WholeLine,
 ): LinePrecomputed =
-  ## The values for rendering `line`. A row that shows none of the line
-  ## (`showsLine` false) skips the scans they need.
+  ## The values for rendering the `shown` bytes of `line`. A row that shows
+  ## none of the line (`showsLine` false) skips the scans they need.
   LinePrecomputed(
     indentInfo:
       if showsLine:
         analyzeIndentation(line)
       else:
         IndentInfo(),
-    lineCtx: e.newLineStyleContext(textBuffer, lineIndex, line, ctx, showsLine),
+    lineCtx:
+      e.newLineStyleContext(textBuffer, lineIndex, line, ctx, showsLine, lineEnd, shown),
   )
 
 # Layer predicates
@@ -726,12 +744,14 @@ proc renderLineSegmentWithSelection*(
       # per-line path must not advance it further.
       let
         line = textBuffer.getLine(lineIndex)
+        lineEnd = line.charLen
         p = e.linePrecomputed(
           textBuffer,
           lineIndex,
           line,
+          lineEnd,
           ctx,
-          showsLine = displayLine.len > 0 or startColumn == line.charLen,
+          showsLine = displayLine.len > 0 or startColumn == lineEnd,
         )
       (p.indentInfo, p.lineCtx)
 
@@ -1002,7 +1022,7 @@ proc renderWindowLineWrapped*(
         lineIndex,
         0,
         ctx,
-        precomputed = some(e.linePrecomputed(window.buffer, lineIndex, line, ctx)),
+        precomputed = some(e.linePrecomputed(window.buffer, lineIndex, line, 0, ctx)),
       )
     inc screenY
     inc lineIndex
@@ -1019,22 +1039,33 @@ proc renderWindowLineWrapped*(
 
   let tabStop = e.tabStop
 
-  # Build per-logical-line state once so each wrap segment can reuse it.
-  # The highlight was already advanced by `updateForFrame` before the draw.
-  let precomputed = some(e.linePrecomputed(window.buffer, lineIndex, line, ctx))
-
   # Skip leading wrap segments scrolled off the top (partial first line). Keep
   # wrapLineCount advancing so the resumed first visible row is treated as a
   # continuation row (blank line number, vim-style) rather than the first wrap.
-  var segmentsSkipped = 0
-  while segmentsSkipped < skipSegments and startCharCol < lineCharLen:
-    let (charCount, _, endBytePos) =
-      displayWidthSubstrFromByte(line, startByteCol, maxWidth, tabStop)
-    let endCharCol = min(startCharCol + max(1, charCount), lineCharLen)
-    startByteCol = if endCharCol >= lineCharLen: line.len else: endBytePos
-    startCharCol = endCharCol
-    inc wrapLineCount
-    inc segmentsSkipped
+  if skipSegments > 0:
+    let skip = line.skipWrapRows(0, skipSegments, maxWidth, tabStop)
+    startByteCol = skip.endByte
+    startCharCol = skip.chars
+    wrapLineCount = skip.skipped
+
+  # Build per-logical-line state once for all on-screen wrap segments. Only the
+  # current word needs where they end. The highlight was already advanced by
+  # `updateForFrame` before the draw.
+  let shownEnd =
+    if e.looksForWord(window.buffer):
+      line.skipWrapRows(startByteCol, maxScreenY - screenY, maxWidth, tabStop).endByte
+    else:
+      line.len
+  let precomputed = some(
+    e.linePrecomputed(
+      window.buffer,
+      lineIndex,
+      line,
+      lineCharLen,
+      ctx,
+      shown = (startByteCol, startCharCol, shownEnd),
+    )
+  )
 
   while startCharCol < lineCharLen and screenY < maxScreenY:
     # Use byte-position-aware function to avoid O(n) skip per segment
@@ -1128,6 +1159,7 @@ proc renderWindowLineNoWrap*(
   let
     leftCell = window.viewport.leftCell
     shown = line.shownFrom(leftCell, cellBudget, e.tabStop)
+    lineEnd = line.charLen
   e.renderLineSegmentWithSelection(
     window.buffer,
     buffer,
@@ -1142,8 +1174,10 @@ proc renderWindowLineNoWrap*(
         window.buffer,
         lineIndex,
         line,
+        lineEnd,
         ctx,
-        showsLine = shown.startByte < line.len or shown.column == line.charLen,
+        showsLine = shown.startByte < line.len or shown.column == lineEnd,
+        shown = (shown.startByte, shown.column, shown.endByte),
       )
     ),
     startCell = shown.cell,

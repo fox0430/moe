@@ -172,10 +172,23 @@ type
     mskRecentFile
     mskTerminal
 
+  CellSpot* = object
+    ## Where a character of a line is drawn: its row of the wrapped line (0
+    ## without wrap) and the first and last cell it covers, counted from the
+    ## row start. Past the end, the one cell after the text.
+    row*, first*, last*: int
+    tab*: bool
+
+  CellSpotKey* = object ## What a `CellSpot` depends on.
+    bufferId*: BufferId
+    contentVersion*, line*, column*, maxWidth*, tabStop*: int
+    lineWrap*: bool
+
   WrapCountCache* = ref object
     ## Per-window memoization of `calculateWrapCount` results. Bumping
     ## `currentGen` on any key-field mismatch gives O(1) invalidation —
-    ## an entry is fresh iff `gens[line] == currentGen`.
+    ## an entry is fresh iff `gens[line] == currentGen`. Also the `CellSpot`
+    ## last asked for, under its own key.
     counts*: seq[int]
     gens*: seq[int]
     currentGen*: int
@@ -183,6 +196,8 @@ type
     bufferContentVersion*: int
     viewportWidth*: int
     tabStop*: int
+    spotKey*: Option[CellSpotKey]
+    spot*: CellSpot
 
   ModeState* = object
     ## Per-window mode-specific state, replacing the previous bundle of
