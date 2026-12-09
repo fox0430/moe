@@ -78,6 +78,7 @@ type
     claBackground # :bg (pause editor and show terminal)
     claJumpList # :jump (show jump list)
     claChanges # :changes (show change list)
+    claRegisters # :registers, :display (show registers)
     claBookmarks # :bookmarks (show bookmark list)
     claVersion # :version (show version information)
     claConflictNext # :conflictnext (jump to next git conflict block)
@@ -266,6 +267,8 @@ type
       discard
     of claChanges:
       discard
+    of claRegisters:
+      registerNames*: string # The registers to show, all when empty
     of claBookmarks:
       discard
     of claVersion:
@@ -380,8 +383,8 @@ const ArgumentRequiredActions* = {
 
 const NoArgumentActions* = {
   claQuit, claQuitAll, claSave, claSaveAll, claSaveAndQuit, claSaveIfModifiedAndQuit,
-  claSaveAllAndQuit, claEnew, claHelp, claUndo, claRedo, claDeleteLines, claNew,
-  claVnew, claBufferNext, claBufferPrev, claBufferFirst, claBufferLast,
+  claSaveAllAndQuit, claEnew, claHelp, claRegisters, claUndo, claRedo, claDeleteLines,
+  claNew, claVnew, claBufferNext, claBufferPrev, claBufferFirst, claBufferLast,
   claStripWhitespace, claLogViewer, claJobs, claQuickRun, claBufferManager,
   claBackupManager, claRecoveryManager, claRecentFile, claClearSearchHighlight,
   claBackground, claJumpList, claChanges, claBookmarks, claVersion, claPrintWorkingDir,

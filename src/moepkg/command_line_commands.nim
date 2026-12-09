@@ -1019,6 +1019,22 @@ const CommandLineCommandTable*: seq[CommandLineCommandSpec] = @[
     isCanonicalLong: true,
   ),
   CommandLineCommandSpec(
+    name: "registers",
+    completionDescription: "Show the registers",
+    helpEntries:
+      @[HelpEntry(syntax: "registers [{names}]", description: "Show the registers")],
+    action: some(claRegisters),
+    isCanonicalLong: true,
+  ),
+  CommandLineCommandSpec(
+    name: "display",
+    completionDescription: "Show the registers",
+    helpEntries:
+      @[HelpEntry(syntax: "display [{names}]", description: "Show the registers")],
+    action: some(claRegisters),
+    isCanonicalLong: false,
+  ),
+  CommandLineCommandSpec(
     name: "bookmarks",
     completionDescription: "Show bookmark list",
     helpEntries: @[HelpEntry(syntax: "bookmarks", description: "Show bookmark list")],

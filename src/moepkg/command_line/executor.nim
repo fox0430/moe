@@ -73,7 +73,7 @@ proc argumentError*(cmd: ParsedCommand): string =
   if action == claSubstitute and "force" in cmd.flags:
     # Vim delimits a pattern with `!` too.
     "Only / is supported as the :s delimiter"
-  elif action == claDeleteLines and "force" in cmd.flags:
+  elif action in {claDeleteLines, claRegisters} and "force" in cmd.flags:
     "E477: No ! allowed"
   elif action == claDeleteLines and cmd.args.len > 0:
     # Vim takes a register and a count, which are not supported.
@@ -352,6 +352,8 @@ proc execute*(parser: CommandLineParser, cmd: ParsedCommand): CommandLineResult 
     return CommandLineResult(kind: claJumpList)
   of claChanges:
     return CommandLineResult(kind: claChanges)
+  of claRegisters:
+    return CommandLineResult(kind: claRegisters, registerNames: cmd.args.join(""))
   of claBookmarks:
     return CommandLineResult(kind: claBookmarks)
   of claVersion:

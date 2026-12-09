@@ -1279,3 +1279,18 @@ suite "Registers clipboard integration":
       check primaryResult.get() == testText
 
       cleanup(tool)
+
+suite "lineSpans":
+  proc spanLines(r: Register): seq[string] =
+    for (text, first, last) in r.lineSpans:
+      result.add text[first .. last]
+
+  test "Split charwise text at its line breaks, as getContent":
+    for buffer in [@["a\nb"], @["tail\n"], @["\n"], @[""], @["a", "b\nc"], @[]]:
+      let r = Register(kind: rkChars, buffer: buffer)
+      check r.spanLines == r.getContent.split('\n')
+
+  test "Keep linewise and block lines whole":
+    check Register(kind: rkLines, buffer: @["a\nb", "c"]).spanLines == @["a\nb", "c"]
+    check Register(kind: rkBlock, buffer: @["ab", ""]).spanLines == @["ab", ""]
+    check Register(kind: rkLines).spanLines.len == 0

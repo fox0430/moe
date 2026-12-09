@@ -11659,6 +11659,20 @@ suite "handleKeyCombo - temporary messages, as at Vim's hit-enter prompt":
     e.press(":", "j", "u", "m", "p", "Enter")
     check e.state.ui.tempMessagesTop == 0
 
+  test ":registers taller than the screen scrolls from its top":
+    let e = createEditorWithMessages("abc\ndef")
+    e.state.config.clipboard.enable = false
+    e.screenSize.height = 5
+    e.state.ui.tempMessages = @[]
+    e.press("\"", "a", "y", "y", "\"", "b", "y", "y", "\"", "c", "y", "y")
+    e.press(":", "r", "e", "g", "i", "s", "t", "e", "r", "s", "Enter")
+    check e.state.ui.tempMessages.len > 3
+    e.press("j")
+    check e.state.ui.tempMessagesTop == 1
+    e.press("Enter")
+    e.press(":", "r", "e", "g", "i", "s", "t", "e", "r", "s", "Enter")
+    check e.state.ui.tempMessagesTop == 0
+
   test "dismissing them forgets where they were scrolled to":
     let e = createEditorWithMessages("abc")
     e.screenSize.height = 5

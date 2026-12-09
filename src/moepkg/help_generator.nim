@@ -1366,6 +1366,7 @@ proc renderCommandModeTail*(): seq[HelpLine] {.compileTime.} =
     helpEntriesFor("jump"),
     helpEntriesFor("terminal"),
     helpEntriesFor("changes"),
+    helpEntriesFor("registers"),
     helpEntriesFor("bookmarks"),
     helpEntriesFor("version"),
     helpEntriesFor("conflictnext") & helpEntriesFor("conflictprev"),

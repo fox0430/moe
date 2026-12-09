@@ -98,7 +98,8 @@ proc parseName(parser: CommandLineParser, line: string, result: var ParsedComman
     parts.insert(rest, 1)
 
   # Vim ends a name at its letters, so ":bd2" is ":bd 2", ":d2" is ":d 2",
-  # ":b#" is ":b #" and ":s/a/b/" is ":s /a/b/".
+  # ":b#" is ":b #", ":s/a/b/" is ":s /a/b/" and ":registers\"a" is
+  # ":registers \"a".
   block splitAtNameEnd:
     let first = parts[0]
     if parser.isKnownName(first.toLowerAscii()):
@@ -114,14 +115,21 @@ proc parseName(parser: CommandLineParser, line: string, result: var ParsedComman
       action =
         if rest[0] == '/':
           # Whatever an alias makes of the letters elsewhere, and in lowercase
-          # only, as Vim.
-          if "substitute".startsWith(letters): claSubstitute else: claUnknown
+          # only, as Vim; `:registers/` lists the search register.
+          if "substitute".startsWith(letters):
+            claSubstitute
+          elif parser.aliases.getOrDefault(letters.toLowerAscii(), claUnknown) ==
+              claRegisters:
+            claRegisters
+          else:
+            claUnknown
         elif letters == "d" and "d" notin parser.aliases:
           claDeleteLines
         else:
           parser.aliases.getOrDefault(letters.toLowerAscii(), claUnknown)
     if (action == claSubstitute and rest[0] == '/') or
         (action == claDeleteLines and rest.allCharsInSet(Digits)) or
+        (action == claRegisters and rest[0] != '!') or
         (action in BufferArgActions and (rest == "#" or rest.allCharsInSet(Digits))):
       parts[0] = letters
       parts.insert(rest, 1)

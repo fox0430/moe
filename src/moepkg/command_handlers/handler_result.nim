@@ -154,6 +154,7 @@ type
     hrBackground # Pause editor and show terminal (:bg)
     hrJumpList # Show jump list (:ju, :jump)
     hrChanges # Show change list (:changes)
+    hrRegisters # Show the registers (:registers)
     hrVersion # Show version information (:version)
     hrChangeDir # Change the current directory (:cd)
     hrPrintWorkingDir # Show the current directory (:pwd)
@@ -412,6 +413,8 @@ type
       discard
     of hrChanges:
       discard
+    of hrRegisters:
+      hrRegisterNames*: string
     of hrVersion:
       discard
     of hrChangeDir:
@@ -607,7 +610,7 @@ proc group*(k: HandlerResultKind): HandlerResultGroup =
       hrLspDocumentLink, hrConfigQuit, hrConfigSaveConfig, hrDebugViewerQuit,
       hrLogViewerQuit, hrTerminalQuit, hrExecCommand, hrFileTreeOpenFile,
       hrFileTreeQuit, hrOpenUri, hrPlaybackMacro, hrRepeatInsert, hrMapAdd, hrMapRemove,
-      hrMapClear, hrMapList, hrUndo, hrRedo, hrJumpList, hrChanges, hrJobs,
+      hrMapClear, hrMapList, hrUndo, hrRedo, hrJumpList, hrChanges, hrRegisters, hrJobs,
       hrPickerEnter, hrPickerOpen, hrSetSyntaxLanguage, hrTheme, hrPutConfigFile,
       hrLspRestart, hrBuild, hrLspFold:
     hrgExitAndResync
