@@ -46,7 +46,8 @@ import
   color,
   window_manager,
   popup_render,
-  recovery_notice
+  recovery_notice,
+  hit_enter
 import picker/[layout, render, session]
 
 type WindowLayout = object
@@ -377,7 +378,13 @@ proc advanceLayoutForFrame*(e: Editor, area: Rect, wasResized: bool) =
     e.state.screenCursor.y = areaTopY + (cRow - firstRow)
 
   if e.state.ui.tempMessages.len > 0:
-    e.state.screenCursor.x = 0
+    # After the prompt, as Vim places it.
+    let
+      lineCount = e.state.ui.tempMessages.len
+      rows = tempMessageRows(area.height)
+      top = shownTempMessageTop(e.state.ui.tempMessagesTop, lineCount, rows)
+    e.state.screenCursor.x =
+      min(tempMessagePrompt(top, lineCount, rows).len, max(0, width - 1))
     e.state.screenCursor.y = area.height - 1
 
   # Last, as when the draw placed it: the grid's cursor defers to the overlay
@@ -660,9 +667,12 @@ proc renderTempMessages*(e: Editor, buffer: var Buffer) =
     return
 
   let
-    # +2 for border line and "Press ENTER..." prompt
-    totalLines = e.state.ui.tempMessages.len + 2
-    startY = max(0, buffer.area.height - totalLines)
+    messages = e.state.ui.tempMessages
+    rows = tempMessageRows(buffer.area.height)
+    top = shownTempMessageTop(e.state.ui.tempMessagesTop, messages.len, rows)
+    shown = min(messages.len, rows)
+    # +2 for the border line and the prompt
+    startY = max(0, buffer.area.height - (shown + 2))
     borderLine = " ".repeat(max(0, buffer.area.width))
     whiteBorderStyle = getThemeStyle(EditorColorPairIndex.tempMessageBorder)
     theNormalStyle = normalStyle()
@@ -677,16 +687,17 @@ proc renderTempMessages*(e: Editor, buffer: var Buffer) =
   buffer.setString(buffer.area.x, startY, borderLine, whiteBorderStyle)
 
   # Render each message line
-  for i, msg in e.state.ui.tempMessages:
+  for i in 0 ..< shown:
     let y = startY + 1 + i # +1 to skip border
-    if y < buffer.area.height - 1: # Leave last line for prompt
-      buffer.setString(buffer.area.x, y, sanitizeForDisplay(msg), theNormalStyle)
+    buffer.setString(
+      buffer.area.x, y, sanitizeForDisplay(messages[top + i]), theNormalStyle
+    )
 
   # Render the prompt on the last line
-  let promptY = buffer.area.height - 1
-  buffer.setString(
-    buffer.area.x, promptY, "Press ENTER or type command to continue", commandStyle()
-  )
+  let
+    promptY = buffer.area.height - 1
+    prompt = tempMessagePrompt(top, messages.len, rows)
+  buffer.setString(buffer.area.x, promptY, prompt, commandStyle())
   # Read-only: the screen cursor for this prompt is placed in
   # advanceLayoutForFrame.
 

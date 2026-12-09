@@ -926,8 +926,8 @@ suite "renderTempMessages - Basic behavior":
     e.advanceLayoutForFrame(buffer, false)
     e.renderTempMessages(buffer)
 
-    # Cursor should be at bottom for prompt
-    check e.state.screenCursor.x == 0
+    # After the prompt, as Vim places it.
+    check e.state.screenCursor.x == "Press ENTER or type command to continue".len
     check e.state.screenCursor.y == buffer.area.height - 1
 
   test "Render multiple temp messages":
@@ -944,7 +944,7 @@ suite "renderTempMessages - Basic behavior":
     e.advanceLayoutForFrame(buffer, false)
     e.renderTempMessages(buffer)
 
-    check e.state.screenCursor.x == 0
+    check e.state.screenCursor.x == "Press ENTER or type command to continue".len
     check e.state.screenCursor.y == buffer.area.height - 1
 
   test "Render many temp messages":
@@ -964,6 +964,41 @@ suite "renderTempMessages - Basic behavior":
     e.renderTempMessages(buffer)
 
     check e.state.screenCursor.y == buffer.area.height - 1
+
+  test "Temp messages taller than the screen show from the top they scroll to":
+    let e = createTestEditor()
+    var buffer = createTestBuffer()
+
+    e.viewport.width = 80
+    e.viewport.height = 23
+    for i in 1 .. 30:
+      e.state.ui.tempMessages.add("Message " & $i)
+    e.state.ui.tempMessagesTop = 5
+
+    e.advanceLayoutForFrame(buffer, false)
+    e.renderTempMessages(buffer)
+
+    # The border takes row 0 and the prompt the last row.
+    check buffer.rowText(1, 10) == "Message 6 "
+    check buffer.rowText(22, 10) == "Message 27"
+    check buffer.rowText(23, 10) == "-- More --"
+    check e.state.screenCursor.x == "-- More --".len
+
+  test "Temp messages clamp a top past the last screenful":
+    let e = createTestEditor()
+    var buffer = createTestBuffer()
+
+    e.viewport.width = 80
+    e.viewport.height = 23
+    for i in 1 .. 30:
+      e.state.ui.tempMessages.add("Message " & $i)
+    e.state.ui.tempMessagesTop = 100
+
+    e.advanceLayoutForFrame(buffer, false)
+    e.renderTempMessages(buffer)
+
+    check buffer.rowText(22, 10) == "Message 30"
+    check buffer.rowText(23, 5) == "Press"
 
   test "Temp messages with special characters":
     let e = createTestEditor()

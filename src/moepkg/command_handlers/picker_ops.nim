@@ -27,7 +27,7 @@ import pkg/results
 import
   ../[
     editor, types, editor_open, editor_window, editor_codelens, hover_popup,
-    viewer_mode, display_path,
+    viewer_mode, display_path, hit_enter,
   ]
 import ../picker/[sources, session, files]
 import handler_result
@@ -77,7 +77,7 @@ proc processPickerEnter*(e: Editor, r: HandlerResult): bool =
   # The picker covers the window the popups belong to.
   e.state.lspCache.hoverPopup.hide()
   e.state.lspCache.hideCodeLensPicker()
-  e.state.ui.tempMessages = @[]
+  e.state.ui.clearTempMessages()
   true
 
 proc processPickerOpen*(e: Editor, r: HandlerResult, subject: JumpSubject): bool =

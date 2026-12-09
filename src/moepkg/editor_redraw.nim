@@ -61,6 +61,7 @@ proc frameKey*(e: Editor): FrameKey =
   result.messages =
     (s.statusMessage, s.input.line.text, s.ui.waitNotice, s.ui.lspProgressText)
   result.tempMessages = s.ui.tempMessages
+  result.tempMessagesTop = s.ui.tempMessagesTop
   result.commandLineCursor = s.input.line.cursor
   if s.searchCount.isSome:
     let c = s.searchCount.get
@@ -93,6 +94,7 @@ proc changedParts*(a, b: FrameKey): set[FrameKeyPart] =
   if a.mode != b.mode:
     result.incl fkMode
   if a.messages != b.messages or a.tempMessages != b.tempMessages or
+      a.tempMessagesTop != b.tempMessagesTop or
       a.commandLineCursor != b.commandLineCursor:
     result.incl fkMessages
   if a.searchCount != b.searchCount:

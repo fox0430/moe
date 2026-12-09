@@ -11490,6 +11490,40 @@ suite "handleKeyCombo - temporary messages, as at Vim's hit-enter prompt":
       check e.state.ui.tempMessages.len == 0
       check e.cursor == BufferPosition(line: 0, column: 0)
 
+  test "q only dismisses them":
+    # Vim 9.2: `:echo "a\nb"<CR>qa` types into Insert mode, not recording.
+    let e = createEditorWithMessages("abc")
+
+    e.press("q", "a")
+
+    check e.state.ui.tempMessages.len == 0
+    check e.state.mode == EditorMode.Insert
+    check not e.state.pendingInput.macroState.isRecording
+
+  test "Esc only dismisses them at the more-prompt":
+    # Vim 9.2: Esc ends a listing at -- More --, but at the hit-enter prompt
+    # it is put back and leaves Insert mode after `i<C-o>:echo "a\nb"<CR>`.
+    let more = createEditorWithMessages("abc")
+    more.screenSize.height = 5
+    more.state.ui.tempMessages = @[]
+    more.press("i")
+    more.state.ui.tempMessages = @["1", "2", "3", "4", "5"]
+
+    more.press("Esc")
+
+    check more.state.ui.tempMessages.len == 0
+    check more.state.mode == EditorMode.Insert
+
+    let hitEnter = createEditorWithMessages("abc")
+    hitEnter.state.ui.tempMessages = @[]
+    hitEnter.press("i")
+    hitEnter.state.ui.tempMessages = @["message"]
+
+    hitEnter.press("Esc")
+
+    check hitEnter.state.ui.tempMessages.len == 0
+    check hitEnter.state.mode == EditorMode.Normal
+
   test "Ctrl-C only dismisses them":
     let e = createEditorWithMessages("abc")
     check e.handleInterrupt()
@@ -11537,7 +11571,119 @@ suite "handleKeyCombo - temporary messages, as at Vim's hit-enter prompt":
     check not i.state.isCommandOverlay
     check i.activeBuffer.getLine(0) == ":"
 
-  test "the keys after a mapping's command that shows them run":
+  test "messages taller than the screen scroll on the more-prompt keys":
+    # 18 rows for the messages on a 20-row screen.
+    let e = createEditorWithMessages("abc\ndef")
+    e.screenSize.height = 20
+    e.state.ui.tempMessages = @[]
+    for i in 1 .. 30:
+      e.state.ui.tempMessages.add($i)
+
+    e.press("j", "j")
+    check e.state.ui.tempMessagesTop == 2
+    e.press("k")
+    check e.state.ui.tempMessagesTop == 1
+    e.press("G")
+    check e.state.ui.tempMessagesTop == 12
+    e.press("j", "Down", "f")
+    check e.state.ui.tempMessagesTop == 12
+    # d and u go half the screen, as Vim's.
+    e.press("u")
+    check e.state.ui.tempMessagesTop == 2
+    e.press("b")
+    check e.state.ui.tempMessagesTop == 0
+    e.press("d")
+    check e.state.ui.tempMessagesTop == 10
+    e.press("g")
+    check e.state.ui.tempMessagesTop == 0
+
+    check e.state.ui.tempMessages.len == 30
+    check e.cursor == BufferPosition(line: 0, column: 0)
+
+    e.press(":")
+    check e.state.ui.tempMessages.len == 0
+    check e.state.isCommandOverlay
+
+  test "the more-prompt ignores keys other than its own":
+    # Vim 9.2: `x` at -- More -- leaves the listing up and the buffer alone.
+    let e = createEditorWithMessages("abc")
+    e.screenSize.height = 5
+    e.state.ui.tempMessages = @["1", "2", "3", "4", "5"]
+
+    e.press("x", "i", "Tab")
+
+    check e.state.ui.tempMessages.len == 5
+    check e.state.mode == EditorMode.Normal
+    check e.activeBuffer.getLine(0) == "abc"
+
+    e.press("G", "x")
+
+    check e.state.ui.tempMessages.len == 0
+    check e.activeBuffer.getLine(0) == "bc"
+
+  test "G runs once they are scrolled to their end":
+    # Vim 9.2: a second G at "Press ENTER" ends the listing and goes to the
+    # buffer's last line.
+    let e = createEditorWithMessages("abc\ndef")
+    e.screenSize.height = 5
+    e.state.ui.tempMessages = @["1", "2", "3", "4", "5"]
+
+    e.press("G")
+    check e.state.ui.tempMessages.len == 5
+    check e.cursor == BufferPosition(line: 0, column: 0)
+
+    e.press("G")
+    check e.state.ui.tempMessages.len == 0
+    check e.cursor == BufferPosition(line: 1, column: 0)
+
+  test "Home and End do not scroll them":
+    let e = createEditorWithMessages("abc")
+    e.screenSize.height = 5
+    e.state.ui.tempMessages = @["1", "2", "3", "4", "5"]
+
+    e.press("End")
+
+    check e.state.ui.tempMessagesTop == 0
+    check e.state.ui.tempMessages.len == 5
+
+  test "a fresh listing shows from its top":
+    let e = createEditorWithMessages("abc\ndef")
+    e.screenSize.height = 5
+    e.state.ui.tempMessages = @[]
+    e.press("G", "g", "g", "G", "g", "g", "G", "g", "g")
+    e.press(":", "j", "u", "m", "p", "Enter")
+    check e.state.ui.tempMessages.len > 3
+    e.press("j")
+    check e.state.ui.tempMessagesTop == 1
+    e.press("Enter")
+    e.press(":", "j", "u", "m", "p", "Enter")
+    check e.state.ui.tempMessagesTop == 0
+
+  test "dismissing them forgets where they were scrolled to":
+    let e = createEditorWithMessages("abc")
+    e.screenSize.height = 5
+    e.state.ui.tempMessages = @["1", "2", "3", "4", "5"]
+
+    e.press("G", "Enter")
+
+    check e.state.ui.tempMessages.len == 0
+    check e.state.ui.tempMessagesTop == 0
+
+  test "on a screen grown since they scrolled, k scrolls from what it shows":
+    # 30 lines from 12 on a 20-row screen, then 24 rows show them from 6.
+    let e = createEditorWithMessages("abc")
+    e.screenSize.height = 20
+    e.state.ui.tempMessages = @[]
+    for i in 1 .. 30:
+      e.state.ui.tempMessages.add($i)
+    e.press("G")
+    e.screenSize.height = 26
+
+    e.press("k")
+
+    check e.state.ui.tempMessagesTop == 5
+
+  test "the keys after a mapping's command that shows them run when they fit":
     # Vim 9.2 with `nnoremap Q :echo "a\nb"<CR>j`: the j runs after hit-enter.
     let e = createEditorWithMessages("abc\ndef\nghi")
     e.state.ui.tempMessages = @[]
