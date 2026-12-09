@@ -106,14 +106,15 @@ proc activeSetupText(
     state: EditorState, buffers: StatusBuffers, setupText: string
 ): string =
   ## `setupText` with the active window's values.
-  parseSetupText(
+  expandSetupText(
     state.git,
     buffers,
     state.cursor,
     state.mode,
     state.windowModeText(state.mode, true),
     setupText,
-  )
+    rulerFacts(state.git, buffers, state.cursor),
+  ).text
 
 proc activeRuler(
     state: EditorState,
@@ -920,17 +921,48 @@ suite "StatusLine - buildRuler":
     check ruler.text == "9/120 1/5 7%"
     check ruler.fieldWidth == "120/120 999/999 100%".len
 
-  test "A line longer than WidestNumber keeps the field":
+  test "A line longer than WidestNumber widens the field for the whole line":
     var state = createTestState()
-    state.cursor.column = 1100
     let textBuffer = createTestTextBuffer("", false, "x".repeat(1200))
 
     var config = createTestStatusLineConfig()
     config.setupText = "{columnNumber}/{totalColumns}"
 
+    state.cursor.column = 1100
     let ruler = activeRuler(state, textBuffer, state.mode, config)
     check ruler.text == "1101/1200"
-    check ruler.fieldWidth == "999/999".len
+    check layoutStatusLine([], ruler, 80).ruler == "1101/1200"
+
+    # Insert's cursor past the end still fits
+    let width = "1201/1200".len
+    for column in [0, 998, 999, 1100, 1200]:
+      state.cursor.column = column
+      check activeRuler(state, textBuffer, state.mode, config).fieldWidth == width
+
+  test "The field of a long line does not change with the mode":
+    var state = createTestState()
+    state.cursor.column = 1100
+    let textBuffer = createTestTextBuffer("", false, "x".repeat(1200))
+
+    var config = createTestStatusLineConfig()
+    config.setupText = "{columnNumber}/{totalColumns} {mode}"
+
+    for mode in [EditorMode.Normal, EditorMode.VisualBlock]:
+      state.mode = mode
+      check activeRuler(state, textBuffer, mode, config).fieldWidth ==
+        "1201/1200 (insert) VISUAL BLOCK".len
+
+  test "A cursor line past the view's end widens the field to fit it":
+    var state = createTestState()
+    state.cursor.line = 999
+    let textBuffer = createTestTextBuffer("", false, "test")
+
+    var config = createTestStatusLineConfig()
+    config.setupText = "{lineNumber}/{totalLines}"
+
+    let ruler = activeRuler(state, textBuffer, state.mode, config)
+    check ruler.text == "1000/1"
+    check ruler.fieldWidth == "1000/1".len
 
   test "The field fits the widest mode":
     var state = createTestState()
@@ -954,6 +986,20 @@ suite "StatusLine - buildRuler":
     let ruler = activeRuler(state, textBuffer, state.mode, config)
     check ruler.text == "+0 ~0 -0"
     check ruler.fieldWidth == "+999 ~999 -999".len
+
+  test "Git counts past WidestNumber widen the field to fit them":
+    var state = createTestState()
+    let textBuffer = createTestTextBuffer("/path/file.nim", false, "test")
+    var entry = GitDiffCacheEntry()
+    entry.counts = (added: 1500, modified: 1200, deleted: 3)
+    state.git.diffEntries[textBuffer.id] = entry
+
+    var config = createTestStatusLineConfig()
+    config.setupText = "{gitChanges}"
+
+    let ruler = activeRuler(state, textBuffer, state.mode, config)
+    check ruler.text == "+1500 ~1200 -3"
+    check ruler.fieldWidth == "+1500 ~1200 -999".len
 
 suite "StatusLine - renderStatusLine":
   test "Does nothing when showStatusLine is false":
