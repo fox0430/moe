@@ -5562,3 +5562,60 @@ suite "newLineStyleContext - URI underline":
     check Underline notin e.styleAt(0, 0).modifiers
     e.config.highlight.uri = true
     check Underline in e.styleAt(0, 0).modifiers
+
+proc wordCells(
+    text, word: string,
+    wrap: bool,
+    width: int,
+    rows = 24,
+    leftCell = 0,
+    skipSegments = 0,
+): seq[string] =
+  ## Each screen row of line 0 as `W` for a cell the current word `word`
+  ## shows over and `.` otherwise, up to the last such cell. The cursor is
+  ## on another line, so no occurrence is left out.
+  let e = createTestEditor()
+  var buffer = createTestBuffer()
+  e.state.showSidebar = false
+  e.state.currentWord = word
+  discard e.activeBuffer.insertText(BufferPosition(line: 0, column: 0), text & "\n")
+
+  let window = e.windowManager.windows[0]
+  window.viewport.width = width
+  window.viewport.height = rows
+  window.viewport.x = 0
+  window.viewport.y = 0
+  window.viewport.leftCell = leftCell
+
+  let ctx = RenderContext(cursorLine: 1, cursorCol: 0, windowRightEdge: width)
+  if wrap:
+    var
+      screenY = 0
+      lineIndex = 0
+    e.renderWindowLineWrapped(
+      buffer, window, 0, ctx, screenY, lineIndex, rows, 0, skipSegments
+    )
+  else:
+    e.renderWindowLineNoWrap(buffer, window, 0, ctx, 0, 0)
+
+  let wordBg = currentWordStyle().bg
+  for y in 0 ..< rows:
+    var row = ""
+    for x in 0 ..< width:
+      row.add(if buffer[x, y].style.bg == wordBg: 'W' else: '.')
+    result.add(row.strip(leading = false, chars = {'.'}))
+  while result.len > 0 and result[^1].len == 0:
+    result.setLen(result.len - 1)
+
+suite "renderWindow - Current word over the rows shown":
+  test "A word the last row cuts shows":
+    check wordCells("ab ab ab", "ab", wrap = true, width = 4, rows = 1) == @["WW.W"]
+
+  test "A word the rows scrolled off the top cut shows":
+    check wordCells("ab ab ab", "ab", wrap = true, width = 4, skipSegments = 1) ==
+      @["W.WW"]
+
+  test "A word the left edge cuts shows":
+    check wordCells("ab ab ab", "ab", wrap = false, width = 3, leftCell = 1) == @["W.W"]
+    check wordCells("あい ab", "あい", wrap = false, width = 4, leftCell = 1) ==
+      @["WWW"]

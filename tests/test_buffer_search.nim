@@ -428,6 +428,43 @@ suite "Buffer Search - findWordMatchRanges":
     let ranges = buf.findWordMatchRanges(0, "Hello")
     check ranges.len == 0
 
+  test "findWordMatchRanges over some bytes keeps the words their ends cut":
+    # A row shows `lo Wor`: the `Hello` and `World` it cuts count, the
+    # `Hello` past it does not.
+    let line = "Hello World Hello"
+    check line.findWordMatchRanges("Hello", -1, 3, 3, 9) ==
+      @[ColumnRange(startCol: 0, endCol: 5)]
+    check line.findWordMatchRanges("World", -1, 3, 3, 9) ==
+      @[ColumnRange(startCol: 6, endCol: 11)]
+    check line.findWordMatchRanges("Hello", -1, 11, 11, 12).len == 0
+    check line.findWordMatchRanges("Hello", -1, 12, 12, 13) ==
+      @[ColumnRange(startCol: 12, endCol: 17)]
+
+  test "findWordMatchRanges stops in a run longer than the word":
+    # The run of `a` the bytes cut cannot be `aa`, however far it goes.
+    let line = "aaaaaaaa aa"
+    check line.findWordMatchRanges("aa", -1, 4, 4, 5).len == 0
+    check line.findWordMatchRanges("aa", -1, 4, 4, line.len) ==
+      @[ColumnRange(startCol: 9, endCol: 11)]
+    check line.findWordMatchRanges("aaaaaaaa", -1, 6, 6, 7) ==
+      @[ColumnRange(startCol: 0, endCol: 8)]
+
+  test "findWordMatchRanges backs up over multibyte and undecodable bytes":
+    # `\xff` stands alone and is no word character; `あい` is a word.
+    let line = "x\xffあいう あい"
+    let fromByte = "x\xffあ".len
+    check line.findWordMatchRanges("あいう", -1, fromByte, 3, fromByte + 3) ==
+      @[ColumnRange(startCol: 2, endCol: 5)]
+    check line.findWordMatchRanges("あい", -1, fromByte, 3, line.len) ==
+      @[ColumnRange(startCol: 6, endCol: 8)]
+
+  test "findWordMatchRanges finds nothing for a mismatched fromByte and fromCol":
+    let line = "Hello World"
+    check line.findWordMatchRanges("Hello", -1, 3, 0, line.len).len == 0
+    check line.findWordMatchRanges("Hello", -1, 3, 1, line.len).len == 0
+    check line.findWordMatchRanges("Hello", -1, -1, 0, line.len).len == 0
+    check line.findWordMatchRanges("Hello", -1, line.len + 1, 1, line.len).len == 0
+
   test "findWordMatchRanges on a line the caller holds":
     let line = "Hello 世界 Hello"
     let ranges = line.findWordMatchRanges("Hello", excludeCol = 1)

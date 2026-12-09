@@ -21,9 +21,9 @@
 ## Handles collapsed folds (one marker row) and line wrap (multiple segments
 ## + `topWrapOffset`). All views derive row arithmetic from `visibleLines`.
 
-import std/[options, unicode]
+import std/options
 
-import types, modes, buffer/[core, fold], render_utils, unicode_utils, wanted_column
+import types, modes, buffer/[core, fold], render_utils, unicode_utils
 
 type
   RowLayout* = object
@@ -216,6 +216,16 @@ proc lastWholeRow*(rl: RowLayout, topLine, topWrapOffset, height: int): VisibleR
     VisibleRow(line: topLine, wrapSeg: topWrapOffset)
   )
 
+proc textCell(
+    spot: CellSpot, lineWrap: bool, leftCell: int, onTabEnd: bool
+): tuple[wrapSeg, cellX: int] =
+  ## `textCell` of the character a `CellSpot` describes.
+  let cell = if onTabEnd and spot.tab: spot.last else: spot.first
+  if lineWrap:
+    (spot.row, cell)
+  else:
+    (0, cell - leftCell)
+
 proc textCell*(
     text: string,
     column: int,
@@ -227,15 +237,18 @@ proc textCell*(
   ## the cell from the line start less `leftCell`, negative when scrolled off
   ## the left. With `onTabEnd`, a tab's last cell, in a wrapped row cut at its
   ## right edge.
-  if lineWrap:
-    let (wrapSeg, cellX) = cursorWrapPosition(text, column, maxWidth, tabStop)
-    if onTabEnd and text.getCharAtPos(column)[0] == TAB_CHAR:
-      # A wrapped row measures its tabs from its own start.
-      (wrapSeg, min(cellX + tabAdvance(cellX, tabStop), maxWidth) - 1)
-    else:
-      (wrapSeg, cellX)
+  text.cellSpotOf(column, lineWrap, maxWidth, tabStop).textCell(
+    lineWrap, leftCell, onTabEnd
+  )
+
+proc cellSpot(rl: RowLayout, line, column: int): CellSpot =
+  ## `cellSpotOf` for buffer position, memoized in the window's wrap cache.
+  if rl.wrapCache.isNil:
+    rl.buffer.getLine(line).cellSpotOf(column, rl.lineWrap, rl.maxWidth, rl.tabStop)
   else:
-    (0, text.cursorCell(column, tabStop, onTabEnd) - leftCell)
+    rl.wrapCache.cachedCellSpot(
+      rl.buffer, line, column, rl.lineWrap, rl.maxWidth, rl.tabStop
+    )
 
 proc cursorCell*(
     rl: RowLayout, line, column: int, leftCell: int = 0, onTabEnd = false
@@ -245,15 +258,7 @@ proc cursorCell*(
     return (0, 0)
   if rl.buffer.foldState.getCollapsedFoldAt(line).isSome:
     return (0, 0)
-  textCell(
-    rl.buffer.getLine(line),
-    column,
-    rl.lineWrap,
-    rl.maxWidth,
-    rl.tabStop,
-    leftCell,
-    onTabEnd,
-  )
+  rl.cellSpot(line, column).textCell(rl.lineWrap, leftCell, onTabEnd)
 
 proc showsPosition*(
     rl: RowLayout, viewport: ViewPort, height: int, position: BufferPosition
@@ -278,9 +283,7 @@ proc screenCellOf*(rl: RowLayout, line, column: int, onTabEnd: bool): int =
   ## text, even in a closed fold.
   if line notin 0 ..< rl.lineCount:
     return 0
-  let (row, cell) = textCell(
-    rl.buffer.getLine(line), column, rl.lineWrap, rl.maxWidth, rl.tabStop, 0, onTabEnd
-  )
+  let (row, cell) = rl.cellSpot(line, column).textCell(rl.lineWrap, 0, onTabEnd)
   row * rl.maxWidth + min(cell, rl.maxWidth - 1)
 
 proc screenCellOfLineCell*(rl: RowLayout, line, cell: int): int =
@@ -411,10 +414,9 @@ proc scrollLeftCellToCursor(
   if rl.buffer.foldState.getCollapsedFoldAt(line).isSome:
     return
   let
-    text = rl.buffer.getLine(line)
-    (first, last) = text.cellsAt(column, rl.tabStop)
-    offLeft = first - viewport.leftCell
-    offRight = last - (viewport.leftCell + rl.maxWidth) + 1
+    spot = rl.cellSpot(line, column)
+    offLeft = spot.first - viewport.leftCell
+    offRight = spot.last - (viewport.leftCell + rl.maxWidth) + 1
   if offLeft >= 0 and offRight <= 0:
     return
   let
@@ -426,9 +428,9 @@ proc scrollLeftCellToCursor(
     half = rl.maxWidth div 2
   viewport.leftCell =
     if diff >= half or offRight >= offLeft:
-      max(0, text.cursorCell(column, rl.tabStop, onTabEnd) - half)
+      max(0, spot.textCell(false, 0, onTabEnd).cellX - half)
     elif offLeft < 0:
-      first
+      spot.first
     else:
       viewport.leftCell + diff
 

@@ -983,23 +983,44 @@ template byteSliceEqualsWord(
     eq
 
 proc findWordMatchRanges*(
-    line: string, word: string, excludeCol: int = -1
+    line: string,
+    word: string,
+    excludeCol: int = -1,
+    fromByte = 0,
+    fromCol = 0,
+    toByte = int.high,
 ): seq[ColumnRange] =
   ## Find all occurrences of `word` in `line`, returning ColumnRange results.
   ## If `excludeCol` >= 0, the word containing that column is excluded from results.
-  ## This allows O(1) per-character lookup instead of O(n) per character.
-  if word.len == 0 or line.len == 0:
+  ## Only occurrences overlapping bytes `fromByte ..< toByte` are found;
+  ## `fromByte` must be the start of character `fromCol`. An inconsistent pair
+  ## finds nothing instead of raising.
+  if word.len == 0 or line.len == 0 or fromByte < 0 or fromByte > line.len or fromCol < 0 or
+      (fromByte > 0 and fromCol == 0):
     return @[]
 
   # Scan word runs by column [runStartCol, col) and bytes [runStartByte, bytePos).
   # Byte-slice compare avoids allocating seq[Rune]/strings per frame.
   var
-    col = 0
-    bytePos = 0
+    col = fromCol
+    bytePos = fromByte
     runStartCol = -1
     runStartByte = 0
 
+  # Back up to the start of the word run `fromByte` cuts; once it is longer
+  # than `word` it cannot match, so stop there.
+  while bytePos > 0 and fromByte - bytePos <= word.len:
+    let prev = line.prevCharStart(bytePos)
+    if not isWordChar(line.charAtByte(prev)[0]):
+      break
+    if col == 0:
+      return @[]
+    bytePos = prev
+    dec col
+
   while bytePos < line.len:
+    if bytePos >= toByte and (runStartCol < 0 or bytePos - runStartByte > word.len):
+      return
     # `charAtByte` keeps `col` in sync with buffer/renderer.
     let charStartByte = bytePos
     let (r, size) = line.charAtByte(bytePos)

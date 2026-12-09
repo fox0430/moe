@@ -41,7 +41,6 @@ import vim_like_test_helper
 proc createTestEditor(): Editor =
   let config = newEditorConfig()
   result = newEditor(config)
-  result.syncActiveWindow()
 
 suite "vsplit":
   test "vertical split creates two windows":
@@ -423,7 +422,25 @@ suite "syncActiveWindow":
 
   test "binds wrapCountCache to active window's cache":
     let e = createTestEditor()
+    let first = e.activeWindow
+    e.windowManager.windows.add(
+      EditorWindow(
+        viewBuffer: first.buffer,
+        tabBufferId: first.tabBufferId,
+        bufferIds: @[first.tabBufferId],
+        viewport: first.viewport,
+        wrapCountCache: WrapCountCache(),
+      )
+    )
+    e.windowManager.activeWindowIndex = 1
     e.syncActiveWindow()
+    check e.motionController.viewportManager.wrapCountCache ==
+      e.windowManager.windows[1].wrapCountCache
+    check e.motionController.viewportManager.wrapCountCache != first.wrapCountCache
+
+  test "a new editor's motions already share the window's wrapCountCache":
+    # Not createTestEditor: it syncs the window, which hid this.
+    let e = newEditor(newEditorConfig())
     check e.motionController.viewportManager.wrapCountCache ==
       e.activeWindow.wrapCountCache
 

@@ -269,6 +269,17 @@ proc displayWidthSubstrWithTabs*(
 
   return (charCount, currentWidth)
 
+template charCellsAt(text: string, pos, cell, tabStop: int): (int, int) =
+  ## The byte size and cell width of the character at `pos` starting at
+  ## `cell`. Non-tab ASCII skips decoding.
+  block:
+    let b = text[pos]
+    if b.uint8 < 0x80'u8 and b != '\t':
+      (1, 1)
+    else:
+      let (rune, size) = text.charAtByte(pos)
+      (size, rune.runeCells(cell, tabStop))
+
 proc displayWidthSubstrFromByte*(
     text: string, startByte: int, maxWidth: int, tabStop: int
 ): (int, int, int) =
@@ -282,15 +293,10 @@ proc displayWidthSubstrFromByte*(
     charCount = 0
 
   while bytePos < text.len:
-    # Step and decode with `charAtByte`, so the segment end never runs past
-    # the text and `charCount` counts the same characters the buffer does.
-    let
-      (rune, runeBytes) = text.charAtByte(bytePos)
-      w =
-        if rune == TAB_CHAR:
-          tabAdvance(currentWidth, tabStop)
-        else:
-          charWidth(rune)
+    # ASCII steps one byte; the rest is decoded with `charAtByte`, so the
+    # segment end never runs past the text and `charCount` counts the same
+    # characters the buffer does.
+    let (runeBytes, w) = text.charCellsAt(bytePos, currentWidth, tabStop)
 
     if startsNewWrapSegment(currentWidth, w, maxWidth):
       # Character doesn't fit — return without including it
@@ -301,6 +307,33 @@ proc displayWidthSubstrFromByte*(
     bytePos += runeBytes
 
   return (charCount, currentWidth, bytePos)
+
+proc skipWrapRows*(
+    text: string, startByte, rows, maxWidth, tabStop: int
+): tuple[endByte, chars, skipped: int] =
+  ## Steps over up to `rows` wrap rows from `startByte`, wrapping like
+  ## `displayWidthSubstrFromByte`: the next row's start byte, the characters
+  ## and rows stepped over. The last row ends at the text end.
+  var
+    pos = startByte
+    cell = 0
+  if rows <= 0 or pos >= text.len:
+    return (pos, 0, 0)
+  while pos < text.len:
+    var (size, width) = text.charCellsAt(pos, cell, tabStop)
+    if startsNewWrapSegment(cell, width, maxWidth):
+      result.skipped.inc
+      if result.skipped == rows:
+        result.endByte = pos
+        return
+      cell = 0
+      # A tab's width depends on the cell it starts at.
+      width = text.charCellsAt(pos, 0, tabStop)[1]
+    cell += width
+    pos += size
+    result.chars.inc
+  result.endByte = text.len
+  result.skipped.inc
 
 proc charAtScreenX*(
     text: string, startChar: int, targetDisplayX: int, tabStop: int
@@ -351,23 +384,17 @@ proc calculateWrapCount*(text: string, maxWidth: int, tabStop: int): int =
   result = 1
   var segmentWidth = 0
 
-  for (rune, _) in text.chars:
-    let w =
-      if rune == TAB_CHAR:
-        tabAdvance(segmentWidth, tabStop)
-      else:
-        charWidth(rune)
+  var pos = 0
+  while pos < text.len:
+    let (size, w) = text.charCellsAt(pos, segmentWidth, tabStop)
 
     if startsNewWrapSegment(segmentWidth, w, maxWidth):
       result += 1
       # Recalculate width in new segment context (tab width depends on position)
-      segmentWidth =
-        if rune == TAB_CHAR:
-          tabAdvance(0, tabStop)
-        else:
-          w
+      segmentWidth = text.charCellsAt(pos, 0, tabStop)[1]
     else:
       segmentWidth += w
+    pos += size
 
 iterator wrappedCells*(
     text: string, maxWidth, tabStop: int
@@ -613,18 +640,57 @@ proc displayWidthUpToWithTabs*(text: string, charPos: int, tabStop: int): int =
 
     currentChar += 1
 
-proc cellsAt*(text: string, column, tabStop: int): tuple[first, last: int] =
-  ## The cells the cursor on character `column` of `text` is drawn over: a
-  ## zero-width mark's is the cell after the character before it. Past the
-  ## end, the one cell after the text.
-  var cell, at = 0
+proc cellSpotOf*(
+    text: string, column: int, lineWrap: bool, maxWidth, tabStop: int
+): CellSpot =
+  ## The `CellSpot` of character `column` of `text`, in rows `maxWidth` cells
+  ## wide as `wrappedCells` lays them out with `lineWrap`, else in one row. A
+  ## zero-width mark covers the cell after the character before it, past the
+  ## right edge of a full wrapped row too, and a tab in a wrapped row ends at
+  ## that edge. A negative column is the line start.
+  if column < 0:
+    return CellSpot()
+  var at, row, cell = 0
   for (rune, _) in text.chars:
-    let width = rune.runeCells(cell, tabStop)
+    var width = rune.runeCells(cell, tabStop)
+    if lineWrap and startsNewWrapSegment(cell, width, maxWidth):
+      row.inc
+      cell = 0
+      width = rune.runeCells(0, tabStop)
     if at == column:
-      return (cell, cell + max(width, 1) - 1)
+      let ends = cell + max(width, 1)
+      return CellSpot(
+        row: row,
+        first: cell,
+        last: max(cell, (if lineWrap: min(ends, maxWidth) else: ends) - 1),
+        tab: rune == TAB_CHAR,
+      )
     cell += width
-    at += 1
-  (cell, cell)
+    at.inc
+  CellSpot(row: row, first: cell, last: cell)
+
+proc cachedCellSpot*(
+    cache: WrapCountCache,
+    buffer: TextBuffer,
+    line, column: int,
+    lineWrap: bool,
+    maxWidth, tabStop: int,
+): CellSpot =
+  ## `cellSpotOf` for `column` of `line`, memoized until the text or the
+  ## layout changes.
+  let key = CellSpotKey(
+    bufferId: buffer.id,
+    contentVersion: buffer.contentVersion,
+    line: line,
+    column: column,
+    maxWidth: (if lineWrap: maxWidth else: 0), # rows are cut only with wrap
+    tabStop: tabStop,
+    lineWrap: lineWrap,
+  )
+  if cache.spotKey != some(key):
+    cache.spot = buffer.getLine(line).cellSpotOf(column, lineWrap, maxWidth, tabStop)
+    cache.spotKey = some(key)
+  cache.spot
 
 proc displayWidthWithTabs*(text: string, tabStop: int): int =
   ## Calculate the display width of a string, accounting for tab characters
@@ -817,24 +883,23 @@ proc bottomAreaHeight*(state: EditorState, width: int): int =
   ## command-line area and the status line right above it.
   state.commandLineAreaHeight(width) + (if state.showStatusLine: 1 else: 0)
 
-proc isWhitespace(rune: Rune): bool =
-  ## Check if a rune is a whitespace character (space, tab, full-width space)
-  rune == ' '.Rune or rune == TAB_CHAR or rune == FULLWIDTH_SPACE
-
-proc findTrailingSpaceStart*(text: string): int =
-  ## Find the character index where trailing spaces start.
-  ## Returns the character count (length) if no trailing spaces.
-  ## Returns 0 if the entire line is whitespace.
-  # Single forward pass tracking the last non-whitespace rune index; avoids
-  # materializing the whole line into a `seq[Rune]` (an allocation per visible
-  # line per frame on the render hot path).
+proc findTrailingSpaceStart*(text: string, lineEnd: int): int =
+  ## The column where the trailing whitespace (space, tab, U+3000) of `text`
+  ## starts, given `lineEnd`, its `charLen`: `lineEnd` when there is none and
+  ## 0 when the whole line is whitespace.
+  # Scan back from the end so a long line costs only its trailing run. Safe:
+  # ASCII and the U+3000 sequence `E3 80 80` are never the tail of an earlier
+  # character.
   var
-    idx = 0
-    lastNonSpace = -1
-  for (r, _) in text.chars:
-    if not isWhitespace(r):
-      lastNonSpace = idx
-    inc idx
-
-  # Index after the last non-whitespace rune (0 when empty or all whitespace).
-  lastNonSpace + 1
+    i = text.len
+    spaces = 0
+  while i > 0:
+    if text[i - 1] in {' ', '\t'}:
+      dec i
+    elif i >= 3 and text[i - 3] == '\xE3' and text[i - 2] == '\x80' and
+        text[i - 1] == '\x80':
+      i -= 3
+    else:
+      break
+    inc spaces
+  lineEnd - spaces

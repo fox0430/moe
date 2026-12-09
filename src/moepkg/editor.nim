@@ -327,8 +327,6 @@ proc newEditor*(
     )
   )
   result.windowManager.activeWindowIndex = 0
-  result.state.activeWindow = result.windowManager.windows[0]
-  result.state.windowDisplay.currentBufferId = initialBuffer.id
   logDebug(
     "editor",
     "Default window created, windows.len: " & $result.windowManager.windows.len,
@@ -336,6 +334,8 @@ proc newEditor*(
 
   result.motionController =
     newMotionController(initialBuffer, result.state, initialViewport)
+  # Enter the first window: motions share its wrap cache from the start.
+  result.syncActiveWindow(checkCursor = false)
 
   result.handlerManager = newHandlerManager(
     result.motionController, keyRegistry, cmdLineParser, cmdConfig, cmdRegistry,
