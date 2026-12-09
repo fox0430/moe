@@ -62,6 +62,30 @@ jobs:
     steps:
     - uses: actions/checkout@v7
 
+    # Git for Windows 2.56.1.2 no longer ships unzip, which
+    # setup-nim-action@v2 runs as `unzip -q nim.zip`. The bsdtar in
+    # System32 reads zip archives. Drop this once the action stops
+    # calling unzip. Skipped when the image has unzip again.
+    - name: Provide unzip for setup-nim-action
+      shell: bash
+      run: |
+        if command -v unzip >/dev/null; then
+          echo "unzip found at $(command -v unzip); shim not needed"
+          exit 0
+        fi
+        dir="$(cygpath -u "$RUNNER_TEMP")/unzip-shim"
+        mkdir -p "$dir"
+        cat > "$dir/unzip" <<'EOF'
+        #!/bin/bash
+        [[ $1 == -q ]] && shift
+        if [[ $# -ne 1 || $1 == -* ]]; then
+          echo "unzip shim: only 'unzip [-q] FILE' is supported" >&2
+          exit 2
+        fi
+        exec /c/Windows/System32/tar.exe -xf "$1"
+        EOF
+        cygpath -w "$dir" >> "$GITHUB_PATH"
+
     - uses: jiro4989/setup-nim-action@v2
       with:
         nim-version: 'stable'
