@@ -90,8 +90,8 @@
       }
     },
     "chronos": {
-      "version": "4.4.1",
-      "vcsRevision": "40f8087c815403d64e3dd4044411022cc4bedd5b",
+      "version": "4.6.0",
+      "vcsRevision": "4df99a511ad12ee90fe758004c22d9e6fac83e60",
       "url": "https://github.com/status-im/nim-chronos",
       "downloadMethod": "git",
       "dependencies": [
@@ -103,7 +103,7 @@
         "unittest2"
       ],
       "checksums": {
-        "sha1": "38d45a837f3a9d51e5851615322bf48c90f7ac69"
+        "sha1": "9399c2664ead862fefef8b75a6956e5f5f68d5ab"
       }
     },
     "unicodedb": {
