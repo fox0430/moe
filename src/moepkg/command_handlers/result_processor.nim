@@ -31,7 +31,7 @@ import
     syntax_checker, command_completion, key_bindings, key_router, lsp_integration,
     command_registry, command_line, editor_window_state, pending_input, macro_recording,
     insert_record, wanted_column, search_ops, editor_open, prompt_line,
-    editor_window_layout, config_sources,
+    editor_window_layout, config_sources, hit_enter,
   ]
 import
   backup_ops, config_ops, debug_ops, editor_ops, file_ops, handler_result,
@@ -1107,19 +1107,45 @@ proc readsKeyUnmapped*(e: Editor, keyCombo: KeyCombo): bool =
     e.state.pendingInput.waitsForOperand(e.keyRouter.registry) or
       e.cancelEndsCommand(keyCombo)
 
+proc endsMorePrompt(key: KeyCombo): bool =
+  ## The keys Vim's more-prompt ends on. It ignores the others.
+  if key.isSpecial:
+    key.modifiers == {} and key.special in {skEnter, skEscape}
+  elif key.modifiers - {kmShift} == {} and key.char == ":":
+    true
+  elif key.modifiers == {}:
+    key.char in [" ", "q"]
+  else:
+    key.isCtrlC or key.isCtrl('j')
+
 proc answerHitEnter(e: Editor, keyCombo: KeyCombo): bool =
   ## Dismiss temporary messages (e.g. :jump output) on any key, as Vim's
-  ## hit-enter prompt does. True when that uses the key up: Enter, Space,
-  ## Ctrl-J and Ctrl-C only dismiss. Vim puts any other key back to run, so
-  ## `:` starts a command line, or types itself in Insert mode, and the keys
-  ## after `:jump<CR>` in a mapping run.
+  ## hit-enter prompt does. True when that uses the key up: Enter, Space, q,
+  ## Ctrl-J and Ctrl-C only dismiss, and Esc too at the more-prompt. Vim puts
+  ## any other key back to run, so `:` starts a command line, or types itself
+  ## in Insert mode, and the keys after `:jump<CR>` in a mapping run when the
+  ## messages fit on the screen. Messages taller than it scroll on the keys
+  ## of Vim's more-prompt instead, which reads the keys after them too, and
+  ## stay up on the keys it ignores.
   if e.state.ui.tempMessages.len == 0:
     return false
-  e.state.ui.tempMessages = @[]
+  let
+    lineCount = e.state.ui.tempMessages.len
+    rows = tempMessageRows(e.screenSize.height)
+    top = hitEnterScroll(keyCombo, e.state.ui.tempMessagesTop, lineCount, rows)
+  if top.isSome:
+    e.state.ui.tempMessagesTop = top.get
+    return true
+  let more = showsMore(e.state.ui.tempMessagesTop, lineCount, rows)
+  if more and not keyCombo.endsMorePrompt:
+    return true
+  e.state.ui.clearTempMessages()
   if keyCombo.isSpecial:
-    return keyCombo.special == skEnter and keyCombo.modifiers == {}
+    if keyCombo.modifiers != {}:
+      return false
+    return keyCombo.special == skEnter or (more and keyCombo.special == skEscape)
   if keyCombo.modifiers == {}:
-    return keyCombo.char == " "
+    return keyCombo.char in [" ", "q"]
   keyCombo.isCtrlC or keyCombo.isCtrl('j')
 
 proc runAsItself(manager: HandlerManager, e: Editor, key: KeyInput): ReplayOutcome =

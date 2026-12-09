@@ -23,7 +23,7 @@
 import std/[os, unicode]
 from std/strutils import splitLines
 
-import ../[app_info, buffer, editor, git_conflict, types, unicode_utils]
+import ../[app_info, buffer, editor, git_conflict, hit_enter, types, unicode_utils]
 
 import editor_ops, handler_result
 
@@ -34,7 +34,7 @@ proc processJumpResult*(e: Editor, r: HandlerResult): bool =
     if e.state.jumpList.list.len == 0:
       e.state.statusMessage = "Jump list is empty"
     else:
-      e.state.ui.tempMessages = @[]
+      e.state.ui.clearTempMessages()
       e.state.ui.tempMessages.add(" jump  line  col  file")
       for i, pos in e.state.jumpList.list:
         let marker = if i == e.state.jumpList.index: ">" else: " "
@@ -69,7 +69,7 @@ proc processChangeResult*(e: Editor, r: HandlerResult): bool =
     if live == 0:
       e.state.statusMessage = "No changes"
     else:
-      e.state.ui.tempMessages = @[]
+      e.state.ui.clearTempMessages()
       e.state.ui.tempMessages.add("change  line  col  text")
       let current = min(buf.changeListPos, live)
       for i in 0 ..< live:
@@ -96,7 +96,7 @@ proc processChangeResult*(e: Editor, r: HandlerResult): bool =
 
 proc showVersion*(e: Editor) =
   ## Show the version information in a temp message.
-  e.state.ui.tempMessages = generateVersionInfoMessage().splitLines
+  e.state.ui.showTempMessages(generateVersionInfoMessage().splitLines)
 
 proc processConflictJumpResult*(e: Editor, r: HandlerResult): bool =
   ## Jump to the next or previous git conflict marker. Returns true to continue.

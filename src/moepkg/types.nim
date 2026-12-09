@@ -1159,6 +1159,8 @@ type
     substitutePreview*: SubstitutePreview
       # Live substitute preview (like Vim's inccommand)
     tempMessages*: seq[string] # Lines to display temporarily in command area
+    tempMessagesTop*: int
+      ## The first of `tempMessages` shown when they do not fit on the screen.
     waitNotice*: string
       ## What the editor is waiting for in place, in the command row over an
       ## open command line; empty when it waits for nothing.
