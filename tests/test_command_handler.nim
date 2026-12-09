@@ -2037,6 +2037,28 @@ suite "CommandModeHandler - handleCommandModeInput":
     let result = handler.handleCommandModeInput(buffer, ":changes")
     check result.kind == hrChanges
 
+  test "Handle :registers command":
+    let handler = setupHandler()
+    let buffer = setupBuffer()
+
+    let result = handler.handleCommandModeInput(buffer, ":registers a-")
+    check result.kind == hrRegisters
+    check result.hrRegisterNames == "a-"
+
+  test "Handle :display command":
+    let handler = setupHandler()
+    let buffer = setupBuffer()
+
+    let result = handler.handleCommandModeInput(buffer, ":display")
+    check result.kind == hrRegisters
+    check result.hrRegisterNames == ""
+
+  test ":registers takes no range":
+    let handler = setupHandler()
+    let buffer = setupBuffer()
+
+    check handler.handleCommandModeInput(buffer, ":1registers").kind != hrRegisters
+
   test "Handle :cd command":
     let handler = setupHandler()
     let buffer = setupBuffer()

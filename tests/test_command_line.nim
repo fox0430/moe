@@ -960,6 +960,8 @@ suite "CommandLine - execute additional commands":
     parser.addAlias("ju", claJumpList)
     parser.addAlias("jump", claJumpList)
     parser.addAlias("changes", claChanges)
+    parser.addAlias("registers", claRegisters)
+    parser.addAlias("display", claRegisters)
     parser.addAlias("version", claVersion)
     parser.addAlias("build", claBuild)
     parser.addAlias("debug", claDebug)
@@ -1123,6 +1125,32 @@ suite "CommandLine - execute additional commands":
   test "Execute :changes":
     let result = parser.parseAndExecute(":changes")
     check result.kind == claChanges
+
+  test "Execute :registers":
+    let result = parser.parseAndExecute(":registers")
+    check result.kind == claRegisters
+    check result.registerNames == ""
+
+  test "Execute :registers with names":
+    check parser.parseAndExecute(":registers a1").registerNames == "a1"
+    check parser.parseAndExecute(":registers a 1 \"").registerNames == "a1\""
+
+  test "Execute :registers with names run into the name":
+    check parser.parseAndExecute(":registers\"a").registerNames == "\"a"
+    check parser.parseAndExecute(":display1 b").registerNames == "1b"
+    check parser.parseAndExecute(":registers/").registerNames == "/"
+    check parser.parseAndExecute(":display/a").registerNames == "/a"
+
+  test "Execute :registers! refuses the bang":
+    for line in [":registers!", ":registers! a", ":display!a"]:
+      let result = parser.parseAndExecute(line)
+      check result.kind == claUnknown
+      check result.errorMessage == "E477: No ! allowed"
+
+  test "Execute :display":
+    let result = parser.parseAndExecute(":display ab")
+    check result.kind == claRegisters
+    check result.registerNames == "ab"
 
   test "Execute :cd":
     let result = parser.parseAndExecute(":cd")

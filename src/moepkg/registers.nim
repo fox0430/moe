@@ -147,12 +147,30 @@ proc toRegister*(content: string, isLine: bool): Register =
   else:
     Register(kind: rkChars, buffer: @[content])
 
+let NoText = "" ## The text of the one empty line an empty charwise register holds.
+
+iterator lineSpans*(r: Register): tuple[text: lent string, first, last: int] =
+  ## The register's lines as byte ranges `first .. last` of `text`, charwise
+  ## text split at its line breaks, without copying them.
+  if r.kind == rkChars and r.buffer.len == 0:
+    yield (NoText, 0, -1)
+  for line in r.buffer:
+    if r.kind == rkChars:
+      var first = 0
+      while true:
+        let lineBreak = line.find('\n', first)
+        if lineBreak < 0:
+          yield (line, first, line.high)
+          break
+        yield (line, first, lineBreak - 1)
+        first = lineBreak + 1
+    else:
+      yield (line, 0, line.high)
+
 proc asLines(r: Register): seq[string] =
   ## The register's text as lines, charwise text split at its line breaks.
-  if r.kind == rkChars:
-    r.getContent.split('\n')
-  else:
-    r.buffer
+  for (text, first, last) in r.lineSpans:
+    result.add text[first .. last]
 
 proc selectionText(raw: string): string =
   ## Text read from a system selection, its CRLF line breaks made LF.
@@ -381,18 +399,22 @@ proc setClipboardWriteAgo*(r: Registers, millisecondsAgo: int) =
 
 # Public API for getting registers
 
+proc adoptClipboard(r: Registers, reg: var Register, content: string) =
+  ## Make `reg` what CLIPBOARD was read to hold, unless a write of ours may not
+  ## have landed yet.
+  if content.len > 0 and not reg.shows(content):
+    if not r.isWithinClipboardClaimWindow:
+      reg = content.selectionText.fromSelection
+  elif content.len > 0 and r.isWithinClipboardClaimWindow:
+    # The write has landed: close the claim window so external changes
+    # are adopted again.
+    r.lastClipboardWriteTime = MonoTime()
+
 proc tryUpdateClipboardSelectionRegister(r: Registers) =
   ## Try to update clipboard selection register from system CLIPBOARD
   let clipResult = r.getFromClipboard()
   if clipResult.isOk:
-    let content = clipResult.get
-    if content.len > 0 and not r.clipboardSelection.shows(content):
-      if not r.isWithinClipboardClaimWindow:
-        r.clipboardSelection = content.selectionText.fromSelection
-    elif content.len > 0 and r.isWithinClipboardClaimWindow:
-      # The write has landed: close the claim window so external changes
-      # are adopted again.
-      r.lastClipboardWriteTime = MonoTime()
+    r.adoptClipboard(r.clipboardSelection, clipResult.get)
 
 proc tryUpdatePrimarySelectionRegister(r: Registers) =
   ## Try to update primary selection register from system PRIMARY selection
@@ -406,12 +428,7 @@ proc getNoNamedRegister*(r: Registers): Register =
   ## Get unnamed register, syncing with system CLIPBOARD.
   let clipResult = r.getFromClipboard()
   if clipResult.isOk:
-    let clipContent = clipResult.get
-    if clipContent.len > 0 and not r.noNamed.shows(clipContent):
-      if not r.isWithinClipboardClaimWindow:
-        r.noNamed = clipContent.selectionText.fromSelection
-    elif clipContent.len > 0 and r.isWithinClipboardClaimWindow:
-      r.lastClipboardWriteTime = MonoTime()
+    r.adoptClipboard(r.noNamed, clipResult.get)
   else:
     logDebug "registers",
       "Clipboard read failed, falling back to internal register: " & clipResult.error
@@ -472,6 +489,56 @@ proc getRegister*(r: Registers, name: char): Register =
     r.getClipboardRegister(name)
   else:
     Register()
+
+const ListedRegisterNames* = "\"0123456789abcdefghijklmnopqrstuvwxyz-*+"
+  ## The registers `:registers` lists, in its order, as Vim's ex_display.
+
+iterator listedRegisters*(
+    r: Registers, names: string, readSelections: bool
+): tuple[name: char, reg: lent Register] =
+  ## The registers in `names` (all when empty) that were ever written, in
+  ## `ListedRegisterNames` order, without copying them. `~` names `+`; case is
+  ## not folded, as Vim. The system selections are read only for the
+  ## registers asked for that show them, CLIPBOARD once, and only when
+  ## `readSelections`.
+  proc wanted(c: char): bool =
+    names.len == 0 or c in names or (c == '+' and '~' in names)
+
+  if readSelections:
+    if wanted('"') or wanted('+'):
+      let clip = r.getFromClipboard()
+      if clip.isOk:
+        if wanted('"'):
+          r.adoptClipboard(r.noNamed, clip.get)
+        if wanted('+'):
+          r.adoptClipboard(r.clipboardSelection, clip.get)
+    if wanted('*'):
+      r.tryUpdatePrimarySelectionRegister()
+
+  for c in ListedRegisterNames:
+    if not c.wanted:
+      continue
+    case c
+    of '"':
+      if not r.noNamed.isEmpty:
+        yield (c, r.noNamed)
+    of '0' .. '9':
+      if not r.number[ord(c) - ord('0')].isEmpty:
+        yield (c, r.number[ord(c) - ord('0')])
+    of 'a' .. 'z':
+      if c in r.named and not r.named[c].isEmpty:
+        yield (c, r.named[c])
+    of '-':
+      if not r.smallDelete.isEmpty:
+        yield (c, r.smallDelete)
+    of '*':
+      if not r.primarySelection.isEmpty:
+        yield (c, r.primarySelection)
+    of '+':
+      if not r.clipboardSelection.isEmpty:
+        yield (c, r.clipboardSelection)
+    else:
+      discard
 
 proc clipboardFallbackRead*(
     r: Registers, tool: ClipboardTool, registerName: char

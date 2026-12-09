@@ -772,6 +772,8 @@ proc handleCommandModeInput*(
     HandlerResult(kind: hrJumpList)
   of claChanges:
     HandlerResult(kind: hrChanges)
+  of claRegisters:
+    HandlerResult(kind: hrRegisters, hrRegisterNames: cmdResult.registerNames)
   of claBookmarks:
     HandlerResult(kind: hrEnterBookmarkManager)
   of claVersion:

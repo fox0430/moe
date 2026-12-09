@@ -1038,6 +1038,8 @@ bool, open the enum popup, or start editing an int/float/string/color.
 | `terminal` | Open terminal emulator (default shell) |
 | `terminal command` | Run command in terminal emulator |
 | `changes` | Show Change list |
+| `registers [{names}]` | Show the registers |
+| `display [{names}]` | Show the registers |
 | `bookmarks` | Show bookmark list |
 | `ve[rsion]` | Show version information |
 | `conflictnext` | Jump to next git merge conflict block |
