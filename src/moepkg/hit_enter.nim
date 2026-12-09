@@ -22,7 +22,7 @@
 
 import std/options
 
-import types, types/key_combo_types
+import types, types/key_combo_types, key_bindings
 
 proc showTempMessages*(ui: var UiState, lines: seq[string]) =
   ## Show `lines` from their first, as a fresh listing.
@@ -38,6 +38,11 @@ proc tempMessageRows*(screenHeight: int): int =
 
 proc lastTempMessageTop*(lineCount, rows: int): int =
   max(0, lineCount - rows)
+
+proc shownTempMessageTop*(top, lineCount, rows: int): int =
+  ## The first message line shown: `top`, unless a screen grown since it was
+  ## set fits more lines below it.
+  clamp(top, 0, lastTempMessageTop(lineCount, rows))
 
 proc showsMore*(top, lineCount, rows: int): bool =
   ## Lines are left below the shown ones, so Vim's more-prompt is up rather
@@ -57,8 +62,7 @@ proc hitEnterScroll*(key: KeyCombo, top, lineCount, rows: int): Option[int] =
   let last = lastTempMessageTop(lineCount, rows)
   if rows <= 0 or last == 0:
     return none(int)
-  # A screen grown since `top` was set shows the messages from `last`.
-  let top = min(top, last)
+  let top = shownTempMessageTop(top, lineCount, rows)
   # Half the screen, as Vim's, which the border and the prompt are part of.
   let half = max(1, (rows + 2) div 2)
   var delta: int
@@ -104,3 +108,25 @@ proc hitEnterScroll*(key: KeyCombo, top, lineCount, rows: int): Option[int] =
     else:
       return none(int)
   some(clamp(top + delta, 0, last))
+
+proc endsMorePrompt*(key: KeyCombo): bool =
+  ## The keys Vim's more-prompt ends on. It ignores the others.
+  if key.isSpecial:
+    key.modifiers == {} and key.special in {skEnter, skEscape}
+  elif key.modifiers - {kmShift} == {} and key.char == ":":
+    true
+  elif key.modifiers == {}:
+    key.char in [" ", "q"]
+  else:
+    key.isCtrlC or key.isCtrl('j')
+
+proc dismissUsesKey*(key: KeyCombo, more: bool): bool =
+  ## True when dismissing the messages uses `key` up rather than putting it
+  ## back to run. `more` is whether the more-prompt was up.
+  if key.isSpecial:
+    key.modifiers == {} and
+      (key.special == skEnter or (more and key.special == skEscape))
+  elif key.modifiers == {}:
+    key.char in [" ", "q"]
+  else:
+    key.isCtrlC or key.isCtrl('j')

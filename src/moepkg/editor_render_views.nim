@@ -382,7 +382,7 @@ proc advanceLayoutForFrame*(e: Editor, area: Rect, wasResized: bool) =
     let
       lineCount = e.state.ui.tempMessages.len
       rows = tempMessageRows(area.height)
-      top = clamp(e.state.ui.tempMessagesTop, 0, lastTempMessageTop(lineCount, rows))
+      top = shownTempMessageTop(e.state.ui.tempMessagesTop, lineCount, rows)
     e.state.screenCursor.x =
       min(tempMessagePrompt(top, lineCount, rows).len, max(0, width - 1))
     e.state.screenCursor.y = area.height - 1
@@ -669,7 +669,7 @@ proc renderTempMessages*(e: Editor, buffer: var Buffer) =
   let
     messages = e.state.ui.tempMessages
     rows = tempMessageRows(buffer.area.height)
-    top = clamp(e.state.ui.tempMessagesTop, 0, lastTempMessageTop(messages.len, rows))
+    top = shownTempMessageTop(e.state.ui.tempMessagesTop, messages.len, rows)
     shown = min(messages.len, rows)
     # +2 for the border line and the prompt
     startY = max(0, buffer.area.height - (shown + 2))

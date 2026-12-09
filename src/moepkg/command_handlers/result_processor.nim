@@ -1107,17 +1107,6 @@ proc readsKeyUnmapped*(e: Editor, keyCombo: KeyCombo): bool =
     e.state.pendingInput.waitsForOperand(e.keyRouter.registry) or
       e.cancelEndsCommand(keyCombo)
 
-proc endsMorePrompt(key: KeyCombo): bool =
-  ## The keys Vim's more-prompt ends on. It ignores the others.
-  if key.isSpecial:
-    key.modifiers == {} and key.special in {skEnter, skEscape}
-  elif key.modifiers - {kmShift} == {} and key.char == ":":
-    true
-  elif key.modifiers == {}:
-    key.char in [" ", "q"]
-  else:
-    key.isCtrlC or key.isCtrl('j')
-
 proc answerHitEnter(e: Editor, keyCombo: KeyCombo): bool =
   ## Dismiss temporary messages (e.g. :jump output) on any key, as Vim's
   ## hit-enter prompt does. True when that uses the key up: Enter, Space, q,
@@ -1140,13 +1129,7 @@ proc answerHitEnter(e: Editor, keyCombo: KeyCombo): bool =
   if more and not keyCombo.endsMorePrompt:
     return true
   e.state.ui.clearTempMessages()
-  if keyCombo.isSpecial:
-    if keyCombo.modifiers != {}:
-      return false
-    return keyCombo.special == skEnter or (more and keyCombo.special == skEscape)
-  if keyCombo.modifiers == {}:
-    return keyCombo.char in [" ", "q"]
-  keyCombo.isCtrlC or keyCombo.isCtrl('j')
+  keyCombo.dismissUsesKey(more)
 
 proc runAsItself(manager: HandlerManager, e: Editor, key: KeyInput): ReplayOutcome =
   ## Run `key` with no mapping applied: a layer in front of the mode handlers
