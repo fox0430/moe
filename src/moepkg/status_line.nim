@@ -165,8 +165,10 @@ type
   Ruler = object
     text: string
     fieldWidth: int
-      ## Columns kept for `text` wherever the cursor is, as Vim's ruler width:
-      ## the file name is cut against them, not against `text`
+      ## Columns kept for `text` wherever the cursor is in its line and
+      ## whatever the mode, as Vim's ruler width: the file name is cut against
+      ## them, not against `text`. Grows with the cursor line's length and git
+      ## counts past `WidestNumber`, so it can change between lines
     cutAt: int ## Byte in `text` where it is cut, as Vim's %<: `{<}`, else its start
 
 proc shownPath(rawPath: string): string =
@@ -321,7 +323,9 @@ proc lineEndingLabel(textBuffer: TextBuffer): string =
     $textBuffer.lineEnding
 
 const
-  WidestNumber = 999 ## The ruler's field fits columns and git counts up to this
+  WidestNumber = 999
+    ## The ruler's field fits columns and git counts up to this, and grows
+    ## with the cursor's line or the counts past it
   WidestModeText = block:
     var widest = ""
     for mode in EditorMode:
@@ -361,19 +365,38 @@ proc sanitizeMarked(raw: string, at: int): tuple[text: string, at: int] =
   if result.at < 0:
     result.at = result.text.len
 
+type RulerFacts = object
+  ## Values both the ruler's text and its field use, looked up once
+  lineLen: int ## Characters of the cursor's line in the view, 0 past its end
+  counts: tuple[added, modified, deleted: int]
+
+proc rulerFacts(
+    gc: GitCacheState, buffers: StatusBuffers, cursor: BufferPosition
+): RulerFacts =
+  let view = buffers.view
+  result.lineLen =
+    if cursor.line < view.len:
+      view.getLineLen(cursor.line)
+    else:
+      0
+  if buffers.shown.fullPath.isSome:
+    result.counts = gc.gitDiffCounts(buffers.shown)
+
 proc expandSetupText(
     gc: GitCacheState,
     buffers: StatusBuffers,
     cursor: BufferPosition,
     mode: EditorMode,
     modeText, setupText: string,
+    facts: RulerFacts,
     widest = false,
 ): tuple[text: string, cutAt: int] =
   ## Parse setupText format string and replace placeholders with the values of
   ## the window showing `buffers`: lines and columns of its view, the rest of
   ## the buffer it shows. `widest` puts what changes without the
   ## buffer changing at its widest, for the ruler's field: the last line, the
-  ## widest mode, and columns and git counts up to `WidestNumber`.
+  ## widest mode, and columns and git counts at least `WidestNumber`, more when
+  ## the cursor's line or the counts are.
   ## Supported placeholders:
   ##   {lineNumber}    - Current line number (1-indexed)
   ##   {totalLines}    - Total lines in buffer
@@ -400,23 +423,25 @@ proc expandSetupText(
     # The last line also has the widest percentage
     currentLine =
       if widest:
-        totalLines
+        max(totalLines, cursor.line + 1)
       else:
         cursor.line + 1
+    lineLen = facts.lineLen
+    # Insert puts the cursor one past the line's end
     currentCol =
       if widest:
-        WidestNumber
+        max([WidestNumber, lineLen + 1, cursor.column + 1])
       else:
         cursor.column + 1
     totalCols =
       if widest:
-        WidestNumber
-      elif view.len > 0 and cursor.line < view.len:
-        view.getLineLen(cursor.line)
+        max(WidestNumber, lineLen)
       else:
-        0
+        lineLen
     percentage =
-      if totalLines > 0:
+      if widest:
+        100
+      elif totalLines > 0:
         int((currentLine.float / totalLines.float) * 100.0)
       else:
         0
@@ -433,11 +458,11 @@ proc expandSetupText(
   var gitChanges = ""
   if shown.fullPath.isSome:
     gitBranch = sanitizeForDisplay(gc.gitBranchName(shown))
-    let counts =
-      if widest:
-        (added: WidestNumber, modified: WidestNumber, deleted: WidestNumber)
-      else:
-        gc.gitDiffCounts(shown)
+    var counts = facts.counts
+    if widest:
+      counts.added = max(WidestNumber, counts.added)
+      counts.modified = max(WidestNumber, counts.modified)
+      counts.deleted = max(WidestNumber, counts.deleted)
     gitChanges = "+" & $counts.added & " ~" & $counts.modified & " -" & $counts.deleted
 
   var
@@ -521,17 +546,6 @@ proc expandSetupText(
   let (text, at) = sanitizeMarked(raw, cutAt)
   (text: text, cutAt: at)
 
-proc parseSetupText(
-    gc: GitCacheState,
-    buffers: StatusBuffers,
-    cursor: BufferPosition,
-    mode: EditorMode,
-    modeText, setupText: string,
-    widest = false,
-): string =
-  ## The status line text `setupText` makes; see `expandSetupText`.
-  expandSetupText(gc, buffers, cursor, mode, modeText, setupText, widest).text
-
 proc buildRuler(
     gc: GitCacheState,
     buffers: StatusBuffers,
@@ -544,12 +558,14 @@ proc buildRuler(
   ## format as Vim's 'rulerformat'. Not padded: the layout spaces it.
   if mode == EditorMode.FileTree:
     return
-  let format = config.effectiveSetupText
-  result.fieldWidth = charDisplayWidth(
-    parseSetupText(gc, buffers, cursor, mode, modeText, format, widest = true)
-  )
+  let
+    format = config.effectiveSetupText
+    facts = rulerFacts(gc, buffers, cursor)
   (result.text, result.cutAt) =
-    expandSetupText(gc, buffers, cursor, mode, modeText, format)
+    expandSetupText(gc, buffers, cursor, mode, modeText, format, facts)
+  result.fieldWidth = charDisplayWidth(
+    expandSetupText(gc, buffers, cursor, mode, modeText, format, facts, widest = true).text
+  )
 
 const MinCutWidth = 3 ## Narrower, a cut file name shows nothing but its mark
 
