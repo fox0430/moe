@@ -143,8 +143,10 @@ suite "pollTerminalSessions - multi-window regression":
     # first would be, and t2's state would linger until the next frame.
     check not e.terminalStates.hasKey(t1Id)
     check not e.terminalStates.hasKey(t2Id)
-    check w1.mode != EditorMode.Terminal
-    check w2.mode != EditorMode.Terminal
+    # As :bd, the first teardown closes its window and the second keeps the
+    # last one, which leaves Terminal mode.
+    check e.windowManager.windows.len == 1
+    check e.activeWindow.mode != EditorMode.Terminal
 
 suite "pollTerminalSessions - sub-mode round trip":
   proc singleTerminalEditor(): Editor =

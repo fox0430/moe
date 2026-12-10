@@ -176,8 +176,8 @@ proc processWindowResult*(e: Editor, r: HandlerResult, activeBuffer: TextBuffer)
     when defined(moe.embedded):
       e.state.statusMessage = "Terminal mode is unavailable in embedded builds"
     else:
-      # Close the Terminal tab; closeTerminalBuffer picks a successor tab and
-      # resets the window's mode to Normal.
+      # Close the session as :bd does: its windows close but the last, which
+      # shows another buffer and leaves Terminal mode.
       e.closeTerminalBuffer(e.activeWindow.tabBufferId)
     return true
   of hrFileTreeQuit:

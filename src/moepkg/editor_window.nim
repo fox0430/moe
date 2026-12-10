@@ -664,19 +664,23 @@ proc swapWindow*(e: Editor) =
   e.windowManager.swapWindows()
   e.syncActiveWindow()
 
-proc closeWindow*(e: Editor): bool =
-  ## Close the active window
-  ## Returns true if editor should quit (last window closed)
+proc closeWindowOf*(e: Editor, win: EditorWindow): bool =
+  ## Close `win`. The focus moves only when `win` is the active window, as
+  ## Vim's win_close. Returns true if editor should quit (last window closed)
+  let index = e.windowManager.windows.find(win)
+  if index < 0:
+    return false
 
   logDebug(
     "editor",
-    "closeWindow called: windows.len=" & $e.windowManager.windows.len &
-      " activeWindowIndex=" & $e.windowManager.activeWindowIndex,
+    "closeWindowOf called: windows.len=" & $e.windowManager.windows.len &
+      " activeWindowIndex=" & $e.windowManager.activeWindowIndex & " index=" & $index,
   )
 
-  e.releaseTabLines(e.activeWindow)
+  e.releaseTabLines(win)
   # Pass screen dimensions so the post-close check can flag out-of-screen re-tiles.
-  let shouldQuit = e.windowManager.closeWindow(
+  let shouldQuit = e.windowManager.closeWindowAt(
+    index,
     e.windowStatus,
     screenWidth = e.screenSize.width,
     screenHeight = e.screenSize.height,
@@ -695,6 +699,11 @@ proc closeWindow*(e: Editor): bool =
     e.setActiveWindowScreenCursor(e.activeWindow)
 
   return false
+
+proc closeWindow*(e: Editor): bool =
+  ## Close the active window
+  ## Returns true if editor should quit (last window closed)
+  e.closeWindowOf(e.activeWindow)
 
 proc closeFileTree*(e: Editor) =
   ## Close the FileTree sidebar, the active window. When it is the last

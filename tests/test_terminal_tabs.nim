@@ -469,6 +469,41 @@ suite "Terminal tabs - deleteCurrentBuffer":
     check not e.terminalStates.hasKey(termBuf.id)
     check e.activeWindow.buffer == originalBuf
 
+suite "Terminal tabs - closing a session closes its windows, as :bd":
+  test "a window showing an ended session closes and the focus stays":
+    let e = createTestEditor()
+    let textBuf = e.buffers[0]
+    check e.vsplit().isOk
+    let textWindow = e.activeWindow
+    e.windowManager.activateWindow(
+      (e.windowManager.activeWindowIndex + 1) mod e.windowManager.windows.len
+    )
+    e.syncActiveWindow()
+    let termBuf = registerFakeTerminal(e, "bash")
+    e.windowManager.activateWindow(e.windowManager.windows.find(textWindow))
+    e.syncActiveWindow()
+    require e.windowManager.windows.len == 2
+
+    e.closeTerminalBuffer(termBuf.id)
+
+    check not e.terminalStates.hasKey(termBuf.id)
+    check e.windowManager.windows.len == 1
+    check e.activeWindow == textWindow
+    check e.activeWindow.tabBufferId == textBuf.id
+
+  test "closing the active window on it moves the focus as :q does":
+    let e = createTestEditor()
+    let textBuf = e.buffers[0]
+    check e.vsplit().isOk
+    let termBuf = registerFakeTerminal(e, "bash")
+    require e.windowManager.windows.len == 2
+
+    e.closeTerminalBuffer(termBuf.id)
+
+    check e.windowManager.windows.len == 1
+    check e.activeWindow.tabBufferId == textBuf.id
+    check e.activeWindow.mode == EditorMode.Normal
+
 suite "Terminal tabs - cleanupAllTerminals":
   test "Tears down every live terminal PTY and clears the state map":
     let e = createTestEditor()
