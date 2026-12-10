@@ -181,11 +181,6 @@ proc popupBorderStyle*(): Style =
 # Forward declaration
 proc cancelCompletion*(mgr: CompletionManager)
 
-proc isDigitRune(r: Rune): bool =
-  ## Check if a rune is an ASCII digit (0-9)
-  let code = int(r)
-  code >= ord('0') and code <= ord('9')
-
 iterator wordSpans(line: string): Slice[int] =
   ## The bytes of every word of `line` at least `MinWordLength` bytes long.
   ## Walks the line in place: a long line is costly to split into a seq.
