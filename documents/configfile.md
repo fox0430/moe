@@ -1482,7 +1482,7 @@ Please check more [details](lsp.md)
 | fuzzy | bool | true | Match the picker's query fuzzily; false matches each word only unbroken |
 | preview | bool | true | Preview the selected item's file |
 | sortOrder | string (enum: ascending, descending) | ascending | Sort the picker's list in ascending (best on top) or descending (best at the bottom) order |
-| showHiddenFiles | bool | false | Also list hidden files, and the files under hidden directories, in the files picker; .git and the like of other VCSs stay out. Big hidden trees such as .cache may reach the limit on files listed before the files wanted are found |
+| showHiddenFiles | bool | false | Also list hidden files, and the files under hidden directories, .git included, in the files picker. Big hidden trees such as .git and .cache may reach the limit on files listed before the files wanted are found |
 | showIgnoredFiles | bool | false | Also list the files that .gitignore, .ignore and the like leave out in the files picker. With no ignore file read, a hidden file that a `!` rule brought back goes unless showHiddenFiles is on too. Ignored trees such as node_modules may reach the limit on files listed before the files wanted are found |
 <!-- AUTO-GEN:end Picker -->
 

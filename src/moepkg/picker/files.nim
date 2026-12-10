@@ -43,10 +43,6 @@ const
     ## line.
   MatchWaitSlice = initDuration(milliseconds = 10)
     ## How long a wait for the list waits between looks at Ctrl-C.
-  VcsStores =
-    [".git", ".hg", ".svn", ".jj", ".bzr", ".pijul", ".sl", ".fslckout", "_FOSSIL_"]
-    ## Always kept out, hidden files listed or not: no ignore file names them.
-    ## Directories but Fossil's checkout databases.
 
 var filesPool: Option[Pool]
   ## Kept for the life of the process, as shirabe asks; made on first use.
@@ -74,12 +70,10 @@ proc fileItem(prefix, path: string): PickerItem =
   )
 
 proc walkOptions(hidden, ignored: bool): WalkOptions =
-  ## shirabe's defaults but `VcsStores`, as `rg -g '!.git'`; with `hidden`,
-  ## hidden entries too; with `ignored`, no ignore file honored, as
+  ## shirabe's defaults; with `hidden`, hidden entries too, `.git` among
+  ## them, as `rg --hidden`; with `ignored`, no ignore file honored, as
   ## `rg --no-ignore`.
   result = defaultWalkOptions()
-  for store in VcsStores:
-    result.globs.add "!" & store
   if hidden:
     result.hidden = true
   if ignored:
@@ -99,15 +93,7 @@ proc startFiles*(
       s.state = pssFailed
       s.message = "Cannot get the working directory: " & error.msg.forDisplay
       return
-  let run =
-    try:
-      pool().startFiles(s.root, walkOptions(hidden, ignored), maxFiles = limit)
-    except GlobError as error:
-      # The globs are the constant `VcsStores`; a test lists with them.
-      s.state = pssFailed
-      s.message =
-        "Internal error: a VcsStores glob does not parse: " & error.msg.forDisplay
-      return
+  let run = pool().startFiles(s.root, walkOptions(hidden, ignored), maxFiles = limit)
   s.files = PickerFilesRun(run: run, limit: limit)
 
 proc outOfTime(deadline: Option[MonoTime]): bool =

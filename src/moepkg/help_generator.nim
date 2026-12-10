@@ -1017,11 +1017,11 @@ const PickerIntro* =
   "list keeps the source's order. With `[Picker] sortOrder = \"descending\"` the best\n" &
   "item is on the list's bottom row and the rest go up from it; the keys still move\n" &
   "down and up the screen. With `[Picker] showHiddenFiles = true` `files` lists\n" &
-  "hidden files too, but not `.git` and the like of other VCSs, and with `[Picker]\n" &
-  "showIgnoredFiles = true` ignored files too, as `rg --no-ignore` does: a hidden\n" &
-  "file a `!` rule brought back then goes unless hidden files are listed too.\n" &
-  "Either may reach the limit on files listed before the files wanted are found,\n" &
-  "with `.cache` or `node_modules` and the like. A resume keeps the files listed\n" &
+  "hidden files too, `.git` included, and with `[Picker] showIgnoredFiles = true`\n" &
+  "ignored files too, as `rg --no-ignore` does: a hidden file a `!` rule brought\n" &
+  "back then goes unless hidden files are listed too. Either may reach the limit\n" &
+  "on files listed before the files wanted are found, with `.git`, `.cache` or\n" &
+  "`node_modules` and the like. A resume keeps the files listed\n" &
   "before the options changed. The query is edited as the command line is, but for\n" &
   "these keys, or in Normal mode, which Esc goes to. Command-line mappings (`cmap`)\n" &
   "apply to the query, and none in its Normal mode, which is for going through the\n" &

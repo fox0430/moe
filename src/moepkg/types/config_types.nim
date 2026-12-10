@@ -596,7 +596,7 @@ type
     showHiddenFiles* {.
       cfg,
       cfgDocDescription:
-        "Also list hidden files, and the files under hidden directories, in the files picker; .git and the like of other VCSs stay out. Big hidden trees such as .cache may reach the limit on files listed before the files wanted are found"
+        "Also list hidden files, and the files under hidden directories, .git included, in the files picker. Big hidden trees such as .git and .cache may reach the limit on files listed before the files wanted are found"
     .}: bool
     showIgnoredFiles* {.
       cfg,

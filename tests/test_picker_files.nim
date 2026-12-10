@@ -140,7 +140,7 @@ suite "picker: files":
     check e.state.picker.keys == @["a.txt"]
     check e.state.picker.state == pssDone
 
-  test "With hidden, hidden files are listed, but not VCS dirs nor ignored files":
+  test "With hidden, hidden files are listed, VCS stores too, but not ignored files":
     createDir(dir / ".git")
     for vcs in [".hg", ".svn", ".jj", ".bzr", ".pijul", ".sl"]:
       createDir(dir / vcs)
@@ -159,14 +159,29 @@ suite "picker: files":
     createDir(dir / "wt")
     writeFile(dir / "wt" / ".git", "gitdir: elsewhere\n")
     writeFile(dir / "wt" / "b.txt", "")
-    # Fossil's checkout database is a file, `_FOSSIL_` on Windows.
+    # Fossil's checkout database is a file.
     writeFile(dir / ".fslckout", "")
-    writeFile(dir / "_FOSSIL_", "")
     let e = newFilesEditor()
     e.openFiles(hidden = true)
     check e.settle()
     check e.state.picker.sortedKeys ==
-      @[".config" / "c.toml", ".gitignore", ".hidden", "a.txt", "wt" / "b.txt"]
+      @[
+        ".bzr" / "store",
+        ".config" / "c.toml",
+        ".fslckout",
+        ".git" / "config",
+        ".gitignore",
+        ".hg" / "store",
+        ".hidden",
+        ".jj" / "store",
+        ".pijul" / "store",
+        ".sl" / "store",
+        ".svn" / "store",
+        "a.txt",
+        "sub" / ".git" / "HEAD",
+        "wt" / ".git",
+        "wt" / "b.txt",
+      ]
     check e.state.picker.state == pssDone
 
   test "With ignored, what every kind of ignore file leaves out is listed":
@@ -182,13 +197,25 @@ suite "picker: files":
     writeFile(dir / "local.txt", "")
     writeFile(dir / ".hidden.log", "")
     writeFile(dir / "build" / "out.txt", "")
-    # Not hidden, yet a VCS store: out in every mode.
+    # A VCS store, but not hidden: listed in every mode, as rg.
     writeFile(dir / "_FOSSIL_", "")
     let ignored = @["build" / "out.txt", "local.txt", "secret.txt", "x.log"]
     for (hidden, ignore, expected) in [
-      (false, false, @["a.txt"]),
-      (false, true, @["a.txt"] & ignored),
-      (true, true, @[".gitignore", ".hidden.log", ".ignore", "a.txt"] & ignored),
+      (false, false, @["_FOSSIL_", "a.txt"]),
+      (false, true, @["_FOSSIL_", "a.txt"] & ignored),
+      (
+        true,
+        true,
+        @[
+          ".git" / "config",
+          ".git" / "info" / "exclude",
+          ".gitignore",
+          ".hidden.log",
+          ".ignore",
+          "_FOSSIL_",
+          "a.txt",
+        ] & ignored,
+      ),
     ]:
       let e = newFilesEditor()
       e.openFiles(hidden = hidden, ignored = ignore)
