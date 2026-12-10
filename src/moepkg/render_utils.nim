@@ -27,6 +27,7 @@ import std/[options, strutils, unicode]
 import celina_backend as celina
 
 import types, buffer/core, unicode_utils, color, modes, sidebar
+import types/window_manager_types
 
 # Rendering constants
 const
@@ -756,11 +757,16 @@ type WindowStatus* = enum
   wsBottomWindows
   wsEveryWindow
 
-func windowAreaHeight*(screenHeight: int): int =
-  ## Rows the windows tile: the screen without the command row below them.
-  ## A viewport never includes the command row; a transiently grown command-line
+func windowArea*(screenWidth, screenHeight: int, showTabLine: bool): WindowArea =
+  ## Where the windows tile on a screen of this size: below the tab line, as
+  ## Vim's tabline is outside every window, and above the command row. A
+  ## viewport never includes the command row; a transiently grown command-line
   ## area overlaps the bottom windows and is never baked into their geometry.
-  screenHeight - CommandRowHeight
+  ## At least one row, so a window keeps a positive height on a tiny screen.
+  let top = if showTabLine: TabLineHeight else: 0
+  WindowArea(
+    top: top, bottom: max(top + 1, screenHeight - CommandRowHeight), width: screenWidth
+  )
 
 func windowStatusRows*(status: WindowStatus, isBottomWindow: bool): int =
   ## Rows of a window's own viewport taken by a status line.

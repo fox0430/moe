@@ -732,17 +732,6 @@ suite "Editor - going to another buffer is a jump, as Vim's setpcmark":
       check e.activeWindow.tabBufferId == aId
       check e.lastJump.bufferId == bId
 
-  test "gt to another tab is a jump, as Vim's set_curbuf":
-    filesOnDisk("moe_jump_gt"):
-      let e = createTestEditor()
-      check e.editFile(a).isOk
-      check e.editFile(b).isOk
-      let bId = e.activeWindow.tabBufferId
-      e.activeWindow.cursor = BufferPosition(line: 1, column: 0)
-      e.switchToNextTab()
-      check e.activeWindow.tabBufferId != bId
-      check e.lastJump == JumpPosition(bufferId: bId, line: 1, column: 0)
-
   test ":b from under a viewer is a jump from the file it covers":
     filesOnDisk("moe_jump_b_viewer"):
       let e = createTestEditor()
@@ -2605,7 +2594,8 @@ suite "Startup window - FileTree":
     const
       termWidth = 120
       termHeight = 40
-      viewportHeight = termHeight - StatusLineReserve
+      # The windows start below the tab line.
+      viewportHeight = termHeight - StatusLineReserve - TabLineHeight
 
     let win = e.activeWindow
     win.viewport.width = termWidth
@@ -2656,7 +2646,8 @@ suite "Startup window - FileTree":
     const
       termWidth = 120
       termHeight = 40
-      viewportHeight = termHeight - StatusLineReserve
+      # The windows start below the tab line.
+      viewportHeight = termHeight - StatusLineReserve - TabLineHeight
 
     let win = e.activeWindow
     win.viewport.width = termWidth
@@ -2678,7 +2669,8 @@ suite "Startup window - FileTree":
     const
       termWidth = 200
       termHeight = 50
-      viewportHeight = termHeight - StatusLineReserve
+      # The windows start below the tab line.
+      viewportHeight = termHeight - StatusLineReserve - TabLineHeight
 
     let win = e.activeWindow
     win.viewport.width = termWidth
@@ -2711,7 +2703,8 @@ suite "Startup window - FileTree":
     const
       termWidth = 120
       termHeight = 40
-      viewportHeight = termHeight - StatusLineReserve
+      # The windows start below the tab line.
+      viewportHeight = termHeight - StatusLineReserve - TabLineHeight
 
     let win = e.activeWindow
     win.viewport.width = termWidth
@@ -2755,7 +2748,8 @@ suite "Startup window - FileTree":
     const
       termWidth = 160
       termHeight = 48
-      viewportHeight = termHeight - StatusLineReserve
+      # The windows start below the tab line.
+      viewportHeight = termHeight - StatusLineReserve - TabLineHeight
 
     let win = e.activeWindow
     win.viewport.width = termWidth
@@ -2774,7 +2768,8 @@ suite "Startup window - FileTree":
     const
       termWidth = 120
       termHeight = 40
-      viewportHeight = termHeight - StatusLineReserve
+      # The windows start below the tab line.
+      viewportHeight = termHeight - StatusLineReserve - TabLineHeight
 
     let win = e.activeWindow
     win.viewport.width = termWidth
@@ -2815,7 +2810,8 @@ suite "Startup window - FileTree":
     const
       termWidth = 160
       termHeight = 40
-      viewportHeight = termHeight - StatusLineReserve
+      # The windows start below the tab line.
+      viewportHeight = termHeight - StatusLineReserve - TabLineHeight
 
     let win = e.activeWindow
     win.viewport.width = termWidth
@@ -2862,7 +2858,8 @@ suite "Startup window - FileTree":
     const
       termWidth = 120
       termHeight = 40
-      viewportHeight = termHeight - StatusLineReserve
+      # The windows start below the tab line.
+      viewportHeight = termHeight - StatusLineReserve - TabLineHeight
 
     let win = e.activeWindow
     win.viewport.width = termWidth
@@ -2911,7 +2908,8 @@ suite "Startup window - FileTree":
     const
       termWidth = 120
       termHeight = 40
-      viewportHeight = termHeight - StatusLineReserve
+      # The windows start below the tab line.
+      viewportHeight = termHeight - StatusLineReserve - TabLineHeight
 
     let win = e.activeWindow
     win.viewport.width = termWidth
@@ -5519,16 +5517,6 @@ suite "Editor - :bnext walks every buffer in the active window":
     e.switchToFirstBuffer()
     check e.state.statusMessage == ""
 
-  test "gt with one tab stays silently, as Vim's gt with one tab page":
-    let e = createTestEditor()
-    require e.activeWindow.bufferIds.len == 1
-    let tab = e.activeWindow.tabBufferId
-    e.state.statusMessage = "stale"
-    e.switchToNextTab()
-    e.switchToPrevTab()
-    check e.activeWindow.tabBufferId == tab
-    check e.state.statusMessage == ""
-
   test "with one buffer :bnext stays, as Vim does":
     let e = createTestEditor()
     require e.buffers.len == 1
@@ -5593,50 +5581,6 @@ suite "Editor - :bnext walks every buffer in the active window":
     e.switchToNextBuffer()
     check e.activeWindow.shownBufferId == win.tabBufferId
     check e.activeBuffer() == win.buffer
-
-  test "gt from a window under a viewer stays and leaves the viewer":
-    let (e, paths) = splitFiles("moe_bnext_gt_viewer")
-    defer:
-      paths.remove()
-    let tabs = e.windowManager.previousWindow
-    e.focusWindow(e.windowManager.windows.find(tabs))
-    e.openViewer()
-
-    e.switchToNextTab()
-
-    check e.activeWindow == tabs
-    check tabs.viewerEntry.isNone
-
-  test "gt passes over a deleted tab and keeps it in the list":
-    let (e, paths) = splitFiles("moe_bnext_stale")
-    defer:
-      paths.remove()
-    let tabs = e.windowManager.previousWindow
-    e.focusWindow(e.windowManager.windows.find(tabs))
-    let stale = BufferId(999_999)
-    tabs.bufferIds.add stale
-
-    e.switchToNextTab()
-
-    check e.activeWindow.tabBufferId != stale
-    check e.state.statusMessage == ""
-    check stale in tabs.bufferIds
-
-  test "gt stays in the window":
-    let (e, paths) = splitFiles("moe_bnext_gt")
-    defer:
-      paths.remove()
-    let index = e.windowManager.windows.find(e.windowManager.previousWindow)
-    let win = e.windowManager.windows[index]
-    e.focusWindow(index)
-    require win.bufferIds.len >= 2
-    let before = win.tabBufferId
-
-    for _ in 0 ..< win.bufferIds.len:
-      e.switchToNextTab()
-      check e.activeWindow == win
-
-    check win.tabBufferId == before
 
 suite "Editor - listings start on the current file":
   test "The filer starts on the current file":

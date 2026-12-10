@@ -66,9 +66,6 @@ type PassthroughKind* = enum
   ptBufferDelete
   ptNewFile
   ptEnterFiler
-  # buffer.*
-  ptBufferNextTab
-  ptBufferPrevTab
   # quickrun
   ptQuickRun
   # editor.background
@@ -209,10 +206,6 @@ proc lookupPassthrough*(commandId: string): Option[PassthroughKind] =
     some(ptNewFile)
   of "file.open", "filer.open":
     some(ptEnterFiler)
-  of "buffer.next.tab":
-    some(ptBufferNextTab)
-  of "buffer.prev.tab":
-    some(ptBufferPrevTab)
   of "quickrun":
     some(ptQuickRun)
   of "editor.background":
@@ -313,10 +306,6 @@ proc toHandlerResult*(k: PassthroughKind): HandlerResult =
     HandlerResult(kind: hrEnew)
   of ptEnterFiler:
     HandlerResult(kind: hrEnterFiler, enterFilerPath: none(string))
-  of ptBufferNextTab:
-    HandlerResult(kind: hrBufferNextTab)
-  of ptBufferPrevTab:
-    HandlerResult(kind: hrBufferPrevTab)
   of ptQuickRun:
     HandlerResult(kind: hrQuickRun)
   of ptBackground:

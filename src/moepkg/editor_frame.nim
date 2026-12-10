@@ -555,7 +555,7 @@ proc updateForFrame*(e: Editor, area: Rect): bool =
     e.advancePickerPreview(getMonoTime(), onScreen = layout.previewShown)
 
   result = e.updateViewportSize(area)
-  e.advanceLayoutForFrame(area, result)
+  e.advanceLayoutForFrame(area)
   # After the layout, which may move the cursor onto a list's selection or
   # show the window another view.
   e.updateCursorMarks()

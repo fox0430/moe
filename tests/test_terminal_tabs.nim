@@ -34,6 +34,7 @@ import
     unicode_utils, frontend_input, config_mode, job_lanes,
   ]
 import ../src/moepkg/terminal/[pty, ansi_parser]
+import ../src/moepkg/tab_line {.all.}
 import config_test_helper
 from ../src/moepkg/config_sources import configFilePath
 import ../src/moepkg/buffer/[core, edit]
@@ -1229,6 +1230,16 @@ proc pressEscape(e: Editor) =
   discard e.handleKeyCombo(KeyCombo(isSpecial: true, special: skEscape))
 
 suite "Terminal tabs - Terminal-Normal is Normal mode over the snapshot":
+  test "the tab line marks the session's tab":
+    # The snapshot is the session's own view, as Vim's Terminal-Normal is the
+    # terminal buffer.
+    let e = createTestEditor()
+    let (termBuf, snapshot) = e.browsing("one")
+    require e.activeWindow.buffer == snapshot
+
+    check e.tabLineCurrent == some(termBuf.id)
+    check e.tabLineCenter == some(termBuf.id)
+
   test "motions run on the snapshot":
     let e = createTestEditor()
     let (termBuf, _) = e.browsing("one\r\ntwo\r\nthree")
@@ -1599,7 +1610,7 @@ suite "Terminal tabs - Terminal-Normal is Normal mode over the snapshot":
 
     var buffer = newBuffer(80, 24)
     buffer.area = Rect(x: 0, y: 0, width: 80, height: 24)
-    e.advanceLayoutForFrame(buffer, false)
+    e.advanceLayoutForFrame(buffer)
     e.renderSplitView(buffer)
 
     check e.state.cursorVisible
@@ -2703,12 +2714,11 @@ suite "Terminal tabs - cursor belongs to the active window":
     grid.cursorVisible = true
 
     var buffer = createTestBuffer()
-    e.advanceLayoutForFrame(buffer, false)
+    e.advanceLayoutForFrame(buffer)
     e.renderSplitView(buffer)
 
-    let tabLineOffset = if e.showTabLine: TabLineHeight else: 0
     check e.state.screenCursor.x == active.viewport.x + grid.cursorCol
-    check e.state.screenCursor.y == active.viewport.y + tabLineOffset + grid.cursorRow
+    check e.state.screenCursor.y == active.viewport.y + grid.cursorRow
     check e.state.cursorVisible
 
   test "the frame places the grid's cursor before the draw":
@@ -2723,15 +2733,14 @@ suite "Terminal tabs - cursor belongs to the active window":
     grid.cursorVisible = true
     e.state.cursorVisible = false
 
-    e.advanceLayoutForFrame(Rect(x: 0, y: 0, width: 80, height: 24), false)
+    e.advanceLayoutForFrame(Rect(x: 0, y: 0, width: 80, height: 24))
 
-    let tabLineOffset = if e.showTabLine: TabLineHeight else: 0
     check e.state.screenCursor.x == active.viewport.x + grid.cursorCol
-    check e.state.screenCursor.y == active.viewport.y + tabLineOffset + grid.cursorRow
+    check e.state.screenCursor.y == active.viewport.y + grid.cursorRow
     check e.state.cursorVisible
 
     grid.cursorVisible = false
-    e.advanceLayoutForFrame(Rect(x: 0, y: 0, width: 80, height: 24), false)
+    e.advanceLayoutForFrame(Rect(x: 0, y: 0, width: 80, height: 24))
 
     check not e.state.cursorVisible
 
@@ -2749,7 +2758,7 @@ suite "Terminal tabs - cursor belongs to the active window":
     inactive.modeState.terminal.grid.cursorVisible = false
 
     var buffer = createTestBuffer()
-    e.advanceLayoutForFrame(buffer, false)
+    e.advanceLayoutForFrame(buffer)
     e.renderSplitView(buffer)
 
     check e.state.cursorVisible
@@ -2777,7 +2786,7 @@ suite "Terminal tabs - cursor belongs to the active window":
     grid.cursorVisible = true
 
     var buffer = createTestBuffer()
-    e.advanceLayoutForFrame(buffer, false)
+    e.advanceLayoutForFrame(buffer)
     e.renderSplitView(buffer)
 
     check e.state.cursorVisible
@@ -3284,7 +3293,7 @@ suite "Terminal tabs - the status line names the session":
     e.showTabLine = false
     var buffer = newBuffer(120, 24)
     buffer.area = Rect(x: 0, y: 0, width: 120, height: 24)
-    e.advanceLayoutForFrame(buffer, false)
+    e.advanceLayoutForFrame(buffer)
     e.renderSplitView(buffer)
     e.renderBottomLines(buffer)
     for y in 0 ..< 24:
@@ -3345,7 +3354,7 @@ suite "Terminal tabs - the default colors are the theme's":
     e.showTabLine = false
     result = newBuffer(80, 24)
     result.area = Rect(x: 0, y: 0, width: 80, height: 24)
-    e.advanceLayoutForFrame(result, false)
+    e.advanceLayoutForFrame(result)
     e.renderSplitView(result)
 
   test "Terminal-Input: on the text and past it":

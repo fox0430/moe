@@ -282,8 +282,6 @@ With several files and `StartUp.FileOpen.autoSplit` (the default), each file ope
 | <kbd>**z**</kbd> <kbd>**D**</kbd> | Delete all folding lines |
 | <kbd>**Ctrl**</kbd> <kbd>**s**</kbd> | Selection Range (LSP) |
 | <kbd>**Space**</kbd> <kbd>**o**</kbd> | Document Symbol (LSP) |
-| <kbd>**g**</kbd> <kbd>**t**</kbd> | Switch to the next buffer tab |
-| <kbd>**g**</kbd> <kbd>**T**</kbd> | Switch to the previous buffer tab |
 | <kbd>**Ctrl**</kbd> <kbd>**o**</kbd> | Jump Back (Jumplist) |
 | <kbd>**Ctrl**</kbd> <kbd>**i**</kbd> | Jump Forward (Jumplist) |
 | <kbd>**m**</kbd> <kbd>**a**</kbd> | Set buffer-local mark a (a-z) |
@@ -644,6 +642,12 @@ the current one, and lets you switch, close, or delete them. The number in front
 number taken by `:b number`; it stays with the buffer for its whole life, so
 deleting a buffer never renumbers the others.
 
+The tab line at the top of the screen lists every buffer the same way, by buffer
+number, and marks the one the current window shows. Clicking a tab shows that
+buffer in the current window, as `:b number` does; the FileTree refuses it with
+`E1513`. When the tabs do not fit, the line keeps the current buffer in view and
+shows how many tabs each end hides, as `<2 ` and ` 3>`.
+
 `:b #` switches to the alternate buffer: the one the window showed before the
 current one. Each window has its own. A split of the same buffer takes over the
 alternate of the window it was split from. After `:sp filename` or `:vs filename`
@@ -658,12 +662,11 @@ As in Vim, going to another buffer with `:e`, `:b`, `:bnext` and the like, or
 from the buffer manager or the tab line, is a jump, and so is a bookmark chosen
 in the bookmark manager or reached with `gmn` / `gmp`, as Vim's `]'`: `Ctrl-o`
 comes back to where the window left, and `3 Ctrl-o` three jumps back.
-`:split file` and `:new` are a jump too, in the new window, and so is `gt`, as
-it shows another buffer in the window. Opening a viewer is a jump as well, in
-the new window for a split, so `Ctrl-o` in it goes back first to where the
-window stood. The jumps within a viewer go when you leave it or open it again
-over itself, and the Filer forgets them in another directory. A terminal's
-jumps are in the lines Terminal-Normal shows.
+`:split file` and `:new` are a jump too, in the new window. Opening a viewer
+is a jump as well, in the new window for a split, so `Ctrl-o` in it goes back
+first to where the window stood. The jumps within a viewer go when you leave it
+or open it again over itself, and the Filer forgets them in another directory.
+A terminal's jumps are in the lines Terminal-Normal shows.
 
 When `:b name` or `:bd name` matches several buffers equally, it reports
 `E93: More than one match`; use the number from `:ls` or a longer path instead.

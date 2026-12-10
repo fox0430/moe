@@ -215,37 +215,37 @@ proc handleRecentFileModeKeyCombo(e: Editor, keyCombo: KeyCombo): bool =
       hrEdit, hrSetBoolOption, hrSetIntOption, hrSetFloatOption, hrSetChoiceOption,
       hrToggleBoolOption, hrShowOption, hrClearSearchHighlight, hrSave, hrSaveAll,
       hrSaveAndQuit, hrSaveAllAndQuit, hrBufferNext, hrBufferPrev, hrBufferFirst,
-      hrBufferLast, hrBufferNextTab, hrBufferPrevTab, hrBuffer, hrJumpToBuffer,
-      hrBufferDelete, hrStripWhitespace, hrFilerOpenFile, hrFilerOpenFileVSplit,
-      hrFilerOpenFileHSplit, hrFilerDeleteFile, hrFilerShowInfo, hrFilerQuit,
-      hrEnterFiler, hrLogViewerQuit, hrLogViewerRefresh, hrEnterLogViewer,
-      hrHelpViewerQuit, hrEnterHelpViewer, hrQuickRun, hrBufferManagerSelectBuffer,
-      hrBufferManagerDeleteBuffer, hrBufferManagerQuit, hrEnterBufferManager,
-      hrBookmarkManagerJump, hrBookmarkManagerDelete, hrBookmarkManagerQuit,
-      hrEnterBookmarkManager, hrBackupManagerRestore, hrBackupManagerDelete,
-      hrBackupManagerOpenDiff, hrBackupManagerRefresh, hrBackupManagerQuit,
-      hrEnterBackupManager, hrRecoveryManagerRestore, hrRecoveryManagerToggleReviewed,
-      hrRecoveryManagerDiscard, hrRecoveryManagerRefresh, hrRecoveryManagerQuit,
-      hrEnterRecoveryManager, hrDiffViewerQuit, hrDiffViewerToggleView,
-      hrDiffViewerToggleWord, hrRecentFile, hrNextWindow, hrPrevWindow,
-      hrMoveWindowLeft, hrMoveWindowDown, hrMoveWindowUp, hrMoveWindowRight,
-      hrMaximizeWindowHeight, hrIncreaseWindowHeight, hrDecreaseWindowHeight,
-      hrIncreaseWindowWidth, hrDecreaseWindowWidth, hrEqualizeWindows, hrSwapWindow,
-      hrLspGotoDefinition, hrLspGotoDeclaration, hrLspFindReferences,
-      hrLspDocumentSymbol, hrLspCodeLensExecute, hrLspCallHierarchyIncoming,
-      hrLspCallHierarchyOutgoing, hrLspTypeDefinition, hrLspImplementation, hrLspHover,
-      hrLspRename, hrLspSelectionRange, hrLspDocumentLink, hrShellCommand, hrFilter,
-      hrBackground, hrJumpList, hrChanges, hrRegisters, hrVersion, hrChangeDir,
-      hrPrintWorkingDir, hrBuild, hrDebug, hrDebugViewerQuit, hrConfig, hrConfigQuit,
-      hrConfigSaveConfig, hrPutConfigFile, hrTheme, hrLspLog, hrLspFormat, hrLspRestart,
-      hrLspFold, hrLspExecuteCommand, hrSubstitute, hrSubstituteNoMatch, hrDeleteLines,
-      hrMan, hrReferencesQuit, hrReferencesJumpTo, hrDocumentSymbolQuit,
-      hrDocumentSymbolJumpTo, hrCallHierarchyQuit, hrCallHierarchyJumpTo,
-      hrCallHierarchyRequestIncoming, hrCallHierarchyRequestOutgoing, hrEnterTerminal,
-      hrTerminalQuit, hrExecCommand, hrOnlyWindow, hrEnterFileTree, hrFileTreeOpenFile,
-      hrFileTreeQuit, hrOpenUri, hrCquit, hrConflictNext, hrConflictPrev, hrMapAdd,
-      hrMapRemove, hrMapClear, hrMapList, hrPlaybackMacro, hrRepeatInsert, hrUndo,
-      hrRedo, hrJobs, hrPickerEnter, hrPickerOpen, hrSetSyntaxLanguage:
+      hrBufferLast, hrBuffer, hrJumpToBuffer, hrBufferDelete, hrStripWhitespace,
+      hrFilerOpenFile, hrFilerOpenFileVSplit, hrFilerOpenFileHSplit, hrFilerDeleteFile,
+      hrFilerShowInfo, hrFilerQuit, hrEnterFiler, hrLogViewerQuit, hrLogViewerRefresh,
+      hrEnterLogViewer, hrHelpViewerQuit, hrEnterHelpViewer, hrQuickRun,
+      hrBufferManagerSelectBuffer, hrBufferManagerDeleteBuffer, hrBufferManagerQuit,
+      hrEnterBufferManager, hrBookmarkManagerJump, hrBookmarkManagerDelete,
+      hrBookmarkManagerQuit, hrEnterBookmarkManager, hrBackupManagerRestore,
+      hrBackupManagerDelete, hrBackupManagerOpenDiff, hrBackupManagerRefresh,
+      hrBackupManagerQuit, hrEnterBackupManager, hrRecoveryManagerRestore,
+      hrRecoveryManagerToggleReviewed, hrRecoveryManagerDiscard,
+      hrRecoveryManagerRefresh, hrRecoveryManagerQuit, hrEnterRecoveryManager,
+      hrDiffViewerQuit, hrDiffViewerToggleView, hrDiffViewerToggleWord, hrRecentFile,
+      hrNextWindow, hrPrevWindow, hrMoveWindowLeft, hrMoveWindowDown, hrMoveWindowUp,
+      hrMoveWindowRight, hrMaximizeWindowHeight, hrIncreaseWindowHeight,
+      hrDecreaseWindowHeight, hrIncreaseWindowWidth, hrDecreaseWindowWidth,
+      hrEqualizeWindows, hrSwapWindow, hrLspGotoDefinition, hrLspGotoDeclaration,
+      hrLspFindReferences, hrLspDocumentSymbol, hrLspCodeLensExecute,
+      hrLspCallHierarchyIncoming, hrLspCallHierarchyOutgoing, hrLspTypeDefinition,
+      hrLspImplementation, hrLspHover, hrLspRename, hrLspSelectionRange,
+      hrLspDocumentLink, hrShellCommand, hrFilter, hrBackground, hrJumpList, hrChanges,
+      hrRegisters, hrVersion, hrChangeDir, hrPrintWorkingDir, hrBuild, hrDebug,
+      hrDebugViewerQuit, hrConfig, hrConfigQuit, hrConfigSaveConfig, hrPutConfigFile,
+      hrTheme, hrLspLog, hrLspFormat, hrLspRestart, hrLspFold, hrLspExecuteCommand,
+      hrSubstitute, hrSubstituteNoMatch, hrDeleteLines, hrMan, hrReferencesQuit,
+      hrReferencesJumpTo, hrDocumentSymbolQuit, hrDocumentSymbolJumpTo,
+      hrCallHierarchyQuit, hrCallHierarchyJumpTo, hrCallHierarchyRequestIncoming,
+      hrCallHierarchyRequestOutgoing, hrEnterTerminal, hrTerminalQuit, hrExecCommand,
+      hrOnlyWindow, hrEnterFileTree, hrFileTreeOpenFile, hrFileTreeQuit, hrOpenUri,
+      hrCquit, hrConflictNext, hrConflictPrev, hrMapAdd, hrMapRemove, hrMapClear,
+      hrMapList, hrPlaybackMacro, hrRepeatInsert, hrUndo, hrRedo, hrJobs, hrPickerEnter,
+      hrPickerOpen, hrSetSyntaxLanguage:
     discard # Not expected from RecentFile mode handler
 
   # Route overlay/mode transitions through processResult so a viewer target
@@ -504,12 +504,9 @@ proc scrollRegion(e: Editor, window: EditorWindow): GridRegion =
   ## rows are deliberately excluded so a GUI bridge can leave them stationary.
   let
     vp = window.viewport
-    tabLineOffset = if e.showTabLine: TabLineHeight else: 0
     reservedLines =
       e.calculateReservedLines(e.windowManager.windows.reachesBottom(window))
-  initGridRegion(
-    vp.y + tabLineOffset, vp.x, vp.height - tabLineOffset - reservedLines, vp.width
-  )
+  initGridRegion(vp.y, vp.x, vp.height - reservedLines, vp.width)
 
 proc scrollTextViewport(e: Editor, window: EditorWindow, deltaPhysicalRows: int): int =
   ## Move a text viewport by rendered rows, including wrapped segments and folds.
@@ -632,32 +629,16 @@ type PointerTextHit = object
   text: TextHit
 
 proc pointerTabPress(e: Editor, input: PointerInput): bool =
-  ## Switch a tab hit by a primary press. Drags and releases never switch tabs.
-  if not e.showTabLine:
+  ## Show the buffer of the tab a primary press hit in the active window, as
+  ## `:b N`: a jump, refused in the FileTree sidebar. The focus stays, as no
+  ## window owns the tab line. Drags and releases never switch tabs.
+  let tab = e.tabLineTabAt(input.row, input.column)
+  if tab.isNone:
     return false
-
-  if e.windowManager.windows.len == 1:
-    if input.row != 0:
-      return false
-    let window = e.activeWindow
-    let tabs = e.drawnTabs(window)
-    let tabIdx =
-      hitTestTabLine(tabs, window.mode, 0, window.viewport.width, input.column)
-    if tabIdx >= 0:
-      e.switchToDrawnTab(tabs[tabIdx])
-      return true
-    return false
-
-  for i, window in e.windowManager.windows:
-    let vp = window.viewport
-    if input.row == vp.y and input.column >= vp.x and input.column < vp.x + vp.width:
-      let tabs = e.drawnTabs(window)
-      let tabIdx = hitTestTabLine(tabs, window.mode, vp.x, vp.width, input.column)
-      if tabIdx >= 0:
-        e.focusWindow(i)
-        e.switchToDrawnTab(tabs[tabIdx])
-        return true
-  return false
+  let shown = e.tryActivateBuffer(tab.get)
+  if shown.isErr:
+    e.state.statusMessage = shown.error
+  true
 
 proc pointerHitInWindow(
     e: Editor, input: PointerInput, windowIndex: int
@@ -670,14 +651,6 @@ proc pointerHitInWindow(
     vp = window.viewport
   if input.column < vp.x or input.column >= vp.x + vp.width:
     return none(TextHit)
-
-  # The tab line is part of the window's rows, and `screenToTextHit`
-  # bounds the row against `vp.height - reservedLines`, so the offset comes off
-  # the reserve as well as off the row — otherwise the status row is
-  # accepted and clamped onto the last buffer line.
-  let
-    tabLineOffset = if e.showTabLine: TabLineHeight else: 0
-    adjustedRow = input.row - tabLineOffset
 
   if e.windowManager.windows.len > 1 and
       (input.row < vp.y or input.row >= vp.y + vp.height):
@@ -692,9 +665,9 @@ proc pointerHitInWindow(
     vp,
     window.buffer,
     min(input.column, lastColumn),
-    adjustedRow,
+    input.row,
     gutterWidth,
-    e.steadyReservedLines(window) + tabLineOffset,
+    e.steadyReservedLines(window),
     e.lineWrap,
     e.tabStop,
     e.wrapWidth(window),
@@ -713,9 +686,7 @@ proc windowIndexAtCell(e: Editor, row, col: int): int =
   ## the tab line, the command line, or a gap between windows. Geometry only:
   ## a Terminal window draws its grid, not its buffer, so
   ## `screenToTextHit` would miss it.
-  let
-    tabLineOffset = if e.showTabLine: TabLineHeight else: 0
-    maxBottomY = findMaxBottomY(e.windowManager.windows)
+  let maxBottomY = findMaxBottomY(e.windowManager.windows)
   for i, window in e.windowManager.windows:
     let vp = window.viewport
     if col < vp.x or col >= vp.x + vp.width:
@@ -723,7 +694,7 @@ proc windowIndexAtCell(e: Editor, row, col: int): int =
     # Same text area as pointerHitInWindow: the status line is not the
     # window's text.
     let reservedLines = e.steadyReservedLines(vp.y + vp.height == maxBottomY)
-    if row < vp.y + tabLineOffset or row >= vp.y + vp.height - reservedLines:
+    if row < vp.y or row >= vp.y + vp.height - reservedLines:
       continue
     return i
   -1
@@ -1071,14 +1042,16 @@ proc handlePointerInputCore(e: Editor, input: PointerInput): bool =
   if e.state.hasOverlay:
     return false
 
+  # Above every window, so whatever the active one shows.
+  if e.pointerTabPress(input):
+    return true
+
   # Handle pointer selection in text editing modes.
   if e.state.mode in {
     EditorMode.Normal, EditorMode.Insert, EditorMode.Visual, EditorMode.VisualLine,
     EditorMode.VisualBlock, EditorMode.Replace,
   }:
     let hit = e.pointerTextHit(input)
-    if e.pointerTabPress(input):
-      return true
     if hit.isNone:
       return false
     e.beginPointerSelection(input, hit.get)
@@ -1089,13 +1062,12 @@ proc handlePointerInputCore(e: Editor, input: PointerInput): bool =
     let filerState = e.activeWindow.modeState.filer
     let
       vp = e.activeWindow.viewport
-      tabLineOffset = if e.showTabLine: TabLineHeight else: 0
       # Same reserve the renderer uses, so the hit test maps to the drawn row.
       reservedLines = e.steadyReservedLines(e.activeWindow)
-      screenY = input.row - vp.y - tabLineOffset
+      screenY = input.row - vp.y
 
-    # Ignore clicks on tab line or status line
-    if screenY >= 0 and screenY < vp.height - tabLineOffset - reservedLines:
+    # Ignore clicks above the window or on its status line
+    if screenY >= 0 and screenY < vp.height - reservedLines:
       let clickedIndex = vp.topLine + screenY
       if clickedIndex >= 0 and clickedIndex < filerState.entries.len:
         filerState.selectedIndex = clickedIndex

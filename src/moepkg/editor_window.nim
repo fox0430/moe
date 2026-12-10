@@ -43,7 +43,6 @@ import
   motion,
   wanted_column,
   buffer
-from config_mode import endKeyInput, isEditing
 
 # Window state management procedures
 
@@ -86,10 +85,7 @@ proc syncActiveWindow*(e: Editor, checkCursor = true) =
     left.leaveVisual()
     if left.modeState.kind == mskNone:
       left.keepAim(e.state.tabStop)
-    if left.modeState.kind == mskConfig:
-      if left.modeState.config.isEditing():
-        e.state.statusMessage = "Left the Config window; the edit was cancelled"
-      left.modeState.config.endKeyInput()
+    e.endConfigEdit(left)
   e.state.activeWindow = e.activeWindow
   if checkCursor and left != e.activeWindow:
     e.checkEnteredCursor(e.activeWindow)
@@ -97,50 +93,43 @@ proc syncActiveWindow*(e: Editor, checkCursor = true) =
 
 proc setActiveWindowScreenCursor*(e: Editor, window: EditorWindow) =
   ## Calculate and set screen cursor position for the active window
-
-  # Calculate tab line offset
-  let tabLineOffset = if e.showTabLine: TabLineHeight else: 0
-
   let
     scrollbarWidth = e.calculateScrollbarWidth(window)
     # Steady reserve so the clamp agrees with the scroll (see steadyReservedLines).
     reservedLines = e.steadyReservedLines(window)
 
-  var cursorPos = e.calculateWindowCursor(
+  let cursorPos = e.calculateWindowCursor(
     window.buffer,
     window.viewport,
     window.cursor,
     e.gutterWidth(window),
-    reservedLines + tabLineOffset,
+    reservedLines,
     scrollbarWidth,
     window.wrapCountCache,
     window.cursorOnTabEnd,
   )
-  # Adjust cursor Y for tab line offset
-  cursorPos.y += tabLineOffset
   e.state.screenCursor = cursorPos
   # Note: cursorVisible is set by each mode's render function
 
 proc applyStartUpScreenSize*(e: Editor, termWidth, termHeight: int) =
   ## Apply the real terminal size before the startup files open, and again on
   ## first render. Until then the layout has the default screen size.
+  let area = windowArea(termWidth, termHeight, e.showTabLine)
   if e.windowManager.windows.len > 1:
     # Rescale the whole split layout, same as a runtime terminal resize.
-    e.windowManager.resizeWindows(
-      termWidth, termHeight, e.screenSize.width, e.screenSize.height, e.windowStatus
-    )
+    e.windowManager.resizeWindows(area, e.windowStatus)
   else:
-    # The window takes the whole terminal but the command row.
+    # The window takes the whole area, rather than its scaled size.
     let win = e.activeWindow
-    win.viewport.width = termWidth
-    win.viewport.height = windowAreaHeight(termHeight)
+    win.viewport.x = 0
+    win.viewport.y = area.top
+    win.viewport.width = area.width
+    win.viewport.height = area.height
+    e.windowManager.area = area
 
-  # Sync screenSize so the subsequent render does NOT trigger resizeWindows,
-  # which would ratio-scale from the initial default size and break the layout.
+  # So the first frame finds the windows already fit.
   e.screenSize.width = termWidth
   e.screenSize.height = termHeight
-  e.screenSize.prevWidth = termWidth
-  e.screenSize.prevHeight = termHeight
 
 # Window split procedures
 
@@ -442,7 +431,7 @@ proc vsplitWithBuffer*(
 
 proc roomForHsplit*(e: Editor): Result[(), string] =
   ## E36 unless the active window's column fits one more window.
-  e.windowManager.roomForHsplit(e.windowStatus, e.showTabLine)
+  e.windowManager.roomForHsplit(e.windowStatus)
 
 proc hsplitFile*(e: Editor, path: string, below: bool): Result[TextBuffer, string] =
   ## Open `path` in a horizontal split, above the active window or below it
@@ -641,17 +630,17 @@ proc decreaseWindowWidth*(e: Editor) =
 
 proc increaseWindowHeight*(e: Editor) =
   ## Increase the active window's height
-  e.windowManager.increaseWindowHeight(e.windowStatus, e.showTabLine)
+  e.windowManager.increaseWindowHeight(e.windowStatus)
   e.syncActiveWindow()
 
 proc decreaseWindowHeight*(e: Editor) =
   ## Decrease the active window's height
-  e.windowManager.decreaseWindowHeight(e.windowStatus, e.showTabLine)
+  e.windowManager.decreaseWindowHeight(e.windowStatus)
   e.syncActiveWindow()
 
 proc maximizeWindowHeight*(e: Editor) =
   ## Maximize the active window's height within its vertical group
-  e.windowManager.maximizeWindowHeight(e.windowStatus, e.showTabLine)
+  e.windowManager.maximizeWindowHeight(e.windowStatus)
   e.syncActiveWindow()
 
 proc equalizeWindowSizes*(e: Editor) =
@@ -678,12 +667,9 @@ proc closeWindowOf*(e: Editor, win: EditorWindow): bool =
   )
 
   e.releaseTabLines(win)
-  # Pass screen dimensions so the post-close check can flag out-of-screen re-tiles.
   let shouldQuit = e.windowManager.closeWindowAt(
     index,
     e.windowStatus,
-    screenWidth = e.screenSize.width,
-    screenHeight = e.screenSize.height,
     splitRight = e.config.standard.splitRight,
     splitBelow = e.config.standard.splitBelow,
   )
@@ -723,7 +709,7 @@ proc closeFileTree*(e: Editor) =
   let win = tabWindow(buf, ViewPort())
   e.windowManager.windows.add(win)
   e.windowManager.activateWindow(e.windowManager.windows.high)
-  e.windowManager.onlyWindow(e.screenSize.width, e.screenSize.height)
+  e.windowManager.onlyWindow()
   e.placeInTab(win, buf)
   # Placed in what the tab shows, which may not be `buf`: a Terminal-Normal copy.
   e.syncActiveWindow(checkCursor = false)

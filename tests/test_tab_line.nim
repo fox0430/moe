@@ -19,35 +19,13 @@
 
 ## Tests for tab_line.nim - Tab line rendering for moe editor
 
-import std/[unittest, options, tables, strutils]
+import std/[unittest, options, strutils]
 
 import pkg/celina
 
-import ../src/moepkg/[types, config, modes, registers, unicode_utils]
+import ../src/moepkg/[types, unicode_utils]
 import ../src/moepkg/buffer/core
 import ../src/moepkg/tab_line {.all.}
-
-proc createTestState(): EditorState =
-  ## Create a minimal EditorState for testing
-  EditorState(
-    activeWindow: EditorWindow(
-      cursor: BufferPosition(line: 0, column: 0),
-      screenCursor: CursorPosition(x: 0, y: 0),
-      mode: EditorMode.Normal,
-      previousMode: EditorMode.Normal,
-    ),
-    config: newEditorConfig(),
-    windowDisplay: WindowDisplayState(viewportReservedLines: 2),
-    pendingInput: PendingInputState(
-      macroState: MacroState(
-        registers: initTable[char, seq[string]](),
-        lastRegister: none(char),
-        playbackDepth: 0,
-      )
-    ),
-    registers: initRegisters(),
-    overlay: none(OverlayKind),
-  )
 
 proc createTestBuffer(): celina.Buffer =
   ## Create a minimal Celina Buffer for testing
@@ -68,57 +46,6 @@ proc getBufferLine(buffer: celina.Buffer, y: int): string =
   result = ""
   for x in 0 ..< buffer.area.width:
     result.add(buffer[x, y].symbol)
-
-suite "TabLine - toggleTabLine":
-  test "Toggle from false to true":
-    var state = createTestState()
-    state.showTabLine = false
-
-    toggleTabLine(state)
-
-    check state.showTabLine == true
-
-  test "Toggle from true to false":
-    var state = createTestState()
-    state.showTabLine = true
-
-    toggleTabLine(state)
-
-    check state.showTabLine == false
-
-  test "Toggle twice returns to original state":
-    var state = createTestState()
-    let original = state.showTabLine
-
-    toggleTabLine(state)
-    toggleTabLine(state)
-
-    check state.showTabLine == original
-
-suite "TabLine - setTabLineVisible":
-  test "Set visible to true":
-    var state = createTestState()
-    state.showTabLine = false
-
-    setTabLineVisible(state, true)
-
-    check state.showTabLine == true
-
-  test "Set visible to false":
-    var state = createTestState()
-    state.showTabLine = true
-
-    setTabLineVisible(state, false)
-
-    check state.showTabLine == false
-
-  test "Set to same value (idempotent)":
-    var state = createTestState()
-    state.showTabLine = true
-
-    setTabLineVisible(state, true)
-
-    check state.showTabLine == true
 
 suite "TabLine - buildTabText":
   test "Build tab text for unnamed buffer":
@@ -158,109 +85,152 @@ suite "TabLine - buildTabText":
     let text = buildTabText(buf)
     check text == " [Terminal: htop] "
 
-suite "TabLine - renderTabLine":
-  test "Does nothing when showTabLine is false":
-    var displayBuffer = createTestBuffer()
-    let buf1 = createTestTextBuffer("/path/file1.nim")
-    let buffers = @[buf1]
+suite "TabLine - tabLineLayout":
+  test "All tabs fit":
+    let layout = tabLineLayout([5, 5, 5], center = 1, width = 15)
+    check layout.first == 0
+    check layout.last == 2
+    check layout.xs == @[0, 5, 10]
+    check layout.leftHidden == 0
+    check layout.rightHidden == 0
 
-    renderTabLine(
-      buffers, some(buf1.id), EditorMode.Normal, displayBuffer, 0, 0, 80, false
-    )
+  test "The right end overflows":
+    let layout = tabLineLayout([5, 5, 5, 5], center = 0, width = 14)
+    check (layout.first, layout.last) == (0, 1)
+    check layout.xs == @[0, 5]
+    check layout.leftHidden == 0
+    check layout.rightHidden == 2
+    check layout.rightMarkerX == 10
 
-    # Buffer should remain empty (all spaces)
-    let line = getBufferLine(displayBuffer, 0)
-    check line.strip() == ""
+  test "The left end overflows":
+    let layout = tabLineLayout([5, 5, 5, 5], center = 3, width = 14)
+    check (layout.first, layout.last) == (2, 3)
+    # After "<2 ".
+    check layout.xs == @[3, 8]
+    check layout.leftHidden == 2
+    check layout.rightHidden == 0
 
+  test "Both ends overflow: the longer side loses a tab first":
+    # 10 cells before the center, 20 after: the right side goes down to the
+    # left's length, then they take turns, the left first on a tie.
+    let layout = tabLineLayout([5, 5, 5, 5, 5, 5, 5], center = 2, width = 21)
+    check (layout.first, layout.last) == (1, 3)
+    check layout.xs == @[3, 8, 13]
+    check layout.leftHidden == 1
+    check layout.rightHidden == 3
+    check layout.rightMarkerX == 18
+
+  test "Nothing when the center alone is too wide":
+    let layout = tabLineLayout([5, 30, 5], center = 1, width = 20)
+    check layout.last < layout.first
+    check layout.xs.len == 0
+    check layout.leftHidden == 0
+    check layout.rightHidden == 0
+
+  test "The markers go when only the center fits":
+    let layout = tabLineLayout([5, 10, 5], center = 1, width = 12)
+    check (layout.first, layout.last) == (1, 1)
+    check layout.xs == @[0]
+    check layout.leftHidden == 0
+    check layout.rightHidden == 0
+
+  test "No neighbour beside the center when the markers do not fit":
+    # "<1 " + 6 + 2 and 6 + " 1>" pass 8; a neighbour kept without markers
+    # would hide the other tab with no count.
+    let layout = tabLineLayout([2, 6, 2], center = 1, width = 8)
+    check (layout.first, layout.last) == (1, 1)
+    check layout.xs == @[0]
+    check layout.leftHidden == 0
+    check layout.rightHidden == 0
+
+  test "No tab hides unmarked beside a neighbour":
+    var widths = @[5, 15]
+    for i in 0 ..< 10:
+      widths.add 1
+    let layout = tabLineLayout(widths, center = 1, width = 20)
+    check (layout.first, layout.last) == (1, 1)
+    check layout.leftHidden == 0
+    check layout.rightHidden == 0
+
+  test "Without a center the tabs fill from the left":
+    let layout = tabLineLayout([5, 5, 5, 5], center = -1, width = 14)
+    check (layout.first, layout.last) == (0, 1)
+    check layout.rightHidden == 2
+
+  test "A marker counts its digits":
+    var widths: seq[int]
+    for i in 0 ..< 13:
+      widths.add 5
+    # " 12>" takes 4 cells: 5 + 4 fits in 9, not in 8.
+    check tabLineLayout(widths, center = 0, width = 9).rightHidden == 12
+    check tabLineLayout(widths, center = 0, width = 8).rightHidden == 0
+
+suite "TabLine - drawTabLine":
   test "Renders single tab":
     var displayBuffer = createTestBuffer()
     let buf1 = createTestTextBuffer("/path/file1.nim")
-    let buffers = @[buf1]
 
-    renderTabLine(
-      buffers, some(buf1.id), EditorMode.Normal, displayBuffer, 0, 0, 80, true
-    )
+    drawTabLine(@[buf1], some(buf1.id), some(buf1.id), displayBuffer, 0, 0, 80)
 
-    let line = getBufferLine(displayBuffer, 0)
-    check " file1.nim " in line
+    check " file1.nim " in getBufferLine(displayBuffer, 0)
 
   test "Renders multiple tabs":
     var displayBuffer = createTestBuffer()
     let buf1 = createTestTextBuffer("/path/file1.nim")
     let buf2 = createTestTextBuffer("/path/file2.nim")
     let buf3 = createTestTextBuffer("/path/file3.nim")
-    let buffers = @[buf1, buf2, buf3]
 
-    renderTabLine(
-      buffers, some(buf1.id), EditorMode.Normal, displayBuffer, 0, 0, 80, true
+    drawTabLine(
+      @[buf1, buf2, buf3], some(buf1.id), some(buf1.id), displayBuffer, 0, 0, 80
     )
 
     let line = getBufferLine(displayBuffer, 0)
-    check " file1.nim " in line
-    check " file2.nim " in line
-    check " file3.nim " in line
+    check line.startsWith(" file1.nim  file2.nim  file3.nim ")
 
   test "Renders modified marker":
     var displayBuffer = createTestBuffer()
     let buf1 = createTestTextBuffer("/path/file1.nim", modified = true)
-    let buffers = @[buf1]
 
-    renderTabLine(
-      buffers, some(buf1.id), EditorMode.Normal, displayBuffer, 0, 0, 80, true
-    )
+    drawTabLine(@[buf1], some(buf1.id), some(buf1.id), displayBuffer, 0, 0, 80)
 
-    let line = getBufferLine(displayBuffer, 0)
-    check " file1.nim[+] " in line
+    check " file1.nim[+] " in getBufferLine(displayBuffer, 0)
 
-  test "Stops rendering when exceeding tab line width":
+  test "Keeps the center tab and counts what each end hides":
     var displayBuffer = createTestBuffer()
-    # Create many buffers with long names
+    # " verylongfilenameN.nim " is 23 cells or more: three fit in 80 with the
+    # markers.
     var buffers: seq[TextBuffer] = @[]
     for i in 0 ..< 20:
       buffers.add(createTestTextBuffer("/path/verylongfilename" & $i & ".nim"))
 
-    renderTabLine(
-      buffers, some(buffers[0].id), EditorMode.Normal, displayBuffer, 0, 0, 40, true
+    drawTabLine(
+      buffers, some(buffers[10].id), some(buffers[10].id), displayBuffer, 0, 0, 80
     )
 
-    # Only some tabs should be rendered due to width limit
     let line = getBufferLine(displayBuffer, 0)
-    # First file should be visible
-    check "verylongfilename0" in line
-    # Later files might not fit
-    # This test just verifies no crash occurs
+    check line.startsWith("<9 ")
+    check "verylongfilename10" in line
+    check line.strip.endsWith(" 8>")
 
   test "Renders at specified Y position":
     var displayBuffer = createTestBuffer()
     let buf1 = createTestTextBuffer("/path/file1.nim")
-    let buffers = @[buf1]
 
-    renderTabLine(
-      buffers, some(buf1.id), EditorMode.Normal, displayBuffer, 5, 0, 80, true
-    )
+    drawTabLine(@[buf1], some(buf1.id), some(buf1.id), displayBuffer, 5, 0, 80)
 
-    # Line 5 should have content
-    let line5 = getBufferLine(displayBuffer, 5)
-    check " file1.nim " in line5
-
-    # Line 0 should be empty
-    let line0 = getBufferLine(displayBuffer, 0)
-    check line0.strip() == ""
+    check " file1.nim " in getBufferLine(displayBuffer, 5)
+    check getBufferLine(displayBuffer, 0).strip() == ""
 
   test "Renders at specified X position":
     var displayBuffer = createTestBuffer()
     let buf1 = createTestTextBuffer("/path/file1.nim")
-    let buffers = @[buf1]
 
-    renderTabLine(
-      buffers, some(buf1.id), EditorMode.Normal, displayBuffer, 0, 10, 70, true
-    )
+    drawTabLine(@[buf1], some(buf1.id), some(buf1.id), displayBuffer, 0, 10, 70)
 
     let line = getBufferLine(displayBuffer, 0)
     # First 10 characters should be spaces (unchanged)
     check line[0 ..< 10].strip() == ""
-    # Tab content should start after X offset
-    check " file1.nim " in line
+    check line[10 ..< 21] == " file1.nim "
 
 suite "TabLine - current tab":
   test "Marks no tab current when none is given":
@@ -269,153 +239,81 @@ suite "TabLine - current tab":
     var marked = createTestBuffer()
     var unmarked = createTestBuffer()
 
-    renderTabLine(@[buf1], some(buf1.id), EditorMode.Normal, marked, 0, 0, 80, true)
-    renderTabLine(@[buf1], none(BufferId), EditorMode.Help, unmarked, 0, 0, 80, true)
+    drawTabLine(@[buf1], some(buf1.id), some(buf1.id), marked, 0, 0, 80)
+    drawTabLine(@[buf1], none(BufferId), some(buf1.id), unmarked, 0, 0, 80)
 
     check marked[1, 0].style == getCurrentTabStyle()
     check unmarked[1, 0].style == getTabStyle()
 
-suite "TabLine - renderWindowTabLine":
-  test "Renders tab line for window":
+  test "The markers are in the tab color":
     var displayBuffer = createTestBuffer()
-    let buf1 = createTestTextBuffer("/path/file1.nim")
-    let buf2 = createTestTextBuffer("/path/file2.nim")
-    let buffers = @[buf1, buf2]
+    var buffers: seq[TextBuffer] = @[]
+    for i in 0 ..< 3:
+      buffers.add(createTestTextBuffer("/path/file" & $i & ".nim"))
 
-    renderWindowTabLine(
-      buffers, some(buf1.id), EditorMode.Normal, displayBuffer, 0, 0, 80, true, true
+    # " fileN.nim " is 11 cells: "<1 " and two tabs take 25.
+    drawTabLine(
+      buffers, some(buffers[2].id), some(buffers[2].id), displayBuffer, 0, 0, 25
     )
 
-    let line = getBufferLine(displayBuffer, 0)
-    check " file1.nim " in line
-    check " file2.nim " in line
-
-  test "Does nothing when showTabLine is false":
-    var displayBuffer = createTestBuffer()
-    let buf1 = createTestTextBuffer("/path/file1.nim")
-    let buffers = @[buf1]
-
-    renderWindowTabLine(
-      buffers, some(buf1.id), EditorMode.Normal, displayBuffer, 0, 0, 80, false, true
-    )
-
-    let line = getBufferLine(displayBuffer, 0)
-    check line.strip() == ""
+    check getBufferLine(displayBuffer, 0).startsWith("<1 ")
+    check displayBuffer[0, 0].style == getTabStyle()
 
 suite "TabLine - hitTestTabLine":
   test "Single tab - click inside":
     let buf1 = createTestTextBuffer("/path/file1.nim")
-    let buffers = @[buf1]
     # Tab text: " file1.nim " = 11 chars, range [0, 11)
-    let idx = hitTestTabLine(buffers, EditorMode.Normal, 0, 80, 5)
-    check idx == 0
+    check hitTestTabLine(@[buf1], none(BufferId), 0, 80, 5) == 0
 
   test "Single tab - click at start":
     let buf1 = createTestTextBuffer("/path/file1.nim")
-    let buffers = @[buf1]
-    let idx = hitTestTabLine(buffers, EditorMode.Normal, 0, 80, 0)
-    check idx == 0
+    check hitTestTabLine(@[buf1], none(BufferId), 0, 80, 0) == 0
 
   test "Single tab - click outside tab area":
     let buf1 = createTestTextBuffer("/path/file1.nim")
-    let buffers = @[buf1]
-    # " file1.nim " = 11 chars, so clicking at 11 should miss
-    let tabText = buildTabText(buf1)
-    let tabWidth = displayWidth(tabText)
-    let idx = hitTestTabLine(buffers, EditorMode.Normal, 0, 80, tabWidth)
-    check idx == -1
+    let tabWidth = displayWidth(buildTabText(buf1))
+    check hitTestTabLine(@[buf1], none(BufferId), 0, 80, tabWidth) == -1
 
   test "Multiple tabs - click each tab":
     let buf1 = createTestTextBuffer("/path/a.nim")
     let buf2 = createTestTextBuffer("/path/b.nim")
     let buf3 = createTestTextBuffer("/path/c.nim")
     let buffers = @[buf1, buf2, buf3]
-    # " a.nim " = 7 chars, " b.nim " = 7 chars, " c.nim " = 7 chars
     let w1 = displayWidth(buildTabText(buf1))
     let w2 = displayWidth(buildTabText(buf2))
 
-    # Click in first tab
-    check hitTestTabLine(buffers, EditorMode.Normal, 0, 80, 0) == 0
-    # Click in second tab
-    check hitTestTabLine(buffers, EditorMode.Normal, 0, 80, w1) == 1
-    # Click in third tab
-    check hitTestTabLine(buffers, EditorMode.Normal, 0, 80, w1 + w2) == 2
+    check hitTestTabLine(buffers, none(BufferId), 0, 80, 0) == 0
+    check hitTestTabLine(buffers, none(BufferId), 0, 80, w1) == 1
+    check hitTestTabLine(buffers, none(BufferId), 0, 80, w1 + w2) == 2
 
   test "Click beyond all tabs returns -1":
     let buf1 = createTestTextBuffer("/path/a.nim")
-    let buffers = @[buf1]
     let w = displayWidth(buildTabText(buf1))
-    let idx = hitTestTabLine(buffers, EditorMode.Normal, 0, 80, w + 10)
-    check idx == -1
+    check hitTestTabLine(@[buf1], none(BufferId), 0, 80, w + 10) == -1
 
   test "Tab hidden by width limit returns -1":
     let buf1 = createTestTextBuffer("/path/verylongfilename1.nim")
     let buf2 = createTestTextBuffer("/path/verylongfilename2.nim")
-    let buffers = @[buf1, buf2]
     let w1 = displayWidth(buildTabText(buf1))
-    # Use narrow width that only fits the first tab
-    let idx = hitTestTabLine(buffers, EditorMode.Normal, 0, w1, w1 + 2)
-    check idx == -1
+    # Only the first tab fits.
+    check hitTestTabLine(@[buf1, buf2], some(buf1.id), 0, w1, w1 + 2) == -1
+
+  test "A marker is no tab":
+    var buffers: seq[TextBuffer] = @[]
+    for i in 0 ..< 3:
+      buffers.add(createTestTextBuffer("/path/file" & $i & ".nim"))
+    let w = displayWidth(buildTabText(buffers[1]))
+    # "<1 " then the second and third tabs.
+    check hitTestTabLine(buffers, some(buffers[2].id), 0, 25, 0) == -1
+    check hitTestTabLine(buffers, some(buffers[2].id), 0, 25, 3) == 1
+    check hitTestTabLine(buffers, some(buffers[2].id), 0, 25, 3 + w) == 2
 
   test "With tabLineX offset":
     let buf1 = createTestTextBuffer("/path/file.nim")
-    let buffers = @[buf1]
     let w = displayWidth(buildTabText(buf1))
-    # Tab starts at X=10, so clicking at X=10 should hit tab 0
-    check hitTestTabLine(buffers, EditorMode.Normal, 10, 80, 10) == 0
-    # Clicking at X=9 (before offset) should miss
-    check hitTestTabLine(buffers, EditorMode.Normal, 10, 80, 9) == -1
-    # Clicking at X=10+w should miss (past end of tab)
-    check hitTestTabLine(buffers, EditorMode.Normal, 10, 80, 10 + w) == -1
-
-suite "TabLine - Special mode tab display":
-  test "BookmarkManager mode: tabs show filenames, not mode label":
-    ## Special modes should not override tab display.
-    ## Tabs always show buffer filenames; mode is shown in the status line.
-    var displayBuffer = createTestBuffer()
-    let buf1 = createTestTextBuffer("/path/file1.nim")
-    let buf2 = createTestTextBuffer("/path/file2.nim")
-    let buffers = @[buf1, buf2]
-
-    renderWindowTabLine(
-      buffers,
-      some(buf1.id),
-      EditorMode.BookmarkManager,
-      displayBuffer,
-      0,
-      0,
-      80,
-      true,
-      true,
-    )
-
-    let line = getBufferLine(displayBuffer, 0)
-    check " file1.nim " in line
-    check " file2.nim " in line
-    check " BOOKMARKS " notin line
-
-  test "BufferManager mode: tabs show filenames, not mode label":
-    var displayBuffer = createTestBuffer()
-    let buf1 = createTestTextBuffer("/path/file1.nim")
-    let buf2 = createTestTextBuffer("/path/file2.nim")
-    let buffers = @[buf1, buf2]
-
-    renderWindowTabLine(
-      buffers,
-      some(buf1.id),
-      EditorMode.BufferManager,
-      displayBuffer,
-      0,
-      0,
-      80,
-      true,
-      true,
-    )
-
-    let line = getBufferLine(displayBuffer, 0)
-    check " file1.nim " in line
-    check " file2.nim " in line
-    check " BUFFERS " notin line
+    check hitTestTabLine(@[buf1], none(BufferId), 10, 80, 10) == 0
+    check hitTestTabLine(@[buf1], none(BufferId), 10, 80, 9) == -1
+    check hitTestTabLine(@[buf1], none(BufferId), 10, 80, 10 + w) == -1
 
 suite "TabLine - sanitize control characters":
   proc hasControl(s: string): bool =
@@ -455,9 +353,9 @@ suite "TabLine - sanitize control characters":
     check displayWidth(buildTabText(bufCtrl)) == displayWidth(buildTabText(bufSpace))
     let buffers = @[bufCtrl]
     let w = displayWidth(buildTabText(bufCtrl))
-    check hitTestTabLine(buffers, EditorMode.Normal, 0, 80, 0) == 0
-    check hitTestTabLine(buffers, EditorMode.Normal, 0, 80, w) == -1
-    check hitTestTabLine(buffers, EditorMode.Normal, 0, 80, w - 1) == 0
+    check hitTestTabLine(buffers, none(BufferId), 0, 80, 0) == 0
+    check hitTestTabLine(buffers, none(BufferId), 0, 80, w) == -1
+    check hitTestTabLine(buffers, none(BufferId), 0, 80, w - 1) == 0
 
   test "buildTabText with modified marker still sanitizes filename":
     let buf = createTestTextBuffer("/tmp/file\x1Bname.nim", modified = true)
@@ -465,27 +363,23 @@ suite "TabLine - sanitize control characters":
     check not hasControl(txt)
     check "file name.nim[+]" in txt
 
-  test "renderTabLine sanitizes tabs with controls":
+  test "drawTabLine sanitizes tabs with controls":
     var displayBuffer = createTestBuffer()
     let buf1 = createTestTextBuffer("/path/\x1Bfile1\x00.nim")
     let buf2 = createTestTextBuffer("/path/file2\x7F.nim")
     let buffers = @[buf1, buf2]
-    renderTabLine(
-      buffers, some(buf1.id), EditorMode.Normal, displayBuffer, 0, 0, 80, true
-    )
+    drawTabLine(buffers, some(buf1.id), some(buf1.id), displayBuffer, 0, 0, 80)
     let line = getBufferLine(displayBuffer, 0)
     check not hasControl(line)
     check " file1 " in line or "file1" in line
     check "file2" in line
 
-  test "renderWindowTabLine sanitizes with displayName controls":
+  test "drawTabLine sanitizes with displayName controls":
     var displayBuffer = createTestBuffer()
     let buf1 = createTestTextBuffer("/path/file1.nim")
     buf1.displayName = some("[Term\x1B:\x00bash]")
     let buffers = @[buf1]
-    renderWindowTabLine(
-      buffers, some(buf1.id), EditorMode.Normal, displayBuffer, 0, 0, 80, true, true
-    )
+    drawTabLine(buffers, some(buf1.id), some(buf1.id), displayBuffer, 0, 0, 80)
     let line = getBufferLine(displayBuffer, 0)
     check not hasControl(line)
     check "[Term : bash]" in line
@@ -495,7 +389,7 @@ suite "TabLine - sanitize control characters":
     let buf2 = createTestTextBuffer("/path/c\x00d.nim")
     let buffers = @[buf1, buf2]
     let w1 = displayWidth(buildTabText(buf1))
-    check hitTestTabLine(buffers, EditorMode.Normal, 0, 80, 0) == 0
-    check hitTestTabLine(buffers, EditorMode.Normal, 0, 80, w1) == 1
-    check hitTestTabLine(buffers, EditorMode.Normal, 10, 80, 10) == 0
-    check hitTestTabLine(buffers, EditorMode.Normal, 10, 80, 10 + w1) == 1
+    check hitTestTabLine(buffers, none(BufferId), 0, 80, 0) == 0
+    check hitTestTabLine(buffers, none(BufferId), 0, 80, w1) == 1
+    check hitTestTabLine(buffers, none(BufferId), 10, 80, 10) == 0
+    check hitTestTabLine(buffers, none(BufferId), 10, 80, 10 + w1) == 1

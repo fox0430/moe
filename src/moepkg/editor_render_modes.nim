@@ -43,7 +43,6 @@ proc renderConfig*(
     window: EditorWindow,
     isBottomWindow: bool,
     isActiveWindow: bool,
-    tabLineOffset: int,
 ) =
   ## Render the configuration mode view within a window's viewport
   if window.modeState.kind != mskConfig:
@@ -55,7 +54,7 @@ proc renderConfig*(
 
   let
     configState = window.modeState.config
-    listStartY = window.viewport.y + tabLineOffset
+    listStartY = window.viewport.y
     listEndY = window.viewport.y + window.viewport.height - reservedBottom
     width = window.viewport.width
     startX = window.viewport.x
@@ -269,9 +268,7 @@ proc renderConfig*(
       e.state.cursorVisible = e.state.hasOverlay
 
 when not defined(moe.embedded):
-  proc placeTerminalCursor*(
-      e: Editor, window: EditorWindow, isBottomWindow: bool, tabLineOffset: int
-  ) =
+  proc placeTerminalCursor*(e: Editor, window: EditorWindow, isBottomWindow: bool) =
     ## Put the screen cursor where the grid of the active Terminal window has
     ## it, unless an overlay or a temp message owns it, and show or hide it as
     ## the grid does.
@@ -280,22 +277,18 @@ when not defined(moe.embedded):
     let
       grid = window.modeState.terminal.grid
       # Same bounds as `renderTerminal` draws the grid in.
-      maxRows = e.terminalContentRows(window, isBottomWindow, tabLineOffset)
+      maxRows = e.terminalContentRows(window, isBottomWindow)
       maxCols = window.viewport.width
     if grid.cursorVisible and grid.cursorRow < maxRows and grid.cursorCol < maxCols:
       if not e.state.hasOverlay and e.state.ui.tempMessages.len == 0:
         e.state.screenCursor.x = window.viewport.x + grid.cursorCol
-        e.state.screenCursor.y = window.viewport.y + tabLineOffset + grid.cursorRow
+        e.state.screenCursor.y = window.viewport.y + grid.cursorRow
       e.state.cursorVisible = true
     else:
       e.state.cursorVisible = false
 
   proc renderTerminal*(
-      e: Editor,
-      buffer: var Buffer,
-      window: EditorWindow,
-      isBottomWindow: bool,
-      tabLineOffset: int,
+      e: Editor, buffer: var Buffer, window: EditorWindow, isBottomWindow: bool
   ) =
     ## Render the terminal emulator grid within a window's viewport. The screen
     ## cursor comes from `placeTerminalCursor`.
@@ -306,10 +299,10 @@ when not defined(moe.embedded):
       termState = window.modeState.terminal
       grid = termState.grid
       startX = window.viewport.x
-      startY = window.viewport.y + tabLineOffset
+      startY = window.viewport.y
       # Same formula as the PTY sizing in calculateTerminalAreaDimensions, so
       # the rendered grid and the PTY size cannot diverge.
-      maxRows = e.terminalContentRows(window, isBottomWindow, tabLineOffset)
+      maxRows = e.terminalContentRows(window, isBottomWindow)
       maxCols = window.viewport.width
 
     # Render live terminal grid directly to celina buffer

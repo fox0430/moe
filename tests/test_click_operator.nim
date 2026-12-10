@@ -32,16 +32,17 @@ import
 proc pos(line, column: int): BufferPosition =
   BufferPosition(line: line, column: column)
 
-proc createTestEditor(text = "abcdefgh\nijklmnop"): Editor =
+proc createTestEditor(text = "abcdefgh\nijklmnop", tabLine = false): Editor =
+  ## The window starts on the top row, or below the tab line with `tabLine`.
   let config = newEditorConfig()
   config.clipboard.enable = false
+  config.tabLine.enable = tabLine
   result = newEditor(config)
   discard result.activeBuffer.insertText(pos(0, 0), text)
   result.activeWindow.cursor = pos(0, 0)
   result.config.standard.mouse = true
   result.activeWindow.viewport.width = 80
-  result.activeWindow.viewport.height = 24
-  result.state.showTabLine = false
+  result.activeWindow.viewport.height = 24 - result.activeWindow.viewport.y
   result.state.showLineNumbers = false
   result.state.showSidebar = false
 
@@ -371,11 +372,12 @@ suite "A click with an operator waiting":
     for wrap in [false, true]:
       for gutter in [false, true]:
         for tabLine in [false, true]:
-          let e = createTestEditor("abcdefghijklmnopqrstuvwxyz".repeat(2) & "\nend")
+          let e = createTestEditor(
+            "abcdefghijklmnopqrstuvwxyz".repeat(2) & "\nend", tabLine = tabLine
+          )
           e.state.lineWrap = wrap
           e.state.showLineNumbers = gutter
           e.state.showSidebar = gutter
-          e.state.showTabLine = tabLine
           e.activeWindow.viewport.width = 30
           if not wrap:
             e.activeWindow.viewport.leftCell = 5
@@ -462,13 +464,10 @@ suite "A click with an operator waiting":
     check e.activeBuffer.getLine(0) == "lmnop"
 
   test "a click on another tab cancels it":
-    let e = createTestEditor()
+    let e = createTestEditor(tabLine = true)
     let first = e.activeBuffer
     let second = newTextBuffer("BBBBBBBB\nCCCCCCC")
     e.addBuffer(second)
-    e.activeWindow.bufferIds.add second.id
-    e.state.showTabLine = true
-    check e.activeWindow.bufferIds.len == 2
     e.press("d")
     let was = e.activeBuffer
     for column in countup(0, 60, 4):
@@ -546,8 +545,7 @@ suite "Mouse input that cancels a waiting operator":
     check e.activeBuffer.len == 2
 
   test "the current tab":
-    let e = createTestEditor()
-    e.state.showTabLine = true
+    let e = createTestEditor(tabLine = true)
     e.press("d")
     discard e.handlePointerInput(initPointerInput(0, 1))
     check e.state.pendingInput.pendingOperator.isNone
@@ -586,11 +584,9 @@ suite "A press beside the text":
     check e.cursor == pos(0, 5)
 
   test "a search prompt stays in its window and buffer":
-    let e = createTestEditor()
+    let e = createTestEditor(tabLine = true)
     let second = newTextBuffer("BBBBBBBB")
     e.addBuffer(second)
-    e.activeWindow.bufferIds.add second.id
-    e.state.showTabLine = true
     let was = e.activeBuffer
     e.press("d", "/", "l")
     for column in 0 ..< 60:

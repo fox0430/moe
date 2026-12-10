@@ -164,7 +164,7 @@ suite "renderWindowLineWrapped - Basic behavior":
     var screenY = 0
     var lineIndex = 0
 
-    e.renderWindowLineWrapped(buffer, window, 0, ctx, screenY, lineIndex, 20, 0)
+    e.renderWindowLineWrapped(buffer, window, 0, ctx, screenY, lineIndex, 20)
 
     check screenY == 1
     check lineIndex == 1
@@ -187,7 +187,7 @@ suite "renderWindowLineWrapped - Basic behavior":
     var screenY = 0
     var lineIndex = 0
 
-    e.renderWindowLineWrapped(buffer, window, 0, ctx, screenY, lineIndex, 20, 0)
+    e.renderWindowLineWrapped(buffer, window, 0, ctx, screenY, lineIndex, 20)
 
     check screenY == 1
     check lineIndex == 1
@@ -210,7 +210,7 @@ suite "renderWindowLineWrapped - Basic behavior":
     var lineIndex = 0
 
     # Line number offset of 4 characters
-    e.renderWindowLineWrapped(buffer, window, 4, ctx, screenY, lineIndex, 20, 0)
+    e.renderWindowLineWrapped(buffer, window, 4, ctx, screenY, lineIndex, 20)
 
     check screenY == 1
     check lineIndex == 1
@@ -234,7 +234,7 @@ suite "renderWindowLineWrapped - Basic behavior":
     var screenY = 0
     var lineIndex = 0
 
-    e.renderWindowLineWrapped(buffer, window, 0, ctx, screenY, lineIndex, 20, 0)
+    e.renderWindowLineWrapped(buffer, window, 0, ctx, screenY, lineIndex, 20)
 
     # Line should wrap multiple times
     check screenY > 1
@@ -265,7 +265,7 @@ suite "renderWindowLineWrapped - Basic behavior":
     var lineIndex = 0
 
     # lineNumOffset (6) > viewport.width (4) — raw maxWidth would be -2.
-    e.renderWindowLineWrapped(buffer, window, 6, ctx, screenY, lineIndex, 20, 0)
+    e.renderWindowLineWrapped(buffer, window, 6, ctx, screenY, lineIndex, 20)
 
     check lineIndex == 1
     check screenY >= 1
@@ -292,33 +292,11 @@ suite "renderWindowLineWrapped - Basic behavior":
     var lineIndex = 0
 
     # lineNumOffset (4) == viewport.width (4) — raw maxWidth would be 0.
-    e.renderWindowLineWrapped(buffer, window, 4, ctx, screenY, lineIndex, 20, 0)
+    e.renderWindowLineWrapped(buffer, window, 4, ctx, screenY, lineIndex, 20)
 
     check lineIndex == 1
     check screenY >= 1
     check screenY <= 20
-
-  test "Render with tab line offset":
-    let e = createTestEditor()
-    var buffer = createTestBuffer()
-
-    discard e.activeBuffer.insertText(BufferPosition(line: 0, column: 0), "Test")
-
-    let window = e.windowManager.windows[0]
-    window.viewport.width = 80
-    window.viewport.height = 24
-    window.viewport.x = 0
-    window.viewport.y = 0
-
-    let ctx = RenderContext(cursorLine: 0, cursorCol: 0, windowRightEdge: 80)
-
-    var screenY = 1 # Start after tab line
-    var lineIndex = 0
-
-    e.renderWindowLineWrapped(buffer, window, 0, ctx, screenY, lineIndex, 20, 1)
-
-    check screenY == 2
-    check lineIndex == 1
 
   test "skipSegments renders from a later wrap segment (sub-line scroll)":
     let e = createTestEditor()
@@ -341,7 +319,7 @@ suite "renderWindowLineWrapped - Basic behavior":
     var screenY = 0
     var lineIndex = 0
     e.renderWindowLineWrapped(
-      buffer, window, 0, ctx, screenY, lineIndex, 20, 0, skipSegments = 1
+      buffer, window, 0, ctx, screenY, lineIndex, 20, skipSegments = 1
     )
 
     # Segment 0 is scrolled off the top; the first visible row is segment 1.
@@ -371,7 +349,7 @@ suite "renderWindowLineWrapped - Basic behavior":
     var sY1 = 0
     var lI1 = 0
     e.renderWindowLineWrapped(
-      skipBuffer, window, 4, ctx, sY1, lI1, 20, 0, skipSegments = 1
+      skipBuffer, window, 4, ctx, sY1, lI1, 20, skipSegments = 1
     )
     check skipBuffer[2, 0].symbol == " "
     check skipBuffer[4, 0].symbol == "A" # segment 1 text starts past the gutter
@@ -381,7 +359,7 @@ suite "renderWindowLineWrapped - Basic behavior":
     var sY0 = 0
     var lI0 = 0
     e.renderWindowLineWrapped(
-      fullBuffer, window, 4, ctx, sY0, lI0, 20, 0, skipSegments = 0
+      fullBuffer, window, 4, ctx, sY0, lI0, 20, skipSegments = 0
     )
     check fullBuffer[2, 0].symbol == "1"
     check fullBuffer[4, 0].symbol == "0" # segment 0 text
@@ -421,7 +399,7 @@ suite "renderWindowLineWrapped - Basic behavior":
 
     var screenY = 0
     var lineIndex = 0
-    e.renderWindowLineWrapped(buffer, window, 0, ctx, screenY, lineIndex, 20, 0)
+    e.renderWindowLineWrapped(buffer, window, 0, ctx, screenY, lineIndex, 20)
 
     check screenY == 3
     let sh = searchHighlightStyle()
@@ -524,7 +502,7 @@ suite "Cursor line in Visual mode":
     for key in keysOf(keys):
       discard e.handleKeyCombo(key)
 
-    e.renderWindow(buffer, window, 0, true, active, 0)
+    e.renderWindow(buffer, window, 0, true, active)
 
     let lineBg =
       if utility:
@@ -788,7 +766,7 @@ suite "renderWindow - Basic behavior":
     window.viewport.x = 0
     window.viewport.y = 0
 
-    e.renderWindow(buffer, window, 0, true, true, 0)
+    e.renderWindow(buffer, window, 0, true, true)
 
   test "Render window with multiple lines":
     let e = createTestEditor()
@@ -807,7 +785,7 @@ suite "renderWindow - Basic behavior":
     window.viewport.x = 0
     window.viewport.y = 0
 
-    e.renderWindow(buffer, window, 4, true, true, 0)
+    e.renderWindow(buffer, window, 4, true, true)
 
   test "Render window with line wrap enabled":
     let e = createTestEditor()
@@ -826,7 +804,7 @@ suite "renderWindow - Basic behavior":
     window.viewport.x = 0
     window.viewport.y = 0
 
-    e.renderWindow(buffer, window, 0, true, true, 0)
+    e.renderWindow(buffer, window, 0, true, true)
 
   test "Render window with line wrap disabled":
     let e = createTestEditor()
@@ -845,7 +823,7 @@ suite "renderWindow - Basic behavior":
     window.viewport.x = 0
     window.viewport.y = 0
 
-    e.renderWindow(buffer, window, 0, true, true, 0)
+    e.renderWindow(buffer, window, 0, true, true)
 
   test "Render window with sidebar enabled":
     let e = createTestEditor()
@@ -864,7 +842,7 @@ suite "renderWindow - Basic behavior":
     window.viewport.x = 0
     window.viewport.y = 0
 
-    e.renderWindow(buffer, window, 4, true, true, 0)
+    e.renderWindow(buffer, window, 4, true, true)
 
   test "Render window with sidebar disabled":
     let e = createTestEditor()
@@ -883,24 +861,7 @@ suite "renderWindow - Basic behavior":
     window.viewport.x = 0
     window.viewport.y = 0
 
-    e.renderWindow(buffer, window, 4, true, true, 0)
-
-  test "Render window with tab line offset":
-    let e = createTestEditor()
-    var buffer = createTestBuffer()
-
-    e.viewport.width = 80
-    e.viewport.height = 24
-
-    discard e.activeBuffer.insertText(BufferPosition(line: 0, column: 0), "Content")
-
-    let window = e.windowManager.windows[0]
-    window.viewport.width = 80
-    window.viewport.height = 24
-    window.viewport.x = 0
-    window.viewport.y = 0
-
-    e.renderWindow(buffer, window, 4, true, true, 1)
+    e.renderWindow(buffer, window, 4, true, true)
 
   test "Render window as non-active":
     let e = createTestEditor()
@@ -918,7 +879,7 @@ suite "renderWindow - Basic behavior":
     window.viewport.y = 0
     window.active = false
 
-    e.renderWindow(buffer, window, 4, true, false, 0)
+    e.renderWindow(buffer, window, 4, true, false)
 
   test "Render window as non-bottom":
     let e = createTestEditor()
@@ -935,7 +896,7 @@ suite "renderWindow - Basic behavior":
     window.viewport.x = 0
     window.viewport.y = 0
 
-    e.renderWindow(buffer, window, 4, false, true, 0)
+    e.renderWindow(buffer, window, 4, false, true)
 
 suite "renderWindowSeparator - Basic behavior":
   proc windowsAt(e: Editor, viewports: varargs[ViewPort]): seq[EditorWindow] =
@@ -1018,7 +979,7 @@ suite "renderWindow - Visual selection":
     window.viewport.y = 0
     window.active = true
 
-    e.renderWindow(buffer, window, 0, true, true, 0)
+    e.renderWindow(buffer, window, 0, true, true)
 
   test "Render window with visual line selection":
     let e = createTestEditor()
@@ -1041,7 +1002,7 @@ suite "renderWindow - Visual selection":
     window.viewport.y = 0
     window.active = true
 
-    e.renderWindow(buffer, window, 0, true, true, 0)
+    e.renderWindow(buffer, window, 0, true, true)
 
   test "Render window with visual block selection":
     let e = createTestEditor()
@@ -1064,7 +1025,7 @@ suite "renderWindow - Visual selection":
     window.viewport.y = 0
     window.active = true
 
-    e.renderWindow(buffer, window, 0, true, true, 0)
+    e.renderWindow(buffer, window, 0, true, true)
 
 suite "renderWindow - Visual selection over indentation guides":
   test "Indent guide cell keeps visual selection background":
@@ -1097,7 +1058,7 @@ suite "renderWindow - Visual selection over indentation guides":
     window.mode = EditorMode.Visual
     window.active = true
 
-    e.renderWindow(buffer, window, 0, true, true, 0)
+    e.renderWindow(buffer, window, 0, true, true)
 
     let visStyle = visualStyle()
     let guideStyle = indentationLineStyle()
@@ -1137,7 +1098,7 @@ suite "renderWindow - Visual selection over indentation guides":
     window.mode = EditorMode.Normal
     window.active = true
 
-    e.renderWindow(buffer, window, 0, true, true, 0)
+    e.renderWindow(buffer, window, 0, true, true)
 
     let visStyle = visualStyle()
     var guideCellsChecked = 0
@@ -1172,7 +1133,7 @@ suite "renderWindow - Visual selection on empty line":
     window.mode = EditorMode.Visual
     window.active = true
 
-    e.renderWindow(buffer, window, 0, true, true, 0)
+    e.renderWindow(buffer, window, 0, true, true)
 
     # Column 0 of empty line should be highlighted with visual selection style
     let visStyle = visualStyle()
@@ -1205,7 +1166,7 @@ suite "renderWindow - Visual selection on empty line":
     window.mode = EditorMode.Visual
     window.active = true
 
-    e.renderWindow(buffer, window, 0, true, true, 0)
+    e.renderWindow(buffer, window, 0, true, true)
 
     # Column 0 of empty line should be highlighted with visual selection style
     let visStyle = visualStyle()
@@ -1237,7 +1198,7 @@ suite "renderWindow - Visual selection on empty line":
     window.mode = EditorMode.Normal
     window.active = true
 
-    e.renderWindow(buffer, window, 0, true, true, 0)
+    e.renderWindow(buffer, window, 0, true, true)
 
     let visStyle = visualStyle()
     for x in 0 ..< 40:
@@ -1271,7 +1232,7 @@ proc selectedCells(
   window.viewport.leftCell = leftCell
   window.active = true
 
-  e.renderWindow(buffer, window, 0, true, true, 0)
+  e.renderWindow(buffer, window, 0, true, true)
 
   let visBg = visualStyle().bg
   for y in 0 ..< window.viewport.height:
@@ -1358,7 +1319,7 @@ suite "renderWindow - Visual selection over the line break":
       window.cursor = BufferPosition(line: 0, column: 0)
       window.active = true
 
-      e.renderWindow(buffer, window, 0, true, true, 0)
+      e.renderWindow(buffer, window, 0, true, true)
 
       let lineBg = cursorLineHighlightStyle().bg
       check buffer[8, 0].style.bg == lineBg
@@ -1478,7 +1439,7 @@ proc matchedCells(
   else:
     window.cursor = BufferPosition(line: 0, column: 0)
 
-  e.renderWindow(buffer, window, 0, true, true, 0)
+  e.renderWindow(buffer, window, 0, true, true)
 
   let matchBg = searchHighlightStyle().bg
   for y in 0 ..< window.viewport.height:
@@ -1545,7 +1506,7 @@ suite "renderWindow - Empty search matches":
       window.cursor = BufferPosition(line: 0, column: 0)
       window.active = true
 
-      e.renderWindow(buffer, window, 0, true, true, 0)
+      e.renderWindow(buffer, window, 0, true, true)
 
       check buffer[2, 0].style.bg == searchHighlightStyle().bg
       check buffer[3, 0].style.bg == cursorLineHighlightStyle().bg
@@ -1605,7 +1566,7 @@ suite "renderWindow - Scrolling":
     window.viewport.y = 0
     window.viewport.topLine = 50 # Scroll down
 
-    e.renderWindow(buffer, window, 4, true, true, 0)
+    e.renderWindow(buffer, window, 4, true, true)
 
   test "Render window with horizontal scroll":
     let e = createTestEditor()
@@ -1625,7 +1586,7 @@ suite "renderWindow - Scrolling":
     window.viewport.y = 0
     window.viewport.leftCell = 100 # Scroll right
 
-    e.renderWindow(buffer, window, 0, true, true, 0)
+    e.renderWindow(buffer, window, 0, true, true)
 
 suite "renderWindow - Edge cases":
   test "Render window with empty buffer":
@@ -1641,7 +1602,7 @@ suite "renderWindow - Edge cases":
     window.viewport.x = 0
     window.viewport.y = 0
 
-    e.renderWindow(buffer, window, 0, true, true, 0)
+    e.renderWindow(buffer, window, 0, true, true)
 
   test "Render window with very small size":
     let e = createTestEditor()
@@ -1660,7 +1621,7 @@ suite "renderWindow - Edge cases":
     window.viewport.x = 0
     window.viewport.y = 0
 
-    e.renderWindow(buffer, window, 2, true, true, 0)
+    e.renderWindow(buffer, window, 2, true, true)
 
   test "Render window with Unicode content":
     let e = createTestEditor()
@@ -1679,7 +1640,7 @@ suite "renderWindow - Edge cases":
     window.viewport.x = 0
     window.viewport.y = 0
 
-    e.renderWindow(buffer, window, 4, true, true, 0)
+    e.renderWindow(buffer, window, 4, true, true)
 
   test "Render window with mixed content":
     let e = createTestEditor()
@@ -1698,7 +1659,7 @@ suite "renderWindow - Edge cases":
     window.viewport.x = 0
     window.viewport.y = 0
 
-    e.renderWindow(buffer, window, 4, true, true, 0)
+    e.renderWindow(buffer, window, 4, true, true)
 
   test "Tiny terminal: visibleHeight clamped to 0 to prevent negative value":
     let e = createTestEditor()
@@ -1709,13 +1670,11 @@ suite "renderWindow - Edge cases":
     discard e.activeBuffer.insertText(BufferPosition(line: 0, column: 0), "hello")
 
     let window = e.windowManager.windows[0]
-    # Viewport height is smaller than reservedLines + tabLineOffset
+    # Viewport height is smaller than reservedLines
     window.viewport.height = 0
 
     # Must not crash
-    e.renderWindow(
-      buffer, window, 0, isBottomWindow = true, isActiveWindow = true, tabLineOffset = 0
-    )
+    e.renderWindow(buffer, window, 0, isBottomWindow = true, isActiveWindow = true)
 
 suite "Cursor line highlight - Window boundary clipping":
   test "Cursor line highlight does not exceed window right edge (no-wrap)":
@@ -1739,7 +1698,7 @@ suite "Cursor line highlight - Window boundary clipping":
     window.cursor.line = 0
     window.cursor.column = 0
 
-    e.renderWindow(buffer, window, 0, true, true, 0)
+    e.renderWindow(buffer, window, 0, true, true)
 
     # Cells within window (x < 40) on cursor line should have cursor line style
     let hlStyle = cursorLineHighlightStyle()
@@ -1771,7 +1730,7 @@ suite "Cursor line highlight - Window boundary clipping":
     window.cursor.line = 0
     window.cursor.column = 0
 
-    e.renderWindow(buffer, window, 0, true, true, 0)
+    e.renderWindow(buffer, window, 0, true, true)
 
     let hlStyle = cursorLineHighlightStyle()
     for x in 2 ..< 40:
@@ -1801,7 +1760,7 @@ suite "Cursor line highlight - Window boundary clipping":
     window.cursor.line = 0
     window.cursor.column = 0
 
-    e.renderWindow(buffer, window, 0, true, true, 0)
+    e.renderWindow(buffer, window, 0, true, true)
 
     let hlStyle = cursorLineHighlightStyle()
     # Content "Hi" starts at x=40, fill from x=42..79
@@ -1832,7 +1791,7 @@ suite "Cursor line highlight - Window boundary clipping":
     window.cursor.line = 0
     window.cursor.column = 0
 
-    e.renderWindow(buffer, window, 0, true, true, 0)
+    e.renderWindow(buffer, window, 0, true, true)
 
     let hlStyle = cursorLineHighlightStyle()
     # Cursor line highlight should fill within window (no sidebar, no line numbers)
@@ -1957,7 +1916,7 @@ suite "Cursor line highlight - Window boundary clipping":
     window.cursor.line = 0
     window.cursor.column = 0
 
-    e.renderWindow(buffer, window, 0, true, true, 0)
+    e.renderWindow(buffer, window, 0, true, true)
 
     let hlStyle = cursorLineHighlightStyle()
     # Verify highlight spans full 80-column window
@@ -1967,7 +1926,7 @@ suite "Cursor line highlight - Window boundary clipping":
     # Second render: simulate vsplit — left window now only 39 columns wide
     window.viewport.width = 39
 
-    e.renderWindow(buffer, window, 0, true, true, 0)
+    e.renderWindow(buffer, window, 0, true, true)
 
     # Highlight should only cover within the narrower window
     for x in 2 ..< 39:
@@ -2007,7 +1966,7 @@ suite "Cursor line highlight - Window boundary clipping":
       buffer.setString(x, 1, " ", hlStyle)
 
     # Render with cursor on line 0
-    e.renderWindow(buffer, window, 0, true, true, 0)
+    e.renderWindow(buffer, window, 0, true, true)
 
     # Row 0 (cursor line) should have cursor highlight
     for x in 5 ..< 40:
@@ -2045,7 +2004,7 @@ suite "Markdown code block - line background":
     window.cursor.line = 3 # not on the code block
     window.cursor.column = 0
 
-    e.renderWindow(buffer, window, 0, true, true, 0)
+    e.renderWindow(buffer, window, 0, true, true)
 
     let codeBg = getThemeStyle(EditorColorPairIndex.markdownCodeBlock).bg
     # Row 1 is "let x = 1" (9 chars). Trailing cells past the text must carry
@@ -2081,7 +2040,7 @@ suite "Markdown code block - line background":
     window.cursor.line = 0
     window.cursor.column = 0
 
-    e.renderWindow(buffer, window, 0, true, true, 0)
+    e.renderWindow(buffer, window, 0, true, true)
 
     let codeBg = getThemeStyle(EditorColorPairIndex.markdownCodeBlock).bg
     # Row 0 = "intro", row 4 = "after". Neither should carry the code-block bg.
@@ -2116,7 +2075,7 @@ suite "Markdown code block - line background":
     window.cursor.line = 1 # the interior "let x = 1" row
     window.cursor.column = 0
 
-    e.renderWindow(buffer, window, 0, true, true, 0)
+    e.renderWindow(buffer, window, 0, true, true)
 
     let codeBg = getThemeStyle(EditorColorPairIndex.markdownCodeBlock).bg
     let cursorBg = cursorLineHighlightStyle().bg
@@ -2159,7 +2118,7 @@ suite "Markdown code block - line background":
     window.cursor.line = 1
     window.cursor.column = 5
 
-    e.renderWindow(buffer, window, 0, true, true, 0)
+    e.renderWindow(buffer, window, 0, true, true)
 
     let codeBg = getThemeStyle(EditorColorPairIndex.markdownCodeBlock).bg
     let visBg = visualStyle().bg
@@ -2202,7 +2161,7 @@ suite "Markdown code block - line background":
     window.cursor.line = 3
     window.cursor.column = 0
 
-    e.renderWindow(buffer, window, 0, true, true, 0)
+    e.renderWindow(buffer, window, 0, true, true)
 
     let codeBg = getThemeStyle(EditorColorPairIndex.markdownCodeBlock).bg
     # Row 0 = opening fence, row 1 = first wrap of "aaaa...", row 2 = second
@@ -2241,7 +2200,7 @@ suite "Markdown code block - line background":
     window.cursor.line = 3
     window.cursor.column = 0
 
-    e.renderWindow(buffer, window, 0, true, true, 0)
+    e.renderWindow(buffer, window, 0, true, true)
 
     let codeBg = getThemeStyle(EditorColorPairIndex.markdownCodeBlock).bg
     for row in 0 .. 2:
@@ -2275,7 +2234,7 @@ suite "Cursor column highlight - wrap segments":
     # col 45 falls in segment 2 (chars 40..79), screen x = 5.
     window.cursor.column = 45
 
-    e.renderWindow(buffer, window, 0, true, true, 0)
+    e.renderWindow(buffer, window, 0, true, true)
 
     let hlStyle = cursorColumnHighlightStyle()
     for row in 0 .. 2:
@@ -2309,7 +2268,7 @@ suite "Cursor column highlight - wrap segments":
     window.cursor.line = 0
     window.cursor.column = 5
 
-    e.renderWindow(buffer, window, 0, true, true, 0)
+    e.renderWindow(buffer, window, 0, true, true)
 
     let hlStyle = cursorColumnHighlightStyle()
     for x in 0 ..< 40:
@@ -2340,7 +2299,7 @@ suite "Cursor column highlight - wrap segments":
     window.cursor.line = 0
     window.cursor.column = 2
 
-    e.renderWindow(buffer, window, 0, true, true, 0)
+    e.renderWindow(buffer, window, 0, true, true)
 
     check buffer[0, 1].symbol == "<"
     check buffer[0, 1].style.bg == cursorColumnHighlightStyle().bg
@@ -2371,7 +2330,7 @@ suite "Cursor column highlight - wrap segments":
     window.cursor.line = 2
     window.cursor.column = 12
 
-    e.renderWindow(buffer, window, 0, true, true, 0)
+    e.renderWindow(buffer, window, 0, true, true)
 
     let hlBg = cursorColumnHighlightStyle().bg
     check buffer[0, 0].style.bg == hlBg
@@ -2405,7 +2364,7 @@ suite "Cursor column highlight - tabs":
     window.mode = mode
     window.cursor = cursor
 
-    e.renderWindow(result, window, 0, true, true, 0)
+    e.renderWindow(result, window, 0, true, true)
 
   proc highlighted(buffer: Buffer, row: int): seq[int] =
     for x in 0 ..< 20:
@@ -2459,7 +2418,7 @@ suite "renderWindow - selection of the rendered window":
     other.visualAnchor = BufferPosition(line: 0, column: 6)
     other.cursor = BufferPosition(line: 0, column: 8)
 
-    e.renderWindow(buffer, other, 0, true, false, 0)
+    e.renderWindow(buffer, other, 0, true, false)
 
     check buffer.selectionCells(0) == @[6, 7, 8]
 
@@ -2471,7 +2430,7 @@ suite "renderWindow - selection of the rendered window":
       BufferPosition(line: 0, column: 0), BufferPosition(line: 0, column: 4)
     )
 
-    e.renderWindow(buffer, other, 0, true, false, 0)
+    e.renderWindow(buffer, other, 0, true, false)
 
     check buffer.selectionCells(0).len == 0
 
@@ -4694,7 +4653,7 @@ suite "Empty-line end-of-line virtual text":
 
     var screenY = 0
     var lineIndex = 0
-    e.renderWindowLineWrapped(buffer, window, 0, ctx, screenY, lineIndex, 20, 0)
+    e.renderWindowLineWrapped(buffer, window, 0, ctx, screenY, lineIndex, 20)
     check buffer.rowHasHint
 
 suite "End-of-line virtual text - cursor line highlight":
@@ -4949,7 +4908,7 @@ suite "renderWindowLineNoWrap - display-width clipping":
     let window = e.scrolledWindow(2)
     window.active = true
 
-    e.renderWindow(buffer, window, 0, true, true, 0)
+    e.renderWindow(buffer, window, 0, true, true)
 
     let visBg = visualStyle().bg
     check buffer[0, 0].symbol == "<"
@@ -5058,7 +5017,7 @@ suite "renderScrollbar - fold/wrap-aware display rows":
     window.viewport.height = 20
     window.viewport.topLine = 0
 
-    e.renderScrollbar(buf, window, 20, 0, 0)
+    e.renderScrollbar(buf, window, 20, 0)
 
     let scrollbarX = window.viewport.width - 1
     let track = scrollbarTrackStyle()
@@ -5088,7 +5047,7 @@ suite "renderScrollbar - fold/wrap-aware display rows":
     window.viewport.height = 10
     window.viewport.topLine = 0
 
-    e.renderScrollbar(buf, window, 10, 0, 0)
+    e.renderScrollbar(buf, window, 10, 0)
 
     let scrollbarX = window.viewport.width - 1
     let thumb = scrollbarThumbStyle()
@@ -5127,7 +5086,7 @@ suite "renderScrollbar - fold/wrap-aware display rows":
     window.viewport.height = 10
     window.viewport.topLine = 30
 
-    e.renderScrollbar(buf, window, 10, 0, 0)
+    e.renderScrollbar(buf, window, 10, 0)
 
     let scrollbarX = window.viewport.width - 1
     let thumb = scrollbarThumbStyle()
@@ -5293,7 +5252,7 @@ suite "renderWindow - Visual block over screen cells":
     window.viewport.leftCell = 0
     window.active = true
 
-    e.renderWindow(buffer, window, 0, true, true, 0)
+    e.renderWindow(buffer, window, 0, true, true)
 
     let visBg = visualStyle().bg
     for x in 0 .. 6:
@@ -5320,7 +5279,7 @@ suite "renderWindow - Visual block over screen cells":
     window.viewport.leftCell = 0
     window.active = true
 
-    e.renderWindow(buffer, window, 0, true, true, 0)
+    e.renderWindow(buffer, window, 0, true, true)
 
     let visBg = visualStyle().bg
     check buffer[0, 0].style.bg == visBg
@@ -5349,7 +5308,7 @@ suite "renderWindow - Visual block over screen cells":
       window.viewport.leftCell = 0
       window.active = true
 
-      e.renderWindow(buffer, window, 0, true, true, 0)
+      e.renderWindow(buffer, window, 0, true, true)
 
       let visBg = visualStyle().bg
       check buffer[0, 1].style.bg == visBg
@@ -5379,7 +5338,7 @@ suite "renderWindow - Visual block over screen cells":
       window.viewport.leftCell = 0
       window.active = true
 
-      e.renderWindow(buffer, window, 0, true, true, 0)
+      e.renderWindow(buffer, window, 0, true, true)
 
       let visBg = visualStyle().bg
       for x in 0 .. 6:
@@ -5407,7 +5366,7 @@ suite "renderWindow - Visual block over screen cells":
     window.viewport.leftCell = 2
     window.active = true
 
-    e.renderWindow(buffer, window, 0, true, true, 0)
+    e.renderWindow(buffer, window, 0, true, true)
 
     let visBg = visualStyle().bg
     # Line 1 is scrolled to just its end, which is selected.
@@ -5433,7 +5392,7 @@ suite "renderWindow - Visual block over screen cells":
     window.viewport.leftCell = 2
     window.active = true
 
-    e.renderWindow(buffer, window, 0, true, true, 0)
+    e.renderWindow(buffer, window, 0, true, true)
 
     check buffer[0, 0].style.bg != visualStyle().bg
 
@@ -5460,7 +5419,7 @@ suite "renderWindow - Visual block over screen cells":
     window.viewport.leftCell = 1
     window.active = true
 
-    e.renderWindow(buffer, window, 0, true, true, 0)
+    e.renderWindow(buffer, window, 0, true, true)
 
     let visBg = visualStyle().bg
     # `b` at x 0, the tab at x 1-2, `c` at x 3.
@@ -5593,7 +5552,7 @@ proc wordCells(
       screenY = 0
       lineIndex = 0
     e.renderWindowLineWrapped(
-      buffer, window, 0, ctx, screenY, lineIndex, rows, 0, skipSegments
+      buffer, window, 0, ctx, screenY, lineIndex, rows, skipSegments
     )
   else:
     e.renderWindowLineNoWrap(buffer, window, 0, ctx, 0, 0)

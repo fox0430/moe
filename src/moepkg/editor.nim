@@ -172,9 +172,17 @@ proc newEditor*(
   # below; the editor has no separate buffer/viewport field, so keep local
   # handles for the setup wiring.
   let initialBuffer = newTextBuffer()
-  let initialViewport = ViewPort(
-    topLine: 0, leftCell: 0, width: 80, height: windowAreaHeight(20), x: 0, y: 0
-  )
+  let
+    # The default screen size until the frame or the terminal gives one.
+    initialArea = windowArea(80, 20, editorConfig.tabLine.enable)
+    initialViewport = ViewPort(
+      topLine: 0,
+      leftCell: 0,
+      width: initialArea.width,
+      height: initialArea.height,
+      x: 0,
+      y: initialArea.top,
+    )
 
   result = Editor(
     lsp: lspIntegration,
@@ -276,7 +284,7 @@ proc newEditor*(
     commandLineParser: cmdLineParser,
     commandConfig: cmdConfig,
     handlerManager: nil, # Will be set after executer is created
-    windowManager: newEditorWindowManager(),
+    windowManager: EditorWindowManager(area: initialArea),
     buffers: @[], # Will be initialized below
     config: editorConfig, # Store configuration
   )

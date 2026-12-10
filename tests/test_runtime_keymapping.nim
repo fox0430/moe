@@ -1458,6 +1458,15 @@ suite "addRuntimeMappingExpanded - complex command targets":
     let err = registry.addRuntimeMappingExpanded(Normal, "C-y", "overlay_switch bogus")
     check err.len > 0
 
+  test "a removed command is refused, not typed as the keys of its name":
+    # `gt` / `gT` turned the window's own tabs, which went with the one tab line.
+    var registry = newKeyBindingRegistry()
+    registry.setupDefaultBindings()
+    for name in ["buffer-next-tab", "buffer-prev-tab"]:
+      check registry.addRuntimeMappingExpanded(Normal, "g t", name) ==
+        "unknown command '" & name & "'"
+    check registry.runtimeMappings[Normal].len == 0
+
   test "bare command name still falls back to addRuntimeMapping":
     var registry = newKeyBindingRegistry()
     registry.setupDefaultBindings()

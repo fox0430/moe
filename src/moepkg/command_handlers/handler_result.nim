@@ -77,8 +77,6 @@ type
     hrBufferPrev # Show previous buffer in this window
     hrBufferFirst # Show first buffer in this window
     hrBufferLast # Show last buffer in this window
-    hrBufferNextTab # Switch to next tab in the active window
-    hrBufferPrevTab # Switch to previous tab in the active window
     hrBuffer # Switch to buffer by number or name
     hrJumpToBuffer # Jump to specific buffer and position (Ctrl-o/Ctrl-i)
     hrBufferDelete # Delete current buffer
@@ -276,8 +274,7 @@ type
       writeOnlyIfModified*: bool ## `:x` and `ZZ`: an unmodified buffer is not written.
     of hrSaveAllAndQuit:
       forceSaveAllAndQuitAfter*: bool
-    of hrBufferNext, hrBufferPrev, hrBufferFirst, hrBufferLast, hrBufferNextTab,
-        hrBufferPrevTab:
+    of hrBufferNext, hrBufferPrev, hrBufferFirst, hrBufferLast:
       discard
     of hrBuffer:
       bufferArg*: string # Buffer number or name
@@ -587,12 +584,12 @@ proc group*(k: HandlerResultKind): HandlerResultGroup =
       hrToggleBoolOption, hrShowOption, hrClearSearchHighlight, hrVersion, hrChangeDir,
       hrPrintWorkingDir, hrShellCommand, hrMan, hrBackground, hrSave, hrSaveAll,
       hrSaveAndQuit, hrSaveAllAndQuit, hrBufferNext, hrBufferPrev, hrBufferFirst,
-      hrBufferLast, hrBufferNextTab, hrBufferPrevTab, hrBuffer, hrBufferDelete,
-      hrStripWhitespace, hrOnlyWindow, hrEnterFileTree, hrJumpToBuffer, hrFilerOpenFile,
-      hrFilerOpenFileVSplit, hrFilerOpenFileHSplit, hrFilerDeleteFile, hrFilerShowInfo,
-      hrFilerQuit, hrLogViewerRefresh, hrHelpViewerQuit, hrReferencesQuit,
-      hrReferencesJumpTo, hrDocumentSymbolQuit, hrDocumentSymbolJumpTo,
-      hrCallHierarchyQuit, hrCallHierarchyJumpTo, hrCallHierarchyRequestIncoming,
+      hrBufferLast, hrBuffer, hrBufferDelete, hrStripWhitespace, hrOnlyWindow,
+      hrEnterFileTree, hrJumpToBuffer, hrFilerOpenFile, hrFilerOpenFileVSplit,
+      hrFilerOpenFileHSplit, hrFilerDeleteFile, hrFilerShowInfo, hrFilerQuit,
+      hrLogViewerRefresh, hrHelpViewerQuit, hrReferencesQuit, hrReferencesJumpTo,
+      hrDocumentSymbolQuit, hrDocumentSymbolJumpTo, hrCallHierarchyQuit,
+      hrCallHierarchyJumpTo, hrCallHierarchyRequestIncoming,
       hrCallHierarchyRequestOutgoing, hrBufferManagerSelectBuffer,
       hrBufferManagerDeleteBuffer, hrBufferManagerQuit, hrBookmarkManagerJump,
       hrBookmarkManagerDelete, hrBookmarkManagerQuit, hrBackupManagerRestore,

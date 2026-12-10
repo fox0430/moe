@@ -21,7 +21,7 @@
 ## tab lists, buffer switching (:b/:bnext/:bprev/...), deletion, terminal
 ## teardown, and file opening into buffers (:e and friends).
 
-import std/[algorithm, math, strutils, strformat, options, os]
+import std/[strutils, strformat, options, os]
 
 when not defined(moe.embedded):
   import std/[sequtils, tables]
@@ -226,14 +226,6 @@ proc refuseTabSwitch(e: Editor): bool =
     return true
   false
 
-proc switchToDrawnTab*(e: Editor, tab: TextBuffer) =
-  ## Switch the active window to a tab from `drawnTabs`. The tab line falls
-  ## back to the window's view, which may be no buffer of the editor.
-  if e.bufferById(tab.id).isNone or e.refuseTabSwitch():
-    return
-  e.markLeaving(tab.id)
-  discard e.activateBufferInWindow(tab)
-
 proc switchToWindowBuffer*(e: Editor, windowIndex: int): bool =
   ## Switch to a buffer in the active window's tab list by tab position.
   ## Silently drops the call if the entry is stale (buffer was deleted).
@@ -257,13 +249,9 @@ proc switchToWindowBuffer*(e: Editor, windowIndex: int): bool =
   return true
 
 proc listedBufferIds(e: Editor): seq[BufferId] =
-  ## Every buffer of the list, by buffer number, as `:bnext` walks them.
-  for buf in e.buffers:
+  ## The ids of `listedBuffers`, as `:bnext` walks them.
+  for buf in e.listedBuffers:
     result.add buf.id
-  result.sort(
-    proc(x, y: BufferId): int =
-      cmp(x.int, y.int)
-  )
 
 proc bufferAfterDelete(e: Editor, win: EditorWindow, id: BufferId): Option[TextBuffer] =
   ## The buffer `win`, left on `id`, shows once `id` goes, as Vim's `:bd`
@@ -475,44 +463,6 @@ proc switchToFirstBuffer*(e: Editor) =
 proc switchToLastBuffer*(e: Editor) =
   ## Show the buffer with the highest number in the active window (:blast).
   e.landOnEndBuffer(last = true)
-
-proc windowTabs(e: Editor): seq[BufferId] =
-  ## The active window's tabs that still name a buffer, in order.
-  let win = e.activeWindow
-  for id in win.bufferIds:
-    if e.bufferById(id).isSome:
-      result.add id
-  if win.tabBufferId notin win.bufferIds and e.bufferById(win.tabBufferId).isSome:
-    result.add win.tabBufferId
-
-proc cycleWindowTabs(e: Editor, step: int) =
-  ## Land `step` (1 or -1) tabs on in the active window, wrapping around. With
-  ## one tab it stays silently, as Vim's `gt` with one tab page.
-  if e.refuseTabSwitch():
-    return
-  let tabs = e.windowTabs()
-  if tabs.len < 2:
-    e.state.statusMessage = ""
-    return
-  let curIdx = tabs.find(e.activeWindow.tabBufferId)
-  let next =
-    if curIdx < 0:
-      (if step > 0: 0 else: tabs.high)
-    else:
-      floorMod(curIdx + step, tabs.len)
-  e.state.statusMessage = ""
-  # Another buffer in the window, as Vim's set_curbuf: a jump. Vim's `gt` moves
-  # to another tab page, which moe's window tabs are not.
-  e.markLeaving(tabs[next])
-  discard e.activateBufferInWindow(e.bufferById(tabs[next]).get)
-
-proc switchToNextTab*(e: Editor) =
-  ## Switch to the next tab in the active window's tab list (gt).
-  e.cycleWindowTabs(1)
-
-proc switchToPrevTab*(e: Editor) =
-  ## Switch to the previous tab in the active window's tab list (gT).
-  e.cycleWindowTabs(-1)
 
 proc commandAlternate(e: Editor): Option[TextBuffer] =
   ## The alternate buffer of the active window, or from the FileTree sidebar
@@ -810,8 +760,8 @@ proc moveAlternates*(editor: Editor, stale: BufferId, buf: TextBuffer) =
 
 proc isReusableEmptyTab*(e: Editor, win: EditorWindow, buf: TextBuffer): bool =
   ## Vim's `curbuf_reusable`: an unnamed, unchanged, empty buffer that no other
-  ## window holds or lists. Listings and command output are not files to
-  ## replace, as Vim keeps a 'buftype' buffer.
+  ## window holds. Listings and command output are not files to replace, as
+  ## Vim keeps a 'buftype' buffer.
   if buf.fullPath.isSome or buf.isModified or buf.len != 1 or buf[0].len != 0:
     return false
   if e.bufferById(buf.id).isNone or buf.isUtilityBuffer or
@@ -819,7 +769,7 @@ proc isReusableEmptyTab*(e: Editor, win: EditorWindow, buf: TextBuffer): bool =
     return false
   # Asked before and after `win` leaves it, so `win` itself is not counted.
   for other in e.windowManager.windows:
-    if other != win and (e.holds(other, buf) or buf.id in other.bufferIds):
+    if other != win and e.holds(other, buf):
       return false
   true
 

@@ -223,9 +223,6 @@ const NormalBindings: seq[tuple[key, cmd: string]] = @[
   (";", "repeat-find"),
   (",", "repeat-find-reverse"),
   ("r", "replace-char"),
-  # Buffer switching
-  ("g t", "buffer-next-tab"),
-  ("g T", "buffer-prev-tab"),
   ("g n", "search-next-select"),
   ("g N", "search-prev-select"),
   # g-sequences

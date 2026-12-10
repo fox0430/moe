@@ -48,7 +48,6 @@ export
 type
   ScreenSize* = object
     width*, height*: int
-    prevWidth*, prevHeight*: int
 
   HostCommandFilter* = proc(e: Editor, command: ParsedCommand): bool {.closure.}
     ## Return true to let the host handle a parsed `:` command instead of Moe.

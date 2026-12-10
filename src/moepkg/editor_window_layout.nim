@@ -35,6 +35,10 @@ proc windowStatus*(e: Editor): WindowStatus =
   else:
     wsBottomWindows
 
+proc windowArea*(e: Editor): WindowArea =
+  ## Where the windows tile on the screen now.
+  windowArea(e.screenSize.width, e.screenSize.height, e.showTabLine)
+
 proc steadyReservedLines*(e: Editor, isBottomWindow: bool): int =
   ## Rows of the viewport without text, stable against transient command-line
   ## growth (wrapped input, multi-line messages).
@@ -48,16 +52,14 @@ proc steadyReservedLines*(e: Editor, window: EditorWindow): int =
 
 proc textRows*(e: Editor, window: EditorWindow): int =
   ## Rows `window` scrolls its text in, stable as `steadyReservedLines` is.
-  let tabLineRows = if e.showTabLine: TabLineHeight else: 0
-  max(1, window.viewport.height - e.steadyReservedLines(window) - tabLineRows)
+  max(1, window.viewport.height - e.steadyReservedLines(window))
 
 proc updateViewportReservedLines*(e: Editor) =
-  ## Recompute the reserve motions scroll with from the current status/tab line
+  ## Recompute the reserve motions scroll with from the current status line
   ## configuration and window layout. Steady: motion scrolling is persistent
   ## geometry and must match the scroll authority and screen cursor, not flap
   ## with a transient status message.
   let
-    tabLineRows = if e.showTabLine: TabLineHeight else: 0
     hasWindows =
       e.windowManager.windows.len > 0 and
       e.windowManager.activeWindowIndex < e.windowManager.windows.len
@@ -66,7 +68,7 @@ proc updateViewportReservedLines*(e: Editor) =
         e.steadyReservedLines(e.activeWindow)
       else:
         e.steadyReservedLines(true)
-  e.state.windowDisplay.viewportReservedLines = reservedLines + tabLineRows
+  e.state.windowDisplay.viewportReservedLines = reservedLines
 
 proc calculateReservedLines*(e: Editor, isBottomWindow: bool = true): int =
   ## Rows of the viewport without text: `steadyReservedLines` plus, for a bottom
@@ -76,26 +78,22 @@ proc calculateReservedLines*(e: Editor, isBottomWindow: bool = true): int =
   if isBottomWindow:
     result += e.state.commandLineAreaHeight(e.screenSize.width) - CommandRowHeight
 
-proc terminalContentRows*(
-    e: Editor, window: EditorWindow, isBottomWindow: bool, tabLineOffset: int
-): int =
+proc terminalContentRows*(e: Editor, window: EditorWindow, isBottomWindow: bool): int =
   ## Rows available for a terminal grid in a window. Shared by renderTerminal
   ## and calculateTerminalAreaDimensions so the rendered grid and the PTY size
   ## can never diverge.
   ## Deliberately steady, not dynamic: PTY resize sends SIGWINCH to the
   ## shell, so transient command-line growth must not flap the PTY size.
-  window.viewport.height - e.steadyReservedLines(isBottomWindow) - tabLineOffset
+  window.viewport.height - e.steadyReservedLines(isBottomWindow)
 
 proc calculateTerminalAreaDimensions*(
     e: Editor, window: EditorWindow
 ): tuple[cols, rows: int] =
   ## Compute the correct PTY cols/rows for a terminal in the given window.
-  let
-    isBottomWindow = e.windowManager.windows.reachesBottom(window)
-    tabLineOffset = if e.showTabLine: TabLineHeight else: 0
+  let isBottomWindow = e.windowManager.windows.reachesBottom(window)
   result = (
     cols: window.viewport.width,
-    rows: max(1, e.terminalContentRows(window, isBottomWindow, tabLineOffset)),
+    rows: max(1, e.terminalContentRows(window, isBottomWindow)),
   )
 
 proc minimumTerminalAreaDimensions*(
@@ -262,11 +260,11 @@ proc calculateWindowCursor*(
 
   # Validate cursor is within buffer bounds
   if cursor.line < 0 or cursor.line >= buffer.len:
-    return CursorPosition(x: 0, y: 0)
+    return CursorPosition(x: viewport.x, y: viewport.y)
 
   # Cursor is above visible area
   if cursor.line < viewport.topLine:
-    return CursorPosition(x: 0, y: 0)
+    return CursorPosition(x: viewport.x, y: viewport.y)
 
   let
     rl = e.rowLayoutFor(buffer, viewport.width, gutterWidth + scrollbarWidth, wrapCache)
@@ -282,7 +280,7 @@ proc calculateWindowCursor*(
   # Guard the lower bound too: with topWrapOffset > 0 a cursor on a segment
   # above the visible top computes a negative screenY.
   if screenY < 0 or screenY >= visibleRows:
-    return CursorPosition(x: 0, y: 0)
+    return CursorPosition(x: viewport.x, y: viewport.y)
 
   # A viewport not yet scrolled to the cursor shows it at the text start.
   CursorPosition(x: viewport.x + gutterWidth + max(0, cellX), y: viewport.y + screenY)

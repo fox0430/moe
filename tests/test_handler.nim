@@ -57,7 +57,7 @@ import ../src/moepkg/[child_process, posix_wait]
 import ../src/moepkg/terminal_mode
 import ../src/moepkg/terminal/[pty, ansi_parser]
 import ../src/moepkg/command_handlers/result_processor
-import ../src/moepkg/command_handlers/[handler_result, misc_ops]
+import ../src/moepkg/command_handlers/[handler_result, misc_ops, editor_ops]
 from ../src/moepkg/help_viewer import newHelpViewerState
 from ../src/moepkg/log_viewer import newLogViewerState
 from ../src/moepkg/command_handlers/editor_ops import
@@ -1614,9 +1614,11 @@ suite "Rename Mode - State":
     check state.renameState.cursorColumn == 50
 
 proc createTestEditorWithBuffer(content: string): Editor =
-  ## Create a minimal editor for mouse scroll testing
+  ## Create a minimal editor for mouse scroll testing, its window on the top
+  ## row with the tab line hidden.
   let config = newEditorConfig()
   config.standard.mouse = true
+  config.tabLine.enable = false
   result = newEditor(config)
   let buf = newTextBuffer(content)
   result.windowManager.windows[0].setTab(buf)
@@ -1626,6 +1628,15 @@ proc createTestEditorWithBuffer(content: string): Editor =
   result.motionController.viewportManager.viewport = result.viewport
   result.motionController.bindToWindow(result.activeWindow)
   result.state.mode = EditorMode.Normal
+
+proc moveBelowTabLine(e: Editor) =
+  ## Show the tab line and move the windows on the top row a row down, as the
+  ## next frame lays them out.
+  e.state.showTabLine = true
+  for window in e.windowManager.windows:
+    if window.viewport.y == 0:
+      window.viewport.y = TabLineHeight
+      window.viewport.height -= TabLineHeight
 
 proc makeWheelEvent(button: MouseButton, x, y: int): Event =
   Event(
@@ -1709,7 +1720,9 @@ suite "frontend-neutral pointer and scroll input":
     let outcome = e.handleScrollInput(initScrollInput(5, 10, 4))
 
     check outcome.handled
-    check outcome.region == initGridRegion(4, 2, 6, 40)
+    # The tab line is above the windows: the region is the window less its
+    # status line.
+    check outcome.region == initGridRegion(3, 2, 7, 40)
     check outcome.requestedRows == 4
     check outcome.appliedRows == 4
     check outcome.viewportPhysicalRowsMoved == 4
@@ -1859,7 +1872,6 @@ suite "frontend-neutral pointer and scroll input":
 
   test "empty split tab-line area does not move the cursor":
     let e = createTestEditorWithBuffer("left window text")
-    e.state.showTabLine = true
     e.state.showLineNumbers = false
     e.state.showSidebar = false
     e.windowManager.windows[0].viewport =
@@ -1875,8 +1887,10 @@ suite "frontend-neutral pointer and scroll input":
       mode: EditorMode.Normal,
     )
     e.windowManager.windows.add(rightWindow)
+    e.moveBelowTabLine()
     e.cursor = BufferPosition(line: 0, column: 1)
 
+    # Past the one tab, " [No Name] ".
     let handled = e.handlePointerInput(initPointerInput(0, 18))
 
     check not handled
@@ -2263,8 +2277,8 @@ suite "handleMouseEvent - Wheel Scroll":
     let handled = e.handleMouseEvent(event)
 
     check handled == true
-    # Tab and status lines leave 3 rows: lines 7..9.
-    check e.windowManager.windows[0].cursor.line == 9
+    # The status line leaves 4 rows: lines 7..10.
+    check e.windowManager.windows[0].cursor.line == 10
     check e.windowManager.windows[0].viewport.topLine == 7
 
   test "WheelDown takes a cursor that goes above the window to its top row":
@@ -2569,12 +2583,12 @@ suite "handleMouseEvent - Left Click Filer Mode":
     check handled == true
     check e.windowManager.windows[0].modeState.filer.selectedIndex == 3
 
-  test "Click selects correct entry with tab line offset":
+  test "Click selects correct entry below the tab line":
     let e = createFilerEditor(20)
-    e.state.showTabLine = true
+    e.moveBelowTabLine()
     e.state.showStatusLine = true
 
-    # Click on y=3 with tab line → adjustedY = 3 - 1 = 2 → entry 2
+    # Click on y=3, the window's third row → entry 2
     let handled = e.handleMouseEvent(makeLeftClickEvent(5, 3))
 
     check handled == true
@@ -2593,10 +2607,10 @@ suite "handleMouseEvent - Left Click Filer Mode":
 
   test "Click selects correct entry with both tab line and topLine":
     let e = createFilerEditor(20, topLine = 5)
-    e.state.showTabLine = true
+    e.moveBelowTabLine()
     e.state.showStatusLine = true
 
-    # Click on y=4, tab offset=1 → adjustedY=3, topLine=5 → entry 8
+    # Click on y=4, the window's fourth row, topLine=5 → entry 8
     let handled = e.handleMouseEvent(makeLeftClickEvent(5, 4))
 
     check handled == true
@@ -2604,13 +2618,14 @@ suite "handleMouseEvent - Left Click Filer Mode":
 
   test "Click on tab line area is ignored":
     let e = createFilerEditor(20)
-    e.state.showTabLine = true
+    e.moveBelowTabLine()
     e.state.showStatusLine = true
 
-    # Click on y=0 (tab line row) → adjustedY = -1 → should be ignored
-    let handled = e.handleMouseEvent(makeLeftClickEvent(5, 0))
+    # Past the tabs on the tab line, above the window: no entry.
+    let handled = e.handleMouseEvent(makeLeftClickEvent(70, 0))
 
     check handled == false
+    check e.windowManager.windows[0].modeState.filer.selectedIndex == 0
 
   test "Click on status line area is ignored":
     # viewport height=24, statusLine+cmdLine=2 reserved lines
@@ -4356,6 +4371,7 @@ proc createTestEditorForMiddleClick(content: string): Editor =
   config.standard.mouse = true
   config.clipboard.enable = true
   config.clipboard.tool = cbtXclip
+  config.tabLine.enable = false
   result = newEditor(config)
   let buf = newTextBuffer(content)
   result.windowManager.windows[0].setTab(buf)
@@ -5193,33 +5209,19 @@ suite "handleKeyCombo - :bnext under forceInsertMode":
     check $second.getLine(0) == "ysecond"
     check $startBuffer.getLine(0) == "x"
 
-suite "handleKeyCombo - gt and gT stay in the window":
-  proc press(e: Editor, keys: varargs[string]) =
-    for key in keys:
-      check e.handleKeyCombo(parseKeyCombo(key).get)
-
-  proc twoTabsBesideOne(): tuple[e: Editor, lone, tabs: EditorWindow] =
-    ## `tabs`, active on its last tab, has two tabs; `lone` has one.
+suite "handleKeyCombo - gt and gT are unbound":
+  test "gt and gT leave the window on its buffer":
+    # They turned the window's own tabs, which went with the one tab line.
     let e = newEditor(newEditorConfig())
     e.state.registers = initRegisters()
     e.syncActiveWindow()
-    let lone = e.activeWindow
-    check e.vsplitWithBuffer(newTextBuffer("second")).isOk
-    check e.enew().isOk
-    require e.activeWindow.bufferIds.len == 2
-    (e, lone, e.activeWindow)
+    e.addBuffer(newTextBuffer("second"))
+    let tab = e.activeWindow.tabBufferId
 
-  test "gt and gT turn the active window's tabs":
-    let (e, lone, tabs) = twoTabsBesideOne()
+    for key in ["g", "t", "g", "T"]:
+      discard e.handleKeyCombo(parseKeyCombo(key).get)
 
-    e.press("g", "t")
-    check e.activeWindow == tabs
-    check tabs.tabBufferId == tabs.bufferIds[0]
-
-    e.press("g", "T")
-    check e.activeWindow == tabs
-    check tabs.tabBufferId == tabs.bufferIds[^1]
-    check lone.bufferIds.len == 1
+    check e.activeWindow.tabBufferId == tab
 
 suite "handleKeyCombo - Insert resumes after the Ctrl-o command":
   # Vim 9.2 resumes Insert once the command ends, whether it succeeded, failed
@@ -7669,16 +7671,6 @@ suite "handleMouseEvent - Cross-window jump finalizes stale state":
     check e.state.mode == EditorMode.Insert
     check target.insertStart.at == target.cursor
 
-  test "A click on a tab drawn from the window's view is handled and changes nothing":
-    let e = createTestEditorWithBuffer("aaa")
-    e.state.showTabLine = true
-    let tab = e.activeWindow.tabBufferId
-    e.activeWindow.bufferIds = @[]
-
-    check e.handleMouseEvent(makeLeftClickEvent(1, 0))
-
-    check e.activeWindow.tabBufferId == tab
-
   test "A Ctrl-w waiting for its second key does not follow the click":
     let e = createTestEditorWithBuffer("aaa\nbbb\nccc")
     e.state.showTabLine = false
@@ -7690,26 +7682,6 @@ suite "handleMouseEvent - Cross-window jump finalizes stale state":
 
     check e.windowManager.activeWindowIndex == 1
     check e.state.pendingInput.pendingCommand == PendingNone
-
-  test "A tab click past a deleted tab opens the tab drawn there":
-    let e = createTestEditorWithBuffer("aaa")
-    e.state.showTabLine = true
-    let first = newTextBuffer("www")
-    let second = newTextBuffer("xxx")
-    e.addBuffer(first)
-    e.addBuffer(second)
-    e.activeWindow.bufferIds = @[BufferId(999_999), first.id, second.id]
-    var column = -1
-    let width = e.activeWindow.viewport.width
-    for c in 0 ..< width:
-      if hitTestTabLine(@[first, second], e.activeWindow.mode, 0, width, c) == 1:
-        column = c
-        break
-    require column >= 0
-
-    check e.handleMouseEvent(makeLeftClickEvent(column, 0))
-
-    check e.activeWindow.tabBufferId == second.id
 
   test "Forced Insert mode survives a jump to a Normal-mode window":
     let e = createTestEditorWithBuffer("aaa\nbbb\nccc")
@@ -9626,6 +9598,7 @@ suite "middleClickPaste - the click picks the target":
 
   test "a click on the tab line reaches nothing":
     let (e, term) = editorWithTerminalAndSplit()
+    e.moveBelowTabLine()
     let activeBefore = e.activeWindow
     e.state.setStatusQuiet("")
 
@@ -9770,16 +9743,18 @@ suite "middleClickPaste - the click picks the target":
 
 suite "pointerHitInWindow":
   proc singleWindowEditor(showTabLine: bool): Editor =
+    ## One window over a 24-row screen, below the tab line when it shows.
     let e = createTestEditorForMiddleClick("aaa\nbbb\nccc")
     e.state.showTabLine = showTabLine
+    let top = ord(showTabLine)
     e.windowManager.windows[0].viewport =
-      ViewPort(x: 0, y: 0, width: 80, height: 24, topLine: 0, leftCell: 0)
+      ViewPort(x: 0, y: top, width: 80, height: 24 - top, topLine: 0, leftCell: 0)
     e
 
   proc splitWindowEditor(): Editor =
     let e = singleWindowEditor(showTabLine = true)
     e.windowManager.windows[0].viewport =
-      ViewPort(x: 0, y: 0, width: 80, height: 12, topLine: 0, leftCell: 0)
+      ViewPort(x: 0, y: 1, width: 80, height: 11, topLine: 0, leftCell: 0)
 
     let bottomBuffer = newTextBuffer("ddd\neee")
     e.addBuffer(bottomBuffer)
@@ -9798,11 +9773,11 @@ suite "pointerHitInWindow":
     e
 
   test "the status row is not part of the window's text":
-    # Regression: the tab line came off the clicked row but not off the bottom
-    # reserve, so the row below the last one drawn was still accepted and
-    # clamped onto the last buffer line.
+    # Regression: the status row was still accepted and clamped onto the last
+    # buffer line.
     let e = singleWindowEditor(showTabLine = true)
 
+    check e.pointerHitInWindow(initPointerInput(0, 10), 0).isNone
     check e.pointerHitInWindow(initPointerInput(22, 10), 0).isSome
     check e.pointerHitInWindow(initPointerInput(23, 10), 0).isNone
 
@@ -9832,16 +9807,18 @@ suite "pointerHitInWindow":
 
 suite "windowIndexAtCell":
   proc singleWindowEditor(showTabLine: bool): Editor =
+    ## One window over a 24-row screen, below the tab line when it shows.
     let e = createTestEditorForMiddleClick("")
     e.state.showTabLine = showTabLine
+    let top = ord(showTabLine)
     e.windowManager.windows[0].viewport =
-      ViewPort(x: 0, y: 0, width: 80, height: 24, topLine: 0, leftCell: 0)
+      ViewPort(x: 0, y: top, width: 80, height: 24 - top, topLine: 0, leftCell: 0)
     e
 
   proc splitWindowEditor(): Editor =
     let e = singleWindowEditor(showTabLine = true)
     e.windowManager.windows[0].viewport =
-      ViewPort(x: 0, y: 0, width: 80, height: 12, topLine: 0, leftCell: 0)
+      ViewPort(x: 0, y: 1, width: 80, height: 11, topLine: 0, leftCell: 0)
 
     let bottomBuffer = newTextBuffer("")
     e.addBuffer(bottomBuffer)
@@ -9862,12 +9839,11 @@ suite "windowIndexAtCell":
   test "the status row belongs to no window":
     let e = singleWindowEditor(showTabLine = true)
 
+    check e.windowIndexAtCell(0, 10) == -1
     check e.windowIndexAtCell(22, 10) == 0
     check e.windowIndexAtCell(23, 10) == -1
 
   test "the status row is excluded with the tab line off too":
-    # tabLineOffset drops to 0 while the bottom reserve stays, so the row the
-    # window claims and the row it draws no longer happen to cancel out.
     let e = singleWindowEditor(showTabLine = false)
 
     check e.windowIndexAtCell(0, 10) == 0
@@ -16049,3 +16025,125 @@ suite "Filer double Escape":
     discard e.handleKeyCombo(KeyCombo(isSpecial: false, char: " "))
     check e.state.ui.tempMessages.len == 0
     check not fs.lastKeyWasEscape
+
+suite "handlePointerInput - the tab line":
+  proc tabLineEditor(): (Editor, TextBuffer, TextBuffer) =
+    ## The windows below the tab line, which lists the first buffer, "/a.nim"
+    ## and "/b.nim". The window shows "/a.nim".
+    let config = newEditorConfig()
+    config.standard.mouse = true
+    config.clipboard.enable = false
+    let e = newEditor(config)
+    let a = newTextBuffer("aaa\nAAA")
+    a.takeName("/a.nim")
+    e.addBuffer(a)
+    let b = newTextBuffer("bbb")
+    b.takeName("/b.nim")
+    e.addBuffer(b)
+    check e.switchToBuffer($a.id.int)
+    (e, a, b)
+
+  proc columnOf(e: Editor, buf: TextBuffer): int =
+    ## A column on the tab of `buf`, or -1.
+    for column in 0 ..< e.screenSize.width:
+      if e.tabLineTabAt(0, column) == some(buf.id):
+        return column
+    -1
+
+  test "a tab shows its buffer in the active window, which keeps the focus":
+    let (e, a, b) = tabLineEditor()
+    check e.hsplit().isOk
+    e.focusWindow(1)
+    let (upper, lower) = (e.windowManager.windows[0], e.windowManager.windows[1])
+    lower.cursor = BufferPosition(line: 1, column: 0)
+    let column = e.columnOf(b)
+    require column >= 0
+
+    check e.handlePointerInput(initPointerInput(0, column))
+
+    check e.activeWindow == lower
+    check lower.tabBufferId == b.id
+    check upper.tabBufferId == a.id
+
+    # A jump, as `:b N`.
+    check e.handleKeyCombo(parseKeyCombo("C-o").get)
+    check lower.tabBufferId == a.id
+    check lower.cursor == BufferPosition(line: 1, column: 0)
+
+  test "a tab from the FileTree is refused with E1513":
+    let (e, a, b) = tabLineEditor()
+    e.toggleFileTree(none(string), e.activeBuffer())
+    let tree = e.activeWindow
+    require tree.mode == EditorMode.FileTree
+    let column = e.columnOf(b)
+    require column >= 0
+
+    check e.handlePointerInput(initPointerInput(0, column))
+
+    check e.state.statusMessage == "E1513: Cannot switch buffer in the file tree"
+    check e.activeWindow == tree
+    for window in e.windowManager.windows:
+      if window != tree:
+        check window.tabBufferId == a.id
+
+  test "a tab from a viewer shows its buffer in the viewer's window":
+    let (e, _, b) = tabLineEditor()
+    let win = e.activeWindow
+    check e.enterViewerMode(
+      EditorMode.Help,
+      ModeState(kind: mskHelp, help: newHelpViewerState()),
+      newTextBuffer("help"),
+      vpInPlace,
+    ).isOk
+    let column = e.columnOf(b)
+    require column >= 0
+
+    check e.handlePointerInput(initPointerInput(0, column))
+
+    check e.activeWindow == win
+    check win.tabBufferId == b.id
+    check win.buffer == b
+    check e.state.mode == EditorMode.Normal
+
+  test "a tab from a Config edit reports the discarded edit, as leaving it does":
+    let (e, _, b) = tabLineEditor()
+    let win = e.activeWindow
+    let configState = newConfigModeState(e.config)
+    check e.enterViewerMode(
+      EditorMode.Config,
+      ModeState(kind: mskConfig, config: configState),
+      newTextBuffer(""),
+      vpInPlace,
+    ).isOk
+    for i, item in configState.items:
+      if item.kind == cvkInt:
+        configState.selectedIndex = i
+        break
+    configState.startEdit()
+    require configState.isEditing()
+    let column = e.columnOf(b)
+    require column >= 0
+
+    check e.handlePointerInput(initPointerInput(0, column))
+
+    check win.buffer == b
+    check e.state.mode == EditorMode.Normal
+    check not configState.isEditing()
+    check e.state.statusMessage == "Left the Config window; the edit was cancelled"
+
+  test "a marker or the empty rest of the line does nothing":
+    let (e, _, _) = tabLineEditor()
+    var last: TextBuffer
+    for i in 0 ..< 10:
+      last = newTextBuffer("x")
+      last.takeName("/a_rather_long_file_name_" & $i & ".nim")
+      e.addBuffer(last)
+    check e.switchToBuffer($last.id.int)
+    # The last buffer is kept in view; the others go past the left end.
+    require e.tabLineTabAt(0, 0).isNone
+    require e.tabLineTabAt(0, e.screenSize.width - 1).isNone
+
+    check not e.handlePointerInput(initPointerInput(0, 0))
+    check not e.handlePointerInput(initPointerInput(0, e.screenSize.width - 1))
+
+    check e.activeWindow.tabBufferId == last.id

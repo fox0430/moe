@@ -45,6 +45,16 @@ proc createSingleWindowManager(width = 80, height = 24): EditorWindowManager =
   wm.activeWindowIndex = 0
   wm
 
+proc resizeScreen(
+    wm: EditorWindowManager,
+    newWidth, newHeight, oldWidth, oldHeight: int,
+    status: WindowStatus,
+) =
+  ## Scale windows laid out for an `oldWidth` x `oldHeight` screen with no tab
+  ## line onto a `newWidth` x `newHeight` one.
+  wm.area = windowArea(oldWidth, oldHeight, false)
+  wm.resizeWindows(windowArea(newWidth, newHeight, false), status)
+
 proc viewportsOverlap(a, b: ViewPort): bool =
   ## Independent overlap check: two axis-aligned rectangles overlap when
   ## both the x and y intervals intersect. Kept independent of the
@@ -313,7 +323,7 @@ suite "EditorWindowManager - maximizeWindowHeight":
   test "maximizeWindowHeight with single window does nothing":
     let wm = createSingleWindowManager()
 
-    wm.maximizeWindowHeight(wsBottomWindows, showTabLine = false)
+    wm.maximizeWindowHeight(wsBottomWindows)
 
     check wm.windows[0].viewport.height == 24
 
@@ -321,7 +331,7 @@ suite "EditorWindowManager - maximizeWindowHeight":
     let wm = createColumnManager()
     let bottomEdge = wm.windows[^1].viewport.y + wm.windows[^1].viewport.height
 
-    wm.maximizeWindowHeight(wsBottomWindows, showTabLine = false)
+    wm.maximizeWindowHeight(wsBottomWindows)
 
     # Non-active windows keep only their minimum (one content row plus the
     # status line the bottom window carries).
@@ -332,21 +342,12 @@ suite "EditorWindowManager - maximizeWindowHeight":
     check wm.windows[^1].viewport.y + wm.windows[^1].viewport.height == bottomEdge
     checkNoOverlappingWindows(wm)
 
-  test "maximizeWindowHeight keeps a content row under the tab line":
-    let wm = createColumnManager()
-
-    wm.maximizeWindowHeight(wsBottomWindows, showTabLine = true)
-
-    check wm.windows[1].viewport.height == 1 + TabLineHeight
-    check wm.windows[2].viewport.height == 1 + TabLineHeight + StatusLineReserve
-    checkNoOverlappingWindows(wm)
-
   test "maximizeWindowHeight works for the bottom window":
     let wm = createColumnManager()
     wm.activateWindow(2)
     let bottomEdge = wm.windows[^1].viewport.y + wm.windows[^1].viewport.height
 
-    wm.maximizeWindowHeight(wsBottomWindows, showTabLine = false)
+    wm.maximizeWindowHeight(wsBottomWindows)
 
     check wm.windows[0].viewport.height == 1
     check wm.windows[1].viewport.height == 1
@@ -364,7 +365,7 @@ suite "EditorWindowManager - maximizeWindowHeight":
     wm.activeWindowIndex = 0
     let bottomEdge = wm.windows[1].viewport.y + wm.windows[1].viewport.height
 
-    wm.maximizeWindowHeight(wsBottomWindows, showTabLine = false)
+    wm.maximizeWindowHeight(wsBottomWindows)
 
     check wm.windows[1].viewport.height == 1
     check wm.windows[0].viewport.height == bottomEdge - 1 - WindowSeparatorHeight
@@ -374,7 +375,7 @@ suite "EditorWindowManager - maximizeWindowHeight":
   test "maximizeWindowHeight reserves no status line when it is hidden":
     let wm = createColumnManager()
 
-    wm.maximizeWindowHeight(wsNone, showTabLine = false)
+    wm.maximizeWindowHeight(wsNone)
 
     check wm.windows[1].viewport.height == 1
     check wm.windows[2].viewport.height == 1
@@ -387,7 +388,7 @@ suite "EditorWindowManager - maximizeWindowHeight":
     wm.windows.add(createTestWindow(41, 0, 39, 24))
     wm.activeWindowIndex = 0
 
-    wm.maximizeWindowHeight(wsBottomWindows, showTabLine = false)
+    wm.maximizeWindowHeight(wsBottomWindows)
 
     check wm.windows[0].viewport.height == 24
     check wm.windows[1].viewport.height == 24
@@ -867,7 +868,8 @@ suite "EditorWindowManager - rows between stacked windows":
     wm.windows.add(createTestWindow(0, 11, 40, 10))
     wm.windows.add(createTestWindow(41, 0, 39, 21))
     wm.windows.add(createTestWindow(0, 22, 80, 1))
-    wm.equalizeHeightsForResize(@[0, 1], 24, wsBottomWindows)
+    wm.area = windowArea(80, 24, false)
+    wm.equalizeHeightsForResize(@[0, 1], wsBottomWindows)
     check wm.windows[0].viewport.height == wm.windows[1].viewport.height
 
 suite "EditorWindowManager - resizeWindows scales the window area":
@@ -875,18 +877,77 @@ suite "EditorWindowManager - resizeWindows scales the window area":
     let wm = newEditorWindowManager()
     wm.windows.add(createTestWindow(0, 0, 80, 21))
     wm.windows.add(createTestWindow(0, 22, 80, 1))
-    wm.resizeWindows(80, 12, 80, 24, wsBottomWindows)
+    wm.resizeScreen(80, 12, 80, 24, wsBottomWindows)
     for window in wm.windows:
-      check window.viewport.y + window.viewport.height <= windowAreaHeight(12)
+      check window.viewport.y + window.viewport.height <=
+        windowArea(80, 12, false).bottom
 
   test "a window narrower than the group below it keeps out of the command row":
     let wm = newEditorWindowManager()
     wm.windows.add(createTestWindow(0, 0, 40, 21))
     wm.windows.add(createTestWindow(41, 0, 39, 21))
     wm.windows.add(createTestWindow(0, 22, 80, 1))
-    wm.resizeWindows(80, 12, 80, 24, wsBottomWindows)
+    wm.resizeScreen(80, 12, 80, 24, wsBottomWindows)
     for window in wm.windows:
-      check window.viewport.y + window.viewport.height <= windowAreaHeight(12)
+      check window.viewport.y + window.viewport.height <=
+        windowArea(80, 12, false).bottom
+
+suite "EditorWindowManager - fitArea":
+  test "showing the tab line moves stacked windows below it, the bottom one giving the row":
+    # Two windows, 11 and 12 rows with the separator, over a 24-row screen.
+    let wm = newEditorWindowManager()
+    wm.area = windowArea(80, 24, false)
+    wm.windows.add(createTestWindow(0, 0, 80, 11, active = true))
+    wm.windows.add(createTestWindow(0, 12, 80, 11))
+    wm.fitArea(windowArea(80, 24, true), wsBottomWindows)
+    check wm.area == windowArea(80, 24, true)
+    check wm.windows[0].viewport.y == 1
+    check wm.windows[0].viewport.height == 11
+    check wm.windows[1].viewport.y == 13
+    check wm.windows[1].viewport.height == 10
+    checkNoOverlappingWindows(wm)
+
+  test "hiding the tab line gives the row back to the bottom windows":
+    let wm = newEditorWindowManager()
+    wm.area = windowArea(80, 24, true)
+    wm.windows.add(createTestWindow(0, 1, 40, 22, active = true))
+    wm.windows.add(createTestWindow(41, 1, 39, 10))
+    wm.windows.add(createTestWindow(41, 12, 39, 11))
+    wm.fitArea(windowArea(80, 24, false), wsBottomWindows)
+    check wm.windows[0].viewport.y == 0
+    check wm.windows[0].viewport.height == 23
+    check wm.windows[1].viewport.y == 0
+    check wm.windows[1].viewport.height == 10
+    check wm.windows[2].viewport.y == 11
+    check wm.windows[2].viewport.height == 12
+    checkNoOverlappingWindows(wm)
+
+  test "a bottom window at its minimum height has the column scaled instead":
+    let wm = newEditorWindowManager()
+    wm.area = windowArea(80, 24, false)
+    wm.windows.add(createTestWindow(0, 0, 80, 20, active = true))
+    wm.windows.add(createTestWindow(0, 21, 80, 2))
+    wm.fitArea(windowArea(80, 24, true), wsBottomWindows)
+    check wm.windows[0].viewport.y == 1
+    check wm.windows[1].viewport.height >= 2
+    check findMaxBottomY(wm.windows) == wm.area.bottom
+    checkNoOverlappingWindows(wm)
+
+  test "a resize keeps the windows below the tab line":
+    let wm = newEditorWindowManager()
+    wm.area = windowArea(80, 24, true)
+    wm.windows.add(createTestWindow(0, 1, 80, 10, active = true))
+    wm.windows.add(createTestWindow(0, 12, 80, 11))
+    wm.fitArea(windowArea(100, 40, true), wsBottomWindows)
+    check wm.windows[0].viewport.y == 1
+    check findMaxBottomY(wm.windows) == windowArea(100, 40, true).bottom
+    checkNoOverlappingWindows(wm)
+
+  test "windows that tile nothing yet take the area as it is":
+    let wm = createSingleWindowManager(80, 23)
+    wm.fitArea(windowArea(100, 40, false), wsBottomWindows)
+    check wm.area == windowArea(100, 40, false)
+    check wm.windows[0].viewport.width == 80
 
 suite "EditorWindowManager - a split stays in its column":
   proc splitActive(wm: EditorWindowManager, status: WindowStatus) =
@@ -904,20 +965,19 @@ suite "EditorWindowManager - a split stays in its column":
 
   test "room for a split counts each window's status line":
     let wm = createSingleWindowManager(80, 3)
-    check wm.roomForHsplit(wsEveryWindow, showTabLine = false).isErr
-    check wm.roomForHsplit(wsBottomWindows, showTabLine = false).isOk
+    check wm.roomForHsplit(wsEveryWindow).isErr
+    check wm.roomForHsplit(wsBottomWindows).isOk
     wm.windows[0].viewport.height = 4
-    check wm.roomForHsplit(wsEveryWindow, showTabLine = false).isOk
-    check wm.roomForHsplit(wsEveryWindow, showTabLine = true).isErr
+    check wm.roomForHsplit(wsEveryWindow).isOk
 
   test "room for a split counts the windows already in the column":
     let wm = newEditorWindowManager()
     wm.windows.add(createTestWindow(0, 0, 80, 2))
     wm.windows.add(createTestWindow(0, 2, 80, 2, active = true))
     wm.activeWindowIndex = 1
-    check wm.roomForHsplit(wsEveryWindow, showTabLine = false).isErr
+    check wm.roomForHsplit(wsEveryWindow).isErr
     wm.windows[1].viewport.height = 4
-    check wm.roomForHsplit(wsEveryWindow, showTabLine = false).isOk
+    check wm.roomForHsplit(wsEveryWindow).isOk
 
   test "the separator gives way to the bottom window's text row":
     let wm = createSingleWindowManager(80, 3)
@@ -934,12 +994,12 @@ suite "EditorWindowManager - height changes keep a text row":
 
   test "growing stops at the neighbour's status row":
     let wm = stacked(21, 2)
-    wm.increaseWindowHeight(wsEveryWindow, showTabLine = false)
+    wm.increaseWindowHeight(wsEveryWindow)
     check wm.windows[1].viewport.height == 2
 
   test "shrinking stops at the active window's status row":
     let wm = stacked(2, 21)
-    wm.decreaseWindowHeight(wsEveryWindow, showTabLine = false)
+    wm.decreaseWindowHeight(wsEveryWindow)
     check wm.windows[0].viewport.height == 2
 
 suite "EditorWindowManager - hsplitWithBuffer":
@@ -1018,14 +1078,14 @@ suite "EditorWindowManager - resizeWindows":
     let wm = createSingleWindowManager(80, 24)
     let originalWidth = wm.windows[0].viewport.width
 
-    wm.resizeWindows(0, 0, 80, 24, wsBottomWindows)
+    wm.resizeScreen(0, 0, 80, 24, wsBottomWindows)
 
     check wm.windows[0].viewport.width == originalWidth
 
   test "resizeWindows scales single window":
     let wm = createSingleWindowManager(80, 24)
 
-    wm.resizeWindows(160, 48, 80, 24, wsBottomWindows)
+    wm.resizeScreen(160, 48, 80, 24, wsBottomWindows)
 
     # Window should be scaled proportionally
     check wm.windows[0].viewport.width > 80
@@ -1034,7 +1094,7 @@ suite "EditorWindowManager - resizeWindows":
   test "resizeWindows shrinks windows":
     let wm = createSingleWindowManager(80, 24)
 
-    wm.resizeWindows(40, 12, 80, 24, wsBottomWindows)
+    wm.resizeScreen(40, 12, 80, 24, wsBottomWindows)
 
     # Window should be scaled down
     check wm.windows[0].viewport.width <= 80
@@ -1045,7 +1105,7 @@ suite "EditorWindowManager - resizeWindows":
     wm.windows.add(createTestWindow(0, 0, 40, 24, active = true))
     wm.windows.add(createTestWindow(41, 0, 39, 24, active = false))
 
-    wm.resizeWindows(160, 48, 80, 24, wsBottomWindows)
+    wm.resizeScreen(160, 48, 80, 24, wsBottomWindows)
 
     # Both windows should be resized
     check wm.windows[0].viewport.width > 0
@@ -1055,7 +1115,7 @@ suite "EditorWindowManager - resizeWindows":
     let wm = createSingleWindowManager(80, 24)
     wm.windows[0].viewport.topLine = 100 # Beyond buffer size
 
-    wm.resizeWindows(80, 24, 80, 24, wsBottomWindows)
+    wm.resizeScreen(80, 24, 80, 24, wsBottomWindows)
 
     check wm.windows[0].viewport.topLine < wm.windows[0].buffer.len
 
@@ -1071,7 +1131,7 @@ suite "EditorWindowManager - resizeWindows":
     wm.windows.add(createTestWindow(40, 0, 40, 20, active = true))
     wm.activeWindowIndex = 1
 
-    wm.resizeWindows(180, 45, 80, 20, wsBottomWindows)
+    wm.resizeScreen(180, 45, 80, 20, wsBottomWindows)
 
     let
       left = wm.windows[0]
@@ -1094,7 +1154,7 @@ suite "EditorWindowManager - resizeWindows":
     wm.windows.add(createTestWindow(0, 10, 80, 10))
     wm.activeWindowIndex = 0
 
-    wm.resizeWindows(180, 45, 80, 20, wsBottomWindows)
+    wm.resizeScreen(180, 45, 80, 20, wsBottomWindows)
 
     let
       top = wm.windows[0]
@@ -1115,7 +1175,7 @@ suite "EditorWindowManager - resizeWindows":
     wm.windows.add(createTestWindow(90, 0, 90, 44, active = true))
     wm.activeWindowIndex = 1
 
-    wm.resizeWindows(100, 30, 180, 45, wsBottomWindows)
+    wm.resizeScreen(100, 30, 180, 45, wsBottomWindows)
 
     let
       left = wm.windows[0]
@@ -1136,7 +1196,7 @@ suite "EditorWindowManager - resizeWindows":
     wm.windows.add(createTestWindow(41, 11, 39, 9))
     wm.activeWindowIndex = 0
 
-    wm.resizeWindows(180, 45, 80, 20, wsBottomWindows)
+    wm.resizeScreen(180, 45, 80, 20, wsBottomWindows)
 
     let
       tall = wm.windows[0]
@@ -1184,7 +1244,7 @@ suite "EditorWindowManager - Layout invariants (S10)":
     wm.windows.add(createTestWindow(31, 13, 49, 11))
     wm.activeWindowIndex = 0
 
-    wm.resizeWindows(60, 24, 80, 24, wsBottomWindows)
+    wm.resizeScreen(60, 24, 80, 24, wsBottomWindows)
 
     # The fixed window keeps its width; both flex windows move right of it
     check wm.windows[0].viewport.width == 30
@@ -1204,7 +1264,7 @@ suite "EditorWindowManager - Layout invariants (S10)":
       wm.windows[0].fixedWidth = some(30)
       wm.activeWindowIndex = 0
 
-      wm.resizeWindows(newWidth, 24, oldWidth, 24, wsBottomWindows)
+      wm.resizeScreen(newWidth, 24, oldWidth, 24, wsBottomWindows)
 
       check wm.windows[0].viewport.x == 0
       check wm.windows[0].viewport.width == newWidth
@@ -1222,7 +1282,7 @@ suite "EditorWindowManager - Layout invariants (S10)":
         wm.windows[fixed].fixedWidth = some(30)
         wm.activeWindowIndex = 0
 
-        wm.resizeWindows(120, 24, 100, 24, status)
+        wm.resizeScreen(120, 24, 100, 24, status)
 
         for win in wm.windows:
           check win.viewport.x == 0
@@ -1239,7 +1299,7 @@ suite "EditorWindowManager - Layout invariants (S10)":
       wm.windows.add(createTestWindow(0, 11, 100, 12))
       wm.activeWindowIndex = 0
 
-      wm.resizeWindows(newWidth, 24, 100, 24, wsEveryWindow)
+      wm.resizeScreen(newWidth, 24, 100, 24, wsEveryWindow)
 
       check wm.windows[2].viewport.x == 0
       check wm.windows[2].viewport.width == newWidth
@@ -1258,7 +1318,7 @@ suite "EditorWindowManager - Layout invariants (S10)":
       wm.windows.add(createTestWindow(51, 17, 49, 6))
       wm.activeWindowIndex = 0
 
-      wm.resizeWindows(newWidth, 24, 100, 24, wsEveryWindow)
+      wm.resizeScreen(newWidth, 24, 100, 24, wsEveryWindow)
 
       check wm.windows[0].viewport.width == newWidth
       check wm.windows[1].viewport.x == 0
@@ -1280,7 +1340,7 @@ suite "EditorWindowManager - Layout invariants (S10)":
       wm.windows.add(createTestWindow(31, 0, 69, 23, active = true))
       wm.activeWindowIndex = 2
 
-      wm.resizeWindows(newWidth, 24, 100, 24, wsBottomWindows)
+      wm.resizeScreen(newWidth, 24, 100, 24, wsBottomWindows)
 
       for i in [0, 1]:
         check wm.windows[i].viewport.x == 0
@@ -1298,8 +1358,8 @@ suite "EditorWindowManager - Layout invariants (S10)":
     wm.windows.add(createTestWindow(31, 0, 69, 23, active = true))
     wm.activeWindowIndex = 2
 
-    wm.resizeWindows(200, 24, 100, 24, wsBottomWindows)
-    wm.resizeWindows(100, 24, 200, 24, wsBottomWindows)
+    wm.resizeScreen(200, 24, 100, 24, wsBottomWindows)
+    wm.resizeScreen(100, 24, 200, 24, wsBottomWindows)
 
     for i in [0, 1]:
       check wm.windows[i].viewport.x == 0
@@ -1316,8 +1376,8 @@ suite "EditorWindowManager - Layout invariants (S10)":
     wm.windows.add(createTestWindow(31, 12, 69, 11))
     wm.activeWindowIndex = 1
 
-    wm.resizeWindows(200, 24, 100, 24, wsBottomWindows)
-    wm.resizeWindows(100, 24, 200, 24, wsBottomWindows)
+    wm.resizeScreen(200, 24, 100, 24, wsBottomWindows)
+    wm.resizeScreen(100, 24, 200, 24, wsBottomWindows)
 
     for i in [1, 2]:
       check wm.windows[i].viewport.x == 31
@@ -1336,7 +1396,7 @@ suite "EditorWindowManager - Layout invariants (S10)":
     wm.windows.add(createTestWindow(42, 0, 58, 23, active = true))
     wm.activeWindowIndex = 3
 
-    wm.resizeWindows(200, 24, 100, 24, wsBottomWindows)
+    wm.resizeScreen(200, 24, 100, 24, wsBottomWindows)
 
     check wm.windows[0].viewport.width == 20
     for i in [1, 2]:
@@ -1364,7 +1424,7 @@ suite "EditorWindowManager - Layout invariants (S10)":
       wm.windows.add(createTestWindow(0, 19, 100, 4))
       wm.activeWindowIndex = 0
 
-      wm.resizeWindows(newWidth, 24, 100, 24, wsEveryWindow)
+      wm.resizeScreen(newWidth, 24, 100, 24, wsEveryWindow)
 
       let columnEdge = wm.windows[1].viewport.x + wm.windows[1].viewport.width
       check wm.windows[3].viewport.x + wm.windows[3].viewport.width == columnEdge
@@ -1390,7 +1450,7 @@ suite "EditorWindowManager - Layout invariants (S10)":
     wm.windows.add(createTestWindow(92, 11, 8, 12))
     wm.activeWindowIndex = 0
 
-    wm.resizeWindows(100, 12, 100, 24, wsBottomWindows)
+    wm.resizeScreen(100, 12, 100, 24, wsBottomWindows)
 
     for i in [6, 7]:
       check wm.windows[i].viewport.x == 7
@@ -1409,7 +1469,7 @@ suite "EditorWindowManager - Layout invariants (S10)":
       wm.windows.add(createTestWindow(66, 11, 34, 12))
       wm.activeWindowIndex = 1
 
-      wm.resizeWindows(newWidth, 24, 100, 24, wsEveryWindow)
+      wm.resizeScreen(newWidth, 24, 100, 24, wsEveryWindow)
 
       let half = (newWidth - 30 - 2) div 2
       check wm.windows[0].viewport.width == 30
@@ -1434,7 +1494,7 @@ suite "EditorWindowManager - Layout invariants (S10)":
     wm.windows.add(createTestWindow(66, 0, 34, 23, active = true))
     wm.activeWindowIndex = 5
 
-    wm.resizeWindows(200, 24, 100, 24, wsEveryWindow)
+    wm.resizeScreen(200, 24, 100, 24, wsEveryWindow)
 
     let columnX = wm.windows[2].viewport.x
     check wm.windows[2].viewport.width == 30
@@ -1456,8 +1516,8 @@ suite "EditorWindowManager - Layout invariants (S10)":
     wm.windows.add(createTestWindow(0, 11, 100, 12))
     wm.activeWindowIndex = 1
 
-    wm.resizeWindows(51, 24, 100, 24, wsBottomWindows)
-    wm.resizeWindows(100, 24, 51, 24, wsBottomWindows)
+    wm.resizeScreen(51, 24, 100, 24, wsBottomWindows)
+    wm.resizeScreen(100, 24, 51, 24, wsBottomWindows)
 
     check wm.windows[2].viewport.x == 50
     check wm.windows[3].viewport.x ==
@@ -1479,7 +1539,7 @@ suite "EditorWindowManager - Layout invariants (S10)":
     wm.windows[5].fixedWidth = some(34)
     wm.activeWindowIndex = 0
 
-    wm.resizeWindows(176, 42, 100, 24, wsEveryWindow)
+    wm.resizeScreen(176, 42, 100, 24, wsEveryWindow)
 
     for i in [3, 4, 5]:
       check wm.windows[i].viewport.x + wm.windows[i].viewport.width == 176
@@ -1497,7 +1557,7 @@ suite "EditorWindowManager - Layout invariants (S10)":
       wm.windows.add(createTestWindow(65, 12, 35, 11))
       wm.activeWindowIndex = 0
 
-      wm.resizeWindows(newWidth, 24, 100, 24, wsBottomWindows)
+      wm.resizeScreen(newWidth, 24, 100, 24, wsBottomWindows)
 
       check wm.windows[0].viewport.x == 0
       check wm.windows[0].viewport.width == newWidth - 31
@@ -1514,14 +1574,14 @@ suite "EditorWindowManager - Layout invariants (S10)":
     wm.windows.add(createTestWindow(31, 13, 49, 11))
     wm.activeWindowIndex = 1
 
-    wm.resizeWindows(20, 24, 80, 24, wsBottomWindows)
+    wm.resizeScreen(20, 24, 80, 24, wsBottomWindows)
     # The sidebar is cut back to leave the editor column one cell.
     check wm.windows[0].viewport.width == 18
     for i in [1, 2]:
       check wm.windows[i].viewport.x == 19
       check wm.windows[i].viewport.width == 1
 
-    wm.resizeWindows(80, 24, 20, 24, wsBottomWindows)
+    wm.resizeScreen(80, 24, 20, 24, wsBottomWindows)
     check wm.windows[0].viewport.width == 30
     for i in [1, 2]:
       check wm.windows[i].viewport.x == 31
@@ -1538,7 +1598,7 @@ suite "EditorWindowManager - Layout invariants (S10)":
     wm.windows.add(createTestWindow(57, 0, 23, 12))
     wm.activeWindowIndex = 0
 
-    wm.resizeWindows(60, 24, 80, 24, wsBottomWindows)
+    wm.resizeScreen(60, 24, 80, 24, wsBottomWindows)
 
     check wm.windows[1].viewport.x >= 31
     check wm.windows[2].viewport.x >= 31
@@ -1558,7 +1618,7 @@ suite "EditorWindowManager - Layout invariants (S10)":
     wm.windows.add(createTestWindow(54, 5, 26, 7))
     wm.activeWindowIndex = 0
 
-    wm.resizeWindows(60, 12, 80, 12, wsBottomWindows)
+    wm.resizeScreen(60, 12, 80, 12, wsBottomWindows)
 
     for win in wm.windows:
       check win.viewport.width >= 1
@@ -1593,7 +1653,8 @@ suite "EditorWindowManager - Layout invariants (S10)":
     wm.activeWindowIndex = 0
 
     # 2 rows on a 2-row screen: total content must not go negative
-    wm.equalizeHeightsForResize(@[0, 1], 2, wsBottomWindows)
+    wm.area = windowArea(80, 2, false)
+    wm.equalizeHeightsForResize(@[0, 1], wsBottomWindows)
 
     for win in wm.windows:
       check win.viewport.height >= 1
@@ -1606,7 +1667,8 @@ suite "EditorWindowManager - Layout invariants (S10)":
     wm.windows.add(createTestWindow(0, 12, 80, 10))
     wm.activeWindowIndex = 0
 
-    wm.equalizeHeightsForResize(@[0], 24, wsBottomWindows)
+    wm.area = windowArea(80, 24, false)
+    wm.equalizeHeightsForResize(@[0], wsBottomWindows)
 
     # Stops above the separator over the lower neighbor, not at the window area's
     # bottom: 12 (neighbor top) - 1 (separator)
@@ -1710,7 +1772,7 @@ suite "EditorWindowManager - Layout invariants (S10)":
       oldWidth = 80
       oldHeight = 20
     for newHeight in countdown(19, 3):
-      wm.resizeWindows(60, newHeight, oldWidth, oldHeight, wsBottomWindows)
+      wm.resizeScreen(60, newHeight, oldWidth, oldHeight, wsBottomWindows)
       oldWidth = 60
       oldHeight = newHeight
       for win in wm.windows:
@@ -1781,10 +1843,11 @@ suite "EditorWindowManager - Layout invariants (S10)":
       removeFile(logPath)
       removeDir(logDir)
     setGlobalLogger(newLogger)
-    # Screen-bound violations are warn-only: no crash, but a log entry
-    wm.validateViewportInvariants(80, 24)
+    # Area-bound violations are warn-only: no crash, but a log entry
+    wm.area = windowArea(80, 24, false)
+    wm.validateViewportInvariants()
     check fileExists(logPath)
-    check readFile(logPath).contains("outside the screen")
+    check readFile(logPath).contains("outside the window area")
 
   test "tiny screen keeps the last window out of the next band":
     # Regression: the non-last windows' 1-cell floor plus a separator row
@@ -1798,7 +1861,7 @@ suite "EditorWindowManager - Layout invariants (S10)":
     wm.windows.add(createTestWindow(31, 0, 49, 24))
     wm.activeWindowIndex = 0
 
-    wm.resizeWindows(80, 3, 80, 24, wsBottomWindows)
+    wm.resizeScreen(80, 3, 80, 24, wsBottomWindows)
 
     # Windows 0..1 fit in rows 0..2 without a separator instead of shoving
     # window 1 into the band below at y == 2
@@ -1816,7 +1879,7 @@ suite "EditorWindowManager - Layout invariants (S10)":
     wm.windows.add(createTestWindow(0, 11, 80, 10))
     wm.activeWindowIndex = 0
 
-    wm.resizeWindows(80, 3, 80, 24, wsEveryWindow)
+    wm.resizeScreen(80, 3, 80, 24, wsEveryWindow)
 
     check wm.windows[1].viewport.y + wm.windows[1].viewport.height <= 3
     for win in wm.windows:
@@ -1836,7 +1899,7 @@ suite "EditorWindowManager - Layout invariants (S10)":
     wm.windows.add(createTestWindow(61, 13, 30, 11))
     wm.activeWindowIndex = 0
 
-    wm.resizeWindows(47, 24, 90, 24, wsBottomWindows)
+    wm.resizeScreen(47, 24, 90, 24, wsBottomWindows)
 
     for win in wm.windows:
       check win.viewport.width >= 1
@@ -1857,7 +1920,7 @@ suite "EditorWindowManager - Layout invariants (S10)":
     wm.windows.add(createTestWindow(61, 0, 30, 24))
     wm.activeWindowIndex = 0
 
-    wm.resizeWindows(47, 24, 90, 24, wsBottomWindows)
+    wm.resizeScreen(47, 24, 90, 24, wsBottomWindows)
 
     for win in wm.windows:
       check win.viewport.width >= 1
@@ -1877,7 +1940,7 @@ suite "EditorWindowManager - Layout invariants (S10)":
     wm.windows.add(createTestWindow(61, 13, 30, 11))
     wm.activeWindowIndex = 0
 
-    wm.resizeWindows(30, 24, 90, 24, wsBottomWindows)
+    wm.resizeScreen(30, 24, 90, 24, wsBottomWindows)
 
     for win in wm.windows:
       check win.viewport.width >= 1
@@ -1941,7 +2004,7 @@ suite "EditorWindowManager - Layout invariants (S10)":
     wm.windows.add(createTestWindow(61, 13, 19, 11))
     wm.activeWindowIndex = 0
 
-    wm.resizeWindows(100, 24, 80, 24, wsBottomWindows)
+    wm.resizeScreen(100, 24, 80, 24, wsBottomWindows)
 
     for win in wm.windows:
       check win.viewport.width >= 1
@@ -1974,7 +2037,8 @@ suite "EditorWindowManager - Layout invariants (S10)":
     wm.windows.add(createTestWindow(0, 11, 80, 10))
     wm.activeWindowIndex = 0
 
-    wm.equalizeHeightsForResize(@[0, 1], 2, wsEveryWindow)
+    wm.area = windowArea(80, 2, false)
+    wm.equalizeHeightsForResize(@[0, 1], wsEveryWindow)
 
     for win in wm.windows:
       check win.viewport.height >= 1
@@ -1987,7 +2051,7 @@ suite "EditorWindowManager - Layout invariants (S10)":
     wm.windows.add(createTestWindow(0, 11, 80, 10))
     wm.activeWindowIndex = 0
 
-    wm.resizeWindows(80, 2, 80, 24, wsEveryWindow)
+    wm.resizeScreen(80, 2, 80, 24, wsEveryWindow)
 
     for win in wm.windows:
       check win.viewport.width >= 1
@@ -2539,13 +2603,13 @@ suite "EditorWindowManager - Window Resize":
   test "increaseWindowHeight with single window does nothing":
     let wm = createSingleWindowManager(80, 24)
     let origHeight = wm.windows[0].viewport.height
-    wm.increaseWindowHeight(wsBottomWindows, showTabLine = false)
+    wm.increaseWindowHeight(wsBottomWindows)
     check wm.windows[0].viewport.height == origHeight
 
   test "decreaseWindowHeight with single window does nothing":
     let wm = createSingleWindowManager(80, 24)
     let origHeight = wm.windows[0].viewport.height
-    wm.decreaseWindowHeight(wsBottomWindows, showTabLine = false)
+    wm.decreaseWindowHeight(wsBottomWindows)
     check wm.windows[0].viewport.height == origHeight
 
   test "increaseWindowWidth with two horizontal windows":
@@ -2584,7 +2648,7 @@ suite "EditorWindowManager - Window Resize":
     wm.windows.add(createTestWindow(0, 12, 80, 12, active = false))
     wm.activeWindowIndex = 0
 
-    wm.increaseWindowHeight(wsBottomWindows, showTabLine = false)
+    wm.increaseWindowHeight(wsBottomWindows)
 
     check wm.windows[0].viewport.height == 12
     check wm.windows[1].viewport.height == 11
@@ -2598,7 +2662,7 @@ suite "EditorWindowManager - Window Resize":
     wm.windows.add(createTestWindow(0, 12, 80, 12, active = false))
     wm.activeWindowIndex = 0
 
-    wm.decreaseWindowHeight(wsBottomWindows, showTabLine = false)
+    wm.decreaseWindowHeight(wsBottomWindows)
 
     check wm.windows[0].viewport.height == 10
     check wm.windows[1].viewport.height == 13
@@ -2633,7 +2697,7 @@ suite "EditorWindowManager - Window Resize":
     wm.activeWindowIndex = 0
 
     # Neighbor has height 1, cannot shrink further
-    wm.increaseWindowHeight(wsBottomWindows, showTabLine = false)
+    wm.increaseWindowHeight(wsBottomWindows)
     check wm.windows[0].viewport.height == 22
     check wm.windows[1].viewport.height == 1
 
@@ -2644,7 +2708,7 @@ suite "EditorWindowManager - Window Resize":
     wm.activeWindowIndex = 0
 
     # Active window has height 1, cannot shrink further
-    wm.decreaseWindowHeight(wsBottomWindows, showTabLine = false)
+    wm.decreaseWindowHeight(wsBottomWindows)
     check wm.windows[0].viewport.height == 1
     check wm.windows[1].viewport.height == 22
 
@@ -2676,7 +2740,7 @@ suite "EditorWindowManager - Window Resize":
     baseline.equalizeAllWindows(wsBottomWindows)
 
     let wm = grid()
-    wm.maximizeWindowHeight(wsBottomWindows, showTabLine = false)
+    wm.maximizeWindowHeight(wsBottomWindows)
     wm.equalizeAllWindows(wsBottomWindows)
 
     for i in 0 ..< wm.windows.len:
@@ -2704,7 +2768,8 @@ suite "EditorWindowManager - Window Resize":
 suite "EditorWindowManager - Only Window":
   test "onlyWindow with single window does nothing":
     let wm = createSingleWindowManager(80, 24)
-    wm.onlyWindow(80, 24)
+    wm.area = windowArea(80, 24, false)
+    wm.onlyWindow()
 
     check wm.windows.len == 1
     check wm.activeWindowIndex == 0
@@ -2718,7 +2783,8 @@ suite "EditorWindowManager - Only Window":
     )
     check wm.windows.len == 2
 
-    wm.onlyWindow(80, 24)
+    wm.area = windowArea(80, 24, false)
+    wm.onlyWindow()
 
     check wm.windows.len == 1
     check wm.activeWindowIndex == 0
@@ -2738,7 +2804,8 @@ suite "EditorWindowManager - Only Window":
     )
     check wm.windows.len == 2
 
-    wm.onlyWindow(80, 24)
+    wm.area = windowArea(80, 24, false)
+    wm.onlyWindow()
 
     check wm.windows.len == 1
     check wm.activeWindowIndex == 0
@@ -2758,10 +2825,23 @@ suite "EditorWindowManager - Only Window":
     wm.activeWindowIndex = 1
     let activeBuffer = wm.windows[1].buffer
 
-    wm.onlyWindow(80, 24)
+    wm.area = windowArea(80, 24, false)
+    wm.onlyWindow()
 
     check wm.windows.len == 1
     check wm.windows[0].buffer == activeBuffer
+
+  test "onlyWindow fills the area below the tab line":
+    let wm = createSingleWindowManager(80, 24)
+    discard wm.vsplit(
+      wm.windows[0].buffer, wm.windows[0].viewport, BufferPosition(line: 0, column: 0)
+    )
+
+    wm.area = windowArea(80, 24, true)
+    wm.onlyWindow()
+
+    check wm.windows[0].viewport.y == 1
+    check wm.windows[0].viewport.height == 22 # Less the tab line and command row
 
   test "onlyWindow with multiple splits":
     let wm = createSingleWindowManager(80, 24)
@@ -2773,7 +2853,8 @@ suite "EditorWindowManager - Only Window":
     )
     check wm.windows.len == 3
 
-    wm.onlyWindow(80, 24)
+    wm.area = windowArea(80, 24, false)
+    wm.onlyWindow()
 
     check wm.windows.len == 1
     check wm.windows[0].viewport.x == 0
@@ -3034,21 +3115,21 @@ suite "EditorWindowManager - Layout invariants (tiny-resize roundtrip)":
     # Regression: shrink to 3 rows and grow back used to overlap the right
     # column's bottom window with the left column.
     let wm = createVsplitHsplit()
-    wm.resizeWindows(5, 3, 80, 24, wsEveryWindow)
-    wm.resizeWindows(80, 24, 5, 3, wsEveryWindow)
+    wm.resizeScreen(5, 3, 80, 24, wsEveryWindow)
+    wm.resizeScreen(80, 24, 5, 3, wsEveryWindow)
     checkWindowManagerInvariants(wm)
 
   test "vsplit+hsplit roundtrip through a 3-row terminal to another size":
     let wm = createVsplitHsplit()
-    wm.resizeWindows(5, 3, 80, 24, wsEveryWindow)
-    wm.resizeWindows(60, 18, 5, 3, wsEveryWindow)
+    wm.resizeScreen(5, 3, 80, 24, wsEveryWindow)
+    wm.resizeScreen(60, 18, 5, 3, wsEveryWindow)
     checkWindowManagerInvariants(wm)
 
   test "vsplit+hsplit roundtrips at odd widths on a 3-row terminal":
     for w in [3, 7, 21, 39]:
       let wm = createVsplitHsplit()
-      wm.resizeWindows(w, 3, 80, 24, wsEveryWindow)
-      wm.resizeWindows(80, 24, w, 3, wsEveryWindow)
+      wm.resizeScreen(w, 3, 80, 24, wsEveryWindow)
+      wm.resizeScreen(80, 24, w, 3, wsEveryWindow)
       checkWindowManagerInvariants(wm)
 
   test "hsplit+vsplit roundtrip through a 2-row terminal":
@@ -3060,8 +3141,8 @@ suite "EditorWindowManager - Layout invariants (tiny-resize roundtrip)":
     wm.windows.add(createTestWindow(41, 13, 39, 11))
     wm.activeWindowIndex = 0
 
-    wm.resizeWindows(4, 2, 80, 24, wsEveryWindow)
-    wm.resizeWindows(58, 27, 4, 2, wsEveryWindow)
+    wm.resizeScreen(4, 2, 80, 24, wsEveryWindow)
+    wm.resizeScreen(58, 27, 4, 2, wsEveryWindow)
     checkWindowManagerInvariants(wm)
 
   test "vsplit+hsplit multi-step chain with single status line":
@@ -3070,7 +3151,7 @@ suite "EditorWindowManager - Layout invariants (tiny-resize roundtrip)":
       oldWidth = 80
       oldHeight = 24
     for (newWidth, newHeight) in [(10, 4), (64, 13), (8, 2), (38, 15)]:
-      wm.resizeWindows(newWidth, newHeight, oldWidth, oldHeight, wsBottomWindows)
+      wm.resizeScreen(newWidth, newHeight, oldWidth, oldHeight, wsBottomWindows)
       oldWidth = newWidth
       oldHeight = newHeight
     checkWindowManagerInvariants(wm)
@@ -3082,8 +3163,8 @@ suite "EditorWindowManager - Layout invariants (tiny-resize roundtrip)":
     wm.windows.add(createTestWindow(41, 13, 39, 11))
     wm.activeWindowIndex = 0
 
-    wm.resizeWindows(4, 2, 80, 24, wsBottomWindows)
-    wm.resizeWindows(62, 19, 4, 2, wsBottomWindows)
+    wm.resizeScreen(4, 2, 80, 24, wsBottomWindows)
+    wm.resizeScreen(62, 19, 4, 2, wsBottomWindows)
     checkWindowManagerInvariants(wm)
 
   test "FileTree column stays clear of the fixed-width sidebar":
@@ -3102,7 +3183,7 @@ suite "EditorWindowManager - Layout invariants (tiny-resize roundtrip)":
     for (newWidth, newHeight) in [
       (68, 29), (8, 2), (34, 19), (6, 4), (44, 25), (4, 2), (30, 15)
     ]:
-      wm.resizeWindows(newWidth, newHeight, oldWidth, oldHeight, wsEveryWindow)
+      wm.resizeScreen(newWidth, newHeight, oldWidth, oldHeight, wsEveryWindow)
       oldWidth = newWidth
       oldHeight = newHeight
     # 30 columns cannot fit the sidebar next to the right column: 1-cell
@@ -3117,8 +3198,8 @@ suite "EditorWindowManager - Layout invariants (tiny-resize roundtrip)":
     wm.windows.add(createTestWindow(41, 13, 39, 11))
     wm.activeWindowIndex = 0
 
-    wm.resizeWindows(3, 5, 80, 24, wsEveryWindow)
-    wm.resizeWindows(80, 24, 3, 5, wsEveryWindow)
+    wm.resizeScreen(3, 5, 80, 24, wsEveryWindow)
+    wm.resizeScreen(80, 24, 3, 5, wsEveryWindow)
     checkWindowManagerInvariants(wm)
 
   test "zero-height right neighbor still bounds the left window":
@@ -3129,7 +3210,7 @@ suite "EditorWindowManager - Layout invariants (tiny-resize roundtrip)":
     wm.windows.add(createTestWindow(10, 3, 9, 2))
     wm.activeWindowIndex = 0
 
-    wm.resizeWindows(20, 6, 20, 6, wsBottomWindows)
+    wm.resizeScreen(20, 6, 20, 6, wsBottomWindows)
     # A 20x6 end size can squeeze a window to 1 cell: expected degradation.
     checkWindowManagerInvariants(wm, allowTiny = true)
 
@@ -3197,7 +3278,8 @@ suite "EditorWindowManager - Layout invariant diagnostics":
     withCapturedWindowManagerLog(
       proc(logPath: string) =
         # Command-line reserve leaves a 1-row box for three windows
-        wm.equalizeHeightsForResize(@[0, 1, 2], 2, wsBottomWindows)
+        wm.area = windowArea(80, 2, false)
+        wm.equalizeHeightsForResize(@[0, 1, 2], wsBottomWindows)
         check readFile(logPath).contains("last window does not fit")
     )
 
@@ -3208,7 +3290,7 @@ suite "EditorWindowManager - Layout invariant diagnostics":
     wm.windows.add(createTestWindow(31, 13, 49, 11))
     # A 2-column terminal cannot tile three windows side by side; the
     # endpoint must still normalize sizes and leave no overlaps.
-    wm.resizeWindows(2, 24, 80, 24, wsBottomWindows)
+    wm.resizeScreen(2, 24, 80, 24, wsBottomWindows)
     for win in wm.windows:
       check win.viewport.width >= 1
       check win.viewport.height >= 1
@@ -3223,10 +3305,9 @@ suite "EditorWindowManager - Layout invariant diagnostics":
     withCapturedWindowManagerLog(
       proc(logPath: string) =
         # A 2-column screen has no room to cut the sidebar back to; it
-        # exceeds the screen, and the end-point check must receive the
-        # screen dims and warn about it.
-        wm.resizeWindows(2, 24, 80, 24, wsBottomWindows)
-        check readFile(logPath).contains("outside the screen")
+        # exceeds the area, and the end-point check warns about it.
+        wm.resizeScreen(2, 24, 80, 24, wsBottomWindows)
+        check readFile(logPath).contains("outside the window area")
     )
 
   test "validateViewportInvariants warns on a window over the command row":
@@ -3234,11 +3315,12 @@ suite "EditorWindowManager - Layout invariant diagnostics":
     wm.windows.add(createTestWindow(0, 0, 80, 24))
     withCapturedWindowManagerLog(
       proc(logPath: string) =
-        wm.validateViewportInvariants(80, 24)
+        wm.area = windowArea(80, 24, false)
+        wm.validateViewportInvariants()
         check readFile(logPath).contains("outside the window area")
     )
 
-  test "closeWindow passes screen dimensions to the invariant check":
+  test "closeWindow checks the windows against the area":
     let wm = newEditorWindowManager()
     wm.windows.add(createTestWindow(0, 0, 30, 24))
     wm.windows[0].fixedWidth = some(30)
@@ -3247,15 +3329,15 @@ suite "EditorWindowManager - Layout invariant diagnostics":
     wm.activeWindowIndex = 1
     withCapturedWindowManagerLog(
       proc(logPath: string) =
-        # Re-tiling after the close overflows the 20-column screen; the
-        # end-point check must receive the screen dims to flag it.
-        discard wm.closeWindow(wsBottomWindows, screenWidth = 20, screenHeight = 24)
-        check readFile(logPath).contains("outside the screen")
+        # Re-tiling after the close overflows the 20-column screen.
+        wm.area = windowArea(20, 24, false)
+        discard wm.closeWindow(wsBottomWindows)
+        check readFile(logPath).contains("outside the window area")
     )
 
 suite "EditorWindowManager - resizeWindows keeps the command row free":
   proc bottomAfter(wm: EditorWindowManager, fromH, toH: int): int =
-    wm.resizeWindows(80, toH, 80, fromH, wsEveryWindow)
+    wm.resizeScreen(80, toH, 80, fromH, wsEveryWindow)
     findMaxBottomY(wm.windows)
 
   test "growing a single window":
@@ -3287,7 +3369,7 @@ suite "EditorWindowManager - resizeWindows keeps the command row free":
     wm.windows.add createTestWindow(0, 6, 40, 5)
     wm.windows.add createTestWindow(41, 0, 39, 11)
     wm.windows.add createTestWindow(0, 12, 80, 11)
-    wm.resizeWindows(80, 48, 80, 24, wsBottomWindows)
+    wm.resizeScreen(80, 48, 80, 24, wsBottomWindows)
     let upper = wm.windows[1].viewport
     check upper.y + upper.height + WindowSeparatorHeight == wm.windows[3].viewport.y
 
@@ -3307,7 +3389,7 @@ suite "EditorWindowManager - resizeWindows keeps the command row free":
     let wm = newEditorWindowManager()
     wm.windows.add createTestWindow(0, 0, 80, 23, active = true)
     wm.windows[0].cursor = BufferPosition(line: 22, column: 0)
-    wm.resizeWindows(100, 24, 80, 24, wsNone)
+    wm.resizeScreen(100, 24, 80, 24, wsNone)
     check wm.windows[0].viewport.topLine == 0
 
   test "a group above a wider window stops at that window":

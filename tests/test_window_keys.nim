@@ -23,8 +23,10 @@
 import std/[unittest, os]
 
 import
-  ../src/moepkg/
-    [editor, editor_window_state, modes, types, window_manager, editor_window_layout]
+  ../src/moepkg/[
+    editor, editor_window_state, modes, types, window_manager, editor_window_layout,
+    render_utils,
+  ]
 import ../src/moepkg/command_handlers/[editor_ops, handler_result, result_processor]
 import ../src/moepkg/handler
 import vim_like_test_helper
@@ -86,7 +88,7 @@ suite "C-w o in the FileTree sidebar":
 
   proc resize(e: Editor, width, height: int) =
     e.windowManager.resizeWindows(
-      width, height, e.screenSize.width, e.screenSize.height, e.windowStatus
+      windowArea(width, height, e.showTabLine), e.windowStatus
     )
     e.screenSize.width = width
     e.screenSize.height = height

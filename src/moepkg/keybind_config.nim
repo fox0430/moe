@@ -237,6 +237,11 @@ proc namesExCommand(registry: KeyBindingRegistry, name: string): bool =
   registry.commandRegistry.withValue(name, c):
     return c[].isExecCmdline and c[].execLine.text == name
 
+const RemovedCommands = ["buffer-next-tab", "buffer-prev-tab"]
+  ## Commands taken out. A mapping to one is refused as unknown, rather than
+  ## typed as the keys of its name. `gt` / `gT` turned the window's own tabs,
+  ## which are gone: the tab line lists every buffer, as `:bnext` walks them.
+
 proc addRuntimeMappingExpanded*(
     registry: KeyBindingRegistry,
     mode: EditorMode,
@@ -260,8 +265,11 @@ proc addRuntimeMappingExpanded*(
     registry.addKeySequenceMapping(mode, lhsStr, rhsStr, noremap)
     return ""
 
+  let tokens = rhsStr.splitWhitespace()
+  if tokens.len > 0 and tokens[0] in RemovedCommands:
+    return "unknown command '" & tokens[0] & "'"
+
   if exNamesAsKeys:
-    let tokens = rhsStr.splitWhitespace()
     if tokens.len > 0 and registry.namesExCommand(tokens[0]):
       return registry.addRuntimeMapping(mode, lhsStr, rhsStr, noremap, asKeys = true)
 

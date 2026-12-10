@@ -3411,6 +3411,26 @@ suite "Editor - :e reuses an empty [No Name] buffer, as Vim":
     check e.editFile(path).isOk
     check e.bufferById(empty.id).isSome
 
+  test "An empty buffer another window only showed before is replaced":
+    # Vim's curbuf_reusable counts the windows showing it, not those that did.
+    let e = createTestEditor()
+    let
+      pathA = tempFile("showed_a", "a\n")
+      pathB = tempFile("showed_b", "b\n")
+    defer:
+      removeFile(pathA)
+      removeFile(pathB)
+    let
+      empty = e.activeBuffer
+      first = e.activeWindow
+    check e.vsplit(none(string)).isOk
+    check e.editFile(pathB).isOk
+    check e.bufferById(empty.id).isSome
+    e.focusWindow(e.windowManager.windows.find(first))
+    check e.activeBuffer == empty
+    check e.editFile(pathA).isOk
+    check e.bufferById(empty.id).isNone
+
   test "A jump from the empty buffer comes back to the file":
     let e = createTestEditor()
     let path = tempFile("jump", "a\nb\n")

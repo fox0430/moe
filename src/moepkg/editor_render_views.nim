@@ -19,7 +19,7 @@
 
 ## View rendering procedures (split view, single view, bottom lines)
 
-import std/[options, strutils, unicode]
+import std/[strutils, unicode]
 
 import celina_backend as celina
 
@@ -67,15 +67,9 @@ proc updateViewportSize*(e: Editor, area: Rect): bool =
   ## Update screen size from the frame's area and return true if resized.
   ## Uses e.screenSize (not e.viewport) to avoid overwriting the active
   ## window's viewport dimensions in split mode.
-  ## Stores previous dimensions in prevWidth/prevHeight for resize calculations.
-  e.screenSize.prevWidth = e.screenSize.width
-  e.screenSize.prevHeight = e.screenSize.height
-
+  result = e.screenSize.width != area.width or e.screenSize.height != area.height
   e.screenSize.width = area.width
   e.screenSize.height = area.height
-
-  (e.screenSize.prevWidth != e.screenSize.width) or
-    (e.screenSize.prevHeight != e.screenSize.height)
 
 proc updateViewportSize*(e: Editor, buffer: Buffer): bool =
   ## `updateViewportSize` for the area of `buffer`.
@@ -194,7 +188,7 @@ proc syncSelectionCursor(window: EditorWindow) =
   window.cursor.column = 0
 
 proc computeWindowLayout(
-    e: Editor, window: EditorWindow, i, maxBottomY, tabLineOffset: int
+    e: Editor, window: EditorWindow, i, maxBottomY: int
 ): WindowLayout =
   ## Compute a window's layout metrics. Shared by `advanceLayoutForFrame` (to
   ## feed the viewport pass) and `renderSplitView` (to paint); calling it in both
@@ -208,9 +202,8 @@ proc computeWindowLayout(
     # Persistent scroll (topLine) uses the steady reserve so a transiently grown
     # command-line area does not ratchet the view up; the screen-cursor clamp
     # shares the same reserve (see steadyReservedLines) so the two agree.
-    adjustHeight = max(
-      1, window.viewport.height - e.steadyReservedLines(isBottomWindow) - tabLineOffset
-    )
+    adjustHeight =
+      max(1, window.viewport.height - e.steadyReservedLines(isBottomWindow))
     textAreaWidth = e.textAreaWidth(window, lineNumOffset)
     # Utility windows (Filer / Help / BufferManager / ...) render in no-wrap mode
     # regardless of the global lineWrap setting.
@@ -254,26 +247,22 @@ proc commandAreaTopY(area: Rect, e: Editor): int =
   ## Top row of the command-line area, grown or not.
   area.y + area.height - min(e.state.commandLineAreaHeight(area.width), area.height)
 
-proc advanceLayoutForFrame*(e: Editor, area: Rect, wasResized: bool) =
+proc advanceLayoutForFrame*(e: Editor, area: Rect) =
   ## Advance per-frame window-layout state so the draw pass can be a read-only
-  ## projection: rebuild the layout on resize, sync selection-list cursors,
+  ## projection: fit the windows to the screen, sync selection-list cursors,
   ## adjust each viewport to follow its cursor, and set the screen cursor and
   ## visibility. Config positions its own cursor inline with its specialized
   ## draw (see renderConfig), so it is skipped here.
 
-  # If terminal was resized, rebuild window layout.
-  if wasResized and e.screenSize.prevWidth > 0 and e.screenSize.prevHeight > 0 and
-      e.screenSize.width > 0 and e.screenSize.height > 0:
-    e.windowManager.resizeWindows(
-      e.screenSize.width, e.screenSize.height, e.screenSize.prevWidth,
-      e.screenSize.prevHeight, e.windowStatus,
-    )
+  # The terminal was resized, or the tab line shown or hidden, since the
+  # windows were laid out. Every way the setting changes (live reload, the
+  # Config view) ends here.
+  if e.screenSize.width > 0 and e.screenSize.height > 0:
+    e.windowManager.fitArea(e.windowArea, e.windowStatus)
 
   e.syncBufferListings()
 
-  let
-    maxBottomY = findMaxBottomY(e.windowManager.windows)
-    tabLineOffset = if e.showTabLine: TabLineHeight else: 0
+  let maxBottomY = findMaxBottomY(e.windowManager.windows)
   var activeCursorInViewport = true
 
   for i, window in e.windowManager.windows:
@@ -281,7 +270,7 @@ proc advanceLayoutForFrame*(e: Editor, area: Rect, wasResized: bool) =
       e.syncDiffViewerBuffer(window)
     elif window.modeState.kind == mskFileTree:
       e.syncFileTreeBuffer(window)
-    let layout = e.computeWindowLayout(window, i, maxBottomY, tabLineOffset)
+    let layout = e.computeWindowLayout(window, i, maxBottomY)
     # Mirror a selection-list mode's selected index onto the cursor *before* the
     # viewport pass so the viewport tracks the selection on the same frame
     # (e.g. resuming a long backup list after closing a diff). No-op for modes
@@ -292,11 +281,8 @@ proc advanceLayoutForFrame*(e: Editor, area: Rect, wasResized: bool) =
       # Refresh rows for live values; a dropped edit is left to the key path.
       discard window.modeState.config.refreshItems(e.state)
       let
-        visible = max(
-          1,
-          window.viewport.height - e.steadyReservedLines(layout.isBottomWindow) -
-            tabLineOffset,
-        )
+        visible =
+          max(1, window.viewport.height - e.steadyReservedLines(layout.isBottomWindow))
         selected = window.modeState.config.selectedIndex
       if selected < window.viewport.topLine:
         window.viewport.topLine = selected
@@ -394,13 +380,13 @@ proc advanceLayoutForFrame*(e: Editor, area: Rect, wasResized: bool) =
     if active < e.windowManager.windows.len:
       let
         window = e.windowManager.windows[active]
-        layout = e.computeWindowLayout(window, active, maxBottomY, tabLineOffset)
+        layout = e.computeWindowLayout(window, active, maxBottomY)
       if layout.renderMode == EditorMode.Terminal:
-        e.placeTerminalCursor(window, layout.isBottomWindow, tabLineOffset)
+        e.placeTerminalCursor(window, layout.isBottomWindow)
 
-proc advanceLayoutForFrame*(e: Editor, buffer: Buffer, wasResized: bool) =
+proc advanceLayoutForFrame*(e: Editor, buffer: Buffer) =
   ## `advanceLayoutForFrame` for the area of `buffer`.
-  e.advanceLayoutForFrame(buffer.area, wasResized)
+  e.advanceLayoutForFrame(buffer.area)
 
 proc statusBuffers*(e: Editor, window: EditorWindow): StatusBuffers =
   ## What the status line of `window` reads. It stands for the tab it shows,
@@ -420,29 +406,13 @@ proc renderSplitView*(e: Editor, buffer: var Buffer) =
 
   let
     maxBottomY = findMaxBottomY(e.windowManager.windows)
-    tabLineOffset = if e.showTabLine: TabLineHeight else: 0
     recording = e.state.pendingInput.macroState.recordingLabel
 
-  for i, window in e.windowManager.windows:
-    let layout = e.computeWindowLayout(window, i, maxBottomY, tabLineOffset)
+  # Above the windows, across the whole screen.
+  e.renderTabLine(buffer)
 
-    # Render tab line for this window if enabled.
-    # Resolve the window's per-window tab list (BufferIds) to TextBuffer refs.
-    # Stale ids (deleted buffers) are skipped silently.
-    if e.showTabLine:
-      let buffersToShow = e.drawnTabs(window)
-      # A swapped-in view (Terminal-Normal's snapshot) is unregistered, so the
-      # tab to mark current is not `window.buffer`. A viewer's window shows no
-      # tab at all, so none is current.
-      let current =
-        if window.viewerEntry.isSome:
-          none(BufferId)
-        else:
-          some(e.tabBuffer(window).id)
-      renderWindowTabLine(
-        buffersToShow, current, window.mode, buffer, window.viewport.y,
-        window.viewport.x, window.viewport.width, e.showTabLine, layout.isActiveWindow,
-      )
+  for i, window in e.windowManager.windows:
+    let layout = e.computeWindowLayout(window, i, maxBottomY)
 
     # Render based on mode - some special modes support per-window rendering.
     # Selection-list modes (Filer/Help/managers/viewers) share one path and
@@ -457,26 +427,24 @@ proc renderSplitView*(e: Editor, buffer: var Buffer) =
         EditorMode.RecentFile:
       e.renderWindow(
         buffer, window, layout.lineNumOffset, layout.isBottomWindow,
-        layout.isActiveWindow, tabLineOffset,
+        layout.isActiveWindow,
       )
     of EditorMode.Config:
       # Config supports per-window rendering
-      e.renderConfig(
-        buffer, window, layout.isBottomWindow, layout.isActiveWindow, tabLineOffset
-      )
+      e.renderConfig(buffer, window, layout.isBottomWindow, layout.isActiveWindow)
     of EditorMode.Terminal:
       when defined(moe.embedded):
         e.renderWindow(
           buffer, window, layout.lineNumOffset, layout.isBottomWindow,
-          layout.isActiveWindow, tabLineOffset,
+          layout.isActiveWindow,
         )
       else:
-        e.renderTerminal(buffer, window, layout.isBottomWindow, tabLineOffset)
+        e.renderTerminal(buffer, window, layout.isBottomWindow)
     else:
       # Normal buffer rendering (Normal, Insert, Visual, Command, Search, etc.)
       e.renderWindow(
         buffer, window, layout.lineNumOffset, layout.isBottomWindow,
-        layout.isActiveWindow, tabLineOffset,
+        layout.isActiveWindow,
       )
 
     if e.windowStatus == wsEveryWindow:
