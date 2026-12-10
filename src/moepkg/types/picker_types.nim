@@ -64,14 +64,13 @@ type
   PickerSourceState* = enum
     pssDone ## Every item is listed
     pssRunning ## More items may come
-    pssCut ## Stopped before the end: closed, or at the item limit
+    pssCut ## Stopped before the end, by closing the picker
     pssFailed ## The listing broke off
 
   PickerFilesRun* = ref object
     ## A shirabe listing of the files under the session's root. Kept after a
     ## stop, so a resume still takes what it queued.
     run*: FilesRun
-    limit*: int ## Files listed at most
     endedAt*: Option[MonoTime]
       ## When the listing was first seen over, for the wait for its last jobs.
 

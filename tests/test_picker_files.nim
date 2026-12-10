@@ -25,7 +25,7 @@ import pkg/chronos
 import ../src/moepkg/celina_backend
 import ../src/moepkg/[editor, types, config, handler, editor_redraw, message_log]
 import ../src/moepkg/command_handlers/result_processor
-import ../src/moepkg/picker/[render, session]
+import ../src/moepkg/picker/[layout, render, session]
 import ../src/moepkg/picker/files {.all.}
 from vim_like_test_helper import keysOf
 from ../src/moepkg/key_bindings/registry import keyComboToString
@@ -48,12 +48,12 @@ proc runRegister(e: Editor, spec: string) =
   ## Run `spec` as the keys of a register, as `@q` does.
   discard e.playbackMacro(keysOf(spec).mapIt(it.keyComboToString))
 
-proc openFiles(e: Editor, limit = MaxPickerItems, hidden = false, ignored = false) =
+proc openFiles(e: Editor, hidden = false, ignored = false) =
   ## Open the files picker over the active window.
   e.state.enterPickerOverlay(
     PickerSession(title: "Files", previews: true), "", e.activeWindow
   )
-  e.state.picker.startFiles(limit, hidden, ignored)
+  e.state.picker.startFiles(hidden, ignored)
 
 proc walk() =
   ## Time for a small walk to end, taking nothing: shirabe says a run ended
@@ -242,19 +242,6 @@ suite "picker: files":
       check e.settle()
       check e.state.picker.sortedKeys == expected
 
-  test "A listing that runs past the limit is cut there":
-    createDir(dir / "many")
-    for i in 0 ..< 15:
-      writeFile(dir / "many" / $i, "")
-    let e = newFilesEditor()
-    e.openFiles(limit = 10)
-    check e.settle()
-    let s = e.state.picker
-    check s.items.len == 10
-    check s.state == pssCut
-    check s.note == "Stopped at 10 files"
-    check s.pickerCount.endsWith("+")
-
   test "The end of the listing is drawn though no item comes with it":
     # The last frame of a listing may change only how it went.
     writeFile(dir / "a.txt", "")
@@ -276,6 +263,33 @@ suite "picker: files":
     check e.state.picker.pickerCount == "0/0+"
     check e.settle()
     check e.state.picker.pickerCount == "1/1"
+
+  test "The count says the list may change until it is matched in full":
+    # Matched in place, with no thread, the list is whole at once.
+    if not matchingThreaded():
+      skip()
+    else:
+      writeFile(dir / "a.txt", "")
+      writeFile(dir / "b.txt", "")
+      let e = newFilesEditor()
+      e.openFiles()
+      check e.settle()
+      let s = e.state.picker
+      var withPlus: PickerLayout
+      holdMatching(true)
+      try:
+        s.advancePicker("a", fuzzy = true, budget = some(initDuration(nanoseconds = 1)))
+        check not s.matchedAll
+        check s.pickerCount == "2/2+"
+        withPlus = e.state.pickerScreenLayout(80, 24)
+      finally:
+        holdMatching(false)
+      s.advancePicker("a", fuzzy = true)
+      check s.pickerCount == "1/2"
+      # The prompt keeps its width as the `+` goes.
+      let without = e.state.pickerScreenLayout(80, 24)
+      check without.countX == withPlus.countX
+      check without.prompt.width == withPlus.prompt.width
 
   test "What was listed before the picker closed is kept for a resume":
     writeFile(dir / "a", "")

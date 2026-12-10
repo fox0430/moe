@@ -76,7 +76,7 @@ proc frameKey*(e: Editor): FrameKey =
     let p = s.picker
     result.picker = (
       true, p.items.len, p.matches.gen, p.matches.covered, p.rowCount, p.state.ord,
-      p.note,
+      p.note, p.matchedAll,
     )
     let previewed = s.previewedBuffer
     if previewed.isSome:

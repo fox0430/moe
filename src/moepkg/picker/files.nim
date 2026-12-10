@@ -20,8 +20,8 @@
 ## The files source: the files under the working directory, listed by shirabe
 ## on its own threads as rg lists them (ignore files honored, hidden files
 ## passed over, unless `[Picker] showIgnoredFiles` and `showHiddenFiles` say
-## so). The walk has no set order, so files that match alike go by path
-## (`keyOrder`); a listing cut at the limit holds whichever came first.
+## so), as many as there are. The walk has no set order, so files that match
+## alike go by path (`keyOrder`).
 
 import std/[monotimes, options, os, times]
 
@@ -32,7 +32,6 @@ import ../[types, unicode_utils, logger, cpu_count, editor_notify, message_log]
 import session
 
 const
-  MaxPickerItems* = 100_000 ## Files listed at most.
   TakeBatch = 256 ## Paths taken between looks at the clock.
   SettleTime = initDuration(milliseconds = 20)
     ## How long, a look each frame, the jobs still at work when the listing
@@ -79,11 +78,9 @@ proc walkOptions(hidden, ignored: bool): WalkOptions =
   if ignored:
     result.ignoreFiles = {}
 
-proc startFiles*(
-    s: PickerSession, limit = MaxPickerItems, hidden = false, ignored = false
-) =
-  ## Start listing the files under the working directory into `s`, `limit`
-  ## at most, hidden ones too with `hidden` and ignored ones with `ignored`.
+proc startFiles*(s: PickerSession, hidden = false, ignored = false) =
+  ## Start listing the files under the working directory into `s`, hidden
+  ## ones too with `hidden` and ignored ones with `ignored`.
   s.state = pssRunning
   s.keyOrder = true
   s.root =
@@ -93,8 +90,9 @@ proc startFiles*(
       s.state = pssFailed
       s.message = "Cannot get the working directory: " & error.msg.forDisplay
       return
-  let run = pool().startFiles(s.root, walkOptions(hidden, ignored), maxFiles = limit)
-  s.files = PickerFilesRun(run: run, limit: limit)
+  # No limit, as telescope's find_files.
+  let run = pool().startFiles(s.root, walkOptions(hidden, ignored), maxFiles = 0)
+  s.files = PickerFilesRun(run: run)
 
 proc outOfTime(deadline: Option[MonoTime]): bool =
   deadline.isSome and getMonoTime() >= deadline.get
@@ -118,12 +116,10 @@ proc takeFiles(s: PickerSession, deadline: Option[MonoTime]) =
 
 proc finishFiles(s: PickerSession) =
   ## Once the listing ended and all of it is taken, say how it went.
-  let
-    state = s.files.run.state
-    limit = s.files.limit
+  let state = s.files.run.state
   if state == rsRunning:
     return
-  # A cut or stopped run ends before its other jobs, which may still add
+  # A stopped run ends before its other jobs, which may still add
   # messages: look without blocking, up to `SettleTime`.
   let now = getMonoTime()
   if s.files.endedAt.isNone:
@@ -149,12 +145,10 @@ proc finishFiles(s: PickerSession) =
   case state
   of rsRunning:
     discard
-  of rsStopped:
+  of rsStopped, rsCut:
+    # With no limit, only a stop cuts the listing.
     s.state = pssCut
     s.note = StoppedNote
-  of rsCut:
-    s.state = pssCut
-    s.note = "Stopped at " & $limit & " files"
   of rsDone:
     if s.items.len == 0 and diagnostics.len > 0:
       s.state = pssFailed

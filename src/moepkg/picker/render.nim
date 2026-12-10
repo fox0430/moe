@@ -52,8 +52,10 @@ type
     bottomUp*: bool ## The rows go up from the list's bottom row
 
 proc pickerCount*(s: PickerSession): string =
+  ## Matched / all, `+` after while either may still change or the listing
+  ## stopped short.
   result = $s.rowCount & "/" & $s.items.len
-  if s.state in {pssRunning, pssCut}:
+  if s.state in {pssRunning, pssCut} or not s.matchedAll:
     result.add '+'
 
 proc pickerView*(state: EditorState, height: int): PickerView =
@@ -81,13 +83,18 @@ proc pickerView*(state: EditorState, height: int): PickerView =
             view.matched.add item.keyAt + column
     result.rows.add view
 
+proc pickerCountWidth(s: PickerSession): int =
+  ## The count's width with its `+` whether shown or not, so the prompt does
+  ## not shift as the `+` comes and goes.
+  ($s.rowCount & "/" & $s.items.len).len + 1
+
 proc pickerScreenLayout*(state: EditorState, width, height: int): PickerLayout =
   let s = state.picker
   pickerLayout(
     width,
     height,
     state.bottomAreaHeight(width),
-    countWidth = (if s.isNil: 0 else: s.pickerCount.len),
+    countWidth = (if s.isNil: 0 else: s.pickerCountWidth),
     preview = state.showsPickerPreview,
   )
 

@@ -1019,14 +1019,15 @@ const PickerIntro* =
   "down and up the screen. With `[Picker] showHiddenFiles = true` `files` lists\n" &
   "hidden files too, `.git` included, and with `[Picker] showIgnoredFiles = true`\n" &
   "ignored files too, as `rg --no-ignore` does: a hidden file a `!` rule brought\n" &
-  "back then goes unless hidden files are listed too. Either may reach the limit\n" &
-  "on files listed before the files wanted are found, with `.git`, `.cache` or\n" &
-  "`node_modules` and the like. A resume keeps the files listed\n" &
-  "before the options changed. The query is edited as the command line is, but for\n" &
-  "these keys, or in Normal mode, which Esc goes to. Command-line mappings (`cmap`)\n" &
-  "apply to the query, and none in its Normal mode, which is for going through the\n" &
-  "list: it has no motions but these, no operators but `dd` and `cc`, and no\n" &
-  "counts.\n" ## What comes before the keys of PickerCommands.
+  "back then goes unless hidden files are listed too. Either may list many more\n" &
+  "files, with `.git`, `.cache` or `node_modules` and the like. `files` lists all\n" &
+  "there are, with no limit, and holds them until another picker opens: a large\n" &
+  "tree, such as the home directory, takes memory for each. A resume keeps the\n" &
+  "files listed before the options changed. The query is edited as the command\n" &
+  "line is, but for these keys, or in Normal mode, which Esc goes to. Command-line\n" &
+  "mappings (`cmap`) apply to the query, and none in its Normal mode, which is for\n" &
+  "going through the list: it has no motions but these, no operators but `dd` and\n" &
+  "`cc`, and no counts.\n" ## What comes before the keys of PickerCommands.
 
 const PickerCommands*: HelpGroup = HelpGroup(
   ## The keys of a picker that differ from the command line's.

@@ -1125,14 +1125,15 @@ item is on the list's bottom row and the rest go up from it; the keys still move
 down and up the screen. With `[Picker] showHiddenFiles = true` `files` lists
 hidden files too, `.git` included, and with `[Picker] showIgnoredFiles = true`
 ignored files too, as `rg --no-ignore` does: a hidden file a `!` rule brought
-back then goes unless hidden files are listed too. Either may reach the limit
-on files listed before the files wanted are found, with `.git`, `.cache` or
-`node_modules` and the like. A resume keeps the files listed
-before the options changed. The query is edited as the command line is, but for
-these keys, or in Normal mode, which Esc goes to. Command-line mappings (`cmap`)
-apply to the query, and none in its Normal mode, which is for going through the
-list: it has no motions but these, no operators but `dd` and `cc`, and no
-counts.
+back then goes unless hidden files are listed too. Either may list many more
+files, with `.git`, `.cache` or `node_modules` and the like. `files` lists all
+there are, with no limit, and holds them until another picker opens: a large
+tree, such as the home directory, takes memory for each. A resume keeps the
+files listed before the options changed. The query is edited as the command
+line is, but for these keys, or in Normal mode, which Esc goes to. Command-line
+mappings (`cmap`) apply to the query, and none in its Normal mode, which is for
+going through the list: it has no motions but these, no operators but `dd` and
+`cc`, and no counts.
 <!-- AUTO-GEN:end PickerIntro -->
 
 <details open>
