@@ -237,7 +237,7 @@ proc syncDiffViewerBuffer(e: Editor, window: EditorWindow) =
   let dvState = window.modeState.diffViewer
   let textWidth = e.diffViewerTextWidth(window, dvState)
   if dvState.needsRebuild(textWidth):
-    window.setView(dvState.refreshDiffTextBuffer(textWidth))
+    window.showDiffView(dvState, textWidth)
   else:
     dvState.renderedWidth = textWidth
 

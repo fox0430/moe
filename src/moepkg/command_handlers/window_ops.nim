@@ -71,25 +71,16 @@ proc processWindowResult*(e: Editor, r: HandlerResult, activeBuffer: TextBuffer)
   case r.kind
   of hrJumpToBuffer:
     # Handle jump to buffer with position (Ctrl-o/Ctrl-i across files)
-    let targetLine = r.jumpLine
-    let targetCol = r.jumpColumn
-    let activated = e.tryActivateBuffer(r.jumpBufferId)
-    if activated.isOk:
-      # Update cursor position after buffer switch
-      let buf = e.activeBuffer()
-      if buf.len > 0:
-        e.activeWindow.cursor.line = min(targetLine, buf.len - 1)
-        let line = buf.getLine(e.activeWindow.cursor.line)
-        let lineCharLen = line.charLen
-        e.activeWindow.cursor.column =
-          if lineCharLen == 0:
-            0
-          else:
-            min(targetCol, max(0, lineCharLen - 1))
-        e.state.openCursorFolds()
+    let landing = e.resolveBuffer(r.jumpBufferId)
+    if landing.isErr:
+      # The walk stays where it stepped, as Vim's movemark when getfile fails.
+      e.state.statusMessage = landing.error
+      return true
+    # Ctrl-o walks the list, so this is no new jump.
+    e.land(landing.get, some(TargetPosition(line: r.jumpLine, column: r.jumpColumn)))
+    if e.activeWindow.placesJumpCursor:
+      e.state.openCursorFolds()
       e.updateViewportForCursor(e.cursor)
-    else:
-      e.state.statusMessage = activated.error
     return true
   of hrBufferNext, hrBufferPrev, hrBufferFirst, hrBufferLast, hrBufferNextTab,
       hrBufferPrevTab:

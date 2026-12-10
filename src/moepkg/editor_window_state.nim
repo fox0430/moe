@@ -32,7 +32,9 @@ proc isSidebar*(win: EditorWindow): bool =
   win.fixedWidth.isSome
 
 proc takeViewerEntry*(win: EditorWindow): Option[ViewerEntry] =
-  ## Remove and return the viewer entry, whichever mode it belongs to.
+  ## Remove and return the viewer entry, whichever mode it belongs to. Its
+  ## listing ends here.
+  win.retireListing(win)
   result = win.viewerEntry
   win.viewerEntry = none(ViewerEntry)
 
@@ -70,4 +72,4 @@ proc clearModeState*(win: EditorWindow, mode: EditorMode) =
   # ownership so a DiffViewer teardown does not strip the backup manager's
   # record.
   if win.viewerEntry.isSome and win.viewerEntry.get.mode == mode:
-    win.viewerEntry = none(ViewerEntry)
+    discard win.takeViewerEntry()

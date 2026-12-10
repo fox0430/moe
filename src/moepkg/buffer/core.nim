@@ -54,8 +54,8 @@ type
     ## Unique identifier for a TextBuffer.
     ## Stable for the lifetime of a process (not persisted across restarts).
     ## `BufferId(0)` is reserved as the "unassigned" sentinel — `genBufferId`
-    ## starts handing out ids from 1 so that the zero-initialized default of
-    ## `state.windowDisplay.currentBufferId` can't accidentally collide with a real buffer.
+    ## starts handing out ids from 1 so that a zero-initialized id can't
+    ## accidentally collide with a real buffer.
     ## A detached buffer (`newTextBuffer`) takes one from -1 down.
 
   UnusualContentKind* = enum
@@ -777,8 +777,8 @@ const AutoBackendLargeFileThreshold* = 10 * 1024 * 1024
   ## untouched, so a reload's result never depends on whether the size crossed it.
 
 var nextBufferId = 1
-  ## Starts at 1 so `BufferId(0)` is reserved as a sentinel for the
-  ## zero-initialized default of `state.windowDisplay.currentBufferId`. See `BufferId`.
+  ## Starts at 1 so `BufferId(0)` is reserved as a sentinel for a
+  ## zero-initialized id. See `BufferId`.
 var nextDetachedBufferId = -1
   ## Counts down for buffers the editor's list never holds, so they use up none
   ## of the numbers `:ls` and `:b N` go by.

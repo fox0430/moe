@@ -238,11 +238,6 @@ proc newEditor*(
         visualBlockInsertContext: none(VisualBlockInsertContext),
       ),
       registers: initRegisters(),
-      # Jump list (grouped in JumpListState)
-      jumpList: JumpListState(
-        list: @[], # Empty jump list initially
-        index: -1, # Not navigating jump list initially
-      ),
       # Command mode completion
       commandCompletionManager: newCommandCompletionManager(),
       # LSP cache state (grouped in LspCacheState)

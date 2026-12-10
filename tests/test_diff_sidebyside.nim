@@ -19,7 +19,7 @@
 
 ## Tests for side-by-side diff viewer (GitHub/delta style).
 
-import std/[unittest, strutils, os, times, options]
+import std/[unittest, strutils, os, times, options, sequtils]
 
 import pkg/celina
 
@@ -992,6 +992,40 @@ suite "side-by-side: toggle routing and repaint":
     e.advanceLayoutForFrame(buffer, false)
     check st.renderedSideBySide
     check bufferHasSeparator(win.buffer)
+
+  test "unified and side-by-side are other listings for the jumps":
+    let e = createTestEditor()
+    let st = e.setupDiffViewer(160)
+    let win = e.activeWindow
+    var buffer = createTestBuffer()
+    win.viewerEntry = some(
+      ViewerEntry(
+        mode: EditorMode.DiffViewer, returnTab: win.tabBufferId, listing: win.buffer.id
+      )
+    )
+    let unified = win.shownBufferId
+    win.jumps.addJump(win.jumpHere)
+
+    # The word diff keeps the rows: a redraw of the same listing.
+    discard
+      e.processResult(HandlerResult(kind: hrDiffViewerToggleWord), e.activeBuffer())
+    check win.shownBufferId == unified
+    check win.jumps.list.anyIt(it.bufferId == unified)
+
+    discard handleDiffViewerModeKey(st, 24, charKey("s"))
+    discard
+      e.processResult(HandlerResult(kind: hrDiffViewerToggleView), e.activeBuffer())
+    check st.renderedSideBySide
+    let sideBySide = win.shownBufferId
+    check sideBySide != unified
+    check not win.jumps.list.anyIt(it.bufferId == unified)
+
+    # The fallback to unified on a narrow window is another listing too.
+    win.jumps.addJump(win.jumpHere)
+    win.viewport.width = 40
+    e.advanceLayoutForFrame(buffer, false)
+    check not st.renderedSideBySide
+    check not win.jumps.list.anyIt(it.bufferId == sideBySide)
 
   test "An 80-column terminal is wide enough for two columns":
     # The threshold is measured against the text area, so the line-number

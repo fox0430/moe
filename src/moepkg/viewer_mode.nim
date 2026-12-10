@@ -202,10 +202,11 @@ proc enterViewerMode*(
   ## Show `buffer` as `mode`'s listing over the active window's tab, snapshotting
   ## the displaced cursor. A split placement first opens a window on the same
   ## tab, as `:split` does, and covers that one. The listing is never registered
-  ## as a buffer. Re-entering the same mode (CallHierarchy incoming/outgoing)
-  ## keeps the original snapshot; a *different* in-place viewer is torn down
-  ## first. From the FileTree sidebar, it goes to a main window
-  ## (`leaveSidebar`). Fails only when no window can be made for it.
+  ## as a buffer. Opening it is a jump, as `:e` in place and `:split file` in a
+  ## split. Re-entering the same mode (CallHierarchy incoming/outgoing) keeps
+  ## the original snapshot; a *different* in-place viewer is torn down first.
+  ## From the FileTree sidebar, it goes to a main window (`leaveSidebar`).
+  ## Fails only when no window can be made for it.
   var placement = placement
   let
     side = e.activeWindow
@@ -235,6 +236,8 @@ proc enterViewerMode*(
         break
       e.closeLiveViewer()
   else:
+    let origin = e.activeWindow
+    let here = origin.jumpHere
     let splitResult =
       if placement == vpVSplit:
         e.vsplit()
@@ -242,9 +245,14 @@ proc enterViewerMode*(
         e.hsplit()
     if splitResult.isErr:
       return err(splitResult.error)
+    e.markSplitJump(origin, here)
 
   let win = e.activeWindow
   if not reentering:
+    if placement == vpInPlace:
+      # Showing the listing in the window is a jump, as `:e` of another buffer
+      # (`:Explore`, say).
+      win.jumps.addJump(win.jumpHere)
     win.viewerEntry = some(
       ViewerEntry(
         mode: mode,
@@ -257,12 +265,18 @@ proc enterViewerMode*(
         originTopLine: win.viewport.topLine,
         originTopWrapOffset: win.viewport.topWrapOffset,
         originLeftCell: win.viewport.leftCell,
+        listing: buffer.id,
       )
     )
   # A split starts in its tab's mode; what the user left is the origin's.
   e.state.previousMode =
     if placement == vpInPlace: win.viewerEntry.get.returnMode else: originMode
-  win.setView(buffer)
+  if reentering:
+    # Opened again over itself, with what it lists now: Vim would load another
+    # buffer, as `:help` from a help window does.
+    win.switchListing(buffer)
+  else:
+    win.setView(buffer)
   win.resetViewerViewport()
   win.modeState = modeState
   e.setMode(mode)
@@ -335,6 +349,10 @@ proc splitViewer*(e: Editor, placement: ViewerPlacement): Result[void, string] =
     leftCell = win.viewport.leftCell
   ?e.enterViewerMode(entryMode, state, win.buffer, placement)
   let copy = e.activeWindow
+  # The same listing, with the jumps into it, as Vim's win_init copies the jump
+  # list.
+  copy.viewerEntry.get.listing = win.viewerEntry.get.listing
+  copy.jumps = win.jumps
   # A DiffViewer over its backup manager: the window is in the diff.
   e.setMode(mode)
   copy.cursor = cursor

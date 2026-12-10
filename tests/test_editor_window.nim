@@ -1619,6 +1619,41 @@ suite "Other windows on the buffer follow its text":
     e.typeKeys("gg")
     e.state.jumpList.list.mapIt(it.line)
 
+  # Expected as Vim's w_jumplist: each window has its own, a split starting
+  # with a copy of its origin's.
+  test "A split starts with its origin's jumps, then each window keeps its own":
+    var lines: seq[string]
+    for i in 1 .. 40:
+      lines.add "line" & align($i, 2, '0')
+    let e = newVimLikeEditor(lines, 0, 0)
+    let jumps = e.jumpsOn([9])
+    let origin = e.activeWindow
+    check e.vsplit().isOk
+    check e.activeWindow != origin
+    check e.state.jumpList.list.mapIt(it.line) == jumps
+    e.typeKeys("20Ggg")
+    check e.state.jumpList.list[^1].line == 19
+    check origin.jumps.list.mapIt(it.line) == jumps
+
+  test "Ctrl-o walks the active window's own jumps":
+    let (e, other) = twoWindows()
+    let first = e.activeWindow
+    discard e.jumpsOn([9])
+    e.focusWindow(e.windowManager.windows.find(other))
+    check other.jumps.len == 0
+    e.typeKeys("<C-o>")
+    check e.state.statusMessage == "Jump list is empty"
+    check first.jumps.len > 0
+
+  test "An edit moves the jumps of every window on the buffer":
+    let (e, other) = twoWindows()
+    let first = e.activeWindow
+    e.focusWindow(e.windowManager.windows.find(other))
+    let jumps = e.jumpsOn([9])
+    e.focusWindow(e.windowManager.windows.find(first))
+    e.lspEdit((9, 0), (9, 0), "import x\n")
+    check other.jumps.list.mapIt(it.line) == jumps.mapIt(it + ord(it >= 9))
+
   test "Whole lines an LSP edit puts at column 0 take the cursor and jumps down":
     let (e, other) = twoWindows()
     let jumps = e.jumpsOn([9])

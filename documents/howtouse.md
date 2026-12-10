@@ -654,6 +654,17 @@ window split as it was. Unlike in Vim, `:b #` does not reopen a deleted buffer:
 once the alternate is deleted, it reports `E23: No alternate file`. Deleting the
 current buffer can also leave the window without an alternate.
 
+As in Vim, going to another buffer with `:e`, `:b`, `:bnext` and the like, or
+from the buffer manager or the tab line, is a jump, and so is a bookmark chosen
+in the bookmark manager or reached with `gmn` / `gmp`, as Vim's `]'`: `Ctrl-o`
+comes back to where the window left, and `3 Ctrl-o` three jumps back.
+`:split file` and `:new` are a jump too, in the new window, and so is `gt`, as
+it shows another buffer in the window. Opening a viewer is a jump as well, in
+the new window for a split, so `Ctrl-o` in it goes back first to where the
+window stood. The jumps within a viewer go when you leave it or open it again
+over itself, and the Filer forgets them in another directory. A terminal's
+jumps are in the lines Terminal-Normal shows.
+
 When `:b name` or `:bd name` matches several buffers equally, it reports
 `E93: More than one match`; use the number from `:ls` or a longer path instead.
 

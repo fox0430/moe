@@ -239,7 +239,9 @@ iterator viewersOver(e: Editor, b: TextBuffer): EditorWindow =
 
 proc moveRowsFollowing(e: Editor, b: TextBuffer, move: RowMove) =
   ## Move what the editor keeps by row in `b` across `move`.
-  e.state.jumpList.moveAcross(b.id, move)
+  # Every window's jumps, as Vim's mark_adjust.
+  for window in e.windowManager.windows:
+    window.jumps.moveAcross(b.id, move)
   e.state.tabLines.moveAcross(b.id, move)
   for window in e.windowsFollowing(b):
     window.moveAcross(move)
@@ -280,12 +282,15 @@ proc saveRowsFollowing(e: Editor, b: TextBuffer): BufferRowsRestore =
     origins.add (
       window, entry.originCursor, entry.originTopLine, entry.originTopWrapOffset
     )
+  var jumps: seq[tuple[window: EditorWindow, jumps: JumpListState]]
+  for window in e.windowManager.windows:
+    jumps.add (window, window.jumps)
   let
     editor = e
-    jumps = e.state.jumpList
     tabLines = e.state.tabLines
   proc() =
-    editor.state.jumpList = jumps
+    for saved in jumps:
+      saved.window.jumps = saved.jumps
     editor.state.tabLines = tabLines
     for spot in windows:
       spot.window.moveCursorKeepingWanted(spot.cursor)
@@ -351,6 +356,9 @@ proc deleteBufferAtNoLsp*(e: Editor, idx: int) =
   # editor, which the hook also keeps alive.
   buf.setRowsMovedHook(nil, nil)
   e.state.tabLines.keepItIf(it.bufferId != id)
+  # From every window, as Neovim's mark_forget_file.
+  for window in e.windowManager.windows:
+    window.jumps.dropJumpsTo(id)
   buf.setContentReplacedHook(nil)
   buf.setFileReadHook(nil)
   forgetSyncReport(id)

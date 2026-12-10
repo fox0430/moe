@@ -1092,6 +1092,16 @@ func isPainted*(cell: TerminalCell): bool =
   cell.bg.kind != ckDefault or taReverse in cell.attrs or taUnderline in cell.attrs or
     taStrikethrough in cell.attrs
 
+proc lastShownRow(grid: TerminalGrid): int =
+  ## The last row of the grid with something to show, -1 when none has.
+  result = -1
+  for r in 0 ..< grid.rows:
+    for c in 0 ..< grid.cols:
+      let cell = grid.cells[r][c]
+      if (cell.ch.len > 0 and not cell.widePadding) or cell.isPainted:
+        result = r
+        break
+
 iterator snapshotRows*(grid: TerminalGrid): lent seq[TerminalCell] =
   ## The rows of a snapshot for Terminal-Normal: the scrollback, then the grid
   ## down to its last row with something to show.
@@ -1102,16 +1112,14 @@ iterator snapshotRows*(grid: TerminalGrid): lent seq[TerminalCell] =
     for row in grid.scrollbackBuffer:
       yield row
 
-  var lastNonEmptyRow = -1
-  for r in 0 ..< grid.rows:
-    for c in 0 ..< grid.cols:
-      let cell = grid.cells[r][c]
-      if (cell.ch.len > 0 and not cell.widePadding) or cell.isPainted:
-        lastNonEmptyRow = r
-        break
-
-  for r in 0 .. lastNonEmptyRow:
+  for r in 0 .. grid.lastShownRow:
     yield grid.cells[r]
+
+proc snapshotLen*(grid: TerminalGrid): int =
+  ## How many rows `snapshotRows` yields, without copying them.
+  result = grid.lastShownRow + 1
+  if not grid.altScreenActive:
+    result += grid.scrollbackBuffer.len
 
 proc rowText*(row: seq[TerminalCell]): string =
   ## The text of a snapshot row, down to its last cell that shows anything. A

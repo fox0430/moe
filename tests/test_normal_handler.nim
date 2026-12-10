@@ -779,8 +779,7 @@ suite "NormalModeHandler - Jump List":
     let handler = createTestHandler(buf)
     let state = createTestState()
     let viewport = createTestViewport()
-    state.jumpList.list = @[]
-    state.jumpList.index = -1
+    state.jumpList = initJumpList()
 
     # Simulate Ctrl-o
     let keyCombo = KeyCombo(isSpecial: false, char: "o", modifiers: {kmCtrl})
@@ -795,8 +794,7 @@ suite "NormalModeHandler - Jump List":
     let handler = createTestHandler(buf)
     let state = createTestState()
     let viewport = createTestViewport()
-    state.jumpList.list = @[]
-    state.jumpList.index = -1
+    state.jumpList = initJumpList()
 
     # Simulate Ctrl-i
     let keyCombo = KeyCombo(isSpecial: false, char: "i", modifiers: {kmCtrl})
@@ -815,12 +813,12 @@ suite "NormalModeHandler - Jump List":
     let viewport = createTestViewport()
 
     # Set up jump list with positions in the same buffer
-    state.jumpList.list = @[
-      JumpPosition(bufferId: BufferId(0), line: 0, column: 0),
-      JumpPosition(bufferId: BufferId(0), line: 2, column: 0),
-    ]
-    state.jumpList.index = -1
-    state.windowDisplay.currentBufferId = BufferId(0)
+    state.jumpList = initJumpList(
+      @[
+        JumpPosition(bufferId: BufferId(0), line: 0, column: 0),
+        JumpPosition(bufferId: BufferId(0), line: 2, column: 0),
+      ]
+    )
     state.cursor = BufferPosition(line: 1, column: 0)
 
     # Simulate Ctrl-o
@@ -828,6 +826,35 @@ suite "NormalModeHandler - Jump List":
     let r = handler.handleNormalModeKey(buf, state, viewport, keyCombo)
 
     check r.kind == nmrHandled
+
+  test "A count steps that many jumps, as Vim's 3<C-o>":
+    let buf = newTextBuffer()
+    discard buf.insertText(BufferPosition(line: 0, column: 0), "0\n1\n2\n3\n4")
+    let handler = createTestHandler(buf)
+    let state = createTestState()
+    let viewport = createTestViewport()
+    let id = state.activeWindow.shownBufferId
+    state.jumpList = initJumpList(
+      @[
+        JumpPosition(bufferId: id, line: 0),
+        JumpPosition(bufferId: id, line: 1),
+        JumpPosition(bufferId: id, line: 2),
+        JumpPosition(bufferId: id, line: 3),
+      ]
+    )
+    state.cursor = BufferPosition(line: 4, column: 0)
+
+    proc press(keys: varargs[KeyCombo]): NormalModeResult =
+      for key in keys:
+        result = handler.handleNormalModeKey(buf, state, viewport, key)
+
+    let
+      ctrlO = KeyCombo(isSpecial: false, char: "o", modifiers: {kmCtrl})
+      ctrlI = KeyCombo(isSpecial: false, char: "i", modifiers: {kmCtrl})
+    check press(KeyCombo(isSpecial: false, char: "3"), ctrlO).kind == nmrHandled
+    check state.cursor.line == 1
+    check press(KeyCombo(isSpecial: false, char: "2"), ctrlI).kind == nmrHandled
+    check state.cursor.line == 3
 
   test "Jump to different buffer":
     let buf = newTextBuffer()
@@ -837,9 +864,8 @@ suite "NormalModeHandler - Jump List":
     let viewport = createTestViewport()
 
     # Set up jump list with position in a different buffer
-    state.jumpList.list = @[JumpPosition(bufferId: BufferId(1), line: 5, column: 10)]
-    state.jumpList.index = -1
-    state.windowDisplay.currentBufferId = BufferId(0)
+    state.jumpList =
+      initJumpList(@[JumpPosition(bufferId: BufferId(1), line: 5, column: 10)])
     state.cursor = BufferPosition(line: 0, column: 0)
 
     # Simulate Ctrl-o
@@ -1385,9 +1411,9 @@ suite "NormalModeHandler - Jump List Edge Cases":
     let state = createTestState()
     let viewport = createTestViewport()
 
-    state.jumpList.list = @[JumpPosition(bufferId: BufferId(0), line: 0, column: 0)]
-    state.jumpList.index = 0 # Already at end
-    state.windowDisplay.currentBufferId = BufferId(0)
+    state.jumpList =
+      initJumpList(@[JumpPosition(bufferId: BufferId(0), line: 0, column: 0)], 0)
+      # Already at end
 
     # Simulate Ctrl-i
     let keyCombo = KeyCombo(isSpecial: false, char: "i", modifiers: {kmCtrl})
@@ -1403,12 +1429,13 @@ suite "NormalModeHandler - Jump List Edge Cases":
     let state = createTestState()
     let viewport = createTestViewport()
 
-    state.jumpList.list = @[
-      JumpPosition(bufferId: BufferId(0), line: 0, column: 0),
-      JumpPosition(bufferId: BufferId(0), line: 1, column: 0),
-    ]
-    state.jumpList.index = 0
-    state.windowDisplay.currentBufferId = BufferId(0)
+    state.jumpList = initJumpList(
+      @[
+        JumpPosition(bufferId: BufferId(0), line: 0, column: 0),
+        JumpPosition(bufferId: BufferId(0), line: 1, column: 0),
+      ],
+      0,
+    )
     state.cursor = BufferPosition(line: 1, column: 3)
 
     # Simulate Ctrl-o
@@ -1420,6 +1447,60 @@ suite "NormalModeHandler - Jump List Edge Cases":
     check state.jumpList.index == 0
     check state.cursor == BufferPosition(line: 1, column: 3)
 
+  test "Ctrl-o drops an older jump to the line it left before moving again":
+    # As Vim's movemark: [A0, B0] + Ctrl-o on A0 lands on B0, and the next
+    # Ctrl-o finds [B0, A0], nothing older.
+    let buf = newTextBuffer()
+    discard buf.insertText(BufferPosition(line: 0, column: 0), "Line 1")
+    let handler = createTestHandler(buf)
+    let state = createTestState()
+    let viewport = createTestViewport()
+
+    state.jumpList = initJumpList(
+      @[
+        JumpPosition(bufferId: BufferId(0), line: 0, column: 0),
+        JumpPosition(bufferId: BufferId(1), line: 0, column: 0),
+      ]
+    )
+    state.cursor = BufferPosition(line: 0, column: 2)
+
+    let keyCombo = KeyCombo(isSpecial: false, char: "o", modifiers: {kmCtrl})
+    let r = handler.handleNormalModeKey(buf, state, viewport, keyCombo)
+    check r.kind == nmrJumpToBuffer
+    check r.nmrJumpBufferId == BufferId(1)
+
+    let again = handler.handleNormalModeKey(buf, state, viewport, keyCombo)
+    check again.kind == nmrError
+    check again.errorMessage == "Already at oldest jump position"
+    check state.jumpList.list ==
+      @[
+        JumpPosition(bufferId: BufferId(1), line: 0, column: 0),
+        JumpPosition(bufferId: BufferId(0), line: 0, column: 2),
+      ]
+    check state.jumpList.index == 0
+
+  test "Ctrl-i drops the duplicates too, keeping the jump it is on":
+    let buf = newTextBuffer()
+    discard buf.insertText(BufferPosition(line: 0, column: 0), "Line 1\nLine 2")
+    let handler = createTestHandler(buf)
+    let state = createTestState()
+    let viewport = createTestViewport()
+
+    state.jumpList = initJumpList(
+      @[
+        JumpPosition(bufferId: BufferId(0), line: 1, column: 0),
+        JumpPosition(bufferId: BufferId(0), line: 0, column: 0),
+        JumpPosition(bufferId: BufferId(0), line: 1, column: 3),
+      ],
+      1,
+    )
+
+    let keyCombo = KeyCombo(isSpecial: false, char: "i", modifiers: {kmCtrl})
+    discard handler.handleNormalModeKey(buf, state, viewport, keyCombo)
+    check state.jumpList.list.len == 2
+    check state.jumpList.index == 1
+    check state.cursor == BufferPosition(line: 1, column: 3)
+
   test "Jump back updates index correctly":
     let buf = newTextBuffer()
     discard buf.insertText(BufferPosition(line: 0, column: 0), "Line 1")
@@ -1429,12 +1510,13 @@ suite "NormalModeHandler - Jump List Edge Cases":
     let state = createTestState()
     let viewport = createTestViewport()
 
-    state.jumpList.list = @[
-      JumpPosition(bufferId: BufferId(0), line: 0, column: 0),
-      JumpPosition(bufferId: BufferId(0), line: 1, column: 0),
-    ]
-    state.jumpList.index = 1 # Not first jump
-    state.windowDisplay.currentBufferId = BufferId(0)
+    state.jumpList = initJumpList(
+      @[
+        JumpPosition(bufferId: BufferId(0), line: 0, column: 0),
+        JumpPosition(bufferId: BufferId(0), line: 1, column: 0),
+      ],
+      1,
+    )
     state.cursor = BufferPosition(line: 2, column: 0)
 
     # Simulate Ctrl-o
@@ -1451,12 +1533,13 @@ suite "NormalModeHandler - Jump List Edge Cases":
     let state = createTestState()
     let viewport = createTestViewport()
 
-    state.jumpList.list = @[
-      JumpPosition(bufferId: BufferId(0), line: 0, column: 0),
-      JumpPosition(bufferId: BufferId(1), line: 5, column: 3),
-    ]
-    state.jumpList.index = 0
-    state.windowDisplay.currentBufferId = BufferId(0)
+    state.jumpList = initJumpList(
+      @[
+        JumpPosition(bufferId: BufferId(0), line: 0, column: 0),
+        JumpPosition(bufferId: BufferId(1), line: 5, column: 3),
+      ],
+      0,
+    )
 
     # Simulate Ctrl-i
     let keyCombo = KeyCombo(isSpecial: false, char: "i", modifiers: {kmCtrl})
@@ -1540,9 +1623,8 @@ suite "NormalModeHandler - updateCursorToJumpPosition":
     let state = createTestState()
     let viewport = createTestViewport()
 
-    state.jumpList.list = @[JumpPosition(bufferId: BufferId(0), line: 5, column: 10)]
-    state.jumpList.index = -1
-    state.windowDisplay.currentBufferId = BufferId(0)
+    state.jumpList =
+      initJumpList(@[JumpPosition(bufferId: BufferId(0), line: 5, column: 10)])
     state.cursor = BufferPosition(line: 0, column: 0)
 
     # Jump to position - cursor should be clamped
@@ -1560,9 +1642,8 @@ suite "NormalModeHandler - updateCursorToJumpPosition":
     let viewport = createTestViewport()
 
     # Jump to position beyond buffer bounds
-    state.jumpList.list = @[JumpPosition(bufferId: BufferId(0), line: 100, column: 100)]
-    state.jumpList.index = -1
-    state.windowDisplay.currentBufferId = BufferId(0)
+    state.jumpList =
+      initJumpList(@[JumpPosition(bufferId: BufferId(0), line: 100, column: 100)])
     state.cursor = BufferPosition(line: 0, column: 0)
 
     let keyCombo = KeyCombo(isSpecial: false, char: "o", modifiers: {kmCtrl})
@@ -1582,9 +1663,8 @@ suite "NormalModeHandler - updateCursorToJumpPosition":
     let viewport = createTestViewport()
 
     # Jump to empty line with column > 0
-    state.jumpList.list = @[JumpPosition(bufferId: BufferId(0), line: 1, column: 10)]
-    state.jumpList.index = -1
-    state.windowDisplay.currentBufferId = BufferId(0)
+    state.jumpList =
+      initJumpList(@[JumpPosition(bufferId: BufferId(0), line: 1, column: 10)])
     state.cursor = BufferPosition(line: 0, column: 0)
 
     let keyCombo = KeyCombo(isSpecial: false, char: "o", modifiers: {kmCtrl})
@@ -2028,7 +2108,6 @@ suite "NormalModeHandler - Change List Navigation":
     ]
     buf.changeListPos = 3
     let state = createTestState()
-    state.windowDisplay.currentBufferId = BufferId(0)
     (createTestHandler(buf), buf, state, createTestViewport())
 
   test "g; goes to the newest change, then each older one":
@@ -2115,7 +2194,6 @@ suite "NormalModeHandler - Change List Navigation":
     check buf.undo().isOk
     let handler = createTestHandler(buf)
     let state = createTestState()
-    state.windowDisplay.currentBufferId = BufferId(0)
     let viewport = createTestViewport()
 
     check pressGSemicolon(handler, buf, state, viewport).kind == nmrHandled
@@ -2132,7 +2210,6 @@ suite "NormalModeHandler - Change List Navigation":
       @[BufferPosition(line: 0, column: 3), BufferPosition(line: 0, column: 0)]
     let handler = createTestHandler(buf)
     let state = createTestState()
-    state.windowDisplay.currentBufferId = BufferId(0)
     state.cursor = BufferPosition(line: 1, column: 1)
     let viewport = createTestViewport()
 
@@ -2154,7 +2231,6 @@ suite "NormalModeHandler - Change List Navigation":
     let handler = createTestHandler(buf)
     let state = createTestState()
     let viewport = createTestViewport()
-    state.windowDisplay.currentBufferId = BufferId(0)
 
     buf.changeList = @[BufferPosition(line: 0, column: 5)]
     buf.changeListPos = 1
@@ -2261,6 +2337,7 @@ suite "NormalModeHandler - Bookmark Navigation":
     let result = pressGMN(handler, buf, state, viewport)
     check result.kind == nmrError
     check result.errorMessage == "No bookmarks"
+    check state.jumpList.len == 0
 
   test "gmn jumps to next bookmark":
     let buf = newTextBuffer()
@@ -2268,7 +2345,6 @@ suite "NormalModeHandler - Bookmark Navigation":
     let handler = createTestHandler(buf)
     let state = createTestState()
     let viewport = createTestViewport()
-    state.windowDisplay.currentBufferId = BufferId(0)
 
     buf.toggleBookmark(2)
     buf.toggleBookmark(4)
@@ -2276,6 +2352,8 @@ suite "NormalModeHandler - Bookmark Navigation":
     let result = pressGMN(handler, buf, state, viewport)
     check result.kind == nmrHandled
     check state.cursor.line == 2
+    # A jump, as Vim's `]'`: Ctrl-o comes back.
+    check state.jumpList.list == @[JumpPosition(bufferId: BufferId(0), line: 0)]
 
   test "gmp with no bookmarks returns error":
     let buf = newTextBuffer()
@@ -2294,7 +2372,6 @@ suite "NormalModeHandler - Bookmark Navigation":
     let handler = createTestHandler(buf)
     let state = createTestState()
     let viewport = createTestViewport()
-    state.windowDisplay.currentBufferId = BufferId(0)
     state.cursor.line = 4
 
     buf.toggleBookmark(1)
@@ -2303,6 +2380,8 @@ suite "NormalModeHandler - Bookmark Navigation":
     let result = pressGMP(handler, buf, state, viewport)
     check result.kind == nmrHandled
     check state.cursor.line == 3
+    # A jump, as Vim's `['`.
+    check state.jumpList.list == @[JumpPosition(bufferId: BufferId(0), line: 4)]
 
   test "gmc clears all bookmarks":
     let buf = newTextBuffer()

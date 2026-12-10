@@ -19,7 +19,10 @@
 
 ## Tests for editor.nim
 
-import std/[unittest, os, options, strutils, monotimes, times, tables, algorithm, math]
+import
+  std/[
+    unittest, os, options, strutils, monotimes, times, tables, algorithm, math, sequtils
+  ]
 import pkg/results
 import
   ../src/moepkg/[
@@ -33,8 +36,10 @@ import ../src/moepkg/filer
 import config_test_helper
 import visual_test_helper
 import
-  ../src/moepkg/command_handlers/
-    [command_mode_handler, editor_ops, handler_result, result_processor, window_ops]
+  ../src/moepkg/command_handlers/[
+    command_mode_handler, editor_ops, file_ops, handler_result, result_processor,
+    window_ops,
+  ]
 import ../src/moepkg/command_line/substitute_parser
 
 proc createTestEditor(): Editor =
@@ -590,6 +595,644 @@ suite "Editor - switchToBuffer":
     let result = e.switchToBuffer("nonexistent_file.txt")
     check result == false
     check e.state.statusMessage == "E94: No matching buffer for nonexistent_file.txt"
+
+suite "Editor - going to another buffer is a jump, as Vim's setpcmark":
+  template lastJump(e: Editor): JumpPosition =
+    e.state.jumpList.list[^1]
+
+  template filesOnDisk(prefix: string, body: untyped) =
+    let a {.inject.} = getTempDir() / (prefix & "_a.txt")
+    let b {.inject.} = getTempDir() / (prefix & "_b.txt")
+    writeFile(a, "a0\na1\na2\n")
+    writeFile(b, "b0\nb1\n")
+    try:
+      body
+    finally:
+      removeFile(a)
+      removeFile(b)
+
+  test ":e records where the window left":
+    filesOnDisk("moe_jump_e"):
+      let e = createTestEditor()
+      check e.editFile(a).isOk
+      let aId = e.activeWindow.tabBufferId
+      e.activeWindow.cursor = BufferPosition(line: 2, column: 1)
+      check e.editFile(b).isOk
+      # After the jump into a, which took the place of the empty [No Name]
+      check e.state.jumpList.list.len == 2
+      check e.lastJump.bufferId == aId
+      check e.lastJump.line == 2
+      check e.lastJump.column == 1
+
+  test ":e of the file shown records nothing":
+    filesOnDisk("moe_jump_same"):
+      let e = createTestEditor()
+      check e.editFile(a).isOk
+      let count = e.state.jumpList.list.len
+      check e.editFile(a).isOk
+      check e.state.jumpList.list.len == count
+
+  test ":e that fails records nothing":
+    filesOnDisk("moe_jump_fail"):
+      let bad = getTempDir() / "moe_jump_fail_unreadable.txt"
+      writeFile(bad, "x\n")
+      setFilePermissions(bad, {fpUserWrite})
+      defer:
+        setFilePermissions(bad, {fpUserRead, fpUserWrite})
+        removeFile(bad)
+      var readable = true
+      try:
+        discard readFile(bad)
+      except CatchableError:
+        readable = false
+      if readable:
+        # Running as root: there is no way to fail the load here.
+        skip()
+      else:
+        let e = createTestEditor()
+        check e.editFile(a).isOk
+        e.activeWindow.cursor = BufferPosition(line: 1, column: 0)
+        let jumps = e.state.jumpList
+        check e.editFile(bad).isErr
+        check e.state.jumpList == jumps
+
+  test ":e onto an empty [No Name] is a jump into the file, as Vim reuses it":
+    filesOnDisk("moe_jump_noname"):
+      let e = createTestEditor()
+      check e.editFile(a).isOk
+      let aId = e.activeWindow.tabBufferId
+      check e.state.jumpList.list == @[JumpPosition(bufferId: aId)]
+      # As gx or a link to the file from the same place.
+      let e2 = createTestEditor()
+      check e2.jumpTo(
+        JumpSubject(isBuffer: false, path: a), none(TargetPosition), vpInPlace
+      ).isOk
+      check e2.state.jumpList.list.len == 1
+      check e2.state.jumpList.list[0].bufferId == e2.activeWindow.tabBufferId
+
+  test "a jump moved off a replaced [No Name] keeps one per line":
+    filesOnDisk("moe_jump_noname_dup"):
+      let e = createTestEditor()
+      check e.editFile(a).isOk
+      let aId = e.activeWindow.tabBufferId
+      check e.enew().isOk
+      let noName = e.activeWindow.tabBufferId
+      e.state.jumpList =
+        initJumpList(@[JumpPosition(bufferId: aId), JumpPosition(bufferId: noName)])
+      check e.editFile(a).isOk
+      check e.state.jumpList.list == @[JumpPosition(bufferId: aId)]
+
+  test ":b and :bnext record, :b of the buffer shown does not":
+    filesOnDisk("moe_jump_b"):
+      let e = createTestEditor()
+      check e.editFile(a).isOk
+      let aId = e.activeWindow.tabBufferId
+      check e.editFile(b).isOk
+      let bId = e.activeWindow.tabBufferId
+      e.activeWindow.cursor = BufferPosition(line: 1, column: 0)
+      check e.switchToBuffer($aId.int)
+      check e.lastJump.bufferId == bId
+      check e.lastJump.line == 1
+      let count = e.state.jumpList.list.len
+      check e.switchToBuffer($aId.int)
+      check e.state.jumpList.list.len == count
+      e.switchToNextBuffer()
+      check e.activeWindow.tabBufferId == bId
+      check e.lastJump.bufferId == aId
+      # It replaces the jump from line 0 of a taken by :e
+      check e.state.jumpList.list.len == count
+
+  test ":e of the file shown is a jump too, as Vim's do_exedit":
+    filesOnDisk("moe_jump_e_same"):
+      let e = createTestEditor()
+      check e.editFile(a).isOk
+      let aId = e.activeWindow.tabBufferId
+      e.activeWindow.cursor = BufferPosition(line: 2, column: 1)
+      check e.editFile(a).isOk
+      check e.activeWindow.tabBufferId == aId
+      check e.lastJump == JumpPosition(bufferId: aId, line: 2, column: 1)
+
+  test "a buffer chosen in the buffer list is a jump from the buffer it covered":
+    filesOnDisk("moe_jump_ls"):
+      let e = createTestEditor()
+      check e.editFile(a).isOk
+      let aId = e.activeWindow.tabBufferId
+      check e.editFile(b).isOk
+      let bId = e.activeWindow.tabBufferId
+      let bmState = newBufferManagerState()
+      bmState.updateEntries(e.getBufferInfos(e.commandTab().id))
+      discard e.enterViewerMode(
+        EditorMode.BufferManager,
+        ModeState(kind: mskBufferManager, bufferManager: bmState),
+        bmState.createBufferManagerTextBuffer(),
+        vpInPlace,
+      )
+      let r = HandlerResult(kind: hrBufferManagerSelectBuffer, selectBufferId: aId)
+      discard e.processResult(r, e.activeBuffer())
+      check e.activeWindow.tabBufferId == aId
+      check e.lastJump.bufferId == bId
+
+  test "gt to another tab is a jump, as Vim's set_curbuf":
+    filesOnDisk("moe_jump_gt"):
+      let e = createTestEditor()
+      check e.editFile(a).isOk
+      check e.editFile(b).isOk
+      let bId = e.activeWindow.tabBufferId
+      e.activeWindow.cursor = BufferPosition(line: 1, column: 0)
+      e.switchToNextTab()
+      check e.activeWindow.tabBufferId != bId
+      check e.lastJump == JumpPosition(bufferId: bId, line: 1, column: 0)
+
+  test ":b from under a viewer is a jump from the file it covers":
+    filesOnDisk("moe_jump_b_viewer"):
+      let e = createTestEditor()
+      check e.editFile(a).isOk
+      let aId = e.activeWindow.tabBufferId
+      check e.editFile(b).isOk
+      let bId = e.activeWindow.tabBufferId
+      e.activeWindow.cursor = BufferPosition(line: 1, column: 0)
+      let bmState = newBufferManagerState()
+      bmState.updateEntries(e.getBufferInfos(bId))
+      discard e.enterViewerMode(
+        EditorMode.BufferManager,
+        ModeState(kind: mskBufferManager, bufferManager: bmState),
+        bmState.createBufferManagerTextBuffer(),
+        vpInPlace,
+      )
+      e.activeWindow.cursor = BufferPosition(line: 0, column: 0)
+      check e.switchToBuffer($aId.int)
+      check e.activeWindow.tabBufferId == aId
+      check e.lastJump == JumpPosition(bufferId: bId, line: 1, column: 0)
+
+  test "a buffer deleted under a listing takes no jump back to it":
+    filesOnDisk("moe_jump_listing_deleted"):
+      let e = createTestEditor()
+      check e.editFile(a).isOk
+      let aId = e.activeWindow.tabBufferId
+      check e.editFile(b).isOk
+      let bId = e.activeWindow.tabBufferId
+      e.activeWindow.cursor = BufferPosition(line: 1, column: 0)
+      let bmState = newBufferManagerState()
+      bmState.updateEntries(e.getBufferInfos(bId))
+      check e.enterViewerMode(
+        EditorMode.BufferManager,
+        ModeState(kind: mskBufferManager, bufferManager: bmState),
+        bmState.createBufferManagerTextBuffer(),
+        vpInPlace,
+      ).isOk
+      let listing = e.activeWindow.shownBufferId
+      e.addToJumpList(e.state.jumpHere)
+      check e.closeBuffer(bId).isOk
+      require e.activeWindow.viewerEntry.isSome
+      check e.activeWindow.tabBufferId == aId
+      e.closeLiveViewer()
+      check not e.state.jumpList.list.anyIt(it.bufferId in [bId, listing])
+
+  test ":e from a split viewer leaves a jump to where the split stood":
+    filesOnDisk("moe_jump_split_viewer_e"):
+      let e = createTestEditor()
+      check e.editFile(a).isOk
+      let aId = e.activeWindow.tabBufferId
+      e.activeWindow.cursor = BufferPosition(line: 2, column: 0)
+      let bmState = newBufferManagerState()
+      bmState.updateEntries(e.getBufferInfos(aId))
+      check e.enterViewerMode(
+        EditorMode.BufferManager,
+        ModeState(kind: mskBufferManager, bufferManager: bmState),
+        bmState.createBufferManagerTextBuffer(),
+        vpVSplit,
+      ).isOk
+      let viewer = e.activeWindow
+      check viewer.viewerEntry.get.placement == vpVSplit
+      check e.editFile(b).isOk
+      check e.activeWindow == viewer
+      check viewer.viewerEntry.isNone
+      check e.lastJump == JumpPosition(bufferId: aId, line: 2)
+
+  test "opening a viewer in place is a jump, as `:e` of another buffer":
+    filesOnDisk("moe_jump_viewer_opened"):
+      let e = createTestEditor()
+      check e.editFile(a).isOk
+      let aId = e.activeWindow.tabBufferId
+      e.activeWindow.cursor = BufferPosition(line: 2, column: 1)
+      let bmState = newBufferManagerState()
+      bmState.updateEntries(e.getBufferInfos(aId))
+      check e.enterViewerMode(
+        EditorMode.BufferManager,
+        ModeState(kind: mskBufferManager, bufferManager: bmState),
+        bmState.createBufferManagerTextBuffer(),
+        vpInPlace,
+      ).isOk
+      check e.lastJump == JumpPosition(bufferId: aId, line: 2, column: 1)
+
+  test "leaving a viewer's listing forgets the jumps into it, as Vim's on a wiped buffer":
+    filesOnDisk("moe_jump_listing"):
+      let e = createTestEditor()
+      check e.editFile(a).isOk
+      let aId = e.activeWindow.tabBufferId
+      e.activeWindow.cursor = BufferPosition(line: 2, column: 0)
+      e.addToJumpList(e.state.jumpHere)
+      e.activeWindow.cursor = BufferPosition(line: 1, column: 1)
+      let bmState = newBufferManagerState()
+      bmState.updateEntries(e.getBufferInfos(aId))
+      check e.enterViewerMode(
+        EditorMode.BufferManager,
+        ModeState(kind: mskBufferManager, bufferManager: bmState),
+        bmState.createBufferManagerTextBuffer(),
+        vpInPlace,
+      ).isOk
+      let listing = e.activeWindow.buffer.id
+      let before = e.state.jumpList.list
+      check before[^1] == JumpPosition(bufferId: aId, line: 1, column: 1)
+      # A jump within the listing, as `G` there makes.
+      e.addToJumpList(e.state.jumpHere)
+      check e.lastJump.bufferId == listing
+      e.closeLiveViewer()
+      check e.state.jumpList.list == before
+
+  test "a listing built anew keeps the jumps into it, as Vim's buffer through a rewrite":
+    filesOnDisk("moe_jump_listing_rebuilt"):
+      let e = createTestEditor()
+      check e.editFile(a).isOk
+      let aId = e.activeWindow.tabBufferId
+      e.activeWindow.cursor = BufferPosition(line: 2, column: 0)
+      let bmState = newBufferManagerState()
+      bmState.updateEntries(e.getBufferInfos(aId))
+      check e.enterViewerMode(
+        EditorMode.BufferManager,
+        ModeState(kind: mskBufferManager, bufferManager: bmState),
+        bmState.createBufferManagerTextBuffer(),
+        vpInPlace,
+      ).isOk
+      let listing = e.activeWindow.buffer.id
+      e.addToJumpList(e.state.jumpHere)
+      check e.lastJump.bufferId == listing
+      # A buffer more, so the listing is built again.
+      discard e.addEmptyBuffer()
+      e.syncBufferListings()
+      check e.activeWindow.buffer.id != listing
+      check e.activeWindow.shownBufferId == listing
+      check e.lastJump.bufferId == listing
+      e.closeLiveViewer()
+      check e.lastJump == JumpPosition(bufferId: aId, line: 2)
+
+  test "a listing redrawn without a sync stays the one Ctrl-o walks in":
+    # As the LogViewer's refresh and the Debug view's frame redraw it.
+    filesOnDisk("moe_jump_listing_redrawn"):
+      let e = createTestEditor()
+      check e.editFile(a).isOk
+      let aId = e.activeWindow.tabBufferId
+      let bmState = newBufferManagerState()
+      bmState.updateEntries(e.getBufferInfos(aId))
+      check e.enterViewerMode(
+        EditorMode.BufferManager,
+        ModeState(kind: mskBufferManager, bufferManager: bmState),
+        bmState.createBufferManagerTextBuffer(),
+        vpInPlace,
+      ).isOk
+      let listing = e.activeWindow.shownBufferId
+      e.activeWindow.cursor = BufferPosition(line: 1, column: 0)
+      e.addToJumpList(e.state.jumpHere)
+      e.activeWindow.setView(newTextBuffer("x\ny\nz"))
+      e.activeWindow.cursor = BufferPosition(line: 2, column: 0)
+      check e.state.jumpList.walkBack(e.state.jumpHere) == jwMoved
+      # The same listing: Ctrl-o moves the cursor in it.
+      check e.state.jumpList.walked.bufferId == e.activeWindow.shownBufferId
+      check e.state.jumpList.walked.line == 1
+      check e.activeWindow.shownBufferId == listing
+
+  test "another listing in the viewer forgets the jumps into the old one":
+    # As the backup manager opening a diff in its place.
+    filesOnDisk("moe_jump_listing_switched"):
+      let e = createTestEditor()
+      check e.editFile(a).isOk
+      let aId = e.activeWindow.tabBufferId
+      e.activeWindow.cursor = BufferPosition(line: 2, column: 0)
+      let bmState = newBufferManagerState()
+      bmState.updateEntries(e.getBufferInfos(aId))
+      check e.enterViewerMode(
+        EditorMode.BufferManager,
+        ModeState(kind: mskBufferManager, bufferManager: bmState),
+        bmState.createBufferManagerTextBuffer(),
+        vpInPlace,
+      ).isOk
+      let listing = e.activeWindow.shownBufferId
+      e.addToJumpList(e.state.jumpHere)
+      let diff = newTextBuffer("diff")
+      e.activeWindow.switchListing(diff)
+      check e.activeWindow.shownBufferId == diff.id
+      check not e.state.jumpList.list.anyIt(it.bufferId == listing)
+      check e.lastJump == JumpPosition(bufferId: aId, line: 2)
+
+  test "a viewer opened again over itself is another listing":
+    # As CallHierarchy going from incoming to outgoing calls.
+    filesOnDisk("moe_jump_listing_reentered"):
+      let e = createTestEditor()
+      check e.editFile(a).isOk
+      let aId = e.activeWindow.tabBufferId
+      e.activeWindow.cursor = BufferPosition(line: 2, column: 0)
+      let bmState = newBufferManagerState()
+      bmState.updateEntries(e.getBufferInfos(aId))
+      check e.enterViewerMode(
+        EditorMode.BufferManager,
+        ModeState(kind: mskBufferManager, bufferManager: bmState),
+        bmState.createBufferManagerTextBuffer(),
+        vpInPlace,
+      ).isOk
+      let listing = e.activeWindow.shownBufferId
+      e.addToJumpList(e.state.jumpHere)
+      check e.lastJump.bufferId == listing
+      let again = bmState.createBufferManagerTextBuffer()
+      check e.enterViewerMode(
+        EditorMode.BufferManager,
+        ModeState(kind: mskBufferManager, bufferManager: bmState),
+        again,
+        vpInPlace,
+      ).isOk
+      check e.activeWindow.shownBufferId == again.id
+      check not e.state.jumpList.list.anyIt(it.bufferId == listing)
+      check e.lastJump == JumpPosition(bufferId: aId, line: 2)
+
+  test "a viewer split keeps the jumps into its listing, as Vim's win_init":
+    filesOnDisk("moe_jump_listing_split"):
+      let e = createTestEditor()
+      check e.editFile(a).isOk
+      let aId = e.activeWindow.tabBufferId
+      let bmState = newBufferManagerState()
+      bmState.updateEntries(e.getBufferInfos(aId))
+      check e.enterViewerMode(
+        EditorMode.BufferManager,
+        ModeState(kind: mskBufferManager, bufferManager: bmState),
+        bmState.createBufferManagerTextBuffer(),
+        vpInPlace,
+      ).isOk
+      let origin = e.activeWindow
+      let listing = origin.shownBufferId
+      # Redrawn, so the view is no longer the buffer it opened with.
+      origin.setView(bmState.createBufferManagerTextBuffer())
+      origin.cursor = BufferPosition(line: 1, column: 0)
+      e.addToJumpList(e.state.jumpHere)
+      check e.splitViewer(vpHSplit).isOk
+      let copy = e.activeWindow
+      check copy != origin
+      check copy.shownBufferId == listing
+      check copy.jumps == origin.jumps
+      check e.lastJump == JumpPosition(bufferId: listing, line: 1)
+
+  test ":vsplit file from a viewer leaves its listing to the window split":
+    filesOnDisk("moe_jump_listing_split_file"):
+      let e = createTestEditor()
+      check e.editFile(a).isOk
+      let aId = e.activeWindow.tabBufferId
+      e.activeWindow.cursor = BufferPosition(line: 2, column: 0)
+      let bmState = newBufferManagerState()
+      bmState.updateEntries(e.getBufferInfos(aId))
+      check e.enterViewerMode(
+        EditorMode.BufferManager,
+        ModeState(kind: mskBufferManager, bufferManager: bmState),
+        bmState.createBufferManagerTextBuffer(),
+        vpInPlace,
+      ).isOk
+      let origin = e.activeWindow
+      let listing = origin.shownBufferId
+      e.addToJumpList(e.state.jumpHere)
+      check e.vsplit(some(b)).isOk
+      check e.activeWindow != origin
+      check origin.jumps.list[^1].bufferId == listing
+      check not e.activeWindow.jumps.list.anyIt(it.bufferId == listing)
+      # Where the window split stood, in the place its listing covered.
+      check e.lastJump == JumpPosition(bufferId: aId, line: 2)
+
+  test "the Filer in another directory is another listing":
+    filesOnDisk("moe_jump_filer_dir"):
+      let e = createTestEditor()
+      check e.editFile(a).isOk
+      let aId = e.activeWindow.tabBufferId
+      e.activeWindow.cursor = BufferPosition(line: 2, column: 0)
+      let filer = newFilerState(getTempDir())
+      check e.enterViewerMode(
+        EditorMode.Filer,
+        ModeState(kind: mskFiler, filer: filer),
+        filer.createFilerTextBuffer(false),
+        vpInPlace,
+      ).isOk
+      let listing = e.activeWindow.shownBufferId
+      e.addToJumpList(e.state.jumpHere)
+      # The same directory again (hidden files shown, say) is a redraw.
+      filer.needsBufferRefresh = true
+      e.refreshFilerBuffer(e.activeWindow)
+      check e.activeWindow.shownBufferId == listing
+      check e.lastJump.bufferId == listing
+      filer.currentPath = getTempDir().parentDir
+      filer.needsBufferRefresh = true
+      e.refreshFilerBuffer(e.activeWindow)
+      check e.activeWindow.shownBufferId != listing
+      check e.lastJump == JumpPosition(bufferId: aId, line: 2)
+
+  test ":jumps names a jump in the listing by its viewer":
+    filesOnDisk("moe_jump_listing_name"):
+      let e = createTestEditor()
+      check e.editFile(a).isOk
+      let aId = e.activeWindow.tabBufferId
+      let bmState = newBufferManagerState()
+      bmState.updateEntries(e.getBufferInfos(aId))
+      check e.enterViewerMode(
+        EditorMode.BufferManager,
+        ModeState(kind: mskBufferManager, bufferManager: bmState),
+        bmState.createBufferManagerTextBuffer(),
+        vpInPlace,
+      ).isOk
+      e.addToJumpList(e.state.jumpHere)
+      discard e.processResult(HandlerResult(kind: hrJumpList), e.activeBuffer())
+      check e.state.ui.tempMessages.anyIt(it.endsWith("[BufferManager]"))
+      check not e.state.ui.tempMessages.anyIt(it.endsWith("[Invalid]"))
+
+  test "Ctrl-o in a viewer's listing goes back first to where it opened":
+    filesOnDisk("moe_jump_listing_walk"):
+      let e = createTestEditor()
+      check e.editFile(a).isOk
+      let aId = e.activeWindow.tabBufferId
+      check e.editFile(b).isOk
+      let bId = e.activeWindow.tabBufferId
+      e.activeWindow.cursor = BufferPosition(line: 1, column: 0)
+      let bmState = newBufferManagerState()
+      bmState.updateEntries(e.getBufferInfos(bId))
+      check e.enterViewerMode(
+        EditorMode.BufferManager,
+        ModeState(kind: mskBufferManager, bufferManager: bmState),
+        bmState.createBufferManagerTextBuffer(),
+        vpInPlace,
+      ).isOk
+      proc ctrlO(e: Editor): bool =
+        # As the Normal handler takes it.
+        if e.state.jumpList.walkBack(e.state.jumpHere) != jwMoved:
+          return false
+        let walked = e.state.jumpList.walked
+        e.processWindowResult(
+          HandlerResult(
+            kind: hrJumpToBuffer,
+            jumpBufferId: walked.bufferId,
+            jumpLine: walked.line,
+            jumpColumn: walked.column,
+          ),
+          e.activeBuffer,
+        )
+
+      check e.ctrlO()
+      check e.activeWindow.viewerEntry.isNone
+      check e.activeWindow.tabBufferId == bId
+      check e.activeWindow.cursor == BufferPosition(line: 1, column: 0)
+      check e.ctrlO()
+      check e.activeWindow.tabBufferId == aId
+      check e.state.jumpList.walkForward() == jwMoved
+      check e.state.jumpList.walked == JumpPosition(bufferId: bId, line: 1)
+
+  test ":vsplit file and :new are a jump in the new window, as Vim's do_exedit":
+    filesOnDisk("moe_jump_split_file"):
+      let e = createTestEditor()
+      check e.editFile(a).isOk
+      let aId = e.activeWindow.tabBufferId
+      e.activeWindow.cursor = BufferPosition(line: 2, column: 1)
+      let origin = e.activeWindow
+      let originJumps = origin.jumps
+      check e.vsplit(some(b)).isOk
+      check e.activeWindow != origin
+      check e.lastJump == JumpPosition(bufferId: aId, line: 2, column: 1)
+      # Not the window split's.
+      check origin.jumps == originJumps
+      let bId = e.activeWindow.tabBufferId
+      e.activeWindow.cursor = BufferPosition(line: 1, column: 0)
+      check e.new().isOk
+      check e.lastJump == JumpPosition(bufferId: bId, line: 1)
+
+  test "a listing's jumps stay while another window has the focus":
+    # Only the window showing the listing reaches it, and it still does.
+    filesOnDisk("moe_jump_listing_focus"):
+      let e = createTestEditor()
+      check e.editFile(a).isOk
+      let aId = e.activeWindow.tabBufferId
+      check e.vsplit().isOk
+      let viewerWin = e.activeWindow
+      let bmState = newBufferManagerState()
+      bmState.updateEntries(e.getBufferInfos(aId))
+      check e.enterViewerMode(
+        EditorMode.BufferManager,
+        ModeState(kind: mskBufferManager, bufferManager: bmState),
+        bmState.createBufferManagerTextBuffer(),
+        vpInPlace,
+      ).isOk
+      e.addToJumpList(e.state.jumpHere)
+      let jumps = e.state.jumpList.list
+      check jumps[^1].bufferId == e.activeWindow.buffer.id
+      let other = e.windowManager.windows.find(viewerWin) xor 1
+      e.focusWindow(other)
+      # Not the other window's to walk.
+      check jumps[^1] notin e.state.jumpList.list
+      e.focusWindow(e.windowManager.windows.find(viewerWin))
+      check e.state.jumpList.list == jumps
+
+  test "a Ctrl-o that cannot show the buffer leaves the walk where it stepped":
+    filesOnDisk("moe_jump_walk_back"):
+      let e = createTestEditor()
+      check e.editFile(a).isOk
+      let aId = e.activeWindow.tabBufferId
+      let walked = initJumpList(
+        @[JumpPosition(bufferId: aId, line: 2), JumpPosition(bufferId: aId)], 0
+      )
+      e.state.jumpList = walked
+      check e.processWindowResult(
+        HandlerResult(kind: hrJumpToBuffer, jumpBufferId: BufferId(99999)),
+        e.activeBuffer,
+      )
+      # As Vim's movemark when getfile fails: the next Ctrl-o goes on from it.
+      check e.state.jumpList == walked
+      check e.state.statusMessage == "Buffer no longer available"
+
+  test "a bookmark in the buffer shown is a jump too":
+    filesOnDisk("moe_jump_bookmark"):
+      let e = createTestEditor()
+      check e.editFile(a).isOk
+      let aId = e.activeWindow.tabBufferId
+      e.activeWindow.cursor = BufferPosition(line: 2, column: 0)
+      let count = e.state.jumpList.list.len
+      let r = HandlerResult(
+        kind: hrBookmarkManagerJump, bookmarkJumpBufferId: aId, bookmarkJumpLine: 0
+      )
+      discard e.processResult(r, e.activeBuffer())
+      check e.activeWindow.cursor.line == 0
+      check e.state.jumpList.list.len == count + 1
+      check e.lastJump.bufferId == aId
+      check e.lastJump.line == 2
+
+  test "going back and forth keeps one jump per line":
+    filesOnDisk("moe_jump_toggle"):
+      let e = createTestEditor()
+      check e.editFile(a).isOk
+      let aId = e.activeWindow.tabBufferId
+      check e.editFile(b).isOk
+      let bId = e.activeWindow.tabBufferId
+      for _ in 0 ..< 5:
+        check e.switchToBuffer($aId.int)
+        check e.switchToBuffer($bId.int)
+      check e.state.jumpList.list.len == 2
+      check e.lastJump.bufferId == aId
+
+  test ":enew is a jump":
+    filesOnDisk("moe_jump_enew"):
+      let e = createTestEditor()
+      check e.editFile(a).isOk
+      let aId = e.activeWindow.tabBufferId
+      e.activeWindow.cursor = BufferPosition(line: 1, column: 0)
+      discard e.processResult(HandlerResult(kind: hrEnew), e.activeBuffer())
+      check e.activeWindow.tabBufferId != aId
+      check e.lastJump.bufferId == aId
+      check e.lastJump.line == 1
+
+  test "a deleted buffer takes its jumps with it":
+    filesOnDisk("moe_jump_bd"):
+      let e = createTestEditor()
+      check e.editFile(a).isOk
+      let aId = e.activeWindow.tabBufferId
+      check e.editFile(b).isOk
+      let bId = e.activeWindow.tabBufferId
+      check e.enew().isOk
+      e.state.jumpList = initJumpList(
+        @[
+          JumpPosition(bufferId: aId),
+          JumpPosition(bufferId: bId),
+          JumpPosition(bufferId: aId, line: 1),
+          JumpPosition(bufferId: bId, line: 1),
+        ],
+        2,
+      )
+      check e.deleteBufferByArg($bId.int).isOk
+      check e.state.jumpList.list.len == 2
+      for jump in e.state.jumpList.list:
+        check jump.bufferId == aId
+      # Still on the jump it was on.
+      check e.state.jumpList.index == 1
+
+  test "deleting the buffer of the jump being walked ends the walk":
+    filesOnDisk("moe_jump_bd_current"):
+      let e = createTestEditor()
+      check e.editFile(a).isOk
+      let aId = e.activeWindow.tabBufferId
+      check e.editFile(b).isOk
+      let bId = e.activeWindow.tabBufferId
+      check e.enew().isOk
+      e.state.jumpList = initJumpList(
+        @[
+          JumpPosition(bufferId: aId),
+          JumpPosition(bufferId: bId),
+          JumpPosition(bufferId: aId, line: 1),
+          JumpPosition(bufferId: aId, line: 2),
+        ],
+        1,
+      )
+      check e.deleteBufferByArg($bId.int).isOk
+      check e.state.jumpList.list.len == 3
+      # Any index would skip a neighbour with Ctrl-o or Ctrl-i.
+      check e.state.jumpList.index == -1
 
 suite "Editor - isBufferShared":
   test "Buffer not shared when in single window":
@@ -2647,18 +3290,20 @@ suite "Editor - bufferIdIndex synchronization":
     check not e.bufferIdIndex.hasKey(bufId)
     check e.bufferById(bufId).isNone
 
-  test "deleteBufferAt stops the jump list following the buffer's edits":
+  test "deleteBufferAt drops the buffer's jumps and stops following its edits":
     let e = createTestEditor()
     let buf = newTextBuffer("0\n1\n2\n3\n4")
     e.addBuffer(buf)
-    e.state.jumpList.list = @[JumpPosition(bufferId: buf.id, line: 3)]
+    let kept = JumpPosition(bufferId: e.buffers[0].id, line: 0)
+    e.state.jumpList = initJumpList(@[JumpPosition(bufferId: buf.id, line: 3), kept])
 
     check buf.deleteLine(0).isOk
     check e.state.jumpList.list[0].line == 2
 
     e.deleteBufferAt(e.bufferIndexById(buf.id))
+    check e.state.jumpList.list == @[kept]
     check buf.deleteLine(0).isOk
-    check e.state.jumpList.list[0].line == 2
+    check e.state.jumpList.list == @[kept]
 
   test "newEditor initializes bufferIdIndex with the initial buffer":
     let e = createTestEditor()
@@ -2718,12 +3363,10 @@ suite "Editor - bufferIdIndex synchronization":
       check opt.isSome
       check opt.get == buf
 
-suite "Editor - BufferManager delete keeps state.windowDisplay.currentBufferId fresh":
-  test "state.windowDisplay.currentBufferId moves off the deleted buffer's id":
-    # Regression: hrBufferManagerDeleteBuffer used to leave
-    # state.windowDisplay.currentBufferId pointing at the deleted BufferId. The Jump List
-    # (Ctrl-o/Ctrl-i) compares against currentBufferId, so a stale value
-    # silently mis-routes future jumps.
+suite "Editor - BufferManager delete moves the active window off the buffer":
+  test "the active window moves off the deleted buffer's id":
+    # Regression: hrBufferManagerDeleteBuffer used to leave the window on the
+    # deleted BufferId, which Ctrl-o/Ctrl-i compare against.
     let e = createTestEditor()
     e.keepStartBuffer()
     let f1 = getTempDir() / "moe_test_bmgrdel_currentid_1.txt"
@@ -2738,16 +3381,15 @@ suite "Editor - BufferManager delete keeps state.windowDisplay.currentBufferId f
     discard e.editFile(f2)
     # e.buffers = [initial, f1, f2], active = f2
     let f2Id = e.buffers[2].id
-    e.state.windowDisplay.currentBufferId = f2Id
 
     let r = HandlerResult(kind: hrBufferManagerDeleteBuffer, deleteBufferId: f2Id)
     discard e.processResult(r, e.activeBuffer())
 
     check e.bufferById(f2Id).isNone # buffer is gone
-    check e.state.windowDisplay.currentBufferId != f2Id # and the anchor moved off it
-    check e.bufferById(e.state.windowDisplay.currentBufferId).isSome # to a live buffer
+    check e.activeWindow.shownBufferId != f2Id # and the anchor moved off it
+    check e.bufferById(e.activeWindow.shownBufferId).isSome # to a live buffer
 
-  test "state.windowDisplay.currentBufferId is left alone when a non-current buffer is deleted":
+  test "the active window is left alone when a non-current buffer is deleted":
     let e = createTestEditor()
     e.keepStartBuffer()
     let f1 = getTempDir() / "moe_test_bmgrdel_unrelated_1.txt"
@@ -2762,14 +3404,13 @@ suite "Editor - BufferManager delete keeps state.windowDisplay.currentBufferId f
     discard e.editFile(f2)
     let f1Id = e.buffers[1].id
     let f2Id = e.buffers[2].id
-    e.state.windowDisplay.currentBufferId = f2Id
 
-    # Delete f1, which is NOT the currentBufferId
+    # Delete f1, which the window does not show
     let r = HandlerResult(kind: hrBufferManagerDeleteBuffer, deleteBufferId: f1Id)
     discard e.processResult(r, e.activeBuffer())
 
     check e.bufferById(f1Id).isNone
-    check e.state.windowDisplay.currentBufferId == f2Id # unchanged
+    check e.activeWindow.shownBufferId == f2Id # unchanged
 
   test "refusing to delete the last buffer fails the command":
     let e = createTestEditor()
@@ -2970,9 +3611,9 @@ suite "Editor - :bdelete (deleteCurrentBuffer) keeps the window open":
     for w in e.windowManager.windows:
       check f2Id notin w.bufferIds
 
-  test "moves state.windowDisplay.currentBufferId off the deleted buffer's id":
-    # Mirrors the BufferManager-delete regression: a stale currentBufferId
-    # silently mis-routes the Jump List (Ctrl-o/Ctrl-i).
+  test "moves the active window off the deleted buffer's id":
+    # Mirrors the BufferManager-delete regression: a window left on it
+    # mis-routes the Jump List (Ctrl-o/Ctrl-i).
     let e = createTestEditor()
     let f1 = getTempDir() / "moe_test_bd_currentid_1.txt"
     let f2 = getTempDir() / "moe_test_bd_currentid_2.txt"
@@ -2985,13 +3626,13 @@ suite "Editor - :bdelete (deleteCurrentBuffer) keeps the window open":
     discard e.editFile(f1)
     discard e.editFile(f2)
     let f2Id = e.activeBuffer().id
-    check e.state.windowDisplay.currentBufferId == f2Id
+    check e.activeWindow.shownBufferId == f2Id
 
     check e.deleteCurrentBuffer().isOk
 
     check e.bufferById(f2Id).isNone
-    check e.state.windowDisplay.currentBufferId != f2Id
-    check e.bufferById(e.state.windowDisplay.currentBufferId).isSome
+    check e.activeWindow.shownBufferId != f2Id
+    check e.bufferById(e.activeWindow.shownBufferId).isSome
 
   test "processResult(hrBufferDelete) routes through deleteCurrentBuffer":
     # Regression: hrBufferDelete used to call closeWindow() directly.
@@ -4751,7 +5392,7 @@ suite "Editor - :bnext walks every buffer in the active window":
       paths.remove()
     let win = e.activeWindow
     e.switchToNextBuffer()
-    check e.state.windowDisplay.currentBufferId == win.tabBufferId
+    check e.activeWindow.shownBufferId == win.tabBufferId
     check e.activeBuffer() == win.buffer
 
   test "gt from a window under a viewer stays and leaves the viewer":

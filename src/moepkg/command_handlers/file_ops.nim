@@ -127,10 +127,17 @@ proc openFileFromSidebar(e: Editor, path: string) =
 
 proc refreshFilerBuffer*(e: Editor, win: EditorWindow) =
   ## Rebuild the Filer's rows when its entries changed, so they match the
-  ## entries `n` and `N` search and the cursor indexes.
+  ## entries `n` and `N` search and the cursor indexes. Another directory is
+  ## another listing.
   if win.modeState.kind == mskFiler and win.modeState.filer.needsBufferRefresh:
-    win.setView(win.modeState.filer.createFilerTextBuffer(e.config.filer.showIcons))
-    win.modeState.filer.needsBufferRefresh = false
+    let filer = win.modeState.filer
+    let moved = filer.drawnPath != filer.currentPath
+    let view = filer.createFilerTextBuffer(e.config.filer.showIcons)
+    if moved:
+      win.switchListing(view)
+    else:
+      win.setView(view)
+    filer.needsBufferRefresh = false
 
 proc processFileResult*(e: Editor, r: HandlerResult, activeBuffer: TextBuffer): bool =
   ## Handle file / buffer open and split kinds. Returns true to continue.

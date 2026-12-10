@@ -492,34 +492,10 @@ proc parseBoolArg*(
 proc recordJump*(state: EditorState, pos: BufferPosition) =
   ## Record `pos` as a jump point. Callers that have already moved the cursor
   ## (incremental search) pass the position the jump started from.
-  let currentPos = JumpPosition(
-    bufferId: state.windowDisplay.currentBufferId, line: pos.line, column: pos.column
-  )
-
-  # Don't record if the position is the same as the last jump in the list
-  if state.jumpList.list.len > 0:
-    let lastPos = state.jumpList.list[^1]
-    if lastPos.bufferId == currentPos.bufferId and lastPos.line == currentPos.line and
-        lastPos.column == currentPos.column:
-      # Same position as last jump - don't record duplicate, but stop
-      # navigating the list as any jump does (Vim's setpcmark)
-      state.jumpList.index = -1
-      return
-
-  # If we're navigating the jump list, truncate everything after current position
-  if state.jumpList.index >= 0 and state.jumpList.index < state.jumpList.list.len - 1:
-    state.jumpList.list.setLen(state.jumpList.index + 1)
-
-  # Add new position to the end
-  state.jumpList.list.add(currentPos)
-
-  # Keep jump list to a reasonable size (100 entries like Vim)
-  const MaxJumpListSize = 100
-  while state.jumpList.list.len > MaxJumpListSize:
-    state.jumpList.list.delete(0)
-
-  # Reset index to indicate we're not navigating the list
-  state.jumpList.index = -1
+  var here = state.jumpHere
+  here.line = pos.line
+  here.column = pos.column
+  state.jumpList.addJump(here)
 
 proc recordJump*(state: EditorState) =
   ## Record current cursor position as a jump point

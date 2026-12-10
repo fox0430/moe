@@ -211,14 +211,14 @@ proc processViewerResult*(e: Editor, r: HandlerResult): bool =
     # Resolve BufferId at jump time to survive buffer-list mutations.
     let jumpLine = r.bookmarkJumpLine
     discard e.leaveViewerModeForJump(EditorMode.BookmarkManager)
-    let activated = e.tryActivateBuffer(r.bookmarkJumpBufferId)
-    if activated.isErr:
-      e.state.statusMessage = activated.error
+    let landing = e.resolveBuffer(r.bookmarkJumpBufferId)
+    if landing.isErr:
+      e.state.statusMessage = landing.error
       return true
-    let buf = e.activeBuffer()
-    let clampedLine = min(jumpLine, max(0, buf.len - 1))
-    e.activeWindow.cursor = BufferPosition(line: clampedLine, column: 0)
-    e.activeWindow.viewport.resetViewportTop(max(0, clampedLine - 5))
+    # As a mark in Vim, a bookmark is a jump in the same buffer too.
+    e.addToJumpList(e.state.jumpHere)
+    e.land(landing.get, some(TargetPosition(line: jumpLine, column: 0)))
+    e.activeWindow.viewport.resetViewportTop(max(0, e.activeWindow.cursor.line - 5))
     return true
   of hrBookmarkManagerDelete:
     # Delete the bookmark and refresh
@@ -245,7 +245,7 @@ proc processViewerResult*(e: Editor, r: HandlerResult): bool =
       return true
     let bkState = activeWin.modeState.diffReturn
     activeWin.modeState = ModeState(kind: mskBackupManager, backupManager: bkState)
-    activeWin.setView(bkState.createBackupManagerTextBuffer())
+    activeWin.switchListing(bkState.createBackupManagerTextBuffer())
     e.setMode(EditorMode.BackupManager)
     # Reset to the top so a stale off-screen viewport can't survive the swap.
     activeWin.cursor = BufferPosition(line: 0, column: 0)
@@ -261,7 +261,7 @@ proc processViewerResult*(e: Editor, r: HandlerResult): bool =
       # clipped. refreshDiffTextBuffer clamps the selection to the rows it
       # produced, covering the narrow-window fallback to unified.
       let textWidth = e.diffViewerTextWidth(activeWin, dvState)
-      activeWin.setView(dvState.refreshDiffTextBuffer(textWidth))
+      activeWin.showDiffView(dvState, textWidth)
       activeWin.cursor = BufferPosition(line: dvState.selectedIndex, column: 0)
       if r.kind == hrDiffViewerToggleView:
         if dvState.renderedSideBySide:
@@ -431,12 +431,17 @@ proc processViewerResult*(e: Editor, r: HandlerResult): bool =
       if win.modeState.kind == mskRecoveryManager:
         # Without a re-scope, re-read under the scope it already has: another
         # editor may have discarded a session since the list was built.
-        let scope =
-          if rescope: sourceFilePath else: win.modeState.recoveryManager.sourceFilePath
+        let shown = win.modeState.recoveryManager.sourceFilePath
+        let scope = if rescope: sourceFilePath else: shown
         let openState =
           initRecoveryManagerState(e.freshRecoveryIndex(), scope, e.buffers)
         win.modeState = ModeState(kind: mskRecoveryManager, recoveryManager: openState)
-        win.setView(openState.createRecoveryManagerTextBuffer())
+        let view = openState.createRecoveryManagerTextBuffer()
+        if scope == shown:
+          win.setView(view)
+        else:
+          # Another file's copies: another listing.
+          win.switchListing(view)
         win.cursor.line = min(1, win.buffer.len - 1)
         win.cursor.column = 0
       return true

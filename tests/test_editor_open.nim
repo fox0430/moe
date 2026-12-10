@@ -19,7 +19,7 @@
 
 ## Tests for editor_open.nim
 
-import std/[unittest, os, options, strutils]
+import std/[unittest, os, options, strutils, sequtils]
 
 import pkg/results
 
@@ -28,7 +28,7 @@ import
     [editor, config, config_loader, types, editor_open, window_manager, editor_window]
 import ../src/moepkg/command_handlers/[handler_result, result_processor]
 import ../src/moepkg/command_handlers/editor_ops
-import ../src/moepkg/editor_window_state
+import ../src/moepkg/[editor_window_state, viewer_mode, buffer_manager, buffer_listings]
 
 proc createTestEditor(): Editor =
   newEditor(newEditorConfig(), newValidationResult())
@@ -63,13 +63,67 @@ suite "editor_open - jumpToFile":
     check e.editFile(a).isOk
     e.cursor = BufferPosition(line: 2, column: 0)
     check e.editFile(b).isOk
-    let origin = e.jumpOrigin()
+    let origin = e.state.jumpHere
 
     check e.jumpToFile(a) == outcome(ooOpened)
 
     check e.activeBuffer().fullPathString == a
     check e.cursor.line == 2
     check e.state.jumpList.list[^1] == origin
+
+  test "from under a viewer, the jump starts where the viewer covers":
+    let e = createTestEditor()
+    let a = tempFile("moe_test_open_viewer_a.txt", "0\n1\n")
+    let b = tempFile("moe_test_open_viewer_b.txt", "0\n1\n2\n3\n")
+    defer:
+      removeFile(a)
+      removeFile(b)
+    check e.editFile(a).isOk
+    check e.editFile(b).isOk
+    e.cursor = BufferPosition(line: 2, column: 1)
+    let covered = e.activeBuffer()
+    let bmState = newBufferManagerState()
+    bmState.updateEntries(e.getBufferInfos(covered.id))
+    check e.enterViewerMode(
+      EditorMode.BufferManager,
+      ModeState(kind: mskBufferManager, bufferManager: bmState),
+      bmState.createBufferManagerTextBuffer(),
+      vpInPlace,
+    ).isOk
+    e.cursor = BufferPosition(line: 1, column: 0)
+
+    check e.jumpToFile(a) == outcome(ooOpened)
+
+    check e.state.jumpList.list[^1] ==
+      JumpPosition(bufferId: covered.id, line: 2, column: 1)
+
+  test "from a viewer's own split, the jump is where the split opened, as :split file":
+    let e = createTestEditor()
+    let a = tempFile("moe_test_open_viewer_split_a.txt", "0\n1\n")
+    let b = tempFile("moe_test_open_viewer_split_b.txt", "0\n1\n2\n3\n")
+    defer:
+      removeFile(a)
+      removeFile(b)
+    check e.editFile(a).isOk
+    check e.editFile(b).isOk
+    e.cursor = BufferPosition(line: 2, column: 1)
+    let covered = e.activeBuffer()
+    let bmState = newBufferManagerState()
+    bmState.updateEntries(e.getBufferInfos(covered.id))
+    check e.enterViewerMode(
+      EditorMode.BufferManager,
+      ModeState(kind: mskBufferManager, bufferManager: bmState),
+      bmState.createBufferManagerTextBuffer(),
+      vpVSplit,
+    ).isOk
+    let listing = e.activeWindow.shownBufferId
+    e.cursor = BufferPosition(line: 1, column: 0)
+
+    check e.jumpToFile(a) == outcome(ooOpened)
+
+    check e.state.jumpList.list[^1] ==
+      JumpPosition(bufferId: covered.id, line: 2, column: 1)
+    check not e.state.jumpList.list.anyIt(it.bufferId == listing)
 
   test "without a position, the file shown already stays as it is":
     let e = createTestEditor()

@@ -276,6 +276,52 @@ suite "Terminal tabs - :bnext reaches every session":
     check win.tabBufferId == term.id
     check win.isBrowsingTerminal
 
+suite "Terminal tabs - jumps":
+  let ctrlO = KeyCombo(isSpecial: false, char: "o", modifiers: {kmCtrl})
+
+  proc onTerminal(): tuple[e: Editor, text, term: TextBuffer] =
+    ## One window on a session with three lines of output, after a text buffer.
+    let e = createTestEditor()
+    let textBuf = e.buffers[0]
+    let termBuf = registerFakeTerminal(e, "bash")
+    e.terminalStates[termBuf.id].grid.processOutput("one\r\ntwo\r\nthree")
+    (e, textBuf, termBuf)
+
+  test "Ctrl-o comes back to where Terminal-Normal was left":
+    let (e, text, term) = onTerminal()
+    let win = e.activeWindow
+    discard e.enterNormal()
+    win.cursor = BufferPosition(line: 1, column: 2)
+
+    e.runCommand("b " & $text.id.int)
+    check win.tabBufferId == text.id
+    # In the session's lines, which the copy shows.
+    check e.state.jumpList.list[^1] ==
+      JumpPosition(bufferId: term.id, line: 1, column: 2)
+
+    discard e.handleKeyCombo(ctrlO)
+    check win.tabBufferId == term.id
+    check win.isBrowsingTerminal
+    check win.cursor == BufferPosition(line: 1, column: 2)
+
+  test "Ctrl-o onto a running job leaves the cursor to the job, as Vim's terminal_loop":
+    let (e, text, term) = onTerminal()
+    let win = e.activeWindow
+    require win.mode == EditorMode.Terminal
+    # Lines in the session's tab buffer too, which the cursor is not to go to.
+    discard term.insertText(BufferPosition(line: 0, column: 0), "a\nb\nc\n")
+
+    # As a click on the tab line.
+    check e.tryActivateBuffer(text.id).isOk
+    # The last line of the copy Terminal-Normal would take, as Vim keeps the
+    # cursor of a window over a job there.
+    check e.state.jumpList.list[^1] == JumpPosition(bufferId: term.id, line: 2)
+
+    discard e.handleKeyCombo(ctrlO)
+    check win.tabBufferId == term.id
+    check win.mode == EditorMode.Terminal
+    check win.cursor == BufferPosition(line: 0, column: 0)
+
 suite "Terminal tabs - closeTerminalBuffer":
   test "Closing the terminal removes its state and falls back to a sibling tab":
     let e = createTestEditor()

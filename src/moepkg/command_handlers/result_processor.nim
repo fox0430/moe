@@ -1332,7 +1332,7 @@ proc executeCommandOverlay*(
       var jumpsBefore = none(JumpListState)
       if cmdResult.kind in JumpActions:
         jumpsBefore = some(e.state.jumpList)
-        e.addToJumpList(e.jumpOrigin())
+        e.addToJumpList(e.state.jumpHere)
       r = e.handlerManager.handleCommandMode(
         activeBuffer, cmdResult, isShared, e.activeWindow.cursor.line,
         otherModifiedCount,

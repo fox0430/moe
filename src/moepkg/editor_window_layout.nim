@@ -191,6 +191,16 @@ proc diffViewerTextWidth*(
       return sideBySideWidth
   e.textAreaWidthForRows(window, max(1, state.items.len))
 
+proc showDiffView*(window: EditorWindow, state: DiffViewerState, textWidth: int) =
+  ## Draw the diff again at `textWidth`. Unified and side-by-side list other
+  ## rows, so going from one to the other is another listing.
+  let wasSideBySide = state.renderedSideBySide
+  let view = state.refreshDiffTextBuffer(textWidth)
+  if state.renderedSideBySide == wasSideBySide:
+    window.setView(view)
+  else:
+    window.switchListing(view)
+
 proc wrapWidth*(e: Editor, window: EditorWindow, lineNumOffset: int): int =
   ## `textAreaWidth` clamped to at least one cell: the `WrapCountCache` key.
   wrapWidthFor(window.viewport.width, e.viewportOffsetFor(window, lineNumOffset))

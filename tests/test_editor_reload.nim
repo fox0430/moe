@@ -421,13 +421,35 @@ suite "editor_reload - position state invalidation":
       removeFile(path)
     discard e.loadFile(path)
     let buf = e.activeBuffer
-    e.state.jumpList.list = @[JumpPosition(bufferId: buf.id, line: 4, column: 0)]
+    e.state.jumpList =
+      initJumpList(@[JumpPosition(bufferId: buf.id, line: 4, column: 0)])
 
     sleep(50)
     writeFile(path, "a\nb")
     check e.reloadCurrentFile().isOk
 
     check e.state.jumpList.list[0].line == 1
+
+  test "jumps clamped onto one line keep one per line":
+    let e = createTestEditor()
+    let path = getTempDir() / "moe_test_reload_jumplist_dup.txt"
+    writeFile(path, "a\nb\nc\nd\ne")
+    defer:
+      removeFile(path)
+    discard e.loadFile(path)
+    let buf = e.activeBuffer
+    e.state.jumpList = initJumpList(
+      @[
+        JumpPosition(bufferId: buf.id, line: 3, column: 0),
+        JumpPosition(bufferId: buf.id, line: 4, column: 0),
+      ]
+    )
+
+    sleep(50)
+    writeFile(path, "a\nb")
+    check e.reloadCurrentFile().isOk
+
+    check e.state.jumpList.list == @[JumpPosition(bufferId: buf.id, line: 1, column: 0)]
 
 suite "editor_reload - deferred reload":
   test "owes the reload while an edit group is open and warns once":
@@ -757,10 +779,12 @@ suite "editor_reload - every position naming the buffer survives a shrink":
     e.activeWindow.viewport.topLine = 4
     e.state.matchingParenPos = some(BufferPosition(line: 5, column: 2))
     e.state.input.search.startPos = BufferPosition(line: 5, column: 0)
-    e.state.jumpList.list = @[
-      JumpPosition(bufferId: buf.id, line: 5, column: 3),
-      JumpPosition(bufferId: buf.id, line: 0, column: 0),
-    ]
+    e.state.jumpList = initJumpList(
+      @[
+        JumpPosition(bufferId: buf.id, line: 5, column: 3),
+        JumpPosition(bufferId: buf.id, line: 0, column: 0),
+      ]
+    )
 
     sleep(50)
     writeFile(path, "a")
@@ -1002,7 +1026,8 @@ suite "editor_reload - state a reload cannot be run under":
       removeFile(path)
     discard e.loadFile(path)
     let buf = e.activeBuffer
-    e.state.jumpList.list = @[JumpPosition(bufferId: buf.id, line: 0, column: 7)]
+    e.state.jumpList =
+      initJumpList(@[JumpPosition(bufferId: buf.id, line: 0, column: 7)])
 
     sleep(50)
     writeFile(path, "a\nbbbb")

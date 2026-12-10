@@ -54,10 +54,12 @@ import
   picker/matching,
   types/redraw_types,
   config,
-  config_sources
+  config_sources,
+  jump_list
 
 when not defined(moe.embedded):
   import types/terminal_mode_types
+  from terminal/ansi_parser import snapshotLen
 
 from lsp/protocol/types import SemanticTokensLegend
 from command_line/range_parser import ExLineRange
@@ -71,7 +73,7 @@ export
   diff_viewer_types, debug_viewer_types, config_mode_types, references_viewer_types,
   documentsymbol_viewer_types, callhierarchy_viewer_types, hover_popup_types,
   notification_popup_types, primitives, syntax_checker_types, recent_file_mode_types,
-  key_combo_types, picker_types, redraw_types, config.BracketSplitMode
+  key_combo_types, picker_types, redraw_types, config.BracketSplitMode, jump_list
 
 when not defined(moe.embedded):
   export terminal_mode_types
@@ -142,7 +144,6 @@ type
 
   WindowDisplayState* = object
     ## Editor-wide window/buffer display & redraw bookkeeping.
-    currentBufferId*: BufferId # BufferId of the current buffer (for jump list)
     viewportReservedLines*: int = -1
       ## Reserved rows outside text area. `-1` is unset; `0` is valid. Use `motionReservedLines`.
     scrollAnimation*: ScrollAnimation # Current scroll animation state
@@ -259,6 +260,9 @@ type
     originTopLine*: int
     originTopWrapOffset*: int
     originLeftCell*: int
+    listing*: BufferId
+      ## What the window's jumps in the viewer go by: the view it opened with,
+      ## kept as the view is redrawn, as Vim's buffer number through a rewrite.
 
   EditorWindow* = ref object
     ## Represents a split window with its own buffer and viewport
@@ -272,6 +276,9 @@ type
       # split opened from it, as Vim's w_alt_fnum: what `:b #` goes to. A split
       # starts from the alternate or the tab of the window split. Unassigned when
       # there is none; may name a deleted buffer.
+    jumps*: JumpListState
+      # The window's own Ctrl-o / Ctrl-i list, as Vim's w_jumplist: a split
+      # starts with a copy of its origin's.
     bufferIds*: seq[BufferId]
       # Window-local tab list, stored as stable BufferIds.
       # Resolve via Editor.bufferById; entries pointing at deleted buffers
@@ -621,11 +628,6 @@ type
     lastLspCleanup*: MonoTime # Timestamp of last LSP timed-out request cleanup
     lspCleanupInterval*: int64
       # Minimum milliseconds between LSP timed-out request cleanups (default: 1000)
-
-  JumpPosition* = object ## Represents a position in the jump list
-    bufferId*: BufferId # BufferId of the target buffer (stable across buffer deletes)
-    line*: int # Line number
-    column*: int # Column position
 
   Motion* = enum
     Left
@@ -1203,10 +1205,6 @@ type
       # The queries typed at a picker, newest first: one for every source, as
       # Vim's input() has one history
 
-  JumpListState* = object ## Jump list navigation state (Ctrl-o / Ctrl-i).
-    list*: seq[JumpPosition] # List of jump positions
-    index*: int # Current position in jump list (-1 when not navigating)
-
   TabLine* = object
     ## Where a window last stood in a buffer (Vim's wininfo). A closed window's
     ## entry has no `window`, nor does one `saved` by the last session. A
@@ -1303,7 +1301,6 @@ type
       ## only waits for the hooks the quit owes.
     # --- Sub-state groups (Phase 4 refactor) ---
     input*: InputState # Command-line/search input state (text, cursor, history)
-    jumpList*: JumpListState # Jump list navigation state (Ctrl-o / Ctrl-i)
     tabLines*: seq[TabLine] # Most recently left first
     pending*: seq[PendingAsyncOp] # Async ops drained by the main event loop
     commandEpoch*: uint64
@@ -1362,13 +1359,6 @@ const MaxLspDebounceBackoffShift* = 6
 proc buffer*(win: EditorWindow): TextBuffer {.inline.} =
   win.viewBuffer
 
-proc moveAcross*(jumps: var JumpListState, bufferId: BufferId, move: RowMove) =
-  ## Move the jumps into `bufferId` with its text, as Vim's mark_adjust moves
-  ## the jump list.
-  for jump in jumps.list.mitems:
-    if jump.bufferId == bufferId:
-      jump.line = jump.line.moved(move)
-
 proc moveAcross*(lines: var seq[TabLine], bufferId: BufferId, move: RowMove) =
   ## Move the lines left in `bufferId` with its text.
   for spot in lines.mitems:
@@ -1388,8 +1378,26 @@ proc retabTo*(win: EditorWindow, buf: TextBuffer) {.inline.} =
   win.tabBufferId = buf.id
 
 proc setView*(win: EditorWindow, buf: TextBuffer) {.inline.} =
-  ## Swap what the window draws without moving it off its tab.
+  ## Swap what the window draws without moving it off its tab. A viewer's
+  ## listing is redrawn, not replaced: its jumps stay.
   win.viewBuffer = buf
+
+proc retireListing*(win, viewer: EditorWindow) =
+  ## `viewer`'s listing is gone from `win` for good, being no buffer: the jumps
+  ## into it in `win`'s list go, as Vim's on a wiped buffer. Where the viewer
+  ## opened is a jump of its own. Every mouth that ends a listing, or keeps it
+  ## from a split, calls this while `viewer` still holds it, so no jump is left
+  ## that Ctrl-o cannot reach.
+  if viewer.viewerEntry.isSome:
+    win.jumps.dropJumpsTo(viewer.viewerEntry.get.listing)
+
+proc switchListing*(win: EditorWindow, buf: TextBuffer) =
+  ## Show another listing in the viewer, one Vim would open as another buffer.
+  win.viewBuffer = buf
+  if win.viewerEntry.isNone:
+    return
+  win.retireListing(win)
+  win.viewerEntry.get.listing = buf.id
 
 # State-based config pull-type accessors. Editor-based versions live in
 # types/editor_types.nim.
@@ -1517,6 +1525,13 @@ proc `insertStart=`*(s: EditorState, v: InsertStart) =
 proc `cursor=`*(s: EditorState, pos: BufferPosition) =
   ## Set cursor position on the active window
   s.activeWindow.cursor = pos
+
+proc jumpList*(s: EditorState): var JumpListState =
+  ## The active window's jump list.
+  s.activeWindow.jumps
+
+proc `jumpList=`*(s: EditorState, jumps: JumpListState) =
+  s.activeWindow.jumps = jumps
 
 proc mode*(s: EditorState): EditorMode =
   ## Get current mode from the active window
@@ -2169,6 +2184,33 @@ proc shownMode*(win: EditorWindow): EditorMode =
       EditorMode.Terminal
     else:
       win.mode
+
+proc shownBufferId*(win: EditorWindow): BufferId =
+  ## What `win` shows, by the id a jump in it is recorded with: a viewer's
+  ## listing, or else its tab. A session's Terminal-Normal copy goes by the
+  ## tab: its lines are the session's, as Vim's terminal buffer holds them.
+  if win.viewerEntry.isSome: win.viewerEntry.get.listing else: win.tabBufferId
+
+when not defined(moe.embedded):
+  proc jobLine(session: TerminalState): int =
+    ## Where a window over the running job stands, as Vim keeps its cursor on
+    ## the last line: the last line of the copy Terminal-Normal would take.
+    max(0, session.grid.snapshotLen - 1)
+
+proc jumpHere*(win: EditorWindow): JumpPosition =
+  ## Where `win` stands, for a jump from it, as Vim's setpcmark.
+  result = JumpPosition(
+    bufferId: win.shownBufferId, line: win.cursor.line, column: win.cursor.column
+  )
+  when not defined(moe.embedded):
+    if win.viewerEntry.isNone and win.modeState.kind == mskTerminal and
+        not win.isBrowsingTerminal:
+      result.line = win.modeState.terminal.jobLine
+      result.column = 0
+
+proc jumpHere*(s: EditorState): JumpPosition =
+  ## Where the active window stands, for a jump from it.
+  s.activeWindow.jumpHere
 
 proc modeStateKind*(mode: EditorMode): ModeStateKind =
   ## Map an `EditorMode` to the `ModeStateKind` it expects on `EditorWindow`.

@@ -681,6 +681,9 @@ suite "Editor - multi-file startup (auto-split)":
     check e.findBufferByPath(fileA) >= 0
     check e.findBufferByPath(fileB) >= 0
     check e.findBufferByPath(fileC) >= 0
+    # As Vim's -O, which splits without a jump: no window starts with one.
+    for win in e.windowManager.windows:
+      check win.jumps.len == 0
 
   test "Missing extra files are skipped without spawning a window":
     # A nonexistent path must not create a split window or a buffer.
@@ -3426,21 +3429,19 @@ suite "Editor - :e reuses an empty [No Name] buffer, as Vim":
     defer:
       removeFile(path)
     let empty = e.activeBuffer
-    e.addToJumpList(e.jumpOrigin())
+    e.addToJumpList(e.state.jumpHere)
     check e.editFile(path).isOk
     check e.state.jumpList.list[0].bufferId == e.activeBuffer.id
     check e.bufferById(empty.id).isNone
 
-  test "A jump from a view that is no buffer is not moved to the file":
+  test "A jump starts from the window's buffer, not the id the editor mirrors":
     let e = createTestEditor()
     let path = tempFile("jump_view", "a\nb\n")
     defer:
       removeFile(path)
-    # A modified buffer is not reused, so only the view id can be rewritten.
-    discard e.activeBuffer.insertText(BufferPosition(line: 0, column: 0), "x")
-    let view = BufferId(high(int32))
-    check e.bufferById(view).isNone
-    e.state.windowDisplay.currentBufferId = view
+    # A modified buffer is not reused, so the jump stays on it.
+    let start = e.activeBuffer
+    discard start.insertText(BufferPosition(line: 0, column: 0), "x")
     check e.jumpToFile(path, some(TargetPosition(line: 1, column: 0))).isOk
     check e.state.jumpList.list.len == 1
-    check e.state.jumpList.list[0].bufferId == view
+    check e.state.jumpList.list[0].bufferId == start.id

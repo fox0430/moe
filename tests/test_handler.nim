@@ -11647,10 +11647,11 @@ suite "handleKeyCombo - temporary messages, as at Vim's hit-enter prompt":
     check e.state.ui.tempMessages.len == 5
 
   test "a fresh listing shows from its top":
-    let e = createEditorWithMessages("abc\ndef")
+    # Jumps from four lines: one per line is kept, as Vim's :jumps lists.
+    let e = createEditorWithMessages("a\nb\nc\nd\ne")
     e.screenSize.height = 5
     e.state.ui.tempMessages = @[]
-    e.press("G", "g", "g", "G", "g", "g", "G", "g", "g")
+    e.press("2", "G", "3", "G", "4", "G", "5", "G")
     e.press(":", "j", "u", "m", "p", "Enter")
     check e.state.ui.tempMessages.len > 3
     e.press("j")
@@ -15599,8 +15600,8 @@ suite "List commands in a viewer":
     test cmd & " keeps the viewer it was typed from":
       let e = createFilerEditor(2)
       e.activeWindow.mode = EditorMode.Filer
-      e.state.jumpList.list =
-        @[JumpPosition(bufferId: e.activeBuffer.id, line: 0, column: 0)]
+      e.state.jumpList =
+        initJumpList(@[JumpPosition(bufferId: e.activeBuffer.id, line: 0, column: 0)])
       e.activeBuffer.changeList = @[BufferPosition(line: 0, column: 0)]
 
       check e.executeCommandOverlay(cmd) == roContinue

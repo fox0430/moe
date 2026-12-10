@@ -25,77 +25,19 @@ import std/[options, os]
 
 import pkg/results
 
-import
-  types/editor_types, editor_window, editor_buffers, viewer_mode, buffer, unicode_utils
+import types/editor_types, editor_window, editor_buffers, viewer_mode, buffer
 
-type
-  ColumnUnit* = enum
-    cuChar ## Characters, as the cursor counts them.
-    cuUtf16 ## UTF-16 code units, as LSP positions count them.
+export
+  editor_buffers.addToJumpList, editor_buffers.ColumnUnit, editor_buffers.TargetPosition
 
-  TargetPosition* = object
-    ## Where a jump puts the cursor. The column is read in the opened buffer,
-    ## since a UTF-16 offset needs the line's text.
-    line*, column*: int
-    unit*: ColumnUnit
-
-  OpenOutcome* = enum
-    ## How `jumpToFile` ended.
-    ooOpened ## The window shows another buffer now.
-    ooMoved ## The cursor moved in the buffer the window already showed.
-    ooStayed
-      ## No position, and the window showed the file already: no jump is
-      ## recorded. A window opened for the jump stays, as Vim's `:sb` on the
-      ## current buffer still splits.
-
-proc jumpOrigin*(e: Editor): JumpPosition =
-  ## The cursor position, for a jump list entry once a jump from it lands.
-  JumpPosition(
-    bufferId: e.state.windowDisplay.currentBufferId,
-    line: e.activeWindow.cursor.line,
-    column: e.activeWindow.cursor.column,
-  )
-
-proc addToJumpList*(e: Editor, jumpPos: JumpPosition) =
-  ## Add `jumpPos`, where a jump started, to the jump list.
-  # Don't add if same as last position (same buffer, line, and column), but
-  # stop navigating the list as any jump does (Vim's setpcmark)
-  if e.state.jumpList.list.len > 0:
-    let lastPos = e.state.jumpList.list[^1]
-    if lastPos.bufferId == jumpPos.bufferId and lastPos.line == jumpPos.line and
-        lastPos.column == jumpPos.column:
-      e.state.jumpList.index = -1
-      return
-
-  e.state.jumpList.list.add(jumpPos)
-  # Keep jump list at reasonable size (max 100 entries)
-  if e.state.jumpList.list.len > 100:
-    e.state.jumpList.list.delete(0)
-  # Reset jump list index when adding new position
-  e.state.jumpList.index = -1
-
-proc placeCursor(e: Editor, at: TargetPosition) =
-  ## Put the active window's cursor at `at`, clamped to its buffer.
-  let buffer = e.activeBuffer()
-  let line = clamp(at.line, 0, max(0, buffer.len - 1))
-  let text =
-    if buffer.len > 0:
-      buffer.getLine(line)
-    else:
-      ""
-  let column =
-    case at.unit
-    of cuChar:
-      at.column
-    of cuUtf16:
-      utf16ToCharIndex(text, at.column)
-  # Insert mode allows the cursor at charLen (append position)
-  let last =
-    if e.state.mode == EditorMode.Insert:
-      text.charLen
-    else:
-      max(0, text.charLen - 1)
-  e.activeWindow.cursor = BufferPosition(line: line, column: clamp(column, 0, last))
+type OpenOutcome* = enum
+  ## How `jumpToFile` ended.
+  ooOpened ## The window shows another buffer now.
+  ooMoved ## The cursor moved in the buffer the window already showed.
+  ooStayed
+    ## No position, and the window showed the file already: no jump is
+    ## recorded. A window opened for the jump stays, as Vim's `:sb` on the
+    ## current buffer still splits.
 
 type JumpWindow = object
   opened: bool ## A window was opened for the jump.
@@ -132,18 +74,15 @@ proc shows(e: Editor, subject: JumpSubject): bool =
   else:
     e.activeBuffer().bufferHoldsFile(subject.path)
 
-proc show(
-    e: Editor, subject: JumpSubject, replaced: var BufferId
-): Result[void, string] =
-  ## Show `subject`; `replaced` is the empty buffer a file took the place of.
-  replaced = BufferId(0)
+proc resolve(e: Editor, subject: JumpSubject): Result[Landing, string] =
+  ## The move that shows `subject`, as `:b` or `:e` would make it.
   if subject.isBuffer:
-    e.tryActivateBuffer(subject.id)
+    e.resolveBuffer(subject.id)
   else:
-    let opened = e.openFileInActiveWindow(subject.path, replaced)
-    if opened.isErr:
-      return err("Failed to open file: " & opened.error)
-    ok()
+    let landing = e.resolveFile(subject.path)
+    if landing.isErr:
+      return err("Failed to open file: " & landing.error)
+    landing
 
 proc jumpTo*(
     e: Editor,
@@ -153,8 +92,8 @@ proc jumpTo*(
     asSplitFile = false,
 ): Result[OpenOutcome, string] =
   ## `jumpToFile` for a file or a buffer of the editor, a buffer shown as `:b`
-  ## shows it. Unlike moe's `:b`, and as Vim's, going to another buffer is a
-  ## jump. With `asSplitFile`, a split onto a file makes it the alternate of the
+  ## shows it. As with `:b` and in Vim, going to another buffer is a jump.
+  ## With `asSplitFile`, a split onto a file makes it the alternate of the
   ## window split, as `:split file` does and Vim's `:sb` and `<C-w>]` do not.
   let
     side = e.activeWindow
@@ -164,32 +103,32 @@ proc jumpTo*(
     e.restoreSidebarFocus(side, previous)
     return err("Failed to open window: " & split.error)
 
-  # Taken in the window the jump lands in: a jump from the sidebar starts on
-  # the file it serves, not the listing.
-  var origin = e.jumpOrigin()
-  var outcome = ooMoved
+  var landing = none(Landing)
   if not e.shows(subject):
-    var replaced: BufferId
-    let shown = e.show(subject, replaced)
-    if shown.isErr:
+    let resolved = e.resolve(subject)
+    if resolved.isErr:
       if split.get.opened:
         # Don't leave the window opened for the jump behind
         discard e.closeWindow()
       e.restoreSidebarFocus(side, previous)
-      return err(shown.error)
-    outcome = ooOpened
-    # The file took the place of the empty [No Name] the jump started from.
-    if replaced != BufferId(0) and origin.bufferId == replaced:
-      origin.bufferId = e.activeWindow.tabBufferId
-    if asSplitFile and not subject.isBuffer and split.get.splitFrom != nil:
-      split.get.splitFrom.splitOntoFile(e.tabBuffer(e.activeWindow))
+      return err(resolved.error)
+    landing = some(resolved.get)
   elif at.isNone:
     return ok(ooStayed)
 
-  if at.isSome:
-    e.placeCursor(at.get)
-  e.addToJumpList(origin)
-  ok(outcome)
+  # Nothing can refuse the move now. Where it starts is a jump, as Vim's
+  # setpcmark, taken in the window the jump lands in: a jump from the sidebar
+  # starts on the file it serves, not the listing. Recorded before the move,
+  # so an empty [No Name] the file takes the place of hands the jump on.
+  e.addToJumpList(e.state.jumpHere)
+  if landing.isNone:
+    if e.activeWindow.placesJumpCursor:
+      e.placeCursor(at.get)
+    return ok(ooMoved)
+  e.land(landing.get, at)
+  if asSplitFile and not subject.isBuffer and split.get.splitFrom != nil:
+    split.get.splitFrom.splitOntoFile(e.tabBuffer(e.activeWindow))
+  ok(ooOpened)
 
 proc jumpToFile*(
     e: Editor,

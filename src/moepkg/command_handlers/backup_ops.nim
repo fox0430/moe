@@ -304,7 +304,7 @@ proc processBackupResult*(e: Editor, r: HandlerResult): bool =
         )
         # Size by the text area so the gutter cannot clip the right column.
         let textWidth = e.diffViewerTextWidth(activeWin, dvState)
-        activeWin.setView(dvState.refreshDiffTextBuffer(textWidth))
+        activeWin.switchListing(dvState.refreshDiffTextBuffer(textWidth))
         activeWin.cursor = BufferPosition(line: 0, column: 0)
         activeWin.viewport.resetViewportTop()
         activeWin.viewport.leftCell = 0

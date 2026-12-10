@@ -94,14 +94,6 @@ proc syncActiveWindow*(e: Editor, checkCursor = true) =
   if checkCursor and left != e.activeWindow:
     e.checkEnteredCursor(e.activeWindow)
   e.motionController.bindToWindow(e.activeWindow)
-  # Keep state.windowDisplay.currentBufferId aligned with the active window's buffer so that
-  # window-switch / split / close paths automatically refresh the Jump List
-  # anchor without each call site having to remember to update it.
-  # A viewer's positions are in its listing, which no buffer id resolves to, so
-  # a jump taken there cannot land in the tab it covers.
-  let win = e.activeWindow
-  e.state.windowDisplay.currentBufferId =
-    if win.viewerEntry.isSome: win.buffer.id else: win.tabBufferId
 
 proc setActiveWindowScreenCursor*(e: Editor, window: EditorWindow) =
   ## Calculate and set screen cursor position for the active window
@@ -260,6 +252,14 @@ proc splitOrigin(
     false,
   )
 
+proc markSplitJump*(e: Editor, origin: EditorWindow, here: JumpPosition) =
+  ## Record `here`, where `origin` stood, as a jump in the new active window, as
+  ## Vim's do_exedit for `:split file` and `:new`. A listing `origin` shows is
+  ## not the new window's.
+  let win = e.activeWindow
+  win.jumps.addJump(here)
+  win.retireListing(origin)
+
 proc splitOntoFile*(origin: EditorWindow, buf: TextBuffer) =
   ## Make the file a split of `origin` opened its alternate, as Vim's do_exedit.
   if buf.id != origin.tabBufferId:
@@ -271,6 +271,10 @@ proc startSplitWindow(e: Editor, newWindow, origin: EditorWindow, fresh: bool) =
   ## win_init copies curswant. `fresh` centers it as any arrival on a tab.
   if newWindow.buffer == origin.buffer:
     newWindow.takeWantedColumn(origin)
+  # As Vim's win_init copies the jump list. A listing `origin` shows is not the
+  # new window's: `splitViewer` gives it back when the copy shows it too.
+  newWindow.jumps = origin.jumps
+  newWindow.retireListing(origin)
   newWindow.alternateBufferId = e.alternateFor(origin, newWindow.tabBufferId)
   let anotherTab = newWindow.tabBufferId != origin.tabBufferId
   if anotherTab:
@@ -370,26 +374,32 @@ proc roomForVsplit*(e: Editor): Result[(), string] =
   ## E36 unless the active window's row fits one more window.
   e.windowManager.roomForVsplit()
 
+proc vsplitFile*(e: Editor, path: string, right: bool): Result[TextBuffer, string] =
+  ## Open `path` in a vertical split, left of the active window or right of it
+  ## with `right`, and return its buffer. Not a jump, as Vim's win_split and
+  ## do_ecmd for `-O`.
+  # Check the room first so a refused open registers nothing.
+  discard ?e.roomForVsplit()
+  let loaded = ?e.loadSplitBuffer(path)
+  discard ?e.vsplitWithBuffer(loaded, checkRoom = false, right = right)
+  ok(loaded)
+
 proc vsplit*(
     e: Editor, filename: Option[string] = none(string), right: bool
 ): Result[(), string] =
   ## Create a vertical split window, showing `filename` when one is given and
   ## the current buffer otherwise. It opens left of the active window, or right
-  ## of it with `right`.
-  # Check the room first so a refused open registers nothing.
-  discard ?e.roomForVsplit()
-
+  ## of it with `right`. A file is a jump, as Vim's `:vsplit file`.
   if filename.isSome:
-    let loaded = e.loadSplitBuffer(filename.get)
-    if loaded.isErr:
-      return err(loaded.error)
     let origin = e.activeWindow
-    discard ?e.vsplitWithBuffer(loaded.get, checkRoom = false, right = right)
-    origin.splitOntoFile(loaded.get)
+    let here = origin.jumpHere
+    let loaded = ?e.vsplitFile(filename.get, right)
+    e.markSplitJump(origin, here)
+    origin.splitOntoFile(loaded)
     return ok(())
 
   # Split the tab, not a mode-swapped view.
-  e.vsplitWithBuffer(e.tabBuffer(e.activeWindow), checkRoom = false, right = right)
+  e.vsplitWithBuffer(e.tabBuffer(e.activeWindow), right = right)
 
 proc vsplit*(e: Editor, filename: Option[string] = none(string)): Result[(), string] =
   ## `vsplit` on the side `splitRight` picks.
@@ -434,26 +444,32 @@ proc roomForHsplit*(e: Editor): Result[(), string] =
   ## E36 unless the active window's column fits one more window.
   e.windowManager.roomForHsplit(e.windowStatus, e.showTabLine)
 
+proc hsplitFile*(e: Editor, path: string, below: bool): Result[TextBuffer, string] =
+  ## Open `path` in a horizontal split, above the active window or below it
+  ## with `below`, and return its buffer. Not a jump, as Vim's win_split and
+  ## do_ecmd for `-o`.
+  # Check the room first so a refused open registers nothing.
+  discard ?e.roomForHsplit()
+  let loaded = ?e.loadSplitBuffer(path)
+  discard ?e.hsplitWithBuffer(loaded, checkRoom = false, below = below)
+  ok(loaded)
+
 proc hsplit*(
     e: Editor, filename: Option[string] = none(string), below: bool
 ): Result[(), string] =
   ## Create a horizontal split window (top and bottom), showing `filename` when
   ## one is given and the current buffer otherwise. It opens above the active
-  ## window, or below it with `below`.
-  # Check the room first so a refused open registers nothing.
-  discard ?e.roomForHsplit()
-
+  ## window, or below it with `below`. A file is a jump, as Vim's `:split file`.
   if filename.isSome:
-    let loaded = e.loadSplitBuffer(filename.get)
-    if loaded.isErr:
-      return err(loaded.error)
     let origin = e.activeWindow
-    discard ?e.hsplitWithBuffer(loaded.get, checkRoom = false, below = below)
-    origin.splitOntoFile(loaded.get)
+    let here = origin.jumpHere
+    let loaded = ?e.hsplitFile(filename.get, below)
+    e.markSplitJump(origin, here)
+    origin.splitOntoFile(loaded)
     return ok(())
 
   # Split the tab, not a mode-swapped view.
-  e.hsplitWithBuffer(e.tabBuffer(e.activeWindow), checkRoom = false, below = below)
+  e.hsplitWithBuffer(e.tabBuffer(e.activeWindow), below = below)
 
 proc hsplit*(e: Editor, filename: Option[string] = none(string)): Result[(), string] =
   ## `hsplit` on the side `splitBelow` picks.
@@ -520,22 +536,6 @@ proc addEmptyBuffer*(e: Editor): TextBuffer =
   e.addBuffer(result)
   applyHighlightConfig(result, e.config)
 
-proc enew*(e: Editor): Result[(), string] =
-  ## Create a new empty buffer and add it to the buffer list
-  ?e.activeWindow.checkTabSwitch()
-  let newBuffer = e.addEmptyBuffer()
-  # Register in active window's per-window tab list
-  if newBuffer.id notin e.activeWindow.bufferIds:
-    e.activeWindow.bufferIds.add(newBuffer.id)
-  logDebug("editor", "enew: buffer added, buffers.len: " & $e.buffers.len)
-
-  # Shared tab transition.
-  discard e.moveWindowToTab(e.activeWindow, newBuffer)
-
-  e.syncActiveWindow()
-
-  ok(())
-
 proc newBesideSidebar*(e: Editor): Result[(), string] =
   ## `:new` / `:vnew` from a lone sidebar: the window opened beside it is the
   ## split.
@@ -546,13 +546,19 @@ proc newBesideSidebar*(e: Editor): Result[(), string] =
 
 proc new*(e: Editor): Result[(), string] =
   ## Create a new empty buffer in a horizontal split (like :new in Vim)
-  let newBuffer = newTextBuffer()
-  return e.hsplitWithBuffer(newBuffer)
+  let origin = e.activeWindow
+  let here = origin.jumpHere
+  discard ?e.hsplitWithBuffer(newTextBuffer())
+  e.markSplitJump(origin, here)
+  ok(())
 
 proc vnew*(e: Editor): Result[(), string] =
   ## Create a new empty buffer in a vertical split (like :vnew in Vim)
-  let newBuffer = newTextBuffer()
-  return e.vsplitWithBuffer(newBuffer)
+  let origin = e.activeWindow
+  let here = origin.jumpHere
+  discard ?e.vsplitWithBuffer(newTextBuffer())
+  e.markSplitJump(origin, here)
+  ok(())
 
 # Window navigation procedures
 
