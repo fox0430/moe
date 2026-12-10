@@ -19,7 +19,7 @@
 
 ## Tests for editor_render_views.nim
 
-import std/[unittest, strutils, options]
+import std/[unittest, strutils, options, sequtils]
 
 import ../src/moepkg/celina_backend
 
@@ -32,10 +32,13 @@ import
 import ../src/moepkg/key_bindings except Command
 import ../src/moepkg/types/config_mode_types
 import ../src/moepkg/editor_render_views {.all.}
+import ../src/moepkg/command_handlers/editor_ops
 
-proc createTestEditor(): Editor =
-  ## Create a minimal editor for testing
+proc createTestEditor(tabLine = false): Editor =
+  ## Create a minimal editor for testing. The windows start below the tab line,
+  ## so whether it shows is set before they are laid out.
   let config = newEditorConfig()
+  config.tabLine.enable = tabLine
   let vr = newValidationResult()
   result = newEditor(config, vr)
   # Clear any startup status message (e.g. theme validation errors) so it does
@@ -47,14 +50,11 @@ proc createTestBuffer(): Buffer =
   result = newBuffer(80, 24)
   result.area = Rect(x: 0, y: 0, width: 80, height: 24)
 
-proc renderSplitView(e: Editor, buffer: var Buffer, wasResized: bool) =
-  ## Test shim preserving the previous call shape. The render pipeline split the
-  ## former renderSplitView(wasResized) into a state-advancement pass
-  ## (advanceLayoutForFrame: resize, viewport scroll, selection-cursor sync,
-  ## screen cursor) followed by a read-only paint. Run both, matching what the
-  ## real `render` does. Resolves by arity: the 3-arg form is this shim; the
-  ## inner 2-arg call is the real (paint-only) renderSplitView.
-  e.advanceLayoutForFrame(buffer, wasResized)
+proc layoutAndRender(e: Editor, buffer: var Buffer) =
+  ## The state-advancement pass (advanceLayoutForFrame: fit to the screen,
+  ## viewport scroll, selection-cursor sync, screen cursor), then the read-only
+  ## paint of renderSplitView, as the real `render` does.
+  e.advanceLayoutForFrame(buffer)
   e.renderSplitView(buffer)
 
 suite "updateViewportSize - Basic behavior":
@@ -146,20 +146,6 @@ suite "updateViewportSize - Basic behavior":
     check e.screenSize.width == 80
     check e.screenSize.height == 24
 
-  test "Stores previous dimensions":
-    let e = createTestEditor()
-    var buffer = createTestBuffer()
-
-    e.screenSize.width = 80
-    e.screenSize.height = 24
-
-    buffer.area = Rect(x: 0, y: 0, width: 120, height: 40)
-
-    discard e.updateViewportSize(buffer)
-
-    check e.screenSize.prevWidth == 80
-    check e.screenSize.prevHeight == 24
-
   test "Does not modify active window viewport":
     ## Regression: updateViewportSize used to write to e.viewport which
     ## is a ref shared with the active window, corrupting its dimensions.
@@ -202,7 +188,7 @@ suite "renderSplitView - Basic behavior":
     e.viewport.height = 23
 
     # Should not crash with single window
-    e.renderSplitView(buffer, false)
+    e.layoutAndRender(buffer)
 
   test "Render single window with resize":
     let e = createTestEditor()
@@ -212,7 +198,7 @@ suite "renderSplitView - Basic behavior":
     e.viewport.height = 23
 
     # Test resize handling
-    e.renderSplitView(buffer, true)
+    e.layoutAndRender(buffer)
 
   test "Screen cursor is set after render":
     let e = createTestEditor()
@@ -221,21 +207,23 @@ suite "renderSplitView - Basic behavior":
     e.viewport.width = 80
     e.viewport.height = 23
 
-    e.renderSplitView(buffer, false)
+    e.layoutAndRender(buffer)
 
     # Screen cursor should be set
     check e.state.screenCursor.x >= 0
     check e.state.screenCursor.y >= 0
 
   test "Render with tab line enabled":
-    let e = createTestEditor()
+    let e = createTestEditor(tabLine = true)
     var buffer = createTestBuffer()
 
     e.viewport.width = 80
-    e.viewport.height = 23
-    e.state.showTabLine = true
+    e.viewport.height = 22
 
-    e.renderSplitView(buffer, false)
+    e.layoutAndRender(buffer)
+
+    # The only buffer, which the window shows.
+    check buffer[0, 0].style == getThemeStyle(EditorColorPairIndex.currentTab)
 
   test "Render with tab line disabled":
     let e = createTestEditor()
@@ -245,7 +233,7 @@ suite "renderSplitView - Basic behavior":
     e.viewport.height = 23
     e.state.showTabLine = false
 
-    e.renderSplitView(buffer, false)
+    e.layoutAndRender(buffer)
 
   test "Render with multi status line enabled":
     let e = createTestEditor()
@@ -255,7 +243,7 @@ suite "renderSplitView - Basic behavior":
     e.viewport.height = 23
     e.state.multiStatusLine = true
 
-    e.renderSplitView(buffer, false)
+    e.layoutAndRender(buffer)
 
   test "Render with line wrap enabled":
     let e = createTestEditor()
@@ -265,7 +253,7 @@ suite "renderSplitView - Basic behavior":
     e.viewport.height = 23
     e.state.lineWrap = true
 
-    e.renderSplitView(buffer, false)
+    e.layoutAndRender(buffer)
 
   test "Render with line wrap disabled":
     let e = createTestEditor()
@@ -275,7 +263,7 @@ suite "renderSplitView - Basic behavior":
     e.viewport.height = 23
     e.state.lineWrap = false
 
-    e.renderSplitView(buffer, false)
+    e.layoutAndRender(buffer)
 
   test "Window viewport syncs with editor viewport":
     let e = createTestEditor()
@@ -285,7 +273,7 @@ suite "renderSplitView - Basic behavior":
     e.viewport.height = 50
 
     # Single window should sync its viewport
-    e.renderSplitView(buffer, false)
+    e.layoutAndRender(buffer)
 
     check e.windowManager.windows.len == 1
     check e.windowManager.windows[0].viewport.width == 100
@@ -301,7 +289,7 @@ suite "renderBottomLines - Normal mode":
     e.state.mode = EditorMode.Normal
     e.state.statusMessage = "Test status message"
 
-    e.advanceLayoutForFrame(buffer, false)
+    e.advanceLayoutForFrame(buffer)
     e.renderBottomLines(buffer)
 
   test "Render empty status message":
@@ -313,7 +301,7 @@ suite "renderBottomLines - Normal mode":
     e.state.mode = EditorMode.Normal
     e.state.statusMessage = ""
 
-    e.advanceLayoutForFrame(buffer, false)
+    e.advanceLayoutForFrame(buffer)
     e.renderBottomLines(buffer)
 
   test "Render multi-line status message":
@@ -325,7 +313,7 @@ suite "renderBottomLines - Normal mode":
     e.state.mode = EditorMode.Normal
     e.state.statusMessage = "Line 1\nLine 2\nLine 3"
 
-    e.advanceLayoutForFrame(buffer, false)
+    e.advanceLayoutForFrame(buffer)
     e.renderBottomLines(buffer)
 
 suite "renderBottomLines - Command mode":
@@ -339,7 +327,7 @@ suite "renderBottomLines - Command mode":
     e.state.input.line.text = "write"
     e.state.input.line.cursor = 5 # 0-based after ":", max = runeLen - 1
 
-    e.advanceLayoutForFrame(buffer, false)
+    e.advanceLayoutForFrame(buffer)
     e.renderBottomLines(buffer)
 
     # Cursor should be positioned at end of command text
@@ -356,7 +344,7 @@ suite "renderBottomLines - Command mode":
     e.state.input.line.text = ""
     e.state.input.line.cursor = 0
 
-    e.advanceLayoutForFrame(buffer, false)
+    e.advanceLayoutForFrame(buffer)
     e.renderBottomLines(buffer)
 
     check e.state.screenCursor.x == 1 # After ":"
@@ -372,7 +360,7 @@ suite "renderBottomLines - Command mode":
     e.state.input.line.text = "set tabstop=4 shiftwidth=4 expandtab"
     e.state.input.line.cursor = 36 # 0-based after ":", max = runeLen - 1
 
-    e.advanceLayoutForFrame(buffer, false)
+    e.advanceLayoutForFrame(buffer)
     e.renderBottomLines(buffer)
 
     check e.state.screenCursor.x == 37
@@ -389,7 +377,7 @@ suite "renderBottomLines - Command mode":
     e.state.input.line.text = "あいう"
     e.state.input.line.cursor = 3 # After all 3 wide chars
 
-    e.advanceLayoutForFrame(buffer, false)
+    e.advanceLayoutForFrame(buffer)
     e.renderBottomLines(buffer)
 
     # ":" = 1 column, "あいう" = 6 columns, total = 7
@@ -407,7 +395,7 @@ suite "renderBottomLines - Command mode":
     e.state.input.line.text = "eあb"
     e.state.input.line.cursor = 2 # After "eあ"
 
-    e.advanceLayoutForFrame(buffer, false)
+    e.advanceLayoutForFrame(buffer)
     e.renderBottomLines(buffer)
 
     # ":" = 1 column, "eあ" = 3 columns, total = 4
@@ -425,7 +413,7 @@ suite "renderBottomLines - Search mode":
     e.state.input.line.text = "pattern"
     e.state.input.line.cursor = 7
 
-    e.advanceLayoutForFrame(buffer, false)
+    e.advanceLayoutForFrame(buffer)
     e.renderBottomLines(buffer)
 
     # Cursor at end of search prompt
@@ -442,7 +430,7 @@ suite "renderBottomLines - Search mode":
     e.state.input.line.text = "test"
     e.state.input.line.cursor = 4
 
-    e.advanceLayoutForFrame(buffer, false)
+    e.advanceLayoutForFrame(buffer)
     e.renderBottomLines(buffer)
 
     # Cursor at end of search prompt
@@ -458,7 +446,7 @@ suite "renderBottomLines - Search mode":
     e.state.enterSearchOverlay(Forward)
     e.state.input.line.text = ""
 
-    e.advanceLayoutForFrame(buffer, false)
+    e.advanceLayoutForFrame(buffer)
     e.renderBottomLines(buffer)
 
     check e.state.screenCursor.x == 1 # Just "/"
@@ -473,7 +461,7 @@ suite "renderBottomLines - Rename mode":
     e.viewport.height = 23
     e.state.enterRenameOverlay("newName", 0, 0)
 
-    e.advanceLayoutForFrame(buffer, false)
+    e.advanceLayoutForFrame(buffer)
     e.renderBottomLines(buffer)
 
     # Cursor at end of rename prompt
@@ -488,7 +476,7 @@ suite "renderBottomLines - Rename mode":
     e.viewport.height = 23
     e.state.enterRenameOverlay("", 0, 0)
 
-    e.advanceLayoutForFrame(buffer, false)
+    e.advanceLayoutForFrame(buffer)
     e.renderBottomLines(buffer)
 
     check e.state.screenCursor.x == 8 # "Rename: ".len
@@ -511,7 +499,7 @@ suite "renderBottomLines - Wrapped overlay input":
     e.state.input.line.text = "a".repeat(80)
     e.state.input.line.cursor = 80 # cursor at end
 
-    e.advanceLayoutForFrame(buffer, false)
+    e.advanceLayoutForFrame(buffer)
     e.renderBottomLines(buffer)
 
     # Rows 22-23 hold the wrapped input, status line is pushed up to row 21
@@ -531,7 +519,7 @@ suite "renderBottomLines - Wrapped overlay input":
     e.state.input.line.text = "w"
     e.state.ui.waitNotice = "running"
 
-    e.advanceLayoutForFrame(buffer, false)
+    e.advanceLayoutForFrame(buffer)
     e.renderBottomLines(buffer)
 
     check rowText(buffer, 23, 9) == "running  "
@@ -547,7 +535,7 @@ suite "renderBottomLines - Wrapped overlay input":
     e.state.input.line.text = "a".repeat(79)
     e.state.input.line.cursor = 79
 
-    e.advanceLayoutForFrame(buffer, false)
+    e.advanceLayoutForFrame(buffer)
     e.renderBottomLines(buffer)
 
     check rowText(buffer, 22, 80) == ":" & "a".repeat(79)
@@ -567,7 +555,7 @@ suite "renderBottomLines - Wrapped overlay input":
     e.state.input.line.text = "a".repeat(80 * 12)
     e.state.input.line.cursor = 80 * 12
 
-    e.advanceLayoutForFrame(buffer, false)
+    e.advanceLayoutForFrame(buffer)
     e.renderBottomLines(buffer)
 
     # Area occupies rows 14-23; the first 3 wrap rows are scrolled out
@@ -586,7 +574,7 @@ suite "renderBottomLines - Wrapped overlay input":
     e.state.input.line.text = "x".repeat(85)
     e.state.input.line.cursor = 85
 
-    e.advanceLayoutForFrame(buffer, false)
+    e.advanceLayoutForFrame(buffer)
     e.renderBottomLines(buffer)
 
     check rowText(buffer, 22, 80) == "/" & "x".repeat(79)
@@ -603,7 +591,7 @@ suite "renderBottomLines - Wrapped overlay input":
     e.state.mode = EditorMode.Normal
     e.state.statusMessage = "Line 1\nLine 2\nLine 3"
 
-    e.advanceLayoutForFrame(buffer, false)
+    e.advanceLayoutForFrame(buffer)
     e.renderBottomLines(buffer)
 
     check rowText(buffer, 21, 6) == "Line 1"
@@ -621,7 +609,7 @@ suite "renderBottomLines - Status line visibility":
 
     # Single window always renders status line
     check e.windowManager.windows.len == 1
-    e.advanceLayoutForFrame(buffer, false)
+    e.advanceLayoutForFrame(buffer)
     e.renderBottomLines(buffer)
 
   test "Render with multi status line disabled":
@@ -633,7 +621,7 @@ suite "renderBottomLines - Status line visibility":
     e.state.mode = EditorMode.Normal
     e.state.multiStatusLine = false
 
-    e.advanceLayoutForFrame(buffer, false)
+    e.advanceLayoutForFrame(buffer)
     e.renderBottomLines(buffer)
 
 suite "renderBottomLines - Recording label":
@@ -646,7 +634,7 @@ suite "renderBottomLines - Recording label":
     e.state.multiStatusLine = false
     e.state.pendingInput.macroState.startRecording('a')
 
-    e.advanceLayoutForFrame(buffer, false)
+    e.advanceLayoutForFrame(buffer)
     e.renderBottomLines(buffer)
 
     check rowText(buffer, 22, 80).count("recording @a") == 1
@@ -660,8 +648,8 @@ suite "renderBottomLines - Recording label":
     e.state.multiStatusLine = true
     e.state.pendingInput.macroState.startRecording('a')
 
-    e.renderSplitView(buffer, false)
-    e.advanceLayoutForFrame(buffer, false)
+    e.layoutAndRender(buffer)
+    e.advanceLayoutForFrame(buffer)
     e.renderBottomLines(buffer)
 
     check rowText(buffer, 22, 80).count("recording @a") == 1
@@ -676,7 +664,7 @@ suite "renderBottomLines - Recording label":
     e.state.showStatusLine = false
     e.state.pendingInput.macroState.startRecording('a')
 
-    e.advanceLayoutForFrame(buffer, false)
+    e.advanceLayoutForFrame(buffer)
     e.renderBottomLines(buffer)
 
     check rowText(buffer, 23, 13) == "recording @a "
@@ -692,7 +680,7 @@ suite "renderBottomLines - Recording label":
     e.state.showStatusLine = false
     e.state.pendingInput.macroState.startRecording('a')
 
-    e.advanceLayoutForFrame(buffer, false)
+    e.advanceLayoutForFrame(buffer)
     e.renderBottomLines(buffer)
 
     check rowText(buffer, 23, 10).strip() == ""
@@ -707,7 +695,7 @@ suite "renderBottomLines - Recording label":
     e.state.pendingInput.macroState.startRecording('a')
     e.state.statusMessage = "written"
 
-    e.advanceLayoutForFrame(buffer, false)
+    e.advanceLayoutForFrame(buffer)
     e.renderBottomLines(buffer)
 
     check rowText(buffer, 23, 7) == "written"
@@ -732,7 +720,7 @@ suite "renderBottomLines - Pending keys":
     e.viewport.width = width
     e.viewport.height = 23
     e.typeKeys(keys)
-    e.advanceLayoutForFrame(buffer, false)
+    e.advanceLayoutForFrame(buffer)
     e.renderBottomLines(buffer)
     rowText(buffer, 23, width)
 
@@ -786,7 +774,7 @@ suite "renderBottomLines - Pending keys":
     var buffer = createTestBuffer()
     discard e.handleKeyCombo(toKeyCombo('y'))
     e.state.statusMessage = "m".repeat(100)
-    e.advanceLayoutForFrame(buffer, false)
+    e.advanceLayoutForFrame(buffer)
     e.renderBottomLines(buffer)
     check rowText(buffer, 23, 80) == "m".repeat(68) & " " & alignLeft("y", 11)
 
@@ -795,7 +783,7 @@ suite "renderBottomLines - Pending keys":
     var buffer = createTestBuffer()
     discard e.handleKeyCombo(toKeyCombo('y'))
     e.state.statusMessage = "m".repeat(67) & "あ".repeat(10)
-    e.advanceLayoutForFrame(buffer, false)
+    e.advanceLayoutForFrame(buffer)
     e.renderBottomLines(buffer)
     check buffer[66, 23].symbol == "m"
     check buffer[67, 23].symbol == " "
@@ -806,7 +794,7 @@ suite "renderBottomLines - Pending keys":
     var buffer = createTestBuffer()
     e.typeKeys("y")
     e.state.statusMessage = "one\ntwo"
-    e.advanceLayoutForFrame(buffer, false)
+    e.advanceLayoutForFrame(buffer)
     e.renderBottomLines(buffer)
     check rowText(buffer, 22, 80) == alignLeft("one", 80)
     check rowText(buffer, 23, 80) == alignLeft("two", 69) & alignLeft("y", 11)
@@ -819,7 +807,7 @@ suite "renderBottomLines - Pending keys":
     )
     for key in ["あ", "い", "う", "え", "お", "か"]:
       discard e.handleKeyCombo(KeyCombo(isSpecial: false, char: key))
-    e.advanceLayoutForFrame(buffer, false)
+    e.advanceLayoutForFrame(buffer)
     e.renderBottomLines(buffer)
     for i, key in ["い", "う", "え", "お", "か"]:
       check buffer[69 + i * 2, 23].symbol == key
@@ -829,7 +817,7 @@ suite "renderBottomLines - Pending keys":
     let e = createTestEditor()
     var buffer = createTestBuffer()
     e.state.statusMessage = "👨‍👩‍👧‍👦" & "m".repeat(78)
-    e.advanceLayoutForFrame(buffer, false)
+    e.advanceLayoutForFrame(buffer)
     e.renderBottomLines(buffer)
     check buffer[79, 23].symbol == "m"
 
@@ -868,7 +856,7 @@ suite "renderBottomLines - Pending keys":
     e.state.showStatusLine = false
     e.state.pendingInput.macroState.startRecording('a')
     e.typeKeys("d")
-    e.advanceLayoutForFrame(buffer, false)
+    e.advanceLayoutForFrame(buffer)
     e.renderBottomLines(buffer)
     check rowText(buffer, 23, 20) == "recordin " & alignLeft("d", 11)
 
@@ -912,7 +900,7 @@ suite "renderTempMessages - Basic behavior":
     e.state.ui.tempMessages = @[]
 
     # Should return early without crashing
-    e.advanceLayoutForFrame(buffer, false)
+    e.advanceLayoutForFrame(buffer)
     e.renderTempMessages(buffer)
 
   test "Render single temp message":
@@ -923,7 +911,7 @@ suite "renderTempMessages - Basic behavior":
     e.viewport.height = 23
     e.state.ui.tempMessages = @["Jump list entry 1"]
 
-    e.advanceLayoutForFrame(buffer, false)
+    e.advanceLayoutForFrame(buffer)
     e.renderTempMessages(buffer)
 
     # After the prompt, as Vim places it.
@@ -941,7 +929,7 @@ suite "renderTempMessages - Basic behavior":
       "   2    20   10 /path/to/file2.nim", "   3    30   15 /path/to/file3.nim",
     ]
 
-    e.advanceLayoutForFrame(buffer, false)
+    e.advanceLayoutForFrame(buffer)
     e.renderTempMessages(buffer)
 
     check e.state.screenCursor.x == "Press ENTER or type command to continue".len
@@ -960,7 +948,7 @@ suite "renderTempMessages - Basic behavior":
       messages.add("Message " & $i)
     e.state.ui.tempMessages = messages
 
-    e.advanceLayoutForFrame(buffer, false)
+    e.advanceLayoutForFrame(buffer)
     e.renderTempMessages(buffer)
 
     check e.state.screenCursor.y == buffer.area.height - 1
@@ -975,7 +963,7 @@ suite "renderTempMessages - Basic behavior":
       e.state.ui.tempMessages.add("Message " & $i)
     e.state.ui.tempMessagesTop = 5
 
-    e.advanceLayoutForFrame(buffer, false)
+    e.advanceLayoutForFrame(buffer)
     e.renderTempMessages(buffer)
 
     # The border takes row 0 and the prompt the last row.
@@ -994,7 +982,7 @@ suite "renderTempMessages - Basic behavior":
       e.state.ui.tempMessages.add("Message " & $i)
     e.state.ui.tempMessagesTop = 100
 
-    e.advanceLayoutForFrame(buffer, false)
+    e.advanceLayoutForFrame(buffer)
     e.renderTempMessages(buffer)
 
     check buffer.rowText(22, 10) == "Message 30"
@@ -1009,7 +997,7 @@ suite "renderTempMessages - Basic behavior":
     e.state.ui.tempMessages =
       @["File: /home/user/file.nim", "Unicode: こんにちは", "Symbols: <>&\"'"]
 
-    e.advanceLayoutForFrame(buffer, false)
+    e.advanceLayoutForFrame(buffer)
     e.renderTempMessages(buffer)
 
 suite "renderSplitView - Viewport adjustment":
@@ -1027,7 +1015,7 @@ suite "renderSplitView - Viewport adjustment":
     e.viewport.topLine = 20
     e.viewport.detachedFromCursor = true
 
-    e.renderSplitView(buffer, false)
+    e.layoutAndRender(buffer)
 
     check e.viewport.topLine == 20
     check e.cursor == BufferPosition(line: 2, column: 0)
@@ -1048,12 +1036,12 @@ suite "renderSplitView - Viewport adjustment":
     e.viewport.detachedFromCursor = true
 
     # Normal shows the cursor on the tab's last cell, Insert on its first.
-    e.renderSplitView(buffer, false)
+    e.layoutAndRender(buffer)
     check e.viewport.leftCell == 0
     check not e.state.cursorVisible
 
     e.activeWindow.mode = EditorMode.Insert
-    e.renderSplitView(buffer, false)
+    e.layoutAndRender(buffer)
     check e.state.cursorVisible
 
   test "Detached viewport draws a cursor past a wrapped row it fills":
@@ -1070,7 +1058,7 @@ suite "renderSplitView - Viewport adjustment":
     e.cursor = BufferPosition(line: 0, column: textWidth)
     e.viewport.detachedFromCursor = true
 
-    e.renderSplitView(buffer, false)
+    e.layoutAndRender(buffer)
 
     check e.state.cursorVisible
 
@@ -1107,7 +1095,7 @@ suite "renderSplitView - Viewport adjustment":
       ) - 1
     check lastWrapOffset > 0
 
-    e.advanceLayoutForFrame(buffer, false)
+    e.advanceLayoutForFrame(buffer)
 
     check backgroundWindow.viewport.detachedFromCursor
     check backgroundWindow.viewport.topLine == 5
@@ -1129,7 +1117,7 @@ suite "renderSplitView - Viewport adjustment":
     # Move cursor far down (use e.cursor to sync with EditorWindow)
     e.cursor = BufferPosition(line: 50, column: 0)
 
-    e.renderSplitView(buffer, false)
+    e.layoutAndRender(buffer)
 
     # Viewport should have scrolled to show cursor
     let window = e.windowManager.windows[0]
@@ -1150,7 +1138,7 @@ suite "renderSplitView - Viewport adjustment":
     # Move cursor far right (use e.cursor to sync with EditorWindow)
     e.cursor = BufferPosition(line: 0, column: 150)
 
-    e.renderSplitView(buffer, false)
+    e.layoutAndRender(buffer)
 
     # Viewport should have scrolled horizontally
     let window2 = e.windowManager.windows[0]
@@ -1170,7 +1158,7 @@ suite "renderSplitView - Viewport adjustment":
 
     # Put the cursor on the bottom visible line and settle the viewport
     e.cursor = BufferPosition(line: 50, column: 0)
-    e.renderSplitView(buffer, false)
+    e.layoutAndRender(buffer)
     let settledTopLine = e.windowManager.windows[0].viewport.topLine
 
     # A command input long enough to wrap to multiple rows grows the
@@ -1178,12 +1166,12 @@ suite "renderSplitView - Viewport adjustment":
     e.state.enterCommandOverlay()
     e.state.input.line.text = "a".repeat(200)
     e.state.input.line.cursor = 200
-    e.renderSplitView(buffer, false)
+    e.layoutAndRender(buffer)
     check e.windowManager.windows[0].viewport.topLine == settledTopLine
 
     # And the viewport is unchanged after the overlay closes
     e.state.exitOverlay(okCommand)
-    e.renderSplitView(buffer, false)
+    e.layoutAndRender(buffer)
     check e.windowManager.windows[0].viewport.topLine == settledTopLine
 
   test "Multi-line status message does not scroll the viewport":
@@ -1199,11 +1187,11 @@ suite "renderSplitView - Viewport adjustment":
       )
 
     e.cursor = BufferPosition(line: 50, column: 0)
-    e.renderSplitView(buffer, false)
+    e.layoutAndRender(buffer)
     let settledTopLine = e.windowManager.windows[0].viewport.topLine
 
     e.state.setStatusQuiet("error line 1\nerror line 2\nerror line 3")
-    e.renderSplitView(buffer, false)
+    e.layoutAndRender(buffer)
     check e.windowManager.windows[0].viewport.topLine == settledTopLine
 
   test "Multi-line status message does not fling the screen cursor to (0, 0)":
@@ -1223,13 +1211,13 @@ suite "renderSplitView - Viewport adjustment":
 
     # Cursor on the bottom visible row, then settle the viewport.
     e.cursor = BufferPosition(line: 50, column: 0)
-    e.renderSplitView(buffer, false)
+    e.layoutAndRender(buffer)
     let settledCursor = e.state.screenCursor
     check settledCursor != CursorPosition(x: 0, y: 0)
 
     # A three-line message grows the bottom area but must not move the cursor.
     e.state.setStatusQuiet("error line 1\nerror line 2\nerror line 3")
-    e.renderSplitView(buffer, false)
+    e.layoutAndRender(buffer)
     check e.state.screenCursor == settledCursor
 
   test "Viewport does not scroll horizontally when line wrap enabled":
@@ -1247,7 +1235,7 @@ suite "renderSplitView - Viewport adjustment":
     # Move cursor far right (use e.cursor to sync with EditorWindow)
     e.cursor = BufferPosition(line: 0, column: 150)
 
-    e.renderSplitView(buffer, false)
+    e.layoutAndRender(buffer)
 
     # With line wrap, leftCell should stay at 0
     let window = e.windowManager.windows[0]
@@ -1262,7 +1250,7 @@ suite "renderSplitView - Display options":
     e.viewport.height = 23
     e.state.showLineNumbers = true
 
-    e.renderSplitView(buffer, false)
+    e.layoutAndRender(buffer)
 
   test "Render with line numbers disabled":
     let e = createTestEditor()
@@ -1272,7 +1260,7 @@ suite "renderSplitView - Display options":
     e.viewport.height = 23
     e.state.showLineNumbers = false
 
-    e.renderSplitView(buffer, false)
+    e.layoutAndRender(buffer)
 
   test "Render with status line visible":
     let e = createTestEditor()
@@ -1282,7 +1270,7 @@ suite "renderSplitView - Display options":
     e.viewport.height = 23
     e.state.showStatusLine = true
 
-    e.renderSplitView(buffer, false)
+    e.layoutAndRender(buffer)
 
   test "Render with status line hidden":
     let e = createTestEditor()
@@ -1292,7 +1280,7 @@ suite "renderSplitView - Display options":
     e.viewport.height = 23
     e.state.showStatusLine = false
 
-    e.renderSplitView(buffer, false)
+    e.layoutAndRender(buffer)
 
 suite "renderBottomLines - Edge cases":
   test "Very long status message":
@@ -1304,7 +1292,7 @@ suite "renderBottomLines - Edge cases":
     e.state.mode = EditorMode.Normal
     e.state.statusMessage = "x".repeat(200)
 
-    e.advanceLayoutForFrame(buffer, false)
+    e.advanceLayoutForFrame(buffer)
     e.renderBottomLines(buffer)
 
   test "Status message exceeds max lines":
@@ -1320,7 +1308,7 @@ suite "renderBottomLines - Edge cases":
       lines.add("Line " & $i)
     e.state.statusMessage = lines.join("\n")
 
-    e.advanceLayoutForFrame(buffer, false)
+    e.advanceLayoutForFrame(buffer)
     e.renderBottomLines(buffer)
 
   test "Small buffer height":
@@ -1333,7 +1321,7 @@ suite "renderBottomLines - Edge cases":
     e.state.mode = EditorMode.Normal
     e.state.statusMessage = "Status"
 
-    e.advanceLayoutForFrame(buffer, false)
+    e.advanceLayoutForFrame(buffer)
     e.renderBottomLines(buffer)
 
   test "Minimum buffer height":
@@ -1345,7 +1333,7 @@ suite "renderBottomLines - Edge cases":
     e.viewport.height = 3
     e.state.mode = EditorMode.Normal
 
-    e.advanceLayoutForFrame(buffer, false)
+    e.advanceLayoutForFrame(buffer)
     e.renderBottomLines(buffer)
 
 suite "Integration - Full render cycle":
@@ -1363,8 +1351,8 @@ suite "Integration - Full render cycle":
 
     # Full render cycle
     discard e.updateViewportSize(buffer)
-    e.renderSplitView(buffer, false)
-    e.advanceLayoutForFrame(buffer, false)
+    e.layoutAndRender(buffer)
+    e.advanceLayoutForFrame(buffer)
     e.renderBottomLines(buffer)
 
   test "Render cycle with mode change":
@@ -1376,15 +1364,15 @@ suite "Integration - Full render cycle":
 
     # Normal mode
     e.state.mode = EditorMode.Normal
-    e.renderSplitView(buffer, false)
-    e.advanceLayoutForFrame(buffer, false)
+    e.layoutAndRender(buffer)
+    e.advanceLayoutForFrame(buffer)
     e.renderBottomLines(buffer)
 
     # Switch to command mode
     e.state.enterCommandOverlay()
     e.state.input.line.text = "quit"
     e.state.input.line.cursor = 5
-    e.advanceLayoutForFrame(buffer, false)
+    e.advanceLayoutForFrame(buffer)
     e.renderBottomLines(buffer)
 
     check e.state.screenCursor.y == buffer.area.height - 1
@@ -1399,10 +1387,10 @@ suite "Integration - Full render cycle":
     e.state.ui.tempMessages = @["Message 1", "Message 2"]
 
     discard e.updateViewportSize(buffer)
-    e.renderSplitView(buffer, false)
-    e.advanceLayoutForFrame(buffer, false)
+    e.layoutAndRender(buffer)
+    e.advanceLayoutForFrame(buffer)
     e.renderBottomLines(buffer)
-    e.advanceLayoutForFrame(buffer, false)
+    e.advanceLayoutForFrame(buffer)
     e.renderTempMessages(buffer)
 
     check e.state.screenCursor.y == buffer.area.height - 1
@@ -1437,8 +1425,8 @@ suite "renderSplitView - Close window cleans up status line":
 
     # Render with 2 windows (draws separator between them)
     clearBuffer(buffer)
-    e.renderSplitView(buffer, false)
-    e.advanceLayoutForFrame(buffer, false)
+    e.layoutAndRender(buffer)
+    e.advanceLayoutForFrame(buffer)
     e.renderBottomLines(buffer)
 
     # Record the separator Y position (between windows)
@@ -1455,8 +1443,8 @@ suite "renderSplitView - Close window cleans up status line":
 
     # Render after close
     clearBuffer(buffer)
-    e.renderSplitView(buffer, false)
-    e.advanceLayoutForFrame(buffer, false)
+    e.layoutAndRender(buffer)
+    e.advanceLayoutForFrame(buffer)
     e.renderBottomLines(buffer)
 
     # The old separator Y should now be normal content, not a separator
@@ -1478,8 +1466,8 @@ suite "renderSplitView - Close window cleans up status line":
 
     # Render with 2 windows
     clearBuffer(buffer)
-    e.renderSplitView(buffer, false)
-    e.advanceLayoutForFrame(buffer, false)
+    e.layoutAndRender(buffer)
+    e.advanceLayoutForFrame(buffer)
     e.renderBottomLines(buffer)
 
     # The top window has a per-window status line at its bottom edge
@@ -1495,8 +1483,8 @@ suite "renderSplitView - Close window cleans up status line":
 
     # Render after close
     clearBuffer(buffer)
-    e.renderSplitView(buffer, false)
-    e.advanceLayoutForFrame(buffer, false)
+    e.layoutAndRender(buffer)
+    e.advanceLayoutForFrame(buffer)
     e.renderBottomLines(buffer)
 
     # The old top-window status line Y should now be normal content
@@ -1555,8 +1543,8 @@ suite "renderSplitView - Close window cleans up status line":
 
     # Render with 2 windows (draws vertical separator)
     clearBuffer(buffer)
-    e.renderSplitView(buffer, false)
-    e.advanceLayoutForFrame(buffer, false)
+    e.layoutAndRender(buffer)
+    e.advanceLayoutForFrame(buffer)
     e.renderBottomLines(buffer)
 
     # Record the separator X position
@@ -1572,8 +1560,8 @@ suite "renderSplitView - Close window cleans up status line":
 
     # Render after close
     clearBuffer(buffer)
-    e.renderSplitView(buffer, false)
-    e.advanceLayoutForFrame(buffer, false)
+    e.layoutAndRender(buffer)
+    e.advanceLayoutForFrame(buffer)
     e.renderBottomLines(buffer)
 
     # The old separator X should now be normal content
@@ -1626,8 +1614,8 @@ suite "Status line count - no duplicate status lines":
     e.state.multiStatusLine = false
 
     clearBuffer(buffer)
-    e.renderSplitView(buffer, false)
-    e.advanceLayoutForFrame(buffer, false)
+    e.layoutAndRender(buffer)
+    e.advanceLayoutForFrame(buffer)
     e.renderBottomLines(buffer)
 
     let positions = statusLineYPositions(buffer)
@@ -1645,8 +1633,8 @@ suite "Status line count - no duplicate status lines":
     e.state.multiStatusLine = true
 
     clearBuffer(buffer)
-    e.renderSplitView(buffer, false)
-    e.advanceLayoutForFrame(buffer, false)
+    e.layoutAndRender(buffer)
+    e.advanceLayoutForFrame(buffer)
     e.renderBottomLines(buffer)
 
     let positions = statusLineYPositions(buffer)
@@ -1667,8 +1655,8 @@ suite "Status line count - no duplicate status lines":
     check e.windowManager.windows.len == 2
 
     clearBuffer(buffer)
-    e.renderSplitView(buffer, false)
-    e.advanceLayoutForFrame(buffer, false)
+    e.layoutAndRender(buffer)
+    e.advanceLayoutForFrame(buffer)
     e.renderBottomLines(buffer)
 
     let positions = statusLineYPositions(buffer)
@@ -1688,8 +1676,8 @@ suite "Status line count - no duplicate status lines":
     check e.windowManager.windows.len == 2
 
     clearBuffer(buffer)
-    e.renderSplitView(buffer, false)
-    e.advanceLayoutForFrame(buffer, false)
+    e.layoutAndRender(buffer)
+    e.advanceLayoutForFrame(buffer)
     e.renderBottomLines(buffer)
 
     let positions = statusLineYPositions(buffer)
@@ -1713,7 +1701,7 @@ suite "Status line count - no duplicate status lines":
   proc renderedSplits(e: Editor): Buffer =
     result = createTestBuffer()
     clearBuffer(result)
-    e.renderSplitView(result, false)
+    e.layoutAndRender(result)
 
   proc splitEditor(): Editor =
     result = createTestEditor()
@@ -1786,7 +1774,7 @@ suite "Status line count - no duplicate status lines":
     e.state.showStatusLine = false
 
     clearBuffer(buffer)
-    e.renderSplitView(buffer, false)
+    e.layoutAndRender(buffer)
 
     let top = e.windowManager.windows[0].viewport
     check e.windowManager.windows[1].viewport.y == top.y + top.height
@@ -1805,8 +1793,8 @@ suite "Status line count - no duplicate status lines":
     check e.windowManager.windows.len == 2
 
     clearBuffer(buffer)
-    e.renderSplitView(buffer, false)
-    e.advanceLayoutForFrame(buffer, false)
+    e.layoutAndRender(buffer)
+    e.advanceLayoutForFrame(buffer)
     e.renderBottomLines(buffer)
 
     let positions = statusLineYPositions(buffer)
@@ -1825,8 +1813,8 @@ suite "Bottom area - status line above the command row":
     e.state.multiStatusLine = true
 
     clearBuffer(buffer)
-    e.renderSplitView(buffer, false)
-    e.advanceLayoutForFrame(buffer, false)
+    e.layoutAndRender(buffer)
+    e.advanceLayoutForFrame(buffer)
     e.renderBottomLines(buffer)
 
     let positions = statusLineYPositions(buffer)
@@ -1844,8 +1832,8 @@ suite "Bottom area - status line above the command row":
     e.state.multiStatusLine = true
 
     clearBuffer(buffer)
-    e.renderSplitView(buffer, false)
-    e.advanceLayoutForFrame(buffer, false)
+    e.layoutAndRender(buffer)
+    e.advanceLayoutForFrame(buffer)
     e.renderBottomLines(buffer)
 
     check buffer.isStatusLineRow(22)
@@ -1853,18 +1841,17 @@ suite "Bottom area - status line above the command row":
     check not buffer.isStatusLineRow(21)
 
   test "Single window: content area is height - 2 (tab + status)":
-    let e = createTestEditor()
+    let e = createTestEditor(tabLine = true)
     var buffer = createTestBuffer()
 
     e.viewport.width = 80
-    e.viewport.height = 23
+    e.viewport.height = 22
     e.state.showStatusLine = true
     e.state.multiStatusLine = true
-    e.state.showTabLine = true
 
     clearBuffer(buffer)
-    e.renderSplitView(buffer, false)
-    e.advanceLayoutForFrame(buffer, false)
+    e.layoutAndRender(buffer)
+    e.advanceLayoutForFrame(buffer)
     e.renderBottomLines(buffer)
 
     # Content area: y=1 (after tab) to y=21 (before status line) = 21 rows
@@ -1890,8 +1877,8 @@ suite "Bottom area - status line above the command row":
     e.state.input.line.text = "write"
 
     clearBuffer(buffer)
-    e.renderSplitView(buffer, false)
-    e.advanceLayoutForFrame(buffer, false)
+    e.layoutAndRender(buffer)
+    e.advanceLayoutForFrame(buffer)
     e.renderBottomLines(buffer)
 
     # Command text should be at last row (y=23)
@@ -1912,8 +1899,8 @@ suite "Bottom area - status line above the command row":
     check e.windowManager.windows.len == 2
 
     clearBuffer(buffer)
-    e.renderSplitView(buffer, false)
-    e.advanceLayoutForFrame(buffer, false)
+    e.layoutAndRender(buffer)
+    e.advanceLayoutForFrame(buffer)
     e.renderBottomLines(buffer)
 
     let positions = statusLineYPositions(buffer)
@@ -1932,8 +1919,8 @@ suite "Global status line - row follows the windows":
     e.state.multiStatusLine = false
     e.state.statusMessage = message
     clearBuffer(result)
-    e.renderSplitView(result, false)
-    e.advanceLayoutForFrame(result, false)
+    e.layoutAndRender(result)
+    e.advanceLayoutForFrame(result)
     e.renderBottomLines(result)
 
   test "Window above the last row: status line on its bottom row":
@@ -1954,7 +1941,7 @@ suite "Global status line - row follows the windows":
 
   test "The first window leaves the command row free":
     let e = createTestEditor()
-    check e.viewport.height == windowAreaHeight(e.screenSize.height)
+    check e.viewport.y + e.viewport.height == e.screenSize.height - CommandRowHeight
 
   test "Grown area: a window's own status line takes the same row":
     let e = createTestEditor()
@@ -1965,8 +1952,8 @@ suite "Global status line - row follows the windows":
     e.state.multiStatusLine = true
     e.state.statusMessage = "one\ntwo"
     clearBuffer(buffer)
-    e.renderSplitView(buffer, false)
-    e.advanceLayoutForFrame(buffer, false)
+    e.layoutAndRender(buffer)
+    e.advanceLayoutForFrame(buffer)
     e.renderBottomLines(buffer)
     check statusLineYPositions(buffer) == @[21]
 
@@ -2018,8 +2005,8 @@ suite "Status line - grown area in multiStatusLine mode":
     e.state.input.line.cursor = 100
 
     clearBuffer(buffer)
-    e.renderSplitView(buffer, false)
-    e.advanceLayoutForFrame(buffer, false)
+    e.layoutAndRender(buffer)
+    e.advanceLayoutForFrame(buffer)
     e.renderBottomLines(buffer)
 
     # Both per-window status lines sit on the pushed-up row 21
@@ -2047,8 +2034,8 @@ suite "Status line - grown area in multiStatusLine mode":
     e.state.input.line.cursor = 100
 
     clearBuffer(buffer)
-    e.renderSplitView(buffer, false)
-    e.advanceLayoutForFrame(buffer, false)
+    e.layoutAndRender(buffer)
+    e.advanceLayoutForFrame(buffer)
     e.renderBottomLines(buffer)
 
     let positions = statusLineYPositions(buffer)
@@ -2147,9 +2134,9 @@ suite "updateViewportSize - split mode regression":
 
     # Simulate 3 render frames
     for _ in 0 ..< 3:
-      let wasResized = e.updateViewportSize(buffer)
+      discard e.updateViewportSize(buffer)
       clearBuffer(buffer)
-      e.renderSplitView(buffer, wasResized)
+      e.layoutAndRender(buffer)
       e.renderBottomLines(buffer)
 
     check leftWin.viewport.width == leftWidth
@@ -2168,8 +2155,6 @@ suite "updateViewportSize - split mode regression":
     # screenSize should reflect the full screen
     check e.screenSize.width == 200
     check e.screenSize.height == 50
-    check e.screenSize.prevWidth == 100
-    check e.screenSize.prevHeight == 30
 
 suite "adjustViewportForCursor - line wrap vertical scroll":
   # These exercise the private wrap-mode branch directly so we can assert the
@@ -2526,7 +2511,7 @@ suite "advanceLayoutForFrame - viewer selection drives the window viewport":
     filerState.selectedIndex = 35
     e.windowManager.windows[0].modeState = ModeState(kind: mskFiler, filer: filerState)
 
-    e.advanceLayoutForFrame(buffer, false)
+    e.advanceLayoutForFrame(buffer)
 
     check e.windowManager.windows[0].viewport.topLine > 0
     check e.windowManager.windows[0].cursor.line == 35
@@ -2542,7 +2527,7 @@ suite "advanceLayoutForFrame - viewer selection drives the window viewport":
     e.windowManager.windows[0].modeState =
       ModeState(kind: mskFileTree, fileTree: treeState)
 
-    e.advanceLayoutForFrame(buffer, false)
+    e.advanceLayoutForFrame(buffer)
 
     check e.windowManager.windows[0].viewport.topLine > 0
     check e.windowManager.windows[0].cursor.line == 35
@@ -2557,7 +2542,7 @@ suite "advanceLayoutForFrame - viewer selection drives the window viewport":
       helpState.items.add(textLine("help" & $i))
     e.windowManager.windows[0].modeState = ModeState(kind: mskHelp, help: helpState)
 
-    e.advanceLayoutForFrame(buffer, false)
+    e.advanceLayoutForFrame(buffer)
 
     check e.windowManager.windows[0].viewport.topLine > 0
     check e.windowManager.windows[0].cursor.line == 35
@@ -2572,7 +2557,7 @@ suite "advanceLayoutForFrame - viewer selection drives the window viewport":
       debugState.items.add("debug" & $i)
     e.windowManager.windows[0].modeState = ModeState(kind: mskDebug, debug: debugState)
 
-    e.advanceLayoutForFrame(buffer, false)
+    e.advanceLayoutForFrame(buffer)
 
     check e.windowManager.windows[0].viewport.topLine > 0
     check e.windowManager.windows[0].cursor.line == 35
@@ -2587,11 +2572,11 @@ suite "advanceLayoutForFrame - viewer selection drives the window viewport":
       filerState.entries.add(FileEntry(name: "file" & $i, kind: fekFile))
     filerState.selectedIndex = 35
     e.windowManager.windows[0].modeState = ModeState(kind: mskFiler, filer: filerState)
-    e.advanceLayoutForFrame(buffer, false)
+    e.advanceLayoutForFrame(buffer)
     check e.windowManager.windows[0].viewport.topLine > 0
 
     filerState.selectedIndex = 0
-    e.advanceLayoutForFrame(buffer, false)
+    e.advanceLayoutForFrame(buffer)
 
     check e.windowManager.windows[0].viewport.topLine == 0
 
@@ -2619,7 +2604,7 @@ suite "renderSplitView - Buffer manager colors":
       vpInPlace,
     ).isOk
 
-    e.renderSplitView(buffer, false)
+    e.layoutAndRender(buffer)
 
     proc fgOf(name: string): Option[ColorValue] =
       for y in 0 ..< buffer.area.height:
@@ -2653,7 +2638,7 @@ suite "renderSplitView - Buffer manager colors":
       vpInPlace,
     ).isOk
 
-    e.renderSplitView(buffer, false)
+    e.layoutAndRender(buffer)
 
     let want = "  " & $modified.id.int & ": [+] /modified.nim"
     var row = -1
@@ -2684,7 +2669,7 @@ suite "renderSplitView - Buffer manager colors":
     e.state.input.search.hlsearch = true
     e.state.input.search.last = SearchSpec(pattern: "/")
 
-    e.renderSplitView(buffer, false)
+    e.layoutAndRender(buffer)
 
     var row = -1
     for y in 0 ..< buffer.area.height:
@@ -2708,8 +2693,8 @@ suite "renderSplitView - Buffer manager colors":
     e.tabBuffer(e.activeWindow).takeName("/a.nim")
     e.openBufferManager()
 
-    e.advanceLayoutForFrame(buffer, false)
-    e.renderSplitView(buffer, false)
+    e.advanceLayoutForFrame(buffer)
+    e.layoutAndRender(buffer)
 
     check e.activeWindow.rowMarkWidth == 0
     var found = false
@@ -2747,7 +2732,7 @@ suite "renderSplitView - Filer marks":
       ]
     )
 
-    e.renderSplitView(buffer, false)
+    e.layoutAndRender(buffer)
 
     let
       dirRow = buffer.rowOf(" ▸ src/")
@@ -2764,7 +2749,7 @@ suite "renderSplitView - Filer marks":
     e.config.highlight.gitConflict = true
     e.openFiler(@[file("a.nim"), file("======="), file("b.nim")])
 
-    e.renderSplitView(buffer, false)
+    e.layoutAndRender(buffer)
 
     let
       markerRow = buffer.rowOf("   =======")
@@ -2778,13 +2763,13 @@ suite "renderSplitView - Filer marks":
     e.openFiler(@[file("a.nim"), file("b.nim")])
 
     e.showCursorColumn = false
-    e.renderSplitView(buffer, false)
+    e.layoutAndRender(buffer)
     let
       y = buffer.rowOf("   b.nim")
       plain = buffer[3, y].style
     check y >= 0
     e.showCursorColumn = true
-    e.renderSplitView(buffer, false)
+    e.layoutAndRender(buffer)
 
     check buffer[3, y].style == plain
 
@@ -2809,7 +2794,7 @@ suite "advanceLayoutForFrame - Config view follows the config":
     let state = e.setupConfig("Theme", "kind")
 
     e.config.theme.kind = tkConfig
-    e.advanceLayoutForFrame(buffer, false)
+    e.advanceLayoutForFrame(buffer)
 
     var hasPath = false
     for item in state.items:
@@ -2827,7 +2812,7 @@ suite "advanceLayoutForFrame - Config view follows the config":
     require state.isEditing
 
     e.config.theme.kind = tkDefault
-    e.advanceLayoutForFrame(buffer, false)
+    e.advanceLayoutForFrame(buffer)
 
     check not state.isEditing
     check state.editBuffer == ""
@@ -2840,7 +2825,7 @@ suite "editor_render_views - sanitize control characters":
     e.viewport.width = 80
     e.viewport.height = 23
     e.state.statusMessage = "Opened: /tmp/a\x1B[2J/b\x00c\x7F.nim"
-    e.advanceLayoutForFrame(buffer, false)
+    e.advanceLayoutForFrame(buffer)
     e.renderBottomLines(buffer)
     var hasCtrl = false
     for y in 0 ..< buffer.area.height:
@@ -2862,7 +2847,7 @@ suite "editor_render_views - sanitize control characters":
     e.viewport.width = 80
     e.viewport.height = 23
     e.state.statusMessage = "line1\x1B[2J\nline2\x00bad\nline3\x7Fend"
-    e.advanceLayoutForFrame(buffer, false)
+    e.advanceLayoutForFrame(buffer)
     e.renderBottomLines(buffer)
     var hasCtrl = false
     for y in 0 ..< buffer.area.height:
@@ -2881,7 +2866,7 @@ suite "editor_render_views - sanitize control characters":
       " jump line col file", "   1   10  5 /tmp/a\x1Bfile\x00.nim",
       "   2   20 10 /tmp/b\x7Fname.nim",
     ]
-    e.advanceLayoutForFrame(buffer, false)
+    e.advanceLayoutForFrame(buffer)
     e.renderTempMessages(buffer)
     var hasCtrl = false
     for y in 0 ..< buffer.area.height:
@@ -2902,7 +2887,7 @@ suite "editor_render_views - sanitize control characters":
     e.viewport.width = 80
     e.viewport.height = 23
     e.state.statusMessage = "漢\x00字🎉\x1B test"
-    e.advanceLayoutForFrame(buffer, false)
+    e.advanceLayoutForFrame(buffer)
     e.renderBottomLines(buffer)
     var hasCtrl = false
     for y in 0 ..< buffer.area.height:
@@ -2941,7 +2926,7 @@ suite "renderSplitView - an inactive Config window leaves the cursor alone":
     discard e.openConfigBeside()
 
     var buffer = createTestBuffer()
-    e.renderSplitView(buffer, false)
+    e.layoutAndRender(buffer)
 
     check e.state.cursorVisible
 
@@ -2952,7 +2937,7 @@ suite "renderSplitView - an inactive Config window leaves the cursor alone":
     require configWin.viewport.x != activeWin.viewport.x
 
     var buffer = createTestBuffer()
-    e.advanceLayoutForFrame(buffer, false)
+    e.advanceLayoutForFrame(buffer)
     let placed = e.state.screenCursor
     e.renderSplitView(buffer)
 
@@ -2969,7 +2954,7 @@ suite "renderSplitView - an inactive Config window leaves the cursor alone":
     )
 
     var buffer = createTestBuffer()
-    e.renderSplitView(buffer, false)
+    e.layoutAndRender(buffer)
 
     check not e.state.cursorVisible
 
@@ -2982,7 +2967,7 @@ suite "renderSplitView - an inactive Config window leaves the cursor alone":
     e.state.cursorVisible = false
 
     var buffer = createTestBuffer()
-    e.renderSplitView(buffer, false)
+    e.layoutAndRender(buffer)
 
     let
       configState = configWin.modeState.config
@@ -3052,7 +3037,7 @@ suite "renderSplitView - an inactive Config window leaves the cursor alone":
     e.state.input.line.text = "no such setting"
 
     var buffer = createTestBuffer()
-    e.renderSplitView(buffer, false)
+    e.layoutAndRender(buffer)
 
     let hlBg = searchHighlightStyle().bg
     var highlighted = 0
@@ -3061,3 +3046,149 @@ suite "renderSplitView - an inactive Config window leaves the cursor alone":
         if buffer[x, y].style.bg == hlBg:
           inc highlighted
     check highlighted > 0
+
+suite "renderSplitView - Global tab line":
+  proc frame(e: Editor): Buffer =
+    ## Draw a whole frame on an 80x24 screen, as the main loop does.
+    result = createTestBuffer()
+    clearBuffer(result)
+    discard e.updateViewportSize(result)
+    e.advanceLayoutForFrame(result)
+    e.renderSplitView(result)
+
+  proc twoBuffers(): Editor =
+    ## "/a.nim" (number 1) in the window, and "/b.nim" (number 2).
+    result = createTestEditor(tabLine = true)
+    result.tabBuffer(result.activeWindow).takeName("/a.nim")
+    discard result.activeBuffer.insertText(BufferPosition(line: 0, column: 0), "alpha")
+    result.activeBuffer.markSaved()
+    let b = newTextBuffer("beta")
+    b.takeName("/b.nim")
+    result.addBuffer(b)
+
+  let
+    tabStyle = getThemeStyle(EditorColorPairIndex.tab, {StyleModifier.Bold})
+    currentTabStyle = getThemeStyle(EditorColorPairIndex.currentTab)
+
+  test "One line above stacked windows lists every buffer":
+    let e = twoBuffers()
+    discard e.frame()
+    check e.hsplit().isOk
+
+    let buffer = e.frame()
+
+    check rowText(buffer, 0, 14) == " a.nim  b.nim "
+    let (top, bottom) = (e.windowManager.windows[0], e.windowManager.windows[1])
+    check top.viewport.y == 1
+    # Each window starts its text on its first row.
+    check "alpha" in rowText(buffer, top.viewport.y, 80)
+    check "alpha" in rowText(buffer, bottom.viewport.y, 80)
+
+  test "One line across side-by-side windows":
+    let e = twoBuffers()
+    discard e.frame()
+    check e.vsplit().isOk
+
+    let buffer = e.frame()
+
+    check "│" notin rowText(buffer, 0, 80)
+    check buffer[79, 0].style == tabStyle
+    for window in e.windowManager.windows:
+      check window.viewport.y == 1
+
+  test "The line spans the FileTree beside a window":
+    let e = twoBuffers()
+    discard e.frame()
+    e.toggleFileTree(none(string), e.activeBuffer())
+    require e.activeWindow.mode == EditorMode.FileTree
+
+    let buffer = e.frame()
+
+    check e.windowManager.windows[0].viewport.y == 1
+    check rowText(buffer, 0, 14) == " a.nim  b.nim "
+    # The FileTree shows no buffer of the list.
+    check buffer[1, 0].style == tabStyle
+
+  test "Marks the buffer the active window shows, not another window's":
+    let e = twoBuffers()
+    discard e.frame()
+    check e.vsplit().isOk
+    check e.switchToBuffer($e.listedBuffers[1].id.int)
+
+    let buffer = e.frame()
+
+    check buffer[1, 0].style == tabStyle
+    check buffer[8, 0].style == currentTabStyle
+
+  test "Marks nothing while the active window shows a viewer":
+    let e = twoBuffers()
+    discard e.frame()
+    let state = newBufferManagerState()
+    state.updateEntries(e.getBufferInfos(e.tabBuffer(e.activeWindow).id))
+    check e.enterViewerMode(
+      EditorMode.BufferManager,
+      ModeState(kind: mskBufferManager, bufferManager: state),
+      state.createBufferManagerTextBuffer(),
+      vpInPlace,
+    ).isOk
+
+    let buffer = e.frame()
+
+    check rowText(buffer, 0, 14) == " a.nim  b.nim "
+    for x in 0 ..< 80:
+      check buffer[x, 0].style != currentTabStyle
+
+  test "Stacked windows show as many text rows each":
+    let e = twoBuffers()
+    discard e.frame()
+    check e.hsplit().isOk
+    discard e.frame()
+
+    let (top, bottom) = (e.windowManager.windows[0], e.windowManager.windows[1])
+    check e.textRows(top) == e.textRows(bottom)
+
+  test "Showing and hiding the tab line moves the windows a row":
+    let e = createTestEditor(tabLine = false)
+    discard e.frame()
+    check e.hsplit().isOk
+    discard e.frame()
+    let (top, bottom) = (e.windowManager.windows[0], e.windowManager.windows[1])
+    check top.viewport.y == 0
+    let (topHeight, bottomHeight) = (top.viewport.height, bottom.viewport.height)
+
+    e.state.showTabLine = true
+    let buffer = e.frame()
+
+    # As Vim, the bottom window gives the row; the one above keeps its height.
+    check top.viewport.y == 1
+    check top.viewport.height == topHeight
+    check bottom.viewport.height == bottomHeight - 1
+    check top.viewport.y + top.viewport.height <= bottom.viewport.y
+    check bottom.viewport.y + bottom.viewport.height == 24 - CommandRowHeight
+    check buffer[0, 0].style == currentTabStyle
+
+    e.state.showTabLine = false
+    discard e.frame()
+
+    check top.viewport.y == 0
+    check top.viewport.height == topHeight
+    check bottom.viewport.height == bottomHeight
+    check bottom.viewport.y + bottom.viewport.height == 24 - CommandRowHeight
+
+  test "Showing the tab line keeps heights set by hand":
+    let e = createTestEditor(tabLine = false)
+    discard e.frame()
+    check e.hsplit().isOk
+    discard e.frame()
+    for _ in 1 .. 5:
+      e.increaseWindowHeight()
+    discard e.frame()
+    let heights = e.windowManager.windows.mapIt(it.viewport.height)
+    check heights[0] != heights[1]
+
+    e.state.showTabLine = true
+    discard e.frame()
+    e.state.showTabLine = false
+    discard e.frame()
+
+    check e.windowManager.windows.mapIt(it.viewport.height) == heights

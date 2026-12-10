@@ -26,27 +26,27 @@ import
   ]
 import ../src/moepkg/terminal/[pty, ansi_parser]
 
-# Helper to create a minimal Editor for testing
-proc createTestEditor(): Editor =
+# Helper to create a minimal Editor for testing. The windows start below the
+# tab line, so whether it shows is set before they are laid out.
+proc createTestEditor(tabLine = false): Editor =
   let config = newEditorConfig()
+  config.tabLine.enable = tabLine
   result = newEditor(config)
 
 suite "calculateTerminalAreaDimensions":
   test "single window, status line enabled":
     let e = createTestEditor()
     e.state.showStatusLine = true
-    e.state.showTabLine = false
     let win = e.activeWindow
     # Default viewport: width=80, height=19 (a 20-row screen less the command row)
     let (cols, rows) = e.calculateTerminalAreaDimensions(win)
     check cols == 80
-    # height(19) - StatusLineReserve(1) - tabLineOffset(0)
+    # height(19) - StatusLineReserve(1)
     check rows == 18
 
   test "single window, status line disabled":
     let e = createTestEditor()
     e.state.showStatusLine = false
-    e.state.showTabLine = false
     let win = e.activeWindow
     let (cols, rows) = e.calculateTerminalAreaDimensions(win)
     check cols == 80
@@ -54,32 +54,30 @@ suite "calculateTerminalAreaDimensions":
     check rows == 19
 
   test "single window, with tab line":
-    let e = createTestEditor()
+    let e = createTestEditor(tabLine = true)
     e.state.showStatusLine = true
-    e.state.showTabLine = true
     let win = e.activeWindow
     let (cols, rows) = e.calculateTerminalAreaDimensions(win)
     check cols == 80
-    # height(19) - StatusLineReserve(1) - TabLineHeight(1)
+    # The window starts below the tab line: height(18) - StatusLineReserve(1)
+    check win.viewport.y == 1
     check rows == 17
 
   test "hsplit, top window (non-bottom)":
     let e = createTestEditor()
     e.state.showStatusLine = true
-    e.state.showTabLine = false
     discard e.hsplit()
     check e.windowManager.windows.len == 2
     # Top window (index 0) is non-bottom
     let topWin = e.windowManager.windows[0]
     let (cols, rows) = e.calculateTerminalAreaDimensions(topWin)
     check cols == topWin.viewport.width
-    # Its own status line, no tab line
+    # Its own status line
     check rows == topWin.viewport.height - StatusLineReserve
 
   test "hsplit, bottom window":
     let e = createTestEditor()
     e.state.showStatusLine = true
-    e.state.showTabLine = false
     discard e.hsplit()
     check e.windowManager.windows.len == 2
     # Bottom window (index 1) is the active one after hsplit
@@ -89,16 +87,26 @@ suite "calculateTerminalAreaDimensions":
     # Bottom window: height - StatusLineReserve(1)
     check rows == bottomWin.viewport.height - 1
 
-  test "minimum rows is 1":
-    let e = createTestEditor()
+  test "hsplit with the tab line: the bottom window loses no row to it":
+    let e = createTestEditor(tabLine = true)
     e.state.showStatusLine = true
-    e.state.showTabLine = true
+    discard e.hsplit()
+    let bottomWin = e.windowManager.windows[1]
+    let (_, rows) = e.calculateTerminalAreaDimensions(bottomWin)
+    # The tab line is above the top window only: the bottom one keeps all of
+    # its rows but the status line.
+    check bottomWin.viewport.y > 1
+    check rows == bottomWin.viewport.height - StatusLineReserve
+
+  test "minimum rows is 1":
+    let e = createTestEditor(tabLine = true)
+    e.state.showStatusLine = true
     let win = e.activeWindow
     # Set viewport height very small so rows would be <= 0
-    win.viewport = ViewPort(topLine: 0, leftCell: 0, width: 80, height: 2, x: 0, y: 0)
+    win.viewport = ViewPort(topLine: 0, leftCell: 0, width: 80, height: 1, x: 0, y: 1)
     let (cols, rows) = e.calculateTerminalAreaDimensions(win)
     check cols == 80
-    # height(2) - StatusLineReserve(1) - TabLineHeight(1) = 0, clamped to 1
+    # height(1) - StatusLineReserve(1) = 0, clamped to 1
     check rows == 1
 
 suite "minimumTerminalAreaDimensions":
@@ -133,7 +141,6 @@ suite "minimumTerminalAreaDimensions":
   test "one window reports its own terminal area":
     let e = createTestEditor()
     e.state.showStatusLine = true
-    e.state.showTabLine = false
     let win = e.activeWindow
     win.mode = EditorMode.Terminal
     win.modeState = terminalModeState()
@@ -147,7 +154,6 @@ suite "minimumTerminalAreaDimensions":
   test "columns and rows are each minimized across windows":
     let e = createTestEditor()
     e.state.showStatusLine = true
-    e.state.showTabLine = false
     let win = e.activeWindow
     win.mode = EditorMode.Terminal
     win.modeState = terminalModeState()
@@ -166,7 +172,6 @@ suite "minimumTerminalAreaDimensions":
   test "columns and rows from different windows are combined":
     let e = createTestEditor()
     e.state.showStatusLine = true
-    e.state.showTabLine = false
     let win = e.activeWindow
     win.mode = EditorMode.Terminal
     win.modeState = terminalModeState()
@@ -187,7 +192,6 @@ suite "minimumTerminalAreaDimensions":
   test "a window on another tab does not vote":
     let e = createTestEditor()
     e.state.showStatusLine = true
-    e.state.showTabLine = false
     let win = e.activeWindow
     win.mode = EditorMode.Terminal
     win.modeState = terminalModeState()
@@ -208,7 +212,6 @@ suite "minimumTerminalAreaDimensions":
   test "a window a viewer covers does not vote":
     let e = createTestEditor()
     e.state.showStatusLine = true
-    e.state.showTabLine = false
     let win = e.activeWindow
     win.mode = EditorMode.Terminal
     win.modeState = terminalModeState()
@@ -230,7 +233,6 @@ suite "minimumTerminalAreaDimensions":
   test "a browsing window votes, so Ctrl-\\ Ctrl-N does not resize the PTY":
     let e = createTestEditor()
     e.state.showStatusLine = true
-    e.state.showTabLine = false
     let win = e.activeWindow
     win.mode = EditorMode.Terminal
     win.modeState = terminalModeState()
@@ -325,7 +327,6 @@ suite "calculateReservedLines":
     let e = createTestEditor()
     e.screenSize.width = 80
     e.state.showStatusLine = true
-    e.state.showTabLine = false
     e.state.setStatusQuiet("a\nb\nc")
     let win = e.activeWindow
     let (_, rows) = e.calculateTerminalAreaDimensions(win)
@@ -592,18 +593,19 @@ suite "calculateSidebarWidth - modeState gating":
     # the marker 1, so visible rows above the cursor (0, 1, 6) give y == 3.
     check pos.y == 3
 
-  test "cursor above visible area returns (0, 0)":
+  test "cursor above visible area returns the viewport origin":
     let e = createTestEditor()
     e.state.lineWrap = false
     let buffer = newTextBuffer("Line 1\nLine 2\nLine 3")
-    let viewport = ViewPort(topLine: 2, leftCell: 0, width: 80, height: 24, x: 0, y: 0)
+    # Below the tab line and right of another window.
+    let viewport = ViewPort(topLine: 2, leftCell: 0, width: 40, height: 23, x: 40, y: 1)
     let cursor = BufferPosition(line: 0, column: 0) # Above visible area
 
     let pos = e.calculateWindowCursor(
       buffer, viewport, cursor, gutterWidth = 4, reservedLines = StatusLineReserve
     )
-    check pos.x == 0
-    check pos.y == 0
+    check pos.x == 40
+    check pos.y == 1
 
   test "cursor with horizontal scroll, no wrap":
     let e = createTestEditor()

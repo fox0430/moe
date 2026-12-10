@@ -760,8 +760,6 @@ Commands are grouped by category below. Any command name listed here can be used
 | file-close | Close current buffer |
 | filer-open | Open file explorer |
 | background | Suspend moe to the shell |
-| buffer-next-tab | Switch to next buffer tab |
-| buffer-prev-tab | Switch to previous buffer tab |
 | window-next | Move to the next window |
 | window-prev | Move to the last accessed window |
 | window-move-left | Move to the window on the left |

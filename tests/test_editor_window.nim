@@ -553,7 +553,7 @@ suite "setActiveWindowScreenCursor":
     # Should have line number offset
     check e.state.screenCursor.x > 0
 
-  test "accounts for tab line":
+  test "starts on the window's first row, below the tab line":
     let e = createTestEditor()
     e.state.showLineNumbers = false
     e.state.showSidebar = false
@@ -563,12 +563,11 @@ suite "setActiveWindowScreenCursor":
     e.activeWindow.setTab(buffer)
     e.activeWindow.cursor = BufferPosition(line: 0, column: 0)
     e.activeWindow.viewport =
-      ViewPort(topLine: 0, leftCell: 0, width: 80, height: 24, x: 0, y: 0)
+      ViewPort(topLine: 0, leftCell: 0, width: 80, height: 23, x: 0, y: 1)
 
     e.setActiveWindowScreenCursor(e.activeWindow)
 
-    # Y should be offset by tab line height
-    check e.state.screenCursor.y == 1 # TabLineHeight = 1
+    check e.state.screenCursor.y == 1
 
 suite "vsplitWithBuffer - duplicate buffer handling":
   test "does not add duplicate buffer":
@@ -940,11 +939,15 @@ suite "applyStartUpScreenSize":
     TermWidth = 180
     TermHeight = 45
 
+  # The windows tile the rows between the tab line and the command row.
+  const
+    AreaTop = TabLineHeight
+    AreaHeight = TermHeight - TabLineHeight - StatusLineReserve
+
   proc checkScreenSizeSynced(e: Editor) =
     check e.screenSize.width == TermWidth
     check e.screenSize.height == TermHeight
-    check e.screenSize.prevWidth == TermWidth
-    check e.screenSize.prevHeight == TermHeight
+    check e.windowManager.area == windowArea(TermWidth, TermHeight, true)
 
   test "single window fills the terminal":
     let e = createTestEditor()
@@ -954,10 +957,20 @@ suite "applyStartUpScreenSize":
     check e.windowManager.windows.len == 1
     let win = e.activeWindow
     check win.viewport.x == 0
-    check win.viewport.y == 0
+    check win.viewport.y == AreaTop
     check win.viewport.width == TermWidth
-    check win.viewport.height == TermHeight - StatusLineReserve
+    check win.viewport.height == AreaHeight
     e.checkScreenSizeSynced()
+
+  test "single window fills the terminal without the tab line":
+    let e = createTestEditor()
+    e.state.showTabLine = false
+
+    e.applyStartUpScreenSize(TermWidth, TermHeight)
+
+    let win = e.activeWindow
+    check win.viewport.y == 0
+    check win.viewport.height == TermHeight - StatusLineReserve
 
   test "startup vsplit windows are rescaled without overlap":
     let e = createTestEditor()
@@ -981,8 +994,8 @@ suite "applyStartUpScreenSize":
 
     # Side-by-side windows span the full height above the command line
     for win in wins:
-      check win.viewport.y == 0
-      check win.viewport.height == TermHeight - StatusLineReserve
+      check win.viewport.y == AreaTop
+      check win.viewport.height == AreaHeight
 
     e.checkScreenSizeSynced()
 
@@ -999,7 +1012,7 @@ suite "applyStartUpScreenSize":
     let (top, bottom) = (wins[0], wins[1])
 
     # Tile the full height with no overlap, reserving the command line row
-    check top.viewport.y == 0
+    check top.viewport.y == AreaTop
     check bottom.viewport.y >= top.viewport.y + top.viewport.height
     check bottom.viewport.y + bottom.viewport.height == TermHeight - StatusLineReserve
 
@@ -1031,8 +1044,8 @@ suite "applyStartUpScreenSize":
     check wins[^1].viewport.x + wins[^1].viewport.width == TermWidth
 
     for win in wins:
-      check win.viewport.y == 0
-      check win.viewport.height == TermHeight - StatusLineReserve
+      check win.viewport.y == AreaTop
+      check win.viewport.height == AreaHeight
 
     e.checkScreenSizeSynced()
 
@@ -1322,10 +1335,10 @@ suite "moveWindowToTab - the line a window left":
     check 19 - centered in 8 .. 12
 
     # The frame keeps it, and the window then scrolls as usual.
-    e.advanceLayoutForFrame(frame, false)
+    e.advanceLayoutForFrame(frame)
     check e.activeWindow.viewport.topLine == centered
     e.cursor = BufferPosition(line: centered + 1, column: 0)
-    e.advanceLayoutForFrame(frame, false)
+    e.advanceLayoutForFrame(frame)
     check e.activeWindow.viewport.topLine == centered
 
   test "a view placed after coming back stays":
@@ -1339,7 +1352,7 @@ suite "moveWindowToTab - the line a window left":
 
     e.cursor = BufferPosition(line: 80, column: 0)
     e.activeWindow.viewport.resetViewportTop(75)
-    e.advanceLayoutForFrame(frame, false)
+    e.advanceLayoutForFrame(frame)
 
     check e.activeWindow.viewport.topLine == 75
 

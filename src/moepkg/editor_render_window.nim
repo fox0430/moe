@@ -979,7 +979,6 @@ proc renderWindowLineWrapped*(
     screenY: var int,
     lineIndex: var int,
     visibleHeight: int,
-    tabLineOffset: int,
     skipSegments: int = 0,
 ) =
   ## Render a single line with wrapping enabled.
@@ -987,7 +986,7 @@ proc renderWindowLineWrapped*(
   ## advancing screenY (they are scrolled off the top, vim-style). Only the
   ## viewport's first logical line ever passes a non-zero value.
   let
-    maxScreenY = visibleHeight + tabLineOffset
+    maxScreenY = visibleHeight
     line = window.buffer.getLine(lineIndex)
     actualScreenY = window.viewport.y + screenY
     sidebarWidth = e.calculateSidebarWidth(window)
@@ -1194,7 +1193,7 @@ proc renderWindowSidebar*(
 ) =
   ## Render a single line of the sidebar
   ## screenY: screen row offset from window.viewport.y
-  ## sidebarIndex: index into sidebar.buffer (0-based, independent of tabLineOffset)
+  ## sidebarIndex: index into sidebar.buffer (0-based)
   let actualScreenY = window.viewport.y + screenY
 
   if sidebarIndex >= 0 and sidebarIndex < sidebar.buffer.len:
@@ -1270,7 +1269,6 @@ proc renderScrollbar*(
     buffer: var Buffer,
     window: EditorWindow,
     visibleHeight: int,
-    tabLineOffset: int,
     lineNumOffset: int,
 ) =
   ## Render a scrollbar on the right edge of the window.
@@ -1309,7 +1307,7 @@ proc renderScrollbar*(
 
   for y in 0 ..< visibleHeight:
     let
-      screenY = window.viewport.y + tabLineOffset + y
+      screenY = window.viewport.y + y
       isThumb = y >= thumbPos and y < thumbPos + thumbSize
       style =
         if isThumb:
@@ -1360,19 +1358,17 @@ proc renderWindow*(
     lineNumOffset: int,
     isBottomWindow: bool,
     isActiveWindow: bool,
-    tabLineOffset: int = 0,
 ) =
   ## Render a single window with sidebar, line numbers and text content
-  ## tabLineOffset: Y offset for rendering (TabLineHeight when tab line is shown)
   let
     lineCount = window.buffer.len
     reservedLines = e.calculateReservedLines(isBottomWindow)
 
     # Clamp to 0: on a tiny terminal the reserves can exceed the viewport
-    visibleHeight = max(0, window.viewport.height - reservedLines - tabLineOffset)
+    visibleHeight = max(0, window.viewport.height - reservedLines)
 
   # Generate sidebar dynamically from buffer markers if enabled
-  # Note: sidebar needs visibleHeight rows (screenY goes from tabLineOffset to visibleHeight + tabLineOffset)
+  # Note: sidebar needs visibleHeight rows (screenY goes from 0 to visibleHeight)
   let maybeSidebar =
     if e.showSidebar:
       # When the git-diff gutter is active for a git-tracked file, it is the
@@ -1474,7 +1470,7 @@ proc renderWindow*(
     # sidebarIndex is 0-based index into sidebar buffer (based on logical line, not screen row)
     let
       sidebarIndex = row.line - window.viewport.topLine
-      screenY = tabLineOffset + row.startRow
+      screenY = row.startRow
 
     if window.modeState.kind in RowMarkKinds:
       e.renderRowMark(buffer, window, ctx, screenY, row.line)
@@ -1497,7 +1493,6 @@ proc renderWindow*(
         segScreenY,
         segLine,
         visibleHeight,
-        tabLineOffset,
         skipSegments = row.skipSegments,
       )
     else:
@@ -1505,7 +1500,7 @@ proc renderWindow*(
 
   # Render scrollbar on the right edge if enabled (file editing modes only)
   if e.calculateScrollbarWidth(window) > 0:
-    e.renderScrollbar(buffer, window, visibleHeight, tabLineOffset, lineNumOffset)
+    e.renderScrollbar(buffer, window, visibleHeight, lineNumOffset)
 
 proc renderWindowSeparator*(
     e: Editor, buffer: var Buffer, window: EditorWindow, isBottomWindow: bool

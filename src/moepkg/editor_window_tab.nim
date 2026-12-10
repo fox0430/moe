@@ -25,7 +25,7 @@
 ## viewer resuming after its tab moved underneath it. `syncTabView` derives what
 ## the window then shows. A window comes back to the line it left a tab on.
 
-import std/[options, sequtils, tables]
+import std/[algorithm, options, sequtils, tables]
 
 import pkg/results
 
@@ -38,6 +38,8 @@ import
   modes,
   render_utils,
   visible_rows
+
+from config_mode import endKeyInput, isEditing
 
 when not defined(moe.embedded):
   import commands
@@ -183,14 +185,14 @@ proc heldBuffers*(e: Editor, win: EditorWindow): seq[TextBuffer] =
   if tab.isSome and tab.get != win.buffer and e.holds(win, tab.get):
     result.add tab.get
 
-proc drawnTabs*(e: Editor, win: EditorWindow): seq[TextBuffer] =
-  ## The tabs the tab line draws for `win`: its live tabs, or else its view.
-  for id in win.bufferIds:
-    let buffer = e.bufferById(id)
-    if buffer.isSome:
-      result.add buffer.get
-  if result.len == 0:
-    result = @[win.buffer]
+proc listedBuffers*(e: Editor): seq[TextBuffer] =
+  ## Every buffer of the list, by buffer number: what `:bnext` walks and the
+  ## tab line shows.
+  result = e.buffers
+  result.sort(
+    proc(x, y: TextBuffer): int =
+      cmp(x.id.int, y.id.int)
+  )
 
 proc checkTabSwitch*(win: EditorWindow): Result[void, string] =
   ## Whether `win` may show another tab. The FileTree sidebar keeps its
@@ -395,6 +397,15 @@ proc alternateFor*(e: Editor, win: EditorWindow, tab: BufferId): BufferId =
   else:
     win.alternateBufferId
 
+proc endConfigEdit*(e: Editor, win: EditorWindow) =
+  ## End the keys the Config view of `win` was taking as the window leaves it,
+  ## telling of an edit that goes with them.
+  if win.modeState.kind != mskConfig:
+    return
+  if win.modeState.config.isEditing():
+    e.state.statusMessage = "Left the Config window; the edit was cancelled"
+  win.modeState.config.endKeyInput()
+
 proc moveWindowToTab*(e: Editor, win: EditorWindow, buf: TextBuffer): TabMove =
   ## Move `win` onto `buf`'s tab and rebuild state owned by the old tab
   ## (Insert session, buffer-swap modes, view position, derived mode).
@@ -417,6 +428,7 @@ proc moveWindowToTab*(e: Editor, win: EditorWindow, buf: TextBuffer): TabMove =
     win.setMode(EditorMode.Normal)
     win.previousMode = EditorMode.Normal
 
+  e.endConfigEdit(win)
   # Terminal state stays in `e.terminalStates`; never `cleanup()` it here.
   e.leaveTabLine(win, win.takeViewerEntry())
   let wasSpecialMode =

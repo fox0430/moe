@@ -82,8 +82,7 @@ proc processWindowResult*(e: Editor, r: HandlerResult, activeBuffer: TextBuffer)
       e.state.openCursorFolds()
       e.updateViewportForCursor(e.cursor)
     return true
-  of hrBufferNext, hrBufferPrev, hrBufferFirst, hrBufferLast, hrBufferNextTab,
-      hrBufferPrevTab:
+  of hrBufferNext, hrBufferPrev, hrBufferFirst, hrBufferLast:
     # As a Vim error, the refusal ends the mapping that ran it.
     let refused = e.activeWindow.checkTabSwitch().isErr
     case r.kind
@@ -93,12 +92,8 @@ proc processWindowResult*(e: Editor, r: HandlerResult, activeBuffer: TextBuffer)
       e.switchToPrevBuffer()
     of hrBufferFirst:
       e.switchToFirstBuffer()
-    of hrBufferLast:
-      e.switchToLastBuffer()
-    of hrBufferNextTab:
-      e.switchToNextTab()
     else:
-      e.switchToPrevTab()
+      e.switchToLastBuffer()
     if refused:
       e.state.beep()
     return true
@@ -153,7 +148,7 @@ proc processWindowResult*(e: Editor, r: HandlerResult, activeBuffer: TextBuffer)
     for win in e.windowManager.windows:
       if win != e.activeWindow:
         e.releaseTabLines(win)
-    e.windowManager.onlyWindow(e.screenSize.width, e.screenSize.height)
+    e.windowManager.onlyWindow()
     e.syncActiveWindow()
     if e.windowManager.windows.len > 0:
       e.setActiveWindowScreenCursor(e.activeWindow)

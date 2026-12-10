@@ -185,8 +185,6 @@ const ActionCommands: seq[tuple[name, desc, commandId: string]] = @[
   ("end-command", "End the command being built", "edit.end.command"),
   ("redraw", "Clear and redraw the screen", "view.redraw"),
   ("background", "Suspend moe to the shell", "editor.background"),
-  ("buffer-next-tab", "Switch to next buffer tab", "buffer.next.tab"),
-  ("buffer-prev-tab", "Switch to previous buffer tab", "buffer.prev.tab"),
   ("open-line-below", "Open new line below and enter insert mode", "insert.line.below"),
   ("open-line-above", "Open new line above and enter insert mode", "insert.line.above"),
   ("append", "Append after cursor", "insert.append"),

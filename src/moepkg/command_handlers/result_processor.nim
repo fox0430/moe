@@ -341,12 +341,12 @@ proc processResultWithHost(
   of hrGotoLine:
     e.processGotoLineResult(r, activeBuffer)
     return true # Skip the epilogue's status-line overwrite, like ops-moved kinds
-  of hrJumpToBuffer, hrBufferNext, hrBufferPrev, hrBufferFirst, hrBufferLast,
-      hrBufferNextTab, hrBufferPrevTab, hrBuffer, hrNextWindow, hrPrevWindow,
-      hrMoveWindowLeft, hrMoveWindowDown, hrMoveWindowUp, hrMoveWindowRight,
-      hrMaximizeWindowHeight, hrIncreaseWindowHeight, hrDecreaseWindowHeight,
-      hrIncreaseWindowWidth, hrDecreaseWindowWidth, hrEqualizeWindows, hrSwapWindow,
-      hrOnlyWindow, hrBufferDelete, hrTerminalQuit, hrFileTreeQuit:
+  of hrJumpToBuffer, hrBufferNext, hrBufferPrev, hrBufferFirst, hrBufferLast, hrBuffer,
+      hrNextWindow, hrPrevWindow, hrMoveWindowLeft, hrMoveWindowDown, hrMoveWindowUp,
+      hrMoveWindowRight, hrMaximizeWindowHeight, hrIncreaseWindowHeight,
+      hrDecreaseWindowHeight, hrIncreaseWindowWidth, hrDecreaseWindowWidth,
+      hrEqualizeWindows, hrSwapWindow, hrOnlyWindow, hrBufferDelete, hrTerminalQuit,
+      hrFileTreeQuit:
     return e.processWindowResult(r, activeBuffer)
   of hrFilerOpenFile, hrFilerOpenFileVSplit, hrFilerOpenFileHSplit, hrFileTreeOpenFile,
       hrFilerDeleteFile, hrOpenUri, hrQuickRun, hrVSplit, hrHSplit, hrNew, hrVnew,

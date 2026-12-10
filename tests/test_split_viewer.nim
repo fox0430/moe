@@ -29,7 +29,7 @@ import pkg/[results, celina]
 import
   ../src/moepkg/[
     editor, config, config_loader, types, editor_window, editor_buffers, window_manager,
-    editor_frame, editor_window_layout, viewer_mode,
+    editor_frame, editor_window_layout, viewer_mode, render_utils,
   ]
 import
   ../src/moepkg/command_handlers/
@@ -238,23 +238,26 @@ suite "Split viewer - tab line":
       removeFile(path)
     require e.editFile(path).isOk
     let fileWin = e.activeWindow
-    let (helpWin, _) = e.openHelp()
+    discard e.openHelp()
     var screen = newBuffer(120, 40)
 
-    e.render(screen)
-
-    proc tabCell(win: EditorWindow): Cell =
-      ## The first cell of the file's tab in `win`'s tab line.
+    proc tabCell(): Cell =
+      ## The first cell of the file's tab in the tab line.
       let name = path.extractFilename
-      for x in win.viewport.x ..< win.viewport.x + win.viewport.width - name.len:
+      for x in 0 ..< screen.area.width - name.len:
         var text = ""
         for i in 0 ..< name.len:
-          text.add screen[x + i, win.viewport.y].symbol
+          text.add screen[x + i, 0].symbol
         if text == name:
-          return screen[x, win.viewport.y]
+          return screen[x, 0]
       check false
 
-    check fileWin.tabCell.style != helpWin.tabCell.style
+    e.render(screen)
+    let underHelp = tabCell().style
+    e.focusWindow(e.windowManager.windows.find(fileWin))
+    e.render(screen)
+
+    check underHelp != tabCell().style
 
 suite "Split viewer - ending it":
   test "q with other windows open closes the viewer's window":
@@ -1049,7 +1052,7 @@ proc loneSidebar(e: Editor): EditorWindow =
 
 proc resize(e: Editor, width, height: int) =
   e.windowManager.resizeWindows(
-    width, height, e.screenSize.width, e.screenSize.height, e.windowStatus
+    windowArea(width, height, e.showTabLine), e.windowStatus
   )
   e.screenSize.width = width
   e.screenSize.height = height
@@ -1690,10 +1693,7 @@ suite "Tab commands from the FileTree sidebar":
       if not lone:
         check fileWin.tabBufferId == tabBefore
 
-  for kind in [
-    hrBufferNext, hrBufferPrev, hrBufferFirst, hrBufferLast, hrBufferNextTab,
-    hrBufferPrevTab,
-  ]:
+  for kind in [hrBufferNext, hrBufferPrev, hrBufferFirst, hrBufferLast]:
     test $kind & " is refused on the sidebar with E1513":
       let name = "moe_sidebar_tab_cycle_" & $kind
       let (e, _, _) = twoFiles(name)

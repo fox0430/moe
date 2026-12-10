@@ -154,8 +154,7 @@ proc dropBufferCycleAcrossWindows(toml: TomlValueRef, vr: var ValidationResult) 
   if not across:
     vr.addDeprecated(
       "Standard.bufferCycleAcrossWindows",
-      "removed: :bnext and :bprev now show every buffer in the active window; " &
-        "gt and gT still turn the window's tabs",
+      "removed: :bnext and :bprev now show every buffer in the active window",
     )
 
 proc buildConfig(toml: TomlValueRef, vr: var ValidationResult): EditorConfig =

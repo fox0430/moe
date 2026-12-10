@@ -231,7 +231,7 @@ suite "viewer_mode - enterViewerMode (vpVSplit)":
       EditorMode.Help, makeHelpModeState(), newTextBuffer("help line 1"), vpVSplit
     )
     let win = e.activeWindow
-    e.windowManager.onlyWindow(e.screenSize.width, e.screenSize.height)
+    e.windowManager.onlyWindow()
     e.syncActiveWindow()
     require e.windowManager.windows.len == 1
 

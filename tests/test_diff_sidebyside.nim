@@ -983,13 +983,13 @@ suite "side-by-side: toggle routing and repaint":
 
     # Narrowing must fall back to unified without a toggle or new key event.
     win.viewport.width = 40
-    e.advanceLayoutForFrame(buffer, false)
+    e.advanceLayoutForFrame(buffer)
     check not st.renderedSideBySide
     check not bufferHasSeparator(win.buffer)
 
     # Widening restores the requested side-by-side view.
     win.viewport.width = 160
-    e.advanceLayoutForFrame(buffer, false)
+    e.advanceLayoutForFrame(buffer)
     check st.renderedSideBySide
     check bufferHasSeparator(win.buffer)
 
@@ -1023,7 +1023,7 @@ suite "side-by-side: toggle routing and repaint":
     # The fallback to unified on a narrow window is another listing too.
     win.jumps.addJump(win.jumpHere)
     win.viewport.width = 40
-    e.advanceLayoutForFrame(buffer, false)
+    e.advanceLayoutForFrame(buffer)
     check not st.renderedSideBySide
     check not win.jumps.list.anyIt(it.bufferId == sideBySide)
 

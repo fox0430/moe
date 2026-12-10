@@ -611,9 +611,9 @@ proc columnBottomLimit(
     areaHeight
 
 proc equalizeHeightsForResize*(
-    wm: EditorWindowManager, group: seq[int], newHeight: int, status: WindowStatus
+    wm: EditorWindowManager, group: seq[int], status: WindowStatus
 ) =
-  ## Fill the column of `group` down to where it ends.
+  ## Fill the column of `group` down to where it ends in `wm.area`.
   var sortedGroup = group
   sortedGroup.sort(
     proc(a, b: int): int =
@@ -622,26 +622,21 @@ proc equalizeHeightsForResize*(
   let
     startY = wm.windows[sortedGroup[0]].viewport.y
     bottomLimit = wm.columnBottomLimit(
-      wm.windows[sortedGroup[^1]].viewport,
-      windowAreaHeight(newHeight),
-      windowSeparatorRows(status),
+      wm.windows[sortedGroup[^1]].viewport, wm.area.bottom, windowSeparatorRows(status)
     )
   if sortedGroup.len == 1:
     wm.windows[sortedGroup[0]].viewport.height = max(1, bottomLimit - startY)
   else:
     wm.equalizeHeightsInGroup(sortedGroup, bottomLimit - startY, startY, status)
 
-proc validateViewportInvariants*(
-    wm: EditorWindowManager, screenWidth: int = -1, screenHeight: int = -1
-) =
+proc validateViewportInvariants*(wm: EditorWindowManager) =
   ## Check viewport invariants: positive dimensions, no pairwise overlap,
-  ## and placement within the window area (the screen without the command
-  ## row). Violations assert in non-release
-  ## builds and are warn-logged (logWarn only writes when file logging is
-  ## enabled).
-  ## The within-screen check is a warning only: a fixed-width sidebar may
+  ## and placement within `wm.area` once it is set. Violations assert in
+  ## non-release builds and are warn-logged (logWarn only writes when file
+  ## logging is enabled).
+  ## The within-area check is a warning only: a fixed-width sidebar may
   ## exceed a narrower screen.
-  let areaHeight = windowAreaHeight(screenHeight)
+  let area = wm.area
   for i in 0 ..< wm.windows.len:
     let v = wm.windows[i].viewport
     if v.width <= 0 or v.height <= 0:
@@ -666,17 +661,19 @@ proc validateViewportInvariants*(
           if v.width > 1 and v.height > 1 and o.width > 1 and o.height > 1:
             assert false, msg
 
-    if screenWidth > 0 and (v.x < 0 or v.x + v.width > screenWidth):
+    if area.width <= 0:
+      continue
+    if v.x < 0 or v.x + v.width > area.width:
       logWarn(
         "window_manager",
-        "window " & $i & " is outside the screen width: x=" & $v.x & " width=" & $v.width &
-          " screenWidth=" & $screenWidth,
+        "window " & $i & " is outside the window area: x=" & $v.x & " width=" & $v.width &
+          " area width=" & $area.width,
       )
-    if screenHeight > 0 and (v.y < 0 or v.y + v.height > areaHeight):
+    if v.y < area.top or v.y + v.height > area.bottom:
       logWarn(
         "window_manager",
         "window " & $i & " is outside the window area: y=" & $v.y & " height=" &
-          $v.height & " screenHeight=" & $screenHeight,
+          $v.height & " area rows=" & $area.top & ".." & $area.bottom,
       )
 
 type Sibling = object
@@ -976,8 +973,6 @@ proc closeWindowAt*(
     wm: EditorWindowManager,
     index: int,
     status: WindowStatus,
-    screenWidth: int = -1,
-    screenHeight: int = -1,
     splitRight = false,
     splitBelow = false,
 ): bool =
@@ -1048,25 +1043,21 @@ proc closeWindowAt*(
     win.viewport.width = max(1, win.viewport.width)
     win.viewport.height = max(1, win.viewport.height)
 
-  wm.validateViewportInvariants(screenWidth, screenHeight)
+  wm.validateViewportInvariants()
 
   return false # Not the last window, don't quit
 
 proc closeWindow*(
     wm: EditorWindowManager,
     status: WindowStatus,
-    screenWidth: int = -1,
-    screenHeight: int = -1,
     splitRight = false,
     splitBelow = false,
 ): bool =
   ## Close the active window (`closeWindowAt`).
-  wm.closeWindowAt(
-    wm.activeWindowIndex, status, screenWidth, screenHeight, splitRight, splitBelow
-  )
+  wm.closeWindowAt(wm.activeWindowIndex, status, splitRight, splitBelow)
 
-proc onlyWindow*(wm: EditorWindowManager, screenWidth: int, screenHeight: int) =
-  ## Close all windows except the active one and resize it to fill the screen.
+proc onlyWindow*(wm: EditorWindowManager) =
+  ## Close all windows except the active one and resize it to fill `wm.area`.
 
   if wm.windows.len <= 1:
     return
@@ -1079,11 +1070,10 @@ proc onlyWindow*(wm: EditorWindowManager, screenWidth: int, screenHeight: int) =
   wm.activateWindow(0)
   wm.prunePreviousWindow()
 
-  # Resize viewport to fill the full screen
   activeWin.viewport.x = 0
-  activeWin.viewport.y = 0
-  activeWin.viewport.width = screenWidth
-  activeWin.viewport.height = windowAreaHeight(screenHeight)
+  activeWin.viewport.y = wm.area.top
+  activeWin.viewport.width = wm.area.width
+  activeWin.viewport.height = wm.area.height
 
 proc vsplitWithBuffer*(
     wm: EditorWindowManager,
@@ -1191,16 +1181,11 @@ proc vsplit*(
     currentBuffer, currentViewport, cursorPosition, currentBuffer, right
   )
 
-func minWindowHeight(status: WindowStatus, isBottomWindow, showTabLine: bool): int =
-  ## One content row plus whatever chrome the window carries: its own tab line
-  ## and its status line.
-  result = 1 + windowStatusRows(status, isBottomWindow)
-  if showTabLine:
-    result += TabLineHeight
+func minWindowHeight(status: WindowStatus, isBottomWindow: bool): int =
+  ## One content row plus the window's status line.
+  1 + windowStatusRows(status, isBottomWindow)
 
-proc roomForHsplit*(
-    wm: EditorWindowManager, status: WindowStatus, showTabLine: bool
-): Result[(), string] =
+proc roomForHsplit*(wm: EditorWindowManager, status: WindowStatus): Result[(), string] =
   ## E36 unless the active window's column still fits one more window, each at
   ## its minimum height. Separators give way on a tiny column.
   for group in wm.groupWindowsByXAndWidth():
@@ -1217,8 +1202,8 @@ proc roomForHsplit*(
         bottom = v.y + v.height
         bottomWindow = wm.windows[idx]
     let needed =
-      group.len * minWindowHeight(status, false, showTabLine) +
-      minWindowHeight(status, wm.windows.reachesBottom(bottomWindow), showTabLine)
+      group.len * minWindowHeight(status, false) +
+      minWindowHeight(status, wm.windows.reachesBottom(bottomWindow))
     if bottom - top < needed:
       return err(NotEnoughRoom)
   ok(())
@@ -1465,19 +1450,15 @@ proc decreaseWindowWidth*(wm: EditorWindowManager, delta: int = 1) =
   wm.syncFixedWidth(activeIdx, neighborIdx)
 
 proc canGiveRows(
-    wm: EditorWindowManager,
-    idx: int,
-    status: WindowStatus,
-    showTabLine: bool,
-    delta: int,
+    wm: EditorWindowManager, idx: int, status: WindowStatus, delta: int
 ): bool =
   ## Whether the window at `idx` keeps its minimum height after losing `delta`.
   let window = wm.windows[idx]
   window.viewport.height - delta >=
-    minWindowHeight(status, wm.windows.reachesBottom(window), showTabLine)
+    minWindowHeight(status, wm.windows.reachesBottom(window))
 
 proc increaseWindowHeight*(
-    wm: EditorWindowManager, status: WindowStatus, showTabLine: bool, delta: int = 1
+    wm: EditorWindowManager, status: WindowStatus, delta: int = 1
 ) =
   ## Increase active window height by delta, shrinking adjacent window
   if wm.windows.len <= 1:
@@ -1526,7 +1507,7 @@ proc increaseWindowHeight*(
   let neighborIdx = sortedGroup[neighborPos]
 
   # Check minimum height constraint
-  if not wm.canGiveRows(neighborIdx, status, showTabLine, delta):
+  if not wm.canGiveRows(neighborIdx, status, delta):
     return
 
   # Adjust heights
@@ -1542,7 +1523,7 @@ proc increaseWindowHeight*(
     wm.windows[activeIdx].viewport.y -= delta
 
 proc decreaseWindowHeight*(
-    wm: EditorWindowManager, status: WindowStatus, showTabLine: bool, delta: int = 1
+    wm: EditorWindowManager, status: WindowStatus, delta: int = 1
 ) =
   ## Decrease active window height by delta, expanding adjacent window
   if wm.windows.len <= 1:
@@ -1551,7 +1532,7 @@ proc decreaseWindowHeight*(
   let activeIdx = wm.activeWindowIndex
 
   # Check minimum height constraint for active window
-  if not wm.canGiveRows(activeIdx, status, showTabLine, delta):
+  if not wm.canGiveRows(activeIdx, status, delta):
     return
 
   # Find vertical group (same x and width, stacked vertically)
@@ -1606,9 +1587,7 @@ proc decreaseWindowHeight*(
     # Neighbor is above, shift active down
     wm.windows[activeIdx].viewport.y += delta
 
-proc maximizeWindowHeight*(
-    wm: EditorWindowManager, status: WindowStatus, showTabLine: bool
-) =
+proc maximizeWindowHeight*(wm: EditorWindowManager, status: WindowStatus) =
   ## Give the active window as much height as its vertical group allows,
   ## shrinking the other windows in the group to their minimum (Ctrl-w _).
   if wm.windows.len <= 1:
@@ -1647,9 +1626,7 @@ proc maximizeWindowHeight*(
   let groupReachesBottom = wm.windows.reachesBottom(lastWindow)
 
   proc minHeight(i: int): int =
-    minWindowHeight(
-      status, groupReachesBottom and i == sortedGroup.len - 1, showTabLine
-    )
+    minWindowHeight(status, groupReachesBottom and i == sortedGroup.len - 1)
 
   var othersHeight = (sortedGroup.len - 1) * separatorOffset
   for i, idx in sortedGroup:
@@ -1942,18 +1919,32 @@ proc fixedColumnMap(wm: EditorWindowManager, oldWidth, newWidth: int): seq[int] 
       if result[v.x + v.width] - mappedX(result, v.x) < 1:
         return @[]
 
-proc resizeWindows*(
-    wm: EditorWindowManager,
-    newWidth: int,
-    newHeight: int,
-    oldWidth: int,
-    oldHeight: int,
-    status: WindowStatus,
-) =
-  ## Adjust all window viewports when terminal is resized
+proc keepCursorsInView(wm: EditorWindowManager, status: WindowStatus) =
+  ## Scroll each window to its cursor after its height changed.
+  let maxBottomY = findMaxBottomY(wm.windows)
+  for window in wm.windows.mitems:
+    let
+      windowBottomY = window.viewport.y + window.viewport.height
+      isBottomWindow = (windowBottomY == maxBottomY)
+      # Deliberately steady: transient command-line growth (wrapped input,
+      # multi-line messages) is excluded from persistent geometry, matching
+      # the steady reserve adjustViewportForCursor scrolls with.
+      reservedLines = windowStatusRows(status, isBottomWindow)
+      visibleHeight = max(1, window.viewport.height - reservedLines)
+    if window.cursor.line >= window.viewport.topLine + visibleHeight:
+      window.viewport.resetViewportTop(max(0, window.cursor.line - visibleHeight + 1))
+    elif window.cursor.line < window.viewport.topLine:
+      window.viewport.resetViewportTop(window.cursor.line)
 
-  if oldWidth <= 0 or oldHeight <= 0 or newWidth <= 0 or newHeight <= 0:
+proc resizeWindows*(wm: EditorWindowManager, area: WindowArea, status: WindowStatus) =
+  ## Scale the windows from `wm.area` onto `area`, as when the terminal is
+  ## resized, and even the heights in each column.
+  let old = wm.area
+  if old.width <= 0 or old.height <= 0 or area.width <= 0 or area.height <= 0:
     return
+  let
+    oldWidth = old.width
+    newWidth = area.width
 
   # Compute adjacency groups BEFORE scaling: the pre-resize layout tiles
   # exactly, while integer truncation during ratio-scaling can widen the
@@ -1966,10 +1957,9 @@ proc resizeWindows*(
 
   let
     widthRatio = newWidth.float / oldWidth.float
-    # The windows tile the area above the command row, not the screen.
-    heightRatio =
-      max(1, windowAreaHeight(newHeight)).float /
-      max(1, windowAreaHeight(oldHeight)).float
+    heightRatio = area.height.float / old.height.float
+  # The passes below fill the new area.
+  wm.area = area
 
   let columnMap = wm.fixedColumnMap(oldWidth, newWidth)
 
@@ -1985,7 +1975,9 @@ proc resizeWindows*(
       window.viewport.width = int(window.viewport.width.float * widthRatio)
       window.viewport.x = int(window.viewport.x.float * widthRatio)
     window.viewport.height = int(window.viewport.height.float * heightRatio)
-    window.viewport.y = int(window.viewport.y.float * heightRatio)
+    # A window placed by hand above the area starts at its top.
+    window.viewport.y =
+      area.top + int(max(0, window.viewport.y - old.top).float * heightRatio)
 
     # Clamp viewport scroll positions
     if window.viewport.topLine >= window.buffer.len:
@@ -2036,7 +2028,7 @@ proc resizeWindows*(
 
   # Vertical groups (same x and width, vertically adjacent)
   for group in verticalGroups:
-    wm.equalizeHeightsForResize(group, newHeight, status)
+    wm.equalizeHeightsForResize(group, status)
 
   # After the heights: scaled rows can miss the neighbor they will share.
   wm.clipRightOverlaps()
@@ -2046,28 +2038,42 @@ proc resizeWindows*(
   # A column moved right whose left neighbor could not follow comes back.
   wm.closeLeftGaps(keepsWidth)
 
-  # After all resize operations, adjust viewport to keep cursor visible
-  # This must be done AFTER equalizeHeightsForResize since that changes viewport.height
+  # After the heights changed.
+  wm.keepCursorsInView(status)
+  wm.validateViewportInvariants()
 
-  let maxBottomY = findMaxBottomY(wm.windows)
-  for window in wm.windows.mitems:
-    # Determine if this is a bottom window
-    let
-      windowBottomY = window.viewport.y + window.viewport.height
-      isBottomWindow = (windowBottomY == maxBottomY)
+proc moveAreaTop(wm: EditorWindowManager, top: int, status: WindowStatus): bool =
+  ## Move the windows to start on row `top`, the bottom row unchanged: each
+  ## window at the bottom of the area takes the difference, as Vim gives the
+  ## tabline's row to or takes it from the last window of each column. False,
+  ## moving nothing, when one would drop below its minimum height.
+  let
+    delta = top - wm.area.top
+    bottom = wm.area.bottom
+  for window in wm.windows:
+    let v = window.viewport
+    if v.y + v.height >= bottom and v.height - delta < minWindowHeight(status, true):
+      return false
+  for window in wm.windows:
+    if window.viewport.y + window.viewport.height >= bottom:
+      window.viewport.height -= delta
+    window.viewport.y += delta
+  wm.area.top = top
+  true
 
-    # Deliberately steady: transient command-line growth (wrapped input,
-    # multi-line messages) is excluded from persistent geometry, matching
-    # the steady reserve adjustViewportForCursor scrolls with.
-    let reservedLines = windowStatusRows(status, isBottomWindow)
-
-    let visibleHeight = max(1, window.viewport.height - reservedLines)
-
-    # If cursor is now below the visible area, adjust topLine
-    if window.cursor.line >= window.viewport.topLine + visibleHeight:
-      window.viewport.resetViewportTop(max(0, window.cursor.line - visibleHeight + 1))
-    # If cursor is above the visible area
-    elif window.cursor.line < window.viewport.topLine:
-      window.viewport.resetViewportTop(window.cursor.line)
-
-  wm.validateViewportInvariants(newWidth, newHeight)
+proc fitArea*(wm: EditorWindowManager, area: WindowArea, status: WindowStatus) =
+  ## Fit the windows to `area` when they tile another. A new top alone (the
+  ## tab line shown or hidden) moves them and keeps their heights but at the
+  ## bottom; any other change scales them (`resizeWindows`). With no area set
+  ## yet, the windows are taken to tile `area` already.
+  if area == wm.area:
+    return
+  if wm.area.width <= 0 or wm.area.height <= 0:
+    wm.area = area
+    return
+  if area.width == wm.area.width and area.bottom == wm.area.bottom and
+      wm.moveAreaTop(area.top, status):
+    wm.keepCursorsInView(status)
+    wm.validateViewportInvariants()
+    return
+  wm.resizeWindows(area, status)

@@ -26,9 +26,19 @@
 
 import ../types
 
+type WindowArea* = object
+  ## The cells the windows tile: rows `top ..< bottom`, columns `0 ..< width`.
+  top*, bottom*, width*: int
+
+func height*(area: WindowArea): int =
+  area.bottom - area.top
+
 type EditorWindowManager* = ref object ## Manages multiple split windows
   windows*: seq[EditorWindow]
   activeWindowIndex*: int
+  area*: WindowArea
+    ## Where `windows` tile; zero until set. A frame fits them to the
+    ## screen's area when the two differ (`fitArea`).
   previousWindow*: EditorWindow
     ## Last accessed window, the target of Ctrl-w p. Held by reference so
     ## closing and swapping windows cannot alias it to another window.
