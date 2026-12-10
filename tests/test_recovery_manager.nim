@@ -2110,6 +2110,8 @@ suite "recovery manager - widening the list":
     discard e.loadFile(file)
     check e.processViewerResult(HandlerResult(kind: hrEnterRecoveryManager))
     check e.activeWindow.modeState.recoveryManager.items.len == 1
+    let listing = e.activeWindow.shownBufferId
+    e.activeWindow.jumps.addJump(e.activeWindow.jumpHere)
 
     check e.processViewerResult(
       HandlerResult(kind: hrEnterRecoveryManager, allRecovery: true)
@@ -2119,6 +2121,8 @@ suite "recovery manager - widening the list":
     check widened.items.len == 2
     # The rows the window shows are the widened ones, not the list it replaced.
     check e.activeWindow.buffer.len == widened.items.len + 1
+    # Another listing: a row of the old one is no row of this one.
+    check not e.state.jumpList.list.anyIt(it.bufferId == listing)
 
   test "`:recover` in the open list reads it again":
     # Another editor may have discarded a session since the list was built.
@@ -2134,6 +2138,8 @@ suite "recovery manager - widening the list":
     discard e.loadFile(file)
     check e.processViewerResult(HandlerResult(kind: hrEnterRecoveryManager))
     check e.activeWindow.modeState.recoveryManager.items.len == 1
+    let listing = e.activeWindow.shownBufferId
+    e.activeWindow.jumps.addJump(e.activeWindow.jumpHere)
 
     # Stands in for the other editor: the copy goes, this list does not know.
     let gone = e.activeWindow.modeState.recoveryManager.items[0]
@@ -2147,6 +2153,9 @@ suite "recovery manager - widening the list":
     # Still about the same file, and holding what is there now.
     check refreshed.sourceFilePath.len > 0
     check refreshed.items.len == 0
+    # The same listing, redrawn.
+    check e.activeWindow.shownBufferId == listing
+    check e.state.jumpList.list[^1].bufferId == listing
 
 suite "recovery manager - discarding asks first":
   setup:

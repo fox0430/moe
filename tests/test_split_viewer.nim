@@ -535,10 +535,13 @@ suite "In-place viewer - :bd":
       for path in paths:
         removeFile(path)
     let win = e.openBufferManager()
+    let listing = win.shownBufferId
 
     e.run(HandlerResult(kind: hrBufferDelete, deleteBufferArg: $first.id.int))
 
-    check e.state.windowDisplay.currentBufferId == win.buffer.id
+    check e.activeBuffer() == win.buffer
+    # Redrawn, the listing is the same one: its jumps stay.
+    check win.shownBufferId == listing
 
   test ":bd {number} takes its bookmarks off a Bookmark Manager":
     let (e, paths, first, second) = editorOnTwoFiles("moe_bd_bkm")
@@ -670,11 +673,13 @@ suite "In-place viewer - :bd":
       for path in paths:
         removeFile(path)
     let win = e.openBufferManager()
+    let listing = win.shownBufferId
     discard e.removeBufferAt(e.bufferIndexById(first.id))
 
     e.syncBufferListings()
 
-    check e.state.windowDisplay.currentBufferId == win.buffer.id
+    check e.activeBuffer() == win.buffer
+    check win.shownBufferId == listing
 
   test "leaving Config without its quit still applies a pending edit":
     let (e, path) = editorOnFile("moe_bd_config_api.txt")
@@ -779,22 +784,25 @@ suite "Split viewer - what is taken from inside it":
     require win.modeState.kind == mskRecoveryManager
     check win.modeState.recoveryManager.sourceFilePath == absolutePath(path)
 
-  test "a jump recorded in the listing does not resolve to the covered file":
+  test "a jump recorded in the listing goes with it, never to the covered file":
     # The position is the listing's: filed under the file, Ctrl-o there would
     # land on the listing's line.
     let (e, path) = editorOnFile("moe_sv_jump.txt")
     defer:
       removeFile(path)
     let fileBuf = e.activeBuffer()
+    let before = e.state.jumpList.list
     let (helpWin, _) = e.openHelp()
     recordJump(e.state, BufferPosition(line: 40, column: 3))
-    e.run(HandlerResult(kind: hrHelpViewerQuit))
-
     let jump = e.state.jumpList.list[^1]
     check jump.line == 40
     check jump.bufferId != fileBuf.id
     check e.bufferById(jump.bufferId).isNone
-    check e.state.windowDisplay.currentBufferId == fileBuf.id
+    e.run(HandlerResult(kind: hrHelpViewerQuit))
+
+    # The jump was the viewer window's, closed with it.
+    check e.state.jumpList.list == before
+    check e.activeWindow.shownBufferId == fileBuf.id
     check helpWin notin e.windowManager.windows
 
   test "the filer opens from the tab of the window the viewer hands focus to":

@@ -314,6 +314,7 @@ proc createFilerTextBuffer*(state: FilerState, showIcons: bool): TextBuffer =
   ## Each row holds only the entry's name, so a search matches names; the icon
   ## or kind marker goes to `state.marks`, drawn left of the text.
   ## Sets custom highlight ColorSegments for entry-type coloring.
+  state.drawnPath = state.currentPath
   var content = ""
   var lines: seq[string]
 

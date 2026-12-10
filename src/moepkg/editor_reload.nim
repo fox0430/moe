@@ -133,13 +133,16 @@ proc invalidatePositionStateForBuffer*(e: Editor, buf: TextBuffer) =
     e.state.pointerSelection.active = false
 
   # Jump entries still point at this file, but a line may be gone or shorter.
-  for jump in e.state.jumpList.list.mitems:
-    if jump.bufferId == buf.id:
-      let clamped = e.motionController.cursorManager.clampPosition(
-        CursorPosition(x: jump.column, y: jump.line), buf, some(EditorMode.Normal)
-      )
-      jump.line = clamped.y
-      jump.column = clamped.x
+  let cursorManager = e.motionController.cursorManager
+  for window in e.windowManager.windows:
+    window.jumps.clampJumps(
+      buf.id,
+      proc(line, column: int): tuple[line, column: int] =
+        let clamped = cursorManager.clampPosition(
+          CursorPosition(x: column, y: line), buf, some(EditorMode.Normal)
+        )
+        (clamped.y, clamped.x),
+    )
 
 proc invalidateForReplacedContent*(e: Editor, buf: TextBuffer) =
   ## Everything the editor owes a buffer whose contents were just replaced

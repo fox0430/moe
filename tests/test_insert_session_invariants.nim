@@ -124,9 +124,10 @@ proc countCalls(code: string, name: string): int =
 
 proc matchWindowViewReplace(code: string): int =
   ## Calls that replace what a window shows. `viewBuffer` has no setter, so
-  ## these two are the only way in. `retabTo` moves the tab under a view that
+  ## these three are the only way in. `retabTo` moves the tab under a view that
   ## stays put, so it abandons nothing.
-  code.countCalls("setTab") + code.countCalls("setView")
+  code.countCalls("setTab") + code.countCalls("setView") +
+    code.countCalls("switchListing")
 
 proc matchActivateWindow(code: string): int =
   code.countCalls("activateWindow")
@@ -177,23 +178,27 @@ let Invariants = @[
       # the two `syncTabView` arms (a viewer resuming holds no session).
       ("moepkg/editor_window_tab.nim", 5),
       ("moepkg/editor_frame.nim", 1),
-      # Entry onto the listing (its exits go through `syncTabView`).
-      ("moepkg/viewer_mode.nim", 1),
+      # Entry onto the listing, and onto another one when opened again over
+      # itself (its exits go through `syncTabView`).
+      ("moepkg/viewer_mode.nim", 2),
       ("moepkg/command_handlers/backup_ops.nim", 4),
       # Recovery viewer list rebuild (read-only viewer, no session).
       ("moepkg/command_handlers/recovery_ops.nim", 1),
-      # One of these re-scopes an open recovery list (read-only viewer); one is
-      # the diff viewer's quit back to its backup manager.
+      # The log viewer's refresh, the re-read or re-scope of an open recovery
+      # list, and the diff viewer's quit back to its backup manager (read-only
+      # viewers).
       ("moepkg/command_handlers/viewer_ops.nim", 4),
       # Buffer and bookmark listing rebuilds (read-only viewers).
       ("moepkg/buffer_listings.nim", 1),
       # Filer / FileTree listing rebuilds. These were invisible to the old
       # line-based `.buffer =` matcher because the RHS sat on the next line.
       ("moepkg/command_handlers/result_processor.nim", 1),
-      ("moepkg/command_handlers/file_ops.nim", 1),
-      # Diff viewer and FileTree buffer rebuilds on resize (read-only viewers,
+      ("moepkg/command_handlers/file_ops.nim", 2),
+      # FileTree buffer rebuild on resize (read-only viewer, no session).
+      ("moepkg/editor_render_views.nim", 1),
+      # Diff viewer redraw, in the same layout or the other (read-only viewer,
       # no session).
-      ("moepkg/editor_render_views.nim", 2),
+      ("moepkg/editor_window_layout.nim", 2),
     ],
   ),
   Invariant(
@@ -351,6 +356,7 @@ suite "Invariant scanner self-tests":
     let m = matchWindowViewReplace
     check m.hits("e.activeWindow.setTab(newBuffer)") == 1
     check m.hits("  win.setView(buffer)") == 1
+    check m.hits("  win.switchListing(buffer)") == 1
     check m.hits("win.retabTo(newBuf)") == 0
     check m.hits("proc setTab*(win: EditorWindow, buf: TextBuffer) =") == 0
     check m.hits("# win.setView(x)") == 0

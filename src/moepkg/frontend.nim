@@ -38,7 +38,9 @@
 ##
 ## `activateBuffer` keeps its `bool` shape for hosts already built against it.
 ## `tryActivateBuffer` is the same call with the reason it failed — a buffer that
-## no longer exists, or the FileTree sidebar refusing another tab.
+## no longer exists, or the FileTree sidebar refusing another tab. Either is a
+## jump, as the tab line's switch is: Ctrl-o comes back. Pass `asJump = false`
+## for a switch the user did not ask for, such as restoring a layout.
 
 import
   config, editor, editor_frame, editor_display, editor_buffers, frontend_input, handler

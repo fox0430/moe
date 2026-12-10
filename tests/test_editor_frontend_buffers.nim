@@ -123,15 +123,37 @@ suite "Editor frontend buffers":
     check target.id in e.activeWindow.bufferIds
     check e.tryActivateBuffer(BufferId(99999)).isErr
 
-  test "activateBuffer keeps the bool shape `moepkg/frontend` exports":
+  test "tryActivateBuffer and activateBuffer, as the frontend exports them, are jumps":
     let
       e = createTestEditor()
+      start = e.activeBuffer
+      target = newTextBuffer()
+    discard start.insertText(BufferPosition(line: 0, column: 0), "a\nb")
+    e.addBuffer(target)
+    e.activeWindow.cursor = BufferPosition(line: 1, column: 0)
+
+    check e.tryActivateBuffer(target.id).isOk
+    check e.activeBuffer == target
+    check e.state.jumpList.list ==
+      @[JumpPosition(bufferId: start.id, line: 1, column: 0)]
+    check e.activateBuffer(start.id)
+    check e.state.jumpList.list.len == 2
+    check e.tryActivateBuffer(BufferId(99999)).isErr
+    check not e.activateBuffer(BufferId(99999))
+    check e.state.jumpList.list.len == 2
+
+  test "with asJump = false, a switch the user did not ask for is no jump":
+    let
+      e = createTestEditor()
+      start = e.activeBuffer
       target = newTextBuffer()
     e.addBuffer(target)
 
-    check e.activateBuffer(target.id)
+    check e.tryActivateBuffer(target.id, asJump = false).isOk
     check e.activeBuffer == target
-    check not e.activateBuffer(BufferId(99999))
+    check e.activateBuffer(start.id, asJump = false)
+    check e.activeBuffer == start
+    check e.state.jumpList.len == 0
 
   test "moveBuffer reorders the active window":
     let

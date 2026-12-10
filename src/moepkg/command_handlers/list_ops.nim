@@ -31,23 +31,36 @@ import
 
 import editor_ops, handler_result
 
+proc listingName(win: EditorWindow): string =
+  ## A viewer's listing in `:jumps`, by the viewer, as Vim names a buffer with
+  ## no file by its kind. A DiffViewer goes in the backup manager's entry.
+  let mode =
+    if win.modeState.kind == mskDiffViewer:
+      EditorMode.DiffViewer
+    else:
+      win.viewerEntry.get.mode
+  "[" & $mode & "]"
+
 proc processJumpResult*(e: Editor, r: HandlerResult): bool =
   ## Show the jump list in a temp message. Returns true to continue.
   case r.kind
   of hrJumpList:
-    if e.state.jumpList.list.len == 0:
+    if e.state.jumpList.len == 0:
       e.state.statusMessage = "Jump list is empty"
     else:
       e.state.ui.clearTempMessages()
       e.state.ui.tempMessages.add(" jump  line  col  file")
-      for i, pos in e.state.jumpList.list:
-        let marker = if i == e.state.jumpList.index: ">" else: " "
-        let jumpNum = e.state.jumpList.list.len - i
+      for row in e.state.jumpList.rows:
+        let pos = row.jump
+        let marker = if row.walked: ">" else: " "
         let lineNum = pos.line + 1
         let colNum = pos.column + 1
         let bufOpt = e.bufferById(pos.bufferId)
+        let win = e.activeWindow
         let fileName =
-          if bufOpt.isSome:
+          if win.viewerEntry.isSome and pos.bufferId == win.shownBufferId:
+            win.listingName
+          elif bufOpt.isSome:
             let buf = bufOpt.get
             if buf.fullPath.isSome:
               ($buf.fullPath.get).extractFilename
@@ -56,9 +69,12 @@ proc processJumpResult*(e: Editor, r: HandlerResult): bool =
           else:
             "[Invalid]"
         e.state.ui.tempMessages.add(
-          marker & ($jumpNum).align(4) & " " & ($lineNum).align(5) & " " &
+          marker & ($row.distance).align(4) & " " & ($lineNum).align(5) & " " &
             ($colNum).align(4) & "  " & fileName
         )
+      # Not walking: where Ctrl-o starts, past the newest, as Vim's ex_jumps.
+      if e.state.jumpList.index < 0:
+        e.state.ui.tempMessages.add(">")
     return true
   else:
     return true # Not the jump-list kind; caller misrouted (defensive)

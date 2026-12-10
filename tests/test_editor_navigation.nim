@@ -28,6 +28,7 @@ import
     [editor, config, config_loader, types, lsp_service, terminal_mode, modes]
 import ../src/moepkg/buffer/core
 import ../src/moepkg/[editor_navigation, path_key]
+import ../src/moepkg/command_handlers/[list_ops, handler_result]
 import ../src/moepkg/terminal/[pty, ansi_parser]
 import ../src/moepkg/lsp/protocol/types as lspTypes
 
@@ -62,11 +63,14 @@ suite "editor_navigation - jumpToLspPosition":
       removeFile(testFile)
 
     discard e.editFile(testFile)
+    # Off line 0, where `:e` onto the empty [No Name] left a jump.
+    e.activeWindow.cursor = BufferPosition(line: 1, column: 0)
     let initialJumpListLen = e.state.jumpList.list.len
 
     discard e.jumpToLspPosition(testFile, 2, 0)
 
     check e.state.jumpList.list.len == initialJumpListLen + 1
+    check e.state.jumpList.list[^1].line == 1
 
   test "Opens different file and jumps to location":
     let e = createTestEditor()
@@ -343,19 +347,19 @@ suite "editor_navigation - openFileInActiveWindow per-buffer setup":
 suite "editor_navigation - switchToBufferByIndex, as the jumps switch":
   test "Does nothing for invalid negative index":
     let e = createTestEditor()
-    let initialBufferId = e.state.windowDisplay.currentBufferId
+    let initialBufferId = e.activeWindow.shownBufferId
 
     e.switchToBufferByIndex(-1)
 
-    check e.state.windowDisplay.currentBufferId == initialBufferId
+    check e.activeWindow.shownBufferId == initialBufferId
 
   test "Does nothing for out of bounds index":
     let e = createTestEditor()
-    let initialBufferId = e.state.windowDisplay.currentBufferId
+    let initialBufferId = e.activeWindow.shownBufferId
 
     e.switchToBufferByIndex(999)
 
-    check e.state.windowDisplay.currentBufferId == initialBufferId
+    check e.activeWindow.shownBufferId == initialBufferId
 
   test "Switches to valid buffer index":
     let e = createTestEditor()
@@ -368,16 +372,16 @@ suite "editor_navigation - switchToBufferByIndex, as the jumps switch":
     discard e.editFile(testFile)
     e.switchToBufferByIndex(0)
 
-    check e.state.windowDisplay.currentBufferId == e.buffers[0].id
+    check e.activeWindow.shownBufferId == e.buffers[0].id
 
   test "Does nothing when already on target buffer":
     let e = createTestEditor()
-    let initialBufferId = e.state.windowDisplay.currentBufferId
+    let initialBufferId = e.activeWindow.shownBufferId
     let initialIndex = e.currentBufferIndex()
 
     e.switchToBufferByIndex(initialIndex)
 
-    check e.state.windowDisplay.currentBufferId == initialBufferId
+    check e.activeWindow.shownBufferId == initialBufferId
 
   test "moveWindowToTab clears Terminal when jumping to a text buffer":
     when defined(moe.embedded):
@@ -435,7 +439,7 @@ suite "editor_navigation - addToJumpList":
     e.cursor = BufferPosition(line: 1, column: 3)
     let initialLen = e.state.jumpList.list.len
 
-    e.addToJumpList(e.jumpOrigin())
+    e.addToJumpList(e.state.jumpHere)
 
     check e.state.jumpList.list.len == initialLen + 1
     let lastPos = e.state.jumpList.list[^1]
@@ -453,32 +457,66 @@ suite "editor_navigation - addToJumpList":
     discard e.editFile(testFile)
     e.cursor = BufferPosition(line: 1, column: 3)
 
-    e.addToJumpList(e.jumpOrigin())
+    e.addToJumpList(e.state.jumpHere)
     let lenAfterFirst = e.state.jumpList.list.len
 
-    e.addToJumpList(e.jumpOrigin())
+    e.addToJumpList(e.state.jumpHere)
     let lenAfterSecond = e.state.jumpList.list.len
 
     check lenAfterFirst == lenAfterSecond
 
   test "Resets jump list index after adding":
     let e = createTestEditor()
-    e.state.jumpList.index = 5
+    e.state.jumpList = initJumpList(e.state.jumpList.list, 5)
 
-    e.addToJumpList(e.jumpOrigin())
+    e.addToJumpList(e.state.jumpHere)
 
     check e.state.jumpList.index == -1
 
-  test "A duplicate of the last position still resets the index, as Vim's setpcmark":
+  test "A jump to a line already in the list replaces it, as Vim's cleanup_jumplist":
     let e = createTestEditor()
-    let origin = e.jumpOrigin()
-    e.state.jumpList.list = @[origin, origin]
-    e.state.jumpList.index = 0
+    let origin = e.state.jumpHere
+    var other = origin
+    other.line = origin.line + 1
+    e.state.jumpList = initJumpList(@[origin, other], 0)
 
     e.addToJumpList(origin)
 
-    check e.state.jumpList.list.len == 2
+    check e.state.jumpList.list == @[other, origin]
     check e.state.jumpList.index == -1
+
+  test ":jumps lists the jumps Ctrl-o walks, one per line":
+    let e = createTestEditor()
+    let origin = e.state.jumpHere
+    var other = origin
+    other.line = origin.line + 1
+    e.state.jumpList = initJumpList(@[origin, other, origin])
+
+    discard e.processJumpResult(HandlerResult(kind: hrJumpList))
+
+    check e.state.jumpList.list == @[other, origin]
+    # Numbered by the Ctrl-o count, and a last `>` where Ctrl-o starts, as
+    # Vim's ex_jumps.
+    check e.state.ui.tempMessages.len == 4
+    check e.state.ui.tempMessages[1].startsWith("    2 ")
+    check e.state.ui.tempMessages[2].startsWith("    1 ")
+    check e.state.ui.tempMessages[3] == ">"
+
+  test ":jumps while walking numbers from the jump the walk stands on":
+    let e = createTestEditor()
+    var jumps: seq[JumpPosition]
+    for line in 0 .. 2:
+      var jump = e.state.jumpHere
+      jump.line = line
+      jumps.add jump
+    e.state.jumpList = initJumpList(jumps, 1)
+
+    discard e.processJumpResult(HandlerResult(kind: hrJumpList))
+
+    check e.state.ui.tempMessages.len == 4
+    check e.state.ui.tempMessages[1].startsWith("    1 ")
+    check e.state.ui.tempMessages[2].startsWith(">   0 ")
+    check e.state.ui.tempMessages[3].startsWith("    1 ")
 
 suite "editor_navigation - jumpToLspLocation":
   test "Jumps to location in same file":

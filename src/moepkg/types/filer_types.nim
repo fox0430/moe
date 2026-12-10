@@ -42,6 +42,10 @@ type
 
   FilerState* = ref object
     currentPath*: string # Current directory path
+    drawnPath*: string
+      ## The directory the rows were last built for: another one is another
+      ## listing. Unlike netrw's buffer per directory, the one left is gone,
+      ## and so are its jumps.
     entries*: seq[FileEntry] # File/directory entries
     selectedIndex*: int # Currently selected entry index
     showHidden*: bool # Whether to show hidden files

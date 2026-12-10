@@ -546,9 +546,7 @@ proc handleNormalModeKey*(
       let landing = clamp(target, 0, live - 1)
       let pos = buffer.changeList[landing]
       let jumpPos = JumpPosition(
-        bufferId: state.windowDisplay.currentBufferId,
-        line: pos.line,
-        column: pos.column,
+        bufferId: state.activeWindow.shownBufferId, line: pos.line, column: pos.column
       )
       let jumped = handler.updateCursorToJumpPosition(buffer, state, jumpPos)
       if jumped.kind != nmrError:
@@ -562,71 +560,46 @@ proc handleNormalModeKey*(
       if next.isNone:
         return NormalModeResult(kind: nmrError, errorMessage: "No bookmarks")
       let jumpPos = JumpPosition(
-        bufferId: state.windowDisplay.currentBufferId, line: next.get, column: 0
+        bufferId: state.activeWindow.shownBufferId, line: next.get, column: 0
       )
+      # A jump, as Vim's `]'`.
+      recordJump(state)
       return handler.updateCursorToJumpPosition(buffer, state, jumpPos)
     of "bookmark.prev":
       let prev = buffer.findPrevBookmark(state.cursor.line)
       if prev.isNone:
         return NormalModeResult(kind: nmrError, errorMessage: "No bookmarks")
       let jumpPos = JumpPosition(
-        bufferId: state.windowDisplay.currentBufferId, line: prev.get, column: 0
+        bufferId: state.activeWindow.shownBufferId, line: prev.get, column: 0
       )
+      # A jump, as Vim's `['`.
+      recordJump(state)
       return handler.updateCursorToJumpPosition(buffer, state, jumpPos)
     of "bookmark.clear":
       buffer.clearBookmarks()
       return NormalModeResult(kind: nmrHandled)
-    of "jump.back":
-      # Ctrl-o - Jump to previous position in jump list
-      if state.jumpList.list.len == 0:
-        return NormalModeResult(kind: nmrError, errorMessage: "Jump list is empty")
-
-      # If this is the first jump back, record current position and start from end
-      if state.jumpList.index < 0:
-        let currentPos = JumpPosition(
-          bufferId: state.windowDisplay.currentBufferId,
-          line: state.cursor.line,
-          column: state.cursor.column,
-        )
-        state.jumpList.list.add(currentPos)
-        state.jumpList.index = state.jumpList.list.len - 2
-      elif state.jumpList.index == 0:
-        # Nothing past the oldest, as Vim's movemark: failing stops a register
-        # or mapping, as Vim's beep does.
-        return NormalModeResult(
-          kind: nmrError, errorMessage: "Already at oldest jump position"
-        )
-      else:
-        state.jumpList.index -= 1
-
-      let pos = state.jumpList.list[state.jumpList.index]
+    of "jump.back", "jump.forward":
+      # Ctrl-o / Ctrl-i - Step along the jump list
+      let walk =
+        if cmd.commandId == "jump.back":
+          state.jumpList.walkBack(state.jumpHere, max(1, cmd.count))
+        else:
+          state.jumpList.walkForward(max(1, cmd.count))
+      # Nothing past either end, as Vim's movemark: failing stops a register
+      # or mapping, as Vim's beep does.
+      let message =
+        case walk
+        of jwMoved: ""
+        of jwEmpty: "Jump list is empty"
+        of jwNotWalking: "No newer jump position"
+        of jwAtOldest: "Already at oldest jump position"
+        of jwAtNewest: "Already at newest jump position"
+      if walk != jwMoved:
+        return NormalModeResult(kind: nmrError, errorMessage: message)
+      let pos = state.jumpList.walked
 
       # Check if we need to switch buffers
-      if pos.bufferId != state.windowDisplay.currentBufferId:
-        return NormalModeResult(
-          kind: nmrJumpToBuffer,
-          nmrJumpBufferId: pos.bufferId,
-          nmrJumpLine: pos.line,
-          nmrJumpColumn: pos.column,
-        )
-
-      # Same buffer - update cursor position
-      return handler.updateCursorToJumpPosition(buffer, state, pos)
-    of "jump.forward":
-      # Ctrl-i - Jump to next position in jump list
-      if state.jumpList.list.len == 0 or state.jumpList.index < 0:
-        return NormalModeResult(kind: nmrError, errorMessage: "No newer jump position")
-
-      if state.jumpList.index >= state.jumpList.list.len - 1:
-        return NormalModeResult(
-          kind: nmrError, errorMessage: "Already at newest jump position"
-        )
-
-      state.jumpList.index = state.jumpList.index + 1
-      let pos = state.jumpList.list[state.jumpList.index]
-
-      # Check if we need to switch buffers
-      if pos.bufferId != state.windowDisplay.currentBufferId:
+      if pos.bufferId != state.activeWindow.shownBufferId:
         return NormalModeResult(
           kind: nmrJumpToBuffer,
           nmrJumpBufferId: pos.bufferId,
