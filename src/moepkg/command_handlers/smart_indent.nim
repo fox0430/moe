@@ -310,6 +310,7 @@ proc tokenLines(buffer: TextBuffer, first, last: int): seq[TokenLine] =
     text.add '\n'
     if l >= first:
       lines[l - first].text = lineText
+  text.spaceNuls()
 
   var g = GeneralTokenizer()
   g.initGeneralTokenizer(text)

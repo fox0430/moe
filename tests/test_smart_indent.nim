@@ -782,6 +782,11 @@ suite "smart_indent - a trailing colon (Python)":
     buf.updateHighlight()
     check buf.enterIndent(1, buf.getLine(1).len) == (1, -1, 0)
 
+  test "A NUL in a line does not end the read":
+    let buf = newBufferIn(langPython, "x = 1\0 # c\nif x:")
+    buf.updateHighlight()
+    check buf.enterIndent(1, buf.getLine(1).len).steps == 1
+
   test "A comment cut at synmaxcol may follow the colon":
     for language in [langPython, langYaml]:
       let
