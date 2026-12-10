@@ -990,8 +990,9 @@ suite "Split viewer - a split made from a listing starts where the tab was":
 
   test "a viewer split after its tab moved starts at the fallback position":
     # splitOrigin falls back when the window left its returnTab: :bd elsewhere
-    # moves the tab via retabTo while returnTab stays stale. The survivor keeps
-    # the covered position valid, so a non-fallback path would reuse it.
+    # moves the tab via retabTo while returnTab stays stale. The closed window's
+    # line keeps the covered position valid, so a non-fallback path would reuse
+    # it.
     let (e, path) = editorOnFile("moe_sv_vsplit_moved.txt")
     let otherPath = getTempDir() / "moe_sv_vsplit_moved_other.txt"
     writeFile(otherPath, "a0\na1\na2\na3\n")
@@ -1014,7 +1015,8 @@ suite "Split viewer - a split made from a listing starts where the tab was":
     check helpWin.viewerEntry.get.returnTab == fileBuf.id
     require helpWin.tabBufferId != helpWin.viewerEntry.get.returnTab
     check helpWin.tabBufferId == otherBuf.id
-    check helpWin.tabBufferId == origWin.tabBufferId
+    # As Vim's :bd, the window showing the buffer closes; the viewer stays.
+    check origWin notin e.windowManager.windows
     e.focus(helpWin)
 
     e.run(HandlerResult(kind: hrVSplit))

@@ -3478,7 +3478,203 @@ suite "Editor - BufferManager delete refuses a modified buffer":
     check e.activeWindow.buffer.getTextString == listBefore
     check e.activeWindow.tabBufferId == f1Buf.id
 
-suite "Editor - :bdelete (deleteCurrentBuffer) keeps the window open":
+suite "Editor - :bdelete closes the windows showing the buffer, as Vim":
+  proc openNew(e: Editor): BufferId =
+    check e.enew().isOk
+    e.activeWindow.tabBufferId
+
+  proc show(e: Editor, id: BufferId) =
+    check e.switchToBuffer($id.int)
+    require e.activeWindow.tabBufferId == id
+
+  proc jumpsTo(ids: openArray[BufferId], index = -1): JumpListState =
+    var list: seq[JumpPosition]
+    for id in ids:
+      list.add JumpPosition(bufferId: id)
+    initJumpList(list, index)
+
+  proc setJumps(e: Editor, ids: openArray[BufferId], index = -1) =
+    e.state.jumpList = jumpsTo(ids, index)
+
+  proc fourBuffers(e: Editor): array[4, BufferId] =
+    e.keepStartBuffer()
+    result[0] = e.activeWindow.tabBufferId
+    for i in 1 .. 3:
+      result[i] = e.openNew()
+
+  test "shows the most recent buffer of the jump list":
+    # Vim 9.2: :e a b c d, :b a, :b c, :bd shows a
+    let e = createTestEditor()
+    let (a, b, c, d) = block:
+      let ids = e.fourBuffers()
+      (ids[0], ids[1], ids[2], ids[3])
+    e.show(c)
+    e.setJumps([a, b, c, d, a])
+    check e.deleteCurrentBuffer().isOk
+    check e.bufferById(c).isNone
+    check e.activeWindow.tabBufferId == a
+
+  test "after :e and :b, shows the buffer left most recently":
+    # Vim 9.2: :e a b c d, :b a, :b c, :bd shows a; then :bd shows d
+    let e = createTestEditor()
+    let ids = e.fourBuffers()
+    e.show(ids[0])
+    e.show(ids[2])
+    check e.deleteCurrentBuffer().isOk
+    check e.activeWindow.tabBufferId == ids[0]
+
+  test "passes over the deleted buffer and gone ones in the jump list":
+    # Vim 9.2: :e a b c d, :b b, :bd shows d
+    let e = createTestEditor()
+    let ids = e.fourBuffers()
+    e.show(ids[1])
+    e.setJumps([ids[0], ids[2], ids[3], BufferId(99999), ids[1]])
+    check e.deleteCurrentBuffer().isOk
+    check e.activeWindow.tabBufferId == ids[3]
+
+  test "without a jump shows the next buffer by number, else the previous":
+    let e = createTestEditor()
+    let ids = e.fourBuffers()
+    e.show(ids[1])
+    e.setJumps([])
+    check e.deleteCurrentBuffer().isOk
+    check e.activeWindow.tabBufferId == ids[2]
+    e.show(ids[3])
+    check e.deleteCurrentBuffer().isOk
+    check e.activeWindow.tabBufferId == ids[2]
+
+  test "going back in the jump list, older entries come first, then newer":
+    let e = createTestEditor()
+    let ids = e.fourBuffers()
+    e.show(ids[3])
+    e.setJumps([ids[1], ids[3], ids[2]], index = 1)
+    check e.deleteCurrentBuffer().isOk
+    check e.activeWindow.tabBufferId == ids[1]
+    e.show(ids[2])
+    e.setJumps([ids[2], ids[2], ids[0]], index = 1)
+    check e.deleteCurrentBuffer().isOk
+    check e.activeWindow.tabBufferId == ids[0]
+
+  test "picks from the jump list of the window left on it":
+    # Vim 9.2: :e a b c, :split, :e d, :b c, then :bd shows b from the new
+    # window (the one left has [a, b]), d from the old one
+    for fromNew in [true, false]:
+      let e = createTestEditor()
+      let ids = e.fourBuffers()
+      e.show(ids[2])
+      let oldWin = e.activeWindow
+      check e.vsplit().isOk
+      let newWin = e.activeWindow
+      require newWin != oldWin
+      newWin.jumps = jumpsTo([ids[0], ids[1], ids[2], ids[3]])
+      oldWin.jumps = jumpsTo([ids[0], ids[1]])
+      if not fromNew:
+        e.windowManager.activateWindow(e.windowManager.windows.find(oldWin))
+        e.syncActiveWindow()
+      check e.deleteCurrentBuffer().isOk
+      check e.windowManager.windows.len == 1
+      check e.activeWindow == (if fromNew: oldWin else: newWin)
+      check e.activeWindow.tabBufferId == (if fromNew: ids[1] else: ids[3])
+
+  test "closes the other windows showing it and keeps the last one":
+    let e = createTestEditor()
+    e.keepStartBuffer()
+    let a = e.activeWindow.tabBufferId
+    let b = e.openNew()
+    check e.vsplit().isOk
+    check e.vsplit().isOk
+    require e.windowManager.windows.len == 3
+    for win in e.windowManager.windows:
+      require win.tabBufferId == b
+    check e.deleteCurrentBuffer().isOk
+    check e.windowManager.windows.len == 1
+    check e.activeWindow.tabBufferId == a
+
+  test "the focus goes where closing the active window sends it":
+    let e = createTestEditor()
+    e.keepStartBuffer()
+    let a = e.activeWindow.tabBufferId
+    let b = e.openNew()
+    let left = e.activeWindow
+    check e.vsplit().isOk
+    let right = e.activeWindow
+    require right != left
+    e.windowManager.activateWindow(e.windowManager.windows.find(left))
+    e.syncActiveWindow()
+    e.show(a)
+    e.windowManager.activateWindow(e.windowManager.windows.find(right))
+    e.syncActiveWindow()
+    require e.activeWindow.tabBufferId == b
+    check e.deleteCurrentBuffer().isOk
+    check e.windowManager.windows.len == 1
+    check e.activeWindow == left
+    check e.activeWindow.tabBufferId == a
+
+  test "deleting what another window shows closes it and keeps the focus":
+    let e = createTestEditor()
+    e.keepStartBuffer()
+    let a = e.activeWindow.tabBufferId
+    let b = e.openNew()
+    check e.vsplit().isOk
+    let active = e.activeWindow
+    e.show(a)
+    check e.deleteBufferByArg($b.int).isOk
+    check e.bufferById(b).isNone
+    check e.windowManager.windows.len == 1
+    check e.activeWindow == active
+    check e.activeWindow.tabBufferId == a
+
+  test "deleting the last buffer keeps the active window for a new one":
+    let e = createTestEditor()
+    let a = e.activeWindow.tabBufferId
+    check e.vsplit().isOk
+    let active = e.activeWindow
+    check e.deleteCurrentBuffer().isOk
+    check e.windowManager.windows.len == 1
+    check e.activeWindow == active
+    check e.bufferById(a).isNone
+    check e.activeBuffer().fullPath.isNone
+
+  test "a viewer over the buffer stays and resumes on another":
+    let e = createTestEditor()
+    e.keepStartBuffer()
+    let a = e.activeWindow.tabBufferId
+    let b = e.openNew()
+    check e.vsplit().isOk
+    let active = e.activeWindow
+    let bmState = newBufferManagerState()
+    bmState.updateEntries(e.getBufferInfos(e.commandTab().id))
+    discard e.enterViewerMode(
+      EditorMode.BufferManager,
+      ModeState(kind: mskBufferManager, bufferManager: bmState),
+      bmState.createBufferManagerTextBuffer(),
+      vpInPlace,
+    )
+    require active.viewerEntry.isSome
+    let r = HandlerResult(kind: hrBufferManagerDeleteBuffer, deleteBufferId: b)
+    discard e.processResult(r, e.activeBuffer())
+    check e.bufferById(b).isNone
+    check e.windowManager.windows.len == 1
+    check e.activeWindow == active
+    check e.activeWindow.modeState.kind == mskBufferManager
+    check e.activeWindow.tabBufferId == a
+
+  test "the FileTree is not left alone":
+    let e = createTestEditor()
+    e.keepStartBuffer()
+    let a = e.activeWindow.tabBufferId
+    discard e.openNew()
+    e.toggleFileTree(none(string), e.activeBuffer())
+    require e.windowManager.windows.len == 2
+    for i, win in e.windowManager.windows:
+      if not win.isSidebar:
+        e.windowManager.activateWindow(i)
+    e.syncActiveWindow()
+    check e.deleteCurrentBuffer().isOk
+    check e.windowManager.windows.len == 2
+    check e.activeWindow.tabBufferId == a
+
+suite "Editor - :bdelete (deleteCurrentBuffer)":
   test "switches the active window to a survivor when other buffers exist":
     # Regression: :bd used to call closeWindow, closing the window even when
     # other buffers were still in the buffer list.
@@ -3535,7 +3731,7 @@ suite "Editor - :bdelete (deleteCurrentBuffer) keeps the window open":
     check e.activeBuffer().id != originalId
     check e.activeBuffer().fullPath.isNone # [No Name]
 
-  test "leaves other windows showing different buffers untouched":
+  test "closes the window and leaves another showing a different buffer untouched":
     let e = createTestEditor()
     let f1 = getTempDir() / "moe_test_bd_otherwin_1.txt"
     let f2 = getTempDir() / "moe_test_bd_otherwin_2.txt"
@@ -3558,13 +3754,16 @@ suite "Editor - :bdelete (deleteCurrentBuffer) keeps the window open":
     let otherBufferRef = e.windowManager.windows[otherIdx].buffer
     check otherBufferRef.id != f2Id
 
+    let otherWindow = e.windowManager.windows[otherIdx]
+
     check e.deleteCurrentBuffer().isOk
 
-    check e.windowManager.windows.len == 2
+    check e.windowManager.windows.len == 1
     check e.bufferById(f2Id).isNone
-    check e.windowManager.windows[otherIdx].buffer == otherBufferRef # untouched
+    check e.activeWindow == otherWindow
+    check otherWindow.buffer == otherBufferRef # untouched
 
-  test "switches every window showing the deleted buffer to a survivor":
+  test "keeps one of the windows showing the deleted buffer, on a survivor":
     let e = createTestEditor()
     let f1 = getTempDir() / "moe_test_bd_shared_1.txt"
     let f2 = getTempDir() / "moe_test_bd_shared_2.txt"
@@ -3588,8 +3787,8 @@ suite "Editor - :bdelete (deleteCurrentBuffer) keeps the window open":
     check e.deleteCurrentBuffer().isOk
 
     check e.bufferById(f2Id).isNone
-    for w in e.windowManager.windows:
-      check w.buffer.id != f2Id # every window moved off f2
+    check e.windowManager.windows.len == 1
+    check e.activeBuffer().id != f2Id
 
   test "prunes the deleted buffer's id from every window's bufferIds":
     let e = createTestEditor()

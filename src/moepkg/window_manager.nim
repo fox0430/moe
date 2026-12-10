@@ -972,18 +972,21 @@ proc retileAfterClose(wm: EditorWindowManager, closed: ViewPort, status: WindowS
             wm.windows[idx].viewport.width = boxWidth
           wm.equalizeHeightsInGroup(allIdx, boxHeight, boxY, status)
 
-proc closeWindow*(
+proc closeWindowAt*(
     wm: EditorWindowManager,
+    index: int,
     status: WindowStatus,
     screenWidth: int = -1,
     screenHeight: int = -1,
     splitRight = false,
     splitBelow = false,
 ): bool =
-  ## Close the active window and redistribute space to remaining windows
-  ## Returns true if this was the last window (editor should quit)
+  ## Close the window at `index` and redistribute space to remaining windows.
+  ## Returns true if this was the last window (editor should quit).
   ## Note: The last window is never actually deleted - only the quit flag is returned
-  ## The space and the focus go to the windows on one side (`siblingOf`).
+  ## The space goes to the windows on one side (`siblingOf`). Closing the
+  ## active window moves the focus there too; closing another one keeps it, as
+  ## Vim's win_close.
 
   # If only one window left, indicate should quit but don't delete the window
   # This ensures windows.len >= 1 invariant is maintained
@@ -992,17 +995,24 @@ proc closeWindow*(
 
   # Store the viewport of the window being closed
   let
-    closedWindow = wm.windows[wm.activeWindowIndex]
+    closingActive = index == wm.activeWindowIndex
+    keep =
+      if closingActive or wm.activeWindowIndex >= wm.windows.len:
+        nil
+      else:
+        wm.windows[wm.activeWindowIndex]
+    closedWindow = wm.windows[index]
     closedX = closedWindow.viewport.x
     closedY = closedWindow.viewport.y
     closedWidth = closedWindow.viewport.width
     closedHeight = closedWindow.viewport.height
 
-  # Remove the active window
-  wm.windows.delete(wm.activeWindowIndex)
+  wm.windows.delete(index)
 
   # Adjust active index if needed
-  if wm.activeWindowIndex >= wm.windows.len:
+  if keep != nil:
+    wm.activeWindowIndex = wm.windows.find(keep)
+  elif wm.activeWindowIndex >= wm.windows.len:
     wm.activeWindowIndex = wm.windows.len - 1
 
   # Copies: the re-layout changes the viewports in place.
@@ -1020,7 +1030,8 @@ proc closeWindow*(
   let sibling = wm.siblingOf(closed, splitRight, splitBelow)
   if sibling.isSome:
     wm.takeSpace(closed, sibling.get, before, status)
-    wm.activeWindowIndex = wm.topLeft(sibling.get.windows)
+    if keep == nil:
+      wm.activeWindowIndex = wm.topLeft(sibling.get.windows)
   else:
     wm.retileAfterClose(closed, status)
 
@@ -1040,6 +1051,19 @@ proc closeWindow*(
   wm.validateViewportInvariants(screenWidth, screenHeight)
 
   return false # Not the last window, don't quit
+
+proc closeWindow*(
+    wm: EditorWindowManager,
+    status: WindowStatus,
+    screenWidth: int = -1,
+    screenHeight: int = -1,
+    splitRight = false,
+    splitBelow = false,
+): bool =
+  ## Close the active window (`closeWindowAt`).
+  wm.closeWindowAt(
+    wm.activeWindowIndex, status, screenWidth, screenHeight, splitRight, splitBelow
+  )
 
 proc onlyWindow*(wm: EditorWindowManager, screenWidth: int, screenHeight: int) =
   ## Close all windows except the active one and resize it to fill the screen.

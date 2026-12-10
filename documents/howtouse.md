@@ -668,6 +668,14 @@ jumps are in the lines Terminal-Normal shows.
 When `:b name` or `:bd name` matches several buffers equally, it reports
 `E93: More than one match`; use the number from `:ls` or a longer path instead.
 
+`:bd` deletes a buffer as Vim does: the windows showing it close, but never the
+last window (the FileTree does not count). The window that stays shows the
+buffer most recently left in its own jump list, else the next buffer by
+number, else the previous one; with no buffer left, an empty `[No Name]`.
+Closing the current window moves the focus as `:q` does, while closing another
+one leaves it where it is. A window where a list such as the buffer manager
+covers the buffer stays open and shows the other buffer once the list closes.
+
 <!-- AUTO-GEN:start BufferManagerMode -->
 | Keys | Description |
 |:---|:---|
