@@ -103,6 +103,31 @@ suite "Completion - extractPrefixBeforeCursor":
     let prefix = extractPrefixBeforeCursor("", 0)
     check prefix == ""
 
+suite "Completion - word extraction by column":
+  # Columns count characters, so a wide character before the cursor is one
+  # column however many bytes it takes.
+  test "Words with wide characters":
+    check extractWordAtPosition("aé日 xyz", 1) == "aé日"
+    check extractWordAtPosition("aé日 xyz", 3) == "aé日"
+    check extractWordAtPosition("aé日 xyz", 5) == "xyz"
+    check extractPrefixBeforeCursor("aé日 xyz", 3) == "aé日"
+    check extractPrefixBeforeCursor("aé日 xyz", 6) == "xy"
+    check extractPathPrefixBeforeCursor("é /日/x", 6) == "/日/x"
+
+  test "A column at the end of the line":
+    check extractWordAtPosition("日本", 2) == "日本"
+    check extractPrefixBeforeCursor("日本", 2) == "日本"
+    check extractPathPrefixBeforeCursor("/日", 2) == "/日"
+
+  test "A column past the end of the line":
+    check extractWordAtPosition("日本", 3) == ""
+    check extractPrefixBeforeCursor("日本", 3) == ""
+    check extractPathPrefixBeforeCursor("/日", 3) == ""
+
+  test "Words are cut at wide characters that are not word characters":
+    check extractWords("ab、cd。ef") == @["ab", "cd", "ef"]
+    check extractWords("日本語") == @["日本語"]
+
 suite "Completion - CompletionManager":
   test "newCompletionManager creates idle manager":
     let mgr = newCompletionManager()

@@ -881,8 +881,7 @@ proc triggerLspCompletionRequest*(
     return
 
   # Extract prefix for debounce/skip check
-  let line = buffer.getLine(state.cursor.line)
-  let prefix = extractPrefixBeforeCursor(line, state.cursor.column)
+  let prefix = prefixBeforeCursor(buffer, state.cursor.line, state.cursor.column)
   handler.completionManager.updateCompletionContext(
     buffer,
     state.cursor.line,
@@ -971,13 +970,19 @@ proc completeTypedWord(
 ): bool =
   ## Offer candidates for the path or word before the cursor, as typing does.
   ## False when the word is too short to offer any.
-  let line = buffer.getLine(state.cursor.line)
-  if extractPathPrefixBeforeCursor(line, state.cursor.column).len > 0:
+  # Read in a scope of its own, so a long line is not held through the scan.
+  var isPath, isShort: bool
+  block:
+    let line = buffer.getLine(state.cursor.line)
+    isPath = extractPathPrefixBeforeCursor(line, state.cursor.column).len > 0
+    isShort =
+      extractPrefixBeforeCursor(line, state.cursor.column).len < AutoTriggerPrefixLength
+  if isPath:
     handler.completionManager.triggerPathCompletion(
       buffer, state.cursor.line, state.cursor.column
     )
     return true
-  if extractPrefixBeforeCursor(line, state.cursor.column).len < AutoTriggerPrefixLength:
+  if isShort:
     return false
   # Show buffer completions immediately, LSP will update when ready
   handler.triggerLspCompletionRequest(buffer, state)
@@ -1254,9 +1259,7 @@ proc handleInsertModeKey*(
           handler.handleBackspace(buffer, state)
       if handler.completionManager.isPathCompletion:
         # Re-check path context after backspace
-        let line = buffer.getLine(state.cursor.line)
-        let pathPrefix = extractPathPrefixBeforeCursor(line, state.cursor.column)
-        if pathPrefix.len > 0:
+        if pathPrefixBeforeCursor(buffer, state.cursor.line, state.cursor.column).len > 0:
           handler.completionManager.triggerPathCompletion(
             buffer, state.cursor.line, state.cursor.column
           )
