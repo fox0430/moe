@@ -2119,6 +2119,9 @@ proc enterPickerOverlay*(
   # first, so an error closing the command line leaves shows.
   state.statusMessage = ""
   state.leaveOverlay()
+  # No resume reaches the last one now: this one takes its place as it
+  # closes. Its items go at once.
+  state.lastPicker = nil
   state.overlay = some(okPicker)
   session.origin = origin
   session.normal = false

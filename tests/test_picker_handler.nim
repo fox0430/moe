@@ -448,8 +448,17 @@ suite "picker: resume":
     let open = e.state.picker
     check e.resumeNow()
     check e.state.picker == open
-    check e.state.lastPicker == open
     check e.state.input.line.text == "beta"
+
+  test "Another one opened lets the last one go, and takes its place":
+    let e = newPickerEditor()
+    e.typeKeys(":picker buffers<Enter>bet<Esc><Esc>")
+    check not e.state.lastPicker.isNil
+    e.typeKeys(":picker buffers<Enter>")
+    check e.state.lastPicker.isNil
+    e.typeKeys("alp<Esc><Esc>")
+    e.typeKeys(":picker resume<Enter>")
+    check e.state.input.line.text == "alp"
 
   test "With no picker to go back to, it beeps":
     let e = newPickerEditor()
