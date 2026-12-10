@@ -164,11 +164,32 @@ proc handleDeleteChar*(
     # `.` still repeats an `x`, not a `dl`.
     ctx.recordChange(change)
     return ok(())
-  let lineContent = ctx.buffer.getLine(ctx.cursor.line)
+  # Read what is needed from the line in a scope of its own, so the copy is
+  # gone before the deletion: a long line is costly to hold twice.
+  var
+    lineLen = 0
+    isPair = false
+    pairText = ""
+    deletedText = ""
+  block:
+    let lineContent = ctx.buffer.getLine(ctx.cursor.line)
+    lineLen = lineContent.charLen
+    if ctx.cursor.column < lineLen:
+      deletedText = lineContent.charSubStr(
+        ctx.cursor.column, min(actualCount, lineLen - ctx.cursor.column)
+      )
+    if ctx.state.autoDeleteParen and actualCount == 1 and ctx.cursor.column < lineLen:
+      # Guard only the probe: keep withTransaction's untrustworthy-state raise visible.
+      try:
+        isPair = isAdjacentPair(lineContent, ctx.cursor.column)
+      except CatchableError:
+        discard
+      if isPair:
+        pairText = lineContent.charSubStr(ctx.cursor.column, 2)
 
   # At or past the end of the line, Vim's `dl` deletes nothing, without a
   # beep, but still drops curswant and is the change `.` repeats.
-  if ctx.cursor.column >= lineContent.charLen:
+  if ctx.cursor.column >= lineLen:
     ctx.state.preferredColumn = -1
     ctx.recordChange(change)
     return ok(())
@@ -176,13 +197,6 @@ proc handleDeleteChar*(
   # Auto-delete adjacent matching brackets or quotes only (e.g., [] () {} "" '')
   if ctx.state.autoDeleteParen and actualCount == 1:
     let cursorCol = ctx.cursor.column
-
-    # Guard only the probe: keep withTransaction's untrustworthy-state raise visible.
-    var isPair = false
-    try:
-      isPair = isAdjacentPair(lineContent, cursorCol)
-    except CatchableError:
-      discard
 
     if isPair:
       let txr =
@@ -206,7 +220,7 @@ proc handleDeleteChar*(
         return err(txr.error)
 
       # Both chars were deleted, so both go in the register
-      storeDeletedText(ctx, lineContent.charSubStr(cursorCol, 2), false)
+      storeDeletedText(ctx, pairText, false)
       ctx.recordChange(change)
 
       ctx.settleAfterDeleteChar()
@@ -215,10 +229,8 @@ proc handleDeleteChar*(
 
   # Normal delete logic
   # Calculate how many characters we can actually delete
-  let charsAvailable = lineContent.charLen - ctx.cursor.column
+  let charsAvailable = lineLen - ctx.cursor.column
   let charsToDelete = min(actualCount, charsAvailable)
-
-  let deletedText = lineContent.charSubStr(ctx.cursor.column, charsToDelete)
 
   if charsToDelete > 1:
     let txr = withTransaction(ctx.buffer, "delete " & $charsToDelete & " chars"):

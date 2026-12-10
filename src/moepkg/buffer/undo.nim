@@ -758,15 +758,11 @@ proc redoChange(b: TextBuffer, change: BufferChange): Result[(), string] =
     of ckDeleteLine:
       b.backendDeleteLine(change.deleteLineIdx)
     of ckDeleteRange:
-      # Re-apply delete range using the same logic as the original deleteRange
-      # Handle both single-line and multi-line deletions correctly
-      let startPos = change.deleteStartPos
-      let endPos = change.deleteEndPos
-
-      if startPos.line == endPos.line:
-        discard b.deleteRangeSingleLine(b.getLine(startPos.line), startPos, endPos)
-      else:
-        discard b.deleteRangeMultiLine(startPos, endPos)
+      # The bytes recorded, from the byte recorded, as ckDeleteText.
+      b.backendDeleteAtLineCol(
+        change.deleteStartPos.line, change.deleteRangeByteOffset,
+        change.deletedRangeText.len,
+      )
     of ckReplaceLine:
       b.backendReplaceLine(change.replaceLineIdx, change.replaceLineNewText)
     of ckReplaceLines:

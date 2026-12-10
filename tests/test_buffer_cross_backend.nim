@@ -835,6 +835,15 @@ suite "CrossBackend - backendDeleteAtLineCol range":
       b.backendDeleteAtLineCol(1, 1, 1)
       check b.lines == @["abc", "df", "ghi"]
 
+suite "CrossBackend - lineByteLen":
+  for be in BufferBackend:
+    test "matches the line's byte length, 0 out of range [" & $be & "]":
+      let b = buf("abc\n\naé日\n\xF0x\n", be)
+      for i in 0 ..< b.len:
+        check b.lineByteLen(i) == b.getLine(i).len
+      check b.lineByteLen(-1) == 0
+      check b.lineByteLen(b.len) == 0
+
 suite "CrossBackend - NoUndo Procs":
   for be in BufferBackend:
     test "replaceLinesNoUndo swaps a line [" & $be & "]":

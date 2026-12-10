@@ -431,6 +431,12 @@ proc getLine*(rope: Rope, lineNumber: int): string =
     return ""
   substringBytes(rope.root, start, length)
 
+proc lineByteLen*(rope: Rope, lineNumber: int): int =
+  ## Byte length of a line without copying it; 0 out of range, as `getLine`.
+  if lineNumber < 0 or lineNumber >= rope.cachedLineCount:
+    return 0
+  max(0, rope.lineEndByteOffset(lineNumber) - rope.lineStartByteOffset(lineNumber))
+
 proc `[]`*(rope: Rope, lineNumber: int): string =
   rope.getLine(lineNumber)
 
