@@ -181,29 +181,49 @@ proc popupBorderStyle*(): Style =
 # Forward declaration
 proc cancelCompletion*(mgr: CompletionManager)
 
-proc isDigitRune(r: Rune): bool =
-  ## Check if a rune is an ASCII digit (0-9)
-  let code = int(r)
-  code >= ord('0') and code <= ord('9')
+iterator wordSpans(line: string): Slice[int] =
+  ## The bytes of every word of `line` at least `MinWordLength` bytes long.
+  ## Walks the line in place: a long line is costly to split into a seq.
+  # Use `chars` like the buffer does, so invalid bytes don't borrow
+  # neighbours. Carrier runes aren't word chars, so a word is never cut
+  # through one.
+  var
+    bytePos = 0
+    wordStart = 0
+  for (r, size) in line.chars:
+    if not r.isWordChar:
+      if bytePos - wordStart >= MinWordLength:
+        yield wordStart ..< bytePos
+      wordStart = bytePos + size
+    bytePos += size
+
+  # Don't forget the last word
+  if bytePos - wordStart >= MinWordLength:
+    yield wordStart ..< bytePos
 
 proc extractWords*(line: string): seq[string] =
   ## Extract all words from a line
-  result = @[]
-  var currentWord = ""
+  for span in line.wordSpans:
+    result.add(line[span])
 
-  # Use `chars` like the buffer does, so invalid bytes don't borrow
-  # neighbours. Carrier runes aren't word chars, so `$r` is safe.
-  for (r, _) in line.chars:
-    if r.isWordChar:
-      currentWord.add($r)
-    else:
-      if currentWord.len >= MinWordLength:
-        result.add(currentWord)
-      currentWord = ""
-
-  # Don't forget the last word
-  if currentWord.len >= MinWordLength:
-    result.add(currentWord)
+proc runBeforeColumn(
+    line: string, col: int, isMember: proc(r: Rune): bool {.nimcall.}
+): Slice[int] =
+  ## The bytes of the run of `isMember` characters that ends at character
+  ## `col`, or `-1 .. -1` when `col` is past the end of the line. Walks the
+  ## line in place: a per-character copy of a long line costs four bytes per
+  ## character on every keystroke.
+  var
+    bytePos = 0
+    runStart = 0
+  for _ in 0 ..< col:
+    if bytePos >= line.len:
+      return -1 .. -1
+    let (r, size) = line.charAtByte(bytePos)
+    bytePos += size
+    if not r.isMember:
+      runStart = bytePos
+  runStart ..< bytePos
 
 proc extractWordAtPosition*(line: string, col: int): string =
   ## Extract the word at the given column position
@@ -212,24 +232,21 @@ proc extractWordAtPosition*(line: string, col: int): string =
     return ""
 
   # `col` is a buffer column, so the characters must be counted the same way.
-  let runes = line.toCharRunes()
-
-  if col > runes.len:
+  let before = line.runBeforeColumn(col, isWordChar)
+  if before.a < 0:
     return ""
 
-  # Find word start (go backwards from col)
-  var startIdx = col
-  while startIdx > 0 and startIdx <= runes.len and runes[startIdx - 1].isWordChar:
-    dec startIdx
-
   # Find word end (go forward from col)
-  var endIdx = col
-  while endIdx < runes.len and runes[endIdx].isWordChar:
-    inc endIdx
+  var endByte = before.b + 1
+  while endByte < line.len:
+    let (r, size) = line.charAtByte(endByte)
+    if not r.isWordChar:
+      break
+    endByte += size
 
   # Sliced out of the line rather than rebuilt from runes: `$` on an
   # undecodable byte would emit invalid UTF-8.
-  line.charSubStr(startIdx, endIdx - startIdx)
+  line[before.a ..< endByte]
 
 proc extractPrefixBeforeCursor*(line: string, col: int): string =
   ## Extract the word prefix before the cursor
@@ -238,24 +255,33 @@ proc extractPrefixBeforeCursor*(line: string, col: int): string =
     return ""
 
   # `col` is a buffer column, so the characters must be counted the same way.
-  let runes = line.toCharRunes()
-
-  if col > runes.len:
+  let before = line.runBeforeColumn(col, isWordChar)
+  if before.a < 0:
     return ""
 
-  # Go backwards from cursor to find word start
-  var startIdx = col
-  while startIdx > 0 and runes[startIdx - 1].isWordChar:
-    dec startIdx
-
   # Sliced, not rebuilt from runes (see `extractWordAtPosition`).
-  line.charSubStr(startIdx, col - startIdx)
+  line[before]
+
+proc prefixBeforeCursor*(buffer: TextBuffer, line, col: int): string =
+  ## `extractPrefixBeforeCursor` on a buffer line. The line is freed on
+  ## return: a temporary in the caller would live to the end of the caller.
+  extractPrefixBeforeCursor(buffer.getLine(line), col)
+
+proc wordAtPosition(buffer: TextBuffer, line, col: int): string =
+  ## `extractWordAtPosition` on a buffer line, freed on return (see
+  ## `prefixBeforeCursor`).
+  extractWordAtPosition(buffer.getLine(line), col)
 
 proc isPathChar*(r: Rune): bool =
   ## Check if a rune is part of a file path
   ## Includes alphanumeric, underscore, dash, dot, slash, tilde
-  r.isAlpha or r.isDigitRune or r == '_'.Rune or r == '-'.Rune or r == '.'.Rune or
-    r == '/'.Rune or r == '~'.Rune
+  let c = r.int32
+  if c < 0x80:
+    # ASCII first, as in `isWordChar`: `isAlpha` binary-searches even for ASCII.
+    return
+      c in 'a'.ord .. 'z'.ord or c in 'A'.ord .. 'Z'.ord or c in '0'.ord .. '9'.ord or
+      c == '_'.ord or c == '-'.ord or c == '.'.ord or c == '/'.ord or c == '~'.ord
+  r.isAlpha
 
 proc extractPathPrefixBeforeCursor*(line: string, col: int): string =
   ## Extract the path prefix before the cursor position.
@@ -266,24 +292,23 @@ proc extractPathPrefixBeforeCursor*(line: string, col: int): string =
     return ""
 
   # `col` is a buffer column, so the characters must be counted the same way.
-  let runes = line.toCharRunes()
-
-  if col > runes.len:
+  let before = line.runBeforeColumn(col, isPathChar)
+  if before.a < 0:
     return ""
 
-  # Go backwards from cursor to find path start
-  var startIdx = col
-  while startIdx > 0 and runes[startIdx - 1].isPathChar:
-    dec startIdx
-
   # Sliced, not rebuilt from runes (see `extractWordAtPosition`).
-  let prefix = line.charSubStr(startIdx, col - startIdx)
+  let prefix = line[before]
 
   # Only return as path prefix if it contains a slash
   if '/' in prefix:
     return prefix
   else:
     return ""
+
+proc pathPrefixBeforeCursor*(buffer: TextBuffer, line, col: int): string =
+  ## `extractPathPrefixBeforeCursor` on a buffer line, freed on return (see
+  ## `prefixBeforeCursor`).
+  extractPathPrefixBeforeCursor(buffer.getLine(line), col)
 
 proc collectWordSet(
     buffer: TextBuffer, otherBuffers: seq[TextBuffer]
@@ -295,8 +320,9 @@ proc collectWordSet(
   var seen = initHashSet[BufferId]()
   seen.incl(buffer.id)
   for lineIdx in 0 ..< buffer.len:
-    for word in extractWords(buffer.getLine(lineIdx)):
-      result.incl(word)
+    let line = buffer.getLine(lineIdx)
+    for span in line.wordSpans:
+      result.incl(line[span])
 
   # Collect words from other open FileEditMode buffers, scanning each distinct
   # buffer once (the same buffer can appear in multiple split windows).
@@ -305,8 +331,9 @@ proc collectWordSet(
       continue
     seen.incl(otherBuf.id)
     for lineIdx in 0 ..< otherBuf.len:
-      for word in extractWords(otherBuf.getLine(lineIdx)):
-        result.incl(word)
+      let line = otherBuf.getLine(lineIdx)
+      for span in line.wordSpans:
+        result.incl(line[span])
 
 proc collectBufferWords*(
     buffer: TextBuffer, excludePos: BufferPosition, otherBuffers: seq[TextBuffer] = @[]
@@ -316,8 +343,7 @@ proc collectBufferWords*(
   ## callers rank the entries by match score downstream.
   var wordSet = collectWordSet(buffer, otherBuffers)
 
-  let currentWord =
-    extractWordAtPosition(buffer.getLine(excludePos.line), excludePos.column)
+  let currentWord = wordAtPosition(buffer, excludePos.line, excludePos.column)
   if currentWord.len > 0:
     wordSet.excl(currentWord)
 
@@ -916,8 +942,7 @@ proc triggerPathCompletion*(
 ) =
   ## Trigger file path completion at the current cursor position.
   ## Uses collectFilePaths from command_completion to gather entries.
-  let line = buffer.getLine(cursorLine)
-  let fullPathPrefix = extractPathPrefixBeforeCursor(line, cursorCol)
+  let fullPathPrefix = pathPrefixBeforeCursor(buffer, cursorLine, cursorCol)
 
   if fullPathPrefix.len == 0:
     mgr.cancelCompletion()
@@ -1004,7 +1029,7 @@ proc refreshBufferWords(
   # Build allWords straight from the cached set (no full-set copy on a cache
   # hit): drop the word under the cursor, then append language keywords that are
   # not already offered as a buffer word.
-  let currentWord = extractWordAtPosition(buffer.getLine(cursorLine), cursorCol)
+  let currentWord = wordAtPosition(buffer, cursorLine, cursorCol)
   mgr.allWords = newSeqOfCap[string](mgr.wordCache.len)
   for word in mgr.wordCache:
     if word != currentWord:
@@ -1047,8 +1072,7 @@ proc triggerCompletion*(
 ) =
   ## Trigger completion at current cursor position
   ## Optionally includes language-specific keywords
-  let line = buffer.getLine(cursorLine)
-  let prefix = extractPrefixBeforeCursor(line, cursorCol)
+  let prefix = prefixBeforeCursor(buffer, cursorLine, cursorCol)
 
   # Collect words (cached against the source buffers' change sequences)
   mgr.refreshBufferWords(buffer, cursorLine, cursorCol, language)
@@ -1092,7 +1116,7 @@ proc completeAfterBackspace*(
   ## word ends the completion. Deleting into the text the server was asked
   ## about, or with an incomplete answer, drops the server's candidates and is
   ## true, as the server must be asked again.
-  let prefix = extractPrefixBeforeCursor(buffer.getLine(cursorLine), cursorCol)
+  let prefix = prefixBeforeCursor(buffer, cursorLine, cursorCol)
   if cursorLine != mgr.menu.triggerLine or cursorCol <= mgr.menu.triggerCol or
       prefix.len < MinPrefixLength:
     mgr.cancelCompletion()
@@ -1535,8 +1559,7 @@ proc triggerLspCompletion*(
 ) =
   ## Initialize completion state for LSP request
   ## Call this before starting the LSP request
-  let line = buffer.getLine(cursorLine)
-  let prefix = extractPrefixBeforeCursor(line, cursorCol)
+  let prefix = prefixBeforeCursor(buffer, cursorLine, cursorCol)
 
   # Collect words as fallback (cached against the source buffers' change seqs)
   mgr.refreshBufferWords(buffer, cursorLine, cursorCol, language)
