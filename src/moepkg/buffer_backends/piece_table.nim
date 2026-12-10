@@ -689,6 +689,13 @@ proc getLine*(pt: PieceTable, lineNumber: int): string =
     return ""
   pt.substringBytes(start, length)
 
+proc lineByteLen*(pt: PieceTable, lineNumber: int): int =
+  ## Byte length of a line without copying it; 0 out of range, as `getLine`.
+  if lineNumber < 0 or lineNumber >= pt.cachedLineCount:
+    return 0
+  let (start, endOff) = pt.lineByteRange(lineNumber)
+  max(0, endOff - start)
+
 proc `[]`*(pt: PieceTable, lineNumber: int): string =
   pt.getLine(lineNumber)
 

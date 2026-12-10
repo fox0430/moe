@@ -111,13 +111,13 @@ proc backendReplaceLines*(
   for _ in overlap ..< deleteCount:
     b.storeDeleteLine(start + overlap)
 
-proc deletableBytesFrom(b: TextBuffer, line, col, atLeast: int): int =
+proc deletableBytesFrom(b: TextBuffer, line, col, lineLen, atLeast: int): int =
   ## Bytes from (line, col) to the buffer end, newlines included. Stops once
   ## `atLeast` is reached to avoid walking a large buffer.
-  result = b.getLine(line).len - col
+  result = lineLen - col
   var i = line + 1
   while result < atLeast and i < b.len:
-    result += 1 + b.getLine(i).len
+    result += 1 + b.lineByteLen(i)
     inc i
 
 proc backendDeleteAtLineCol*(b: TextBuffer, line, col, count: int) =
@@ -129,13 +129,13 @@ proc backendDeleteAtLineCol*(b: TextBuffer, line, col, count: int) =
   if line < 0 or line >= b.len:
     raise newException(IndexDefect, "Delete line out of bounds: " & $line)
 
-  let lineLen = b.getLine(line).len
+  let lineLen = b.lineByteLen(line)
   if col < 0 or col > lineLen:
     raise newException(
       IndexDefect, "Delete column out of bounds: " & $col & " of " & $lineLen
     )
   # A deletion inside the line cannot reach past the buffer end.
-  if count > lineLen - col and count > b.deletableBytesFrom(line, col, count):
+  if count > lineLen - col and count > b.deletableBytesFrom(line, col, lineLen, count):
     raise newException(
       IndexDefect, "Delete count reaches past the end of the buffer: " & $count
     )
@@ -286,103 +286,3 @@ proc insertTextWithNewlines*(
     )
 
   # Line arrays and modified mark follow in pushUndoChange.
-
-proc buildMergedLine*(prefix: string, suffix: string): string {.inline.} =
-  ## Helper to build a merged line from prefix and suffix
-  prefix & suffix
-
-proc deleteRangeSingleLine*(
-    b: TextBuffer, line: string, startPos, endPos: BufferPosition
-): bool {.discardable.} =
-  ## Handle single-line deletion.
-  ## Returns true if the deletion joined this line with the next one
-  ## (so callers can shift folds/bookmarks accordingly).
-  let lineLen = line.charLen
-  var joinedWithNext = false
-
-  # Check if selection extends to or past line end (includes newline)
-  if endPos.column >= lineLen:
-    # Delete from startPos to end of line, then join with next line
-    if endPos.line < b.len - 1:
-      # Multi-line: join with next line
-      let nextLine = b.getLine(endPos.line + 1)
-      let prefix =
-        if startPos.column <= lineLen:
-          line.charSubStr(0, startPos.column)
-        else:
-          ""
-      let newLine = buildMergedLine(prefix, nextLine)
-
-      # Delete current and next line, insert combined
-      b.backendDeleteLine(endPos.line + 1)
-      b.backendDeleteLine(startPos.line)
-      b.backendInsertLine(startPos.line, newLine)
-      joinedWithNext = true
-    else:
-      # Last line: just delete to end
-      let newLine =
-        if startPos.column <= lineLen:
-          line.charSubStr(0, startPos.column)
-        else:
-          ""
-      b.backendDeleteLine(startPos.line)
-      b.backendInsertLine(startPos.line, newLine)
-  elif startPos.column < lineLen and endPos.column < lineLen:
-    # Normal single-line deletion within bounds
-    # Build new line by concatenating prefix and suffix using Unicode-safe substring
-    let prefix = line.charSubStr(0, startPos.column)
-    let suffix = line.charSubStr(endPos.column + 1)
-    let newLine = buildMergedLine(prefix, suffix)
-
-    b.backendDeleteLine(startPos.line)
-    b.backendInsertLine(startPos.line, newLine)
-
-  # Side-array shifts deferred (see insertTextWithNewlines).
-
-  return joinedWithNext
-
-proc deleteRangeMultiLine*(
-    b: TextBuffer, startPos, endPos: BufferPosition
-): bool {.discardable.} =
-  ## Handle multi-line deletion. Returns true when the range also consumed
-  ## `endPos.line + 1` (the join case).
-  let
-    startLine = b.getLine(startPos.line)
-    endLine = b.getLine(endPos.line)
-    endLineLen = endLine.charLen
-
-  # Build prefix (chars before selection start)
-  let prefix =
-    if startPos.column <= startLine.charLen:
-      startLine.charSubStr(0, startPos.column)
-    else:
-      ""
-
-  # Build suffix (chars after selection end)
-  var suffix = ""
-  var extraLineToDelete = -1
-
-  if endPos.column < endLineLen:
-    # Selection ends within the line - keep remaining chars
-    suffix = endLine.charSubStr(endPos.column + 1)
-  elif endPos.line < b.len - 1:
-    # Selection extends to/past line end - join with next line instead
-    suffix = b.getLine(endPos.line + 1)
-    extraLineToDelete = endPos.line + 1
-
-  # Delete extra line if needed
-  if extraLineToDelete >= 0:
-    b.backendDeleteLine(extraLineToDelete)
-
-  # Replace startPos.line with the merged line
-  b.backendDeleteLine(startPos.line)
-  b.backendInsertLine(startPos.line, buildMergedLine(prefix, suffix))
-
-  # Delete lines between startPos and endPos (if any)
-  if endPos.line > startPos.line:
-    for i in countdown(endPos.line, startPos.line + 1):
-      b.backendDeleteLine(i)
-
-  # Side-array shifts deferred (see insertTextWithNewlines).
-
-  return extraLineToDelete >= 0

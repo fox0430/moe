@@ -35,6 +35,7 @@
 ## first. What a newline does there is unspecified and differs by backend.
 
 import std/math
+from std/strutils import delete
 
 const MIN_REBALANCE_LINES = 4 # below this many lines, skip rebalancing (anti-thrash)
 
@@ -202,6 +203,13 @@ proc getLine*(sd: SqrtDecomp, lineNumber: int): string =
   let (blockIdx, localIdx) = sd.findBlock(lineNumber)
   sd.blocks[blockIdx].lines[localIdx]
 
+proc lineByteLen*(sd: SqrtDecomp, lineNumber: int): int =
+  ## Byte length of a line without copying it; 0 out of range, as `getLine`.
+  if lineNumber < 0 or lineNumber >= sd.cachedLineCount:
+    return 0
+  let (blockIdx, localIdx) = sd.findBlock(lineNumber)
+  sd.blocks[blockIdx].lines[localIdx].len
+
 proc `[]`*(sd: SqrtDecomp, lineNumber: int): string =
   ## Bracket operator for accessing lines by index
   sd.getLine(lineNumber)
@@ -338,8 +346,7 @@ proc deleteAtLineCol*(sd: SqrtDecomp, line: int, col: int, count: int = 1) =
 
   while remaining > 0 and endLine < sd.cachedLineCount:
     let (bi, li) = sd.findBlock(endLine)
-    let lineObj = sd.blocks[bi].lines[li]
-    let lineLen = lineObj.len
+    let lineLen = sd.blocks[bi].lines[li].len
 
     let availableInLine = lineLen - endCol
     if remaining <= availableInLine:
@@ -365,42 +372,31 @@ proc deleteAtLineCol*(sd: SqrtDecomp, line: int, col: int, count: int = 1) =
     endCol = endLineLen
 
   if line == endLine:
-    # Single line deletion
+    # Single line deletion, cut in place
     let (bi, li) = sd.findBlock(line)
-    let lineObj = sd.blocks[bi].lines[li]
-    let prefix =
-      if col > 0 and col <= lineObj.len:
-        lineObj[0 ..< col]
-      else:
-        ""
-    let suffix =
-      if endCol < lineObj.len:
-        lineObj[endCol .. ^1]
-      else:
-        ""
-    sd.blocks[bi].lines[li] = prefix & suffix
+    template lineStr(): untyped =
+      sd.blocks[bi].lines[li]
+
+    let
+      first = max(0, min(col, lineStr.len))
+      last = min(endCol, lineStr.len)
+    if first < last:
+      lineStr.delete(first ..< last)
   else:
-    # Multi-line deletion
+    # Multi-line deletion: cut the start line at col and append what follows
+    # endCol on the end line, which is deleted below so its string can be moved.
     let (startBi, startLi) = sd.findBlock(line)
-    let startLineObj = sd.blocks[startBi].lines[startLi]
-    let (endBi2, endLi2) = sd.findBlock(endLine)
-    let endLineObj = sd.blocks[endBi2].lines[endLi2]
+    template startStr(): untyped =
+      sd.blocks[startBi].lines[startLi]
 
-    let prefix =
-      if col > 0 and col <= startLineObj.len:
-        startLineObj[0 ..< col]
-      else:
-        ""
-    let suffix =
-      if endCol < endLineObj.len:
-        endLineObj[endCol .. ^1]
-      else:
-        ""
+    template endStr(): untyped =
+      sd.blocks[endBi].lines[endLi]
 
-    # Replace start line with merged content
-    let mergedLine = prefix & suffix
-    let (bi, li) = sd.findBlock(line)
-    sd.blocks[bi].lines[li] = mergedLine
+    startStr.setLen(max(0, min(col, startStr.len)))
+    let endCut = min(endCol, endStr.len)
+    if endCut > 0:
+      endStr.delete(0 ..< endCut)
+    startStr.add(move(endStr))
 
     # Delete lines from line+1 to endLine (inclusive) in reverse order
     let linesToDelete = endLine - line

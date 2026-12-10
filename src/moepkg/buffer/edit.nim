@@ -22,7 +22,7 @@
 
 import std/[options, tables]
 
-from std/strutils import replace, contains, count, join, rfind, split, strip
+from std/strutils import replace, contains, count, endsWith, join, rfind, split, strip
 
 import pkg/results
 
@@ -626,67 +626,65 @@ proc linewiseText*(b: TextBuffer, first, last: int): string =
     result.add(b.getLine(lineIdx))
     result.add('\n')
 
+proc textInRange(
+    b: TextBuffer, startLine: string, startLen: int, startPos, endPos: BufferPosition
+): string =
+  ## `getTextInRange`, reading the line at `startPos.line` from `startLine`,
+  ## which the caller already holds along with its character count `startLen`.
+  # Clamp positions to valid range
+  let startCol = min(startPos.column, startLen)
+
+  if startPos.line == endPos.line:
+    let endCol = min(endPos.column, startLen)
+    if endCol >= startLen:
+      # Include the trailing newline only if a next line exists — otherwise
+      # undo would insert a phantom byte that was never actually deleted.
+      let tail = if startPos.line < b.len - 1: "\n" else: ""
+      if startCol >= startLen:
+        result = tail
+      else:
+        result = startLine.charSubStr(startCol) & tail
+    elif startCol < startLen:
+      # charSubStr slices the source bytes; `$runeAtPos` would re-encode an
+      # undecodable byte into a wider sequence.
+      result = startLine.charSubStr(startCol, endCol - startCol + 1)
+    return
+
+  # A range ending on an earlier line holds no text.
+  if endPos.line < startPos.line:
+    return
+
+  # First line: from startPos.column to its end
+  if startCol < startLen:
+    result = startLine.charSubStr(startCol)
+  result &= "\n"
+  for lineIdx in startPos.line + 1 ..< endPos.line:
+    result &= b.getLine(lineIdx) & "\n"
+
+  # Skip the trailing "\n" when no next line exists, to avoid a phantom empty
+  # line on undo.
+  let
+    line = b.getLine(endPos.line)
+    lineLen = line.charLen
+    endCol = min(endPos.column, lineLen)
+  if endCol >= lineLen:
+    result &= line & (if endPos.line < b.len - 1: "\n" else: "")
+  else:
+    result &= line.charSubStr(0, endCol + 1)
+
 proc getTextInRange*(b: TextBuffer, startPos, endPos: BufferPosition): string =
   ## Get text from startPos to endPos (inclusive)
   ## Both positions use character indices (not byte indices)
   ## If positions are out of bounds, they are clamped to valid range
-  if startPos.line == endPos.line:
-    # Single line case
-    let line = b[startPos.line]
-    let lineLen = line.charLen
-
-    # Clamp positions to valid range
-    let
-      startCol = min(startPos.column, lineLen)
-      endCol = min(endPos.column, lineLen)
-
-    if endCol >= lineLen:
-      # Include the trailing newline only if a next line exists — otherwise
-      # undo would insert a phantom byte that was never actually deleted.
-      let tail = if startPos.line < b.len - 1: "\n" else: ""
-      if startCol >= lineLen:
-        result = tail
-      else:
-        result = line.charSubStr(startCol) & tail
-    else:
-      # Selection within line
-      if startCol >= lineLen:
-        result = ""
-      else:
-        # charSubStr slices the source bytes; `$runeAtPos` would re-encode an
-        # undecodable byte into a wider sequence.
-        result = line.charSubStr(startCol, endCol - startCol + 1)
-  else:
-    # Multi-line range
-    for lineIdx in startPos.line .. endPos.line:
-      let line = b.getLine(lineIdx)
-      let lineLen = line.charLen
-
-      if lineIdx == startPos.line:
-        # First line: from startPos.column to end
-        let startCol = min(startPos.column, lineLen)
-        if startCol >= lineLen:
-          result &= "\n"
-        else:
-          result &= line.charSubStr(startCol) & "\n"
-      elif lineIdx == endPos.line:
-        # Skip the trailing "\n" when no next line exists, to avoid a phantom
-        # empty line on undo.
-        let endCol = min(endPos.column, lineLen)
-        let tail = if lineIdx < b.len - 1: "\n" else: ""
-        if endCol >= lineLen:
-          result &= line & tail
-        else:
-          result &= line.charSubStr(0, endCol + 1)
-      else:
-        # Middle lines: entire line
-        result &= line & "\n"
+  let line = b.getLine(startPos.line)
+  b.textInRange(line, line.charLen, startPos, endPos)
 
 proc deleteRange*(b: TextBuffer, startPos, endPos: BufferPosition): Result[(), string] =
   ## Delete text from startPos to endPos (inclusive)
-  ## Assumes startPos <= endPos (normalized range)
   ## If selection extends to/past line end, includes the newline
-  ## Returns error if positions are out of bounds
+  ## Returns error if positions are out of bounds or the range ends on a line
+  ## before its start. A range that holds no text, such as one ending at an
+  ## earlier column of the start line, deletes nothing and records no undo step.
 
   if b.readOnly:
     return err("Buffer is read-only")
@@ -696,39 +694,51 @@ proc deleteRange*(b: TextBuffer, startPos, endPos: BufferPosition): Result[(), s
   if endPos.line < 0 or endPos.line >= b.len:
     return err("End line position out of bounds: " & $endPos.line)
 
+  if endPos.line < startPos.line:
+    return err("Range ends before it starts: " & $startPos.line & ".." & $endPos.line)
+
   if startPos.column < 0 or endPos.column < 0:
     return err("Column positions cannot be negative")
 
-  let startLine = b.getLine(startPos.line)
-  if startPos.column > startLine.charLen:
+  # A long line is costly to copy: this is the only copy of the start line the
+  # deletion takes here, but where a lead byte at the seam needs the joined line
+  # recounted.
+  let
+    startLine = b.getLine(startPos.line)
+    startLineChars = startLine.charLen
+  if startPos.column > startLineChars:
     return err("Start column out of bounds: " & $startPos.column)
 
   # Save deleted text for undo, along with the byte the range starts at: after
   # the deletion the merged line may count its columns differently.
   let
-    deletedText = b.getTextInRange(startPos, endPos)
+    deletedText = b.textInRange(startLine, startLineChars, startPos, endPos)
     startByte = charToBytePos(startLine, startPos.column)
+  if deletedText.len == 0:
+    return ok(())
+
+  # The text read is exactly the bytes the range covers, so the deletion cuts
+  # that many from `startByte`. It took the end line's newline, joining the line
+  # after it, when the text ends in one: no line holds a newline, and an empty
+  # last line leaves the text ending in the newline before it.
+  let joinedWithNext = endPos.line < b.len - 1 and deletedText.endsWith('\n')
 
   b.captureSnapshotIfNeeded()
-
-  var joinedWithNext = false
-  case b.backendKind
-  of GapBuffer, SqrtDecomp, Rope, PieceTable:
-    try:
-      if startPos.line == endPos.line:
-        joinedWithNext =
-          b.deleteRangeSingleLine(b.getLine(startPos.line), startPos, endPos)
-      else:
-        joinedWithNext = b.deleteRangeMultiLine(startPos, endPos)
-    except IndexDefect as e:
-      b.discardPendingSnapshot()
-      return err("Failed to delete range: " & e.msg)
+  try:
+    b.backendDeleteAtLineCol(startPos.line, startByte, deletedText.len)
+  except IndexDefect as e:
+    b.discardPendingSnapshot()
+    return err("Failed to delete range: " & e.msg)
+  # Side-array shifts deferred (see insertTextWithNewlines).
 
   let rangeColDelta =
-    if startPos.line == endPos.line and not joinedWithNext:
-      b.getLine(startPos.line).charLen - startLine.charLen
-    else:
+    if startPos.line != endPos.line or joinedWithNext:
       0
+    elif startLine.mayAbsorbAtSeam(startByte):
+      # A lead byte left short before the hole may take up the bytes after it.
+      b.getLine(startPos.line).charLen - startLineChars
+    else:
+      -deletedText.charLen
 
   # Line arrays follow in pushUndoChange.
   b.pushUndoChange(

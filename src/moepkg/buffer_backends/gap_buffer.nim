@@ -23,6 +23,8 @@
 ## modifyLineContent) takes text without '\n'; TextBuffer splits on newlines
 ## first. What a newline does there is unspecified and differs by backend.
 
+from std/strutils import delete
+
 const
   DEFAULT_GAP_SIZE = 32
   MIN_GAP_SIZE = 16
@@ -205,10 +207,7 @@ proc findDeletionEndPos(gb: GapBuffer, line, col, count: int): DeletionRange =
     remaining = count
 
   while remaining > 0 and endLine < gb.len:
-    let
-      physicalLine = gb.logicalToPhysical(endLine)
-      lineObj = gb.lines[physicalLine]
-      lineLen = lineObj.len
+    let lineLen = gb.lines[gb.logicalToPhysical(endLine)].len
 
     let availableInLine = lineLen - endCol
     if remaining <= availableInLine:
@@ -234,10 +233,7 @@ proc findDeletionEndPos(gb: GapBuffer, line, col, count: int): DeletionRange =
   if endLine >= gb.len:
     endLine = gb.len - 1
 
-  let
-    endPhysicalLine = gb.logicalToPhysical(endLine)
-    endLineObj = gb.lines[endPhysicalLine]
-    endLineLen = endLineObj.len
+  let endLineLen = gb.lines[gb.logicalToPhysical(endLine)].len
 
   if endCol > endLineLen:
     endCol = endLineLen
@@ -245,54 +241,48 @@ proc findDeletionEndPos(gb: GapBuffer, line, col, count: int): DeletionRange =
   DeletionRange(startLine: line, startCol: col, endLine: endLine, endCol: endCol)
 
 proc deleteSingleLine(gb: GapBuffer, line, startCol, endCol: int) =
-  ## Delete within a single line from startCol to endCol (byte positions)
-  let
-    physicalLine = gb.logicalToPhysical(line)
-    lineObj = gb.lines[physicalLine]
-    prefix =
-      if startCol > 0 and startCol <= lineObj.len:
-        lineObj[0 ..< startCol]
-      else:
-        ""
-    suffix =
-      if endCol < lineObj.len:
-        lineObj[endCol .. ^1]
-      else:
-        ""
+  ## Delete within a single line from startCol to endCol (byte positions),
+  ## cutting the line in place.
+  let physicalLine = gb.logicalToPhysical(line)
+  template lineStr(): untyped =
+    gb.lines[physicalLine]
 
-  gb.lines[physicalLine] = prefix & suffix
+  let
+    first = max(0, min(startCol, lineStr.len))
+    last = min(endCol, lineStr.len)
+  if first < last:
+    lineStr.delete(first ..< last)
 
 proc deleteMultiLine(gb: GapBuffer, range: DeletionRange) =
   ## Delete across multiple lines, merging start and end lines
   let
     startPhysicalLine = gb.logicalToPhysical(range.startLine)
-    startLineObj = gb.lines[startPhysicalLine]
     endPhysicalLine = gb.logicalToPhysical(range.endLine)
-    endLineObj = gb.lines[endPhysicalLine]
 
-  # Build the merged line
-  let prefix =
-    if range.startCol > 0 and range.startCol <= startLineObj.len:
-      startLineObj[0 ..< range.startCol]
-    else:
-      ""
+  # Merge in place: cut the start line at startCol and append what follows
+  # endCol on the end line, which is deleted below so its string can be moved.
+  template startStr(): untyped =
+    gb.lines[startPhysicalLine]
 
-  let suffix =
-    if range.endCol < endLineObj.len:
-      endLineObj[range.endCol .. ^1]
-    else:
-      ""
+  template endStr(): untyped =
+    gb.lines[endPhysicalLine]
+
+  startStr.setLen(max(0, min(range.startCol, startStr.len)))
+  let endCut = min(range.endCol, endStr.len)
+  if endCut > 0:
+    endStr.delete(0 ..< endCut)
+  startStr.add(move(endStr))
 
   # Move gap to after start line
   gb.moveGapTo(range.startLine + 1)
 
-  # Update start line with merged content
-  gb.lines[gb.logicalToPhysical(range.startLine)] = prefix & suffix
-
-  # Delete all lines from startLine+1 to endLine (inclusive)
+  # Delete all lines from startLine+1 to endLine (inclusive). Slots taken into
+  # the gap are emptied: a deleted line left there stays alive until the slot
+  # is reused.
   let linesToDelete = range.endLine - range.startLine
-  if linesToDelete > 0:
-    gb.gapEnd += linesToDelete
+  for i in gb.gapEnd ..< gb.gapEnd + linesToDelete:
+    reset(gb.lines[i])
+  gb.gapEnd += linesToDelete
 
 proc deleteAtLineCol*(gb: GapBuffer, line: int, col: int, count: int = 1) =
   ## Delete 'count' bytes starting from (line, column) position
@@ -335,9 +325,17 @@ proc `$`*(gb: GapBuffer): string =
 
 proc clear*(gb: GapBuffer) =
   ## Clear all content and reset to single empty line
-  gb.lines[0] = ""
+  ## Slots in the gap are emptied, as deleteLine does.
+  for i in 0 ..< gb.capacity():
+    reset(gb.lines[i])
   gb.gapStart = 1
   gb.gapEnd = gb.capacity()
+
+proc lineByteLen*(gb: GapBuffer, lineNumber: int): int =
+  ## Byte length of a line without copying it; 0 out of range, as `getLine`.
+  if lineNumber < 0 or lineNumber >= gb.len:
+    return 0
+  gb.lines[gb.logicalToPhysical(lineNumber)].len
 
 proc getLine*(gb: GapBuffer, lineNumber: int): string =
   ## Get content of specific line (0-based, without newline)
@@ -410,7 +408,8 @@ proc deleteLine*(gb: GapBuffer, lineNumber: int) =
 
   gb.moveGapTo(lineNumber)
 
-  # Expand gap to include the line
+  # Expand gap to include the line, emptying its slot (see deleteMultiLine)
+  reset(gb.lines[gb.gapEnd])
   gb.gapEnd += 1
 
 proc modifyLineContent*(gb: GapBuffer, lineNumber: int, f: proc(s: var string)) =
@@ -466,3 +465,11 @@ proc estimateMemoryUsage*(gb: GapBuffer): int =
 proc getGapInfo*(gb: GapBuffer): tuple[start: int, size: int, capacity: int] =
   ## Get gap information for debugging (in lines, not characters)
   (start: gb.gapStart, size: gb.gapSize, capacity: gb.capacity)
+
+proc gapHoldsNoText*(gb: GapBuffer): bool =
+  ## Whether every slot in the gap is empty, so deleted lines are not kept
+  ## alive (for tests).
+  for i in gb.gapStart ..< gb.gapEnd:
+    if gb.lines[i].len > 0:
+      return false
+  true

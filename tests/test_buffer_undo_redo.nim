@@ -96,11 +96,11 @@ suite "Buffer - Undo/Redo Basic Operations":
       BufferPosition(line: 1, column: 0), BufferPosition(line: 1, column: 0)
     )
     check b.len == 2
+    # The deletion records no step, so undo takes back the insert.
     let r = b.undo()
     check r.isOk
-    check b.len == 2
+    check b.len == 1
     check b.getLine(0) == "Line1"
-    check b.getLine(1) == ""
 
   test "undo deleteRange multi-line":
     let b = newTextBuffer("line1\nline2\nline3")
@@ -2570,3 +2570,112 @@ suite "Buffer - joined undo entries":
       check b.text == "abc"
       check not b.isModified
       check b.undo().isErr
+
+suite "Buffer - deleteRange cuts the bytes in place":
+  proc text(b: TextBuffer): string =
+    for i in 0 ..< b.len:
+      if i > 0:
+        result.add('\n')
+      result.add(b.getLine(i))
+
+  proc pos(line, column: int): BufferPosition =
+    BufferPosition(line: line, column: column)
+
+  template checkDelete(
+      content: string,
+      startPos, endPos: BufferPosition,
+      expected: string,
+      expectedDelta: int,
+  ) =
+    var rangeEntries = 0
+    for backend in BufferBackend:
+      let b = newTextBuffer(content, backend = backend)
+      check b.deleteRange(startPos, endPos).isOk
+      check b.text == expected
+      # Some backends take a snapshot instead, which records no delta.
+      let entry = b.undoStack.peekLast
+      if entry.kind == ckDeleteRange:
+        inc rangeEntries
+        check entry.deleteRangeColDelta == expectedDelta
+      check b.undo().isOk
+      check b.text == content
+      check b.redo().isOk
+      check b.text == expected
+    check rangeEntries > 0
+
+  test "Inside a line with wide characters":
+    checkDelete("aéb\nc", pos(0, 1), pos(0, 1), "ab\nc", -1)
+    checkDelete("aé日b", pos(0, 1), pos(0, 2), "ab", -2)
+
+  test "Through the line end joins the next line":
+    checkDelete("aé\nc", pos(0, 1), pos(0, 2), "ac", 0)
+
+  test "Through the end of the last line":
+    checkDelete("x\naéb", pos(1, 1), pos(1, 5), "x\na", -2)
+
+  test "Across lines":
+    checkDelete("aé1\nmid\nzéq", pos(0, 1), pos(2, 1), "aq", 0)
+    checkDelete("ab\ncd\nef", pos(0, 1), pos(1, 5), "aef", 0)
+    checkDelete("ab\ncd", pos(0, 1), pos(1, 5), "a", 0)
+
+  test "A lead byte completed over the hole is measured on the new line":
+    checkDelete("\xF0ab\x9F\x98\x81", pos(0, 1), pos(0, 2), "\xF0\x9F\x98\x81", -5)
+
+  test "Across lines to an empty end line joins only a line after it":
+    checkDelete("ab\n\nc", pos(0, 1), pos(1, 0), "ac", 0)
+    for backend in BufferBackend:
+      # Lines "ab" and "", then "ab", "" and "c": the trailing newline of the
+      # content ends the last line rather than starting one.
+      for (content, joined) in [("ab\n\n", false), ("ab\n\nc", true)]:
+        let b = newTextBuffer(content, backend = backend)
+        let before = b.text
+        check b.deleteRange(pos(0, 1), pos(1, 0)).isOk
+        check b.text == (if joined: "ac" else: "a")
+        let entry = b.undoStack.peekLast
+        if entry.kind == ckDeleteRange:
+          check entry.deleteJoinedNextLine == joined
+        check b.undo().isOk
+        check b.text == before
+        check b.redo().isOk
+        check b.text == (if joined: "ac" else: "a")
+
+  test "A range ending on a line before its start is refused":
+    for backend in BufferBackend:
+      let b = newTextBuffer("a\nb\nc\nd\ne", backend = backend)
+      check b.deleteRange(pos(2, 0), pos(0, 0)).isErr
+      check b.text == "a\nb\nc\nd\ne"
+      check b.undo().isErr
+
+  test "A range that holds no text deletes nothing and records no undo step":
+    for backend in BufferBackend:
+      for (content, startPos, endPos) in [
+        ("abcdef", pos(0, 3), pos(0, 2)),
+        ("abcdef", pos(0, 3), pos(0, 0)),
+        ("x\nab", pos(1, 2), pos(1, 2)),
+      ]:
+        let b = newTextBuffer(content, backend = backend)
+        check b.deleteRange(startPos, endPos).isOk
+        check b.text == content
+        check not b.isModified
+        check b.undo().isErr
+
+  test "getTextInRange is empty for a range ending on an earlier line":
+    for backend in BufferBackend:
+      let b = newTextBuffer("a\nb\ncd", backend = backend)
+      check b.getTextInRange(pos(2, 1), pos(0, 0)) == ""
+
+  test "Redo refuses a recorded range the buffer no longer holds":
+    var rangeEntries = 0
+    for backend in BufferBackend:
+      let b = newTextBuffer("ab\ncd", backend = backend)
+      check b.deleteRange(pos(0, 1), pos(1, 0)).isOk
+      check b.undo().isOk
+      # Some backends take a snapshot instead.
+      if b.redoStack.peekLast.kind != ckDeleteRange:
+        continue
+      inc rangeEntries
+      # More bytes than are left from the recorded byte: a backend would clamp.
+      b.redoStack[^1].deletedRangeText = "b\ncd--"
+      check b.redo().isErr
+      check b.text == "ab\ncd"
+    check rangeEntries > 0

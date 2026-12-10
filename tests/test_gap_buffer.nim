@@ -311,3 +311,28 @@ suite "GapBuffer - Boundary Conditions":
     let afterResize = gb.getGapInfo()
 
     check afterResize.capacity > beforeResize.capacity
+
+suite "GapBuffer - Deleted lines release their strings":
+  test "deleteLine empties the slot it takes into the gap":
+    let gb = newGapBuffer("aaa\nbbb\nccc")
+    gb.deleteLine(1)
+    check $gb == "aaa\nccc"
+    check gb.gapHoldsNoText
+
+  test "a multi-line deleteAtLineCol empties the joined lines' slots":
+    let gb = newGapBuffer("aaa\nbbb\nccc\nddd")
+    gb.deleteAtLineCol(0, 1, 10) # "aa\nbbb\nccc\n"
+    check $gb == "a\nddd"
+    check gb.gapHoldsNoText
+
+  test "clear empties every slot":
+    let gb = newGapBuffer("aaa\nbbb\nccc")
+    gb.clear()
+    check $gb == ""
+    check gb.lineCount == 1
+    check gb.gapHoldsNoText
+
+  test "a single-line deleteAtLineCol cuts within the line":
+    let gb = newGapBuffer("abcdef\nxyz")
+    gb.deleteAtLineCol(0, 1, 3)
+    check $gb == "aef\nxyz"

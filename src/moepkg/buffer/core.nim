@@ -1562,6 +1562,18 @@ proc getLine*(b: TextBuffer, lineIndex: int): string =
   of PieceTable:
     b.storage.pieceTable.getLine(lineIndex)
 
+proc lineByteLen*(b: TextBuffer, lineIndex: int): int =
+  ## Byte length of a line, without the copy `getLine(lineIndex).len` makes.
+  case b.backendKind
+  of GapBuffer:
+    b.storage.gapBuffer.lineByteLen(lineIndex)
+  of SqrtDecomp:
+    b.storage.sqrtDecomp.lineByteLen(lineIndex)
+  of Rope:
+    b.storage.rope.lineByteLen(lineIndex)
+  of PieceTable:
+    b.storage.pieceTable.lineByteLen(lineIndex)
+
 iterator lines*(b: TextBuffer): string =
   ## Yield every line in order with a single backend traversal.
   ## Prefer this over `for i in 0 ..< b.len: b.getLine(i)`, which is O(n log n)

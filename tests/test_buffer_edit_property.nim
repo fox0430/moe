@@ -17,7 +17,7 @@
 #                                                                              #
 #[############################################################################]#
 
-import std/[unittest, random, strutils, sequtils, os]
+import std/[unittest, random, strutils, sequtils, os, deques]
 
 import pkg/results
 
@@ -145,11 +145,18 @@ proc runProperty(iters, baseSeed: int, backend: BufferBackend): bool =
         if b.len == 0:
           continue
         let (s, e) = randomRange(b, rng)
+        let undoDepth = b.undoStack.len
         let r = b.deleteRange(s, e)
         if r.isOk:
-          applied = true
           after = snapshot(b)
           history.add("deleteRange " & $s & " " & $e)
+          applied = after != before
+          # A range holding no text records no undo step.
+          if not applied and b.undoStack.len != undoDepth:
+            echo "FAIL empty range recorded an undo step seed=" & $seed & " iter=" & $it
+            for h in history:
+              echo "  " & h
+            return false
       else:
         doAssert false, "unreachable"
 
