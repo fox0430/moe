@@ -382,44 +382,119 @@ proc searchChar(
 
 type WordWalker = object
   ## Steps through a buffer as Vim's inc_cursor/dec_cursor do: the end of a
-  ## line is a place of its own, after its last character
+  ## line is a place of its own, after its last character. It reads the line
+  ## as bytes, so a step costs one character, not a decode of the whole line.
   buffer: TextBuffer
   pos: BufferPosition
-  runes: seq[Rune]
+  text: string ## The line, with its newline if it has one
+  stop: int ## Bytes before the newline
+  memoColumn, memoByte: int ## The column asked last and its byte; byteOf walks from here
+  chars: int ## The line's characters, -1 until counted
   bigword: bool ## Vim's cls_bigword: steps over WORDs (`W`, `B`, `E`, `gE`)
+
+proc loadLine(w: var WordWalker, line: int) =
+  w.pos.line = line
+  w.text = w.buffer.getLine(line)
+  w.stop = w.text.len
+  if w.stop > 0 and w.text[w.stop - 1] == '\n':
+    w.stop -= 1
+  w.memoColumn = 0
+  w.memoByte = 0
+  w.chars = if w.stop == 0: 0 else: -1
 
 proc initWordWalker(
     buffer: TextBuffer, pos: BufferPosition, bigword = false
 ): WordWalker =
-  WordWalker(
-    buffer: buffer, pos: pos, runes: buffer.lineRunesNoNl(pos.line), bigword: bigword
-  )
+  result = WordWalker(buffer: buffer, pos: pos, bigword: bigword)
+  if pos.line in 0 ..< buffer.len:
+    result.loadLine(pos.line)
 
-proc class(w: WordWalker): int =
+proc byteOf(w: var WordWalker, column: int): int =
+  ## The byte `column` starts at, `stop` at or past the line's end. Walks from
+  ## the column asked last, so stepping costs one character.
+  var
+    c = w.memoColumn
+    b = w.memoByte
+  if column < c and column < c - column:
+    c = 0
+    b = 0
+  while c > column:
+    b = w.text.prevCharStart(b)
+    c -= 1
+  while c < column and b < w.stop:
+    b += w.text.runeSizeAt(b)
+    c += 1
+  if b >= w.stop:
+    w.chars = c
+  w.memoColumn = c
+  w.memoByte = b
+  b
+
+proc lineChars(w: var WordWalker): int =
+  ## The line's characters: the column of its end.
+  if w.chars < 0:
+    discard w.byteOf(int.high)
+  w.chars
+
+proc atLineEnd(w: var WordWalker): bool =
+  w.byteOf(w.pos.column) >= w.stop
+
+proc charAt(w: var WordWalker, column: int): Rune =
+  ## The character at `column`, which must be before the line's end.
+  w.text.charAtByte(w.byteOf(column))[0]
+
+proc baseCharAt(w: var WordWalker, column: int): Rune =
+  ## The character the one at `column` is part of: a composing character's
+  ## is the one before it, as `baseColumn`.
+  var
+    b = w.byteOf(column)
+    r = w.text.charAtByte(b)[0]
+  while b > 0:
+    let
+      prev = w.text.prevCharStart(b)
+      before = w.text.charAtByte(prev)[0]
+    if not continuesChar(before, r):
+      break
+    b = prev
+    r = before
+  r
+
+proc isEscapedAt(w: var WordWalker, column: int): bool =
+  ## An odd number of backslashes runs up to `column`. A backslash is one
+  ## byte that no other character holds, so the bytes can be counted.
+  var
+    b = w.byteOf(column)
+    n = 0
+  while b > 0 and w.text[b - 1] == '\\':
+    b -= 1
+    n += 1
+  n mod 2 == 1
+
+proc class(w: var WordWalker): int =
   ## Vim's cls(): the character's utf_class(), 0 at the end of a line. A
   ## composing character has the class of the one it is part of. With
   ## `bigword` every non-blank is 1.
-  if w.pos.column >= w.runes.len:
+  if w.atLineEnd:
     return 0
-  let c = utfClass(w.runes[w.runes.baseColumn(w.pos.column)])
+  let c = utfClass(w.baseCharAt(w.pos.column))
   if c != 0 and w.bigword: 1 else: c
 
 proc onEmptyLine(w: WordWalker): bool =
-  w.runes.len == 0
+  w.stop == 0
 
-proc onNonWhite(w: WordWalker): bool =
+proc onNonWhite(w: var WordWalker): bool =
   ## On a character other than a space or a tab, so on an ideographic space too.
-  w.pos.column < w.runes.len and not w.runes[w.runes.baseColumn(w.pos.column)].isVimWhite
+  not w.atLineEnd and not w.baseCharAt(w.pos.column).isVimWhite
 
 proc inc(w: var WordWalker): int =
   ## One step forward: 0 within the line, 2 onto its end, 1 onto the next line,
   ## -1 at the end of the buffer (no move).
-  if w.pos.column < w.runes.len:
+  if not w.atLineEnd:
     w.pos.column += 1
-    return (if w.pos.column < w.runes.len: 0 else: 2)
+    return (if w.atLineEnd: 2 else: 0)
   if w.pos.line + 1 < w.buffer.len:
-    w.pos = BufferPosition(line: w.pos.line + 1, column: 0)
-    w.runes = w.buffer.lineRunesNoNl(w.pos.line)
+    w.loadLine(w.pos.line + 1)
+    w.pos.column = 0
     return 1
   -1
 
@@ -430,9 +505,8 @@ proc dec(w: var WordWalker): int =
     w.pos.column -= 1
     return 0
   if w.pos.line > 0:
-    w.pos.line -= 1
-    w.runes = w.buffer.lineRunesNoNl(w.pos.line)
-    w.pos.column = w.runes.len
+    w.loadLine(w.pos.line - 1)
+    w.pos.column = w.lineChars
     return 1
   -1
 
@@ -443,13 +517,12 @@ proc toFoldEnd(w: var WordWalker, mode: EditorMode) =
   if fold.isNone:
     return
   let line = min(fold.get.endLine, w.buffer.len - 1)
-  w.runes = w.buffer.lineRunesNoNl(line)
-  let column =
+  w.loadLine(line)
+  w.pos.column =
     if mode.restsPastLineEnd:
-      w.runes.len
+      w.lineChars
     else:
-      max(w.runes.len - 1, 0)
-  w.pos = BufferPosition(line: line, column: column)
+      max(w.lineChars - 1, 0)
 
 proc toFoldStart(w: var WordWalker) =
   ## In a closed fold, back to the start of its first line, as Vim's bck_word
@@ -457,8 +530,8 @@ proc toFoldStart(w: var WordWalker) =
   let fold = w.buffer.foldState.getCollapsedFoldAt(w.pos.line)
   if fold.isNone:
     return
-  w.pos = BufferPosition(line: fold.get.startLine, column: 0)
-  w.runes = w.buffer.lineRunesNoNl(w.pos.line)
+  w.loadLine(fold.get.startLine)
+  w.pos.column = 0
 
 proc skipClass(w: var WordWalker, class: int, forward: bool): bool =
   ## Vim's skip_chars: step over characters of `class`; true when the buffer
@@ -572,14 +645,13 @@ proc bckendWord(w: var WordWalker, count: int, eol = false): bool =
   true
 
 proc landWord(
-    w: WordWalker, start: BufferPosition, motionType: MotionType, mode: EditorMode
+    w: var WordWalker, start: BufferPosition, motionType: MotionType, mode: EditorMode
 ): MotionLanding =
   ## Vim's adjust_cursor: a word motion that went forward onto the end of a
   ## line steps back onto its last character, which an operator then takes.
   ## Insert, Replace and Visual may rest there.
   result = MotionLanding(pos: w.pos, motionType: motionType)
-  if start < w.pos and w.pos.column > 0 and w.pos.column >= w.runes.len and
-      not mode.restsPastLineEnd:
+  if start < w.pos and w.pos.column > 0 and w.atLineEnd and not mode.restsPastLineEnd:
     result.pos.column -= 1
     result.motionType = mtInclusive
 
@@ -1651,9 +1723,10 @@ proc decl(w: var WordWalker): int =
     result = w.dec
 
 proc inIndent(w: WordWalker): bool =
-  ## Vim's inindent(1): on a blank before the line's first non-blank.
+  ## Vim's inindent(1): on a blank before the line's first non-blank. A blank
+  ## is one byte, so bytes count as columns here.
   var blanks = 0
-  while blanks < w.runes.len and w.runes[blanks].isVimWhite:
+  while blanks < w.stop and w.text[blanks] in {' ', '\t'}:
     blanks += 1
   blanks >= w.pos.column + 1
 
@@ -1701,7 +1774,9 @@ proc currentWord(
     startPos = cursor
     left = max(1, count)
     includeWhite = false
-  w.pos.column = min(w.pos.column, w.runes.len)
+  # Clamp to the line's end without walking past the cursor.
+  discard w.byteOf(w.pos.column)
+  w.pos.column = w.memoColumn
   result = WordObject(start: anchor.get(cursor), inclusive: true)
 
   template fail() =
@@ -1790,10 +1865,10 @@ proc findUnmatched(
     w = initWordWalker(buffer, start)
     depth = 0
   while (if forward: w.inc else: w.dec) != -1:
-    if w.pos.column >= w.runes.len:
+    if w.atLineEnd:
       continue
-    let r = w.runes[w.pos.column]
-    if (r != target and r != other) or w.runes.isEscaped(w.pos.column):
+    let r = w.charAt(w.pos.column)
+    if (r != target and r != other) or w.isEscapedAt(w.pos.column):
       continue
     if r == other:
       depth += 1
@@ -1827,7 +1902,7 @@ proc currentBlock(
     while w.inIndent:
       if w.inc != 0:
         break
-  if w.pos.column < w.runes.len and w.runes[w.pos.column] == open:
+  if not w.atLineEnd and w.charAt(w.pos.column) == open:
     w.pos.column += 1
 
   var openPos = buffer.findUnmatched(w.pos, open, close, forward = false)

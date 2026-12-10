@@ -372,11 +372,23 @@ suite "Word Motion":
     check executor.move(start, Motion.WordForward, 1).x == 1
     check executor.move(start, Motion.WordEnd, 1).x == 1
 
+  test "the walker finds a column's byte from either side of the last one":
+    let
+      line = "aé\x85́日b"
+      buffer = newTextBuffer(line & "\nx")
+    var w = initWordWalker(buffer, BufferPosition(line: 0, column: 0))
+    for column in [3, 1, 5, 0, 4, 2, 6, 9]:
+      check w.byteOf(column) == line.charToBytePos(column)
+    check w.lineChars == line.charLen
+
   test "cw reads the character a composing one is part of":
     # A mark over a blank is a blank, as Vim reads the character under it
     let buffer = newTextBuffer("a \u0301b")
-    check not initWordWalker(buffer, BufferPosition(line: 0, column: 2)).onNonWhite
-    check initWordWalker(buffer, BufferPosition(line: 0, column: 3)).onNonWhite
+    var
+      mark = initWordWalker(buffer, BufferPosition(line: 0, column: 2))
+      letter = initWordWalker(buffer, BufferPosition(line: 0, column: 3))
+    check not mark.onNonWhite
+    check letter.onNonWhite
 
   test "w stops at a NUL, punctuation as Vim's line feed":
     let executor = newMotionExecutor(newTextBuffer("a\0b c"))
