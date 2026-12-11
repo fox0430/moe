@@ -135,14 +135,7 @@ proc moveRight(
   )
 
   if currentPos.y >= 0 and currentPos.y < e.buffer.len:
-    let line = e.buffer.getLine(currentPos.y)
-    let lineCharLen = line.charLen
-    let lineByteLen = line.len
-    logDebug(
-      "motion",
-      "moveRight: line='" & line & "' charLen=" & $lineCharLen & " byteLen=" &
-        $lineByteLen,
-    )
+    let lineCharLen = e.buffer.getLineLen(currentPos.y)
 
     # Move right by character count, not byte count.
     let maxPos = maxCursorColumn(lineCharLen, mode)
