@@ -369,7 +369,11 @@ proc searchChar(
     text = e.buffer.getLine(currentPos.y)
     x = currentPos.x
     count = cmd.count
-    skipCol = if cmd.repeat and till and count == 1: x + step else: -1
+    skipCol =
+      if cmd.repeat and till and count == 1:
+        x + step
+      else:
+        -1
   if count < 1:
     return some(CursorPosition(x: (if till: x - step else: x), y: currentPos.y))
   var stop = text.len
@@ -2038,9 +2042,8 @@ proc findParagraphBoundaries(
   return ok(
     TextObjectRange(
       start: BufferPosition(line: startLine, column: 0),
-      endPos: BufferPosition(
-        line: endLine, column: max(0, buffer.lineCharsNoNl(endLine) - 1)
-      ),
+      endPos:
+        BufferPosition(line: endLine, column: max(0, buffer.lineCharsNoNl(endLine) - 1)),
       isLinewise: true,
     )
   )
