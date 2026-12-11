@@ -17,7 +17,7 @@
 #                                                                              #
 #[############################################################################]#
 
-import std/[options, unittest, unicode]
+import std/[options, strutils, unittest, unicode]
 
 import pkg/celina
 
@@ -1405,3 +1405,22 @@ suite "prevCharStart":
     check text.prevCharStart(7) == 6
     check text.prevCharStart(11) == 7
     check "\x80\x80".prevCharStart(2) == 1
+
+suite "ASCII runs eight bytes at a time":
+  test "A tab or a non-ASCII byte ends the run wherever it falls":
+    for at in 0 .. 19:
+      let text = repeat('a', at) & "\t" & repeat('b', 20)
+      check text.asciiRun(0, text.len) == text.len
+      check text.plainAsciiRun(0, text.len) == at
+      let wide = repeat('a', at) & "あ" & repeat('b', 20)
+      check wide.asciiRun(0, wide.len) == at
+      check wide.plainAsciiRun(0, wide.len) == at
+      check wide.charLen == at + 21
+      check wide.charToBytePos(at + 1) == at + 3
+      check wide.byteToCharPos(at + 3) == at + 1
+
+  test "The limit cuts a run short":
+    let text = repeat('a', 30)
+    check text.asciiRun(3, 20) == 17
+    check text.plainAsciiRun(0, 100) == 30
+    check text.charToBytePos(13) == 13

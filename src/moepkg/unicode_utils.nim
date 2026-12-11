@@ -231,14 +231,59 @@ proc toCharRunes*(text: string): seq[Rune] =
   for (r, _) in text.chars:
     result.add(r)
 
+const
+  HighBits = 0x8080808080808080'u64
+  LowBits = 0x0101010101010101'u64
+
+proc wordAt(text: string, pos: int): uint64 {.inline.} =
+  copyMem(addr result, unsafeAddr text[pos], 8)
+
+proc hasByte(word: uint64, b: uint8): bool {.inline.} =
+  let v = word xor (LowBits * b)
+  ((v - LowBits) and not v and HighBits) != 0
+
+proc asciiRun*(text: string, pos, limit: int): int =
+  ## The ASCII bytes from `pos` on, before `limit`: each one a character.
+  ## Checks eight bytes at a time.
+  let lim = min(limit, text.len)
+  var p = pos
+  while p + 8 <= lim and (text.wordAt(p) and HighBits) == 0:
+    p += 8
+  while p < lim and text[p].uint8 < 0x80'u8:
+    inc p
+  p - pos
+
+proc isPlainAscii*(c: char): bool {.inline.} =
+  ## An ASCII byte other than a tab: one character one cell wide.
+  c.uint8 < 0x80'u8 and c != '\t'
+
+proc plainAsciiRun*(text: string, pos, limit: int): int =
+  ## The `isPlainAscii` bytes from `pos` on, before `limit`. Checks eight
+  ## bytes at a time.
+  let lim = min(limit, text.len)
+  var p = pos
+  while p + 8 <= lim:
+    let w = text.wordAt(p)
+    if (w and HighBits) != 0 or w.hasByte('\t'.uint8):
+      break
+    p += 8
+  while p < lim and text[p].isPlainAscii:
+    inc p
+  p - pos
+
 proc charLen*(text: string): int =
   ## Character length (not byte length), stepped with `runeSizeAt` so a column
   ## index addresses the same cell here, in the renderer and in `charSubStr`.
   ## `runeLen` disagrees on a lead byte that overruns the string.
   var i = 0
   while i < text.len:
-    i += text.runeSizeAt(i)
-    inc result
+    if text[i].uint8 < 0x80'u8:
+      let n = text.asciiRun(i, text.len)
+      i += n
+      result += n
+    else:
+      i += text.runeSizeAt(i)
+      inc result
 
 proc isContinuationByte*(c: char): bool =
   ## A byte that can only appear inside a character, never start one.
@@ -287,8 +332,13 @@ proc byteToCharPos*(text: string, bytePos: int): int =
   var currentByte = 0
 
   while currentByte < text.len and currentByte < bytePos:
-    currentByte += text.runeSizeAt(currentByte)
-    result += 1
+    if text[currentByte].uint8 < 0x80'u8:
+      let n = text.asciiRun(currentByte, bytePos)
+      currentByte += n
+      result += n
+    else:
+      currentByte += text.runeSizeAt(currentByte)
+      result += 1
 
 proc charAtByteOffset*(text: string, byteOffset: int, pastEnd: bool): int =
   ## The character of `text` holding byte `byteOffset`, as Vim's
@@ -309,8 +359,15 @@ proc charToBytePos*(text: string, charPos: int): int =
   var currentChar = 0
 
   while result < text.len and currentChar < charPos:
-    result += text.runeSizeAt(result)
-    currentChar += 1
+    if text[result].uint8 < 0x80'u8:
+      # Each ASCII byte is a character, so `charPos` bounds the run in bytes.
+      let n =
+        text.asciiRun(result, result + min(charPos - currentChar, text.len - result))
+      result += n
+      currentChar += n
+    else:
+      result += text.runeSizeAt(result)
+      currentChar += 1
 
 proc charSubStr*(text: string, startChar: int, charCount: int = int.high): string =
   ## Byte-exact substring of `charCount` characters starting at character index

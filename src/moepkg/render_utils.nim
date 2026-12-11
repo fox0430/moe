@@ -240,6 +240,18 @@ func startsNewWrapSegment*(segmentWidth, runeWidth, maxWidth: int): bool {.inlin
   ## same grid.
   segmentWidth > 0 and segmentWidth + runeWidth > maxWidth
 
+proc stepPlainCells(cell, rows: var int, n, maxWidth: int) =
+  ## Lays `n` one-cell characters from `cell` on in rows `maxWidth` cells wide
+  ## by `startsNewWrapSegment`, counting the rows started in `rows`.
+  var left = n
+  while left > 0:
+    if startsNewWrapSegment(cell, 1, maxWidth):
+      rows.inc
+      cell = 0
+    let take = min(left, max(maxWidth - cell, 1))
+    cell += take
+    left -= take
+
 proc displayWidthSubstrWithTabs*(
     text: string, startChar: int, maxWidth: int, tabStop: int
 ): (int, int) =
@@ -322,6 +334,22 @@ proc skipWrapRows*(
   if rows <= 0 or pos >= text.len:
     return (pos, 0, 0)
   while pos < text.len:
+    if text[pos].isPlainAscii:
+      # One byte, one character, one cell each: fill rows a run at a time.
+      var left = text.plainAsciiRun(pos, text.len)
+      while left > 0:
+        if startsNewWrapSegment(cell, 1, maxWidth):
+          result.skipped.inc
+          if result.skipped == rows:
+            result.endByte = pos
+            return
+          cell = 0
+        let take = min(left, max(maxWidth - cell, 1))
+        cell += take
+        pos += take
+        result.chars += take
+        left -= take
+      continue
     var (size, width) = text.charCellsAt(pos, cell, tabStop)
     if startsNewWrapSegment(cell, width, maxWidth):
       result.skipped.inc
@@ -388,6 +416,11 @@ proc calculateWrapCount*(text: string, maxWidth: int, tabStop: int): int =
 
   var pos = 0
   while pos < text.len:
+    if text[pos].isPlainAscii:
+      let n = text.plainAsciiRun(pos, text.len)
+      stepPlainCells(segmentWidth, result, n, maxWidth)
+      pos += n
+      continue
     let (size, w) = text.charCellsAt(pos, segmentWidth, tabStop)
 
     if startsNewWrapSegment(segmentWidth, w, maxWidth):
@@ -652,8 +685,20 @@ proc cellSpotOf*(
   ## that edge. A negative column is the line start.
   if column < 0:
     return CellSpot()
-  var at, row, cell = 0
-  for (rune, _) in text.chars:
+  var at, row, cell, pos = 0
+  while pos < text.len:
+    if at < column and text[pos].isPlainAscii:
+      # Plain ASCII before the column, a run at a time; the column's own
+      # character takes the step below.
+      let n = text.plainAsciiRun(pos, pos + min(column - at, text.len - pos))
+      if lineWrap:
+        stepPlainCells(cell, row, n, maxWidth)
+      else:
+        cell += n
+      at += n
+      pos += n
+      continue
+    let (rune, size) = text.charAtByte(pos)
     var width = rune.runeCells(cell, tabStop)
     if lineWrap and startsNewWrapSegment(cell, width, maxWidth):
       row.inc
@@ -669,6 +714,7 @@ proc cellSpotOf*(
       )
     cell += width
     at.inc
+    pos += size
   CellSpot(row: row, first: cell, last: cell)
 
 proc cachedCellSpot*(

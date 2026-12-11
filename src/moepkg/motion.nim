@@ -415,8 +415,13 @@ proc byteOf(w: var WordWalker, column: int): int =
     b = w.text.prevCharStart(b)
     c -= 1
   while c < column and b < w.stop:
-    b += w.text.runeSizeAt(b)
-    c += 1
+    if w.text[b].uint8 < 0x80'u8:
+      let n = w.text.asciiRun(b, b + min(column - c, w.stop - b))
+      b += n
+      c += n
+    else:
+      b += w.text.runeSizeAt(b)
+      c += 1
   if b >= w.stop:
     w.chars = c
   w.memoColumn = c
