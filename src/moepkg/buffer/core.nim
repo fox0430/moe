@@ -1677,27 +1677,19 @@ proc wordBytesAt(line: string, column: int): Slice[int] =
   result = 0 .. -1
   if column < 0:
     return
-  var
-    col = 0
-    bytePos = 0
-    runStart = -1
-  # Up to the cursor, remember where the current run of word characters began.
-  while bytePos < line.len and col < column:
-    let (r, size) = line.charAtByte(bytePos)
-    if isWordChar(r):
-      if runStart < 0:
-        runStart = bytePos
-    else:
-      runStart = -1
-    bytePos += size
-    inc col
+  let bytePos = line.charToBytePos(column)
   if bytePos >= line.len:
     return
   let (r, size) = line.charAtByte(bytePos)
   if not isWordChar(r):
     return
-  if runStart < 0:
-    runStart = bytePos
+  # Back from the character to where its run began, one character at a time.
+  var runStart = bytePos
+  while runStart > 0:
+    let prev = line.prevCharStart(runStart)
+    if not isWordChar(line.charAtByte(prev)[0]):
+      break
+    runStart = prev
   var endByte = bytePos + size
   while endByte < line.len:
     let (next, nextSize) = line.charAtByte(endByte)

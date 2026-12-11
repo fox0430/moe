@@ -223,6 +223,17 @@ suite "calculateWrapCount":
     # 6 CJK chars = 12 cols, wraps at 10
     check calculateWrapCount("あいうえおか", 10, 4) == 2
 
+suite "skipWrapRows":
+  test "a long ASCII run is skipped a row at a time":
+    let text = repeat('a', 23) & "\tb"
+    check text.skipWrapRows(0, 2, 5, 4) == (10, 10, 2)
+    check text.skipWrapRows(3, 1, 5, 4) == (8, 5, 1)
+    # The tab and b fill the fifth row, the last one.
+    check text.skipWrapRows(0, 4, 5, 4) == (20, 20, 4)
+    check text.skipWrapRows(0, 9, 5, 4) == (text.len, 25, 5)
+    check text.calculateWrapCount(5, 4) == 5
+    check (repeat('a', 23) & "\t\tb").calculateWrapCount(5, 4) == 6
+
 suite "displayWidthSubstrWithTabs":
   test "ASCII only - fits in maxWidth":
     let (chars, width) = displayWidthSubstrWithTabs("hello", 0, 10, 4)
@@ -491,6 +502,16 @@ suite "cellSpotOf":
   test "a wrapped row counts its cells from its own start":
     check "abcdefghij".cellSpotOf(7, true, 5, 4) == CellSpot(row: 1, first: 2, last: 2)
     check "aaaaあbc".cellSpotOf(4, true, 5, 4) == CellSpot(row: 1, first: 0, last: 1)
+
+  test "a long ASCII run wraps row by row up to the column":
+    let text = repeat('a', 23) & "\tb"
+    check text.cellSpotOf(22, true, 5, 4) == CellSpot(row: 4, first: 2, last: 2)
+    # The tab at cell 3 reaches the stop at 4, leaving the last cell for b.
+    check text.cellSpotOf(23, true, 5, 4) ==
+      CellSpot(row: 4, first: 3, last: 3, tab: true)
+    check text.cellSpotOf(24, true, 5, 4) == CellSpot(row: 4, first: 4, last: 4)
+    check text.cellSpotOf(23, false, 5, 4) == CellSpot(first: 23, last: 23, tab: true)
+    check text.cellSpotOf(24, true, 0, 4) == CellSpot(row: 24, first: 0, last: 0)
 
   test "a tab in a wrapped row ends at its right edge":
     check "\t".cellSpotOf(0, true, 3, 8) == CellSpot(first: 0, last: 2, tab: true)

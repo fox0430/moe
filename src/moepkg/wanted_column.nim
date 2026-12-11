@@ -108,14 +108,26 @@ proc columnStartingAt*(text: string, cell, tabStop: int): int =
 proc cursorCell*(text: string, column, tabStop: int, onTabEnd: bool): int =
   ## The cell character `column` of `text` starts at, or with `onTabEnd` its
   ## last cell when it is a tab. Past the end, the width of `text`.
-  for (at, rune, cell, width, _) in text.cellsOf(tabStop):
+  var at, pos = 0
+  while pos < text.len:
+    if at < column and text[pos].isPlainAscii:
+      # Plain ASCII before the column, one cell a byte, a run at a time.
+      let n = text.plainAsciiRun(pos, pos + min(column - at, text.len - pos))
+      at += n
+      pos += n
+      result += n
+      continue
+    let (rune, size) = text.charAtByte(pos)
+    let width = rune.runeCells(result, tabStop)
     if at == column:
       return
         if onTabEnd and rune == TAB_CHAR:
-          cell + width - 1
+          result + width - 1
         else:
-          cell
-    result = cell + width
+          result
+    result += width
+    at.inc
+    pos += size
 
 proc columnAtCell*(text: string, cell, tabStop: int, mode: EditorMode): int =
   ## The character of `text` that covers `cell`, as Vim's coladvance: on a
