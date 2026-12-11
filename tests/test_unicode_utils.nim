@@ -952,6 +952,31 @@ suite "unicode_utils - char metric on undecodable bytes":
         check r.isInvalidByteRune
         check r.invalidByteValue == text[i].uint8
 
+  test "ASCII taken without decoding agrees with the decoded walk":
+    # Every ASCII byte, NUL and controls included, between bytes that need
+    # decoding or do not decode, so `chars` and `charAtByte` switch paths.
+    var text = ""
+    for c in 0 .. 0x7F:
+      text.add chr(c)
+      text.add "\xE3\x81\x82\xFF"
+    var
+      i = 0
+      want: seq[(Rune, int)]
+    while i < text.len:
+      let size = text.runeSizeAt(i)
+      if size == 1 and text[i].uint8 >= 0x80'u8:
+        want.add (invalidByteRune(text[i].uint8), 1)
+      else:
+        want.add (text.runeAt(i), size)
+      check text.charAtByte(i) == want[^1]
+      i += size
+    var got: seq[(Rune, int)]
+    for c in text.chars:
+      got.add c
+    check got == want
+    for c in 0 .. 0x7F:
+      check Rune(c).charWidth == Rune(c).runeWidth
+
   test "the characters either side of the excluded ranges still decode":
     # U+D7FF sits just below the surrogate block and U+10FFFF is the last code
     # point; rejecting their neighbours must not reject them.

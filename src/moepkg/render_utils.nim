@@ -222,8 +222,9 @@ func tabAdvance*(currentWidth, tabStop: int): int {.inline.} =
   let safeTabStop = if tabStop > 0: tabStop else: 1
   safeTabStop - (currentWidth mod safeTabStop)
 
-proc runeCells*(rune: Rune, cell, tabStop: int): int =
-  ## The cells `rune` takes when it starts at `cell`.
+proc runeCells*(rune: Rune, cell, tabStop: int): int {.inline.} =
+  ## The cells `rune` takes when it starts at `cell`. Inline so walks in other
+  ## modules skip the call.
   if rune == TAB_CHAR:
     tabAdvance(cell, tabStop)
   else:

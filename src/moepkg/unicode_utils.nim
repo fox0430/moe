@@ -61,11 +61,14 @@ proc invalidByteText*(r: Rune): string =
   ## How an undecodable byte is drawn: `<e3>`, the way vim shows it.
   "<" & toHex(r.invalidByteValue.int, 2).toLowerAscii & ">"
 
-proc charWidth*(r: Rune): int =
+proc charWidth*(r: Rune): int {.inline.} =
   ## Display cells the character occupies. Undecodable bytes are drawn as
   ## `<e3>`; everything else defers to `runeWidth`. Every walk that measures
   ## buffer text must use this, or it disagrees with the renderer.
-  if r.isInvalidByteRune:
+  ## Inline so walks in other modules skip the call for ASCII.
+  if r.int < 0x80:
+    1
+  elif r.isInvalidByteRune:
     invalidByteText(r).len
   else:
     runeWidth(r)
@@ -157,13 +160,8 @@ proc runeSizeAt*(text: string, bytePos: int): int =
 
   size
 
-proc charAtByte*(text: string, bytePos: int): (Rune, int) =
-  ## The character starting at `bytePos` as (rune, byte size). A byte that
-  ## stands alone without decoding yields its `invalidByteRune`; `runeAt`
-  ## would instead build a character out of the bytes that follow.
-  ##
-  ## `bytePos` must be inside the text: a caller stepping by the returned size
-  ## would spin forever on a zero.
+proc decodeCharAt(text: string, bytePos: int): (Rune, int) =
+  ## `charAtByte` past its ASCII fast path.
   let size = text.runeSizeAt(bytePos)
   doAssert size > 0, "charAtByte out of range: " & $bytePos & " of " & $text.len
   if size == 1 and text[bytePos].uint8 >= 0x80'u8:
@@ -173,15 +171,32 @@ proc charAtByte*(text: string, bytePos: int): (Rune, int) =
   fastRuneAt(text, next, r, true)
   (r, size)
 
+proc charAtByte*(text: string, bytePos: int): (Rune, int) {.inline.} =
+  ## The character starting at `bytePos` as (rune, byte size). A byte that
+  ## stands alone without decoding yields its `invalidByteRune`; `runeAt`
+  ## would instead build a character out of the bytes that follow.
+  ## Inline so walks in other modules take ASCII without a call.
+  ##
+  ## `bytePos` must be inside the text: a caller stepping by the returned size
+  ## would spin forever on a zero.
+  if bytePos >= 0 and bytePos < text.len and text[bytePos].uint8 < 0x80'u8:
+    (Rune(text[bytePos].ord), 1)
+  else:
+    text.decodeCharAt(bytePos)
+
 iterator chars*(text: string): (Rune, int) =
   ## Every character of `text` as (rune, byte size), stepped with `runeSizeAt`.
   ## `std/unicode`'s `runes` steps by a different rule and would disagree with
   ## every column index in the editor.
   var i = 0
   while i < text.len:
-    let (r, size) = text.charAtByte(i)
-    yield (r, size)
-    i += size
+    if text[i].uint8 < 0x80'u8:
+      yield (Rune(text[i].ord), 1)
+      inc i
+    else:
+      let (r, size) = text.decodeCharAt(i)
+      yield (r, size)
+      i += size
 
 proc displayText*(r: Rune): string =
   ## `r` as safe display text: an undecodable byte as `<e3>`, anything else
