@@ -1368,3 +1368,42 @@ suite "KeyBindings - ]x / [x resolve to conflict navigation":
     check r.isSome
     check r.get.name == "navigate-conflict-prev"
     check r.get.commandId == "navigate.conflict.prev"
+
+suite "show.char.info (ga)":
+  proc charInfoContext(buffer: TextBuffer, column: int): CommandContext =
+    let state = EditorState(activeWindow: EditorWindow(), config: newEditorConfig())
+    state.config.clipboard = ClipboardConfig(enable: false)
+    state.cursor = BufferPosition(line: 0, column: column)
+    state.mode = EditorMode.Normal
+    let viewport = ViewPort(topLine: 0, leftCell: 0, height: 24, width: 80, x: 0, y: 0)
+    CommandContext(
+      buffer: buffer,
+      state: state,
+      motionController: newMotionController(buffer, state, viewport),
+      keyBindingRegistry: newKeyBindingRegistry(),
+    )
+
+  proc charInfo(text: string, column: int): string =
+    let ctx = charInfoContext(newTextBuffer(text), column)
+    let registry = newCommandRegistry()
+    registerBuiltinCommands(registry)
+    let cmd = Command(
+      name: "show-char-info",
+      description: "",
+      kind: ctAction,
+      commandId: "show.char.info",
+      count: 1,
+    )
+    check registry.executeCommand(ctx, cmd).isOk
+    ctx.state.statusMessage
+
+  test "names the character at the cursor's column, past wider ones":
+    check charInfo("a日b", 2) == "<b>  98,  Hex 62,  Oct 142"
+    check charInfo("a日b", 1).startsWith("<日>  26085,")
+
+  test "an undecodable byte is one column and shows as itself":
+    check charInfo("\xE3x", 1) == "<x>  120,  Hex 78,  Oct 170"
+    check charInfo("\xE3x", 0).startsWith("<e3>  227,")
+
+  test "past the line's end there is no character":
+    check charInfo("ab\nc", 2) == "No character under cursor"

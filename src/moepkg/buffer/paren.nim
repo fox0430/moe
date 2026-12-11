@@ -28,7 +28,7 @@ const
   openBrackets = ['(', '[', '{', '<']
   closeBrackets = [')', ']', '}', '>']
 
-proc scanForward(
+proc scanForward*(
     line: string, fromByte: int, openChar, closeChar: char, depth: var int
 ): int =
   ## The byte in `line` at or after `fromByte` where `depth` drops to zero, or
@@ -42,7 +42,7 @@ proc scanForward(
         return i
   -1
 
-proc scanBackward(
+proc scanBackward*(
     line: string, fromByte: int, openChar, closeChar: char, depth: var int
 ): int =
   ## The byte in `line` at or before `fromByte` where `depth` drops to zero,

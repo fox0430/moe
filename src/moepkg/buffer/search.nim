@@ -892,7 +892,7 @@ proc matchAt*(
     return none(ColumnRange)
   let
     line = b.getLine(pos.line)
-    charEnd = line.toCharRunes.nextCharColumn(pos.column)
+    charEnd = line.nextCharColumn(pos.column)
   for r in line.matchRanges(searchText, ignorecase, match, mwSearch):
     let cols = ColumnRange(startCol: r.startCol, endCol: r.endCol)
     if cols.covers(pos.column) or r.cursorColumn(line) in pos.column ..< charEnd:
@@ -935,7 +935,7 @@ proc findMatchFrom*(
       line = b.getLine(row)
       past =
         if forward and limit >= 0:
-          line.toCharRunes.nextCharColumn(limit)
+          line.nextCharColumn(limit)
         else:
           0
     for r in line.matchRanges(searchText, ignorecase, match, mwSearch):
@@ -1058,46 +1058,62 @@ proc identInLine*(line: string, column: int, ident = true): Option[ColumnRange] 
   ## so `日本` in `abc日本def` is one; the text runs on to a blank. A character
   ## takes its composing characters with it. Without `ident`, the whole run of
   ## non-blanks there (FIND_STRING alone).
-  let runes = line.toCharRunes
-
-  proc class(col: int): int =
-    if col < runes.len:
-      mbClass(runes[runes.baseColumn(col)])
+  # Walks the bytes, keeping each place's byte and column: a decode of the
+  # line would allocate four bytes a character for a word or two.
+  proc class(b: int): int =
+    ## The class of the character starting at `b`, which is not composing.
+    if b < line.len:
+      mbClass(line.charAtByte(b)[0])
     else:
       0
 
-  let start =
-    if column < runes.len:
-      runes.baseColumn(max(column, 0))
-    else:
-      runes.len
+  proc next(b, col: var int) =
+    let (n, ahead) = line.nextCharStart(b)
+    b = n
+    col += ahead
+
   var
-    col = start
-    keyword = ident
+    b = 0
+    col = 0
+  while col < max(column, 0) and b < line.len:
+    b += line.runeSizeAt(b)
+    col += 1
+  if b < line.len:
+    let (base, back) = line.baseCharStart(b)
+    b = base
+    col -= back
+  let (startByte, startCol) = (b, col)
+  var keyword = ident
   if ident:
-    while col < runes.len and class(col) < 2:
-      col = runes.nextCharColumn(col)
-  if not ident or col >= runes.len:
+    while b < line.len and class(b) < 2:
+      next(b, col)
+  if not ident or b >= line.len:
     keyword = false
-    col = start
-    while col < runes.len and class(col) == 0:
-      col = runes.nextCharColumn(col)
-    if col >= runes.len:
+    (b, col) = (startByte, startCol)
+    while b < line.len and class(b) == 0:
+      next(b, col)
+    if b >= line.len:
       return none(ColumnRange)
 
-  let startClass = class(col)
-  proc sameRun(col: int): bool =
+  let startClass = class(b)
+  proc sameRun(c: int): bool =
     if ident:
-      class(col) == startClass
+      c == startClass
     else:
-      class(col) != 0
+      c != 0
 
-  while col > 0 and sameRun(col - 1):
-    col = runes.baseColumn(col - 1)
-  var endCol = col
-  while endCol < runes.len and
-      (if keyword: class(endCol) == startClass else: class(endCol) != 0):
-    endCol = runes.nextCharColumn(endCol)
+  while col > 0:
+    let (prev, back) = line.baseCharStart(line.prevCharStart(b))
+    if not sameRun(class(prev)):
+      break
+    b = prev
+    col -= back + 1
+  var
+    endByte = b
+    endCol = col
+  while endByte < line.len and
+      (if keyword: class(endByte) == startClass else: class(endByte) != 0):
+    next(endByte, endCol)
   some(ColumnRange(startCol: col, endCol: endCol))
 
 proc identUnderCursor*(b: TextBuffer, pos: BufferPosition): Option[ColumnRange] =
