@@ -538,8 +538,9 @@ proc countMatches*(
     return MatchCount(complete: true)
 
   var slot = -1
-  for i, kept in b.searchCounts:
-    if kept.holds(b, key):
+  # By index: `pairs` would copy each count, held lines of megabytes and all.
+  for i in 0 ..< b.searchCounts.len:
+    if b.searchCounts[i].holds(b, key):
       slot = i
   if slot < 0:
     slot = 1 - b.recentSearchCount
