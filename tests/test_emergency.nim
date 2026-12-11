@@ -23,8 +23,8 @@ import pkg/results
 
 import
   ../src/moepkg/[
-    editor, editor_buffers, editor_window, buffer, backup, config, config_loader,
-    emergency, recovery_format, recovery_index, recovery_store,
+    editor, editor_window, buffer, backup, config, config_loader, emergency,
+    recovery_format, recovery_index, recovery_store,
   ]
 import ../src/moepkg/types/editor_types
 import ../src/moepkg/editor_substitute
@@ -653,10 +653,9 @@ suite "emergency - emergencySaveBuffers":
     let filename = extractFilename(savedPaths[0])
     check filename == "0000-" & extractFilename(testFile1)
 
-  test "Save modified buffer in background tab of same window":
+  test "Save modified buffer no window shows, beside the shown one":
     # Regression: emergency save previously iterated only windowManager.windows,
-    # missing modified buffers that live in a window's per-window tab list
-    # (bufferIds) but are not the currently-displayed .buffer.
+    # missing modified buffers that are listed but not the displayed .buffer.
     let e = createTestEditor()
 
     let testFileFg = getTempDir() / "moe_test_emergency_fg.txt"
@@ -671,15 +670,12 @@ suite "emergency - emergencySaveBuffers":
     let fgBuf = e.activeBuffer()
     markEdited(fgBuf)
 
-    # Register a second buffer in e.buffers and the same window's tab list
-    # WITHOUT activating it, so it stays a background tab (not window.buffer).
+    # Register a second buffer WITHOUT activating it (not window.buffer).
     let bgBuf = newTextBuffer("background content", some(testFileBg))
     e.addBuffer(bgBuf)
-    e.addBufferToWindowList(bgBuf)
     markEdited(bgBuf)
 
     check e.activeWindow.buffer == fgBuf
-    check bgBuf.id in e.activeWindow.bufferIds
 
     let savedPaths = saveSession(e)
     check savedPaths.len == 2
@@ -690,7 +686,7 @@ suite "emergency - emergencySaveBuffers":
 
   test "Save modified buffer not attached to any window":
     # Regression: a buffer that lives in e.buffers but no window currently
-    # displays it (or has it in its tab list) must still be crash-saved.
+    # displays it must still be crash-saved.
     let e = createTestEditor()
 
     let testFile = getTempDir() / "moe_test_emergency_orphan.txt"
@@ -703,7 +699,6 @@ suite "emergency - emergencySaveBuffers":
     markEdited(orphan)
 
     check e.activeWindow.buffer != orphan
-    check orphan.id notin e.activeWindow.bufferIds
 
     let savedPaths = saveSession(e)
     check savedPaths.anyIt(extractFilename(it) == "0000-" & extractFilename(testFile))

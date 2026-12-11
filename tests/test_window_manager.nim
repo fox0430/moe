@@ -31,7 +31,6 @@ proc createTestWindow(x, y, width, height: int, active = false): EditorWindow =
   EditorWindow(
     viewBuffer: buf,
     tabBufferId: buf.id,
-    bufferIds: @[buf.id],
     viewport:
       ViewPort(topLine: 0, leftCell: 0, width: width, height: height, x: x, y: y),
     cursor: BufferPosition(line: 0, column: 0),
@@ -2193,8 +2192,8 @@ suite "EditorWindowManager - Integration":
     wm.switchToPrevWindow()
     check wm.activeWindowIndex == 2 # Wrapped back
 
-suite "EditorWindowManager - bufferIds in splits":
-  test "vsplit initializes new window with single buffer in bufferIds":
+suite "EditorWindowManager - the tab of a split":
+  test "vsplit starts the new window on the buffer split":
     let wm = createSingleWindowManager(80, 24)
 
     let splitResult = wm.vsplit(
@@ -2203,11 +2202,9 @@ suite "EditorWindowManager - bufferIds in splits":
 
     check splitResult.isOk
     check wm.windows.len == 2
-    # New window (index 0) should have bufferIds with only the split buffer's id
-    check wm.windows[0].bufferIds.len == 1
-    check wm.windows[0].bufferIds[0] == wm.windows[0].buffer.id
+    check wm.windows[0].tabBufferId == wm.windows[0].buffer.id
 
-  test "hsplit initializes new window with single buffer in bufferIds":
+  test "hsplit starts the new window on the buffer split":
     let wm = createSingleWindowManager(80, 24)
 
     let splitResult = wm.hsplit(
@@ -2219,10 +2216,9 @@ suite "EditorWindowManager - bufferIds in splits":
 
     check splitResult.isOk
     check wm.windows.len == 2
-    check wm.windows[0].bufferIds.len == 1
-    check wm.windows[0].bufferIds[0] == wm.windows[0].buffer.id
+    check wm.windows[0].tabBufferId == wm.windows[0].buffer.id
 
-  test "vsplitWithBuffer initializes new window with provided buffer in bufferIds":
+  test "vsplitWithBuffer starts the new window on the provided buffer":
     let wm = createSingleWindowManager(80, 24)
     let newBuffer = newTextBuffer()
     discard
@@ -2238,10 +2234,9 @@ suite "EditorWindowManager - bufferIds in splits":
     check splitResult.isOk
     check wm.windows.len == 2
     check wm.windows[0].buffer == newBuffer
-    check wm.windows[0].bufferIds.len == 1
-    check wm.windows[0].bufferIds[0] == newBuffer.id
+    check wm.windows[0].tabBufferId == newBuffer.id
 
-  test "hsplitWithBuffer initializes new window with provided buffer in bufferIds":
+  test "hsplitWithBuffer starts the new window on the provided buffer":
     let wm = createSingleWindowManager(80, 24)
     let newBuffer = newTextBuffer()
     discard
@@ -2258,19 +2253,7 @@ suite "EditorWindowManager - bufferIds in splits":
     check splitResult.isOk
     check wm.windows.len == 2
     check wm.windows[0].buffer == newBuffer
-    check wm.windows[0].bufferIds.len == 1
-    check wm.windows[0].bufferIds[0] == newBuffer.id
-
-  test "Original window bufferIds unchanged after split":
-    let wm = createSingleWindowManager(80, 24)
-    let originalLen = wm.windows[0].bufferIds.len
-
-    discard wm.vsplit(
-      wm.windows[0].buffer, wm.windows[0].viewport, BufferPosition(line: 0, column: 0)
-    )
-
-    # Original window (now at index 1) bufferIds should be unchanged
-    check wm.windows[1].bufferIds.len == originalLen
+    check wm.windows[0].tabBufferId == newBuffer.id
 
 suite "EditorWindowManager - Split Size Proportions":
   # vsplit size checks

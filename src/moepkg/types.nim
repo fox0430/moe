@@ -279,10 +279,6 @@ type
     jumps*: JumpListState
       # The window's own Ctrl-o / Ctrl-i list, as Vim's w_jumplist: a split
       # starts with a copy of its origin's.
-    bufferIds*: seq[BufferId]
-      # Window-local tab list, stored as stable BufferIds.
-      # Resolve via Editor.bufferById; entries pointing at deleted buffers
-      # are pruned in the bdelete path.
     viewport*: ViewPort
     cursor*: BufferPosition # Window-local cursor position
     visualAnchor*: BufferPosition

@@ -292,9 +292,8 @@ suite "Editor - multi-file startup (no auto-split)":
     check e.findBufferByPath(fileB) >= 0
     check e.findBufferByPath(fileC) >= 0
 
-    # All three are reachable from the active window's tab list, so :bnext/:bprev
-    # can cycle to them instead of reporting "only one buffer".
-    check e.activeWindow.bufferIds.len == 3
+    # All three are listed, so :bnext/:bprev can cycle to them.
+    check e.listedBuffers.len == 3
 
   test "Missing extra files are skipped without aborting the rest":
     # A nonexistent path in the middle must not stop later files from opening.
@@ -653,8 +652,8 @@ suite "Editor - multi-file startup (auto-split)":
 
   test "Each extra file opens in its own split window":
     # With auto-split every extra path opens in a new split window (and its own
-    # buffer), unlike the no-split path which only registers buffers in the
-    # active window's tab list.
+    # buffer), unlike the no-split path which only adds them to the buffer
+    # list.
     let e = createTestEditor()
     e.syncActiveWindow()
     e.config.startUpFileOpen.autoSplit = true
@@ -869,7 +868,7 @@ suite "Editor - multi-file startup (auto-split)":
     check e.windowManager.activeWindowIndex == 0
     for f in files[wins.len .. ^1]:
       let buf = e.buffers[e.findBufferByPath(f)]
-      check buf.id in e.activeWindow.bufferIds
+      check buf in e.listedBuffers
       check buf.readOnly
 
   test "files a vertical split has no room for open without a window":
@@ -897,7 +896,7 @@ suite "Editor - multi-file startup (auto-split)":
     check e.windowFiles == files[0 ..< wins.len]
     check e.buffers.len == files.len
     for f in files[wins.len .. ^1]:
-      check e.buffers[e.findBufferByPath(f)].id in e.activeWindow.bufferIds
+      check e.buffers[e.findBufferByPath(f)] in e.listedBuffers
 
 suite "Editor - saveFile":
   test "forced Insert mode commits before trimming and resumes after save":
@@ -3343,10 +3342,10 @@ suite "Editor - :e reuses an empty [No Name] buffer, as Vim":
     check e.editFile(path).isOk
     check e.buffers.len == 1
     check e.bufferById(empty.id).isNone
-    check e.activeWindow.bufferIds == @[e.activeBuffer.id]
+    check e.listedBuffers == @[e.activeBuffer]
     check e.activeWindow.alternateBufferId == BufferId(0)
 
-  test "The file takes the empty buffer's place, and the alternate stays":
+  test "The empty buffer goes, and the alternate stays":
     let e = createTestEditor()
     let
       pathA = tempFile("place_a", "a\n")
@@ -3358,11 +3357,10 @@ suite "Editor - :e reuses an empty [No Name] buffer, as Vim":
     let a = e.activeBuffer
     check e.enew().isOk
     let empty = e.activeBuffer
-    check e.moveBuffer(empty.id, 0)
     check e.editFile(pathB).isOk
     let b = e.activeBuffer
     check e.bufferById(empty.id).isNone
-    check e.activeWindow.bufferIds == @[b.id, a.id]
+    check e.listedBuffers == @[a, b]
     check e.activeWindow.alternateBufferId == a.id
 
   test "Going to a file already open drops the empty buffer too":
@@ -3377,7 +3375,7 @@ suite "Editor - :e reuses an empty [No Name] buffer, as Vim":
     check e.editFile(path).isOk
     check e.activeBuffer == a
     check e.bufferById(empty.id).isNone
-    check e.activeWindow.bufferIds == @[a.id]
+    check e.listedBuffers == @[a]
 
   test "A modified empty-named buffer is kept":
     let e = createTestEditor()

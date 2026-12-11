@@ -48,18 +48,6 @@ proc focusOutputWindow(editor: Editor, target: EditorWindow) =
       editor.setActiveWindowScreenCursor(editor.activeWindow)
       break
 
-proc tabSlots(editor: Editor, id: BufferId): seq[(EditorWindow, int)] =
-  ## The windows that list `id` among their tabs, and where.
-  for window in editor.windowManager.windows:
-    let i = window.bufferIds.find(id)
-    if i >= 0:
-      result.add (window, i)
-
-proc refillTabSlots(slots: seq[(EditorWindow, int)], id: BufferId) =
-  for (window, i) in slots:
-    if id notin window.bufferIds:
-      window.bufferIds.insert(id, min(i, window.bufferIds.len))
-
 proc showCommandOutput*(
     editor: Editor, output: seq[string], keepFocus: bool
 ): bool {.discardable.} =
@@ -73,16 +61,11 @@ proc showCommandOutput*(
   let outputBuffer = newTextBuffer(output.join("\n"))
   outputBuffer.readOnly = true
 
-  var
-    replaced = none(BufferId)
-    # Removing the stale output drops it from every window's tabs, not only
-    # from the windows showing it.
-    slots: seq[(EditorWindow, int)]
+  var replaced = none(BufferId)
   let staleIdx = editor.bufferIndexById(editor.state.commandOutputBufferId)
   if staleIdx >= 0:
     let stale = editor.buffers[staleIdx]
     replaced = some(stale.id)
-    slots = editor.tabSlots(stale.id)
     # A window a viewer covers is not reused: showing the output would put the
     # viewer's window in Normal. It still moves its tab below.
     var
@@ -99,7 +82,6 @@ proc showCommandOutput*(
     if not outputWindow.isNil or covered:
       editor.addBuffer(outputBuffer)
       applyHighlightConfig(outputBuffer, editor.config)
-      refillTabSlots(slots, outputBuffer.id)
       # Covered windows only move their tab, so leaving the viewer shows the new
       # output rather than the deleted one.
       editor.redirectWindowsFromBuffer(stale, outputBuffer)
@@ -122,7 +104,6 @@ proc showCommandOutput*(
     editor.notify("Failed to open output window: " & splitResult.error, nlError)
     return false
   if replaced.isSome:
-    refillTabSlots(slots, outputBuffer.id)
     editor.moveAlternates(replaced.get, outputBuffer)
   editor.state.commandOutputBufferId = outputBuffer.id
   editor.enforceModePolicy()

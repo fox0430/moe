@@ -41,6 +41,10 @@
 ## no longer exists, or the FileTree sidebar refusing another tab. Either is a
 ## jump, as the tab line's switch is: Ctrl-o comes back. Pass `asJump = false`
 ## for a switch the user did not ask for, such as restoring a layout.
+##
+## `listedBufferInfos` is the tab line's list: every buffer by number, the
+## same from any window. The active window's tab is marked while that window
+## shows it, so none is while a viewer covers it or the FileTree has focus.
 
 import
   config, editor, editor_frame, editor_display, editor_buffers, frontend_input, handler
@@ -62,9 +66,12 @@ export
   editor_display.frontendGitStatusRevision
 export
   editor_buffers.OpenBufferInfo, editor_buffers.filePath,
-  editor_buffers.activeWindowBuffers, editor_buffers.activateBuffer,
+  editor_buffers.listedBufferInfos, editor_buffers.activateBuffer,
   editor_buffers.tryActivateBuffer, editor_buffers.closeBuffer,
-  editor_buffers.moveBuffer, editor_buffers.deleteCurrentBuffer
+  editor_buffers.deleteCurrentBuffer
+{.push warning[Deprecated]: off.}
+export editor_buffers.activeWindowBuffers, editor_buffers.moveBuffer
+{.pop.}
 export
   frontend_input.GridRegion, frontend_input.PointerButton, frontend_input.PointerAction,
   frontend_input.PointerInput, frontend_input.ScrollInput, frontend_input.ScrollOutcome

@@ -2404,7 +2404,6 @@ suite "renderWindow - selection of the rendered window":
     result = EditorWindow(
       viewBuffer: e.activeBuffer,
       tabBufferId: e.activeBuffer.id,
-      bufferIds: @[e.activeBuffer.id],
       viewport: ViewPort(width: 40, height: 24),
       mode: EditorMode.Normal,
       wrapCountCache: WrapCountCache(),

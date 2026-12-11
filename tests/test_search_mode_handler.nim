@@ -69,7 +69,6 @@ proc createTestEditorWithBuffer(content: string): Editor =
   result = newEditor(config)
   let buf = newTextBuffer(content)
   result.windowManager.windows[0].setTab(buf)
-  result.windowManager.windows[0].bufferIds = @[buf.id]
   result.windowManager.windows[0].viewport =
     ViewPort(x: 0, y: 0, width: 80, height: 24, topLine: 0, leftCell: 0)
   result.motionController.viewportManager.viewport = result.viewport
@@ -82,7 +81,6 @@ proc createTestEditorInHelpMode(): Editor =
   let helpBuffer = helpState.createHelpTextBuffer()
   result = createTestEditorWithBuffer("")
   result.windowManager.windows[0].setTab(helpBuffer)
-  result.windowManager.windows[0].bufferIds = @[helpBuffer.id]
   result.windowManager.windows[0].modeState = ModeState(kind: mskHelp, help: helpState)
   result.state.mode = EditorMode.Help
 
@@ -95,7 +93,6 @@ proc createTestEditorInFilerMode(dir: string): (Editor, FilerState) =
   let e = createTestEditorWithBuffer("")
   let filerBuffer = filerState.createFilerTextBuffer(false)
   e.windowManager.windows[0].setTab(filerBuffer)
-  e.windowManager.windows[0].bufferIds = @[filerBuffer.id]
   e.windowManager.windows[0].modeState = ModeState(kind: mskFiler, filer: filerState)
   e.state.mode = EditorMode.Filer
   (e, filerState)
@@ -114,7 +111,6 @@ proc createTestEditorInBufferManagerMode(): (Editor, BufferManagerState) =
   let e = createTestEditorWithBuffer("")
   let view = bm.createBufferManagerTextBuffer()
   e.windowManager.windows[0].setTab(view)
-  e.windowManager.windows[0].bufferIds = @[view.id]
   e.windowManager.windows[0].modeState =
     ModeState(kind: mskBufferManager, bufferManager: bm)
   e.state.mode = EditorMode.BufferManager

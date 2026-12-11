@@ -23,19 +23,19 @@ import std/[options, sequtils, strutils, unittest]
 
 import pkg/results
 
-import ../src/moepkg/[buffer, config, editor, path_key]
+import ../src/moepkg/[buffer, config, editor, path_key, types]
+import ../src/moepkg/[viewer_mode, buffer_manager, buffer_listings]
 
 proc createTestEditor(): Editor =
   newEditor(newEditorConfig())
 
-proc addWindowBuffer(e: Editor, title: string): TextBuffer =
+proc addTitledBuffer(e: Editor, title: string): TextBuffer =
   result = newTextBuffer()
   result.displayName = some(title)
   e.addBuffer(result)
-  e.addBufferToWindowList(result)
 
 suite "Editor frontend buffers":
-  test "activeWindowBuffers returns ordered value snapshots":
+  test "listedBufferInfos returns value snapshots by buffer number":
     let
       e = createTestEditor()
       second = newTextBuffer()
@@ -43,10 +43,9 @@ suite "Editor frontend buffers":
     second.readOnly = true
     second.changeSeq = 1
     e.addBuffer(second)
-    e.addBufferToWindowList(second)
     check e.tryActivateBuffer(second.id).isOk
 
-    let buffers = e.activeWindowBuffers()
+    let buffers = e.listedBufferInfos()
 
     check buffers.len == 2
     check buffers[0].title == "No Name"
@@ -61,16 +60,15 @@ suite "Editor frontend buffers":
         active: true,
       )
 
-  test "activeWindowBuffers gives the name shown apart from the full path":
+  test "listedBufferInfos gives the name shown apart from the full path":
     let
       e = createTestEditor()
       buf = newTextBuffer()
     buf.takeName(fullName("/real/dir/a.nim").get, "link/a.nim")
     e.addBuffer(buf)
-    e.addBufferToWindowList(buf)
 
-    check e.activeWindowBuffers()[^1].shownName == some("link/a.nim")
-    check e.activeWindowBuffers()[^1].fullPath == some("/real/dir/a.nim")
+    check e.listedBufferInfos()[^1].shownName == some("link/a.nim")
+    check e.listedBufferInfos()[^1].fullPath == some("/real/dir/a.nim")
 
   test "The deprecated filePath gives the full path, which :cd leaves":
     let
@@ -78,49 +76,86 @@ suite "Editor frontend buffers":
       buf = newTextBuffer()
     buf.takeName(fullName("/real/dir/a.nim").get, "link/a.nim")
     e.addBuffer(buf)
-    e.addBufferToWindowList(buf)
 
     {.push warning[Deprecated]: off.}
-    check e.activeWindowBuffers()[^1].filePath == some("/real/dir/a.nim")
+    check e.listedBufferInfos()[^1].filePath == some("/real/dir/a.nim")
     {.pop.}
 
-  test "activeWindowBuffers uses a display name and ignores stale ids":
+  test "The deprecated activeWindowBuffers and moveBuffer keep old hosts building":
     let
       e = createTestEditor()
-      named = e.addWindowBuffer("Terminal 1")
-    e.activeWindow.bufferIds.insert(BufferId(99999), 0)
+      second = e.addTitledBuffer("Second")
 
-    let buffers = e.activeWindowBuffers()
+    {.push warning[Deprecated]: off.}
+    check e.activeWindowBuffers() ==
+      e.listedBufferInfos().mapIt(
+        block:
+          var info = it
+          info.active = it.id == e.activeBuffer.id
+          info
+      )
+    check not e.moveBuffer(second.id, 0)
+    {.pop.}
+    check e.listedBufferInfos().mapIt(it.id) == @[e.buffers[0].id, second.id]
+
+  test "The deprecated activeWindowBuffers marks and appends a viewer's buffer":
+    let e = createTestEditor()
+    let covered = e.activeBuffer
+    let bmState = newBufferManagerState()
+    bmState.updateEntries(e.getBufferInfos(covered.id))
+    check e.enterViewerMode(
+      EditorMode.BufferManager,
+      ModeState(kind: mskBufferManager, bufferManager: bmState),
+      bmState.createBufferManagerTextBuffer(),
+      vpInPlace,
+    ).isOk
+    let viewer = e.activeBuffer
+    check viewer != covered
+    check e.listedBufferInfos().allIt(not it.active)
+
+    {.push warning[Deprecated]: off.}
+    let infos = e.activeWindowBuffers()
+    {.pop.}
+
+    check infos.mapIt(it.id) == @[covered.id, viewer.id]
+    check infos.filterIt(it.active).mapIt(it.id) == @[viewer.id]
+
+  test "listedBufferInfos uses a display name":
+    let
+      e = createTestEditor()
+      named = e.addTitledBuffer("Terminal 1")
+
+    let buffers = e.listedBufferInfos()
 
     check buffers.len == 2
     check buffers[1].id == named.id
     check buffers[1].title == "Terminal 1"
 
-  test "activeWindowBuffers appends an unregistered active buffer":
+  test "listedBufferInfos is the same list from every window":
     let
       e = createTestEditor()
-      registered = e.addWindowBuffer("Registered")
-      active = newTextBuffer()
-    e.addBuffer(active)
-    e.activeWindow.setTab(active)
+      first = e.activeBuffer
+      second = e.addTitledBuffer("Second")
+    check e.vsplit().isOk
+    check e.tryActivateBuffer(second.id).isOk
 
-    let buffers = e.activeWindowBuffers()
+    let fromSecond = e.listedBufferInfos()
+    e.focusWindow(1)
+    let fromFirst = e.listedBufferInfos()
 
-    check buffers.len == 3
-    check buffers[1].id == registered.id
-    check buffers[2].id == active.id
-    check buffers[2].active
+    check fromSecond.mapIt(it.id) == @[first.id, second.id]
+    check fromFirst.mapIt(it.id) == @[first.id, second.id]
+    check fromSecond.mapIt(it.active) == @[false, true]
+    check fromFirst.mapIt(it.active) == @[true, false]
 
-  test "tryActivateBuffer resolves a stable id and registers it in the window":
+  test "tryActivateBuffer resolves a stable id":
     let
       e = createTestEditor()
       target = newTextBuffer()
     e.addBuffer(target)
 
-    check target.id notin e.activeWindow.bufferIds
     check e.tryActivateBuffer(target.id).isOk
     check e.activeBuffer == target
-    check target.id in e.activeWindow.bufferIds
     check e.tryActivateBuffer(BufferId(99999)).isErr
 
   test "tryActivateBuffer and activateBuffer, as the frontend exports them, are jumps":
@@ -155,24 +190,10 @@ suite "Editor frontend buffers":
     check e.activeBuffer == start
     check e.state.jumpList.len == 0
 
-  test "moveBuffer reorders the active window":
-    let
-      e = createTestEditor()
-      second = e.addWindowBuffer("Second")
-      third = e.addWindowBuffer("Third")
-
-    check e.moveBuffer(third.id, 0)
-    check e.activeWindowBuffers().mapIt(it.id) == @[
-      third.id, e.buffers[0].id, second.id
-    ]
-    check e.moveBuffer(third.id, 0)
-    check not e.moveBuffer(BufferId(99999), 0)
-    check not e.moveBuffer(third.id, 3)
-
   test "closeBuffer rejects modified buffers":
     let
       e = createTestEditor()
-      target = e.addWindowBuffer("Modified")
+      target = e.addTitledBuffer("Modified")
     target.changeSeq = 1
 
     let closeResult = e.closeBuffer(target.id)
@@ -184,7 +205,7 @@ suite "Editor frontend buffers":
   test "closeBuffer with force discards a modified buffer":
     let
       e = createTestEditor()
-      target = e.addWindowBuffer("Modified")
+      target = e.addTitledBuffer("Modified")
     target.changeSeq = 1
 
     check e.closeBuffer(target.id, force = true).isOk
@@ -193,18 +214,18 @@ suite "Editor frontend buffers":
   test "closeBuffer removes an inactive buffer without changing selection":
     let
       e = createTestEditor()
-      target = e.addWindowBuffer("Inactive")
+      target = e.addTitledBuffer("Inactive")
       activeId = e.activeBuffer.id
 
     check e.closeBuffer(target.id).isOk
     check e.bufferById(target.id).isNone
     check e.activeBuffer.id == activeId
-    check target.id notin e.activeWindow.bufferIds
+    check target.id notin e.listedBufferInfos.mapIt(it.id)
 
   test "closeBuffer redirects windows displaying the buffer":
     let
       e = createTestEditor()
-      target = e.addWindowBuffer("Active")
+      target = e.addTitledBuffer("Active")
     check e.tryActivateBuffer(target.id).isOk
 
     check e.closeBuffer(target.id).isOk
@@ -215,7 +236,7 @@ suite "Editor frontend buffers":
     let
       e = createTestEditor()
       initial = e.activeBuffer
-      target = e.addWindowBuffer("Other window")
+      target = e.addTitledBuffer("Other window")
     check e.tryActivateBuffer(target.id).isOk
     check e.vsplit().isOk
     check e.tryActivateBuffer(initial.id).isOk

@@ -759,7 +759,6 @@ proc toggleFileTree*(
   let ftWindow = EditorWindow(
     viewBuffer: ftBuffer,
     tabBufferId: ftBuffer.id,
-    bufferIds: @[ftBuffer.id], # FileTree pane has its own single-tab list
     viewport: ViewPort(
       topLine: 0, leftCell: 0, width: ftWidth, height: fullHeight, x: startX, y: minY
     ),
@@ -841,13 +840,12 @@ when not defined(moe.embedded):
     result.readOnly = true
 
     e.addBuffer(result)
-    e.addBufferToWindowList(result)
     e.terminalStates[result.id] = termState
 
     # Shared tab transition drops viewer bookkeeping and derives Terminal mode.
     if e.moveWindowToTab(activeWin, result) == tabMoved and reuse:
       # An empty `[No Name]` left behind goes away, as `:e` does.
-      discard e.replaceEmptyTab(oldTab, result, false, alternate)
+      discard e.replaceEmptyTab(oldTab, result, alternate)
 
 proc enterTerminalInActiveWindow*(e: Editor, command: string) =
   when defined(moe.embedded):

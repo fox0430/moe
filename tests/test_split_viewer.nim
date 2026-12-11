@@ -67,13 +67,12 @@ proc focus(e: Editor, win: EditorWindow) =
   e.syncActiveWindow()
 
 template checkOnTab(e: Editor, win: EditorWindow, tab: TextBuffer) =
-  ## `win` is out of any viewer and draws `tab`, a live buffer it lists.
+  ## `win` is out of any viewer and draws `tab`, a live buffer.
   check win.viewerEntry.isNone
   check win.mode == EditorMode.Normal
   check win.tabBufferId == tab.id
   check win.buffer == tab
   check e.bufferById(tab.id).isSome
-  check tab.id in win.bufferIds
 
 suite "Split viewer - covers a split of the active tab":
   test "entering registers no buffer":
@@ -1688,7 +1687,6 @@ suite "Tab commands from the FileTree sidebar":
 
         check e.windowManager.windows.len == windowsBefore
         check e.buffers.len == buffersBefore
-        check first.id notin tree.bufferIds
         e.checkRefused(tree, width)
       if not lone:
         check fileWin.tabBufferId == tabBefore
@@ -1757,7 +1755,7 @@ suite "Tab commands from the FileTree sidebar":
       # Regression: `:bd!` ran on the last opened buffer, in a window opened for
       # it and closed again, and discarded its unsaved changes unseen; `q` and
       # `:filetree` left the window in FileTree mode with no tree, and then it
-      # kept the tree's width and listed the listing as a tab. Each close also
+      # kept the tree's width and its listing as the tab. Each close also
       # added a new empty buffer while the user's file stayed hidden.
       e.run(r)
 
@@ -1768,7 +1766,6 @@ suite "Tab commands from the FileTree sidebar":
       check win.modeState.kind == mskNone
       check e.state.mode == EditorMode.Normal
       e.checkOnTab(win, second)
-      check win.bufferIds == @[second.id]
       check win.viewport.x == 0
       check win.viewport.width == e.screenSize.width
       check win.viewport.height == height
@@ -1864,40 +1861,20 @@ suite "Tab commands from the FileTree sidebar":
     check e.activeWindow == tree
     e.checkUntouched(tree, width)
 
-  test "a tab-line click on the sidebar is refused with a reason":
-    const name = "moe_sidebar_tab_click"
-    let (e, _, _) = twoFiles(name)
-    defer:
-      cleanup(name)
-    let tree = e.openFileTree()
-    let width = tree.viewport.width
-    e.state.statusMessage = ""
-
-    # Regression: the click was dropped silently, and pruned the sidebar's own
-    # listing out of its tab list as if a deleted buffer had left it behind.
-    check not e.switchToWindowBuffer(0)
-
-    check e.state.statusMessage.contains("E1513")
-    check tree.bufferIds == @[tree.tabBufferId]
-    e.checkUntouched(tree, width)
-
   test "a refused :bnext keeps its reason instead of clearing it":
     const name = "moe_sidebar_tab_bnext_refused"
-    let (e, first, _) = twoFiles(name)
+    let (e, _, _) = twoFiles(name)
     defer:
       cleanup(name)
     let fileWin = e.activeWindow
     let tabBefore = fileWin.tabBufferId
     let tree = e.openFileTree()
     let width = tree.viewport.width
-    require first.id notin tree.bufferIds
-    tree.bufferIds.add(first.id)
 
     e.switchToNextBuffer()
 
     check e.state.statusMessage.contains("E1513")
     check fileWin.tabBufferId == tabBefore
-    check tree.bufferIds.len == 2
     e.checkRefused(tree, width)
 
   test ":bnext passes over the sidebar and leaves it as it was":
@@ -1909,14 +1886,14 @@ suite "Tab commands from the FileTree sidebar":
     let tree = e.openFileTree()
     let width = tree.viewport.width
     e.focus(fileWin)
-    let tabs = fileWin.bufferIds
+    let tabs = e.listedBuffers
     require tabs.len >= 2
 
     for _ in 0 .. tabs.len:
       e.switchToNextBuffer()
       check e.activeWindow == fileWin
 
-    check fileWin.bufferIds == tabs
+    check e.listedBuffers == tabs
     e.checkUntouched(tree, width)
 
   test "a location response landing while the tree has focus splits the served window":
@@ -2062,7 +2039,6 @@ suite "Tab commands from the FileTree sidebar":
     e.focus(tree)
     check e.tryActivateBuffer(first.id).error.contains("E1513")
     check not e.activateBuffer(first.id)
-    check first.id notin tree.bufferIds
     check e.activeWindow == tree
     e.checkUntouched(tree, width)
 
@@ -2145,10 +2121,9 @@ suite "Tab commands from the FileTree sidebar":
     let width = tree.viewport.width
 
     check e.moveWindowToTab(tree, first) == tabSwitchRefused
-    # A switch that skipped `checkTabSwitch` does not list the buffer either.
+    # A switch that skipped `checkTabSwitch` does not move it either.
     e.switchToBufferByIndex(e.bufferIndexById(first.id))
 
-    check tree.bufferIds == @[tree.tabBufferId]
     e.checkUntouched(tree, width)
 
   test "a jump back to a buffer is refused there, not taken for a deleted one":
@@ -2162,7 +2137,6 @@ suite "Tab commands from the FileTree sidebar":
     # Regression: it said "Buffer no longer available".
     e.run(HandlerResult(kind: hrJumpToBuffer, jumpBufferId: first.id))
 
-    check first.id notin tree.bufferIds
     e.checkRefused(tree, width)
 
   when not defined(moe.embedded):

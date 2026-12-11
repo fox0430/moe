@@ -188,7 +188,7 @@ suite "editor_open - jumpToFile":
     check e.cursor.line == 1
     check e.activeWindow.viewport.y < original.viewport.y
 
-  test "the opened file joins the window's tab list, as with :e":
+  test "the opened file is listed, as with :e":
     let e = createTestEditor()
     let a = tempFile("moe_test_open_tabs_a.txt", "a\n")
     let b = tempFile("moe_test_open_tabs_b.txt", "b\n")
@@ -199,7 +199,7 @@ suite "editor_open - jumpToFile":
 
     check e.jumpToFile(b, at(0, 0)) == outcome(ooOpened)
 
-    check e.activeBuffer().id in e.activeWindow.bufferIds
+    check e.activeBuffer() in e.listedBuffers
 
   test "a file that cannot be read closes the split made for it":
     let e = createTestEditor()

@@ -427,7 +427,6 @@ suite "syncActiveWindow":
       EditorWindow(
         viewBuffer: first.buffer,
         tabBufferId: first.tabBufferId,
-        bufferIds: @[first.tabBufferId],
         viewport: first.viewport,
         wrapCountCache: WrapCountCache(),
       )

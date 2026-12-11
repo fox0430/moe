@@ -44,7 +44,6 @@ proc createEditor(lines: seq[string], line = 0, column = 0, incsearch = false): 
   result.state.input.search.history = @[]
   let buf = newTextBuffer(lines.join("\n") & "\n")
   result.windowManager.windows[0].setTab(buf)
-  result.windowManager.windows[0].bufferIds = @[buf.id]
   result.windowManager.windows[0].viewport =
     ViewPort(x: 0, y: 0, width: 80, height: 24, topLine: 0, leftCell: 0)
   result.motionController.bindToWindow(result.activeWindow)

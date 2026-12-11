@@ -69,7 +69,7 @@ when not defined(moe.embedded):
         win.cursor = BufferPosition(line: 0, column: 0)
         win.viewport.resetViewportTop()
         win.viewport.leftCell = 0
-      # View is only for the status line/tab list; `renderTerminal` draws the grid.
+      # View is only for the status line/tab line; `renderTerminal` draws the grid.
       win.setView(e.tabBuffer(win))
     if win == e.activeWindow:
       e.motionController.bindToWindow(win)

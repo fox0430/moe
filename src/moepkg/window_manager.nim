@@ -1124,7 +1124,6 @@ proc vsplitWithBuffer*(
   let newWindow = EditorWindow(
     viewBuffer: newBuffer,
     tabBufferId: newBuffer.id,
-    bufferIds: @[newBuffer.id], # Per-window tabs start with the provided buffer only
     viewport: ViewPort(
       topLine: newTopLine,
       leftCell: newLeftCell,
@@ -1260,7 +1259,6 @@ proc hsplitWithBuffer*(
   let newWindow = EditorWindow(
     viewBuffer: newBuffer,
     tabBufferId: newBuffer.id,
-    bufferIds: @[newBuffer.id], # Per-window tabs start with the provided buffer only
     viewport: ViewPort(
       topLine: newTopLine,
       leftCell: newLeftCell,

@@ -320,7 +320,6 @@ proc tabWindow(buf: TextBuffer, viewport: ViewPort): EditorWindow =
   EditorWindow(
     viewBuffer: buf,
     tabBufferId: buf.id,
-    bufferIds: @[buf.id],
     viewport: viewport,
     active: true,
     mode: EditorMode.Normal,
@@ -699,7 +698,7 @@ proc closeFileTree*(e: Editor) =
   if not e.closeWindow():
     return
   # Replace the sidebar rather than turn it into a file window, which would
-  # keep its width and its listing in the tab list.
+  # keep its width and the FileTree listing as its tab.
   let tab = e.tabBesideLoneSidebar()
   let buf =
     if tab.isSome:

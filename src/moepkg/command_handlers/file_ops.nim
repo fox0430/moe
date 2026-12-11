@@ -143,7 +143,7 @@ proc processFileResult*(e: Editor, r: HandlerResult, activeBuffer: TextBuffer): 
   ## Handle file / buffer open and split kinds. Returns true to continue.
   case r.kind
   of hrFilerOpenFile:
-    # Open file from filer into the active window's tab list
+    # Open file from filer in the active window
     discard e.leaveViewerModeForJump(EditorMode.Filer)
     let editResult = e.editFile(r.filerFilePath)
     if editResult.isErr:

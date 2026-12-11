@@ -403,7 +403,7 @@ suite "recovery manager - restoring":
     let shown = other.activeWindow.buffer
     check shown.fullPathString == file
     check shown.getLine(0) == "preserved"
-    check shown.id in other.activeWindow.bufferIds
+    check other.activeWindow.tabBufferId == shown.id
 
   test "A restore that fails leaves the buffer list as it found it":
     # `replaceAllLines` refuses a raw-bytes buffer, and the file it opened to
