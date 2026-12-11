@@ -750,7 +750,6 @@ proc deleteTypedBefore(
     return buffer.joinLineAbove(state)
   let
     line = buffer.getLine(pos.line)
-    runes = line.charSubStr(0, pos.column).toCharRunes
     stop = state.insertStart.stop
     keepsIndent = unit == buLine and state.autoIndent and buffer.allowsTextTransforms
     indent =
@@ -759,23 +758,31 @@ proc deleteTypedBefore(
       else:
         0
     floor = if indent < pos.column: indent else: 0
-    last = BufferPosition(line: pos.line, column: runes.len)
+  # Walk the bytes up to the cursor and back from there, keeping the column:
+  # a decode of the line would allocate four bytes a character.
+  var
+    b = 0
+    col = 0
+  while col < pos.column and b < line.len:
+    b += line.runeSizeAt(b)
+    inc col
+  let last = BufferPosition(line: pos.line, column: col)
   if last.column == 0:
     return ok()
-  var
-    col = last.column
-    class = none(int) # The class of the word being deleted
+  var class = none(int) # The class of the word being deleted
   while true:
     # Back over a whole character, with its composing ones, as Vim's dec_cursor
-    let after = col
-    col = runes.baseColumn(col - 1)
+    let (after, afterByte) = (col, b)
+    let (base, back) = line.baseCharStart(line.prevCharStart(b))
+    b = base
+    col -= back + 1
     if unit == buWord:
-      let r = runes[col]
+      let r = line.charAtByte(b)[0]
       if class.isNone:
         if not r.isVimSpace:
           class = some(mbClass(r))
       elif r.isVimSpace or mbClass(r) != class.get:
-        col = after
+        (col, b) = (after, afterByte)
         break
     if col <= floor or (pos.line == stop.line and col == stop.column):
       break

@@ -484,9 +484,9 @@ proc handleShowCharInfo*(ctx: CommandContext): Result[(), string] =
     return Result[(), string].ok ()
 
   # Get the character at cursor position
-  let runes = lineContent.toCharRunes()
-  if ctx.cursor.column < runes.len:
-    let ch = runes[ctx.cursor.column]
+  let at = lineContent.charToBytePos(ctx.cursor.column)
+  if ctx.cursor.column >= 0 and at < lineContent.len:
+    let ch = lineContent.charAtByte(at)[0]
     # An undecodable byte has no code point: show the byte itself, the way
     # vim does, rather than a replacement character's value.
     let

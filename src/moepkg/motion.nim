@@ -29,7 +29,7 @@ import pkg/results
 import
   cursor_util, types, unicode_utils, char_class, logger, render_utils, modes,
   wanted_column
-import buffer/[core, edit, fold]
+import buffer/[core, edit, fold, paren]
 import visible_rows
 
 type
@@ -100,11 +100,6 @@ proc lineContentNoNewline(buffer: TextBuffer, lineIdx: int): string =
     line[0 ..< ^1]
   else:
     line
-
-proc lineRunesNoNl*(buffer: TextBuffer, line: int): seq[Rune] =
-  ## The line's characters with any trailing newline stripped, in the column
-  ## model buffer positions use. Out-of-range lines yield an empty seq.
-  lineContentNoNewline(buffer, line).toCharRunes()
 
 proc lineCharsNoNl*(buffer: TextBuffer, line: int): int =
   ## The line's character count without any trailing newline, counted from its
@@ -267,14 +262,14 @@ proc moveLastNonBlank(e: MotionExecutor, currentPos: CursorPosition): CursorPosi
   result.x = 0
 
   if currentPos.y >= 0 and currentPos.y < e.buffer.len:
+    # The blanks are single bytes, so the last other byte ends the character
+    # sought; only that one is turned into a column.
     let line = e.buffer.getLine(currentPos.y)
-    let runes = line.toCharRunes()
-
-    # Find last non-whitespace character by scanning backwards
-    for i in countdown(runes.len - 1, 0):
-      if not isSpaceOrBreak(runes[i]):
-        result.x = i
-        break
+    var b = line.len
+    while b > 0 and line[b - 1] in {' ', '\t', '\n', '\r'}:
+      b -= 1
+    if b > 0:
+      result.x = line.byteToCharPos(line.prevCharStart(b))
 
 proc moveEnd(
     e: MotionExecutor, currentPos: CursorPosition, mode: EditorMode = EditorMode.Normal
@@ -822,74 +817,43 @@ proc moveToMatchingBracket(
   if currentPos.y < 0 or currentPos.y >= e.buffer.len:
     return
 
-  let lineRunes = e.buffer.getLine(currentPos.y).toCharRunes
-  var startX = max(currentPos.x, 0)
-  while startX < lineRunes.len and not lineRunes[startX].isBracket:
-    startX += 1
-  if startX >= lineRunes.len:
+  # Brackets are ASCII and an ASCII byte is always a character of its own, so
+  # the lines are scanned as bytes and only the hit is turned into a column.
+  let line = e.buffer.getLine(currentPos.y)
+  var start = line.charToBytePos(max(currentPos.x, 0))
+  while start < line.len and line[start] notin {'(', ')', '{', '}', '[', ']'}:
+    start += 1
+  if start >= line.len:
     return
 
-  let currentRune = lineRunes[startX]
-  let bracketPos = CursorPosition(x: startX, y: currentPos.y)
-
-  if currentRune.isOpenBracket:
-    # Search forward for closing bracket
-    let closeBracket = correspondingCloseBracket(currentRune)
-    var depth = 1
-    var lineIdx = bracketPos.y
-    var colIdx = bracketPos.x + 1
-
-    while lineIdx < e.buffer.len:
-      # Index a one-time rune copy of the line instead of a skip scan plus a
-      # sliced toCharRunes copy per line.
-      let runes = e.buffer.getLine(lineIdx).toCharRunes
-      var charPos = if lineIdx == bracketPos.y: colIdx else: 0
-
-      while charPos < runes.len:
-        let r = runes[charPos]
-        if r == currentRune:
-          depth += 1
-        elif r == closeBracket:
-          depth -= 1
-          if depth == 0:
-            result.y = lineIdx
-            result.x = charPos
-            return
-        charPos += 1
-
-      lineIdx += 1
-      colIdx = 0
+  var depth = 1
+  case line[start]
+  of '(', '{', '[':
+    let
+      openChar = line[start]
+      closeChar = correspondingCloseBracket(Rune(openChar)).char
+    var hit = line.scanForward(start + 1, openChar, closeChar, depth)
+    if hit >= 0:
+      result.x = line.byteToCharPos(hit)
+      return
+    for lineIdx in currentPos.y + 1 ..< e.buffer.len:
+      let text = e.buffer.getLine(lineIdx)
+      hit = text.scanForward(0, openChar, closeChar, depth)
+      if hit >= 0:
+        return CursorPosition(x: text.byteToCharPos(hit), y: lineIdx)
   else:
-    # Search backward for opening bracket
-    let openBracket = correspondingOpenBracket(currentRune)
-    var depth = 1
-    var lineIdx = bracketPos.y
-    var colIdx = bracketPos.x - 1
-
-    while lineIdx >= 0:
-      # Index a one-time rune copy of the line instead of rescanning from the
-      # start per column (avoids O(n^2) on long lines).
-      let runes = e.buffer.getLine(lineIdx).toCharRunes
-
-      # Set starting column
-      if lineIdx != bracketPos.y:
-        colIdx = runes.len - 1
-
-      # Search backward for matching bracket
-      while colIdx >= 0:
-        let targetRune = runes[colIdx]
-        if targetRune == currentRune:
-          depth += 1
-        elif targetRune == openBracket:
-          depth -= 1
-          if depth == 0:
-            result.y = lineIdx
-            result.x = colIdx
-            return
-
-        colIdx -= 1
-
-      lineIdx -= 1
+    let
+      closeChar = line[start]
+      openChar = correspondingOpenBracket(Rune(closeChar)).char
+    var hit = line.scanBackward(start - 1, openChar, closeChar, depth)
+    if hit >= 0:
+      result.x = line.byteToCharPos(hit)
+      return
+    for lineIdx in countdown(currentPos.y - 1, 0):
+      let text = e.buffer.getLine(lineIdx)
+      hit = text.scanBackward(text.high, openChar, closeChar, depth)
+      if hit >= 0:
+        return CursorPosition(x: text.byteToCharPos(hit), y: lineIdx)
 
 proc viewportLayout(e: MotionExecutor, rl: RowLayout): RowLayout =
   ## `rl`, or one row a line when there is none.
@@ -1660,16 +1624,6 @@ proc deleteRange*(buffer: TextBuffer, range: OperatorRange): Result[(), string] 
 
 ## Text object range calculation
 
-proc isEscaped(runes: seq[Rune], idx: int): bool =
-  ## Check if the character at idx is escaped by counting preceding backslashes
-  var backslashCount = 0
-  var i = idx - 1
-  while i >= 0 and runes[i] == Rune('\\'):
-    backslashCount.inc
-    i.dec
-  # Odd number of backslashes means the character is escaped
-  return backslashCount mod 2 == 1
-
 proc findQuotedBoundaries(
     buffer: TextBuffer, cursor: BufferPosition, quoteChar: char, inner: bool
 ): Result[TextObjectRange, string] =
@@ -1685,47 +1639,47 @@ proc findQuotedBoundaries(
   if cursor.line < 0 or cursor.line >= buffer.len:
     return err("Cursor position out of bounds")
 
+  # The quote and the backslash are ASCII, so the line is walked as bytes and
+  # pairs taken in order (0-1, 2-3, ...) as they are met: no copy of the line.
   let line = buffer.getLine(cursor.line)
-  let runes = line.toCharRunes()
+  let chars = line.charLen
 
-  if runes.len == 0:
+  if chars == 0:
     return err("Empty line")
 
-  let cursorCol = min(cursor.column, runes.len - 1)
+  let cursorCol = min(cursor.column, chars - 1)
 
-  # Collect all unescaped quote positions on the line
-  var quotePositions: seq[int] = @[]
-  for i in 0 ..< runes.len:
-    if runes[i] == Rune(quoteChar) and not isEscaped(runes, i):
-      quotePositions.add(i)
+  var
+    startCol = -1
+    endCol = -1
+    open = -1 ## The column of a pair's first quote, -1 between pairs
+    backslashes = 0 ## Backslashes running up to the current character
+    quotes = 0
+    col = 0
+    b = 0
+  while b < line.len:
+    let c = line[b]
+    if c == quoteChar and backslashes mod 2 == 0:
+      quotes += 1
+      if open < 0:
+        open = col
+      else:
+        # Cursor inside or on this pair, or before it (Vim's forward search)
+        if cursorCol <= col:
+          startCol = open
+          endCol = col
+          break
+        open = -1
+    backslashes =
+      if c == '\\':
+        backslashes + 1
+      else:
+        0
+    b += line.runeSizeAt(b)
+    col += 1
 
-  if quotePositions.len < 2:
+  if startCol < 0 and quotes < 2:
     return err("No quote pair found")
-
-  # Find which quote pair contains the cursor, or the next pair after cursor
-  var startCol = -1
-  var endCol = -1
-
-  # Check each consecutive pair (0-1, 2-3, 4-5, ...)
-  var pairIdx = 0
-  while pairIdx + 1 < quotePositions.len:
-    let pairStart = quotePositions[pairIdx]
-    let pairEnd = quotePositions[pairIdx + 1]
-
-    # Cursor is inside or on this pair
-    if cursorCol >= pairStart and cursorCol <= pairEnd:
-      startCol = pairStart
-      endCol = pairEnd
-      break
-
-    # Cursor is before this pair - use this pair (Vim forward search behavior)
-    if cursorCol < pairStart:
-      startCol = pairStart
-      endCol = pairEnd
-      break
-
-    pairIdx += 2
-
   if startCol < 0 or endCol < 0:
     return err("No quote pair found for cursor position")
 
@@ -2048,6 +2002,28 @@ proc findParagraphBoundaries(
     )
   )
 
+proc addLineNoNl(flat: var string, buffer: TextBuffer, line: int): int =
+  ## Appends `line`'s bytes without its newline to `flat`; returns how many.
+  let text = buffer.getLine(line)
+  result = text.len
+  if result > 0 and text[result - 1] == '\n':
+    result -= 1
+  if result > 0:
+    let start = flat.len
+    flat.setLen(start + result)
+    copyMem(flat[start].addr, text[0].unsafeAddr, result)
+
+proc columnInSegment(flat: string, segStart, idx: int): int =
+  ## The column of the character holding byte `idx` of the line copied into
+  ## `flat` at `segStart`; the byte after the line is the column of its end.
+  var p = segStart
+  while p < flat.len:
+    let next = p + flat.runeSizeAt(p)
+    if next > idx:
+      break
+    p = next
+    inc result
+
 proc findSentenceBoundaries(
     buffer: TextBuffer, cursor: BufferPosition, inner: bool
 ): Result[TextObjectRange, string] =
@@ -2070,23 +2046,22 @@ proc findSentenceBoundaries(
   while paraEnd < buffer.len - 1 and not isBlankLine(buffer.getLine(paraEnd + 1)):
     paraEnd.inc
 
-  # Flatten the paragraph into runes; inter-line breaks become a single space
-  # separator. Instead of a BufferPosition per rune, keep per-line start offsets
-  # (O(lines)) and map flat indices back on demand.
+  # Flatten the paragraph into its bytes; inter-line breaks become a single
+  # space separator. Every character the scan tests is ASCII, which no other
+  # character's bytes hold, so it steps bytes; a found place that is the last
+  # byte of a wider character maps back to that character's column. Instead of
+  # a BufferPosition per byte, keep per-line start offsets (O(lines)).
   let numLines = paraEnd - paraStart + 1
   var
-    flat: seq[Rune]
+    flat = ""
     segStart = newSeq[int](numLines)
-    lineLens = newSeq[int](numLines)
+    lineLens = newSeq[int](numLines) # bytes
   for ln in paraStart .. paraEnd:
     let k = ln - paraStart
     segStart[k] = flat.len
-    let lr = lineRunesNoNl(buffer, ln)
-    lineLens[k] = lr.len
-    for c in 0 ..< lr.len:
-      flat.add lr[c]
+    lineLens[k] = flat.addLineNoNl(buffer, ln)
     if ln < paraEnd:
-      flat.add Rune(' ') # synthetic line-break separator
+      flat.add ' ' # synthetic line-break separator
 
   if flat.len == 0:
     return err("Empty sentence")
@@ -2105,7 +2080,7 @@ proc findSentenceBoundaries(
 
   proc flatToPos(idx: int): BufferPosition =
     let k = segmentOf(idx)
-    BufferPosition(line: paraStart + k, column: idx - segStart[k])
+    BufferPosition(line: paraStart + k, column: flat.columnInSegment(segStart[k], idx))
 
   proc isSynthetic(idx: int): bool =
     ## True for a synthetic line-break separator (the cell right after a
@@ -2114,28 +2089,38 @@ proc findSentenceBoundaries(
     k < numLines - 1 and idx - segStart[k] == lineLens[k]
 
   # Cursor index within the flattened paragraph, clamping a column past
-  # end-of-line to the line's last index rather than snapping onto the next.
+  # end-of-line to the line's last character rather than snapping onto the
+  # next.
   var cursorIdx =
     if cursor.line < paraStart:
       0
     elif cursor.line > paraEnd:
       flat.len - 1
     else:
-      let k = cursor.line - paraStart
-      let maxCol =
-        if k < numLines - 1:
-          lineLens[k] # may land on the synthetic separator
-        else:
-          max(0, lineLens[k] - 1)
-      segStart[k] + min(max(0, cursor.column), maxCol)
+      let
+        k = cursor.line - paraStart
+        segEnd = segStart[k] + lineLens[k]
+      # Walk to the cursor's column, stopping on the separator after a non-last
+      # line, or on the last line's last character.
+      var
+        b = segStart[k]
+        col = 0
+      while col < max(0, cursor.column) and b < segEnd:
+        let next = b + flat.runeSizeAt(b)
+        if k == numLines - 1 and next >= segEnd:
+          break
+        b = next
+        inc col
+      b
 
-  proc isEnd(r: Rune): bool =
-    let c = r.int32
-    c == '.'.int32 or c == '!'.int32 or c == '?'.int32
+  proc isEnd(c: char): bool =
+    c in {'.', '!', '?'}
 
-  proc isCloser(r: Rune): bool =
-    let c = r.int32
-    c == ')'.int32 or c == ']'.int32 or c == '"'.int32 or c == '\''.int32
+  proc isCloser(c: char): bool =
+    c in {')', ']', '"', '\''}
+
+  proc isSpaceOrBreak(c: char): bool =
+    c in {' ', '\t', '\n', '\r'}
 
   # Sentence start indices within the paragraph.
   var starts = @[0]
@@ -2232,25 +2217,24 @@ proc findTagBoundariesInRange(
   ## the window edge is treated as unterminated here and picked up once the
   ## window grows to enclose it, so the result matches a full-buffer scan.
 
-  # Flatten the window into runes (newlines kept so tags may span lines). `flat`
-  # is O(window runes); the position map is only per-line start offsets
-  # (window-local) with flat indices mapped back to absolute positions on demand
-  # -- avoiding a BufferPosition per rune.
+  # Flatten the window into its bytes (newlines kept so tags may span lines).
+  # The markup the scan looks for is ASCII, which no other character's bytes
+  # hold, so it steps bytes and decodes only tag names; a found place that is
+  # the last byte of a wider character maps back to that character's column.
+  # The position map is only per-line start offsets (window-local).
   let winLen = hiLine - loLine + 1
   var
-    flat: seq[Rune]
+    flat = ""
     lineStart = newSeq[int](winLen + 1)
   for k in 0 ..< winLen:
     lineStart[k] = flat.len
-    let lr = lineRunesNoNl(buffer, loLine + k)
-    for c in 0 ..< lr.len:
-      flat.add lr[c]
-    flat.add Rune('\n')
+    discard flat.addLineNoNl(buffer, loLine + k)
+    flat.add '\n'
   lineStart[winLen] = flat.len
 
   proc flatToPos(idx: int): BufferPosition =
-    # Largest window line whose start offset is <= idx; column is the remainder.
-    # The trailing newline of a line maps to column == line length (as before).
+    # Largest window line whose start offset is <= idx. The trailing newline
+    # of a line maps to column == line length (as before).
     var lo = 0
     var hi = winLen - 1
     while lo < hi:
@@ -2259,7 +2243,7 @@ proc findTagBoundariesInRange(
         lo = mid
       else:
         hi = mid - 1
-    BufferPosition(line: loLine + lo, column: idx - lineStart[lo])
+    BufferPosition(line: loLine + lo, column: flat.columnInSegment(lineStart[lo], idx))
 
   proc isNameChar(r: Rune): bool =
     let c = r.int32
@@ -2298,9 +2282,13 @@ proc findTagBoundariesInRange(
       # less-than operator, or a lone '</') is not a tag -- treat it as a
       # literal char so it never swallows the real markup that follows.
       var name = ""
-      while j < n and isNameChar(flat[j]):
-        name.add $flat[j]
-        j.inc
+      while j < n:
+        let (r, size) = flat.charAtByte(j)
+        if not isNameChar(r):
+          break
+        for b in j ..< j + size:
+          name.add flat[b]
+        j += size
       if name.len == 0:
         i = ltIdx + 1
         continue
@@ -2344,9 +2332,20 @@ proc findTagBoundariesInRange(
     elif cursor.line >= buffer.len:
       n - 1
     else:
-      let k = clamp(cursor.line - loLine, 0, winLen - 1)
-      let contentLen = lineStart[k + 1] - lineStart[k] - 1
-      lineStart[k] + min(max(0, cursor.column), max(0, contentLen - 1))
+      let
+        k = clamp(cursor.line - loLine, 0, winLen - 1)
+        contentEnd = lineStart[k + 1] - 1
+      # Walk to the cursor's column, stopping on the line's last character
+      var
+        b = lineStart[k]
+        col = 0
+      while col < max(0, cursor.column) and b < contentEnd:
+        let next = b + flat.runeSizeAt(b)
+        if next >= contentEnd:
+          break
+        b = next
+        inc col
+      b
 
   # Match open/close pairs with a stack; the first popped pair that encloses the
   # cursor is the innermost (closers pop inner pairs before outer ones).

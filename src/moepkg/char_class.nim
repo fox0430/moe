@@ -688,6 +688,43 @@ proc nextCharColumn*(runes: openArray[Rune], column: int): int =
   while result < runes.len and continuesChar(runes[result - 1], runes[result]):
     inc result
 
+proc baseCharStart*(text: string, bytePos: int): tuple[byte, back: int] =
+  ## `baseColumn` on the bytes of `text`: the start of the character the one
+  ## at `bytePos` is part of, and how many characters back it is.
+  result = (bytePos, 0)
+  if bytePos >= text.len:
+    return
+  var r = text.charAtByte(bytePos)[0]
+  while result.byte > 0:
+    let
+      prev = text.prevCharStart(result.byte)
+      before = text.charAtByte(prev)[0]
+    if not continuesChar(before, r):
+      break
+    result = (prev, result.back + 1)
+    r = before
+
+proc nextCharStart*(text: string, bytePos: int): tuple[byte, ahead: int] =
+  ## `nextCharColumn` on the bytes of `text`: the start of the character after
+  ## the one at `bytePos` and its composing characters, and how many
+  ## characters ahead it is.
+  if bytePos >= text.len:
+    return (bytePos, 1)
+  var (prev, size) = text.charAtByte(bytePos)
+  result = (bytePos + size, 1)
+  while result.byte < text.len:
+    let (r, n) = text.charAtByte(result.byte)
+    if not continuesChar(prev, r):
+      break
+    prev = r
+    result = (result.byte + n, result.ahead + 1)
+
+proc nextCharColumn*(text: string, column: int): int =
+  ## `nextCharColumn` on `text` without decoding all of it: the walk costs the
+  ## characters up to `column`.
+  let b = text.charToBytePos(column)
+  column + text.nextCharStart(b).ahead
+
 proc isVimWhite*(r: Rune): bool =
   ## Vim's VIM_ISWHITE: a space or a tab only.
   r == Rune(' ') or r == Rune('\t')
