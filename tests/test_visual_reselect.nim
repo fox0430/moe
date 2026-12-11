@@ -351,7 +351,6 @@ proc newTestEditor(content: string): Editor =
   result = newEditor(newEditorConfig())
   let buf = newTextBuffer(content)
   result.windowManager.windows[0].setTab(buf)
-  result.windowManager.windows[0].bufferIds = @[buf.id]
   result.windowManager.windows[0].viewport =
     ViewPort(x: 0, y: 0, width: 80, height: 24, topLine: 0, leftCell: 0)
   result.syncActiveWindow()
@@ -774,17 +773,18 @@ suite "gv":
       finally:
         removeFakeClipboardTool(fakeDir)
 
-  test "switching tabs from Visual mode saves the area":
+  test "switching buffers from Visual mode saves the area":
     let e = newTestEditor("one\ntwo\nthree")
-    let other = newTextBuffer("other")
-    e.addBuffer(e.activeBuffer)
+    let
+      first = e.activeBuffer
+      other = newTextBuffer("other")
+    e.addBuffer(first)
     e.addBuffer(other)
-    e.addBufferToWindowList(other)
     e.press("j", "v", "l")
-    check e.switchToWindowBuffer(1)
+    check e.tryActivateBuffer(other.id).isOk
     check e.state.mode == EditorMode.Normal
 
-    check e.switchToWindowBuffer(0)
+    check e.tryActivateBuffer(first.id).isOk
     e.press("g", "v")
     check e.state.mode == EditorMode.Visual
     check e.selection == (pos(1, 0), pos(1, 1))

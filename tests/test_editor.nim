@@ -55,7 +55,8 @@ proc keepStartBuffer(e: Editor) =
   e.activeBuffer.markSaved
 
 proc windowBufferIndex(e: Editor): int =
-  e.activeWindow.bufferIds.find(e.activeWindow.tabBufferId)
+  ## Where the active window's buffer is in the buffer list.
+  e.listedBuffers.find(e.tabBuffer(e.activeWindow))
 
 suite "Editor - git cache refresh gating":
   ## The tick must not run a git lookup for a readout the user turned off:
@@ -216,7 +217,6 @@ suite "Editor - switchToBufferByIndex":
     let e = createTestEditor()
     let buf = newTextBuffer("one\ntwo\nthree\n")
     e.addBuffer(buf)
-    e.addBufferToWindowList(buf)
     require e.tryActivateBuffer(buf.id).isOk
     e.activeWindow.cursor = BufferPosition(line: 2, column: 1)
     e.activeWindow.viewport.resetViewportTop(1)
@@ -1730,32 +1730,13 @@ suite "Editor - newEditor":
 
     check "Config error" in e.state.statusMessage
 
-suite "Editor - Window bufferIds (per-window tabs)":
-  test "Initial window has bufferIds with initial buffer":
+suite "Editor - the buffer list":
+  test "The initial window shows the only listed buffer":
     let e = createTestEditor()
 
-    check e.activeWindow.bufferIds.len == 1
-    check e.activeWindow.bufferIds[0] == e.buffers[0].id
+    check e.listedBuffers == @[e.buffers[0]]
 
-  test "addBufferToWindowList adds buffer id to window's list":
-    let e = createTestEditor()
-    let newBuffer = newTextBuffer()
-    e.addBuffer(newBuffer)
-
-    e.addBufferToWindowList(newBuffer)
-
-    check e.activeWindow.bufferIds.len == 2
-    check e.activeWindow.bufferIds[1] == newBuffer.id
-
-  test "addBufferToWindowList does not add duplicate buffer":
-    let e = createTestEditor()
-    let existingBuffer = e.buffers[0]
-
-    e.addBufferToWindowList(existingBuffer)
-
-    check e.activeWindow.bufferIds.len == 1
-
-  test "editFile adds buffer to window's bufferIds":
+  test "editFile lists the buffer":
     let e = createTestEditor()
     e.keepStartBuffer()
     let testFile = getTempDir() / "moe_test_window_edit.txt"
@@ -1766,24 +1747,10 @@ suite "Editor - Window bufferIds (per-window tabs)":
 
     discard e.editFile(testFile)
 
-    check e.activeWindow.bufferIds.len == 2
-    check e.activeWindow.bufferIds[1] == e.activeWindow.buffer.id
+    check e.listedBuffers.len == 2
+    check e.listedBuffers[1] == e.activeWindow.buffer
 
-  test "switchToWindowBuffer switches within window's bufferIds":
-    let e = createTestEditor()
-    e.keepStartBuffer()
-    let testFile = getTempDir() / "moe_test_switch_window.txt"
-
-    writeFile(testFile, "test content")
-    defer:
-      removeFile(testFile)
-
-    discard e.editFile(testFile)
-    check e.switchToWindowBuffer(0)
-
-    check e.activeWindow.buffer.id == e.activeWindow.bufferIds[0]
-
-  test "switchToNextBuffer cycles through window's bufferIds":
+  test "switchToNextBuffer cycles through the listed buffers":
     let e = createTestEditor()
     e.keepStartBuffer()
     let testFile = getTempDir() / "moe_test_next_window.txt"
@@ -1793,7 +1760,7 @@ suite "Editor - Window bufferIds (per-window tabs)":
       removeFile(testFile)
 
     discard e.editFile(testFile)
-    check e.switchToWindowBuffer(0)
+    check e.tryActivateBuffer(e.listedBuffers[0].id).isOk
 
     e.switchToNextBuffer()
     check e.windowBufferIndex() == 1
@@ -1801,7 +1768,7 @@ suite "Editor - Window bufferIds (per-window tabs)":
     e.switchToNextBuffer()
     check e.windowBufferIndex() == 0 # Wraps around
 
-  test "switchToPrevBuffer cycles through window's bufferIds":
+  test "switchToPrevBuffer cycles through the listed buffers":
     let e = createTestEditor()
     e.keepStartBuffer()
     let testFile = getTempDir() / "moe_test_prev_window.txt"
@@ -1818,43 +1785,30 @@ suite "Editor - Window bufferIds (per-window tabs)":
     e.switchToPrevBuffer()
     check e.windowBufferIndex() == 1 # Wraps around
 
-suite "Editor - Window bufferIds with splits":
-  test "vsplit creates new window with only current buffer":
-    let e = createTestEditor()
-    e.keepStartBuffer()
-    let testFile = getTempDir() / "moe_test_vsplit_buflist.txt"
+suite "Editor - windows share the buffer list":
+  test "A split shows the buffer of the window split":
+    for vertical in [true, false]:
+      let e = createTestEditor()
+      e.keepStartBuffer()
+      let testFile = getTempDir() / "moe_test_split_buflist.txt"
 
-    writeFile(testFile, "test content")
-    defer:
-      removeFile(testFile)
+      writeFile(testFile, "test content")
+      defer:
+        removeFile(testFile)
 
-    # Open file in first window
-    discard e.editFile(testFile)
-    check e.activeWindow.bufferIds.len == 2
+      discard e.editFile(testFile)
+      let shown = e.activeBuffer
 
-    # Create vsplit
-    discard e.vsplit()
+      if vertical:
+        discard e.vsplit()
+      else:
+        discard e.hsplit()
 
-    # New window should only have the current buffer
-    check e.activeWindow.bufferIds.len == 1
+      check e.windowManager.windows.len == 2
+      check e.activeBuffer == shown
+      check e.listedBuffers.len == 2
 
-  test "hsplit creates new window with only current buffer":
-    let e = createTestEditor()
-    e.keepStartBuffer()
-    let testFile = getTempDir() / "moe_test_hsplit_buflist.txt"
-
-    writeFile(testFile, "test content")
-    defer:
-      removeFile(testFile)
-
-    discard e.editFile(testFile)
-    check e.activeWindow.bufferIds.len == 2
-
-    discard e.hsplit()
-
-    check e.activeWindow.bufferIds.len == 1
-
-  test "Windows have independent bufferIds":
+  test "A file opened in one window is reached by :bnext from the other":
     let e = createTestEditor()
     let testFile1 = getTempDir() / "moe_test_indep1.txt"
     let testFile2 = getTempDir() / "moe_test_indep2.txt"
@@ -1866,30 +1820,24 @@ suite "Editor - Window bufferIds with splits":
       removeFile(testFile2)
 
     discard e.editFile(testFile1)
-    let window1BufferCount = e.activeWindow.bufferIds.len
-
     discard e.vsplit()
     discard e.editFile(testFile2)
+    let second = e.activeBuffer
 
-    # Window 2 should have 2 buffer ids now
-    check e.activeWindow.bufferIds.len == 2
-
-    # Switch back to window 1 and verify its bufferIds is unchanged
     e.switchToPrevWindow()
-    check e.activeWindow.bufferIds.len == window1BufferCount
+    check e.activeBuffer != second
+    e.switchToNextBuffer()
+    check e.activeBuffer == second
 
-suite "Editor - enew with window bufferIds":
-  test "enew adds new buffer id to window's bufferIds":
+  test "enew lists the new buffer":
     let e = createTestEditor()
-    let initialCount = e.activeWindow.bufferIds.len
 
     discard e.enew()
 
-    check e.activeWindow.bufferIds.len == initialCount + 1
-    check e.activeWindow.bufferIds[^1] == e.activeWindow.buffer.id
+    check e.listedBuffers.len == 2
+    check e.listedBuffers[^1] == e.activeWindow.buffer
 
-suite "Editor - switchToFirstBuffer and switchToLastBuffer with bufferIds":
-  test "switchToFirstBuffer uses window's bufferIds":
+  test "switchToFirstBuffer goes to the lowest number":
     let e = createTestEditor()
     e.keepStartBuffer()
     let testFile = getTempDir() / "moe_test_first_buflist.txt"
@@ -1904,7 +1852,7 @@ suite "Editor - switchToFirstBuffer and switchToLastBuffer with bufferIds":
     e.switchToFirstBuffer()
     check e.windowBufferIndex() == 0
 
-  test "switchToLastBuffer uses window's bufferIds":
+  test "switchToLastBuffer goes to the highest number":
     let e = createTestEditor()
     e.keepStartBuffer()
     let testFile = getTempDir() / "moe_test_last_buflist.txt"
@@ -1914,7 +1862,7 @@ suite "Editor - switchToFirstBuffer and switchToLastBuffer with bufferIds":
       removeFile(testFile)
 
     discard e.editFile(testFile)
-    check e.switchToWindowBuffer(0)
+    check e.tryActivateBuffer(e.listedBuffers[0].id).isOk
     check e.windowBufferIndex() == 0
 
     e.switchToLastBuffer()
@@ -1922,14 +1870,13 @@ suite "Editor - switchToFirstBuffer and switchToLastBuffer with bufferIds":
 
   test "switchToFirstBuffer and switchToLastBuffer with a single buffer stay silently":
     let e = createTestEditor()
-    check e.activeWindow.bufferIds.len == 1
+    check e.listedBuffers.len == 1
 
     e.switchToFirstBuffer()
     e.switchToLastBuffer()
     check e.state.statusMessage == ""
 
-suite "Editor - switchToBufferByIndex adds to window bufferIds":
-  test "switchToBufferByIndex adds buffer id to window's bufferIds":
+  test "switchToBufferByIndex shows a buffer the window never showed":
     let e = createTestEditor()
     e.keepStartBuffer()
     let testFile = getTempDir() / "moe_test_switch_add.txt"
@@ -1940,36 +1887,18 @@ suite "Editor - switchToBufferByIndex adds to window bufferIds":
 
     discard e.editFile(testFile)
 
-    # Create a split: the new window shows the active buffer (testFile = buffers[1]),
-    # not the stale initial buffer.
+    # The new window shows the active buffer (testFile = buffers[1]).
     discard e.vsplit()
-    check e.activeWindow.bufferIds.len == 1
     check e.activeWindow.buffer == e.buffers[1]
 
-    # Switch to buffer index 0 (the initial buffer) - not yet in this window's
-    # tab list, so it should be added.
     e.switchToBufferByIndex(0)
-    check e.activeWindow.bufferIds.len == 2
-
-  test "switchToBufferByIndex does not duplicate in bufferIds":
-    let e = createTestEditor()
-    let testFile = getTempDir() / "moe_test_switch_nodup.txt"
-
-    writeFile(testFile, "test content")
-    defer:
-      removeFile(testFile)
-
-    discard e.editFile(testFile)
-    let bufferIdsLen = e.activeWindow.bufferIds.len
-
-    # Switch to same buffer again
-    e.switchToBufferByIndex(1)
-    check e.activeWindow.bufferIds.len == bufferIdsLen
+    check e.activeWindow.buffer == e.buffers[0]
+    check e.listedBuffers.len == 2
 
 suite "Editor - Edge cases with single buffer":
   test "switchToNextBuffer and switchToPrevBuffer with a single buffer stay silently":
     let e = createTestEditor()
-    check e.activeWindow.bufferIds.len == 1
+    check e.listedBuffers.len == 1
 
     e.switchToNextBuffer()
     e.switchToPrevBuffer()
@@ -3084,10 +3013,6 @@ suite "Editor - openFileInNewRightWindow":
     check newWin.buffer.fullPath.isSome
     check $newWin.buffer.fullPath.get == testFile
 
-    # Per-window bufferIds contains only the new buffer
-    check newWin.bufferIds.len == 1
-    check newWin.bufferIds[0] == newWin.buffer.id
-
   test "reuses existing buffer when file is already loaded":
     let e = setupLoneFileTree()
 
@@ -3185,8 +3110,8 @@ suite "Editor - BufferId":
     let e = createTestEditor()
     check e.bufferIndexById(BufferId(99999)) == -1
 
-suite "Editor - Per-window :bnext / :bprev wrapping":
-  test ":bnext wraps around at end of window tab list":
+suite "Editor - :bnext / :bprev wrapping":
+  test ":bnext wraps around at the end of the buffer list":
     let e = createTestEditor()
     e.keepStartBuffer()
     let f1 = getTempDir() / "moe_test_bnext_wrap1.txt"
@@ -3203,7 +3128,7 @@ suite "Editor - Per-window :bnext / :bprev wrapping":
     e.switchToNextBuffer()
     check e.currentBufferIndex() == 0
 
-  test ":bprev wraps around at beginning of window tab list":
+  test ":bprev wraps around at the beginning of the buffer list":
     let e = createTestEditor()
     e.keepStartBuffer()
     let f1 = getTempDir() / "moe_test_bprev_wrap1.txt"
@@ -3216,52 +3141,6 @@ suite "Editor - Per-window :bnext / :bprev wrapping":
     e.switchToBufferByIndex(0)
     e.switchToPrevBuffer()
     check e.currentBufferIndex() == 1
-
-  test ":bnext wraps to first tab when active buffer isn't in tab list":
-    # Regression: when windowBufferIndex() returns -1 (active buffer not
-    # registered in this window's tabs), switchToNextBuffer used to land on
-    # index 1 because the wrap formula did `(max(-1,0)+1) mod len`. The fix
-    # now jumps to index 0, mirroring switchToPrevBuffer's wrap-to-last.
-    let e = createTestEditor()
-    e.keepStartBuffer()
-    let f1 = getTempDir() / "moe_test_bnext_orphan1.txt"
-    let f2 = getTempDir() / "moe_test_bnext_orphan2.txt"
-    writeFile(f1, "1")
-    writeFile(f2, "2")
-    defer:
-      removeFile(f1)
-      removeFile(f2)
-
-    discard e.editFile(f1)
-    discard e.editFile(f2)
-    # Force the "orphan" state: window has f1 and f2 as tabs but active
-    # buffer is the initial textBuffer (not in bufferIds).
-    e.activeWindow.bufferIds = @[e.buffers[1].id, e.buffers[2].id]
-    e.activeWindow.setTab(e.buffers[0])
-    check e.windowBufferIndex() == -1
-
-    e.switchToNextBuffer()
-    check e.activeWindow.buffer.id == e.buffers[1].id # first tab, not second
-
-  test ":bprev wraps to last tab when active buffer isn't in tab list":
-    let e = createTestEditor()
-    e.keepStartBuffer()
-    let f1 = getTempDir() / "moe_test_bprev_orphan1.txt"
-    let f2 = getTempDir() / "moe_test_bprev_orphan2.txt"
-    writeFile(f1, "1")
-    writeFile(f2, "2")
-    defer:
-      removeFile(f1)
-      removeFile(f2)
-
-    discard e.editFile(f1)
-    discard e.editFile(f2)
-    e.activeWindow.bufferIds = @[e.buffers[1].id, e.buffers[2].id]
-    e.activeWindow.setTab(e.buffers[0])
-    check e.windowBufferIndex() == -1
-
-    e.switchToPrevBuffer()
-    check e.activeWindow.buffer.id == e.buffers[2].id # last tab
 
 suite "Editor - bufferIdIndex synchronization":
   test "addBuffer registers the buffer in bufferIdIndex":
@@ -3787,26 +3666,6 @@ suite "Editor - :bdelete (deleteCurrentBuffer)":
     check e.bufferById(f2Id).isNone
     check e.windowManager.windows.len == 1
     check e.activeBuffer().id != f2Id
-
-  test "prunes the deleted buffer's id from every window's bufferIds":
-    let e = createTestEditor()
-    let f1 = getTempDir() / "moe_test_bd_prune_1.txt"
-    let f2 = getTempDir() / "moe_test_bd_prune_2.txt"
-    writeFile(f1, "1")
-    writeFile(f2, "2")
-    defer:
-      removeFile(f1)
-      removeFile(f2)
-
-    discard e.editFile(f1)
-    discard e.editFile(f2)
-    let f2Id = e.activeBuffer().id
-    check f2Id in e.activeWindow.bufferIds
-
-    check e.deleteCurrentBuffer().isOk
-
-    for w in e.windowManager.windows:
-      check f2Id notin w.bufferIds
 
   test "moves the active window off the deleted buffer's id":
     # Mirrors the BufferManager-delete regression: a window left on it
@@ -5349,8 +5208,6 @@ suite "processResult - viewer split window teardown":
     check e.windowManager.windows.len == 1
     check e.buffers.len == initialBufferCount
     check e.bufferIndexById(helpBufId) < 0
-    for win in e.windowManager.windows:
-      check helpBufId notin win.bufferIds
     check e.state.mode == EditorMode.Normal
     check e.activeWindow.mode == EditorMode.Normal
     check e.activeWindow.buffer == origBuffer
@@ -5464,16 +5321,6 @@ suite "Editor - :bnext walks every buffer in the active window":
       if e.activeWindow.tabBufferId == closedTab:
         seen = true
     check seen
-
-  test "a buffer landed on joins the window's tabs":
-    let (e, paths) = splitFiles("moe_bnext_register")
-    defer:
-      paths.remove()
-    let win = e.activeWindow
-    win.bufferIds = @[win.tabBufferId]
-    e.switchToNextBuffer()
-    check win.tabBufferId in win.bufferIds
-    check win.bufferIds.len == 2
 
   test "coming back puts the cursor on the line it left":
     let (e, paths) = splitFiles("moe_bnext_cursor")

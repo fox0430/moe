@@ -62,7 +62,6 @@ proc registerExitedTerminalInWindow(
   result = newTextBuffer("")
   result.displayName = some("[Terminal: " & command & "]")
   e.addBuffer(result)
-  window.bufferIds.add(result.id)
   e.terminalStates[result.id] = exitedTerminalState()
   window.setTab(result)
   window.modeState = ModeState(kind: mskTerminal, terminal: e.terminalStates[result.id])
@@ -75,7 +74,6 @@ proc addSecondWindow(e: Editor): EditorWindow =
   result = EditorWindow(
     viewBuffer: first.buffer,
     tabBufferId: first.buffer.id,
-    bufferIds: @[first.buffer.id],
     viewport: ViewPort(topLine: 0, leftCell: 0, width: 80, height: 12, x: 0, y: 12),
     cursor: BufferPosition(line: 0, column: 0),
     mode: EditorMode.Normal,
@@ -103,7 +101,6 @@ proc registerIdleTerminalInWindow(
   result = newTextBuffer("")
   result.displayName = some("[Terminal: " & command & "]")
   e.addBuffer(result)
-  window.bufferIds.add(result.id)
   e.terminalStates[result.id] = idleTerminalState()
   window.setTab(result)
   window.modeState = ModeState(kind: mskTerminal, terminal: e.terminalStates[result.id])
@@ -111,7 +108,6 @@ proc registerIdleTerminalInWindow(
 
 proc parkSession(window: EditorWindow, termBuf: TextBuffer, session: TerminalState) =
   ## Share an already registered session with `window`, as `:b N` does.
-  window.bufferIds.add(termBuf.id)
   window.setTab(termBuf)
   window.modeState = ModeState(kind: mskTerminal, terminal: session)
   window.mode = EditorMode.Terminal
@@ -347,7 +343,6 @@ suite "pollTerminalSessions - a backgrounded session keeps running":
     let termBuf = newTextBuffer("")
     termBuf.displayName = some("[Terminal: bash]")
     e.addBuffer(termBuf)
-    w.bufferIds.add(termBuf.id)
     let session = openTerminalState()
     e.terminalStates[termBuf.id] = session
     w.setTab(termBuf)
@@ -361,7 +356,6 @@ suite "pollTerminalSessions - a backgrounded session keeps running":
     # Move the window to another tab; the session stays alive in the map.
     let other = newTextBuffer("")
     e.addBuffer(other)
-    e.addBufferToWindowList(other)
     check e.tryActivateBuffer(other.id).isOk
     check e.terminalStates.hasKey(termBuf.id)
     check w.mode != EditorMode.Terminal
@@ -386,14 +380,12 @@ suite "pollTerminalSessions - a backgrounded session keeps running":
 
     let other = newTextBuffer("")
     e.addBuffer(other)
-    e.addBufferToWindowList(other)
     check e.tryActivateBuffer(other.id).isOk
 
     e.pollTerminalSessions()
 
     check not e.terminalStates.hasKey(termBufId)
     check e.bufferIndexById(termBufId) < 0
-    check termBufId notin w.bufferIds
     check w.tabBufferId == other.id
 
   test "leaving the scrollback of an exited shell tears it down":
@@ -412,13 +404,12 @@ suite "pollTerminalSessions - a backgrounded session keeps running":
 
     let other = newTextBuffer("")
     e.addBuffer(other)
-    e.addBufferToWindowList(other)
     check e.tryActivateBuffer(other.id).isOk
 
     e.pollTerminalSessions()
 
     check not e.terminalStates.hasKey(termBufId)
-    check termBufId notin w.bufferIds
+    check e.bufferById(termBufId).isNone
     check w.tabBufferId == other.id
 
   test "a backgrounded session is not resized":
@@ -429,7 +420,6 @@ suite "pollTerminalSessions - a backgrounded session keeps running":
     let termBuf = newTextBuffer("")
     termBuf.displayName = some("[Terminal: bash]")
     e.addBuffer(termBuf)
-    w.bufferIds.add(termBuf.id)
     let session = TerminalState(
       pty: PtyHandle(masterFd: -1, childPid: Pid(0), closed: true),
       grid: newTerminalGrid(80, 24),
@@ -447,7 +437,6 @@ suite "pollTerminalSessions - a backgrounded session keeps running":
     # Move the window to another tab; the session stays alive in the map.
     let other = newTextBuffer("")
     e.addBuffer(other)
-    e.addBufferToWindowList(other)
     check e.tryActivateBuffer(other.id).isOk
     check e.terminalStates.hasKey(termBuf.id)
     check w.mode != EditorMode.Terminal

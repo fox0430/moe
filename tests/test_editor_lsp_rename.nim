@@ -98,7 +98,7 @@ suite "editor_lsp_rename - openRenameTargets":
     if buf != nil:
       check buf.id == opened.get[0]
       # No window shows it, so nothing on screen moved.
-      check opened.get[0] notin e.activeWindow.bufferIds
+      check e.windowManager.windows.allIt(it.tabBufferId != opened.get[0])
 
   test "reports a target the user already had open as not opened here":
     let e = createTestEditor()

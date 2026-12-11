@@ -278,13 +278,13 @@ suite "picker: opening an item":
     check e.shownFile == "alpha.txt"
     check e.activeWindow.mode == EditorMode.Insert
 
-  test "The buffer opened joins the window's tabs":
+  test "The buffer opened shows in the window the picker was opened from":
     let e = newPickerEditor()
     e.typeKeys(":vnew<Enter>")
     let fresh = e.activeWindow
     e.typeKeys(":picker buffers<Enter>beta<Enter>")
     check e.activeWindow == fresh
-    check e.activeBuffer.id in fresh.bufferIds
+    check fresh.tabBufferId == e.activeBuffer.id
 
 suite "picker: the query":
   teardown:

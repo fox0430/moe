@@ -369,18 +369,6 @@ proc unregisterBufferNoLsp*(e: Editor, buf: TextBuffer) =
   if idx >= 0:
     e.deleteBufferAtNoLsp(idx)
 
-proc pruneBufferIdFromAllWindows*(e: Editor, id: BufferId) =
-  ## Remove `id` from every window's per-window tab list (`bufferIds`).
-  ## Call after removing a buffer from `e.buffers` so per-window tabs don't
-  ## hold stale references.
-  for w in e.windowManager.windows:
-    var i = 0
-    while i < w.bufferIds.len:
-      if w.bufferIds[i] == id:
-        w.bufferIds.delete(i)
-      else:
-        inc i
-
 proc currentMode*(e: Editor): EditorMode {.inline.} =
   ## Get the current mode from the active window
   e.activeWindow.mode

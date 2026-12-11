@@ -1622,7 +1622,6 @@ proc createTestEditorWithBuffer(content: string): Editor =
   result = newEditor(config)
   let buf = newTextBuffer(content)
   result.windowManager.windows[0].setTab(buf)
-  result.windowManager.windows[0].bufferIds = @[buf.id]
   result.windowManager.windows[0].viewport =
     ViewPort(x: 0, y: 0, width: 80, height: 24, topLine: 0, leftCell: 0)
   result.motionController.viewportManager.viewport = result.viewport
@@ -1814,7 +1813,6 @@ suite "frontend-neutral pointer and scroll input":
     let rightWindow = EditorWindow(
       viewBuffer: rightBuffer,
       tabBufferId: rightBuffer.id,
-      bufferIds: @[rightBuffer.id],
       viewport: ViewPort(x: 40, y: 0, width: 40, height: 24, topLine: 0, leftCell: 0),
       cursor: BufferPosition(line: 0, column: 0),
       active: false,
@@ -1852,7 +1850,6 @@ suite "frontend-neutral pointer and scroll input":
     let rightWindow = EditorWindow(
       viewBuffer: rightBuffer,
       tabBufferId: rightBuffer.id,
-      bufferIds: @[rightBuffer.id],
       viewport: ViewPort(x: 20, y: 0, width: 20, height: 10, topLine: 0, leftCell: 0),
       cursor: BufferPosition(line: 0, column: 0),
       active: false,
@@ -1880,7 +1877,6 @@ suite "frontend-neutral pointer and scroll input":
     let rightWindow = EditorWindow(
       viewBuffer: rightBuffer,
       tabBufferId: rightBuffer.id,
-      bufferIds: @[rightBuffer.id],
       viewport: ViewPort(x: 20, y: 0, width: 20, height: 10, topLine: 0, leftCell: 0),
       cursor: BufferPosition(line: 0, column: 0),
       active: false,
@@ -2137,7 +2133,6 @@ suite "frontend-neutral pointer and scroll input":
     let rightWindow = EditorWindow(
       viewBuffer: rightBuffer,
       tabBufferId: rightBuffer.id,
-      bufferIds: @[rightBuffer.id],
       viewport: ViewPort(x: 20, y: 0, width: 20, height: 10, topLine: 0, leftCell: 0),
       cursor: BufferPosition(line: 0, column: 0),
       active: false,
@@ -2354,7 +2349,6 @@ suite "handleMouseEvent - Wheel Scroll":
     let rightWindow = EditorWindow(
       viewBuffer: rightBuffer,
       tabBufferId: rightBuffer.id,
-      bufferIds: @[rightBuffer.id],
       viewport: ViewPort(x: 40, y: 0, width: 40, height: 24, topLine: 0, leftCell: 0),
       cursor: BufferPosition(line: 0, column: 0),
       active: false,
@@ -2464,7 +2458,6 @@ suite "handleMouseEvent - Wheel Scroll Multi-Window":
     let win2 = EditorWindow(
       viewBuffer: buf2,
       tabBufferId: buf2.id,
-      bufferIds: @[buf2.id],
       viewport: ViewPort(x: 40, y: 0, width: 40, height: 24, topLine: 0, leftCell: 0),
       cursor: BufferPosition(line: 0, column: 0),
       active: false,
@@ -2668,7 +2661,6 @@ proc createSplitEditor(multiStatusLine: bool = true): Editor =
     EditorWindow(
       viewBuffer: buf2,
       tabBufferId: buf2.id,
-      bufferIds: @[buf2.id],
       viewport: ViewPort(x: 0, y: 12, width: 80, height: 11, topLine: 0, leftCell: 0),
       cursor: BufferPosition(line: 0, column: 0),
       active: false,
@@ -4375,7 +4367,6 @@ proc createTestEditorForMiddleClick(content: string): Editor =
   result = newEditor(config)
   let buf = newTextBuffer(content)
   result.windowManager.windows[0].setTab(buf)
-  result.windowManager.windows[0].bufferIds = @[buf.id]
   result.windowManager.windows[0].viewport =
     ViewPort(x: 0, y: 0, width: 80, height: 24, topLine: 0, leftCell: 0)
   result.motionController.viewportManager.viewport = result.viewport
@@ -5233,7 +5224,6 @@ suite "handleKeyCombo - Insert resumes after the Ctrl-o command":
     result.state.registers = initRegisters()
     let buf = newTextBuffer(content)
     result.windowManager.windows[0].setTab(buf)
-    result.windowManager.windows[0].bufferIds = @[buf.id]
     result.windowManager.windows[0].viewport =
       ViewPort(x: 0, y: 0, width: 80, height: 24, topLine: 0, leftCell: 0)
     result.motionController.bindToWindow(result.activeWindow)
@@ -5647,7 +5637,6 @@ suite "handleKeyCombo - Insert resumes after the Ctrl-o command":
     let other = newTextBuffer("xyz")
     e.addBuffer(first)
     e.addBuffer(other)
-    e.activeWindow.bufferIds.add(other.id)
 
     e.press("i", "C-o", ":", "b", "n", "Enter")
 
@@ -5995,7 +5984,6 @@ suite "handleKeyCombo - Ctrl-o ends the Insert session":
     result.state.registers = initRegisters()
     let buf = newTextBuffer(content)
     result.windowManager.windows[0].setTab(buf)
-    result.windowManager.windows[0].bufferIds = @[buf.id]
     result.windowManager.windows[0].viewport =
       ViewPort(x: 0, y: 0, width: 80, height: 24, topLine: 0, leftCell: 0)
     result.motionController.bindToWindow(result.activeWindow)
@@ -6678,7 +6666,6 @@ suite "Macro recording - Command / Search overlay keys":
     result = newEditor(config)
     let buf = newTextBuffer(content)
     result.windowManager.windows[0].setTab(buf)
-    result.windowManager.windows[0].bufferIds = @[buf.id]
     result.windowManager.windows[0].viewport =
       ViewPort(x: 0, y: 0, width: 80, height: 24, topLine: 0, leftCell: 0)
     result.motionController.viewportManager.viewport = result.viewport
@@ -6743,7 +6730,6 @@ suite "Macro playback - overlay-aware routing":
     result = newEditor(config)
     let buf = newTextBuffer(content)
     result.windowManager.windows[0].setTab(buf)
-    result.windowManager.windows[0].bufferIds = @[buf.id]
     result.windowManager.windows[0].viewport =
       ViewPort(x: 0, y: 0, width: 80, height: 24, topLine: 0, leftCell: 0)
     result.motionController.viewportManager.viewport = result.viewport
@@ -6784,7 +6770,6 @@ suite "The search prompt and the command line end as Vim's getcmdline":
     result.state.registers = initRegisters()
     let buf = newTextBuffer(content)
     result.windowManager.windows[0].setTab(buf)
-    result.windowManager.windows[0].bufferIds = @[buf.id]
     result.windowManager.windows[0].viewport =
       ViewPort(x: 0, y: 0, width: 80, height: 24, topLine: 0, leftCell: 0)
     result.motionController.bindToWindow(result.activeWindow)
@@ -7187,7 +7172,6 @@ suite "The prompts edit their line as Vim's getcmdline":
     result.state.registers = initRegisters()
     let buf = newTextBuffer("abc ab1 xy ab3")
     result.windowManager.windows[0].setTab(buf)
-    result.windowManager.windows[0].bufferIds = @[buf.id]
     result.windowManager.windows[0].viewport =
       ViewPort(x: 0, y: 0, width: 80, height: 24, topLine: 0, leftCell: 0)
     result.motionController.bindToWindow(result.activeWindow)
@@ -7642,7 +7626,6 @@ proc addSecondWindow(e: Editor, buf2: TextBuffer, vpx: int = 40) =
   let win2 = EditorWindow(
     viewBuffer: buf2,
     tabBufferId: buf2.id,
-    bufferIds: @[buf2.id],
     viewport:
       ViewPort(x: vpx, y: 0, width: 80 - vpx, height: 24, topLine: 0, leftCell: 0),
     cursor: BufferPosition(line: 0, column: 0),
@@ -7881,8 +7864,6 @@ suite "handleRecentFileModeKeyCombo - window cleanup":
     # The split window and its scratch buffer are gone.
     check e.windowManager.windows.len == winCount
     check e.bufferIndexById(recentBufId) < 0
-    for win in e.windowManager.windows:
-      check recentBufId notin win.bufferIds
 
     check e.state.mode == EditorMode.Normal
     check e.activeWindow.mode == EditorMode.Normal
@@ -9531,7 +9512,6 @@ suite "middleClickPaste - the click picks the target":
     let bottom = EditorWindow(
       viewBuffer: otherBuf,
       tabBufferId: otherBuf.id,
-      bufferIds: @[otherBuf.id],
       viewport: ViewPort(x: 0, y: 12, width: 80, height: 12, topLine: 0, leftCell: 0),
       cursor: BufferPosition(line: 0, column: 0),
       mode: EditorMode.Normal,
@@ -9569,7 +9549,6 @@ suite "middleClickPaste - the click picks the target":
       EditorWindow(
         viewBuffer: bottomBuffer,
         tabBufferId: bottomBuffer.id,
-        bufferIds: @[bottomBuffer.id],
         viewport: ViewPort(x: 0, y: 12, width: 80, height: 12, topLine: 0, leftCell: 0),
         cursor: BufferPosition(line: 0, column: 0),
         mode: EditorMode.Normal,
@@ -9762,7 +9741,6 @@ suite "pointerHitInWindow":
       EditorWindow(
         viewBuffer: bottomBuffer,
         tabBufferId: bottomBuffer.id,
-        bufferIds: @[bottomBuffer.id],
         viewport: ViewPort(x: 0, y: 12, width: 80, height: 12, topLine: 0, leftCell: 0),
         cursor: BufferPosition(line: 0, column: 0),
         mode: EditorMode.Normal,
@@ -9826,7 +9804,6 @@ suite "windowIndexAtCell":
       EditorWindow(
         viewBuffer: bottomBuffer,
         tabBufferId: bottomBuffer.id,
-        bufferIds: @[bottomBuffer.id],
         viewport: ViewPort(x: 0, y: 12, width: 80, height: 12, topLine: 0, leftCell: 0),
         cursor: BufferPosition(line: 0, column: 0),
         mode: EditorMode.Normal,
@@ -9875,7 +9852,6 @@ suite "handleKeyCombo - the column vertical moves want":
     result.state.registers = initRegisters()
     let buf = newTextBuffer(content)
     result.windowManager.windows[0].setTab(buf)
-    result.windowManager.windows[0].bufferIds = @[buf.id]
     result.windowManager.windows[0].viewport =
       ViewPort(x: 0, y: 0, width: 80, height: 24, topLine: 0, leftCell: 0)
     result.motionController.bindToWindow(result.activeWindow)
@@ -10468,7 +10444,6 @@ suite "handleKeyCombo - page scrolls":
       lines[line] = text
     let buf = newTextBuffer(lines.join("\n"))
     result.windowManager.windows[0].setTab(buf)
-    result.windowManager.windows[0].bufferIds = @[buf.id]
     result.windowManager.windows[0].viewport =
       ViewPort(x: 0, y: 0, width: 80, height: 24, topLine: 0, leftCell: 0)
     result.motionController.bindToWindow(result.activeWindow)
@@ -10907,7 +10882,6 @@ suite "handleKeyCombo - the cell a cursor on a tab shows on":
     result.state.registers = initRegisters()
     let buf = newTextBuffer(content)
     result.windowManager.windows[0].setTab(buf)
-    result.windowManager.windows[0].bufferIds = @[buf.id]
     result.windowManager.windows[0].viewport =
       ViewPort(x: 0, y: 0, width: 80, height: 24, topLine: 0, leftCell: 0)
     result.motionController.bindToWindow(result.activeWindow)
@@ -11035,7 +11009,6 @@ suite "handleKeyCombo - scrolling sideways to the cursor":
     result.state.registers = initRegisters()
     let buf = newTextBuffer(content)
     result.windowManager.windows[0].setTab(buf)
-    result.windowManager.windows[0].bufferIds = @[buf.id]
     result.windowManager.windows[0].viewport =
       ViewPort(x: 0, y: 0, width: 40, height: 24, topLine: 0, leftCell: 0)
     result.motionController.bindToWindow(result.activeWindow)
@@ -11069,7 +11042,6 @@ suite "handleKeyCombo - which keys a mapping takes, as in Vim":
     result.state.registers = initRegisters()
     let buf = newTextBuffer(content)
     result.windowManager.windows[0].setTab(buf)
-    result.windowManager.windows[0].bufferIds = @[buf.id]
     result.windowManager.windows[0].viewport =
       ViewPort(x: 0, y: 0, width: 80, height: 24, topLine: 0, leftCell: 0)
     result.motionController.bindToWindow(result.activeWindow)
@@ -11446,7 +11418,6 @@ suite "handleKeyCombo - temporary messages, as at Vim's hit-enter prompt":
     result.state.registers = initRegisters()
     let buf = newTextBuffer(content)
     result.windowManager.windows[0].setTab(buf)
-    result.windowManager.windows[0].bufferIds = @[buf.id]
     result.windowManager.windows[0].viewport =
       ViewPort(x: 0, y: 0, width: 80, height: 24, topLine: 0, leftCell: 0)
     result.motionController.bindToWindow(result.activeWindow)
@@ -11694,7 +11665,6 @@ suite "handleKeyCombo - the mappings come before the layers that run a key":
     result.state.registers = initRegisters()
     let buf = newTextBuffer(content)
     result.windowManager.windows[0].setTab(buf)
-    result.windowManager.windows[0].bufferIds = @[buf.id]
     result.windowManager.windows[0].viewport =
       ViewPort(x: 0, y: 0, width: 80, height: 24, topLine: 0, leftCell: 0)
     result.motionController.bindToWindow(result.activeWindow)
@@ -11886,7 +11856,6 @@ suite "handleKeyCombo - the register named for a command, as Vim's regname":
     result.state.registers = initRegisters()
     let buf = newTextBuffer(content)
     result.windowManager.windows[0].setTab(buf)
-    result.windowManager.windows[0].bufferIds = @[buf.id]
     result.windowManager.windows[0].viewport =
       ViewPort(x: 0, y: 0, width: 80, height: 24, topLine: 0, leftCell: 0)
     result.motionController.bindToWindow(result.activeWindow)
@@ -12299,7 +12268,6 @@ suite "handleKeyCombo - a command an operator cannot act over cancels it, as Vim
     result.state.registers = initRegisters()
     let buf = newTextBuffer(content)
     result.windowManager.windows[0].setTab(buf)
-    result.windowManager.windows[0].bufferIds = @[buf.id]
     result.windowManager.windows[0].viewport =
       ViewPort(x: 0, y: 0, width: 80, height: 24, topLine: 0, leftCell: 0)
     result.motionController.bindToWindow(result.activeWindow)
@@ -12549,7 +12517,6 @@ suite "handleKeyCombo - an operator acts over what a motion finds, as Vim's do_p
     result.state.registers = initRegisters()
     let buf = newTextBuffer(content)
     result.windowManager.windows[0].setTab(buf)
-    result.windowManager.windows[0].bufferIds = @[buf.id]
     result.windowManager.windows[0].viewport =
       ViewPort(x: 0, y: 0, width: 80, height: 24, topLine: 0, leftCell: 0)
     result.motionController.bindToWindow(result.activeWindow)
@@ -13436,7 +13403,6 @@ suite "handleKeyCombo - the registers a yank or delete fills, as Vim's op_yank a
     result.state.autoIndent = false
     let buf = newTextBuffer(content)
     result.windowManager.windows[0].setTab(buf)
-    result.windowManager.windows[0].bufferIds = @[buf.id]
     result.windowManager.windows[0].viewport =
       ViewPort(x: 0, y: 0, width: 80, height: 24, topLine: 0, leftCell: 0)
     result.motionController.bindToWindow(result.activeWindow)
@@ -13737,7 +13703,6 @@ suite "handleKeyCombo - a count and the shape of a motion, as in Vim":
     result.state.registers = initRegisters()
     let buf = newTextBuffer(content)
     result.windowManager.windows[0].setTab(buf)
-    result.windowManager.windows[0].bufferIds = @[buf.id]
     result.windowManager.windows[0].viewport =
       ViewPort(x: 0, y: 0, width: 80, height: 24, topLine: 0, leftCell: 0)
     result.motionController.bindToWindow(result.activeWindow)
@@ -14189,7 +14154,6 @@ suite "handleKeyCombo - gj and gk go over the rows of wrapped lines, as Vim's nv
     result.state.registers = initRegisters()
     let buf = newTextBuffer(content)
     result.windowManager.windows[0].setTab(buf)
-    result.windowManager.windows[0].bufferIds = @[buf.id]
     result.windowManager.windows[0].viewport =
       ViewPort(x: 0, y: 0, width: 80, height: 24, topLine: 0, leftCell: 0)
     result.motionController.bindToWindow(result.activeWindow)
@@ -14471,7 +14435,6 @@ suite "handleKeyCombo - Visual mode moves by Normal's motions, as in Vim":
     result.state.registers = initRegisters()
     let buf = newTextBuffer(content)
     result.windowManager.windows[0].setTab(buf)
-    result.windowManager.windows[0].bufferIds = @[buf.id]
     result.windowManager.windows[0].viewport =
       ViewPort(x: 0, y: 0, width: 80, height: 24, topLine: 0, leftCell: 0)
     result.motionController.bindToWindow(result.activeWindow)
@@ -14703,7 +14666,6 @@ suite "handleKeyCombo - a key that beeps or errs stops the register or mapping i
     result.state.registers = initRegisters()
     let buf = newTextBuffer(content)
     result.windowManager.windows[0].setTab(buf)
-    result.windowManager.windows[0].bufferIds = @[buf.id]
     result.windowManager.windows[0].viewport =
       ViewPort(x: 0, y: 0, width: 80, height: 24, topLine: 0, leftCell: 0)
     result.motionController.bindToWindow(result.activeWindow)
@@ -15173,7 +15135,6 @@ suite "The :map commands read a : command name on the right as keys, as Vim":
     result.state.registers = initRegisters()
     let buf = newTextBuffer(content)
     result.windowManager.windows[0].setTab(buf)
-    result.windowManager.windows[0].bufferIds = @[buf.id]
     result.windowManager.windows[0].viewport =
       ViewPort(x: 0, y: 0, width: 80, height: 24, topLine: 0, leftCell: 0)
     result.motionController.bindToWindow(result.activeWindow)
@@ -15231,7 +15192,6 @@ suite "n and N go the way the last search went":
     result.state.registers = initRegisters()
     let buf = newTextBuffer(Foos)
     result.windowManager.windows[0].setTab(buf)
-    result.windowManager.windows[0].bufferIds = @[buf.id]
     result.windowManager.windows[0].viewport =
       ViewPort(x: 0, y: 0, width: 80, height: 24, topLine: 0, leftCell: 0)
     result.motionController.bindToWindow(result.activeWindow)

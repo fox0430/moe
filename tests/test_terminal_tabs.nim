@@ -18,7 +18,7 @@
 #[############################################################################]#
 
 ## Tests for Terminal-mode tab integration: moveWindowToTab and
-## closeTerminalBuffer keep `e.terminalStates`, `bufferIds`, and the
+## closeTerminalBuffer keep `e.terminalStates`, the buffer list, and the
 ## active window's mode in sync as Terminal buffers come and go.
 
 import std/[unittest, options, os, posix, sequtils, strutils, tables, tempfiles]
@@ -53,9 +53,6 @@ proc createTestEditor(): Editor =
   result = createFreshEditor()
   discard result.activeBuffer.insertText(BufferPosition(line: 0, column: 0), "start")
   result.activeBuffer.markSaved
-
-proc windowBufferIndex(e: Editor): int =
-  e.activeWindow.bufferIds.find(e.activeWindow.tabBufferId)
 
 proc fakeTerminalState(): TerminalState =
   ## Build a TerminalState whose PTY is pre-closed so cleanup() is a no-op.
@@ -195,19 +192,18 @@ suite "Terminal tabs - a new session reuses an empty [No Name] buffer":
     let termBuf = registerFakeTerminal(e, "bash")
     check e.bufferById(empty.id).isNone
     check e.buffers.len == 1
-    check e.activeWindow.bufferIds == @[termBuf.id]
+    check e.listedBuffers.mapIt(it.id) == @[termBuf.id]
     check e.activeWindow.alternateBufferId == BufferId(0)
     checkOnSession(e, e.activeWindow, termBuf)
 
-  test "the session takes the empty buffer's place, and the alternate stays":
+  test "the empty buffer goes, and the alternate stays":
     let e = createTestEditor()
     let text = e.activeBuffer
     check e.enew().isOk
     let empty = e.activeBuffer
-    check e.moveBuffer(empty.id, 0)
     let termBuf = registerFakeTerminal(e, "bash")
     check e.bufferById(empty.id).isNone
-    check e.activeWindow.bufferIds == @[termBuf.id, text.id]
+    check e.listedBuffers.mapIt(it.id) == @[text.id, termBuf.id]
     check e.activeWindow.alternateBufferId == text.id
 
   test "a buffer with text is kept":
@@ -229,7 +225,7 @@ suite "Terminal tabs - a new session reuses an empty [No Name] buffer":
     let first = registerFakeTerminal(e, "bash")
     let second = registerFakeTerminal(e, "bash")
     check e.bufferById(first.id).isSome
-    check e.activeWindow.bufferIds == @[first.id, second.id]
+    check e.listedBuffers.mapIt(it.id) == @[first.id, second.id]
 
 suite "Terminal tabs - :bnext reaches every session":
   proc textAndTerminal(): tuple[e: Editor, text, term: TextBuffer] =
@@ -238,7 +234,6 @@ suite "Terminal tabs - :bnext reaches every session":
     let textBuf = e.buffers[0]
     let termBuf = registerFakeTerminal(e, "bash")
     require e.tryActivateBuffer(textBuf.id).isOk
-    e.activeWindow.bufferIds = @[textBuf.id]
     (e, textBuf, termBuf)
 
   test ":bnext onto a Terminal session resumes it in the window":
@@ -255,7 +250,6 @@ suite "Terminal tabs - :bnext reaches every session":
     let (e, text, term) = textAndTerminal()
     require e.vsplit().isOk
     require e.tryActivateBuffer(term.id).isOk
-    e.activeWindow.bufferIds = @[term.id]
     check not e.closeWindow()
     require e.windowManager.windows.len == 1
     require e.activeWindow.tabBufferId == text.id
@@ -331,12 +325,12 @@ suite "Terminal tabs - closeTerminalBuffer":
     let termBufId = termBuf.id
 
     check e.terminalStates.hasKey(termBufId)
-    check termBufId in e.activeWindow.bufferIds
+    check e.bufferById(termBufId).isSome
 
     e.closeTerminalBuffer(termBufId)
 
     check not e.terminalStates.hasKey(termBufId)
-    check termBufId notin e.activeWindow.bufferIds
+    check e.bufferById(termBufId).isNone
     check e.bufferIndexById(termBufId) == -1
     # Fell back to the file tab that was already in this window.
     check e.activeWindow.buffer == originalBuf
@@ -350,14 +344,13 @@ suite "Terminal tabs - closeTerminalBuffer":
     let seedIdx = e.bufferIndexById(seed.id)
     if seedIdx >= 0:
       e.deleteBufferAt(seedIdx)
-    e.activeWindow.bufferIds = @[]
 
     let termBuf = registerFakeTerminal(e, "htop")
-    check e.activeWindow.bufferIds == @[termBuf.id]
+    check e.listedBuffers.mapIt(it.id) == @[termBuf.id]
 
     e.closeTerminalBuffer(termBuf.id)
 
-    check e.activeWindow.bufferIds.len == 1
+    check e.listedBuffers.len == 1
     check e.activeWindow.buffer != nil
     check e.activeWindow.buffer.displayName.isNone
     check e.activeWindow.mode == EditorMode.Normal
@@ -370,7 +363,7 @@ suite "Terminal tabs - closeTerminalBuffer":
     e.closeTerminalBuffer(termBuf.id)
 
     let blank = e.activeWindow.buffer
-    check e.activeWindow.bufferIds == @[blank.id]
+    check e.listedBuffers.mapIt(it.id) == @[blank.id]
     check blank.displayName.isNone
     check blank.reservedWords.len == e.config.highlight.reservedWord.len
 
@@ -388,8 +381,8 @@ suite "Terminal tabs - closeTerminalBuffer":
 
     check e.terminalStates.hasKey(t1Id)
     check not e.terminalStates.hasKey(t2Id)
-    check t1Id in e.activeWindow.bufferIds
-    check t2Id notin e.activeWindow.bufferIds
+    check e.bufferById(t1Id).isSome
+    check e.bufferById(t2Id).isNone
     # The surviving terminal becomes active and Terminal mode is restored.
     check e.activeWindow.buffer.id == t1Id
     check e.activeWindow.mode == EditorMode.Terminal
@@ -406,7 +399,7 @@ suite "Terminal tabs - deleteCurrentBuffer":
 
     # PTY state and buffer registration were torn down.
     check not e.terminalStates.hasKey(termBufId)
-    check termBufId notin e.activeWindow.bufferIds
+    check e.bufferById(termBufId).isNone
     # Active buffer rolled back to the file tab in Normal mode.
     check e.activeWindow.buffer == originalBuf
     check e.activeWindow.mode == EditorMode.Normal
@@ -1740,15 +1733,16 @@ suite "Terminal tabs - Terminal-Normal browses an unregistered snapshot":
     check not e.terminalStates.hasKey(termB.id)
     check e.terminalStates.hasKey(termA.id)
 
-  test "The tab list still finds the session's tab":
+  test "The tab line still finds the session's tab":
     let e = createTestEditor()
     let termBuf = registerFakeTerminal(e, "bash")
     discard e.enterNormal()
 
-    check e.windowBufferIndex() == e.activeWindow.bufferIds.find(termBuf.id)
-    check e.windowBufferIndex() >= 0
+    check termBuf in e.listedBuffers
     # What the tab line marks as the current tab.
     check e.tabBuffer(e.activeWindow) == termBuf
+    # A host's tab bar marks it too, though the window draws the copy.
+    check e.listedBufferInfos.filterIt(it.active).mapIt(it.id) == @[termBuf.id]
 
 suite "Terminal tabs - a session takes the window over":
   test "The viewer bookkeeping the window was carrying is dropped":
@@ -1798,7 +1792,6 @@ suite "Terminal tabs - the view is derived from the sub-mode":
 
     let other = newTextBuffer("")
     e.addBuffer(other)
-    e.addBufferToWindowList(other)
     check e.tryActivateBuffer(other.id).isOk
 
     check e.activeWindow.modeState.kind == mskNone
@@ -2142,7 +2135,6 @@ suite "Terminal tabs - the view is derived from the sub-mode":
     let textBuf = e.buffers[0]
     let termBuf = registerFakeTerminal(e, "bash")
     let termId = termBuf.id
-    e.activeWindow.bufferIds = @[termId]
     let bmState = newBufferManagerState()
     discard e.enterViewerMode(
       EditorMode.BufferManager,
@@ -2241,12 +2233,11 @@ suite "Terminal tabs - the view is derived from the sub-mode":
     check e.activeWindow.modeState.kind == mskBufferManager
     check e.activeWindow.viewerEntry.isSome
 
-  test "closing a per-window-only Terminal tab adopts a global survivor":
+  test "closing the window's Terminal tab shows the next listed buffer":
     let e = createTestEditor()
     let textId = e.buffers[0].id
     let termBuf = registerFakeTerminal(e, "bash")
     let termId = termBuf.id
-    e.activeWindow.bufferIds = @[termId]
     e.activeWindow.setTab(termBuf)
 
     e.closeTerminalBuffer(termId)
@@ -2284,14 +2275,13 @@ suite "Terminal tabs - the view is derived from the sub-mode":
     check e.activeWindow.buffer.id != termId
     check e.bufferById(e.activeWindow.tabBufferId).isSome
 
-  test "closing a per-window-only Terminal tab onto a live Terminal survivor re-enters Terminal mode":
+  test "closing the window's Terminal tab onto a live Terminal re-enters Terminal mode":
     let e = createTestEditor()
     let termBuf1 = registerFakeTerminal(e, "bash")
     let termId1 = termBuf1.id
     let termBuf2 = registerFakeTerminal(e, "bash")
     let termId2 = termBuf2.id
     require termId1 != termId2
-    e.activeWindow.bufferIds = @[termId1]
     discard e.moveWindowToTab(e.activeWindow, termBuf1)
     require e.state.mode == EditorMode.Terminal
 
@@ -2593,7 +2583,7 @@ suite "Terminal tabs - the window's mode follows its tab":
     checkOnSession(e, helpWin, termBuf)
 
   test "a split viewer whose only tab is the session survives the shell exiting":
-    # The split lists only the session, so its close takes the no-tabs path.
+    # The split is on the session, so its close moves the viewer's tab.
     for viewerActive in [false, true]:
       let e = createTestEditor()
       let termBuf = registerFakeTerminal(e, "bash")
@@ -2601,7 +2591,7 @@ suite "Terminal tabs - the window's mode follows its tab":
       discard e.processResult(HandlerResult(kind: hrEnterHelpViewer), e.activeBuffer)
       let helpWin = e.activeWindow
       let listing = helpWin.buffer
-      require helpWin.bufferIds == @[termBuf.id]
+      require helpWin.tabBufferId == termBuf.id
       if not viewerActive:
         e.focusWindow(origWin)
 
@@ -2611,7 +2601,7 @@ suite "Terminal tabs - the window's mode follows its tab":
       check helpWin.mode == EditorMode.Help
       check helpWin.buffer == listing
       check helpWin.tabBufferId != termBuf.id
-      check helpWin.tabBufferId in helpWin.bufferIds
+      check e.bufferById(helpWin.tabBufferId).isSome
 
       # Ending it as the only window lands on the tab it was moved to.
       e.focusWindow(helpWin)
@@ -3126,7 +3116,7 @@ suite "Terminal tabs - display integration":
       vpInPlace,
     )
     require e.activeWindow.viewerEntry.isSome
-    require e.activeWindow.bufferIds.len == 2
+    require e.listedBuffers.len == 2
 
     e.switchToFirstBuffer()
 

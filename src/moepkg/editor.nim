@@ -318,8 +318,6 @@ proc newEditor*(
     EditorWindow(
       viewBuffer: initialBuffer,
       tabBufferId: initialBuffer.id,
-      bufferIds: @[initialBuffer.id],
-        # Initialize per-window tabs with the initial buffer
       viewport: initialViewport,
       cursor: BufferPosition(line: 0, column: 0),
       mode: EditorMode.Normal,

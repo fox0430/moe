@@ -17,9 +17,9 @@
 #                                                                              #
 #[############################################################################]#
 
-## Buffer-list management for the editor: the global buffer list, per-window
-## tab lists, buffer switching (:b/:bnext/:bprev/...), deletion, terminal
-## teardown, and file opening into buffers (:e and friends).
+## Buffer-list management for the editor: the global buffer list, buffer
+## switching (:b/:bnext/:bprev/...), deletion, terminal teardown, and file
+## opening into buffers (:e and friends).
 
 import std/[strutils, strformat, options, os]
 
@@ -69,12 +69,10 @@ type Landing* = object
   ## `resolveBuffer` or `resolveFile` for `land` to make. In between is where
   ## a jump is recorded, as Vim's setpcmark: the move cannot fail after it.
   buffer: TextBuffer
-  emptyTab: TextBuffer # The empty [No Name] the file takes the place of, or nil
-  listed: bool # Whether the window listed `buffer` before the move
+  emptyTab: TextBuffer # The empty [No Name] the file replaces, or nil
   alternate: BufferId # The window's alternate before the move
 
-type OpenBufferInfo* = object
-  ## Frontend-neutral information about a buffer in the active window.
+type OpenBufferInfo* = object ## Frontend-neutral information about a listed buffer.
   id*: BufferId
   title*: string
   shownName*: Option[string]
@@ -97,7 +95,7 @@ proc bufferTitle(buffer: TextBuffer): string =
   ## Title for a tab line: the last path component when the buffer has a path.
   buffer.canonicalLabel(baseNameOnly = true)
 
-proc toOpenBufferInfo(buffer, activeBuffer: TextBuffer): OpenBufferInfo =
+proc toOpenBufferInfo(buffer: TextBuffer, active: bool): OpenBufferInfo =
   OpenBufferInfo(
     id: buffer.id,
     title: buffer.bufferTitle,
@@ -109,22 +107,35 @@ proc toOpenBufferInfo(buffer, activeBuffer: TextBuffer): OpenBufferInfo =
         none(string),
     modified: buffer.isModified,
     readOnly: buffer.readOnly,
-    active: buffer == activeBuffer,
+    active: active,
   )
 
-proc activeWindowBuffers*(e: Editor): seq[OpenBufferInfo] =
-  ## Return ordered buffer snapshots for the active window.
-  ## Stale ids are ignored. The active buffer is appended when it has not yet
-  ## been registered in the window's buffer list.
-  let activeBuffer = e.activeBuffer
-  var includesActiveBuffer = false
-  for id in e.activeWindow.bufferIds:
-    let buffer = e.bufferById(id)
-    if buffer.isSome:
-      includesActiveBuffer = includesActiveBuffer or buffer.get == activeBuffer
-      result.add buffer.get.toOpenBufferInfo(activeBuffer)
-  if not includesActiveBuffer:
-    result.add activeBuffer.toOpenBufferInfo(activeBuffer)
+proc listedBufferInfos*(e: Editor): seq[OpenBufferInfo] =
+  ## Snapshots of every buffer of the list, by buffer number, as the tab line
+  ## shows them. The active one is the active window's tab while it shows it,
+  ## its Terminal-Normal copy included: none while a viewer covers it.
+  let win = e.activeWindow
+  for buffer in e.listedBuffers:
+    result.add buffer.toOpenBufferInfo(e.isShowingTab(win, buffer.id))
+
+proc activeWindowBuffers*(
+    e: Editor
+): seq[OpenBufferInfo] {.deprecated: "use listedBufferInfos".} =
+  ## Every buffer of the list by number, as old hosts expect: the active
+  ## buffer is marked, and appended when unlisted (a viewer or the FileTree).
+  let active = e.activeBuffer
+  var seen = false
+  for buffer in e.listedBuffers:
+    seen = seen or buffer == active
+    result.add buffer.toOpenBufferInfo(buffer == active)
+  if not seen:
+    result.add active.toOpenBufferInfo(true)
+
+proc moveBuffer*(
+    e: Editor, id: BufferId, destination: Natural
+): bool {.deprecated: "buffers are listed by number and cannot be moved".} =
+  ## Always false: the list is in buffer-number order, as `:bnext` walks it.
+  false
 
 proc deleteBufferAt*(e: Editor, idx: int) =
   ## Remove the buffer at `idx` from `e.buffers` and drop it from
@@ -160,11 +171,6 @@ proc markLeaving(e: Editor, to: BufferId) =
     return
   e.addToJumpList(e.state.jumpHere)
 
-proc addBufferToWindowList*(e: Editor, buffer: TextBuffer) =
-  ## Append `buffer.id` to the active window's per-window tab list if absent.
-  if buffer.id notin e.activeWindow.bufferIds:
-    e.activeWindow.bufferIds.add(buffer.id)
-
 proc activateBufferInWindow(e: Editor, targetBuffer: TextBuffer): TabMove =
   ## Point the active window at `targetBuffer`, on the line it left there.
   ## No-op when already on this tab (preserves position).
@@ -177,16 +183,9 @@ proc activateBufferInWindow(e: Editor, targetBuffer: TextBuffer): TabMove =
 
 proc switchToBufferByIndex*(e: Editor, index: int) =
   ## Switch the current window to display the buffer at the given index in e.buffers.
-  ## Also registers the target buffer in the active window's per-window tab list.
   if index < 0 or index >= e.buffers.len:
     return
-
-  let targetBuffer = e.buffers[index]
-
-  # Register even when already on it (so :b <name> from another tab makes the
-  # buffer show up in this window's tabs), but not in a window that refused it.
-  if e.activateBufferInWindow(targetBuffer) != tabSwitchRefused:
-    e.addBufferToWindowList(targetBuffer)
+  discard e.activateBufferInWindow(e.buffers[index])
 
 proc resolveBuffer*(e: Editor, id: BufferId): Result[Landing, string] =
   ## The move of the active window to buffer `id`. The error says why not: a
@@ -199,9 +198,9 @@ proc resolveBuffer*(e: Editor, id: BufferId): Result[Landing, string] =
   ok(Landing(buffer: buffer.get))
 
 proc tryActivateBuffer*(e: Editor, id: BufferId, asJump = true): Result[void, string] =
-  ## Go to buffer `id` in the active window and register it there, as `:b`
-  ## does: with `asJump`, going to another buffer is a jump, and Ctrl-o comes
-  ## back. The error says why not, as `resolveBuffer`'s.
+  ## Go to buffer `id` in the active window, as `:b` does: with `asJump`,
+  ## going to another buffer is a jump, and Ctrl-o comes back. The error says
+  ## why not, as `resolveBuffer`'s.
   discard ?e.resolveBuffer(id)
   if asJump:
     e.markLeaving(id)
@@ -225,28 +224,6 @@ proc refuseTabSwitch(e: Editor): bool =
     e.state.statusMessage = switchable.error
     return true
   false
-
-proc switchToWindowBuffer*(e: Editor, windowIndex: int): bool =
-  ## Switch to a buffer in the active window's tab list by tab position.
-  ## Silently drops the call if the entry is stale (buffer was deleted).
-  ## Returns false when the window refuses another tab, leaving the refusal
-  ## reason in the status message.
-  if windowIndex < 0 or windowIndex >= e.activeWindow.bufferIds.len:
-    return true
-
-  # A refused window keeps its tab, so its own entry is not stale either.
-  if e.refuseTabSwitch():
-    return false
-
-  let id = e.activeWindow.bufferIds[windowIndex]
-  let bufOpt = e.bufferById(id)
-  if bufOpt.isNone:
-    # Stale entry — buffer was bdelete'd; drop it.
-    e.activeWindow.bufferIds.delete(windowIndex)
-    return true
-
-  discard e.activateBufferInWindow(bufOpt.get)
-  return true
 
 proc listedBufferIds(e: Editor): seq[BufferId] =
   ## The ids of `listedBuffers`, as `:bnext` walks them.
@@ -307,20 +284,10 @@ proc closeWindowsOn(e: Editor, id: BufferId, keepActive: bool) =
       break
     discard e.closeWindowOf(target)
 
-proc parkTabOn(e: Editor, window: EditorWindow, buf: TextBuffer) =
-  ## Move `window`, whose tab goes away, to `buf` and register `buf.id` in its
-  ## tab list. Only tabs move: a view other than the tab is never a
-  ## registered buffer (a listing, a Terminal snapshot), and a viewer derives
-  ## the tab's view again when it ends.
-  e.moveTabUnder(window, buf)
-  if buf.id notin window.bufferIds:
-    window.bufferIds.add(buf.id)
-
 proc removeBufferAt*(e: Editor, idx: int): TextBuffer =
-  ## Drop the buffer at `idx` from `e.buffers`, evict its git diff/branch cache
-  ## entries, and prune its id from every window's per-window tab list. Returns
-  ## the deleted `TextBuffer` ref so callers can still use it to identify which
-  ## windows were displaying it.
+  ## Drop the buffer at `idx` from `e.buffers` and evict its git diff/branch
+  ## cache entries. Returns the deleted `TextBuffer` ref so callers can still
+  ## use it to identify which windows were displaying it.
   ##
   ## Caller is responsible for repointing those windows at a survivor buffer
   ## (see `redirectWindowsFromBuffer`); this proc does not touch
@@ -330,7 +297,6 @@ proc removeBufferAt*(e: Editor, idx: int): TextBuffer =
   # the buffer's pointer can't alias a future buffer via leftover Table entries.
   e.state.git.evictGitCacheForBuffer(result)
   e.deleteBufferAt(idx)
-  e.pruneBufferIdFromAllWindows(result.id)
 
 proc dropBuffer(e: Editor, id: BufferId) =
   ## Remove `id` as Vim's `:bd` does: close the windows showing it but the
@@ -347,8 +313,6 @@ proc dropBuffer(e: Editor, id: BufferId) =
   let index = e.bufferIndexById(id)
   if index >= 0:
     discard e.removeBufferAt(index)
-  else:
-    e.pruneBufferIdFromAllWindows(id)
   # No successor only when no buffer is left.
   let blank =
     if e.buffers.len == 0:
@@ -356,7 +320,10 @@ proc dropBuffer(e: Editor, id: BufferId) =
     else:
       nil
   for (window, successor) in staying:
-    e.parkTabOn(window, successor.get(blank))
+    # Only tabs move: a view other than the tab is never a registered
+    # buffer (a listing, a Terminal snapshot), and a viewer derives the tab's
+    # view again when it ends.
+    e.moveTabUnder(window, successor.get(blank))
   # Rebinds the motion controller and checks the cursor of the window entered.
   e.syncActiveWindow()
   e.setActiveWindowScreenCursor(e.activeWindow)
@@ -400,8 +367,7 @@ proc landOnBuffer(e: Editor, id: BufferId) =
   e.state.statusMessage = ""
   let buf = e.bufferById(id).get
   e.markLeaving(id)
-  if e.activateBufferInWindow(buf) != tabSwitchRefused:
-    e.addBufferToWindowList(buf)
+  discard e.activateBufferInWindow(buf)
 
 proc cycleBuffers(e: Editor, step: int) =
   ## Show the buffer `step` (1 or -1) numbers on from the active window's, in
@@ -581,10 +547,10 @@ proc isBufferShared*(e: Editor, buffer: TextBuffer): bool =
 proc redirectWindowsFromBuffer*(
     e: Editor, deletedBuffer: TextBuffer, newBuf: TextBuffer
 ) =
-  ## Move every window parked on `deletedBuffer` to `newBuf` (`parkTabOn`).
+  ## Move every window parked on `deletedBuffer` to `newBuf`.
   for window in e.windowManager.windows:
     if window.tabBufferId == deletedBuffer.id:
-      e.parkTabOn(window, newBuf)
+      e.moveTabUnder(window, newBuf)
 
 proc deleteBufferById*(e: Editor, id: BufferId): Result[(), string] =
   ## Remove `id` as Vim's `:bd` does, closing the windows showing it but the
@@ -648,27 +614,6 @@ proc deleteBufferByArg*(
   if resolved.isErr:
     return err(resolved.error)
   e.closeBuffer(resolved.get, force)
-
-proc moveBuffer*(e: Editor, id: BufferId, destination: Natural): bool =
-  ## Move a buffer to a zero-based position in the active window's ordering.
-  ## Returns false when the id or destination is not in that ordering.
-  let destinationIndex = destination.int
-  if destinationIndex >= e.activeWindow.bufferIds.len:
-    return false
-
-  var source = -1
-  for index, bufferId in e.activeWindow.bufferIds:
-    if bufferId == id:
-      source = index
-      break
-  if source < 0:
-    return false
-  if source == destinationIndex:
-    return true
-
-  e.activeWindow.bufferIds.delete(source)
-  e.activeWindow.bufferIds.insert(id, destinationIndex)
-  true
 
 proc deleteCurrentBuffer*(e: Editor, force: bool = false): Result[(), string] =
   ## `:bd`: end the active window's viewer or FileTree if it shows one, else
@@ -745,7 +690,7 @@ proc loadOrCreateBuffer*(
 
 proc openFileInBackground*(e: Editor, path: string): Result[TextBuffer, string] =
   ## Open `path` as a buffer without showing it anywhere: it joins the global
-  ## buffer list but no window's tab list, so nothing on screen moves.
+  ## buffer list but no window shows it, so nothing on screen moves.
   ##
   ## Gives a file an undoable editing history before it is rewritten on the
   ## user's behalf.
@@ -774,21 +719,18 @@ proc isReusableEmptyTab*(e: Editor, win: EditorWindow, buf: TextBuffer): bool =
   true
 
 proc replaceEmptyTab*(
-    e: Editor, oldTab, buffer: TextBuffer, listed: bool, alternate: BufferId
+    e: Editor, oldTab, buffer: TextBuffer, alternate: BufferId
 ): BufferId =
-  ## After the active window moved from `oldTab` to `buffer`, delete `oldTab`
-  ## and let `buffer` take its place, as Vim reuses the buffer. The caller must
-  ## have checked `isReusableEmptyTab` before the move. `listed` tells whether
-  ## `buffer` was in the window's list and `alternate` is the window's
-  ## alternate, both from before the move. Returns the deleted id, else
+  ## After the active window moved from `oldTab` to `buffer`, delete `oldTab`,
+  ## as Vim reuses the buffer. `buffer` keeps its own number, so it is listed
+  ## by that rather than where `oldTab` was. The caller must have checked
+  ## `isReusableEmptyTab` before the move. `alternate` is the window's
+  ## alternate from before the move. Returns the deleted id, else
   ## `BufferId(0)`.
   let win = e.activeWindow
   if buffer == oldTab or win.tabBufferId != buffer.id or
       not e.isReusableEmptyTab(win, oldTab):
     return BufferId(0)
-  let slot = win.bufferIds.find(oldTab.id)
-  if not listed and slot >= 0:
-    discard e.moveBuffer(buffer.id, slot)
   # Where Vim reuses the buffer number, moe keeps the new buffer's own id and
   # moves what pointed at the empty buffer to it, before deleting it drops
   # the jumps into it. The delete cannot fail: `isReusableEmptyTab` found it.
@@ -817,10 +759,7 @@ proc resolveFile*(e: Editor, path: string): Result[Landing, string] =
   let buffer = ?e.loadOrCreateBuffer(path)
   ok(
     Landing(
-      buffer: buffer,
-      emptyTab: (if reuse: oldTab else: nil),
-      listed: buffer.id in win.bufferIds,
-      alternate: alternate,
+      buffer: buffer, emptyTab: (if reuse: oldTab else: nil), alternate: alternate
     )
   )
 
@@ -853,16 +792,13 @@ proc placesJumpCursor*(win: EditorWindow): bool =
   win.mode != EditorMode.Terminal
 
 proc land*(e: Editor, landing: Landing, at = none(TargetPosition)) =
-  ## Make the move `landing` found: the active window shows its buffer, which
-  ## joins the window's tab list, with the cursor `at` a position unless
-  ## `placesJumpCursor` says otherwise. An empty `[No Name]` tab left behind
-  ## goes away and the file takes its place, as Vim reuses it. Not a jump by
-  ## itself.
+  ## Make the move `landing` found: the active window shows its buffer, with
+  ## the cursor `at` a position unless `placesJumpCursor` says otherwise. An
+  ## empty `[No Name]` tab left behind goes away, as Vim reuses it. Not a jump
+  ## by itself.
   e.switchToBufferByIndex(e.bufferIndexById(landing.buffer.id))
   if landing.emptyTab != nil:
-    discard e.replaceEmptyTab(
-      landing.emptyTab, landing.buffer, landing.listed, landing.alternate
-    )
+    discard e.replaceEmptyTab(landing.emptyTab, landing.buffer, landing.alternate)
   if at.isSome and e.activeWindow.placesJumpCursor:
     e.placeCursor(at.get)
 
@@ -879,9 +815,6 @@ proc enew*(e: Editor): Result[(), string] =
   ?e.activeWindow.checkTabSwitch()
   let newBuffer = e.addEmptyBuffer()
   e.markLeaving(newBuffer.id)
-  # Register in active window's per-window tab list
-  if newBuffer.id notin e.activeWindow.bufferIds:
-    e.activeWindow.bufferIds.add(newBuffer.id)
   logDebug("editor", "enew: buffer added, buffers.len: " & $e.buffers.len)
 
   # Shared tab transition.
@@ -926,8 +859,8 @@ proc openAdditionalStartupFiles*(
   ## loadFile already loaded into the active buffer). With auto-split each file
   ## opens in its own split window, in argument order below (right of) the one
   ## before, as Vim's `-o`/`-O`; the files left without room for a window, and
-  ## every file without auto-split, are registered as separate buffers (like :badd)
-  ## in the first window's tab list so :bnext/:bprev can reach them.
+  ## every file without auto-split, are registered as separate buffers (like
+  ## :badd) so :bnext/:bprev can reach them.
   ## Missing files are skipped. Sharing one loop keeps the split and no-split
   ## startup paths in sync. The focus stays on the first file, as after Vim's
   ## edit_buffers.
@@ -936,7 +869,6 @@ proc openAdditionalStartupFiles*(
     splitType = e.config.startUpFileOpen.splitType
   var
     opened: seq[EditorWindow]
-    unsplit: seq[TextBuffer]
     splitting = e.config.startUpFileOpen.autoSplit
   for i in 1 ..< filePaths.len:
     let filePath = filePaths[i]
@@ -966,10 +898,8 @@ proc openAdditionalStartupFiles*(
     let bufResult = e.loadOrCreateBuffer(filePath)
     if bufResult.isErr:
       logError("moe", fmt"Failed to open {filePath}: {bufResult.error}")
-    else:
-      unsplit.add bufResult.get
-      if readonly:
-        bufResult.get.readOnly = true
+    elif readonly:
+      bufResult.get.readOnly = true
   # As Vim's edit_buffers, every window comes from the first file, not from the
   # window before it as `:split file` would.
   for win in opened:
@@ -983,5 +913,3 @@ proc openAdditionalStartupFiles*(
     for win in e.windowManager.windows:
       e.centerCursorLine(win)
   e.focusWindow(e.windowManager.windows.find(first))
-  for buf in unsplit:
-    e.addBufferToWindowList(buf)

@@ -48,7 +48,6 @@ proc newVimLikeEditor*(
   result.state.registers = initRegisters()
   let buffer = newTextBuffer(lines.join("\n") & "\n")
   result.windowManager.windows[0].setTab(buffer)
-  result.windowManager.windows[0].bufferIds = @[buffer.id]
   result.windowManager.windows[0].viewport =
     ViewPort(x: 0, y: 0, width: 80, height: 24, topLine: 0, leftCell: 0)
   result.motionController.bindToWindow(result.activeWindow)

@@ -392,7 +392,6 @@ suite "editor_navigation - switchToBufferByIndex, as the jumps switch":
       let termBuf = newTextBuffer("")
       termBuf.displayName = some("[Terminal: test]")
       e.addBuffer(termBuf)
-      e.addBufferToWindowList(termBuf)
       let term = TerminalState(
         pty: PtyHandle(masterFd: -1, childPid: Pid(0), closed: true),
         grid: newTerminalGrid(80, 24),
@@ -418,7 +417,6 @@ suite "editor_navigation - switchToBufferByIndex, as the jumps switch":
     e.state.config.standard.forceInsertMode = true
     let buf2 = newTextBuffer("hello\n")
     e.addBuffer(buf2)
-    e.addBufferToWindowList(buf2)
     e.setMode(EditorMode.Normal)
 
     e.switchToBufferByIndex(1)

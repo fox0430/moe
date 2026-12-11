@@ -433,7 +433,6 @@ suite "A held Ctrl-backslash and the keys that never reach the terminal handler"
     let buf = newTextBuffer("")
     buf.displayName = some("[Terminal: sleep]")
     result.addBuffer(buf)
-    result.addBufferToWindowList(buf)
     result.terminalStates[buf.id] = ts
     result.activeWindow.setTab(buf)
     result.activeWindow.modeState = ModeState(kind: mskTerminal, terminal: ts)

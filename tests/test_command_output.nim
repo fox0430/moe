@@ -20,7 +20,7 @@
 ## Tests for the window a background command writes its output into, shared by
 ## builds, QuickRun and `showOutput` hooks.
 
-import std/[unittest, options, os]
+import std/[unittest, options, os, sequtils]
 
 import pkg/results
 
@@ -244,7 +244,7 @@ suite "Background command output":
     check e.switchToBuffer("#")
     check former.tabBufferId == e.state.commandOutputBufferId
 
-  test "A later command keeps the output among the tabs of a window that left it":
+  test "A later command lists only the new output":
     let e = testEditor()
     let
       user = e.activeWindow
@@ -253,13 +253,13 @@ suite "Background command output":
     e.showCommandOutput(@["first"], keepFocus = true)
     check e.switchToBuffer($e.state.commandOutputBufferId.int)
     check e.switchToBuffer($other.int)
-    require user.bufferIds == @[file, e.state.commandOutputBufferId, other]
+    check user.tabBufferId == other
 
     e.replaceOutput(@["second"], keepFocus = true)
 
-    check user.bufferIds == @[file, e.state.commandOutputBufferId, other]
+    check e.listedBuffers.mapIt(it.id) == @[file, other, e.state.commandOutputBufferId]
 
-  test "A command that reopens the output keeps it among the tabs":
+  test "A command that reopens the output lists it once":
     let e = testEditor()
     let
       user = e.activeWindow
@@ -275,17 +275,19 @@ suite "Background command output":
 
     e.replaceOutput(@["second"], keepFocus = true)
 
-    check user.bufferIds == @[file, e.state.commandOutputBufferId]
+    check e.listedBuffers.mapIt(it.id) == @[file, e.state.commandOutputBufferId]
     check e.windowManager.windows.len == 2
 
   test "The reused output window lists the new output once":
     let e = testEditor()
+    let file = e.activeWindow.tabBufferId
     e.showCommandOutput(@["first"], keepFocus = false)
     let output = e.activeWindow
 
     e.replaceOutput(@["second"], keepFocus = false)
 
-    check output.bufferIds == @[e.state.commandOutputBufferId]
+    check output.tabBufferId == e.state.commandOutputBufferId
+    check e.listedBuffers.mapIt(it.id) == @[file, e.state.commandOutputBufferId]
 
   test "A build and a QuickRun share the one output window":
     let e = testEditor()
