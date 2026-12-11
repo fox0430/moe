@@ -579,6 +579,16 @@ suite "Find/Till Char - Unicode and long lines":
     check executor.move(CursorPosition(x: 4, y: 0), Motion.FindCharBackward, 2, "語").x ==
       0
 
+  test "findChar counts an undecodable byte as one column":
+    # \xE3(0) a(1) \xE3\x81(2,3) a(4), then a second line
+    let buffer = newTextBuffer("\xE3a\xE3\x81a\nzz")
+    let executor = newMotionExecutor(buffer)
+    check executor.move(CursorPosition(x: 0, y: 0), Motion.FindChar, 2, "a").x == 4
+    check executor.move(CursorPosition(x: 4, y: 0), Motion.FindCharBackward, 1, "\xE3").x ==
+      2
+    # The line's newline is not a place to find or pass
+    check executor.move(CursorPosition(x: 4, y: 0), Motion.FindChar, 1, "z").x == 4
+
   test "tillChar/tillCharBackward stop adjacent to a target past multibyte runes":
     # a(0) 語(1) b(2) y(3)
     let buffer = newTextBuffer("a語by")

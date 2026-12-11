@@ -20,7 +20,7 @@
 ## The one place a waiting operator acts, as Vim's do_pending_operator: a
 ## motion, a text object or a search only finds where the operator goes.
 
-import std/[options, tables, unicode]
+import std/[options, tables]
 
 import pkg/results
 
@@ -37,19 +37,30 @@ const MotionOperandTypes = ["find", "till", "mark-line", "mark-exact"]
   ## Operand-taking commands an operator acts over (`dfx`, `d'a`)
 
 proc inIndent(buffer: TextBuffer, pos: BufferPosition): bool =
-  ## Only blanks before `pos` on its line (Vim's inindent).
-  let runes = buffer.lineRunesNoNl(pos.line)
-  for i in 0 ..< min(pos.column, runes.len):
-    if runes[i] != Rune(' ') and runes[i] != Rune('\t'):
-      return false
+  ## Only blanks before `pos` on its line (Vim's inindent). A blank is one
+  ## byte that no other character holds, so bytes stand for columns up to the
+  ## first non-blank.
+  if pos.line notin 0 ..< buffer.len:
+    return true
+  let text = buffer.getLine(pos.line)
+  for i in 0 ..< min(pos.column, text.len):
+    if text[i] notin {' ', '\t'}:
+      return text[i] == '\n'
   true
 
 proc blanksFrom(buffer: TextBuffer, line, column: int): bool =
   ## Only blanks from `column` to the end of `line`.
-  let runes = buffer.lineRunesNoNl(line)
-  for i in max(0, column) ..< runes.len:
-    if runes[i] != Rune(' ') and runes[i] != Rune('\t'):
-      return false
+  if line notin 0 ..< buffer.len:
+    return true
+  let text = buffer.getLine(line)
+  var b = 0
+  for _ in 0 ..< column:
+    if b >= text.len:
+      break
+    b += text.runeSizeAt(b)
+  for i in b ..< text.len:
+    if text[i] notin {' ', '\t'}:
+      return text[i] == '\n'
   true
 
 proc lineBreakAfter(buffer: TextBuffer, line: int): BufferPosition =
