@@ -858,7 +858,7 @@ proc pointerRange(
     # `iw` from the character clicked, the last one past the line's end. On an
     # empty last line it reaches back over the line break before.
     let
-      last = max(0, buffer.lineRunesNoNl(position.line).len - 1)
+      last = max(0, buffer.lineCharsNoNl(position.line) - 1)
       word = buffer.currentWord(
         BufferPosition(line: position.line, column: min(position.column, last)),
         1,

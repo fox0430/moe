@@ -106,6 +106,16 @@ proc lineRunesNoNl*(buffer: TextBuffer, line: int): seq[Rune] =
   ## model buffer positions use. Out-of-range lines yield an empty seq.
   lineContentNoNewline(buffer, line).toCharRunes()
 
+proc lineCharsNoNl*(buffer: TextBuffer, line: int): int =
+  ## The line's character count without any trailing newline, counted from its
+  ## bytes rather than a decoded copy. Out-of-range lines yield 0.
+  if line notin 0 ..< buffer.len:
+    return 0
+  let text = buffer.getLine(line)
+  result = text.charLen
+  if text.len > 0 and text[^1] == '\n':
+    dec result
+
 proc moveLeft(
     e: MotionExecutor, currentPos: CursorPosition, count: int
 ): CursorPosition =
@@ -230,13 +240,13 @@ proc moveBackspace(
         let prev = e.buffer.linesUp(result.y, 1)
         remaining -= result.x + 1
         result.y = prev
-        result.x = maxCursorColumn(e.buffer.lineRunesNoNl(prev).len, mode)
+        result.x = maxCursorColumn(e.buffer.lineCharsNoNl(prev), mode)
     else:
       if result.y <= 0:
         break
       let prev = e.buffer.linesUp(result.y, 1)
       result.y = prev
-      result.x = maxCursorColumn(e.buffer.lineRunesNoNl(prev).len, mode)
+      result.x = maxCursorColumn(e.buffer.lineCharsNoNl(prev), mode)
       dec remaining
 
 proc moveHome(e: MotionExecutor, currentPos: CursorPosition): CursorPosition =
@@ -350,28 +360,65 @@ proc searchChar(
   ## the match they stand next to (Vim's 'cpoptions' without `;`).
   if currentPos.y < 0 or currentPos.y >= e.buffer.len:
     return none(CursorPosition)
-  let target = cmd.targetChar.toCharRunes
-  if target.len != 1:
+  if cmd.targetChar.charLen != 1:
     return none(CursorPosition)
   let
     forward = cmd.motion in {Motion.FindChar, Motion.TillChar}
     till = cmd.motion in {Motion.TillChar, Motion.TillCharBackward}
     step = if forward: 1 else: -1
-    runes = e.buffer.lineRunesNoNl(currentPos.y)
+    text = e.buffer.getLine(currentPos.y)
+    x = currentPos.x
+    count = cmd.count
+    skipCol = if cmd.repeat and till and count == 1: x + step else: -1
+  if count < 1:
+    return some(CursorPosition(x: (if till: x - step else: x), y: currentPos.y))
+  var stop = text.len
+  if stop > 0 and text[stop - 1] == '\n':
+    stop -= 1
+
+  proc matchesAt(b: int): bool =
+    # Byte equality is character equality: both sides split by `runeSizeAt`.
+    if text[b] != cmd.targetChar[0] or text.runeSizeAt(b) != cmd.targetChar.len:
+      return false
+    for i in 1 ..< cmd.targetChar.len:
+      if text[b + i] != cmd.targetChar[i]:
+        return false
+    true
+
+  proc found(col: int): Option[CursorPosition] =
+    some(CursorPosition(x: (if till: col - step else: col), y: currentPos.y))
+
+  # One forward pass over the bytes in either direction: stepping back would
+  # find each character's start again, and a decode of the line allocates it.
   var
-    col = currentPos.x
-    skip = cmd.repeat and till and cmd.count == 1
-  for _ in 1 .. cmd.count:
-    while true:
-      col += step
-      if col < 0 or col >= runes.len:
-        return none(CursorPosition)
-      if runes[col] == target[0] and not skip:
-        break
-      skip = false
-  if till:
-    col -= step
-  some(CursorPosition(x: col, y: currentPos.y))
+    col = 0
+    b = 0
+  if forward:
+    var n = 0
+    while b < stop:
+      if col > x and col != skipCol and matchesAt(b):
+        n += 1
+        if n == count:
+          return found(col)
+      b += text.runeSizeAt(b)
+      col += 1
+    return none(CursorPosition)
+  # The last `count` matches before `x`, oldest at `head` once full
+  var
+    last: seq[int]
+    head = 0
+  while col < x and b < stop:
+    if col != skipCol and matchesAt(b):
+      if last.len < count:
+        last.add col
+      else:
+        last[head] = col
+        head = (head + 1) mod count
+    b += text.runeSizeAt(b)
+    col += 1
+  if col < x or last.len < count:
+    return none(CursorPosition)
+  found(last[head])
 
 type WordWalker = object
   ## Steps through a buffer as Vim's inc_cursor/dec_cursor do: the end of a
@@ -752,7 +799,7 @@ proc findParagraph(
         break
       first = false
   if forward and curr == buffer.len - 1:
-    let lineLen = buffer.lineRunesNoNl(curr).len
+    let lineLen = buffer.lineCharsNoNl(curr)
     if lineLen > 0:
       return MotionLanding(
         pos: BufferPosition(line: curr, column: lineLen - 1), motionType: mtInclusive
@@ -921,7 +968,7 @@ proc rightForOperator(
 ): MotionLanding =
   ## `l` with an operator, as Vim's nv_right: past the last character it takes
   ## that one, and on an empty line it takes nothing (`cl` still inserts).
-  let lineLen = buffer.lineRunesNoNl(start.line).len
+  let lineLen = buffer.lineCharsNoNl(start.line)
   if lineLen == 0:
     MotionLanding(pos: start, motionType: mtExclusive)
   elif start.column + count >= lineLen:
@@ -1992,7 +2039,7 @@ proc findParagraphBoundaries(
     TextObjectRange(
       start: BufferPosition(line: startLine, column: 0),
       endPos: BufferPosition(
-        line: endLine, column: max(0, lineRunesNoNl(buffer, endLine).len - 1)
+        line: endLine, column: max(0, buffer.lineCharsNoNl(endLine) - 1)
       ),
       isLinewise: true,
     )
