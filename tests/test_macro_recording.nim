@@ -332,7 +332,7 @@ suite "q after an operator":
     let e = newTestEditor("abc def")
     e.press("\"", "b", "d", "q", "x")
 
-    check e.state.registers.getNamedRegister('b').buffer.len == 0
+    check e.state.registers.getNamedRegister('b').lines.len == 0
     check e.activeBuffer.getLine(0) == "bc def"
 
   test "cancels the operator in a running register":

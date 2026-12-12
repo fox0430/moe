@@ -36,10 +36,16 @@ type
     rkLines ## As whole lines (MLINE)
     rkBlock ## As a block, a row to a line (MBLOCK)
 
-  Register* = object ## A single register containing text
+  RegisterText = ref object
+    lines: seq[string]
+
+  Register* = object
+    ## A single register containing text. Copies share the text, which is
+    ## never changed once made, so "0, "" and the selections hold one copy.
     kind*: RegisterKind
-    buffer*: seq[string]
-      ## The text for `rkChars`, its lines for `rkLines`, its rows for `rkBlock`
+    text: RegisterText
+      ## The text for `rkChars`, its lines for `rkLines`, its rows for
+      ## `rkBlock`; nil when never written
     width*: int ## The cells a block put pads its rows to (Vim's y_width + 1)
 
   Registers* = ref object ## Container for all register types
@@ -71,6 +77,22 @@ type
     primarySelection*: Register ## Primary selection register (*) - X11 PRIMARY
     clipboardSelection*: Register ## Clipboard selection register (+, ~) - CLIPBOARD
 
-proc blockRegister*(rows: seq[string], width: int): Register =
+let NoLines: seq[string] = @[]
+
+proc initRegister*(kind: RegisterKind, lines: sink seq[string], width = 0): Register =
+  ## A register of `kind` holding `lines`.
+  Register(kind: kind, text: RegisterText(lines: lines), width: width)
+
+proc lines*(r: Register): lent seq[string] =
+  ## The register's text, as `Register.text` describes it.
+  if r.text.isNil:
+    return NoLines
+  return r.text.lines
+
+proc `==`*(a, b: Register): bool =
+  ## Same kind, width and text, shared or not.
+  a.kind == b.kind and a.width == b.width and a.lines == b.lines
+
+proc blockRegister*(rows: sink seq[string], width: int): Register =
   ## A block of `rows`, put padded to `width` cells (Vim's MBLOCK).
-  Register(kind: rkBlock, buffer: rows, width: width)
+  initRegister(rkBlock, rows, width)

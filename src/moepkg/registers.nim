@@ -94,38 +94,37 @@ proc isLine*(r: Register): bool =
 proc isEmpty*(r: Register): bool =
   ## The register was never written, as Vim's y_array is NULL: a put of it is
   ## E353. What an empty yank leaves is one empty line, which puts nothing.
-  r.buffer.len == 0
+  r.lines.len == 0
 
 proc isWithinLine(r: Register): bool =
   ## No line break, as a delete Vim's op_delete puts in "- (line_count 1).
-  r.kind != rkLines and r.buffer.len <= 1 and
-    (r.buffer.len == 0 or '\n' notin r.buffer[0])
+  r.kind != rkLines and r.lines.len <= 1 and (r.lines.len == 0 or '\n' notin r.lines[0])
 
 proc holdsNoText*(r: Register): bool =
   ## Not even a line break, as what a delete within an empty line takes.
-  r.isWithinLine and (r.buffer.len == 0 or r.buffer[0].len == 0)
+  r.isWithinLine and (r.lines.len == 0 or r.lines[0].len == 0)
 
 proc getContent*(r: Register): string =
   ## The register's text. Linewise text ends every line with a line break,
   ## a block every row but the last, as Vim's getreg() gives it.
-  if r.buffer.len == 0:
+  if r.lines.len == 0:
     ""
   elif r.kind == rkLines:
-    r.buffer.join("\n") & "\n"
+    r.lines.join("\n") & "\n"
   else:
-    r.buffer.join("\n")
+    r.lines.join("\n")
 
 proc selectionContent*(r: Register): string =
   ## The register's text as a system selection holds it: a block's rows each
   ## end in a line break, as Vim's clip_convert_selection gives them.
-  if r.kind == rkBlock and r.buffer.len > 0:
+  if r.kind == rkBlock and r.lines.len > 0:
     r.getContent & "\n"
   else:
     r.getContent
 
-proc getLines*(r: Register): seq[string] =
+proc getLines*(r: Register): lent seq[string] =
   ## Get register content as lines
-  r.buffer
+  r.lines
 
 proc withoutLastLineBreak*(text: string): string =
   ## Linewise text without the line break that ends its last line.
@@ -143,18 +142,18 @@ proc linewiseLines*(text: string): seq[string] =
 proc toRegister*(content: string, isLine: bool): Register =
   ## `content` as a register holds it.
   if isLine:
-    Register(kind: rkLines, buffer: content.linewiseLines)
+    initRegister(rkLines, content.linewiseLines)
   else:
-    Register(kind: rkChars, buffer: @[content])
+    initRegister(rkChars, @[content])
 
 let NoText = "" ## The text of the one empty line an empty charwise register holds.
 
 iterator lineSpans*(r: Register): tuple[text: lent string, first, last: int] =
   ## The register's lines as byte ranges `first .. last` of `text`, charwise
   ## text split at its line breaks, without copying them.
-  if r.kind == rkChars and r.buffer.len == 0:
+  if r.kind == rkChars and r.lines.len == 0:
     yield (NoText, 0, -1)
-  for line in r.buffer:
+  for line in r.lines:
     if r.kind == rkChars:
       var first = 0
       while true:
@@ -202,11 +201,11 @@ proc appended(r: Register, text: Register): Register =
   let kind = if text.kind == rkLines: rkLines else: r.kind
   case kind
   of rkChars:
-    Register(kind: rkChars, buffer: @[r.getContent & text.getContent])
+    initRegister(rkChars, @[r.getContent & text.getContent])
   of rkLines:
-    Register(kind: rkLines, buffer: r.asLines & text.asLines)
+    initRegister(rkLines, r.asLines & text.asLines)
   of rkBlock:
-    blockRegister(r.buffer & text.asLines, r.width)
+    blockRegister(r.lines & text.asLines, r.width)
 
 # Clipboard integration (synchronous so that put-time reads see the writes)
 

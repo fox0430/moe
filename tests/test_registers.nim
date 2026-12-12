@@ -77,6 +77,24 @@ suite "Registers":
       check r.getNumberRegister(0).getLines() == lines
       check r.getNumberRegister(0).getContent() == content
 
+  test "the registers a yank or delete writes share its text":
+    proc textOf(reg: Register): pointer =
+      reg.lines[0].cstring
+
+    let r = initRegisters()
+    r.storeYanked(none(char), "yanked\n", true)
+    check r.noNamed.textOf == r.number[0].textOf
+
+    r.storeDeleted(none(char), "deleted\n", true)
+    check r.noNamed.textOf == r.number[1].textOf
+    r.storeDeleted(none(char), "again\n", true)
+    check r.number[2].textOf != r.number[1].textOf
+
+  test "copies of a register compare by their text":
+    check initRegister(rkLines, @["a"]) == initRegister(rkLines, @["a"])
+    check initRegister(rkLines, @["a"]) != initRegister(rkChars, @["a"])
+    check initRegister(rkLines, @[]) == Register(kind: rkLines)
+
   test "a delete over lines shifts the numbered registers":
     let r = initRegisters()
     r.storeDeleted(none(char), "first delete\nsecond line\n", true)
@@ -1287,10 +1305,10 @@ suite "lineSpans":
 
   test "Split charwise text at its line breaks, as getContent":
     for buffer in [@["a\nb"], @["tail\n"], @["\n"], @[""], @["a", "b\nc"], @[]]:
-      let r = Register(kind: rkChars, buffer: buffer)
+      let r = initRegister(rkChars, buffer)
       check r.spanLines == r.getContent.split('\n')
 
   test "Keep linewise and block lines whole":
-    check Register(kind: rkLines, buffer: @["a\nb", "c"]).spanLines == @["a\nb", "c"]
-    check Register(kind: rkBlock, buffer: @["ab", ""]).spanLines == @["ab", ""]
+    check initRegister(rkLines, @["a\nb", "c"]).spanLines == @["a\nb", "c"]
+    check initRegister(rkBlock, @["ab", ""]).spanLines == @["ab", ""]
     check Register(kind: rkLines).spanLines.len == 0
