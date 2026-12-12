@@ -101,7 +101,9 @@ const
     ShellCase,
   ]
   ShellLanguages = {langBash, langZsh}
-  BlockWordLanguages* = ShellLanguages + {langLua}
+  ReaderLanguages = {langLua}
+    ## Read from the top down into frames, for the indent of a line.
+  BlockWordLanguages* = ShellLanguages + ReaderLanguages
     ## Where words close blocks, so typing one may change the indent.
   Blanks = {' ', '\t'}
   WordAfter = Blanks + {';', '&', '|', '<', '>', '(', ')', '`'}
@@ -1405,7 +1407,7 @@ proc shellEnterIndent(
           return pattern
     result.steps = ord(open.len > 0)
 
-proc luaAlignment(buffer: TextBuffer, line: int, words = false): Alignment
+proc blockAlignment(buffer: TextBuffer, line: int, words = false): Alignment
 
 proc closerAlignment*(buffer: TextBuffer, line, column: int): Alignment =
   ## When the code bracket at byte `column` of `line` is a closer starting the
@@ -1421,8 +1423,8 @@ proc closerAlignment*(buffer: TextBuffer, line, column: int): Alignment =
   let at = buffer.tokenLine(line)
   if not at.tokens.isCodeBracket(text, column):
     return
-  if buffer.language == langLua:
-    return buffer.luaAlignment(line)
+  if buffer.language in ReaderLanguages:
+    return buffer.blockAlignment(line)
   result.line = buffer.matchingOpenerLine(line, column, at)
 
 proc isHashComment(at: TokenLine, t: LineToken): bool =
@@ -1587,10 +1589,10 @@ const
   ]
 
 type
-  LuaFrame = object ## A block or bracket left open.
+  BlockFrame = object ## A block or bracket left open.
     word: string
-      ## The block's first word, or the bracket; `else` once an `if` reached
-      ## its `else`, after which only `end` goes on with it.
+      ## The block's first word, or the bracket; in Lua `else` once an `if`
+      ## reached its `else`, after which only `end` goes on with it.
     anchor: Alignment
       ## Where its closer and the words going on with it go: where the reading
       ## was when it was opened, or where the line a word or bracket first on
@@ -1600,14 +1602,15 @@ type
       ## The last line begun right inside it, which the next one lines up
       ## with; -1 for none since it was opened or gone on with.
     header: bool
-      ## An `if`, `for` or `while` before its `then` or `do`; a `function`
-      ## before the `)` of its parameters.
+      ## Before what starts its body: in Lua an `if`, `for` or `while` before
+      ## its `then` or `do`, a `function` before the `)` of its parameters.
     expression: bool
       ## A Luau if-expression (`x = if a then 1 else 2`): no `end` closes it,
       ## its `else` ends it, and its words go on with the statement.
 
-  LuaReader = object ## Reads Lua's blocks from the top down.
-    stack: seq[LuaFrame]
+  BlockReader = object ## Reads blocks and brackets from the top down.
+    language: SourceLanguage
+    stack: seq[BlockFrame]
     outside: int ## The last line begun outside every frame; -1 for none.
     line: int ## The line being read.
     here: Alignment
@@ -1615,7 +1618,7 @@ type
       ## where its first code goes.
     opened: bool ## The code read on the line so far ends with an opener.
     valueNext: bool
-      ## The next token is where a value goes (after `=`, `(`, `return`...),
+      ## Lua: the next token is where a value goes (after `=`, `(`, `return`...),
       ## where an `if` is an expression; no statement can start there.
 
 proc openerOf(closer: char): char =
@@ -1624,7 +1627,7 @@ proc openerOf(closer: char): char =
   of ']': '['
   else: '{'
 
-proc isBracket(frame: LuaFrame): bool =
+proc isBracket(frame: BlockFrame): bool =
   frame.word[0] in Openers
 
 proc ownsIndent(at: TokenLine): bool =
@@ -1632,7 +1635,7 @@ proc ownsIndent(at: TokenLine): bool =
   ## comment. Only such a line is lined up with or lined up.
   not (at.inString or at.inLong)
 
-proc reference(reader: LuaReader): Alignment =
+proc reference(reader: BlockReader): Alignment =
   ## Where a line begun inside the innermost frame goes: under the last line
   ## begun right inside it, or a step past its anchor before any. Outside
   ## every frame, under the last line begun there (-1: none).
@@ -1644,14 +1647,51 @@ proc reference(reader: LuaReader): Alignment =
   else:
     (frame.anchor.steps + 1, frame.anchor.line)
 
-proc place(reader: var LuaReader, line: int) =
+proc place(reader: var BlockReader, line: int) =
   ## `line` begins inside the innermost frame, or outside every frame.
   if reader.stack.len == 0:
     reader.outside = line
   else:
     reader.stack[^1].body = line
 
-proc target(reader: LuaReader, word: string): int =
+proc goOn(reader: var BlockReader, i: int, lead: bool) =
+  ## Frame `i` goes on with a word or bracket of the line: its body starts
+  ## anew. `lead` when the word starts the line, which then lines up with the
+  ## frame, so the frame counts from there on.
+  if lead and not reader.stack[i].expression:
+    reader.stack[i].anchor = reader.here
+    reader.stack[i].line = reader.line
+  reader.stack[i].body = -1
+
+proc open(reader: var BlockReader, word: string, header = false, expression = false) =
+  ## Open a frame where the reading is. Blocks and brackets opened on one line
+  ## count once: past one opened or gone on with first on it, a frame counts
+  ## from where that one does.
+  let anchor =
+    if reader.stack.len > 0 and reader.stack[^1].line == reader.line:
+      reader.stack[^1].anchor
+    else:
+      reader.reference
+  reader.stack.add BlockFrame(
+    word: word,
+    anchor: anchor,
+    line: reader.line,
+    body: -1,
+    header: header,
+    expression: expression,
+  )
+
+proc closeBracket(reader: var BlockReader, closer: char): int =
+  ## Close the innermost frame of the opener of `closer`, with the blocks left
+  ## open in it. The index it had; -1 for none, which closes nothing.
+  let opener = closer.openerOf
+  for i in countdown(reader.stack.high, 0):
+    if reader.stack[i].word[0] == opener:
+      reader.stack.setLen(i)
+      return i
+  -1
+
+proc luaTarget(reader: BlockReader, word: string): int =
   ## Index of the block `word` closes or goes on with; -1 for none. Reserved
   ## words name nothing in Lua, so each one in code is the word.
   var i = reader.stack.high
@@ -1681,47 +1721,24 @@ proc target(reader: LuaReader, word: string): int =
       false
   if fits: i else: -1
 
-proc goOn(reader: var LuaReader, i: int, lead: bool) =
-  ## Frame `i` goes on with a word or bracket of the line: its body starts
-  ## anew. `lead` when the word starts the line, which then lines up with the
-  ## frame, so the frame counts from there on.
-  if lead and not reader.stack[i].expression:
-    reader.stack[i].anchor = reader.here
-    reader.stack[i].line = reader.line
-  reader.stack[i].body = -1
-
-proc open(reader: var LuaReader, word: string, expression = false) =
-  ## Open a frame where the reading is. Blocks and brackets opened on one line
-  ## count once: past one opened or gone on with first on it, a frame counts
-  ## from where that one does.
-  let anchor =
-    if reader.stack.len > 0 and reader.stack[^1].line == reader.line:
-      reader.stack[^1].anchor
-    else:
-      reader.reference
-  reader.stack.add LuaFrame(
-    word: word,
-    anchor: anchor,
-    line: reader.line,
-    body: -1,
-    header: word in ["if", "for", "while", "function"],
-    expression: expression,
-  )
-
-proc readWord(reader: var LuaReader, word: string, lead: bool): bool =
+proc readLuaWord(reader: var BlockReader, word: string, lead: bool): bool =
   ## Read the reserved word `word`; `lead` when it starts the line. Whether it
   ## went on with a frame left open.
   let valueHere = reader.valueNext
   reader.valueNext = word in ["if", "elseif", "while", "until"]
   case word
   of "if", "for", "while", "function", "repeat":
-    reader.open(word, expression = word == "if" and valueHere)
+    reader.open(
+      word,
+      header = word in ["if", "for", "while", "function"],
+      expression = word == "if" and valueHere,
+    )
   of "end", "until":
-    let i = reader.target(word)
+    let i = reader.luaTarget(word)
     if i >= 0:
       reader.stack.setLen(i)
   of "do", "then", "else", "elseif":
-    let i = reader.target(word)
+    let i = reader.luaTarget(word)
     if i >= 0:
       reader.stack.setLen(i + 1)
       reader.goOn(i, lead)
@@ -1741,84 +1758,94 @@ proc readWord(reader: var LuaReader, word: string, lead: bool): bool =
     discard
   false
 
-proc readBracket(reader: var LuaReader, bracket: char, lead: bool): bool =
+proc readLuaBracket(reader: var BlockReader, bracket: char, lead: bool): bool =
   ## Read `bracket`; `lead` when it starts the line. Whether it went on with a
   ## frame left open: the `)` of a function's parameters does.
   if bracket in Openers:
     reader.open($bracket)
     return false
-  let opener = bracket.openerOf
-  for i in countdown(reader.stack.high, 0):
-    if reader.stack[i].word[0] == opener:
-      # Blocks left open in it end with it.
-      reader.stack.setLen(i)
-      # The `)` of a function's parameters ends its header, as `then` does.
-      if i > 0 and reader.stack[i - 1].word == "function" and reader.stack[i - 1].header:
-        reader.stack[i - 1].header = false
-        reader.goOn(i - 1, lead)
-        return true
-      return false
+  let i = reader.closeBracket(bracket)
+  # The `)` of a function's parameters ends its header, as `then` does.
+  if i > 0 and reader.stack[i - 1].word == "function" and reader.stack[i - 1].header:
+    reader.stack[i - 1].header = false
+    reader.goOn(i - 1, lead)
+    return true
   false
 
-proc blockWord(at: TokenLine, t: LineToken): string =
-  ## The block word `t` is; empty for none. Reserved words name nothing in
-  ## Lua, so a code token spelt as one is it.
+proc readLuaToken(reader: var BlockReader, text: string, kind: TokenClass) =
+  ## Note where a value goes next, past a token of code not a block word.
+  reader.valueNext =
+    case kind
+    of gtOperator:
+      # A type's `string?` or `Map<K, V>`, or a Lua 5.4 `<const>`, may end
+      # a statement.
+      text != "..." and not text.allCharsInSet({'?', '>'})
+    of gtKeyword:
+      text in ["return", "and", "or", "not", "in"]
+    of gtPunctuation:
+      text[^1] in Openers + {','}
+    else:
+      false
+
+proc wordOf(reader: BlockReader, at: TokenLine, i: int): string =
+  ## The block word token `i` of `at` is; empty for none. Reserved words name
+  ## nothing in Lua, so a code token spelt as one is it.
+  let t = at.tokens[i]
   if t.kind notin CommentTokens + LongTokens + StringTokens:
     let text = at.text[t.first .. t.last]
     if text in LuaBlockWords:
       return text
 
-proc luaHead(at: TokenLine): int =
-  ## Byte of the first token of code on the line, past comments
+proc codeHead(at: TokenLine): int =
+  ## Index of the first token of code on the line, past comments
   ## (`--[[c]] end`); -1 for none.
-  for t in at.tokens:
+  for i, t in at.tokens:
     if t.kind notin {gtWhitespace} + CommentTokens:
-      return t.first
-  -1
-
-proc wordAt(at: TokenLine, column: int): string =
-  ## The block word starting at byte `column`; empty for none.
-  for t in at.tokens:
-    if t.first == column:
-      return at.blockWord(t)
-
-proc leadFrame(reader: LuaReader, at: TokenLine, carried = false, words = false): int =
-  ## Index of the frame the first code of `at` closes or goes on with, which
-  ## the line lines up with; -1 for none, or for an if-expression, whose words
-  ## go on with the statement. Only a word when `words`. A closer Enter
-  ## carries down closes nothing right after an opener, where Vim's
-  ## 'smartindent' steps in, or with a block open in its bracket: the line is
-  ## then as without it. Typed, it closes there.
-  let head = at.luaHead
-  if head < 0:
-    return -1
-  let word = at.wordAt(head)
-  if word.len > 0:
-    let i = reader.target(word)
-    return if i >= 0 and not reader.stack[i].expression: i else: -1
-  if words or at.text[head] notin Closers or not at.tokens.isCodeBracket(at.text, head):
-    return -1
-  if carried and reader.opened:
-    return -1
-  let opener = at.text[head].openerOf
-  for i in countdown(reader.stack.high, 0):
-    if carried and not reader.stack[i].isBracket:
-      return -1
-    if reader.stack[i].word[0] == opener:
       return i
   -1
 
-proc indentOf(reader: LuaReader, at: TokenLine, carried = false): Alignment =
+proc leadWord(reader: BlockReader, word: string): Option[Alignment] =
+  ## Where a line starting with the block word `word` goes: to the anchor of
+  ## the frame it closes or goes on with. None for no frame, or for an
+  ## if-expression, whose words go on with the statement.
+  let i = reader.luaTarget(word)
+  if i >= 0 and not reader.stack[i].expression:
+    return some(reader.stack[i].anchor)
+
+proc lead(
+    reader: BlockReader, at: TokenLine, carried = false, words = false
+): Option[Alignment] =
+  ## Where the line `at` goes when its first code closes or goes on with a
+  ## frame: to that frame's anchor. Only a word when `words`. A closer Enter
+  ## carries down closes nothing right after an opener, where Vim's
+  ## 'smartindent' steps in, or with a block open in its bracket: the line is
+  ## then as without it. Typed, it closes there.
+  let head = at.codeHead
+  if head < 0:
+    return
+  let word = reader.wordOf(at, head)
+  if word.len > 0:
+    return reader.leadWord(word)
+  let column = at.tokens[head].first
+  if words or at.text[column] notin Closers or
+      not at.tokens.isCodeBracket(at.text, column):
+    return
+  if carried and reader.opened:
+    return
+  let opener = at.text[column].openerOf
+  for i in countdown(reader.stack.high, 0):
+    if carried and not reader.stack[i].isBracket:
+      return
+    if reader.stack[i].word[0] == opener:
+      return some(reader.stack[i].anchor)
+
+proc indentOf(reader: BlockReader, at: TokenLine, carried = false): Alignment =
   ## Where the line `at`, begun where `reader` stopped, goes: to the anchor of
   ## the frame its first code closes or goes on with, else where a line begun
   ## inside the innermost frame goes.
-  let i = reader.leadFrame(at, carried)
-  if i >= 0:
-    reader.stack[i].anchor
-  else:
-    reader.reference
+  reader.lead(at, carried).get(reader.reference)
 
-proc readLine(reader: var LuaReader, line: int, at: TokenLine) =
+proc readLine(reader: var BlockReader, line: int, at: TokenLine) =
   ## Read `line` into the frames. Its first code, when it closes or goes on
   ## with a frame, is read first: the line then begins inside the innermost
   ## frame left, or is the anchor of the one it went on with. A blank line,
@@ -1833,78 +1860,67 @@ proc readLine(reader: var LuaReader, line: int, at: TokenLine) =
       reader.indentOf(at)
   reader.opened = false
   var placed = not own or firstNonBlankAt(at.text, 0) < 0
-  let head = if reader.leadFrame(at) >= 0: at.luaHead else: -1
+  let head = if reader.lead(at).isSome: at.codeHead else: -1
   template place() =
     if not placed:
       reader.place(line)
       placed = true
 
-  for t in at.tokens:
+  for i, t in at.tokens:
     if t.kind in {gtWhitespace} + CommentTokens:
       continue
     let
-      word = at.blockWord(t)
+      word = reader.wordOf(at, i)
       text = at.text[t.first .. t.last]
     if word.len > 0:
-      let lead = t.first == head
+      let lead = i == head
       if not lead:
         place()
-      if reader.readWord(word, lead) and lead:
+      if reader.readLuaWord(word, lead) and lead:
         placed = true
       reader.opened = false
       continue
-    if t.first != head:
+    if i != head:
       place()
-    reader.valueNext =
-      case t.kind
-      of gtOperator:
-        # A type's `string?` or `Map<K, V>`, or a Lua 5.4 `<const>`, may end
-        # a statement.
-        text != "..." and not text.allCharsInSet({'?', '>'})
-      of gtKeyword:
-        text in ["return", "and", "or", "not", "in"]
-      of gtPunctuation:
-        text[^1] in Openers + {','}
-      else:
-        false
+    reader.readLuaToken(text, t.kind)
     if t.kind in BracketTokens:
-      for i in t.first .. t.last:
-        if at.text[i] in Openers + Closers:
-          let lead = i == head
+      for c in t.first .. t.last:
+        if at.text[c] in Openers + Closers:
+          let lead = i == head and c == t.first
           if not lead:
             place()
-          if reader.readBracket(at.text[i], lead) and lead:
+          if reader.readLuaBracket(at.text[c], lead) and lead:
             placed = true
     let code = text.strip(leading = false)
     if code.len > 0:
       reader.opened = t.kind in BracketTokens and code[^1] in Openers
   place()
 
-proc luaRead(
+proc blockRead(
     buffer: TextBuffer, line: int, tail: seq[string] = @[]
-): tuple[reader: LuaReader, at: TokenLine] =
+): tuple[reader: BlockReader, at: TokenLine] =
   ## The frames open at the start of the last line, read from `readFirst`,
   ## and that line's tokens. With `tail`, its lines are read in place of
   ## `line`, as the lines Enter or `O` opens.
   let (first, lines) = buffer.linesAbove(line, tail)
-  result.reader = LuaReader(outside: -1)
+  result.reader = BlockReader(language: buffer.language, outside: -1)
   for l in 0 ..< lines.high:
     result.reader.readLine(first + l, lines[l])
   result.at = lines[^1]
 
-proc luaAlignment(buffer: TextBuffer, line: int, words = false): Alignment =
+proc blockAlignment(buffer: TextBuffer, line: int, words = false): Alignment =
   ## Where `line` goes when its first code closes or goes on with a block, or
   ## a bracket unless `words`: to that one's anchor. None for a line that does
   ## not own its indent, which is a string's or comment's.
   result = (0, -1)
-  let (reader, at) = buffer.luaRead(line)
+  let (reader, at) = buffer.blockRead(line)
   if not at.ownsIndent:
     return
-  let i = reader.leadFrame(at, words = words)
-  if i >= 0 and reader.stack[i].anchor.line >= 0:
-    result = reader.stack[i].anchor
+  let anchor = reader.lead(at, words = words)
+  if anchor.isSome and anchor.get.line >= 0:
+    result = anchor.get
 
-proc luaIndent(
+proc blockIndent(
     buffer: TextBuffer, line, column: int, tail: seq[string], carried = false
 ): NewLineIndent =
   ## The indent of a line begun at byte `column` of `line`, read with the lines
@@ -1914,14 +1930,14 @@ proc luaIndent(
   if buffer.splitsLiteral(line, column):
     return (0, -1, 0)
   let
-    (reader, at) = buffer.luaRead(line, tail)
+    (reader, at) = buffer.blockRead(line, tail)
     (steps, alignTo) = reader.indentOf(at, carried)
   (steps, if alignTo == line: -1 else: alignTo, 0)
 
-proc luaEnterIndent(buffer: TextBuffer, line, split: int): NewLineIndent =
-  ## `enterIndent` for Lua: read with the text before the cursor, then what
-  ## Enter carries down, its blanks gone, which is code even out of a comment
-  ## (`-- x| end`).
+proc blockEnterIndent(buffer: TextBuffer, line, split: int): NewLineIndent =
+  ## `enterIndent` for a language read into frames: read with the text before
+  ## the cursor, then what Enter carries down, its blanks gone, which is code
+  ## even out of a comment (`-- x| end`).
   let
     text = buffer.getLine(line)
     carried = firstNonBlankAt(text, split)
@@ -1930,17 +1946,18 @@ proc luaEnterIndent(buffer: TextBuffer, line, split: int): NewLineIndent =
         text[carried ..^ 1]
       else:
         ""
-  buffer.luaIndent(line, split, @[text[0 ..< split], below], carried = true)
+  buffer.blockIndent(line, split, @[text[0 ..< split], below], carried = true)
 
-proc luaAboveIndent(buffer: TextBuffer, line: int): NewLineIndent =
-  ## `aboveIndent` for Lua: read with an empty line in place of `line`.
-  buffer.luaIndent(line, 0, @[""])
+proc blockAboveIndent(buffer: TextBuffer, line: int): NewLineIndent =
+  ## `aboveIndent` for a language read into frames: read with an empty line in
+  ## place of `line`.
+  buffer.blockIndent(line, 0, @[""])
 
 proc leadingWordAlignLine*(buffer: TextBuffer, line: int): int =
   ## The line `line` lines up with, or goes steps past, when it starts with a
   ## word continuing or closing a block; else -1.
-  if buffer.language == langLua:
-    return buffer.luaAlignment(line, words = true).line
+  if buffer.language in ReaderLanguages:
+    return buffer.blockAlignment(line, words = true).line
   buffer.leadingWordAlignLine(buffer.shellLines(line))
 
 proc yamlKeyColumn(text: string): int =
@@ -1968,8 +1985,8 @@ proc enterIndent*(buffer: TextBuffer, line, split: int): NewLineIndent =
   let language = buffer.language
   if language in NoIndentLanguages:
     return
-  if language == langLua:
-    return buffer.luaEnterIndent(line, split)
+  if language in ReaderLanguages:
+    return buffer.blockEnterIndent(line, split)
   let
     at = buffer.tokenLine(line)
     (text, tokens) = (at.text, at.tokens)
@@ -2009,8 +2026,8 @@ proc aboveIndent*(buffer: TextBuffer, line: int): NewLineIndent =
   result = (0, -1, 0)
   if buffer.language in NoIndentLanguages:
     return
-  if buffer.language == langLua:
-    return buffer.luaAboveIndent(line)
+  if buffer.language in ReaderLanguages:
+    return buffer.blockAboveIndent(line)
   let
     text = buffer.getLine(line)
     first = firstNonBlankAt(text, 0)
@@ -2050,8 +2067,8 @@ proc typedAlignment*(buffer: TextBuffer, line, column: int): Alignment =
     return buffer.closerAlignment(line, first)
   if not buffer.isBlockWord(text[first ..< column]):
     return
-  if buffer.language == langLua:
-    return buffer.luaAlignment(line, words = true)
+  if buffer.language in ReaderLanguages:
+    return buffer.blockAlignment(line, words = true)
   # A `}` right after the cursor is of an auto-closed pair: no part of the word.
   let split = if column < text.len and text[column] == '}': column else: -1
   result.line = buffer.leadingWordAlignLine(buffer.shellLines(line, split))
