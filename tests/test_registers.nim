@@ -21,7 +21,7 @@ import std/[monotimes, options, os, osproc, strutils, tempfiles, times, unittest
 
 import pkg/results
 
-import ../src/moepkg/registers
+import ../src/moepkg/registers {.all.}
 import ../src/moepkg/clipboard {.all.}
 import ../src/moepkg/config
 
@@ -1312,3 +1312,29 @@ suite "lineSpans":
     check initRegister(rkLines, @["a\nb", "c"]).spanLines == @["a\nb", "c"]
     check initRegister(rkBlock, @["ab", ""]).spanLines == @["ab", ""]
     check Register(kind: rkLines).spanLines.len == 0
+
+suite "isSelectionContent":
+  test "Match selectionContent for each kind":
+    let regs = [
+      initRegister(rkChars, @["a\nb"]),
+      initRegister(rkChars, @[""]),
+      initRegister(rkChars, @["a", "b"]),
+      initRegister(rkLines, @["a", "", "bc"]),
+      initRegister(rkLines, @[""]),
+      blockRegister(@["ab", "c"], 2),
+      Register(),
+    ]
+    for r in regs:
+      let own = r.selectionContent
+      check r.isSelectionContent(own)
+      check not r.isSelectionContent(own & "x")
+      check not r.isSelectionContent("x" & own)
+      if own.len > 0:
+        check not r.isSelectionContent(own[0 ..^ 2])
+        var changed = own
+        changed[^1] = if changed[^1] == 'z': 'y' else: 'z'
+        check not r.isSelectionContent(changed)
+
+  test "Tell a line break from the end of a line":
+    check not initRegister(rkLines, @["a", "b"]).isSelectionContent("ab\n\n")
+    check not initRegister(rkChars, @["ab"]).isSelectionContent("a\nb")

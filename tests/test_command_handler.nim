@@ -2730,7 +2730,7 @@ suite "CommandModeHandler - executeDelete":
     let result = handler.executeDelete(buffer, currentLine = 1)
     check result.kind == hrDeleteLines
     check result.hrDeletedLineCount == 1
-    check result.hrDeletedText == "line2\n"
+    check result.hrDeletedLines == @["line2"]
     check buffer.len == 2
     check buffer.getLine(0) == "line1"
     check buffer.getLine(1) == "line3"
@@ -2745,7 +2745,7 @@ suite "CommandModeHandler - executeDelete":
     let result = handler.executeDelete(buffer, range = ExLineRange(kind: erkAll))
     check result.kind == hrDeleteLines
     check result.hrDeletedLineCount == 3
-    check result.hrDeletedText == "line1\nline2\nline3\n"
+    check result.hrDeletedLines == @["line1", "line2", "line3"]
     check buffer.len == 1
     check buffer.getLine(0) == ""
 
@@ -2796,7 +2796,7 @@ suite "CommandModeHandler - executeDelete":
       handler.executeDelete(buffer, range = exAddresses(exLine(2), exLine(3)))
     check result.kind == hrDeleteLines
     check result.hrDeletedLineCount == 2
-    check result.hrDeletedText == "line2\nline3\n"
+    check result.hrDeletedLines == @["line2", "line3"]
     check buffer.len == 2
     check buffer.getLine(0) == "line1"
     check buffer.getLine(1) == "line4"
@@ -2834,7 +2834,7 @@ suite "CommandModeHandler - executeDelete":
     let result = handler.executeDelete(buffer, currentLine = 0)
     check result.kind == hrDeleteLines
     check result.hrDeletedLineCount == 1
-    check result.hrDeletedText == "only line\n"
+    check result.hrDeletedLines == @["only line"]
     check buffer.len == 1
     check buffer.getLine(0) == ""
 
@@ -2848,7 +2848,7 @@ suite "CommandModeHandler - executeDelete":
     let result = handler.executeDelete(buffer, currentLine = 0)
     check result.kind == hrDeleteLines
     check result.hrDeletedLineCount == 1
-    check result.hrDeletedText == "line1\n"
+    check result.hrDeletedLines == @["line1"]
     check buffer.len == 2
     check buffer.getLine(0) == "line2"
     check buffer.getLine(1) == "line3"
@@ -2863,7 +2863,7 @@ suite "CommandModeHandler - executeDelete":
     let result = handler.executeDelete(buffer, currentLine = 2)
     check result.kind == hrDeleteLines
     check result.hrDeletedLineCount == 1
-    check result.hrDeletedText == "line3\n"
+    check result.hrDeletedLines == @["line3"]
     check buffer.len == 2
     check buffer.getLine(0) == "line1"
     check buffer.getLine(1) == "line2"
@@ -2882,7 +2882,7 @@ suite "CommandModeHandler - executeDelete":
     )
     check result.kind == hrDeleteLines
     check result.hrDeletedLineCount == 2
-    check result.hrDeletedText == "line2\nline3\n"
+    check result.hrDeletedLines == @["line2", "line3"]
     check buffer.len == 2
     check buffer.getLine(0) == "line1"
     check buffer.getLine(1) == "line4"

@@ -75,6 +75,16 @@ proc getLineText(buffer: TextBuffer, selection: VisualSelection): string =
     max(selection.start.line, selection.current.line),
   )
 
+proc lineRegister(buffer: TextBuffer, selection: VisualSelection): Register =
+  ## The lines of a line-wise selection, as a linewise register.
+  initRegister(
+    rkLines,
+    buffer.linesIn(
+      min(selection.start.line, selection.current.line),
+      max(selection.start.line, selection.current.line),
+    ),
+  )
+
 proc getVisualSelectionText*(
     buffer: TextBuffer, selection: VisualSelection, tabStop: int
 ): string =
@@ -103,7 +113,7 @@ proc selectedRegister*(
   of vskBlock:
     buffer.takenBlock(buffer.blockArea(selection, tabStop), tabStop)
   of vskLine:
-    toRegister(getLineText(buffer, selection), true)
+    lineRegister(buffer, selection)
   of vskChar:
     toRegister(getVisualSelectionText(buffer, selection, tabStop), false)
 
@@ -258,7 +268,7 @@ proc deleteLineSelection(
     endLine = max(sel.start.line, sel.current.line)
 
   # Get text to yank first
-  yanked = toRegister(getLineText(buffer, sel), true)
+  yanked = lineRegister(buffer, sel)
 
   let delResult = buffer.deleteLines(startLine, endLine)
   if delResult.isErr:
@@ -747,7 +757,7 @@ proc visualChange*(
           )
         )
       of vskLine:
-        deleted = toRegister(getLineText(buffer, sel), true)
+        deleted = lineRegister(buffer, sel)
 
         checkVisualEdit(state, buffer.emptyLinesForChange(state, startLine, endLine))
       of vskChar:

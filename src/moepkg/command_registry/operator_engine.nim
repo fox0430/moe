@@ -50,18 +50,30 @@ proc rollbackAndPropagate*(
     ctx.cursor = savedCursor.get
   err(primaryError)
 
-proc storeYankedText*(ctx: CommandContext, text: string, isLine: bool) =
+proc storeYankedText*(ctx: CommandContext, text: Register) =
   ## Store yanked text in the register this command names, else the yank register.
   if not ctx.state.registers.isNil:
-    ctx.state.registers.storeYanked(ctx.register, text, isLine)
+    ctx.state.registers.storeYanked(ctx.register, text)
+
+proc storeDeletedText*(ctx: CommandContext, text: Register, useRegOne = false) =
+  ## Store deleted text in the register this command names and the delete
+  ## registers, as Vim's op_delete.
+  if not ctx.state.registers.isNil:
+    ctx.state.registers.storeDeleted(ctx.register, text, useRegOne)
 
 proc storeDeletedText*(
     ctx: CommandContext, text: string, isLine: bool, useRegOne = false
 ) =
-  ## Store deleted text in the register this command names and the delete
-  ## registers, as Vim's op_delete.
-  if not ctx.state.registers.isNil:
-    ctx.state.registers.storeDeleted(ctx.register, text, isLine, useRegOne)
+  ## `storeDeletedText` of characters or lines.
+  ctx.storeDeletedText(toRegister(text, isLine), useRegOne)
+
+proc rangeRegister(buffer: TextBuffer, range: OperatorRange): Register =
+  ## The text of `range` as a register holds it. Lines are taken one by one
+  ## rather than joined and split again.
+  if range.isLinewise and not range.isEmpty:
+    initRegister(rkLines, buffer.linesIn(range.start.line, range.endPos.line))
+  else:
+    toRegister(extractRangeText(buffer, range), range.isLinewise)
 
 proc moveToFirstNonBlank*(ctx: CommandContext, lineNum: int) =
   ## Put the cursor on the first non-blank of `lineNum` (vim's `^`), clamped to
@@ -206,23 +218,24 @@ proc executeOperatorOnRange*(
   case operatorType
   of OpYank:
     # Yank (copy) the range
-    let text = extractRangeText(ctx.buffer, range)
+    let text = rangeRegister(ctx.buffer, range)
 
-    storeYankedText(ctx, text, range.isLinewise)
+    storeYankedText(ctx, text)
 
     ctx.report(
       OpYank,
       if range.isLinewise:
         "Yanked " & $range.lineCount & " line(s)"
       else:
-        "Yanked " & $text.len & " character(s)",
+        # Charwise text is one string, line breaks and all.
+        "Yanked " & $text.lines[0].len & " character(s)",
     )
 
     # Don't move cursor for yank
     return ok(())
   of OpDelete:
     # Delete the range (and yank it)
-    let text = extractRangeText(ctx.buffer, range)
+    let text = rangeRegister(ctx.buffer, range)
 
     # Delete the text
     let delResult = deleteRange(ctx.buffer, range)
@@ -231,7 +244,7 @@ proc executeOperatorOnRange*(
 
     # Store in register only after the buffer change succeeded (registers are not
     # covered by the buffer transaction, so a rollback would not undo them)
-    storeDeletedText(ctx, text, range.isLinewise, range.useRegOne)
+    storeDeletedText(ctx, text, range.useRegOne)
 
     # Move cursor to start of deletion
     ctx.cursor = range.start
@@ -251,7 +264,7 @@ proc executeOperatorOnRange*(
     return ok(())
   of OpChange:
     # Change the range (delete and enter insert mode)
-    let text = extractRangeText(ctx.buffer, range)
+    let text = rangeRegister(ctx.buffer, range)
 
     let undoCursor =
       if range.isLinewise:
@@ -280,7 +293,7 @@ proc executeOperatorOnRange*(
       # Store in register only after the buffer change succeeded (registers are
       # not covered by the transaction). An empty object (e.g. cit on <a></a>)
       # removes nothing, so leave the registers untouched.
-      storeDeletedText(ctx, text, range.isLinewise, range.useRegOne)
+      storeDeletedText(ctx, text, range.useRegOne)
 
     ctx.restoreTopLine(topLine)
 

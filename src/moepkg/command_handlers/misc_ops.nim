@@ -144,7 +144,9 @@ proc processMiscResult*(e: Editor, r: HandlerResult, activeBuffer: TextBuffer): 
     e.state.preferredColumn = -1
     return true
   of hrDeleteLines:
-    e.state.registers.storeDeleted(none(char), r.hrDeletedText, true)
+    e.state.registers.storeDeleted(
+      none(char), initRegister(rkLines, r.hrDeletedLines), useRegOne = true
+    )
     let count = r.hrDeletedLineCount
     e.state.statusMessage =
       $count & " line" & (if count == 1: "" else: "s") & " deleted"

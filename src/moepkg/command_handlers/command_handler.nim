@@ -637,7 +637,7 @@ proc executeDelete*(
     return HandlerResult(kind: hrError, errorMessage: resolved.error)
   let (rangeStart, rangeEnd) = resolved.get
 
-  let text = buffer.linewiseText(rangeStart, rangeEnd)
+  var deleted = buffer.linesIn(rangeStart, rangeEnd)
 
   let lineCount = rangeEnd - rangeStart + 1
 
@@ -657,7 +657,7 @@ proc executeDelete*(
 
   HandlerResult(
     kind: hrDeleteLines,
-    hrDeletedText: text,
+    hrDeletedLines: move(deleted),
     hrDeletedLineCount: lineCount,
     hrDeleteStartLine: rangeStart,
   )

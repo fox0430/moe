@@ -7905,7 +7905,7 @@ suite "processMiscResult - hrDeleteLines":
     e.activeWindow.cursor = BufferPosition(line: 2, column: 1)
     let r = HandlerResult(
       kind: hrDeleteLines,
-      hrDeletedText: "c\nd\ne\n",
+      hrDeletedLines: @["c", "d", "e"],
       hrDeletedLineCount: 3,
       hrDeleteStartLine: 2,
     )
@@ -7921,7 +7921,7 @@ suite "processMiscResult - hrDeleteLines":
     e.state.preferredColumn = 8
     let r = HandlerResult(
       kind: hrDeleteLines,
-      hrDeletedText: "    a\n",
+      hrDeletedLines: @["    a"],
       hrDeletedLineCount: 1,
       hrDeleteStartLine: 1,
     )
@@ -7936,7 +7936,7 @@ suite "processMiscResult - hrDeleteLines":
     e.activeWindow.cursor = BufferPosition(line: 0, column: 0)
     let r = HandlerResult(
       kind: hrDeleteLines,
-      hrDeletedText: "b\nc\n",
+      hrDeletedLines: @["b", "c"],
       hrDeletedLineCount: 2,
       hrDeleteStartLine: 5,
     )
