@@ -69,8 +69,9 @@ proc highlighted(e: Editor): seq[bool] =
     windowMode: EditorMode.Normal, search: shown.spec, searchLines: shown.lines
   )
   for i in 0 ..< e.activeBuffer.len:
-    result.add e.newLineStyleContext(e.activeBuffer, i, e.activeBuffer.getLine(i), ctx).searchRanges.len >
-      0
+    result.add e.newLineStyleContext(
+      e.activeBuffer, i, e.activeBuffer.sharedLine(i), ctx
+    ).searchRanges.len > 0
 
 proc typeText(e: Editor, text: string) =
   for r in text:

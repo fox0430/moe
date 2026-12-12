@@ -143,7 +143,7 @@ proc cursorCell(win: EditorWindow, tabStop: int): int =
   let inFold = win.aimInFold
   if inFold.isSome:
     return inFold.get
-  win.buffer.getLine(win.cursor.line).cursorCell(
+  win.buffer.sharedLine(win.cursor.line).text.cursorCell(
     win.cursor.column, tabStop, win.aimsAtTabEnd
   )
 

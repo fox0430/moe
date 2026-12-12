@@ -26,7 +26,7 @@ import std/[algorithm, monotimes, options, sequtils, strutils, times, unicode]
 import pkg/regex
 
 import ../[primitives, unicode_utils, char_case, char_class]
-import core
+import core, valid_utf8
 
 export SearchMatch
 
@@ -70,48 +70,6 @@ proc invalidRegex*(pattern: string, ignorecase: bool, match: SearchMatch): strin
     "Invalid regex: " & pattern
   else:
     ""
-
-proc validUtf8Step(line: string, i: int): tuple[lineBytes, validBytes: int] =
-  ## The character of `line` at byte `i` as `toValidUtf8` writes it: its bytes
-  ## in `line` and in the result. An undecodable byte becomes U+FFFD.
-  if line[i].uint8 < 0x80'u8:
-    return (1, 1)
-  let size = max(line.runeSizeAt(i), 1)
-  if size == 1 and line[i].uint8 >= 0x80'u8:
-    (1, "\uFFFD".len)
-  else:
-    (size, size)
-
-proc hasInvalidUtf8*(line: string): bool =
-  ## Check if `line` has invalid UTF-8 per `runeSizeAt`/`charLen` model.
-  ## Invalid lines must not be passed to `regex` (asserts in debug, UB in release).
-  var i = 0
-  while i < line.len:
-    let step = line.validUtf8Step(i)
-    if step.lineBytes != step.validBytes:
-      return true
-    i += step.lineBytes
-  false
-
-proc replaceInvalidUtf8(line: string): string =
-  ## `line` with undecodable bytes replaced by U+FFFD.
-  result = newStringOfCap(line.len)
-  var i, kept = 0
-  while i < line.len:
-    let step = line.validUtf8Step(i)
-    if step.lineBytes != step.validBytes:
-      result.add(line[kept ..< i])
-      result.add("\uFFFD")
-      kept = i + step.lineBytes
-    i += step.lineBytes
-  result.add(line[kept .. ^1])
-
-proc toValidUtf8(line: string): string =
-  ## Return `line` with undecodable bytes replaced by U+FFFD so the result is
-  ## valid UTF-8 for `regex`. Each undecodable byte becomes one character, so
-  ## character indices (`charLen`, `byteToCharPos`) agree between `line` and
-  ## the result; regex matches on the result translate back by character.
-  if line.hasInvalidUtf8: line.replaceInvalidUtf8 else: line
 
 type
   LiteralChar = object
@@ -484,6 +442,39 @@ proc findSearchMatchRanges*(
   for r in line.matchRanges(searchText, ignorecase, match, mwHighlight):
     result.add(ColumnRange(startCol: r.startCol, endCol: r.endCol))
 
+proc regexText(line: SharedLine, match: SearchMatch): lent string =
+  ## What `matchRanges` reads as the `searchable` of `line`: only a regex
+  ## reads it, so the others are spared working it out.
+  # Not an if expression: lent through one is nil once optimized.
+  if match == smRegex:
+    return line.searchable
+  return line.text
+
+iterator matchRanges(
+    line: SharedLine,
+    pattern: string,
+    ignorecase: bool,
+    match: SearchMatch,
+    walk: MatchWalk,
+): LiteralRange =
+  ## The matches of `pattern` on the whole text of `line`, a regex walking the
+  ## valid UTF-8 `line` keeps rather than a copy of its own.
+  # Cursors: an inline iterator binds a call passed to it to a copy.
+  let
+    text {.cursor.} = line.text
+    searchable {.cursor.} = line.regexText(match)
+  var place = MatchWalkPlace()
+  for r in matchRanges(text, searchable, pattern, ignorecase, match, walk, place):
+    if not r.checkpoint:
+      yield r
+
+proc findSearchMatchRanges*(
+    line: SharedLine, searchText: string, ignorecase = false, match = smRegex
+): seq[ColumnRange] =
+  ## `findSearchMatchRanges` on the text of `line`.
+  for r in line.matchRanges(searchText, ignorecase, match, mwHighlight):
+    result.add(ColumnRange(startCol: r.startCol, endCol: r.endCol))
+
 proc findSearchMatchRanges*(
     b: TextBuffer,
     lineIndex: int,
@@ -494,7 +485,7 @@ proc findSearchMatchRanges*(
   ## `findSearchMatchRanges` on line `lineIndex` of `b`.
   if lineIndex < 0 or lineIndex >= b.len:
     return @[]
-  b.getLine(lineIndex).findSearchMatchRanges(searchText, ignorecase, match)
+  b.sharedLine(lineIndex).findSearchMatchRanges(searchText, ignorecase, match)
 
 type MatchCount* = object ## Where a position stands among a search's matches.
   current*: int ## The matches that start at or before it, as Vim's searchcount()
@@ -931,14 +922,16 @@ proc findMatchFrom*(
     ## forward, the last one before it going back; any when `limit` is
     ## negative. As in Vim's searchit, the character takes its composing
     ## characters with it.
-    let
-      line = b.getLine(row)
-      past =
-        if forward and limit >= 0:
-          line.nextCharColumn(limit)
-        else:
-          0
-    for r in line.matchRanges(searchText, ignorecase, match, mwSearch):
+    let shared = b.sharedLine(row)
+    template line(): untyped =
+      shared.text
+
+    let past =
+      if forward and limit >= 0:
+        line.nextCharColumn(limit)
+      else:
+        0
+    for r in shared.matchRanges(searchText, ignorecase, match, mwSearch):
       let found =
         LineMatch(line: row, cols: ColumnRange(startCol: r.startCol, endCol: r.endCol))
       if forward:

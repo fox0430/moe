@@ -1247,7 +1247,7 @@ proc clampPosition*(
 
   # Clamp column - ensure line index is valid before accessing
   if result.y >= 0 and result.y < buf.len:
-    let lineCharLen = buf.getLine(result.y).charLen # character count, not bytes
+    let lineCharLen = buf.getLineLen(result.y) # character count, not bytes
     let maxCol =
       maxCursorColumn(lineCharLen, if mode.isSome: mode.get else: mgr.state.mode)
     if result.x > maxCol:

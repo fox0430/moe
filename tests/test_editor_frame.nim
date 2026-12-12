@@ -1152,6 +1152,23 @@ suite "stepFrame and draw":
     check e.activeBuffer.undoStack.len == 1
     check e.screenSize == before
 
+  test "a frame keeps the long line it draws, and lets it go once hidden":
+    let e = newEditor(newEditorConfig())
+    let long = newTextBuffer(repeat("a", max(SharedLineMinBytes, 1)))
+    e.addBuffer(long)
+    e.activeWindow.setTab(long)
+    var frameBuffer = newBuffer(80, 24)
+    e.render(frameBuffer)
+    let first = long.sharedLine(0)
+    e.render(frameBuffer)
+    check long.sharedLine(0) == first
+
+    let short = newTextBuffer("b")
+    e.addBuffer(short)
+    e.activeWindow.setTab(short)
+    e.render(frameBuffer)
+    check long.sharedLine(0) != first
+
 suite "updateForFrame - paren and word under the cursor":
   test "an edit that moves the match is seen with the cursor still":
     let e = newEditor(newEditorConfig())

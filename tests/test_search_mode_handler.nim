@@ -1442,7 +1442,7 @@ suite "Search highlight after :noh":
     let ctx = RenderContext(
       windowMode: EditorMode.Normal, search: shown.spec, searchLines: shown.lines
     )
-    e.newLineStyleContext(e.activeBuffer, 0, e.activeBuffer.getLine(0), ctx).searchRanges.len
+    e.newLineStyleContext(e.activeBuffer, 0, e.activeBuffer.sharedLine(0), ctx).searchRanges.len
 
   proc openSearch(e: Editor, typed = "") =
     e.state.enterSearchOverlay(Forward)

@@ -479,8 +479,9 @@ proc cachedWrapCount*(cache: WrapCountCache, buffer: TextBuffer, line: int): int
     cache.counts.setLen(needed)
     cache.gens.setLen(needed)
   if cache.gens[line] != cache.currentGen:
-    cache.counts[line] =
-      calculateWrapCount(buffer.getLine(line), cache.viewportWidth, cache.tabStop)
+    cache.counts[line] = calculateWrapCount(
+      buffer.sharedLine(line).text, cache.viewportWidth, cache.tabStop
+    )
     cache.gens[line] = cache.currentGen
   cache.counts[line]
 
@@ -736,7 +737,8 @@ proc cachedCellSpot*(
     lineWrap: lineWrap,
   )
   if cache.spotKey != some(key):
-    cache.spot = buffer.getLine(line).cellSpotOf(column, lineWrap, maxWidth, tabStop)
+    cache.spot =
+      buffer.sharedLine(line).text.cellSpotOf(column, lineWrap, maxWidth, tabStop)
     cache.spotKey = some(key)
   cache.spot
 
