@@ -340,6 +340,7 @@ proc swapSpans(
     return ok(())
 
   b.captureSnapshotIfNeeded()
+  let driftedBefore = b.historyDrifted
   for i, hunk in hunks:
     let lenBefore = b.len
     try:
@@ -363,6 +364,8 @@ proc swapSpans(
       b.discardPendingSnapshot()
       if not rolledBack:
         return err("Failed to replace lines, buffer left partially rewritten: " & e.msg)
+      # The old text is back, so the history describes it again.
+      b.historyDrifted = driftedBefore
       return err("Failed to replace lines: " & e.msg)
 
   # Line arrays follow in pushUndoChange.

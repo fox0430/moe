@@ -27,65 +27,110 @@ import ../[primitives, unicode_utils]
 import ../buffer_backends/[gap_buffer, sqrt_decomp, rope, piece_table]
 import core
 
+var backendFailIn {.threadvar.}: int
+
+proc failBackendEditAt*(n: int) =
+  ## Testing aid: make the `n`th backend edit from now raise IndexDefect, as a
+  ## real backend failure does. 0 turns it off.
+  backendFailIn = n
+
+template backendEdit(b: TextBuffer, body: untyped) =
+  ## Run a backend edit whose arguments were checked. If it raises anyway, the
+  ## backend is at fault and the text may hold part of the edit, so flag the
+  ## history as no longer matching before passing the failure on.
+  try:
+    if backendFailIn > 0:
+      dec backendFailIn
+      if backendFailIn == 0:
+        raise newException(IndexDefect, "Injected backend failure")
+    body
+  # Named re-raises: Nim <= 2.2.6 infers a bare `raise` here as `Exception`.
+  except CatchableError as e:
+    b.markHistoryDrift()
+    raise e
+  except Defect as e:
+    b.markHistoryDrift()
+    raise e
+
+proc requireLine(b: TextBuffer, line: int, appending = false) =
+  ## Raise IndexDefect unless `line` names a line, or the slot after the last
+  ## when `appending`. Run before writing: a rejected edit changes nothing.
+  if line < 0 or line > b.len or (line == b.len and not appending):
+    raise newException(IndexDefect, "Line out of bounds: " & $line)
+
 # Writes to the storage alone; the primitives below advance `contentVersion`
 # once around them.
 proc storeInsertLine(b: TextBuffer, lineNumber: int, content: string) =
-  case b.backendKind
-  of GapBuffer:
-    b.storage.gapBuffer.insertLine(lineNumber, content)
-  of SqrtDecomp:
-    b.storage.sqrtDecomp.insertLine(lineNumber, content)
-  of Rope:
-    b.storage.rope.insertLine(lineNumber, content)
-  of PieceTable:
-    b.storage.pieceTable.insertLine(lineNumber, content)
+  b.backendEdit:
+    case b.backendKind
+    of GapBuffer:
+      b.storage.gapBuffer.insertLine(lineNumber, content)
+    of SqrtDecomp:
+      b.storage.sqrtDecomp.insertLine(lineNumber, content)
+    of Rope:
+      b.storage.rope.insertLine(lineNumber, content)
+    of PieceTable:
+      b.storage.pieceTable.insertLine(lineNumber, content)
 
 proc storeDeleteLine(b: TextBuffer, lineNumber: int) =
-  case b.backendKind
-  of GapBuffer:
-    b.storage.gapBuffer.deleteLine(lineNumber)
-  of SqrtDecomp:
-    b.storage.sqrtDecomp.deleteLine(lineNumber)
-  of Rope:
-    b.storage.rope.deleteLine(lineNumber)
-  of PieceTable:
-    b.storage.pieceTable.deleteLine(lineNumber)
+  b.backendEdit:
+    case b.backendKind
+    of GapBuffer:
+      b.storage.gapBuffer.deleteLine(lineNumber)
+    of SqrtDecomp:
+      b.storage.sqrtDecomp.deleteLine(lineNumber)
+    of Rope:
+      b.storage.rope.deleteLine(lineNumber)
+    of PieceTable:
+      b.storage.pieceTable.deleteLine(lineNumber)
 
 proc storeReplaceLine(b: TextBuffer, lineNumber: int, content: string) =
-  case b.backendKind
-  of GapBuffer:
-    b.storage.gapBuffer.replaceLine(lineNumber, content)
-  of SqrtDecomp:
-    b.storage.sqrtDecomp.replaceLine(lineNumber, content)
-  of Rope:
-    b.storage.rope.replaceLine(lineNumber, content)
-  of PieceTable:
-    b.storage.pieceTable.replaceLine(lineNumber, content)
+  b.backendEdit:
+    case b.backendKind
+    of GapBuffer:
+      b.storage.gapBuffer.replaceLine(lineNumber, content)
+    of SqrtDecomp:
+      b.storage.sqrtDecomp.replaceLine(lineNumber, content)
+    of Rope:
+      b.storage.rope.replaceLine(lineNumber, content)
+    of PieceTable:
+      b.storage.pieceTable.replaceLine(lineNumber, content)
 
-# Backend dispatch helpers for internal use (no undo recording). Each advances
-# `contentVersion` once, after its own argument checks and before the first
-# write, so a write that raises part way still moves the version.
+# Backend dispatch helpers for internal use (no undo recording). Each checks
+# its arguments as the backends do, so only a backend fault raises past them,
+# then advances `contentVersion` once before the first write, so a write that
+# raises part way still moves the version.
 proc backendInsertIntoLine*(b: TextBuffer, line, col: int, text: string) =
+  b.requireLine(line)
+  let lineLen = b.lineByteLen(line)
+  if col < 0 or col > lineLen:
+    raise newException(
+      IndexDefect, "Insert column out of bounds: " & $col & " of " & $lineLen
+    )
   b.advanceContentVersion()
-  case b.backendKind
-  of GapBuffer:
-    b.storage.gapBuffer.insertIntoLine(line, col, text)
-  of SqrtDecomp:
-    b.storage.sqrtDecomp.insertIntoLine(line, col, text)
-  of Rope:
-    b.storage.rope.insertIntoLine(line, col, text)
-  of PieceTable:
-    b.storage.pieceTable.insertIntoLine(line, col, text)
+  b.backendEdit:
+    case b.backendKind
+    of GapBuffer:
+      b.storage.gapBuffer.insertIntoLine(line, col, text)
+    of SqrtDecomp:
+      b.storage.sqrtDecomp.insertIntoLine(line, col, text)
+    of Rope:
+      b.storage.rope.insertIntoLine(line, col, text)
+    of PieceTable:
+      b.storage.pieceTable.insertIntoLine(line, col, text)
 
 proc backendDeleteLine*(b: TextBuffer, lineNumber: int) =
+  b.requireLine(lineNumber)
   b.advanceContentVersion()
   b.storeDeleteLine(lineNumber)
 
 proc backendInsertLine*(b: TextBuffer, lineNumber: int, content: string) =
+  b.requireLine(lineNumber, appending = true)
   b.advanceContentVersion()
   b.storeInsertLine(lineNumber, content)
 
 proc backendReplaceLine*(b: TextBuffer, lineNumber: int, content: string) =
+  b.requireLine(lineNumber)
   b.advanceContentVersion()
   b.storeReplaceLine(lineNumber, content)
 
@@ -94,15 +139,22 @@ proc backendReplaceLines*(
 ) =
   ## Swap the `deleteCount` lines at `start` for `lines`. Rows both sides have
   ## are overwritten in place, so the buffer never briefly holds both spans.
+  if start < 0 or deleteCount < 0 or start + deleteCount > b.len:
+    raise newException(
+      IndexDefect,
+      "Replaced lines out of bounds: " & $start & " +" & $deleteCount & " of " & $b.len,
+    )
   b.advanceContentVersion()
   let overlap = min(deleteCount, lines.len)
   # The tree backends take the run in one edit; line by line, each line would
   # become a piece or leaf of its own.
   case b.backendKind
   of PieceTable:
-    b.storage.pieceTable.replaceLineRun(start, lines.toOpenArray(0, overlap - 1))
+    b.backendEdit:
+      b.storage.pieceTable.replaceLineRun(start, lines.toOpenArray(0, overlap - 1))
   of Rope:
-    b.storage.rope.replaceLineRun(start, lines.toOpenArray(0, overlap - 1))
+    b.backendEdit:
+      b.storage.rope.replaceLineRun(start, lines.toOpenArray(0, overlap - 1))
   of GapBuffer, SqrtDecomp:
     for j in 0 ..< overlap:
       b.storeReplaceLine(start + j, lines[j])
@@ -141,15 +193,16 @@ proc backendDeleteAtLineCol*(b: TextBuffer, line, col, count: int) =
     )
 
   b.advanceContentVersion()
-  case b.backendKind
-  of GapBuffer:
-    b.storage.gapBuffer.deleteAtLineCol(line, col, count)
-  of SqrtDecomp:
-    b.storage.sqrtDecomp.deleteAtLineCol(line, col, count)
-  of Rope:
-    b.storage.rope.deleteAtLineCol(line, col, count)
-  of PieceTable:
-    b.storage.pieceTable.deleteAtLineCol(line, col, count)
+  b.backendEdit:
+    case b.backendKind
+    of GapBuffer:
+      b.storage.gapBuffer.deleteAtLineCol(line, col, count)
+    of SqrtDecomp:
+      b.storage.sqrtDecomp.deleteAtLineCol(line, col, count)
+    of Rope:
+      b.storage.rope.deleteAtLineCol(line, col, count)
+    of PieceTable:
+      b.storage.pieceTable.deleteAtLineCol(line, col, count)
 
 proc insertTextWithNewlines*(
     b: TextBuffer,

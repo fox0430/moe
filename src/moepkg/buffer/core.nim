@@ -653,6 +653,15 @@ type
     savedChangeId*: int64
       ## undoStack top id at last save (0 for initial state / empty stack).
       ## isModified uses this instead of savedSeq to defeat the collision.
+    historyDrifted*: bool
+      ## The text may have left the state the undo history describes: a change
+      ## it did not record, or a backend fault that may have applied part of
+      ## one. Dropping the history clears it, as does a failed edit known to
+      ## have put the old text back.
+    savedContentVersion*: int
+      ## `contentVersion` at the last save or load. While the history has
+      ## drifted, a history position no longer names a text, so this alone tells
+      ## whether the text is the saved one.
 
     contentVersion*: int
       ## Monotonic content generation. Advanced via `advanceContentVersion` on
@@ -1389,6 +1398,10 @@ proc reloadedSince*(b: TextBuffer, id: int64): bool =
 proc isAtSavedState*(b: TextBuffer): bool {.inline.} =
   ## Both signals must match. Id is authoritative; changeSeq compare kept as an
   ## AND so direct writes to changeSeq (test harnesses) still count as dirty.
+  ## After a drift an undo and redo can land on the saved id with other text,
+  ## so only no write since the save counts.
+  if b.historyDrifted:
+    return b.contentVersion == b.savedContentVersion
   b.currentChangeId == b.savedChangeId and b.changeSeq == b.savedSeq
 
 proc isModified*(b: TextBuffer): bool {.inline.} =
@@ -1399,11 +1412,28 @@ proc isModified*(b: TextBuffer): bool {.inline.} =
     return true
   not b.isAtSavedState
 
+proc advanceContentVersion*(b: TextBuffer) {.inline.} =
+  ## Advance the monotonic content version. Call from EVERY content-mutating
+  ## path: alongside each `changeSeq` write, and from the no-undo preview
+  ## mutators that bypass `changeSeq`. It only ever increases, so it stays a
+  ## safe cache-invalidation key. See the `contentVersion` field doc.
+  b.contentVersion.inc
+
+proc markHistoryDrift*(b: TextBuffer) =
+  ## Note that the text no longer matches what the history describes, so the
+  ## buffer reads as modified until it is saved and no write follows.
+  b.historyDrifted = true
+
 proc markUnrecordedChange*(b: TextBuffer) =
   ## Count a change undo did not record, so the buffer reads as modified.
+  b.markHistoryDrift()
+  # Still advanced: caches keyed on changeSeq must see the new text.
   b.changeSeq.inc
+  # The change may not have gone through a backend write.
+  b.advanceContentVersion()
 
 proc markSaved*(b: TextBuffer) {.inline.} =
+  b.savedContentVersion = b.contentVersion
   b.savedSeq = b.changeSeq
   b.savedChangeId = b.currentChangeId
   for i in 0 ..< b.modifiedLines.len:
@@ -3424,14 +3454,8 @@ proc clearUndoRedoState*(b: TextBuffer) =
   # The empty stack reads as id 0, so this is a clean post-reload state. The
   # counter keeps going: an id names one change for the buffer's whole life.
   b.savedChangeId = 0
+  b.historyDrifted = false
   b.historyResets.inc
-
-proc advanceContentVersion*(b: TextBuffer) {.inline.} =
-  ## Advance the monotonic content version. Call from EVERY content-mutating
-  ## path: alongside each `changeSeq` write, and from the no-undo preview
-  ## mutators that bypass `changeSeq`. It only ever increases, so it stays a
-  ## safe cache-invalidation key. See the `contentVersion` field doc.
-  b.contentVersion.inc
 
 proc markLineChanged*(b: TextBuffer, line: int) =
   ## Merge `line` into the pending incremental-highlight re-parse anchor.
