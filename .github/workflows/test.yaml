@@ -118,6 +118,9 @@ jobs:
       # Runs in the lsp-e2e job instead so the shards never pay for
       # `nimble install lasm`.
       MOE_TEST_EXCLUDE: test_lsp_e2e_lasm.nim
+      # Run the real-tool clipboard tests even if the tool or the xvfb display
+      # goes missing, so they fail rather than skip.
+      MOE_TEST_CLIPBOARD_TOOLS: xsel,xclip
       CCACHE_COMPILERCHECK: content
       CCACHE_MAXSIZE: 400M
     steps:

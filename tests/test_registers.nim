@@ -1074,28 +1074,12 @@ suite "Registers":
       finally:
         removeFakeClipboardTool(fakeDir)
 
-proc isToolAvailable(cmd: string): bool =
-  try:
-    let (_, exitCode) = execCmdEx("which " & cmd)
-    result = exitCode == 0
-  except CatchableError:
-    result = false
-
-proc isXselAvailable(): bool =
-  existsEnv("DISPLAY") and isToolAvailable("xsel")
-
-proc isXclipAvailable(): bool =
-  existsEnv("DISPLAY") and isToolAvailable("xclip")
-
-proc isWlClipboardAvailable(): bool =
-  existsEnv("WAYLAND_DISPLAY") and isToolAvailable("wl-copy")
-
 proc getAvailableTool(): (bool, ClipboardTool) =
-  if isWlClipboardAvailable():
+  if canUseClipboardTool(cbtWlClipboard):
     return (true, cbtWlClipboard)
-  elif isXselAvailable():
+  elif canUseClipboardTool(cbtXsel):
     return (true, cbtXsel)
-  elif isXclipAvailable():
+  elif canUseClipboardTool(cbtXclip):
     return (true, cbtXclip)
   return (false, cbtXsel)
 
