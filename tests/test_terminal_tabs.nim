@@ -107,11 +107,11 @@ proc endJob(e: Editor, id: BufferId) =
 
 proc enterNormal(e: Editor): TextBuffer =
   ## Ctrl-\ Ctrl-N through the real key path: the dispatcher sets the sub-mode,
-  ## the result epilogue derives the views from it. Returns the scrollback
-  ## snapshot the windows end up showing.
+  ## the result epilogue derives the views from it. Returns the session's
+  ## text the windows end up showing.
   discard e.handleKeyCombo(KeyCombo(isSpecial: false, char: "\\", modifiers: {kmCtrl}))
   discard e.handleKeyCombo(KeyCombo(isSpecial: false, char: "n", modifiers: {kmCtrl}))
-  e.activeWindow.modeState.terminal.lastSnapshot
+  e.activeWindow.modeState.terminal.text
 
 proc charKey(c: string): KeyCombo =
   KeyCombo(isSpecial: false, char: c, modifiers: {})
@@ -131,7 +131,7 @@ template checkOnSession(e: Editor, win: EditorWindow, termBuf: TextBuffer) =
     case win.modeState.terminalSubMode
     of tsmNormal:
       check win.mode == EditorMode.Normal
-      check win.buffer == win.modeState.terminal.lastSnapshot
+      check win.buffer == termBuf
     of tsmInput:
       check win.mode == EditorMode.Terminal
       check win.buffer == termBuf
@@ -1536,8 +1536,8 @@ suite "Terminal tabs - Terminal-Normal is Normal mode over the snapshot":
 
     e.press(".")
 
-    check snapshot.getLine(0) == "foo"
-    check termBuf.getLine(0) == ""
+    check snapshot == termBuf
+    check termBuf.getLine(0) == "foo"
     check e.state.mode == EditorMode.Terminal
     check e.activeWindow.modeState.terminalSubMode == tsmInput
 
@@ -1676,17 +1676,17 @@ suite "Terminal tabs - the snapshot draws like the screen":
     check snapshot.getLine(0) == "top"
     check snapshot.highlight.literalStyleAt(0, 0).fg.kind != Default
 
-suite "Terminal tabs - Terminal-Normal browses an unregistered snapshot":
-  test "bdelete closes the session instead of failing on the snapshot":
+suite "Terminal tabs - Terminal-Normal browses the session's tab":
+  test "bdelete closes the session while Terminal-Normal browses its text":
     let e = createTestEditor()
     let termBuf = registerFakeTerminal(e, "bash")
     let termBufId = termBuf.id
     let snapshot = e.enterNormal()
     e.endJob(termBufId)
 
-    check snapshot.id != termBufId
+    check snapshot.id == termBufId
 
-    # A terminal buffer is exempt from the modified check, so the snapshot the
+    # A terminal buffer is exempt from the modified check, so the text the
     # window is showing must not make `:bd` refuse.
     check e.deleteCurrentBuffer().isOk
 
@@ -1899,12 +1899,12 @@ suite "Terminal tabs - the view is derived from the sub-mode":
       checkOnSession(e, win, termBuf)
       check win.mode == EditorMode.Terminal
       check win.buffer == termBuf
-    # The Visual area is the copy's, not the tab's.
-    check snapshot.lastVisual.isSome
-    check termBuf.lastVisual.isNone
+    # The Visual area is saved in the session's text, as in Vim.
+    check snapshot == termBuf
+    check termBuf.lastVisual.isSome
 
   test "a window that left the job comes back to a browsed session at its end":
-    # The job's screen holds no line, so the one left there is not reused.
+    # Nothing came after it left: the job's last line is still the end.
     let e = createTestEditor()
     let textBuf = e.buffers[0]
     let termBuf = registerFakeTerminal(e, "bash")
@@ -1921,6 +1921,47 @@ suite "Terminal tabs - the view is derived from the sub-mode":
 
     check other.modeState.terminalSubMode == tsmNormal
     check other.cursor.line == snapshot.len - 1
+
+  test "a window that left the job comes back to the job's line it left":
+    # As Vim, the line the job's cursor stood on, not the end it has since
+    # moved to.
+    let e = createTestEditor()
+    let textBuf = e.buffers[0]
+    let termBuf = registerFakeTerminal(e, "bash")
+    let grid = e.terminalStates[termBuf.id].grid
+    grid.processOutput("one\r\ntwo\r\nthree")
+    let (other, active) = e.twoWindowsOnSession(textBuf, termBuf)
+    e.focusWindow(other)
+    require e.tryActivateBuffer(textBuf.id).isOk
+    grid.processOutput("\r\nfour\r\nfive")
+    e.focusWindow(active)
+    let snapshot = e.enterNormal()
+    require snapshot.len >= 5
+    require snapshot.getLine(2) == "three"
+    e.focusWindow(other)
+
+    require e.tryActivateBuffer(termBuf.id).isOk
+
+    check other.modeState.terminalSubMode == tsmNormal
+    check other.cursor.line == 2
+
+  test "a window that comes back to the running job stands at its top":
+    let e = createTestEditor()
+    let textBuf = e.buffers[0]
+    let termBuf = registerFakeTerminal(e, "bash")
+    e.terminalStates[termBuf.id].grid.processOutput("one\r\ntwo\r\nthree")
+    let (other, _) = e.twoWindowsOnSession(textBuf, termBuf)
+    # The text holds the job's lines, for the one left to land on.
+    require e.enterNormal().len >= 3
+    discard e.handleKeyCombo(plainKey("i"))
+    e.focusWindow(other)
+    require e.tryActivateBuffer(textBuf.id).isOk
+
+    require e.tryActivateBuffer(termBuf.id).isOk
+
+    check other.mode == EditorMode.Terminal
+    check other.cursor == BufferPosition(line: 0, column: 0)
+    check other.viewport.topLine == 0
 
   test "a split from a viewer over Terminal-Normal starts at the covered line":
     let e = createTestEditor()
@@ -1974,7 +2015,7 @@ suite "Terminal tabs - the view is derived from the sub-mode":
     check covered.modeState.terminalSubMode == tsmNormal
     check covered.cursor.line == snapshot.len - 1
 
-  test "a line left in an earlier copy is not taken in a later one":
+  test "a line left in Terminal-Normal is taken back after the job ran again":
     let e = createTestEditor()
     let textBuf = e.buffers[0]
     let termBuf = registerFakeTerminal(e, "bash")
@@ -1993,9 +2034,9 @@ suite "Terminal tabs - the view is derived from the sub-mode":
     require e.tryActivateBuffer(termBuf.id).isOk
 
     check left.buffer == snapshot
-    check left.cursor.line == snapshot.len - 1
+    check left.cursor.line == 1
 
-  test "a viewer closed over a later copy starts at its end":
+  test "a viewer closed after the job ran again goes back to the covered line":
     let e = createTestEditor()
     let textBuf = e.buffers[0]
     let termBuf = registerFakeTerminal(e, "bash")
@@ -2015,7 +2056,7 @@ suite "Terminal tabs - the view is derived from the sub-mode":
 
     checkOnSession(e, covered, termBuf)
     check covered.buffer == snapshot
-    check covered.cursor.line == snapshot.len - 1
+    check covered.cursor.line == 1
 
   test "a window opened beside a lone sidebar keeps the line in the copy":
     let e = createTestEditor()
@@ -2072,7 +2113,7 @@ suite "Terminal tabs - the view is derived from the sub-mode":
     require covered.buffer == snapshot
     check e.bufferUse.shown.getOrDefault(termBuf.id) == before
 
-  test "going back to the job drops the lines left in the copy":
+  test "going back to the job keeps the lines left in the session's text":
     let e = createTestEditor()
     let textBuf = e.buffers[0]
     let termBuf = registerFakeTerminal(e, "bash")
@@ -2085,9 +2126,10 @@ suite "Terminal tabs - the view is derived from the sub-mode":
 
     discard e.handleKeyCombo(plainKey("i"))
 
-    check e.state.tabLines.allIt(it.bufferId != snapshot.id)
+    check snapshot == termBuf
+    check e.state.tabLines.anyIt(it.bufferId == termBuf.id)
 
-  test "a viewer over a copy the session left leaves no line in it":
+  test "a viewer over Terminal-Normal leaves its line once the session left it":
     let e = createTestEditor()
     let textBuf = e.buffers[0]
     let termBuf = registerFakeTerminal(e, "bash")
@@ -2101,7 +2143,8 @@ suite "Terminal tabs - the view is derived from the sub-mode":
 
     require e.tryActivateBuffer(textBuf.id).isOk
 
-    check e.state.tabLines.allIt(it.bufferId != snapshot.id)
+    check snapshot == termBuf
+    check e.state.tabLines.anyIt(it.bufferId == termBuf.id)
 
   test "a split of a viewer retabbed onto a browsed session starts at the copy's end":
     let e = createTestEditor()
@@ -2510,7 +2553,7 @@ suite "Terminal tabs - the window's mode follows its tab":
 
     checkOnSession(e, e.activeWindow, termBuf)
     check e.activeWindow.modeState.terminalSubMode == tsmNormal
-    check e.activeWindow.buffer == e.terminalStates[termBuf.id].lastSnapshot
+    check e.activeWindow.buffer == termBuf
 
   test ":only closing a window in Terminal-Normal leaves the session in it":
     let e = createTestEditor()
@@ -2534,7 +2577,7 @@ suite "Terminal tabs - the window's mode follows its tab":
 
     checkOnSession(e, e.activeWindow, termBuf)
     check e.activeWindow.modeState.terminalSubMode == tsmNormal
-    check e.activeWindow.buffer == e.terminalStates[termBuf.id].lastSnapshot
+    check e.activeWindow.buffer == termBuf
 
   test "closing a session takes it off a Buffer Manager":
     let e = createTestEditor()
@@ -2659,24 +2702,6 @@ suite "Terminal tabs - browsing belongs to the session":
     checkOnSession(e, covered, termBuf)
     check covered.modeState.terminalSubMode == tsmNormal
 
-  test "a viewer over a replaced copy leaves no line in it":
-    let e = createTestEditor()
-    let textBuf = e.buffers[0]
-    let termBuf = registerFakeTerminal(e, "bash")
-    let (covered, other) = e.twoWindowsOnSession(textBuf, termBuf)
-    let first = e.enterNormal()
-    e.focusWindow(covered)
-    e.coverWithViewer()
-    e.focusWindow(other)
-    e.press("i")
-    let second = e.enterNormal()
-    require second != first
-    e.focusWindow(covered)
-
-    require e.tryActivateBuffer(textBuf.id).isOk
-
-    check e.state.tabLines.allIt(it.bufferId != first.id)
-
 suite "Terminal tabs - cursor belongs to the active window":
   proc createTestBuffer(): Buffer =
     result = newBuffer(80, 24)
@@ -2783,21 +2808,22 @@ suite "Terminal tabs - cursor belongs to the active window":
 
 suite "Terminal tabs - splitting off a session":
   test "a vertical split opens the session browsing, as the origin is":
-    # Regression: the split used `e.activeBuffer` (the browsing snapshot), so
-    # the snapshot was registered as a real buffer and the new window came up
+    # Regression: the split used `e.activeBuffer` (then a browsing copy), so
+    # the copy was registered as a real buffer and the new window came up
     # in Normal mode, showing neither the grid nor the session.
     let e = createTestEditor()
     let termBuf = registerFakeTerminal(e, "bash")
     let snapshot = e.enterNormal()
     let origin = e.activeWindow
     require origin.modeState.terminalSubMode == tsmNormal
+    let buffersBefore = e.buffers.len
 
     e.runCommand("vs")
 
     require e.windowManager.windows.len == 2
-    # The snapshot is a view, not a tab: it must not be registered.
-    for b in e.buffers:
-      check b != snapshot
+    # The session's text is its tab: the split registers nothing new.
+    check e.buffers.len == buffersBefore
+    check snapshot == termBuf
 
     let opened = e.activeWindow
     check opened != origin
@@ -2811,20 +2837,21 @@ suite "Terminal tabs - splitting off a session":
 
   test "a horizontal split opens the session browsing, as the origin is":
     # Same regression as the vertical split above, through `hsplit` (which
-    # also takes `e.multiStatusLine`): the browsing snapshot must not be
-    # registered as a buffer, and the new window browses the session too.
+    # also takes `e.multiStatusLine`): no buffer is registered, and the new
+    # window browses the session too.
     let e = createTestEditor()
     let termBuf = registerFakeTerminal(e, "bash")
     let snapshot = e.enterNormal()
     let origin = e.activeWindow
     require origin.modeState.terminalSubMode == tsmNormal
+    let buffersBefore = e.buffers.len
 
     e.runCommand("sp")
 
     require e.windowManager.windows.len == 2
-    # The snapshot is a view, not a tab: it must not be registered.
-    for b in e.buffers:
-      check b != snapshot
+    # The session's text is its tab: the split registers nothing new.
+    check e.buffers.len == buffersBefore
+    check snapshot == termBuf
 
     let opened = e.activeWindow
     check opened != origin
@@ -2956,7 +2983,7 @@ suite "Terminal tabs - display integration":
     let termBuf = registerFakeTerminal(e, "bash")
     discard e.enterNormal()
     require e.activeWindow.modeState.terminalSubMode == tsmNormal
-    require e.activeBuffer() != termBuf
+    require e.activeBuffer() == termBuf
 
     let infos = e.getBufferInfos(e.commandTab().id)
     require infos.len == 2
@@ -3316,12 +3343,12 @@ suite "Terminal tabs - the status line names the session":
     check e.names("[Terminal: bash]")
     check e.names("[Terminal: bash (1)]")
 
-  test "Visual in Terminal-Normal names the session, not the copy":
+  test "Visual in Terminal-Normal names the session":
     let e = createTestEditor()
     discard registerFakeTerminal(e, "bash")
     discard e.enterNormal()
     e.press("v")
-    check e.activeWindow.buffer != e.tabBuffer(e.activeWindow)
+    check e.activeWindow.buffer == e.tabBuffer(e.activeWindow)
     let buffers = e.statusBuffers(e.activeWindow)
     check buffers.view == e.activeWindow.buffer
     check buffers.shown == e.tabBuffer(e.activeWindow)
@@ -3372,3 +3399,83 @@ suite "Terminal tabs - the default colors are the theme's":
     check buffer[2, 1].style.fg == normalStyle().fg
     check buffer[6, 0].style.bg == ColorValue(kind: Indexed256, indexed256: 1'u8)
     check buffer[40, 1].style.bg == normalStyle().bg
+
+suite "Terminal tabs - rows cut from the scrollback":
+  proc lines(prefix: string, count: int): string =
+    for i in 0 ..< count:
+      result.add "\r\n" & prefix & $i
+
+  test "a jump and a mark in Terminal-Normal stay on their row as the scrollback is cut":
+    ## The rows a full scrollback cut go from the top of the session's text on
+    ## the next Terminal-Normal, moving what sits on rows, as in Neovim.
+    let e = createTestEditor()
+    let text = e.buffers[0]
+    let term = registerFakeTerminal(e, "bash")
+    let session = e.terminalStates[term.id]
+    session.grid.maxScrollback = 30
+    # 40 rows on a 24-row screen: 16 go into the scrollback.
+    session.grid.processOutput(lines("R", 40)[2 .. ^1])
+    let win = e.activeWindow
+    discard e.enterNormal()
+    require term.getLine(20) == "R20"
+    win.cursor = BufferPosition(line: 3, column: 0)
+    e.press("mb")
+    win.cursor = BufferPosition(line: 20, column: 0)
+    e.press("ma")
+    e.runCommand("b " & $text.id.int)
+    e.runCommand("b " & $term.id.int)
+    require win.isBrowsingTerminal
+    e.press("i")
+    require win.mode == EditorMode.Terminal
+
+    # 30 more rows: the scrollback passes 30 and its first 16 rows go.
+    session.grid.processOutput(lines("S", 30))
+    require session.grid.scrollbackDropped == 16
+    discard e.enterNormal()
+
+    check term.getLine(0) == "R16"
+    check term.getLine(4) == "R20"
+    check term.namedMarks['a'] == some(BufferPosition(line: 4, column: 0))
+    # Its row was cut.
+    check term.namedMarks['b'].isNone
+    check e.state.jumpList.list.anyIt(
+      it == JumpPosition(bufferId: term.id, line: 4, column: 0)
+    )
+    check not term.isModified
+
+  test "a jump from the running job lands on the job's last line after the cut":
+    let e = createTestEditor()
+    let text = e.buffers[0]
+    let term = registerFakeTerminal(e, "bash")
+    let session = e.terminalStates[term.id]
+    session.grid.maxScrollback = 30
+    session.grid.processOutput(lines("R", 40)[2 .. ^1])
+    let win = e.activeWindow
+    require win.mode == EditorMode.Terminal
+    check e.tryActivateBuffer(text.id).isOk
+    require e.state.jumpList.list[^1] == JumpPosition(bufferId: term.id, line: 39)
+    check e.tryActivateBuffer(term.id).isOk
+    require win.mode == EditorMode.Terminal
+
+    session.grid.processOutput(lines("S", 30))
+    discard e.enterNormal()
+
+    check term.getLine(23) == "R39"
+    check e.state.jumpList.list.anyIt(
+      it == JumpPosition(bufferId: term.id, line: 23, column: 0)
+    )
+
+  test "Terminal-Normal over the alternate screen shows the scrollback above it":
+    let e = createTestEditor()
+    let term = registerFakeTerminal(e, "bash")
+    let session = e.terminalStates[term.id]
+    session.grid.processOutput(lines("R", 30)[2 .. ^1])
+    let scrollback = session.grid.scrollbackBuffer.len
+    require scrollback > 0
+    session.grid.processOutput("\x1b[?1049h\x1b[HALT")
+
+    discard e.enterNormal()
+
+    check term.getLine(0) == "R0"
+    check term.len == scrollback + 1
+    check term.getLine(term.len - 1) == "ALT"

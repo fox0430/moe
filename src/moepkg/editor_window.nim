@@ -228,13 +228,12 @@ proc splitOrigin(
     return (win.viewport, win.cursor, false)
   let entry = win.viewerEntry.get
   let tab = e.tabBuffer(win)
-  let text = e.tabText(tab)
-  if win.tabBufferId != entry.returnTab or
-      (entry.returnState.kind == mskTerminal and text.id != entry.originView):
-    # The tab, or the session's text, changed under the viewer.
-    return (ViewPort(), text.freshPosition(tab), true)
+  if win.tabBufferId != entry.returnTab or entry.sessionLeftCovered:
+    # The tab changed under the viewer, or the session left the job or went
+    # back to it.
+    return (ViewPort(), e.freshPosition(tab), true)
   # A split starts in Normal.
-  let origin = e.viewerOrigin(entry, text, EditorMode.Normal)
+  let origin = e.viewerOrigin(entry, tab, EditorMode.Normal)
   (
     ViewPort(topLine: origin.topLine, leftCell: entry.originLeftCell),
     origin.cursor,

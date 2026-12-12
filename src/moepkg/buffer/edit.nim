@@ -290,10 +290,12 @@ proc deleteLine*(b: TextBuffer, lineIndex: int): Result[(), string] =
 
   return ok(())
 
-proc hunksOf(b: TextBuffer, spans: openArray[LineEdit]): Result[seq[LineHunk], string] =
+proc hunksOf(
+    b: TextBuffer, spans: openArray[LineEdit], pastReadOnly = false
+): Result[seq[LineHunk], string] =
   ## The hunks that swap `spans`, ascending and apart, CR stripped for decoded
   ## buffers; empty when they change nothing, or why they are refused.
-  if b.readOnly:
+  if b.readOnly and not pastReadOnly:
     return err("Buffer is read-only")
   var
     hunks = newSeqOfCap[LineHunk](spans.len)
@@ -462,6 +464,24 @@ proc replaceLineSpansNoUndo*(
       indentFolds: indentFolds,
     )
   )
+
+proc refreshRows*(b: TextBuffer, spans: openArray[LineEdit]): Result[(), string] =
+  ## Swap `spans` as the owner of `b`'s text refreshes it, a terminal its
+  ## scrollback: past read-only, with no undo and no change to save. Only what
+  ## is drawn over the text moves, as over a NoUndo swap; the caller moves
+  ## what is kept by row.
+  let hunks = ?b.hunksOf(spans, pastReadOnly = true)
+  if hunks.len == 0:
+    return ok(())
+  for hunk in hunks:
+    b.backendReplaceLines(hunk.start, hunk.oldText.len, hunk.newText)
+  b.advanceContentVersion()
+  let change = BufferChange(
+    kind: ckReplaceLines, replaceLinesHunks: hunks, replaceLinesRows: rrKeep
+  )
+  b.followChange(change, NoUndoFollowers)
+  b.shiftLineArraysUnmarked(change)
+  ok(())
 
 proc replaceLinesNoUndo*(
     b: TextBuffer, start, delete: int, lines: openArray[string]

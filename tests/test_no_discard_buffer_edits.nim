@@ -40,9 +40,10 @@ const
     "insertText", "insertTextEnd", "deleteChar", "insert", "deleteLine", "deleteRange",
     "replaceLine", "replaceLines", "replaceLineSpans", "deleteAllLines", "deleteLines",
     "splitLine", "joinLines", "joinWithNextLine", "transformRange", "replaceWholeLines",
-    "replaceSpan", "replaceAllLines", "beginTransaction", "commitTransaction",
-    "rollbackTransaction", "withTransaction", "withTransactionForInsert",
-    "deleteBlockSelection", "deleteLineSelection", "undo", "redo", "putText",
+    "replaceSpan", "replaceAllLines", "refreshRows", "beginTransaction",
+    "commitTransaction", "rollbackTransaction", "withTransaction",
+    "withTransactionForInsert", "deleteBlockSelection", "deleteLineSelection", "undo",
+    "redo", "putText",
   ].toHashSet
 
   ## Intentional discards that cannot propagate. Keyed by (path suffix,

@@ -4675,10 +4675,10 @@ suite "A paste ends the command being built":
         exitCode: none(int),
         inTerminalNormal: true,
       )
-    discard term.snapshotScrollback()
+    term.text = win.buffer
+    term.refreshText()
     e.terminalStates[win.buffer.id] = term
     win.modeState = ModeState(kind: mskTerminal, terminal: term)
-    win.setView(term.lastSnapshot)
     e.syncActiveWindow()
     for click in [false, true]:
       discard e.handleKeyCombo(stringToKeyCombo("y").get)
@@ -9238,16 +9238,17 @@ suite "Ctrl-C in Terminal mode":
     result = createTestEditorWithBuffer("")
     let termState = fakeTerminalState()
     result.terminalStates[result.activeWindow.buffer.id] = termState
+    termState.text = result.activeWindow.buffer
+    termState.text.isUtilityBuffer = true
     result.activeWindow.modeState = ModeState(kind: mskTerminal, terminal: termState)
     if subMode == tsmNormal:
-      discard termState.snapshotScrollback()
+      termState.refreshText()
       termState.inTerminalNormal = true
     result.activeWindow.mode =
       if subMode == tsmNormal: EditorMode.Normal else: EditorMode.Terminal
 
-  test "a snapshot gives no words to completion":
+  test "a session's text gives no words to completion":
     let e = createTerminalEditor(tsmNormal)
-    e.activeWindow.setView(e.activeWindow.modeState.terminal.lastSnapshot)
 
     e.syncCompletionOtherBuffers(newTextBuffer(""))
 

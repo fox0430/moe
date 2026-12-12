@@ -838,9 +838,14 @@ when not defined(moe.embedded):
     # Input goes to the PTY; a window that reaches this buffer in a text mode
     # must not be able to edit, save or preserve it.
     result.readOnly = true
+    # Holds the session's text from the first Terminal-Normal on, drawn in the
+    # program's colors as a listing is: no line numbers, highlighting, hooks or
+    # completion words, as on the copy it used to be.
+    result.isUtilityBuffer = true
 
     e.addBuffer(result)
     e.terminalStates[result.id] = termState
+    termState.text = result
 
     # Shared tab transition drops viewer bookkeeping and derives Terminal mode.
     if e.moveWindowToTab(activeWin, result) == tabMoved and reuse:
