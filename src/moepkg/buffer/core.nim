@@ -3599,6 +3599,14 @@ proc discardPendingSnapshot*(b: TextBuffer) {.inline.} =
   b.hasPendingLineMarkersSnapshot = false
   b.pendingLineMarkersSnapshot.clear()
 
+proc discardEditSnapshot*(b: TextBuffer) =
+  ## Drop what `captureSnapshotIfNeeded` took for an edit that failed. In a
+  ## transaction it is the transaction's base, which its commit or rollback
+  ## consumes, so it stays.
+  b.editTextIdBefore = UnknownTextId
+  if not b.inTransaction:
+    b.discardPendingSnapshot()
+
 proc clearUndoRedoState*(b: TextBuffer) =
   ## Drop all undo/redo history, the in-flight transaction and any pending
   ## snapshot. A reload replaces the content wholesale, so every recorded change

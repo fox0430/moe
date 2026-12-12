@@ -288,3 +288,82 @@ suite "Buffer - a save in an open transaction":
     check b.rollbackTransaction().isOk
     check b.getLine(0) == "ab"
     check b.isModified
+
+suite "Buffer - a failed edit in a transaction":
+  teardown:
+    failBackendEditAt(0)
+
+  for backend in Backends:
+    test $backend & ": an edit refused part way keeps the transaction's base":
+      let b = newTextBuffer("ab\ncd", backend = backend)
+      check b.beginTransaction("t").isOk
+      check b.insertText(pos(0, 0), "x").isOk
+      check b.deleteChar(pos(1, 9)).isErr
+      check b.insertText(pos(1, 0), "y").isOk
+      check b.commitTransaction().isOk
+      check b.undo().isOk
+      check b.getLine(0) == "ab"
+      check b.getLine(1) == "cd"
+
+    test $backend & ": a backend failure keeps the transaction's base":
+      let b = newTextBuffer("ab\ncd", backend = backend)
+      check b.beginTransaction("t").isOk
+      check b.insertText(pos(0, 0), "x").isOk
+      failBackendEditAt(1)
+      check b.insertText(pos(1, 0), "z").isErr
+      failBackendEditAt(0)
+      check b.insertText(pos(1, 0), "y").isOk
+      check b.commitTransaction().isOk
+      check b.undo().isOk
+      check b.getLine(0) == "ab"
+      check b.getLine(1) == "cd"
+
+  test "PieceTable: a rollback to the base snapshot puts the drift flag back":
+    let b = newTextBuffer("ab\ncd", backend = PieceTable)
+    b.markSaved()
+    check b.beginTransaction("t").isOk
+    check b.insertText(pos(0, 0), "x").isOk
+    failBackendEditAt(1)
+    check b.insertText(pos(1, 0), "z").isErr
+    failBackendEditAt(0)
+    check b.historyDrifted
+    check b.rollbackTransaction().isOk
+    check not b.historyDrifted
+    check not b.isModified
+    check b.getLine(0) == "ab"
+    check b.getLine(1) == "cd"
+
+  test "PieceTable: a rollback keeps a drift from before the transaction":
+    let b = newTextBuffer("ab\ncd", backend = PieceTable)
+    b.markUnrecordedChange()
+    check b.beginTransaction("t").isOk
+    check b.insertText(pos(0, 0), "x").isOk
+    check b.rollbackTransaction().isOk
+    check b.historyDrifted
+    check b.isModified
+
+  for backend in EditingUndoBackends:
+    test $backend & ": a rollback by undoing the changes keeps the drift":
+      # The failed edit is not among the changes undone, so what it wrote stays.
+      let b = newTextBuffer("ab\ncd", backend = backend)
+      b.markSaved()
+      check b.beginTransaction("t").isOk
+      check b.insertText(pos(0, 0), "x").isOk
+      failBackendEditAt(1)
+      check b.insertText(pos(1, 0), "z").isErr
+      failBackendEditAt(0)
+      check b.rollbackTransaction().isOk
+      check b.historyDrifted
+      check b.isModified
+
+  test "PieceTable: a failure just before the commit still commits a snapshot":
+    let b = newTextBuffer("ab\ncd", backend = PieceTable)
+    check b.beginTransaction("t").isOk
+    check b.insertText(pos(0, 0), "x").isOk
+    failBackendEditAt(1)
+    check b.insertText(pos(1, 0), "z").isErr
+    failBackendEditAt(0)
+    check b.commitTransaction().isOk
+    check b.undoStack.peekLast.kind == ckSnapshot
+    check b.undo().isOk
+    check b.getLine(0) == "ab"
