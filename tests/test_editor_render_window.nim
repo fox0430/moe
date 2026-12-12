@@ -2741,6 +2741,22 @@ suite "getSelectionStyle - Matching paren":
     )
     check style != parenPairStyle()
 
+  test "Returns paren pair style for the bracket the match pairs with":
+    let e = createTestEditor()
+    discard e.activeBuffer.insertText(BufferPosition(line: 0, column: 0), "(hello)x")
+    e.state.matchingParenPos = some(BufferPosition(line: 0, column: 0))
+    e.state.matchingParenOrigin = some(BufferPosition(line: 0, column: 6))
+
+    let style = e.getSelectionStyleAt(
+      e.activeBuffer,
+      hasSelection = false,
+      pos = BufferPosition(line: 0, column: 6),
+      cursorLine = 0,
+      cursorCol = 7,
+      windowMode = EditorMode.Insert,
+    )
+    check style == parenPairStyle()
+
 suite "getSelectionStyle - Find char match highlight (f/F/t/T)":
   test "Returns findCharMatch style for matched position":
     let e = createTestEditor()
@@ -3531,6 +3547,17 @@ suite "render layer predicates":
     let lineCtx = LineStyleContext(isActiveWindow: true)
     check not e.matchesMatchingParen(lineCtx, BufferPosition(line: 2, column: 8))
     check not e.matchesMatchingParen(lineCtx, BufferPosition(line: 3, column: 7))
+
+  test "matchesMatchingParen: the origin matches too":
+    let e = createTestEditor()
+    e.state.matchingParenPos = some(BufferPosition(line: 2, column: 7))
+    e.state.matchingParenOrigin = some(BufferPosition(line: 2, column: 9))
+    let lineCtx = LineStyleContext(isActiveWindow: true)
+    check e.matchesMatchingParen(lineCtx, BufferPosition(line: 2, column: 9))
+    check not e.matchesMatchingParen(lineCtx, BufferPosition(line: 2, column: 8))
+    check not e.matchesMatchingParen(
+      LineStyleContext(isActiveWindow: false), BufferPosition(line: 2, column: 9)
+    )
 
   test "matchesMatchingParen: none set":
     let e = createTestEditor()

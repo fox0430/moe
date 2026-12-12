@@ -645,6 +645,75 @@ suite "Buffer - Matching Paren":
     let pos = buf.findMatchingParenPosition(BufferPosition(line: 0, column: 0))
     check pos.isNone
 
+  test "findMatchingParenPair looks before the cursor only when asked":
+    let buf = newTextBuffer("(ab)x")
+    let at = BufferPosition(line: 0, column: 4)
+    check buf.findMatchingParenPair(at, buf.getLine(0)).isNone
+    check buf.findMatchingParenPair(at, buf.getLine(0), lookBefore = true) ==
+      some(
+        ParenPair(
+          origin: BufferPosition(line: 0, column: 3),
+          match: BufferPosition(line: 0, column: 0),
+        )
+      )
+
+  test "findMatchingParenPair prefers the bracket under the cursor":
+    let buf = newTextBuffer("(a)(b)")
+    let pair = buf.findMatchingParenPair(
+      BufferPosition(line: 0, column: 3), buf.getLine(0), lookBefore = true
+    )
+    check pair ==
+      some(
+        ParenPair(
+          origin: BufferPosition(line: 0, column: 3),
+          match: BufferPosition(line: 0, column: 5),
+        )
+      )
+
+  test "findMatchingParenPair before the cursor at the line end and start":
+    let buf = newTextBuffer("日(\n)")
+    # Past a multibyte character, and with the cursor past the line end.
+    for column in [2, 5]:
+      check buf.findMatchingParenPair(
+        BufferPosition(line: 0, column: column), buf.getLine(0), lookBefore = true
+      ) ==
+        some(
+          ParenPair(
+            origin: BufferPosition(line: 0, column: 1),
+            match: BufferPosition(line: 1, column: 0),
+          )
+        )
+    check buf.findMatchingParenPair(
+      BufferPosition(line: 0, column: 0), buf.getLine(0), lookBefore = true
+    ).isNone
+    check buf.findMatchingParenPair(
+      BufferPosition(line: 1, column: 1), buf.getLine(1), lookBefore = true
+    ) ==
+      some(
+        ParenPair(
+          origin: BufferPosition(line: 1, column: 0),
+          match: BufferPosition(line: 0, column: 1),
+        )
+      )
+
+  test "findMatchingParenPair leaves angle brackets out when looking before":
+    let buf = newTextBuffer("a < b; p->")
+    let line = buf.getLine(0)
+    check buf.findMatchingParenPair(
+      BufferPosition(line: 0, column: 10), line, lookBefore = true
+    ).isNone
+    check buf.findMatchingParenPair(
+      BufferPosition(line: 0, column: 2), line, lookBefore = true
+    ).isNone
+    # Normal still pairs them under the cursor.
+    check buf.findMatchingParenPair(BufferPosition(line: 0, column: 9), line) ==
+      some(
+        ParenPair(
+          origin: BufferPosition(line: 0, column: 9),
+          match: BufferPosition(line: 0, column: 2),
+        )
+      )
+
 suite "Buffer - Folding":
   test "addFold and getFoldAt":
     let buf = newTextBuffer("Line1\nLine2\nLine3\nLine4\nLine5")

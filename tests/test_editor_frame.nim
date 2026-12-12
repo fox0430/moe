@@ -1237,6 +1237,73 @@ suite "updateForFrame - paren and word under the cursor":
     check e.state.matchingParenPos.isNone
     check e.state.currentWord == "xy"
 
+  test "Insert pairs the bracket just before the cursor and paints both":
+    let e = newEditor(newEditorConfig())
+    check e.activeBuffer.insertText(BufferPosition(line: 0, column: 0), "(ab)").isOk
+    e.state.mode = EditorMode.Insert
+    e.cursor = BufferPosition(line: 0, column: 4)
+    let frameBuffer = newBuffer(80, 24)
+
+    discard e.updateForFrame(frameBuffer)
+    check e.state.matchingParenPos == some(BufferPosition(line: 0, column: 0))
+    check e.state.matchingParenOrigin == some(BufferPosition(line: 0, column: 3))
+
+  test "Replace looks before the cursor too":
+    let e = newEditor(newEditorConfig())
+    check e.activeBuffer.insertText(BufferPosition(line: 0, column: 0), "(ab)").isOk
+    e.state.mode = EditorMode.Replace
+    e.cursor = BufferPosition(line: 0, column: 4)
+
+    discard e.updateForFrame(newBuffer(80, 24))
+    check e.state.matchingParenPos == some(BufferPosition(line: 0, column: 0))
+    check e.state.matchingParenOrigin == some(BufferPosition(line: 0, column: 3))
+
+  test "Normal pairs only the bracket under the cursor":
+    let e = newEditor(newEditorConfig())
+    check e.activeBuffer.insertText(BufferPosition(line: 0, column: 0), "(ab)x").isOk
+    e.state.mode = EditorMode.Normal
+    e.cursor = BufferPosition(line: 0, column: 3)
+    let frameBuffer = newBuffer(80, 24)
+
+    discard e.updateForFrame(frameBuffer)
+    check e.state.matchingParenPos == some(BufferPosition(line: 0, column: 0))
+    check e.state.matchingParenOrigin.isNone
+
+    e.cursor = BufferPosition(line: 0, column: 4)
+    discard e.updateForFrame(frameBuffer)
+    check e.state.matchingParenPos.isNone
+    check e.state.matchingParenOrigin.isNone
+
+  test "Insert prefers the bracket under the cursor and paints it too":
+    let e = newEditor(newEditorConfig())
+    check e.activeBuffer.insertText(BufferPosition(line: 0, column: 0), "(a)(b)").isOk
+    e.state.mode = EditorMode.Insert
+    e.cursor = BufferPosition(line: 0, column: 3)
+
+    discard e.updateForFrame(newBuffer(80, 24))
+    check e.state.matchingParenPos == some(BufferPosition(line: 0, column: 5))
+    check e.state.matchingParenOrigin == some(BufferPosition(line: 0, column: 3))
+
+  test "entering Insert with the cursor still looks again":
+    let e = newEditor(newEditorConfig())
+    check e.activeBuffer.insertText(BufferPosition(line: 0, column: 0), "(ab)x").isOk
+    e.state.mode = EditorMode.Normal
+    e.cursor = BufferPosition(line: 0, column: 4)
+    let frameBuffer = newBuffer(80, 24)
+
+    discard e.updateForFrame(frameBuffer)
+    check e.state.matchingParenPos.isNone
+
+    e.state.mode = EditorMode.Insert
+    discard e.updateForFrame(frameBuffer)
+    check e.state.matchingParenPos == some(BufferPosition(line: 0, column: 0))
+    check e.state.matchingParenOrigin == some(BufferPosition(line: 0, column: 3))
+
+    e.state.mode = EditorMode.Normal
+    discard e.updateForFrame(frameBuffer)
+    check e.state.matchingParenPos.isNone
+    check e.state.matchingParenOrigin.isNone
+
   test "a list's selection the layout puts the cursor on is seen in that frame":
     # Found before the layout, the word would be the old row's, and the next
     # frame, with nothing left to draw, would leave it on screen.

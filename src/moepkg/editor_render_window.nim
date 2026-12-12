@@ -360,9 +360,8 @@ template matchesMatchingParen(
   # `matchingParenPos` is derived from the active window's cursor, so the
   # highlight must only be drawn in the active window — other windows may
   # show an unrelated buffer at the same line/column.
-  lineCtx.isActiveWindow and e.state.matchingParenPos.isSome and
-    e.state.matchingParenPos.get.line == pos.line and
-    e.state.matchingParenPos.get.column == pos.column
+  lineCtx.isActiveWindow and
+    (e.state.matchingParenPos == some(pos) or e.state.matchingParenOrigin == some(pos))
 
 template matchesFindCharMatch(
     e: Editor, lineCtx: LineStyleContext, pos: BufferPosition

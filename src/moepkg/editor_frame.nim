@@ -399,7 +399,8 @@ proc activeIsDebugViewer(e: Editor): bool =
   e.activeWindow.modeState.kind == mskDebug
 
 proc updateCursorMarks(e: Editor) =
-  ## Find the paren matching the one under the cursor and the word under it,
+  ## Find the paren matching the one under the cursor (or just before it in
+  ## Insert and Replace) and the word under it,
   ## unless their inputs are those of the last answer.
   let
     buffer = e.activeBuffer()
@@ -408,24 +409,35 @@ proc updateCursorMarks(e: Editor) =
     cursorShown = buffer.foldState.getCollapsedFoldAt(e.cursor.line).isNone
     wantParen = e.config.highlight.pairOfParen and not isDebugBuffer and cursorShown
     wantWord = e.config.highlight.currentWord and not isDebugBuffer and cursorShown
+    parenLooksBefore = e.state.mode in {EditorMode.Insert, EditorMode.Replace}
     marksKey = CursorMarksKey(
       bufferId: buffer.id,
       contentVersion: buffer.contentVersion,
       cursor: e.cursor,
       wantParen: wantParen,
       wantWord: wantWord,
+      parenLooksBefore: parenLooksBefore,
     )
   if e.state.cursorMarksKey == some(marksKey):
     return
   e.state.cursorMarksKey = some(marksKey)
   e.state.matchingParenPos = none(BufferPosition)
+  e.state.matchingParenOrigin = none(BufferPosition)
   e.state.currentWord = ""
   if (wantParen or wantWord) and e.cursor.line >= 0 and e.cursor.line < buffer.len:
     # Read once for both: a second copy of a line of megabytes costs as
     # much memory as the line.
     let cursorLine = buffer.getLine(e.cursor.line)
     if wantParen:
-      e.state.matchingParenPos = buffer.findMatchingParenPosition(e.cursor, cursorLine)
+      let pair = buffer.findMatchingParenPair(
+        e.cursor, cursorLine, lookBefore = parenLooksBefore
+      )
+      if pair.isSome:
+        e.state.matchingParenPos = some(pair.get.match)
+        # The Insert cursor sits between cells and does not show the bracket
+        # it is on; in Normal the block cursor does.
+        if parenLooksBefore:
+          e.state.matchingParenOrigin = some(pair.get.origin)
     if wantWord:
       e.state.currentWord = cursorLine.getWordAtPosition(e.cursor.column)
 
