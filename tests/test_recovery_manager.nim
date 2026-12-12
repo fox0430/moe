@@ -99,7 +99,7 @@ suite "recovery manager - what the list is about":
     let bufB = newTextBuffer("edited b", some(fileB))
     writeFile(fileB, "disk b")
     discard e.vsplitWithBuffer(bufB)
-    bufB.changeSeq = bufB.savedSeq + 1
+    bufB.markUnrecordedChange()
     check e.preserveModified().len == 2
 
     let state = initRecoveryManagerState(TestRecoveryDir, fileA, [])
@@ -118,7 +118,7 @@ suite "recovery manager - what the list is about":
     let bufB = newTextBuffer("edited b", some(fileB))
     writeFile(fileB, "disk b")
     discard e.vsplitWithBuffer(bufB)
-    bufB.changeSeq = bufB.savedSeq + 1
+    bufB.markUnrecordedChange()
     discard e.preserveModified()
 
     let state = initRecoveryManagerState(TestRecoveryDir, "", [])
@@ -205,7 +205,7 @@ suite "recovery manager - discarding":
     let bufB = newTextBuffer("edited b", some(fileB))
     writeFile(fileB, "disk b")
     discard e.vsplitWithBuffer(bufB)
-    bufB.changeSeq = bufB.savedSeq + 1
+    bufB.markUnrecordedChange()
     let saved = e.preserveModified()
     let sessionDir = saved[0].parentDir
 
@@ -281,7 +281,7 @@ suite "recovery manager - restoring":
     # The session came back with the file as the disk left it.
     let buf = e.activeBuffer()
     check buf.replaceAllLines(["disk"]).isOk
-    buf.savedSeq = buf.changeSeq
+    buf.markSaved()
 
     let state = initRecoveryManagerState(TestRecoveryDir, file, e.buffers)
     e.enterRecovery(state)

@@ -38,8 +38,8 @@ proc createTestTextBuffer(filePath: string = "", modified: bool = false): TextBu
   if filePath.len > 0:
     result.takeName(filePath)
   if modified:
-    # Simulate modification by incrementing changeSeq
-    result.changeSeq = 1
+    # Simulate modification by a change undo did not record
+    result.markUnrecordedChange()
 
 proc getBufferLine(buffer: celina.Buffer, y: int): string =
   ## Extract a line from celina Buffer as string

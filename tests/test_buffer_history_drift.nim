@@ -18,8 +18,9 @@
 #[############################################################################]#
 
 ## The text leaving the state the undo history describes: injected backend
-## failures flag it and keep the buffer modified until it is saved and no write
-## follows; edits refused before writing do not.
+## failures give it a text id no entry leads to, so the buffer stays modified
+## until it is saved or a way back known to be exact reaches the saved text;
+## edits refused before writing change nothing.
 
 import std/[unittest, deques, os]
 
@@ -59,7 +60,6 @@ suite "Buffer - history drift":
       # Landing on the saved entry does not make the drifted text clean.
       while b.getLine(0) != "xab" and b.undoStack.len > 1:
         check b.undo().isOk
-      check b.currentChangeId == b.savedChangeId
       check b.isModified
 
       b.markSaved()
@@ -70,7 +70,6 @@ suite "Buffer - history drift":
       check b.undo().isOk
       check b.isModified
       check b.redo().isOk
-      check b.currentChangeId == b.savedChangeId
       check b.isModified
 
     test $backend & ": a failed redo keeps the buffer modified":
@@ -156,9 +155,9 @@ suite "Buffer - history drift":
       check b.undo().isOk
       check b.isModified
       check b.redo().isOk
-      check b.currentChangeId == b.savedChangeId
-      check b.changeSeq == b.savedSeq
-      check b.isModified
+      # A snapshot redo gives back the very text the undo left, the saved one;
+      # replaying the edit cannot tell what the failure wrote.
+      check b.isModified == (backend != PieceTable)
 
     test $backend & ": a load after a drift makes the text clean":
       let path = getTempDir() / ("moe_test_history_drift_load_" & $backend & ".txt")
@@ -188,17 +187,28 @@ suite "Buffer - history drift":
         check b.historyDrifted
         check b.isModified
 
-  test "an unrecorded change survives an undo back to the saved state":
-    let b = newTextBuffer("ab")
-    check b.insertText(pos(0, 0), "x").isOk
-    b.markSaved()
-    check b.insertText(pos(0, 0), "y").isOk
-    b.markUnrecordedChange()
-    check b.undo().isOk
-    check b.currentChangeId == b.savedChangeId
-    check b.changeSeq == b.savedSeq
-    check b.isModified
-    check b.historyDrifted
+  for backend in Backends:
+    test $backend & ": an unrecorded change survives an undo back to the saved state":
+      let b = newTextBuffer("ab", backend = backend)
+      check b.insertText(pos(0, 0), "x").isOk
+      b.markSaved()
+      check b.insertText(pos(0, 0), "y").isOk
+      b.markUnrecordedChange()
+      check b.undo().isOk
+      # A snapshot undo puts the saved text back whole.
+      check b.isModified == (backend != PieceTable)
+      check b.historyDrifted == (backend != PieceTable)
+
+    test $backend & ": after a drift and a save, an edit undone is saved again":
+      let b = newTextBuffer("ab", backend = backend)
+      b.markUnrecordedChange()
+      b.markSaved()
+      check b.insertText(pos(0, 0), "x").isOk
+      check b.isModified
+      check b.undo().isOk
+      check not b.isModified
+      check b.redo().isOk
+      check b.isModified
 
   test "a successful edit raises nothing":
     let b = newTextBuffer("ab")
@@ -213,4 +223,68 @@ suite "Buffer - history drift":
     b.clearUndoRedoState()
     check not b.historyDrifted
     # Only a save or a load makes the text clean.
+    check b.isModified
+
+suite "Buffer - a save in an open transaction":
+  for backend in Backends:
+    test $backend & ": the save is the text, open transaction or not":
+      let b = newTextBuffer("ab", backend = backend)
+      check b.beginTransaction("insert").isOk
+      check b.insertText(pos(0, 0), "x").isOk
+      b.markSaved()
+      check not b.isModified
+      check b.commitTransaction().isOk
+      check not b.isModified
+      check b.undo().isOk
+      check b.isModified
+      check b.redo().isOk
+      check not b.isModified
+
+    test $backend & ": a change after the save keeps it modified":
+      let b = newTextBuffer("ab", backend = backend)
+      check b.beginTransaction("insert").isOk
+      check b.insertText(pos(0, 0), "x").isOk
+      b.markSaved()
+      check b.insertText(pos(0, 1), "y").isOk
+      check b.isModified
+      check b.commitTransaction().isOk
+      check b.isModified
+
+    test $backend & ": an undo and as many other changes keep it modified":
+      let b = newTextBuffer("ab", backend = backend)
+      check b.beginTransaction("insert").isOk
+      check b.insertText(pos(0, 0), "x").isOk
+      b.markSaved()
+      check b.insertText(pos(0, 1), "y").isOk
+      check b.commitTransaction().isOk
+      check b.undo().isOk
+      check b.beginTransaction("insert").isOk
+      check b.insertText(pos(0, 0), "p").isOk
+      check b.commitTransaction().isOk
+      check b.getLine(0) == "pab"
+      check b.isModified
+
+    test $backend & ": a rollback leaves the saved text":
+      let b = newTextBuffer("ab", backend = backend)
+      check b.beginTransaction("insert").isOk
+      check b.insertText(pos(0, 0), "x").isOk
+      b.markSaved()
+      check b.rollbackTransaction().isOk
+      check b.getLine(0) == "ab"
+      check b.isModified
+      check b.beginTransaction("insert").isOk
+      check b.insertText(pos(0, 0), "x").isOk
+      check b.commitTransaction().isOk
+      # The same text as the save, but reached by new writes.
+      check b.isModified
+
+  test "a save while a failed edit is in the transaction stays modified after a rollback":
+    let b = newTextBuffer("ab", backend = PieceTable)
+    check b.beginTransaction("t").isOk
+    failBackendEditAt(1)
+    check b.insertText(pos(0, 0), "z").isErr
+    failBackendEditAt(0)
+    b.markSaved()
+    check b.rollbackTransaction().isOk
+    check b.getLine(0) == "ab"
     check b.isModified

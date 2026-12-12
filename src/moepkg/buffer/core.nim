@@ -368,10 +368,12 @@ type
       ## changeSeq value AFTER this entry was applied. redo() restores to this.
     id*: int64
       ## Monotonic identity for this undo-tree node, assigned on push and
-      ## preserved across undo/redo. Used by isModified to catch changeSeq
-      ## collisions (undo -> different edit re-hitting savedSeq). Inner
-      ## transaction changes carry 0; only the wrapper that lands on
-      ## undoStack gets an id. 0 = initial state.
+      ## preserved across undo/redo. Inner transaction changes carry 0; only
+      ## the wrapper that lands on undoStack gets an id. 0 = initial state.
+    textIdBefore*: int64
+      ## `TextBuffer.textId` of the text without this entry; `UnknownTextId`
+      ## when no text is known to be it.
+    textIdAfter*: int64 ## `TextBuffer.textId` of the text with this entry.
     namedMarkChanges*: seq[NamedMarkChange]
     isReload*: bool ## This entry is a reload that landed as an edit.
     reloadChangeList*: ref ReloadChangeList ## nil unless a reload.
@@ -555,6 +557,11 @@ type
     changes*: seq[BufferChange]
     description*: string
     startSeq*: int # changeSeq at the start of transaction
+    startTextId*: int64 ## `textId` at the start
+    lastTextId*: int64 ## `textId` after its last recorded change, or at the start
+    chained*: bool
+      ## Each recorded change began from the text the one before left, the
+      ## first from the start: undoing them all gives the start back.
     cursorPos*: Option[BufferPosition] # Cursor position before the transaction
     changedAt*: Option[BufferPosition]
       ## Where the changelist puts it, when not at its first change.
@@ -659,25 +666,24 @@ type
 
     # Change sequence tracking for modified flag
     changeSeq*: int # Current change sequence number
-    savedSeq*: int # Sequence number when file was last saved
     nextChangeId*: int64
       ## BufferChange.id counter. Never reset, so an id names one change for
       ## the buffer's whole life. First id = 1.
     historyResets*: int
       ## Times a wholesale load dropped the undo history. Tells a change-less
       ## state before one from the same state after.
-    savedChangeId*: int64
-      ## undoStack top id at last save (0 for initial state / empty stack).
-      ## isModified uses this instead of savedSeq to defeat the collision.
-    historyDrifted*: bool
-      ## The text may have left the state the undo history describes: a change
-      ## it did not record, or a backend fault that may have applied part of
-      ## one. Dropping the history clears it, as does a failed edit known to
-      ## have put the old text back.
-    savedContentVersion*: int
-      ## `contentVersion` at the last save or load. While the history has
-      ## drifted, a history position no longer names a text, so this alone tells
-      ## whether the text is the saved one.
+    textId*: int64
+      ## Names the text as it is. Every write gives a new one; only a way
+      ## back known to give an earlier text exactly (an undo from the text its
+      ## entry left, a snapshot restore, a write taken back whole) gives that
+      ## text's id back. Two equal ids are the same text.
+    savedTextId*: int64 ## `textId` at the last save or load.
+    baseTextId*: int64 ## `textId` the history starts from, at its last drop.
+    nextTextId: int64
+    editTextIdBefore: int64
+      ## `textId` before the edit in progress, from captureSnapshotIfNeeded;
+      ## its change records it.
+    pendingSnapshotTextId*: int64 ## `textId` of the text in `pendingSnapshot`.
 
     contentVersion*: int
       ## Monotonic content generation. Advanced via `advanceContentVersion` on
@@ -1441,22 +1447,34 @@ proc reloadedSince*(b: TextBuffer, id: int64): bool =
       return true
   false
 
-proc isAtSavedState*(b: TextBuffer): bool {.inline.} =
-  ## Both signals must match. Id is authoritative; changeSeq compare kept as an
-  ## AND so direct writes to changeSeq (test harnesses) still count as dirty.
-  ## After a drift an undo and redo can land on the saved id with other text,
-  ## so only no write since the save counts.
-  if b.historyDrifted:
-    return b.contentVersion == b.savedContentVersion
-  b.currentChangeId == b.savedChangeId and b.changeSeq == b.savedSeq
+const
+  UnknownTextId* = 0'i64 ## No text has it.
+  FirstTextId = 1'i64
 
-proc isModified*(b: TextBuffer): bool {.inline.} =
-  ## In-flight transactions have not yet reached undoStack, so inner-change
-  ## count is checked explicitly before the saved-state compare.
-  if b.inTransaction and b.currentTransaction.isSome and
-      b.currentTransaction.get.changes.len > 0:
-    return true
+proc isAtSavedState*(b: TextBuffer): bool =
+  b.textId == b.savedTextId
+
+proc isModified*(b: TextBuffer): bool =
   not b.isAtSavedState
+
+proc historyTextId(b: TextBuffer): int64 =
+  ## The `textId` the undo history leads to where it stands.
+  if b.inTransaction and b.currentTransaction.isSome:
+    # A snapshot base gives the start back whatever was written since.
+    if b.pendingSnapshot.isSome or b.currentTransaction.get.chained:
+      return b.currentTransaction.get.lastTextId
+    return UnknownTextId
+  if b.undoStack.len > 0:
+    b.undoStack.peekLast.textIdAfter
+  elif b.redoStack.len > 0:
+    b.redoStack.peekLast.textIdBefore
+  else:
+    b.baseTextId
+
+proc historyDrifted*(b: TextBuffer): bool =
+  ## Whether the text left what the undo history leads to: a write it did not
+  ## record, or a backend fault that may have applied part of one.
+  b.textId != b.historyTextId
 
 proc advanceContentVersion*(b: TextBuffer) {.inline.} =
   ## Advance the monotonic content version. Call from EVERY content-mutating
@@ -1464,7 +1482,11 @@ proc advanceContentVersion*(b: TextBuffer) {.inline.} =
   ## mutators that bypass `changeSeq`. The storage writes below advance it
   ## themselves, before they write. It only ever increases, so it stays a
   ## safe cache-invalidation key. See the `contentVersion` field doc.
+  ## A new version is a new text, so it gets a new `textId`; a way back that
+  ## knows the text it gives sets that text's id after this.
   b.contentVersion.inc
+  b.textId = b.nextTextId
+  b.nextTextId.inc
   # Let the old text go now, not when the next long line is read.
   releaseSharedLine(b.id)
 
@@ -1494,23 +1516,15 @@ proc restoreStorageSnapshot*(b: TextBuffer, snapshot: PieceTableSnapshot) =
   b.advanceContentVersion()
   b.storage.pieceTable.restoreSnapshot(snapshot)
 
-proc markHistoryDrift*(b: TextBuffer) =
-  ## Note that the text no longer matches what the history describes, so the
-  ## buffer reads as modified until it is saved and no write follows.
-  b.historyDrifted = true
-
 proc markUnrecordedChange*(b: TextBuffer) =
   ## Count a change undo did not record, so the buffer reads as modified.
-  b.markHistoryDrift()
   # Still advanced: caches keyed on changeSeq must see the new text.
   b.changeSeq.inc
   # The change may not have gone through a backend write.
   b.advanceContentVersion()
 
-proc markSaved*(b: TextBuffer) {.inline.} =
-  b.savedContentVersion = b.contentVersion
-  b.savedSeq = b.changeSeq
-  b.savedChangeId = b.currentChangeId
+proc markSaved*(b: TextBuffer) =
+  b.savedTextId = b.textId
   for i in 0 ..< b.modifiedLines.len:
     b.modifiedLines[i] = lmkUnmodified
 
@@ -1785,6 +1799,10 @@ proc newTextBuffer*(
   ## A `detached` buffer, one the editor's list never holds (a picker's
   ## preview), takes an id below zero instead of the next buffer number.
   result = TextBuffer(storage: newBufferStorage(backend, move content))
+  result.textId = FirstTextId
+  result.savedTextId = FirstTextId
+  result.baseTextId = FirstTextId
+  result.nextTextId = FirstTextId + 1
 
   let lineCount = result.len
   result.id = genBufferId(detached)
@@ -3517,8 +3535,10 @@ proc captureSnapshotIfNeeded*(b: TextBuffer) {.inline.} =
   ## Capture snapshots before mutation for undo/redo.
   ## For PieceTable: captures full snapshot for O(1) undo/redo.
   ## For all backends: captures modifiedLines once per undo entry.
+  b.editTextIdBefore = b.textId
   if b.backendKind == PieceTable and b.pendingSnapshot.isNone:
     b.pendingSnapshot = some(b.storage.pieceTable.takeSnapshot())
+    b.pendingSnapshotTextId = b.textId
     # COW-share markers: snapshots that don't touch lineMarkers reference one
     # frozen array (O(1)). A line-count-changing edit resizes lineMarkers right
     # after this and clones once; same-line edits never clone.
@@ -3563,6 +3583,8 @@ proc discardPendingSnapshot*(b: TextBuffer) {.inline.} =
   ## inverse of captureSnapshotIfNeeded; keeps the next pushUndoChange from
   ## attaching stale data.
   b.pendingSnapshot = none(PieceTableSnapshot)
+  b.pendingSnapshotTextId = UnknownTextId
+  b.editTextIdBefore = UnknownTextId
   b.pendingSnapshotMarkers.clear()
   b.pendingSnapshotModifiedLines.setLen(0)
   b.pendingSnapshotNamedMarks = default(NamedMarks)
@@ -3590,10 +3612,8 @@ proc clearUndoRedoState*(b: TextBuffer) =
   b.currentTransaction = none(BufferTransaction)
   b.forgetSavedRows()
   b.discardPendingSnapshot()
-  # The empty stack reads as id 0, so this is a clean post-reload state. The
-  # counter keeps going: an id names one change for the buffer's whole life.
-  b.savedChangeId = 0
-  b.historyDrifted = false
+  # The counter keeps going: an id names one change for the buffer's whole life.
+  b.baseTextId = b.textId
   b.historyResets.inc
 
 proc markLineChanged*(b: TextBuffer, line: int) =
@@ -3735,6 +3755,9 @@ proc pushUndoChange*(b: TextBuffer, change: BufferChange, foldJoin = fjNone) =
   changeWithSnapshot.namedMarkChanges = namedMarkChanges
   changeWithSnapshot.startSeq = preSeq
   changeWithSnapshot.endSeq = postSeq
+  changeWithSnapshot.textIdBefore = b.editTextIdBefore
+  changeWithSnapshot.textIdAfter = b.textId
+  b.editTextIdBefore = UnknownTextId
   if b.hasPendingModifiedLinesSnapshot:
     changeWithSnapshot.savedModifiedLines = b.pendingModifiedLinesSnapshot
     b.hasPendingModifiedLinesSnapshot = false
@@ -3747,7 +3770,13 @@ proc pushUndoChange*(b: TextBuffer, change: BufferChange, foldJoin = fjNone) =
     # Appended in place: copying the transaction out and back would re-copy
     # every change already in it, which is quadratic once an edit records one
     # change per line.
-    b.currentTransaction.get.changes.add(changeWithSnapshot)
+    template t(): untyped =
+      b.currentTransaction.get
+
+    if changeWithSnapshot.textIdBefore != t.lastTextId:
+      t.chained = false
+    t.lastTextId = b.textId
+    t.changes.add(changeWithSnapshot)
   elif b.pendingSnapshot.isSome:
     # PieceTable: convert to O(1) snapshot undo entry
     b.undoStack.addLast(
@@ -3755,6 +3784,8 @@ proc pushUndoChange*(b: TextBuffer, change: BufferChange, foldJoin = fjNone) =
         startSeq: preSeq,
         endSeq: postSeq,
         id: b.allocateChangeId(),
+        textIdBefore: b.pendingSnapshotTextId,
+        textIdAfter: b.textId,
         kind: ckSnapshot,
         snapshotData: b.pendingSnapshot.get,
         snapshotCursorPos: getChangePosition(change),

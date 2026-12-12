@@ -35,22 +35,13 @@ proc failBackendEditAt*(n: int) =
   backendFailIn = n
 
 template backendEdit(b: TextBuffer, body: untyped) =
-  ## Run a backend edit whose arguments were checked. If it raises anyway, the
-  ## backend is at fault and the text may hold part of the edit, so flag the
-  ## history as no longer matching before passing the failure on.
-  try:
-    if backendFailIn > 0:
-      dec backendFailIn
-      if backendFailIn == 0:
-        raise newException(IndexDefect, "Injected backend failure")
-    body
-  # Named re-raises: Nim <= 2.2.6 infers a bare `raise` here as `Exception`.
-  except CatchableError as e:
-    b.markHistoryDrift()
-    raise e
-  except Defect as e:
-    b.markHistoryDrift()
-    raise e
+  ## Run a backend edit whose arguments were checked. The text got a new id
+  ## before the write, so one that fails part way still reads as changed.
+  if backendFailIn > 0:
+    dec backendFailIn
+    if backendFailIn == 0:
+      raise newException(IndexDefect, "Injected backend failure")
+  body
 
 proc requireLine(b: TextBuffer, line: int, appending = false) =
   ## Raise IndexDefect unless `line` names a line, or the slot after the last

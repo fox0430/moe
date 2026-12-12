@@ -139,7 +139,7 @@ suite "Sidebar marker overlap after edit-back-to-original":
       check b.getLineMarker(ln).isNone
 
     # ...but a session modifiedLines flag lingers (reached via edit, not undo,
-    # so changeSeq never returned to savedSeq).
+    # so the text never returned to the saved one).
     var anySession = false
     for m in b.modifiedLines:
       if m != lmkUnmodified:

@@ -223,6 +223,9 @@ proc beginTransaction*(
       changes: @[],
       description: description,
       startSeq: b.changeSeq,
+      startTextId: b.textId,
+      lastTextId: b.textId,
+      chained: true,
       cursorPos: cursorPos,
       namedMarksBefore: b.namedMarks,
       lastVisualBefore: b.lastVisual,
@@ -263,6 +266,8 @@ proc commitTransaction*(b: TextBuffer): Result[(), string] =
           startSeq: preTxnSeq,
           endSeq: postTxnSeq,
           id: b.allocateChangeId(),
+          textIdBefore: b.pendingSnapshotTextId,
+          textIdAfter: b.textId,
           kind: ckSnapshot,
           snapshotData: b.pendingSnapshot.get,
           snapshotCursorPos:
@@ -289,6 +294,14 @@ proc commitTransaction*(b: TextBuffer): Result[(), string] =
         startSeq: preTxnSeq,
         endSeq: postTxnSeq,
         id: b.allocateChangeId(),
+        # Undoing the changes gives the start back only if nothing they do not
+        # hold was written between or after them.
+        textIdBefore:
+          if transaction.chained and transaction.lastTextId == b.textId:
+            transaction.startTextId
+          else:
+            UnknownTextId,
+        textIdAfter: b.textId,
         kind: ckTransaction,
         transactionChanges: move(transaction.changes),
         transactionDescription: transaction.description,
@@ -349,6 +362,8 @@ proc putSavedRows(b: TextBuffer, mark: SavedRowsMark, rows: RowSpan) =
       endSeq: inner[^1].endSeq,
       id: inner[^1].id,
       kind: ckTransaction,
+      textIdBefore: inner[0].textIdBefore,
+      textIdAfter: inner[^1].textIdAfter,
       transactionChanges: inner,
       transactionRows: some(rows),
     )
@@ -457,6 +472,14 @@ proc rollbackTransaction*(b: TextBuffer): Result[(), string] =
     # Undo all changes in transaction in reverse order. Moved out rather than
     # copied: every exit path below clears currentTransaction anyway.
     let transaction = move(b.currentTransaction.get)
+    # The text the rollback is known to give back, if any.
+    let backTo =
+      if b.pendingSnapshot.isSome:
+        b.pendingSnapshotTextId
+      elif transaction.chained and transaction.lastTextId == b.textId:
+        transaction.startTextId
+      else:
+        UnknownTextId
 
     if b.pendingSnapshot.isSome:
       # PieceTable: O(1) restore from snapshot
@@ -476,7 +499,6 @@ proc rollbackTransaction*(b: TextBuffer): Result[(), string] =
           b.inTransaction = false
           b.currentTransaction = none(BufferTransaction)
           b.discardPendingSnapshot()
-          b.markHistoryDrift()
           return err("Failed to rollback transaction: " & r.error)
     b.lastVisual = transaction.lastVisualBefore
     # As if it never happened: an undo would keep what fold commands did since.
@@ -492,6 +514,8 @@ proc rollbackTransaction*(b: TextBuffer): Result[(), string] =
     # Restore changeSeq to its value at transaction start
     b.changeSeq = transaction.startSeq
     b.advanceContentVersion()
+    if backTo != UnknownTextId:
+      b.textId = backTo
 
     # Mark highlight as needing update after rollback
     if transaction.changes.len > 0:
@@ -554,6 +578,8 @@ proc joinedSnapshot(b: TextBuffer, first: int): BufferChange =
     startSeq: head.startSeq,
     endSeq: entry(count - 1).endSeq,
     id: entry(count - 1).id,
+    textIdBefore: head.textIdBefore,
+    textIdAfter: entry(count - 1).textIdAfter,
     kind: ckSnapshot,
     snapshotData: head.snapshotData,
     snapshotCursorPos: head.snapshotCursorPos,
@@ -569,10 +595,16 @@ proc joinedSnapshot(b: TextBuffer, first: int): BufferChange =
 
 proc joinedTransaction(entries: sink seq[BufferChange]): BufferChange =
   ## One ckTransaction entry holding `entries`, undone and redone in turn.
+  var before = entries[0].textIdBefore
+  for i in 1 ..< entries.len:
+    if entries[i].textIdBefore != entries[i - 1].textIdAfter:
+      before = UnknownTextId
   BufferChange(
     startSeq: entries[0].startSeq,
     endSeq: entries[^1].endSeq,
     id: entries[^1].id,
+    textIdBefore: before,
+    textIdAfter: entries[^1].textIdAfter,
     kind: ckTransaction,
     transactionChanges: entries,
     visualAcross: entries[0].visualAcross,
@@ -665,6 +697,12 @@ proc undo*(b: TextBuffer, count: int = 1): Result[BufferPosition, string] =
         b.makeInverseSnapshotEntry(change)
       else:
         change
+    # A snapshot gives its text back whole; replaying the inverse gives the
+    # text before only from the text the entry left.
+    let exact = change.kind == ckSnapshot or b.textId == change.textIdAfter
+    if change.kind == ckSnapshot:
+      redoEntry.textIdBefore = change.textIdBefore
+      redoEntry.textIdAfter = b.textId
     # For non-snapshot: save current modifiedLines and lineMarkers so redo can undo back
     if change.kind != ckSnapshot:
       redoEntry.savedModifiedLines = b.modifiedLines
@@ -690,8 +728,7 @@ proc undo*(b: TextBuffer, count: int = 1): Result[BufferPosition, string] =
       b.undoStack.addLast(change)
       for j in countdown(poppedOriginals.len - 1, 0):
         b.undoStack.addLast(poppedOriginals[j])
-      # Whatever the backend left, the text may differ from the history.
-      b.markHistoryDrift()
+      # Whatever the backend left keeps the new id it wrote with.
       return err("Undo failed: " & r.error)
 
     if change.reloadChangeList != nil:
@@ -710,6 +747,8 @@ proc undo*(b: TextBuffer, count: int = 1): Result[BufferPosition, string] =
     # the stale isModified-after-multi-change-undo bug.
     b.changeSeq = change.startSeq
     b.advanceContentVersion()
+    if exact and change.textIdBefore != UnknownTextId:
+      b.textId = change.textIdBefore
 
   # Add all undone changes to redo stack in the order they were undone
   # This ensures redo applies them in the correct reverse order
@@ -859,6 +898,10 @@ proc redo*(b: TextBuffer, count: int = 1): Result[BufferPosition, string] =
         b.makeInverseSnapshotEntry(change)
       else:
         change
+    let exact = change.kind == ckSnapshot or b.textId == change.textIdBefore
+    if change.kind == ckSnapshot:
+      undoEntry.textIdBefore = b.textId
+      undoEntry.textIdAfter = change.textIdAfter
     # For non-snapshot: save current modifiedLines and lineMarkers so undo can restore
     if change.kind != ckSnapshot:
       undoEntry.savedModifiedLines = b.modifiedLines
@@ -884,8 +927,6 @@ proc redo*(b: TextBuffer, count: int = 1): Result[BufferPosition, string] =
       b.redoStack.addLast(change)
       for j in countdown(poppedOriginals.len - 1, 0):
         b.redoStack.addLast(poppedOriginals[j])
-      # Whatever the backend left, the text may differ from the history.
-      b.markHistoryDrift()
       return err("Redo failed: " & r.error)
 
     if change.reloadChangeList != nil:
@@ -902,6 +943,8 @@ proc redo*(b: TextBuffer, count: int = 1): Result[BufferPosition, string] =
     # Restore changeSeq to the post-mutation value (symmetric with undo()).
     b.changeSeq = change.endSeq
     b.advanceContentVersion()
+    if exact and change.textIdAfter != UnknownTextId:
+      b.textId = change.textIdAfter
 
   # Symmetric with undo(): push in the order the changes were redone so the
   # last-applied change sits on top of undoStack.

@@ -41,7 +41,7 @@ suite "Editor frontend buffers":
       second = newTextBuffer()
     second.takeName("/tmp/second.nim")
     second.readOnly = true
-    second.changeSeq = 1
+    second.markUnrecordedChange()
     e.addBuffer(second)
     check e.tryActivateBuffer(second.id).isOk
 
@@ -194,7 +194,7 @@ suite "Editor frontend buffers":
     let
       e = createTestEditor()
       target = e.addTitledBuffer("Modified")
-    target.changeSeq = 1
+    target.markUnrecordedChange()
 
     let closeResult = e.closeBuffer(target.id)
 
@@ -206,7 +206,7 @@ suite "Editor frontend buffers":
     let
       e = createTestEditor()
       target = e.addTitledBuffer("Modified")
-    target.changeSeq = 1
+    target.markUnrecordedChange()
 
     check e.closeBuffer(target.id, force = true).isOk
     check e.bufferById(target.id).isNone

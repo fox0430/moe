@@ -108,7 +108,7 @@ proc editedEditor(home: string): Editor =
   result = newEditor(newEditorConfig(), newValidationResult())
   discard result.loadFile(path)
   let buf = result.activeBuffer()
-  buf.changeSeq = buf.savedSeq + 1
+  buf.markUnrecordedChange()
   buf.lastLoadedContent = none(ContentFingerprint)
 
 proc watch(answer = 10.seconds, finish = 10.seconds) =

@@ -508,8 +508,7 @@ proc loadFileWithDecoded*(
   b.lastLoadedContent = some(raw)
 
   b.changeSeq = 0
-  b.savedSeq = 0
-  b.savedContentVersion = b.contentVersion
+  b.savedTextId = b.textId
 
   b.clearUndoRedoState()
   b.clearDiagnostics()
