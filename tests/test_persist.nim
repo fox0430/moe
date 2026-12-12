@@ -42,6 +42,15 @@ proc updateCursorPositions(
     changes.keyed, used.mapIt(storedFullName(it)), restored.keyed
   )
 
+proc mergedCursorPositions(
+    changes: Table[string, CursorPositionEntry],
+    used: openArray[string] = [],
+    restored = initTable[string, CursorPositionEntry](),
+): Result[OrderedTable[FullName, CursorPositionEntry], string] =
+  persist.mergedCursorPositions(
+    changes.keyed, used.mapIt(storedFullName(it)), restored.keyed
+  )
+
 proc updateBookmarks(
     changes: Table[string, seq[int]],
     used: openArray[string] = [],
@@ -810,6 +819,30 @@ suite "persist - records in the order files were last used":
     check updateCursorPositions(initTable[string, CursorPositionEntry](), ["/dir"]).isOk
 
     check readFile(path) == "not json"
+
+  test "mergedCursorPositions has the order a save leaves, and writes nothing":
+    writePositions([("/a.nim", 1), ("/b.nim", 2), ("/c.nim", 3)])
+    let path = getCursorPositionsPath().get.string
+    let before = readFile(path)
+    let
+      changes = {"/b.nim": at(7), "/d.nim": at(4)}.toTable
+      used = ["/c.nim", "/e.nim"]
+      restored = {"/c.nim": at(3), "/e.nim": at(0)}.toTable
+
+    let merged = mergedCursorPositions(changes, used, restored)
+    check merged.isOk
+    check readFile(path) == before
+
+    check updateCursorPositions(changes, used, restored).isOk
+    check merged.get.keys.toSeq.mapIt($it) == savedKeys()
+    check savedKeys() == @["/c.nim", "/e.nim", "/b.nim", "/d.nim", "/a.nim"]
+
+  test "mergedCursorPositions reports a file it cannot read":
+    let path = getCursorPositionsPath().get.string
+    createDir(path.parentDir)
+    writeFile(path, "not json")
+
+    check mergedCursorPositions({"/a.nim": at(1)}.toTable).isErr
 
 suite "persist - default limits":
   test "DefaultCommandHistoryLimit is reasonable":

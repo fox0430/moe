@@ -70,11 +70,23 @@ proc cursorEntry(e: Editor, buffer: TextBuffer): Option[CursorPositionEntry] =
     return
       some(CursorPositionEntry(line: position.get.line, column: position.get.column))
 
-proc saveBufferCursorPosition*(e: Editor, buffer: TextBuffer) =
-  ## Record where the cursor stands in `buffer` for the next save.
+proc recordCursorPosition(
+    e: Editor, records: var PersistedRecords[CursorPositionEntry], buffer: TextBuffer
+) =
   let entry = e.cursorEntry(buffer)
   if entry.isSome:
-    e.persistedCursorPositions.record(buffer.fullPath.get, entry.get)
+    records.record(buffer.fullPath.get, entry.get)
+
+proc saveBufferCursorPosition*(e: Editor, buffer: TextBuffer) =
+  ## Record where the cursor stands in `buffer` for the next save.
+  e.recordCursorPosition(e.persistedCursorPositions, buffer)
+
+proc cursorPositionsToSave*(e: Editor): PersistedRecords[CursorPositionEntry] =
+  ## The cursor positions a save now would merge: those recorded so far, with
+  ## where the cursor stands in each buffer.
+  result = e.persistedCursorPositions
+  for buffer in e.buffers:
+    e.recordCursorPosition(result, buffer)
 
 proc restoreCursorPosition*(e: Editor, buffer: TextBuffer) =
   ## Leave the position recorded for a freshly read `buffer` to the first window
@@ -145,6 +157,16 @@ proc lastUsedFiles*(e: Editor): seq[FullName] =
     order.add (used, key)
   order.sort(Descending)
   order.mapIt(it[1])
+
+proc oldfiles*(e: Editor): Result[seq[FullName], string] =
+  ## The files the cursor positions file would hold if the editor saved now,
+  ## the last used first: this session's ahead of the file's. An error when
+  ## the file cannot be read, as a save would then write nothing.
+  let records = ?mergedCursorPositions(
+    e.cursorPositionsToSave.changes, e.lastUsedFiles,
+    e.persistedCursorPositions.restored,
+  )
+  ok(toSeq(records.keys))
 
 proc migratePersistedRecords*(e: Editor) =
   ## Give record files and backup directories an older moe wrote full names,
