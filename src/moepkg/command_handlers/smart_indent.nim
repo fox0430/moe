@@ -22,9 +22,10 @@
 ## No buffer/state mutation. Used by Insert mode newline handlers when
 ## `smartIndent` is enabled. Every code language shares the bracket rules,
 ## read through the tokenizer from the highlighter's state; Nim adds its own,
-## Python and YAML a trailing `:`, Bash and Zsh a table of block words, and Lua
+## Python and YAML a trailing `:`, Bash and Zsh a table of block words, Lua
 ## its block words (`if`/`then`/`end`, `do`/`end`, `function`/`end`,
-## `repeat`/`until`).
+## `repeat`/`until`), and the C and JS families the one statement a control
+## statement takes for its body without braces (`if (x)⏎foo();`).
 
 import std/[options, strutils]
 import ../syntax/[tokenizer, dispatch]
@@ -101,7 +102,19 @@ const
     ShellCase,
   ]
   ShellLanguages = {langBash, langZsh}
-  ReaderLanguages = {langLua}
+  BracelessLanguages = {
+    langC, langCpp, langCsharp, langJava, langJavaScript, langJsx, langTypeScript,
+    langTsx,
+  } ## Where a control statement may take one statement for its body, no braces.
+  AsiLanguages = {langJavaScript, langJsx, langTypeScript, langTsx}
+    ## Where a line break may end a statement.
+  JsUnfinishedKinds = {'<', '>', '/', '"', '\'', 'A', 'a', 'C', 'S', 'F', 'R', '?', 'Q'}
+    ## What `JsLikeState.braces` holds where more has to come: a JSX tag or
+    ## element, a type's `< >`, a head waiting for its `{`, or a ternary or
+    ## conditional type waiting for its `:`.
+  JsTypeMarkers = {'T', 'H', 'X'} ## Types with no bracket around, which may be whole.
+  DirectiveLanguages = {langC, langCpp, langCsharp} ## With `#` directives.
+  ReaderLanguages = BracelessLanguages + {langLua}
     ## Read from the top down into frames, for the indent of a line.
   BlockWordLanguages* = ShellLanguages + ReaderLanguages
     ## Where words close blocks, so typing one may change the indent.
@@ -281,8 +294,10 @@ proc nimNeedsExtraIndent(line: string): bool =
   return false
 
 type
-  LineToken = tuple[first, last: int, kind: TokenClass, continues: bool]
-    ## A token's bytes on one line; `continues` when it runs past the line.
+  LineToken =
+    tuple[first, last: int, kind: TokenClass, continues, inside, endsType: bool]
+    ## A token's bytes on one line; `continues` when it runs past the line. For
+    ## `inside` and `endsType` see `LexedToken`.
 
   TokenLine = tuple[text: string, tokens: seq[LineToken], inString, inLong: bool]
     ## `inString` when it starts inside a string, `inLong` inside a long
@@ -303,8 +318,10 @@ type
     starts: seq[int] ## Where each line starts in `text`.
     state: Option[TokenizerState] ## What the tokenizer starts from, past line 0.
 
-  LexedToken = tuple[first, last: int, kind: TokenClass, after: TokenClass]
-    ## A token's bytes in `Lexed.text`, and the tokenizer's state past it.
+  LexedToken = tuple[first, last: int, kind, after: TokenClass, inside, endsType: bool]
+    ## A token's bytes in `Lexed.text`, and the tokenizer's state past it. In
+    ## the JS family, `inside` when what is open there is a template or one of
+    ## `JsUnfinishedKinds`, and `endsType` for the `>` closing type arguments.
 
 proc readStart(
     buffer: TextBuffer, first, last: int
@@ -351,6 +368,14 @@ proc lexed(buffer: TextBuffer, first, last: int, tail: seq[string] = @[]): Lexed
     add lineText
   result.text.spaceNuls()
 
+proc isUnfinished(js: JsLikeState): bool =
+  ## Whether the innermost thing open, past types with no bracket around, is
+  ## one of `JsUnfinishedKinds`.
+  for i in countdown(js.braces.high, 0):
+    if js.braces[i] notin JsTypeMarkers:
+      return js.braces[i] in JsUnfinishedKinds
+  false
+
 iterator tokens(buffer: TextBuffer, lexed: Lexed): LexedToken =
   var g = GeneralTokenizer()
   g.initGeneralTokenizer(lexed.text)
@@ -358,22 +383,36 @@ iterator tokens(buffer: TextBuffer, lexed: Lexed): LexedToken =
     g.restoreTokenizerState(lexed.state.get)
   while true:
     let
-      inHeredoc = g.state == gtLongStringLit and g.lang.shell.heredocMarker.len > 0
+      before = g.state
+      inHeredoc = before == gtLongStringLit and g.lang.shell.heredocMarker.len > 0
       inCssTemplate =
-        g.state == gtLongStringLit and g.lang.jslike.templateKinds.len > 0 and
+        before == gtLongStringLit and g.lang.jslike.templateKinds.len > 0 and
         g.lang.jslike.templateKinds[^1] == 'c'
     g.getNextToken(buffer.syntaxLanguage)
     if g.kind == gtEof or g.start > lexed.text.high:
       break
-    # A heredoc's end marker, highlighted as a keyword, is text. So is the CSS
-    # of a JS template, whose brackets pair with none of the code's; its `${`
-    # leaves the template.
+    # Kinds are for colors: a heredoc's end marker, highlighted as a keyword,
+    # is text, and a tag in a long comment (JSDoc's `@param {T}`), highlighted
+    # as a directive, is the comment. The CSS of a JS template is text too, as
+    # its brackets pair with none of the code's; its `${` leaves the template.
     let kind =
       if inHeredoc or (inCssTemplate and g.state == gtLongStringLit):
         gtLongStringLit
+      elif before in {gtLongComment, gtDocLongComment}:
+        before
       else:
         g.kind
-    yield (max(0, g.start), min(g.start + g.length - 1, lexed.text.high), kind, g.state)
+    template js(): untyped =
+      g.lang.jslike
+
+    yield (
+      max(0, g.start),
+      min(g.start + g.length - 1, lexed.text.high),
+      kind,
+      g.state,
+      g.state == gtLongStringLit or js.isUnfinished,
+      js.prev == jpCloseAngle and js.prevClosed != '\0',
+    )
 
 proc readFirst(buffer: TextBuffer, line: int): int =
   ## The first line read for what is open at `line`: `MaxOpenerSearchLines`
@@ -408,7 +447,7 @@ proc tokenLines(
     enter(read.first, read.state.get.state)
   let starts = read.starts
   var row = 0
-  for (a, b, kind, _) in buffer.tokens(read):
+  for (a, b, kind, _, inside, endsType) in buffer.tokens(read):
     while row + 1 < starts.len and starts[row + 1] <= a:
       inc row
     var r = row
@@ -425,6 +464,8 @@ proc tokenLines(
           min(b, newline - 1) - starts[r],
           kind,
           b >= newline,
+          inside,
+          endsType,
         )
       if b >= newline and r + 1 < starts.len:
         enter(l + 1, kind)
@@ -1106,9 +1147,11 @@ proc splitAt(at: TokenLine, split: int): tuple[head, tail: TokenLine] =
   result.tail.text = " ".repeat(split) & at.text[split ..^ 1]
   for t in at.tokens:
     if t.first < split:
-      result.head.tokens.add (t.first, min(t.last, split - 1), t.kind, t.continues)
+      result.head.tokens.add t
+      result.head.tokens[^1].last = min(t.last, split - 1)
     if t.last >= split:
-      result.tail.tokens.add (max(t.first, split), t.last, t.kind, t.continues)
+      result.tail.tokens.add t
+      result.tail.tokens[^1].first = max(t.first, split)
 
 proc shellLines(buffer: TextBuffer, line: int, split = -1): ShellLines =
   ## `line` and the lines above it from `readFirst`, read in one pass; `line`
@@ -1408,11 +1451,12 @@ proc shellEnterIndent(
     result.steps = ord(open.len > 0)
 
 proc blockAlignment(buffer: TextBuffer, line: int, words = false): Alignment
+proc bodyCloserAlignment(buffer: TextBuffer, line, column: int): Option[Alignment]
 
 proc closerAlignment*(buffer: TextBuffer, line, column: int): Alignment =
   ## When the code bracket at byte `column` of `line` is a closer starting the
-  ## line, where it goes: to the line of the opener it closes, or in Lua, the
-  ## opener's anchor. Else none.
+  ## line, where it goes: to the line of the opener it closes, or in Lua and
+  ## for the body of a control statement, the opener's anchor. Else none.
   result = (0, -1)
   if buffer.language in NoIndentLanguages:
     return
@@ -1423,8 +1467,12 @@ proc closerAlignment*(buffer: TextBuffer, line, column: int): Alignment =
   let at = buffer.tokenLine(line)
   if not at.tokens.isCodeBracket(text, column):
     return
-  if buffer.language in ReaderLanguages:
+  if buffer.language == langLua:
     return buffer.blockAlignment(line)
+  if buffer.language in BracelessLanguages:
+    let anchor = buffer.bodyCloserAlignment(line, column)
+    if anchor.isSome:
+      return anchor.get
   result.line = buffer.matchingOpenerLine(line, column, at)
 
 proc isHashComment(at: TokenLine, t: LineToken): bool =
@@ -1587,8 +1635,33 @@ const
     "if", "for", "while", "function", "repeat", "end", "until", "else", "elseif",
     "then", "do",
   ]
+  ControlWords = ["if", "for", "while"]
+    ## What starts a control statement, its condition in the `( )` after it.
+  CsharpControlWords = ["foreach", "using", "lock", "fixed"]
+  HeaderSkips = ["await", "constexpr"]
+    ## Words between a control word and its `(`: `for await`, `if constexpr`.
+  TryGoingOnWords = ["catch", "finally"] ## Words that go on with a `try` past its `}`.
+  BracedWords =
+    ["switch", "function", "class", "synchronized", "checked", "unchecked", "unsafe"]
+    ## Keywords starting a statement its own block ends, besides `try`.
+  JsBinaryWords = ["instanceof", "in", "as", "satisfies", "extends"]
+    ## Operators spelt as words, between two operands; `extends` in a TS type.
+  CppBinaryWords =
+    ["and", "or", "xor", "bitand", "bitor", "not_eq", "and_eq", "or_eq", "xor_eq"]
+  CsharpBinaryWords = ["as", "is", "and", "or", "with"]
+  PrefixWords = ["typeof", "delete", "new", "await", "keyof"]
+    ## JS and TS operators spelt as words, before an operand. No `void`: at
+    ## the end of a line it is the type.
+  RestrictedWords = ["return", "break", "continue", "throw", "yield"]
+    ## JS words a line break after always ends the statement of.
 
 type
+  StatementKind = enum ## The one statement a control statement holds.
+    skNone ## Not begun.
+    skBraced ## A block, or one its own block ends, as a `switch`.
+    skTry
+    skOther
+
   BlockFrame = object ## A block or bracket left open.
     word: string
       ## The block's first word, or the bracket; in Lua `else` once an `if`
@@ -1607,6 +1680,14 @@ type
     expression: bool
       ## A Luau if-expression (`x = if a then 1 else 2`): no `end` closes it,
       ## its `else` ends it, and its words go on with the statement.
+    statement: StatementKind
+      ## What a control statement holds; for a `do` that waits, its `while`.
+    waits: bool ## A `do` whose body has ended: its `while`, condition and `;` are left.
+
+  StatementEnd = enum ## What may still take back the end of a statement.
+    seFirm ## Nothing: a `;`, its own block's `}`, or a line break after `return`.
+    seTry ## The `}` of a `try` or `catch`: another `catch` or `finally`.
+    seOpen ## Any other `}` or line break: code an expression goes on with.
 
   BlockReader = object ## Reads blocks and brackets from the top down.
     language: SourceLanguage
@@ -1620,6 +1701,16 @@ type
     valueNext: bool
       ## Lua: the next token is where a value goes (after `=`, `(`, `return`...),
       ## where an `if` is an expression; no statement can start there.
+    ended: seq[BlockFrame]
+      ## Control statements the last `;`, `}` or line break ended, innermost
+      ## first, until the next code: an `if` there may still take an `else`,
+      ## and code going on with the statement takes them back, as `ending` says.
+    waited: StatementKind
+      ## The `statement` of the `do` that end left on top, waiting for its
+      ## `while`; `skNone` for none.
+    ending: StatementEnd
+    endedOn: int ## The line of that end.
+    directive: bool ## The line before is a `#` directive going on with `\`.
 
 proc openerOf(closer: char): char =
   case closer
@@ -1642,7 +1733,10 @@ proc reference(reader: BlockReader): Alignment =
   if reader.stack.len == 0:
     return (0, reader.outside)
   let frame = reader.stack[^1]
-  if frame.body >= 0:
+  if frame.waits:
+    # What comes next is its `while`.
+    frame.anchor
+  elif frame.body >= 0:
     (0, frame.body)
   else:
     (frame.anchor.steps + 1, frame.anchor.line)
@@ -1787,13 +1881,265 @@ proc readLuaToken(reader: var BlockReader, text: string, kind: TokenClass) =
     else:
       false
 
+proc atStatement(reader: BlockReader): bool =
+  ## Whether the innermost frame is a control statement past its condition.
+  reader.stack.len > 0 and not reader.stack[^1].isBracket and not reader.stack[^1].header
+
+proc hasEnded(reader: BlockReader): bool =
+  ## Whether the last code ended a control statement.
+  reader.ended.len > 0 or reader.waited != skNone
+
+proc endStatement(reader: var BlockReader, ending: StatementEnd) =
+  ## The statement the innermost control statement holds has ended, so it
+  ## ends too, and with it each one whose body it was. A `do` whose body
+  ## ended stays, to wait for its `while`; once that has begun, it ends.
+  reader.ended.setLen(0)
+  reader.waited = skNone
+  reader.ending = ending
+  reader.endedOn = reader.line
+  while reader.atStatement:
+    if reader.stack[^1].word == "do" and not reader.stack[^1].waits:
+      reader.stack[^1].waits = true
+      reader.waited = reader.stack[^1].statement
+      reader.stack[^1].statement = skNone
+      return
+    reader.ended.add reader.stack.pop()
+
+proc forget(reader: var BlockReader) =
+  ## The statements just ended take no more.
+  reader.ended.setLen(0)
+  reader.waited = skNone
+
+proc resumeDo(reader: var BlockReader) =
+  ## The body of the `do` the end left waiting goes on.
+  if reader.waited != skNone:
+    reader.stack[^1].waits = false
+    reader.stack[^1].statement = reader.waited
+
+proc withdraw(reader: var BlockReader) =
+  ## The statements just ended go on: the code that came is theirs.
+  reader.resumeDo()
+  for i in countdown(reader.ended.high, 0):
+    reader.stack.add reader.ended[i]
+  reader.forget()
+
+proc isBinaryWord(language: SourceLanguage, text: string): bool =
+  ## Whether `text` is an operator between two operands, spelt as a word.
+  case language
+  of AsiLanguages:
+    text in JsBinaryWords
+  of langCpp:
+    text in CppBinaryWords
+  of langCsharp:
+    text in CsharpBinaryWords
+  of langJava:
+    text == "instanceof"
+  else:
+    false
+
+proc mayBeginStatement(language: SourceLanguage, text: string): bool =
+  ## Whether the operator or punctuation `text`, first on a line, may begin a
+  ## statement: in JS, only where ASI puts a `;` before it. The lexers join
+  ## operators (`&&!`, `**`), so one is binary by how it starts or by a `=`.
+  if text.startsWith("++") or text.startsWith("--"):
+    return true
+  if text.startsWith("&&") or '=' in text:
+    return false
+  if language in AsiLanguages:
+    text[0] in {'!', '~'}
+  else:
+    text[0] in {'(', '[', '*', '&', '!', '~'} or text == "::"
+
+proc goesOn(reader: BlockReader, text: string, kind: TokenClass, word: string): bool =
+  ## Whether a token, first past a `}` or line break that ended a statement,
+  ## goes on with it: a `catch` or `finally` with a `try`; with others a `;`,
+  ## and what goes on with an expression. `word` is the block word it is.
+  case reader.ending
+  of seFirm:
+    return false
+  of seTry:
+    return kind == gtKeyword and text in TryGoingOnWords
+  of seOpen:
+    discard
+  if text == ";":
+    return true
+  if word.len > 0 or text[0] in Closers + {'{'}:
+    return false
+  let asi = reader.language in AsiLanguages
+  if not asi and reader.line == reader.endedOn:
+    # Right past a `}`, all else is of its expression (C#'s `is { } name`).
+    return true
+  case kind
+  of gtOperator, gtPunctuation:
+    not reader.language.mayBeginStatement(text)
+  of gtKeyword, gtIdentifier:
+    (kind == gtKeyword or not asi) and reader.language.isBinaryWord(text)
+  of gtLongStringLit:
+    # A tagged template.
+    asi and text[0] == '`'
+  else:
+    false
+
+proc settle(reader: var BlockReader, text: string, kind: TokenClass, word: string) =
+  ## At a token of code, whether the statements just ended did: the token
+  ## takes them back when it goes on with them. Past any but an `else`, which
+  ## may still go on with an `if`, they take no more.
+  if not reader.hasEnded or word == "else":
+    return
+  if reader.goesOn(text, kind, word):
+    reader.withdraw()
+  else:
+    reader.forget()
+
+proc endedIf(reader: BlockReader): int =
+  ## Index in `ended` of the innermost `if`, which an `else` goes on with;
+  ## -1 for none.
+  for i, frame in reader.ended:
+    if frame.word == "if":
+      return i
+  -1
+
+proc meet(reader: var BlockReader, text: string, kind: TokenClass, word: string) =
+  ## Before a token of code: the statements it ends, begins or goes on with.
+  reader.settle(text, kind, word)
+  if reader.stack.len > 0 and not reader.stack[^1].isBracket and reader.stack[^1].header and
+      text[0] != '(' and text notin HeaderSkips:
+    if reader.language == langCpp and reader.stack[^1].word == "if":
+      # `if consteval` and `if !consteval` are whole headers.
+      if text == "consteval":
+        reader.stack[^1].header = false
+        return
+      if text in ["!", "not"]:
+        return
+    # No condition: no control statement (C#'s `using System;`).
+    reader.stack.setLen(reader.stack.high)
+  if reader.atStatement and reader.stack[^1].statement == skNone and text != ";" and
+      not (kind in BracketTokens and text[0] in Openers + Closers):
+    reader.stack[^1].statement =
+      if kind == gtKeyword and text == "try":
+        skTry
+      elif kind == gtKeyword and text in BracedWords:
+        skBraced
+      else:
+        skOther
+
+proc readCWord(reader: var BlockReader, word: string, lead: bool): bool =
+  ## Read the control word `word`; `lead` when it starts the line. Whether it
+  ## went on with a statement: an `else` with the `if` it follows, a `while`
+  ## with the `do` that waits for it.
+  case word
+  of "else":
+    let i = reader.endedIf
+    if i >= 0:
+      # Those that ended around it held it as their body, which goes on: a
+      # `do` it stopped at too.
+      reader.resumeDo()
+      for j in countdown(reader.ended.high, i + 1):
+        reader.stack.add reader.ended[j]
+      var frame = reader.ended[i]
+      reader.forget()
+      frame.word = "else"
+      frame.statement = skNone
+      # What opens after it on the line counts from it.
+      frame.line = reader.line
+      reader.stack.add frame
+      reader.goOn(reader.stack.high, lead)
+      return true
+    reader.forget()
+    reader.open(word)
+  of "while":
+    if reader.stack.len > 0 and reader.stack[^1].waits:
+      # A `do`'s `while`: what opens after it on the line counts from it.
+      reader.stack[^1].line = reader.line
+      reader.goOn(reader.stack.high, lead)
+      return true
+    reader.open(word, header = true)
+  of "do":
+    reader.open(word)
+  else:
+    reader.open(word, header = true)
+  false
+
+proc readCBracket(reader: var BlockReader, at: TokenLine, c: int, lead: bool): bool =
+  ## Read the bracket at byte `c` of `at`; `lead` when it starts the line.
+  ## Whether it went on with a control statement: the `)` of its condition
+  ## does, and a `{` starting its body on a line of its own.
+  let bracket = at.text[c]
+  if bracket in Openers:
+    # A C++ attribute (`[[likely]]`) comes before the statement it is of.
+    let attribute =
+      reader.language == langCpp and bracket == '[' and c < at.text.high and
+      at.text[c + 1] == '['
+    if reader.atStatement and reader.stack[^1].statement == skNone and not attribute:
+      reader.stack[^1].statement = if bracket == '{': skBraced else: skOther
+      if bracket == '{':
+        # The block is the statement's body: it goes where the statement
+        # goes, or where its own line is when it starts one (GNU's style).
+        let anchor =
+          if lead:
+            reader.here
+          else:
+            reader.stack[^1].anchor
+        reader.open($bracket)
+        reader.stack[^1].anchor = anchor
+        return lead
+    reader.open($bracket)
+    return false
+  let i = reader.closeBracket(bracket)
+  if i > 0 and not reader.stack[i - 1].isBracket and bracket == ')' and
+      reader.stack[i - 1].header:
+    reader.stack[i - 1].header = false
+    # Its `else` goes to the statement, not to a `)` first on a line.
+    reader.goOn(i - 1, lead = false)
+    return true
+  false
+
+proc endsBody(reader: BlockReader, bracket: char, t: LineToken): bool =
+  ## Whether `bracket`, just read, may end the statement a control statement
+  ## holds. Every statement ends with a `;` or `}` back at the depth it began
+  ## at; a `}` back at a control statement is one, but where more has to come,
+  ## as in a JSX element. A template's `${ }`, an operator, is in a string.
+  bracket == '}' and t.kind == gtPunctuation and not t.inside and reader.atStatement and
+    reader.stack[^1].statement != skNone
+
+proc bodyEnd(reader: BlockReader): StatementEnd =
+  ## How firmly a `}` ends the statement the innermost control statement holds.
+  case reader.stack[^1].statement
+  of skBraced: seFirm
+  of skTry: seTry
+  else: seOpen
+
+proc endsLine(reader: BlockReader, at: TokenLine, t: LineToken): bool =
+  ## Whether a line break after `t`, the last code of `at`, may end the
+  ## statement the innermost control statement holds: not where more has to
+  ## come (see `JsUnfinishedKinds`) or in a template, nor after an operator, `,`, `.`, `:` or word
+  ## operator, nor before the block of a statement that needs one.
+  let text = at.text[t.first .. t.last]
+  if t.continues or t.inside or reader.stack[^1].statement in {skBraced, skTry}:
+    return false
+  case t.kind
+  of gtOperator:
+    t.endsType or text in ["++", "--", "!"]
+  of gtPunctuation:
+    t.endsType or text notin [",", ".", ":"]
+  of gtKeyword:
+    text notin JsBinaryWords and text notin PrefixWords
+  else:
+    true
+
 proc wordOf(reader: BlockReader, at: TokenLine, i: int): string =
   ## The block word token `i` of `at` is; empty for none. Reserved words name
-  ## nothing in Lua, so a code token spelt as one is it.
+  ## nothing in these languages, so a code token spelt as one is it; a key or
+  ## member named so (`{ if: 1 }`, `a.if`) is no keyword.
   let t = at.tokens[i]
-  if t.kind notin CommentTokens + LongTokens + StringTokens:
-    let text = at.text[t.first .. t.last]
-    if text in LuaBlockWords:
+  let text = at.text[t.first .. t.last]
+  if reader.language == langLua:
+    if t.kind notin CommentTokens + LongTokens + StringTokens and text in LuaBlockWords:
+      return text
+  elif t.kind == gtKeyword:
+    if text in ControlWords or text in ["else", "do"] or
+        (reader.language == langCsharp and text in CsharpControlWords) or
+        (reader.language in AsiLanguages and text == "with"):
       return text
 
 proc codeHead(at: TokenLine): int =
@@ -1806,8 +2152,17 @@ proc codeHead(at: TokenLine): int =
 
 proc leadWord(reader: BlockReader, word: string): Option[Alignment] =
   ## Where a line starting with the block word `word` goes: to the anchor of
-  ## the frame it closes or goes on with. None for no frame, or for an
-  ## if-expression, whose words go on with the statement.
+  ## the frame it closes or goes on with, or of the statement an `else` or
+  ## `while` goes on with. None for no frame, or for an if-expression, whose
+  ## words go on with the statement.
+  if reader.language != langLua:
+    if word == "else":
+      let i = reader.endedIf
+      if i >= 0:
+        return some(reader.ended[i].anchor)
+    elif word == "while" and reader.stack.len > 0 and reader.stack[^1].waits:
+      return some(reader.stack[^1].anchor)
+    return
   let i = reader.luaTarget(word)
   if i >= 0 and not reader.stack[i].expression:
     return some(reader.stack[i].anchor)
@@ -1816,19 +2171,36 @@ proc lead(
     reader: BlockReader, at: TokenLine, carried = false, words = false
 ): Option[Alignment] =
   ## Where the line `at` goes when its first code closes or goes on with a
-  ## frame: to that frame's anchor. Only a word when `words`. A closer Enter
+  ## frame: to that frame's anchor. Only a word when `words`. A `{` starting
+  ## the body of a control statement goes to the statement's. A closer Enter
   ## carries down closes nothing right after an opener, where Vim's
   ## 'smartindent' steps in, or with a block open in its bracket: the line is
-  ## then as without it. Typed, it closes there.
+  ## then as without it. Typed, it closes there. One going on with a `#`
+  ## directive goes nowhere.
   let head = at.codeHead
-  if head < 0:
+  if head < 0 or reader.directive:
     return
   let word = reader.wordOf(at, head)
   if word.len > 0:
     return reader.leadWord(word)
+  if words and reader.hasEnded and reader.ending == seTry and
+      reader.goesOn(
+        at.text[at.tokens[head].first .. at.tokens[head].last],
+        at.tokens[head].kind,
+        word,
+      ):
+    # A `catch` or `finally` goes where the line of the `}` before it does.
+    var reader = reader
+    reader.withdraw()
+    return some(reader.reference)
   let column = at.tokens[head].first
-  if words or at.text[column] notin Closers or
-      not at.tokens.isCodeBracket(at.text, column):
+  if words or not at.tokens.isCodeBracket(at.text, column):
+    return
+  if at.text[column] == '{' and reader.language in BracelessLanguages:
+    if reader.atStatement and reader.stack[^1].statement == skNone:
+      return some(reader.stack[^1].anchor)
+    return
+  if at.text[column] notin Closers:
     return
   if carried and reader.opened:
     return
@@ -1842,7 +2214,17 @@ proc lead(
 proc indentOf(reader: BlockReader, at: TokenLine, carried = false): Alignment =
   ## Where the line `at`, begun where `reader` stopped, goes: to the anchor of
   ## the frame its first code closes or goes on with, else where a line begun
-  ## inside the innermost frame goes.
+  ## inside the innermost frame goes, in the statements just ended when its
+  ## first code goes on with them. One going on with a `#` directive keeps
+  ## the indent of the line before.
+  if reader.directive:
+    return (0, reader.line)
+  var reader = reader
+  inc reader.line
+  let head = at.codeHead
+  if head >= 0:
+    let t = at.tokens[head]
+    reader.settle(at.text[t.first .. t.last], t.kind, reader.wordOf(at, head))
   reader.lead(at, carried).get(reader.reference)
 
 proc readLine(reader: var BlockReader, line: int, at: TokenLine) =
@@ -1850,51 +2232,97 @@ proc readLine(reader: var BlockReader, line: int, at: TokenLine) =
   ## with a frame, is read first: the line then begins inside the innermost
   ## frame left, or is the anchor of the one it went on with. A blank line,
   ## or one that does not own its indent, begins nowhere: frames lined up on
-  ## the latter keep their anchor.
-  let own = at.ownsIndent
+  ## the latter keep their anchor. Nor does a comment, but in Lua: code
+  ## commented out may be at any depth. A `#` directive is skipped, lines it goes
+  ## on to too: `#define BEGIN {` opens nothing.
   reader.line = line
+  if reader.language in DirectiveLanguages:
+    let first = at.codeHead
+    if reader.directive or (first >= 0 and at.tokens[first].kind == gtPreprocessor):
+      reader.directive = at.text.strip(leading = false).endsWith('\\')
+      return
+  let own = at.ownsIndent
   reader.here =
     if own:
       (0, line)
     else:
       reader.indentOf(at)
   reader.opened = false
-  var placed = not own or firstNonBlankAt(at.text, 0) < 0
+  let lua = reader.language == langLua
+  var placed =
+    not own or firstNonBlankAt(at.text, 0) < 0 or (not lua and at.codeHead < 0)
   let head = if reader.lead(at).isSome: at.codeHead else: -1
   template place() =
     if not placed:
       reader.place(line)
       placed = true
 
+  var last = -1
   for i, t in at.tokens:
     if t.kind in {gtWhitespace} + CommentTokens:
       continue
+    last = i
     let
       word = reader.wordOf(at, i)
       text = at.text[t.first .. t.last]
+    if not lua:
+      reader.meet(text, t.kind, word)
     if word.len > 0:
       let lead = i == head
       if not lead:
         place()
-      if reader.readLuaWord(word, lead) and lead:
+      let goneOn =
+        if lua:
+          reader.readLuaWord(word, lead)
+        else:
+          reader.readCWord(word, lead)
+      if goneOn and lead:
         placed = true
       reader.opened = false
       continue
     if i != head:
       place()
-    reader.readLuaToken(text, t.kind)
+    if lua:
+      reader.readLuaToken(text, t.kind)
+    elif t.kind == gtPunctuation and text == ";" and reader.atStatement:
+      # It ends the statement a control statement holds, an empty one too.
+      reader.endStatement(seFirm)
     if t.kind in BracketTokens:
       for c in t.first .. t.last:
         if at.text[c] in Openers + Closers:
           let lead = i == head and c == t.first
           if not lead:
             place()
-          if reader.readLuaBracket(at.text[c], lead) and lead:
+          let goneOn =
+            if lua:
+              reader.readLuaBracket(at.text[c], lead)
+            else:
+              reader.readCBracket(at, c, lead)
+          if goneOn and lead:
             placed = true
+          if not lua and reader.endsBody(at.text[c], t):
+            # A line it starts begins inside the statement it ends, as one
+            # ending with a `;` does.
+            place()
+            reader.endStatement(reader.bodyEnd)
     let code = text.strip(leading = false)
     if code.len > 0:
       reader.opened = t.kind in BracketTokens and code[^1] in Openers
   place()
+  if lua or reader.stack.len == 0:
+    return
+  if not reader.stack[^1].isBracket and reader.stack[^1].header:
+    # A control word with no `(` after it on its line is taken for none.
+    reader.stack.setLen(reader.stack.high)
+  elif reader.language in AsiLanguages and last >= 0 and reader.atStatement and
+      reader.stack[^1].statement != skNone and reader.endsLine(at, at.tokens[last]):
+    let t = at.tokens[last]
+    reader.endStatement(
+      if t.kind == gtKeyword and at.text[t.first .. t.last] in RestrictedWords:
+        seFirm
+      else:
+        seOpen
+    )
 
 proc blockRead(
     buffer: TextBuffer, line: int, tail: seq[string] = @[]
@@ -1953,6 +2381,72 @@ proc blockAboveIndent(buffer: TextBuffer, line: int): NewLineIndent =
   ## place of `line`.
   buffer.blockIndent(line, 0, @[""])
 
+proc isBodyOf(reader: BlockReader, i: int): bool =
+  ## Whether frame `i` is a bracket right inside a control statement.
+  i > 0 and reader.stack[i].isBracket and not reader.stack[i - 1].isBracket
+
+proc inControl(reader: BlockReader): bool =
+  ## Whether a control statement says where the next line goes: one open or
+  ## just ended, or one whose bracket the last line opened.
+  if reader.hasEnded:
+    return true
+  for i in countdown(reader.stack.high, 0):
+    if not reader.stack[i].isBracket:
+      return true
+    if reader.stack[i].line != reader.line:
+      return false
+  false
+
+proc closedBody(reader: BlockReader, closer: char): Option[Alignment] =
+  ## The anchor of the bracket `closer` closes when it is right inside a
+  ## control statement.
+  for i in countdown(reader.stack.high, 0):
+    if reader.stack[i].word[0] == closer.openerOf:
+      if reader.isBodyOf(i):
+        return some(reader.stack[i].anchor)
+      return
+
+proc bodyCloserAlignment(buffer: TextBuffer, line, column: int): Option[Alignment] =
+  ## `closerAlignment` for a bracket right inside a control statement; none for
+  ## others, which go by the bracket rules.
+  let (reader, at) = buffer.blockRead(line)
+  if at.ownsIndent and not reader.directive:
+    return reader.closedBody(at.text[column])
+
+proc controlIndent(
+    buffer: TextBuffer, line, column: int, tail: seq[string]
+): Option[NewLineIndent] =
+  ## `blockIndent` where a control statement says where the line goes; none
+  ## elsewhere, where the bracket rules do.
+  if buffer.splitsLiteral(line, column):
+    return
+  let (reader, at) = buffer.blockRead(line, tail)
+  if reader.directive:
+    return
+  let head = at.codeHead
+  if head >= 0 and not reader.opened:
+    let first = at.tokens[head].first
+    if at.text[first] in Closers and at.tokens.isCodeBracket(at.text, first):
+      let anchor = reader.closedBody(at.text[first])
+      if anchor.isSome:
+        let (steps, alignTo) = anchor.get
+        return some((steps, if alignTo == line: -1 else: alignTo, 0))
+      return
+  if reader.inControl:
+    let (steps, alignTo) = reader.indentOf(at, carried = true)
+    return some((steps, if alignTo == line: -1 else: alignTo, 0))
+
+proc controlEnterIndent(
+    buffer: TextBuffer, line, split, carried: int, closing: bool
+): Option[NewLineIndent] =
+  ## `enterIndent` where a control statement says where the line goes. Code
+  ## Enter in front of it carries down stays where it is, but a closer.
+  let text = buffer.getLine(line)
+  if carried < 0:
+    return buffer.controlIndent(line, split, @[text[0 ..< split], ""])
+  if closing or firstNonBlankAt(text, 0) < split:
+    return buffer.controlIndent(line, split, @[text[0 ..< split], text[carried ..^ 1]])
+
 proc leadingWordAlignLine*(buffer: TextBuffer, line: int): int =
   ## The line `line` lines up with, or goes steps past, when it starts with a
   ## word continuing or closing a block; else -1.
@@ -1985,7 +2479,7 @@ proc enterIndent*(buffer: TextBuffer, line, split: int): NewLineIndent =
   let language = buffer.language
   if language in NoIndentLanguages:
     return
-  if language in ReaderLanguages:
+  if language == langLua:
     return buffer.blockEnterIndent(line, split)
   let
     at = buffer.tokenLine(line)
@@ -1993,6 +2487,10 @@ proc enterIndent*(buffer: TextBuffer, line, split: int): NewLineIndent =
     carried = firstNonBlankAt(text, split)
   let closing =
     carried >= 0 and text[carried] in Closers and tokens.isCodeBracket(text, carried)
+  if language in BracelessLanguages:
+    let indent = buffer.controlEnterIndent(line, split, carried, closing)
+    if indent.isSome:
+      return indent.get
   if closing and tokens.opensLast(text, split):
     return (1, -1, 0)
   if language in ShellLanguages:
@@ -2022,16 +2520,19 @@ proc aboveIndent*(buffer: TextBuffer, line: int): NewLineIndent =
   ## The indent of the line `O` opens above `line`: a step deeper than one that
   ## starts with a closer, as Vim's 'smartindent', or a word that closes a
   ## block; above an `esac`, that of the patterns, as Enter after a `;;`. In
-  ## Lua, that of a line begun there, as Enter's.
+  ## Lua, and above a blank line where a control statement in the C and JS
+  ## families says, that of a line begun there, as Enter's.
   result = (0, -1, 0)
   if buffer.language in NoIndentLanguages:
     return
-  if buffer.language in ReaderLanguages:
+  if buffer.language == langLua:
     return buffer.blockAboveIndent(line)
   let
     text = buffer.getLine(line)
     first = firstNonBlankAt(text, 0)
   if first < 0:
+    if buffer.language in BracelessLanguages:
+      return buffer.controlIndent(line, 0, @[""]).get(result)
     return
   if buffer.language in ShellLanguages and text[first].isAlphaAscii:
     let read = buffer.shellLines(line)
@@ -2049,6 +2550,8 @@ proc isBlockWord*(buffer: TextBuffer, word: string): bool =
     return false
   if buffer.language == langLua:
     return word in LuaGoingOnWords
+  if buffer.language in BracelessLanguages:
+    return word == "else" or (buffer.language != langC and word in TryGoingOnWords)
   withBlocks(buffer, blocks):
     let found = blocks.blockOf(word)
     return found.index >= 0 and not found.opens
@@ -2056,7 +2559,8 @@ proc isBlockWord*(buffer: TextBuffer, word: string): bool =
 proc typedAlignment*(buffer: TextBuffer, line, column: int): Alignment =
   ## The indent `line` takes once the character before byte `column` is typed,
   ## as Vim's 'indentkeys': a closer or a word that closes a block, first on
-  ## the line, lines up with its opener. None for no change.
+  ## the line, lines up with its opener, and a `{` starting the body of a
+  ## control statement with the statement. None for no change.
   result = (0, -1)
   let
     text = buffer.getLine(line)
@@ -2065,6 +2569,8 @@ proc typedAlignment*(buffer: TextBuffer, line, column: int): Alignment =
     return
   if column == first + 1 and text[first] in Closers:
     return buffer.closerAlignment(line, first)
+  if column == first + 1 and text[first] == '{' and buffer.language in BracelessLanguages:
+    return buffer.blockAlignment(line)
   if not buffer.isBlockWord(text[first ..< column]):
     return
   if buffer.language in ReaderLanguages:

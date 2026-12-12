@@ -1437,6 +1437,264 @@ suite "smart_indent - Lua block words":
     check buf.reindentTyped(state).isOk
     check buf.getLine(3) == "  )"
 
+suite "smart_indent - control statements without braces":
+  test "a control statement indents its one statement":
+    check indentStep("if (x)", langC) == 1
+    check indentStep("  while (a && b)", langJava) == 1
+    check indentStep("else", langCpp) == 1
+    check indentStep("do", langJavaScript) == 1
+    check indentStep("} else", langC) == 1
+    check enterAt(langC, "if (a &&\n    b)‸") == (1, 0)
+    check enterAt(langC, "if (x)‸foo();") == (1, -1)
+
+  test "after the statement the next line goes back":
+    check enterAt(langC, "  if (x)\n    foo();‸") == (0, 0)
+    check enterAt(langC, "  for (;;)\n    if (a)\n      x();‸") == (0, 0)
+    check enterAt(langC, "if (x) foo();‸") == (0, -1)
+    check enterAt(langC, "while (c);‸") == (0, -1)
+    check enterAt(langC, "  if (x) {\n    a();\n  }‸") == (0, 0)
+
+  test "a statement not ended stays in the body":
+    check enterAt(langC, "  if (x)\n    foo()‸") == (0, -1)
+    check enterAt(langC, "  if (x)\n    foo(a,‸") == (1, -1)
+    check enterAt(langJavaScript, "  if (x)\n    foo()‸") == (0, 0)
+    check enterAt(langJavaScript, "  if (x)\n    a = b +‸") == (0, -1)
+    check enterAt(langJavaScript, "  if (x)\n    a++‸") == (0, 0)
+
+  test "a `}` back at the statement's depth ends it, as a `;` does":
+    check enterAt(
+      langC, "void f() {\n  if (x)\n    switch (y) {\n    case 1: break;\n    }‸"
+    ) == (0, 1)
+    check wordLine(langC, "void f() {\n  if (x)\n    switch (y) {\n    }\n  else") == 1
+    check enterAt(
+      langJava, "void f() {\n  if (x)\n    try {\n    } catch (E e) {\n    }‸"
+    ) == (0, 1)
+    check enterAt(langCpp, "  if (x) [[likely]] {\n    a();\n  }‸") == (0, 0)
+    check wordLine(langCpp, "  if (x) [[likely]] {\n    a();\n  }\n  else") == 0
+    # A `;` after it is of the same statement.
+    check enterAt(langC, "  if (x)\n    a = (S){\n      1\n    };‸") == (0, 0)
+    check enterAt(langC, "  if (x)\n    do\n      a = (S){1};‸") == (0, 1)
+    # A template's `${ }` is in a string.
+    check enterAt(langJavaScript, "  if (x)\n    s = `${a}` +‸") == (0, -1)
+
+  test "a `catch` or `finally` goes on with the statement past its `}`":
+    check enterAt(langJava, "  if (x)\n    try {\n    }‸catch (E e) {") == (0, -1)
+    check enterAt(
+      langJavaScript, "  if (x)\n    try {\n    }\n    catch (e) {\n    }‸"
+    ) == (0, 0)
+    check enterAt(langJavaScript, "  if (x)\n    try {\n    }\n    finally {‸") ==
+      (1, -1)
+
+  test "in JS, code going on past a line break holds the statement":
+    check enterAt(langJavaScript, "if (x)\n  foo\n    .bar()‸") == (0, 0)
+    check enterAt(langJavaScript, "if (x)\n  foo‸.bar()") == (0, -1)
+    check enterAt(langJavaScript, "if (x)\n  foo‸?.bar()") == (0, -1)
+    check enterAt(langTypeScript, "  if (x)\n    y = z\n      ? 1\n      : 2‸") ==
+      (0, 0)
+    check enterAt(langJavaScript, "  if (x)\n    a = b instanceof‸") == (0, -1)
+    check enterAt(langJavaScript, "  if (x)\n    a = new‸") == (0, -1)
+    check enterAt(langTypeScript, "  if (x)\n    a = b as‸") == (0, -1)
+    # A new statement may begin with `++`, `!` or a word.
+    check enterAt(langJavaScript, "  if (x)\n    a‸++b") == (0, 0)
+    check enterAt(langJavaScript, "  if (x)\n    a‸!b") == (0, 0)
+    # Past `return` and the like, a line break always ends the statement.
+    check enterAt(langJavaScript, "  if (x)\n    return‸(a)") == (0, 0)
+
+  test "a C++ attribute does not begin the body":
+    check enterAt(langCpp, "  if (x) [[likely]]‸") == (1, -1)
+    check highlighted(langCpp, "  if (x) [[likely]]\n    {").typedAlignment(1, 5) ==
+      (0, 0)
+    check enterAt(langJavaScript, "  if (x)\n    [[a]] = b‸") == (0, 0)
+
+  test "an `else` or a `do`'s `while` lines up":
+    check wordLine(langC, "if (a)\n  if (b)\n    x();\nelse") == 1
+    check wordLine(langC, "if (a)\n  if (b)\n    x();\n  else\n    y();\n  else") == 0
+    check wordLine(langC, "x();\n  else") == -1
+    check enterAt(langC, "  do\n    x();\n  while (c)‸") == (0, -1)
+    check enterAt(langC, "do\n  x();\nwhile (c);\n  if (a)‸") == (1, -1)
+
+  test "`O` keeps the line's indent, and on a blank line goes by the statement":
+    check highlighted(langC, "if (x)\n  foo();").aboveIndent(1) == (0, -1, 0)
+    check highlighted(langC, "if (x)\n").aboveIndent(1) == (1, 0, 0)
+    check highlighted(langC, "  if (x)\n    foo();\n").aboveIndent(2) == (0, 0, 0)
+
+  test "a `#` directive is not read":
+    check enterAt(langC, "void f() {\n  if (x)\n#ifdef A‸") == (1, 1)
+    check enterAt(langC, "void f() {\n  if (x)\n#ifdef A\n    a();\n#endif‸") == (
+      0, 1
+    )
+    check indentStep("#region A", langCsharp) == 0
+    check enterAt(langC, "#define F(x) \\\n  if (x)‸") == (0, -1)
+    # Nor what is typed on a line going on with it.
+    check highlighted(langC, "  if (a) b();\n#define M(x) \\\n  if (x) y(); \\\n  else")
+      .typedAlignment(3, 6) == (0, -1)
+
+  test "a control word in a string, comment, key or member is none":
+    check indentStep("s = \"if (x)\";", langC) == 0
+    check indentStep("// if (x)", langC) == 0
+    check indentStep("if (x) // c", langC) == 1
+    check indentStep("if (x) /* c */", langC) == 1
+    check indentStep("a.if(x)", langJavaScript) == 0
+    check enterAt(langJavaScript, "o = {\n  if: 1,‸") == (0, -1)
+
+  test "a doc comment's tags are no code":
+    check enterAt(langJavaScript, "  if (x)\n    /** @type {Foo} */‸") == (1, 0)
+    check enterAt(langTypeScript, "  if (x)\n    /**\n     * @param {T} a\n     */‸") ==
+      (1, 0)
+
+  test "a control word without its condition is none":
+    check indentStep("if", langC) == 0
+    check indentStep("using System;", langCsharp) == 0
+    check indentStep("using (var r = f())", langCsharp) == 1
+    check indentStep("using (x)", langJava) == 0
+    check indentStep("with (o)", langJavaScript) == 1
+    check indentStep("with (o)", langC) == 0
+
+  test "languages that need braces keep the bracket rules":
+    check indentStep("if x", langGo) == 0
+    check indentStep("if x", langRust) == 0
+
+  test "a `}` in an expression does not end the statement":
+    check wordLine(langCpp, "for (;;)\n  if (a)\n    y = S{1}.v;\nelse") == 1
+    check enterAt(langCpp, "  if (a)\n    x = Foo{1} +‸") == (0, -1)
+    check wordLine(
+      langCsharp, "while (c)\n  if (a)\n    y = new Foo { A = 1 }.Build();\nelse"
+    ) == 1
+    check wordLine(
+      langCsharp,
+      "while (c)\n  if (a)\n    y = new Foo { A = 1 }\n      .Build();\nelse",
+    ) == 1
+    # On a line of its own, what may begin a statement does.
+    check enterAt(langC, "  if (a)\n    EACH(x) {\n    }\n  *p = 1;‸") == (0, -1)
+
+  test "the `}` of a block ends the statement for good":
+    check enterAt(langJavaScript, "if (x) { a() }\n(f)()‸") == (0, -1)
+    check enterAt(langJavaScript, "if (a)\n  for (b of c) {\n  }\n[p, q] = r‸") ==
+      (0, -1)
+    check enterAt(langJavaScript, "if (a)\n  switch (b) {\n  }\n(f)()‸") == (0, -1)
+
+  test "a line is kept where it is by Enter in front of it":
+    check enterAt(langC, "switch (x) {\n  case 1:\n    foo();\n  ‸case 2:") == (0, -1)
+    check enterAt(langC, "void f() {\n  a();\n‸#ifdef A") == (0, -1)
+    check enterAt(langC, "void f() {\n  if (a)\n    b();\n‸out:") == (0, -1)
+    check enterAt(langJavaScript, "if (x) { a() }\n‸(function () {") == (0, -1)
+
+  test "the contents of a block not indented stay so":
+    check enterAt(langCpp, "#ifdef A\nextern \"C\" {\n#endif‸") == (0, -1)
+    check enterAt(langCpp, "namespace foo {\n‸") == (0, -1)
+    check highlighted(langCpp, "namespace foo {\nint a;").aboveIndent(1) == (0, -1, 0)
+    check highlighted(langC, "int f() {\n    a();").aboveIndent(1) == (0, -1, 0)
+
+  test "a JavaScript line ending with `:` or `.` goes on":
+    check enterAt(langJavaScript, "if (x)\n  a = b ? c :‸") == (0, -1)
+    check enterAt(langJavaScript, "if (x)\n  foo.‸") == (0, -1)
+
+  test "a JSX element goes on to its closing tag":
+    for language in [langJsx, langTsx]:
+      check enterAt(language, "if (x)\n  return <div>‸") == (0, -1)
+      check enterAt(language, "if (x)\n  return <div>‸</div>") == (0, -1)
+      check enterAt(language, "if (x)\n  return <div‸") == (0, -1)
+      check enterAt(language, "if (x)\n  return <div>\n    <br/>‸") == (0, -1)
+      check enterAt(language, "if (x)\n  return <div>\n    a\n  </div>‸") == (0, 0)
+      check enterAt(language, "if (x)\n  return <br/>‸") == (0, 0)
+
+  test "a TypeScript line ending with a type may end the statement":
+    check enterAt(langTypeScript, "if (x)\n  a = b as Map<string, number>‸") == (0, 0)
+    check enterAt(langTypeScript, "if (x)\n  a = b as Map<A, Map<B, C>>‸") == (0, 0)
+    check enterAt(langTypeScript, "if (x)\n  a = b as () => void‸") == (0, 0)
+    check enterAt(langTypeScript, "if (x)\n  a = b as Map<\n    A‸") == (0, -1)
+    check enterAt(langTypeScript, "if (x)\n  a = b >‸") == (0, -1)
+
+  test "a JavaScript statement waits for its `{` past a line break":
+    for head in ["switch (y)", "try", "try {\n  } catch (e)"]:
+      check enterAt(langJavaScript, "if (x)\n  " & head & "‸") == (0, -1)
+    check enterAt(langJavaScript, "if (x)\n  switch (y)\n  {\n  }‸") == (0, 0)
+    # Words of other languages are names.
+    check enterAt(langJavaScript, "if (x)\n  checked = true‸") == (0, 0)
+
+  test "a CSS template over lines holds the statement":
+    check wordLine(
+      langJavaScript,
+      "for (const a of b)\n  if (a)\n    s = css`\n      color: red;\n    `\nelse",
+    ) == 1
+
+  test "an `else` goes to its `if`, not to a deeper `{` or `)`":
+    check wordLine(langC, "  if (x)\n    {\n      a();\n    }\n  else") == 0
+    check enterAt(langC, "  if (x)\n    {‸") == (1, -1)
+    check highlighted(langC, "  if (x)\n    {\n      a();\n  }").typedAlignment(3, 3) ==
+      (0, 1)
+    check wordLine(langC, "  if (\n    x\n    )\n    a();\n  else") == 0
+
+  test "brackets in a `#define` over lines keep the bracket rules":
+    check enterAt(langC, "#define M(x) do { \\‸") == (1, -1)
+    check highlighted(langC, "#define M(x) \\\n  do { \\\n    x; \\\n    }")
+      .typedAlignment(3, 5) == (0, 1)
+
+  test "a `}` in a JSX element does not end the statement":
+    for language in [langJsx, langTsx]:
+      check enterAt(language, "{\n  if (x)\n    return <A\n      b={c}‸") == (0, -1)
+      check enterAt(language, "if (x)\n  return <p>{a} text</p>‸") == (0, 0)
+      check wordLine(language, "for (;;)\n  if (x)\n    return <p>{a}</p>\nelse") == 1
+
+  test "a word past a `}` goes on with the expression":
+    for code in [
+      "b = new Foo { A = 1 } as Bar;", "b = c is { A: 1 } d;",
+      "b = c is { A: 1 } or { A: 2 };", "b = c is { A: 1 }\n    or { A: 2 };",
+    ]:
+      check enterAt(langCsharp, "if (x)\n  " & code & "‸") == (0, 0)
+    check wordLine(
+      langCsharp, "while (c)\n  if (a)\n    b = new Foo { A = 1 } as Bar;\nelse"
+    ) == 1
+    check enterAt(langCpp, "if (x)\n  b = S{1} and c;‸") == (0, 0)
+    check enterAt(langTypeScript, "if (x)\n  a = b as { c: 1 } extends D ? E : F‸") ==
+      (0, 0)
+    # But a word of a control statement does not.
+    check wordLine(langC, "do\n  EACH(x) { } while (c);\nelse") == -1
+    check enterAt(langC, "  do\n    EACH(x) { } while (c);‸") == (0, 0)
+
+  test "a binary operator first on a line goes on past a `}`":
+    for op in ["&&", "!=", "&& !", "&&!", "=="]:
+      check enterAt(langCsharp, "if (x)\n  b = c is { A: 1 }\n    " & op & " d;‸") ==
+        (0, 0)
+    check wordLine(
+      langCsharp, "{\n  if (x)\n    return c is { A: 1 }\n      && d;\nelse"
+    ) == 1
+    for unary in ["*p = 1;", "**p = 1;", "&p;", "!p;", "++p;"]:
+      check enterAt(langC, "  if (a)\n    EACH(x) {\n    }\n  " & unary & "‸") ==
+        (0, -1)
+
+  test "a comment's indent sets no other line's":
+    check enterAt(langC, "void f() {\n  if (a)\n    b();\n//  c();\n  ‸") == (0, 1)
+    check enterAt(langC, "  if (a)\n//  c();‸") == (1, 0)
+    check enterAt(langC, "  if (a)\n    b();\n    // c‸") == (0, 0)
+
+  test "a JavaScript function, class, type or ternary not whole goes on":
+    for head in ["a = function ()", "a = class", "a = class extends B", "a = b ? c"]:
+      check enterAt(langJavaScript, "if (x)\n  " & head & "‸") == (0, -1)
+    check enterAt(langTypeScript, "if (x)\n  a = function (): void‸") == (0, -1)
+    check enterAt(langTypeScript, "if (x)\n  a = b as Map<\n    A extends B‸") ==
+      (0, -1)
+    check enterAt(
+      langTypeScript, "if (x)\n  a = function (): { b: 1 } {\n    c()\n  }‸"
+    ) == (0, 0)
+    const body = "{\n  if (x)\n    a = function ()\n    {\n      b()\n    }"
+    check enterAt(langJavaScript, body & "‸") == (0, 1)
+    check wordLine(langJavaScript, body & "\nelse") == 1
+    check enterAt(langJavaScript, "if (x)\n  a = b ? c : d‸") == (0, 0)
+
+  test "C++'s `if consteval` is a whole header":
+    for head in ["if consteval", "if !consteval"]:
+      check wordLine(langCpp, "if (x)\n  " & head & " {\n    a();\n  }\n  else") == 1
+      check enterAt(langCpp, "  " & head & " {\n    a();\n  }‸") == (0, 0)
+
+  test "a typed `catch` or `finally` goes to its `try`":
+    for language in [langCsharp, langJava, langJavaScript]:
+      for word in ["catch", "finally"]:
+        let text = "{\n  if (a)\n    try\n    {\n      b();\n    }\n  "
+        check highlighted(language, text & word).typedAlignment(6, 2 + word.len) ==
+          (0, 5)
+    check highlighted(langJava, "try {\n}\n  catch").typedAlignment(2, 7) == (0, -1)
+
 suite "smart_indent - aboveIndent":
   test "A line starting with a closer opens a deeper line above":
     check aboveDeeper(langC, "    }", 0)

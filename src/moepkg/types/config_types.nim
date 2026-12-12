@@ -176,7 +176,11 @@ type
       cfg,
       cfgDocDescription:
         "Language-aware indent on Enter, o, O and a typed closer: by brackets in " &
-        "code languages, plus block words (if/then/fi, do/done, case/esac) in " &
+        "code languages, plus the one statement a control statement takes " &
+        "without braces (`if (x)`, then `foo();`) in C, C++, C#, Java, " &
+        "JavaScript and TypeScript, where a typed `else` goes to its `if`, a " &
+        "typed `catch` or `finally` to its `try` and a typed `{` to its control " &
+        "statement, block words (if/then/fi, do/done, case/esac) in " &
         "Bash and Zsh and (if/then/end, do/end, function/end, repeat/until) in " &
         "Lua, a trailing `:` in Python and YAML, and " &
         "var/let/const/type, trailing or/and/object/" &
