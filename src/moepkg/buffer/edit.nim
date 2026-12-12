@@ -340,7 +340,7 @@ proc swapSpans(
     return ok(())
 
   b.captureSnapshotIfNeeded()
-  let driftedBefore = b.historyDrifted
+  let textIdBefore = b.textId
   for i, hunk in hunks:
     let lenBefore = b.len
     try:
@@ -364,8 +364,8 @@ proc swapSpans(
       b.discardPendingSnapshot()
       if not rolledBack:
         return err("Failed to replace lines, buffer left partially rewritten: " & e.msg)
-      # The old text is back, so the history describes it again.
-      b.historyDrifted = driftedBefore
+      # The old text is back whole.
+      b.textId = textIdBefore
       return err("Failed to replace lines: " & e.msg)
 
   # Line arrays follow in pushUndoChange.
@@ -420,6 +420,10 @@ type NoUndoSwap* = object
     ## The overlay on each hunk's replaced rows, which moving back across the
     ## swap cannot rebuild: it drops the tokens an edit cuts into.
   version: int ## The buffer's contentVersion just after the swap
+  textIdBefore: int64 ## The buffer's textId before the swap
+  movedSave: bool
+    ## The buffer was saved before the swap, which is no change to save, so
+    ## the saved text moved with it and moves back with taking it back.
   indentFolds: Option[FoldSnapshot]
     ## The indent folds before the swap, which a swap leaves as they are and
     ## taking it back puts back.
@@ -449,9 +453,14 @@ proc replaceLineSpansNoUndo*(
   var indentFolds = none(FoldSnapshot)
   if b.foldMethod == fmIndent and b.foldState.indentKey.synced:
     indentFolds = some(b.foldState.snapshot)
+  let
+    textIdBefore = b.textId
+    movedSave = b.isAtSavedState
   for hunk in hunks:
     b.backendReplaceLines(hunk.start, hunk.oldText.len, hunk.newText)
   b.advanceContentVersion()
+  if movedSave:
+    b.savedTextId = b.textId
   let change = BufferChange(
     kind: ckReplaceLines, replaceLinesHunks: hunks, replaceLinesRows: rrKeep
   )
@@ -464,6 +473,8 @@ proc replaceLineSpansNoUndo*(
       change: change,
       semantic: semantic,
       version: b.contentVersion,
+      textIdBefore: textIdBefore,
+      movedSave: movedSave,
       indentFolds: indentFolds,
     )
   )
@@ -476,9 +487,13 @@ proc refreshRows*(b: TextBuffer, spans: openArray[LineEdit]): Result[(), string]
   let hunks = ?b.hunksOf(spans, pastReadOnly = true)
   if hunks.len == 0:
     return ok(())
+  let saved = b.isAtSavedState
   for hunk in hunks:
     b.backendReplaceLines(hunk.start, hunk.oldText.len, hunk.newText)
   b.advanceContentVersion()
+  if saved:
+    # Nothing to save, so the saved text moves with it.
+    b.savedTextId = b.textId
   let change = BufferChange(
     kind: ckReplaceLines, replaceLinesHunks: hunks, replaceLinesRows: rrKeep
   )
@@ -503,7 +518,9 @@ proc revertNoUndo*(b: TextBuffer, swap: NoUndoSwap): bool =
   ## folds and bookmarks, though previews drop none.
   if not b.isLatest(swap):
     return false
-  let hunks = swap.change.replaceLinesHunks
+  let
+    hunks = swap.change.replaceLinesHunks
+    moveSaveBack = swap.movedSave and b.isAtSavedState
   # Advanced first: if a hunk fails part way, `swap` no longer says where the
   # rows are, and isLatest must say so.
   b.advanceContentVersion()
@@ -513,6 +530,10 @@ proc revertNoUndo*(b: TextBuffer, swap: NoUndoSwap): bool =
   if swap.indentFolds.isSome and b.foldMethod == fmIndent:
     b.foldState.restoreSnapshot(swap.indentFolds.get)
   b.shiftLineArraysUnmarked(swap.change, undone = true)
+  # Every hunk went back, so the text is the one before the swap.
+  if moveSaveBack:
+    b.savedTextId = swap.textIdBefore
+  b.textId = swap.textIdBefore
   if not b.highlight.isNil:
     var shift = 0
     for k, hunk in hunks:

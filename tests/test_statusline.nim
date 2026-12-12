@@ -77,8 +77,8 @@ proc createTestTextBuffer(
   if filePath.len > 0:
     result.takeName(filePath)
   if modified:
-    # Simulate modification by incrementing changeSeq
-    result.changeSeq = 1
+    # Simulate modification by a change undo did not record
+    result.markUnrecordedChange()
 
 proc createMultiLineBuffer(lineCount: int, filePath: string = ""): TextBuffer =
   ## Create a TextBuffer with multiple lines for testing
@@ -378,7 +378,7 @@ suite "StatusLine - buildFileDisplay":
 
   test "The preserved-work mark goes ahead of the path and the changed mark":
     let textBuffer = createTestTextBuffer("/path/to/file.nim")
-    textBuffer.changeSeq = textBuffer.savedSeq + 1
+    textBuffer.markUnrecordedChange()
     var config = createTestStatusLineConfig()
     config.directory = false
 
@@ -403,7 +403,7 @@ suite "StatusLine - buildFileDisplay":
 
   test "A file name's trailing space is kept ahead of the changed mark":
     let textBuffer = createTestTextBuffer("/path/to/notes ")
-    textBuffer.changeSeq = textBuffer.savedSeq + 1
+    textBuffer.markUnrecordedChange()
     var config = createTestStatusLineConfig()
     config.directory = false
 

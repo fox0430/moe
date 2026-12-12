@@ -151,7 +151,7 @@ proc plantLegacySession(
 proc markEdited(buf: TextBuffer) =
   ## Modified, holding text its file does not: what a preserve is for. A
   ## buffer still holding what it last read is skipped.
-  buf.changeSeq = buf.savedSeq + 1
+  buf.markUnrecordedChange()
   buf.lastLoadedContent = none(ContentFingerprint)
 
 suite "emergency - emergencySaveBuffers":
@@ -531,7 +531,7 @@ suite "emergency - emergencySaveBuffers":
 
       let buf = newTextBuffer("", some(fifo))
       discard e.vsplitWithBuffer(buf)
-      buf.changeSeq = buf.savedSeq + 1
+      buf.markUnrecordedChange()
       # Zero bytes, the size a pipe reports, and what it last read.
       buf.endOfLine = false
       require buf.getFileContent().len == 0

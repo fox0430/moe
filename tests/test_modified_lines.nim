@@ -162,19 +162,19 @@ suite "ModifiedLines - Undo/Redo Restoration":
 
   test "Undo to saved state clears all markers":
     let b = newTextBuffer("hello")
-    # savedSeq == 0 initially
+    # The initial text is the saved one
     discard b.insertText(BufferPosition(line: 0, column: 5), "!")
     check b.modifiedLines[0] == lmkModified
 
     discard b.undo()
-    # changeSeq == savedSeq → all markers should be cleared
+    # Back at the saved text → all markers should be cleared
     check b.modifiedLines[0] == lmkUnmodified
 
   test "Undo past saved state keeps markers from savedModifiedLines":
     let b = newTextBuffer("hello")
     discard b.insertText(BufferPosition(line: 0, column: 5), "!")
     b.markSaved()
-    # Now savedSeq matches current changeSeq
+    # Now the current text is the saved one
     check b.modifiedLines[0] == lmkUnmodified
 
     discard b.insertText(BufferPosition(line: 0, column: 6), "?")
@@ -638,17 +638,17 @@ suite "ModifiedLines - PieceTable snapshot delta undo/redo":
     check b.modifiedLines[2] == lmkUnmodified
 
   test "applyUndo/applyRedo restore values without the saved-state force-clear":
-    # The single-edit tests above undo back to savedSeq(=0), so undo()'s
+    # The single-edit tests above undo back to the saved text, so undo()'s
     # saved-state clear (sets every line lmkUnmodified) produces the asserted
-    # state and would pass even if applyUndo were a no-op. Two edits keep
-    # savedSeq at 0 while we undo only the second, so changeSeq != savedSeq and
-    # the restored markers come solely from the delta apply, not the clear.
+    # state and would pass even if applyUndo were a no-op. Two edits with only
+    # the second undone stay off the saved text, so the restored markers come
+    # solely from the delta apply, not the clear.
     let b = ptBuf("aaa\nbbb\nccc\nddd")
     discard b.insertText(BufferPosition(line: 1, column: 3), "X") # edit1: line1
     discard b.deleteLine(3) # edit2: shrink to 3 lines
     check b.len == 3
     check b.modifiedLines[1] == lmkModified
-    discard b.undo() # undo edit2 only; changeSeq != savedSeq, no force-clear
+    discard b.undo() # undo edit2 only; not the saved text, no force-clear
     check b.len == 4
     check b.modifiedLines.len == 4
     check b.modifiedLines[1] == lmkModified # grow path must keep line1 modified

@@ -816,7 +816,7 @@ suite "Buffer - Modified Flag":
     let r = b.undo()
     check r.isOk
     check b.getLine(0) == "test"
-    check b.changeSeq == b.savedSeq
+    check b.changeSeq == 0
     check not b.isModified
 
   test "isModified true after redo of multi-change transaction":
@@ -861,10 +861,10 @@ suite "Buffer - Modified Flag":
 
     discard b.undo()
     check b.getLine(0) == "test"
-    check b.changeSeq == b.savedSeq
+    check b.changeSeq == 0
     check not b.isModified
 
-  test "isModified after save -> undo -> different edit (savedSeq collision)":
+  test "isModified after save -> undo -> different edit (changeSeq collision)":
     # Regression: undo restores changeSeq, so a subsequent different edit can
     # re-hit the saved value and mask a dirty buffer (silent loss on :q).
     let b = newTextBuffer("")

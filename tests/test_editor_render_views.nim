@@ -2588,7 +2588,7 @@ suite "renderSplitView - Buffer manager colors":
     active.takeName("/active.nim")
     let modified = newTextBuffer("x")
     modified.takeName("/modified.nim")
-    modified.changeSeq.inc
+    modified.markUnrecordedChange()
     let plain = newTextBuffer("x")
     plain.takeName("/plain.nim")
     e.addBuffer(plain)
@@ -2625,7 +2625,7 @@ suite "renderSplitView - Buffer manager colors":
     active.takeName("/active.nim")
     let modified = newTextBuffer("x")
     modified.takeName("/modified.nim")
-    modified.changeSeq.inc
+    modified.markUnrecordedChange()
     e.addBuffer(modified)
 
     let state = newBufferManagerState()
