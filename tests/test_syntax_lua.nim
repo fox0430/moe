@@ -158,6 +158,82 @@ suite "syntax_lua - strings":
     check tokens("\"oops\nlocal x") ==
       @[(gtStringLit, "\"oops"), (gtKeyword, "local"), (gtIdentifier, "x")]
 
+  test "a trailing backslash goes on with the next line":
+    check tokens("s = \"x \\\nend\"\nend") ==
+      @[
+        (gtIdentifier, "s"),
+        (gtOperator, "="),
+        (gtStringLit, "\"x "),
+        (gtEscapeSequence, "\\\n"),
+        (gtStringLit, "end\""),
+        (gtKeyword, "end"),
+      ]
+    check tokens("s = \"x \\\r\nend\"")[^1] == (gtStringLit, "end\"")
+
+  test "`\\z` skips the blanks and line break after it":
+    check tokens("s = 'a\\z  \n   end' if") ==
+      @[
+        (gtIdentifier, "s"),
+        (gtOperator, "="),
+        (gtStringLit, "'a"),
+        (gtEscapeSequence, "\\z  \n"),
+        (gtStringLit, "   end'"),
+        (gtKeyword, "if"),
+      ]
+
+  test "`\\z` skips blank lines too":
+    check tokens("s = 'a\\z\n\n \t\n  b' end") ==
+      @[
+        (gtIdentifier, "s"),
+        (gtOperator, "="),
+        (gtStringLit, "'a"),
+        (gtEscapeSequence, "\\z\n"),
+        (gtStringLit, "\n"),
+        (gtStringLit, " \t\n"),
+        (gtStringLit, "  b'"),
+        (gtKeyword, "end"),
+      ]
+
+  test "a `\\r` after the line break is the next line's":
+    check tokens("s = \"a\\\n\rb\" end")[^2 .. ^1] ==
+      @[(gtIdentifier, "b"), (gtStringLit, "\" end")]
+
+  test "a buffer ending on a `\\` or `\\z` keeps the string for the next chunk":
+    for (src, carry) in [
+      ("s = \"a \\", lcLine),
+      ("s = \"a \\\r", lcLine),
+      ("s = 'a\\z  ", lcBlanks),
+      ("s = 'a\\z\n", lcBlanks),
+      ("s = 'a\\z\n  ", lcBlanks),
+    ]:
+      var g: GeneralTokenizer
+      g.initGeneralTokenizer(src)
+      while true:
+        g.getNextToken(langLua)
+        if g.kind == gtEof:
+          break
+      check g.state == gtStringLit
+      check g.lang.lua.carry == carry
+    for src in ["s = \"a\\\\", "s = \"a\\t", "s = `a {x}", "s = \"a \\\n"]:
+      var g: GeneralTokenizer
+      g.initGeneralTokenizer(src)
+      while true:
+        g.getNextToken(langLua)
+        if g.kind == gtEof:
+          break
+      check g.state == gtNone
+
+  test "a string goes on only through an escape":
+    check tokens("s = \"a \\\nb\nend") ==
+      @[
+        (gtIdentifier, "s"),
+        (gtOperator, "="),
+        (gtStringLit, "\"a "),
+        (gtEscapeSequence, "\\\n"),
+        (gtStringLit, "b"),
+        (gtKeyword, "end"),
+      ]
+
   test "the other quote inside a string is not a terminator":
     check firstToken("\"it's\"") == (gtStringLit, "\"it's\"")
 
@@ -240,7 +316,7 @@ suite "syntax_lua - structural invariants":
     ## comment markers, escape backslashes, quotes, operator chars. This is
     ## deliberately not a Lua grammar — the invariants below must hold on any
     ## input, not just legal programs.
-    const alphabet = "-\\\"'<>=~!/*+%&|^:.[]() \tabc012"
+    const alphabet = "-\\\"'<>=~!/*+%&|^:.[](){}`z \t\nabc012"
     let n = minLen + rng.rand(maxLen - minLen)
     result = newStringOfCap(n)
     for _ in 0 ..< n:
@@ -283,6 +359,69 @@ suite "syntax_lua - structural invariants":
           check text[0] == '\\'
         else:
           discard
+
+suite "syntax_lua - Luau interpolated strings":
+  test "the code of each `{ }` comes between the string's pieces":
+    check tokens("m = `for {x} do` end") ==
+      @[
+        (gtIdentifier, "m"),
+        (gtOperator, "="),
+        (gtStringLit, "`for "),
+        (gtPunctuation, "{"),
+        (gtIdentifier, "x"),
+        (gtPunctuation, "}"),
+        (gtStringLit, " do`"),
+        (gtKeyword, "end"),
+      ]
+
+  test "a brace in the code nests, a string in it closes on its own":
+    check tokens("`{t[{1}]}`") ==
+      @[
+        (gtStringLit, "`"),
+        (gtPunctuation, "{"),
+        (gtIdentifier, "t"),
+        (gtPunctuation, "["),
+        (gtPunctuation, "{"),
+        (gtDecNumber, "1"),
+        (gtPunctuation, "}"),
+        (gtPunctuation, "]"),
+        (gtPunctuation, "}"),
+        (gtStringLit, "`"),
+      ]
+    check tokens("`a {f(\"}\")} b` if")[^2 .. ^1] ==
+      @[(gtStringLit, " b`"), (gtKeyword, "if")]
+
+  test "an escape is its own token, a backquote in it no end":
+    check tokens("`a\\`b` end") ==
+      @[
+        (gtStringLit, "`a"),
+        (gtEscapeSequence, "\\`"),
+        (gtStringLit, "b`"),
+        (gtKeyword, "end"),
+      ]
+
+  test "it ends by its line, but its code may span lines":
+    check tokens("x = `open\nend") ==
+      @[
+        (gtIdentifier, "x"),
+        (gtOperator, "="),
+        (gtStringLit, "`open"),
+        (gtKeyword, "end"),
+      ]
+    check tokens("x = `a {\n  y\n} b` end")[^3 .. ^1] ==
+      @[(gtPunctuation, "}"), (gtStringLit, " b`"), (gtKeyword, "end")]
+    check tokens("x = `a {--[[\n]] y} b` end")[^2 .. ^1] ==
+      @[(gtStringLit, " b`"), (gtKeyword, "end")]
+
+  test "no quote is left once the code of `{` starts":
+    var g: GeneralTokenizer
+    g.initGeneralTokenizer("x = `open {y\nend z")
+    while true:
+      g.getNextToken(langLua)
+      if g.kind == gtEof:
+        break
+      if g.start >= "x = `open ".len:
+        check g.lang.lua.stringQuote == '\0'
 
 suite "syntax_lua - dispatch":
   test "getSourceLanguage resolves Lua":

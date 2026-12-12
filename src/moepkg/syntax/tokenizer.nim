@@ -255,12 +255,24 @@ type
   PythonState* = object
     commentDepth*: int
 
+  LuaCarry* = enum
+    lcNone ## The line's break ends the string.
+    lcLine ## A trailing `\` took the break: the next line goes on with it.
+    lcBlanks ## A `\z` took the break: blank lines are skipped too.
+
   LuaState* = object
     longBracketLevel*: int
       ## `=` count of the long bracket currently open (`[[` is 0, `[==[` is 2).
       ## Only meaningful while `state` is `gtLongComment`/`gtLongStringLit`.
     stringQuote*: char
-      ## Quote that opened the single-line string parked on a backslash escape.
+      ## Quote of the string open across a token boundary: parked on an escape,
+      ## gone on to the next line by a trailing `\` or `\z`, or a Luau
+      ## interpolated string (`` ` ``) left for its `{`. `\0` when none.
+    interpolation*: string
+      ## Luau interpolated strings open, innermost last: `` ` `` for the
+      ## string, `i` for the code of its `{ }`, `b` for a brace in that code.
+      ## Lines do not bound it: the code may span lines.
+    carry*: LuaCarry ## How the open string goes on past its line's break.
 
   NimState* = object
     commentDepth*: int

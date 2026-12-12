@@ -833,9 +833,21 @@ proc luaCorpus(): seq[seq[string]] =
   ## `--[==[ ]==]` comments span lines and resume through
   ## `lang.lua.longBracketLevel`, so an edit to the opening delimiter has to
   ## re-colour every line to the matching terminator. Also covers quoted
-  ## strings with escapes (line-bounded), `::labels::`, hex/exponent numbers
-  ## and the `#` length operator.
+  ## strings with escapes, `::labels::`, hex/exponent numbers
+  ## and the `#` length operator. A quoted string goes on to the next line
+  ## after a trailing `\` or `\z` (`lang.lua.stringQuote`, `carry`), and
+  ## a Luau interpolated string nests code in `{ }` (`lang.lua.interpolation`)
+  ## that may span lines.
   result = @[
+    @[
+      "local s = \"one \\", "end two\"", "local z = 'a\\z", "   end b'",
+      "local w = 'a\\z", "", "  end b'", "if s then print(s) end",
+    ],
+    @[
+      "local m = `for {x} and {t[{1}]} do`", "local n = `a {f(\"}\")} b`",
+      "local u = `open {y", "end", "} z`", "local v = `a {", "  f(x)", "} b`",
+      "local e = `a\\`b {c}`",
+    ],
     @[
       "local function greet(name)", "  print(\"Hello, \" .. name)", "end",
       "greet('world')",
@@ -1509,6 +1521,38 @@ suite "Incremental Highlight Chunk Boundary":
     check checkChunkEquivalence(
       buf, Highlight(colorSegments: segs), fullHighlight(buf, lang), "CDATA open"
     )
+
+  test "Lua: a string carried on by `\\` or `\\z` across the chunk boundary":
+    # Line 99 ends chunk 1 without its line break, so the string carried on
+    # by the escape must still reach the lines after it.
+    for tail in [
+      @["s = \"one \\", "end two\""],
+      @["s = \"one \\\r", "end two\""],
+      @["s = 'a\\z", "end b'"],
+      @["s = 'a\\z  ", "", "end b'"],
+      @["s = 'a\\z", "", "", "end b'"],
+    ]:
+      var buf: seq[string]
+      for i in 0 ..< 99:
+        buf.add(&"local v{i} = {i}")
+      buf.add(tail)
+      for i in 0 .. 20:
+        buf.add(&"if v{i} then print(v{i}) end")
+
+      let lang = SourceLanguage.langLua
+      let (segs0, states0) =
+        initHighlightIncremental(buf, 0, buf.high, TokenizerState(), @[], lang)
+      var segs = segs0
+      var ih = IncrementalHighlight(lineStates: initLineStateCache(states0))
+
+      buf[2] = "local w = 2"
+      let getLine = proc(i: int): string =
+        buf[i]
+      updateHighlightIncremental(buf.len, getLine, ih, segs, 2, @[], lang)
+
+      check checkChunkEquivalence(
+        buf, Highlight(colorSegments: segs), fullHighlight(buf, lang), tail[0]
+      )
 
   test "XML: edit >100 lines below a comment opening is not skipped by convergence":
     # Regression test for the convergence guard: the MultiLineKinds rewind
