@@ -173,10 +173,10 @@ let Invariants = @[
     skipFiles: @[],
     match: matchWindowViewReplace,
     allow: @[
-      # The shared tab transition (one `setTab` in `moveWindowToTab`), the two
-      # `syncTerminalView` arms (Terminal windows hold no Insert session) and
+      # The shared tab transition (one `setTab` in `moveWindowToTab`), the one
+      # `syncTerminalView` site (Terminal windows hold no Insert session) and
       # the two `syncTabView` arms (a viewer resuming holds no session).
-      ("moepkg/editor_window_tab.nim", 5),
+      ("moepkg/editor_window_tab.nim", 4),
       ("moepkg/editor_frame.nim", 1),
       # Entry onto the listing, and onto another one when opened again over
       # itself (its exits go through `syncTabView`).
