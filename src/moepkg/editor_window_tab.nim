@@ -262,8 +262,7 @@ proc keptInside*(position: BufferPosition, buf: TextBuffer): BufferPosition =
   ## `position` moved to the nearest place `buf` has.
   result.line = clamp(position.line, 0, max(0, buf.len - 1))
   if result.line < buf.len:
-    result.column =
-      clamp(position.column, 0, max(0, buf.getLine(result.line).charLen - 1))
+    result.column = clamp(position.column, 0, max(0, buf.getLineLen(result.line) - 1))
 
 proc tabLineFor(e: Editor, win: EditorWindow, buf: TextBuffer): Option[TabLine] =
   ## Where `win` left `buf`, else where any window last did (Vim's find_wininfo).

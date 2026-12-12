@@ -425,9 +425,10 @@ proc updateCursorMarks(e: Editor) =
   e.state.matchingParenOrigin = none(BufferPosition)
   e.state.currentWord = ""
   if (wantParen or wantWord) and e.cursor.line >= 0 and e.cursor.line < buffer.len:
-    # Read once for both: a second copy of a line of megabytes costs as
-    # much memory as the line.
-    let cursorLine = buffer.getLine(e.cursor.line)
+    let shared = buffer.sharedLine(e.cursor.line)
+    template cursorLine(): untyped =
+      shared.text
+
     if wantParen:
       let pair = buffer.findMatchingParenPair(
         e.cursor, cursorLine, lookBefore = parenLooksBefore
@@ -635,12 +636,14 @@ proc renderOverlays(e: Editor, buffer: var Buffer) =
       let
         window = e.activeWindow
         cursor = window.cursor
-        lineText = e.activeBuffer.getLine(cursor.line)
+        # Read, not taken: `getLine` would hand over the kept long line and
+        # make the next frame copy it again.
+        line = e.activeBuffer.sharedLine(cursor.line)
         # Measure both columns where the renderer draws them, so the gap
         # between them survives tabs and horizontal scrolling.
-        trigger = e.renderedCellPos(window, lineText, sigHelpMgr.triggerCol)
+        trigger = e.renderedCellPos(window, line.text, sigHelpMgr.triggerCol)
         caret =
-          e.renderedCellPos(window, lineText, cursor.column, window.cursorOnTabEnd)
+          e.renderedCellPos(window, line.text, cursor.column, window.cursorOnTabEnd)
       let anchorX =
         if trigger.row != caret.row:
           # Wrapped onto different rows: the horizontal gap says nothing about
@@ -699,16 +702,17 @@ proc draw*(e: Editor, buffer: var Buffer) =
   ## Read-only projection of editor state onto the render buffer, after
   ## `stepFrame` for the same area. The one state write left is Config's screen
   ## cursor, which follows the rows it draws; see renderConfig. Caches that
-  ## check their own keys (wrap counts, the recovery index) may fill in.
-  if buffer.area.width <= 0 or buffer.area.height <= 0:
-    return
+  ## check their own keys (wrap counts, the recovery index) may fill in, and
+  ## the long line kept for the windows goes once none of them shows it.
+  beginSharedLineFrame()
+  if buffer.area.width > 0 and buffer.area.height > 0:
+    clearBuffer(buffer)
 
-  clearBuffer(buffer)
+    # Always use split view rendering - each window renders based on its own mode
+    e.renderMainContent(buffer)
 
-  # Always use split view rendering - each window renders based on its own mode
-  e.renderMainContent(buffer)
-
-  e.renderOverlays(buffer)
+    e.renderOverlays(buffer)
+  endSharedLineFrame()
 
 proc stepFrame*(e: Editor, area: Rect) =
   ## The work of one frame, drawn or not: background processing (`tick`), then

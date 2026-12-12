@@ -372,7 +372,7 @@ proc updateHighlight*(b: TextBuffer, reparseBudget: int, parsedLines: var int): 
             firstRow: 0,
             firstColumn: 0,
             lastRow: b.len - 1,
-            lastColumn: max(0, b.getLine(b.len - 1).len - 1),
+            lastColumn: max(0, b.lineByteLen(b.len - 1) - 1),
             color: EditorColorPairIndex.default,
             style: defaultStyle,
           )

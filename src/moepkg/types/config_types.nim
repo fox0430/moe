@@ -177,7 +177,8 @@ type
       cfgDocDescription:
         "Language-aware indent on Enter, o, O and a typed closer: by brackets in " &
         "code languages, plus block words (if/then/fi, do/done, case/esac) in " &
-        "Bash and Zsh, a trailing `:` in Python and YAML, and " &
+        "Bash and Zsh and (if/then/end, do/end, function/end, repeat/until) in " &
+        "Lua, a trailing `:` in Python and YAML, and " &
         "var/let/const/type, trailing or/and/object/" &
         "tuple/enum and trailing `:` or `=` in Nim"
     .}: bool

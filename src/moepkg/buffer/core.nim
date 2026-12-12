@@ -29,7 +29,7 @@ import ../types/[highlight_types, fold_join, fold_method]
 when defined(moe.matter) or defined(features.moe.matter):
   import ../syntax/matter_backend
 import ../buffer_backends/[gap_buffer, sqrt_decomp, rope, piece_table]
-import cow_seq, seq_delta, span_edit, indent_fold
+import cow_seq, seq_delta, span_edit, indent_fold, valid_utf8
 
 export cow_seq, seq_delta, span_edit, indent_fold
 export fold_join, fold_method
@@ -244,6 +244,22 @@ type
     atPlace*: MatchWalkPlace ## Where the walk over it goes on
     atStarts*: seq[int] ## The columns its matches before `atPlace` start at
     atDone*: bool ## Whether that walk has gone through it
+
+  SharedLine* = ref object
+    ## A copy of a line, its `text` never changed once made, so its readers
+    ## can share it.
+    text: string
+    valid: string # `toValidUtf8` of `text` when it differs, else empty
+    checked: bool # Whether `valid` is worked out
+    searched: bool # Whether `searchable` was read since the frame began
+    chars: int # `charLen` of `text`, -1 until counted
+
+  SharedLongLine = object ## The long line `sharedLine` keeps
+    buffer: BufferId
+    index: int
+    contentVersion: int
+    line: SharedLine ## nil for none
+    read: bool ## Whether `sharedLine` gave it since the frame began
 
   BufferEditorConfig* = object
     ## Per-buffer EditorConfig overrides (from .editorconfig files)
@@ -781,7 +797,9 @@ type
 
     # Backend storage. Reassigning this whole field swaps the backend in place
     # (see BufferStorage); read the active kind via the `backendKind` accessor.
-    storage*: BufferStorage
+    # Written only through `writeStorage`, `restoreStorageSnapshot` and
+    # `replaceStorage`, which move `contentVersion` first.
+    storage: BufferStorage
 
 const AutoBackendLargeFileThreshold* = 10 * 1024 * 1024
   # 10 MB
@@ -930,6 +948,34 @@ proc chooseBackend*(): BufferBackend =
   ## small (new / empty) buffer; callers that know the size should use
   ## `chooseBackendForFile` instead.
   chooseBackendForFile(0)
+
+var keptLong {.threadvar.}: SharedLongLine
+  ## The one long line `sharedLine` keeps, of the buffer that read one last:
+  ## one at most, however many buffers there are.
+
+proc releaseSharedLine(id: BufferId) =
+  ## Let go of the long line `sharedLine` keeps of buffer `id`.
+  if keptLong.buffer == id:
+    keptLong = SharedLongLine()
+
+proc beginSharedLineFrame*() =
+  ## Start a frame: the long line `sharedLine` keeps outlives
+  ## `endSharedLineFrame` only if the frame reads it.
+  keptLong.read = false
+  if keptLong.line != nil:
+    keptLong.line.searched = false
+
+proc endSharedLineFrame*() =
+  ## End a frame begun by `beginSharedLineFrame`. A long line the frame did
+  ## not read is let go, as no window shows it, and so is its `valid` when
+  ## the frame did not search it and no one else holds the line.
+  if keptLong.line == nil:
+    return
+  if not keptLong.read:
+    keptLong = SharedLongLine()
+  elif not keptLong.line.searched and keptLong.line.isUniqueRef:
+    keptLong.line.valid = ""
+    keptLong.line.checked = false
 
 var foldGeneration {.threadvar.}: int
   ## Gives each change to any FoldState its own gen, so copies sharing an
@@ -1433,13 +1479,42 @@ proc historyDrifted*(b: TextBuffer): bool =
 proc advanceContentVersion*(b: TextBuffer) {.inline.} =
   ## Advance the monotonic content version. Call from EVERY content-mutating
   ## path: alongside each `changeSeq` write, and from the no-undo preview
-  ## mutators that bypass `changeSeq`. It only ever increases, so it stays a
+  ## mutators that bypass `changeSeq`. The storage writes below advance it
+  ## themselves, before they write. It only ever increases, so it stays a
   ## safe cache-invalidation key. See the `contentVersion` field doc.
   ## A new version is a new text, so it gets a new `textId`; a way back that
   ## knows the text it gives sets that text's id after this.
   b.contentVersion.inc
   b.textId = b.nextTextId
   b.nextTextId.inc
+  # Let the old text go now, not when the next long line is read.
+  releaseSharedLine(b.id)
+
+# The only ways to write the storage. Each moves `contentVersion` first, once,
+# so a read during the write takes nothing from a cache of the old text.
+
+template writeStorage*(b: TextBuffer, name, body: untyped) =
+  ## Run `body`, which writes the storage of `b` by the name `name`.
+  b.advanceContentVersion()
+  block:
+    template name(): var BufferStorage =
+      b.storage
+
+    body
+
+proc replaceStorage*(b: TextBuffer, storage: sink BufferStorage) =
+  ## Put `storage` in place of the backend `b` holds.
+  b.advanceContentVersion()
+  b.storage = storage
+
+proc takeStorageSnapshot*(b: TextBuffer): PieceTableSnapshot =
+  ## The PieceTable `b` holds as it is now, for `restoreStorageSnapshot`.
+  b.storage.pieceTable.takeSnapshot()
+
+proc restoreStorageSnapshot*(b: TextBuffer, snapshot: PieceTableSnapshot) =
+  ## Put the PieceTable `b` holds back as `snapshot` took it.
+  b.advanceContentVersion()
+  b.storage.pieceTable.restoreSnapshot(snapshot)
 
 proc markUnrecordedChange*(b: TextBuffer) =
   ## Count a change undo did not record, so the buffer reads as modified.
@@ -1595,17 +1670,6 @@ proc len*(b: TextBuffer): int =
   of Rope: b.storage.rope.len
   of PieceTable: b.storage.pieceTable.len
 
-proc getLine*(b: TextBuffer, lineIndex: int): string =
-  case b.backendKind
-  of GapBuffer:
-    b.storage.gapBuffer.getLine(lineIndex)
-  of SqrtDecomp:
-    b.storage.sqrtDecomp.getLine(lineIndex)
-  of Rope:
-    b.storage.rope.getLine(lineIndex)
-  of PieceTable:
-    b.storage.pieceTable.getLine(lineIndex)
-
 proc lineByteLen*(b: TextBuffer, lineIndex: int): int =
   ## Byte length of a line, without the copy `getLine(lineIndex).len` makes.
   case b.backendKind
@@ -1617,6 +1681,81 @@ proc lineByteLen*(b: TextBuffer, lineIndex: int): int =
     b.storage.rope.lineByteLen(lineIndex)
   of PieceTable:
     b.storage.pieceTable.lineByteLen(lineIndex)
+
+proc newSharedLine*(text: sink string): SharedLine =
+  SharedLine(text: text, chars: -1)
+
+proc text*(line: SharedLine): lent string =
+  line.text
+
+proc charLen*(line: SharedLine): int =
+  ## `charLen` of `text`, counted once.
+  if line.chars < 0:
+    line.chars = line.text.charLen
+  line.chars
+
+proc searchable*(line: SharedLine): lent string =
+  ## `text` as a regex walks it: `toValidUtf8`, worked out once.
+  line.searched = true
+  if not line.checked:
+    line.checked = true
+    if line.text.hasInvalidUtf8:
+      line.valid = line.text.replaceInvalidUtf8
+  # Not an if expression: lent through one is nil once optimized.
+  if line.valid.len > 0:
+    return line.valid
+  return line.text
+
+proc keeps(b: TextBuffer, lineIndex: int): bool =
+  ## Whether `keptLong` holds line `lineIndex` of `b` as the text has it. The
+  ## length guards against a write that did not advance `contentVersion`.
+  keptLong.line != nil and keptLong.buffer == b.id and keptLong.index == lineIndex and
+    keptLong.contentVersion == b.contentVersion and
+    keptLong.line.text.len == b.lineByteLen(lineIndex)
+
+proc getLine*(b: TextBuffer, lineIndex: int): string =
+  ## A copy of line `lineIndex` the caller owns. The long line `sharedLine`
+  ## keeps is handed over when no one else holds it, so the two never sit
+  ## side by side.
+  if b.keeps(lineIndex) and keptLong.line.isUniqueRef:
+    result = move keptLong.line.text
+    keptLong = SharedLongLine()
+    return
+  case b.backendKind
+  of GapBuffer:
+    b.storage.gapBuffer.getLine(lineIndex)
+  of SqrtDecomp:
+    b.storage.sqrtDecomp.getLine(lineIndex)
+  of Rope:
+    b.storage.rope.getLine(lineIndex)
+  of PieceTable:
+    b.storage.pieceTable.getLine(lineIndex)
+
+const SharedLineMinBytes* {.intdefine.} = 64 * 1024
+  ## A line `sharedLine` keeps is at least this long. Build the tests with
+  ## `-d:SharedLineMinBytes=0` to take every line through what is kept.
+
+proc sharedLine*(b: TextBuffer, lineIndex: int): SharedLine =
+  ## Line `lineIndex` of `b`, as `getLine` reads it. A line of at least
+  ## `SharedLineMinBytes` is kept until the text changes, another long line is
+  ## read, of any buffer, or a frame ends without reading it
+  ## (`endSharedLineFrame`), so the frames that draw it and the searches on it
+  ## share one copy. Each thread keeps its own.
+  if b.keeps(lineIndex):
+    keptLong.read = true
+    return keptLong.line
+  if b.lineByteLen(lineIndex) < SharedLineMinBytes:
+    return newSharedLine(b.getLine(lineIndex))
+  # The one kept goes first, not beside the copy that takes its place.
+  keptLong = SharedLongLine()
+  result = newSharedLine(b.getLine(lineIndex))
+  keptLong = SharedLongLine(
+    buffer: b.id,
+    index: lineIndex,
+    contentVersion: b.contentVersion,
+    line: result,
+    read: true,
+  )
 
 iterator lines*(b: TextBuffer): string =
   ## Yield every line in order with a single backend traversal.
@@ -1696,7 +1835,7 @@ proc `[]`*(b: TextBuffer, lineIndex: int): string =
 proc getLineLen*(b: TextBuffer, lineIndex: int): int =
   ## Get Unicode character count of line (not byte length).
   ## Use this for cursor/column position calculations.
-  b.getLine(lineIndex).charLen
+  b.sharedLine(lineIndex).charLen
 
 # Word detection helpers for currentWord highlighting
 proc isWordChar*(r: Rune): bool =

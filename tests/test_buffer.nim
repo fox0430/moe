@@ -17,7 +17,8 @@
 #                                                                              #
 #[############################################################################]#
 
-import std/[unittest, os, sequtils, strutils, tables, times, options, unicode]
+import
+  std/[unittest, os, sequtils, strutils, tables, times, options, unicode, importutils]
 
 import pkg/[results, celina]
 
@@ -6003,3 +6004,145 @@ suite "Buffer - decodeForBuffer":
     check replaced.isErr
     check buf.getLine(0) == "keep me"
     check not buf.keepRaw
+
+suite "Buffer - sharedLine":
+  # Not empty under `-d:SharedLineMinBytes=0`: a test indexes it.
+  let long = repeat("a", max(SharedLineMinBytes, 1))
+  privateAccess(SharedLine)
+
+  test "a long line is read once while the text stays":
+    for backend in BufferBackend:
+      let b = newTextBuffer(long & "\nb", backend = backend)
+      let first = b.sharedLine(0)
+      check first.text == long
+      check b.sharedLine(0) == first
+
+  test "a short line is copied each time":
+    if SharedLineMinBytes <= "abc".len:
+      skip()
+    else:
+      let b = newTextBuffer("abc")
+      check b.sharedLine(0).text == "abc"
+      check b.sharedLine(0) != b.sharedLine(0)
+
+  test "an edit reads the line again and leaves the old copy as it was":
+    for backend in BufferBackend:
+      let b = newTextBuffer(long, backend = backend)
+      let first = b.sharedLine(0)
+      check b.insertText(BufferPosition(line: 0, column: 0), "b").isOk
+      let after = b.sharedLine(0)
+      check after != first
+      check after.text == "b" & long
+      check first.text == long
+
+  test "another long line takes its place":
+    let b = newTextBuffer(long & "\n" & long)
+    let first = b.sharedLine(0)
+    check b.sharedLine(1) != first
+    let again = b.sharedLine(0)
+    check again != first
+    check again.text == long
+
+  test "searchable replaces undecodable bytes":
+    let line = newSharedLine("a\xffb")
+    check line.searchable == "a�b"
+    check line.text == "a\xffb"
+    check newSharedLine("abc").searchable == "abc"
+
+  test "getLine takes the kept line when no one else holds it":
+    proc keptText(b: TextBuffer): pointer =
+      # In a proc of its own: the line it reads is let go when it returns.
+      b.sharedLine(0).text[0].unsafeAddr
+
+    let b = newTextBuffer(long)
+    let kept = b.keptText
+    var taken = b.getLine(0)
+    check taken == long
+    check taken[0].addr == kept
+    check b.getLine(0) == long
+
+  test "getLine copies the kept line while someone holds it":
+    let b = newTextBuffer(long)
+    let held = b.sharedLine(0)
+    check b.getLine(0) == long
+    check held.text == long
+    check b.sharedLine(0) == held
+
+  test "a long line of another buffer takes its place":
+    let
+      a = newTextBuffer(long)
+      b = newTextBuffer(long)
+      first = a.sharedLine(0)
+    discard b.sharedLine(0)
+    let again = a.sharedLine(0)
+    check again != first
+    check again.text == long
+
+  test "an edit of another buffer leaves the kept line":
+    let
+      a = newTextBuffer(long)
+      b = newTextBuffer("b")
+      first = a.sharedLine(0)
+    check b.insertText(BufferPosition(line: 0, column: 0), "x").isOk
+    check a.sharedLine(0) == first
+
+  test "a frame that does not read the long line lets it go":
+    let b = newTextBuffer(long)
+    let first = b.sharedLine(0)
+    beginSharedLineFrame()
+    endSharedLineFrame()
+    let again = b.sharedLine(0)
+    check again != first
+    check again.text == long
+
+  test "a frame that reads the long line keeps it":
+    let b = newTextBuffer(long)
+    beginSharedLineFrame()
+    let first = b.sharedLine(0)
+    endSharedLineFrame()
+    beginSharedLineFrame()
+    check b.sharedLine(0) == first
+    endSharedLineFrame()
+    check b.sharedLine(0) == first
+
+  test "a frame that does not search the long line lets its valid copy go":
+    # Each read in a proc of its own, so no temporary holds the line.
+    proc search(b: TextBuffer) =
+      discard b.sharedLine(0).searchable
+
+    proc read(b: TextBuffer) =
+      discard b.sharedLine(0)
+
+    proc hasValid(b: TextBuffer): bool =
+      b.sharedLine(0).valid.len > 0
+
+    let b = newTextBuffer(long & "\xff")
+    beginSharedLineFrame()
+    b.search
+    endSharedLineFrame()
+    check b.hasValid
+    beginSharedLineFrame()
+    b.read
+    endSharedLineFrame()
+    check not b.hasValid
+    check b.sharedLine(0).searchable == long & "\uFFFD"
+
+  test "the valid copy stays while someone else holds the line":
+    let b = newTextBuffer(long & "\xff")
+    let held = b.sharedLine(0)
+    discard held.searchable
+    beginSharedLineFrame()
+    check b.sharedLine(0) == held
+    endSharedLineFrame()
+    check held.valid.len > 0
+
+  test "a snapshot put back is read again":
+    # The same length on both sides, so only the version tells them apart.
+    let b = newTextBuffer(long & "é", backend = PieceTable)
+    let before = b.takeStorageSnapshot()
+    check b.sharedLine(0).text == long & "é"
+    check b.replaceLine(0, long & "ab").isOk
+    check b.sharedLine(0).text == long & "ab"
+    b.restoreStorageSnapshot(before)
+    check b.getLineLen(0) == long.len + 1
+    check b.sharedLine(0).text == long & "é"

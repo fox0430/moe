@@ -678,12 +678,14 @@ proc reindentTyped*(
   if pos.column <= indent.len:
     return ok(Unchanged)
   # Only words, all ASCII, are matched past the indent.
-  let alignTo = buffer.typedAlignLine(pos.line, pos.column)
+  let alignTo = buffer.typedAlignment(pos.line, pos.column)
   var
     newIndent = indent
-    aligned = alignTo >= 0
+    aligned = alignTo.line >= 0
   if aligned:
-    newIndent = state.smartRebuiltIndent(buffer, getLineIndent(buffer.getLine(alignTo)))
+    newIndent = state.smartRebuiltIndent(
+      buffer, getLineIndent(buffer.getLine(alignTo.line)), alignTo.steps
+    )
   elif moved.isSome:
     # With more typed after it, the word is still one.
     aligned = buffer.leadingWordAlignLine(pos.line) >= 0
@@ -699,7 +701,7 @@ proc reindentTyped*(
     buffer.applyIndent(state, newIndent, newIndent.len + pos.column - indent.len)
   if applied.isErr:
     return err(applied.error)
-  if alignTo >= 0 and buffer.isBlockWord(text[indent.len ..< pos.column]):
+  if alignTo.line >= 0 and buffer.isBlockWord(text[indent.len ..< pos.column]):
     state.editState.reindentedWord = some(
       ReindentedWord(
         buffer: buffer.id,
