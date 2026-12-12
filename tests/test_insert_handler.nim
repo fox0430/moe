@@ -4570,7 +4570,7 @@ suite "Insert Mode Handler - closer typed at the start of a line":
   test "without smartIndent the closer stays":
     check closerTyped(langC, "int f() {\n  ", "}", smart = false) == ("  }", 3)
 
-suite "Insert Mode Handler - shell block words":
+suite "Insert Mode Handler - block words (shell, Lua)":
   proc typed(language: SourceLanguage, text: string, smart = true): string =
     ## The buffer after typing `text`, whose lines carry no indent.
     let buf = newTextBuffer()
@@ -4983,6 +4983,28 @@ suite "Insert Mode Handler - shell block words":
 
   test "other languages have no block words":
     check typed(langC, "  x\nfi\nif a") == "  x\n  fi\n  if a"
+
+  test "Lua blocks":
+    checkTyped "if a then\n  b\nelseif c then\n  d\nelse\n  e\nend\nf", langLua
+    checkTyped "for i = 1, 3 do\n  x\nend\ny", langLua
+    checkTyped "while a\ndo\n  b\nend\nc", langLua
+    checkTyped "repeat\n  a\nuntil b\nc", langLua
+    checkTyped "do\n  a\nend\nb", langLua
+    checkTyped "local function f(a)\n  return a\nend\nx", langLua
+    checkTyped "if a then b end\nc", langLua
+    checkTyped "-- if a then\nb", langLua
+
+  test "Lua blocks in brackets and brackets in blocks":
+    checkTyped "f(function()\n  b\nend)\nc", langLua
+    checkTyped "t = {\n  a = 1,\n  f = function()\n    return 1\n  end,\n}\nx", langLua
+    checkTyped "if f(a,\n  b) then\n  c\nend", langLua
+
+  test "a Lua header over lines counts from its first line":
+    checkTyped "if a and\n  b then\n  c\nend", langLua
+    checkTyped "for k, v in\n  pairs(t) do\n  c\nend", langLua
+
+  test "a Lua name starting with a word gives the indent back":
+    checkTyped "if a then\n  endx()\n  done = 1\n  elsewhere()\nend", langLua
 
 suite "Insert Mode Handler - snippet stops across a closer's reindent":
   test "a stop in the indent keeps the closer it covered":
