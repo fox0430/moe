@@ -109,6 +109,7 @@ proc invalidatePositionStateForBuffer*(e: Editor, buf: TextBuffer) =
     # next frame finds them again.
     e.state.cursorMarksKey = none(CursorMarksKey)
     e.state.matchingParenPos = none(BufferPosition)
+    e.state.matchingParenOrigin = none(BufferPosition)
     e.state.currentWord = ""
     # A search under way still goes back on Esc to where it began, kept in the
     # new text as the windows are above.

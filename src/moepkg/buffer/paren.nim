@@ -27,6 +27,8 @@ import ./core
 const
   openBrackets = ['(', '[', '{', '<']
   closeBrackets = [')', ']', '}', '>']
+  insertBrackets = {'(', ')', '[', ']', '{', '}'}
+    ## Vim's default 'matchpairs': in Insert, `<` and `>` are mostly operators.
 
 proc scanForward*(
     line: string, fromByte: int, openChar, closeChar: char, depth: var int
@@ -58,12 +60,51 @@ proc scanBackward*(
     i.dec
   -1
 
-proc findMatchingParenPosition*(
-    b: TextBuffer, cursor: BufferPosition, cursorLine: string, maxScanLines = 2000
-): Option[BufferPosition] =
-  ## Find the position of the matching parenthesis/bracket/brace
-  ## Searches across multiple lines. Returns none if cursor is not on a bracket
-  ## or no matching bracket is found within `maxScanLines` lines of the cursor.
+type ParenPair* = object ## A bracket and the one it pairs with.
+  origin*: BufferPosition
+  match*: BufferPosition
+
+proc findParenOrigin(
+    cursor: BufferPosition, cursorLine: string, lookBefore: bool
+): Option[tuple[byte: int, pos: BufferPosition]] =
+  ## The bracket under the cursor, else with `lookBefore` the one just before
+  ## it, as Vim's matchparen does in Insert and Replace. With `lookBefore`
+  ## only `insertBrackets` count.
+  template isBracket(c: char): bool =
+    if lookBefore:
+      c in insertBrackets
+    else:
+      c in openBrackets or c in closeBrackets
+
+  let cursorByte = cursorLine.charToBytePos(cursor.column)
+  if cursorByte < cursorLine.len and cursorLine[cursorByte].isBracket:
+    return some((cursorByte, cursor))
+  if not lookBefore or cursorByte == 0:
+    return
+  # An ASCII byte is a character of its own, so the byte before is the
+  # character before when it is a bracket.
+  let before = cursorByte - 1
+  if not cursorLine[before].isBracket:
+    return
+  let column =
+    if cursorByte < cursorLine.len:
+      cursor.column - 1
+    else:
+      # A column past the line end maps to its end too.
+      cursorLine.byteToCharPos(before)
+  some((before, BufferPosition(line: cursor.line, column: column)))
+
+proc findMatchingParenPair*(
+    b: TextBuffer,
+    cursor: BufferPosition,
+    cursorLine: string,
+    lookBefore = false,
+    maxScanLines = 2000,
+): Option[ParenPair] =
+  ## Find the bracket under the cursor (or, with `lookBefore`, just before it,
+  ## and then only `()[]{}`) and its matching bracket/paren/brace. Searches across multiple lines.
+  ## Returns none if there is no such bracket or no matching bracket is found
+  ## within `maxScanLines` lines of the cursor.
   ## The line limit keeps this bounded for paren-highlight callers running on
   ## every frame against huge files (e.g. 40k-line JSON wrapped in a root
   ## object); matches further than the viewport cannot be seen anyway.
@@ -75,53 +116,62 @@ proc findMatchingParenPosition*(
   ## the lines are scanned as bytes and only a hit is turned into a column.
 
   if cursor.line < 0 or cursor.line >= b.len or cursor.column < 0:
-    return none(BufferPosition)
+    return none(ParenPair)
 
-  # `cursor.column` is a buffer column, so it is counted with `runeSizeAt`.
-  let cursorByte = cursorLine.charToBytePos(cursor.column)
-  if cursorByte >= cursorLine.len:
-    return none(BufferPosition)
-
-  let charAtCursor = cursorLine[cursorByte]
+  let found = findParenOrigin(cursor, cursorLine, lookBefore)
+  if found.isNone:
+    return none(ParenPair)
+  let
+    (originByte, origin) = found.get
+    charAtOrigin = cursorLine[originByte]
 
   var openChar, closeChar: char
   var searchForward = false
-
-  # Check if cursor is on a bracket
-  if charAtCursor in openBrackets:
-    openChar = charAtCursor
-    closeChar = closeBrackets[openBrackets.find(charAtCursor)]
+  if charAtOrigin in openBrackets:
+    openChar = charAtOrigin
+    closeChar = closeBrackets[openBrackets.find(charAtOrigin)]
     searchForward = true
-  elif charAtCursor in closeBrackets:
-    closeChar = charAtCursor
-    openChar = openBrackets[closeBrackets.find(charAtCursor)]
-    searchForward = false
   else:
-    return none(BufferPosition)
+    closeChar = charAtOrigin
+    openChar = openBrackets[closeBrackets.find(charAtOrigin)]
+
+  template pair(index: int, text: string, hit: int): Option[ParenPair] =
+    some(
+      ParenPair(
+        origin: origin,
+        match: BufferPosition(line: index, column: text.byteToCharPos(hit)),
+      )
+    )
 
   var depth = 1
   if searchForward:
-    let hit = cursorLine.scanForward(cursorByte + 1, openChar, closeChar, depth)
+    let hit = cursorLine.scanForward(originByte + 1, openChar, closeChar, depth)
     if hit >= 0:
-      return
-        some(BufferPosition(line: cursor.line, column: cursorLine.byteToCharPos(hit)))
+      return pair(cursor.line, cursorLine, hit)
     for lineIndex in cursor.line + 1 .. min(b.len - 1, cursor.line + maxScanLines):
       let line = b.getLine(lineIndex)
       let hit = line.scanForward(0, openChar, closeChar, depth)
       if hit >= 0:
-        return some(BufferPosition(line: lineIndex, column: line.byteToCharPos(hit)))
+        return pair(lineIndex, line, hit)
   else:
-    let hit = cursorLine.scanBackward(cursorByte - 1, openChar, closeChar, depth)
+    let hit = cursorLine.scanBackward(originByte - 1, openChar, closeChar, depth)
     if hit >= 0:
-      return
-        some(BufferPosition(line: cursor.line, column: cursorLine.byteToCharPos(hit)))
+      return pair(cursor.line, cursorLine, hit)
     for lineIndex in countdown(cursor.line - 1, max(0, cursor.line - maxScanLines)):
       let line = b.getLine(lineIndex)
       let hit = line.scanBackward(line.high, openChar, closeChar, depth)
       if hit >= 0:
-        return some(BufferPosition(line: lineIndex, column: line.byteToCharPos(hit)))
+        return pair(lineIndex, line, hit)
 
-  return none(BufferPosition)
+  return none(ParenPair)
+
+proc findMatchingParenPosition*(
+    b: TextBuffer, cursor: BufferPosition, cursorLine: string, maxScanLines = 2000
+): Option[BufferPosition] =
+  ## The bracket matching the one under the cursor (see `findMatchingParenPair`).
+  let pair = b.findMatchingParenPair(cursor, cursorLine, maxScanLines = maxScanLines)
+  if pair.isSome:
+    return some(pair.get.match)
 
 proc findMatchingParenPosition*(
     b: TextBuffer, cursor: BufferPosition, maxScanLines = 2000

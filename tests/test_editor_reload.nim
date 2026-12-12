@@ -778,6 +778,7 @@ suite "editor_reload - every position naming the buffer survives a shrink":
     e.state.preferredColumn = 3
     e.activeWindow.viewport.topLine = 4
     e.state.matchingParenPos = some(BufferPosition(line: 5, column: 2))
+    e.state.matchingParenOrigin = some(BufferPosition(line: 5, column: 3))
     e.state.input.search.startPos = BufferPosition(line: 5, column: 0)
     e.state.jumpList = initJumpList(
       @[
@@ -798,6 +799,7 @@ suite "editor_reload - every position naming the buffer survives a shrink":
         check window.preferredColumn <= buf.getLine(window.cursor.line).len
         check window.viewport.topLine < buf.len
     check e.state.matchingParenPos.isNone
+    check e.state.matchingParenOrigin.isNone
     check e.state.input.search.startPos.line < buf.len
     if e.state.input.search.startView.isSome:
       check e.state.input.search.startView.get.topLine < buf.len

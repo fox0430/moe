@@ -1221,6 +1221,8 @@ type
     contentVersion*: int
     cursor*: BufferPosition
     wantParen*, wantWord*: bool
+    parenLooksBefore*: bool
+      ## In Insert and Replace the bracket just before the cursor counts too.
 
   EditorState* = ref object
     activeWindow*: EditorWindow
@@ -1230,6 +1232,9 @@ type
     cursorVisible*: bool # Whether the terminal cursor should be visible
     matchingParenPos*: Option[BufferPosition]
       # Position of matching paren (for highlighting)
+    matchingParenOrigin*: Option[BufferPosition]
+      ## The bracket `matchingParenPos` pairs with, painted too in Insert and
+      ## Replace, where the cursor does not cover it.
     currentWord*: string # Word under cursor (for currentWord highlighting)
     cursorMarksKey*: Option[CursorMarksKey]
       ## What `matchingParenPos` and `currentWord` were found from
