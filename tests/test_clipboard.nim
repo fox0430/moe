@@ -29,6 +29,8 @@ import ../src/moepkg/clipboard {.all.}
 import ../src/moepkg/config
 import ../src/moepkg/encoding
 
+import clipboard_test_helper
+
 proc isProcessReaped*(p: Process, timeoutMs = 500): bool =
   ## Wait up to timeoutMs for p to be reaped, tolerating scheduler delay
   ## beyond ReapTimeoutMs=200. Returns true if peekExitCode != -1.
@@ -102,22 +104,6 @@ suite "clipboard: getClipboardCommand":
     check cmd.isSome
     check cmd.get() == @["pbcopy"]
 
-proc isToolAvailable(cmd: string): bool =
-  try:
-    let (_, exitCode) = execCmdEx("which " & cmd)
-    result = exitCode == 0
-  except CatchableError:
-    result = false
-
-proc isXclipAvailable(): bool =
-  existsEnv("DISPLAY") and isToolAvailable("xclip")
-
-proc isXselAvailable(): bool =
-  existsEnv("DISPLAY") and isToolAvailable("xsel")
-
-proc isWlClipboardAvailable(): bool =
-  existsEnv("WAYLAND_DISPLAY") and isToolAvailable("wl-copy")
-
 proc readClipboardWithRetry(
     tool: ClipboardTool, expected: string, maxRetries: int = 10, delayMs: int = 100
 ): Result[string, string] =
@@ -145,7 +131,7 @@ proc killClipboardOwner(tool: ClipboardTool) =
 
 suite "clipboard: readFromClipboardSync and writeToClipboardSync":
   test "write and read with xclip":
-    if not isXclipAvailable():
+    if not canUseClipboardTool(cbtXclip):
       skip()
     else:
       let testText = "moe editor clipboard test - xclip"
@@ -160,7 +146,7 @@ suite "clipboard: readFromClipboardSync and writeToClipboardSync":
       sleep(100)
 
   test "write and read with xsel":
-    if not isXselAvailable():
+    if not canUseClipboardTool(cbtXsel):
       skip()
     else:
       let testText = "moe editor clipboard test - xsel"
@@ -175,7 +161,7 @@ suite "clipboard: readFromClipboardSync and writeToClipboardSync":
       sleep(100)
 
   test "write and read with wl-clipboard":
-    if not isWlClipboardAvailable():
+    if not canUseClipboardTool(cbtWlClipboard):
       skip()
     else:
       let testText = "moe editor clipboard test - wl-clipboard"
@@ -187,7 +173,7 @@ suite "clipboard: readFromClipboardSync and writeToClipboardSync":
       check readResult.get() == testText
 
   test "write and read multiline text with xsel":
-    if not isXselAvailable():
+    if not canUseClipboardTool(cbtXsel):
       skip()
     else:
       let testText = "line1\nline2\nline3"
@@ -199,7 +185,7 @@ suite "clipboard: readFromClipboardSync and writeToClipboardSync":
       check readResult.get() == testText
 
   test "write and read unicode text with xsel":
-    if not isXselAvailable():
+    if not canUseClipboardTool(cbtXsel):
       skip()
     else:
       let testText = "日本語テスト 🎉 emoji"
@@ -211,7 +197,7 @@ suite "clipboard: readFromClipboardSync and writeToClipboardSync":
       check readResult.get() == testText
 
   test "write and read empty string with xsel":
-    if not isXselAvailable():
+    if not canUseClipboardTool(cbtXsel):
       skip()
     else:
       let testText = ""
@@ -226,7 +212,7 @@ suite "clipboard: readFromClipboardSync and writeToClipboardSync":
       sleep(100)
 
   test "write and read multiline text with wl-clipboard":
-    if not isWlClipboardAvailable():
+    if not canUseClipboardTool(cbtWlClipboard):
       skip()
     else:
       let testText = "line1\nline2\nline3"
@@ -238,7 +224,7 @@ suite "clipboard: readFromClipboardSync and writeToClipboardSync":
       check readResult.get() == testText
 
   test "write and read unicode text with wl-clipboard":
-    if not isWlClipboardAvailable():
+    if not canUseClipboardTool(cbtWlClipboard):
       skip()
     else:
       let testText = "日本語テスト 🎉 emoji"
@@ -250,7 +236,7 @@ suite "clipboard: readFromClipboardSync and writeToClipboardSync":
       check readResult.get() == testText
 
   test "write and read empty string with wl-clipboard":
-    if not isWlClipboardAvailable():
+    if not canUseClipboardTool(cbtWlClipboard):
       skip()
     else:
       let testText = ""

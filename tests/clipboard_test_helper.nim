@@ -1,8 +1,97 @@
 ## Shared test helpers for clipboard-related tests.
 
-import std/[os, strutils, tempfiles]
+import
+  std/[monotimes, options, os, osproc, sequtils, streams, strutils, tempfiles, times]
+
+import ../src/moepkg/clipboard
+import ../src/moepkg/config
 
 const fakeClipboardContent* = "fake system clipboard content"
+
+const DisplayUnreachableMarkers = [
+  "can't open display", # xclip, xsel
+  "failed to connect to a wayland server", # wl-clipboard
+]
+
+proc displayVariable(tool: ClipboardTool): string =
+  case tool
+  of cbtXsel, cbtXclip: "DISPLAY"
+  of cbtWlClipboard: "WAYLAND_DISPLAY"
+  of cbtWin32yank, cbtPbcopy: ""
+
+proc readProbeStderr(argv: seq[string]): Option[string] =
+  ## Stderr of `argv`, or none if it runs past a few seconds. Stdout is
+  ## dropped so a large selection cannot fill the pipe.
+  when defined(posix):
+    let p = startProcess(
+      "/bin/sh",
+      args = ["-c", "exec " & quoteShellCommand(argv) & " </dev/null >/dev/null"],
+      options = {poStdErrToStdOut},
+    )
+    defer:
+      p.close()
+    let deadline = getMonoTime() + initDuration(seconds = 3)
+    while p.running():
+      if getMonoTime() > deadline:
+        p.kill()
+        discard p.waitForExit()
+        return none(string)
+      sleep(10)
+    some(p.outputStream.readAll())
+  else:
+    some("")
+
+var displayReachable: array[ClipboardTool, Option[bool]]
+
+proc requiredClipboardTools(): set[ClipboardTool] =
+  ## Tools named in MOE_TEST_CLIPBOARD_TOOLS (comma separated, as in the
+  ## config, e.g. "xsel,xclip"). A name that is no tool stops the run, so a
+  ## typo cannot quietly drop a requirement.
+  for name in getEnv("MOE_TEST_CLIPBOARD_TOOLS").split(','):
+    let name = name.strip()
+    if name.len == 0:
+      continue
+    var found = false
+    for tool in ClipboardTool:
+      if $tool == name:
+        result.incl tool
+        found = true
+    if not found:
+      raise newException(
+        ValueError, "MOE_TEST_CLIPBOARD_TOOLS: unknown clipboard tool: " & name
+      )
+
+proc canUseClipboardTool*(tool: ClipboardTool): bool =
+  ## Whether the tests of the real `tool` can run: it is installed, its
+  ## display variable is set, and the display answers. A sandbox or a
+  ## headless session can set the variable with no server behind it. A tool
+  ## named in MOE_TEST_CLIPBOARD_TOOLS always runs, so CI fails instead of
+  ## skipping when it loses the tool or its display.
+  if tool in requiredClipboardTools():
+    return true
+  for operation in ClipboardOperation:
+    let argv = getClipboardCommand(tool, operation).get(@[])
+    if argv.len == 0 or findExe(argv[0]).len == 0:
+      return false
+  let variable = displayVariable(tool)
+  if variable.len > 0 and not existsEnv(variable):
+    return false
+  if displayReachable[tool].isNone:
+    # A display that hangs instead of refusing is as unusable as one that
+    # refuses: the tests would block on it until their own timeouts.
+    let
+      probe = readProbeStderr(getClipboardCommand(tool, ClipboardOperation.read).get())
+      reason =
+        if probe.isNone:
+          "the display did not answer within 3 seconds"
+        elif DisplayUnreachableMarkers.anyIt(it in probe.get().toLowerAscii()):
+          probe.get().strip().splitLines()[0]
+        else:
+          ""
+    if reason.len > 0:
+      stderr.writeLine("  skipping the tests of ", tool, ": ", reason)
+    displayReachable[tool] = some(reason.len == 0)
+  displayReachable[tool].get()
 
 proc clipboardFilePath*(fakeDir: string): string =
   ## Path of the fake CLIPBOARD selection content file.
