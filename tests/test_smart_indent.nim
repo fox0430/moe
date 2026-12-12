@@ -100,7 +100,13 @@ proc wordLine(language: SourceLanguage, text: string): int =
   highlighted(language, text).leadingWordAlignLine(text.count('\n'))
 
 proc aboveDeeper(language: SourceLanguage, text: string, line: int): bool =
-  highlighted(language, text).aboveIndent(line) == (1, -1, 0)
+  ## Whether `O` above `line` opens a line deeper than it, with a 2-column
+  ## 'shiftwidth'.
+  let
+    buf = highlighted(language, text)
+    (steps, alignTo, _) = buf.aboveIndent(line)
+    base = buf.getLine(if alignTo >= 0: alignTo else: line)
+  getLineIndent(base).len + 2 * steps > getLineIndent(buf.getLine(line)).len
 
 suite "smart_indent - stripNimCodeOnly":
   test "Plain code is unchanged":
@@ -805,18 +811,16 @@ suite "smart_indent - a trailing colon (Python)":
     check buf.resumePoint(last, 1000).isNone
     check buf.enterIndent(last, 5) == (1, -1, 0)
 
-  test "With no known state above, a header over lines is still one":
+  test "With no known state above, the lines of a header above are not read":
     proc enterFarDown(text: string): NewLineIndent =
       let buf = newBufferIn(langPython, "x = 1\n".repeat(3000) & text)
       check buf.resumePoint(buf.len - 1, 1000).isNone
       result = buf.enterIndent(buf.len - 1, buf.getLine(buf.len - 1).len)
 
-    check enterFarDown("def f(\n    a):") == (1, 3000, 0)
-    check enterFarDown("def f(\n    a=(1,\n  2),\n) -> X[\n  int\n]:") == (1, 3000, 0)
-    check enterFarDown("if a and \\\n    f(b,\n  c):") == (1, 3000, 0)
-    check enterFarDown("x = [a\n  for b in c]\nif x:") == (1, -1, 0)
-    check enterFarDown("x = f(a\n  if b else lambda:") == (0, -1, 0)
-    check enterFarDown("f(a\n  if b):") == (0, -1, 0)
+    check enterFarDown("def f(\n    a):") == (0, -1, 0)
+    check enterFarDown("if a and \\\n    f(b,\n  c):") == (0, -1, 0)
+    # Read on its own, the line's `if` starts a header.
+    check enterFarDown("f(a\n  if b):") == (1, -1, 0)
 
   test "A colon past synmaxcol is not read":
     let buf = newBufferIn(langPython, "if a:" & " ".repeat(20) & "b = 1")
@@ -1111,7 +1115,7 @@ suite "smart_indent - shell block words":
           language,
           "x=$(\n  case $1 in\n    " & lead & "(a|b))\n      foo\n      ;;\n  esac\n)",
         )
-          .closerAlignLine(6, 0) == 0
+          .closerAlignment(6, 0) == (0, 0)
         check enterAt(language, "x=$(\n  case $1 in\n    " & lead & "(a|b))‸") ==
           (1, -1)
 
@@ -1142,6 +1146,11 @@ suite "smart_indent - shell block words":
 
   test "Enter inside a string over lines stays":
     check enterAt(langBash, "if a \"b‸\nc\"; then") == (0, -1)
+    check enterAt(langBash, "if a; then echo \"x\\t‸y\"") == (0, -1)
+    check enterAt(langBash, "if a; then echo \"a\"‸'b'") == (1, -1)
+    # At the start of a line, the string goes on from the line above.
+    check enterAt(langBash, "if a; then\n  x=\"a\n‸b\"") == (0, -1)
+    check enterAt(langBash, "if a; then\n  x=\"a\n‸fi\"") == (0, -1)
 
   test "Enter carrying a closer past a block":
     check enterAt(langBash, "f() {\n  if a; then\n    b\n  fi\n  c‸}") == (0, 0)
@@ -1168,6 +1177,230 @@ suite "smart_indent - shell block words":
     check not aboveDeeper(langBash, "if a; then\n  b\nfi", 1)
     check not aboveDeeper(langBash, "fi", 0)
     check not aboveDeeper(langC, "if\nfi", 1)
+
+suite "smart_indent - Lua block words":
+  test "a block left open indents the next line":
+    for text in [
+      "if a then", "for i = 1, 3 do", "for i = 1, 3", "while a do", "repeat", "do",
+      "function f(a)", "local f = function()", "f(function()", "if (a and",
+    ]:
+      check enterAt(langLua, text & Cursor) == (1, -1)
+
+  test "a block closed on its line does not":
+    for text in [
+      "  if a then b end", "if a then return end", "local done = 1", "s = 'if a then'",
+      "-- if a then", "f(function() end)",
+    ]:
+      check enterAt(langLua, text & Cursor) == (0, -1)
+
+  test "Enter at the start of a line inside a string stays":
+    check enterAt(langLua, "  if a then\n    load[[\n" & Cursor & "end\n]]") == (0, -1)
+    check enterAt(langLua, "f(load[[\n" & Cursor & ")\n]])") == (0, -1)
+    check enterAt(langLua, "if a then\n  s = 'x\\\n" & Cursor & "end'") == (0, -1)
+
+  test "a line begun inside a long string says nothing of the depth":
+    check enterAt(langLua, "local s = [[\n  text\n  ]]" & Cursor) == (0, 0)
+    check enterAt(langLua, "if a then\n  s = [[\ntext]]" & Cursor) == (0, 1)
+
+  test "an indent made by hand goes on to the next line":
+    check enterAt(langLua, "function f()\n   x = 1" & Cursor) == (0, -1)
+    check enterAt(langLua, "function f()\n   x = f(a,\n     b)" & Cursor) == (0, 1)
+
+  test "inside a long string nothing is code":
+    check enterAt(langLua, "x = [[\nif a then" & Cursor) == (0, -1)
+    check enterAt(langLua, "--[[\nif a then" & Cursor) == (0, -1)
+    check enterAt(langLua, "if a then s = \"x\\t" & Cursor & "y\" end") == (0, -1)
+    check enterAt(langLua, "if a then s = 'x\\" & Cursor) == (0, -1)
+    check enterAt(langLua, "if a then s = \"x" & Cursor & "\\ty\" end") == (0, -1)
+    check enterAt(langLua, "if a then f(\"a\"" & Cursor & "'b')") == (1, -1)
+
+  test "a block word in a Luau interpolated string is text":
+    check enterAt(langLua, "s = `for {x} do`" & Cursor) == (0, -1)
+    check enterAt(langLua, "if a then s = `for" & Cursor & " x` end") == (0, -1)
+    # The code of a `{ }` spans lines; the text after it is still string.
+    check enterAt(langLua, "s = `a {f(\n  x)} for`" & Cursor) == (0, 0)
+
+  test "Enter next to a Luau interpolation's braces stays in the string":
+    check enterAt(langLua, "if a then s = `x{y}" & Cursor & "z` end") == (0, -1)
+    check enterAt(langLua, "if a then s = `abc" & Cursor & "{x}` end") == (0, -1)
+    check enterAt(langLua, "if a then s = `{x}" & Cursor & "{y}` end") == (0, -1)
+    check enterAt(langLua, "if a then s = `" & Cursor & "{x}` end") == (0, -1)
+    # Inside the braces is code.
+    check enterAt(langLua, "if a then s = `{f(" & Cursor & ")}` end") == (1, -1)
+
+  test "a block word in a string gone on by \\ or \\z is text":
+    # A line begun inside a string says nothing of the depth: the next one goes
+    # under the line above it.
+    check enterAt(langLua, "if a then\n  s = 'x\\\nend'" & Cursor) == (0, 1)
+    check wordLine(langLua, "if a then\n  s = 'x\\\nend'") == -1
+    check wordLine(langLua, "if a then\n  s = 'x\\z\n\nend'") == -1
+
+  test "a word going on with a block indents past it":
+    check enterAt(langLua, "if a then\n  b\nelse" & Cursor) == (1, -1)
+    check enterAt(langLua, "if a then\n  b\nelseif c then" & Cursor) == (1, -1)
+    check enterAt(langLua, "for i = 1, 3\ndo" & Cursor) == (1, -1)
+    check enterAt(langLua, "if a then\n  b else" & Cursor) == (1, 0)
+    check enterAt(langLua, "if a then\n  b elseif c then" & Cursor) == (1, 0)
+
+  test "a header begun above counts from its first line":
+    check enterAt(langLua, "if a and\n    b then" & Cursor) == (1, 0)
+    check enterAt(langLua, "  while a and\n      b do" & Cursor) == (1, 0)
+    check enterAt(langLua, "if a then\n  x\n    elseif b and\n      c then" & Cursor) ==
+      (1, 2)
+
+  test "a function's parameters over lines count from its first line":
+    check enterAt(langLua, "function f(a,\n    b)" & Cursor) == (1, 0)
+    check enterAt(langLua, "local f = function(a,\n    b)" & Cursor) == (1, 0)
+    check enterAt(langLua, "function f(a, g(x,\n    y))" & Cursor) == (1, 0)
+    check enterAt(langLua, "local function f(\n  a,\n  b\n)" & Cursor) == (1, -1)
+    check enterAt(langLua, "function f(a,\n    b) end" & Cursor) == (0, 0)
+
+  test "a bracket closed past the line's start leaves the blocks still open":
+    check enterAt(langLua, "if a then print(x,\n    y)" & Cursor) == (1, 0)
+    check enterAt(langLua, "foo(bar(a,\n    b), c," & Cursor) == (1, 0)
+    check enterAt(langLua, "vim.schedule(function() f(a,\n  b)" & Cursor) == (1, 0)
+    check enterAt(langLua, "if a then\n  x\nelse f(function()\n  y\nend)" & Cursor) ==
+      (1, 2)
+
+  test "a block closed past the line's start lines up with its first line":
+    check enterAt(langLua, "if a then\n  b end" & Cursor) == (0, 0)
+    check enterAt(langLua, "f(function()\n  b\nend)" & Cursor) == (0, 0)
+    check enterAt(langLua, "if a then\n  b end if c then" & Cursor) == (1, 0)
+    check enterAt(langLua, "t = {\n  a = 1,\n}" & Cursor) == (0, -1)
+
+  test "Enter carrying a word that closes a block lines it up":
+    check enterAt(langLua, "if a then b" & Cursor & " end") == (0, -1)
+    check enterAt(langLua, "  if a then" & Cursor & " end") == (0, -1)
+    check enterAt(langLua, "if a then\n  b" & Cursor & " else c end") == (0, 0)
+    check enterAt(langLua, "x" & Cursor & " end") == (0, -1)
+
+  test "Enter carrying a closer with a block open in it":
+    check enterAt(langLua, "f(function()" & Cursor & ")") == (1, -1)
+    check enterAt(langLua, "  f(a" & Cursor & ")") == (0, -1)
+
+  test "a line starting with a word lines up with its block":
+    check wordLine(langLua, "if a then\n  b\n  end") == 0
+    check wordLine(langLua, "if a then\n  b\n  else") == 0
+    check wordLine(langLua, "if a then\n  b\n  elseif") == 0
+    check wordLine(langLua, "if a then\n  b\n    elseif c then\n  d\n  end") == 2
+    check wordLine(langLua, "if a then\nelse\n  elseif") == -1
+    check wordLine(langLua, "if a then\nelse\n  else") == -1
+    check wordLine(langLua, "repeat\n  b\n  until") == 0
+    check wordLine(langLua, "for i = 1, 3\n  do") == 0
+    check wordLine(langLua, "f(function()\n  b\n  end") == 0
+    check wordLine(langLua, "x\nif a then\n  if b then\n  end\n  end") == 1
+
+  test "a closer typed first on a line lines up with its opener's anchor":
+    # `h(` is opened in the function's body, a step past its first line.
+    let text = "function g(a,\n    b) h(\n    x\n)"
+    check highlighted(langLua, text).closerAlignment(3, 0) == (1, 0)
+    check enterAt(langLua, "function g(a,\n    b) h(\n    x" & Cursor & ")") == (1, 0)
+    # Typed, it closes there even with a block open in it.
+    check highlighted(langLua, "f(function()\n  if a then\n    b\n)").closerAlignment(
+      3, 0
+    ) == (0, 0)
+
+  test "a Luau if-expression takes no end":
+    for text in [
+      "local x = if a then 1 else 2", "return if a then 1 elseif b then 2 else 3",
+      "f(a, if b then 1 else 2)", "x = 1 + if a then 1 else 2",
+    ]:
+      check enterAt(langLua, text & Cursor) == (0, -1)
+    let text = "local function f()\n  local x = if a then 1 else 2\n  return x\nend"
+    check wordLine(langLua, text) == 0
+    check enterAt(langLua, "if c then\n  x = if a then 1 else 2\nelse" & Cursor) ==
+      (1, -1)
+    check enterAt(langLua, "local x =\n  if a then 1 else 2" & Cursor) == (0, -1)
+    check enterAt(langLua, "local x = if a" & Cursor) == (1, -1)
+    # Over lines, its words stay a step in under the statement (StyLua's layout).
+    check wordLine(langLua, "local x = if a\n  then 1") == -1
+    check wordLine(langLua, "local x = if a\n  then 1\n  else") == -1
+    check enterAt(langLua, "local x = if a\n  then 1" & Cursor) == (1, 0)
+    check enterAt(langLua, "local x = if a\n  then 1\n  else 2" & Cursor) == (0, 0)
+    check enterAt(langLua, "local x = if a" & Cursor & " then 1") == (1, -1)
+    check not aboveDeeper(langLua, "local x = if a\n  then 1", 1)
+    # A statement may follow a value with no separator.
+    check enterAt(langLua, "x = 1 if a then" & Cursor) == (1, -1)
+
+  test "a statement may follow a Luau type or a Lua 5.4 attribute":
+    check wordLine(langLua, "function f(): string?\n  if x then\n    y\n  end") == 1
+    check wordLine(langLua, "local m: Map<string, number>\nif x then\n  y\nend") == 1
+    check wordLine(langLua, "type T = string?\nif x then\n  y\nelse") == 1
+    check wordLine(langLua, "local x <close> = f()\nlocal y <const>\nif a then\nend") ==
+      2
+
+  test "a name cut by Enter into a block word is the word":
+    check enterAt(langLua, "for" & Cursor & "mat()") == (1, -1)
+    check enterAt(langLua, "if a then\n  x" & Cursor & "end") == (0, 0)
+    check enterAt(langLua, "if a then\n  x" & Cursor & "endé()") == (0, -1)
+
+  test "what Enter carries out of a comment is code":
+    check enterAt(langLua, "if a then -- x" & Cursor & " end") == (0, -1)
+    check enterAt(langLua, "if a then\n  b -- x" & Cursor & " end") == (0, 0)
+    check enterAt(langLua, "f(a, -- x" & Cursor & " )") == (0, -1)
+
+  test "a comment first on a line is passed by":
+    check wordLine(langLua, "if a then\n  x\n--[[c]] end") == 0
+    check aboveDeeper(langLua, "if a then\n  x\n--[[c]] end", 2)
+    check enterAt(langLua, "if a then\n  x\n--[[c]] end" & Cursor) == (0, -1)
+
+  test "a word that closes nothing there stays":
+    check wordLine(langLua, "do\n  do") == -1
+    check wordLine(langLua, "if a then\n  b\n  ending") == -1
+    check wordLine(langLua, "repeat\n  end") == -1
+    check wordLine(langLua, "x\n  end") == -1
+    check wordLine(langLua, "if a then\n  -- end") == -1
+
+  test "O opens a line where Enter would begin it":
+    check highlighted(langLua, "if a then\n\nend").aboveIndent(1) == (1, 0, 0)
+    check highlighted(langLua, "if a then\n  x\n  y").aboveIndent(2) == (0, 1, 0)
+    check highlighted(langLua, "x").aboveIndent(0) == (0, -1, 0)
+
+  test "O inside a long string or comment stays":
+    for open in ["local s = [[", "--[["]:
+      let text = "function f()\n  " & open & "\na\nb\n]]\nend"
+      check highlighted(langLua, text).aboveIndent(3) == (0, -1, 0)
+      check highlighted(langLua, text).aboveIndent(4) == (0, -1, 0)
+      # Past where it ends, the line is code.
+      check highlighted(langLua, text).aboveIndent(5) == (0, 1, 0)
+
+  test "O above a word closing a block opens a deeper line":
+    check aboveDeeper(langLua, "if a then\n  b\nend", 2)
+    check not aboveDeeper(langLua, "if a then\n  b\nend", 1)
+    check not aboveDeeper(langLua, "end", 0)
+
+  test "a block opened on a line begun inside a string counts from where it goes":
+    let text = "if a then s = \"x\\\ny\" for i = 1, 2 do"
+    check enterAt(langLua, text & Cursor) == (2, 0)
+    # Blocks and brackets opened on one line count once.
+    check enterAt(langLua, text & " f(" & Cursor) == (2, 0)
+    check enterAt(langLua, text & "\n    b\n" & Cursor & "end") == (1, 0)
+
+  test "a word first past a long comment's end keeps its block's anchor":
+    let text = "function f()\n  if a then\n    x = 1 --[[ c\n]] else"
+    check enterAt(langLua, text & Cursor) == (1, 1)
+    check enterAt(langLua, text & " for i = 1, 2 do" & Cursor) == (1, 1)
+
+  test "a line begun inside a long comment is not lined up":
+    check wordLine(langLua, "if a then\n  x --[[ c\n]] end") == -1
+
+  test "a block opened past a closed bracket counts from where the reading is":
+    # `g(` is inside `f(`, whose body the line `  x end` began in a block.
+    check enterAt(langLua, "f(a, function()\n  x end, g(" & Cursor) == (2, 0)
+
+  test "Enter between brackets steps in":
+    check enterAt(langLua, "t = {" & Cursor & "}") == (1, -1)
+    check enterAt(langLua, "f(a, {" & Cursor & ")") == (1, -1)
+    check enterAt(langLua, "f(a" & Cursor & ")") == (0, -1)
+
+  test "a closer typed a step past its anchor's line goes there":
+    let
+      buf = highlighted(langLua, "function g(a,\n    b) h(\n    x\n")
+      state = createSmartIndentState()
+    state.cursor = BufferPosition(line: 3, column: 0)
+    buf.insertChar(state, ')')
+    check buf.reindentTyped(state).isOk
+    check buf.getLine(3) == "  )"
 
 suite "smart_indent - aboveIndent":
   test "A line starting with a closer opens a deeper line above":
@@ -1298,41 +1531,118 @@ suite "smart_indent - reading a line where the highlight cannot tell":
     check buf.enterIndent(1, buf.getLine(1).len) == (0, -1, 0)
 
   test "far down under another backend's cache, a line is read on its own":
-    var lines = newSeq[string](1500)
+    var lines = newSeq[string](2500)
     lines[^1] = "foo("
     let buf = highlighted(langC, lines.join("\n"))
-    var states = newSeq[TokenizerState](1500)
+    var states = newSeq[TokenizerState](2500)
     for s in states.mitems:
       s.backend = hbMatter
     buf.incrementalHighlight.lineStates = initLineStateCache(states)
-    check buf.enterIndent(1499, 4) == (1, -1, 0)
+    check buf.enterIndent(2499, 4) == (1, -1, 0)
 
   test "far from a known state, a line is read on its own":
-    var lines = newSeq[string](1500)
+    var lines = newSeq[string](2500)
     lines[^1] = "foo("
     let buf = newBufferIn(langC, lines.join("\n"))
-    check buf.enterIndent(1499, 4) == (1, -1, 0)
+    check buf.enterIndent(2499, 4) == (1, -1, 0)
     # Not knowing it is in a comment, it reads as code.
-    lines[1000] = "/*"
+    lines[2000] = "/*"
     let commented = newBufferIn(langC, lines.join("\n"))
-    check commented.enterIndent(1499, 4) == (1, -1, 0)
+    check commented.enterIndent(2499, 4) == (1, -1, 0)
     commented.updateHighlight()
-    check commented.enterIndent(1499, 4) == (0, -1, 0)
+    check commented.enterIndent(2499, 4) == (0, -1, 0)
+
+  test "deep in a long comment, a split is in it as far up as lines are read":
+    var lines = newSeq[string](1600)
+    lines[0] = "#["
+    lines[1500] = "  if a:"
+    lines[1599] = "]#"
+    let buf = highlighted(langNim, lines.join("\n"))
+    check buf.resumePoint(1500, 1000).isNone
+    check buf.enterIndent(1500, 7) == (0, -1, 0)
+
+  test "deep in a long comment, Enter between brackets stays":
+    # Every check reads the line from the same known state.
+    for (language, open) in [(langLua, "--[["), (langNim, "#["), (langC, "/*")]:
+      var lines = newSeq[string](1600)
+      lines[0] = open
+      lines[1500] = "x = {}"
+      let buf = highlighted(language, lines.join("\n"))
+      check buf.resumePoint(1500, 1000).isNone
+      check buf.enterIndent(1500, 5) == (0, -1, 0)
 
   test "an edit far above, not caught up with yet, is not read through":
     # As a macro edits and opens a line before the next frame.
-    var lines = newSeq[string](2000)
-    lines[1990] = "int f() {"
+    var lines = newSeq[string](2100)
+    lines[2090] = "int f() {"
     let buf = highlighted(langC, lines.join("\n"))
     check buf.insertText(BufferPosition(line: 10, column: 0), "/*").isOk
-    check buf.enterIndent(1990, 9) == (1, -1, 0)
+    check buf.enterIndent(2090, 9) == (1, -1, 0)
 
-  test "a closer finds its opener far below the last parsed row":
+  test "under a long comment far above, reading starts where it ends":
+    # Read as code from inside the comment, its `{` would be the opener.
+    var lines = newSeq[string](2700)
+    lines[0] = "/*"
+    lines[1700] = "  {"
+    lines[2000] = "*/"
+    lines[2500] = "int f() {"
+    lines[2550] = "}"
+    lines[2600] = "}"
+    let buf = highlighted(langC, lines.join("\n"))
+    check buf.resumePoint(1600, 1000).isNone
+    check buf.closerAlignment(2550, 0) == (0, 2500)
+    check buf.closerAlignment(2600, 0).line == -1
+
+  test "under a long comment far above, Lua's words in it are not read":
+    var lines = newSeq[string](2700)
+    lines[0] = "--[["
+    lines[1700] = "function g()"
+    lines[2000] = "]]"
+    lines[2500] = "if a then"
+    lines[2550] = "end"
+    lines[2600] = "end"
+    let buf = highlighted(langLua, lines.join("\n"))
+    check buf.resumePoint(1600, 1000).isNone
+    check buf.leadingWordAlignLine(2550) == 2500
+    check buf.leadingWordAlignLine(2600) == -1
+    check buf.enterIndent(2600, 3) == (0, -1, 0)
+
+  test "reading from inside a long Lua comment, its first line is in it too":
+    var lines = newSeq[string](1603)
+    lines[0] = "x = 1"
+    lines[1] = "--[["
+    for l in 2 .. 1601:
+      lines[l] = "      text"
+    lines[1602] = "]]"
+    let buf = highlighted(langLua, lines.join("\n"))
+    check buf.enterIndent(1602, 2) == (0, -1, 0)
+
+  test "far below the last parsed row, a Lua block's opener is not looked for":
+    var lines = newSeq[string](3000)
+    lines[2000] = "if a then"
+    lines[2999] = "end"
+    let buf = newBufferIn(langLua, lines.join("\n"))
+    check buf.leadingWordAlignLine(2999) == -1
+    buf.updateHighlight()
+    check buf.leadingWordAlignLine(2999) == 2000
+
+  test "far below the last parsed row, a closer's opener is not looked for":
     var lines = newSeq[string](3000)
     lines[2000] = "  if (x) {"
     lines[2999] = "    }"
     let buf = newBufferIn(langC, lines.join("\n"))
-    check buf.closerAlignLine(2999, 4) == 2000
+    check buf.closerAlignment(2999, 4).line == -1
+    buf.updateHighlight()
+    check buf.closerAlignment(2999, 4) == (0, 2000)
+
+  test "far below the last parsed row, a shell block's opener is not looked for":
+    var lines = newSeq[string](3000)
+    lines[2000] = "if x; then"
+    lines[2999] = "fi"
+    let buf = newBufferIn(langBash, lines.join("\n"))
+    check buf.leadingWordAlignLine(2999) == -1
+    buf.updateHighlight()
+    check buf.leadingWordAlignLine(2999) == 2000
 
   test "rows the initial load has not reached are not known states":
     var lines = newSeq[string](3000)
@@ -1353,7 +1663,7 @@ suite "smart_indent - lines past synmaxcol":
     let buf = newBufferIn(langC, "int f() {\n" & long & "\n  g(\n  )")
     buf.setMaxHighlightLineLength(20)
     buf.updateHighlight()
-    check buf.closerAlignLine(3, 2) == 2
+    check buf.closerAlignment(3, 2) == (0, 2)
 
 suite "smart_indent - Nim keywords after a comment closed on the line":
   test "a block comment closed on the line does not stop the keyword indent":
