@@ -297,10 +297,18 @@ suite "pollOutput sets exitCode on process exit (regression)":
       check ts.exitCode.get == 1
       ts.cleanup()
 
-suite "snapshotScrollback snapshots live session (regression)":
-  ## `snapshotScrollback` (taken on Ctrl-\ Ctrl-N) copies the current grid into
-  ## a read-only TextBuffer for scrollback browsing. The snapshot must contain
-  ## the command output and not be full of empty lines.
+proc refreshedText(ts: TerminalState): TextBuffer =
+  ## The session's text as Ctrl-\ Ctrl-N refreshes it, on a tab of its own.
+  if ts.text == nil:
+    ts.text = newTextBuffer("")
+    ts.text.readOnly = true
+  ts.refreshText()
+  ts.text
+
+suite "refreshText fills the session's text from a live session (regression)":
+  ## `refreshText` (on Ctrl-\ Ctrl-N) brings the session's read-only tab up to
+  ## the grid for scrollback browsing. It must contain the command output and
+  ## not be full of empty lines.
 
   test "Snapshot buffer contains command output":
     let termState = newTerminalState("echo hello", 80, 24)
@@ -313,7 +321,7 @@ suite "snapshotScrollback snapshots live session (regression)":
         discard ts.pollOutput()
         sleep(20)
 
-      let snapshot = ts.snapshotScrollback()
+      let snapshot = ts.refreshedText()
       check snapshot.len > 0
       # Should not have 24 lines (grid height) of mostly empty content
       check snapshot.len < 24
@@ -327,7 +335,7 @@ suite "snapshotScrollback snapshots live session (regression)":
         discard ts.pollOutput()
         sleep(20)
 
-      let snapshot = ts.snapshotScrollback()
+      let snapshot = ts.refreshedText()
       check snapshot.readOnly == true
       ts.cleanup()
 
@@ -434,6 +442,7 @@ suite "A held Ctrl-backslash and the keys that never reach the terminal handler"
     buf.displayName = some("[Terminal: sleep]")
     result.addBuffer(buf)
     result.terminalStates[buf.id] = ts
+    ts.text = buf
     result.activeWindow.setTab(buf)
     result.activeWindow.modeState = ModeState(kind: mskTerminal, terminal: ts)
     result.activeWindow.mode = EditorMode.Terminal
@@ -695,7 +704,7 @@ suite "pasteInput forwards pasted text to the PTY":
       let ts = termState.get
       ts.grid.bracketedPaste = true
       ts.pasteInput("z".repeat(1024 * 1024))
-      discard ts.snapshotScrollback()
+      discard ts.refreshedText()
       require ts.pty.writeOffset > 0
 
       ts.cancelQueuedPastes()
@@ -737,7 +746,7 @@ suite "pasteInput forwards pasted text to the PTY":
     let termState = newTerminalState("cat", 80, 24)
     if termState.isOk:
       let ts = termState.get
-      discard ts.snapshotScrollback()
+      discard ts.refreshedText()
       # `cat` echoes every byte back, so the paste only drains as long as the
       # output is drained too - which pollOutput does in either sub-mode.
       ts.pasteInput("z\n".repeat(35000))

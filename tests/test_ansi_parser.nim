@@ -1002,17 +1002,38 @@ suite "TerminalGrid - RIS reset completeness":
     check grid.currentAttrs == {}
 
 suite "TerminalGrid - toPlainText with alt screen":
-  test "alt screen snapshot excludes primary scrollback":
+  test "the scrollback stays above the alternate screen":
+    ## As in Vim and Neovim: leaving it out would take the scrollback away and
+    ## put it back each time a program enters and leaves the screen.
     let grid = newTerminalGrid(10, 3)
     grid.processOutput("L0\r\nL1\r\nL2\r\nL3\r\nL4") # spills into scrollback
-    check grid.scrollbackBuffer.len > 0
+    let scrollback = grid.scrollbackBuffer.len
+    check scrollback > 0
     grid.processOutput("\x1b[?1049h") # enter alt screen
     grid.processOutput("\x1b[HALTLINE")
-    let snap = grid.toPlainText()
-    check "ALTLINE" in snap
-    check "L0" notin snap # primary scrollback must not bleed through
+    check grid.toPlainText() == "L0\nL1\nALTLINE"
+    check grid.snapshotLen == scrollback + 1
     grid.processOutput("\x1b[?1049l") # back to primary
-    check "L0" in grid.toPlainText() # scrollback visible again
+    check grid.toPlainText() == "L0\nL1\nL2\nL3\nL4"
+
+suite "TerminalGrid - scrollbackDropped":
+  test "counts the rows cut from the top of a full scrollback":
+    let grid = newTerminalGrid(10, 2)
+    grid.maxScrollback = 3
+    for i in 0 ..< 8:
+      grid.processOutput("R" & $i & "\r\n")
+    # R0..R6 went into the scrollback; R7 and the empty last row are the screen.
+    check grid.scrollbackBuffer.len == 3
+    check grid.scrollbackDropped == 4
+    check grid.toPlainText() == "R4\nR5\nR6\nR7"
+
+  test "snapshotRows starts at the row asked for":
+    let grid = newTerminalGrid(10, 2)
+    grid.processOutput("A\r\nB\r\nC\r\nD")
+    var rows: seq[string]
+    for row in grid.snapshotRows(1):
+      rows.add rowText(row)
+    check rows == @["B", "C", "D"]
 
 suite "TerminalGrid - Insert/Delete line clamps large counts":
   test "insert line count beyond the region just blanks it":

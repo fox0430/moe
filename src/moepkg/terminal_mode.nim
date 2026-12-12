@@ -20,14 +20,14 @@
 ## Terminal mode state management.
 ## Integrates PTY handle with ANSI parser grid and manages sub-modes.
 
-import std/[options, os, strutils]
+import std/[options, os]
 
 import pkg/results
 
 import celina_backend as celina
 
 import terminal/[pty, ansi_parser]
-import buffer/core
+import buffer/[core, edit, line_diff]
 import color, highlight, logger, theme, unicode_utils
 
 import types/terminal_mode_types
@@ -376,27 +376,56 @@ proc addRowSegments(
     inc column
   addRun()
 
-proc snapshotScrollback*(state: TerminalState): TextBuffer =
-  ## A read-only copy of the scrollback and screen for Terminal-Normal
-  ## browsing, in the colors they were drawn. The session keeps running and
-  ## keeps the copy as `lastSnapshot`.
+proc refreshText*(state: TerminalState) =
+  ## Bring the session's tab up to its scrollback and screen for Terminal-Normal,
+  ## in the colors they were drawn, as Neovim's refresh_terminal: the rows cut
+  ## from the scrollback since the last refresh go from the top, moving what
+  ## sits on rows with them, and the rows that were the screen are replaced
+  ## where they stand. No undo, and no change to save.
+  let
+    text = state.text
+    grid = state.grid
+    dropped = grid.scrollbackDropped - state.shownDropped
+    # Of the scrollback the text holds, the rows cut since; the rest is still
+    # the head of the grid's scrollback.
+    cut = min(dropped, state.shownScrollback)
+    kept = state.shownScrollback - cut
+
   var
     lines: seq[string]
     segments: seq[ColorSegment]
-  for row in state.grid.snapshotRows:
-    segments.addRowSegments(row, lines.len)
+  if not text.highlight.isNil:
+    for segment in text.highlight.colorSegments:
+      if segment.firstRow >= cut and segment.firstRow < state.shownScrollback:
+        var moved = segment
+        moved.firstRow -= cut
+        moved.lastRow -= cut
+        segments.add moved
+  for row in grid.snapshotRows(kept):
+    segments.addRowSegments(row, kept + lines.len)
     lines.add(rowText(row))
-  result = newTextBuffer(lines.join("\n"))
-  result.readOnly = true
-  result.isUtilityBuffer = true
-  result.highlightNeedsUpdate = false
-  result.highlight = Highlight(colorSegments: segments, literalColors: true)
-  if state.lastSnapshot != nil:
-    result.lastVisual = state.lastSnapshot.lastVisual
-    for name, mark in state.lastSnapshot.namedMarks:
-      if mark.isSome and mark.get.line < result.len:
-        result.namedMarks[name] = mark
-  state.lastSnapshot = result
+  if kept == 0 and lines.len == 0:
+    lines.add ""
+
+  var spans: seq[LineEdit]
+  if cut > 0:
+    spans.add LineEdit(start: 0, delete: cut)
+  let rest = state.shownScrollback
+  spans.add LineEdit(start: rest, delete: max(0, text.len - rest), insert: lines)
+  # Before anything moves: a refused refresh leaves the text and what is kept
+  # by row as they were, for the next one to retry.
+  let refreshed = text.refreshRows(spans)
+  if refreshed.isErr:
+    logError "terminal", "Cannot refresh the session's text: " & refreshed.error
+    return
+  text.dropRowsAbove(dropped)
+  for mark in text.namedMarks.mitems:
+    if mark.isSome and mark.get.line >= text.len:
+      mark = none(BufferPosition)
+  text.highlightNeedsUpdate = false
+  text.highlight = Highlight(colorSegments: segments, literalColors: true)
+  state.shownDropped = grid.scrollbackDropped
+  state.shownScrollback = grid.scrollbackBuffer.len
 
 proc resize*(state: TerminalState, cols, rows: int) =
   ## Resize the terminal grid and notify the PTY.
