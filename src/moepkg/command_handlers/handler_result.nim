@@ -457,7 +457,7 @@ type
       hrSubstituteCount*: int
       hrSubstituteLastLine*: int ## The last line it changed; where the cursor lands
     of hrDeleteLines:
-      hrDeletedText*: string
+      hrDeletedLines*: seq[string] ## The deleted lines, for the registers
       hrDeletedLineCount*: int
       hrDeleteStartLine*: int ## First deleted line; where the cursor lands after
     of hrReferencesQuit:

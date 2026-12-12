@@ -183,12 +183,34 @@ proc fromSelection(text: string): Register =
   else:
     toRegister(text, text.endsWith('\n'))
 
+proc isSelectionContent(reg: Register, text: string): bool =
+  ## `text` is `reg.selectionContent`, compared without making it.
+  # `reg.lines` is read in place each time: a `let` of it may copy the seq.
+  if reg.lines.len == 0:
+    return text.len == 0
+  let endsInBreak = reg.kind != rkChars
+  var expected = reg.lines.len - 1 + ord(endsInBreak)
+  for line in reg.lines:
+    expected += line.len
+  if text.len != expected:
+    return false
+  var pos = 0
+  for i, line in reg.lines:
+    if not text.continuesWith(line, pos):
+      return false
+    pos += line.len
+    if i < reg.lines.high or endsInBreak:
+      if text[pos] != '\n':
+        return false
+      inc pos
+  true
+
 proc shows(reg: Register, raw: string): bool =
   ## `raw`, read from a system selection, is `reg`'s text: as it was written,
   ## or with its line breaks made CRLF by the selection. A raw buffer's CR
   ## stays in its lines, so the text is not made LF before comparing.
-  let own = reg.selectionContent
-  raw == own or ('\r' in raw and raw.selectionText == own)
+  reg.isSelectionContent(raw) or
+    ('\r' in raw and reg.isSelectionContent(raw.selectionText))
 
 proc appended(r: Register, text: Register): Register =
   ## `r` with `text` added after it, as `"A` adds in Vim's op_yank: linewise
@@ -209,10 +231,11 @@ proc appended(r: Register, text: Register): Register =
 
 # Clipboard integration (synchronous so that put-time reads see the writes)
 
-proc sendToClipboard(r: Registers, reg: Register) =
-  ## Send to system CLIPBOARD and sync `+` cache.
+proc sendToClipboard(r: Registers, reg: Register, content: string) =
+  ## Send `content`, `reg`'s `selectionContent`, to system CLIPBOARD and sync
+  ## the `+` cache.
   if r.clipboardTool.isSome:
-    let writeResult = writeToClipboardSync(r.clipboardTool.get, reg.selectionContent)
+    let writeResult = writeToClipboardSync(r.clipboardTool.get, content)
     if writeResult.isErr:
       logError "registers", "Failed to write to CLIPBOARD: " & writeResult.error
     else:
@@ -220,12 +243,12 @@ proc sendToClipboard(r: Registers, reg: Register) =
       if not writeResult.get:
         r.lastClipboardWriteTime = getMonoTime()
 
-proc sendToPrimarySelection(r: Registers, reg: Register) =
-  ## Send to X11 PRIMARY selection if available (synchronous) and sync the `*`
-  ## cache, so that reading it back keeps the register's kind.
+proc sendToPrimarySelection(r: Registers, reg: Register, content: string) =
+  ## Send `content`, `reg`'s `selectionContent`, to X11 PRIMARY selection if
+  ## available (synchronous) and sync the `*` cache, so that reading it back
+  ## keeps the register's kind.
   if r.clipboardTool.isSome:
-    let writeResult =
-      writeToPrimarySelectionSync(r.clipboardTool.get, reg.selectionContent)
+    let writeResult = writeToPrimarySelectionSync(r.clipboardTool.get, content)
     if writeResult.isErr:
       logError "registers", "Failed to write to PRIMARY: " & writeResult.error
     else:
@@ -300,10 +323,11 @@ proc yankInto(r: Registers, name: char, text: Register): Register =
     else:
       text
   r.slot(name) = result
-  if name.isPrimarySelectionRegisterName:
-    r.sendToPrimarySelection(result)
-  elif name.isClipboardSelectionRegisterName:
-    r.sendToClipboard(result)
+  if r.clipboardTool.isSome:
+    if name.isPrimarySelectionRegisterName:
+      r.sendToPrimarySelection(result, result.selectionContent)
+    elif name.isClipboardSelectionRegisterName:
+      r.sendToClipboard(result, result.selectionContent)
 
 proc setUnnamed(r: Registers, text: Register, wroteClipboard: bool) =
   ## Make the unnamed register hold `text`, the register written last, and
@@ -312,9 +336,11 @@ proc setUnnamed(r: Registers, text: Register, wroteClipboard: bool) =
   ## clipboard=unnamedplus: a put reads CLIPBOARD back, so after `"*y` it puts
   ## what CLIPBOARD holds, as Vim does.
   r.noNamed = text
-  if not wroteClipboard:
-    r.sendToClipboard(text)
-    r.sendToPrimarySelection(text)
+  if not wroteClipboard and r.clipboardTool.isSome:
+    # Both selections get the same text, so it is made once.
+    let content = text.selectionContent
+    r.sendToClipboard(text, content)
+    r.sendToPrimarySelection(text, content)
 
 proc storeYanked*(r: Registers, name: Option[char], text: Register) =
   ## Store yanked text in the register `"x` named, else in "0, and make the

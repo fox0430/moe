@@ -646,6 +646,13 @@ proc linewiseText*(b: TextBuffer, first, last: int): string =
     result.add(b.getLine(lineIdx))
     result.add('\n')
 
+proc linesIn*(b: TextBuffer, first, last: int): seq[string] =
+  ## Lines `first` to `last`, as a linewise register holds them.
+  let last = min(last, b.len - 1)
+  result = newSeqOfCap[string](max(0, last - first + 1))
+  for lineIdx in first .. last:
+    result.add(b.getLine(lineIdx))
+
 proc textInRange(
     b: TextBuffer, startLine: string, startLen: int, startPos, endPos: BufferPosition
 ): string =
