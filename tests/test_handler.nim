@@ -10692,7 +10692,7 @@ suite "handleKeyCombo - page scrolls":
     e.press("4", "8", "G", "5", "|", "v", "5", "0", "z", "t")
     check e.cursor == BufferPosition(line: 49, column: 2)
     e.press("y")
-    check e.state.registers.getRegister('"').buffer == @["ne 48\n  line 49\nab\n"]
+    check e.state.registers.getRegister('"').lines == @["ne 48\n  line 49\nab\n"]
 
   test "a count after Ctrl-o goes past the end of a shorter line, as Vim":
     # Vim's check_cursor_col lets the cursor rest there while Insert waits to
@@ -12040,7 +12040,7 @@ suite "handleKeyCombo - the register named for a command, as Vim's regname":
     e.press("V", "\"", "a", "Z")
 
     check e.state.registers.isRegisterLinewise('a')
-    check e.state.registers.getRegister('a').buffer[0] == "abc"
+    check e.state.registers.getRegister('a').lines[0] == "abc"
 
   test "a special key as an operand cancels the operator":
     let e = createEditorForRegisters("abc def")
@@ -12100,7 +12100,7 @@ suite "handleKeyCombo - the register named for a command, as Vim's regname":
     e.press("\"", "a", "X")
 
     check e.state.registers.isRegisterLinewise('a')
-    check e.state.registers.getRegister('a').buffer[0] == "abc"
+    check e.state.registers.getRegister('a').lines[0] == "abc"
     check e.activeBuffer.getLine(0) == "def"
 
   test "Insert waits for the command after it from Ctrl-o":
@@ -12122,7 +12122,7 @@ suite "handleKeyCombo - the register named for a command, as Vim's regname":
     e.press("\"", "a", "F2", "d", "d")
 
     check e.register('a') == ""
-    check e.state.registers.getRegister('"').buffer[0] == "def"
+    check e.state.registers.getRegister('"').lines[0] == "def"
 
   test "gn yanks the match into the yank register":
     let e = createEditorForRegisters("foo bar foo")

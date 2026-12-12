@@ -4,10 +4,10 @@ import ../src/moepkg/command_handlers/result_processor
 import ../src/moepkg/[config, editor, handler, register_listing, registers, types]
 
 proc chars(text: string): Register =
-  Register(kind: rkChars, buffer: @[text])
+  initRegister(rkChars, @[text])
 
 proc lines(rows: varargs[string]): Register =
-  Register(kind: rkLines, buffer: @rows)
+  initRegister(rkLines, @rows)
 
 suite "listingLine":
   test "Each kind":

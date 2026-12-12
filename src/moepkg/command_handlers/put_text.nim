@@ -48,22 +48,21 @@ proc putSource*(
   ## for the buffer. Empty, it was never written and there is nothing to put
   ## (Vim's E353); what an empty yank left puts nothing, but quietly. Fails
   ## only when reading a system selection does.
-  var reg = ?registers.textToPut(name, clipboard)
+  let reg = ?registers.textToPut(name, clipboard)
+  var lines = newSeqOfCap[string](reg.lines.len)
   case reg.kind
   of rkChars:
-    for text in reg.buffer.mitems:
-      text = buffer.preparePastedText(text)
+    for text in reg.lines:
+      lines.add buffer.preparePastedText(text)
   of rkLines:
     # Line by line, each with its break: a CR before it goes with it, as in
     # CRLF, and one within the line breaks it.
-    var lines = newSeqOfCap[string](reg.buffer.len)
-    for line in reg.buffer:
+    for line in reg.lines:
       lines.add buffer.preparePastedText(line & "\n").withoutLastLineBreak.split('\n')
-    reg.buffer = lines
   of rkBlock:
-    for row in reg.buffer.mitems:
-      row = buffer.preparePastedRow(row)
-  ok(reg)
+    for row in reg.lines:
+      lines.add buffer.preparePastedRow(row)
+  ok(initRegister(reg.kind, lines, reg.width))
 
 template tryEdit(r: Result[(), string]) =
   ## Make the put fail with a buffer edit that does. (`discard ?` would read
@@ -259,7 +258,7 @@ proc putText*(
         BufferPosition(line: first, column: firstNonBlankColumn(buffer.getLine(first)))
   elif asBlock:
     area = ?buffer.putBlock(
-      state, source.buffer, source.width, forward, count, pfCursorEnd in flags
+      state, source.lines, source.width, forward, count, pfCursorEnd in flags
     )
     cursor = state.cursor
   elif text.len == 0:
