@@ -24,14 +24,6 @@ import std/options
 
 import types, types/key_combo_types, key_bindings
 
-proc showTempMessages*(ui: var UiState, lines: seq[string]) =
-  ## Show `lines` from their first, as a fresh listing.
-  ui.tempMessages = lines
-  ui.tempMessagesTop = 0
-
-proc clearTempMessages*(ui: var UiState) =
-  ui.showTempMessages(@[])
-
 proc tempMessageRows*(screenHeight: int): int =
   ## The rows left for the messages under their border and over the prompt.
   max(0, screenHeight - 2)
@@ -49,8 +41,32 @@ proc showsMore*(top, lineCount, rows: int): bool =
   ## than its hit-enter prompt.
   rows > 0 and top < lastTempMessageTop(lineCount, rows)
 
-proc tempMessagePrompt*(top, lineCount, rows: int): string =
-  if showsMore(top, lineCount, rows):
+proc showTempMessages*(ui: var UiState, lines: seq[string], rows: int) =
+  ## Show `lines` from their first, as a fresh listing. The screen decides
+  ## whether Vim's more-prompt is up as they go out, and as they scroll; then
+  ## it stays as the screen resizes, as Vim's waits there for a typed key.
+  ui.tempMessages = lines
+  ui.tempMessagesTop = 0
+  ui.tempMessagesMore = some(showsMore(0, lines.len, rows))
+
+proc clearTempMessages*(ui: var UiState) =
+  ui.tempMessages = @[]
+  ui.tempMessagesTop = 0
+  ui.tempMessagesMore = none(bool)
+
+proc morePromptUp*(ui: UiState, rows: int): bool =
+  ## Vim's more-prompt is up over the messages. `rows` decides only for
+  ## messages not shown with `showTempMessages`.
+  ui.tempMessages.len > 0 and
+    ui.tempMessagesMore.get(showsMore(ui.tempMessagesTop, ui.tempMessages.len, rows))
+
+proc scrollTempMessages*(ui: var UiState, top, rows: int) =
+  ui.tempMessagesTop = top
+  ui.tempMessagesMore = some(showsMore(top, ui.tempMessages.len, rows))
+
+proc tempMessagePrompt*(ui: UiState, top, rows: int): string =
+  ## The prompt under the messages, `top` the first shown.
+  if ui.tempMessagesMore.get(showsMore(top, ui.tempMessages.len, rows)):
     "-- More --"
   else:
     "Press ENTER or type command to continue"

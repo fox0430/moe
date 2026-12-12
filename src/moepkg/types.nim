@@ -959,13 +959,6 @@ type
       # Current stop's default is untouched (= selected); the next typed
       # character or Backspace replaces/deletes the whole default range
 
-  InsertResume* = enum
-    ## Insert to resume after the Normal command Ctrl-o runs (Vim's restart_edit).
-    irNone # Nothing to resume
-    irWaiting # Set by Ctrl-o; the command it waits for has not started
-    irArmed # That command has started; Insert resumes once it is done
-    irHeld # Kept through a mapping that started in Visual mode (old_mapped_len)
-
   ReplaceHistoryEntryKind* = enum
     rheReplace # Character replacement (or end-of-line insertion)
     rheNewline # Line split via Enter
@@ -1171,6 +1164,9 @@ type
     tempMessages*: seq[string] # Lines to display temporarily in command area
     tempMessagesTop*: int
       ## The first of `tempMessages` shown when they do not fit on the screen.
+    tempMessagesMore*: Option[bool]
+      ## Whether Vim's more-prompt is up over them rather than its hit-enter
+      ## prompt, decided as they go out. See `hit_enter.showTempMessages`.
     waitNotice*: string
       ## What the editor is waiting for in place, in the command row over an
       ## open command line; empty when it waits for nothing.
@@ -1258,8 +1254,8 @@ type
       ## The key running was typed, not put in by a mapping or a register, as
       ## Vim's KeyTyped
     interrupted*: bool
-      ## A typed Ctrl-C no mapping takes is running, as Vim's got_int: the
-      ## command it ends stops short of repeating what was typed
+      ## The key running interrupts (`KeyInput.interrupts`), as Vim's got_int:
+      ## the command it ends stops short of repeating what was typed
     # Command mode completion
     commandCompletionManager*: CommandCompletionManager
       # Command mode auto-completion manager

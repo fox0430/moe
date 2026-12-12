@@ -370,7 +370,7 @@ proc advanceLayoutForFrame*(e: Editor, area: Rect) =
       rows = tempMessageRows(area.height)
       top = shownTempMessageTop(e.state.ui.tempMessagesTop, lineCount, rows)
     e.state.screenCursor.x =
-      min(tempMessagePrompt(top, lineCount, rows).len, max(0, width - 1))
+      min(e.state.ui.tempMessagePrompt(top, rows).len, max(0, width - 1))
     e.state.screenCursor.y = area.height - 1
 
   # Last, as when the draw placed it: the grid's cursor defers to the overlay
@@ -664,7 +664,7 @@ proc renderTempMessages*(e: Editor, buffer: var Buffer) =
   # Render the prompt on the last line
   let
     promptY = buffer.area.height - 1
-    prompt = tempMessagePrompt(top, messages.len, rows)
+    prompt = e.state.ui.tempMessagePrompt(top, rows)
   buffer.setString(buffer.area.x, promptY, prompt, commandStyle())
   # Read-only: the screen cursor for this prompt is placed in
   # advanceLayoutForFrame.

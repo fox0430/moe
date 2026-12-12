@@ -19,11 +19,12 @@
 
 ## Tests for KeyRouter (`src/moepkg/key_router.nim`).
 ##
-## Phase 3 scope: feedKey/flushTimeout for runtime-mapping decisions. Built-in
+## Runtime-mapping decisions on the keys at the head of the typeahead
+## (`routeHead`, `flushTimeout`). Built-in
 ## command resolution is still owned by mode-specific dispatchers via
 ## `KeyBindingRegistry.processKey` and is covered by `test_key_bindings.nim`.
 
-import std/unittest
+import std/[unittest, deques]
 
 import ../src/moepkg/key_bindings {.all.}
 import ../src/moepkg/key_router {.all.}
@@ -34,15 +35,37 @@ proc newRouter(): KeyRouter =
   let reg = newKeyBindingRegistry()
   newKeyRouter(reg, TimeoutPolicy(timeoutlen: 100, enabled: true))
 
+proc feedKey(
+    router: KeyRouter, mode: EditorMode, key: KeyInput, literal: bool
+): RouteResult =
+  ## `key` comes after the typeahead, and the router decides on its head. A
+  ## key it leaves to run as it is runs, off the typeahead.
+  router.typeahead.addLast QueuedKey(kind: qkKey, input: key)
+  result = router.routeHead(mode, literal)
+  if result.kind == rrUnhandled:
+    router.typeahead.popFirst()
+
 proc feedKey(router: KeyRouter, mode: EditorMode, combo: KeyCombo): RouteResult =
   ## A key mappings may take, which no command being built reads as it is.
   router.feedKey(mode, KeyInput(combo: combo, remap: true), literal = false)
+
+proc holdAnother(router: KeyRouter, combo: KeyCombo) =
+  ## One more key held, as if it came before the router decided.
+  router.typeahead.addLast QueuedKey(
+    kind: qkKey, input: KeyInput(combo: combo, remap: true)
+  )
+  router.held += 1
+
+proc left(router: KeyRouter): seq[KeyInput] =
+  ## The keys left in the typeahead.
+  for queued in router.typeahead:
+    result.add queued.input
 
 proc addKeySeqMapping(reg: KeyBindingRegistry, mode: EditorMode, lhs, rhs: string) =
   ## Register a runtime key-sequence mapping (lhs → rhs key string).
   discard reg.addRuntimeMapping(mode, lhs, rhs)
 
-suite "KeyRouter - feedKey runtime key-sequence mapping":
+suite "KeyRouter - routeHead runtime key-sequence mapping":
   test "single-key trigger fires immediately (rrRunMapping)":
     let router = newRouter()
     router.registry.addKeySeqMapping(EditorMode.Insert, "j", "Escape")
@@ -51,7 +74,7 @@ suite "KeyRouter - feedKey runtime key-sequence mapping":
 
     check route.kind == rrRunMapping and route.mapping.kind == rmkKeySequence
     check route.mapping.targetKeys == @[toSpecialKeyCombo(skEscape)]
-    check router.dispatchState.keys.len == 0
+    check router.held == 0
 
   test "multi-key prefix waits, then fires on exact match":
     let router = newRouter()
@@ -60,26 +83,24 @@ suite "KeyRouter - feedKey runtime key-sequence mapping":
     let first = router.feedKey(EditorMode.Insert, toKeyCombo('j'))
     check first.kind == rrWaiting
     check first.waitsForTimeout == true
-    check router.dispatchState.keys.len > 0
+    check router.held > 0
 
     let second = router.feedKey(EditorMode.Insert, toKeyCombo('j'))
     check second.kind == rrRunMapping and second.mapping.kind == rmkKeySequence
     check second.mapping.targetKeys == @[toSpecialKeyCombo(skEscape)]
-    check router.dispatchState.keys.len == 0
+    check router.held == 0
 
-  test "non-prefix key in middle of sequence flushes accumulator":
+  test "non-prefix key in middle of sequence lets the held key go":
     let router = newRouter()
     router.registry.addKeySeqMapping(EditorMode.Insert, "jj", "Escape")
 
     discard router.feedKey(EditorMode.Insert, toKeyCombo('j')) # rrWaiting
     let route = router.feedKey(EditorMode.Insert, toKeyCombo('k'))
 
-    check route.kind == rrReleaseHeld
-    check route.keys.len == 2
-    check route.keys[0].combo == toKeyCombo('j')
-    check route.keys[1].combo == toKeyCombo('k')
-    check route.leading.isNone
-    check router.dispatchState.keys.len == 0
+    check route.kind == rrUnhandled
+    check route.key == toKeyCombo('j')
+    check router.left.combos == @[toKeyCombo('k')]
+    check router.held == 0
 
   test "a key that breaks a longer mapping hands over the one the held keys complete":
     # Vim 9.2 with `nmap a …` and `nmap abc …`: `abx` runs the `a` mapping,
@@ -92,10 +113,9 @@ suite "KeyRouter - feedKey runtime key-sequence mapping":
     discard router.feedKey(EditorMode.Normal, toKeyCombo('b')) # rrWaiting
     let route = router.feedKey(EditorMode.Normal, toKeyCombo('x'))
 
-    check route.kind == rrReleaseHeld
-    check route.keys.combos == @[toKeyCombo('a'), toKeyCombo('b'), toKeyCombo('x')]
-    check route.leading.isSome
-    check route.leading.get.triggerKeys == @[toKeyCombo('a')]
+    check route.kind == rrRunMapping
+    check route.lhsKeys.combos == @[toKeyCombo('a')]
+    check router.left.combos == @[toKeyCombo('b'), toKeyCombo('x')]
 
   test "the longest mapping the held keys complete is handed over":
     let router = newRouter()
@@ -107,9 +127,26 @@ suite "KeyRouter - feedKey runtime key-sequence mapping":
       discard router.feedKey(EditorMode.Normal, toKeyCombo(c)) # rrWaiting
     let route = router.feedKey(EditorMode.Normal, toKeyCombo('x'))
 
-    check route.kind == rrReleaseHeld
-    check route.leading.isSome
-    check route.leading.get.triggerKeys == @[toKeyCombo('a'), toKeyCombo('b')]
+    check route.kind == rrRunMapping
+    check route.lhsKeys.combos == @[toKeyCombo('a'), toKeyCombo('b')]
+    check router.left.combos == @[toKeyCombo('c'), toKeyCombo('x')]
+
+  test "the keys past the longest left-hand side are not read":
+    let router = newRouter()
+    router.registry.addKeySeqMapping(EditorMode.Normal, "ab", "Escape")
+    for i in 0 ..< 1002:
+      let c = if i == 1: 'b' else: 'a'
+      router.typeahead.addLast QueuedKey(
+        kind: qkKey, input: KeyInput(combo: toKeyCombo(c), remap: true)
+      )
+
+    check router.keysAtHead(2).keys.combos == @[toKeyCombo('a'), toKeyCombo('b')]
+
+    let route = router.routeHead(EditorMode.Normal, literal = false)
+
+    check route.kind == rrRunMapping
+    check route.lhsKeys.combos == @[toKeyCombo('a'), toKeyCombo('b')]
+    check router.typeahead.len == 1000
 
   test "a key mappings may not take ends the held keys and completes none":
     # Vim 9.2 with `nmap j …` and `nmap ja …`: a held j and a noremap a run the
@@ -123,11 +160,10 @@ suite "KeyRouter - feedKey runtime key-sequence mapping":
       EditorMode.Normal, KeyInput(combo: toKeyCombo('a'), remap: false), literal = false
     )
 
-    check route.kind == rrReleaseHeld
-    check route.keys.combos == @[toKeyCombo('j'), toKeyCombo('a')]
-    check not route.keys[1].remap
-    check route.leading.isSome
-    check route.leading.get.triggerKeys == @[toKeyCombo('j')]
+    check route.kind == rrRunMapping
+    check route.lhsKeys.combos == @[toKeyCombo('j')]
+    check router.left.combos == @[toKeyCombo('a')]
+    check not router.left[0].remap
     check not router.isHoldingKeys
 
   test "a key mappings may not take passes through when nothing is held":
@@ -171,9 +207,9 @@ suite "KeyRouter - feedKey runtime key-sequence mapping":
     # 'x' is not a prefix of "jj" so it passes through with accumulator len==1
     let route = router.feedKey(EditorMode.Insert, toKeyCombo('x'))
     check route.kind == rrUnhandled
-    check router.dispatchState.keys.len == 0
+    check router.held == 0
 
-suite "KeyRouter - feedKey mode separation":
+suite "KeyRouter - routeHead mode separation":
   test "Insert mode mapping does not fire in Normal mode":
     let router = newRouter()
     router.registry.addKeySeqMapping(EditorMode.Insert, "jj", "Escape")
@@ -204,23 +240,23 @@ suite "KeyRouter - flushTimeout":
     discard router.feedKey(EditorMode.Insert, toKeyCombo('j')) # rrWaiting
 
     # Manually accumulate the second 'j' so timeout finds an exact match
-    router.dispatchState.keys.add(KeyInput(combo: toKeyCombo('j')))
+    router.holdAnother(toKeyCombo('j'))
 
     let route = router.flushTimeout(EditorMode.Insert)
     check route.kind == rrRunMapping and route.mapping.kind == rmkKeySequence
     check route.mapping.targetKeys == @[toSpecialKeyCombo(skEscape)]
-    check router.dispatchState.keys.len == 0
+    check router.held == 0
 
-  test "no exact match lets the held keys go (rrReleaseHeld)":
+  test "no exact match lets the held keys go (rrUnhandled)":
     let router = newRouter()
     router.registry.addKeySeqMapping(EditorMode.Insert, "jjk", "Escape")
     discard router.feedKey(EditorMode.Insert, toKeyCombo('j')) # rrWaiting
 
     let route = router.flushTimeout(EditorMode.Insert)
-    check route.kind == rrReleaseHeld
-    check route.keys.combos == @[toKeyCombo('j')]
-    check route.leading.isNone
-    check router.dispatchState.keys.len == 0
+    check route.kind == rrUnhandled
+    check route.key == toKeyCombo('j')
+    check router.left.combos == @[toKeyCombo('j')]
+    check router.held == 0
 
   test "timeout hands over the mapping the held keys complete":
     let router = newRouter()
@@ -230,10 +266,9 @@ suite "KeyRouter - flushTimeout":
     discard router.feedKey(EditorMode.Normal, toKeyCombo('b')) # rrWaiting
 
     let route = router.flushTimeout(EditorMode.Normal)
-    check route.kind == rrReleaseHeld
-    check route.keys.combos == @[toKeyCombo('a'), toKeyCombo('b')]
-    check route.leading.isSome
-    check route.leading.get.triggerKeys == @[toKeyCombo('a')]
+    check route.kind == rrRunMapping
+    check route.lhsKeys.combos == @[toKeyCombo('a')]
+    check router.left.combos == @[toKeyCombo('b')]
 
   test "noremap flag propagates through immediate match and flushTimeout":
     let router = newRouter()
@@ -250,7 +285,7 @@ suite "KeyRouter - flushTimeout":
       EditorMode.Insert, "yy", "Escape", noremap = true
     )
     discard router.feedKey(EditorMode.Insert, toKeyCombo('y')) # rrWaiting
-    router.dispatchState.keys.add(KeyInput(combo: toKeyCombo('y')))
+    router.holdAnother(toKeyCombo('y'))
     let flushed = router.flushTimeout(EditorMode.Insert)
     check flushed.kind == rrRunMapping and flushed.mapping.kind == rmkKeySequence
     check flushed.mapping.noremap == true
@@ -408,16 +443,17 @@ suite "KeyRouter - startsMapping":
     check router.startsMapping(EditorMode.Command, CtrlC)
 
 suite "KeyRouter - stale accumulator":
-  test "feedKey flushes stale accumulator when mappings table becomes empty":
+  test "held keys go when the mappings table becomes empty":
     let router = newRouter()
     router.registry.addKeySeqMapping(EditorMode.Insert, "jk", "Escape")
     let waiting = router.feedKey(EditorMode.Insert, toKeyCombo('j'))
     check waiting.kind == rrWaiting
     router.registry.clearRuntimeMappings(EditorMode.Insert)
     let flushed = router.feedKey(EditorMode.Insert, toKeyCombo('x'))
-    check flushed.kind == rrReleaseHeld
-    check flushed.keys.combos == @[toKeyCombo('j'), toKeyCombo('x')]
-    check router.dispatchState.keys.len == 0
+    check flushed.kind == rrUnhandled
+    check flushed.key == toKeyCombo('j')
+    check router.left.combos == @[toKeyCombo('x')]
+    check router.held == 0
 
 proc newBuiltinRegistry(): KeyBindingRegistry =
   ## Registry seeded with a few Normal-mode built-in bindings so resolveBuiltin
@@ -511,3 +547,21 @@ suite "KeyRouter - resolveBuiltin":
     let route = reg.resolveBuiltin(EditorMode.Normal, toSpecialKeyCombo(skEscape))
     check route.kind == rrUnhandled
     check route.key == toSpecialKeyCombo(skEscape)
+
+suite "KeyRouter - typeahead":
+  proc input(c: char): KeyInput =
+    KeyInput(combo: toKeyCombo(c), remap: false)
+
+  proc combos(router: KeyRouter): string =
+    for queued in router.typeahead:
+      result.add queued.input.combo.char
+
+  test "keys put in go in front of the keys there, in their order":
+    let router = newRouter()
+    let outer = ReplayDepths(mapExpand: 1, playback: 3, executing: 0)
+    let inner = ReplayDepths(mapExpand: 2, playback: 4, executing: 1)
+    router.putInTypeahead([input('c'), input('d')], outer)
+    router.putInTypeahead([input('a'), input('b')], inner)
+    check router.combos == "abcd"
+    check router.typeahead.peekFirst.depths == inner
+    check router.typeahead.peekLast.depths == outer

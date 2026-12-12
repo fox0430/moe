@@ -137,9 +137,9 @@ proc awaitOperand*(registry: KeyBindingRegistry, command: Command, typedKeys: st
 
 proc clearAllPending*(registry: KeyBindingRegistry): bool {.discardable.} =
   ## Clear all key-dispatch pending state that Escape should cancel. Currently
-  ## this only covers the built-in multi-key sequence accumulator; the runtime
-  ## mapping accumulator is left alone, since the router plays the keys it
-  ## holds before an Escape reaches the handlers, as Vim does.
+  ## this only covers the built-in multi-key sequence accumulator; the keys
+  ## held for a runtime mapping are left alone, since the router lets them go
+  ## before an Escape reaches the handlers, as Vim does.
   ## Returns true iff something was cleared. Centralising this call lets
   ## handler.nim stop reaching into registry internals; future phases extend
   ## the body without revisiting handler.nim.
@@ -389,11 +389,6 @@ proc listRuntimeMappings*(
     if prefix.len > 0 and not m.triggerStr.startsWith(prefix):
       continue
     result.add(m.triggerStr & " -> " & m.targetStr)
-
-proc clearRuntimeMappingState*(state: var DispatchState) =
-  ## Clear the runtime mapping key accumulator. The accumulator is owned by the
-  ## `KeyRouter` (`dispatchState`) and passed in by the router.
-  state.keys = @[]
 
 proc getRuntimeKeySeqMappings*(
     registry: KeyBindingRegistry, mode: EditorMode

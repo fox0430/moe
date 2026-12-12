@@ -41,6 +41,9 @@ proc listingName(win: EditorWindow): string =
       win.viewerEntry.get.mode
   "[" & $mode & "]"
 
+proc showListing(e: Editor, lines: seq[string]) =
+  e.state.ui.showTempMessages(lines, tempMessageRows(e.screenSize.height))
+
 proc processJumpResult*(e: Editor, r: HandlerResult): bool =
   ## Show the jump list in a temp message. Returns true to continue.
   case r.kind
@@ -48,8 +51,7 @@ proc processJumpResult*(e: Editor, r: HandlerResult): bool =
     if e.state.jumpList.len == 0:
       e.state.statusMessage = "Jump list is empty"
     else:
-      e.state.ui.clearTempMessages()
-      e.state.ui.tempMessages.add(" jump  line  col  file")
+      var lines = @[" jump  line  col  file"]
       for row in e.state.jumpList.rows:
         let pos = row.jump
         let marker = if row.walked: ">" else: " "
@@ -68,13 +70,14 @@ proc processJumpResult*(e: Editor, r: HandlerResult): bool =
               "[No Name]"
           else:
             "[Invalid]"
-        e.state.ui.tempMessages.add(
+        lines.add(
           marker & ($row.distance).align(4) & " " & ($lineNum).align(5) & " " &
             ($colNum).align(4) & "  " & fileName
         )
       # Not walking: where Ctrl-o starts, past the newest, as Vim's ex_jumps.
       if e.state.jumpList.index < 0:
-        e.state.ui.tempMessages.add(">")
+        lines.add(">")
+      e.showListing(lines)
     return true
   else:
     return true # Not the jump-list kind; caller misrouted (defensive)
@@ -89,8 +92,7 @@ proc processChangeResult*(e: Editor, r: HandlerResult): bool =
     if live == 0:
       e.state.statusMessage = "No changes"
     else:
-      e.state.ui.clearTempMessages()
-      e.state.ui.tempMessages.add("change  line  col  text")
+      var lines = @["change  line  col  text"]
       let current = min(buf.changeListPos, live)
       for i in 0 ..< live:
         let pos = buf.changeList[i]
@@ -103,20 +105,21 @@ proc processChangeResult*(e: Editor, r: HandlerResult): bool =
           else:
             ""
         let changeNum = abs(current - i)
-        e.state.ui.tempMessages.add(
+        lines.add(
           marker & ($changeNum).align(4) & " " & ($lineNum).align(5) & " " &
             ($colNum).align(4) & "  " & text
         )
       # As Vim's ex_changes, the end of the list is a bare marker.
       if current >= live:
-        e.state.ui.tempMessages.add(">")
+        lines.add(">")
+      e.showListing(lines)
     return true
   else:
     return true # Not the change-list kind; caller misrouted (defensive)
 
 proc showRegisters*(e: Editor, names: string) =
   ## Show the registers in `names`, all when empty, in a temp message.
-  e.state.ui.showTempMessages(
+  e.showListing(
     e.state.registers.registerListing(
       names, e.state.config.clipboard.enable, e.screenSize.width
     )
@@ -124,7 +127,7 @@ proc showRegisters*(e: Editor, names: string) =
 
 proc showVersion*(e: Editor) =
   ## Show the version information in a temp message.
-  e.state.ui.showTempMessages(generateVersionInfoMessage().splitLines)
+  e.showListing(generateVersionInfoMessage().splitLines)
 
 proc processConflictJumpResult*(e: Editor, r: HandlerResult): bool =
   ## Jump to the next or previous git conflict marker. Returns true to continue.

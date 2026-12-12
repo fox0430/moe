@@ -23,7 +23,7 @@
 ## - Background process management
 ## - Search mode event handling helpers
 
-import std/[unittest, options, tables, os, times, posix, sequtils]
+import std/[unittest, options, tables, os, times, posix, sequtils, deques]
 from std/tempfiles import createTempDir
 from std/strutils import
   align, contains, continuesWith, count, endsWith, escape, join, repeat, replace, split,
@@ -5540,6 +5540,54 @@ suite "handleKeyCombo - Insert resumes after the Ctrl-o command":
     check e.state.mode == EditorMode.Insert
     check e.state.insertResume == irNone
 
+  test "Insert resumes once the keys of a Visual mapping let go are read, as in Vim":
+    # Vim 9.2 with `xnoremap Q dp` and `xnoremap QQ y`: in `i<C-o>vlQlZ` the
+    # l the Q was held with is typed.
+    let e = createEditorForCtrlO("abcdef")
+    check e.keyBindingRegistry.addRuntimeMapping(EditorMode.Visual, "Q", "d p").len == 0
+    check e.keyBindingRegistry.addRuntimeMapping(EditorMode.Visual, "Q Q", "y").len == 0
+
+    e.press("i", "C-o", "v", "l", "Q", "l", "Z")
+
+    check e.activeBuffer.getLine(0) == "cablZdef"
+    check e.state.mode == EditorMode.Insert
+
+  test "a mapping over the end of a Visual mapping runs before Insert resumes, as in Vim":
+    # Vim 9.2 with `xmap Q d,`, `xmap QQ y` and `nnoremap ,l xx`: in
+    # `i<C-o>vlQl_` both x run before Insert resumes.
+    let e = createEditorForCtrlO("abcdefgh")
+    check e.keyBindingRegistry.addRuntimeMapping(
+      EditorMode.Visual, "Q", "d ,", noremap = false, asKeys = true
+    ).len == 0
+    check e.keyBindingRegistry.addRuntimeMapping(
+      EditorMode.Visual, "Q Q", "y", noremap = false, asKeys = true
+    ).len == 0
+    check e.keyBindingRegistry.addRuntimeMapping(
+      EditorMode.Normal, ", l", "x x", asKeys = true
+    ).len == 0
+
+    e.press("i", "C-o", "v", "l", "Q", "l", "_")
+
+    check e.activeBuffer.getLine(0) == "_efgh"
+    check e.state.mode == EditorMode.Insert
+
+  test "a macro that ends in the start of a mapping does not wait for it, as in Vim":
+    # Vim 9.2 with `nnoremap xy dd` and @a = lx: `i<C-o>@ayZ` runs x at once,
+    # as the Insert Ctrl-o waits for comes after it, so y is typed.
+    let e = createEditorForCtrlO("abcdef")
+    check e.keyBindingRegistry.addRuntimeMapping(
+      EditorMode.Normal, "x y", "d d", asKeys = true
+    ).len == 0
+    e.state.pendingInput.macroState.registers['a'] = @["l", "x"]
+
+    e.press("i", "C-o", "@", "a")
+
+    check not e.keyRouter.isHoldingKeys
+    check e.state.mode == EditorMode.Insert
+
+    e.press("y", "Z")
+    check e.activeBuffer.getLine(0) == "ayZcdef"
+
   test "a mapping that starts in Visual mode and ends in Ctrl-o leaves Insert waiting, as in Vim":
     # Vim 9.2 with `xnoremap X c<C-o>`: the l after `i<C-o>vlX` moves.
     let e = createEditorForCtrlO("abcdef")
@@ -5603,23 +5651,23 @@ suite "handleKeyCombo - Insert resumes after the Ctrl-o command":
     check e.activeBuffer.getLine(0) == "ZXabc"
     check e.state.mode == EditorMode.Insert
 
-  test "a macro that ends in Insert ends the wait, so Escape later leaves Insert":
-    # The router still holds the macro's last key, a mapping prefix, when the
-    # macro ends, which once kept the wait alive into Insert.
+  test "a macro that ends in Insert in the start of a mapping ends the wait, as in Vim":
+    # Vim 9.2 with `inoremap jk <Esc>` and @q = ifooj: `i<C-o>@qkZ` types
+    # foojkZ, as the Insert Ctrl-o waits for comes after the j.
     let e = createEditorForCtrlO("abc")
     check e.keyBindingRegistry.addRuntimeMapping(EditorMode.Insert, "j k", "Esc").len ==
       0
     e.state.pendingInput.macroState.registers['q'] = @["i", "f", "o", "o", "j"]
 
     e.press("i", "C-o", "@", "q")
-    check e.keyRouter.isHoldingKeys
+    check not e.keyRouter.isHoldingKeys
     check e.state.mode == EditorMode.Insert
     check e.state.insertResume == irNone
 
-    e.press("k")
-    check e.state.mode == EditorMode.Normal
+    e.press("k", "Z")
+    check e.activeBuffer.getLine(0) == "foojkZabc"
+    check e.state.mode == EditorMode.Insert
     check e.state.insertResume == irNone
-    check not e.activeBuffer.inTransaction
 
   test "Ctrl-o in a macro resumes Insert within it, as in Vim":
     # Vim 9.2 with @q = ax<C-o>xY: Y is typed once the x has deleted.
@@ -6723,7 +6771,7 @@ suite "Macro recording - Command / Search overlay keys":
 
 suite "Macro playback - overlay-aware routing":
   # Regression: nested key replay dispatched by state.mode, so overlay-mode keys
-  # were mis-interpreted by the base handler. runNestedKeyCombo now consults
+  # were mis-interpreted by the base handler. runKey now consults
   # `frontLayerHook` (wired from handler.nim) to route via the overlay handler.
   proc createEditorForOverlayPlayback(content: string): Editor =
     let config = newEditorConfig()
@@ -11880,6 +11928,542 @@ suite "handleKeyCombo - temporary messages, as at Vim's hit-enter prompt":
 
     check e.state.ui.tempMessages.len == 0
     check e.cursor == BufferPosition(line: 1, column: 0)
+
+  proc heldInputs(e: Editor): int =
+    ## The inputs waiting in the typeahead, each repeat of `@:` one.
+    for queued in e.keyRouter.typeahead:
+      result += (if queued.kind == qkExecLine: queued.lineTimes else: 1)
+
+  proc createEditorWithMapping(rhs: string, height = 24): Editor =
+    result = createEditorWithMessages("abc\ndef\nghi")
+    result.state.ui.tempMessages = @[]
+    result.press("G", "g", "g")
+    result.screenSize.height = height
+    check result.keyBindingRegistry.addRuntimeMapping(EditorMode.Normal, "Q", rhs, true).len ==
+      0
+
+  test "a mapping's Enter, q and k run at the hit-enter prompt":
+    # Vim 9.2 with `nnoremap Q :echo "a\nb"<CR>` and then <CR>, q or k: the
+    # key runs as a command, the listing gone.
+    let enter = createEditorWithMapping(": j u m p Enter Enter")
+    enter.press("Q")
+    check enter.state.ui.tempMessages.len == 0
+    check enter.cursor.line == 1
+
+    let q = createEditorWithMapping(": j u m p Enter q")
+    q.press("Q", "a")
+    check q.state.ui.tempMessages.len == 0
+    check q.state.pendingInput.macroState.isRecording
+
+    let k = createEditorWithMapping(": j u m p Enter k")
+    k.state.cursor = BufferPosition(line: 2, column: 0)
+    k.press("Q")
+    check k.state.ui.tempMessages.len == 0
+    check k.cursor.line == 1
+
+  test "the more-prompt holds a mapping's rest until a typed key ends it":
+    # Vim 9.2 with `nnoremap Q :for ... echo i ... endfor<CR>jjx` on 8 rows:
+    # -- More -- stays up over the jj, and a typed q runs them after.
+    let e = createEditorWithMapping(": j u m p Enter j x", height = 4)
+
+    e.press("Q")
+
+    check e.state.ui.tempMessages.len > 0
+    check e.cursor == BufferPosition(line: 0, column: 0)
+    check e.heldInputs == 2
+
+    e.press("q")
+
+    check e.state.ui.tempMessages.len == 0
+    check e.heldInputs == 0
+    check e.cursor.line == 1
+    check e.activeBuffer.getLine(1) == "ef"
+
+  test "the more-prompt's held keys run on whatever typed key ends it":
+    # Vim 9.2: Esc, Ctrl-C and G scrolling to the end all run the rest, and
+    # the hit-enter prompt G leaves takes none of it.
+    for key in ["Escape", "C-c", "G"]:
+      let e = createEditorWithMapping(": j u m p Enter j x", height = 4)
+
+      e.press("Q", key)
+
+      check e.state.ui.tempMessages.len == 0
+      check e.cursor.line == 1
+      check e.activeBuffer.getLine(1) == "ef"
+
+  test "a typed Ctrl-C ends the more-prompt with no interrupt":
+    # Vim 9.2 with `nnoremap Q :for ... endfor<CR>3ifoo<Esc>` on 8 rows: Ctrl-C
+    # at -- More -- ends it as q does, and the count types foo again.
+    let e = createEditorWithMapping(": j u m p Enter 3 i f o o Esc", height = 4)
+
+    e.press("Q", "C-c")
+
+    check e.state.mode == EditorMode.Normal
+    check e.activeBuffer.getLine(0) == "foofoofooabc"
+
+  test "a typed : at the more-prompt takes the held keys on its command line":
+    # Vim 9.2: `:` at -- More -- opens a command line the jjx are typed into.
+    let e = createEditorWithMapping(": j u m p Enter j x", height = 4)
+
+    e.press("Q", ":")
+
+    check e.state.isCommandOverlay
+    check e.state.input.line.text == "jx"
+    check e.activeBuffer.getLine(1) == "def"
+
+  test "the more-prompt keeps the held keys while it scrolls":
+    let e = createEditorWithMapping(": j u m p Enter j x", height = 3)
+
+    e.press("Q")
+    let held = e.heldInputs
+    e.press("j")
+
+    check e.state.ui.tempMessages.len > 0
+    check e.heldInputs == held
+    check e.activeBuffer.getLine(1) == "def"
+
+  test "the more-prompt holds a register's rest until a typed key ends it":
+    # Vim 9.2 with `:let @a = ":for ... endfor\rjjx"`: as for a mapping.
+    let e = createEditorWithMapping("x", height = 4)
+    e.state.pendingInput.macroState.registers['a'] =
+      @[":", "j", "u", "m", "p", "<Enter>", "j", "x"]
+
+    e.press("@", "a")
+
+    check e.state.ui.tempMessages.len > 0
+    check e.heldInputs == 2
+    check e.activeBuffer.getLine(1) == "def"
+
+    e.press("q")
+
+    check e.heldInputs == 0
+    check e.cursor.line == 1
+    check e.activeBuffer.getLine(1) == "ef"
+
+  test "the more-prompt stays up over held keys as the screen grows":
+    # Vim 9.2 on 8 rows grown to 40: -- More -- stays and the jjx wait for a
+    # typed key it ends on.
+    let e = createEditorWithMapping(": j u m p Enter j x", height = 4)
+
+    e.press("Q")
+    e.screenSize.height = 24
+    e.press("x")
+
+    check e.state.ui.tempMessages.len > 0
+    check e.activeBuffer.getLine(0) == "abc"
+
+    e.press("q")
+
+    check e.activeBuffer.getLine(0) == "abc"
+    check e.activeBuffer.getLine(1) == "ef"
+
+  test "a paste at the more-prompt is gone, the held keys run after it":
+    # Vim 9.2 on 8 rows: a bracketed paste at -- More -- only shows its help,
+    # and the keys held behind it run after a typed q, with no paste.
+    let e = createEditorWithMapping("x", height = 4)
+    check e.keyBindingRegistry.addRuntimeMapping(
+      EditorMode.Insert, "Q", "C-o : j u m p Enter y z", true
+    ).len == 0
+
+    e.press("i", "Q")
+    discard e.handlePaste("foo")
+
+    check e.activeBuffer.getLine(0) == "abc"
+    check e.heldInputs == 2
+
+    e.press("q")
+
+    check e.activeBuffer.getLine(0) == "yzabc"
+
+  proc showMorePrompt(e: Editor) =
+    e.screenSize.height = 5
+    e.state.ui.tempMessages = @[]
+    for i in 1 .. 30:
+      e.state.ui.tempMessages.add($i)
+
+  test "the more-prompt drops a paste with nothing held behind it":
+    # Vim 9.2 on 8 rows: a bracketed paste at the -- More -- of a typed
+    # :for ... endfor pastes nothing and leaves the prompt up.
+    let e = createEditorWithMessages("abc")
+    e.state.ui.tempMessages = @[]
+    e.press("i")
+    e.showMorePrompt()
+
+    check e.handlePaste("foo")
+
+    check e.state.ui.tempMessages.len == 30
+    check e.activeBuffer.getLine(0) == "abc"
+
+    e.press("q")
+    check e.handlePaste("foo")
+
+    check e.state.mode == EditorMode.Insert
+    check e.activeBuffer.getLine(0) == "fooabc"
+
+  test "the more-prompt drops a wheel with nothing held behind it":
+    # Vim 9.2: the wheel at -- More -- does nothing.
+    var lines: seq[string]
+    for i in 1 .. 60:
+      lines.add $i
+    let e = createEditorWithMessages(lines.join("\n"))
+    e.config.standard.mouse = true
+    e.showMorePrompt()
+
+    discard e.handleScrollInput(initScrollInput(2, 2, 3))
+
+    check e.state.ui.tempMessagesTop == 0
+    check e.activeWindow.viewport.topLine == 0
+
+    e.press("q")
+    discard e.handleScrollInput(initScrollInput(2, 2, 3))
+
+    check e.activeWindow.viewport.topLine == 3
+
+  test "the more-prompt drops a middle click with nothing held behind it":
+    # Vim 9.2: a middle click at -- More -- pastes nothing.
+    withFakePrimary("PP"):
+      let e = createTestEditorForMiddleClick("abc")
+      e.state.ui.tempMessages = @[]
+      e.press("i")
+      e.showMorePrompt()
+
+      e.middleClickInWindow(0, 1)
+
+      check e.state.ui.tempMessages.len == 30
+      check e.activeBuffer.getLine(0) == "abc"
+
+  test "a left click pages the more-prompt on as f does":
+    # Vim 9.2: a left click at -- More -- goes a page on and does not reach
+    # the window under it.
+    let e = createEditorWithMessages("abc\ndef")
+    e.config.standard.mouse = true
+    e.state.showTabLine = false
+    e.showMorePrompt()
+
+    check e.handlePointerInput(initPointerInput(1, 2))
+
+    check e.state.ui.tempMessagesTop == 3
+    check e.cursor == BufferPosition(line: 0, column: 0)
+
+    for button in [pbMiddle, pbSecondary]:
+      check not e.handlePointerInput(initPointerInput(1, 2, button = button))
+    check e.state.ui.tempMessagesTop == 3
+
+  test "a left click that pages past the more-prompt runs the held keys":
+    let e = createEditorWithMapping(": j u m p Enter j x", height = 4)
+    e.config.standard.mouse = true
+    e.state.showTabLine = false
+
+    e.press("Q")
+    for _ in 1 .. 10:
+      if not e.showsMorePrompt:
+        break
+      check e.heldInputs == 2
+      discard e.handlePointerInput(initPointerInput(1, 2))
+
+    check e.heldInputs == 0
+    check e.state.ui.tempMessages.len == 0
+    check e.cursor.line == 1
+    check e.activeBuffer.getLine(1) == "ef"
+
+  test "Ctrl-o's register resumes Insert after the keys the more-prompt held":
+    # Vim puts the Insert back after the register's keys
+    # (put_reedit_in_typebuf), so they run as Normal commands.
+    let e = createEditorWithMapping("x", height = 4)
+    e.state.pendingInput.macroState.registers['a'] =
+      @[":", "j", "u", "m", "p", "<Enter>", "j", "x"]
+
+    e.press("i", "C-o", "@", "a")
+
+    check e.heldInputs > 0
+
+    e.press("q")
+
+    check e.heldInputs == 0
+    check e.activeBuffer.getLine(1) == "ef"
+    check e.state.mode == EditorMode.Insert
+
+  test "the more-prompt holds the typed keys a mapping it broke lets go":
+    # Vim's prompt reads the terminal, so the typed x left in its typeahead
+    # runs after the mapping's jx.
+    let e = createEditorWithMapping(": j u m p Enter j x", height = 4)
+    check e.keyBindingRegistry.addRuntimeMapping(
+      EditorMode.Normal, "Q z", "x", true, asKeys = true
+    ).len == 0
+
+    e.press("Q", "x")
+
+    check e.state.ui.tempMessages.len > 0
+    check e.heldInputs == 3
+
+    e.press("q")
+
+    check e.activeBuffer.getLine(1) == "f"
+
+  test "a paste that lets keys go waits behind the more-prompt they bring up":
+    # Vim had the paste in its typeahead after the mapping's keys.
+    let e = createEditorWithMapping(": j u m p Enter j i", height = 4)
+    check e.keyBindingRegistry.addRuntimeMapping(
+      EditorMode.Normal, "Q z", "x", true, asKeys = true
+    ).len == 0
+
+    e.press("Q")
+    discard e.handlePaste("foo")
+
+    check e.state.ui.tempMessages.len > 0
+    check e.heldInputs == 3
+    check e.activeBuffer.getLine(1) == "def"
+
+    e.press("q")
+
+    check e.heldInputs == 0
+    check e.activeBuffer.getLine(1) == "foodef"
+
+  test "a click that lets keys go is gone behind the more-prompt they bring up":
+    let e = createEditorWithMapping(": j u m p Enter j x", height = 4)
+    check e.keyBindingRegistry.addRuntimeMapping(
+      EditorMode.Normal, "Q z", "x", true, asKeys = true
+    ).len == 0
+    e.config.standard.mouse = true
+    e.state.showTabLine = false
+
+    e.press("Q")
+    discard e.handlePointerInput(initPointerInput(2, 8))
+
+    check e.heldInputs == 2
+
+    e.press("q")
+
+    check e.heldInputs == 0
+    check e.activeBuffer.getLine(1) == "ef"
+    check e.activeBuffer.getLine(2) == "ghi"
+
+  test "the typed keys held behind the more-prompt run after an error":
+    # The mapping's j beeps on the last line, which drops its x but not the
+    # typed x, as Vim keeps typed keys when it flushes its typeahead.
+    let e = createEditorWithMapping(": j u m p Enter j x", height = 4)
+    check e.keyBindingRegistry.addRuntimeMapping(
+      EditorMode.Normal, "Q z", "x", true, asKeys = true
+    ).len == 0
+    e.state.cursor = BufferPosition(line: 2, column: 0)
+
+    e.press("Q", "x", "q")
+
+    check e.heldInputs == 0
+    check e.activeBuffer.getLine(2) == "hi"
+
+  test "a typed key's mapping runs after the error of keys let go before it":
+    # Q's j beeps on the last line and drops its x, but not the typed Y, whose
+    # dd then runs, as Vim reads it after flushing its typeahead.
+    let e = createEditorWithMapping("j x")
+    check e.keyBindingRegistry.addRuntimeMapping(
+      EditorMode.Normal, "Q z", "y", true, asKeys = true
+    ).len == 0
+    check e.keyBindingRegistry.addRuntimeMapping(
+      EditorMode.Normal, "Y", "d d", true, asKeys = true
+    ).len == 0
+    e.state.cursor = BufferPosition(line: 2, column: 0)
+
+    e.press("Q", "Y")
+
+    check e.heldInputs == 0
+    check e.activeBuffer.len == 2
+    check e.activeBuffer.getLine(1) == "def"
+
+  test "a key that ends the more-prompt and errs drops the keys it held":
+    # The typed : ends the prompt and runs, mapped to an h that beeps at the
+    # start of the line, which flushes the mapping's j x as Vim's
+    # flush_buffers does.
+    let e = createEditorWithMapping(": j u m p Enter j x", height = 4)
+    check e.keyBindingRegistry.addRuntimeMapping(
+      EditorMode.Normal, ":", "h", true, asKeys = true
+    ).len == 0
+
+    e.press("Q")
+
+    check e.heldInputs == 2
+
+    e.press(":")
+
+    check e.heldInputs == 0
+    check e.cursor.line == 0
+    check e.activeBuffer.getLine(1) == "def"
+
+  test "the keys after an error that runs before the more-prompt still run":
+    # The typed Y runs after Q's j beeps on the last line, and its keys bring
+    # up the prompt; the x behind it is not dropped for that error.
+    let e = createEditorWithMapping("j x", height = 4)
+    check e.keyBindingRegistry.addRuntimeMapping(
+      EditorMode.Normal, "Q z", "y", true, asKeys = true
+    ).len == 0
+    check e.keyBindingRegistry.addRuntimeMapping(
+      EditorMode.Normal, "Y", ": j u m p Enter x", true, asKeys = true
+    ).len == 0
+    e.state.cursor = BufferPosition(line: 2, column: 0)
+
+    e.press("Q", "Y")
+
+    check e.heldInputs == 1
+
+    e.press("q")
+
+    check e.heldInputs == 0
+    check e.activeBuffer.getLine(2) == "hi"
+
+  test "a paste waits behind the more-prompt keys let go bring up with none left":
+    let e = createEditorWithMapping(": j u m p Enter", height = 4)
+    check e.keyBindingRegistry.addRuntimeMapping(
+      EditorMode.Normal, "Q z", "x", true, asKeys = true
+    ).len == 0
+
+    e.press("Q")
+    discard e.handlePaste("foo")
+
+    check e.state.ui.tempMessages.len > 0
+    check e.heldInputs == 1
+    check e.activeBuffer.getLine(0) == "abc"
+
+  test "a click is gone behind the more-prompt keys let go bring up with none left":
+    let e = createEditorWithMapping(": j u m p Enter", height = 4)
+    check e.keyBindingRegistry.addRuntimeMapping(
+      EditorMode.Normal, "Q z", "x", true, asKeys = true
+    ).len == 0
+    e.config.standard.mouse = true
+    e.state.showTabLine = false
+
+    e.press("Q")
+    discard e.handlePointerInput(initPointerInput(2, 8))
+
+    check e.state.ui.tempMessages.len > 0
+    check e.heldInputs == 0
+    check e.cursor == BufferPosition(line: 0, column: 0)
+
+  test "Ctrl-o's register resumes Insert behind the more-prompt it brings up":
+    # Vim queues the Insert after the register's keys, so the prompt is up
+    # over Normal, and a typed : there opens a command line.
+    let e = createEditorWithMapping("x", height = 4)
+    e.state.pendingInput.macroState.registers['a'] =
+      @[":", "j", "u", "m", "p", "<Enter>"]
+
+    e.press("i", "C-o", "@", "a")
+
+    check e.state.ui.tempMessages.len > 0
+    check e.state.mode != EditorMode.Insert
+
+    e.press(":")
+
+    check e.state.isCommandOverlay
+    check e.activeBuffer.getLine(0) == "abc"
+
+  test "the more-prompt holds the command lines @: repeats after it":
+    # Vim stuffs the line count times, the rest behind the first's prompt.
+    let e = createEditorWithMapping("x", height = 4)
+    e.press(":", "j", "u", "m", "p", "Enter", "q")
+
+    e.press("3", "@", ":")
+
+    check e.state.ui.tempMessages.len > 0
+    check e.heldInputs == 2
+
+    e.press("q")
+
+    check e.state.ui.tempMessages.len > 0
+    check e.heldInputs == 1
+
+  test "a mapping's keys held from a register run in the register":
+    # The held q is ignored as in a running register (Vim's reg_executing),
+    # so the a after it appends.
+    let e = createEditorWithMapping(": j u m p Enter q", height = 4)
+    e.state.pendingInput.macroState.registers['a'] = @["Q"]
+
+    e.press("@", "a", "q")
+
+    check e.heldInputs == 0
+    check not e.state.pendingInput.macroState.isRecording
+
+    e.press("a")
+
+    check e.state.mode == EditorMode.Insert
+
+  test "a Visual mapping's keys behind the more-prompt run before Insert resumes":
+    # Vim keeps restart_edit until a mapping begun in Visual mode is read
+    # (old_mapped_len), so the jx run as Normal commands after q.
+    let e = createEditorWithMapping("x", height = 4)
+    check e.keyBindingRegistry.addRuntimeMapping(
+      EditorMode.Visual, "Q", "Escape : j u m p Enter j x", true
+    ).len == 0
+
+    e.press("i", "C-o", "v", "Q")
+
+    check e.state.ui.tempMessages.len > 0
+    check e.state.mode != EditorMode.Insert
+
+    e.press("q")
+
+    check e.activeBuffer.getLine(1) == "ef"
+    check e.state.mode == EditorMode.Insert
+
+  test "Ctrl-o's @: resumes Insert after the lines the more-prompt held":
+    # Vim stuffs the lines before the Insert it puts back
+    # (put_reedit_in_typebuf), so each runs from Normal mode.
+    let e = createEditorWithMapping("x", height = 4)
+    e.press(":", "j", "u", "m", "p", "Enter", "q")
+
+    e.press("i", "C-o", "3", "@", ":")
+
+    check e.state.ui.tempMessages.len > 0
+    check e.state.mode != EditorMode.Insert
+
+    e.press("q")
+    e.press("q")
+
+    check e.state.ui.tempMessages.len > 0
+    check e.state.mode != EditorMode.Insert
+
+    e.press("q")
+
+    check e.state.ui.tempMessages.len == 0
+    check e.state.mode == EditorMode.Insert
+
+  test "a q that stops the recording behind the more-prompt is not recorded":
+    let e = createEditorWithMapping(": j u m p Enter", height = 4)
+    check e.keyBindingRegistry.addRuntimeMapping(
+      EditorMode.Normal, "Q z", "x", true, asKeys = true
+    ).len == 0
+
+    e.press("q", "a", "Q", "q")
+
+    check e.state.pendingInput.macroState.isRecording
+    check e.heldInputs == 1
+
+    e.press("Enter")
+
+    check not e.state.pendingInput.macroState.isRecording
+    check e.state.pendingInput.macroState.registers['a'] == @["Q"]
+
+  test "a count's repeats leave the replay depths as they found them":
+    let e = createEditorWithMessages("")
+    e.state.ui.tempMessages = @[]
+
+    e.press("3", "i", "x", "y", "Escape")
+
+    check e.activeBuffer.getLine(0) == "xyxyxy"
+    check e.state.mode == EditorMode.Normal
+    check e.state.pendingInput.macroState.playbackDepth == 0
+    check not e.state.editState.typing.repeating
+    check e.heldInputs == 0
+
+  test "a repeat past the macro recursion limit types nothing":
+    let e = createEditorWithMessages("")
+    e.state.ui.tempMessages = @[]
+    e.press("i", "x", "Escape")
+    e.state.pendingInput.macroState.playbackDepth = MaxMacroRecursionDepth
+
+    e.press(".")
+
+    check e.activeBuffer.getLine(0) == "x"
+    check e.state.pendingInput.macroState.playbackDepth == MaxMacroRecursionDepth
+    check e.heldInputs == 0
 
 suite "handleKeyCombo - the mappings come before the layers that run a key":
   proc createEditorForLayers(content: string): Editor =

@@ -128,16 +128,6 @@ type
     of rmkKeySequence:
       targetKeys*: seq[KeyCombo] ## Parsed RHS keys, ready for replay
 
-  ## Runtime key-sequence mapping accumulator. Owned by the `KeyRouter`
-  ## (`KeyRouter.dispatchState`), *not* by the registry — runtime-mapping
-  ## dispatch is the router's concern. The separate built-in sequence
-  ## accumulator (`KeySequenceState` / `sequenceState`) remains registry-owned
-  ## because `processKey`'s sequence FSM lives here. The type is defined in this
-  ## low-level module so both the router and the routing helpers can name it
-  ## without an import cycle.
-  DispatchState* = object
-    keys*: seq[KeyInput] ## Runtime-mapping keys accumulated so far
-
   ## A key on its way to the mappings, with where it came from.
   KeyInput* = object
     combo*: KeyCombo
@@ -152,6 +142,9 @@ type
       ## typed, the typed left-hand side for the first key of a mapping's
       ## right-hand side, none for other keys. Not `typed`: that first key
       ## stands for typed keys without being one.
+    interrupts*: bool
+      ## A typed Ctrl-C no mapping takes, as Vim's got_int: the command it
+      ## ends stops short of repeating what was typed.
 
   ## Registry for all key_bindings
   KeyBindingRegistry* = ref object

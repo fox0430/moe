@@ -202,17 +202,16 @@ proc applyNormalModeResult(
     state.pendingInput.cancelAll(editor.keyRouter.registry)
     return HandlerResult(kind: hrError, errorMessage: r.errorMessage)
   of nmrPlaybackMacro:
-    # Hand macro playback to the nested-playback processor (result_processor.nim)
-    # so every key's side effects fire — the local playbackMacro loop used to
-    # drop non-quit non-error kinds.
+    # The register's keys go in front of the typeahead (result_processor.nim),
+    # so every key's side effects fire as when typed.
     return HandlerResult(
       kind: hrPlaybackMacro,
       playbackMacroKeys: r.macroKeys,
       playbackMacroCount: if r.macroCount > 0: r.macroCount else: 1,
     )
   of nmrRepeatInsert:
-    # `.` entered Insert again: the nested-playback processor types the record
-    # and leaves.
+    # `.` entered Insert again: the record goes in front of the typeahead to
+    # type, and Insert is left after it.
     return HandlerResult(
       kind: hrRepeatInsert,
       repeatTyped: r.repeatTyped,
@@ -227,6 +226,7 @@ proc applyNormalModeResult(
       kind: hrExecCommand,
       execLine: r.execLine,
       execCommandCount: if r.execCommandCount > 0: r.execCommandCount else: 1,
+      execAsRegister: r.execAsRegister,
     )
   of nmrJumpToBuffer:
     # Signal to editor to jump to a specific buffer and position
@@ -296,7 +296,7 @@ proc handleKeyCombo*(
     manager: HandlerManager, e: Editor, keyCombo: KeyCombo
 ): HandlerResult =
   ## Pure per-mode dispatcher. The runtime key-sequence mapping precheck and
-  ## the scroll animation jump live in `runNestedKeyCombo` (result_processor.nim)
+  ## the scroll animation jump live in `runKey` (result_processor.nim)
   ## so this proc can be reused verbatim by macro/mapping-RHS replay without
   ## re-entering the precheck.
   let

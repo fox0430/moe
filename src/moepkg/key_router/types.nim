@@ -27,9 +27,10 @@
 ## `options` is) so the `editor_types` `except Command` guard keeps working
 ## through `import key_router`.
 
-import std/options
+import std/[options, deques]
 
-import ../key_bindings
+import ../[key_bindings, modes]
+from ../command_line/types import ExecLine
 
 # Re-export support libs only; deliberately *not* re-exporting `Command` or
 # other `key_bindings` types so callers must import them explicitly and the
@@ -37,31 +38,92 @@ import ../key_bindings
 export options
 
 type
+  ReplayDepths* = object ## How deep in replays an input runs.
+    mapExpand*: int ## See `KeyRouter.mapExpandDepth`
+    playback*: int ## Registers and mappings' right-hand sides it runs in
+    executing*: int ## Registers it runs in, as Vim's reg_executing
+    repeating*: bool
+      ## It types an Insert record again, which the record does not take (see
+      ## `InsertTyping.repeating`)
+
+  RepeatedInsert* = ref object ## An Insert record `.`, Ctrl-A or a count types again.
+    typed*: seq[TypedInput] ## What one round types
+    newLine*: Option[int]
+      ## Each round starts with Enter on the line above the last this many, as
+      ## the count of o and O does
+    leave*: bool ## Leave Insert after the last round
+    outer*: ReplayDepths ## The depths it was put in at, which leaving runs at
+
+  QueuedKind* = enum
+    qkKey
+    qkBreak
+      ## Where a register's recording had an input that is not a key, which
+      ## ended the command before it.
+    qkClick ## A click a register's recording ended a waiting operator with
+    qkError ## What a register cannot run, which stops the replays there
+    qkRegister ## A register `@x` runs, which puts its inputs in front once read
+    qkExecLine ## The `:` line `@:` runs
+    qkHeldMappingEnd
+      ## The end of a mapping that started in Visual mode, where the Insert
+      ## Ctrl-o waits for, held through its keys, waits again.
+    qkResumeInsert
+      ## The Insert Ctrl-o waits for, set aside while what is in front of it
+      ## runs, as Vim's put_reedit_in_typebuf. An error drops it with them.
+    qkPaste ## A paste, which runs after the inputs before it as Vim's K_PS
+    qkRepeatInsert ## The next step of an Insert record typed again
+
+  QueuedKey* = object ## An input waiting in the typeahead, with the depths it runs at.
+    depths*: ReplayDepths
+    case kind*: QueuedKind
+    of qkKey:
+      input*: KeyInput
+    of qkBreak:
+      discard
+    of qkClick:
+      row*, cell*: int
+    of qkError:
+      message*: string
+    of qkRegister:
+      register*: seq[string] ## Its recorded inputs
+      registerTimes*: int
+    of qkExecLine:
+      line*: ExecLine
+      lineTimes*: int
+      lineTyped*: bool ## The key that ran `@:` was typed
+      lineAsRegister*: bool ## `@:`'s, which the count repeats
+      lineAsksHost*: bool
+        ## The host has not been asked yet whether it takes the line, as keys
+        ## were put in front of it
+    of qkHeldMappingEnd, qkResumeInsert:
+      resume*: InsertResume ## What the wait was before it was held or set aside
+    of qkPaste:
+      text*: string
+      letsHeldGo*: bool ## It came while keys were held for a mapping, which it ends
+    of qkRepeatInsert:
+      repeated*: RepeatedInsert
+      repeatRounds*: int ## Rounds left, this one too; none when leaving is next
+      repeatStep*: int ## The step of the round next, the new line first if any
+
   TimeoutPolicy* = object
     timeoutlen*: int ## Milliseconds; mirror of config.standard.timeoutlen
     enabled*: bool
 
   RouteResultKind* = enum
     rrRunMapping
-      ## A runtime mapping fired. The caller runs `mapping`, whose left-hand
-      ## side took `lhsKeys`: the first key of its right-hand side or its
-      ## command stands for their typed keys.
+      ## A runtime mapping fired. Its left-hand side took `lhsKeys` off the
+      ## typeahead, the last of them at `depths`; the caller runs `mapping`,
+      ## whose right-hand side or command stands for their typed keys.
     rrWaiting
-      ## Accumulation continues. `waitsForTimeout` is true for runtime-mapping
-      ## prefixes (timer should be armed); built-in sequence prefixes never
-      ## time out (Vim spec).
+      ## The keys at the head of the typeahead start a longer mapping: the
+      ## router holds them for more. `waitsForTimeout` is true for
+      ## runtime-mapping prefixes (timer should be armed); built-in sequence
+      ## prefixes never time out (Vim spec).
     rrCancelled ## Escape consumed pending state.
     rrUnhandled
-      ## From `feedKey`: the router has nothing to say about this key; the
-      ## caller should proceed with normal (built-in) processing. From
-      ## `resolveBuiltin`: the key may already have been *consumed* as an
-      ## invalid-sequence terminator — see that proc's note; do not blindly
-      ## re-process `key`.
-    rrReleaseHeld
-      ## The held keys broke the mapping they started. The caller lets them go
-      ## as Vim does: `leading` (the mapping the first keys complete) runs, or
-      ## else the first key runs unmapped, and the keys after it are fed again,
-      ## so they can still start or complete a mapping.
+      ## From `routeHead`: no mapping takes the key at the head of the
+      ## typeahead, which runs as it is. From `resolveBuiltin`: the key may
+      ## already have been *consumed* as an invalid-sequence terminator — see
+      ## that proc's note; do not blindly re-process `key`.
     rrCommand
       ## A built-in binding/sequence was resolved. `command` carries the
       ## resolved `Command`; the caller executes it (Normal-mode dispatcher).
@@ -71,13 +133,11 @@ type
     of rrRunMapping:
       mapping*: RuntimeKeyMapping
       lhsKeys*: seq[KeyInput]
+      depths*: ReplayDepths
     of rrWaiting:
       waitsForTimeout*: bool
     of rrUnhandled:
       key*: KeyCombo
-    of rrReleaseHeld:
-      keys*: seq[KeyInput]
-      leading*: Option[RuntimeKeyMapping]
     of rrCancelled:
       discard
     of rrCommand:
@@ -86,9 +146,13 @@ type
   KeyRouter* = ref object
     registry*: KeyBindingRegistry
     policy*: TimeoutPolicy
-    dispatchState*: DispatchState
-      ## Runtime-mapping key accumulator, owned by the router (no longer borrowed
-      ## from the registry). See `key_bindings/registry.DispatchState`.
+    held*: int
+      ## How many keys at the head of the typeahead the router holds for a
+      ## longer mapping, as Vim leaves them in its typebuf. The typeahead holds
+      ## nothing else then.
     mapExpandDepth*: int
-      ## Recursion depth for `:map` (noremap=false) replay and for held keys
-      ## let go. Guards against cyclic mappings via `MaxMapRecursionDepth`.
+      ## Recursion depth for `:map` (noremap=false) replay. Guards against
+      ## cyclic mappings via `MaxMapRecursionDepth`.
+    typeahead*: Deque[QueuedKey]
+      ## Inputs waiting to run, the next first, as Vim's typeahead. A replay
+      ## puts its keys in front of the keys already there.

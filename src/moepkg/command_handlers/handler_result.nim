@@ -193,7 +193,7 @@ type
     hrFileTreeOpenFile # Open file from fileTree
     hrFileTreeQuit # Close fileTree sidebar
     hrOpenUri # Open URI/file under cursor
-    hrPlaybackMacro # Playback a recorded macro (@a, N@a) via nested playback loop
+    hrPlaybackMacro # Playback a recorded macro (@a, N@a) from the typeahead
     hrRepeatInsert # Type an Insert record again (`.`, [count]i, Ctrl-A)
     hrUnhandled # Command was not handled
     hrError # Error occurred
@@ -488,6 +488,9 @@ type
     of hrExecCommand:
       execLine*: ExecLine
       execCommandCount*: int # Number of times to execute
+      execAsRegister*: bool
+        # `@:`'s, which runs from the typeahead as register `:`; else the line
+        # a key names, which runs at once
     of hrOnlyWindow:
       discard
     of hrEnterFileTree:
