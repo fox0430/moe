@@ -386,10 +386,13 @@ proc refreshText*(state: TerminalState) =
     text = state.text
     grid = state.grid
     dropped = grid.scrollbackDropped - state.shownDropped
-    # Of the scrollback the text holds, the rows cut since; the rest is still
-    # the head of the grid's scrollback.
-    cut = min(dropped, state.shownScrollback)
-    kept = state.shownScrollback - cut
+    # The rows cut since, as far as the text holds them: its scrollback, then
+    # rows that were its screen. All in the one span, so that what the edit
+    # moves goes as far as what `dropRowsAbove` moves.
+    cut = min(dropped, text.len)
+    # Of the scrollback the text holds, the rows still at the head of the
+    # grid's.
+    kept = max(0, state.shownScrollback - dropped)
 
   var
     lines: seq[string]
@@ -410,7 +413,7 @@ proc refreshText*(state: TerminalState) =
   var spans: seq[LineEdit]
   if cut > 0:
     spans.add LineEdit(start: 0, delete: cut)
-  let rest = state.shownScrollback
+  let rest = max(cut, state.shownScrollback)
   spans.add LineEdit(start: rest, delete: max(0, text.len - rest), insert: lines)
   # Before anything moves: a refused refresh leaves the text and what is kept
   # by row as they were, for the next one to retry.

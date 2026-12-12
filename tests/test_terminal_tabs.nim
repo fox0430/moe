@@ -3443,6 +3443,62 @@ suite "Terminal tabs - rows cut from the scrollback":
     )
     check not term.isModified
 
+  test "a bookmark moves with the marks when more rows are cut than were scrollback":
+    ## Past the scrollback the text held, the rows cut were its screen's: what
+    ## the text's edits move goes as far as the marks and jumps.
+    let e = createTestEditor()
+    let term = registerFakeTerminal(e, "bash")
+    let session = e.terminalStates[term.id]
+    session.grid.maxScrollback = 30
+    # 30 rows on a 24-row screen: 6 go into the scrollback.
+    session.grid.processOutput(lines("R", 30)[2 .. ^1])
+    let win = e.activeWindow
+    discard e.enterNormal()
+    require term.getLine(20) == "R20"
+    win.cursor = BufferPosition(line: 20, column: 0)
+    e.press("ma")
+    term.toggleBookmark(3)
+    term.toggleBookmark(20)
+    e.press("i")
+    require win.mode == EditorMode.Terminal
+
+    # 40 more rows: 16 go from the top, 10 more than the 6 of scrollback.
+    session.grid.processOutput(lines("S", 40))
+    require session.grid.scrollbackDropped == 16
+    discard e.enterNormal()
+
+    check term.getLine(4) == "R20"
+    check term.namedMarks['a'] == some(BufferPosition(line: 4, column: 0))
+    # The one on a row cut goes.
+    check term.bookmarks == @[4]
+
+  test "every row the text held can be cut":
+    let e = createTestEditor()
+    let term = registerFakeTerminal(e, "bash")
+    let session = e.terminalStates[term.id]
+    session.grid.maxScrollback = 30
+    session.grid.processOutput(lines("R", 30)[2 .. ^1])
+    let win = e.activeWindow
+    discard e.enterNormal()
+    require term.len == 30
+    win.cursor = BufferPosition(line: 20, column: 0)
+    e.press("ma")
+    term.toggleBookmark(20)
+    e.press("i")
+    require win.mode == EditorMode.Terminal
+
+    # 100 more rows: 76 go, past the 30 the text held.
+    session.grid.processOutput(lines("S", 100))
+    require session.grid.scrollbackDropped == 76
+    discard e.enterNormal()
+
+    check term.len == 54
+    check term.getLine(0) == "S46"
+    check term.getLine(53) == "S99"
+    check term.namedMarks['a'].isNone
+    check term.bookmarks.len == 0
+    check not term.isModified
+
   test "a jump from the running job lands on the job's last line after the cut":
     let e = createTestEditor()
     let text = e.buffers[0]
