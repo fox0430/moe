@@ -1068,7 +1068,7 @@ bool, open the enum popup, or start editing an int/float/string/color.
 | `conflictprev` | Jump to previous git merge conflict block |
 <!-- AUTO-GEN:end CommandMode -->
 
-`bnext`, `bprev`, `bfirst` and `blast` show, in the active window, the next, previous, lowest-numbered and highest-numbered buffer of the list, as Vim does. `bnext` and `bprev` wrap around, and reach every buffer `:ls` lists, also those no window shows (for example after `:q` closed their window). In the FileTree they are refused with E1513, as in a Vim window with 'winfixbuf'.
+`bnext`, `bprev`, `bfirst` and `blast` show, in the active window, the next, previous, lowest-numbered and highest-numbered buffer of the list, as Vim does. `bnext` and `bprev` wrap around, and reach every buffer `:ls` lists, also those no window shows (for example after `:q` closed their window). In the FileTree they are refused with E1513, as in a Vim window with 'winfixbuf'. `:q!` (and `ZQ`) is the exception, as in Vim: changes in a buffer no other window shows are discarded with the window, a file being read back from disk and a buffer with no file removed. On the last window, while a buffer no window shows has changes, `:q!` does not quit: the window goes to that buffer and discards its own changes.
 
 </details>
 

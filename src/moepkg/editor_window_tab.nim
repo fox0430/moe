@@ -154,8 +154,9 @@ proc isShowingTab*(e: Editor, win: EditorWindow, tabId: BufferId): bool =
 proc holds*(e: Editor, win: EditorWindow, buf: TextBuffer): bool =
   ## Whether `win` holds `buf` as a Vim window holds its buffer, for what a
   ## close loses: it draws it, or `buf` is the tab an in-place viewer covers
-  ## and gives back. A split viewer only copied its origin's tab, and the
-  ## FileTree sidebar has none.
+  ## and gives back. That is the tab now, not the one the viewer opened over,
+  ## which `:bd` may have moved it from. A split viewer only copied its
+  ## origin's tab, and the FileTree sidebar has none.
   if win.buffer == buf:
     return true
   if win.tabBufferId != buf.id:
@@ -164,9 +165,7 @@ proc holds*(e: Editor, win: EditorWindow, buf: TextBuffer): bool =
   of wvTabView, wvTabSnapshot:
     true
   of wvViewer:
-    let entry = win.viewerEntry.get
-    entry.placement == vpInPlace and entry.returnTab == buf.id and
-      entry.returnState.kind in {mskNone, mskTerminal}
+    win.viewerEntry.get.placement == vpInPlace
   of wvForeignMode:
     false
 

@@ -748,7 +748,7 @@ suite "recovery manager - the mark a file carries":
     check e.owesPreservedWork(buf)
     writeFile(file, readFile(saved[0]))
     check buf.reloadFileIfContentChanged().get
-    e.finishReload(buf, file, announce = false)
+    e.finishReload(buf, file, roExternal, announce = false)
     check not e.owesPreservedWork(buf)
 
   test "Any read of the file settles a copy it holds, however it is reached":

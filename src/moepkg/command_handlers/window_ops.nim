@@ -20,8 +20,10 @@
 ## Buffer / window switching and layout side effects, split out of
 ## result_processor.nim.
 
+import std/options
+
 when not defined(moe.embedded):
-  import std/[options, sequtils]
+  import std/sequtils
 
 import pkg/results
 
@@ -40,10 +42,44 @@ when not defined(moe.embedded):
       return
     e.closeTerminalBuffer(id)
 
-proc applyClose*(e: Editor, force: bool): bool =
+proc discardChangesOutOfView(e: Editor, held: seq[TextBuffer]): string =
+  ## As Vim's `:q!`, which unloads the buffer of the window it gives up:
+  ## changes no other window holds are lost. A file is read back from disk and
+  ## its undo history goes, as `:e!`; a buffer with no file goes, as `:bd!`.
+  ## Returns why a change could not be dropped, or "".
+  for buf in held:
+    if not buf.isModified or buf.isUtilityBuffer or e.isTerminalBuffer(buf.id) or
+        e.bufferIndexById(buf.id) < 0 or e.holderCount(buf) > 0:
+      continue
+    if buf.fullPath.isNone:
+      discard e.deleteBufferById(buf.id)
+      continue
+    let reloaded = e.reloadBuffer(buf, roUser)
+    if reloaded.isErr:
+      # The changes stay rather than go with nothing read in their place.
+      if result.len > 0:
+        result.add "; "
+      result.add "Cannot discard changes to " & buf.bufferName.get($buf.fullPath.get) &
+        ": " & reloaded.error
+
+proc abandonToHiddenChange*(e: Editor, hidden: BufferId): string =
+  ## As Vim's `:q!` in the last window while `hidden`, a buffer no window
+  ## shows, has changes: the session stays, and the window goes to `hidden`
+  ## and drops the changes it held, as a closed one does. Returns why a change
+  ## could not be dropped, or "".
+  let held = e.heldBuffers(e.activeWindow)
+  # As on `:b`, the move ends the Insert session and the viewer of the window
+  # (`moveWindowToTab`), so neither is left on what is read back.
+  if e.tryActivateBuffer(hidden).isErr:
+    # The FileTree sidebar keeps its tab, and what it holds with it.
+    return ""
+  e.discardChangesOutOfView(held)
+
+proc applyClose*(e: Editor, force: bool, discardChanges = false): bool =
   ## Close the active window that `closeVerdict` lets close with the session
-  ## going on. `force` is the `!` that ends the job the window shows. Returns
-  ## true to continue.
+  ## going on. `force` is the `!` that ends the job the window shows;
+  ## `discardChanges`, that of `:q!`, also drops the changes no other window
+  ## holds. Returns true to continue.
   let activeWin = e.activeWindow
   when not defined(moe.embedded):
     # `:q!` ends the job its window shows, not one a viewer covers.
@@ -60,10 +96,16 @@ proc applyClose*(e: Editor, force: bool): bool =
     e.finalizeModeForFocusMove()
   when not defined(moe.embedded):
     let tab = activeWin.tabBufferId
+  let held = e.heldBuffers(activeWin)
   if e.closeWindow():
     return false
   when not defined(moe.embedded):
     e.closeSessionOutOfView(tab, endsTabJob)
+  if discardChanges:
+    let failed = e.discardChangesOutOfView(held)
+    if failed.len > 0:
+      e.state.statusMessage = failed
+      e.state.beep()
   true
 
 proc processWindowResult*(e: Editor, r: HandlerResult, activeBuffer: TextBuffer): bool =
