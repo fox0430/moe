@@ -1154,6 +1154,34 @@ suite "Hooks - reading a file back":
     # The buffer now holds what the file holds, which is what the event says.
     check editor.hookJobs.mapIt(it.label) == @["BufReadPost hook (true)"]
 
+  test "BufReadPost fires when `:q!` reads back the file only its window showed":
+    let dir = testDir("readpostquit")
+    defer:
+      removeDir(dir)
+    let path = dir / "a.nim"
+    let editor = newEditor(newEditorConfig())
+    editor.openInEditor(path, "x\n")
+    let edited = editor.activeBuffer
+    let editedWin = editor.activeWindow
+    require editor.vsplit().isOk
+    let other = dir / "b.nim"
+    writeFile(other, "y\n")
+    require editor.editFile(other).isOk
+    discard editor.jobLanes.stopAll()
+    editor.focusWindow(editor.windowManager.windows.find(editedWin))
+    check edited.insertText(BufferPosition(line: 0, column: 0), "z").isOk
+    editor.config.hooks.entries =
+      @[HookEntry(event: heBufReadPost, command: "true", timeout: 5)]
+
+    check editor.processResult(
+      HandlerResult(kind: hrCloseWindow, forceClose: true, asQuit: true),
+      editor.activeBuffer(),
+    )
+
+    # As `:e!`: the buffer holds what the file holds again.
+    check not edited.isModified
+    check editor.hookJobs.mapIt(it.label) == @["BufReadPost hook (true)"]
+
   test "The read origin decides in one place whether the event fires":
     # `noteBufferRead` is where the policy lives; the situations that do not
     # fire are named there rather than suppressed by a flag at each call site.

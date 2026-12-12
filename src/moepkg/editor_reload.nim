@@ -165,10 +165,13 @@ proc refreshBufferGitAndConflicts*(e: Editor, buf: TextBuffer) =
   e.state.git.requestGitRefresh(buf)
   buf.refreshConflicts()
 
-proc finishReload*(e: Editor, buf: TextBuffer, filePath: string, announce = true) =
-  ## Shared post-reload bookkeeping for every disk reload (watcher, `:e!`, file
-  ## hooks): refresh the git gutter, rescan conflicts, and re-open the document
-  ## for fresh LSP diagnostics. Positions/overlays are handled by the load.
+proc finishReload*(
+    e: Editor, buf: TextBuffer, filePath: string, origin: ReadOrigin, announce: bool
+) =
+  ## Shared post-reload bookkeeping for every disk reload (watcher, `:e!`,
+  ## `:q!`): refresh the git gutter, rescan conflicts, re-open the document for
+  ## fresh LSP diagnostics, and announce the read as `origin`. Positions and
+  ## overlays are handled by the load.
   ##
   ## `buf` need not be the active buffer; the status message and conflict-scan
   ## throttle are skipped when it is not. `announce = false` leaves the status
@@ -189,6 +192,7 @@ proc finishReload*(e: Editor, buf: TextBuffer, filePath: string, announce = true
     e.refreshBufferGitAndConflicts(buf)
 
   e.resyncBufferAfterReload(buf)
+  e.noteBufferRead(buf, origin)
 
 proc reportExternalChange(e: Editor, buf: TextBuffer, msg: string, isError: bool) =
   ## Report something about `buf` that no keystroke asked for. The buffer in
@@ -241,8 +245,7 @@ proc actOnExternalChange(e: Editor, buf: TextBuffer, filePath: string) =
     # Only the stat moved; `reloadFileIfContentChanged` re-baselined it.
     return
 
-  e.finishReload(buf, filePath, announce = buf == e.activeBuffer())
-  e.noteBufferRead(buf, roExternal)
+  e.finishReload(buf, filePath, roExternal, announce = buf == e.activeBuffer())
 
 proc checkBufferForExternalChange(e: Editor, buf: TextBuffer) =
   ## One buffer's half of the poll sweep: detect, then either owe the reload
@@ -300,25 +303,29 @@ proc maybeReloadExternallyModifiedFile*(e: Editor) =
     if not buf.reloadDeferred:
       e.checkBufferForExternalChange(buf)
 
-proc reloadCurrentFile*(e: Editor, origin: ReadOrigin = roUser): Result[void, string] =
-  ## Reload the current buffer from disk (for :e! command). `roUser` is a
-  ## reload the user asked for, which announces itself on the status line and
-  ## fires `BufReadPost`; any other origin reloads quietly.
-  let activeBuffer = e.activeBuffer()
-  if activeBuffer.isUtilityBuffer:
+proc reloadBuffer*(
+    e: Editor, buf: TextBuffer, origin: ReadOrigin
+): Result[void, string] =
+  ## Read `buf` back from disk, its changes and undo history gone, as `:e!`
+  ## does. `roUser` is a reload the user asked for, which announces itself on
+  ## the status line and fires `BufReadPost`; any other origin reloads quietly.
+  if buf.isUtilityBuffer:
     # Its `fullPath` is the directory it lists, not a file to read back.
     return err("Cannot reload a listing")
-  if activeBuffer.fullPath.isNone:
+  if buf.fullPath.isNone:
     return err("No file name")
 
-  let filePath = $activeBuffer.fullPath.get
-  let reloadResult = activeBuffer.reloadFile()
+  let filePath = $buf.fullPath.get
+  let reloadResult = buf.reloadFile()
   if reloadResult.isErr:
     return err(reloadResult.error)
 
-  e.finishReload(activeBuffer, filePath, announce = origin == roUser)
-  e.noteBufferRead(activeBuffer, origin)
-  return ok()
+  e.finishReload(buf, filePath, origin, announce = origin == roUser)
+  ok()
+
+proc reloadCurrentFile*(e: Editor, origin: ReadOrigin = roUser): Result[void, string] =
+  ## Reload the current buffer from disk (for :e! command). See `reloadBuffer`.
+  e.reloadBuffer(e.activeBuffer(), origin)
 
 proc maybeUpdateConflicts*(e: Editor) =
   ## Rescan the active buffer for git conflict markers when it has been

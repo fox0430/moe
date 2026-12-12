@@ -8995,6 +8995,105 @@ suite ":q ends the session beside only the sidebar and split Help, as Vim's only
     check e.state.statusMessage.endsWith("(use :qa! to discard)")
     check not e.typeCommand("qa!")
 
+  test ":q! on the last window goes to a hidden change and drops its own, as Vim":
+    let dir = createTempDir("moe_q_aux", "")
+    defer:
+      removeDir(dir)
+    let e = newEditor(newEditorConfig())
+    discard e.openFile(dir, "b.txt")
+    let hidden = e.activeBuffer
+    check hidden.insertText(BufferPosition(line: 0, column: 0), "B:").isOk
+    let path = dir / "a.txt"
+    writeFile(path, "orig\n")
+    require e.editFile(path).isOk
+    let shown = e.activeBuffer
+    require shown != hidden
+    check shown.insertText(BufferPosition(line: 0, column: 0), "A:").isOk
+
+    check e.typeCommand("q!")
+
+    # Vim's check_changed_any unloads the window's buffer for the one the
+    # session would lose, which stays listed.
+    check e.windowManager.windows.len == 1
+    check e.activeBuffer == hidden
+    check hidden.isModified
+    check e.bufferIndexById(shown.id) >= 0
+    check not shown.isModified
+    check shown.getLine(0) == "orig"
+    check e.state.statusMessage.startsWith("No write since last change for buffer")
+    check e.state.statusMessage.contains("b.txt")
+
+  test ":q! from forced Insert goes to a hidden change with the session ended first":
+    let dir = createTempDir("moe_q_aux", "")
+    defer:
+      removeDir(dir)
+    let config = newEditorConfig()
+    config.standard.forceInsertMode = true
+    let e = newEditor(config)
+    discard e.openFile(dir, "b.txt")
+    let hidden = e.activeBuffer
+    check hidden.insertText(BufferPosition(line: 0, column: 0), "B:").isOk
+    let path = dir / "a.txt"
+    writeFile(path, "orig\n")
+    require e.editFile(path).isOk
+    let shown = e.activeBuffer
+    require shown != hidden
+    e.enforceModePolicy()
+    require e.state.mode == EditorMode.Insert
+    check e.typeKeys("x")
+    require shown.inTransaction
+
+    # Forced Insert opens the command line straight from Ctrl-o.
+    check e.handleKeyCombo(KeyCombo(isSpecial: false, char: "o", modifiers: {kmCtrl}))
+    check e.typeKeys("q!")
+    check e.handleKeyCombo(KeyCombo(isSpecial: true, special: skEnter))
+
+    # The typing was closed before the read-back cleared its undo history.
+    check e.activeBuffer == hidden
+    check not shown.inTransaction
+    check not shown.isModified
+    check shown.getLine(0) == "orig"
+    check shown.undoStack.len == 0
+    check e.state.mode == EditorMode.Insert
+    check hidden.inTransaction
+
+  test ":q! from an in-place viewer on the last window goes to a hidden change":
+    let dir = createTempDir("moe_q_aux", "")
+    defer:
+      removeDir(dir)
+    let e = newEditor(newEditorConfig())
+    discard e.openFile(dir, "b.txt")
+    let hidden = e.activeBuffer
+    check hidden.insertText(BufferPosition(line: 0, column: 0), "B:").isOk
+    let path = dir / "a.txt"
+    writeFile(path, "orig\n")
+    require e.editFile(path).isOk
+    let covered = e.activeBuffer
+    require covered != hidden
+    check covered.insertText(BufferPosition(line: 0, column: 0), "A:").isOk
+    require e.enterViewerMode(
+      EditorMode.Help,
+      ModeState(kind: mskHelp, help: newHelpViewerState()),
+      newTextBuffer("help"),
+      vpInPlace,
+    ).isOk
+
+    check e.processResult(
+      HandlerResult(kind: hrCloseWindow, forceClose: true, asQuit: true),
+      e.activeBuffer(),
+    )
+
+    # The viewer went with the move, so the window shows the change it names.
+    check e.windowManager.windows.len == 1
+    check e.activeWindow.viewerEntry.isNone
+    check e.activeWindow.modeState.kind == mskNone
+    check e.state.mode == EditorMode.Normal
+    check e.activeWindow.tabBufferId == hidden.id
+    check e.activeBuffer == hidden
+    check not covered.isModified
+    check covered.getLine(0) == "orig"
+    check e.state.statusMessage.contains("b.txt")
+
   test ":q! on the last window discards what it shows and quits":
     let dir = createTempDir("moe_q_aux", "")
     defer:
@@ -9004,6 +9103,66 @@ suite ":q ends the session beside only the sidebar and split Help, as Vim's only
     check e.activeBuffer.insertText(BufferPosition(line: 0, column: 0), "A:").isOk
 
     check not e.typeCommand("q!")
+
+  test ":q! closing a split reads back the file only it showed, as Vim unloads it":
+    let dir = createTempDir("moe_q_aux", "")
+    defer:
+      removeDir(dir)
+    let e = newEditor(newEditorConfig())
+    discard e.openFile(dir, "a.txt")
+    let edited = e.activeBuffer
+    let editedWin = e.activeWindow
+    require e.vsplit().isOk
+    let other = dir / "b.txt"
+    writeFile(other, "other\n")
+    require e.editFile(other).isOk
+    e.focusWindow(e.windowManager.windows.find(editedWin))
+    require e.activeBuffer == edited
+    check edited.insertText(BufferPosition(line: 0, column: 0), "A:").isOk
+
+    check e.typeCommand("q!")
+
+    check e.windowManager.windows.len == 1
+    check e.bufferIndexById(edited.id) >= 0
+    check not edited.isModified
+    check edited.getLine(0) == "orig"
+    check edited.undoStack.len == 0
+
+  test ":q! keeps the changes another window shows":
+    let dir = createTempDir("moe_q_aux", "")
+    defer:
+      removeDir(dir)
+    let e = newEditor(newEditorConfig())
+    discard e.openFile(dir, "a.txt")
+    let edited = e.activeBuffer
+    require e.vsplit().isOk
+    check edited.insertText(BufferPosition(line: 0, column: 0), "A:").isOk
+
+    check e.typeCommand("q!")
+
+    check e.windowManager.windows.len == 1
+    check edited.isModified
+    check edited.getLine(0) == "A:orig"
+
+  test ":q! closing a split drops a modified [No Name] only it showed":
+    let dir = createTempDir("moe_q_aux", "")
+    defer:
+      removeDir(dir)
+    let e = createTestEditorWithBuffer("hello")
+    let noName = e.activeBuffer
+    let noNameWin = e.activeWindow
+    require e.vsplit().isOk
+    let other = dir / "b.txt"
+    writeFile(other, "other\n")
+    require e.editFile(other).isOk
+    e.focusWindow(e.windowManager.windows.find(noNameWin))
+    require e.activeBuffer == noName
+    check noName.insertText(BufferPosition(line: 0, column: 0), "!").isOk
+
+    check e.typeCommand("q!")
+
+    check e.windowManager.windows.len == 1
+    check e.bufferIndexById(noName.id) < 0
 
   test ":q beside a split viewer other than Help closes only the window":
     let e = createTestEditorWithBuffer("hello")
@@ -9182,6 +9341,68 @@ suite ":q ends the session beside only the sidebar and split Help, as Vim's only
     check e.windowManager.windows.len == 2
     check e.state.statusMessage == "No write since last change (add ! to override)"
     check edited.isModified
+
+  test ":q beside an in-place viewer whose tab :bd moved onto the file closes":
+    let dir = createTempDir("moe_q_aux", "")
+    defer:
+      removeDir(dir)
+    let e = newEditor(newEditorConfig())
+    discard e.openFile(dir, "a.txt")
+    let gone = e.activeBuffer
+    let covering = e.activeWindow
+    require e.vsplit().isOk
+    let path = dir / "b.txt"
+    writeFile(path, "orig\n")
+    require e.editFile(path).isOk
+    let edited = e.activeBuffer
+    let fileWin = e.activeWindow
+    check edited.insertText(BufferPosition(line: 0, column: 0), "B:").isOk
+    e.focusWindow(e.windowManager.windows.find(covering))
+    require e.enterViewerMode(
+      EditorMode.LogViewer,
+      ModeState(kind: mskLogViewer, logViewer: newLogViewerState()),
+      newTextBuffer("log"),
+      vpInPlace,
+    ).isOk
+    require e.deleteBufferById(gone.id).isOk
+    # The viewer stays and will end on the file, while its entry still names
+    # the deleted tab.
+    require covering.tabBufferId == edited.id
+    require covering.viewerEntry.get.returnTab == gone.id
+    e.focusWindow(e.windowManager.windows.find(fileWin))
+    require e.activeBuffer == edited
+
+    check e.typeCommand("q")
+
+    check e.windowManager.windows.len == 1
+    check edited.isModified
+    e.closeLiveViewer()
+    check e.activeBuffer == edited
+
+  test ":q! from an in-place viewer quits over the file :bd moved its tab onto":
+    let dir = createTempDir("moe_q_aux", "")
+    defer:
+      removeDir(dir)
+    let e = newEditor(newEditorConfig())
+    discard e.openFile(dir, "b.txt")
+    let edited = e.activeBuffer
+    check edited.insertText(BufferPosition(line: 0, column: 0), "B:").isOk
+    let path = dir / "a.txt"
+    writeFile(path, "orig\n")
+    require e.editFile(path).isOk
+    let gone = e.activeBuffer
+    require gone != edited
+    require e.enterViewerMode(
+      EditorMode.LogViewer,
+      ModeState(kind: mskLogViewer, logViewer: newLogViewerState()),
+      newTextBuffer("log"),
+      vpInPlace,
+    ).isOk
+    require e.deleteBufferById(gone.id).isOk
+    require e.activeWindow.tabBufferId == edited.id
+
+    # As Vim, where `:bd` shows the file in the window and `:q!` discards it.
+    check not e.typeCommand("q!")
 
   test ":q in a split closes an in-place viewer over Insert without an open typing group":
     let config = newEditorConfig()

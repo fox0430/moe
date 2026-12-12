@@ -174,12 +174,18 @@ proc applyCloseVerdict(
     force: bool,
     activeBuffer: TextBuffer,
     hostHandled: var bool,
+    discardChanges = false,
 ): bool =
   ## A close that ends the session is the editor's quit, which a host owning
-  ## results sees as such.
+  ## results sees as such. `discardChanges` is `:q!`'s (`applyClose`).
   case verdict.kind
   of cvRefuse, cvRefuseJob:
+    var failed = ""
+    if discardChanges and verdict.kind == cvRefuse and verdict.hidden.isSome:
+      failed = e.abandonToHiddenChange(verdict.hidden.get)
     e.refuseClose(verdict)
+    if failed.len > 0:
+      e.appendStatus(failed)
     true
   of cvEndSession:
     # The verdict has checked the jobs, sparing the one `!` ends.
@@ -187,14 +193,18 @@ proc applyCloseVerdict(
       HandlerResult(kind: hrQuit, endJobs: true), activeBuffer, hostHandled
     )
   of cvClose:
-    e.applyClose(force)
+    e.applyClose(force, discardChanges)
 
 proc processCloseWindow(
     e: Editor, r: HandlerResult, activeBuffer: TextBuffer, hostHandled: var bool
 ): bool =
   ## Vim's `:quit` or `:close`.
   e.applyCloseVerdict(
-    e.closeVerdict(r.forceClose, r.asQuit), r.forceClose, activeBuffer, hostHandled
+    e.closeVerdict(r.forceClose, r.asQuit),
+    r.forceClose,
+    activeBuffer,
+    hostHandled,
+    discardChanges = r.forceClose and r.asQuit,
   )
 
 proc processSaveAndQuit(
