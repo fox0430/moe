@@ -1139,10 +1139,11 @@ when not defined(moe.embedded):
         kind: hrHandled, modeTransition: none(EditorMode), statusMessage: ""
       )
     of trSwitchToNormal:
-      # Terminal-Normal: snapshot grid to TextBuffer, for the whole session.
-      # Terminal windows hold no Insert session, so no finalization is needed.
-      # `syncTerminalWindows` derives every window's mode, view and placement.
-      discard termState.snapshotScrollback()
+      # Terminal-Normal: bring the session's tab up to its grid, for the whole
+      # session. Terminal windows hold no Insert session, so no finalization
+      # is needed. `syncTerminalWindows` derives every window's mode and
+      # placement.
+      termState.refreshText()
       termState.inTerminalNormal = true
       return HandlerResult(
         kind: hrHandled,

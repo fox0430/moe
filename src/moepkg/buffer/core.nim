@@ -2556,6 +2556,21 @@ proc handOver(b: TextBuffer, rows: RowSpan, followers: set[EditFollower]) =
         if mark.isSome:
           mark = mark.get.handedOver(move)
 
+proc dropRowsAbove*(b: TextBuffer, count: int) =
+  ## The top `count` rows went before the text is refreshed, as Neovim's
+  ## terminal moves its marks for the scrollback it cut: the named marks on
+  ## them go, jumps and other positions on them land on the first row, and the
+  ## rest move up. `count` may pass the rows the text still holds. Folds move
+  ## with the text.
+  if count <= 0:
+    return
+  let move = restoreMove(RowSpan(start: 0, before: count, after: 0))
+  b.moveLastVisual(move)
+  for mark in b.namedMarks.mitems:
+    if mark.isSome:
+      mark = mark.get.handedOver(move)
+  b.notifyRowsMoved(move)
+
 proc followBack*(
     b: TextBuffer, edits: openArray[SpanEdit], followers: set[EditFollower]
 ) =

@@ -78,6 +78,9 @@ type
     # Scrollback
     scrollbackBuffer*: Deque[seq[TerminalCell]]
     maxScrollback*: int
+    scrollbackDropped*: int
+      ## How many rows have fallen off the top of the scrollback, ever: a row's
+      ## place in the session is this plus its index. Neovim's sb_deleted.
     # Current SGR state
     currentFg*: TerminalColor
     currentBg*: TerminalColor
@@ -298,6 +301,7 @@ proc scrollUp(grid: TerminalGrid) =
     grid.scrollbackBuffer.addLast(grid.cells[grid.scrollTop])
     if grid.scrollbackBuffer.len > grid.maxScrollback:
       grid.scrollbackBuffer.shrink(fromFirst = 1)
+      inc grid.scrollbackDropped
 
   for r in grid.scrollTop ..< grid.scrollBottom:
     grid.cells[r] = grid.cells[r + 1]
@@ -1102,24 +1106,19 @@ proc lastShownRow(grid: TerminalGrid): int =
         result = r
         break
 
-iterator snapshotRows*(grid: TerminalGrid): lent seq[TerminalCell] =
-  ## The rows of a snapshot for Terminal-Normal: the scrollback, then the grid
-  ## down to its last row with something to show.
-  # Scrollback only on the primary screen. While the alternate screen is active
-  # it holds unrelated primary-buffer history, so mixing it into the snapshot
-  # would misrepresent what's on screen.
-  if not grid.altScreenActive:
-    for row in grid.scrollbackBuffer:
-      yield row
+iterator snapshotRows*(grid: TerminalGrid, first = 0): lent seq[TerminalCell] =
+  ## The rows of the session's text for Terminal-Normal from the `first`th: the
+  ## scrollback, then the grid down to its last row with something to show.
+  ## The scrollback stays above the alternate screen too, as in Vim and Neovim.
+  for i in first ..< grid.scrollbackBuffer.len:
+    yield grid.scrollbackBuffer[i]
 
-  for r in 0 .. grid.lastShownRow:
+  for r in max(0, first - grid.scrollbackBuffer.len) .. grid.lastShownRow:
     yield grid.cells[r]
 
 proc snapshotLen*(grid: TerminalGrid): int =
   ## How many rows `snapshotRows` yields, without copying them.
-  result = grid.lastShownRow + 1
-  if not grid.altScreenActive:
-    result += grid.scrollbackBuffer.len
+  grid.scrollbackBuffer.len + grid.lastShownRow + 1
 
 proc rowText*(row: seq[TerminalCell]): string =
   ## The text of a snapshot row, down to its last cell that shows anything. A

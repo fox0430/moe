@@ -253,9 +253,6 @@ type
     returnTab*: BufferId
       ## The tab the viewer covered. What it covered resumes only while the
       ## window is still on it.
-    originView*: BufferId
-      ## What the window showed: the tab, or a session's Terminal-Normal copy.
-      ## The origin position is in it, and in nothing taken since.
     originCursor*: BufferPosition
     originTopLine*: int
     originTopWrapOffset*: int
@@ -2146,8 +2143,6 @@ proc baseMode*(state: EditorState): EditorMode =
   state.mode
 
 when not defined(moe.embedded):
-  import std/sequtils
-
   func terminalSubMode*(state: ModeState): TerminalSubMode =
     ## Only for an `mskTerminal` state. The session's, as in Vim.
     if state.terminal.inTerminalNormal: tsmNormal else: tsmInput
@@ -2170,10 +2165,6 @@ when not defined(moe.embedded):
     result = win.hasTerminalJob
     if result:
       win.modeState.terminal.inTerminalNormal = false
-      # Lines left in the copy are in none shown again.
-      let copy = win.modeState.terminal.lastSnapshot
-      if copy != nil:
-        state.tabLines.keepItIf(it.bufferId != copy.id)
       win.setMode(EditorMode.Terminal)
       win.cursor = BufferPosition(line: 0, column: 0)
       win.viewport.resetViewportTop()
@@ -2191,15 +2182,17 @@ proc shownMode*(win: EditorWindow): EditorMode =
 
 proc shownBufferId*(win: EditorWindow): BufferId =
   ## What `win` shows, by the id a jump in it is recorded with: a viewer's
-  ## listing, or else its tab. A session's Terminal-Normal copy goes by the
-  ## tab: its lines are the session's, as Vim's terminal buffer holds them.
+  ## listing, or else its tab.
   if win.viewerEntry.isSome: win.viewerEntry.get.listing else: win.tabBufferId
 
 when not defined(moe.embedded):
-  proc jobLine(session: TerminalState): int =
+  proc jobLine*(session: TerminalState): int =
     ## Where a window over the running job stands, as Vim keeps its cursor on
-    ## the last line: the last line of the copy Terminal-Normal would take.
-    max(0, session.grid.snapshotLen - 1)
+    ## the last line: the last line of the text the next refresh makes, counted
+    ## before it takes away the rows cut from the top since the last one, so
+    ## that it moves the line onto its row.
+    session.grid.scrollbackDropped - session.shownDropped +
+      max(0, session.grid.snapshotLen - 1)
 
 proc jumpHere*(win: EditorWindow): JumpPosition =
   ## Where `win` stands, for a jump from it, as Vim's setpcmark.

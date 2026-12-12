@@ -50,27 +50,26 @@ when not defined(moe.embedded):
     ## sub-mode. The only place that decides them, so they cannot drift apart.
     if win.modeState.kind != mskTerminal:
       return
+    let text = e.tabBuffer(win)
+    # While the job runs the view is only for the status line and the tab
+    # line: `renderTerminal` draws the grid.
+    win.setView(text)
     case win.modeState.terminalSubMode
     of tsmNormal:
-      let snapshot = win.modeState.terminal.lastSnapshot
-      let wasLive = win.mode == EditorMode.Terminal
-      win.setView(snapshot)
-      if wasLive:
-        # The session left the job under this window: start at the end of the
-        # copy, where the job's screen was.
+      if win.mode == EditorMode.Terminal:
+        # The session left the job under this window: start at the end of its
+        # text, where the job's screen was.
         win.setMode(EditorMode.Normal)
-        win.cursor = BufferPosition(line: max(0, snapshot.len - 1), column: 0)
-        win.viewport.resetViewportTop(max(0, snapshot.len - win.viewport.height))
+        win.cursor = BufferPosition(line: max(0, text.len - 1), column: 0)
+        win.viewport.resetViewportTop(max(0, text.len - win.viewport.height))
         win.viewport.leftCell = 0
     of tsmInput:
-      # Left on the copy: a Visual area there is saved in it.
+      # A Visual area left is saved in the text.
       if win.mode != EditorMode.Terminal:
         win.setMode(EditorMode.Terminal)
         win.cursor = BufferPosition(line: 0, column: 0)
         win.viewport.resetViewportTop()
         win.viewport.leftCell = 0
-      # View is only for the status line/tab line; `renderTerminal` draws the grid.
-      win.setView(e.tabBuffer(win))
     if win == e.activeWindow:
       e.motionController.bindToWindow(win)
 
@@ -98,7 +97,7 @@ proc applyTabMode(e: Editor, win: EditorWindow, tabId: BufferId) =
     let session = e.terminalStates.getOrDefault(tabId)
     if session != nil:
       # The sub-mode is the session's: arriving in Terminal-Normal browses
-      # its copy from where `placeInTab` put the cursor.
+      # its text from where `placeInTab` put the cursor.
       if win.modeState.kind != mskTerminal or win.modeState.terminal != session:
         win.modeState = ModeState(kind: mskTerminal, terminal: session)
       win.mode = if win.isBrowsingTerminal: EditorMode.Normal else: EditorMode.Terminal
@@ -118,7 +117,7 @@ type WindowView* = enum
   ## Naming each case makes a new view kind an exhaustiveness question
   ## instead of a silent extra branch.
   wvTabView ## The tab's own content: a text buffer, or a live terminal grid.
-  wvTabSnapshot ## A frozen view of the tab's terminal scrollback (Terminal-Normal).
+  wvTabSnapshot ## The tab's terminal scrollback as it was on entering Terminal-Normal.
   wvViewer ## A viewer's listing covering the tab's view.
   wvForeignMode ## A mode's own state with no viewer entry: the FileTree sidebar.
 
@@ -208,65 +207,39 @@ type TabMove* = enum
   tabAlreadyShown ## It already did; nothing changed.
   tabSwitchRefused ## The window keeps its own tab; nothing changed.
 
-proc spotInTab(
-    win: EditorWindow, covered: Option[ViewerEntry]
-): Option[tuple[text: BufferId, position: BufferPosition]] =
-  ## Where `win` stands in its tab, with the text that position is in: the tab
-  ## itself, or a session's Terminal-Normal copy. `covered` is the viewer over
-  ## that tab, if any. Other views hold no position of the tab, nor does a
-  ## viewer's own split: it only copied the window it split from.
-  if covered.isSome and covered.get.returnTab == win.tabBufferId and
-      covered.get.placement == vpInPlace:
-    let text =
-      if covered.get.returnState.kind == mskTerminal:
-        covered.get.originView
-      else:
-        win.tabBufferId
-    return some((text, covered.get.originCursor))
-  var inTab = win.buffer.id == win.tabBufferId
-  when not defined(moe.embedded):
-    inTab = inTab or win.isBrowsingTerminal
-  if inTab:
-    some((win.buffer.id, win.cursor))
-  else:
-    none(tuple[text: BufferId, position: BufferPosition])
-
 proc cursorInTab(
     win: EditorWindow, covered: Option[ViewerEntry]
 ): Option[BufferPosition] =
-  ## Where `win` stands in the tab's own text.
-  let spot = win.spotInTab(covered)
-  if spot.isSome and spot.get.text == win.tabBufferId:
-    some(spot.get.position)
-  else:
-    none(BufferPosition)
+  ## Where `win` stands in its tab. `covered` is the viewer over that tab, if
+  ## any. Other views hold no position of the tab, nor does a viewer's own
+  ## split: it only copied the window it split from. Over a running job, the
+  ## line Vim keeps its cursor on.
+  if covered.isSome and covered.get.returnTab == win.tabBufferId and
+      covered.get.placement == vpInPlace:
+    when not defined(moe.embedded):
+      let state = covered.get.returnState
+      if state.kind == mskTerminal and covered.get.returnMode == EditorMode.Terminal:
+        return some(BufferPosition(line: state.terminal.jobLine))
+    return some(covered.get.originCursor)
+  if win.buffer.id != win.tabBufferId:
+    return none(BufferPosition)
+  when not defined(moe.embedded):
+    if win.modeState.kind == mskTerminal and not win.isBrowsingTerminal:
+      return some(BufferPosition(line: win.modeState.terminal.jobLine))
+  some(win.cursor)
 
 proc leaveTabLine(e: Editor, win: EditorWindow, covered: Option[ViewerEntry]) =
-  ## Remember where `win` stands in its tab, keyed by the text the line is in
-  ## so a later copy of a session does not take it. A deleted tab has no line
-  ## left to come back to.
+  ## Remember where `win` stands in its tab. A deleted tab has no line left to
+  ## come back to.
   if e.bufferIndexById(win.tabBufferId) < 0:
     return
-  let spot = win.spotInTab(covered)
+  let spot = win.cursorInTab(covered)
   if spot.isNone:
     return
-  let text = spot.get.text
-  when not defined(moe.embedded):
-    # A copy the session has replaced is in none shown again.
-    if text != win.tabBufferId:
-      let session = e.terminalStates.getOrDefault(win.tabBufferId)
-      if session == nil or not session.inTerminalNormal or session.lastSnapshot == nil or
-          session.lastSnapshot.id != text:
-        return
-  e.state.tabLines.keepItIf(not (it.window == win and it.bufferId == text))
+  let tab = win.tabBufferId
+  e.state.tabLines.keepItIf(not (it.window == win and it.bufferId == tab))
   e.state.tabLines.insert(
-    TabLine(
-      window: win,
-      bufferId: text,
-      line: spot.get.position.line,
-      column: spot.get.position.column,
-    ),
-    0,
+    TabLine(window: win, bufferId: tab, line: spot.get.line, column: spot.get.column), 0
   )
 
 proc lastCursorIn*(e: Editor, buf: TextBuffer): Option[BufferPosition] =
@@ -307,37 +280,47 @@ proc noteUse(e: Editor, buf: TextBuffer) =
   inc e.bufferUse.clock
   e.bufferUse.shown[buf.id] = e.bufferUse.clock
 
-proc tabText*(e: Editor, buf: TextBuffer): TextBuffer =
-  ## What a window on `buf`'s tab moves in: a session's Terminal-Normal copy,
-  ## or else `buf`.
+proc freshPosition*(e: Editor, buf: TextBuffer): BufferPosition =
+  ## Where a window starts in `buf` with no line to come back to: the top, or
+  ## in a session's Terminal-Normal the end of its text, where the job's
+  ## screen was, as Ctrl-\ Ctrl-n does.
   when not defined(moe.embedded):
     let session = e.terminalStates.getOrDefault(buf.id)
     if session != nil and session.inTerminalNormal:
-      return session.lastSnapshot
-  buf
+      return BufferPosition(line: max(0, buf.len - 1), column: 0)
+  BufferPosition(line: 0, column: 0)
 
-proc freshPosition*(text, tab: TextBuffer): BufferPosition =
-  ## Where a window starts in `text` with no line to come back to: the top of
-  ## a tab, the end of a Terminal-Normal copy, where the job's screen was, as
-  ## Ctrl-\ Ctrl-n does.
-  if text == tab:
-    BufferPosition(line: 0, column: 0)
+proc sessionLeftCovered*(entry: ViewerEntry): bool =
+  ## Whether the session `entry`'s viewer covers left the job, or went back
+  ## to it, since the viewer took the window: its position is from the other.
+  when defined(moe.embedded):
+    false
   else:
-    BufferPosition(line: max(0, text.len - 1), column: 0)
+    entry.returnState.kind == mskTerminal and
+      (entry.returnMode == EditorMode.Terminal) ==
+      entry.returnState.terminal.inTerminalNormal
 
 proc placeCursorInTab*(e: Editor, win: EditorWindow, buf: TextBuffer) =
   ## Put `win`'s cursor where it left `buf`'s tab. The column does not come
   ## back, as with Vim's 'startofline', unless the file was just read: the
   ## first window takes that position, and no other does.
-  let text = e.tabText(buf)
-  let spot = e.tabLineFor(win, text)
-  var position = text.freshPosition(buf)
+  let spot = e.tabLineFor(win, buf)
+  var position = e.freshPosition(buf)
+  when not defined(moe.embedded):
+    # Over a running job the cursor is the job's: the line left there comes
+    # back on entering Terminal-Normal.
+    let session = e.terminalStates.getOrDefault(buf.id)
+    if session != nil and not session.inTerminalNormal:
+      win.cursor = BufferPosition(line: 0, column: 0)
+      win.viewport.resetViewportTop()
+      win.viewport.leftCell = 0
+      return
   if spot.isSome:
     position = BufferPosition(
       line: spot.get.line, column: if spot.get.saved: spot.get.column else: 0
-    ).keptInside(text)
+    ).keptInside(buf)
     if spot.get.saved:
-      e.state.tabLines.keepItIf(not (it.saved and it.bufferId == text.id))
+      e.state.tabLines.keepItIf(not (it.saved and it.bufferId == buf.id))
   win.cursor = position
   win.viewport.resetViewportTop()
   win.viewport.leftCell = 0

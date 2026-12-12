@@ -155,12 +155,9 @@ proc resumeCoveredMode(
       entry.returnMode
   )
   e.syncTabView(win)
-  if entry.returnState.kind == mskTerminal and win.buffer.id != entry.originView:
-    # The session's text changed under the viewer, so the position is in none
-    # it shows now. The window never left the tab, so its use is not renewed.
-    e.placeCursorInTab(win, e.tabBuffer(win))
-    e.centerCursorLine(win)
-  else:
+  # A session that left the job, or went back to it, under the viewer placed
+  # the window as it does every window on it.
+  if not entry.sessionLeftCovered:
     e.restoreViewerPosition(win, entry)
 
 proc undoViewer(
@@ -260,7 +257,6 @@ proc enterViewerMode*(
         returnMode: win.mode,
         returnState: win.modeState,
         returnTab: win.tabBufferId,
-        originView: win.buffer.id,
         originCursor: win.cursor,
         originTopLine: win.viewport.topLine,
         originTopWrapOffset: win.viewport.topWrapOffset,

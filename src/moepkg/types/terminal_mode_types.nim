@@ -42,12 +42,19 @@ type
     exitCode*: Option[int]
     waitingForCtrlN*: bool # Waiting for Ctrl-N after Ctrl-\
     needsBufferRefresh*: bool
-    lastSnapshot*: TextBuffer
-      ## The latest Terminal-Normal copy, whose marks and last Visual area the
-      ## next one takes: in Vim they belong to the one terminal buffer.
+    text*: TextBuffer
+      ## The session's tab, which holds its scrollback and screen as Vim's
+      ## terminal buffer does. Refreshed on entering Terminal-Normal; while the
+      ## job runs it keeps the last refresh.
+    shownDropped*: int
+      ## The grid's `scrollbackDropped` at the last refresh: the rows dropped
+      ## since are still in `text`, at its top.
+    shownScrollback*: int
+      ## How many rows of `text` were scrollback at the last refresh. Those stay
+      ## as they were; the screen rows below them are replaced.
     inTerminalNormal*: bool
-      ## Terminal-Normal: every window on the session browses `lastSnapshot`
-      ## and keys no longer go to the job. Vim's per-buffer tl_normal_mode.
+      ## Terminal-Normal: every window on the session browses `text` and keys
+      ## no longer go to the job. Vim's per-buffer tl_normal_mode.
     responseFlushBlocked*: bool
       ## Set while a query answer is stuck unwritten, so the retry each poll
       ## makes is not logged once per render frame.

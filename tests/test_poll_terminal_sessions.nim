@@ -63,6 +63,7 @@ proc registerExitedTerminalInWindow(
   result.displayName = some("[Terminal: " & command & "]")
   e.addBuffer(result)
   e.terminalStates[result.id] = exitedTerminalState()
+  e.terminalStates[result.id].text = result
   window.setTab(result)
   window.modeState = ModeState(kind: mskTerminal, terminal: e.terminalStates[result.id])
   window.mode = EditorMode.Terminal
@@ -102,6 +103,7 @@ proc registerIdleTerminalInWindow(
   result.displayName = some("[Terminal: " & command & "]")
   e.addBuffer(result)
   e.terminalStates[result.id] = idleTerminalState()
+  e.terminalStates[result.id].text = result
   window.setTab(result)
   window.modeState = ModeState(kind: mskTerminal, terminal: e.terminalStates[result.id])
   window.mode = EditorMode.Terminal
@@ -197,7 +199,6 @@ suite "pollTerminalSessions - sub-mode round trip":
     let e = createTestEditor()
     let w = e.windowManager.windows[0]
     let termBuf = e.registerExitedTerminalInWindow(w, "bash")
-    w.modeState.terminal.lastSnapshot = newTextBuffer("")
     w.modeState.terminal.inTerminalNormal = true
     w.mode = EditorMode.Visual
 
@@ -211,7 +212,6 @@ suite "pollTerminalSessions - sub-mode round trip":
     let termBuf = e.registerExitedTerminalInWindow(w1, "bash")
     let w2 = e.addSecondWindow()
     w2.modeState = ModeState(kind: mskTerminal, terminal: e.terminalStates[termBuf.id])
-    w2.modeState.terminal.lastSnapshot = newTextBuffer("")
     w2.modeState.terminal.inTerminalNormal = true
     w2.mode = EditorMode.Terminal
 
@@ -229,7 +229,6 @@ suite "pollTerminalSessions - sub-mode round trip":
     let e = createTestEditor()
     let w = e.windowManager.windows[0]
     let termBuf = e.registerExitedTerminalInWindow(w, "bash")
-    w.modeState.terminal.lastSnapshot = newTextBuffer("")
     w.modeState.terminal.inTerminalNormal = true
     w.mode = EditorMode.Normal
     e.syncActiveWindow()
@@ -255,7 +254,6 @@ suite "pollTerminalSessions - sub-mode round trip":
     let textBuf = e.buffers[0]
     let w = e.windowManager.windows[0]
     let termBuf = e.registerExitedTerminalInWindow(w, "bash")
-    w.modeState.terminal.lastSnapshot = newTextBuffer("")
     w.modeState.terminal.inTerminalNormal = true
     w.mode = EditorMode.Normal
     e.syncActiveWindow()
@@ -312,7 +310,6 @@ suite "pollTerminalSessions - PTY size":
 
     # w2 enters Terminal-Normal. Were browsing windows skipped, the size
     # would jump to 80x20 on every sub-mode round trip.
-    w2.modeState.terminal.lastSnapshot = newTextBuffer("")
     w2.modeState.terminal.inTerminalNormal = true
     e.pollTerminalSessions()
     check session.grid.cols == 60
@@ -394,7 +391,6 @@ suite "pollTerminalSessions - a backgrounded session keeps running":
     let w = e.windowManager.windows[0]
     let termBuf = e.registerExitedTerminalInWindow(w, "bash")
     let termBufId = termBuf.id
-    w.modeState.terminal.lastSnapshot = newTextBuffer("")
     w.modeState.terminal.inTerminalNormal = true
     w.mode = EditorMode.Normal
     e.syncActiveWindow()

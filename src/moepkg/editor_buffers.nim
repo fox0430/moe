@@ -24,7 +24,7 @@
 import std/[strutils, strformat, options, os]
 
 when not defined(moe.embedded):
-  import std/[sequtils, tables]
+  import std/tables
 
 import pkg/results
 
@@ -336,9 +336,6 @@ when not defined(moe.embedded):
     ## `deleteCurrentBuffer`/`deleteBufferById` instead.
     if not e.terminalStates.hasKey(bufId):
       return
-    let copy = e.terminalStates[bufId].lastSnapshot
-    if copy != nil:
-      e.state.tabLines.keepItIf(it.bufferId != copy.id)
     e.terminalStates[bufId].cleanup()
     e.terminalStates.del(bufId)
     e.dropBuffer(bufId)
