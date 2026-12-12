@@ -497,13 +497,22 @@ proc handleShowCharInfo*(ctx: CommandContext): Result[(), string] =
         else:
           "<" & $ch & ">"
 
-    # Format the message like Vim: <c>  123,  Hex 7b,  Oct 173
-    var msg = shown
-    msg &= "  " & $codepoint & ","
-    msg &= "  Hex " & toHex(codepoint, 2) & ","
-    msg &= "  Oct " & toOct(codepoint, 3)
-
-    ctx.state.statusMessage = msg
+    # As Vim's :ascii (without digraphs): ASCII as `<a>  97,  Hex 61,  Octal
+    # 141`, anything else as `<日> 26085, Hex 65e5, Octal 62745`, the hex in
+    # four digits or eight past U+FFFF and the octal unpadded.
+    var octal = ""
+    var n = codepoint
+    while n > 0 or octal.len == 0:
+      octal.insert($(n mod 8))
+      n = n div 8
+    ctx.state.statusMessage =
+      if codepoint < 0x80:
+        shown & "  " & $codepoint & ",  Hex " & toHex(codepoint, 2).toLowerAscii &
+          ",  Octal " & align(octal, 3, '0')
+      else:
+        let digits = if codepoint < 0x10000: 4 else: 8
+        shown & " " & $codepoint & ", Hex " & toHex(codepoint, digits).toLowerAscii &
+          ", Octal " & octal
   else:
     ctx.state.statusMessage = "No character under cursor"
 
