@@ -487,13 +487,23 @@ template withOldfiles(paths: openArray[string], body: untyped) =
     else:
       delEnv("XDG_CACHE_HOME")
 
+proc newOldfilesEditor(): Editor =
+  ## An editor with the files written but none of them opened, so the list
+  ## holds only what a test opens and what the record file has.
+  createDir(dir)
+  for f in files:
+    writeFile(f, f.extractFilename & "\n")
+  let config = newEditorConfig()
+  config.theme.kind = tkDefault
+  newEditor(config)
+
 suite "picker: oldfiles":
   teardown:
     removeDir(dir)
 
   test "The files the cursor positions were saved for, in the file's order":
-    let e = newPickerEditor()
     withOldfiles([files[2], files[1]]):
+      let e = newOldfilesEditor()
       e.typeKeys(":picker oldfiles<Enter>")
       check e.state.picker.items.len == 2
       check e.state.picker.items[0].target.path == files[2]
@@ -502,13 +512,13 @@ suite "picker: oldfiles":
       check e.shownFile == "beta.txt"
 
   test "The files gone or no longer files are not listed, and stay saved":
-    let e = newPickerEditor()
     let gone = dir / "gone.txt"
     let sub = dir / "sub"
-    createDir(sub)
-    let fifo = dir / "fifo"
-    check mkfifo(fifo.cstring, 0o600) == 0
-    withOldfiles([gone, files[1], sub, fifo]):
+    withOldfiles([gone, files[1], sub, dir / "fifo"]):
+      let e = newOldfilesEditor()
+      createDir(sub)
+      let fifo = dir / "fifo"
+      check mkfifo(fifo.cstring, 0o600) == 0
       e.typeKeys(":picker oldfiles<Enter>")
       check e.state.picker.keys == @[files[1]]
       # A save merges the session into the record and keeps the hidden ones.
@@ -520,21 +530,86 @@ suite "picker: oldfiles":
       check storedFullName(sub) in saved
 
   test "When none of them are there, it says so":
-    let e = newPickerEditor()
     withOldfiles([dir / "gone.txt"]):
+      let e = newOldfilesEditor()
       e.typeKeys(":picker oldfiles<Enter>")
       check e.state.picker.items.len == 0
       check e.state.picker.message == "None of the files edited before are there"
 
   test "The files removed since are gone from a resumed one":
-    let e = newPickerEditor()
     withOldfiles([files[2], files[1]]):
+      let e = newOldfilesEditor()
       e.typeKeys(":picker oldfiles<Enter><Esc><Esc>")
       removeFile(files[2])
       e.typeKeys(":picker resume<Enter>")
       check e.state.picker.keys == @[files[1]]
       e.typeKeys("<Enter>")
       check e.shownFile == "beta.txt"
+
+  test "A file opened and deleted comes first":
+    withOldfiles([files[2]]):
+      let e = newOldfilesEditor()
+      e.typeKeys(":e " & files[0] & "<Enter>:bd<Enter>")
+      e.typeKeys(":picker oldfiles<Enter>")
+      check e.state.picker.keys == @[files[0], files[2]]
+
+  test "A file whose window was closed comes first":
+    withOldfiles([files[2]]):
+      let e = newOldfilesEditor()
+      e.typeKeys(":sp " & files[0] & "<Enter>:q<Enter>")
+      e.typeKeys(":picker oldfiles<Enter>")
+      check e.state.picker.keys == @[files[0], files[2]]
+
+  test "This session's files come the last used first, ahead of the record's":
+    withOldfiles([files[2]]):
+      let e = newOldfilesEditor()
+      e.typeKeys(":sp " & files[1] & "<Enter>:q<Enter>")
+      e.typeKeys(":sp " & files[0] & "<Enter>:q<Enter>")
+      e.typeKeys(":picker oldfiles<Enter>")
+      check e.state.picker.keys == @[files[0], files[1], files[2]]
+
+  test "A file in the record and this session comes once, where this session puts it":
+    withOldfiles([files[2], files[0]]):
+      let e = newOldfilesEditor()
+      e.typeKeys(":sp " & files[0] & "<Enter>:q<Enter>")
+      e.typeKeys(":picker oldfiles<Enter>")
+      check e.state.picker.keys == @[files[0], files[2]]
+
+  test "The window's own file is not listed, nor a message when that empties it":
+    withOldfiles([files[1]]):
+      let e = newOldfilesEditor()
+      e.typeKeys(":e " & files[1] & "<Enter>")
+      e.typeKeys(":picker oldfiles<Enter>")
+      check e.state.picker.items.len == 0
+      check e.state.picker.message.len == 0
+
+  test "A file of this session removed since is not listed":
+    withOldfiles([files[2]]):
+      let e = newOldfilesEditor()
+      e.typeKeys(":sp " & files[0] & "<Enter>:q<Enter>")
+      removeFile(files[0])
+      e.typeKeys(":picker oldfiles<Enter>")
+      check e.state.picker.keys == @[files[2]]
+
+  test "A temporary git file opened this session is not listed":
+    withOldfiles([files[2]]):
+      let e = newOldfilesEditor()
+      let message = dir / "COMMIT_EDITMSG"
+      writeFile(message, "subject\n")
+      e.typeKeys(":sp " & message & "<Enter>:q<Enter>")
+      e.typeKeys(":picker oldfiles<Enter>")
+      check e.state.picker.keys == @[files[2]]
+
+  test "A file opened and deleted opens again where it was left":
+    withOldfiles(newSeq[string]()):
+      let e = newOldfilesEditor()
+      writeFile(files[2], "one\ntwo\nthree\n")
+      e.typeKeys(":e " & files[2] & "<Enter>jj:bd<Enter>")
+      e.typeKeys(":picker oldfiles<Enter>")
+      check e.state.picker.keys == @[files[2]]
+      e.typeKeys("<Enter>")
+      check e.shownFile == "gamma_alpha.txt"
+      check e.state.cursor.line == 2
 
   test "None when the positions are not saved":
     let e = newPickerEditor()

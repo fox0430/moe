@@ -243,37 +243,29 @@ proc migrateRecords[T](
     return ok()
   writeRecords(path.get.string, records, emit)
 
-proc updateRecords[T](
-    path: Result[Path, string],
+proc mergeRecords[T](
+    current: OrderedTable[FullName, T],
     changes: Table[FullName, T],
     used: openArray[FullName],
     restored: Table[FullName, T],
-    parse: RecordParser[T],
-    emit: RecordEmitter[T],
     drop: proc(value: T): bool {.nimcall, raises: [].},
-): Result[void, string] {.raises: [].} =
-  ## Merge this session's records into the entries in `path`, leaving the rest
-  ## as they are. Like Vim's viminfo, the file keeps the `MaxRecordedFiles` most
-  ## recently used files: `used` (shown this session, the most recent first),
-  ## then the other `changes`, then the file's own order. Unlike Vim, which
-  ## merges by when each file was used, this session's files always go ahead
-  ## of the file's entries, however long ago they were shown. A used file the
-  ## session did not change keeps the file's value, else the one it was opened
-  ## with (`restored`); one never restored keeps its place. A value `drop`
-  ## accepts removes its entry. Nothing is written when the current file
-  ## cannot be read or would stay the same, and nothing is read when there is
-  ## no change and no used file was restored.
-  if changes.len == 0 and not used.anyIt(it in restored):
-    return ok()
-  let (current, stale) = ?readRecords(path, parse)
-  var
-    records = initOrderedTable[FullName, T]()
-    settled: HashSet[FullName]
+): OrderedTable[FullName, T] {.raises: [].} =
+  ## This session's records merged into `current`, the entries of a record
+  ## file. Like Vim's viminfo, it keeps the `MaxRecordedFiles` most recently
+  ## used files: `used` (shown this session, the most recent first), then the
+  ## other `changes`, then `current`'s own order. Unlike Vim, which merges by
+  ## when each file was used, this session's files always go ahead of the
+  ## file's entries, however long ago they were shown. A used file the session
+  ## did not change keeps the file's value, else the one it was opened with
+  ## (`restored`); one never restored keeps its place. A value `drop` accepts
+  ## removes its entry.
+  result = initOrderedTable[FullName, T]()
+  var settled: HashSet[FullName]
   template put(key: FullName, value: T) =
     let v = value
     settled.incl key
-    if not drop(v) and records.len < MaxRecordedFiles:
-      records[key] = v
+    if not drop(v) and result.len < MaxRecordedFiles:
+      result[key] = v
 
   for key in used:
     if key in settled:
@@ -288,6 +280,24 @@ proc updateRecords[T](
   for key, value in current:
     if key notin settled:
       put(key, value)
+
+proc updateRecords[T](
+    path: Result[Path, string],
+    changes: Table[FullName, T],
+    used: openArray[FullName],
+    restored: Table[FullName, T],
+    parse: RecordParser[T],
+    emit: RecordEmitter[T],
+    drop: proc(value: T): bool {.nimcall, raises: [].},
+): Result[void, string] {.raises: [].} =
+  ## Merge this session's records into the entries in `path` as
+  ## `mergeRecords` does, leaving the rest as they are. Nothing is written
+  ## when the current file cannot be read or would stay the same, and nothing
+  ## is read when there is no change and no used file was restored.
+  if changes.len == 0 and not used.anyIt(it in restored):
+    return ok()
+  let (current, stale) = ?readRecords(path, parse)
+  let records = mergeRecords(current, changes, used, restored, drop)
   if records == current and not stale:
     return ok()
 
@@ -336,6 +346,24 @@ proc updateCursorPositions*(
     parseCursorPosition,
     emitCursorPosition,
     neverDrop,
+  )
+
+proc mergedCursorPositions*(
+    changes: Table[FullName, CursorPositionEntry],
+    used: openArray[FullName] = [],
+    restored = initTable[FullName, CursorPositionEntry](),
+): Result[OrderedTable[FullName, CursorPositionEntry], string] =
+  ## What `updateCursorPositions` with the same arguments would leave in the
+  ## cursor positions file, without writing it; an error when the file cannot
+  ## be read, which that would not write over.
+  ok(
+    mergeRecords(
+      ?loadRecords(getCursorPositionsPath(), parseCursorPosition),
+      changes,
+      used,
+      restored,
+      neverDrop,
+    )
   )
 
 # Bookmark Persistence

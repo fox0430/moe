@@ -152,8 +152,7 @@ proc savePersistData*(e: Editor) {.raises: [].} =
 
   let used = e.lastUsedFiles
   if e.config.persist.cursorPosition:
-    for buf in e.buffers:
-      e.saveBufferCursorPosition(buf)
+    e.persistedCursorPositions = e.cursorPositionsToSave
     let r = updateCursorPositions(
       e.persistedCursorPositions.changes, used, e.persistedCursorPositions.restored
     )

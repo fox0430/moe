@@ -21,12 +21,12 @@
 ## opens, so a key typed right after `:picker` finds them there; the files
 ## come over time (`files.nim`).
 
-import std/[options, strutils, tables]
+import std/[options, strutils]
 
 import pkg/results
 
 import ../types/editor_types
-import ../[types, buffer, persist, unicode_utils, display_path]
+import ../[types, buffer, editor_persist, unicode_utils, display_path]
 
 type PickerContents* = object
   title*: string
@@ -61,25 +61,30 @@ proc fileStillThere*(path: string): bool =
   regularFileSize(path) >= 0
 
 proc oldfileItems(e: Editor): PickerContents =
-  ## The files the cursor positions were saved for, the last edited first, as
-  ## Vim's `:oldfiles`: what the file held when the picker opened, without the
-  ## files of this session it has yet to save, nor those gone.
+  ## The files the cursor positions file would hold if the editor saved now,
+  ## the last used first, as telescope's oldfiles puts this session's ahead:
+  ## without the window's own file, nor those gone.
   result.title = "Old files"
   result.previews = true
   if not e.config.persist.cursorPosition:
     result.message = "Cursor positions are not saved ([Persist] cursorPosition)"
     return
-  let records = loadCursorPositions()
+  let records = e.oldfiles
   if records.isErr:
     result.message = records.error.forDisplay
     return
-  for full in records.get.keys:
+  let current = e.tabBuffer(e.activeWindow).fullPath
+  var gone = false
+  for full in records.get:
+    if current == some(full):
+      continue
     let path = $full
     # The record keeps the gone ones, for a disk plugged in again.
     if not path.fileStillThere:
+      gone = true
       continue
     result.items.add item("", path.homeReplace, PickerTarget(kind: ptkFile, path: path))
-  if result.items.len == 0 and records.get.len > 0:
+  if result.items.len == 0 and gone:
     result.message = "None of the files edited before are there"
 
 proc sourceItems(): PickerContents =
