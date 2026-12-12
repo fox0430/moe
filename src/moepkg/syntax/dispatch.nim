@@ -22,12 +22,12 @@
 
 import
   tokenizer, syntax_astro, syntax_c, syntax_commit_edit_msg, syntax_cpp, syntax_csharp,
-  syntax_diff, syntax_dockerfile, syntax_fish, syntax_git_rebase_todo, syntax_gitignore,
-  syntax_go, syntax_haskell, syntax_html, syntax_hyprland, syntax_java,
-  syntax_javascript, syntax_latex, syntax_lisp, syntax_log, syntax_lua, syntax_markdown,
-  syntax_nim, syntax_python, syntax_rust, syntax_shell, syntax_tcl, syntax_toml,
-  syntax_yaml, syntax_json, syntax_jsonc, syntax_typescript, syntax_vim, syntax_xml,
-  syntax_zsh
+  syntax_css, syntax_diff, syntax_dockerfile, syntax_fish, syntax_git_rebase_todo,
+  syntax_gitignore, syntax_go, syntax_haskell, syntax_html, syntax_hyprland,
+  syntax_java, syntax_javascript, syntax_latex, syntax_lisp, syntax_log, syntax_lua,
+  syntax_markdown, syntax_nim, syntax_python, syntax_rust, syntax_shell, syntax_tcl,
+  syntax_toml, syntax_yaml, syntax_json, syntax_jsonc, syntax_typescript, syntax_vim,
+  syntax_xml, syntax_zsh
 
 export noteYamlLine
 
@@ -46,6 +46,8 @@ proc languageNextToken(g: var GeneralTokenizer, lang: SourceLanguage) =
     g.cppNextToken
   of langCsharp:
     g.csharpNextToken
+  of langCss:
+    g.cssNextToken
   of langDiff:
     g.diffNextToken
   of langDockerfile:
@@ -84,6 +86,8 @@ proc languageNextToken(g: var GeneralTokenizer, lang: SourceLanguage) =
     g.rustNextToken
   of langBash:
     g.shellNextToken
+  of langScss:
+    g.scssNextToken
   of langTcl:
     g.tclNextToken
   of langToml:

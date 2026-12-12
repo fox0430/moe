@@ -828,6 +828,54 @@ proc vimCorpus(): seq[seq[string]] =
     ],
   ]
 
+proc cssCorpus(): seq[seq[string]] =
+  ## CSS carries `lang.css` over lines: the block depth, the part of the
+  ## statement (a selector or value going on over lines) and the open
+  ## parentheses, so an edit to a `{`, `;` or `:` has to re-color the lines
+  ## below. Also covers block comments over lines, `url()` and lines with no
+  ## `{`, `;` or `}` that decide on `name:` alone.
+  result = @[
+    @[
+      "@media screen and (min-width: 768px) {", "  .a > b:hover,", "  .c::before {",
+      "    color: var(--x, #fff) !important;", "  }", "}",
+    ],
+    @[
+      ".grid {", "  grid-template-areas:", "    \"a b\"", "    \"c d\";",
+      "  transition: opacity .3s,", "    transform 1e3ms;", "}",
+    ],
+    @["/* open", " * { still comment; }", " */", "a[href^=\"x\"] { b: url(a.png) }"],
+    @[
+      ".a {", "  margin: 0", "  a:hover", "  {", "    width: calc(100% - 2px)", "  }",
+      "}",
+    ],
+    @["@font-face {", "  src: url(//cdn/x.woff2) format(\"woff2\");", "}", "}", "x {"],
+    @["@import url(", "  foo.css);", ":root { --gap: -1.5rem; }", "h1, h2 {}"],
+    @["a { content: \"a\\", "b; }\\", "c\"; color: red }", ".d {}"],
+    @["a { b: 'x\\", "", "}", "c { d: 'e\\", "  f' }"],
+  ]
+
+proc scssCorpus(): seq[seq[string]] =
+  ## SCSS adds `//` comments, maps over lines (the open parentheses of a
+  ## value), interpolations whose cut names carry `lang.css.nameKind`, and
+  ## at-rules with blocks.
+  result = @[
+    @[
+      "$m: (", "  small: 576px, // c", "  'medium': 768px,", ");",
+      "@include respond(md) { width: 1px; }",
+    ],
+    @[
+      ".btn {", "  &-#{$size}-lg:hover { margin-#{$side}: 0; }", "  .col-#{$i}",
+      "  { a: b }", "}",
+    ],
+    @[
+      "@mixin m($a, $b: 10px) {", "  @if $a == up and $b != null {", "    @content;",
+      "  } @else if not $a {", "  }", "}",
+    ],
+    @["// { open", "%base { b: url(//x/a.png); }", ".a { @extend %base; }", "#{"],
+    @["@each $n in $list {", "  .i-#{$n} { c: \"#{$n}\"; }", "}", "/* a", "b */"],
+    @[".a {", "  b: 'x\\", "  #{$y}'; c: #{", "}", ".c:hover { d: e }"],
+  ]
+
 proc luaCorpus(): seq[seq[string]] =
   ## Lua long brackets are the interesting part: `[[ ]]` strings and
   ## `--[==[ ]==]` comments span lines and resume through
@@ -1381,6 +1429,12 @@ suite "Incremental Highlight Fuzz":
   test "Lua: incremental output matches full reparse under random edits":
     check runFuzz(SourceLanguage.langLua, luaCorpus(), iters, baseSeed)
 
+  test "CSS: incremental output matches full reparse under random edits":
+    check runFuzz(SourceLanguage.langCss, cssCorpus(), iters, baseSeed)
+
+  test "SCSS: incremental output matches full reparse under random edits":
+    check runFuzz(SourceLanguage.langScss, scssCorpus(), iters, baseSeed)
+
   test "Vim: incremental output matches full reparse under random edits":
     check runFuzz(SourceLanguage.langVim, vimCorpus(), iters, baseSeed)
 
@@ -1830,6 +1884,8 @@ proc localityCorpora(): seq[(SourceLanguage, seq[seq[string]])] =
     (SourceLanguage.langLua, luaCorpus()),
     (SourceLanguage.langGo, goCorpus()),
     (SourceLanguage.langVim, vimCorpus()),
+    (SourceLanguage.langCss, cssCorpus()),
+    (SourceLanguage.langScss, scssCorpus()),
   ]
 
 proc localityMutants(

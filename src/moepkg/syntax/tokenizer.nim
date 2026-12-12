@@ -359,6 +359,30 @@ type
       ## Delimiter of the C++ raw string open, `x` for `R"x(`. Only meaningful
       ## while `state` is `gtLongStringLit`.
 
+  CssPart* = enum
+    ## Where in a CSS/SCSS statement the lexer is, which decides what a name is.
+    cpStatement ## Before a statement: its first token decides which it is
+    cpSelector ## A rule's selector, up to its `{`
+    cpProperty ## A declaration's property, up to its `:`
+    cpValue ## A declaration's value, up to its `;` or `}`
+    cpAtRule ## An at-rule's prelude, up to its `{` or `;`
+
+  CssState* = object
+    blockDepth*: int ## Open `{`
+    parenDepth*: int ## Open `(` in the current statement
+    part*: CssPart
+    nameKind*: TokenClass
+      ## The class of the selector name an SCSS `#{...}` cuts, for the rest of
+      ## the name after it; `gtEof`, the default, otherwise.
+    inAttribute*: bool ## Inside a selector's `[...]`
+    inInterpolation*: bool ## Inside an SCSS `#{...}`
+    inUrl*: bool
+      ## Inside an unquoted `url(...)` an SCSS `#{...}` cut, for the rest of
+      ## its argument after the interpolation.
+    stringQuote*: char
+      ## Quote of the string a `\` at a line end continues; only meaningful
+      ## while `state` is `gtStringLit`.
+
   LangState* = object
     ## Per-language tokenizer state, captured/restored as a whole record.
     ## 8-aligned members first, then bool-only, to minimise padding.
@@ -373,6 +397,7 @@ type
     vim*: VimState
     shell*: ShellState
     clike*: CLikeState
+    css*: CssState
     html*: HtmlState
     astro*: AstroState
     yaml*: YamlState
@@ -426,6 +451,7 @@ type
     langCommitEditMsg
     langCpp
     langCsharp
+    langCss
     langDiff
     langDockerfile
     langFish
@@ -446,6 +472,7 @@ type
     langNim
     langPython
     langRust
+    langScss
     langTcl
     langToml
     langYaml
@@ -487,6 +514,7 @@ const
     langCommitEditMsg: "COMMIT_EDITMSG",
     langCpp: "C++",
     langCsharp: "C#",
+    langCss: "CSS",
     langDiff: "Diff",
     langDockerfile: "Dockerfile",
     langFish: "Fish",
@@ -507,6 +535,7 @@ const
     langNim: "Nim",
     langPython: "Python",
     langRust: "Rust",
+    langScss: "SCSS",
     langTcl: "Tcl",
     langToml: "Toml",
     langYaml: "Yaml",
