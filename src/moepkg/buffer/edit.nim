@@ -52,7 +52,7 @@ proc replaceLine*(b: TextBuffer, lineNumber: int, content: string): Result[(), s
   try:
     b.backendReplaceLine(lineNumber, normalizedContent)
   except CatchableError as e:
-    b.discardPendingSnapshot()
+    b.discardEditSnapshot()
     return err("Failed to replace line: " & e.msg)
   b.pushUndoChange(
     BufferChange(
@@ -139,7 +139,7 @@ proc insertTextEnd*(
       # Use insertTextWithNewlines to handle newlines correctly
       outcome = b.insertTextWithNewlines(pos, normalized, cursorByte)
     except IndexDefect as e:
-      b.discardPendingSnapshot()
+      b.discardEditSnapshot()
       return err("Failed to insert text: " & e.msg)
 
   # Record actual bytes for redo.
@@ -181,16 +181,14 @@ proc deleteChar*(b: TextBuffer, pos: BufferPosition): Result[(), string] =
 
   if pos.column < 0:
     return err("Column position cannot be negative: " & $pos.column)
+  let line = b.getLine(pos.line)
+  if pos.column >= line.charLen:
+    return err("Column position out of bounds: " & $pos.column)
 
   b.captureSnapshotIfNeeded()
 
   case b.backendKind
   of GapBuffer, SqrtDecomp, Rope, PieceTable:
-    let line = b.getLine(pos.line)
-    if pos.column >= line.charLen:
-      b.discardPendingSnapshot()
-      return err("Column position out of bounds: " & $pos.column)
-
     try:
       # Slice the source bytes rather than re-encoding the decoded rune: an
       # undecodable byte re-encodes wider than it is, which would delete a
@@ -226,7 +224,7 @@ proc deleteChar*(b: TextBuffer, pos: BufferPosition): Result[(), string] =
         )
       )
     except IndexDefect as e:
-      b.discardPendingSnapshot()
+      b.discardEditSnapshot()
       return err("Failed to delete character: " & e.msg)
 
   return ok(())
@@ -248,7 +246,7 @@ proc insert*(b: TextBuffer, lineIndex: int, content: string): Result[(), string]
     try:
       b.backendInsertLine(lineIndex, normalizedContent)
     except IndexDefect as e:
-      b.discardPendingSnapshot()
+      b.discardEditSnapshot()
       return err("Failed to insert line: " & e.msg)
 
   # Line arrays follow in pushUndoChange.
@@ -278,7 +276,7 @@ proc deleteLine*(b: TextBuffer, lineIndex: int): Result[(), string] =
     try:
       b.backendDeleteLine(lineIndex)
     except IndexDefect as e:
-      b.discardPendingSnapshot()
+      b.discardEditSnapshot()
       return err("Failed to delete line: " & e.msg)
 
   # Line arrays follow in pushUndoChange.
@@ -361,7 +359,7 @@ proc swapSpans(
           b.backendReplaceLines(hunks[j].start, hunks[j].newText.len, hunks[j].oldText)
       except CatchableError, IndexDefect:
         rolledBack = false
-      b.discardPendingSnapshot()
+      b.discardEditSnapshot()
       if not rolledBack:
         return err("Failed to replace lines, buffer left partially rewritten: " & e.msg)
       # The old text is back whole.
@@ -778,7 +776,7 @@ proc deleteRange*(b: TextBuffer, startPos, endPos: BufferPosition): Result[(), s
   try:
     b.backendDeleteAtLineCol(startPos.line, startByte, deletedText.len)
   except IndexDefect as e:
-    b.discardPendingSnapshot()
+    b.discardEditSnapshot()
     return err("Failed to delete range: " & e.msg)
   # Side-array shifts deferred (see insertTextWithNewlines).
 
