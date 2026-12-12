@@ -87,7 +87,7 @@ proc landing*(state: EditorState, b: TextBuffer, match: LineMatch): BufferPositi
   ## character, with an operator waiting too (`d/$`), but not in Visual mode
   ## or after Ctrl-o in Insert mode (restart_edit).
   let
-    lineLen = b.getLine(match.line).charLen
+    lineLen = b.getLineLen(match.line)
     lastColumn =
       if state.resumesInsert:
         lineLen

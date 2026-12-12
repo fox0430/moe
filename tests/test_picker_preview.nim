@@ -499,6 +499,23 @@ suite "picker preview: in the picker":
     e.settlePreview()
     check e.pickerPreviewView.buffer.getLine(0) == "a"
 
+  test "A closed picker keeps no long line of a file read for it":
+    let e = newPreviewEditor()
+    let a = dir / "a.txt"
+    writeFile(a, repeat("a", max(SharedLineMinBytes, 1)) & "\n")
+    e.openFilePicker([a])
+    e.settlePreview()
+    let shown = e.pickerPreviewView.buffer
+    let first = shown.sharedLine(0)
+    discard e.frame()
+    # With no threshold, the lines of the window behind take the one kept too.
+    if SharedLineMinBytes > 0:
+      check shown.sharedLine(0) == first
+    e.typeKeys("<Esc><Esc>")
+    check not e.state.isPickerOverlay
+    discard e.frame()
+    check shown.sharedLine(0) != first
+
   test "A resume with nothing selected shows nothing of the last subject":
     let e = newPreviewEditor()
     let a = dir / "a.txt"

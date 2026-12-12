@@ -212,21 +212,24 @@ proc newLineStyleContext*(
     e: Editor,
     textBuffer: TextBuffer,
     lineIndex: int,
-    fullLine: string,
+    line: SharedLine,
     ctx: RenderContext,
     showsLine = true,
     lineEnd = -1,
     shown = WholeLine,
 ): LineStyleContext =
   ## Compute all per-line state needed by the style pipeline in one place.
-  ## `lineEnd` is `fullLine.charLen`, or -1 to count it here.
+  ## `lineEnd` is the `charLen` of `line`, or -1 to count it here.
   ## For a row that shows none of the line (`showsLine` false), neither a
   ## character nor the line break, the overlays (trailing spaces, color
   ## codes, search, current word) are left empty without scanning the line.
   ## The current word's occurrences are found only over the `shown` bytes.
+  template fullLine(): untyped =
+    line.text
+
   result = LineStyleContext(
     lineIndex: lineIndex,
-    lineEnd: if lineEnd >= 0: lineEnd else: fullLine.charLen,
+    lineEnd: if lineEnd >= 0: lineEnd else: line.charLen,
     blockShown: e.blockShownOn(ctx, lineIndex, fullLine),
     bufferId:
       if textBuffer != nil:
@@ -286,7 +289,7 @@ proc newLineStyleContext*(
 
   if textBuffer != nil and ctx.search.pattern.len > 0 and
       (ctx.searchLines.isNone or lineIndex in ctx.searchLines.get):
-    result.searchRanges = fullLine.findSearchMatchRanges(
+    result.searchRanges = line.findSearchMatchRanges(
       ctx.search.pattern, e.state.input.search.ignoresCase(ctx.search), ctx.search.match
     )
 
@@ -313,7 +316,7 @@ proc linePrecomputed(
     e: Editor,
     textBuffer: TextBuffer,
     lineIndex: int,
-    line: string,
+    line: SharedLine,
     lineEnd: int,
     ctx: RenderContext,
     showsLine = true,
@@ -324,7 +327,7 @@ proc linePrecomputed(
   LinePrecomputed(
     indentInfo:
       if showsLine:
-        analyzeIndentation(line)
+        analyzeIndentation(line.text)
       else:
         IndentInfo(),
     lineCtx:
@@ -742,7 +745,7 @@ proc renderLineSegmentWithSelection*(
       # The highlight advancement budget is owned by `updateForFrame`; this
       # per-line path must not advance it further.
       let
-        line = textBuffer.getLine(lineIndex)
+        line = textBuffer.sharedLine(lineIndex)
         lineEnd = line.charLen
         p = e.linePrecomputed(
           textBuffer,
@@ -984,13 +987,16 @@ proc renderWindowLineWrapped*(
   ## `skipSegments` drops the given number of leading wrap segments without
   ## advancing screenY (they are scrolled off the top, vim-style). Only the
   ## viewport's first logical line ever passes a non-zero value.
+  let shared = window.buffer.sharedLine(lineIndex)
+  template line(): untyped =
+    shared.text
+
   let
     maxScreenY = visibleHeight
-    line = window.buffer.getLine(lineIndex)
     actualScreenY = window.viewport.y + screenY
     sidebarWidth = e.calculateSidebarWidth(window)
     maxWidth = e.wrapWidth(window, lineNumOffset)
-    lineCharLen = line.charLen
+    lineCharLen = shared.charLen
     isCurrentLine = (lineIndex == window.cursor.line)
     # Apply currentNumber setting: highlight current line number only if enabled
     lineStyle =
@@ -1020,7 +1026,7 @@ proc renderWindowLineWrapped*(
         lineIndex,
         0,
         ctx,
-        precomputed = some(e.linePrecomputed(window.buffer, lineIndex, line, 0, ctx)),
+        precomputed = some(e.linePrecomputed(window.buffer, lineIndex, shared, 0, ctx)),
       )
     inc screenY
     inc lineIndex
@@ -1058,7 +1064,7 @@ proc renderWindowLineWrapped*(
     e.linePrecomputed(
       window.buffer,
       lineIndex,
-      line,
+      shared,
       lineCharLen,
       ctx,
       shown = (startByteCol, startCharCol, shownEnd),
@@ -1127,8 +1133,11 @@ proc renderWindowLineNoWrap*(
     lineIndex: int,
 ) =
   ## Render a single line without wrapping (horizontal scrolling)
+  let shared = window.buffer.sharedLine(lineIndex)
+  template line(): untyped =
+    shared.text
+
   let
-    line = window.buffer.getLine(lineIndex)
     actualScreenY = window.viewport.y + screenY
     sidebarWidth = e.calculateSidebarWidth(window)
     isCurrentLine = (lineIndex == window.cursor.line)
@@ -1157,7 +1166,7 @@ proc renderWindowLineNoWrap*(
   let
     leftCell = window.viewport.leftCell
     shown = line.shownFrom(leftCell, cellBudget, e.tabStop)
-    lineEnd = line.charLen
+    lineEnd = shared.charLen
   e.renderLineSegmentWithSelection(
     window.buffer,
     buffer,
@@ -1171,7 +1180,7 @@ proc renderWindowLineNoWrap*(
       e.linePrecomputed(
         window.buffer,
         lineIndex,
-        line,
+        shared,
         lineEnd,
         ctx,
         showsLine = shown.startByte < line.len or shown.column == lineEnd,
@@ -1336,7 +1345,7 @@ proc renderRowMark(
   var walk = SegmentWalk()
   let
     lineCtx = e.newLineStyleContext(
-      window.buffer, line, window.buffer.getLine(line), ctx, showsLine = false
+      window.buffer, line, window.buffer.sharedLine(line), ctx, showsLine = false
     )
     style = e.baseStyleWithOverlay(
       window.buffer,

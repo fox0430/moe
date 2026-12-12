@@ -3746,7 +3746,7 @@ suite "Terminal-Normal colors":
     let
       buffer = snapshotBuffer()
       lineCtx = e.newLineStyleContext(
-        buffer, 0, "red", RenderContext(windowMode: EditorMode.Normal)
+        buffer, 0, newSharedLine("red"), RenderContext(windowMode: EditorMode.Normal)
       )
 
     check e.lineFillPatch(lineCtx, 10, -1, false, false) == noPatch
@@ -5142,7 +5142,7 @@ suite "newLineStyleContext - substitute preview":
       ],
     )
     let ctx = RenderContext(windowMode: EditorMode.Normal)
-    check e.newLineStyleContext(e.activeBuffer, 1, "y", ctx).replaceRanges ==
+    check e.newLineStyleContext(e.activeBuffer, 1, newSharedLine("y"), ctx).replaceRanges ==
       @[ColumnRange(startCol: 0, endCol: 1)]
 
   test "Another buffer gets none":
@@ -5153,7 +5153,8 @@ suite "newLineStyleContext - substitute preview":
       replaced: @[ReplacedText(line: 0, cols: ColumnRange(startCol: 0, endCol: 1))],
     )
     let ctx = RenderContext(windowMode: EditorMode.Normal)
-    check e.newLineStyleContext(e.activeBuffer, 0, "x", ctx).replaceRanges.len == 0
+    check e.newLineStyleContext(e.activeBuffer, 0, newSharedLine("x"), ctx).replaceRanges.len ==
+      0
 
   test "Replaced text takes the replaceText color over a search match":
     let e = createTestEditor()
@@ -5180,7 +5181,7 @@ suite "newLineStyleContext - search highlight":
     let ctx = RenderContext(
       windowMode: EditorMode.Normal, search: shown.spec, searchLines: shown.lines
     )
-    e.newLineStyleContext(e.activeBuffer, 0, line, ctx).searchRanges
+    e.newLineStyleContext(e.activeBuffer, 0, newSharedLine(line), ctx).searchRanges
 
   test "Highlight keeps the word boundaries of a * search":
     let e = createTestEditor()
@@ -5212,9 +5213,11 @@ suite "newLineStyleContext - search highlight":
       windowMode: EditorMode.Normal, search: shown.spec, searchLines: shown.lines
     )
 
-    check e.newLineStyleContext(e.activeBuffer, 0, "foo", ctx).searchRanges.len == 1
-    let lineCtx =
-      e.newLineStyleContext(e.activeBuffer, 0, "foo", ctx, showsLine = false)
+    check e.newLineStyleContext(e.activeBuffer, 0, newSharedLine("foo"), ctx).searchRanges.len ==
+      1
+    let lineCtx = e.newLineStyleContext(
+      e.activeBuffer, 0, newSharedLine("foo"), ctx, showsLine = false
+    )
     check lineCtx.searchRanges.len == 0
     check lineCtx.lineEnd == 3
 
@@ -5234,7 +5237,7 @@ suite "newLineStyleContext - color code at the highlight cap":
     e.activeBuffer.maxHighlightLineLength = cap
     discard e.activeBuffer.insertText(BufferPosition(line: 0, column: 0), line)
     let ctx = RenderContext(windowMode: EditorMode.Normal)
-    e.newLineStyleContext(e.activeBuffer, 0, line, ctx).colorCodeMatches
+    e.newLineStyleContext(e.activeBuffer, 0, newSharedLine(line), ctx).colorCodeMatches
 
   test "A word continuing at the cap is not decorated":
     # The capped scan used to drop the character after the cap, so the word
@@ -5466,14 +5469,14 @@ suite "newLineStyleContext - URI underline":
 
   proc uriRangesOf(e: Editor, row: int): seq[ColumnRange] =
     let ctx = RenderContext(windowMode: EditorMode.Normal)
-    e.newLineStyleContext(e.activeBuffer, row, e.activeBuffer.getLine(row), ctx).uriRanges
+    e.newLineStyleContext(e.activeBuffer, row, e.activeBuffer.sharedLine(row), ctx).uriRanges
 
   proc styleAt(e: Editor, row, col: int, selected = false): Style =
     let
       buffer = e.activeBuffer
       mode = if selected: EditorMode.Visual else: EditorMode.Normal
       ctx = RenderContext(windowMode: mode)
-      lineCtx = e.newLineStyleContext(buffer, row, buffer.getLine(row), ctx)
+      lineCtx = e.newLineStyleContext(buffer, row, buffer.sharedLine(row), ctx)
       selection =
         if selected:
           e.state.visualSelection
