@@ -1370,21 +1370,19 @@ suite "KeyBindings - ]x / [x resolve to conflict navigation":
     check r.get.commandId == "navigate.conflict.prev"
 
 suite "show.char.info (ga)":
-  proc charInfoContext(buffer: TextBuffer, column: int): CommandContext =
+  proc charInfo(text: string, column: int): string =
+    let buffer = newTextBuffer(text)
     let state = EditorState(activeWindow: EditorWindow(), config: newEditorConfig())
     state.config.clipboard = ClipboardConfig(enable: false)
     state.cursor = BufferPosition(line: 0, column: column)
     state.mode = EditorMode.Normal
     let viewport = ViewPort(topLine: 0, leftCell: 0, height: 24, width: 80, x: 0, y: 0)
-    CommandContext(
+    let ctx = CommandContext(
       buffer: buffer,
       state: state,
       motionController: newMotionController(buffer, state, viewport),
       keyBindingRegistry: newKeyBindingRegistry(),
     )
-
-  proc charInfo(text: string, column: int): string =
-    let ctx = charInfoContext(newTextBuffer(text), column)
     let registry = newCommandRegistry()
     registerBuiltinCommands(registry)
     let cmd = Command(
@@ -1397,13 +1395,21 @@ suite "show.char.info (ga)":
     check registry.executeCommand(ctx, cmd).isOk
     ctx.state.statusMessage
 
-  test "names the character at the cursor's column, past wider ones":
-    check charInfo("a日b", 2) == "<b>  98,  Hex 62,  Oct 142"
-    check charInfo("a日b", 1).startsWith("<日>  26085,")
+  test "ASCII as Vim's :ascii shows it":
+    check charInfo("a{", 0) == "<a>  97,  Hex 61,  Octal 141"
+    check charInfo("a{", 1) == "<{>  123,  Hex 7b,  Octal 173"
 
-  test "an undecodable byte is one column and shows as itself":
-    check charInfo("\xE3x", 1) == "<x>  120,  Hex 78,  Oct 170"
-    check charInfo("\xE3x", 0).startsWith("<e3>  227,")
+  test "a wider code point keeps all its digits":
+    check charInfo("a日b", 1) == "<日> 26085, Hex 65e5, Octal 62745"
+    check charInfo("é", 0) == "<é> 233, Hex 00e9, Octal 351"
+    check charInfo("\u{1F600}", 0) == "<\u{1F600}> 128512, Hex 0001f600, Octal 373000"
+
+  test "the column counts past wider characters":
+    check charInfo("a日b", 2) == "<b>  98,  Hex 62,  Octal 142"
+
+  test "an undecodable byte shows as itself":
+    check charInfo("\xE3x", 0) == "<e3> 227, Hex 00e3, Octal 343"
+    check charInfo("\xE3x", 1) == "<x>  120,  Hex 78,  Octal 170"
 
   test "past the line's end there is no character":
     check charInfo("ab\nc", 2) == "No character under cursor"
