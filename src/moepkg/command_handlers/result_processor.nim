@@ -21,7 +21,7 @@
 ## result. A pure dispatch delegating each kind group to a per-feature ops
 ## module; trailing overlay/mode transitions live in `processResultEpilogue`.
 
-import std/[options, os, monotimes, tables, unicode]
+import std/[options, tables, deques]
 
 import pkg/[results, chronos]
 
@@ -36,19 +36,15 @@ import
 import
   backup_ops, config_ops, debug_ops, editor_ops, file_ops, handler_result,
   handler_manager, list_ops, lsp_ops, misc_ops, option_ops, picker_ops, recovery_ops,
-  theme_preview, viewer_ops, visual_commands, window_ops
+  theme_preview, typeahead, viewer_ops, visual_commands, window_ops
 
-type
-  ReplayOutcome* = enum
-    ## Outcome from a single replayed key, after full processResult side effects.
-    roContinue
-    roQuit ## hrQuit / hrCquit — main loop terminates
-    roAbort ## Error, beep or queued host result — loop stops, app continues
+export
+  ReplayOutcome, MaxMacroRecursionDepth, showsMorePrompt, TypeaheadFlush, flushTypeahead
 
-  LayerHook* = proc(e: Editor, keyCombo: KeyCombo): Option[ReplayOutcome] {.closure.}
-    ## A layer a key meets on its way to the mode handlers. `none` = it does
-    ## not take the key; `some` = it took it, with its outcome. Wired from
-    ## handler.nim to avoid an import cycle (the layers' handlers import here).
+type LayerHook* = proc(e: Editor, keyCombo: KeyCombo): Option[ReplayOutcome] {.closure.}
+  ## A layer a key meets on its way to the mode handlers. `none` = it does
+  ## not take the key; `some` = it took it, with its outcome. Wired from
+  ## handler.nim to avoid an import cycle (the layers' handlers import here).
 
 const ModesNeedingContext = {
   EditorMode.References, EditorMode.DocumentSymbol, EditorMode.CallHierarchy,
@@ -62,6 +58,10 @@ var promptLayerHook*: LayerHook = nil
 var frontLayerHook*: LayerHook = nil
   ## The layers in front of the mode handlers that run a key as it is: the
   ## command line, Search, Rename, Debug, a viewer's Ctrl-W and Recent File.
+var pasteHook*:
+  proc(e: Editor, text: string, letsHeldGo: bool): ReplayOutcome {.closure.} = nil
+  ## Runs a paste taken from the typeahead (see `QueuedKey.letsHeldGo`). Wired
+  ## from handler.nim, which pastes.
 
 proc executeCommandOverlay*(
   e: Editor, commandText: string, args: seq[string] = @[]
@@ -651,53 +651,38 @@ proc settleInsertResume*(e: Editor) =
   if message.len > 0:
     state.statusMessage = message
 
-template withInsertResumeAside(e: Editor, body: untyped): ReplayOutcome =
-  ## Run a macro or repeated keys with the Insert Ctrl-o waits for set aside, so
-  ## none of their keys resumes it, and put it back once they are done. An abort
-  ## drops it with the rest of the keys.
-  let waiting = e.state.insertResume
-  e.state.insertResume = irNone
-  var replayed = roContinue
-  try:
-    replayed = block:
-      body
-  finally:
-    if waiting != irNone and replayed == roContinue:
-      e.state.insertResume = waiting
-  replayed
-
-const MaxMacroRecursionDepth* = 100
-  ## Macro recursion depth guard (@a inside @a...) before abort.
-
 const MaxMapRecursionDepth = 50
-  ## Depth guard for `:map` (noremap=false) expansion and held keys let go.
+  ## Depth guard for `:map` (noremap=false) expansion.
   ## Kept below MaxMacroRecursionDepth so a cyclic mapping reports "recursive
   ## mapping" before the macro depth guard fires.
 
-proc playbackMacroImpl(e: Editor, keys: seq[string]): ReplayOutcome
-proc letHeldKeysGo*(manager: HandlerManager, editor: Editor): ReplayOutcome
-proc playbackKeyCombosImpl(
-  e: Editor, combos: seq[KeyCombo], remapFrom: int, standsFor: seq[KeyCombo]
+proc putRepeatInTypeahead(e: Editor, r: HandlerResult): ReplayOutcome
+
+proc drainTypeahead(
+  manager: HandlerManager, e: Editor, outcome: ReplayOutcome, ends = false
 ): ReplayOutcome
 
-proc repeatInsert(e: Editor, r: HandlerResult): ReplayOutcome
-
-proc runNestedKeyCombo*(
-  manager: HandlerManager, e: Editor, key: KeyInput
-): ReplayOutcome
+template withTypeahead(
+    manager: HandlerManager, e: Editor, body: untyped
+): ReplayOutcome =
+  ## `body`, then the typeahead, but for what waits behind the more-prompt.
+  e.drainingTypeahead:
+    manager.drainTypeahead(e, body)
 
 proc processReplayedResult*(
     e: Editor, r: HandlerResult, activeBuffer: TextBuffer
 ): ReplayOutcome =
-  ## Mini processor for keys fired from a nested replay context (macro,
-  ## mapping RHS, held keys let go). Applies full side effects via
-  ## `processResult` — no kind is silently dropped — and returns whether the
-  ## loop should keep going. `hrPlaybackMacro` and `hrExecCommand` run their
-  ## keys or command line here count times, so a failure stops the rest and
-  ## the keys after them.
+  ## Processor for the result of a key run from the typeahead or by `runKey`.
+  ## Applies full side effects via `processResult` — no kind is silently
+  ## dropped — and returns whether the drain should keep going.
+  ## `hrPlaybackMacro`, `hrRepeatInsert` and `@:`'s `hrExecCommand` put their
+  ## inputs in front of the typeahead, so a failure stops the rest and the
+  ## keys after them.
   if r.kind == hrExecCommand:
     # A `:` line runs from Normal mode: a mapping in Insert or Replace leaves
-    # it first, as the <Esc> of `<Esc>:w<CR>` does.
+    # it first, as the <Esc> of `<Esc>:w<CR>` does, and runs after the
+    # count's repeats leaving puts in front of the typeahead, as in Vim.
+    let queued = e.keyRouter.typeahead.len
     let left =
       case e.state.mode
       of EditorMode.Insert:
@@ -708,29 +693,40 @@ proc processReplayedResult*(
         roContinue
     if left != roContinue:
       return left
-    # Vim stuffs the command line count times and an error flushes the rest.
-    if e.interceptHostResult(r):
-      return roAbort
-    var outcome = roContinue
-    for _ in 0 ..< r.execCommandCount:
-      outcome = e.executeCommandOverlay(":" & r.execLine.text, r.execLine.args)
-      if outcome != roContinue:
-        break
-    return outcome
+    let putIn = e.keyRouter.typeahead.len - queued
+    if putIn == 0:
+      if e.interceptHostResult(r):
+        return roAbort
+      if not r.execAsRegister:
+        return e.executeCommandOverlay(":" & r.execLine.text, r.execLine.args)
+    var front: seq[QueuedKey]
+    for _ in 0 ..< putIn:
+      front.add e.keyRouter.typeahead.popFirst()
+    # Vim stuffs the command line count times, after the Insert Ctrl-o waits
+    # for. A host asked after the repeats are typed takes it then.
+    if r.execAsRegister:
+      e.setInsertResumeAside()
+    e.keyRouter.typeahead.addFirst QueuedKey(
+      kind: qkExecLine,
+      line: r.execLine,
+      lineTimes: if r.execAsRegister: r.execCommandCount else: 1,
+      lineTyped: e.state.keyTyped,
+      lineAsRegister: r.execAsRegister,
+      lineAsksHost: putIn > 0,
+      depths: e.replayDepths,
+    )
+    e.keyRouter.putInTypeahead(front)
+    return roContinue
   if r.kind == hrRepeatInsert:
     # `<C-o>.` resumes Insert once the keys are typed and Insert is left.
-    return e.withInsertResumeAside(e.repeatInsert(r))
+    e.setInsertResumeAside()
+    return e.putRepeatInTypeahead(r)
   if r.kind == hrPlaybackMacro:
-    # Vim queues the Insert that Ctrl-o waits for after the register's keys
-    # (put_reedit_in_typebuf), so the whole macro runs before it resumes, and
-    # an error flushes it with the rest of the register.
-    return e.withInsertResumeAside:
-      var outcome = roContinue
-      for _ in 0 ..< r.playbackMacroCount:
-        outcome = playbackMacroImpl(e, r.playbackMacroKeys)
-        if outcome != roContinue:
-          break
-      outcome
+    # Vim queues the Insert that Ctrl-o waits for after the register's keys, so
+    # the whole macro runs before it resumes.
+    e.setInsertResumeAside()
+    e.putRegisterInTypeahead(r.playbackMacroKeys, r.playbackMacroCount)
+    return roContinue
   let queued = e.hostResultRequestCount
   let shouldContinue = e.processResult(r, activeBuffer)
   if e.hostResultRequestCount > queued or r.kind == hrError:
@@ -738,30 +734,6 @@ proc processReplayedResult*(
   if not shouldContinue:
     return roQuit
   roContinue
-
-template withPlaybackGuard*(e: Editor, body: untyped): ReplayOutcome =
-  ## Shared depth guard for macro / runtime-mapping replay loops. Replayed keys
-  ## never reach the recorder, so recording stays on. `body` must assign to
-  ## `outcome`.
-  ## Exposed for tests that fire the exception path with a raising body.
-  block:
-    let state = e.state
-    if state.pendingInput.macroState.playbackDepth >= MaxMacroRecursionDepth:
-      e.state.statusMessage =
-        "Macro recursion limit exceeded (max " & $MaxMacroRecursionDepth & ")"
-      roAbort
-    else:
-      state.pendingInput.macroState.playbackDepth += 1
-      var outcome {.inject.} = roContinue
-      try:
-        # `if true` avoids UnreachableCode when body ends with `return`/`raise`.
-        # `if` (unlike `block`) does not capture a bare `break`.
-        if true:
-          body
-      finally:
-        # Exception safety: always restore playback state, even on failure.
-        state.pendingInput.macroState.playbackDepth -= 1
-      outcome
 
 template recordingIfRan(
     e: Editor, keys: seq[KeyCombo], body: untyped
@@ -777,33 +749,40 @@ template recordingIfRan(
       e.state.pendingInput.macroState.recordTypedKeys(keys)
     ran
 
-proc playbackKeyCombosImpl(
-    e: Editor, combos: seq[KeyCombo], remapFrom: int, standsFor: seq[KeyCombo]
+proc putReplayInTypeahead(
+    e: Editor,
+    combos: seq[KeyCombo],
+    remapFrom, mapExpandDepth: int,
+    standsFor: seq[KeyCombo],
 ): ReplayOutcome =
-  ## Iterate `combos` through `runNestedKeyCombo` — no per-key parse. Used by
-  ## runtime key-sequence mappings whose RHS is pre-parsed at registration.
+  ## Put `combos`, a mapping's right-hand side, in front of the typeahead to
+  ## run one replay deeper, as Vim puts it in place of the left-hand side.
   ## Mappings take the keys from `remapFrom` on. The first key stands for the
   ## typed left-hand side `standsFor`, as in Vim, so a stop there leaves it out
   ## of the recording and a later one keeps it.
-  var handedOff = false
-  result = withPlaybackGuard(e):
-    for i, k in combos:
-      var input = KeyInput(combo: k, remap: i >= remapFrom, typed: false)
-      if i == 0:
-        input.standsFor = standsFor
-      handedOff = true
-      outcome = runNestedKeyCombo(e.handlerManager, e, input)
-      if outcome != roContinue:
-        break
-  if not handedOff:
+  var depths = e.replayDepths
+  if depths.playback >= MaxMacroRecursionDepth or combos.len == 0:
     # Vim records typed keys as it reads them, whatever comes of them.
     e.state.pendingInput.macroState.recordTypedKeys(standsFor)
+    return
+      if depths.playback >= MaxMacroRecursionDepth:
+        e.stopRecursiveMacro()
+      else:
+        roContinue
+  var keys = newSeq[KeyInput](combos.len)
+  for i, k in combos:
+    keys[i] = KeyInput(combo: k, remap: i >= remapFrom, typed: false)
+  keys[0].standsFor = standsFor
+  depths.mapExpand = mapExpandDepth
+  depths.playback += 1
+  e.keyRouter.putInTypeahead(keys, depths)
+  roContinue
 
 proc playbackBreak(e: Editor): ReplayOutcome =
   ## End what the keys before a `BreakMark` began, as the input recorded there
   ## did: it was a command of its own, so Insert may resume after it.
+  result = roContinue
   e.asCommand:
-    result = e.handlerManager.letHeldKeysGo(e)
     e.state.armInsertResume()
     if e.state.hasOverlay:
       discard e.state.input.line.endWait()
@@ -816,113 +795,121 @@ proc playbackBreak(e: Editor): ReplayOutcome =
 proc playbackClick(e: Editor, row, cell: int): ReplayOutcome =
   ## End the waiting operator as the click recorded there did. The playback
   ## stops if it cannot, as the keys after a change are its text.
+  result = roContinue
   e.asCommand:
-    result = e.handlerManager.letHeldKeysGo(e)
-    if result == roContinue:
-      e.state.armInsertResume()
-      if not e.operatorTakesClick:
+    e.state.armInsertResume()
+    if not e.operatorTakesClick:
+      result = roAbort
+    else:
+      e.updateViewportReservedLines()
+      # As for `.`, the cell is one of the window that shows the cursor.
+      e.updateViewportForCursor(e.cursor)
+      if not e.operateUpToCell(row, cell):
         result = roAbort
-      else:
-        e.updateViewportReservedLines()
-        # As for `.`, the cell is one of the window that shows the cursor.
-        e.updateViewportForCursor(e.cursor)
-        if not e.operateUpToCell(row, cell):
-          result = roAbort
-      e.state.pendingInput.cancelAll(e.keyRouter.registry)
+    e.state.pendingInput.cancelAll(e.keyRouter.registry)
   if result != roQuit:
     e.settleInsertResume()
 
-proc playbackMacroImpl(e: Editor, keys: seq[string]): ReplayOutcome =
-  ## Iterate user-recorded macro `keys` (register storage is seq[string]).
-  ## Aborts on the first `stringToKeyCombo` failure but keeps executing the
-  ## good prefix (matches pre-refactor behaviour). Counts as a running
-  ## register (Vim's reg_executing) while it runs.
-  e.state.pendingInput.macroState.executingDepth += 1
-  try:
-    result = withPlaybackGuard(e):
-      for keyStr in keys:
-        if keyStr == BreakMark:
-          outcome = e.playbackBreak()
-          if outcome != roContinue:
-            break
-          continue
-        let click = parseClickMark(keyStr)
-        if click.isSome:
-          outcome = e.playbackClick(click.get.row, click.get.cell)
-          if outcome != roContinue:
-            break
-          continue
-        let keyComboOpt = stringToKeyCombo(keyStr)
-        if keyComboOpt.isNone:
-          e.state.statusMessage = "Invalid key in macro: " & keyStr
-          outcome = roAbort
-          break
-        outcome = runNestedKeyCombo(
-          e.handlerManager,
-          e,
-          KeyInput(combo: keyComboOpt.get, remap: true, typed: false),
+proc runExecLine(e: Editor, queued: QueuedKey): ReplayOutcome =
+  ## Run `@:`'s line, with its repeats after it, unless the host takes it.
+  if queued.lineAsksHost and
+      e.interceptHostResult(
+        HandlerResult(
+          kind: hrExecCommand,
+          execLine: queued.line,
+          execCommandCount: queued.lineTimes,
+          execAsRegister: queued.lineAsRegister,
         )
-        if outcome != roContinue:
-          break
+      ):
+    return roAbort
+  if queued.lineTimes > 1:
+    var rest = queued
+    rest.lineTimes -= 1
+    rest.lineAsksHost = false
+    e.keyRouter.typeahead.addFirst rest
+  let wasTyped = e.state.keyTyped
+  e.state.keyTyped = queued.lineTyped
+  try:
+    e.asCommand:
+      result = e.executeCommandOverlay(":" & queued.line.text, queued.line.args)
   finally:
-    e.state.pendingInput.macroState.executingDepth -= 1
+    e.state.keyTyped = wasTyped
 
-proc typeAgain(e: Editor, typed: TypedInput): ReplayOutcome =
-  ## Type one recorded input again, a key unmapped.
+proc putRepeatInTypeahead(e: Editor, r: HandlerResult): ReplayOutcome =
+  ## Put an Insert record in front of the typeahead to type again (`.`,
+  ## Ctrl-A, the count of `3ifoo`), its keys unmapped, and to leave Insert
+  ## after if asked, as Vim stuffs it. The count's repeats type what is
+  ## recorded, so the record does not take them again.
+  if e.state.pendingInput.macroState.playbackDepth >= MaxMacroRecursionDepth:
+    return e.stopRecursiveMacro()
+  let repeated = RepeatedInsert(
+    typed: r.repeatTyped,
+    newLine: r.repeatNewLine,
+    leave: r.repeatLeave,
+    outer: e.replayDepths,
+  )
+  let hasSteps = r.repeatTyped.len > 0 or r.repeatNewLine.isSome
+  let rounds = if hasSteps: r.repeatTimes else: 0
+  if rounds > 0:
+    var depths = repeated.outer
+    depths.playback += 1
+    depths.repeating = depths.repeating or not r.repeatAsTyping
+    e.keyRouter.typeahead.addFirst QueuedKey(
+      kind: qkRepeatInsert, repeated: repeated, repeatRounds: rounds, depths: depths
+    )
+  elif repeated.leave:
+    e.keyRouter.typeahead.addFirst QueuedKey(
+      kind: qkRepeatInsert, repeated: repeated, depths: repeated.outer
+    )
+  roContinue
+
+proc typeAgain(e: Editor, queued: QueuedKey): ReplayOutcome =
+  ## Type the next step of an Insert record again, with the steps after it
+  ## behind it, until Insert is left. After the last round, leave Insert if
+  ## asked.
+  let repeated = queued.repeated
+  if queued.repeatRounds == 0:
+    if repeated.leave and e.state.mode == EditorMode.Insert:
+      return processReplayedResult(e, e.handlerManager.leaveInsert(e), e.activeBuffer)
+    return roContinue
+  if e.state.mode != EditorMode.Insert:
+    return roContinue
+  let newLine = ord(repeated.newLine.isSome)
+  var rest = queued
+  rest.repeatStep += 1
+  if rest.repeatStep == repeated.typed.len + newLine:
+    rest.repeatStep = 0
+    rest.repeatRounds -= 1
+    if rest.repeatRounds == 0:
+      rest.depths = repeated.outer
+  if rest.repeatRounds > 0 or repeated.leave:
+    e.keyRouter.typeahead.addFirst rest
+  let step = queued.repeatStep - newLine
+  let typed =
+    if step < 0:
+      # Enter at the end of what o or O typed, on the line above the last
+      # lines it leaves as they are. A pair closed as typed leaves the cursor
+      # short of it.
+      let buffer = e.activeBuffer
+      let line = clamp(buffer.len - 1 - repeated.newLine.get, 0, buffer.len - 1)
+      e.state.cursor = BufferPosition(line: line, column: buffer.getLine(line).charLen)
+      TypedInput(kind: tiKey, key: KeyCombo(isSpecial: true, special: skEnter))
+    else:
+      repeated.typed[step]
   case typed.kind
   of tiKey:
-    runNestedKeyCombo(
-      e.handlerManager, e, KeyInput(combo: typed.key, remap: false, typed: false)
+    e.keyRouter.typeahead.addFirst QueuedKey(
+      kind: qkKey,
+      input: KeyInput(combo: typed.key, remap: false, typed: false),
+      depths: queued.depths,
     )
+    roContinue
   of tiText:
     processReplayedResult(e, e.handlerManager.typeText(e, typed), e.activeBuffer)
   of tiRight:
     processReplayedResult(e, e.handlerManager.typeRight(e), e.activeBuffer)
   of tiReindent:
     processReplayedResult(e, e.handlerManager.typeReindent(e), e.activeBuffer)
-
-proc newLineAfterTyped(e: Editor, linesBelow: int): ReplayOutcome =
-  ## Enter at the end of what o or O typed, on the line above the last
-  ## `linesBelow` lines. A pair closed as typed leaves the cursor short of it.
-  let buffer = e.activeBuffer
-  let line = clamp(buffer.len - 1 - linesBelow, 0, buffer.len - 1)
-  e.state.cursor = BufferPosition(line: line, column: buffer.getLine(line).charLen)
-  e.typeAgain(TypedInput(kind: tiKey, key: KeyCombo(isSpecial: true, special: skEnter)))
-
-proc repeatInsert(e: Editor, r: HandlerResult): ReplayOutcome =
-  ## Type an Insert record again (`.`, Ctrl-A, the count of `3ifoo`), its keys
-  ## unmapped, and leave Insert after if asked. The count's repeats type what is
-  ## recorded, so the record does not take them again.
-  let wasRepeating = e.state.editState.typing.repeating
-  e.state.editState.typing.repeating = wasRepeating or not r.repeatAsTyping
-  try:
-    result = withPlaybackGuard(e):
-      block typing:
-        for _ in 0 ..< r.repeatTimes:
-          if r.repeatNewLine.isSome:
-            if e.state.mode != EditorMode.Insert:
-              break typing
-            outcome = e.newLineAfterTyped(r.repeatNewLine.get)
-            if outcome != roContinue:
-              break typing
-          for typed in r.repeatTyped:
-            if e.state.mode != EditorMode.Insert:
-              break typing
-            outcome = e.typeAgain(typed)
-            if outcome != roContinue:
-              break typing
-  finally:
-    e.state.editState.typing.repeating = wasRepeating
-  if result == roContinue and r.repeatLeave and e.state.mode == EditorMode.Insert:
-    result = processReplayedResult(e, e.handlerManager.leaveInsert(e), e.activeBuffer)
-
-template expandingMapping(router: KeyRouter, body: untyped) =
-  ## Run `body` as one expansion, which `MaxMapRecursionDepth` bounds.
-  router.mapExpandDepth += 1
-  try:
-    body
-  finally:
-    router.mapExpandDepth -= 1
 
 proc stopRecursiveMapping(editor: Editor): ReplayOutcome =
   ## End a mapping that keeps expanding, as Vim's E223 does.
@@ -932,41 +919,39 @@ proc stopRecursiveMapping(editor: Editor): ReplayOutcome =
 proc replayMappingKeys(
     editor: Editor, mapping: RuntimeKeyMapping, standsFor: seq[KeyCombo]
 ): ReplayOutcome =
-  ## `:noremap` keys run unmapped; `:map` keys meet the mappings again,
-  ## bounded by `mapExpandDepth` / `MaxMapRecursionDepth`, all but the first
+  ## `:noremap` keys run unmapped; `:map` keys meet the mappings again, one
+  ## expansion deeper, bounded by `MaxMapRecursionDepth`, all but the first
   ## when they start with the left-hand side, so `:map a ab` does not recur, as
   ## in Vim. Either way only the keys themselves: a register they run is mapped
   ## as when typed, as in Vim.
   let targetKeys = mapping.targetKeys
+  let depth = editor.keyRouter.mapExpandDepth
   if mapping.noremap:
-    return
-      playbackKeyCombosImpl(editor, targetKeys, remapFrom = targetKeys.len, standsFor)
-
-  if editor.keyRouter.mapExpandDepth >= MaxMapRecursionDepth:
+    return editor.putReplayInTypeahead(targetKeys, targetKeys.len, depth, standsFor)
+  if depth >= MaxMapRecursionDepth:
     editor.state.pendingInput.macroState.recordTypedKeys(standsFor)
     return editor.stopRecursiveMapping()
   let remapFrom = if targetKeys.startsWith(mapping.triggerKeys): 1 else: 0
-  editor.keyRouter.expandingMapping:
-    result = playbackKeyCombosImpl(editor, targetKeys, remapFrom, standsFor)
+  editor.putReplayInTypeahead(targetKeys, remapFrom, depth + 1, standsFor)
 
 proc replayRuntimeKeySequence(
     editor: Editor, mapping: RuntimeKeyMapping, standsFor: seq[KeyCombo]
 ): ReplayOutcome =
-  ## Replay the RHS of a fired runtime key-sequence mapping, whose left-hand
-  ## side stands for the typed keys `standsFor`. Vim resumes the Insert Ctrl-o
-  ## waits for in the middle of a mapping, but not of one that starts in Visual
-  ## mode (old_mapped_len): its keys after the one that leaves Visual are still
-  ## Normal mode commands. Entering Insert in it still ends the wait, and a
+  ## Put the RHS of a fired runtime key-sequence mapping, whose left-hand side
+  ## stands for the typed keys `standsFor`, in front of the typeahead. Vim
+  ## resumes the Insert Ctrl-o waits for in the middle of a mapping, but not of
+  ## one that starts in Visual mode (old_mapped_len): its keys after the one
+  ## that leaves Visual are still Normal mode commands, so the wait is held
+  ## until they are all read. Entering Insert in it still ends the wait, and a
   ## Ctrl-o in it waits anew.
-  let waiting = editor.state.insertResume
-  if waiting == irNone or not editor.state.mode.isVisualAllMode:
-    return editor.replayMappingKeys(mapping, standsFor)
-  editor.state.insertResume = irHeld
-  try:
-    result = editor.replayMappingKeys(mapping, standsFor)
-  finally:
-    if editor.state.insertResume == irHeld:
-      editor.state.insertResume = waiting
+  let state = editor.state
+  if state.insertResume in {irWaiting, irArmed} and state.mode.isVisualAllMode:
+    # The keys go in front of it.
+    editor.keyRouter.typeahead.addFirst QueuedKey(
+      kind: qkHeldMappingEnd, resume: state.insertResume
+    )
+    state.insertResume = irHeld
+  editor.replayMappingKeys(mapping, standsFor)
 
 proc forgetFilerEscape*(win: EditorWindow) =
   ## Input the Filer handler never sees comes between two Escapes.
@@ -1001,104 +986,29 @@ proc runMapping(
   of rmkKeySequence:
     some(editor.replayRuntimeKeySequence(mapping, lhsKeys.standsFor))
 
-proc feedHeldKeys(
-    manager: HandlerManager,
-    editor: Editor,
-    keys: seq[KeyInput],
-    outcome: ReplayOutcome,
-    remap = true,
-): ReplayOutcome =
-  ## Feed `keys` again after the keys before them ended with `outcome`. After an
-  ## error only the typed ones go on, as Vim drops the keys mappings produced
-  ## but keeps those typed, and the error still stops what the keys came from.
-  ## Mappings take none of them unless `remap`.
-  result = outcome
-  for k in keys:
-    if result == roQuit:
-      break
-    if result == roAbort and not k.typed:
-      # Vim records typed keys as it reads them, whatever comes of them.
-      editor.state.pendingInput.macroState.recordTypedKeys(k.standsFor)
-      continue
-    var input = k
-    input.remap = remap and k.remap
-    let fed = runNestedKeyCombo(manager, editor, input)
-    if fed == roQuit or result == roContinue:
-      result = fed
-
-proc releaseHeldKeys*(
-    manager: HandlerManager,
-    editor: Editor,
-    keys: seq[KeyInput],
-    leading: Option[RuntimeKeyMapping],
-): ReplayOutcome =
-  ## Let go of the keys the router held for a mapping they broke, as Vim does:
-  ## the mapping the first keys complete runs, or else the first key runs
-  ## unmapped, and the keys after it are fed again, so they can still start or
-  ## complete a mapping. A leading command mapping that cannot run here counts
-  ## as none, as when it matches at once. Letting go is one expansion, so keys
-  ## that keep breaking a mapping they start again end as a recursive one.
-  let router = editor.keyRouter
-  if router.mapExpandDepth >= MaxMapRecursionDepth:
-    # Unmapped, so the typed keys cannot start the cycle again.
-    return
-      manager.feedHeldKeys(editor, keys, editor.stopRecursiveMapping(), remap = false)
-  router.expandingMapping:
-    var first = none(ReplayOutcome)
-    var next = 1
-    if leading.isSome:
-      let n = leading.get.triggerKeys.len
-      first = manager.runMapping(editor, leading.get, keys[0 ..< n])
-      if first.isSome:
-        next = n
-    if first.isNone:
-      var unmapped = keys[0]
-      unmapped.remap = false
-      first = some(runNestedKeyCombo(manager, editor, unmapped))
-    result = manager.feedHeldKeys(editor, keys[next .. ^1], first.get)
-
-proc runRoute*(
-    manager: HandlerManager, editor: Editor, route: RouteResult
-): Option[ReplayOutcome] =
-  ## Run what the router decided for a key fed to it or at the timeout. `none`
-  ## when it leaves the key to run as it is, or holds nothing.
-  case route.kind
-  of rrUnhandled, rrCancelled, rrCommand:
-    # rrCommand comes only from `resolveBuiltin`, never from the router.
-    none(ReplayOutcome)
-  of rrRunMapping:
-    let ran = manager.runMapping(editor, route.mapping, route.lhsKeys)
-    if ran.isSome:
-      ran
-    else:
-      # A command that cannot run here counts as no mapping, as when the held
-      # keys are let go, so its keys run unmapped instead of being lost.
-      some(manager.releaseHeldKeys(editor, route.lhsKeys, none(RuntimeKeyMapping)))
-  of rrWaiting:
-    some(roContinue)
-  of rrReleaseHeld:
-    some(manager.releaseHeldKeys(editor, route.keys, route.leading))
-
 proc routerMode*(e: Editor): EditorMode =
   ## The mode whose mappings a key meets: the command line's in the Command,
   ## Search, Rename and Picker overlays, as Vim maps `:`, `/` and `input()`
   ## alike, else the window's.
   if e.state.hasOverlay: EditorMode.Command else: e.state.mode
 
+proc timeOutHeldKeys*(manager: HandlerManager, editor: Editor): ReplayOutcome =
+  ## Decide on the keys the router holds once the timeout fires, as if no key
+  ## came after them, against the mappings of the mode it fires in, as Vim
+  ## reads its typeahead in the mode it is in then, and run the typeahead.
+  if not editor.keyRouter.isHoldingKeys:
+    return roContinue
+  editor.drainingTypeahead:
+    manager.drainTypeahead(editor, roContinue, ends = true)
+
 proc letHeldKeysGo*(manager: HandlerManager, editor: Editor): ReplayOutcome =
   ## Let go of the keys held for a mapping before an input that is not a key,
   ## as the timeout does, until none are held: a key let go can be held again
-  ## as the start of another mapping. Keys that keep coming back end as a
-  ## recursive mapping.
+  ## as the start of another mapping. Each time takes keys off the
+  ## typeahead, so this ends.
   result = roContinue
-  for _ in 0 ..< MaxMapRecursionDepth:
-    if not editor.keyRouter.isHoldingKeys or result != roContinue:
-      return
-    let route = editor.keyRouter.flushTimeout(editor.routerMode)
-    result = manager.runRoute(editor, route).get(roContinue)
-  if editor.keyRouter.isHoldingKeys:
-    editor.keyRouter.dropHeldKeys()
-    result = editor.stopRecursiveMapping()
+  while editor.keyRouter.isHoldingKeys and result == roContinue:
+    result = manager.timeOutHeldKeys(editor)
 
 proc cancelEndsCommand(e: Editor, keyCombo: KeyCombo): bool =
   ## Escape and Ctrl-C end an operator before a Normal mode mapping can take
@@ -1120,29 +1030,38 @@ proc readsKeyUnmapped*(e: Editor, keyCombo: KeyCombo): bool =
     e.state.pendingInput.waitsForOperand(e.keyRouter.registry) or
       e.cancelEndsCommand(keyCombo)
 
-proc answerHitEnter(e: Editor, keyCombo: KeyCombo): bool =
-  ## Dismiss temporary messages (e.g. :jump output) on any key, as Vim's
-  ## hit-enter prompt does. True when that uses the key up: Enter, Space, q,
-  ## Ctrl-J and Ctrl-C only dismiss, and Esc too at the more-prompt. Vim puts
-  ## any other key back to run, so `:` starts a command line, or types itself
-  ## in Insert mode, and the keys after `:jump<CR>` in a mapping run when the
-  ## messages fit on the screen. Messages taller than it scroll on the keys
-  ## of Vim's more-prompt instead, which reads the keys after them too, and
-  ## stay up on the keys it ignores.
-  if e.state.ui.tempMessages.len == 0:
-    return false
+proc answerTypedKey(e: Editor, keyCombo: KeyCombo): bool =
+  ## Answer the prompt under the temporary messages with a typed key. True
+  ## when that uses the key up: Enter, Space, q, Ctrl-J and Ctrl-C only
+  ## dismiss, and Esc too at the more-prompt. Vim puts any other key back to
+  ## run, so `:` starts a command line, or types itself in Insert mode.
+  ## Messages taller than the screen scroll on the keys of Vim's more-prompt
+  ## instead, and stay up on the keys it ignores.
   let
     lineCount = e.state.ui.tempMessages.len
     rows = tempMessageRows(e.screenSize.height)
+    more = e.state.ui.morePromptUp(rows)
     top = hitEnterScroll(keyCombo, e.state.ui.tempMessagesTop, lineCount, rows)
   if top.isSome:
-    e.state.ui.tempMessagesTop = top.get
+    e.state.ui.scrollTempMessages(top.get, rows)
     return true
-  let more = showsMore(e.state.ui.tempMessagesTop, lineCount, rows)
   if more and not keyCombo.endsMorePrompt:
     return true
   e.state.ui.clearTempMessages()
   keyCombo.dismissUsesKey(more)
+
+proc answerHitEnter(e: Editor, key: KeyInput): bool =
+  ## Answer the hit-enter prompt with the key at the head of the typeahead, as
+  ## Vim's reads its typeahead. A key a mapping or a register brings dismisses
+  ## the messages and runs, as Vim's prompt does not wait while typeahead is
+  ## left. Typed keys meet the more-prompt before the typeahead instead
+  ## (`answerMorePrompt`).
+  if e.state.ui.tempMessages.len == 0:
+    return false
+  if not key.typed:
+    e.state.ui.clearTempMessages()
+    return false
+  e.answerTypedKey(key.combo)
 
 proc runAsItself(manager: HandlerManager, e: Editor, key: KeyInput): ReplayOutcome =
   ## Run `key` with no mapping applied: a layer in front of the mode handlers
@@ -1160,37 +1079,73 @@ proc runAsItself(manager: HandlerManager, e: Editor, key: KeyInput): ReplayOutco
   result = processReplayedResult(e, r, e.activeBuffer)
   e.enforceModePolicy()
 
-proc dispatchNestedKeyCombo(
-    manager: HandlerManager, e: Editor, key: KeyInput
+proc promptReadsHead(e: Editor, left: var int): Option[ReplayOutcome] =
+  ## Let a prompt read the key at the head of the typeahead before the
+  ## mappings, as Vim reads a hit-enter prompt's or a popup menu's. `none`
+  ## when it leaves the key where it is.
+  let router = e.keyRouter
+  let head = router.typeahead.popFirst()
+  left = router.typeahead.len
+  let key = head.input
+  if e.answerHitEnter(key):
+    e.activeWindow.forgetFilerEscape()
+    return some(roContinue)
+  if not promptLayerHook.isNil:
+    let prompted = e.recordingIfRan(key.standsFor, promptLayerHook(e, key.combo))
+    if prompted.isSome:
+      return prompted
+  router.typeahead.addFirst head
+
+proc runHeadKey(
+    manager: HandlerManager, e: Editor, ends: bool, left: var int
 ): ReplayOutcome =
-  # A prompt reads its keys before the mappings, as Vim reads a hit-enter
-  # prompt's or a popup menu's, and lets one it does not take go on to them.
-  # Keys the router holds meet it once they are let go.
-  if not e.keyRouter.isHoldingKeys:
-    if e.answerHitEnter(key.combo):
-      e.activeWindow.forgetFilerEscape()
-      # Vim reads it with the recording off. The typed keys a mapping's key
-      # stands for were read before, with the mapping.
-      if not key.typed:
-        e.state.pendingInput.macroState.recordTypedKeys(key.standsFor)
-      return roContinue
-    if not promptLayerHook.isNil:
-      let prompted = e.recordingIfRan(key.standsFor, promptLayerHook(e, key.combo))
+  ## Run the key at the head of the typeahead: a prompt reads it first, then
+  ## the router, then the layers and the mode handler that run it as it is.
+  ## Keys the router holds meet the prompt once they are let go. `left` is how
+  ## long the typeahead is once the keys that run are off it.
+  let router = e.keyRouter
+  let held = router.isHoldingKeys
+  e.replayDepths = router.typeahead.peekFirst.depths
+  e.state.keyTyped = router.typeahead.peekFirst.input.typed
+  e.state.interrupted = router.typeahead.peekFirst.input.interrupts
+  if not held:
+    let prompted = e.promptReadsHead(left)
+    if prompted.isSome:
+      return prompted.get
+  let route = router.routeHead(
+    e.routerMode, e.readsKeyUnmapped(router.typeahead.peekFirst.input.combo), ends
+  )
+  left = router.typeahead.len
+  case route.kind
+  of rrRunMapping:
+    e.replayDepths = route.depths
+    e.state.keyTyped = route.lhsKeys[^1].typed
+    let ran = manager.runMapping(e, route.mapping, route.lhsKeys)
+    if ran.isSome:
+      return ran.get
+    # A command that cannot run here counts as no mapping, so its keys run
+    # unmapped instead of being lost.
+    var back = route.lhsKeys
+    back[0].remap = false
+    router.putInTypeahead(back, route.depths)
+    roContinue
+  of rrUnhandled:
+    if held:
+      let prompted = e.promptReadsHead(left)
       if prompted.isSome:
         return prompted.get
-  let routed = manager.runRoute(
-    e, e.keyRouter.feedKey(e.routerMode, key, e.readsKeyUnmapped(key.combo))
-  )
-  if routed.isSome:
-    return routed.get
-  e.recordingIfRan(key.standsFor, some(manager.runAsItself(e, key))).get
+    let key = router.typeahead.popFirst().input
+    left = router.typeahead.len
+    e.recordingIfRan(key.standsFor, some(manager.runAsItself(e, key))).get
+  of rrWaiting, rrCancelled, rrCommand:
+    # rrCancelled and rrCommand come only from `resolveBuiltin`.
+    roContinue
 
-proc runStuffedKeys(
-    manager: HandlerManager, e: Editor, outcome: ReplayOutcome
-): ReplayOutcome =
-  ## Run the keys the key before left to run next, ahead of any others and
-  ## unmapped, as from Vim's stuff buffer. Keys that keep stuffing keys (a
-  ## register that puts in itself) end as a recursive mapping does.
+proc stuffKeys(e: Editor, outcome: ReplayOutcome): ReplayOutcome =
+  ## Put the keys the key before left to run next in front of the typeahead,
+  ## unmapped, as Vim reads its stuff buffer first. They run one expansion
+  ## deeper, so keys that keep stuffing keys (a register that puts in itself)
+  ## end as a recursive mapping does.
   result = outcome
   if e.state.stuffedKeys.len == 0:
     return
@@ -1198,45 +1153,152 @@ proc runStuffedKeys(
   for (combo, typed) in e.state.stuffedKeys:
     keys.add KeyInput(combo: combo, remap: false, typed: typed)
   e.state.stuffedKeys = @[]
-  let router = e.keyRouter
-  if router.mapExpandDepth >= MaxMapRecursionDepth:
-    return manager.feedHeldKeys(e, keys, e.stopRecursiveMapping(), remap = false)
-  router.expandingMapping:
-    result = manager.feedHeldKeys(e, keys, outcome, remap = false)
+  var depths = e.replayDepths
+  if depths.mapExpand >= MaxMapRecursionDepth:
+    if result != roQuit:
+      result = e.stopRecursiveMapping()
+  else:
+    depths.mapExpand += 1
+  e.keyRouter.putInTypeahead(keys, depths)
 
-proc runNestedKeyCombo*(
+proc runKey(manager: HandlerManager, e: Editor, ends: bool): ReplayOutcome
+
+proc runQueued(manager: HandlerManager, e: Editor, queued: QueuedKey): ReplayOutcome =
+  ## Run an input taken from the typeahead, but for keys, which the router
+  ## reads where they are, and the marks the drain reads.
+  case queued.kind
+  of qkKey:
+    roContinue
+  of qkBreak:
+    e.playbackBreak()
+  of qkClick:
+    e.playbackClick(queued.row, queued.cell)
+  of qkError:
+    if queued.message.len > 0:
+      e.state.statusMessage = queued.message
+    roAbort
+  of qkRegister:
+    e.expandRegister(queued)
+  of qkExecLine:
+    e.runExecLine(queued)
+  of qkPaste:
+    if pasteHook.isNil:
+      roContinue
+    else:
+      pasteHook(e, queued.text, queued.letsHeldGo)
+  of qkRepeatInsert:
+    var outcome: ReplayOutcome
+    e.asCommand:
+      outcome = e.typeAgain(queued)
+    outcome
+  of qkHeldMappingEnd, qkResumeInsert:
+    roContinue
+
+proc drainTypeahead(
+    manager: HandlerManager, e: Editor, outcome: ReplayOutcome, ends = false
+): ReplayOutcome =
+  ## See `typeahead.drainTypeahead`. `ends` decides on the keys held for a
+  ## mapping first as if no key came after them, as the timeout does.
+  var ends = ends
+  e.drainTypeahead(
+    outcome,
+    proc(): ReplayOutcome =
+      let queued = e.keyRouter.typeahead.peekFirst
+      if queued.kind == qkKey:
+        let endsNow = ends
+        ends = false
+        manager.runKey(e, endsNow)
+      else:
+        e.keyRouter.typeahead.popFirst()
+        e.replayDepths = queued.depths
+        manager.runQueued(e, queued),
+    proc() =
+      e.settleInsertResume(),
+  )
+
+proc runKeyAndTypeahead*(
     manager: HandlerManager, e: Editor, key: KeyInput
 ): ReplayOutcome =
-  ## The one way a key runs, typed or replayed (macro, mapping RHS, held keys
-  ## let go): a prompt reads it first, then the router, then the layers and the
-  ## mode handler that run it as it is, so a replay meets what typing met and
-  ## every kind's side effect fires exactly once. Each key may finish the
-  ## command Ctrl-o waits for, so Insert may resume after it, in the middle of
-  ## a mapping too, as in Vim. `key.remap` covers this key alone, not the keys
-  ## of a register it runs. A key that beeps aborts like one that errs.
+  ## Put `key` at the end of the typeahead, after the keys held for a mapping
+  ## if any, and run the typeahead (see `runKey`) up to the more-prompt.
+  manager.withTypeahead(e):
+    e.keyRouter.typeahead.addLast QueuedKey(
+      kind: qkKey, input: key, depths: e.replayDepths
+    )
+    roContinue
+
+proc runPasteAndTypeahead*(
+    manager: HandlerManager, e: Editor, text: string
+): ReplayOutcome =
+  ## Put a typed paste at the end of the typeahead and run it, as Vim reads
+  ## its K_PS after the keys before it: the keys held for a mapping run first.
+  manager.withTypeahead(e):
+    e.keyRouter.typeahead.addLast QueuedKey(
+      kind: qkPaste,
+      text: text,
+      letsHeldGo: e.keyRouter.isHoldingKeys,
+      depths: e.replayDepths,
+    )
+    roContinue
+
+proc pageMorePrompt*(manager: HandlerManager, e: Editor): ReplayOutcome =
+  ## Page the more-prompt on, as a left click does in Vim's (K_LEFTMOUSE, as
+  ## `f`), and run the typeahead it held if that ends it.
+  manager.withTypeahead(e):
+    discard e.answerTypedKey(KeyCombo(isSpecial: false, char: "f", modifiers: {}))
+    roContinue
+
+proc answerMorePrompt*(
+    manager: HandlerManager, e: Editor, key: KeyInput
+): ReplayOutcome =
+  ## Answer the more-prompt with typed `key`, which Vim's reads from the
+  ## terminal, so the typeahead waits behind it. Closing it is no interrupt,
+  ## and the typeahead runs on after (quit_more). A key it puts back to run
+  ## goes in front of the typeahead (typeahead_noflush).
+  manager.withTypeahead(e):
+    if e.answerTypedKey(key.combo):
+      e.activeWindow.forgetFilerEscape()
+    else:
+      e.keyRouter.typeahead.addFirst QueuedKey(
+        kind: qkKey, input: key, depths: e.replayDepths
+      )
+    roContinue
+
+proc runKey(manager: HandlerManager, e: Editor, ends: bool): ReplayOutcome =
+  ## Run the key at the head of the typeahead (see `runHeadKey`), as every key
+  ## runs, typed or replayed, so a replay meets what typing met and every
+  ## kind's side effect fires exactly once. Each key may finish the command
+  ## Ctrl-o waits for, so Insert may resume after it, in the middle of a
+  ## mapping too, as in Vim. `remap` covers this key alone, not the keys of a
+  ## register it runs. A key that beeps aborts like one that errs.
   # Before the command starts, so the jump is not counted as its move.
   e.completeScrollAnimation()
   e.state.armInsertResume()
   let beeps = e.state.beepCount
   let wasTyped = e.state.keyTyped
-  e.state.keyTyped = key.typed
+  let wasInterrupted = e.state.interrupted
+  var left = 0
   try:
     e.asCommand:
-      result = manager.dispatchNestedKeyCombo(e, key)
+      result = manager.runHeadKey(e, ends, left)
   finally:
     e.state.keyTyped = wasTyped
+    e.state.interrupted = wasInterrupted
+  # A key a mapping takes puts keys in front of the typeahead: the command
+  # Ctrl-o waits for is the first of them, as in Vim.
+  let putIn = e.keyRouter.typeahead.len > left
   if result == roContinue and e.state.beepCount > beeps:
     result = roAbort
-  result = manager.runStuffedKeys(e, result)
+  result = e.stuffKeys(result)
   # Once the command has dropped the column vertical moves want, if it does,
   # so Insert resumes past the end only as Vim's would.
-  if result != roQuit:
+  if result != roQuit and not putIn:
     e.settleInsertResume()
 
 proc outcomeToHandlerResult(e: Editor, outcome: ReplayOutcome): HandlerResult =
   ## Fold a ReplayOutcome into the HandlerResult shape test-facing wrappers
   ## return. `roAbort` pulls the diagnostic from `state.statusMessage`, which
-  ## the abort site (`playbackMacroImpl`, `replayRuntimeKeySequence`, or
+  ## the abort site (a register's `qkError`, `replayRuntimeKeySequence`, or
   ## `processResult`'s hrError arm) has already populated. A host-owned
   ## result sets nothing, so `errorMessage` is stale.
   case outcome
@@ -1250,9 +1312,12 @@ proc outcomeToHandlerResult(e: Editor, outcome: ReplayOutcome): HandlerResult =
 proc playbackMacro*(editor: Editor, keys: seq[string]): HandlerResult =
   ## Test-facing wrapper. Real callers go through `hrPlaybackMacro` +
   ## `processReplayedResult`; this preserves a HandlerResult return for
-  ## tests that inspect it directly. Side effects are applied via
-  ## `playbackMacroImpl`; the returned HandlerResult is a status signal.
-  outcomeToHandlerResult(editor, playbackMacroImpl(editor, keys))
+  ## tests that inspect it directly. The returned HandlerResult is a status
+  ## signal.
+  let outcome = editor.handlerManager.withTypeahead(editor):
+    editor.putRegisterInTypeahead(keys, 1)
+    roContinue
+  outcomeToHandlerResult(editor, outcome)
 
 proc playbackKeyCombos*(
     editor: Editor, combos: seq[KeyCombo], remap = true
@@ -1260,12 +1325,14 @@ proc playbackKeyCombos*(
   ## Test-facing wrapper for the pre-parsed variant. Used by tests that
   ## execute a `RuntimeKeyMapping.targetKeys` (now seq[KeyCombo]) directly.
   let remapFrom = if remap: 0 else: combos.len
-  outcomeToHandlerResult(editor, playbackKeyCombosImpl(editor, combos, remapFrom, @[]))
+  let outcome = editor.handlerManager.withTypeahead(editor):
+    editor.putReplayInTypeahead(combos, remapFrom, editor.keyRouter.mapExpandDepth, @[])
+  outcomeToHandlerResult(editor, outcome)
 
 proc runKeyCombo*(
     manager: HandlerManager, e: Editor, keyCombo: KeyCombo, remap = true
 ): HandlerResult =
-  ## HandlerResult-returning form of `runNestedKeyCombo`, for tests that
+  ## HandlerResult-returning form of `runKeyAndTypeahead`, for tests that
   ## inspect kind/errorMessage. Full processResult side effects fire on every
   ## path (precheck, direct dispatch, hrPlaybackMacro expansion). The key runs
   ## as one a register or a mapping sends, not a typed one: an Esc runs the
@@ -1275,7 +1342,9 @@ proc runKeyCombo*(
   ## and other mutations directly.
   outcomeToHandlerResult(
     e,
-    runNestedKeyCombo(manager, e, KeyInput(combo: keyCombo, remap: remap, typed: false)),
+    runKeyAndTypeahead(
+      manager, e, KeyInput(combo: keyCombo, remap: remap, typed: false)
+    ),
   )
 
 proc executeCommandOverlay*(

@@ -23,8 +23,8 @@ proc createTestEditor*(
   ## exercise runtime mappings should pass the manager's own registry here so
   ## the embedded `KeyRouter` sees the same mapping table.
   ##
-  ## `handlerManager` is stored on `Editor.handlerManager` so nested-playback
-  ## paths (`runNestedKeyCombo`, `playbackMacroImpl`) can dispatch through it.
+  ## `handlerManager` is stored on `Editor.handlerManager` so the replay
+  ## paths (`runKey`, the typeahead) can dispatch through it.
   state.activeWindow.setTab(buf)
   state.activeWindow.viewport = viewport
   let registry =

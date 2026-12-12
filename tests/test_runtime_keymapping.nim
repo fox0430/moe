@@ -19,7 +19,7 @@
 
 ## Tests for runtime key mapping (:map, :nmap, etc.)
 
-import std/[unittest, tables, strutils, options]
+import std/[unittest, tables, strutils, options, deques]
 
 import
   ../src/moepkg/[
@@ -35,6 +35,12 @@ from ../src/moepkg/types/editor_types import Editor
 
 import editor_test_helper
 import visual_test_helper
+
+proc holdKeys(router: KeyRouter, keys: seq[KeyInput]) =
+  ## Leave `keys` in the typeahead held for a mapping, as the router does.
+  for k in keys:
+    router.typeahead.addLast QueuedKey(kind: qkKey, input: k)
+  router.held = keys.len
 
 const AllEditModes = {
   EditorMode.Normal, EditorMode.Insert, EditorMode.Visual, EditorMode.VisualBlock,
@@ -781,17 +787,6 @@ suite "getRuntimeKeySeqMappings":
     let mappings = registry.getRuntimeKeySeqMappings(Normal)
     check mappings.len == 0
 
-suite "clearRuntimeMappingState":
-  test "Clears accumulated keys":
-    # The runtime-mapping accumulator is now a router-owned DispatchState.
-    var state = DispatchState(keys: @[])
-    let j = KeyCombo(isSpecial: false, char: "j", modifiers: {})
-    state.keys.add(KeyInput(combo: j))
-    check state.keys.len == 1
-
-    clearRuntimeMappingState(state)
-    check state.keys.len == 0
-
 suite "Command mode command parsing - map commands":
   setup:
     let parser = newCommandLineParser()
@@ -1169,14 +1164,14 @@ suite "Integration - handleKeyCombo with runtime key-seq mapping":
     let j1 = KeyCombo(isSpecial: false, char: "j", modifiers: {})
     let r1 = manager.runKeyCombo(editor, j1)
     check r1.kind == hrHandled
-    check editor.keyRouter.dispatchState.keys.len == 1
+    check editor.keyRouter.held == 1
 
     # Second 'j' should trigger the mapping (Escape → Normal mode)
     let j2 = KeyCombo(isSpecial: false, char: "j", modifiers: {})
     let r2 = manager.runKeyCombo(editor, j2)
     check r2.kind == hrHandled
     # Accumulator should be cleared after match
-    check editor.keyRouter.dispatchState.keys.len == 0
+    check editor.keyRouter.held == 0
 
   test "Non-matching key after accumulation flushes":
     let manager = createTestManager()
@@ -1201,7 +1196,7 @@ suite "Integration - handleKeyCombo with runtime key-seq mapping":
     let k = KeyCombo(isSpecial: false, char: "k", modifiers: {})
     discard manager.runKeyCombo(editor, k)
     # Accumulator should be cleared after flush
-    check editor.keyRouter.dispatchState.keys.len == 0
+    check editor.keyRouter.held == 0
 
   test "No mappings registered passes through immediately":
     let manager = createTestManager()
@@ -1236,7 +1231,7 @@ suite "Integration - handleKeyCombo with runtime key-seq mapping":
     let r = manager.runKeyCombo(editor, keyCombo)
     check r.kind == hrHandled
     # Accumulator should be cleared
-    check editor.keyRouter.dispatchState.keys.len == 0
+    check editor.keyRouter.held == 0
 
 suite "Integration - noremap verification":
   test "Mapping A→B does not recursively expand B→C":
@@ -1287,7 +1282,7 @@ suite "Integration - noremap verification":
     discard manager.runKeyCombo(editor, keyA, remap = false)
     # The key should have been processed normally (not consumed by mapping)
     check state.mode == EditorMode.Insert
-    check editor.keyRouter.dispatchState.keys.len == 0
+    check editor.keyRouter.held == 0
 
   test "Mapping does not expand in wrong mode":
     let manager = createTestManager()
@@ -1306,7 +1301,7 @@ suite "Integration - noremap verification":
       createTestEditor(buffer, state, viewport, manager.keyBindingRegistry, manager)
     discard manager.runKeyCombo(editor, keyA)
     # Accumulator should be empty (no key-seq mappings registered for Insert)
-    check editor.keyRouter.dispatchState.keys.len == 0
+    check editor.keyRouter.held == 0
 
 suite "Integration - recursive map (noremap=false)":
   test "Mapping A→B→Escape recursively expands when noremap=false":
@@ -1635,13 +1630,13 @@ suite "Integration - Vim-style jj mapping":
     let j1 = KeyCombo(isSpecial: false, char: "j", modifiers: {})
     let r1 = manager.runKeyCombo(editor, j1)
     check r1.kind == hrHandled
-    check editor.keyRouter.dispatchState.keys.len == 1
+    check editor.keyRouter.held == 1
 
     # Second 'j' should trigger the mapping
     let j2 = KeyCombo(isSpecial: false, char: "j", modifiers: {})
     let r2 = manager.runKeyCombo(editor, j2)
     check r2.kind == hrHandled
-    check editor.keyRouter.dispatchState.keys.len == 0
+    check editor.keyRouter.held == 0
 
   test "Vim-style jj and space-separated j j produce same trigger":
     ## Both notations should create mappings with identical trigger keys
@@ -1669,7 +1664,7 @@ suite "Integration - Normal mode key-seq mapping":
       createTestEditor(buffer, state, viewport, manager.keyBindingRegistry, manager)
     let r = manager.runKeyCombo(editor, keyCombo)
     check r.kind == hrHandled
-    check editor.keyRouter.dispatchState.keys.len == 0
+    check editor.keyRouter.held == 0
 
   test "Normal mode multi-key mapping accumulates":
     let manager = createTestManager()
@@ -1689,13 +1684,13 @@ suite "Integration - Normal mode key-seq mapping":
     let z1 = KeyCombo(isSpecial: false, char: "z", modifiers: {})
     let r1 = manager.runKeyCombo(editor, z1)
     check r1.kind == hrHandled
-    check editor.keyRouter.dispatchState.keys.len == 1
+    check editor.keyRouter.held == 1
 
     # Second 'z' should trigger
     let z2 = KeyCombo(isSpecial: false, char: "z", modifiers: {})
     let r2 = manager.runKeyCombo(editor, z2)
     check r2.kind == hrHandled
-    check editor.keyRouter.dispatchState.keys.len == 0
+    check editor.keyRouter.held == 0
 
 suite "Integration - mapping removal and clear":
   test "Removed mapping no longer triggers":
@@ -1718,7 +1713,7 @@ suite "Integration - mapping removal and clear":
     let editor =
       createTestEditor(buffer, state, viewport, manager.keyBindingRegistry, manager)
     discard manager.runKeyCombo(editor, keyA)
-    check editor.keyRouter.dispatchState.keys.len == 0
+    check editor.keyRouter.held == 0
 
   test "Cleared mappings no longer trigger":
     let manager = createTestManager()
@@ -1757,14 +1752,14 @@ suite "Integration - mapping removal and clear":
 
     let j = KeyCombo(isSpecial: false, char: "j", modifiers: {})
     discard manager.runKeyCombo(editor, j)
-    check editor.keyRouter.dispatchState.keys.len == 1
+    check editor.keyRouter.held == 1
 
     manager.keyBindingRegistry.clearRuntimeMappings(Insert)
 
     let x = KeyCombo(isSpecial: false, char: "x", modifiers: {})
     let r = manager.runKeyCombo(editor, x)
     check r.kind == hrHandled
-    check editor.keyRouter.dispatchState.keys.len == 0
+    check editor.keyRouter.held == 0
     let line = buffer.getLine(0)
     check $line == "jxhello"
 
@@ -1790,7 +1785,7 @@ suite "Timeout flush - exact match with longer match pending":
       createTestEditor(buffer, state, viewport, manager.keyBindingRegistry, manager)
     let r = manager.runKeyCombo(editor, j)
     check r.kind == hrHandled
-    check editor.keyRouter.dispatchState.keys.len == 1
+    check editor.keyRouter.held == 1
 
   test "Timeout flush finds exact match for accumulated keys":
     let manager = createTestManager()
@@ -1808,7 +1803,7 @@ suite "Timeout flush - exact match with longer match pending":
       createTestEditor(buffer, state, viewport, manager.keyBindingRegistry, manager)
 
     let j = KeyCombo(isSpecial: false, char: "j", modifiers: {})
-    editor.keyRouter.dispatchState.keys = @[KeyInput(combo: j, remap: true)]
+    editor.keyRouter.holdKeys(@[KeyInput(combo: j, remap: true)])
 
     let rr = editor.keyRouter.flushTimeout(state.mode)
     check rr.kind == rrRunMapping and rr.mapping.kind == rmkKeySequence
@@ -1834,7 +1829,7 @@ suite "Timeout flush - exact match with longer match pending":
       createTestEditor(buffer, state, viewport, manager.keyBindingRegistry, manager)
 
     let j = KeyCombo(isSpecial: false, char: "j", modifiers: {})
-    editor.keyRouter.dispatchState.keys = @[KeyInput(combo: j, remap: true)]
+    editor.keyRouter.holdKeys(@[KeyInput(combo: j, remap: true)])
 
     let rr = editor.keyRouter.flushTimeout(state.mode)
     check rr.kind == rrRunMapping and rr.mapping.kind == rmkKeySequence
@@ -1857,51 +1852,20 @@ suite "Timeout flush - exact match with longer match pending":
       createTestEditor(buffer, state, viewport, manager.keyBindingRegistry, manager)
 
     let j = KeyCombo(isSpecial: false, char: "j", modifiers: {})
-    editor.keyRouter.dispatchState.keys = @[KeyInput(combo: j, remap: true)]
+    editor.keyRouter.holdKeys(@[KeyInput(combo: j, remap: true)])
 
-    let rr = editor.keyRouter.flushTimeout(state.mode)
-    check rr.kind == rrReleaseHeld
-    check rr.keys.combos == @[j]
-
-    check manager.releaseHeldKeys(editor, rr.keys, rr.leading) == roContinue
+    check manager.timeOutHeldKeys(editor) == roContinue
 
     check state.mode == EditorMode.Insert
     let line = buffer.getLine(0)
     check $line == "jhello"
-
-  test "Past the depth limit only the typed held keys run, unmapped":
-    let manager = createTestManager()
-    let buffer = newTextBuffer()
-    discard buffer.insertText(BufferPosition(line: 0, column: 0), "hello")
-    let state = createTestState(EditorMode.Insert)
-    let viewport = createTestViewport()
-
-    check manager.keyBindingRegistry.addRuntimeMapping(Insert, "j", "a b") == ""
-    check manager.keyBindingRegistry.addRuntimeMapping(Insert, "jk", "Escape") == ""
-
-    let editor =
-      createTestEditor(buffer, state, viewport, manager.keyBindingRegistry, manager)
-    editor.keyRouter.mapExpandDepth = 50 # MaxMapRecursionDepth
-
-    # Mapped, the typed j's would hold each other again and never end.
-    let keys = @[
-      KeyInput(combo: toKeyCombo('j'), remap: true, typed: true),
-      KeyInput(combo: toKeyCombo('q'), remap: true, typed: false),
-      KeyInput(combo: toKeyCombo('j'), remap: true, typed: true),
-    ]
-    check manager.releaseHeldKeys(editor, keys, none(RuntimeKeyMapping)) == roAbort
-
-    check "recursive mapping" in state.statusMessage
-    check $buffer.getLine(0) == "jjhello"
-    check not editor.keyRouter.isHoldingKeys
-    check editor.keyRouter.mapExpandDepth == 50
 
   test "Empty accumulated keys: timeout flush is no-op":
     let manager = createTestManager()
     let router = newKeyRouter(
       manager.keyBindingRegistry, TimeoutPolicy(timeoutlen: 1000, enabled: true)
     )
-    check router.dispatchState.keys.len == 0
+    check router.held == 0
     let rr = router.flushTimeout(EditorMode.Insert)
     check rr.kind == rrCancelled
 
@@ -1945,7 +1909,7 @@ suite "Nested playback mini processor":
     )
     check processReplayedResult(editor, r, buffer) == roContinue
 
-  test "playbackMacroImpl invalid key aborts and records statusMessage":
+  test "a register's invalid key aborts and records statusMessage":
     # Pre-fix, playbackMacro dropped the invalid-key hrError silently past the
     # replay boundary; post-fix, the mini processor routes it to statusMessage.
     let manager = createTestManager()

@@ -59,6 +59,13 @@ type
     newMode*: Option[EditorMode]
     handled*: bool
 
+  InsertResume* = enum
+    ## Insert to resume after the Normal command Ctrl-o runs (Vim's restart_edit).
+    irNone # Nothing to resume
+    irWaiting # Set by Ctrl-o; the command it waits for has not started
+    irArmed # That command has started; Insert resumes once it is done
+    irHeld # Kept through a mapping that started in Visual mode (old_mapped_len)
+
 proc restsPastLineEnd*(mode: EditorMode): bool =
   ## Whether the cursor may rest one past the last character (on the line
   ## break): Insert, Replace and Visual, as Vim's check_cursor_col and

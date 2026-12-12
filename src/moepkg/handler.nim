@@ -328,37 +328,56 @@ proc letHeldKeysGoFirst(e: Editor) =
   if e.keyRouter.isHoldingKeys and e.handlerManager.letHeldKeysGo(e) == roQuit:
     e.beginQuit()
 
-proc beginNonKeyInput(e: Editor): tuple[quit, ended: bool] =
-  ## Start an input that is not a key as a command of its own: the keys held
-  ## for a mapping run first, and Insert may resume after it. `ended` if that
-  ## ended a wait for keys, which a recording must show.
-  result.ended = e.keyRouter.isHoldingKeys
-  e.letHeldKeysGoFirst()
+proc morePromptTakes(e: Editor, pages = false): bool =
+  ## The more-prompt is up and reads the input that is not a key, as Vim's
+  ## reads the terminal: a left click pages on as `f` does (`pages`), and
+  ## anything else is gone. The typeahead waits behind it either way.
+  if not e.showsMorePrompt:
+    return false
+  if pages and e.handlerManager.pageMorePrompt(e) == roQuit:
+    e.beginQuit()
+  true
+
+proc startNonKeyInput(e: Editor, ended: bool): bool =
+  ## Start an input that is not a key as a command of its own, after the keys
+  ## held for a mapping ran: Insert may resume after it. True if it ended a
+  ## wait for keys, which a recording must show: the held keys (`ended`), or
+  ## Ctrl-o's.
   e.activeWindow.forgetFilerEscape()
-  if e.state.quitDecided:
-    result.quit = true
-    return
-  if e.state.insertResume == irWaiting:
-    result.ended = true
+  result = ended or e.state.insertResume == irWaiting
   e.state.armInsertResume()
+
+proc beginNonKeyInput(e: Editor): tuple[stop, ended: bool] =
+  ## Start a click or a scroll (see `startNonKeyInput`): the keys held for a
+  ## mapping run first, as Vim reads it after them from its typeahead. `stop`
+  ## if it is to do nothing: the held keys quit, or brought up the
+  ## more-prompt, which then reads it.
+  let holding = e.keyRouter.isHoldingKeys
+  e.letHeldKeysGoFirst()
+  if e.state.quitDecided:
+    result.stop = true
+    return
+  if e.showsMorePrompt:
+    # Gone, as it was aimed at what the prompt now covers, but it ended the
+    # held keys.
+    e.state.pendingInput.macroState.recordBreak()
+    result.stop = true
+    return
+  result.ended = e.startNonKeyInput(holding)
 
 proc waitsForTarget(e: Editor): bool =
   ## The command being built waits for a motion or an operand.
   e.state.pendingInput.pendingOperator.isSome or
     e.state.pendingInput.waitsForOperand(e.keyRouter.registry)
 
-proc beginPasteInput(e: Editor): bool =
-  ## Start a paste, bracketed or by a middle click, as a command of its own: the
-  ## keys held for a mapping run first, and it ends the command being built (an
-  ## operator, a count, a register), or under an overlay, the wait of the
-  ## prompt's Ctrl-R or Ctrl-V or of a picker's `d`, `c` or `g`. True if
-  ## nothing is to be pasted: the held keys quit, or the command waited for a
-  ## motion or an operand, which the paste then takes the place of, as Vim's
-  ## clearopbeep. Insert and Replace have only
-  ## the first keys of a mapping to a command, which are typed already.
-  let begun = e.beginNonKeyInput()
-  if begun.quit:
-    return true
+proc endCommandForPaste(e: Editor, ended: bool): bool =
+  ## A paste, bracketed or by a middle click, started (`ended` as
+  ## `startNonKeyInput` gives it), ends the command being built (an operator,
+  ## a count, a register), or under an overlay, the wait of the prompt's
+  ## Ctrl-R or Ctrl-V or of a picker's `d`, `c` or `g`. True if nothing is to
+  ## be pasted: the command waited for a motion or an operand, which the paste
+  ## then takes the place of, as Vim's clearopbeep. Insert and Replace have
+  ## only the first keys of a mapping to a command, which are typed already.
   var cancelled = false
   if e.state.hasOverlay:
     result = e.state.cancelPickerPending()
@@ -367,14 +386,16 @@ proc beginPasteInput(e: Editor): bool =
     result =
       e.state.mode notin {EditorMode.Insert, EditorMode.Replace} and e.waitsForTarget
     cancelled = e.state.pendingInput.cancelAll(e.keyRouter.registry)
-  if begun.ended or cancelled:
+  if ended or cancelled:
     e.state.pendingInput.macroState.recordBreak()
   if result:
     e.state.beep()
 
-proc handlePasteText(e: Editor, text: string): bool =
-  ## Insert pasted text without triggering auto-indentation.
-  if e.beginPasteInput():
+proc handlePasteText(e: Editor, text: string, letsHeldGo = false): bool =
+  ## Insert pasted text without triggering auto-indentation: a paste taken
+  ## from the typeahead, after the keys before it. `letsHeldGo` if it ended
+  ## keys held for a mapping.
+  if e.endCommandForPaste(e.startNonKeyInput(letsHeldGo)):
     return true
   case e.resolvePasteSink()
   of psOverlay:
@@ -581,7 +602,7 @@ proc handleScrollInputCore(e: Editor, input: ScrollInput): ScrollOutcome =
   ## rendered region for GUI repainting.
   result.requestedRows = input.deltaPhysicalRows
   # A picker covers the windows, which keep still under it.
-  if not e.config.standard.mouse:
+  if not e.config.standard.mouse or e.morePromptTakes():
     return
   if e.state.isPickerOverlay:
     e.cancelPickerKeysAtMouse()
@@ -591,7 +612,7 @@ proc handleScrollInputCore(e: Editor, input: ScrollInput): ScrollOutcome =
   if e.windowManager.windows.len == 0:
     return
   let begun = e.beginNonKeyInput()
-  if begun.quit:
+  if begun.stop:
     return
   e.cancelKeysAtMouse(begun.ended)
 
@@ -701,8 +722,11 @@ proc windowIndexAtCell(e: Editor, row, col: int): int =
 
 proc middleClickPaste(e: Editor, row, col: int) =
   ## Paste the PRIMARY selection for a middle-click at this screen cell.
+  if e.morePromptTakes():
+    return
   # Wherever the click landed and whatever it would paste, as in Vim.
-  if e.beginPasteInput() or not e.config.clipboard.enable:
+  let begun = e.beginNonKeyInput()
+  if begun.stop or e.endCommandForPaste(begun.ended) or not e.config.clipboard.enable:
     return
 
   # An overlay owns the keys wherever the click landed, so it keeps the focus.
@@ -1014,7 +1038,12 @@ proc updatePointerGesture(e: Editor, input: PointerInput): bool =
 proc handlePointerInputCore(e: Editor, input: PointerInput): bool =
   ## Apply a frontend-neutral pointer event expressed in rendered grid cells.
   ## A picker covers the windows, so a click there does nothing to them.
-  if not e.config.standard.mouse or input.button != pbPrimary:
+  if not e.config.standard.mouse:
+    return false
+  let presses = input.button == pbPrimary and input.action == paPress
+  if e.morePromptTakes(pages = presses):
+    return presses
+  if input.button != pbPrimary:
     return false
   if e.state.isPickerOverlay:
     e.cancelPickerKeysAtMouse()
@@ -1030,7 +1059,7 @@ proc handlePointerInputCore(e: Editor, input: PointerInput): bool =
 
   let begun = e.beginNonKeyInput()
   e.state.pointerSelection.active = false
-  if begun.quit:
+  if begun.stop:
     return true
 
   let operatorHit = e.operatorClickHit(input)
@@ -1144,6 +1173,13 @@ proc followThemePreview(e: Editor) =
   if e.state.isCommandOverlay and not e.keyRouter.isHoldingKeys:
     e.updateThemePreview()
 
+proc noteQuit(e: Editor, goesOn: bool): bool =
+  ## Every quit reaches the frontend through here, so it is noted once.
+  ## Background work stops, except what the quit is owed.
+  if not goesOn:
+    e.beginQuit()
+  goesOn
+
 template asInput(e: Editor, body: untyped) =
   ## Run a public input entry as one command (`asCommand`). Whichever way the
   ## input went (a mode, an overlay, the pointer, a mapping timeout), Insert
@@ -1156,13 +1192,21 @@ template asInput(e: Editor, body: untyped) =
   e.noteWaitAtPrompt()
   e.followThemePreview()
 
-proc handlePaste*(e: Editor, text: string): bool =
-  ## Handle pasted text supplied by any frontend.
-  e.prepareForInput(false)
+proc dispatchPaste(e: Editor, text: string): bool =
+  ## Run a typed paste from the end of the typeahead, unless the more-prompt
+  ## takes it. False when the editor decided to quit.
+  if e.morePromptTakes():
+    return true
   if e.windowManager.windows.len > 0:
     e.activeWindow.viewport.detachedFromCursor = false
+  e.handlerManager.runPasteAndTypeahead(e, text) != roQuit
+
+proc handlePaste*(e: Editor, text: string): bool =
+  ## Handle pasted text supplied by any frontend. False when the editor
+  ## decided to quit.
+  e.prepareForInput(false)
   e.asInput:
-    result = e.handlePasteText(text)
+    result = e.noteQuit(e.dispatchPaste(text))
 
 proc handlePasteEvent*(e: Editor, event: Event): bool =
   ## Compatibility adapter for Celina bracketed-paste events.
@@ -1426,11 +1470,17 @@ promptLayerHook = proc(e: Editor, keyCombo: KeyCombo): Option[ReplayOutcome] =
 frontLayerHook = proc(e: Editor, keyCombo: KeyCombo): Option[ReplayOutcome] =
   e.dispatchFrontLayers(keyCombo)
 
-proc flushTypeahead(e: Editor) =
-  ## Drop the input queued before an interrupt, as Vim flushes its typeahead:
-  ## the keys held for a mapping, and the pastes the active terminal has yet
-  ## to send.
-  e.keyRouter.dropHeldKeys()
+pasteHook = proc(e: Editor, text: string, letsHeldGo: bool): ReplayOutcome =
+  e.asCommand:
+    discard e.handlePasteText(text, letsHeldGo)
+  e.settleInsertResume()
+  roContinue
+
+proc flushInput(e: Editor) =
+  ## Drop the input queued before an interrupt, as Vim's FLUSH_INPUT: the
+  ## typeahead, which holds no more than keys held for a mapping then, and the
+  ## pastes the active terminal has yet to send.
+  e.flushTypeahead(tfAll)
   when not defined(moe.embedded):
     # An overlay over Terminal or the hit-enter prompt takes the Ctrl-C; the
     # session's pastes stay.
@@ -1442,11 +1492,13 @@ proc flushTypeahead(e: Editor) =
 proc dispatchKeyCombo(e: Editor, keyCombo: KeyCombo): bool =
   ## Handle one frontend-neutral key combination, without noting a quit.
   ## Public entry points (`handleKeyCombo`, `handleTextInput`, `handleEvent`)
-  ## record the result through `noteQuit`. A typed Ctrl-C no mapping of the
-  ## mode it meets takes is also an interrupt, as Vim's got_int.
+  ## record the result through `noteQuit`. The more-prompt reads the key
+  ## first, before the typeahead it holds. Otherwise a typed Ctrl-C no mapping
+  ## of the mode it meets takes is also an interrupt, as Vim's got_int.
   e.beginInput()
+  let more = e.showsMorePrompt
   let interrupts =
-    keyCombo.isCtrlC and (
+    not more and keyCombo.isCtrlC and (
       e.readsKeyUnmapped(keyCombo) or
       not e.keyRouter.startsMapping(e.routerMode, keyCombo)
     )
@@ -1466,21 +1518,19 @@ proc dispatchKeyCombo(e: Editor, keyCombo: KeyCombo): bool =
   e.syncCompletionOtherBuffers(e.activeBuffer)
 
   # The one place a key enters as typed, so every mode records it alike.
-  # Playback loops enter `runNestedKeyCombo` directly and stand for no typed
-  # keys.
+  # Replayed keys come from the typeahead and stand for no typed keys.
   var key = typedKey(keyCombo)
-  let wasInterrupted = e.state.interrupted
   if interrupts:
-    e.flushTypeahead()
+    e.flushInput()
     # Recorded as it is read, whatever then takes it, as Vim records it.
     e.state.pendingInput.macroState.recordTypedKeys([CtrlC])
     key.standsFor = @[]
-    e.state.interrupted = true
+    key.interrupts = true
   let outcome =
-    try:
-      e.handlerManager.runNestedKeyCombo(e, key)
-    finally:
-      e.state.interrupted = wasInterrupted
+    if more:
+      e.handlerManager.answerMorePrompt(e, key)
+    else:
+      e.handlerManager.runKeyAndTypeahead(e, key)
 
   # In Config mode, sync display state only when a value was actually mutated.
   # Plain cursor movement leaves pendingApply false, avoiding a theme reread and
@@ -1819,19 +1869,10 @@ proc handlePendingAsyncOperations*(
       logError("moe", "handlePendingAsyncOperations failed: " & ex.msg)
 
 proc dispatchKeyMappingTimeout(e: Editor): bool =
-  ## Called when the key mapping timeout fires. `KeyRouter.flushTimeout`
-  ## decides against the table of the mode it fires in, as Vim reads its
-  ## typeahead in the mode it is in then, and the plan runs as a typed key's
-  ## would. Returns true to continue running, false to quit.
-  let route = e.keyRouter.flushTimeout(e.routerMode)
-  e.handlerManager.runRoute(e, route).get(roContinue) != roQuit
-
-proc noteQuit(e: Editor, goesOn: bool): bool =
-  ## Every quit reaches the frontend through here, so it is noted once.
-  ## Background work stops, except what the quit is owed.
-  if not goesOn:
-    e.beginQuit()
-  goesOn
+  ## Called when the key mapping timeout fires: see `timeOutHeldKeys`. The
+  ## plan runs as a typed key's would. Returns true to continue running, false
+  ## to quit.
+  e.handlerManager.timeOutHeldKeys(e) != roQuit
 
 proc handleKeyCombo*(e: Editor, keyCombo: KeyCombo): bool =
   ## Handle one frontend-neutral key combination. False when the editor decided

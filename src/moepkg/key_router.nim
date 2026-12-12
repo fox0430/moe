@@ -19,8 +19,8 @@
 
 ## KeyRouter: single owner of the key-dispatch decision pipeline.
 ##
-## The router handles runtime-mapping dispatch decisions (the `feedKey` entry
-## point and the `flushTimeout` follow-up). Built-in command resolution
+## The router handles runtime-mapping dispatch decisions (`routeHead`, which
+## reads the keys at the head of the typeahead). Built-in command resolution
 ## (multi-key sequences, single bindings, numeric prefix, f/t/r operand waits)
 ## lives in `KeyBindingRegistry.processKey`; `resolveBuiltin` (below) wraps it
 ## into a `RouteResult` via the `rrCommand` variant and is the single decode
@@ -30,10 +30,8 @@
 ## still route through it so a user `:rmap`/`:imap` multi-key command binding
 ## (which `addRuntimeMapping` stores in `sequences[mode]`) resolves correctly.
 ##
-## The router owns the runtime-mapping accumulator directly via its
-## `dispatchState` field (a `DispatchState`), which `feedKey` and
-## `flushTimeout` match against the mapping table and decide on in one step.
-## Stale accumulator on empty mappings is let go there. The built-in sequence
+## Keys a runtime mapping may yet take stay at the head of the typeahead, as
+## in Vim's typebuf; the router only counts them (`held`). The built-in sequence
 ## accumulator (`KeyBindingRegistry.sequenceState`) is *deliberately*
 ## registry-owned — this split is the intended end state, not a pending
 ## migration:
@@ -42,7 +40,7 @@
 ##   every other toucher goes through named registry APIs (`isWaitingForChar`,
 ##   `clearSequence`, `hasActiveSequence`).
 ## - All of those callers (the Normal dispatcher included) hold the registry but
-##   not the router. Relocating the storage into `dispatchState` would force
+##   not the router. Relocating the storage into the router would force
 ##   either router wiring into `NormalModeHandler`/`CommandExecutionContext`/
 ##   `VisualModeHandler` (shotgun surgery) or a registry back-reference to
 ##   router state (a cosmetic move).
@@ -50,7 +48,7 @@
 ##   (`hasActiveBuiltinSequence`/`clearBuiltinSequence`/`cancel` below), so
 ##   "router = single decode entry point" holds at the API level as-is.
 
-import std/tables
+import std/[tables, deques]
 
 import key_router/types
 import key_bindings except Command
@@ -59,12 +57,7 @@ import modes
 export types
 
 proc newKeyRouter*(registry: KeyBindingRegistry, policy: TimeoutPolicy): KeyRouter =
-  KeyRouter(
-    registry: registry,
-    policy: policy,
-    dispatchState: DispatchState(keys: @[]),
-    mapExpandDepth: 0,
-  )
+  KeyRouter(registry: registry, policy: policy, mapExpandDepth: 0)
 
 proc updatePolicy*(router: KeyRouter, policy: TimeoutPolicy) {.inline.} =
   ## Update the timeout policy (call when config reloads).
@@ -75,28 +68,35 @@ proc nextTimeoutMs*(router: KeyRouter): int =
   ## for. Zero means no timeout is needed.
   if not router.policy.enabled or router.policy.timeoutlen <= 0:
     return 0
-  if router.dispatchState.keys.len > 0:
+  if router.held > 0:
     return router.policy.timeoutlen
   return 0
 
 proc isHoldingKeys*(router: KeyRouter): bool =
   ## True while runtime-mapping keys wait for the rest of a mapping.
-  router.dispatchState.keys.len > 0
+  router.held > 0
+
+proc putInTypeahead*(router: KeyRouter, items: openArray[QueuedKey]) =
+  ## Put `items` in front of the typeahead, in their order.
+  for i in countdown(items.high, 0):
+    router.typeahead.addFirst items[i]
+
+proc putInTypeahead*(
+    router: KeyRouter, keys: openArray[KeyInput], depths: ReplayDepths
+) =
+  ## Put `keys` in front of the typeahead, in their order, to run at `depths`.
+  for i in countdown(keys.high, 0):
+    router.typeahead.addFirst QueuedKey(kind: qkKey, input: keys[i], depths: depths)
 
 proc heldKeysLabel*(router: KeyRouter): string =
   ## The held keys, as Vim's showcmd shows them.
-  for key in router.dispatchState.keys:
-    result.add(key.combo.keyComboLabel)
-
-proc dropHeldKeys*(router: KeyRouter) =
-  ## Forget the keys held for a mapping, as Vim flushes the typeahead on an
-  ## interrupt.
-  clearRuntimeMappingState(router.dispatchState)
+  for i in 0 ..< router.held:
+    result.add(router.typeahead[i].input.combo.keyComboLabel)
 
 proc cancel*(router: KeyRouter): bool {.discardable.} =
   ## Cancel pending dispatch state that Escape should clear. Currently this
-  ## is the built-in multi-key sequence accumulator only; the runtime mapping
-  ## accumulator has already played its keys by the time Escape reaches the
+  ## is the built-in multi-key sequence accumulator only; the keys held for a
+  ## runtime mapping have already run by the time Escape reaches the
   ## handlers. Returns true iff something was cleared.
   router.registry.clearAllPending()
 
@@ -147,94 +147,85 @@ proc startsMapping*(router: KeyRouter, mode: EditorMode, key: KeyCombo): bool =
   else:
     starts(mode, {rmkKeySequence, rmkCommand})
 
-proc leadingMapping(
-    keys: seq[KeyCombo], mappings: seq[RuntimeKeyMapping]
-): Option[RuntimeKeyMapping] =
-  ## The mapping with the longest left-hand side that `keys` start with and go
-  ## past, which Vim runs when the keys after it break a longer mapping.
+proc isMark*(queued: QueuedKey): bool =
+  ## A mark in the typeahead, which is no input: the keys around it are read
+  ## as if it were not there.
+  queued.kind in {qkHeldMappingEnd, qkResumeInsert}
+
+proc keysAtHead(router: KeyRouter, limit: int): tuple[keys: seq[KeyInput], ends: bool] =
+  ## The keys at the head of the typeahead mappings may take, up to `limit`,
+  ## and whether something follows them that ends them: an input that is not
+  ## a key, or a key mappings may not take, as Vim reads a noremap key. The
+  ## Insert Ctrl-o waits for is one: Vim puts it back as noremap keys
+  ## (put_reedit_in_typebuf). The end of a held mapping is no input.
+  ## `limit` is the longest left-hand side: no key past it changes the
+  ## decision, so a long replay is not read whole for each key.
+  for queued in router.typeahead:
+    if result.keys.len == limit:
+      return
+    if queued.kind == qkHeldMappingEnd:
+      continue
+    if queued.kind != qkKey or not queued.input.remap:
+      result.ends = true
+      return
+    result.keys.add queued.input
+
+proc routeHead*(
+    router: KeyRouter, mode: EditorMode, literal: bool, ends = false
+): RouteResult =
+  ## Decide on the key at the head of the typeahead, a key, against the
+  ## mappings of `mode`, as Vim's handle_mapping reads its typebuf: hold it
+  ## and the keys after it while they start a longer mapping and nothing ends
+  ## them, else take the longest left-hand side they start with off the
+  ## typeahead, else leave the key to run as it is. `ends` when no more keys
+  ## are to come (the timeout). Every key comes here before the layers that
+  ## run it, so none runs ahead of the keys held before it.
+  ## `literal` is true when the command being built reads the key as it is
+  ## (an operand, an Escape that ends it). That is the command before the
+  ## held keys, so it counts only while none are held.
+  let head = router.typeahead.peekFirst.input
+  if router.held == 0 and (literal or not head.remap):
+    return RouteResult(kind: rrUnhandled, key: head.combo)
+  let mappings = router.mappingsFor(mode)
+  router.held = 0
+  if mappings.len == 0:
+    return RouteResult(kind: rrUnhandled, key: head.combo)
+  var longest = 0
+  for m in mappings:
+    longest = max(longest, m.triggerKeys.len)
+  let (keys, broken) = router.keysAtHead(longest)
+  let combos = keys.combos
+  if not (ends or broken):
+    for m in mappings:
+      if m.triggerKeys.len > combos.len and m.triggerKeys.startsWith(combos):
+        # If no key comes within timeoutlen, the timeout decides.
+        router.held = keys.len
+        return RouteResult(kind: rrWaiting, waitsForTimeout: true)
+  var taken = none(RuntimeKeyMapping)
   for m in mappings:
     let n = m.triggerKeys.len
-    if n < keys.len and keys.startsWith(m.triggerKeys) and
-        (result.isNone or n > result.get.triggerKeys.len):
-      result = some(m)
-
-proc exactMapping(
-    keys: seq[KeyCombo], mappings: seq[RuntimeKeyMapping]
-): Option[RuntimeKeyMapping] =
-  ## The mapping whose left-hand side is `keys`, if any.
-  for m in mappings:
-    if m.triggerKeys == keys:
-      return some(m)
-
-proc letGo(
-    router: KeyRouter, keys: seq[KeyInput], mappings: seq[RuntimeKeyMapping]
-): RouteResult =
-  ## Stop holding and let `keys` go, after the mapping their first keys
-  ## complete if there is one.
-  clearRuntimeMappingState(router.dispatchState)
-  RouteResult(
-    kind: rrReleaseHeld, keys: keys, leading: leadingMapping(keys.combos, mappings)
-  )
-
-proc feedKey*(
-    router: KeyRouter, mode: EditorMode, key: KeyInput, literal: bool
-): RouteResult =
-  ## Hand `key` to the router for runtime-mapping resolution. The result tells
-  ## the caller what to do next: run a runtime mapping, wait for more keys,
-  ## let the held keys go, or fall through to normal handling. Every key comes
-  ## here before the layers that run it, so none runs ahead of the keys held
-  ## before it; only a prompt (temporary messages, a popup) reads a key first,
-  ## and only while none are held.
-  ## `literal` is true when the command being built reads `key` as it is (an
-  ## operand, an Escape that ends it). That is the command before the held
-  ## keys, so it counts only while none are held; the key meets it again once
-  ## they are let go. The typed keys `key` stands for go where it goes: held
-  ## with it, to the mapping it completes, or let go with it.
-  if not router.isHoldingKeys and (literal or not key.remap):
-    return RouteResult(kind: rrUnhandled, key: key.combo)
-  let mappings = router.mappingsFor(mode)
-  if mappings.len == 0 and not router.isHoldingKeys:
-    return RouteResult(kind: rrUnhandled, key: key.combo)
-  if mappings.len == 0 or not key.remap:
-    # Mappings unbound while keys were held, or a key Vim neither starts nor
-    # completes a mapping with: it ends the keys held before it.
-    return router.letGo(router.dispatchState.keys & key, mappings)
-
-  router.dispatchState.keys.add(key)
-  let held = router.dispatchState.keys
-  let accKeys = held.combos
-  var hasLongerMatch = false
-  for m in mappings:
-    if m.triggerKeys.len > accKeys.len and m.triggerKeys.startsWith(accKeys):
-      hasLongerMatch = true
-      break
-
-  if hasLongerMatch:
-    # Both exact and longer match possible: wait for next key. If no key
-    # arrives within timeoutlen, the timeout runs the exact match.
-    return RouteResult(kind: rrWaiting, waitsForTimeout: true)
-  let exactMatch = exactMapping(accKeys, mappings)
-  if exactMatch.isSome:
-    clearRuntimeMappingState(router.dispatchState)
-    return RouteResult(kind: rrRunMapping, mapping: exactMatch.get, lhsKeys: held)
-  if held.len == 1:
-    clearRuntimeMappingState(router.dispatchState)
-    return RouteResult(kind: rrUnhandled, key: key.combo)
-  router.letGo(held, mappings)
+    if n <= combos.len and combos.startsWith(m.triggerKeys) and
+        (taken.isNone or n > taken.get.triggerKeys.len):
+      taken = some(m)
+  if taken.isNone:
+    return RouteResult(kind: rrUnhandled, key: head.combo)
+  result = RouteResult(kind: rrRunMapping, mapping: taken.get)
+  var marks: seq[QueuedKey]
+  while result.lhsKeys.len < taken.get.triggerKeys.len:
+    let queued = router.typeahead.popFirst()
+    if queued.isMark:
+      marks.add queued
+    else:
+      result.lhsKeys.add queued.input
+      result.depths = queued.depths
+  router.putInTypeahead(marks)
 
 proc flushTimeout*(router: KeyRouter, mode: EditorMode): RouteResult =
-  ## Called when the key-mapping timeout fires. Inspect the accumulated keys
-  ## against `mode`'s runtime mappings: if there is an exact match, fire the
-  ## mapping; otherwise the caller lets them go as on `rrReleaseHeld`.
+  ## Called when the key-mapping timeout fires: decide on the held keys as if
+  ## nothing came after them (see `routeHead`).
   if not router.isHoldingKeys:
     return RouteResult(kind: rrCancelled)
-  let mappings = router.mappingsFor(mode)
-  let held = router.dispatchState.keys
-  let exactMatch = exactMapping(held.combos, mappings)
-  if exactMatch.isSome:
-    clearRuntimeMappingState(router.dispatchState)
-    return RouteResult(kind: rrRunMapping, mapping: exactMatch.get, lhsKeys: held)
-  router.letGo(held, mappings)
+  router.routeHead(mode, literal = false, ends = true)
 
 proc resolveBuiltin*(
     registry: KeyBindingRegistry, mode: EditorMode, combo: KeyCombo

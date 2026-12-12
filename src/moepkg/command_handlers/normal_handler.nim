@@ -72,6 +72,7 @@ type
     of nmrExecCommand:
       execLine*: ExecLine
       execCommandCount*: int # Number of times to execute (default 1)
+      execAsRegister*: bool # `@:`'s, which runs as register `:`
     of nmrJumpToBuffer:
       nmrJumpBufferId*: BufferId # Target BufferId
       nmrJumpLine*: int # Target line number
@@ -656,6 +657,7 @@ proc handleNormalModeKey*(
             kind: nmrExecCommand,
             execLine: ExecLine(text: lastCmd),
             execCommandCount: count,
+            execAsRegister: true,
           )
         else:
           state.statusMessage = "No previous Command mode command"

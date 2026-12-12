@@ -478,3 +478,16 @@ suite "Host result interception":
       require request.isSome
       check request.get.kind == hrExecCommand
       check request.get.execLine.text == "bnext"
+
+  test "the host takes an Insert mapping's command line once the count is typed":
+    let e = testEditor()
+    defer:
+      e.releaseExternalResources()
+    var seen: seq[string]
+    e.hostResultFilter = proc(host: Editor, r: HandlerResult): bool =
+      if r.kind == hrExecCommand:
+        seen.add host.activeBuffer().getLine(0)
+      r.kind == hrExecCommand
+    require e.keyBindingRegistry.addRuntimeMapping(EditorMode.Insert, "K", "bnext") == ""
+    require e.typeKeys("3ixK")
+    check seen == @["xxx"]
