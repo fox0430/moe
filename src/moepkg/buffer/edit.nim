@@ -64,20 +64,20 @@ proc replaceLine*(b: TextBuffer, lineNumber: int, content: string): Result[(), s
   )
   return ok(())
 
-proc normalizeNewlines*(text: string): string =
+proc normalizeNewlines*(text: sink string): string =
   ## Normalize CR/CRLF to LF for external text (paste/clipboard). No-op if no CR.
   if '\r' notin text:
     return text
   text.replace("\r\n", "\n").replace("\r", "\n")
 
-proc normalizeNewlines*(b: TextBuffer, text: string): string =
+proc normalizeNewlines*(b: TextBuffer, text: sink string): string =
   ## Normalize newlines for `b`; skipped for raw buffers.
   if b.allowsTextTransforms:
     normalizeNewlines(text)
   else:
     text
 
-proc preparePastedText*(b: TextBuffer, text: string): string =
+proc preparePastedText*(b: TextBuffer, text: sink string): string =
   ## Make text a put brings in fit for `b`: CR line breaks become LF and
   ## invalid UTF-8 becomes U+FFFD; skipped for raw buffers.
   if b.allowsTextTransforms:
@@ -95,7 +95,7 @@ proc preparePastedRow*(b: TextBuffer, row: string): string =
 proc insertTextEnd*(
     b: TextBuffer,
     pos: BufferPosition,
-    text: string,
+    text: sink string,
     cursorByte: int = -1,
     openLine = olNone,
     foldJoin = fjNone,
@@ -118,9 +118,10 @@ proc insertTextEnd*(
 
   let
     normalized = b.normalizeNewlines(text)
+    currentLine = b.getLine(pos.line)
     # Recorded before the mutation: afterwards this tail is indistinguishable
     # from the inserted text.
-    splitTailLen = max(0, b.getLine(pos.line).charLen - pos.column)
+    splitTailLen = max(0, currentLine.charLen - pos.column)
     opened =
       case openLine
       of olBelow:
@@ -137,7 +138,7 @@ proc insertTextEnd*(
   of GapBuffer, SqrtDecomp, Rope, PieceTable:
     try:
       # Use insertTextWithNewlines to handle newlines correctly
-      outcome = b.insertTextWithNewlines(pos, normalized, cursorByte)
+      outcome = b.insertTextWithNewlines(pos, normalized, currentLine, cursorByte)
     except IndexDefect as e:
       b.discardEditSnapshot()
       return err("Failed to insert text: " & e.msg)
@@ -161,7 +162,7 @@ proc insertTextEnd*(
 proc insertText*(
     b: TextBuffer,
     pos: BufferPosition,
-    text: string,
+    text: sink string,
     openLine = olNone,
     foldJoin = fjNone,
 ): Result[(), string] =

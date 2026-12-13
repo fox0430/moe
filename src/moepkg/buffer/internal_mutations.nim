@@ -21,8 +21,6 @@
 ## text mutation helpers used by edit.nim / undo.nim. These do NOT record
 ## undo entries — they are the lowest layer above the backend backends.
 
-import std/strutils
-
 import ../[primitives, unicode_utils]
 import ../buffer_backends/[gap_buffer, sqrt_decomp, rope, piece_table]
 import core
@@ -202,6 +200,7 @@ proc insertTextWithNewlines*(
     b: TextBuffer,
     pos: BufferPosition,
     text: string,
+    currentLine: string,
     cursorByte: int = -1,
     atByte: int = -1,
 ): InsertOutcome {.discardable.} =
@@ -220,14 +219,16 @@ proc insertTextWithNewlines*(
   ## `atByte` overrides where in the line the text is written, for undo putting
   ## bytes back into a hole it recorded: after the edit that made the hole,
   ## `pos.column` may no longer walk to it.
+  ##
+  ## `currentLine` is the line at `pos.line` as it stands before the insert,
+  ## for a caller that already holds it.
   if '\n' notin text:
     # Simple case: no newlines, just insert into current line
-    let line = b.getLine(pos.line)
     let bytePos =
       if atByte >= 0:
         atByte
       else:
-        charToBytePos(line, pos.column)
+        charToBytePos(currentLine, pos.column)
     b.backendInsertIntoLine(pos.line, bytePos, text)
 
     let cursorOffset = if cursorByte < 0: text.len else: cursorByte
@@ -235,8 +236,10 @@ proc insertTextWithNewlines*(
     # bytes meets continuation bytes (the line's tail meeting the text, or the
     # text's tail meeting the rest of the line).
     let absorbs =
-      absorbsAtSeam(line, bytePos, text) or
-      (text.mayAbsorbAtSeam and bytePos < line.len and line[bytePos].isContinuationByte)
+      absorbsAtSeam(currentLine, bytePos, text) or (
+        text.mayAbsorbAtSeam and bytePos < currentLine.len and
+        currentLine[bytePos].isContinuationByte
+      )
     if not absorbs:
       let gained = text.charLen
       return InsertOutcome(
@@ -257,66 +260,46 @@ proc insertTextWithNewlines*(
       cursor: BufferPosition(
         line: pos.line, column: merged.byteToCharPos(bytePos + cursorOffset)
       ),
-      colDelta: merged.charLen - line.charLen,
+      colDelta: merged.charLen - currentLine.charLen,
       byteOffset: bytePos,
     )
   else:
-    # Complex case: text contains newlines, need to split current line and insert multiple lines
-    let
-      currentLine = b.getLine(pos.line)
-      currentLineLen = currentLine.charLen
-
-    # Split current line at insertion position
+    # Text across lines. The line is edited where it stands, not rewritten
+    # whole: a backend that keeps what it was given would store it again.
     let splitByte =
       if atByte >= 0:
         atByte
-      elif pos.column < currentLineLen:
-        charToBytePos(currentLine, pos.column)
       else:
-        currentLine.len
-    let
-      prefix = currentLine[0 ..< splitByte]
-      suffix = currentLine[splitByte .. ^1]
-
-    # Split text to insert by newlines
-    let insertedLines = text.split('\n')
-
-    # Build new lines
-    var newLines: seq[string] = @[]
-
-    if insertedLines.len == 1:
-      # Should not happen (we checked for \n above), but handle it
-      newLines.add(prefix & insertedLines[0] & suffix)
-    else:
-      # First line: prefix + first inserted line
-      newLines.add(prefix & insertedLines[0])
-
-      # Middle lines: just the inserted lines
-      for i in 1 ..< insertedLines.len - 1:
-        newLines.add(insertedLines[i])
-
-      # Last line: last inserted line + suffix
-      newLines.add(insertedLines[^1] & suffix)
-
-    # Replace current line with new lines
-    b.backendDeleteLine(pos.line)
-    for i, newLine in newLines:
-      b.backendInsertLine(pos.line + i, newLine)
+        min(charToBytePos(currentLine, pos.column), currentLine.len)
+    let suffix = currentLine[splitByte .. ^1]
+    var starts = @[0]
+    for i, c in text:
+      if c == '\n':
+        starts.add i + 1
+    if suffix.len > 0:
+      b.backendDeleteAtLineCol(pos.line, splitByte, suffix.len)
+    if starts[1] > 1:
+      b.backendInsertIntoLine(pos.line, splitByte, text[0 ..< starts[1] - 1])
+    for i in 1 ..< starts.high:
+      b.backendInsertLine(pos.line + i, text[starts[i] ..< starts[i + 1] - 1])
+    let lastLine = text[starts[^1] .. ^1] & suffix
+    b.backendInsertLine(pos.line + starts.high, lastLine)
 
     # A byte offset into the written text, as a position on the line that byte
     # ended up on. Each line is measured whole, so a seam counts once, not
     # twice; the first line carries the prefix before the written bytes.
     proc positionAtWrittenByte(target: int): BufferPosition =
-      var lineStart = 0
-      for i, part in insertedLines:
-        if target <= lineStart + part.len or i == insertedLines.high:
-          let onLine = target - lineStart
-          let leading = if i == 0: prefix.len else: 0
-          return BufferPosition(
-            line: pos.line + i, column: newLines[i].byteToCharPos(leading + onLine)
-          )
-        # +1 for the newline that separated this part from the next.
-        lineStart += part.len + 1
+      var i = starts.high
+      while starts[i] > target:
+        dec i
+      let onLine = target - starts[i]
+      let column =
+        if i == starts.high:
+          lastLine.byteToCharPos(onLine)
+        else:
+          let leading = if i == 0: splitByte else: 0
+          b.getLine(pos.line + i).byteToCharPos(leading + onLine)
+      BufferPosition(line: pos.line + i, column: column)
 
     let endPos = positionAtWrittenByte(text.len)
     # colDelta describes a single-line edit; a multi-line insert is reported to
@@ -329,7 +312,17 @@ proc insertTextWithNewlines*(
         else:
           positionAtWrittenByte(cursorByte),
       colDelta: 0,
-      byteOffset: prefix.len,
+      byteOffset: splitByte,
     )
 
   # Line arrays and modified mark follow in pushUndoChange.
+
+proc insertTextWithNewlines*(
+    b: TextBuffer,
+    pos: BufferPosition,
+    text: string,
+    cursorByte: int = -1,
+    atByte: int = -1,
+): InsertOutcome {.discardable.} =
+  ## `insertTextWithNewlines` reading the line at `pos.line` itself.
+  b.insertTextWithNewlines(pos, text, b.getLine(pos.line), cursorByte, atByte)

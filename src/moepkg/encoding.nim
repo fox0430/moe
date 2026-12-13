@@ -214,11 +214,16 @@ proc invalidUtf8At*(s: string): int =
     i += byteLen
   -1
 
-proc sanitizeInvalidUtf8*(s: string): string =
+proc sanitizeInvalidUtf8*(s: sink string): string =
   ## Replace invalid UTF-8 sequences with U+FFFD. Applied at input boundaries
-  ## (paste, clipboard, PTY) where untrusted text enters the editor.
-  result = newStringOfCap(s.len)
-  var i = 0
+  ## (paste, clipboard, PTY) where untrusted text enters the editor. Valid
+  ## text is handed back as it came, without a copy.
+  let firstInvalid = s.invalidUtf8At
+  if firstInvalid < 0:
+    return s
+  result = newStringOfCap(s.len + 2)
+  result.add s[0 ..< firstInvalid]
+  var i = firstInvalid
   while i < s.len:
     let byteLen = utf8SequenceLen(s, i)
     if byteLen == 0:

@@ -136,6 +136,35 @@ suite "Buffer - Basic Operations":
     check buf[0][2] == 'C'
 
 suite "Buffer - Editing Operations":
+  test "a multi-line insert at a line's end leaves the line as it was":
+    for backend in [GapBuffer, SqrtDecomp, Rope, PieceTable]:
+      let buf = newTextBuffer("abcdef", backend = backend)
+      check buf.insertText(BufferPosition(line: 0, column: 6), "\nxyz").isOk
+      check buf.len == 2
+      check buf[0] == "abcdef"
+      check buf[1] == "xyz"
+
+  test "a multi-line insert inside a line keeps the line's halves apart":
+    for backend in [GapBuffer, SqrtDecomp, Rope, PieceTable]:
+      let buf = newTextBuffer("abcdef\nlast", backend = backend)
+      check buf.insertText(BufferPosition(line: 0, column: 2), "12\nmid\n34").isOk
+      check buf.len == 4
+      check buf[0] == "ab12"
+      check buf[1] == "mid"
+      check buf[2] == "34cdef"
+      check buf[3] == "last"
+
+  test "a multi-line insert reports a cursor byte on a middle line":
+    let buf = newTextBuffer("ab")
+    let outcome = buf.insertTextEnd(
+      BufferPosition(line: 0, column: 1), "x\nyéz\nw", cursorByte = 5
+    )
+    check outcome.isOk
+    check outcome.get.cursor == BufferPosition(line: 1, column: 2)
+    check outcome.get.insertEnd == BufferPosition(line: 2, column: 1)
+    check buf[0] == "ax"
+    check buf[2] == "wb"
+
   test "insertText error on invalid position":
     let buf = newTextBuffer("Hello")
     let result = buf.insertText(BufferPosition(line: 5, column: 0), "X")

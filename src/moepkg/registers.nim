@@ -108,11 +108,17 @@ proc getContent*(r: Register): string =
   ## The register's text. Linewise text ends every line with a line break,
   ## a block every row but the last, as Vim's getreg() gives it.
   if r.lines.len == 0:
-    ""
-  elif r.kind == rkLines:
-    r.lines.join("\n") & "\n"
-  else:
-    r.lines.join("\n")
+    return ""
+  var total = 0
+  for line in r.lines:
+    total += line.len + 1
+  result = newStringOfCap(total)
+  for i, line in r.lines:
+    if i > 0:
+      result.add '\n'
+    result.add line
+  if r.kind == rkLines:
+    result.add '\n'
 
 proc selectionContent*(r: Register): string =
   ## The register's text as a system selection holds it: a block's rows each
