@@ -210,20 +210,27 @@ proc runBeforeColumn(
     line: string, col: int, isMember: proc(r: Rune): bool {.nimcall.}
 ): Slice[int] =
   ## The bytes of the run of `isMember` characters that ends at character
-  ## `col`, or `-1 .. -1` when `col` is past the end of the line. Walks the
-  ## line in place: a per-character copy of a long line costs four bytes per
-  ## character on every keystroke.
-  var
-    bytePos = 0
-    runStart = 0
-  for _ in 0 ..< col:
-    if bytePos >= line.len:
-      return -1 .. -1
-    let (r, size) = line.charAtByte(bytePos)
-    bytePos += size
-    if not r.isMember:
-      runStart = bytePos
-  runStart ..< bytePos
+  ## `col`, or `-1 .. -1` when `col` is past the end of the line. Walks back
+  ## from the column, so it costs the byte search for `col` plus the run.
+  if col <= 0:
+    return 0 ..< 0
+  let endByte = line.columnByte(col)
+  if endByte < 0:
+    return -1 .. -1
+  var runStart = endByte
+  while runStart > 0:
+    let c = line[runStart - 1]
+    if c.uint8 < 0x80'u8:
+      # An ASCII byte is a whole character: no search for its start.
+      if not Rune(c.ord).isMember:
+        break
+      dec runStart
+    else:
+      let prev = line.prevCharStart(runStart)
+      if not line.charAtByte(prev)[0].isMember:
+        break
+      runStart = prev
+  runStart ..< endByte
 
 proc extractWordAtPosition*(line: string, col: int): string =
   ## Extract the word at the given column position
@@ -1054,12 +1061,16 @@ proc updateCompletionContext*(
 ) =
   ## Move the trigger to the word before the cursor, so responses cannot cross
   ## words, and settle whether only the server's candidates are shown there.
+  let line = buffer.getLine(cursorLine)
+  var before = line.runBeforeColumn(cursorCol, isWordChar)
+  if before.a < 0:
+    before = 0 ..< 0
   let
-    line = buffer.getLine(cursorLine)
-    prefix = extractPrefixBeforeCursor(line, cursorCol)
-    column = cursorCol - prefix.charLen
-    isAfterDot = lspOnlyAfterDot and line.charSubStr(column - 1, 1) == "."
-  mgr.setTrigger(buffer.id, cursorLine, column, prefix)
+    prefix = line[before]
+    # '.' is ASCII, so it is the character before the prefix only as the byte
+    # right before it.
+    isAfterDot = lspOnlyAfterDot and before.a > 0 and line[before.a - 1] == '.'
+  mgr.setTrigger(buffer.id, cursorLine, cursorCol - prefix.charLen, prefix)
   if mgr.lspOnlyAfterDot != isAfterDot:
     mgr.dropLspState()
     mgr.lspOnlyAfterDot = isAfterDot

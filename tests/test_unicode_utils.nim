@@ -135,6 +135,16 @@ suite "Unicode Position Conversion":
     check charToBytePos(text, 6) == 8 # '界' at byte 8
     check charToBytePos(text, 7) == 11 # After last character
 
+  test "columnByte tells a column past the end":
+    let text = "a世\xe3b"
+    check text.columnByte(0) == 0
+    check text.columnByte(2) == 4
+    check text.columnByte(3) == 5
+    check text.columnByte(4) == text.len
+    check text.columnByte(5) == -1
+    check "".columnByte(0) == 0
+    check "".columnByte(1) == -1
+
   test "byteToCharPos with Japanese":
     let text = "こんにちは"
     check byteToCharPos(text, 0) == 0 # Byte 0 -> char 0
