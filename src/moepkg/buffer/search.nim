@@ -869,6 +869,21 @@ proc expand(r: Replacement, line: string, m: LiteralRange, lines: var seq[string
       one = lcKeep
       lines.add("")
 
+proc countCharsTo(text: string, chars, bytes: var int, pos: int) =
+  ## Moves `chars`, the `charLen` of `text[0 ..< bytes]`, on to `pos`, which
+  ## must not be before `bytes`. `bytes` is where `text` ended when last
+  ## counted: a lead byte left waiting there is counted again, as the bytes
+  ## since may complete it.
+  assert pos >= bytes
+  if text.mayAbsorbAtSeam(bytes):
+    var lead = bytes - 1
+    while text[lead].isContinuationByte:
+      dec lead
+    chars -= text.charLen(lead, bytes)
+    bytes = lead
+  chars += text.charLen(bytes, pos)
+  bytes = pos
+
 proc substituteLine(
     line, pattern: string,
     replacement: Replacement,
@@ -877,7 +892,12 @@ proc substituteLine(
     replaced: var seq[ReplacedText],
     record: bool,
 ): tuple[lines: seq[string], count: int] =
-  var copied = 0
+  var
+    copied = 0
+    # The characters of the last line made so far, up to `countedBytes`: a
+    # long line with many matches is not copied or counted again per match.
+    countedChars = 0
+    countedBytes = 0
   let
     withGroups = replacement.usesGroups
     p = searchProgram(pattern, ignorecase, match)
@@ -891,13 +911,19 @@ proc substituteLine(
     replacement.expand(line, r, result.lines)
     if record:
       for row in firstRow .. result.lines.high:
-        let
-          text = result.lines[row]
-          first = if row == firstRow: firstByte else: 0
+        template text(): untyped =
+          result.lines[row]
+
+        let first = if row == firstRow: firstByte else: 0
+        if row > firstRow:
+          countedChars = 0
+          countedBytes = 0
+        text.countCharsTo(countedChars, countedBytes, first)
+        let startCol = countedChars
+        text.countCharsTo(countedChars, countedBytes, text.len)
         if text.len > first:
           replaced.add ReplacedText(
-            line: row,
-            cols: ColumnRange(startCol: text[0 ..< first].charLen, endCol: text.charLen),
+            line: row, cols: ColumnRange(startCol: startCol, endCol: countedChars)
           )
     result.count.inc
     copied = r.endByte
