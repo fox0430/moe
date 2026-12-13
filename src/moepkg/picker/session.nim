@@ -28,7 +28,7 @@
 
 import std/[algorithm, math, monotimes, options, times]
 
-import ../types
+import ../[types, unicode_utils]
 import nav, matching
 
 export
@@ -55,10 +55,10 @@ proc matchedAll*(s: PickerSession): bool =
     s.matches.covered == s.items.len
 
 proc cmpRanks(s: PickerSession, a, b: FuzzyRank): int =
-  ## matchfuzzy()'s order, the key breaking a tie before the index in
-  ## `keyOrder`, as the matching thread sorts.
-  if s.keyOrder and a.score == b.score and a.exact == b.exact:
-    result = cmp(s.items[a.index].key, s.items[b.index].key)
+  ## matchfuzzy()'s order, the session's order breaking a tie before the
+  ## index, as the matching thread sorts.
+  if s.order != poArrival and a.score == b.score and a.exact == b.exact:
+    result = cmpOrder(s.order, s.items[a.index], s.items[b.index])
     if result != 0:
       return
   result = cmpFuzzyRank(a, b)
@@ -70,7 +70,7 @@ proc rankOf(s: PickerSession, item: int): Option[FuzzyRank] =
     s.matches
 
   if m.pattern.isEmpty:
-    # Every item, ranked alike (`keyOrder`).
+    # Every item, ranked alike (the session's order).
     some(FuzzyRank(index: item))
   else:
     m.scratch.fuzzyRank(m.pattern, s.items[item].key, item)
@@ -124,7 +124,7 @@ proc askPicker*(s: PickerSession, query: string, fuzzy: bool) =
   let fresh =
     a.valid and a.gen == currentGen() and a.query == query and a.fuzzy == fuzzy
   let pattern = initFuzzyPattern(query, fuzzy)
-  if pattern.isEmpty and not s.keyOrder:
+  if pattern.isEmpty and s.order == poArrival:
     if not fresh:
       a = PickerAsked(valid: true, gen: nextGen(), query: query, fuzzy: fuzzy)
       s.show(
@@ -142,7 +142,7 @@ proc askPicker*(s: PickerSession, query: string, fuzzy: bool) =
   a.count = s.items.len
   if s.matchState.isNil:
     s.matchState = PickerMatchState()
-  askMatching(s.matchState, a.gen, query, fuzzy, s.keyOrder, s.items)
+  askMatching(s.matchState, a.gen, query, fuzzy, s.order, s.items)
 
 proc standsIn(s: PickerSession, made: Made): bool =
   ## Whether `made`, older than the query asked for, may be shown until that
@@ -316,3 +316,39 @@ proc keepSelectionVisible*(s: PickerSession, height: int) =
   pickerEnsureVisible(max(0, s.selectedRow), s.topIndex, height)
   if height > 0:
     s.topIndex = min(s.topIndex, max(0, s.rowCount - height))
+
+proc listStatus*(
+    s: PickerSession
+): tuple[state: PickerSourceState, note, message: string] =
+  ## How the listing goes, followed from the run the items came from, not to
+  ## drift from it. A source listed at once is done, with its message.
+  let run = s.run
+  if run.isNil:
+    return (pssDone, "", s.message)
+  let noun =
+    case run.kind
+    of prkFiles: "files"
+    of prkSearch: "matches"
+  case run.ended
+  of preNone:
+    (pssRunning, "", "")
+  of preDone:
+    # The first thing the tool said is the note. An unreadable root comes as a
+    # diagnostic like any other: with no file listed it is why. No hit is a
+    # search's usual end, whatever files it could not read.
+    let said = run.firstMessage.forDisplay
+    if s.items.len == 0 and run.kind == prkFiles and run.hasDiagnostics:
+      (pssFailed, "", said)
+    else:
+      (
+        pssDone,
+        said,
+        if s.items.len == 0:
+          "No " & noun
+        else:
+          "",
+      )
+  of preStopped:
+    (pssCut, StoppedNote, "")
+  of preFailed:
+    (pssFailed, "", run.failure.forDisplay)

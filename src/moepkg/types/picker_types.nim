@@ -23,10 +23,9 @@
 import std/[monotimes, options]
 
 import ../buffer/core
-import pkg/shirabe
-import ../picker/[catalog, matcher]
+import ../picker/[catalog, matcher, picker_run]
 
-export catalog, matcher
+export catalog, matcher, picker_run
 
 const
   PickerBlockShift = 10
@@ -37,6 +36,7 @@ type
     ptkFile ## A path, opened where `:e` puts the cursor
     ptkBuffer ## A buffer of the editor
     ptkExCommand ## A command line, run as if typed after `:`
+    ptkLocation ## A line of a file, opened at a byte of it
 
   PickerTarget* = object
     case kind*: PickerTargetKind
@@ -46,6 +46,10 @@ type
       buffer*: BufferId
     of ptkExCommand:
       command*: string
+    of ptkLocation:
+      locPath*: string ## Absolute, as for ptkFile
+      locLine*: int ## 0-based
+      locColumn*: int ## Byte offset in the line, 0-based
 
   PickerItem* = object
     key*: string ## What the query is matched against
@@ -61,18 +65,17 @@ type
     blocks: seq[PickerItemBlock]
     count: int
 
+  PickerOrder* = enum
+    ## How items that match alike are ordered.
+    poArrival ## As the source listed them
+    poKey ## By their keys, for a source that lists them in no set order
+    poLocation ## By file and then line, for a search's hits
+
   PickerSourceState* = enum
     pssDone ## Every item is listed
     pssRunning ## More items may come
     pssCut ## Stopped before the end, by closing the picker
     pssFailed ## The listing broke off
-
-  PickerFilesRun* = ref object
-    ## A shirabe listing of the files under the session's root. Kept after a
-    ## stop, so a resume still takes what it queued.
-    run*: FilesRun
-    endedAt*: Option[MonoTime]
-      ## When the listing was first seen over, for the wait for its last jobs.
 
   PickerAction* = enum
     paNext
@@ -97,7 +100,7 @@ type
     pattern*: FuzzyPattern
     everyItem*: bool
       ## An empty query: all the items, in the source's order. Not in
-      ## `keyOrder`, which ranks them instead.
+      ## another `PickerOrder`, which ranks them instead.
     ranks*: seq[FuzzyRank]
     covered*: int ## It answers for the first `covered` items
     scratch*: FuzzyMatcher
@@ -120,8 +123,8 @@ type
     covered*: int
     ranks*: seq[FuzzyRank]
     keyRanks*: seq[int32]
-      ## In `keyOrder`, the first items' places in the order of the keys, from
-      ## an empty query matched in full; cheaper to compare than the keys
+      ## Out of `poArrival`, the first items' places in the session's order,
+      ## from an empty query matched in full; cheaper to compare than the items
 
   PickerMatchState* = ref PickerMatchStateObj
 
@@ -137,6 +140,9 @@ type
       discard
     of pvBuffer:
       buffer*: BufferId
+      differs*: bool
+        ## A hit's buffer no longer holds the file as searched: edited, or the
+        ## file changed on disk
     of pvFile:
       path*: string
 
@@ -156,10 +162,12 @@ type
     item*: Option[int] ## The item `subject` is for
     subject*: PreviewSubject
     since*: MonoTime ## When the selection came to `item`
-    scroll*: int ## Lines scrolled down from the start
+    scrollTop*: int
+      ## The top line a scroll left, kept as it is: neither the file's length
+      ## nor the preview's height moves it
     scrollItem*: Option[int]
-      ## The item `scroll` is for; another starts at the top, as the selection
-      ## moving to it scrolled nothing
+      ## The item `scrollTop` is for; another starts where it starts, as the
+      ## selection moving to it scrolled nothing
     reads*: seq[PreviewRead] ## Files read, the last shown first
 
 proc shown*(item: PickerItem): string =
@@ -235,8 +243,29 @@ type PickerItemsHold* = object
 proc hold*(items: PickerItems): PickerItemsHold =
   PickerItemsHold(blocks: items.blocks)
 
+template itemAt*(view: PickerItemsView, i: int): PickerItem =
+  view.blocks[i shr PickerBlockShift][i and (PickerBlockItems - 1)]
+
 template keyAt*(view: PickerItemsView, i: int): string =
-  view.blocks[i shr PickerBlockShift][i and (PickerBlockItems - 1)].key
+  view.itemAt(i).key
+
+proc cmpOrder*(order: PickerOrder, a, b: PickerItem): int =
+  ## How `order` puts `a` and `b`, items that match alike; 0 to leave it to
+  ## their indexes. A location goes by the path's bytes, then the line.
+  case order
+  of poArrival:
+    0
+  of poKey:
+    cmp(a.key, b.key)
+  of poLocation:
+    if a.target.kind != ptkLocation or b.target.kind != ptkLocation:
+      0
+    else:
+      let byPath = cmp(a.target.locPath, b.target.locPath)
+      if byPath != 0:
+        byPath
+      else:
+        cmp(a.target.locLine, b.target.locLine)
 
 proc toPickerItems*(list: sink seq[PickerItem]): PickerItems =
   for item in list.mitems:
@@ -244,6 +273,3 @@ proc toPickerItems*(list: sink seq[PickerItem]): PickerItems =
 
 const StoppedNote* = "Stopped before the end"
   ## The note of a listing stopped, as by closing the picker.
-
-proc stop*(files: PickerFilesRun) =
-  files.run.stop()

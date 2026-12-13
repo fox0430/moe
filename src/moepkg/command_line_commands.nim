@@ -725,6 +725,10 @@ const CommandLineCommandTable*: seq[CommandLineCommandSpec] = @[
         description:
           "Pick, the query starting as `query`; e.g. `picker oldfiles -- src`",
       ),
+      HelpEntry(
+        syntax: "picker grep_string visual",
+        description: "Pick from the lines holding the last Visual text",
+      ),
       HelpEntry(syntax: "picker", description: "Pick a source to pick from"),
       HelpEntry(
         syntax: "picker resume",

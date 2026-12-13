@@ -297,6 +297,7 @@ type
     pickerMatchSel
     pickerDetail
     pickerPreview
+    pickerPreviewLine
 
     # Notification popup
     notificationPopupInfo
@@ -674,6 +675,7 @@ const
       "Picker: characters the query matched in the selected item",
     EditorColorPairIndex.pickerDetail: "Picker: prompt mark, item count and notes",
     EditorColorPairIndex.pickerPreview: "Picker: preview background",
+    EditorColorPairIndex.pickerPreviewLine: "Picker: the hit's line in the preview",
     EditorColorPairIndex.notificationPopupInfo: "Notification popup: info body",
     EditorColorPairIndex.notificationPopupInfoBorder: "Notification popup: info border",
     EditorColorPairIndex.notificationPopupWarning: "Notification popup: warning body",
@@ -834,7 +836,7 @@ proc rgbTo16Color*(r, g, b: int16): uint8 =
 
 const ColorBgOnlyEntries* = {
   EditorColorPairIndex.currentLineBg, EditorColorPairIndex.currentColumnBg,
-  EditorColorPairIndex.pickerPreview,
+  EditorColorPairIndex.pickerPreview, EditorColorPairIndex.pickerPreviewLine,
 } ## Color pairs that only use their background.
 
 type StatusLineModeColor* = enum

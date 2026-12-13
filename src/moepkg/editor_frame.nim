@@ -689,7 +689,7 @@ proc renderOverlays(e: Editor, buffer: var Buffer) =
   if e.state.isPickerOverlay:
     let
       layout = e.state.pickerScreenLayout(buffer.area.width, buffer.area.height)
-      preview = e.pickerPreviewView
+      preview = e.pickerPreviewView(layout.preview.height)
     buffer.renderPicker(layout, e.state.pickerView(layout.list.height), preview.title)
     if layout.shown:
       e.renderPickerPreview(buffer, layout.preview, preview)

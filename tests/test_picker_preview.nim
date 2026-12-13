@@ -91,9 +91,11 @@ proc settlePreview(e: Editor) =
 const ShiftDown = KeyCombo(isSpecial: true, special: skDown, modifiers: {kmShift})
 const ShiftUp = KeyCombo(isSpecial: true, special: skUp, modifiers: {kmShift})
 
+proc previewHeight(e: Editor): int =
+  e.state.pickerScreenLayout(e.screenSize.width, e.screenSize.height).preview.height
+
 proc halfPreview(e: Editor): int =
-  e.state.pickerScreenLayout(e.screenSize.width, e.screenSize.height).preview.height div
-    2
+  e.previewHeight div 2
 
 proc row(screen: Buffer, y, x0, x1: int): string =
   for x in x0 ..< x1:
@@ -235,11 +237,11 @@ suite "picker preview: in the picker":
     let now = getMonoTime()
     e.advancePickerPreview(now, onScreen = true)
     check e.state.picker.preview.reads.len == 0
-    check e.pickerPreviewView.buffer.isNil
-    check e.pickerPreviewView.title == "Preview"
+    check e.pickerPreviewView(e.previewHeight).buffer.isNil
+    check e.pickerPreviewView(e.previewHeight).title == "Preview"
     e.advancePickerPreview(now + PreviewSettle, onScreen = true)
     check e.state.picker.preview.reads.len == 1
-    check e.pickerPreviewView.buffer.getLine(0) == "a 0"
+    check e.pickerPreviewView(e.previewHeight).buffer.getLine(0) == "a 0"
 
   test "A file read for the preview is no buffer of the editor and runs no hook":
     let e = newPreviewEditor()
@@ -250,7 +252,7 @@ suite "picker preview: in the picker":
     let buffers = e.buffers.len
     e.openFilePicker([a])
     e.settlePreview()
-    check e.pickerPreviewView.buffer != nil
+    check e.pickerPreviewView(e.previewHeight).buffer != nil
     check e.buffers.len == buffers
     for job in e.jobLanes.jobs:
       check " hook" notin job.label
@@ -264,8 +266,8 @@ suite "picker preview: in the picker":
     e.openFilePicker([a])
     e.settlePreview()
     check e.state.picker.preview.reads.len == 0
-    check e.pickerPreviewView.buffer.id == e.activeBuffer.id
-    check e.pickerPreviewView.buffer.getLine(0) == "edited"
+    check e.pickerPreviewView(e.previewHeight).buffer.id == e.activeBuffer.id
+    check e.pickerPreviewView(e.previewHeight).buffer.getLine(0) == "edited"
 
   test "A file changed on disk is read again when the selection comes back":
     let e = newPreviewEditor()
@@ -274,13 +276,13 @@ suite "picker preview: in the picker":
     writeFile(b, "b\n")
     e.openFilePicker([a, b])
     e.settlePreview()
-    check e.pickerPreviewView.buffer.getLine(0) == "first"
+    check e.pickerPreviewView(e.previewHeight).buffer.getLine(0) == "first"
     writeFile(a, "second, longer\n")
     e.typeKeys("<C-n>")
     e.settlePreview()
     e.typeKeys("<C-p>")
     e.settlePreview()
-    check e.pickerPreviewView.buffer.getLine(0) == "second, longer"
+    check e.pickerPreviewView(e.previewHeight).buffer.getLine(0) == "second, longer"
 
   test "A scroll typed with the move in one input scrolls the item moved to":
     let e = newPreviewEditor()
@@ -292,12 +294,12 @@ suite "picker preview: in the picker":
     e.typeKeys("<C-n>")
     check e.handleKeyCombo(ShiftDown)
     e.settlePreview()
-    let view = e.pickerPreviewView
+    let view = e.pickerPreviewView(e.previewHeight)
     check view.buffer.getLine(0) == "b 0"
     check e.halfPreview > 0
     check view.topLine == e.halfPreview
     check e.handleKeyCombo(ShiftUp)
-    check e.pickerPreviewView.topLine == 0
+    check e.pickerPreviewView(e.previewHeight).topLine == 0
 
   test "An item moved back to starts at the top":
     let e = newPreviewEditor()
@@ -308,10 +310,10 @@ suite "picker preview: in the picker":
     discard e.frame()
     e.settlePreview()
     check e.handleKeyCombo(ShiftDown)
-    check e.pickerPreviewView.topLine > 0
+    check e.pickerPreviewView(e.previewHeight).topLine > 0
     e.typeKeys("<C-n><C-p>")
     e.settlePreview()
-    check e.pickerPreviewView.topLine == 0
+    check e.pickerPreviewView(e.previewHeight).topLine == 0
 
   test "A query that moves the selection off an item drops its scroll":
     let e = newPreviewEditor()
@@ -322,22 +324,22 @@ suite "picker preview: in the picker":
     discard e.frame()
     e.settlePreview()
     check e.handleKeyCombo(ShiftDown)
-    let scrolled = e.pickerPreviewView.topLine
+    let scrolled = e.pickerPreviewView(e.previewHeight).topLine
     check scrolled > 0
     # A query that keeps the selection on the item keeps the scroll.
     e.typeKeys("a")
     e.state.picker.advancePicker(e.state.input.line.text, fuzzy = true)
     e.settlePreview()
-    check e.pickerPreviewView.topLine == scrolled
+    check e.pickerPreviewView(e.previewHeight).topLine == scrolled
     e.typeKeys("<Backspace>b")
     e.state.picker.advancePicker(e.state.input.line.text, fuzzy = true)
     e.settlePreview()
-    check e.pickerPreviewView.buffer.getLine(0) == "b 0"
+    check e.pickerPreviewView(e.previewHeight).buffer.getLine(0) == "b 0"
     e.typeKeys("<Backspace>")
     e.state.picker.advancePicker(e.state.input.line.text, fuzzy = true)
     e.settlePreview()
-    check e.pickerPreviewView.buffer.getLine(0) == "a 0"
-    check e.pickerPreviewView.topLine == 0
+    check e.pickerPreviewView(e.previewHeight).buffer.getLine(0) == "a 0"
+    check e.pickerPreviewView(e.previewHeight).topLine == 0
 
   test "Nothing is read while the screen has no room for the preview":
     let e = newPreviewEditor()
@@ -430,9 +432,9 @@ suite "picker preview: in the picker":
     e.settlePreview()
     for _ in 0 ..< 10:
       check e.handleKeyCombo(ShiftDown)
-    check e.pickerPreviewView.topLine == 4
+    check e.pickerPreviewView(e.previewHeight).topLine == 4
     check e.handleKeyCombo(ShiftUp)
-    check e.pickerPreviewView.topLine == max(0, 4 - e.halfPreview)
+    check e.pickerPreviewView(e.previewHeight).topLine == max(0, 4 - e.halfPreview)
 
   test "The preview draws the file's lines and its title":
     let e = newPreviewEditor()
@@ -498,7 +500,7 @@ suite "picker preview: in the picker":
     e.typeKeys(":picker resume<Enter>")
     check e.state.isPickerOverlay
     e.settlePreview()
-    check e.pickerPreviewView.buffer.getLine(0) == "a"
+    check e.pickerPreviewView(e.previewHeight).buffer.getLine(0) == "a"
 
   test "A closed picker keeps no long line of a file read for it":
     let e = newPreviewEditor()
@@ -506,7 +508,7 @@ suite "picker preview: in the picker":
     writeFile(a, repeat("a", max(SharedLineMinBytes, 1)) & "\n")
     e.openFilePicker([a])
     e.settlePreview()
-    let shown = e.pickerPreviewView.buffer
+    let shown = e.pickerPreviewView(e.previewHeight).buffer
     var first = shown.sharedLine(0)
     discard e.frame()
     # With no threshold, the lines of the window behind take the one kept too.
@@ -529,7 +531,7 @@ suite "picker preview: in the picker":
     writeFile(a, "a\n")
     e.openFilePicker([a])
     e.settlePreview()
-    check e.pickerPreviewView.title == "Preview"
+    check e.pickerPreviewView(e.previewHeight).title == "Preview"
     # Closed with a query that matches nothing before a frame took it.
     e.typeKeys("zzz<C-c>")
     check not e.state.isPickerOverlay
@@ -538,8 +540,8 @@ suite "picker preview: in the picker":
     e.state.picker.advancePicker(e.state.input.line.text, fuzzy = true)
     check e.state.picker.selectedItem.isNone
     e.settlePreview()
-    check e.pickerPreviewView.title == ""
-    check e.pickerPreviewView.buffer.isNil
+    check e.pickerPreviewView(e.previewHeight).title == ""
+    check e.pickerPreviewView(e.previewHeight).buffer.isNil
 
   test "A frame reads the file once the selection rests, if the screen has room":
     let e = newPreviewEditor()
@@ -556,7 +558,7 @@ suite "picker preview: in the picker":
     e.state.picker.preview.since = getMonoTime() - PreviewSettle
     discard e.frame()
     check e.state.picker.preview.reads.len == 1
-    check e.pickerPreviewView.buffer.getLine(0) == "a"
+    check e.pickerPreviewView(e.previewHeight).buffer.getLine(0) == "a"
 
   test "An item gone over before the selection rests is not read":
     let e = newPreviewEditor()
@@ -582,7 +584,7 @@ suite "picker preview: in the picker":
     writeFile(a, "on disk\n")
     e.openFilePicker([a])
     e.settlePreview()
-    check e.pickerPreviewView.buffer.getLine(0) == "on disk"
+    check e.pickerPreviewView(e.previewHeight).buffer.getLine(0) == "on disk"
     e.typeKeys("<C-c>")
     check not e.state.isPickerOverlay
     check e.executeCommandOverlay(":e " & a) == roContinue
@@ -590,9 +592,9 @@ suite "picker preview: in the picker":
     e.typeKeys(":picker resume<Enter>")
     check e.state.isPickerOverlay
     e.settlePreview()
-    require e.pickerPreviewView.buffer != nil
-    check e.pickerPreviewView.buffer.id == e.activeBuffer.id
-    check e.pickerPreviewView.buffer.getLine(0) == "edited"
+    require e.pickerPreviewView(e.previewHeight).buffer != nil
+    check e.pickerPreviewView(e.previewHeight).buffer.id == e.activeBuffer.id
+    check e.pickerPreviewView(e.previewHeight).buffer.getLine(0) == "edited"
 
   test "The buffers picker shows a buffer, and another once it is gone":
     let e = newPreviewEditor()
@@ -612,17 +614,18 @@ suite "picker preview: in the picker":
       require row < e.buffers.len
     e.settlePreview()
     check e.state.picker.preview.reads.len == 0
-    require e.pickerPreviewView.buffer != nil
-    check e.pickerPreviewView.buffer.id == aId
-    check e.pickerPreviewView.title == "Preview"
+    require e.pickerPreviewView(e.previewHeight).buffer != nil
+    check e.pickerPreviewView(e.previewHeight).buffer.id == aId
+    check e.pickerPreviewView(e.previewHeight).title == "Preview"
     e.typeKeys("<C-c>")
     check e.closeBuffer(aId).isOk
     e.typeKeys(":picker resume<Enter>")
     e.settlePreview()
     # Gone from the list, the selection is back on the best.
-    require e.pickerPreviewView.buffer != nil
-    check e.pickerPreviewView.buffer.id != aId
-    check e.pickerPreviewView.buffer.id == e.state.picker.selectedItem.get.target.buffer
+    require e.pickerPreviewView(e.previewHeight).buffer != nil
+    check e.pickerPreviewView(e.previewHeight).buffer.id != aId
+    check e.pickerPreviewView(e.previewHeight).buffer.id ==
+      e.state.picker.selectedItem.get.target.buffer
 
   test "A buffer closed with the picker open shows why":
     let e = newPreviewEditor()
@@ -640,12 +643,12 @@ suite "picker preview: in the picker":
       inc row
       check row < e.buffers.len
     e.settlePreview()
-    require e.pickerPreviewView.buffer != nil
+    require e.pickerPreviewView(e.previewHeight).buffer != nil
     check e.closeBuffer(aId).isOk
     e.settlePreview()
     check e.state.isPickerOverlay
-    check e.pickerPreviewView.buffer.isNil
-    check e.pickerPreviewView.message == "Buffer no longer available"
+    check e.pickerPreviewView(e.previewHeight).buffer.isNil
+    check e.pickerPreviewView(e.previewHeight).message == "Buffer no longer available"
 
   test "A cut file's title says so":
     let e = newPreviewEditor()
@@ -655,10 +658,10 @@ suite "picker preview: in the picker":
     check getFileSize(a) > PreviewMaxBytes
     e.openFilePicker([a, b])
     e.settlePreview()
-    check e.pickerPreviewView.title == "Preview (first 1 MiB)"
+    check e.pickerPreviewView(e.previewHeight).title == "Preview (first 1 MiB)"
     e.typeKeys("<C-n>")
     e.settlePreview()
-    check e.pickerPreviewView.title == "Preview"
+    check e.pickerPreviewView(e.previewHeight).title == "Preview"
 
   test "Under the list, the preview has its title on the rule above it":
     let e = newPreviewEditor()
@@ -686,13 +689,13 @@ suite "picker preview: in the picker":
       writeFile(paths[^1], "f" & $i & "\n")
     e.openFilePicker(paths)
     e.settlePreview()
-    let first = e.pickerPreviewView.buffer
+    let first = e.pickerPreviewView(e.previewHeight).buffer
     e.typeKeys("<C-n>")
     e.settlePreview()
     e.typeKeys("<C-p>")
     e.settlePreview()
     check e.state.picker.preview.reads.len == 2
-    check e.pickerPreviewView.buffer == first
+    check e.pickerPreviewView(e.previewHeight).buffer == first
     check e.state.picker.preview.reads[0].path == paths[0]
     for _ in 1 .. PreviewReadsKept:
       e.typeKeys("<C-n>")
@@ -723,9 +726,9 @@ suite "picker preview: in the picker":
     check e.handleKeyCombo(ShiftDown)
     check e.state.picker.preview.reads.len == 0
     e.settlePreview()
-    check e.pickerPreviewView.buffer.getLine(0) == "a 0"
+    check e.pickerPreviewView(e.previewHeight).buffer.getLine(0) == "a 0"
     check e.halfPreview > 0
-    check e.pickerPreviewView.topLine == e.halfPreview
+    check e.pickerPreviewView(e.previewHeight).topLine == e.halfPreview
 
   test "The list of pickers has no preview":
     let e = newPreviewEditor()
@@ -744,7 +747,7 @@ suite "picker preview: [Picker] preview":
     check e.state.pickerScreenLayout(120, 40).preview.height == 0
     e.settlePreview()
     check e.state.picker.preview.reads.len == 0
-    check e.pickerPreviewView.buffer == nil
+    check e.pickerPreviewView(e.previewHeight).buffer == nil
 
   test "Off, Shift-Up recalls the history":
     let e = newPreviewEditor()
@@ -763,7 +766,7 @@ suite "picker preview: [Picker] preview":
     e.config.picker.preview = true
     check e.state.pickerScreenLayout(120, 40).preview.height > 0
     e.settlePreview()
-    check e.pickerPreviewView.buffer.getLine(0) == "a"
+    check e.pickerPreviewView(e.previewHeight).buffer.getLine(0) == "a"
 
   test "Turned off and on, a file changed meanwhile is read again":
     let e = newPreviewEditor()
@@ -771,13 +774,13 @@ suite "picker preview: [Picker] preview":
     writeFile(a, "first\n")
     e.openFilePicker([a])
     e.settlePreview()
-    check e.pickerPreviewView.buffer.getLine(0) == "first"
+    check e.pickerPreviewView(e.previewHeight).buffer.getLine(0) == "first"
     e.config.picker.preview = false
     e.settlePreview()
     writeFile(a, "second, longer\n")
     e.config.picker.preview = true
     e.settlePreview()
-    check e.pickerPreviewView.buffer.getLine(0) == "second, longer"
+    check e.pickerPreviewView(e.previewHeight).buffer.getLine(0) == "second, longer"
 
   test "Turned off, the files read are let go":
     let e = newPreviewEditor()
@@ -796,14 +799,14 @@ suite "picker preview: [Picker] preview":
     writeFile(a, "a\n")
     e.openFilePicker([a])
     e.settlePreview()
-    check e.pickerPreviewView.buffer.getLine(0) == "a"
+    check e.pickerPreviewView(e.previewHeight).buffer.getLine(0) == "a"
     e.config.picker.preview = false
     e.settlePreview()
     e.state.picker.advancePicker("zzz", fuzzy = true)
     check e.state.picker.selectedItemIndex.isNone
     e.config.picker.preview = true
     e.settlePreview()
-    check e.pickerPreviewView.buffer == nil
+    check e.pickerPreviewView(e.previewHeight).buffer == nil
     check e.state.picker.preview.reads.len == 0
 
   test "Turned off and on, the preview starts at the top":
@@ -815,12 +818,12 @@ suite "picker preview: [Picker] preview":
     e.settlePreview()
     check e.handleKeyCombo(ShiftDown)
     check e.halfPreview > 0
-    check e.pickerPreviewView.topLine == e.halfPreview
+    check e.pickerPreviewView(e.previewHeight).topLine == e.halfPreview
     e.config.picker.preview = false
     e.settlePreview()
     e.config.picker.preview = true
     e.settlePreview()
-    check e.pickerPreviewView.topLine == 0
+    check e.pickerPreviewView(e.previewHeight).topLine == 0
 
 suite "picker preview: layout":
   test "Beside the list on a wide screen":

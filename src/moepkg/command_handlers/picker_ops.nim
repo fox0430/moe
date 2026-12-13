@@ -29,7 +29,7 @@ import
     editor, types, editor_open, editor_window, editor_codelens, hover_popup,
     viewer_mode, display_path, hit_enter,
   ]
-import ../picker/[sources, session, files]
+import ../picker/[sources, session]
 import handler_result
 
 proc processPickerEnter*(e: Editor, r: HandlerResult): bool =
@@ -43,9 +43,10 @@ proc processPickerEnter*(e: Editor, r: HandlerResult): bool =
       e.state.beep()
       return true
     # The buffers closed and the files removed since it was left are gone
-    # from it. Not for the files source: it shows what it held, as telescope's
-    # resume does, and a stat for each of that many would hang the screen.
-    let checksFiles = not e.state.picker.listsFiles
+    # from it. Not for a source listed on threads, as the files and a
+    # search's hits: they show what they held, as telescope's resume does, and
+    # a stat for each of that many would hang the screen.
+    let checksFiles = e.state.picker.run.isNil
     e.state.picker.dropItems(
       proc(item: PickerItem): bool =
         case item.target.kind
@@ -53,7 +54,7 @@ proc processPickerEnter*(e: Editor, r: HandlerResult): bool =
           e.bufferById(item.target.buffer).isSome
         of ptkFile:
           not checksFiles or item.target.path.fileStillThere
-        of ptkExCommand:
+        of ptkExCommand, ptkLocation:
           true
     )
     # A buffer may hold the selected item's file now, and with no selection
@@ -62,28 +63,31 @@ proc processPickerEnter*(e: Editor, r: HandlerResult): bool =
     e.state.picker.preview.subject = PreviewSubject(kind: pvNone)
   else:
     let contents = e.collectPickerItems(spec)
+    if contents.isErr:
+      e.state.statusMessage = contents.error
+      e.state.beep()
+      return true
     let session = PickerSession(
-      title: contents.title,
-      items: contents.items.toPickerItems,
-      message: contents.message,
-      previews: contents.previews,
+      title: contents.get.title,
+      items: contents.get.items.toPickerItems,
+      message: contents.get.message,
+      previews: contents.get.previews,
     )
     e.state.enterPickerOverlay(session, spec.query.get(""), e.activeWindow)
-    if spec.source == some(psFiles):
-      session.startFiles(
-        hidden = e.config.picker.showHiddenFiles,
-        ignored = e.config.picker.showIgnoredFiles,
-      )
+    session.startListing(contents.get.listing)
   # The picker covers the window the popups belong to.
   e.state.lspCache.hoverPopup.hide()
   e.state.lspCache.hideCodeLensPicker()
   e.state.ui.clearTempMessages()
   true
 
-proc processPickerOpen*(e: Editor, r: HandlerResult, subject: JumpSubject): bool =
+proc processPickerOpen*(
+    e: Editor, r: HandlerResult, subject: JumpSubject, at = none(TargetPosition)
+): bool =
   ## Open `subject`, which `r`'s item names, from the window the picker was
   ## over, or the active one if that went. A viewer over the window goes
-  ## first, as for a jump from it. A failure beeps, so a register or a mapping
+  ## first, as for a jump from it. The cursor goes `at` a position, or where
+  ## `:e` puts it without one. A failure beeps, so a register or a mapping
   ## running the keys stops.
   # A buffer gone since the list was made fails before the viewer goes, as
   # Vim's `:b` of one leaves all as it was.
@@ -101,8 +105,7 @@ proc processPickerOpen*(e: Editor, r: HandlerResult, subject: JumpSubject): bool
     # Named relative to the working directory, as `:e` and telescope do; the
     # item keeps the full path so a `:cd` does not change what it opens.
     subject.path = subject.path.shortName
-  let opened =
-    e.jumpTo(subject, none(TargetPosition), r.pickerPlacement, asSplitFile = true)
+  let opened = e.jumpTo(subject, at, r.pickerPlacement, asSplitFile = true)
   if opened.isErr:
     e.state.statusMessage = opened.error
     e.state.beep()

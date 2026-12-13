@@ -43,6 +43,8 @@ type PickerPreviewView* = object
   message*: string ## Why the item shows nothing
   buffer*: TextBuffer ## Nil with nothing to show
   topLine*: int
+  markLine*: Option[int] ## The line of the item's hit, marked
+  markColumn*: int ## The byte of the hit's match in that line
 
 proc cutAtLineEnd*(head: string, encoding: CharacterEncoding): string =
   ## `head`, the start of a longer file in `encoding`, up to and with its last
@@ -173,16 +175,26 @@ proc findRead(reads: seq[PreviewRead], path: string): int =
   -1
 
 proc subjectOf(e: Editor, target: PickerTarget): PreviewSubject =
-  ## A file a buffer holds shows the buffer, edits and all.
+  ## A file a buffer holds shows the buffer, edits and all: what opening the
+  ## item shows, a hit's line where the cursor goes. Whether that buffer still
+  ## holds the file a hit was found in is looked at here, as the selection
+  ## comes, not on every frame.
   case target.kind
   of ptkBuffer:
     PreviewSubject(kind: pvBuffer, buffer: target.buffer)
-  of ptkFile:
-    let held = bufferHoldingPath(e.buffers, target.path)
+  of ptkFile, ptkLocation:
+    let path = if target.kind == ptkFile: target.path else: target.locPath
+    let held = bufferHoldingPath(e.buffers, path)
     if held.isSome:
-      PreviewSubject(kind: pvBuffer, buffer: held.get.id)
+      PreviewSubject(
+        kind: pvBuffer,
+        buffer: held.get.id,
+        differs:
+          target.kind == ptkLocation and
+          (held.get.isModified or held.get.isExternallyModified),
+      )
     else:
-      PreviewSubject(kind: pvFile, path: target.path)
+      PreviewSubject(kind: pvFile, path: path)
   of ptkExCommand:
     PreviewSubject(kind: pvNone)
 
@@ -290,15 +302,53 @@ proc shownBuffer(
       result.message = read.message
       result.cut = read.cut
 
-proc scrolled(s: PickerSession, item: Option[int], lineCount: int): int =
-  ## The selected item's scroll, short of the last line.
-  let scroll = if s.preview.scrollItem == item: s.preview.scroll else: 0
-  clamp(scroll, 0, max(0, lineCount - 1))
+proc hitAt(s: PickerSession, item: Option[int]): Option[tuple[line, column: int]] =
+  ## The line and byte of the hit `item` names, if it names one.
+  if item.isSome and item.get < s.items.len:
+    let target = s.items[item.get].target
+    if target.kind == ptkLocation:
+      return some((target.locLine, target.locColumn))
+  none(tuple[line, column: int])
 
-proc scrollPickerPreview*(e: Editor, lines: int, now: MonoTime) =
-  ## Scroll the selected item's preview `lines` down, up when negative, as
-  ## Vim's CTRL-E and CTRL-Y: no further than the last line at the top. A
-  ## file still to be read keeps the scroll it is given.
+proc hitLine(s: PickerSession, item: Option[int]): Option[int] =
+  ## The line of the hit `item` names, if it names one.
+  let at = s.hitAt(item)
+  if at.isSome:
+    some(at.get.line)
+  else:
+    none(int)
+
+proc previewStart(
+    s: PickerSession, item: Option[int], height: int, lineCount = int.high
+): int =
+  ## The top line of `item`'s preview of `lineCount` lines before a scroll:
+  ## its hit's line in the middle of `height` rows, as telescope's grep
+  ## previewer does with `zz`, or the last rows for a hit past the lines read;
+  ## else the first line.
+  let line = s.hitLine(item)
+  if line.isNone:
+    0
+  elif line.get >= lineCount:
+    max(0, lineCount - height)
+  else:
+    max(0, line.get - height div 2)
+
+proc previewTop(
+    s: PickerSession, item: Option[int], height: int, lineCount = int.high
+): int =
+  ## The top line of `item`'s preview of `lineCount` lines: where a scroll
+  ## left it, else where it starts; short of the last line.
+  let top =
+    if s.preview.scrollItem == item:
+      s.preview.scrollTop
+    else:
+      s.previewStart(item, height, lineCount)
+  clamp(top, 0, max(0, lineCount - 1))
+
+proc scrollPickerPreview*(e: Editor, lines: int, now: MonoTime, height: int) =
+  ## Scroll the selected item's preview of `height` rows `lines` down, up when
+  ## negative, as Vim's CTRL-E and CTRL-Y: no further than the last line at
+  ## the top. A file still to be read has no last line yet.
   if not e.state.showsPickerPreview:
     return
   let s = e.state.picker
@@ -306,21 +356,14 @@ proc scrollPickerPreview*(e: Editor, lines: int, now: MonoTime) =
   let item = s.preview.item
   if item.isNone:
     return
-  var scroll =
-    if shown.buffer != nil:
-      s.scrolled(item, shown.buffer.len)
-    elif s.preview.scrollItem == item:
-      s.preview.scroll
-    else:
-      0
-  scroll = max(0, scroll + lines)
-  if shown.buffer != nil:
-    scroll = min(scroll, max(0, shown.buffer.len - 1))
-  s.preview.scroll = scroll
+  let lineCount = if shown.buffer != nil: shown.buffer.len else: int.high
+  s.preview.scrollTop =
+    clamp(s.previewTop(item, height, lineCount) + lines, 0, max(0, lineCount - 1))
   s.preview.scrollItem = item
 
-proc pickerPreviewView*(e: Editor): PickerPreviewView =
-  ## What the preview shows of the selected item, as the frame worked it out.
+proc pickerPreviewView*(e: Editor, height: int): PickerPreviewView =
+  ## What the preview of `height` rows shows of the selected item, as the
+  ## frame worked it out.
   if not e.state.showsPickerPreview:
     return
   let s = e.state.picker
@@ -330,10 +373,24 @@ proc pickerPreviewView*(e: Editor): PickerPreviewView =
   if s.preview.subject.kind == pvNone:
     return
   let shown = e.shownBuffer(s.preview.subject)
+  let at = s.hitAt(item)
+  let hit =
+    if at.isSome:
+      some(at.get.line)
+    else:
+      none(int)
   result.title = Title
   if shown.cut:
-    result.title.add " (first " & $(PreviewMaxBytes div (1024 * 1024)) & " MiB)"
+    result.title.add " (first " & $(PreviewMaxBytes div (1024 * 1024)) & " MiB"
+    if hit.isSome and shown.buffer != nil and hit.get >= shown.buffer.len:
+      result.title.add ", line " & $(hit.get + 1) & " past it"
+    result.title.add ")"
+  elif s.preview.subject.kind == pvBuffer and s.preview.subject.differs:
+    result.title.add " (buffer differs from the file searched)"
   result.message = shown.message
   result.buffer = shown.buffer
   if shown.buffer != nil:
-    result.topLine = s.scrolled(item, shown.buffer.len)
+    result.topLine = s.previewTop(item, height, shown.buffer.len)
+    if hit.isSome and hit.get < shown.buffer.len:
+      result.markLine = hit
+      result.markColumn = at.get.column

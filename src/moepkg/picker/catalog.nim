@@ -30,18 +30,23 @@ type
     psFiles = "files"
     psBuffers = "buffers"
     psOldfiles = "oldfiles"
+    psGrepString = "grep_string"
 
   PickerSpec* = object ## What `:picker` asks for.
     source*: Option[PickerSourceKind] ## None for the list of sources
     query*: Option[string] ## What follows `--`, the query it starts with
     resume*: bool ## `:picker resume`: the last picker, as it was left
+    visual*: bool ## `:picker grep_string visual`: the last Visual text
 
 const
   PickerSourceDescriptions*: array[PickerSourceKind, string] = [
     psFiles: "Files under the working directory",
     psBuffers: "Buffers, as :ls lists them",
     psOldfiles: "Files edited before, the last one first",
+    psGrepString: "Lines holding the word under the cursor, or the last Visual text",
   ]
+  PickerVisual* = "visual" ## grep_string's argument for the last Visual text
+  PickerVisualDescription* = "The last Visual text, not the word under the cursor"
   PickerResume* = "resume"
   PickerResumeDescription* = "Go back to the last picker as it was left"
 
@@ -67,7 +72,8 @@ proc ownWords(argText: string): seq[tuple[text: string, last: int]] =
 proc parsePickerCommand*(
     argText: string, args: seq[string]
 ): Result[PickerSpec, string] =
-  ## `:picker [source] [-- query]`. `args` are the line's words and
+  ## `:picker [source] [argument] [-- query]`, `grep_string` the only source
+  ## with an argument, `visual`. `args` are the line's words and
   ## then those a mapping passes, each whole; `argText` the line's as typed.
   ## Everything after `--` is the query: as typed, blanks and all, on the line,
   ## and joined with a space from a mapping's words.
@@ -102,7 +108,10 @@ proc parsePickerCommand*(
     spec.source = words[0].pickerSource
   else:
     return err("Unknown picker source: " & words[0])
-  let rest = words[1 ..^ 1]
+  var rest = words[1 ..^ 1]
+  if spec.source == some(psGrepString) and rest.len > 0 and rest[0] == PickerVisual:
+    spec.visual = true
+    rest = rest[1 ..^ 1]
   if rest.len > 0 or (spec.resume and spec.query.isSome):
     let trailing =
       if spec.query.isSome:
