@@ -101,7 +101,7 @@ proc findGnMatch*(
   proc step(pos: BufferPosition): Option[LineMatch] =
     buffer.findMatch(spec, pos, ignoreCase, direction)
 
-  let on = buffer.matchAt(state.cursor, searchText, ignoreCase, spec.match)
+  let on = buffer.matchAt(state.cursor, searchText, ignoreCase)
   let first =
     if on.isSome:
       some(LineMatch(line: state.cursor.line, cols: on.get))

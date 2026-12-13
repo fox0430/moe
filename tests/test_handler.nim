@@ -16086,8 +16086,7 @@ suite "n and N go the way the last search went":
   test "a search that finds nothing still sets the way":
     let e = createEditorForSearch(2, 2)
     e.typeKeys("?foo\r/zzz\r")
-    check e.state.input.search.last ==
-      SearchSpec(pattern: "zzz", match: smRegex, direction: Forward)
+    check e.state.input.search.last == SearchSpec(pattern: "zzz", direction: Forward)
 
   test "an n that finds nothing records no jump":
     let e = createEditorForSearch(2, 2)
@@ -16913,3 +16912,42 @@ suite "handlePointerInput - the tab line":
     check not e.handlePointerInput(initPointerInput(0, e.screenSize.width - 1))
 
     check e.activeWindow.tabBufferId == last.id
+
+suite "* and g* put their search in the history, as Vim's nv_ident":
+  proc press(e: Editor, keys: varargs[string]) =
+    for key in keys:
+      check e.handleKeyCombo(parseKeyCombo(key).get)
+
+  proc editorOn(content: string, column: int): Editor =
+    result = createTestEditorWithBuffer(content)
+    result.state.input.search.history = @[]
+    result.cursor = BufferPosition(line: 0, column: column)
+
+  test "* puts the word in \\< and \\>, g* the text with its specials escaped":
+    let e = editorOn("foo foobar foo", 0)
+    e.press("*")
+    check e.state.input.search.history == @["\\<foo\\>"]
+    let g = editorOn("(( (( ((", 0)
+    g.press("g", "*")
+    check g.state.input.search.history == @["\\(\\("]
+    check g.cursor == BufferPosition(line: 0, column: 3)
+
+  test "the * search taken back from the history finds what n finds":
+    let line = "foo foobar foo_ foo xfoo foo"
+    let viaN = editorOn(line, 0)
+    viaN.press("*", "n")
+    let viaHistory = editorOn(line, 0)
+    viaHistory.press("*", "/", "Up", "Enter")
+    check viaHistory.state.input.search.last.pattern == "\\<foo\\>"
+    check viaHistory.cursor == viaN.cursor
+    check viaHistory.cursor == BufferPosition(line: 0, column: 25)
+
+  test "taken back from the history it goes by 'smartcase', as a typed / does":
+    # Vim's no_scs holds for * and n, not for the pattern typed again.
+    let e = editorOn("Foo foo FOO", 0)
+    e.state.input.search.ignorecase = true
+    e.state.input.search.smartcase = true
+    e.press("*")
+    check e.cursor == BufferPosition(line: 0, column: 4)
+    e.press("/", "Up", "Enter")
+    check e.cursor == BufferPosition(line: 0, column: 0)

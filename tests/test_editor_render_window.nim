@@ -5187,7 +5187,7 @@ suite "newLineStyleContext - search highlight":
     let e = createTestEditor()
     e.state.input.search.hlsearch = true
     e.state.input.search.hlsearchTempDisabled = false
-    e.state.input.search.last = SearchSpec(pattern: "foo", match: smWord)
+    e.state.input.search.last = SearchSpec(pattern: "\\<foo\\>", noSmartcase: true)
 
     check e.searchRangesFor("foobar foo") == @[ColumnRange(startCol: 7, endCol: 10)]
 
@@ -5195,7 +5195,7 @@ suite "newLineStyleContext - search highlight":
     let e = createTestEditor()
     e.state.input.search.hlsearch = true
     e.state.input.search.hlsearchTempDisabled = false
-    e.state.input.search.last = SearchSpec(pattern: "foo", match: smWord)
+    e.state.input.search.last = SearchSpec(pattern: "\\<foo\\>", noSmartcase: true)
     e.state.enterSearchOverlay(Forward)
     e.state.input.line.text = "foo"
 
@@ -5225,7 +5225,7 @@ suite "newLineStyleContext - search highlight":
     let e = createTestEditor()
     e.state.input.search.hlsearch = true
     e.state.input.search.hlsearchTempDisabled = false
-    e.state.input.search.last = SearchSpec(pattern: "foo", match: smWord)
+    e.state.input.search.last = SearchSpec(pattern: "\\<foo\\>", noSmartcase: true)
     e.state.enterSearchOverlay(Forward)
     e.state.input.line.text = ""
 

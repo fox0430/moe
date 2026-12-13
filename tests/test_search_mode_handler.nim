@@ -649,9 +649,8 @@ suite "Incremental search - case insensitive highlighting":
 
     # Verify findSearchMatchRanges finds BOTH uppercase and lowercase matches
     # This is what the rendering uses for highlighting
-    let ranges = e.activeBuffer.findSearchMatchRanges(
-      0, e.state.input.line.text, ignCase, e.state.input.search.last.match
-    )
+    let ranges =
+      e.activeBuffer.findSearchMatchRanges(0, e.state.input.line.text, ignCase)
     # Should find both "Hello" (col 0-5) and "hello" (col 12-17)
     check ranges.len == 2
     check ranges[0].startCol == 0
@@ -685,25 +684,22 @@ suite "Incremental search - case insensitive highlighting":
     check ignCase == true
 
     # Verify highlighting on line 0 (uppercase "Hello")
-    let ranges0 = e.activeBuffer.findSearchMatchRanges(
-      0, e.state.input.line.text, ignCase, e.state.input.search.last.match
-    )
+    let ranges0 =
+      e.activeBuffer.findSearchMatchRanges(0, e.state.input.line.text, ignCase)
     check ranges0.len == 1
     check ranges0[0].startCol == 0
     check ranges0[0].endCol == 5
 
     # Verify highlighting on line 1 (lowercase "hello")
-    let ranges1 = e.activeBuffer.findSearchMatchRanges(
-      1, e.state.input.line.text, ignCase, e.state.input.search.last.match
-    )
+    let ranges1 =
+      e.activeBuffer.findSearchMatchRanges(1, e.state.input.line.text, ignCase)
     check ranges1.len == 1
     check ranges1[0].startCol == 0
     check ranges1[0].endCol == 5
 
     # Verify highlighting on line 2 (all-caps "HELLO")
-    let ranges2 = e.activeBuffer.findSearchMatchRanges(
-      2, e.state.input.line.text, ignCase, e.state.input.search.last.match
-    )
+    let ranges2 =
+      e.activeBuffer.findSearchMatchRanges(2, e.state.input.line.text, ignCase)
     check ranges2.len == 1
     check ranges2[0].startCol == 0
     check ranges2[0].endCol == 5
@@ -714,11 +710,12 @@ suite "Incremental search - case insensitive highlighting":
     ## cursor movement or highlighting.
     let e = createTestEditorWithBuffer("abc foobar foo baz")
     # Simulate * leaving a whole word search behind
-    e.state.input.search.last = SearchSpec(pattern: "abc", match: smWord)
+    e.state.input.search.last = SearchSpec(pattern: "\\<abc\\>", noSmartcase: true)
 
     e.state.enterSearchOverlay(Forward)
     # The overlay does not touch the last search
-    check e.state.input.search.last == SearchSpec(pattern: "abc", match: smWord)
+    check e.state.input.search.last ==
+      SearchSpec(pattern: "\\<abc\\>", noSmartcase: true)
 
     e.state.input.search.incsearch = true
     e.state.input.search.ignorecase = true
@@ -1038,22 +1035,24 @@ suite "Search mode - empty Enter repeats the last search":
 
   test "A repeat keeps the whole word mode of a * search":
     let e = createTestEditorWithBuffer("target\ntargeted\ntarget\n")
-    e.state.input.search.last = SearchSpec(pattern: "target", match: smWord)
+    e.state.input.search.last = SearchSpec(pattern: "\\<target\\>", noSmartcase: true)
     e.state.enterSearchOverlay(Forward)
 
     check finalizeSearch(e)
 
-    check e.state.input.search.last == SearchSpec(pattern: "target", match: smWord)
+    check e.state.input.search.last ==
+      SearchSpec(pattern: "\\<target\\>", noSmartcase: true)
 
   test "A cancelled search leaves the * search it was opened over":
     let e = createTestEditorWithBuffer("target\ntargeted\n")
-    e.state.input.search.last = SearchSpec(pattern: "target", match: smWord)
+    e.state.input.search.last = SearchSpec(pattern: "\\<target\\>", noSmartcase: true)
     e.state.enterSearchOverlay(Forward)
     e.setSearchText("targe")
 
     cancelSearch(e)
 
-    check e.state.input.search.last == SearchSpec(pattern: "target", match: smWord)
+    check e.state.input.search.last ==
+      SearchSpec(pattern: "\\<target\\>", noSmartcase: true)
 
   test "A repeat does not push a duplicate history entry":
     let e = createTestEditorWithBuffer("alpha\ntarget\nbeta\ntarget\n")
@@ -1425,7 +1424,7 @@ suite "Search mode - jump list and viewport on a failed or erased search":
 
   test "A repeat of a * search keeps the word boundaries":
     let e = createTestEditorWithBuffer("target\ntargeted\ntarget\n")
-    e.state.input.search.last = SearchSpec(pattern: "target", match: smWord)
+    e.state.input.search.last = SearchSpec(pattern: "\\<target\\>", noSmartcase: true)
     e.state.enterSearchOverlay(Forward)
 
     check finalizeSearch(e)
@@ -1568,15 +1567,14 @@ suite "Search highlight after :noh":
     let e = nohAfterSearch()
     check e.executeCommandOverlay(":s/foo/X/") == roContinue
     check not e.state.input.search.hlsearchTempDisabled
-    check e.state.input.search.last ==
-      SearchSpec(pattern: "foo", match: smRegex, direction: Forward)
+    check e.state.input.search.last == SearchSpec(pattern: "foo", direction: Forward)
     check e.matchesOnFirstLine == 1
 
   test "An executed :s replaces the last search, not just ends the hide":
     let e = nohAfterSearch()
     check e.executeCommandOverlay(":s/bar/baz/") == roContinue
     check e.state.input.search.last.pattern == "bar"
-    check e.state.input.search.last.match == smRegex
+    check not e.state.input.search.last.noSmartcase
     check e.matchesOnFirstLine == 0
 
   test "A :s that finds nothing still ends :noh, as Vim does":
@@ -1631,8 +1629,7 @@ suite "Search highlight after :noh":
     let e = nohAfterSearch("foo abc a.c")
     check e.executeCommandOverlay(":s/(a).c/[\\1]/g") == roContinue
     check e.activeBuffer.getLine(0) == "foo [a] [a]"
-    check e.state.input.search.last ==
-      SearchSpec(pattern: "(a).c", match: smRegex, direction: Forward)
+    check e.state.input.search.last == SearchSpec(pattern: "(a).c", direction: Forward)
 
   test "An invalid :s pattern says so, made the last search as / does":
     let e = nohAfterSearch("foo foo(")
@@ -1720,7 +1717,7 @@ suite "Search highlight after :noh":
     check e.executeCommandOverlay(":s//X/") == roContinue
     check e.activeBuffer.getLine(0) == "X bar foo"
     check e.state.input.search.last.pattern == "foo"
-    check e.state.input.search.last.match == smRegex
+    check not e.state.input.search.last.noSmartcase
 
   test "An empty :%s pattern replaces every match of the last search":
     let e = nohAfterSearch("foo bar foo")
@@ -1732,24 +1729,25 @@ suite "Search highlight after :noh":
     e.state.keyTyped = true
     e.state.input.search.ignorecase = true
     e.state.input.search.smartcase = true
-    e.state.setLastSearch(SearchSpec(pattern: "Foo", match: smRegex))
+    e.state.setLastSearch(SearchSpec(pattern: "Foo"))
     check e.executeCommandOverlay(":%s//X/g") == roContinue
     check e.activeBuffer.getLine(0) == "X foo FOO"
 
   test "An empty :s pattern matches as the last search did":
     let e = createTestEditorWithBuffer("foobar foo")
     e.state.keyTyped = true
-    e.state.setLastSearch(SearchSpec(pattern: "foo", match: smWord))
+    e.state.setLastSearch(SearchSpec(pattern: "\\<foo\\>", noSmartcase: true))
     check e.executeCommandOverlay(":%s//X/g") == roContinue
     check e.activeBuffer.getLine(0) == "foobar X"
     # `n` after it still finds words, as Vim keeps the pattern it reused.
-    check e.state.input.search.last.match == smWord
+    check e.state.input.search.last ==
+      SearchSpec(pattern: "\\<foo\\>", noSmartcase: true)
 
   test "Only a typed :s pattern goes into the search history":
     let e = createTestEditorWithBuffer("foo bar")
     e.state.keyTyped = true
     e.state.input.search.history = @["older", "foo"]
-    e.state.setLastSearch(SearchSpec(pattern: "foo", match: smWord))
+    e.state.setLastSearch(SearchSpec(pattern: "\\<foo\\>", noSmartcase: true))
     check e.executeCommandOverlay(":s//X/") == roContinue
     check e.state.input.search.history == @["older", "foo"]
     check e.executeCommandOverlay(":s/bar/Y/") == roContinue
@@ -1758,14 +1756,14 @@ suite "Search highlight after :noh":
   test "An empty :s pattern runs a regex the last search ran":
     let e = createTestEditorWithBuffer("fao f.o fzo")
     e.state.keyTyped = true
-    e.state.setLastSearch(SearchSpec(pattern: "f.o", match: smRegex))
+    e.state.setLastSearch(SearchSpec(pattern: "f.o"))
     check e.executeCommandOverlay(":s//X/g") == roContinue
     check e.activeBuffer.getLine(0) == "X X X"
 
   test "The replacement takes the groups of the regex the last search ran":
     let e = createTestEditorWithBuffer("foo bar")
     e.state.keyTyped = true
-    e.state.setLastSearch(SearchSpec(pattern: "(fo+)", match: smRegex))
+    e.state.setLastSearch(SearchSpec(pattern: "(fo+)"))
     check e.executeCommandOverlay(":%s//[\\1]/") == roContinue
     check e.activeBuffer.getLine(0) == "[foo] bar"
 

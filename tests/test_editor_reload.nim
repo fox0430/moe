@@ -920,7 +920,7 @@ suite "editor_reload - state a reload cannot be run under":
       removeFile(path)
     discard e.loadFile(path)
     e.startSubstitutePreview()
-    e.updateSubstitutePreview("foo", "bar", "g".parseSubstituteFlags, smRegex)
+    e.updateSubstitutePreview("foo", "bar", "g".parseSubstituteFlags)
     check not e.activeBuffer.isModified
 
     sleep(50)

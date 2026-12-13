@@ -509,17 +509,13 @@ proc notFound(pattern: string, flags: SubstituteFlags): HandlerResult =
     HandlerResult(kind: hrError, errorMessage: notFoundMessage(pattern))
 
 proc countSubstitutions(
-    buffer: TextBuffer,
-    pattern: string,
-    match: SearchMatch,
-    lines: Slice[int],
-    flags: SubstituteFlags,
+    buffer: TextBuffer, pattern: string, lines: Slice[int], flags: SubstituteFlags
 ): HandlerResult =
   ## What the `n` flag reports, as do_sub_msg does.
   var matches, matchedLines = 0
   for line in lines:
     let count = buffer.getLine(line).countSubstituteMatches(
-        pattern, flags.ignoreCase, flags.global, match
+        pattern, flags.ignoreCase, flags.global, smRegex
       )
     matches += count
     if count > 0:
@@ -538,7 +534,6 @@ proc replaceMatches(
     lines: Slice[int],
     pattern, replacement: string,
     flags: SubstituteFlags,
-    match: SearchMatch,
     skipUnchanged = false,
 ): Result[tuple[count, lastLine: int], string] =
   ## Replace the matches of `pattern` in `lines` as one change: how many there
@@ -551,7 +546,12 @@ proc replaceMatches(
     shift = 0
     spans: seq[LineEdit]
   for s in buffer.substitutions(
-    lines, pattern, parseReplacement(replacement), flags.ignoreCase, flags.global, match
+    lines,
+    pattern,
+    parseReplacement(replacement),
+    flags.ignoreCase,
+    flags.global,
+    smRegex,
   ):
     count += s.count
     # The last line it makes, below what the lines above added.
@@ -568,28 +568,26 @@ proc executeSubstitute*(
     pattern: string,
     replacement: string,
     flags: SubstituteFlags,
-    match: SearchMatch,
     range: ExLineRange = ExLineRange(),
     currentLine: int = 0,
 ): HandlerResult =
-  ## Execute substitute command (:s, :%s/pattern/replacement/flags), matching
-  ## `pattern` as `match` says.
+  ## Execute substitute command (:s, :%s/pattern/replacement/flags).
   let (rangeStart, rangeEnd) = buffer.substituteLines(
     range, currentLine, flags.countOnly
   ).valueOr:
     return HandlerResult(kind: hrError, errorMessage: error)
   if pattern.len == 0:
     return HandlerResult(kind: hrError, errorMessage: "Pattern required")
-  let invalid = invalidRegex(pattern, flags.ignoreCase, match)
+  let invalid = invalidRegex(pattern, flags.ignoreCase, smRegex)
   if invalid.len > 0:
     return HandlerResult(kind: hrError, errorMessage: invalid)
 
   if flags.countOnly:
-    return buffer.countSubstitutions(pattern, match, rangeStart .. rangeEnd, flags)
+    return buffer.countSubstitutions(pattern, rangeStart .. rangeEnd, flags)
 
   let replaced =
     try:
-      buffer.replaceMatches(rangeStart .. rangeEnd, pattern, replacement, flags, match)
+      buffer.replaceMatches(rangeStart .. rangeEnd, pattern, replacement, flags)
     except TransactionRollbackError as exc:
       return HandlerResult(kind: hrError, errorMessage: exc.inconsistentMessage)
   let done = replaced.valueOr:
@@ -617,7 +615,7 @@ proc substituteInBuffer*(
   ?buffer.substituteRefusal(countOnly = false)
   let (first, last) = ?buffer.resolveExLines(range, 0)
   let done = ?buffer.replaceMatches(
-    first .. last, pattern, replacement, flags, smRegex, skipUnchanged = true
+    first .. last, pattern, replacement, flags, skipUnchanged = true
   )
   if done.count == 0 and not flags.noError:
     return err(notFoundMessage(pattern))
@@ -819,7 +817,7 @@ proc handleCommandModeInput*(
   of claSubstitute:
     executeSubstitute(
       buffer, cmdResult.pattern, cmdResult.replacement, cmdResult.substituteFlags,
-      cmdResult.match, cmdResult.substituteRange, currentLine,
+      cmdResult.substituteRange, currentLine,
     )
   of claFilter:
     handler.executeFilter(

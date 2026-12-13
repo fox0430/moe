@@ -1404,7 +1404,7 @@ proc executeCommandOverlay*(
         e.state.setLastSearch(
           SearchSpec(
             pattern: cmdResult.pattern,
-            match: cmdResult.match,
+            noSmartcase: cmdResult.noSmartcase,
             direction: e.state.input.search.last.direction,
           )
         )

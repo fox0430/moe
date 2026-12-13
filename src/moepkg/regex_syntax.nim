@@ -24,7 +24,7 @@ from std/unicode import add
 
 import pkg/regex/[parser, types, common]
 
-import char_case, unicode_utils
+import char_case, char_class, unicode_utils
 
 proc skipClass*(s: string, start: int): int =
   ## The index of the `]` closing the `[...]` class whose items start at
@@ -222,3 +222,21 @@ proc vimBounds*(pattern: string): VimBounds =
       i = pattern.skipClass(i + 1) + 1
     else:
       i.inc
+
+const RegexSpecial =
+  {'\\', '.', '^', '$', '*', '+', '?', '(', ')', '[', ']', '{', '}', '|'}
+
+proc literalRegex*(text: string, bounded: bool): string =
+  ## The pattern Vim's * (`bounded`) and g* make of `text`: a regex that is
+  ## `text` as it is, special characters escaped, with `\<` before a word
+  ## character at its start and `\>` after one at its end when `bounded`
+  ## (`->` gets neither). `plainText` reads it back as `text`.
+  let runes = text.toCharRunes
+  if bounded and runes.len > 0 and mbClass(runes[0]) >= 2:
+    result.add "\\<"
+  for c in text:
+    if c in RegexSpecial:
+      result.add '\\'
+    result.add c
+  if bounded and runes.len > 0 and mbClass(runes[runes.baseColumn(runes.high)]) >= 2:
+    result.add "\\>"

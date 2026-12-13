@@ -1504,7 +1504,7 @@ suite "Editor - Substitute preview":
     discard buffer.insertText(BufferPosition(line: 0, column: 0), "Hello World")
 
     e.startSubstitutePreview()
-    e.updateSubstitutePreview("World", "There", "".parseSubstituteFlags, smRegex)
+    e.updateSubstitutePreview("World", "There", "".parseSubstituteFlags)
     check buffer.getLine(0) == "Hello There"
 
     e.cancelSubstitutePreview()
@@ -1520,7 +1520,7 @@ suite "Editor - Substitute preview":
     discard buffer.insertText(BufferPosition(line: 0, column: 0), "Hello World")
 
     e.startSubstitutePreview()
-    e.updateSubstitutePreview("World", "There", "".parseSubstituteFlags, smRegex)
+    e.updateSubstitutePreview("World", "There", "".parseSubstituteFlags)
 
     e.commitSubstitutePreview()
 
@@ -1535,7 +1535,7 @@ suite "Editor - Substitute preview":
     discard buffer.insertText(BufferPosition(line: 0, column: 0), "foo bar foo")
 
     e.startSubstitutePreview()
-    e.updateSubstitutePreview("foo", "baz", "g".parseSubstituteFlags, smRegex)
+    e.updateSubstitutePreview("foo", "baz", "g".parseSubstituteFlags)
 
     check buffer.getLine(0) == "baz bar baz"
 
@@ -1547,7 +1547,7 @@ suite "Editor - Substitute preview":
     discard buffer.insertText(BufferPosition(line: 0, column: 0), "foo bar foo")
 
     e.startSubstitutePreview()
-    e.updateSubstitutePreview("foo", "baz", "".parseSubstituteFlags, smRegex)
+    e.updateSubstitutePreview("foo", "baz", "".parseSubstituteFlags)
 
     # Only first occurrence replaced
     check buffer.getLine(0) == "baz bar foo"
@@ -1595,24 +1595,24 @@ suite "Editor - Substitute preview":
 
   test "findFirstSubstituteMatch finds first occurrence across lines":
     let lines = @["aaa", "bbb foo", "ccc foo ddd"]
-    let match = findFirstSubstituteMatch(lines, "foo", false, smRegex)
+    let match = findFirstSubstituteMatch(lines, "foo", false)
     check match.isSome
     check match.get == (line: 1, cols: ColumnRange(startCol: 4, endCol: 7))
 
   test "findFirstSubstituteMatch returns none when pattern absent":
     let lines = @["aaa", "bbb", "ccc"]
-    let match = findFirstSubstituteMatch(lines, "zzz", false, smRegex)
+    let match = findFirstSubstituteMatch(lines, "zzz", false)
     check match.isNone
 
   test "findFirstSubstituteMatch returns none for empty pattern":
     let lines = @["aaa", "bbb"]
-    let match = findFirstSubstituteMatch(lines, "", false, smRegex)
+    let match = findFirstSubstituteMatch(lines, "", false)
     check match.isNone
 
   test "findFirstSubstituteMatch returns none for a pattern that does not compile":
     let lines = @["foo(", "foo"]
-    check findFirstSubstituteMatch(lines, "foo(", false, smRegex).isNone
-    check findFirstSubstituteMatch(lines, "foo(", false, smLiteral).isSome
+    check findFirstSubstituteMatch(lines, "foo(", false).isNone
+    check findFirstSubstituteMatch(lines, "foo\\(", false).isSome
 
   test "showSubstituteMatch moves cursor to the first match":
     let e = createTestEditor()
@@ -1626,7 +1626,7 @@ suite "Editor - Substitute preview":
     e.cursor = BufferPosition(line: 0, column: 0)
     e.startSubstitutePreview()
 
-    let found = findFirstSubstituteMatch(e.activeBuffer, "foo", false, smRegex)
+    let found = findFirstSubstituteMatch(e.activeBuffer, "foo", false)
     check found.isSome
     e.showSubstituteMatch(found)
 
@@ -1639,7 +1639,7 @@ suite "Editor - Substitute preview":
       e.motionController.bindToWindow(e.activeWindow)
       e.startSubstitutePreview()
       for pattern in patterns:
-        let found = findFirstSubstituteMatch(e.activeBuffer, pattern, false, smRegex)
+        let found = findFirstSubstituteMatch(e.activeBuffer, pattern, false)
         check found.isSome
         e.showSubstituteMatch(found)
       check e.cursor.line == 112
@@ -1663,14 +1663,14 @@ suite "Editor - Substitute preview":
     discard buffer.insertText(BufferPosition(line: 0, column: 0), "foo bar")
 
     e.startSubstitutePreview()
-    e.updateSubstitutePreview("foo", "baz", "g".parseSubstituteFlags, smRegex)
+    e.updateSubstitutePreview("foo", "baz", "g".parseSubstituteFlags)
     check buffer.getLine(0) == "baz bar"
 
     e.restoreFromPreview()
     check buffer.getLine(0) == "foo bar"
     check e.state.ui.substitutePreview.swap.isNone
 
-    e.updateSubstitutePreview("foo", "baz", "g".parseSubstituteFlags, smRegex)
+    e.updateSubstitutePreview("foo", "baz", "g".parseSubstituteFlags)
     check buffer.getLine(0) == "baz bar"
 
   test "showSubstituteMatch restores cursor when no match":
@@ -1691,7 +1691,7 @@ suite "Editor - Substitute preview":
     e.activeWindow.viewport.topWrapOffset = 0
     e.activeWindow.viewport.leftCell = 0
 
-    let found = findFirstSubstituteMatch(e.activeBuffer, "zzz", false, smRegex)
+    let found = findFirstSubstituteMatch(e.activeBuffer, "zzz", false)
     check found.isNone
     e.showSubstituteMatch(found)
 

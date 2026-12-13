@@ -158,7 +158,7 @@ proc parseHookExCommand*(exCommand: string): Result[HookExCommand, string] =
     if replacement.len > 0:
       return err("a :s without " & replacement)
     # Whether it compiles does not hang on the case.
-    let invalid = invalidRegex(executed.pattern, false, executed.match)
+    let invalid = invalidRegex(executed.pattern, false, smRegex)
     if invalid.len > 0:
       return err("a :s pattern that compiles: " & invalid)
     ok HookExCommand(

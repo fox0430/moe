@@ -189,8 +189,9 @@ proc restoreLastSearch*(e: Editor) =
   let saved = loadLastSearch()
   if saved.isSome:
     # As Vim's viminfo, a new session searches forward.
-    e.state.input.search.last =
-      SearchSpec(pattern: saved.get.pattern, match: saved.get.match, direction: Forward)
+    e.state.input.search.last = SearchSpec(
+      pattern: saved.get.pattern, noSmartcase: saved.get.noSmartcase, direction: Forward
+    )
     # A restored pattern waits for the next search command: the first screen
     # stays clean, as after :noh, and `n`, an empty `/` and a :s show it again.
     e.state.hideSearchMatches()
@@ -201,6 +202,7 @@ proc rememberLastSearch*(e: Editor) =
   let last = e.state.input.search.last
   if last.pattern.len == 0:
     return
-  let r = saveLastSearch(LastSearch(pattern: last.pattern, match: last.match))
+  let r =
+    saveLastSearch(LastSearch(pattern: last.pattern, noSmartcase: last.noSmartcase))
   if r.isErr:
     logError("persist", "Failed to save the last search: " & r.error)

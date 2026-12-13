@@ -1300,7 +1300,7 @@ suite "CommandModeHandler - raw buffer gates":
     discard buffer.insertText(BufferPosition(line: 0, column: 0), "Hello")
     buffer.keepRaw = true
 
-    let result = executeSubstitute(buffer, "l", "L", "g".parseSubstituteFlags, smRegex)
+    let result = executeSubstitute(buffer, "l", "L", "g".parseSubstituteFlags)
 
     check result.kind == hrError
     check "raw undecodable bytes" in result.errorMessage
@@ -1350,11 +1350,7 @@ suite "CommandModeHandler - executeSubstitute":
       let buffer = newTextBuffer("a")
       let version = buffer.contentVersion
       let result = executeSubstitute(
-        buffer,
-        pattern,
-        if pattern == "a": "a" else: "",
-        "".parseSubstituteFlags,
-        smRegex,
+        buffer, pattern, if pattern == "a": "a" else: "", "".parseSubstituteFlags
       )
       check result.kind == hrSubstitute
       check buffer.contentVersion != version
@@ -1364,9 +1360,8 @@ suite "CommandModeHandler - executeSubstitute":
     let buffer = newTextBuffer()
     discard buffer.insertText(BufferPosition(line: 0, column: 0), "hello world")
 
-    let result = executeSubstitute(
-      buffer, "hello", "hi", "".parseSubstituteFlags, smRegex, currentLine = 0
-    )
+    let result =
+      executeSubstitute(buffer, "hello", "hi", "".parseSubstituteFlags, currentLine = 0)
     check result.kind == hrSubstitute
     check result.hrSubstituteCount == 1
     check buffer.getLine(0) == "hi world"
@@ -1376,7 +1371,7 @@ suite "CommandModeHandler - executeSubstitute":
     discard buffer.insertText(BufferPosition(line: 0, column: 0), "hello hello hello")
 
     let result = executeSubstitute(
-      buffer, "hello", "hi", "g".parseSubstituteFlags, smRegex, currentLine = 0
+      buffer, "hello", "hi", "g".parseSubstituteFlags, currentLine = 0
     )
     check result.kind == hrSubstitute
     check result.hrSubstituteCount == 3
@@ -1386,9 +1381,8 @@ suite "CommandModeHandler - executeSubstitute":
     let buffer = newTextBuffer()
     discard buffer.insertText(BufferPosition(line: 0, column: 0), "hello hello hello")
 
-    let result = executeSubstitute(
-      buffer, "hello", "hi", "".parseSubstituteFlags, smRegex, currentLine = 0
-    )
+    let result =
+      executeSubstitute(buffer, "hello", "hi", "".parseSubstituteFlags, currentLine = 0)
     check result.kind == hrSubstitute
     check result.hrSubstituteCount == 1
     check buffer.getLine(0) == "hi hello hello"
@@ -1404,7 +1398,6 @@ suite "CommandModeHandler - executeSubstitute":
       "foo",
       "bar",
       "".parseSubstituteFlags,
-      smRegex,
       range = ExLineRange(kind: erkAll),
       currentLine = 0,
     )
@@ -1426,7 +1419,6 @@ suite "CommandModeHandler - executeSubstitute":
       "foo",
       "bar",
       "".parseSubstituteFlags,
-      smRegex,
       range = exAddresses(exLine(2), exLine(3)),
       currentLine = 0,
     )
@@ -1446,7 +1438,6 @@ suite "CommandModeHandler - executeSubstitute":
       ",",
       "\\r",
       "".parseSubstituteFlags,
-      smRegex,
       range = exAddresses(exLine(1), exLine(2)),
     )
     check result.kind == hrSubstitute
@@ -1465,7 +1456,7 @@ suite "CommandModeHandler - executeSubstitute":
     let buffer = newTextBuffer("a a\nb\na")
     buffer.readOnly = true
     let result = executeSubstitute(
-      buffer, "a", "x", "gn".parseSubstituteFlags, smRegex, ExLineRange(kind: erkAll)
+      buffer, "a", "x", "gn".parseSubstituteFlags, ExLineRange(kind: erkAll)
     )
     check result.kind == hrHandled
     check result.statusMessage == "3 matches on 2 lines"
@@ -1473,19 +1464,18 @@ suite "CommandModeHandler - executeSubstitute":
 
   test "`n` without `g` counts one match a line":
     let buffer = newTextBuffer("a a")
-    let result = executeSubstitute(buffer, "a", "x", "n".parseSubstituteFlags, smRegex)
+    let result = executeSubstitute(buffer, "a", "x", "n".parseSubstituteFlags)
     check result.statusMessage == "1 match on 1 line"
 
   test "`n` reports a pattern it does not find":
     let buffer = newTextBuffer("a")
-    let result = executeSubstitute(buffer, "z", "x", "n".parseSubstituteFlags, smRegex)
+    let result = executeSubstitute(buffer, "z", "x", "n".parseSubstituteFlags)
     check result.kind == hrError
 
   test "`e` lets a pattern it does not find pass, changing nothing":
     let buffer = newTextBuffer("a")
     for flags in ["e", "ne"]:
-      let result =
-        executeSubstitute(buffer, "z", "x", flags.parseSubstituteFlags, smRegex)
+      let result = executeSubstitute(buffer, "z", "x", flags.parseSubstituteFlags)
       check result.kind == hrSubstituteNoMatch
       check buffer.getLine(0) == "a"
 
@@ -1494,7 +1484,7 @@ suite "CommandModeHandler - executeSubstitute":
       checkpoint "flags: " & flags
       let buffer = newTextBuffer("a")
       let version = buffer.contentVersion
-      discard executeSubstitute(buffer, "z", "x", flags.parseSubstituteFlags, smRegex)
+      discard executeSubstitute(buffer, "z", "x", flags.parseSubstituteFlags)
       check buffer.contentVersion == version
       check buffer.undo().isErr
 
@@ -1505,23 +1495,20 @@ suite "CommandModeHandler - executeSubstitute":
       "a",
       "x",
       "e".parseSubstituteFlags,
-      smRegex,
       range = exAddresses(exLine(1), exLine(5)),
     )
     check result.kind == hrError
 
   test "Substitute ignores case when told to":
     let buffer = newTextBuffer("Foo foo FOO")
-    let result =
-      executeSubstitute(buffer, "foo", "x", "gi".parseSubstituteFlags, smRegex)
+    let result = executeSubstitute(buffer, "foo", "x", "gi".parseSubstituteFlags)
     check result.kind == hrSubstitute
     check result.hrSubstituteCount == 3
     check buffer.getLine(0) == "x x x"
 
   test "Substitute keeps multi-byte text around a case-folded match":
     let buffer = newTextBuffer("あÉaい éa")
-    let result =
-      executeSubstitute(buffer, "éa", "x", "i".parseSubstituteFlags, smRegex)
+    let result = executeSubstitute(buffer, "éa", "x", "i".parseSubstituteFlags)
     check result.kind == hrSubstitute
     check buffer.getLine(0) == "あxい éa"
 
@@ -1529,7 +1516,7 @@ suite "CommandModeHandler - executeSubstitute":
     let buffer = setupBuffer(@["hello"])
 
     let result = executeSubstitute(
-      buffer, "", "replacement", "".parseSubstituteFlags, smRegex, currentLine = 0
+      buffer, "", "replacement", "".parseSubstituteFlags, currentLine = 0
     )
     check result.kind == hrError
     check result.errorMessage == "Pattern required"
@@ -1538,7 +1525,7 @@ suite "CommandModeHandler - executeSubstitute":
     let buffer = setupBuffer(@["hello world"])
 
     let result = executeSubstitute(
-      buffer, "xyz", "replacement", "".parseSubstituteFlags, smRegex, currentLine = 0
+      buffer, "xyz", "replacement", "".parseSubstituteFlags, currentLine = 0
     )
     check result.kind == hrError
     check "Pattern not found" in result.errorMessage
@@ -1548,7 +1535,7 @@ suite "CommandModeHandler - executeSubstitute":
     discard buffer.insertText(BufferPosition(line: 0, column: 0), "hello")
 
     let result = executeSubstitute(
-      buffer, "hello", "hi\\nworld", "".parseSubstituteFlags, smRegex, currentLine = 0
+      buffer, "hello", "hi\\nworld", "".parseSubstituteFlags, currentLine = 0
     )
     check result.kind == hrSubstitute
     check buffer.len == 1
@@ -1565,7 +1552,6 @@ suite "CommandModeHandler - executeSubstitute":
       "foo",
       "replaced",
       "".parseSubstituteFlags,
-      smRegex,
       range = exAddresses(exLine(3), exLine(1)),
       currentLine = 0,
     )
@@ -1581,7 +1567,6 @@ suite "CommandModeHandler - executeSubstitute":
       ",$",
       "",
       "".parseSubstituteFlags,
-      smRegex,
       range = exAddresses(exLine(1), exLast(-1)),
       currentLine = 0,
     )
@@ -1597,7 +1582,6 @@ suite "CommandModeHandler - executeSubstitute":
       "foo",
       "bar",
       "".parseSubstituteFlags,
-      smRegex,
       range = exAddresses(exLine(0), exLast()),
       currentLine = 0,
     )
@@ -1608,9 +1592,8 @@ suite "CommandModeHandler - executeSubstitute":
     let buffer = newTextBuffer()
     discard buffer.insertText(BufferPosition(line: 0, column: 0), "hello world")
 
-    let result = executeSubstitute(
-      buffer, "hello ", "", "".parseSubstituteFlags, smRegex, currentLine = 0
-    )
+    let result =
+      executeSubstitute(buffer, "hello ", "", "".parseSubstituteFlags, currentLine = 0)
     check result.kind == hrSubstitute
     check result.hrSubstituteCount == 1
     check buffer.getLine(0) == "world"
@@ -1620,9 +1603,8 @@ suite "CommandModeHandler - executeSubstitute":
     discard buffer.insertText(BufferPosition(line: 0, column: 0), "hello world")
     buffer.readOnly = true
 
-    let result = executeSubstitute(
-      buffer, "hello", "hi", "".parseSubstituteFlags, smRegex, currentLine = 0
-    )
+    let result =
+      executeSubstitute(buffer, "hello", "hi", "".parseSubstituteFlags, currentLine = 0)
     check result.kind == hrError
     check result.errorMessage == "Buffer is read-only"
     check buffer.getLine(0) == "hello world"
@@ -2944,7 +2926,6 @@ suite "CommandModeHandler - Ex ranges cover closed folds whole":
       "foo",
       "bar",
       "".parseSubstituteFlags,
-      smRegex,
       range = exAddresses(exLine(2), exLine(2)),
       currentLine = 0,
     )
@@ -2962,7 +2943,6 @@ suite "CommandModeHandler - Ex ranges cover closed folds whole":
       "foo",
       "bar",
       "".parseSubstituteFlags,
-      smRegex,
       range = ExLineRange(kind: erkAll),
       currentLine = 0,
     )
@@ -3008,7 +2988,6 @@ suite "CommandModeHandler - Ex ranges cover closed folds whole":
       "foo",
       "bar",
       "".parseSubstituteFlags,
-      smRegex,
       range = exAddresses(exLine(2), exLine(2)),
       currentLine = 0,
     )

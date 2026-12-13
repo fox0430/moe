@@ -1692,7 +1692,7 @@ suite "Editor - autoSave":
       check e.activeBuffer.insertText(BufferPosition(line: 0, column: 0), "x").isOk
       let edited = e.activeBuffer.getLine(0)
       e.startSubstitutePreview()
-      e.updateSubstitutePreview("foo", "bar", "".parseSubstituteFlags, smRegex)
+      e.updateSubstitutePreview("foo", "bar", "".parseSubstituteFlags)
       check e.activeBuffer.getLine(0).startsWith("xbar")
       e.state.timing.lastAutoSave = getMonoTime() - initDuration(hours = 1)
 
@@ -1732,7 +1732,7 @@ suite "Editor - autoSave":
       some(BufferEditorConfig(trimTrailingWhitespace: some(true)))
     check e.activeBuffer.insertText(BufferPosition(line: 0, column: 0), "x").isOk
     e.startSubstitutePreview()
-    e.updateSubstitutePreview("zzz", "bar", "".parseSubstituteFlags, smRegex)
+    e.updateSubstitutePreview("zzz", "bar", "".parseSubstituteFlags)
     check e.state.ui.substitutePreview.swap.isNone
     e.state.timing.lastAutoSave = getMonoTime() - initDuration(hours = 1)
 
@@ -1754,7 +1754,7 @@ suite "Editor - autoSave":
     check e.loadFile(f).isOk
     check e.activeBuffer.insertText(BufferPosition(line: 0, column: 0), "x").isOk
     e.startSubstitutePreview()
-    e.updateSubstitutePreview("foo", "bar", "".parseSubstituteFlags, smRegex)
+    e.updateSubstitutePreview("foo", "bar", "".parseSubstituteFlags)
     e.cancelSubstitutePreview()
     e.state.timing.lastAutoSave = getMonoTime() - initDuration(hours = 1)
 
@@ -1875,7 +1875,7 @@ suite "Editor - autoBackup":
     check e.loadFile(file).isOk
     check e.activeBuffer.insertText(BufferPosition(line: 0, column: 0), "x").isOk
     e.startSubstitutePreview()
-    e.updateSubstitutePreview("foo", "bar", "".parseSubstituteFlags, smRegex)
+    e.updateSubstitutePreview("foo", "bar", "".parseSubstituteFlags)
     e.state.timing.lastInputTime = getMonoTime() - initDuration(hours = 1)
     e.state.timing.lastAutoBackup = getMonoTime() - initDuration(hours = 1)
 

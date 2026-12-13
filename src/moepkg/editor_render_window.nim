@@ -175,7 +175,8 @@ proc shownSearch(e: Editor): ShownSearch =
       # A range that names no line shows the last search, as in Vim.
       if lines.isSome:
         return ShownSearch(
-          spec: SearchSpec(pattern: target.pattern, match: target.match), lines: lines
+          spec: SearchSpec(pattern: target.pattern, noSmartcase: target.noSmartcase),
+          lines: lines,
         )
   else:
     typed = SearchSpec(pattern: state.incrementalSearchLine)
@@ -290,7 +291,7 @@ proc newLineStyleContext*(
   if textBuffer != nil and ctx.search.pattern.len > 0 and
       (ctx.searchLines.isNone or lineIndex in ctx.searchLines.get):
     result.searchRanges = line.findSearchMatchRanges(
-      ctx.search.pattern, e.state.input.search.ignoresCase(ctx.search), ctx.search.match
+      ctx.search.pattern, e.state.input.search.ignoresCase(ctx.search)
     )
 
   template preview(): untyped =
