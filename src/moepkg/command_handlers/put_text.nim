@@ -58,11 +58,30 @@ proc putSource*(
     # Line by line, each with its break: a CR before it goes with it, as in
     # CRLF, and one within the line breaks it.
     for line in reg.lines:
-      lines.add buffer.preparePastedText(line & "\n").withoutLastLineBreak.split('\n')
+      if '\r' in line or '\n' in line:
+        lines.add buffer.preparePastedText(line & "\n").withoutLastLineBreak.split('\n')
+      else:
+        lines.add buffer.preparePastedText(line)
   of rkBlock:
     for row in reg.lines:
       lines.add buffer.preparePastedRow(row)
   ok(initRegister(reg.kind, lines, reg.width))
+
+proc linesToPut(text: sink string, count: int, forward: bool): string =
+  ## Linewise `text` `count` times, as it goes in below a line (after its
+  ## line break, without the last one) or above one. `text` goes when this
+  ## returns, not at the end of the put.
+  result = newStringOfCap(text.len * count + 1)
+  if forward:
+    result.add '\n'
+  for _ in 1 .. count:
+    result.add text
+  if forward:
+    result.setLen(result.len - 1)
+
+proc firstNonBlankOf(buffer: TextBuffer, line: int): int =
+  ## `firstNonBlankColumn` of a line, its copy gone when this returns.
+  firstNonBlankColumn(buffer.getLine(line))
 
 template tryEdit(r: Result[(), string]) =
   ## Make the put fail with a buffer edit that does. (`discard ?` would read
@@ -234,28 +253,23 @@ proc putText*(
           line
       last = first + count * text.count('\n') - 1
     # Below a line, the lines start after its line break and drop their last.
-    var lines = newStringOfCap(text.len * count + 1)
+    var lines = linesToPut(move text, count, forward)
     if forward:
-      lines.add '\n'
-    for _ in 1 .. count:
-      lines.add text
-    if forward:
-      lines.setLen(lines.len - 1)
-      let lineEnd = BufferPosition(line: line, column: buffer.getLine(line).charLen)
-      tryEdit buffer.insertText(lineEnd, lines, openLine = olBelow)
+      let lineEnd = BufferPosition(line: line, column: buffer.getLineLen(line))
+      tryEdit buffer.insertText(lineEnd, move lines, openLine = olBelow)
     else:
       tryEdit buffer.insertText(
-        BufferPosition(line: line, column: 0), lines, openLine = olAbove
+        BufferPosition(line: line, column: 0), move lines, openLine = olAbove
       )
     area = PutArea(
       first: BufferPosition(line: first, column: 0),
-      last: BufferPosition(line: last, column: max(0, buffer.getLine(last).charLen - 1)),
+      last: BufferPosition(line: last, column: max(0, buffer.getLineLen(last) - 1)),
     )
     cursor =
       if pfCursorEnd in flags:
         BufferPosition(line: min(last + 1, buffer.len - 1), column: 0)
       else:
-        BufferPosition(line: first, column: firstNonBlankColumn(buffer.getLine(first)))
+        BufferPosition(line: first, column: buffer.firstNonBlankOf(first))
   elif asBlock:
     area = ?buffer.putBlock(
       state, source.lines, source.width, forward, count, pfCursorEnd in flags
@@ -264,7 +278,7 @@ proc putText*(
   elif text.len == 0:
     area = PutArea(first: cursor, last: cursor)
   else:
-    if forward and cursor.column < buffer.getLine(cursor.line).charLen:
+    if forward and cursor.column < buffer.getLineLen(cursor.line):
       inc cursor.column
     let
       start = cursor
@@ -298,7 +312,7 @@ proc putText*(
       if pfCursorEnd in flags:
         cursor = afterText
 
-  let lineLen = buffer.getLine(cursor.line).charLen
+  let lineLen = buffer.getLineLen(cursor.line)
   cursor.column = min(cursor.column, lineLen)
   if not state.resumesInsert:
     clampCursorToLastChar(cursor, lineLen)

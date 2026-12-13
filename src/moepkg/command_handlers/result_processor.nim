@@ -59,7 +59,7 @@ var frontLayerHook*: LayerHook = nil
   ## The layers in front of the mode handlers that run a key as it is: the
   ## command line, Search, Rename, Debug, a viewer's Ctrl-W and Recent File.
 var pasteHook*:
-  proc(e: Editor, text: string, letsHeldGo: bool): ReplayOutcome {.closure.} = nil
+  proc(e: Editor, text: sink string, letsHeldGo: bool): ReplayOutcome {.closure.} = nil
   ## Runs a paste taken from the typeahead (see `QueuedKey.letsHeldGo`). Wired
   ## from handler.nim, which pastes.
 
@@ -1167,7 +1167,9 @@ proc stuffKeys(e: Editor, outcome: ReplayOutcome): ReplayOutcome =
 
 proc runKey(manager: HandlerManager, e: Editor, ends: bool): ReplayOutcome
 
-proc runQueued(manager: HandlerManager, e: Editor, queued: QueuedKey): ReplayOutcome =
+proc runQueued(
+    manager: HandlerManager, e: Editor, queued: sink QueuedKey
+): ReplayOutcome =
   ## Run an input taken from the typeahead, but for keys, which the router
   ## reads where they are, and the marks the drain reads.
   case queued.kind
@@ -1189,7 +1191,7 @@ proc runQueued(manager: HandlerManager, e: Editor, queued: QueuedKey): ReplayOut
     if pasteHook.isNil:
       roContinue
     else:
-      pasteHook(e, queued.text, queued.letsHeldGo)
+      pasteHook(e, move queued.text, queued.letsHeldGo)
   of qkRepeatInsert:
     var outcome: ReplayOutcome
     e.asCommand:
@@ -1207,15 +1209,14 @@ proc drainTypeahead(
   e.drainTypeahead(
     outcome,
     proc(): ReplayOutcome =
-      let queued = e.keyRouter.typeahead.peekFirst
-      if queued.kind == qkKey:
+      if e.keyRouter.typeahead.peekFirst.kind == qkKey:
         let endsNow = ends
         ends = false
         manager.runKey(e, endsNow)
       else:
-        e.keyRouter.typeahead.popFirst()
+        var queued = e.keyRouter.typeahead.popFirst()
         e.replayDepths = queued.depths
-        manager.runQueued(e, queued),
+        manager.runQueued(e, move queued),
     proc() =
       e.settleInsertResume(),
   )
@@ -1232,14 +1233,14 @@ proc runKeyAndTypeahead*(
     roContinue
 
 proc runPasteAndTypeahead*(
-    manager: HandlerManager, e: Editor, text: string
+    manager: HandlerManager, e: Editor, text: sink string
 ): ReplayOutcome =
   ## Put a typed paste at the end of the typeahead and run it, as Vim reads
   ## its K_PS after the keys before it: the keys held for a mapping run first.
   manager.withTypeahead(e):
     e.keyRouter.typeahead.addLast QueuedKey(
       kind: qkPaste,
-      text: text,
+      text: move text,
       letsHeldGo: e.keyRouter.isHoldingKeys,
       depths: e.replayDepths,
     )

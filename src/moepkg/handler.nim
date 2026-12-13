@@ -391,7 +391,7 @@ proc endCommandForPaste(e: Editor, ended: bool): bool =
   if result:
     e.state.beep()
 
-proc handlePasteText(e: Editor, text: string, letsHeldGo = false): bool =
+proc handlePasteText(e: Editor, text: sink string, letsHeldGo = false): bool =
   ## Insert pasted text without triggering auto-indentation: a paste taken
   ## from the typeahead, after the keys before it. `letsHeldGo` if it ended
   ## keys held for a mapping.
@@ -418,7 +418,7 @@ proc handlePasteText(e: Editor, text: string, letsHeldGo = false): bool =
   let activeBuffer = e.activeBuffer()
 
   # Sanitize paste for `b`; skipped for raw buffers.
-  let pastedText = activeBuffer.preparePastedText(text)
+  let pastedText = activeBuffer.preparePastedText(move text)
   if pastedText.len == 0:
     return true
 
@@ -1192,21 +1192,21 @@ template asInput(e: Editor, body: untyped) =
   e.noteWaitAtPrompt()
   e.followThemePreview()
 
-proc dispatchPaste(e: Editor, text: string): bool =
+proc dispatchPaste(e: Editor, text: sink string): bool =
   ## Run a typed paste from the end of the typeahead, unless the more-prompt
   ## takes it. False when the editor decided to quit.
   if e.morePromptTakes():
     return true
   if e.windowManager.windows.len > 0:
     e.activeWindow.viewport.detachedFromCursor = false
-  e.handlerManager.runPasteAndTypeahead(e, text) != roQuit
+  e.handlerManager.runPasteAndTypeahead(e, move text) != roQuit
 
-proc handlePaste*(e: Editor, text: string): bool =
+proc handlePaste*(e: Editor, text: sink string): bool =
   ## Handle pasted text supplied by any frontend. False when the editor
   ## decided to quit.
   e.prepareForInput(false)
   e.asInput:
-    result = e.noteQuit(e.dispatchPaste(text))
+    result = e.noteQuit(e.dispatchPaste(move text))
 
 proc handlePasteEvent*(e: Editor, event: Event): bool =
   ## Compatibility adapter for Celina bracketed-paste events.
@@ -1470,9 +1470,9 @@ promptLayerHook = proc(e: Editor, keyCombo: KeyCombo): Option[ReplayOutcome] =
 frontLayerHook = proc(e: Editor, keyCombo: KeyCombo): Option[ReplayOutcome] =
   e.dispatchFrontLayers(keyCombo)
 
-pasteHook = proc(e: Editor, text: string, letsHeldGo: bool): ReplayOutcome =
+pasteHook = proc(e: Editor, text: sink string, letsHeldGo: bool): ReplayOutcome =
   e.asCommand:
-    discard e.handlePasteText(text, letsHeldGo)
+    discard e.handlePasteText(move text, letsHeldGo)
   e.settleInsertResume()
   roContinue
 
