@@ -126,6 +126,10 @@ type
       ## that goes by action also has to read `abbreviatedAction`.
     hostResultFilter*: HostResultFilter
     blockingWait*: BlockingWait
+    inputArrived*: proc(): bool {.closure, gcsafe, raises: [].}
+      ## Whether input waits for the frontend to read, asked by work that
+      ## goes on into a frame's spare time while none does. Nil: never asked,
+      ## and that work keeps to its share of a frame.
     waitingInPlace*: bool
       ## A command is waited for where it runs, as `BufWritePre` is: frames
       ## drawn meanwhile only draw, so no background work lands mid-write.

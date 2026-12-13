@@ -341,6 +341,20 @@ proc blockingWait(app: AsyncApp): BlockingWait =
         held.interrupted = false,
   )
 
+proc inputArrived(app: AsyncApp): proc(): bool {.closure, gcsafe, raises: [].} =
+  ## Whether input waits for `app`'s loop. What it reads goes back to the loop,
+  ## to be read next as if never taken.
+  proc(): bool {.gcsafe, raises: [].} =
+    {.cast(gcsafe).}:
+      try:
+        let events = app.readAvailableEvents()
+        if events.len == 0:
+          return false
+        app.unreadEvents(events)
+      except Exception:
+        discard
+      true
+
 proc applyFrontendRequests(editor: Editor, app: AsyncApp) =
   ## Drain editor-core requests that need concrete Celina app side effects.
   let mouseCapture = editor.state.takeMouseCaptureRequest()
@@ -382,6 +396,7 @@ proc runEditor(
 
   let frontendHooks = FrontendHooks(suspend: suspendFrontend, resume: resumeFrontend)
   editor.blockingWait = app.blockingWait()
+  editor.inputArrived = app.inputArrived()
 
   {.cast(gcsafe).}:
     app.onEventAsync proc(e: Event, app: AsyncApp): Future[EventResult] {.async.} =

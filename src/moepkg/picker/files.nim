@@ -191,6 +191,26 @@ proc advancePickerItems*(e: Editor, budget: Duration) =
   s.advancePicker(e.state.input.line.text, e.config.picker.fuzzy, some(rest))
   e.tellMatchFailures(s)
 
+proc advancePickerInSpareTime*(e: Editor, step: Duration, until: MonoTime) =
+  ## Go on bringing the open picker up to its source a `step` at a time, until
+  ## `until` or until input waits: a key that comes meanwhile waits a step at
+  ## most, as it does for a frame's share. A step that took nothing and left
+  ## the list whole ends it, so a source still at work is not waited for.
+  if e.inputArrived.isNil:
+    return
+  while true:
+    let s = e.state.picker
+    if s.isNil or getMonoTime() + step > until:
+      return
+    if not s.listing and s.matchedAll:
+      return
+    if e.inputArrived():
+      return
+    let before = s.items.len
+    e.advancePickerItems(step)
+    if s.items.len == before and s.matchedAll:
+      return
+
 proc waitInPlace(
     e: Editor, notice: string, done: proc(): bool, quiet = DurationZero
 ): bool =
