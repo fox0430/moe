@@ -6096,3 +6096,22 @@ suite "initHighlight: Java word colors":
     check colorAt(12) == EditorColorPairIndex.boolean
     check colorAt(17) == EditorColorPairIndex.builtinType
     check colorAt(21) == EditorColorPairIndex.identifier
+
+suite "Highlight - CSS state inside a comment over lines":
+  test "The state inside a comment does not hang on the code after it":
+    # The state entering line 2, inside the comment, must not depend on `: c`.
+    let
+      (_, withCode) = initHighlightIncrementalFromStr(
+        ".a {\n  b /* x\n  */ : c\n}",
+        0,
+        3,
+        TokenizerState(),
+        @[],
+        SourceLanguage.langCss,
+      )
+      (_, withoutCode) = initHighlightIncrementalFromStr(
+        ".a {\n  b /* x\n  */\n}", 0, 3, TokenizerState(), @[], SourceLanguage.langCss
+      )
+    check withCode[1].state == gtLongComment
+    check not withCode[1].lang.css.lineRestarted
+    check withCode[1] == withoutCode[1]

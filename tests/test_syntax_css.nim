@@ -17,7 +17,7 @@
 #                                                                              #
 #[############################################################################]#
 
-import std/[unittest, strutils]
+import std/[unittest, strutils, monotimes, times]
 
 import ../src/moepkg/syntax/[tokenizer, syntax_css]
 
@@ -298,10 +298,116 @@ suite "syntax_css - a rule or a declaration":
     check kindOf(".a {\n  a::before\n  {}\n}", "::before") == gtBuiltin
     check kindOf(".a {\n  input:default,\n  b { c: d }\n}", "input") == gtKeyword
     check kindOf(".a {\n  input:default,\n  b { c: d }\n}", "b") == gtKeyword
-    check kindOf(".a {\n  li:has-slotted, /* c */\n  b { c: d }\n}", "li") == gtKeyword
-    check kindOf(".a {\n  li:has-slotted, /* c */\n  b { c: d }\n}", "b") == gtKeyword
+    check kindOf(".a {\n  li:default, /* c */\n  b { c: d }\n}", "li") == gtKeyword
+    check kindOf(".a {\n  li:default, /* c */\n  b { c: d }\n}", "b") == gtKeyword
+    check kindOf(".a {\n  slot:has-slotted, /* c */\n  b { c: d }\n}", "b") == gtKeyword
     check kindOf(".a {\n  input:default, // c\n  b { c: d }\n}", "input", scss = true) ==
       gtKeyword
+    check kindOf(".a {\n  my-select:default,\n  b { c: d }\n}", "my-select") == gtKeyword
+    check kindOf(".a {\n  video:paused,\n  b { c: d }\n}", "video") == gtKeyword
+    check kindOf("@media print {\n  my-el:local(.x),\n  b {}\n}", "my-el") == gtKeyword
+    check kindOf(".a {\n  div:-moz-only-whitespace,\n  b {}\n}", "div") == gtKeyword
+    check kindOf(".a {\n  #{$p}:default,\n  b { c: d }\n}", ":default", scss = true) ==
+      gtBuiltin
+
+  test "Without '{', ';' or '}', 'name:value,' is a declaration for other values":
+    check kindOf(".a {\n  font-family:Arial,\n    sans-serif;\n}", "font-family") ==
+      gtKey
+    check kindOf(".a {\n  transition:opacity .3s,\n    transform .3s;\n}", "transition") ==
+      gtKey
+    check kindOf(".a {\n  background-position:left,\n    right;\n}", "left") ==
+      gtIdentifier
+
+  test "An unknown pseudo-class in a selector list over lines reads as a value up to its '{'":
+    # The first line guesses a value for `name:word,`; the lines without
+    # '{', ';' or '}' go on with the guess.
+    let list =
+      tokens(".a {\n  x-el:custom-state,\n  y-el:custom-state,\n  b { c: d }\n}")
+    check ("y-el", gtIdentifier) in list
+    check ("b", gtKeyword) in list
+
+  test "A line's own '{', ';' or '}' overrides the guess of the lines before":
+    check kindOf(".a {\n  animation-play-state:paused,\n    running;\n}", "running") ==
+      gtIdentifier
+    check kindOf(".a {\n  x-el:custom-state\n  , b { c: d }\n}", "b") == gtKeyword
+    check kindOf(".a {\n  x-el:custom-state,\n  b { c: d }\n}", "b") == gtKeyword
+    check kindOf(".a {\n  b\n  : c;\n}", "c") == gtIdentifier
+
+  test "A head cut after its name goes on on the next line":
+    let lines = tokens(".a {\n  b\n  : c\n  d;\n}")
+    check ("c", gtIdentifier) in lines
+    check ("d", gtIdentifier) in lines
+    check kindOf(".a {\n  b\n  :\n  c;\n}", "c") == gtIdentifier
+    let open = tokens(".a {\n  b\n  : c\n  d\n  ;\n}")
+    check ("c", gtIdentifier) in open
+    check ("d", gtIdentifier) in open
+    check kindOf(".a {\n  a\n  :hover,\n  b {}\n}", ":hover") == gtBuiltin
+    check kindOf(".a {\n  div\n  {\n    color: red;\n  }\n}", "div") == gtKeyword
+    let dashed = tokens(".a {\n  -webkit-user-modify\n  :read-only\n}")
+    check ("-webkit-user-modify", gtKey) in dashed
+    check ("read-only", gtIdentifier) in dashed
+    check kindOf(".a {\n  b\n  , c {}\n}", "c") == gtKeyword
+    let fonts = ".a {\n  font-family:Arial,\n    Helvetica,\n    sans-serif;\n}"
+    check kindOf(fonts, "Helvetica") == gtIdentifier
+    check kindOf(fonts, "sans-serif") == gtIdentifier
+    check kindOf(".a {\n  :is(\n    a,\n    b\n  ) { c: d }\n}", "b") == gtKeyword
+
+  test "Comments between a name and its ':' read as blanks":
+    let note = tokens(".a {\n  b\n  // note\n  : c\n  d;\n}", scss = true)
+    check ("c", gtIdentifier) in note
+    check ("d", gtIdentifier) in note
+    let inline = tokens(".a {\n  b /* x */ : c\n}")
+    check ("b", gtKey) in inline
+    check ("c", gtIdentifier) in inline
+    check kindOf(".a {\n  b /* x */\n  : c\n}", "c") == gtIdentifier
+    check kindOf(".a {\n  b /* x\n  */ : c\n}", "c") == gtIdentifier
+    check kindOf(".a {\n  b\n  /* x\n  */\n  : c\n}", "c") == gtIdentifier
+    check kindOf(".a {\n  -x /* y */\n  : z\n}", "z") == gtIdentifier
+    check kindOf(".a {\n  a /* x */ :hover,\n  b {}\n}", ":hover") == gtBuiltin
+
+  test "A comment after ':' is no blank":
+    check kindOf(".a {\n  a:/* c */hover {\n  }\n}", "a", scss = true) == gtKeyword
+    check kindOf(".a {\n  margin:/* c */auto {\n  }\n}", "margin", scss = true) ==
+      gtKeyword
+    check kindOf(".a {\n  margin:/* c */ auto {\n  }\n}", "margin", scss = true) == gtKey
+    # Without '{', ';' or '}' the head is read after the comment too, and the
+    # line reads as a selector as with '{'.
+    let pseudo = ".a {\n  a:/* c */hover,\n  b {}\n}"
+    for scss in [false, true]:
+      check kindOf(pseudo, "a", scss) == gtKeyword
+      check kindOf(pseudo, "hover", scss) ==
+        kindOf(".a {\n  a:/* c */hover {}\n}", "hover", scss)
+
+  test "A line rereads by how its statement began":
+    check kindOf(".x {\n  @extend .a,\n    .b;\n}", ".b", scss = true) == gtTypeName
+    check kindOf(".x {\n  @extend .a,\n    %b;\n}", "%b", scss = true) == gtTypeName
+    let nested = ".a {\n  font:\n    bold {\n      family: x;\n    }\n}"
+    check kindOf(nested, "bold", scss = true) == gtIdentifier
+    check kindOf(nested, "bold") == gtKeyword
+    check kindOf(".a {\n  $list:\n    a,\n    b;\n}", "b", scss = true) == gtIdentifier
+
+  test "The first code after a comment or string from a line before rereads its line":
+    check kindOf(".a {\n  x-el:custom-state /* c\n  */ , b { c: d }\n}", "b") ==
+      gtKeyword
+    check kindOf(".a {\n  x-el:custom-state /* c\n  */ /* d */ , b { c: d }\n}", "b") ==
+      gtKeyword
+
+  test "A comment or string closing at its line end keeps no mark over the line":
+    check not stateAfter(".a {\n  b: c /* x\n  */\n\n").lineRestarted
+    check not stateAfter(".a {\n  b: c /* x\n  */  \n").lineRestarted
+    check not stateAfter(".a {\n  b: \"x\\\n  y\"\n").lineRestarted
+    check not stateAfter(".a {\n  b: c /* x\n  */\f\n").lineRestarted
+    check not stateAfter(".a {\n  b: c /* x\n  */\v\n").lineRestarted
+
+  test "Newer pseudo-classes in a selector list":
+    check kindOf(".a {\n  li:target-current,\n  b { c: d }\n}", "li") == gtKeyword
+    check kindOf(".a {\n  li:target-before,\n  b { c: d }\n}", "li") == gtKeyword
+    check kindOf(".a {\n  li:target-after,\n  b { c: d }\n}", "li") == gtKeyword
+    check kindOf(".a {\n  h1:heading,\n  b { c: d }\n}", "h1") == gtKeyword
+    check kindOf(".a {\n  button:interest-source,\n  b { c: d }\n}", "button") ==
+      gtKeyword
+    check kindOf(".a {\n  div:interest-target,\n  b { c: d }\n}", "div") == gtKeyword
+    check kindOf(".a {\n  div :deep(.x),\n  b { c: d }\n}", "div") == gtKeyword
 
   test "Without '{', ';' or '}', a name with a leading '-' is a property":
     check kindOf(".a {\n  -webkit-user-modify:read-only\n}", "-webkit-user-modify") ==
@@ -620,7 +726,7 @@ suite "syntax_scss - SCSS":
     check kindOf("a { b: url(x#{$c}/a.png) }", "/a.png", scss = true) == gtStringLit
     check kindOf("a { b: url(#{$c}) d }", "d", scss = true) == gtIdentifier
     check stateAfter("a { b: url(#{$c}/x\n", scss = true) ==
-      CssState(blockDepth: 1, part: cpValue, parenDepth: 1)
+      CssState(blockDepth: 1, part: cpValue, head: chSpacedDeclaration, parenDepth: 1)
 
   test "'//' in url() after an interpolation does not decide a statement":
     let src = ".a {\n  b:url(#{$c}//x{y);\n  color: red;\n}"
@@ -667,6 +773,26 @@ suite "syntax_scss - SCSS":
     let src = ".a { b: " & "\"#{".repeat(200_000) & " }"
     discard tokens(src, scss = true)
     check stateAfter(src, scss = true).blockDepth == 1
+
+  test "A minified line reads no head for a statement its line ends":
+    # `cursor:default` asks whether a selector list follows by the line's
+    # last code: read per rule, that is quadratic on one line. Only a line
+    # without a terminator keeps the head for the next line.
+    for scss in [false, true]:
+      check stateAfter(".x{cursor:default;", scss).head == chNone
+      check stateAfter(".x{cursor:default}.y{cursor:default", scss).head == chDeclaration
+    # A loose guard against a hang; the linear read takes milliseconds.
+    let src = ".x{cursor:default;b:c}".repeat(40_000)
+    for scss in [false, true]:
+      var g: GeneralTokenizer
+      g.initGeneralTokenizer(src)
+      let start = getMonoTime()
+      while true:
+        g.cssLikeNextToken(scss)
+        if g.kind == gtEof:
+          break
+      check getMonoTime() - start < initDuration(seconds = 60)
+    check kindOf(".x{cursor:default}", "cursor") == gtKey
 
   test "A call in url() is an expression in SCSS":
     let toks = tokens("a { b: url(map-get($m, a)); }", scss = true)

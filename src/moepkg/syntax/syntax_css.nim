@@ -31,7 +31,7 @@ const
   NameChars = NameStartChars + {'0' .. '9', '-'}
   DecChars = {'0' .. '9'}
   Letters = {'A' .. 'Z', 'a' .. 'z'}
-  BlankChars = {' ', '\t'}
+  BlankChars = {' ', '\t', '\v', '\f'} ## What the lexer skips as blank within a line.
   SelectorOperators = {'*', '>', '+', '~', '|', '=', '^', '$'}
   ValueOperators = {'+', '-', '*', '/', '=', '<', '>', '~', '^', '|', '?'}
   SignBlockers = NameChars + {')'}
@@ -51,30 +51,37 @@ const
     ## At-rules whose first name is a function or a mixin.
   ScssSelectorAtKeywords = ["at-root", "extend"] ## At-rules whose prelude is a selector.
   PseudoNames = [
-    "active", "after", "any-link", "autofill", "backdrop", "before", "blank",
-    "buffering", "checked", "closed", "cue", "current", "defined", "dir", "disabled",
-    "empty", "enabled", "file-selector-button", "first-child", "first-letter",
-    "first-line", "first-of-type", "focus", "focus-visible", "focus-within",
-    "fullscreen", "future", "global", "has", "highlight", "host", "host-context",
-    "hover", "in-range", "indeterminate", "invalid", "is", "lang", "last-child",
-    "last-of-type", "link", "local-link", "marker", "modal", "muted", "not",
-    "nth-child", "nth-col", "nth-last-child", "nth-last-col", "nth-last-of-type",
-    "nth-of-type", "only-child", "only-of-type", "open", "optional", "out-of-range",
-    "part", "past", "picture-in-picture", "placeholder", "placeholder-shown", "playing",
-    "popover-open", "read-only", "read-write", "required", "root", "scope", "seeking",
-    "selection", "slotted", "stalled", "state", "target", "target-within",
-    "user-invalid", "user-valid", "valid", "visited", "volume-locked", "where",
+    "active", "active-view-transition", "active-view-transition-type", "after",
+    "any-link", "autofill", "backdrop", "before", "blank", "buffering", "checked",
+    "closed", "cue", "current", "deep", "defined", "dir", "disabled", "empty",
+    "enabled", "file-selector-button", "first-child", "first-letter", "first-line",
+    "first-of-type", "focus", "focus-visible", "focus-within", "fullscreen", "future",
+    "global", "has", "has-slotted", "heading", "highlight", "host", "host-context",
+    "hover", "in-range", "indeterminate", "interest-source", "interest-target",
+    "invalid", "is", "lang", "last-child", "last-of-type", "link", "local-link",
+    "marker", "matches", "modal", "muted", "not", "nth-child", "nth-col",
+    "nth-last-child", "nth-last-col", "nth-last-of-type", "nth-of-type", "only-child",
+    "only-of-type", "open", "optional", "out-of-range", "part", "past",
+    "picture-in-picture", "placeholder", "placeholder-shown", "playing", "popover-open",
+    "read-only", "read-write", "required", "root", "scope", "seeking", "selection",
+    "slotted", "stalled", "state", "target", "target-after", "target-before",
+    "target-current", "target-within", "user-invalid", "user-valid", "valid", "visited",
+    "volume-locked", "where", "xr-overlay",
   ]
     ## Pseudo-classes and -elements that `name:pseudo` takes for a selector.
     ## Those that are also values (`left`, `default`, `paused`) are left out,
     ## so `float:left` stays a declaration. CSS Modules' `:local` is left out
     ## for `background-attachment:local`.
+  ValuePseudoNames = ["default", "local", "paused"]
+    ## Pseudo-classes left out of `PseudoNames` that a selector list in a block
+    ## uses: `input:default,` is a selector, `cursor:default` a declaration.
   PseudoKeywordArgs = ["dir", "highlight", "lang", "part", "state"]
     ## Pseudo-classes and -elements whose argument is a name, not a selector.
   VendorPrefixes = ["-moz-", "-ms-", "-o-", "-webkit-"]
-  VendorPseudoNames =
-    ["any", "focusring", "full-screen", "input-placeholder", "ui-invalid"]
-    ## Prefixed pseudo-classes besides the prefixed `PseudoNames`.
+  VendorPseudoNames = [
+    "any", "focusring", "full-screen", "input-placeholder", "only-whitespace",
+    "ui-invalid",
+  ] ## Prefixed pseudo-classes besides the prefixed `PseudoNames`.
 
 func isEscapeAt(buf: cstring, pos: int): bool =
   buf[pos] == '\\' and buf[pos + 1] notin eolChars
@@ -130,6 +137,13 @@ func prevNonBlank(buf: cstring, pos: int): int =
     dec result
   if result >= 0 and buf[result] in {'\n', '\r'}:
     result = -1
+
+func restOfLineBlank(buf: cstring, pos: int): bool =
+  ## Nothing but blanks from `pos` to the end of its line.
+  var p = pos
+  while buf[p] in BlankChars:
+    inc p
+  buf[p] in eolChars
 
 func inLayerNames(buf: cstring, pos: int): bool =
   ## `pos` is in the name list of `@layer` (`@layer reset, framework.base`).
@@ -244,6 +258,33 @@ func scanString(buf: cstring, pos: int, scss: bool): int =
   var continued: bool
   buf.scanStringBody(pos + 1, buf[pos], scss, continued)
 
+func closedCommentEnd(buf: cstring, pos: int): int =
+  ## Past the comment opening at `pos` when its line closes it, or -1.
+  var p = pos + 2
+  while not (buf[p] == '*' and buf[p + 1] == '/'):
+    if buf[p] in eolChars:
+      return -1
+    inc p
+  p + 2
+
+func skipTrivia(buf: cstring, pos: int, scss: bool): tuple[pos: int, blank: bool] =
+  ## Past the blanks and the comments the line closes from `pos`: the first
+  ## code on the line, or -1 at its end, an SCSS `//` or a comment left open;
+  ## `blank` when a blank was crossed. A comment alone is no blank.
+  var p = pos
+  while true:
+    if buf[p] in BlankChars:
+      result.blank = true
+      inc p
+    elif buf[p] == '/' and buf[p + 1] == '*':
+      p = buf.closedCommentEnd(p)
+      if p < 0:
+        return (-1, result.blank)
+    elif buf[p] in eolChars or (scss and buf[p] == '/' and buf[p + 1] == '/'):
+      return (-1, result.blank)
+    else:
+      return (p, result.blank)
+
 func lastCodeChar(buf: cstring, pos: int, scss: bool): int =
   ## Index of the last non-blank char on the line of `pos`, from `pos`, outside
   ## comments; `pos` when none.
@@ -251,12 +292,9 @@ func lastCodeChar(buf: cstring, pos: int, scss: bool): int =
   var p = pos
   while buf[p] notin eolChars:
     if buf[p] == '/' and buf[p + 1] == '*':
-      inc p, 2
-      while not (buf[p] == '*' and buf[p + 1] == '/'):
-        if buf[p] in eolChars:
-          return
-        inc p
-      inc p, 2
+      p = buf.closedCommentEnd(p)
+      if p < 0:
+        return
     elif scss and buf[p] == '/' and buf[p + 1] == '/':
       return
     elif buf[p] in {'"', '\''}:
@@ -338,6 +376,7 @@ proc endStatement(g: var GeneralTokenizer) =
   ## Back to the start of a statement, dropping what an unclosed bracket or
   ## interpolation left.
   g.lang.css.part = cpStatement
+  g.lang.css.head = chNone
   g.lang.css.parenDepth = 0
   g.lang.css.nameKind = gtEof
   g.lang.css.inAttribute = false
@@ -358,12 +397,9 @@ func skipToTerminator(buf: cstring, pos: int, scss: bool): int =
       p = buf.scanString(p, scss)
     of '/':
       if buf[p + 1] == '*':
-        inc p, 2
-        while not (buf[p] == '*' and buf[p + 1] == '/'):
-          if buf[p] in eolChars:
-            return -1
-          inc p
-        inc p, 2
+        p = buf.closedCommentEnd(p)
+        if p < 0:
+          return -1
       elif scss and buf[p + 1] == '/':
         return -1
       else:
@@ -385,62 +421,155 @@ func skipToTerminator(buf: cstring, pos: int, scss: bool): int =
     else:
       inc p, (if buf.isEscapeAt(p): 2 else: 1)
 
-func looksLikeDeclaration(buf: cstring, pos: int, spaced: bool, scss: bool): bool =
-  ## `name:` and then a blank or the line end, or, unless `spaced`, a value
-  ## other than a known pseudo-class (`color:red`, not `a:hover`).
-  if buf[pos] == '*' and buf.nameStartsAt(pos + 1):
-    # The IE `*property` hack.
-    return buf.looksLikeDeclaration(pos + 1, spaced, scss)
-  if not (buf.nameStartsAt(pos) or buf.opensInterpolation(pos, scss)):
-    return false
-  var p = pos
-  while true:
-    if buf.opensInterpolation(p, scss):
-      p = buf.skipInterpolation(p, scss)
-    elif buf.continuesName(p, scss):
-      p = buf.scanName(p)
-    else:
-      break
-  while buf[p] in BlankChars:
-    inc p
+func nextCode(buf: cstring, pos: int, scss: bool): int =
+  ## The first code from `pos` on its line, past blanks and the comments the
+  ## line closes; -1 when the line has none left.
+  buf.skipTrivia(pos, scss).pos
+
+func codeAfterColon(buf: cstring, colon: int, dash, scss: bool): int =
+  ## The code after the `:` at `colon` after a name of a statement in a
+  ## block, read as a selector's pseudo-class; -1 when the `:` begins a
+  ## declaration only: a blank or the line end after it, or a name starting
+  ## with `-`. A comment is no blank (`a:/**/hover` is `a:hover`).
+  # No tag starts with `-`: a prefixed or custom property.
+  if dash:
+    return -1
+  let after = buf.skipTrivia(colon + 1, scss)
+  if after.blank: -1 else: after.pos
+
+func shapeAfterName(buf: cstring, pos: int, dash, scss: bool): CssHead =
+  ## How a statement in a block begins, given its name up to `pos`; `dash`
+  ## when the name starts with `-`. `name:` and a value other than a known
+  ## pseudo-class reads as a declaration (`color:red`, not `a:hover`).
+  var p = buf.nextCode(pos, scss)
+  if p < 0:
+    return if dash: chDashName else: chName
   if buf[p] != ':':
-    return false
-  if buf[pos] == '-':
-    # No tag starts with `-`: a prefixed or custom property.
-    return true
-  inc p
-  if buf[p] in BlankChars + eolChars:
-    return true
-  if spaced or buf[p] == ':':
-    return false
-  if not buf.nameStartsAt(p):
-    return true
+    return chRule
+  p = buf.codeAfterColon(p, dash, scss)
+  if p < 0:
+    return chSpacedDeclaration
+  if buf[p] == ':' or not buf.nameStartsAt(p):
+    return if buf[p] == ':': chRuleWithColon else: chDeclaration
   let name = buf.lowerSlice(p, buf.scanName(p))
   for prefix in VendorPrefixes:
     if name.startsWith(prefix):
       # `:-moz-focusring` is a selector, `transition:-webkit-transform` not.
       let rest = name[prefix.len .. ^1]
-      return rest notin PseudoNames and rest notin VendorPseudoNames
-  # A line ending in `,` goes on with a selector list (`input:default,`).
-  name notin PseudoNames and buf[buf.lastCodeChar(p, scss)] != ','
+      return
+        if rest in PseudoNames or rest in VendorPseudoNames:
+          chRuleWithColon
+        else:
+          chDeclaration
+  if name in PseudoNames:
+    return chRuleWithColon
+  # `input:default,` goes on with a selector list, `font-family:Arial,` with a
+  # value.
+  if name in ValuePseudoNames and buf[buf.lastCodeChar(p, scss)] == ',':
+    chRuleWithColon
+  else:
+    chDeclaration
 
-proc statementPart(g: GeneralTokenizer, pos: int, scss: bool): CssPart =
-  ## What the statement starting at `pos` is. At the top level it is a rule;
-  ## in a block, nested rules and declarations mix, and the first `{`, `;` or
-  ## `}` on the line tells them apart.
-  if scss and g.buf[pos] == '$':
-    return cpProperty
-  if g.lang.css.blockDepth == 0:
-    return cpSelector
-  let terminator = g.buf.skipToTerminator(pos, scss)
-  if terminator >= 0:
-    if g.buf[terminator] != '{':
-      return cpProperty
+func headStart(buf: cstring, pos: int): int =
+  ## Where the name of the statement starting at `pos` starts.
+  # The IE `*property` hack.
+  if buf[pos] == '*' and buf.nameStartsAt(pos + 1):
+    pos + 1
+  else:
+    pos
+
+func headNameEnd(buf: cstring, start: int, scss: bool): int =
+  ## The end of the name a statement in a block begins with at `start`; -1
+  ## when it begins with no name.
+  if not (buf.nameStartsAt(start) or buf.opensInterpolation(start, scss)):
+    return -1
+  result = start
+  while true:
+    if buf.opensInterpolation(result, scss):
+      result = buf.skipInterpolation(result, scss)
+    elif buf.continuesName(result, scss):
+      result = buf.scanName(result)
+    else:
+      break
+
+func headShape(buf: cstring, pos: int, scss: bool): CssHead =
+  ## How the statement starting at `pos` in a block begins.
+  let
+    start = buf.headStart(pos)
+    nameEnd = buf.headNameEnd(start, scss)
+  if nameEnd < 0:
+    chRule
+  else:
+    buf.shapeAfterName(nameEnd, buf[start] == '-', scss)
+
+func startsSpacedDeclaration(buf: cstring, pos: int, scss: bool): bool =
+  ## Whether the statement starting at `pos` in a block begins as
+  ## `chSpacedDeclaration`, without reading its value.
+  let
+    start = buf.headStart(pos)
+    nameEnd = buf.headNameEnd(start, scss)
+  if nameEnd < 0:
+    return false
+  let colon = buf.nextCode(nameEnd, scss)
+  colon >= 0 and buf[colon] == ':' and
+    buf.codeAfterColon(colon, buf[start] == '-', scss) < 0
+
+func isRule(head: CssHead, terminator: char, scss: bool): bool =
+  ## Whether a statement in a block that began as `head` is a rule on a line
+  ## whose first `{`, `;` or `}` is `terminator` (`'\0'` for none): one of
+  ## them tells, and without one the start is a guess.
+  case terminator
+  of '{':
     # An SCSS nested property, as `font: {` or `margin: auto {`.
-    if scss and g.buf.looksLikeDeclaration(pos, spaced = true, scss):
-      return cpProperty
-    return cpSelector
-  if g.buf.looksLikeDeclaration(pos, spaced = false, scss): cpProperty else: cpSelector
+    not (scss and head == chSpacedDeclaration)
+  of ';', '}':
+    false
+  else:
+    head in {chRuleWithColon, chRule, chName}
+
+proc startStatement(g: var GeneralTokenizer, pos: int, scss: bool) =
+  ## Decides what the statement starting at `pos` is. At the top level it is
+  ## a rule; in a block, nested rules and declarations mix.
+  if scss and g.buf[pos] == '$':
+    g.lang.css.part = cpProperty
+  elif g.lang.css.blockDepth == 0:
+    g.lang.css.part = cpSelector
+  else:
+    # The head is kept for the statement's later lines, so a line with a
+    # terminator, which ends the statement, skips reading it: on a minified
+    # line that would cost a scan per rule.
+    let terminator = g.buf.skipToTerminator(pos, scss)
+    let isRule =
+      if terminator >= 0:
+        g.lang.css.head = chNone
+        g.buf[terminator] == '{' and
+          not (scss and g.buf.startsSpacedDeclaration(pos, scss))
+      else:
+        g.lang.css.head = g.buf.headShape(pos, scss)
+        g.lang.css.head.isRule('\0', scss)
+    g.lang.css.part = if isRule: cpSelector else: cpProperty
+
+proc redecideLine(g: var GeneralTokenizer, pos: int, scss: bool) =
+  ## At the first code of a line going on with a statement in a block: the
+  ## line reads by how the statement began and the line's own first `{`,
+  ## `;` or `}`, so a guess on a line without one colors only such lines.
+  let before = g.lang.css.head
+  if before in {chName, chDashName}:
+    # The head cut after its name goes on here, as if on one line.
+    g.lang.css.head = g.buf.shapeAfterName(pos, before == chDashName, scss)
+  let
+    head = g.lang.css.head
+    terminator = g.buf.skipToTerminator(pos, scss)
+  if head.isRule((if terminator < 0: '\0' else: g.buf[terminator]), scss):
+    g.lang.css.part = cpSelector
+  else:
+    # The `:` of `name:` is behind when a line before ended past it.
+    g.lang.css.part =
+      if before in {chSpacedDeclaration, chDeclaration, chRuleWithColon}:
+        cpValue
+      else:
+        cpProperty
+    g.lang.css.inAttribute = false
 
 func enclosingPseudo(buf: cstring, pos: int): string =
   ## The name, lowercased, of the pseudo-class whose parentheses hold `pos`
@@ -736,6 +865,8 @@ proc cssLikeNextToken*(g: var GeneralTokenizer, scss: bool) =
     else:
       g.kind = gtLongComment
       pos = g.scanBlockComment(pos)
+      if g.state == gtNone:
+        g.lang.css.lineRestarted = not buf.restOfLineBlank(pos)
   elif g.state == gtStringLit:
     case buf[pos]
     of '\0':
@@ -752,23 +883,34 @@ proc cssLikeNextToken*(g: var GeneralTokenizer, scss: bool) =
       inc pos, (if buf[pos] == '\r' and buf[pos + 1] == '\n': 2 else: 1)
     else:
       pos = g.lexString(pos, g.lang.css.stringQuote, scss)
+      if g.state == gtNone:
+        g.lang.css.lineRestarted = not buf.restOfLineBlank(pos)
   else:
-    if not g.lang.css.inInterpolation and
-        (g.lang.css.inUrl or g.lang.css.nameKind != gtEof) and buf.prevNonBlank(pos) < 0:
+    # At the start of a line: nothing but blanks before `pos` on the line, or
+    # a comment or string from a line before. Not judged by the line break,
+    # which Markdown takes in a code block.
+    let lineStart =
+      not g.lang.css.inInterpolation and
+      (buf.prevNonBlank(pos) < 0 or g.lang.css.lineRestarted)
+    if lineStart:
       # A bare `url(` argument and a name end with their line. An
       # interpolation goes on over lines up to its `}`; an unclosed one ends
-      # with the statement. Checked at the line's first token, not its line
-      # break, which Markdown takes in a code block.
+      # with the statement.
       g.lang.css.inUrl = false
       g.lang.css.nameKind = gtEof
+    if buf[pos] notin BlankChars + eolChars:
+      if lineStart and g.lang.css.head != chNone and
+          g.lang.css.part in {cpSelector, cpProperty, cpValue}:
+        g.redecideLine(pos, scss)
+      g.lang.css.lineRestarted = false
     let
       c = buf[pos]
       css = g.lang.css
     if c == '\0':
       g.kind = gtEof
-    elif c in {' ', '\t' .. '\r'}:
+    elif c in BlankChars + {'\n', '\r'}:
       g.kind = gtWhitespace
-      while buf[pos] in {' ', '\t' .. '\r'}:
+      while buf[pos] in BlankChars + {'\n', '\r'}:
         inc pos
     elif (
       css.inUrl and not css.inInterpolation and buf[pos] notin {')'} + eolChars and
@@ -785,6 +927,11 @@ proc cssLikeNextToken*(g: var GeneralTokenizer, scss: bool) =
     elif c == '/' and buf[pos + 1] == '*':
       g.kind = gtLongComment
       pos = g.scanBlockComment(pos + 2)
+      if g.state == gtNone:
+        for i in g.start ..< pos:
+          if buf[i] in eolChars:
+            g.lang.css.lineRestarted = not buf.restOfLineBlank(pos)
+            break
     elif scss and c == '/' and buf[pos + 1] == '/':
       g.kind = gtComment
       while buf[pos] notin eolChars:
@@ -793,7 +940,7 @@ proc cssLikeNextToken*(g: var GeneralTokenizer, scss: bool) =
       g.kind = gtOperator
       if css.part == cpStatement and not css.inInterpolation:
         # `#{&}--primary:hover {`: decided from the start of the statement.
-        g.lang.css.part = g.statementPart(pos, scss)
+        g.startStatement(pos, scss)
       if not css.inInterpolation and css.part in {cpValue, cpAtRule} and
           buf.followsUrlParen(pos):
         # `url(#{$cdn}/a.png)`: the rest after it is still the argument.
@@ -844,7 +991,7 @@ proc cssLikeNextToken*(g: var GeneralTokenizer, scss: bool) =
       pos = g.lexValue(pos, scss, prelude = false)
     else:
       if css.part == cpStatement:
-        g.lang.css.part = g.statementPart(pos, scss)
+        g.startStatement(pos, scss)
       case g.lang.css.part
       of cpStatement, cpSelector:
         pos = g.lexSelector(pos, scss)
