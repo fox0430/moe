@@ -395,6 +395,14 @@ suite "hasUpperCase: regex syntax":
     check not hasUpperCase("(?x)foo # Note")
     check hasUpperCase("(?x)Foo # note")
 
+  test "A byte that is not UTF-8 never counts, nor hides a capital":
+    # Plain text with such a byte is searchable, so its capitals count.
+    check hasUpperCase("FOO\xff")
+    check hasUpperCase("\xffFOO")
+    check hasUpperCase("\\<FOO\xff\\>")
+    check not hasUpperCase("foo\xff")
+    check not shouldIgnoreCase("FOO\xff", ignorecase = true, smartcase = true)
+
   test "A pattern that does not parse never counts":
     check not hasUpperCase("(?P<Na")
 

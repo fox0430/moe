@@ -19,11 +19,12 @@
 
 ## Reading the syntax of a regex as nim-regex reads it.
 
-import std/strutils
+import std/[options, strutils]
+from std/unicode import add
 
 import pkg/regex/[parser, types, common]
 
-import char_case
+import char_case, unicode_utils
 
 proc skipClass*(s: string, start: int): int =
   ## The index of the `]` closing the `[...]` class whose items start at
@@ -63,19 +64,71 @@ proc skipPattern*(s: string, start: int): int =
       i.inc
   min(i, s.len)
 
+type PatternItem = object ## A piece of a pattern as the regex reads it.
+  case isByte: bool
+  of true:
+    byte: char ## Not UTF-8, which the regex refuses: it stands for itself
+  of false:
+    node: Node
+
+proc readPattern(pattern: string): Option[seq[PatternItem]] =
+  ## `pattern` as the regex parses it. A byte that is not UTF-8 stands for
+  ## itself, after a backslash too, and the pieces between such bytes are
+  ## parsed each on its own. None when a piece does not parse, or when such a
+  ## byte comes after a `(?x)`, as a comment may run over it.
+  var
+    items: seq[PatternItem]
+    verbose = false
+    start = 0
+    i = 0
+  while i <= pattern.len:
+    let size = pattern.runeSizeAt(i)
+    if i < pattern.len and not (size == 1 and pattern[i].uint8 >= 0x80'u8):
+      i += size
+      continue
+    var piece = pattern[start ..< i]
+    if i < pattern.len:
+      var backslashes = 0
+      while backslashes < piece.len and piece[piece.high - backslashes] == '\\':
+        backslashes.inc
+      if backslashes mod 2 == 1:
+        piece.setLen(piece.len - 1)
+    if piece.len > 0:
+      let exp =
+        try:
+          parse(piece)
+        except RegexError:
+          return
+      for n in exp.s:
+        if n.kind == reFlags:
+          for f in n.flags:
+            if f == flagVerbose:
+              verbose = true
+            elif f == flagNotVerbose:
+              verbose = false
+        items.add PatternItem(isByte: false, node: n)
+    if i < pattern.len:
+      if verbose:
+        return
+      items.add PatternItem(isByte: true, byte: pattern[i])
+    i.inc
+    start = i
+  some(items)
+
 proc hasUpperLiteral*(pattern: string): bool =
   ## Whether regex `pattern` has an upper case letter it matches as it is, by
   ## its parse: a literal, a class item or a class range end (`[!-~]` has
   ## none). An escape that parses to a letter counts (`\Q`, `\x41`); one that
   ## parses to a class or a property (`\S`, `\p{Lu}`) does not, nor do group
-  ## flags and names or `(?x)` comments. False when `pattern` does not parse,
-  ## as then it matches nothing.
-  let exp =
-    try:
-      parse(pattern)
-    except RegexError:
-      return false
-  for n in exp.s:
+  ## flags and names, `(?x)` comments or bytes that are not UTF-8. False when
+  ## `pattern` does not parse, as then it matches nothing.
+  let items = pattern.readPattern
+  if items.isNone:
+    return false
+  for item in items.get:
+    if item.isByte:
+      continue
+    let n = item.node
     case n.kind
     of reChar:
       if n.cp.utfIsUpper:
@@ -90,3 +143,82 @@ proc hasUpperLiteral*(pattern: string): bool =
     else:
       discard
   false
+
+proc turnsOnVerbose*(pattern: string): bool =
+  ## Whether regex `pattern` turns on verbose mode, as `(?x)` or `(?x:...)`,
+  ## anywhere. False when it does not parse.
+  let items = pattern.readPattern
+  if items.isSome:
+    for item in items.get:
+      if not item.isByte and item.node.kind in {reFlags, reGroupStart} and
+          flagVerbose in item.node.flags:
+        return true
+  false
+
+type PlainText* = object ## What a regex that is plain text matches.
+  text*: string ## Unescaped
+  caseless*: Option[bool] ## As a leading `(?i)` or `(?-i)` sets it
+
+proc plainText*(pattern: string): Option[PlainText] =
+  ## What `pattern` matches when the regex parses it to characters only, as
+  ## the regex itself reads it, after group flags only at the start. Of the
+  ## flags only `i` changes what plain text matches, but `u` is not taken. A
+  ## byte that is not UTF-8 stands for itself.
+  let items = pattern.readPattern
+  if items.isNone:
+    return
+  var p = PlainText()
+  for item in items.get:
+    if item.isByte:
+      p.text.add item.byte
+      continue
+    let n = item.node
+    case n.kind
+    of reChar:
+      p.text.add n.cp
+    of reFlags:
+      if p.text.len > 0:
+        return
+      for f in n.flags:
+        case f
+        of flagCaseInsensitive:
+          p.caseless = some(true)
+        of flagNotCaseInsensitive:
+          p.caseless = some(false)
+        of flagUnicode, flagNotUnicode:
+          return
+        else:
+          discard
+    else:
+      return
+  if p.text.len > 0:
+    result = some(p)
+
+type VimBounds* = object
+  ## Where a pattern has Vim's `\<` and `\>`, which the regex reads as `<`
+  ## and `>`.
+  afterFlags*: int ## Where the group flags at its start, as `(?i)`, end
+  at*: seq[int] ## The byte each `\<` and `\>` starts at
+
+proc vimBounds*(pattern: string): VimBounds =
+  ## The `\<` and `\>` of `pattern` out of a `[...]` class. A `(?x)` comment
+  ## is not looked for: a pattern that turns on verbose mode takes no bound.
+  var i = 0
+  while pattern.continuesWith("(?", i):
+    var j = i + 2
+    while j < pattern.len and pattern[j] in {'a' .. 'z', 'A' .. 'Z', '-'}:
+      j.inc
+    if j >= pattern.len or pattern[j] != ')':
+      break
+    i = j + 1
+  result.afterFlags = i
+  while i < pattern.len:
+    case pattern[i]
+    of '\\':
+      if i + 1 < pattern.len and pattern[i + 1] in {'<', '>'}:
+        result.at.add i
+      i += 2
+    of '[':
+      i = pattern.skipClass(i + 1) + 1
+    else:
+      i.inc

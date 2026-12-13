@@ -18,58 +18,17 @@
 #[############################################################################]#
 
 ## Buffer search: regex-based forward/backward search, per-line match ranges,
-## literal (* and #) / current-word match enumeration. Compiled regexes are
+## literal (* and #) / current-word match enumeration. Compiled patterns are
 ## memoised in a single private slot to avoid recompiling on every keystroke.
 
 import std/[algorithm, monotimes, options, sequtils, strutils, times, unicode]
 
 import pkg/regex
 
-import ../[primitives, unicode_utils, char_case, char_class]
+import ../[primitives, unicode_utils, char_case, char_class, regex_syntax]
 import core, valid_utf8
 
 export SearchMatch
-
-type RegexPattern = ref object
-  ## A pattern / and ? and a typed :s look for as a regex, compiled.
-  text: string
-  ignorecase: bool
-  re: Option[Regex2] ## none when it does not compile
-
-var regexCache: RegexPattern
-
-proc regexPattern(text: string, ignorecase: bool): RegexPattern =
-  ## `text`, not empty, compiled. The last one is kept, a failure too:
-  ## callers match line by line, and a pattern still being typed often does
-  ## not compile.
-  assert text.len > 0, "an empty pattern matches nothing, and is not compiled"
-  let c = regexCache
-  if c != nil and c.text == text and c.ignorecase == ignorecase:
-    return c
-  let flags =
-    if ignorecase:
-      {regexCaseless}
-    else:
-      default(set[RegexFlag])
-  result = RegexPattern(text: text, ignorecase: ignorecase)
-  try:
-    result.re = some(re2(text, flags))
-  except RegexError:
-    discard
-  regexCache = result
-
-proc isSearchable(pattern: string, ignorecase: bool, match: SearchMatch): bool =
-  ## Whether `pattern` is one `match` can look for: not empty, and a regex
-  ## that compiles when it reads one.
-  pattern.len > 0 and (match != smRegex or regexPattern(pattern, ignorecase).re.isSome)
-
-proc invalidRegex*(pattern: string, ignorecase: bool, match: SearchMatch): string =
-  ## "Invalid regex: `pattern`" when `match` reads `pattern` as a regex that
-  ## does not compile, empty otherwise.
-  if pattern.len > 0 and not pattern.isSearchable(ignorecase, match):
-    "Invalid regex: " & pattern
-  else:
-    ""
 
 type
   LiteralChar = object
@@ -78,18 +37,14 @@ type
     floating: bool # No base: composing characters, which any character may hold
     composing: seq[Rune]
 
-  LiteralPattern = ref object
-    ## Text * and # (smWord) and g* and g# (smLiteral) look for as it is, ready
-    ## to match against each line.
+  LiteralPattern = object
+    ## Text a search looks for as it is, ready to match against each line.
     text: string
     chars: seq[LiteralChar]
     ignorecase: bool
-    match: SearchMatch
     boundsStart, boundsEnd: bool # Vim's `\<` and `\>`
     exact: bool # A match is `text` byte for byte
     notFirst: set[char] # ASCII characters no match starts with
-
-var literalCache: LiteralPattern
 
 proc literalChars(runes: openArray[Rune], ignorecase: bool): seq[LiteralChar] =
   ## `runes` as characters. As in Vim's match_composing(), only a character
@@ -112,30 +67,151 @@ proc takes(want: LiteralChar, r: Rune, ignorecase: bool): bool =
     (if ignorecase and want.composing.len == 0: r.utfFold else: r) == want.base
 
 proc literalPattern(
-    text: string, ignorecase: bool, match: SearchMatch
+    text: string, ignorecase, boundsStart, boundsEnd: bool
 ): LiteralPattern =
-  ## `text` ready to match. A word character at its start gets smWord's `\<`
-  ## and one at its end its `\>`, as Vim's * puts them only there (`->` gets
-  ## neither). The last one is kept, as the highlighter asks once per line.
-  let c = literalCache
-  if c != nil and c.text == text and c.ignorecase == ignorecase and c.match == match:
-    return c
+  ## `text`, not empty, ready to match.
   let runes = text.toCharRunes
   result = LiteralPattern(
     text: text,
     chars: runes.literalChars(ignorecase),
     ignorecase: ignorecase,
-    match: match,
+    boundsStart: boundsStart,
+    boundsEnd: boundsEnd,
+    exact: not ignorecase and runes.allIt(not it.isComposing),
   )
-  if runes.len > 0 and match == smWord:
-    result.boundsStart = mbClass(runes[0]) >= 2
-    result.boundsEnd = mbClass(runes[runes.baseColumn(runes.high)]) >= 2
-  result.exact = not ignorecase and runes.allIt(not it.isComposing)
-  if runes.len > 0:
-    for c in '\0' .. '\x7f':
-      if not result.chars[0].takes(Rune(c.ord), ignorecase):
-        result.notFirst.incl(c)
-  literalCache = result
+  for c in '\0' .. '\x7f':
+    if not result.chars[0].takes(Rune(c.ord), ignorecase):
+      result.notFirst.incl(c)
+
+type
+  SearchProgramKind = enum
+    spNothing ## An empty pattern, which matches nothing
+    spLiteral ## Walked as a literal
+    spRegex
+    spInvalid
+
+  SearchProgram = ref object ## A pattern compiled as a search matches it.
+    pattern: string
+    ignorecase: bool
+    match: SearchMatch
+    case kind: SearchProgramKind
+    of spNothing:
+      discard
+    of spLiteral:
+      literal: LiteralPattern
+    of spRegex:
+      re: Regex2
+    of spInvalid:
+      error: string
+
+let nothing = SearchProgram(kind: spNothing)
+
+var programCache: SearchProgram
+
+proc compileRegex(pattern: string, ignorecase: bool): Option[Regex2] =
+  let flags =
+    if ignorecase:
+      {regexCaseless}
+    else:
+      default(set[RegexFlag])
+  try:
+    some(re2(pattern, flags))
+  except RegexError:
+    none(Regex2)
+
+proc withoutBounds(pattern: string, at: openArray[int]): string =
+  ## `pattern` with the two bytes of each bound at `at` cut out.
+  var kept = 0
+  for i in at:
+    result.add pattern[kept ..< i]
+    kept = i + 2
+  result.add pattern[kept .. ^1]
+
+proc regexProgram(pattern: string, ignorecase: bool): SearchProgram =
+  ## `pattern` as / reads it. Plain text, as the regex parses it, with Vim's
+  ## `\<` first and `\>` last, is walked as a literal, as Vim's regexp matches
+  ## plain text. A bound anywhere else is an error until the regex reads one;
+  ## it would take it as `<` or `>`. So is one in a pattern that turns on
+  ## verbose mode, where whitespace and comments would hide where it stands.
+  let
+    bounds = pattern.vimBounds
+    bare = pattern.withoutBounds(bounds.at)
+    first = bounds.afterFlags
+    boundsStart =
+      bounds.at.len > 0 and bounds.at[0] == first and pattern[first + 1] == '<'
+    boundsEnd =
+      bounds.at.len > 0 and bounds.at[^1] == pattern.len - 2 and pattern[^1] == '>'
+  if bounds.at.len > 0 and bare.turnsOnVerbose:
+    return SearchProgram(
+      kind: spInvalid,
+      error: "Invalid regex: \\< and \\> do not work with (?x): " & pattern,
+    )
+  if bounds.at.len == ord(boundsStart) + ord(boundsEnd):
+    let plain = bare.plainText
+    if plain.isSome:
+      let p = plain.get
+      return SearchProgram(
+        kind: spLiteral,
+        literal:
+          literalPattern(p.text, p.caseless.get(ignorecase), boundsStart, boundsEnd),
+      )
+  if bounds.at.len == 0:
+    let re = pattern.compileRegex(ignorecase)
+    if re.isSome:
+      return SearchProgram(kind: spRegex, re: re.get)
+  let error =
+    if bounds.at.len > 0 and bare.compileRegex(ignorecase).isSome:
+      "Invalid regex: \\< and \\> only go around plain text: "
+    else:
+      "Invalid regex: "
+  SearchProgram(kind: spInvalid, error: error & pattern)
+
+proc searchProgram(
+    pattern: string, ignorecase: bool, match: SearchMatch
+): SearchProgram =
+  ## `pattern` compiled to match as `match` says. * and # (smWord) put Vim's
+  ## `\<` before a word character at its start and `\>` after one at its end,
+  ## as Vim's * puts them only there (`->` gets neither); g* and g#
+  ## (smLiteral) put neither. The last one is kept, a failure too: callers
+  ## match line by line, and a pattern still being typed often does not
+  ## compile. An empty one leaves it.
+  if pattern.len == 0:
+    return nothing
+  let c = programCache
+  if c != nil and c.pattern == pattern and c.ignorecase == ignorecase and
+      c.match == match:
+    return c
+  case match
+  of smRegex:
+    result = pattern.regexProgram(ignorecase)
+  of smWord:
+    let runes = pattern.toCharRunes
+    result = SearchProgram(
+      kind: spLiteral,
+      literal: literalPattern(
+        pattern,
+        ignorecase,
+        boundsStart = mbClass(runes[0]) >= 2,
+        boundsEnd = mbClass(runes[runes.baseColumn(runes.high)]) >= 2,
+      ),
+    )
+  of smLiteral:
+    result = SearchProgram(
+      kind: spLiteral, literal: literalPattern(pattern, ignorecase, false, false)
+    )
+  result.pattern = pattern
+  result.ignorecase = ignorecase
+  result.match = match
+  programCache = result
+
+proc isSearchable(p: SearchProgram): bool =
+  ## Whether `p` is one a search can look for.
+  p.kind in {spLiteral, spRegex}
+
+proc invalidRegex*(pattern: string, ignorecase: bool, match: SearchMatch): string =
+  ## Why `match` cannot read `pattern` as a regex, empty when it can.
+  let p = searchProgram(pattern, ignorecase, match)
+  if p.kind == spInvalid: p.error else: ""
 
 type LiteralMatch = object
   endByte: int # The byte after the match, -1 when there is none
@@ -365,62 +441,54 @@ proc groupRanges(
     result[g] = w.walkGroup(line, m.group(g))
 
 iterator matchRanges(
-    line, searchable, pattern: string,
-    ignorecase: bool,
-    match: SearchMatch,
+    line, searchable: string,
+    p: SearchProgram,
     walk: MatchWalk,
     place: var MatchWalkPlace,
     withGroups = false,
 ): LiteralRange =
-  ## The matches of `pattern` on `line`, left to right, matching as `match`
-  ## says, with a regex match's groups when `withGroups`. Each one is looked
-  ## for where the one before ends, a character on after an empty one, and the
-  ## end of the line only from its start, so an empty line has its empty
-  ## match. After a match mwHighlight looks at the end of the line too, and
-  ## mwSubstitute skips an empty match where the one before ended. An empty
-  ## pattern has no matches. The walk goes on from `place`, which it keeps
-  ## where it goes on from, also at the checkpoints a literal walk yields.
-  ## A regex looks through `searchable`, the `toValidUtf8` of `line`.
-  if pattern.len == 0:
-    discard
-  elif match != smRegex:
-    for r in literalMatchRanges(line, literalPattern(pattern, ignorecase, match), place):
+  ## The matches of `p` on `line`, left to right, with a regex match's groups
+  ## when `withGroups`. Each one is looked for where the one before ends, a
+  ## character on after an empty one, and the end of the line only from its
+  ## start, so an empty line has its empty match. After a match mwHighlight
+  ## looks at the end of the line too, and mwSubstitute skips an empty match
+  ## where the one before ended. A pattern that is not searchable has no
+  ## matches. The walk goes on from `place`, which it
+  ## keeps where it goes on from, also at the checkpoints a literal walk
+  ## yields. A regex looks through `searchable`, the `toValidUtf8` of `line`.
+  case p.kind
+  of spLiteral:
+    for r in literalMatchRanges(line, p.literal, place):
       yield r
-  else:
-    let p = regexPattern(pattern, ignorecase)
-    if p.re.isSome:
-      var lastEnd = -1
-      if withGroups:
-        var behind: LineWalk
-        for m in findAll(searchable, p.re.get, place.next):
-          if not place.goesOn(searchable.len, walk):
-            break
-          let r = place.walkPast(lastEnd, line, searchable, walk, m.boundaries)
-          if r.isSome:
-            var withThem = r.get
-            withThem.groups = m.groupRanges(line, withThem, behind)
-            yield withThem
-      else:
-        for bounds in findAllBounds(searchable, p.re.get, place.next):
-          if not place.goesOn(searchable.len, walk):
-            break
-          let r = place.walkPast(lastEnd, line, searchable, walk, bounds)
-          if r.isSome:
-            yield r.get
+  of spRegex:
+    var lastEnd = -1
+    if withGroups:
+      var behind: LineWalk
+      for m in findAll(searchable, p.re, place.next):
+        if not place.goesOn(searchable.len, walk):
+          break
+        let r = place.walkPast(lastEnd, line, searchable, walk, m.boundaries)
+        if r.isSome:
+          var withThem = r.get
+          withThem.groups = m.groupRanges(line, withThem, behind)
+          yield withThem
+    else:
+      for bounds in findAllBounds(searchable, p.re, place.next):
+        if not place.goesOn(searchable.len, walk):
+          break
+        let r = place.walkPast(lastEnd, line, searchable, walk, bounds)
+        if r.isSome:
+          yield r.get
+  of spNothing, spInvalid:
+    discard
 
 iterator matchRanges(
-    line, pattern: string,
-    ignorecase: bool,
-    match: SearchMatch,
-    walk: MatchWalk,
-    withGroups = false,
+    line: string, p: SearchProgram, walk: MatchWalk, withGroups = false
 ): LiteralRange =
-  ## The matches of `pattern` on the whole of `line`, as the walk above finds.
+  ## The matches of `p` on the whole of `line`, as the walk above finds.
   var place = MatchWalkPlace()
-  let searchable = if match == smRegex: line.toValidUtf8 else: ""
-  for r in line.matchRanges(
-    searchable, pattern, ignorecase, match, walk, place, withGroups
-  ):
+  let searchable = if p.kind == spRegex: line.toValidUtf8 else: ""
+  for r in line.matchRanges(searchable, p, walk, place, withGroups):
     if not r.checkpoint:
       yield r
 
@@ -439,32 +507,28 @@ proc findSearchMatchRanges*(
   ## `match` says. Each is half-open [startCol, endCol), empty for an empty
   ## match. Takes the line its caller already holds: a second copy of a line
   ## of megabytes per frame costs as much memory as the line.
-  for r in line.matchRanges(searchText, ignorecase, match, mwHighlight):
+  for r in line.matchRanges(searchProgram(searchText, ignorecase, match), mwHighlight):
     result.add(ColumnRange(startCol: r.startCol, endCol: r.endCol))
 
-proc regexText(line: SharedLine, match: SearchMatch): lent string =
+proc regexText(line: SharedLine, p: SearchProgram): lent string =
   ## What `matchRanges` reads as the `searchable` of `line`: only a regex
   ## reads it, so the others are spared working it out.
   # Not an if expression: lent through one is nil once optimized.
-  if match == smRegex:
+  if p.kind == spRegex:
     return line.searchable
   return line.text
 
 iterator matchRanges(
-    line: SharedLine,
-    pattern: string,
-    ignorecase: bool,
-    match: SearchMatch,
-    walk: MatchWalk,
+    line: SharedLine, p: SearchProgram, walk: MatchWalk
 ): LiteralRange =
-  ## The matches of `pattern` on the whole text of `line`, a regex walking the
+  ## The matches of `p` on the whole text of `line`, a regex walking the
   ## valid UTF-8 `line` keeps rather than a copy of its own.
   # Cursors: an inline iterator binds a call passed to it to a copy.
   let
     text {.cursor.} = line.text
-    searchable {.cursor.} = line.regexText(match)
+    searchable {.cursor.} = line.regexText(p)
   var place = MatchWalkPlace()
-  for r in matchRanges(text, searchable, pattern, ignorecase, match, walk, place):
+  for r in matchRanges(text, searchable, p, walk, place):
     if not r.checkpoint:
       yield r
 
@@ -472,7 +536,7 @@ proc findSearchMatchRanges*(
     line: SharedLine, searchText: string, ignorecase = false, match = smRegex
 ): seq[ColumnRange] =
   ## `findSearchMatchRanges` on the text of `line`.
-  for r in line.matchRanges(searchText, ignorecase, match, mwHighlight):
+  for r in line.matchRanges(searchProgram(searchText, ignorecase, match), mwHighlight):
     result.add(ColumnRange(startCol: r.startCol, endCol: r.endCol))
 
 proc findSearchMatchRanges*(
@@ -495,10 +559,10 @@ type MatchCount* = object ## Where a position stands among a search's matches.
 proc holds(kept: SearchCountCache, b: TextBuffer, key: SearchCountKey): bool =
   kept.before.len > 0 and kept.contentVersion == b.contentVersion and kept.key == key
 
-proc hold(held: var HeldLine, b: TextBuffer, index: int, match: SearchMatch) =
+proc hold(held: var HeldLine, b: TextBuffer, index: int, asRegex: bool) =
   if held.index != index:
     held = HeldLine(index: index, text: b.getLine(index))
-    if match == smRegex and held.text.hasInvalidUtf8:
+    if asRegex and held.text.hasInvalidUtf8:
       held.valid = held.text.replaceInvalidUtf8
 
 proc searchable(held: HeldLine): lent string =
@@ -522,10 +586,9 @@ proc countMatches*(
   ## goes only as far as its column. A new count does not take the place of the
   ## one for `keep`.
   let
-    searchText = key.pattern
-    ignorecase = key.ignorecase
-    match = key.match
-  if not searchText.isSearchable(ignorecase, match):
+    p = searchProgram(key.pattern, key.ignorecase, key.match)
+    asRegex = p.kind == spRegex
+  if not p.isSearchable:
     return MatchCount(complete: true)
 
   var slot = -1
@@ -561,7 +624,7 @@ proc countMatches*(
 
   template workSince(walked: var int, place: MatchWalkPlace): int =
     let work =
-      if match == smRegex:
+      if asRegex:
         64
       else:
         1 + (place.pos - walked) div 64
@@ -570,11 +633,9 @@ proc countMatches*(
 
   block counting:
     while c.before.high < b.len:
-      c.line.hold(b, c.before.high, match)
+      c.line.hold(b, c.before.high, asRegex)
       var walked = c.place.pos
-      for r in matchRanges(
-        c.line.text, c.line.searchable, searchText, ignorecase, match, mwSearch, c.place
-      ):
+      for r in matchRanges(c.line.text, c.line.searchable, p, mwSearch, c.place):
         if not r.checkpoint:
           c.lineCount.inc
         if outOfTime(walked.workSince(c.place)):
@@ -594,16 +655,14 @@ proc countMatches*(
     return MatchCount(total: total, complete: true)
   if c.at.index != pos.line:
     c.at = HeldLine(index: -1)
-    c.at.hold(b, pos.line, match)
+    c.at.hold(b, pos.line, asRegex)
     c.atPlace = MatchWalkPlace()
     c.atStarts.setLen 0
     c.atDone = false
   if not c.atDone and (c.atStarts.len == 0 or c.atStarts[^1] <= pos.column):
     block walking:
       var walked = c.atPlace.pos
-      for r in matchRanges(
-        c.at.text, c.at.searchable, searchText, ignorecase, match, mwSearch, c.atPlace
-      ):
+      for r in matchRanges(c.at.text, c.at.searchable, p, mwSearch, c.atPlace):
         if not r.checkpoint:
           c.atStarts.add r.startCol
           if r.startCol > pos.column:
@@ -638,14 +697,14 @@ proc firstSubstituteMatch*(
     line, pattern: string, ignorecase: bool, match: SearchMatch
 ): Option[ColumnRange] =
   ## The columns of the first match of `pattern` :s would replace on `line`.
-  for r in line.matchRanges(pattern, ignorecase, match, mwSubstitute):
+  for r in line.matchRanges(searchProgram(pattern, ignorecase, match), mwSubstitute):
     return some(ColumnRange(startCol: r.startCol, endCol: r.endCol))
 
 proc countSubstituteMatches*(
     line, pattern: string, ignorecase, everyMatch: bool, match: SearchMatch
 ): int =
   ## How many matches of `pattern` :s would replace on `line`.
-  for r in line.matchRanges(pattern, ignorecase, match, mwSubstitute):
+  for r in line.matchRanges(searchProgram(pattern, ignorecase, match), mwSubstitute):
     result.inc
     if not everyMatch:
       break
@@ -809,8 +868,10 @@ proc substituteLine(
     record: bool,
 ): tuple[lines: seq[string], count: int] =
   var copied = 0
-  let withGroups = replacement.usesGroups
-  for r in line.matchRanges(pattern, ignorecase, match, mwSubstitute, withGroups):
+  let
+    withGroups = replacement.usesGroups
+    p = searchProgram(pattern, ignorecase, match)
+  for r in line.matchRanges(p, mwSubstitute, withGroups):
     if result.count == 0:
       result.lines = @[""]
     result.lines[^1].add(line[copied ..< r.startByte])
@@ -884,7 +945,7 @@ proc matchAt*(
   let
     line = b.getLine(pos.line)
     charEnd = line.nextCharColumn(pos.column)
-  for r in line.matchRanges(searchText, ignorecase, match, mwSearch):
+  for r in line.matchRanges(searchProgram(searchText, ignorecase, match), mwSearch):
     let cols = ColumnRange(startCol: r.startCol, endCol: r.endCol)
     if cols.covers(pos.column) or r.cursorColumn(line) in pos.column ..< charEnd:
       return some(cols)
@@ -912,8 +973,8 @@ proc findMatchFrom*(
   ## `direction`, of those it goes through (`matchRanges`). It wraps around up
   ## to and including the start line, which it takes whole as the second
   ## round of Vim's searchit does: the only match is found again.
-  if startPos.line < 0 or startPos.line >= b.len or
-      not searchText.isSearchable(ignorecase, match):
+  let p = searchProgram(searchText, ignorecase, match)
+  if startPos.line < 0 or startPos.line >= b.len or not p.isSearchable:
     return none(LineMatch)
 
   let forward = direction == Forward
@@ -931,7 +992,7 @@ proc findMatchFrom*(
         line.nextCharColumn(limit)
       else:
         0
-    for r in shared.matchRanges(searchText, ignorecase, match, mwSearch):
+    for r in shared.matchRanges(p, mwSearch):
       let found =
         LineMatch(line: row, cols: ColumnRange(startCol: r.startCol, endCol: r.endCol))
       if forward:

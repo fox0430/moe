@@ -243,8 +243,8 @@ With several files and `StartUp.FileOpen.autoSplit` (the default), each file ope
 | <kbd>**Ctrl**</kbd> <kbd>**w**</kbd> <kbd>**=**</kbd> | Equalize all window sizes |
 | <kbd>**Ctrl**</kbd> <kbd>**w**</kbd> <kbd>**x**</kbd> | Swap window with next window |
 | <kbd>**Ctrl**</kbd> <kbd>**w**</kbd> <kbd>**n**</kbd> | Create a new empty buffer in a horizontally split window |
-| <kbd>**/**</kbd> | Search forwards |
-| <kbd>**?**</kbd> | Search backwards |
+| <kbd>**/**</kbd> | Search forwards for a regex, PCRE style; Vim's `\<` and `\>` go around plain text, as in `\<word\>` for the whole word; anywhere else out of a `[...]` class they are an error |
+| <kbd>**?**</kbd> | Search backwards, as / |
 | <kbd>**\\**</kbd> <kbd>**r**</kbd> | QuickRun |
 | <kbd>**Ctrl**</kbd> <kbd>**z**</kbd> | Suspend moe to the shell (resume with the shell's fg) |
 | <kbd>**g**</kbd> <kbd>**a**</kbd> | Show current character info |
@@ -976,7 +976,7 @@ bool, open the enum popup, or start editing an int/float/string/color.
 | `sy[ntax] on\|off` | Turn syntax highlighting on (or `enable`) or off everywhere |
 | `noh` | Hide search highlights until the next search |
 | `stripwhitespace` | Delete trailing spaces |
-| `%s/keyword1/keyword2/` | Replace regex matches as `/` finds them (PCRE style: `(...)` is a group, which `\1` puts back, and Vim's `\(` is a literal `(`), case as in a search or by flag `i`/`I` (normal mode only); a :s that can run makes keyword1 the last search, and an empty keyword1 reuses that search as it matched (a regex after `/`, whole words after `*`), also from the previous session (E35 without one); `\r` in keyword2 breaks the line and `\n` puts a NUL, as in Vim; the cursor lands on the last line changed; flag `n` only counts the matches, `e` makes finding nothing no error, and `c` is refused |
+| `%s/keyword1/keyword2/` | Replace regex matches as `/` finds them (PCRE style: `(...)` is a group, which `\1` puts back, and Vim's `\(` is a literal `(`; Vim's `\<` and `\>` work around plain text, as in `\<word\>`, and are an error elsewhere out of a `[...]` class), case as in a search or by flag `i`/`I` (normal mode only); a :s that can run makes keyword1 the last search, and an empty keyword1 reuses that search as it matched (a regex after `/`, whole words after `*`), also from the previous session (E35 without one); `\r` in keyword2 breaks the line and `\n` puts a NUL, as in Vim; the cursor lands on the last line changed; flag `n` only counts the matches, `e` makes finding nothing no error, and `c` is refused |
 | `%d` | Delete all lines and copy to register |
 | `1,10d` | Delete lines in range and copy to register; either side may be an address, e.g. `:.,$d` |
 | `set {option}!` or `set inv{option}` | Toggle a boolean option |
