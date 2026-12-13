@@ -248,6 +248,21 @@ suite "CommandCompletion - theme names":
     mgr.triggerBuiltinArgCompletion(":picker  resume ")
     check not mgr.isActive
 
+  test ":picker grep_string takes visual after it, another source nothing":
+    let mgr = newCommandCompletionManager()
+    mgr.triggerBuiltinArgCompletion(":picker grep_string ")
+    check mgr.isActive
+    check mgr.menu.entries.mapIt(it.command) == @["visual"]
+
+    mgr.triggerBuiltinArgCompletion(":picker grep_string vi")
+    check mgr.menu.entries.mapIt(it.command) == @["visual"]
+
+    mgr.triggerBuiltinArgCompletion(":picker files ")
+    check not mgr.isActive
+
+    mgr.triggerBuiltinArgCompletion(":picker grep_string visual ")
+    check not mgr.isActive
+
 suite "CommandCompletion - newCommandCompletionManager":
   test "Create idle manager":
     let mgr = newCommandCompletionManager()

@@ -25,7 +25,7 @@ import pkg/chronos
 import ../src/moepkg/celina_backend
 import ../src/moepkg/[editor, types, config, handler, editor_redraw, message_log]
 import ../src/moepkg/command_handlers/result_processor
-import ../src/moepkg/picker/[layout, render, session]
+import ../src/moepkg/picker/[layout, render, session, listing]
 import ../src/moepkg/picker/files {.all.}
 from vim_like_test_helper import keysOf
 from ../src/moepkg/key_bindings/registry import keyComboToString
@@ -53,7 +53,7 @@ proc openFiles(e: Editor, hidden = false, ignored = false) =
   e.state.enterPickerOverlay(
     PickerSession(title: "Files", previews: true), "", e.activeWindow
   )
-  e.state.picker.startFiles(hidden, ignored)
+  e.state.picker.startFiles(PickerScope(hidden: hidden, ignored: ignored))
 
 proc walk() =
   ## Time for a small walk to end, taking nothing: shirabe says a run ended
@@ -117,9 +117,8 @@ suite "picker: files":
     check e.settle()
     let s = e.state.picker
     check s.sortedKeys == @["b.txt", "sub" / "a b.txt"]
-    check s.state == pssDone
-    check s.files.isNil
-    check s.note == ""
+    check s.listStatus == (pssDone, "", "")
+    check not s.liveListing
     for item in s.items:
       check item.target.path == getCurrentDir() / item.key
     check e.state.pickerView(10).title == "Files"
@@ -138,7 +137,7 @@ suite "picker: files":
     e.openFiles()
     check e.settle()
     check e.state.picker.keys == @["a.txt"]
-    check e.state.picker.state == pssDone
+    check e.state.picker.listStatus.state == pssDone
 
   test "With hidden, hidden files are listed, VCS stores too, but not ignored files":
     createDir(dir / ".git")
@@ -182,7 +181,7 @@ suite "picker: files":
         "wt" / ".git",
         "wt" / "b.txt",
       ]
-    check e.state.picker.state == pssDone
+    check e.state.picker.listStatus.state == pssDone
 
   test "With ignored, what every kind of ignore file leaves out is listed":
     createDir(dir / ".git" / "info")
@@ -221,7 +220,7 @@ suite "picker: files":
       e.openFiles(hidden = hidden, ignored = ignore)
       check e.settle()
       check e.state.picker.sortedKeys == expected
-      check e.state.picker.state == pssDone
+      check e.state.picker.listStatus.state == pssDone
 
   test "`:picker files` lists the files as [Picker] showHiddenFiles and showIgnoredFiles say":
     createDir(dir / ".git")
@@ -244,16 +243,12 @@ suite "picker: files":
 
   test "The end of the listing is drawn though no item comes with it":
     # The last frame of a listing may change only how it went.
-    writeFile(dir / "a.txt", "")
     let e = newFilesEditor()
     e.openFiles()
-    check e.settle()
-    let s = e.state.picker
-    var before = e.frameKey
-    s.state = pssCut
-    check e.frameKey != before
-    before = e.frameKey
-    s.note = "Stopped"
+    walk()
+    let before = e.frameKey
+    e.state.picker.advanceListing(none(MonoTime))
+    check not e.state.picker.liveListing
     check e.frameKey != before
 
   test "The count says more may come while the files are listed":
@@ -304,9 +299,9 @@ suite "picker: files":
     check e.state.resumePickerOverlay(e.activeWindow)
     e.frame()
     let s = e.state.picker
-    check s.files.isNil
+    check not s.liveListing
     check s.sortedKeys == @["a", "b"]
-    check s.state == pssDone
+    check s.listStatus.state == pssDone
 
   test "Closed at once, the listing stops and a resume takes what came":
     for i in 0 ..< 50:
@@ -318,13 +313,14 @@ suite "picker: files":
     check e.state.resumePickerOverlay(e.activeWindow)
     check e.settle()
     let s = e.state.picker
-    check s.files.isNil
+    check not s.liveListing
     # The stop may come after the walk ended.
-    if s.state == pssDone:
+    let status = s.listStatus
+    if status.state == pssDone:
       check s.items.len == 50
     else:
-      check s.state == pssCut
-      check s.note == StoppedNote
+      check status.state == pssCut
+      check status.note == StoppedNote
       check s.items.len <= 50
 
   test "A working directory that is gone fails the listing":
@@ -335,8 +331,10 @@ suite "picker: files":
     setCurrentDir(gone)
     removeDir(gone)
     e.openFiles()
-    check e.state.picker.state == pssFailed
-    check e.state.picker.message.startsWith("Cannot get the working directory")
+    check e.state.picker.listStatus.state == pssFailed
+    check e.state.picker.listStatus.message.startsWith(
+      "Cannot get the working directory"
+    )
     check not e.state.picker.listing
     setCurrentDir(dir)
 
@@ -369,8 +367,7 @@ suite "picker: files":
     let e = newFilesEditor()
     e.openFiles()
     check e.settle()
-    check e.state.picker.state == pssDone
-    check e.state.picker.message == "No files"
+    check e.state.picker.listStatus == (pssDone, "", "No files")
 
   test "A key typed ahead of the frame finds what was listed":
     writeFile(dir / "a.txt", "a\n")
@@ -407,7 +404,7 @@ suite "picker: files":
     let now = getMonoTime()
     e.advancePickerPreview(now, onScreen = true)
     e.advancePickerPreview(now + PreviewSettle, onScreen = true)
-    check e.pickerPreviewView.buffer.getLine(0) == "a"
+    check e.pickerPreviewView(10).buffer.getLine(0) == "a"
     # And after a :cd, as the list still does.
     let root = getCurrentDir()
     e.typeKeys("<Esc><Esc>")
@@ -415,8 +412,8 @@ suite "picker: files":
     check e.state.resumePickerOverlay(e.activeWindow)
     e.advancePickerPreview(now, onScreen = true)
     e.advancePickerPreview(now + PreviewSettle, onScreen = true)
-    check e.pickerPreviewView.buffer != nil
-    check e.pickerPreviewView.buffer.getLine(0) == "a"
+    check e.pickerPreviewView(10).buffer != nil
+    check e.pickerPreviewView(10).buffer.getLine(0) == "a"
     setCurrentDir(root)
 
   test "A typed Enter opens the best shown, not a better match that came since":

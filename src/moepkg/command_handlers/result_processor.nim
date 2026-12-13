@@ -457,6 +457,14 @@ proc processResultWithHost(
       return e.processPickerOpen(r, JumpSubject(isBuffer: false, path: target.path))
     of ptkBuffer:
       return e.processPickerOpen(r, JumpSubject(isBuffer: true, id: target.buffer))
+    of ptkLocation:
+      return e.processPickerOpen(
+        r,
+        JumpSubject(isBuffer: false, path: target.locPath),
+        some(
+          TargetPosition(line: target.locLine, column: target.locColumn, unit: cuByte)
+        ),
+      )
     of ptkExCommand:
       let queued = e.hostResultRequestCount
       case e.executeCommandOverlay(":" & target.command)

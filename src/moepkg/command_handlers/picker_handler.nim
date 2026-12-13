@@ -75,7 +75,7 @@ proc syncPicker(e: Editor): bool =
       e.blockingWait.interrupted.isNil:
     if e.state.picker.answers(e.state.input.line.text, e.config.picker.fuzzy):
       return true
-  elif not e.waitForFiles():
+  elif not e.waitForListing():
     return false
   e.waitForMatches()
 
@@ -94,7 +94,7 @@ proc scrollPreview(e: Editor, direction: int) =
   ## since the key was read may have left it no room.
   let height = e.screenLayout.preview.height
   if height > 0:
-    e.scrollPickerPreview(direction * max(1, height div 2), getMonoTime())
+    e.scrollPickerPreview(direction * max(1, height div 2), getMonoTime(), height)
 
 proc closePicker(e: Editor) =
   ## Close the picker. A query typed at it goes into its history, opened or

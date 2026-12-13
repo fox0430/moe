@@ -17,9 +17,10 @@
 #                                                                              #
 #[############################################################################]#
 
-## The items each source lists. A source collects them all when the picker
-## opens, so a key typed right after `:picker` finds them there; the files
-## come over time (`files.nim`).
+## The items each source lists, and how. A source collects them all when the
+## picker opens, so a key typed right after `:picker` finds them there; the
+## files and a search's hits come over time (`files.nim`, `grep.nim`), from
+## the listing it names.
 
 import std/[options, strutils]
 
@@ -27,12 +28,31 @@ import pkg/results
 
 import ../types/editor_types
 import ../[types, buffer, editor_persist, unicode_utils, display_path]
+import files, grep
 
-type PickerContents* = object
-  title*: string
-  items*: seq[PickerItem]
-  message*: string ## Why there are no items, when it is not that none matched
-  previews*: bool ## Whether the items name files or buffers to preview
+type
+  PickerListingKind* = enum
+    plkNone ## All the items are there when the picker opens
+    plkFiles
+    plkSearch
+
+  PickerListing* = object
+    ## What a source lists on other threads once the picker is open.
+    scope*: PickerScope
+    case kind*: PickerListingKind
+    of plkNone, plkFiles:
+      discard
+    of plkSearch:
+      pattern*: string
+      fixed*: bool
+      caseMode*: PickerSearchCase
+
+  PickerContents* = object
+    title*: string
+    items*: seq[PickerItem]
+    message*: string ## Why there are no items, when it is not that none matched
+    previews*: bool ## Whether the items name files or buffers to preview
+    listing*: PickerListing
 
 proc item(prefix, name: string, target: PickerTarget): PickerItem =
   ## An item showing `name` after `prefix`, matched on `name`.
@@ -98,14 +118,99 @@ proc sourceItems(): PickerContents =
     it.display = alignLeft($source, width) & "  " & PickerSourceDescriptions[source]
     result.items.add it
 
-proc collectPickerItems*(e: Editor, spec: PickerSpec): PickerContents =
-  ## What `spec`'s source lists for the active window.
+proc visualText(b: TextBuffer, area: VisualArea): Result[string, string] =
+  ## The text of the Visual area `area` on its one line, as Vim's
+  ## getregion() takes it: without the line break, a block to the line's end
+  ## when it followed the ends.
+  if area.start.line != area.cursor.line:
+    return err("Cannot grep for text over more than one line")
+  if area.start.line < 0 or area.start.line >= b.len:
+    return ok("")
+  let line = b.getLine(area.start.line)
+  case area.kind
+  of vskLine:
+    ok(line)
+  of vskChar, vskBlock:
+    let first = min(area.start.column, area.cursor.column)
+    var last = max(area.start.column, area.cursor.column)
+    if area.kind == vskBlock and area.wanted.cell == LineEnd:
+      last = int.high
+    if first >= line.charLen:
+      return ok("")
+    ok(line.charSubStr(first, min(last, line.charLen - 1) - first + 1))
+
+proc grepStringPattern*(e: Editor, visual: bool): Result[string, string] =
+  ## What `:picker grep_string` searches for in the active window: the
+  ## identifier under the cursor as `*` takes it, or with `visual` the text of
+  ## the last Visual selection.
+  let b = e.activeBuffer
+  let text =
+    if visual:
+      if b.lastVisual.isNone:
+        return err("E348: No string under cursor")
+      ?b.visualText(b.lastVisual.get)
+    else:
+      let cursor = e.activeWindow.cursor
+      let found = b.identUnderCursor(cursor)
+      if found.isNone:
+        ""
+      else:
+        b.getLine(cursor.line).charSubStr(
+          found.get.startCol, found.get.endCol - found.get.startCol
+        )
+  if text.len == 0:
+    return err("E348: No string under cursor")
+  ok(text)
+
+proc pickerScope(e: Editor): PickerScope =
+  ## The files under the working directory the files and grep sources go
+  ## through, as `[Picker]` says.
+  PickerScope(
+    hidden: e.config.picker.showHiddenFiles, ignored: e.config.picker.showIgnoredFiles
+  )
+
+proc collectPickerItems*(e: Editor, spec: PickerSpec): Result[PickerContents, string] =
+  ## What `spec`'s source lists for the active window, or why it lists
+  ## nothing to pick from.
   if spec.source.isNone:
-    return sourceItems()
+    return ok(sourceItems())
   case spec.source.get
   of psFiles:
-    PickerContents(title: "Files", previews: true)
+    ok(
+      PickerContents(
+        title: "Files",
+        previews: true,
+        listing: PickerListing(kind: plkFiles, scope: e.pickerScope),
+      )
+    )
   of psBuffers:
-    e.bufferItems(e.tabBuffer(e.activeWindow).id)
+    ok(e.bufferItems(e.tabBuffer(e.activeWindow).id))
   of psOldfiles:
-    e.oldfileItems()
+    ok(e.oldfileItems())
+  of psGrepString:
+    let pattern = ?e.grepStringPattern(spec.visual)
+    # 'ignorecase' alone, as `*` leaves 'smartcase' out.
+    let caseMode = if e.state.ignorecase: pscInsensitive else: pscSensitive
+    ok(
+      PickerContents(
+        title: "Grep: " & pattern.forDisplay,
+        previews: true,
+        listing: PickerListing(
+          kind: plkSearch,
+          scope: e.pickerScope,
+          pattern: pattern,
+          fixed: true,
+          caseMode: caseMode,
+        ),
+      )
+    )
+
+proc startListing*(s: PickerSession, listing: PickerListing) =
+  ## Start what `listing` lists into `s`, if anything.
+  case listing.kind
+  of plkNone:
+    discard
+  of plkFiles:
+    s.startFiles(listing.scope)
+  of plkSearch:
+    s.startGrep(listing.pattern, listing.fixed, listing.caseMode, listing.scope)

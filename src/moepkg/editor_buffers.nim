@@ -57,6 +57,7 @@ type
   ColumnUnit* = enum
     cuChar ## Characters, as the cursor counts them.
     cuUtf16 ## UTF-16 code units, as LSP positions count them.
+    cuByte ## Bytes, as a search tool counts them.
 
   TargetPosition* = object
     ## Where a jump puts the cursor. The column is read in the opened buffer,
@@ -775,6 +776,8 @@ proc placeCursor*(e: Editor, at: TargetPosition) =
       at.column
     of cuUtf16:
       utf16ToCharIndex(text, at.column)
+    of cuByte:
+      byteToCharPos(text, min(at.column, text.len))
   # Insert mode allows the cursor at charLen (append position)
   let last =
     if e.state.mode == EditorMode.Insert:

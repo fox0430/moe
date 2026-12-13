@@ -21,42 +21,21 @@
 ## on its own threads as rg lists them (ignore files honored, hidden files
 ## passed over, unless `[Picker] showIgnoredFiles` and `showHiddenFiles` say
 ## so), as many as there are. The walk has no set order, so files that match
-## alike go by path (`keyOrder`).
+## alike go by path (`poKey`).
 
 import std/[monotimes, options, os, times]
 
-import pkg/shirabe
-
 import ../types/editor_types
-import ../[types, unicode_utils, logger, cpu_count, editor_notify, message_log]
-import session
+import ../[types, unicode_utils, editor_notify, message_log]
+import session, listing, grep
 
 const
   TakeBatch = 256 ## Paths taken between looks at the clock.
-  SettleTime = initDuration(milliseconds = 20)
-    ## How long, a look each frame, the jobs still at work when the listing
-    ## ended are waited for, for their messages. One stuck on a dead mount is
-    ## left.
   WaitNoticeDelay = initDuration(milliseconds = 300)
     ## A wait for the files or the list longer than this says so on the status
     ## line.
   MatchWaitSlice = initDuration(milliseconds = 10)
     ## How long a wait for the list waits between looks at Ctrl-C.
-
-var filesPool: Option[Pool]
-  ## Kept for the life of the process, as shirabe asks; made on first use.
-
-proc pool(): Pool =
-  if filesPool.isNone:
-    filesPool = some(newPool(usableProcessors()))
-  filesPool.get
-
-proc rootPrefix(root: string): string =
-  ## `root` ending in a separator; an empty root stays empty.
-  if root.len == 0 or root[^1] in {DirSep, AltSep}:
-    root
-  else:
-    root & DirSep
 
 proc fileItem(prefix, path: string): PickerItem =
   ## `path`, relative to the root `prefix` ends in: shown and matched as it
@@ -68,45 +47,24 @@ proc fileItem(prefix, path: string): PickerItem =
     key: path.forDisplay, target: PickerTarget(kind: ptkFile, path: prefix & path)
   )
 
-proc walkOptions(hidden, ignored: bool): WalkOptions =
-  ## shirabe's defaults; with `hidden`, hidden entries too, `.git` among
-  ## them, as `rg --hidden`; with `ignored`, no ignore file honored, as
-  ## `rg --no-ignore`.
-  result = defaultWalkOptions()
-  if hidden:
-    result.hidden = true
-  if ignored:
-    result.ignoreFiles = {}
-
-proc startFiles*(s: PickerSession, hidden = false, ignored = false) =
-  ## Start listing the files under the working directory into `s`, hidden
-  ## ones too with `hidden` and ignored ones with `ignored`.
-  s.state = pssRunning
-  s.keyOrder = true
-  s.root =
-    try:
-      getCurrentDir()
-    except OSError as error:
-      s.state = pssFailed
-      s.message = "Cannot get the working directory: " & error.msg.forDisplay
-      return
-  # No limit, as telescope's find_files.
-  let run = pool().startFiles(s.root, walkOptions(hidden, ignored), maxFiles = 0)
-  s.files = PickerFilesRun(run: run)
-
-proc outOfTime(deadline: Option[MonoTime]): bool =
-  deadline.isSome and getMonoTime() >= deadline.get
+proc startFiles*(s: PickerSession, scope: PickerScope) =
+  ## Start listing the files of `scope` under the working directory into `s`.
+  s.order = poKey
+  if not s.takeRoot(prkFiles):
+    return
+  let run = startFiles(s.root, scope)
+  s.run = run
 
 proc takeFiles(s: PickerSession, deadline: Option[MonoTime]) =
   ## Add the files listed so far, until `deadline`. With none, only what is
   ## queued now: the walkers may fill the queue as fast as it is taken.
   let prefix = s.root.rootPrefix
   if deadline.isNone:
-    for path in s.files.run.take(int.high):
+    for path in s.run.takePaths(int.high):
       s.items.add fileItem(prefix, path)
     return
   while true:
-    let paths = s.files.run.take(TakeBatch)
+    let paths = s.run.takePaths(TakeBatch)
     if paths.len == 0:
       return
     for path in paths:
@@ -114,58 +72,21 @@ proc takeFiles(s: PickerSession, deadline: Option[MonoTime]) =
     if deadline.outOfTime:
       return
 
-proc finishFiles(s: PickerSession) =
-  ## Once the listing ended and all of it is taken, say how it went.
-  let state = s.files.run.state
-  if state == rsRunning:
-    return
-  # A stopped run ends before its other jobs, which may still add
-  # messages: look without blocking, up to `SettleTime`.
-  let now = getMonoTime()
-  if s.files.endedAt.isNone:
-    s.files.endedAt = some(now)
-  if not s.files.run.settle(0) and now - s.files.endedAt.get < SettleTime:
-    return
-  let
-    warnings = s.files.run.warnings
-    diagnostics = s.files.run.diagnostics
-  for warning in warnings:
-    logWarn("picker", warning)
-  for diagnostic in diagnostics:
-    logWarn("picker", diagnostic)
-  s.files = nil
-  # An unreadable root or a failed start comes before what the walk went past.
-  let said =
-    if diagnostics.len > 0:
-      diagnostics[0].forDisplay
-    elif warnings.len > 0:
-      warnings[0].forDisplay
-    else:
-      ""
-  case state
-  of rsRunning:
-    discard
-  of rsStopped, rsCut:
-    # With no limit, only a stop cuts the listing.
-    s.state = pssCut
-    s.note = StoppedNote
-  of rsDone:
-    if s.items.len == 0 and diagnostics.len > 0:
-      s.state = pssFailed
-      s.message = said
-    else:
-      s.state = pssDone
-      s.note = said
-      if s.items.len == 0:
-        s.message = "No files"
-
-proc listsFiles*(s: PickerSession): bool =
-  ## Whether `s` is the files source's.
-  s.root.len > 0
-
 proc listing*(s: PickerSession): bool =
   ## Whether more items may come while the picker is open.
-  s.state == pssRunning
+  s.listStatus.state == pssRunning
+
+proc advanceListing(s: PickerSession, deadline: Option[MonoTime]) =
+  ## Take what the source listed or found so far, until `deadline`, or with
+  ## none what is queued now, and see whether it ended.
+  if not s.liveListing:
+    return
+  case s.run.kind
+  of prkFiles:
+    s.takeFiles(deadline)
+  of prkSearch:
+    s.takeHits(deadline)
+  s.finishListing()
 
 proc tellMatchFailures(e: Editor, s: PickerSession) =
   ## Notify the first matching failure; log the later ones.
@@ -184,9 +105,7 @@ proc advancePickerItems*(e: Editor, budget: Duration) =
   if s.isNil:
     return
   let started = getMonoTime()
-  if not s.files.isNil:
-    s.takeFiles(some(started + budget div 2))
-    s.finishFiles()
+  s.advanceListing(some(started + budget div 2))
   let rest = max(budget - (getMonoTime() - started), DurationZero)
   s.advancePicker(e.state.input.line.text, e.config.picker.fuzzy, some(rest))
   e.tellMatchFailures(s)
@@ -245,9 +164,7 @@ proc waitForMatches*(e: Editor): bool =
   let s = e.state.picker
   if s.isNil:
     return true
-  if not s.files.isNil:
-    s.takeFiles(none(MonoTime))
-    s.finishFiles()
+  s.advanceListing(none(MonoTime))
   let
     query = e.state.input.line.text
     fuzzy = e.config.picker.fuzzy
@@ -262,18 +179,22 @@ proc waitForMatches*(e: Editor): bool =
   )
   e.tellMatchFailures(s)
 
-proc waitForFiles*(e: Editor): bool =
-  ## Take the files of the open picker until the listing ends, the screen
-  ## drawn and Ctrl-C read meanwhile. False when Ctrl-C stopped the wait.
+proc waitForListing*(e: Editor): bool =
+  ## Take the files or the hits of the open picker until the listing ends,
+  ## the screen drawn and Ctrl-C read meanwhile. False when Ctrl-C stopped
+  ## the wait.
   let s = e.state.picker
-  if s.isNil or s.files.isNil:
+  if s.isNil or not s.liveListing:
     return true
+  let notice =
+    case s.run.kind
+    of prkFiles: "Listing files (Ctrl-C to stop)"
+    of prkSearch: "Searching (Ctrl-C to stop)"
   e.waitInPlace(
-    "Listing files (Ctrl-C to stop)",
+    notice,
     proc(): bool =
-      s.takeFiles(none(MonoTime))
-      s.finishFiles()
-      if s.files.isNil:
+      s.advanceListing(none(MonoTime))
+      if not s.liveListing:
         return true
       sleep(1)
       false,

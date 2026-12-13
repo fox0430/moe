@@ -55,7 +55,7 @@ proc pickerCount*(s: PickerSession): string =
   ## Matched / all, `+` after while either may still change or the listing
   ## stopped short.
   result = $s.rowCount & "/" & $s.items.len
-  if s.state in {pssRunning, pssCut} or not s.matchedAll:
+  if s.listStatus.state in {pssRunning, pssCut} or not s.matchedAll:
     result.add '+'
 
 proc pickerView*(state: EditorState, height: int): PickerView =
@@ -65,8 +65,9 @@ proc pickerView*(state: EditorState, height: int): PickerView =
   result.title = s.title
   (result.query, result.cursor) = state.input.line.shownPromptLine
   result.count = s.pickerCount
-  result.message = s.message
-  result.note = s.note
+  let status = s.listStatus
+  result.message = status.message
+  result.note = status.note
   result.bottomUp = state.config.picker.sortOrder == psoDescending
   let selected = s.selectedRow
   var
@@ -264,7 +265,8 @@ proc renderPickerPreview*(
 ) =
   ## The preview's rows: the lines from `view.topLine` as a window not the
   ## active one draws them, with no cursor line and no line numbers, on the
-  ## `pickerPreview` background, or why the item shows none.
+  ## `pickerPreview` background, the hit's line on `pickerPreviewLine`'s, or
+  ## why the item shows none.
   if rect.width <= 0 or rect.height <= 0:
     return
   let
@@ -296,6 +298,20 @@ proc renderPickerPreview*(
       search: search.spec,
       searchLines: search.lines,
     )
+  # One sideways scroll for all the rows, so the hit's match is on screen: in
+  # the middle when past the right edge, as Vim's 'sidescroll' 0 puts the
+  # cursor. None once the hit's line is scrolled out of the rows.
+  var leftCell = 0
+  if view.markLine.isSome and view.markLine.get < lines.len and rect.width > 1 and
+      view.markLine.get in view.topLine ..< view.topLine + rect.height:
+    let
+      text = lines.getLine(view.markLine.get)
+      column = byteToCharPos(text, min(view.markColumn, text.len))
+      span = text.cellSpan(column, e.tabStop)
+      width = rect.width - 1
+    if span.last >= width:
+      leftCell = max(0, span.first - width div 2)
+  let mark = getThemeStyle(EditorColorPairIndex.pickerPreviewLine).bg
   for i in 0 ..< rect.height:
     let
       y = rect.y + i
@@ -310,7 +326,7 @@ proc renderPickerPreview*(
       # all of it, as a window's does.
       let
         text = lines.getLine(line)
-        shown = text.shownFrom(0, rect.width - 1, e.tabStop)
+        shown = text.shownFrom(leftCell, rect.width - 1, e.tabStop)
       e.renderLineSegmentWithSelection(
         lines,
         buffer,
@@ -321,7 +337,15 @@ proc renderPickerPreview*(
         shown.column,
         ctx,
         startCell = shown.cell,
+        leftCell = leftCell,
       )
       buffer.onSurface(rect.x + 1, right, y, editorBg, surface.bg)
+      if view.markLine == some(line):
+        # Over the surface only: a search's or a code block's background stays.
+        for x in rect.x + 1 ..< min(right, buffer.area.width):
+          var cell = buffer[x, y]
+          if cell.style.bg == surface.bg:
+            cell.style.bg = mark
+            buffer[x, y] = cell
     else:
       discard buffer.fillCells(rect.x, y, right, surface)

@@ -75,6 +75,8 @@ const PickerColorFallbacks* = [
   # The preview's bg sits under its syntax colors, as telescope's previewer
   # links TelescopePreviewNormal to TelescopeNormal.
   (EditorColorPairIndex.pickerPreview, EditorColorPairIndex.picker),
+  # The hit's line, as telescope's TelescopePreviewLine links to Visual.
+  (EditorColorPairIndex.pickerPreviewLine, EditorColorPairIndex.selectArea),
 ]
 
 proc withPickerLinks*(colors: ThemeColors): ThemeColors =
@@ -378,6 +380,7 @@ const DefaultColors*: ThemeColors = withPickerLinks(
     EditorColorPairIndex.pickerMatchSel: ColorPair(),
     EditorColorPairIndex.pickerDetail: ColorPair(),
     EditorColorPairIndex.pickerPreview: ColorPair(),
+    EditorColorPairIndex.pickerPreviewLine: ColorPair(),
 
     # Notification popup
     EditorColorPairIndex.notificationPopupInfo: makeColorPair("#ffffff", "#323232"),
@@ -800,6 +803,7 @@ const LightColors*: ThemeColors = withPickerLinks(
       EditorColorPairIndex.pickerMatchSel: ColorPair(),
       EditorColorPairIndex.pickerDetail: ColorPair(),
       EditorColorPairIndex.pickerPreview: ColorPair(),
+      EditorColorPairIndex.pickerPreviewLine: ColorPair(),
 
       # Notification popup
       EditorColorPairIndex.notificationPopupInfo: makeColorPair("#000000", "#d0d0d0"),

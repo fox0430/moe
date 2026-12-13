@@ -1050,6 +1050,7 @@ bool, open the enum popup, or start editing an int/float/string/color.
 | `filetree path` | Toggle FileTree sidebar with specified root path |
 | `picker source` | Pick from a list filtered as you type; e.g. `picker files` |
 | `picker source -- query` | Pick, the query starting as `query`; e.g. `picker oldfiles -- src` |
+| `picker grep_string visual` | Pick from the lines holding the last Visual text |
 | `picker` | Pick a source to pick from |
 | `picker resume` | Go back to the last picker as it was left |
 | `cd path` | Change the current directory |
@@ -1125,26 +1126,34 @@ prompt has no history yet.
 fuzzy matching ranks it: `files` the files under the working directory, as rg
 lists them (ignore files honored, hidden files passed over; closing the picker
 stops the listing, so a resume has the files found by then), `buffers` the
-buffers, `oldfiles` the files edited before that are still there. Beside the
-list, or under it on a narrow screen, the selected item's file shows: its buffer
-as it is, or the start of the file once the selection rests on it; `[Picker]
-preview = false` shows none, nor does a screen too small for it, and Shift-Down
-and Shift-Up then recall the query history as on the command line. With
-`[Picker] fuzzy = false` each word of the query matches only unbroken and the
-list keeps the source's order. With `[Picker] sortOrder = "descending"` the best
-item is on the list's bottom row and the rest go up from it; the keys still move
-down and up the screen. With `[Picker] showHiddenFiles = true` `files` lists
-hidden files too, `.git` included, and with `[Picker] showIgnoredFiles = true`
-ignored files too, as `rg --no-ignore` does: a hidden file a `!` rule brought
-back then goes unless hidden files are listed too. Either may list many more
-files, with `.git`, `.cache` or `node_modules` and the like. `files` lists all
-there are, with no limit, and holds them until another picker opens: a large
-tree, such as the home directory, takes memory for each. A resume keeps the
-files listed before the options changed. The query is edited as the command
-line is, but for these keys, or in Normal mode, which Esc goes to. Command-line
-mappings (`cmap`) apply to the query, and none in its Normal mode, which is for
-going through the list: it has no motions but these, no operators but `dd` and
-`cc`, and no counts.
+buffers, `oldfiles` the files edited before that are still there, `grep_string`
+the lines of those files holding the word under the cursor, or with `visual` the
+last Visual text on one line, as it is ('ignorecase' alone decides the case), by
+file and line. In Visual mode, map it, as `"Space g" = "picker grep_string
+visual"` under `[KeyMapping.VisualAll]`: `:picker` takes no range, so the
+`'<,'>` that `:` puts there is refused. Beside the list, or under it on a narrow
+screen, the selected item's file shows: its buffer as it is, or the start of the
+file once the selection rests on it, a hit's line in the middle. Hits are of the
+files as saved, so in a buffer that differs from its file a hit's line may have
+moved, as the preview's title then says. `[Picker] preview = false` shows none,
+nor does a screen too small for it, and Shift-Down and Shift-Up then recall the
+query history as on the command line. With `[Picker] fuzzy = false` each word of
+the query matches only unbroken and the list keeps the source's order. With
+`[Picker] sortOrder = "descending"` the best item is on the list's bottom row
+and the rest go up from it; the keys still move down and up the screen. With
+`[Picker] showHiddenFiles = true` `files` lists hidden files too, `.git`
+included, and with `[Picker] showIgnoredFiles = true` ignored files too, as `rg
+--no-ignore` does: a hidden file a `!` rule brought back then goes unless hidden
+files are listed too. `grep_string` searches the files `files` lists. Either
+may list many more files, and hits in them, with `.git`, `.cache` or
+`node_modules` and the like. `files` and `grep_string` list all there are, with
+no limit, and hold them until another picker opens: a large tree, such as the
+home directory, or a common word takes memory for each. A resume keeps the files
+listed before the options changed. The query is edited as the command line is,
+but for these keys, or in Normal mode, which Esc goes to. Command-line mappings
+(`cmap`) apply to the query, and none in its Normal mode, which is for going
+through the list: it has no motions but these, no operators but `dd` and `cc`,
+and no counts.
 <!-- AUTO-GEN:end PickerIntro -->
 
 <details open>

@@ -156,7 +156,7 @@ suite "picker: opening and closing":
     let e = newPickerEditor()
     e.typeKeys(":picker<Enter>")
     check e.state.picker.title == "Pickers"
-    check e.state.picker.keys == @["files", "buffers", "oldfiles"]
+    check e.state.picker.keys == @["files", "buffers", "oldfiles", "grep_string"]
     e.typeKeys("buf<Enter>")
     check e.state.isPickerOverlay
     check e.state.picker.title == "Buffers"
@@ -697,11 +697,11 @@ suite "picker: the screen":
     const
       Fgs = [
         "#ff0000", "#00ff00", "#0000ff", "#ffff00", "#ff00ff", "#00ffff", "#ff8700",
-        "#87ff00",
+        "#87ff00", "#ffafd7",
       ]
       Bgs = [
         "#5f0000", "#005f00", "#00005f", "#5f5f00", "#5f005f", "#005f5f", "#875f00",
-        "#5f8700",
+        "#5f8700", "#00875f",
       ]
     for i, (picker, _) in PickerColorFallbacks:
       colors[picker] = ColorPair(

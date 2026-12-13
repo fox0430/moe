@@ -273,7 +273,7 @@ suite "picker: dropping items":
 suite "picker: items in the order of their keys":
   test "Ties go by the key, not the order the items came in":
     let s = sessionOf("b/main", "c", "a/main")
-    s.keyOrder = true
+    s.order = poKey
     s.advancePicker("main", fuzzy = true)
     check s.rows == @["a/main", "b/main"]
 
@@ -284,13 +284,13 @@ suite "picker: items in the order of their keys":
 
   test "An empty query lists every item by its key":
     let s = sessionOf("c", "a", "b")
-    s.keyOrder = true
+    s.order = poKey
     s.advancePicker("", fuzzy = true)
     check s.rows == @["a", "b", "c"]
 
   test "An item that comes later goes in among the rows, the selection on its item":
     let s = sessionOf("c", "a")
-    s.keyOrder = true
+    s.order = poKey
     s.advancePicker("", fuzzy = true)
     s.moveSelection(1)
     require s.selectedKey == "c"
@@ -304,11 +304,11 @@ suite "picker: items in the order of their keys":
     for i in countdown(4999, 0):
       keys.add "file" & $i & ".nim"
     let s = sessionOf(keys)
-    s.keyOrder = true
+    s.order = poKey
     while not s.matchedAll:
       s.advancePicker("f9", fuzzy = true, budget = some(initDuration(nanoseconds = 1)))
     let whole = sessionOf(keys)
-    whole.keyOrder = true
+    whole.order = poKey
     whole.advancePicker("f9", fuzzy = true)
     check s.rows == whole.rows
 
@@ -317,7 +317,7 @@ suite "picker: items in the order of their keys":
     for i in countdown(19999, 0):
       keys.add "f" & $i
     let s = sessionOf(keys)
-    s.keyOrder = true
+    s.order = poKey
     while not s.matchedAll:
       s.advancePicker("", fuzzy = true, budget = some(initDuration(nanoseconds = 1)))
     check s.rows == keys.sorted
@@ -327,7 +327,7 @@ suite "picker: items in the order of their keys":
     for i in countdown(19999, 0):
       keys.add "f" & $i
     let s = sessionOf(keys)
-    s.keyOrder = true
+    s.order = poKey
     s.advancePicker("", fuzzy = true, budget = some(initDuration(seconds = 10)))
     check s.matchedAll
     check s.rows == keys.sorted
@@ -337,7 +337,7 @@ suite "picker: items in the order of their keys":
     for i in countdown(999, 0):
       keys.add "f" & $i
     let s = sessionOf(keys)
-    s.keyOrder = true
+    s.order = poKey
     s.advancePicker("", fuzzy = true)
     s.selected = some(keys.find("f500"))
     check s.rows[s.selectedRow] == "f500"
@@ -345,7 +345,7 @@ suite "picker: items in the order of their keys":
 suite "picker: the places of the keys an empty query found":
   proc keyOrdered(keys: varargs[string]): PickerSession =
     result = sessionOf(keys)
-    result.keyOrder = true
+    result.order = poKey
 
   test "An empty query again lists the items by their keys":
     let s = keyOrdered("c", "a", "d", "b")
@@ -711,7 +711,7 @@ suite "picker: the lists against a plain sort":
         let rank = matcher.fuzzyRank(pattern, item.key, i)
         if rank.isSome:
           ranks.add rank.get
-    let keyOrder = s.keyOrder
+    let keyOrder = s.order == poKey
     ranks.sort(
       proc(a, b: FuzzyRank): int =
         if keyOrder and a.score == b.score and a.exact == b.exact:
@@ -730,7 +730,7 @@ suite "picker: the lists against a plain sort":
       for _ in 0 ..< r.rand(1 .. 12):
         result.add Letters[r.rand(Letters.high)]
 
-    let s = PickerSession(keyOrder: keyOrder)
+    let s = PickerSession(order: (if keyOrder: poKey else: poArrival))
     for _ in 0 ..< r.rand(0 .. 3000):
       s.items.add item(r.randomKey)
     var query = ""
@@ -783,7 +783,7 @@ suite "picker: the lists against a plain sort":
     let inserts = fewInserts()
     for keyOrder in [false, true]:
       for query in ["", "a", "b/f"]:
-        let s = PickerSession(keyOrder: keyOrder)
+        let s = PickerSession(order: (if keyOrder: poKey else: poArrival))
         for _ in 0 ..< 20000:
           s.items.add item(r.randomKey)
         s.advancePicker(query, fuzzy = true)

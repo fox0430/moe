@@ -58,7 +58,8 @@ type
     state: ptr PickerMatchStateObj
     gen: int
     query: string
-    fuzzy, keyOrder: bool
+    fuzzy: bool
+    order: PickerOrder
     items: PickerItemsView
 
   Made* = object ## A list the matching thread made, or why it made none.
@@ -100,7 +101,7 @@ type
     items: ptr PickerItemsView
     keyRanks: ptr UncheckedArray[int32]
     known: int
-    keyOrder: bool
+    order: PickerOrder
 
   MatchJob = object
     view: View
@@ -196,12 +197,12 @@ proc waitMade(s: ptr Shared, timeout: Duration) =
 
 proc cmpRanks(v: View, a, b: FuzzyRank): int =
   ## matchfuzzy()'s order, the key breaking a tie before the index in
-  ## `keyOrder`, as the session's `cmpRanks` does.
-  if v.keyOrder and a.score == b.score and a.exact == b.exact:
-    # The order of the keys, ties already broken by the index.
+  ## the session's order, as the session's `cmpRanks` does.
+  if v.order != poArrival and a.score == b.score and a.exact == b.exact:
+    # The session's order, ties already broken by the index.
     if a.index < v.known and b.index < v.known:
       return cmp(v.keyRanks[a.index], v.keyRanks[b.index])
-    result = cmp(v.items[].keyAt(a.index), v.items[].keyAt(b.index))
+    result = cmpOrder(v.order, v.items[].itemAt(a.index), v.items[].itemAt(b.index))
     if result != 0:
       return
   result = cmpFuzzyRank(a, b)
@@ -462,10 +463,12 @@ proc matchSome(
     return none(seq[FuzzyRank])
   s.mergeLists(view, lists, gen)
 
-proc learnKeyRanks(st: ptr PickerMatchStateObj, keyOrder: bool, pattern: FuzzyPattern) =
-  ## Keep the places in the key order an empty query found for more items
-  ## than known.
-  if not keyOrder or not pattern.isEmpty or st.keyRanks.len >= st.covered:
+proc learnKeyRanks(
+    st: ptr PickerMatchStateObj, order: PickerOrder, pattern: FuzzyPattern
+) =
+  ## Keep the places in the session's order an empty query found for more
+  ## items than known.
+  if order == poArrival or not pattern.isEmpty or st.keyRanks.len >= st.covered:
     return
   assert st.ranks.len == st.covered, "an empty query ranks every item once"
   st.keyRanks.setLen st.covered
@@ -494,7 +497,7 @@ proc step(s: ptr Shared, r: var Request) =
   ## as it was.
   let st = r.state
   var pattern = initFuzzyPattern(r.query, r.fuzzy)
-  var view = View(items: addr r.items, keyOrder: r.keyOrder)
+  var view = View(items: addr r.items, order: r.order)
   if st.keyRanks.len > 0:
     view.keyRanks = cast[ptr UncheckedArray[int32]](st.keyRanks[0].addr)
     view.known = st.keyRanks.len
@@ -517,7 +520,7 @@ proc step(s: ptr Shared, r: var Request) =
     if matched.isNone:
       return
     lists = @[move matched.get]
-  elif pattern.isEmpty and r.keyOrder and st.keyRanks.len > 0:
+  elif pattern.isEmpty and r.order != poArrival and st.keyRanks.len > 0:
     # The items whose places are known are in order already.
     var known = newSeq[FuzzyRank](st.keyRanks.len)
     for item, place in st.keyRanks:
@@ -541,7 +544,7 @@ proc step(s: ptr Shared, r: var Request) =
   st.fuzzy = r.fuzzy
   st.covered = count
   st.ranks = move ranks.get
-  st.learnKeyRanks(r.keyOrder, pattern)
+  st.learnKeyRanks(r.order, pattern)
   s.publish(
     r, Made(gen: r.gen, query: r.query, fuzzy: r.fuzzy, covered: count, ranks: st.ranks)
   )
@@ -663,7 +666,8 @@ proc askMatching*(
     state: PickerMatchState,
     gen: int,
     query: string,
-    fuzzy, keyOrder: bool,
+    fuzzy: bool,
+    order: PickerOrder,
     items: PickerItems,
 ) =
   ## Ask for the list of `query` over `items`, as request `gen`. One asked
@@ -674,7 +678,7 @@ proc askMatching*(
     gen: gen,
     query: query,
     fuzzy: fuzzy,
-    keyOrder: keyOrder,
+    order: order,
     items: items.view,
   )
   if not s.threaded:

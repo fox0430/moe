@@ -597,12 +597,12 @@ type
     showHiddenFiles* {.
       cfg,
       cfgDocDescription:
-        "Also list hidden files, and the files under hidden directories, .git included, in the files picker. Big hidden trees such as .git and .cache add many more files, and memory for each"
+        "Also list hidden files, and the files under hidden directories, .git included, in the files picker, and search them with grep_string. Big hidden trees such as .git and .cache add many more files, and memory for each"
     .}: bool
     showIgnoredFiles* {.
       cfg,
       cfgDocDescription:
-        "Also list the files that .gitignore, .ignore and the like leave out in the files picker. With no ignore file read, a hidden file that a `!` rule brought back goes unless showHiddenFiles is on too. Ignored trees such as node_modules add many more files, and memory for each"
+        "Also list the files that .gitignore, .ignore and the like leave out in the files picker, and search them with grep_string. With no ignore file read, a hidden file that a `!` rule brought back goes unless showHiddenFiles is on too. Ignored trees such as node_modules add many more files, and memory for each"
     .}: bool
 
   # Autocomplete settings

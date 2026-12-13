@@ -227,6 +227,16 @@ proc extractCommandPrefix*(commandText: string): string =
   ## Example: ":wq" -> "wq", ":set num" -> "set"
   parseCommandLine(commandText).cmd
 
+proc rawArgument*(commandText: string): string =
+  ## What follows the command's name and the space after it, as typed: blanks
+  ## and quotes kept.
+  let text = commandText.substr(1 + commandText.rangePart.len)
+  let spacePos = text.find(' ')
+  if spacePos < 0:
+    ""
+  else:
+    text.substr(spacePos + 1)
+
 proc isPastFirstArgument(commandText, cmd: string): bool =
   ## Whether the first argument of `cmd` is over, by whitespace after it.
   commandText
@@ -425,6 +435,13 @@ proc collectPickerSources*(prefix: string): seq[CommandCompletionEntry] =
       command: PickerResume, description: PickerResumeDescription
     )
 
+proc collectPickerSourceArgs*(prefix: string): seq[CommandCompletionEntry] =
+  ## What grep_string takes after it that `prefix` begins.
+  if PickerVisual.startsWith(prefix):
+    result.add CommandCompletionEntry(
+      command: PickerVisual, description: PickerVisualDescription
+    )
+
 proc collectThemeNames*(prefix: string): seq[CommandCompletionEntry] =
   ## The names `:theme` takes that `prefix` matches: the built-in theme and the
   ## user's theme files.
@@ -595,13 +612,21 @@ proc triggerArgumentCompletion*(
       mgr.argStartX = baseArgX
     mgr.originalDirPrefix = ""
   elif action == claPicker:
-    # Only the source: what follows it is the source's own.
+    # The source, and `visual` after grep_string: what follows is the source's
+    # own.
     if commandText.isPastFirstArgument(cmd):
-      mgr.state = ccsIdle
-      return
-    mgr.mode = cmPickerSource
-    mgr.menu.entries = collectPickerSources(arg)
-    mgr.argStartX = baseArgX
+      let raw = commandText.rawArgument
+      let head = raw[0 .. raw.rfind(' ')]
+      if strutils.splitWhitespace(head) != @[$psGrepString]:
+        mgr.state = ccsIdle
+        return
+      mgr.mode = cmPickerSource
+      mgr.menu.entries = collectPickerSourceArgs(raw[head.len ..^ 1])
+      mgr.argStartX = baseArgX + head.charLen
+    else:
+      mgr.mode = cmPickerSource
+      mgr.menu.entries = collectPickerSources(arg)
+      mgr.argStartX = baseArgX
     mgr.originalDirPrefix = ""
   elif action == claTheme:
     # `:theme` takes a single name.

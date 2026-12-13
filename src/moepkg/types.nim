@@ -574,13 +574,11 @@ type
     preview*: PickerPreview
     normal*: bool ## The query is in Normal mode, not Insert
     pendingKeys*: string ## A Normal mode `d`, `c` or `g` waiting for the next key
-    state*: PickerSourceState ## Done from the start for a source listed at once
-    files*: PickerFilesRun ## The listing of the files; nil with none left to take
-    root*: string ## The directory the files are listed under
-    note*: string ## How the listing went, when not plainly: a warning, a stop
-    keyOrder*: bool
-      ## Items that match alike go by their keys, for a source that lists them
-      ## in no set order
+    root*: string ## The directory the files are listed under or searched
+    order*: PickerOrder ## How items that match alike are ordered
+    run*: PickerRun
+      ## The listing the items came from, kept once it ended; nil for a source
+      ## listed at once
 
   CallHierarchyRequestKind* = enum
     chrkNone
@@ -2019,8 +2017,8 @@ proc incrementalSearchLine*(state: EditorState): string =
 
 proc stopListing(s: PickerSession) =
   ## Stop the listing of a picker that closed.
-  if not s.files.isNil:
-    s.files.stop()
+  if not s.run.isNil:
+    s.run.stop()
 
 proc exitOverlay*(state: EditorState, kind: OverlayKind) =
   ## Close the `kind` overlay and return to the base mode. Another one, as a

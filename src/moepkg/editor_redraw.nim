@@ -74,9 +74,10 @@ proc frameKey*(e: Editor): FrameKey =
   result.screenCursor = (s.screenCursor.x, s.screenCursor.y, s.cursorVisible)
   if s.isPickerOverlay and s.picker != nil:
     let p = s.picker
+    let status = p.listStatus
     result.picker = (
-      true, p.items.len, p.matches.gen, p.matches.covered, p.rowCount, p.state.ord,
-      p.note, p.matchedAll,
+      true, p.items.len, p.matches.gen, p.matches.covered, p.rowCount, status.state.ord,
+      status.note, p.matchedAll,
     )
     let previewed = s.previewedBuffer
     if previewed.isSome:

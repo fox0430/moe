@@ -244,9 +244,15 @@ proc applyCompletion(e: Editor): bool =
     # Use original directory prefix (saved when completion started)
     line.text = range & mgr.baseCommand & " " & mgr.originalDirPrefix & selected
     result = selected.endsWith("/")
-  of cmSetOption, cmPickerSource, cmThemeName, cmSyntaxSubcommand:
+  of cmSetOption, cmThemeName, cmSyntaxSubcommand:
     # Replace only the argument part
     line.text = range & parseCommandLine(e.state.commandLine).cmd & " " & selected
+  of cmPickerSource:
+    # Replace only the last word: grep_string's `visual` follows the source.
+    let raw = e.state.commandLine.rawArgument
+    line.text =
+      range & parseCommandLine(e.state.commandLine).cmd & " " & raw[0 .. raw.rfind(' ')] &
+      selected
   of cmSetValue:
     # Replace only what follows the `=`
     let (cmd, arg) = parseCommandLine(e.state.commandLine)

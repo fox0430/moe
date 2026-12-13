@@ -1482,8 +1482,8 @@ Please check more [details](lsp.md)
 | fuzzy | bool | true | Match the picker's query fuzzily; false matches each word only unbroken |
 | preview | bool | true | Preview the selected item's file |
 | sortOrder | string (enum: ascending, descending) | ascending | Sort the picker's list in ascending (best on top) or descending (best at the bottom) order |
-| showHiddenFiles | bool | false | Also list hidden files, and the files under hidden directories, .git included, in the files picker. Big hidden trees such as .git and .cache add many more files, and memory for each |
-| showIgnoredFiles | bool | false | Also list the files that .gitignore, .ignore and the like leave out in the files picker. With no ignore file read, a hidden file that a `!` rule brought back goes unless showHiddenFiles is on too. Ignored trees such as node_modules add many more files, and memory for each |
+| showHiddenFiles | bool | false | Also list hidden files, and the files under hidden directories, .git included, in the files picker, and search them with grep_string. Big hidden trees such as .git and .cache add many more files, and memory for each |
+| showIgnoredFiles | bool | false | Also list the files that .gitignore, .ignore and the like leave out in the files picker, and search them with grep_string. With no ignore file read, a hidden file that a `!` rule brought back goes unless showHiddenFiles is on too. Ignored trees such as node_modules add many more files, and memory for each |
 <!-- AUTO-GEN:end Picker -->
 
 
@@ -1982,8 +1982,8 @@ different between terminals. The bundled themes and the ones in
 `italic` belongs to one entry. It cannot be put on `foreground` or `background`,
 which are plain colors, nor on a `default` entry; setting it on an entry that
 draws only a background, blanks, a frame or a guide (`currentLine`,
-`currentColumn`, `pickerPreview`, `selectArea`, `snippetTabStop`,
-`highlightTrailingSpaces`, `highlightFullWidthSpace`, `scrollBarThumb`,
+`currentColumn`, `pickerPreview`, `pickerPreviewLine`, `selectArea`,
+`snippetTabStop`, `highlightTrailingSpaces`, `highlightFullWidthSpace`, `scrollBarThumb`,
 `scrollBarTrack`, `whitespace`, `indentationLine`, `popupWindowBorder`,
 `pickerBorder`, `notificationPopup*Border`, `tempMessageBorder`, and the diff
 viewer's line, word and filler tints) is an error, and such an entry does not
@@ -2016,7 +2016,8 @@ otherwise. It can be put on the entries for frames and guides
 characters still join. It cannot be put on `foreground`,
 `background`, a `default` entry, the keys shared by all modes, or an entry that
 draws only a background or blanks (`currentLine`, `currentColumn`,
-`pickerPreview`, `selectArea`, `snippetTabStop`, `highlightTrailingSpaces`,
+`pickerPreview`, `pickerPreviewLine`, `selectArea`, `snippetTabStop`,
+`highlightTrailingSpaces`,
 `highlightFullWidthSpace`, `scrollBarThumb`, `scrollBarTrack`, `whitespace`, and
 the diff viewer's line, word and filler tints). The window split lines and the
 frame of the Config mode's popup are bold when `lineNum` and `configModePopup`
@@ -2178,12 +2179,14 @@ written before these keys draws the picker as the completion menu:
 | pickerMatchSel | popupWindowMatchSel |
 | pickerDetail | popupWindowDetail |
 | pickerPreview | picker |
+| pickerPreviewLine | selectArea |
 
 `pickerBorder`, `pickerTitle` and `pickerDetail` are drawn on the `picker`
 background, and `pickerMatch` and `pickerMatchSel` on the row's: these keys
 give only their foreground, italic and bold. `pickerPreview` gives only its
 background, which the preview's text is drawn on in its syntax colors; a
-background of the line's own, such as a code block's, stays. A VS Code theme colors the picker as its
+background of the line's own, such as a code block's, stays. `pickerPreviewLine`
+gives only the background of a grep hit's line in the preview. A VS Code theme colors the picker as its
 Quick Open (`quickInput.*`, `quickInputList.*`, `list.highlightForeground`,
 `descriptionForeground`). Its frame, `widget.border`, is taken only in high
 contrast themes: elsewhere it is too faint without the shadow VS Code draws, so
@@ -2527,6 +2530,7 @@ italic, and `declaration` and `definition` in bold. The others change nothing.
 | pickerMatchSel | Picker: characters the query matched in the selected item |
 | pickerDetail | Picker: prompt mark, item count and notes |
 | pickerPreview | Picker: preview background |
+| pickerPreviewLine | Picker: the hit's line in the preview |
 | notificationPopupInfo | Notification popup: info body |
 | notificationPopupInfoBorder | Notification popup: info border |
 | notificationPopupWarning | Notification popup: warning body |

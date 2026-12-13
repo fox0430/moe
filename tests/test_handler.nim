@@ -7081,6 +7081,18 @@ suite "The search prompt and the command line end as Vim's getcmdline":
     check mgr.mode == cmThemeName
     check "default" in mgr.menu.entries.mapIt(it.command)
 
+  test "Tab after :picker grep_string completes visual, the source kept":
+    let e = createEditorForPrompt("abcdef")
+    e.press(keys(":picker grep_string vi"))
+    e.press(@["Tab"])
+    check e.state.input.line.text == "picker grep_string visual"
+
+  test "Tab after :picker grep_string and a space completes visual after it":
+    let e = createEditorForPrompt("abcdef")
+    e.press(keys(":picker grep_string "))
+    e.press(@["Tab"])
+    check e.state.input.line.text == "picker grep_string visual"
+
   test "Enter on a :e completion puts a space and selects no file":
     let e = createEditorForPrompt("abcdef")
     e.press(keys(":e"))
