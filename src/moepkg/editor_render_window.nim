@@ -717,7 +717,7 @@ proc renderLineSegmentWithSelection*(
     lineIndex: int,
     startColumn: int,
     ctx: RenderContext,
-    precomputed: Option[LinePrecomputed] = none(LinePrecomputed),
+    precomputed: LinePrecomputed,
     startCell = 0,
     leftCell = 0,
 ) =
@@ -734,29 +734,17 @@ proc renderLineSegmentWithSelection*(
   ## tab's as blanks and a wide character's as `<`, and a wide character the
   ## right edge cuts shows as `>`. Cells past the right edge are not drawn.
   ## ctx: RenderContext containing cursor position and selection information
-  ## precomputed: caller-supplied indentInfo/lineCtx, built from the
-  ##   line the caller holds and shared across wrap segments of the same
-  ##   logical line. When set, the caller is responsible for having already
-  ##   called `updateHighlight`.
+  ## precomputed: indentInfo/lineCtx built from the line the caller holds and
+  ##   shared across wrap segments of the same logical line. The caller is
+  ##   responsible for having already called `updateHighlight`.
 
-  let (indentInfo, lineCtx) =
-    if precomputed.isSome:
-      (precomputed.get.indentInfo, precomputed.get.lineCtx)
-    else:
-      # The highlight advancement budget is owned by `updateForFrame`; this
-      # per-line path must not advance it further.
-      let
-        line = textBuffer.sharedLine(lineIndex)
-        lineEnd = line.charLen
-        p = e.linePrecomputed(
-          textBuffer,
-          lineIndex,
-          line,
-          lineEnd,
-          ctx,
-          showsLine = displayLine.len > 0 or startColumn == lineEnd,
-        )
-      (p.indentInfo, p.lineCtx)
+  # Aliases, not copies: the context's range seqs can be huge (hlsearch on a
+  # long line) and a row is drawn per wrap segment.
+  template indentInfo(): IndentInfo =
+    precomputed.indentInfo
+
+  template lineCtx(): LineStyleContext =
+    precomputed.lineCtx
 
   # Always render character by character to apply syntax highlighting.
   # `displayX` is the cell's column on the row, negative over the cells of a
@@ -965,6 +953,45 @@ proc renderLineSegmentWithSelection*(
     buffer.setCell(screenX + displayX, screenY, " ", 1, fillStyle)
     displayX += 1
 
+proc renderLineSegmentWithSelection*(
+    e: Editor,
+    textBuffer: TextBuffer,
+    buffer: var Buffer,
+    displayLine: string,
+    screenX, screenY: int,
+    lineIndex: int,
+    startColumn: int,
+    ctx: RenderContext,
+    startCell = 0,
+    leftCell = 0,
+) =
+  ## As the overload taking `precomputed`, building it from the line.
+  # The highlight advancement budget is owned by `updateForFrame`; this
+  # per-line path must not advance it further.
+  let
+    line = textBuffer.sharedLine(lineIndex)
+    lineEnd = line.charLen
+  e.renderLineSegmentWithSelection(
+    textBuffer,
+    buffer,
+    displayLine,
+    screenX,
+    screenY,
+    lineIndex,
+    startColumn,
+    ctx,
+    e.linePrecomputed(
+      textBuffer,
+      lineIndex,
+      line,
+      lineEnd,
+      ctx,
+      showsLine = displayLine.len > 0 or startColumn == lineEnd,
+    ),
+    startCell,
+    leftCell,
+  )
+
 proc fmtLineNum(
     state: EditorState, lineIndex, lineFromCursor: int, width: int
 ): string =
@@ -1027,7 +1054,7 @@ proc renderWindowLineWrapped*(
         lineIndex,
         0,
         ctx,
-        precomputed = some(e.linePrecomputed(window.buffer, lineIndex, shared, 0, ctx)),
+        precomputed = e.linePrecomputed(window.buffer, lineIndex, shared, 0, ctx),
       )
     inc screenY
     inc lineIndex
@@ -1061,15 +1088,13 @@ proc renderWindowLineWrapped*(
       line.skipWrapRows(startByteCol, maxScreenY - screenY, maxWidth, tabStop).endByte
     else:
       line.len
-  let precomputed = some(
-    e.linePrecomputed(
-      window.buffer,
-      lineIndex,
-      shared,
-      lineCharLen,
-      ctx,
-      shown = (startByteCol, startCharCol, shownEnd),
-    )
+  let precomputed = e.linePrecomputed(
+    window.buffer,
+    lineIndex,
+    shared,
+    lineCharLen,
+    ctx,
+    shown = (startByteCol, startCharCol, shownEnd),
   )
 
   while startCharCol < lineCharLen and screenY < maxScreenY:
@@ -1177,16 +1202,14 @@ proc renderWindowLineNoWrap*(
     lineIndex,
     shown.column,
     ctx,
-    precomputed = some(
-      e.linePrecomputed(
-        window.buffer,
-        lineIndex,
-        shared,
-        lineEnd,
-        ctx,
-        showsLine = shown.startByte < line.len or shown.column == lineEnd,
-        shown = (shown.startByte, shown.column, shown.endByte),
-      )
+    precomputed = e.linePrecomputed(
+      window.buffer,
+      lineIndex,
+      shared,
+      lineEnd,
+      ctx,
+      showsLine = shown.startByte < line.len or shown.column == lineEnd,
+      shown = (shown.startByte, shown.column, shown.endByte),
     ),
     startCell = shown.cell,
     leftCell = leftCell,
