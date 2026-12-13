@@ -26,7 +26,7 @@ import std/[strutils, os, appdirs, paths, strformat, options, json]
 
 import pkg/results
 
-import logger, persist, regex_syntax, buffer/[search, atomic_write]
+import logger, persist, regex_syntax, buffer/atomic_write
 
 var upperCache: tuple[pattern: string, hasUpper: bool]
 
@@ -61,18 +61,11 @@ type LastSearch* = object
   ## The last search, kept for the next session as Vim's viminfo keeps `@/`.
   ## Its direction is not kept: as in Vim, a new session searches forward.
   pattern*: string
-  match*: SearchMatch
+  noSmartcase*: bool
 
 proc getLastSearchPath*(): Result[Path, string] =
   ## Returns: ~/$XDG_CACHE_HOME/moe/last_search
   cacheFilePath("last_search")
-
-proc parseMatch(s: string): SearchMatch =
-  ## What `s` names for a match, `smRegex` for anything else.
-  try:
-    parseEnum[SearchMatch](s)
-  except ValueError:
-    smRegex
 
 proc loadLastSearch*(): Option[LastSearch] =
   ## The last search the previous session saved, if any.
@@ -96,17 +89,13 @@ proc loadLastSearch*(): Option[LastSearch] =
         ""
     if pattern.len == 0:
       return none(LastSearch)
-    some(
-      LastSearch(
-        pattern: pattern,
-        match: parseMatch(
-          if node.hasKey("match"):
-            node["match"].getStr
-          else:
-            ""
-        ),
+    # An older session kept a * or g* search as its text and how it matched.
+    let match = node{"match"}.getStr
+    if match in ["smWord", "smLiteral"]:
+      return some LastSearch(
+        pattern: pattern.literalRegex(match == "smWord"), noSmartcase: true
       )
-    )
+    some LastSearch(pattern: pattern, noSmartcase: node{"noSmartcase"}.getBool)
   except CatchableError as e:
     logError("search_utils", "Failed to load the last search: " & e.msg)
     none(LastSearch)
@@ -129,7 +118,9 @@ proc saveLastSearch*(last: LastSearch): Result[void, string] =
     # `Exception`; it raises only OS and I/O errors.
     {.cast(raises: [CatchableError]).}:
       let w = writeAtomic(
-        pathStr, $(%*{"pattern": last.pattern, "match": $last.match}), wpForce
+        pathStr,
+        $(%*{"pattern": last.pattern, "noSmartcase": last.noSmartcase}),
+        wpForce,
       )
       if w.isErr:
         return err(fmt"{pathStr}: {w.error}")

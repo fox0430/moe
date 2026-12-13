@@ -1288,7 +1288,7 @@ suite "editor_lsp - applyWorkspaceEditFromServer staleness":
     e.openBufferWithLsp(buf)
     e.markDelivered(path)
     e.startSubstitutePreview()
-    e.updateSubstitutePreview("a", "b", "g".parseSubstituteFlags, smRegex)
+    e.updateSubstitutePreview("a", "b", "g".parseSubstituteFlags)
     e.maybeUpdateLsp()
 
     let res = e.applyWorkspaceEditFromServer(replaceFirstThree(path))

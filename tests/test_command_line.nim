@@ -1661,7 +1661,7 @@ suite "CommandLine - parseSubstituteFlags":
 
   test "Without a flag the parser asks the options":
     let parser = newCommandLineParser()
-    parser.optionsIgnoreCase = proc(pattern: string, match: SearchMatch): bool =
+    parser.optionsIgnoreCase = proc(pattern: string, noSmartcase: bool): bool =
       pattern == "foo"
     check parser.parseAndExecute(":s/foo/x/").substituteFlags.ignoreCase
     check not parser.parseAndExecute(":s/Foo/x/").substituteFlags.ignoreCase
@@ -1670,11 +1670,11 @@ suite "CommandLine - parseSubstituteFlags":
   test "An empty :s pattern is the last search's":
     let parser = newCommandLineParser()
     parser.lastSearch = proc(): SubstitutePattern =
-      SubstitutePattern(pattern: "foo", match: smWord)
+      SubstitutePattern(pattern: "\\<foo\\>", noSmartcase: true)
     let result = parser.parseAndExecute(":%s//bar/g")
     check result.kind == claSubstitute
-    check result.pattern == "foo"
-    check result.match == smWord
+    check result.pattern == "\\<foo\\>"
+    check result.noSmartcase
     check result.replacement == "bar"
     check result.substituteFlags.global
     check result.substituteRange.kind == erkAll
@@ -1682,22 +1682,22 @@ suite "CommandLine - parseSubstituteFlags":
   test "Vim's do_sub asks the options about the reused :s pattern":
     let parser = newCommandLineParser()
     parser.lastSearch = proc(): SubstitutePattern =
-      SubstitutePattern(pattern: "Foo", match: smWord)
+      SubstitutePattern(pattern: "\\<Foo\\>", noSmartcase: true)
     var asked = SubstitutePattern()
-    parser.optionsIgnoreCase = proc(pattern: string, match: SearchMatch): bool =
-      asked = SubstitutePattern(pattern: pattern, match: match)
+    parser.optionsIgnoreCase = proc(pattern: string, noSmartcase: bool): bool =
+      asked = SubstitutePattern(pattern: pattern, noSmartcase: noSmartcase)
       true
     check parser.parseAndExecute(":s//x/").substituteFlags.ignoreCase
     # As Vim's spats keep no_scs, * leaves 'smartcase' out of the reused one.
-    check asked == SubstitutePattern(pattern: "Foo", match: smWord)
+    check asked == SubstitutePattern(pattern: "\\<Foo\\>", noSmartcase: true)
 
-  test "A typed :s pattern matches as a regex, as / does":
+  test "A typed :s pattern takes 'smartcase', as / does":
     let parser = newCommandLineParser()
     parser.lastSearch = proc(): SubstitutePattern =
-      SubstitutePattern(pattern: "f.o", match: smRegex)
+      SubstitutePattern(pattern: "\\<foo\\>", noSmartcase: true)
     let result = parser.parseAndExecute(":s/a.b/x/")
     check result.pattern == "a.b"
-    check result.match == smRegex
+    check not result.noSmartcase
 
   test "Trailing characters still refuse an empty :s pattern first, as Vim":
     let parser = newCommandLineParser()

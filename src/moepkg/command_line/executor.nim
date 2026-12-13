@@ -31,28 +31,28 @@ import ../command_line_commands
 import ../picker/catalog
 
 proc optionsIgnoreCaseOf*(
-    parser: CommandLineParser, pattern: string, match: SearchMatch
+    parser: CommandLineParser, pattern: string, noSmartcase: bool
 ): bool =
-  ## What 'ignorecase' and 'smartcase' make of `pattern`.
-  parser.optionsIgnoreCase != nil and parser.optionsIgnoreCase(pattern, match)
+  ## What 'ignorecase' and 'smartcase' (unless `noSmartcase`) make of `pattern`.
+  parser.optionsIgnoreCase != nil and parser.optionsIgnoreCase(pattern, noSmartcase)
 
 proc substituteFlags*(
-    parser: CommandLineParser, pattern, text: string, match: SearchMatch
+    parser: CommandLineParser, pattern, text: string, noSmartcase: bool
 ): SubstituteFlags =
   ## The flags `text` of a :s of `pattern`.
-  text.parseSubstituteFlags(parser.optionsIgnoreCaseOf(pattern, match))
+  text.parseSubstituteFlags(parser.optionsIgnoreCaseOf(pattern, noSmartcase))
 
 proc substitutePattern*(parser: CommandLineParser, typed: string): SubstitutePattern =
-  ## What a :s given `typed` looks for. An empty one is the last search, matched
-  ## as that search did, as Vim's do_sub. Empty when there is none.
+  ## What a :s given `typed` looks for. An empty one is the last search, as
+  ## Vim's do_sub. Empty when there is none.
   if typed.len > 0:
-    SubstitutePattern(pattern: typed, match: smRegex)
+    SubstitutePattern(pattern: typed)
   elif parser.lastSearch != nil:
     var last = parser.lastSearch()
     last.reused = true
     last
   else:
-    SubstitutePattern(match: smRegex)
+    SubstitutePattern()
 
 proc typedSubstitutePattern*(
     parser: CommandLineParser, parsed: SubstituteParseResult
@@ -230,11 +230,11 @@ proc execute*(parser: CommandLineParser, cmd: ParsedCommand): CommandLineResult 
       return CommandLineResult(
         kind: claUnknown, errorMessage: "E35: No previous regular expression"
       )
-    let flags = parser.substituteFlags(target.pattern, parsed.flags, target.match)
+    let flags = parser.substituteFlags(target.pattern, parsed.flags, target.noSmartcase)
     return CommandLineResult(
       kind: claSubstitute,
       pattern: target.pattern,
-      match: target.match,
+      noSmartcase: target.noSmartcase,
       reusedPattern: target.reused,
       replacement: parsed.replacement,
       substituteFlags: flags,

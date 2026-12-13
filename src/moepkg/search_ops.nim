@@ -26,27 +26,25 @@ import std/[options, times]
 
 import pkg/results
 
-import types, buffer, modes, search_utils, unicode_utils, prompt_line
+import types, buffer, modes, search_utils, unicode_utils, prompt_line, regex_syntax
 import command_registry/core
 
 proc ignoresCase*(search: SearchState, spec: SearchSpec): bool =
   ## Whether `spec` ignores case: 'ignorecase', unless 'smartcase' finds an
-  ## upper case letter in a typed pattern. Like Vim's no_scs, * and # leave
+  ## upper case letter in its pattern. Like Vim's no_scs, * and # leave
   ## 'smartcase' out.
   shouldIgnoreCase(
-    spec.pattern, search.ignorecase, search.smartcase and spec.match == smRegex
+    spec.pattern, search.ignorecase, search.smartcase and not spec.noSmartcase
   )
 
 proc countKey(search: SearchState, spec: SearchSpec): SearchCountKey =
   ## What a count of the matches of `spec` is kept by.
-  SearchCountKey(
-    pattern: spec.pattern, ignorecase: search.ignoresCase(spec), match: spec.match
-  )
+  SearchCountKey(pattern: spec.pattern, ignorecase: search.ignoresCase(spec))
 
 proc invalidRegex*(search: SearchState, spec: SearchSpec): string =
   ## "Invalid regex: ..." when `spec` is a regex that does not compile, empty
   ## otherwise.
-  invalidRegex(spec.pattern, search.ignoresCase(spec), spec.match)
+  invalidRegex(spec.pattern, search.ignoresCase(spec), smRegex)
 
 proc findMatch*(
     b: TextBuffer,
@@ -57,7 +55,7 @@ proc findMatch*(
 ): Option[LineMatch] =
   ## The match of `spec` from `pos`, the way `direction` goes: the one `spec`
   ## went unless given.
-  b.findMatchFrom(spec.pattern, pos, ignoreCase, spec.match, direction)
+  b.findMatchFrom(spec.pattern, pos, ignoreCase, smRegex, direction)
 
 proc stepMatches*(
     first: LineMatch, count: int, step: proc(pos: BufferPosition): Option[LineMatch]
@@ -224,9 +222,10 @@ proc searchIdent*(
     forward, bounded: bool,
     count: int,
 ): Result[BufferPosition, string] =
-  ## The `count`-th match of the text under `pos`, made the last search, as
-  ## Vim's nv_ident: * and # match it as a word (`bounded`), g* and g# also
-  ## inside words. The search starts at the start of the text, so the only
+  ## The `count`-th match of the text under `pos`, made the last search and
+  ## put in the history, as Vim's nv_ident: * and # search for it as a word
+  ## (`bounded`, `\<text\>`), g* and g# also inside words, and 'smartcase'
+  ## is left out. The search starts at the start of the text, so the only
   ## match is found again.
   let found = b.identUnderCursor(pos)
   if found.isNone:
@@ -234,13 +233,14 @@ proc searchIdent*(
     return err(state.statusMessage)
   let
     ident = found.get
+    text = b.getLine(pos.line).charSubStr(ident.startCol, ident.endCol - ident.startCol)
     spec = SearchSpec(
-      pattern:
-        b.getLine(pos.line).charSubStr(ident.startCol, ident.endCol - ident.startCol),
-      match: if bounded: smWord else: smLiteral,
+      pattern: text.literalRegex(bounded),
+      noSmartcase: true,
       direction: if forward: Forward else: Backward,
     )
   state.setLastSearch(spec)
+  state.addSearchHistory(spec.pattern)
 
   let match = state.findCounted(
     b, spec, BufferPosition(line: pos.line, column: ident.startCol), count

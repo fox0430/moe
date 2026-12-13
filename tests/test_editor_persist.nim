@@ -28,7 +28,7 @@ import ../src/moepkg/[editor, config, config_loader, path_key, persist]
 import ../src/moepkg/[editor_buffers, editor_file, editor_window]
 import ../src/moepkg/[filer, viewer_mode, window_manager]
 import ../src/moepkg/[editor_persist, search_utils, primitives]
-import ../src/moepkg/buffer/[edit, search]
+import ../src/moepkg/buffer/edit
 import ../src/moepkg/command_handlers/result_processor
 
 let cacheHome = getTempDir() / "moe_test_editor_persist"
@@ -841,19 +841,31 @@ suite "last search persistence":
   test "Saving keeps the last search":
     let e = createSearchTestEditor()
     e.state.input.search.last =
-      SearchSpec(pattern: "Foo", match: smLiteral, direction: Backward)
+      SearchSpec(pattern: "\\<Foo\\>", noSmartcase: true, direction: Backward)
 
     e.savePersistData()
 
     let saved = loadLastSearch()
     check saved.isSome
-    check saved.get.pattern == "Foo"
-    check saved.get.match == smLiteral
+    check saved.get.pattern == "\\<Foo\\>"
+    check saved.get.noSmartcase
+
+  test "A * search an older session kept comes back as its pattern":
+    # Before a search was only its pattern, * and g* kept their text and how
+    # it matched.
+    createDir(getLastSearchPath().get.string.parentDir)
+    for (match, pattern) in [("smWord", "\\<a\\.b\\>"), ("smLiteral", "a\\.b")]:
+      writeFile(getLastSearchPath().get.string, $(%*{"pattern": "a.b", "match": match}))
+      check loadLastSearch() == some LastSearch(pattern: pattern, noSmartcase: true)
+    writeFile(
+      getLastSearchPath().get.string, $(%*{"pattern": "a.b", "match": "smRegex"})
+    )
+    check loadLastSearch() == some LastSearch(pattern: "a.b")
 
   test "Restoring brings back the last search":
     let e = createSearchTestEditor()
     e.state.input.search.last =
-      SearchSpec(pattern: "Foo", match: smLiteral, direction: Backward)
+      SearchSpec(pattern: "\\<Foo\\>", noSmartcase: true, direction: Backward)
     e.savePersistData()
 
     let restored = createSearchTestEditor()
@@ -861,14 +873,14 @@ suite "last search persistence":
     restored.restoreLastSearch()
     # As Vim's viminfo, a new session searches forward whichever way it went.
     check restored.state.input.search.last ==
-      SearchSpec(pattern: "Foo", match: smLiteral, direction: Forward)
+      SearchSpec(pattern: "\\<Foo\\>", noSmartcase: true, direction: Forward)
     # The first screen draws no matches, as Vim starts with 'hlsearch' off.
     check restored.state.input.search.hlsearchTempDisabled
 
   test "A restored search runs an empty :s pattern":
     let e = createSearchTestEditor()
     e.state.input.search.last =
-      SearchSpec(pattern: "foo", match: smLiteral, direction: Forward)
+      SearchSpec(pattern: "foo", noSmartcase: true, direction: Forward)
     e.savePersistData()
 
     let path = cacheHome / "restored.txt"
@@ -902,7 +914,7 @@ suite "last search persistence":
     config.persist.cursorPosition = false
     let e = newEditor(config, newValidationResult())
     e.state.showGitDiff = false
-    e.state.input.search.last = SearchSpec(pattern: "Foo", match: smLiteral)
+    e.state.input.search.last = SearchSpec(pattern: "Foo", noSmartcase: true)
 
     e.savePersistData()
 

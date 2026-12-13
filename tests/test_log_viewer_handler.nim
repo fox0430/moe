@@ -22,8 +22,8 @@
 
 import std/[unittest, strutils]
 
-import ../src/moepkg/[types, modes, key_bindings, log_viewer]
-import ../src/moepkg/buffer/[core, search]
+import ../src/moepkg/[types, modes, key_bindings, log_viewer, config]
+import ../src/moepkg/buffer/core
 import ../src/moepkg/command_handlers/log_viewer_handler
 
 const TestViewportHeight = 24
@@ -47,6 +47,7 @@ proc newTestEditorState(): EditorState =
   result = EditorState(
     activeWindow: window,
     windowDisplay: WindowDisplayState(viewportReservedLines: 2), # status + command line
+    config: newEditorConfig(),
   )
 
 proc newTestBuffer(content: string = ""): TextBuffer =
@@ -798,8 +799,8 @@ suite "log_viewer_handler: handleLogViewerModeKey - Search navigation":
       handleLogViewerModeKey(logState, buffer, state, TestViewportHeight, charKey("*"))
 
     check result.kind == lvrHandled
-    check state.input.search.last.pattern == "hello"
-    check state.input.search.last.match == smWord
+    check state.input.search.last.pattern == "\\<hello\\>"
+    check state.input.search.last.noSmartcase
 
   test "# from inside a word searches from its start":
     let
@@ -823,7 +824,7 @@ suite "log_viewer_handler: handleLogViewerModeKey - Search navigation":
     discard
       handleLogViewerModeKey(logState, buffer, state, TestViewportHeight, charKey("*"))
 
-    check state.input.search.last == SearchSpec(pattern: "b", match: smWord)
+    check state.input.search.last == SearchSpec(pattern: "\\<b\\>", noSmartcase: true)
     check state.cursor.column == 2
 
   test "g* also finds the word inside others":
@@ -837,7 +838,7 @@ suite "log_viewer_handler: handleLogViewerModeKey - Search navigation":
     discard
       handleLogViewerModeKey(logState, buffer, state, TestViewportHeight, charKey("*"))
 
-    check state.input.search.last == SearchSpec(pattern: "target", match: smLiteral)
+    check state.input.search.last == SearchSpec(pattern: "target", noSmartcase: true)
     check state.cursor.column == 7
 
   test "* shows the matches again after :noh":
@@ -876,8 +877,8 @@ suite "log_viewer_handler: handleLogViewerModeKey - Search navigation":
       handleLogViewerModeKey(logState, buffer, state, TestViewportHeight, charKey("#"))
 
     check result.kind == lvrHandled
-    check state.input.search.last.pattern == "hello"
-    check state.input.search.last.match == smWord
+    check state.input.search.last.pattern == "\\<hello\\>"
+    check state.input.search.last.noSmartcase
     check state.cursor.column == 0 # found first "hello"
 
 suite "log_viewer_handler: handleLogViewerModeKey - Unhandled keys":
@@ -1115,7 +1116,7 @@ suite "log_viewer_handler: handleLogViewerModeKey - Search edge cases":
       handleLogViewerModeKey(logState, buffer, state, TestViewportHeight, charKey("*"))
 
     check result.kind == lvrHandled
-    check state.input.search.last.pattern == "hello"
+    check state.input.search.last.pattern == "\\<hello\\>"
     check state.cursor.column == 2
 
   test "# on a blank takes the word after it":
@@ -1129,7 +1130,7 @@ suite "log_viewer_handler: handleLogViewerModeKey - Search edge cases":
       handleLogViewerModeKey(logState, buffer, state, TestViewportHeight, charKey("#"))
 
     check result.kind == lvrHandled
-    check state.input.search.last.pattern == "hello"
+    check state.input.search.last.pattern == "\\<hello\\>"
     check state.cursor.column == 2
 
   test "* finds the only occurrence again":
@@ -1144,7 +1145,7 @@ suite "log_viewer_handler: handleLogViewerModeKey - Search edge cases":
       handleLogViewerModeKey(logState, buffer, state, TestViewportHeight, charKey("*"))
 
     check result.kind == lvrHandled
-    check state.input.search.last.pattern == "unique"
+    check state.input.search.last.pattern == "\\<unique\\>"
     check state.cursor.column == 0
     check "Pattern not found" notin state.statusMessage
 
@@ -1159,7 +1160,7 @@ suite "log_viewer_handler: handleLogViewerModeKey - Search edge cases":
       handleLogViewerModeKey(logState, buffer, state, TestViewportHeight, charKey("#"))
 
     check result.kind == lvrHandled
-    check state.input.search.last.pattern == "unique"
+    check state.input.search.last.pattern == "\\<unique\\>"
     check state.cursor.column == 0
     check "Pattern not found" notin state.statusMessage
 

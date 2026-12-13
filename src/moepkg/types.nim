@@ -339,7 +339,8 @@ type
     ## an empty `/` and the highlighter all replay this value, so they cannot
     ## disagree about what counts as a match.
     pattern*: string
-    match*: SearchMatch # As a regex (/, ? and a typed :s) or as it is (*, #, g*, g#)
+    noSmartcase*: bool
+      # Vim's no_scs: * and # leave 'smartcase' out, and so does n after them
     direction*: SearchDirection # The way it went, which n goes too
 
   PromptWait* = enum
@@ -1076,7 +1077,6 @@ type
     replacement*: string
     global*: bool # Whether every match in a line was replaced
     ignoreCase*: bool
-    match*: SearchMatch
     version*: int # The buffer's contentVersion once the preview was written
 
   SubstitutePreview* = object

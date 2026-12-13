@@ -24,7 +24,6 @@ import pkg/[results, chronos]
 import
   types/editor_types,
   search_ops,
-  buffer/search,
   editor_window,
   editor_window_layout,
   editor_file,
@@ -291,12 +290,14 @@ proc newEditor*(
 
   let state = result.state
   result.commandLineParser.optionsIgnoreCase = proc(
-      pattern: string, match: SearchMatch
+      pattern: string, noSmartcase: bool
   ): bool =
-    state.input.search.ignoresCase(SearchSpec(pattern: pattern, match: match))
+    state.input.search.ignoresCase(
+      SearchSpec(pattern: pattern, noSmartcase: noSmartcase)
+    )
   result.commandLineParser.lastSearch = proc(): SubstitutePattern =
     let last = state.input.search.last
-    SubstitutePattern(pattern: last.pattern, match: last.match)
+    SubstitutePattern(pattern: last.pattern, noSmartcase: last.noSmartcase)
 
   # The preview writes into the buffer, so it must not outlive the command
   # line, whichever way that closes (another overlay opening included).

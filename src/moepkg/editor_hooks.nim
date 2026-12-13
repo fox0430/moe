@@ -418,7 +418,7 @@ proc runWritePreExCommand(
           )
         of hekSubstitute:
           # The case goes by 'ignorecase' and 'smartcase', as for a typed :s.
-          let flags = e.commandLineParser.substituteFlags(ex.pattern, ex.flags, smRegex)
+          let flags = e.commandLineParser.substituteFlags(ex.pattern, ex.flags, false)
           buf.substituteInBuffer(ex.pattern, ex.replacement, flags, ex.range)
     if ran.isErr:
       return err(line.exHookLabel & " failed: " & ran.error)

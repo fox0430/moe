@@ -9293,7 +9293,7 @@ suite "Handler - Whole word search":
   test "* with no word after the cursor searches the text there":
     let ctx = star("a -> ->", 2)
     check ctx.cursor == BufferPosition(line: 0, column: 5)
-    check ctx.state.input.search.last == SearchSpec(pattern: "->", match: smWord)
+    check ctx.state.input.search.last == SearchSpec(pattern: "->", noSmartcase: true)
 
   test "* with only blanks after the cursor fails":
     let ctx = createTestContext(newTextBuffer("foo   "))
@@ -9318,7 +9318,9 @@ suite "Handler - Whole word search":
   test "g* and g# also find the word inside others":
     let ctx = star("target targeted", 0, "search.word.forward.partial")
     check ctx.cursor == BufferPosition(line: 0, column: 7)
-    check ctx.state.input.search.last == SearchSpec(pattern: "target", match: smLiteral)
+    check ctx.state.input.search.last == SearchSpec(
+      pattern: "target", noSmartcase: true
+    )
     check star("target targeted", 0, "search.word.backward.partial").cursor ==
       BufferPosition(line: 0, column: 7)
 

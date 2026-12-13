@@ -62,7 +62,7 @@ suite "editor_substitute":
     let e = createTestEditor()
     setBufferContent(e, "foo")
     e.startSubstitutePreview()
-    e.updateSubstitutePreview("foo", "x", "".parseSubstituteFlags, smRegex)
+    e.updateSubstitutePreview("foo", "x", "".parseSubstituteFlags)
     e.startSubstitutePreview()
     check e.state.ui.substitutePreview.swap.isSome
     e.cancelSubstitutePreview()
@@ -79,7 +79,7 @@ suite "editor_substitute":
     let e = createTestEditor()
     setBufferContent(e, "foo bar foo\nfoo baz")
     e.startSubstitutePreview()
-    e.updateSubstitutePreview("foo", "qux", "g".parseSubstituteFlags, smRegex)
+    e.updateSubstitutePreview("foo", "qux", "g".parseSubstituteFlags)
     check e.activeBuffer.getLine(0) == "qux bar qux"
     check e.activeBuffer.getLine(1) == "qux baz"
 
@@ -87,7 +87,7 @@ suite "editor_substitute":
     let e = createTestEditor()
     setBufferContent(e, "a,b\nfoo,bar")
     e.startSubstitutePreview()
-    e.updateSubstitutePreview(",", "[\\r]", "g".parseSubstituteFlags, smRegex)
+    e.updateSubstitutePreview(",", "[\\r]", "g".parseSubstituteFlags)
     check e.activeBuffer.textLines == @["a[", "]b", "foo[", "]bar"]
     check e.state.ui.substitutePreview.replaced ==
       @[
@@ -101,7 +101,7 @@ suite "editor_substitute":
     let e = createTestEditor()
     setBufferContent(e, "foo")
     e.startSubstitutePreview()
-    e.updateSubstitutePreview("foo", "x", "".parseSubstituteFlags, smRegex)
+    e.updateSubstitutePreview("foo", "x", "".parseSubstituteFlags)
     check e.state.ui.substitutePreview.replaced.len == 1
     e.restoreFromPreview()
     check e.state.ui.substitutePreview.replaced.len == 0
@@ -110,7 +110,7 @@ suite "editor_substitute":
     let e = createTestEditor()
     setBufferContent(e, "foo bar foo\nfoo baz")
     e.startSubstitutePreview()
-    e.updateSubstitutePreview("foo", "qux", "".parseSubstituteFlags, smRegex)
+    e.updateSubstitutePreview("foo", "qux", "".parseSubstituteFlags)
     check e.activeBuffer.getLine(0) == "qux bar foo"
     check e.activeBuffer.getLine(1) == "qux baz"
 
@@ -119,7 +119,7 @@ suite "editor_substitute":
     setBufferContent(e, "foo\nfoo\nfoo")
     e.startSubstitutePreview()
     e.updateSubstitutePreview(
-      "foo", "qux", "g".parseSubstituteFlags, smRegex, firstLine = 1, lastLine = 1
+      "foo", "qux", "g".parseSubstituteFlags, firstLine = 1, lastLine = 1
     )
     check e.activeBuffer.getLine(0) == "foo"
     check e.activeBuffer.getLine(1) == "qux"
@@ -129,16 +129,10 @@ suite "editor_substitute":
     let e = createTestEditor()
     setBufferContent(e, "foo foo\nfoo foo")
     e.startSubstitutePreview()
-    e.updateSubstitutePreview(
-      "foo", "qux", "".parseSubstituteFlags, smRegex, lastLine = 0
-    )
-    e.updateSubstitutePreview(
-      "foo", "qux", "g".parseSubstituteFlags, smRegex, lastLine = 0
-    )
+    e.updateSubstitutePreview("foo", "qux", "".parseSubstituteFlags, lastLine = 0)
+    e.updateSubstitutePreview("foo", "qux", "g".parseSubstituteFlags, lastLine = 0)
     check e.activeBuffer.getLine(0) == "qux qux"
-    e.updateSubstitutePreview(
-      "foo", "qux", "g".parseSubstituteFlags, smRegex, firstLine = 1
-    )
+    e.updateSubstitutePreview("foo", "qux", "g".parseSubstituteFlags, firstLine = 1)
     check e.activeBuffer.getLine(0) == "foo foo"
     check e.activeBuffer.getLine(1) == "qux qux"
 
@@ -146,29 +140,29 @@ suite "editor_substitute":
     let e = createTestEditor()
     setBufferContent(e, "foo bar")
     e.startSubstitutePreview()
-    e.updateSubstitutePreview("", "qux", "g".parseSubstituteFlags, smRegex)
+    e.updateSubstitutePreview("", "qux", "g".parseSubstituteFlags)
     check e.activeBuffer.getLine(0) == "foo bar"
 
   test "updateSubstitutePreview skips identical pattern/replacement":
     let e = createTestEditor()
     setBufferContent(e, "foo bar")
     e.startSubstitutePreview()
-    e.updateSubstitutePreview("foo", "qux", "g".parseSubstituteFlags, smRegex)
+    e.updateSubstitutePreview("foo", "qux", "g".parseSubstituteFlags)
     check e.activeBuffer.getLine(0) == "qux bar"
-    e.updateSubstitutePreview("foo", "qux", "g".parseSubstituteFlags, smRegex)
+    e.updateSubstitutePreview("foo", "qux", "g".parseSubstituteFlags)
     check e.activeBuffer.getLine(0) == "qux bar"
 
   test "updateSubstitutePreview without an active preview is a no-op":
     let e = createTestEditor()
     setBufferContent(e, "foo bar")
-    e.updateSubstitutePreview("foo", "qux", "g".parseSubstituteFlags, smRegex)
+    e.updateSubstitutePreview("foo", "qux", "g".parseSubstituteFlags)
     check e.activeBuffer.getLine(0) == "foo bar"
 
   test "cancelSubstitutePreview restores the original content":
     let e = createTestEditor()
     setBufferContent(e, "foo bar foo")
     e.startSubstitutePreview()
-    e.updateSubstitutePreview("foo", "qux", "g".parseSubstituteFlags, smRegex)
+    e.updateSubstitutePreview("foo", "qux", "g".parseSubstituteFlags)
     check e.activeBuffer.getLine(0) == "qux bar qux"
     e.cancelSubstitutePreview()
     check e.activeBuffer.getLine(0) == "foo bar foo"
@@ -201,7 +195,7 @@ suite "editor_substitute":
     let e = createTestEditor()
     setBufferContent(e, "foo bar foo")
     e.startSubstitutePreview()
-    e.updateSubstitutePreview("foo", "qux", "g".parseSubstituteFlags, smRegex)
+    e.updateSubstitutePreview("foo", "qux", "g".parseSubstituteFlags)
     e.commitSubstitutePreview()
     check e.activeBuffer.getLine(0) == "qux bar qux"
     check e.state.ui.substitutePreview.isActive == false
@@ -211,7 +205,7 @@ suite "editor_substitute":
     let e = createTestEditor()
     setBufferContent(e, "a,b,c\nx")
     e.startSubstitutePreview()
-    e.updateSubstitutePreview(",", "\\r", "g".parseSubstituteFlags, smRegex)
+    e.updateSubstitutePreview(",", "\\r", "g".parseSubstituteFlags)
     check e.activeBuffer.len == 4
     e.restoreFromPreview()
     check e.activeBuffer.textLines == @["a,b,c", "x"]
@@ -221,18 +215,18 @@ suite "editor_substitute":
     let e = createTestEditor()
     setBufferContent(e, "Foo foo")
     e.startSubstitutePreview()
-    e.updateSubstitutePreview("foo", "x", "g".parseSubstituteFlags, smRegex)
+    e.updateSubstitutePreview("foo", "x", "g".parseSubstituteFlags)
     check e.activeBuffer.getLine(0) == "Foo x"
-    e.updateSubstitutePreview("foo", "x", "gi".parseSubstituteFlags, smRegex)
+    e.updateSubstitutePreview("foo", "x", "gi".parseSubstituteFlags)
     check e.activeBuffer.getLine(0) == "x x"
 
   test "updateSubstitutePreview with a pattern that does not compile undoes the last one":
     let e = createTestEditor()
     setBufferContent(e, "foo( foo")
     e.startSubstitutePreview()
-    e.updateSubstitutePreview("foo", "x", "g".parseSubstituteFlags, smRegex)
+    e.updateSubstitutePreview("foo", "x", "g".parseSubstituteFlags)
     check e.activeBuffer.getLine(0) == "x( x"
-    e.updateSubstitutePreview("foo(", "x", "g".parseSubstituteFlags, smRegex)
+    e.updateSubstitutePreview("foo(", "x", "g".parseSubstituteFlags)
     check e.activeBuffer.getLine(0) == "foo( foo"
     check e.state.ui.substitutePreview.isActive
 
@@ -313,16 +307,18 @@ suite ":s as it is typed":
     check e.activeBuffer.getLine(1) == "x"
 
   test "An empty pattern previews the last search, as :s will run it":
-    let e = typing("foobar foo", "%s//X/g", SearchSpec(pattern: "foo", match: smWord))
+    let e = typing(
+      "foobar foo", "%s//X/g", SearchSpec(pattern: "\\<foo\\>", noSmartcase: true)
+    )
     check e.state.ui.substitutePreview.isActive
     check e.activeBuffer.getLine(0) == "foobar X"
 
   test "An empty pattern jumps to the last search's first match":
-    let e = typing("xx\nfzo", "%s//", SearchSpec(pattern: "f.o", match: smRegex))
+    let e = typing("xx\nfzo", "%s//", SearchSpec(pattern: "f.o"))
     check e.cursor == BufferPosition(line: 1, column: 0)
 
   test "An empty pattern waits for its delimiter":
-    let e = typing("xx\nfoo", "%s/", SearchSpec(pattern: "foo", match: smRegex))
+    let e = typing("xx\nfoo", "%s/", SearchSpec(pattern: "foo"))
     check not e.state.ui.substitutePreview.isActive
     check e.cursor == BufferPosition(line: 0, column: 0)
 
@@ -432,7 +428,7 @@ suite "editor_substitute - a preview that breaks lines":
     buffer.ensureModifiedLinesSize()
     buffer.setLineMarker(2, GitAdded)
     e.startSubstitutePreview()
-    e.updateSubstitutePreview(",", "\\r\\r", "".parseSubstituteFlags, smRegex)
+    e.updateSubstitutePreview(",", "\\r\\r", "".parseSubstituteFlags)
     check buffer.len == 5
     check buffer.lineMarkers.len == 5
     check buffer.modifiedLines.len == 5
@@ -450,14 +446,14 @@ suite "editor_substitute - a preview that breaks lines":
     let e = createTestEditor()
     setBufferContent(e, "a,b")
     e.startSubstitutePreview()
-    e.updateSubstitutePreview(",", "-\\\r-", "".parseSubstituteFlags, smRegex)
+    e.updateSubstitutePreview(",", "-\\\r-", "".parseSubstituteFlags)
     check e.activeBuffer.getLine(0) == "a--b"
 
   test "restoring after something else changed the buffer writes into no row":
     let e = createTestEditor()
     setBufferContent(e, "a,b\nx")
     e.startSubstitutePreview()
-    e.updateSubstitutePreview(",", "\\r", "".parseSubstituteFlags, smRegex)
+    e.updateSubstitutePreview(",", "\\r", "".parseSubstituteFlags)
     check e.activeBuffer.len == 3
     discard e.activeBuffer.replaceLinesNoUndo(1, 1, [])
     check not e.activeBuffer.isModified
@@ -497,7 +493,7 @@ suite "editor_substitute - taking a preview back":
     buffer.highlight.semanticContentVersion = buffer.contentVersion
     let before = buffer.highlight.semantic
     e.startSubstitutePreview()
-    e.updateSubstitutePreview(",", "\\r", "".parseSubstituteFlags, smRegex)
+    e.updateSubstitutePreview(",", "\\r", "".parseSubstituteFlags)
     check buffer.textLines == @["aa", "bb", "cc", "dd", "ee"]
     # While it shows, the rows below the break keep their colours.
     check buffer.highlight.semantic.spans == @[(0, 0), (1, 0), (3, 0), (4, 1)]
@@ -512,7 +508,7 @@ suite "editor_substitute - taking a preview back":
     buffer.ensureMarkersSize()
     buffer.ensureModifiedLinesSize()
     e.startSubstitutePreview()
-    e.updateSubstitutePreview(",", "\\r", "".parseSubstituteFlags, smRegex)
+    e.updateSubstitutePreview(",", "\\r", "".parseSubstituteFlags)
     buffer.setLineMarker(3, GitAdded)
     e.cancelSubstitutePreview()
     check buffer.lineMarkers.len == 3
@@ -524,7 +520,7 @@ suite "editor_substitute - taking a preview back":
     let buffer = e.activeBuffer
     check buffer.foldState.addFold(1, 2)
     e.startSubstitutePreview()
-    e.updateSubstitutePreview(",", "\\r\\r", "".parseSubstituteFlags, smRegex)
+    e.updateSubstitutePreview(",", "\\r\\r", "".parseSubstituteFlags)
     check buffer.foldState.getFoldAtStartLine(3).isSome
     e.cancelSubstitutePreview()
     check buffer.foldState.folds.len == 1
@@ -536,13 +532,11 @@ suite "editor_substitute - taking a preview back":
     setBufferContent(e, "a,b\nx,y\nz")
     let buffer = e.activeBuffer
     e.startSubstitutePreview()
-    e.updateSubstitutePreview(",", "\\r", "g".parseSubstituteFlags, smRegex)
+    e.updateSubstitutePreview(",", "\\r", "g".parseSubstituteFlags)
     check buffer.textLines == @["a", "b", "x", "y", "z"]
-    e.updateSubstitutePreview(",", "-", "g".parseSubstituteFlags, smRegex)
+    e.updateSubstitutePreview(",", "-", "g".parseSubstituteFlags)
     check buffer.textLines == @["a-b", "x-y", "z"]
-    e.updateSubstitutePreview(
-      ",", "\\r", "".parseSubstituteFlags, smRegex, lastLine = 0
-    )
+    e.updateSubstitutePreview(",", "\\r", "".parseSubstituteFlags, lastLine = 0)
     check buffer.textLines == @["a", "b", "x,y", "z"]
     e.cancelSubstitutePreview()
     check buffer.textLines == @["a,b", "x,y", "z"]
@@ -555,7 +549,7 @@ suite "editor_substitute - what the preview moves":
       dsrcSyntaxCheck, @[BufferDiagnostic(startLine: 2, endLine: 2, severity: bdsError)]
     )
     e.startSubstitutePreview()
-    e.updateSubstitutePreview(",", "\\r", "".parseSubstituteFlags, smRegex, 0, 0)
+    e.updateSubstitutePreview(",", "\\r", "".parseSubstituteFlags, 0, 0)
     check e.activeBuffer.diagnosticMarker(3).isSome
     check e.activeBuffer.diagnosticMarker(2).isNone
     e.cancelSubstitutePreview()
@@ -566,7 +560,7 @@ suite "editor_substitute - what the preview moves":
     let e = createTestEditor()
     setBufferContent(e, "a\nb,c\nd")
     e.startSubstitutePreview()
-    e.updateSubstitutePreview(",", "\\r", "".parseSubstituteFlags, smRegex)
+    e.updateSubstitutePreview(",", "\\r", "".parseSubstituteFlags)
     check e.inPreview((topLine: 1, topWrapOffset: 2, leftCell: 0)) ==
       (topLine: 1, topWrapOffset: 0, leftCell: 0)
     check e.inPreview((topLine: 2, topWrapOffset: 2, leftCell: 0)) ==
@@ -577,7 +571,7 @@ suite "editor_substitute - what the preview moves":
     setBufferContent(e, "a,b\na,b\nx")
     e.activeWindow.cursor = BufferPosition(line: 2, column: 0)
     e.startSubstitutePreview()
-    e.updateSubstitutePreview(",", "\\r", "".parseSubstituteFlags, smRegex)
+    e.updateSubstitutePreview(",", "\\r", "".parseSubstituteFlags)
     e.cursor = e.inPreview(e.state.ui.substitutePreview.originalCursor)
     check e.cursor.line == 4
     e.invalidatePositionStateForBuffer(e.activeBuffer)
@@ -594,7 +588,7 @@ suite "editor_substitute - git refresh":
     setBufferContent(e, "foo\nbar")
     e.activeBuffer.takeName(getTempDir() / "moe_preview_git.txt")
     e.startSubstitutePreview()
-    e.updateSubstitutePreview("foo", "x", "".parseSubstituteFlags, smRegex)
+    e.updateSubstitutePreview("foo", "x", "".parseSubstituteFlags)
     e.tickGitCache()
     check e.activeBuffer.id notin e.state.git.diffEntries
     e.cancelSubstitutePreview()

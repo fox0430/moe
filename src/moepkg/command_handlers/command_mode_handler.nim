@@ -42,16 +42,15 @@ proc findFirstSubstituteMatch*(
     lines: seq[string] | TextBuffer,
     pattern: string,
     ignoreCase: bool,
-    match: SearchMatch,
     firstLine: int = 0,
     lastLine: int = high(int),
 ): Option[SubstituteMatch] =
   ## The first match `:s` would replace in lines `firstLine .. lastLine`.
   ## A pattern that does not compile has none, and no line is scanned for it.
-  if pattern.len == 0 or invalidRegex(pattern, ignoreCase, match).len > 0:
+  if pattern.len == 0 or invalidRegex(pattern, ignoreCase, smRegex).len > 0:
     return none(SubstituteMatch)
   for lineIdx in max(firstLine, 0) .. min(lastLine, lines.len - 1):
-    let cols = lines[lineIdx].firstSubstituteMatch(pattern, ignoreCase, match)
+    let cols = lines[lineIdx].firstSubstituteMatch(pattern, ignoreCase, smRegex)
     if cols.isSome:
       return some((line: lineIdx, cols: cols.get))
   return none(SubstituteMatch)
@@ -88,8 +87,9 @@ proc updateSubstitutePreviewIfNeeded(e: Editor) =
         e.startSubstitutePreview()
         if not e.state.ui.substitutePreview.isActive:
           return
-      let flags =
-        e.commandLineParser.substituteFlags(target.pattern, parsed.flags, target.match)
+      let flags = e.commandLineParser.substituteFlags(
+        target.pattern, parsed.flags, target.noSmartcase
+      )
       # What would change is all a preview shows, so a :s that changes nothing
       # previews nothing.
       let previews =
@@ -101,7 +101,6 @@ proc updateSubstitutePreviewIfNeeded(e: Editor) =
         replacement: parsed.replacement,
         global: flags.global,
         ignoreCase: flags.ignoreCase,
-        match: target.match,
       )
       # The closing `/`, or a flag that changes nothing, leaves buffer, cursor
       # and view alone.
@@ -125,18 +124,17 @@ proc updateSubstitutePreviewIfNeeded(e: Editor) =
       # match, and comes back once the pattern is followed by more. 'incsearch'
       # goes by the options, as the highlight does: it reads no flags.
       let ignoreCase =
-        e.commandLineParser.optionsIgnoreCaseOf(target.pattern, target.match)
+        e.commandLineParser.optionsIgnoreCaseOf(target.pattern, target.noSmartcase)
       let found =
         if e.state.input.search.incsearch:
           findFirstSubstituteMatch(
-            e.activeBuffer, target.pattern, ignoreCase, target.match, searched.a,
-            searched.b,
+            e.activeBuffer, target.pattern, ignoreCase, searched.a, searched.b
           )
         else:
           none(SubstituteMatch)
       if previews:
         e.updateSubstitutePreview(
-          target.pattern, parsed.replacement, flags, target.match, firstLine, lastLine
+          target.pattern, parsed.replacement, flags, firstLine, lastLine
         )
         e.notePreviewShows(key)
       # Without 'incsearch' or a match, cursor and view stay with their text,

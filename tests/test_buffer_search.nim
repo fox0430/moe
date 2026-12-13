@@ -23,7 +23,7 @@ import pkg/results
 
 import ../src/moepkg/buffer {.all.}
 import ../src/moepkg/buffer/search {.all.}
-import ../src/moepkg/[primitives, unicode_utils]
+import ../src/moepkg/[primitives, unicode_utils, regex_syntax]
 import search_test_helper
 
 privateAccess(SearchProgram)
@@ -1288,6 +1288,32 @@ suite "Buffer search - a regex that is plain text":
     check invalidRegex("[\\<]", false, smRegex) == ""
     check "a<b".findSearchMatchRanges("[\\<]") == @[ColumnRange(startCol: 1, endCol: 2)]
     check invalidRegex("\\<foo\\>", false, smRegex) == ""
+
+  test "the pattern * and g* make finds what they find":
+    let line = "a.b a.bc (x) \\<y> -> a->b k \u212a café cafe foo"
+    for text in ["a.b", "(x)", "\\<y>", "->", "a->", "k", "café", "foo", "y>"]:
+      for ignorecase in [false, true]:
+        check line.findSearchMatchRanges(text.literalRegex(true), ignorecase) ==
+          line.findSearchMatchRanges(text, ignorecase, smWord)
+        check line.findSearchMatchRanges(text.literalRegex(false), ignorecase) ==
+          line.findSearchMatchRanges(text, ignorecase, smLiteral)
+    check "a.b".literalRegex(true) == "\\<a\\.b\\>"
+    check "->".literalRegex(true) == "->"
+
+  test "the pattern * and g* make reads back as their text":
+    # Recalled from the history, it searches as * and g* did.
+    for text in [
+      "a.b", "(x)", "\\<y>", "->", "a->", "日本", "e\u0301", "\u0301x", "a\xffb",
+      "\\\xff", "(?i)", "a#b c", "x\\", "[a]{2}|^$",
+    ]:
+      for bounded in [false, true]:
+        let
+          p = searchProgram(text.literalRegex(bounded), false, smRegex)
+          star = searchProgram(text, false, if bounded: smWord else: smLiteral)
+        check p.kind == spLiteral
+        check p.literal.text == text
+        check p.literal.boundsStart == star.literal.boundsStart
+        check p.literal.boundsEnd == star.literal.boundsEnd
 
   test ":s replaces a word in \\< and \\> as * finds it":
     check "foo foobar foo".substituteMatches(

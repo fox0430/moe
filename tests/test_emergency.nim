@@ -209,7 +209,7 @@ suite "emergency - emergencySaveBuffers":
     check e.loadFile(testFile).isOk
     check e.activeBuffer.insertText(BufferPosition(line: 0, column: 0), "x").isOk
     e.startSubstitutePreview()
-    e.updateSubstitutePreview("foo", "bar", "".parseSubstituteFlags, smRegex)
+    e.updateSubstitutePreview("foo", "bar", "".parseSubstituteFlags)
     check e.activeBuffer.getLine(0) == "xbar"
 
     let savedPaths = saveSession(e)
@@ -229,7 +229,7 @@ suite "emergency - emergencySaveBuffers":
 
     check e.loadFile(testFile).isOk
     e.startSubstitutePreview()
-    e.updateSubstitutePreview("foo", "bar", "".parseSubstituteFlags, smRegex)
+    e.updateSubstitutePreview("foo", "bar", "".parseSubstituteFlags)
     check e.state.ui.substitutePreview.swap.isSome
     # Something else swaps rows in after the preview, counting no change.
     check e.activeBuffer.replaceLinesNoUndo(0, 1, ["baz"]).isSome
@@ -255,7 +255,7 @@ suite "emergency - emergencySaveBuffers":
     let previewedBuffer = e.activeBuffer
     check previewedBuffer.insertText(BufferPosition(line: 0, column: 0), "x").isOk
     e.startSubstitutePreview()
-    e.updateSubstitutePreview("foo", "bar", "".parseSubstituteFlags, smRegex)
+    e.updateSubstitutePreview("foo", "bar", "".parseSubstituteFlags)
     let otherBuffer = newTextBuffer("foo", some(other))
     discard e.vsplitWithBuffer(otherBuffer)
     check e.activeBuffer == otherBuffer
