@@ -115,6 +115,47 @@ suite "Invalid bytes: word and path extraction":
           check not got.hasSurrogateEncoding
           check got in line
 
+  test "the run before a column is the one a walk from the line start finds":
+    # The run is found walking back from the column, which must cut the
+    # characters where the forward walk of the columns does.
+    proc forwardRun(line: string, col: int, isMember: proc(r: Rune): bool): string =
+      var
+        bytePos = 0
+        runStart = 0
+      for _ in 0 ..< col:
+        if bytePos >= line.len:
+          return ""
+        let (r, size) = line.charAtByte(bytePos)
+        bytePos += size
+        if not r.isMember:
+          runStart = bytePos
+      line[runStart ..< bytePos]
+
+    for line in DirtyLines.toSeq &
+        @["aé日 x/y", "\xE3\x81\x81\x81z", "/\xF0\x80\x80\x80a"]:
+      for col in 0 .. line.charLen + 1:
+        check line.extractPrefixBeforeCursor(col) == line.forwardRun(col, isWordChar)
+        let path = line.forwardRun(col, isPathChar)
+        check line.extractPathPrefixBeforeCursor(col) == (if '/' in path: path else: "")
+
+  test "after-dot is the character before the word, read as a column walk reads it":
+    # The character before the word is found at its byte, which must agree
+    # with taking the column before the word from the line start. After a dot
+    # an empty answer from the server hides the buffer's words.
+    const AroundDots =
+      [".a", "a.", "日.he", "\xE3.he", ".\xE3he", "\xE3\x81.b", "a..b", "\xF0\x80.x"]
+    for line in DirtyLines.toSeq & AroundDots.toSeq:
+      let buffer = newTextBuffer(line)
+      for col in 0 .. line.charLen + 1:
+        let
+          mgr = newCompletionManager()
+          column = col - line.extractPrefixBeforeCursor(col).charLen
+        mgr.updateCompletionContext(buffer, 0, col, true)
+        check mgr.menu.triggerCol == column
+        mgr.allWords = @["word"]
+        mgr.setLspItems(@[])
+        check (mgr.menu.entries.len == 0) == (line.charSubStr(column - 1, 1) == ".")
+
   test "extractWords never rebuilds a carrier rune":
     for line in DirtyLines:
       for word in line.extractWords:

@@ -354,20 +354,30 @@ proc charAtByteOffset*(text: string, byteOffset: int, pastEnd: bool): int =
     b = next
     inc result
 
+proc walkToChar(text: string, charPos: int): tuple[bytePos, chars: int] =
+  ## The byte where character `charPos` starts and the number of characters
+  ## before it, stopping at the end of `text` when it has fewer.
+  while result.bytePos < text.len and result.chars < charPos:
+    if text[result.bytePos].uint8 < 0x80'u8:
+      # Each ASCII byte is a character, so `charPos` bounds the run in bytes.
+      let n = text.asciiRun(
+        result.bytePos,
+        result.bytePos + min(charPos - result.chars, text.len - result.bytePos),
+      )
+      result.bytePos += n
+      result.chars += n
+    else:
+      result.bytePos += text.runeSizeAt(result.bytePos)
+      result.chars += 1
+
 proc charToBytePos*(text: string, charPos: int): int =
   ## Convert character position to byte position (Unicode-aware)
-  var currentChar = 0
+  text.walkToChar(charPos).bytePos
 
-  while result < text.len and currentChar < charPos:
-    if text[result].uint8 < 0x80'u8:
-      # Each ASCII byte is a character, so `charPos` bounds the run in bytes.
-      let n =
-        text.asciiRun(result, result + min(charPos - currentChar, text.len - result))
-      result += n
-      currentChar += n
-    else:
-      result += text.runeSizeAt(result)
-      currentChar += 1
+proc columnByte*(text: string, charPos: int): int =
+  ## `charToBytePos`, or -1 when `charPos` is past the end of `text`.
+  let (b, chars) = text.walkToChar(charPos)
+  if chars < charPos: -1 else: b
 
 proc charSubStr*(text: string, startChar: int, charCount: int = int.high): string =
   ## Byte-exact substring of `charCount` characters starting at character index
