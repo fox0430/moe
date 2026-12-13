@@ -63,9 +63,6 @@ type
     qkError ## What a register cannot run, which stops the replays there
     qkRegister ## A register `@x` runs, which puts its inputs in front once read
     qkExecLine ## The `:` line `@:` runs
-    qkHeldMappingEnd
-      ## The end of a mapping that started in Visual mode, where the Insert
-      ## Ctrl-o waits for, held through its keys, waits again.
     qkResumeInsert
       ## The Insert Ctrl-o waits for, set aside while what is in front of it
       ## runs, as Vim's put_reedit_in_typebuf. An error drops it with them.
@@ -94,8 +91,8 @@ type
       lineAsksHost*: bool
         ## The host has not been asked yet whether it takes the line, as keys
         ## were put in front of it
-    of qkHeldMappingEnd, qkResumeInsert:
-      resume*: InsertResume ## What the wait was before it was held or set aside
+    of qkResumeInsert:
+      resume*: InsertResume ## What the wait was before it was set aside
     of qkPaste:
       text*: string
       letsHeldGo*: bool ## It came while keys were held for a mapping, which it ends

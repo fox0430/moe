@@ -43,7 +43,7 @@ const MaxMacroRecursionDepth* = 100
 
 proc showsMorePrompt*(e: Editor): bool =
   ## Vim's more-prompt is up over the temporary messages.
-  e.state.ui.morePromptUp(tempMessageRows(e.screenSize.height))
+  e.state.ui.morePromptUp()
 
 proc replayDepths*(e: Editor): ReplayDepths =
   ReplayDepths(
@@ -74,48 +74,51 @@ proc setInsertResumeAside*(e: Editor) =
     )
     e.state.insertResume = irNone
 
-proc endHeldMapping*(state: EditorState, resume: InsertResume) =
-  ## The keys of a mapping that started in Visual mode are all read: the wait
-  ## it held is back, unless its keys ended it or set one anew.
-  if state.insertResume == irHeld:
-    state.insertResume = resume
-
-proc survivesError(queued: QueuedKey): bool =
-  ## What an error leaves in the typeahead, as Vim's flush_buffers keeps the
-  ## typed input: typed keys, pastes, and the ends of held mappings, whose
-  ## waits come back.
+proc isTyped(queued: QueuedKey): bool =
+  ## Typed input, which is all an error leaves in the typeahead, as Vim's
+  ## flush_buffers; the rest is replayed, as what Vim's tb_maplen counts.
   case queued.kind
   of qkKey:
     queued.input.typed
-  of qkPaste, qkHeldMappingEnd:
+  of qkPaste:
     true
   of qkBreak, qkClick, qkError, qkRegister, qkExecLine, qkResumeInsert, qkRepeatInsert:
     false
 
+proc holdsOnlyTyped*(e: Editor): bool =
+  ## No replayed input is in the typeahead (Vim's typebuf_maplen() == 0).
+  for queued in e.keyRouter.typeahead:
+    if not queued.isTyped:
+      return false
+  true
+
+proc endsHeldMapping(e: Editor): bool =
+  ## No replayed input is left of the mapping typed in Visual mode that kept
+  ## Insert from resuming, as Vim's old_mapped_len comes to 0.
+  if not e.state.insertResumeHeld or not e.holdsOnlyTyped:
+    return false
+  e.state.insertResumeHeld = false
+  true
+
 proc flushTypeahead*(e: Editor, flush: TypeaheadFlush) =
   ## Drop input from the typeahead, as Vim's flush_buffers. An error drops
   ## what replays left, what waited behind the more-prompt too, so none of it
-  ## runs after the error. A quit, an exception or an interrupt drops it all;
-  ## the waits the held mappings in it kept come back.
+  ## runs after the error. A quit, an exception or an interrupt drops it all.
   let router = e.keyRouter
   router.held = 0
   var kept: seq[QueuedKey]
   while router.typeahead.len > 0:
     let queued = router.typeahead.popFirst()
-    if flush == tfReplayed and queued.survivesError:
+    if flush == tfReplayed and queued.isTyped:
       kept.add queued
       continue
-    case queued.kind
-    of qkHeldMappingEnd:
-      e.state.endHeldMapping(queued.resume)
-    of qkKey:
-      # Vim records typed keys as it reads them, whatever comes of them: the
-      # keys a replayed key stands for were read, the typed keys left were not.
-      if not queued.input.typed:
-        e.state.pendingInput.macroState.recordTypedKeys(queued.input.standsFor)
-    else:
-      discard
+    # Vim records typed keys as it reads them, whatever comes of them: the
+    # keys a replayed key stands for were read, the typed keys left were not.
+    if queued.kind == qkKey and not queued.input.typed:
+      e.state.pendingInput.macroState.recordTypedKeys(queued.input.standsFor)
   router.putInTypeahead(kept)
+  if flush == tfAll:
+    discard e.endsHeldMapping()
 
 template drainingTypeahead*(e: Editor, body: untyped): ReplayOutcome =
   ## `body`, which drains the typeahead. An exception drops what it left.
@@ -177,30 +180,6 @@ proc expandRegister*(e: Editor, register: QueuedKey): ReplayOutcome =
   e.keyRouter.putInTypeahead(registerInputs(register.register, depths))
   roContinue
 
-proc readMark(e: Editor, mark: QueuedKey, settle: proc()) =
-  case mark.kind
-  of qkHeldMappingEnd:
-    e.state.endHeldMapping(mark.resume)
-  of qkResumeInsert:
-    e.state.insertResume = mark.resume
-  else:
-    discard
-  # Insert may resume once they are done, as after a key.
-  settle()
-
-proc readMarksAmongHeldKeys(e: Editor, settle: proc()) =
-  ## Read the marks among the keys held for a mapping, which wait no more than
-  ## they would after a key, and leave only the keys.
-  let router = e.keyRouter
-  var keys: seq[QueuedKey]
-  while router.typeahead.len > 0:
-    let queued = router.typeahead.popFirst()
-    if queued.isMark:
-      e.readMark(queued, settle)
-    else:
-      keys.add queued
-  router.putInTypeahead(keys)
-
 proc drainTypeahead*(
     e: Editor, outcome: ReplayOutcome, step: proc(): ReplayOutcome, settle: proc()
 ): ReplayOutcome =
@@ -218,14 +197,21 @@ proc drainTypeahead*(
   if result == roAbort:
     e.flushTypeahead(tfReplayed)
   block draining:
-    while router.typeahead.len > 0:
+    while true:
       if result == roQuit:
-        e.flushTypeahead(tfAll)
+        if router.typeahead.len > 0:
+          e.flushTypeahead(tfAll)
         break draining
       if not router.isHoldingKeys and e.showsMorePrompt:
         break draining
-      if router.typeahead.peekFirst.isMark:
-        e.readMark(router.typeahead.popFirst(), settle)
+      # Insert may resume once the mapping no longer holds it, as after a key.
+      if e.endsHeldMapping():
+        settle()
+      if router.typeahead.len == 0:
+        break draining
+      if router.typeahead.peekFirst.kind == qkResumeInsert:
+        e.state.insertResume = router.typeahead.popFirst().resume
+        settle()
         continue
       let depths = e.replayDepths
       let ran =
@@ -242,7 +228,6 @@ proc drainTypeahead*(
       of roQuit:
         result = roQuit
       if router.isHoldingKeys and result != roQuit:
-        e.readMarksAmongHeldKeys(settle)
         break draining
   when not defined(release):
     # Only the drain leaves input in the typeahead, and only these two wait.

@@ -365,12 +365,7 @@ proc advanceLayoutForFrame*(e: Editor, area: Rect) =
 
   if e.state.ui.tempMessages.len > 0:
     # After the prompt, as Vim places it.
-    let
-      lineCount = e.state.ui.tempMessages.len
-      rows = tempMessageRows(area.height)
-      top = shownTempMessageTop(e.state.ui.tempMessagesTop, lineCount, rows)
-    e.state.screenCursor.x =
-      min(e.state.ui.tempMessagePrompt(top, rows).len, max(0, width - 1))
+    e.state.screenCursor.x = min(e.state.ui.tempMessagePrompt().len, max(0, width - 1))
     e.state.screenCursor.y = area.height - 1
 
   # Last, as when the draw placed it: the grid's cursor defers to the overlay
@@ -664,7 +659,7 @@ proc renderTempMessages*(e: Editor, buffer: var Buffer) =
   # Render the prompt on the last line
   let
     promptY = buffer.area.height - 1
-    prompt = e.state.ui.tempMessagePrompt(top, rows)
+    prompt = e.state.ui.tempMessagePrompt()
   buffer.setString(buffer.area.x, promptY, prompt, commandStyle())
   # Read-only: the screen cursor for this prompt is placed in
   # advanceLayoutForFrame.
