@@ -337,6 +337,20 @@ proc lineByteLen*(gb: GapBuffer, lineNumber: int): int =
     return 0
   gb.lines[gb.logicalToPhysical(lineNumber)].len
 
+proc getLineShorterThan*(
+    gb: GapBuffer, lineNumber, maxBytes: int, line: var string
+): bool =
+  ## Copy the line into `line` if it is shorter than `maxBytes`, finding it
+  ## once. An out of range line is empty, as `getLine`.
+  if lineNumber < 0 or lineNumber >= gb.len:
+    line = ""
+    return 0 < maxBytes
+  let i = gb.logicalToPhysical(lineNumber)
+  if gb.lines[i].len >= maxBytes:
+    return false
+  line = gb.lines[i]
+  true
+
 proc getLine*(gb: GapBuffer, lineNumber: int): string =
   ## Get content of specific line (0-based, without newline)
   if lineNumber < 0 or lineNumber >= gb.len:

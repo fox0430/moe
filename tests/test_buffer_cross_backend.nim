@@ -26,6 +26,7 @@ import std/[unittest, os, options, random, sequtils, strutils, deques]
 import pkg/results
 
 import ../src/moepkg/buffer {.all.}
+import ../src/moepkg/buffer/core {.all.}
 import ../src/moepkg/buffer/internal_mutations
 import search_test_helper
 
@@ -843,6 +844,33 @@ suite "CrossBackend - lineByteLen":
         check b.lineByteLen(i) == b.getLine(i).len
       check b.lineByteLen(-1) == 0
       check b.lineByteLen(b.len) == 0
+
+suite "CrossBackend - getLineShorterThan":
+  for be in BufferBackend:
+    test "copies a line shorter than the limit, as getLine [" & $be & "]":
+      let b = buf("abc\n\naé日\n\xF0x\n", be)
+      for i in 0 ..< b.len:
+        var line = "old"
+        check b.getLineShorterThan(i, 64, line)
+        check line == b.getLine(i)
+
+    test "leaves a line at or past the limit [" & $be & "]":
+      let b = buf("abcd\nabc\n", be)
+      var line = "old"
+      check not b.getLineShorterThan(0, 4, line)
+      check line == "old"
+      check b.getLineShorterThan(1, 4, line)
+      check line == "abc"
+
+    test "an out of range line is empty [" & $be & "]":
+      let b = buf("abc\n", be)
+      var line = "old"
+      check b.getLineShorterThan(-1, 1, line)
+      check line == ""
+      line = "old"
+      check b.getLineShorterThan(b.len, 1, line)
+      check line == ""
+      check not b.getLineShorterThan(b.len, 0, line)
 
 suite "CrossBackend - NoUndo Procs":
   for be in BufferBackend:

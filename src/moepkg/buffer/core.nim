@@ -230,8 +230,7 @@ type
 
   HeldLine* = object ## A line a count walks over several frames
     index*: int ## -1 for none
-    text*: string
-    valid*: string ## The text a regex walks, when `text` is not valid UTF-8
+    shared*: SharedLine ## nil once let go: `hold` takes it again
 
   SearchCountCache* = object ## The matches of a search counted so far
     contentVersion*: int
@@ -254,12 +253,13 @@ type
     searched: bool # Whether `searchable` was read since the frame began
     chars: int # `charLen` of `text`, -1 until counted
 
-  SharedLongLine = object ## The long line `sharedLine` keeps
+  SharedLongLine = object ## A long line `sharedLine` keeps
     buffer: BufferId
     index: int
     contentVersion: int
-    line: SharedLine ## nil for none
+    line: SharedLine
     read: bool ## Whether `sharedLine` gave it since the frame began
+    drawn: bool ## Whether the last frame read it: `passingSharedLine` keeps it
 
   BufferEditorConfig* = object
     ## Per-buffer EditorConfig overrides (from .editorconfig files)
@@ -949,33 +949,45 @@ proc chooseBackend*(): BufferBackend =
   ## `chooseBackendForFile` instead.
   chooseBackendForFile(0)
 
-var keptLong {.threadvar.}: SharedLongLine
-  ## The one long line `sharedLine` keeps, of the buffer that read one last:
-  ## one at most, however many buffers there are.
+var keptLongs {.threadvar.}: seq[SharedLongLine]
+  ## The copies of long lines `sharedLine` keeps, one at most for each line
+  ## of each text, so whoever reads a line shares the copy anyone holds. Of
+  ## those no one else holds there is one at most, of any buffer, besides
+  ## those a frame reads and the one a `passingSharedLine` reader kept.
+
+proc held(kept: SharedLongLine): bool =
+  ## Whether someone besides `keptLongs` holds the line.
+  not kept.line.isUniqueRef
 
 proc releaseSharedLine(id: BufferId) =
-  ## Let go of the long line `sharedLine` keeps of buffer `id`.
-  if keptLong.buffer == id:
-    keptLong = SharedLongLine()
+  ## Let go of the long lines `sharedLine` keeps of buffer `id`.
+  for i in countdown(keptLongs.high, 0):
+    if keptLongs[i].buffer == id:
+      keptLongs.del i
 
 proc beginSharedLineFrame*() =
-  ## Start a frame: the long line `sharedLine` keeps outlives
-  ## `endSharedLineFrame` only if the frame reads it.
-  keptLong.read = false
-  if keptLong.line != nil:
-    keptLong.line.searched = false
+  ## Start a frame: a long line `sharedLine` keeps outlives
+  ## `endSharedLineFrame` only if the frame reads it or someone holds it.
+  for kept in keptLongs.mitems:
+    kept.read = false
+    kept.line.searched = false
 
 proc endSharedLineFrame*() =
   ## End a frame begun by `beginSharedLineFrame`. A long line the frame did
-  ## not read is let go, as no window shows it, and so is its `valid` when
-  ## the frame did not search it and no one else holds the line.
-  if keptLong.line == nil:
-    return
-  if not keptLong.read:
-    keptLong = SharedLongLine()
-  elif not keptLong.line.searched and keptLong.line.isUniqueRef:
-    keptLong.line.valid = ""
-    keptLong.line.checked = false
+  ## not read is let go, as no window shows it, unless someone holds it, and
+  ## its `valid` is let go when the frame did not search it and no one holds
+  ## the line.
+  for i in countdown(keptLongs.high, 0):
+    template kept(): untyped =
+      keptLongs[i]
+
+    if not kept.read and not kept.held:
+      keptLongs.del i
+      continue
+    kept.drawn = kept.read
+    if not kept.line.searched and not kept.held:
+      kept.line.valid = ""
+      kept.line.checked = false
 
 var foldGeneration {.threadvar.}: int
   ## Gives each change to any FoldState its own gen, so copies sharing an
@@ -1706,20 +1718,29 @@ proc searchable*(line: SharedLine): lent string =
     return line.valid
   return line.text
 
-proc keeps(b: TextBuffer, lineIndex: int): bool =
-  ## Whether `keptLong` holds line `lineIndex` of `b` as the text has it. The
-  ## length guards against a write that did not advance `contentVersion`.
-  keptLong.line != nil and keptLong.buffer == b.id and keptLong.index == lineIndex and
-    keptLong.contentVersion == b.contentVersion and
-    keptLong.line.text.len == b.lineByteLen(lineIndex)
+proc kept(b: TextBuffer, lineIndex: int): int =
+  ## Where `keptLongs` has line `lineIndex` of `b` as the text has it, -1 for
+  ## nowhere. The length guards against a write that did not advance
+  ## `contentVersion`.
+  for i in 0 ..< keptLongs.len:
+    template kept(): untyped =
+      keptLongs[i]
+
+    if kept.buffer == b.id and kept.index == lineIndex and
+        kept.contentVersion == b.contentVersion:
+      if kept.line.text.len == b.lineByteLen(lineIndex):
+        return i
+      return -1
+  -1
 
 proc getLine*(b: TextBuffer, lineIndex: int): string =
   ## A copy of line `lineIndex` the caller owns. The long line `sharedLine`
   ## keeps is handed over when no one else holds it, so the two never sit
   ## side by side.
-  if b.keeps(lineIndex) and keptLong.line.isUniqueRef:
-    result = move keptLong.line.text
-    keptLong = SharedLongLine()
+  let i = b.kept(lineIndex)
+  if i >= 0 and not keptLongs[i].held:
+    result = move keptLongs[i].line.text
+    keptLongs.del i
     return
   case b.backendKind
   of GapBuffer:
@@ -1731,31 +1752,73 @@ proc getLine*(b: TextBuffer, lineIndex: int): string =
   of PieceTable:
     b.storage.pieceTable.getLine(lineIndex)
 
+proc getLineShorterThan(
+    b: TextBuffer, lineIndex, maxBytes: int, line: var string
+): bool =
+  ## `getLine` into `line` if the line is shorter than `maxBytes`, finding it
+  ## once: a reader of every line pays no more for the length.
+  case b.backendKind
+  of GapBuffer:
+    b.storage.gapBuffer.getLineShorterThan(lineIndex, maxBytes, line)
+  of SqrtDecomp:
+    b.storage.sqrtDecomp.getLineShorterThan(lineIndex, maxBytes, line)
+  of Rope:
+    b.storage.rope.getLineShorterThan(lineIndex, maxBytes, line)
+  of PieceTable:
+    b.storage.pieceTable.getLineShorterThan(lineIndex, maxBytes, line)
+
 const SharedLineMinBytes* {.intdefine.} = 64 * 1024
   ## A line `sharedLine` keeps is at least this long. Build the tests with
   ## `-d:SharedLineMinBytes=0` to take every line through what is kept.
 
-proc sharedLine*(b: TextBuffer, lineIndex: int): SharedLine =
-  ## Line `lineIndex` of `b`, as `getLine` reads it. A line of at least
-  ## `SharedLineMinBytes` is kept until the text changes, another long line is
-  ## read, of any buffer, or a frame ends without reading it
-  ## (`endSharedLineFrame`), so the frames that draw it and the searches on it
-  ## share one copy. Each thread keeps its own.
-  if b.keeps(lineIndex):
-    keptLong.read = true
-    return keptLong.line
-  if b.lineByteLen(lineIndex) < SharedLineMinBytes:
-    return newSharedLine(b.getLine(lineIndex))
-  # The one kept goes first, not beside the copy that takes its place.
-  keptLong = SharedLongLine()
+proc keepLong(b: TextBuffer, lineIndex: int, passing: bool): SharedLine =
+  ## Keep a copy of line `lineIndex` of `b` in place of the long lines no one
+  ## holds, though for a `passing` reader not of one a frame reads, and of an
+  ## old copy of the line.
+  # Those go first, not beside the copy that takes their place.
+  for i in countdown(keptLongs.high, 0):
+    template kept(): untyped =
+      keptLongs[i]
+
+    if (kept.buffer == b.id and kept.index == lineIndex) or
+        (not kept.held and not (passing and (kept.read or kept.drawn))):
+      keptLongs.del i
   result = newSharedLine(b.getLine(lineIndex))
-  keptLong = SharedLongLine(
+  keptLongs.add SharedLongLine(
     buffer: b.id,
     index: lineIndex,
     contentVersion: b.contentVersion,
     line: result,
-    read: true,
+    read: not passing,
   )
+
+proc sharedLine*(b: TextBuffer, lineIndex: int): SharedLine =
+  ## Line `lineIndex` of `b`, as `getLine` reads it. A line of at least
+  ## `SharedLineMinBytes` is kept while someone holds it, or else until the
+  ## text changes, another long line is read by `sharedLine`, of any buffer,
+  ## or by `passingSharedLine` unless a frame reads this one, or a frame ends
+  ## without reading it (`endSharedLineFrame`), so the frames that draw it
+  ## and the searches on it share one copy. Each thread keeps its own.
+  let i = b.kept(lineIndex)
+  if i >= 0:
+    keptLongs[i].read = true
+    return keptLongs[i].line
+  var line: string
+  if b.getLineShorterThan(lineIndex, SharedLineMinBytes, line):
+    return newSharedLine(move line)
+  b.keepLong(lineIndex, passing = false)
+
+proc passingSharedLine*(b: TextBuffer, lineIndex: int): SharedLine =
+  ## Line `lineIndex` of `b` for a reader that passes over the lines, such as
+  ## a search count: it shares the long lines `sharedLine` keeps, and keeps
+  ## its own beside those the windows show, not in their place.
+  let i = b.kept(lineIndex)
+  if i >= 0:
+    return keptLongs[i].line
+  var line: string
+  if b.getLineShorterThan(lineIndex, SharedLineMinBytes, line):
+    return newSharedLine(move line)
+  b.keepLong(lineIndex, passing = true)
 
 iterator lines*(b: TextBuffer): string =
   ## Yield every line in order with a single backend traversal.

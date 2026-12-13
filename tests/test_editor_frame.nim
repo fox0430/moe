@@ -19,7 +19,7 @@
 
 ## Tests for editor_frame.nim
 
-import std/[unittest, options, os, tables, monotimes, times]
+import std/[unittest, options, os, tables, monotimes, times, importutils]
 
 import pkg/celina
 
@@ -30,6 +30,7 @@ import ../src/moepkg/[highlight, editor_window, hover_popup]
 import ../src/moepkg/command_handlers/[handler_result, result_processor]
 import ../src/moepkg/editor_frame {.all.}
 import ../src/moepkg/buffer {.all.}
+import ../src/moepkg/buffer/core {.all.}
 
 suite "tick - forced Insert mode boundaries":
   test "commits an idle edit group and starts the next one":
@@ -1159,15 +1160,21 @@ suite "stepFrame and draw":
     e.activeWindow.setTab(long)
     var frameBuffer = newBuffer(80, 24)
     e.render(frameBuffer)
-    let first = long.sharedLine(0)
+    var first = long.sharedLine(0)
     e.render(frameBuffer)
     check long.sharedLine(0) == first
 
+    privateAccess(SharedLongLine)
+    # Held, the line would stay shared.
+    first = nil
     let short = newTextBuffer("b")
     e.addBuffer(short)
     e.activeWindow.setTab(short)
     e.render(frameBuffer)
-    check long.sharedLine(0) != first
+    var kept = false
+    for k in keptLongs:
+      kept = kept or k.buffer == long.id
+    check not kept
 
 suite "updateForFrame - paren and word under the cursor":
   test "an edit that moves the match is seen with the cursor still":

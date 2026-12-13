@@ -559,17 +559,14 @@ type MatchCount* = object ## Where a position stands among a search's matches.
 proc holds(kept: SearchCountCache, b: TextBuffer, key: SearchCountKey): bool =
   kept.before.len > 0 and kept.contentVersion == b.contentVersion and kept.key == key
 
-proc hold(held: var HeldLine, b: TextBuffer, index: int, asRegex: bool) =
-  if held.index != index:
-    held = HeldLine(index: index, text: b.getLine(index))
-    if asRegex and held.text.hasInvalidUtf8:
-      held.valid = held.text.replaceInvalidUtf8
+proc hold(held: var HeldLine, b: TextBuffer, index: int) =
+  ## Line `index` of `b`, shared with the frames that draw it.
+  if held.index != index or held.shared == nil:
+    held = HeldLine(index: index, shared: b.passingSharedLine(index))
 
-proc searchable(held: HeldLine): lent string =
-  # Not an if expression: lent through one is nil once optimized.
-  if held.valid.len > 0:
-    return held.valid
-  return held.text
+proc release(held: var HeldLine) =
+  ## Let the line go, keeping which one it is: `hold` takes it again.
+  held.shared = nil
 
 proc countMatches*(
     b: TextBuffer,
@@ -608,6 +605,10 @@ proc countMatches*(
       at: HeldLine(index: -1),
     )
   b.recentSearchCount = slot
+  # Only the count going on holds its lines: the other one, left part way
+  # through as a search is typed, takes its line again if it goes on.
+  b.searchCounts[1 - slot].line.release
+  b.searchCounts[1 - slot].at.release
 
   template c(): untyped =
     b.searchCounts[slot]
@@ -633,14 +634,18 @@ proc countMatches*(
 
   block counting:
     while c.before.high < b.len:
-      c.line.hold(b, c.before.high, asRegex)
+      c.line.hold(b, c.before.high)
+      # Cursors: an inline iterator binds a call passed to it to a copy.
+      let
+        text {.cursor.} = c.line.shared.text
+        searchable {.cursor.} = c.line.shared.regexText(p)
       var walked = c.place.pos
-      for r in matchRanges(c.line.text, c.line.searchable, p, mwSearch, c.place):
+      for r in matchRanges(text, searchable, p, mwSearch, c.place):
         if not r.checkpoint:
           c.lineCount.inc
         if outOfTime(walked.workSince(c.place)):
           break counting
-      let rest = c.line.text.len - walked
+      let rest = text.len - walked
       c.before.add c.before[^1] + c.lineCount
       c.line = HeldLine(index: -1)
       c.place = MatchWalkPlace()
@@ -654,15 +659,18 @@ proc countMatches*(
   if pos.line notin 0 ..< b.len:
     return MatchCount(total: total, complete: true)
   if c.at.index != pos.line:
-    c.at = HeldLine(index: -1)
-    c.at.hold(b, pos.line, asRegex)
+    c.at = HeldLine(index: pos.line)
     c.atPlace = MatchWalkPlace()
     c.atStarts.setLen 0
     c.atDone = false
   if not c.atDone and (c.atStarts.len == 0 or c.atStarts[^1] <= pos.column):
+    c.at.hold(b, pos.line)
+    let
+      text {.cursor.} = c.at.shared.text
+      searchable {.cursor.} = c.at.shared.regexText(p)
     block walking:
       var walked = c.atPlace.pos
-      for r in matchRanges(c.at.text, c.at.searchable, p, mwSearch, c.atPlace):
+      for r in matchRanges(text, searchable, p, mwSearch, c.atPlace):
         if not r.checkpoint:
           c.atStarts.add r.startCol
           if r.startCol > pos.column:
@@ -670,7 +678,9 @@ proc countMatches*(
         if outOfTime(walked.workSince(c.atPlace)):
           return MatchCount(total: total)
       c.atDone = true
-      c.at = HeldLine(index: pos.line)
+      # Done with it. A walk waiting for the cursor keeps holding the line,
+      # which is on screen, so frames between keep its valid copy too.
+      c.at.release
   MatchCount(
     current: c.before[pos.line] + c.atStarts.upperBound(pos.column),
     total: total,

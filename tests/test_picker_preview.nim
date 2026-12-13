@@ -17,7 +17,7 @@
 #                                                                              #
 #[############################################################################]#
 
-import std/[monotimes, os, strutils, unicode, unittest]
+import std/[importutils, monotimes, os, strutils, unicode, unittest]
 from std/times import initDuration
 
 import pkg/results
@@ -32,6 +32,7 @@ import ../src/moepkg/syntax/tokenizer
 import ../src/moepkg/command_handlers/result_processor
 import ../src/moepkg/picker/[layout, render, session]
 import ../src/moepkg/picker/preview {.all.}
+import ../src/moepkg/buffer/core {.all.}
 from vim_like_test_helper import keysOf
 
 let dir = getTempDir() / ("moe_test_picker_preview_" & $getCurrentProcessId())
@@ -506,15 +507,21 @@ suite "picker preview: in the picker":
     e.openFilePicker([a])
     e.settlePreview()
     let shown = e.pickerPreviewView.buffer
-    let first = shown.sharedLine(0)
+    var first = shown.sharedLine(0)
     discard e.frame()
     # With no threshold, the lines of the window behind take the one kept too.
     if SharedLineMinBytes > 0:
       check shown.sharedLine(0) == first
+    # Held, the line would stay shared.
+    first = nil
     e.typeKeys("<Esc><Esc>")
     check not e.state.isPickerOverlay
     discard e.frame()
-    check shown.sharedLine(0) != first
+    privateAccess(SharedLongLine)
+    var kept = false
+    for k in keptLongs:
+      kept = kept or k.buffer == shown.id
+    check not kept
 
   test "A resume with nothing selected shows nothing of the last subject":
     let e = newPreviewEditor()
