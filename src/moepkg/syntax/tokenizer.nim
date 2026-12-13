@@ -367,10 +367,24 @@ type
     cpValue ## A declaration's value, up to its `;` or `}`
     cpAtRule ## An at-rule's prelude, up to its `{` or `;`
 
+  CssHead* = enum
+    ## How a statement began, which with the first `{`, `;` or `}` on a line
+    ## decides how that line reads.
+    chNone ## Not in a statement, or one whose kind no terminator changes
+    chSpacedDeclaration ## `name:` and a blank or the line end, or `-name:`
+    chDeclaration ## `name:value`
+    chRuleWithColon ## `name:pseudo`, as `a:hover`
+    chRule ## No `name:`, as `a`, `.a` or `:is(`
+    chName
+      ## A name and its line end, comments aside: the next line goes on with
+      ## the head
+    chDashName ## Likewise for a name starting with `-`
+
   CssState* = object
     blockDepth*: int ## Open `{`
     parenDepth*: int ## Open `(` in the current statement
     part*: CssPart
+    head*: CssHead
     nameKind*: TokenClass
       ## The class of the selector name an SCSS `#{...}` cuts, for the rest of
       ## the name after it; `gtEof`, the default, otherwise.
@@ -382,6 +396,10 @@ type
     stringQuote*: char
       ## Quote of the string a `\` at a line end continues; only meaningful
       ## while `state` is `gtStringLit`.
+    lineRestarted*: bool
+      ## A comment or string over a line break has closed with code after it
+      ## on the line, and none of that has come yet: the next code is the
+      ## first on its line. Never kept over a line break.
 
   LangState* = object
     ## Per-language tokenizer state, captured/restored as a whole record.

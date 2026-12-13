@@ -832,8 +832,10 @@ proc cssCorpus(): seq[seq[string]] =
   ## CSS carries `lang.css` over lines: the block depth, the part of the
   ## statement (a selector or value going on over lines) and the open
   ## parentheses, so an edit to a `{`, `;` or `:` has to re-color the lines
-  ## below. Also covers block comments over lines, `url()` and lines with no
-  ## `{`, `;` or `}` that decide on `name:` alone.
+  ## below. Also covers block comments over lines, `url()`, lines with no
+  ## `{`, `;` or `}` that decide on `name:` alone, the later lines whose own
+  ## `{`, `;` or `}` overrides that guess, and a name and its `:` apart over
+  ## lines and comments.
   result = @[
     @[
       "@media screen and (min-width: 768px) {", "  .a > b:hover,", "  .c::before {",
@@ -852,6 +854,11 @@ proc cssCorpus(): seq[seq[string]] =
     @["@import url(", "  foo.css);", ":root { --gap: -1.5rem; }", "h1, h2 {}"],
     @["a { content: \"a\\", "b; }\\", "c\"; color: red }", ".d {}"],
     @["a { b: 'x\\", "", "}", "c { d: 'e\\", "  f' }"],
+    @[
+      ".a {", "  font-family:Arial,", "    sans-serif;", "  x-el:custom-state",
+      "  , b {}", "  c", "  : d;", "  -webkit-user-modify", "  :read-only;", "  e /* x",
+      "  */ : f;", "}",
+    ],
   ]
 
 proc scssCorpus(): seq[seq[string]] =

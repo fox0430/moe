@@ -1156,6 +1156,16 @@ func capturedBoundaryState(
   else:
     token.state
 
+proc capturedInteriorState(
+    token: GeneralTokenizer, language: SourceLanguage
+): TokenizerState =
+  ## The state stored at a line boundary inside `token`. CSS's
+  ## `lineRestarted` describes the line the token ends on, so it is dropped.
+  result =
+    TokenizerState(state: capturedBoundaryState(token, language), lang: token.lang)
+  if language in {SourceLanguage.langCss, SourceLanguage.langScss}:
+    result.lang.css.lineRestarted = false
+
 when defined(moe.matter) or defined(features.moe.matter):
   proc matterColor(category: MatterColorCategory): EditorColorPairIndex =
     case category
@@ -1368,10 +1378,7 @@ proc initHighlightIncrementalFromStr*(
 
         # Capture tokenizer state at line boundary, forcing a resumable
         # state for multi-line tokens — see `capturedBoundaryState`.
-        let savedState = token.state
-        token.state = capturedBoundaryState(token, language)
-        lineStates.add(captureTokenizerState(token))
-        token.state = savedState
+        lineStates.add(capturedInteriorState(token, language))
 
         inc(currentRow)
         currentColumn = 0
@@ -1434,11 +1441,10 @@ proc initHighlightIncrementalFromStr*(
         # Save states for each newline. As in `splitByNewlineWithState`, only
         # the last one is outside the token.
         for i in 0 ..< (last - first + 1):
-          let savedState = token.state
           if i < last - first:
-            token.state = capturedBoundaryState(token, language)
-          lineStates.add(captureTokenizerState(token))
-          token.state = savedState
+            lineStates.add(capturedInteriorState(token, language))
+          else:
+            lineStates.add(captureTokenizerState(token))
         currentRow += last - first + 1
         currentColumn = 0
         continue
