@@ -26,6 +26,9 @@ import ../src/moepkg/buffer/search {.all.}
 import ../src/moepkg/[primitives, unicode_utils]
 import search_test_helper
 
+privateAccess(SearchProgram)
+privateAccess(LiteralPattern)
+
 suite "Buffer Search - Basic findNext":
   test "findNext finds first occurrence":
     let buf = newTextBuffer("hello world")
@@ -584,31 +587,30 @@ suite "Buffer Search - findWordMatchRanges":
     check ranges[0].startCol == 3
     check ranges[0].endCol == 4
 
-suite "Buffer Search - regexPattern":
-  privateAccess(RegexPattern)
+suite "Buffer Search - searchProgram":
+  test "a valid regex compiles":
+    check searchProgram("hel+o", false, smRegex).kind == spRegex
+    check searchProgram("hel+o", true, smRegex).kind == spRegex
 
-  test "a valid pattern compiles":
-    check regexPattern("hello", false).re.isSome
-    check regexPattern("hello", true).re.isSome
-
-  test "an invalid pattern does not":
-    check regexPattern("[invalid", false).re.isNone
+  test "an invalid one does not":
+    check searchProgram("[invalid", false, smRegex).kind == spInvalid
 
   test "the last one is kept and shared":
     # Matched line by line, a pattern would otherwise be compiled, or copied
     # out of the cache, for every line.
-    let first = regexPattern("test", false)
-    check regexPattern("test", false) == first
-    check regexPattern("test", true) != first
-    check regexPattern("bar", false) != first
+    let first = searchProgram("test", false, smRegex)
+    check searchProgram("test", false, smRegex) == first
+    check searchProgram("test", true, smRegex) != first
+    check searchProgram("test", false, smLiteral) != first
+    check searchProgram("bar", false, smRegex) != first
 
   test "a pattern that does not compile is kept too":
     # A pattern still being typed would otherwise be parsed again for every
     # line.
-    let first = regexPattern("foo(", false)
-    check first.re.isNone
-    check regexCache == first
-    check regexPattern("foo(", false) == first
+    let first = searchProgram("foo(", false, smRegex)
+    check first.kind == spInvalid
+    check programCache == first
+    check searchProgram("foo(", false, smRegex) == first
 
   test "an empty pattern matches nothing and leaves the kept one":
     # Compiled, it would match everywhere, and cost the highlight its compiled
@@ -616,7 +618,7 @@ suite "Buffer Search - regexPattern":
     let
       b = newTextBuffer("foo")
       start = BufferPosition(line: 0, column: 0)
-      first = regexPattern("foo", false)
+      first = searchProgram("foo", false, smRegex)
     check b.findSearchMatchRanges(0, "").len == 0
     check b.matchAt(start, "").isNone
     check b.findNext("", start).isNone
@@ -626,13 +628,13 @@ suite "Buffer Search - regexPattern":
     let replaced =
       substituteMatches("foo", "", parseReplacement("x"), false, true, smRegex)
     check replaced.count == 0
-    check regexCache == first
+    check programCache == first
 
   test "a valid pattern compiles after a kept failure":
-    check regexPattern("foo(", false).re.isNone
-    check regexPattern("foo(", true).re.isNone
-    check regexPattern("foo", true).re.isSome
-    check regexCache.re.isSome
+    check searchProgram("foo(", false, smRegex).kind == spInvalid
+    check searchProgram("foo(", true, smRegex).kind == spInvalid
+    check searchProgram("fo+", true, smRegex).kind == spRegex
+    check programCache.kind == spRegex
 
 suite "Buffer Search - Regex findNext":
   test "findNext with character class":
@@ -1163,6 +1165,134 @@ suite "Buffer search - whole word":
     check newTextBuffer("aaa aaaa\naaaa").findNext(
       "aaa", BufferPosition(line: 0, column: 4), match = smLiteral
     ) == some(BufferPosition(line: 1, column: 0))
+
+suite "Buffer search - a regex that is plain text":
+  # Vim's regexp matches plain text as * and g* do, so such a regex is walked
+  # as a literal: a character keeps its composing ones, case folds as Vim's
+  # utf_fold and `\<` `\>` go by Vim's classes.
+  test "it finds what g* finds":
+    for line in [
+      "café cafe", "Ärger ärger ÄRGER", "foo.bar fooxbar", "e\u0301e e\u0301",
+      "a\xffb a\xffb",
+    ]:
+      for (regex, text) in [
+        ("cafe", "cafe"),
+        ("ärger", "ärger"),
+        ("foo\\.bar", "foo.bar"),
+        ("e", "e"),
+        ("\u0301", "\u0301"),
+        ("\xffb", "\xffb"),
+      ]:
+        for ignorecase in [false, true]:
+          check line.findSearchMatchRanges(regex, ignorecase) ==
+            line.findSearchMatchRanges(text, ignorecase, smLiteral)
+
+  test "a word in \\< and \\> finds what * finds":
+    for (line, text, ignorecase) in [
+      ("abc日本def 日本語", "日本", false),
+      ("abc日本def 日本語", "abc", false),
+      ("café cafe café", "café", false),
+      ("k \u212a k", "k", true),
+      ("foo foobar foo_ foo", "foo", false),
+    ]:
+      check line.findSearchMatchRanges("\\<" & text & "\\>", ignorecase) ==
+        line.findSearchMatchRanges(text, ignorecase, smWord)
+
+  test "\\< and \\> each bound their own end":
+    let line = "foobar barfoo foo"
+    check line.findSearchMatchRanges("\\<foo") ==
+      @[ColumnRange(startCol: 0, endCol: 3), ColumnRange(startCol: 14, endCol: 17)]
+    check line.findSearchMatchRanges("foo\\>") ==
+      @[ColumnRange(startCol: 10, endCol: 13), ColumnRange(startCol: 14, endCol: 17)]
+
+  test "\\< before punctuation and \\> after it never match, as in Vim":
+    check "a->b ->".findSearchMatchRanges("\\<->").len == 0
+    check "a->b ->".findSearchMatchRanges("->\\>").len == 0
+
+  test "an escaped backslash leaves the < after it as it is":
+    check "a\\<b".findSearchMatchRanges("\\\\<") ==
+      @[ColumnRange(startCol: 1, endCol: 3)]
+
+  test "plain text is what the regex parses to characters":
+    # The regex reads a backslash before a character it gives no meaning as
+    # the character, a `]` or `}` without its pair as itself, and drops a
+    # `(?x)` comment.
+    for (pattern, text) in [
+      ("caf\\é", "café"),
+      ("a}b", "a}b"),
+      ("a]b", "a]b"),
+      ("\\q\\x41", "qA"),
+      ("(?x) foo # bar", "foo"),
+    ]:
+      let p = searchProgram(pattern, false, smRegex)
+      check p.kind == spLiteral
+      check p.literal.text == text
+    check searchProgram("\\<caf\\é\\>", false, smRegex).kind == spLiteral
+    check "a café b".findSearchMatchRanges("\\<caf\\é\\>") ==
+      @[ColumnRange(startCol: 2, endCol: 6)]
+
+  test "a byte that is not UTF-8 stands for itself":
+    for pattern in ["\xffb", "a\\\xff", "\\<a\xff"]:
+      check searchProgram(pattern, false, smRegex).kind == spLiteral
+    check searchProgram("a\\\xff", false, smRegex).literal.text == "a\xff"
+    check searchProgram("a\\\\\xff", false, smRegex).literal.text == "a\\\xff"
+    check searchProgram("[a\xff]", false, smRegex).kind == spInvalid
+    check searchProgram("(?x)a\xff#b", false, smRegex).kind == spInvalid
+
+  test "a leading (?i) or (?-i) sets the case of plain text in bounds":
+    check "foo FOO".findSearchMatchRanges("(?-i)\\<foo\\>", ignorecase = true) ==
+      @[ColumnRange(startCol: 0, endCol: 3)]
+    check "foo FOO".findSearchMatchRanges("(?i)\\<foo\\>") ==
+      @[ColumnRange(startCol: 0, endCol: 3), ColumnRange(startCol: 4, endCol: 7)]
+    check "foo FOO".findSearchMatchRanges("\\<(?i)foo\\>").len == 2
+    check searchProgram("foo(?i)bar", false, smRegex).kind == spRegex
+    check searchProgram("\\<foo(?i)bar\\>", false, smRegex).kind == spInvalid
+
+  test "an error a bound does not cause says what is wrong":
+    check invalidRegex("\\<foo\\", false, smRegex) == "Invalid regex: \\<foo\\"
+    check invalidRegex("\\<fo(o\\>", false, smRegex) == "Invalid regex: \\<fo(o\\>"
+    check invalidRegex("\\<foo|bar\\>", false, smRegex) ==
+      "Invalid regex: \\< and \\> only go around plain text: \\<foo|bar\\>"
+
+  test "a bound in a pattern that turns on (?x) is an error":
+    # Whitespace and comments would hide where it stands.
+    for pattern in [
+      "(?x)\\<foo\\>", "(?x) \\<foo\\>", "(?x)\\<foo\\> # word", "(?x) fo+  # not \\<",
+      "fo+(?x) # see \\<", "\\<(?x:foo)\\>",
+    ]:
+      check invalidRegex(pattern, false, smRegex) ==
+        "Invalid regex: \\< and \\> do not work with (?x): " & pattern
+      check "foo <foo>".findSearchMatchRanges(pattern).len == 0
+    check invalidRegex("(?x) fo+  # not <", false, smRegex) == ""
+    check "foo".findSearchMatchRanges("(?x) fo+  # not <") ==
+      @[ColumnRange(startCol: 0, endCol: 3)]
+
+  test "matching a regex differs from matching plain text":
+    # A regex looks through the line as nim-regex reads it: a character does
+    # not hold its composing ones, and the case folds as nim-regex folds it.
+    let line = "e\u0301"
+    check line.findSearchMatchRanges("e").len == 0
+    check line.findSearchMatchRanges("[e]") == @[ColumnRange(startCol: 0, endCol: 1)]
+    # A byte that is not UTF-8 is no U+FFFD to plain text, as in Vim, but the
+    # regex reads it as one.
+    check "a\xffb".findSearchMatchRanges("\uFFFD").len == 0
+    check "a\xffb".findSearchMatchRanges("[\uFFFD]") ==
+      @[ColumnRange(startCol: 1, endCol: 2)]
+
+  test "a bound anywhere else is an error, not a < or >":
+    for pattern in ["a\\<b", "\\<fo*", "(\\<foo)", "\\<", "\\<\\>"]:
+      check invalidRegex(pattern, false, smRegex).startsWith(
+        "Invalid regex: \\< and \\> only go around plain text"
+      )
+      check "<foo>".findSearchMatchRanges(pattern).len == 0
+    check invalidRegex("[\\<]", false, smRegex) == ""
+    check "a<b".findSearchMatchRanges("[\\<]") == @[ColumnRange(startCol: 1, endCol: 2)]
+    check invalidRegex("\\<foo\\>", false, smRegex) == ""
+
+  test ":s replaces a word in \\< and \\> as * finds it":
+    check "foo foobar foo".substituteMatches(
+      "\\<foo\\>", parseReplacement("[&]"), false, true, smRegex
+    ) == (@["[foo] foobar [foo]"], 2)
 
 suite "Buffer search - the only match":
   # The second round of Vim's searchit takes the start line whole, so a search
@@ -1719,28 +1849,30 @@ suite "Buffer Search - countMatches":
     check b.countMatches(at(0, 0), "", Enough) == MatchCount(complete: true)
     check b.countMatches(at(0, 0), "(", Enough) == MatchCount(complete: true)
 
+  # The counts out of time below take regexes: a short buffer is walked as a
+  # literal at once.
   test "running out of time leaves the count incomplete, until a later count goes on":
     let b = newTextBuffer("foo\nbar\nfoo\n")
-    check not b.countMatches(at(2, 0), "foo", DurationZero).complete
-    check b.countMatches(at(2, 0), "foo", Enough) ==
+    check not b.countMatches(at(2, 0), "fo[o]", DurationZero).complete
+    check b.countMatches(at(2, 0), "fo[o]", Enough) ==
       MatchCount(current: 2, total: 2, complete: true)
 
   test "each buffer keeps its own count":
     let
       first = newTextBuffer("foo foo\n")
       second = newTextBuffer("foo\n")
-    check first.countMatches(at(0, 0), "foo", Enough).total == 2
-    check second.countMatches(at(0, 0), "foo", DurationZero).total == 0
-    check first.countMatches(at(0, 0), "foo", DurationZero) ==
+    check first.countMatches(at(0, 0), "fo[o]", Enough).total == 2
+    check second.countMatches(at(0, 0), "fo[o]", DurationZero).total == 0
+    check first.countMatches(at(0, 0), "fo[o]", DurationZero) ==
       MatchCount(current: 1, total: 2, complete: true)
 
   test "the search before is kept along with the one counted":
     let b = newTextBuffer("foo bar\n")
-    check b.countMatches(at(0, 0), "foo", Enough).total == 1
-    check b.countMatches(at(0, 0), "b", Enough).total == 1
-    check b.countMatches(at(0, 0), "foo", DurationZero).complete
-    check b.countMatches(at(0, 0), "ba", Enough).total == 1
-    check not b.countMatches(at(0, 0), "b", DurationZero).complete
+    check b.countMatches(at(0, 0), "fo[o]", Enough).total == 1
+    check b.countMatches(at(0, 0), "[b]", Enough).total == 1
+    check b.countMatches(at(0, 0), "fo[o]", DurationZero).complete
+    check b.countMatches(at(0, 0), "[b]a", Enough).total == 1
+    check not b.countMatches(at(0, 0), "[b]", DurationZero).complete
 
   test "the count follows the position without counting again":
     let b = newTextBuffer("foo foo\nfoo\n")
@@ -1796,12 +1928,12 @@ suite "Buffer Search - countMatches":
 
   test "the search being typed does not take the last search's place":
     let b = newTextBuffer("foo bar\n")
-    check b.countMatches(at(0, 0), "foo", Enough).total == 1
-    let keep = SearchCountKey(pattern: "foo")
-    check b.countMatches(at(0, 0), "b", Enough, keep = keep).total == 1
-    check b.countMatches(at(0, 0), "ba", Enough, keep = keep).total == 1
-    check b.countMatches(at(0, 0), "foo", DurationZero).complete
-    check not b.countMatches(at(0, 0), "b", DurationZero).complete
+    check b.countMatches(at(0, 0), "fo[o]", Enough).total == 1
+    let keep = SearchCountKey(pattern: "fo[o]")
+    check b.countMatches(at(0, 0), "[b]", Enough, keep = keep).total == 1
+    check b.countMatches(at(0, 0), "[b]a", Enough, keep = keep).total == 1
+    check b.countMatches(at(0, 0), "fo[o]", DurationZero).complete
+    check not b.countMatches(at(0, 0), "[b]", DurationZero).complete
 
   test "only the same pattern searched the same way is kept":
     let

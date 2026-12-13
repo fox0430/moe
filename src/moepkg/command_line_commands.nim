@@ -1449,7 +1449,9 @@ const CommandLineSpecialHelp*:
     syntax: "%s/keyword1/keyword2/",
     description:
       "Replace regex matches as `/` finds them (PCRE style: `(...)` is a group, " &
-      "which `\\1` puts back, and Vim's `\\(` is a literal `(`), case as in a " &
+      "which `\\1` puts back, and Vim's `\\(` is a literal `(`; Vim's `\\<` " &
+      "and `\\>` work around plain text, as in `\\<word\\>`, and are an " &
+      "error elsewhere out of a `[...]` class), case as in a " &
       "search or by flag `i`/`I` (normal mode only); " &
       "a :s that can run makes keyword1 the last search, and an empty keyword1 " &
       "reuses that search as it matched (a regex after `/`, whole words after " &

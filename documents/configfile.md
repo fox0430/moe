@@ -1736,9 +1736,12 @@ A `BufWritePre` entry can run a moe Ex command instead of a program: write
     `&`, `p`, `#`, `l`, `r`), and so are an empty pattern, `~` in the
     replacement (write `\~` for the character) and a leading `\=`.
   - The pattern is a regex as `/` reads it: PCRE style, not Vim's. Vim's
-    `\s\+` is a blank followed by a `+` here; write `\s+`. The case goes by
-    `ignorecase` and `smartcase`, as for a typed `:s`; fix it with the `I` or
-    `i` flag, or with `(?-i)` or `(?i)` in the pattern (Vim's `\C` and `\c`
+    `\s\+` is a blank followed by a `+` here; write `\s+`. Vim's `\<` and
+    `\>` work around plain text (`\<word\>`). Anywhere else out of a
+    `[...]` class they are an error, and so they are in a pattern that turns
+    on `(?x)`. The case goes by `ignorecase` and `smartcase`, as for a typed
+    `:s`; fix it with the `I` or `i` flag, or with `(?-i)` or `(?i)` in the
+    pattern, at its start when it has a `\<` or `\>` (Vim's `\C` and `\c`
     are the letters `C` and `c` here).
   - Only built-in command names count: `[CommandAliases]` and
     `[DisabledCommandAliases]` do not change what a hook runs.

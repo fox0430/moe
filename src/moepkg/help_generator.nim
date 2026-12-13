@@ -350,8 +350,14 @@ const NormalModeCommands*: HelpGroup = HelpGroup(
     ),
     HelpEntry(syntax: "ZZ", description: "Same as :x"),
     HelpEntry(syntax: "ZQ", description: "Same as :q!"),
-    HelpEntry(syntax: "/", description: "Search forwards"),
-    HelpEntry(syntax: "?", description: "Search backwards"),
+    HelpEntry(
+      syntax: "/",
+      description:
+        "Search forwards for a regex, PCRE style; Vim's `\\<` and `\\>` go " &
+        "around plain text, as in `\\<word\\>` for the whole word; anywhere " &
+        "else out of a `[...]` class they are an error",
+    ),
+    HelpEntry(syntax: "?", description: "Search backwards, as /"),
     HelpEntry(syntax: "\\r", description: "QuickRun"),
     HelpEntry(
       syntax: "Ctrl-z",
