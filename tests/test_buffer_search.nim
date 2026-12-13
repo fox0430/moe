@@ -1655,6 +1655,18 @@ suite "substitutions - where the replacements went":
   test "An empty replacement leaves nothing to show":
     check "abc".replacedIn("b", "").len == 0
 
+  test "Columns go on across replacements and the lines they break":
+    check "あ,い,う".replacedIn(",", "[\\r]") ==
+      @[at(0, 1, 2), at(1, 0, 1), at(1, 2, 3), at(2, 0, 1)]
+    check "あbいbう".replacedIn("b", "漢字") == @[at(0, 1, 3), at(0, 4, 6)]
+
+  test "Raw bytes joined across replacements count as the whole line does":
+    # The first match leaves "\xC3" waiting; the second brings "\xA9", and
+    # the two make one character.
+    check "\xC3,\xA9,xb".replacedIn(",(x?)", "\\1") == @[at(0, 1, 2)]
+    # The replacement's own first byte completes the one before it.
+    check "\xC3,b".replacedIn(",", "\xA9x") == @[at(0, 1, 2)]
+
 suite "substituteMatches with Vim's replacement specials":
   # Expectations are Vim 9.2's :s, groups written as nim-regex writes them.
   proc replaced(line, pattern, replacement: string, match = smRegex): string =

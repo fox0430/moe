@@ -271,19 +271,26 @@ proc plainAsciiRun*(text: string, pos, limit: int): int =
     inc p
   p - pos
 
+proc charLen*(text: string, first, last: int): int =
+  ## `charLen` of `text[first ..< last]` without copying it: a character that
+  ## would run past `last` counts as one byte, as in the slice.
+  let lim = min(last, text.len)
+  var i = max(first, 0)
+  while i < lim:
+    if text[i].uint8 < 0x80'u8:
+      let n = text.asciiRun(i, lim)
+      i += n
+      result += n
+    else:
+      let size = text.runeSizeAt(i)
+      i += (if i + size > lim: 1 else: size)
+      inc result
+
 proc charLen*(text: string): int =
   ## Character length (not byte length), stepped with `runeSizeAt` so a column
   ## index addresses the same cell here, in the renderer and in `charSubStr`.
   ## `runeLen` disagrees on a lead byte that overruns the string.
-  var i = 0
-  while i < text.len:
-    if text[i].uint8 < 0x80'u8:
-      let n = text.asciiRun(i, text.len)
-      i += n
-      result += n
-    else:
-      i += text.runeSizeAt(i)
-      inc result
+  text.charLen(0, text.len)
 
 proc isContinuationByte*(c: char): bool =
   ## A byte that can only appear inside a character, never start one.

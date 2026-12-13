@@ -109,6 +109,14 @@ suite "Unicode Character Count":
     check text.charLen == 0
     check text.len == 0
 
+  test "charLen of a byte range counts as the slice does":
+    let text = "aあb\xE3\x81"
+    check text.charLen(0, text.len) == text.charLen
+    check text.charLen(1, 4) == 1
+    check text.charLen(0, 3) == text[0 ..< 3].charLen
+    check text.charLen(5, text.len) == text[5 .. ^1].charLen
+    check text.charLen(2, 2) == 0
+
   test "charLen vs len (byte length)":
     let text = "漢字"
     check text.charLen == 2 # 2 characters
