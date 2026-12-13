@@ -30,14 +30,20 @@ proc colorIndexToStyle*(colorIdx: EditorColorPairIndex): Style =
   getThemeStyle(colorIdx)
 
 proc isColumnInRanges*(ranges: seq[ColumnRange], col: int): bool =
-  ## Whether one of `ranges`, left to right, is over column `col`. An empty
-  ## one, a search match, is over the column it is at.
-  for r in ranges:
-    if r.startCol > col:
-      break
-    if r.covers(col):
-      return true
-  false
+  ## Whether one of `ranges`, left to right and not overlapping, is over
+  ## column `col`. An empty one, a search match, is over the column it is at.
+  ## Asked once a cell, so it does not walk the matches of a long line.
+  # The ends `covers` takes are in order too: find the first past `col`.
+  var
+    lo = 0
+    hi = ranges.len
+  while lo < hi:
+    let mid = (lo + hi) div 2
+    if ranges[mid].coveredEnd <= col:
+      lo = mid + 1
+    else:
+      hi = mid
+  lo < ranges.len and ranges[lo].covers(col)
 
 proc analyzeIndentation*(lineText: string): IndentInfo =
   ## Analyze a line once to determine indentation properties

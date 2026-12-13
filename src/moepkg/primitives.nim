@@ -53,11 +53,15 @@ proc `<`*(a, b: BufferPosition): bool {.inline.} =
 proc `<=`*(a, b: BufferPosition): bool {.inline.} =
   not (b < a)
 
+func coveredEnd*(match: ColumnRange): int =
+  ## The column past the last one a search match is over. As Vim's hlsearch
+  ## and gn take it, an empty one is over the character after it, the line
+  ## break at the end of a line.
+  max(match.endCol, match.startCol + 1)
+
 proc covers*(match: ColumnRange, col: int): bool =
-  ## Whether a search match is over column `col`. As Vim's hlsearch and gn
-  ## take it, an empty one is over the character after it, the line break at
-  ## the end of a line.
-  col >= match.startCol and col < max(match.endCol, match.startCol + 1)
+  ## Whether a search match is over column `col`.
+  col >= match.startCol and col < match.coveredEnd
 
 func repeatDirection*(last: SearchDirection, reverse: bool): SearchDirection =
   ## The way n goes after a search that went `last`, or N when `reverse`.

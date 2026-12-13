@@ -313,3 +313,26 @@ suite "isColumnInRanges":
     for col in 0 ..< 1000:
       check isColumnInRanges(matches, col)
     check not isColumnInRanges(matches, 1000)
+
+  test "an empty search match where the next one starts":
+    let matches =
+      @[ColumnRange(startCol: 5, endCol: 5), ColumnRange(startCol: 5, endCol: 7)]
+    check not isColumnInRanges(matches, 4)
+    check isColumnInRanges(matches, 5)
+    check isColumnInRanges(matches, 6)
+    check not isColumnInRanges(matches, 7)
+
+  test "agrees with a walk over every range":
+    var ranges: seq[ColumnRange]
+    var col = 0
+    for i in 0 ..< 300:
+      col += i mod 4
+      let width = (i * 7) mod 5 # some empty, as search matches can be
+      ranges.add ColumnRange(startCol: col, endCol: col + width)
+      col += max(width, 1)
+    for c in -1 .. col + 2:
+      var walked = false
+      for r in ranges:
+        if r.covers(c):
+          walked = true
+      check isColumnInRanges(ranges, c) == walked
