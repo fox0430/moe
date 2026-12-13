@@ -301,20 +301,22 @@ suite "syntax_shell - shellNextToken escape sequences":
     g.shellNextToken()
     check g.kind == gtEscapeSequence
 
-suite "syntax_shell - shellNextToken operators":
-  test "minus operator":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("-")
+proc tokenKinds(text: string): seq[(TokenClass, string)] =
+  var g: GeneralTokenizer
+  g.initGeneralTokenizer(text)
+  while true:
     g.shellNextToken()
-    check g.kind == gtOperator
-    check g.length == 1
+    if g.kind == gtEof:
+      break
+    if g.kind != gtWhitespace:
+      result.add (g.kind, text[g.start ..< g.start + g.length])
 
-  test "divide operator":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("/")
-    g.shellNextToken()
-    check g.kind == gtOperator
-    check g.length == 1
+suite "syntax_shell - shellNextToken operators":
+  test "arithmetic operators":
+    for op in ["-", "/", "%", "^", "~", "?", "*", "+"]:
+      check (gtOperator, op) in tokenKinds("((a " & op & " b))")
+    check (gtOperator, "/") in tokenKinds("echo $((a / b))")
+    check (gtOperator, "-") in tokenKinds("echo ${x[i - 1]}")
 
   test "comparison operator":
     var g: GeneralTokenizer
@@ -330,40 +332,121 @@ suite "syntax_shell - shellNextToken operators":
     check g.kind == gtOperator
     check g.length == 2
 
-  test "modulo operator":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("%")
-    g.shellNextToken()
-    check g.kind == gtOperator
-    check g.length == 1
+  test "expansion operators":
+    check tokenKinds("${x/a/b}") ==
+      @[
+        (gtOperator, "$"),
+        (gtKeyword, "{"),
+        (gtIdentifier, "x"),
+        (gtOperator, "/"),
+        (gtIdentifier, "a"),
+        (gtOperator, "/"),
+        (gtIdentifier, "b"),
+        (gtKeyword, "}"),
+      ]
+    check (gtOperator, "%/*") in tokenKinds("${x%/*}")
+    check (gtOperator, "-") in tokenKinds("${x:-y}")
 
-  test "bitwise xor operator":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("^")
-    g.shellNextToken()
-    check g.kind == gtOperator
-    check g.length == 1
+  test "words are not operators":
+    for word in ["-", "/", "%", "^", "~", "?", "@", "*", "+"]:
+      check tokenKinds(word) == @[(gtNone, word)]
+    check tokenKinds("source ~/.bashrc") ==
+      @[
+        (gtKeyword, "source"),
+        (gtNone, "~/"),
+        (gtPunctuation, "."),
+        (gtIdentifier, "bashrc"),
+      ]
+    check tokenKinds("/usr/bin/env") ==
+      @[
+        (gtNone, "/"),
+        (gtIdentifier, "usr"),
+        (gtNone, "/"),
+        (gtIdentifier, "bin"),
+        (gtNone, "/"),
+        (gtIdentifier, "env"),
+      ]
+    check tokenKinds("ls -la") ==
+      @[(gtIdentifier, "ls"), (gtNone, "-"), (gtIdentifier, "la")]
+    check tokenKinds("foo-bar") ==
+      @[(gtIdentifier, "foo"), (gtNone, "-"), (gtIdentifier, "bar")]
+    check tokenKinds("*.txt") ==
+      @[(gtNone, "*"), (gtPunctuation, "."), (gtIdentifier, "txt")]
+    check tokenKinds("$HOME/.config") ==
+      @[
+        (gtOperator, "$"),
+        (gtIdentifier, "HOME"),
+        (gtNone, "/"),
+        (gtPunctuation, "."),
+        (gtIdentifier, "config"),
+      ]
 
-  test "bitwise not operator":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("~")
-    g.shellNextToken()
-    check g.kind == gtOperator
-    check g.length == 1
+  test "redirections stop at the word":
+    check tokenKinds("cmd >/dev/null") ==
+      @[
+        (gtIdentifier, "cmd"),
+        (gtOperator, ">"),
+        (gtNone, "/"),
+        (gtIdentifier, "dev"),
+        (gtNone, "/"),
+        (gtIdentifier, "null"),
+      ]
+    check tokenKinds("cmd 2>&1") ==
+      @[
+        (gtIdentifier, "cmd"),
+        (gtDecNumber, "2"),
+        (gtOperator, ">&"),
+        (gtDecNumber, "1"),
+      ]
+    check (gtOperator, "&>") in tokenKinds("cmd &>/dev/null")
+    check (gtOperator, "||") in tokenKinds("a || b")
 
-  test "question operator":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("?")
-    g.shellNextToken()
-    check g.kind == gtOperator
-    check g.length == 1
+  test "`=~`, `<<-` and special parameters stay whole":
+    check (gtOperator, "=~") in tokenKinds("[[ $x =~ re ]]")
+    check tokenKinds("a=~/x") ==
+      @[(gtIdentifier, "a"), (gtOperator, "="), (gtNone, "~/"), (gtIdentifier, "x")]
+    check (gtOperator, "<<-") in tokenKinds("cat <<-EOF\nx\nEOF")
+    for param in ["$?", "$@", "$*", "$-", "$$", "$!", "$#"]:
+      check tokenKinds("echo " & param) == @[(gtKeyword, "echo"), (gtOperator, param)]
 
-  test "at sign":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("@")
-    g.shellNextToken()
-    check g.kind == gtOperator
-    check g.length == 1
+  test "operators are read whole from their table":
+    for op in ["<<<", "<>", "<&-", ">&-", ">>", ">|", "&>>", "&&", "|&"]:
+      check (gtOperator, op) in tokenKinds("cmd " & op & " f")
+    check tokenKinds("arr+=(x)")[0 .. 1] == @[(gtIdentifier, "arr"), (gtOperator, "+=")]
+    check tokenKinds("exec 3>&-") ==
+      @[(gtKeyword, "exec"), (gtDecNumber, "3"), (gtOperator, ">&-")]
+    # Bash has no `>!`: `!` is a word there.
+    check tokenKinds("cmd >!f") ==
+      @[(gtIdentifier, "cmd"), (gtOperator, ">"), (gtNone, "!"), (gtIdentifier, "f")]
+
+  test "unrelated operators are not run together":
+    check tokenKinds("x=$y") ==
+      @[(gtIdentifier, "x"), (gtOperator, "="), (gtOperator, "$"), (gtIdentifier, "y")]
+    check tokenKinds("cmd >$f")[1 .. 2] == @[(gtOperator, ">"), (gtOperator, "$")]
+
+  test "a special parameter ends the `$`":
+    check tokenKinds("echo $$-bar") ==
+      @[(gtKeyword, "echo"), (gtOperator, "$$"), (gtNone, "-"), (gtIdentifier, "bar")]
+
+  test "`=~`, `!=` and `!` are operators only as a word of their own":
+    check tokenKinds("x=~ cmd") ==
+      @[(gtIdentifier, "x"), (gtOperator, "="), (gtNone, "~"), (gtIdentifier, "cmd")]
+    check (gtOperator, "!=") in tokenKinds("[[ a != b ]]")
+    check (gtOperator, "!") in tokenKinds("if ! true; then :; fi")
+    check tokenKinds("echo hi!") ==
+      @[(gtKeyword, "echo"), (gtIdentifier, "hi"), (gtNone, "!")]
+    check (gtOperator, "==") in tokenKinds("[[ a == b ]]")
+    check tokenKinds("[[ a==b ]]")[2 .. 4] ==
+      @[(gtIdentifier, "a"), (gtOperator, "="), (gtOperator, "=")]
+
+  test "a test operator does not follow an escape or a closing backquote":
+    check tokenKinds("echo a\\ ! b")[3] == (gtNone, "!")
+    check tokenKinds("x=`cmd`!")[^1] == (gtNone, "!")
+    check (gtOperator, "!") in tokenKinds("x=`! cmd`")
+
+  test "a word's `.` is punctuation wherever it is":
+    check tokenKinds("~/.bashrc")[0 .. 1] == @[(gtNone, "~/"), (gtPunctuation, ".")]
+    check tokenKinds("./run.sh")[0 .. 1] == @[(gtPunctuation, "."), (gtNone, "/")]
 
 suite "syntax_shell - shellNextToken punctuation":
   test "colon":

@@ -339,7 +339,7 @@ suite "syntax_zsh - complex code":
     g.zshNextToken()
     check g.kind == gtWhitespace
     g.zshNextToken()
-    check g.kind == gtOperator # -
+    check g.kind == gtNone # -
     g.zshNextToken()
     check g.kind == gtIdentifier # Uz
     g.zshNextToken()
@@ -417,3 +417,40 @@ suite "syntax_zsh - process substitution":
   test "an `=(` inside a word is not a process substitution":
     check kinds("arr=(cat <<EOF\nx\nEOF)\nEOF\nls")[^2 .. ^1] ==
       @[(gtKeyword, "EOF"), (gtIdentifier, "ls")]
+
+  test "paths, options and globs are words, not operators":
+    check kinds("source ~/.zshrc") ==
+      @[
+        (gtKeyword, "source"),
+        (gtNone, "~/"),
+        (gtPunctuation, "."),
+        (gtIdentifier, "zshrc"),
+      ]
+    check kinds("print -l **/*.nim") ==
+      @[
+        (gtKeyword, "print"),
+        (gtNone, "-"),
+        (gtIdentifier, "l"),
+        (gtNone, "**/*"),
+        (gtPunctuation, "."),
+        (gtIdentifier, "nim"),
+      ]
+    check kinds("ls (#i)*.TXT >/dev/null")[0 .. 8] ==
+      @[
+        (gtIdentifier, "ls"),
+        (gtPunctuation, "("),
+        (gtPunctuation, "#"),
+        (gtIdentifier, "i"),
+        (gtPunctuation, ")"),
+        (gtNone, "*"),
+        (gtPunctuation, "."),
+        (gtIdentifier, "TXT"),
+        (gtOperator, ">"),
+      ]
+    check (gtOperator, "/") in kinds("echo $((a / b))")
+
+  test "Zsh's own redirections are whole operators":
+    for op in [">!", ">>!", ">>|", "&>|", "&>!", ">&|", ">>&", ">>&!", "&>>|"]:
+      check kinds("cmd " & op & " f") ==
+        @[(gtIdentifier, "cmd"), (gtOperator, op), (gtIdentifier, "f")]
+    check kinds("cmd &!") == @[(gtIdentifier, "cmd"), (gtOperator, "&!")]

@@ -350,6 +350,16 @@ proc isEscaped(g: GeneralTokenizer, position: int): bool =
     dec(p)
   (position - p) mod 2 == 1
 
+proc startsWord(g: GeneralTokenizer, position: int, boundary: set[char]): bool =
+  ## Whether a word starts at `position`: after a line break, an unescaped
+  ## `boundary` character, or the backquote that opens a substitution. A line
+  ## break is one even after a `\` continuation, as the line's own state cannot
+  ## tell.
+  let contexts = g.lang.shell.contexts
+  position == 0 or g.buf[position - 1] in {'\n', '\r'} or
+    (g.buf[position - 1] in boundary and not g.isEscaped(position - 1)) or
+    (g.buf[position - 1] == '`' and contexts.len > 0 and contexts[^1] == '`')
+
 proc quotedPart(g: var GeneralTokenizer, position: int): int =
   ## A piece of the Bash/Zsh string the innermost context opened, from
   ## `position`: up to its closing quote, an escape, the start of a command
@@ -459,13 +469,56 @@ proc subscriptAt(g: GeneralTokenizer, position: int): bool =
     inc(p)
   false
 
+const
+  ShellOperators = [
+    "<<<", "<<-", "&>>", "<&-", ">&-", "<<", "<>", "<&", ">>", ">|", ">&", "&>", "&&",
+    "||", "|&", "+=", "<", ">", "&", "|", "=",
+  ] ## The operators among a command's words, longest first.
+  ZshOperators = [
+    ">>&|", ">>&!", "&>>|", "&>>!", ">>|", ">>!", ">&|", ">&!", "&>|", "&>!", ">>&",
+    ">!", "&|", "&!",
+  ] ## Zsh's operators on top of `ShellOperators`, longest first.
+  TestOperators = ["=~", "!=", "==", "!"]
+    ## Operators only as a word of their own: `[[ $a=~b ]]` tests one word.
+  SpecialParameters = {'?', '#', '$', '!', '@', '*', '-'}
+  WordChars = opChars - {'\\', '.', ':'}
+    ## What goes on a word's plain run; `.` and `:` stay punctuation.
+
+proc startsAt(g: GeneralTokenizer, position: int, text: string): bool =
+  for i, c in text:
+    if g.buf[position + i] != c:
+      return false
+  true
+
+proc operatorAt(g: GeneralTokenizer, position: int, dialect: ShellDialect): int =
+  ## The length of the operator at `position` among a command's words, or 0.
+  ## `$` takes a special parameter's character with it.
+  if g.buf[position] == '$':
+    return if g.buf[position + 1] in SpecialParameters: 2 else: 1
+  if g.buf[position] notin {'<', '>', '&', '|', '=', '+', '!'}:
+    return 0
+  if g.startsWord(position, wsChars + {';', '|', '&', '('}):
+    for op in TestOperators:
+      if g.startsAt(position, op) and
+          g.buf[position + op.len] in wsChars + {'\0', ';', '|', '&', ')', '`'}:
+        return op.len
+  if dialect == sdZsh:
+    for op in ZshOperators:
+      if g.startsAt(position, op):
+        return op.len
+  for op in ShellOperators:
+    if g.startsAt(position, op):
+      return op.len
+  0
+
 proc shellLikeNextToken*(g: var GeneralTokenizer, dialect: ShellDialect) =
   ## Shared Bash/Zsh/Fish tokenizer. `dialect` selects the rules that differ
   ## between the three: the keyword set, whether numeric literals are highlighted
   ## (Fish does not), the token class of `[` `]` `{` `}` (Fish punctuation vs.
   ## keyword), single-quoted-string escape handling, the `$var` special variable
-  ## (Fish only), and which characters start an operator run (Fish excludes
-  ## `/`, `-` and `$` so paths and flags stay plain).
+  ## (Fish only), and what is an operator. Fish excludes `/`, `-` and `$` from
+  ## its operator runs; Bash and Zsh read C-like operator runs only in
+  ## arithmetic and `${ }`, and elsewhere only the operators `operatorAt` knows.
   const
     hexChars = {'0' .. '9', 'A' .. 'F', 'a' .. 'f'}
     symChars = {'A' .. 'Z', 'a' .. 'z', '0' .. '9', '_', '\x80' .. '\xFF'}
@@ -537,17 +590,9 @@ proc shellLikeNextToken*(g: var GeneralTokenizer, dialect: ShellDialect) =
       let boundary =
         wsChars + {';', '|', '&', ')', '<', '>'} + (if dialect == sdZsh: {}
         else: {'('})
-      let contexts = g.lang.shell.contexts
-      # A line break is one even after a `\` continuation, as the line's own
-      # state cannot tell.
-      if not g.inExpansion and (
-        pos == 0 or g.buf[pos - 1] in {'\n', '\r'} or
-        (g.buf[pos - 1] in boundary and not g.isEscaped(pos - 1)) or
-        # Right after the backquote that opens a substitution.
-        (g.buf[pos - 1] == '`' and contexts.len > 0 and contexts[^1] == '`')
-      ):
+      if not g.inExpansion and g.startsWord(pos, boundary):
         pos = g.lexHash(pos, flagsShell)
-        if '`' in contexts:
+        if '`' in g.lang.shell.contexts:
           # A backquoted substitution's text ends at its backquote, and so does
           # a comment in it.
           for i in g.start ..< pos:
@@ -705,13 +750,19 @@ proc shellLikeNextToken*(g: var GeneralTokenizer, dialect: ShellDialect) =
             inc(pos, 2)
           elif g.buf[pos] != '\0':
             pos = g.skipRune(pos)
-        elif g.buf[pos] in opChars:
+        elif g.buf[pos] in opChars and (g.inArithmetic or g.inExpansion):
           g.kind = gtOperator
           while g.buf[pos] in opChars - {'\\'}:
-            # No command starts in a `${ }` expansion, nor does a heredoc.
-            if g.buf[pos] == '<' and (pos == g.start or g.buf[pos - 1] != '<') and
-                not g.inExpansion:
-              g.noteHeredoc(pos)
+            inc(pos)
+        elif (let length = g.operatorAt(pos, dialect); length > 0):
+          g.kind = gtOperator
+          g.noteHeredoc(pos)
+          inc(pos, length)
+        elif g.buf[pos] in opChars:
+          # Part of a word: a path, an option or a glob.
+          g.kind = gtNone
+          inc(pos)
+          while g.buf[pos] in WordChars and g.operatorAt(pos, dialect) == 0:
             inc(pos)
         else:
           if g.buf[pos] == '`' and not g.closeContext({'`'}, {'{', 'p', 'a', '['}):

@@ -88,8 +88,11 @@ const
     [token("# this is a comment", gtComment, 19), token("#", gtComment, 1)]
 
   shellOperatorCases = [
-    token("+", gtOperator, 1),
-    token("*", gtOperator, 1, modes = @["shell", "fish"]),
+    token("+", gtOperator, 1, modes = @["fish"]),
+    token("*", gtOperator, 1, modes = @["fish"]),
+    # Bash and Zsh read them as part of a word outside arithmetic.
+    token("+", gtNone, 1, modes = @["shell", "zsh"]),
+    token("*", gtNone, 1, modes = @["shell", "zsh"]),
     token("=", gtOperator, 1),
     token("<", gtOperator, 1),
     token(">", gtOperator, 1),
