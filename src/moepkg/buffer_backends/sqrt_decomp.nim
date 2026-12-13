@@ -224,6 +224,17 @@ proc lineByteLen*(sd: SqrtDecomp, lineNumber: int): int =
   let (blockIdx, localIdx) = sd.findBlock(lineNumber)
   sd.blocks[blockIdx].lines[localIdx].len
 
+proc lineBytes*(sd: SqrtDecomp, lineNumber, first, last: int): string =
+  ## Bytes `first ..< last` of a line, clamped to it; empty out of range.
+  if lineNumber < 0 or lineNumber >= sd.cachedLineCount:
+    return ""
+  let (blockIdx, localIdx) = sd.findBlock(lineNumber)
+  let
+    lo = max(0, first)
+    hi = min(sd.blocks[blockIdx].lines[localIdx].len, last)
+  if lo < hi:
+    result = sd.blocks[blockIdx].lines[localIdx][lo ..< hi]
+
 proc `[]`*(sd: SqrtDecomp, lineNumber: int): string =
   ## Bracket operator for accessing lines by index
   sd.getLine(lineNumber)

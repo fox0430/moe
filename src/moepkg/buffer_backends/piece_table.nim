@@ -716,6 +716,17 @@ proc lineByteLen*(pt: PieceTable, lineNumber: int): int =
   let (start, endOff) = pt.lineByteRange(lineNumber)
   max(0, endOff - start)
 
+proc lineBytes*(pt: PieceTable, lineNumber, first, last: int): string =
+  ## Bytes `first ..< last` of a line, clamped to it; empty out of range.
+  if lineNumber < 0 or lineNumber >= pt.cachedLineCount:
+    return ""
+  let
+    (start, endOff) = pt.lineByteRange(lineNumber)
+    lo = max(0, first)
+    hi = min(max(0, endOff - start), last)
+  if lo < hi:
+    result = pt.substringBytes(start + lo, hi - lo)
+
 proc `[]`*(pt: PieceTable, lineNumber: int): string =
   pt.getLine(lineNumber)
 

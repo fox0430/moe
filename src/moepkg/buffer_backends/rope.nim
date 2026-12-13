@@ -457,6 +457,18 @@ proc lineByteLen*(rope: Rope, lineNumber: int): int =
     return 0
   max(0, rope.lineEndByteOffset(lineNumber) - rope.lineStartByteOffset(lineNumber))
 
+proc lineBytes*(rope: Rope, lineNumber, first, last: int): string =
+  ## Bytes `first ..< last` of a line, clamped to it; empty out of range.
+  if lineNumber < 0 or lineNumber >= rope.cachedLineCount:
+    return ""
+  let
+    start = rope.lineStartByteOffset(lineNumber)
+    length = max(0, rope.lineEndByteOffset(lineNumber) - start)
+    lo = max(0, first)
+    hi = min(length, last)
+  if lo < hi:
+    result = substringBytes(rope.root, start + lo, hi - lo)
+
 proc `[]`*(rope: Rope, lineNumber: int): string =
   rope.getLine(lineNumber)
 

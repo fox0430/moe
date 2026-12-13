@@ -337,6 +337,17 @@ proc lineByteLen*(gb: GapBuffer, lineNumber: int): int =
     return 0
   gb.lines[gb.logicalToPhysical(lineNumber)].len
 
+proc lineBytes*(gb: GapBuffer, lineNumber, first, last: int): string =
+  ## Bytes `first ..< last` of a line, clamped to it; empty out of range.
+  if lineNumber < 0 or lineNumber >= gb.len:
+    return ""
+  let i = gb.logicalToPhysical(lineNumber)
+  let
+    lo = max(0, first)
+    hi = min(gb.lines[i].len, last)
+  if lo < hi:
+    result = gb.lines[i][lo ..< hi]
+
 proc getLineShorterThan*(
     gb: GapBuffer, lineNumber, maxBytes: int, line: var string
 ): bool =

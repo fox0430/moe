@@ -24,8 +24,10 @@
 ## in a popup menu for selection.
 
 import
-  std/
-    [algorithm, sequtils, strutils, unicode, sets, options, json, os, monotimes, times]
+  std/[
+    algorithm, sequtils, strutils, unicode, sets, tables, options, json, os, monotimes,
+    times,
+  ]
 
 import pkg/jsony
 
@@ -88,12 +90,10 @@ type
     menu*: CompletionMenu
     docPanel*: DocPanel ## Documentation panel for selected item
     allWords*: seq[string] ## All collected words from buffer
-    wordCache: HashSet[string]
-      ## Buffer/other-buffer words from the last scan (no cursor exclusion,
-      ## no keywords). Reused while `wordCacheSig` still matches the sources.
-    wordCacheSig: seq[(BufferId, int)]
-      ## (id, contentVersion) of every scanned buffer; empty until the first
-      ## scan, so an unmodified buffer skips re-scanning on the next trigger.
+    counted: Table[BufferId, CountedWords]
+      ## Words of the buffers completion reads, which follow each change made
+      ## to them while that costs less than reading them again.
+    wordScans: int ## Times a buffer was read whole for its words
     lspRequestId*: Option[int] ## Pending LSP request ID
     lspRequestBufferId*: BufferId ## Buffer the pending request was sent for
     cancelLspRequest*: proc(requestId: int)
@@ -113,6 +113,14 @@ type
     isIncomplete*: bool ## Whether last LSP completion list was incomplete
     lastLspPrefix*: string ## Prefix used for last LSP request
     resolvedIndex*: int ## Index of item being resolved
+
+  CountedWords = ref object
+    ## A buffer's words, each with how often it has it, so an edit can take
+    ## out the words it removed.
+    textId: int64 ## The text they are counted for
+    counts: CountTable[string]
+    scanned: int ## Bytes read counting the text whole
+    followed: int ## Bytes read following changes since completion last used them
 
   PopupPosition* = object
     x*, y*: int
@@ -998,26 +1006,240 @@ proc triggerPathCompletion*(
   else:
     mgr.state = csIdle
 
-proc wordCacheSignature(
-    buffer: TextBuffer, otherBuffers: seq[TextBuffer]
-): seq[(BufferId, int)] =
-  ## Identity + content version of every distinct buffer the word scan reads, so
-  ## an edit/undo/reload of any of them invalidates the cache. `contentVersion`
-  ## (not `changeSeq`) is the key: it is monotonic, so it never collides across
-  ## an undo+re-edit or a reload that resets `changeSeq`. The result is deduped
-  ## by id and sorted, so a pure window reorder does not force a needless rescan.
-  var seen = initHashSet[BufferId]()
-  result = @[(buffer.id, buffer.contentVersion)]
-  seen.incl(buffer.id)
-  for ob in otherBuffers:
-    if ob.id notin seen:
-      result.add((ob.id, ob.contentVersion))
-      seen.incl(ob.id)
-  # Sort so a pure window reorder does not force a rescan. Skip it for the common
-  # single-buffer case, where there is nothing to reorder.
-  if result.len > 1:
-    result.sort do(a, b: (BufferId, int)) -> int:
-      cmp(a[0].int, b[0].int)
+proc countWords(counts: var CountTable[string], text: string, by: int) =
+  ## Count the words of `text` once more (`by` 1) or once less (`by` -1).
+  for span in text.wordSpans:
+    let word = text[span]
+    if by > 0:
+      counts.inc(word)
+    elif counts.getOrDefault(word) > 1:
+      counts.inc(word, -1)
+    else:
+      counts.del(word)
+
+proc readCounts(buffer: TextBuffer): CountedWords =
+  ## The words of `buffer`, read whole.
+  result = CountedWords(textId: buffer.textId, counts: initCountTable[string]())
+  for line in buffer.lines:
+    result.counts.countWords(line, 1)
+    result.scanned += line.len + 1
+
+func isAsciiBreak(c: char): bool =
+  ## An ASCII byte that is no word character: a character on its own, which
+  ## no decoding joins to its neighbours, and a word boundary.
+  c.uint8 < 0x80'u8 and not Rune(c.ord).isWordChar
+
+const
+  CountedEditMax = 1 shl 20
+    ## Bytes of text a change may take out or put in and still be counted; a
+    ## larger one leaves the counts to a scan when completion next needs them.
+  BreakSearchMax = 64 * 1024 ## Bytes searched for a break either side of a change
+  BreakSearchStart = 64
+  FollowMin = 64 * 1024
+    ## Bytes changes may always read to be followed between two uses of the
+    ## counts, however small the text: reading so few again costs nothing.
+
+proc breakBefore(b: TextBuffer, line, at: int): int =
+  ## The byte after the last ASCII break before byte `at` of row `line`, or
+  ## the row's start: words and characters start there whatever follows.
+  ## -1 when neither is within `BreakSearchMax` bytes.
+  var
+    reach = BreakSearchStart
+    seen = at # Bytes from here on were looked at
+  while true:
+    let
+      lo = max(0, at - reach)
+      bytes = b.lineBytes(line, lo, seen)
+    for i in countdown(bytes.high, 0):
+      if bytes[i].isAsciiBreak:
+        return lo + i + 1
+    if lo == 0:
+      return 0
+    if reach >= BreakSearchMax:
+      return -1
+    seen = lo
+    reach *= 4
+
+proc breakAfter(b: TextBuffer, line, at: int): int =
+  ## The first ASCII break at or after byte `at` of row `line`, or the row's
+  ## end; -1 when neither is within `BreakSearchMax` bytes.
+  let len = b.lineByteLen(line)
+  var
+    reach = BreakSearchStart
+    seen = at # Bytes before here were looked at
+  while true:
+    let
+      hi = min(len, at + reach)
+      bytes = b.lineBytes(line, seen, hi)
+    for i in 0 ..< bytes.len:
+      if bytes[i].isAsciiBreak:
+        return seen + i
+    if hi >= len:
+      return len
+    if reach >= BreakSearchMax:
+      return -1
+    seen = hi
+    reach *= 4
+
+proc countTextEdit(
+    counts: var CountTable[string], b: TextBuffer, line, at: int, old, new: string
+): int =
+  ## Count `old` turning into `new`, which starts at byte `at` of row `line`
+  ## of the text as it now is. The bytes read, or -1, counting nothing, when
+  ## it cannot be counted.
+  # The bytes either side of the change up to an ASCII break are the same
+  # before and after it, and so is how they decode: the words that changed
+  # all lie between those breaks.
+  if old.len > CountedEditMax or new.len > CountedEditMax:
+    return -1
+  let
+    newRows = new.count('\n')
+    endLine = line + newRows
+    endByte =
+      if newRows == 0:
+        at + new.len
+      else:
+        new.len - new.rfind('\n') - 1
+    start = b.breakBefore(line, at)
+    stop = b.breakAfter(endLine, endByte)
+  if start < 0 or stop < 0:
+    return -1
+  let
+    left = b.lineBytes(line, start, at)
+    right = b.lineBytes(endLine, endByte, stop)
+  counts.countWords(left & old & right, -1)
+  counts.countWords(left & new & right, 1)
+  2 * (left.len + right.len) + old.len + new.len
+
+proc countChange(
+    counts: var CountTable[string], b: TextBuffer, change: BufferChange
+): int =
+  ## Count `change`, just made to `b`. The bytes read, or -1, counting
+  ## nothing, when it cannot be counted.
+  case change.kind
+  of ckInsertText:
+    result = counts.countTextEdit(
+      b, change.insertPos.line, change.insertByteOffset, "", change.insertText
+    )
+  of ckDeleteText:
+    result = counts.countTextEdit(
+      b, change.deletePos.line, change.deleteByteOffset, change.deletedText, ""
+    )
+  of ckDeleteRange:
+    result = counts.countTextEdit(
+      b, change.deleteStartPos.line, change.deleteRangeByteOffset,
+      change.deletedRangeText, "",
+    )
+  # Whole rows: a row starts and ends a word, so its words are its own.
+  of ckInsertLine:
+    result = change.insertLineText.len
+    if result > CountedEditMax:
+      return -1
+    counts.countWords(change.insertLineText, 1)
+  of ckDeleteLine:
+    result = change.deletedLineText.len
+    if result > CountedEditMax:
+      return -1
+    counts.countWords(change.deletedLineText, -1)
+  of ckReplaceLine:
+    result = change.replaceLineOldText.len + change.replaceLineNewText.len
+    if result > CountedEditMax:
+      return -1
+    counts.countWords(change.replaceLineOldText, -1)
+    counts.countWords(change.replaceLineNewText, 1)
+  of ckReplaceLines:
+    for hunk in change.replaceLinesHunks:
+      for row in hunk.oldText:
+        result += row.len
+      for row in hunk.newText:
+        result += row.len
+    if result > CountedEditMax:
+      return -1
+    for hunk in change.replaceLinesHunks:
+      for row in hunk.oldText:
+        counts.countWords(row, -1)
+      for row in hunk.newText:
+        counts.countWords(row, 1)
+  of ckTransaction, ckSnapshot:
+    result = -1
+
+proc followWords*(mgr: CompletionManager, b: TextBuffer, change: BufferChange) =
+  ## Bring the counts of `b`, if completion keeps any, across `change`, just
+  ## made to it. They are dropped, to be read whole when completion next
+  ## needs them, if they are not of the text the change was made to, if it
+  ## cannot be counted, or once following changes since completion last used
+  ## them has read more than reading the text whole did.
+  let entry = mgr.counted.getOrDefault(b.id)
+  if entry == nil:
+    return
+  let bytes =
+    if change.textIdBefore != UnknownTextId and entry.textId == change.textIdBefore:
+      entry.counts.countChange(b, change)
+    else:
+      -1
+  entry.followed += bytes
+  if bytes < 0 or entry.followed > max(entry.scanned, FollowMin):
+    mgr.counted.del(b.id)
+  else:
+    entry.textId = change.textIdAfter
+
+proc forgetWords*(mgr: CompletionManager, id: BufferId) =
+  ## Drop the counts of buffer `id`, which completion no longer reads.
+  mgr.counted.del(id)
+
+proc wordScans*(mgr: CompletionManager): int =
+  ## Times a buffer was read whole for its words.
+  mgr.wordScans
+
+proc keepsWordsOf*(mgr: CompletionManager, id: BufferId): bool =
+  ## Whether the words of buffer `id` are kept to follow its changes.
+  id in mgr.counted
+
+proc refreshCounts(mgr: CompletionManager, buffer: TextBuffer): CountedWords =
+  ## The counts of the words of `buffer`, read whole unless those kept are of
+  ## its text.
+  result = mgr.counted.getOrDefault(buffer.id)
+  if result != nil and result.textId == buffer.textId:
+    result.followed = 0
+    return
+  inc mgr.wordScans
+  result = readCounts(buffer)
+  mgr.counted[buffer.id] = result
+
+func inAny(word: string, sources: openArray[CountedWords]): bool =
+  for source in sources:
+    if word in source.counts:
+      return true
+
+proc buildAllWords(
+    mgr: CompletionManager,
+    sources: seq[CountedWords],
+    currentWord: string,
+    language: SourceLanguage,
+) =
+  ## `allWords` from the words of `sources`, the current buffer's first, and
+  ## the language keywords, without the word under the cursor.
+  var cap = 0
+  for source in sources:
+    cap += source.counts.len
+  mgr.allWords = newSeqOfCap[string](cap)
+  for i, source in sources:
+    for word in source.counts.keys:
+      # A word several buffers have is taken from the first of them.
+      if word != currentWord and not word.inAny(sources.toOpenArray(0, i - 1)):
+        mgr.allWords.add(word)
+
+  var addedKeywords = initHashSet[string]()
+  for keyword in getLanguageKeywords(language):
+    # The excluded cursor word is re-admitted if it is also a keyword;
+    # otherwise skip keywords already present as buffer words. Dedup the
+    # keyword list too.
+    if keyword != currentWord and keyword.inAny(sources):
+      continue
+    if keyword in addedKeywords:
+      continue
+    mgr.allWords.add(keyword)
+    addedKeywords.incl(keyword)
 
 proc refreshBufferWords(
     mgr: CompletionManager,
@@ -1026,32 +1248,25 @@ proc refreshBufferWords(
     language: SourceLanguage,
 ) =
   ## Rebuild `mgr.allWords` (buffer/other-buffer words plus language keywords)
-  ## for the cursor position. The buffer scan is cached against the source
-  ## buffers' content versions, so an unmodified buffer reuses the prior scan.
-  let sig = wordCacheSignature(buffer, mgr.otherBuffers)
-  if mgr.wordCacheSig != sig:
-    mgr.wordCache = collectWordSet(buffer, mgr.otherBuffers)
-    mgr.wordCacheSig = sig
+  ## for the cursor position. Each buffer's words are counted once and then
+  ## follow the changes made to it, through `followWords`; a buffer is read
+  ## whole again only when its text moved some other way, such as an undo.
+  var
+    ids = @[buffer.id]
+    sources = @[mgr.refreshCounts(buffer)]
+  for ob in mgr.otherBuffers:
+    if ob.id notin ids:
+      ids.add(ob.id)
+      sources.add(mgr.refreshCounts(ob))
+  var gone: seq[BufferId]
+  for id in mgr.counted.keys:
+    if id notin ids:
+      gone.add(id)
+  for id in gone:
+    mgr.counted.del(id)
 
-  # Build allWords straight from the cached set (no full-set copy on a cache
-  # hit): drop the word under the cursor, then append language keywords that are
-  # not already offered as a buffer word.
   let currentWord = wordAtPosition(buffer, cursorLine, cursorCol)
-  mgr.allWords = newSeqOfCap[string](mgr.wordCache.len)
-  for word in mgr.wordCache:
-    if word != currentWord:
-      mgr.allWords.add(word)
-
-  var addedKeywords = initHashSet[string]()
-  for keyword in getLanguageKeywords(language):
-    # The excluded cursor word is re-admitted if it is also a keyword; otherwise
-    # skip keywords already present as buffer words. Dedup the keyword list too.
-    if keyword != currentWord and keyword in mgr.wordCache:
-      continue
-    if keyword in addedKeywords:
-      continue
-    mgr.allWords.add(keyword)
-    addedKeywords.incl(keyword)
+  mgr.buildAllWords(sources, currentWord, language)
 
 proc updateCompletionContext*(
     mgr: CompletionManager,
@@ -1085,7 +1300,7 @@ proc triggerCompletion*(
   ## Optionally includes language-specific keywords
   let prefix = prefixBeforeCursor(buffer, cursorLine, cursorCol)
 
-  # Collect words (cached against the source buffers' change sequences)
+  # Collect words (cached per buffer, see `refreshBufferWords`)
   mgr.refreshBufferWords(buffer, cursorLine, cursorCol, language)
 
   # Collect the moerc.toml schema candidates for this position.
@@ -1572,7 +1787,7 @@ proc triggerLspCompletion*(
   ## Call this before starting the LSP request
   let prefix = prefixBeforeCursor(buffer, cursorLine, cursorCol)
 
-  # Collect words as fallback (cached against the source buffers' change seqs)
+  # Collect words as fallback (cached per buffer, see `refreshBufferWords`)
   mgr.refreshBufferWords(buffer, cursorLine, cursorCol, language)
 
   # Set trigger position

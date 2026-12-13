@@ -29,6 +29,7 @@ import
   ]
 import ../key_bindings except Command
 import ../command_handlers/handler_types
+from ../completion import followWords, forgetWords
 import ../command_handlers/handler_result as handler_result_types
 import ../buffer/core as buffer_core
 import ../command_line/types as command_line_types
@@ -308,8 +309,8 @@ proc saveRowsFollowing(e: Editor, b: TextBuffer): BufferRowsRestore =
 
 proc addBuffer*(e: Editor, buf: TextBuffer) =
   ## Append `buf` to `e.buffers` and register it in `bufferIdIndex`, and
-  ## subscribe the editor to the buffer's wholesale content replacements and
-  ## row moves. Use this instead of `e.buffers.add` so the lookup table stays
+  ## subscribe the editor to the buffer's wholesale content replacements, row
+  ## moves and changes. Use this instead of `e.buffers.add` so the lookup table stays
   ## in sync. A buffer with no folds yet takes the configured 'foldenable', and
   ## 'foldmethod' too unless no file holds its text and it cannot be edited, as
   ## a command's output.
@@ -326,6 +327,12 @@ proc addBuffer*(e: Editor, buf: TextBuffer) =
       editor.moveRowsFollowing(b, move),
     proc(b: TextBuffer): BufferRowsRestore =
       editor.saveRowsFollowing(b),
+  )
+  buf.setChangeMadeHook(
+    proc(b: TextBuffer, change: BufferChange) =
+      # Nil while the editor is built, before any key can be typed.
+      if editor.handlerManager != nil:
+        editor.handlerManager.insertHandler.completionManager.followWords(b, change)
   )
   if e.onBufferContentReplaced != nil:
     buf.setContentReplacedHook(
@@ -358,6 +365,9 @@ proc deleteBufferAtNoLsp*(e: Editor, idx: int) =
   # Unsubscribe: an untracked buffer must not keep reaching back into the
   # editor, which the hook also keeps alive.
   buf.setRowsMovedHook(nil, nil)
+  buf.setChangeMadeHook(nil)
+  if e.handlerManager != nil:
+    e.handlerManager.insertHandler.completionManager.forgetWords(id)
   e.state.tabLines.keepItIf(it.bufferId != id)
   # From every window, as Neovim's mark_forget_file.
   for window in e.windowManager.windows:

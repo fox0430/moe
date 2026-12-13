@@ -507,6 +507,12 @@ type
     ## Saves the positions `BufferRowsMovedHook` moves, for a rolled back
     ## transaction to put back as it found them.
 
+  BufferChangeMadeHook* =
+    proc(b: TextBuffer, change: BufferChange) {.closure, raises: [].}
+    ## Called as each change is made and recorded, the text then being the
+    ## one right after it (`change.textIdAfter`). Undo, redo and the edits
+    ## that keep no undo do not call it; a reload that can be undone does.
+
   BufferContentReplacedHook* = proc(b: TextBuffer) {.closure.}
     ## Called once whenever the buffer's contents are replaced wholesale from
     ## disk. Unlike the row/col remap stream, which describes edits, a
@@ -722,6 +728,7 @@ type
     # the buffer twice cannot accumulate duplicates.
     contentReplacedHook: BufferContentReplacedHook
     fileReadHook: BufferFileReadHook ## A single slot, like the one above.
+    changeMadeHook: BufferChangeMadeHook ## A single slot, like the one above.
     rowsMovedHook: BufferRowsMovedHook ## A single slot, like the one above.
     rowsSaveHook: BufferRowsSaveHook ## Installed with `rowsMovedHook`.
     rowsRestore: BufferRowsRestore
@@ -1693,6 +1700,19 @@ proc lineByteLen*(b: TextBuffer, lineIndex: int): int =
     b.storage.rope.lineByteLen(lineIndex)
   of PieceTable:
     b.storage.pieceTable.lineByteLen(lineIndex)
+
+proc lineBytes*(b: TextBuffer, lineIndex, first, last: int): string =
+  ## Bytes `first ..< last` of a line, clamped to it, without copying the
+  ## rest of the line.
+  case b.backendKind
+  of GapBuffer:
+    b.storage.gapBuffer.lineBytes(lineIndex, first, last)
+  of SqrtDecomp:
+    b.storage.sqrtDecomp.lineBytes(lineIndex, first, last)
+  of Rope:
+    b.storage.rope.lineBytes(lineIndex, first, last)
+  of PieceTable:
+    b.storage.pieceTable.lineBytes(lineIndex, first, last)
 
 proc newSharedLine*(text: sink string): SharedLine =
   SharedLine(text: text, chars: -1)
@@ -3345,6 +3365,10 @@ proc setRowsMovedHook*(
   b.rowsSaveHook = save
   b.forgetSavedRows()
 
+proc setChangeMadeHook*(b: TextBuffer, cb: BufferChangeMadeHook) =
+  ## Install the hook run as each change is made. Replaces any previous one.
+  b.changeMadeHook = cb
+
 proc setFileReadHook*(b: TextBuffer, cb: BufferFileReadHook) =
   ## Install the hook run whenever `lastLoadedContent` is taken from the file.
   ## Replaces any previous one.
@@ -3879,3 +3903,8 @@ proc pushUndoChange*(b: TextBuffer, change: BufferChange, foldJoin = fjNone) =
     changeWithSnapshot.id = b.allocateChangeId()
     changeWithSnapshot.visualAcross = visualBefore.boxed
     b.undoStack.addLast(changeWithSnapshot)
+
+  # Last, once the change is recorded: what the hook does cannot leave it
+  # made but not recorded.
+  if b.changeMadeHook != nil:
+    b.changeMadeHook(b, changeWithSnapshot)

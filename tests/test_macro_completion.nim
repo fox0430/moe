@@ -22,7 +22,7 @@
 ## inside one key, so a replayed key never meets a popup the replay opened.
 ## Recording opens none, so the replay of a recorded key does what it did.
 
-import std/[unittest, options, strutils, tables]
+import std/[unittest, options, strutils, tables, sequtils]
 
 import pkg/results
 
@@ -218,3 +218,30 @@ suite "Mappings outside a macro":
 
     e.press("C-j")
     check e.activeBuffer.getLine(1) == "xyzzy"
+
+suite "Completion follows the changes to the editor's buffers":
+  proc registered(content: string): Editor =
+    ## An editor showing a buffer it has registered, as every opened file is.
+    result = newTestEditor(content)
+    result.addBuffer(result.activeBuffer)
+
+  test "Words typed into a registered buffer are counted, not read again":
+    let e = registered("alpha")
+    e.press("o")
+    for key in ["f", "o", "o", "b", "a", "r", "Enter", "f", "o"]:
+      e.press(key)
+      e.nextFrame()
+    let mgr = e.handlerManager.insertHandler.completionManager
+    check mgr.menu.entries.anyIt(it.word == "foobar")
+    check mgr.wordScans == 1
+
+  test "The words of a buffer the editor lets go of are dropped":
+    let e = registered("alpha")
+    e.press("o", "a")
+    e.nextFrame()
+    let
+      mgr = e.handlerManager.insertHandler.completionManager
+      id = e.activeBuffer.id
+    check mgr.keepsWordsOf(id)
+    e.deleteBufferAtNoLsp(e.bufferIndexById(id))
+    check not mgr.keepsWordsOf(id)

@@ -17,7 +17,8 @@
 #                                                                              #
 #[############################################################################]#
 
-import std/[unittest, options, sequtils, strutils, monotimes, times, json, os]
+import
+  std/[unittest, options, sequtils, strutils, monotimes, times, json, os, sets, random]
 
 import pkg/celina
 
@@ -325,6 +326,247 @@ suite "Completion - word cache invalidation":
     mgr.triggerCompletion(active, 1, 0)
     check "otherword" in mgr.allWords
     check "mainword" in mgr.allWords
+
+suite "Completion - counting the words each change makes":
+  # A buffer's words are counted once, then follow each change made to it
+  # from the change's record; only text that moved some other way (undo,
+  # edits that keep no undo, reload) is read whole again.
+
+  proc typeAt(buf: TextBuffer, line, col: int, text: string) =
+    discard buf.insertText(BufferPosition(line: line, column: col), text)
+
+  proc follow(mgr: CompletionManager, buf: TextBuffer) =
+    ## Hand the changes made to `buf` to `mgr`, as the editor does for every
+    ## buffer it registers.
+    buf.setChangeMadeHook(
+      proc(b: TextBuffer, change: BufferChange) =
+        mgr.followWords(b, change)
+    )
+
+  proc counting(text: string, backend = GapBuffer): (CompletionManager, TextBuffer) =
+    let mgr = newCompletionManager()
+    let buf = newTextBuffer(backend = backend)
+    mgr.follow(buf)
+    buf.typeAt(0, 0, text)
+    mgr.triggerCompletion(buf, 0, 0)
+    (mgr, buf)
+
+  proc offersAsScanned(mgr: CompletionManager, buf: TextBuffer): bool =
+    ## The words offered at the start of the buffer are those a scan finds.
+    mgr.triggerCompletion(buf, 0, 0)
+    let scanned = collectBufferWords(buf, BufferPosition(line: 0, column: 0))
+    result = mgr.allWords.toHashSet == scanned.toHashSet
+    if not result:
+      checkpoint "text: " & buf.lines.toSeq.join("\\n").escape
+      checkpoint "offered: " & $mgr.allWords.toHashSet
+      checkpoint "scanned: " & $scanned.toHashSet
+
+  test "A typed word is offered and the half-typed one is not":
+    let (mgr, buf) = counting("alpha\n")
+    for i, c in "gamma de":
+      buf.typeAt(1, i, $c)
+      mgr.triggerCompletion(buf, 1, i + 1)
+    check "gamma" in mgr.allWords
+    check "gam" notin mgr.allWords
+    check "de" notin mgr.allWords # the word under the cursor
+    check mgr.wordScans == 1 # only the first trigger read the buffer
+
+  test "A word deleted again is not offered":
+    let (mgr, buf) = counting("alpha\n")
+    buf.typeAt(1, 0, "recieve ")
+    mgr.triggerCompletion(buf, 1, 8)
+    check "recieve" in mgr.allWords
+    for col in countdown(7, 0):
+      check buf.deleteChar(BufferPosition(line: 1, column: col)).isOk
+    buf.typeAt(1, 0, "receive x")
+    mgr.triggerCompletion(buf, 1, 9)
+    check "receive" in mgr.allWords
+    check "recieve" notin mgr.allWords
+    check mgr.wordScans == 1
+
+  test "A word that is still elsewhere stays when one of it goes":
+    let (mgr, buf) = counting("alpha\nalpha\n")
+    check buf.replaceLine(1, "").isOk
+    mgr.triggerCompletion(buf, 2, 0)
+    check "alpha" in mgr.allWords
+
+  test "Typing in front of a word splits it":
+    let (mgr, buf) = counting("world\n")
+    for i, c in "hello ":
+      buf.typeAt(0, i, $c)
+    mgr.triggerCompletion(buf, 1, 0)
+    check "hello" in mgr.allWords
+    check "world" in mgr.allWords
+    check "helloworld" notin mgr.allWords
+    check "hworld" notin mgr.allWords
+
+  test "Breaking and joining lines":
+    let (mgr, buf) = counting("foobar\n")
+    check buf.splitLine(BufferPosition(line: 0, column: 3)).isOk
+    mgr.triggerCompletion(buf, 2, 0)
+    check "foo" in mgr.allWords
+    check "bar" in mgr.allWords
+    check "foobar" notin mgr.allWords
+
+    check buf.joinWithNextLine(0).isOk
+    mgr.triggerCompletion(buf, 1, 0)
+    check "foobar" in mgr.allWords
+    check "foo" notin mgr.allWords
+    check mgr.wordScans == 1
+
+  test "A paste of several lines is counted":
+    let (mgr, buf) = counting("alpha\n")
+    buf.typeAt(1, 0, "one two\nthree\nfour")
+    mgr.triggerCompletion(buf, 0, 0)
+    for word in ["one", "two", "three", "four"]:
+      check word in mgr.allWords
+    check mgr.wordScans == 1
+
+  test "An edit far from the cursor is counted":
+    let (mgr, buf) = counting("alpha\nbeta\ngamma\ndelta\nomega\n")
+    # An auto-import at the top, as a completion's additionalTextEdits.
+    check buf.replaceLine(0, "zeta").isOk
+    buf.typeAt(4, 5, "s")
+    mgr.triggerCompletion(buf, 5, 0)
+    check "zeta" in mgr.allWords
+    check "alpha" notin mgr.allWords
+    check "omegas" in mgr.allWords
+    check "omega" notin mgr.allWords
+    check mgr.wordScans == 1
+
+  test "Raw bytes that decode differently after the edit":
+    # A lone \xC3 before a space; once the space and X go it joins \xA9.
+    let (mgr, buf) = counting("abc\xC3 X\xA9def\n")
+    for _ in 0 ..< 2:
+      check buf.deleteChar(BufferPosition(line: 0, column: 4)).isOk
+    mgr.triggerCompletion(buf, 1, 0)
+    check buf.getLine(0) == "abc\xC3\xA9def"
+    check "abc" notin mgr.allWords
+    check "def" notin mgr.allWords
+    check "abc\xC3\xA9def" in mgr.allWords
+    check mgr.wordScans == 1
+
+  test "An undo reads the buffer again":
+    let (mgr, buf) = counting("alpha\n")
+    check buf.replaceLine(0, "omega").isOk
+    check mgr.offersAsScanned(buf)
+    check buf.undo().isOk
+    check mgr.offersAsScanned(buf)
+    mgr.triggerCompletion(buf, 1, 0)
+    check "alpha" in mgr.allWords
+    check "omega" notin mgr.allWords
+    check mgr.wordScans == 2
+
+  test "An edit that keeps no undo reads the buffer again":
+    let (mgr, buf) = counting("alpha\n")
+    discard buf.replaceLinesNoUndo(0, 1, ["omega"])
+    check mgr.offersAsScanned(buf)
+    mgr.triggerCompletion(buf, 1, 0)
+    check "omega" in mgr.allWords
+    check mgr.wordScans == 2
+
+  test "A word too long to find the edges of reads the buffer again":
+    let long = repeat('x', 200_000)
+    let (mgr, buf) = counting(long & "\n")
+    buf.typeAt(0, 100_000, "y")
+    check not mgr.keepsWordsOf(buf.id)
+    check mgr.offersAsScanned(buf)
+    check mgr.wordScans == 2
+
+  test "Following stops once it reads more than reading the buffer did":
+    let (mgr, buf) = counting("alpha\n")
+    let row = repeat("word ", 2_000)
+    for _ in 0 ..< 10:
+      check buf.insert(1, row).isOk
+    check not mgr.keepsWordsOf(buf.id)
+    check mgr.offersAsScanned(buf)
+    check mgr.wordScans == 2
+
+  test "Using the counts lets following go on":
+    let (mgr, buf) = counting("alpha\n")
+    let row = repeat("word ", 2_000)
+    for _ in 0 ..< 10:
+      check buf.insert(1, row).isOk
+      mgr.triggerCompletion(buf, 0, 0)
+    check mgr.keepsWordsOf(buf.id)
+    check mgr.offersAsScanned(buf)
+    check mgr.wordScans == 1
+
+  test "Words several buffers have are offered once":
+    let (mgr, buf) = counting("alpha shared\n")
+    var others: seq[TextBuffer]
+    for text in ["beta shared\n", "gamma shared beta\n"]:
+      let other = newTextBuffer()
+      other.typeAt(0, 0, text)
+      others.add(other)
+    mgr.otherBuffers = others
+    mgr.triggerCompletion(buf, 1, 0)
+    check mgr.allWords.filterIt(it == "shared").len == 1
+    check mgr.allWords.filterIt(it == "beta").len == 1
+    for word in ["alpha", "gamma"]:
+      check word in mgr.allWords
+
+  test "An edit in another buffer is counted":
+    let (mgr, buf) = counting("alpha\n")
+    let other = newTextBuffer()
+    mgr.follow(other)
+    other.typeAt(0, 0, "beta\n")
+    mgr.otherBuffers = @[other]
+    mgr.triggerCompletion(buf, 0, 0)
+    check other.replaceLine(0, "gamma").isOk
+    mgr.triggerCompletion(buf, 0, 0)
+    check "gamma" in mgr.allWords
+    check "beta" notin mgr.allWords
+    check mgr.wordScans == 2 # each buffer once
+
+  test "Random edits keep the words a scan finds":
+    const Pieces = ["ab", "cd", " ", "\n", "_x", "\xC3", "\xA9", "é", "-", "ef"]
+    proc piece(r: var Rand, n: int, newlines = true): string =
+      for _ in 0 ..< r.rand(1 .. n):
+        let p = Pieces[r.rand(Pieces.high)]
+        if newlines or p != "\n":
+          result.add p
+
+    for backend in BufferBackend:
+      var r = initRand(3517)
+      let (mgr, buf) = counting("alpha beta\ngamma\n", backend)
+      for step in 0 ..< 300:
+        let
+          line = r.rand(buf.len - 1)
+          chars = buf.getLine(line).charLen
+          col = r.rand(chars)
+          at = BufferPosition(line: line, column: col)
+        case r.rand(8)
+        of 0, 1:
+          buf.typeAt(line, col, r.piece(4))
+        of 2:
+          discard buf.deleteChar(at)
+        of 3:
+          let endLine = min(buf.len - 1, line + r.rand(1))
+          let endCol = r.rand(buf.getLine(endLine).charLen)
+          discard buf.deleteRange(at, BufferPosition(line: endLine, column: endCol))
+        of 4:
+          discard buf.replaceLine(line, r.piece(3, newlines = false))
+        of 5:
+          discard buf.insert(r.rand(buf.len), r.piece(3, newlines = false))
+        of 6:
+          if buf.len > 1:
+            discard buf.deleteLine(line)
+        of 7:
+          let delete = r.rand(min(2, buf.len - line))
+          discard buf.replaceLines(
+            line, delete, [r.piece(2, newlines = false), r.piece(2, newlines = false)]
+          )
+        else:
+          if col == chars and line < buf.len - 1:
+            discard buf.joinWithNextLine(line)
+          else:
+            discard buf.splitLine(at)
+        if r.rand(2) == 0:
+          check mgr.offersAsScanned(buf)
+      check mgr.offersAsScanned(buf)
+      # Every change was counted from its record.
+      check mgr.wordScans == 1
 
 suite "Completion - triggerCompletion":
   test "Trigger completion with prefix":

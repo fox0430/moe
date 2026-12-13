@@ -845,6 +845,45 @@ suite "CrossBackend - lineByteLen":
       check b.lineByteLen(-1) == 0
       check b.lineByteLen(b.len) == 0
 
+suite "CrossBackend - lineBytes":
+  proc slicesMatch(b: TextBuffer, i: int): bool =
+    ## Every `first`/`last` pair, in range or past either end, gives the bytes
+    ## of the line between them clamped to it.
+    let line = b.getLine(i)
+    result = true
+    for first in -2 .. line.len + 2:
+      for last in -2 .. line.len + 2:
+        let
+          lo = clamp(first, 0, line.len)
+          hi = clamp(last, 0, line.len)
+          want =
+            if lo < hi:
+              line[lo ..< hi]
+            else:
+              ""
+        if b.lineBytes(i, first, last) != want:
+          checkpoint "line " & $i & " bytes " & $first & " ..< " & $last
+          return false
+
+  for be in BufferBackend:
+    test "the line's bytes between first and last, clamped to it [" & $be & "]":
+      let b = buf("abc\n\naé日\n\xF0x\n", be)
+      for i in 0 ..< b.len:
+        check b.slicesMatch(i)
+
+    test "a row out of range is empty [" & $be & "]":
+      let b = buf("abc\n", be)
+      check b.lineBytes(-1, 0, 3) == ""
+      check b.lineBytes(b.len, 0, 3) == ""
+
+    test "a line edited in the middle, without its newline [" & $be & "]":
+      let b = buf("hello world\nnext\n", be)
+      discard b.insertText(BufferPosition(line: 0, column: 5), ", big")
+      discard b.insertText(BufferPosition(line: 0, column: 0), "say ")
+      check b.getLine(0) == "say hello, big world"
+      for i in 0 ..< b.len:
+        check b.slicesMatch(i)
+
 suite "CrossBackend - getLineShorterThan":
   for be in BufferBackend:
     test "copies a line shorter than the limit, as getLine [" & $be & "]":
