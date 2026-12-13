@@ -19,7 +19,7 @@
 
 ## Tests for insert_handler.nim
 
-import std/[unittest, options, strutils, tables, json, monotimes]
+import std/[unittest, options, strutils, tables, json, monotimes, sequtils]
 from std/strutils import contains
 
 import pkg/results
@@ -5030,3 +5030,63 @@ suite "Insert Mode Handler - snippet stops across a closer's reindent":
     check deeper.stops[1].pos.column == 2
     check deeper.stops[1].len == 1
     check deeper.stops[2].pos.column == 9
+
+suite "InsertModeHandler - words typed in the session":
+  proc followedBy(buf: TextBuffer, handler: InsertModeHandler) =
+    ## Hand the changes made to `buf` to completion, as the editor does.
+    let mgr = handler.completionManager
+    buf.setChangeMadeHook(
+      proc(b: TextBuffer, change: BufferChange) =
+        mgr.followWords(b, change)
+    )
+
+  test "A word typed earlier in the session is offered":
+    let buf = newTextBuffer()
+    discard buf.insertText(BufferPosition(line: 0, column: 0), "alpha\n")
+    let handler = createTestHandler(buf)
+    buf.followedBy(handler)
+    let state = createTestState()
+    state.activeWindow.setTab(buf)
+    state.activeWindow.mode = EditorMode.Normal
+    state.cursor = BufferPosition(line: 1, column: 0)
+    state.activeWindow.setMode(EditorMode.Insert)
+    check buf.beginTransaction("Insert mode edit").isOk
+
+    for c in "foobar fo":
+      discard handler.typeAndFrame(
+        buf, state, KeyCombo(isSpecial: false, char: $c, modifiers: {})
+      )
+
+    check buf.getLine(1) == "foobar fo"
+    check handler.completionManager.isActive()
+    check handler.completionManager.menu.entries.anyIt(it.word == "foobar")
+    check not handler.completionManager.menu.entries.anyIt(it.word == "fo")
+    # Only the first trigger read the buffer; the keys after it were counted.
+    check handler.completionManager.wordScans == 1
+
+  test "A word typed and deleted again is not offered":
+    let buf = newTextBuffer()
+    discard buf.insertText(BufferPosition(line: 0, column: 0), "alpha\n")
+    let handler = createTestHandler(buf)
+    buf.followedBy(handler)
+    let state = createTestState()
+    state.activeWindow.setTab(buf)
+    state.activeWindow.mode = EditorMode.Normal
+    state.cursor = BufferPosition(line: 1, column: 0)
+    state.activeWindow.setMode(EditorMode.Insert)
+    check buf.beginTransaction("Insert mode edit").isOk
+
+    let bs = KeyCombo(isSpecial: true, special: skBackspace, fnNum: 0, modifiers: {})
+    for c in "recieve ":
+      discard handler.typeAndFrame(
+        buf, state, KeyCombo(isSpecial: false, char: $c, modifiers: {})
+      )
+    for _ in 0 ..< 8:
+      discard handler.typeAndFrame(buf, state, bs)
+    for c in "re":
+      discard handler.typeAndFrame(
+        buf, state, KeyCombo(isSpecial: false, char: $c, modifiers: {})
+      )
+
+    check buf.getLine(1) == "re"
+    check not handler.completionManager.menu.entries.anyIt(it.word == "recieve")
