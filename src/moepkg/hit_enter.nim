@@ -47,29 +47,24 @@ proc showTempMessages*(ui: var UiState, lines: seq[string], rows: int) =
   ## it stays as the screen resizes, as Vim's waits there for a typed key.
   ui.tempMessages = lines
   ui.tempMessagesTop = 0
-  ui.tempMessagesMore = some(showsMore(0, lines.len, rows))
+  ui.tempMessagesMore = showsMore(0, lines.len, rows)
 
 proc clearTempMessages*(ui: var UiState) =
   ui.tempMessages = @[]
   ui.tempMessagesTop = 0
-  ui.tempMessagesMore = none(bool)
+  ui.tempMessagesMore = false
 
-proc morePromptUp*(ui: UiState, rows: int): bool =
-  ## Vim's more-prompt is up over the messages. `rows` decides only for
-  ## messages not shown with `showTempMessages`.
-  ui.tempMessages.len > 0 and
-    ui.tempMessagesMore.get(showsMore(ui.tempMessagesTop, ui.tempMessages.len, rows))
+proc morePromptUp*(ui: UiState): bool =
+  ## Vim's more-prompt is up over the messages.
+  ui.tempMessages.len > 0 and ui.tempMessagesMore
 
 proc scrollTempMessages*(ui: var UiState, top, rows: int) =
   ui.tempMessagesTop = top
-  ui.tempMessagesMore = some(showsMore(top, ui.tempMessages.len, rows))
+  ui.tempMessagesMore = showsMore(top, ui.tempMessages.len, rows)
 
-proc tempMessagePrompt*(ui: UiState, top, rows: int): string =
-  ## The prompt under the messages, `top` the first shown.
-  if ui.tempMessagesMore.get(showsMore(top, ui.tempMessages.len, rows)):
-    "-- More --"
-  else:
-    "Press ENTER or type command to continue"
+proc tempMessagePrompt*(ui: UiState): string =
+  ## The prompt under the messages.
+  if ui.tempMessagesMore: "-- More --" else: "Press ENTER or type command to continue"
 
 proc hitEnterScroll*(key: KeyCombo, top, lineCount, rows: int): Option[int] =
   ## The first message line to show after `key`, none when `key` does not

@@ -30,6 +30,11 @@ import
     editor_display, macro_recording,
   ]
 import ../src/moepkg/command_handlers/[result_processor, handler_result]
+import ../src/moepkg/hit_enter
+
+proc showMessages(e: Editor, lines: seq[string]) =
+  ## Put up temporary messages as a listing does, on the editor's screen.
+  e.state.ui.showTempMessages(lines, tempMessageRows(e.screenSize.height))
 
 proc newTestEditor(content: string): Editor =
   result = newEditor(newEditorConfig())
@@ -421,7 +426,7 @@ suite "A replayed key meets what the typed key met":
 
   test "a key that dismisses temporary messages runs as well":
     let e = newTestEditor("abc")
-    e.state.ui.tempMessages = @["message"]
+    e.showMessages(@["message"])
 
     check e.playbackMacro(@["x"]).kind == hrHandled
 

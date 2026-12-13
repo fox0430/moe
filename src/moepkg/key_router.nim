@@ -147,24 +147,17 @@ proc startsMapping*(router: KeyRouter, mode: EditorMode, key: KeyCombo): bool =
   else:
     starts(mode, {rmkKeySequence, rmkCommand})
 
-proc isMark*(queued: QueuedKey): bool =
-  ## A mark in the typeahead, which is no input: the keys around it are read
-  ## as if it were not there.
-  queued.kind in {qkHeldMappingEnd, qkResumeInsert}
-
 proc keysAtHead(router: KeyRouter, limit: int): tuple[keys: seq[KeyInput], ends: bool] =
   ## The keys at the head of the typeahead mappings may take, up to `limit`,
   ## and whether something follows them that ends them: an input that is not
   ## a key, or a key mappings may not take, as Vim reads a noremap key. The
   ## Insert Ctrl-o waits for is one: Vim puts it back as noremap keys
-  ## (put_reedit_in_typebuf). The end of a held mapping is no input.
+  ## (put_reedit_in_typebuf).
   ## `limit` is the longest left-hand side: no key past it changes the
   ## decision, so a long replay is not read whole for each key.
   for queued in router.typeahead:
     if result.keys.len == limit:
       return
-    if queued.kind == qkHeldMappingEnd:
-      continue
     if queued.kind != qkKey or not queued.input.remap:
       result.ends = true
       return
@@ -210,15 +203,10 @@ proc routeHead*(
   if taken.isNone:
     return RouteResult(kind: rrUnhandled, key: head.combo)
   result = RouteResult(kind: rrRunMapping, mapping: taken.get)
-  var marks: seq[QueuedKey]
   while result.lhsKeys.len < taken.get.triggerKeys.len:
     let queued = router.typeahead.popFirst()
-    if queued.isMark:
-      marks.add queued
-    else:
-      result.lhsKeys.add queued.input
-      result.depths = queued.depths
-  router.putInTypeahead(marks)
+    result.lhsKeys.add queued.input
+    result.depths = queued.depths
 
 proc flushTimeout*(router: KeyRouter, mode: EditorMode): RouteResult =
   ## Called when the key-mapping timeout fires: decide on the held keys as if

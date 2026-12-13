@@ -21,7 +21,7 @@
 ## result. A pure dispatch delegating each kind group to a per-feature ops
 ## module; trailing overlay/mode transitions live in `processResultEpilogue`.
 
-import std/[options, tables, deques]
+import std/[options, tables, deques, sequtils]
 
 import pkg/[results, chronos]
 
@@ -594,9 +594,14 @@ proc processResultEpilogue(
 proc armInsertResume*(state: EditorState) =
   ## A command input starts: a key, typed or replayed, a paste, a pointer press,
   ## a scroll or Ctrl-C. Once it is done, it ends the wait Ctrl-o set before
-  ## it, but not one it sets itself (Vim's CA_COMMAND_BUSY).
+  ## it, but not one it sets itself (Vim's CA_COMMAND_BUSY). A Normal command
+  ## that starts with no wait ends the hold of a Visual mapping, as Vim's
+  ## normal_cmd clears old_mapped_len when restart_edit is 0.
   if state.insertResume == irWaiting:
     state.insertResume = irArmed
+  elif state.insertResume == irNone and
+      (state.mode == EditorMode.Normal or state.mode.isVisualAllMode):
+    state.insertResumeHeld = false
 
 proc settleInsertResume*(e: Editor) =
   ## Vim checks restart_edit at the end of each Normal command; this runs at
@@ -616,8 +621,8 @@ proc settleInsertResume*(e: Editor) =
     return
   # The CodeLens picker the command opens takes keys, so the command goes on
   # until it closes.
-  if state.insertResume != irArmed or state.quitDecided or state.hasOverlay or
-      hasPendingBuiltinInput(e) or e.keyRouter.isHoldingKeys or
+  if state.insertResume != irArmed or state.insertResumeHeld or state.quitDecided or
+      state.hasOverlay or hasPendingBuiltinInput(e) or e.keyRouter.isHoldingKeys or
       state.mode.isVisualAllMode or state.lspCache.codeLensPicker.isActive:
     return
   state.insertResume = irNone
@@ -935,23 +940,22 @@ proc replayMappingKeys(
   editor.putReplayInTypeahead(targetKeys, remapFrom, depth + 1, standsFor)
 
 proc replayRuntimeKeySequence(
-    editor: Editor, mapping: RuntimeKeyMapping, standsFor: seq[KeyCombo]
+    editor: Editor, mapping: RuntimeKeyMapping, lhsKeys: seq[KeyInput]
 ): ReplayOutcome =
   ## Put the RHS of a fired runtime key-sequence mapping, whose left-hand side
-  ## stands for the typed keys `standsFor`, in front of the typeahead. Vim
-  ## resumes the Insert Ctrl-o waits for in the middle of a mapping, but not of
-  ## one that starts in Visual mode (old_mapped_len): its keys after the one
-  ## that leaves Visual are still Normal mode commands, so the wait is held
-  ## until they are all read. Entering Insert in it still ends the wait, and a
-  ## Ctrl-o in it waits anew.
+  ## took `lhsKeys`, in front of the typeahead. Vim resumes the Insert Ctrl-o
+  ## waits for in the middle of a mapping, but not of one typed in Visual mode
+  ## (old_mapped_len): its keys after the one that leaves Visual are still
+  ## Normal mode commands, so Insert does not resume while replayed input is
+  ## left, after a Ctrl-o in it too. It is held only if nothing replayed was
+  ## in the typeahead when its keys were read (mapped_len == 0).
   let state = editor.state
-  if state.insertResume in {irWaiting, irArmed} and state.mode.isVisualAllMode:
-    # The keys go in front of it.
-    editor.keyRouter.typeahead.addFirst QueuedKey(
-      kind: qkHeldMappingEnd, resume: state.insertResume
-    )
-    state.insertResume = irHeld
-  editor.replayMappingKeys(mapping, standsFor)
+  let holds =
+    state.insertResume != irNone and state.mode.isVisualAllMode and
+    lhsKeys.allIt(it.typed) and editor.holdsOnlyTyped
+  result = editor.replayMappingKeys(mapping, lhsKeys.standsFor)
+  if holds and not editor.holdsOnlyTyped:
+    state.insertResumeHeld = true
 
 proc forgetFilerEscape*(win: EditorWindow) =
   ## Input the Filer handler never sees comes between two Escapes.
@@ -984,7 +988,7 @@ proc runMapping(
   of rmkCommand:
     editor.runRuntimeCommand(mapping, lhsKeys.standsFor)
   of rmkKeySequence:
-    some(editor.replayRuntimeKeySequence(mapping, lhsKeys.standsFor))
+    some(editor.replayRuntimeKeySequence(mapping, lhsKeys))
 
 proc routerMode*(e: Editor): EditorMode =
   ## The mode whose mappings a key meets: the command line's in the Command,
@@ -1040,7 +1044,7 @@ proc answerTypedKey(e: Editor, keyCombo: KeyCombo): bool =
   let
     lineCount = e.state.ui.tempMessages.len
     rows = tempMessageRows(e.screenSize.height)
-    more = e.state.ui.morePromptUp(rows)
+    more = e.state.ui.morePromptUp()
     top = hitEnterScroll(keyCombo, e.state.ui.tempMessagesTop, lineCount, rows)
   if top.isSome:
     e.state.ui.scrollTempMessages(top.get, rows)
@@ -1191,7 +1195,7 @@ proc runQueued(manager: HandlerManager, e: Editor, queued: QueuedKey): ReplayOut
     e.asCommand:
       outcome = e.typeAgain(queued)
     outcome
-  of qkHeldMappingEnd, qkResumeInsert:
+  of qkResumeInsert:
     roContinue
 
 proc drainTypeahead(
@@ -1254,13 +1258,16 @@ proc answerMorePrompt*(
   ## Answer the more-prompt with typed `key`, which Vim's reads from the
   ## terminal, so the typeahead waits behind it. Closing it is no interrupt,
   ## and the typeahead runs on after (quit_more). A key it puts back to run
-  ## goes in front of the typeahead (typeahead_noflush).
+  ## goes in front of the typeahead (typeahead_noflush), where no mapping
+  ## takes it, as in Vim 9.2.
   manager.withTypeahead(e):
     if e.answerTypedKey(key.combo):
       e.activeWindow.forgetFilerEscape()
     else:
+      var putBack = key
+      putBack.remap = false
       e.keyRouter.typeahead.addFirst QueuedKey(
-        kind: qkKey, input: key, depths: e.replayDepths
+        kind: qkKey, input: putBack, depths: e.replayDepths
       )
     roContinue
 

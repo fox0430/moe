@@ -33,6 +33,11 @@ import ../src/moepkg/key_bindings except Command
 import ../src/moepkg/types/config_mode_types
 import ../src/moepkg/editor_render_views {.all.}
 import ../src/moepkg/command_handlers/editor_ops
+import ../src/moepkg/hit_enter
+
+proc showMessages(e: Editor, lines: seq[string]) =
+  ## Put up temporary messages as a listing does, on the editor's screen.
+  e.state.ui.showTempMessages(lines, tempMessageRows(e.screenSize.height))
 
 proc createTestEditor(tabLine = false): Editor =
   ## Create a minimal editor for testing. The windows start below the tab line,
@@ -897,7 +902,7 @@ suite "renderTempMessages - Basic behavior":
 
     e.viewport.width = 80
     e.viewport.height = 23
-    e.state.ui.tempMessages = @[]
+    e.state.ui.clearTempMessages()
 
     # Should return early without crashing
     e.advanceLayoutForFrame(buffer)
@@ -909,7 +914,7 @@ suite "renderTempMessages - Basic behavior":
 
     e.viewport.width = 80
     e.viewport.height = 23
-    e.state.ui.tempMessages = @["Jump list entry 1"]
+    e.showMessages(@["Jump list entry 1"])
 
     e.advanceLayoutForFrame(buffer)
     e.renderTempMessages(buffer)
@@ -924,10 +929,12 @@ suite "renderTempMessages - Basic behavior":
 
     e.viewport.width = 80
     e.viewport.height = 23
-    e.state.ui.tempMessages = @[
-      " jump line  col file/text", "   1    10    5 /path/to/file1.nim",
-      "   2    20   10 /path/to/file2.nim", "   3    30   15 /path/to/file3.nim",
-    ]
+    e.showMessages(
+      @[
+        " jump line  col file/text", "   1    10    5 /path/to/file1.nim",
+        "   2    20   10 /path/to/file2.nim", "   3    30   15 /path/to/file3.nim",
+      ]
+    )
 
     e.advanceLayoutForFrame(buffer)
     e.renderTempMessages(buffer)
@@ -946,7 +953,7 @@ suite "renderTempMessages - Basic behavior":
     var messages: seq[string]
     for i in 1 .. 20:
       messages.add("Message " & $i)
-    e.state.ui.tempMessages = messages
+    e.showMessages(messages)
 
     e.advanceLayoutForFrame(buffer)
     e.renderTempMessages(buffer)
@@ -959,9 +966,9 @@ suite "renderTempMessages - Basic behavior":
 
     e.viewport.width = 80
     e.viewport.height = 23
-    for i in 1 .. 30:
-      e.state.ui.tempMessages.add("Message " & $i)
-    e.state.ui.tempMessagesTop = 5
+    let rows = tempMessageRows(buffer.area.height)
+    e.state.ui.showTempMessages(toSeq(1 .. 30).mapIt("Message " & $it), rows)
+    e.state.ui.scrollTempMessages(5, rows)
 
     e.advanceLayoutForFrame(buffer)
     e.renderTempMessages(buffer)
@@ -978,9 +985,9 @@ suite "renderTempMessages - Basic behavior":
 
     e.viewport.width = 80
     e.viewport.height = 23
-    for i in 1 .. 30:
-      e.state.ui.tempMessages.add("Message " & $i)
-    e.state.ui.tempMessagesTop = 100
+    let rows = tempMessageRows(buffer.area.height)
+    e.state.ui.showTempMessages(toSeq(1 .. 30).mapIt("Message " & $it), rows)
+    e.state.ui.scrollTempMessages(100, rows)
 
     e.advanceLayoutForFrame(buffer)
     e.renderTempMessages(buffer)
@@ -994,8 +1001,9 @@ suite "renderTempMessages - Basic behavior":
 
     e.viewport.width = 80
     e.viewport.height = 23
-    e.state.ui.tempMessages =
+    e.showMessages(
       @["File: /home/user/file.nim", "Unicode: こんにちは", "Symbols: <>&\"'"]
+    )
 
     e.advanceLayoutForFrame(buffer)
     e.renderTempMessages(buffer)
@@ -1384,7 +1392,7 @@ suite "Integration - Full render cycle":
     e.viewport.width = 80
     e.viewport.height = 23
     e.state.mode = EditorMode.Normal
-    e.state.ui.tempMessages = @["Message 1", "Message 2"]
+    e.showMessages(@["Message 1", "Message 2"])
 
     discard e.updateViewportSize(buffer)
     e.layoutAndRender(buffer)
@@ -2862,10 +2870,12 @@ suite "editor_render_views - sanitize control characters":
     var buffer = createTestBuffer()
     e.viewport.width = 80
     e.viewport.height = 23
-    e.state.ui.tempMessages = @[
-      " jump line col file", "   1   10  5 /tmp/a\x1Bfile\x00.nim",
-      "   2   20 10 /tmp/b\x7Fname.nim",
-    ]
+    e.showMessages(
+      @[
+        " jump line col file", "   1   10  5 /tmp/a\x1Bfile\x00.nim",
+        "   2   20 10 /tmp/b\x7Fname.nim",
+      ]
+    )
     e.advanceLayoutForFrame(buffer)
     e.renderTempMessages(buffer)
     var hasCtrl = false

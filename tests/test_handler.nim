@@ -57,12 +57,17 @@ import ../src/moepkg/[child_process, posix_wait]
 import ../src/moepkg/terminal_mode
 import ../src/moepkg/terminal/[pty, ansi_parser]
 import ../src/moepkg/command_handlers/result_processor
+import ../src/moepkg/hit_enter
 import ../src/moepkg/command_handlers/[handler_result, misc_ops, editor_ops]
 from ../src/moepkg/help_viewer import newHelpViewerState
 from ../src/moepkg/log_viewer import newLogViewerState
 from ../src/moepkg/command_handlers/editor_ops import
   toggleFileTree, focusFileTreeWindow
 from ../src/moepkg/app_info import generateVersionInfoMessage
+
+proc showMessages(e: Editor, lines: seq[string]) =
+  ## Put up temporary messages as a listing does, on the editor's screen.
+  e.state.ui.showTempMessages(lines, tempMessageRows(e.screenSize.height))
 
 proc createTestViewport(x, y, width, height, topLine, leftCell: int): ViewPort =
   ViewPort(
@@ -5571,6 +5576,33 @@ suite "handleKeyCombo - Insert resumes after the Ctrl-o command":
     check e.activeBuffer.getLine(0) == "_efgh"
     check e.state.mode == EditorMode.Insert
 
+  test "a Visual mapping a replayed key starts does not hold the wait, as in Vim":
+    # Vim 9.2 with `xnoremap Q dx` and `nmap K vQ`: `i<C-o>KZ` resumes Insert
+    # after d, so x and Z are typed.
+    let e = createEditorForCtrlO("abcdef")
+    check e.keyBindingRegistry.addRuntimeMapping(EditorMode.Visual, "Q", "d x").len == 0
+    check e.keyBindingRegistry.addRuntimeMapping(
+      EditorMode.Normal, "K", "v Q", noremap = false, asKeys = true
+    ).len == 0
+
+    e.press("i", "C-o", "K", "Z")
+
+    check e.activeBuffer.getLine(0) == "xZbcdef"
+    check e.state.mode == EditorMode.Insert
+
+  test "a Visual mapping an Insert mapping starts does not hold the wait, as in Vim":
+    # Vim 9.2 with `xnoremap Q dx` and `imap ,, <C-o>vQ`: `i,,Z` gives xZbcdef.
+    let e = createEditorForCtrlO("abcdef")
+    check e.keyBindingRegistry.addRuntimeMapping(EditorMode.Visual, "Q", "d x").len == 0
+    check e.keyBindingRegistry.addRuntimeMapping(
+      EditorMode.Insert, ", ,", "C-o v Q", noremap = false, asKeys = true
+    ).len == 0
+
+    e.press("i", ",", ",", "Z")
+
+    check e.activeBuffer.getLine(0) == "xZbcdef"
+    check e.state.mode == EditorMode.Insert
+
   test "a macro that ends in the start of a mapping does not wait for it, as in Vim":
     # Vim 9.2 with `nnoremap xy dd` and @a = lx: `i<C-o>@ayZ` runs x at once,
     # as the Insert Ctrl-o waits for comes after it, so y is typed.
@@ -5615,6 +5647,32 @@ suite "handleKeyCombo - Insert resumes after the Ctrl-o command":
 
     e.press("x")
     check e.activeBuffer.getLine(0) == "afodef"
+
+  test "a Ctrl-o in a mapping that starts in Visual mode still waits for its end, as in Vim":
+    # Vim 9.2 with `xnoremap Q <Esc>i<C-o>jx`: `li<C-o>vQZ` deletes with x and
+    # types Z only after it.
+    let e = createEditorForCtrlO("abc\ndef")
+    check e.keyBindingRegistry.addRuntimeMapping(
+      EditorMode.Visual, "Q", "Escape i C-o j x"
+    ).len == 0
+
+    e.press("l", "i", "C-o", "v", "Q", "Z")
+
+    check e.activeBuffer.getLine(1) == "dZf"
+    check e.state.mode == EditorMode.Insert
+
+  test "a Normal command with no wait ends the hold of a Visual mapping, as in Vim":
+    # Vim 9.2 with `xnoremap Q <Esc>i<Esc>a<C-o>jx`: `li<C-o>vQZ` types x, as
+    # the a starts with no restart_edit.
+    let e = createEditorForCtrlO("abc\ndef")
+    check e.keyBindingRegistry.addRuntimeMapping(
+      EditorMode.Visual, "Q", "Escape i Escape a C-o j x"
+    ).len == 0
+
+    e.press("l", "i", "C-o", "v", "Q", "Z")
+
+    check e.activeBuffer.getLine(1) == "dxZef"
+    check e.state.mode == EditorMode.Insert
 
   test "a command line a mapping ends on timeout resumes Insert":
     let e = createEditorForCtrlO("abc")
@@ -9565,7 +9623,7 @@ suite "Ctrl-C in Terminal mode":
   test "Ctrl-C the hit-enter prompt takes leaves the queued paste draining":
     for subMode in [tsmNormal, tsmInput]:
       let e = createTerminalEditorWithPaste(subMode)
-      e.state.ui.tempMessages = @["message"]
+      e.showMessages(@["message"])
 
       check e.handleInterrupt()
 
@@ -11692,7 +11750,7 @@ suite "handleKeyCombo - temporary messages, as at Vim's hit-enter prompt":
       ViewPort(x: 0, y: 0, width: 80, height: 24, topLine: 0, leftCell: 0)
     result.motionController.bindToWindow(result.activeWindow)
     result.state.mode = EditorMode.Normal
-    result.state.ui.tempMessages = @["message"]
+    result.showMessages(@["message"])
 
   proc press(e: Editor, keys: varargs[string]) =
     for key in keys:
@@ -11722,9 +11780,9 @@ suite "handleKeyCombo - temporary messages, as at Vim's hit-enter prompt":
     # it is put back and leaves Insert mode after `i<C-o>:echo "a\nb"<CR>`.
     let more = createEditorWithMessages("abc")
     more.screenSize.height = 5
-    more.state.ui.tempMessages = @[]
+    more.state.ui.clearTempMessages()
     more.press("i")
-    more.state.ui.tempMessages = @["1", "2", "3", "4", "5"]
+    more.showMessages(@["1", "2", "3", "4", "5"])
 
     more.press("Esc")
 
@@ -11732,9 +11790,9 @@ suite "handleKeyCombo - temporary messages, as at Vim's hit-enter prompt":
     check more.state.mode == EditorMode.Insert
 
     let hitEnter = createEditorWithMessages("abc")
-    hitEnter.state.ui.tempMessages = @[]
+    hitEnter.state.ui.clearTempMessages()
     hitEnter.press("i")
-    hitEnter.state.ui.tempMessages = @["message"]
+    hitEnter.showMessages(@["message"])
 
     hitEnter.press("Esc")
 
@@ -11761,11 +11819,11 @@ suite "handleKeyCombo - temporary messages, as at Vim's hit-enter prompt":
     # only, as the prompt reads with the recording off. A key it puts back is
     # recorded once it runs.
     let e = createEditorWithMessages("abc")
-    e.state.ui.tempMessages = @[]
+    e.state.ui.clearTempMessages()
     e.press("q", "a")
-    e.state.ui.tempMessages = @["message"]
+    e.showMessages(@["message"])
     e.press("Enter")
-    e.state.ui.tempMessages = @["message"]
+    e.showMessages(@["message"])
     e.press("x", "q")
 
     check e.state.pendingInput.macroState.registers['a'] == @["x"]
@@ -11778,9 +11836,9 @@ suite "handleKeyCombo - temporary messages, as at Vim's hit-enter prompt":
     check e.state.isCommandOverlay
 
     let i = createEditorWithMessages("")
-    i.state.ui.tempMessages = @[]
+    i.state.ui.clearTempMessages()
     i.press("i")
-    i.state.ui.tempMessages = @["message"]
+    i.showMessages(@["message"])
     i.press(":")
 
     check i.state.ui.tempMessages.len == 0
@@ -11792,9 +11850,7 @@ suite "handleKeyCombo - temporary messages, as at Vim's hit-enter prompt":
     # 18 rows for the messages on a 20-row screen.
     let e = createEditorWithMessages("abc\ndef")
     e.screenSize.height = 20
-    e.state.ui.tempMessages = @[]
-    for i in 1 .. 30:
-      e.state.ui.tempMessages.add($i)
+    e.showMessages(toSeq(1 .. 30).mapIt($it))
 
     e.press("j", "j")
     check e.state.ui.tempMessagesTop == 2
@@ -11825,7 +11881,7 @@ suite "handleKeyCombo - temporary messages, as at Vim's hit-enter prompt":
     # Vim 9.2: `x` at -- More -- leaves the listing up and the buffer alone.
     let e = createEditorWithMessages("abc")
     e.screenSize.height = 5
-    e.state.ui.tempMessages = @["1", "2", "3", "4", "5"]
+    e.showMessages(@["1", "2", "3", "4", "5"])
 
     e.press("x", "i", "Tab")
 
@@ -11843,7 +11899,7 @@ suite "handleKeyCombo - temporary messages, as at Vim's hit-enter prompt":
     # buffer's last line.
     let e = createEditorWithMessages("abc\ndef")
     e.screenSize.height = 5
-    e.state.ui.tempMessages = @["1", "2", "3", "4", "5"]
+    e.showMessages(@["1", "2", "3", "4", "5"])
 
     e.press("G")
     check e.state.ui.tempMessages.len == 5
@@ -11856,7 +11912,7 @@ suite "handleKeyCombo - temporary messages, as at Vim's hit-enter prompt":
   test "Home and End do not scroll them":
     let e = createEditorWithMessages("abc")
     e.screenSize.height = 5
-    e.state.ui.tempMessages = @["1", "2", "3", "4", "5"]
+    e.showMessages(@["1", "2", "3", "4", "5"])
 
     e.press("End")
 
@@ -11867,7 +11923,7 @@ suite "handleKeyCombo - temporary messages, as at Vim's hit-enter prompt":
     # Jumps from four lines: one per line is kept, as Vim's :jumps lists.
     let e = createEditorWithMessages("a\nb\nc\nd\ne")
     e.screenSize.height = 5
-    e.state.ui.tempMessages = @[]
+    e.state.ui.clearTempMessages()
     e.press("2", "G", "3", "G", "4", "G", "5", "G")
     e.press(":", "j", "u", "m", "p", "Enter")
     check e.state.ui.tempMessages.len > 3
@@ -11881,7 +11937,7 @@ suite "handleKeyCombo - temporary messages, as at Vim's hit-enter prompt":
     let e = createEditorWithMessages("abc\ndef")
     e.state.config.clipboard.enable = false
     e.screenSize.height = 5
-    e.state.ui.tempMessages = @[]
+    e.state.ui.clearTempMessages()
     e.press("\"", "a", "y", "y", "\"", "b", "y", "y", "\"", "c", "y", "y")
     e.press(":", "r", "e", "g", "i", "s", "t", "e", "r", "s", "Enter")
     check e.state.ui.tempMessages.len > 3
@@ -11894,7 +11950,7 @@ suite "handleKeyCombo - temporary messages, as at Vim's hit-enter prompt":
   test "dismissing them forgets where they were scrolled to":
     let e = createEditorWithMessages("abc")
     e.screenSize.height = 5
-    e.state.ui.tempMessages = @["1", "2", "3", "4", "5"]
+    e.showMessages(@["1", "2", "3", "4", "5"])
 
     e.press("G", "Enter")
 
@@ -11905,9 +11961,7 @@ suite "handleKeyCombo - temporary messages, as at Vim's hit-enter prompt":
     # 30 lines from 12 on a 20-row screen, then 24 rows show them from 6.
     let e = createEditorWithMessages("abc")
     e.screenSize.height = 20
-    e.state.ui.tempMessages = @[]
-    for i in 1 .. 30:
-      e.state.ui.tempMessages.add($i)
+    e.showMessages(toSeq(1 .. 30).mapIt($it))
     e.press("G")
     e.screenSize.height = 26
 
@@ -11918,7 +11972,7 @@ suite "handleKeyCombo - temporary messages, as at Vim's hit-enter prompt":
   test "the keys after a mapping's command that shows them run when they fit":
     # Vim 9.2 with `nnoremap Q :echo "a\nb"<CR>j`: the j runs after hit-enter.
     let e = createEditorWithMessages("abc\ndef\nghi")
-    e.state.ui.tempMessages = @[]
+    e.state.ui.clearTempMessages()
     e.press("G", "g", "g")
     check e.keyBindingRegistry.addRuntimeMapping(
       EditorMode.Normal, "Q", ": j u m p Enter j", true
@@ -11936,7 +11990,7 @@ suite "handleKeyCombo - temporary messages, as at Vim's hit-enter prompt":
 
   proc createEditorWithMapping(rhs: string, height = 24): Editor =
     result = createEditorWithMessages("abc\ndef\nghi")
-    result.state.ui.tempMessages = @[]
+    result.state.ui.clearTempMessages()
     result.press("G", "g", "g")
     result.screenSize.height = height
     check result.keyBindingRegistry.addRuntimeMapping(EditorMode.Normal, "Q", rhs, true).len ==
@@ -12001,6 +12055,19 @@ suite "handleKeyCombo - temporary messages, as at Vim's hit-enter prompt":
     check e.state.mode == EditorMode.Normal
     check e.activeBuffer.getLine(0) == "foofoofooabc"
 
+  test "a Ctrl-C typed at the more-prompt is not recorded":
+    # Vim 9.2: qa:for ... endfor<CR>, then Ctrl-C at -- More --, x and q leave
+    # @a as ":for ... endfor\rx".
+    let e = createEditorWithMapping("x", height = 4)
+
+    e.press("q", "a", ":", "j", "u", "m", "p", "Enter")
+    check e.state.ui.tempMessages.len > 0
+    e.press("C-c", "x", "q")
+
+    check e.state.pendingInput.macroState.registers['a'] ==
+      @[":", "j", "u", "m", "p", "<Enter>", "x"]
+    check e.activeBuffer.getLine(0) == "bc"
+
   test "a typed : at the more-prompt takes the held keys on its command line":
     # Vim 9.2: `:` at -- More -- opens a command line the jjx are typed into.
     let e = createEditorWithMapping(": j u m p Enter j x", height = 4)
@@ -12010,6 +12077,20 @@ suite "handleKeyCombo - temporary messages, as at Vim's hit-enter prompt":
     check e.state.isCommandOverlay
     check e.state.input.line.text == "jx"
     check e.activeBuffer.getLine(1) == "def"
+
+  test "no mapping takes the : the more-prompt puts back, as in Vim":
+    # Vim 9.2 with `nnoremap Q :for ... endfor<CR>j` and `nnoremap : x`: `:`
+    # at -- More -- opens a command line the j is typed into.
+    let e = createEditorWithMapping(": j u m p Enter j", height = 4)
+    check e.keyBindingRegistry.addRuntimeMapping(
+      EditorMode.Normal, ":", "x", asKeys = true
+    ).len == 0
+
+    e.press("Q", ":")
+
+    check e.state.isCommandOverlay
+    check e.state.input.line.text == "j"
+    check e.activeBuffer.getLine(0) == "abc"
 
   test "the more-prompt keeps the held keys while it scrolls":
     let e = createEditorWithMapping(": j u m p Enter j x", height = 3)
@@ -12077,15 +12158,13 @@ suite "handleKeyCombo - temporary messages, as at Vim's hit-enter prompt":
 
   proc showMorePrompt(e: Editor) =
     e.screenSize.height = 5
-    e.state.ui.tempMessages = @[]
-    for i in 1 .. 30:
-      e.state.ui.tempMessages.add($i)
+    e.showMessages(toSeq(1 .. 30).mapIt($it))
 
   test "the more-prompt drops a paste with nothing held behind it":
     # Vim 9.2 on 8 rows: a bracketed paste at the -- More -- of a typed
     # :for ... endfor pastes nothing and leaves the prompt up.
     let e = createEditorWithMessages("abc")
-    e.state.ui.tempMessages = @[]
+    e.state.ui.clearTempMessages()
     e.press("i")
     e.showMorePrompt()
 
@@ -12123,7 +12202,7 @@ suite "handleKeyCombo - temporary messages, as at Vim's hit-enter prompt":
     # Vim 9.2: a middle click at -- More -- pastes nothing.
     withFakePrimary("PP"):
       let e = createTestEditorForMiddleClick("abc")
-      e.state.ui.tempMessages = @[]
+      e.state.ui.clearTempMessages()
       e.press("i")
       e.showMorePrompt()
 
@@ -12443,7 +12522,7 @@ suite "handleKeyCombo - temporary messages, as at Vim's hit-enter prompt":
 
   test "a count's repeats leave the replay depths as they found them":
     let e = createEditorWithMessages("")
-    e.state.ui.tempMessages = @[]
+    e.state.ui.clearTempMessages()
 
     e.press("3", "i", "x", "y", "Escape")
 
@@ -12455,7 +12534,7 @@ suite "handleKeyCombo - temporary messages, as at Vim's hit-enter prompt":
 
   test "a repeat past the macro recursion limit types nothing":
     let e = createEditorWithMessages("")
-    e.state.ui.tempMessages = @[]
+    e.state.ui.clearTempMessages()
     e.press("i", "x", "Escape")
     e.state.pendingInput.macroState.playbackDepth = MaxMacroRecursionDepth
 
@@ -12547,7 +12626,7 @@ suite "handleKeyCombo - the mappings come before the layers that run a key":
 
     e.press(",")
     check e.keyRouter.isHoldingKeys
-    e.state.ui.tempMessages = @["message"]
+    e.showMessages(@["message"])
 
     e.press("Enter")
 
@@ -16787,7 +16866,7 @@ suite "Filer double Escape":
     let (e, fs) = filerEditor()
     check e.handleKeyCombo(parseKeyCombo("Esc").get)
     check fs.lastKeyWasEscape
-    e.state.ui.tempMessages = @["one", "two"]
+    e.showMessages(@["one", "two"])
     discard e.handleKeyCombo(KeyCombo(isSpecial: false, char: " "))
     check e.state.ui.tempMessages.len == 0
     check not fs.lastKeyWasEscape

@@ -1164,7 +1164,7 @@ type
     tempMessages*: seq[string] # Lines to display temporarily in command area
     tempMessagesTop*: int
       ## The first of `tempMessages` shown when they do not fit on the screen.
-    tempMessagesMore*: Option[bool]
+    tempMessagesMore*: bool
       ## Whether Vim's more-prompt is up over them rather than its hit-enter
       ## prompt, decided as they go out. See `hit_enter.showTempMessages`.
     waitNotice*: string
@@ -1273,6 +1273,9 @@ type
     lastPicker*: PickerSession ## The one `:picker resume` goes back to
     # Set by Ctrl-o until Insert resumes or is given up (settleInsertResume)
     insertResume*: InsertResume
+    # A mapping typed in Visual mode keeps Insert from resuming while its
+    # replayed input is left (Vim's old_mapped_len)
+    insertResumeHeld*: bool
     # Line Ctrl-o was typed past the end of (Vim's ins_at_eol)
     insertResumeLineEnd*: Option[int]
     # Ctrl-o came while the Insert change was still being typed, so `.`
