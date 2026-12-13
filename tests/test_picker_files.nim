@@ -659,6 +659,58 @@ suite "picker: files":
     )
     check failures() == before + 2
 
+suite "picker: a frame's spare time":
+  var home: string
+  setup:
+    home = getCurrentDir()
+    createDir(dir)
+    setCurrentDir(dir)
+  teardown:
+    setCurrentDir(home)
+    removeDir(dir)
+
+  proc openListed(): Editor =
+    ## A files picker whose walk listed its files, none of them taken yet.
+    for i in 0 ..< 2000:
+      writeFile(dir / ("f" & $i & ".txt"), "")
+    result = newFilesEditor()
+    result.openFiles()
+    walk()
+
+  proc later(ms: int): MonoTime =
+    getMonoTime() + initDuration(milliseconds = ms)
+
+  test "With no input waiting, it takes what the walk listed":
+    let e = openListed()
+    var asked = 0
+    e.inputArrived = proc(): bool {.gcsafe, raises: [].} =
+      inc asked
+      false
+    e.advancePickerInSpareTime(initDuration(milliseconds = 4), later(5000))
+    check e.state.picker.items.len == 2000
+    check e.state.picker.matchedAll
+    check asked > 0
+
+  test "Input waiting stops it before it takes anything":
+    let e = openListed()
+    e.inputArrived = proc(): bool {.gcsafe, raises: [].} =
+      true
+    e.advancePickerInSpareTime(initDuration(milliseconds = 4), later(5000))
+    check e.state.picker.items.len == 0
+
+  test "No time left for a step takes nothing":
+    let e = openListed()
+    e.inputArrived = proc(): bool {.gcsafe, raises: [].} =
+      false
+    e.advancePickerInSpareTime(initDuration(milliseconds = 4), later(2))
+    check e.state.picker.items.len == 0
+
+  test "A frontend that cannot tell takes nothing beyond a frame's share":
+    let e = openListed()
+    check e.inputArrived.isNil
+    e.advancePickerInSpareTime(initDuration(milliseconds = 4), later(5000))
+    check e.state.picker.items.len == 0
+
 suite "picker: files rootPrefix":
   test "A root gets one separator at its end, an empty root none":
     check rootPrefix("/home/u") == "/home/u" & DirSep

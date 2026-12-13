@@ -363,12 +363,18 @@ proc tickNotifications(e: Editor) =
   ## Dismiss expired popup notifications.
   e.state.notificationPopup.tick()
 
-const PickerBudget = initDuration(milliseconds = 4)
-  ## A frame's time for the picker (`advancePickerItems`).
+const
+  PickerBudget = initDuration(milliseconds = 4)
+    ## A frame's share for the picker (`advancePickerItems`).
+  PickerSpareTime = initDuration(milliseconds = 12)
+    ## A frame's time for the picker while no input waits, of the 16.7 ms
+    ## between frames at 60 fps; the rest is for the draw.
 
 proc tickPicker(e: Editor) =
   if e.state.isPickerOverlay:
+    let started = getMonoTime()
     e.advancePickerItems(PickerBudget)
+    e.advancePickerInSpareTime(PickerBudget, started + PickerSpareTime)
 
 proc tick*(e: Editor) =
   ## Background processing: LSP, file watching, autosave, etc.
