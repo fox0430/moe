@@ -203,6 +203,20 @@ proc getLine*(sd: SqrtDecomp, lineNumber: int): string =
   let (blockIdx, localIdx) = sd.findBlock(lineNumber)
   sd.blocks[blockIdx].lines[localIdx]
 
+proc getLineShorterThan*(
+    sd: SqrtDecomp, lineNumber, maxBytes: int, line: var string
+): bool =
+  ## Copy the line into `line` if it is shorter than `maxBytes`, finding it
+  ## once. An out of range line is empty, as `getLine`.
+  if lineNumber < 0 or lineNumber >= sd.cachedLineCount:
+    line = ""
+    return 0 < maxBytes
+  let (blockIdx, localIdx) = sd.findBlock(lineNumber)
+  if sd.blocks[blockIdx].lines[localIdx].len >= maxBytes:
+    return false
+  line = sd.blocks[blockIdx].lines[localIdx]
+  true
+
 proc lineByteLen*(sd: SqrtDecomp, lineNumber: int): int =
   ## Byte length of a line without copying it; 0 out of range, as `getLine`.
   if lineNumber < 0 or lineNumber >= sd.cachedLineCount:

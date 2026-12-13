@@ -23,11 +23,14 @@ import pkg/results
 
 import ../src/moepkg/buffer {.all.}
 import ../src/moepkg/buffer/search {.all.}
+import ../src/moepkg/buffer/core {.all.}
 import ../src/moepkg/[primitives, unicode_utils, regex_syntax]
 import search_test_helper
 
 privateAccess(SearchProgram)
 privateAccess(LiteralPattern)
+privateAccess(SharedLine)
+privateAccess(SharedLongLine)
 
 suite "Buffer Search - Basic findNext":
   test "findNext finds first occurrence":
@@ -1951,6 +1954,143 @@ suite "Buffer Search - countMatches":
     while not b.countMatches(at(0, 0), "b", DurationZero, match = smLiteral).complete:
       calls.inc
     check calls > 1
+
+  # Kept by `sharedLine` and walked part way, under any threshold.
+  const longBytes = max(SharedLineMinBytes, 64 * 1024)
+
+  test "a count walks the copy of a long line the buffer shares":
+    let b = newTextBuffer(repeat("a", longBytes) & "b")
+    let kept = b.sharedLine(0)
+    check not b.countMatches(at(0, 0), "b", DurationZero, match = smLiteral).complete
+    check b.searchCounts[b.recentSearchCount].line.shared == kept
+
+  test "a count put aside lets its line go and goes on where it stopped":
+    let b = newTextBuffer(repeat("a", 20_000) & "b")
+    check not b.countMatches(at(0, 0), "b", DurationZero, match = smLiteral).complete
+    let slot = b.recentSearchCount
+    check b.searchCounts[slot].line.shared != nil
+    let stopped = b.searchCounts[slot].place.pos
+    check b.countMatches(at(0, 0), "zz", Enough).complete
+    check b.searchCounts[slot].line.shared == nil
+    check b.searchCounts[slot].place.pos == stopped
+    var count = b.countMatches(at(0, 0), "b", DurationZero, match = smLiteral)
+    while not count.complete:
+      count = b.countMatches(at(0, 0), "b", DurationZero, match = smLiteral)
+    check count == MatchCount(current: 0, total: 1, complete: true)
+
+  test "the cursor's line is held while the walk waits and let go once done":
+    let b = newTextBuffer("x foo foo foo\n")
+    check b.countMatches(at(0, 2), "foo", Enough).current == 1
+    check not b.searchCounts[b.recentSearchCount].atDone
+    check b.searchCounts[b.recentSearchCount].at.shared != nil
+    check b.countMatches(at(0, 10), "foo", Enough).current == 3
+    check b.searchCounts[b.recentSearchCount].atDone
+    check b.searchCounts[b.recentSearchCount].at.shared == nil
+
+  test "a count over other long lines leaves the line the last frame drew":
+    let b = newTextBuffer(repeat("a", longBytes) & "\n" & repeat("a", longBytes) & "b")
+    beginSharedLineFrame()
+    let drawn = b.sharedLine(0)
+    endSharedLineFrame()
+    check b.countMatches(at(0, 0), "b", Enough, match = smLiteral).total == 1
+    check b.sharedLine(0) == drawn
+
+  test "a count keeps its long line in place of one no frame drew":
+    # A frame that reads nothing lets go what earlier tests drew.
+    beginSharedLineFrame()
+    endSharedLineFrame()
+    let b = newTextBuffer(repeat("a", longBytes) & "b")
+    check not b.countMatches(at(0, 0), "b", DurationZero, match = smLiteral).complete
+    check b.sharedLine(0) == b.searchCounts[b.recentSearchCount].line.shared
+
+  test "the cursor's long line keeps its valid copy while the walk waits":
+    # Each read in a proc of its own, so no temporary holds the line.
+    proc read(b: TextBuffer) =
+      discard b.sharedLine(0)
+
+    proc draw(b: TextBuffer) =
+      beginSharedLineFrame()
+      b.read
+      endSharedLineFrame()
+
+    proc hasValid(b: TextBuffer): bool =
+      b.sharedLine(0).valid.len > 0
+
+    let b = newTextBuffer(repeat("foo ", longBytes div 4) & "\xff")
+    b.draw
+    check b.countMatches(at(0, 0), "fo+", Enough).current == 1
+    check not b.searchCounts[b.recentSearchCount].atDone
+    b.draw
+    check b.hasValid
+
+  test "going on past the cursor takes the long line sharedLine keeps":
+    let b = newTextBuffer(repeat("foo ", longBytes div 4))
+    let kept = b.sharedLine(0)
+    check b.countMatches(at(0, 0), "foo", Enough).current == 1
+    check not b.countMatches(at(0, 40_000), "foo", DurationZero).complete
+    check b.searchCounts[b.recentSearchCount].at.shared == kept
+    var count = b.countMatches(at(0, 40_000), "foo", DurationZero)
+    while not count.complete:
+      count = b.countMatches(at(0, 40_000), "foo", DurationZero)
+    check count.current == 10_001
+
+  # In a proc of its own, so no temporary holds the line.
+  proc read(b: TextBuffer, line: int) =
+    discard b.sharedLine(line)
+
+  proc keptOf(ids: varargs[BufferId]): seq[SharedLongLine] =
+    # Only the given buffers' lines, so a line an earlier test still holds
+    # does not count.
+    for k in keptLongs:
+      if k.buffer in ids:
+        result.add k
+
+  test "a frame shares the cursor's long line a waiting walk holds":
+    let b =
+      newTextBuffer(repeat("a", longBytes) & "\n" & "b" & repeat("a", longBytes) & "b")
+    beginSharedLineFrame()
+    b.read 0
+    endSharedLineFrame()
+    check b.countMatches(at(1, 0), "b", Enough, match = smLiteral).current == 1
+    let c = b.searchCounts[b.recentSearchCount]
+    check not c.atDone
+    beginSharedLineFrame()
+    check b.sharedLine(1) == c.at.shared
+    endSharedLineFrame()
+    check keptOf(b.id).len == 1
+
+  test "a frame shares the long line a count stopped on":
+    let b = newTextBuffer(repeat("a", longBytes) & "\n" & repeat("a", longBytes) & "b")
+    beginSharedLineFrame()
+    b.read 0
+    endSharedLineFrame()
+    while b.searchCounts[b.recentSearchCount].line.index != 1:
+      check not b.countMatches(at(0, 0), "b", DurationZero, match = smLiteral).complete
+    let c = b.searchCounts[b.recentSearchCount]
+    beginSharedLineFrame()
+    b.read 0
+    check b.sharedLine(1) == c.line.shared
+    endSharedLineFrame()
+    check keptOf(b.id).len == 2
+
+  test "a frame that does not read a long line a count holds keeps it shared":
+    let b = newTextBuffer(repeat("a", longBytes) & "b")
+    check not b.countMatches(at(0, 0), "b", DurationZero, match = smLiteral).complete
+    let c = b.searchCounts[b.recentSearchCount]
+    beginSharedLineFrame()
+    endSharedLineFrame()
+    check b.sharedLine(0) == c.line.shared
+
+  test "a count over many long lines keeps no more than it holds":
+    # A frame that reads nothing lets go what earlier tests read.
+    beginSharedLineFrame()
+    endSharedLineFrame()
+    var text: seq[string]
+    for _ in 0 ..< 8:
+      text.add repeat("a", longBytes) & "b"
+    let b = newTextBuffer(text.join("\n"))
+    check b.countMatches(at(0, 0), "b", Enough, match = smLiteral).total == 8
+    check keptOf(b.id).len <= 1
 
   test "the search being typed does not take the last search's place":
     let b = newTextBuffer("foo bar\n")

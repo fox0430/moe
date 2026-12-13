@@ -23,6 +23,7 @@ import
 import pkg/[results, celina]
 
 import ../src/moepkg/[buffer, encoding, highlight, unicode_utils]
+import ../src/moepkg/buffer/core {.all.}
 import search_test_helper
 
 suite "Buffer - Trailing Empty Lines":
@@ -6009,6 +6010,18 @@ suite "Buffer - sharedLine":
   # Not empty under `-d:SharedLineMinBytes=0`: a test indexes it.
   let long = repeat("a", max(SharedLineMinBytes, 1))
   privateAccess(SharedLine)
+  privateAccess(SharedLongLine)
+
+  # In a proc of its own, so no temporary holds the line.
+  proc read(b: TextBuffer, line = 0) =
+    discard b.sharedLine(line)
+
+  proc keptOf(ids: varargs[BufferId]): seq[SharedLongLine] =
+    # Only the given buffers' lines, so a line an earlier test still holds
+    # does not count.
+    for k in keptLongs:
+      if k.buffer in ids:
+        result.add k
 
   test "a long line is read once while the text stays":
     for backend in BufferBackend:
@@ -6037,11 +6050,16 @@ suite "Buffer - sharedLine":
 
   test "another long line takes its place":
     let b = newTextBuffer(long & "\n" & long)
+    b.read 0
+    b.read 1
+    check keptOf(b.id).len == 1
+    check keptOf(b.id)[0].index == 1
+
+  test "a long line someone holds stays beside another":
+    let b = newTextBuffer(long & "\n" & long)
     let first = b.sharedLine(0)
     check b.sharedLine(1) != first
-    let again = b.sharedLine(0)
-    check again != first
-    check again.text == long
+    check b.sharedLine(0) == first
 
   test "searchable replaces undecodable bytes":
     let line = newSharedLine("a\xffb")
@@ -6072,11 +6090,10 @@ suite "Buffer - sharedLine":
     let
       a = newTextBuffer(long)
       b = newTextBuffer(long)
-      first = a.sharedLine(0)
-    discard b.sharedLine(0)
-    let again = a.sharedLine(0)
-    check again != first
-    check again.text == long
+    a.read
+    b.read
+    check keptOf(a.id, b.id).len == 1
+    check keptOf(a.id, b.id)[0].buffer == b.id
 
   test "an edit of another buffer leaves the kept line":
     let
@@ -6088,12 +6105,17 @@ suite "Buffer - sharedLine":
 
   test "a frame that does not read the long line lets it go":
     let b = newTextBuffer(long)
-    let first = b.sharedLine(0)
+    b.read
     beginSharedLineFrame()
     endSharedLineFrame()
-    let again = b.sharedLine(0)
-    check again != first
-    check again.text == long
+    check keptOf(b.id).len == 0
+
+  test "a frame that does not read a long line someone holds keeps it":
+    let b = newTextBuffer(long)
+    let held = b.sharedLine(0)
+    beginSharedLineFrame()
+    endSharedLineFrame()
+    check b.sharedLine(0) == held
 
   test "a frame that reads the long line keeps it":
     let b = newTextBuffer(long)

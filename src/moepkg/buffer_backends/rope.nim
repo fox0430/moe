@@ -431,6 +431,26 @@ proc getLine*(rope: Rope, lineNumber: int): string =
     return ""
   substringBytes(rope.root, start, length)
 
+proc getLineShorterThan*(
+    rope: Rope, lineNumber, maxBytes: int, line: var string
+): bool =
+  ## Copy the line into `line` if it is shorter than `maxBytes`, finding it
+  ## once. An out of range line is empty, as `getLine`.
+  if lineNumber < 0 or lineNumber >= rope.cachedLineCount:
+    line = ""
+    return 0 < maxBytes
+  let
+    start = rope.lineStartByteOffset(lineNumber)
+    length = max(0, rope.lineEndByteOffset(lineNumber) - start)
+  if length >= maxBytes:
+    return false
+  line =
+    if length == 0:
+      ""
+    else:
+      substringBytes(rope.root, start, length)
+  true
+
 proc lineByteLen*(rope: Rope, lineNumber: int): int =
   ## Byte length of a line without copying it; 0 out of range, as `getLine`.
   if lineNumber < 0 or lineNumber >= rope.cachedLineCount:
