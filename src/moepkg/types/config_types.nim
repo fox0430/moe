@@ -604,6 +604,11 @@ type
       cfgDocDescription:
         "Also list the files that .gitignore, .ignore and the like leave out in the files picker, and search them with grep_string. With no ignore file read, a hidden file that a `!` rule brought back goes unless showHiddenFiles is on too. Ignored trees such as node_modules add many more files, and memory for each"
     .}: bool
+    followSymlinks* {.
+      cfg,
+      cfgDocDescription:
+        "Follow symbolic links in the files picker: list a link to a file, and the files under a link to a directory, and search them with grep_string"
+    .}: bool
 
   # Autocomplete settings
   AutocompleteConfig* {.cfgSection: "Autocomplete".} = object

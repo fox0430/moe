@@ -166,7 +166,9 @@ proc pickerScope(e: Editor): PickerScope =
   ## The files under the working directory the files and grep sources go
   ## through, as `[Picker]` says.
   PickerScope(
-    hidden: e.config.picker.showHiddenFiles, ignored: e.config.picker.showIgnoredFiles
+    hidden: e.config.picker.showHiddenFiles,
+    ignored: e.config.picker.showIgnoredFiles,
+    follow: e.config.picker.followSymlinks,
   )
 
 proc collectPickerItems*(e: Editor, spec: PickerSpec): Result[PickerContents, string] =

@@ -22,7 +22,7 @@
 ## shirabe's types stay in here, so another tool comes in as another way to
 ## make one. Free of chronos and of the editor, as `types` imports it.
 
-import std/[monotimes, options, sequtils, times]
+import std/[monotimes, options, times]
 
 import pkg/shirabe
 
@@ -43,6 +43,7 @@ type
     ## the same for both.
     hidden*: bool ## Hidden ones too, `.git` among them, as `rg --hidden`
     ignored*: bool ## Those ignore files leave out too, as `rg --no-ignore`
+    follow*: bool ## Through symlinks too, as `rg --follow`
 
   PickerSearchSpec* = object ## What to search for, whichever tool runs it.
     root*: string ## Paths are relative to it
@@ -89,6 +90,9 @@ type
     ended: PickerRunEnd # How it ended, once told; preNone until then
     failure: string # Why it never started
     diagnostics, warnings: seq[string] # The tool's, kept once it ended
+    passedLinks: seq[string]
+      # Followed links that loop or lead nowhere, kept once it ended: they
+      # have nothing to list, so they are only logged
     binaryStops: seq[string] # Files whose search stopped at a NUL, as warnings
 
 var runPool: Option[Pool]
@@ -106,6 +110,7 @@ proc failedRun*(kind: PickerRunKind, failure: string): PickerRun =
 proc walkOptions(scope: PickerScope): WalkOptions =
   ## shirabe's defaults, widened as `scope` says.
   result = defaultWalkOptions()
+  result.followLinks = scope.follow
   if scope.hidden:
     result.hidden = true
   if scope.ignored:
@@ -184,15 +189,24 @@ proc toolSettled(run: PickerRun): bool =
   of prkSearch:
     run.search.settle(0)
 
+proc keepDiagnostics(run: PickerRun, diagnostics: seq[Diagnostic]) =
+  ## Keep the tool's failures to tell and the links it passed over to log.
+  for diagnostic in diagnostics:
+    case diagnostic.kind
+    of dkFailure:
+      run.diagnostics.add diagnostic.message
+    of dkBrokenLink, dkLoop:
+      run.passedLinks.add diagnostic.message
+
 proc finish(run: PickerRun, ended: PickerRunEnd) =
   ## Keep how `run` ended and its messages, and let go of the tool's run.
   case run.kind
   of prkFiles:
-    run.diagnostics = run.files.diagnostics.mapIt(it.message)
+    run.keepDiagnostics(run.files.diagnostics)
     run.warnings = run.files.warnings
     run.files = FilesRun()
   of prkSearch:
-    run.diagnostics = run.search.diagnostics.mapIt(it.message)
+    run.keepDiagnostics(run.search.diagnostics)
     run.warnings = run.search.warnings & move(run.binaryStops)
     run.search = SearchRun()
   run.ended = ended
@@ -231,6 +245,11 @@ proc messages*(run: PickerRun): tuple[diagnostics, warnings: seq[string]] =
     else:
       run.diagnostics
   result.warnings = run.warnings
+
+proc passedLinks*(run: PickerRun): seq[string] =
+  ## The followed links that loop or lead nowhere, kept once `run` ended. Not
+  ## among `messages`: they are only logged.
+  run.passedLinks
 
 proc hasDiagnostics*(run: PickerRun): bool =
   ## Whether the tool said anything but warnings, or `run` never started.
