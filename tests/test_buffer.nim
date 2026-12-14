@@ -5393,6 +5393,217 @@ suite "Buffer - :set syntax= picks the highlight language":
     check buf.isCodeBlockLine(2)
     check not buf.isCodeBlockLine(4)
 
+suite "Buffer - syntax off makes line states but no colors":
+  const JavaText = "class A {\n  int x = 1; // c\n}\n"
+
+  template loaded(name: string, off = false): TextBuffer =
+    ## A buffer read from a file named `name` holding `JavaText`, with `syntax`
+    ## off before the read when `off`.
+    let path = getTempDir() / name
+    writeFile(path, JavaText)
+    let buf = newTextBuffer()
+    buf.followSyntax(not off)
+    check buf.loadFile(path).isOk
+    removeFile(path)
+    buf
+
+  proc numberedC(count: int): string =
+    for i in 0 ..< count:
+      result.add "int x" & $i & " = 1; // c\n"
+
+  template loadedC(name: string, text: string, off = false): TextBuffer =
+    ## A buffer read from a C file holding `text`, parsed to its end.
+    let path = getTempDir() / name
+    writeFile(path, text)
+    let buf = newTextBuffer()
+    buf.followSyntax(not off)
+    check buf.loadFile(path).isOk
+    removeFile(path)
+    while buf.continueInitialHighlight():
+      discard
+    buf
+
+  proc finishLoad(buf: TextBuffer) =
+    while buf.continueInitialHighlight():
+      discard
+
+  test "A file read with syntax off has line states, and colors once on":
+    let java = loaded("moe_test_syntax_off_ref.java")
+    let buf = loaded("moe_test_syntax_off.java", off = true)
+    check buf.incrementalHighlight != nil
+    check buf.highlight.colorSegments.len == 0
+    check buf.resumePoint(2, 0) == java.resumePoint(2, 0)
+    check buf.resumePoint(2, 0).isSome
+
+    buf.followSyntax(true)
+    buf.finishLoad()
+    check buf.highlight.colorSegments == java.highlight.colorSegments
+
+  test "Turning syntax off drops the colors and keeps the line states":
+    let buf = loaded("moe_test_syntax_off_drop.java")
+    buf.updateHighlight()
+    check buf.highlight.colorSegments.len > 0
+    buf.highlight.semantic[0] = SemanticOverlayLine()
+
+    buf.followSyntax(false)
+    check buf.highlight.colorSegments.len == 0
+    check buf.highlight.semantic.len == 0
+    check not buf.highlightNeedsUpdate
+    check buf.resumePoint(2, 0).isSome
+
+    discard buf.insertText(BufferPosition(line: 0, column: 0), "/* a\n b */\n")
+    buf.updateHighlight()
+    check buf.highlight.colorSegments.len == 0
+    check buf.resumePoint(4, 0).isSome
+
+  test "Turning syntax on keeps the line states while the colors come back":
+    let colored = loadedC("moe_test_syntax_on_ref.c", numberedC(5000))
+    let buf = loadedC("moe_test_syntax_on_kept.c", numberedC(5000), off = true)
+    check buf.resumePoint(buf.len - 1, 0).isSome
+
+    buf.followSyntax(true)
+    check buf.resumePoint(buf.len - 1, 0).isSome
+    check buf.continueInitialHighlight(1000)
+    check buf.incrementalHighlight.parsedUpTo < buf.len - 1
+    check buf.resumePoint(buf.len - 1, 0).isSome
+    buf.finishLoad()
+    check buf.highlight.colorSegments == colored.highlight.colorSegments
+    check toSeq(buf.incrementalHighlight.lineStates.items) ==
+      toSeq(colored.incrementalHighlight.lineStates.items)
+
+  test "The load building the colors again keeps the line states past it":
+    let colored = loadedC("moe_test_syntax_on_ahead_ref.c", numberedC(5000))
+    let buf = loadedC("moe_test_syntax_on_ahead.c", numberedC(5000), off = true)
+    buf.followSyntax(true)
+    check buf.continueInitialHighlight(1000)
+    check buf.incrementalHighlight.lineStates.len == buf.len
+    check buf.highlight.colorSegments.len > 0
+    check buf.highlight.colorSegments[^1].lastRow == 999
+    buf.finishLoad()
+    check buf.highlight.colorSegments == colored.highlight.colorSegments
+
+  test "No lines are colored while syntax is off":
+    let buf = loadedC("moe_test_syntax_off_shown.c", numberedC(5000), off = true)
+    discard buf.insertText(BufferPosition(line: 4000, column: 0), "int y;\n")
+    var parsed: int
+    discard buf.updateHighlight(1000, parsed)
+    while buf.continueIncrementalHighlight(1000, parsed):
+      discard
+    check buf.highlight.colorSegments.len == 0
+
+  test "An edit while the colors come back leaves them as a fresh parse makes":
+    let buf = loadedC("moe_test_syntax_on_edit.c", numberedC(5000), off = true)
+    buf.followSyntax(true)
+    check buf.continueInitialHighlight(1000)
+    # Among the rows the load has colored again: the re-parse converges soon.
+    discard buf.insertText(BufferPosition(line: 10, column: 0), "/**/")
+    var parsed: int
+    discard buf.updateHighlight(1000, parsed)
+    while buf.continueIncrementalHighlight(1000, parsed):
+      discard
+    check buf.incrementalHighlight.parsedUpTo < buf.len - 1
+    # Past the load's frontier, with a line more.
+    discard buf.insertText(BufferPosition(line: 4000, column: 0), "int y;\n")
+    discard buf.updateHighlight(1000, parsed)
+    while buf.continueIncrementalHighlight(1000, parsed):
+      discard
+    buf.finishLoad()
+
+    let fresh = loadedC("moe_test_syntax_on_fresh.c", buf.lines.toSeq.join("\n"))
+    check buf.highlight.colorSegments == fresh.highlight.colorSegments
+    check toSeq(buf.incrementalHighlight.lineStates.items) ==
+      toSeq(fresh.incrementalHighlight.lineStates.items)
+
+  test "A re-parse in flight when turned off ends with no colors":
+    let buf = loadedC("moe_test_syntax_off_flight.c", numberedC(5000))
+    discard buf.beginTransaction()
+    discard buf.insert(0, "int inserted = 1;")
+    discard buf.commitTransaction()
+    var parsed: int
+    check buf.updateHighlight(100, parsed)
+    check buf.incrementalHighlight.pendingReparse != nil
+
+    buf.followSyntax(false)
+    while buf.continueIncrementalHighlight(1000, parsed):
+      discard
+    check buf.incrementalHighlight.pendingReparse == nil
+    check buf.highlight.colorSegments.len == 0
+    check buf.resumePoint(buf.len - 1, 0).isSome
+
+  test "A re-parse in flight when turned on ends in the colors of a fresh parse":
+    let buf = loadedC("moe_test_syntax_on_flight.c", numberedC(5000), off = true)
+    discard buf.insertText(BufferPosition(line: 0, column: 0), "int inserted = 1;\n")
+    var parsed: int
+    check buf.updateHighlight(100, parsed)
+    check buf.incrementalHighlight.pendingReparse != nil
+
+    buf.followSyntax(true)
+    while buf.continueIncrementalHighlight(1000, parsed):
+      discard
+    buf.finishLoad()
+    let fresh = loadedC("moe_test_syntax_on_fresh.c", buf.lines.toSeq.join("\n"))
+    check buf.highlight.colorSegments == fresh.highlight.colorSegments
+
+  test "An edit after turning on during a re-parse leaves the colors of a fresh parse":
+    let buf = loadedC("moe_test_syntax_on_flight_edit.c", numberedC(5000), off = true)
+    discard buf.insertText(BufferPosition(line: 100, column: 0), "/*")
+    var parsed: int
+    check buf.updateHighlight(1000, parsed)
+    check buf.incrementalHighlight.pendingReparse != nil
+
+    buf.followSyntax(true)
+    discard buf.insertText(BufferPosition(line: 3000, column: 0), "int y;")
+    discard buf.updateHighlight(1000, parsed)
+    while buf.continueIncrementalHighlight(1000, parsed):
+      discard
+    # Before the load rewrites them: the re-parse left them right.
+    let fresh = loadedC("moe_test_syntax_on_fresh.c", buf.lines.toSeq.join("\n"))
+    check toSeq(buf.incrementalHighlight.lineStates.items) ==
+      toSeq(fresh.incrementalHighlight.lineStates.items)
+    buf.finishLoad()
+    check buf.highlight.colorSegments == fresh.highlight.colorSegments
+
+  test "The parsed and kept rows shrink with the buffer":
+    let buf = loadedC("moe_test_syntax_shrink.c", numberedC(5000), off = true)
+    check buf.deleteLines(4000, 4999).isOk
+    var parsed: int
+    discard buf.updateHighlight(0, parsed)
+    check buf.incrementalHighlight.parsedUpTo == buf.len - 1
+
+    buf.followSyntax(true)
+    check buf.incrementalHighlight.keptStateRows == buf.len
+
+  test "A language picked while off shows once on":
+    let buf = loaded("moe_test_syntax_off_pick.txt", off = true)
+    let java = loaded("moe_test_syntax_off_pick_ref.java")
+    buf.updateHighlight()
+    buf.setSyntaxLanguage(langJava)
+    buf.updateHighlight()
+    check buf.highlight.colorSegments.len == 0
+
+    buf.followSyntax(true)
+    buf.finishLoad()
+    check buf.highlight.colorSegments == java.highlight.colorSegments
+
+  test "Colors the buffer's owner made stay through off and on":
+    let buf = newTextBuffer("--- a\n+++ b\n-x\n+y\n")
+    buf.language = langDiff
+    let segments = @[
+      ColorSegment(
+        firstRow: 2,
+        lastRow: 2,
+        lastColumn: 1,
+        color: EditorColorPairIndex.diffViewerDeletedLine,
+      )
+    ]
+    buf.highlight = Highlight(colorSegments: segments, ownColors: true)
+
+    buf.followSyntax(false)
+    check buf.highlight.colorSegments == segments
+    buf.followSyntax(true)
+    check not buf.highlightNeedsUpdate
+    check buf.highlight.colorSegments == segments
+
 suite "Buffer - Backend selection":
   teardown:
     # These are process-wide, so restore the stock defaults for later suites.

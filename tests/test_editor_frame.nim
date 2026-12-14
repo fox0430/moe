@@ -26,7 +26,7 @@ import pkg/celina
 import std/strutils
 
 import ../src/moepkg/[types, editor, config, message_log, editor_notify, setting_issue]
-import ../src/moepkg/[highlight, editor_window, hover_popup]
+import ../src/moepkg/[highlight, editor_window, hover_popup, setting_options]
 import ../src/moepkg/command_handlers/[handler_result, result_processor]
 import ../src/moepkg/editor_frame {.all.}
 import ../src/moepkg/buffer {.all.}
@@ -1522,3 +1522,57 @@ suite "updateForFrame - paren and word under the cursor":
 
     check e.cursor.line == row
     check e.state.currentWord == word
+
+suite "updateForFrame - the syntax option":
+  test "`:syntax off` stops every buffer's colors, `:syntax on` builds them again":
+    let e = newEditor(newEditorConfig())
+    let current = e.activeBuffer()
+    current.language = langPython
+    let other = newTextBuffer("class B {}")
+    other.language = langJava
+    e.addBuffer(other)
+    let frameBuffer = newBuffer(80, 24)
+
+    discard e.processResult(
+      HandlerResult(kind: hrSetBoolOption, boolOption: bsoSyntax, boolValue: false),
+      current,
+    )
+    discard e.updateForFrame(frameBuffer)
+    check current.colorsOff
+    check other.colorsOff
+
+    discard e.processResult(
+      HandlerResult(kind: hrSetSyntaxLanguage, followFiletype: true, allBuffers: true),
+      current,
+    )
+    discard e.updateForFrame(frameBuffer)
+    check not current.colorsOff
+    check not other.colorsOff
+
+  test "Buffers past the inactive sweep's budget follow the option too":
+    let e = newEditor(newEditorConfig())
+    var text = ""
+    for i in 0 ..< 5000:
+      text.add "int x" & $i & " = 1;\n"
+    var others: seq[TextBuffer]
+    for i in 0 ..< 4:
+      let b = newTextBuffer(text)
+      b.language = langC
+      e.addBuffer(b)
+      others.add b
+    e.config.standard.syntax = false
+    discard e.updateForFrame(newBuffer(80, 24))
+    for b in others:
+      check b.colorsOff
+
+  test "`:syntax on` keeps the inlay hints of an unchanged buffer":
+    let e = newEditor(newEditorConfig())
+    let frameBuffer = newBuffer(80, 24)
+    e.config.standard.syntax = false
+    discard e.updateForFrame(frameBuffer)
+    check e.activeBuffer().incrementalHighlight == nil
+
+    e.state.lspCache.inlayHintCache.isValid = true
+    e.config.standard.syntax = true
+    discard e.updateForFrame(frameBuffer)
+    check e.state.lspCache.inlayHintCache.isValid

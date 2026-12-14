@@ -103,12 +103,9 @@ template decorates(ctx: RenderContext, lineCtx: LineStyleContext): bool =
 template hasSyntaxHighlight(
     e: Editor, buffer: TextBuffer, windowMode: EditorMode
 ): bool =
-  ## The diff viewer colors its rows itself, as the terminal does: `:syntax
+  ## The diff viewer and the terminal color their rows themselves: `:syntax
   ## off` turns syntax highlighting off, not the diff's added/removed tints.
-  not buffer.highlight.isNil and (
-    e.showSyntax or buffer.highlight.literalColors or
-    (windowMode == EditorMode.DiffViewer and buffer.syntaxLanguage == langDiff)
-  ) and (
+  not buffer.highlight.isNil and (e.showSyntax or buffer.highlight.ownColors) and (
     windowMode.isFileEditMode or buffer.syntaxLanguage != langNone or
     buffer.isUtilityBuffer
   )

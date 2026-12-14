@@ -6137,3 +6137,22 @@ suite "Highlight - CSS state inside a comment over lines":
     check withCode[1].state == gtLongComment
     check not withCode[1].lang.css.codeOnLine
     check withCode[1] == withoutCode[1]
+
+suite "initHighlightIncrementalFromStr - line states with and without colors":
+  test "A reserved word that starts a comment's line changes no state":
+    let words = toReservedWords(@["TODO"])
+    for (text, language) in [
+      ("/*\nTODO: x\n*/\nint a;\n", langC),
+      ("\"\"\"\nTODO x\n\"\"\"\nx = 1\n", langPython),
+      ("#[\nTODO x\n]#\nlet a = 1\n", langNim),
+      ("a:\n  b: |\n    x\n# TODO\nc: 1\n", langYaml),
+    ]:
+      let last = text.count('\n')
+      let colored = initHighlightIncrementalFromStr(
+        text, 0, last, TokenizerState(), words, language
+      )
+      let plain = initHighlightIncrementalFromStr(
+        text, 0, last, TokenizerState(), words, language, colors = false
+      )
+      check plain.segments.len == 0
+      check plain.lineStates == colored.lineStates

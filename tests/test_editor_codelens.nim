@@ -353,6 +353,20 @@ suite "Semantic Tokens Cache":
     check e.state.lspCache.semanticTokensCache.isValid
     check not e.state.lspCache.pending.hasKey(lrfSemanticTokens)
 
+  test "updateSemanticTokensCache - syntax off asks for no tokens":
+    let e = createTestEditor()
+    e.lsp.enabled = true
+    e.config.standard.syntax = false
+    e.state.lspCache.semanticTokensCache.isValid = true
+    e.state.lspCache.pending[lrfSemanticTokens] = LspRequestContext(
+      requestId: 123, feature: lrfSemanticTokens, path: "/test/file.nim"
+    )
+
+    e.updateSemanticTokensCache()
+
+    check not e.state.lspCache.semanticTokensCache.isValid
+    check not e.state.lspCache.pending.hasKey(lrfSemanticTokens)
+
   test "semanticTokensCacheCoversViewport - visible EOF is a cache hit":
     # Regression: previously the check compared cache.bottomLine against the
     # unclamped `viewport.topLine + viewport.height`, but the stamped value is

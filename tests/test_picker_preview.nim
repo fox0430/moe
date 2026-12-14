@@ -257,6 +257,23 @@ suite "picker preview: in the picker":
     for job in e.jobLanes.jobs:
       check " hook" notin job.label
 
+  test "A file read with syntax off gets its colors once syntax is on":
+    let e = newPreviewEditor()
+    let a = dir / "a.nim"
+    writeFile(a, "proc f() = discard\n")
+    e.config.standard.syntax = false
+    e.openFilePicker([a])
+    e.settlePreview()
+    let shown = e.pickerPreviewView(e.previewHeight).buffer
+    check shown.colorsOff
+    check shown.highlight.colorSegments.len == 0
+
+    # As a config reload or `:set syntax` would, with the picker open.
+    e.config.standard.syntax = true
+    e.settlePreview()
+    check not shown.colorsOff
+    check shown.highlight.colorSegments.len > 0
+
   test "A file a buffer holds shows the buffer, edits and all":
     let e = newPreviewEditor()
     let a = dir / "a.txt"

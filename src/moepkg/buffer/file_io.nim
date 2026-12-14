@@ -550,6 +550,7 @@ proc loadFileWithDecoded*(
         @[],
         b.syntaxLanguage,
         b.maxHighlightLineLength,
+        b.buildsColors,
       )
 
       b.highlight = Highlight(colorSegments: segments)

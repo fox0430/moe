@@ -81,6 +81,9 @@ type
       ## names, except that their default colors take the theme's `default`
       ## entry. Elsewhere `style.fg` is a copy of `color` from when the segment
       ## was built, stale after a theme change.
+    ownColors*: bool
+      ## The buffer's owner made the segments, not the parse: they show with
+      ## `syntax` off, and the `syntax` option leaves them alone.
     cursorLineColor*: Option[EditorColorPairIndex]
       ## What the cursor's line is drawn with, text included, instead of the
       ## current line highlight and whether or not that is on.
@@ -167,6 +170,10 @@ type
       ## Fresh state for this cache's backend, including its opted-in grammar.
     lineStates*: LineStateCache
     parsedUpTo*: int ## Last line parsed during initial load. -1 = not started.
+    keptStateRows*: int
+      ## Leading lines whose states are up to date past `parsedUpTo`: a parse
+      ## without colors made them, and the load building the colors again has
+      ## not reached them.
     pendingReparse*: PendingReparse
       ## In-flight budgeted re-parse state (see `PendingReparse`); nil = none.
 
@@ -436,6 +443,24 @@ proc cachedTokenizerState(
     if cached.backend == incrHighlight.backend:
       return cached
   incrHighlight.freshTokenizerState(language)
+
+proc restartFromStart*(incrHighlight: IncrementalHighlight, language: SourceLanguage) =
+  ## Take the in-flight re-parse back to its first row, as when it starts
+  ## making colors, which the rows it has passed lack. The rows past its
+  ## frontier still hold states from before the edit, so it converges only
+  ## beyond that frontier.
+  let pr = incrHighlight.pendingReparse
+  if pr == nil:
+    return
+  pr.convergeBarrier = max(pr.convergeBarrier, pr.reparseEnd)
+  pr.currentStart = pr.reparseStart
+  pr.currentState = incrHighlight.cachedTokenizerState(pr.reparseStart, language)
+  when defined(moe.matter) or defined(features.moe.matter):
+    if pr.currentState.backend == hbMatter:
+      # Like a new flight, the restart gets one recovery attempt.
+      pr.currentState.matterState.failed = false
+  pr.reparseEnd = pr.reparseStart - 1
+  pr.staleTail = @[]
 
 proc matches*(
     pr: PendingReparse,
@@ -1222,6 +1247,7 @@ when defined(moe.matter) or defined(features.moe.matter):
       reservedWords: seq[ReservedWord],
       language: SourceLanguage,
       tailSegments: seq[ColorSegment],
+      colors: bool,
   ): tuple[segments: seq[ColorSegment], lineStates: seq[TokenizerState]] =
     let
       # Bare CR is a character in a buffer line, not an extra cached row.
@@ -1239,12 +1265,16 @@ when defined(moe.matter) or defined(features.moe.matter):
             ""
         row = startLine + offset
         parsed = tokenizeMatterLine(line, language, state)
-        style =
-          if language == langMarkdown and
-              (state.isMatterCodeBlock or parsed.nextState.isMatterCodeBlock):
-            Style(bg: getThemeStyle(EditorColorPairIndex.markdownCodeBlock).bg)
-          else:
-            defaultStyle
+      if not colors:
+        state = parsed.nextState
+        result.lineStates.add(TokenizerState(backend: hbMatter, matterState: state))
+        continue
+      let style =
+        if language == langMarkdown and
+            (state.isMatterCodeBlock or parsed.nextState.isMatterCodeBlock):
+          Style(bg: getThemeStyle(EditorColorPairIndex.markdownCodeBlock).bg)
+        else:
+          defaultStyle
       state = parsed.nextState
 
       # One linear pass per line, rather than rescanning every token's prefix.
@@ -1352,8 +1382,10 @@ proc initHighlightIncrementalFromStr*(
     reservedWords: seq[ReservedWord],
     language: SourceLanguage,
     tailSegments: seq[ColorSegment] = @[],
+    colors = true,
 ): tuple[segments: seq[ColorSegment], lineStates: seq[TokenizerState]] =
   ## Core implementation that works directly with a pre-built buffer string.
+  ## Without `colors`, only the line states are made.
   ##
   ## Guarantees `lineStates.len == endLine - startLine + 1` — one entry per
   ## line in the range, where `lineStates[i]` is the state entering line
@@ -1364,24 +1396,27 @@ proc initHighlightIncrementalFromStr*(
     if initialState.backend == hbMatter:
       return initMatterHighlight(
         bufferStr, startLine, endLine, initialState, reservedWords, language,
-        tailSegments,
+        tailSegments, colors,
       )
 
   var
     currentRow = startLine
+    # The row of the segments being made: `currentRow` is past the token.
+    colorRow = startLine
     currentColumn: int
     colorSegments: seq[ColorSegment]
     lineStates: seq[TokenizerState]
     codeBlockSegStyle = defaultStyle
 
-  # Template to split `bufferStr[lo .. hi]` by newlines and track line
-  # boundaries. Read in place: copying each token cost more than lexing it.
-  template splitByNewlineWithState(lo, hi: int, c: typed) =
+  # Split `bufferStr[lo .. hi]` by newlines into the segments of its lines,
+  # read in place: copying each token cost more than lexing it. The line
+  # states are captured per token, colors or not (`captureLineStates`).
+  template splitByNewline(lo, hi: int, c: typed) =
     var
       cs = ColorSegment(
-        firstRow: currentRow,
+        firstRow: colorRow,
         firstColumn: currentColumn,
-        lastRow: currentRow,
+        lastRow: colorRow,
         lastColumn: currentColumn,
         color: c,
         style: codeBlockSegStyle,
@@ -1395,9 +1430,9 @@ proc initHighlightIncrementalFromStr*(
           let color = EditorColorPairIndex.default
           colorSegments.add(
             ColorSegment(
-              firstRow: currentRow,
+              firstRow: colorRow,
               firstColumn: currentColumn,
-              lastRow: currentRow,
+              lastRow: colorRow,
               lastColumn: currentColumn - 1,
               color: color,
               style: codeBlockSegStyle,
@@ -1406,15 +1441,11 @@ proc initHighlightIncrementalFromStr*(
         else:
           colorSegments.add(cs)
 
-        # Capture tokenizer state at line boundary, forcing a resumable
-        # state for multi-line tokens — see `capturedBoundaryState`.
-        lineStates.add(capturedInteriorState(token, language))
-
-        inc(currentRow)
+        inc(colorRow)
         currentColumn = 0
-        cs.firstRow = currentRow
+        cs.firstRow = colorRow
         cs.firstColumn = currentColumn
-        cs.lastRow = currentRow
+        cs.lastRow = colorRow
         cs.lastColumn = currentColumn
         empty = true
         inc i
@@ -1426,12 +1457,28 @@ proc initHighlightIncrementalFromStr*(
     if not empty:
       colorSegments.add(cs)
 
-    if hi >= lo and bufferStr[hi] == '\n' and lineStates.len > 0:
-      # When a token ends on a newline, the next line is OUTSIDE it, so its
-      # entering state is the token's real post-state — not the multi-line
-      # continuation kind the boundary capture above forced. Re-capture it. Matters
-      # for tokens that eat their trailing newline (a YAML block scalar `|`/`>`
-      # ending at the dedent, back in `gtOther`); a no-op otherwise.
+  template captureLineStates(first, last: int) =
+    # One state per line end the token takes in, forcing a resumable state
+    # for multi-line tokens (see `capturedBoundaryState`). When the token ends
+    # on a newline, the next line is OUTSIDE it, so its entering state is the
+    # token's real post-state, not the continuation kind forced above. Matters
+    # for tokens that eat their trailing newline (a YAML block scalar `|`/`>`
+    # ending at the dedent, back in `gtOther`); a no-op otherwise.
+    # `find` is memchr, so this second pass over the token stays cheap.
+    var nl =
+      if last >= first:
+        bufferStr.find('\n', first, last)
+      else:
+        -1
+    while nl >= 0:
+      lineStates.add(capturedInteriorState(token, language))
+      inc currentRow
+      nl =
+        if nl < last:
+          bufferStr.find('\n', nl + 1, last)
+        else:
+          -1
+    if last >= first and bufferStr[last] == '\n':
       lineStates[^1] = captureTokenizerState(token)
 
   var token = GeneralTokenizer()
@@ -1461,29 +1508,24 @@ proc initHighlightIncrementalFromStr*(
     if tokenizerLeftBuffer(first, last):
       break
 
+    captureLineStates(first, last)
+
     block:
-      # Increment `currentRow` if newlines only
+      # A run of newlines: its lines get no segments.
       var newlinesOnly = last >= first
       for i in first .. last:
         if bufferStr[i] != '\n':
           newlinesOnly = false
           break
       if newlinesOnly:
-        # Save states for each newline. As in `splitByNewlineWithState`, only
-        # the last one is outside the token.
-        for i in 0 ..< (last - first + 1):
-          if i < last - first:
-            lineStates.add(capturedInteriorState(token, language))
-          else:
-            lineStates.add(captureTokenizerState(token))
-        currentRow += last - first + 1
+        colorRow = currentRow
         currentColumn = 0
         continue
 
     when defined(debugHighlight):
       block:
         # Invariant: a token carrying an interior newline must be resumable at
-        # every line boundary it spans — the boundary capture below stores
+        # every line boundary it spans — `captureLineStates` above stores
         # either the token kind (forced multi-line set, incl. the Lisp string
         # case) or the tokenizer's post-state, and if that value is a plain
         # gtOther/gtNone an incremental reparse entering one of those lines
@@ -1501,6 +1543,9 @@ proc initHighlightIncrementalFromStr*(
             "non-resumable multi-line token: kind=" & $token.kind & " state=" &
               $token.state & " lang=" & $language
 
+    if not colors:
+      continue
+
     let color = getEditorColorPair(token.kind, language)
 
     codeBlockSegStyle =
@@ -1515,10 +1560,10 @@ proc initHighlightIncrementalFromStr*(
       for (lo, hi, c) in bufferStr.reservedWordRanges(first, last, reservedWords, color):
         if hi < lo:
           continue
-        splitByNewlineWithState(lo, hi, c)
+        splitByNewline(lo, hi, c)
       continue
 
-    splitByNewlineWithState(first, last, color)
+    splitByNewline(first, last, color)
 
   # Capture final state for the last line. When the tokenizer stopped early
   # (gtEof at an interior NUL byte, or the defensive out-of-bounds break
@@ -1563,7 +1608,7 @@ proc initHighlightIncrementalFromStr*(
       "lineStates length contract violated: " & $lineStates.len & " states for " &
         $(endLine - startLine + 1) & " lines"
 
-  if tailSegments.len == 0:
+  if tailSegments.len == 0 or not colors:
     return (segments: colorSegments, lineStates: lineStates)
 
   # Merge default-colored tail segments (for cap-truncated lines) into the
@@ -1663,10 +1708,12 @@ proc initHighlightIncremental*(
     reservedWords: seq[ReservedWord],
     language: SourceLanguage,
     maxLineLen: int = 0,
+    colors = true,
 ): tuple[segments: seq[ColorSegment], lineStates: seq[TokenizerState]] =
   ## Parse lines[startLine..endLine] and produce color segments with matching
   ## row numbers. `lines` must contain entries at indices startLine..endLine.
   ## `maxLineLen` caps per-line tokenization (see `buildBufferStrCapped`).
+  ## Without `colors`, only the line states are made.
   if language == SourceLanguage.langNone or lines.len == 0:
     return (segments: @[], lineStates: @[])
   let (bufferStr, tails) = buildBufferStrCapped(lines, startLine, endLine, maxLineLen)
@@ -1678,6 +1725,7 @@ proc initHighlightIncremental*(
     reservedWords,
     language,
     tails,
+    colors,
   )
 
 proc segmentCutIndex*(segs: openArray[ColorSegment], row: int): int =
@@ -1713,6 +1761,7 @@ proc updateHighlightIncremental*(
     budgetLines: int,
     contentVersion: int,
     parsedLines: var int,
+    colors = true,
 ): bool =
   ## Re-parse highlighting from `changedStartLine` in chunks, stopping when
   ## the tokenizer state converges with the cached state; re-parses to EOF
@@ -1726,6 +1775,8 @@ proc updateHighlightIncremental*(
   ## parsed. While in flight, segments from the re-parse start are trimmed
   ## and re-appended call by call, so a render never shows stale colours.
   ## A re-parse that ends within one call swaps its rows in place instead.
+  ## Without `colors`, only the line states are made and `segments` stay
+  ## empty.
 
   let lastLine = lineCount - 1
   let budgeted = budgetLines > 0
@@ -1810,6 +1861,7 @@ proc updateHighlightIncremental*(
     if incrHighlight.lineStates.len != lineCount and
         incrHighlight.lineStates.len > reparseStart:
       incrHighlight.lineStates.setLen(reparseStart)
+      incrHighlight.keptStateRows = min(incrHighlight.keptStateRows, reparseStart)
 
     currentStart = reparseStart
     currentState = initialState
@@ -1850,7 +1902,8 @@ proc updateHighlightIncremental*(
       buildBufferStrCapped(chunkLines, 0, chunkLines.high, maxLineLen)
 
     let (newSegments, newLineStates) = initHighlightIncrementalFromStr(
-      bufferStr, currentStart, chunkEnd, currentState, reservedWords, language, tails
+      bufferStr, currentStart, chunkEnd, currentState, reservedWords, language, tails,
+      colors,
     )
 
     let handoff = chunkEnd + 1
@@ -1944,11 +1997,19 @@ proc updateHighlightIncremental*(
 
   incrHighlight.lineStates.setLen(lineCount)
 
-  # If the flight started at or before the load frontier, advance it (else an
-  # edit during an incomplete load would re-parse the tail twice); otherwise
-  # keep it so the load re-parses the uncovered band.
+  # If the flight started at or before the load frontier, advance it to the
+  # rows it made (else an edit during an incomplete load would re-parse the
+  # tail twice); otherwise keep it so the load re-parses the uncovered band.
+  # Past an early convergence, the colors kept are those of the load: none
+  # beyond its frontier, while `followSyntax` has the load build them again.
+  let madeRows = if converged: convergedHandoff else: lineCount
+  # Both shrink with the buffer.
   if reparseStart <= incrHighlight.parsedUpTo + 1:
-    incrHighlight.parsedUpTo = lineCount - 1
+    incrHighlight.parsedUpTo = max(incrHighlight.parsedUpTo, madeRows - 1)
+  incrHighlight.parsedUpTo = min(incrHighlight.parsedUpTo, lastLine)
+  if reparseStart <= incrHighlight.keptStateRows:
+    incrHighlight.keptStateRows = max(incrHighlight.keptStateRows, madeRows)
+  incrHighlight.keptStateRows = min(incrHighlight.keptStateRows, lineCount)
 
   incrHighlight.pendingReparse = nil
   return false
