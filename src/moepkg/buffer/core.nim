@@ -749,6 +749,10 @@ type
     syntaxOverride*: Option[SourceLanguage]
       ## The language `:set syntax=` picked, as Vim's buffer-local 'syntax'.
       ## Change it through `setSyntaxLanguage`, which drops the stale caches.
+    colorsOff*: bool
+      ## The `syntax` option was off when the parse was last driven: it makes
+      ## line states but no colors. Change it through `followSyntax`, which
+      ## drops or rebuilds the colors.
     highlightNeedsUpdate*: bool # Flag to track if highlight needs regeneration
     incrementalHighlight*: IncrementalHighlight # Incremental highlighting cache
     lastChangedLines*: int # First changed line for incremental highlight

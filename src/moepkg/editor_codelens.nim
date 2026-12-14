@@ -736,6 +736,13 @@ proc updateSemanticTokensCache*(e: Editor) =
   ## Called during render to update LSP-based syntax highlighting
   ## Uses non-blocking async pattern to avoid freezing the UI
   let activeBuffer = e.activeBuffer()
+  if not e.showSyntax:
+    # Nothing shows them: ask for none, and drop what is held or awaited.
+    # The buffers drop theirs as they follow the option (`followSyntax`).
+    if e.state.lspCache.pending.hasKey(lrfSemanticTokens) or
+        e.state.lspCache.semanticTokensCache.isValid:
+      invalidateSemanticTokensCache(e.lsp, e.state.lspCache)
+    return
   if not e.lspFeatureEnabled(activeBuffer, semanticTokens):
     return
 

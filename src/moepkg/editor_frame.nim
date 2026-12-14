@@ -491,6 +491,10 @@ proc updateForFrame*(
   # on top). The debug buffer is skipped below; the sweep after it still runs.
   let activeBuffer = e.activeBuffer()
   if not isDebugBuffer:
+    # Captured before `updateHighlight` clears it, and before `followSyntax`
+    # asks for colors again over the same text.
+    let hadEdit = activeBuffer.highlightNeedsUpdate
+    let syntaxFlipped = activeBuffer.followSyntax(e.showSyntax)
     # Budgeted re-parse per frame: a line-count change re-parses to EOF,
     # which on a large file must not block the frame; unfinished flights
     # resume below on later frames. Invalidate the LSP overlay caches only
@@ -499,8 +503,6 @@ proc updateForFrame*(
     let hadFlight =
       activeBuffer.incrementalHighlight != nil and
       activeBuffer.incrementalHighlight.pendingReparse != nil
-    # Captured before `updateHighlight` clears it.
-    let hadEdit = activeBuffer.highlightNeedsUpdate
     # Budget for the active buffer's first slices (the inactive-buffer sweep
     # below has its own cap), charged by the ACTUAL lines each call consumed.
     # The timed loop after them goes past it.
@@ -560,7 +562,7 @@ proc updateForFrame*(
       activeBudget -= consumed
     # Colors went on, or an overlay was made again that counts no lines.
     # A utility buffer keeps its request.
-    if hadFlight or (hadEdit and not activeBuffer.isUtilityBuffer) or
+    if hadFlight or syntaxFlipped or (hadEdit and not activeBuffer.isUtilityBuffer) or
         activeBudget < ActiveFrameBudget:
       e.state.redraw.request(rrHighlight)
     # If the content changed, re-apply semantic tokens
@@ -594,8 +596,10 @@ proc updateForFrame*(
       let buf = e.buffers[(startIdx + offset) mod bufCount]
       if buf.id == activeBuffer.id or buf.isUtilityBuffer:
         continue
+      # Every buffer, the budget spent or not: another window may show it.
+      buf.followSyntax(e.showSyntax)
       if frameBudget <= 0:
-        break
+        continue
       let awaited = buf.highlightAwaited
       let charged = buf.advanceUndrawnHighlight(frameBudget)
       frameBudget -= charged

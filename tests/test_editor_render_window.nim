@@ -3676,6 +3676,7 @@ suite "Terminal-Normal colors":
     result.isUtilityBuffer = true
     result.highlight = Highlight(
       literalColors: true,
+      ownColors: true,
       colorSegments: @[
         ColorSegment(
           firstRow: 0,
@@ -3788,13 +3789,15 @@ suite "Terminal-Normal colors":
     check e.charOverridePatch(ctx, lineCtx, FULLWIDTH_SPACE, 0) == noPatch
 
 suite "Diff viewer colors":
-  proc addedLineBuffer(): TextBuffer =
+  proc addedLineBuffer(ownColors = true): TextBuffer =
     ## The shape `createDiffTextBuffer` gives an added line: a diff language
-    ## and the added-line background, with no literalColors.
+    ## and the added-line background, with no literalColors. Without
+    ## `ownColors`, a .diff file's parse gave them.
     let bg = getThemeStyle(EditorColorPairIndex.diffViewerAddedLineBg).bg
     result = newTextBuffer("+ added line")
     result.language = SourceLanguage.langDiff
     result.highlight = Highlight(
+      ownColors: ownColors,
       colorSegments: @[
         ColorSegment(
           firstRow: 0,
@@ -3804,7 +3807,7 @@ suite "Diff viewer colors":
           color: EditorColorPairIndex.default,
           style: Style(bg: bg),
         )
-      ]
+      ],
     )
 
   test "are not syntax highlighting":
@@ -3829,7 +3832,7 @@ suite "Diff viewer colors":
     let e = createTestEditor()
     e.state.showSyntax = false
     let style = e.getSelectionStyleAt(
-      addedLineBuffer(),
+      addedLineBuffer(ownColors = false),
       hasSelection = false,
       pos = BufferPosition(line: 0, column: 2),
       cursorLine = 5,

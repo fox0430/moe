@@ -78,6 +78,40 @@ proc setSyntaxLanguage*(b: TextBuffer, language: SourceLanguage) =
     b.incrementalHighlight = nil
     b.highlightNeedsUpdate = true
 
+proc buildsColors*(b: TextBuffer): bool =
+  ## The parse makes colors as well as line states: not while `syntax` is
+  ## off, as nothing shows them. Smart indent reads the line states either way.
+  not b.colorsOff
+
+proc followSyntax*(b: TextBuffer, syntax: bool): bool {.discardable.} =
+  ## Build colors or not as the `syntax` option says; whatever drives the
+  ## parse passes the option, so a buffer outside the editor's list follows it
+  ## too. Off drops the colors the parse made and keeps its line states; on
+  ## builds the colors again from the top while the kept states still serve.
+  ## Colors the buffer's owner made stay. Returns true when the colors changed.
+  if b.colorsOff == not syntax:
+    return false
+  b.colorsOff = not syntax
+  if b.isUtilityBuffer or b.highlight.isNil or b.highlight.ownColors:
+    return false
+  result = true
+  b.highlight.colorSegments = @[]
+  let incr = b.incrementalHighlight
+  if not syntax:
+    b.highlight.semantic.clear()
+    b.highlight.semanticContentVersion = -1
+    if incr != nil and incr.pendingReparse != nil:
+      incr.pendingReparse.staleTail = @[]
+  elif incr == nil:
+    b.highlightNeedsUpdate = true
+  else:
+    # A flight goes on, with colors from its first row; the load waits for
+    # its end.
+    incr.restartFromStart(b.syntaxLanguage)
+    incr.keptStateRows =
+      min(max(incr.keptStateRows, incr.parsedUpTo + 1), incr.lineStates.len)
+    incr.parsedUpTo = -1
+
 when defined(moe.matter) or defined(features.moe.matter):
   proc setMatterGrammarSet*(b: TextBuffer, grammars: MatterGrammarSet) =
     ## Replace the explicit grammar collection and invalidate syntax caches.
@@ -138,7 +172,7 @@ proc upToDateStateRows(b: TextBuffer): int =
   let incr = b.incrementalHighlight
   if incr == nil:
     return 0
-  result = min(incr.lineStates.len, incr.parsedUpTo + 1)
+  result = min(incr.lineStates.len, max(incr.parsedUpTo + 1, incr.keptStateRows))
   if b.highlightNeedsUpdate:
     result = min(result, b.lastChangedLines)
   if incr.pendingReparse != nil:
@@ -197,6 +231,7 @@ proc continueIncrementalHighlight*(
     budgetLines,
     b.contentVersion,
     parsedLines,
+    b.buildsColors,
   )
 
 proc continueInitialHighlight*(
@@ -231,17 +266,16 @@ proc continueInitialHighlight*(
   if startLine > 0:
     lastState = b.incrementalHighlight.lineStates[startLine - 1]
 
-  if b.incrementalHighlight.lineStates.len > startLine:
-    # Drop cached results from `startLine` on, the rows beyond the frontier:
-    # an edit during the progressive load runs `updateHighlightIncremental`,
-    # which fills the caches to EOF without advancing `parsedUpTo`, and the
-    # unconditional appends below would then duplicate those rows — leaving
-    # `lineStates` longer than the buffer and `segments` unsorted, breaking the
-    # sorted-input contracts of `segmentCutIndex` and the splice's binary search.
+  # Rows past the frontier: an edit during the load runs
+  # `updateHighlightIncremental`, which fills the caches to EOF without
+  # advancing `parsedUpTo`. Their segments go, or this chunk's segments would
+  # follow them unsorted, breaking `segmentCutIndex` and the splice's binary
+  # search; so do their states, unless `followSyntax` kept them from a parse
+  # without colors: those are right, and this chunk rewrites them in place.
+  if b.incrementalHighlight.keptStateRows <= startLine and
+      b.incrementalHighlight.lineStates.len > startLine:
     b.incrementalHighlight.lineStates.setLen(startLine)
-    b.highlight.colorSegments.setLen(
-      b.highlight.colorSegments.segmentCutIndex(startLine)
-    )
+  b.highlight.colorSegments.setLen(b.highlight.colorSegments.segmentCutIndex(startLine))
 
   var chunkLines = newSeq[string](endLine - startLine + 1)
   for i in startLine .. endLine:
@@ -250,10 +284,18 @@ proc continueInitialHighlight*(
   let (bufferStr, tails) =
     buildBufferStrCapped(chunkLines, 0, chunkLines.high, b.maxHighlightLineLength)
   let (newSegments, newLineStates) = initHighlightIncrementalFromStr(
-    bufferStr, startLine, endLine, lastState, b.reservedWords, b.syntaxLanguage, tails
+    bufferStr, startLine, endLine, lastState, b.reservedWords, b.syntaxLanguage, tails,
+    b.buildsColors,
   )
 
-  b.incrementalHighlight.lineStates.add(newLineStates)
+  template states(): untyped =
+    b.incrementalHighlight.lineStates
+
+  for i, state in newLineStates:
+    if startLine + i < states.len:
+      states[startLine + i] = state
+    else:
+      states.add(state)
   b.incrementalHighlight.parsedUpTo = endLine
 
   b.highlight.colorSegments.reserveSegments(
@@ -320,6 +362,7 @@ proc updateHighlight*(b: TextBuffer, reparseBudget: int, parsedLines: var int): 
           reparseBudget,
           b.contentVersion,
           parsedLines,
+          b.buildsColors,
         )
       else:
         # Cache invalid or first time: with a budget, let
@@ -353,6 +396,7 @@ proc updateHighlight*(b: TextBuffer, reparseBudget: int, parsedLines: var int): 
             b.reservedWords,
             b.syntaxLanguage,
             b.maxHighlightLineLength,
+            b.buildsColors,
           )
 
           b.highlight.colorSegments = segments

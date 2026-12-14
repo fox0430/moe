@@ -426,7 +426,8 @@ proc refreshText*(state: TerminalState) =
     if mark.isSome and mark.get.line >= text.len:
       mark = none(BufferPosition)
   text.highlightNeedsUpdate = false
-  text.highlight = Highlight(colorSegments: segments, literalColors: true)
+  text.highlight =
+    Highlight(colorSegments: segments, literalColors: true, ownColors: true)
   state.shownDropped = grid.scrollbackDropped
   state.shownScrollback = grid.scrollbackBuffer.len
 

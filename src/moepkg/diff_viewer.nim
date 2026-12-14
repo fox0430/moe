@@ -1104,7 +1104,8 @@ proc createDiffTextBuffer*(state: DiffViewerState): TextBuffer =
   result.readOnly = true
   result.highlight = Highlight(
     colorSegments:
-      buildUnifiedSegments(state.items, state.wordHighlight, state.unifiedWordRanges)
+      buildUnifiedSegments(state.items, state.wordHighlight, state.unifiedWordRanges),
+    ownColors: true,
   )
 
 proc createSideBySideTextBuffer*(
@@ -1132,7 +1133,8 @@ proc createSideBySideTextBuffer*(
   result.highlight = Highlight(
     colorSegments: buildSideBySideSegments(
       state.sideRows, lines, leftWidth, rightWidth, state.wordHighlight
-    )
+    ),
+    ownColors: true,
   )
 
 proc needsWidthRebuild*(state: DiffViewerState, textWidth: int): bool =

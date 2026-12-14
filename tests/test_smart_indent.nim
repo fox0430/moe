@@ -1685,3 +1685,23 @@ suite "smart_indent - Nim keywords after a comment closed on the line":
   test "a long string or comment left open does":
     check indentStep("let s = \"\"\"abc", langNim) == 0
     check indentStep("proc foo() = #[ note", langNim) == 0
+
+suite "smartIndent: syntax off":
+  test "a long comment above is still known with syntax off":
+    # Read from a state cached above, the line is inside the comment, so its
+    # `{` opens nothing; read on its own it would.
+    var lines: seq[string]
+    for i in 0 .. 1999:
+      lines.add "x;"
+    lines.add "/*"
+    for i in 2001 .. 2499:
+      lines.add " * x"
+    lines.add " * foo {"
+    proc indentAfter(off: bool): int =
+      let buf = newBufferIn(langC, lines.join("\n"))
+      buf.followSyntax(not off)
+      buf.updateHighlight()
+      buf.enterIndent(lines.high, lines[^1].len).steps
+
+    check indentAfter(off = true) == indentAfter(off = false)
+    check indentAfter(off = true) == 0
