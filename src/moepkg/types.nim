@@ -599,6 +599,16 @@ type
     gitDiffUpdateInterval*: int64
       # Minimum milliseconds between git diff refresh cycles. Consumed by
       # EditorState.git via setGitDiffRefreshInterval.
+    highlightFrameMs*: int64 = 14
+      # Milliseconds from the start of a frame, the work before the highlight
+      # included, until which the active buffer's highlight may go on: most
+      # of the 16.7 between frames at 60 fps. Not a cap on the frame: the
+      # other buffers' highlight, the layout and the draw come after it.
+    highlightInputFrameMs*: int64 = 8
+      # The same for a frame after input, at most `highlightFrameMs`, so what
+      # the input did shows sooner.
+    lastFrameStart*: MonoTime
+      # When the last `updateForFrame` began; input after it waits for a frame.
     lastConflictScan*: MonoTime # Timestamp of last conflict marker scan
     lastConflictScanSeq*: int # Buffer changeSeq at last conflict scan
     conflictScanInterval*: int64 # Minimum milliseconds between conflict scans

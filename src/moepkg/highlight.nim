@@ -845,11 +845,36 @@ proc overwrite*(highlight: var Highlight, colorSegment: ColorSegment) =
     repl.add(highlight.colorSegments[i].overwrite(colorSegment))
   highlight.colorSegments.replaceSegments(startIdx, endIdx, repl)
 
-iterator parseReservedWord(
-    buffer: string, reservedWords: seq[ReservedWord], color: EditorColorPairIndex
-): (string, EditorColorPairIndex) =
-  var buffer = buffer
+proc findWithin(s, sub: string, start, last: int): int =
+  ## Where `sub` first lies wholly in `s[start .. last]`, or -1. Unlike std
+  ## `find` of a string with `last`, builds no skip table per call; `find` of
+  ## a char runs `memchr`.
+  let
+    n = sub.len
+    stop = last - n + 1
+  var i = start
+  while i <= stop:
+    i = s.find(sub[0], i, stop)
+    if i < 0:
+      return -1
+    if equalMem(unsafeAddr s[i], unsafeAddr sub[0], n):
+      return i
+    inc i
+  -1
+
+iterator reservedWordRanges(
+    s: string,
+    first, last: int,
+    reservedWords: seq[ReservedWord],
+    color: EditorColorPairIndex,
+): (int, int, EditorColorPairIndex) =
+  ## `s[first .. last]` cut at each reserved word, nearest first, as byte
+  ## ranges with their colors. An empty piece ends before it starts.
+  var start = first
   while true:
+    if start > last:
+      yield (start, last, color)
+      break
     var
       found: bool
       pos = int.high
@@ -860,7 +885,7 @@ iterator parseReservedWord(
       # An empty word always matches at 0 and would never advance.
       if r.word.len == 0:
         continue
-      let p = buffer.find(r.word)
+      let p = s.findWithin(r.word, start, last)
       if p < 0:
         continue
       if p <= pos:
@@ -868,14 +893,22 @@ iterator parseReservedWord(
         reservedWord = r
       found = true
     if not found:
-      yield (buffer[0 ..^ 1], color)
+      yield (start, last, color)
       break
 
-    const First = 0
-    let last = pos + reservedWord.word.len
-    yield (buffer[First ..< pos], color)
-    yield (buffer[pos ..< last], reservedWord.color)
-    buffer = buffer[last ..^ 1]
+    let wordEnd = pos + reservedWord.word.len
+    yield (start, pos - 1, color)
+    yield (pos, wordEnd - 1, reservedWord.color)
+    start = wordEnd
+
+proc charSizeWithin(s: string, i, last: int): int {.inline.} =
+  ## The size of the character at `i` in `s[i .. last]`, as `chars` steps over
+  ## that text cut out: a character running past `last` is a byte alone.
+  if s[i].uint8 < 0x80'u8:
+    return 1
+  result = s.runeSizeAt(i)
+  if i + result > last + 1:
+    result = 1
 
 proc getEditorColorPair(
     kind: TokenClass, language: SourceLanguage
@@ -1125,10 +1158,10 @@ proc initHighlight*(
     let color = getEditorColorPair(token.kind, language)
 
     if token.kind == gtComment:
-      for r in bufferStr[first .. last].parseReservedWord(reservedWords, color):
-        if r[0] == "":
+      for (lo, hi, c) in bufferStr.reservedWordRanges(first, last, reservedWords, color):
+        if hi < lo:
           continue
-        splitByNewline(r[0], r[1])
+        splitByNewline(bufferStr[lo .. hi], c)
       continue
 
     splitByNewline(bufferStr[first .. last], color)
@@ -1261,13 +1294,10 @@ when defined(moe.matter) or defined(features.moe.matter):
             last = clamp(span.lastByte, first, line.len)
             color = matterColor(span.category)
           if span.category == mccComment and words.len > 0:
-            var partStart = first
-            for (text, partColor) in line[first ..< last].parseReservedWord(
-              words, color
+            for (lo, hi, partColor) in line.reservedWordRanges(
+              first, last - 1, words, color
             ):
-              let partEnd = partStart + text.len
-              addSpan(partStart, partEnd, partColor)
-              partStart = partEnd
+              addSpan(lo, hi + 1, partColor)
           else:
             addSpan(first, last, color)
 
@@ -1345,9 +1375,9 @@ proc initHighlightIncrementalFromStr*(
     lineStates: seq[TokenizerState]
     codeBlockSegStyle = defaultStyle
 
-  # Template to split tokens by newlines and track line boundaries
-  template splitByNewlineWithState(str, c: typed) =
-    const Newline = Rune('\n')
+  # Template to split `bufferStr[lo .. hi]` by newlines and track line
+  # boundaries. Read in place: copying each token cost more than lexing it.
+  template splitByNewlineWithState(lo, hi: int, c: typed) =
     var
       cs = ColorSegment(
         firstRow: currentRow,
@@ -1358,8 +1388,9 @@ proc initHighlightIncrementalFromStr*(
         style: codeBlockSegStyle,
       )
       empty = true
-    for (r, _) in str.chars:
-      if r == Newline:
+      i = lo
+    while i <= hi:
+      if bufferStr[i] == '\n':
         # push an empty segment
         if empty:
           let color = EditorColorPairIndex.default
@@ -1387,14 +1418,16 @@ proc initHighlightIncrementalFromStr*(
         cs.lastRow = currentRow
         cs.lastColumn = currentColumn
         empty = true
+        inc i
       else:
         cs.lastColumn = currentColumn
         inc(currentColumn)
         empty = false
+        i += bufferStr.charSizeWithin(i, hi)
     if not empty:
       colorSegments.add(cs)
 
-    if str.len > 0 and str[^1] == '\n' and lineStates.len > 0:
+    if hi >= lo and bufferStr[hi] == '\n' and lineStates.len > 0:
       # When a token ends on a newline, the next line is OUTSIDE it, so its
       # entering state is the token's real post-state — not the multi-line
       # continuation kind the boundary capture above forced. Re-capture it. Matters
@@ -1431,13 +1464,12 @@ proc initHighlightIncrementalFromStr*(
 
     block:
       # Increment `currentRow` if newlines only
-      let str = bufferStr[first .. last]
-      if str != "" and
-          all(
-            str,
-            proc(x: char): bool =
-              x == '\n',
-          ):
+      var newlinesOnly = last >= first
+      for i in first .. last:
+        if bufferStr[i] != '\n':
+          newlinesOnly = false
+          break
+      if newlinesOnly:
         # Save states for each newline. As in `splitByNewlineWithState`, only
         # the last one is outside the token.
         for i in 0 ..< (last - first + 1):
@@ -1481,13 +1513,13 @@ proc initHighlightIncrementalFromStr*(
         defaultStyle
 
     if token.kind == gtComment:
-      for r in bufferStr[first .. last].parseReservedWord(reservedWords, color):
-        if r[0] == "":
+      for (lo, hi, c) in bufferStr.reservedWordRanges(first, last, reservedWords, color):
+        if hi < lo:
           continue
-        splitByNewlineWithState(r[0], r[1])
+        splitByNewlineWithState(lo, hi, c)
       continue
 
-    splitByNewlineWithState(bufferStr[first .. last], color)
+    splitByNewlineWithState(first, last, color)
 
   # Capture final state for the last line. When the tokenizer stopped early
   # (gtEof at an interior NUL byte, or the defensive out-of-bounds break

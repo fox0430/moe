@@ -655,6 +655,8 @@ suite "updateForFrame - split buffer re-parse budget":
     # the inactive-buffer loop.
     let config = newEditorConfig()
     let e = newEditor(config)
+    # One slice a frame, so the flight is still on after the first.
+    e.state.timing.highlightFrameMs = 0
 
     var buf = newTextBuffer()
     let path = getTempDir() / "moe_test_frame_active.rs"
@@ -710,9 +712,11 @@ suite "updateForFrame - split buffer re-parse budget":
   test "a frame advances an in-flight re-parse once, not twice":
     # Regression: the frame's explicit continuation plus the delegation
     # inside `continueInitialHighlight` advanced the same flight twice in
-    # one frame, double-charging the frame budget.
+    # the frame's first slices, double-charging the frame budget. The timed
+    # loop after them advances it again, so it is off here.
     let config = newEditorConfig()
     let e = newEditor(config)
+    e.state.timing.highlightFrameMs = 0
 
     var buf = newTextBuffer()
     let path = getTempDir() / "moe_test_frame_single_advance.rs"
@@ -950,6 +954,8 @@ suite "updateForFrame - split buffer re-parse budget":
     # must not advance re-parses at all.
     let config = newEditorConfig()
     let e = newEditor(config)
+    # One slice a frame, as the checks below count.
+    e.state.timing.highlightFrameMs = 0
 
     var buf = newTextBuffer()
     let path = getTempDir() / "moe_test_frame_render_advance.rs"
@@ -990,6 +996,8 @@ suite "updateForFrame - split buffer re-parse budget":
     # outside the frame budget. The budget is owned solely by `updateForFrame`.
     let config = newEditorConfig()
     let e = newEditor(config)
+    # One slice a frame, as the checks below count.
+    e.state.timing.highlightFrameMs = 0
 
     var buf = newTextBuffer()
     let path = getTempDir() / "moe_test_frame_render_split_advance.rs"
@@ -1075,6 +1083,164 @@ suite "updateForFrame - split buffer re-parse budget":
       check buf.incrementalHighlight.pendingReparse.reparseEnd > oldFrontier
     else:
       check false
+
+proc noInput(): bool {.gcsafe, raises: [].} =
+  false
+
+suite "updateForFrame - active buffer highlight time":
+  # No time limit: the checks are on how far a frame goes, not how fast.
+  test "a frame goes on loading while it has time":
+    let config = newEditorConfig()
+    let e = newEditor(config)
+    e.state.timing.highlightFrameMs = high(int32)
+    e.inputArrived = noInput
+    let buf = e.addLoadingRust("moe_test_frame_active_load.rs", 3000)
+    e.activeWindow.setTab(buf)
+    check buf.incrementalHighlight.parsedUpTo == 999
+
+    discard e.updateForFrame(newBuffer(80, 24))
+
+    check buf.incrementalHighlight.parsedUpTo == buf.len - 1
+
+  test "a frame goes on with the re-parse a load starts, then the load":
+    # Every load sets the reserved words after it, which re-parses from the
+    # top while the load waits.
+    let config = newEditorConfig()
+    let e = newEditor(config)
+    e.state.timing.highlightFrameMs = high(int32)
+    e.inputArrived = noInput
+    let buf = e.addLoadingRust("moe_test_frame_active_reparse.rs", 3000)
+    e.activeWindow.setTab(buf)
+    buf.setReservedWords(toReservedWords(@["TODO"]))
+
+    discard e.updateForFrame(newBuffer(80, 24))
+
+    check buf.incrementalHighlight.pendingReparse == nil
+    check buf.incrementalHighlight.parsedUpTo == buf.len - 1
+    check buf.incrementalHighlight.lineStates.len == buf.len
+
+  test "a key that comes ends the frame's extra time":
+    let config = newEditorConfig()
+    let e = newEditor(config)
+    e.state.timing.highlightFrameMs = high(int32)
+    e.inputArrived = proc(): bool {.closure, gcsafe, raises: [].} =
+      true
+    let buf = e.addLoadingRust("moe_test_frame_active_input.rs", 5000)
+    e.activeWindow.setTab(buf)
+
+    discard e.updateForFrame(newBuffer(80, 24))
+
+    check buf.incrementalHighlight.parsedUpTo < buf.len - 1
+
+  test "a frame that cannot look for input keeps to its share":
+    let config = newEditorConfig()
+    let e = newEditor(config)
+    e.state.timing.highlightFrameMs = high(int32)
+    let buf = e.addLoadingRust("moe_test_frame_active_no_probe.rs", 5000)
+    e.activeWindow.setTab(buf)
+
+    discard e.updateForFrame(newBuffer(80, 24))
+
+    check buf.incrementalHighlight.parsedUpTo == 1999
+
+  test "a frame drawn while a command waits in place shows no input":
+    let config = newEditorConfig()
+    let e = newEditor(config)
+    e.state.timing.highlightInputFrameMs = 0
+    e.inputArrived = noInput
+    let buf = e.addLoadingRust("moe_test_frame_active_in_place.rs", 7000)
+    e.activeWindow.setTab(buf)
+    e.state.timing.highlightFrameMs = 0
+    discard e.updateForFrame(newBuffer(80, 24))
+    e.state.timing.lastInputTime = getMonoTime()
+    e.waitingInPlace = true
+    discard e.updateForFrame(newBuffer(80, 24))
+    e.waitingInPlace = false
+    e.state.timing.highlightFrameMs = high(int32)
+
+    discard e.updateForFrame(newBuffer(80, 24))
+
+    check buf.incrementalHighlight.parsedUpTo == 3999
+
+  test "a frame drawn while a command waits in place keeps to its share":
+    # Keys read meanwhile are held where `inputArrived` does not look.
+    let config = newEditorConfig()
+    let e = newEditor(config)
+    e.state.timing.highlightFrameMs = high(int32)
+    e.inputArrived = noInput
+    let buf = e.addLoadingRust("moe_test_frame_active_wait_share.rs", 5000)
+    e.activeWindow.setTab(buf)
+    e.waitingInPlace = true
+
+    discard e.updateForFrame(newBuffer(80, 24))
+
+    check buf.incrementalHighlight.parsedUpTo == 1999
+
+  test "time the frame spent before it is not left for it":
+    # As the picker's search in `tick`.
+    let config = newEditorConfig()
+    let e = newEditor(config)
+    e.state.timing.highlightFrameMs = 500
+    e.inputArrived = noInput
+    let buf = e.addLoadingRust("moe_test_frame_active_late.rs", 5000)
+    e.activeWindow.setTab(buf)
+
+    discard e.updateForFrame(
+      newBuffer(80, 24).area, getMonoTime() - initDuration(seconds = 1)
+    )
+
+    check buf.incrementalHighlight.parsedUpTo == 1999
+
+  test "a frame that shows input has the shorter time":
+    let config = newEditorConfig()
+    let e = newEditor(config)
+    e.state.timing.highlightInputFrameMs = 0
+    e.inputArrived = noInput
+    let buf = e.addLoadingRust("moe_test_frame_active_after_input.rs", 5000)
+    e.activeWindow.setTab(buf)
+    e.state.timing.highlightFrameMs = 0
+    discard e.updateForFrame(newBuffer(80, 24))
+    e.state.timing.highlightFrameMs = high(int32)
+    e.state.timing.lastInputTime = getMonoTime()
+
+    discard e.updateForFrame(newBuffer(80, 24))
+    check buf.incrementalHighlight.parsedUpTo == 2999
+
+    discard e.updateForFrame(newBuffer(80, 24))
+    check buf.incrementalHighlight.parsedUpTo == buf.len - 1
+
+  test "the first frame shows no input":
+    let config = newEditorConfig()
+    let e = newEditor(config)
+    e.state.timing.highlightFrameMs = high(int32)
+    e.state.timing.highlightInputFrameMs = 0
+    e.inputArrived = noInput
+    let buf = e.addLoadingRust("moe_test_frame_active_first.rs", 5000)
+    e.activeWindow.setTab(buf)
+    e.state.timing.lastInputTime = getMonoTime()
+
+    discard e.updateForFrame(newBuffer(80, 24))
+
+    check buf.incrementalHighlight.parsedUpTo == buf.len - 1
+
+  test "a frame with nothing left to color looks for no input":
+    let config = newEditorConfig()
+    let e = newEditor(config)
+    e.state.timing.highlightFrameMs = high(int32)
+    var looks = 0
+    e.inputArrived = proc(): bool {.closure, gcsafe, raises: [].} =
+      {.cast(gcsafe).}:
+        inc looks
+      false
+    let buf = e.addLoadingRust("moe_test_frame_active_done.rs", 3000)
+    e.activeWindow.setTab(buf)
+    discard e.updateForFrame(newBuffer(80, 24))
+    check buf.incrementalHighlight.parsedUpTo == buf.len - 1
+    looks = 0
+
+    discard e.updateForFrame(newBuffer(80, 24))
+
+    check looks == 0
 
 suite "updateForFrame - LSP overlay invalidation":
   test "single-frame edit invalidates the inlay-hint cache":

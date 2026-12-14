@@ -20,7 +20,7 @@
 when not defined(posix):
   {.error: "moe supports POSIX platforms only".}
 
-import std/[strformat, os, options, tables]
+import std/[strformat, os, options, tables, monotimes]
 
 import pkg/[celina, results, chronos]
 from std/posix import isatty, STDERR_FILENO, STDIN_FILENO, Sigset, SIGTTOU
@@ -342,8 +342,9 @@ proc blockingWait(app: AsyncApp): BlockingWait =
   )
 
 proc inputArrived(app: AsyncApp): proc(): bool {.closure, gcsafe, raises: [].} =
-  ## Whether input waits for `app`'s loop. What it reads goes back to the loop,
-  ## to be read next as if never taken.
+  ## Whether input waits for `app`'s loop, a mouse moving with no button down
+  ## aside: `handleEvent` drops it. What it reads goes back to the loop, to be
+  ## read next as if never taken.
   proc(): bool {.gcsafe, raises: [].} =
     {.cast(gcsafe).}:
       try:
@@ -351,6 +352,10 @@ proc inputArrived(app: AsyncApp): proc(): bool {.closure, gcsafe, raises: [].} =
         if events.len == 0:
           return false
         app.unreadEvents(events)
+        for ev in events:
+          if ev.kind != EventKind.Mouse or ev.mouse.kind != MouseEventKind.Move:
+            return true
+        return false
       except Exception:
         discard
       true
@@ -374,13 +379,14 @@ proc runFrame(e: Editor, area: Rect): bool =
   ## could land in the middle of the write): a terminal that exits must not
   ## close its window, and the frontend must not change, before the write is
   ## done.
+  let frameStart = getMonoTime()
   if e.waitingInPlace:
-    e.stepFrame(area)
+    e.stepFrame(area, frameStart)
     return false
   if not e.state.startUpWindowsDone:
     e.handleStartUpWindows(area.width, area.height)
   e.pollTerminalSessions()
-  e.stepFrame(area)
+  e.stepFrame(area, frameStart)
   true
 
 proc runEditor(
