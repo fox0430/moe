@@ -12,24 +12,18 @@
 #   MOE_TEST_SHARD     1-based index of the shard to run (default: 1)
 #   MOE_TEST_DRY_RUN   list the selected files and exit without running them
 #   MOE_TEST_NIM_FLAGS extra flags for `nim c`, e.g. "--opt:size"
+#
+# A sharded run prints `Timing: <file> <seconds>s` per file, which
+# tools/rebalance_shards.nim reads to update tools/test_shards.txt.
 
-import std/[algorithm, osproc, os, strutils, sequtils]
+import std/[algorithm, osproc, os, strutils, sequtils, tables, times]
+import ./test_sharding
 
 const
   # Fallback when the number of CPUs cannot be detected (countProcessors() == 0).
   FallbackJobs = 4
   DefaultTimeoutSec = 120
   DefaultCompileTimeoutSec = 600
-
-  # Tests run one at a time after the parallel batch: flaky ones that
-  # concurrent file/clipboard/etc. usage can perturb, and ones that need the
-  # display the parallel batch runs without. Adding a test here moves it to
-  # the shard its index picks, a one-time reshard of its ccache.
-  SequentialTests = [
-    "test_registers.nim", "test_terminal_handler.nim", "test_pty.nim",
-    "test_deadly_signals.nim", "test_signal_watcher.nim", "test_terminal_command.nim",
-    "test_exit_sequence.nim", "test_clipboard.nim",
-  ]
 
   # Display variables the parallel batch runs without: an editor a test creates
   # sends its yanks and deletes to the X11/Wayland selections, which every test
@@ -52,10 +46,6 @@ proc defaultJobs(): int =
   let cpus = osproc.countProcessors()
   if cpus > 0: cpus else: FallbackJobs
 
-proc parseFileList(s: string): seq[string] =
-  # Comma separated test file names, e.g. "test_a.nim,test_b.nim".
-  s.split(',').mapIt(it.strip()).filterIt(it.len > 0)
-
 proc shardConfig(): tuple[index, total: int] =
   # 1-based shard index out of `total` shards. Defaults to a single shard so
   # local runs stay unchanged; CI sets both to split the suite across runners.
@@ -77,22 +67,41 @@ proc shardConfig(): tuple[index, total: int] =
 
   (index, total)
 
-proc crc32(s: string): uint32 =
-  # Explicit so that a Nim upgrade cannot reshuffle the shards.
-  result = high(uint32)
-  for c in s:
-    result = result xor uint32(c)
-    for _ in 0 .. 7:
-      result = (result shr 1) xor (0xEDB88320'u32 and (0'u32 - (result and 1)))
-  result = not result
+proc reportTimings(
+    timings: seq[tuple[name: string, seconds: float]], shardIndex, shardTotal, jobs: int
+) =
+  ## Compile plus run time per passing file, and the shard's load as
+  ## tools/rebalance_shards.nim estimates it.
+  var sorted = timings
+  sorted.sort do(a, b: tuple[name: string, seconds: float]) -> int:
+    cmp(b.seconds, a.seconds)
+  echo ""
+  var
+    parallelSeconds: seq[float]
+    sequentialSum: float
+  for (name, seconds) in sorted:
+    echo "Timing: ", name, " ", formatFloat(seconds, ffDecimal, 1), "s"
+    if name in SequentialTests:
+      sequentialSum += seconds
+    else:
+      parallelSeconds.add seconds
+  let load = estimateLoad(parallelSeconds, sequentialSum, jobs)
 
-proc shardOf(file: string, shardTotal: int): int =
-  # By name so a test keeps its shard, and so its ccache, across commits.
-  let sequentialIndex = SequentialTests.find(file)
-  if sequentialIndex >= 0:
-    sequentialIndex mod shardTotal
-  else:
-    int(crc32(file) mod uint32(shardTotal))
+  let summaryPath = getEnv("GITHUB_STEP_SUMMARY")
+  if summaryPath.len == 0:
+    return
+  var md =
+    "### Shard " & $shardIndex & "/" & $shardTotal & ": estimated load " &
+    formatFloat(load / 60, ffDecimal, 1) & " min\n\n" & "| Test | Seconds |\n|---|---|\n"
+  for (name, seconds) in sorted[0 ..< min(10, sorted.len)]:
+    md.add "| " & name & " | " & formatFloat(seconds, ffDecimal, 1) & " |\n"
+  try:
+    let f = open(summaryPath, fmAppend)
+    defer:
+      f.close()
+    f.write(md & "\n")
+  except IOError as e:
+    echo "Could not write the step summary: ", e.msg
 
 proc main() =
   let jobs =
@@ -119,15 +128,10 @@ proc main() =
       DefaultCompileTimeoutSec
 
   let
-    excluded = parseFileList(getEnv("MOE_TEST_EXCLUDE"))
+    excluded = excludedTestFiles()
     (shardIndex, shardTotal) = shardConfig()
 
-  var discovered = toSeq(walkDir("tests", relative = true))
-    .filterIt(
-      it.kind == pcFile and it.path.startsWith("t") and it.path.endsWith(".nim")
-    )
-    .mapIt(it.path)
-    .filterIt(it notin excluded)
+  var discovered = discoverTestFiles().filterIt(it notin excluded)
 
   # Largest first: it packs the parallel batch better and keeps the order
   # deterministic regardless of what walkDir happens to return.
@@ -136,7 +140,21 @@ proc main() =
     if result == 0:
       result = cmp(a, b)
 
-  let allTestFiles = discovered.filterIt(shardOf(it, shardTotal) == shardIndex - 1)
+  # Only a sharded run reads the table, so a bad table never stops a local run.
+  let overrides =
+    if shardTotal > 1:
+      try:
+        readShardOverrides()
+      except ValueError as e:
+        quit(ShardOverridesPath & ": " & e.msg, 1)
+    else:
+      ShardOverrides()
+  if overrides.shardTotal != 0 and overrides.shardTotal != shardTotal:
+    stderr.writeLine "Warning: ",
+      ShardOverridesPath, " is for ", overrides.shardTotal, " shards, not ", shardTotal,
+      "; ignoring it. Rerun tools/rebalance_shards.nim."
+  let allTestFiles =
+    discovered.filterIt(shardOf(it, shardTotal, overrides) == shardIndex - 1)
 
   let parallelFiles = allTestFiles.filterIt(it notin SequentialTests)
   let sequentialFiles = allTestFiles.filterIt(it in SequentialTests)
@@ -147,6 +165,10 @@ proc main() =
     # without paying for a real run. stdout stays a bare file list.
     stderr.writeLine "Shard " & $shardIndex & "/" & $shardTotal & ": " & $totalFiles &
       " of " & $discovered.len & " test files"
+    let known = discoverTestFiles()
+    for file in overrides.shards.keys:
+      if file notin known:
+        stderr.writeLine "Warning: ", ShardOverridesPath, " lists missing ", file
     for file in parallelFiles & sequentialFiles:
       echo file
     quit(0)
@@ -185,11 +207,20 @@ proc main() =
 
   let commands = parallelFiles.mapIt(buildCommand(it))
 
-  var failedTests: seq[tuple[name: string, exitCode: int]]
+  var
+    failedTests: seq[tuple[name: string, exitCode: int]]
+    startedAt = newSeq[float](parallelFiles.len)
+    timings: seq[tuple[name: string, seconds: float]]
 
+  proc beforeTest(idx: int) =
+    startedAt[idx] = epochTime()
+
+  # A failed file's time says nothing about its cost, so it is left out.
   proc afterTest(idx: int, p: Process) =
     let code = p.peekExitCode()
-    if code != 0:
+    if code == 0:
+      timings.add((parallelFiles[idx], epochTime() - startedAt[idx]))
+    else:
       failedTests.add((parallelFiles[idx], code))
 
   var savedDisplay: seq[(string, string)]
@@ -207,6 +238,7 @@ proc main() =
       commands,
       n = jobs,
       options = {poParentStreams, poUsePath},
+      beforeRunEvent = beforeTest,
       afterRunEvent = afterTest,
     )
   finally:
@@ -218,13 +250,19 @@ proc main() =
   if sequentialFiles.len > 0:
     echo "\nRunning ", sequentialFiles.len, " isolated test(s) sequentially..."
     for file in sequentialFiles:
+      let start = epochTime()
       let code = execCmd(buildCommand(file))
-      if code != 0:
+      if code == 0:
+        timings.add((file, epochTime() - start))
+      else:
         failedTests.add((file, code))
         if exitCode == 0:
           exitCode = code
 
   echo "\nFinished ", totalFiles, " files"
+
+  if shardTotal > 1:
+    reportTimings(timings, shardIndex, shardTotal, jobs)
 
   if failedTests.len > 0:
     echo "\nFailed (", failedTests.len, "/", totalFiles, "):"
