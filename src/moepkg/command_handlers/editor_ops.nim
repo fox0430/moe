@@ -108,30 +108,53 @@ proc modifiedBufferCountExcept*(e: Editor, exclude: TextBuffer): int =
     if buf != exclude and buf.isModified:
       result.inc
 
-proc hiddenChange(e: Editor): Option[TextBuffer] =
-  ## A modified buffer no window shows, which a forced close of the last
-  ## window would lose with the session, as Vim's `:q!` finds it
-  ## (check_changed_any). A window the session ends with, such as a Help
-  ## window, holds nothing that survives it.
-  for buf in e.buffers:
-    if not buf.isModified:
-      continue
-    var held = false
-    for win in e.windowManager.windows:
-      if e.keepsSession(win) and e.holds(win, buf):
-        held = true
-        break
-    if not held:
-      return some(buf)
+type QuitBlocker* = object
+  ## What keeps `:quit` of the last window from ending the session, found by
+  ## `quitBlocker`.
+  id*: BufferId
+  job*: bool ## A running Terminal job, else a change.
 
-proc hiddenChangeError(buf: TextBuffer): string =
-  ## Vim's E162 for `buf`, found by `hiddenChange`: a session's name, else the
-  ## file's.
+proc heldBySession(e: Editor, buf: TextBuffer): bool =
+  ## Whether a window that keeps the session holds `buf`. A window the session
+  ## ends with, such as a Help window, holds nothing that survives it.
+  for win in e.windowManager.windows:
+    if e.keepsSession(win) and e.holds(win, buf):
+      return true
+
+proc quitBlocker(
+    e: Editor, hiddenOnly: bool, spare = none(BufferId)
+): Option[QuitBlocker] =
+  ## The change or running job that ending the session would lose, found as
+  ## Vim's check_changed_any: the active window's buffers, then those of the
+  ## other windows, then every buffer by number. `hiddenOnly`, that of `!`,
+  ## skips the changes a window keeping the session holds; of the jobs, `!`
+  ## ends only `spare`, the one the window shows.
+  var ids: seq[BufferId]
+  for win in @[e.activeWindow] & e.windowManager.windows:
+    for buf in e.heldBuffers(win):
+      ids.add buf.id
+  for buf in e.listedBuffers:
+    ids.add buf.id
+  for id in ids:
+    if some(id) == spare:
+      continue
+    let buf = e.bufferById(id)
+    if buf.isNone:
+      continue
+    let job = e.isJobRunning(id)
+    if not (job or buf.get.isModified):
+      continue
+    if hiddenOnly and not job and e.heldBySession(buf.get):
+      continue
+    return some(QuitBlocker(id: id, job: job))
+
+proc changeError(buf: TextBuffer): string =
+  ## Vim's E162 for `buf`: a session's name, else the file's.
   let name = buf.displayName.get(buf.bufferName.get("[No Name]"))
   "No write since last change for buffer \"" & name & "\" (use :qa! to discard)"
 
 proc closeLastWindowError*(e: Editor, visible: TextBuffer): string =
-  ## Error for closing the last window, which ends the session, while any
+  ## Error for `:close` of the last window, which ends the session, while any
   ## buffer is modified, or "" when none is. `visible` counts too: `C-w c`
   ## reaches the close without the check `:q` makes. The hint names `:qa!`
   ## where `:q!` would refuse too.
@@ -140,7 +163,10 @@ proc closeLastWindowError*(e: Editor, visible: TextBuffer): string =
     if buf != visible and buf.isModified:
       others.inc
   let hint =
-    if e.hiddenChange().isSome: " (use :qa! to discard)" else: " (use :q! to discard)"
+    if e.quitBlocker(hiddenOnly = true).isSome:
+      " (use :qa! to discard)"
+    else:
+      " (use :q! to discard)"
   if visible.isModified:
     if others == 0:
       return "No write since last change" & hint
@@ -150,15 +176,16 @@ proc closeLastWindowError*(e: Editor, visible: TextBuffer): string =
   "No write since last change: " & $others & " other buffer" &
     (if others > 1: "s" else: "") & " modified" & hint
 
-when not defined(moe.embedded):
-  proc showJob(e: Editor, id: BufferId): Result[void, string] =
-    ## As Vim's check_changed_any: go to a window that shows the job, else
-    ## show it in the active one.
-    for i, win in e.windowManager.windows:
-      if e.isShowingTab(win, id):
-        e.focusWindow(i)
-        return ok()
-    e.tryActivateBuffer(id)
+proc showBlocker(e: Editor, id: BufferId): Result[void, string] =
+  ## As Vim's check_changed_any: stay where the active window shows `id`, else
+  ## go to a window that shows it, else show it in the active one.
+  if e.isShowingTab(e.activeWindow, id):
+    return ok()
+  for i, win in e.windowManager.windows:
+    if e.isShowingTab(win, id):
+      e.focusWindow(i)
+      return ok()
+  e.tryActivateBuffer(id)
 
 proc runningJob*(e: Editor, spare = none(BufferId)): Option[BufferId] =
   ## The running Terminal job a quit would kill, found as Vim's E947 does:
@@ -188,7 +215,7 @@ proc refuseQuitFor*(
   when not defined(moe.embedded):
     let shown =
       if show:
-        e.showJob(job)
+        e.showBlocker(job)
       else:
         Result[void, string].ok()
     # The job is shown in its session's sub-mode; taking keys, a typed `:`
@@ -228,26 +255,22 @@ type
     cvClose ## The window closes and the session goes on.
     cvEndSession ## The window is the session's last, so the session ends.
     cvRefuse
-      ## Changes keep the window; `message` says which. `hidden` is the buffer
-      ## no window shows that refuses a forced close of the last window, which
-      ## `:q!` goes to as Vim does.
-    cvRefuseJob ## A running job, `job`, keeps the session from ending.
+      ## A change or a job keeps the window: `blocker`, which the refusal
+      ## brings into view, else the window's own change `message` says.
 
   CloseVerdict* = object
     ## What closing the active window comes to, decided before anything moves.
     case kind*: CloseVerdictKind
     of cvRefuse:
       message*: string
-      hidden*: Option[BufferId]
-    of cvRefuseJob:
-      job*: BufferId
+      blocker*: Option[QuitBlocker]
     of cvClose, cvEndSession:
       discard
 
 proc closeVerdict*(e: Editor, force, asQuit: bool): CloseVerdict =
   ## The checks of Vim's `:quit` (`asQuit`) or `:close`, in its order: the
-  ## window's own changes, then those the session would lose, then a running
-  ## job. Touches nothing. `force` ends the job the window shows.
+  ## window's own changes, then on the last window what the session would
+  ## lose. Touches nothing. `force` ends the job the window shows.
   let win = e.activeWindow
   let shown = win.buffer
   if asQuit and not force:
@@ -263,41 +286,56 @@ proc closeVerdict*(e: Editor, force, asQuit: bool): CloseVerdict =
       e.windowManager.windows.len <= 1
   if not lastWindow:
     return CloseVerdict(kind: cvClose)
-  # `!` discards only what a window shows, as Vim's check_changed_any.
-  if force:
-    let hidden = e.hiddenChange()
-    if hidden.isSome:
-      return CloseVerdict(
-        kind: cvRefuse,
-        message: hidden.get.hiddenChangeError,
-        hidden: some(hidden.get.id),
-      )
-  else:
-    let discardErr = e.closeLastWindowError(shown)
-    if discardErr.len > 0:
-      return CloseVerdict(kind: cvRefuse, message: discardErr)
   var spare = none(BufferId)
   when not defined(moe.embedded):
     if force and e.isShowingTab(win, win.tabBufferId):
       spare = some(win.tabBufferId)
+  if asQuit:
+    # `!` gives up only what the window holds.
+    let blocker = e.quitBlocker(hiddenOnly = force, spare)
+    if blocker.isSome:
+      return CloseVerdict(kind: cvRefuse, blocker: blocker)
+    return CloseVerdict(kind: cvEndSession)
+  # Vim refuses `:close` of the last window (E444); moe ends the session,
+  # showing a job but not a change. `!` gives up only what the window holds.
+  if force:
+    let blocker = e.quitBlocker(hiddenOnly = true, spare)
+    if blocker.isSome:
+      return CloseVerdict(kind: cvRefuse, blocker: blocker)
+  else:
+    let discardErr = e.closeLastWindowError(shown)
+    if discardErr.len > 0:
+      return CloseVerdict(kind: cvRefuse, message: discardErr)
   let job = e.runningJob(spare)
   if job.isSome:
-    return CloseVerdict(kind: cvRefuseJob, job: job.get)
+    return
+      CloseVerdict(kind: cvRefuse, blocker: some(QuitBlocker(id: job.get, job: true)))
   CloseVerdict(kind: cvEndSession)
 
 proc refuseClose*(e: Editor, verdict: CloseVerdict, wrote = "") =
-  ## Report a refusing `verdict` as Vim's error, which ends a mapping. A job
-  ## is brought into view. `wrote` says what a write before the close wrote.
+  ## Report a refusing `verdict` as Vim's error, which ends a mapping, and
+  ## bring what refused into view. `wrote` says what a write before the close
+  ## wrote.
   case verdict.kind
   of cvRefuse:
+    var message = verdict.message
+    if verdict.blocker.isSome:
+      let blocker = verdict.blocker.get
+      if blocker.job:
+        e.refuseQuitFor(blocker.id, show = true, wrote)
+        return
+      let buf = e.bufferById(blocker.id)
+      if buf.isSome:
+        message = buf.get.changeError
+      let shown = e.showBlocker(blocker.id)
+      if shown.isErr:
+        message &= "; " & shown.error
     e.state.statusMessage =
       if wrote.len > 0:
-        wrote & "; " & verdict.message
+        wrote & "; " & message
       else:
-        verdict.message
+        message
     e.state.beep()
-  of cvRefuseJob:
-    e.refuseQuitFor(verdict.job, show = true, wrote)
   of cvClose, cvEndSession:
     discard
 
@@ -319,16 +357,11 @@ proc refuseCloseForShownJob(e: Editor): bool =
     let job = win.tabBufferId
     if not e.showsRunningJob(win):
       return false
-    # `:q!` ends the job only with the last window holding it, and on the last
-    # window it ends the session, which another job keeps.
+    # `:q!` ends the job only with the last window holding it, even where it
+    # is then refused over another job or change.
     let jobBuffer = e.bufferById(job)
     let endKeys =
-      if jobBuffer.isSome and e.holderCount(jobBuffer.get) > 1:
-        ":bd!"
-      elif e.isLastSessionWindow() and e.runningJob(spare = some(job)).isSome:
-        ":qa!"
-      else:
-        ":q!"
+      if jobBuffer.isSome and e.holderCount(jobBuffer.get) > 1: ":bd!" else: ":q!"
     e.refuseQuitFor(job, show = false, endKeys = endKeys)
     true
 

@@ -3267,11 +3267,12 @@ suite "handleCommandModeEvent - all command mode commands execute":
     check not e.state.isCommandOverlay
     check e.state.input.line.text == ""
 
-  test ":q refuses to quit while a background buffer is modified":
+  test ":q on the last window goes to a modified background buffer, as Vim":
     # An LSP rename edits every file it touches in a buffer that joins no
     # window; quitting on the active buffer alone would drop the rest of it.
     let e = createTestEditorWithBuffer("hello")
-    e.activeBuffer.markSaved()
+    let shown = e.activeBuffer
+    shown.markSaved()
     let background = newTextBuffer("world")
     e.addBuffer(background)
     discard background.insertText(BufferPosition(line: 0, column: 5), "!")
@@ -3280,9 +3281,12 @@ suite "handleCommandModeEvent - all command mode commands execute":
 
     let cont = handleCommandModeEvent(e, makeEnterEvent())
 
+    # Vim's check_changed_any shows the change the session would lose.
     check cont == true
-    check "other buffer" in e.state.statusMessage
+    check e.activeBuffer == background
     check background.isModified
+    check not shown.isModified
+    check "No write since last change for buffer \"[No Name]\"" in e.state.statusMessage
 
   test ":q! refuses over a modified background buffer, as Vim's E162":
     let e = createTestEditorWithBuffer("hello")
@@ -3297,7 +3301,7 @@ suite "handleCommandModeEvent - all command mode commands execute":
     check "No write since last change for buffer \"[No Name]\"" in e.state.statusMessage
     check background.isModified
 
-  test ":x on a clean buffer refuses while a background buffer is modified":
+  test ":x on a clean buffer goes to a modified background buffer":
     let e = createTestEditorWithBuffer("hello")
     e.activeBuffer.markSaved()
     let background = newTextBuffer("world")
@@ -3309,6 +3313,7 @@ suite "handleCommandModeEvent - all command mode commands execute":
     let cont = handleCommandModeEvent(e, makeEnterEvent())
 
     check cont == true
+    check e.activeBuffer == background
     check "No write since last change" in e.state.statusMessage
 
   test ":b 0 switch to buffer":
@@ -8367,6 +8372,20 @@ suite "Ctrl-w window commands in special modes":
       HandlerResult(kind: hrCloseWindow, forceClose: true), e.activeBuffer()
     )
 
+  test "Forced close of the last window stops at a hidden change":
+    let (e, path) = editorOnTempFile("moe_ctrlw_close_last_force_hidden.txt")
+    defer:
+      removeFile(path)
+    let background = newTextBuffer("world")
+    e.addBuffer(background)
+    discard background.insertText(BufferPosition(line: 0, column: 5), "!")
+
+    check e.processResult(
+      HandlerResult(kind: hrCloseWindow, forceClose: true), e.activeBuffer()
+    )
+    check e.state.statusMessage.startsWith("No write since last change for buffer")
+    check e.activeBuffer == background
+
   test ":q! quits with a modified visible buffer":
     let (e, path) = editorOnTempFile("moe_q_force_modified.txt")
     defer:
@@ -8604,36 +8623,45 @@ suite ":wq, :x and ZZ close only their window":
       check e.handleKeyCombo(parseKeyCombo(key).get)
     require e.state.editState.visualBlockInsertContext.isSome
 
-    # As an Insert-mode binding of save-and-quit gives it.
-    check e.processResult(HandlerResult(kind: hrSaveAndQuit), e.activeBuffer)
+    check e.handleKeyCombo(KeyCombo(isSpecial: false, char: "o", modifiers: {kmCtrl}))
+    check e.typeKeys(":wq")
+    check e.handleKeyCombo(KeyCombo(isSpecial: true, special: skEnter))
 
     check e.windowManager.windows.len == 1
     check readFile(path) == "xabc\nxdef\n"
     check e.state.editState.visualBlockInsertContext.isNone
 
-  test "a refused :wq from Insert drops the auto-indent, as Ctrl-o, and goes on typing":
+  test "a :wq from Ctrl-o drops the auto-indent and types on in a hidden change":
     let dir = createTempDir("moe_wq_split", "")
     defer:
       removeDir(dir)
     let e = newEditor(newEditorConfig())
     discard e.openFile(dir, "b.txt")
-    check e.activeBuffer.insertText(BufferPosition(line: 0, column: 0), "B:").isOk
+    let hidden = e.activeBuffer
+    check hidden.insertText(BufferPosition(line: 0, column: 0), "B:").isOk
     let path = dir / "a.txt"
     writeFile(path, "  foo\n")
     require e.editFile(path).isOk
+    let shown = e.activeBuffer
     check e.typeKeys("o")
-    require e.activeBuffer.getLine(1) == "  "
+    require shown.getLine(1) == "  "
 
-    # As an Insert-mode binding of save-and-quit gives it.
-    check e.processResult(HandlerResult(kind: hrSaveAndQuit), e.activeBuffer)
+    check e.handleKeyCombo(KeyCombo(isSpecial: false, char: "o", modifiers: {kmCtrl}))
+    check e.typeKeys(":wq")
+    check e.handleKeyCombo(KeyCombo(isSpecial: true, special: skEnter))
 
+    # Vim 9.2: the write stands, the window goes to the change the session
+    # would lose and Insert resumes there.
     check e.state.statusMessage.startsWith(
-      "Saved: " & path & "; No write since last change"
+      "Saved: " & path & "; No write since last change for buffer"
     )
     check readFile(path) == "  foo\n\n"
+    check shown.getLine(1) == ""
+    check not shown.isModified
+    check e.activeBuffer == hidden
     check e.state.mode == EditorMode.Insert
-    check e.activeBuffer.getLine(1) == ""
-    check e.activeWindow.cursor == BufferPosition(line: 1, column: 0)
+    check e.typeKeys("Z")
+    check "Z" in hidden.getLine(0)
 
   test "a :wq from Insert whose write fails drops the auto-indent and goes on typing":
     let dir = createTempDir("moe_wq_split", "")
@@ -8661,29 +8689,35 @@ suite ":wq, :x and ZZ close only their window":
     check e.activeBuffer.getLine(1) == ""
     check e.activeWindow.cursor == BufferPosition(line: 1, column: 0)
 
-  test "a refused :wq from a Visual-block insert ends the block insert, as Ctrl-o":
+  test "a :wq from a Visual-block insert ends the block insert before going to a hidden change":
     let dir = createTempDir("moe_wq_split", "")
     defer:
       removeDir(dir)
     let e = newEditor(newEditorConfig())
     discard e.openFile(dir, "b.txt")
+    let hidden = e.activeBuffer
     check e.activeBuffer.insertText(BufferPosition(line: 0, column: 0), "B:").isOk
     let path = dir / "a.txt"
     writeFile(path, "abc\ndef\n")
     require e.editFile(path).isOk
+    let blockBuffer = e.activeBuffer
     for key in ["C-v", "j", "I", "x"]:
       check e.handleKeyCombo(parseKeyCombo(key).get)
 
-    check e.processResult(HandlerResult(kind: hrSaveAndQuit), e.activeBuffer)
+    check e.handleKeyCombo(KeyCombo(isSpecial: false, char: "o", modifiers: {kmCtrl}))
+    check e.typeKeys(":wq")
+    check e.handleKeyCombo(KeyCombo(isSpecial: true, special: skEnter))
 
     check e.state.statusMessage.contains("No write since last change")
     check readFile(path) == "xabc\nxdef\n"
     check e.state.editState.visualBlockInsertContext.isNone
-    check e.state.mode == EditorMode.Insert
+    check e.activeBuffer == hidden
+    check hidden.getLine(0) == "B:orig"
     # As in Vim, what is typed after is not copied.
+    check e.state.mode == EditorMode.Insert
     check e.typeKeys("y")
     check e.handleKeyCombo(KeyCombo(isSpecial: true, special: skEscape))
-    check e.activeBuffer.getLine(1) == "xdef"
+    check blockBuffer.getLine(1) == "xdef"
 
   test "a :wq from Replace refused by the write goes on in Replace":
     let e = newEditor(newEditorConfig())
@@ -8752,7 +8786,7 @@ suite ":wq, :x and ZZ close only their window":
     check not e.state.snippetSession.active
     check not e.activeBuffer.isModified
 
-  test ":wq on the last window writes, then refuses over another modified buffer":
+  test ":wq on the last window writes, then goes to another modified buffer":
     let dir = createTempDir("moe_wq_split", "")
     defer:
       removeDir(dir)
@@ -8763,12 +8797,19 @@ suite ":wq, :x and ZZ close only their window":
     e.addBuffer(background)
     discard background.insertText(BufferPosition(line: 0, column: 5), "!")
 
+    let shown = e.activeBuffer
+
     check e.typeCommand("wq")
 
+    # moe keeps the buffer `:wq` wrote, where Vim unloads it.
     check readFile(path) == "A:orig\n"
-    check e.state.statusMessage.startsWith("Saved: " & path & "; ")
-    check "other buffer" in e.state.statusMessage
+    check e.state.statusMessage.startsWith(
+      "Saved: " & path & "; No write since last change for buffer"
+    )
+    check e.activeBuffer == background
     check background.isModified
+    check e.bufferIndexById(shown.id) >= 0
+    check shown.getLine(0) == "A:orig"
 
   test ":wq in a split keeps the window when the write fails":
     let dir = createTempDir("moe_wq_split", "")
@@ -8825,7 +8866,7 @@ suite ":wq, :x and ZZ close only their window":
 
     check readFile(path) == "A:orig\n"
 
-  test ":wq beside a split viewer still refuses over another modified buffer":
+  test ":wq beside a split viewer goes to another modified buffer":
     let dir = createTempDir("moe_wq_split", "")
     defer:
       removeDir(dir)
@@ -8844,7 +8885,10 @@ suite ":wq, :x and ZZ close only their window":
 
     check e.typeCommand("wq")
 
-    check e.state.statusMessage.contains("other buffer")
+    check e.windowManager.windows.len == 2
+    check e.activeWindow == fileWin
+    check e.activeBuffer == other
+    check e.state.statusMessage.contains("No write since last change for buffer")
     check other.isModified
 
   test ":x in a split Help viewer closes only that window":
@@ -9140,6 +9184,54 @@ suite ":q ends the session beside only the sidebar and split Help, as Vim's only
     check shown.getLine(0) == "orig"
     check e.state.statusMessage.startsWith("No write since last change for buffer")
     check e.state.statusMessage.contains("b.txt")
+
+  test ":q on the last window goes to a hidden change and keeps its buffer, as Vim":
+    let dir = createTempDir("moe_q_aux", "")
+    defer:
+      removeDir(dir)
+    let e = newEditor(newEditorConfig())
+    discard e.openFile(dir, "b.txt")
+    let hidden = e.activeBuffer
+    check hidden.insertText(BufferPosition(line: 0, column: 0), "B:").isOk
+    let path = dir / "a.txt"
+    writeFile(path, "orig\n")
+    require e.editFile(path).isOk
+    let shown = e.activeBuffer
+    require shown != hidden
+
+    check e.typeCommand("q")
+
+    # Vim 9.2 unloads the window's buffer, which stays listed; it has no
+    # changes to lose.
+    check e.windowManager.windows.len == 1
+    check e.activeBuffer == hidden
+    check hidden.isModified
+    check e.bufferIndexById(shown.id) >= 0
+    check e.state.statusMessage.startsWith("No write since last change for buffer")
+    check e.state.statusMessage.contains("b.txt")
+
+  test "Ctrl-w q on the last window goes to a hidden change, Ctrl-w c does not":
+    let dir = createTempDir("moe_q_aux", "")
+    defer:
+      removeDir(dir)
+    let e = newEditor(newEditorConfig())
+    discard e.openFile(dir, "b.txt")
+    let hidden = e.activeBuffer
+    check hidden.insertText(BufferPosition(line: 0, column: 0), "B:").isOk
+    let path = dir / "a.txt"
+    writeFile(path, "orig\n")
+    require e.editFile(path).isOk
+    let shown = e.activeBuffer
+    require shown != hidden
+
+    # Vim's `:close` refuses the last window without looking for changes.
+    check e.handleKeyCombo(KeyCombo(isSpecial: false, char: "w", modifiers: {kmCtrl}))
+    check e.handleKeyCombo(KeyCombo(isSpecial: false, char: "c", modifiers: {}))
+    check e.activeBuffer == shown
+
+    check e.handleKeyCombo(KeyCombo(isSpecial: false, char: "w", modifiers: {kmCtrl}))
+    check e.handleKeyCombo(KeyCombo(isSpecial: false, char: "q", modifiers: {}))
+    check e.activeBuffer == hidden
 
   test ":q! from forced Insert goes to a hidden change with the session ended first":
     let dir = createTempDir("moe_q_aux", "")

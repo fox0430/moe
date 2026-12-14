@@ -965,6 +965,115 @@ suite "Terminal tabs - a running job keeps the editor open":
     check e.terminalStates.hasKey(termBuf.id)
     checkOnSession(e, e.activeWindow, termBuf)
 
+  test ":q on the last window stays on the job it shows over a hidden change, as Vim":
+    let dir = createTempDir("moe_quit_job", "")
+    defer:
+      removeDir(dir)
+    let e = createTestEditor()
+    let edited = e.editedFile(dir).buffer
+    let termBuf = registerFakeTerminal(e, "bash")
+    discard e.enterNormal()
+
+    check not e.quits("q")
+
+    check e.state.statusMessage.startsWith(JobRunning)
+    checkOnSession(e, e.activeWindow, termBuf)
+    check edited.isModified
+
+  test ":q! on the last window ends the job it shows and goes to a hidden change, as Vim":
+    let dir = createTempDir("moe_quit_job", "")
+    defer:
+      removeDir(dir)
+    let e = createTestEditor()
+    let edited = e.editedFile(dir).buffer
+    let termBuf = registerFakeTerminal(e, "bash")
+    discard e.enterNormal()
+
+    check not e.quits("q!")
+
+    check e.state.statusMessage.startsWith("No write since last change for buffer")
+    check e.activeBuffer == edited
+    check edited.isModified
+    check not e.terminalStates.hasKey(termBuf.id)
+
+  for jobFirst in [true, false]:
+    test ":q on the last window goes to the first by number of a hidden job and change (job first: " &
+      $jobFirst & ")":
+      let dir = createTempDir("moe_quit_job", "")
+      defer:
+        removeDir(dir)
+      let e = createTestEditor()
+      let start = e.activeBuffer
+      var termBuf: TextBuffer
+      if jobFirst:
+        termBuf = registerFakeTerminal(e, "bash")
+        require e.tryActivateBuffer(start.id).isOk
+      writeFile(dir / "b.txt", "b\n")
+      e.runCommand("e " & dir / "b.txt")
+      let edited = e.activeBuffer
+      require edited != start
+      check edited.insertText(BufferPosition(line: 0, column: 0), "B:").isOk
+      if not jobFirst:
+        termBuf = registerFakeTerminal(e, "bash")
+      require e.tryActivateBuffer(start.id).isOk
+      require e.activeWindow.mode == EditorMode.Normal
+
+      check not e.quits("q")
+
+      if jobFirst:
+        check e.state.statusMessage.startsWith(JobRunning)
+        checkOnSession(e, e.activeWindow, termBuf)
+      else:
+        check e.state.statusMessage.startsWith("No write since last change for buffer")
+        check e.activeBuffer == edited
+
+  test ":q on the last window leaves an ended session for a hidden change, which closes it":
+    let dir = createTempDir("moe_quit_job", "")
+    defer:
+      removeDir(dir)
+    let e = createTestEditor()
+    let edited = e.editedFile(dir).buffer
+    let termBuf = registerFakeTerminal(e, "bash")
+    discard e.enterNormal()
+    e.endJob(termBuf.id)
+
+    check not e.quits("q")
+
+    check e.state.statusMessage.startsWith("No write since last change for buffer")
+    check e.activeBuffer == edited
+    check not e.terminalStates.hasKey(termBuf.id)
+
+  test ":q! refused over a hidden job says it discarded the window's changes":
+    let dir = createTempDir("moe_quit_job", "")
+    defer:
+      removeDir(dir)
+    let e = createTestEditor()
+    let (path, edited) = e.editedFile(dir)
+    let termBuf = e.hiddenJob()
+
+    check not e.quits("q!")
+
+    let lines = e.state.statusMessage.splitLines
+    check lines.len == 2
+    check lines[0].startsWith(JobRunning)
+    check lines[1] == "Discarded changes to \"" & path & "\""
+    checkOnSession(e, e.activeWindow, termBuf)
+    check not edited.isModified
+
+  test ":q! refused over a hidden change says it ended the job the window showed":
+    let dir = createTempDir("moe_quit_job", "")
+    defer:
+      removeDir(dir)
+    let e = createTestEditor()
+    discard e.editedFile(dir)
+    let termBuf = registerFakeTerminal(e, "bash")
+    discard e.enterNormal()
+
+    check not e.quits("q!")
+
+    check e.state.statusMessage.splitLines[^1] == "Ended the job in \"[Terminal: bash]\""
+    check not e.terminalStates.hasKey(termBuf.id)
+
   test ":q! still refuses for a job another session runs":
     let e = createTestEditor()
     let hidden = registerFakeTerminal(e, "bash")
@@ -973,8 +1082,11 @@ suite "Terminal tabs - a running job keeps the editor open":
 
     check not e.quits("q!")
 
-    check e.state.statusMessage ==
-      "Job still running in buffer \"[Terminal: bash]\"" & InputQuitHint
+    check e.state.statusMessage.splitLines ==
+      @[
+        "Job still running in buffer \"[Terminal: bash]\"" & InputQuitHint,
+        "Ended the job in \"[Terminal: bash (1)]\"",
+      ]
     check e.activeWindow.tabBufferId == hidden.id
 
   for command in ["qa!", "wqa!", "cq", "restart!"]:
@@ -1034,7 +1146,7 @@ suite "Terminal tabs - a running job keeps the editor open":
     check not fileBuf.inTransaction
     check not fileBuf.isModified
 
-  test ":wq on the last window showing a job names :qa! while another job runs":
+  test ":wq on the last window showing a job names :q!, which ends it, while another job runs":
     let e = createTestEditor()
     discard registerFakeTerminal(e, "bash")
     discard registerFakeTerminal(e, "bash")
@@ -1042,7 +1154,7 @@ suite "Terminal tabs - a running job keeps the editor open":
 
     check not e.quits("wq")
 
-    check e.state.statusMessage.endsWith(QuitHint)
+    check e.state.statusMessage.endsWith(" (use :q! to end it)")
 
   test "ZZ writes, then is refused and shows the job":
     let dir = createTempDir("moe_quit_job", "")
