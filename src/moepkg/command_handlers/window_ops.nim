@@ -20,7 +20,7 @@
 ## Buffer / window switching and layout side effects, split out of
 ## result_processor.nim.
 
-import std/options
+import std/[options, strutils]
 
 when not defined(moe.embedded):
   import std/sequtils
@@ -32,48 +32,86 @@ import ../[editor, types, viewer_mode, window_manager, fold_open]
 import editor_ops, handler_result
 
 when not defined(moe.embedded):
-  proc closeSessionOutOfView(e: Editor, id: BufferId, force: bool) =
+  proc closeSessionOutOfView(e: Editor, id: BufferId, force: bool): bool =
     ## A Terminal session outlives its windows as a buffer does. As in Vim, one
     ## that has ended goes with the last of them, and `:q!` ends a running one.
+    ## Returns whether a running job was ended.
     if not e.isTerminalBuffer(id) or (e.isJobRunning(id) and not force):
-      return
+      return false
     let buffer = e.bufferById(id)
     if buffer.isSome and e.holderCount(buffer.get) > 0:
-      return
+      return false
+    result = e.isJobRunning(id)
     e.closeTerminalBuffer(id)
 
-proc discardChangesOutOfView(e: Editor, held: seq[TextBuffer]): string =
+type GaveUp = object ## What `giveUp` let go of.
+  lost: seq[string] ## Each change dropped and job ended, as the status says it.
+  failed: string ## Why a change could not be dropped, or "".
+
+proc discardChangesOutOfView(e: Editor, held: seq[TextBuffer], gave: var GaveUp) =
   ## As Vim's `:q!`, which unloads the buffer of the window it gives up:
   ## changes no other window holds are lost. A file is read back from disk and
   ## its undo history goes, as `:e!`; a buffer with no file goes, as `:bd!`.
-  ## Returns why a change could not be dropped, or "".
   for buf in held:
     if not buf.isModified or buf.isUtilityBuffer or e.isTerminalBuffer(buf.id) or
         e.bufferIndexById(buf.id) < 0 or e.holderCount(buf) > 0:
       continue
+    let name = buf.bufferName.get(
+      if buf.fullPath.isSome:
+        $buf.fullPath.get
+      else:
+        "[No Name]"
+    )
     if buf.fullPath.isNone:
       discard e.deleteBufferById(buf.id)
+      gave.lost.add "Discarded changes to \"" & name & "\""
       continue
     let reloaded = e.reloadBuffer(buf, roUser)
     if reloaded.isErr:
       # The changes stay rather than go with nothing read in their place.
-      if result.len > 0:
-        result.add "; "
-      result.add "Cannot discard changes to " & buf.bufferName.get($buf.fullPath.get) &
-        ": " & reloaded.error
+      if gave.failed.len > 0:
+        gave.failed.add "; "
+      gave.failed.add "Cannot discard changes to " & name & ": " & reloaded.error
+    else:
+      gave.lost.add "Discarded changes to \"" & name & "\""
 
-proc abandonToHiddenChange*(e: Editor, hidden: BufferId): string =
-  ## As Vim's `:q!` in the last window while `hidden`, a buffer no window
-  ## shows, has changes: the session stays, and the window goes to `hidden`
-  ## and drops the changes it held, as a closed one does. Returns why a change
-  ## could not be dropped, or "".
-  let held = e.heldBuffers(e.activeWindow)
+proc giveUp(
+    e: Editor, held: seq[TextBuffer], tab: BufferId, endsTabJob, discardChanges: bool
+): GaveUp =
+  ## As Vim's unload of the buffer a window gave up, once no window holds it:
+  ## a session that has ended goes, `endsTabJob` ends the job of `tab`, and
+  ## `discardChanges`, that of `:q!`, drops the changes of `held`.
+  when not defined(moe.embedded):
+    let buffer = e.bufferById(tab)
+    let name =
+      if buffer.isSome:
+        buffer.get.displayName.get("")
+      else:
+        ""
+    if e.closeSessionOutOfView(tab, endsTabJob):
+      result.lost.add "Ended the job in \"" & name & "\""
+  if discardChanges:
+    e.discardChangesOutOfView(held, result)
+
+proc refuseQuit*(e: Editor, verdict: CloseVerdict, discardChanges: bool) =
+  ## Refuse the close as `verdict` says. When the refusal takes the window to
+  ## what refused, the window gives up what it held as Vim unloads its buffer:
+  ## a session that has ended goes, and on `:q!` (`discardChanges`) the job it
+  ## showed ends and its changes go, which the status line then says.
+  let win = e.activeWindow
+  let held = e.heldBuffers(win)
+  let tab = win.tabBufferId
+  var endsTabJob = false
+  when not defined(moe.embedded):
+    endsTabJob = discardChanges and e.isShowingTab(win, tab)
   # As on `:b`, the move ends the Insert session and the viewer of the window
   # (`moveWindowToTab`), so neither is left on what is read back.
-  if e.tryActivateBuffer(hidden).isErr:
-    # The FileTree sidebar keeps its tab, and what it holds with it.
-    return ""
-  e.discardChangesOutOfView(held)
+  e.refuseClose(verdict)
+  let gave = e.giveUp(held, tab, endsTabJob, discardChanges)
+  if gave.lost.len > 0:
+    e.appendStatus(gave.lost.join("; "))
+  if gave.failed.len > 0:
+    e.appendStatus(gave.failed)
 
 proc applyClose*(e: Editor, force: bool, discardChanges = false): bool =
   ## Close the active window that `closeVerdict` lets close with the session
@@ -94,18 +132,17 @@ proc applyClose*(e: Editor, force: bool, discardChanges = false): bool =
   if e.state.mode in {EditorMode.Insert, EditorMode.Replace}:
     # An in-place viewer's teardown resumed the Insert it covered.
     e.finalizeModeForFocusMove()
-  when not defined(moe.embedded):
-    let tab = activeWin.tabBufferId
+  let tab = activeWin.tabBufferId
   let held = e.heldBuffers(activeWin)
   if e.closeWindow():
     return false
+  var endsJob = false
   when not defined(moe.embedded):
-    e.closeSessionOutOfView(tab, endsTabJob)
-  if discardChanges:
-    let failed = e.discardChangesOutOfView(held)
-    if failed.len > 0:
-      e.state.statusMessage = failed
-      e.state.beep()
+    endsJob = endsTabJob
+  let failed = e.giveUp(held, tab, endsJob, discardChanges).failed
+  if failed.len > 0:
+    e.state.statusMessage = failed
+    e.state.beep()
   true
 
 proc processWindowResult*(e: Editor, r: HandlerResult, activeBuffer: TextBuffer): bool =
@@ -196,7 +233,7 @@ proc processWindowResult*(e: Editor, r: HandlerResult, activeBuffer: TextBuffer)
       e.setActiveWindowScreenCursor(e.activeWindow)
     when not defined(moe.embedded):
       for tab in closedTabs:
-        e.closeSessionOutOfView(tab, force = false)
+        discard e.closeSessionOutOfView(tab, force = false)
     return true
   of hrBufferDelete:
     let deleteResult =

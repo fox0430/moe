@@ -1069,7 +1069,9 @@ bool, open the enum popup, or start editing an int/float/string/color.
 | `conflictprev` | Jump to previous git merge conflict block |
 <!-- AUTO-GEN:end CommandMode -->
 
-`bnext`, `bprev`, `bfirst` and `blast` show, in the active window, the next, previous, lowest-numbered and highest-numbered buffer of the list, as Vim does. `bnext` and `bprev` wrap around, and reach every buffer `:ls` lists, also those no window shows (for example after `:q` closed their window). In the FileTree they are refused with E1513, as in a Vim window with 'winfixbuf'. `:q!` (and `ZQ`) is the exception, as in Vim: changes in a buffer no other window shows are discarded with the window, a file being read back from disk and a buffer with no file removed. On the last window, while a buffer no window shows has changes, `:q!` does not quit: the window goes to that buffer and discards its own changes.
+`bnext`, `bprev`, `bfirst` and `blast` show, in the active window, the next, previous, lowest-numbered and highest-numbered buffer of the list, as Vim does. `bnext` and `bprev` wrap around, and reach every buffer `:ls` lists, also those no window shows (for example after `:q` closed their window). In the FileTree they are refused with E1513, as in a Vim window with 'winfixbuf'.
+
+Closing a window keeps its buffer in the list. `:q!` (and `ZQ`) is the exception, as in Vim: changes in a buffer no other window shows are discarded with the window, a file being read back from disk and a buffer with no file removed, and a Terminal job the window shows ends. On the last window, `:q`, `:q!`, `Ctrl-w q`, `:wq`, `:wq!`, `:x`, `:x!` and `ZZ` do not quit while another buffer has changes or a Terminal job still runs: the window goes to the first of them, as Vim does (the window's own buffers, then those other windows show, then the rest by buffer number; `:q!` skips the changes the window itself holds). `:wq`, `:x` and `ZZ` have written first, and `:q!` gives up what the window held as on any other close.
 
 </details>
 

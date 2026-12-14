@@ -179,13 +179,8 @@ proc applyCloseVerdict(
   ## A close that ends the session is the editor's quit, which a host owning
   ## results sees as such. `discardChanges` is `:q!`'s (`applyClose`).
   case verdict.kind
-  of cvRefuse, cvRefuseJob:
-    var failed = ""
-    if discardChanges and verdict.kind == cvRefuse and verdict.hidden.isSome:
-      failed = e.abandonToHiddenChange(verdict.hidden.get)
-    e.refuseClose(verdict)
-    if failed.len > 0:
-      e.appendStatus(failed)
+  of cvRefuse:
+    e.refuseQuit(verdict, discardChanges)
     true
   of cvEndSession:
     # The verdict has checked the jobs, sparing the one `!` ends.
@@ -251,8 +246,9 @@ proc processSaveAndQuit(
     result = true
   elif close.kind == hrCloseWindow:
     let verdict = e.closeVerdict(force, asQuit = true)
-    if verdict.kind in {cvRefuse, cvRefuseJob}:
-      # As Vim, the write stands and the :quit after it fails.
+    if verdict.kind == cvRefuse:
+      # As Vim, the write stands and the :quit after it fails. Unlike Vim,
+      # which unloads the written buffer on going to the change, moe keeps it.
       e.reportRefusedQuitWrite(written.get, verdict)
       reopen()
       return true
