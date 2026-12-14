@@ -682,6 +682,10 @@ suite "smart_indent - enterIndent (brackets)":
     check enterAt(langJavaScript, "const re = /[{]/\nfunction f() {\n  g(‸)") ==
       (1, -1)
 
+  test "Brackets in the CSS of a tagged template are not counted":
+    check enterAt(langJavaScript, "const B = styled.div`\n  &:hover {‸") == (0, -1)
+    check indentStep("const B = styled.div`a: ${f(", langTypeScript) == 1
+
   test "Brackets in keys, doc tags and text are not counted":
     check indentStep("  \"key[\": 1,", langJson) == 0
     check indentStep("  /** @param {Object", langJavaScript) == 0

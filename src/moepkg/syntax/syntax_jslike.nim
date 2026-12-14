@@ -36,9 +36,9 @@
 ## `jsLikeNextToken` selected with a `tsMode` flag. `syntax_javascript` and
 ## `syntax_typescript` are thin wrappers over this module.
 
-import std/algorithm
+import std/[algorithm, sequtils]
 
-import tokenizer, syntax_html
+import tokenizer, syntax_css, syntax_html
 
 const
   jsBooleans* = ["Infinity", "NaN", "false", "null", "true", "undefined"]
@@ -116,7 +116,17 @@ proc jsLikeGetKeyword*(id: string, tsMode: bool): TokenClass =
     return gtSpecialVar
   return gtIdentifier
 
-# Template literal depth and brace depth are tracked in GeneralTokenizer.
+const
+  # Tags whose template is CSS by themselves, as nvim-treesitter's and
+  # Helix's injections take them (styled-components, Emotion, Lit).
+  cssTagNames = ["createGlobalStyle", "css", "injectGlobal", "keyframes"]
+  # Keywords that start a statement, which type arguments never hold. Not
+  # `import`, as in `<import('./t').P>`.
+  cssTypeArgsEndWords = [
+    "break", "case", "class", "const", "continue", "debugger", "default", "do", "else",
+    "enum", "export", "for", "function", "if", "interface", "let", "return", "switch",
+    "throw", "try", "var", "while", "with",
+  ]
 
 const
   # Keywords after which `{` opens an object rather than statements.
@@ -384,6 +394,94 @@ proc noteToken(g: var GeneralTokenizer, pos: int, tsMode: bool) =
     g.lang.jslike.prev = jpValue
     g.lang.jslike.prevWord = ""
 
+proc tokenIs(g: GeneralTokenizer, word: string): bool =
+  ## The token just lexed is `word`.
+  g.length == word.len and equalMem(addr g.buf[g.start], addr word[0], word.len)
+
+proc setCssTag(s: var JsLikeState, step: CssTagStep) =
+  ## Move to `step`, forgetting the type arguments once out of them, so that
+  ## the line state matches a fresh parse.
+  s.cssTag = step
+  if step != ctTypeArgs:
+    s.cssTagAt = 0
+    s.cssTagAngles = 0
+
+proc countCssTagAngles(g: var GeneralTokenizer) =
+  ## Follow the type arguments of a tag over the operator just lexed. The
+  ## lexer joins an angle bracket with the operator after it, as `<$` in
+  ## `<$P>` and `>|` in `<A<B>|C>`. The `>` of `=>` is none.
+  let s = addr g.lang.jslike
+  for i in g.start ..< g.start + g.length:
+    if g.buf[i] == '<':
+      inc s.cssTagAngles
+    elif g.buf[i] == '>' and not (i > g.start and g.buf[i - 1] == '='):
+      dec s.cssTagAngles
+      if s.cssTagAngles <= 0:
+        s[].setCssTag(ctTag)
+        return
+
+func opensCssTagTypeArgs(g: GeneralTokenizer, pos: int): bool =
+  ## The `<` at `pos` opens the type arguments of a tag whose template is
+  ## CSS, as `styled(Button)<Props>`: right after the tag or at the start of
+  ## a line, with no blank before it.
+  g.lang.jslike.cssTag == ctTag and (pos == 0 or g.buf[pos - 1] notin {' ', '\t'})
+
+proc noteCssTag(g: var GeneralTokenizer, prev: JsPrev, tsMode: bool) =
+  ## Follow a tag whose template is CSS over the token just lexed. `prev` is
+  ## what came before that token.
+  if g.kind in {gtWhitespace, gtComment, gtLongComment, gtDocLongComment, gtEof} or
+      g.state in {gtLongComment, gtDocLongComment}:
+    return
+  let
+    s = addr g.lang.jslike
+    c = g.buf[g.start]
+    oneChar = g.length == 1
+  if s.cssTagParens.len > 0 and s.braces.len <= s.cssTagParens[^1]:
+    # The `(` of a chain has closed: by its `)`, the chain goes on.
+    let resumes = oneChar and c == ')' and s.braces.len == s.cssTagParens[^1]
+    while s.cssTagParens.len > 0 and s.braces.len <= s.cssTagParens[^1]:
+      s.cssTagParens.setLen(s.cssTagParens.len - 1)
+    s[].setCssTag(if resumes: ctTag else: ctNone)
+    return
+  case s.cssTag
+  of ctTypeArgs:
+    if s.braces.len < s.cssTagAt:
+      s[].setCssTag(ctNone)
+    elif s.braces.len > s.cssTagAt:
+      discard
+    elif (oneChar and c in {';', '='}) or
+        (g.kind == gtKeyword and cssTypeArgsEndWords.anyIt(g.tokenIs(it))):
+      # A statement goes on: `css<limit` was a comparison.
+      s[].setCssTag(ctNone)
+    elif g.kind == gtOperator:
+      g.countCssTagAngles
+    return
+  else:
+    discard
+  var next = ctNone
+  if c in {'a' .. 'z', 'A' .. 'Z', '_', '$', '\x80' .. '\xFF'}:
+    if s.cssTag == ctDot:
+      next = ctTag
+    elif prev != jpDot:
+      if g.tokenIs("styled"):
+        next = ctStyled
+      else:
+        for name in cssTagNames:
+          if g.tokenIs(name):
+            next = ctTag
+  elif oneChar and c == '.' and s.cssTag in {ctStyled, ctTag}:
+    next = ctDot
+  elif oneChar and c == '(' and s.cssTag in {ctStyled, ctTag}:
+    # Its arguments are followed afresh, for a tag of their own.
+    s.cssTagParens.add s.braces.len - 1
+  elif tsMode and g.kind == gtOperator and c == '<' and g.opensCssTagTypeArgs(g.start):
+    s.cssTag = ctTypeArgs
+    s.cssTagAt = s.braces.len
+    s.cssTagAngles = 0
+    g.countCssTagAngles
+    return
+  s[].setCssTag(next)
+
 proc jsLikeDocBlockScan(g: var GeneralTokenizer, pos: var int) =
   ## Scan a `{...}` preprocessor block inside a doc comment, maintaining the
   ## nesting in `g.lang.jslike.docBlockDepth` (seeded by the caller). Stops
@@ -398,6 +496,143 @@ proc jsLikeDocBlockScan(g: var GeneralTokenizer, pos: var int) =
         break
     inc(pos)
 
+proc jsLikeNextToken*(g: var GeneralTokenizer, tsMode: bool)
+
+proc openCssTemplate(g: var GeneralTokenizer, textStart: int) =
+  ## `textStart` is past the backquote.
+  let s = addr g.lang.jslike
+  s.templateKinds.add 'c'
+  s.cssOuter.add g.lang.css
+  g.lang.css = CssState(carried: gtNone, bodyOnly: true, jsTemplate: true)
+  g.cssTexts.setLen s.cssOuter.len
+  g.cssTexts[^1] = CssTemplateText(textStart: textStart)
+
+proc closeTemplate(g: var GeneralTokenizer) =
+  ## Also drops what the CSS of a template read as CSS left open, so an
+  ## unclosed `{` or `/*` cannot reach past it.
+  let s = addr g.lang.jslike
+  if s.templateKinds.len > 0:
+    if s.templateKinds[^1] == 'c' and s.cssOuter.len > 0:
+      g.lang.css = s.cssOuter.pop
+      g.cssTexts.setLen min(g.cssTexts.len, s.cssOuter.len)
+    s.templateKinds.setLen(s.templateKinds.len - 1)
+
+proc openInterpolation(g: var GeneralTokenizer) =
+  g.kind = gtOperator
+  g.state = gtNone
+  # Track the brace depth of this interpolation.
+  g.lang.jslike.braceDepthStack.add(0)
+  g.lang.jslike.braces.add 'e'
+  g.lang.jslike.prev = jpOperator
+  g.lang.jslike.prevWord = ""
+
+proc copyCssText(g: var GeneralTokenizer, tsMode: bool): CssTemplateText =
+  ## The text of the innermost template read as CSS on the line of `g.pos`.
+  ## Where it and its `${...}` end, the JS lexer finds by lexing on from
+  ## `g.pos` with the template as plain text: reading it as CSS changes
+  ## nothing of that.
+  result.textStart = g.cssTexts[^1].textStart
+  result.base = g.pos
+  while result.base > result.textStart and g.buf[result.base - 1] != '\n':
+    dec result.base
+  var
+    lineEnd = -1 # The `\n` or `\0` ending the line, once a token reaches it
+    blanks: seq[(int, int)]
+  var f = g
+  if g.lang.css.inInterpolation:
+    # At the `}` of a `${...}` that started on a line before, which the JS
+    # lexer has closed: its body is blanked, and the lexing goes on past it.
+    blanks.add (result.base, g.pos)
+    inc f.pos
+  f.cssPrescan = true
+  f.lang.jslike.templateKinds[^1] = 'p'
+  let
+    depth = f.lang.jslike.templateKinds.len
+    textBraces = f.lang.jslike.braceDepthStack.len
+  var holeAt = -1
+  while true:
+    let before = f.pos
+    f.jsLikeNextToken(tsMode)
+    if f.kind == gtEof or f.pos <= before:
+      lineEnd = before
+      while g.buf[lineEnd] notin {'\n', '\0'}:
+        inc lineEnd
+      break
+    for i in before ..< f.pos:
+      if g.buf[i] == '\n':
+        lineEnd = i
+        break
+    if lineEnd >= 0:
+      # What the token reached past the line end is the next line's.
+      break
+    if f.lang.jslike.templateKinds.len < depth:
+      result.stop = f.pos - 1
+      break
+    if holeAt < 0:
+      if f.lang.jslike.braceDepthStack.len > textBraces:
+        holeAt = f.start + 2
+    elif f.lang.jslike.braceDepthStack.len == textBraces:
+      blanks.add (holeAt, f.pos - 1)
+      holeAt = -1
+  if lineEnd >= 0:
+    result.stop = lineEnd
+    if g.buf[lineEnd] == '\n':
+      inc result.stop
+    if holeAt >= 0:
+      blanks.add (holeAt, lineEnd)
+  result.text = new string
+  result.text[] = newString(result.stop - result.base)
+  if result.stop > result.base:
+    copyMem(addr result.text[][0], addr g.buf[result.base], result.stop - result.base)
+  for (first, last) in blanks:
+    for i in max(first, result.base) ..< min(last, result.stop):
+      if result.text[][i - result.base] notin {'\n', '\r'}:
+        result.text[][i - result.base] = ' '
+
+proc cssTemplateNextToken(g: var GeneralTokenizer, tsMode: bool) =
+  ## A token of a template read as CSS. The CSS lexer runs on a copy of the
+  ## template's text on the line, so it can read neither the JS past the
+  ## closing backquote nor that before the template or in a `${...}`. The
+  ## CSS lexer lexes each `${` and its `}` too, as an SCSS `#{...}`'s; the
+  ## body between them the JS lexer lexes.
+  let pos = g.pos
+  g.start = pos
+  if g.buf[pos] == '`':
+    g.kind = gtLongStringLit
+    g.state = gtNone
+    g.closeTemplate
+    g.lang.jslike.prev = jpValue
+    g.lang.jslike.prevWord = ""
+    g.length = 1
+    g.pos = pos + 1
+    return
+  if g.cssTexts.len != g.lang.jslike.cssOuter.len:
+    g.cssTexts.setLen g.lang.jslike.cssOuter.len
+  let held = g.cssTexts[^1]
+  if held.text.isNil or pos < held.base or pos >= held.stop:
+    g.cssTexts[^1] = g.copyCssText(tsMode)
+  let
+    wholeBuf = g.buf
+    base = g.cssTexts[^1].base
+  g.buf = g.cssTexts[^1].text[].cstring
+  g.pos -= base
+  g.start -= base
+  g.state = g.lang.css.carried
+  cssNextToken(g)
+  g.lang.css.carried = g.state
+  let hole = g.length == 2 and g.buf.opensJsHole(g.start)
+  when not defined(release):
+    if not hole:
+      for i in g.start ..< g.start + g.length:
+        assert not g.buf.opensJsHole(i), "a CSS token ran into a `${`"
+  g.buf = wholeBuf
+  g.pos += base
+  g.start += base
+  if hole:
+    g.openInterpolation
+  else:
+    g.state = gtLongStringLit
+
 proc jsLikeNextToken*(g: var GeneralTokenizer, tsMode: bool) =
   ## Shared JavaScript/TypeScript tokenizer. `tsMode` enables the
   ## TypeScript-only lexing rules: the TypeScript keyword set, generic `<T>`
@@ -411,6 +646,7 @@ proc jsLikeNextToken*(g: var GeneralTokenizer, tsMode: bool) =
     symChars = {'A' .. 'Z', 'a' .. 'z', '0' .. '9', '_', '$', '\x80' .. '\xFF'}
   var pos = g.pos
   g.start = g.pos
+  let prevBefore = g.lang.jslike.prev
 
   # On a truly fresh tokenization (pos == 0 with no carried context) all
   # state fields are already at their zero defaults via GeneralTokenizer's
@@ -423,6 +659,7 @@ proc jsLikeNextToken*(g: var GeneralTokenizer, tsMode: bool) =
   # If we're in JSX/TSX mode, delegate to HTML tokenizer
   if g.lang.jslike.inJsxMode and g.state != gtLongStringLit:
     htmlNextToken(g)
+    g.lang.jslike.setCssTag(ctNone)
     g.lang.jslike.prev = jpValue
     g.lang.jslike.prevWord = ""
     # Check if we should exit JSX mode
@@ -515,6 +752,9 @@ proc jsLikeNextToken*(g: var GeneralTokenizer, tsMode: bool) =
       g.kind = gtEof
       g.length = 0
       return
+    if g.lang.jslike.templateKinds.len > 0 and g.lang.jslike.templateKinds[^1] == 'c':
+      g.cssTemplateNextToken(tsMode)
+      return
     let startPos = pos
     while true:
       case g.buf[pos]
@@ -532,8 +772,7 @@ proc jsLikeNextToken*(g: var GeneralTokenizer, tsMode: bool) =
         inc(pos)
         g.kind = gtLongStringLit
         g.state = gtNone
-        if g.lang.jslike.templateLiteralDepth > 0:
-          dec(g.lang.jslike.templateLiteralDepth)
+        g.closeTemplate
         break
       of '\\':
         inc(pos)
@@ -542,6 +781,10 @@ proc jsLikeNextToken*(g: var GeneralTokenizer, tsMode: bool) =
           # Keep state as gtLongStringLit for continuation
           break
         inc(pos)
+        if g.buf[pos - 1] == '\n':
+          # A line continuation ends the token with its line, as `\n` does.
+          g.kind = gtLongStringLit
+          break
       of '$':
         if g.buf[pos + 1] == '{':
           # Found interpolation start
@@ -551,19 +794,16 @@ proc jsLikeNextToken*(g: var GeneralTokenizer, tsMode: bool) =
           else:
             # Return the ${ as operator
             inc(pos, 2)
-            g.kind = gtOperator
-            g.state = gtNone # Exit template literal state temporarily
-            # Push 0 to track brace depth for this interpolation
-            g.lang.jslike.braceDepthStack.add(0)
-            g.lang.jslike.braces.add 'e'
-            g.lang.jslike.prev = jpOperator
-            g.lang.jslike.prevWord = ""
+            g.openInterpolation
           break
         else:
           inc(pos)
       of '<':
         # Check if this looks like HTML in template literal
-        if pos > startPos:
+        if g.lang.jslike.templateKinds.len > 0 and g.lang.jslike.templateKinds[^1] == 'p':
+          # CSS, as a lookahead of a template read as CSS sees it.
+          inc(pos)
+        elif pos > startPos:
           # Return the string part before HTML
           g.kind = gtLongStringLit
           break
@@ -601,7 +841,9 @@ proc jsLikeNextToken*(g: var GeneralTokenizer, tsMode: bool) =
   of '<':
     # JSX/TSX tag, or (TypeScript) a generic type. In TS a `<` preceded by an
     # identifier character starts a generic (e.g. `Array<T>`), not JSX.
-    let prevIsIdentChar = pos > 0 and g.buf[pos - 1] in symChars
+    # `styled(Button)<Props>` takes type arguments too.
+    let prevIsIdentChar =
+      pos > 0 and g.buf[pos - 1] in symChars or g.opensCssTagTypeArgs(pos)
     if g.buf[pos + 1] in {'A' .. 'Z', 'a' .. 'z', '/', '!'} and
         not (tsMode and prevIsIdentChar):
       # This looks like JSX/TSX, switch to JSX mode
@@ -864,40 +1106,46 @@ proc jsLikeNextToken*(g: var GeneralTokenizer, tsMode: bool) =
     inc(pos)
     g.kind = gtLongStringLit
     g.state = gtLongStringLit
-    inc(g.lang.jslike.templateLiteralDepth)
-    # Only consume until first ${ or the next newline. Splitting at `\n`
-    # keeps per-line state captures accurate so an incremental re-parse
-    # from any line in the middle of the template literal sees the same
-    # `state=gtLongStringLit` as a fresh full reparse would.
-    while true:
-      case g.buf[pos]
-      of '\0':
-        # Keep state for continuation
-        break
-      of '\n':
-        inc(pos)
-        # State stays gtLongStringLit; next line resumes the template literal.
-        break
-      of '`':
-        inc(pos)
-        g.state = gtNone
-        if g.lang.jslike.templateLiteralDepth > 0:
-          dec(g.lang.jslike.templateLiteralDepth)
-        break
-      of '\\':
-        inc(pos)
-        if g.buf[pos] == '\0':
+    if g.lang.jslike.cssTag == ctTag and not g.cssPrescan:
+      # The backquote alone: the text is lexed as CSS from the next token on.
+      g.openCssTemplate(pos)
+    else:
+      g.lang.jslike.templateKinds.add(if g.lang.jslike.cssTag == ctTag: 'p' else: 's')
+      # Only consume until first ${ or the next newline. Splitting at `\n`
+      # keeps per-line state captures accurate so an incremental re-parse
+      # from any line in the middle of the template literal sees the same
+      # `state=gtLongStringLit` as a fresh full reparse would.
+      while true:
+        case g.buf[pos]
+        of '\0':
           # Keep state for continuation
           break
-        inc(pos)
-      of '$':
-        if g.buf[pos + 1] == '{':
-          # Stop here, next token will be ${
+        of '\n':
+          inc(pos)
+          # State stays gtLongStringLit; next line resumes the template literal.
           break
+        of '`':
+          inc(pos)
+          g.state = gtNone
+          g.closeTemplate
+          break
+        of '\\':
+          inc(pos)
+          if g.buf[pos] == '\0':
+            # Keep state for continuation
+            break
+          inc(pos)
+          if g.buf[pos - 1] == '\n':
+            # A line continuation ends the token with its line, as `\n` does.
+            break
+        of '$':
+          if g.buf[pos + 1] == '{':
+            # Stop here, next token will be ${
+            break
+          else:
+            inc(pos)
         else:
           inc(pos)
-      else:
-        inc(pos)
   of '(', ')', '[', ']', ':', ',', ';':
     inc(pos)
     g.kind = gtPunctuation
@@ -964,6 +1212,12 @@ proc jsLikeNextToken*(g: var GeneralTokenizer, tsMode: bool) =
       g.state = gtLongStringLit # Go back to template literal
       # The template literal as a whole is a value.
       g.lang.jslike.prev = jpValue
+      if g.lang.jslike.templateKinds.len > 0 and g.lang.jslike.templateKinds[^1] == 'c':
+        # The `}` is the CSS's, as an SCSS `#{...}`'s: it may go on a name
+        # or a `url(` argument, or be the first code on its line.
+        g.lang.jslike.setCssTag(ctNone)
+        g.cssTemplateNextToken(tsMode)
+        return
     else:
       if g.lang.jslike.braceDepthStack.len > 0:
         # This is a regular brace inside interpolation
@@ -1007,6 +1261,7 @@ proc jsLikeNextToken*(g: var GeneralTokenizer, tsMode: bool) =
       g.kind = gtNone
   g.noteToken(pos, tsMode)
   g.length = pos - g.pos
+  g.noteCssTag(prevBefore, tsMode)
   if g.kind != gtEof and g.length <= 0:
     assert false, "jsLikeNextToken: produced an empty token"
   g.pos = pos

@@ -355,12 +355,22 @@ iterator tokens(buffer: TextBuffer, lexed: Lexed): LexedToken =
   if lexed.state.isSome:
     g.restoreTokenizerState(lexed.state.get)
   while true:
-    let inHeredoc = g.state == gtLongStringLit and g.lang.shell.heredocMarker.len > 0
+    let
+      inHeredoc = g.state == gtLongStringLit and g.lang.shell.heredocMarker.len > 0
+      inCssTemplate =
+        g.state == gtLongStringLit and g.lang.jslike.templateKinds.len > 0 and
+        g.lang.jslike.templateKinds[^1] == 'c'
     g.getNextToken(buffer.syntaxLanguage)
     if g.kind == gtEof or g.start > lexed.text.high:
       break
-    # A heredoc's end marker, highlighted as a keyword, is text.
-    let kind = if inHeredoc: gtLongStringLit else: g.kind
+    # A heredoc's end marker, highlighted as a keyword, is text. So is the CSS
+    # of a JS template, whose brackets pair with none of the code's; its `${`
+    # leaves the template.
+    let kind =
+      if inHeredoc or (inCssTemplate and g.state == gtLongStringLit):
+        gtLongStringLit
+      else:
+        g.kind
     yield (max(0, g.start), min(g.start + g.length - 1, lexed.text.high), kind, g.state)
 
 proc readFirst(buffer: TextBuffer, line: int): int =

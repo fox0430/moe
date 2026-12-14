@@ -401,11 +401,11 @@ suite "syntax_jslike - shared state":
       var g: GeneralTokenizer
       g.initGeneralTokenizer("test")
       g.lang.jslike = JsLikeState(
-        templateLiteralDepth: 5, braceDepthStack: @[1, 2, 3], inJsxMode: true
+        templateKinds: "sssss", braceDepthStack: @[1, 2, 3], inJsxMode: true
       )
 
       mode.nextToken(g)
 
-      check g.lang.jslike.templateLiteralDepth == 5
+      check g.lang.jslike.templateKinds == "sssss"
       check g.lang.jslike.braceDepthStack == @[1, 2, 3]
       check g.lang.jslike.inJsxMode == true

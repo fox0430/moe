@@ -17,7 +17,7 @@
 #                                                                              #
 #[############################################################################]#
 
-import std/[unittest, sequtils]
+import std/[unittest, sequtils, strutils]
 
 import ../src/moepkg/syntax/[tokenizer, syntax_javascript]
 import syntax_tokenizer_test_helper
@@ -1057,3 +1057,275 @@ suite "syntaxjavascript - keyword and builtin tables":
 
   test "constants followed by a colon at a statement start are not labels":
     check javascriptMode.kindOf("x = 1;\ntrue: 1", "true") == gtBoolean
+
+suite "syntaxjavascript - CSS in tagged templates":
+  test "The template of styled.x is CSS declarations":
+    let toks = javascriptMode.tokens("const B = styled.button`\n  color: red;\n`;")
+    check toks[^6 .. ^1] ==
+      @[
+        ("color", gtKey),
+        (":", gtPunctuation),
+        ("red", gtIdentifier),
+        (";", gtPunctuation),
+        ("`", gtLongStringLit),
+        (";", gtPunctuation),
+      ]
+    check toks[^7] == ("`", gtLongStringLit)
+
+  test "Rules mix with declarations":
+    let src = "styled.a`\n  margin: 0;\n  &:hover { color: blue; }\n`"
+    check javascriptMode.kindOf(src, "margin") == gtKey
+    check javascriptMode.kindOf(src, "&") == gtSpecialVar
+    check javascriptMode.kindOf(src, ":hover") == gtBuiltin
+    check javascriptMode.kindOf(src, "color") == gtKey
+    let frames = "keyframes`from { opacity: 0 } to { opacity: 1 }`"
+    check javascriptMode.kindOf(frames, "from") == gtKeyword
+    check javascriptMode.kindOf(frames, "opacity") == gtKey
+
+  test "Every tag form reads its template as CSS":
+    for src in [
+      "css`color: red`", "keyframes`color: red`", "createGlobalStyle`color: red`",
+      "injectGlobal`color: red`", "styled.div`color: red`",
+      "styled(Button)`color: red`", "styled.div.attrs({ a: 1 })`color: red`",
+      "styled(Button).attrs(p => ({ a: f(p) }))`color: red`",
+      "styled /* c */ . div`color: red`", "styled.div.withConfig({})`color: red`",
+      "styled.div.attrs({}).attrs({})`color: red`",
+      "styled(Button).withConfig({ a: 1 }).attrs({})`color: red`",
+      "styled('div', { a: 1 })`color: red`", "css.global`color: red`",
+    ]:
+      checkpoint src
+      check javascriptMode.kindOf(src, "color") == gtKey
+
+  test "Other templates stay strings":
+    for src in [
+      "theme.css`color: red`", "a.styled.div`color: red`", "styled`color: red`",
+      "styled.div;`color: red`", "css.a = 1\n`color: red`", "css\n;\n`color: red`",
+      "html`color: red`", "`color: red`",
+    ]:
+      checkpoint src
+      check javascriptMode.kindOf(src, "color") == gtEof
+
+  test ".attrs over several lines":
+    let src = "styled.div.attrs((p) => ({\n  type: 'x',\n}))`\n  padding: 0;\n`"
+    check javascriptMode.kindOf(src, "type") == gtKey
+    check javascriptMode.kindOf(src, "padding") == gtKey
+    check javascriptMode.kindOf(src, "0") == gtDecNumber
+
+  test "Interpolations leave the CSS where it was":
+    let value = javascriptMode.tokens("css`\n  color: ${p => p.c};\n  margin: 0;\n`")
+    check ("p", gtIdentifier) in value
+    check ("=>", gtOperator) in value
+    check ("margin", gtKey) in value
+    let property = "css`\n  ${side}-width: 1px;\n`"
+    check javascriptMode.kindOf(property, "1px") == gtDecNumber
+    let selector = "css`\n  ${Button}:hover & { color: red; }\n`"
+    check javascriptMode.kindOf(selector, ":hover") == gtBuiltin
+    check javascriptMode.kindOf(selector, "color") == gtKey
+    let whole = "css`\n  ${mixin}\n  color: red;\n`"
+    check javascriptMode.kindOf(whole, "color") == gtKey
+
+  test "An interpolation cuts no string, url or comment short":
+    let quoted = "css`\n  font-family: '${f}', sans-serif;\n  color: red;\n`"
+    check javascriptMode.kindOf(quoted, "'") == gtStringLit
+    check javascriptMode.kindOf(quoted, "sans-serif") == gtIdentifier
+    check javascriptMode.kindOf(quoted, "color") == gtKey
+    let content = javascriptMode.tokens("css`\n  content: \"${i}\";\n  a: b;\n`")
+    check ("${", gtOperator) in content
+    check ("i", gtIdentifier) in content
+    check ("a", gtKey) in content
+    let url = javascriptMode.tokens("css`\n  a: url(${cdn}//x.png);\n  b: c;\n`")
+    check ("//x.png", gtStringLit) in url
+    check ("b", gtKey) in url
+    let comments = javascriptMode.tokens("css`\n  /* ${a} */ // ${b} c\n  d: e;\n`")
+    check ("/* ", gtLongComment) in comments
+    check (" */", gtLongComment) in comments
+    check (" c", gtComment) in comments
+    check ("b", gtIdentifier) in comments
+    check ("d", gtKey) in comments
+
+  test "An interpolation in a name keeps the name":
+    for (src, word, kind) in [
+      ("css`\n  margin-${side}: 0;\n`", "margin-", gtKey),
+      ("css`\n  border-${d}-color: red;\n`", "-color", gtKey),
+      ("css`\n  --${name}: 1px;\n`", "--", gtKey),
+      ("css`\n  ${prefix}-icon { a: b; }\n`", "-icon", gtSpecialVar),
+      ("css`\n  &:not(.a-${b}) { a: b; }\n`", ")", gtPunctuation),
+      ("css`\n  .a-${b}:hover,\n  .c { a: b; }\n`", ":hover", gtBuiltin),
+    ]:
+      checkpoint src
+      check javascriptMode.kindOf(src, word) == kind
+
+  test "An interpolation over lines keeps the name or url it cuts, as on one line":
+    for (oneLine, overLines, word) in [
+      (
+        "css`\n  background: url(${(p) => p.cdn}/img.png);\n  b: c;\n`",
+        "css`\n  background: url(${(p) =>\n    p.cdn}/img.png);\n  b: c;\n`", "/img.png",
+      ),
+      (
+        "css`\n  .btn-${x}-primary { a: b; }\n`",
+        "css`\n  .btn-${\n    x\n  }-primary { a: b; }\n`", "-primary",
+      ),
+    ]:
+      checkpoint overLines
+      check javascriptMode.kindOf(overLines, word) ==
+        javascriptMode.kindOf(oneLine, word)
+    let url =
+      javascriptMode.tokens("css`\n  background: url(${(p) =>\n    p.cdn}/img.png);\n`")
+    check ("/img.png", gtStringLit) in url
+    let comment = javascriptMode.tokens("css`\n  /* ${\n  a} */ color: red;\n`")
+    check (" */", gtLongComment) in comment
+    check ("color", gtKey) in comment
+
+  test "The CSS lexer looks past an interpolation's own braces and strings":
+    let src = "css`a: ${({ x }) => x ? '}' : `${y}`}; b: c;`; z"
+    check javascriptMode.kindOf(src, "b") == gtKey
+    check javascriptMode.kindOf(src, "z") == gtIdentifier
+
+  test "An escaped ${ stays CSS":
+    let toks = javascriptMode.tokens("css`content: \"\\${x}\";`")
+    check ("\"\\${x}\"", gtStringLit) in toks
+
+  test "A CSS template nested in an interpolation":
+    let src = "styled.a`\n  ${p => p.on && css`\n    color: red;\n  `}\n  margin: 0;\n`"
+    check javascriptMode.kindOf(src, "color") == gtKey
+    check javascriptMode.kindOf(src, "margin") == gtKey
+    let state = javascriptMode.langStateAfter(src)
+    check state.jslike.templateKinds.len == 0
+    check state.jslike.cssOuter.len == 0
+    check state.css == CssState()
+
+  test "A plain template in a CSS template and the other way round":
+    let plain = "css`a: ${`x${y}`} b;`"
+    check javascriptMode.kindOf(plain, "a") == gtKey
+    check javascriptMode.kindOf(plain, "`x") == gtLongStringLit
+    check javascriptMode.kindOf(plain, "b") == gtIdentifier
+    let css = "`a ${css`color: red`} b`"
+    check javascriptMode.kindOf(css, "color") == gtKey
+    check javascriptMode.kindOf(css, " b`") == gtLongStringLit
+
+  test "Code after a comment or string an interpolation cut is no line start":
+    proc lineStartAfter(src, piece: string): bool =
+      var g: GeneralTokenizer
+      g.initGeneralTokenizer(src)
+      while true:
+        g.javaScriptNextToken
+        doAssert g.kind != gtEof, "no " & piece
+        if src[g.start ..< g.start + g.length] == piece:
+          return not g.lang.css.codeOnLine
+
+    check not lineStartAfter("css`\n  a {\n    b: c /* ${x} */ d\n`", " */")
+    check not lineStartAfter("css`\n  a {\n    b: \"${x}\" d\n`", "\"")
+    check lineStartAfter("css`\n  a {\n    b: c /* ${x}\n    */ d\n`", "    */")
+
+  test "An interpolation is code to the line start, as an SCSS one":
+    # It clears what a comment over lines left for the next code.
+    check javascriptMode.kindOf(
+      "css`\n  /* a\n  */ ${prefix}-icon { a: b; }\n`", "-icon"
+    ) == gtSpecialVar
+    # As the first code of a line, it re-decides the statement.
+    check javascriptMode.kindOf("css`\n  a\n  ${b}: c;\n`", "c") == gtIdentifier
+
+  test "An interpolation in a comment or string over lines is part of it":
+    for src in [
+      "css`\n  color /* x\n  ${y} */ : red;\n`",
+      "css`\n  color /* x\n  q ${y} z */ : red;\n`",
+      "css`\n  color /* x\n  ${y(\n  )} */ : red;\n`",
+      "css`\n  color \"x\\\n  ${y}\" : red;\n`",
+      # Its `${` begins the line.
+      "css`\ncolor /* x\n${y} */ : red;\n`",
+      "createGlobalStyle`\ncolor /* x\n${y} */ : red;\n`",
+      "css`\ncolor /* x\n${y(\n  )} */ : red;\n`",
+      "css`\ncolor \"x\\\n${y}\" : red;\n`",
+    ]:
+      checkpoint src
+      let without = src.multiReplace(("${y(\n  )}", "y"), ("${y}", "y"))
+      check javascriptMode.kindOf(without, "red") == gtIdentifier
+      check javascriptMode.kindOf(src, "red") == gtIdentifier
+
+  test "A tag in the parentheses of a tag":
+    let src = "styled.div.attrs(() => ({ style: css`color: red` }))`margin: 0`"
+    check javascriptMode.kindOf(src, "color") == gtKey
+    check javascriptMode.kindOf(src, "margin") == gtKey
+    let deeper = "styled.a.attrs(f(styled.b.attrs({})`c: d`))`e: f`"
+    check javascriptMode.kindOf(deeper, "c") == gtKey
+    check javascriptMode.kindOf(deeper, "e") == gtKey
+    check javascriptMode.kindOf("styled.a.attrs(css)`e: f`", "e") == gtKey
+    check javascriptMode.kindOf("styled.a.attrs(css`x`)\n`e: f`", "e") == gtKey
+
+  test "What a template leaves open ends with it":
+    let src = "css`a { /* open`\nconst x = 1;\ncss`color: red;`"
+    check javascriptMode.kindOf(src, "const") == gtKeyword
+    check javascriptMode.kindOf(src, "color") == gtKey
+    check javascriptMode.langStateAfter("css`a { b: (`").css == CssState()
+
+  test "// starts a comment":
+    let toks = javascriptMode.tokens("css`\n  // a: b;\n  c: d;\n`")
+    check ("// a: b;", gtComment) in toks
+    check ("c", gtKey) in toks
+
+  test "An escaped backquote does not close the template":
+    let toks = javascriptMode.tokens("css`content: \"\\`\"; a: b;` + 1")
+    check ("\"\\`\"", gtStringLit) in toks
+    check ("a", gtKey) in toks
+    check toks[^2 .. ^1] == @[("+", gtOperator), ("1", gtDecNumber)]
+
+  test "A one-line template":
+    check javascriptMode.tokens("x = css`a: b`;") ==
+      @[
+        ("x", gtIdentifier),
+        ("=", gtOperator),
+        ("css", gtIdentifier),
+        ("`", gtLongStringLit),
+        ("a", gtKey),
+        (":", gtPunctuation),
+        ("b", gtIdentifier),
+        ("`", gtLongStringLit),
+        (";", gtPunctuation),
+      ]
+
+  test "The CSS reads no JS past the closing backquote":
+    let src = "css`a:hover ${/* don't */ x} { b: c }`; const y = d + e"
+    check javascriptMode.kindOf(src, ":hover") == gtBuiltin
+    check javascriptMode.kindOf(src, "b") == gtKey
+    check javascriptMode.kindOf(src, "const") == gtKeyword
+    check javascriptMode.kindOf(src, "d") == gtIdentifier
+    # The `;` past the template would make the selector a declaration.
+    let arg = "f(css`a ${/* it's */ x} b`, '};')"
+    check javascriptMode.kindOf(arg, "a") == gtKeyword
+    check javascriptMode.kindOf(arg, "b") == gtKeyword
+
+  test "The CSS reads no JS in an interpolation":
+    let src = "css`\n  a: ${x /* ; { */};\n  b: c;\n`"
+    check javascriptMode.kindOf(src, "a") == gtKey
+    check javascriptMode.kindOf(src, "b") == gtKey
+    let regex = "css`\n  ${p => /'/.test(p) && 'x'} a { b: c; }\n`"
+    check javascriptMode.kindOf(regex, "a") == gtKeyword
+    check javascriptMode.kindOf(regex, "b") == gtKey
+
+  test "The CSS reads no JS of an interpolation from the line before":
+    let src = "css`\n  ${p =>\n    p.x ? 'a' : 'b'} color: red;\n  margin: 0;\n`"
+    check javascriptMode.kindOf(src, "color") == gtKey
+    check javascriptMode.kindOf(src, "margin") == gtKey
+
+  test "Mixins with comments or more mixins after them":
+    for src in [
+      "styled.div`\n  ${mixin} // shared\n  color: red;\n`",
+      "styled.div`\n  ${mixin} /* shared */\n  color: red;\n`",
+      "styled.div`\n  ${mixinA} ${mixinB};\n  color: red;\n`",
+      "styled.div`\n  ${mixinA} ${mixinB}\n  color: red;\n`",
+    ]:
+      checkpoint src
+      check javascriptMode.kindOf(src, "color") == gtKey
+    let selector = "styled.div`\n  ${A} ${B} { color: red; }\n`"
+    check javascriptMode.kindOf(selector, "color") == gtKey
+    check javascriptMode.kindOf(selector, "{") == gtPunctuation
+
+  test "Many CSS templates in the interpolations of one line":
+    var src = "styled.div`"
+    for i in 0 ..< 200:
+      src.add "${p => p.a && css`a: b;`} "
+    src.add "color: red;`; z"
+    let toks = javascriptMode.tokens(src)
+    check toks.countIt(it == ("a", gtKey)) == 200
+    check ("color", gtKey) in toks
+    check toks[^1] == ("z", gtIdentifier)

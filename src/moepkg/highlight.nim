@@ -451,8 +451,10 @@ proc matches*(
     pr.reservedWords == reservedWords
 
 proc captureTokenizerState*(g: GeneralTokenizer): TokenizerState =
-  ## Capture tokenizer state at a line boundary.
-  TokenizerState(state: g.state, lang: g.lang)
+  ## Capture tokenizer state at a line boundary. CSS's `codeOnLine` is about
+  ## the line before it, even when a host such as Markdown took the break.
+  result = TokenizerState(state: g.state, lang: g.lang)
+  result.lang.css.codeOnLine = false
 
 proc restoreTokenizerState*(g: var GeneralTokenizer, state: TokenizerState) =
   ## Restore tokenizer state captured by `captureTokenizerState`.
@@ -1159,12 +1161,9 @@ func capturedBoundaryState(
 proc capturedInteriorState(
     token: GeneralTokenizer, language: SourceLanguage
 ): TokenizerState =
-  ## The state stored at a line boundary inside `token`. CSS's
-  ## `lineRestarted` describes the line the token ends on, so it is dropped.
-  result =
-    TokenizerState(state: capturedBoundaryState(token, language), lang: token.lang)
-  if language in {SourceLanguage.langCss, SourceLanguage.langScss}:
-    result.lang.css.lineRestarted = false
+  ## The state stored at a line boundary inside `token`.
+  result = captureTokenizerState(token)
+  result.state = capturedBoundaryState(token, language)
 
 when defined(moe.matter) or defined(features.moe.matter):
   proc matterColor(category: MatterColorCategory): EditorColorPairIndex =
@@ -1510,7 +1509,8 @@ proc initHighlightIncrementalFromStr*(
   let normalizeMarkdown =
     language == SourceLanguage.langMarkdown and token.state notin MarkdownResumableStates
   if normalizeMarkdown:
-    let normalized = TokenizerState(state: gtWhitespace, lang: token.lang)
+    var normalized = captureTokenizerState(token)
+    normalized.state = gtWhitespace
     while currentRow <= endLine:
       lineStates.add(normalized)
       inc currentRow

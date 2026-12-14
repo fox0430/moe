@@ -147,9 +147,31 @@ type
     jpCloseAngle ## `>` or `>>`, closing TypeScript generics before a body
     jpJsxBrace ## JSX right before the `{` of an expression container
 
+  CssTagStep* = enum
+    ## How far the tokens before a template are into a tag whose template is
+    ## CSS: a root (`css`, `keyframes`, `styled`, ...) and then any chain of
+    ## `.name`, `(...)` and TypeScript type arguments.
+    ctNone
+    ctStyled ## After `styled`, which needs something more to be a tag
+    ctTag ## A tag, which may take more of the chain
+    ctDot ## After a `.` in the chain
+    ctTypeArgs ## Inside type arguments of the chain, waiting for their `>`
+
   JsLikeState* = object ## Shared JS/TS/JSX/TSX tokenizer state.
-    templateLiteralDepth*: int
     braceDepthStack*: seq[int]
+    cssOuter*: seq[CssState]
+      ## `lang.css` of the CSS templates an open CSS template is nested in,
+      ## innermost last; one per `c` in `templateKinds`.
+    templateKinds*: string
+      ## Open template literals, innermost last: `s` a plain one, `c` one read
+      ## as CSS, `p` one that would be read as CSS, lexed as plain text by a
+      ## lookahead (`cssPrescan`).
+    cssTagAt*: int ## `braces.len` where the tag's type arguments started
+    cssTagParens*: seq[int]
+      ## `braces.len` outside each `(` of a chain that waits for its `)`,
+      ## innermost last. A chain goes on past its `)`.
+    cssTagAngles*: int ## Open `<` of the tag's type arguments
+    cssTag*: CssTagStep
     prevWord*: string
       ## The keyword when `prev` is `jpKeyword`, or a modifier such as `get`
       ## when it is `jpValue`; empty otherwise.
@@ -386,20 +408,31 @@ type
     part*: CssPart
     head*: CssHead
     nameKind*: TokenClass
-      ## The class of the selector name an SCSS `#{...}` cuts, for the rest of
+      ## The class of the selector name an interpolation cuts, for the rest of
       ## the name after it; `gtEof`, the default, otherwise.
     inAttribute*: bool ## Inside a selector's `[...]`
-    inInterpolation*: bool ## Inside an SCSS `#{...}`
+    inInterpolation*: bool
+      ## Inside an SCSS `#{...}`, or a JS template's `${...}`, whose body the
+      ## JS lexer lexes between the `${` and `}` the CSS lexer lexes
     inUrl*: bool
-      ## Inside an unquoted `url(...)` an SCSS `#{...}` cut, for the rest of
+      ## Inside an unquoted `url(...)` an interpolation cut, for the rest of
       ## its argument after the interpolation.
     stringQuote*: char
-      ## Quote of the string a `\` at a line end continues; only meaningful
-      ## while `state` is `gtStringLit`.
-    lineRestarted*: bool
-      ## A comment or string over a line break has closed with code after it
-      ## on the line, and none of that has come yet: the next code is the
+      ## Quote of the string a `\` at a line end or a JS template's `${...}`
+      ## cut; only meaningful while `state` is `gtStringLit`.
+    codeOnLine*: bool
+      ## A token has begun on the current line, past blanks and the comment
+      ## or string going on from a line before: the next code is not the
       ## first on its line. Never kept over a line break.
+    carried*: TokenClass
+      ## In a JS template read as CSS, the CSS lexer's own `state`, which the
+      ## template's `gtLongStringLit` holds the place of between its tokens.
+    bodyOnly*: bool
+      ## Read the text as the inside of a block, where declarations and rules
+      ## mix even at the top level: a JS template.
+    jsTemplate*: bool
+      ## The text is a JS template: `//` starts a comment, and every `${...}`
+      ## is an interpolation, even in a string or a comment.
 
   LangState* = object
     ## Per-language tokenizer state, captured/restored as a whole record.
@@ -423,6 +456,16 @@ type
     latex*: LatexState
     commit*: CommitState
 
+  CssTemplateText* = object
+    ## The text of a JS template read as CSS on one line, as the CSS lexer is
+    ## given it: from the line start or the template's backquote up to its
+    ## closing backquote or past the line end. The bodies of its `${...}`
+    ## are blanked, and so is the JS of one that ends on the line, so the
+    ## CSS lexer reads no JS when it looks along the line.
+    textStart*: int ## Past the backquote; 0 when it is not known
+    base*, stop*: int ## The span of the buffer the copy is of
+    text*: ref string ## Nil when none is held
+
   GeneralTokenizer* = object of RootObj
     kind*: TokenClass
     start*, length*: int
@@ -445,6 +488,13 @@ type
       ## Transient: a copy of that span when a closing fence ends it, so the
       ## block's lexer sees the end of input there. Nil when the span already
       ## ends the buffer.
+    cssTexts*: seq[CssTemplateText]
+      ## Transient: one per open JS template read as CSS, innermost last.
+      ## Those opened before a parse resumed start out empty.
+    cssPrescan*: bool
+      ## Transient: the JS lexer only looks ahead for where a template read
+      ## as CSS ends and where its `${...}` are, so it lexes such templates
+      ## as plain text.
     genericDepth*: int
       ## Transient: open `<` of the type arguments being lexed. They never span
       ## lines, so this is 0 at line boundaries.
@@ -641,6 +691,12 @@ proc defaultLangState*(): LangState =
     astro: AstroState(firstLine: true), markdown: MarkdownState(firstLine: true)
   )
 
+proc resetCssTemplateText*(g: var GeneralTokenizer) =
+  ## Drop what is held of the JS templates read as CSS, as when the buffer
+  ## being lexed changes.
+  g.cssTexts.setLen 0
+  g.cssPrescan = false
+
 proc initGeneralTokenizer*(g: var GeneralTokenizer, buf: string) =
   g.buf = buf
   g.kind = low(TokenClass)
@@ -654,6 +710,7 @@ proc initGeneralTokenizer*(g: var GeneralTokenizer, buf: string) =
   g.mdBlockBase = 0
   g.mdBlockEnd = 0
   g.mdBlockText = nil
+  g.resetCssTemplateText
   g.genericDepth = 0
   g.hyprPart = hpKey
   g.hyprCommasToDispatcher = 0
