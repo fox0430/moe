@@ -532,20 +532,21 @@ suite "QuickRunUtils - createWorkDir":
 
 suite "QuickRunUtils - prepareQuickRun":
   test "Prepare QuickRun for Nim file with path":
-    var buffer = newTextBuffer("echo \"hello\"", some(getTempDir() / "test.nim"))
+    let path = getTempDir() / "moe_test_quick_run_utils.nim"
+    var buffer = newTextBuffer("echo \"hello\"", some(path))
     buffer.language = SourceLanguage.langNim
 
     # Create temp file
-    writeFile(getTempDir() / "test.nim", "echo \"hello\"")
+    writeFile(path, "echo \"hello\"")
     # Stamped like a real load: the write gate refuses a file no one read.
-    buffer.noteFileStamp(getTempDir() / "test.nim")
+    buffer.noteFileStamp(path)
     defer:
-      removeFile(getTempDir() / "test.nim")
+      removeFile(path)
 
     let config = newEditorConfig()
     let result = prepareQuickRun(buffer, config)
     check result.isOk
-    check result.get.filePath == getTempDir() / "test.nim"
+    check result.get.filePath == path
     # Nim leaves its program next to the source: nothing for QuickRun to hold.
     check result.get.workDir == ""
     check result.get.command.cmd == "nim"
