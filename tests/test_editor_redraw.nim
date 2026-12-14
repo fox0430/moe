@@ -234,6 +234,8 @@ suite "wantsRedraw - requests":
     for i in 0 ..< 20_000:
       content.add "let x" & $i & " = " & $i & "\n"
     let e = newEditor(newEditorConfig())
+    # One slice a frame: a fast machine would finish in the first.
+    e.state.timing.highlightFrameMs = 0
     e.activeBuffer.language = SourceLanguage.langNim
     check e.activeBuffer.insertText(BufferPosition(), content).isOk
     e.drawFrame()

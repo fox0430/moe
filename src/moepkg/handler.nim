@@ -1898,6 +1898,10 @@ proc handleTextInput*(e: Editor, text: string): bool =
 
 proc handleEvent*(e: Editor, event: Event): bool =
   ## Handle `event`. False when the editor decided to quit.
+  # A mouse moving with no button down does nothing, nor counts as input: it
+  # neither stops a page scroll nor cuts a frame's highlight short.
+  if event.kind == EventKind.Mouse and event.mouse.kind == celina.MouseEventKind.Move:
+    return true
   e.asInput:
     result = e.noteQuit(e.dispatchEvent(event))
 
@@ -1905,5 +1909,7 @@ proc handleKeyMappingTimeout*(e: Editor): bool =
   ## Handle the key mapping timeout. False when the editor decided to quit.
   # Keys ran, but no input came for the frontend to draw after.
   e.state.redraw.request(rrKeyTimeout)
+  # Their result is shown as a typed key's is, by a frame with the shorter time.
+  e.updateInputTime()
   e.asInput:
     result = e.noteQuit(e.dispatchKeyMappingTimeout())

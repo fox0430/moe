@@ -23,7 +23,7 @@
 ## - Background process management
 ## - Search mode event handling helpers
 
-import std/[unittest, options, tables, os, times, posix, sequtils, deques]
+import std/[unittest, options, tables, os, times, posix, sequtils, deques, monotimes]
 from std/tempfiles import createTempDir
 from std/strutils import
   align, contains, continuesWith, count, endsWith, escape, join, repeat, replace, split,
@@ -1673,6 +1673,32 @@ suite "handleMouseEvent - Mouse Disabled":
 
     check handled == false
     check e.windowManager.windows[0].cursor.line == 0
+
+suite "handleEvent - mouse moving with no button":
+  test "is not input":
+    let e = createTestEditorWithBuffer("line0\nline1\nline2")
+    e.state.statusMessage = "kept"
+    e.state.timing.lastInputTime = MonoTime()
+
+    let event = Event(
+      kind: EventKind.Mouse,
+      mouse: MouseEvent(
+        kind: MouseEventKind.Move, button: mouse_logic.MouseButton.NoButton, x: 3, y: 1
+      ),
+    )
+    check e.handleEvent(event)
+
+    check e.state.statusMessage == "kept"
+    check e.state.timing.lastInputTime == MonoTime()
+
+suite "handleKeyMappingTimeout - input time":
+  test "counts as input":
+    let e = createTestEditorWithBuffer("line0")
+    e.state.timing.lastInputTime = MonoTime()
+
+    discard e.handleKeyMappingTimeout()
+
+    check e.state.timing.lastInputTime != MonoTime()
 
 suite "frontend-neutral pointer and scroll input":
   test "signed row delta scrolls the viewport without moving a visible cursor":

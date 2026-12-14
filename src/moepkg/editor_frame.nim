@@ -448,13 +448,26 @@ proc updateCursorMarks(e: Editor) =
     if wantWord:
       e.state.currentWord = cursorLine.getWordAtPosition(e.cursor.column)
 
-proc updateForFrame*(e: Editor, area: Rect): bool =
+proc updateForFrame*(
+    e: Editor, area: Rect, frameStart: MonoTime = getMonoTime()
+): bool =
   ## Advance per-frame editor state for a frame drawn at `area`: smooth-scroll
   ## animation, matching-paren / current-word, syntax + semantic highlight,
   ## viewport size, window layout (viewport scroll, selection-cursor sync,
-  ## screen cursor) and the hover popup's size.
+  ## screen cursor) and the hover popup's size. `frameStart` is when the
+  ## frame's work began, `tick` included; the highlight's extra time counts
+  ## from it.
   ## No drawing — the draw pass (`draw`) is a read-only projection of the state
   ## this produces. Returns true if the viewport was resized.
+
+  # Input since the last frame, whose result this one shows. Not on the first.
+  # A frame drawn while a command is waited for in place comes before the
+  # key's result, so it does not count.
+  let showsInput =
+    e.state.timing.lastFrameStart != MonoTime() and
+    e.state.timing.lastInputTime > e.state.timing.lastFrameStart
+  if not e.waitingInPlace:
+    e.state.timing.lastFrameStart = frameStart
 
   # Indent options changed outside a key, as by a reloaded .editorconfig,
   # before anything lays the rows out.
@@ -488,9 +501,9 @@ proc updateForFrame*(e: Editor, area: Rect): bool =
       activeBuffer.incrementalHighlight.pendingReparse != nil
     # Captured before `updateHighlight` clears it.
     let hadEdit = activeBuffer.highlightNeedsUpdate
-    # Per-frame budget for the active buffer's ops (the inactive-buffer
-    # sweep below has its own cap), charged by the ACTUAL lines each call
-    # consumed.
+    # Budget for the active buffer's first slices (the inactive-buffer sweep
+    # below has its own cap), charged by the ACTUAL lines each call consumed.
+    # The timed loop after them goes past it.
     const ActiveFrameBudget = 4000
     var activeBudget = ActiveFrameBudget
     var consumed = 0
@@ -507,13 +520,43 @@ proc updateForFrame*(e: Editor, area: Rect): bool =
         activeBuffer.continueIncrementalHighlight(min(1000, activeBudget), consumed)
       activeBudget -= consumed
     # Continue progressive initial highlighting. Skipped while a re-parse is
-    # in flight: the delegation inside would advance it twice this frame.
+    # in flight: the delegation inside would advance it a second time within
+    # the first slices.
     if activeBudget > 0 and (
       activeBuffer.incrementalHighlight == nil or
       activeBuffer.incrementalHighlight.pendingReparse == nil
     ):
       consumed = 0
       discard activeBuffer.continueInitialHighlight(min(1000, activeBudget), consumed)
+      activeBudget -= consumed
+    # Then more slices while the frame has time left: a slice of C costs under
+    # 1 ms, and one a frame left the end of a 270k-line file uncolored for
+    # seconds. Each advances the flight first, as the load waits for it, and
+    # has no line cap. Input that comes meanwhile ends it, and the time the
+    # frame already spent (terminal output, the picker's search in `tick`) is
+    # not left for it. A frame that shows input stops sooner. Input is looked
+    # for only while there is something left to color. Without a way to look
+    # for it, the frame keeps to its share.
+    template highlightLeft(): bool =
+      let ih = activeBuffer.incrementalHighlight
+      not activeBuffer.isUtilityBuffer and ih != nil and
+        (ih.pendingReparse != nil or ih.parsedUpTo < activeBuffer.len - 1)
+
+    let
+      frameMs =
+        if showsInput:
+          min(e.state.timing.highlightInputFrameMs, e.state.timing.highlightFrameMs)
+        else:
+          e.state.timing.highlightFrameMs
+      sliceTime = initDuration(milliseconds = frameMs)
+    # Keys read during a wait in place are held where `inputArrived` does not
+    # look, so that frame keeps to its share.
+    while not e.inputArrived.isNil and not e.waitingInPlace and highlightLeft() and
+        getMonoTime() - frameStart < sliceTime and not e.inputArrived():
+      consumed = 0
+      discard activeBuffer.continueInitialHighlight(1000, consumed)
+      if consumed == 0:
+        break
       activeBudget -= consumed
     # Colors went on, or an overlay was made again that counts no lines.
     # A utility buffer keeps its request.
@@ -720,15 +763,17 @@ proc draw*(e: Editor, buffer: var Buffer) =
     e.renderOverlays(buffer)
   endSharedLineFrame()
 
-proc stepFrame*(e: Editor, area: Rect) =
+proc stepFrame*(e: Editor, area: Rect, frameStart: MonoTime = getMonoTime()) =
   ## The work of one frame, drawn or not: background processing (`tick`), then
   ## per-frame state advancement (`updateForFrame`) for a frame at `area`.
+  ## `frameStart` is when the frame's work began, before what the caller ran
+  ## ahead of this.
   ## A frame of no size still runs `tick`: LSP, watchers and auto save must
   ## not stall while the terminal reports zero rows or columns.
   e.tick()
   if area.width <= 0 or area.height <= 0:
     return
-  discard e.updateForFrame(area)
+  discard e.updateForFrame(area, frameStart)
 
 proc render*(e: Editor, buffer: var Buffer) =
   ## One whole frame: `stepFrame`, then a read-only draw (`draw`).
