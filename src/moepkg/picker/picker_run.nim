@@ -22,7 +22,7 @@
 ## shirabe's types stay in here, so another tool comes in as another way to
 ## make one. Free of chronos and of the editor, as `types` imports it.
 
-import std/[monotimes, options, times]
+import std/[monotimes, options, sequtils, times]
 
 import pkg/shirabe
 
@@ -161,12 +161,14 @@ proc takeHits*(run: PickerRun, max: int): seq[PickerSearchHits] =
     var hits = PickerSearchHits(path: move group.path)
     hits.lines = newSeqOfCap[PickerSearchLine](group.lines.len)
     for hit in group.lines.mitems:
+      # Read before `text` is moved: it counts the text's length.
+      let truncated = hit.truncated
       hits.lines.add PickerSearchLine(
         line: hit.line,
         column: hit.column,
         text: move hit.text,
         textStart: hit.textStart,
-        truncated: hit.truncated,
+        truncated: truncated,
       )
     result.add move(hits)
 
@@ -186,11 +188,11 @@ proc finish(run: PickerRun, ended: PickerRunEnd) =
   ## Keep how `run` ended and its messages, and let go of the tool's run.
   case run.kind
   of prkFiles:
-    run.diagnostics = run.files.diagnostics
+    run.diagnostics = run.files.diagnostics.mapIt(it.message)
     run.warnings = run.files.warnings
     run.files = FilesRun()
   of prkSearch:
-    run.diagnostics = run.search.diagnostics
+    run.diagnostics = run.search.diagnostics.mapIt(it.message)
     run.warnings = run.search.warnings & move(run.binaryStops)
     run.search = SearchRun()
   run.ended = ended
