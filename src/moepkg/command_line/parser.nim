@@ -58,6 +58,13 @@ proc abbreviatedAction(
     if parser.aliases.getOrDefault(target.name, claUnknown) == target.action:
       return some(target.action)
 
+proc abbreviatedName*(parser: CommandLineParser, name: string): Option[string] =
+  ## The command `:name` runs as an abbreviation of it (`nohlsearch` for
+  ## `noh`), none when `name` is an alias or a shell command of its own.
+  if name notin parser.aliases and name notin parser.shellCommands and
+      parser.abbreviatedAction(name).isSome:
+    return some(CommandAbbreviations[name].name)
+
 const BufferArgActions = {claBuffer, claBufferDelete}
 
 proc isKnownName(parser: CommandLineParser, name: string): bool =

@@ -7160,7 +7160,7 @@ suite "The search prompt and the command line end as Vim's getcmdline":
     let e = createEditorForPrompt("abcdef")
     e.press(keys(":noh"))
     e.press(@["Tab"])
-    check e.state.input.line.text == "noh"
+    check e.state.input.line.text == "nohlsearch"
 
     e.press(keys("\r"))
 

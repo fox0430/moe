@@ -376,6 +376,12 @@ suite "resolveCommandName":
     check resolveCommandName("SAVE") == some(claSave)
     check resolveCommandName("SaveAndQuit") == some(claSaveAndQuit)
 
+  test "Resolves an abbreviation as its full name":
+    check resolveCommandName("nohlsearch") == some(claClearSearchHighlight)
+    check resolveCommandName("noh") == some(claClearSearchHighlight)
+    check resolveCommandName("NOHL") == some(claClearSearchHighlight)
+    check resolveCommandName("no").isNone
+
   test "Returns none for unknown command":
     check resolveCommandName("nonexistent").isNone
     check resolveCommandName("").isNone

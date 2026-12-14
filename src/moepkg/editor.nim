@@ -59,6 +59,7 @@ import
   command_line, command_config, key_router, config, window_manager, lsp_integration,
   recovery_notice, config_sources
 
+import command_line_commands
 import command_handlers/handler_manager
 
 export
@@ -75,11 +76,16 @@ proc addCommandAlias*(
   ## Add a new command alias.
   ## Updates the runtime command config, the parser, and the persisted
   ## config ([CommandAliases]) so the alias survives save/reload.
-  let
-    commandName = canonicalCommandName(action)
-    key = alias.toLowerAscii()
+  let commandName = canonicalCommandName(action)
   if commandName.isNone:
     return err fmt"Unknown command action: {action}"
+  var key = alias.toLowerAscii()
+  # An abbreviation of a disabled default it stands for restores that default,
+  # as removeCommandAlias disabled it under the full name.
+  if key notin e.commandLineParser.aliases and key in CommandAbbreviations:
+    let target = CommandAbbreviations[key]
+    if target.action == action and target.name in e.config.disabledCommandAliases:
+      key = target.name
   e.commandConfig.addAlias(key, action)
   e.commandConfig.applyToParser(e.commandLineParser)
   e.config.commandAliases[key] = UserCommandEntry(command: commandName.get)
@@ -92,10 +98,15 @@ proc removeCommandAlias*(e: Editor, alias: string): Result[(), string] =
   ## Updates the runtime command config, the parser, and the persisted
   ## config ([CommandAliases] / [DisabledCommandAliases]) so the removal
   ## survives save/reload. Removing a built-in default alias is persisted
-  ## as a [DisabledCommandAliases] entry.
-  let key = alias.toLowerAscii()
+  ## as a [DisabledCommandAliases] entry. An abbreviation (`noh`) that is no
+  ## alias itself removes the alias it abbreviates (`nohlsearch`), as
+  ## [DisabledCommandAliases] reads it, when `:noh` runs that alias.
+  var key = alias.toLowerAscii()
   if not e.commandLineParser.aliases.hasKey(key):
-    return err fmt"Alias not found: {alias}"
+    let full = e.commandLineParser.abbreviatedName(key)
+    if full.isNone:
+      return err fmt"Alias not found: {alias}"
+    key = full.get
   e.commandConfig.removeAlias(key)
   e.commandConfig.applyToParser(e.commandLineParser)
   e.config.commandAliases.del(key)

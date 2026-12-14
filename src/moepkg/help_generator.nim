@@ -1350,7 +1350,7 @@ proc renderCommandModeHead*(): seq[HelpLine] {.compileTime.} =
       helpEntriesFor("bd") & helpEntriesFor("vs") & helpEntriesFor("sp") &
       helpEntriesFor("only") & helpEntriesFor("filetree") & helpEntriesFor("filer") &
       helpEntriesFor("cd") & helpEntriesFor("pwd"),
-    helpEntriesFor("theme") & helpEntriesFor("syntax") & helpEntriesFor("noh") &
+    helpEntriesFor("theme") & helpEntriesFor("syntax") & helpEntriesFor("nohlsearch") &
       helpEntriesFor("stripwhitespace"),
   ]
   for i, entries in groups:
