@@ -132,8 +132,8 @@
       }
     },
     "reni": {
-      "version": "0.4.1",
-      "vcsRevision": "b5c52db7b0ec006424b105c0f9a8fee7a582c15a",
+      "version": "0.5.0",
+      "vcsRevision": "c53860e7dde7c1e9f26f7a870f5813d31f3446a4",
       "url": "https://github.com/fox0430/reni",
       "downloadMethod": "git",
       "dependencies": [
@@ -141,12 +141,12 @@
         "unicodedb"
       ],
       "checksums": {
-        "sha1": "e55d422e56b6ad80fd1624426a8dad4f6f19239b"
+        "sha1": "ce910d2a4d842b6d1a290c908b45f00c884b74b4"
       }
     },
     "shirabe": {
-      "version": "0.1.1",
-      "vcsRevision": "6db0cb8c026856d9f4fa71efb4e479090de5ebcc",
+      "version": "0.2.1",
+      "vcsRevision": "032bb00549db1514634084290731a5e7691bc4c5",
       "url": "https://github.com/fox0430/shirabe",
       "downloadMethod": "git",
       "dependencies": [
@@ -154,7 +154,7 @@
         "reni"
       ],
       "checksums": {
-        "sha1": "e35666e8d945012698ac4b0d86aeff138d418057"
+        "sha1": "84a0eea46f96274bd8dc58d677c189d42140539e"
       }
     },
     "regex": {
