@@ -113,7 +113,7 @@ proc nimCorpus(): seq[seq[string]] =
 
 proc javascriptCorpus(): seq[seq[string]] =
   ## JavaScript snippets covering template literals (single and multi-line,
-  ## with `${...}` interpolation that bumps `templateLiteralDepth`), block
+  ## with `${...}` interpolation that pushes onto `templateKinds`), block
   ## and doc comments, and arrow functions.
   result = @[
     @[
@@ -542,7 +542,7 @@ proc xmlCorpus(): seq[seq[string]] =
 proc astroCorpus(): seq[seq[string]] =
   ## Astro snippets covering the cross-line state carried in
   ## `astroInFrontmatter` / `astroFirstLine`, plus the state delegated to the
-  ## JavaScript tokenizer inside frontmatter (`templateLiteralDepth`,
+  ## JavaScript tokenizer inside frontmatter (`templateKinds`,
   ## `commentDepth`) and to the HTML tokenizer in the template (`inComment`,
   ## `inScript`, `inStyle`). The `---...---` frontmatter fence and the
   ## frontmatter/template boundary are the primary targets.
@@ -881,6 +881,43 @@ proc scssCorpus(): seq[seq[string]] =
     @["// { open", "%base { b: url(//x/a.png); }", ".a { @extend %base; }", "#{"],
     @["@each $n in $list {", "  .i-#{$n} { c: \"#{$n}\"; }", "}", "/* a", "b */"],
     @[".a {", "  b: 'x\\", "  #{$y}'; c: #{", "}", ".c:hover { d: e }"],
+  ]
+
+proc cssInJsCorpus(): seq[seq[string]] =
+  ## Templates read as CSS carry `lang.css` and `cssOuter` over lines, also
+  ## into interpolations and nested `css` templates. Its own corpus, so the
+  ## random edits of the corpora before it stay as they were.
+  result = @[
+    @[
+      "const B = styled.button.attrs((p) => ({", "  type: 'x',", "}))`",
+      "  color: ${(p) => p.c};", "  &:hover, ${Icon} {", "    margin: 0 /* a",
+      "    b */ 2px;", "  }", "  ${(p) => p.on && css`", "    content: \"\\`\";",
+      "    // c", "  `}", "`;",
+    ],
+    @[
+      "const k = keyframes`", "  from { opacity: 0 }", "  to {", "`;",
+      "const s = `a ${css`b: c`} d`;", "css`a: url(${base}/x.png);`",
+    ],
+    @[
+      "const C = styled.div`", "  font-family: '${f}', sans-serif;",
+      "  margin-${side}: 0; --${n}: 1px;", "  ${prefix}-icon, .a-${b}:hover {",
+      "    /* ${x} */ // ${y} z", "    content: \"${(p) => p.on ? '}' : `${q}`}\";",
+      "  }", "  ${media.tablet}", "  width: ${w}px;", "`;",
+    ],
+    @[
+      "const D = styled.div.attrs(() => ({ s: css`a: b` }))`", "  color /* x",
+      "  q ${y} z */ : red;", "  /* a", "  ${f(", "  )} */ ${p}-icon { a: b; }", "  a",
+      "  ${b}: c;", "`;",
+    ],
+  ]
+
+proc cssInTsCorpus(): seq[seq[string]] =
+  ## The tag's type arguments may span lines before its CSS template.
+  result = @[
+    @[
+      "const A = styled(Button)<{", "  on: boolean;", "  n: Array<number>;", "}>`",
+      "  padding: ${(p) => p.n}px;", "  a:hover { b: c }", "`;", "const n = css < 3;",
+    ]
   ]
 
 proc luaCorpus(): seq[seq[string]] =
@@ -1442,6 +1479,12 @@ suite "Incremental Highlight Fuzz":
   test "SCSS: incremental output matches full reparse under random edits":
     check runFuzz(SourceLanguage.langScss, scssCorpus(), iters, baseSeed)
 
+  test "JavaScript with CSS templates: incremental output matches full reparse under random edits":
+    check runFuzz(SourceLanguage.langJavaScript, cssInJsCorpus(), iters, baseSeed)
+
+  test "TypeScript with CSS templates: incremental output matches full reparse under random edits":
+    check runFuzz(SourceLanguage.langTypeScript, cssInTsCorpus(), iters, baseSeed)
+
   test "Vim: incremental output matches full reparse under random edits":
     check runFuzz(SourceLanguage.langVim, vimCorpus(), iters, baseSeed)
 
@@ -1729,6 +1772,35 @@ suite "Incremental Highlight Line-Bounded Strings":
     let buf = @["var s = \"a \\", "more\"", "var n = len(s)", "var _ = n", "var _ = s"]
     check checkResumeEquivalence(buf, 3, "var y = 1", langGo, "go esc")
 
+  test "JavaScript: a template's line continuation ends its token at the line":
+    # The line the continuation runs onto must resume inside the inner
+    # template, not in the one around it. Lexed from the state cached for
+    # each line, the lines must read as in one whole parse.
+    let cases = @[
+      (
+        @["const A = styled.div`", "  content: \"${`a\\", "b`}\";", "`;", "x"],
+        "css string",
+      ),
+      (@["const A = styled.div`", "  color: ${`a\\", "b`};", "`;", "x"], "css code"),
+      (@["const s = `p ${`a\\", "b`} q`;", "const t = 1;", "x"], "plain"),
+      (@["const s = `a\\", "b`;", "const t = 1;", "x"], "alone"),
+      (@["const A = styled.div`", "  color: ${/* a", "b */ c};", "`;", "x"], "comment"),
+    ]
+    for (buf, what) in cases:
+      let
+        full = fullHighlight(buf, langJavaScript)
+        (_, states) = initHighlightIncremental(
+          buf, 0, buf.high, TokenizerState(), @[], langJavaScript
+        )
+      for row in 1 .. buf.high:
+        let (segs, _) = initHighlightIncremental(
+          buf, row, buf.high, states[row - 1], @[], langJavaScript
+        )
+        for r in row .. buf.high:
+          for c in 0 ..< buf[r].len:
+            check Highlight(colorSegments: segs).getColorPair(r, c) ==
+              full.getColorPair(r, c)
+
   test "Lua: editing inside a levelled long comment keeps the bracket level":
     # The reparse enters line 3 from its cached boundary state, which must
     # still carry `longBracketLevel == 2` — otherwise the `]]` on line 2 is
@@ -1893,6 +1965,8 @@ proc localityCorpora(): seq[(SourceLanguage, seq[seq[string]])] =
     (SourceLanguage.langVim, vimCorpus()),
     (SourceLanguage.langCss, cssCorpus()),
     (SourceLanguage.langScss, scssCorpus()),
+    (SourceLanguage.langJavaScript, cssInJsCorpus()),
+    (SourceLanguage.langTypeScript, cssInTsCorpus()),
   ]
 
 proc localityMutants(

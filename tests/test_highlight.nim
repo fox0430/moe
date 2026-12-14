@@ -63,7 +63,7 @@ suite "Highlight - TokenizerState Capture/Restore":
     token.initGeneralTokenizer("test")
     token.state = gtKeyword
     token.lang.jslike = JsLikeState(
-      templateLiteralDepth: 5,
+      templateKinds: "sssss",
       braceDepthStack: @[1, 2, 3],
       commentDepth: 2,
       inJsxMode: true,
@@ -71,7 +71,7 @@ suite "Highlight - TokenizerState Capture/Restore":
 
     let state = captureTokenizerState(token)
     check state.state == gtKeyword
-    check state.lang.jslike.templateLiteralDepth == 5
+    check state.lang.jslike.templateKinds == "sssss"
     check state.lang.jslike.braceDepthStack == @[1, 2, 3]
     check state.lang.jslike.commentDepth == 2
     check state.lang.jslike.inJsxMode == true
@@ -83,16 +83,15 @@ suite "Highlight - TokenizerState Capture/Restore":
     let state = TokenizerState(
       state: gtStringLit,
       lang: LangState(
-        jslike: JsLikeState(
-          templateLiteralDepth: 3, braceDepthStack: @[5, 6], commentDepth: 1
-        ),
+        jslike:
+          JsLikeState(templateKinds: "sss", braceDepthStack: @[5, 6], commentDepth: 1),
         html: HtmlState(inComment: true),
       ),
     )
 
     token.restoreTokenizerState(state)
     check token.state == gtStringLit
-    check token.lang.jslike.templateLiteralDepth == 3
+    check token.lang.jslike.templateKinds == "sss"
     check token.lang.jslike.braceDepthStack == @[5, 6]
     check token.lang.jslike.commentDepth == 1
     check token.lang.jslike.inJsxMode == false
@@ -6097,6 +6096,29 @@ suite "initHighlight: Java word colors":
     check colorAt(17) == EditorColorPairIndex.builtinType
     check colorAt(21) == EditorColorPairIndex.identifier
 
+suite "Highlight - CSS state at a line break Markdown takes":
+  test "The state entering a line holds no code of the line before":
+    # In a css code block Markdown lexes the line break, not the CSS lexer.
+    let
+      (_, withCode) = initHighlightIncrementalFromStr(
+        "```css\n.a {\n  b: c;\n  d: e;\n}\n```",
+        0,
+        5,
+        TokenizerState(),
+        @[],
+        SourceLanguage.langMarkdown,
+      )
+      (_, blankLine) = initHighlightIncrementalFromStr(
+        "```css\n.a {\n  b: c;\n\n  d: e;\n}\n```",
+        0,
+        6,
+        TokenizerState(),
+        @[],
+        SourceLanguage.langMarkdown,
+      )
+    check not withCode[2].lang.css.codeOnLine
+    check withCode[2] == blankLine[3]
+
 suite "Highlight - CSS state inside a comment over lines":
   test "The state inside a comment does not hang on the code after it":
     # The state entering line 2, inside the comment, must not depend on `: c`.
@@ -6113,5 +6135,5 @@ suite "Highlight - CSS state inside a comment over lines":
         ".a {\n  b /* x\n  */\n}", 0, 3, TokenizerState(), @[], SourceLanguage.langCss
       )
     check withCode[1].state == gtLongComment
-    check not withCode[1].lang.css.lineRestarted
+    check not withCode[1].lang.css.codeOnLine
     check withCode[1] == withoutCode[1]

@@ -196,7 +196,7 @@ suite "tokenizer - initGeneralTokenizer":
   test "initGeneralTokenizer initializes language-specific fields":
     var g: GeneralTokenizer
     g.initGeneralTokenizer("test")
-    check g.lang.jslike.templateLiteralDepth == 0
+    check g.lang.jslike.templateKinds.len == 0
     check g.lang.jslike.braceDepthStack.len == 0
     check g.lang.jslike.inJsxMode == false
     check g.lang.jslike.jsxTagDepth == 0

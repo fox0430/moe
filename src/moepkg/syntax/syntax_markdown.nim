@@ -229,6 +229,7 @@ proc closeCodeBlock(lexer: var GeneralTokenizer) =
   lexer.mdBlockBase = 0
   lexer.mdBlockEnd = 0
   lexer.mdBlockText = nil
+  lexer.resetCssTemplateText
 
 template isLineStart(lexer: GeneralTokenizer): bool =
   ## From the position, not from the tokens before: a chunk starts at a line

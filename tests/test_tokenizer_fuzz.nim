@@ -62,7 +62,7 @@ const
   ## reaches: fenced code needs a language the lexer knows.
   RareAlpha = [
     "\t", "|", "+", "@", "\xE3\x81\x82", "\xFF", "#|", "@\"", "@@", "<![CDATA[",
-    "<script>", "</script>", "<style>", "```", "```nim\n",
+    "<script>", "</script>", "<style>", "```", "```nim\n", "css`", "${",
   ]
 
   # Line boundaries are what the re-parse resumes from, so random cases have

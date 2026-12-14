@@ -83,6 +83,22 @@ const
     "ui-invalid",
   ] ## Prefixed pseudo-classes besides the prefixed `PseudoNames`.
 
+type
+  CssDialect = object
+    scss: bool ## SCSS: `$` variables, nested properties and `#{...}`
+    lineComments: bool ## `//` starts a comment
+    jsHoles: bool
+      ## The text is a JS template: its `${...}` are interpolations, even in a
+      ## string or a comment, and no token runs into one. Their bodies are
+      ## blanked, so a look along the line reads no JS.
+
+  NestEnd = enum
+    ## Where a scan of a string or an interpolation stopped.
+    neClosed ## Past its closing quote or `}`
+    neLineEnd ## At the line end, unclosed
+    neContinued ## Past a `\` that carries a string over the line end
+    neHole ## At a JS template's `${`, which cuts the string
+
 func isEscapeAt(buf: cstring, pos: int): bool =
   buf[pos] == '\\' and buf[pos + 1] notin eolChars
 
@@ -117,12 +133,22 @@ func scanName(buf: cstring, pos: int): int =
     else:
       break
 
-func opensInterpolation(buf: cstring, pos: int, scss: bool): bool =
-  scss and buf[pos] == '#' and buf[pos + 1] == '{'
+func opensJsHole*(buf: cstring, pos: int): bool =
+  ## A JS template's `${` is at `pos`, not escaped.
+  if buf[pos] != '$' or buf[pos + 1] != '{':
+    return false
+  var p = pos
+  while p > 0 and buf[p - 1] == '\\':
+    dec p
+  (pos - p) mod 2 == 0
 
-func continuesName(buf: cstring, pos: int, scss: bool): bool =
+func opensInterpolation(buf: cstring, pos: int, d: CssDialect): bool =
+  (d.scss and buf[pos] == '#' and buf[pos + 1] == '{') or
+    (d.jsHoles and buf.opensJsHole(pos))
+
+func continuesName(buf: cstring, pos: int, d: CssDialect): bool =
   ## What is at `pos` is still part of the name before it.
-  buf[pos] in NameChars or buf.isEscapeAt(pos) or buf.opensInterpolation(pos, scss)
+  buf[pos] in NameChars or buf.isEscapeAt(pos) or buf.opensInterpolation(pos, d)
 
 func lowerSlice(buf: cstring, first, last: int): string =
   ## `buf[first ..< last]`, lowercased.
@@ -137,13 +163,6 @@ func prevNonBlank(buf: cstring, pos: int): int =
     dec result
   if result >= 0 and buf[result] in {'\n', '\r'}:
     result = -1
-
-func restOfLineBlank(buf: cstring, pos: int): bool =
-  ## Nothing but blanks from `pos` to the end of its line.
-  var p = pos
-  while buf[p] in BlankChars:
-    inc p
-  buf[p] in eolChars
 
 func inLayerNames(buf: cstring, pos: int): bool =
   ## `pos` is in the name list of `@layer` (`@layer reset, framework.base`).
@@ -174,31 +193,36 @@ func followsUrlParen(buf: cstring, pos: int): bool =
   paren >= 3 and buf[paren] == '(' and buf.lowerSlice(paren - 3, paren) == "url" and
     (paren == 3 or buf[paren - 4] notin NameChars)
 
-func startsUrlBody(buf: cstring, pos: int, scss: bool): bool =
+func startsUrlBody(buf: cstring, pos: int, d: CssDialect): bool =
   ## `pos` starts the unquoted argument of `url(`, which is a string up to `)`.
   ## SCSS evaluates a call there, as `url(map-get($m, a))`.
-  if buf[pos] in {'"', '\'', ')'} + eolChars or (scss and buf[pos] == '$') or
-      buf.opensInterpolation(pos, scss):
+  if buf[pos] in {'"', '\'', ')'} + eolChars or (d.scss and buf[pos] == '$') or
+      buf.opensInterpolation(pos, d):
     return false
-  if scss and buf.nameStartsAt(pos) and buf[buf.scanName(pos)] == '(':
+  if d.scss and buf.nameStartsAt(pos) and buf[buf.scanName(pos)] == '(':
     return false
   buf.followsUrlParen(pos)
 
-func scanUrlBody(buf: cstring, pos: int, scss: bool): int =
-  ## Up to the `)` closing the argument, or an SCSS `#{` in it.
+func scanUrlBody(buf: cstring, pos: int, d: CssDialect): int =
+  ## Up to the `)` closing the argument, or an interpolation in it.
   result = pos
-  while buf[result] notin {')'} + eolChars and not buf.opensInterpolation(result, scss):
+  while buf[result] notin {')'} + eolChars and not buf.opensInterpolation(result, d):
     inc result, (if buf.isEscapeAt(result): 2 else: 1)
 
 func scanNested(
-    buf: cstring, pos: int, outer: char, scss: bool, continued: var bool
+    buf: cstring,
+    pos: int,
+    outer: char,
+    d: CssDialect,
+    stopAtHole: bool,
+    ending: var NestEnd,
 ): int =
-  ## Past the end of the string (`outer` its quote) or the SCSS `#{...}`
+  ## Past the end of the string (`outer` its quote) or the interpolation
   ## (`outer` is `{`) whose body starts at `pos`, past the strings and
   ## interpolations nested in it; at the line end when it does not close
-  ## there. `continued` when a `\` there carries the outer string over. A loop
-  ## with its own stack, so deep nesting cannot overflow the call stack.
-  continued = false
+  ## there. `stopAtHole` stops the outer string at a JS template's `${`. A
+  ## loop with its own stack, so deep nesting cannot overflow the call stack.
+  ending = neClosed
   var inner: seq[char] # Quotes and `{` opened inside, innermost last
   result = pos
   while buf[result] notin eolChars:
@@ -208,15 +232,12 @@ func scanNested(
       else:
         outer
     if top == '{':
-      case buf[result]
-      of '}':
+      if buf[result] == '}':
         if inner.len == 0:
           return result + 1
         inner.setLen(inner.len - 1)
-      of '"', '\'':
+      elif buf[result] in {'"', '\''}:
         inner.add buf[result]
-      else:
-        discard
       inc result
     elif buf[result] == top:
       if inner.len == 0:
@@ -224,39 +245,47 @@ func scanNested(
       inner.setLen(inner.len - 1)
       inc result
     elif buf[result] == '\\' and buf[result + 1] in {'\n', '\r'}:
-      continued = inner.len == 0
+      ending = if inner.len == 0: neContinued else: neLineEnd
       return result + 1
-    elif buf.opensInterpolation(result, scss):
+    elif buf.opensInterpolation(result, d):
+      if stopAtHole and inner.len == 0:
+        ending = neHole
+        return
       inner.add '{'
       inc result, 2
     else:
       inc result, (if buf.isEscapeAt(result): 2 else: 1)
+  ending = neLineEnd
 
-func skipInterpolation(buf: cstring, pos: int, scss: bool): int =
-  ## Past the `}` closing the `#{` at `pos`, past strings in it; at the line
-  ## end when it does not close there.
-  var continued: bool
-  buf.scanNested(pos + 2, '{', scss, continued)
+func skipInterpolation(buf: cstring, pos: int, d: CssDialect): int =
+  ## Past the `}` closing the `#{` or `${` at `pos`, past strings in it; at
+  ## the line end when it does not close there.
+  var ending: NestEnd
+  buf.scanNested(pos + 2, '{', d, stopAtHole = false, ending)
 
-func skipUrlBody(buf: cstring, pos: int, scss: bool): int =
-  ## Up to the `)` closing an unquoted `url(` argument, past SCSS `#{...}`.
-  result = buf.scanUrlBody(pos, scss)
-  while buf.opensInterpolation(result, scss):
-    result = buf.scanUrlBody(buf.skipInterpolation(result, scss), scss)
+func skipUrlBody(buf: cstring, pos: int, d: CssDialect): int =
+  ## Up to the `)` closing an unquoted `url(` argument, past interpolations.
+  result = buf.scanUrlBody(pos, d)
+  while buf.opensInterpolation(result, d):
+    result = buf.scanUrlBody(buf.skipInterpolation(result, d), d)
 
 func scanStringBody(
-    buf: cstring, pos: int, quote: char, scss: bool, continued: var bool
+    buf: cstring,
+    pos: int,
+    quote: char,
+    d: CssDialect,
+    stopAtHole: bool,
+    ending: var NestEnd,
 ): int =
   ## Past the closing `quote` from `pos`, or at the line end when the string
-  ## does not close there; `continued` when a `\` there carries it over. An
-  ## SCSS `#{...}` inside may hold the quote.
-  buf.scanNested(pos, quote, scss, continued)
+  ## does not close there. An interpolation inside may hold the quote.
+  buf.scanNested(pos, quote, d, stopAtHole, ending)
 
-func scanString(buf: cstring, pos: int, scss: bool): int =
-  ## Past the string opening at `pos`, or at its line end when it does not
-  ## close there.
-  var continued: bool
-  buf.scanStringBody(pos + 1, buf[pos], scss, continued)
+func scanString(buf: cstring, pos: int, d: CssDialect): int =
+  ## Past the string opening at `pos`, past the interpolations in it, or at
+  ## its line end when it does not close there.
+  var ending: NestEnd
+  buf.scanStringBody(pos + 1, buf[pos], d, stopAtHole = false, ending)
 
 func closedCommentEnd(buf: cstring, pos: int): int =
   ## Past the comment opening at `pos` when its line closes it, or -1.
@@ -267,7 +296,7 @@ func closedCommentEnd(buf: cstring, pos: int): int =
     inc p
   p + 2
 
-func skipTrivia(buf: cstring, pos: int, scss: bool): tuple[pos: int, blank: bool] =
+func skipTrivia(buf: cstring, pos: int, d: CssDialect): tuple[pos: int, blank: bool] =
   ## Past the blanks and the comments the line closes from `pos`: the first
   ## code on the line, or -1 at its end, an SCSS `//` or a comment left open;
   ## `blank` when a blank was crossed. A comment alone is no blank.
@@ -280,12 +309,12 @@ func skipTrivia(buf: cstring, pos: int, scss: bool): tuple[pos: int, blank: bool
       p = buf.closedCommentEnd(p)
       if p < 0:
         return (-1, result.blank)
-    elif buf[p] in eolChars or (scss and buf[p] == '/' and buf[p + 1] == '/'):
+    elif buf[p] in eolChars or (d.lineComments and buf[p] == '/' and buf[p + 1] == '/'):
       return (-1, result.blank)
     else:
       return (p, result.blank)
 
-func lastCodeChar(buf: cstring, pos: int, scss: bool): int =
+func lastCodeChar(buf: cstring, pos: int, d: CssDialect): int =
   ## Index of the last non-blank char on the line of `pos`, from `pos`, outside
   ## comments; `pos` when none.
   result = pos
@@ -295,38 +324,53 @@ func lastCodeChar(buf: cstring, pos: int, scss: bool): int =
       p = buf.closedCommentEnd(p)
       if p < 0:
         return
-    elif scss and buf[p] == '/' and buf[p + 1] == '/':
+    elif d.lineComments and buf[p] == '/' and buf[p + 1] == '/':
       return
     elif buf[p] in {'"', '\''}:
-      p = buf.scanString(p, scss)
+      p = buf.scanString(p, d)
       result = p - 1
     else:
       if buf[p] notin BlankChars:
         result = p
       inc p
 
-proc lexString(g: var GeneralTokenizer, pos: int, quote: char, scss: bool): int =
+proc lexString(g: var GeneralTokenizer, pos: int, quote: char, d: CssDialect): int =
   ## A string's text from `pos`, left open in `gtStringLit` when a `\` at the
-  ## line end continues it.
+  ## line end continues it or a JS template's `${` cuts it.
   g.kind = gtStringLit
-  var continued: bool
-  result = g.buf.scanStringBody(pos, quote, scss, continued)
-  if continued:
+  var ending: NestEnd
+  result = g.buf.scanStringBody(pos, quote, d, stopAtHole = d.jsHoles, ending)
+  if ending in {neContinued, neHole}:
     g.state = gtStringLit
     g.lang.css.stringQuote = quote
   else:
     g.state = gtNone
     g.lang.css.stringQuote = '\0'
 
-proc scanBlockComment(g: var GeneralTokenizer, pos: int): int =
-  ## Past the `*/` closing the comment, or at the end of input with the
-  ## comment left open.
+proc scanLineComment(g: var GeneralTokenizer, pos: int, d: CssDialect): int =
+  ## Up to the line end, or to a JS template's `${` with the comment left
+  ## open.
+  result = pos
+  while g.buf[result] notin eolChars:
+    if d.jsHoles and g.buf.opensJsHole(result):
+      g.state = gtComment
+      return
+    inc result
+  g.state = gtNone
+
+proc scanBlockComment(g: var GeneralTokenizer, pos: int, d: CssDialect): int =
+  ## Past the `*/` closing the comment, or at the end of input or a JS
+  ## template's `${` with the comment left open.
   result = pos
   while true:
     case g.buf[result]
     of '\0':
       g.state = gtLongComment
       return
+    of '$':
+      if d.jsHoles and g.buf.opensJsHole(result):
+        g.state = gtLongComment
+        return
     of '*':
       if g.buf[result + 1] == '/':
         g.state = gtNone
@@ -383,7 +427,7 @@ proc endStatement(g: var GeneralTokenizer) =
   g.lang.css.inInterpolation = false
   g.lang.css.inUrl = false
 
-func skipToTerminator(buf: cstring, pos: int, scss: bool): int =
+func skipToTerminator(buf: cstring, pos: int, d: CssDialect): int =
   ## The first `{`, `;` or `}` from `pos` on its line, past strings, comments
   ## and interpolations; -1 when the line has none.
   var p = pos
@@ -394,19 +438,19 @@ func skipToTerminator(buf: cstring, pos: int, scss: bool): int =
     of '{', ';', '}':
       return p
     of '"', '\'':
-      p = buf.scanString(p, scss)
+      p = buf.scanString(p, d)
     of '/':
       if buf[p + 1] == '*':
         p = buf.closedCommentEnd(p)
         if p < 0:
           return -1
-      elif scss and buf[p + 1] == '/':
+      elif d.lineComments and buf[p + 1] == '/':
         return -1
       else:
         inc p
-    of '#':
-      if buf.opensInterpolation(p, scss):
-        p = buf.skipInterpolation(p, scss)
+    of '#', '$':
+      if buf.opensInterpolation(p, d):
+        p = buf.skipInterpolation(p, d)
       else:
         inc p
     of '(':
@@ -415,18 +459,18 @@ func skipToTerminator(buf: cstring, pos: int, scss: bool): int =
       var arg = p
       while buf[arg] in BlankChars:
         inc arg
-      if buf.startsUrlBody(arg, scss) or
-          (buf.opensInterpolation(arg, scss) and buf.followsUrlParen(arg)):
-        p = buf.skipUrlBody(arg, scss)
+      if buf.startsUrlBody(arg, d) or
+          (buf.opensInterpolation(arg, d) and buf.followsUrlParen(arg)):
+        p = buf.skipUrlBody(arg, d)
     else:
       inc p, (if buf.isEscapeAt(p): 2 else: 1)
 
-func nextCode(buf: cstring, pos: int, scss: bool): int =
+func nextCode(buf: cstring, pos: int, d: CssDialect): int =
   ## The first code from `pos` on its line, past blanks and the comments the
   ## line closes; -1 when the line has none left.
-  buf.skipTrivia(pos, scss).pos
+  buf.skipTrivia(pos, d).pos
 
-func codeAfterColon(buf: cstring, colon: int, dash, scss: bool): int =
+func codeAfterColon(buf: cstring, colon: int, dash: bool, d: CssDialect): int =
   ## The code after the `:` at `colon` after a name of a statement in a
   ## block, read as a selector's pseudo-class; -1 when the `:` begins a
   ## declaration only: a blank or the line end after it, or a name starting
@@ -434,19 +478,19 @@ func codeAfterColon(buf: cstring, colon: int, dash, scss: bool): int =
   # No tag starts with `-`: a prefixed or custom property.
   if dash:
     return -1
-  let after = buf.skipTrivia(colon + 1, scss)
+  let after = buf.skipTrivia(colon + 1, d)
   if after.blank: -1 else: after.pos
 
-func shapeAfterName(buf: cstring, pos: int, dash, scss: bool): CssHead =
+func shapeAfterName(buf: cstring, pos: int, dash: bool, d: CssDialect): CssHead =
   ## How a statement in a block begins, given its name up to `pos`; `dash`
   ## when the name starts with `-`. `name:` and a value other than a known
   ## pseudo-class reads as a declaration (`color:red`, not `a:hover`).
-  var p = buf.nextCode(pos, scss)
+  var p = buf.nextCode(pos, d)
   if p < 0:
     return if dash: chDashName else: chName
   if buf[p] != ':':
     return chRule
-  p = buf.codeAfterColon(p, dash, scss)
+  p = buf.codeAfterColon(p, dash, d)
   if p < 0:
     return chSpacedDeclaration
   if buf[p] == ':' or not buf.nameStartsAt(p):
@@ -465,7 +509,7 @@ func shapeAfterName(buf: cstring, pos: int, dash, scss: bool): CssHead =
     return chRuleWithColon
   # `input:default,` goes on with a selector list, `font-family:Arial,` with a
   # value.
-  if name in ValuePseudoNames and buf[buf.lastCodeChar(p, scss)] == ',':
+  if name in ValuePseudoNames and buf[buf.lastCodeChar(p, d)] == ',':
     chRuleWithColon
   else:
     chDeclaration
@@ -478,89 +522,90 @@ func headStart(buf: cstring, pos: int): int =
   else:
     pos
 
-func headNameEnd(buf: cstring, start: int, scss: bool): int =
+func headNameEnd(buf: cstring, start: int, d: CssDialect): int =
   ## The end of the name a statement in a block begins with at `start`; -1
   ## when it begins with no name.
-  if not (buf.nameStartsAt(start) or buf.opensInterpolation(start, scss)):
+  if not (buf.nameStartsAt(start) or buf.opensInterpolation(start, d)):
     return -1
   result = start
   while true:
-    if buf.opensInterpolation(result, scss):
-      result = buf.skipInterpolation(result, scss)
-    elif buf.continuesName(result, scss):
+    if buf.opensInterpolation(result, d):
+      result = buf.skipInterpolation(result, d)
+    elif buf.continuesName(result, d):
       result = buf.scanName(result)
     else:
       break
 
-func headShape(buf: cstring, pos: int, scss: bool): CssHead =
+func headShape(buf: cstring, pos: int, d: CssDialect): CssHead =
   ## How the statement starting at `pos` in a block begins.
   let
     start = buf.headStart(pos)
-    nameEnd = buf.headNameEnd(start, scss)
+    nameEnd = buf.headNameEnd(start, d)
   if nameEnd < 0:
     chRule
   else:
-    buf.shapeAfterName(nameEnd, buf[start] == '-', scss)
+    buf.shapeAfterName(nameEnd, buf[start] == '-', d)
 
-func startsSpacedDeclaration(buf: cstring, pos: int, scss: bool): bool =
+func startsSpacedDeclaration(buf: cstring, pos: int, d: CssDialect): bool =
   ## Whether the statement starting at `pos` in a block begins as
   ## `chSpacedDeclaration`, without reading its value.
   let
     start = buf.headStart(pos)
-    nameEnd = buf.headNameEnd(start, scss)
+    nameEnd = buf.headNameEnd(start, d)
   if nameEnd < 0:
     return false
-  let colon = buf.nextCode(nameEnd, scss)
+  let colon = buf.nextCode(nameEnd, d)
   colon >= 0 and buf[colon] == ':' and
-    buf.codeAfterColon(colon, buf[start] == '-', scss) < 0
+    buf.codeAfterColon(colon, buf[start] == '-', d) < 0
 
-func isRule(head: CssHead, terminator: char, scss: bool): bool =
+func isRule(head: CssHead, terminator: char, d: CssDialect): bool =
   ## Whether a statement in a block that began as `head` is a rule on a line
   ## whose first `{`, `;` or `}` is `terminator` (`'\0'` for none): one of
   ## them tells, and without one the start is a guess.
   case terminator
   of '{':
     # An SCSS nested property, as `font: {` or `margin: auto {`.
-    not (scss and head == chSpacedDeclaration)
+    not (d.scss and head == chSpacedDeclaration)
   of ';', '}':
     false
   else:
     head in {chRuleWithColon, chRule, chName}
 
-proc startStatement(g: var GeneralTokenizer, pos: int, scss: bool) =
+proc startStatement(g: var GeneralTokenizer, pos: int, d: CssDialect) =
   ## Decides what the statement starting at `pos` is. At the top level it is
-  ## a rule; in a block, nested rules and declarations mix.
-  if scss and g.buf[pos] == '$':
+  ## a rule, unless `bodyOnly`; in a block, nested rules and declarations
+  ## mix.
+  if d.scss and g.buf[pos] == '$':
     g.lang.css.part = cpProperty
-  elif g.lang.css.blockDepth == 0:
+  elif g.lang.css.blockDepth == 0 and not g.lang.css.bodyOnly:
     g.lang.css.part = cpSelector
   else:
     # The head is kept for the statement's later lines, so a line with a
     # terminator, which ends the statement, skips reading it: on a minified
     # line that would cost a scan per rule.
-    let terminator = g.buf.skipToTerminator(pos, scss)
+    let terminator = g.buf.skipToTerminator(pos, d)
     let isRule =
       if terminator >= 0:
         g.lang.css.head = chNone
         g.buf[terminator] == '{' and
-          not (scss and g.buf.startsSpacedDeclaration(pos, scss))
+          not (d.scss and g.buf.startsSpacedDeclaration(pos, d))
       else:
-        g.lang.css.head = g.buf.headShape(pos, scss)
-        g.lang.css.head.isRule('\0', scss)
+        g.lang.css.head = g.buf.headShape(pos, d)
+        g.lang.css.head.isRule('\0', d)
     g.lang.css.part = if isRule: cpSelector else: cpProperty
 
-proc redecideLine(g: var GeneralTokenizer, pos: int, scss: bool) =
+proc redecideLine(g: var GeneralTokenizer, pos: int, d: CssDialect) =
   ## At the first code of a line going on with a statement in a block: the
   ## line reads by how the statement began and the line's own first `{`,
   ## `;` or `}`, so a guess on a line without one colors only such lines.
   let before = g.lang.css.head
   if before in {chName, chDashName}:
     # The head cut after its name goes on here, as if on one line.
-    g.lang.css.head = g.buf.shapeAfterName(pos, before == chDashName, scss)
+    g.lang.css.head = g.buf.shapeAfterName(pos, before == chDashName, d)
   let
     head = g.lang.css.head
-    terminator = g.buf.skipToTerminator(pos, scss)
-  if head.isRule((if terminator < 0: '\0' else: g.buf[terminator]), scss):
+    terminator = g.buf.skipToTerminator(pos, d)
+  if head.isRule((if terminator < 0: '\0' else: g.buf[terminator]), d):
     g.lang.css.part = cpSelector
   else:
     # The `:` of `name:` is behind when a line before ended past it.
@@ -570,6 +615,62 @@ proc redecideLine(g: var GeneralTokenizer, pos: int, scss: bool) =
       else:
         cpProperty
     g.lang.css.inAttribute = false
+
+func dialect(g: GeneralTokenizer, scss: bool): CssDialect =
+  CssDialect(
+    scss: scss,
+    lineComments: scss or g.lang.css.jsTemplate,
+    jsHoles: g.lang.css.jsTemplate,
+  )
+
+func holeStandsAlone(buf: cstring, pos: int, d: CssDialect): bool =
+  ## The interpolation at `pos` does not close on its line, or nothing but
+  ## comments and a `;`, or another interpolation, which tells for itself,
+  ## follow it there: a JS template's mixin, as `${media.tablet}` or
+  ## `${(p) => css`...`}`, rather than the start of a name.
+  var p = buf.skipInterpolation(pos, d)
+  if buf[p - 1] != '}':
+    return true
+  while true:
+    if buf[p] in BlankChars:
+      inc p
+    elif buf[p] == '/' and buf[p + 1] == '*':
+      inc p, 2
+      while not (buf[p] == '*' and buf[p + 1] == '/'):
+        if buf[p] in eolChars or buf.opensInterpolation(p, d):
+          return true
+        inc p
+      inc p, 2
+    else:
+      return
+        buf[p] in eolChars + {';'} or (buf[p] == '/' and buf[p + 1] == '/') or
+        buf.opensInterpolation(p, d)
+
+proc enterInterpolation(g: var GeneralTokenizer, pos: int, scss = false) =
+  ## Note the `#{` or JS template's `${` at `pos`, outside strings and
+  ## comments.
+  let
+    d = g.dialect(scss)
+    css = g.lang.css
+  if css.part == cpStatement and not css.inInterpolation and
+      not (d.jsHoles and g.buf.holeStandsAlone(pos, d)):
+    # `#{&}--primary:hover {`: decided from the start of the statement.
+    g.startStatement(pos, d)
+  if not css.inInterpolation and css.part in {cpValue, cpAtRule} and
+      g.buf.followsUrlParen(pos):
+    # `url(#{$cdn}/a.png)`: the rest after it is still the argument.
+    g.lang.css.inUrl = true
+  g.lang.css.inInterpolation = true
+
+proc leaveInterpolation(g: var GeneralTokenizer, pos: int, scss = false) =
+  ## Note the end of an interpolation, whose `}` ends right before `pos`.
+  let css = g.lang.css
+  g.lang.css.inInterpolation = false
+  if not g.buf.continuesName(pos, g.dialect(scss)):
+    g.lang.css.nameKind = gtEof
+  elif css.nameKind == gtEof and css.part == cpSelector:
+    # `#{&}__b`: a suffix, as in `&__b`.
+    g.lang.css.nameKind = gtSpecialVar
 
 func enclosingPseudo(buf: cstring, pos: int): string =
   ## The name, lowercased, of the pseudo-class whose parentheses hold `pos`
@@ -622,7 +723,7 @@ func pseudoArgumentKind(buf: cstring, first, last: int): TokenClass =
   else:
     gtKeyword
 
-proc lexSelector(g: var GeneralTokenizer, pos: int, scss: bool): int =
+proc lexSelector(g: var GeneralTokenizer, pos: int, d: CssDialect): int =
   let buf = g.buf
   var isName = true
   result = pos
@@ -633,10 +734,10 @@ proc lexSelector(g: var GeneralTokenizer, pos: int, scss: bool): int =
     inc result
     if prefix == ':' and buf[result] == ':':
       inc result
-    if prefix == '%' and not scss:
+    if prefix == '%' and not d.scss:
       g.kind = gtOperator
       isName = false
-    elif buf.nameStartsAt(result) or buf.opensInterpolation(result, scss):
+    elif buf.nameStartsAt(result) or buf.opensInterpolation(result, d):
       g.kind =
         case prefix
         of '.': gtTypeName
@@ -689,7 +790,7 @@ proc lexSelector(g: var GeneralTokenizer, pos: int, scss: bool): int =
       inc result
     isName = false
   else:
-    if g.lang.css.nameKind != gtEof and buf.continuesName(pos, scss):
+    if g.lang.css.nameKind != gtEof and buf.continuesName(pos, d):
       # The rest of a name an interpolation cut.
       g.kind = g.lang.css.nameKind
       result = buf.scanName(pos)
@@ -730,12 +831,12 @@ proc lexSelector(g: var GeneralTokenizer, pos: int, scss: bool): int =
       inc result
       isName = false
   g.lang.css.nameKind =
-    if isName and buf.opensInterpolation(result, scss): g.kind else: gtEof
+    if isName and buf.opensInterpolation(result, d): g.kind else: gtEof
 
-proc lexProperty(g: var GeneralTokenizer, pos: int, scss: bool): int =
+proc lexProperty(g: var GeneralTokenizer, pos: int, d: CssDialect): int =
   let buf = g.buf
   result = pos + 1
-  if scss and buf[pos] == '$' and buf.nameStartsAt(pos + 1):
+  if d.scss and buf[pos] == '$' and buf.nameStartsAt(pos + 1):
     g.kind = gtSpecialVar
     result = buf.scanName(pos + 1)
   elif buf[pos] in NameChars or buf.isEscapeAt(pos):
@@ -751,16 +852,16 @@ proc lexProperty(g: var GeneralTokenizer, pos: int, scss: bool): int =
     g.kind = gtNone
 
 proc valueNameKind(
-    g: GeneralTokenizer, first, last: int, scss, prelude: bool
+    g: GeneralTokenizer, first, last: int, d: CssDialect, prelude: bool
 ): TokenClass =
   ## The class of the name `buf[first ..< last]` in a value or a prelude.
   let buf = g.buf
   if buf[last] == '(':
     return gtFunctionName
-  if scss and buf[last] == '.' and buf.nameStartsAt(last + 1):
+  if d.scss and buf[last] == '.' and buf.nameStartsAt(last + 1):
     # A module, as `math` in `math.div(...)`.
     return gtIdentifier
-  if prelude and scss and buf.atKeywordBefore(first) in ScssFunctionAtKeywords:
+  if prelude and d.scss and buf.atKeywordBefore(first) in ScssFunctionAtKeywords:
     return gtFunctionName
   if g.lang.css.parenDepth > 0:
     # A media feature, or a key of an SCSS map or keyword argument.
@@ -772,16 +873,18 @@ proc valueNameKind(
   if buf[first] == '-' and buf[first + 1] == '-':
     return gtSpecialVar
   let name = buf.lowerSlice(first, last)
-  if prelude and (name in CssPreludeKeywords or (scss and name in ScssPreludeKeywords)):
+  if prelude and (
+    name in CssPreludeKeywords or (d.scss and name in ScssPreludeKeywords)
+  ):
     gtKeyword
   elif name in ValueKeywords:
     gtBuiltin
-  elif scss and name in ScssLiterals:
+  elif d.scss and name in ScssLiterals:
     gtBoolean
   else:
     gtIdentifier
 
-proc lexValue(g: var GeneralTokenizer, pos: int, scss, prelude: bool): int =
+proc lexValue(g: var GeneralTokenizer, pos: int, d: CssDialect, prelude: bool): int =
   ## A declaration's value, an at-rule's prelude (`prelude`) or the inside of
   ## an SCSS interpolation.
   let buf = g.buf
@@ -790,11 +893,11 @@ proc lexValue(g: var GeneralTokenizer, pos: int, scss, prelude: bool): int =
     return g.scanNumber(pos)
   if buf.nameStartsAt(pos):
     result = buf.scanName(pos)
-    g.kind = g.valueNameKind(pos, result, scss, prelude)
+    g.kind = g.valueNameKind(pos, result, d, prelude)
     return
   case buf[pos]
   of '$':
-    if scss and buf.nameStartsAt(pos + 1):
+    if d.scss and buf.nameStartsAt(pos + 1):
       g.kind = gtSpecialVar
       result = buf.scanName(pos + 1)
     else:
@@ -808,13 +911,15 @@ proc lexValue(g: var GeneralTokenizer, pos: int, scss, prelude: bool): int =
   of '.':
     # `@extend .name`, but not the `.` of `@include module.name`.
     if prelude and buf.nameStartsAt(result) and
-        not (pos > 0 and buf[pos - 1] in NameChars and (scss or buf.inLayerNames(pos))):
+        not (
+          pos > 0 and buf[pos - 1] in NameChars and (d.scss or buf.inLayerNames(pos))
+        ):
       g.kind = gtTypeName
       result = buf.scanName(result)
     else:
       g.kind = gtPunctuation
   of '%':
-    if prelude and scss and buf.nameStartsAt(result):
+    if prelude and d.scss and buf.nameStartsAt(result):
       g.kind = gtTypeName
       result = buf.scanName(result)
     else:
@@ -858,15 +963,39 @@ proc cssLikeNextToken*(g: var GeneralTokenizer, scss: bool) =
   ## Tokenizer for CSS, and for SCSS when `scss` is true.
   var pos = g.pos
   g.start = pos
-  let buf = g.buf
-  if g.state == gtLongComment:
+  let
+    buf = g.buf
+    d = g.dialect(scss)
+  # Only blanks before it on its line, whoever lexed them: Markdown takes the
+  # blanks and line breaks in a code block, and the JS lexer the body of a
+  # JS template's `${...}`, which the text blanks.
+  if buf.prevNonBlank(pos) < 0:
+    g.lang.css.codeOnLine = false
+  if g.state == gtComment and buf[pos] in eolChars:
+    # A `//` comment a `${...}` cut ends with its line.
+    g.state = gtNone
+  if d.jsHoles and g.state != gtNone and g.lang.css.inInterpolation:
+    # The `}` of a `${...}` in a comment or string, which goes on after it.
+    # One in code is a token of the code below, as an SCSS `#{...}`'s.
+    assert buf[pos] == '}', "cssLikeNextToken: back from a hole off its `}`"
+    g.kind = gtOperator
+    g.lang.css.inInterpolation = false
+    inc pos
+  elif d.jsHoles and g.state != gtNone and buf.opensJsHole(pos):
+    # A `${` in a comment or string, which goes on after its `}`. One in code
+    # is a token of the code below.
+    g.kind = gtOperator
+    g.lang.css.inInterpolation = true
+    inc pos, 2
+  elif g.state == gtLongComment:
     if buf[pos] == '\0':
       g.kind = gtEof
     else:
       g.kind = gtLongComment
-      pos = g.scanBlockComment(pos)
-      if g.state == gtNone:
-        g.lang.css.lineRestarted = not buf.restOfLineBlank(pos)
+      pos = g.scanBlockComment(pos, d)
+  elif g.state == gtComment:
+    g.kind = gtComment
+    pos = g.scanLineComment(pos, d)
   elif g.state == gtStringLit:
     case buf[pos]
     of '\0':
@@ -882,16 +1011,11 @@ proc cssLikeNextToken*(g: var GeneralTokenizer, scss: bool) =
         g.lang.css.stringQuote = '\0'
       inc pos, (if buf[pos] == '\r' and buf[pos + 1] == '\n': 2 else: 1)
     else:
-      pos = g.lexString(pos, g.lang.css.stringQuote, scss)
-      if g.state == gtNone:
-        g.lang.css.lineRestarted = not buf.restOfLineBlank(pos)
+      pos = g.lexString(pos, g.lang.css.stringQuote, d)
   else:
-    # At the start of a line: nothing but blanks before `pos` on the line, or
-    # a comment or string from a line before. Not judged by the line break,
-    # which Markdown takes in a code block.
-    let lineStart =
-      not g.lang.css.inInterpolation and
-      (buf.prevNonBlank(pos) < 0 or g.lang.css.lineRestarted)
+    # At the start of a line: no token has begun on it, past blanks and the
+    # comment or string going on from a line before.
+    let lineStart = not g.lang.css.inInterpolation and not g.lang.css.codeOnLine
     if lineStart:
       # A bare `url(` argument and a name end with their line. An
       # interpolation goes on over lines up to its `}`; an unclosed one ends
@@ -901,8 +1025,8 @@ proc cssLikeNextToken*(g: var GeneralTokenizer, scss: bool) =
     if buf[pos] notin BlankChars + eolChars:
       if lineStart and g.lang.css.head != chNone and
           g.lang.css.part in {cpSelector, cpProperty, cpValue}:
-        g.redecideLine(pos, scss)
-      g.lang.css.lineRestarted = false
+        g.redecideLine(pos, d)
+      g.lang.css.codeOnLine = true
     let
       c = buf[pos]
       css = g.lang.css
@@ -914,48 +1038,30 @@ proc cssLikeNextToken*(g: var GeneralTokenizer, scss: bool) =
         inc pos
     elif (
       css.inUrl and not css.inInterpolation and buf[pos] notin {')'} + eolChars and
-      not buf.opensInterpolation(pos, scss)
+      not buf.opensInterpolation(pos, d)
     ) or (
       (css.inInterpolation or css.part in {cpValue, cpAtRule}) and
-      buf.startsUrlBody(pos, scss)
+      buf.startsUrlBody(pos, d)
     ):
       # Before the comments: `url(//host/a.png)` holds no SCSS comment.
       g.kind = gtStringLit
-      pos = buf.scanUrlBody(pos, scss)
+      pos = buf.scanUrlBody(pos, d)
       if not css.inInterpolation:
-        g.lang.css.inUrl = buf.opensInterpolation(pos, scss)
+        g.lang.css.inUrl = buf.opensInterpolation(pos, d)
     elif c == '/' and buf[pos + 1] == '*':
       g.kind = gtLongComment
-      pos = g.scanBlockComment(pos + 2)
-      if g.state == gtNone:
-        for i in g.start ..< pos:
-          if buf[i] in eolChars:
-            g.lang.css.lineRestarted = not buf.restOfLineBlank(pos)
-            break
-    elif scss and c == '/' and buf[pos + 1] == '/':
+      pos = g.scanBlockComment(pos + 2, d)
+    elif d.lineComments and c == '/' and buf[pos + 1] == '/':
       g.kind = gtComment
-      while buf[pos] notin eolChars:
-        inc pos
-    elif buf.opensInterpolation(pos, scss):
+      pos = g.scanLineComment(pos + 2, d)
+    elif buf.opensInterpolation(pos, d):
       g.kind = gtOperator
-      if css.part == cpStatement and not css.inInterpolation:
-        # `#{&}--primary:hover {`: decided from the start of the statement.
-        g.startStatement(pos, scss)
-      if not css.inInterpolation and css.part in {cpValue, cpAtRule} and
-          buf.followsUrlParen(pos):
-        # `url(#{$cdn}/a.png)`: the rest after it is still the argument.
-        g.lang.css.inUrl = true
-      g.lang.css.inInterpolation = true
+      g.enterInterpolation(pos, scss)
       inc pos, 2
     elif c == '}' and css.inInterpolation:
       g.kind = gtOperator
-      g.lang.css.inInterpolation = false
       inc pos
-      if not buf.continuesName(pos, scss):
-        g.lang.css.nameKind = gtEof
-      elif css.nameKind == gtEof and css.part == cpSelector:
-        # `#{&}__b`: a suffix, as in `&__b`.
-        g.lang.css.nameKind = gtSpecialVar
+      g.leaveInterpolation(pos, scss)
     elif c in {'{', '}', ';'}:
       g.kind = gtPunctuation
       inc pos
@@ -969,7 +1075,7 @@ proc cssLikeNextToken*(g: var GeneralTokenizer, scss: bool) =
       pos = buf.scanName(pos + 1)
       g.endStatement
       g.lang.css.part = cpAtRule
-      if scss and buf.lowerSlice(g.start + 1, pos) in ScssSelectorAtKeywords:
+      if d.scss and buf.lowerSlice(g.start + 1, pos) in ScssSelectorAtKeywords:
         var arg = pos
         while buf[arg] in BlankChars:
           inc arg
@@ -977,7 +1083,7 @@ proc cssLikeNextToken*(g: var GeneralTokenizer, scss: bool) =
           # Not `@at-root (without: media)`.
           g.lang.css.part = cpSelector
     elif c in {'"', '\''}:
-      pos = g.lexString(pos + 1, c, scss)
+      pos = g.lexString(pos + 1, c, d)
     elif c in {'(', ')', ','}:
       g.kind = gtPunctuation
       inc pos
@@ -988,20 +1094,27 @@ proc cssLikeNextToken*(g: var GeneralTokenizer, scss: bool) =
       if c == ')' and not css.inInterpolation:
         g.lang.css.inUrl = false
     elif css.inInterpolation:
-      pos = g.lexValue(pos, scss, prelude = false)
+      pos = g.lexValue(pos, d, prelude = false)
     else:
       if css.part == cpStatement:
-        g.startStatement(pos, scss)
+        g.startStatement(pos, d)
       case g.lang.css.part
       of cpStatement, cpSelector:
-        pos = g.lexSelector(pos, scss)
+        pos = g.lexSelector(pos, d)
       of cpProperty:
-        pos = g.lexProperty(pos, scss)
+        pos = g.lexProperty(pos, d)
       of cpValue:
-        pos = g.lexValue(pos, scss, prelude = false)
+        pos = g.lexValue(pos, d, prelude = false)
       of cpAtRule:
-        pos = g.lexValue(pos, scss, prelude = true)
+        pos = g.lexValue(pos, d, prelude = true)
 
+  if g.kind == gtEof:
+    g.lang.css.codeOnLine = false
+  for i in g.start ..< pos:
+    if buf[i] in eolChars:
+      # What follows the line break is on a line of its own.
+      g.lang.css.codeOnLine = false
+      break
   g.length = pos - g.pos
   if g.kind != gtEof and g.length <= 0:
     assert false, "cssLikeNextToken: produced an empty token"

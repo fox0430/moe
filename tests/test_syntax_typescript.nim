@@ -1050,3 +1050,60 @@ suite "syntax_typescript - keyword and builtin tables":
 
   test "object is a type keyword":
     check typescriptMode.kindOf("let o: object = {}", "object") == gtKeyword
+
+suite "syntax_typescript - CSS in tagged templates":
+  test "Type arguments after the tag":
+    for src in [
+      "styled.div<Props>`color: red`",
+      "styled(Button)<Props>`color: red`",
+      "styled.div<{ a: string; b: Array<number> }>`color: red`",
+      "styled.div.attrs({})<Props>`color: red`",
+      "css<Props>`color: red`",
+      "styled.input.attrs<{ $size?: string }>((p) => ({ type: 'text' }))`color: red`",
+      # The lexer joins a bracket with the operator after it.
+      "styled.div<Foo<A>|B>`color: red`",
+      "styled.div<$P>`color: red`",
+      "styled.div<Fn<() => void>>`color: red`",
+      "styled.div<import('./t').P>`color: red`",
+    ]:
+      checkpoint src
+      check typescriptMode.kindOf(src, "color") == gtKey
+
+  test "styled(Button)<Props> is not JSX":
+    let toks = typescriptMode.tokens("styled(Button)<Props>`a: b`")
+    check ("<", gtOperator) in toks
+    check ("Props", gtIdentifier) in toks
+
+  test "A tag with a blank before the < takes no type arguments":
+    for src in [
+      "const el = flag && css\n  <Banner a=\"b\"/>",
+      "const el = flag && css <Banner a=\"b\"/>",
+    ]:
+      checkpoint src
+      check ("<", gtTagStart) in typescriptMode.tokens(src)
+
+  test "A comparison is not type arguments":
+    check typescriptMode.kindOf("css < 3;\n`color: red`", "color") == gtEof
+    check typescriptMode.kindOf("css<T>;\n`color: red`", "color") == gtEof
+
+  test "A comparison without a semicolon ends at the next statement":
+    let src = "const big = keyframes<limit\nconst Title = styled.h1`\n  color: red;\n`"
+    check typescriptMode.kindOf(src, "color") == gtKey
+    let assigned = "a = css<limit\nb = styled.h1`color: red`"
+    check typescriptMode.kindOf(assigned, "color") == gtKey
+
+  test "Type arguments at the start of a line":
+    check typescriptMode.kindOf("styled.div\n<Props>`color: red`", "color") == gtKey
+
+  test "The line state forgets type arguments once they end":
+    proc stateAfter(src: string): JsLikeState =
+      var g: GeneralTokenizer
+      g.initGeneralTokenizer(src)
+      while true:
+        g.typescriptNextToken
+        if g.kind == gtEof:
+          return g.lang.jslike
+
+    let plain = stateAfter("x;\n")
+    check stateAfter("styled.div<{ a: Array<number> }>`color: red`;\n") == plain
+    check stateAfter("css<limit;\n") == plain

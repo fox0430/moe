@@ -128,3 +128,25 @@ proc kindOf*(mode: SyntaxMode, src, word: string): TokenClass =
     if src[g.start ..< g.start + g.length] == word:
       return g.kind
   raiseAssert mode.name & ": no EOF for " & src.escape
+
+proc tokens*(mode: SyntaxMode, src: string): seq[(string, TokenClass)] =
+  ## Text and class of each token of `src`, blanks left out.
+  var g: GeneralTokenizer
+  g.initGeneralTokenizer(src)
+  for _ in 0 .. tokenLimit(src):
+    mode.nextToken(g)
+    if g.kind == gtEof:
+      return
+    if g.kind != gtWhitespace:
+      result.add (src[g.start ..< g.start + g.length], g.kind)
+  raiseAssert mode.name & ": no EOF for " & src.escape
+
+proc langStateAfter*(mode: SyntaxMode, src: string): LangState =
+  ## The language state at the end of `src`.
+  var g: GeneralTokenizer
+  g.initGeneralTokenizer(src)
+  for _ in 0 .. tokenLimit(src):
+    mode.nextToken(g)
+    if g.kind == gtEof:
+      return g.lang
+  raiseAssert mode.name & ": no EOF for " & src.escape

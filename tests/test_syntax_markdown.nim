@@ -144,6 +144,25 @@ suite "syntax_markdown - nested code block highlighting":
     check (gtKey, "c") in scss
     check (gtHeading, "#") in scss
 
+  test "Indented css and scss lines read as in their own files":
+    # Markdown takes the line break and the indent before each line.
+    proc code(input: string, lang: SourceLanguage): seq[(TokenClass, string)] =
+      var g: GeneralTokenizer
+      g.initGeneralTokenizer(input)
+      while true:
+        g.getNextToken(lang)
+        if g.kind == gtEof:
+          break
+        if g.kind != gtWhitespace:
+          result.add((g.kind, input[g.start ..< g.start + g.length]))
+
+    for (lang, name, body) in [
+      (langCss, "css", ".a {\n  x-el:custom-state,\n  b { c: d }\n}\n"),
+      (langScss, "scss", ".a {\n  b: url(#{$x}\n  c: d;\n}\n"),
+    ]:
+      let inBlock = code("```" & name & "\n" & body & "```", langMarkdown)
+      check inBlock[2 .. ^2] == code(body, lang)
+
   test "A css string continued over lines ends in the block":
     let css = collectTokens("```css\na { b: 'x\\\ny' }\n```\n# h")
     check (gtStringLit, "y'") in css

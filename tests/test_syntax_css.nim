@@ -393,11 +393,11 @@ suite "syntax_css - a rule or a declaration":
       gtKeyword
 
   test "A comment or string closing at its line end keeps no mark over the line":
-    check not stateAfter(".a {\n  b: c /* x\n  */\n\n").lineRestarted
-    check not stateAfter(".a {\n  b: c /* x\n  */  \n").lineRestarted
-    check not stateAfter(".a {\n  b: \"x\\\n  y\"\n").lineRestarted
-    check not stateAfter(".a {\n  b: c /* x\n  */\f\n").lineRestarted
-    check not stateAfter(".a {\n  b: c /* x\n  */\v\n").lineRestarted
+    check not stateAfter(".a {\n  b: c /* x\n  */\n\n").codeOnLine
+    check not stateAfter(".a {\n  b: c /* x\n  */  \n").codeOnLine
+    check not stateAfter(".a {\n  b: \"x\\\n  y\"\n").codeOnLine
+    check not stateAfter(".a {\n  b: c /* x\n  */\f\n").codeOnLine
+    check not stateAfter(".a {\n  b: c /* x\n  */\v\n").codeOnLine
 
   test "Newer pseudo-classes in a selector list":
     check kindOf(".a {\n  li:target-current,\n  b { c: d }\n}", "li") == gtKeyword
@@ -811,3 +811,27 @@ suite "syntax_css - names":
     check getSourceLanguage("scss") == langScss
     check sourceLanguageToFiletype[langCss] == "css"
     check sourceLanguageToFiletype[langScss] == "scss"
+
+suite "syntax_css - block body":
+  proc bodyTokens(src: string): seq[(string, TokenClass)] =
+    var g: GeneralTokenizer
+    g.initGeneralTokenizer(src)
+    g.lang.css.bodyOnly = true
+    for _ in 0 .. src.len * 2 + 8:
+      g.cssNextToken
+      if g.kind == gtEof:
+        return
+      if g.kind != gtWhitespace:
+        result.add (src[g.start ..< g.start + g.length], g.kind)
+    raiseAssert "no EOF for " & src.escape
+
+  test "Declarations and rules at the top level":
+    let toks = bodyTokens("color: red;\na:hover { b: c; }\nmargin: 0")
+    check toks[0 .. 1] == @[("color", gtKey), (":", gtPunctuation)]
+    check ("red", gtIdentifier) in toks
+    check ("a", gtKeyword) in toks
+    check (":hover", gtBuiltin) in toks
+    check ("margin", gtKey) in toks
+
+  test "A stray } stays at the top level":
+    check ("color", gtKey) in bodyTokens("}\ncolor: red;")
