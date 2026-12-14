@@ -4592,7 +4592,7 @@ suite "Buffer - an external reload lands as an edit":
     check buf.undoStack.len == 1
 
   test "Conflict markers found before a reload do not outlive it":
-    let path = getTempDir() / "moe_test_reload_conflicts.txt"
+    let path = getTempDir() / "moe_test_buffer_reload_conflicts.txt"
     writeFile(path, "alpha\nbeta\n")
     defer:
       removeFile(path)

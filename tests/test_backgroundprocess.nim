@@ -29,6 +29,11 @@ when not (defined(linux) or defined(macosx)):
   import std/posix
   import ../src/moepkg/posix_wait
 
+proc testTempPath(name: string): string =
+  ## Per-process, so this file and test_backgroundprocess_fork, which
+  ## includes it, can run at the same time.
+  getTempDir() / (name & "_" & $getCurrentProcessId())
+
 proc outputOf(bp: BackgroundProcess): Future[seq[string]] {.async.} =
   ## Unbounded wait, for the tests that are about what a command printed
   ## rather than about the bound. Production callers go through
@@ -1062,7 +1067,7 @@ suite "BackgroundProcess - streamLines":
       # The output outgrows the queue but fits the pipe, so the command exits
       # while the read waits for room. The marker says it has exited: a
       # watcher touches it once the shell is a zombie.
-      let marker = getTempDir() / "moe_test_stream_lines_exited"
+      let marker = testTempPath("moe_test_stream_lines_exited")
       removeFile(marker)
       defer:
         removeFile(marker)
@@ -1091,7 +1096,7 @@ suite "BackgroundProcess - streamLines":
 
   test "A stop once all the output is read does not say it was cut short":
     # The command closes its output and works on.
-    let marker = getTempDir() / "moe_test_stream_lines_closed"
+    let marker = testTempPath("moe_test_stream_lines_closed")
     removeFile(marker)
     defer:
       removeFile(marker)
@@ -1145,7 +1150,7 @@ suite "BackgroundProcess - streamLines":
     test "Lines written after a stop are not queued":
       # A descendant that escaped the group kill writes only once the stop is
       # in, while the run still reads during the kill's grace.
-      let marker = getTempDir() / "moe_test_stream_lines_stopped"
+      let marker = testTempPath("moe_test_stream_lines_stopped")
       removeFile(marker)
       defer:
         removeFile(marker)
@@ -1178,7 +1183,7 @@ suite "BackgroundProcess - streamLines":
       check q.take(10) == @["first"]
 
   test "A stop asked before the start keeps the command from starting":
-    let marker = getTempDir() / "moe_test_stream_lines_started"
+    let marker = testTempPath("moe_test_stream_lines_started")
     removeFile(marker)
     defer:
       removeFile(marker)
@@ -1438,7 +1443,7 @@ suite "BackgroundProcess - filterOutput":
   test "Cancelling the run kills the command rather than orphaning it":
     # The `finally` of an aborted caller cancels this. Without a kill the child
     # runs on unattended, long after the editor stopped waiting for it.
-    let marker = getTempDir() / "moe_filter_cancel_marker"
+    let marker = testTempPath("moe_filter_cancel_marker")
     removeFile(marker)
     defer:
       removeFile(marker)
@@ -1454,7 +1459,7 @@ suite "BackgroundProcess - filterOutput":
     check not fileExists(marker)
 
   test "A stop kills the command and what it started":
-    let marker = getTempDir() / "moe_filter_stop_marker"
+    let marker = testTempPath("moe_filter_stop_marker")
     removeFile(marker)
     defer:
       removeFile(marker)
@@ -1479,7 +1484,7 @@ suite "BackgroundProcess - filterOutput":
     # arrives once every transfer is already done - the one path that used to
     # reach the wait for exit without a kill in front of it, report the run as
     # a success, and leave the child to finish on its own.
-    let marker = getTempDir() / "moe_filter_late_cancel_marker"
+    let marker = testTempPath("moe_filter_late_cancel_marker")
     removeFile(marker)
     defer:
       removeFile(marker)
@@ -1588,8 +1593,8 @@ when defined(linux) or defined(macosx):
     test "moe's working directory stays put, even when a start fails":
       let
         before = getCurrentDir()
-        a = getTempDir() / "moe_test_spawn_wd_a"
-        b = getTempDir() / "moe_test_spawn_wd_b"
+        a = testTempPath("moe_test_spawn_wd_a")
+        b = testTempPath("moe_test_spawn_wd_b")
       createDir(a)
       createDir(b)
       defer:
@@ -1617,14 +1622,14 @@ when defined(linux) or defined(macosx):
 
     test "A working directory that cannot be entered fails the start":
       let before = zombieChildren()
-      let r = startChild("pwd", getTempDir() / "moe_test_no_such_dir", @[])
+      let r = startChild("pwd", testTempPath("moe_test_no_such_dir"), @[])
       check r.isErr and "No such file" in r.error
       check zombieChildren() == before
 
     test "A relative command is looked for in the working directory":
       # The child enters the directory before its exec, as `posix_spawnp`
       # does with a chdir action.
-      let dir = getTempDir() / "moe_test_relative_command"
+      let dir = testTempPath("moe_test_relative_command")
       createDir(dir)
       defer:
         removeDir(dir)
@@ -1716,7 +1721,7 @@ when defined(linux) or defined(macosx):
 
     test "A cancel reaches what the child started":
       # Every child leads a process group so that signals reach its children.
-      let pidFile = getTempDir() / "moe_test_cancel_group"
+      let pidFile = testTempPath("moe_test_cancel_group")
       removeFile(pidFile)
       defer:
         removeFile(pidFile)
@@ -1731,7 +1736,7 @@ when defined(linux) or defined(macosx):
     test "A timeout takes out what the command left in its group":
       # The command has exited and what it started holds the pipe. Unreaped,
       # its pid still names the group, so the kill still reaches that.
-      let pidFile = getTempDir() / "moe_test_timeout_leftover"
+      let pidFile = testTempPath("moe_test_timeout_leftover")
       removeFile(pidFile)
       defer:
         removeFile(pidFile)
@@ -1875,7 +1880,7 @@ when defined(linux) or defined(macosx):
       if python.len == 0:
         skip()
       else:
-        let pidFile = getTempDir() / "moe_test_left_group"
+        let pidFile = testTempPath("moe_test_left_group")
         removeFile(pidFile)
         defer:
           removeFile(pidFile)
