@@ -781,15 +781,17 @@ const CommandLineCommandTable*: seq[CommandLineCommandSpec] = @[
     minAbbrev: 2,
   ),
   CommandLineCommandSpec(
-    name: "noh",
+    name: "nohlsearch",
     completionDescription: "Hide search highlights until the next search",
     helpEntries: @[
       HelpEntry(
-        syntax: "noh", description: "Hide search highlights until the next search"
+        syntax: "noh[lsearch]",
+        description: "Hide search highlights until the next search",
       )
     ],
     action: some(claClearSearchHighlight),
     isCanonicalLong: true,
+    minAbbrev: 3,
   ),
   CommandLineCommandSpec(
     name: "stripwhitespace",

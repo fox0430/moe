@@ -94,12 +94,18 @@ const keyMappableCommandModeAliases*: seq[KeyMappableCommandAlias] = block:
     )
   s
 
+proc fullCommandName*(name: string): string =
+  ## `name` lowercased, with an abbreviation (`noh`) spelled out (`nohlsearch`).
+  result = name.toLowerAscii()
+  if result in CommandAbbreviations:
+    result = CommandAbbreviations[result].name
+
 proc resolveCommandName*(name: string): Option[CommandLineAction] =
-  ## Resolve a command name string to a CommandLineAction.
-  ## Returns none if the name is not recognized.
-  let lower = name.toLowerAscii()
-  if lower in CommandNameTable:
-    return some(CommandNameTable[lower])
+  ## Resolve a command name string, or an abbreviation of one, to a
+  ## CommandLineAction. Returns none if the name is not recognized.
+  let full = fullCommandName(name)
+  if full in CommandNameTable:
+    return some(CommandNameTable[full])
   return none(CommandLineAction)
 
 proc canonicalCommandName*(action: CommandLineAction): Option[string] =

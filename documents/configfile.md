@@ -1512,7 +1512,7 @@ fmt = { command = "lspformat", description = "Format code with LSP" }
 
 | Key | Type | Required | Description |
 |:----|:-----|:---------|:------------|
-| command | string | yes | Built-in command name (see table below) |
+| command | string | yes | Built-in command name (see table below), or an abbreviation of one the `:` line accepts (`noh` for `nohlsearch`) |
 | description | string | no | Custom description shown in completion popup |
 
 Available command names:
@@ -1549,7 +1549,7 @@ Available command names:
 | buffermanager | Open buffer manager |
 | backup | Open backup manager |
 | recent | Open recent file |
-| noh | Clear search highlight |
+| nohlsearch | Clear search highlight |
 | shell | Execute shell command |
 | background | Pause editor |
 | jumplist | Show jump list |
@@ -1576,6 +1576,7 @@ Available command names:
 
 Disable built-in command aliases.
 Each entry must name a built-in default alias (`q`, `w`, `wq`, ...).
+An abbreviation a command accepts on the `:` line names that command: `noh` disables `nohlsearch`, along with all of its abbreviations, and the configuration is saved with the full name.
 A user alias defined in `[CommandAliases]` may reuse a disabled default's name.
 
 Example:
@@ -1595,6 +1596,7 @@ Define shell commands that can be invoked from command mode.
 Each key is the command name, and the value is a table with `command` and optional `description`.
 Arguments are appended to the shell command.
 Built-in commands and aliases always take priority over shell commands.
+A shell command takes priority over an abbreviation of a built-in command: `noh = { command = "make" }` makes `:noh` run `make`, while `:nohl` still clears the search highlight.
 
 Example:
 ```toml

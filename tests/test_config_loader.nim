@@ -6423,6 +6423,15 @@ ww = { command = "saveall" }
     check config.commandAliases["x"].command == "quit"
     check config.commandAliases["ww"].command == "saveall"
 
+  test "An abbreviated command is saved with the full name":
+    let tomlStr = """
+[CommandAliases]
+x = { command = "noh" }
+"""
+    let (config, vr) = loadFromTomlString(tomlStr)
+    check not vr.hasErrors
+    check config.commandAliases["x"].command == "nohlsearch"
+
   test "With description":
     let tomlStr = """
 [CommandAliases]
@@ -6583,6 +6592,15 @@ aliases = ["Q"]
     let (config, vr) = loadFromTomlString(tomlStr)
     check not vr.hasErrors
     check config.disabledCommandAliases == @["q"]
+
+  test "An abbreviation disables the command it stands for":
+    let tomlStr = """
+[DisabledCommandAliases]
+aliases = ["noh"]
+"""
+    let (config, vr) = loadFromTomlString(tomlStr)
+    check not vr.hasErrors
+    check config.disabledCommandAliases == @["nohlsearch"]
 
   test "Unknown key is detected":
     let tomlStr = """

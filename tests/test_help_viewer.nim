@@ -319,7 +319,7 @@ suite "HelpViewer - Command mode rendering (snapshot)":
     # prose has no `` ` `` glyphs.
     check state.texts.contains("theme themeName - Change color theme; e.g. theme dark")
     check state.texts.contains(
-      "noh             - Hide search highlights until the next search"
+      "noh[lsearch]    - Hide search highlights until the next search"
     )
     check state.texts.contains("stripwhitespace - Delete trailing spaces")
 

@@ -770,6 +770,12 @@ suite "CommandLine - execute":
     let result = parser.parseAndExecute(":noh")
     check result.kind == claClearSearchHighlight
 
+  test ":nohlsearch runs cut down to noh or longer, as Vim":
+    let builtin = newBuiltinCommandLineParser()
+    for input in [":noh", ":nohl", ":nohlsearch", ":NOH"]:
+      check builtin.parseAndExecute(input).kind == claClearSearchHighlight
+    check builtin.parseAndExecute(":no").kind == claUnknown
+
   test "Execute :man with page":
     let result = parser.parseAndExecute(":man ls")
     check result.kind == claMan

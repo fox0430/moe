@@ -57,7 +57,7 @@ proc loadCommandAliasesConfig*(
     if t["command"].kind != TomlValueKind.String:
       vr.addError(section & "." & key & ".command", $t["command"].kind, "string")
       continue
-    let cmdName = t["command"].getStr().toLowerAscii()
+    let cmdName = fullCommandName(t["command"].getStr())
     if resolveCommandName(cmdName).isNone:
       vr.addError(section & "." & key, cmdName, "valid command name")
       continue
@@ -126,7 +126,7 @@ proc loadDisabledCommandAliasesConfig*(
       if item.kind != TomlValueKind.String:
         vr.addError(section & ".aliases[" & $i & "]", $item.kind, "string")
         continue
-      let name = item.getStr().toLowerAscii()
+      let name = fullCommandName(item.getStr())
       if not isDefaultCommandAlias(name):
         vr.addError(section & ".aliases[" & $i & "]", name, "default command alias")
         continue

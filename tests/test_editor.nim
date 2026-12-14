@@ -4991,6 +4991,52 @@ suite "Editor - addCommandAlias/removeCommandAlias":
 
     check "zz" notin e.commandLineParser.aliases
 
+  test "removeCommandAlias takes an abbreviation for the alias it abbreviates":
+    let e = createTestEditor()
+
+    check e.removeCommandAlias("noh").isOk
+
+    check "nohlsearch" notin e.commandLineParser.aliases
+    check e.config.disabledCommandAliases == @["nohlsearch"]
+
+  test "removeCommandAlias prefers an alias named as an abbreviation":
+    let e = createTestEditor()
+
+    check e.addCommandAlias("noh", claQuit).isOk
+    check e.removeCommandAlias("noh").isOk
+
+    check "noh" notin e.commandLineParser.aliases
+    check "nohlsearch" in e.commandLineParser.aliases
+    check e.config.disabledCommandAliases.len == 0
+
+  test "removeCommandAlias leaves an alias the abbreviation no longer runs":
+    let e = createTestEditor()
+
+    check e.addCommandAlias("nohlsearch", claQuit).isOk
+    check e.removeCommandAlias("noh").isErr
+
+    check e.commandLineParser.aliases["nohlsearch"] == claQuit
+    check e.config.disabledCommandAliases.len == 0
+
+  test "removeCommandAlias leaves the alias when a shell command takes the abbreviation":
+    let e = createTestEditor()
+    e.commandLineParser.shellCommands["noh"] = ShellCommandEntry(command: "make")
+
+    check e.removeCommandAlias("noh").isErr
+
+    check "nohlsearch" in e.commandLineParser.aliases
+    check e.config.disabledCommandAliases.len == 0
+
+  test "addCommandAlias with an abbreviation restores the default it disabled":
+    let e = createTestEditor()
+
+    check e.removeCommandAlias("noh").isOk
+    check e.addCommandAlias("noh", claClearSearchHighlight).isOk
+
+    check e.commandLineParser.aliases["nohlsearch"] == claClearSearchHighlight
+    check "noh" notin e.commandLineParser.aliases
+    check e.config.disabledCommandAliases.len == 0
+
   test "removeCommandAlias fails for an unknown alias":
     let e = createTestEditor()
 
