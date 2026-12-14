@@ -61,3 +61,5 @@ proc finishListing*(s: PickerSession) =
   let skip = if run.failure.len > 0: 1 else: 0
   for diagnostic in said.diagnostics[skip ..^ 1]:
     logWarn("picker", diagnostic)
+  for link in run.passedLinks:
+    logWarn("picker", link)

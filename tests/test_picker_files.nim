@@ -48,12 +48,14 @@ proc runRegister(e: Editor, spec: string) =
   ## Run `spec` as the keys of a register, as `@q` does.
   discard e.playbackMacro(keysOf(spec).mapIt(it.keyComboToString))
 
-proc openFiles(e: Editor, hidden = false, ignored = false) =
+proc openFiles(e: Editor, hidden = false, ignored = false, follow = false) =
   ## Open the files picker over the active window.
   e.state.enterPickerOverlay(
     PickerSession(title: "Files", previews: true), "", e.activeWindow
   )
-  e.state.picker.startFiles(PickerScope(hidden: hidden, ignored: ignored))
+  e.state.picker.startFiles(
+    PickerScope(hidden: hidden, ignored: ignored, follow: follow)
+  )
 
 proc walk() =
   ## Time for a small walk to end, taking nothing: shirabe says a run ended
@@ -236,6 +238,96 @@ suite "picker: files":
       let e = newFilesEditor()
       e.config.picker.showHiddenFiles = hidden
       e.config.picker.showIgnoredFiles = ignored
+      e.typeKeys(":picker files<Enter>")
+      check e.state.isPickerOverlay
+      check e.settle()
+      check e.state.picker.sortedKeys == expected
+
+  test "With follow, the files through symlinks are listed, but not a loop or a dangling link":
+    let outside =
+      getTempDir() / ("moe_test_picker_files_outside_" & $getCurrentProcessId())
+    removeDir(outside)
+    createDir(outside / "o")
+    defer:
+      removeDir(outside)
+    writeFile(outside / "o" / "out.txt", "")
+    createDir(dir / "sub")
+    writeFile(dir / "a.txt", "")
+    writeFile(dir / "sub" / "b.txt", "")
+    createSymlink("a.txt", dir / "file-link")
+    createSymlink("sub", dir / "dir-link")
+    createSymlink(outside / "o", dir / "away")
+    createSymlink("..", dir / "sub" / "up")
+    # Above the working directory: a loop as well, not a way out.
+    createSymlink("..", dir / "parent")
+    createSymlink("missing", dir / "dangling")
+    for (follow, expected) in [
+      (false, @["a.txt", "sub" / "b.txt"]),
+      (
+        true,
+        @[
+          "a.txt",
+          "away" / "out.txt",
+          "dir-link" / "b.txt",
+          "file-link",
+          "sub" / "b.txt",
+        ],
+      ),
+    ]:
+      let e = newFilesEditor()
+      e.openFiles(follow = follow)
+      check e.settle()
+      check e.state.picker.sortedKeys == expected
+      check e.state.picker.listStatus == (pssDone, "", "")
+
+  test "With follow, a loop alone leaves no files, not a failure":
+    createSymlink(".", dir / "self")
+    let e = newFilesEditor()
+    e.openFiles(follow = true)
+    check e.settle()
+    check e.state.picker.listStatus == (pssDone, "", "No files")
+
+  test "With follow, links that lead nowhere alone leave no files, not a failure":
+    createSymlink("missing", dir / "dangling")
+    # Through a regular file: stat fails with ENOTDIR.
+    createSymlink(getAppFilename() / "x", dir / "through")
+    let e = newFilesEditor()
+    e.openFiles(follow = true)
+    check e.settle()
+    check e.state.picker.listStatus == (pssDone, "", "No files")
+
+  test "With follow, a link to a file that cannot be read is told":
+    # The target is in a directory that cannot be searched, out of the walk:
+    # stat fails with EACCES, which is no dangling link.
+    let locked =
+      getTempDir() / ("moe_test_picker_files_locked_" & $getCurrentProcessId())
+    # A run killed before the defer below may have left it locked.
+    if dirExists(locked):
+      setFilePermissions(locked, {fpUserRead, fpUserWrite, fpUserExec})
+    removeDir(locked)
+    createDir(locked)
+    defer:
+      setFilePermissions(locked, {fpUserRead, fpUserWrite, fpUserExec})
+      removeDir(locked)
+    writeFile(locked / "a.txt", "")
+    createSymlink(locked / "a.txt", dir / "link")
+    setFilePermissions(locked, {})
+    if fileExists(dir / "link"):
+      skip() # Run as root.
+    else:
+      let e = newFilesEditor()
+      e.openFiles(follow = true)
+      check e.settle()
+      let status = e.state.picker.listStatus
+      check status.state == pssFailed
+      check status.message.endsWith("link': Permission denied")
+
+  test "`:picker files` follows symlinks as [Picker] followSymlinks says":
+    writeFile(dir / "a.txt", "")
+    createSymlink("a.txt", dir / "link.txt")
+    for (follow, expected) in [(false, @["a.txt"]), (true, @["a.txt", "link.txt"])]:
+      let e = newFilesEditor()
+      e.config.picker.followSymlinks = follow
       e.typeKeys(":picker files<Enter>")
       check e.state.isPickerOverlay
       check e.settle()

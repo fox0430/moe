@@ -1032,14 +1032,18 @@ const PickerIntro* =
   "--no-ignore` does: a hidden file a `!` rule brought back then goes unless hidden\n" &
   "files are listed too. `grep_string` searches the files `files` lists. Either\n" &
   "may list many more files, and hits in them, with `.git`, `.cache` or\n" &
-  "`node_modules` and the like. `files` and `grep_string` list all there are, with\n" &
-  "no limit, and hold them until another picker opens: a large tree, such as the\n" &
-  "home directory, or a common word takes memory for each. A resume keeps the files\n" &
-  "listed before the options changed. The query is edited as the command line is,\n" &
-  "but for these keys, or in Normal mode, which Esc goes to. Command-line mappings\n" &
-  "(`cmap`) apply to the query, and none in its Normal mode, which is for going\n" &
-  "through the list: it has no motions but these, no operators but `dd` and `cc`,\n" &
-  "and no counts.\n" ## What comes before the keys of PickerCommands.
+  "`node_modules` and the like. With `[Picker] followSymlinks = true` `files` lists\n" &
+  "a link to a file under the link's own path and the files under a link to a\n" &
+  "directory, but not a link to a directory it is in or to one above the working\n" &
+  "directory, as `..` at the top: the message log tells of each it passed over.\n" &
+  "`files` and `grep_string` list all there are, with no limit, and hold them until\n" &
+  "another picker opens: a large tree, such as the home directory, or a common word\n" &
+  "takes memory for each. A resume keeps the files listed before the options\n" &
+  "changed. The query is edited as the command line is, but for these keys, or in\n" &
+  "Normal mode, which Esc goes to. Command-line mappings (`cmap`) apply to the\n" &
+  "query, and none in its Normal mode, which is for going through the list: it has\n" &
+  "no motions but these, no operators but `dd` and `cc`, and no counts.\n"
+  ## What comes before the keys of PickerCommands.
 
 const PickerCommands*: HelpGroup = HelpGroup(
   ## The keys of a picker that differ from the command line's.

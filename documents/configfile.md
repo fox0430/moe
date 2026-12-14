@@ -1484,6 +1484,7 @@ Please check more [details](lsp.md)
 | sortOrder | string (enum: ascending, descending) | ascending | Sort the picker's list in ascending (best on top) or descending (best at the bottom) order |
 | showHiddenFiles | bool | false | Also list hidden files, and the files under hidden directories, .git included, in the files picker, and search them with grep_string. Big hidden trees such as .git and .cache add many more files, and memory for each |
 | showIgnoredFiles | bool | false | Also list the files that .gitignore, .ignore and the like leave out in the files picker, and search them with grep_string. With no ignore file read, a hidden file that a `!` rule brought back goes unless showHiddenFiles is on too. Ignored trees such as node_modules add many more files, and memory for each |
+| followSymlinks | bool | false | Follow symbolic links in the files picker: list a link to a file, and the files under a link to a directory, and search them with grep_string |
 <!-- AUTO-GEN:end Picker -->
 
 

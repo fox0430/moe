@@ -1628,6 +1628,16 @@ showIgnoredFiles = true
     check config.picker.showIgnoredFiles
     check not newEditorConfig().picker.showIgnoredFiles
 
+  test "followSymlinks is read":
+    let tomlStr = """
+[Picker]
+followSymlinks = true
+"""
+    let (config, vr) = loadFromTomlString(tomlStr)
+    check not vr.hasErrors
+    check config.picker.followSymlinks
+    check not newEditorConfig().picker.followSymlinks
+
 suite "Config Validation - StartUp.FileTree section":
   test "Valid StartUp.FileTree config passes validation":
     let tomlStr = """

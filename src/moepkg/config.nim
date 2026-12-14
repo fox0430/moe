@@ -230,6 +230,7 @@ proc newEditorConfig*(): EditorConfig =
       sortOrder: psoAscending,
       showHiddenFiles: false,
       showIgnoredFiles: false,
+      followSymlinks: false,
     ),
     autocomplete:
       AutocompleteConfig(enable: true, windowBorder: true, lspOnlyAfterDot: false),

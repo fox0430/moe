@@ -319,6 +319,23 @@ suite "picker: grep_string":
     check e.settle()
     check e.state.picker.rows == @[".hidden.txt:1:1:foo", "b.txt:1:1:foo"]
 
+  test "Links are searched through as followSymlinks says, a loop left to the log":
+    writeFile(dir / "b.txt", "foo\n")
+    createSymlink("b.txt", dir / "link.txt")
+    createSymlink(".", dir / "self")
+    let e = newGrepEditor()
+    e.edit("b.txt")
+    e.typeKeys(":picker grep_string<Enter>")
+    check e.settle()
+    check e.state.picker.rows == @["b.txt:1:1:foo"]
+    e.typeKeys("<Esc><Esc>")
+    e.config.picker.followSymlinks = true
+    e.typeKeys(":picker grep_string<Enter>")
+    check e.settle()
+    check e.state.picker.rows == @["b.txt:1:1:foo", "link.txt:1:1:foo"]
+    check e.state.picker.listStatus == (pssDone, "", "")
+    check e.state.picker.run.passedLinks.len == 1
+
   test "No hits say so":
     let elsewhere = getTempDir() / ("moe_test_picker_grep_x" & $getCurrentProcessId())
     createDir(elsewhere)

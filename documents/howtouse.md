@@ -1148,14 +1148,17 @@ included, and with `[Picker] showIgnoredFiles = true` ignored files too, as `rg
 --no-ignore` does: a hidden file a `!` rule brought back then goes unless hidden
 files are listed too. `grep_string` searches the files `files` lists. Either
 may list many more files, and hits in them, with `.git`, `.cache` or
-`node_modules` and the like. `files` and `grep_string` list all there are, with
-no limit, and hold them until another picker opens: a large tree, such as the
-home directory, or a common word takes memory for each. A resume keeps the files
-listed before the options changed. The query is edited as the command line is,
-but for these keys, or in Normal mode, which Esc goes to. Command-line mappings
-(`cmap`) apply to the query, and none in its Normal mode, which is for going
-through the list: it has no motions but these, no operators but `dd` and `cc`,
-and no counts.
+`node_modules` and the like. With `[Picker] followSymlinks = true` `files` lists
+a link to a file under the link's own path and the files under a link to a
+directory, but not a link to a directory it is in or to one above the working
+directory, as `..` at the top: the message log tells of each it passed over.
+`files` and `grep_string` list all there are, with no limit, and hold them until
+another picker opens: a large tree, such as the home directory, or a common word
+takes memory for each. A resume keeps the files listed before the options
+changed. The query is edited as the command line is, but for these keys, or in
+Normal mode, which Esc goes to. Command-line mappings (`cmap`) apply to the
+query, and none in its Normal mode, which is for going through the list: it has
+no motions but these, no operators but `dd` and `cc`, and no counts.
 <!-- AUTO-GEN:end PickerIntro -->
 
 <details open>
