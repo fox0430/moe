@@ -106,7 +106,9 @@ jobs:
   test:
     name: shard ${{ matrix.shard }}/4
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    # A cold ccache (e.g. the Nim install path changed) pushes the heaviest
+    # shard to ~20 minutes on a slow runner.
+    timeout-minutes: 30
     strategy:
       # One shard failing says nothing about the others; let them all report.
       fail-fast: false
