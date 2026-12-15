@@ -29,6 +29,7 @@ import search_test_helper
 
 privateAccess(SearchProgram)
 privateAccess(LiteralPattern)
+privateAccess(LiteralRange)
 privateAccess(SharedLine)
 privateAccess(SharedLongLine)
 
@@ -638,6 +639,76 @@ suite "Buffer Search - searchProgram":
     check searchProgram("foo(", true, smRegex).kind == spInvalid
     check searchProgram("fo+", true, smRegex).kind == spRegex
     check programCache.kind == spRegex
+
+suite "Buffer Search - the text a regex requires":
+  test "the longest run of characters outside groups and quantifiers":
+    for (pattern, text) in [
+      ("Begin file sqlite3.h", "Begin file sqlite3"),
+      (r"a.bcd\.e", "bcd.e"),
+      ("^foo$", "foo"),
+      (r"foo\b", "foo"),
+      ("ab+c", "ab"),
+      ("ab*cd", "cd"),
+      ("ab?", "a"),
+      ("ab??", "a"),
+      ("ab{0,2}", "a"),
+      ("日本?", "日"),
+      ("(foo)+x", "x"),
+      ("((foo)bar)?x", "x"),
+      ("(foo|bar)x", "x"),
+      ("ab(?=foo)", "ab"),
+      ("x(?!foo)", "x"),
+      ("(?<!foo)x", "x"),
+      ("(?i:foo)x", "x"),
+      ("x\uFFFDab", "ab"),
+      ("x\xFFab", "ab"),
+    ]:
+      checkpoint pattern
+      check pattern.requiredText == text
+
+  test "none when a match can do without, or flags may change how it reads":
+    for pattern in [
+      "", ".", "a*", "(foo)", "foo|bar", "foo.|.bar", "(?i)foo.", "foo.(?i)bar",
+      "(?x)f oo.", "\uFFFD",
+    ]:
+      checkpoint pattern
+      check pattern.requiredText == ""
+
+  test "only a search in which case counts uses it":
+    check searchProgram("foo.", false, smRegex).required == "foo"
+    check searchProgram("foo.", true, smRegex).required == ""
+
+  test "it finds what the regex alone finds":
+    let lines = [
+      "", "foo", "xfoo.bar", "FOO bar", "foofoo", "fo", "ab", "abb", "acd", "abbcd",
+      "日本語", "日", "foo\xFFbar", "\xFFfoo", "foo\uFFFDbar", "barfoo", "a\0foo",
+    ]
+    for pattern in [
+      "foo.", "fo+", "ab*cd", "ab?", "日本?", "foo\uFFFDba.", "foo.bar", "(foo)+",
+      "foo(?=b)", "foo(?!b)", "(?<=bar)foo", "(?<!bar)foo", "^foo", "foo$", "fo{1,2}",
+      r"\bfoo\b", "a.foo",
+    ]:
+      let
+        p = searchProgram(pattern, false, smRegex)
+        plain = SearchProgram(kind: spRegex, re: p.re)
+      for line in lines:
+        checkpoint pattern & " on " & line
+        var found, expected: seq[(int, int)]
+        for r in line.matchRanges(p, mwSearch):
+          found.add (r.startCol, r.endCol)
+        for r in line.matchRanges(plain, mwSearch):
+          expected.add (r.startCol, r.endCol)
+        check found == expected
+
+  test "findNext and countMatches pass over the lines without it":
+    let b = newTextBuffer("foo.h\nfoo\nxx\nbar foo_h foo-h\nfo.h")
+    check b.findNext("foo.h", BufferPosition(line: 0, column: 0)).get ==
+      BufferPosition(line: 3, column: 4)
+    check b.findNext("foo.h", BufferPosition(line: 3, column: 10)).get ==
+      BufferPosition(line: 0, column: 0)
+    check b.countMatches(
+      BufferPosition(line: 3, column: 4), "foo.h", initDuration(seconds = 60)
+    ) == MatchCount(current: 2, total: 3, complete: true)
 
 suite "Buffer Search - Regex findNext":
   test "findNext with character class":
@@ -2006,6 +2077,12 @@ suite "Buffer Search - countMatches":
     check b.countMatches(at(0, 10), "foo", Enough).current == 3
     check b.searchCounts[b.recentSearchCount].atDone
     check b.searchCounts[b.recentSearchCount].at.shared == nil
+
+  test "countMatches does not walk a cursor line without a match":
+    let b = newTextBuffer("ab\n" & repeat("a", 1_000_000))
+    check b.countMatches(at(0, 0), "ab", Enough, true, smLiteral).complete
+    check b.countMatches(at(1, 999_999), "ab", DurationZero, true, smLiteral) ==
+      MatchCount(current: 1, total: 1, complete: true)
 
   test "a count over other long lines leaves the line the last frame drew":
     let b = newTextBuffer(repeat("a", longBytes) & "\n" & repeat("a", longBytes) & "b")

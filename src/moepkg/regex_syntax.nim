@@ -20,7 +20,7 @@
 ## Reading the syntax of a regex as nim-regex reads it.
 
 import std/[options, strutils]
-from std/unicode import add
+from std/unicode import Rune, add, `==`
 
 import pkg/regex
 import pkg/regex/[parser, types, common]
@@ -204,6 +204,55 @@ proc plainText*(pattern: string): Option[PlainText] =
       return
   if p.text.len > 0:
     result = some(p)
+
+proc requiredText*(pattern: string): string =
+  ## The longest text every match of `pattern`, a regex that compiles, has in
+  ## it as it is, when case counts: characters in a row outside any group,
+  ## alternation and quantifier. Empty when there is none, or when `pattern`
+  ## sets flags other than for one group, as `(?i)` and not `(?i:foo)`. U+FFFD
+  ## is left out, as it also stands for a byte that is not UTF-8.
+  let items = pattern.readPattern
+  if items.isNone:
+    return
+  var
+    run, longest: string
+    lastLen = 0 # Bytes of the last character of `run`
+    depth = 0
+
+  template endRun() =
+    if run.len > longest.len:
+      longest = run
+    run.setLen 0
+    lastLen = 0
+
+  for item in items.get:
+    if item.isByte:
+      endRun()
+      continue
+    let n = item.node
+    case n.kind
+    of reFlags:
+      return
+    of reGroupStart, reLookahead, reLookbehind, reNotLookahead, reNotLookbehind:
+      endRun()
+      depth.inc
+    of reGroupEnd:
+      depth.dec
+    else:
+      if depth > 0:
+        continue
+      if n.kind == reOr:
+        return
+      if n.kind == reChar and n.cp != Rune(0xFFFD):
+        let before = run.len
+        run.add n.cp
+        lastLen = run.len - before
+        continue
+      if n.kind in {reZeroOrMore, reZeroOrOne, reRepRange}:
+        run.setLen(run.len - lastLen)
+      endRun()
+  endRun()
+  longest
 
 type VimBounds* = object
   ## Where a pattern has Vim's `\<` and `\>`, which the regex reads as `<`

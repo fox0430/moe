@@ -242,7 +242,7 @@ type
     at*: HeldLine ## The cursor's line
     atPlace*: MatchWalkPlace ## Where the walk over it goes on
     atStarts*: seq[int] ## The columns its matches before `atPlace` start at
-    atDone*: bool ## Whether that walk has gone through it
+    atDone*: bool ## Whether that walk has gone through it, or it has no match to walk to
 
   SharedLine* = ref object
     ## A copy of a line, its `text` never changed once made, so its readers
