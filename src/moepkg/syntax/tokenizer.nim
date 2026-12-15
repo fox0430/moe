@@ -392,6 +392,9 @@ type
 
   TomlState* = object
     arrayDepth*: int ## Open `[` of array values, which can span lines.
+    longQuote*: char
+      ## `"` or `'`, three of which close the multi-line string open. Only
+      ## meaningful while `state` is `gtLongStringLit`.
 
   CLikeState* = object
     rawDelimiter*: string

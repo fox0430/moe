@@ -270,6 +270,24 @@ proc tomlTable(g: var GeneralTokenizer, position: int): int =
 
   return pos
 
+proc lexLongString(g: var GeneralTokenizer, position: int, quote: char): int =
+  ## From inside a multi-line string to past the three `quote` that close it.
+  ## Open at the end of the text, the state carries it on.
+  var pos = position
+  g.kind = gtLongStringLit
+  g.state = gtLongStringLit
+  g.lang.toml.longQuote = quote
+  while g.buf[pos] != '\0':
+    if g.buf[pos] == quote and g.buf[pos + 1] == quote and g.buf[pos + 2] == quote:
+      inc(pos, 3)
+      g.state = gtNone
+      g.lang.toml.longQuote = '\0'
+      break
+    if g.buf[pos] == '\\' and quote == '"' and g.buf[pos + 1] != '\0':
+      inc(pos)
+    inc(pos)
+  pos
+
 proc tomlNextToken*(g: var GeneralTokenizer) =
   var pos = g.pos
   g.start = g.pos
@@ -322,35 +340,11 @@ proc tomlNextToken*(g: var GeneralTokenizer) =
       else:
         inc(pos)
   elif g.state == gtLongStringLit:
-    # Continuation of multiline """ or ''' string
+    # Continuation of a multi-line string
     if g.buf[pos] == '\0':
       g.kind = gtEof
     else:
-      g.kind = gtLongStringLit
-    while g.kind != gtEof:
-      case g.buf[pos]
-      of '\0':
-        break
-      of '\"':
-        if g.buf[pos + 1] == '\"' and g.buf[pos + 2] == '\"':
-          inc(pos, 3)
-          g.state = gtNone
-          break
-        else:
-          inc(pos)
-      of '\'':
-        if g.buf[pos + 1] == '\'' and g.buf[pos + 2] == '\'':
-          inc(pos, 3)
-          g.state = gtNone
-          break
-        else:
-          inc(pos)
-      of '\\':
-        inc(pos)
-        if g.buf[pos] != '\0':
-          inc(pos)
-      else:
-        inc(pos)
+      pos = g.lexLongString(pos, g.lang.toml.longQuote)
   else:
     # An array holds no `key = value`, so such a line closes an unclosed one.
     if g.lang.toml.arrayDepth > 0 and g.buf[pos] notin {' ', '\t' .. '\r', '\0'} and
@@ -422,25 +416,7 @@ proc tomlNextToken*(g: var GeneralTokenizer) =
       inc(pos)
       # Check for multiline string """
       if g.buf[pos] == '\"' and g.buf[pos + 1] == '\"':
-        g.kind = gtLongStringLit
-        inc(pos, 2)
-        while true:
-          case g.buf[pos]
-          of '\0':
-            g.state = gtLongStringLit
-            break
-          of '\"':
-            if g.buf[pos + 1] == '\"' and g.buf[pos + 2] == '\"':
-              inc(pos, 3)
-              break
-            else:
-              inc(pos)
-          of '\\':
-            inc(pos)
-            if g.buf[pos] != '\0':
-              inc(pos)
-          else:
-            inc(pos)
+        pos = g.lexLongString(pos + 2, '\"')
       else:
         g.kind = gtStringLit
         # Single-line basic string
@@ -460,21 +436,7 @@ proc tomlNextToken*(g: var GeneralTokenizer) =
       inc(pos)
       # Check for multiline literal string '''
       if g.buf[pos] == '\'' and g.buf[pos + 1] == '\'':
-        g.kind = gtLongStringLit
-        inc(pos, 2)
-        while true:
-          case g.buf[pos]
-          of '\0':
-            g.state = gtLongStringLit
-            break
-          of '\'':
-            if g.buf[pos + 1] == '\'' and g.buf[pos + 2] == '\'':
-              inc(pos, 3)
-              break
-            else:
-              inc(pos)
-          else:
-            inc(pos)
+        pos = g.lexLongString(pos + 2, '\'')
       else:
         g.kind = gtStringLit
         # Single-line literal string - no escape processing
