@@ -46,9 +46,13 @@ proc astroNextToken*(g: var GeneralTokenizer) =
   var pos = g.pos
   g.start = g.pos
 
+  # The text may begin inside a token of the lines above: a fence or `{` there
+  # is only its text.
+  let inToken = g.state in {gtLongComment, gtDocLongComment, gtLongStringLit}
+
   # Handle frontmatter delimiters
-  if g.lang.astro.firstLine and g.buf[pos] == '-' and g.buf[pos + 1] == '-' and
-      g.buf[pos + 2] == '-':
+  if not inToken and g.lang.astro.firstLine and g.buf[pos] == '-' and
+      g.buf[pos + 1] == '-' and g.buf[pos + 2] == '-':
     # Start of frontmatter
     g.lang.astro.inFrontmatter = true
     g.lang.astro.firstLine = false
@@ -57,8 +61,8 @@ proc astroNextToken*(g: var GeneralTokenizer) =
     # Skip any trailing characters on the line
     while g.buf[pos] notin {'\0', '\n', '\r'}:
       inc(pos)
-  elif g.lang.astro.inFrontmatter and g.buf[pos] == '-' and g.buf[pos + 1] == '-' and
-      g.buf[pos + 2] == '-':
+  elif not inToken and g.lang.astro.inFrontmatter and g.buf[pos] == '-' and
+      g.buf[pos + 1] == '-' and g.buf[pos + 2] == '-':
     # End of frontmatter
     g.lang.astro.inFrontmatter = false
     g.kind = gtDirective
@@ -79,7 +83,7 @@ proc astroNextToken*(g: var GeneralTokenizer) =
       # Use HTML tokenizer for HTML content
       htmlNextToken(g)
       return
-    elif g.buf[g.pos] == '{':
+    elif not inToken and g.buf[g.pos] == '{':
       # This might be a JSX expression, use JavaScript tokenizer. Only the
       # `{` goes through it, so keep its bracket context out of the state.
       let jslike = g.lang.jslike

@@ -617,6 +617,23 @@ proc astroCorpus(): seq[seq[string]] =
       "---", "const xs = [1, 2, 3];", "---", "<ul>", "  {xs.map((n) => (",
       "    <li>item {n}</li>", "  ))}", "</ul>",
     ],
+    @["<p>a</p>", "<!-- outer", "{old}", "---", "-->", "<b class=\"x\">{t}</b>", "{y}"],
+    @[
+      "---", "/* a", "---", "*/", "const s = `", "---", "${s}", "---", "`;", "---",
+      "{s}",
+    ],
+  ]
+
+proc tomlCorpus(): seq[seq[string]] =
+  ## TOML snippets exercising the multi-line strings, each kind holding the
+  ## quotes of the other, and the array depth carried across lines.
+  result = @[
+    @[
+      "k = 1", "s = \"\"\"", "foo", "it '''quoted'''", "esc \\\"\"\" 12", "\"\"\"",
+      "z = 12", "[t]", "y = true",
+    ],
+    @["s = '''", "a \"\"\" b \\", "c 12", "\\'''", "n = 3", "# comment"],
+    @["a = [", "  1, \"x\", # c", "  [2, 3],", "]", "d = 1979-05-27", "[[t]]"],
   ]
 
 proc jsonCorpus(): seq[seq[string]] =
@@ -1501,6 +1518,9 @@ suite "Incremental Highlight Fuzz":
   test "Astro: incremental output matches full reparse under random edits":
     check runFuzz(SourceLanguage.langAstro, astroCorpus(), iters, baseSeed)
 
+  test "TOML: incremental output matches full reparse under random edits":
+    check runFuzz(SourceLanguage.langToml, tomlCorpus(), iters, baseSeed)
+
   test "JSON: incremental output matches full reparse under random edits":
     check runFuzz(SourceLanguage.langJson, jsonCorpus(), iters, baseSeed)
 
@@ -2008,8 +2028,6 @@ proc localityCorpora(): seq[(SourceLanguage, seq[seq[string]])] =
     (SourceLanguage.langCpp, cppCorpus()),
     (SourceLanguage.langHtml, htmlCorpus()),
     (SourceLanguage.langXml, xmlCorpus()),
-    # Astro is left out for now: its frontmatter's JS tokens run past the
-    # closing `---`, which a resume at a line start does not.
     (SourceLanguage.langBash, shellCorpus()),
     (SourceLanguage.langZsh, zshCorpus()),
     (SourceLanguage.langFish, fishCorpus()),
@@ -2023,6 +2041,11 @@ proc localityCorpora(): seq[(SourceLanguage, seq[seq[string]])] =
     (SourceLanguage.langTypeScript, cssInTsCorpus()),
     (SourceLanguage.langJsx, jsxElementCorpus()),
     (SourceLanguage.langTsx, tsxElementCorpus()),
+    (SourceLanguage.langToml, tomlCorpus()),
+    (SourceLanguage.langAstro, astroCorpus()),
+    (SourceLanguage.langHaskell, haskellCorpus()),
+    (SourceLanguage.langJson, jsonCorpus()),
+    (SourceLanguage.langCommitEditMsg, commitEditMsgCorpus()),
   ]
 
 proc localityMutants(
