@@ -101,6 +101,7 @@ type
       literal: LiteralPattern
     of spRegex:
       re: Regex2
+      required: string ## Text every match has in it, empty when not known
     of spInvalid:
       error: string
 
@@ -158,7 +159,11 @@ proc regexProgram(pattern: string, ignorecase: bool): SearchProgram =
   if bounds.at.len == 0:
     let re = pattern.compileRegex(ignorecase)
     if re.isSome:
-      return SearchProgram(kind: spRegex, re: re.get)
+      return SearchProgram(
+        kind: spRegex,
+        re: re.get,
+        required: if ignorecase: "" else: pattern.requiredText,
+      )
   let error =
     if bounds.at.len > 0 and bare.compileRegex(ignorecase).isSome:
       "Invalid regex: \\< and \\> only go around plain text: "
@@ -207,6 +212,11 @@ proc searchProgram(
 proc isSearchable(p: SearchProgram): bool =
   ## Whether `p` is one a search can look for.
   p.kind in {spLiteral, spRegex}
+
+proc mayMatch(p: SearchProgram, line: string): bool =
+  ## False when `line` surely has no match of `p`. A regex costs far more to
+  ## start on a line than its required text does to look for.
+  p.kind != spRegex or p.required.len == 0 or p.required in line
 
 proc invalidRegex*(pattern: string, ignorecase: bool, match: SearchMatch): string =
   ## Why `match` cannot read `pattern` as a regex, empty when it can.
@@ -486,11 +496,12 @@ iterator matchRanges(
     line: string, p: SearchProgram, walk: MatchWalk, withGroups = false
 ): LiteralRange =
   ## The matches of `p` on the whole of `line`, as the walk above finds.
-  var place = MatchWalkPlace()
-  let searchable = if p.kind == spRegex: line.toValidUtf8 else: ""
-  for r in line.matchRanges(searchable, p, walk, place, withGroups):
-    if not r.checkpoint:
-      yield r
+  if p.mayMatch(line):
+    var place = MatchWalkPlace()
+    let searchable = if p.kind == spRegex: line.toValidUtf8 else: ""
+    for r in line.matchRanges(searchable, p, walk, place, withGroups):
+      if not r.checkpoint:
+        yield r
 
 proc cursorColumn(r: LiteralRange, line: string): int =
   ## The column the cursor goes to on match `r` of `line`. As in Vim's
@@ -524,13 +535,13 @@ iterator matchRanges(
   ## The matches of `p` on the whole text of `line`, a regex walking the
   ## valid UTF-8 `line` keeps rather than a copy of its own.
   # Cursors: an inline iterator binds a call passed to it to a copy.
-  let
-    text {.cursor.} = line.text
-    searchable {.cursor.} = line.regexText(p)
-  var place = MatchWalkPlace()
-  for r in matchRanges(text, searchable, p, walk, place):
-    if not r.checkpoint:
-      yield r
+  let text {.cursor.} = line.text
+  if p.mayMatch(text):
+    let searchable {.cursor.} = line.regexText(p)
+    var place = MatchWalkPlace()
+    for r in matchRanges(text, searchable, p, walk, place):
+      if not r.checkpoint:
+        yield r
 
 proc findSearchMatchRanges*(
     line: SharedLine, searchText: string, ignorecase = false, match = smRegex
@@ -636,15 +647,16 @@ proc countMatches*(
     while c.before.high < b.len:
       c.line.hold(b, c.before.high)
       # Cursors: an inline iterator binds a call passed to it to a copy.
-      let
-        text {.cursor.} = c.line.shared.text
-        searchable {.cursor.} = c.line.shared.regexText(p)
+      let text {.cursor.} = c.line.shared.text
       var walked = c.place.pos
-      for r in matchRanges(text, searchable, p, mwSearch, c.place):
-        if not r.checkpoint:
-          c.lineCount.inc
-        if outOfTime(walked.workSince(c.place)):
-          break counting
+      # A walk that goes on within the line has found the line may match.
+      if c.place.next > 0 or p.mayMatch(text):
+        let searchable {.cursor.} = c.line.shared.regexText(p)
+        for r in matchRanges(text, searchable, p, mwSearch, c.place):
+          if not r.checkpoint:
+            c.lineCount.inc
+          if outOfTime(walked.workSince(c.place)):
+            break counting
       let rest = text.len - walked
       c.before.add c.before[^1] + c.lineCount
       c.line = HeldLine(index: -1)
@@ -662,7 +674,8 @@ proc countMatches*(
     c.at = HeldLine(index: pos.line)
     c.atPlace = MatchWalkPlace()
     c.atStarts.setLen 0
-    c.atDone = false
+    # The count has found whether the line has a match to walk to.
+    c.atDone = c.before[pos.line + 1] == c.before[pos.line]
   if not c.atDone and (c.atStarts.len == 0 or c.atStarts[^1] <= pos.column):
     c.at.hold(b, pos.line)
     let
