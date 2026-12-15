@@ -119,8 +119,8 @@
       }
     },
     "celina": {
-      "version": "0.17.0",
-      "vcsRevision": "5df9f8b2308e82be2694d21faeec1b0b78b37c72",
+      "version": "0.18.0",
+      "vcsRevision": "4a5195769dc3a47505e2b23ecfb3e5b5aefd4054",
       "url": "https://github.com/fox0430/celina",
       "downloadMethod": "git",
       "dependencies": [
@@ -128,7 +128,7 @@
         "unicodedb"
       ],
       "checksums": {
-        "sha1": "2b4370390dff5ebb47686f62b9ce71850c417b55"
+        "sha1": "110b691ab2ed0cd0ee962f862d73a539a0e8138a"
       }
     },
     "reni": {
