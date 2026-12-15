@@ -1149,6 +1149,16 @@ suite "Search mode - jump list and viewport on a failed or erased search":
     check e.state.statusMessage == "Invalid regex: ab("
     check e.state.input.search.last.pattern == "ab("
 
+  test "A pattern the regex raises a defect for is reported like any other":
+    for pattern in ["int (*fn)", "a{5,2}"]:
+      let e = createTestEditorWithBuffer("int (*fn)\naaaaa\n")
+      e.state.enterSearchOverlay(Forward)
+      e.state.input.search.incsearch = true
+      for ch in pattern:
+        typeInSearch(e, $ch)
+      check not finalizeSearch(e)
+      check e.state.statusMessage == "Invalid regex: " & pattern
+
   test "A valid pattern that matches nothing reports it on Enter only":
     let e = createTestEditorWithBuffer("alpha\nbeta\n")
     e.cursor = BufferPosition(line: 1, column: 0)

@@ -1257,6 +1257,14 @@ suite "Buffer search - a regex that is plain text":
     check invalidRegex("\\<foo|bar\\>", false, smRegex) ==
       "Invalid regex: \\< and \\> only go around plain text: \\<foo|bar\\>"
 
+  test "a pattern the regex raises a defect for is an error":
+    for pattern in [
+      "foo(*)", "int (*fn)", "x(+a)", "a{5,2}", r"a\pL\x{110000}", r"\<a{5,2}\>"
+    ]:
+      for ignorecase in [false, true]:
+        checkpoint pattern
+        check invalidRegex(pattern, ignorecase, smRegex) == "Invalid regex: " & pattern
+
   test "a bound in a pattern that turns on (?x) is an error":
     # Whitespace and comments would hide where it stands.
     for pattern in [

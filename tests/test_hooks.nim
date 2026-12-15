@@ -450,6 +450,17 @@ filter = "*("
       "Hook.entries[0].filter",
     )
 
+  test "A filter the regex raises a defect for":
+    checkRejected(
+      """
+[[Hook.entries]]
+event = "BufWritePost"
+command = "true"
+filter = "a{5,2}"
+""",
+      "Hook.entries[0].filter",
+    )
+
   test "Negative timeout":
     checkRejected(
       """

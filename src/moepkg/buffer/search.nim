@@ -115,7 +115,7 @@ proc compileRegex(pattern: string, ignorecase: bool): Option[Regex2] =
     else:
       default(set[RegexFlag])
   try:
-    some(re2(pattern, flags))
+    some(pattern.toRegex(flags))
   except RegexError:
     none(Regex2)
 
