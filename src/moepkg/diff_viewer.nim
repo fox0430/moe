@@ -543,10 +543,10 @@ proc syntaxSpansForLine(highlight: Highlight, line, charLen: int): seq[SideSynta
   ## Extract one line's syntax colors as sorted half-open char-column spans.
   if highlight.isNil or charLen <= 0:
     return @[]
+  let colors = highlight.rowColors(line)
   var walk = SegmentWalk()
   for col in 0 ..< charLen:
-    let color =
-      highlight.getColorPair(line, col, highlight.segmentIndex(walk, line, col))
+    let color = highlight.getColorPair(colors, col, colors.segmentIndex(walk, col))
     if result.len > 0 and result[^1].color == color and result[^1].endCol == col:
       result[^1].endCol = col + 1
     else:
@@ -800,8 +800,8 @@ proc buildSideBySideSegments(
 ): seq[ColorSegment] =
   ## Build per-cell highlight segments for side-by-side lines. Text keeps its
   ## syntax color and the diff is carried by the background: a full-panel tint
-  ## for added/deleted lines and a stronger one for changed words. Every row is
-  ## covered so the renderer never falls through to a neighbouring segment.
+  ## for added/deleted lines and a stronger one for changed words. Every
+  ## column is covered: one without a segment has no background.
   let sepCharLen = SideBySideSeparator.charLen
   let addedLineBg = getThemeStyle(EditorColorPairIndex.diffViewerAddedLineBg).bg
   let deletedLineBg = getThemeStyle(EditorColorPairIndex.diffViewerDeletedLineBg).bg

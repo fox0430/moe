@@ -21,7 +21,7 @@ import std/[unittest, os, times, options, strutils, unicode]
 import pkg/celina
 
 import ../src/moepkg/filer {.all.}
-import ../src/moepkg/[buffer, highlight, color]
+import ../src/moepkg/[buffer, highlight, color, unicode_utils]
 
 suite "Filer - FileEntry":
   test "isDirectory returns true for directory":
@@ -790,6 +790,24 @@ suite "Filer - createFilerTextBuffer":
     check buf.getLine(0) == "mydir/"
     check state.marks == @[" ▸ "]
     check state.markWidth == 3
+
+  test "A name that is not UTF-8 is colored to its end":
+    let state = FilerState(
+      currentPath: "/tmp",
+      entries: @[
+        FileEntry(
+          name: "caf\xE9.backup",
+          kind: fekDirectory,
+          modified: getTime(),
+          targetKind: fekDirectory,
+        ),
+        FileEntry(name: "z", kind: fekFile, modified: getTime(), targetKind: fekFile),
+      ],
+    )
+    let buf = state.createFilerTextBuffer(false)
+    for col in 0 ..< buf.getLine(0).charLen:
+      checkpoint "column " & $col
+      check buf.highlight.getColorPair(0, col) == EditorColorPairIndex.filerDirectory
 
   test "A one-cell icon's mark is padded to the mark width":
     let state = FilerState(

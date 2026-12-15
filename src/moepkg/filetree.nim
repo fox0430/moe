@@ -76,15 +76,24 @@ proc getChildren(state: FileTreeState, path: string, depth: int): seq[FileTreeNo
   state.childrenCache[path] = cached
   return children
 
+proc foldCase(text: string): string =
+  ## `text` in lower case, character for character. `unicode.toLower` merges a
+  ## byte that is not UTF-8 with the bytes after it.
+  for (r, _) in text.chars:
+    if r.isInvalidByteRune:
+      result.add char(r.invalidByteValue)
+    else:
+      result.add $r.toLower
+
 proc updateSearchMatches*(state: FileTreeState) =
   ## Update searchMatches based on searchText and current flatList.
   state.searchMatches = @[]
   if state.searchText.len == 0:
     state.searchMatchIndex = -1
     return
-  let query = state.searchText.toLower()
+  let query = state.searchText.foldCase
   for i, node in state.flatList:
-    if query in node.name.toLower():
+    if query in node.name.foldCase:
       state.searchMatches.add(i)
   # Restore searchMatchIndex to the match closest to current selection
   state.searchMatchIndex = -1
@@ -379,7 +388,7 @@ proc createFileTreeTextBuffer*(state: FileTreeState, showIcons: bool): TextBuffe
 
   for i, node in state.flatList:
     let row = i
-    let lineLen = max(0, lines[row].toRunes().high)
+    let lastColumn = max(0, lines[row].charLen - 1)
     let (colorIdx, style) =
       if node.kind == fekDirectory:
         (EditorColorPairIndex.filerDirectory, Style(modifiers: {StyleModifier.Bold}))
@@ -400,7 +409,7 @@ proc createFileTreeTextBuffer*(state: FileTreeState, showIcons: bool): TextBuffe
         firstRow: row,
         firstColumn: 0,
         lastRow: row,
-        lastColumn: lineLen,
+        lastColumn: lastColumn,
         color: colorIdx,
         style: style,
       )
@@ -412,7 +421,7 @@ proc createFileTreeTextBuffer*(state: FileTreeState, showIcons: bool): TextBuffe
 
   # Overwrite search result highlight on top of entry-type coloring
   if state.searchText.len > 0 and state.searchMatches.len > 0:
-    let query = state.searchText.toLower()
+    let query = state.searchText.foldCase
     for matchIdx in state.searchMatches:
       let row = matchIdx
       let line = lines[row]
@@ -421,19 +430,18 @@ proc createFileTreeTextBuffer*(state: FileTreeState, showIcons: bool): TextBuffe
           state.flatList[matchIdx].name & "/"
         else:
           state.flatList[matchIdx].name
-      let nameStartRune = line.runeLen - displayName.runeLen
-      if nameStartRune < 0:
+      let nameStart = line.charLen - displayName.charLen
+      if nameStart < 0:
         # Line was truncated into the name — skip highlight
         continue
-      let lineRuneHigh = line.runeLen - 1
-      let nameStr = state.flatList[matchIdx].name.toLower()
-      let matchRuneLen = query.runeLen
+      let lineLastCol = line.charLen - 1
+      let nameStr = state.flatList[matchIdx].name.foldCase
+      let matchLen = query.charLen
       var pos = nameStr.find(query)
       while pos >= 0:
-        let runeOffset = nameStr[0 ..< pos].runeLen
-        let firstCol = nameStartRune + runeOffset
-        let lastCol = firstCol + matchRuneLen - 1
-        if lastCol > lineRuneHigh:
+        let firstCol = nameStart + nameStr.charLen(0, pos)
+        let lastCol = firstCol + matchLen - 1
+        if lastCol > lineLastCol:
           break # Match extends beyond visible (truncated) portion
         result.highlight.overwrite(
           ColorSegment(

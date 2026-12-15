@@ -346,8 +346,7 @@ proc addRowSegments(
     segments: var seq[ColorSegment], row: seq[TerminalCell], line: int
 ) =
   ## One segment per run of a style on `row`, positioned in the characters of
-  ## its text. An empty row gets one too: `indexOf` takes a position in a gap
-  ## for the segment before it.
+  ## its text.
   var
     column, first = 0
     runStyle: Style
