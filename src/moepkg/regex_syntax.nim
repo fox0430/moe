@@ -22,9 +22,20 @@
 import std/[options, strutils]
 from std/unicode import add
 
+import pkg/regex
 import pkg/regex/[parser, types, common]
 
 import char_case, char_class, unicode_utils
+
+proc toRegex*(
+    pattern: string, flags: RegexFlags = {}
+): Regex2 {.raises: [RegexError].} =
+  ## `pattern` compiled. The regex raises a defect for some patterns it cannot
+  ## read, as `a(*b)` and `a{5,2}`: those are a `RegexError` here like any other.
+  try:
+    re2(pattern, flags)
+  except IndexDefect, AssertionDefect:
+    raise newException(RegexError, "Invalid quantifier or character")
 
 proc skipClass*(s: string, start: int): int =
   ## The index of the `]` closing the `[...]` class whose items start at

@@ -30,6 +30,7 @@ import pkg/[regex, results]
 
 import command_string
 import encoding
+import regex_syntax
 import syntax/tokenizer
 import types/background_process_types
 import types/config_types
@@ -60,7 +61,7 @@ proc compileFilter*(entry: var FileCommandEntry): string =
   if entry.filter.len == 0:
     return ""
   try:
-    entry.filterRegex = CompiledFilter(regex: some(re2(entry.filter)))
+    entry.filterRegex = CompiledFilter(regex: some(entry.filter.toRegex))
     return ""
   except RegexError as e:
     return e.msg
