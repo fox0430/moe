@@ -85,6 +85,7 @@ proc getSelectionStyleAt(
     useTwoColor: useTwoColor,
     searchRanges: searchRanges,
     wordRanges: wordRanges,
+    colors: buffer.rowColors(pos.line),
   )
   let selection =
     if hasSelection:

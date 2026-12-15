@@ -524,34 +524,6 @@ proc `[]`*(highlight: Highlight, i: int): ColorSegment {.inline.} =
 proc `[]`*(highlight: Highlight, i: BackwardsIndex): ColorSegment {.inline.} =
   highlight.colorSegments[highlight.colorSegments.len - int(i)]
 
-proc searchSegmentsFrom(highlight: Highlight, first, row, column: int): int =
-  ## Binary search over segments `first..^1` for the last one starting at or
-  ## before (`row`, `column`). Segment `first` must start there or earlier.
-  var
-    lb = first
-    ub = highlight.len
-  while ub - lb > 1:
-    let mid = (lb + ub) div 2
-    if (row, column) >= (highlight[mid].firstRow, highlight[mid].firstColumn):
-      lb = mid
-    else:
-      ub = mid
-  lb
-
-proc indexOf*(highlight: Highlight, row, column: int): int =
-  ## Calculate the index of the color segment which the pair (row, column) belongs to.
-  ## Uses binary search for O(log n) performance.
-
-  # Return early if position is outside highlighted range (e.g. during
-  # progressive initial highlighting where not all lines are parsed yet).
-  if highlight.colorSegments.len == 0:
-    return 0
-  if (row, column) < (highlight[0].firstRow, highlight[0].firstColumn) or
-      (row, column) > (highlight[^1].lastRow, highlight[^1].lastColumn):
-    return 0
-
-  highlight.searchSegmentsFrom(0, row, column)
-
 proc findOverlayToken(tokens: openArray[SemanticOverlayToken], col: int): int =
   ## Index of the token containing `col`, or -1. Tokens are sorted and disjoint.
   ## Takes `openArray` so callers can pass a seq borrowed from a Table entry
@@ -575,47 +547,84 @@ proc findOverlayToken(tokens: openArray[SemanticOverlayToken], col: int): int =
     return idx
   return -1
 
-type SegmentWalk* = object
-  ## Where the last segment lookup landed. Lookups that move forward (a row's
-  ## cells, left to right) step from there instead of searching again.
-  index: int = -1
+proc rowWindow(segs: openArray[ColorSegment], firstRow, lastRow: int): (int, int) =
+  ## Index range of the segments that touch rows `firstRow .. lastRow`.
+  ## Segments are sorted and disjoint, so both `firstRow` and `lastRow` grow
+  ## along the seq.
+  let first = segs.lowerBound(firstRow) do(seg: ColorSegment, row: int) -> int:
+    if seg.lastRow < row: -1 else: 1
+  let last = segs.lowerBound(lastRow) do(seg: ColorSegment, row: int) -> int:
+    if seg.firstRow <= row: -1 else: 1
+  (first, last)
+
+type
+  RowColors* = object
+    ## The color segments that touch one row, read in place: look a row up
+    ## again once the segments change. The default has none.
+    row: int
+    source: Highlight ## Holds the segments
+    first, last: int ## `source.colorSegments[first ..< last]`
+
+  SegmentWalk* = object
+    ## Where the last segment lookup on a row landed. Lookups that move forward
+    ## (the row's cells, left to right) step from there instead of searching
+    ## again.
+    index: int = -1
 
 const MaxWalkSteps = 8 ## Segments a lookup steps over before it searches instead.
 
-proc segmentIndex*(highlight: Highlight, walk: var SegmentWalk, line, col: int): int =
-  ## The segment `indexOf` finds for (`line`, `col`), or -1 outside the
-  ## segments.
-  ## The procs that take this as `seg` index `colorSegments` with it
-  ## unchecked: pass it only until the segments change.
-  template segs(): untyped =
-    highlight.colorSegments
+proc rowColors*(highlight: Highlight, row: int): RowColors =
+  ## The colors of `row`.
+  let (first, last) = highlight.colorSegments.rowWindow(row, row)
+  RowColors(row: row, source: highlight, first: first, last: last)
 
-  if segs.len == 0 or (line, col) < (segs[0].firstRow, segs[0].firstColumn) or
-      (line, col) > (segs[^1].lastRow, segs[^1].lastColumn):
+proc segmentIndex*(colors: RowColors, walk: var SegmentWalk, col: int): int =
+  ## The segment holding column `col` of the row, or -1 for none. The procs
+  ## that take this as `seg` use it unchecked: pass it only with the same
+  ## `colors`.
+  if colors.first >= colors.last:
     return -1
+  let row = colors.row
+  template segs(): untyped =
+    colors.source.colorSegments
+
+  template startsBy(i: int): bool =
+    (segs[i].firstRow, segs[i].firstColumn) <= (row, col)
+
+  # The last segment starting at or before `col`.
   var i = walk.index
-  if i in 0 .. segs.high and (line, col) >= (segs[i].firstRow, segs[i].firstColumn):
-    var steps = 0
-    while i < segs.high and
-        (line, col) >= (segs[i + 1].firstRow, segs[i + 1].firstColumn):
-      inc i
-      inc steps
-      if steps == MaxWalkSteps:
-        # The answer is at or after `i`: search only that part.
-        i = highlight.searchSegmentsFrom(i, line, col)
-        break
-  else:
-    i = highlight.indexOf(line, col)
+  if i notin colors.first ..< colors.last or not startsBy(i):
+    i = colors.first
+    if not startsBy(i):
+      return -1
+  var steps = 0
+  while i + 1 < colors.last and startsBy(i + 1):
+    inc i
+    inc steps
+    if steps == MaxWalkSteps:
+      # The answer is at or after `i`: search only that part.
+      var ub = colors.last
+      while ub - i > 1:
+        let mid = (i + ub) div 2
+        if startsBy(mid):
+          i = mid
+        else:
+          ub = mid
+      break
   walk.index = i
-  i
+  if (row, col) > (segs[i].lastRow, segs[i].lastColumn): -1 else: i
 
-proc segmentIndex(highlight: Highlight, line, col: int): int =
+proc segmentIndex(colors: RowColors, col: int): int =
   var walk = SegmentWalk()
-  highlight.segmentIndex(walk, line, col)
+  colors.segmentIndex(walk, col)
 
-proc getColorPair*(highlight: Highlight, line, col, seg: int): EditorColorPairIndex =
-  ## The color at (`line`, `col`), where segment `seg` (`segmentIndex`) is.
+proc getColorPair*(
+    highlight: Highlight, colors: RowColors, col, seg: int
+): EditorColorPairIndex =
+  ## The color at column `col` of the row of `colors`, where segment `seg`
+  ## (`segmentIndex`) is.
   ## Priority: diagnostic overlay > semantic overlay > base segment.
+  let line = colors.row
   highlight.diagnosticOverlay.withValue(line, lineOv):
     for i in countdown(lineOv[].cells.high, 0):
       let cell = lineOv[].cells[i]
@@ -638,20 +647,26 @@ proc getColorPair*(highlight: Highlight, line, col, seg: int): EditorColorPairIn
   if seg < 0:
     EditorColorPairIndex.default
   else:
-    highlight.colorSegments[seg].color
+    colors.source.colorSegments[seg].color
 
 proc getColorPair*(highlight: Highlight, line, col: int): EditorColorPairIndex =
-  highlight.getColorPair(line, col, highlight.segmentIndex(line, col))
+  let colors = highlight.rowColors(line)
+  highlight.getColorPair(colors, col, colors.segmentIndex(col))
 
 proc getSegmentModifiers*(
-    highlight: Highlight, line, col, seg: int, syntaxExtra: set[StyleModifier] = {}
+    highlight: Highlight,
+    colors: RowColors,
+    col, seg: int,
+    syntaxExtra: set[StyleModifier] = {},
 ): set[StyleModifier] =
-  ## The modifiers at (`line`, `col`), where segment `seg` (`segmentIndex`)
-  ## is. Syntax and semantic-overlay modifiers are unioned (so e.g. URI
-  ## underline survives a semantic hit). A diagnostic overlay hit replaces the
-  ## syntax layer (matching the bake) but still unions with semantic.
+  ## The modifiers at column `col` of the row of `colors`, where segment `seg`
+  ## (`segmentIndex`) is. Syntax and semantic-overlay modifiers are unioned (so
+  ## e.g. URI underline survives a semantic hit). A diagnostic overlay hit
+  ## replaces the syntax layer (matching the bake) but still unions with
+  ## semantic.
   ## `syntaxExtra` joins the syntax layer (the URI underline found while
   ## drawing).
+  let line = colors.row
   var mods: set[StyleModifier] = {}
   var diagHit = false
 
@@ -665,7 +680,7 @@ proc getSegmentModifiers*(
 
   if not diagHit:
     if seg >= 0:
-      mods = highlight.colorSegments[seg].style.modifiers
+      mods = colors.source.colorSegments[seg].style.modifiers
     mods = mods + syntaxExtra
 
   if highlight.semantic.len > 0:
@@ -679,30 +694,31 @@ proc getSegmentModifiers*(
 proc getSegmentModifiers*(
     highlight: Highlight, line, col: int, syntaxExtra: set[StyleModifier] = {}
 ): set[StyleModifier] =
-  highlight.getSegmentModifiers(
-    line, col, highlight.segmentIndex(line, col), syntaxExtra
-  )
+  let colors = highlight.rowColors(line)
+  highlight.getSegmentModifiers(colors, col, colors.segmentIndex(col), syntaxExtra)
 
-proc getSegmentBg*(highlight: Highlight, seg: int): Option[ColorValue] =
+proc getSegmentBg*(colors: RowColors, seg: int): Option[ColorValue] =
   ## The background segment `seg` (`segmentIndex`) sets, if any.
-  if seg >= 0 and highlight.colorSegments[seg].style.bg.kind != Default:
-    return some(highlight.colorSegments[seg].style.bg)
+  if seg >= 0 and colors.source.colorSegments[seg].style.bg.kind != Default:
+    return some(colors.source.colorSegments[seg].style.bg)
   none(ColorValue)
 
 proc getSegmentBg*(highlight: Highlight, line, col: int): Option[ColorValue] =
-  highlight.getSegmentBg(highlight.segmentIndex(line, col))
+  let colors = highlight.rowColors(line)
+  colors.getSegmentBg(colors.segmentIndex(col))
 
-proc literalStyleAt*(highlight: Highlight, seg: int): Style =
+proc literalStyleAt*(colors: RowColors, seg: int): Style =
   ## With `literalColors`: the style to draw where segment `seg`
   ## (`segmentIndex`) is.
   if seg >= 0:
-    highlight.colorSegments[seg].style
+    colors.source.colorSegments[seg].style
   else:
     Style()
 
 proc literalStyleAt*(highlight: Highlight, line, col: int): Style =
   ## With `literalColors`: the style to draw at (`line`, `col`).
-  highlight.literalStyleAt(highlight.segmentIndex(line, col))
+  let colors = highlight.rowColors(line)
+  colors.literalStyleAt(colors.segmentIndex(col))
 
 template isIntersect(s, t: ColorSegment): bool =
   not (
@@ -843,16 +859,6 @@ proc replaceSegments*(
     segs.setLen(oldLen + delta)
   if repl.len > 0:
     copyMem(addr segs[first], unsafeAddr repl[0], repl.len * sizeof(ColorSegment))
-
-proc rowWindow(segs: openArray[ColorSegment], firstRow, lastRow: int): (int, int) =
-  ## Index range of the segments that touch rows `firstRow .. lastRow`.
-  ## Segments are sorted and disjoint, so both `firstRow` and `lastRow` grow
-  ## along the seq.
-  let first = segs.lowerBound(firstRow) do(seg: ColorSegment, row: int) -> int:
-    if seg.lastRow < row: -1 else: 1
-  let last = segs.lowerBound(lastRow) do(seg: ColorSegment, row: int) -> int:
-    if seg.firstRow <= row: -1 else: 1
-  (first, last)
 
 proc overwrite*(highlight: var Highlight, colorSegment: ColorSegment) =
   ## Overwrite `highlight` with colorSegment.
@@ -1304,8 +1310,7 @@ when defined(moe.matter) or defined(features.moe.matter):
           )
 
       if parsed.spans.len == 0:
-        # Explicit plain coverage keeps the row from inheriting a previous
-        # row's colour when tokenization is interrupted.
+        # No spans, also when tokenization is interrupted: the row is plain.
         result.segments.add(
           ColorSegment(
             firstRow: row,
@@ -1650,8 +1655,7 @@ proc buildBufferStrCapped*(
   ## at the end of input), truncating any line longer
   ## than `maxLineLen` runes so the tokenizer never sees the excess (bounds
   ## per-line work to O(cap)). Each truncated line emits a default-colored "tail"
-  ## segment over the dropped remainder so it renders as plain text instead of
-  ## inheriting the last token's color. `maxLineLen <= 0` disables capping. Tail
+  ## segment over the dropped remainder. `maxLineLen <= 0` disables capping. Tail
   ## rows are 0-based relative to `startLine`, matching how
   ## `initHighlightIncrementalFromStr` maps every other row.
   let rangeEnd = min(endLine, lines.high)

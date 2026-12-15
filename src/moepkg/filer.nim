@@ -21,7 +21,7 @@
 ##
 ## This module provides the data structures and operations for the file explorer mode.
 
-import std/[os, options, times, strutils, unicode]
+import std/[os, options, times, strutils]
 
 import celina_backend as celina
 
@@ -355,7 +355,7 @@ proc createFilerTextBuffer*(state: FilerState, showIcons: bool): TextBuffer =
 
   for i, entry in state.entries:
     let row = i
-    let lineLen = max(0, lines[row].toRunes().high)
+    let lastColumn = max(0, lines[row].charLen - 1)
     let (colorIdx, style) =
       if entry.kind == fekDirectory:
         (EditorColorPairIndex.filerDirectory, Style(modifiers: {StyleModifier.Bold}))
@@ -376,7 +376,7 @@ proc createFilerTextBuffer*(state: FilerState, showIcons: bool): TextBuffer =
         firstRow: row,
         firstColumn: 0,
         lastRow: row,
-        lastColumn: lineLen,
+        lastColumn: lastColumn,
         color: colorIdx,
         style: style,
       )

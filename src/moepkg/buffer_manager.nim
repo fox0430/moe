@@ -94,7 +94,6 @@ proc createBufferManagerTextBuffer*(state: BufferManagerState): TextBuffer =
   result.isUtilityBuffer = true
   result.highlightNeedsUpdate = false
 
-  # Every row gets a segment: a lookup between segments takes the one above.
   # Modified wins over active: unsaved changes matter more.
   var segments: seq[ColorSegment] = @[]
   for row, entry in state.items:

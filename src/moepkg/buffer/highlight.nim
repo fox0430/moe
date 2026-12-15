@@ -205,6 +205,11 @@ proc ensureHighlight(b: TextBuffer) =
     b.incrementalHighlight = nil
     b.highlightNeedsUpdate = true
 
+proc rowColors*(b: TextBuffer, line: int): RowColors =
+  ## The syntax colors of `line`, without the overlays.
+  if not b.highlight.isNil:
+    result = b.highlight.rowColors(line)
+
 proc continueIncrementalHighlight*(
     b: TextBuffer, budgetLines: int, parsedLines: var int
 ): bool =

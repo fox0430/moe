@@ -608,6 +608,32 @@ suite "FileTreeState":
     state.updateSearchMatches()
     check state.searchMatches.len >= 2
 
+  test "A name that is not UTF-8 is colored to its end, its match in place":
+    let state = FileTreeState(
+      flatList: @[
+        FileTreeNode(
+          name: "caf\xE9.Backup", kind: fekDirectory, targetKind: fekDirectory
+        ),
+        FileTreeNode(name: "z", kind: fekFile, targetKind: fekFile),
+      ],
+      searchText: "backup",
+    )
+    state.updateSearchMatches()
+    check state.searchMatches == @[0]
+
+    let
+      buf = state.createFileTreeTextBuffer(showIcons = false)
+      line = buf.getLine(0)
+      first = line.byteToCharPos(line.find("Backup"))
+    for col in 0 ..< line.charLen:
+      checkpoint "column " & $col
+      let expected =
+        if col in first ..< first + "Backup".len:
+          EditorColorPairIndex.searchResult
+        else:
+          EditorColorPairIndex.filerDirectory
+      check buf.highlight.getColorPair(0, col) == expected
+
   test "jumpToNextMatch wraps around":
     let tmpDir = createTestTree()
     defer:

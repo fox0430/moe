@@ -83,6 +83,7 @@ type
     cursorLineColor*: Option[EditorColorPairIndex]
       ## The buffer's own color for the cursor's line
     undecorated*: bool ## The file-edit decorations stay off this line
+    colors*: RowColors ## The line's syntax colors, none without highlighting
 
   ShownBytes* = tuple[startByte, startCol, endByte: int]
     ## The bytes of a line its rows show; `startByte` starts character `startCol`.
@@ -248,6 +249,11 @@ proc newLineStyleContext*(
         none(EditorColorPairIndex),
     # A utility buffer's look is its own, also while Visual runs on it.
     undecorated: textBuffer != nil and textBuffer.isUtilityBuffer,
+    colors:
+      if textBuffer != nil and e.hasSyntaxHighlight(textBuffer, ctx.windowMode):
+        textBuffer.rowColors(lineIndex)
+      else:
+        RowColors(),
   )
   if not showsLine:
     return
@@ -445,7 +451,7 @@ proc segmentStyle(
   ## `overlaid`: a background goes on top, which reverse video would turn
   ## into the text's color.
   if highlight.literalColors:
-    result = highlight.literalStyleAt(seg).withDefaultColors(normalStyle())
+    result = lineCtx.colors.literalStyleAt(seg).withDefaultColors(normalStyle())
     if overlaid:
       result.modifiers.excl(StyleModifier.Reversed)
     return
@@ -456,8 +462,9 @@ proc segmentStyle(
     else:
       {}
   result.modifiers =
-    result.modifiers + highlight.getSegmentModifiers(pos.line, pos.column, seg, uri)
-  let segBg = highlight.getSegmentBg(seg)
+    result.modifiers +
+    highlight.getSegmentModifiers(lineCtx.colors, pos.column, seg, uri)
+  let segBg = lineCtx.colors.getSegmentBg(seg)
   if segBg.isSome:
     result = result.merge(bgOnly(segBg.get))
   elif lineCtx.lineBg.isSome:
@@ -479,8 +486,8 @@ proc baseStyleWithOverlay(
   ## Compute base style (syntax highlight + document highlight / cursor line/column overlay).
   if e.hasSyntaxHighlight(buffer, windowMode):
     let
-      seg = buffer.highlight.segmentIndex(walk, pos.line, pos.column)
-      colorPair = buffer.highlight.getColorPair(pos.line, pos.column, seg)
+      seg = lineCtx.colors.segmentIndex(walk, pos.column)
+      colorPair = buffer.highlight.getColorPair(lineCtx.colors, pos.column, seg)
       overlay =
         e.overlayPatchSyntax(pos, lineCtx, displayCol, cursorDisplayCol, colorPair)
     buffer.highlight.segmentStyle(pos, seg, colorPair, lineCtx, overlay.bg.isSome).merge(
@@ -551,11 +558,11 @@ proc getSelectionStyle*(
   # Keep the original foreground (syntax highlight) for bg-only overlays.
   template syntaxBaseStyle(): Style =
     if e.hasSyntaxHighlight(buffer, windowMode):
-      let seg = buffer.highlight.segmentIndex(walk, pos.line, pos.column)
+      let seg = lineCtx.colors.segmentIndex(walk, pos.column)
       buffer.highlight.segmentStyle(
         pos,
         seg,
-        buffer.highlight.getColorPair(pos.line, pos.column, seg),
+        buffer.highlight.getColorPair(lineCtx.colors, pos.column, seg),
         lineCtx,
         overlaid = true,
       )
