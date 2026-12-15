@@ -428,23 +428,74 @@ proc cleanWideCharBoundary(grid: TerminalGrid, row, col: int) =
       grid.cells[row][col - 1] = defaultCell()
     grid.cells[row][col] = defaultCell()
 
-proc parseCsiParams(s: string): seq[int] =
+proc parseCsiParams(s: string, separator = ';'): seq[int] =
   ## Parse CSI parameter string "1;2;3" into sequence of ints.
-  ## Empty or missing params default to 0.
+  ## Empty or missing params default to 0; a number too large for an int is
+  ## `int.high`, so that callers still see it as out of range.
   result = @[]
   if s.len == 0:
     return
-  for part in s.split(';'):
+  for part in s.split(separator):
     if part.len == 0:
       result.add(0)
     else:
       try:
         result.add(parseInt(part))
       except ValueError:
-        result.add(0)
+        result.add(if part.allCharsInSet(Digits): int.high else: 0)
 
-proc applySgr(grid: TerminalGrid, params: seq[int]) =
-  ## Apply SGR (Select Graphic Rendition) parameters.
+proc paletteColor(n: int): Option[TerminalColor] =
+  ## Palette color `n`, none when it is out of range.
+  if n in 0 .. 255:
+    some(indexedColor(uint8(n)))
+  else:
+    none(TerminalColor)
+
+proc trueColor(r, g, b: int): Option[TerminalColor] =
+  ## The RGB color, none when a channel is out of range.
+  if r in 0 .. 255 and g in 0 .. 255 and b in 0 .. 255:
+    some(rgbColor(uint8(r), uint8(g), uint8(b)))
+  else:
+    none(TerminalColor)
+
+proc subparamColor(param: string): Option[TerminalColor] =
+  ## The color of 38:5:N, 38:2:r:g:b or 38:2:<colorspace>:r:g:b (48 alike),
+  ## none when it is truncated, out of range or of another kind.
+  let p = parseCsiParams(param, ':')
+  if p.len >= 3 and p[1] == 5:
+    return paletteColor(p[2])
+  if p.len >= 5 and p[1] == 2:
+    # An empty third field is a colorspace even when a channel is missing.
+    let red = if p.len > 5 or param.split(':')[2].len == 0: 3 else: 2
+    if red + 2 < p.len:
+      return trueColor(p[red], p[red + 1], p[red + 2])
+  none(TerminalColor)
+
+proc applySgrSubparams(grid: TerminalGrid, param: string) =
+  ## Apply one SGR parameter written with colon-separated subparameters.
+  ## An unknown one changes nothing.
+  let p = parseCsiParams(param, ':')
+  case p[0]
+  of 4:
+    # Underline style: 4:0 is off, the others are all drawn as a plain one.
+    if p[1] == 0:
+      grid.currentAttrs.excl(taUnderline)
+    else:
+      grid.currentAttrs.incl(taUnderline)
+  of 38:
+    let color = subparamColor(param)
+    if color.isSome:
+      grid.currentFg = color.get
+  of 48:
+    let color = subparamColor(param)
+    if color.isSome:
+      grid.currentBg = color.get
+  else:
+    discard
+
+proc applySgrCodes(grid: TerminalGrid, params: seq[int]): bool =
+  ## Apply SGR parameters that have no subparameters; none at all is a reset.
+  ## False when a truncated color makes the rest of the sequence unreadable.
   var i = 0
   let p =
     if params.len == 0:
@@ -492,15 +543,15 @@ proc applySgr(grid: TerminalGrid, params: seq[int]) =
     of 38:
       # Extended foreground: 38;5;N or 38;2;r;g;b
       if i + 1 < p.len and p[i + 1] == 5 and i + 2 < p.len:
-        grid.currentFg = indexedColor(uint8(p[i + 2]))
+        grid.currentFg = paletteColor(p[i + 2]).get(grid.currentFg)
         i += 2
       elif i + 1 < p.len and p[i + 1] == 2 and i + 4 < p.len:
-        grid.currentFg = rgbColor(uint8(p[i + 2]), uint8(p[i + 3]), uint8(p[i + 4]))
+        grid.currentFg = trueColor(p[i + 2], p[i + 3], p[i + 4]).get(grid.currentFg)
         i += 4
       else:
         # Truncated/malformed sub-sequence: drop the rest so leftover params
         # aren't reinterpreted as unrelated SGR codes.
-        break
+        return false
     of 39:
       grid.currentFg = defaultColor()
     of 40 .. 47:
@@ -508,13 +559,13 @@ proc applySgr(grid: TerminalGrid, params: seq[int]) =
     of 48:
       # Extended background: 48;5;N or 48;2;r;g;b
       if i + 1 < p.len and p[i + 1] == 5 and i + 2 < p.len:
-        grid.currentBg = indexedColor(uint8(p[i + 2]))
+        grid.currentBg = paletteColor(p[i + 2]).get(grid.currentBg)
         i += 2
       elif i + 1 < p.len and p[i + 1] == 2 and i + 4 < p.len:
-        grid.currentBg = rgbColor(uint8(p[i + 2]), uint8(p[i + 3]), uint8(p[i + 4]))
+        grid.currentBg = trueColor(p[i + 2], p[i + 3], p[i + 4]).get(grid.currentBg)
         i += 4
       else:
-        break
+        return false
     of 49:
       grid.currentBg = defaultColor()
     of 90 .. 97:
@@ -524,6 +575,27 @@ proc applySgr(grid: TerminalGrid, params: seq[int]) =
     else:
       discard
     i += 1
+
+  true
+
+proc applySgr(grid: TerminalGrid, paramStr: string) =
+  ## Apply SGR (Select Graphic Rendition) parameters.
+  if ':' notin paramStr:
+    discard grid.applySgrCodes(parseCsiParams(paramStr))
+    return
+
+  var codes: seq[string]
+  for part in paramStr.split(';'):
+    if ':' in part:
+      if codes.len > 0:
+        if not grid.applySgrCodes(parseCsiParams(codes.join(";"))):
+          return
+        codes.setLen(0)
+      grid.applySgrSubparams(part)
+    else:
+      codes.add(part)
+  if codes.len > 0:
+    discard grid.applySgrCodes(parseCsiParams(codes.join(";")))
 
 proc processCsi(grid: TerminalGrid, buf: string) =
   ## Process a CSI sequence: ESC [ <params> <final byte>
@@ -595,12 +667,14 @@ proc processCsi(grid: TerminalGrid, buf: string) =
       grid.addPendingResponse("\x1b[>0;0;0c")
     return
 
+  if finalByte == 'm':
+    # SGR - Select Graphic Rendition
+    grid.applySgr(paramStr)
+    return
+
   let params = parseCsiParams(paramStr)
 
   case finalByte
-  of 'm':
-    # SGR - Select Graphic Rendition
-    grid.applySgr(params)
   of 'A':
     # Cursor Up
     let n =
