@@ -289,6 +289,69 @@ suite "TerminalGrid - SGR colors":
     grid.processOutput("\x1b[48;2;0;128mX")
     check taDim notin grid.cells[0][0].attrs
 
+  test "RGB colors with colon subparameters":
+    # With and without the colorspace field.
+    for sgr in ["38:2:255:128:7", "38:2::255:128:7", "38:2:0:255:128:7:1"]:
+      let grid = newTerminalGrid(80, 24)
+      grid.processOutput("\x1b[" & sgr & "mX")
+      check $grid.cells[0][0].fg == $rgbColor(255, 128, 7)
+      check $grid.cells[0][0].bg == $defaultColor()
+
+    for sgr in ["48:2:255:128:7", "48:2::255:128:7"]:
+      let grid = newTerminalGrid(80, 24)
+      grid.processOutput("\x1b[" & sgr & "mX")
+      check $grid.cells[0][0].bg == $rgbColor(255, 128, 7)
+      check $grid.cells[0][0].fg == $defaultColor()
+
+  test "256 colors with colon subparameters":
+    let grid = newTerminalGrid(80, 24)
+    grid.processOutput("\x1b[38:5:200;48:5:100mX")
+    check $grid.cells[0][0].fg == $indexedColor(200)
+    check $grid.cells[0][0].bg == $indexedColor(100)
+
+  test "Colon subparameters mix with plain parameters":
+    let grid = newTerminalGrid(80, 24)
+    grid.processOutput("\x1b[3m\x1b[;1;38:2:1:2:3;48;2;4;5;6;9mX")
+    check $grid.cells[0][0].fg == $rgbColor(1, 2, 3)
+    check $grid.cells[0][0].bg == $rgbColor(4, 5, 6)
+    check grid.cells[0][0].attrs == {taBold, taStrikethrough}
+
+  test "Underline styles (CSI 4:Nm)":
+    let grid = newTerminalGrid(80, 24)
+    grid.processOutput("\x1b[4:3mU\x1b[4:0mN")
+    check taUnderline in grid.cells[0][0].attrs
+    check taUnderline notin grid.cells[0][1].attrs
+
+  test "Truncated or unknown colon subparameters change nothing":
+    for sgr in ["38:2:1:2", "38:2::255:128", "38:5", "48:2", "38:", "58:2::1:2:3"]:
+      let grid = newTerminalGrid(80, 24)
+      grid.processOutput("\x1b[1;31m\x1b[" & sgr & "mX")
+      check $grid.cells[0][0].fg == $indexedColor(1)
+      check $grid.cells[0][0].bg == $defaultColor()
+      check grid.cells[0][0].attrs == {taBold}
+
+  test "Out-of-range colors change nothing":
+    for sgr in [
+      "38:5:256", "38:2:300:0:0", "38:2::0:0:256", "48:5:256", "38;5;256",
+      "38;2;300;0;0", "48;5;256", "48;2;0;0;256", "38:5:99999999999999999999",
+      "38;5;99999999999999999999", "48;2;0;0;99999999999999999999",
+      "99999999999999999999",
+    ]:
+      let grid = newTerminalGrid(80, 24)
+      # The parameter after the color is still read.
+      grid.processOutput("\x1b[31;42m\x1b[" & sgr & ";1mX")
+      check $grid.cells[0][0].fg == $indexedColor(1)
+      check $grid.cells[0][0].bg == $indexedColor(2)
+      check grid.cells[0][0].attrs == {taBold}
+
+  test "A truncated color drops the colon subparameters after it":
+    for sgr in ["38;2;4:3;7", "48;5;4:3;7"]:
+      let grid = newTerminalGrid(80, 24)
+      grid.processOutput("\x1b[" & sgr & "mX")
+      check $grid.cells[0][0].fg == $defaultColor()
+      check $grid.cells[0][0].bg == $defaultColor()
+      check grid.cells[0][0].attrs == {}
+
 suite "TerminalGrid - Cursor visibility":
   test "Hide cursor (CSI ?25l)":
     let grid = newTerminalGrid(80, 24)
@@ -1188,6 +1251,13 @@ suite "TerminalGrid - CSI overflow guard (regression)":
     let grid = newTerminalGrid(80, 24)
     grid.processOutput("\x1b[999999999999999999B")
     check grid.cursorRow == grid.rows - 1
+
+  test "a count too large for an int clamps to the grid edge":
+    let grid = newTerminalGrid(10, 5)
+    grid.processOutput("\x1b[2;2H\x1b[99999999999999999999B")
+    check grid.cursorRow == 4
+    grid.processOutput("\x1b[99999999999999999999C")
+    check grid.cursorCol == 9
 
   test "ESC[999999999999999999A (cursor up) clamps to grid top":
     let grid = newTerminalGrid(80, 24)
