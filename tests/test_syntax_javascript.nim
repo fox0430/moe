@@ -490,8 +490,9 @@ suite "syntaxjavascript - javaScriptNextToken strings in JSX mode":
   test "a string after a JSX element keeps its escape":
     check lastString("const x = <div/>;\nconst s = \"a\\\"b\"; foo();") == "\"a\\\"b\""
 
-  test "a backslash does not carry a string past the end of the line":
-    check lastString("const x = <a y=\"b\\\nc") == "\"b\\"
+  test "a JSX attribute value has no escapes and goes on to the next line":
+    check lastString("const x = <a y=\"b\\\" />") == "\"b\\\""
+    check lastString("const x = <a y=\"b\nc\" />;") == "c\""
 
 suite "syntaxjavascript - javaScriptNextToken template literal advanced":
   test "template literal with dollar sign not interpolation":
@@ -951,10 +952,6 @@ suite "syntaxjavascript - context":
       if g.kind == gtEof:
         break
     check g.lang.jslike.braces == ""
-    check g.lang.jslike.nextBrace == '\0'
-    check g.lang.jslike.nextBraceAt == 0
-    check not g.lang.jslike.inCaseLabel
-    check g.lang.jslike.caseLabelAt == 0
 
 suite "syntaxjavascript - keyword and builtin tables":
   test "constructors are builtin types, namespace objects special variables":
@@ -1329,3 +1326,176 @@ suite "syntaxjavascript - CSS in tagged templates":
     check toks.countIt(it == ("a", gtKey)) == 200
     check ("color", gtKey) in toks
     check toks[^1] == ("z", gtIdentifier)
+
+suite "syntaxjavascript - JSX elements":
+  test "JS goes on after an element":
+    let toks = javascriptMode.tokens(
+      "class A {\n  render() {\n    return <div><b onClick={this.go}>Go!</b></div>;\n" &
+        "  }\n}\nfunction sum(a, b) {}"
+    )
+    check ("Go!", gtNone) in toks
+    check toks[^9 .. ^1] ==
+      @[
+        ("function", gtKeyword),
+        ("sum", gtFunctionName),
+        ("(", gtPunctuation),
+        ("a", gtIdentifier),
+        (",", gtPunctuation),
+        ("b", gtIdentifier),
+        (")", gtPunctuation),
+        ("{", gtPunctuation),
+        ("}", gtPunctuation),
+      ]
+
+  test "An element right after an operator":
+    for src in ["xs.map(x=>", "a&&", "a||", "a??", "c?", "y=", "y = !"]:
+      checkpoint src
+      let toks = javascriptMode.tokens(src & "<p>it's</p>;")
+      check ("it's", gtNone) in toks
+      check toks[^1] == (";", gtPunctuation)
+
+  test "Tags, attributes and children":
+    check javascriptMode.tokens("x = <Foo.Bar a-b=\"c\" {...p}>t {y} u</Foo.Bar>") ==
+      @[
+        ("x", gtIdentifier),
+        ("=", gtOperator),
+        ("<", gtTagStart),
+        ("Foo.Bar", gtTypeName),
+        ("a-b", gtKey),
+        ("=", gtOperator),
+        ("\"c\"", gtStringLit),
+        ("{", gtPunctuation),
+        ("...", gtOperator),
+        ("p", gtIdentifier),
+        ("}", gtPunctuation),
+        (">", gtTagEnd),
+        ("t ", gtNone),
+        ("{", gtPunctuation),
+        ("y", gtIdentifier),
+        ("}", gtPunctuation),
+        ("u", gtNone),
+        ("</", gtTagStart),
+        ("Foo.Bar", gtTypeName),
+        (">", gtTagEnd),
+      ]
+
+  test "Children text holds quotes and operators as text":
+    let toks = javascriptMode.tokens("x = <p>it's a - b; &amp; c</p>;\ny = 1")
+    check ("it's a - b; ", gtNone) in toks
+    check ("&amp;", gtOperator) in toks
+    check toks[^3 .. ^1] == @[
+      ("y", gtIdentifier), ("=", gtOperator), ("1", gtDecNumber)
+    ]
+
+  test "A > or } where JSX cannot hold it ends the element":
+    # As TypeScript's errors TS1381 and TS1382: such an element was none,
+    # as Flow's type parameters, or is not closed yet.
+    for src in [
+      "const id = <T>(x: T): T => x;\nconst n = 1",
+      "function f() {\n  return <div>\n}\nconst n = 1",
+      "function f() {\n  return <div className=\"a\"\n}\nconst n = 1",
+      "x = <A>{c && <B>}</A>;\nconst n = 1",
+    ]:
+      checkpoint src
+      check javascriptMode.tokens(src)[^3 .. ^1] ==
+        @[("n", gtIdentifier), ("=", gtOperator), ("1", gtDecNumber)]
+
+  test "A comparison is no element":
+    check javascriptMode.kindOf("for (i = 0; i<n; i++) {}", "<") == gtOperator
+    check javascriptMode.kindOf("x = <a/>;\nif (i<n) {}", "n") == gtIdentifier
+    check javascriptMode.kindOf("x = f(a) <b> c", "<") == gtOperator
+
+  test "Fragments and nested elements":
+    let toks = javascriptMode.tokens(
+      "x = (\n  <>\n    {xs.map((x) => <li key={x}>{x}</li>)}\n  </>\n);\ny = 1"
+    )
+    check toks.countIt(it == ("<", gtTagStart)) == 2
+    check toks.countIt(it == ("</", gtTagStart)) == 2
+    check toks[^3 .. ^1] == @[
+      ("y", gtIdentifier), ("=", gtOperator), ("1", gtDecNumber)
+    ]
+
+  test "An element as an attribute value":
+    let toks = javascriptMode.tokens("x = <A icon=<B /> c={1}>d</A>;\ny = 1")
+    check ("B", gtTypeName) in toks
+    check ("c", gtKey) in toks
+    check ("d", gtNone) in toks
+    check toks[^1] == ("1", gtDecNumber)
+
+  test "Comments in a tag":
+    let toks = javascriptMode.tokens("x = <a // c\n  /* d */ b=\"e\" />;\ny = 1")
+    check ("// c", gtComment) in toks
+    check ("/* d */", gtLongComment) in toks
+    check ("b", gtKey) in toks
+    check toks[^1] == ("1", gtDecNumber)
+
+  test "An attribute value over lines":
+    let toks = javascriptMode.tokens("x = <a b=\"c\nd\" e={1}>f</a>;\ny = 1")
+    check ("\"c\n", gtStringLit) in toks
+    check ("d\"", gtStringLit) in toks
+    check ("e", gtKey) in toks
+    check toks[^1] == ("1", gtDecNumber)
+
+  test "A line's state holds no blank of the next line":
+    var g: GeneralTokenizer
+    g.initGeneralTokenizer("x = <p>\n  a\n</p>")
+    while true:
+      g.javaScriptNextToken()
+      if g.kind == gtEof:
+        break
+      if g.kind == gtWhitespace:
+        for i in g.start ..< g.start + g.length - 1:
+          check g.buf[i] != '\n'
+
+  test "An element after export default":
+    let toks = javascriptMode.tokens("export default <App title=\"x\" />;\nn = 1")
+    check ("App", gtTypeName) in toks
+    check toks[^1] == ("1", gtDecNumber)
+
+  test "A regular expression after export default":
+    check ("/a/g", gtRegularExpression) in javascriptMode.tokens("export default /a/g;")
+
+  test "A self-closing tag with blanks before its >":
+    for src in ["x = <br / >;\nn = 1", "x = <br /\n>;\nn = 1"]:
+      checkpoint src
+      let toks = javascriptMode.tokens(src)
+      check ("br", gtKeyword) in toks
+      check toks[^3 .. ^1] ==
+        @[("n", gtIdentifier), ("=", gtOperator), ("1", gtDecNumber)]
+
+  test "A tag or an attribute value split by a line break or a comment":
+    for src in [
+      "x = <Card icon=\n  <B/>\n  title=\"it's\"><p>don't</p></Card>;\nn = 1",
+      "x = <Card icon= /* a */ <B/> title=\"it's\"><p>don't</p></Card>;\nn = 1",
+      "x = <p><\n  Card title=\"it's\"><B/><p>don't</p></Card></p>;\nn = 1",
+      "x = <p>< /* a */ Card title=\"it's\"><B/><p>don't</p></Card></p>;\nn = 1",
+    ]:
+      checkpoint src
+      let toks = javascriptMode.tokens(src)
+      check ("Card", gtTypeName) in toks
+      check ("B", gtTypeName) in toks
+      check ("title", gtKey) in toks
+      check ("don't", gtNone) in toks
+      check toks[^3 .. ^1] ==
+        @[("n", gtIdentifier), ("=", gtOperator), ("1", gtDecNumber)]
+
+  test "A > in text stays text before the closing tag on its line":
+    for line in [
+      "<p>File > Open</p>", "<p>a -> b => c >> d</p>", "<p>a > <b>c</b> d</p>",
+      "<p>{a} > {b}</p>", "<p>a > <br/> b</p>", "<><b>a</b> > b</>",
+    ]:
+      let src = "x = (\n  <div>\n    " & line & "\n    <p>it's</p>\n  </div>\n);\nn = 1"
+      checkpoint src
+      let toks = javascriptMode.tokens(src)
+      check ("it's", gtNone) in toks
+      check toks[^1] == ("1", gtDecNumber)
+      check javascriptMode.langStateAfter(src).jslike.braces == ""
+    check ("> Open", gtNone) in javascriptMode.tokens("x = <p>File > Open</p>;")
+    # Flow's type parameters, where the closing tag is another element's.
+    let flow = "const f = <T>(x: T) => <p>a</p>;\nn = 1"
+    check (">", gtOperator) in javascriptMode.tokens(flow)
+    check javascriptMode.langStateAfter(flow).jslike.braces == ""
+    # The closing tag outside of the container is none of its elements'.
+    let inner = "x = <div>{xs.map(<T>(x: T) => f(x, 'a', 1))}</div>;\nn = 1"
+    check ("'a'", gtStringLit) in javascriptMode.tokens(inner)
+    check ("> b ", gtNone) in javascriptMode.tokens("x = <p>a > b {f({})} c</p>;")

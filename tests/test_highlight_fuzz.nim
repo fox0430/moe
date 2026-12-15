@@ -171,16 +171,16 @@ proc typescriptCorpus(): seq[seq[string]] =
   ]
 
 proc jsxCorpus(): seq[seq[string]] =
-  ## JSX snippets exercising `jslike.inJsxMode` / `jslike.jsxTagDepth`, which
-  ## plain JS never enters. Covers tag open/close across lines, nested tags,
-  ## expression embedding `{...}` (exits JSX; a `}` followed by `<` re-enters),
+  ## JSX snippets exercising the JSX brackets of `jslike.braces`, which plain
+  ## JS never opens. Covers tag open/close across lines, nested tags,
+  ## expression containers `{...}` (JS inside, JSX again past their `}`),
   ## `${...}` template literals nested inside JSX expressions, and fragments.
   result = @[
     @[
       "function App() {", "  return (", "    <div className=\"root\">",
       "      <h1>Hello</h1>", "      <p>world</p>", "    </div>", "  );", "}",
     ],
-    # Self-closing tags must not push jsxTagDepth.
+    # Self-closing tags leave no bracket open.
     @[
       "const view = (", "  <section>", "    <header>", "      <Title />",
       "    </header>", "    <main>", "      <Item />", "      <Item />", "    </main>",
@@ -205,9 +205,57 @@ proc jsxCorpus(): seq[seq[string]] =
     ],
   ]
 
+proc jsxElementCorpus(): seq[seq[string]] =
+  ## JSX past what `jsxCorpus` covers, apart so the random edits of the
+  ## corpora before it stay as they were.
+  result = @[
+    # JS after an element, a comparison, text with quotes, and an attribute
+    # value and a comment over lines in a tag.
+    @[
+      "class A extends React.Component {", "  render() {",
+      "    return <div><b onClick={this.go}>Don't!</b></div>;", "  }", "}",
+      "for (let i = 0; i<n; i++) {}", "const el = (", "  <a title=\"one",
+      "     two\" // note", "     /* more */ href={u}>", "    it's &amp; more",
+      "  </a>", ");",
+    ]
+  ]
+
+proc tsxElementCorpus(): seq[seq[string]] =
+  ## TSX past what `tsxCorpus` covers, apart as `jsxElementCorpus` is.
+  result = @[
+    # Type parameters of an arrow function and type arguments of a tag.
+    @[
+      "const pick = <T extends object>(x: T) => x;",
+      "const el = <Select<{ id: number }, (a: string) => void>",
+      "  value=\"v\">{pick(v)}</Select>;", "const n = 1;",
+    ],
+    # Types over lines, which end without a `;`, and an element not closed.
+    @[
+      "type P<T = string> = {", "  cb: <U>(u: U) => void", "  m: T extends A ? B : C",
+      "}", "const el = v as boolean ? <A/> : <B/>", "function f(): void {",
+      "  return <div>", "}", "const n = 1;",
+    ],
+    # An element right after an operator, names and casts spelled `as`, and a
+    # ternary and an optional field in a class.
+    @[
+      "const a = xs.map(x=><li>it's</li>)", "let t: Foo<Bar>", "(c ? b as B : <i/>)",
+      "class A {", "  icon = big?", "    <B/> : <C>it's</C>", "  opt?",
+      "  f = <T,>(x: T)=>x as T", "}", "const el = as ? <a/> : as", "n = 1",
+    ],
+    # Optional members, the return type of an untyped arrow function in a
+    # ternary, and a tag name over lines.
+    @[
+      "interface A {", "  a(): void", "  [Symbol.iterator]?(): void",
+      "  'x-y'?(): void", "  new(x: string): A", "}", "const f = c", "  ? (a): A => {",
+      "    return a", "  }", "  : <B/>", "const g = c ? (a) : b => b",
+      "let z: <T>() => T", "const el = < Menu",
+      "  .Item title=\"x\">it's</Menu . Item>", "n = 1",
+    ],
+  ]
+
 proc tsxCorpus(): seq[seq[string]] =
   ## TSX layers TypeScript's generic `<T>` disambiguation on top of JSX: a `<`
-  ## preceded by an identifier character is a generic, not a tag. Mixes
+  ## opens a tag only where a value starts, and a generic in a type. Mixes
   ## `Array<T>`, `useState<number>()`, and `<Component>` so an edit that
   ## shifts the preceding token must re-classify every downstream `<`.
   result = @[
@@ -1419,6 +1467,10 @@ suite "Incremental Highlight Fuzz":
   test "TSX: incremental output matches full reparse under random edits":
     check runFuzz(SourceLanguage.langTsx, tsxCorpus(), iters, baseSeed)
 
+  test "JSX and TSX elements: incremental output matches full reparse under random edits":
+    check runFuzz(SourceLanguage.langJsx, jsxElementCorpus(), iters, baseSeed)
+    check runFuzz(SourceLanguage.langTsx, tsxElementCorpus(), iters, baseSeed)
+
   test "Markdown: incremental output matches full reparse under random edits":
     check runFuzz(SourceLanguage.langMarkdown, markdownCorpus(), iters, baseSeed)
 
@@ -1908,6 +1960,8 @@ suite "Monotonic-advance guard":
       (SourceLanguage.langLua, luaCorpus()),
       (SourceLanguage.langGo, goCorpus()),
       (SourceLanguage.langVim, vimCorpus()),
+      (SourceLanguage.langJsx, jsxElementCorpus()),
+      (SourceLanguage.langTsx, tsxElementCorpus()),
     ]
     for (lang, corpus) in corpora:
       for buf in corpus:
@@ -1967,6 +2021,8 @@ proc localityCorpora(): seq[(SourceLanguage, seq[seq[string]])] =
     (SourceLanguage.langScss, scssCorpus()),
     (SourceLanguage.langJavaScript, cssInJsCorpus()),
     (SourceLanguage.langTypeScript, cssInTsCorpus()),
+    (SourceLanguage.langJsx, jsxElementCorpus()),
+    (SourceLanguage.langTsx, tsxElementCorpus()),
   ]
 
 proc localityMutants(

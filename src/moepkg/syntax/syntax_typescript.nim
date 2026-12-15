@@ -47,4 +47,7 @@ proc tsGetKeyword*(id: string): TokenClass =
   jsLikeGetKeyword(id, tsMode = true)
 
 proc typescriptNextToken*(g: var GeneralTokenizer) =
-  jsLikeNextToken(g, tsMode = true)
+  jsLikeNextToken(g, tsMode = true, jsx = false)
+
+proc tsxNextToken*(g: var GeneralTokenizer) =
+  jsLikeNextToken(g, tsMode = true, jsx = true)

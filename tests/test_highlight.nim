@@ -66,10 +66,7 @@ suite "Highlight - TokenizerState Capture/Restore":
     token.initGeneralTokenizer("test")
     token.state = gtKeyword
     token.lang.jslike = JsLikeState(
-      templateKinds: "sssss",
-      braceDepthStack: @[1, 2, 3],
-      commentDepth: 2,
-      inJsxMode: true,
+      templateKinds: "sssss", braceDepthStack: @[1, 2, 3], commentDepth: 2, braces: ">"
     )
 
     let state = captureTokenizerState(token)
@@ -77,7 +74,7 @@ suite "Highlight - TokenizerState Capture/Restore":
     check state.lang.jslike.templateKinds == "sssss"
     check state.lang.jslike.braceDepthStack == @[1, 2, 3]
     check state.lang.jslike.commentDepth == 2
-    check state.lang.jslike.inJsxMode == true
+    check state.lang.jslike.braces == ">"
 
   test "restoreTokenizerState restores all fields":
     var token = GeneralTokenizer()
@@ -97,7 +94,7 @@ suite "Highlight - TokenizerState Capture/Restore":
     check token.lang.jslike.templateKinds == "sss"
     check token.lang.jslike.braceDepthStack == @[5, 6]
     check token.lang.jslike.commentDepth == 1
-    check token.lang.jslike.inJsxMode == false
+    check token.lang.jslike.braces == ""
     check token.lang.html.inComment == true
 
 suite "Highlight - Incremental Initialization":

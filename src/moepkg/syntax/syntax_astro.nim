@@ -31,7 +31,7 @@
 #    distribution, for details about the copyright.
 #
 
-import tokenizer, syntax_javascript, syntax_html
+import tokenizer, syntax_javascript, syntax_typescript, syntax_html
 
 # Astro file state tracking is now in GeneralTokenizer
 
@@ -67,8 +67,8 @@ proc astroNextToken*(g: var GeneralTokenizer) =
     while g.buf[pos] notin {'\0', '\n', '\r'}:
       inc(pos)
   elif g.lang.astro.inFrontmatter:
-    # Inside frontmatter - use JavaScript tokenizer
-    javaScriptNextToken(g)
+    # Inside frontmatter, which is TypeScript
+    typescriptNextToken(g)
     return
   else:
     # Outside frontmatter - check for HTML content

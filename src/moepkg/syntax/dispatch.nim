@@ -98,8 +98,10 @@ proc languageNextToken(g: var GeneralTokenizer, lang: SourceLanguage) =
     g.jsonNextToken
   of langJsonc:
     g.jsoncNextToken
-  of langTypeScript, langTsx:
+  of langTypeScript:
     g.typescriptNextToken
+  of langTsx:
+    g.tsxNextToken
   of langVim:
     g.vimNextToken
   of langXml:

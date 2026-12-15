@@ -47,4 +47,4 @@ proc jsGetKeyword*(id: string): TokenClass =
   jsLikeGetKeyword(id, tsMode = false)
 
 proc javaScriptNextToken*(g: var GeneralTokenizer) =
-  jsLikeNextToken(g, tsMode = false)
+  jsLikeNextToken(g, tsMode = false, jsx = true)
