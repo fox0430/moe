@@ -421,3 +421,20 @@ suite "syntax_astro - JavaScript context":
       if g.kind == gtEof:
         break
     check g.lang.jslike.braces == ""
+
+  test "frontmatter is TypeScript, without JSX":
+    var buf =
+      "---\ntype P = { a: string }\nconst p = <P>Astro.props;\n" &
+      "const { a } = p;\n---\n"
+    var g: GeneralTokenizer
+    g.initGeneralTokenizer(buf)
+    var kinds: seq[(string, TokenClass)]
+    while true:
+      g.astroNextToken()
+      if g.kind == gtEof:
+        break
+      kinds.add (buf[g.start ..< g.start + g.length], g.kind)
+    check ("type", gtKeyword) in kinds
+    check ("<", gtOperator) in kinds
+    check ("a", gtIdentifier) in kinds
+    check g.lang.jslike.braces == ""

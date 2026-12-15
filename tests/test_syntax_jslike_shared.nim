@@ -24,6 +24,7 @@
 import std/[sequtils, unittest]
 
 import ../src/moepkg/syntax/[tokenizer, syntax_javascript, syntax_typescript]
+from ../src/moepkg/syntax/syntax_jslike {.all.} import keywordTypes
 import ../src/moepkg/highlight
 import syntax_tokenizer_test_helper
 
@@ -46,7 +47,16 @@ let
     builtinTypes: @typescriptBuiltinTypes,
     specialVars: @typescriptSpecialVars,
   )
-  jsLikeModes = [javascriptMode, typescriptMode]
+  tsxMode = SyntaxMode(
+    name: "tsx",
+    nextToken: tsxNextToken,
+    keywords: @typescriptKeywords,
+    booleans: @typescriptBooleans,
+    builtins: @typescriptBuiltins,
+    builtinTypes: @typescriptBuiltinTypes,
+    specialVars: @typescriptSpecialVars,
+  )
+  jsLikeModes = [javascriptMode, typescriptMode, tsxMode]
 
 const
   jsLikeKeywordCases = [
@@ -178,12 +188,18 @@ const
   jsLikeBooleanTokenCases = [token("undefined", gtBoolean, 9)]
 
   jsLikeJsxCases = [
-    token("<div>", gtTagStart),
-    token("<br/>", gtTagStart),
-    token("<MyComponent>", gtTagStart),
-    token("</div>", gtTagStart),
+    token("<div>", gtTagStart, 1, modes = @["javascript", "tsx"]),
+    token("<br/>", gtTagStart, 1, modes = @["javascript", "tsx"]),
+    token("<MyComponent>", gtTagStart, 1, modes = @["javascript", "tsx"]),
+    token("<>", gtTagStart, 1, modes = @["javascript", "tsx"]),
+    token("<a></a>", gtTagStart, 2, skip = 3, modes = @["javascript", "tsx"]),
+    # TypeScript has no JSX: a type assertion or type parameters.
+    token("<div>", gtOperator, modes = @["typescript"]),
+    # A stray closing tag, a comparison and type parameters are not JSX.
+    token("</div>", gtOperator),
     token("< 5", gtOperator),
     token("<5", gtOperator),
+    token("<T,>(x: T) => x", gtOperator, modes = @["tsx"]),
   ]
 
   jsLikeWhitespaceCases = [
@@ -268,6 +284,9 @@ suite "syntax_jslike - shared word tables":
     test "word tables are sorted for binary search [" & mode.name & "]":
       for table in [mode.booleans, mode.builtins, mode.builtinTypes, mode.specialVars]:
         checkStrictlySorted(table)
+
+  test "keyword types are sorted for binary search":
+    checkStrictlySorted(keywordTypes)
 
 suite "syntax_jslike - shared method names":
   for mode in jsLikeModes:
@@ -400,12 +419,36 @@ suite "syntax_jslike - shared state":
     test "restored state survives resumed tokenization at position 0 [" & mode.name & "]":
       var g: GeneralTokenizer
       g.initGeneralTokenizer("test")
-      g.lang.jslike = JsLikeState(
-        templateKinds: "sssss", braceDepthStack: @[1, 2, 3], inJsxMode: true
-      )
+      g.lang.jslike =
+        JsLikeState(templateKinds: "sssss", braceDepthStack: @[1, 2, 3], braces: "e>")
 
       mode.nextToken(g)
 
       check g.lang.jslike.templateKinds == "sssss"
       check g.lang.jslike.braceDepthStack == @[1, 2, 3]
-      check g.lang.jslike.inJsxMode == true
+      check g.lang.jslike.braces == "e>"
+
+suite "syntax_jslike - tag names":
+  test "Blanks and comments around the parts of a tag name":
+    for (mode, src) in [
+      (javascriptMode, "x = < Card title=\"it's\"><p>don't</p></Card>;\nn = 1"),
+      (tsxMode, "x = (\n  < Card title=\"it's\"><p>don't</p></Card>);\nn = 1"),
+      (tsxMode, "x = < /* a */ Card title=\"it's\"><p>don't</p></Card>;\nn = 1"),
+      (javascriptMode, "return <\n  Card title=\"it's\"><p>don't</p></Card>;\nn = 1"),
+      (javascriptMode, "x = < // a\n  Card title=\"it's\"><p>don't</p></Card>;\nn = 1"),
+      (javascriptMode, "x = <a . Card title=\"it's\"><p>don't</p></a . Card>;\nn = 1"),
+      (tsxMode, "x = <a\n  .Card title=\"it's\"><p>don't</p></a\n.Card>;\nn = 1"),
+      (tsxMode, "x = <a./* b */Card title=\"it's\"><p>don't</p></a.Card>;\nn = 1"),
+    ]:
+      checkpoint src
+      let toks = mode.tokens(src)
+      check toks.anyIt(it[0] in ["Card", "a.Card"] and it[1] == gtTypeName)
+      check ("title", gtKey) in toks
+      check ("don't", gtNone) in toks
+      check toks[^3 .. ^1] ==
+        @[("n", gtIdentifier), ("=", gtOperator), ("1", gtDecNumber)]
+
+  test "A lowercase name before or after a . is no intrinsic element":
+    let toks = javascriptMode.tokens("x = <motion . div a={1} />;")
+    check ("motion", gtTypeName) in toks
+    check ("div", gtTypeName) in toks

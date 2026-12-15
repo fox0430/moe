@@ -130,9 +130,13 @@ type
     jpStart ## Start of input
     jpValue ## Name, number, string, template literal or JSX element
     jpKeyword ## Keyword, kept in `prevWord`
+    jpMember
+      ## What starts a member of an object, a class or a type literal: its
+      ## name, also a string or one in `[...]`, or a modifier such as `get`,
+      ## kept in `prevWord`
     jpDot ## `.` or `?.`
     jpQuestion ## `?` of a ternary
-    jpColon
+    jpColon ## `:` of a ternary, an object literal's member or a type annotation
     jpLabelColon ## `:` ending a `case` or `default` label
     jpComma
     jpSemicolon
@@ -145,6 +149,7 @@ type
     jpOpenBrace
     jpCloseBrace
     jpCloseAngle ## `>` or `>>`, closing TypeScript generics before a body
+    jpTagStart ## `<` of a JSX opening tag, whose name comes next
     jpJsxBrace ## JSX right before the `{` of an expression container
 
   CssTagStep* = enum
@@ -174,22 +179,34 @@ type
     cssTag*: CssTagStep
     prevWord*: string
       ## The keyword when `prev` is `jpKeyword`, or a modifier such as `get`
-      ## when it is `jpValue`; empty otherwise.
-    nextBraceAt*: int ## `braces.len` where `nextBrace` was set
-    caseLabelAt*: int ## `braces.len` where `inCaseLabel` was set
+      ## when it is `jpMember` or `jpValue`; empty otherwise.
     braces*: string
       ## Open brackets, innermost last. For `{`, what it holds: `b`
-      ## statements, `o` object or type literal members, `c` class, interface
-      ## or enum members, `s` a switch body, `e` an expression (a JSX
-      ## container or a template `${`). Then `(`, `[`, and `?` for a ternary
-      ## waiting for its `:`.
+      ## statements, `o` object literal members, `y` type literal members,
+      ## `c` class, interface or enum members, `s` a switch body, `e` an
+      ## expression (a JSX container or a template `${`). Then `(`, `[`,
+      ## `N` for a `[` around the name of a member, `p` for a `(` known to
+      ## hold the parameters of a function, `v` for one right after the `?` of
+      ## a ternary, which may, `?` for a ternary waiting for its `:`, and `q`
+      ## for one whose `:` may have been that of a return type after a `v`.
+      ## JSX: `<` an opening tag, `>` the children of an element, `/` a closing
+      ## tag, and `"` or `'` an attribute value going on to the next line.
+      ## TypeScript types: `T` a type with no bracket around it (after the `:`
+      ## of an annotation, the `=` of a type alias, `as` or `satisfies`), `H`
+      ## the head of a type alias up to its `=`, `X` a type after `extends`,
+      ## which a `?` makes a conditional type, `Q` a conditional type waiting
+      ## for its `:`, and the brackets of a type: `A` `<` after a name, `a` `<`
+      ## where a value or a type starts (a type assertion or the type parameters
+      ## of an arrow function or a function type), `P` `(` that may be the
+      ## parameters of a function type, `G` `(` that only groups a type, and `K`
+      ## `[`. Heads, each ended by its `{`: `C` of a class, an interface or an
+      ## enum, `S` of a switch, `F` of a function up to its parameters, `R`
+      ## after them, where a return type or the body comes. `L` a `case`,
+      ## `default` or statement label waiting for its `:`.
     prev*: JsPrev
-    nextBrace*: char
-      ## What the `{` ending a statement head opens: `c` after `class`,
-      ## `interface` or `enum`, `s` after `switch`; '\0' when none.
-    inCaseLabel*: bool ## Between a `case`, `default` or statement label and its `:`
-    inJsxMode*: bool
-    jsxTagDepth*: int
+    prevClosed*: char
+      ## What the `)` or `>` closed when `prev` is `jpCloseParen` or
+      ## `jpCloseAngle`; '\0' for a `>` that compares
     commentDepth*: int
     docBlockDepth*: int
       ## Nesting depth of a `{...}` preprocessor block inside a doc comment

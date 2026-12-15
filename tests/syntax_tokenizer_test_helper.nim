@@ -47,8 +47,8 @@ type
     modes*: seq[string]
 
 const ModeNames* = [
-  "c", "cpp", "csharp", "javascript", "typescript", "json", "jsonc", "shell", "fish",
-  "zsh",
+  "c", "cpp", "csharp", "javascript", "typescript", "tsx", "json", "jsonc", "shell",
+  "fish", "zsh",
 ]
   ## Every `SyntaxMode.name`; `token` rejects other names so a typo in `modes`
   ## fails to compile instead of skipping the case.

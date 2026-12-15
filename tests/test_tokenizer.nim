@@ -198,8 +198,7 @@ suite "tokenizer - initGeneralTokenizer":
     g.initGeneralTokenizer("test")
     check g.lang.jslike.templateKinds.len == 0
     check g.lang.jslike.braceDepthStack.len == 0
-    check g.lang.jslike.inJsxMode == false
-    check g.lang.jslike.jsxTagDepth == 0
+    check g.lang.jslike.braces == ""
     check g.lang.jslike.commentDepth == 0
     check g.lang.html.inComment == false
     check g.lang.html.inScript == false
