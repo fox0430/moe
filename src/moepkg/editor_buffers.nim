@@ -21,7 +21,7 @@
 ## switching (:b/:bnext/:bprev/...), deletion, terminal teardown, and file
 ## opening into buffers (:e and friends).
 
-import std/[strutils, strformat, options, os]
+import std/[strutils, strformat, options, os, monotimes]
 
 when not defined(moe.embedded):
   import std/tables
@@ -40,13 +40,17 @@ import
   viewer_mode,
   buffer_listings,
   git_cache,
+  git_conflict,
   buffer_load_config,
   highlight,
   logger,
+  piped_stdin,
   path_key,
   buffer,
   lsp_integration,
   unicode_utils
+
+from signal_watcher import takenSignal
 
 when not defined(moe.embedded):
   import terminal_mode
@@ -852,6 +856,50 @@ proc openFileInNewRightWindow*(e: Editor, path: string): Result[(), string] =
   ?e.openWindowBesideSidebar(bufferResult.get)
   ok(())
 
+proc openPipedText*(
+    e: Editor, piped: sink PipedText, show, readonly: bool
+): TextBuffer {.discardable.} =
+  ## Put the text piped into moe in a buffer without a name: the empty one moe
+  ## starts with when `show`, else one only listed. As in Vim, it is unsaved
+  ## work unless `readonly`.
+  let buffer =
+    if show:
+      e.activeBuffer
+    else:
+      e.addEmptyBuffer()
+  buffer.loadWithConfig(e.config):
+    buffer.loadUnnamedText(move piped.text)
+  if piped.error.len > 0:
+    buffer.noteReadError(piped.error)
+  buffer.refreshConflicts()
+  if buffer == e.activeBuffer:
+    e.state.timing.lastConflictScanSeq = buffer.changeSeq
+    e.state.timing.lastConflictScan = getMonoTime()
+  if readonly:
+    buffer.markSaved()
+    buffer.readOnly = true
+  if buffer == e.activeBuffer:
+    e.enforceModePolicy()
+  buffer
+
+proc listStartupFiles*(
+    e: Editor, filePaths: openArray[string], readonly: bool
+): seq[string] =
+  ## Register the command-line files as buffers without showing one, for when
+  ## the piped text is shown instead. Returns a message for each one left out.
+  ## Stops at a deadly signal, for the caller to answer.
+  for filePath in filePaths:
+    if takenSignal() != 0:
+      break
+    if dirExists(filePath):
+      result.add fmt"Not opened: {filePath} is a directory"
+      continue
+    let buffer = e.loadOrCreateBuffer(filePath)
+    if buffer.isErr:
+      result.add fmt"Failed to open {filePath}: {buffer.error}"
+    elif readonly:
+      buffer.get.readOnly = true
+
 proc openAdditionalStartupFiles*(
     e: Editor, filePaths: openArray[string], readonly: bool
 ) =
@@ -863,7 +911,7 @@ proc openAdditionalStartupFiles*(
   ## :badd) so :bnext/:bprev can reach them.
   ## Missing files are skipped. Sharing one loop keeps the split and no-split
   ## startup paths in sync. The focus stays on the first file, as after Vim's
-  ## edit_buffers.
+  ## edit_buffers. Stops at a deadly signal, for the caller to answer.
   let
     first = e.activeWindow
     splitType = e.config.startUpFileOpen.splitType
@@ -871,6 +919,8 @@ proc openAdditionalStartupFiles*(
     opened: seq[EditorWindow]
     splitting = e.config.startUpFileOpen.autoSplit
   for i in 1 ..< filePaths.len:
+    if takenSignal() != 0:
+      break
     let filePath = filePaths[i]
     if not fileExists(filePath):
       continue

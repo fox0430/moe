@@ -33,6 +33,8 @@ type CmdLineConfig* = object ## Command line configuration
   clearLog*: bool ## Clear existing log file on start
   isReadonly*: bool ## Open files in readonly mode
   filePaths*: seq[string] ## File paths to open (supports multiple files)
+  pipedTextFirst*: bool
+    ## `-` came before any file: the text piped in is shown, not the first file.
   startupCommands*: seq[StartupCommand] ## In the order typed.
   bufferBackend*: Option[BufferBackendKind]
     ## Override of the configured buffer backend. `none` keeps the TOML value.
@@ -47,8 +49,10 @@ proc showHelp() =
   const HelpMessage = """
 Usage:
   moe [arguments] [file ..]  Edit files
+  command | moe [-]          Edit text from stdin
 
 Arguments:
+  -                        Show the text from stdin, not the first file
   +N                       Start at line N
   +                        Start at the last line
   +/pat                    Start at the next line matching pat
@@ -93,18 +97,30 @@ proc parseBufferBackendArg(value: string): BufferBackendKind =
     stderr.writeLine "Valid values: auto, gapBuffer, sqrtDecomp, rope, pieceTable"
     quit(1)
 
+const StdinPaths = ["/dev/stdin", "/dev/fd/0", "/proc/self/fd/0"]
+  ## By the time files open, the terminal has taken the pipe's place there.
+
 proc parseCmdLine*(args: seq[string] = commandLineParams()): CmdLineConfig =
   ## Parse command line arguments and return configuration
   result = CmdLineConfig(bufferBackend: none(BufferBackendKind))
 
   var onlyFiles = false
   for arg in args:
+    if arg in StdinPaths:
+      # As `-`, after `--` too.
+      if result.filePaths.len == 0:
+        result.pipedTextFirst = true
+      continue
     if onlyFiles:
       result.filePaths.add(arg)
       continue
     case arg
     of "--":
       onlyFiles = true
+    of "-":
+      # Piped text is read with or without it; it only says what comes first.
+      if result.filePaths.len == 0:
+        result.pipedTextFirst = true
     of "-v", "--version":
       showVersion()
     of "-h", "--help":

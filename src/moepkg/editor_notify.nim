@@ -95,9 +95,15 @@ proc boundedReport(
   shown.add droppedLine(msgs.len - shown.len)
   shown.join("\n")
 
-proc notifyAll*(e: Editor, msgs: openArray[string], level: NotificationLevel = nlInfo) =
+proc notifyAll*(
+    e: Editor,
+    msgs: openArray[string],
+    level: NotificationLevel = nlInfo,
+    belowStatus = false,
+) =
   ## Notify about several things as one multi-line message; separate reports
-  ## would overwrite each other. The log keeps them apart.
+  ## would overwrite each other. The log keeps them apart. With `belowStatus`
+  ## what the status line already shows stays, above them.
   if msgs.len == 0:
     return
 
@@ -116,21 +122,28 @@ proc notifyAll*(e: Editor, msgs: openArray[string], level: NotificationLevel = n
       level,
     )
   else:
-    # A report taller than the screen would lose its head, since the status
-    # line area grows upward and the renderer keeps its last rows. Height 0
-    # means nothing has been rendered yet.
+    # A report taller than the status area would lose its head, since the area
+    # grows upward and the renderer keeps its last rows. Height 0 means nothing
+    # has been rendered yet.
     let screenRows =
       if e.screenSize.height > 0:
-        max(1, e.screenSize.height - 1)
+        clamp(e.screenSize.height - 1, 1, MaxStatusMessageLines)
       else:
-        MaxNotifiedLines
-    e.state.setStatusQuiet(
-      msgs.boundedReport(
-        proc(s: string): int =
-          s.count('\n') + 1,
-        maxRows = min(MaxNotifiedLines, screenRows),
-      )
+        MaxStatusMessageLines
+    let standingRows =
+      if belowStatus and e.state.statusMessage.len > 0:
+        e.state.statusMessage.count('\n') + 1
+      else:
+        0
+    let report = msgs.boundedReport(
+      proc(s: string): int =
+        s.count('\n') + 1,
+      maxRows = clamp(screenRows - standingRows, 1, MaxNotifiedLines),
     )
+    if belowStatus:
+      e.showBelowStatus(report)
+    else:
+      e.state.setStatusQuiet(report)
 
 proc reportConfigIssues*(e: Editor, vr: ValidationResult, lead = ""): bool =
   ## Report what loading the config left unapplied, errors first, as one
@@ -162,14 +175,23 @@ proc render(buf: TextBuffer, notice: BufferNotice): string =
     where & ": " & what & "; " & fate
   of bnSetting:
     where & ": " & notice.issue.toMessage
+  of bnReadError:
+    where & ": read error: " & notice.error & "; holds only the part read"
 
-proc drainNotices*(e: Editor, bufs: openArray[TextBuffer]) =
+proc drainNotices*(e: Editor, bufs: openArray[TextBuffer], belowStatus = false) =
   ## Report and clear the pending notices of `bufs` as one report, so that two
   ## buffers coming into view together do not overwrite each other.
+  ## `belowStatus` is as for `notifyAll`.
   var msgs: seq[string]
   for buf in bufs:
     for notice in buf.takeNotices:
       let msg = buf.render(notice)
       logWarn("buffer", msg)
       msgs.add msg
-  e.notifyAll(msgs, nlWarning)
+  e.notifyAll(msgs, nlWarning, belowStatus)
+
+proc shownWithNotices*(e: Editor): seq[TextBuffer] =
+  ## The buffers on screen that have pending notices.
+  for w in e.windowManager.windows:
+    if w.buffer != nil and w.buffer.pendingNotices.len > 0:
+      result.add w.buffer

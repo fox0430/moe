@@ -26,6 +26,7 @@ import
   ../[
     editor, editor_file_jobs, editor_notify, buffer, types, search_ops, startup_command
   ]
+from ../signal_watcher import takenSignal
 import editor_ops, handler_result, result_processor
 
 proc searchStartLine(e: Editor, pattern: string, aboveFirst: bool): bool =
@@ -59,13 +60,16 @@ proc runStartupCommands*(e: Editor, commands: openArray[StartupCommand]) =
   ## Run the `+` arguments in the active window, in order. What they say goes
   ## below what the status line already shows, such as a config error, and
   ## one does not replace another. A command that quits ends the run and the
-  ## session, as a typed one does.
+  ## session, as a typed one does. A deadly signal ends the run too, for the
+  ## caller to answer.
   if commands.len == 0:
     return
   # As in exe_commands, a cursor on the first line stands above it until a
   # command moves it, so `+/pat` finds a match on the first line.
   var aboveFirst = e.cursor.line == 0
   for command in commands:
+    if takenSignal() != 0:
+      break
     # Each command logs its message as a typed one does; only the status
     # line is joined here.
     let shown = e.state.statusMessage

@@ -33,6 +33,7 @@
 
 ```
 moe [arguments] [file ..]
+command | moe [-] [arguments] [file ..]
 ```
 
 | Argument | Description |
@@ -41,12 +42,15 @@ moe [arguments] [file ..]
 | `+` | Start the first file at the last line |
 | `+/pat` or `+/pat/` | Start the first file at the next line matching `pat`. `pat` becomes the last search, so `n` goes on to the next match. `+/` repeats the last search |
 | `+{command}` | Run an Ex command on the first file, as `:{command}` does (`+$-5`, `+set number`, `+set syntax=java`) |
+| `-` | Before any file name: show the text piped into moe, not the first file. `/dev/stdin` means the same |
 | `--` | Every argument after this is a file name, even one that starts with `+` or `-` |
 | `-R` | Readonly mode |
 
 Like Vim, `+N` and `+/pat` put the cursor on the first non-blank of the line. `+N` wins over the remembered cursor position, and `+/pat` searches on from it (from the top when it is on the first line). Several `+` arguments run in the order given, and are not added to the command line history.
 
 With several files and `StartUp.FileOpen.autoSplit` (the default), each file opens in its own window and the cursor starts in the first file's window. The `+` arguments run there, once every file is open.
+
+Text piped into moe, as in `ls | moe`, opens in a buffer without a name once the command has ended. The output of moe itself must be the terminal: `ls | moe > file` is refused. If reading fails midway, the part read is opened with a warning. If nothing could be read, moe opens the files it was given with a warning, and without any it ends with the error. Piped text counts as unsaved work, except with `-R`: `:q` and `:qa` refuse to drop it, and `:wqa` writes the other files but stays until `:w {file}` gave it a name. With files as well, the first file is shown and the piped text is only in the buffer list. With `-` before the files it is the other way round: the piped text is shown in a single window, whatever `StartUp.FileOpen.autoSplit` says, the files are only in the buffer list, and the `+` arguments act on the piped text, even when the command printed nothing. The piped text is also shown this way when the first file cannot be read, if the command printed anything. `:restart` cannot bring piped text back: the pipe is not read again, so the restarted moe drops it.
 
 ## Exiting
 

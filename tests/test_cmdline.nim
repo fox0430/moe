@@ -74,6 +74,27 @@ suite "cmdline - parseCmdLine":
     check config.startupCommands.len == 0
     check config.filePaths == @["+5", "-d", "--"]
 
+  test "- shows the piped text only before the first file":
+    check parseCmdLine(@["-"]).pipedTextFirst
+    check parseCmdLine(@["-", "a.txt"]).pipedTextFirst
+    check not parseCmdLine(@["a.txt", "-"]).pipedTextFirst
+    check parseCmdLine(@["a.txt", "-"]).filePaths == @["a.txt"]
+
+  test "After --, - is a file":
+    let config = parseCmdLine(@["--", "-"])
+    check config.filePaths == @["-"]
+    check not config.pipedTextFirst
+
+  test "A path that names stdin is -, after -- too":
+    for path in ["/dev/stdin", "/dev/fd/0", "/proc/self/fd/0"]:
+      for args in [@[path], @["--", path]]:
+        let config = parseCmdLine(args)
+        check config.pipedTextFirst
+        check config.filePaths.len == 0
+    let config = parseCmdLine(@["a.txt", "/dev/stdin"])
+    check not config.pipedTextFirst
+    check config.filePaths == @["a.txt"]
+
   test "No argument opens nothing":
     let config = parseCmdLine(@[])
     check config.filePaths.len == 0
