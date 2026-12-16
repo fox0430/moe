@@ -54,15 +54,34 @@ proc queuedBytes(pty: PtyHandle): string =
     else:
       result.add chunk.data
 
-proc fillWriteQueue(ts: TerminalState) =
-  ## `sleep` never reads stdin, so once the kernel PTY buffer is full the bytes
-  ## a keystroke sends stay visible in the queue. Pad well past what a later
-  ## write can drain back out, so the tail stays observable.
-  for _ in 0 ..< 64:
-    ts.feedInput("x".repeat(4096))
-    if ts.pty.pendingWriteBytes >= 32768:
-      break
-  doAssert ts.pty.pendingWriteBytes >= 32768
+template withStalledChild(ts, body: untyped) =
+  ## Run `body` with `ts` a session whose child never reads. Its writes go to
+  ## a pipe nobody drains, which once full stays full. A real PTY does not:
+  ## the tty throws away an overlong line and takes more input, so what a
+  ## later flush writes would depend on timing.
+  let termState = newTerminalState("sleep 3", 80, 24)
+  require termState.isOk
+  let ts = termState.get
+  var fds: array[2, cint]
+  require pipe(fds) == 0
+  require fcntl(fds[1], F_SETFL, fcntl(fds[1], F_GETFL) or O_NONBLOCK) == 0
+  let realFd = ts.pty.masterFd
+  ts.pty.masterFd = fds[1]
+  try:
+    body
+  finally:
+    ts.pty.masterFd = realFd
+    discard close(fds[1])
+    discard close(fds[0])
+    ts.cleanup()
+
+proc fillPipe(ts: TerminalState) =
+  ## Fill the stalled child's pipe, so what is queued from here on stays
+  ## queued.
+  var chunk = "x".repeat(4096)
+  while write(ts.pty.masterFd, addr chunk[0], chunk.len) > 0:
+    discard
+  doAssert errno == EAGAIN or errno == EWOULDBLOCK
 
 suite "keyComboToBytes - Regular characters":
   test "Simple character 'a'":
@@ -414,25 +433,19 @@ suite "pollOutput drains multi-chunk bursts in one tick (regression)":
 
 suite "A doubled Ctrl-backslash sends one quit character":
   test "The second press releases the held one and arms nothing further":
-    let termState = newTerminalState("sleep 3", 80, 24)
-    require termState.isOk
-    let ts = termState.get
-    defer:
-      ts.cleanup()
-    fillWriteQueue(ts)
+    withStalledChild(ts):
+      fillPipe(ts)
+      discard handleTerminalModeKey(ts, charKey("\\", {kmCtrl}))
+      require ts.waitingForCtrlN
 
-    discard handleTerminalModeKey(ts, charKey("\\", {kmCtrl}))
-    require ts.waitingForCtrlN
+      discard handleTerminalModeKey(ts, charKey("\\", {kmCtrl}))
+      # One \x1c, and nothing left waiting to fire against a later key.
+      check ts.pty.queuedBytes == "\x1c"
+      check not ts.waitingForCtrlN
 
-    discard handleTerminalModeKey(ts, charKey("\\", {kmCtrl}))
-    # One \x1c, and nothing left waiting to fire against a later key.
-    check ts.pty.queuedBytes.endsWith("\x1c")
-    check not ts.pty.queuedBytes.endsWith("\x1c\x1c")
-    check not ts.waitingForCtrlN
-
-    # A following Ctrl-N is an ordinary keystroke, not the idiom.
-    check handleTerminalModeKey(ts, charKey("n", {kmCtrl})) == trHandled
-    check ts.pty.queuedBytes.endsWith("\x1c\x0e")
+      # A following Ctrl-N is an ordinary keystroke, not the idiom.
+      check handleTerminalModeKey(ts, charKey("n", {kmCtrl})) == trHandled
+      check ts.pty.queuedBytes == "\x1c\x0e"
 
 suite "A held Ctrl-backslash and the keys that never reach the terminal handler":
   proc editorWithTerminal(ts: TerminalState): Editor =
@@ -449,88 +462,59 @@ suite "A held Ctrl-backslash and the keys that never reach the terminal handler"
     result.setMode(EditorMode.Terminal)
 
   test "Ctrl-C through handleInterrupt releases the held one":
-    let termState = newTerminalState("sleep 3", 80, 24)
-    require termState.isOk
-    let ts = termState.get
-    defer:
-      ts.cleanup()
-    fillWriteQueue(ts)
+    withStalledChild(ts):
+      fillPipe(ts)
+      let e = editorWithTerminal(ts)
+      discard handleTerminalModeKey(ts, charKey("\\", {kmCtrl}))
+      require ts.waitingForCtrlN
 
-    let e = editorWithTerminal(ts)
-    discard handleTerminalModeKey(ts, charKey("\\", {kmCtrl}))
-    require ts.waitingForCtrlN
-
-    check e.handleInterrupt()
-    check not ts.waitingForCtrlN
-    check ts.pty.queuedBytes.endsWith("\x1c\x03")
+      check e.handleInterrupt()
+      check not ts.waitingForCtrlN
+      check ts.pty.queuedBytes == "\x1c\x03"
 
   test "Ctrl-C drops a queued paste the child never read":
-    let termState = newTerminalState("sleep 3", 80, 24)
-    require termState.isOk
-    let ts = termState.get
-    defer:
-      ts.cleanup()
-    fillWriteQueue(ts)
-    require ts.pty.queueWrite("pasted\n", wcDroppable).isOk
+    withStalledChild(ts):
+      fillPipe(ts)
+      require ts.pty.queueWrite("pasted\n", wcDroppable).isOk
 
-    let e = editorWithTerminal(ts)
-    check e.handleInterrupt()
-    check ts.pty.droppableBytes == 0
-    check not ts.pty.queuedBytes.contains("pasted")
-    check ts.pty.queuedBytes.endsWith("\x03")
+      let e = editorWithTerminal(ts)
+      check e.handleInterrupt()
+      check ts.pty.droppableBytes == 0
+      check ts.pty.queuedBytes == "\x03"
 
   test "A Ctrl-W window command releases it instead of holding it":
-    let termState = newTerminalState("sleep 3", 80, 24)
-    require termState.isOk
-    let ts = termState.get
-    defer:
-      ts.cleanup()
-    fillWriteQueue(ts)
+    withStalledChild(ts):
+      fillPipe(ts)
+      let e = editorWithTerminal(ts)
+      discard handleTerminalModeKey(ts, charKey("\\", {kmCtrl}))
+      require ts.waitingForCtrlN
 
-    let e = editorWithTerminal(ts)
-    discard handleTerminalModeKey(ts, charKey("\\", {kmCtrl}))
-    require ts.waitingForCtrlN
-
-    check e.handleKeyCombo(charKey("w", {kmCtrl}))
-    # The editor consumes the key, but the hold is still spent on it: the
-    # quit character reaches the shell now rather than at some later keystroke.
-    check not ts.waitingForCtrlN
-    check ts.pty.queuedBytes.endsWith("\x1c")
+      check e.handleKeyCombo(charKey("w", {kmCtrl}))
+      # The editor consumes the key, but the hold is still spent on it: the
+      # quit character reaches the shell now rather than at some later keystroke.
+      check not ts.waitingForCtrlN
+      check ts.pty.queuedBytes == "\x1c"
 
   test "A consumed key does not leave the hold armed for a later Ctrl-N":
-    let termState = newTerminalState("sleep 3", 80, 24)
-    require termState.isOk
-    let ts = termState.get
-    defer:
-      ts.cleanup()
-    fillWriteQueue(ts)
+    withStalledChild(ts):
+      fillPipe(ts)
+      let e = editorWithTerminal(ts)
+      discard handleTerminalModeKey(ts, charKey("\\", {kmCtrl}))
+      check e.handleKeyCombo(charKey("w", {kmCtrl}))
+      check e.handleKeyCombo(specialKey(skEscape))
+      require not ts.waitingForCtrlN
+      let afterCancel = ts.pty.pendingWriteBytes
 
-    let e = editorWithTerminal(ts)
-    discard handleTerminalModeKey(ts, charKey("\\", {kmCtrl}))
-    check e.handleKeyCombo(charKey("w", {kmCtrl}))
-    check e.handleKeyCombo(specialKey(skEscape))
-    require not ts.waitingForCtrlN
-    let afterCancel = ts.pty.pendingWriteBytes
-
-    # The idiom now starts from scratch: Terminal-Normal, no second quit.
-    discard handleTerminalModeKey(ts, charKey("\\", {kmCtrl}))
-    require ts.waitingForCtrlN
-    check handleTerminalModeKey(ts, charKey("n", {kmCtrl})) == trSwitchToNormal
-    check ts.pty.pendingWriteBytes == afterCancel
+      # The idiom now starts from scratch: Terminal-Normal, no second quit.
+      discard handleTerminalModeKey(ts, charKey("\\", {kmCtrl}))
+      require ts.waitingForCtrlN
+      check handleTerminalModeKey(ts, charKey("n", {kmCtrl})) == trSwitchToNormal
+      check ts.pty.pendingWriteBytes == afterCancel
 
 suite "Query answers the write queue could not take":
   test "A query answer the queue refused is kept for the next tick":
-    let termState = newTerminalState("cat", 80, 24)
-    if termState.isOk:
-      let ts = termState.get
-      # A full pipe stands in for a child that stopped reading: every write
-      # EAGAINs, so the queue fills to the cap and nothing drains it again.
-      var fds: array[2, cint]
-      require pipe(fds) == 0
-      require fcntl(fds[1], F_SETFL, fcntl(fds[1], F_GETFL) or O_NONBLOCK) == 0
-      let realFd = ts.pty.masterFd
-      ts.pty.masterFd = fds[1]
-
+    withStalledChild(ts):
+      # Nothing drains the queue, so it fills to the cap.
       for _ in 0 ..< 200:
         let room = maxPtyWriteQueueBytes - ts.pty.pendingWriteBytes
         if room == 0:
@@ -544,11 +528,6 @@ suite "Query answers the write queue could not take":
 
       # The child may be blocking on that answer, so it is not thrown away.
       check ts.grid.pendingResponses == @["\x1b[?1;2c"]
-
-      ts.pty.masterFd = realFd
-      discard close(fds[0])
-      discard close(fds[1])
-      ts.cleanup()
 
   test "A query answer is retried on a tick that brings no new output":
     let termState = newTerminalState("cat", 80, 24)
@@ -653,31 +632,23 @@ suite "pasteInput forwards pasted text to the PTY":
       check ts.pty.pendingWriteBytes == 0
       ts.cleanup()
   test "A paste is queued, not dropped, while the child is not reading":
-    let termState = newTerminalState("sleep 3", 80, 24)
-    if termState.isOk:
-      let ts = termState.get
-      # `sleep` never reads stdin, so the PTY buffer fills and the rest of the
-      # paste has to wait instead of being thrown away.
+    withStalledChild(ts):
+      # The pipe fills and the rest of the paste has to wait instead of being
+      # thrown away.
       ts.pasteInput("z\n".repeat(200000))
       check ts.pty.pendingWriteBytes > 0
-      ts.cleanup()
   test "A paste past the keystroke queue cap is queued whole, not cut":
-    let termState = newTerminalState("sleep 3", 80, 24)
-    if termState.isOk:
-      let ts = termState.get
+    withStalledChild(ts):
       # The cap bounds what keystrokes can pile up, not one paste: cutting it
       # would split a UTF-8 sequence and leave a half-typed command behind.
-      # A megabyte past the cap, so the kernel taking a bufferful up front
-      # cannot be mistaken for the queue having cut the paste.
+      # A megabyte past the cap, so the pipe taking a bufferful up front cannot
+      # be mistaken for the queue having cut the paste.
       let payload = "z".repeat(maxPtyWriteQueueBytes + 1024 * 1024)
       check ts.pasteInput(payload).isOk
       check ts.pty.pendingWriteBytes > maxPtyWriteQueueBytes
-      ts.cleanup()
   test "A keystroke after a paste stays behind it instead of overtaking it":
-    let termState = newTerminalState("sleep 3", 80, 24)
-    if termState.isOk:
-      let ts = termState.get
-      ts.pasteInput("z".repeat(200000))
+    withStalledChild(ts):
+      ts.pasteInput("z".repeat(1024 * 1024))
       let queuedAfterPaste = ts.pty.pendingWriteBytes
       require queuedAfterPaste > 0
 
@@ -685,23 +656,17 @@ suite "pasteInput forwards pasted text to the PTY":
       # The keystroke went on the same queue, behind the paste, rather than
       # straight to the fd.
       check ts.pty.pendingWriteBytes == queuedAfterPaste + 1
-      ts.cleanup()
   test "Ctrl-C cancels the rest of a queued paste":
-    let termState = newTerminalState("sleep 3", 80, 24)
-    if termState.isOk:
-      let ts = termState.get
+    withStalledChild(ts):
       ts.grid.bracketedPaste = true
-      ts.pasteInput("z".repeat(200000))
-      require ts.pty.pendingWriteBytes > 0
+      ts.pasteInput("z".repeat(1024 * 1024))
+      require ts.pty.writeOffset > 0
 
       ts.interrupt()
       # Only the paste terminator and \x03 are left; the rest is gone.
-      check ts.pty.pendingWriteBytes <= 7
-      ts.cleanup()
+      check ts.pty.queuedBytes == "\x1b[201~\x03"
   test "A paste can be cancelled from the Normal sub-mode without an interrupt":
-    let termState = newTerminalState("sleep 3", 80, 24)
-    if termState.isOk:
-      let ts = termState.get
+    withStalledChild(ts):
       ts.grid.bracketedPaste = true
       ts.pasteInput("z".repeat(1024 * 1024))
       discard ts.refreshedText()
@@ -711,14 +676,11 @@ suite "pasteInput forwards pasted text to the PTY":
       # The child is closed out of the paste, but no \x03 is typed at it: the
       # keys belong to the editor while the scrollback is being browsed.
       check ts.pty.queuedBytes == "\x1b[201~"
-      ts.cleanup()
   test "Ctrl-C closes the paste the child is still inside after a second paste":
-    let termState = newTerminalState("sleep 3", 80, 24)
-    if termState.isOk:
-      let ts = termState.get
+    withStalledChild(ts):
       ts.grid.bracketedPaste = true
-      # Far past any kernel PTY buffer and the child never reads, so the first
-      # paste is still open when the second one is queued behind it.
+      # Far past what the pipe holds, so the first paste is still open when the
+      # second one is queued behind it.
       ts.pasteInput("z".repeat(1024 * 1024))
       ts.pasteInput("y".repeat(1024))
       require ts.pty.writeOffset > 0
@@ -727,11 +689,8 @@ suite "pasteInput forwards pasted text to the PTY":
       # The second paste did not make the editor forget that the child is
       # still inside the first one.
       check ts.pty.queuedBytes == "\x1b[201~\x03"
-      ts.cleanup()
   test "Ctrl-C drops the paste and keeps what the user typed after it":
-    let termState = newTerminalState("sleep 3", 80, 24)
-    if termState.isOk:
-      let ts = termState.get
+    withStalledChild(ts):
       ts.grid.bracketedPaste = true
       ts.pasteInput("z".repeat(1024 * 1024))
       ts.feedInput("K")
@@ -741,7 +700,6 @@ suite "pasteInput forwards pasted text to the PTY":
       # The closing marker takes the dropped paste's place, so the keystroke
       # behind it cannot be read as pasted text.
       check ts.pty.queuedBytes == "\x1b[201~K\x03"
-      ts.cleanup()
   test "A paste keeps moving while the user browses the scrollback":
     let termState = newTerminalState("cat", 80, 24)
     if termState.isOk:
@@ -760,9 +718,7 @@ suite "pasteInput forwards pasted text to the PTY":
       check ts.pty.pendingWriteBytes == 0
       ts.cleanup()
   test "A query answer goes out ahead of the pastes still queued":
-    let termState = newTerminalState("sleep 3", 80, 24)
-    if termState.isOk:
-      let ts = termState.get
+    withStalledChild(ts):
       ts.grid.bracketedPaste = true
       ts.pasteInput("z".repeat(1024 * 1024))
       require ts.pty.writeOffset > 0
@@ -782,11 +738,8 @@ suite "pasteInput forwards pasted text to the PTY":
       # pasted text, and before the paste it re-opens for the rest.
       check answer > queued.find("\x1b[201~")
       check answer < queued.find("\x1b[200~")
-      ts.cleanup()
   test "Ctrl-C sends the Ctrl-backslash held for Ctrl-N ahead of the interrupt":
-    let termState = newTerminalState("sleep 3", 80, 24)
-    if termState.isOk:
-      let ts = termState.get
+    withStalledChild(ts):
       ts.grid.bracketedPaste = true
       ts.pasteInput("z".repeat(1024 * 1024))
       require ts.pty.writeOffset > 0
@@ -798,7 +751,6 @@ suite "pasteInput forwards pasted text to the PTY":
       check not ts.waitingForCtrlN
       # The held byte was typed before Ctrl-C, so it goes out before it.
       check ts.pty.queuedBytes == "\x1b[201~\x1c\x03"
-      ts.cleanup()
   test "A paste reports a dead fd instead of reporting success":
     let termState = newTerminalState("sleep 3", 80, 24)
     if termState.isOk:
@@ -834,19 +786,14 @@ suite "pasteInput forwards pasted text to the PTY":
       check found
       ts.cleanup()
   test "A keystroke is still accepted while a paste past that cap is queued":
-    let termState = newTerminalState("sleep 3", 80, 24)
-    if termState.isOk:
-      let ts = termState.get
+    withStalledChild(ts):
       require ts.pasteInput("z".repeat(maxPtyWriteQueueBytes + 1024 * 1024)).isOk
 
       ts.feedInput("K")
       # A paste has a budget of its own, so it cannot make a keystroke refused.
       check ts.pty.queuedBytes.endsWith("K")
-      ts.cleanup()
   test "Ctrl-C keeps the held Ctrl-backslash when the paste is past that cap":
-    let termState = newTerminalState("sleep 3", 80, 24)
-    if termState.isOk:
-      let ts = termState.get
+    withStalledChild(ts):
       ts.grid.bracketedPaste = true
       ts.pasteInput("z".repeat(maxPtyWriteQueueBytes + 1024 * 1024))
       require ts.pty.writeOffset > 0
@@ -856,7 +803,6 @@ suite "pasteInput forwards pasted text to the PTY":
 
       ts.interrupt()
       check ts.pty.queuedBytes == "\x1b[201~\x1c\x03"
-      ts.cleanup()
   test "A paste that sanitizes to nothing still flushes the held Ctrl-backslash":
     let termState = newTerminalState("cat -v", 80, 24)
     if termState.isOk:
