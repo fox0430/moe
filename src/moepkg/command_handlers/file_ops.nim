@@ -224,14 +224,15 @@ proc processFileResult*(e: Editor, r: HandlerResult, activeBuffer: TextBuffer): 
       else:
         e.state.statusMessage = openResult.error
     else:
-      # Plain file path - resolve relative to current buffer's directory
+      # Plain file path - a relative one is resolved from the current buffer's
+      # directory.
       let activeBufferLocal = e.activeBuffer()
       let basePath =
         if activeBufferLocal.fullPath.isSome:
           ($activeBufferLocal.fullPath.get).parentDir
         else:
           getCurrentDir()
-      discard e.followFileLink(basePath / uri)
+      discard e.followFileLink(absolutePath(expandTilde(uri), basePath))
     return true
   of hrQuickRun:
     # `:quickrun`, `\r` in Normal mode and a Visual mode mapping all run here.

@@ -34,7 +34,7 @@ proc createTestEditor(): Editor =
   newEditor(newEditorConfig(), newValidationResult())
 
 proc tempFile(name, content: string): string =
-  result = getTempDir() / name
+  result = expandFilename(getTempDir()) / name
   writeFile(result, content)
 
 proc makeUnreadable(path: string): bool =
@@ -334,6 +334,35 @@ suite "editor_open - opening the path under the cursor":
     check e.activeBuffer().fullPathString == a
     check e.cursor.line == 2
     check e.state.statusMessage == "Opened: " & a.extractFilename
+
+  test "resolves a plain path from ~, the root or the buffer's directory":
+    let root = expandFilename(getTempDir()) / "moe_test_open_uri_plain"
+    let home = getEnv("HOME")
+    createDir(root / "home")
+    createDir(root / "work" / "sub")
+    defer:
+      putEnv("HOME", home)
+      removeDir(root)
+    putEnv("HOME", root / "home")
+    let source = root / "work" / "source.txt"
+    writeFile(source, "s\n")
+
+    for (path, target) in [
+      ("~/in_home.txt", root / "home" / "in_home.txt"),
+      (root / "absolute.txt", root / "absolute.txt"),
+      ("./sub/below.txt", root / "work" / "sub" / "below.txt"),
+      ("../above.txt", root / "above.txt"),
+    ]:
+      checkpoint path
+      writeFile(target, "t\n")
+      let e = createTestEditor()
+      check e.editFile(source).isOk
+
+      discard
+        e.processResult(HandlerResult(kind: hrOpenUri, openUri: path), e.activeBuffer())
+
+      check e.activeBuffer().fullPathString == target
+      check e.activeBuffer().getLine(0) == "t"
 
   test "on the file shown already, says so and moves nothing":
     let e = createTestEditor()
