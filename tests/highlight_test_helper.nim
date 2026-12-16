@@ -72,6 +72,11 @@ proc drawnSegments*(
     result.add run.colors.colorSegments.filled.filterIt(it.firstRow < settled)
     row = run.lastRow + 1
 
+proc reuseNothingFrom*(incr: IncrementalHighlight, row: int) =
+  ## Leave the next parse no row to meet, so that it goes on to the last line
+  ## and through every chunk boundary below `row`.
+  incr.noteWrite(row .. high(int), incr.lineCount)
+
 var drawnEdit {.threadvar.}:
   tuple[incr: IncrementalHighlight, row, lineCount, version: int, ongoing: bool]
   ## The edit the last `reparseAndDraw` followed.

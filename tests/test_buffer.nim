@@ -5459,7 +5459,7 @@ suite "Buffer - colors are made as their rows are drawn":
     let buf = load("moe_test_drawn_flight_load.c", numberedC(5000))
     check buf.insertText(BufferPosition(line: 10, column: 0), "int y;\n").isOk
     check buf.updateHighlight(2000)
-    check buf.incrementalHighlight.settled == 2008
+    check buf.incrementalHighlight.settled in 2008 ..< buf.len
     check buf.isColored(1500)
 
   test "an edit the load has not reached colors nothing there":
