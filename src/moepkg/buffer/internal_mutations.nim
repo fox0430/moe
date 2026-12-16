@@ -137,7 +137,7 @@ proc backendReplaceLines*(
       "Replaced lines out of bounds: " & $start & " +" & $deleteCount & " of " & $b.len,
     )
   let overlap = min(deleteCount, lines.len)
-  b.writeStorage(storage, start .. start + max(lines.len, 1) - 1):
+  b.writeStorage(storage, start .. start + max(deleteCount, 1) - 1):
     # The tree backends take the run in one edit; line by line, each line would
     # become a piece or leaf of its own.
     case storage.kind
@@ -155,14 +155,16 @@ proc backendReplaceLines*(
     for _ in overlap ..< deleteCount:
       b.storeDeleteLine(storage, start + overlap)
 
-proc deletableBytesFrom(b: TextBuffer, line, col, lineLen, atLeast: int): int =
-  ## Bytes from (line, col) to the buffer end, newlines included. Stops once
-  ## `atLeast` is reached to avoid walking a large buffer.
-  result = lineLen - col
-  var i = line + 1
-  while result < atLeast and i < b.len:
-    result += 1 + b.lineByteLen(i)
-    inc i
+proc lastDeletedLine(b: TextBuffer, line, col, lineLen, count: int): int =
+  ## The line `count` bytes from (line, col) reach, newlines included: `b.len`
+  ## when they reach past the buffer end.
+  result = line
+  var bytes = lineLen - col
+  while bytes < count:
+    inc result
+    if result == b.len:
+      break
+    bytes += 1 + b.lineByteLen(result)
 
 proc backendDeleteAtLineCol*(b: TextBuffer, line, col, count: int) =
   ## Delete `count` bytes from (line, col), crossing line ends. `col` and
@@ -178,13 +180,13 @@ proc backendDeleteAtLineCol*(b: TextBuffer, line, col, count: int) =
     raise newException(
       IndexDefect, "Delete column out of bounds: " & $col & " of " & $lineLen
     )
-  # A deletion inside the line cannot reach past the buffer end.
-  if count > lineLen - col and count > b.deletableBytesFrom(line, col, lineLen, count):
+  let last = b.lastDeletedLine(line, col, lineLen, count)
+  if last == b.len:
     raise newException(
       IndexDefect, "Delete count reaches past the end of the buffer: " & $count
     )
 
-  b.writeStorage(storage, line .. line):
+  b.writeStorage(storage, line .. last):
     b.backendEdit:
       case storage.kind
       of GapBuffer:

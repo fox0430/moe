@@ -1004,12 +1004,15 @@ suite "PieceTable - Rows a snapshot changes":
     pt.replaceLine(2, "z")
     check pt.changedRows(snap) == 1 .. 2
 
-  test "another number of lines reaches the end":
+  test "the rows below other lines are not changed, only moved":
     let pt = newPieceTable("a\nb\nc\nd")
     let snap = pt.takeSnapshot()
     pt.insertLine(2, "new")
-    check pt.changedRows(snap).b == high(int)
-    check pt.changedRows(snap).a in 1 .. 2
+    check pt.changedRows(snap).a == 2
+    check pt.changedRows(snap).b in 2 .. 3
+    let longer = pt.takeSnapshot()
+    pt.restoreSnapshot(snap)
+    check pt.changedRows(longer).b in 1 .. 2
 
   test "a rebuilt table changes every row":
     let pt = newPieceTable("a\nb")
@@ -1022,9 +1025,21 @@ suite "PieceTable - Rows a snapshot changes":
     let empty = pt.takeSnapshot()
     pt.insertB(0, "a\nb")
     let full = pt.takeSnapshot()
-    check pt.changedRows(empty) == 0 .. high(int)
+    check pt.changedRows(empty) == 0 .. 1
     pt.restoreSnapshot(empty)
-    check pt.changedRows(full) == 0 .. high(int)
+    check pt.changedRows(full) == 0 .. 0
+
+  test "from and to no lines":
+    for text in ["a", ""]:
+      let pt = newPieceTable(text)
+      let one = pt.takeSnapshot()
+      pt.deleteLine(0)
+      check pt.len == 0
+      let none = pt.takeSnapshot()
+      check pt.changedRows(none) == 0 .. -1
+      check pt.changedRows(one) == 0 .. 0
+      pt.restoreSnapshot(one)
+      check pt.changedRows(none) == 0 .. 0
 
   test "every row outside keeps its text, between any two texts":
     var missed = 0
@@ -1048,10 +1063,15 @@ suite "PieceTable - Rows a snapshot changes":
           (snap, want) = snaps[rng.rand(snaps.high)]
           rows = pt.changedRows(snap)
           have = pt.rowsOf
-        if have.len != want.len and rows.b != high(int):
-          inc missed
-        for row in 0 ..< min(have.len, want.len):
-          if row notin rows and have[row] != want[row]:
+        for row in 0 ..< have.len:
+          if row in rows:
+            continue
+          let wanted =
+            if row < rows.a:
+              row
+            else:
+              row + want.len - have.len
+          if wanted notin 0 ..< want.len or have[row] != want[wanted]:
             inc missed
     check missed == 0
 

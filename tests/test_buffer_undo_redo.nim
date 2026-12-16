@@ -17,11 +17,12 @@
 #                                                                              #
 #[############################################################################]#
 
-import std/[unittest, strutils, options, deques, os, sequtils]
+import std/[unittest, strutils, options, deques, os, sequtils, random]
 
 import pkg/results
 
 import ../src/moepkg/buffer
+import ../src/moepkg/highlight
 import ../src/moepkg/buffer_backends/piece_table
 import ../src/moepkg/syntax/tokenizer
 
@@ -705,21 +706,154 @@ suite "Buffer - what the highlight parses again":
       discard b.rollbackTransaction()
       check b.left == (7, 9 .. 19)
 
-    test $backend & ": no row is met again once lines moved":
+    test $backend & ": rows that moved are met where they went":
+      let b = parsed(1000)
+      var parsed = 0
+      template catchUp(): int =
+        check not b.updateHighlight(0, parsed)
+        check b.incrementalHighlight.lineStates.len == b.len
+        parsed
+
+      check b.insertText(BufferPosition(line: 5, column: 0), "x\ny\n").isOk
+      check catchUp() == 100
+      check b.deleteLine(5).isOk
+      check catchUp() == 100
+      check b.deleteRange(
+        BufferPosition(line: 5, column: 0), BufferPosition(line: 25, column: 2)
+      ).isOk
+      check catchUp() == 100
+      check b.replaceLines(5, 3, newSeqWith(9, "int b;")).isOk
+      check catchUp() == 100
+      check b.replaceLines(5, 9, ["int c;"]).isOk
+      check catchUp() == 100
+      check b.undo(5).isOk
+      check catchUp() == 100
+      check b.len == 1000
+      check b.redo(5).isOk
+      check catchUp() == 100
+
+    test $backend & ": many lines added or removed cost no others":
+      let b = parsed(2000)
+      var parsed = 0
+      template catchUp(): int =
+        check not b.updateHighlight(0, parsed)
+        check b.incrementalHighlight.settled == b.len
+        check b.incrementalHighlight.lineStates.len == b.len
+        parsed
+
+      # The lines added, from two rows above them on, in chunks of 100.
+      check b.replaceLines(10, 0, newSeqWith(500, "int b;")).isOk
+      check catchUp() == 600
+      check b.undo().isOk
+      check catchUp() == 100
+      check b.redo().isOk
+      check catchUp() == 600
+      check b.deleteRange(
+        BufferPosition(line: 10, column: 0), BufferPosition(line: 509, column: 6)
+      ).isOk
+      check catchUp() == 100
+      check b.replaceLines(0, 300, []).isOk
+      check catchUp() == 100
+      check b.deleteLine(0).isOk
+      check catchUp() == 100
+
+    test $backend & ": what moved counts from each of the edits":
       let b = parsed(20)
       check b.insertText(BufferPosition(line: 5, column: 0), "x\n").isOk
       check b.deleteLine(15).isOk
       check b.len == 20
-      # The states below are of other rows, though as many as before.
       var parsed = 0
+      check not b.updateHighlight(1, parsed)
+      check b.deleteLine(19).isOk
       check not b.updateHighlight(0, parsed)
-      check parsed == 17
-      check b.undo().isOk
-      check not b.updateHighlight(0, parsed)
-      check parsed >= 5
-      check b.undo().isOk
-      check not b.updateHighlight(0, parsed)
-      check parsed == 17
+      check b.incrementalHighlight.lineStates.len == 19
+
+    test $backend & ": any edits leave the states a parse of the text makes":
+      const
+        Lines = ["int a;", "/* x", "*/ int b;", "/* c */", "", "s = \"x\\"]
+        Budgets = [1, 60, 150, 0]
+      for seed in 1 .. 60:
+        var rng = initRand(seed)
+        proc some(count: int): seq[string] =
+          newSeqWith(
+            count,
+            Lines[
+              if rng.rand(5) > 0:
+                0
+              else:
+                rng.rand(Lines.high)
+            ],
+          )
+
+        let b = newTextBuffer(some(rng.rand(400) + 1).join("\n"), backend = backend)
+        b.setSyntaxLanguage(SourceLanguage.langC)
+
+        proc edit() =
+          let
+            line = rng.rand(b.len - 1)
+            last = min(b.len - 1, line + rng.rand(if rng.rand(3) == 0: 150 else: 3))
+            start = BufferPosition(line: line, column: 0)
+          case rng.rand(6)
+          of 0, 1:
+            discard b.insertText(start, some(1 + rng.rand(4)).join("\n"))
+          of 2:
+            discard b.deleteLine(line)
+          of 3:
+            discard b.deleteRange(start, BufferPosition(line: last, column: 1))
+          of 4:
+            discard b.replaceLines(line, last - line, some(rng.rand(5)))
+          of 5:
+            discard b.deleteLines(line, last)
+          else:
+            discard b.joinLines(line)
+
+        for step in 0 ..< 12:
+          case rng.rand(5)
+          of 0:
+            discard b.undo(1 + rng.rand(2))
+          of 1:
+            discard b.redo(1 + rng.rand(2))
+          of 2:
+            discard b.beginTransaction("edits")
+            for _ in 0 .. rng.rand(3):
+              edit()
+            if rng.rand(1) == 0:
+              discard b.rollbackTransaction()
+            else:
+              discard b.commitTransaction()
+          else:
+            edit()
+
+          var parsed = 0
+          discard b.advanceHighlight(Budgets[rng.rand(Budgets.high)])
+          if step mod 4 == 3:
+            while b.highlightNeedsUpdate or b.highlightLeft:
+              discard b.updateHighlight(0, parsed)
+              discard b.continueHighlight(0, parsed)
+          let
+            cache = b.incrementalHighlight
+            text = toSeq(0 ..< b.len).mapIt(b.getLine(it))
+            want = initHighlightIncremental(
+              text, 0, text.high, TokenizerState(), @[], SourceLanguage.langC
+            ).lineStates
+          if step mod 4 == 3:
+            check cache.settled == b.len
+            check cache.lineStates.len == b.len
+          for row in 0 ..< cache.settled:
+            # A longer read knows only past a token what it left open, and an
+            # end of input between tokens says nothing.
+            let
+              have = cache.lineStates[row]
+              between = {gtEof, gtNone}
+              same =
+                have.lang == want[row].lang and (
+                  have.state == want[row].state or
+                  (have.state in between and want[row].state in between)
+                )
+            if not want[row].inexact and not have.inexact and not same:
+              checkpoint "seed " & $seed & ", step " & $step & ", row " & $row
+              fail()
+              break
 
 suite "Buffer - Modified Flag":
   test "isModified returns false for new buffer":

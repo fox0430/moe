@@ -493,8 +493,9 @@ proc updateForFrame*(
   if not isDebugBuffer:
     # Captured before `updateHighlight` clears it.
     let hadEdit = activeBuffer.highlightNeedsUpdate
-    # Budgeted parse per frame: a line-count change parses to EOF, which on a
-    # large file must not block the frame; later frames go on below.
+    # Budgeted parse per frame: an edit that changes the state of every row
+    # below, such as one that opens a comment, parses to EOF, which on a large
+    # file must not block the frame; later frames go on below.
     # Budget for the active buffer's first slice (the inactive-buffer sweep
     # below has its own cap), charged by the ACTUAL lines each call consumed.
     # The timed loop after it goes past it.

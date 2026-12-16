@@ -1528,7 +1528,8 @@ proc noteWrite*(b: TextBuffer, rows: Slice[int]) =
 
 template writeStorage*(b: TextBuffer, name: untyped, rows: Slice[int], body: untyped) =
   ## Run `body`, which writes `rows` of the storage of `b` by the name `name`.
-  ## It may also change how many lines there are, from `rows.a` on.
+  ## It may also change how many lines there are: `rows` are those of the text
+  ## as it is before `body`, and the ones below them move.
   b.noteWrite(rows)
   block:
     template name(): var BufferStorage =

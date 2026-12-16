@@ -150,13 +150,20 @@ type
       ## How many leading lines have the state of the text as it is. A write
       ## lowers it to the row written, and the parse goes on from there.
     reuse*: Slice[int]
-      ## Rows past `settled` that kept their text and place since their states
-      ## were made, one from another: when the parse makes the same state at
-      ## one of them, the rest are right too. Empty when there are none.
+      ## Rows past `settled` that kept their text since their states were made,
+      ## one from another: when the parse makes the same state at one of them,
+      ## the rest are right too. Empty when there are none.
+    moved: int
+      ## How far the writes since the last parse moved the rows in `reuse`:
+      ## `lineStates` still has the state of row `r` of them at `r - moved`.
+    lastWritten: int
+      ## The last row of the last write, as `noteWrite` was told; -1 when what
+      ## changes the number of lines next is not known.
     lineCount*: int ## Of the text `settled` and `reuse` are about.
     retryFailed: bool
       ## A write came since the last parse, which gives a Matter parse that
-      ## timed out above it another try.
+      ## timed out above it another try. One below stays failed when the parse
+      ## meets an old state before it.
 
   Position = tuple[row, column: int]
     ## Module-private alias for the position helpers nested in `overwrite`.
@@ -392,6 +399,26 @@ proc setLen*(c: var LineStateCache, newLen: int) =
     for line in oldLen ..< newLen:
       c.ids[line] = id
 
+proc moveLines(c: var LineStateCache, line, by: int) =
+  ## Move the lines from `line` on by `by`. Lines added above them take the
+  ## state of `line`; those moved over are gone.
+  if by > 0:
+    let
+      oldLen = c.ids.len
+      id = c.ids[line]
+    c.entries[id].lines += int32(by)
+    c.ids.setLen(oldLen + by)
+    for i in countdown(oldLen - 1, line):
+      c.ids[i + by] = c.ids[i]
+    for i in line ..< line + by:
+      c.ids[i] = id
+  elif by < 0:
+    for i in line + by ..< line:
+      c.release(c.ids[i])
+    for i in line ..< c.ids.len:
+      c.ids[i + by] = c.ids[i]
+    c.ids.setLen(c.ids.len + by)
+
 iterator items*(c: LineStateCache): lent TokenizerState =
   for id in c.ids:
     yield c.entries[id].state
@@ -432,20 +459,35 @@ proc initIncrementalHighlight*(
     lineStates: initLineStateCache(states),
     settled: states.len,
     reuse: 0 .. -1,
+    lastWritten: -1,
     lineCount: lineCount,
   )
 
 proc followLineCount(incrHighlight: IncrementalHighlight, lineCount: int) =
   ## Take `lineCount` lines as what the last write left. Another number than
-  ## before moved the rows below it, whose states are of no use then.
-  if lineCount != incrHighlight.lineCount:
-    incrHighlight.lineCount = lineCount
-    incrHighlight.reuse = 0 .. -1
-    incrHighlight.settled = min(incrHighlight.settled, lineCount)
+  ## before moved the rows below it.
+  let
+    by = lineCount - incrHighlight.lineCount
+    written = incrHighlight.lastWritten
+  incrHighlight.lastWritten = -1
+  if by == 0:
+    return
+  template reuse(): untyped =
+    incrHighlight.reuse
+
+  if written < 0:
+    reuse = 0 .. -1
+  elif reuse.b >= written:
+    # Not above the write.
+    reuse = max(0, reuse.a + by) .. reuse.b + by
+    incrHighlight.moved += by
+  incrHighlight.lineCount = lineCount
+  incrHighlight.settled = min(incrHighlight.settled, lineCount)
 
 proc noteWrite*(incrHighlight: IncrementalHighlight, rows: Slice[int], lineCount: int) =
   ## `rows` of the text are written, which has `lineCount` lines before that:
-  ## `followLineCount` sees afterwards whether it changed them.
+  ## `followLineCount` sees afterwards whether it changed them. The rows are
+  ## those of the text before the write.
   if incrHighlight == nil or rows.a > rows.b:
     return
   incrHighlight.followLineCount(lineCount)
@@ -459,11 +501,13 @@ proc noteWrite*(incrHighlight: IncrementalHighlight, rows: Slice[int], lineCount
   # Only one run is kept. The one further down saves the most.
   # The state the last of `rows` had still tells what the next was parsed from.
   reuse.a = max(reuse.a, rows.b)
-  if reuse.a > reuse.b:
+  if reuse.a > reuse.b and rows.b < incrHighlight.settled:
     reuse = rows.b .. incrHighlight.settled - 1
+    incrHighlight.moved = 0
   if reuse.a > reuse.b:
     reuse = above
   incrHighlight.settled = min(incrHighlight.settled, kept)
+  incrHighlight.lastWritten = rows.b
   incrHighlight.retryFailed = true
 
 proc captureTokenizerState*(g: GeneralTokenizer): TokenizerState =
@@ -1890,6 +1934,10 @@ proc advanceParse*(
 
   template reuse(): untyped =
     incrHighlight.reuse
+
+  if reuse.a <= reuse.b and incrHighlight.moved != 0:
+    states.moveLines(reuse.a - incrHighlight.moved, incrHighlight.moved)
+  incrHighlight.moved = 0
 
   while incrHighlight.settled < lineCount and
       (budgetLines <= 0 or parsedLines < budgetLines):

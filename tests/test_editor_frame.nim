@@ -569,7 +569,7 @@ suite "updateForFrame - split buffer re-parse budget":
     e.addBuffer(buf)
 
     discard buf.beginTransaction()
-    discard buf.insert(0, "let inserted = 1;")
+    discard buf.insert(0, "/* inserted")
     discard buf.commitTransaction()
     # Start the flight (as the render pass would for a visible split buffer).
     check buf.updateHighlight(100)
@@ -609,7 +609,7 @@ suite "updateForFrame - split buffer re-parse budget":
     e.addBuffer(buf)
 
     discard buf.beginTransaction()
-    discard buf.insert(0, "let inserted = 1;")
+    discard buf.insert(0, "/* inserted")
     discard buf.commitTransaction()
     check buf.updateHighlight(100)
     check buf.highlightLeft
@@ -658,7 +658,7 @@ suite "updateForFrame - split buffer re-parse budget":
     e.activeWindow.setTab(buf)
 
     discard buf.beginTransaction()
-    discard buf.insert(0, "let inserted = 1;")
+    discard buf.insert(0, "/* inserted")
     discard buf.commitTransaction()
     check buf.updateHighlight(100)
     check buf.highlightLeft
@@ -716,7 +716,7 @@ suite "updateForFrame - split buffer re-parse budget":
     e.activeWindow.setTab(buf)
 
     discard buf.beginTransaction()
-    discard buf.insert(0, "let inserted = 1;")
+    discard buf.insert(0, "/* inserted")
     discard buf.commitTransaction()
     check buf.updateHighlight(100)
     check buf.highlightLeft
@@ -751,7 +751,7 @@ suite "updateForFrame - split buffer re-parse budget":
     while flightBuf.continueHighlight(1000):
       discard
     discard flightBuf.beginTransaction()
-    discard flightBuf.insert(0, "let inserted = 1;")
+    discard flightBuf.insert(0, "/* inserted")
     discard flightBuf.commitTransaction()
     check flightBuf.updateHighlight(100)
     check flightBuf.highlightLeft
@@ -794,7 +794,7 @@ suite "updateForFrame - split buffer re-parse budget":
     while flightBuf.continueHighlight(1000):
       discard
     discard flightBuf.beginTransaction()
-    discard flightBuf.insert(0, "let inserted = 1;")
+    discard flightBuf.insert(0, "/* inserted")
     discard flightBuf.commitTransaction()
     check flightBuf.updateHighlight(100)
     check flightBuf.highlightLeft
@@ -954,7 +954,7 @@ suite "updateForFrame - split buffer re-parse budget":
     e.activeWindow.setTab(buf)
 
     discard buf.beginTransaction()
-    discard buf.insert(0, "let inserted = 1;")
+    discard buf.insert(0, "/* inserted")
     discard buf.commitTransaction()
     check buf.updateHighlight(100)
     check buf.highlightLeft
@@ -1001,7 +1001,7 @@ suite "updateForFrame - split buffer re-parse budget":
     check e.windowManager.windows[1].buffer == buf
 
     discard buf.beginTransaction()
-    discard buf.insert(0, "let inserted = 1;")
+    discard buf.insert(0, "/* inserted")
     discard buf.commitTransaction()
     check buf.updateHighlight(100)
     check buf.highlightLeft
@@ -1049,7 +1049,7 @@ suite "updateForFrame - split buffer re-parse budget":
     check e.activeBuffer() == debugBuf
 
     discard buf.beginTransaction()
-    discard buf.insert(0, "let inserted = 1;")
+    discard buf.insert(0, "/* inserted")
     discard buf.commitTransaction()
     check buf.updateHighlight(100)
     check buf.highlightLeft

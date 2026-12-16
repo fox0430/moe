@@ -1337,21 +1337,22 @@ proc sharedText(
 
 proc changedRows*(pt: PieceTable, snap: PieceTableSnapshot): Slice[int] =
   ## The rows whose text `restoreSnapshot` changes, none when it changes none:
-  ## read off the two texts, whatever led from one to the other. Up to
-  ## `high(int)` when it changes how many there are, as those below move.
+  ## read off the two texts, whatever led from one to the other. When it
+  ## changes how many there are, the rows are those of `pt` as it is, and the
+  ## ones below them move.
   if pt.buffers != snap.buffers:
     # Rebuilt since (`flatten`): no bytes to tell the same by.
     return 0 .. high(int)
   let
     shorter = min(pt.cachedByteLen, snap.cachedByteLen)
     above = sharedText(pt.root, snap.root, pt.buffers, shorter, fromEnd = false)
-  if above.bytes == shorter and pt.cachedByteLen == snap.cachedByteLen:
+  if above.bytes == shorter and pt.cachedByteLen == snap.cachedByteLen and
+      pt.cachedLineCount == snap.cachedLineCount:
     return 0 .. -1
-  if pt.cachedLineCount != snap.cachedLineCount:
-    return above.lineFeeds .. high(int)
   let below =
     sharedText(pt.root, snap.root, pt.buffers, shorter - above.bytes, fromEnd = true)
-  above.lineFeeds .. pt.cachedLineCount - 1 - below.lineFeeds
+  # A table with no lines has no row to name, yet it changes.
+  above.lineFeeds .. max(above.lineFeeds, pt.cachedLineCount - 1 - below.lineFeeds)
 
 proc restoreSnapshot*(pt: PieceTable, snap: PieceTableSnapshot) =
   ## O(1) restore: replaces root and buffer refs.
