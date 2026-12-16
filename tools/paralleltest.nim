@@ -15,8 +15,17 @@
 #
 # A sharded run prints `Timing: <file> <seconds>s` per file, which
 # tools/rebalance_shards.nim reads to update tools/test_shards.txt.
+#
+# The parallel batch compiles and runs each file, and compiles the
+# SequentialTests too. It starts the jobs that took longest last time first,
+# so that a small file with a long run does not start last and hold up the
+# end. The times are kept in the user's cache directory
+# (moe-test/ptest_durations.tsv); jobs with none yet start before all others,
+# largest file first. The SequentialTests then run once the batch is done:
+# the ones of DisplayTests one after another with the display, the others
+# side by side without it, and the TerminalTests last, each alone.
 
-import std/[algorithm, osproc, os, strutils, sequtils, tables, times]
+import std/[algorithm, osproc, os, strtabs, strutils, sequtils, tables, times]
 import ./test_sharding
 
 const
@@ -29,8 +38,8 @@ const
   # sends its yanks and deletes to the X11/Wayland selections, which every test
   # process shares and the user's desktop owns. WAYLAND_DISPLAY points at a
   # socket that does not exist instead of being unset, since libwayland falls
-  # back to wayland-0 without it. Tests of the real tools run in the sequential
-  # batch, which gets the variables back. pbcopy and win32yank.exe need no
+  # back to wayland-0 without it. Tests of the real tools are in DisplayTests,
+  # which get the variables back. pbcopy and win32yank.exe need no
   # display and stay shared. The stand-in WAYLAND_DISPLAY also makes clipboard
   # detection see a Wayland session, so a parallel test detects wl-copy
   # wherever wl-clipboard is installed, even on an X11 desktop; with no
@@ -40,6 +49,50 @@ const
     ("WAYLAND_SOCKET", ""),
     ("WAYLAND_DISPLAY", "moe-test-no-wayland-display"),
   ]
+
+proc durationsPath(): string =
+  # An empty XDG_CACHE_HOME counts as unset, but getCacheDir returns it as is.
+  let dir =
+    if getCacheDir().len > 0:
+      getCacheDir()
+    else:
+      getHomeDir() / ".cache"
+  dir / "moe-test" / "ptest_durations.tsv"
+
+proc loadDurations(): Table[string, float] =
+  # A missing or damaged file only loses the order, never the run.
+  try:
+    for line in lines(durationsPath()):
+      let fields = line.split('\t')
+      if fields.len == 2:
+        try:
+          result[fields[0]] = parseFloat(fields[1])
+        except ValueError:
+          discard
+  except IOError, OSError:
+    discard
+
+proc saveDurations(measured: Table[string, float]) =
+  # Checkouts share the file, so this run's times go on top of what is there
+  # now, and files this checkout lacks stay.
+  var durations = loadDurations()
+  for name, seconds in measured:
+    durations[name] = seconds
+  var names = toSeq(durations.keys)
+  names.sort()
+  var content = ""
+  for name in names:
+    content.add name & "\t" & formatFloat(durations[name], ffDecimal, 1) & "\n"
+  let
+    path = durationsPath()
+    temp = path & "." & $getCurrentProcessId()
+  try:
+    createDir(path.parentDir)
+    writeFile(temp, content)
+    moveFile(temp, path)
+  except IOError, OSError:
+    stderr.writeLine "Could not save the test durations: ", getCurrentExceptionMsg()
+    discard tryRemoveFile(temp)
 
 proc defaultJobs(): int =
   # Default to the number of logical CPUs (hardware threads) available.
@@ -76,16 +129,9 @@ proc reportTimings(
   sorted.sort do(a, b: tuple[name: string, seconds: float]) -> int:
     cmp(b.seconds, a.seconds)
   echo ""
-  var
-    parallelSeconds: seq[float]
-    sequentialSum: float
   for (name, seconds) in sorted:
     echo "Timing: ", name, " ", formatFloat(seconds, ffDecimal, 1), "s"
-    if name in SequentialTests:
-      sequentialSum += seconds
-    else:
-      parallelSeconds.add seconds
-  let load = estimateLoad(parallelSeconds, sequentialSum, jobs)
+  let load = estimateLoad(sorted.mapIt(it.seconds), jobs)
 
   let summaryPath = getEnv("GITHUB_STEP_SUMMARY")
   if summaryPath.len == 0:
@@ -180,15 +226,20 @@ proc main() =
       shardIndex, "/", shardTotal, ": ", totalFiles, " of ", discovered.len,
       " test files"
 
+  let batchSummary =
+    "Running " & $parallelFiles.len & " tests and compiling " & $sequentialFiles.len &
+    " isolated test(s) with " & $jobs & " parallel jobs"
   if timeoutSec > 0:
-    echo "Running ",
-      parallelFiles.len, " tests with ", jobs, " parallel jobs (timeout: ",
-      compileTimeoutSec, "s compile / ", timeoutSec, "s run per file)..."
+    echo batchSummary,
+      " (timeout: ", compileTimeoutSec, "s compile / ", timeoutSec, "s run per file)..."
   else:
-    echo "Running ", parallelFiles.len, " tests with ", jobs, " parallel jobs..."
+    echo batchSummary, "..."
 
   proc withTimeout(sec: int, command: string): string =
-    "timeout --foreground --kill-after=5 " & $sec & " " & command
+    if timeoutSec > 0:
+      "timeout --foreground --kill-after=5 " & $sec & " " & command
+    else:
+      command
 
   # Some bugs show only in optimized C.
   let nimC =
@@ -197,33 +248,60 @@ proc main() =
     else:
       "nim c "
 
-  proc buildCommand(file: string): string =
-    if timeoutSec > 0:
-      let binary = "tests" / file.changeFileExt("")
-      withTimeout(compileTimeoutSec, nimC & "tests/" & file) & " && " &
-        withTimeout(timeoutSec, binary)
-    else:
-      nimC & "-r tests/" & file
+  proc compileCommand(file: string): string =
+    withTimeout(compileTimeoutSec, nimC & "tests/" & file)
 
-  let commands = parallelFiles.mapIt(buildCommand(it))
+  proc runCommand(file: string): string =
+    withTimeout(timeoutSec, "tests" / file.changeFileExt(""))
+
+  let durations = loadDurations()
+
+  # The batch: each parallel file whole, and the compile of each sequential
+  # one. Stable, so jobs with equal keys keep the size order of allTestFiles.
+  let batchFiles = allTestFiles.sortedByIt(
+    if it in durations:
+      -durations[it]
+    else:
+      -Inf
+  )
+  let commands = batchFiles.mapIt(
+    if it in SequentialTests:
+      compileCommand(it)
+    else:
+      compileCommand(it) & " && " & runCommand(it)
+  )
 
   var
     failedTests: seq[tuple[name: string, exitCode: int]]
-    startedAt = newSeq[float](parallelFiles.len)
+    startedAt = newSeq[float](batchFiles.len)
     timings: seq[tuple[name: string, seconds: float]]
+    compiled: Table[string, float]
+    measured: Table[string, float]
 
   proc beforeTest(idx: int) =
     startedAt[idx] = epochTime()
 
-  # A failed file's time says nothing about its cost, so it is left out.
+  # A failed file's time says nothing about its cost, so it is left out of
+  # the timings and keeps its last recorded duration.
   proc afterTest(idx: int, p: Process) =
-    let code = p.peekExitCode()
-    if code == 0:
-      timings.add((parallelFiles[idx], epochTime() - startedAt[idx]))
+    let
+      file = batchFiles[idx]
+      seconds = epochTime() - startedAt[idx]
+      code = p.peekExitCode()
+    if code != 0:
+      failedTests.add((file, code))
+      return
+    measured[file] = seconds
+    if file in SequentialTests:
+      compiled[file] = seconds
     else:
-      failedTests.add((parallelFiles[idx], code))
+      timings.add((file, seconds))
 
-  var savedDisplay: seq[(string, string)]
+  var
+    realEnv = newStringTable(modeCaseSensitive)
+    savedDisplay: seq[(string, string)]
+  for name, value in envPairs():
+    realEnv[name] = value
   for (name, standIn) in HiddenDisplayVars:
     if existsEnv(name):
       savedDisplay.add((name, getEnv(name)))
@@ -233,6 +311,64 @@ proc main() =
       delEnv(name)
 
   var exitCode: int
+
+  type
+    Lane = tuple[files: seq[string], env: StringTableRef]
+    Running = object
+      lane, next: int
+      process: Process
+      startedAt: float
+
+  # Each lane runs its files in turn, and the lanes run side by side, capped
+  # at `jobs` like the batch, so `jobs = 1` runs one file at a time.
+  proc runLanes(lanes: seq[Lane]) =
+    proc start(lane, next: int): Running =
+      Running(
+        lane: lane,
+        next: next,
+        process: startProcess(
+          runCommand(lanes[lane].files[next]),
+          env = lanes[lane].env,
+          options = {poParentStreams, poUsePath, poEvalCommand},
+        ),
+        startedAt: epochTime(),
+      )
+
+    var
+      running: seq[Running]
+      nextLane = 0
+    while nextLane < min(jobs, lanes.len):
+      running.add start(nextLane, 0)
+      inc nextLane
+    while running.len > 0:
+      var i = 0
+      while i < running.len:
+        let code = running[i].process.peekExitCode()
+        if code == -1:
+          inc i
+          continue
+        let
+          r = running[i]
+          file = lanes[r.lane].files[r.next]
+        r.process.close()
+        if code == 0:
+          timings.add((file, compiled[file] + epochTime() - r.startedAt))
+        else:
+          failedTests.add((file, code))
+          if exitCode == 0:
+            exitCode = code
+        if r.next + 1 < lanes[r.lane].files.len:
+          running[i] = start(r.lane, r.next + 1)
+          inc i
+        elif nextLane < lanes.len:
+          running[i] = start(nextLane, 0)
+          inc nextLane
+          inc i
+        else:
+          running.delete(i)
+      if running.len > 0:
+        sleep(50)
+
   try:
     exitCode = execProcesses(
       commands,
@@ -241,23 +377,28 @@ proc main() =
       beforeRunEvent = beforeTest,
       afterRunEvent = afterTest,
     )
+
+    if compiled.len > 0:
+      echo "\nRunning ", compiled.len, " isolated test(s) apart from the others..."
+
+    var lanes: seq[Lane]
+    let displayFiles = DisplayTests.filterIt(it in compiled)
+    if displayFiles.len > 0:
+      lanes.add((displayFiles, realEnv))
+    for file in sequentialFiles:
+      if file in compiled and file notin DisplayTests and file notin TerminalTests:
+        lanes.add((@[file], StringTableRef(nil)))
+    runLanes(lanes)
+
+    let terminalFiles = TerminalTests.filterIt(it in compiled)
+    if terminalFiles.len > 0:
+      runLanes(@[(terminalFiles, StringTableRef(nil))])
   finally:
+    saveDurations(measured)
     for (name, _) in HiddenDisplayVars:
       delEnv(name)
     for (name, value) in savedDisplay:
       putEnv(name, value)
-
-  if sequentialFiles.len > 0:
-    echo "\nRunning ", sequentialFiles.len, " isolated test(s) sequentially..."
-    for file in sequentialFiles:
-      let start = epochTime()
-      let code = execCmd(buildCommand(file))
-      if code == 0:
-        timings.add((file, epochTime() - start))
-      else:
-        failedTests.add((file, code))
-        if exitCode == 0:
-          exitCode = code
 
   echo "\nFinished ", totalFiles, " files"
 

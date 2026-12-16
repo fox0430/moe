@@ -48,17 +48,11 @@ proc parseTimings(paths: seq[string]): Table[string, float] =
 
 proc loads(s: Shards): seq[float] =
   ## Estimated wall time per shard, as paralleltest reports it.
-  var
-    parallel = newSeq[seq[float]](s.shardTotal)
-    sequential = newSeq[float](s.shardTotal)
+  var files = newSeq[seq[float]](s.shardTotal)
   for file, shard in s.assigned:
-    let seconds = s.seconds.getOrDefault(file)
-    if file in SequentialTests:
-      sequential[shard] += seconds
-    else:
-      parallel[shard].add seconds
+    files[shard].add s.seconds.getOrDefault(file)
   for shard in 0 ..< s.shardTotal:
-    result.add estimateLoad(parallel[shard], sequential[shard], s.jobs)
+    result.add estimateLoad(files[shard], s.jobs)
 
 proc spread(loads: seq[float]): float =
   max(loads) - min(loads)
