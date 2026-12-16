@@ -33,6 +33,7 @@ import ../src/moepkg/command_handlers/result_processor
 import ../src/moepkg/picker/[layout, render, session]
 import ../src/moepkg/picker/preview {.all.}
 import ../src/moepkg/buffer/core {.all.}
+import highlight_test_helper
 from vim_like_test_helper import keysOf
 
 let dir = getTempDir() / ("moe_test_picker_preview_" & $getCurrentProcessId())
@@ -219,9 +220,9 @@ suite "picker preview: reading a file":
     let opened = e.loadOrCreateBuffer(path).get
     for b in [read.buffer, opened]:
       var rounds = 0
-      while b.advanceUndrawnHighlight(10_000) > 0 and rounds < 100:
+      while b.advanceHighlight(10_000) > 0 and rounds < 100:
         inc rounds
-    check read.buffer.highlight.colorSegments == opened.highlight.colorSegments
+    check read.buffer.drawnCells == opened.drawnCells
 
 suite "picker preview: in the picker":
   setup:
@@ -256,23 +257,6 @@ suite "picker preview: in the picker":
     check e.buffers.len == buffers
     for job in e.jobLanes.jobs:
       check " hook" notin job.label
-
-  test "A file read with syntax off gets its colors once syntax is on":
-    let e = newPreviewEditor()
-    let a = dir / "a.nim"
-    writeFile(a, "proc f() = discard\n")
-    e.config.standard.syntax = false
-    e.openFilePicker([a])
-    e.settlePreview()
-    let shown = e.pickerPreviewView(e.previewHeight).buffer
-    check shown.colorsOff
-    check shown.highlight.colorSegments.len == 0
-
-    # As a config reload or `:set syntax` would, with the picker open.
-    e.config.standard.syntax = true
-    e.settlePreview()
-    check not shown.colorsOff
-    check shown.highlight.colorSegments.len > 0
 
   test "A file a buffer holds shows the buffer, edits and all":
     let e = newPreviewEditor()

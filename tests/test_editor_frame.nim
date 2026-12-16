@@ -537,7 +537,7 @@ suite "notify - routing and logging":
 
 proc addLoadingRust(e: Editor, name: string, lines: int): TextBuffer =
   ## A Rust buffer whose initial load stopped after its first 1000-line chunk,
-  ## so each frame's sweep advances `parsedUpTo` by what the budget allows.
+  ## so each frame's sweep advances `settled` by what the budget allows.
   result = newTextBuffer()
   let path = getTempDir() / name
   var content = ""
@@ -564,7 +564,7 @@ suite "updateForFrame - split buffer re-parse budget":
       content.add("let value" & $i & " = " & $i & ";\n")
     writeFile(path, content)
     discard buf.loadFile(path)
-    while buf.continueInitialHighlight():
+    while buf.continueHighlight(1000):
       discard
     e.addBuffer(buf)
 
@@ -573,33 +573,25 @@ suite "updateForFrame - split buffer re-parse budget":
     discard buf.commitTransaction()
     # Start the flight (as the render pass would for a visible split buffer).
     check buf.updateHighlight(100)
-    check buf.incrementalHighlight.pendingReparse != nil
+    check buf.highlightLeft
 
     let frameBuffer = newBuffer(80, 24)
-    let oldFrontier = buf.incrementalHighlight.pendingReparse.reparseEnd
+    let oldFrontier = buf.incrementalHighlight.settled - 1
     # The frame must advance the inactive buffer's re-parse from its loop, not
     # wait for the buffer to become active again.
     discard e.updateForFrame(frameBuffer)
-    check buf.incrementalHighlight.pendingReparse != nil
-    check buf.incrementalHighlight.pendingReparse.reparseEnd > oldFrontier
+    check buf.highlightLeft
+    check buf.incrementalHighlight.settled - 1 > oldFrontier
 
     var frames = 1
-    while buf.incrementalHighlight.pendingReparse != nil and frames < 100:
+    while buf.highlightLeft and frames < 100:
       discard e.updateForFrame(frameBuffer)
       inc frames
     check frames < 100
-    check buf.incrementalHighlight.pendingReparse == nil
+    check not buf.highlightLeft
     check buf.incrementalHighlight.lineStates.len == buf.len
-    # The loop must also drive the initial-load resume, or the load frontier
-    # the insert left behind never reaches the tail.
-    var loadFrames = 1
-    while buf.incrementalHighlight.parsedUpTo < buf.len - 1 and loadFrames < 100:
-      discard e.updateForFrame(frameBuffer)
-      inc loadFrames
-    check loadFrames < 100
-    check buf.incrementalHighlight.parsedUpTo == buf.len - 1
 
-  test "a new edit mid-re-parse restarts the inactive buffer's flight":
+  test "a new edit mid-re-parse goes on from the settled rows":
     let config = newEditorConfig()
     let e = newEditor(config)
 
@@ -612,7 +604,7 @@ suite "updateForFrame - split buffer re-parse budget":
       content.add("let value" & $i & " = " & $i & ";\n")
     writeFile(path, content)
     discard buf.loadFile(path)
-    while buf.continueInitialHighlight():
+    while buf.continueHighlight(1000):
       discard
     e.addBuffer(buf)
 
@@ -620,37 +612,28 @@ suite "updateForFrame - split buffer re-parse budget":
     discard buf.insert(0, "let inserted = 1;")
     discard buf.commitTransaction()
     check buf.updateHighlight(100)
-    check buf.incrementalHighlight.pendingReparse != nil
-    let oldAnchor = buf.incrementalHighlight.pendingReparse.anchor
+    check buf.highlightLeft
+    check buf.incrementalHighlight.settled == 100
 
     let frameBuffer = newBuffer(80, 24)
-    # A second edit lands while the re-parse is in flight: the next frame's
-    # trigger must restart from the new anchor, not resume from the old
-    # frontier, so the pre-edit rows are re-parsed.
+    # Below the settled rows, so the next frame parses on as it would have.
     discard buf.beginTransaction()
     discard buf.insert(1000, "let second = 1;")
     discard buf.commitTransaction()
     discard e.updateForFrame(frameBuffer)
 
-    let pr = buf.incrementalHighlight.pendingReparse
-    check pr != nil
-    check pr.anchor == 1000
-    check pr.anchor != oldAnchor
-    check pr.lineCount == buf.len
-    # The restart rewinds to the discarded flight's start (its rows below the
-    # new anchor have no valid segments), not to the new anchor.
-    check pr.reparseStart == 0
+    check buf.incrementalHighlight.settled == 1100
 
     var frames = 1
-    while buf.incrementalHighlight.pendingReparse != nil and frames < 100:
+    while buf.highlightLeft and frames < 100:
       discard e.updateForFrame(frameBuffer)
       inc frames
     check frames < 100
-    check buf.incrementalHighlight.pendingReparse == nil
+    check not buf.highlightLeft
     check buf.incrementalHighlight.lineStates.len == buf.len
 
   test "advances the active buffer's in-flight re-parse across frames":
-    # The active-buffer branch (updateHighlight / continueIncrementalHighlight
+    # The active-buffer branch (updateHighlight / continueHighlight
     # on the frame's active buffer) must drive a multi-frame flight, not just
     # the inactive-buffer loop.
     let config = newEditorConfig()
@@ -667,7 +650,7 @@ suite "updateForFrame - split buffer re-parse budget":
       content.add("let value" & $i & " = " & $i & ";\n")
     writeFile(path, content)
     discard buf.loadFile(path)
-    while buf.continueInitialHighlight():
+    while buf.continueHighlight(1000):
       discard
     e.addBuffer(buf)
     # Make it the active buffer so the frame drives it from the active-buffer
@@ -678,8 +661,8 @@ suite "updateForFrame - split buffer re-parse budget":
     discard buf.insert(0, "let inserted = 1;")
     discard buf.commitTransaction()
     check buf.updateHighlight(100)
-    check buf.incrementalHighlight.pendingReparse != nil
-    let oldFrontier = buf.incrementalHighlight.pendingReparse.reparseEnd
+    check buf.highlightLeft
+    let oldFrontier = buf.incrementalHighlight.settled - 1
 
     # Continuation frames change no content, so the LSP overlay caches must
     # stay valid while the flight advances and after it completes; only a
@@ -689,20 +672,20 @@ suite "updateForFrame - split buffer re-parse budget":
 
     let frameBuffer = newBuffer(80, 24)
     discard e.updateForFrame(frameBuffer)
-    check buf.incrementalHighlight.pendingReparse != nil
-    check buf.incrementalHighlight.pendingReparse.reparseEnd > oldFrontier
+    check buf.highlightLeft
+    check buf.incrementalHighlight.settled - 1 > oldFrontier
     # Still in flight after this frame: no invalidation.
     check e.state.lspCache.inlayHintCache.isValid
     check e.state.lspCache.semanticTokensCache.isValid
 
     var frames = 1
-    while buf.incrementalHighlight.pendingReparse != nil and frames < 100:
+    while buf.highlightLeft and frames < 100:
       e.state.lspCache.inlayHintCache.isValid = true
       e.state.lspCache.semanticTokensCache = SemanticTokensCache(isValid: true)
       discard e.updateForFrame(frameBuffer)
       inc frames
     check frames < 100
-    check buf.incrementalHighlight.pendingReparse == nil
+    check not buf.highlightLeft
     check buf.incrementalHighlight.lineStates.len == buf.len
     # The frame that completed the flight changed no content: the overlay
     # caches stay valid.
@@ -711,7 +694,7 @@ suite "updateForFrame - split buffer re-parse budget":
 
   test "a frame advances an in-flight re-parse once, not twice":
     # Regression: the frame's explicit continuation plus the delegation
-    # inside `continueInitialHighlight` advanced the same flight twice in
+    # inside `continueHighlight` advanced the same flight twice in
     # the frame's first slices, double-charging the frame budget. The timed
     # loop after them advances it again, so it is off here.
     let config = newEditorConfig()
@@ -727,7 +710,7 @@ suite "updateForFrame - split buffer re-parse budget":
       content.add("let value" & $i & " = " & $i & ";\n")
     writeFile(path, content)
     discard buf.loadFile(path)
-    while buf.continueInitialHighlight():
+    while buf.continueHighlight(1000):
       discard
     e.addBuffer(buf)
     e.activeWindow.setTab(buf)
@@ -736,16 +719,16 @@ suite "updateForFrame - split buffer re-parse budget":
     discard buf.insert(0, "let inserted = 1;")
     discard buf.commitTransaction()
     check buf.updateHighlight(100)
-    check buf.incrementalHighlight.pendingReparse != nil
-    let oldFrontier = buf.incrementalHighlight.pendingReparse.reparseEnd
+    check buf.highlightLeft
+    let oldFrontier = buf.incrementalHighlight.settled - 1
 
     let frameBuffer = newBuffer(80, 24)
     discard e.updateForFrame(frameBuffer)
-    check buf.incrementalHighlight.pendingReparse != nil
+    check buf.highlightLeft
     # At most one budget slice (1000) per frame; the double advance moved
     # it by ~2000.
-    check buf.incrementalHighlight.pendingReparse.reparseEnd <= oldFrontier + 1000
-    check buf.incrementalHighlight.pendingReparse.reparseEnd > oldFrontier
+    check buf.incrementalHighlight.settled - 1 <= oldFrontier + 1000
+    check buf.incrementalHighlight.settled - 1 > oldFrontier
 
   test "a re-parse completing within a frame charges the shared budget":
     # The inactive-buffer budget must be charged the ACTUAL lines a re-parse
@@ -765,13 +748,13 @@ suite "updateForFrame - split buffer re-parse budget":
       content.add("let value" & $i & " = " & $i & ";\n")
     writeFile(path, content)
     discard flightBuf.loadFile(path)
-    while flightBuf.continueInitialHighlight():
+    while flightBuf.continueHighlight(1000):
       discard
     discard flightBuf.beginTransaction()
     discard flightBuf.insert(0, "let inserted = 1;")
     discard flightBuf.commitTransaction()
     check flightBuf.updateHighlight(100)
-    check flightBuf.incrementalHighlight.pendingReparse != nil
+    check flightBuf.highlightLeft
     e.addBuffer(flightBuf)
 
     # Two loading buffers after it in e.buffers order.
@@ -785,9 +768,9 @@ suite "updateForFrame - split buffer re-parse budget":
     # The flight completed within the frame's continuation and its actual
     # (~500-line) work was charged, so loading[1] did NOT get a full
     # 1000-line chunk this frame.
-    check flightBuf.incrementalHighlight.pendingReparse == nil
-    check loading[0].incrementalHighlight.parsedUpTo == 1999
-    check loading[1].incrementalHighlight.parsedUpTo < 1999
+    check not flightBuf.highlightLeft
+    check loading[0].incrementalHighlight.settled == 2000
+    check loading[1].incrementalHighlight.settled < 1999
 
   test "a trigger completing a flight within a frame charges the shared budget":
     # Regression: a trigger that restarts AND completes a flight within the
@@ -808,13 +791,13 @@ suite "updateForFrame - split buffer re-parse budget":
       content.add("let value" & $i & " = " & $i & ";\n")
     writeFile(path, content)
     discard flightBuf.loadFile(path)
-    while flightBuf.continueInitialHighlight():
+    while flightBuf.continueHighlight(1000):
       discard
     discard flightBuf.beginTransaction()
     discard flightBuf.insert(0, "let inserted = 1;")
     discard flightBuf.commitTransaction()
     check flightBuf.updateHighlight(100)
-    check flightBuf.incrementalHighlight.pendingReparse != nil
+    check flightBuf.highlightLeft
     # A second edit lands mid-flight: the next frame's trigger restarts it
     # from ~0 and completes it within the call.
     discard flightBuf.beginTransaction()
@@ -832,9 +815,9 @@ suite "updateForFrame - split buffer re-parse budget":
     # The trigger's ~600-line re-parse is charged to the shared budget:
     # loading[0] gets a full chunk and loading[1] only the rest (without the
     # charge both would load full chunks).
-    check flightBuf.incrementalHighlight.pendingReparse == nil
-    check loading[0].incrementalHighlight.parsedUpTo == 1999
-    check loading[1].incrementalHighlight.parsedUpTo < 1999
+    check not flightBuf.highlightLeft
+    check loading[0].incrementalHighlight.settled == 2000
+    check loading[1].incrementalHighlight.settled < 1999
 
   test "inactive buffers share one frame budget":
     let config = newEditorConfig()
@@ -850,20 +833,20 @@ suite "updateForFrame - split buffer re-parse budget":
     let frameBuffer = newBuffer(80, 24)
     discard e.updateForFrame(frameBuffer)
 
-    check bufs[0].incrementalHighlight.parsedUpTo == 1999
-    check bufs[1].incrementalHighlight.parsedUpTo == 1999
+    check bufs[0].incrementalHighlight.settled == 2000
+    check bufs[1].incrementalHighlight.settled == 2000
     # The budget is exhausted by the first two buffers; the third must not
     # run this frame.
-    check bufs[2].incrementalHighlight.parsedUpTo == 999
+    check bufs[2].incrementalHighlight.settled == 1000
 
     # ... and the loop catches up on later frames (the front buffers finish
     # first, then the deferred one).
     var frames = 1
-    while bufs[2].incrementalHighlight.parsedUpTo < bufs[2].len - 1 and frames < 100:
+    while bufs[2].highlightLeft and frames < 100:
       discard e.updateForFrame(frameBuffer)
       inc frames
     check frames < 100
-    check bufs[2].incrementalHighlight.parsedUpTo == bufs[2].len - 1
+    check not bufs[2].highlightLeft
 
   test "the frame loop drives an incomplete initial load of an inactive buffer":
     # Regression: the per-frame load-resume and its `loadLines` budget
@@ -882,8 +865,8 @@ suite "updateForFrame - split buffer re-parse budget":
     writeFile(path, content)
     discard buf.loadFile(path)
     # Advance the initial load by one chunk only: the frontier stalls at 999.
-    check buf.continueInitialHighlight()
-    check buf.incrementalHighlight.parsedUpTo < buf.len - 1
+    check buf.continueHighlight(1000)
+    check buf.highlightLeft
     e.addBuffer(buf)
     # An edit below the load frontier; the load re-parses the uncovered band
     # below the edit.
@@ -894,18 +877,17 @@ suite "updateForFrame - split buffer re-parse budget":
     let frameBuffer = newBuffer(80, 24)
     # The frame loop must advance the load until the tail rows are covered.
     var frames = 1
-    while buf.incrementalHighlight.parsedUpTo < buf.len - 1 and frames < 100:
+    while buf.highlightLeft and frames < 100:
       discard e.updateForFrame(frameBuffer)
       inc frames
     check frames < 100
-    check buf.incrementalHighlight.parsedUpTo == buf.len - 1
+    check not buf.highlightLeft
     check buf.incrementalHighlight.lineStates.len == buf.len
 
   test "flag-only edit on an inactive buffer is processed by the frame loop":
     # Regression: the inactive-buffer branch used to gate on
-    # `pendingReparse != nil`, so a flag-only edit (LSP publishDiagnostics,
-    # setReservedWords) with no flight was skipped until the buffer became
-    # active.
+    # lines left to parse, so a flag-only edit (LSP publishDiagnostics)
+    # with none was skipped until the buffer became active.
     let config = newEditorConfig()
     let e = newEditor(config)
 
@@ -918,7 +900,7 @@ suite "updateForFrame - split buffer re-parse budget":
       content.add("let value" & $i & " = " & $i & ";\n")
     writeFile(path, content)
     discard buf.loadFile(path)
-    while buf.continueInitialHighlight():
+    while buf.continueHighlight(1000):
       discard
     e.addBuffer(buf)
 
@@ -938,7 +920,7 @@ suite "updateForFrame - split buffer re-parse budget":
     )
     buf.diagnosticsDirty = true
     buf.highlightNeedsUpdate = true
-    check buf.incrementalHighlight.pendingReparse == nil
+    check not buf.highlightLeft
 
     let frameBuffer = newBuffer(80, 24)
     discard e.updateForFrame(frameBuffer)
@@ -949,7 +931,7 @@ suite "updateForFrame - split buffer re-parse budget":
 
   test "render does not advance an in-flight re-parse in the draw pass":
     # Regression: the draw path advanced the active buffer's flight once more
-    # per frame (`continueIncrementalHighlight(1000)` in renderWindow),
+    # per frame (`continueHighlight(1000)` in renderWindow),
     # bypassing the frame budget owned by `updateForFrame`. The draw pass
     # must not advance re-parses at all.
     let config = newEditorConfig()
@@ -966,7 +948,7 @@ suite "updateForFrame - split buffer re-parse budget":
       content.add("let value" & $i & " = " & $i & ";\n")
     writeFile(path, content)
     discard buf.loadFile(path)
-    while buf.continueInitialHighlight():
+    while buf.continueHighlight(1000):
       discard
     e.addBuffer(buf)
     e.activeWindow.setTab(buf)
@@ -975,8 +957,8 @@ suite "updateForFrame - split buffer re-parse budget":
     discard buf.insert(0, "let inserted = 1;")
     discard buf.commitTransaction()
     check buf.updateHighlight(100)
-    check buf.incrementalHighlight.pendingReparse != nil
-    let oldFrontier = buf.incrementalHighlight.pendingReparse.reparseEnd
+    check buf.highlightLeft
+    let oldFrontier = buf.incrementalHighlight.settled - 1
 
     var screenBuffer = newBuffer(80, 24)
     e.render(screenBuffer)
@@ -984,9 +966,9 @@ suite "updateForFrame - split buffer re-parse budget":
     # `updateForFrame` advances the active buffer by at most one budget slice
     # (1000); a draw-pass advance (the regression) would move the frontier by
     # another 1000, and a per-row advance by ~visibleHeight * 1000.
-    if buf.incrementalHighlight.pendingReparse != nil:
-      check buf.incrementalHighlight.pendingReparse.reparseEnd <= oldFrontier + 1000
-      check buf.incrementalHighlight.pendingReparse.reparseEnd > oldFrontier
+    if buf.highlightLeft:
+      check buf.incrementalHighlight.settled - 1 <= oldFrontier + 1000
+      check buf.incrementalHighlight.settled - 1 > oldFrontier
     else:
       check false
 
@@ -1008,7 +990,7 @@ suite "updateForFrame - split buffer re-parse budget":
       content.add("let value" & $i & " = " & $i & ";\n")
     writeFile(path, content)
     discard buf.loadFile(path)
-    while buf.continueInitialHighlight():
+    while buf.continueHighlight(1000):
       discard
     e.addBuffer(buf)
     e.activeWindow.setTab(buf)
@@ -1022,17 +1004,17 @@ suite "updateForFrame - split buffer re-parse budget":
     discard buf.insert(0, "let inserted = 1;")
     discard buf.commitTransaction()
     check buf.updateHighlight(100)
-    check buf.incrementalHighlight.pendingReparse != nil
-    let oldFrontier = buf.incrementalHighlight.pendingReparse.reparseEnd
+    check buf.highlightLeft
+    let oldFrontier = buf.incrementalHighlight.settled - 1
 
     var screenBuffer = newBuffer(80, 24)
     e.render(screenBuffer)
 
     # The flight advances by at most one budget slice (1000); a per-window
     # draw advance (the regression) would move it by ~2000.
-    if buf.incrementalHighlight.pendingReparse != nil:
-      check buf.incrementalHighlight.pendingReparse.reparseEnd <= oldFrontier + 1000
-      check buf.incrementalHighlight.pendingReparse.reparseEnd > oldFrontier
+    if buf.highlightLeft:
+      check buf.incrementalHighlight.settled - 1 <= oldFrontier + 1000
+      check buf.incrementalHighlight.settled - 1 > oldFrontier
     else:
       check false
 
@@ -1050,7 +1032,7 @@ suite "updateForFrame - split buffer re-parse budget":
       content.add("let value" & $i & " = " & $i & ";\n")
     writeFile(path, content)
     discard buf.loadFile(path)
-    while buf.continueInitialHighlight():
+    while buf.continueHighlight(1000):
       discard
     e.addBuffer(buf)
     e.activeWindow.setTab(buf)
@@ -1070,17 +1052,17 @@ suite "updateForFrame - split buffer re-parse budget":
     discard buf.insert(0, "let inserted = 1;")
     discard buf.commitTransaction()
     check buf.updateHighlight(100)
-    check buf.incrementalHighlight.pendingReparse != nil
-    let oldFrontier = buf.incrementalHighlight.pendingReparse.reparseEnd
+    check buf.highlightLeft
+    let oldFrontier = buf.incrementalHighlight.settled - 1
 
     var screenBuffer = newBuffer(80, 24)
     e.render(screenBuffer)
 
     # The sweep advances `buf` by at most one budget slice (1000) even though
     # the debug buffer holds the focus.
-    if buf.incrementalHighlight.pendingReparse != nil:
-      check buf.incrementalHighlight.pendingReparse.reparseEnd <= oldFrontier + 1000
-      check buf.incrementalHighlight.pendingReparse.reparseEnd > oldFrontier
+    if buf.highlightLeft:
+      check buf.incrementalHighlight.settled - 1 <= oldFrontier + 1000
+      check buf.incrementalHighlight.settled - 1 > oldFrontier
     else:
       check false
 
@@ -1096,27 +1078,25 @@ suite "updateForFrame - active buffer highlight time":
     e.inputArrived = noInput
     let buf = e.addLoadingRust("moe_test_frame_active_load.rs", 3000)
     e.activeWindow.setTab(buf)
-    check buf.incrementalHighlight.parsedUpTo == 999
+    check buf.incrementalHighlight.settled == 1000
 
     discard e.updateForFrame(newBuffer(80, 24))
 
-    check buf.incrementalHighlight.parsedUpTo == buf.len - 1
+    check not buf.highlightLeft
 
-  test "a frame goes on with the re-parse a load starts, then the load":
-    # Every load sets the reserved words after it, which re-parses from the
-    # top while the load waits.
+  test "a frame goes on with the re-parse of an edit, then the load":
     let config = newEditorConfig()
     let e = newEditor(config)
     e.state.timing.highlightFrameMs = high(int32)
     e.inputArrived = noInput
     let buf = e.addLoadingRust("moe_test_frame_active_reparse.rs", 3000)
     e.activeWindow.setTab(buf)
-    buf.setReservedWords(toReservedWords(@["TODO"]))
+    check buf.insertText(BufferPosition(line: 0, column: 0), "// first\n").isOk
 
     discard e.updateForFrame(newBuffer(80, 24))
 
-    check buf.incrementalHighlight.pendingReparse == nil
-    check buf.incrementalHighlight.parsedUpTo == buf.len - 1
+    check not buf.highlightLeft
+    check not buf.highlightLeft
     check buf.incrementalHighlight.lineStates.len == buf.len
 
   test "a key that comes ends the frame's extra time":
@@ -1130,7 +1110,7 @@ suite "updateForFrame - active buffer highlight time":
 
     discard e.updateForFrame(newBuffer(80, 24))
 
-    check buf.incrementalHighlight.parsedUpTo < buf.len - 1
+    check buf.highlightLeft
 
   test "a frame that cannot look for input keeps to its share":
     let config = newEditorConfig()
@@ -1141,7 +1121,7 @@ suite "updateForFrame - active buffer highlight time":
 
     discard e.updateForFrame(newBuffer(80, 24))
 
-    check buf.incrementalHighlight.parsedUpTo == 1999
+    check buf.incrementalHighlight.settled == 2000
 
   test "a frame drawn while a command waits in place shows no input":
     let config = newEditorConfig()
@@ -1160,7 +1140,7 @@ suite "updateForFrame - active buffer highlight time":
 
     discard e.updateForFrame(newBuffer(80, 24))
 
-    check buf.incrementalHighlight.parsedUpTo == 3999
+    check buf.incrementalHighlight.settled == 4000
 
   test "a frame drawn while a command waits in place keeps to its share":
     # Keys read meanwhile are held where `inputArrived` does not look.
@@ -1174,7 +1154,7 @@ suite "updateForFrame - active buffer highlight time":
 
     discard e.updateForFrame(newBuffer(80, 24))
 
-    check buf.incrementalHighlight.parsedUpTo == 1999
+    check buf.incrementalHighlight.settled == 2000
 
   test "time the frame spent before it is not left for it":
     # As the picker's search in `tick`.
@@ -1189,7 +1169,7 @@ suite "updateForFrame - active buffer highlight time":
       newBuffer(80, 24).area, getMonoTime() - initDuration(seconds = 1)
     )
 
-    check buf.incrementalHighlight.parsedUpTo == 1999
+    check buf.incrementalHighlight.settled == 2000
 
   test "a frame that shows input has the shorter time":
     let config = newEditorConfig()
@@ -1204,10 +1184,10 @@ suite "updateForFrame - active buffer highlight time":
     e.state.timing.lastInputTime = getMonoTime()
 
     discard e.updateForFrame(newBuffer(80, 24))
-    check buf.incrementalHighlight.parsedUpTo == 2999
+    check buf.incrementalHighlight.settled == 3000
 
     discard e.updateForFrame(newBuffer(80, 24))
-    check buf.incrementalHighlight.parsedUpTo == buf.len - 1
+    check not buf.highlightLeft
 
   test "the first frame shows no input":
     let config = newEditorConfig()
@@ -1221,7 +1201,7 @@ suite "updateForFrame - active buffer highlight time":
 
     discard e.updateForFrame(newBuffer(80, 24))
 
-    check buf.incrementalHighlight.parsedUpTo == buf.len - 1
+    check not buf.highlightLeft
 
   test "a frame with nothing left to color looks for no input":
     let config = newEditorConfig()
@@ -1235,7 +1215,7 @@ suite "updateForFrame - active buffer highlight time":
     let buf = e.addLoadingRust("moe_test_frame_active_done.rs", 3000)
     e.activeWindow.setTab(buf)
     discard e.updateForFrame(newBuffer(80, 24))
-    check buf.incrementalHighlight.parsedUpTo == buf.len - 1
+    check not buf.highlightLeft
     looks = 0
 
     discard e.updateForFrame(newBuffer(80, 24))
@@ -1259,7 +1239,7 @@ suite "updateForFrame - LSP overlay invalidation":
       content.add("let value" & $i & " = " & $i & ";\n")
     writeFile(path, content)
     discard buf.loadFile(path)
-    while buf.continueInitialHighlight():
+    while buf.continueHighlight(1000):
       discard
     e.addBuffer(buf)
     e.activeWindow.setTab(buf)
@@ -1269,9 +1249,6 @@ suite "updateForFrame - LSP overlay invalidation":
     discard buf.beginTransaction()
     discard buf.insert(0, "let inserted = 1;")
     discard buf.commitTransaction()
-    # A small edit fits in one budget; hadFlight=false and updateHighlight
-    # returns false, but the LSP overlay must still be invalidated.
-    check buf.incrementalHighlight.pendingReparse == nil
 
     let frameBuffer = newBuffer(80, 24)
     discard e.updateForFrame(frameBuffer)
@@ -1524,46 +1501,39 @@ suite "updateForFrame - paren and word under the cursor":
     check e.state.currentWord == word
 
 suite "updateForFrame - the syntax option":
-  test "`:syntax off` stops every buffer's colors, `:syntax on` builds them again":
+  test "`:syntax off` shows no colors, `:syntax on` shows them in the next frame":
     let e = newEditor(newEditorConfig())
-    let current = e.activeBuffer()
-    current.language = langPython
-    let other = newTextBuffer("class B {}")
-    other.language = langJava
-    e.addBuffer(other)
-    let frameBuffer = newBuffer(80, 24)
+    let buf = e.activeBuffer()
+    buf.language = langC
+    var text = ""
+    for i in 0 ..< 3000:
+      text.add "int x" & $i & " = 1;\n"
+    check buf.insertText(BufferPosition(line: 0, column: 0), text).isOk
+    e.state.timing.highlightFrameMs = high(int32)
+    e.inputArrived = noInput
+    e.cursor = BufferPosition(line: 2500, column: 0)
+    var frame = newBuffer(80, 24)
+    proc shownFg(): ColorValue =
+      ## The color of the `int` on the cursor's line.
+      frame[e.state.screenCursor.x, e.state.screenCursor.y].style.fg
+
+    e.render(frame)
+    let colored = shownFg()
 
     discard e.processResult(
-      HandlerResult(kind: hrSetBoolOption, boolOption: bsoSyntax, boolValue: false),
-      current,
+      HandlerResult(kind: hrSetBoolOption, boolOption: bsoSyntax, boolValue: false), buf
     )
-    discard e.updateForFrame(frameBuffer)
-    check current.colorsOff
-    check other.colorsOff
+    e.render(frame)
+    check shownFg() != colored
 
+    # No time to parse: the states were kept.
+    e.state.timing.highlightFrameMs = 0
     discard e.processResult(
       HandlerResult(kind: hrSetSyntaxLanguage, followFiletype: true, allBuffers: true),
-      current,
+      buf,
     )
-    discard e.updateForFrame(frameBuffer)
-    check not current.colorsOff
-    check not other.colorsOff
-
-  test "Buffers past the inactive sweep's budget follow the option too":
-    let e = newEditor(newEditorConfig())
-    var text = ""
-    for i in 0 ..< 5000:
-      text.add "int x" & $i & " = 1;\n"
-    var others: seq[TextBuffer]
-    for i in 0 ..< 4:
-      let b = newTextBuffer(text)
-      b.language = langC
-      e.addBuffer(b)
-      others.add b
-    e.config.standard.syntax = false
-    discard e.updateForFrame(newBuffer(80, 24))
-    for b in others:
-      check b.colorsOff
+    e.render(frame)
+    check shownFg() == colored
 
   test "`:syntax on` keeps the inlay hints of an unchanged buffer":
     let e = newEditor(newEditorConfig())

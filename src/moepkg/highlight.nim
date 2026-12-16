@@ -76,14 +76,14 @@ type
 
   Highlight* = ref object
     colorSegments*: seq[ColorSegment]
+      ## Empty for a buffer the parse highlights: the colors of its rows are
+      ## made as they are drawn (`rowColors` of the buffer).
     literalColors*: bool
       ## The segments' styles are what to draw, for colors no theme index
       ## names, except that their default colors take the theme's `default`
       ## entry. Elsewhere `style.fg` is a copy of `color` from when the segment
       ## was built, stale after a theme change.
-    ownColors*: bool
-      ## The buffer's owner made the segments, not the parse: they show with
-      ## `syntax` off, and the `syntax` option leaves them alone.
+    ownColors*: bool ## The segments show with `syntax` off too.
     cursorLineColor*: Option[EditorColorPairIndex]
       ## What the cursor's line is drawn with, text included, instead of the
       ## current line highlight and whether or not that is on.
@@ -113,6 +113,10 @@ type
     ## Tokenizer state captured at a line boundary for incremental re-parsing.
     state*: TokenClass
     lang*: LangState
+    inexact*: bool
+      ## Taken inside a token running over lines, so it holds what the lexer
+      ## knew where the token ended (the depth of nested comments), not here: a
+      ## parse may not start from it.
     backend*: HighlightBackend
     when defined(moe.matter) or defined(features.moe.matter):
       matterState*: MatterLineState
@@ -133,49 +137,26 @@ type
       ## Open-addressing index over `entries`: id + 1, `EmptySlot` or `Tombstone`.
     tombstones: int
 
-  PendingReparse* = ref object
-    ## Progress of a budgeted re-parse that could not finish in one call.
-    ## Non-nil = in flight; nil on completion or restart.
-    anchor*: int
-      ## `changedStartLine` at start; a difference means a new edit arrived
-      ## mid-flight and the accumulation is stale.
-    lineCount*: int ## Buffer line count at start; a change invalidates it.
-    contentVersion*: int
-      ## Content version at start; catches edits that keep `anchor`/
-      ## `lineCount` the same.
-    reservedWords*: seq[ReservedWord]
-      ## Reserved words at start; a config change restarts the re-parse.
-    reparseStart*: int ## First re-parsed row (segment trim point).
-    currentStart*: int ## Next chunk's first row (the frontier + 1).
-    currentState*: TokenizerState
-      ## Tokenizer state entering `currentStart`, captured at the frontier.
-    reparseEnd*: int ## Last row fully re-parsed so far (the frontier).
-    staleTail*: seq[ColorSegment]
-      ## Segments trimmed at `reparseStart`; spliced back if the re-parse
-      ## converges early, dropped at EOF or restart. Empty while the flight
-      ## cannot converge.
-    tailAligned*: bool
-      ## False after a line-count change mid-flight: the shifted tail no
-      ## longer aligns, so convergence stays disabled until EOF.
-    convergeBarrier*: int
-      ## Suppress convergence while `handoff - 1 <= convergeBarrier`: rows up
-      ## to this line have refreshed states but original tail segments. -1 for
-      ## fresh flights.
-
   IncrementalHighlight* = ref object
-    ## Parse cache for incremental highlighting. The segments it describes are
-    ## not kept here; the caller owns them and passes them to each update.
+    ## Parse cache for incremental highlighting: the state at the end of each
+    ## line, from which the colors of any row can be made (`colorRun`).
     backend*: HighlightBackend
     initialState*: TokenizerState
       ## Fresh state for this cache's backend, including its opted-in grammar.
     lineStates*: LineStateCache
-    parsedUpTo*: int ## Last line parsed during initial load. -1 = not started.
-    keptStateRows*: int
-      ## Leading lines whose states are up to date past `parsedUpTo`: a parse
-      ## without colors made them, and the load building the colors again has
-      ## not reached them.
-    pendingReparse*: PendingReparse
-      ## In-flight budgeted re-parse state (see `PendingReparse`); nil = none.
+      ## Right for the first `settled` lines. Those below are left from texts
+      ## before, and of use only within `reuse`.
+    settled*: int
+      ## How many leading lines have the state of the text as it is. A write
+      ## lowers it to the row written, and the parse goes on from there.
+    reuse*: Slice[int]
+      ## Rows past `settled` that kept their text and place since their states
+      ## were made, one from another: when the parse makes the same state at
+      ## one of them, the rest are right too. Empty when there are none.
+    lineCount*: int ## Of the text `settled` and `reuse` are about.
+    retryFailed: bool
+      ## A write came since the last parse, which gives a Matter parse that
+      ## timed out above it another try.
 
   Position = tuple[row, column: int]
     ## Module-private alias for the position helpers nested in `overwrite`.
@@ -237,11 +218,6 @@ let defaultStyle* =
   Style(fg: ColorValue(kind: Default), bg: ColorValue(kind: Default), modifiers: {})
   ## Default style for highlighting
 
-const NoContentVersion* = low(int)
-  ## Sentinel for callers without version tracking; `matches` skips the
-  ## version check when either side carries it. Real values (incl. `-1`)
-  ## still participate.
-
 proc effectiveHighlightBackend*(
     backend: HighlightBackend, language: SourceLanguage
 ): HighlightBackend =
@@ -283,7 +259,7 @@ proc `==`*(a, b: TokenizerState): bool =
   when defined(moe.matter) or defined(features.moe.matter):
     if a.backend == hbMatter:
       return a.matterState == b.matterState
-  a.state == b.state and a.lang == b.lang
+  a.state == b.state and a.inexact == b.inexact and a.lang == b.lang
 
 proc hash*(s: TokenizerState): Hash =
   ## Agrees with `==`.
@@ -291,7 +267,7 @@ proc hash*(s: TokenizerState): Hash =
   when defined(moe.matter) or defined(features.moe.matter):
     if s.backend == hbMatter:
       return !$(h !& hash(s.matterState))
-  !$(h !& hash(s.state) !& hash(s.lang))
+  !$(h !& hash(s.state) !& hash(s.inexact) !& hash(s.lang))
 
 const
   EmptySlot = 0'i32
@@ -436,44 +412,59 @@ proc cachedTokenizerState(
     incrHighlight: IncrementalHighlight, startLine: int, language: SourceLanguage
 ): TokenizerState =
   ## Return the cached state entering `startLine`, or a fresh state when that
-  ## row is outside the cache or belongs to another syntax backend. Default
-  ## states may fill a gap below an in-flight reparse's frontier.
+  ## row is outside the cache or belongs to another syntax backend.
   if startLine > 0 and startLine - 1 < incrHighlight.lineStates.len:
     let cached = incrHighlight.lineStates[startLine - 1]
     if cached.backend == incrHighlight.backend:
       return cached
   incrHighlight.freshTokenizerState(language)
 
-proc restartFromStart*(incrHighlight: IncrementalHighlight, language: SourceLanguage) =
-  ## Take the in-flight re-parse back to its first row, as when it starts
-  ## making colors, which the rows it has passed lack. The rows past its
-  ## frontier still hold states from before the edit, so it converges only
-  ## beyond that frontier.
-  let pr = incrHighlight.pendingReparse
-  if pr == nil:
-    return
-  pr.convergeBarrier = max(pr.convergeBarrier, pr.reparseEnd)
-  pr.currentStart = pr.reparseStart
-  pr.currentState = incrHighlight.cachedTokenizerState(pr.reparseStart, language)
-  when defined(moe.matter) or defined(features.moe.matter):
-    if pr.currentState.backend == hbMatter:
-      # Like a new flight, the restart gets one recovery attempt.
-      pr.currentState.matterState.failed = false
-  pr.reparseEnd = pr.reparseStart - 1
-  pr.staleTail = @[]
+proc initIncrementalHighlight*(
+    backend: HighlightBackend,
+    initialState: TokenizerState,
+    states: openArray[TokenizerState],
+    lineCount: int,
+): IncrementalHighlight =
+  ## The cache of a text of `lineCount` lines whose first ones have `states`.
+  IncrementalHighlight(
+    backend: backend,
+    initialState: initialState,
+    lineStates: initLineStateCache(states),
+    settled: states.len,
+    reuse: 0 .. -1,
+    lineCount: lineCount,
+  )
 
-proc matches*(
-    pr: PendingReparse,
-    anchor, lineCount, contentVersion: int,
-    reservedWords: seq[ReservedWord],
-): bool =
-  ## True when the live flight's saved inputs still match; a `false` result
-  ## means the flight is stale and must restart.
-  let versionMatches =
-    contentVersion == NoContentVersion or pr.contentVersion == NoContentVersion or
-    pr.contentVersion == contentVersion
-  pr.anchor == anchor and pr.lineCount == lineCount and versionMatches and
-    pr.reservedWords == reservedWords
+proc followLineCount(incrHighlight: IncrementalHighlight, lineCount: int) =
+  ## Take `lineCount` lines as what the last write left. Another number than
+  ## before moved the rows below it, whose states are of no use then.
+  if lineCount != incrHighlight.lineCount:
+    incrHighlight.lineCount = lineCount
+    incrHighlight.reuse = 0 .. -1
+    incrHighlight.settled = min(incrHighlight.settled, lineCount)
+
+proc noteWrite*(incrHighlight: IncrementalHighlight, rows: Slice[int], lineCount: int) =
+  ## `rows` of the text are written, which has `lineCount` lines before that:
+  ## `followLineCount` sees afterwards whether it changed them.
+  if incrHighlight == nil or rows.a > rows.b:
+    return
+  incrHighlight.followLineCount(lineCount)
+  template reuse(): untyped =
+    incrHighlight.reuse
+
+  # A small margin covers tokens spanning the boundary.
+  let
+    kept = max(0, rows.a - 2)
+    above = reuse.a .. min(reuse.b, kept - 1)
+  # Only one run is kept. The one further down saves the most.
+  # The state the last of `rows` had still tells what the next was parsed from.
+  reuse.a = max(reuse.a, rows.b)
+  if reuse.a > reuse.b:
+    reuse = rows.b .. incrHighlight.settled - 1
+  if reuse.a > reuse.b:
+    reuse = above
+  incrHighlight.settled = min(incrHighlight.settled, kept)
+  incrHighlight.retryFailed = true
 
 proc captureTokenizerState*(g: GeneralTokenizer): TokenizerState =
   ## Capture tokenizer state at a line boundary. CSS's `codeOnLine` is about
@@ -560,7 +551,8 @@ proc rowWindow(segs: openArray[ColorSegment], firstRow, lastRow: int): (int, int
 type
   RowColors* = object
     ## The color segments that touch one row, read in place: look a row up
-    ## again once the segments change. The default has none.
+    ## again once the segments change. Without `source` there are none, and the
+    ## overlays still go by `row`.
     row: int
     source: Highlight ## Holds the segments
     first, last: int ## `source.colorSegments[first ..< last]`
@@ -577,6 +569,10 @@ proc rowColors*(highlight: Highlight, row: int): RowColors =
   ## The colors of `row`.
   let (first, last) = highlight.colorSegments.rowWindow(row, row)
   RowColors(row: row, source: highlight, first: first, last: last)
+
+proc noColors*(row: int): RowColors =
+  ## `row` without colors of its own.
+  RowColors(row: row)
 
 proc segmentIndex*(colors: RowColors, walk: var SegmentWalk, col: int): int =
   ## The segment holding column `col` of the row, or -1 for none. The procs
@@ -1253,12 +1249,13 @@ when defined(moe.matter) or defined(features.moe.matter):
       reservedWords: seq[ReservedWord],
       language: SourceLanguage,
       tailSegments: seq[ColorSegment],
-      colors: bool,
+      colors, timed: bool,
   ): tuple[segments: seq[ColorSegment], lineStates: seq[TokenizerState]] =
     let
       # Bare CR is a character in a buffer line, not an extra cached row.
       lines = bufferStr.split('\n')
       words = reservedWords.filterIt(it.word.len > 0)
+      timeLimitMs = if timed: MatterTimeLimitMs else: 0
     var
       state = initialState.matterState
       tailIndex = 0
@@ -1270,7 +1267,7 @@ when defined(moe.matter) or defined(features.moe.matter):
           else:
             ""
         row = startLine + offset
-        parsed = tokenizeMatterLine(line, language, state)
+        parsed = tokenizeMatterLine(line, language, state, timeLimitMs)
       if not colors:
         state = parsed.nextState
         result.lineStates.add(TokenizerState(backend: hbMatter, matterState: state))
@@ -1347,10 +1344,10 @@ when defined(moe.matter) or defined(features.moe.matter):
 
 const MultiLineKinds* =
   {gtLongComment, gtDocLongComment, gtLongStringLit, gtStringLit, gtKey, gtCharLit}
-  ## States of a token running over a line boundary. A state captured there
-  ## holds the depth where the token ended (nested comments), so a parse may
-  ## not start from it. `gtStringLit`/`gtKey`/`gtCharLit` cover strings that
-  ## span lines; `gtCData` has no auxiliary state.
+  ## States of a token running over a line boundary: one captured there is
+  ## `inexact`, unless the parse ended with the line. `gtStringLit`/`gtKey`/
+  ## `gtCharLit` cover strings that span lines; `gtCData` has no auxiliary
+  ## state.
 
 proc carryLineContext(
     language: SourceLanguage,
@@ -1388,9 +1385,11 @@ proc initHighlightIncrementalFromStr*(
     language: SourceLanguage,
     tailSegments: seq[ColorSegment] = @[],
     colors = true,
+    timed = true,
 ): tuple[segments: seq[ColorSegment], lineStates: seq[TokenizerState]] =
   ## Core implementation that works directly with a pre-built buffer string.
-  ## Without `colors`, only the line states are made.
+  ## Without `colors`, only the line states are made. Without `timed`, Matter
+  ## has no time limit: for lines known to parse within it.
   ##
   ## Guarantees `lineStates.len == endLine - startLine + 1` — one entry per
   ## line in the range, where `lineStates[i]` is the state entering line
@@ -1401,7 +1400,7 @@ proc initHighlightIncrementalFromStr*(
     if initialState.backend == hbMatter:
       return initMatterHighlight(
         bufferStr, startLine, endLine, initialState, reservedWords, language,
-        tailSegments, colors,
+        tailSegments, colors, timed,
       )
 
   var
@@ -1575,7 +1574,7 @@ proc initHighlightIncrementalFromStr*(
   # above), this also pads the remaining line boundaries with the stop state:
   # consumers rely on one state per line in [startLine, endLine] — a short
   # array would index out of bounds in the chunked drivers and desynchronize
-  # `parsedUpTo` from the cache (see `continueInitialHighlight`).
+  # the settled lines from the cache (see `advanceParse`).
   # The padded lines carry no segments (un-highlighted) and resume from the
   # stop state — degraded but stable, matching the break's intent.
   #
@@ -1603,6 +1602,10 @@ proc initHighlightIncrementalFromStr*(
 
   # No lexer writes this context, so `token.lang` still holds the entering value.
   carryLineContext(language, lineStates, bufferStr, token.lang)
+
+  # The last one is where the lexer stopped, so it is exact inside a token too.
+  for i in 0 ..< lineStates.high:
+    lineStates[i].inexact = lineStates[i].state in MultiLineKinds
 
   when defined(debugHighlight):
     # The padding above only fixes the short direction; over-length would mean
@@ -1647,26 +1650,60 @@ proc initHighlightIncrementalFromStr*(
 
   return (segments: merged, lineStates: lineStates)
 
+type CappedText* = object ## Lines joined for a tokenizer by `addLine`.
+  str: string
+  tails: seq[ColorSegment]
+  rows: int
+
+proc addLine*(text: var CappedText, line: string, maxLineLen: int) =
+  ## Add `line` and its `\n`, cut after `maxLineLen` characters so the
+  ## tokenizer never sees the excess (bounds per-line work to O(cap)). A cut
+  ## line gets a default-colored "tail" segment over the dropped remainder, on
+  ## its row counted from the first line added. `maxLineLen <= 0` disables
+  ## capping.
+  # Quick reject: byteLen <= cap implies charLen <= cap, so no capping. Only
+  # genuinely long lines pay for the character scan.
+  var whole = true
+  if maxLineLen > 0 and line.len > maxLineLen:
+    # charSubStr scans at most `maxLineLen` characters and returns the whole
+    # string when the line has <= maxLineLen of them, so `head.len < line.len`
+    # exactly means it was truncated.
+    let head = line.charSubStr(0, maxLineLen)
+    if head.len < line.len:
+      whole = false
+      text.str.add head
+      # lastColumn over-estimates the real column (byte length is an upper
+      # bound); safe because the renderer queries getColorPair per real
+      # character, so columns past the line end are never looked up.
+      text.tails.add ColorSegment(
+        firstRow: text.rows,
+        firstColumn: maxLineLen,
+        lastRow: text.rows,
+        lastColumn: line.len - 1,
+        color: EditorColorPairIndex.default,
+        style: defaultStyle,
+      )
+  if whole:
+    text.str.add line
+  text.str.add '\n'
+  inc text.rows
+
 proc buildBufferStrCapped*(
     lines: seq[string], startLine, endLine, maxLineLen: int
 ): tuple[str: string, tails: seq[ColorSegment]] =
   ## Join `lines[startLine..endLine]`, each ending with its `\n` (the last
   ## too, so a lexer reads a chunk's last line as it does in a full parse, not
-  ## at the end of input), truncating any line longer
-  ## than `maxLineLen` runes so the tokenizer never sees the excess (bounds
-  ## per-line work to O(cap)). Each truncated line emits a default-colored "tail"
-  ## segment over the dropped remainder. `maxLineLen <= 0` disables capping. Tail
+  ## at the end of input) and cut at `maxLineLen` (see `addLine`). Tail
   ## rows are 0-based relative to `startLine`, matching how
   ## `initHighlightIncrementalFromStr` maps every other row.
   let rangeEnd = min(endLine, lines.high)
-  let capping = maxLineLen > 0
   # Upper bound on a capped line's byte contribution (maxLineLen runes <=
   # maxLineLen*4 UTF-8 bytes); summing full lengths would reserve O(full line)
   # for a huge truncated line. newStringOfCap only takes a hint, so an upper
   # bound is fine. Saturate the *4 so an absurdly large cap can't overflow to a
   # negative capacity.
   let capBytesHint =
-    if not capping or maxLineLen > high(int) div 4:
+    if maxLineLen <= 0 or maxLineLen > high(int) div 4:
       high(int)
     else:
       maxLineLen * 4
@@ -1674,35 +1711,11 @@ proc buildBufferStrCapped*(
   for i in startLine .. rangeEnd:
     let contrib = min(lines[i].len, capBytesHint)
     totalLen += contrib + 1 # '\n'
-  result.str = newStringOfCap(totalLen)
+  var text = CappedText(str: newStringOfCap(totalLen))
   for i in startLine .. rangeEnd:
-    let line = lines[i]
-    # Quick reject: byteLen <= cap implies charLen <= cap, so no capping. Only
-    # genuinely long lines pay for the character scan.
-    if capping and line.len > maxLineLen:
-      # charSubStr scans at most `maxLineLen` characters and returns the whole
-      # string when the line has <= maxLineLen of them, so `head.len < line.len`
-      # exactly means it was truncated.
-      let head = line.charSubStr(0, maxLineLen)
-      if head.len < line.len:
-        result.str.add head
-        # lastColumn over-estimates the real column (byte length is an upper
-        # bound); safe because the renderer queries getColorPair per real
-        # character, so columns past the line end are never looked up.
-        result.tails.add ColorSegment(
-          firstRow: i - startLine,
-          firstColumn: maxLineLen,
-          lastRow: i - startLine,
-          lastColumn: line.len - 1,
-          color: EditorColorPairIndex.default,
-          style: defaultStyle,
-        )
-      else:
-        result.str.add line
-    else:
-      result.str.add line
-    result.str.add '\n'
-  result.str.spaceNuls()
+    text.addLine(lines[i], maxLineLen)
+  text.str.spaceNuls()
+  (move text.str, move text.tails)
 
 proc initHighlightIncremental*(
     lines: seq[string],
@@ -1712,12 +1725,10 @@ proc initHighlightIncremental*(
     reservedWords: seq[ReservedWord],
     language: SourceLanguage,
     maxLineLen: int = 0,
-    colors = true,
 ): tuple[segments: seq[ColorSegment], lineStates: seq[TokenizerState]] =
   ## Parse lines[startLine..endLine] and produce color segments with matching
   ## row numbers. `lines` must contain entries at indices startLine..endLine.
   ## `maxLineLen` caps per-line tokenization (see `buildBufferStrCapped`).
-  ## Without `colors`, only the line states are made.
   if language == SourceLanguage.langNone or lines.len == 0:
     return (segments: @[], lineStates: @[])
   let (bufferStr, tails) = buildBufferStrCapped(lines, startLine, endLine, maxLineLen)
@@ -1729,313 +1740,207 @@ proc initHighlightIncremental*(
     reservedWords,
     language,
     tails,
-    colors,
   )
 
-proc segmentCutIndex*(segs: openArray[ColorSegment], row: int): int =
-  ## Index `i` such that `segs[0 ..< i]` keeps every segment on rows below
-  ## `row` and drops the rest. `segs` must be sorted by `firstRow` (the
-  ## parsers emit single-row segments in row order). The same "first index
-  ## with `firstRow >= row`" query as the splice search in
-  ## `updateHighlightIncremental`, kept named for the cut semantics.
-  segs.lowerBound(row) do(seg: ColorSegment, line: int) -> int:
-    cmp(seg.firstRow, line)
+proc parseLineStates*(
+    lines: seq[string],
+    startLine: int,
+    initialState: TokenizerState,
+    language: SourceLanguage,
+    maxLineLen: int,
+): seq[TokenizerState] =
+  ## The tokenizer state at the end of each of `lines`, the rows from
+  ## `startLine` on, entered in `initialState`. Read `ChunkSize` lines at a
+  ## time, so that an exact state is never further up than that.
+  if language == SourceLanguage.langNone:
+    return @[]
+  result = newSeqOfCap[TokenizerState](lines.len)
+  var first = 0
+  while first < lines.len:
+    let
+      last = min(first + ChunkSize - 1, lines.high)
+      (bufferStr, _) = buildBufferStrCapped(lines, first, last, maxLineLen)
+      entering =
+        if first == 0:
+          initialState
+        else:
+          result[^1]
+    result.add initHighlightIncrementalFromStr(
+      bufferStr,
+      startLine + first,
+      startLine + last,
+      entering,
+      @[],
+      language,
+      colors = false,
+    ).lineStates
+    first = last + 1
 
-proc reserveSegments*(segs: var seq[ColorSegment], need, parsedRows, totalRows: int) =
-  ## Make room for `need` segments covering the first `parsedRows` rows,
-  ## sized for all `totalRows` at that density. Growing by a factor instead
-  ## leaves every outgrown block behind (the allocator keeps it), while
-  ## capacity never written costs no resident memory.
-  if need <= segs.capacity:
-    return
-  let estimate = need * totalRows div max(1, parsedRows)
-  var grown = newSeqOfCap[ColorSegment](max(need, estimate + estimate div 2))
-  grown.add(segs)
-  segs = move grown
+proc resumePoint*(
+    incrHighlight: IncrementalHighlight, line, reach, settled: int
+): Option[tuple[line: int, state: TokenizerState]] =
+  ## Where the builtin tokenizer can start and read `line` as a full parse
+  ## does, with the state to start from: the nearest line at most `reach` above
+  ## `line` whose cached entering state is among the first `settled`, the ones
+  ## up to date, and exact, or line 0 (start fresh there). None when there is
+  ## no such line. The state may be one inside a token begun further up.
+  for start in countdown(line, max(0, line - reach)):
+    if start == 0:
+      return some((0, TokenizerState()))
+    if start - 1 < settled:
+      let s = incrHighlight.lineStates[start - 1]
+      if s.backend == hbBuiltin and not s.inexact:
+        return some((start, s))
 
-proc updateHighlightIncremental*(
+type ColorRun* = object ## The colors of consecutive rows, made together.
+  firstRow*, lastRow*: int
+  colors*: Highlight
+
+const
+  ColorRunRows* = 50 ## Rows a `colorRun` makes at most.
+  ColorRunBytes = 32 * 1024
+    ## Text past which a `colorRun` takes no more rows: long lines, of which a
+    ## screen shows few. It takes as much as it read above them if that is more.
+
+proc colorRun*(
+    incrHighlight: IncrementalHighlight,
+    line, lineCount, settled: int,
+    addRow: proc(text: var CappedText, row: int),
+    reservedWords: seq[ReservedWord],
+    language: SourceLanguage,
+): ColorRun =
+  ## The colors a full parse gives the rows from `line` on, for a screen's
+  ## worth of them, from the states cached at the ends of lines. `line` must be
+  ## among the first `settled`, whose states are up to date; the rows after it
+  ## come out right whatever their states are, as the text alone decides them.
+  ## `addRow` adds a row's line.
+  var
+    start = line
+    stop = min(lineCount, line + ColorRunRows)
+    state: TokenizerState
+  if incrHighlight.backend == hbBuiltin:
+    (start, state) = incrHighlight.resumePoint(line, line, line).get
+  else:
+    # Its states are exact at every line.
+    state = incrHighlight.cachedTokenizerState(line, language)
+    when defined(moe.matter) or defined(features.moe.matter):
+      if state.backend == hbMatter:
+        # A re-parse that retried after a failure starts below a state that
+        # still says failed; the line's own state tells what it did.
+        let failed = incrHighlight.lineStates[line].matterState.failed
+        state.matterState.failed = failed
+        # Whether a line failed is not up to its text but to the parse, so the
+        # run ends where that changes or is not known yet.
+        for row in line + 1 ..< stop:
+          if row >= settled or incrHighlight.lineStates[row].matterState.failed != failed:
+            stop = row
+            break
+
+  var text: CappedText
+  for row in start .. line - 1:
+    text.addRow(row)
+  let above = text.str.len
+  # The next run reads the rows above again, so few rows must not cost many.
+  let enough = max(ColorRunBytes, above)
+  var last = line
+  text.addRow(line)
+  while last + 1 < stop and text.str.len - above < enough:
+    inc last
+    text.addRow(last)
+  text.str.spaceNuls()
+
+  var made = initHighlightIncrementalFromStr(
+    text.str,
+    start,
+    last,
+    state,
+    reservedWords,
+    language,
+    text.tails,
+    timed = false, # The parse told which lines fail.
+  )
+  template segments(): untyped =
+    made.segments
+
+  if start < line:
+    let (first, _) = segments.rowWindow(line, last)
+    segments = segments[first .. ^1]
+  ColorRun(firstRow: line, lastRow: last, colors: Highlight(colorSegments: segments))
+
+proc advanceParse*(
+    incrHighlight: IncrementalHighlight,
     lineCount: int,
     getLine: proc(i: int): string,
-    incrHighlight: var IncrementalHighlight,
-    segments: var seq[ColorSegment],
-    changedStartLine: int,
-    reservedWords: seq[ReservedWord],
     language: SourceLanguage,
     maxLineLen: int,
     budgetLines: int,
-    contentVersion: int,
     parsedLines: var int,
-    colors = true,
 ): bool =
-  ## Re-parse highlighting from `changedStartLine` in chunks, stopping when
-  ## the tokenizer state converges with the cached state; re-parses to EOF
-  ## otherwise (e.g. after a line-count change). `segments` are the ones
-  ## `incrHighlight` was built with, updated in place.
-  ##
-  ## `budgetLines` bounds per-call work (chunks are atomic, so one may
-  ## slightly exceed it); `<= 0` = unlimited. Returns true while the re-parse
-  ## is in flight (progress in `incrHighlight.pendingReparse`); call again to
-  ## resume, `false` once complete. `parsedLines` receives the actual lines
-  ## parsed. While in flight, segments from the re-parse start are trimmed
-  ## and re-appended call by call, so a render never shows stale colours.
-  ## A re-parse that ends within one call swaps its rows in place instead.
-  ## Without `colors`, only the line states are made and `segments` stay
-  ## empty.
-
-  let lastLine = lineCount - 1
-  let budgeted = budgetLines > 0
-  var budgetRemaining = budgetLines
+  ## Parse on from the settled lines, whether a write or the load left the rest
+  ## to do, until every line is settled. `budgetLines` bounds the work of a
+  ## call (chunks are atomic, so one may slightly exceed it); `<= 0` is no
+  ## bound. Returns true while lines are left; call again to go on.
+  ## `parsedLines` receives the lines parsed.
   parsedLines = 0
+  if language == SourceLanguage.langNone:
+    return false
+  incrHighlight.followLineCount(lineCount)
+  template states(): untyped =
+    incrHighlight.lineStates
 
-  # A new edit, size/version/reserved-word change invalidates an in-flight
-  # re-parse; restart from the new anchor.
-  var pr = incrHighlight.pendingReparse
-  var inheritedTail: seq[ColorSegment]
-  var oldReparseStart = -1
-  var oldFrontier = -1
-  var tailAligned = true
-  var convergeBarrier = -1
-  if pr != nil and
-      not pr.matches(changedStartLine, lineCount, contentVersion, reservedWords):
-    # Inherit the discarded flight's original tail so an early-converging
-    # restart can re-attach rows past its frontier. A line-count change
-    # misaligns it, so drop it and disable convergence until EOF.
-    if pr.lineCount == lineCount:
-      inheritedTail = move pr.staleTail
-    tailAligned = pr.lineCount == lineCount and pr.tailAligned
-    oldReparseStart = pr.reparseStart
-    oldFrontier = pr.reparseEnd
-    # Suppress convergence where states are refreshed but the tail is
-    # original; take the max over restart chains.
-    convergeBarrier = max(oldFrontier, pr.convergeBarrier)
-    incrHighlight.pendingReparse = nil
-    pr = nil
+  template reuse(): untyped =
+    incrHighlight.reuse
 
-  var
-    reparseStart: int
-    initialState: TokenizerState
-    currentStart: int
-    currentState: TokenizerState
-    reparseEnd: int
-    staleTail: seq[ColorSegment]
-      ## Resumed flight: the segments from before it, from `reparseStart` on.
-    tailIdx = -1
-      ## Fresh flight that may converge: where those segments start in
-      ## `segments`. They stay there until this call ends, so a flight that
-      ## ends here copies none.
-    fresh: seq[ColorSegment] ## Segments re-parsed by this call while `tailIdx >= 0`.
+  while incrHighlight.settled < lineCount and
+      (budgetLines <= 0 or parsedLines < budgetLines):
+    # Back to a state a parse may start from. The rows on the way are parsed
+    # again, so they are not settled.
+    var first = incrHighlight.settled
+    while first > 0 and states[first - 1].inexact:
+      dec first
+    incrHighlight.settled = first
+    if reuse.a > reuse.b:
+      states.setLen(first)
 
-  if pr != nil:
-    # Resume the in-flight re-parse from where the previous call stopped.
-    currentStart = pr.currentStart
-    currentState = pr.currentState
-    reparseStart = pr.reparseStart
-    reparseEnd = pr.reparseEnd
-    staleTail = move pr.staleTail
-    tailAligned = pr.tailAligned
-    convergeBarrier = pr.convergeBarrier
-  else:
-    # A small backward margin covers tokens spanning the boundary.
-    reparseStart = max(0, changedStartLine - 2)
+    var
+      last = min(first + ChunkSize - 1, lineCount - 1)
+      meets = false
+    # End where there is an exact state to meet, if there is one.
+    for row in countdown(min(last, reuse.b), max(first, reuse.a)):
+      if not states[row].inexact:
+        last = row
+        meets = true
+        break
 
-    initialState = incrHighlight.cachedTokenizerState(reparseStart, language)
-
-    # Multi-line tokens record the depth at their completion, so restarting
-    # mid-token restores a stale depth; rewind to the token's opening line.
-    # Rewinding early is safe: the re-parse restarts from a cached state.
-    while initialState.backend == hbBuiltin and reparseStart > 0 and
-        initialState.state in MultiLineKinds:
-      dec reparseStart
-      initialState = incrHighlight.cachedTokenizerState(reparseStart, language)
-
-    if oldFrontier >= 0 and reparseStart > oldFrontier:
-      # Rows between the old frontier and the new anchor were trimmed but
-      # never re-parsed; restart from the old start line instead.
-      reparseStart = oldReparseStart
-      initialState = incrHighlight.cachedTokenizerState(reparseStart, language)
-
+    var entering = incrHighlight.cachedTokenizerState(first, language)
     when defined(moe.matter) or defined(features.moe.matter):
-      if initialState.backend == hbMatter:
-        # A timeout or grammar error remains sticky within one parse flight,
-        # but a later edit starts a new flight and gets one recovery attempt.
-        initialState.matterState.failed = false
+      if incrHighlight.retryFailed and entering.backend == hbMatter:
+        entering.matterState.failed = false
+    incrHighlight.retryFailed = false
 
-    # Line-count change: the pre-edit tail states describe shifted rows, so
-    # drop them until `refreshStateCache` refills.
-    if incrHighlight.lineStates.len != lineCount and
-        incrHighlight.lineStates.len > reparseStart:
-      incrHighlight.lineStates.setLen(reparseStart)
-      incrHighlight.keptStateRows = min(incrHighlight.keptStateRows, reparseStart)
+    var lines = newSeq[string](last - first + 1)
+    for i in first .. last:
+      lines[i - first] = getLine(i)
+    let made = parseLineStates(lines, first, entering, language, maxLineLen)
+    parsedLines += made.len
+    let met = meets and made[^1] == states[last]
+    for i, state in made:
+      if first + i < states.len:
+        states[first + i] = state
+      else:
+        states.add state
 
-    currentStart = reparseStart
-    currentState = initialState
-    reparseEnd = reparseStart - 1
-
-  # Convergence is only sound when the line count matches the cache; while a
-  # re-parse is in flight the cache only grows, so equality means no rows
-  # have shifted.
-  let canConverge = lineCount == incrHighlight.lineStates.len
-
-  if pr == nil:
-    if canConverge and tailAligned:
-      if oldReparseStart >= 0:
-        # Put the discarded flight's tail back in place of the rows it
-        # re-parsed from `reparseStart` on: the tail covers every row from
-        # `oldReparseStart`.
-        let keepTo = max(reparseStart, oldReparseStart)
-        segments.setLen(segments.segmentCutIndex(keepTo))
-        let fromIdx = inheritedTail.segmentCutIndex(keepTo)
-        if fromIdx < inheritedTail.len:
-          segments.add(inheritedTail.toOpenArray(fromIdx, inheritedTail.high))
-        inheritedTail = @[]
-      tailIdx = segments.segmentCutIndex(reparseStart)
+    if met:
+      incrHighlight.settled = reuse.b + 1
+      reuse = 0 .. -1
     else:
-      # The rows after the flight can never be re-attached.
-      segments.setLen(segments.segmentCutIndex(reparseStart))
+      incrHighlight.settled = last + 1
+      # The states above are of another parse than those below.
+      reuse.a = max(reuse.a, incrHighlight.settled)
 
-  var reparseDone = false
-  var convergedHandoff = -1
-
-  while currentStart <= lastLine:
-    let chunkEnd = min(currentStart + ChunkSize - 1, lastLine)
-
-    var chunkLines = newSeq[string](chunkEnd - currentStart + 1)
-    for i in currentStart .. chunkEnd:
-      chunkLines[i - currentStart] = getLine(i)
-    let (bufferStr, tails) =
-      buildBufferStrCapped(chunkLines, 0, chunkLines.high, maxLineLen)
-
-    let (newSegments, newLineStates) = initHighlightIncrementalFromStr(
-      bufferStr, currentStart, chunkEnd, currentState, reservedWords, language, tails,
-      colors,
-    )
-
-    let handoff = chunkEnd + 1
-    parsedLines += handoff - currentStart
-    if budgeted:
-      budgetRemaining -= handoff - currentStart
-
-    # Keep lines currentStart .. handoff - 1; segments stay sorted.
-    let segCut = newSegments.segmentCutIndex(handoff)
-    if segCut > 0:
-      if tailIdx >= 0:
-        fresh.add(newSegments.toOpenArray(0, segCut - 1))
-      else:
-        # `segments` ends at row `handoff - 1`. A band the load has not
-        # reached yet only makes the estimate low.
-        segments.reserveSegments(segments.len + segCut, handoff, lineCount)
-        segments.add(newSegments.toOpenArray(0, segCut - 1))
-    reparseEnd = handoff - 1
-
-    # Keep the per-line state cache fresh up to the frontier for render-side
-    # consumers (e.g. Markdown `isCodeBlockLine`). When the flight starts
-    # above the load frontier, the gap is filled with default
-    # `TokenizerState()`; consumers in that band must gate on `parsedUpTo`.
-    template refreshStateCache() =
-      if incrHighlight.lineStates.len < handoff:
-        incrHighlight.lineStates.setLen(min(lineCount, handoff))
-      for i in currentStart ..< handoff:
-        incrHighlight.lineStates[i] = newLineStates[i - currentStart]
-
-    if chunkEnd >= lastLine:
-      refreshStateCache()
-      reparseDone = true
-      break
-
-    currentState = newLineStates[handoff - currentStart - 1]
-
-    # If the state entering the next line matches the cache, later lines
-    # re-parse identically — stop. Only sound once past `changedStartLine`
-    # (the rewind may start above it, where the pre-edit content always
-    # matches) and past the barrier holding original tail segments.
-    if canConverge and tailAligned and reparseEnd >= changedStartLine and
-        (convergeBarrier < 0 or handoff - 1 > convergeBarrier) and
-        currentState == incrHighlight.lineStates[handoff - 1]:
-      convergedHandoff = handoff
-      refreshStateCache()
-      reparseDone = true
-      break
-
-    refreshStateCache()
-    currentStart = handoff
-
-    if budgeted and budgetRemaining <= 0:
-      break
-
-  if not reparseDone and currentStart <= lastLine:
-    # Budget exhausted: persist the progress for the next call. Set the rows
-    # not re-parsed yet aside, so a render shows none of them.
-    if tailIdx >= 0:
-      staleTail = segments[tailIdx .. ^1]
-      segments.setLen(tailIdx)
-      segments.add(fresh)
-    incrHighlight.pendingReparse = PendingReparse(
-      anchor: changedStartLine,
-      lineCount: lineCount,
-      contentVersion: contentVersion,
-      reservedWords: reservedWords,
-      reparseStart: reparseStart,
-      currentStart: currentStart,
-      currentState: currentState,
-      reparseEnd: reparseEnd,
-      staleTail: move staleTail,
-      tailAligned: tailAligned,
-      convergeBarrier: convergeBarrier,
-    )
-    return true
-
-  # Re-parse complete: on early convergence, keep the rows past it (they are
-  # unchanged); otherwise the re-parse reached EOF.
-  let converged = convergedHandoff >= 0
-  if tailIdx >= 0:
-    let tailEnd =
-      if converged:
-        segments.segmentCutIndex(convergedHandoff)
-      else:
-        segments.len
-    segments.replaceSegments(tailIdx, tailEnd, fresh)
-  elif converged:
-    let tailStart = staleTail.segmentCutIndex(convergedHandoff)
-    if tailStart < staleTail.len:
-      segments.add(staleTail.toOpenArray(tailStart, staleTail.high))
-
-  incrHighlight.lineStates.setLen(lineCount)
-
-  # If the flight started at or before the load frontier, advance it to the
-  # rows it made (else an edit during an incomplete load would re-parse the
-  # tail twice); otherwise keep it so the load re-parses the uncovered band.
-  # Past an early convergence, the colors kept are those of the load: none
-  # beyond its frontier, while `followSyntax` has the load build them again.
-  let madeRows = if converged: convergedHandoff else: lineCount
-  # Both shrink with the buffer.
-  if reparseStart <= incrHighlight.parsedUpTo + 1:
-    incrHighlight.parsedUpTo = max(incrHighlight.parsedUpTo, madeRows - 1)
-  incrHighlight.parsedUpTo = min(incrHighlight.parsedUpTo, lastLine)
-  if reparseStart <= incrHighlight.keptStateRows:
-    incrHighlight.keptStateRows = max(incrHighlight.keptStateRows, madeRows)
-  incrHighlight.keptStateRows = min(incrHighlight.keptStateRows, lineCount)
-
-  incrHighlight.pendingReparse = nil
-  return false
-
-proc updateHighlightIncremental*(
-    lineCount: int,
-    getLine: proc(i: int): string,
-    incrHighlight: var IncrementalHighlight,
-    segments: var seq[ColorSegment],
-    changedStartLine: int,
-    reservedWords: seq[ReservedWord],
-    language: SourceLanguage,
-    maxLineLen: int = 0,
-    budgetLines: int = 0,
-    contentVersion: int = NoContentVersion,
-): bool {.discardable.} =
-  ## Overload without the parsed-line reporting.
-  var parsedLines: int
-  result = updateHighlightIncremental(
-    lineCount, getLine, incrHighlight, segments, changedStartLine, reservedWords,
-    language, maxLineLen, budgetLines, contentVersion, parsedLines,
-  )
+  if incrHighlight.settled >= lineCount:
+    states.setLen(lineCount)
+  incrHighlight.settled < lineCount
 
 var
   filetypeExtensions: Table[string, SourceLanguage]

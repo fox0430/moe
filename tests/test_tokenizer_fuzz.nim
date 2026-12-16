@@ -25,7 +25,7 @@
 ## * `checkTokenStream` drives `getNextToken` over the whole input, and from the
 ##   state cached at each line boundary. It fails on any `Defect`, on a token
 ##   outside the buffer, and on a stream that does not reach EOF.
-## * `checkEditedRow` runs `updateHighlightIncremental` on each row and fails if
+## * `checkEditedRow` runs `advanceParse` on each row and fails if
 ##   the result differs from a full parse.
 ##
 ## Every language is covered automatically; adding a `SourceLanguage` member
@@ -48,6 +48,7 @@ import std/[os, random, sequtils, strutils, unicode, unittest]
 import ../src/moepkg/celina_backend except defaultStyle
 import ../src/moepkg/highlight
 import ../src/moepkg/syntax/[tokenizer, dispatch]
+import highlight_test_helper
 
 const
   ## One-character pieces plus the delimiters that make state machines (quotes,
@@ -173,8 +174,8 @@ proc checkEditedRow(language: SourceLanguage, src: string): string =
       let full = Highlight(colorSegments: segments)
       for row in 0 .. lines.high:
         var segs = segments
-        var incr = IncrementalHighlight(lineStates: initLineStateCache(states))
-        updateHighlightIncremental(
+        var incr = parsedCache(states)
+        reparseAndDraw(
           lines.len, getLine, incr, segs, row, @ReservedWords, language, maxLineLen
         )
         let differing = firstRowDiffering(lines, Highlight(colorSegments: segs), full)

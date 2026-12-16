@@ -17,7 +17,7 @@
 #                                                                              #
 #[############################################################################]#
 
-import std/[unittest, strutils, options, deques, os]
+import std/[unittest, strutils, options, deques, os, sequtils]
 
 import pkg/results
 
@@ -637,97 +637,89 @@ suite "Buffer - withTransaction scope guard":
     check "Failed to undo change" in caught
     check not b.inTransaction
 
-suite "Buffer - Transaction lastChangedLines":
-  test "commitTransaction updates lastChangedLines to minimum line":
-    # Regression test: commitTransaction must set lastChangedLines to the
-    # minimum changed line so incremental highlighting re-parses correctly.
-    let b = newTextBuffer("line0\nline1\nline2\nline3\nline4")
-    check b.len == 5
+suite "Buffer - what the highlight parses again":
+  # `settled` is how far the parse stands, two rows above the topmost write,
+  # and `reuse` the rows it may meet again, from the last write on.
+  for backend in [GapBuffer, SqrtDecomp, Rope, PieceTable]:
+    proc parsed(lines: int): TextBuffer =
+      result = newTextBuffer(newSeqWith(lines, "int a;").join("\n"), backend = backend)
+      result.setSyntaxLanguage(SourceLanguage.langC)
+      result.highlightNeedsUpdate = true
+      result.updateHighlight()
+      doAssert result.incrementalHighlight.settled == lines
 
-    discard b.beginTransaction("multi-line delete")
-    # Delete from multiple lines (simulating visual block delete)
-    discard b.deleteRange(
-      BufferPosition(line: 0, column: 0), BufferPosition(line: 0, column: 3)
-    )
-    discard b.deleteRange(
-      BufferPosition(line: 1, column: 0), BufferPosition(line: 1, column: 3)
-    )
-    discard b.deleteRange(
-      BufferPosition(line: 2, column: 0), BufferPosition(line: 2, column: 3)
-    )
-    discard b.commitTransaction()
+    template left(b: TextBuffer): untyped =
+      (b.incrementalHighlight.settled, b.incrementalHighlight.reuse)
 
-    # lastChangedLines should be 0 (minimum), not 2 (last change)
-    check b.lastChangedLines == 0
+    proc write(b: TextBuffer, line: int) =
+      doAssert b.insertText(BufferPosition(line: line, column: 0), "x").isOk
 
-  test "commitTransaction with single change":
-    let b = newTextBuffer("hello\nworld")
+    test $backend & ": from the topmost to the last of the edits":
+      let b = parsed(20)
+      b.write(12)
+      check b.highlightNeedsUpdate
+      check b.left == (10, 12 .. 19)
+      b.write(5)
+      b.write(15)
+      check b.left == (3, 15 .. 19)
 
-    discard b.beginTransaction("single")
-    discard b.insertText(BufferPosition(line: 1, column: 5), "!")
-    discard b.commitTransaction()
+    test $backend & ": an edit after an update is on its own":
+      let b = parsed(20)
+      b.write(5)
+      b.updateHighlight()
+      check not b.highlightLeft
+      b.write(12)
+      check b.left == (10, 12 .. 19)
 
-    check b.lastChangedLines == 1
+    test $backend & ": a transaction counts each of its edits":
+      let b = parsed(20)
+      discard b.beginTransaction("edits")
+      b.write(12)
+      b.write(5)
+      discard b.commitTransaction()
+      check b.left == (3, 12 .. 19)
 
-  test "commitTransaction with empty transaction":
-    let b = newTextBuffer("hello")
-    let valBefore = b.lastChangedLines
+    test $backend & ": an empty transaction writes nothing":
+      let b = parsed(20)
+      discard b.beginTransaction("empty")
+      discard b.commitTransaction()
+      check not b.highlightNeedsUpdate
+      check not b.highlightLeft
 
-    discard b.beginTransaction("empty")
-    discard b.commitTransaction()
+    test $backend & ": undo, redo and rollback reach the rows they change":
+      let b = parsed(20)
+      discard b.beginTransaction("edits")
+      b.write(12)
+      b.write(5)
+      discard b.commitTransaction()
+      b.updateHighlight()
+      check b.undo().isOk
+      check b.highlightNeedsUpdate
+      check b.left == (3, 12 .. 19)
+      b.updateHighlight()
+      check b.redo().isOk
+      check b.left == (3, 12 .. 19)
+      b.updateHighlight()
+      discard b.beginTransaction("edits")
+      b.write(9)
+      discard b.rollbackTransaction()
+      check b.left == (7, 9 .. 19)
 
-    # lastChangedLines should be unchanged
-    check b.lastChangedLines == valBefore
-
-  test "consecutive edits keep minimum lastChangedLines while pending":
-    # Regression test: a second edit further down before updateHighlight
-    # consumes the pending anchor must not move the anchor past the first
-    # edit, or the first edit's line keeps a stale highlight.
-    let b = newTextBuffer("l0\nl1\nl2\nl3\nl4\nl5\nl6\nl7\nl8\nl9\nl10")
-
-    discard b.insertText(BufferPosition(line: 2, column: 0), "x")
-    discard b.insertText(BufferPosition(line: 10, column: 0), "y")
-
-    check b.highlightNeedsUpdate
-    check b.lastChangedLines == 2
-
-  test "edit after consumed update starts a fresh anchor":
-    let b = newTextBuffer("l0\nl1\nl2\nl3\nl4\nl5")
-
-    discard b.insertText(BufferPosition(line: 1, column: 0), "x")
-    check b.lastChangedLines == 1
-
-    # Simulate updateHighlight consuming the pending update.
-    b.highlightNeedsUpdate = false
-
-    discard b.insertText(BufferPosition(line: 4, column: 0), "y")
-    check b.lastChangedLines == 4
-
-  test "commitTransaction keeps pending pre-transaction anchor":
-    let b = newTextBuffer("l0\nl1\nl2\nl3\nl4\nl5\nl6\nl7\nl8\nl9\nl10\nl11\nl12")
-
-    discard b.insertText(BufferPosition(line: 2, column: 0), "x")
-    discard b.beginTransaction("later lines")
-    discard b.insertText(BufferPosition(line: 10, column: 0), "y")
-    discard b.insertText(BufferPosition(line: 12, column: 0), "z")
-    discard b.commitTransaction()
-
-    check b.lastChangedLines == 2
-
-  test "undo after consumed update re-anchors at the undone line":
-    let b = newTextBuffer("l0\nl1\nl2\nl3\nl4\nl5")
-
-    discard b.insertText(BufferPosition(line: 0, column: 0), "x")
-    b.highlightNeedsUpdate = false
-    b.lastChangedLines = 0
-
-    discard b.insertText(BufferPosition(line: 4, column: 0), "y")
-    b.highlightNeedsUpdate = false
-
-    let r = b.undo()
-    check r.isOk
-    check b.highlightNeedsUpdate
-    check b.lastChangedLines == 4
+    test $backend & ": no row is met again once lines moved":
+      let b = parsed(20)
+      check b.insertText(BufferPosition(line: 5, column: 0), "x\n").isOk
+      check b.deleteLine(15).isOk
+      check b.len == 20
+      # The states below are of other rows, though as many as before.
+      var parsed = 0
+      check not b.updateHighlight(0, parsed)
+      check parsed == 17
+      check b.undo().isOk
+      check not b.updateHighlight(0, parsed)
+      check parsed >= 5
+      check b.undo().isOk
+      check not b.updateHighlight(0, parsed)
+      check parsed == 17
 
 suite "Buffer - Modified Flag":
   test "isModified returns false for new buffer":
@@ -1022,15 +1014,8 @@ suite "Buffer - Redo with Newlines and Highlighting":
     check b.getLine(0) == "func test() {"
     check b.getLine(1) == "  return"
 
-    # Update highlighting after redo - should not crash or create invalid segments
+    # Update highlighting after redo - should not crash
     b.updateHighlight()
-
-    # Verify highlight segments don't reference invalid line numbers
-    if b.highlight.colorSegments.len > 0:
-      for seg in b.highlight.colorSegments:
-        # All segments should reference lines within buffer bounds
-        check seg.firstRow < b.len
-        check seg.lastRow < b.len
 
   test "multiple redo with newlines":
     let b = newTextBuffer("start")
@@ -2342,22 +2327,25 @@ suite "Buffer - joined undo entries":
       setConfiguredBackend(backend)
       defer:
         setConfiguredBackend(GapBuffer)
-      let b = newTextBuffer("a\nb\nc\nd\ne")
+      let b = newTextBuffer("a\nb\nc\nd\ne\nf\ng")
+      b.setSyntaxLanguage(SourceLanguage.langC)
       let point = b.undoJoinPoint()
-      check b.insertIn(BufferPosition(line: 3, column: 0), "1").isOk
-      check b.insertIn(BufferPosition(line: 1, column: 0), "2").isOk
+      check b.insertIn(BufferPosition(line: 5, column: 0), "1").isOk
+      check b.insertIn(BufferPosition(line: 3, column: 0), "2").isOk
       b.joinUndoSince(point)
-      b.highlightNeedsUpdate = false
+      b.updateHighlight()
       let undone = b.undo()
       check undone.isOk
       check b.highlightNeedsUpdate
-      check b.lastChangedLines == 1
+      check b.incrementalHighlight.settled == 1
+      check b.incrementalHighlight.reuse == 5 .. 6
       # The cursor goes to the first change, as in Vim.
-      check undone.get.line == 3
-      b.highlightNeedsUpdate = false
+      check undone.get.line == 5
+      b.updateHighlight()
       check b.redo().isOk
       check b.highlightNeedsUpdate
-      check b.lastChangedLines == 1
+      check b.incrementalHighlight.settled == 1
+      check b.incrementalHighlight.reuse == 5 .. 6
 
     test $backend & ": a count counts joined entries once":
       setConfiguredBackend(backend)

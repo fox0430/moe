@@ -7,7 +7,9 @@ import pkg/celina
 when defined(moe.matter) or defined(features.moe.matter):
   import std/[sequtils, tables]
   import ../src/moepkg/unicode_utils
+  import ../src/moepkg/syntax/matter_backend
   import matter_test_grammars
+  import highlight_test_helper
 
   suite "Matter highlight edge cases":
     test "capped Unicode tails remain plain and reserved words use editor columns":
@@ -72,6 +74,47 @@ when defined(moe.matter) or defined(features.moe.matter):
       check segments.allIt(it.color == EditorColorPairIndex.default)
       check segments.len == 4
 
+    test "a row the parse read keeps its colors past the time limit of a draw":
+      # Too many steps for a line with a time limit, few enough for one without.
+      const grammar = """
+{
+  "scopeName": "source.nim",
+  "patterns": [
+    {"match": "(a|aa)+\\1c", "name": "string.nim"},
+    {"match": "\\bproc\\b", "name": "keyword.nim"}
+  ]
+}
+"""
+      const line = "proc aaaaaaaaaaaaaaaaaaaaa"
+      let
+        seed = newTokenizerState(
+          hbMatter, langNim, MatterGrammarSet(nil).withMatterGrammar(langNim, grammar)
+        )
+        limited = tokenizeMatterLine(line, langNim, seed.matterState)
+        read = tokenizeMatterLine(line, langNim, seed.matterState, timeLimitMs = 0)
+      check limited.nextState.failed == (MatterTimeLimitMs > 0)
+      require not read.nextState.failed
+
+      proc colorOf(state: MatterLineState): EditorColorPairIndex =
+        let parse = initIncrementalHighlight(
+          hbMatter, seed, [TokenizerState(backend: hbMatter, matterState: state)], 1
+        )
+        let run = parse.colorRun(
+          0,
+          1,
+          1,
+          proc(text: var CappedText, row: int) =
+            text.addLine(line, 0),
+          @[],
+          langNim,
+        )
+        run.colors.getColorPair(0, 0)
+
+      check colorOf(read.nextState) == keyword
+      var failed = read.nextState
+      failed.failed = true
+      check colorOf(failed) == EditorColorPairIndex.default
+
     test "backend reload preserves semantic and diagnostic overlays":
       let text = "let x = 1 # https://example.com\nlet y = 2"
       let buffer = newTextBuffer(text)
@@ -105,8 +148,8 @@ when defined(moe.matter) or defined(features.moe.matter):
         discard buffer.updateHighlight()
         check buffer.highlight == original
         check buffer.highlight.semanticContentVersion == buffer.contentVersion
-        check buffer.highlight.getColorPair(0, 4) == functionName
-        check buffer.highlight.getColorPair(1, 0) == syntaxCheckErr
+        check buffer.getColorPair(0, 4) == functionName
+        check buffer.getColorPair(1, 0) == syntaxCheckErr
         check Undercurl in buffer.highlight.getSegmentModifiers(1, 0)
 else:
   suite "Matter-disabled configuration":

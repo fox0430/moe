@@ -258,7 +258,7 @@ proc yamlNextToken*(g: var GeneralTokenizer) =
       of '\0':
         # End of buffer is NOT end of string: keep the in-string state so the
         # final boundary capture stays truthful. A chunked parse
-        # (`updateHighlightIncremental`/`continueInitialHighlight`) hands this
+        # (`parseLineStates`) hands this
         # state to the next chunk; parking `gtOther` here made every
         # double-quoted string crossing a chunk boundary resume as plain YAML.
         # When nothing was consumed this IS the end of the token stream —

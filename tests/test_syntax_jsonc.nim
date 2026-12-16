@@ -55,12 +55,16 @@ suite "syntax_jsonc - jsoncNextToken strings":
     check g.kind == gtKey
     check g.length == 5
 
-  test "key detection with line comment between key and colon":
-    var g: GeneralTokenizer
-    g.initGeneralTokenizer("\"key\" // note\n  : 1")
-    g.jsoncNextToken()
-    check g.kind == gtKey
-    check g.length == 5
+  test "a colon on a later line makes no key":
+    for text in [
+      "\"key\" // note\n  : 1", "\"key\"\n: 1", "\"key\" /* a\n */ : 1",
+      "\"key\" /* open : 1",
+    ]:
+      var g: GeneralTokenizer
+      g.initGeneralTokenizer(text)
+      g.jsoncNextToken()
+      check g.kind == gtStringLit
+      check g.length == 5
 
   test "string value remains stringLit when no colon follows":
     var g: GeneralTokenizer

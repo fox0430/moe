@@ -486,10 +486,14 @@ proc refreshRows*(b: TextBuffer, spans: openArray[LineEdit]): Result[(), string]
   let hunks = ?b.hunksOf(spans, pastReadOnly = true)
   if hunks.len == 0:
     return ok(())
-  let saved = b.isAtSavedState
+  let
+    saved = b.isAtSavedState
+    awaited = b.highlightNeedsUpdate
   for hunk in hunks:
     b.backendReplaceLines(hunk.start, hunk.oldText.len, hunk.newText)
   b.advanceContentVersion()
+  # Text of no language: its owner's refresh is no edit for a frame to follow.
+  b.highlightNeedsUpdate = awaited
   if saved:
     # Nothing to save, so the saved text moves with it.
     b.savedTextId = b.textId

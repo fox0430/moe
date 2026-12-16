@@ -1232,6 +1232,46 @@ proc closeTemplate(g: var GeneralTokenizer) =
       g.cssTexts.setLen min(g.cssTexts.len, s.cssOuter.len)
     s.templateKinds.setLen(s.templateKinds.len - 1)
 
+proc templateComment(g: var GeneralTokenizer): bool =
+  ## The text of an HTML comment in a template literal at `g.pos`, up to its
+  ## `-->` or the end of the line. The closing backquote and a `${...}` end it
+  ## too, as they are JS before they are HTML: false when one is next. The
+  ## kind of the template says the comment is open, so that it goes on past a
+  ## line or a `${...}`.
+  var pos = g.pos
+  while true:
+    case g.buf[pos]
+    of '\0', '`':
+      break
+    of '\n':
+      inc pos
+      break
+    of '$':
+      if g.buf[pos + 1] == '{':
+        break
+      inc pos
+    of '\\':
+      inc pos
+      if g.buf[pos] == '\0':
+        break
+      inc pos
+      if g.buf[pos - 1] == '\n':
+        break
+    of '-':
+      if g.buf[pos + 1] == '-' and g.buf[pos + 2] == '>':
+        inc pos, 3
+        g.lang.jslike.templateKinds[^1] = 's'
+        break
+      inc pos
+    else:
+      inc pos
+  if pos == g.pos:
+    return false
+  g.kind = gtLongComment
+  g.length = pos - g.pos
+  g.pos = pos
+  true
+
 proc openInterpolation(g: var GeneralTokenizer) =
   g.kind = gtOperator
   g.state = gtNone
@@ -1450,6 +1490,9 @@ proc jsLikeNextToken*(g: var GeneralTokenizer, tsMode, jsx: bool) =
     if g.lang.jslike.templateKinds.len > 0 and g.lang.jslike.templateKinds[^1] == 'c':
       g.cssTemplateNextToken(tsMode, jsx)
       return
+    if g.lang.jslike.templateKinds.len > 0 and g.lang.jslike.templateKinds[^1] == 'm' and
+        g.templateComment:
+      return
     let startPos = pos
     while true:
       case g.buf[pos]
@@ -1503,6 +1546,11 @@ proc jsLikeNextToken*(g: var GeneralTokenizer, tsMode, jsx: bool) =
           g.kind = gtLongStringLit
           break
         else:
+          if g.lang.jslike.templateKinds.len > 0 and g.buf[pos + 1] == '!' and
+              g.buf[pos + 2] == '-' and g.buf[pos + 3] == '-':
+            g.lang.jslike.templateKinds[^1] = 'm'
+            discard g.templateComment
+            return
           # Try to parse as HTML tag
           let htmlStart = pos
           inc(pos)

@@ -168,9 +168,9 @@ type
       ## `lang.css` of the CSS templates an open CSS template is nested in,
       ## innermost last; one per `c` in `templateKinds`.
     templateKinds*: string
-      ## Open template literals, innermost last: `s` a plain one, `c` one read
-      ## as CSS, `p` one that would be read as CSS, lexed as plain text by a
-      ## lookahead (`cssPrescan`).
+      ## Open template literals, innermost last: `s` a plain one, `m` a plain
+      ## one in an HTML comment, `c` one read as CSS, `p` one that would be
+      ## read as CSS, lexed as plain text by a lookahead (`cssPrescan`).
     cssTagAt*: int ## `braces.len` where the tag's type arguments started
     cssTagParens*: seq[int]
       ## `braces.len` outside each `(` of a chain that waits for its `)`,

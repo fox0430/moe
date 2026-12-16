@@ -18,13 +18,14 @@
 #[############################################################################]#
 
 ## Buffer-side syntax highlighting management:
-## - Progressive (chunked) initial highlight
+## - The colors of the rows a frame draws, made from the line states
+## - Progressive (chunked) initial parse of the line states
 ## - Incremental re-highlight on edit
 ## - Reserved-word configuration (TODO/NOTE/FIXME etc.)
 
 import std/[options, tables]
 
-import ../highlight
+import ../[color, highlight]
 import ../types/highlight_types
 import ../syntax/tokenizer
 when defined(moe.matter) or defined(features.moe.matter):
@@ -47,10 +48,6 @@ proc newBufferTokenizerState*(b: TextBuffer): TokenizerState =
     newTokenizerState(b.highlightBackend, b.syntaxLanguage, b.matterGrammarSet)
   else:
     newTokenizerState(b.highlightBackend, b.syntaxLanguage)
-
-proc matches*(pr: PendingReparse, b: TextBuffer): bool =
-  ## TextBuffer-scoped overload of `PendingReparse.matches`.
-  pr.matches(b.lastChangedLines, b.len, b.contentVersion, b.reservedWords)
 
 proc setHighlightBackend*(b: TextBuffer, backend: HighlightBackend) =
   ## Change the requested syntax engine and invalidate every syntax-derived
@@ -77,40 +74,6 @@ proc setSyntaxLanguage*(b: TextBuffer, language: SourceLanguage) =
   if language != before:
     b.incrementalHighlight = nil
     b.highlightNeedsUpdate = true
-
-proc buildsColors*(b: TextBuffer): bool =
-  ## The parse makes colors as well as line states: not while `syntax` is
-  ## off, as nothing shows them. Smart indent reads the line states either way.
-  not b.colorsOff
-
-proc followSyntax*(b: TextBuffer, syntax: bool): bool {.discardable.} =
-  ## Build colors or not as the `syntax` option says; whatever drives the
-  ## parse passes the option, so a buffer outside the editor's list follows it
-  ## too. Off drops the colors the parse made and keeps its line states; on
-  ## builds the colors again from the top while the kept states still serve.
-  ## Colors the buffer's owner made stay. Returns true when the colors changed.
-  if b.colorsOff == not syntax:
-    return false
-  b.colorsOff = not syntax
-  if b.isUtilityBuffer or b.highlight.isNil or b.highlight.ownColors:
-    return false
-  result = true
-  b.highlight.colorSegments = @[]
-  let incr = b.incrementalHighlight
-  if not syntax:
-    b.highlight.semantic.clear()
-    b.highlight.semanticContentVersion = -1
-    if incr != nil and incr.pendingReparse != nil:
-      incr.pendingReparse.staleTail = @[]
-  elif incr == nil:
-    b.highlightNeedsUpdate = true
-  else:
-    # A flight goes on, with colors from its first row; the load waits for
-    # its end.
-    incr.restartFromStart(b.syntaxLanguage)
-    incr.keptStateRows =
-      min(max(incr.keptStateRows, incr.parsedUpTo + 1), incr.lineStates.len)
-    incr.parsedUpTo = -1
 
 when defined(moe.matter) or defined(features.moe.matter):
   proc setMatterGrammarSet*(b: TextBuffer, grammars: MatterGrammarSet) =
@@ -142,20 +105,23 @@ proc setMatterGrammar*(
       TextMateGrammarError, "Matter support is not enabled at compile time"
     )
 
+proc settledRows(b: TextBuffer): int =
+  ## How many leading lines have the state of their text.
+  if b.incrementalHighlight == nil: 0 else: b.incrementalHighlight.settled
+
 proc isCodeBlockLine*(b: TextBuffer, line: int): bool =
   ## True if `line` sits inside a Markdown fenced code block or is one of its
   ## ``` fence lines. Consults the incremental highlight's per-line tokenizer
   ## state: a line is a code block line when either the state entering it or
   ## the state exiting it has `markdown.inCodeBlock` set. The exiting state
   ## covers the opening fence; the entering state covers the closing fence
-  ## and every interior line.
-  if b.syntaxLanguage != SourceLanguage.langMarkdown or b.incrementalHighlight == nil:
+  ## and every interior line. False while the parse has not reached the line,
+  ## which has no colors then either.
+  if b.syntaxLanguage != SourceLanguage.langMarkdown or line notin 0 ..< b.settledRows:
     return false
   template states(): untyped =
     b.incrementalHighlight.lineStates
 
-  if line < 0 or line >= states.len:
-    return false
   when defined(moe.matter) or defined(features.moe.matter):
     if states[line].backend == hbMatter:
       let enterInBlock = line >= 1 and isMatterCodeBlock(states[line - 1].matterState)
@@ -164,342 +130,228 @@ proc isCodeBlockLine*(b: TextBuffer, line: int): bool =
   let exitInBlock = states[line].lang.markdown.inCodeBlock
   enterInBlock or exitInBlock
 
-proc upToDateStateRows(b: TextBuffer): int =
-  ## How many leading lines have a cached exit state that matches the text:
-  ## edits since the last update and an unfinished re-parse leave the rest
-  ## stale or shifted, and lines the initial load has not reached hold default
-  ## states.
-  let incr = b.incrementalHighlight
-  if incr == nil:
-    return 0
-  result = min(incr.lineStates.len, max(incr.parsedUpTo + 1, incr.keptStateRows))
-  if b.highlightNeedsUpdate:
-    result = min(result, b.lastChangedLines)
-  if incr.pendingReparse != nil:
-    result = min(result, incr.pendingReparse.reparseEnd + 1)
-
 proc resumePoint*(
     b: TextBuffer, line, reach: int
 ): Option[tuple[line: int, state: TokenizerState]] =
-  ## Where the builtin tokenizer can start and read `line` as a full parse
-  ## does, with the state to start from: the nearest line at most `reach` above
-  ## `line` whose cached entering state is up to date and outside any token
-  ## running over lines, or line 0 (start fresh there). None when there is no
-  ## such line, as with another backend's cache or edits the highlight has not
+  ## `resumePoint` of the parse cache, from the states that match the text.
+  ## None also with another backend's cache or edits the highlight has not
   ## caught up with far from the top.
-  let upToDate = b.upToDateStateRows
-  for start in countdown(line, max(0, line - reach)):
-    if start == 0:
-      return some((0, TokenizerState()))
-    if start - 1 < upToDate:
-      let s = b.incrementalHighlight.lineStates[start - 1]
-      if s.backend == hbBuiltin and s.state notin MultiLineKinds:
-        return some((start, s))
+  b.incrementalHighlight.resumePoint(line, reach, b.settledRows)
 
 proc ensureHighlight(b: TextBuffer) =
-  ## Give `b` an empty highlight if it has none and schedule a rebuild. The
-  ## parse cache describes the highlight's segments, so it goes too; code
-  ## that swaps in another highlight must drop the cache the same way.
+  ## Give `b` an empty highlight if it has none and schedule a rebuild.
   if b.highlight == nil:
-    b.highlight = Highlight(colorSegments: @[])
+    b.highlight = Highlight()
     b.incrementalHighlight = nil
     b.highlightNeedsUpdate = true
 
-proc rowColors*(b: TextBuffer, line: int): RowColors =
-  ## The syntax colors of `line`, without the overlays.
-  if not b.highlight.isNil:
-    result = b.highlight.rowColors(line)
+proc hasOwnerColors*(b: TextBuffer): bool =
+  ## Whether the owner of `b` colors its rows, so that its language does not.
+  b.highlight != nil and b.highlight.len > 0
 
-proc continueIncrementalHighlight*(
-    b: TextBuffer, budgetLines: int, parsedLines: var int
-): bool =
-  ## Resume a budgeted re-parse started by `updateHighlight`; returns true
-  ## while work remains. `parsedLines` receives the actual lines consumed.
-  parsedLines = 0
-  if b.isUtilityBuffer:
-    return false
-  b.ensureHighlight()
-  let incr = b.incrementalHighlight
-  if incr == nil or incr.pendingReparse == nil:
-    return false
-  let buf = b
-  updateHighlightIncremental(
+type KeptColors = object ## A `colorRun` and what it was made from.
+  buffer: BufferId
+  contentVersion: int
+  parse: IncrementalHighlight
+    ## Another one once the language, the engine or the line-length cap
+    ## changed.
+  reservedWords: seq[ReservedWord]
+  theme: tuple[generation: int, colorMode: ColorModeKind]
+    ## A code block's background is the theme's, in the colors of the terminal.
+  run: ColorRun
+  read: bool ## Read since `beginColorFrame`.
+
+var keptColors {.threadvar.}: seq[KeptColors]
+  ## The colors `rowColors` made, for the frames that go on showing their
+  ## rows. Nothing has to drop them: what no longer fits is not read, and goes
+  ## as the frame ends.
+
+proc beginColorFrame*() =
+  ## Start a frame: the colors `rowColors` keeps outlive `endColorFrame` only
+  ## if the frame reads them.
+  for kept in keptColors.mitems:
+    kept.read = false
+
+proc endColorFrame*() =
+  ## End a frame begun by `beginColorFrame`: colors it did not read go.
+  for i in countdown(keptColors.high, 0):
+    if not keptColors[i].read:
+      keptColors.delete i
+
+proc madeFrom(kept: KeptColors, b: TextBuffer): bool =
+  ## Whether `kept` holds colors of `b` as it is now.
+  kept.contentVersion == b.contentVersion and kept.parse == b.incrementalHighlight and
+    kept.theme == (themeGeneration(), globalColorMode) and
+    kept.reservedWords == b.reservedWords
+
+proc rowColors*(b: TextBuffer, line: int): RowColors =
+  ## The syntax colors of `line`, without the overlays: those the buffer's
+  ## owner made, or else made here and kept for the frames to come. None while
+  ## the parse has not reached the line.
+  result = noColors(line)
+  if b.hasOwnerColors:
+    return b.highlight.rowColors(line)
+  # The newest first: scrolling up leaves runs that overlap, and the older ones
+  # go once the newest covers their rows.
+  for i in countdown(keptColors.high, 0):
+    template kept(): untyped =
+      keptColors[i]
+
+    if kept.buffer == b.id and line in kept.run.firstRow .. kept.run.lastRow and
+        kept.madeFrom(b):
+      kept.read = true
+      return kept.run.colors.rowColors(line)
+  if line >= b.settledRows:
+    return
+  let
+    buf = b
+    run = b.incrementalHighlight.colorRun(
+      line,
+      b.len,
+      b.settledRows,
+      proc(text: var CappedText, row: int) =
+        text.addLine(buf.passingSharedLine(row).text, buf.maxHighlightLineLength),
+      b.reservedWords,
+      b.syntaxLanguage,
+    )
+  # Outside a frame nothing else drops the stale ones.
+  for i in countdown(keptColors.high, 0):
+    if keptColors[i].buffer == b.id and not keptColors[i].madeFrom(b):
+      keptColors.delete i
+  keptColors.add KeptColors(
+    buffer: b.id,
+    contentVersion: b.contentVersion,
+    parse: b.incrementalHighlight,
+    reservedWords: b.reservedWords,
+    theme: (themeGeneration(), globalColorMode),
+    run: run,
+    read: true,
+  )
+  result = run.colors.rowColors(line)
+
+proc advance(b: TextBuffer, budgetLines: int, parsedLines: var int): bool =
+  ## `advanceParse` over the text of `b`.
+  b.incrementalHighlight.advanceParse(
     b.len,
     proc(i: int): string =
-      buf.getLine(i),
-    b.incrementalHighlight,
-    b.highlight.colorSegments,
-    b.lastChangedLines,
-    b.reservedWords,
+      b.getLine(i),
     b.syntaxLanguage,
     b.maxHighlightLineLength,
     budgetLines,
-    b.contentVersion,
     parsedLines,
-    b.buildsColors,
   )
 
-proc continueInitialHighlight*(
-    b: TextBuffer, budgetLines: int, parsedLines: var int
-): bool =
-  ## Continue progressive initial highlighting if incomplete; returns true if
-  ## work was done. `parsedLines` receives the lines parsed; `budgetLines`
-  ## bounds the chunk (0 = default size).
-  ##
-  ## Advances a live re-parse flight instead of the initial load (a fresh
-  ## chunk would drop the flight's accumulation).
-  const ChunkSize = 1000
+proc newParse(b: TextBuffer, states: openArray[TokenizerState]): IncrementalHighlight =
+  ## The parse cache of `b`, whose first lines have `states`.
+  initIncrementalHighlight(
+    b.effectiveHighlightBackend, b.newBufferTokenizerState(), states, b.len
+  )
 
+proc startHighlight*(b: TextBuffer, lines: int) =
+  ## Begin the parse of text just loaded with about `lines` lines of it; the
+  ## rest is left to `continueHighlight`.
+  b.highlight = Highlight()
+  b.incrementalHighlight = nil
+  if b.syntaxLanguage != SourceLanguage.langNone and b.len > 0:
+    b.incrementalHighlight = b.newParse([])
+    var parsed: int
+    discard b.advance(lines, parsed)
+
+proc highlightLeft*(b: TextBuffer): bool =
+  ## Whether lines are left to parse, by the load or since a write.
+  not b.isUtilityBuffer and b.incrementalHighlight != nil and b.settledRows < b.len
+
+proc continueHighlight*(b: TextBuffer, budgetLines: int, parsedLines: var int): bool =
+  ## Parse about `budgetLines` more lines (0 = all) of what the load or a write
+  ## left to do; true while lines are left. `parsedLines` receives the actual
+  ## lines consumed.
   parsedLines = 0
   if b.isUtilityBuffer:
     return false
   b.ensureHighlight()
-  if b.incrementalHighlight == nil:
-    return false
-  if b.incrementalHighlight.pendingReparse != nil:
-    return b.continueIncrementalHighlight(budgetLines, parsedLines)
+  b.highlightLeft and b.advance(budgetLines, parsedLines)
 
-  let parsedUpTo = b.incrementalHighlight.parsedUpTo
-  if parsedUpTo >= b.len - 1:
-    return false
-
-  let startLine = parsedUpTo + 1
-  let endLine =
-    min(startLine + (if budgetLines > 0: budgetLines else: ChunkSize) - 1, b.len - 1)
-
-  var lastState = b.newBufferTokenizerState()
-  if startLine > 0:
-    lastState = b.incrementalHighlight.lineStates[startLine - 1]
-
-  # Rows past the frontier: an edit during the load runs
-  # `updateHighlightIncremental`, which fills the caches to EOF without
-  # advancing `parsedUpTo`. Their segments go, or this chunk's segments would
-  # follow them unsorted, breaking `segmentCutIndex` and the splice's binary
-  # search; so do their states, unless `followSyntax` kept them from a parse
-  # without colors: those are right, and this chunk rewrites them in place.
-  if b.incrementalHighlight.keptStateRows <= startLine and
-      b.incrementalHighlight.lineStates.len > startLine:
-    b.incrementalHighlight.lineStates.setLen(startLine)
-  b.highlight.colorSegments.setLen(b.highlight.colorSegments.segmentCutIndex(startLine))
-
-  var chunkLines = newSeq[string](endLine - startLine + 1)
-  for i in startLine .. endLine:
-    chunkLines[i - startLine] = b.getLine(i)
-
-  let (bufferStr, tails) =
-    buildBufferStrCapped(chunkLines, 0, chunkLines.high, b.maxHighlightLineLength)
-  let (newSegments, newLineStates) = initHighlightIncrementalFromStr(
-    bufferStr, startLine, endLine, lastState, b.reservedWords, b.syntaxLanguage, tails,
-    b.buildsColors,
-  )
-
-  template states(): untyped =
-    b.incrementalHighlight.lineStates
-
-  for i, state in newLineStates:
-    if startLine + i < states.len:
-      states[startLine + i] = state
-    else:
-      states.add(state)
-  b.incrementalHighlight.parsedUpTo = endLine
-
-  b.highlight.colorSegments.reserveSegments(
-    b.highlight.colorSegments.len + newSegments.len, endLine + 1, b.len
-  )
-  b.highlight.colorSegments.add(newSegments)
-
-  parsedLines = endLine - startLine + 1
-
-  return true
-
-proc continueInitialHighlight*(b: TextBuffer, budgetLines: int = 0): bool =
-  ## Overload without the parsed-line reporting.
-  var parsedLines: int
-  result = continueInitialHighlight(b, budgetLines, parsedLines)
-
-proc updateHighlight*(b: TextBuffer, reparseBudget: int, parsedLines: var int): bool =
-  ## Update syntax highlighting if needed; call before rendering.
-  ##
-  ## `reparseBudget` bounds the re-parse per call (0 = unlimited). Returns
-  ## true while a budgeted re-parse is in progress: resume it on later frames
-  ## via `continueIncrementalHighlight`. `parsedLines` receives the actual
-  ## lines consumed.
+proc updateHighlight*(b: TextBuffer, budgetLines: int, parsedLines: var int): bool =
+  ## Catch the highlight up with the writes since the last call, if there were
+  ## any; call before rendering. `budgetLines` bounds the parse (0 = none):
+  ## true while lines are left, for `continueHighlight` on later frames.
+  ## `parsedLines` receives the actual lines consumed.
   parsedLines = 0
-  if b.highlightNeedsUpdate and not b.isUtilityBuffer:
-    # Keep the Highlight ref alive across reparse so the LSP semantic overlay
-    # (living in the same object) does not need saving. Only colorSegments
-    # is rewritten below.
-    b.ensureHighlight()
+  if not b.highlightNeedsUpdate or b.isUtilityBuffer:
+    return false
+  # Keep the Highlight ref alive across the parse so the LSP semantic overlay
+  # (living in the same object) does not need saving.
+  b.ensureHighlight()
 
-    # Fallback: drop a stale overlay the forward-edit path missed (undo/redo,
-    # reload, ckSnapshot).
-    if b.highlight.semantic.len > 0 and
-        b.highlight.semanticContentVersion != b.contentVersion:
-      b.highlight.semantic.clear()
-      b.highlight.semanticContentVersion = -1
+  # Fallback: drop a stale overlay the forward-edit path missed (undo/redo,
+  # reload, ckSnapshot).
+  if b.highlight.semantic.len > 0 and
+      b.highlight.semanticContentVersion != b.contentVersion:
+    b.highlight.semantic.clear()
+    b.highlight.semanticContentVersion = -1
 
-    var reparseOngoing = false
-
-    if b.syntaxLanguage != SourceLanguage.langNone:
-      # An empty state cache is a valid transient flight state (a top
-      # line-count change trims it), so gate on the live flight too, or the
-      # next edit would fall back to a one-call full rebuild.
-      let cacheValid =
-        b.incrementalHighlight != nil and (
-          b.incrementalHighlight.lineStates.len > 0 or
-          b.incrementalHighlight.pendingReparse != nil
-        )
-
-      if cacheValid:
-        # Use incremental highlighting for better performance.
-        # Only fetches lines for the chunks that need re-parsing.
-        let buf = b
-        reparseOngoing = updateHighlightIncremental(
-          b.len,
-          proc(i: int): string =
-            buf.getLine(i),
-          b.incrementalHighlight,
-          b.highlight.colorSegments,
-          b.lastChangedLines,
-          b.reservedWords,
+  if b.syntaxLanguage != SourceLanguage.langNone:
+    if b.incrementalHighlight != nil:
+      result = b.advance(budgetLines, parsedLines)
+    elif b.len > 0 and budgetLines > 0:
+      b.incrementalHighlight = b.newParse([])
+      result = b.advance(budgetLines, parsedLines)
+    elif b.len > 0:
+      # Single backend traversal instead of b.len getLine calls, which are
+      # O(n log n) total for tree-based backends.
+      var lines = newSeqOfCap[string](b.len)
+      for line in b.lines:
+        lines.add(line)
+      b.incrementalHighlight = b.newParse(
+        parseLineStates(
+          lines,
+          0,
+          b.newBufferTokenizerState(),
           b.syntaxLanguage,
           b.maxHighlightLineLength,
-          reparseBudget,
-          b.contentVersion,
-          parsedLines,
-          b.buildsColors,
         )
-      else:
-        # Cache invalid or first time: with a budget, let
-        # `continueInitialHighlight` chunk the parse; unlimited stays
-        # synchronous for callers needing the whole file in one call.
-        if b.len == 0:
-          b.highlight.colorSegments = @[]
-          b.incrementalHighlight = nil
-        elif reparseBudget > 0:
-          # Keep the capacity for the rebuild.
-          b.highlight.colorSegments.setLen(0)
-          b.incrementalHighlight = IncrementalHighlight(
-            backend: b.effectiveHighlightBackend,
-            initialState: b.newBufferTokenizerState(),
-            lineStates: LineStateCache(),
-            parsedUpTo: -1,
-          )
-          discard continueInitialHighlight(b, reparseBudget, parsedLines)
-        else:
-          # Single backend traversal instead of b.len getLine calls, which
-          # are O(n log n) total for tree-based backends.
-          var lines = newSeqOfCap[string](b.len)
-          for line in b.lines:
-            lines.add(line)
+      )
+      parsedLines = b.len
+  # Only LSP diagnostics are underlined; skip the rebuild when an edit moved
+  # none.
+  if b.diagnosticsDirty:
+    b.highlight.diagnosticOverlay.clear()
+    applyDiagnosticHighlights(b.highlight, b.diagnostics[dsrcLsp])
+    b.diagnosticsDirty = false
 
-          let (segments, lineStates) = initHighlightIncremental(
-            lines,
-            0,
-            lines.high,
-            b.newBufferTokenizerState(),
-            b.reservedWords,
-            b.syntaxLanguage,
-            b.maxHighlightLineLength,
-            b.buildsColors,
-          )
+  b.highlightNeedsUpdate = false
 
-          b.highlight.colorSegments = segments
-          b.incrementalHighlight = IncrementalHighlight(
-            backend: b.effectiveHighlightBackend,
-            initialState: b.newBufferTokenizerState(),
-            lineStates: initLineStateCache(lineStates),
-            parsedUpTo: b.len - 1,
-          )
-          # Charge the shared frame budget by the actual rebuild work.
-          parsedLines = b.len
-    else:
-      # Plain text - single default segment covering all lines
-      if b.len > 0:
-        b.highlight.colorSegments = @[
-          ColorSegment(
-            firstRow: 0,
-            firstColumn: 0,
-            lastRow: b.len - 1,
-            lastColumn: max(0, b.lineByteLen(b.len - 1) - 1),
-            color: EditorColorPairIndex.default,
-            style: defaultStyle,
-          )
-        ]
-      else:
-        b.highlight.colorSegments = @[]
-
-    # Only LSP diagnostics are underlined; skip the rebuild when an edit moved
-    # none.
-    if b.diagnosticsDirty:
-      b.highlight.diagnosticOverlay.clear()
-      applyDiagnosticHighlights(b.highlight, b.diagnostics[dsrcLsp])
-      b.diagnosticsDirty = false
-
-    b.highlightNeedsUpdate = false
-    return reparseOngoing
-
-  false
-
-proc updateHighlight*(b: TextBuffer, reparseBudget: int = 0): bool {.discardable.} =
+proc updateHighlight*(b: TextBuffer, budgetLines: int = 0): bool {.discardable.} =
   ## Overload without the parsed-line reporting.
   var parsedLines: int
-  result = updateHighlight(b, reparseBudget, parsedLines)
+  result = updateHighlight(b, budgetLines, parsedLines)
 
-proc continueIncrementalHighlight*(b: TextBuffer, budgetLines: int = 0): bool =
+proc continueHighlight*(b: TextBuffer, budgetLines: int = 0): bool =
   ## Overload without the parsed-line reporting.
   var parsedLines: int
-  result = continueIncrementalHighlight(b, budgetLines, parsedLines)
+  result = continueHighlight(b, budgetLines, parsedLines)
 
-proc highlightAwaited*(b: TextBuffer): bool =
-  ## Whether an update was asked for or a re-parse is in flight: a call may
-  ## change the colors while charging no line.
-  b.highlightNeedsUpdate or
-    (b.incrementalHighlight != nil and b.incrementalHighlight.pendingReparse != nil)
-
-proc advanceUndrawnHighlight*(b: TextBuffer, budget: int): int =
-  ## Advance the highlight of a buffer that has no frame of its own by about
-  ## `budget` lines: a re-parse in flight or asked for (an edit, LSP
-  ## diagnostics, `setReservedWords`), then the initial load. Returns the
-  ## lines charged, those each call actually consumed (the clamp at the end of
-  ## the buffer makes nominal chunks differ).
-  var
-    left = budget
-    consumed = 0
-  # Gating on `pendingReparse` alone would leave flag-only edits unprocessed.
-  let hasFlight =
-    b.incrementalHighlight != nil and b.incrementalHighlight.pendingReparse != nil
-  if hasFlight or b.highlightNeedsUpdate:
-    let reparseOngoing = b.updateHighlight(min(1000, left), consumed)
-    # Only continue when the trigger left work behind; else the continuation
-    # resets `consumed` to 0 and under-charges the budget.
-    if not reparseOngoing and b.incrementalHighlight != nil and
-        b.incrementalHighlight.pendingReparse != nil:
-      discard b.continueIncrementalHighlight(min(1000, left), consumed)
-  left -= consumed
-  if left <= 0:
-    return budget - left
-  # Not while a flight is pending: the delegation inside would advance it
-  # twice.
-  if b.incrementalHighlight == nil or b.incrementalHighlight.pendingReparse == nil:
-    var loadLines = 0
-    discard b.continueInitialHighlight(min(1000, left), loadLines)
-    left -= loadLines
-  budget - left
+proc advanceHighlight*(b: TextBuffer, budget: int): int =
+  ## Bring the highlight on by one slice, of `budget` lines but at most 1000:
+  ## what a write asked for, or what is left to parse. Returns the lines
+  ## charged, those actually consumed (the end of the buffer cuts one short).
+  if b.highlightNeedsUpdate:
+    discard b.updateHighlight(min(1000, budget), result)
+  else:
+    discard b.continueHighlight(min(1000, budget), result)
 
 proc setReservedWords*(b: TextBuffer, words: seq[ReservedWord]) =
-  ## Set reserved words for syntax highlighting (e.g., TODO, NOTE, FIXME)
-  ## This will trigger a re-highlight on the next update
+  ## Set reserved words for syntax highlighting (e.g., TODO, NOTE, FIXME).
+  ## The next draw shows them: the line states do not depend on them.
   b.reservedWords = words
-  b.highlightNeedsUpdate = true
 
 proc setMaxHighlightLineLength*(b: TextBuffer, maxLineLen: int) =
   ## Set the per-line tokenization cap in runes (synmaxcol). 0 = unlimited.
   if b.maxHighlightLineLength != maxLineLen:
     b.maxHighlightLineLength = maxLineLen
     # Drop the incremental cache and force a full rebuild: an incremental update
-    # reparses only from the last edit and stops at state convergence, so a
-    # far-away long line would keep its stale old-cap segments.
+    # reparses only from the last edit and stops at state convergence, so the
+    # lines below a far-away long one would keep the states of the old cap.
     b.incrementalHighlight = nil
     b.highlightNeedsUpdate = true
 

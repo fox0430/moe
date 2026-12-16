@@ -491,59 +491,23 @@ proc updateForFrame*(
   # on top). The debug buffer is skipped below; the sweep after it still runs.
   let activeBuffer = e.activeBuffer()
   if not isDebugBuffer:
-    # Captured before `updateHighlight` clears it, and before `followSyntax`
-    # asks for colors again over the same text.
+    # Captured before `updateHighlight` clears it.
     let hadEdit = activeBuffer.highlightNeedsUpdate
-    let syntaxFlipped = activeBuffer.followSyntax(e.showSyntax)
-    # Budgeted re-parse per frame: a line-count change re-parses to EOF,
-    # which on a large file must not block the frame; unfinished flights
-    # resume below on later frames. Invalidate the LSP overlay caches only
-    # on a fresh trigger (a completed flight changes no content).
-    var contentChanged = false
-    let hadFlight =
-      activeBuffer.incrementalHighlight != nil and
-      activeBuffer.incrementalHighlight.pendingReparse != nil
-    # Budget for the active buffer's first slices (the inactive-buffer sweep
+    # Budgeted parse per frame: a line-count change parses to EOF, which on a
+    # large file must not block the frame; later frames go on below.
+    # Budget for the active buffer's first slice (the inactive-buffer sweep
     # below has its own cap), charged by the ACTUAL lines each call consumed.
-    # The timed loop after them goes past it.
+    # The timed loop after it goes past it.
     const ActiveFrameBudget = 4000
     var activeBudget = ActiveFrameBudget
-    var consumed = 0
-    let reparseOngoing = activeBuffer.updateHighlight(min(1000, activeBudget), consumed)
-    activeBudget -= consumed
-    if hadEdit:
-      contentChanged = true
-    # Continue a budgeted re-parse left in flight; completion must not
-    # invalidate the LSP overlay caches (content is unchanged, and cancelling
-    # the pending request would re-fetch the same content).
-    if not reparseOngoing and hadFlight and activeBudget > 0:
-      consumed = 0
-      discard
-        activeBuffer.continueIncrementalHighlight(min(1000, activeBudget), consumed)
-      activeBudget -= consumed
-    # Continue progressive initial highlighting. Skipped while a re-parse is
-    # in flight: the delegation inside would advance it a second time within
-    # the first slices.
-    if activeBudget > 0 and (
-      activeBuffer.incrementalHighlight == nil or
-      activeBuffer.incrementalHighlight.pendingReparse == nil
-    ):
-      consumed = 0
-      discard activeBuffer.continueInitialHighlight(min(1000, activeBudget), consumed)
-      activeBudget -= consumed
+    activeBudget -= activeBuffer.advanceHighlight(activeBudget)
     # Then more slices while the frame has time left: a slice of C costs under
     # 1 ms, and one a frame left the end of a 270k-line file uncolored for
-    # seconds. Each advances the flight first, as the load waits for it, and
-    # has no line cap. Input that comes meanwhile ends it, and the time the
-    # frame already spent (terminal output, the picker's search in `tick`) is
-    # not left for it. A frame that shows input stops sooner. Input is looked
-    # for only while there is something left to color. Without a way to look
-    # for it, the frame keeps to its share.
-    template highlightLeft(): bool =
-      let ih = activeBuffer.incrementalHighlight
-      not activeBuffer.isUtilityBuffer and ih != nil and
-        (ih.pendingReparse != nil or ih.parsedUpTo < activeBuffer.len - 1)
-
+    # seconds. They have no line cap. Input that comes meanwhile ends them, and
+    # the time the frame already spent (terminal output, the picker's search in
+    # `tick`) is not left for them. A frame that shows input stops sooner. Input
+    # is looked for only while there is something left to color. Without a way
+    # to look for it, the frame keeps to its share.
     let
       frameMs =
         if showsInput:
@@ -553,20 +517,21 @@ proc updateForFrame*(
       sliceTime = initDuration(milliseconds = frameMs)
     # Keys read during a wait in place are held where `inputArrived` does not
     # look, so that frame keeps to its share.
-    while not e.inputArrived.isNil and not e.waitingInPlace and highlightLeft() and
-        getMonoTime() - frameStart < sliceTime and not e.inputArrived():
-      consumed = 0
-      discard activeBuffer.continueInitialHighlight(1000, consumed)
+    while not e.inputArrived.isNil and not e.waitingInPlace and
+        activeBuffer.highlightLeft and getMonoTime() - frameStart < sliceTime and
+        not e.inputArrived()
+    :
+      var consumed = 0
+      discard activeBuffer.continueHighlight(1000, consumed)
       if consumed == 0:
         break
       activeBudget -= consumed
     # Colors went on, or an overlay was made again that counts no lines.
     # A utility buffer keeps its request.
-    if hadFlight or syntaxFlipped or (hadEdit and not activeBuffer.isUtilityBuffer) or
-        activeBudget < ActiveFrameBudget:
+    if (hadEdit and not activeBuffer.isUtilityBuffer) or activeBudget < ActiveFrameBudget:
       e.state.redraw.request(rrHighlight)
     # If the content changed, re-apply semantic tokens
-    if contentChanged:
+    if hadEdit:
       invalidateSemanticTokensCache(e.lsp, e.state.lspCache)
       # Inlay hints are keyed by absolute line number and rendered straight from
       # the cache, so an edit would otherwise leave stale hints on now-shifted
@@ -584,7 +549,7 @@ proc updateForFrame*(
   const InactiveFrameBudget = 2000
   var
     frameBudget = InactiveFrameBudget
-    # An overlay made again or a flight ended may count no lines.
+    # An overlay made again may count no lines.
     shownAdvanced = false
   let previewed = e.state.previewedBuffer
   let bufCount = e.buffers.len
@@ -594,14 +559,12 @@ proc updateForFrame*(
       (e.state.inactiveHighlightScanIndex + 1) mod bufCount
     for offset in 0 ..< bufCount:
       let buf = e.buffers[(startIdx + offset) mod bufCount]
+      if frameBudget <= 0:
+        break
       if buf.id == activeBuffer.id or buf.isUtilityBuffer:
         continue
-      # Every buffer, the budget spent or not: another window may show it.
-      buf.followSyntax(e.showSyntax)
-      if frameBudget <= 0:
-        continue
-      let awaited = buf.highlightAwaited
-      let charged = buf.advanceUndrawnHighlight(frameBudget)
+      let awaited = buf.highlightNeedsUpdate
+      let charged = buf.advanceHighlight(frameBudget)
       frameBudget -= charged
       if (awaited or charged > 0) and not shownAdvanced:
         # Only another window or the picker's preview showing it needs a
@@ -756,8 +719,10 @@ proc draw*(e: Editor, buffer: var Buffer) =
   ## `stepFrame` for the same area. The one state write left is Config's screen
   ## cursor, which follows the rows it draws; see renderConfig. Caches that
   ## check their own keys (wrap counts, the recovery index) may fill in, and
-  ## the long line kept for the windows goes once none of them shows it.
+  ## the long line and the colors kept for the windows go once none of them
+  ## shows them.
   beginSharedLineFrame()
+  beginColorFrame()
   if buffer.area.width > 0 and buffer.area.height > 0:
     clearBuffer(buffer)
 
@@ -765,6 +730,7 @@ proc draw*(e: Editor, buffer: var Buffer) =
     e.renderMainContent(buffer)
 
     e.renderOverlays(buffer)
+  endColorFrame()
   endSharedLineFrame()
 
 proc stepFrame*(e: Editor, area: Rect, frameStart: MonoTime = getMonoTime()) =

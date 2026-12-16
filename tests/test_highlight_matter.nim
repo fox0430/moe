@@ -8,6 +8,7 @@ when defined(moe.matter) or defined(features.moe.matter):
   import ../src/moepkg/syntax/matter_backend
   import pkg/celina
   import matter_test_grammars
+  import highlight_test_helper
 
   suite "Matter incremental highlight":
     test "changing only scope rules invalidates buffer highlighting":
@@ -17,7 +18,7 @@ when defined(moe.matter) or defined(features.moe.matter):
       buffer.setHighlightBackend(hbMatter)
       buffer.setMatterGrammarSet(original)
       discard buffer.updateHighlight()
-      check buffer.highlight.getColorPair(0, 0) == keyword
+      check buffer.getColorPair(0, 0) == keyword
       let changed = original.withMatterScopeRules(
         [MatterScopeRule(scope: "keyword", category: mccType)]
       )
@@ -25,10 +26,10 @@ when defined(moe.matter) or defined(features.moe.matter):
       check buffer.incrementalHighlight.isNil
       check buffer.highlightNeedsUpdate
       discard buffer.updateHighlight()
-      check buffer.highlight.getColorPair(0, 0) == typeName
+      check buffer.getColorPair(0, 0) == typeName
       buffer.setMatterGrammarSet(original)
       discard buffer.updateHighlight()
-      check buffer.highlight.getColorPair(0, 0) == keyword
+      check buffer.getColorPair(0, 0) == keyword
 
     test "HTML categories reach distinct editor theme slots across Unicode columns":
       let lines = @[
@@ -123,53 +124,25 @@ when defined(moe.matter) or defined(features.moe.matter):
       lines.add("]#")
       lines.add("proc tail() = discard")
       let seed = newTokenizerState(hbMatter, langNim, newTestMatterGrammarSet())
-      let (oldSegments, oldStates) = initHighlightIncremental(
+      let (_, oldStates) = initHighlightIncremental(
         lines, 0, lines.high, seed, @[], SourceLanguage.langNim
       )
-      var segs = oldSegments
-      var incremental = IncrementalHighlight(
-        backend: hbMatter,
-        initialState: seed,
-        lineStates: initLineStateCache(oldStates),
-        parsedUpTo: lines.high,
-      )
+      var incremental = initIncrementalHighlight(hbMatter, seed, oldStates, lines.len)
       lines[0] = "# ordinary comment"
+      let getLine = proc(i: int): string =
+        lines[i]
       var parsed: int
-      var ongoing = updateHighlightIncremental(
-        lines.len,
-        proc(i: int): string =
-          lines[i],
-        incremental,
-        segs,
-        0,
-        @[],
-        SourceLanguage.langNim,
-        0,
-        25,
-        1,
-        parsed,
-      )
+      incremental.noteWrite(0 .. 0, lines.len)
+      var ongoing = incremental.advanceParse(lines.len, getLine, langNim, 0, 25, parsed)
       check ongoing
       check parsed <= 100
       while ongoing:
-        ongoing = updateHighlightIncremental(
-          lines.len,
-          proc(i: int): string =
-            lines[i],
-          incremental,
-          segs,
-          0,
-          @[],
-          SourceLanguage.langNim,
-          0,
-          25,
-          1,
-          parsed,
-        )
+        ongoing = incremental.advanceParse(lines.len, getLine, langNim, 0, 25, parsed)
       let (freshSegments, freshStates) = initHighlightIncremental(
         lines, 0, lines.high, seed, @[], SourceLanguage.langNim
       )
-      check segs == freshSegments
+      check incremental.drawnSegments(lines.len, getLine, @[], langNim) ==
+        freshSegments.filled
       check toSeq(incremental.lineStates) == freshStates
 
     test "progressive Matter load survives an edit before completion":
@@ -183,21 +156,19 @@ when defined(moe.matter) or defined(features.moe.matter):
       buffer.applyHighlightCap(config)
       check buffer.loadFileWithContent("matter-progressive.nim", content).isOk
       check buffer.incrementalHighlight.backend == hbMatter
-      check buffer.incrementalHighlight.parsedUpTo == 999
+      check buffer.incrementalHighlight.settled == 1000
       let initialCache = buffer.incrementalHighlight
       buffer.applyHighlightConfig(config)
       check buffer.incrementalHighlight == initialCache
-      check buffer.incrementalHighlight.parsedUpTo == 999
+      check buffer.incrementalHighlight.settled == 1000
       discard buffer.beginTransaction()
       discard buffer.insert(500, "let edited = 42")
       discard buffer.commitTransaction()
       var parsed: int
       discard buffer.updateHighlight(100, parsed)
-      while buffer.continueIncrementalHighlight(100, parsed):
+      while buffer.continueHighlight(100, parsed):
         discard
-      while buffer.continueInitialHighlight(100, parsed):
-        discard
-      check buffer.incrementalHighlight.parsedUpTo == buffer.len - 1
+      check not buffer.highlightLeft
       var lines = newSeq[string](buffer.len)
       for i in 0 ..< buffer.len:
         lines[i] = buffer.getLine(i)
@@ -209,7 +180,7 @@ when defined(moe.matter) or defined(features.moe.matter):
         @[],
         SourceLanguage.langNim,
       )
-      check buffer.highlight.colorSegments == freshSegments
+      check buffer.drawnSegments == freshSegments.filled
       check toSeq(buffer.incrementalHighlight.lineStates) == freshStates
 
     test "default config preserves a progressive builtin load cache":
@@ -218,45 +189,27 @@ when defined(moe.matter) or defined(features.moe.matter):
         content.add("let value" & $i & " = " & $i & "\n")
       let buffer = newTextBuffer()
       check buffer.loadFileWithContent("builtin-progressive.nim", content).isOk
-      check buffer.incrementalHighlight.parsedUpTo == 999
+      check buffer.incrementalHighlight.settled == 1000
       let initialCache = buffer.incrementalHighlight
       buffer.applyHighlightConfig(newEditorConfig())
       check buffer.incrementalHighlight == initialCache
-      check buffer.incrementalHighlight.parsedUpTo == 999
+      check buffer.incrementalHighlight.settled == 1000
 
     test "Matter reparse rejects a default state from a cache gap":
       var lines = newSeq[string](220)
       for i in 0 ..< lines.len:
         lines[i] = "let value" & $i & " = " & $i
       let seed = newTokenizerState(hbMatter, langNim, newTestMatterGrammarSet())
-      let (segments, states) = initHighlightIncremental(
+      let (_, states) = initHighlightIncremental(
         lines, 0, lines.high, seed, @[], SourceLanguage.langNim
       )
-      var segs = segments
-      var incremental = IncrementalHighlight(
-        backend: hbMatter,
-        initialState: seed,
-        lineStates: initLineStateCache(states),
-        parsedUpTo: lines.high,
-      )
+      var incremental = initIncrementalHighlight(hbMatter, seed, states, lines.len)
       incremental.lineStates[147] = TokenizerState()
       lines[150] = "# edited"
-      var parsed: int
-      while updateHighlightIncremental(
-        lines.len,
-        proc(i: int): string =
-          lines[i],
-        incremental,
-        segs,
-        150,
-        @[],
-        SourceLanguage.langNim,
-        0,
-        25,
-        1,
-        parsed,
-      )
-      :
+      let getLine = proc(i: int): string =
+        lines[i]
+      incremental.noteWrite(150 .. 150, lines.len)
+      while incremental.parseOn(lines.len, getLine, langNim, budgetLines = 25):
         discard
       check toSeq(incremental.lineStates)[148 .. ^1].allIt(it.backend == hbMatter)
 
@@ -280,39 +233,66 @@ when defined(moe.matter) or defined(features.moe.matter):
       for i in 0 ..< lines.len:
         lines[i] = "let value" & $i & " = " & $i
       let seed = newTokenizerState(hbMatter, langNim, newTestMatterGrammarSet())
-      let (segments, states) = initHighlightIncremental(
+      let (_, states) = initHighlightIncremental(
         lines, 0, lines.high, seed, @[], SourceLanguage.langNim
       )
-      var segs = segments
-      var incremental = IncrementalHighlight(
-        backend: hbMatter,
-        initialState: seed,
-        lineStates: initLineStateCache(states),
-        parsedUpTo: lines.high,
-      )
+      var incremental = initIncrementalHighlight(hbMatter, seed, states, lines.len)
       for i in 2 ..< incremental.lineStates.len:
         var state = incremental.lineStates[i]
         state.matterState.failed = true
         incremental.lineStates[i] = state
       lines[5] = "# edited"
-      var parsed: int
-      while updateHighlightIncremental(
-        lines.len,
-        proc(i: int): string =
-          lines[i],
-        incremental,
-        segs,
-        5,
-        @[],
-        SourceLanguage.langNim,
-        0,
-        5,
-        1,
-        parsed,
-      )
-      :
+      let getLine = proc(i: int): string =
+        lines[i]
+      incremental.noteWrite(5 .. 5, lines.len)
+      while incremental.parseOn(lines.len, getLine, langNim, budgetLines = 5):
         discard
       check toSeq(incremental.lineStates)[3 .. ^1].allIt(not it.matterState.failed)
+      # The re-parse began at row 3, below a state that still says failed.
+      let run = incremental.colorRun(
+        3,
+        lines.len,
+        lines.len,
+        proc(text: var CappedText, row: int) =
+          text.addLine(lines[row], 0),
+        @[],
+        langNim,
+      )
+      check run.colors.getColorPair(3, 0) == EditorColorPairIndex.keyword
+
+    test "rows below a failed one that parsed again keep their colors":
+      var lines = newSeq[string](40)
+      for i in 0 ..< lines.len:
+        lines[i] = "let value" & $i & " = " & $i
+      let
+        seed = newTokenizerState(hbMatter, langNim, newTestMatterGrammarSet())
+        (_, states) = initHighlightIncremental(
+          lines, 0, lines.high, seed, @[], SourceLanguage.langNim
+        )
+        incremental = initIncrementalHighlight(hbMatter, seed, states, lines.len)
+      for i in 5 ..< 20:
+        var state = incremental.lineStates[i]
+        state.matterState.failed = true
+        incremental.lineStates[i] = state
+      proc run(line, settled: int): ColorRun =
+        incremental.colorRun(
+          line,
+          lines.len,
+          settled,
+          proc(text: var CappedText, row: int) =
+            text.addLine(lines[row], 0),
+          @[],
+          langNim,
+        )
+
+      let failed = run(10, lines.len)
+      check failed.lastRow == 19
+      check failed.colors.getColorPair(10, 0) == EditorColorPairIndex.default
+      let recovered = run(20, lines.len)
+      check recovered.lastRow == lines.high
+      check recovered.colors.getColorPair(20, 0) == EditorColorPairIndex.keyword
+      # Rows a re-parse has yet to reach may recover as well.
+      check run(10, 15).lastRow == 14
 else:
   static:
     doAssert true

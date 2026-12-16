@@ -23,35 +23,26 @@ const
   SymChars = {'A' .. 'Z', 'a' .. 'z', '0' .. '9', '_', '\x80' .. '\xFF'}
   JsonKeywords = ["false", "null", "true"]
 
-proc skipJsonKeyLookahead(
-    buf: cstring, start: int, allowComments: bool
-): tuple[pos: int, sawColon: bool] =
-  ## Scan past whitespace and (when allowComments) `//` / `/* */` comments.
-  ## Returns the position landed on and whether it is a `:`.
+proc colonFollows(buf: cstring, start: int, allowComments: bool): bool =
+  ## Whether a `:` comes next on the line, past blanks and, when
+  ## `allowComments`, `/* */` comments. One on a later line does not count: a
+  ## line's colors may not depend on the lines below it.
   var p = start
-  while buf[p] != '\0':
+  while true:
     case buf[p]
-    of ' ', '\t', '\n', '\r':
+    of ' ', '\t':
       inc(p)
     of '/':
-      if not allowComments:
-        break
-      if buf[p + 1] == '/':
-        inc(p, 2)
-        while buf[p] notin {'\0', '\n', '\r'}:
-          inc(p)
-      elif buf[p + 1] == '*':
-        inc(p, 2)
-        while buf[p] != '\0':
-          if buf[p] == '*' and buf[p + 1] == '/':
-            inc(p, 2)
-            break
-          inc(p)
-      else:
-        break
+      if not allowComments or buf[p + 1] != '*':
+        return false
+      inc(p, 2)
+      while not (buf[p] == '*' and buf[p + 1] == '/'):
+        if buf[p] in eolChars:
+          return false
+        inc(p)
+      inc(p, 2)
     else:
-      break
-  result = (p, buf[p] == ':')
+      return buf[p] == ':'
 
 proc jsonLikeNextToken*(g: var GeneralTokenizer, allowComments: bool) =
   ## Tokenizer for JSON, and for JSONC when `allowComments` is true.
@@ -152,10 +143,7 @@ proc jsonLikeNextToken*(g: var GeneralTokenizer, allowComments: bool) =
       while g.buf[tempPos] != '\0':
         case g.buf[tempPos]
         of '"':
-          inc(tempPos)
-          let (after, sawColon) = skipJsonKeyLookahead(g.buf, tempPos, allowComments)
-          tempPos = after
-          isKey = sawColon
+          isKey = colonFollows(g.buf, tempPos + 1, allowComments)
           break
         of '\\':
           # Keep the lookahead line-bounded: skipping `\<newline>` would make

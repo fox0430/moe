@@ -749,13 +749,8 @@ type
     syntaxOverride*: Option[SourceLanguage]
       ## The language `:set syntax=` picked, as Vim's buffer-local 'syntax'.
       ## Change it through `setSyntaxLanguage`, which drops the stale caches.
-    colorsOff*: bool
-      ## The `syntax` option was off when the parse was last driven: it makes
-      ## line states but no colors. Change it through `followSyntax`, which
-      ## drops or rebuilds the colors.
     highlightNeedsUpdate*: bool # Flag to track if highlight needs regeneration
     incrementalHighlight*: IncrementalHighlight # Incremental highlighting cache
-    lastChangedLines*: int # First changed line for incremental highlight
     reservedWords*: seq[ReservedWord] # Reserved words to highlight (TODO, NOTE, etc.)
     maxHighlightLineLength*: int
       # Per-line tokenization cap in runes (synmaxcol). 0 = unlimited.
@@ -1516,9 +1511,25 @@ proc advanceContentVersion*(b: TextBuffer) {.inline.} =
 # The only ways to write the storage. Each moves `contentVersion` first, once,
 # so a read during the write takes nothing from a cache of the old text.
 
-template writeStorage*(b: TextBuffer, name, body: untyped) =
-  ## Run `body`, which writes the storage of `b` by the name `name`.
+proc len*(b: TextBuffer): int =
+  ## Get number of lines in buffer
+  case b.backendKind
+  of GapBuffer: b.storage.gapBuffer.len
+  of SqrtDecomp: b.storage.sqrtDecomp.len
+  of Rope: b.storage.rope.len
+  of PieceTable: b.storage.pieceTable.len
+
+proc noteWrite*(b: TextBuffer, rows: Slice[int]) =
+  ## Tell what follows the text by row that `rows` are about to be written.
+  ## Called by every write, so no edit can leave the highlight behind.
   b.advanceContentVersion()
+  b.highlightNeedsUpdate = true
+  b.incrementalHighlight.noteWrite(rows, b.len)
+
+template writeStorage*(b: TextBuffer, name: untyped, rows: Slice[int], body: untyped) =
+  ## Run `body`, which writes `rows` of the storage of `b` by the name `name`.
+  ## It may also change how many lines there are, from `rows.a` on.
+  b.noteWrite(rows)
   block:
     template name(): var BufferStorage =
       b.storage
@@ -1527,7 +1538,7 @@ template writeStorage*(b: TextBuffer, name, body: untyped) =
 
 proc replaceStorage*(b: TextBuffer, storage: sink BufferStorage) =
   ## Put `storage` in place of the backend `b` holds.
-  b.advanceContentVersion()
+  b.noteWrite(EveryRow)
   b.storage = storage
 
 proc takeStorageSnapshot*(b: TextBuffer): PieceTableSnapshot =
@@ -1536,7 +1547,7 @@ proc takeStorageSnapshot*(b: TextBuffer): PieceTableSnapshot =
 
 proc restoreStorageSnapshot*(b: TextBuffer, snapshot: PieceTableSnapshot) =
   ## Put the PieceTable `b` holds back as `snapshot` took it.
-  b.advanceContentVersion()
+  b.noteWrite(b.storage.pieceTable.changedRows(snapshot))
   b.storage.pieceTable.restoreSnapshot(snapshot)
 
 proc markUnrecordedChange*(b: TextBuffer) =
@@ -1684,14 +1695,6 @@ proc getTextString*(b: TextBuffer): string =
     $b.storage.rope
   of PieceTable:
     $b.storage.pieceTable
-
-proc len*(b: TextBuffer): int =
-  ## Get number of lines in buffer
-  case b.backendKind
-  of GapBuffer: b.storage.gapBuffer.len
-  of SqrtDecomp: b.storage.sqrtDecomp.len
-  of Rope: b.storage.rope.len
-  of PieceTable: b.storage.pieceTable.len
 
 proc lineByteLen*(b: TextBuffer, lineIndex: int): int =
   ## Byte length of a line, without the copy `getLine(lineIndex).len` makes.
@@ -1906,14 +1909,7 @@ proc newTextBuffer*(
   result.maxHighlightLineLength = DefaultMaxHighlightLineLength
   result.foldState = initFoldState()
   result.editorConfig = none(BufferEditorConfig)
-
-  # Build initial plain-text highlight from the freshly constructed backend.
-  # Lines are handed over as strings: `initHighlight` counts columns with
-  # `charLen`, the same rule the renderer steps cells with.
-  var initialLines = newSeqOfCap[string](lineCount)
-  for line in result.lines:
-    initialLines.add(line)
-  result.highlight = initHighlight(initialLines)
+  result.highlight = Highlight()
 
 proc `[]`*(b: TextBuffer, lineIndex: int): string =
   ## Bracket operator for accessing lines by index
@@ -3715,17 +3711,6 @@ proc clearUndoRedoState*(b: TextBuffer) =
   b.baseTextId = b.textId
   b.historyResets.inc
 
-proc markLineChanged*(b: TextBuffer, line: int) =
-  ## Merge `line` into the pending incremental-highlight re-parse anchor.
-  ## While an update is pending (not yet consumed by updateHighlight), keep
-  ## the minimum so a later change further down cannot move the anchor past
-  ## an earlier change higher up, leaving it stale-highlighted.
-  if b.highlightNeedsUpdate:
-    b.lastChangedLines = min(b.lastChangedLines, line)
-  else:
-    b.lastChangedLines = line
-    b.highlightNeedsUpdate = true
-
 proc markLastEntryReloadChangeList*(b: TextBuffer, reload: ReloadChangeList) =
   ## Hand the newest undo entry how the reload moved the changelist.
   if b.undoStack.len > 0:
@@ -3831,11 +3816,6 @@ proc pushUndoChange*(b: TextBuffer, change: BufferChange, foldJoin = fjNone) =
 
   let namedMarkChanges = diffNamedMarks(marksBefore, b.namedMarks, touchedMarks)
 
-  # Mark highlight as needing update and track the first changed line for
-  # incremental highlighting
-  let changePos = getChangePosition(change)
-  b.markLineChanged(changePos.line)
-
   # Mark the changed lines as modified
   b.ensureMarkersSize()
   b.ensureModifiedLinesSize()
@@ -3845,7 +3825,7 @@ proc pushUndoChange*(b: TextBuffer, change: BufferChange, foldJoin = fjNone) =
       b.modifiedLines[line] = lmkModified
 
   if not b.inTransaction:
-    b.noteChangePosition(changePos)
+    b.noteChangePosition(getChangePosition(change))
 
   # Attach pre-mutation modifiedLines snapshot to the change
   var changeWithSnapshot = change

@@ -1252,6 +1252,107 @@ proc takeSnapshot*(pt: PieceTable): PieceTableSnapshot =
     cachedByteLen: pt.cachedByteLen,
   )
 
+type
+  PieceRun = object ## A whole subtree, or what a walk left of one piece.
+    node: PieceTreeNode
+    whole: bool
+    first, last: int ## Of one piece: its bytes in the buffer, `last` not among them.
+
+  SharedText = tuple[bytes, lineFeeds: int]
+
+proc open(
+    runs: var seq[PieceRun], buffers: array[BufferIndex, TextPieceBuffer], fromEnd: bool
+) =
+  ## Put the parts of the subtree on top of `runs` in its place, the one the
+  ## walk meets first on top.
+  let
+    node = runs.pop.node
+    first = buffers[node.bufferIndex].bufferOffset(node.start)
+    piece = PieceRun(node: node, first: first, last: first + node.length)
+    (near, far) =
+      if fromEnd:
+        (node.right, node.left)
+      else:
+        (node.left, node.right)
+  if far != nil:
+    runs.add PieceRun(node: far, whole: true)
+  runs.add piece
+  if near != nil:
+    runs.add PieceRun(node: near, whole: true)
+
+proc sharedText(
+    a, b: PieceTreeNode,
+    buffers: array[BufferIndex, TextPieceBuffer],
+    limit: int,
+    fromEnd: bool,
+): SharedText =
+  ## How much two trees over `buffers` have in common from the start, or from
+  ## the end, up to `limit` bytes: the same bytes of the same buffer, so equal
+  ## text written twice does not count. Subtrees the trees share are skipped
+  ## whole.
+  var x, y: seq[PieceRun]
+  if a != nil:
+    x.add PieceRun(node: a, whole: true)
+  if b != nil:
+    y.add PieceRun(node: b, whole: true)
+  while x.len > 0 and y.len > 0 and result.bytes < limit:
+    let
+      p = x[^1]
+      q = y[^1]
+      left = limit - result.bytes
+    if p.whole and q.whole and p.node == q.node and p.node.subtreeLength <= left:
+      result.bytes += p.node.subtreeLength
+      result.lineFeeds += p.node.subtreeLineFeedCount
+      discard x.pop
+      discard y.pop
+    elif p.whole and (not q.whole or p.node.subtreeLength >= q.node.subtreeLength):
+      x.open(buffers, fromEnd)
+    elif q.whole:
+      y.open(buffers, fromEnd)
+    else:
+      if p.node.bufferIndex != q.node.bufferIndex or
+          (if fromEnd: p.last != q.last else: p.first != q.first):
+        break
+      let
+        count = min(left, min(p.last - p.first, q.last - q.first))
+        first =
+          if fromEnd:
+            p.last - count
+          else:
+            p.first
+        buf = buffers[p.node.bufferIndex]
+      result.bytes += count
+      result.lineFeeds +=
+        buf.bufferLineForOffset(first + count) - buf.bufferLineForOffset(first)
+      for runs in [addr x, addr y]:
+        template run(): untyped =
+          runs[][^1]
+
+        if fromEnd:
+          run.last -= count
+        else:
+          run.first += count
+        if run.first == run.last:
+          discard runs[].pop
+
+proc changedRows*(pt: PieceTable, snap: PieceTableSnapshot): Slice[int] =
+  ## The rows whose text `restoreSnapshot` changes, none when it changes none:
+  ## read off the two texts, whatever led from one to the other. Up to
+  ## `high(int)` when it changes how many there are, as those below move.
+  if pt.buffers != snap.buffers:
+    # Rebuilt since (`flatten`): no bytes to tell the same by.
+    return 0 .. high(int)
+  let
+    shorter = min(pt.cachedByteLen, snap.cachedByteLen)
+    above = sharedText(pt.root, snap.root, pt.buffers, shorter, fromEnd = false)
+  if above.bytes == shorter and pt.cachedByteLen == snap.cachedByteLen:
+    return 0 .. -1
+  if pt.cachedLineCount != snap.cachedLineCount:
+    return above.lineFeeds .. high(int)
+  let below =
+    sharedText(pt.root, snap.root, pt.buffers, shorter - above.bytes, fromEnd = true)
+  above.lineFeeds .. pt.cachedLineCount - 1 - below.lineFeeds
+
 proc restoreSnapshot*(pt: PieceTable, snap: PieceTableSnapshot) =
   ## O(1) restore: replaces root and buffer refs.
   pt.root = snap.root

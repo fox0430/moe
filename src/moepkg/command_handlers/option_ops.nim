@@ -252,8 +252,10 @@ proc processSetOptionResult*(
     let
       language = if r.followFiletype: activeBuffer.language else: r.highlightLanguage
       name = sourceLanguageToFiletype[language]
-    # Listings and raw bytes are never highlighted, so a pick would not show.
-    if activeBuffer.isUtilityBuffer or not activeBuffer.allowsTextTransforms:
+    # Listings and raw bytes are never highlighted, and a diff has colors of
+    # its own, so a pick would not show.
+    if activeBuffer.isUtilityBuffer or not activeBuffer.allowsTextTransforms or
+        activeBuffer.hasOwnerColors:
       e.state.statusMessage =
         if r.followFiletype:
           "syntax = on"

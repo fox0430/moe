@@ -117,9 +117,7 @@ proc takeBackSwap(e: Editor) =
     return
   # Undoing the swap after another change would write into moved rows. If that
   # happened, keep the preview's lines and flag the buffer modified.
-  if preview.buffer.revertNoUndo(preview.swap.get):
-    preview.buffer.highlightNeedsUpdate = true
-  else:
+  if not preview.buffer.revertNoUndo(preview.swap.get):
     preview.buffer.markUnrecordedChange()
     e.notify(
       "The buffer changed under the substitute preview, which stays in it", nlError
@@ -191,4 +189,3 @@ proc updateSubstitutePreview*(
   e.state.ui.substitutePreview.swap = buffer.replaceLineSpansNoUndo(spans)
   if e.state.ui.substitutePreview.swap.isSome:
     e.state.ui.substitutePreview.replaced = move replaced
-    buffer.highlightNeedsUpdate = true

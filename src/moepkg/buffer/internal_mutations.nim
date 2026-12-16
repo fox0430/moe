@@ -99,7 +99,7 @@ proc backendInsertIntoLine*(b: TextBuffer, line, col: int, text: string) =
     raise newException(
       IndexDefect, "Insert column out of bounds: " & $col & " of " & $lineLen
     )
-  b.writeStorage(storage):
+  b.writeStorage(storage, line .. line):
     b.backendEdit:
       case storage.kind
       of GapBuffer:
@@ -113,17 +113,17 @@ proc backendInsertIntoLine*(b: TextBuffer, line, col: int, text: string) =
 
 proc backendDeleteLine*(b: TextBuffer, lineNumber: int) =
   b.requireLine(lineNumber)
-  b.writeStorage(storage):
+  b.writeStorage(storage, lineNumber .. lineNumber):
     b.storeDeleteLine(storage, lineNumber)
 
 proc backendInsertLine*(b: TextBuffer, lineNumber: int, content: string) =
   b.requireLine(lineNumber, appending = true)
-  b.writeStorage(storage):
+  b.writeStorage(storage, lineNumber .. lineNumber):
     b.storeInsertLine(storage, lineNumber, content)
 
 proc backendReplaceLine*(b: TextBuffer, lineNumber: int, content: string) =
   b.requireLine(lineNumber)
-  b.writeStorage(storage):
+  b.writeStorage(storage, lineNumber .. lineNumber):
     b.storeReplaceLine(storage, lineNumber, content)
 
 proc backendReplaceLines*(
@@ -137,7 +137,7 @@ proc backendReplaceLines*(
       "Replaced lines out of bounds: " & $start & " +" & $deleteCount & " of " & $b.len,
     )
   let overlap = min(deleteCount, lines.len)
-  b.writeStorage(storage):
+  b.writeStorage(storage, start .. start + max(lines.len, 1) - 1):
     # The tree backends take the run in one edit; line by line, each line would
     # become a piece or leaf of its own.
     case storage.kind
@@ -184,7 +184,7 @@ proc backendDeleteAtLineCol*(b: TextBuffer, line, col, count: int) =
       IndexDefect, "Delete count reaches past the end of the buffer: " & $count
     )
 
-  b.writeStorage(storage):
+  b.writeStorage(storage, line .. line):
     b.backendEdit:
       case storage.kind
       of GapBuffer:
