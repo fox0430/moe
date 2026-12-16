@@ -69,6 +69,7 @@ type
     ## What a notice is about.
     bnContent ## What moe did with bytes it could not treat as ordinary text
     bnSetting ## A `.editorconfig` value moe did not apply
+    bnReadError ## Reading stopped before the end; the buffer holds the part read
 
   BufferNotice* = object
     ## Something the user should hear about a buffer. Holds the facts only;
@@ -78,6 +79,8 @@ type
       content*: UnusualContentKind
     of bnSetting:
       issue*: SettingIssue
+    of bnReadError:
+      error*: string
 
   LineMarkerKind* = enum
     ## Per-line marker classification stored in `TextBuffer.lineMarkers`.
@@ -871,6 +874,8 @@ proc `==`*(a, b: BufferNotice): bool =
     a.content == b.content
   of bnSetting:
     a.issue == b.issue
+  of bnReadError:
+    a.error == b.error
 
 proc noteContent*(b: TextBuffer) =
   ## Queue what `b` did with content that is not ordinary text, unless the
@@ -902,6 +907,10 @@ proc noteSettingIssues*(b: TextBuffer, issues: seq[SettingIssue]) =
     if not known:
       b.pendingNotices.add BufferNotice(kind: bnSetting, issue: issue)
   b.settingIssues = issues
+
+proc noteReadError*(b: TextBuffer, error: string) =
+  ## Queue a notice that `b` holds only what was read before `error`.
+  b.pendingNotices.add BufferNotice(kind: bnReadError, error: error)
 
 proc takeNotices*(b: TextBuffer): seq[BufferNotice] =
   ## Take the pending notices, clearing them.

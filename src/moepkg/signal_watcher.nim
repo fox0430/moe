@@ -36,6 +36,9 @@ else:
   proc signalWatcherRunning*(): bool =
     false
 
+  proc startupAnswers*() =
+    discard
+
   proc loopAnswers*() =
     discard
 

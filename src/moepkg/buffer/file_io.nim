@@ -364,6 +364,24 @@ proc loadFileWithContent*(
   var decoded = decodeForBuffer(move content)
   b.loadFileWithDecoded(path, raw, decoded, fileSize, stamp)
 
+proc loadUnnamedText*(b: TextBuffer, content: sink string) =
+  ## Fill `b`, still empty and without a file, from bytes no file holds, such as
+  ## a pipe's. It reads as modified, and no undo takes the text away.
+  let size = content.len.int64
+  var decoded = decodeForBuffer(move content)
+  b.adoptFileShape(decoded.shape)
+  b.noteDecodedContent(decoded)
+  b.replaceStorage(newBufferStorage(chooseBackendForFile(size), move decoded.text))
+  b.changeSeq.inc
+  b.clearUndoRedoState()
+  b.remakeAllIndentFolds()
+  b.lineMarkers = initCowSeq[Option[LineMarkerKind]](b.len)
+  b.modifiedLines = newSeq[LineModificationKind](b.len)
+  b.highlightNeedsUpdate = true
+
+  # Last, so a subscriber can clamp against a fully consistent buffer.
+  b.emitContentReplaced()
+
 proc captureFileStamp*(path: string): FileStamp =
   ## Current state of `path`. Only a missing-file stat is `fileObservedAbsent`.
   try:

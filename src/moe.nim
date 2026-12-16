@@ -23,7 +23,8 @@ when not defined(posix):
 import std/[strformat, os, options, tables, monotimes]
 
 import pkg/[celina, results, chronos]
-from std/posix import isatty, STDERR_FILENO, STDIN_FILENO, Sigset, SIGTTOU
+from std/posix import
+  isatty, STDERR_FILENO, STDIN_FILENO, STDOUT_FILENO, Sigset, SIGTTOU
 from std/termios import tcFlush, TCIFLUSH
 
 import
@@ -31,9 +32,9 @@ import
     editor, editor_window_layout, handler, logger, cmdline, lsp_integration, config,
     config_loader, deadly_signals, emergency, key_router, terminal_mode,
     recovery_format, recovery_index, recovery_notice, signal_watcher, terminal_command,
-    editor_file_jobs, editor_persist, editor_redraw, restart_exec,
+    editor_file_jobs, editor_persist, editor_redraw, piped_stdin, restart_exec,
   ]
-import moepkg/command_handlers/[command_mode_handler, startup_commands]
+import moepkg/command_handlers/[command_mode_handler, startup_commands, startup_files]
 from moepkg/picker/matching import setMainBusy
 
 when defined(moeRedrawCheck):
@@ -529,13 +530,94 @@ proc runEditor(
 
     editor.windDown(cmdLineConfig, log)
 
-proc main() {.used.} =
-  # Before any thread exists: threads inherit their creator's signal mask.
-  discard startSignalWatcher()
+proc takePipedText(hasFiles: bool): Option[PipedText] =
+  ## The text piped into moe, empty if the command printed none, leaving the
+  ## terminal on stdin. None when nothing was piped in. Stdin that gives only
+  ## an error ends moe, unless it `hasFiles` to open.
+  if not stdinIsPiped():
+    return none(PipedText)
 
-  # Parse command line arguments
-  let cmdLineConfig = parseCmdLine()
-  let restartPlan = captureRestartPlan()
+  proc giveUp(reason: string) {.noreturn.} =
+    stderr.writeLine "moe: " & reason
+    quit(1)
+
+  # `openTerminal` would find keys elsewhere, but the screen goes to stdout.
+  if isatty(STDOUT_FILENO) != 1:
+    giveUp("stdout is not a terminal")
+  # Before the read, so that a missing terminal is not found out only once the
+  # text has been taken from the pipe.
+  let terminal = openTerminal()
+  if terminal < 0:
+    giveUp("no terminal to read keys from")
+  if terminal == STDIN_FILENO:
+    # Stdin was closed, which left its number to the terminal.
+    return none(PipedText)
+  let onSlow =
+    if isatty(STDERR_FILENO) == 1:
+      # Else a pipe that is never closed looks like a hang.
+      proc() =
+        stderr.writeLine "moe: reading from stdin... (Ctrl-C quits)"
+    else:
+      nil
+  var piped = readAllFrom(STDIN_FILENO, 1000, onSlow)
+  if piped.error.len > 0 and piped.text.len == 0 and not hasFiles:
+    giveUp("cannot read stdin: " & piped.error)
+  if not putOnStdin(terminal):
+    giveUp("cannot read keys from the terminal")
+  some(move piped)
+
+proc startSession(
+    editor: Editor,
+    app: AsyncApp,
+    cmdLineConfig: CmdLineConfig,
+    log: Logger,
+    pipedText: sink Option[PipedText],
+) =
+  ## Open what moe was started on and run the `+` commands. A crash preserves
+  ## unsaved buffers, as one in the loop does, and so does a signal left to
+  ## the startup (see `startupAnswers`).
+  try:
+    let opened = editor.openStartupFiles(
+      cmdLineConfig.filePaths, pipedText, cmdLineConfig.pipedTextFirst,
+      cmdLineConfig.isReadonly,
+    )
+    if opened.isErr:
+      echo fmt"Error: {opened.error}"
+      quit(1)
+
+    # As Vim's exe_commands, once every file is open, in the first window: on
+    # the filer or the empty buffer too, so `moe +/pat` still sets the last
+    # search.
+    editor.runStartupCommands(cmdLineConfig.startupCommands)
+
+    let signal = takenSignal()
+    # After a `+q` the loop winds down instead.
+    if signal != 0 and not editor.state.quitDecided:
+      editor.preserveAndExit(
+        app, Death(kind: ckSignal, signal: signal), cmdLineConfig, log
+      )
+
+    # After the startup files are open, so the count can tell them apart from
+    # work no open buffer shows.
+    editor.noteRecoveryAtStartup()
+  except Exception as e:
+    editor.preserveAndExit(app, crashDeath(e), cmdLineConfig, log)
+
+proc preservePipedText(
+    piped: sink PipedText, cause: ref Exception, cmdLineConfig: CmdLineConfig
+) {.noreturn.} =
+  ## Leave a recovery copy of text no editor holds yet, after a crash. With the
+  ## default settings: the user's may be what crashed.
+  let editor = newEditor(newEditorConfig(), newValidationResult())
+  editor.openPipedText(piped, show = true, readonly = cmdLineConfig.isReadonly)
+  editor.preserveAndExit(
+    nil, crashDeath(cause), cmdLineConfig, initLogger(enabled = false)
+  )
+
+proc setUpEditor(
+    cmdLineConfig: CmdLineConfig, restartPlan: RestartPlan
+): tuple[editor: Editor, app: AsyncApp, log: Logger] =
+  ## The editor and its frontend as configured, with nothing opened yet.
 
   # Load configuration. A config file that fails to parse is among the
   # issues, with the defaults.
@@ -632,43 +714,34 @@ proc main() {.used.} =
   let termSize = app.getTerminalSize()
   editor.applyStartUpScreenSize(termSize.width, termSize.height)
 
-  if cmdLineConfig.filePaths.len > 0:
-    # Check if first path is a directory
-    if cmdLineConfig.filePaths.len == 1 and dirExists(cmdLineConfig.filePaths[0]):
-      # Directory specified - start in Filer mode
-      editor.enterFilerInActiveWindow(absolutePath(cmdLineConfig.filePaths[0]))
-    else:
-      # Load first file
-      block:
-        let r = editor.loadFile(cmdLineConfig.filePaths[0])
-        if r.isErr:
-          echo fmt"Error: {r.error}"
-          quit(1)
-        # Apply readonly mode if specified
-        if cmdLineConfig.isReadonly:
-          editor.activeBuffer().readOnly = true
-          editor.enforceModePolicy()
+  (editor, app, log)
 
-      # Open any additional files (after the first). The auto-split vs no-split
-      # decision and the per-file loop live in openAdditionalStartupFiles so the
-      # two paths stay in sync and the behaviour is unit-testable.
-      if cmdLineConfig.filePaths.len > 1:
-        editor.openAdditionalStartupFiles(
-          cmdLineConfig.filePaths, cmdLineConfig.isReadonly
-        )
-      try:
-        editor.shortenNames(getCurrentDir(), force = false)
-      except OSError:
-        discard
+proc main() {.used.} =
+  # Parse command line arguments
+  let cmdLineConfig = parseCmdLine()
+  # Before the wait for a pipe, during which moe may be upgraded.
+  let restartPlan = captureRestartPlan()
 
-  # As Vim's exe_commands, once every file is open, in the first window: on
-  # the filer or the empty buffer too, so `moe +/pat` still sets the last
-  # search.
-  editor.runStartupCommands(cmdLineConfig.startupCommands)
+  # Before the signal watcher, which notes how the terminal on stdin was set
+  # and would keep Ctrl-C from ending a wait for a slow pipe.
+  var pipedText = takePipedText(hasFiles = cmdLineConfig.filePaths.len > 0)
+  let holdsText = pipedText.isSome and pipedText.get.text.len > 0
 
-  # After the startup files are open, so the count can tell them apart from
-  # work no open buffer shows.
-  editor.noteRecoveryAtStartup()
+  # Before any thread exists: threads inherit their creator's signal mask.
+  discard startSignalWatcher()
+  if holdsText:
+    # The pipe cannot be read again.
+    startupAnswers()
+
+  let (editor, app, log) =
+    try:
+      setUpEditor(cmdLineConfig, restartPlan)
+    except Exception as e:
+      if holdsText:
+        preservePipedText(move pipedText.get, e, cmdLineConfig)
+      raise
+
+  editor.startSession(app, cmdLineConfig, log, move pipedText)
 
   # Run the async editor main loop
   waitFor runEditor(editor, app, cmdLineConfig, log)

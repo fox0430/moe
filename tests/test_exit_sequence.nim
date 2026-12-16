@@ -27,8 +27,8 @@ import pkg/chronos
 import ../src/moe {.all.}
 import
   ../src/moepkg/[
-    editor, config, config_loader, cmdline, logger, signal_watcher, deadly_signals,
-    recovery_format,
+    buffer, editor, config, config_loader, cmdline, logger, signal_watcher,
+    deadly_signals, piped_stdin, recovery_format,
   ]
 import ../src/moepkg/types/editor_types
 
@@ -116,6 +116,12 @@ proc watch(answer = 10.seconds, finish = 10.seconds) =
   if not startSignalWatcher(answer, finish):
     exitnow(3)
   loopAnswers()
+
+when defined(linux):
+  proc posix_openpt(flags: cint): cint {.importc, header: "<stdlib.h>".}
+  proc grantpt(fd: cint): cint {.importc, header: "<stdlib.h>".}
+  proc unlockpt(fd: cint): cint {.importc, header: "<stdlib.h>".}
+  proc ptsname(fd: cint): cstring {.importc, header: "<stdlib.h>".}
 
 let quietLog = initLogger(enabled = false)
 
@@ -241,6 +247,186 @@ suite "exit sequence - answerDeadlySignals":
     check WTERMSIG(status) == SIGHUP
     check fileExists(reachedTeardown)
     check recoverySessions(home).len == 0
+
+proc piped(text: string): Option[PipedText] =
+  some(PipedText(text: text))
+
+suite "exit sequence - startSession":
+  setup:
+    removeDir(TestRoot)
+
+  teardown:
+    removeDir(TestRoot)
+
+  test "A crash during a `+` command preserves the piped text":
+    let home = TestRoot / "startCrash"
+    let status = runChild(
+      home,
+      proc() =
+        writeFile(home / "a.txt", "a\n")
+        let e = newEditor(newEditorConfig(), newValidationResult())
+        var replaced = 0
+        e.activeBuffer.setContentReplacedHook(
+          proc(b: TextBuffer) =
+            inc replaced
+            if replaced == 2:
+              raise newException(IndexDefect, "boom")
+        )
+        # Listed, the text is in a buffer `+e!` does not touch.
+        e.startSession(
+          nil, parseCmdLine(@["+e!", home / "a.txt"]), quietLog, piped("piped\n")
+        )
+        exitnow(7),
+    )
+    check WIFEXITED(status)
+    check WEXITSTATUS(status) == 1
+    check savedCopies(home) == @["piped\n"]
+    check "fatal error: boom" in readFile(home / "stderr")
+
+  test "A crash while the first file loads preserves the piped text":
+    let home = TestRoot / "loadCrash"
+    let status = runChild(
+      home,
+      proc() =
+        writeFile(home / "a.txt", "a\n")
+        let e = newEditor(newEditorConfig(), newValidationResult())
+        e.activeBuffer.setContentReplacedHook(
+          proc(b: TextBuffer) =
+            raise newException(IndexDefect, "boom")
+        )
+        e.startSession(nil, parseCmdLine(@[home / "a.txt"]), quietLog, piped("piped\n"))
+        exitnow(7),
+    )
+    check WIFEXITED(status)
+    check WEXITSTATUS(status) == 1
+    check savedCopies(home) == @["piped\n"]
+    check "fatal error: boom" in readFile(home / "stderr")
+
+  test "A crash before there is an editor preserves the piped text":
+    let home = TestRoot / "setUpCrash"
+    let status = runChild(
+      home,
+      proc() =
+        preservePipedText(
+          PipedText(text: "piped\n"),
+          newException(ValueError, "boom"),
+          parseCmdLine(newSeq[string]()),
+        ),
+    )
+    check WIFEXITED(status)
+    check WEXITSTATUS(status) == 1
+    check savedCopies(home) == @["piped\n"]
+    check "fatal error: boom" in readFile(home / "stderr")
+
+  when signalWatcherSupported:
+    test "A signal while starting up preserves the piped text":
+      let home = TestRoot / "startSignal"
+      let status = runChild(
+        home,
+        proc() =
+          writeFile(home / "a.txt", "a\n")
+          if not startSignalWatcher(10.seconds, 10.seconds):
+            exitnow(3)
+          startupAnswers()
+          let e = newEditor(newEditorConfig(), newValidationResult())
+          e.activeBuffer.setContentReplacedHook(
+            proc(b: TextBuffer) =
+              discard kill(getpid(), SIGHUP)
+              discard waitForTakenSignal(5.seconds)
+          )
+          # The `+` command after the signal must not run.
+          e.startSession(
+            nil,
+            parseCmdLine(@["+w " & home / "ran", home / "a.txt"]),
+            quietLog,
+            piped("piped\n"),
+          )
+          exitnow(7),
+      )
+      check WIFSIGNALED(status)
+      check WTERMSIG(status) == SIGHUP
+      check savedCopies(home) == @["piped\n"]
+      check not fileExists(home / "ran")
+
+suite "exit sequence - takePipedText":
+  setup:
+    removeDir(TestRoot)
+
+  teardown:
+    removeDir(TestRoot)
+
+  test "Refused before the read when stdout is not a terminal":
+    let home = TestRoot / "stdoutFile"
+    var fds: array[2, cint]
+    doAssert pipe(fds) == 0
+    doAssert write(fds[1], "piped\n".cstring, 6) == 6
+    discard close(fds[1])
+    let status = runChild(
+      home,
+      proc() =
+        let outFd = posix.open(cstring(home / "out"), O_WRONLY or O_CREAT, 0o600)
+        discard dup2(outFd, STDOUT_FILENO)
+        discard dup2(fds[0], STDIN_FILENO)
+        discard takePipedText(hasFiles = false)
+        exitnow(7),
+    )
+    var left: array[16, char]
+    check read(fds[0], left[0].addr, left.len) == 6
+    discard close(fds[0])
+    check WIFEXITED(status)
+    check WEXITSTATUS(status) == 1
+    check "stdout is not a terminal" in readFile(home / "stderr")
+
+  when defined(linux):
+    test "What was read before an error is kept, with the terminal on stdin":
+      let home = TestRoot / "readError"
+      let status = runChild(
+        home,
+        proc() =
+          let master = posix_openpt(O_RDWR or O_NOCTTY)
+          if master < 0 or grantpt(master) != 0 or unlockpt(master) != 0:
+            exitnow(3)
+          let slave = posix.open(ptsname(master), O_RDWR or O_NOCTTY)
+          var fds: array[2, cint]
+          if slave < 0 or dup2(slave, STDOUT_FILENO) < 0 or
+              socketpair(posix.AF_UNIX, posix.SOCK_STREAM, 0, fds) != 0:
+            exitnow(3)
+          # Closed with input unread, the other end is reset once it is drained.
+          discard write(fds[1], "piped\n".cstring, 6)
+          discard write(fds[0], "x".cstring, 1)
+          discard close(fds[1])
+          discard dup2(fds[0], STDIN_FILENO)
+          let piped = takePipedText(hasFiles = false)
+          if piped.isNone or piped.get.text != "piped\n" or piped.get.error.len == 0:
+            exitnow(4)
+          exitnow(if isatty(STDIN_FILENO) == 1: 7 else: 5),
+      )
+      check WIFEXITED(status)
+      check WEXITSTATUS(status) == 7
+
+    test "An error with no text ends moe only without a file to open":
+      for hasFiles in [false, true]:
+        let home = TestRoot / "onlyError" & $hasFiles
+        let status = runChild(
+          home,
+          proc() =
+            let master = posix_openpt(O_RDWR or O_NOCTTY)
+            if master < 0 or grantpt(master) != 0 or unlockpt(master) != 0:
+              exitnow(3)
+            let
+              slave = posix.open(ptsname(master), O_RDWR or O_NOCTTY)
+              dirFd = posix.open("/", O_RDONLY)
+            if slave < 0 or dup2(slave, STDOUT_FILENO) < 0 or
+                dup2(dirFd, STDIN_FILENO) < 0:
+              exitnow(3)
+            let piped = takePipedText(hasFiles)
+            if piped.isNone or piped.get.text.len > 0 or piped.get.error.len == 0:
+              exitnow(4)
+            exitnow(if isatty(STDIN_FILENO) == 1: 7 else: 5),
+        )
+        check WIFEXITED(status)
+        check WEXITSTATUS(status) == (if hasFiles: 7 else: 1)
+        check ("cannot read stdin" in readFile(home / "stderr")) == not hasFiles
 
 suite "exit sequence - windDown":
   setup:

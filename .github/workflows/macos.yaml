@@ -37,6 +37,7 @@ on:
       - 'tests/test_blocking_filter.nim'
       - 'tests/test_pty.nim'
       - 'tests/test_terminal_command.nim'
+      - 'tests/test_piped_stdin.nim'
     branches:
       - develop
       - master
@@ -54,6 +55,7 @@ on:
       - 'tests/test_blocking_filter.nim'
       - 'tests/test_pty.nim'
       - 'tests/test_terminal_command.nim'
+      - 'tests/test_piped_stdin.nim'
 
 permissions:
   contents: read
@@ -120,3 +122,7 @@ jobs:
     - name: Terminal command
       if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
       run: nim c -r tests/test_terminal_command.nim
+
+    - name: Piped stdin
+      if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+      run: nim c -r tests/test_piped_stdin.nim

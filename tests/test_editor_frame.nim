@@ -362,6 +362,29 @@ suite "notifyAll - bounded delivery":
     check getMessageLog().len == 20
     check getMessageLog()[19] == "note 19"
 
+  test "a report below a standing one leaves all of it on screen":
+    # Bounded by the screen in the first case, by the status area in the second.
+    for (height, standingRows, shownNotes) in [(8, 4, 2), (24, 8, 1)]:
+      let e = newEditor(newEditorConfig())
+      e.config.notification.popupNotifications = false
+      e.screenSize.height = height
+      var standing, msgs: seq[string]
+      for i in 0 ..< standingRows:
+        standing.add "config " & $i
+      for i in 0 ..< 8:
+        msgs.add "note " & $i
+      e.state.setStatusQuiet(standing.join("\n"))
+      clearMessageLog()
+
+      e.notifyAll(msgs, nlWarning, belowStatus = true)
+
+      let expected =
+        standing & msgs[0 ..< shownNotes] &
+        @["... and " & $(8 - shownNotes) & " more (:messages)"]
+      check e.state.statusMessage.split('\n') == expected
+      check expected.len <= min(height - 1, MaxStatusMessageLines)
+      check getMessageLog() == msgs
+
   test "a screen shorter than the bound keeps the head of the report":
     # The status line area is rendered from its last row up, so a report
     # taller than the screen would lose the messages it chose to keep.

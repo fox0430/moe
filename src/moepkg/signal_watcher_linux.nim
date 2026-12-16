@@ -40,8 +40,8 @@ import pkg/chronos/threadsync
 import deadly_signals, logger
 
 type Stage = enum
-  sStarting ## The loop is not running yet; any signal ends the process.
-  sOpen ## The loop answers; nothing is being preserved.
+  sStarting ## Nothing answers yet; any signal ends the process.
+  sOpen ## The loop, or the startup, answers; nothing is being preserved.
   sFinishing ## The loop is saving buffers, or tearing down after a quit.
   sSettled ## The buffers are dealt with; any signal ends the process at once.
   sExpired ## The watcher is ending the process.
@@ -51,6 +51,7 @@ var
   original: Termios ## The terminal as moe found it.
   hasOriginal: bool
   stage: Atomic[int]
+  loopRuns: Atomic[bool] ## Until then the TUI was never shown.
   taken: Atomic[int] ## The first signal that arrived, or 0.
   handedOver: Atomic[bool] ## The TUI is handed over; keyboard signals drop.
   handedBackAt: Atomic[int64]
@@ -86,8 +87,8 @@ proc restoreTerminal() =
   ## Put the terminal back as moe found it, only while the TUI has it and moe is
   ## in the foreground. Never blocks, so a stalled terminal cannot keep moe alive.
   # sExpired only follows sOpen: the watcher gave up on a loop that had it.
-  if not hasOriginal or currentStage() in {sStarting, sSettled} or handedOver.load or
-      terminalJob() == tjBackground:
+  if not hasOriginal or not loopRuns.load or currentStage() == sSettled or
+      handedOver.load or terminalJob() == tjBackground:
     return
   discard tcSetAttr(STDIN_FILENO, TCSANOW, original.addr)
   # O_CLOEXEC: `:restart` may exec while this is open.
@@ -207,6 +208,7 @@ proc startSignalWatcher*(answer = 10.seconds, finish = 20.seconds): bool =
   answerDeadline = answer
   finishDeadline = finish
   stage.store(ord(sStarting))
+  loopRuns.store(false)
   taken.store(0)
   hasOriginal = tcGetAttr(STDIN_FILENO, original.addr) == 0
 
@@ -230,8 +232,14 @@ proc startSignalWatcher*(answer = 10.seconds, finish = 20.seconds): bool =
 proc signalWatcherRunning*(): bool =
   running.load
 
+proc startupAnswers*() =
+  ## There is work to lose before the event loop runs: from now on the startup
+  ## looks at `takenSignal` between its steps, and a signal waits for it.
+  discard moveFrom(sStarting, sOpen)
+
 proc loopAnswers*() =
   ## The event loop runs: from now on a signal is handed to it.
+  loopRuns.store(true)
   discard moveFrom(sStarting, sOpen)
 
 proc signalForwarded*(): Future[void] {.async: (raises: [CancelledError]).} =
