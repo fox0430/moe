@@ -99,13 +99,23 @@ proc tellMatchFailures(e: Editor, s: PickerSession) =
       e.notify(message, nlError)
 
 proc advancePickerItems*(e: Editor, budget: Duration) =
-  ## Bring the open picker up to its source and its query in a frame: half of
-  ## `budget` to take what the source listed, the rest to wait for the list.
+  ## Bring the open picker up to its source and its query in a frame: `budget`
+  ## to take what the source listed, the time left, once nothing more is
+  ## queued, to wait for the list. While items come, the list is shown as the
+  ## matching thread makes it, not waited for. On a lone CPU the matching runs
+  ## in a frame only while the list is waited for, so taking stops at half of
+  ## `budget`.
   let s = e.state.picker
   if s.isNil:
     return
-  let started = getMonoTime()
-  s.advanceListing(some(started + budget div 2))
+  let
+    started = getMonoTime()
+    listing =
+      if matchingWaitsForMain():
+        budget div 2
+      else:
+        budget
+  s.advanceListing(some(started + listing))
   let rest = max(budget - (getMonoTime() - started), DurationZero)
   s.advancePicker(e.state.input.line.text, e.config.picker.fuzzy, some(rest))
   e.tellMatchFailures(s)

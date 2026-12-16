@@ -762,6 +762,13 @@ proc matchingThreaded*(): bool =
   ## Whether the matching runs on a thread of its own.
   start().threaded
 
+proc matchingWaitsForMain*(): bool =
+  ## Whether the matching waits while the main thread is busy, as on a lone
+  ## CPU: it runs while the main thread waits for a list or is idle between
+  ## its pieces of work (`setMainBusy`).
+  let s = shared
+  s != nil and s.pausing.load(moRelaxed)
+
 proc pauseForMain*(on: bool) =
   ## For tests: make the matching wait for a busy main thread, as on a lone
   ## CPU, or not.
