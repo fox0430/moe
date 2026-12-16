@@ -25,6 +25,8 @@
 
 from std/strutils import delete
 
+import text_lines
+
 const
   DEFAULT_GAP_SIZE = 32
   MIN_GAP_SIZE = 16
@@ -55,32 +57,15 @@ proc newGapBuffer*(initialCapacity: int = DEFAULT_GAP_SIZE): GapBuffer =
 proc newGapBuffer*(text: sink string): GapBuffer =
   # Parse text into lines (POSIX standard: newline is line terminator, not separator)
   # The trailing newline is NOT stored as an empty line - it's managed by TextBuffer.endOfLine
-  var
-    linesList: seq[string]
-    currentLine = ""
-
-  for ch in text:
-    if ch == '\n':
-      linesList.add(currentLine)
-      currentLine = ""
-    else:
-      currentLine.add(ch)
-
-  # Add remaining content as last line only if:
-  # - There's content in currentLine (text doesn't end with newline), OR
-  # - The text is empty (need at least one line in buffer)
-  # This ensures "hello\n" = 1 line, "hello" = 1 line, "hello\n\n" = 2 lines
-  if currentLine.len > 0 or linesList.len == 0:
-    linesList.add(currentLine)
-
   let
-    lineCount = linesList.len
+    lineCount = text.posixLineCount
     capacity = max(lineCount + DEFAULT_GAP_SIZE, MIN_GAP_SIZE)
-
-  var lines = newSeq[string](capacity)
-  for i in 0 ..< lineCount:
-    lines[i] = linesList[i]
-
+  var
+    lines = newSeq[string](capacity)
+    i = 0
+  for line in text.posixLines:
+    lines[i] = line
+    inc i
   GapBuffer(lines: lines, gapStart: lineCount, gapEnd: capacity)
 
 proc gapSize(gb: GapBuffer): int {.inline.} =

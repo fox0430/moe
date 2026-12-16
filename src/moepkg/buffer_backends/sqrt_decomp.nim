@@ -37,6 +37,8 @@
 import std/math
 from std/strutils import delete
 
+import text_lines
+
 const MIN_REBALANCE_LINES = 4 # below this many lines, skip rebalancing (anti-thrash)
 
 type
@@ -68,37 +70,21 @@ proc newSqrtDecomp*(text: sink string): SqrtDecomp =
   ## - POSIX: newline is line terminator, not separator
   ## - "hello\n" = 1 line, "hello\n\n" = 2 lines
   ## - Trailing newline is NOT stored as empty line (managed by TextBuffer.endOfLine)
-  var
-    linesList: seq[string]
-    currentLine = ""
-
-  for ch in text:
-    if ch == '\n':
-      linesList.add(currentLine)
-      currentLine = ""
-    else:
-      currentLine.add(ch)
-
-  # Add remaining content as last line only if:
-  # - There's content in currentLine (text doesn't end with newline), OR
-  # - The text is empty (need at least one line in buffer)
-  if currentLine.len > 0 or linesList.len == 0:
-    linesList.add(currentLine)
-
+  let
+    lineCount = text.posixLineCount
+    tbs = computeTargetBlockSize(lineCount)
   # Distribute lines into blocks of the sqrt-sized target
-  let tbs = computeTargetBlockSize(linesList.len)
   var blocks: seq[Block] = @[]
-  var i = 0
-  while i < linesList.len:
-    let blockEnd = min(i + tbs, linesList.len)
-    blocks.add(Block(lines: linesList[i ..< blockEnd]))
-    i = blockEnd
+  for line in text.posixLines:
+    if blocks.len == 0 or blocks[^1].lines.len == tbs:
+      blocks.add(Block(lines: newSeqOfCap[string](tbs)))
+    blocks[^1].lines.add(line)
 
   result = SqrtDecomp(
     blocks: blocks,
-    cachedLineCount: linesList.len,
+    cachedLineCount: lineCount,
     targetBlockSize: tbs,
-    lineCountAtLastRebalance: linesList.len,
+    lineCountAtLastRebalance: lineCount,
   )
 
 proc findBlock(sd: SqrtDecomp, lineNumber: int): tuple[blockIdx, localIdx: int] =
