@@ -68,6 +68,8 @@ type SaveAllBuffersResult* = object
   unwritten*: seq[BufferSaveTarget]
     ## Modified buffers another buffer already wrote (`force` only).
   failures*: seq[tuple[path: string, error: string]]
+  unnamed*: seq[BufferId]
+    ## Modified buffers without a file name; the last of `failures`, in order.
   warnings*: seq[string] ## `BufWritePre` failures the writes went past.
 
 proc refreshGitDiff*(e: Editor) =
@@ -574,6 +576,7 @@ proc buffersToSave*(e: Editor, force: bool): BatchSaveSelection =
 
 proc saveAllBuffers*(e: Editor, force: bool = false): SaveAllBuffersResult =
   ## Save every modified file-backed buffer (`:wa`). Each path is written once.
+  ## As Vim's E141, one without a file name is a failure, `force` or not.
   let insertBoundaryResult = e.commitForcedInsertBoundary(restart = false)
   if insertBoundaryResult.isErr:
     result.failures.add((path: "", error: insertBoundaryResult.error))
@@ -612,6 +615,14 @@ proc saveAllBuffers*(e: Editor, force: bool = false): SaveAllBuffersResult =
     logInfo("editor", "Saved file: " & savePath)
 
     e.noteBufferSaved(buffer, savePath)
+
+  for buffer in e.buffers:
+    if buffer.isModified and buffer.fullPath.isNone and not buffer.isUtilityBuffer and
+        not e.isTerminalBuffer(buffer.id):
+      let error = "No file name for buffer " & $buffer.id
+      logError("editor", "Save all failed: " & error)
+      result.failures.add((path: buffer.displayName.get("[No Name]"), error: error))
+      result.unnamed.add buffer.id
 
 proc autoSave*(e: Editor) =
   ## Automatically save modified buffers if auto save is enabled and interval has passed

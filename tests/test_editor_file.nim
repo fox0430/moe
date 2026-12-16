@@ -3013,6 +3013,154 @@ suite "Editor - save all and quit":
     )
     check readFile(path).startsWith("A:")
 
+  test "A modified buffer without a file name keeps the session open, as E141":
+    for force in [false, true]:
+      let e = createTestEditor()
+      let path = getTempDir() / "moe_test_wqa_unnamed.txt"
+      writeFile(path, "original")
+      defer:
+        removeFile(path)
+
+      discard e.loadFile(path)
+      discard e.activeBuffer.insertText(BufferPosition(line: 0, column: 0), "A:")
+      let unnamed = newTextBuffer("")
+      e.addBuffer(unnamed)
+      discard unnamed.insertText(BufferPosition(line: 0, column: 0), "lost")
+
+      check e.processSaveAllAndQuitResult(
+        HandlerResult(kind: hrSaveAllAndQuit, forceSaveAllAndQuitAfter: force)
+      )
+      check "No file name for buffer " & $unnamed.id in e.state.statusMessage
+      check readFile(path).startsWith("A:")
+
+  test "`:wa` that fails for one buffer still says what it saved":
+    for count in [1, 2]:
+      let e = createTestEditor()
+      var paths: seq[string]
+      for i in 1 .. count:
+        paths.add getTempDir() / "moe_test_wa_partial" & $i & ".txt"
+        writeFile(paths[^1], "original")
+        let named = newTextBuffer("original", some(paths[^1]))
+        named.noteFileStamp(paths[^1])
+        e.addBuffer(named)
+        discard named.insertText(BufferPosition(line: 0, column: 0), "A:")
+      defer:
+        for path in paths:
+          removeFile(path)
+      let unnamed = newTextBuffer("")
+      e.addBuffer(unnamed)
+      discard unnamed.insertText(BufferPosition(line: 0, column: 0), "lost")
+
+      e.processSaveAllResult(HandlerResult(kind: hrSaveAll))
+      check "No file name for buffer " & $unnamed.id in e.state.statusMessage
+      if count == 1:
+        check "; saved: " in e.state.statusMessage
+        check "moe_test_wa_partial1.txt" in e.state.statusMessage
+      else:
+        check "; saved 2 files" in e.state.statusMessage
+
+  test "`:wa` names every modified buffer without a file name":
+    let e = createTestEditor()
+    let
+      first = newTextBuffer("")
+      second = newTextBuffer("")
+    first.displayName = some("scratch")
+    for buffer in [first, second]:
+      e.addBuffer(buffer)
+      discard buffer.insertText(BufferPosition(line: 0, column: 0), "lost")
+
+    e.processSaveAllResult(HandlerResult(kind: hrSaveAll))
+    check e.state.statusMessage ==
+      "Save failed for 2 buffers; first: scratch: No file name for buffer " & $first.id &
+      "; no file name: buffer " & $second.id
+
+  test "`:wa` names an unnamed buffer behind a failed write":
+    let e = createTestEditor()
+    let path = getTempDir() / "moe_test_wa_missing_subdir" / "file.txt"
+    let named = newTextBuffer("original", some(path))
+    let unnamed = newTextBuffer("")
+    for buffer in [named, unnamed]:
+      e.addBuffer(buffer)
+      discard buffer.insertText(BufferPosition(line: 0, column: 0), "A:")
+
+    e.processSaveAllResult(HandlerResult(kind: hrSaveAll))
+    # Before the path and error, which can fill the status row.
+    check e.state.statusMessage.startsWith(
+      "Save failed for 2 buffers; no file name: buffer " & $unnamed.id & "; first: "
+    )
+    check "file.txt: " in e.state.statusMessage
+
+  test "`:wa` that fails says what it skipped before what it saved":
+    let e = createTestEditor()
+    let
+      savedPath = getTempDir() / "moe_test_wa_order_saved.txt"
+      skippedPath = getTempDir() / "moe_test_wa_order_skipped.txt"
+    defer:
+      removeFile(savedPath)
+      removeFile(skippedPath)
+    for path in [savedPath, skippedPath]:
+      writeFile(path, "original")
+      let named = newTextBuffer("original", some(path))
+      named.noteFileStamp(path)
+      e.addBuffer(named)
+      discard named.insertText(BufferPosition(line: 0, column: 0), "A:")
+    writeFile(skippedPath, "changed by another program")
+    let unnamed = newTextBuffer("")
+    e.addBuffer(unnamed)
+    discard unnamed.insertText(BufferPosition(line: 0, column: 0), "lost")
+
+    e.processSaveAllResult(HandlerResult(kind: hrSaveAll))
+    let
+      skippedAt = e.state.statusMessage.find("(skipped: 1 changed on disk")
+      savedAt = e.state.statusMessage.find("; saved: ")
+    check skippedAt >= 0
+    check savedAt > skippedAt
+
+  test "`:wa` that fails for one buffer still says what it skipped":
+    let e = createTestEditor()
+    let path = getTempDir() / "moe_test_wa_failed_skipped.txt"
+    writeFile(path, "original")
+    defer:
+      removeFile(path)
+
+    discard e.loadFile(path)
+    discard e.activeBuffer.insertText(BufferPosition(line: 0, column: 0), "A:")
+    writeFile(path, "changed by another program")
+    let unnamed = newTextBuffer("")
+    e.addBuffer(unnamed)
+    discard unnamed.insertText(BufferPosition(line: 0, column: 0), "lost")
+
+    e.processSaveAllResult(HandlerResult(kind: hrSaveAll))
+    check "No file name for buffer " & $unnamed.id in e.state.statusMessage
+    check "skipped: 1 changed on disk, use :wa! to override" in e.state.statusMessage
+    check readFile(path) == "changed by another program"
+
+  test "`:wa!` that fails for one buffer still says what is left unsaved":
+    let e = createTestEditor()
+    let path = getTempDir() / "moe_test_wa_failed_unwritten.txt"
+    writeFile(path, "original")
+    defer:
+      removeFile(path)
+
+    discard e.loadFile(path)
+    discard e.activeBuffer.insertText(BufferPosition(line: 0, column: 0), "A:")
+    let second = newTextBuffer("original", some(path))
+    second.noteFileStamp(path)
+    e.addBuffer(second)
+    discard second.insertText(BufferPosition(line: 0, column: 0), "B:")
+    let unnamed = newTextBuffer("")
+    e.addBuffer(unnamed)
+    discard unnamed.insertText(BufferPosition(line: 0, column: 0), "lost")
+
+    e.processSaveAllResult(HandlerResult(kind: hrSaveAll, forceSaveAll: true))
+    check "No file name for buffer " & $unnamed.id in e.state.statusMessage
+    check "; 1 left unsaved" in e.state.statusMessage
+
+  test "A buffer without a file name and without changes does not hold `:wqa`":
+    let e = createTestEditor()
+    e.addBuffer(newTextBuffer(""))
+    check not e.processSaveAllAndQuitResult(HandlerResult(kind: hrSaveAllAndQuit))
+
   test "A forced save reports the buffers it left unsaved":
     # `!` picks the writer; a bare "Saved" would hide the leftover edits.
     let e = createTestEditor()

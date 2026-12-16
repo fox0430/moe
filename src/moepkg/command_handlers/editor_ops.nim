@@ -566,36 +566,65 @@ proc skippedSummary(skipped: seq[SkippedSave]): string =
 
 proc saveAllStatusMessage(saveResult: SaveAllBuffersResult): string =
   ## Build a status message summarising a saveAllBuffers result.
+  let
+    skipped =
+      if saveResult.skippedExternal.len > 0:
+        " (skipped: " & skippedSummary(saveResult.skippedExternal) &
+          ", use :wa! to override)"
+      else:
+        ""
+    leftUnsaved =
+      if saveResult.unwritten.len > 0:
+        # Loser's edits remain in its buffer.
+        "; " & $saveResult.unwritten.len &
+          " left unsaved (another buffer holds the file)"
+      else:
+        ""
   if saveResult.failures.len > 0:
-    let first = saveResult.failures[0]
+    let
+      first = saveResult.failures[0]
+      saved =
+        case saveResult.savedCount
+        of 0:
+          ""
+        of 1:
+          "; saved: " & saveResult.savedPaths[0]
+        else:
+          "; saved " & $saveResult.savedCount & " files"
+      # The status row does not wrap: what was not written goes before the path.
+      notWritten = skipped & leftUnsaved
+      firstError = first.path & ": " & first.error
     if saveResult.failures.len == 1:
-      return "Save failed: " & first.path & ": " & first.error
-    return
-      "Save failed for " & $saveResult.failures.len & " files; first: " & first.path &
-      ": " & first.error
+      return "Save failed: " & firstError & notWritten & saved
+    # `first` already names the first one when every failure is an unnamed buffer.
+    let
+      allUnnamed = saveResult.unnamed.len == saveResult.failures.len
+      shown = if allUnnamed: 1 else: 0
+    var others: seq[string]
+    for id in saveResult.unnamed[shown .. ^1]:
+      others.add $id
+    let unnamed =
+      if others.len > 0:
+        "; no file name: buffer " & others.join(", ")
+      else:
+        ""
+    let failed = "Save failed for " & $saveResult.failures.len & " buffers"
+    if allUnnamed:
+      return failed & "; first: " & firstError & unnamed & notWritten & saved
+    # A failed write's path and error can fill the row, so they go after the rest.
+    return failed & unnamed & notWritten & "; first: " & firstError & saved
   if saveResult.savedCount == 0:
     if saveResult.skippedExternal.len > 0:
       return
         "No files saved (" & skippedSummary(saveResult.skippedExternal) &
         ", use :wa! to override)"
     return "No modified files to save"
-  let leftUnsaved =
-    if saveResult.unwritten.len > 0:
-      # Loser's edits remain in its buffer.
-      "; " & $saveResult.unwritten.len & " left unsaved (another buffer holds the file)"
-    else:
-      ""
-  var msg =
+  let msg =
     if saveResult.savedCount == 1:
       "Saved: " & saveResult.savedPaths[0]
     else:
       "Saved " & $saveResult.savedCount & " files"
-  if saveResult.skippedExternal.len > 0:
-    msg.add(
-      " (skipped: " & skippedSummary(saveResult.skippedExternal) &
-        ", use :wa! to override)"
-    )
-  msg & leftUnsaved
+  msg & skipped & leftUnsaved
 
 proc logSaveAll(e: Editor, saveResult: SaveAllBuffersResult) =
   ## The log line `:wa` leaves, if the settings ask for it.
