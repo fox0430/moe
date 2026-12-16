@@ -224,8 +224,3 @@ suite "Invalid bytes: highlight columns":
         if seg.lastRow == row:
           lastColumn = max(lastColumn, seg.lastColumn)
       check lastColumn == line.charLen - 1
-
-  test "a buffer built from undecodable bytes highlights its own columns":
-    let buf = newTextBuffer(DirtyLines.toSeq.join("\n"))
-    for i, line in DirtyLines:
-      check buf.highlight.colorSegments[i].lastColumn == line.charLen - 1

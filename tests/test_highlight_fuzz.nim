@@ -20,7 +20,7 @@
 ## Fuzz test for incremental highlighting.
 ##
 ## Verifies the invariant that
-##   `updateHighlightIncremental` after a sequence of random edits
+##   `advanceParse` after a sequence of random edits
 ##     produces the SAME color at every (row, col) as
 ##   `initHighlight` (full reparse) on the resulting buffer.
 ##
@@ -36,8 +36,11 @@
 
 import std/[unittest, unicode, os, random, strformat, strutils]
 
-import ../src/moepkg/highlight
+import pkg/results
+
+import ../src/moepkg/[buffer, highlight]
 import ../src/moepkg/syntax/[tokenizer, dispatch]
+import highlight_test_helper
 
 type
   EditKind = enum
@@ -648,6 +651,10 @@ proc jsonCorpus(): seq[seq[string]] =
     @["{", "  \"multi\": \"line\\nvalue\",", "  \"path\": \"C:\\\\dir\\\\file\"", "}"],
     @["{", "  \"ok\": 1,", "  \"broken\\", "  \"next\": 2", "}"],
     @["{\"a\":", "1}"],
+    @[
+      "{", "  \"a\"", "  : 1,", "  \"b\" /* c */ : 2, // d", "  \"e\" /* f", "  */ : 3",
+      "}",
+    ],
   ]
 
 proc yamlCorpus(): seq[seq[string]] =
@@ -1148,10 +1155,9 @@ proc pickEdit(buf: seq[string], corpus: seq[seq[string]], rng: var Rand): Edit =
   Edit(kind: ekInsertChar, row: 0, col: 0, text: randomChar(rng))
 
 proc applyEdit(buf: var seq[string], e: Edit): int =
-  ## Apply the edit in place. Returns `changedStartLine` to pass to
-  ## `updateHighlightIncremental`. Char edit columns are rune positions
-  ## (see `pickEdit`); they are converted to byte offsets here so multibyte
-  ## sequences are never split.
+  ## Apply the edit in place. Returns the row edited, for `reparseAndDraw`.
+  ## Char edit columns are rune positions (see `pickEdit`); they are converted
+  ## to byte offsets here so multibyte sequences are never split.
   case e.kind
   of ekInsertChar:
     let line = buf[e.row]
@@ -1186,6 +1192,24 @@ proc applyEdit(buf: var seq[string], e: Edit): int =
 proc fullHighlight(buf: seq[string], lang: SourceLanguage): Highlight =
   initHighlight(buf, @[], lang)
 
+proc rowDivergence(a, b: Highlight, row: int, line: string, blanks = false): int =
+  ## The first column of `row` where `a` and `b` color `line` differently, or
+  ## -1. Whitespace counts only with `blanks`. Looks the row up once, not once
+  ## per character.
+  let
+    aColors = a.rowColors(row)
+    bColors = b.rowColors(row)
+  var
+    aWalk, bWalk = SegmentWalk()
+    col = 0
+  for rune in line.runes:
+    if blanks or rune notin [Rune(' '), Rune('\t')]:
+      if a.getColorPair(aColors, col, aColors.segmentIndex(aWalk, col)) !=
+          b.getColorPair(bColors, col, bColors.segmentIndex(bWalk, col)):
+        return col
+    inc col
+  -1
+
 proc firstDivergence(
     buf: seq[string], incr, full: Highlight
 ): tuple[ok: bool, row, col: int] =
@@ -1201,12 +1225,9 @@ proc firstDivergence(
   ## the whitespace exemption would miss spaces whose byte index holds a
   ## UTF-8 continuation byte).
   for row in 0 ..< buf.len:
-    let runes = buf[row].toRunes
-    for col in 0 ..< runes.len:
-      if runes[col] == Rune(' ') or runes[col] == Rune('\t'):
-        continue
-      if incr.getColorPair(row, col) != full.getColorPair(row, col):
-        return (false, row, col)
+    let col = rowDivergence(incr, full, row, buf[row])
+    if col >= 0:
+      return (false, row, col)
   (true, -1, -1)
 
 # Diagnostics
@@ -1287,7 +1308,7 @@ proc runFuzz(
     let (segs0, states0) =
       initHighlightIncremental(buf, 0, buf.high, TokenizerState(), @[], lang)
     var segs = segs0
-    var ih = IncrementalHighlight(lineStates: initLineStateCache(states0))
+    var ih = parsedCache(states0)
 
     var history: seq[Edit]
     let nEdits = 5 + rng.rand(8) # 5..12 inclusive
@@ -1300,7 +1321,7 @@ proc runFuzz(
 
         let getLine = proc(i: int): string =
           buf[i]
-        updateHighlightIncremental(buf.len, getLine, ih, segs, changedLine, @[], lang)
+        reparseAndDraw(buf.len, getLine, ih, segs, changedLine, @[], lang)
 
         let incr = Highlight(colorSegments: segs)
         let full = fullHighlight(buf, lang)
@@ -1331,11 +1352,10 @@ proc runFuzz(
 # Test suite
 
 proc largeBudgetedBuffer(lang: SourceLanguage): seq[string] =
-  ## A straight-line buffer over `updateHighlightIncremental`'s ChunkSize
+  ## A straight-line buffer over `advanceParse`'s ChunkSize
   ## (100 lines); the fuzz corpora stay under 100 lines, so their walks
-  ## never exercise the budgeted machinery (multi-call flight, mid-flight
-  ## restart, inheritedTail). Plain lines keep the state neutral between
-  ## rows.
+  ## never exercise the budgeted machinery (a parse over many calls, edits
+  ## meanwhile). Plain lines keep the state neutral between rows.
   const Lines = 250
   result = newSeq[string](Lines)
   for i in 0 ..< Lines:
@@ -1357,17 +1377,50 @@ proc largeBudgetedBuffer(lang: SourceLanguage): seq[string] =
     else:
       result[i] = "text " & $i
 
+proc settledDivergence(
+    ih: IncrementalHighlight,
+    buf: seq[string],
+    lang: SourceLanguage,
+    segs: seq[ColorSegment],
+    full: Highlight,
+    rng: var Rand,
+): tuple[ok: bool, row, col: int] =
+  ## The first cell of the settled rows that draws wrong, also for a draw that
+  ## starts at any one of them, as a window does.
+  let
+    drawn = Highlight(colorSegments: segs)
+    settled = min(ih.settled, buf.len)
+  template compare(shown: Highlight, first, last: int) =
+    for row in first .. last:
+      let col = rowDivergence(shown, full, row, buf[row], blanks = true)
+      if col >= 0:
+        return (false, row, col)
+
+  compare(drawn, 0, settled - 1)
+  if settled > 0:
+    let run = ih.colorRun(
+      rng.rand(settled - 1),
+      buf.len,
+      settled,
+      proc(text: var CappedText, row: int) =
+        text.addLine(buf[row], 0),
+      @[],
+      lang,
+    )
+    # Past the settled rows too.
+    compare(run.colors, run.firstRow, run.lastRow)
+  (true, 0, 0)
+
 proc runFuzzBudgeted(
     lang: SourceLanguage, corpus: seq[seq[string]], iters, baseSeed: int
 ): bool =
   ## Like `runFuzz`, but drives the budgeted path: a random per-call budget
-  ## and a synthetic content version per edit exercise the mid-flight
-  ## restart / inheritedTail / convergence-guard machinery the unlimited
-  ## calls never reach. A third of the iterations use a buffer larger than
-  ## one chunk, so the re-parse spans multiple calls. After each edit the
-  ## re-parse is either left in flight (the next edit restarts it) or
-  ## drained; the cached segments must match a full reparse whenever the
-  ## re-parse is complete.
+  ## and one to three edits between the parses, which may start from a load
+  ## not done yet. A third of the iterations use a buffer larger than one
+  ## chunk, so the parse spans multiple calls. After each round it is either
+  ## left there (the next edits come meanwhile) or drained; what a draw shows
+  ## must match a full reparse, of the settled rows while lines are left and of
+  ## every row once there are none.
   const Budgets = [1, 2, 7, 37, 0]
   for it in 0 ..< iters:
     let seed = baseSeed + it
@@ -1381,30 +1434,53 @@ proc runFuzzBudgeted(
     let (segs0, states0) =
       initHighlightIncremental(buf, 0, buf.high, TokenizerState(), @[], lang)
     var segs = segs0
-    var ih = IncrementalHighlight(lineStates: initLineStateCache(states0))
+    let loaded =
+      if rng.rand(2) == 0:
+        rng.rand(buf.len)
+      else:
+        buf.len
+    var ih = initIncrementalHighlight(
+      hbBuiltin, TokenizerState(), states0.toOpenArray(0, loaded - 1), buf.len
+    )
+    # A load stops only where a parse does, at an exact state.
+    while ih.settled > 0 and ih.settled < buf.len and
+        ih.lineStates[ih.settled - 1].inexact:
+      dec ih.settled
 
     var history: seq[Edit]
     var callLog: seq[string]
     let nEdits = 5 + rng.rand(8) # 5..12 inclusive
-    var version = 0
 
     try:
       for ei in 0 ..< nEdits:
-        let e = pickEdit(buf, corpus, rng)
-        history.add e
-        let changedLine = applyEdit(buf, e)
-        inc version
+        for _ in 0 .. rng.rand(2):
+          let e = pickEdit(buf, corpus, rng)
+          history.add e
+          ih.noteWrite(e.row .. e.row, buf.len)
+          discard applyEdit(buf, e)
+          callLog.add &"[{ei}] {editToString(e)} settled={ih.settled} reuse={ih.reuse}"
 
         let getLine = proc(i: int): string =
           buf[i]
         let budget = Budgets[rng.rand(Budgets.high)]
-        var ongoing = updateHighlightIncremental(
-          buf.len, getLine, ih, segs, changedLine, @[], lang, 0, budget, version
-        )
-        callLog.add &"[{ei}] anchor={changedLine} budget={budget} v={version} ongoing={ongoing}"
-        # A flight left in flight after the previous edit is restarted here
-        # (the version always differs). Sometimes leave this edit's flight in
-        # flight for the next edit to restart instead of draining it now.
+        proc parseAndDraw(): bool =
+          result = ih.parseOn(buf.len, getLine, lang, budgetLines = budget)
+          segs = ih.drawnSegments(buf.len, getLine, @[], lang)
+
+        var ongoing = parseAndDraw()
+        callLog.add &"[{ei}] budget={budget} settled={ih.settled} reuse={ih.reuse}"
+        block:
+          let full = fullHighlight(buf, lang)
+          let (ok, r, c) = ih.settledDivergence(buf, lang, segs, full, rng)
+          if not ok:
+            for l in callLog:
+              echo "  ", l
+            echo &"settled={ih.settled} in flight={ongoing}"
+            dumpFailure(
+              lang, seed, it, history, buf, r, c, Highlight(colorSegments: segs), full
+            )
+            return false
+        # Sometimes leave the rest for after the next edits.
         if ongoing and ei + 1 < nEdits and rng.rand(1) == 0:
           continue
 
@@ -1416,15 +1492,12 @@ proc runFuzzBudgeted(
             echo &"Language: {lang}"
             echo &"Seed:     {seed}"
             echo &"Iteration: {it}"
-            echo &"Version:  {version}"
             echo &"Budget:   {budget}"
             echo &"Buffer ({buf.len} lines):"
             for i, line in buf:
               echo &"  {i:>3}: {line}"
             return false
-          ongoing = updateHighlightIncremental(
-            buf.len, getLine, ih, segs, changedLine, @[], lang, 0, budget, version
-          )
+          ongoing = parseAndDraw()
 
         let incr = Highlight(colorSegments: segs)
         let full = fullHighlight(buf, lang)
@@ -1433,13 +1506,7 @@ proc runFuzzBudgeted(
           echo "=== CALL LOG ==="
           for l in callLog:
             echo "  ", l
-          echo "pr=",
-            if ih.pendingReparse != nil:
-              &"anchor={ih.pendingReparse.anchor} rs={ih.pendingReparse.reparseStart} " &
-                &"cs={ih.pendingReparse.currentStart} re={ih.pendingReparse.reparseEnd} " &
-                &"tail={ih.pendingReparse.staleTail.len}"
-            else:
-              "nil"
+          echo "settled=", ih.settled, " reuse=", ih.reuse
           echo "segments=", segs.len, " states=", ih.lineStates.len, " buf=", buf.len
           dumpFailure(lang, seed, it, history, buf, r, c, incr, full)
           return false
@@ -1612,7 +1679,7 @@ suite "Incremental Highlight Fuzz (budgeted)":
 #
 # The fuzz corpus buffers all stay well under 100 lines, so the random walk
 # is structurally unable to reach the chunk boundaries of the incremental
-# machinery: `updateHighlightIncremental` re-parses in 100-line chunks with a
+# machinery: `advanceParse` re-parses in 100-line chunks with a
 # tokenizer-state handoff in between, plus an early convergence check.
 # Multi-line constructs spanning those boundaries are pinned here instead,
 # using XML, whose CDATA sections and comments carry plain `g.state` across
@@ -1627,6 +1694,87 @@ proc checkChunkEquivalence(
       &"incr={incr.getColorPair(r, c)} full={full.getColorPair(r, c)}"
   ok
 
+suite "Highlight Fuzz across undo":
+  proc drawsAsWhole(buf: TextBuffer): bool =
+    ## Whether the colors are those of a parse of the text from the top.
+    discard buf.updateHighlight()
+    var lines: seq[string]
+    for i in 0 ..< buf.len:
+      lines.add buf.getLine(i)
+    not buf.highlightLeft and
+      firstDivergence(
+        lines,
+        Highlight(colorSegments: buf.drawnSegments),
+        fullHighlight(lines, SourceLanguage.langC),
+      ).ok
+
+  test "writes undo did not record do not leave states behind":
+    const Texts = ["int a;", "/* open", "close */", "x = \"s\";", ""]
+    for backend in [PieceTable, GapBuffer]:
+      var failed: seq[int]
+      for seed in 1 .. 150:
+        var rng = initRand(seed)
+        let buf = newTextBuffer("int a;\n".repeat(220), backend = backend)
+        buf.language = SourceLanguage.langC
+        buf.highlightNeedsUpdate = true
+        discard buf.updateHighlight()
+        for step in 0 ..< 25:
+          let
+            row = rng.rand(buf.len - 1)
+            text = Texts[rng.rand(Texts.high)]
+          case rng.rand(7)
+          of 0, 1:
+            discard buf.replaceLine(row, text)
+          of 2:
+            discard buf.insert(row, text)
+          of 3:
+            if buf.len > 2:
+              discard buf.deleteLine(row)
+          of 4:
+            if backend == PieceTable:
+              discard buf.replaceLinesNoUndo(row, 1, [text])
+          of 5, 6:
+            discard buf.undo()
+          else:
+            discard buf.redo()
+          if rng.rand(2) > 0 and not buf.drawsAsWhole:
+            failed.add seed
+            break
+        if not buf.drawsAsWhole:
+          failed.add seed
+      check failed.len == 0
+
+  test "undo and redo over a write undo did not record":
+    let buf = newTextBuffer("int a;\n".repeat(400), backend = PieceTable)
+    buf.language = SourceLanguage.langC
+    buf.highlightNeedsUpdate = true
+    check buf.drawsAsWhole
+    check buf.replaceLine(5, "int b;").isOk
+    # Further down than one step of the parse reads from the edit.
+    discard buf.replaceLinesNoUndo(250, 1, ["/* open"])
+    check buf.drawsAsWhole
+    check buf.undo().isOk
+    check buf.getLine(250) == "int a;"
+    check buf.drawsAsWhole
+    check buf.redo().isOk
+    check buf.getLine(250) == "/* open"
+    check buf.drawsAsWhole
+
+  test "undo of entries joined over a write undo did not record":
+    let buf = newTextBuffer("int a;\n".repeat(400), backend = PieceTable)
+    buf.language = SourceLanguage.langC
+    buf.highlightNeedsUpdate = true
+    check buf.drawsAsWhole
+    let point = buf.undoJoinPoint
+    check buf.replaceLine(5, "int b;").isOk
+    discard buf.replaceLinesNoUndo(250, 1, ["/* open"])
+    check buf.replaceLine(20, "int c;").isOk
+    buf.joinUndoSince(point)
+    check buf.drawsAsWhole
+    check buf.undo().isOk
+    check buf.getLine(250) == "int a;"
+    check buf.drawsAsWhole
+
 suite "Incremental Highlight Chunk Boundary":
   proc chunkedMatchesFull(
       buf: var seq[string], lang: SourceLanguage, editRow: int, edit, what: string
@@ -1636,12 +1784,12 @@ suite "Incremental Highlight Chunk Boundary":
     let (segs0, states0) =
       initHighlightIncremental(buf, 0, buf.high, TokenizerState(), @[], lang)
     var segs = segs0
-    var ih = IncrementalHighlight(lineStates: initLineStateCache(states0))
+    var ih = parsedCache(states0)
     buf[editRow] = edit
     let lines = buf
     let getLine = proc(i: int): string =
       lines[i]
-    updateHighlightIncremental(buf.len, getLine, ih, segs, editRow, @[], lang)
+    reparseAndDraw(buf.len, getLine, ih, segs, editRow, @[], lang)
     checkChunkEquivalence(
       buf, Highlight(colorSegments: segs), fullHighlight(buf, lang), what
     )
@@ -1687,12 +1835,12 @@ suite "Incremental Highlight Chunk Boundary":
     let (segs0, states0) =
       initHighlightIncremental(buf, 0, buf.high, TokenizerState(), @[], lang)
     var segs = segs0
-    var ih = IncrementalHighlight(lineStates: initLineStateCache(states0))
+    var ih = parsedCache(states0)
 
     buf[2] = "<![CDATA["
     let getLine = proc(i: int): string =
       buf[i]
-    updateHighlightIncremental(buf.len, getLine, ih, segs, 2, @[], lang)
+    reparseAndDraw(buf.len, getLine, ih, segs, 2, @[], lang)
 
     check checkChunkEquivalence(
       buf, Highlight(colorSegments: segs), fullHighlight(buf, lang), "CDATA open"
@@ -1719,12 +1867,12 @@ suite "Incremental Highlight Chunk Boundary":
       let (segs0, states0) =
         initHighlightIncremental(buf, 0, buf.high, TokenizerState(), @[], lang)
       var segs = segs0
-      var ih = IncrementalHighlight(lineStates: initLineStateCache(states0))
+      var ih = parsedCache(states0)
 
       buf[2] = "local w = 2"
       let getLine = proc(i: int): string =
         buf[i]
-      updateHighlightIncremental(buf.len, getLine, ih, segs, 2, @[], lang)
+      reparseAndDraw(buf.len, getLine, ih, segs, 2, @[], lang)
 
       check checkChunkEquivalence(
         buf, Highlight(colorSegments: segs), fullHighlight(buf, lang), tail[0]
@@ -1732,7 +1880,7 @@ suite "Incremental Highlight Chunk Boundary":
 
   test "XML: edit >100 lines below a comment opening is not skipped by convergence":
     # Regression test for the convergence guard: the MultiLineKinds rewind
-    # moves reparseStart to the comment opening (line 0), more than a chunk
+    # moves the parse back to the comment opening (line 0), more than a chunk
     # above the edit. Chunk 1 (lines 0..99) re-parses identical pre-edit
     # content, so its end state matches the cache; the convergence check
     # must not break before the reparse has passed the changed line 110.
@@ -1746,14 +1894,14 @@ suite "Incremental Highlight Chunk Boundary":
     let (segs0, states0) =
       initHighlightIncremental(buf, 0, buf.high, TokenizerState(), @[], lang)
     var segs = segs0
-    var ih = IncrementalHighlight(lineStates: initLineStateCache(states0))
+    var ih = parsedCache(states0)
 
     # Close the comment early: everything at and below line 110 changes
     # color from comment to markup — but only if the reparse reaches it.
     buf[110] = "--> <root attr=\"v\">"
     let getLine = proc(i: int): string =
       buf[i]
-    updateHighlightIncremental(buf.len, getLine, ih, segs, 110, @[], lang)
+    reparseAndDraw(buf.len, getLine, ih, segs, 110, @[], lang)
 
     check checkChunkEquivalence(
       buf,
@@ -1787,12 +1935,12 @@ suite "Incremental Highlight Line-Bounded Strings":
     let (segs0, states0) =
       initHighlightIncremental(buf, 0, buf.high, TokenizerState(), @[], lang)
     var segs = segs0
-    var ih = IncrementalHighlight(lineStates: initLineStateCache(states0))
+    var ih = parsedCache(states0)
 
     buf[editRow] = editText
     let getLine = proc(i: int): string =
       buf[i]
-    updateHighlightIncremental(buf.len, getLine, ih, segs, editRow, @[], lang)
+    reparseAndDraw(buf.len, getLine, ih, segs, editRow, @[], lang)
 
     checkChunkEquivalence(
       buf, Highlight(colorSegments: segs), fullHighlight(buf, lang), what
@@ -2013,6 +2161,9 @@ const MarkdownLocalitySnippets =
 
 proc localityCorpora(): seq[(SourceLanguage, seq[seq[string]])] =
   @[
+    (SourceLanguage.langJson, jsonCorpus()),
+    (SourceLanguage.langJsonc, jsonCorpus()),
+    (SourceLanguage.langHaskell, haskellCorpus()),
     (SourceLanguage.langYaml, yamlCorpus()),
     (SourceLanguage.langRust, rustCorpus()),
     (SourceLanguage.langNim, nimCorpus()),
@@ -2093,6 +2244,44 @@ suite "Line locality":
           if v.len > 0:
             echo &"{lang}: {v}\n" & mutant.join("\n")
           check v.len == 0
+
+  test "a run from any line to any line colors as one full parse":
+    # As a draw makes them: from the states the parse keeps, wherever the
+    # window starts and the run ends.
+    var rng = initRand(0x10CA1)
+    for (lang, corpus) in localityCorpora():
+      for _ in 0 ..< 6:
+        var buf: seq[string]
+        while buf.len < 250:
+          let part = corpus[rng.rand(corpus.high)]
+          buf.add localityMutants(rng, part, 1, @LocalitySnippets)[1]
+        let
+          (fullSegs, _) =
+            initHighlightIncremental(buf, 0, buf.high, TokenizerState(), @[], lang)
+          full = Highlight(colorSegments: fullSegs)
+          ih = parsedCache(parseLineStates(buf, 0, TokenizerState(), lang, 0))
+        for _ in 0 ..< 60:
+          let
+            first = rng.rand(buf.high)
+            count = min(buf.len, first + 1 + rng.rand(ColorRunRows))
+            run = ih.colorRun(
+              first,
+              count,
+              buf.len,
+              proc(text: var CappedText, row: int) =
+                text.addLine(buf[row], 0),
+              @[],
+              lang,
+            )
+          var bad = -1
+          for row in run.firstRow .. run.lastRow:
+            if rowDivergence(run.colors, full, row, buf[row]) >= 0:
+              bad = row
+              break
+          if bad >= 0:
+            echo &"{lang}: row {bad} of a run {run.firstRow} .. {run.lastRow}\n" &
+              buf[max(0, bad - 5) .. bad].join("\n")
+          check bad < 0
 
   test "Markdown: text after closing math is not a line start":
     for buf in [

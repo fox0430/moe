@@ -990,6 +990,71 @@ suite "PieceTable - Successor Coalesce":
     check $pt == "Xabcd"
     check verifyAll(pt)
 
+suite "PieceTable - Rows a snapshot changes":
+  proc rowsOf(pt: PieceTable): seq[string] =
+    for i in 0 ..< pt.len:
+      result.add pt.getLine(i)
+
+  test "one line edited is one row":
+    let pt = newPieceTable("a\nb\nc\nd")
+    let snap = pt.takeSnapshot()
+    check pt.changedRows(snap) == 0 .. -1
+    pt.replaceLine(1, "xy")
+    check pt.changedRows(snap) == 1 .. 1
+    pt.replaceLine(2, "z")
+    check pt.changedRows(snap) == 1 .. 2
+
+  test "another number of lines reaches the end":
+    let pt = newPieceTable("a\nb\nc\nd")
+    let snap = pt.takeSnapshot()
+    pt.insertLine(2, "new")
+    check pt.changedRows(snap).b == high(int)
+    check pt.changedRows(snap).a in 1 .. 2
+
+  test "a rebuilt table changes every row":
+    let pt = newPieceTable("a\nb")
+    let snap = pt.takeSnapshot()
+    pt.flatten()
+    check pt.changedRows(snap) == 0 .. high(int)
+
+  test "from and to an empty text":
+    let pt = newPieceTable("")
+    let empty = pt.takeSnapshot()
+    pt.insertB(0, "a\nb")
+    let full = pt.takeSnapshot()
+    check pt.changedRows(empty) == 0 .. high(int)
+    pt.restoreSnapshot(empty)
+    check pt.changedRows(full) == 0 .. high(int)
+
+  test "every row outside keeps its text, between any two texts":
+    var missed = 0
+    for seed in 1 .. 300:
+      var rng = initRand(seed)
+      let pt = newPieceTable("l0\nl1\nl2\nl3\nl4\nl5\nl6\nl7")
+      var snaps = @[(pt.takeSnapshot(), pt.rowsOf)]
+      for i in 0 ..< 40:
+        case rng.rand(5)
+        of 0, 1:
+          pt.insertB(
+            rng.rand(pt.cachedByteLen), ["x", "\n", "ab\ncd", "y"][rng.rand(3)]
+          )
+        of 2, 3:
+          if pt.cachedByteLen > 4:
+            pt.deleteB(rng.rand(pt.cachedByteLen - 4), 1 + rng.rand(2))
+        else:
+          pt.restoreSnapshot(snaps[rng.rand(snaps.high)][0])
+        snaps.add (pt.takeSnapshot(), pt.rowsOf)
+        let
+          (snap, want) = snaps[rng.rand(snaps.high)]
+          rows = pt.changedRows(snap)
+          have = pt.rowsOf
+        if have.len != want.len and rows.b != high(int):
+          inc missed
+        for row in 0 ..< min(have.len, want.len):
+          if row notin rows and have[row] != want[row]:
+            inc missed
+    check missed == 0
+
 suite "PieceTable - Tree Height Bounds":
   test "height stays logarithmic after many inserts":
     let pt = newPieceTable()

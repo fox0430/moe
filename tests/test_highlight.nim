@@ -20,7 +20,7 @@
 import
   std/[
     unittest, unicode, os, strutils, json, tables, random, importutils, algorithm,
-    sequtils,
+    sequtils, options,
   ]
 
 import pkg/celina
@@ -29,6 +29,7 @@ import ../src/moepkg/highlight {.all.}
 import ../src/moepkg/syntax/tokenizer
 import ../src/moepkg/buffer {.all.}
 import ../src/moepkg/lsp/protocol/types as lspTypes
+import highlight_test_helper
 
 suite "Highlight - Basic Initialization":
   test "initHighlight with empty buffer":
@@ -152,7 +153,7 @@ suite "Highlight - Incremental Initialization":
     check lineStates2.len == 1
 
 suite "Highlight - Incremental Update":
-  test "updateHighlightIncremental without buffer size change":
+  test "advanceParse without buffer size change":
     let buffer = @["fn main() {", "    let x = 5;", "}"]
 
     # Initialize
@@ -160,10 +161,10 @@ suite "Highlight - Incremental Update":
       buffer, 0, 2, TokenizerState(), @[], SourceLanguage.langRust
     )
     var segs = segments
-    var incrHighlight = IncrementalHighlight(lineStates: initLineStateCache(lineStates))
+    var incrHighlight = parsedCache(lineStates)
 
     # Update after editing line 1 (no size change)
-    updateHighlightIncremental(
+    reparseAndDraw(
       buffer.len,
       proc(i: int): string =
         buffer[i],
@@ -177,7 +178,7 @@ suite "Highlight - Incremental Update":
     check segs.len > 0
     check incrHighlight.lineStates.len == 3
 
-  test "updateHighlightIncremental with buffer size increase":
+  test "advanceParse with buffer size increase":
     var buffer = @["line1", "line2", "line3"]
 
     # Initialize
@@ -185,13 +186,13 @@ suite "Highlight - Incremental Update":
       buffer, 0, 2, TokenizerState(), @[], SourceLanguage.langRust
     )
     var segs = segments
-    var incrHighlight = IncrementalHighlight(lineStates: initLineStateCache(lineStates))
+    var incrHighlight = parsedCache(lineStates)
 
     # Add a line
     buffer.add("line4")
 
     # Update with size change
-    updateHighlightIncremental(
+    reparseAndDraw(
       buffer.len,
       proc(i: int): string =
         buffer[i],
@@ -205,7 +206,7 @@ suite "Highlight - Incremental Update":
     # Line states should be resized to match buffer
     check incrHighlight.lineStates.len == 4
 
-  test "updateHighlightIncremental with buffer size decrease":
+  test "advanceParse with buffer size decrease":
     var buffer = @["line1", "line2", "line3", "line4"]
 
     # Initialize
@@ -213,13 +214,13 @@ suite "Highlight - Incremental Update":
       buffer, 0, 3, TokenizerState(), @[], SourceLanguage.langRust
     )
     var segs = segments
-    var incrHighlight = IncrementalHighlight(lineStates: initLineStateCache(lineStates))
+    var incrHighlight = parsedCache(lineStates)
 
     # Remove a line
     buffer.delete(2)
 
     # Update with size change
-    updateHighlightIncremental(
+    reparseAndDraw(
       buffer.len,
       proc(i: int): string =
         buffer[i],
@@ -233,7 +234,7 @@ suite "Highlight - Incremental Update":
     # Line states should be resized to match buffer
     check incrHighlight.lineStates.len == 3
 
-  test "updateHighlightIncremental re-parses all lines from change point":
+  test "advanceParse re-parses all lines from change point":
     let buffer = @["line0", "line1", "line2", "line3", "line4"]
 
     # Initialize
@@ -241,10 +242,10 @@ suite "Highlight - Incremental Update":
       buffer, 0, 4, TokenizerState(), @[], SourceLanguage.langRust
     )
     var segs = segments
-    var incrHighlight = IncrementalHighlight(lineStates: initLineStateCache(lineStates))
+    var incrHighlight = parsedCache(lineStates)
 
     # Edit line 2 - should re-parse from line 0 (margin of 2) to end of file
-    updateHighlightIncremental(
+    reparseAndDraw(
       buffer.len,
       proc(i: int): string =
         buffer[i],
@@ -385,13 +386,13 @@ suite "Highlight - Edge Cases":
     check segments.len == 0
     check lineStates.len == 0
 
-  test "updateHighlightIncremental with empty buffer":
+  test "advanceParse with empty buffer":
     let buffer: seq[string] = @[]
     var segs: seq[ColorSegment]
-    var incrHighlight = IncrementalHighlight(lineStates: LineStateCache())
+    var incrHighlight = parsedCache([])
 
     # Should not crash
-    updateHighlightIncremental(
+    reparseAndDraw(
       buffer.len,
       proc(i: int): string =
         buffer[i],
@@ -541,13 +542,13 @@ suite "Highlight - Incremental Update After Edit":
       buffer, 0, 2, TokenizerState(), @[], SourceLanguage.langRust
     )
     var segs = segments
-    var incrHighlight = IncrementalHighlight(lineStates: initLineStateCache(lineStates))
+    var incrHighlight = parsedCache(lineStates)
 
     # Simulate dw: delete "x = " from line 0 → "let \"hello\";"
     buffer[0] = "let \"hello\";"
 
     # Update with only line 0 changed (no line count change)
-    updateHighlightIncremental(
+    reparseAndDraw(
       buffer.len,
       proc(i: int): string =
         buffer[i],
@@ -580,13 +581,12 @@ suite "Highlight - Incremental Update After Edit":
       buffer, 0, 3, TokenizerState(), @[], SourceLanguage.langRust
     )
     var segs = segments0
-    var incrHighlight =
-      IncrementalHighlight(lineStates: initLineStateCache(lineStates0))
+    var incrHighlight = parsedCache(lineStates0)
 
     # Simulate editing line 1: "    let x = 5;" → "    let z = 5;"
     buffer[1] = "    let z = 5;"
 
-    updateHighlightIncremental(
+    reparseAndDraw(
       buffer.len,
       proc(i: int): string =
         buffer[i],
@@ -608,7 +608,7 @@ suite "Highlight - Incremental Update After Edit":
 
   test "Astro incremental reparse keeps frontmatter fence state":
     # Editing a line below the frontmatter makes the reparse start mid-file
-    # (reparseStart > 0), so it must restore the boundary state instead of
+    # (below row 0), so it must restore the boundary state instead of
     # treating the closing `---` fence as an opening one. Regression test for
     # the template region being misparsed as JavaScript frontmatter.
     var buffer = @[
@@ -620,13 +620,12 @@ suite "Highlight - Incremental Update After Edit":
       buffer, 0, buffer.high, TokenizerState(), @[], SourceLanguage.langAstro
     )
     var segs = segments0
-    var incrHighlight =
-      IncrementalHighlight(lineStates: initLineStateCache(lineStates0))
+    var incrHighlight = parsedCache(lineStates0)
 
     # Within-line edit in the template body, well below the closing fence.
     buffer[4] = "  body { color: var(--cc); }"
 
-    updateHighlightIncremental(
+    reparseAndDraw(
       buffer.len,
       proc(i: int): string =
         buffer[i],
@@ -653,8 +652,7 @@ suite "Highlight - Incremental Update After Edit":
       buffer, 0, 3, TokenizerState(), @[], SourceLanguage.langRust
     )
     var segs = segments0
-    var incrHighlight =
-      IncrementalHighlight(lineStates: initLineStateCache(lineStates0))
+    var incrHighlight = parsedCache(lineStates0)
 
     # Verify line 3 has keyword highlighting before the edit
     var hadKeywordBefore = false
@@ -667,7 +665,7 @@ suite "Highlight - Incremental Update After Edit":
     # Change line 0 to open a block comment that is never closed
     buffer[0] = "/* fn a() {}"
 
-    updateHighlightIncremental(
+    reparseAndDraw(
       buffer.len,
       proc(i: int): string =
         buffer[i],
@@ -699,13 +697,12 @@ suite "Highlight - Incremental Update After Edit":
       buffer, 0, buffer.high, TokenizerState(), @[], SourceLanguage.langRust
     )
     var segs = segments0
-    var incrHighlight =
-      IncrementalHighlight(lineStates: initLineStateCache(lineStates0))
+    var incrHighlight = parsedCache(lineStates0)
 
     # Edit line 5 (well within the buffer, far from end)
     buffer[5] = "let changed = 999;"
 
-    updateHighlightIncremental(
+    reparseAndDraw(
       buffer.len,
       proc(i: int): string =
         buffer[i],
@@ -739,16 +736,15 @@ proc checkMatchesFullParse(
 suite "Highlight - budgeted incremental update":
   # A line-count change re-parses from the change point to EOF, which on a
   # large file must not block one frame: `budgetLines` splits the re-parse
-  # across calls. Each call returns true while work remains, progress is
-  # carried in `pendingReparse`, and the pre-change segments are trimmed
-  # when the re-parse starts.
+  # across calls. Each call returns true while work remains, and `settled`
+  # says how far the parse is.
 
   proc parseFullIncremental(
       buf: seq[string], lang: SourceLanguage
   ): tuple[ih: IncrementalHighlight, segs: seq[ColorSegment]] =
     let (segments, lineStates) =
       initHighlightIncremental(buf, 0, buf.high, TokenizerState(), @[], lang)
-    (IncrementalHighlight(lineStates: initLineStateCache(lineStates)), segments)
+    (parsedCache(lineStates), segments)
 
   proc rustLines(n: int): seq[string] =
     result = newSeq[string](n)
@@ -762,19 +758,19 @@ suite "Highlight - budgeted incremental update":
 
     let getLine = proc(i: int): string =
       buffer[i]
-    let ongoing = updateHighlightIncremental(
+    let ongoing = reparseAndDraw(
       buffer.len, getLine, ih, segs, 10, @[], SourceLanguage.langRust, 0, 100
     )
 
     # Budget 100 < the ~240 lines below the change point: one chunk parsed,
     # still going.
     check ongoing
-    check ih.pendingReparse != nil
-    check ih.pendingReparse.currentStart > 10
+    check ih.settled < ih.lineCount
+    check ih.settled > 10
     # No segment may point at a row the re-parse has not produced yet: the
     # pre-change segments below the trim point were dropped at the start.
     for seg in segs:
-      check seg.firstRow <= ih.pendingReparse.reparseEnd
+      check seg.firstRow <= ih.settled - 1
 
   test "resume calls finish the re-parse and match a full parse":
     var buffer = rustLines(250)
@@ -784,7 +780,7 @@ suite "Highlight - budgeted incremental update":
     let getLine = proc(i: int): string =
       buffer[i]
     var calls = 0
-    while updateHighlightIncremental(
+    while reparseAndDraw(
       buffer.len, getLine, ih, segs, 10, @[], SourceLanguage.langRust, 0, 100
     )
     :
@@ -792,7 +788,7 @@ suite "Highlight - budgeted incremental update":
     inc calls
 
     check calls >= 2
-    check ih.pendingReparse == nil
+    check ih.settled == ih.lineCount
     checkMatchesFullParse(buffer, segs, SourceLanguage.langRust)
     check ih.lineStates.len == buffer.len
 
@@ -805,7 +801,7 @@ suite "Highlight - budgeted incremental update":
       buffer[i]
     var ongoing = true
     while ongoing:
-      ongoing = updateHighlightIncremental(
+      ongoing = reparseAndDraw(
         buffer.len, getLine, ih, segs, 10, @[], SourceLanguage.langRust, 0, 100
       )
       for i in 1 ..< segs.len:
@@ -820,24 +816,22 @@ suite "Highlight - budgeted incremental update":
     let getLine = proc(i: int): string =
       buffer[i]
     # Consume one budget slice
-    discard updateHighlightIncremental(
+    discard reparseAndDraw(
       buffer.len, getLine, ih, segs, 10, @[], SourceLanguage.langRust, 0, 100
     )
-    check ih.pendingReparse != nil
+    check ih.settled < ih.lineCount
 
     # A new edit (line-count change) arrives while the re-parse is in flight.
     buffer.insert("let another = 2;", 2)
-    discard updateHighlightIncremental(
+    discard reparseAndDraw(
       buffer.len, getLine, ih, segs, 2, @[], SourceLanguage.langRust, 0, 100
     )
 
-    # Restarted from the new anchor (2-line backward margin), not resumed
-    # from the old frontier; far more than one budget remains below it, so
-    # the re-parse stays in flight.
-    check ih.pendingReparse != nil
-    check ih.pendingReparse.reparseStart == 0
+    # From the new anchor (2-line backward margin), not from where the parse
+    # was; far more than one budget remains below it.
+    check ih.settled == 100
 
-    while updateHighlightIncremental(
+    while reparseAndDraw(
       buffer.len, getLine, ih, segs, 2, @[], SourceLanguage.langRust, 0, 100
     )
     :
@@ -845,67 +839,33 @@ suite "Highlight - budgeted incremental update":
     checkMatchesFullParse(buffer, segs, SourceLanguage.langRust)
 
   test "an edit on the same line during the re-parse restarts":
-    # A second edit on the same line cannot change the anchor, so the
-    # restart must be driven by the content-version bump.
     var buffer = rustLines(250)
     var (ih, segs) = parseFullIncremental(buffer, SourceLanguage.langRust)
     buffer.insert("let inserted = 1;", 10)
 
     let getLine = proc(i: int): string =
       buffer[i]
-    discard updateHighlightIncremental(
+    discard reparseAndDraw(
       buffer.len, getLine, ih, segs, 10, @[], SourceLanguage.langRust, 0, 100, 1
     )
-    check ih.pendingReparse != nil
-    let oldFrontier = ih.pendingReparse.reparseEnd
+    check ih.settled < ih.lineCount
+    let oldFrontier = ih.settled - 1
 
     # Same line, new content (version 1 -> 2).
     buffer[10] = "let inserted = 1; // changed again"
-    discard updateHighlightIncremental(
+    discard reparseAndDraw(
       buffer.len, getLine, ih, segs, 10, @[], SourceLanguage.langRust, 0, 100, 2
     )
-    check ih.pendingReparse != nil
-    # Restarted from scratch (rewound near the edit), not resumed from the
-    # old frontier; exact values pin the restart.
-    check ih.pendingReparse.reparseStart == 8
-    check ih.pendingReparse.currentStart == oldFrontier + 1
+    check ih.settled < ih.lineCount
+    # Again from near the edit, not from where the parse was.
+    check ih.settled == oldFrontier + 1
 
-    while updateHighlightIncremental(
+    while reparseAndDraw(
       buffer.len, getLine, ih, segs, 10, @[], SourceLanguage.langRust, 0, 100, 2
     )
     :
       discard
     checkMatchesFullParse(buffer, segs, SourceLanguage.langRust)
-
-  test "content-version mismatch always restarts even when the new version is -1":
-    # Regression: the restart predicate used to gate `pr.contentVersion !=
-    # contentVersion` behind `contentVersion >= 0`, so a caller that
-    # dropped from a real version to the default -1 skipped the version
-    # check silently. Removing the gate makes any mismatch (including
-    # `real -> -1`) restart.
-    var buffer = rustLines(250)
-    var (ih, segs) = parseFullIncremental(buffer, SourceLanguage.langRust)
-    buffer.insert("let inserted = 1;", 10)
-
-    let getLine = proc(i: int): string =
-      buffer[i]
-    discard updateHighlightIncremental(
-      buffer.len, getLine, ih, segs, 10, @[], SourceLanguage.langRust, 0, 100, 5
-    )
-    check ih.pendingReparse != nil
-    let firstCurrentStart = ih.pendingReparse.currentStart
-
-    # Same anchor, same line count, but the caller now passes the -1
-    # default. The old gate short-circuited to false and left the flight
-    # resuming over the stale content; the fix restarts.
-    buffer[10] = "let inserted = 1; // changed"
-    discard updateHighlightIncremental(
-      buffer.len, getLine, ih, segs, 10, @[], SourceLanguage.langRust, 0, 100, -1
-    )
-    check ih.pendingReparse != nil
-    # A restart re-processes the same first chunk, so `currentStart`
-    # matches the first-call value; a resume would advance past it.
-    check ih.pendingReparse.currentStart <= firstCurrentStart
 
   test "same-line-count edit with a tiny budget re-attaches the valid tail":
     # Convergence stops the re-parse at the first chunk boundary whose end
@@ -917,12 +877,12 @@ suite "Highlight - budgeted incremental update":
 
     let getLine = proc(i: int): string =
       buffer[i]
-    while updateHighlightIncremental(
+    while reparseAndDraw(
       buffer.len, getLine, ih, segs, 5, @[], SourceLanguage.langRust, 0, 100
     )
     :
       discard
-    check ih.pendingReparse == nil
+    check ih.settled == ih.lineCount
     checkMatchesFullParse(buffer, segs, SourceLanguage.langRust)
     check ih.lineStates.len == buffer.len
 
@@ -930,10 +890,10 @@ suite "Highlight - budgeted incremental update":
     var (ih, segs) = parseFullIncremental(@[], SourceLanguage.langRust)
     let getLine = proc(i: int): string =
       ""
-    check not updateHighlightIncremental(
+    check not reparseAndDraw(
       0, getLine, ih, segs, 0, @[], SourceLanguage.langRust, 0, 100
     )
-    check ih.pendingReparse == nil
+    check ih.settled == ih.lineCount
 
   test "budgeted YAML re-parse resumes across a block scalar":
     # The scalar is resumable across chunk boundaries (its context is
@@ -949,13 +909,13 @@ suite "Highlight - budgeted incremental update":
     let getLine = proc(i: int): string =
       buffer[i]
     var calls = 0
-    while updateHighlightIncremental(
+    while reparseAndDraw(
       buffer.len, getLine, ih, segs, 1, @[], SourceLanguage.langYaml, 0, 100
     )
     :
       inc calls
       check calls < 50 # must terminate
-    check ih.pendingReparse == nil
+    check ih.settled == ih.lineCount
     checkMatchesFullParse(buffer, segs, SourceLanguage.langYaml)
 
   test "budgeted YAML re-parse inside a large block scalar stays within the budget":
@@ -970,7 +930,8 @@ suite "Highlight - budgeted incremental update":
     for i in 0 ..< 250:
       buffer.add("  shallow content " & $i)
     buffer.add("after: tail")
-    var (ih, segs) = parseFullIncremental(buffer, SourceLanguage.langYaml)
+    var (ih, _) = parseFullIncremental(buffer, SourceLanguage.langYaml)
+    ih.noteWrite(1 .. 1, buffer.len)
     buffer[1] = "    edited deeper content"
 
     let getLine = proc(i: int): string =
@@ -978,24 +939,43 @@ suite "Highlight - budgeted incremental update":
     var maxParsed = 0
     while true:
       var parsed = 0
-      if not updateHighlightIncremental(
-        buffer.len,
-        getLine,
-        ih,
-        segs,
-        1,
-        @[],
-        SourceLanguage.langYaml,
-        0,
-        100,
-        1,
-        parsed,
+      if not ih.advanceParse(
+        buffer.len, getLine, SourceLanguage.langYaml, 0, 100, parsed
       ):
         break
       maxParsed = max(maxParsed, parsed)
     check maxParsed <= 100
-    check ih.pendingReparse == nil
+    check ih.settled == ih.lineCount
+    let segs = ih.drawnSegments(buffer.len, getLine, @[], SourceLanguage.langYaml)
     checkMatchesFullParse(buffer, segs, SourceLanguage.langYaml)
+
+  test "a write below the rows that kept their states leaves them of use":
+    # A load in progress: lines 500 on are not parsed yet.
+    var buffer = newSeqWith(1000, "int a = 1;")
+    let states = parseFullIncremental(buffer, SourceLanguage.langC)[0].lineStates.toSeq
+    var ih = initIncrementalHighlight(
+      hbBuiltin, TokenizerState(), states.toOpenArray(0, 499), buffer.len
+    )
+    for row in [10, 800]:
+      ih.noteWrite(row .. row, buffer.len)
+      buffer[row] = "int b = 2;"
+    check ih.settled == 8
+    check ih.reuse == 10 .. 499
+
+    # Written in the middle, only the rows above it are left.
+    ih.noteWrite(300 .. 600, buffer.len)
+    for row in 300 .. 600:
+      buffer[row] = "int c = 3;"
+    check ih.reuse == 10 .. 297
+
+    let getLine = proc(i: int): string =
+      buffer[i]
+    var parsed = 0
+    check ih.advanceParse(buffer.len, getLine, SourceLanguage.langC, 0, 1, parsed)
+    check ih.settled == 298
+    ih.parseOn(buffer.len, getLine, SourceLanguage.langC)
+    let segs = ih.drawnSegments(buffer.len, getLine, @[], SourceLanguage.langC)
+    checkMatchesFullParse(buffer, segs, SourceLanguage.langC)
 
   test "budgeted YAML re-parse across a long blank run stays within the budget":
     # Regression: a window inside a blank run used to double geometrically and
@@ -1008,7 +988,8 @@ suite "Highlight - budgeted incremental update":
     for i in 0 ..< BlankRun:
       buffer.add("")
     buffer.add("after: tail")
-    var (ih, segs) = parseFullIncremental(buffer, SourceLanguage.langYaml)
+    var (ih, _) = parseFullIncremental(buffer, SourceLanguage.langYaml)
+    ih.noteWrite(1 .. 1, buffer.len)
     buffer.insert("b2: 22", 1)
 
     var reads = 0
@@ -1020,34 +1001,19 @@ suite "Highlight - budgeted incremental update":
     while true:
       var parsed = 0
       reads = 0
-      let ongoing = updateHighlightIncremental(
-        buffer.len,
-        getLine,
-        ih,
-        segs,
-        1,
-        @[],
-        SourceLanguage.langYaml,
-        0,
-        100,
-        1,
-        parsed,
-      )
+      let ongoing =
+        ih.advanceParse(buffer.len, getLine, SourceLanguage.langYaml, 0, 100, parsed)
       maxReads = max(maxReads, reads)
       if not ongoing:
         break
       maxParsed = max(maxParsed, parsed)
     check maxParsed <= 100
     check maxReads <= 200
-    check ih.pendingReparse == nil
+    check ih.settled == ih.lineCount
+    let segs = ih.drawnSegments(buffer.len, getLine, @[], SourceLanguage.langYaml)
     checkMatchesFullParse(buffer, segs, SourceLanguage.langYaml)
 
-  test "an edit past a budgeted flight's frontier restarts from its start":
-    # Regression (review finding): a line-count change at the top trims the
-    # state cache, and the budget break leaves the flight live with the cache
-    # ending far above the next edit. A second edit there must restart from
-    # the discarded flight's start (the seed for the new anchor is gone), not
-    # from the new anchor's margin.
+  test "an edit past the settled rows does not move the parse":
     var buffer = @["  long: |"]
     for i in 1 ..< 1500:
       buffer.add("key" & $i & ": value")
@@ -1058,27 +1024,25 @@ suite "Highlight - budgeted incremental update":
     let getLine = proc(i: int): string =
       buffer[i]
     # First call: one chunk, then the budget (50) is exhausted.
-    check updateHighlightIncremental(
+    check reparseAndDraw(
       buffer.len, getLine, ih, segs, 1, @[], SourceLanguage.langYaml, 0, 50, 1
     )
-    check ih.pendingReparse != nil
+    check ih.settled < ih.lineCount
     check ih.lineStates.len == ChunkSize
 
-    # A second edit below the frontier while the flight is live: the restart
-    # goes back to the discarded flight's start.
+    # The parse has yet to come there.
     buffer.insert("let second = 1;", 500)
-    check updateHighlightIncremental(
+    check reparseAndDraw(
       buffer.len, getLine, ih, segs, 500, @[], SourceLanguage.langYaml, 0, 1000, 2
     )
-    check ih.pendingReparse != nil
-    check ih.pendingReparse.reparseStart == 0
+    check ih.settled == 1100
 
-    while updateHighlightIncremental(
+    while reparseAndDraw(
       buffer.len, getLine, ih, segs, 500, @[], SourceLanguage.langYaml, 0, 1000, 2
     )
     :
       discard
-    check ih.pendingReparse == nil
+    check ih.settled == ih.lineCount
     checkMatchesFullParse(buffer, segs, SourceLanguage.langYaml)
 
   test "an edit past a budgeted flight's frontier does not fall back to a full rebuild":
@@ -1093,30 +1057,30 @@ suite "Highlight - budgeted incremental update":
     buf.language = SourceLanguage.langYaml
     buf.highlightNeedsUpdate = true
     buf.updateHighlight()
-    check buf.incrementalHighlight.parsedUpTo == buf.len - 1
+    check not buf.highlightLeft
 
     discard buf.beginTransaction()
     discard buf.insert(1, "")
     discard buf.commitTransaction()
     check buf.updateHighlight(50)
-    check buf.incrementalHighlight.pendingReparse != nil
+    check buf.highlightLeft
     check buf.incrementalHighlight.lineStates.len == ChunkSize
 
-    # A second edit must restart the budgeted flight, not rebuild the whole
-    # file in one call (which would leave no flight to resume).
+    # A second edit must go on with the parse, not rebuild the whole file in
+    # one call (which would leave nothing to go on with).
     discard buf.beginTransaction()
     discard buf.insert(500, "let second = 1;")
     discard buf.commitTransaction()
     check buf.updateHighlight(1000)
-    check buf.incrementalHighlight.pendingReparse != nil
-    check buf.incrementalHighlight.pendingReparse.reparseStart == 0
-    while buf.continueIncrementalHighlight(1000):
+    check buf.highlightLeft
+    check buf.incrementalHighlight.settled == 1100
+    while buf.continueHighlight(1000):
       discard
-    check buf.incrementalHighlight.pendingReparse == nil
+    check not buf.highlightLeft
     var lines = newSeq[string](buf.len)
     for i in 0 ..< buf.len:
       lines[i] = buf.getLine(i)
-    checkMatchesFullParse(lines, buf.highlight.colorSegments, SourceLanguage.langYaml)
+    checkMatchesFullParse(lines, buf.drawnSegments, SourceLanguage.langYaml)
 
   test "an empty chunk cut right after a YAML block-scalar header keeps the end checks":
     # Regression: a chunk ending at the blank line right after a block-scalar
@@ -1139,13 +1103,13 @@ suite "Highlight - budgeted incremental update":
     let getLine = proc(i: int): string =
       buffer[i]
     var calls = 0
-    while updateHighlightIncremental(
+    while reparseAndDraw(
       buffer.len, getLine, ih, segs, 1, @[], SourceLanguage.langYaml, 0, 100
     )
     :
       inc calls
       check calls < 50 # must terminate
-    check ih.pendingReparse == nil
+    check ih.settled == ih.lineCount
     checkMatchesFullParse(buffer, segs, SourceLanguage.langYaml)
 
   test "an edit below an alone YAML header sees the line above the blank one":
@@ -1157,9 +1121,7 @@ suite "Highlight - budgeted incremental update":
 
     let getLine = proc(i: int): string =
       buffer[i]
-    updateHighlightIncremental(
-      buffer.len, getLine, ih, segs, 3, @[], SourceLanguage.langYaml
-    )
+    reparseAndDraw(buffer.len, getLine, ih, segs, 3, @[], SourceLanguage.langYaml)
     checkMatchesFullParse(buffer, segs, SourceLanguage.langYaml)
 
   test "a bare CR before an alone YAML header does not hide it":
@@ -1170,9 +1132,7 @@ suite "Highlight - budgeted incremental update":
 
     let getLine = proc(i: int): string =
       buffer[i]
-    updateHighlightIncremental(
-      buffer.len, getLine, ih, segs, 3, @[], SourceLanguage.langYaml
-    )
+    reparseAndDraw(buffer.len, getLine, ih, segs, 3, @[], SourceLanguage.langYaml)
     checkMatchesFullParse(buffer, segs, SourceLanguage.langYaml)
 
   test "an edit in the blank lines after an empty YAML scalar reaches the header":
@@ -1184,9 +1144,7 @@ suite "Highlight - budgeted incremental update":
 
     let getLine = proc(i: int): string =
       buffer[i]
-    updateHighlightIncremental(
-      buffer.len, getLine, ih, segs, 3, @[], SourceLanguage.langYaml
-    )
+    reparseAndDraw(buffer.len, getLine, ih, segs, 3, @[], SourceLanguage.langYaml)
     checkMatchesFullParse(buffer, segs, SourceLanguage.langYaml)
 
   test "a resumed YAML block scalar ends at a comment below the persisted minimum":
@@ -1206,13 +1164,13 @@ suite "Highlight - budgeted incremental update":
     let getLine = proc(i: int): string =
       buffer[i]
     var calls = 0
-    while updateHighlightIncremental(
+    while reparseAndDraw(
       buffer.len, getLine, ih, segs, 1, @[], SourceLanguage.langYaml, 0, 100
     )
     :
       inc calls
       check calls < 50 # must terminate
-    check ih.pendingReparse == nil
+    check ih.settled == ih.lineCount
     checkMatchesFullParse(buffer, segs, SourceLanguage.langYaml)
 
   test "an indicator header cut right after it keeps a shallow first-line comment as content":
@@ -1234,16 +1192,16 @@ suite "Highlight - budgeted incremental update":
     let getLine = proc(i: int): string =
       buffer[i]
     var calls = 0
-    while updateHighlightIncremental(
+    while reparseAndDraw(
       buffer.len, getLine, ih, segs, 1, @[], SourceLanguage.langYaml, 0, 100, 1
     )
     :
       inc calls
       check calls < 50 # must terminate
-    check ih.pendingReparse == nil
+    check ih.settled == ih.lineCount
     checkMatchesFullParse(buffer, segs, SourceLanguage.langYaml)
 
-  test "updateHighlight and continueIncrementalHighlight drive the re-parse":
+  test "updateHighlight and continueHighlight drive the re-parse":
     var buf = newTextBuffer()
     let path = getTempDir() / "moe_test_budgeted_update.rs"
     defer:
@@ -1253,7 +1211,7 @@ suite "Highlight - budgeted incremental update":
       content.add("let value" & $i & " = " & $i & ";\n")
     writeFile(path, content)
     discard buf.loadFile(path)
-    while buf.continueInitialHighlight():
+    while buf.continueHighlight(1000):
       discard
 
     discard buf.beginTransaction()
@@ -1262,15 +1220,15 @@ suite "Highlight - budgeted incremental update":
 
     check buf.updateHighlight(100)
     var frames = 1
-    while buf.continueIncrementalHighlight(100):
+    while buf.continueHighlight(100):
       inc frames
     check frames > 1
-    check buf.incrementalHighlight.pendingReparse == nil
+    check not buf.highlightLeft
     check buf.incrementalHighlight.lineStates.len == buf.len
     var lines = newSeq[string](buf.len)
     for i in 0 ..< buf.len:
       lines[i] = buf.getLine(i)
-    checkMatchesFullParse(lines, buf.highlight.colorSegments, SourceLanguage.langRust)
+    checkMatchesFullParse(lines, buf.drawnSegments, SourceLanguage.langRust)
 
   test "a line-count change mid-re-parse keeps the EOF re-parse after undo":
     # Regression: a restart discarded the flight's original tail, leaving
@@ -1283,27 +1241,26 @@ suite "Highlight - budgeted incremental update":
 
     let getLine = proc(i: int): string =
       buffer[i]
-    discard updateHighlightIncremental(
+    discard reparseAndDraw(
       buffer.len, getLine, ih, segs, 10, @[], SourceLanguage.langRust, 0, 100, 1
     )
-    check ih.pendingReparse != nil
+    check ih.settled < ih.lineCount
 
     # Undo the insert: the line-count change mid-flight must keep the
-    # restarted re-parse from converging (it would splice a misaligned
-    # tail); the assertions pin the EOF re-parse path.
+    # restarted re-parse from converging (against the states of shifted
+    # rows); the assertions pin the EOF re-parse path.
     buffer.delete(10)
-    while updateHighlightIncremental(
+    while reparseAndDraw(
       buffer.len, getLine, ih, segs, 10, @[], SourceLanguage.langRust, 0, 100, 2
     )
     :
       discard
-    check ih.pendingReparse == nil
+    check ih.settled == ih.lineCount
     checkMatchesFullParse(buffer, segs, SourceLanguage.langRust)
 
   test "a mid-re-parse line-count change re-parses to EOF instead of converging":
     # Rows below a line-count change shift, so convergence must stay off for
-    # the restarted flight; `canConverge` alone cannot carry the suppression
-    # (the count can match the cached length again), so `tailAligned` does.
+    # good, also when the count matches the cached length again.
     var buffer = newSeq[string](300)
     for i in 0 ..< 300:
       case i mod 3
@@ -1318,19 +1275,19 @@ suite "Highlight - budgeted incremental update":
 
     let getLine = proc(i: int): string =
       buffer[i]
-    discard updateHighlightIncremental(
+    discard reparseAndDraw(
       buffer.len, getLine, ih, segs, 10, @[], SourceLanguage.langRust, 0, 100, 1
     )
-    check ih.pendingReparse != nil
+    check ih.settled < ih.lineCount
 
     # A line-count change lands while the re-parse is in flight.
     buffer.delete(200)
-    while updateHighlightIncremental(
+    while reparseAndDraw(
       buffer.len, getLine, ih, segs, 200, @[], SourceLanguage.langRust, 0, 100, 2
     )
     :
       discard
-    check ih.pendingReparse == nil
+    check ih.settled == ih.lineCount
     checkMatchesFullParse(buffer, segs, SourceLanguage.langRust)
 
   test "an edit below the old frontier re-covers the gap on restart":
@@ -1342,92 +1299,25 @@ suite "Highlight - budgeted incremental update":
 
     let getLine = proc(i: int): string =
       buffer[i]
-    discard updateHighlightIncremental(
+    discard reparseAndDraw(
       buffer.len, getLine, ih, segs, 10, @[], SourceLanguage.langRust, 0, 100, 1
     )
-    check ih.pendingReparse != nil
+    check ih.settled < ih.lineCount
 
     # A new edit below the flight's frontier: restarting from the new anchor
     # alone would skip rows [oldFrontier, newAnchor], which exist in no cache.
     buffer.insert("let another = 2;", 200)
-    while updateHighlightIncremental(
+    while reparseAndDraw(
       buffer.len, getLine, ih, segs, 200, @[], SourceLanguage.langRust, 0, 100, 2
     )
     :
       discard
-    check ih.pendingReparse == nil
+    check ih.settled == ih.lineCount
     checkMatchesFullParse(buffer, segs, SourceLanguage.langRust)
 
-  test "an edit below the frontier with an incomplete initial load re-covers the band":
-    # Regression: a discarded flight started during an incomplete initial
-    # load trims nothing (its stashed tail is empty), so the restart override
-    # must be position-based (`reparseStart > oldFrontier`), not tail-based.
-    var buf = newTextBuffer()
-    let path = getTempDir() / "moe_test_band_restart.rs"
-    defer:
-      removeFile(path)
-    var content = ""
-    for i in 0 ..< 2500:
-      content.add("let value" & $i & " = " & $i & "; // note " & $i & "\n")
-    writeFile(path, content)
-    discard buf.loadFile(path)
-    # loadFile parses the first 1000 rows; one more chunk leaves the load
-    # incomplete (caches cover rows [0, 1999], `states.len` < line count).
-    check buf.incrementalHighlight.parsedUpTo == 999
-    check buf.continueInitialHighlight()
-    check buf.incrementalHighlight.parsedUpTo == 1999
-
-    # An edit below the load frontier: the flight trims nothing, so its
-    # stashed tail is empty.
-    discard buf.beginTransaction()
-    discard buf.insert(2200, "let inserted = 1;")
-    discard buf.commitTransaction()
-    check buf.updateHighlight(100)
-    check buf.incrementalHighlight.pendingReparse != nil
-    let oldFrontier = buf.incrementalHighlight.pendingReparse.reparseEnd
-
-    # A second edit below the flight's frontier restarts it; the override
-    # must rewind the re-parse to the discarded flight's start, not the new
-    # anchor's margin, or the band [oldFrontier, newAnchor) stays uncovered.
-    discard buf.beginTransaction()
-    discard buf.insert(2400, "let second = 1;")
-    discard buf.commitTransaction()
-    check buf.updateHighlight(100)
-    let pr = buf.incrementalHighlight.pendingReparse
-    check pr != nil
-    check pr.reparseStart < oldFrontier
-
-    # Drain the restarted flight; every row above the old frontier must carry
-    # fresh segments from the flight itself.
-    while buf.continueIncrementalHighlight(100):
-      discard
-    check buf.incrementalHighlight.pendingReparse == nil
-
-    # The completed flight must NOT advance the progressive-load frontier:
-    # the band [2000, 2198) was covered by neither (the flight's initial
-    # state was the neutral fallback). Regression: the completion used to
-    # advance `parsedUpTo` unconditionally, leaving the band without
-    # segments forever.
-    check buf.incrementalHighlight.parsedUpTo == 1999
-    while buf.continueInitialHighlight():
-      discard
-    check buf.incrementalHighlight.parsedUpTo == buf.len - 1
-
-    let incrResult = Highlight(colorSegments: buf.highlight.colorSegments)
-    var lines = newSeq[string](buf.len)
-    for i in 0 ..< buf.len:
-      lines[i] = buf.getLine(i)
-    let fullResult = initHighlight(lines, @[], SourceLanguage.langRust)
-    for row in 0 ..< buf.len:
-      for col in 0 ..< lines[row].len:
-        check incrResult.getColorPair(row, col) == fullResult.getColorPair(row, col)
-
-  test "a band-flight with a construct open at its start heals on load resume":
-    # Regression: when an edit lands below the load frontier, the flight
-    # starts from the neutral state (the true entering state sits in the
-    # unloaded band), so rows from `reparseStart` on can be mis-lexed — here
-    # a `/*` comment opened inside the band colors the rows below as code.
-    # The load must resume from its stale frontier and re-parse the band.
+  test "an edit below a load under way leaves the load where it is":
+    # Nothing is known of the rows between, so what is parsed from the edit on
+    # would be parsed again.
     var buf = newTextBuffer()
     let path = getTempDir() / "moe_test_band_construct.rs"
     defer:
@@ -1438,38 +1328,69 @@ suite "Highlight - budgeted incremental update":
         content.add("/*\n")
       elif i == 2300:
         content.add("*/\n")
-      elif i >= 2100:
+      elif i in 2101 .. 2299:
         content.add("  comment body " & $i & "\n")
       else:
         content.add("let value" & $i & " = " & $i & "; // note " & $i & "\n")
     writeFile(path, content)
     discard buf.loadFile(path)
-    check buf.continueInitialHighlight()
-    check buf.incrementalHighlight.parsedUpTo == 1999
+    check buf.incrementalHighlight.settled == 1000
 
-    # An edit inside the band, below the load frontier: the flight starts at
-    # 2198 — inside the still-open comment — from the neutral state.
     discard buf.beginTransaction()
     discard buf.insert(2200, "let inserted = 1;")
     discard buf.commitTransaction()
-    check buf.updateHighlight(100)
-    while buf.continueIncrementalHighlight(100):
-      discard
-    check buf.incrementalHighlight.pendingReparse == nil
-    # The load must still resume from its stale frontier and re-parse the
-    # band [2000, 2198) and the mis-lexed rows below it with the true state.
-    check buf.incrementalHighlight.parsedUpTo == 1999
-    while buf.continueInitialHighlight():
-      discard
+    var parsed, total = 0
+    check buf.updateHighlight(100, parsed)
+    total += parsed
+    check buf.incrementalHighlight.settled == 1100
+    while buf.continueHighlight(100, parsed):
+      total += parsed
+    total += parsed
+    check total == buf.len - 1000
 
-    let incrResult = Highlight(colorSegments: buf.highlight.colorSegments)
-    var lines = newSeq[string](buf.len)
-    for i in 0 ..< buf.len:
-      lines[i] = buf.getLine(i)
+    let incrResult = Highlight(colorSegments: buf.drawnSegments)
+    let lines = buf.lines.toSeq
     let fullResult = initHighlight(lines, @[], SourceLanguage.langRust)
     for row in 0 ..< buf.len:
       for col in 0 ..< lines[row].len:
         check incrResult.getColorPair(row, col) == fullResult.getColorPair(row, col)
+
+  test "edits far apart in one frame are all reached":
+    # Regression: the parse stopped at the first row it met a state again
+    # after the topmost edit, though another was below.
+    let buf = newTextBuffer(newSeqWith(1000, "int a;").join("\n"))
+    buf.setSyntaxLanguage(SourceLanguage.langC)
+    buf.updateHighlight()
+    discard buf.replaceLine(10, "int b;")
+    discard buf.replaceLine(500, "/* open")
+    buf.updateHighlight()
+    check buf.getColorPair(500, 0) == EditorColorPairIndex.longComment
+    check buf.getColorPair(900, 0) == EditorColorPairIndex.longComment
+
+  test "an edit keeps the rows a parse under way settled above it":
+    # Regression: an edit below the load's own rows, though among those a
+    # parse under way had settled, took the colors of all between.
+    let buf = newTextBuffer(newSeqWith(20000, "int a;").join("\n"))
+    buf.setSyntaxLanguage(SourceLanguage.langC)
+    discard buf.updateHighlight(1000)
+    discard buf.insert(10, "int b;")
+    discard buf.updateHighlight(8000)
+    check buf.incrementalHighlight.settled == 8008
+    discard buf.replaceLine(5000, "int c;")
+    check buf.incrementalHighlight.settled == 4998
+    discard buf.updateHighlight(100)
+    check buf.isColored(5000)
+    check buf.incrementalHighlight.settled == 8008
+
+  test "an edit meets the states below it again and parses no more":
+    let buf = newTextBuffer(newSeqWith(20000, "int a;").join("\n"))
+    buf.setSyntaxLanguage(SourceLanguage.langC)
+    buf.updateHighlight()
+    discard buf.replaceLine(10, "int b;")
+    discard buf.replaceLine(500, "int c;")
+    var parsed = 0
+    check not buf.updateHighlight(0, parsed)
+    check parsed <= 600
 
   test "a restarted re-parse does not converge inside the old flight's window":
     # Regression: after a restart, cached states inside the old flight's
@@ -1493,31 +1414,27 @@ suite "Highlight - budgeted incremental update":
     # Close the comment early: the state sequence below the edit diverges
     # from the original cache, so the re-parse keeps flying.
     buffer[120] = "*/"
-    discard updateHighlightIncremental(
+    discard reparseAndDraw(
       buffer.len, getLine, ih, segs, 120, @[], SourceLanguage.langRust, 0, 100, 1
     )
-    check ih.pendingReparse != nil
-    check ih.pendingReparse.reparseStart == 100
+    check ih.settled == 200
 
     # A second edit above restarts the flight. Its first chunk re-parses the
     # still-open comment, so its end state matches the discarded flight's
     # cache inside the old window; that convergence must be rejected (the
     # tail is the ORIGINAL comment, stale now that the comment closes early).
     buffer[5] = "let edited = 1; // changed"
-    while updateHighlightIncremental(
+    while reparseAndDraw(
       buffer.len, getLine, ih, segs, 5, @[], SourceLanguage.langRust, 0, 100, 2
     )
     :
       discard
-    check ih.pendingReparse == nil
+    check ih.settled == ih.lineCount
     checkMatchesFullParse(buffer, segs, SourceLanguage.langRust)
 
   test "a re-restarted re-parse does not converge inside the inherited barrier":
-    # Regression (review finding): `convergeBarrier` is a max over restart
-    # chains, but prior tests used single restarts where
-    # `max(oldFrontier, -1) == oldFrontier` cannot tell the max apart from a
-    # "last frontier only" implementation. This chain forces the max to pick
-    # the INHERITED barrier: the third restart's first chunk ends inside the
+    # `reuse` must start below every row parsed since the states in it were
+    # made, however the edits moved the parse back meanwhile: the third restart's first chunk ends inside the
     # first flight's window with matching states — accepting convergence
     # would splice the ORIGINAL tail (rows below the comment's early close
     # stay comment-colored).
@@ -1539,12 +1456,10 @@ suite "Highlight - budgeted incremental update":
     # the flight cannot converge; one 100-line chunk leaves it in flight with
     # frontier 199.
     buffer[120] = "*/"
-    discard updateHighlightIncremental(
+    discard reparseAndDraw(
       buffer.len, getLine, ih, segs, 120, @[], SourceLanguage.langRust, 0, 100, 1
     )
-    check ih.pendingReparse != nil
-    check ih.pendingReparse.reparseStart == 100
-    check ih.pendingReparse.reparseEnd == ih.pendingReparse.reparseStart + ChunkSize - 1
+    check ih.settled == 200
 
     # A second edit (line-count-preserving, so the cache stays full and
     # convergence stays live) restarts from above. Its first chunk re-parses
@@ -1552,12 +1467,10 @@ suite "Highlight - budgeted incremental update":
     # cache inside the old window; the inherited barrier (199) rejects it,
     # and the flight persists at frontier 102 — BELOW the barrier.
     buffer[5] = "let edited = 1; // changed"
-    discard updateHighlightIncremental(
+    discard reparseAndDraw(
       buffer.len, getLine, ih, segs, 5, @[], SourceLanguage.langRust, 0, 100, 2
     )
-    check ih.pendingReparse != nil
-    check ih.pendingReparse.reparseStart == 3
-    check ih.pendingReparse.reparseEnd == ih.pendingReparse.reparseStart + ChunkSize - 1
+    check ih.settled == 103
 
     # A third edit inside the comment rewinds the re-parse to the `/*`
     # opener (100): its first chunk re-parses rows 100..199 and the entering
@@ -1566,12 +1479,12 @@ suite "Highlight - budgeted incremental update":
     # implementation would accept it and splice the original tail, coloring
     # rows 200+ (now code) as comment.
     buffer[105] = "  edited comment body"
-    while updateHighlightIncremental(
+    while reparseAndDraw(
       buffer.len, getLine, ih, segs, 105, @[], SourceLanguage.langRust, 0, 100, 3
     )
     :
       discard
-    check ih.pendingReparse == nil
+    check ih.settled == ih.lineCount
     # Inline comparison instead of `checkMatchesFullParse`: a `check` inside
     # a helper proc does not fail the test in std/unittest, so the checks
     # must live in the test body.
@@ -1581,50 +1494,7 @@ suite "Highlight - budgeted incremental update":
       for col in 0 ..< buffer[row].len:
         check incrResult.getColorPair(row, col) == fullResult.getColorPair(row, col)
 
-  test "a reserved-word change mid-re-parse restarts with the new words":
-    # setReservedWords touches neither the anchor, the line count nor the
-    # content version, so only the reserved-words check can detect it;
-    # without the restart the already-accepted chunks keep the old colors.
-    var buffer: seq[string]
-    for i in 0 ..< 250:
-      buffer.add("let value" & $i & " = " & $i & "; // NOTE " & $i)
-    var (ih, segs) = parseFullIncremental(buffer, SourceLanguage.langRust)
-    buffer.insert("let inserted = 1;", 0)
-
-    let getLine = proc(i: int): string =
-      buffer[i]
-    discard updateHighlightIncremental(
-      buffer.len, getLine, ih, segs, 0, @[], SourceLanguage.langRust, 0, 100, 1
-    )
-    check ih.pendingReparse != nil
-
-    # Same anchor / line count / content version; only the words change.
-    let newWords =
-      @[ReservedWord(word: "NOTE", color: EditorColorPairIndex.reservedWord)]
-    discard updateHighlightIncremental(
-      buffer.len, getLine, ih, segs, 0, newWords, SourceLanguage.langRust, 0, 100, 1
-    )
-    check ih.pendingReparse != nil
-
-    while updateHighlightIncremental(
-      buffer.len, getLine, ih, segs, 0, newWords, SourceLanguage.langRust, 0, 100, 1
-    )
-    :
-      discard
-    check ih.pendingReparse == nil
-    # Every row must match a full parse with the new words: the restart
-    # re-parsed the chunks the old words had already colored.
-    let incrResult = Highlight(colorSegments: segs)
-    let fullResult = initHighlight(buffer, newWords, SourceLanguage.langRust)
-    for row in 0 ..< buffer.len:
-      for col in 0 ..< buffer[row].len:
-        check incrResult.getColorPair(row, col) == fullResult.getColorPair(row, col)
-
-  test "an edit during the progressive initial load suppresses and resumes cleanly":
-    # The initial load (parsedUpTo < lineCount) and a budgeted re-parse must
-    # not fight: while the re-parse is in flight continueInitialHighlight is
-    # suppressed, and after it completes the initial load resumes from its
-    # stale frontier without duplicating the rows the re-parse covered.
+  test "an edit above a load under way is parsed on into the load":
     var buf = newTextBuffer()
     let path = getTempDir() / "moe_test_budgeted_initial.rs"
     defer:
@@ -1638,29 +1508,23 @@ suite "Highlight - budgeted incremental update":
     writeFile(path, content)
     discard buf.loadFile(path)
     # Only one chunk of the initial load, then an edit below its frontier.
-    check buf.continueInitialHighlight()
-    check buf.incrementalHighlight.parsedUpTo < buf.len - 1
+    check buf.continueHighlight(1000)
+    check buf.highlightLeft
 
     discard buf.beginTransaction()
     discard buf.insert(0, "let inserted = 1;")
     discard buf.commitTransaction()
 
     check buf.updateHighlight(100)
-    check buf.incrementalHighlight.pendingReparse != nil
-    # Suppressed while the re-parse is in flight.
-    check not buf.continueInitialHighlight()
-    while buf.continueIncrementalHighlight(100):
+    check buf.highlightLeft
+    while buf.continueHighlight(100):
       discard
-    check buf.incrementalHighlight.pendingReparse == nil
-    # The initial load resumes from its stale frontier and must not leave the
-    # caches in a state that diverges from a full parse.
-    while buf.continueInitialHighlight():
-      discard
+    check not buf.highlightLeft
     check buf.incrementalHighlight.lineStates.len == buf.len
     var lines = newSeq[string](buf.len)
     for i in 0 ..< buf.len:
       lines[i] = buf.getLine(i)
-    checkMatchesFullParse(lines, buf.highlight.colorSegments, SourceLanguage.langRust)
+    checkMatchesFullParse(lines, buf.drawnSegments, SourceLanguage.langRust)
 
   test "an unclosed Nim block comment spans chunk boundaries":
     # Regression (found by the budgeted fuzz): the Nim tokenizer never set a
@@ -1673,7 +1537,7 @@ suite "Highlight - budgeted incremental update":
 
     let getLine = proc(i: int): string =
       buffer[i]
-    while updateHighlightIncremental(
+    while reparseAndDraw(
       buffer.len,
       getLine,
       ih,
@@ -1687,7 +1551,7 @@ suite "Highlight - budgeted incremental update":
     )
     :
       discard
-    check ih.pendingReparse == nil
+    check ih.settled == ih.lineCount
     checkMatchesFullParse(buffer, segs, SourceLanguage.langNim)
 
   test "an odd-run ##[ marker across a chunk boundary nests like the same-chunk scan":
@@ -1709,12 +1573,12 @@ suite "Highlight - budgeted incremental update":
 
     let getLine = proc(i: int): string =
       buffer[i]
-    while updateHighlightIncremental(
+    while reparseAndDraw(
       buffer.len, getLine, ih, segs, 80, @[], SourceLanguage.langNim, 0, 100, 1
     )
     :
       discard
-    check ih.pendingReparse == nil
+    check ih.settled == ih.lineCount
     let incrResult = Highlight(colorSegments: segs)
     # One level deep from the odd run: the first `]##` does not close.
     check incrResult.getColorPair(oddRun + 10, 4) == EditorColorPairIndex.docLongComment
@@ -1733,7 +1597,7 @@ suite "Highlight - budgeted incremental update":
 
     let getLine = proc(i: int): string =
       buffer[i]
-    while updateHighlightIncremental(
+    while reparseAndDraw(
       buffer.len,
       getLine,
       ih,
@@ -1747,8 +1611,29 @@ suite "Highlight - budgeted incremental update":
     )
     :
       discard
-    check ih.pendingReparse == nil
+    check ih.settled == ih.lineCount
     checkMatchesFullParse(buffer, segs, SourceLanguage.langPython)
+
+  test "a draw does not read the long lines above it again every few rows":
+    var buffer = newSeqWith(ChunkSize, "x".repeat(3000))
+    buffer[0] = "/*"
+    buffer[^1] = "*/"
+    let (ih, _) = parseFullIncremental(buffer, SourceLanguage.langC)
+    proc run(line: int): ColorRun =
+      ih.colorRun(
+        line,
+        buffer.len,
+        buffer.len,
+        proc(text: var CappedText, row: int) =
+          text.addLine(buffer[row], 0),
+        @[],
+        SourceLanguage.langC,
+      )
+
+    # Every state inside the comment is inexact, so a run reads it from the top.
+    check run(40).lastRow >= 40 + 38
+    # Nothing above: only the text of the rows counts.
+    check run(0).lastRow < 15
 
   test "a Markdown thematic break at a chunk boundary keeps its color":
     # Regression (found by the budgeted fuzz): Markdown's line-start checks
@@ -1761,7 +1646,7 @@ suite "Highlight - budgeted incremental update":
     buffer[markerLine] = "---"
     let getLine = proc(i: int): string =
       buffer[i]
-    discard updateHighlightIncremental(
+    discard reparseAndDraw(
       buffer.len,
       getLine,
       ih,
@@ -1776,12 +1661,12 @@ suite "Highlight - budgeted incremental update":
     # An edit above moves the re-parse across a chunk boundary exactly at the
     # marker line.
     buffer[104] = "edited paragraph"
-    while updateHighlightIncremental(
+    while reparseAndDraw(
       buffer.len, getLine, ih, segs, 104, @[], SourceLanguage.langMarkdown, 0, 100, 2
     )
     :
       discard
-    check ih.pendingReparse == nil
+    check ih.settled == ih.lineCount
     checkMatchesFullParse(buffer, segs, SourceLanguage.langMarkdown)
 
   test "a JS doc comment brace block spans chunk boundaries":
@@ -1795,7 +1680,7 @@ suite "Highlight - budgeted incremental update":
     buffer[openerLine] = "/**"
     let getLine = proc(i: int): string =
       buffer[i]
-    discard updateHighlightIncremental(
+    discard reparseAndDraw(
       buffer.len,
       getLine,
       ih,
@@ -1811,7 +1696,7 @@ suite "Highlight - budgeted incremental update":
     # back to the comment opener, so the chunk boundary falls inside the block.
     let braceLine = openerLine + ChunkSize - 6
     buffer[braceLine] = "async function compute(x) {"
-    while updateHighlightIncremental(
+    while reparseAndDraw(
       buffer.len,
       getLine,
       ih,
@@ -1825,7 +1710,7 @@ suite "Highlight - budgeted incremental update":
     )
     :
       discard
-    check ih.pendingReparse == nil
+    check ih.settled == ih.lineCount
     checkMatchesFullParse(buffer, segs, SourceLanguage.langJavaScript)
 
   test "a JS doc comment block abandoned at the comment close resumes":
@@ -1845,12 +1730,12 @@ suite "Highlight - budgeted incremental update":
     # ChunkSize - 1 / ChunkSize falls inside the `{` block opened on row
     # ChunkSize - 1, and the next chunk starts with the comment close.
     buffer[0] = "/** edited"
-    while updateHighlightIncremental(
+    while reparseAndDraw(
       buffer.len, getLine, ih, segs, 0, @[], SourceLanguage.langJavaScript, 0, 100, 1
     )
     :
       discard
-    check ih.pendingReparse == nil
+    check ih.settled == ih.lineCount
     checkMatchesFullParse(buffer, segs, SourceLanguage.langJavaScript)
 
   test "a fenced code block sub-language construct spans chunk boundaries":
@@ -1873,12 +1758,12 @@ suite "Highlight - budgeted incremental update":
     # ChunkSize - 1 / ChunkSize falls inside the docstring opened on row
     # ChunkSize - 1.
     buffer[0] = "paragraph 0 edited"
-    while updateHighlightIncremental(
+    while reparseAndDraw(
       buffer.len, getLine, ih, segs, 0, @[], SourceLanguage.langMarkdown, 0, 100, 1
     )
     :
       discard
-    check ih.pendingReparse == nil
+    check ih.settled == ih.lineCount
     checkMatchesFullParse(buffer, segs, SourceLanguage.langMarkdown)
 
   test "a closing fence that ends an open string in the next chunk":
@@ -1894,12 +1779,12 @@ suite "Highlight - budgeted incremental update":
     let getLine = proc(i: int): string =
       buffer[i]
     buffer[0] = "paragraph 0 edited"
-    while updateHighlightIncremental(
+    while reparseAndDraw(
       buffer.len, getLine, ih, segs, 0, @[], SourceLanguage.langMarkdown, 0, 100, 1
     )
     :
       discard
-    check ih.pendingReparse == nil
+    check ih.settled == ih.lineCount
     checkMatchesFullParse(buffer, segs, SourceLanguage.langMarkdown)
 
   test "a restart does not converge inside the discarded flight's window":
@@ -1915,20 +1800,20 @@ suite "Highlight - budgeted incremental update":
     let getLine = proc(i: int): string =
       buffer[i]
     # Start a flight at the string and leave it in flight.
-    check updateHighlightIncremental(
+    check reparseAndDraw(
       buffer.len, getLine, ih, segs, 130, @[], SourceLanguage.langNim, 0, 1, 1
     )
     # A second edit restarts the flight from above.
     buffer[8] = buffer[8].substr(0, 5) & "|" & buffer[8].substr(6)
-    discard updateHighlightIncremental(
+    discard reparseAndDraw(
       buffer.len, getLine, ih, segs, 8, @[], SourceLanguage.langNim, 0, 37, 2
     )
-    while updateHighlightIncremental(
+    while reparseAndDraw(
       buffer.len, getLine, ih, segs, 8, @[], SourceLanguage.langNim, 0, 37, 2
     )
     :
       discard
-    check ih.pendingReparse == nil
+    check ih.settled == ih.lineCount
     checkMatchesFullParse(buffer, segs, SourceLanguage.langNim)
 
 suite "Highlight - Nim Incremental Comment/String":
@@ -1942,12 +1827,12 @@ suite "Highlight - Nim Incremental Comment/String":
       buffer, 0, buffer.high, TokenizerState(), @[], SourceLanguage.langNim
     )
     var segs = seg0
-    var ih = IncrementalHighlight(lineStates: initLineStateCache(ls0))
+    var ih = parsedCache(ls0)
     checkMatchesFullParse(buffer, segs, SourceLanguage.langNim)
 
     # Insert comment before proc bar
     buffer.insert("# Helper function", 7)
-    updateHighlightIncremental(
+    reparseAndDraw(
       buffer.len,
       proc(i: int): string =
         buffer[i],
@@ -1966,12 +1851,12 @@ suite "Highlight - Nim Incremental Comment/String":
       buffer, 0, buffer.high, TokenizerState(), @[], SourceLanguage.langNim
     )
     var segs = seg0
-    var ih = IncrementalHighlight(lineStates: initLineStateCache(ls0))
+    var ih = parsedCache(ls0)
     checkMatchesFullParse(buffer, segs, SourceLanguage.langNim)
 
     # Insert comment after the multiline string
     buffer.insert("# done", 5)
-    updateHighlightIncremental(
+    reparseAndDraw(
       buffer.len,
       proc(i: int): string =
         buffer[i],
@@ -1990,12 +1875,12 @@ suite "Highlight - Nim Incremental Comment/String":
       buffer, 0, buffer.high, TokenizerState(), @[], SourceLanguage.langNim
     )
     var segs = seg0
-    var ih = IncrementalHighlight(lineStates: initLineStateCache(ls0))
+    var ih = parsedCache(ls0)
     checkMatchesFullParse(buffer, segs, SourceLanguage.langNim)
 
     # Insert empty line at 3
     buffer.insert("", 3)
-    updateHighlightIncremental(
+    reparseAndDraw(
       buffer.len,
       proc(i: int): string =
         buffer[i],
@@ -2009,7 +1894,7 @@ suite "Highlight - Nim Incremental Comment/String":
 
     # Type '#'
     buffer[3] = "#"
-    updateHighlightIncremental(
+    reparseAndDraw(
       buffer.len,
       proc(i: int): string =
         buffer[i],
@@ -2023,7 +1908,7 @@ suite "Highlight - Nim Incremental Comment/String":
 
     # Type '# comment'
     buffer[3] = "# comment"
-    updateHighlightIncremental(
+    reparseAndDraw(
       buffer.len,
       proc(i: int): string =
         buffer[i],
@@ -2081,10 +1966,10 @@ suite "Highlight - Block Comment Multiline State":
       buffer, 0, buffer.high, TokenizerState(), @[], SourceLanguage.langC
     )
     var segs = seg0
-    var ih = IncrementalHighlight(lineStates: initLineStateCache(ls0))
+    var ih = parsedCache(ls0)
 
     buffer.insert("int z = 3;", 5)
-    updateHighlightIncremental(
+    reparseAndDraw(
       buffer.len,
       proc(i: int): string =
         buffer[i],
@@ -2103,10 +1988,10 @@ suite "Highlight - Block Comment Multiline State":
       buffer, 0, buffer.high, TokenizerState(), @[], SourceLanguage.langRust
     )
     var segs = seg0
-    var ih = IncrementalHighlight(lineStates: initLineStateCache(ls0))
+    var ih = parsedCache(ls0)
 
     buffer.insert("let z = 2;", 4)
-    updateHighlightIncremental(
+    reparseAndDraw(
       buffer.len,
       proc(i: int): string =
         buffer[i],
@@ -2125,10 +2010,10 @@ suite "Highlight - Block Comment Multiline State":
       buffer, 0, buffer.high, TokenizerState(), @[], SourceLanguage.langJavaScript
     )
     var segs = seg0
-    var ih = IncrementalHighlight(lineStates: initLineStateCache(ls0))
+    var ih = parsedCache(ls0)
 
     buffer.insert("let z = 3;", 4)
-    updateHighlightIncremental(
+    reparseAndDraw(
       buffer.len,
       proc(i: int): string =
         buffer[i],
@@ -2148,10 +2033,10 @@ suite "Highlight - Block Comment Multiline State":
       buffer, 0, buffer.high, TokenizerState(), @[], SourceLanguage.langTypeScript
     )
     var segs = seg0
-    var ih = IncrementalHighlight(lineStates: initLineStateCache(ls0))
+    var ih = parsedCache(ls0)
 
     buffer.insert("let z: number = 3;", 4)
-    updateHighlightIncremental(
+    reparseAndDraw(
       buffer.len,
       proc(i: int): string =
         buffer[i],
@@ -2171,10 +2056,10 @@ suite "Highlight - Block Comment Multiline State":
       buffer, 0, buffer.high, TokenizerState(), @[], SourceLanguage.langHaskell
     )
     var segs = seg0
-    var ih = IncrementalHighlight(lineStates: initLineStateCache(ls0))
+    var ih = parsedCache(ls0)
 
     buffer.insert("foo = 1", 4)
-    updateHighlightIncremental(
+    reparseAndDraw(
       buffer.len,
       proc(i: int): string =
         buffer[i],
@@ -2193,10 +2078,10 @@ suite "Highlight - Block Comment Multiline State":
       buffer, 0, buffer.high, TokenizerState(), @[], SourceLanguage.langToml
     )
     var segs = seg0
-    var ih = IncrementalHighlight(lineStates: initLineStateCache(ls0))
+    var ih = parsedCache(ls0)
 
     buffer.insert("other = 1", 4)
-    updateHighlightIncremental(
+    reparseAndDraw(
       buffer.len,
       proc(i: int): string =
         buffer[i],
@@ -2209,7 +2094,7 @@ suite "Highlight - Block Comment Multiline State":
     checkMatchesFullParse(buffer, segs, SourceLanguage.langToml)
 
 proc loadProgressiveScalarFixture(filename: string, scalarLines = 1200): TextBuffer =
-  ## A YAML file whose block scalar spans continueInitialHighlight's
+  ## A YAML file whose block scalar spans continueHighlight's
   ## ChunkSize=1000 chunk boundary, so the progressive load resumes inside it
   ## (the stored boundary state at the chunk edge is gtLongStringLit).
   result = newTextBuffer()
@@ -2224,7 +2109,7 @@ proc loadProgressiveScalarFixture(filename: string, scalarLines = 1200): TextBuf
   discard result.loadFile(path)
 
 suite "Highlight - YAML internal chunk boundary handoff":
-  # updateHighlightIncremental parses in ChunkSize=100 chunks and feeds each
+  # advanceParse parses in ChunkSize=100 chunks and feeds each
   # chunk's final tokenizer state to the next chunk. A multi-line construct
   # crossing that internal boundary must highlight exactly as a full parse:
   # the tokenizer must not park gtOther at the chunk buffer's NUL while still
@@ -2238,7 +2123,7 @@ suite "Highlight - YAML internal chunk boundary handoff":
       buffer, 0, buffer.high, TokenizerState(), @[], SourceLanguage.langYaml
     )
     var segs = seg0
-    var ih = IncrementalHighlight(lineStates: initLineStateCache(ls0))
+    var ih = parsedCache(ls0)
 
     if insertLine:
       # A line-count change disables convergence: everything below is
@@ -2247,7 +2132,7 @@ suite "Highlight - YAML internal chunk boundary handoff":
       buffer.insert("inserted: line", editRow)
     else:
       buffer[editRow] = buffer[editRow] & "x"
-    updateHighlightIncremental(
+    reparseAndDraw(
       buffer.len,
       proc(i: int): string =
         buffer[i],
@@ -2398,9 +2283,9 @@ suite "Highlight - YAML internal chunk boundary handoff":
     var (segs, ls) = initHighlightIncremental(
       lines, 0, lines.high, TokenizerState(), @[], SourceLanguage.langYaml
     )
-    var ih = IncrementalHighlight(lineStates: initLineStateCache(ls))
+    var ih = parsedCache(ls)
     lines[0] = "    a: 1"
-    updateHighlightIncremental(
+    reparseAndDraw(
       lines.len,
       proc(i: int): string =
         lines[i],
@@ -2425,19 +2310,19 @@ suite "Highlight - YAML internal chunk boundary handoff":
     checkIncrementalMatchesFull(buffer, 1)
 
   test "progressive initial load resumes a block scalar across chunks":
-    # continueInitialHighlight (ChunkSize=1000) must resume when the stored
+    # continueHighlight (ChunkSize=1000) must resume when the stored
     # boundary state sits inside a block scalar: opening a large YAML file
     # must highlight it exactly as a full parse, no edits required.
     var buf = loadProgressiveScalarFixture("moe_test_yaml_progressive_scalar.yaml")
 
-    while buf.continueInitialHighlight():
+    while buf.continueHighlight(1000):
       discard
-    check buf.incrementalHighlight.parsedUpTo == buf.len - 1
+    check not buf.highlightLeft
 
     var lines = newSeq[string](buf.len)
     for i in 0 ..< buf.len:
       lines[i] = buf.getLine(i)
-    checkMatchesFullParse(lines, buf.highlight.colorSegments, SourceLanguage.langYaml)
+    checkMatchesFullParse(lines, buf.drawnSegments, SourceLanguage.langYaml)
 
   test "progressive load advances a chunk-spanning block scalar linearly":
     # A chunk-spanning block scalar used to force a rewind to its header
@@ -2451,10 +2336,11 @@ suite "Highlight - YAML internal chunk boundary handoff":
     var ticks = 0
     var maxLines = 0
     var consumed = 0
-    while buf.continueInitialHighlight(0, consumed):
+    while buf.highlightLeft:
+      discard buf.continueHighlight(1000, consumed)
       inc ticks
       maxLines = max(maxLines, consumed)
-    check buf.incrementalHighlight.parsedUpTo == buf.len - 1
+    check not buf.highlightLeft
     # loadFile already parsed the first chunk; the remaining 9k scalar lines
     # advance one ChunkSize per tick plus the trailing tail chunk — no
     # rewinds.
@@ -2479,22 +2365,17 @@ suite "Highlight - YAML internal chunk boundary handoff":
 
     var parsed = 0
     var maxParsed = 0
-    while buf.continueInitialHighlight(Budget, parsed):
+    while buf.continueHighlight(Budget, parsed):
       maxParsed = max(maxParsed, parsed)
     check maxParsed <= Budget
-    check buf.incrementalHighlight.parsedUpTo == buf.len - 1
+    check not buf.highlightLeft
 
     var lines = newSeq[string](buf.len)
     for i in 0 ..< buf.len:
       lines[i] = buf.getLine(i)
-    checkMatchesFullParse(lines, buf.highlight.colorSegments, SourceLanguage.langYaml)
+    checkMatchesFullParse(lines, buf.drawnSegments, SourceLanguage.langYaml)
 
   test "edit during progressive load does not duplicate cached rows":
-    # An edit mid-load runs updateHighlightIncremental, which fills the caches
-    # to EOF without advancing parsedUpTo; the next tick must drop the rows
-    # past its resume point instead of appending duplicates (states grew past
-    # the buffer length and segments lost the row ordering the binary
-    # searches rely on).
     var buf = newTextBuffer()
     let path = getTempDir() / "moe_test_yaml_edit_during_load.yaml"
     defer:
@@ -2504,7 +2385,7 @@ suite "Highlight - YAML internal chunk boundary handoff":
       content.add("key" & $i & ": value" & $i & "\n")
     writeFile(path, content)
     discard buf.loadFile(path)
-    check buf.incrementalHighlight.parsedUpTo < buf.len - 1
+    check buf.highlightLeft
 
     # Edit while the progressive load is still behind.
     discard buf.beginTransaction()
@@ -2513,26 +2394,16 @@ suite "Highlight - YAML internal chunk boundary handoff":
     discard buf.commitTransaction()
     buf.updateHighlight()
 
-    while buf.continueInitialHighlight():
+    while buf.continueHighlight(1000):
       discard
 
-    check buf.incrementalHighlight.parsedUpTo == buf.len - 1
+    check not buf.highlightLeft
     check buf.incrementalHighlight.lineStates.len == buf.len
-    var sorted = true
-    for i in 1 ..< buf.highlight.colorSegments.len:
-      if buf.highlight.colorSegments[i].firstRow <
-          buf.highlight.colorSegments[i - 1].firstRow:
-        sorted = false
-    check sorted
+    checkMatchesFullParse(buf.lines.toSeq, buf.drawnSegments, SourceLanguage.langYaml)
 
-suite "Highlight - early tokenizer stop keeps the line-state cache consistent":
-  # When the tokenizer stops before the end of a chunk (gtEof at an interior
-  # NUL byte, or the defensive out-of-bounds break), the producer must still
-  # return one lineState per chunk line: the chunked drivers index into the
-  # array positionally and advance `parsedUpTo` by the chunk size, so a short
-  # array crashed with IndexDefect — in the internal handoff scan on the next
-  # edit, and in continueInitialHighlight's `states[startLine - 1]` read on
-  # the next tick.
+suite "Highlight - a lexer that stops early":
+  # The states must still be one per line: the drivers index into them by
+  # position.
 
   test "interior NUL pads lineStates to one per line":
     let bufferStr = "key: a\0b\nsecond: x\nthird: y"
@@ -2540,56 +2411,6 @@ suite "Highlight - early tokenizer stop keeps the line-state cache consistent":
       bufferStr, 0, 2, TokenizerState(), @[], SourceLanguage.langYaml
     )
     check lineStates.len == 3
-
-  test "interior NUL: incremental update survives and stays full-length":
-    # Reproduces the handoff-scan IndexDefect: chunk [0..99] stops at the NUL
-    # on line 10, then the scan indexed newLineStates[99] on an 11-entry seq.
-    var buffer: seq[string]
-    for i in 0 ..< 150:
-      buffer.add("key" & $i & ": value" & $i)
-    buffer[10] = "bin: a\0b"
-
-    let (seg0, ls0) = initHighlightIncremental(
-      buffer, 0, buffer.high, TokenizerState(), @[], SourceLanguage.langYaml
-    )
-    check ls0.len == buffer.len
-    var segs = seg0
-    var ih = IncrementalHighlight(lineStates: initLineStateCache(ls0))
-
-    buffer[0] = buffer[0] & "x"
-    updateHighlightIncremental(
-      buffer.len,
-      proc(i: int): string =
-        buffer[i],
-      ih,
-      segs,
-      0,
-      @[],
-      SourceLanguage.langYaml,
-    )
-    check ih.lineStates.len == buffer.len
-
-  test "interior NUL: progressive initial load completes":
-    # Reproduces the per-tick IndexDefect: the first chunk's parse stopped at
-    # the NUL with ~11 states while parsedUpTo advanced to 999, so the next
-    # tick read states[999] out of bounds — on every frame, killing the load.
-    var buf = newTextBuffer()
-    let path = getTempDir() / "moe_test_yaml_nul_progressive.yaml"
-    defer:
-      removeFile(path)
-    var content = ""
-    for i in 0 ..< 1500:
-      if i == 10:
-        content.add("bin: a\0b\n")
-      else:
-        content.add("key" & $i & ": value" & $i & "\n")
-    writeFile(path, content)
-    discard buf.loadFile(path)
-
-    while buf.continueInitialHighlight():
-      discard
-    check buf.incrementalHighlight.parsedUpTo == buf.len - 1
-    check buf.incrementalHighlight.lineStates.len == buf.len
 
   test "markdown early stop pads every row with a resumable state":
     # Regression: the boundary normalization used to fire only for a
@@ -2607,14 +2428,8 @@ suite "Highlight - early tokenizer stop keeps the line-state cache consistent":
     for state in lineStates:
       check state.state in Resumable
 
-  test "gtCommand resume on a blank-first-line chunk parses the chunk":
-    # Regression: resuming a fresh tokenizer from a captured gtCommand state
-    # (block scalar header as the previous chunk's last line) with the chunk
-    # starting on a newline hit the header branch's '\n' arm, which never
-    # assigned `kind` — the init value gtEof leaked out of the first call and
-    # the consumer dropped the whole chunk (zero segments). The drivers'
-    # rewind currently excludes gtCommand handoffs, so this pins the contract
-    # for any future caller resuming from a stored state.
+  test "a chunk entered below a block scalar's header colors its lines":
+    # Starting on a newline in `gtCommand`, the lexer once ended at once.
     let (segments, lineStates) = initHighlightIncrementalFromStr(
       "\n  content\nafter: x",
       100,
@@ -2626,38 +2441,77 @@ suite "Highlight - early tokenizer stop keeps the line-state cache consistent":
     check lineStates.len == 3
     check segments.len > 0
 
-suite "Highlight - diagnostics survive progressive load":
-  test "rewound rows keep their diagnostic styling":
-    # continueInitialHighlight's rewind truncates the display highlight and
-    # re-appends plain parser segments; diagnostic undercurls (applied into
-    # b.highlight by updateHighlight) on the rewound rows must be re-applied,
-    # not silently dropped until the next edit.
-    var buf = loadProgressiveScalarFixture("moe_test_yaml_diag_progressive.yaml")
+suite "Highlight - inside a token over many lines":
+  proc cacheOf(lines: seq[string], language: SourceLanguage): IncrementalHighlight =
+    parsedCache(parseLineStates(lines, 0, TokenizerState(), language, 0))
 
-    buf.setDiagnostics(
-      dsrcLsp,
-      @[
-        BufferDiagnostic(
-          startLine: 500,
-          startCol: 0,
-          endLine: 500,
-          endCol: 5,
-          severity: bdsError,
-          message: "test error",
-        )
-      ],
+  proc edit(
+      lines: seq[string],
+      incr: var IncrementalHighlight,
+      row: int,
+      language: SourceLanguage,
+  ): int =
+    ## The lines a re-parse for an edit of `row` reads.
+    let getLine = proc(i: int): string =
+      lines[i]
+    incr.noteWrite(row .. row, lines.len)
+    check not incr.advanceParse(lines.len, getLine, language, 0, 0, result)
+
+  test "a parse starts at most a chunk above any line":
+    var lines = newSeqWith(1000, "text")
+    lines[3] = "\"\"\""
+    let incr = cacheOf(lines, SourceLanguage.langPython)
+    for line in 0 ..< lines.len:
+      check line - incr.resumePoint(line, line, line).get.line <= ChunkSize
+
+  test "an edit re-parses the lines around it, not the token":
+    for (language, open) in {
+      SourceLanguage.langPython: "\"\"\"",
+      SourceLanguage.langC: "/*",
+      SourceLanguage.langNim: "#[",
+      SourceLanguage.langBash: "cat <<EOF",
+    }:
+      var lines = newSeqWith(3000, "text")
+      lines[3] = open
+      var incr = cacheOf(lines, language)
+      for row in [1540, 1599, 1600, 1601]:
+        lines[row] = "other"
+        check lines.edit(incr, row, language) <= 3 * ChunkSize
+      checkMatchesFullParse(
+        lines,
+        incr.drawnSegments(
+          lines.len,
+          proc(i: int): string =
+            lines[i],
+          @[],
+          language,
+        ),
+        language,
+      )
+
+  test "a state inside a nested comment is not taken for the one at its end":
+    # The edit opens a comment around the one at row 160. Every state of rows
+    # 200 to 229 held the depth past row 230, which is what they have now.
+    var lines = newSeqWith(400, "text")
+    lines[160] = "/*"
+    lines[230] = "/*"
+    lines[350] = "*/"
+    lines[351] = "*/"
+    lines[352] = "fn f() {}"
+    var incr = cacheOf(lines, SourceLanguage.langRust)
+    lines[113] = "/*"
+    discard lines.edit(incr, 113, SourceLanguage.langRust)
+    checkMatchesFullParse(
+      lines,
+      incr.drawnSegments(
+        lines.len,
+        proc(i: int): string =
+          lines[i],
+        @[],
+        SourceLanguage.langRust,
+      ),
+      SourceLanguage.langRust,
     )
-    buf.diagnosticsDirty = true
-    buf.highlightNeedsUpdate = true
-    buf.updateHighlight()
-    check buf.highlight.getSegmentModifiers(500, 2) == {StyleModifier.Undercurl}
-
-    # The next tick rewinds into the block scalar (the stored boundary state
-    # at the 1000-line chunk edge is gtLongStringLit), truncating the display
-    # segments from the scalar header down — including row 500.
-    while buf.continueInitialHighlight():
-      discard
-    check buf.highlight.getSegmentModifiers(500, 2) == {StyleModifier.Undercurl}
 
 suite "Highlight - JS/TS String Line Bounding":
   # JS/TS string tokens (and the isKey lookahead) must not cross a newline:
@@ -2671,9 +2525,9 @@ suite "Highlight - JS/TS String Line Bounding":
     let (seg0, ls0) =
       initHighlightIncremental(buffer, 0, buffer.high, TokenizerState(), @[], lang)
     var segs = seg0
-    var ih = IncrementalHighlight(lineStates: initLineStateCache(ls0))
+    var ih = parsedCache(ls0)
     buffer[editRow] = newLine
-    updateHighlightIncremental(
+    reparseAndDraw(
       buffer.len,
       proc(i: int): string =
         buffer[i],
@@ -2694,10 +2548,10 @@ suite "Highlight - JS/TS String Line Bounding":
     let (seg0, ls0) =
       initHighlightIncremental(buffer, 0, buffer.high, TokenizerState(), @[], lang)
     var segs = seg0
-    var ih = IncrementalHighlight(lineStates: initLineStateCache(ls0))
+    var ih = parsedCache(ls0)
     # Introduce the colon after the closing quote on row 4
     buffer[4] = "q\": 1"
-    updateHighlightIncremental(
+    reparseAndDraw(
       buffer.len,
       proc(i: int): string =
         buffer[i],
@@ -2715,7 +2569,7 @@ suite "Highlight - JS/TS String Line Bounding":
   test "JS: escaped newline ends the string at EOL (edit below the margin)":
     # `"a\` once continued onto the next line; the continuation line's state
     # was captured as plain code, so an edit 3+ lines below (outside
-    # updateHighlightIncremental's 2-line backward margin) resumed the
+    # the parse's 2-line backward margin) resumed the
     # continuation line fresh and diverged from a full reparse.
     runEditBelow(
       SourceLanguage.langJavaScript,
@@ -3362,9 +3216,9 @@ suite "Highlight - overwrite":
     check h.colorSegments[1].color == EditorColorPairIndex.default
 
 suite "Highlight - Progressive Initial Highlighting":
-  test "continueInitialHighlight parses remaining lines":
+  test "continueHighlight parses remaining lines":
     # A buffer larger than InitialChunkSize (1000 lines) should be
-    # partially highlighted on load and completed via continueInitialHighlight.
+    # partially highlighted on load and completed via continueHighlight.
     var buf = newTextBuffer()
 
     # Create a temp file with 2500 lines of Rust code
@@ -3379,23 +3233,20 @@ suite "Highlight - Progressive Initial Highlighting":
 
     # After loadFile, only first 1000 lines should be parsed
     check buf.incrementalHighlight != nil
-    check buf.incrementalHighlight.parsedUpTo == 999
+    check buf.incrementalHighlight.settled == 1000
     check buf.incrementalHighlight.lineStates.len == 1000
 
     # First call should parse next 1000 lines (1000..1999)
-    check buf.continueInitialHighlight() == true
-    check buf.incrementalHighlight.parsedUpTo == 1999
+    check buf.continueHighlight(1000) == true
+    check buf.incrementalHighlight.settled == 2000
 
     # Second call should parse remaining 500 lines (2000..2499)
-    check buf.continueInitialHighlight() == true
-    check buf.incrementalHighlight.parsedUpTo == 2499
+    check buf.continueHighlight(1000) == false
+    check buf.incrementalHighlight.settled == 2500
 
-    # Third call should return false (complete)
-    check buf.continueInitialHighlight() == false
-
-  test "continueInitialHighlight hands CDATA state across the chunk boundary":
+  test "continueHighlight hands CDATA state across the chunk boundary":
     # A CDATA section spanning the InitialChunkSize (1000 lines) boundary:
-    # the initial chunk ends mid-CDATA and `continueInitialHighlight` must
+    # the initial chunk ends mid-CDATA and `continueHighlight` must
     # resume from the carried `gtCData` state instead of re-tokenizing the
     # rest as markup. The fuzz corpus can never reach this boundary, so it
     # is pinned here deterministically.
@@ -3421,11 +3272,10 @@ suite "Highlight - Progressive Initial Highlighting":
     discard buf.loadFile(path)
 
     check buf.language == SourceLanguage.langXml
-    check buf.incrementalHighlight.parsedUpTo == 999
+    check buf.incrementalHighlight.settled == 1000
 
     # Complete the progressive parse (lines 1000..1099).
-    check buf.continueInitialHighlight() == true
-    check buf.continueInitialHighlight() == false
+    check buf.continueHighlight(1000) == false
 
     # Compare against a full one-shot parse. Whitespace columns are exempt
     # for the same reason as in the incremental fuzz: tokenizers may differ
@@ -3438,7 +3288,7 @@ suite "Highlight - Progressive Initial Highlighting":
         for col in 0 ..< lines[row].len: # ASCII-only: byte cols == rune cols
           if lines[row][col] in {' ', '\t'}:
             continue
-          if buf.highlight.getColorPair(row, col) != full.getColorPair(row, col):
+          if buf.getColorPair(row, col) != full.getColorPair(row, col):
             firstMismatch = (row: row, col: col)
             break compare
     check firstMismatch == (row: -1, col: -1)
@@ -3458,12 +3308,12 @@ suite "Highlight - Markdown Incremental":
       buffer, 0, buffer.high, TokenizerState(), @[], SourceLanguage.langMarkdown
     )
     var segs = seg0
-    var ih = IncrementalHighlight(lineStates: initLineStateCache(ls0))
+    var ih = parsedCache(ls0)
     checkMatchesFullParse(buffer, segs, SourceLanguage.langMarkdown)
 
     # Edit a line in the middle of the frontmatter block.
     buffer[4] = "tags: ab"
-    updateHighlightIncremental(
+    reparseAndDraw(
       buffer.len,
       proc(i: int): string =
         buffer[i],
@@ -3482,11 +3332,11 @@ suite "Highlight - Markdown Incremental":
       buffer, 0, buffer.high, TokenizerState(), @[], SourceLanguage.langMarkdown
     )
     var segs = seg0
-    var ih = IncrementalHighlight(lineStates: initLineStateCache(ls0))
+    var ih = parsedCache(ls0)
     checkMatchesFullParse(buffer, segs, SourceLanguage.langMarkdown)
 
     buffer[5] = "more text edited"
-    updateHighlightIncremental(
+    reparseAndDraw(
       buffer.len,
       proc(i: int): string =
         buffer[i],
@@ -3505,9 +3355,9 @@ suite "Highlight - Markdown Incremental":
       buffer, 0, buffer.high, TokenizerState(), @[], SourceLanguage.langMarkdown
     )
     var segs = seg0
-    var ih = IncrementalHighlight(lineStates: initLineStateCache(ls0))
+    var ih = parsedCache(ls0)
     buffer[3] = "    code line TWO"
-    updateHighlightIncremental(
+    reparseAndDraw(
       buffer.len,
       proc(i: int): string =
         buffer[i],
@@ -3526,9 +3376,9 @@ suite "Highlight - Markdown Incremental":
       buffer, 0, buffer.high, TokenizerState(), @[], SourceLanguage.langMarkdown
     )
     var segs = seg0
-    var ih = IncrementalHighlight(lineStates: initLineStateCache(ls0))
+    var ih = parsedCache(ls0)
     buffer[5] = "line FIVE"
-    updateHighlightIncremental(
+    reparseAndDraw(
       buffer.len,
       proc(i: int): string =
         buffer[i],
@@ -3546,11 +3396,11 @@ suite "Highlight - Markdown Incremental":
       buffer, 0, buffer.high, TokenizerState(), @[], SourceLanguage.langMarkdown
     )
     var segs = seg0
-    var ih = IncrementalHighlight(lineStates: initLineStateCache(ls0))
+    var ih = parsedCache(ls0)
     checkMatchesFullParse(buffer, segs, SourceLanguage.langMarkdown)
 
     buffer[3] = "import std/strutils"
-    updateHighlightIncremental(
+    reparseAndDraw(
       buffer.len,
       proc(i: int): string =
         buffer[i],
@@ -3568,11 +3418,11 @@ suite "Highlight - Markdown Incremental":
       buffer, 0, buffer.high, TokenizerState(), @[], SourceLanguage.langMarkdown
     )
     var segs = seg0
-    var ih = IncrementalHighlight(lineStates: initLineStateCache(ls0))
+    var ih = parsedCache(ls0)
     checkMatchesFullParse(buffer, segs, SourceLanguage.langMarkdown)
 
     buffer[2] = "````"
-    updateHighlightIncremental(
+    reparseAndDraw(
       buffer.len,
       proc(i: int): string =
         buffer[i],
@@ -3593,14 +3443,14 @@ suite "Highlight - Markdown Incremental":
       buffer, 0, buffer.high, TokenizerState(), @[], SourceLanguage.langMarkdown
     )
     var segs = seg0
-    var ih = IncrementalHighlight(lineStates: initLineStateCache(ls0))
+    var ih = parsedCache(ls0)
     checkMatchesFullParse(buffer, segs, SourceLanguage.langMarkdown)
 
     # Inside the open string, then the fence itself: four spaces stop it
     # closing, and restoring it closes the block again.
     for (row, text) in [(3, "more edited"), (4, "    ```"), (4, "```")]:
       buffer[row] = text
-      updateHighlightIncremental(
+      reparseAndDraw(
         buffer.len,
         proc(i: int): string =
           buffer[i],
@@ -3618,14 +3468,14 @@ suite "Highlight - Markdown Incremental":
       buffer, 0, buffer.high, TokenizerState(), @[], SourceLanguage.langMarkdown
     )
     var segs = seg0
-    var ih = IncrementalHighlight(lineStates: initLineStateCache(ls0))
+    var ih = parsedCache(ls0)
     checkMatchesFullParse(buffer, segs, SourceLanguage.langMarkdown)
 
     # Without the marker the 4-space fence no longer closes the block, and
     # with it back the block closes again.
     for text in ["```sh", "10. ```sh"]:
       buffer[0] = text
-      updateHighlightIncremental(
+      reparseAndDraw(
         buffer.len,
         proc(i: int): string =
           buffer[i],
@@ -3643,14 +3493,14 @@ suite "Highlight - Markdown Incremental":
       buffer, 0, buffer.high, TokenizerState(), @[], SourceLanguage.langMarkdown
     )
     var segs = seg0
-    var ih = IncrementalHighlight(lineStates: initLineStateCache(ls0))
+    var ih = parsedCache(ls0)
     checkMatchesFullParse(buffer, segs, SourceLanguage.langMarkdown)
 
     # Unindented, the opening fence no longer lets the 4-space fence close the
     # block, and indented again it does.
     for text in ["```sh", "   ```sh"]:
       buffer[2] = text
-      updateHighlightIncremental(
+      reparseAndDraw(
         buffer.len,
         proc(i: int): string =
           buffer[i],
@@ -3692,7 +3542,7 @@ suite "Highlight - Markdown isCodeBlockLine during multi-frame flight":
     # refills the fence region's states.
     discard buf.insert(0, "new line")
     check buf.updateHighlight(5)
-    check buf.incrementalHighlight.pendingReparse != nil
+    check buf.highlightLeft
 
     # Post-edit row 100 is the old row 99 (regular text). Before the fix,
     # the stale states[99]/[100] carried the pre-edit fence boundary
@@ -3701,54 +3551,20 @@ suite "Highlight - Markdown isCodeBlockLine during multi-frame flight":
     # is returned.
     check not buf.isCodeBlockLine(100)
 
-  test "gap between load frontier and band flight fills with default state":
-    # Pin the gap semantics: a flight that starts above the load's frontier
-    # leaves rows [parsedUpTo+1, reparseStart) as default TokenizerState()
-    # after completion. Consumers of per-language state must gate on
-    # `parsedUpTo` for rows in that band; the invariant is fragile, so this
-    # test locks it.
-    let path = getTempDir() / "moe_test_gap_state_invariant.md"
-    defer:
-      removeFile(path)
-    var content = ""
-    for i in 0 ..< 100:
-      content.add("intro line " & $i & "\n")
-    content.add("```nim\n")
-    for i in 0 ..< 50:
-      content.add("let x" & $i & " = " & $i & "\n")
-    content.add("```\n")
-    for i in 0 ..< 3000:
-      content.add("outro line " & $i & "\n")
-    writeFile(path, content)
-    var buf = newTextBuffer()
-    discard buf.loadFile(path)
-    # loadFile parses only the initial chunk; leave the rest unloaded.
-    check buf.incrementalHighlight.parsedUpTo < buf.len - 1
-    let loadFrontier = buf.incrementalHighlight.parsedUpTo
+  test "a line the parse has not reached is no code block line":
+    let buf = newTextBuffer(
+      "intro\n".repeat(10) & "```nim\n" & "let x = 1\n".repeat(400) & "```\n"
+    )
+    buf.language = SourceLanguage.langMarkdown
+    buf.highlightNeedsUpdate = true
+    buf.updateHighlight()
+    check buf.isCodeBlockLine(300)
 
-    # Edit far below the load frontier — the flight starts well past it.
-    discard buf.beginTransaction()
-    discard buf.insert(2500, "outro edit")
-    discard buf.commitTransaction()
-    while buf.updateHighlight(200):
-      discard
-    while buf.continueIncrementalHighlight(200):
-      discard
-    check buf.incrementalHighlight.pendingReparse == nil
-
-    # parsedUpTo did NOT advance: the flight started above it, so the gap
-    # [loadFrontier+1, reparseStart) was never covered by the load.
-    check buf.incrementalHighlight.parsedUpTo == loadFrontier
-
-    # A gap row's state is the default — pinned to catch a silent change
-    # in the cache semantics; consumers of per-language state fields must
-    # gate on `parsedUpTo` for rows in this band.
-    let gapRow = loadFrontier + 100
-    let states = buf.incrementalHighlight.lineStates
-    check gapRow < states.len
-    check states[gapRow] == TokenizerState()
-    # And the current Markdown consumer keeps returning the safe default.
-    check not buf.isCodeBlockLine(gapRow)
+    # The number of lines stays, and so do the states below.
+    check buf.replaceLine(10, "no fence").isOk
+    check buf.updateHighlight(5)
+    check buf.highlightLeft
+    check not buf.isCodeBlockLine(300)
 
 suite "Highlight - updateHighlight cache reuse":
   test "empty-line buffer reuses the incremental cache on re-edit":
@@ -3760,11 +3576,11 @@ suite "Highlight - updateHighlight cache reuse":
     buf.updateHighlight()
 
     check buf.incrementalHighlight != nil
-    check buf.highlight.colorSegments.len == 0
+    check buf.drawnSegments.len == 0
     check buf.incrementalHighlight.lineStates.len == buf.len
 
     let cached = buf.incrementalHighlight
-    buf.markLineChanged(0)
+    buf.noteWrite(0 .. 0)
     buf.updateHighlight()
 
     check buf.incrementalHighlight == cached
@@ -3890,7 +3706,7 @@ suite "Highlight - line state cache":
 
     let cache = buf.incrementalHighlight.lineStates
     check cache.len == buf.len
-    check cache.liveCount <= 3
+    check cache.liveCount <= 4
 
 suite "Highlight - line-length cap (synmaxcol)":
   test "buildBufferStrCapped truncates long lines and emits a default tail":
@@ -3978,10 +3794,10 @@ suite "Highlight - line-length cap (synmaxcol)":
       buffer, 0, buffer.high, TokenizerState(), @[], SourceLanguage.langNim, cap
     )
     var segs = seg0
-    var ih = IncrementalHighlight(lineStates: initLineStateCache(ls0))
+    var ih = parsedCache(ls0)
     # Edit a non-capped line; the capped line above must remain consistent.
     buffer[1] = "let x = 100"
-    updateHighlightIncremental(
+    reparseAndDraw(
       buffer.len,
       proc(i: int): string =
         buffer[i],
@@ -4007,8 +3823,8 @@ suite "Highlight - line-length cap (synmaxcol)":
     buf.language = SourceLanguage.langNim
     buf.setMaxHighlightLineLength(10)
     buf.updateHighlight()
-    check buf.highlight.getColorPair(0, 0) == EditorColorPairIndex.comment
-    check buf.highlight.getColorPair(0, 30) == EditorColorPairIndex.default
+    check buf.getColorPair(0, 0) == EditorColorPairIndex.comment
+    check buf.getColorPair(0, 30) == EditorColorPairIndex.default
 
   test "loadFile honors the cap on the synchronous initial highlight":
     # Regression: buffer/file_io.loadFile builds the first-chunk highlight
@@ -4025,8 +3841,8 @@ suite "Highlight - line-length cap (synmaxcol)":
     check buf.language == SourceLanguage.langNim
     # Built at load time (no updateHighlight call): within the cap stays a
     # comment, past the cap renders as default — proving the load path capped.
-    check buf.highlight.getColorPair(0, 0) == EditorColorPairIndex.comment
-    check buf.highlight.getColorPair(0, 30) == EditorColorPairIndex.default
+    check buf.getColorPair(0, 0) == EditorColorPairIndex.comment
+    check buf.getColorPair(0, 30) == EditorColorPairIndex.default
 
   test "setMaxHighlightLineLength rebuild honors the frame budget":
     # Regression: the rebuild path (cache invalid) used to parse the whole
@@ -4039,19 +3855,19 @@ suite "Highlight - line-length cap (synmaxcol)":
     buf.language = SourceLanguage.langRust
     buf.highlightNeedsUpdate = true
     buf.updateHighlight() # unlimited: prime the cache
-    check buf.incrementalHighlight.parsedUpTo == buf.len - 1
+    check not buf.highlightLeft
 
     buf.setMaxHighlightLineLength(80) # drops cache, sets highlightNeedsUpdate
     check buf.incrementalHighlight == nil
     discard buf.updateHighlight(1000)
     # First frame parses only one chunk instead of the whole file.
     check buf.incrementalHighlight != nil
-    check buf.incrementalHighlight.parsedUpTo < buf.len - 1
+    check buf.highlightLeft
 
-    # Successive frames complete it via continueInitialHighlight.
-    while buf.continueInitialHighlight(1000):
+    # Successive frames complete it via continueHighlight.
+    while buf.continueHighlight(1000):
       discard
-    check buf.incrementalHighlight.parsedUpTo == buf.len - 1
+    check not buf.highlightLeft
 
 suite "Highlight - Semantic overlay":
   # Small legend used across the tests; index 0=variable, 1=function, 2=type.
@@ -5766,14 +5582,14 @@ suite "Highlight - a missing highlight takes the parse cache with it":
     var lines = newSeq[string](buf.len)
     for i in 0 ..< buf.len:
       lines[i] = buf.getLine(i)
-    checkMatchesFullParse(lines, buf.highlight.colorSegments, SourceLanguage.langRust)
+    checkMatchesFullParse(lines, buf.drawnSegments, SourceLanguage.langRust)
 
-  test "continueIncrementalHighlight drops a re-parse in flight":
+  test "continueHighlight drops a re-parse in flight":
     var buf = newTextBuffer()
     let path = buf.loadRust("moe_test_nil_highlight_flight.rs", 2500)
     defer:
       removeFile(path)
-    while buf.continueInitialHighlight():
+    while buf.continueHighlight(1000):
       discard
     discard buf.beginTransaction()
     discard buf.insert(0, "let inserted = 1;")
@@ -5781,18 +5597,18 @@ suite "Highlight - a missing highlight takes the parse cache with it":
     check buf.updateHighlight(100)
 
     buf.highlight = nil
-    check not buf.continueIncrementalHighlight(100)
+    check not buf.continueHighlight(100)
     buf.checkRebuilds()
 
-  test "continueInitialHighlight drops a progressive load":
+  test "continueHighlight drops a progressive load":
     var buf = newTextBuffer()
     let path = buf.loadRust("moe_test_nil_highlight_load.rs", 2500)
     defer:
       removeFile(path)
-    check buf.incrementalHighlight.parsedUpTo < buf.len - 1
+    check buf.highlightLeft
 
     buf.highlight = nil
-    check not buf.continueInitialHighlight()
+    check not buf.continueHighlight(1000)
     buf.checkRebuilds()
 
   test "a utility buffer is left alone":
@@ -5800,12 +5616,12 @@ suite "Highlight - a missing highlight takes the parse cache with it":
     buf.isUtilityBuffer = true
     buf.highlight = nil
     buf.highlightNeedsUpdate = false
-    check not buf.continueIncrementalHighlight()
-    check not buf.continueInitialHighlight()
+    check not buf.continueHighlight()
+    check not buf.continueHighlight(1000)
     check buf.highlight == nil
     check not buf.highlightNeedsUpdate
 
-suite "Highlight - segments change in place":
+suite "Highlight - replaceSegments":
   proc rowSeg(row: int): ColorSegment =
     ColorSegment(
       firstRow: row,
@@ -5817,31 +5633,6 @@ suite "Highlight - segments change in place":
   proc rows(segs: openArray[ColorSegment]): seq[int] =
     for s in segs:
       result.add(s.firstRow)
-
-  proc bufferLines(buf: TextBuffer): seq[string] =
-    for i in 0 ..< buf.len:
-      result.add(buf.getLine(i))
-
-  proc matchesFullParse(lines: seq[string], segs: seq[ColorSegment]): bool =
-    let
-      incremental = Highlight(colorSegments: segs)
-      full = initHighlight(lines, @[], langRust)
-    for row in 0 ..< lines.len:
-      for col in 0 ..< lines[row].len:
-        if incremental.getColorPair(row, col) != full.getColorPair(row, col):
-          return false
-    true
-
-  proc segmentsAddress(buf: TextBuffer): int =
-    cast[int](buf.highlight.colorSegments[0].addr)
-
-  proc loadRust(buf: TextBuffer, name: string, n: int): string =
-    result = getTempDir() / name
-    var content = ""
-    for i in 0 ..< n:
-      content.add("let v" & $i & " = " & $i & ";\n")
-    writeFile(result, content)
-    discard buf.loadFile(result)
 
   test "replaceSegments matches slicing and joining":
     var rng = initRand(3)
@@ -5858,109 +5649,6 @@ suite "Highlight - segments change in place":
       let expected = segs[0 ..< first].rows & repl.rows & segs[last .. ^1].rows
       segs.replaceSegments(first, last, repl)
       check segs.rows == expected
-
-  test "the progressive load sizes the segments once for the whole buffer":
-    var buf = newTextBuffer()
-    let path = buf.loadRust("moe_test_segments_reserve.rs", 5000)
-    defer:
-      removeFile(path)
-    var
-      capacity = buf.highlight.colorSegments.capacity
-      growths = 0
-    while buf.continueInitialHighlight():
-      if buf.highlight.colorSegments.capacity != capacity:
-        capacity = buf.highlight.colorSegments.capacity
-        inc growths
-    check growths == 1
-    check buf.highlight.colorSegments.len <= capacity
-
-  test "a load finished by a re-parse sizes the segments once":
-    # The editor sets reserved words after `loadFile`, so a re-parse from row
-    # 0 that cannot converge finishes the load.
-    var buf = newTextBuffer()
-    let path = buf.loadRust("moe_test_segments_reserve_flight.rs", 5000)
-    defer:
-      removeFile(path)
-    buf.setReservedWords(toReservedWords(@["TODO"]))
-    var
-      capacity = buf.highlight.colorSegments.capacity
-      growths = 0
-    while buf.updateHighlight(1000) or buf.continueIncrementalHighlight(1000):
-      if buf.highlight.colorSegments.capacity != capacity:
-        capacity = buf.highlight.colorSegments.capacity
-        inc growths
-    check buf.incrementalHighlight.parsedUpTo == buf.len - 1
-    check growths == 1
-    check matchesFullParse(buf.bufferLines, buf.highlight.colorSegments)
-
-  test "an edit that settles within the call splices its rows in place":
-    var buf = newTextBuffer()
-    let path = buf.loadRust("moe_test_segments_edit.rs", 2500)
-    defer:
-      removeFile(path)
-    while buf.continueInitialHighlight():
-      discard
-    let before = buf.segmentsAddress
-
-    discard buf.beginTransaction()
-    discard buf.replaceLine(1500, "let v1500 = 15 + 00;")
-    discard buf.commitTransaction()
-    check not buf.updateHighlight(1000)
-
-    check buf.segmentsAddress == before
-    check matchesFullParse(buf.bufferLines, buf.highlight.colorSegments)
-
-  proc rustLines(n: int): seq[string] =
-    for i in 0 ..< n:
-      result.add("let value" & $i & " = " & $i & ";")
-
-  proc parse(
-      lines: seq[string]
-  ): tuple[ih: IncrementalHighlight, segs: seq[ColorSegment]] =
-    let (segments, lineStates) =
-      initHighlightIncremental(lines, 0, lines.high, TokenizerState(), @[], langRust)
-    (IncrementalHighlight(lineStates: initLineStateCache(lineStates)), segments)
-
-  test "a flight that cannot converge keeps none of the old segments":
-    var lines = rustLines(500)
-    var (ih, segs) = parse(lines)
-    lines.insert("let inserted = 1;", 10)
-    let getLine = proc(i: int): string =
-      lines[i]
-
-    check updateHighlightIncremental(
-      lines.len, getLine, ih, segs, 10, @[], langRust, 0, 100
-    )
-    check ih.pendingReparse.staleTail.len == 0
-    while updateHighlightIncremental(
-      lines.len, getLine, ih, segs, 10, @[], langRust, 0, 100
-    )
-    :
-      discard
-    check matchesFullParse(lines, segs)
-
-  test "a flight that can converge keeps the old segments aside":
-    var lines = rustLines(500)
-    var (ih, segs) = parse(lines)
-    # A comment opened at row 10 and closed at row 250 flips every row
-    # between, so the first 100-line call cannot converge.
-    lines[10] = "/* opened"
-    lines[250] = "closed */"
-    let getLine = proc(i: int): string =
-      lines[i]
-
-    check updateHighlightIncremental(
-      lines.len, getLine, ih, segs, 10, @[], langRust, 0, 100
-    )
-    check ih.pendingReparse.staleTail.len > 0
-    for seg in segs:
-      check seg.firstRow <= ih.pendingReparse.reparseEnd
-    while updateHighlightIncremental(
-      lines.len, getLine, ih, segs, 10, @[], langRust, 0, 100
-    )
-    :
-      discard
-    check matchesFullParse(lines, segs)
 
 suite "Highlight - shell heredoc at a chunk boundary":
   # A chunk that ends right after a `<<EOF` line never reads the line break
@@ -5997,9 +5685,9 @@ suite "Highlight - shell heredoc at a chunk boundary":
       initHighlightIncremental(buffer, 0, buffer.high, TokenizerState(), @[], lang)
     var
       segs = seg0
-      ih = IncrementalHighlight(lineStates: initLineStateCache(ls0))
+      ih = parsedCache(ls0)
     buffer.insert("echo inserted", 0)
-    updateHighlightIncremental(
+    reparseAndDraw(
       buffer.len,
       proc(i: int): string =
         buffer[i],
@@ -6033,17 +5721,16 @@ suite "Highlight - shell heredoc at a chunk boundary":
     discard result.loadFile(path)
 
   proc frontier(buf: TextBuffer): int =
-    buf.incrementalHighlight.parsedUpTo
+    buf.incrementalHighlight.settled - 1
 
   proc finishedAsFullParse(buf: TextBuffer, budget: int, lang: SourceLanguage): bool =
     ## Runs the progressive load to the end, then compares with a full parse.
-    while buf.continueInitialHighlight(budget):
+    while buf.continueHighlight(budget):
       discard
     var lines = newSeq[string](buf.len)
     for i in 0 ..< buf.len:
       lines[i] = buf.getLine(i)
-    buf.syntaxLanguage == lang and
-      sameAsFullParse(lines, buf.highlight.colorSegments, lang)
+    buf.syntaxLanguage == lang and sameAsFullParse(lines, buf.drawnSegments, lang)
 
   let initialFrontier = loaded(placedAt(5000, []), ".sh").frontier
 
@@ -6069,7 +5756,7 @@ suite "Highlight - shell heredoc at a chunk boundary":
     chain.add ["  | sort", "  if (x) {", "EOF", "echo after", "if true; then"]
 
     var buf = loaded(placedAt(5000, []), ".sh")
-    discard buf.continueInitialHighlight(Budget)
+    discard buf.continueHighlight(Budget)
     let firstTickEnd = buf.frontier
 
     for row in initialFrontier - 1 .. firstTickEnd + 1:

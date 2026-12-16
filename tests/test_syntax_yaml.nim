@@ -1584,7 +1584,7 @@ suite "syntax_yaml - block scalar stale state recovery":
     check g.kind == gtLongStringLit
 
 suite "syntax_yaml - in-string state survives end of buffer":
-  # A chunked parse (updateHighlightIncremental / continueInitialHighlight)
+  # A chunked parse (`parseLineStates`)
   # hands the buffer-final tokenizer state to the next chunk. Resetting to
   # gtOther at the NUL while still inside a string made every quoted string
   # crossing a chunk boundary resume as plain YAML.

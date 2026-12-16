@@ -128,7 +128,6 @@ proc undoChange(b: TextBuffer, change: BufferChange): Result[(), string] =
       # b.modifiedLines currently holds the post-mutation state; reverse it.
       applyUndo(b.modifiedLines, change.modifiedLinesDelta)
       b.bookmarks = change.snapshotBookmarks
-      b.lastChangedLines = 0
 
     # Move followers back; ckTransaction recurses.
     if change.kind != ckTransaction:
@@ -314,9 +313,6 @@ proc commitTransaction*(b: TextBuffer): Result[(), string] =
     # Note: changeSeq was inc'd per inner change in pushUndoChange; preTxnSeq /
     # postTxnSeq above let undo() / redo() restore changeSeq atomically.
     # Note: redoStack was already cleared by the first change in pushUndoChange
-
-    # No lastChangedLines recompute needed: pushUndoChange min-merged each
-    # inner change's line into the pending anchor via markLineChanged.
   else:
     # Zero-change transaction: beginTransaction captured a pending snapshot that
     # no undo entry consumes here. Discard it so the next edit's ckSnapshot
@@ -517,16 +513,6 @@ proc rollbackTransaction*(b: TextBuffer): Result[(), string] =
     if backTo != UnknownTextId:
       b.textId = backTo
 
-    # Mark highlight as needing update after rollback
-    if transaction.changes.len > 0:
-      var minLine = int.high
-      for change in transaction.changes:
-        minLine = min(minLine, getChangePosition(change).line)
-      if minLine != int.high:
-        b.markLineChanged(minLine)
-      else:
-        b.highlightNeedsUpdate = true
-
     b.inTransaction = false
     b.currentTransaction = none(BufferTransaction)
     return ok(())
@@ -646,22 +632,6 @@ proc joinUndoSince*(b: TextBuffer, point: UndoJoinPoint) =
     joined = joinedTransaction(move entries)
   b.undoStack.addLast(joined)
 
-proc firstChangedLine(change: BufferChange): int =
-  ## The topmost row `change` touched, where re-highlighting starts; int.high
-  ## for an empty transaction. A joined snapshot is placed at its first change,
-  ## which a later one may sit above.
-  case change.kind
-  of ckTransaction:
-    result = int.high
-    for inner in change.transactionChanges:
-      result = min(result, inner.firstChangedLine)
-  of ckSnapshot:
-    result = change.snapshotCursorPos.line
-    for i in 0 ..< change.snapshotEdits.len:
-      result = min(result, change.snapshotEdits[i].start.line)
-  else:
-    result = getChangePosition(change).line
-
 proc undo*(b: TextBuffer, count: int = 1): Result[BufferPosition, string] =
   ## Undo the last 'count' changes (or all changes in a transaction group)
   ## Returns the suggested cursor position for the first undone change
@@ -755,18 +725,6 @@ proc undo*(b: TextBuffer, count: int = 1): Result[BufferPosition, string] =
   for change in undoneChanges:
     b.redoStack.addLast(change)
 
-  # Mark highlight as needing update after undo
-  if undoneChanges.len > 0:
-    # Compute first changed line from undone changes for incremental highlighting
-    var minLine = int.high
-    for change in undoneChanges:
-      minLine = min(minLine, change.firstChangedLine)
-
-    if minLine != int.high:
-      b.markLineChanged(minLine)
-    else:
-      b.highlightNeedsUpdate = true
-
   # If undo brought us back to saved state, clear all modification markers
   b.clearMarkersIfAtSavedState()
 
@@ -835,7 +793,6 @@ proc redoChange(b: TextBuffer, change: BufferChange): Result[(), string] =
       # b.modifiedLines currently holds the pre-mutation state; re-apply it.
       applyRedo(b.modifiedLines, change.modifiedLinesDelta)
       b.bookmarks = change.snapshotBookmarks
-      b.lastChangedLines = 0
 
     # Move followers forward; symmetric to undoChange.
     if change.kind != ckTransaction:
@@ -950,17 +907,6 @@ proc redo*(b: TextBuffer, count: int = 1): Result[BufferPosition, string] =
   # last-applied change sits on top of undoStack.
   for change in redoneChanges:
     b.undoStack.addLast(change)
-
-  # Mark highlight as needing update after redo
-  if redoneChanges.len > 0:
-    # Compute first changed line from redone changes for incremental highlighting
-    var minLine = int.high
-    for change in redoneChanges:
-      minLine = min(minLine, change.firstChangedLine)
-    if minLine != int.high:
-      b.markLineChanged(minLine)
-    else:
-      b.highlightNeedsUpdate = true
 
   # If redo landed back on the saved state, clear all modification markers
   # (symmetric with undo(); the delta restore otherwise leaves stale markers).

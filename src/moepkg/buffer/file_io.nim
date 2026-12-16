@@ -513,7 +513,6 @@ proc loadFileWithDecoded*(
   b.clearUndoRedoState()
   b.clearDiagnostics()
   b.conflictBlocks.setLen(0)
-  b.lastChangedLines = 0
   b.changeList.setLen(0)
   b.changeListPos = 0
   b.changeListAdds = 0
@@ -533,54 +532,8 @@ proc loadFileWithDecoded*(
     else:
       detectLanguage(path)
 
-  if b.syntaxLanguage != SourceLanguage.langNone:
-    if b.len > 0:
-      const InitialChunkSize = 1000
-      let chunkEnd = min(InitialChunkSize - 1, b.len - 1)
-
-      var lines = newSeq[string](chunkEnd + 1)
-      for i in 0 .. chunkEnd:
-        lines[i] = b.getLine(i)
-
-      let (segments, lineStates) = initHighlightIncremental(
-        lines,
-        0,
-        chunkEnd,
-        b.newBufferTokenizerState(),
-        @[],
-        b.syntaxLanguage,
-        b.maxHighlightLineLength,
-        b.buildsColors,
-      )
-
-      b.highlight = Highlight(colorSegments: segments)
-      b.incrementalHighlight = IncrementalHighlight(
-        backend: b.effectiveHighlightBackend,
-        initialState: b.newBufferTokenizerState(),
-        lineStates: initLineStateCache(lineStates),
-        parsedUpTo: chunkEnd,
-      )
-    else:
-      b.highlight = Highlight(colorSegments: @[])
-      b.incrementalHighlight = nil
-  else:
-    if b.len > 0:
-      b.highlight = Highlight(
-        colorSegments: @[
-          ColorSegment(
-            firstRow: 0,
-            firstColumn: 0,
-            lastRow: b.len - 1,
-            lastColumn: max(0, b.getLine(b.len - 1).len - 1),
-            color: EditorColorPairIndex.default,
-            style: highlight.defaultStyle,
-          )
-        ]
-      )
-    else:
-      b.highlight = Highlight(colorSegments: @[])
-    b.incrementalHighlight = nil
-
+  # What the first screen shows, in whole; the frames do the rest.
+  b.startHighlight(1000)
   b.highlightNeedsUpdate = false
 
   # Last, so a subscriber can clamp against a fully consistent buffer.

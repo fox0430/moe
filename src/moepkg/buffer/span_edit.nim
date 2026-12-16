@@ -315,6 +315,8 @@ func moveTopAcross*(top, wrapOffset: var int, move: RowMove) =
   elif top == move.last and move.shift > 0:
     wrapOffset = 0
 
+const EveryRow* = 0 .. high(int)
+
 func deletes*(edit: SpanEdit, span: Span): bool =
   ## Whether `edit` deletes all of `span`, or the line an empty one is on.
   if edit.guessed:

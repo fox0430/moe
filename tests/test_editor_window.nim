@@ -833,7 +833,6 @@ indent_size = 4
     e.registerSplitBuffer(newBuffer, applyConfig = false, context = "test")
 
     check newBuffer.reservedWords == toReservedWords(@["TODO", "FIXME"])
-    check newBuffer.highlightNeedsUpdate
 
   test "leaves an already-tracked buffer untouched (early return)":
     let e = createTestEditor()

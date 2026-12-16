@@ -1968,7 +1968,7 @@ suite "Editor - highlight line-length cap on load":
     # The progressive-load cache must survive the post-load cap apply...
     check e.activeBuffer.incrementalHighlight != nil
     # ...and stay progressive: only the first chunk parsed, not the whole file.
-    check e.activeBuffer.incrementalHighlight.parsedUpTo < e.activeBuffer.len - 1
+    check e.activeBuffer.highlightLeft
 
   test "non-default cap preserves progressive load on :vsplit/:hsplit":
     # Same regression as the :e case, for the split-open paths. window_manager
@@ -1992,14 +1992,14 @@ suite "Editor - highlight line-length cap on load":
       check e.vsplit(some(testFile)).isOk
       check e.activeBuffer.maxHighlightLineLength == 500
       check e.activeBuffer.incrementalHighlight != nil
-      check e.activeBuffer.incrementalHighlight.parsedUpTo < e.activeBuffer.len - 1
+      check e.activeBuffer.highlightLeft
 
     block hsplitCase:
       let e = createTestEditorWithConfig(config)
       check e.hsplit(some(testFile)).isOk
       check e.activeBuffer.maxHighlightLineLength == 500
       check e.activeBuffer.incrementalHighlight != nil
-      check e.activeBuffer.incrementalHighlight.parsedUpTo < e.activeBuffer.len - 1
+      check e.activeBuffer.highlightLeft
 
   test "a split takes the configured highlight backend before its load":
     # Set after the load, a backend other than the buffer's nils the
@@ -2020,7 +2020,7 @@ suite "Editor - highlight line-length cap on load":
     check e.vsplit(some(testFile)).isOk
     check e.activeBuffer.highlightBackend == hbMatter
     check e.activeBuffer.incrementalHighlight != nil
-    check e.activeBuffer.incrementalHighlight.parsedUpTo < e.activeBuffer.len - 1
+    check e.activeBuffer.highlightLeft
 
 suite "Editor - invalid bytes roundtrip":
   template invalidByteRoundtripScenario(makeEditor: untyped, tag: string) =

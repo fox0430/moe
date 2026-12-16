@@ -1190,6 +1190,29 @@ suite "smart_indent - shell block words":
     check not aboveDeeper(langBash, "fi", 0)
     check not aboveDeeper(langC, "if\nfi", 1)
 
+suite "smart_indent - inside a long token":
+  test "a line the parse stopped at reads as the others":
+    # The parse stops every 100 lines and starts again from there.
+    for (language, above, inside, below) in [
+      (langLua, "function f()\n  local s = [[", "text", "]]"),
+      (langLua, "function f()\n  --[[ note", "text", "]]"),
+      (langPython, "def f():\n  s = \"\"\"", "text", "\"\"\""),
+      (langC, "void f() {\n  /* note", "text", "*/"),
+      (langJavaScript, "function f() {\n  s = `", "text", "`"),
+      (langBash, "if a; then\n  cat <<EOF", "text", "EOF"),
+      (langBash, "if a; then\n  s='", "text", "'"),
+    ]:
+      checkpoint $language & " " & above
+      let buf =
+        highlighted(language, above & "\n" & (inside & "\n").repeat(250) & below & "\n")
+      let
+        enter = buf.enterIndent(50, 0)
+        above = buf.aboveIndent(50)
+      for line in [99, 100, 101, 200]:
+        check buf.enterIndent(line, 0) == enter
+        check buf.aboveIndent(line) == above
+        check buf.enterIndent(line, 2) == buf.enterIndent(50, 2)
+
 suite "smart_indent - Lua block words":
   test "a block left open indents the next line":
     for text in [
@@ -1570,7 +1593,7 @@ suite "smart_indent - reading a line where the highlight cannot tell":
     lines[1500] = "  if a:"
     lines[1599] = "]#"
     let buf = highlighted(langNim, lines.join("\n"))
-    check buf.resumePoint(1500, 1000).isNone
+    check buf.resumePoint(1500, 1000).get.line == 1500
     check buf.enterIndent(1500, 7) == (0, -1, 0)
 
   test "deep in a long comment, Enter between brackets stays":
@@ -1580,7 +1603,7 @@ suite "smart_indent - reading a line where the highlight cannot tell":
       lines[0] = open
       lines[1500] = "x = {}"
       let buf = highlighted(language, lines.join("\n"))
-      check buf.resumePoint(1500, 1000).isNone
+      check buf.resumePoint(1500, 1000).get.line == 1500
       check buf.enterIndent(1500, 5) == (0, -1, 0)
 
   test "an edit far above, not caught up with yet, is not read through":
@@ -1591,7 +1614,7 @@ suite "smart_indent - reading a line where the highlight cannot tell":
     check buf.insertText(BufferPosition(line: 10, column: 0), "/*").isOk
     check buf.enterIndent(2090, 9) == (1, -1, 0)
 
-  test "under a long comment far above, reading starts where it ends":
+  test "under a long comment far above, reading starts inside it":
     # Read as code from inside the comment, its `{` would be the opener.
     var lines = newSeq[string](2700)
     lines[0] = "/*"
@@ -1601,7 +1624,7 @@ suite "smart_indent - reading a line where the highlight cannot tell":
     lines[2550] = "}"
     lines[2600] = "}"
     let buf = highlighted(langC, lines.join("\n"))
-    check buf.resumePoint(1600, 1000).isNone
+    check buf.resumePoint(1600, 1000).get.line == 1600
     check buf.closerAlignment(2550, 0) == (0, 2500)
     check buf.closerAlignment(2600, 0).line == -1
 
@@ -1614,7 +1637,7 @@ suite "smart_indent - reading a line where the highlight cannot tell":
     lines[2550] = "end"
     lines[2600] = "end"
     let buf = highlighted(langLua, lines.join("\n"))
-    check buf.resumePoint(1600, 1000).isNone
+    check buf.resumePoint(1600, 1000).get.line == 1600
     check buf.leadingWordAlignLine(2550) == 2500
     check buf.leadingWordAlignLine(2600) == -1
     check buf.enterIndent(2600, 3) == (0, -1, 0)
@@ -1659,10 +1682,9 @@ suite "smart_indent - reading a line where the highlight cannot tell":
   test "rows the initial load has not reached are not known states":
     var lines = newSeq[string](3000)
     let buf = newBufferIn(langC, lines.join("\n"))
-    buf.updateHighlight(reparseBudget = 1000)
-    check buf.incrementalHighlight.parsedUpTo == 999
-    # As a re-parse below the load frontier leaves the band between with
-    # default states.
+    buf.updateHighlight(budgetLines = 1000)
+    check buf.incrementalHighlight.settled == 1000
+    # As states left from before a write are.
     buf.incrementalHighlight.lineStates.setLen(3000)
     check buf.resumePoint(2500, 1000).isNone
     check buf.resumePoint(1200, 1000).get.line <= 1000
@@ -1686,8 +1708,8 @@ suite "smart_indent - Nim keywords after a comment closed on the line":
     check indentStep("let s = \"\"\"abc", langNim) == 0
     check indentStep("proc foo() = #[ note", langNim) == 0
 
-suite "smartIndent: syntax off":
-  test "a long comment above is still known with syntax off":
+suite "smartIndent: cached line states":
+  test "a long comment above is known":
     # Read from a state cached above, the line is inside the comment, so its
     # `{` opens nothing; read on its own it would.
     var lines: seq[string]
@@ -1697,11 +1719,6 @@ suite "smartIndent: syntax off":
     for i in 2001 .. 2499:
       lines.add " * x"
     lines.add " * foo {"
-    proc indentAfter(off: bool): int =
-      let buf = newBufferIn(langC, lines.join("\n"))
-      buf.followSyntax(not off)
-      buf.updateHighlight()
-      buf.enterIndent(lines.high, lines[^1].len).steps
-
-    check indentAfter(off = true) == indentAfter(off = false)
-    check indentAfter(off = true) == 0
+    let buf = newBufferIn(langC, lines.join("\n"))
+    buf.updateHighlight()
+    check buf.enterIndent(lines.high, lines[^1].len).steps == 0

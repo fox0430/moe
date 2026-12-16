@@ -277,10 +277,8 @@ proc advancePickerPreview*(e: Editor, now: MonoTime, onScreen: bool) =
     reads.insert(read, 0)
   let shown = reads[0].buffer
   if shown != nil:
-    # Not in the editor's list, it follows the option only here.
-    shown.followSyntax(e.showSyntax)
-    let awaited = shown.highlightAwaited
-    if shown.advanceUndrawnHighlight(PreviewHighlightBudget) > 0 or awaited:
+    let awaited = shown.highlightNeedsUpdate
+    if shown.advanceHighlight(PreviewHighlightBudget) > 0 or awaited:
       e.state.redraw.request(rrPicker)
 
 proc shownBuffer(

@@ -1499,3 +1499,27 @@ suite "syntaxjavascript - JSX elements":
     let inner = "x = <div>{xs.map(<T>(x: T) => f(x, 'a', 1))}</div>;\nn = 1"
     check ("'a'", gtStringLit) in javascriptMode.tokens(inner)
     check ("> b ", gtNone) in javascriptMode.tokens("x = <p>a > b {f({})} c</p>;")
+
+suite "syntaxjavascript - HTML comments in templates":
+  test "A comment goes on over lines and ends at its terminator":
+    let toks = javascriptMode.tokens("html`\n<!-- a\nb <p> -->\n<p>`; let x")
+    check ("<!-- a\n", gtLongComment) in toks
+    check ("b <p> -->", gtLongComment) in toks
+    check ("let", gtKeyword) in toks
+
+  test "The closing backquote ends an open comment":
+    let toks = javascriptMode.tokens("html`\n<!-- a\nb`; let x = `c`; let y")
+    check ("b", gtLongComment) in toks
+    check toks.countIt(it == ("let", gtKeyword)) == 2
+
+  test "An interpolation is JS and the comment goes on after it":
+    let toks = javascriptMode.tokens("html`\n<!-- a ${f(`<b>`)} c -->d`; let x")
+    check ("<!-- a ", gtLongComment) in toks
+    check ("f", gtFunctionName) in toks or ("f", gtIdentifier) in toks
+    check (" c -->", gtLongComment) in toks
+    check ("let", gtKeyword) in toks
+
+  test "An escaped backquote stays in the comment":
+    let toks = javascriptMode.tokens("html`\n<!-- \\` -->`; let x")
+    check ("<!-- \\` -->", gtLongComment) in toks
+    check ("let", gtKeyword) in toks

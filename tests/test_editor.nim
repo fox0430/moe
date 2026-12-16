@@ -2480,6 +2480,14 @@ suite "Editor - :set toggle and show":
     check not e.config.standard.syntax
     check e.state.statusMessage == "syntax = cpp (highlighting is off: :set syntax)"
 
+  test "hrSetSyntaxLanguage is refused on a buffer with colors of its own":
+    let e = createTestEditor()
+    let current = e.activeBuffer()
+    current.highlight = Highlight(colorSegments: @[ColorSegment()], ownColors: true)
+    e.run(HandlerResult(kind: hrSetSyntaxLanguage, highlightLanguage: langCpp))
+    check current.syntaxOverride.isNone
+    check e.state.statusMessage == "Cannot highlight this buffer: syntax=cpp"
+
   test "hrSetSyntaxLanguage is refused on a listing and a raw buffer":
     let e = createTestEditor()
     let current = e.activeBuffer()

@@ -394,6 +394,16 @@ proc tokenLines(
     lines[^1].text = buffer.getLine(last)
   for i, lineText in tail:
     lines[last - first + i].text = lineText
+  template enter(line: int, kind: TokenClass) =
+    ## `line` starts inside a token of `kind`.
+    if line >= first:
+      if kind in StringTokens:
+        lines[line - first].inString = true
+      elif kind in LongTokens:
+        lines[line - first].inLong = true
+
+  if read.state.isSome:
+    enter(read.first, read.state.get.state)
   let starts = read.starts
   var row = 0
   for (a, b, kind, _) in buffer.tokens(read):
@@ -414,11 +424,8 @@ proc tokenLines(
           kind,
           b >= newline,
         )
-      if b >= newline and r + 1 < starts.len and l + 1 >= first:
-        if kind in StringTokens:
-          lines[l + 1 - first].inString = true
-        elif kind in LongTokens:
-          lines[l + 1 - first].inLong = true
+      if b >= newline and r + 1 < starts.len:
+        enter(l + 1, kind)
       inc r
   result.lines = lines
 
@@ -505,7 +512,10 @@ proc splitsLiteral(
     if t.kind in kinds and t.last >= at:
       return true
     before = some(t)
-  if before.isNone or before.get.last != at - 1:
+  if before.isNone:
+    # The text read starts here, maybe inside a token begun further up.
+    return at == 0 and read.state.isSome and read.state.get.state in kinds
+  if before.get.last != at - 1:
     return false
   let
     b = before.get
