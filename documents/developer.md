@@ -114,6 +114,16 @@ Environment variables understood by the runner (`tools/paralleltest.nim`):
 | `MOE_TEST_JOBS`      | Parallel job count (default: logical CPU count)    |
 | `MOE_TEST_TIMEOUT`   | Per-file timeout in seconds (default: 120, 0 off)  |
 
+The runner records how long each file took in `moe-test/ptest_durations.tsv` under
+the user's cache directory, and the next run starts the longest files first so that
+no long one starts last. Files with no recorded time start before the others; delete
+the file to forget the times.
+
+A few tests (`SequentialTests` in `tools/test_sharding.nim`) are compiled with the
+others but run after them. The clipboard ones run one at a time with the display;
+the rest run side by side without it, except `TerminalTests`, which run alone because
+they take over the terminal.
+
 Test files live under `tests/` and follow the `test_<module>.nim` naming convention. They use `std/unittest` (`suite` / `test` / `check`) and are compiled with the chronos async backend (`tests/config.nims` sets `-d:asyncBackend=chronos`).
 
 For async tests, define an inner `proc runTest(): Future[T] {.async.}` and drive it with `waitFor`.

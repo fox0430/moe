@@ -3,9 +3,10 @@
 import std/[os, strutils, tables]
 
 const
-  # Tests run one at a time after the parallel batch: flaky ones that
+  # Tests run after the parallel batch, apart from it: flaky ones that
   # concurrent file/clipboard/etc. usage can perturb, and ones that need the
-  # display the parallel batch runs without. Adding a test here moves it to
+  # display the parallel batch runs without (list those in DisplayTests too).
+  # paralleltest still compiles them in the batch. Adding a test here moves it to
   # the shard its index picks (unless test_shards.txt lists it), a one-time
   # reshard of its ccache.
   SequentialTests* = [
@@ -14,7 +15,20 @@ const
     "test_exit_sequence.nim", "test_clipboard.nim",
   ]
 
+  # SequentialTests that use the real X11/Wayland selections: they run one at
+  # a time, and only they get the display back.
+  DisplayTests* = ["test_registers.nim", "test_clipboard.nim"]
+
+  # SequentialTests that hand the terminal's foreground to a child. Anything
+  # else writing to the terminal meanwhile can be stopped by SIGTTOU (`stty
+  # tostop`), and the whole run with it, so they run alone.
+  TerminalTests* = ["test_terminal_command.nim"]
+
   ShardOverridesPath* = "tools" / "test_shards.txt"
+
+static:
+  for file in @DisplayTests & @TerminalTests:
+    doAssert file in SequentialTests, file & " must be in SequentialTests"
 
 type ShardOverrides* = object
   ## Files moved off their default shard, for one shard count. Shards are
@@ -99,16 +113,16 @@ proc excludedTestFiles*(): seq[string] =
   ## Files MOE_TEST_EXCLUDE keeps out of every shard.
   parseFileList(getEnv("MOE_TEST_EXCLUDE"))
 
-proc estimateLoad*(
-    parallelSeconds: openArray[float], sequentialSeconds: float, jobs: int
-): float =
-  ## Wall time of a shard: the parallel batch spread over `jobs` but never
-  ## shorter than its slowest file, then the sequential files one by one.
+proc estimateLoad*(fileSeconds: openArray[float], jobs: int): float =
+  ## Wall time of a shard: its files spread over `jobs` but never shorter
+  ## than the slowest one. paralleltest compiles the SequentialTests in the
+  ## batch and runs most of them side by side, so they count like the others,
+  ## a little less than their short run after the batch really takes.
   var sum, longest: float
-  for seconds in parallelSeconds:
+  for seconds in fileSeconds:
     sum += seconds
     longest = max(longest, seconds)
-  max(sum / float(jobs), longest) + sequentialSeconds
+  max(sum / float(jobs), longest)
 
 proc discoverTestFiles*(dir = "tests"): seq[string] =
   ## Test file names (not paths) under `dir`.
