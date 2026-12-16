@@ -481,11 +481,17 @@ proc saveFile*(
     logError("editor", "Save refused for " & savePath & ": " & refusal.message)
     return err(refusal.message)
 
-  let insertBoundaryResult = e.commitForcedInsertBoundary(restart = false)
-  if insertBoundaryResult.isErr:
-    return err(insertBoundaryResult.error)
+  # A forced-Insert session only ever belongs to the active buffer, so saving
+  # any other buffer has no boundary of its own to commit and must not disturb
+  # the active buffer's undo grouping.
+  let savingActiveBuffer = buffer == e.activeBuffer()
+  if savingActiveBuffer:
+    let insertBoundaryResult = e.commitForcedInsertBoundary(restart = false)
+    if insertBoundaryResult.isErr:
+      return err(insertBoundaryResult.error)
   defer:
-    e.enforceModePolicy()
+    if savingActiveBuffer:
+      e.enforceModePolicy()
 
   if kind == wkCopy:
     # The buffer is not saved, so leave its text and its file's state alone.

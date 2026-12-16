@@ -2364,6 +2364,45 @@ suite "Editor - saveFile explicit buffer":
     check e.state.git.diffEntries[bgBuf.id].forced
     check not e.state.git.diffEntries.hasKey(fgBuf.id)
 
+  test "Saving a background buffer leaves the active Insert session alone":
+    # The forced-Insert transaction belongs to the active buffer, so writing a
+    # different buffer must not end its undo group.
+    let config = newEditorConfig()
+    config.standard.forceInsertMode = true
+    let e = createTestEditorWithConfig(config)
+    let fgFile = getTempDir() / "moe_test_bg_save_insert_fg.txt"
+    let bgFile = getTempDir() / "moe_test_bg_save_insert_bg.txt"
+    writeFile(fgFile, "fg-original\n")
+    writeFile(bgFile, "bg-original\n")
+    defer:
+      removeFile(fgFile)
+      removeFile(bgFile)
+
+    check e.loadFile(fgFile).isOk
+    e.enforceModePolicy()
+    let fgBuf = e.activeBuffer
+    check fgBuf.insertText(BufferPosition(line: 0, column: 0), "x").isOk
+    require fgBuf.inTransaction
+    let openChangesBefore = fgBuf.currentTransaction.get.changes.len
+    require openChangesBefore > 0
+    let changeListLenBefore = fgBuf.changeList.len
+
+    let bgBuf = newTextBuffer("bg-original\n", some(bgFile))
+    # Stamped like a real load: the write gate refuses a file no one read.
+    bgBuf.noteFileStamp(bgFile)
+    e.addBuffer(bgBuf)
+    check bgBuf.insertText(BufferPosition(line: 0, column: 0), "B:").isOk
+
+    check e.saveFile(bgBuf).isOk
+
+    check readFile(bgFile) == "B:bg-original\n"
+    # The active buffer keeps its open transaction, with the typed edit still in
+    # it, and gains no undo boundary.
+    require fgBuf.inTransaction
+    check fgBuf.currentTransaction.get.changes.len == openChangesBefore
+    check fgBuf.changeList.len == changeListLenBefore
+    check readFile(fgFile) == "fg-original\n"
+
   test "Save-as redirects the passed buffer, not the active one":
     let e = createTestEditor()
     e.showGitDiff = true
