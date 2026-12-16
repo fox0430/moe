@@ -1192,6 +1192,24 @@ proc applyEdit(buf: var seq[string], e: Edit): int =
 proc fullHighlight(buf: seq[string], lang: SourceLanguage): Highlight =
   initHighlight(buf, @[], lang)
 
+proc rowDivergence(a, b: Highlight, row: int, line: string, blanks = false): int =
+  ## The first column of `row` where `a` and `b` color `line` differently, or
+  ## -1. Whitespace counts only with `blanks`. Looks the row up once, not once
+  ## per character.
+  let
+    aColors = a.rowColors(row)
+    bColors = b.rowColors(row)
+  var
+    aWalk, bWalk = SegmentWalk()
+    col = 0
+  for rune in line.runes:
+    if blanks or rune notin [Rune(' '), Rune('\t')]:
+      if a.getColorPair(aColors, col, aColors.segmentIndex(aWalk, col)) !=
+          b.getColorPair(bColors, col, bColors.segmentIndex(bWalk, col)):
+        return col
+    inc col
+  -1
+
 proc firstDivergence(
     buf: seq[string], incr, full: Highlight
 ): tuple[ok: bool, row, col: int] =
@@ -1207,12 +1225,9 @@ proc firstDivergence(
   ## the whitespace exemption would miss spaces whose byte index holds a
   ## UTF-8 continuation byte).
   for row in 0 ..< buf.len:
-    let runes = buf[row].toRunes
-    for col in 0 ..< runes.len:
-      if runes[col] == Rune(' ') or runes[col] == Rune('\t'):
-        continue
-      if incr.getColorPair(row, col) != full.getColorPair(row, col):
-        return (false, row, col)
+    let col = rowDivergence(incr, full, row, buf[row])
+    if col >= 0:
+      return (false, row, col)
   (true, -1, -1)
 
 # Diagnostics
@@ -1377,9 +1392,9 @@ proc settledDivergence(
     settled = min(ih.settled, buf.len)
   template compare(shown: Highlight, first, last: int) =
     for row in first .. last:
-      for col in 0 ..< buf[row].runeLen:
-        if shown.getColorPair(row, col) != full.getColorPair(row, col):
-          return (false, row, col)
+      let col = rowDivergence(shown, full, row, buf[row], blanks = true)
+      if col >= 0:
+        return (false, row, col)
 
   compare(drawn, 0, settled - 1)
   if settled > 0:
@@ -2260,11 +2275,9 @@ suite "Line locality":
             )
           var bad = -1
           for row in run.firstRow .. run.lastRow:
-            let runes = buf[row].toRunes
-            for col in 0 ..< runes.len:
-              if bad < 0 and runes[col] notin [Rune(' '), Rune('\t')] and
-                  run.colors.getColorPair(row, col) != full.getColorPair(row, col):
-                bad = row
+            if rowDivergence(run.colors, full, row, buf[row]) >= 0:
+              bad = row
+              break
           if bad >= 0:
             echo &"{lang}: row {bad} of a run {run.firstRow} .. {run.lastRow}\n" &
               buf[max(0, bad - 5) .. bad].join("\n")
