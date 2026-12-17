@@ -17,17 +17,23 @@
 #                                                                              #
 #[############################################################################]#
 
-import std/[monotimes, options, os, strutils, unittest]
-from std/times import initDuration
+import std/[monotimes, options, os, sequtils, strutils, unittest]
+from std/times import initDuration, inMilliseconds
 
 import pkg/chronos
 import pkg/results
 
 import ../src/moepkg/celina_backend
-import ../src/moepkg/[editor, types, config, handler, color, keybind_config]
+import
+  ../src/moepkg/
+    [editor, types, config, handler, color, keybind_config, logger, editor_redraw]
 import ../src/moepkg/picker/[render, session, files, layout]
 import ../src/moepkg/picker/grep {.all.}
+import ../src/moepkg/picker/picker_run {.all.}
+from pkg/shirabe import Pool, RunState, SearchOptions, newPool, settle, stop
 from vim_like_test_helper import keysOf
+from ../src/moepkg/key_bindings/registry import keyComboToString
+from ../src/moepkg/command_handlers/result_processor import playbackMacro
 
 let dir = getTempDir() / ("moe_test_picker_grep_" & $getCurrentProcessId())
 
@@ -41,7 +47,7 @@ proc frame(e: Editor) =
   e.advancePickerItems(initDuration(milliseconds = 4))
   let s = e.state.picker
   if not s.isNil:
-    s.advancePicker(e.state.input.line.text, e.config.picker.fuzzy)
+    s.advancePicker(s.matchQuery(e.state.input.line.text), e.config.picker.fuzzy)
 
 proc waitUntil(e: Editor, cond: proc(): bool, limit = 10.seconds): bool =
   let deadline = Moment.now() + limit
@@ -61,6 +67,16 @@ proc settle(e: Editor): bool =
   )
   e.frame()
 
+proc settleLive(e: Editor): bool =
+  ## Run frames until the live search's items are for the prompt and all
+  ## came, and the list is made.
+  result = e.waitUntil(
+    proc(): bool =
+      let s = e.state.picker
+      s.itemsAnswer(e.state.input.line.text) and not s.listing
+  )
+  e.frame()
+
 proc rows(s: PickerSession): seq[string] =
   ## The list as shown, best first.
   for row in 0 ..< s.rowCount:
@@ -69,6 +85,16 @@ proc rows(s: PickerSession): seq[string] =
 template typeKeys(e: Editor, spec: string) =
   for k in keysOf(spec):
     check e.handleKeyCombo(k)
+
+template withPools(run, spare: Option[Pool], body: untyped) =
+  ## Run `body` with the pools `run` and `spare` in place of the process's.
+  ## `Pool()`, never made, refuses every run, as one out of threads does.
+  block:
+    let pools = (runPool, sparePool)
+    defer:
+      (runPool, sparePool) = pools
+    (runPool, sparePool) = (run, spare)
+    body
 
 proc finish(run: PickerRun): PickerRunEnd =
   ## Take all of `run` until it ends.
@@ -177,6 +203,76 @@ suite "picker: search run":
     check run.finish == preDone
     check run.state == preDone
     check run.ended == preDone
+
+suite "picker: search run dropped":
+  setup:
+    createDir(dir)
+  teardown:
+    removeDir(dir)
+
+  test "A run dropped before its end ends dropped, its queue lost":
+    for i in 0 ..< 200:
+      writeFile(dir / ($i & ".txt"), "foo\n".repeat(200))
+    let run = startSearch(PickerSearchSpec(root: dir, pattern: "foo", fixed: true))
+    run.abandon()
+    check run.ended in {preDropped, preDone}
+    check run.takeHits(int.high).len == 0
+    check run.state == run.ended
+
+  test "A run dropped once it ended keeps its end":
+    writeFile(dir / "a.txt", "foo\nfoo\nfoo\n")
+    let run = startSearch(PickerSearchSpec(root: dir, pattern: "foo", fixed: true))
+    let deadline = getMonoTime() + initDuration(seconds = 10)
+    # The tool says done once its queue is empty.
+    while run.toolState != rsDone and getMonoTime() < deadline:
+      discard run.takeHits(int.high)
+      sleep(1)
+    run.abandon()
+    check run.ended == preDone
+
+  test "A run the tool has no thread for fails with the reason":
+    writeFile(dir / "a.txt", "foo\n")
+    withPools(some(Pool()), some(Pool())):
+      for run in [
+        startSearch(PickerSearchSpec(root: dir, pattern: "foo", fixed: true)),
+        startFiles(dir, PickerScope()),
+      ]:
+        check run.ended == preFailed
+        check run.state == preFailed
+        check run.refused
+        check run.failure.len > 0
+        check run.messages.diagnostics == @[run.failure]
+
+  test "Searches stuck leave the spare threads to the runs not typed":
+    # More hits than a run's queue holds: at work until taken or stopped.
+    writeFile(dir / "a.txt", "foo\n".repeat(20000))
+    let spec = PickerSearchSpec(root: dir, pattern: "foo")
+    withPools(some(newPool(1)), none(Pool)):
+      var stuck: seq[PickerRun]
+      while stuck.len < 100:
+        let run = startSearch(spec, typed = true)
+        if run.refused:
+          break
+        stuck.add run
+      check stuck.len in 1 ..< 100
+      check sparePool.isNone
+      let others = [startSearch(spec), startFiles(dir, PickerScope())]
+      for run in others:
+        check run.ended == preNone
+      check sparePool.isSome
+      check startSearch(spec, typed = true).refused
+      for run in stuck:
+        run.abandon()
+      # Their threads come back as they see the stop.
+      let deadline = getMonoTime() + initDuration(seconds = 10)
+      var again = startSearch(spec, typed = true)
+      while again.refused and getMonoTime() < deadline:
+        sleep(1)
+        again = startSearch(spec, typed = true)
+      check again.ended == preNone
+      again.abandon()
+      for run in others:
+        run.stop()
 
 suite "picker: grep_string":
   var home: string
@@ -684,3 +780,543 @@ suite "picker: grep_string":
     for x in 0 ..< 41:
       row.add frame[x, 0].symbol
     check row.strip.startsWith("short")
+
+suite "picker: live_grep":
+  var home: string
+  setup:
+    home = getCurrentDir()
+    createDir(dir)
+    setCurrentDir(dir)
+    # Those an earlier test dropped would make a search wait.
+    block:
+      let deadline = getMonoTime() + initDuration(seconds = 10)
+      while droppedAtWork() and getMonoTime() < deadline:
+        sleep(1)
+  teardown:
+    setCurrentDir(home)
+    removeDir(dir)
+
+  proc liveSession(prompt = "", caseMode = pscSensitive): PickerSession =
+    result = PickerSession(title: "Live Grep")
+    result.startLiveGrep(prompt, caseMode, PickerScope())
+
+  proc runTo(s: PickerSession, prompt: string) =
+    ## Type `prompt` and advance `s` until its run ended, all of it taken.
+    s.advanceLiveGrep(prompt, none(MonoTime))
+    let deadline = getMonoTime() + initDuration(seconds = 10)
+    while s.listing and getMonoTime() < deadline:
+      sleep(1)
+      s.advanceLiveGrep(prompt, none(MonoTime))
+
+  test "The regex typed is searched in the files under the working directory":
+    writeFile(dir / "a.txt", "foo1\nbar\nfoo22\n")
+    let e = newGrepEditor()
+    e.typeKeys(":picker live_grep<Enter>")
+    check e.state.picker.title == "Live Grep"
+    e.typeKeys("fo+\\d{2}")
+    check e.settleLive()
+    check e.state.picker.rows == @["a.txt:3:1:foo22"]
+
+  test "A pattern of one character searches, an empty one not":
+    writeFile(dir / "a.txt", "日本\nf\n")
+    let s = liveSession()
+    s.advanceLiveGrep("", none(MonoTime))
+    check s.searching.isNil
+    check s.run.isNil
+    check s.itemsAnswer("")
+    s.runTo("f")
+    check s.items.len == 1
+    check s.itemsAnswer("f")
+    s.runTo("日")
+    check s.items.len == 1
+    check s.itemsAnswer("日")
+
+  test "A query to start with is searched at once, an empty one not":
+    writeFile(dir / "a.txt", "foo\n")
+    for query in ["foo", "f"]:
+      let s = liveSession(query)
+      check not s.searching.isNil
+      s.searching.stop()
+    check liveSession("").run.isNil
+
+  test "A typed pattern is searched at once, the one before it dropped":
+    writeFile(dir / "a.txt", "foo\n")
+    let s = liveSession()
+    s.advanceLiveGrep("fo", none(MonoTime))
+    let typedOver = s.searching
+    check not typedOver.isNil
+    check typedOver.target.pattern == "fo"
+    s.advanceLiveGrep("foo", none(MonoTime))
+    check typedOver.ended != preNone
+    check s.searching != typedOver
+    check s.searching.target.pattern == "foo"
+    s.searching.stop()
+
+  test "Typing over and back before the hits come keeps the list and selection":
+    writeFile(dir / "a.txt", "foo\nfoox\nfoo\n")
+    let s = liveSession("foo")
+    s.runTo("foo")
+    check s.items.len == 3
+    s.selected = some(1)
+    s.advanceLiveGrep("foox", none(MonoTime))
+    check not s.searching.isNil
+    s.advanceLiveGrep("foo", none(MonoTime))
+    check s.searching.isNil
+    s.runTo("foo")
+    check s.items.len == 3
+    check s.selected == some(1)
+    check s.run.target.pattern == "foo"
+
+  test "Searching a pattern again replaces the items, not adding to them":
+    for i in 0 ..< 50:
+      writeFile(dir / ($i & ".txt"), "foo\n".repeat(100))
+    let s = liveSession("foo")
+    # Some of foo's hits, then foox searched, then foo again.
+    s.advanceLiveGrep("foo", none(MonoTime))
+    s.advanceLiveGrep("foox", none(MonoTime))
+    s.advanceLiveGrep("foo", none(MonoTime))
+    s.runTo("foo")
+    check s.items.len == 5000
+
+  test "Typing over a run partly taken and back searches again":
+    for i in 0 ..< 50:
+      writeFile(dir / ($i & ".txt"), "foo\n".repeat(100))
+    let s = liveSession("foo")
+    # Some of foo's hits, a batch at a time, its queue not drained.
+    let deadline = getMonoTime() + initDuration(seconds = 10)
+    while s.items.len == 0 and getMonoTime() < deadline:
+      s.advanceLiveGrep("foo", some(getMonoTime()))
+    check s.items.len > 0
+    check s.items.len < 5000
+    s.advanceLiveGrep("foox", none(MonoTime))
+    check s.run.ended == preDropped
+    check not s.itemsAnswer("foo")
+    # Back before foox's run ended: foo's cut list is no answer for it.
+    s.advanceLiveGrep("foo", none(MonoTime))
+    check s.listing
+    s.runTo("foo")
+    check s.items.len == 5000
+    check s.listStatus.state == pssDone
+
+  test "The hits of a pattern typed over are not shown":
+    writeFile(dir / "a.txt", "foo\nbar\n")
+    let s = liveSession("foo")
+    s.runTo("foo")
+    let fooRun = s.run
+    s.advanceLiveGrep("bar", none(MonoTime))
+    let barRun = s.searching
+    check not barRun.isNil
+    # Its hit comes meanwhile; typed over, it is not taken.
+    sleep(300)
+    s.advanceLiveGrep("barx", none(MonoTime))
+    check s.run == fooRun
+    check s.items.len == 1
+    check s.searching != barRun
+    check s.listStatus == (pssRunning, "", "")
+    s.runTo("bar")
+    check s.run != barRun
+    check s.items.len == 1
+    check s.items[0].key == "a.txt:2:1:bar"
+
+  test "What an earlier pattern said is not shown for the one typed":
+    writeFile(dir / "a.txt", "foo\n")
+    let s = liveSession("fo(")
+    s.runTo("fo(")
+    check s.listStatus.state == pssFailed
+    s.advanceLiveGrep("fo()", none(MonoTime))
+    check s.listStatus == (pssRunning, "", "")
+    s.runTo("zzz")
+    check s.listStatus == (pssDone, "", "No matches")
+    s.advanceLiveGrep("zzzz", none(MonoTime))
+    check s.listStatus == (pssRunning, "", "")
+    s.searching.stop()
+
+  test "A pattern typed over before its hits showed logs nothing it said":
+    let shut = dir / "shut.txt"
+    writeFile(shut, "foo\n")
+    setFilePermissions(shut, {})
+    let logDir = dir / "log"
+    createDir(logDir)
+    setCurrentDir(logDir)
+    let
+      oldLogger = getGlobalLogger()
+      logger = initLogger(LogLevel.Warn, enabled = true, clearOnStart = true)
+    setCurrentDir(dir)
+    setGlobalLogger(logger)
+    defer:
+      setGlobalLogger(oldLogger)
+      close(logger)
+      setFilePermissions(shut, {fpUserRead, fpUserWrite})
+    let s = liveSession()
+    s.advanceLiveGrep("foo", none(MonoTime))
+    let typedOver = s.searching
+    check typedOver == s.live.next
+    let deadline = getMonoTime() + initDuration(seconds = 10)
+    while typedOver.toolState != rsDone and getMonoTime() < deadline:
+      sleep(1)
+    s.advanceLiveGrep("fooo", none(MonoTime))
+    check typedOver.ended == preDone
+    if typedOver.messages.diagnostics.len > 0: # Not when run as root
+      check readFile(logDir / "moe-debug.log") == ""
+    s.searching.abandon()
+
+  test "The prompt is not matched against the hits":
+    writeFile(dir / "a.txt", "a.*z\nabz\n")
+    let e = newGrepEditor()
+    e.typeKeys(":picker live_grep -- a.*z<Enter>")
+    check e.settleLive()
+    check e.state.picker.rows == @["a.txt:1:1:a.*z", "a.txt:2:1:abz"]
+    check e.state.picker.matches.query == ""
+
+  test "Enter beeps until the hits of the pattern typed come":
+    writeFile(dir / "a.txt", "foo\n")
+    let e = newGrepEditor()
+    e.typeKeys(":picker live_grep -- foo<Enter>")
+    check e.settleLive()
+    let s = e.state.picker
+    # A pattern that finds nothing, typed and confirmed before it ended.
+    e.typeKeys("qqq")
+    let beeps = e.state.beepCount
+    e.typeKeys("<Enter>")
+    if e.state.isPickerOverlay:
+      check e.state.beepCount == beeps + 1
+      check not s.searching.isNil or s.items.len == 0
+      if not s.searching.isNil:
+        s.searching.stop()
+    else:
+      fail()
+
+  test "Enter takes the hits of the pattern typed come by then":
+    writeFile(dir / "a.txt", "foo\n")
+    writeFile(dir / "b.txt", "bar\n")
+    let e = newGrepEditor()
+    e.typeKeys(":picker live_grep -- foo<Enter>")
+    check e.settleLive()
+    e.typeKeys("<C-u>bar")
+    let s = e.state.picker
+    check e.waitUntil(
+      proc(): bool =
+        not s.searching.isNil and s.searching.target.pattern == "bar"
+    )
+    # No frame from here on, so only an Enter can take the hits in.
+    let deadline = getMonoTime() + initDuration(seconds = 10)
+    while e.state.isPickerOverlay and getMonoTime() < deadline:
+      sleep(5)
+      e.typeKeys("<Enter>")
+    check not e.state.isPickerOverlay
+    check e.activeBuffer.bufferName == some("b.txt")
+
+  test "A pattern in error lists nothing and says why":
+    writeFile(dir / "a.txt", "foo\n")
+    let s = liveSession("fo(")
+    s.runTo("fo(")
+    let status = s.listStatus
+    check status.state == pssFailed
+    check status.message.len > 0
+    check status.message != "No matches"
+    check s.items.len == 0
+
+  test "A pattern in error leaves the hits before it, and Enter beeps":
+    writeFile(dir / "a.txt", "foo\nfoo\n")
+    let e = newGrepEditor()
+    e.typeKeys(":picker live_grep -- foo<Enter>")
+    check e.settleLive()
+    let
+      s = e.state.picker
+      fooRun = s.run
+    s.selected = some(1)
+    e.typeKeys("(")
+    e.frame()
+    check s.run == fooRun
+    check s.rows == @["a.txt:1:1:foo", "a.txt:2:1:foo"]
+    check s.selected == some(1)
+    let status = s.listStatus
+    check status.state == pssFailed
+    check status.note.len > 0
+    check status.message == ""
+    check e.state.pickerView(5).note == status.note
+    let beeps = e.state.beepCount
+    e.typeKeys("<Enter>")
+    check e.state.isPickerOverlay
+    check e.state.beepCount == beeps + 1
+    # Back to the pattern before: its hits answer it, not searched again.
+    e.typeKeys("<Backspace>")
+    e.frame()
+    check s.run == fooRun
+    check s.searching.isNil
+    check s.selected == some(1)
+    check s.listStatus == (pssDone, "", "")
+
+  test "Erasing a pattern in error empties the list":
+    writeFile(dir / "a.txt", "foo\n")
+    let s = liveSession("foo")
+    s.runTo("foo")
+    s.advanceLiveGrep("foo(", none(MonoTime))
+    check s.items.len == 1
+    s.advanceLiveGrep("", none(MonoTime))
+    check s.items.len == 0
+    check s.listStatus == (pssDone, "", "")
+
+  test "No hits say so":
+    writeFile(dir / "a.txt", "foo\n")
+    let s = liveSession("zzz")
+    s.runTo("zzz")
+    check s.listStatus == (pssDone, "", "No matches")
+
+  test "A search waits for a thread, the earlier hits listed":
+    writeFile(dir / "a.txt", "foo\nbar\n")
+    let s = liveSession("foo")
+    s.runTo("foo")
+    withPools(some(Pool()), none(Pool)):
+      for _ in 0 ..< 3:
+        s.advanceLiveGrep("bar", none(MonoTime))
+        check s.searching.isNil
+        check s.listing
+        check s.listStatus == (pssRunning, WaitingNote, "")
+        check s.items.len == 1
+        check s.items[0].key == "a.txt:1:1:foo"
+      # The threads left are for the other pickers.
+      check sparePool.isNone
+      # What the items answer needs no thread.
+      s.advanceLiveGrep("foo", none(MonoTime))
+      check s.listStatus == (pssDone, "", "")
+    s.runTo("bar")
+    check s.items.len == 1
+    check s.items[0].key == "a.txt:2:1:bar"
+
+  test "The wait for a thread and its end are drawn though no item comes":
+    let e = newGrepEditor()
+    withPools(some(Pool()), none(Pool)):
+      e.typeKeys(":picker live_grep -- foo<Enter>")
+      e.frame()
+      check e.state.pickerView(10).note == WaitingNote
+      let waiting = e.frameKey
+      runPool = some(newPool(1))
+      e.frame()
+      check e.state.pickerView(10).note == ""
+      check e.frameKey != waiting
+      check e.settleLive()
+      check e.state.picker.listStatus == (pssDone, "", "No matches")
+
+  test "Typing over dropped searches still at work rests before searching":
+    for i in 0 ..< 100:
+      writeFile(dir / ($i & ".txt"), "foo\n".repeat(2000))
+    # As one stuck: at work until its full queue is taken or it is stopped.
+    dropped.add shirabe.startSearch(
+      runPool.made, dir, walkOptions(PickerScope()), SearchOptions(pattern: "foo")
+    )
+    defer:
+      dropped.setLen 0
+    let deadline = getMonoTime() + initDuration(seconds = 10)
+    while dropped[0].settle(0) and getMonoTime() < deadline:
+      sleep(1)
+    let s = liveSession()
+    for prompt in ["f", "fo", "foo"]:
+      s.advanceLiveGrep(prompt, none(MonoTime))
+      check s.searching.isNil
+      check s.listStatus == (pssRunning, WaitingNote, "")
+      # Nearly rested when the next key comes.
+      s.live.changedAt = getMonoTime() - DroppedRest + initDuration(milliseconds = 400)
+    # The prompt rested: searched though the dropped one is still at work.
+    s.live.changedAt = getMonoTime() - DroppedRest
+    s.advanceLiveGrep("foo", none(MonoTime))
+    check not s.searching.isNil
+    check droppedAtWork()
+    # Once the dropped ones end, no rest is waited for.
+    s.advanceLiveGrep("foo1", none(MonoTime))
+    check s.searching.isNil
+    dropped[0].stop()
+    while droppedAtWork() and getMonoTime() < deadline:
+      sleep(1)
+    s.live.changedAt = getMonoTime()
+    s.advanceLiveGrep("foo1", none(MonoTime))
+    check not s.searching.isNil
+    s.searching.abandon()
+
+  test "A regex in error is not searched for again":
+    let s = liveSession("fo(")
+    let failed = s.live.failed
+    check not failed.isNil
+    check not failed.refused
+    s.advanceLiveGrep("fo(", none(MonoTime))
+    check s.live.failed == failed
+
+  test "The count tells of a list cut short under a regex in error":
+    for i in 0 ..< 50:
+      writeFile(dir / ($i & ".txt"), "foo\n".repeat(100))
+    let s = liveSession("foo")
+    let deadline = getMonoTime() + initDuration(seconds = 10)
+    while s.items.len == 0 and getMonoTime() < deadline:
+      s.advanceLiveGrep("foo", some(getMonoTime()))
+    s.advanceLiveGrep("foo(", none(MonoTime))
+    check s.run.ended == preDropped
+    check s.listStatus.state == pssFailed
+    s.advancePicker("", true, some(initDuration(seconds = 10)))
+    check s.matchedAll
+    check s.pickerCount == $s.items.len & "/" & $s.items.len & "+"
+    s.runTo("foo")
+    s.advanceLiveGrep("foo(", none(MonoTime))
+    s.advancePicker("", true, some(initDuration(seconds = 10)))
+    check s.pickerCount == "5000/5000"
+
+  test "The blanks a regex on the command line starts with are searched for":
+    writeFile(dir / "a.txt", "foo\n  foo\n")
+    let e = newGrepEditor()
+    e.typeKeys(":picker live_grep --   foo<Enter>")
+    check e.state.input.line.text == "  foo"
+    check e.settleLive()
+    check e.state.picker.rows == @["a.txt:2:1:foo"]
+
+  test "\\< and \\> bound a word, as in Vim":
+    writeFile(dir / "a.txt", "foox\nfoo\n")
+    let s = liveSession("\\<foo\\>")
+    s.runTo("\\<foo\\>")
+    check s.items.len == 1
+    check s.items[0].key == "a.txt:2:1:foo"
+
+  test "A pattern starting with a dash is searched":
+    writeFile(dir / "a.txt", "x -foo\n")
+    let s = liveSession("-foo")
+    s.runTo("-foo")
+    check s.items.len == 1
+
+  test "New hits put the selection and the preview's scroll back at the start":
+    writeFile(dir / "a.txt", "foo\nfoo\nbar\nbar\n")
+    let s = liveSession("foo")
+    s.runTo("foo")
+    s.selected = some(1)
+    s.preview.scrollItem = some(1)
+    s.preview.scrollTop = 3
+    s.runTo("bar")
+    check s.items.len == 2
+    check s.selected.isNone
+    check s.preview.scrollItem.isNone
+    check s.preview.scrollTop == 0
+
+  test "Erasing the query empties the list":
+    writeFile(dir / "a.txt", "foo\n")
+    let s = liveSession("foo")
+    s.runTo("foo")
+    check s.items.len == 1
+    s.preview.item = some(0)
+    s.preview.subject = PreviewSubject(kind: pvFile, path: dir / "a.txt")
+    s.advanceLiveGrep("", none(MonoTime))
+    check s.items.len == 0
+    check s.run.isNil
+    check s.preview.subject.kind == pvNone
+    check s.listStatus == (pssDone, "", "")
+
+  test "Case follows 'ignorecase' and 'smartcase'":
+    writeFile(dir / "a.txt", "Foo\nfoo\n")
+    let e = newGrepEditor()
+    proc search(e: Editor, ic, sc: bool, pattern: string): seq[string] =
+      e.state.ignorecase = ic
+      e.state.smartcase = sc
+      e.typeKeys(":picker live_grep -- " & pattern & "<Enter>")
+      check e.settleLive()
+      result = e.state.picker.rows
+      e.typeKeys("<C-c>")
+
+    check e.search(false, true, "foo") == @["a.txt:2:1:foo"]
+    check e.search(true, false, "Foo") == @["a.txt:1:1:Foo", "a.txt:2:1:foo"]
+    check e.search(true, true, "foo") == @["a.txt:1:1:Foo", "a.txt:2:1:foo"]
+    check e.search(true, true, "Foo") == @["a.txt:1:1:Foo"]
+
+  test "A resume of an ended search does not search again":
+    writeFile(dir / "a.txt", "foo\n")
+    let e = newGrepEditor()
+    e.typeKeys(":picker live_grep -- foo<Enter>")
+    check e.settleLive()
+    let run = e.state.picker.run
+    e.typeKeys("<C-c>")
+    e.typeKeys(":picker resume<Enter>")
+    e.frame()
+    check e.state.picker.run == run
+    check e.state.picker.searching.isNil
+
+  test "A resume searches the root the picker opened in, after a :cd":
+    let sub = dir / "sub"
+    createDir(sub)
+    writeFile(dir / "a.txt", "foo\n")
+    writeFile(sub / "b.txt", "foo\n")
+    let e = newGrepEditor()
+    e.typeKeys(":picker live_grep<Enter>")
+    e.typeKeys("<C-c>")
+    setCurrentDir(sub)
+    e.typeKeys(":picker resume<Enter>")
+    e.typeKeys("foo")
+    check e.settleLive()
+    check e.state.picker.rows == @["a.txt:1:1:foo", "sub/b.txt:1:1:foo"]
+    setCurrentDir(dir)
+
+  test "A resume of a search closed before its hits searches again":
+    writeFile(dir / "a.txt", "foo\n")
+    let e = newGrepEditor()
+    e.typeKeys(":picker live_grep -- foo<Enter>")
+    let closed = e.state.picker.searching
+    check not closed.isNil
+    # Its hits queued by the close, its jobs over.
+    let deadline = getMonoTime() + initDuration(seconds = 10)
+    while not closed.toolSettled and getMonoTime() < deadline:
+      sleep(1)
+    check closed.toolSettled
+    e.typeKeys("<C-c>")
+    check e.state.lastPicker.searching.isNil
+    e.typeKeys(":picker resume<Enter>")
+    check e.settleLive()
+    check e.state.picker.run != closed
+    check e.state.picker.rows == @["a.txt:1:1:foo"]
+    check e.state.picker.listStatus.state == pssDone
+
+  test "A register's Enter waits for the hits of the pattern typed":
+    writeFile(dir / "a.txt", "foo\n")
+    writeFile(dir / "b.txt", "bar\n")
+    let e = newGrepEditor()
+    e.blockingWait.interrupted = proc(): bool {.closure, gcsafe, raises: [].} =
+      false
+    discard e.playbackMacro(
+      keysOf(":picker live_grep<Enter>bar<Enter>").mapIt(it.keyComboToString)
+    )
+    check not e.state.isPickerOverlay
+    check e.activeBuffer.bufferName == some("b.txt")
+
+  test "A register's Enter waits for a thread to search on too":
+    writeFile(dir / "a.txt", "foo\n")
+    writeFile(dir / "b.txt", "bar\n")
+    let e = newGrepEditor()
+    withPools(some(Pool()), none(Pool)):
+      var looks = 0
+      e.blockingWait.interrupted = proc(): bool {.closure, gcsafe, raises: [].} =
+        inc looks
+        if looks == 5:
+          {.cast(gcsafe).}:
+            runPool = some(newPool(1))
+        false
+      discard e.playbackMacro(
+        keysOf(":picker live_grep<Enter>bar<Enter>").mapIt(it.keyComboToString)
+      )
+      check looks >= 5
+      check not e.state.isPickerOverlay
+      check e.activeBuffer.bufferName == some("b.txt")
+
+  test "Ctrl-C stops a register's wait for a thread":
+    let e = newGrepEditor()
+    withPools(some(Pool()), none(Pool)):
+      e.blockingWait.interrupted = proc(): bool {.closure, gcsafe, raises: [].} =
+        true
+      discard e.playbackMacro(
+        keysOf(":picker live_grep<Enter>bar<Enter>").mapIt(it.keyComboToString)
+      )
+      check e.state.isPickerOverlay
+      check not e.waitingInPlace
+
+  test "A gone working directory searches nothing, whatever is typed":
+    let gone = dir / "gone"
+    createDir(gone)
+    setCurrentDir(gone)
+    removeDir(gone)
+    let s = liveSession("foo")
+    setCurrentDir(dir)
+    s.advanceLiveGrep("foo", none(MonoTime))
+    check s.searching.isNil
+    check s.listStatus.state == pssFailed

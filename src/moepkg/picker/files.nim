@@ -73,13 +73,18 @@ proc takeFiles(s: PickerSession, deadline: Option[MonoTime]) =
       return
 
 proc listing*(s: PickerSession): bool =
-  ## Whether more items may come while the picker is open.
+  ## Whether more items may come while the picker is open, as last told: also
+  ## those of a live search still waiting to start.
   s.listStatus.state == pssRunning
 
-proc advanceListing(s: PickerSession, deadline: Option[MonoTime]) =
+proc advanceListing*(s: PickerSession, prompt: string, deadline: Option[MonoTime]) =
   ## Take what the source listed or found so far, until `deadline`, or with
-  ## none what is queued now, and see whether it ended.
-  if not s.liveListing:
+  ## none what is queued now, and see whether it ended. A live search follows
+  ## `prompt` too.
+  if not s.live.isNil:
+    s.advanceLiveGrep(prompt, deadline)
+    return
+  if not s.listing:
     return
   case s.run.kind
   of prkFiles:
@@ -110,14 +115,15 @@ proc advancePickerItems*(e: Editor, budget: Duration) =
     return
   let
     started = getMonoTime()
+    prompt = e.state.input.line.text
     listing =
       if matchingWaitsForMain():
         budget div 2
       else:
         budget
-  s.advanceListing(some(started + listing))
+  s.advanceListing(prompt, some(started + listing))
   let rest = max(budget - (getMonoTime() - started), DurationZero)
-  s.advancePicker(e.state.input.line.text, e.config.picker.fuzzy, some(rest))
+  s.advancePicker(s.matchQuery(prompt), e.config.picker.fuzzy, some(rest))
   e.tellMatchFailures(s)
 
 proc advancePickerInSpareTime*(e: Editor, step: Duration, until: MonoTime) =
@@ -174,9 +180,10 @@ proc waitForMatches*(e: Editor): bool =
   let s = e.state.picker
   if s.isNil:
     return true
-  s.advanceListing(none(MonoTime))
+  let prompt = e.state.input.line.text
+  s.advanceListing(prompt, none(MonoTime))
   let
-    query = e.state.input.line.text
+    query = s.matchQuery(prompt)
     fuzzy = e.config.picker.fuzzy
   # A short wait reads no input: Ctrl-C stops it once the status line says
   # it can.
@@ -191,20 +198,27 @@ proc waitForMatches*(e: Editor): bool =
 
 proc waitForListing*(e: Editor): bool =
   ## Take the files or the hits of the open picker until the listing ends,
-  ## the screen drawn and Ctrl-C read meanwhile. False when Ctrl-C stopped
+  ## the screen drawn and Ctrl-C read meanwhile. A live search searches for
+  ## the prompt first, if its items are not for it. False when Ctrl-C stopped
   ## the wait.
   let s = e.state.picker
-  if s.isNil or not s.liveListing:
+  if s.isNil:
+    return true
+  let prompt = e.state.input.line.text
+  if not s.live.isNil:
+    s.advanceListing(prompt, none(MonoTime))
+  if not s.listing:
     return true
   let notice =
-    case s.run.kind
-    of prkFiles: "Listing files (Ctrl-C to stop)"
-    of prkSearch: "Searching (Ctrl-C to stop)"
+    if not s.live.isNil or s.run.kind == prkSearch:
+      "Searching (Ctrl-C to stop)"
+    else:
+      "Listing files (Ctrl-C to stop)"
   e.waitInPlace(
     notice,
     proc(): bool =
-      s.advanceListing(none(MonoTime))
-      if not s.liveListing:
+      s.advanceListing(prompt, none(MonoTime))
+      if not s.listing:
         return true
       sleep(1)
       false,

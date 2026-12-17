@@ -729,6 +729,11 @@ const CommandLineCommandTable*: seq[CommandLineCommandSpec] = @[
         syntax: "picker grep_string visual",
         description: "Pick from the lines holding the last Visual text",
       ),
+      HelpEntry(
+        syntax: "picker live_grep -- regex",
+        description:
+          "Pick from the lines matching `regex`, searched again as it is typed",
+      ),
       HelpEntry(syntax: "picker", description: "Pick a source to pick from"),
       HelpEntry(
         syntax: "picker resume",

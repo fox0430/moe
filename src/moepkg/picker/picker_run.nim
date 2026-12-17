@@ -37,6 +37,7 @@ type
   PickerSearchCase* = enum
     pscSensitive
     pscInsensitive
+    pscSmart ## Sensitive when the pattern holds an upper case letter
 
   PickerScope* = object
     ## Which of the files under a root a listing or a search goes through,
@@ -53,6 +54,11 @@ type
     caseMode*: PickerSearchCase
     crlf*: bool
 
+  PickerSearchTarget* = object
+    ## What a search typed at the prompt looks for, compared whole to tell
+    ## whether a run answers the prompt.
+    pattern*: string
+
   PickerRunKind* = enum
     prkFiles ## The files under a directory
     prkSearch ## The lines of those files that match
@@ -60,7 +66,8 @@ type
   PickerRunEnd* = enum
     preNone ## Still running, or its last messages are still to come
     preDone
-    preStopped
+    preStopped ## Stopped by a close; a resume shows what it found
+    preDropped ## Dropped before its end, a search typed over; answers nothing
     preFailed ## Did not start; see the messages
 
   PickerSearchLine* = object ## A matching line, as the picker takes it.
@@ -87,6 +94,7 @@ type
       search: SearchRun # Let go once it ended
     live: bool # The tool's run is held
     endedAt: Option[MonoTime]
+    refused: bool # The tool had no thread to start it on
     ended: PickerRunEnd # How it ended, once told; preNone until then
     failure: string # Why it never started
     diagnostics, warnings: seq[string] # The tool's, kept once it ended
@@ -98,10 +106,19 @@ type
 var runPool: Option[Pool]
   ## Kept for the life of the process, as shirabe asks; made on first use.
 
-proc pickerPool(): Pool =
-  if runPool.isNone:
-    runPool = some(newPool(usableProcessors()))
-  runPool.get
+var sparePool: Option[Pool]
+  ## Takes the runs `runPool` has no thread for, but for a search typed at the
+  ## prompt: typing starts many, and over a dead mount they may leave every
+  ## thread of `runPool` stuck. Kept too, and made only once needed.
+
+var dropped: seq[SearchRun]
+  ## Dropped searches with jobs still at work when last looked at, whichever
+  ## picker left them: over a dead mount each keeps a thread of `runPool`.
+
+proc made(pool: var Option[Pool]): Pool =
+  if pool.isNone:
+    pool = some(newPool(usableProcessors()))
+  pool.get
 
 proc failedRun*(kind: PickerRunKind, failure: string): PickerRun =
   ## A run of `kind` that never started, for `failure`.
@@ -116,20 +133,82 @@ proc walkOptions(scope: PickerScope): WalkOptions =
   if scope.ignored:
     result.ignoreFiles = {}
 
+proc keepDiagnostics(run: PickerRun, diagnostics: seq[Diagnostic]) =
+  ## Keep the tool's failures to tell and the links it passed over to log.
+  for diagnostic in diagnostics:
+    case diagnostic.kind
+    of dkFailure:
+      run.diagnostics.add diagnostic.message
+    of dkBrokenLink, dkLoop:
+      run.passedLinks.add diagnostic.message
+
+proc finish(run: PickerRun, ended: PickerRunEnd) =
+  ## Keep how `run` ended and its messages, and let go of the tool's run.
+  case run.kind
+  of prkFiles:
+    run.keepDiagnostics(run.files.diagnostics)
+    run.warnings = run.files.warnings
+    run.files = FilesRun()
+  of prkSearch:
+    run.keepDiagnostics(run.search.diagnostics)
+    run.warnings = run.search.warnings & move(run.binaryStops)
+    run.search = SearchRun()
+  run.ended = ended
+  run.live = false
+
+proc failRefused(run: PickerRun) =
+  ## End `run` as failed when the tool had no thread to start it on: to the
+  ## tool such a run is done, as one that found nothing.
+  let refused =
+    case run.kind
+    of prkFiles: run.files.refused
+    of prkSearch: run.search.refused
+  if refused:
+    run.finish(preFailed)
+    run.refused = true
+    # The first diagnostic says why.
+    run.failure = run.diagnostics[0]
+    run.diagnostics.delete(0)
+
+proc refused*(run: PickerRun): bool =
+  ## Whether `run` failed only as the tool had no thread for it: started again
+  ## later it may get one, where one that failed for its pattern fails again.
+  run.refused
+
 proc startFiles*(root: string, scope: PickerScope): PickerRun =
   ## Start listing all the files of `scope` under `root`, as rg lists them.
   # No limit, as telescope's find_files.
-  let files = pickerPool().startFiles(root, walkOptions(scope), maxFiles = 0)
-  PickerRun(kind: prkFiles, files: files, live: true)
+  let options = walkOptions(scope)
+  result = PickerRun(
+    kind: prkFiles,
+    files: runPool.made.startFiles(root, options, maxFiles = 0),
+    live: true,
+  )
+  if result.files.refused:
+    result.files = sparePool.made.startFiles(root, options, maxFiles = 0)
+  result.failRefused()
 
 proc toCaseMode(mode: PickerSearchCase): CaseMode =
   case mode
   of pscSensitive: cmSensitive
   of pscInsensitive: cmInsensitive
+  of pscSmart: cmSmart
 
-proc startSearch*(spec: PickerSearchSpec): PickerRun {.raises: [].} =
-  ## Start searching for `spec`. A pattern the tool refuses makes a run over
-  ## from the start, failed, with the reason in its messages.
+proc searchTarget*(prompt: string): PickerSearchTarget =
+  ## What the prompt `prompt` of a live search looks for.
+  PickerSearchTarget(pattern: prompt)
+
+proc target*(run: PickerRun): PickerSearchTarget =
+  ## What the search `run` looks for.
+  assert run.kind == prkSearch
+  PickerSearchTarget(pattern: run.spec.pattern)
+
+proc startSearch*(spec: PickerSearchSpec, typed = false): PickerRun {.raises: [].} =
+  ## Start searching for `spec`. A pattern the tool refuses, or no thread left
+  ## to search on, makes a run over from the start, failed, with the reason in
+  ## its messages. One `typed` at the prompt leaves the spare threads to the
+  ## others. Being refused costs little, so it may be asked for again at each
+  ## frame.
   result = PickerRun(kind: prkSearch, spec: spec)
   let opts = SearchOptions(
     pattern: spec.pattern,
@@ -139,8 +218,12 @@ proc startSearch*(spec: PickerSearchSpec): PickerRun {.raises: [].} =
   )
   try:
     # `PatternError` is no `ValueError`.
-    result.search = pickerPool().startSearch(spec.root, walkOptions(spec.scope), opts)
+    let options = walkOptions(spec.scope)
+    result.search = runPool.made.startSearch(spec.root, options, opts)
+    if result.search.refused and not typed:
+      result.search = sparePool.made.startSearch(spec.root, options, opts)
     result.live = true
+    result.failRefused()
   except CatchableError as error:
     result.failure = error.msg
     result.ended = preFailed
@@ -188,29 +271,6 @@ proc toolSettled(run: PickerRun): bool =
     run.files.settle(0)
   of prkSearch:
     run.search.settle(0)
-
-proc keepDiagnostics(run: PickerRun, diagnostics: seq[Diagnostic]) =
-  ## Keep the tool's failures to tell and the links it passed over to log.
-  for diagnostic in diagnostics:
-    case diagnostic.kind
-    of dkFailure:
-      run.diagnostics.add diagnostic.message
-    of dkBrokenLink, dkLoop:
-      run.passedLinks.add diagnostic.message
-
-proc finish(run: PickerRun, ended: PickerRunEnd) =
-  ## Keep how `run` ended and its messages, and let go of the tool's run.
-  case run.kind
-  of prkFiles:
-    run.keepDiagnostics(run.files.diagnostics)
-    run.warnings = run.files.warnings
-    run.files = FilesRun()
-  of prkSearch:
-    run.keepDiagnostics(run.search.diagnostics)
-    run.warnings = run.search.warnings & move(run.binaryStops)
-    run.search = SearchRun()
-  run.ended = ended
-  run.live = false
 
 proc state*(run: PickerRun): PickerRunEnd =
   ## How `run` ended, once all it found is taken; `preNone` until then. A
@@ -280,3 +340,27 @@ proc stop*(run: PickerRun) =
     run.files.stop()
   of prkSearch:
     run.search.stop()
+
+proc abandon*(run: PickerRun) =
+  ## Drop `run`, a search typed over or cleared, and let go of the tool's run.
+  ## What it queued is lost. One the tool had already ended, all of it taken,
+  ## keeps that end; any other ends dropped, its jobs left to end on their own
+  ## (`droppedAtWork`). Returns at once.
+  if not run.live:
+    return
+  if run.toolState == rsDone:
+    run.finish(preDone)
+    return
+  run.stop()
+  if run.kind == prkSearch and not run.toolSettled:
+    # Only its jobs matter from here on, not what it queued.
+    discard run.search.take(int.high)
+    dropped.add move(run.search)
+  run.finish(preDropped)
+
+proc droppedAtWork*(): bool =
+  ## Whether a dropped search still has jobs at work. Never waits.
+  for i in countdown(dropped.high, 0):
+    if dropped[i].settle(0):
+      dropped.del(i)
+  dropped.len > 0

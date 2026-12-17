@@ -50,6 +50,7 @@ suite "picker: :picker's arguments":
     check typed("picker buffers -- foo  bar").get.query == some("foo  bar")
     check typed("picker buffers --\tfoo\tbar").get.query == some("foo\tbar")
     check typed("picker buffers -- foo -- bar").get.query == some("foo -- bar")
+    check typed("picker buffers --   foo").get.query == some("  foo")
 
   test "`--` with nothing after it starts with an empty query":
     check typed("picker buffers --").get.query == some("")

@@ -40,6 +40,45 @@ export
 const WaitSlice = initDuration(milliseconds = 100)
   ## How long a wait for the whole list waits between looks at it.
 
+proc matchQuery*(s: PickerSession, prompt: string): string =
+  ## What the matching thread is asked to match for `prompt`. A live search's
+  ## items are its hits, matched by nothing: they only go in order.
+  if s.live.isNil: prompt else: ""
+
+proc searchesFor*(prompt: string): bool =
+  ## Whether a live search runs for `prompt`: from its first character, as
+  ## telescope's live_grep.
+  prompt.searchTarget.pattern.len > 0
+
+proc itemsAnswer*(s: PickerSession, prompt: string): bool =
+  ## Whether the items are for `prompt`: a live search's the hits of a run
+  ## for it not dropped, or none when it has no pattern. Any other source's
+  ## always are.
+  if s.live.isNil:
+    true
+  elif not prompt.searchesFor:
+    s.run.isNil
+  else:
+    not s.run.isNil and s.run.kind == prkSearch and s.run.ended != preDropped and
+      s.run.target == prompt.searchTarget
+
+proc replaceItems*(s: PickerSession, run: PickerRun) =
+  ## Drop the items for those of `run` to come, none for nil: the lists, the
+  ## selection and the preview start over, as nothing holds an index of the
+  ## items dropped.
+  stopMatching(s.matchState)
+  s.items = PickerItems()
+  s.matchState = nil
+  s.matches = PickerMatches(scratch: move s.matches.scratch)
+  s.asked = PickerAsked()
+  s.selected = none(int)
+  s.topIndex = 0
+  s.preview.item = none(int)
+  s.preview.subject = PreviewSubject(kind: pvNone)
+  s.preview.scrollTop = 0
+  s.preview.scrollItem = none(int)
+  s.run = run
+
 proc rowCount*(s: PickerSession): int =
   if s.matches.everyItem: s.matches.covered else: s.matches.ranks.len
 
@@ -339,7 +378,22 @@ proc listStatus*(
     s: PickerSession
 ): tuple[state: PickerSourceState, note, message: string] =
   ## How the listing goes, followed from the run the items came from, not to
-  ## drift from it. A source listed at once is done, with its message.
+  ## drift from it. A source listed at once is done, with its message. A live
+  ## search's items not for the prompt last seen are searched for, whatever
+  ## their run said, unless its regex is in error; with no run for it, one
+  ## waits to start.
+  if not s.live.isNil and s.root.len > 0:
+    if not s.live.failed.isNil:
+      let why = s.live.failed.failure.forDisplay
+      return
+        if s.items.len > 0:
+          (pssFailed, why, "")
+        else:
+          (pssFailed, "", why)
+    if not s.live.next.isNil:
+      return (pssRunning, "", "")
+    if not s.itemsAnswer(s.live.seen):
+      return (pssRunning, WaitingNote, "")
   let run = s.run
   if run.isNil:
     return (pssDone, "", s.message)
@@ -366,7 +420,7 @@ proc listStatus*(
         else:
           "",
       )
-  of preStopped:
+  of preStopped, preDropped:
     (pssCut, StoppedNote, "")
   of preFailed:
     (pssFailed, "", run.failure.forDisplay)

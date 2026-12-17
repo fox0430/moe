@@ -166,6 +166,20 @@ type
     message*: string ## Why it is not shown
     cut*: bool ## Only the start of the file was read
 
+  PickerLive* = ref object ## How a search typed at the prompt follows it (`live_grep`).
+    seen*: string ## The prompt as last looked at
+    changedAt*: MonoTime ## When `seen` last changed
+    caseMode*: PickerSearchCase
+    scope*: PickerScope
+    next*: PickerRun
+      ## A run started for the prompt whose hits have not come yet: the items
+      ## are still the run's before. It becomes the session's run with its
+      ## first hit, or its end
+    failed*: PickerRun
+      ## The run for the prompt when its regex is in error: the items stay the
+      ## run's before, as half typed it often is. One with no thread to start
+      ## on is not kept here: it is asked for again
+
   PickerPreview* = object
     ## The preview of the selected item. `subject` is worked out again only
     ## when the selection moves to another item, as finding a file's buffer
@@ -310,5 +324,9 @@ proc toPickerItems*(list: sink seq[PickerItem]): PickerItems =
   for item in list.mitems:
     result.add move(item)
 
-const StoppedNote* = "Stopped before the end"
-  ## The note of a listing stopped, as by closing the picker.
+const
+  StoppedNote* = "Stopped before the end"
+    ## The note of a listing stopped, as by closing the picker.
+  WaitingNote* = "Waiting for earlier searches to stop"
+    ## The note of a live search not started yet: no thread is left for it, or
+    ## earlier ones keep theirs while the prompt still changes.

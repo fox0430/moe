@@ -31,6 +31,7 @@ type
     psBuffers = "buffers"
     psOldfiles = "oldfiles"
     psGrepString = "grep_string"
+    psLiveGrep = "live_grep"
 
   PickerSpec* = object ## What `:picker` asks for.
     source*: Option[PickerSourceKind] ## None for the list of sources
@@ -44,6 +45,7 @@ const
     psBuffers: "Buffers, as :ls lists them",
     psOldfiles: "Files edited before, the last one first",
     psGrepString: "Lines holding the word under the cursor, or the last Visual text",
+    psLiveGrep: "Lines matching the regex typed, searched again as it changes",
   ]
   PickerVisual* = "visual" ## grep_string's argument for the last Visual text
   PickerVisualDescription* = "The last Visual text, not the word under the cursor"
@@ -75,8 +77,8 @@ proc parsePickerCommand*(
   ## `:picker [source] [argument] [-- query]`, `grep_string` the only source
   ## with an argument, `visual`. `args` are the line's words and
   ## then those a mapping passes, each whole; `argText` the line's as typed.
-  ## Everything after `--` is the query: as typed, blanks and all, on the line,
-  ## and joined with a space from a mapping's words.
+  ## Everything after `--` and a blank is the query: as typed, blanks and all,
+  ## on the line, and joined with a space from a mapping's words.
   let own = ownWords(argText)
   var words: seq[string]
   for w in own:
@@ -88,10 +90,8 @@ proc parsePickerCommand*(
   if dashes >= 0:
     var query = ""
     if dashes < own.len:
-      var i = own[dashes].last
-      while i < argText.len and argText[i] in Whitespace:
-        inc i
-      query = argText[i ..^ 1]
+      # Only the blank that ends `--`: in a regex the others count.
+      query = argText[min(own[dashes].last + 1, argText.len) ..^ 1]
       if words.len > own.len:
         if query.len > 0:
           query.add ' '

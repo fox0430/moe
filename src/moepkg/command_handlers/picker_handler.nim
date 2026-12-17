@@ -67,13 +67,23 @@ proc pickerAction(key: KeyCombo, previews: bool): Option[PickerAction] =
 proc syncPicker(e: Editor): bool =
   ## Bring the list up to the query before a key reads it. A key the user gave
   ## (typed, or mapped from one) acts on the list as last drawn, or on a query
-  ## typed ahead of the frame, on what was listed by then. A register's key
-  ## waits for all the items first, as each command of a Vim macro ends before
-  ## the next, so a replay does not depend on how fast they came; unless
-  ## Ctrl-C cannot stop the wait. False when Ctrl-C stopped it.
+  ## typed ahead of the frame, on what was listed by then. A live search's
+  ## items not yet for the prompt are searched for at once, the hits come so
+  ## far taken; until they come the key acts on the list shown, not waited
+  ## for (`confirmPicker` beeps). A register's key waits for all the items
+  ## first, as each command of a Vim macro ends before the next, so a replay
+  ## does not depend on how fast they came; unless Ctrl-C cannot stop the
+  ## wait. False when Ctrl-C stopped it.
+  let
+    s = e.state.picker
+    prompt = e.state.input.line.text
   if e.state.pendingInput.macroState.executingDepth == 0 or
       e.blockingWait.interrupted.isNil:
-    if e.state.picker.answers(e.state.input.line.text, e.config.picker.fuzzy):
+    if not s.itemsAnswer(prompt):
+      s.advanceListing(prompt, none(MonoTime))
+      if not s.itemsAnswer(prompt):
+        return true
+    if s.answers(s.matchQuery(prompt), e.config.picker.fuzzy):
       return true
   elif not e.waitForListing():
     return false
@@ -114,6 +124,10 @@ proc confirmPicker(e: Editor, placement: ViewerPlacement): ReplayOutcome =
   if not e.syncPicker():
     e.state.beep()
     return roAbort
+  if not e.state.picker.itemsAnswer(e.state.input.line.text):
+    # The hits of an earlier search: not what was asked for.
+    e.state.beep()
+    return roContinue
   let item = e.state.picker.selectedItem
   if item.isNone or (placement != vpInPlace and item.get.target.kind == ptkExCommand):
     e.state.beep()
@@ -298,4 +312,5 @@ proc handlePickerKeyCombo*(e: Editor, keyCombo: KeyCombo): ReplayOutcome =
   ## query the key changed is matched from now, not from the next frame.
   result = e.handlePickerKey(keyCombo)
   if e.state.isPickerOverlay and not e.state.picker.isNil:
-    e.state.picker.askPicker(e.state.input.line.text, e.config.picker.fuzzy)
+    let s = e.state.picker
+    s.askPicker(s.matchQuery(e.state.input.line.text), e.config.picker.fuzzy)

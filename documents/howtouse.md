@@ -1055,6 +1055,7 @@ bool, open the enum popup, or start editing an int/float/string/color.
 | `picker source` | Pick from a list filtered as you type; e.g. `picker files` |
 | `picker source -- query` | Pick, the query starting as `query`; e.g. `picker oldfiles -- src` |
 | `picker grep_string visual` | Pick from the lines holding the last Visual text |
+| `picker live_grep -- regex` | Pick from the lines matching `regex`, searched again as it is typed |
 | `picker` | Pick a source to pick from |
 | `picker resume` | Go back to the last picker as it was left |
 | `cd path` | Change the current directory |
@@ -1137,7 +1138,13 @@ the lines of those files holding the word under the cursor, or with `visual` the
 last Visual text on one line, as it is ('ignorecase' alone decides the case), by
 file and line. In Visual mode, map it, as `"Space g" = "picker grep_string
 visual"` under `[KeyMapping.VisualAll]`: `:picker` takes no range, so the
-`'<,'>` that `:` puts there is refused. Beside the list, or under it on a narrow
+`'<,'>` that `:` puts there is refused. `live_grep` searches those files for the
+regex typed, again as each key changes it, from its first character on, and
+lists the hits by file and line, matched by no query. The regex is Oniguruma's,
+not that of `/`, though `\<` and `\>` bound a word as in Vim, and 'ignorecase'
+and 'smartcase' decide the case as for `/`. Until the hits of the regex typed
+come, Enter beeps rather than open an earlier regex's hit. One in error leaves
+the earlier hits listed and says why. Beside the list, or under it on a narrow
 screen, the selected item's file shows: its buffer as it is, or the start of the
 file once the selection rests on it, a hit's line in the middle. Hits are of the
 files as saved, so in a buffer that differs from its file a hit's line may have
@@ -1150,17 +1157,18 @@ and the rest go up from it; the keys still move down and up the screen. With
 `[Picker] showHiddenFiles = true` `files` lists hidden files too, `.git`
 included, and with `[Picker] showIgnoredFiles = true` ignored files too, as `rg
 --no-ignore` does: a hidden file a `!` rule brought back then goes unless hidden
-files are listed too. `grep_string` searches the files `files` lists. Either
-may list many more files, and hits in them, with `.git`, `.cache` or
+files are listed too. `grep_string` and `live_grep` search the files `files`
+lists. Each may list many more files, and hits in them, with `.git`, `.cache` or
 `node_modules` and the like. With `[Picker] followSymlinks = true` `files` lists
 a link to a file under the link's own path and the files under a link to a
 directory, but not a link to a directory it is in or to one above the working
 directory, as `..` at the top: the message log tells of each it passed over.
-`files` and `grep_string` list all there are, with no limit, and hold them until
-another picker opens: a large tree, such as the home directory, or a common word
-takes memory for each. A resume keeps the files listed before the options
-changed. The query is edited as the command line is, but for these keys, or in
-Normal mode, which Esc goes to. Command-line mappings (`cmap`) apply to the
+`files`, `grep_string` and `live_grep` list all there are, with no limit, and
+hold them until another picker opens: a large tree, such as the home directory,
+or a common word takes memory for each. A resume keeps the files listed before
+the options changed, and a `live_grep` resumed searches with the options it
+opened with. The query is edited as the command line is, but for these keys, or
+in Normal mode, which Esc goes to. Command-line mappings (`cmap`) apply to the
 query, and none in its Normal mode, which is for going through the list: it has
 no motions but these, no operators but `dd` and `cc`, and no counts.
 <!-- AUTO-GEN:end PickerIntro -->

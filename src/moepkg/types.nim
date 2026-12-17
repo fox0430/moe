@@ -578,7 +578,8 @@ type
     order*: PickerOrder ## How items that match alike are ordered
     run*: PickerRun
       ## The listing the items came from, kept once it ended; nil for a source
-      ## listed at once
+      ## listed at once, and for a live search with no hits or end to show yet
+    live*: PickerLive ## A search typed at the prompt; nil for another source
 
   CallHierarchyRequestKind* = enum
     chrkNone
@@ -2026,9 +2027,13 @@ proc incrementalSearchLine*(state: EditorState): string =
   if state.input.search.incsearch: state.searchLine else: ""
 
 proc stopListing(s: PickerSession) =
-  ## Stop the listing of a picker that closed.
+  ## Stop the listing of a picker that closed. A live search's next run,
+  ## never shown, is dropped, so a resume searches again.
   if not s.run.isNil:
     s.run.stop()
+  if not s.live.isNil and not s.live.next.isNil:
+    s.live.next.abandon()
+    s.live.next = nil
 
 proc exitOverlay*(state: EditorState, kind: OverlayKind) =
   ## Close the `kind` overlay and return to the base mode. Another one, as a
