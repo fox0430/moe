@@ -91,7 +91,7 @@ proc selectedRow*(s: PickerSession): int =
   let rank = s.rankOf(item)
   if rank.isNone:
     return 0
-  let row = s.matches.ranks.lowerBound(
+  let row = s.matches.ranks.toOpenArray.lowerBound(
     rank.get,
     proc(a, b: FuzzyRank): int =
       s.cmpRanks(a, b),
@@ -114,10 +114,8 @@ proc show(s: PickerSession, matches: sink PickerMatches) =
   matches.scratch = move s.matches.scratch
   s.matches = matches
 
-proc askPicker*(s: PickerSession, query: string, fuzzy: bool) =
-  ## Ask the matching thread for the list of `query` over the items there
-  ## are, unless it was asked already. An empty query in the source's order
-  ## needs no matching: its list is shown at once.
+proc askThread(s: PickerSession, query: string, fuzzy: bool, growing: bool) =
+  ## As `askPicker`, `growing` when more items may come.
   template a(): untyped =
     s.asked
 
@@ -142,7 +140,17 @@ proc askPicker*(s: PickerSession, query: string, fuzzy: bool) =
   a.count = s.items.len
   if s.matchState.isNil:
     s.matchState = PickerMatchState()
-  askMatching(s.matchState, a.gen, query, fuzzy, s.order, s.items)
+  askMatching(s.matchState, a.gen, query, fuzzy, s.order, s.items, growing)
+
+proc askPicker*(s: PickerSession, query: string, fuzzy: bool) =
+  ## Ask the matching thread for the list of `query` over the items there
+  ## are, unless it was asked already. An empty query in the source's order
+  ## needs no matching: its list is shown at once.
+  let growing = not s.run.isNil and s.run.ended == preNone
+  s.askThread(query, fuzzy, growing)
+  if not growing:
+    # A listing may end in a frame that asks for nothing.
+    endGrowing()
 
 proc standsIn(s: PickerSession, made: Made): bool =
   ## Whether `made`, older than the query asked for, may be shown until that
@@ -264,12 +272,14 @@ proc reorderItems(s: PickerSession, newIndex: seq[int]) =
     else:
       none(int)
 
-  proc remap(ranks: var seq[FuzzyRank]) =
+  proc remap(ranks: var RankList) =
+    let items = ranks.writableDataOf
     var kept = 0
-    for rank in ranks:
-      if newIndex[rank.index] >= 0:
-        ranks[kept] = rank
-        ranks[kept].index = newIndex[rank.index]
+    for i in 0 ..< ranks.len:
+      let index = newIndex[items[i].index]
+      if index >= 0:
+        items[kept] = items[i]
+        items[kept].index = index
         inc kept
     ranks.setLen kept
 
@@ -278,13 +288,21 @@ proc reorderItems(s: PickerSession, newIndex: seq[int]) =
       if newIndex[i] >= 0:
         inc result
 
+  # Lists sharing a buffer are remapped once, in place, and shared again.
+  let together =
+    not s.matchState.isNil and s.matches.ranks.dataOf == s.matchState.ranks.dataOf
+  if together:
+    s.matchState.ranks = RankList()
   s.matches.ranks.remap()
   s.matches.covered = keptBefore(s.matches.covered)
   if not s.matchState.isNil:
-    s.matchState.ranks.remap()
+    if together:
+      s.matchState.ranks = s.matches.ranks
+    else:
+      s.matchState.ranks.remap()
     s.matchState.covered = keptBefore(s.matchState.covered)
     # Places with gaps no longer list the items in order.
-    s.matchState.keyRanks = @[]
+    s.matchState.keyRanks = PageSeq[int32]()
   s.selected = remap(s.selected)
   s.preview.item = remap(s.preview.item)
   s.preview.scrollItem = remap(s.preview.scrollItem)
