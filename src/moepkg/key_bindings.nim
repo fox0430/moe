@@ -267,9 +267,8 @@ proc addRuntimeMapping*(
   ## If RHS is a known command name, registers as key→command.
   ## Otherwise, parses RHS as key sequence and registers as key→key-sequence.
   ## `asKeys` skips the command lookup and always takes RHS as keys.
-  ## `noremap` defaults to true for backwards compatibility (direct callers,
-  ## TOML, macros); only `:map`-family runtime commands pass false to opt into
-  ## recursive expansion.
+  ## `noremap` defaults to true. False, which expands RHS recursively, comes
+  ## from the `:map` family or from a config entry with `noremap = false`.
   let lhsKeys = parseKeyString(lhsStr)
   if lhsKeys.len == 0:
     return "Invalid key: " & lhsStr

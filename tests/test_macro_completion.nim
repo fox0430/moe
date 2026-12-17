@@ -28,8 +28,8 @@ import pkg/results
 
 import
   ../src/moepkg/[
-    types, editor, handler, buffer, config, key_bindings, keybind_config, completion,
-    registers, signature_help,
+    types, editor, handler, buffer, config, key_bindings, completion, registers,
+    signature_help,
   ]
 import ../src/moepkg/[editor_window, window_manager]
 import ../src/moepkg/editor_frame {.all.}
@@ -110,9 +110,9 @@ suite "Completion popup opens at the frame":
 
   test "a mapping's keys open the popup once, after the mapping":
     let e = newTestEditor("xyzzy")
-    e.handlerManager.keyBindingRegistry.addKeySequenceMapping(
-      EditorMode.Insert, "C-k", "x y Enter x"
-    )
+    check e.handlerManager.keyBindingRegistry.addRuntimeMapping(
+      EditorMode.Insert, "C-k", "x y Enter x", asKeys = true
+    ) == ""
 
     e.press("o", "C-k")
     check e.text == "xyzzy\nxy\nx"
