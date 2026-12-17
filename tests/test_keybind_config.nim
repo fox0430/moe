@@ -182,10 +182,12 @@ suite "KeybindConfig - Undo/Redo keybindings":
     check binding.isSome
     check binding.get.name == "redo"
 
-suite "KeybindConfig - addKeySequenceMapping":
-  test "addKeySequenceMapping registers in runtimeMappings":
+suite "KeybindConfig - forceKeySeq":
+  test "registers in runtimeMappings":
     let registry = newKeyBindingRegistry()
-    registry.addKeySequenceMapping(EditorMode.Insert, "jj", "Escape")
+    check registry.addRuntimeMappingExpanded(
+      EditorMode.Insert, "jj", "Escape", forceKeySeq = true
+    ) == ""
 
     check registry.runtimeMappings[EditorMode.Insert].len > 0
     let lastMapping = registry.runtimeMappings[EditorMode.Insert][^1]
@@ -194,37 +196,47 @@ suite "KeybindConfig - addKeySequenceMapping":
     check lastMapping.targetStr == "Escape"
     check lastMapping.targetKeys.len == 1
 
-  test "addKeySequenceMapping defaults to noremap":
+  test "defaults to noremap":
     let registry = newKeyBindingRegistry()
-    registry.addKeySequenceMapping(EditorMode.Insert, "jj", "Escape")
+    check registry.addRuntimeMappingExpanded(
+      EditorMode.Insert, "jj", "Escape", forceKeySeq = true
+    ) == ""
 
     check registry.runtimeMappings[EditorMode.Insert][^1].noremap
 
-  test "addKeySequenceMapping with noremap = false is recursive":
+  test "noremap = false is recursive":
     let registry = newKeyBindingRegistry()
-    registry.addKeySequenceMapping(EditorMode.Normal, "x", "dd", noremap = false)
+    check registry.addRuntimeMappingExpanded(
+      EditorMode.Normal, "x", "dd", noremap = false, forceKeySeq = true
+    ) == ""
 
     let lastMapping = registry.runtimeMappings[EditorMode.Normal][^1]
     check lastMapping.kind == rmkKeySequence
     check not lastMapping.noremap
 
-  test "addKeySequenceMapping does not register in bindings":
+  test "does not register in bindings":
     let registry = newKeyBindingRegistry()
     let initialCount = registry.bindings[EditorMode.Insert].len
-    registry.addKeySequenceMapping(EditorMode.Insert, "jj", "Escape")
+    check registry.addRuntimeMappingExpanded(
+      EditorMode.Insert, "jj", "Escape", forceKeySeq = true
+    ) == ""
 
     check registry.bindings[EditorMode.Insert].len == initialCount
 
-  test "addKeySequenceMapping with invalid trigger does nothing":
+  test "an invalid trigger is refused":
     let registry = newKeyBindingRegistry()
-    registry.addKeySequenceMapping(EditorMode.Insert, "C-invalid-xyz", "Escape")
+    check registry.addRuntimeMappingExpanded(
+      EditorMode.Insert, "C-invalid-xyz", "Escape", forceKeySeq = true
+    ) != ""
 
     check not registry.runtimeMappings.hasKey(EditorMode.Insert) or
       registry.runtimeMappings[EditorMode.Insert].len == 0
 
-  test "addKeySequenceMapping with invalid target does nothing":
+  test "an invalid target is refused":
     let registry = newKeyBindingRegistry()
-    registry.addKeySequenceMapping(EditorMode.Insert, "jj", "C-invalid-xyz")
+    check registry.addRuntimeMappingExpanded(
+      EditorMode.Insert, "jj", "C-invalid-xyz", forceKeySeq = true
+    ) != ""
 
     check not registry.runtimeMappings.hasKey(EditorMode.Insert) or
       registry.runtimeMappings[EditorMode.Insert].len == 0

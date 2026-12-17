@@ -17,18 +17,22 @@
 #                                                                              #
 #[############################################################################]#
 
-import std/[unittest, tables, os, strutils]
+import std/[unittest, options, tables, os, strutils]
 
 import pkg/parsetoml
 
 import
   ../src/moepkg/[
-    key_bindings, modes, config, config_loader, command_config, command_line,
-    editor_init,
+    key_bindings, modes, config, config_loader, command_config, command_line, editor,
+    editor_init, handler, buffer, types,
   ]
 
 proc entry(rhs: string): KeyMappingEntry =
   KeyMappingEntry(rhs: rhs, noremap: true)
+
+proc keysEntry(keys: string): KeyMappingEntry =
+  ## `{ keys = "..." }`
+  KeyMappingEntry(rhs: keys, forceKeySeq: true, noremap: true)
 
 suite "editor_init: applyKeyMappings":
   test "\"All\" applies to every mode except Command":
@@ -182,6 +186,46 @@ suite "editor_init: applyCommandConfig":
     check "gitlog" in cmdLineParser.shellCommands
 
 suite "editor_init: applyKeyMappings inline entries":
+  test "a per-mode key sequence replaces the one from \"All\"":
+    let registry = newKeyBindingRegistry()
+    var km = newEditorConfig().keyMapping
+    km.all["Q"] = keysEntry("dd")
+    km.perMode[Normal]["Q"] = keysEntry("yy")
+    var vr = newValidationResult()
+    registry.applyKeyMappings(km, vr)
+
+    check not vr.hasErrors
+    check registry.listRuntimeMappings(Normal) == @["Q -> yy"]
+    check registry.listRuntimeMappings(Insert) == @["Q -> dd"]
+
+  test "a key sequence replaces a command mapping":
+    let registry = newKeyBindingRegistry()
+    registry.setupDefaultBindings()
+    let key = parseKeyCombo("Q").get
+    var km = newEditorConfig().keyMapping
+    km.all["Q"] = entry("save")
+    km.perMode[Normal]["Q"] = keysEntry("yy")
+    var vr = newValidationResult()
+    registry.applyKeyMappings(km, vr)
+
+    check not vr.hasErrors
+    check registry.listRuntimeMappings(Normal) == @["Q -> yy"]
+    check registry.findBinding(Normal, key).isNone
+    check registry.findBinding(Visual, key).isSome
+
+  test "typing the key runs the per-mode key sequence":
+    let cfg = newEditorConfig()
+    cfg.keyMapping.all["Q"] = keysEntry("x")
+    cfg.keyMapping.perMode[Normal]["Q"] = keysEntry("l")
+    let e = newEditor(cfg)
+    e.windowManager.windows[0].setTab(newTextBuffer("abc"))
+    e.syncActiveWindow()
+
+    check e.handleKeyCombo(parseKeyCombo("Q").get)
+
+    check e.activeBuffer.getLine(0) == "abc"
+    check e.state.cursor.column == 1
+
   test "forceKeySeq with noremap=false records a recursive key sequence":
     let registry = newKeyBindingRegistry()
     var km = newEditorConfig().keyMapping

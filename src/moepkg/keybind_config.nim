@@ -107,40 +107,6 @@ proc parseOverlay(s: string): Option[OverlayKind] =
   else:
     none(OverlayKind)
 
-proc addKeySequenceMapping*(
-    registry: KeyBindingRegistry,
-    mode: EditorMode,
-    keyStr: string,
-    targetKeyStr: string,
-    noremap = true,
-) =
-  ## Add a key→key_sequence mapping to the registry (runtimeMappings only).
-  ## Unlike a command binding, this does NOT register in bindings/sequences
-  ## tables. The mapping is replayed via playbackMacro at runtime. `noremap`
-  ## defaults to true (verbatim replay); pass false to expand the target
-  ## recursively through other user mappings (Vim's `:map` vs `:noremap`).
-  let triggerKeys = parseKeyString(keyStr)
-  if triggerKeys.len == 0:
-    return
-
-  let targetKeys = parseKeyString(targetKeyStr)
-  if targetKeys.len == 0:
-    return
-
-  if not registry.runtimeMappings.hasKey(mode):
-    registry.runtimeMappings[mode] = @[]
-
-  registry.runtimeMappings[mode].add(
-    RuntimeKeyMapping(
-      kind: rmkKeySequence,
-      triggerKeys: triggerKeys,
-      triggerStr: keyStr,
-      targetStr: targetKeyStr,
-      noremap: noremap,
-      targetKeys: targetKeys,
-    )
-  )
-
 proc buildModeSwitchCommand*(
     modeStr: string
 ): tuple[cmd: Option[Command], err: string] =
@@ -262,8 +228,7 @@ proc addRuntimeMappingExpanded*(
   ## with a `:` command name as keys, as Vim does: `:nnoremap Q w` moves by a
   ## word. Returns "" on success, an error message otherwise.
   if forceKeySeq:
-    registry.addKeySequenceMapping(mode, lhsStr, rhsStr, noremap)
-    return ""
+    return registry.addRuntimeMapping(mode, lhsStr, rhsStr, noremap, asKeys = true)
 
   let tokens = rhsStr.splitWhitespace()
   if tokens.len > 0 and tokens[0] in RemovedCommands:

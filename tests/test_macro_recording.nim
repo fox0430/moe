@@ -26,8 +26,8 @@ import std/[unittest, options, tables]
 
 import
   ../src/moepkg/[
-    types, editor, handler, buffer, config, key_bindings, keybind_config, registers,
-    editor_display, macro_recording,
+    types, editor, handler, buffer, config, key_bindings, registers, editor_display,
+    macro_recording,
   ]
 import ../src/moepkg/command_handlers/[result_processor, handler_result]
 import ../src/moepkg/hit_enter
@@ -89,9 +89,9 @@ suite "q in a running register":
 suite "q from a mapping":
   test "starts a recording":
     let e = newTestEditor("abc")
-    e.handlerManager.keyBindingRegistry.addKeySequenceMapping(
-      EditorMode.Normal, ",", "qz"
-    )
+    check e.handlerManager.keyBindingRegistry.addRuntimeMapping(
+      EditorMode.Normal, ",", "qz", asKeys = true
+    ) == ""
 
     e.press(",")
 
@@ -101,9 +101,9 @@ suite "q from a mapping":
   test "stops the recording and leaves the mapping key out of the register":
     let e = newTestEditor("abc")
     # A key sequence: a bare "q" would name the :q command.
-    e.handlerManager.keyBindingRegistry.addKeySequenceMapping(
-      EditorMode.Normal, ",", "q"
-    )
+    check e.handlerManager.keyBindingRegistry.addRuntimeMapping(
+      EditorMode.Normal, ",", "q", asKeys = true
+    ) == ""
 
     e.press("q", "a", "x", ",")
 
@@ -113,9 +113,9 @@ suite "q from a mapping":
 
   test "a mapping with a longer left-hand side drops all of it":
     let e = newTestEditor("abc")
-    e.handlerManager.keyBindingRegistry.addKeySequenceMapping(
-      EditorMode.Normal, ",m", "q"
-    )
+    check e.handlerManager.keyBindingRegistry.addRuntimeMapping(
+      EditorMode.Normal, ",m", "q", asKeys = true
+    ) == ""
 
     e.press("q", "a", "x", ",", "m")
 
@@ -126,9 +126,9 @@ suite "q from a mapping":
     # Vim leaves out only what the stopping key's fetch took: the left-hand
     # side goes with the first key it gives, and that one ran before the q.
     let e = newTestEditor("abc")
-    e.handlerManager.keyBindingRegistry.addKeySequenceMapping(
-      EditorMode.Normal, ",", "xq"
-    )
+    check e.handlerManager.keyBindingRegistry.addRuntimeMapping(
+      EditorMode.Normal, ",", "xq", asKeys = true
+    ) == ""
 
     e.press("q", "a", ",")
 
@@ -143,12 +143,12 @@ suite "q from a mapping":
 
   test "keys a right-hand side leaves held stand for no typed keys":
     let e = newTestEditor("abc\nabc")
-    e.handlerManager.keyBindingRegistry.addKeySequenceMapping(
-      EditorMode.Normal, "ggz", "l"
-    )
-    e.handlerManager.keyBindingRegistry.addKeySequenceMapping(
-      EditorMode.Normal, "Q", "jxgg", noremap = false
-    )
+    check e.handlerManager.keyBindingRegistry.addRuntimeMapping(
+      EditorMode.Normal, "ggz", "l", asKeys = true
+    ) == ""
+    check e.handlerManager.keyBindingRegistry.addRuntimeMapping(
+      EditorMode.Normal, "Q", "jxgg", noremap = false, asKeys = true
+    ) == ""
 
     # The q lets go of the g g that Q left held, then stops the recording.
     e.press("q", "a", "Q", "q")
@@ -160,12 +160,12 @@ suite "q from a mapping":
 
   test "a mapping fired by the timeout that stops drops its keys":
     let e = newTestEditor("abc")
-    e.handlerManager.keyBindingRegistry.addKeySequenceMapping(
-      EditorMode.Normal, ",", "q"
-    )
-    e.handlerManager.keyBindingRegistry.addKeySequenceMapping(
-      EditorMode.Normal, ",m", "x"
-    )
+    check e.handlerManager.keyBindingRegistry.addRuntimeMapping(
+      EditorMode.Normal, ",", "q", asKeys = true
+    ) == ""
+    check e.handlerManager.keyBindingRegistry.addRuntimeMapping(
+      EditorMode.Normal, ",m", "x", asKeys = true
+    ) == ""
 
     e.press("q", "a", "x", ",")
     check e.handleKeyMappingTimeout()
@@ -175,9 +175,9 @@ suite "q from a mapping":
 
   test "q let go when a mapping does not come drops only itself":
     let e = newTestEditor("abc\nabc")
-    e.handlerManager.keyBindingRegistry.addKeySequenceMapping(
-      EditorMode.Normal, "qw", "x"
-    )
+    check e.handlerManager.keyBindingRegistry.addRuntimeMapping(
+      EditorMode.Normal, "qw", "x", asKeys = true
+    ) == ""
 
     e.press("q", "a", "x", "q", "j")
 
@@ -187,9 +187,9 @@ suite "q from a mapping":
 
   test "q let go by the mapping timeout drops only itself":
     let e = newTestEditor("abc")
-    e.handlerManager.keyBindingRegistry.addKeySequenceMapping(
-      EditorMode.Normal, "qw", "x"
-    )
+    check e.handlerManager.keyBindingRegistry.addRuntimeMapping(
+      EditorMode.Normal, "qw", "x", asKeys = true
+    ) == ""
 
     e.press("q", "a", "x", "q")
     check e.macroState.isRecording
@@ -203,12 +203,12 @@ suite "The typed keys behind a mapping":
   test "the held keys a mapping completes when a later key breaks a longer one":
     # Vim 9.2 with `nmap a G` and `nmap ab gg`: recording `ax` keeps both.
     let e = newTestEditor("abc\nabc")
-    e.handlerManager.keyBindingRegistry.addKeySequenceMapping(
-      EditorMode.Normal, "a", "G"
-    )
-    e.handlerManager.keyBindingRegistry.addKeySequenceMapping(
-      EditorMode.Normal, "ab", "gg"
-    )
+    check e.handlerManager.keyBindingRegistry.addRuntimeMapping(
+      EditorMode.Normal, "a", "G", asKeys = true
+    ) == ""
+    check e.handlerManager.keyBindingRegistry.addRuntimeMapping(
+      EditorMode.Normal, "ab", "gg", asKeys = true
+    ) == ""
 
     e.press("q", "z", "a", "x", "q")
 
@@ -218,12 +218,12 @@ suite "The typed keys behind a mapping":
   test "a mapping cut off as recursive keeps its key":
     # Vim records a typed key as it reads it, whatever comes of it.
     let e = newTestEditor("abc")
-    e.handlerManager.keyBindingRegistry.addKeySequenceMapping(
-      EditorMode.Normal, ",", ";", noremap = false
-    )
-    e.handlerManager.keyBindingRegistry.addKeySequenceMapping(
-      EditorMode.Normal, ";", ",", noremap = false
-    )
+    check e.handlerManager.keyBindingRegistry.addRuntimeMapping(
+      EditorMode.Normal, ",", ";", noremap = false, asKeys = true
+    ) == ""
+    check e.handlerManager.keyBindingRegistry.addRuntimeMapping(
+      EditorMode.Normal, ";", ",", noremap = false, asKeys = true
+    ) == ""
 
     e.press("q", "z", ",", "x", "q")
 
@@ -243,9 +243,9 @@ suite "Recording":
 
   test "keys replayed from a mapping are not recorded":
     let e = newTestEditor("abc")
-    e.handlerManager.keyBindingRegistry.addKeySequenceMapping(
-      EditorMode.Normal, ",", "x"
-    )
+    check e.handlerManager.keyBindingRegistry.addRuntimeMapping(
+      EditorMode.Normal, ",", "x", asKeys = true
+    ) == ""
 
     e.press("q", "a", ",")
 
@@ -263,9 +263,9 @@ suite "Recording":
 
   test "keys typed after a held register name are recorded":
     let e = newTestEditor("abc")
-    e.handlerManager.keyBindingRegistry.addKeySequenceMapping(
-      EditorMode.Normal, "gd", "l"
-    )
+    check e.handlerManager.keyBindingRegistry.addRuntimeMapping(
+      EditorMode.Normal, "gd", "l", asKeys = true
+    ) == ""
 
     e.press("q", "g", "x")
 
@@ -311,9 +311,9 @@ suite "Recording":
 suite "Keys let go by the key router":
   test "a key after a held one meets what that one opened":
     let e = newTestEditor("abc")
-    e.handlerManager.keyBindingRegistry.addKeySequenceMapping(
-      EditorMode.Normal, ":x", "l"
-    )
+    check e.handlerManager.keyBindingRegistry.addRuntimeMapping(
+      EditorMode.Normal, ":x", "l", asKeys = true
+    ) == ""
 
     e.press(":", "w")
 
