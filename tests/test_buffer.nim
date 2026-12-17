@@ -4634,9 +4634,8 @@ suite "Buffer - an external reload lands as an edit":
     check buf.undoStack.len == 0
 
   test "Undoing a reload puts the changelist back on the lines it names (PieceTable)":
-    # Auto never lands a reload on PieceTable: the per-reload byte cap is 1MB
-    # and auto only picks PieceTable at 10MB. Pinning is the only way the
-    # snapshot inverse copy of reloadChangeList is exercised.
+    # Pinned, as auto picks PieceTable only from 1 MiB, about where the byte cap
+    # stops a reload from landing as an edit.
     setAutoBackendMode(false)
     setConfiguredBackend(PieceTable)
     defer:
