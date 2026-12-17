@@ -2255,8 +2255,11 @@ template shiftPerLineArrayAcross(
     arr: untyped, freshValue: untyped, rows: openArray[RowSpan]
 ) =
   ## Shift a per-line side array across `rows` in one pass when they go top
-  ## down, else one by one.
-  if rows.len == 1 or not rows.shiftsTopDown(arr.len):
+  ## down, else one by one. No rows leave it be: a rebuilt `lineMarkers` would
+  ## stop sharing its storage with the undo entries.
+  if rows.len == 0:
+    discard
+  elif rows.len == 1 or not rows.shiftsTopDown(arr.len):
     for r in rows:
       shiftPerLineArray(arr, freshValue, r)
   else:
