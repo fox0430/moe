@@ -113,8 +113,8 @@ type
     rrWaiting
       ## The keys at the head of the typeahead start a longer mapping: the
       ## router holds them for more. `waitsForTimeout` is true for
-      ## runtime-mapping prefixes (timer should be armed); built-in sequence
-      ## prefixes never time out (Vim spec).
+      ## runtime-mapping prefixes (`nextTimeoutMs` says whether to arm the
+      ## timer); built-in sequence prefixes never time out (Vim spec).
     rrCancelled ## Escape consumed pending state.
     rrUnhandled
       ## From `routeHead`: no mapping takes the key at the head of the

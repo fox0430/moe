@@ -637,6 +637,8 @@ Special mode sections (`Filer`, `LogViewer`, `Help`, `BufferManager`, `BackupMan
 
 `[KeyMapping.Command]` applies to every line you type into, as Vim's `cmap` does: the `:` command line, the `/` and `?` search line, and the LSP rename prompt.
 
+When you pause partway through the keys of a mapping to a key sequence for longer than `timeoutlen` (1000 ms by default, in the `[Standard]` table), moe gives up on that mapping and runs the keys typed so far without it, as Vim does. So the first `j` of an Insert mode `"jj"` mapping is typed after the pause. In the special modes this applies to mappings to commands as well. Unlike Vim, the Normal and Visual modes keep waiting while the keys typed so far would run nothing: `Space` does nothing alone, so `"Space x" = "g g"` runs however long you pause after `Space`. After a count, a register name (`"a`), an operator or Insert mode's `Ctrl-o`, after a key that waits for a character (`f`, `r`, `m`), and in the Visual modes over a running terminal job, they give up as Vim does.
+
 ```toml
 # Apply to all modes (except CommandLine)
 [KeyMapping.All]

@@ -11862,13 +11862,68 @@ suite "handleKeyCombo - which keys a mapping takes, as in Vim":
 
     check e.cursor.line == 1
     check e.keyRouter.isHoldingKeys
-    check e.keyRouter.nextTimeoutMs() > 0
+    check e.keyMappingTimeoutMs() > 0
 
     check e.handleKeyMappingTimeout()
 
     check e.cursor.line == 0
     check not e.keyRouter.isHoldingKeys
     check e.activeBuffer.len == 3
+
+  test "the keys after an unbound one run at the timeout":
+    let e = createEditorForMappings("one\ntwo\nthree")
+    e.map(EditorMode.Visual, "Space j x", "g g")
+
+    e.press("v", "Space")
+    check e.keyMappingTimeoutMs() == 0
+    e.press("j")
+    check e.keyMappingTimeoutMs() > 0
+    check e.handleKeyMappingTimeout()
+
+    check e.state.mode == EditorMode.Visual
+    check e.cursor.line == 1
+
+  test "the U that doubles gU times out":
+    let e = createEditorForMappings("one")
+    e.map(EditorMode.Normal, "U x", "C-r")
+
+    e.press("U")
+    check e.keyMappingTimeoutMs() == 0
+    check e.handleKeyMappingTimeout()
+
+    e.press("g", "U", "U")
+    check e.keyMappingTimeoutMs() > 0
+    check e.handleKeyMappingTimeout()
+
+    check e.activeBuffer.getLine(0) == "ONE"
+
+  test "an unbound key times out to end a waiting operator or Ctrl-o":
+    let e = createEditorForMappings("one")
+    e.map(EditorMode.Normal, "Q q", "g g")
+
+    e.press("d", "Q")
+    check e.keyMappingTimeoutMs() > 0
+    check e.handleKeyMappingTimeout()
+    check e.state.pendingInput.pendingOperator.isNone
+
+    e.press("i", "C-o", "Q")
+    check e.keyMappingTimeoutMs() > 0
+    check e.handleKeyMappingTimeout()
+    check e.state.mode == EditorMode.Insert
+
+  test "Visual's A over a terminal job times out":
+    let e = createEditorForMappings("one")
+    e.windowManager.windows[0].modeState = ModeState(
+      kind: mskTerminal,
+      terminal: TerminalState(inTerminalNormal: true, exitCode: none(int)),
+    )
+    e.map(EditorMode.Visual, "A x", "g g")
+
+    e.press("v", "A")
+    check e.keyMappingTimeoutMs() > 0
+    check e.handleKeyMappingTimeout()
+
+    check e.state.mode == EditorMode.Terminal
 
 suite "handleKeyCombo - temporary messages, as at Vim's hit-enter prompt":
   proc createEditorWithMessages(content: string): Editor =
