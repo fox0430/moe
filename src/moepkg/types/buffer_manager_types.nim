@@ -28,6 +28,9 @@ import std/options
 import list_viewer_types, ../unicode_utils
 export list_viewer_types
 
+const CurrentBufferMark* = "%"
+  ## Marks the current buffer wherever buffers are listed, as Vim's `:ls` does.
+
 type
   BufferEntry* = object ## Represents a buffer entry in the buffer manager list
     number*: int
@@ -51,10 +54,14 @@ type
     isActive*: bool
 
 proc formatMark*(entry: BufferEntry): string =
-  ## What a buffer entry shows left of its name: active mark, number and
+  ## What a buffer entry shows left of its name: current mark, number and
   ## modified mark.
   let
-    activeMark = if entry.active: "* " else: "  "
+    activeMark =
+      if entry.active:
+        CurrentBufferMark & " "
+      else:
+        "  "
     modifiedMark = if entry.modified: "[+] " else: "    "
   activeMark & $entry.number & ": " & modifiedMark
 

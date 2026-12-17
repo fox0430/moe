@@ -26,7 +26,7 @@ import std/[options, strutils]
 
 import pkg/results
 
-import ../types/editor_types
+import ../types/[buffer_manager_types, editor_types]
 import ../[types, buffer, editor_persist, unicode_utils, display_path]
 import files, grep
 
@@ -69,7 +69,7 @@ proc bufferItems(e: Editor, current: BufferId): PickerContents =
     width = max(width, ($b.id.int).len)
   for b in e.buffers:
     let prefix =
-      align($b.id.int, width) & " " & (if b.id == current: "%" else: " ") &
+      align($b.id.int, width) & " " & (if b.id == current: CurrentBufferMark else: " ") &
       (if b.isModified: "+" else: " ") & " "
     result.items.add item(
       prefix, b.canonicalLabel, PickerTarget(kind: ptkBuffer, buffer: b.id)
