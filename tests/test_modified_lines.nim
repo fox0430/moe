@@ -17,7 +17,7 @@
 #                                                                              #
 #[############################################################################]#
 
-import std/[options, unittest]
+import std/[deques, options, unittest]
 
 import pkg/celina
 
@@ -754,6 +754,42 @@ suite "LineMarkers - PieceTable snapshot (CowSeq) undo/redo":
     check b.getLineMarker(0) == some(GitAdded)
     check b.getLineMarker(1) == some(GitDeleted)
     check b.getLine(2) == "cZ"
+
+suite "LineMarkers - shared with the undo entries":
+  proc entryMarkers(change: BufferChange): CowSeq[Option[LineMarkerKind]] =
+    if change.kind == ckSnapshot:
+      change.snapshotLineMarkers
+    else:
+      change.savedLineMarkers
+
+  for backend in BufferBackend:
+    test "an edit that keeps the rows does not copy the markers (" & $backend & ")":
+      let b = newTextBuffer("a\nbb\nc", backend = backend)
+      b.setLineMarker(1, GitChanged)
+      let before = b.lineMarkers
+
+      check b.insertText(BufferPosition(line: 0, column: 0), "x").isOk
+      check b.deleteChar(BufferPosition(line: 1, column: 0)).isOk
+      check b.replaceLine(2, "z").isOk
+      check b.getTextString() == "xa\nb\nz"
+      check b.lineMarkers.sharesStorage(before)
+      check b.undoStack.len == 3
+      for change in b.undoStack:
+        check change.entryMarkers.sharesStorage(before)
+
+      check b.undo(3).isOk
+      check b.getTextString() == "a\nbb\nc"
+      check b.lineMarkers.sharesStorage(before)
+      check b.redoStack.len == 3
+      for change in b.redoStack:
+        check change.entryMarkers.sharesStorage(before)
+
+      check b.redo(3).isOk
+      check b.getTextString() == "xa\nb\nz"
+      check b.lineMarkers.sharesStorage(before)
+      check b.undoStack.len == 3
+      for change in b.undoStack:
+        check change.entryMarkers.sharesStorage(before)
 
 suite "Transaction - rollback then edit (no stale delta base)":
   test "rollbackTransaction then a fresh edit + undo restores cleanly":
