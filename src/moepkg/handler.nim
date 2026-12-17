@@ -1905,6 +1905,18 @@ proc handleEvent*(e: Editor, event: Event): bool =
   e.asInput:
     result = e.noteQuit(e.dispatchEvent(event))
 
+proc keyMappingTimeoutMs*(e: Editor): int =
+  ## How long the frontend waits for a key before it calls
+  ## `handleKeyMappingTimeout`. Zero for no timeout.
+  # An unbound key ends the command being built or the one Ctrl-o waits for,
+  # and doubles an operator (`gUU`).
+  var alwaysRuns = e.hasPendingBuiltinInput or e.state.insertResume != irNone
+  when not defined(moe.embedded):
+    # Visual's `A` goes back to the job with no binding.
+    alwaysRuns =
+      alwaysRuns or (e.state.mode.isVisualAllMode and e.activeWindow.hasTerminalJob)
+  e.keyRouter.nextTimeoutMs(e.routerMode, alwaysRuns)
+
 proc handleKeyMappingTimeout*(e: Editor): bool =
   ## Handle the key mapping timeout. False when the editor decided to quit.
   # Keys ran, but no input came for the frontend to draw after.

@@ -38,7 +38,9 @@
 ##
 ## - `processKey`'s sequence FSM lives in `key_bindings` and is the only writer;
 ##   every other toucher goes through named registry APIs (`isWaitingForChar`,
-##   `clearSequence`, `hasActiveSequence`).
+##   `clearSequence`, `hasActiveSequence`). The one exception is `heldKeysRun`,
+##   which tries the held keys through `processKey` and puts the state back, so
+##   `processKey` must keep no state of a sequence outside `sequenceState`.
 ## - All of those callers (the Normal dispatcher included) hold the registry but
 ##   not the router. Relocating the storage into the router would force
 ##   either router wiring into `NormalModeHandler`/`CommandExecutionContext`/
@@ -62,15 +64,6 @@ proc newKeyRouter*(registry: KeyBindingRegistry, policy: TimeoutPolicy): KeyRout
 proc updatePolicy*(router: KeyRouter, policy: TimeoutPolicy) {.inline.} =
   ## Update the timeout policy (call when config reloads).
   router.policy = policy
-
-proc nextTimeoutMs*(router: KeyRouter): int =
-  ## Return the milliseconds the main loop should arm an application timeout
-  ## for. Zero means no timeout is needed.
-  if not router.policy.enabled or router.policy.timeoutlen <= 0:
-    return 0
-  if router.held > 0:
-    return router.policy.timeoutlen
-  return 0
 
 proc isHoldingKeys*(router: KeyRouter): bool =
   ## True while runtime-mapping keys wait for the rest of a mapping.
@@ -191,7 +184,8 @@ proc routeHead*(
   if not (ends or broken):
     for m in mappings:
       if m.triggerKeys.len > combos.len and m.triggerKeys.startsWith(combos):
-        # If no key comes within timeoutlen, the timeout decides.
+        # If no key comes within timeoutlen, the timeout decides, unless the
+        # held keys would run nothing (`nextTimeoutMs`).
         router.held = keys.len
         return RouteResult(kind: rrWaiting, waitsForTimeout: true)
   var taken = none(RuntimeKeyMapping)
@@ -261,3 +255,54 @@ proc resolveBuiltin*(
   if registry.hasActiveSequence():
     return RouteResult(kind: rrWaiting, waitsForTimeout: false)
   return RouteResult(kind: rrUnhandled, key: combo)
+
+proc heldKeysRun(router: KeyRouter, mode: EditorMode): bool =
+  ## True unless the held keys, let go with no command being built, would
+  ## surely run nothing, as Space in Normal, which only starts built-in
+  ## sequences. Only Normal and Visual have such keys. Walks the keys as the
+  ## mode handlers resolve them, on a scratch sequence state.
+  if mode notin {
+    EditorMode.Normal, EditorMode.Visual, EditorMode.VisualLine, EditorMode.VisualBlock
+  }:
+    return true
+  let
+    registry = router.registry
+    mappings = router.mappingsFor(mode)
+    saved = registry.sequenceState
+  var keys: seq[KeyCombo]
+  for i in 0 ..< router.held:
+    keys.add router.typeahead[i].input.combo
+  registry.clearSequence()
+  defer:
+    registry.sequenceState = saved
+  for i, key in keys:
+    # A key in the middle of a sequence is used up by it, mapped or not.
+    let startsCommand = not registry.hasPendingKeys
+    if startsCommand:
+      if key.isEscOrCtrlC:
+        return true
+      for m in mappings:
+        if keys.toOpenArray(i, keys.high).startsWith(m.triggerKeys):
+          return true
+    var route = registry.resolveBuiltin(mode, key)
+    if route.kind == rrUnhandled and startsCommand and
+        mode in {EditorMode.VisualLine, EditorMode.VisualBlock}:
+      # They run Visual's bindings as well.
+      route = registry.resolveBuiltin(EditorMode.Visual, key)
+    if route.kind == rrCommand:
+      return true
+    if registry.hasActiveSequence and not registry.isMidSequence:
+      # A count, or a command that waits for its operand.
+      return true
+  false
+
+proc nextTimeoutMs*(router: KeyRouter, mode: EditorMode, alwaysRuns: bool): int =
+  ## Return the milliseconds the main loop should arm an application timeout
+  ## for, with the mappings of `mode`. Zero means no timeout is needed: no keys
+  ## are held, or they would run nothing. `alwaysRuns` is true when even an
+  ## unbound key does something where the editor is.
+  if not router.policy.enabled or router.policy.timeoutlen <= 0 or router.held == 0:
+    return 0
+  if alwaysRuns or router.heldKeysRun(mode):
+    return router.policy.timeoutlen
+  return 0

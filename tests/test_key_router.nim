@@ -307,14 +307,14 @@ suite "KeyRouter - cancel and accessors":
 
   test "nextTimeoutMs returns 0 when no mapping prefix pending":
     let router = newRouter()
-    check router.nextTimeoutMs() == 0
+    check router.nextTimeoutMs(EditorMode.Insert, alwaysRuns = false) == 0
 
   test "nextTimeoutMs returns timeoutlen while runtime mapping prefix pending":
     let router = newRouter()
     router.registry.addKeySeqMapping(EditorMode.Insert, "jj", "Escape")
     discard router.feedKey(EditorMode.Insert, toKeyCombo('j'))
 
-    check router.nextTimeoutMs() == 100
+    check router.nextTimeoutMs(EditorMode.Insert, alwaysRuns = false) == 100
 
   test "nextTimeoutMs returns 0 when policy disabled":
     let router = newRouter()
@@ -322,16 +322,137 @@ suite "KeyRouter - cancel and accessors":
     router.registry.addKeySeqMapping(EditorMode.Insert, "jj", "Escape")
     discard router.feedKey(EditorMode.Insert, toKeyCombo('j'))
 
-    check router.nextTimeoutMs() == 0
+    check router.nextTimeoutMs(EditorMode.Insert, alwaysRuns = false) == 0
 
   test "updatePolicy changes the timeoutlen reflected by nextTimeoutMs":
     let router = newRouter() # initial timeoutlen: 100
     router.registry.addKeySeqMapping(EditorMode.Insert, "jj", "Escape")
     discard router.feedKey(EditorMode.Insert, toKeyCombo('j'))
 
-    check router.nextTimeoutMs() == 100
+    check router.nextTimeoutMs(EditorMode.Insert, alwaysRuns = false) == 100
     router.updatePolicy(TimeoutPolicy(timeoutlen: 500, enabled: true))
-    check router.nextTimeoutMs() == 500
+    check router.nextTimeoutMs(EditorMode.Insert, alwaysRuns = false) == 500
+
+suite "KeyRouter - held keys that run nothing do not time out":
+  proc newBuiltinRouter(): KeyRouter =
+    result = newRouter()
+    result.registry.setupDefaultBindings()
+
+  proc timeoutAfter(router: KeyRouter, mode: EditorMode, keys: string): int =
+    for c in keys:
+      let route = router.feedKey(mode, toKeyCombo(c))
+      doAssert route.kind == rrWaiting
+    router.nextTimeoutMs(mode, alwaysRuns = false)
+
+  test "Space in Normal, which only starts built-in sequences":
+    let router = newBuiltinRouter()
+    router.registry.addKeySeqMapping(EditorMode.Normal, "Space f w", "g g")
+
+    check router.timeoutAfter(EditorMode.Normal, " ") == 0
+    check router.timeoutAfter(EditorMode.Normal, "f") == 0
+
+    let route = router.feedKey(EditorMode.Normal, toKeyCombo('w'))
+    check route.kind == rrRunMapping
+
+  test "Space in the Visual modes, which is not bound":
+    for mode in [EditorMode.Visual, EditorMode.VisualLine, EditorMode.VisualBlock]:
+      let router = newBuiltinRouter()
+      router.registry.addKeySeqMapping(mode, "Space x", "g g")
+      check router.timeoutAfter(mode, " ") == 0
+
+  test "a key that runs alone times out":
+    let router = newBuiltinRouter()
+    router.registry.addKeySeqMapping(EditorMode.Normal, "j k", "g g")
+    check router.timeoutAfter(EditorMode.Normal, "j") == 100
+
+  test "a Visual binding VisualLine runs times out":
+    let router = newBuiltinRouter()
+    router.registry.addKeySeqMapping(EditorMode.VisualLine, "j k", "g g")
+    check router.timeoutAfter(EditorMode.VisualLine, "j") == 100
+
+  test "a count times out":
+    let router = newBuiltinRouter()
+    router.registry.addKeySeqMapping(EditorMode.Normal, "1 x", "g g")
+    check router.timeoutAfter(EditorMode.Normal, "1") == 100
+
+  test "a completed built-in sequence times out":
+    let router = newBuiltinRouter()
+    router.registry.addKeySeqMapping(EditorMode.Normal, "g g x", "G")
+    check router.timeoutAfter(EditorMode.Normal, "g") == 0
+    check router.timeoutAfter(EditorMode.Normal, "g") == 100
+
+  test "a completed shorter mapping times out":
+    let router = newBuiltinRouter()
+    router.registry.addKeySeqMapping(EditorMode.Normal, "Space f", "g g")
+    router.registry.addKeySeqMapping(EditorMode.Normal, "Space f w", "G")
+    check router.timeoutAfter(EditorMode.Normal, " ") == 0
+    check router.timeoutAfter(EditorMode.Normal, "f") == 100
+
+  test "a completed shorter command mapping times out":
+    let router = newBuiltinRouter()
+    discard
+      router.registry.addRuntimeMapping(EditorMode.Normal, "Space f", "goto-last-line")
+    router.registry.addKeySeqMapping(EditorMode.Normal, "Space f w", "G")
+    check router.timeoutAfter(EditorMode.Normal, " ") == 0
+    check router.timeoutAfter(EditorMode.Normal, "f") == 100
+
+  test "a key that runs after unbound ones are dropped times out":
+    let visual = newBuiltinRouter()
+    visual.registry.addKeySeqMapping(EditorMode.Visual, "Space j x", "g g")
+    check visual.timeoutAfter(EditorMode.Visual, " ") == 0
+    check visual.timeoutAfter(EditorMode.Visual, "j") == 100
+
+    # `Space f` is no built-in sequence, which uses the f up.
+    let normal = newBuiltinRouter()
+    normal.registry.addKeySeqMapping(EditorMode.Normal, "Space f j k", "g g")
+    check normal.timeoutAfter(EditorMode.Normal, " f") == 0
+    check normal.timeoutAfter(EditorMode.Normal, "j") == 100
+
+  test "a mapping that starts after an unbound key times out":
+    let router = newBuiltinRouter()
+    router.registry.addKeySeqMapping(EditorMode.Visual, "Space Q x", "g g")
+    router.registry.addKeySeqMapping(EditorMode.Visual, "Q", "G")
+    check router.timeoutAfter(EditorMode.Visual, " ") == 0
+    check router.timeoutAfter(EditorMode.Visual, "Q") == 100
+
+  test "a key that waits for its operand times out":
+    let router = newBuiltinRouter()
+    router.registry.addKeySeqMapping(EditorMode.Visual, "Space f w", "g g")
+    check router.timeoutAfter(EditorMode.Visual, " ") == 0
+    check router.timeoutAfter(EditorMode.Visual, "f") == 100
+
+  test "a sequence of Visual alone does not run in Visual Line":
+    let router = newBuiltinRouter()
+    discard
+      router.registry.addRuntimeMapping(EditorMode.Visual, "Space f", "goto-last-line")
+    router.registry.addKeySeqMapping(EditorMode.VisualLine, "Space f w", "g g")
+    check router.timeoutAfter(EditorMode.VisualLine, " f") == 0
+
+  test "alwaysRuns times out keys that run nothing alone":
+    let router = newBuiltinRouter()
+    check router.nextTimeoutMs(EditorMode.Normal, alwaysRuns = true) == 0
+    router.registry.addKeySeqMapping(EditorMode.Normal, "Space x", "g g")
+    check router.timeoutAfter(EditorMode.Normal, " ") == 0
+    check router.nextTimeoutMs(EditorMode.Normal, alwaysRuns = true) == 100
+
+  test "asking for the timeout keeps the command being built":
+    let router = newBuiltinRouter()
+    router.registry.addKeySeqMapping(EditorMode.Normal, "Space x", "g g")
+    discard router.registry.resolveBuiltin(EditorMode.Normal, toKeyCombo('3'))
+    check router.timeoutAfter(EditorMode.Normal, " ") == 0
+    check router.registry.sequenceState.numericPrefix == "3"
+    check not router.registry.hasPendingKeys
+
+  test "a key typed in Insert or sent to a terminal times out":
+    let router = newBuiltinRouter()
+    router.registry.addKeySeqMapping(EditorMode.Insert, "Space x", "Escape")
+    check router.timeoutAfter(EditorMode.Insert, " ") == 100
+
+    let terminal = newBuiltinRouter()
+    terminal.registry.addKeySeqMapping(EditorMode.Terminal, "Escape Escape", "C-\\ C-n")
+    let escape = toSpecialKeyCombo(skEscape)
+    check terminal.feedKey(EditorMode.Terminal, escape).kind == rrWaiting
+    check terminal.nextTimeoutMs(EditorMode.Terminal, alwaysRuns = false) == 100
 
 proc registerRmkCommand(
     reg: KeyBindingRegistry, mode: EditorMode, lhs, rhs, commandId: string

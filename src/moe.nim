@@ -437,8 +437,8 @@ proc runEditor(
           # Otherwise the tick ends the session once the owed hooks are done.
           return if editor.exitWaitState == ewsReady: erQuit else: erContinue
 
-        # Armed while the router holds keys; it owns policy and the held keys.
-        app.setApplicationTimeout(editor.keyRouter.nextTimeoutMs())
+        # Armed while the router holds keys that would run something if let go.
+        app.setApplicationTimeout(editor.keyMappingTimeoutMs())
 
         return erContinue
 
@@ -447,7 +447,7 @@ proc runEditor(
         discard editor.handleKeyMappingTimeout()
         editor.applyFrontendRequests(app)
         # Keys let go can be held again, and they wait anew.
-        app.setApplicationTimeout(editor.keyRouter.nextTimeoutMs())
+        app.setApplicationTimeout(editor.keyMappingTimeoutMs())
         await editor.handlePendingAsyncOperations(frontendHooks)
         if editor.exitWaitState == ewsReady:
           return trQuit
