@@ -2681,7 +2681,7 @@ suite "renderSplitView - Buffer manager colors":
 
     var row = -1
     for y in 0 ..< buffer.area.height:
-      if buffer.rowText(y, 2) == "* ":
+      if buffer.rowText(y, 2) == "% ":
         row = y
     check row >= 0
     if row >= 0:

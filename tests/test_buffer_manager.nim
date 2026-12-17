@@ -257,7 +257,7 @@ suite "BufferEntry - formatMark":
   test "Format active unmodified entry":
     let entry =
       BufferEntry(number: 0, name: "/path/to/file.nim", modified: false, active: true)
-    check entry.formatMark == "* 0:     "
+    check entry.formatMark == "% 0:     "
 
   test "Format inactive modified entry":
     let entry =
@@ -267,7 +267,7 @@ suite "BufferEntry - formatMark":
   test "Format active modified entry":
     let entry =
       BufferEntry(number: 2, name: "/path/to/file.nim", modified: true, active: true)
-    check entry.formatMark == "* 2: [+] "
+    check entry.formatMark == "% 2: [+] "
 
   test "Format inactive unmodified entry":
     let entry =
@@ -299,7 +299,7 @@ suite "createBufferManagerTextBuffer - names and marks":
       ]
     )
 
-    check state.mark(0) == "* 9:      "
+    check state.mark(0) == "% 9:      "
     check state.mark(1) == "  10: [+] "
     check state.markWidth == 10
 
