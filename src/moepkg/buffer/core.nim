@@ -810,8 +810,7 @@ type
     # `replaceStorage`, which move `contentVersion` first.
     storage: BufferStorage
 
-const AutoBackendLargeFileThreshold* = 10 * 1024 * 1024
-  # 10 MB
+const AutoBackendLargeFileThreshold* = 1024 * 1024
   ## In auto-backend mode, a file at or above this size loads into PieceTable
   ## instead of GapBuffer (`chooseBackendForFile`). Crossing it is the only thing
   ## that makes a reload change the backend; the swap reassigns only

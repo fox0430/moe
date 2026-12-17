@@ -222,7 +222,7 @@ moe supports multiple buffer backend implementations. Each backend offers differ
 
 ### Auto (Default)
 
-Automatically selects the optimal backend based on file size. Files smaller than 10 MB use GapBuffer, and files 10 MB or larger use PieceTable.
+Automatically selects the optimal backend based on file size. Files smaller than 1 MiB use GapBuffer, and files 1 MiB or larger use PieceTable, which takes less memory for large files.
 
 ### GapBuffer
 
