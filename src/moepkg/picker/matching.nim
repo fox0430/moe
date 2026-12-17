@@ -61,24 +61,27 @@ type
     fuzzy: bool
     order: PickerOrder
     items: PickerItemsView
+    growing: bool ## More items may come for this query
 
   Made* = object ## A list the matching thread made, or why it made none.
     gen*: int
     query*: string
     fuzzy*: bool
     covered*: int
-    ranks*: seq[FuzzyRank]
+    ranks*: RankList
     failed*: bool ## The list is empty for a failure, not for no match
 
   Shared = object
     lock: Lock
-    wake: Cond ## For the thread: a request came
+    wake: Cond ## For the thread: a request or `pagesBack`
     idle: Cond ## For a stop: the thread let go of a session
     mainIdle: Cond ## For a run waiting on the main thread
     gen: Atomic[int] ## The latest request's; a run that sees another stops
     asked: bool ## `request` waits for the thread
     request: Request
     running: ptr PickerMatchStateObj ## The session the thread works for
+    growing: bool ## The last request taken's
+    pagesBack: bool ## The thread is to call `settlePages`
     hasMade: bool
     made: Made
     madeFor: ptr PickerMatchStateObj
@@ -88,7 +91,8 @@ type
     mainBusy: Atomic[bool]
     held: Atomic[bool] ## For tests: runs wait until let go
     failing: Atomic[bool] ## For tests: each merge fails, as a bug in one would
-    holdingInserts: Atomic[bool] ## For tests: inserts wait for a newer request
+    holdingInserts: Atomic[bool]
+      ## For tests: inserts wait for a newer request or until let go
     heldInInsert: Atomic[bool] ## For tests: an insert waited so
     inserts: Atomic[int] ## For tests: segments merged by inserting the few
     when not defined(windows):
@@ -110,11 +114,11 @@ type
     againLen: int
     first: int ## The items from here on are matched after them
     gen: int
-    outs: ptr UncheckedArray[seq[FuzzyRank]]
+    outs: ptr UncheckedArray[RankList]
 
   MergeJob = object
     view: View
-    lists: ptr UncheckedArray[seq[FuzzyRank]]
+    lists: ptr UncheckedArray[RankList]
     listCount: int
     splitters: ptr UncheckedArray[FuzzyRank]
     splitterCount: int
@@ -137,6 +141,21 @@ let held = create(seq[Held])
   ## What the thread may read, its references the main thread's alone. Never
   ## freed: the thread may still run as the process ends.
 
+when not defined(release):
+  var locksHeld {.threadvar.}: int ## This thread holds `s.lock`
+
+template locked(s: ptr Shared, body: untyped) =
+  ## `body` holding `s.lock`. Drop no `PageSeq` in it: its hook takes the lock.
+  withLock s.lock:
+    when defined(release):
+      body
+    else:
+      inc locksHeld
+      try:
+        body
+      finally:
+        dec locksHeld
+
 # Waiting on the other thread ------------------------------------------------
 
 proc stale(s: ptr Shared, gen: int): bool =
@@ -151,7 +170,7 @@ proc mustWait(s: ptr Shared): bool =
 proc waitForMain(s: ptr Shared, gen: int) =
   ## On a lone CPU, let a busy main thread have it.
   if s.mustWait:
-    withLock s.lock:
+    s.locked:
       while s.mustWait and not s.stale(gen):
         wait(s.mainIdle, s.lock)
 
@@ -219,7 +238,7 @@ proc matchChunk(j: ptr MatchJob, first, last: int) {.nimcall, gcsafe, raises: []
   {.cast(gcsafe).}:
     let s = shared
   var matcher: FuzzyMatcher
-  var ranks: seq[FuzzyRank]
+  var ranks: RankList
   let empty = j.pattern[].isEmpty
   var at = first
   while at < last:
@@ -264,7 +283,7 @@ proc insertFew(
   template look() =
     if s.threaded and s.holdingInserts.load(moRelaxed):
       s.heldInInsert.store(true)
-      while not s.stale(j.gen):
+      while s.holdingInserts.load(moRelaxed) and not s.stale(j.gen):
         sleep(1)
     if s.stale(j.gen):
       return false
@@ -309,13 +328,15 @@ proc mergeSegment(j: ptr MergeJob, first, last: int) {.nimcall, gcsafe, raises: 
     var his = newSeq[int](j.listCount)
     var at = 0
     for k in 0 ..< j.listCount:
-      los[k] = (if part == 0: 0
-      else: v.lowerBound(j.lists[k], j.splitters[part - 1]))
+      los[k] = (
+        if part == 0: 0
+        else: v.lowerBound(j.lists[k].toOpenArray, j.splitters[part - 1])
+      )
       his[k] =
         if part == j.splitterCount:
           j.lists[k].len
         else:
-          v.lowerBound(j.lists[k], j.splitters[part])
+          v.lowerBound(j.lists[k].toOpenArray, j.splitters[part])
       at += los[k]
     if j.listCount == 2:
       # As a list grows, the items added since: a heap compares for each rank
@@ -373,8 +394,8 @@ proc mergeSegment(j: ptr MergeJob, first, last: int) {.nimcall, gcsafe, raises: 
         down(heap, 0)
 
 proc mergeLists(
-    s: ptr Shared, view: View, lists: var seq[seq[FuzzyRank]], gen: int
-): Option[seq[FuzzyRank]] =
+    s: ptr Shared, view: View, lists: var seq[RankList], gen: int, spare: var PageBuffer
+): Option[RankList] =
   ## The sorted `lists` in one, merged in segments on the pool; none when a
   ## newer request came.
   var total = 0
@@ -387,8 +408,8 @@ proc mergeLists(
     for list in lists.mitems:
       if list.len > 0:
         return some(move list)
-    return some(newSeq[FuzzyRank]())
-  var merged = newSeqUninit[FuzzyRank](total)
+    return some(RankList())
+  var merged = newPageSeqUninit[FuzzyRank](total, spare)
   # Splitters from a sample of every list, so the segments are about even.
   var samples: seq[FuzzyRank]
   let step = max(1, total div (s.parts * 16))
@@ -409,7 +430,7 @@ proc mergeLists(
         splitters.add rank
   var job = MergeJob(
     view: view,
-    lists: cast[ptr UncheckedArray[seq[FuzzyRank]]](lists[0].addr),
+    lists: cast[ptr UncheckedArray[RankList]](lists[0].addr),
     listCount: lists.len,
     splitters:
       if splitters.len > 0:
@@ -417,14 +438,14 @@ proc mergeLists(
       else:
         nil,
     splitterCount: splitters.len,
-    output: cast[ptr UncheckedArray[FuzzyRank]](merged[0].addr),
+    output: merged.writableDataOf,
     gen: gen,
   )
   block:
     var run = startChunks(s.pool, splitters.len + 1, 1, mergeSegment, addr job)
     run.wait()
   if s.stale(gen):
-    return none(seq[FuzzyRank])
+    return none(RankList)
   some(merged)
 
 proc matchSome(
@@ -433,13 +454,14 @@ proc matchSome(
     pattern: var FuzzyPattern,
     again: openArray[FuzzyRank],
     first, last, gen: int,
-): Option[seq[FuzzyRank]] =
+    spare: var PageBuffer,
+): Option[RankList] =
   ## The ranks of the items of `again` and of `first ..< last`, sorted; none
   ## when a newer request came.
   let count = again.len + max(last - first, 0)
   if count == 0:
-    return some(newSeq[FuzzyRank]())
-  var lists = newSeq[seq[FuzzyRank]]((count + ChunkItems - 1) div ChunkItems)
+    return some(RankList())
+  var lists = newSeq[RankList]((count + ChunkItems - 1) div ChunkItems)
   var job = MatchJob(
     view: view,
     pattern: addr pattern,
@@ -451,7 +473,7 @@ proc matchSome(
     againLen: again.len,
     first: first,
     gen: gen,
-    outs: cast[ptr UncheckedArray[seq[FuzzyRank]]](lists[0].addr),
+    outs: cast[ptr UncheckedArray[RankList]](lists[0].addr),
   )
   block:
     var run = startChunks(s.pool, count, ChunkItems, matchChunk, addr job)
@@ -460,8 +482,8 @@ proc matchSome(
     run.stop()
     run.wait()
   if s.stale(gen):
-    return none(seq[FuzzyRank])
-  s.mergeLists(view, lists, gen)
+    return none(RankList)
+  s.mergeLists(view, lists, gen, spare)
 
 proc learnKeyRanks(
     st: ptr PickerMatchStateObj, order: PickerOrder, pattern: FuzzyPattern
@@ -472,26 +494,28 @@ proc learnKeyRanks(
     return
   assert st.ranks.len == st.covered, "an empty query ranks every item once"
   st.keyRanks.setLen st.covered
+  let places = st.keyRanks.writableDataOf
   var place = 0'i32
   for rank in st.ranks:
-    st.keyRanks[rank.index] = place
+    places[rank.index] = place
     inc place
 
 proc publish(s: ptr Shared, r: Request, made: sink Made, failure = "") =
   ## Give the main thread `made` and any `failure`, waking it unless a wake
   ## is still pending, so the pipe holds a byte or so.
   var wake: bool
-  withLock s.lock:
+  var old = made # Swapped for the one replaced, to drop it after the lock
+  s.locked:
     if failure.len > 0:
       s.failures.add failure
-    s.made = made
+    swap(s.made, old)
     s.madeFor = r.state
     s.hasMade = true
     wake = not s.signaled.exchange(true)
   if wake:
     s.signalMade()
 
-proc step(s: ptr Shared, r: var Request) =
+proc step(s: ptr Shared, r: var Request, spare: var PageBuffer) =
   ## Bring the session's state up to the request and give the list to the
   ## main thread, unless a newer request comes first: the state is then left
   ## as it was.
@@ -499,15 +523,16 @@ proc step(s: ptr Shared, r: var Request) =
   var pattern = initFuzzyPattern(r.query, r.fuzzy)
   var view = View(items: addr r.items, order: r.order)
   if st.keyRanks.len > 0:
-    view.keyRanks = cast[ptr UncheckedArray[int32]](st.keyRanks[0].addr)
+    view.keyRanks = st.keyRanks.dataOf
     view.known = st.keyRanks.len
   let count = r.items.count
-  var lists: seq[seq[FuzzyRank]]
-  var matched: Option[seq[FuzzyRank]]
+  var lists: seq[RankList]
+  var matched: Option[RankList]
+  var noSpare: PageBuffer # For a list merged into the one made below
   let sameQuery = st.made and st.query == r.query and st.fuzzy == r.fuzzy
   if sameQuery:
     # The same query: only the items added since.
-    matched = s.matchSome(view, pattern, [], st.covered, count, r.gen)
+    matched = s.matchSome(view, pattern, [], st.covered, count, r.gen, noSpare)
     if matched.isNone:
       return
     # Put back below when stopped: the merge leaves the lists as they were.
@@ -516,25 +541,28 @@ proc step(s: ptr Shared, r: var Request) =
       r.query.startsWith(st.query):
     # A longer or an added word matches fewer items: only the ones the last
     # query matched, then the items added since.
-    matched = s.matchSome(view, pattern, st.ranks, st.covered, count, r.gen)
+    matched =
+      s.matchSome(view, pattern, st.ranks.toOpenArray, st.covered, count, r.gen, spare)
     if matched.isNone:
       return
     lists = @[move matched.get]
   elif pattern.isEmpty and r.order != poArrival and st.keyRanks.len > 0:
-    # The items whose places are known are in order already.
-    var known = newSeq[FuzzyRank](st.keyRanks.len)
+    # The items whose places are known are in order already. Zeroed, so a
+    # hole in the places would only misorder.
+    var known = newPageSeq[FuzzyRank](st.keyRanks.len)
+    let slots = known.writableDataOf
     for item, place in st.keyRanks:
-      known[place] = FuzzyRank(index: item)
-    matched = s.matchSome(view, pattern, [], st.keyRanks.len, count, r.gen)
+      slots[place] = FuzzyRank(index: item)
+    matched = s.matchSome(view, pattern, [], st.keyRanks.len, count, r.gen, noSpare)
     if matched.isNone:
       return
     lists = @[move known, move matched.get]
   else:
-    matched = s.matchSome(view, pattern, [], 0, count, r.gen)
+    matched = s.matchSome(view, pattern, [], 0, count, r.gen, spare)
     if matched.isNone:
       return
     lists = @[move matched.get]
-  var ranks = s.mergeLists(view, lists, r.gen)
+  var ranks = s.mergeLists(view, lists, r.gen, spare)
   if ranks.isNone:
     if sameQuery:
       st.ranks = move lists[0]
@@ -549,15 +577,15 @@ proc step(s: ptr Shared, r: var Request) =
     r, Made(gen: r.gen, query: r.query, fuzzy: r.fuzzy, covered: count, ranks: st.ranks)
   )
 
-proc runStep(s: ptr Shared, r: var Request) =
+proc runStep(s: ptr Shared, r: var Request, spare: var PageBuffer) =
   ## `step`, a failure given to the main thread with an empty list. The state
   ## is reset, so the next step matches every item.
   try:
-    s.step(r)
+    s.step(r, spare)
   except CatchableError, Defect:
     let e = getCurrentException()
     r.state.made = false
-    r.state.keyRanks = @[]
+    r.state.keyRanks = PageSeq[int32]()
     s.publish(
       r,
       Made(
@@ -567,18 +595,49 @@ proc runStep(s: ptr Shared, r: var Request) =
     )
 
 proc matchingMain(s: ptr Shared) {.thread.} =
+  var spare: PageBuffer
+    ## For request `gen`'s next list, made a little longer as its items grow
+  var gen = -1 ## The last request taken
   while true:
     var r: Request
-    withLock s.lock:
-      while not s.asked:
+    var asked, keep: bool
+    s.locked:
+      while not s.asked and not s.pagesBack:
         wait(s.wake, s.lock)
-      r = move s.request
-      s.asked = false
-      s.running = r.state
-    s.runStep(r)
-    withLock s.lock:
-      s.running = nil
-      broadcast s.idle
+      s.pagesBack = false
+      if s.asked:
+        asked = true
+        r = move s.request
+        s.asked = false
+        s.running = r.state
+        # Even if no longer growing: this last list may take the spare.
+        keep = r.gen == gen
+        gen = r.gen
+        s.growing = r.growing
+      else:
+        keep = s.growing and not s.stale(gen)
+    settlePages(spare, keep)
+    if asked:
+      s.runStep(r, spare)
+      s.locked:
+        s.running = nil
+        broadcast s.idle
+        # The spare may be of no more use.
+        s.pagesBack = true
+
+proc settleSoon(s: ptr Shared) =
+  ## Have the thread call `settlePages`. Call holding the lock.
+  s.pagesBack = true
+  signal s.wake
+
+proc pagesBack() {.nimcall, gcsafe, raises: [].} =
+  ## The hook for `setPagesBackHook`.
+  {.cast(gcsafe).}:
+    let s = shared
+  when not defined(release):
+    assert locksHeld == 0, "a list of mapped pages dropped holding the lock"
+  s.locked:
+    s.settleSoon()
 
 # The main thread's side --------------------------------------------------
 
@@ -609,6 +668,7 @@ proc start(): ptr Shared =
   try:
     createThread(matchingThread, matchingMain, s)
     s.threaded = true
+    setPagesBackHook(pagesBack)
     s.pausing.store(processors == 1)
     s.mainBusy.store(busyDepth > 0)
   except ResourceExhaustedError:
@@ -635,7 +695,7 @@ proc letGo(s: ptr Shared, gone: var seq[Held]) =
 proc showBusy(s: ptr Shared, busy: bool) =
   s.mainBusy.store(busy)
   if not busy:
-    withLock s.lock:
+    s.locked:
       broadcast s.mainIdle
 
 proc setMainBusy*(busy: bool) =
@@ -654,7 +714,9 @@ proc nextGen*(): int =
   if s == nil:
     inc genBeforeStart
     return genBeforeStart
-  s.gen.fetchAdd(1) + 1
+  result = s.gen.fetchAdd(1) + 1
+  s.locked:
+    s.settleSoon()
 
 proc currentGen*(): int =
   if shared == nil:
@@ -669,9 +731,11 @@ proc askMatching*(
     fuzzy: bool,
     order: PickerOrder,
     items: PickerItems,
+    growing: bool,
 ) =
-  ## Ask for the list of `query` over `items`, as request `gen`. One asked
-  ## before and not taken by the thread yet is dropped.
+  ## Ask for the list of `query` over `items`, as request `gen`, `growing`
+  ## when more items may come. One asked before and not taken by the thread
+  ## yet is dropped.
   let s = start()
   var r = Request(
     state: cast[ptr PickerMatchStateObj](state),
@@ -680,12 +744,14 @@ proc askMatching*(
     fuzzy: fuzzy,
     order: order,
     items: items.view,
+    growing: growing,
   )
   if not s.threaded:
-    s.runStep(r)
+    var noSpare: PageBuffer # Nothing is given back to keep
+    s.runStep(r, noSpare)
     return
   var gone: seq[Held]
-  withLock s.lock:
+  s.locked:
     s.request = move r
     s.asked = true
     signal s.wake
@@ -699,6 +765,19 @@ proc askMatching*(
       held[].add Held(state: state, items: items.hold)
     s.letGo(gone)
 
+proc endGrowing*() =
+  ## The listing ended: the items asked for last grow no more.
+  let s = shared
+  if s == nil:
+    return
+  s.locked:
+    if s.asked:
+      # Its list may still take the spare.
+      s.request.growing = false
+    elif s.growing:
+      s.growing = false
+      s.settleSoon()
+
 proc takeMade*(state: PickerMatchState): Option[Made] =
   ## The last list the thread made for `state`, once.
   let s = shared
@@ -708,7 +787,7 @@ proc takeMade*(state: PickerMatchState): Option[Made] =
   if s.signaled.load():
     discard s.drainWakes()
   var gone: seq[Held]
-  withLock s.lock:
+  s.locked:
     s.signaled.store(false)
     if s.hasMade and s.madeFor == cast[ptr PickerMatchStateObj](state):
       s.hasMade = false
@@ -720,7 +799,7 @@ proc takeFailures*(): seq[string] =
   let s = shared
   if s == nil:
     return
-  withLock s.lock:
+  s.locked:
     result = move s.failures
 
 proc waitMade*(timeout: Duration) =
@@ -745,7 +824,8 @@ proc stopMatching*(state: PickerMatchState) =
   let st = cast[ptr PickerMatchStateObj](state)
   discard s.gen.fetchAdd(1)
   var gone: seq[Held]
-  withLock s.lock:
+  var made: Made # Dropped after the lock
+  s.locked:
     if s.asked and s.request.state == st:
       s.asked = false
       s.request = Request()
@@ -755,8 +835,9 @@ proc stopMatching*(state: PickerMatchState) =
     # A list made as the stop came: the items may change once it returns.
     if s.hasMade and s.madeFor == st:
       s.hasMade = false
-      s.made = Made()
+      made = move s.made
     s.letGo(gone)
+    s.settleSoon()
 
 proc matchingThreaded*(): bool =
   ## Whether the matching runs on a thread of its own.
@@ -782,7 +863,7 @@ proc holdMatching*(on: bool) =
   let s = start()
   s.held.store(on)
   if not on:
-    withLock s.lock:
+    s.locked:
       broadcast s.mainIdle
 
 proc failMerges*(on: bool) =
@@ -790,8 +871,8 @@ proc failMerges*(on: bool) =
   start().failing.store(on)
 
 proc holdInserts*(on: bool) =
-  ## For tests: make each insert of the few wait there for a newer request,
-  ## or not.
+  ## For tests: make each insert of the few wait for a newer request or until
+  ## let go, or let it go.
   let s = start()
   s.heldInInsert.store(false)
   s.holdingInserts.store(on)
@@ -811,7 +892,7 @@ proc madeGen*(state: PickerMatchState): int =
   let s = shared
   if s == nil or state.isNil:
     return
-  withLock s.lock:
+  s.locked:
     if s.hasMade and s.madeFor == cast[ptr PickerMatchStateObj](state):
       result = s.made.gen
 
@@ -820,7 +901,7 @@ proc matchingFor*(state: PickerMatchState): bool =
   let s = shared
   if s == nil or state.isNil:
     return false
-  withLock s.lock:
+  s.locked:
     result = s.running == cast[ptr PickerMatchStateObj](state)
 
 proc matchingStarted*(): bool =

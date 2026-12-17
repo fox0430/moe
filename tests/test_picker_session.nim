@@ -20,7 +20,7 @@
 import std/[algorithm, options, os, random, sequtils, strutils, times, unittest]
 
 import ../src/moepkg/types
-import ../src/moepkg/picker/session
+import ../src/moepkg/picker/[session, matching, picker_run]
 
 proc item(key: string): PickerItem =
   PickerItem(key: key, display: key, target: PickerTarget(kind: ptkFile, path: key))
@@ -826,3 +826,156 @@ suite "picker: the lists against a plain sort":
       s.advancePicker("f", fuzzy = true)
       check s.rows == s.reference("f", fuzzy = true)
       stopMatching(s.matchState)
+
+suite "picker: the lists' memory":
+  proc mappedKeys(count = 60000): seq[string] =
+    # Enough ranks for a list of mapped pages.
+    for i in 0 ..< count:
+      result.add "f" & $i
+
+  test "The list shown is the thread's, not a copy":
+    let s = sessionOf(mappedKeys())
+    s.advancePicker("f", fuzzy = true)
+    check s.matches.ranks.len == 60000
+    check s.matches.ranks.dataOf == s.matchState.ranks.dataOf
+    stopMatching(s.matchState)
+
+  test "Dropping items keeps the two lists one":
+    let s = sessionOf(mappedKeys())
+    s.advancePicker("f", fuzzy = true)
+    let p = s.matches.ranks.dataOf
+    s.dropItems(
+      proc(item: PickerItem): bool =
+        item.key != "f1"
+    )
+    check s.matches.ranks.len == 59999
+    check s.matches.ranks.dataOf == s.matchState.ranks.dataOf
+    check s.matches.ranks.dataOf == p
+    stopMatching(s.matchState)
+
+  when not defined(windows):
+    test "Lists given back while none grows are unmapped":
+      if not matchingThreaded():
+        skip()
+      else:
+        let s = sessionOf(mappedKeys())
+        s.advancePicker("f", fuzzy = true)
+        # The list of "f" goes from both threads.
+        s.advancePicker("f1", fuzzy = true)
+        var waited = 0
+        while pagesHeld() > 0 and waited < 2000:
+          sleep(1)
+          inc waited
+        check pagesHeld() == 0
+        stopMatching(s.matchState)
+
+    proc request(s: PickerSession, gen: int, query: string, growing: bool) =
+      if s.matchState.isNil:
+        s.matchState = PickerMatchState()
+      askMatching(s.matchState, gen, query, fuzzy = true, s.order, s.items, growing)
+
+    proc waitList(s: PickerSession): Made =
+      ## The list made of every item there is.
+      var waited = 0
+      while waited < 10_000:
+        let made = takeMade(s.matchState)
+        if made.isSome and made.get.covered == s.items.len:
+          return made.get
+        sleep(1)
+        inc waited
+
+    proc heldIs(n: int): bool =
+      ## Whether `n` buffers are held before long.
+      var waited = 0
+      while pagesHeld() != n and waited < 2000:
+        sleep(1)
+        inc waited
+      pagesHeld() == n
+
+    proc growingSession(gen: int, count = 60000): PickerSession =
+      ## A list made twice as the items grow: the first one's buffer is kept.
+      result = sessionOf(mappedKeys(count))
+      for _ in 0 ..< 2:
+        result.items.add item("f")
+        result.request(gen, "f", growing = true)
+        doAssert result.waitList.ranks.len == result.items.len
+      doAssert heldIs(1)
+
+    test "The spare kept while the items grow goes once they grow no more":
+      if not matchingThreaded():
+        skip()
+      else:
+        let s = growingSession(nextGen())
+        endGrowing()
+        check heldIs(0)
+        stopMatching(s.matchState)
+
+    test "The list asked for as the items end is made in the spare":
+      if not matchingThreaded():
+        skip()
+      else:
+        let gen = nextGen()
+        let s = growingSession(gen)
+        let maps = pagesMapped()
+        s.items.add item("f")
+        s.request(gen, "f", growing = false)
+        endGrowing()
+        check s.waitList.ranks.len == s.items.len
+        check pagesMapped() == maps
+        # The list it replaced goes, as the items grow no more.
+        check heldIs(0)
+        stopMatching(s.matchState)
+
+    test "The last list is made in the spare when asked for during a step":
+      if not matchingThreaded():
+        skip()
+      else:
+        let gen = nextGen()
+        # Long enough for an insert to look for a newer request.
+        let s = growingSession(gen, 200_000)
+        let maps = pagesMapped()
+        holdInserts(true)
+        try:
+          s.items.add item("f")
+          s.request(gen, "f", growing = true)
+          var waited = 0
+          while not heldInInsert() and waited < 10_000:
+            sleep(1)
+            inc waited
+          check heldInInsert()
+          s.items.add item("f")
+          s.request(gen, "f", growing = false)
+        finally:
+          holdInserts(false)
+        check s.waitList.ranks.len == s.items.len
+        check pagesMapped() == maps
+        check heldIs(0)
+        stopMatching(s.matchState)
+
+    test "A query matching nothing keeps no spare of the last one's":
+      if not matchingThreaded():
+        skip()
+      else:
+        let s = growingSession(nextGen())
+        s.request(nextGen(), "fz", growing = true)
+        check s.waitList.ranks.len == 0
+        check heldIs(0)
+        stopMatching(s.matchState)
+
+    test "An emptied query keeps no spare while the items grow":
+      if not matchingThreaded():
+        skip()
+      else:
+        let s = growingSession(nextGen())
+        s.run = PickerRun(kind: prkFiles) # Not ended
+        s.askPicker("", fuzzy = true)
+        check heldIs(0)
+        stopMatching(s.matchState)
+
+    test "A stop keeps no spare while the items grow":
+      if not matchingThreaded():
+        skip()
+      else:
+        let s = growingSession(nextGen())
+        stopMatching(s.matchState)
+        check heldIs(0)

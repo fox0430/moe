@@ -23,15 +23,20 @@
 import std/[monotimes, options, strutils]
 
 import ../buffer/core
+import ../page_seq
 import ../picker/[catalog, matcher, picker_run]
 
-export catalog, matcher, picker_run
+export catalog, matcher, picker_run, page_seq
 
 const
   PickerBlockShift = 10
   PickerBlockItems = 1 shl PickerBlockShift ## Items in a block of `PickerItems`
 
 type
+  RankList* = PageSeq[FuzzyRank]
+    ## Shared by the matching thread and the list shown. In pages, as it may
+    ## rank every item and is rebuilt as items come.
+
   PickerTargetKind* = enum
     ptkFile ## A path, opened where `:e` puts the cursor
     ptkBuffer ## A buffer of the editor
@@ -107,7 +112,7 @@ type
     everyItem*: bool
       ## An empty query: all the items, in the source's order. Not in
       ## another `PickerOrder`, which ranks them instead.
-    ranks*: seq[FuzzyRank]
+    ranks*: RankList
     covered*: int ## It answers for the first `covered` items
     scratch*: FuzzyMatcher
 
@@ -127,8 +132,8 @@ type
     query*: string
     fuzzy*: bool
     covered*: int
-    ranks*: seq[FuzzyRank]
-    keyRanks*: seq[int32]
+    ranks*: RankList
+    keyRanks*: PageSeq[int32]
       ## Out of `poArrival`, the first items' places in the session's order,
       ## from an empty query matched in full; cheaper to compare than the items
 
