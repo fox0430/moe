@@ -156,7 +156,8 @@ suite "picker: opening and closing":
     let e = newPickerEditor()
     e.typeKeys(":picker<Enter>")
     check e.state.picker.title == "Pickers"
-    check e.state.picker.keys == @["files", "buffers", "oldfiles", "grep_string"]
+    check e.state.picker.keys ==
+      @["files", "buffers", "oldfiles", "grep_string", "live_grep"]
     e.typeKeys("buf<Enter>")
     check e.state.isPickerOverlay
     check e.state.picker.title == "Buffers"

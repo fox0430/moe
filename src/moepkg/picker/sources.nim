@@ -35,6 +35,7 @@ type
     plkNone ## All the items are there when the picker opens
     plkFiles
     plkSearch
+    plkLive ## A search for what is typed at the prompt
 
   PickerListing* = object
     ## What a source lists on other threads once the picker is open.
@@ -46,6 +47,8 @@ type
       pattern*: string
       fixed*: bool
       caseMode*: PickerSearchCase
+    of plkLive:
+      liveCase*: PickerSearchCase
 
   PickerContents* = object
     title*: string
@@ -206,9 +209,27 @@ proc collectPickerItems*(e: Editor, spec: PickerSpec): Result[PickerContents, st
         ),
       )
     )
+  of psLiveGrep:
+    # As `/` takes 'ignorecase' and 'smartcase', the upper case judged in the
+    # regex dialect the search reads.
+    let caseMode =
+      if not e.state.ignorecase:
+        pscSensitive
+      elif e.state.smartcase:
+        pscSmart
+      else:
+        pscInsensitive
+    ok(
+      PickerContents(
+        title: "Live Grep",
+        previews: true,
+        listing: PickerListing(kind: plkLive, scope: e.pickerScope, liveCase: caseMode),
+      )
+    )
 
-proc startListing*(s: PickerSession, listing: PickerListing) =
-  ## Start what `listing` lists into `s`, if anything.
+proc startListing*(s: PickerSession, listing: PickerListing, query: string) =
+  ## Start what `listing` lists into `s`, if anything; a live search for the
+  ## initial `query`.
   case listing.kind
   of plkNone:
     discard
@@ -216,3 +237,5 @@ proc startListing*(s: PickerSession, listing: PickerListing) =
     s.startFiles(listing.scope)
   of plkSearch:
     s.startGrep(listing.pattern, listing.fixed, listing.caseMode, listing.scope)
+  of plkLive:
+    s.startLiveGrep(query, listing.liveCase, listing.scope)

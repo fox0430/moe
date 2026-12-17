@@ -44,16 +44,8 @@ proc takeRoot*(s: PickerSession, kind: PickerRunKind): bool =
     s.run = failedRun(kind, "Cannot get the working directory: " & error.msg.forDisplay)
     false
 
-proc liveListing*(s: PickerSession): bool =
-  ## Whether `s`'s run may still list files or hits, as last told.
-  not s.run.isNil and s.run.ended == preNone
-
-proc finishListing*(s: PickerSession) =
-  ## Once the run ended and all of it is taken, log what the tool said, the
-  ## once it is seen to end. How it went follows from `run`.
-  if not s.liveListing or s.run.state == preNone:
-    return
-  let run = s.run
+proc logMessages*(run: PickerRun) =
+  ## Log what the tool said for `run`, which ended.
   let said = run.messages
   for warning in said.warnings:
     logWarn("picker", warning)
@@ -63,3 +55,14 @@ proc finishListing*(s: PickerSession) =
     logWarn("picker", diagnostic)
   for link in run.passedLinks:
     logWarn("picker", link)
+
+proc finishRun*(run: PickerRun) =
+  ## Once `run` ended and all of it is taken, log what the tool said, the once
+  ## it is seen to end. How it went follows from `run`.
+  if run.isNil or run.ended != preNone or run.state == preNone:
+    return
+  run.logMessages()
+
+proc finishListing*(s: PickerSession) =
+  ## `finishRun` for the run the items came from.
+  s.run.finishRun()

@@ -46,7 +46,7 @@ proc processPickerEnter*(e: Editor, r: HandlerResult): bool =
     # from it. Not for a source listed on threads, as the files and a
     # search's hits: they show what they held, as telescope's resume does, and
     # a stat for each of that many would hang the screen.
-    let checksFiles = e.state.picker.run.isNil
+    let checksFiles = e.state.picker.run.isNil and e.state.picker.live.isNil
     e.state.picker.dropItems(
       proc(item: PickerItem): bool =
         case item.target.kind
@@ -74,7 +74,7 @@ proc processPickerEnter*(e: Editor, r: HandlerResult): bool =
       previews: contents.get.previews,
     )
     e.state.enterPickerOverlay(session, spec.query.get(""), e.activeWindow)
-    session.startListing(contents.get.listing)
+    session.startListing(contents.get.listing, spec.query.get(""))
   # The picker covers the window the popups belong to.
   e.state.lspCache.hoverPopup.hide()
   e.state.lspCache.hideCodeLensPicker()

@@ -18,16 +18,22 @@
 #[############################################################################]#
 
 ## The grep sources: the lines of the files under the working directory that
-## hold a string, all of them, as telescope's grep_string lists them, searched
-## by `picker_run` on shirabe's threads. The hits come in no set order between
+## hold a string (`grep_string`) or match the regex typed at the prompt
+## (`live_grep`), all of them, as telescope's lists them, searched by
+## `picker_run` on shirabe's threads. The hits come in no set order between
 ## files, so they go by file and line (`poLocation`).
 
-import std/[monotimes, options]
+import std/[monotimes, options, times]
 
 import ../[types, unicode_utils]
-import listing
+import listing, session
 
-const TakeBatch = 256 ## Lines taken between looks at the clock.
+const
+  TakeBatch = 256 ## Lines taken between looks at the clock.
+  DroppedRest = initDuration(milliseconds = 500)
+    ## How long the prompt rests before a live search starts while dropped ones
+    ## are still at work: longer than between the keys of usual typing, as over
+    ## a dead mount each search started keeps a thread.
 
 proc locationItem(file: PickerFile, shown: string, hit: PickerSearchLine): PickerItem =
   ## `locationItem` with `shown`, `file`'s relative path made fit to display,
@@ -110,3 +116,118 @@ proc takeHits*(s: PickerSession, deadline: Option[MonoTime]) =
     s.addHits(prefix, hits)
     if deadline.outOfTime:
       return
+
+proc startNext(s: PickerSession, target: PickerSearchTarget) =
+  ## Start the live search `s`'s run for `target`. A pattern in error leaves
+  ## the items, its reason shown. With no thread for it nothing is kept: the
+  ## items still do not answer the prompt, so the next advance asks again.
+  let live = s.live
+  let run = startSearch(
+    PickerSearchSpec(
+      root: s.root,
+      scope: live.scope,
+      pattern: target.pattern,
+      caseMode: live.caseMode,
+      crlf: true,
+    ),
+    typed = true,
+  )
+  if run.refused:
+    return
+  if run.ended == preFailed:
+    live.failed = run
+  else:
+    live.next = run
+
+proc startLiveGrep*(
+    s: PickerSession, prompt: string, caseMode: PickerSearchCase, scope: PickerScope
+) =
+  ## Make `s` search the files of `scope` under the working directory, its
+  ## root from now on, for what is typed at its prompt, `prompt` to start
+  ## with.
+  s.order = poLocation
+  s.live = PickerLive(seen: prompt, caseMode: caseMode, scope: scope)
+  if not s.takeRoot(prkSearch):
+    return
+  if prompt.searchesFor:
+    s.startNext(prompt.searchTarget)
+
+proc searching(s: PickerSession): PickerRun =
+  ## The live search `s`'s run whose hits may still come; nil for none.
+  if not s.live.next.isNil:
+    s.live.next
+  elif not s.run.isNil and s.run.ended == preNone:
+    s.run
+  else:
+    nil
+
+proc dropSearching(s: PickerSession) =
+  ## Drop the run whose hits may still come. The items' run stays theirs,
+  ## told how it ended; one the tool had ended, its messages whole, logs
+  ## them. A next one was never shown, so what it said is not logged.
+  let run = s.searching
+  if run.isNil:
+    return
+  run.abandon()
+  if run == s.live.next:
+    s.live.next = nil
+  elif run.ended == preDone:
+    run.logMessages()
+
+proc takeLiveHits(s: PickerSession, run: PickerRun, deadline: Option[MonoTime]) =
+  ## `takeHits` from `run`, the live search `s`'s run for the prompt, whose
+  ## first hits replace the items when it is the next one. Then see whether it
+  ## ended: the next one ending with no hits replaces the items too.
+  let
+    prefix = s.root.rootPrefix
+    max = if deadline.isNone: int.high else: TakeBatch
+  while true:
+    var hits = run.takeHits(max)
+    if hits.len == 0:
+      break
+    if run == s.live.next:
+      s.replaceItems(run)
+      s.live.next = nil
+    s.addHits(prefix, hits)
+    if deadline.isNone or deadline.outOfTime:
+      break
+  run.finishRun()
+  if run == s.live.next and run.ended != preNone:
+    s.live.next = nil
+    s.replaceItems(run)
+
+proc advanceLiveGrep*(s: PickerSession, prompt: string, deadline: Option[MonoTime]) =
+  ## Bring the live search `s` up to `prompt`: drop a run for another, take
+  ## the hits of the one for `prompt` until `deadline`, or with none what is
+  ## queued now, see whether it ended, and start one if the items do not
+  ## answer it. As each key typed searches at once, shirabe is asked for many
+  ## runs soon dropped: it starts and stops them cheaply. When those dropped
+  ## before this call are still at work, the prompt rests `DroppedRest` first,
+  ## or until they end. The items and how they went come only from a run for
+  ## the prompt, so they do not depend on how fast the hits for another came.
+  if s.root.len == 0:
+    # No working directory to search.
+    return
+  let live = s.live
+  if prompt != live.seen:
+    live.seen = prompt
+    live.changedAt = getMonoTime()
+  if not live.failed.isNil and live.failed.target != prompt.searchTarget:
+    live.failed = nil
+  if not prompt.searchesFor:
+    s.dropSearching()
+    if not s.run.isNil or s.items.len > 0:
+      s.replaceItems(nil)
+    return
+  let
+    target = prompt.searchTarget
+    run = s.searching
+    # Asked before `run` is dropped, as it takes a moment to end.
+    waits = droppedAtWork() and getMonoTime() - live.changedAt < DroppedRest
+  if not run.isNil:
+    if run.target == target:
+      s.takeLiveHits(run, deadline)
+    else:
+      s.dropSearching()
+  if not waits and s.searching.isNil and live.failed.isNil and not s.itemsAnswer(prompt):
+    s.startNext(target)

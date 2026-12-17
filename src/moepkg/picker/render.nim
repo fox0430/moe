@@ -53,9 +53,11 @@ type
 
 proc pickerCount*(s: PickerSession): string =
   ## Matched / all, `+` after while either may still change or the listing
-  ## stopped short.
+  ## stopped short, also when a later search that did not start says how it
+  ## goes.
   result = $s.rowCount & "/" & $s.items.len
-  if s.listStatus.state in {pssRunning, pssCut} or not s.matchedAll:
+  let cut = not s.run.isNil and s.run.ended in {preStopped, preDropped}
+  if cut or s.listStatus.state == pssRunning or not s.matchedAll:
     result.add '+'
 
 proc pickerView*(state: EditorState, height: int): PickerView =

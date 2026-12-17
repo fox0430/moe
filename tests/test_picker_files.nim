@@ -120,7 +120,7 @@ suite "picker: files":
     let s = e.state.picker
     check s.sortedKeys == @["b.txt", "sub" / "a b.txt"]
     check s.listStatus == (pssDone, "", "")
-    check not s.liveListing
+    check not s.listing
     for item in s.items:
       check item.target.path == getCurrentDir() / item.key
     check e.state.pickerView(10).title == "Files"
@@ -339,8 +339,8 @@ suite "picker: files":
     e.openFiles()
     walk()
     let before = e.frameKey
-    e.state.picker.advanceListing(none(MonoTime))
-    check not e.state.picker.liveListing
+    e.state.picker.advanceListing("", none(MonoTime))
+    check not e.state.picker.listing
     check e.frameKey != before
 
   test "The count says more may come while the files are listed":
@@ -391,7 +391,7 @@ suite "picker: files":
     check e.state.resumePickerOverlay(e.activeWindow)
     e.frame()
     let s = e.state.picker
-    check not s.liveListing
+    check not s.listing
     check s.sortedKeys == @["a", "b"]
     check s.listStatus.state == pssDone
 
@@ -405,7 +405,7 @@ suite "picker: files":
     check e.state.resumePickerOverlay(e.activeWindow)
     check e.settle()
     let s = e.state.picker
-    check not s.liveListing
+    check not s.listing
     # The stop may come after the walk ended.
     let status = s.listStatus
     if status.state == pssDone:
