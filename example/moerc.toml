@@ -368,8 +368,8 @@ wordHighlight = true                   # Highlight changed words inside changed 
 fuzzy = true                           # Fuzzy matching; false matches each word as a substring
 preview = true                         # Preview the selected item's file
 sortOrder = "ascending"                # "ascending" (best on top) or "descending" (best at the bottom)
-showHiddenFiles = false                # Also list hidden files in the files picker (.git and the like of other VCSs stay out)
-showIgnoredFiles = false               # Also list files that .gitignore and the like leave out in the files picker
+showHiddenFiles = false                # Also list hidden files, .git included, in the files picker and grep_string
+showIgnoredFiles = false               # Also list files that .gitignore and the like leave out in the files picker and grep_string
 followSymlinks = false                 # Follow symbolic links in the files picker and grep_string
 
 [StartUp.FileOpen]
