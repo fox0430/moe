@@ -174,6 +174,17 @@ proc findRead(reads: seq[PreviewRead], path: string): int =
       return i
   -1
 
+proc subjectOfFile(e: Editor, path: string, isLocation: bool): PreviewSubject =
+  let held = bufferHoldingPath(e.buffers, path)
+  if held.isSome:
+    PreviewSubject(
+      kind: pvBuffer,
+      buffer: held.get.id,
+      differs: isLocation and (held.get.isModified or held.get.isExternallyModified),
+    )
+  else:
+    PreviewSubject(kind: pvFile, path: path)
+
 proc subjectOf(e: Editor, target: PickerTarget): PreviewSubject =
   ## A file a buffer holds shows the buffer, edits and all: what opening the
   ## item shows, a hit's line where the cursor goes. Whether that buffer still
@@ -182,19 +193,10 @@ proc subjectOf(e: Editor, target: PickerTarget): PreviewSubject =
   case target.kind
   of ptkBuffer:
     PreviewSubject(kind: pvBuffer, buffer: target.buffer)
-  of ptkFile, ptkLocation:
-    let path = if target.kind == ptkFile: target.path else: target.locPath
-    let held = bufferHoldingPath(e.buffers, path)
-    if held.isSome:
-      PreviewSubject(
-        kind: pvBuffer,
-        buffer: held.get.id,
-        differs:
-          target.kind == ptkLocation and
-          (held.get.isModified or held.get.isExternallyModified),
-      )
-    else:
-      PreviewSubject(kind: pvFile, path: path)
+  of ptkFile:
+    e.subjectOfFile(target.path, isLocation = false)
+  of ptkLocation:
+    e.subjectOfFile(target.locPath, isLocation = true)
   of ptkExCommand:
     PreviewSubject(kind: pvNone)
 

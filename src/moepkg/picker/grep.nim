@@ -29,12 +29,9 @@ import listing
 
 const TakeBatch = 256 ## Lines taken between looks at the clock.
 
-proc locationItem*(prefix, path: string, hit: PickerSearchLine): PickerItem =
-  ## The hit `hit` in `path`, relative to the root `prefix` ends in: shown and
-  ## matched as `path:line:column:text`, the column 1-based in bytes and the
-  ## text without its leading blanks, as rg's `--trim`. A cut text shows `…`
-  ## where it was cut: at its start for a part around a match far into the
-  ## line, else at its end.
+proc locationItem(file: PickerFile, shown: string, hit: PickerSearchLine): PickerItem =
+  ## `locationItem` with `shown`, `file`'s relative path made fit to display,
+  ## made once for all of the file's hits.
   let text = hit.text
   var trimmed = 0
   while trimmed < text.len and text[trimmed] in {' ', '\t', '\v', '\f'}:
@@ -42,14 +39,19 @@ proc locationItem*(prefix, path: string, hit: PickerSearchLine): PickerItem =
   let
     lead = if hit.textStart > 0: "…" else: ""
     tail = if hit.truncated and hit.textStart == 0: "…" else: ""
-    head = path.forDisplay & ":" & $hit.line & ":" & $(hit.column + 1) & ":" & lead
+    head = shown & ":" & $hit.line & ":" & $(hit.column + 1) & ":" & lead
   result.key = head & text[trimmed ..^ 1].forDisplay & tail
   result.target = PickerTarget(
-    kind: ptkLocation,
-    locPath: prefix & path,
-    locLine: hit.line - 1,
-    locColumn: hit.column,
+    kind: ptkLocation, locFile: file, locLine: hit.line - 1, locColumn: hit.column
   )
+
+proc locationItem*(file: PickerFile, hit: PickerSearchLine): PickerItem =
+  ## The hit `hit` in `file`: shown with its path relative to the root and
+  ## matched as `path:line:column:text`, the column 1-based in bytes and
+  ## the text without its leading blanks, as rg's `--trim`. A cut text shows `…`
+  ## where it was cut: at its start for a part around a match far into the
+  ## line, else at its end.
+  locationItem(file, file.relPath.forDisplay, hit)
 
 proc startGrep*(
     s: PickerSession,
@@ -76,9 +78,22 @@ proc startGrep*(
   s.run = run
 
 proc addHits(s: PickerSession, prefix: string, hits: var seq[PickerSearchHits]) =
+  # shirabe hands a file's groups over in a row, also across takes, and never
+  # between another file's: the last item's file is reused when it is the same.
+  # The last item's shown path is made only once a group is of its file.
+  var
+    last: PickerFile = nil
+    shown = ""
+  if s.items.len > 0 and s.items[s.items.len - 1].target.kind == ptkLocation:
+    last = s.items[s.items.len - 1].target.locFile
   for group in hits.mitems:
+    if last.isNil or not last.isAt(prefix, group.path):
+      last = newPickerFile(prefix & group.path, prefix.len)
+      shown = group.path.forDisplay
+    elif shown.len == 0:
+      shown = group.path.forDisplay
     for hit in group.lines:
-      s.items.add locationItem(prefix, group.path, hit)
+      s.items.add locationItem(last, shown, hit)
 
 proc takeHits*(s: PickerSession, deadline: Option[MonoTime]) =
   ## Add the hits found so far, until `deadline`. With none, only what is

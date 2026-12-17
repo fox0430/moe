@@ -20,7 +20,7 @@
 ## What a picker lists and what opening an item does. Free of chronos, as
 ## `types` is.
 
-import std/[monotimes, options]
+import std/[monotimes, options, strutils]
 
 import ../buffer/core
 import ../picker/[catalog, matcher, picker_run]
@@ -38,6 +38,12 @@ type
     ptkExCommand ## A command line, run as if typed after `:`
     ptkLocation ## A line of a file, opened at a byte of it
 
+  PickerFile* {.acyclic.} = ref object
+    ## A file that hits were found in, shared by its hits' targets: fixed
+    ## once made, as a change would move all of them.
+    path: string ## Absolute, as for ptkFile
+    relStart: int ## Where the part of `path` relative to the root starts
+
   PickerTarget* = object
     case kind*: PickerTargetKind
     of ptkFile:
@@ -47,7 +53,7 @@ type
     of ptkExCommand:
       command*: string
     of ptkLocation:
-      locPath*: string ## Absolute, as for ptkFile
+      locFile* {.requiresInit.}: PickerFile
       locLine*: int ## 0-based
       locColumn*: int ## Byte offset in the line, 0-based
 
@@ -261,11 +267,39 @@ proc cmpOrder*(order: PickerOrder, a, b: PickerItem): int =
     if a.target.kind != ptkLocation or b.target.kind != ptkLocation:
       0
     else:
-      let byPath = cmp(a.target.locPath, b.target.locPath)
+      # No copy of the refs: this runs on the matching thread too.
+      assert not a.target.locFile.isNil and not b.target.locFile.isNil
+      let byPath =
+        if a.target.locFile == b.target.locFile:
+          0
+        else:
+          cmp(a.target.locFile.path, b.target.locFile.path)
       if byPath != 0:
         byPath
       else:
         cmp(a.target.locLine, b.target.locLine)
+
+proc newPickerFile*(path: string, relStart = 0): PickerFile =
+  ## The file at the absolute `path`, relative to the root from `relStart`.
+  PickerFile(path: path, relStart: relStart)
+
+proc path*(file: PickerFile): lent string =
+  ## `file`'s absolute path.
+  file.path
+
+proc locPath*(target: PickerTarget): lent string =
+  ## The absolute path of the file of the location `target`.
+  assert not target.locFile.isNil
+  target.locFile.path
+
+proc relPath*(file: PickerFile): string =
+  ## `file`'s path relative to the root.
+  file.path[file.relStart ..^ 1]
+
+proc isAt*(file: PickerFile, prefix, rel: string): bool =
+  ## Whether `file` is `rel` under the root `prefix`.
+  file.relStart == prefix.len and file.path.len == prefix.len + rel.len and
+    file.path.continuesWith(rel, prefix.len) and file.path.startsWith(prefix)
 
 proc toPickerItems*(list: sink seq[PickerItem]): PickerItems =
   for item in list.mitems:
