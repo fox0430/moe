@@ -192,7 +192,7 @@ suite "KeybindConfig - forceKeySeq":
     check registry.runtimeMappings[EditorMode.Insert].len > 0
     let lastMapping = registry.runtimeMappings[EditorMode.Insert][^1]
     check lastMapping.kind == rmkKeySequence
-    check lastMapping.triggerStr == "jj"
+    check lastMapping.triggerKeys == parseKeyString("jj")
     check lastMapping.targetStr == "Escape"
     check lastMapping.targetKeys.len == 1
 

@@ -92,7 +92,7 @@ suite "editor_init: applyKeyMappings":
 
     var target = ""
     for m in registry.runtimeMappings[Normal]:
-      if m.triggerStr == "x":
+      if m.triggerKeys == parseKeyString("x"):
         target = m.targetStr
     check target == "undo" # per-mode wins over All
 
@@ -124,7 +124,7 @@ suite "editor_init: newEditorRegistries":
 
     var found = false
     for m in keyRegistry.runtimeMappings[Normal]:
-      if m.triggerStr == "a":
+      if m.triggerKeys == parseKeyString("a"):
         found = true
         break
     check found
@@ -264,7 +264,7 @@ suite "editor_init: applyKeyMappings inline entries":
     var cmd: RuntimeKeyMapping
     var found = false
     for m in registry.runtimeMappings[Normal]:
-      if m.triggerStr == "C-p":
+      if m.triggerKeys == parseKeyString("C-p"):
         cmd = m
         found = true
     check found
@@ -305,11 +305,11 @@ suite "editor_init: reapplyKeyMappings (config reload)":
 
     var hasCq, hasCs, hasZ = false
     for m in registry.runtimeMappings[Normal]:
-      if m.triggerStr == "C-q":
+      if m.triggerKeys == parseKeyString("C-q"):
         hasCq = true
-      if m.triggerStr == "C-s":
+      if m.triggerKeys == parseKeyString("C-s"):
         hasCs = true
-      if m.triggerStr == "Z":
+      if m.triggerKeys == parseKeyString("Z"):
         hasZ = true
     check hasCq # newly configured mapping is present
     check not hasCs # removed from config -> gone after reload
@@ -328,7 +328,7 @@ suite "editor_init: bare RHS command-typo warning":
     # ... but the mapping is still applied (as a key sequence), not dropped.
     var found = false
     for m in registry.runtimeMappings[Normal]:
-      if m.triggerStr == "S-j":
+      if m.triggerKeys == parseKeyString("S-j"):
         found = true
         check m.kind == rmkKeySequence
     check found

@@ -19,7 +19,7 @@
 
 ## Tests for runtime key mapping (:map, :nmap, etc.)
 
-import std/[unittest, tables, strutils, options, deques]
+import std/[unittest, tables, strutils, options, deques, sequtils]
 
 import
   ../src/moepkg/[
@@ -46,6 +46,169 @@ const AllEditModes = {
   EditorMode.Normal, EditorMode.Insert, EditorMode.Visual, EditorMode.VisualBlock,
   EditorMode.VisualLine, EditorMode.Replace,
 }
+
+suite "parseLhs":
+  let space = @[toKeyCombo(' ')]
+
+  test "<leader> is the leader's keys, in any case":
+    for lhs in ["<leader>w", "<Leader>w", "<LEADER> w"]:
+      check parseLhs(lhs, space) == @[toKeyCombo(' '), toKeyCombo('w')]
+    check parseLhs("<leader>ff", space) == parseKeyString("Space f f")
+    check parseLhs("<leader><leader>", space) == parseKeyString("Space Space")
+    check parseLhs("g<leader>", space) == parseKeyString("g Space")
+    check parseLhs("<leader>-", space) == parseKeyString("Space -")
+
+  test "<...> keys are the ones moe's notation names":
+    for (lhs, keys) in {
+      "<Space>w": "Space w",
+      "<C-w>x": "C-w x",
+      "<C-w><C-x>": "C-w C-x",
+      "<C-W>x": "C-w x",
+      "<A-j>": "M-j",
+      "<M-Left>": "M-Left",
+      "<S-Tab>": "S-Tab",
+      "<CR>": "Enter",
+      "<C-CR>": "C-Enter",
+      "<Esc><BS><Del>": "Escape Backspace Delete",
+      "<f5>": "F5",
+      "<Bslash>w": "\\ w",
+      "<lt>a": "< a",
+      "<Bar>": "|",
+    }:
+      checkpoint lhs
+      check parseLhs(lhs, space) == parseKeyString(keys)
+
+  test "a < that starts no <...> is the key":
+    for (lhs, keys) in {
+      "<": "<", "<<": "< <", "<>": "< >", "<a": "< a", "a>": "a >", "<j j": "< j j"
+    }:
+      checkpoint lhs
+      check parseLhs(lhs, space) == parseKeyString(keys)
+    check parseLhs("<<leader>", space) == parseKeyString("< Space")
+
+  test "a <...> that names no key is an error":
+    for lhs in [
+      "<laeder>w", "<x>", "<silent>", "<C-1>", "<leader>C-w", "<C->", "<->", "<A->"
+    ]:
+      checkpoint lhs
+      check parseLhs(lhs, space).len == 0
+
+  test "a run of C, M and S after a <...> is a typo, as without one":
+    check parseLhs("CS", space).len == 0
+    check parseLhs("<leader>CS", space).len == 0
+    check parseLhs("<leader>MC<CR>", space).len == 0
+    check parseLhs("<leader>S", space) == parseKeyString("Space S")
+
+  test "a key name of moe's notation after a <...> is an error":
+    for lhs in ["<leader>Enter", "<leader>Up", "<C-w>F1", "<leader>Space"]:
+      checkpoint lhs
+      check parseLhs(lhs, space).len == 0
+    check parseLhs("<leader><Enter>", space) == parseKeyString("Space Enter")
+    # Lowercase stays letters, as in Vim.
+    check parseLhs("<leader>up", space) == parseKeyString("Space u p")
+    check parseLhs("<leader>Ff", space) == parseKeyString("Space F f")
+
+  test "any whitespace separates keys":
+    check parseLhs("g\td", space) == parseKeyString("g d")
+    check parseLhs(" <leader>\tw ", space) == parseKeyString("Space w")
+
+  test "the notation without <...> is parseKeyString's":
+    for lhs in ["jj", "C-s", "g d", "Space w", "CC", "", "C-1"]:
+      checkpoint lhs
+      check parseLhs(lhs, space) == parseKeyString(lhs)
+
+  test "parseLeader takes keys, but not itself":
+    check parseLeader("Space") == space
+    check parseLeader("<Space>") == space
+    check parseLeader("\\") == @[toKeyCombo('\\')]
+    check parseLeader("<leader>").len == 0
+
+  test "an empty leader is the default, as Vim's empty mapleader":
+    check parseLeader("") == @[toKeyCombo('\\')]
+
+  test "a leader of one space is Space, as Vim's mapleader":
+    check parseLeader(" ") == space
+    check parseLeader("  ").len == 0
+
+  test "ctrlUppercaseLetter finds Ctrl with an uppercase letter":
+    for (lhs, found) in {
+      "C-S": "C-S",
+      "<C-S>x": "<C-S>",
+      "g <C-W>": "<C-W>",
+      "M-C-V": "M-C-V",
+      "C-s": "",
+      "C-S-s": "",
+      "<C-S-S>": "",
+      "S": "",
+      "M-S": "",
+      "<leader>S": "",
+    }:
+      checkpoint lhs
+      check ctrlUppercaseLetter(lhs) == found
+
+suite "<leader> in mappings":
+  proc newRegistry(): KeyBindingRegistry =
+    result = newKeyBindingRegistry()
+    result.setupDefaultBindings()
+
+  proc lhsOf(registry: KeyBindingRegistry): seq[seq[KeyCombo]] =
+    for m in registry.runtimeMappings[Normal]:
+      result.add m.triggerKeys
+
+  test "it is a backslash by default":
+    let registry = newRegistry()
+    check registry.addRuntimeMappingExpanded(Normal, "<leader>w", "g g") == ""
+    check registry.lhsOf == @[parseKeyString("\\ w")]
+
+  test "a leader that names no key keeps the one before":
+    let registry = newRegistry()
+    registry.setLeader("Space")
+    registry.setLeader("C-1")
+    check registry.addRuntimeMappingExpanded(Normal, "<leader>w", "g g") == ""
+    check registry.lhsOf == @[parseKeyString("Space w")]
+
+  test "a mapping keeps the leader it was defined with":
+    let registry = newRegistry()
+    registry.setLeader("Space")
+    check registry.addRuntimeMappingExpanded(Normal, "<leader>w", "g g") == ""
+    registry.setLeader(",")
+    check registry.addRuntimeMappingExpanded(Normal, "<leader>w", "G") == ""
+    check registry.lhsOf == @[parseKeyString("Space w"), parseKeyString(", w")]
+    check registry.listRuntimeMappings(Normal) == @["<Space>w -> g g", ",w -> G"]
+
+  test "every kind of right-hand side takes it":
+    let registry = newRegistry()
+    registry.setLeader("Space")
+    check registry.addRuntimeMappingExpanded(Normal, "<leader>a", "save") == ""
+    check registry.addRuntimeMappingExpanded(Normal, "<leader>b", "mode_switch insert") ==
+      ""
+    check registry.addRuntimeMappingExpanded(
+      Normal, "<leader>c", "dd", forceKeySeq = true
+    ) == ""
+    check registry.lhsOf ==
+      @[parseKeyString("Space a"), parseKeyString("Space b"), parseKeyString("Space c")]
+
+  test "the same keys written another way are the same mapping":
+    let registry = newRegistry()
+    registry.setLeader("Space")
+    check registry.addRuntimeMappingExpanded(Normal, "Space w", "g g") == ""
+    check registry.addRuntimeMappingExpanded(Normal, "<leader>w", "G") == ""
+    check registry.lhsOf.len == 1
+    check registry.removeRuntimeMapping(Normal, "<Space>w") == ""
+    check registry.lhsOf.len == 0
+
+  test "the listing finds a prefix by its keys":
+    let registry = newRegistry()
+    registry.setLeader("Space")
+    check registry.addRuntimeMappingExpanded(Normal, "Space w", "g g") == ""
+    check registry.addRuntimeMappingExpanded(Normal, "g x", "G") == ""
+    for prefix in ["<leader>", "<Space>", "Space"]:
+      check registry.listRuntimeMappings(Normal, prefix) == @["<Space>w -> g g"]
+
+  test "a <...> that names no key is refused":
+    let registry = newRegistry()
+    check registry.addRuntimeMappingExpanded(Normal, "<laeder>w", "g g") ==
+      "Invalid key: <laeder>w"
 
 suite "parseKeyString":
   test "Single character key":
@@ -230,42 +393,54 @@ suite "parseKeyString":
     check sLower[0] == sUpper[0]
     check sUpper[0] == upper[0]
 
-suite "keySeqToDisplayString":
-  test "Single key":
-    let keys = parseKeyString("a")
-    check keySeqToDisplayString(keys) == "a"
+suite "keysNotation":
+  test "keys are written as Vim's :map lists them":
+    for (keys, notation) in {
+      "a": "a",
+      "j j": "jj",
+      "C-s": "<C-S>",
+      "C-w x": "<C-W>x",
+      "C-S-s": "<C-S-S>",
+      "M-x": "<M-x>",
+      "M-X": "<M-X>",
+      "M->": "M->",
+      "S-j": "J",
+      "Space w": "<Space>w",
+      "M-Space": "<M-Space>",
+      "Space C-Left": "<Space><C-Left>",
+      "S-Tab": "<S-Tab>",
+      "F5": "<F5>",
+      "PageUp": "<PageUp>",
+      "Escape Backspace Delete Enter": "<Esc><BS><Del><CR>",
+      "\\ w": "\\w",
+    }:
+      checkpoint keys
+      check keysNotation(parseKeyString(keys)) == notation
 
-  test "Modifier key":
-    let keys = parseKeyString("C-s")
-    check keySeqToDisplayString(keys) == "C-s"
+  test "keys that would read as others when joined are spaced":
+    for keys in ["U p", "F 1", "C - w", "C C", ", -", "< a >", "M-> w"]:
+      checkpoint keys
+      check keysNotation(parseKeyString(keys)) == keys
 
-  test "Multi-key sequence":
-    let keys = parseKeyString("g g")
-    check keySeqToDisplayString(keys) == "g g"
+  test "what it writes reads back as the same keys":
+    let keys = [
+      "C", "S", "w", "U", "p", "F", "1", "-", "<", ">", "Space", "\\", "l", "t",
+      "Enter", "Backspace", "C-w", "C-S-w", "C-M-w", "C-\\", "C-Left", "M->", "M-<",
+      "M-Space", "S-Tab", "F5", "\u3042",
+    ].mapIt(parseKeyCombo(it).get)
+    var bad: seq[string]
+    proc add(lhs: seq[KeyCombo]) =
+      let notation = keysNotation(lhs)
+      if parseLhs(notation, leader = @[]) != lhs:
+        bad.add notation
 
-  test "Special key":
-    let keys = parseKeyString("Escape")
-    check keySeqToDisplayString(keys) == "Escape"
-
-  test "Space key":
-    let keys = parseKeyString("Space")
-    check keySeqToDisplayString(keys) == "Space"
-
-  test "Vim-style concatenated displays as space-separated":
-    let keys = parseKeyString("jj")
-    check keySeqToDisplayString(keys) == "j j"
-
-  test "Alt modifier key":
-    let keys = parseKeyString("M-x")
-    check keySeqToDisplayString(keys) == "M-x"
-
-  test "Function key":
-    let keys = parseKeyString("F5")
-    check keySeqToDisplayString(keys) == "F5"
-
-  test "Multi-key with special":
-    let keys = parseKeyString("g g Enter")
-    check keySeqToDisplayString(keys) == "g g Enter"
+    for a in keys:
+      add(@[a])
+      for b in keys:
+        add(@[a, b])
+        for c in keys:
+          add(@[a, b, c])
+    check bad.len == 0
 
 suite "addRuntimeMapping - key to command":
   test "Map to known command":
@@ -536,6 +711,24 @@ suite "addRuntimeMapping - key to key sequence":
     check err.len > 0
     check "Invalid mapping target" in err
 
+  test "Vim's <...> keys in a key-sequence RHS are an error, not text":
+    var registry = newKeyBindingRegistry()
+    for rhs in [
+      "o<Esc>", ":w<CR>", "<C-w>w", "<leader>w", "a<lt>", "<Nop>", "<Plug>x",
+      "<Cmd>w<CR>",
+    ]:
+      checkpoint rhs
+      let err = registry.addRuntimeMapping(Normal, "Q", rhs)
+      check "is not read in a right-hand side" in err
+    check registry.getAllRuntimeMappings(Normal).len == 0
+
+  test "a <...> that names no key in an RHS stays text":
+    var registry = newKeyBindingRegistry()
+    for rhs in ["i<b>", "i<div>", "<>"]:
+      checkpoint rhs
+      check registry.addRuntimeMapping(Normal, "Q", rhs) == ""
+      check registry.runtimeMappings[Normal][^1].targetKeys == parseKeyString(rhs)
+
   test "Empty LHS returns error":
     var registry = newKeyBindingRegistry()
     let err = registry.addRuntimeMapping(Normal, "", "Escape")
@@ -557,6 +750,12 @@ suite "removeRuntimeMapping":
     let err = registry.removeRuntimeMapping(Normal, "C-a")
     check err == ""
     check registry.runtimeMappings[Normal].len == 0
+
+  test "keys separated by a tab remove the mapping":
+    var registry = newKeyBindingRegistry()
+    discard registry.addRuntimeMapping(Normal, "g d", "w")
+    check registry.removeRuntimeMapping(Normal, "g\td") == ""
+    check registry.getAllRuntimeMappings(Normal).len == 0
 
   test "Remove non-existing mapping returns error":
     var registry = newKeyBindingRegistry()
@@ -614,7 +813,7 @@ suite "removeRuntimeMapping":
 
     discard registry.removeRuntimeMapping(Normal, "C-a")
     check registry.runtimeMappings[Normal].len == 1
-    check registry.runtimeMappings[Normal][0].triggerStr == "C-b"
+    check registry.runtimeMappings[Normal][0].triggerKeys == parseKeyString("C-b")
 
 suite "clearRuntimeMappings":
   test "Clear all mappings for mode":
@@ -724,8 +923,8 @@ suite "listRuntimeMappings":
 
     let listings = registry.listRuntimeMappings(Normal)
     check listings.len == 2
-    check "C-a -> g g" in listings
-    check "C-b -> Escape" in listings
+    check "<C-A> -> g g" in listings
+    check "<C-B> -> Escape" in listings
 
   test "Empty mode returns empty list":
     var registry = newKeyBindingRegistry()
@@ -747,8 +946,8 @@ suite "listRuntimeMappings":
     let insertList = registry.listRuntimeMappings(Insert)
     check normalList.len == 1
     check insertList.len == 1
-    check "C-a -> Escape" in normalList
-    check "C-b -> Enter" in insertList
+    check "<C-A> -> Escape" in normalList
+    check "<C-B> -> Enter" in insertList
 
   test "Prefix filter keeps only lhs that start with the prefix":
     var registry = newKeyBindingRegistry()
@@ -758,11 +957,28 @@ suite "listRuntimeMappings":
 
     let filtered = registry.listRuntimeMappings(Normal, "<leader>a")
     check filtered.len == 2
-    check "<leader>ab -> Escape" in filtered
-    check "<leader>ac -> Escape" in filtered
+    check "\\ab -> Escape" in filtered
+    check "\\ac -> Escape" in filtered
 
     let miss = registry.listRuntimeMappings(Normal, "zz")
     check miss.len == 0
+
+  test "Prefix filter compares keys, not how they are written":
+    var registry = newKeyBindingRegistry()
+    discard registry.addRuntimeMapping(Normal, "C-s", "Escape")
+    for prefix in ["C-s", "C-S", "<C-s>"]:
+      checkpoint prefix
+      check registry.listRuntimeMappings(Normal, prefix) == @["<C-S> -> Escape"]
+    for prefix in ["C", "<C", "<laeder>"]:
+      checkpoint prefix
+      check registry.listRuntimeMappings(Normal, prefix).len == 0
+
+  test "modified special keys are told apart":
+    var registry = newKeyBindingRegistry()
+    discard registry.addRuntimeMapping(Normal, "<leader><C-Left>", "Escape")
+    discard registry.addRuntimeMapping(Normal, "<leader><Left>", "Enter")
+    check registry.listRuntimeMappings(Normal) ==
+      @["\\<C-Left> -> Escape", "\\<Left> -> Enter"]
 
 suite "getRuntimeKeySeqMappings":
   test "Returns only key-sequence mappings":
@@ -780,7 +996,7 @@ suite "getRuntimeKeySeqMappings":
 
     let keySeqMappings = registry.getRuntimeKeySeqMappings(Normal)
     check keySeqMappings.len == 1
-    check keySeqMappings[0].triggerStr == "C-b"
+    check keySeqMappings[0].triggerKeys == parseKeyString("C-b")
 
   test "Returns empty for mode with no mappings":
     var registry = newKeyBindingRegistry()
@@ -922,6 +1138,9 @@ suite "Command mode command parsing - unmap commands":
     let result = parser.parseAndExecute(":nunmap C-s")
     check result.kind == claNunmap
     check result.unmapLhs == "C-s"
+
+  test "Parse :nunmap with spaced keys":
+    check parser.parseAndExecute(":nunmap g d ").unmapLhs == "g d"
 
   test "Parse :unmap C-s":
     let result = parser.parseAndExecute(":unmap C-s")
@@ -2067,14 +2286,14 @@ suite "addRuntimeMapping - CommandLine mode":
     discard registry.addRuntimeMapping(EditorMode.Command, "C-a", "Home")
     let listings = registry.listRuntimeMappings(EditorMode.Command)
     check listings.len == 1
-    check "C-a -> Home" in listings
+    check "<C-A> -> Home" in listings
 
   test "getRuntimeKeySeqMappings for CommandLine mode":
     var registry = newKeyBindingRegistry()
     discard registry.addRuntimeMapping(EditorMode.Command, "C-a", "Home")
     let mappings = registry.getRuntimeKeySeqMappings(EditorMode.Command)
     check mappings.len == 1
-    check mappings[0].triggerStr == "C-a"
+    check mappings[0].triggerKeys == parseKeyString("C-a")
 
 suite "rmkCommand mapping - findBinding integration":
   test "C-j rmkCommand mapping found by processKey in Normal mode":

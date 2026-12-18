@@ -88,7 +88,9 @@ proc keywordFg(): ThemeColor =
   themeColors[EditorColorPairIndex.keyword].foreground
 
 proc hasNormalMapping(e: Editor, lhs: string): bool =
-  e.keyBindingRegistry.runtimeMappings[EditorMode.Normal].anyIt(it.triggerStr == lhs)
+  e.keyBindingRegistry.runtimeMappings[EditorMode.Normal].anyIt(
+    it.triggerKeys == parseKeyString(lhs)
+  )
 
 proc press(e: Editor, spec: string) =
   for key in keysOf(spec):
@@ -105,6 +107,18 @@ suite "editor_config_reload - applyConfigSettings":
     check e.state.input.search.ignorecase == false
     check e.state.input.search.smartcase == false
     check e.state.input.search.incsearch == false
+
+  test "updates the leader, for the mappings defined from then on":
+    let e = createTestEditor()
+    check e.keyBindingRegistry.addRuntimeMapping(EditorMode.Normal, "<leader>a", "save") ==
+      ""
+    var newConfig = newEditorConfig()
+    newConfig.standard.leader = "Space"
+    e.applyConfigSettings(newConfig)
+    check e.keyBindingRegistry.addRuntimeMapping(EditorMode.Normal, "<leader>b", "save") ==
+      ""
+    check e.keyBindingRegistry.listRuntimeMappings(EditorMode.Normal) ==
+      @["\\a -> save", "<Space>b -> save"]
 
   test "updates the git diff refresh interval":
     let e = createTestEditor()
@@ -785,7 +799,7 @@ suite "editor_config_reload - watched files":
       check e.state.statusMessage == "Configuration reloaded"
       check keywordFg() == ThemeColor(rgb: rgb("#ff0000"))
       check e.keyBindingRegistry.runtimeMappings[EditorMode.Normal].anyIt(
-        it.triggerStr == "Q"
+        it.triggerKeys == parseKeyString("Q")
       )
 
   test "another file changing keeps unsaved theme colors":
@@ -1451,7 +1465,7 @@ suite "editor_config_reload - watched files":
         e.checkConfigNow()
         check e.state.statusMessage == "Configuration reloaded"
         check e.keyBindingRegistry.runtimeMappings[EditorMode.Normal].anyIt(
-          it.triggerStr == "Q"
+          it.triggerKeys == parseKeyString("Q")
         )
         # Seen as of this reload, so not reloaded again.
         e.checkConfigNow()

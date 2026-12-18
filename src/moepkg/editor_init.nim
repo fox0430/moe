@@ -148,6 +148,7 @@ proc newEditorRegistries*(
   keyRegistry.setupDefaultBindings
 
   # Apply moerc.toml [KeyMapping] overrides on top of the default bindings.
+  keyRegistry.setLeader(editorConfig.standard.leader)
   keyRegistry.applyKeyMappings(editorConfig.keyMapping, vr)
 
   # Load command configuration (default aliases minus disabled, user

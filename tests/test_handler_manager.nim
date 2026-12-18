@@ -683,7 +683,7 @@ suite "HandlerManager - Map list commands":
     let result = manager.handleCommandMode(buffer, ":nmap")
     check result.kind == hrHandled
     check "NORMAL" in result.statusMessage
-    check "C-a -> g g" in result.statusMessage
+    check "<C-A> -> g g" in result.statusMessage
 
   test ":nmap <prefix> with no match shows No mapping found":
     let manager = createTestManager()
@@ -692,6 +692,16 @@ suite "HandlerManager - Map list commands":
     let result = manager.handleCommandMode(buffer, ":nmap C-a")
     check result.kind == hrHandled
     check result.statusMessage == "No mapping found: C-a"
+
+  test ":nmap with a prefix that names no key reports it":
+    let manager = createTestManager()
+    let buffer = newTextBuffer()
+    discard
+      manager.keyBindingRegistry.addRuntimeMapping(EditorMode.Normal, "C-a", "g g")
+
+    let result = manager.handleCommandMode(buffer, ":nmap C-")
+    check result.kind == hrError
+    check result.errorMessage == "Invalid key: C-"
 
   test ":map with no args lists mappings from all modes":
     let manager = createTestManager()

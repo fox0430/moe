@@ -246,6 +246,44 @@ timeoutlen = 0
     check not vr.hasErrors
     check config.standard.timeoutlen == 0
 
+  test "leader loads from TOML, a backslash by default":
+    check newEditorConfig().standard.leader == "\\"
+    let (config, vr) = loadFromTomlString("[Standard]\nleader = \"Space\"\n")
+    check not vr.hasErrors
+    check config.standard.leader == "Space"
+
+  test "a leader that names no key is reported and the default kept":
+    for leader in ["C-1", "<leader>"]:
+      checkpoint leader
+      let (config, vr) = loadFromTomlString("[Standard]\nleader = \"" & leader & "\"\n")
+      check vr.errors.len == 1
+      check vr.errors[0].name == "Standard.leader"
+      check config.standard.leader == "\\"
+
+  test "<leader> is taken in [KeyMapping], a mistyped one reported":
+    let (config, vr) = loadFromTomlString(
+      "[KeyMapping.Normal]\n\"<leader>w\" = \"save\"\n\"<laeder>q\" = \"quit\"\n"
+    )
+    check "<leader>w" in config.keyMapping.perMode[EditorMode.Normal]
+    check vr.errors.len == 1
+    check vr.errors[0].name == "KeyMapping.Normal.<laeder>q"
+
+  test "an empty leader is the default, as in Vim":
+    let (_, vr) = loadFromTomlString("[Standard]\nleader = \"\"\n")
+    check not vr.hasErrors
+
+  test "a <C-S> in [KeyMapping] is reported as written":
+    let (_, vr) = loadFromTomlString("[KeyMapping.Normal]\n\"<C-S>\" = \"save\"\n")
+    check vr.toDeprecationMessages ==
+      @["Deprecated key 'KeyMapping.Normal.<C-S>': <C-S> is the same key as C-s"]
+
+  test "Ctrl with an uppercase letter in [KeyMapping] is reported, still taken":
+    let (config, vr) = loadFromTomlString("[KeyMapping.Normal]\n\"C-S\" = \"save\"\n")
+    check "C-S" in config.keyMapping.perMode[EditorMode.Normal]
+    check not vr.hasErrors
+    check vr.toDeprecationMessages ==
+      @["Deprecated key 'KeyMapping.Normal.C-S': C-S is the same key as C-s"]
+
   test "timeoutlen negative value is detected":
     let tomlStr = """
 [Standard]

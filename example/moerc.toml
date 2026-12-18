@@ -79,6 +79,8 @@ lineWrap = true                        # Wrap long lines
 
 timeoutlen = 1000                      # Key mapping timeout in ms (0 = no timeout)
 
+leader = "\\"                          # Keys <leader> stands for in a mapping ("Space", ",")
+
 [BufferBackend]
 
 kind = "auto"                          # Buffer data structure: "auto", "gapBuffer", "sqrtDecomp", "rope", "pieceTable"

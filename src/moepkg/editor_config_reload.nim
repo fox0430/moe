@@ -42,6 +42,7 @@ import
   lsp_integration
 
 import buffer/highlight
+from key_bindings import setLeader
 
 when defined(moe.matter) or defined(features.moe.matter):
   import syntax/matter_backend
@@ -161,6 +162,7 @@ proc applyConfigSettings*(e: Editor, newConfig: EditorConfig) =
   e.keyRouter.updatePolicy(
     TimeoutPolicy(timeoutlen: newConfig.standard.timeoutlen, enabled: true)
   )
+  e.keyBindingRegistry.setLeader(newConfig.standard.leader)
 
   if newConfig != e.config:
     e.config[] = newConfig[]

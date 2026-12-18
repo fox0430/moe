@@ -29,15 +29,16 @@ proc formatDocDefault*(v: int): string =
 proc formatDocDefault*(v: float): string =
   $v
 
+proc tomlString(v: string): string =
+  ## `v` as a TOML basic string: `"\\"` for a backslash.
+  "\"" & v.multiReplace(("\\", "\\\\"), ("\"", "\\\"")) & "\""
+
 proc formatDocDefault*(v: string): string =
   ## Empty strings render as a blank cell (matching the convention used by
   ## the hand-written tables). Non-empty values are
   ## wrapped in double quotes so they are visually distinguishable from
   ## numeric or enum defaults in the same column.
-  if v.len == 0:
-    ""
-  else:
-    "\"" & v & "\""
+  if v.len == 0: "" else: v.tomlString
 
 proc formatDocDefault*(v: Option[string]): string =
   if v.isSome:
@@ -46,7 +47,7 @@ proc formatDocDefault*(v: Option[string]): string =
     "none"
 
 proc formatDocDefault*(v: seq[string]): string =
-  "[" & v.mapIt("\"" & it & "\"").join(", ") & "]"
+  "[" & v.mapIt(it.tomlString).join(", ") & "]"
 
 proc formatDocDefault*[T: enum](v: T): string =
   ## Enum defaults are shown unquoted; their string form (set via the enum

@@ -175,57 +175,147 @@ proc parseKeyString*(s: string): seq[KeyCombo] =
     else:
       return @[]
 
-proc keySeqToDisplayString*(keys: seq[KeyCombo]): string =
-  ## Convert a sequence of KeyCombos to a display string (space-separated)
-  for i, k in keys:
-    if i > 0:
-      result.add(' ')
-    if k.isSpecial:
-      case k.special
-      of skEnter:
-        result.add("Enter")
-      of skTab:
-        result.add("Tab")
-      of skBackTab:
-        result.add("BackTab")
-      of skBackspace:
-        result.add("Backspace")
-      of skDelete:
-        result.add("Delete")
-      of skEscape:
-        result.add("Escape")
-      of skUp:
-        result.add("Up")
-      of skDown:
-        result.add("Down")
-      of skLeft:
-        result.add("Left")
-      of skRight:
-        result.add("Right")
-      of skPageUp:
-        result.add("PageUp")
-      of skPageDown:
-        result.add("PageDown")
-      of skHome:
-        result.add("Home")
-      of skEnd:
-        result.add("End")
-      of skFunction:
-        result.add("F" & $k.fnNum)
-      of skNone:
-        discard
+proc parseBracketKey(body: string): Option[KeyCombo] =
+  ## The key `<body>` names in a left-hand side, as Vim's key notation: a named
+  ## key or one with modifiers. Vim's own names are read as well as moe's.
+  let
+    nameStart = body.rfind('-') + 1
+    name = body[nameStart ..^ 1]
+  if name.len == 0 or nameStart == 0 and name.charLen == 1:
+    return none(KeyCombo)
+  let moeName =
+    case name.toLowerAscii
+    of "cr":
+      "Enter"
+    of "bs":
+      "Backspace"
+    of "del":
+      "Delete"
+    of "lt":
+      "<"
+    of "bar":
+      "|"
+    of "bslash":
+      "\\"
+    of "f1", "f2", "f3", "f4", "f5", "f6", "f7", "f8", "f9", "f10", "f11", "f12":
+      name.toUpperAscii
     else:
-      var prefix = ""
-      if kmCtrl in k.modifiers:
-        prefix.add("C-")
-      if kmAlt in k.modifiers:
-        prefix.add("M-")
-      if kmShift in k.modifiers:
-        prefix.add("S-")
-      if k.char == " ":
-        result.add(prefix & "Space")
+      name
+  parseKeyCombo(body[0 ..< nameStart] & moeName)
+
+proc parseBracketToken(token: string, leader: seq[KeyCombo]): seq[KeyCombo] =
+  ## Parse a token with `<...>` keys in it, such as `<leader>ff`. Empty when
+  ## one names no key.
+  var i = 0
+  while i < token.len:
+    if token[i] == '<':
+      let close = token.find('>', i)
+      # `<>` and a `<` another one follows first are the keys themselves.
+      if close > i + 1 and token.find('<', i + 1) notin i + 1 .. close:
+        let body = token[i + 1 ..< close]
+        if cmpIgnoreCase(body, "leader") == 0:
+          if leader.len == 0:
+            return @[]
+          result.add leader
+        else:
+          let combo = parseBracketKey(body)
+          if combo.isNone:
+            return @[]
+          result.add combo.get
+        i = close + 1
+        continue
+    let next = token.find('<', i + 1)
+    let text = token[i ..< (if next < 0: token.len else: next)]
+    # As without `<...>`: `C-w` among other keys is more likely a typo.
+    if '-' in text and text.len > 1:
+      return @[]
+    # As `parseKeyString`: `CS` is more likely a typo for `C-s`.
+    if text.len > 1 and text.allIt(it in {'C', 'M', 'S'}):
+      return @[]
+    # `Enter` or `F1` here is more likely the named key than its letters.
+    if text.charLen > 1 and text[0] in {'A' .. 'Z'} and parseKeyCombo(text).isSome:
+      return @[]
+    for (r, _) in text.chars:
+      result.add KeyCombo(isSpecial: false, char: $r)
+    i += text.len
+
+proc parseLhs*(s: string, leader: seq[KeyCombo]): seq[KeyCombo] =
+  ## Parse the left-hand side of a mapping: `parseKeyString`'s notation, with
+  ## `<leader>` and Vim's `<C-w>` and `<Space>` as well. Empty on an error.
+  for token in strutils.splitWhitespace(s):
+    let keys =
+      if token.len > 1 and '<' in token and parseKeyCombo(token).isNone:
+        parseBracketToken(token, leader)
       else:
-        result.add(prefix & k.char)
+        parseKeyString(token)
+    if keys.len == 0:
+      return @[]
+    result.add keys
+
+proc parseLeader*(s: string): seq[KeyCombo] =
+  ## The keys the `leader` setting names. Empty on an error. `" "` is Space,
+  ## as Vim's `let mapleader = " "`, and `""` the default, as an empty mapleader.
+  if s.len == 0:
+    return @[KeyCombo(isSpecial: false, char: DefaultLeader)]
+  if s == " ":
+    return @[KeyCombo(isSpecial: false, char: " ")]
+  parseLhs(s, leader = @[])
+
+proc rhsVimNotation(rhs: string): string =
+  ## The first `<...>` in `rhs` that a left-hand side would read as a key, or
+  ## Vim's `<Nop>`, `<Plug>` or `<Cmd>`, or "". A right-hand side does not read
+  ## them yet.
+  var i = rhs.find('<')
+  while i >= 0:
+    let close = rhs.find('>', i + 1)
+    if close < 0:
+      break
+    let body = rhs[i + 1 ..< close]
+    if '<' notin body and body.len > 0 and (
+      body.toLowerAscii in ["leader", "nop", "plug", "cmd"] or
+      parseBracketKey(body).isSome
+    ):
+      return rhs[i .. close]
+    i = rhs.find('<', i + 1)
+  ""
+
+proc setLeader*(registry: KeyBindingRegistry, s: string) =
+  ## Use `s` for the `<leader>` of the mappings defined from now on. A leader
+  ## `s` names no key of keeps the one before.
+  let leader = parseLeader(s)
+  if leader.len > 0:
+    registry.leader = leader
+
+proc ctrlUppercaseLetter*(lhs: string): string =
+  ## The first Ctrl with an uppercase letter and no Shift in `lhs`, as written,
+  ## such as `C-S` or `<C-S>`, or "". It names the lowercase letter's key.
+  var spellings: seq[string]
+  for token in strutils.splitWhitespace(lhs):
+    spellings.add token
+    var i = token.find('<')
+    while i >= 0:
+      let close = token.find('>', i + 1)
+      if close < 0:
+        break
+      spellings.add token[i .. close]
+      i = token.find('<', i + 1)
+  for spelling in spellings:
+    let parts = spelling.strip(chars = {'<', '>'}).split('-')
+    if parts.len < 2 or parts[^1].len != 1 or parts[^1][0] notin {'A' .. 'Z'}:
+      continue
+    let mods = parts[0 ..^ 2].mapIt(it.toUpperAscii)
+    if ("C" in mods or "CTRL" in mods) and "S" notin mods and "SHIFT" notin mods:
+      return spelling
+  ""
+
+proc keysNotation*(keys: seq[KeyCombo]): string =
+  ## `keys` as a listing shows them and `parseLhs` reads them back: joined, as
+  ## Vim's `:map` does, or space-separated where that would name other keys
+  ## (`U p`).
+  let names = keys.mapIt(it.keyNotation)
+  result = names.join
+  if parseLhs(result, leader = @[]) != keys:
+    result = names.join(" ")
 
 proc rebuildEffectiveBindings*(registry: KeyBindingRegistry, mode: EditorMode) =
   ## Rebuild the effective `bindings`/`sequences` tables for `mode` from the
@@ -269,7 +359,7 @@ proc addRuntimeMapping*(
   ## `asKeys` skips the command lookup and always takes RHS as keys.
   ## `noremap` defaults to true. False, which expands RHS recursively, comes
   ## from the `:map` family or from a config entry with `noremap = false`.
-  let lhsKeys = parseKeyString(lhsStr)
+  let lhsKeys = parseLhs(lhsStr, registry.leader)
   if lhsKeys.len == 0:
     return "Invalid key: " & lhsStr
 
@@ -284,7 +374,6 @@ proc addRuntimeMapping*(
     let command = registry.commandRegistry[rhsStr]
     let mapping = RuntimeKeyMapping(
       triggerKeys: lhsKeys,
-      triggerStr: lhsStr,
       targetStr: rhsStr,
       noremap: noremap,
       kind: rmkCommand,
@@ -296,13 +385,15 @@ proc addRuntimeMapping*(
     registry.rebuildEffectiveBindings(mode)
   else:
     # Otherwise, parse RHS as a key sequence.
+    let notation = rhsVimNotation(rhsStr)
+    if notation.len > 0:
+      return "Vim's " & notation & " is not read in a right-hand side yet: " & rhsStr
     let rhsKeys = parseKeyString(rhsStr)
     if rhsKeys.len == 0:
       return "Invalid mapping target: " & rhsStr
 
     let mapping = RuntimeKeyMapping(
       triggerKeys: lhsKeys,
-      triggerStr: lhsStr,
       targetStr: rhsStr,
       noremap: noremap,
       kind: rmkKeySequence,
@@ -327,7 +418,7 @@ proc setRuntimeCommandMapping*(
   ## command-with-args) that addRuntimeMapping's RHS parser cannot express;
   ## the resolver lives in keybind_config (it needs parseModes/parseOverlay).
   ## `rhsStr` is kept verbatim for listing/display. Returns "" on success.
-  let lhsKeys = parseKeyString(lhsStr)
+  let lhsKeys = parseLhs(lhsStr, registry.leader)
   if lhsKeys.len == 0:
     return "Invalid key: " & lhsStr
   let builtinErr = insertBuiltinKeyError(mode, lhsKeys)
@@ -335,7 +426,6 @@ proc setRuntimeCommandMapping*(
     return builtinErr
   let mapping = RuntimeKeyMapping(
     triggerKeys: lhsKeys,
-    triggerStr: lhsStr,
     targetStr: rhsStr,
     noremap: noremap,
     kind: rmkCommand,
@@ -349,7 +439,7 @@ proc removeRuntimeMapping*(
     registry: KeyBindingRegistry, mode: EditorMode, lhsStr: string
 ): string =
   ## Remove a runtime key mapping. Returns empty string on success, error message on failure.
-  let lhsKeys = parseKeyString(lhsStr)
+  let lhsKeys = parseLhs(lhsStr, registry.leader)
   if lhsKeys.len == 0:
     return "Invalid key: " & lhsStr
 
@@ -376,18 +466,27 @@ proc clearRuntimeMappings*(registry: KeyBindingRegistry, mode: EditorMode) =
     registry.runtimeMappings[mode] = @[]
     registry.rebuildEffectiveBindings(mode)
 
+proc startsWith*(keys, prefix: openArray[KeyCombo]): bool =
+  ## True when `keys` begin with `prefix`.
+  if prefix.len > keys.len:
+    return false
+  for i in 0 ..< prefix.len:
+    if keys[i] != prefix[i]:
+      return false
+  true
+
 proc listRuntimeMappings*(
     registry: KeyBindingRegistry, mode: EditorMode, prefix: string = ""
 ): seq[string] =
   ## List runtime mappings for the given mode as human-readable strings.
-  ## When `prefix` is non-empty, only mappings whose triggerStr starts with it
-  ## are returned (Vim-compat: `:nmap <prefix>` filters the listing).
+  ## When `prefix` is non-empty, only mappings whose left-hand side starts with
+  ## its keys are returned (Vim-compat: `:nmap <prefix>` filters the listing).
   if mode notin registry.runtimeMappings:
     return @[]
+  let prefixKeys = parseLhs(prefix, registry.leader)
   for m in registry.runtimeMappings[mode]:
-    if prefix.len > 0 and not m.triggerStr.startsWith(prefix):
-      continue
-    result.add(m.triggerStr & " -> " & m.targetStr)
+    if prefix.len == 0 or (prefixKeys.len > 0 and m.triggerKeys.startsWith(prefixKeys)):
+      result.add(m.triggerKeys.keysNotation & " -> " & m.targetStr)
 
 proc getRuntimeKeySeqMappings*(
     registry: KeyBindingRegistry, mode: EditorMode
@@ -406,15 +505,6 @@ proc getAllRuntimeMappings*(
   if mode notin registry.runtimeMappings:
     return @[]
   return registry.runtimeMappings[mode]
-
-proc startsWith*(keys, prefix: openArray[KeyCombo]): bool =
-  ## True when `keys` begin with `prefix`.
-  if prefix.len > keys.len:
-    return false
-  for i in 0 ..< prefix.len:
-    if keys[i] != prefix[i]:
-      return false
-  true
 
 proc combos*(keys: openArray[KeyInput]): seq[KeyCombo] =
   ## The keys alone, without where they came from.

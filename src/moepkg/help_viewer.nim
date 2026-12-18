@@ -132,6 +132,8 @@ const UntrimmedHelpLines =
       "Space": "Space key",
       "j j, g g": "Multi-key sequences (space-separated)",
       "jj, gg": "Vim-style concatenated keys (equivalent to j j, g g)",
+      "<leader>": "Keys of the leader setting, \\ by default ({lhs} only)",
+      "<C-w>x, <CR>": "Vim's notation ({lhs} only)",
     },
     18,
     indent = 2,
