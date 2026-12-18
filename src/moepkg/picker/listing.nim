@@ -24,13 +24,6 @@ import std/[monotimes, options, os]
 
 import ../[types, unicode_utils, logger]
 
-proc rootPrefix*(root: string): string =
-  ## `root` ending in a separator; an empty root stays empty.
-  if root.len == 0 or root[^1] in {DirSep, AltSep}:
-    root
-  else:
-    root & DirSep
-
 proc outOfTime*(deadline: Option[MonoTime]): bool =
   deadline.isSome and getMonoTime() >= deadline.get
 

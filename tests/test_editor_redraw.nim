@@ -199,7 +199,7 @@ suite "wantsRedraw - requests":
     other.language = SourceLanguage.langNim
     other.highlightNeedsUpdate = true
     e.addBuffer(other)
-    let item = PickerItem(
+    let item = PickerEntry(
       key: "other",
       display: "other",
       target: PickerTarget(kind: ptkBuffer, buffer: other.id),

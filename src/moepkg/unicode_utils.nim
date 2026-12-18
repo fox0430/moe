@@ -114,7 +114,7 @@ proc leadByteLen(b: uint8): int =
   else:
     0
 
-proc runeSizeAt*(text: string, bytePos: int): int =
+proc runeSizeAt*(text: openArray[char], bytePos: int): int =
   ## Bytes the character starting at `bytePos` occupies, or 1 when the bytes
   ## there are not a character at all. A position outside the text yields 0.
   ##
@@ -160,7 +160,7 @@ proc runeSizeAt*(text: string, bytePos: int): int =
 
   size
 
-proc decodeCharAt(text: string, bytePos: int): (Rune, int) =
+proc decodeCharAt(text: openArray[char], bytePos: int): (Rune, int) =
   ## `charAtByte` past its ASCII fast path.
   let size = text.runeSizeAt(bytePos)
   doAssert size > 0, "charAtByte out of range: " & $bytePos & " of " & $text.len
@@ -171,7 +171,7 @@ proc decodeCharAt(text: string, bytePos: int): (Rune, int) =
   fastRuneAt(text, next, r, true)
   (r, size)
 
-proc charAtByte*(text: string, bytePos: int): (Rune, int) {.inline.} =
+proc charAtByte*(text: openArray[char], bytePos: int): (Rune, int) {.inline.} =
   ## The character starting at `bytePos` as (rune, byte size). A byte that
   ## stands alone without decoding yields its `invalidByteRune`; `runeAt`
   ## would instead build a character out of the bytes that follow.
@@ -215,14 +215,21 @@ proc sanitizeForDisplay*(s: string): string =
   for (r, _) in s.chars:
     result.add(r.displayText)
 
+proc displaysAsIs*(msg: openArray[char]): bool =
+  ## Whether `forDisplay` leaves `msg` as it is: printable ASCII, as most
+  ## paths are, has nothing to replace.
+  for c in msg:
+    if c notin {' ' .. '~'}:
+      return false
+  true
+
 proc forDisplay*(msg: string): string =
   ## Make external text (a path, command output) safe to display: replace
   ## invalid UTF-8 and control bytes, including ones a byte cut split.
-  # Printable ASCII, as most paths are, has nothing to replace.
-  for c in msg:
-    if c notin {' ' .. '~'}:
-      return msg.sanitizeInvalidUtf8().sanitizeForDisplay()
-  msg
+  if msg.displaysAsIs:
+    msg
+  else:
+    msg.sanitizeInvalidUtf8().sanitizeForDisplay()
 
 proc toCharRunes*(text: string): seq[Rune] =
   ## `text` as one Rune per character in the same model `charLen` counts, so an

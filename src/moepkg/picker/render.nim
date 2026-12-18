@@ -76,14 +76,15 @@ proc pickerView*(state: EditorState, height: int): PickerView =
     scratch: FuzzyMatcher
     positions: seq[int]
   for row in s.topIndex ..< min(s.rowCount, s.topIndex + height):
-    let item = s.items[s.rowItem(row)]
-    var view = PickerRowView(text: item.shown, selected: row == selected)
+    let index = s.rowItem(row)
+    let (key, keyAt) = (s.items[index].key, s.items[index].keyAt)
+    var view = PickerRowView(text: s.items.shown(index), selected: row == selected)
     if not s.matches.pattern.isEmpty:
       positions.setLen 0
-      if scratch.fuzzyMatchPos(s.matches.pattern, item.key, positions).isSome:
-        for column in fuzzyRuneColumns(item.key, positions):
+      if scratch.fuzzyMatchPos(s.matches.pattern, s.items.chars(key), positions).isSome:
+        for column in fuzzyRuneColumns(s.items.chars(key), positions):
           if column >= 0:
-            view.matched.add item.keyAt + column
+            view.matched.add int(keyAt) + column
     result.rows.add view
 
 proc pickerCountWidth(s: PickerSession): int =

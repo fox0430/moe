@@ -52,15 +52,15 @@ type
 
   PickerContents* = object
     title*: string
-    items*: seq[PickerItem]
+    items*: seq[PickerEntry]
     message*: string ## Why there are no items, when it is not that none matched
     previews*: bool ## Whether the items name files or buffers to preview
     listing*: PickerListing
 
-proc item(prefix, name: string, target: PickerTarget): PickerItem =
+proc item(prefix, name: string, target: PickerTarget): PickerEntry =
   ## An item showing `name` after `prefix`, matched on `name`.
   let key = name.forDisplay
-  PickerItem(key: key, display: prefix & key, keyAt: prefix.charLen, target: target)
+  PickerEntry(key: key, display: prefix & key, keyAt: prefix.charLen, target: target)
 
 proc bufferItems(e: Editor, current: BufferId): PickerContents =
   ## The buffers, as `:ls` lists them: the number, `%` for the window's own and

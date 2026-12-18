@@ -37,15 +37,16 @@ const
   MatchWaitSlice = initDuration(milliseconds = 10)
     ## How long a wait for the list waits between looks at Ctrl-C.
 
-proc fileItem(prefix, path: string): PickerItem =
-  ## `path`, relative to the root `prefix` ends in: shown and matched as it
-  ## is, opened by its full path whatever the working directory is by then.
-  # `&`, not `/`, which costs more than the rest of the item: shirabe's paths
-  # are relative and normal.
+proc addFile(items: var PickerItems, path: string) =
+  ## Add `path`, relative to the root: shown and matched as it is, kept
+  ## relative and joined to the root when opened, whatever the working
+  ## directory is by then.
   assert not path.isAbsolute and (path.len == 0 or path[0] notin {DirSep, AltSep})
-  PickerItem(
-    key: path.forDisplay, target: PickerTarget(kind: ptkFile, path: prefix & path)
-  )
+  # Not through `forDisplay`, which copies the path to return it as it is.
+  if path.displaysAsIs:
+    items.addUnderRoot(path)
+  else:
+    items.addUnderRoot(path, path.forDisplay)
 
 proc startFiles*(s: PickerSession, scope: PickerScope) =
   ## Start listing the files of `scope` under the working directory into `s`.
@@ -58,17 +59,16 @@ proc startFiles*(s: PickerSession, scope: PickerScope) =
 proc takeFiles(s: PickerSession, deadline: Option[MonoTime]) =
   ## Add the files listed so far, until `deadline`. With none, only what is
   ## queued now: the walkers may fill the queue as fast as it is taken.
-  let prefix = s.root.rootPrefix
   if deadline.isNone:
     for path in s.run.takePaths(int.high):
-      s.items.add fileItem(prefix, path)
+      s.items.addFile(path)
     return
   while true:
     let paths = s.run.takePaths(TakeBatch)
     if paths.len == 0:
       return
     for path in paths:
-      s.items.add fileItem(prefix, path)
+      s.items.addFile(path)
     if deadline.outOfTime:
       return
 

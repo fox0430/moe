@@ -55,7 +55,7 @@
 ## the same rule for case, and ranks every candidate it matches the same, so
 ## they keep the source's order.
 
-import std/[algorithm, math, options, strutils, unicode]
+import std/[algorithm, math, options, unicode]
 
 import ../[unicode_utils, char_class, char_case]
 
@@ -109,7 +109,7 @@ proc vimChar(r: Rune): int32 =
   ## The character Vim reads: an undecodable byte is its value.
   if r.isInvalidByteRune: r.invalidByteValue.int32 else: r.int32
 
-proc composedCharAt(text: string, i: int): tuple[c: int32, next: int] =
+proc composedCharAt(text: openArray[char], i: int): tuple[c: int32, next: int] =
   ## `charAt` past the ASCII shortcut.
   var (prev, size) = text.charAtByte(i)
   result = (vimChar(prev), i + size)
@@ -120,7 +120,7 @@ proc composedCharAt(text: string, i: int): tuple[c: int32, next: int] =
     prev = r
     result.next += rsize
 
-proc charAt(text: string, i: int): tuple[c: int32, next: int] {.inline.} =
+proc charAt(text: openArray[char], i: int): tuple[c: int32, next: int] {.inline.} =
   ## The first code point of the character at byte `i` and the byte after its
   ## composing characters. A lam and an alef stay two characters, as in the
   ## editor's columns, unlike Vim with 'arabicshape'.
@@ -178,7 +178,7 @@ proc beginsWith*(p, q: FuzzyPattern): bool =
       return false
   true
 
-proc hasMatch(w: FuzzyWord, key: string): bool =
+proc hasMatch(w: FuzzyWord, key: openArray[char]): bool =
   ## Vim's has_match(): the word's characters appear in order in the whole
   ## candidate.
   var h = 0
@@ -205,7 +205,7 @@ proc hasMatch(w: FuzzyWord, key: string): bool =
       return false
   true
 
-proc literalFind(w: FuzzyWord, key: string): int =
+proc literalFind(w: FuzzyWord, key: openArray[char]): int =
   ## The character where the word first appears unbroken in `key`, or -1.
   var
     i = 0
@@ -245,7 +245,7 @@ proc bonusOf(last, c: int32): float =
   else:
     0.0
 
-proc setupHaystack(mt: var FuzzyMatcher, key: string) =
+proc setupHaystack(mt: var FuzzyMatcher, key: openArray[char]) =
   ## Vim's setup_match_struct().
   # Sized for a byte a character and cut after: `add` costs more than the rest.
   let most = min(key.len, FuzzyMaxChars)
@@ -332,7 +332,7 @@ proc wordScore(mt: var FuzzyMatcher, w: FuzzyWord): float =
     matchRow(mt.hay, mt.bonus, w.lower[i], i, n, mt.currD, mt.currM, mt.lastD, mt.lastM)
   mt.currM[m - 1]
 
-proc charWordScore(w: FuzzyWord, key: string, position: var int): float =
+proc charWordScore(w: FuzzyWord, key: openArray[char], position: var int): float =
   ## `wordScore` of a one-character word, and its position as `wordPositions`
   ## finds it, in one pass over `key` with no haystack: the first key typed
   ## matches nearly every candidate.
@@ -435,7 +435,7 @@ proc addScore(total: var int, score: int) =
   else:
     total += score
 
-proc byteOfChar(text: string, charIndex: int): int =
+proc byteOfChar(text: openArray[char], charIndex: int): int =
   ## The byte where the `charIndex`th character starts, or -1 past the end.
   var count = 0
   while result < text.len:
@@ -448,7 +448,7 @@ proc byteOfChar(text: string, charIndex: int): int =
 proc matchWords(
     mt: var FuzzyMatcher,
     p: FuzzyPattern,
-    key: string,
+    key: openArray[char],
     positions: var seq[int],
     wanted: PositionsWanted,
 ): Option[int] =
@@ -506,8 +506,33 @@ proc matchWords(
     positions.setLen count
   some(total)
 
+proc memchr(
+  s: pointer, c: cint, n: csize_t
+): pointer {.importc: "memchr", header: "<string.h>".}
+
+proc findChars(key: openArray[char], sub: string): int =
+  ## The first byte of `sub` in `key`, or -1.
+  if sub.len == 0:
+    return 0
+  let last = key.len - sub.len # The last byte `sub` can start at
+  var i = 0
+  while i <= last:
+    let found = memchr(key[i].unsafeAddr, cint(ord(sub[0])), csize_t(last - i + 1))
+    if found == nil:
+      return -1
+    i = cast[int](found) - cast[int](key[0].unsafeAddr)
+    if equalMem(key[i].unsafeAddr, sub[0].unsafeAddr, sub.len):
+      return i
+    inc i
+  -1
+
+proc continuesWith(key: openArray[char], sub: string, start: int): bool =
+  ## Whether `key` holds `sub` from byte `start`.
+  start + sub.len <= key.len and
+    (sub.len == 0 or equalMem(key[start].unsafeAddr, sub[0].unsafeAddr, sub.len))
+
 proc fuzzyRank*(
-    mt: var FuzzyMatcher, p: FuzzyPattern, key: string, index: int
+    mt: var FuzzyMatcher, p: FuzzyPattern, key: openArray[char], index: int
 ): Option[FuzzyRank] =
   ## The rank of `key`, the `index`th candidate, or none when a word doesn't
   ## match or the query is empty.
@@ -517,7 +542,7 @@ proc fuzzyRank*(
       return none(FuzzyRank)
     return some(FuzzyRank(index: index))
   # Positions are needed only for `exact`, which requires the query in `key`.
-  let literal = key.find(p.text) >= 0
+  let literal = key.findChars(p.text) >= 0
   let score = mt.matchWords(p, key, first, if literal: pwFirstWord else: pwNone)
   if score.isNone:
     return none(FuzzyRank)
@@ -528,7 +553,7 @@ proc fuzzyRank*(
   some(rank)
 
 proc fuzzyMatchPos*(
-    mt: var FuzzyMatcher, p: FuzzyPattern, key: string, positions: var seq[int]
+    mt: var FuzzyMatcher, p: FuzzyPattern, key: openArray[char], positions: var seq[int]
 ): Option[int] =
   ## The score of `key` against the query, with the match positions of each
   ## word in turn, one per character (words may share a position).
@@ -554,7 +579,7 @@ proc fuzzyFilter*(p: FuzzyPattern, keys: openArray[string]): seq[FuzzyRank] =
       result.add rank.get
   result.sort(cmpFuzzyRank)
 
-proc fuzzyRuneColumns*(key: string, positions: openArray[int]): seq[int] =
+proc fuzzyRuneColumns*(key: openArray[char], positions: openArray[int]): seq[int] =
   ## The rune column (as `toCharRunes` indexes) of each character position.
   var maxPos = -1
   for p in positions:

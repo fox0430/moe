@@ -80,7 +80,7 @@ proc settleLive(e: Editor): bool =
 proc rows(s: PickerSession): seq[string] =
   ## The list as shown, best first.
   for row in 0 ..< s.rowCount:
-    result.add s.items[s.rowItem(row)].key
+    result.add s.items.key(s.rowItem(row))
 
 template typeKeys(e: Editor, spec: string) =
   for k in keysOf(spec):
@@ -124,56 +124,65 @@ proc settlePreview(e: Editor) =
   e.advancePickerPreview(now, onScreen = true)
   e.advancePickerPreview(now + PreviewSettle, onScreen = true)
 
+proc keyOf(path: string, hit: PickerSearchLine): string =
+  locationKey(path, hit, result)
+
+proc group(path: string, lines: varargs[int]): PickerSearchHits =
+  result.path = path
+  for line in lines:
+    result.lines.add hit(line = line)
+
 suite "picker: grep item":
   test "A hit shows as path:line:column:text, the text's leading blanks left out":
-    let item = locationItem(
-      newPickerFile("/r/a.nim", 3), hit(line = 3, column = 6, text = "\t  let x")
-    )
-    check item.key == "a.nim:3:7:let x"
-    check item.target.kind == ptkLocation
-    check item.target.locPath == "/r/a.nim"
-    check item.target.locLine == 2
-    check item.target.locColumn == 6
+    check keyOf("a.nim", hit(line = 3, column = 6, text = "\t  let x")) ==
+      "a.nim:3:7:let x"
+    let s = PickerSession()
+    var hits = @[PickerSearchHits(path: "a.nim", lines: @[hit(line = 3, column = 6)])]
+    s.addHits(hits)
+    let target = s.items.targetOf(0, "/r/")
+    check target.kind == ptkLocation
+    check target.locPath == "/r/a.nim"
+    check target.locLine == 2
+    check target.locColumn == 6
 
-  test "A file's hits share one file, also over groups and takes":
-    proc group(path: string, lines: varargs[int]): PickerSearchHits =
-      result.path = path
-      for line in lines:
-        result.lines.add hit(line = line)
+  test "A line or column past int32 is kept as its largest":
+    let s = PickerSession()
+    let far = int(int32.high) + 10
+    var hits = @[PickerSearchHits(path: "a", lines: @[hit(line = far, column = far)])]
+    s.addHits(hits)
+    let target = s.items.targetOf(0, "/r/")
+    check target.locLine == int(int32.high)
+    check target.locColumn == int(int32.high)
 
+  test "A file's hits share one path, also over groups and takes":
     let s = PickerSession()
     var first = @[group("a", 1, 2), group("a", 3), group("b", 1)]
-    s.addHits("/r/", first)
+    s.addHits(first)
     var second = @[group("b", 2), group("a", 4)]
-    s.addHits("/r/", second)
+    s.addHits(second)
     check s.items.len == 6
     let files = block:
-      var files: seq[PickerFile]
+      var files: seq[PickerTextSpan]
       for item in s.items:
-        files.add item.target.locFile
+        files.add item.target.text
       files
     check files[0] == files[1] and files[1] == files[2]
     check files[3] == files[4]
     check files[5] != files[0] and files[3] != files[0]
-    check files[0].path == "/r/a" and files[0].relPath == "a"
-    check files[3].path == "/r/b"
-    check s.items[3].key == "b:1:1:"
-    check s.items[4].key == "b:2:1:"
-    check s.items[5].key == "a:4:1:"
+    check s.items.targetOf(0, "/r/").locPath == "/r/a"
+    check s.items.targetOf(3, "/r/").locPath == "/r/b"
+    check s.items.targetOf(5, "/r/").locPath == "/r/a"
+    check s.items.key(3) == "b:1:1:"
+    check s.items.key(4) == "b:2:1:"
+    check s.items.key(5) == "a:4:1:"
 
   test "A bad byte shows as one character":
-    let item = locationItem(newPickerFile("a"), hit(column = 2, text = "\xff foo"))
-    check item.key == "a:1:3:� foo"
+    check keyOf("a", hit(column = 2, text = "\xff foo")) == "a:1:3:� foo"
 
   test "A cut text shows where it was cut":
-    let headCut =
-      locationItem(newPickerFile("a"), hit(text = "foo bar", truncated = true))
-    check headCut.key == "a:1:1:foo bar…"
-    let partCut = locationItem(
-      newPickerFile("a"),
-      hit(column = 600, text = "foo bar", textStart = 600, truncated = true),
-    )
-    check partCut.key == "a:1:601:…foo bar"
+    check keyOf("a", hit(text = "foo bar", truncated = true)) == "a:1:1:foo bar…"
+    let partCut = hit(column = 600, text = "foo bar", textStart = 600, truncated = true)
+    check keyOf("a", partCut) == "a:1:601:…foo bar"
 
 suite "picker: grep_string argument":
   test "grep_string takes visual, another source no argument":
@@ -303,14 +312,14 @@ suite "picker: grep_string":
     check e.settle()
     let picker = e.state.picker
     check picker.items.len == 3
-    var files: seq[PickerFile]
+    var files: seq[PickerTextSpan]
     for item in picker.items:
-      if item.target.locFile notin files:
-        files.add item.target.locFile
+      if item.target.text notin files:
+        files.add item.target.text
     check files.len == 2
-    for item in picker.items:
-      let name = item.key.split(':')[0]
-      check item.target.locPath == getCurrentDir() / name
+    for i in 0 ..< picker.items.len:
+      let name = picker.items.key(i).split(':')[0]
+      check picker.targetOf(i).locPath == getCurrentDir() / name
 
   test "Hits go by path, then line, also when they match alike":
     writeFile(dir / "a.nim", "foo\n".repeat(8) & "x foo\nfoo y\n")
@@ -328,26 +337,19 @@ suite "picker: grep_string":
     check rows[11] == "f.txt:1:1:foo"
 
   test "Hits a query matches alike go by path, then line":
-    proc at(file: PickerFile, line: int): PickerItem =
-      PickerItem(
-        key: "x", target: PickerTarget(kind: ptkLocation, locFile: file, locLine: line)
+    proc at(path: string, line: int): PickerEntry =
+      PickerEntry(
+        key: "x", target: PickerTarget(kind: ptkLocation, locPath: path, locLine: line)
       )
 
-    let a = newPickerFile("a")
     let s = PickerSession(order: poLocation)
-    for item in [
-      at(newPickerFile("b"), 1),
-      at(newPickerFile("a.bak"), 0),
-      at(a, 10),
-      at(newPickerFile("a"), 11),
-      at(a, 9),
-    ]:
+    for item in [at("b", 1), at("a.bak", 0), at("a", 10), at("a", 11), at("a", 9)]:
       s.items.add item
     for query in ["", "x"]:
       s.advancePicker(query, fuzzy = true)
       var places: seq[(string, int)]
       for row in 0 ..< s.rowCount:
-        let t = s.items[s.rowItem(row)].target
+        let t = s.targetOf(s.rowItem(row))
         places.add (t.locPath, t.locLine)
       check places == @[("a", 9), ("a", 10), ("a", 11), ("a.bak", 0), ("b", 1)]
     stopMatching(s.matchState)
@@ -916,7 +918,7 @@ suite "picker: live_grep":
     s.runTo("bar")
     check s.run != barRun
     check s.items.len == 1
-    check s.items[0].key == "a.txt:2:1:bar"
+    check s.items.key(0) == "a.txt:2:1:bar"
 
   test "What an earlier pattern said is not shown for the one typed":
     writeFile(dir / "a.txt", "foo\n")
@@ -1074,7 +1076,7 @@ suite "picker: live_grep":
         check s.listing
         check s.listStatus == (pssRunning, WaitingNote, "")
         check s.items.len == 1
-        check s.items[0].key == "a.txt:1:1:foo"
+        check s.items.key(0) == "a.txt:1:1:foo"
       # The threads left are for the other pickers.
       check sparePool.isNone
       # What the items answer needs no thread.
@@ -1082,7 +1084,7 @@ suite "picker: live_grep":
       check s.listStatus == (pssDone, "", "")
     s.runTo("bar")
     check s.items.len == 1
-    check s.items[0].key == "a.txt:2:1:bar"
+    check s.items.key(0) == "a.txt:2:1:bar"
 
   test "The wait for a thread and its end are drawn though no item comes":
     let e = newGrepEditor()
@@ -1172,7 +1174,7 @@ suite "picker: live_grep":
     let s = liveSession("\\<foo\\>")
     s.runTo("\\<foo\\>")
     check s.items.len == 1
-    check s.items[0].key == "a.txt:2:1:foo"
+    check s.items.key(0) == "a.txt:2:1:foo"
 
   test "A pattern starting with a dash is searched":
     writeFile(dir / "a.txt", "x -foo\n")

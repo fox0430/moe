@@ -25,7 +25,7 @@ import pkg/chronos
 import ../src/moepkg/celina_backend
 import ../src/moepkg/[editor, types, config, handler, editor_redraw, message_log]
 import ../src/moepkg/command_handlers/result_processor
-import ../src/moepkg/picker/[layout, render, session, listing]
+import ../src/moepkg/picker/[layout, render, session]
 import ../src/moepkg/picker/files {.all.}
 from vim_like_test_helper import keysOf
 from ../src/moepkg/key_bindings/registry import keyComboToString
@@ -89,8 +89,8 @@ proc settle(e: Editor): bool =
   )
 
 proc keys(s: PickerSession): seq[string] =
-  for item in s.items:
-    result.add item.key
+  for i in 0 ..< s.items.len:
+    result.add s.items.key(i)
 
 proc sortedKeys(s: PickerSession): seq[string] =
   s.keys.sorted
@@ -121,8 +121,8 @@ suite "picker: files":
     check s.sortedKeys == @["b.txt", "sub" / "a b.txt"]
     check s.listStatus == (pssDone, "", "")
     check not s.listing
-    for item in s.items:
-      check item.target.path == getCurrentDir() / item.key
+    for i in 0 ..< s.items.len:
+      check s.targetOf(i).path == getCurrentDir() / s.items.key(i)
     check e.state.pickerView(10).title == "Files"
 
   test "Hidden files, ignored files and links are passed over":
@@ -514,14 +514,14 @@ suite "picker: files":
     let e = newFilesEditor()
     e.state.enterPickerOverlay(PickerSession(title: "Files"), "", e.activeWindow)
     let s = e.state.picker
-    s.items.add PickerItem(
+    s.items.add PickerEntry(
       key: "xmainx.txt", target: PickerTarget(kind: ptkFile, path: dir / "xmainx.txt")
     )
     e.typeKeys("main")
     e.frame()
-    check s.selectedItem.get.key == "xmainx.txt"
+    check s.items.key(s.rowItem(s.selectedRow)) == "xmainx.txt"
     # Taken after the frame drew the list, and a better match.
-    s.items.add PickerItem(
+    s.items.add PickerEntry(
       key: "main", target: PickerTarget(kind: ptkFile, path: dir / "main")
     )
     e.typeKeys("<Enter>")
@@ -541,7 +541,7 @@ suite "picker: files":
     listed.typeKeys("zz")
     listed.frame()
     let s = listed.state.picker
-    let second = s.items[s.rowItem(1)].key
+    let second = s.items.key(s.rowItem(1))
     listed.typeKeys("<Esc><Esc>")
 
     let e = newFilesEditor()
@@ -559,7 +559,7 @@ suite "picker: files":
     let s = e.state.picker
     var rows: seq[string]
     for row in 0 ..< s.rowCount:
-      rows.add s.items[s.rowItem(row)].key
+      rows.add s.items.key(s.rowItem(row))
     check rows == @["a", "b", "c"]
 
   test "A replay opens the same of the files that match alike, whichever came first":
@@ -583,18 +583,18 @@ suite "picker: files":
       PickerSession(title: "Files", previews: true), "", e.activeWindow
     )
     let s = e.state.picker
-    s.items.add PickerItem(
+    s.items.add PickerEntry(
       key: "xmainx.txt", target: PickerTarget(kind: ptkFile, path: dir / "xmainx.txt")
     )
     e.typeKeys("main")
     e.frame()
     e.typeKeys("<S-Down>")
     check s.selected.isNone
-    s.items.add PickerItem(
+    s.items.add PickerEntry(
       key: "main", target: PickerTarget(kind: ptkFile, path: dir / "main")
     )
     e.frame()
-    check s.selectedItem.get.key == "main"
+    check s.items.key(s.rowItem(s.selectedRow)) == "main"
 
   test "Scrolling the preview scrolls the item shown, not a better match that came since":
     writeFile(dir / "xmainx.txt", "shown\n")
@@ -604,34 +604,34 @@ suite "picker: files":
       PickerSession(title: "Files", previews: true), "", e.activeWindow
     )
     let s = e.state.picker
-    s.items.add PickerItem(
+    s.items.add PickerEntry(
       key: "xmainx.txt", target: PickerTarget(kind: ptkFile, path: dir / "xmainx.txt")
     )
     e.typeKeys("main")
     e.frame()
-    s.items.add PickerItem(
+    s.items.add PickerEntry(
       key: "main", target: PickerTarget(kind: ptkFile, path: dir / "main")
     )
     e.typeKeys("<S-Down>")
     check s.rowCount == 1
-    check s.selectedItem.get.key == "xmainx.txt"
+    check s.items.key(s.rowItem(s.selectedRow)) == "xmainx.txt"
 
   test "A typed move goes over the rows drawn, not ones that came since":
     let e = newFilesEditor()
     e.state.enterPickerOverlay(PickerSession(title: "Files"), "", e.activeWindow)
     let s = e.state.picker
-    s.items.add PickerItem(
+    s.items.add PickerEntry(
       key: "za.txt", target: PickerTarget(kind: ptkFile, path: dir / "za.txt")
     )
     e.typeKeys("a")
     e.frame()
-    s.items.add PickerItem(
+    s.items.add PickerEntry(
       key: "a.txt", target: PickerTarget(kind: ptkFile, path: dir / "a.txt")
     )
     # Round the one row drawn.
     e.typeKeys("<C-n>")
     check s.rowCount == 1
-    check s.selectedItem.get.key == "za.txt"
+    check s.items.key(s.rowItem(s.selectedRow)) == "za.txt"
 
   test "A typed Enter on an empty list drawn beeps, though files came since":
     writeFile(dir / "a.txt", "a\n")
@@ -640,7 +640,7 @@ suite "picker: files":
     let s = e.state.picker
     e.typeKeys("a")
     e.frame()
-    s.items.add PickerItem(
+    s.items.add PickerEntry(
       key: "a.txt", target: PickerTarget(kind: ptkFile, path: dir / "a.txt")
     )
     e.typeKeys("<Enter>")
@@ -662,7 +662,7 @@ suite "picker: files":
     let e = newFilesEditor()
     e.state.enterPickerOverlay(PickerSession(title: "Files"), "", e.activeWindow)
     let s = e.state.picker
-    s.items.add PickerItem(
+    s.items.add PickerEntry(
       key: "main", target: PickerTarget(kind: ptkFile, path: "main")
     )
     e.typeKeys("ma")
@@ -675,7 +675,7 @@ suite "picker: files":
     e.state.enterPickerOverlay(PickerSession(title: "Files"), "", e.activeWindow)
     let s = e.state.picker
     for i in 0 ..< 5000:
-      s.items.add PickerItem(
+      s.items.add PickerEntry(
         key: "f" & $i, target: PickerTarget(kind: ptkFile, path: "f" & $i)
       )
     holdMatching(true)
@@ -698,7 +698,7 @@ suite "picker: files":
     e.state.enterPickerOverlay(PickerSession(title: "Files"), "", e.activeWindow)
     let s = e.state.picker
     for i in 0 ..< 5000:
-      s.items.add PickerItem(
+      s.items.add PickerEntry(
         key: "f" & $i, target: PickerTarget(kind: ptkFile, path: "f" & $i)
       )
     holdMatching(true)
@@ -721,7 +721,7 @@ suite "picker: files":
     let e = newFilesEditor()
     let s = PickerSession(title: "Items")
     for i in 0 ..< 5000:
-      s.items.add PickerItem(key: "file" & $i)
+      s.items.add PickerEntry(key: "file" & $i)
     let before = failures()
     failMerges(true)
     try:
@@ -805,4 +805,13 @@ suite "picker: files rootPrefix":
     check rootPrefix("/home/u") == "/home/u" & DirSep
     check rootPrefix("/") == "/"
     check rootPrefix("") == ""
-    check fileItem(rootPrefix(""), "src/a.nim").target.path == "src/a.nim"
+    var items: PickerItems
+    items.addFile("src/a.nim")
+    check items.targetOf(0, rootPrefix("")).path == "src/a.nim"
+    check items.targetOf(0, rootPrefix("/r")).path == "/r/src/a.nim"
+
+  test "A file shown otherwise than its path opens by its path":
+    var items: PickerItems
+    items.addFile("a\x01b")
+    check items.key(0) != "a\x01b"
+    check items.targetOf(0, "/r/").path == "/r/a\x01b"

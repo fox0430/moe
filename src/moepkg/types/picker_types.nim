@@ -20,7 +20,7 @@
 ## What a picker lists and what opening an item does. Free of chronos, as
 ## `types` is.
 
-import std/[monotimes, options, strutils]
+import std/[bitops, math, monotimes, options, os, strutils]
 
 import ../buffer/core
 import ../page_seq
@@ -28,9 +28,8 @@ import ../picker/[catalog, matcher, picker_run]
 
 export catalog, matcher, picker_run, page_seq
 
-const
-  PickerBlockShift = 10
-  PickerBlockItems = 1 shl PickerBlockShift ## Items in a block of `PickerItems`
+const PickerTextPageBytes = mappedLen(char)
+  ## A page of `PickerText`, mapped: only the bytes written take memory
 
 type
   RankList* = PageSeq[FuzzyRank]
@@ -43,13 +42,7 @@ type
     ptkExCommand ## A command line, run as if typed after `:`
     ptkLocation ## A line of a file, opened at a byte of it
 
-  PickerFile* {.acyclic.} = ref object
-    ## A file that hits were found in, shared by its hits' targets: fixed
-    ## once made, as a change would move all of them.
-    path: string ## Absolute, as for ptkFile
-    relStart: int ## Where the part of `path` relative to the root starts
-
-  PickerTarget* = object
+  PickerTarget* = object ## What opening an item does, its text whole.
     case kind*: PickerTargetKind
     of ptkFile:
       path*: string
@@ -58,23 +51,56 @@ type
     of ptkExCommand:
       command*: string
     of ptkLocation:
-      locFile* {.requiresInit.}: PickerFile
+      locPath*: string ## Absolute, as for ptkFile
       locLine*: int ## 0-based
       locColumn*: int ## Byte offset in the line, 0-based
 
-  PickerItem* = object
+  PickerTextSpan* = object ## Bytes of a `PickerText`.
+    page, start, len: int32
+
+  PickerItemTarget* = object
+    ## A target as an item keeps it, its text in the items' `PickerText`.
+    case kind*: PickerTargetKind
+    of ptkBuffer:
+      buffer*: BufferId
+    of ptkFile, ptkExCommand, ptkLocation:
+      text*: PickerTextSpan
+        ## The path, or the command. A hit's file's is the same span for all
+        ## of its hits.
+      underRoot*: bool ## The path is relative to the root
+      line*: int32 ## ptkLocation's, 0-based
+      column*: int32 ## ptkLocation's byte offset in the line, 0-based
+
+  PickerTextPages* = seq[ptr UncheckedArray[char]] ## Each page's bytes, to read
+
+  PickerText* = object
+    ## Text that only grows, in pages that never move, so another thread may
+    ## read what was written before while more is. Not Nim's heap, which keeps
+    ## what is freed: the pages go back to the OS once dropped.
+    pages: seq[PageSeq[char]]
+    data: PickerTextPages
+    used: int ## Bytes written to the last page
+
+  PickerEntry* = object ## An item as a source makes it, before `add` keeps it.
     key*: string ## What the query is matched against
     display*: string ## What the list shows; empty to show `key`
     keyAt*: int ## The character of `display` that `key` starts at
     target*: PickerTarget
 
-  PickerItemBlock = ref array[PickerBlockItems, PickerItem]
+  PickerItem* = object ## An item kept: plain data, its text in the items' `PickerText`.
+    key*: PickerTextSpan
+    display*: PickerTextSpan
+    keyAt*: int32
+    target*: PickerItemTarget
+
+  PickerItemBlock = PageSeq[PickerItem] ## `PickerBlockItems` long
 
   PickerItems* = object
     ## A picker's items, kept a block at a time: an item stays where it is
     ## while more are added, so another thread may read the ones before.
     blocks: seq[PickerItemBlock]
     count: int
+    text: PickerText
 
   PickerOrder* = enum
     ## How items that match alike are ordered.
@@ -195,10 +221,57 @@ type
       ## selection moving to it scrolled nothing
     reads*: seq[PreviewRead] ## Files read, the last shown first
 
-proc shown*(item: PickerItem): string =
-  ## What the list shows for `item`.
-  # Not lent: lent through an if expression is nil once optimized.
-  if item.display.len > 0: item.display else: item.key
+const
+  PickerBlockShift = fastLog2(nextPowerOfTwo(mappedLen(PickerItem)))
+  PickerBlockItems = 1 shl PickerBlockShift
+    ## Items in a block of `PickerItems`: enough to be mapped, so only the
+    ## items written take memory, and a power of two to look up cheaply.
+
+proc clampedInt32*(n: int): int32 =
+  ## `n` as an `int32`, cut to its range: a line or column past it is kept
+  ## as the nearest end rather than failing.
+  int32(clamp(n, int(int32.low), int(int32.high)))
+
+proc add*(text: var PickerText, chars: openArray[char]): PickerTextSpan =
+  ## Keep `chars` after the text written before, which stays where it is.
+  if chars.len == 0:
+    return
+  if text.pages.len == 0 or text.used + chars.len > text.pages[^1].len:
+    let page = newPageSeqUninit[char](max(PickerTextPageBytes, chars.len))
+    text.data.add page.dataOf
+    text.pages.add page
+    text.used = 0
+  # Written through the pointer: a held copy shares the page, and must see
+  # the bytes before where it was moved to another.
+  copyMem(text.data[^1][text.used].addr, chars[0].unsafeAddr, chars.len)
+  result = PickerTextSpan(
+    page: int32(text.pages.len - 1), start: int32(text.used), len: int32(chars.len)
+  )
+  text.used += chars.len
+
+template chars*(pages: PickerTextPages, span: PickerTextSpan): openArray[char] =
+  ## The bytes of `span`, read where they are.
+  let at = span # Evaluated once: it may be an item looked up
+  toOpenArray(
+    if at.len != 0:
+      pages[at.page]
+    else:
+      nil,
+    int(at.start),
+    int(at.start) + int(at.len) - 1,
+  )
+
+proc len*(span: PickerTextSpan): int =
+  span.len
+
+proc cmpChars*(a, b: openArray[char]): int =
+  ## The bytes of `a` against those of `b`, as `cmp` for strings.
+  let n = min(a.len, b.len)
+  if n > 0:
+    result = cmpMem(a[0].unsafeAddr, b[0].unsafeAddr, n)
+    if result != 0:
+      return
+  result = cmp(a.len, b.len)
 
 proc `=copy`(dest: var PickerItems, src: PickerItems) {.error.}
   ## A copy would share the last block, the next item of each landing in the
@@ -217,7 +290,7 @@ template checkIndex(items: PickerItems, i: int) =
     raiseIndex(i, items.count)
 
 template at(items: PickerItems, i: int): untyped =
-  items.blocks[i shr PickerBlockShift][i and (PickerBlockItems - 1)]
+  items.blocks[i shr PickerBlockShift].dataOf[i and (PickerBlockItems - 1)]
 
 # An index below the count has its block: the lookups need no checks of their
 # own, which the matching loops would pay for.
@@ -231,15 +304,6 @@ proc `[]`*(items: var PickerItems, i: int): var PickerItem =
   items.checkIndex(i)
   items.at(i)
 
-proc add*(items: var PickerItems, item: sink PickerItem) =
-  ## Add `item` after the others, which stay where they are.
-  if (items.count and (PickerBlockItems - 1)) == 0:
-    var b: PickerItemBlock
-    new(b)
-    items.blocks.add b
-  items.blocks[^1][items.count and (PickerBlockItems - 1)] = item
-  inc items.count
-
 iterator items*(items: PickerItems): lent PickerItem =
   for i in 0 ..< items.count:
     yield items.at(i)
@@ -250,79 +314,200 @@ iterator pairs*(items: PickerItems): (int, lent PickerItem) =
 
 {.pop.}
 
+proc addKept(items: var PickerItems, item: sink PickerItem) =
+  ## Add `item`, its text already in `items.text`, after the others, which
+  ## stay where they are.
+  if (items.count and (PickerBlockItems - 1)) == 0:
+    items.blocks.add newPageSeqUninit[PickerItem](PickerBlockItems)
+  # Written through the pointer: a held copy shares the block, and must see
+  # the items before where they are.
+  items.blocks[^1].dataOf[items.count and (PickerBlockItems - 1)] = item
+  inc items.count
+
+proc addText*(items: var PickerItems, chars: openArray[char]): PickerTextSpan =
+  ## Keep `chars` in the items' text, for a target to name.
+  items.text.add(chars)
+
+proc add*(items: var PickerItems, key: openArray[char], target: PickerItemTarget) =
+  ## Add an item matched on `key` and showing it, that opens `target`.
+  items.addKept(PickerItem(key: items.text.add(key), target: target))
+
+proc addUnderRoot(items: var PickerItems, keySpan, pathSpan: PickerTextSpan) =
+  items.addKept(
+    PickerItem(
+      key: keySpan,
+      target: PickerItemTarget(kind: ptkFile, text: pathSpan, underRoot: true),
+    )
+  )
+
+proc addUnderRoot*(items: var PickerItems, path: openArray[char]) =
+  ## Add the file at `path` under the root, matched on and showing `path`.
+  let span = items.text.add(path)
+  items.addUnderRoot(span, span)
+
+proc addUnderRoot*(items: var PickerItems, path, key: openArray[char]) =
+  ## Add the file at `path` under the root, matched on and showing `key`,
+  ## which differs from `path`.
+  let keySpan = items.text.add(key)
+  items.addUnderRoot(keySpan, items.text.add(path))
+
+proc add*(items: var PickerItems, entry: sink PickerEntry) =
+  ## Add `entry`, showing its display, or its key when empty, its key from the
+  ## `keyAt`th character.
+  let key = items.text.add(entry.key)
+  # A display that is the key shows as an empty one does, without its copy.
+  let display =
+    if entry.keyAt == 0 and entry.display == entry.key:
+      PickerTextSpan()
+    else:
+      items.text.add(entry.display)
+  let target =
+    case entry.target.kind
+    of ptkBuffer:
+      PickerItemTarget(kind: ptkBuffer, buffer: entry.target.buffer)
+    of ptkFile:
+      PickerItemTarget(kind: ptkFile, text: items.text.add(entry.target.path))
+    of ptkExCommand:
+      PickerItemTarget(kind: ptkExCommand, text: items.text.add(entry.target.command))
+    of ptkLocation:
+      PickerItemTarget(
+        kind: ptkLocation,
+        text: items.text.add(entry.target.locPath),
+        line: clampedInt32(entry.target.locLine),
+        column: clampedInt32(entry.target.locColumn),
+      )
+  items.addKept(
+    PickerItem(key: key, display: display, keyAt: int32(entry.keyAt), target: target)
+  )
+
+template textPages*(items: PickerItems): PickerTextPages =
+  ## The items' text, to read their spans with `chars`.
+  items.text.data
+
+template chars*(items: PickerItems, span: PickerTextSpan): openArray[char] =
+  items.textPages.chars(span)
+
+proc textOf*(items: PickerItems, span: PickerTextSpan): string =
+  ## A copy of the text of `span`.
+  result = newString(span.len)
+  if span.len > 0:
+    copyMem(result[0].addr, items.chars(span)[0].unsafeAddr, span.len)
+
+proc key*(items: PickerItems, i: int): string =
+  ## A copy of the key of the `i`th item.
+  items.textOf(items[i].key)
+
+proc shown*(items: PickerItems, i: int): string =
+  ## What the list shows for the `i`th item.
+  let display = items[i].display
+  if display.len > 0:
+    items.textOf(display)
+  else:
+    items.key(i)
+
+proc pathOf*(items: PickerItems, target: PickerItemTarget, prefix: string): string =
+  ## The absolute path of a file or a hit's file `target`, under the root
+  ## `prefix` ends in. Joined by appending, not with `/`, which costs more:
+  ## the paths under the root are relative and normal.
+  assert target.kind in {ptkFile, ptkLocation}
+  if target.underRoot:
+    result = prefix
+  result.add items.textOf(target.text)
+
+proc targetOf*(items: PickerItems, i: int, prefix: string): PickerTarget =
+  ## What opening the `i`th item does, its paths under the root `prefix` ends
+  ## in.
+  let target = items[i].target
+  case target.kind
+  of ptkBuffer:
+    PickerTarget(kind: ptkBuffer, buffer: target.buffer)
+  of ptkFile:
+    PickerTarget(kind: ptkFile, path: items.pathOf(target, prefix))
+  of ptkExCommand:
+    PickerTarget(kind: ptkExCommand, command: items.textOf(target.text))
+  of ptkLocation:
+    PickerTarget(
+      kind: ptkLocation,
+      locPath: items.pathOf(target, prefix),
+      locLine: target.line,
+      locColumn: target.column,
+    )
+
+proc addFrom*(kept: var PickerItems, items: var PickerItems, i: int) =
+  ## Add the `i`th item of `items` to `kept`, its text left in `items`, for
+  ## `takeText`.
+  kept.addKept(move items[i])
+
+proc takeText*(kept: var PickerItems, items: var PickerItems) =
+  ## Give `kept`, items `addFrom` took from `items`, the text they are in.
+  ## The text of the items not taken stays in it, until `kept` is dropped.
+  assert kept.text.pages.len == 0, "kept has text of its own"
+  kept.text = move items.text
+
 type PickerItemsView* = object
   ## The items as another thread reads them: the blocks where they are, the
-  ## first `count` of them. Valid while the items are only added to.
+  ## first `count` of them, and their text. Valid while the items are only
+  ## added to.
   blocks*: seq[ptr UncheckedArray[PickerItem]]
   count*: int
+  text*: PickerTextPages
 
 proc view*(items: PickerItems): PickerItemsView =
   result.count = items.count
   for b in items.blocks:
-    result.blocks.add cast[ptr UncheckedArray[PickerItem]](b[0].addr)
+    result.blocks.add b.dataOf
+  result.text = items.text.data
 
 type PickerItemsHold* = object
-  ## The blocks of the items, alive while held, for a view of them.
+  ## The blocks and text pages of the items, alive while held, for a view.
   blocks: seq[PickerItemBlock]
+  pages: seq[PageSeq[char]]
 
 proc hold*(items: PickerItems): PickerItemsHold =
-  PickerItemsHold(blocks: items.blocks)
+  PickerItemsHold(blocks: items.blocks, pages: items.text.pages)
 
 template itemAt*(view: PickerItemsView, i: int): PickerItem =
   view.blocks[i shr PickerBlockShift][i and (PickerBlockItems - 1)]
 
-template keyAt*(view: PickerItemsView, i: int): string =
-  view.itemAt(i).key
+template keyAt*(view: PickerItemsView, i: int): openArray[char] =
+  view.text.chars(view.itemAt(i).key)
 
-proc cmpOrder*(order: PickerOrder, a, b: PickerItem): int =
-  ## How `order` puts `a` and `b`, items that match alike; 0 to leave it to
-  ## their indexes. A location goes by the path's bytes, then the line.
+proc cmpOrder*(order: PickerOrder, text: PickerTextPages, a, b: PickerItem): int =
+  ## How `order` puts `a` and `b`, items that match alike, their keys in
+  ## `text`; 0 to leave it to their indexes. A location goes by the path's
+  ## bytes, then the line.
   case order
   of poArrival:
     0
   of poKey:
-    cmp(a.key, b.key)
+    cmpChars(text.chars(a.key), text.chars(b.key))
   of poLocation:
     if a.target.kind != ptkLocation or b.target.kind != ptkLocation:
       0
     else:
-      # No copy of the refs: this runs on the matching thread too.
-      assert not a.target.locFile.isNil and not b.target.locFile.isNil
+      # A source's hits are all under the root or none: the paths compare as
+      # the absolute ones do. One that mixed them would need `pathOf` here.
+      assert a.target.underRoot == b.target.underRoot
       let byPath =
-        if a.target.locFile == b.target.locFile:
+        if a.target.text == b.target.text:
           0
         else:
-          cmp(a.target.locFile.path, b.target.locFile.path)
+          cmpChars(text.chars(a.target.text), text.chars(b.target.text))
       if byPath != 0:
         byPath
       else:
-        cmp(a.target.locLine, b.target.locLine)
+        cmp(a.target.line, b.target.line)
 
-proc newPickerFile*(path: string, relStart = 0): PickerFile =
-  ## The file at the absolute `path`, relative to the root from `relStart`.
-  PickerFile(path: path, relStart: relStart)
+proc rootPrefix*(root: string): string =
+  ## `root` ending in a separator; an empty root stays empty.
+  if root.len == 0 or root[^1] in {DirSep, AltSep}:
+    root
+  else:
+    root & DirSep
 
-proc path*(file: PickerFile): lent string =
-  ## `file`'s absolute path.
-  file.path
-
-proc locPath*(target: PickerTarget): lent string =
-  ## The absolute path of the file of the location `target`.
-  assert not target.locFile.isNil
-  target.locFile.path
-
-proc relPath*(file: PickerFile): string =
-  ## `file`'s path relative to the root.
-  file.path[file.relStart ..^ 1]
-
-proc isAt*(file: PickerFile, prefix, rel: string): bool =
-  ## Whether `file` is `rel` under the root `prefix`.
-  file.relStart == prefix.len and file.path.len == prefix.len + rel.len and
-    file.path.continuesWith(rel, prefix.len) and file.path.startsWith(prefix)
-
-proc toPickerItems*(list: sink seq[PickerItem]): PickerItems =
-  for item in list.mitems:
-    result.add move(item)
+proc toPickerItems*(list: sink seq[PickerEntry]): PickerItems =
+  for entry in list.mitems:
+    result.add move(entry)
 
 const
   StoppedNote* = "Stopped before the end"

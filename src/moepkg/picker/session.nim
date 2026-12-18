@@ -97,7 +97,7 @@ proc cmpRanks(s: PickerSession, a, b: FuzzyRank): int =
   ## matchfuzzy()'s order, the session's order breaking a tie before the
   ## index, as the matching thread sorts.
   if s.order != poArrival and a.score == b.score and a.exact == b.exact:
-    result = cmpOrder(s.order, s.items[a.index], s.items[b.index])
+    result = cmpOrder(s.order, s.items.textPages, s.items[a.index], s.items[b.index])
     if result != 0:
       return
   result = cmpFuzzyRank(a, b)
@@ -112,7 +112,7 @@ proc rankOf(s: PickerSession, item: int): Option[FuzzyRank] =
     # Every item, ranked alike (the session's order).
     some(FuzzyRank(index: item))
   else:
-    m.scratch.fuzzyRank(m.pattern, s.items[item].key, item)
+    m.scratch.fuzzyRank(m.pattern, s.items.chars(s.items[item].key), item)
 
 proc selectedRow*(s: PickerSession): int =
   ## The row of the selection, the first while it follows the best; -1 with no
@@ -270,12 +270,15 @@ proc takeMatchFailures*(s: PickerSession): seq[string] =
   ## The matching failures since last taken.
   move s.matchFailures
 
-proc selectedItem*(s: PickerSession): Option[PickerItem] =
+proc targetOf*(s: PickerSession, i: int): PickerTarget =
+  ## What opening the `i`th item does.
+  s.items.targetOf(i, s.root.rootPrefix)
+
+proc selectedTarget*(s: PickerSession): Option[PickerTarget] =
+  ## What opening the selected item does, none with no selection.
   let row = s.selectedRow
-  if row < 0:
-    none(PickerItem)
-  else:
-    some(s.items[s.rowItem(row)])
+  if row >= 0:
+    result = some(s.targetOf(s.rowItem(row)))
 
 proc moveSelection*(s: PickerSession, rows: int, wrap = false) =
   ## Move the selection `rows` down, up when negative. It stops at either end
@@ -349,17 +352,20 @@ proc reorderItems(s: PickerSession, newIndex: seq[int]) =
   for i in 0 ..< s.items.len:
     if newIndex[i] >= 0:
       assert newIndex[i] == items.len, "the items kept keep their order"
-      items.add move(s.items[i])
+      items.addFrom(s.items, i)
+  # With none kept, the text goes with the old items.
+  if items.len > 0:
+    items.takeText(s.items)
   s.items = move items
 
-proc dropItems*(s: PickerSession, keep: proc(item: PickerItem): bool) =
+proc dropItems*(s: PickerSession, keep: proc(items: PickerItems, i: int): bool) =
   ## Remove the items `keep` refuses. The list keeps its order and the
   ## selection its item, or follows the best again when that went.
   stopMatching(s.matchState)
   var newIndex = newSeq[int](s.items.len)
   var kept = 0
-  for i, item in s.items:
-    if keep(item):
+  for i in 0 ..< s.items.len:
+    if keep(s.items, i):
       newIndex[i] = kept
       inc kept
     else:
