@@ -364,8 +364,9 @@ proc handleCommandMode*(
         modeNames.add(modeLabel(mode))
     if firstError.len > 0:
       return HandlerResult(kind: hrError, errorMessage: firstError)
-    let msg =
-      "Mapped in " & modeNames.join(", ") & ": " & r.mapAddLhs & " -> " & r.mapAddRhs
+    # Show the keys, as `:nmap` lists them, not the typed spelling.
+    let lhs = parseLhs(r.mapAddLhs, manager.keyBindingRegistry.leader).keysNotation
+    let msg = "Mapped in " & modeNames.join(", ") & ": " & lhs & " -> " & r.mapAddRhs
     return HandlerResult(
       kind: hrHandled, modeTransition: some(EditorMode.Normal), statusMessage: msg
     )
@@ -381,7 +382,8 @@ proc handleCommandMode*(
         modeNames.add(modeLabel(mode))
     if firstError.len > 0:
       return HandlerResult(kind: hrError, errorMessage: firstError)
-    let msg = "Unmapped in " & modeNames.join(", ") & ": " & r.mapRemoveLhs
+    let lhs = parseLhs(r.mapRemoveLhs, manager.keyBindingRegistry.leader).keysNotation
+    let msg = "Unmapped in " & modeNames.join(", ") & ": " & lhs
     return HandlerResult(
       kind: hrHandled, modeTransition: some(EditorMode.Normal), statusMessage: msg
     )
@@ -395,8 +397,8 @@ proc handleCommandMode*(
       kind: hrHandled, modeTransition: some(EditorMode.Normal), statusMessage: msg
     )
   of hrMapList:
-    if r.mapListPrefix.len > 0 and
-        parseLhs(r.mapListPrefix, manager.keyBindingRegistry.leader).len == 0:
+    let prefixKeys = parseLhs(r.mapListPrefix, manager.keyBindingRegistry.leader)
+    if r.mapListPrefix.len > 0 and prefixKeys.len == 0:
       return
         HandlerResult(kind: hrError, errorMessage: "Invalid key: " & r.mapListPrefix)
     var lines: seq[string] = @[]
@@ -408,7 +410,7 @@ proc handleCommandMode*(
       if lines.len > 0:
         lines.join("\n")
       elif r.mapListPrefix.len > 0:
-        "No mapping found: " & r.mapListPrefix
+        "No mapping found: " & prefixKeys.keysNotation
       else:
         "No mapping"
     return HandlerResult(

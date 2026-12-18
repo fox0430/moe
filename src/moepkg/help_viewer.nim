@@ -126,7 +126,7 @@ const UntrimmedHelpLines =
   keyTable(
     {
       "a, j, 0": "Regular keys",
-      "C-s, M-x, C-M-a": "Modifier keys (C=Ctrl, M=Alt)",
+      "C-s, M-x, C-M-a": "Modifier keys (C=Ctrl, M or A=Alt, S=Shift)",
       "Escape, Enter, Tab": "Special keys",
       "Up, Down, F1-F12": "Arrow and function keys",
       "Space": "Space key",

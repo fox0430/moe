@@ -272,10 +272,12 @@ timeoutlen = 0
     let (_, vr) = loadFromTomlString("[Standard]\nleader = \"\"\n")
     check not vr.hasErrors
 
-  test "a <C-S> in [KeyMapping] is reported as written":
-    let (_, vr) = loadFromTomlString("[KeyMapping.Normal]\n\"<C-S>\" = \"save\"\n")
-    check vr.toDeprecationMessages ==
-      @["Deprecated key 'KeyMapping.Normal.<C-S>': <C-S> is the same key as C-s"]
+  test "Vim's <C-S> in [KeyMapping], as the listing shows it, is not reported":
+    for lhs in ["<C-S>", "<C-S>w"]:
+      let (_, vr) =
+        loadFromTomlString("[KeyMapping.Normal]\n\"" & lhs & "\" = \"save\"\n")
+      check not vr.hasErrors
+      check vr.toDeprecationMessages.len == 0
 
   test "Ctrl with an uppercase letter in [KeyMapping] is reported, still taken":
     let (config, vr) = loadFromTomlString("[KeyMapping.Normal]\n\"C-S\" = \"save\"\n")

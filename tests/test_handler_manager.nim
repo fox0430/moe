@@ -691,7 +691,7 @@ suite "HandlerManager - Map list commands":
 
     let result = manager.handleCommandMode(buffer, ":nmap C-a")
     check result.kind == hrHandled
-    check result.statusMessage == "No mapping found: C-a"
+    check result.statusMessage == "No mapping found: <C-A>"
 
   test ":nmap with a prefix that names no key reports it":
     let manager = createTestManager()
@@ -702,6 +702,36 @@ suite "HandlerManager - Map list commands":
     let result = manager.handleCommandMode(buffer, ":nmap C-")
     check result.kind == hrError
     check result.errorMessage == "Invalid key: C-"
+
+  test ":nmap and :nunmap report the keys as the listing shows them":
+    let manager = createTestManager()
+    let buffer = newTextBuffer()
+    manager.keyBindingRegistry.setLeader("Space")
+
+    let added = manager.handleCommandMode(buffer, ":nmap <leader>w C-a")
+    check added.kind == hrHandled
+    check added.statusMessage == "Mapped in NORMAL: <Space>w -> C-a"
+
+    let listed = manager.handleCommandMode(buffer, ":nmap")
+    check "<Space>w -> C-a" in listed.statusMessage
+
+    let removed = manager.handleCommandMode(buffer, ":nunmap <leader>w")
+    check removed.kind == hrHandled
+    check removed.statusMessage == "Unmapped in NORMAL: <Space>w"
+
+    let again = manager.handleCommandMode(buffer, ":nunmap <leader>w")
+    check again.kind == hrError
+    check again.errorMessage == "No mapping found: <Space>w"
+
+  test ":nunmap reports the keys whatever the spelling":
+    let manager = createTestManager()
+    let buffer = newTextBuffer()
+    discard
+      manager.keyBindingRegistry.addRuntimeMapping(EditorMode.Normal, "C-a", "g g")
+
+    let removed = manager.handleCommandMode(buffer, ":nunmap <C-a>")
+    check removed.kind == hrHandled
+    check removed.statusMessage == "Unmapped in NORMAL: <C-A>"
 
   test ":map with no args lists mappings from all modes":
     let manager = createTestManager()

@@ -287,25 +287,17 @@ proc setLeader*(registry: KeyBindingRegistry, s: string) =
     registry.leader = leader
 
 proc ctrlUppercaseLetter*(lhs: string): string =
-  ## The first Ctrl with an uppercase letter and no Shift in `lhs`, as written,
-  ## such as `C-S` or `<C-S>`, or "". It names the lowercase letter's key.
-  var spellings: seq[string]
+  ## The first bare Ctrl with an uppercase letter and no Shift in `lhs`, such as
+  ## `C-S`, or "". Vim's `<C-S>` is its usual spelling of Ctrl-s, not reported.
   for token in strutils.splitWhitespace(lhs):
-    spellings.add token
-    var i = token.find('<')
-    while i >= 0:
-      let close = token.find('>', i + 1)
-      if close < 0:
-        break
-      spellings.add token[i .. close]
-      i = token.find('<', i + 1)
-  for spelling in spellings:
-    let parts = spelling.strip(chars = {'<', '>'}).split('-')
+    if token.startsWith('<'):
+      continue
+    let parts = token.split('-')
     if parts.len < 2 or parts[^1].len != 1 or parts[^1][0] notin {'A' .. 'Z'}:
       continue
     let mods = parts[0 ..^ 2].mapIt(it.toUpperAscii)
     if ("C" in mods or "CTRL" in mods) and "S" notin mods and "SHIFT" notin mods:
-      return spelling
+      return token
   ""
 
 proc keysNotation*(keys: seq[KeyCombo]): string =
@@ -444,7 +436,7 @@ proc removeRuntimeMapping*(
     return "Invalid key: " & lhsStr
 
   if mode notin registry.runtimeMappings:
-    return "No mapping found: " & lhsStr
+    return "No mapping found: " & lhsKeys.keysNotation
 
   var removedMapping: Option[RuntimeKeyMapping] = none(RuntimeKeyMapping)
 
@@ -454,7 +446,7 @@ proc removeRuntimeMapping*(
       break
 
   if removedMapping.isNone:
-    return "No mapping found: " & lhsStr
+    return "No mapping found: " & lhsKeys.keysNotation
 
   registry.runtimeMappings[mode].keepItIf(it.triggerKeys != lhsKeys)
   # Rebuild restores the built-in default for this trigger (if any).
