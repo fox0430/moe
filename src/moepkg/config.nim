@@ -127,6 +127,7 @@ proc newEditorConfig*(): EditorConfig =
       mouseScrollMovesCursor: true,
       lineWrap: true,
       timeoutlen: 1000,
+      leader: "\\",
       bracketSplit: bsmDisable,
     ),
     bufferBackend: BufferBackendConfig(kind: bbcAuto),

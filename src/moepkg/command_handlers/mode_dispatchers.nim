@@ -395,6 +395,10 @@ proc handleCommandMode*(
       kind: hrHandled, modeTransition: some(EditorMode.Normal), statusMessage: msg
     )
   of hrMapList:
+    if r.mapListPrefix.len > 0 and
+        parseLhs(r.mapListPrefix, manager.keyBindingRegistry.leader).len == 0:
+      return
+        HandlerResult(kind: hrError, errorMessage: "Invalid key: " & r.mapListPrefix)
     var lines: seq[string] = @[]
     for mode in r.mapListModes:
       let label = modeLabel(mode)

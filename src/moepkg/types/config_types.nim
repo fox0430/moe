@@ -237,6 +237,13 @@ type
       cfgMax: 10000,
       cfgDocDescription: "Key mapping timeout in milliseconds (0 = no timeout)"
     .}: int ## Key mapping timeout in ms (0 = no timeout)
+    leader* {.
+      cfg,
+      cfgNoUi,
+      cfgDocDescription:
+        "Keys `<leader>` stands for in the left-hand side of a key mapping " &
+        "(`\"Space\"`, `\",\"`); empty is the default, as in Vim"
+    .}: string
     bracketSplit* {.
       cfg,
       cfgDocDescription:

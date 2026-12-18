@@ -950,6 +950,15 @@ suite "KeyCombo - edge cases":
     check kmCtrl in upper.get.modifiers
     check kmCtrl in lower.get.modifiers
 
+  test "Ctrl+letter has no case, unless Shift is written":
+    for (upper, lower) in {"C-S": "C-s", "C-M-S": "C-M-s"}:
+      check parseKeyCombo(upper) == parseKeyCombo(lower)
+    check parseKeyCombo("C-S-s").get.char == "S"
+    check parseKeyCombo("M-S").get.char == "S"
+
+  test "A is Alt, as in Vim's notation":
+    check parseKeyCombo("A-j") == parseKeyCombo("M-j")
+
   test "Parse Backspace":
     let result = parseKeyCombo("Backspace")
     check result.isSome

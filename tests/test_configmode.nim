@@ -2362,6 +2362,8 @@ suite "ConfigMode - descriptor completeness":
     # Fields intentionally not in config mode UI
     # (complex types, dir paths that need filesystem validation, etc.)
     let excluded = [
+      # Part of the mappings, which are not shown either.
+      ("Standard", "leader"),
       ("StatusLine", "setupText"),
       ("Highlight", "reservedWord"),
       ("Highlight", "matterGrammarFiles"),

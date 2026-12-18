@@ -196,6 +196,7 @@ ignoring case and `_`. `${filetype}` expands to `Name`.
 | mouseScrollMovesCursor | bool | true | Take the cursor along when the mouse wheel scrolls a window, so it stays in view. When false, the cursor stays where it was |
 | lineWrap | bool | true | Enable line wrapping |
 | timeoutlen | integer | 1000 | Key mapping timeout in milliseconds (0 = no timeout) |
+| leader | string | "\\\\" | Keys `<leader>` stands for in the left-hand side of a key mapping (`"Space"`, `","`); empty is the default, as in Vim |
 | bracketSplit | string (enum: disable, noIndent, indent) | disable | Behavior when pressing Enter between matching bracket pairs (disable/noIndent/indent) |
 <!-- AUTO-GEN:end Standard -->
 
@@ -638,6 +639,18 @@ Special mode sections (`Filer`, `LogViewer`, `Help`, `BufferManager`, `BackupMan
 `[KeyMapping.Command]` applies to every line you type into, as Vim's `cmap` does: the `:` command line, the `/` and `?` search line, and the LSP rename prompt.
 
 When you pause partway through the keys of a mapping to a key sequence for longer than `timeoutlen` (1000 ms by default, in the `[Standard]` table), moe gives up on that mapping and runs the keys typed so far without it, as Vim does. So the first `j` of an Insert mode `"jj"` mapping is typed after the pause. In the special modes this applies to mappings to commands as well. Unlike Vim, the Normal and Visual modes keep waiting while the keys typed so far would run nothing: `Space` does nothing alone, so `"Space x" = "g g"` runs however long you pause after `Space`. After a count, a register name (`"a`), an operator or Insert mode's `Ctrl-o`, after a key that waits for a character (`f`, `r`, `m`), and in the Visual modes over a running terminal job, they give up as Vim does.
+
+`<leader>` in a key stands for the `leader` setting of the `[Standard]` table, as Vim's `mapleader`, wherever in the file it is set:
+
+```toml
+[Standard]
+leader = "Space"
+
+[KeyMapping.Normal]
+"<leader>w" = "save"   # the same as "Space w"
+```
+
+It only saves you from writing the key in every mapping. Like the mappings, it is not shown in Config mode. The built-in `Space r` and `Space o` do not move with it.
 
 ```toml
 # Apply to all modes (except CommandLine)

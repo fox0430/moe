@@ -39,6 +39,7 @@ import std/[options, os, strutils, tables]
 import pkg/[parsetoml, results]
 
 import config, config_dir, config_sources, color, config_macros
+from key_bindings import DefaultLeader, parseLeader
 
 when defined(moe.matter) or defined(features.moe.matter):
   import syntax/matter_backend
@@ -176,6 +177,11 @@ proc buildConfig(toml: TomlValueRef, vr: var ValidationResult): EditorConfig =
   # ShellCommands, DisabledCommandAliases, Filetype) and the nested [StartUp.*]
   # sections are handled by hand below.
   generateSectionLoaders(toml, config, vr, EditorConfig)
+  if parseLeader(config.standard.leader).len == 0:
+    vr.addError(
+      "Standard.leader", config.standard.leader, "valid key (e.g. \"Space\", \",\")"
+    )
+    config.standard.leader = DefaultLeader
   if mergeStatusLine:
     # A merged status line was the bottom windows' only one.
     config.statusLine.multipleStatusLine = false

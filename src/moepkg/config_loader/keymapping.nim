@@ -57,12 +57,22 @@ proc loadKeyMappingModeConfig*(
   ## validated at apply time against the real registry.
   for key, value in table:
     # LHS (key) validation.
-    let lhsKeys = parseKeyString(key)
+    # Which keys `<leader>` names does not matter to whether it is valid.
+    let lhsKeys = parseLhs(key, parseLeader(DefaultLeader))
     if lhsKeys.len == 0:
       vr.addError(
-        fullKey(section, key), key, "valid key (e.g. \"C-s\", \"jj\", \"g d\")"
+        fullKey(section, key),
+        key,
+        "valid key (e.g. \"C-s\", \"jj\", \"g d\", \"<leader>w\")",
       )
       continue
+    let ctrlUpper = ctrlUppercaseLetter(key)
+    if ctrlUpper.len > 0:
+      let letter = ctrlUpper.strip(chars = {'<', '>'})[^1]
+      vr.addDeprecated(
+        fullKey(section, key),
+        ctrlUpper & " is the same key as C-" & letter.toLowerAscii,
+      )
 
     case value.kind
     of TomlValueKind.String:

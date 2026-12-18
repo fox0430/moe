@@ -513,7 +513,8 @@ proc execute*(parser: CommandLineParser, cmd: ParsedCommand): CommandLineResult 
       return CommandLineResult(
         kind: claUnknown, errorMessage: "Usage: :" & cmdName & " {lhs}"
       )
-    let lhs = cmd.args[0]
+    # Nothing follows the keys, so spaces only separate them.
+    let lhs = cmd.argText.strip
     case cmd.action
     of claUnmap:
       return CommandLineResult(kind: claUnmap, unmapLhs: lhs)

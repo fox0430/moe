@@ -113,7 +113,6 @@ type
   ## A runtime key mapping entry
   RuntimeKeyMapping* = object
     triggerKeys*: seq[KeyCombo] ## LHS (trigger key sequence)
-    triggerStr*: string ## Display string for LHS
     targetStr*: string ## Display string for RHS
     noremap*: bool
       ## When true, the RHS keys are replayed non-recursively (`:noremap`); when
@@ -161,6 +160,11 @@ type
     commandRegistry*: Table[string, Command]
     sequenceState*: KeySequenceState ## Current built-in sequence being built
     runtimeMappings*: Table[EditorMode, seq[RuntimeKeyMapping]]
+    leader*: seq[KeyCombo]
+      ## What `<leader>` stands for in the left-hand side of a mapping defined
+      ## from now on, as Vim's mapleader.
+
+const DefaultLeader* = "\\"
 
 proc isExecCmdline*(command: Command): bool =
   ## Runs a `:` command through the command line (`ExecCmdlinePrefix`).
@@ -225,7 +229,7 @@ proc toSpecialKeyCombo*(
 
 proc parseKeyCombo*(s: string): Option[KeyCombo] =
   ## Parse a string like "C-x" or "M-w" into a KeyCombo
-  ## C = Ctrl, M = Meta/Alt, S = Shift
+  ## C = Ctrl, M or A = Meta/Alt, S = Shift
 
   # Single character (incl. "-" and multi-byte) stays as one combo.
   if s.charLen == 1:
@@ -242,7 +246,7 @@ proc parseKeyCombo*(s: string): Option[KeyCombo] =
     case parts[i].toUpperAscii
     of "C", "CTRL":
       modifiers.incl(kmCtrl)
-    of "M", "META", "ALT":
+    of "M", "META", "ALT", "A":
       modifiers.incl(kmAlt)
     of "S", "SHIFT":
       modifiers.incl(kmShift)
@@ -302,6 +306,10 @@ proc parseKeyCombo*(s: string): Option[KeyCombo] =
 
   # Set the modifiers once
   combo.modifiers = modifiers
+
+  # Ctrl+letter has no case, as in Vim: terminals send the lowercase one.
+  if not combo.isSpecial and kmCtrl in modifiers and kmShift notin modifiers:
+    combo.char = combo.char.toLowerAscii
 
   # Ctrl + non-letter is undetectable, except for Ctrl-\ (0x1C) and Ctrl-_ (0x1F),
   # which have their own control characters. Terminals send 0x1F for Ctrl-/ too,
@@ -411,6 +419,32 @@ proc keyComboToString*(keyCombo: KeyCombo): string =
     else:
       return keyCombo.char
 
+const ShortKeyNames = {"Backspace": "BS", "Delete": "Del", "Escape": "Esc"}
+  ## Vim's names of the keys `keyComboToString` writes out.
+
+proc keyNotation*(keyCombo: KeyCombo): string =
+  ## A key as Vim's `:map` lists it: `<C-W>`, `<Space>`, `<CR>`.
+  if keyCombo.isSpecial:
+    return keyComboToString(keyCombo).multiReplace(ShortKeyNames).multiReplace(
+        ("Enter", "CR")
+      )
+  var named = keyCombo
+  if named.char == " ":
+    if named.modifiers == {}:
+      return "<Space>"
+    named.char = "Space"
+  elif kmCtrl in named.modifiers:
+    let upper = named.char.toUpperAscii
+    if upper != named.char:
+      named.char = upper
+    elif upper != upper.toLowerAscii:
+      # An uppercase letter is the shifted one.
+      named.modifiers.incl(kmShift)
+  result = keyComboToString(named)
+  if named.modifiers != {} and named.char in ["<", ">"]:
+    # `<M->>` is not read.
+    result = result[1 ..^ 2]
+
 proc keyComboLabel*(keyCombo: KeyCombo): string =
   ## A key as Vim's showcmd shows it: `^W` for Ctrl-w, `<20>` for a space. Keys
   ## Vim has no readable form for take a short name.
@@ -425,12 +459,8 @@ proc keyComboLabel*(keyCombo: KeyCombo): string =
         return "^["
       else:
         discard
-    keyComboToString(keyCombo).multiReplace(
-      ("Backspace", "BS"),
-      ("Delete", "Del"),
-      ("Escape", "Esc"),
-      ("PageUp", "PgUp"),
-      ("PageDown", "PgDn"),
+    keyComboToString(keyCombo).multiReplace(ShortKeyNames).multiReplace(
+      ("PageUp", "PgUp"), ("PageDown", "PgDn")
     )
   elif keyCombo.modifiers == {kmCtrl} and keyCombo.char == " ":
     "^@"
@@ -574,6 +604,7 @@ proc newKeyBindingRegistry*(): KeyBindingRegistry =
       numericPrefix: "",
     ),
     runtimeMappings: initTable[EditorMode, seq[RuntimeKeyMapping]](),
+    leader: @[KeyCombo(isSpecial: false, char: DefaultLeader)],
   )
 
   # Initialize empty binding lists for each mode

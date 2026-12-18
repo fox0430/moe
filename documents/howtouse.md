@@ -1288,6 +1288,16 @@ the `:` command line, the `/` and `?` search line, and the LSP rename prompt.
 | `Space` | Space key |
 | `j j`, `g g` | Multi-key sequences (space-separated) |
 | `jj`, `gg` | Vim-style concatenated keys (equivalent to `j j`, `g g`) |
+| `<leader>` | The keys of the `leader` setting, `\` by default (`{lhs}` only) |
+| `<C-w>x`, `<Space>w`, `<CR>` | Vim's notation (`{lhs}` only) |
+
+As in Vim, a mapping keeps the `<leader>` it was defined with. A `{lhs}` with a
+`<...>` that names no key, such as `<laeder>w`, is an error. The listings show
+the keys of a mapping in Vim's notation, however it was written: `C-s` as `<C-S>`.
+As in Vim, Ctrl with a letter has no case: `C-V` is the same key as `C-v`, and
+`[KeyMapping]` reports a `C-V` it is given. After a `<...>`, a key name of moe's own notation, as in `<leader>Enter`, is an error:
+write it `<leader><Enter>`. Vim's `<C-[>`, `<C-@>`, `<S-Space>`, `<Nul>`, `<NL>`
+and `<Insert>` are not read: write `<Esc>` for `<C-[>`.
 
 The `{rhs}` can take any of these forms:
 
