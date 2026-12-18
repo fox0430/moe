@@ -128,8 +128,8 @@ proc confirmPicker(e: Editor, placement: ViewerPlacement): ReplayOutcome =
     # The hits of an earlier search: not what was asked for.
     e.state.beep()
     return roContinue
-  let item = e.state.picker.selectedItem
-  if item.isNone or (placement != vpInPlace and item.get.target.kind == ptkExCommand):
+  let target = e.state.picker.selectedTarget
+  if target.isNone or (placement != vpInPlace and target.get.kind == ptkExCommand):
     e.state.beep()
     return roContinue
   let origin = e.state.picker.origin
@@ -137,7 +137,7 @@ proc confirmPicker(e: Editor, placement: ViewerPlacement): ReplayOutcome =
   let queued = e.hostResultRequestCount
   let opens = HandlerResult(
     kind: hrPickerOpen,
-    pickerTarget: item.get.target,
+    pickerTarget: target.get,
     pickerPlacement: placement,
     pickerOrigin: origin,
   )

@@ -60,6 +60,11 @@ proc mapped(bytes: int): bool =
   else:
     bytes >= MapBytes
 
+proc mappedLen*(T: typedesc): int =
+  ## The fewest items of `T` whose list is mapped, given back to the OS when
+  ## dropped: a shorter one comes from Nim's heap. Nothing is on Windows.
+  (MapBytes - HeadBytes + sizeof(T) - 1) div sizeof(T)
+
 proc roundBytes(bytes: int): int =
   ## The size to allocate for `bytes`: when mapped, in quarter steps between
   ## powers of two, so a list that grows a little takes the same size again.

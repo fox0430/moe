@@ -221,7 +221,9 @@ proc cmpRanks(v: View, a, b: FuzzyRank): int =
     # The session's order, ties already broken by the index.
     if a.index < v.known and b.index < v.known:
       return cmp(v.keyRanks[a.index], v.keyRanks[b.index])
-    result = cmpOrder(v.order, v.items[].itemAt(a.index), v.items[].itemAt(b.index))
+    result = cmpOrder(
+      v.order, v.items[].text, v.items[].itemAt(a.index), v.items[].itemAt(b.index)
+    )
     if result != 0:
       return
   result = cmpFuzzyRank(a, b)
@@ -751,6 +753,8 @@ proc askMatching*(
     s.runStep(r, noSpare)
     return
   var gone: seq[Held]
+  # Swapped out with the old hold, dropped after the lock.
+  var hold = items.hold
   s.locked:
     s.request = move r
     s.asked = true
@@ -759,10 +763,11 @@ proc askMatching*(
     var found = false
     for h in held[].mitems:
       if h.state == state:
-        h.items = items.hold
+        swap h.items, hold
         found = true
+        break
     if not found:
-      held[].add Held(state: state, items: items.hold)
+      held[].add Held(state: state, items: move hold)
     s.letGo(gone)
 
 proc endGrowing*() =

@@ -62,10 +62,10 @@ proc newPreviewEditor(): Editor =
 
 proc openFilePicker(e: Editor, paths: openArray[string]) =
   ## A picker over the active window listing `paths` as files to open.
-  var items: seq[PickerItem]
+  var items: seq[PickerEntry]
   for path in paths:
     let name = path.extractFilename
-    items.add PickerItem(
+    items.add PickerEntry(
       key: name, display: name, target: PickerTarget(kind: ptkFile, path: path)
     )
   e.state.enterPickerOverlay(
@@ -539,7 +539,7 @@ suite "picker preview: in the picker":
     e.typeKeys(":picker resume<Enter>")
     check e.state.isPickerOverlay
     e.state.picker.advancePicker(e.state.input.line.text, fuzzy = true)
-    check e.state.picker.selectedItem.isNone
+    check e.state.picker.selectedTarget.isNone
     e.settlePreview()
     check e.pickerPreviewView(e.previewHeight).title == ""
     check e.pickerPreviewView(e.previewHeight).buffer.isNil
@@ -609,7 +609,7 @@ suite "picker preview: in the picker":
     check e.state.isPickerOverlay
     e.state.picker.advancePicker("", fuzzy = true)
     var row = 0
-    while e.state.picker.selectedItem.get.target.buffer != aId:
+    while e.state.picker.selectedTarget.get.buffer != aId:
       e.typeKeys("<C-n>")
       inc row
       require row < e.buffers.len
@@ -626,7 +626,7 @@ suite "picker preview: in the picker":
     require e.pickerPreviewView(e.previewHeight).buffer != nil
     check e.pickerPreviewView(e.previewHeight).buffer.id != aId
     check e.pickerPreviewView(e.previewHeight).buffer.id ==
-      e.state.picker.selectedItem.get.target.buffer
+      e.state.picker.selectedTarget.get.buffer
 
   test "A buffer closed with the picker open shows why":
     let e = newPreviewEditor()
@@ -639,7 +639,7 @@ suite "picker preview: in the picker":
     e.typeKeys(":picker buffers<Enter>")
     e.state.picker.advancePicker("", fuzzy = true)
     var row = 0
-    while e.state.picker.selectedItem.get.target.buffer != aId:
+    while e.state.picker.selectedTarget.get.buffer != aId:
       e.typeKeys("<C-n>")
       inc row
       check row < e.buffers.len

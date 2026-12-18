@@ -139,6 +139,18 @@ suite "PageSeq":
         check getTotalMem() - before < 1 shl 20
       check getTotalMem() - before < 1 shl 20
 
+    test "a list of mappedLen items is mapped, one shorter is not":
+      type Wide = array[64, byte] # Its size does not divide the mapped room
+      var maps = pagesMapped()
+      discard newPageSeqUninit[char](mappedLen(char))
+      check pagesMapped() == maps + 1
+      maps = pagesMapped()
+      discard newPageSeqUninit[Wide](mappedLen(Wide))
+      check pagesMapped() == maps + 1
+      maps = pagesMapped()
+      discard newPageSeqUninit[Wide](mappedLen(Wide) - 1)
+      check pagesMapped() == maps
+
     test "with no hook a dropped buffer is unmapped at once":
       setPagesBackHook(nil)
       block:

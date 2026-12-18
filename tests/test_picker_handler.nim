@@ -72,8 +72,8 @@ proc bufferIdOf(e: Editor, path: string): BufferId =
       return b.id
 
 proc keys(s: PickerSession): seq[string] =
-  for item in s.items:
-    result.add item.key
+  for i in 0 ..< s.items.len:
+    result.add s.items.key(i)
 
 suite "picker: opening and closing":
   teardown:
@@ -424,7 +424,8 @@ suite "picker: resume":
     check e.state.lastPicker.selected.isSome
     check e.closeBuffer(e.bufferIdOf(files[1])).isOk
     e.typeKeys(":picker resume<Enter>")
-    check e.state.picker.selectedItem.get.key == files[0]
+    check e.state.picker.items.key(e.state.picker.rowItem(e.state.picker.selectedRow)) ==
+      files[0]
     e.typeKeys("<C-n><Enter>")
     check e.shownFile == "gamma_alpha.txt"
 
@@ -507,8 +508,8 @@ suite "picker: oldfiles":
       let e = newOldfilesEditor()
       e.typeKeys(":picker oldfiles<Enter>")
       check e.state.picker.items.len == 2
-      check e.state.picker.items[0].target.path == files[2]
-      check e.state.picker.items[1].target.path == files[1]
+      check e.state.picker.targetOf(0).path == files[2]
+      check e.state.picker.targetOf(1).path == files[1]
       e.typeKeys("<C-n><Enter>")
       check e.shownFile == "beta.txt"
 

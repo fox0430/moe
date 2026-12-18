@@ -25,7 +25,7 @@ import ../src/moepkg/picker/[session, matching]
 proc sessionOf(keys: varargs[string]): PickerSession =
   result = PickerSession()
   for key in keys:
-    result.items.add PickerItem(
+    result.items.add PickerEntry(
       key: key, target: PickerTarget(kind: ptkFile, path: key)
     )
 

@@ -22,8 +22,8 @@ import std/[algorithm, options, os, random, sequtils, strutils, times, unittest]
 import ../src/moepkg/types
 import ../src/moepkg/picker/[session, matching, picker_run]
 
-proc item(key: string): PickerItem =
-  PickerItem(key: key, display: key, target: PickerTarget(kind: ptkFile, path: key))
+proc item(key: string): PickerEntry =
+  PickerEntry(key: key, display: key, target: PickerTarget(kind: ptkFile, path: key))
 
 proc sessionOf(keys: varargs[string]): PickerSession =
   result = PickerSession()
@@ -32,7 +32,7 @@ proc sessionOf(keys: varargs[string]): PickerSession =
 
 proc rows(s: PickerSession): seq[string] =
   for row in 0 ..< s.rowCount:
-    result.add s.items[s.rowItem(row)].key
+    result.add s.items.key(s.rowItem(row))
 
 proc vimOrder(keys: seq[string], query: string): seq[string] =
   ## What matchfuzzy() gives, as the matcher's own tests check.
@@ -40,8 +40,11 @@ proc vimOrder(keys: seq[string], query: string): seq[string] =
     result.add keys[rank.index]
 
 proc selectedKey(s: PickerSession): string =
-  let item = s.selectedItem
-  if item.isSome: item.get.key else: ""
+  let row = s.selectedRow
+  if row >= 0:
+    s.items.key(s.rowItem(row))
+  else:
+    ""
 
 suite "picker: the list":
   test "An empty query lists every item in the source's order":
@@ -181,7 +184,7 @@ suite "picker: the selection":
     let s = sessionOf("a")
     s.advancePicker("zz", fuzzy = true)
     check s.selectedRow == -1
-    check s.selectedItem.isNone
+    check s.selectedTarget.isNone
     s.moveSelection(1)
     check s.selected.isNone
     s.moveSelection(1, wrap = true)
@@ -212,8 +215,9 @@ suite "picker: dropping items":
   proc dropKeys(s: PickerSession, gone: varargs[string]) =
     let gone = @gone
     s.dropItems(
-      proc(item: PickerItem): bool =
-        item.key notin gone
+      proc(items: PickerItems, i: int): bool =
+        let key = items.key(i)
+        key notin gone
     )
 
   test "The list keeps its order without them":
@@ -375,8 +379,9 @@ suite "picker: the places of the keys an empty query found":
     let s = keyOrdered("d", "b", "c", "a")
     s.advancePicker("", fuzzy = true)
     s.dropItems(
-      proc(it: PickerItem): bool =
-        it.key != "b"
+      proc(items: PickerItems, i: int): bool =
+        let key = items.key(i)
+        key != "b"
     )
     s.items.add item("bb")
     s.advancePicker("x", fuzzy = true)
@@ -690,8 +695,9 @@ suite "picker: the matching thread":
     s.advancePicker("fo", fuzzy = true)
     let gen = s.matches.gen
     s.dropItems(
-      proc(item: PickerItem): bool =
-        item.key != "fob"
+      proc(items: PickerItems, i: int): bool =
+        let key = items.key(i)
+        key != "fob"
     )
     check s.matches.gen == gen
     check s.rows == vimOrder(@["foo", "afo", "fo"], "fo")
@@ -708,20 +714,20 @@ suite "picker: the lists against a plain sort":
       if pattern.isEmpty:
         ranks.add FuzzyRank(index: i)
       else:
-        let rank = matcher.fuzzyRank(pattern, item.key, i)
+        let rank = matcher.fuzzyRank(pattern, s.items.chars(item.key), i)
         if rank.isSome:
           ranks.add rank.get
     let keyOrder = s.order == poKey
     ranks.sort(
       proc(a, b: FuzzyRank): int =
         if keyOrder and a.score == b.score and a.exact == b.exact:
-          result = cmp(s.items[a.index].key, s.items[b.index].key)
+          result = cmp(s.items.key(a.index), s.items.key(b.index))
           if result != 0:
             return
         result = cmpFuzzyRank(a, b)
     )
     for rank in ranks:
-      result.add s.items[rank.index].key
+      result.add s.items.key(rank.index)
 
   proc randomRun(seed: int, keyOrder: bool) =
     var r = initRand(seed)
@@ -751,8 +757,9 @@ suite "picker: the lists against a plain sort":
       else:
         let gone = r.rand(Letters.high)
         s.dropItems(
-          proc(item: PickerItem): bool =
-            item.key[0] != Letters[gone] or item.key.len > 3
+          proc(items: PickerItems, i: int): bool =
+            let key = items.key(i)
+            key[0] != Letters[gone] or key.len > 3
         )
       if r.rand(0 .. 2) == 0:
         s.advancePicker(query, fuzzy)
@@ -845,8 +852,9 @@ suite "picker: the lists' memory":
     s.advancePicker("f", fuzzy = true)
     let p = s.matches.ranks.dataOf
     s.dropItems(
-      proc(item: PickerItem): bool =
-        item.key != "f1"
+      proc(items: PickerItems, i: int): bool =
+        let key = items.key(i)
+        key != "f1"
     )
     check s.matches.ranks.len == 59999
     check s.matches.ranks.dataOf == s.matchState.ranks.dataOf

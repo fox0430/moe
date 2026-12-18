@@ -217,7 +217,7 @@ proc previewSubject*(e: Editor, now: MonoTime): PreviewSubject =
     s.preview.since = now
     s.preview.subject =
       if item.isSome:
-        e.subjectOf(s.items[item.get].target)
+        e.subjectOf(s.targetOf(item.get))
       else:
         PreviewSubject(kind: pvNone)
     if s.preview.subject.kind == pvFile:
@@ -309,7 +309,7 @@ proc hitAt(s: PickerSession, item: Option[int]): Option[tuple[line, column: int]
   if item.isSome and item.get < s.items.len:
     let target = s.items[item.get].target
     if target.kind == ptkLocation:
-      return some((target.locLine, target.locColumn))
+      return some((int(target.line), int(target.column)))
   none(tuple[line, column: int])
 
 proc hitLine(s: PickerSession, item: Option[int]): Option[int] =

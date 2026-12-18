@@ -47,13 +47,17 @@ proc processPickerEnter*(e: Editor, r: HandlerResult): bool =
     # search's hits: they show what they held, as telescope's resume does, and
     # a stat for each of that many would hang the screen.
     let checksFiles = e.state.picker.run.isNil and e.state.picker.live.isNil
+    let prefix = e.state.picker.root.rootPrefix
     e.state.picker.dropItems(
-      proc(item: PickerItem): bool =
-        case item.target.kind
+      proc(items: PickerItems, i: int): bool =
+        template target(): untyped =
+          items[i].target
+
+        case target.kind
         of ptkBuffer:
-          e.bufferById(item.target.buffer).isSome
+          e.bufferById(target.buffer).isSome
         of ptkFile:
-          not checksFiles or item.target.path.fileStillThere
+          not checksFiles or items.pathOf(target, prefix).fileStillThere
         of ptkExCommand, ptkLocation:
           true
     )
@@ -102,8 +106,9 @@ proc processPickerOpen*(
     discard e.leaveViewerModeForJump(e.activeWindow.mode)
   var subject = subject
   if not subject.isBuffer:
-    # Named relative to the working directory, as `:e` and telescope do; the
-    # item keeps the full path so a `:cd` does not change what it opens.
+    # Named relative to the working directory, as `:e` and telescope do. The
+    # full path is made from the session's root, fixed when it started, so a
+    # `:cd` does not change what the item opens.
     subject.path = subject.path.shortName
   let opened = e.jumpTo(subject, at, r.pickerPlacement, asSplitFile = true)
   if opened.isErr:

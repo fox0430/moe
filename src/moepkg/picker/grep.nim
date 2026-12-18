@@ -35,29 +35,35 @@ const
     ## are still at work: longer than between the keys of usual typing, as over
     ## a dead mount each search started keeps a thread.
 
-proc locationItem(file: PickerFile, shown: string, hit: PickerSearchLine): PickerItem =
-  ## `locationItem` with `shown`, `file`'s relative path made fit to display,
-  ## made once for all of the file's hits.
+proc locationKey(shown: string, hit: PickerSearchLine, key: var string) =
+  ## Make `key` the key of the hit `hit` in the file whose relative path made
+  ## fit to display is `shown`, made once for all of the file's hits:
+  ## `path:line:column:text`, the column 1-based in bytes and the text without
+  ## its leading blanks, as rg's `--trim`. A cut text shows `…` where it was
+  ## cut: at its start for a part around a match far into the line, else at
+  ## its end.
   let text = hit.text
   var trimmed = 0
   while trimmed < text.len and text[trimmed] in {' ', '\t', '\v', '\f'}:
     inc trimmed
-  let
-    lead = if hit.textStart > 0: "…" else: ""
-    tail = if hit.truncated and hit.textStart == 0: "…" else: ""
-    head = shown & ":" & $hit.line & ":" & $(hit.column + 1) & ":" & lead
-  result.key = head & text[trimmed ..^ 1].forDisplay & tail
-  result.target = PickerTarget(
-    kind: ptkLocation, locFile: file, locLine: hit.line - 1, locColumn: hit.column
-  )
-
-proc locationItem*(file: PickerFile, hit: PickerSearchLine): PickerItem =
-  ## The hit `hit` in `file`: shown with its path relative to the root and
-  ## matched as `path:line:column:text`, the column 1-based in bytes and
-  ## the text without its leading blanks, as rg's `--trim`. A cut text shows `…`
-  ## where it was cut: at its start for a part around a match far into the
-  ## line, else at its end.
-  locationItem(file, file.relPath.forDisplay, hit)
+  key.setLen 0
+  key.add shown
+  key.add ':'
+  key.addInt hit.line
+  key.add ':'
+  key.addInt hit.column + 1
+  key.add ':'
+  if hit.textStart > 0:
+    key.add "…"
+  if text.toOpenArray(trimmed, text.high).displaysAsIs:
+    let at = key.len
+    key.setLen at + text.len - trimmed
+    if text.len > trimmed:
+      copyMem(key[at].addr, text[trimmed].unsafeAddr, text.len - trimmed)
+  else:
+    key.add text[trimmed ..^ 1].forDisplay
+  if hit.truncated and hit.textStart == 0:
+    key.add "…"
 
 proc startGrep*(
     s: PickerSession,
@@ -83,37 +89,47 @@ proc startGrep*(
   )
   s.run = run
 
-proc addHits(s: PickerSession, prefix: string, hits: var seq[PickerSearchHits]) =
+proc addHits(s: PickerSession, hits: var seq[PickerSearchHits]) =
   # shirabe hands a file's groups over in a row, also across takes, and never
-  # between another file's: the last item's file is reused when it is the same.
-  # The last item's shown path is made only once a group is of its file.
+  # between another file's: the last item's path is reused when it is the
+  # same. The last item's shown path is made only once a group is of its file.
   var
-    last: PickerFile = nil
+    path = PickerTextSpan()
     shown = ""
+    key = "" # Reused, so each hit's key costs no allocation of its own
   if s.items.len > 0 and s.items[s.items.len - 1].target.kind == ptkLocation:
-    last = s.items[s.items.len - 1].target.locFile
+    path = s.items[s.items.len - 1].target.text
   for group in hits.mitems:
-    if last.isNil or not last.isAt(prefix, group.path):
-      last = newPickerFile(prefix & group.path, prefix.len)
+    if path.len == 0 or cmpChars(s.items.chars(path), group.path) != 0:
+      path = s.items.addText(group.path)
       shown = group.path.forDisplay
     elif shown.len == 0:
       shown = group.path.forDisplay
     for hit in group.lines:
-      s.items.add locationItem(last, shown, hit)
+      locationKey(shown, hit, key)
+      s.items.add(
+        key,
+        PickerItemTarget(
+          kind: ptkLocation,
+          text: path,
+          underRoot: true,
+          line: clampedInt32(hit.line - 1),
+          column: clampedInt32(hit.column),
+        ),
+      )
 
 proc takeHits*(s: PickerSession, deadline: Option[MonoTime]) =
   ## Add the hits found so far, until `deadline`. With none, only what is
   ## queued now: the searchers may fill the queue as fast as it is taken.
-  let prefix = s.root.rootPrefix
   if deadline.isNone:
     var hits = s.run.takeHits(int.high)
-    s.addHits(prefix, hits)
+    s.addHits(hits)
     return
   while true:
     var hits = s.run.takeHits(TakeBatch)
     if hits.len == 0:
       return
-    s.addHits(prefix, hits)
+    s.addHits(hits)
     if deadline.outOfTime:
       return
 
@@ -178,9 +194,7 @@ proc takeLiveHits(s: PickerSession, run: PickerRun, deadline: Option[MonoTime]) 
   ## `takeHits` from `run`, the live search `s`'s run for the prompt, whose
   ## first hits replace the items when it is the next one. Then see whether it
   ## ended: the next one ending with no hits replaces the items too.
-  let
-    prefix = s.root.rootPrefix
-    max = if deadline.isNone: int.high else: TakeBatch
+  let max = if deadline.isNone: int.high else: TakeBatch
   while true:
     var hits = run.takeHits(max)
     if hits.len == 0:
@@ -188,7 +202,7 @@ proc takeLiveHits(s: PickerSession, run: PickerRun, deadline: Option[MonoTime]) 
     if run == s.live.next:
       s.replaceItems(run)
       s.live.next = nil
-    s.addHits(prefix, hits)
+    s.addHits(hits)
     if deadline.isNone or deadline.outOfTime:
       break
   run.finishRun()
