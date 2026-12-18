@@ -21,7 +21,7 @@
 ## per-mode sub-table maps a key sequence (LHS) to an RHS that is either a bare
 ## TOML string (command name / key sequence, like `jj = "Escape"`) or an inline
 ## table escape hatch (`x = { keys = "dd", noremap = false }`) carrying noremap,
-## args, and a force-key-sequence flag. This is moe's single keymap surface;
+## args, and how the RHS was written. This is moe's single keymap surface;
 ## command-name validity is checked once at apply time against the real registry
 ## (see editor_init.applyKeyMappings), not here.
 
@@ -104,11 +104,12 @@ proc loadKeyMappingModeConfig*(
           vr.addError(fullKey(section, key) & ".keys", $t["keys"].kind, "string")
           continue
         let keys = t["keys"].getStr()
-        if parseKeyString(keys).len == 0:
-          vr.addError(fullKey(section, key) & ".keys", keys, "valid key sequence")
+        let err = parseRhsKeys(keys, parseLeader(DefaultLeader)).error
+        if err.len > 0:
+          vr.addRefused(fullKey(section, key) & ".keys", keys, err)
           continue
         entry.rhs = keys
-        entry.forceKeySeq = true
+        entry.rhsForm = rfKeys
       else:
         if t["command"].kind != TomlValueKind.String:
           vr.addError(fullKey(section, key) & ".command", $t["command"].kind, "string")
@@ -118,6 +119,7 @@ proc loadKeyMappingModeConfig*(
           vr.addError(fullKey(section, key) & ".command", cmd, "non-empty command name")
           continue
         entry.rhs = cmd
+        entry.rhsForm = rfCommand
 
       # args (only valid alongside 'command').
       if t.hasKey("args"):
@@ -242,13 +244,13 @@ proc loadKeyMappingFile*(
 
 proc isTerseEntry(e: KeyMappingEntry): bool =
   ## A fully-default entry serializes back to the terse `lhs = "rhs"` string.
-  e.args.len == 0 and not e.forceKeySeq and e.noremap
+  e.args.len == 0 and e.rhsForm == rfAuto and e.noremap
 
 proc entryToToml(e: KeyMappingEntry): string =
   if e.isTerseEntry:
     return toTomlString(e.rhs)
   var parts: seq[string]
-  if e.forceKeySeq:
+  if e.rhsForm == rfKeys:
     parts.add "keys = " & toTomlString(e.rhs)
   else:
     parts.add "command = " & toTomlString(e.rhs)

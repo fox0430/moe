@@ -24,6 +24,7 @@
 
 import std/[algorithm, strutils]
 import tokenizer
+import ../vim_key_notation
 from lexer/end_lexer import endLine, endLWS
 
 # Vim's `fu[nction]` notation: what precedes `[` is the shortest abbreviation.
@@ -237,29 +238,20 @@ const
     "object", "string", "tuple", "void",
   ]
 
-  # Lowercase. The keys Vim or Neovim translates in `"\<Name>"`, and the map
-  # arguments and placeholders: `<silent>`, `<q-args>`, `<sfile>`
-  vimKeyNames* = [
-    "abuf", "afile", "amatch", "args", "backspace", "bang", "bar", "bs", "bslash",
-    "buffer", "cexpr", "cfile", "client", "cmd", "count", "cr", "csi", "cursorhold",
-    "cword", "decmouse", "del", "delete", "down", "drop", "end", "enter", "esc", "expr",
-    "f-args", "find", "focusgained", "focuslost", "help", "home", "ignore", "ins",
-    "insert", "k0", "k1", "k2", "k3", "k4", "k5", "k6", "k7", "k8", "k9", "kcomma",
-    "kdel", "kdivide", "kdown", "kend", "kenter", "kequal", "khome", "kinsert", "kleft",
-    "kminus", "kmultiply", "korigin", "kpagedown", "kpageup", "kplus", "kpoint",
-    "kright", "kup", "leader", "left", "leftdrag", "leftmouse", "leftmousenm",
-    "leftrelease", "leftreleasenm", "lf", "line1", "line2", "linefeed", "localleader",
-    "lt", "middledrag", "middlemouse", "middlerelease", "mods", "mouse", "mousedown",
-    "mousemove", "mouseup", "netmouse", "newline", "nl", "nop", "nowait", "nul", "osc",
-    "pagedown", "pageup", "pasteend", "pastestart", "plug", "q-args", "q-mods", "range",
-    "reg", "register", "return", "right", "rightdrag", "rightmouse", "rightrelease",
-    "script", "scriptcmd", "scrollwheeldown", "scrollwheelleft", "scrollwheelright",
-    "scrollwheelup", "select", "sfile", "sflnum", "sgrmouse", "sgrmouserelease", "sid",
-    "silent", "slnum", "snr", "space", "special", "stack", "tab", "undo", "unique",
-    "up", "urxvtmouse", "x1drag", "x1mouse", "x1release", "x2drag", "x2mouse",
-    "x2release", "xcsi", "xdown", "xend", "xf1", "xf2", "xf3", "xf4", "xhome", "xleft",
-    "xosc", "xright", "xup", "zend", "zhome",
-  ]
+  # Lowercase and sorted. The keys Vim or Neovim translates in `"\<Name>"`, and
+  # the map arguments and placeholders: `<silent>`, `<q-args>`, `<sfile>`
+  vimKeyNames* = block:
+    # Neovim's keys, the map arguments and the placeholders
+    const others = [
+      "abuf", "afile", "amatch", "args", "bang", "buffer", "cexpr", "cfile", "client",
+      "count", "cword", "expr", "f-args", "find", "kcomma", "kdown", "kequal", "kleft",
+      "korigin", "kright", "kup", "line1", "line2", "mods", "nop", "nowait", "q-args",
+      "q-mods", "range", "reg", "register", "script", "select", "sfile", "sflnum",
+      "silent", "slnum", "special", "stack", "unique",
+    ]
+    var names = @VimKeyNames & @VimMappingKeyNames & @others
+    names.sort
+    names
 
   # Lowercase: event names ignore case. Vim's and Neovim's.
   vimAutocmdEvents* = [
@@ -364,21 +356,6 @@ proc atLineStart(g: GeneralTokenizer, pos: int): bool =
     dec(i)
   i < 0 or g.buf[i] == '\n'
 
-func charKey(name: string): bool =
-  ## `<Char-65>`, `<Char-0x41>`, `<Char-0101>`, `<Char-0b1000001>`
-  if not name.startsWith("char-") or name.len == 5:
-    return false
-  let n = name[5 ..^ 1]
-  if n.len > 2 and n[0] == '0' and n[1] in {'x', 'b'}:
-    n[2 ..^ 1].allCharsInSet(
-      if n[1] == 'x':
-        hexChars
-      else:
-        {'0', '1'}
-    )
-  else:
-    n.allCharsInSet(Digits)
-
 proc keyNotationEnd(g: GeneralTokenizer, pos: int): int =
   ## End of the `<...>` key at `pos` (`<CR>`, `<C-w>`, `<SID>`), or -1.
   # `2` to `4` count clicks: `<2-LeftMouse>`
@@ -395,7 +372,7 @@ proc keyNotationEnd(g: GeneralTokenizer, pos: int): int =
   while g.buf[nameEnd] in {'a' .. 'z', 'A' .. 'Z', '0' .. '9', '-'}:
     inc(nameEnd)
   let name = g.text(nameStart, nameEnd).toLowerAscii
-  if g.buf[nameEnd] == '>' and name.charKey:
+  if g.buf[nameEnd] == '>' and name.isVimCharKey:
     return nameEnd + 1
   if modified:
     if g.buf[p] in symChars:

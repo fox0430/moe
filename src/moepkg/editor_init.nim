@@ -49,9 +49,15 @@ proc applySection(
   var
     mappings: seq[
       tuple[
-        lhs: string, e: KeyMappingEntry, keys: seq[KeyCombo], inKeyFile, isTypo: bool
+        lhs: string,
+        e: KeyMappingEntry,
+        keys: seq[KeyCombo],
+        inKeyFile, isTypo: bool,
+        keysNote: string,
       ]
-    ] # The rest refers to an entry by its index here.
+    ]
+      # `keysNote` is of a right-hand side that names a command but is keys.
+      # The rest refers to an entry by its index here.
     inUse: HashSet[int]
     replacedBy: Table[int, int]
     named: seq[tuple[mode: EditorMode, entry: int]]
@@ -63,11 +69,16 @@ proc applySection(
     refused: seq[tuple[mode: EditorMode, entry: int, err: string]]
   for (entries, inKeyFile) in [(own, false), (keyFile, true)]:
     for lhs, e in entries:
-      let isTypo =
-        not e.forceKeySeq and e.args.len == 0 and registry.looksLikeUnknownCommand(
-          e.rhs
-        )
-      mappings.add (lhs, e, parseLhs(lhs, registry.leader), inKeyFile, isTypo)
+      let
+        keysNote =
+          if e.rhsForm == rfAuto and e.args.len == 0:
+            registry.configReadAsKeysNote(e.rhs)
+          else:
+            ""
+        isTypo =
+          keysNote.len == 0 and e.rhsForm == rfAuto and e.args.len == 0 and
+          registry.looksLikeUnknownCommand(e.rhs)
+      mappings.add (lhs, e, parseLhs(lhs, registry.leader), inKeyFile, isTypo, keysNote)
 
   # The typos last, when the keys the other entries take in any mode are known.
   for typoPass in [false, true]:
@@ -80,7 +91,7 @@ proc applySection(
           named.add (mode, i)
           continue
         let err = registry.addRuntimeMappingExpanded(
-          mode, m.lhs, m.e.rhs, m.e.noremap, m.e.args, m.e.forceKeySeq
+          mode, m.lhs, m.e.rhs, m.e.noremap, m.e.args, m.e.rhsForm
         )
         if err.len > 0:
           refused.add (mode, i, err)
@@ -91,19 +102,28 @@ proc applySection(
         if not typoPass:
           valid[m.keys] = max(i, valid.getOrDefault(m.keys, i))
 
+  # An entry every mode refuses alike is reported once, for the section.
+  var
+    refusals: CountTable[(int, string)]
+    told: HashSet[int]
+  for (_, i, err) in refused:
+    refusals.inc (i, err)
   for (mode, i, err) in refused:
     let
       m = mappings[i]
+      everywhere = refusals[(i, err)] == modes.len
       by = used.getOrDefault((mode, m.keys), -1)
     if not m.inKeyFile and by >= 0 and mappings[by].inKeyFile:
       continue
+    if everywhere and told.containsOrIncl(i):
+      continue
     # Labelled by the section name common to moerc.toml and keybindings.toml.
     let section =
-      if modes.len > 1:
+      if not everywhere:
         label & "." & $mode
       else:
         label
-    vr.addError(section & "." & m.lhs, m.e.rhs, err)
+    vr.addRefused(section & "." & m.lhs, m.e.rhs, err)
 
   for (mode, i) in named:
     let m = mappings[i]
@@ -129,6 +149,8 @@ proc applySection(
           name, m.e.rhs,
           "a registered command name (treated as a key sequence; possible command typo)",
         )
+      elif m.keysNote.len > 0:
+        vr.addError(name, m.e.rhs, m.keysNote)
     elif i in replacedBy:
       let
         by = mappings[replacedBy[i]].lhs

@@ -113,7 +113,7 @@ type
   ## A runtime key mapping entry
   RuntimeKeyMapping* = object
     triggerKeys*: seq[KeyCombo] ## LHS (trigger key sequence)
-    targetStr*: string ## Display string for RHS
+    targetStr*: string ## RHS as written
     noremap*: bool
       ## When true, the RHS keys are replayed non-recursively (`:noremap`); when
       ## false the RHS is re-expanded through the mapping table (`:map`). Only
@@ -161,8 +161,7 @@ type
     sequenceState*: KeySequenceState ## Current built-in sequence being built
     runtimeMappings*: Table[EditorMode, seq[RuntimeKeyMapping]]
     leader*: seq[KeyCombo]
-      ## What `<leader>` stands for in the left-hand side of a mapping defined
-      ## from now on, as Vim's mapleader.
+      ## What `<leader>` stands for in a mapping defined from now on, as Vim's mapleader.
 
 const DefaultLeader* = "\\"
 
@@ -254,6 +253,11 @@ func canonicalKey*(key: KeyCombo): KeyCombo =
   else:
     discard
 
+const CtrlChars* = {'a' .. 'z', '\\', ']', '^', '_'}
+  ## The characters Ctrl takes. Ctrl + non-letter is undetectable, except for
+  ## Ctrl-\ (0x1C), Ctrl-] (0x1D), Ctrl-^ (0x1E) and Ctrl-_ (0x1F), which have
+  ## their own control characters.
+
 proc parseKeyCombo*(s: string): Option[KeyCombo] =
   ## Parse a string like "C-x" or "M-w" into a KeyCombo
   ## C = Ctrl, M or A = Meta/Alt, S = Shift
@@ -335,11 +339,10 @@ proc parseKeyCombo*(s: string): Option[KeyCombo] =
   combo.modifiers = modifiers
   combo = combo.canonicalKey
 
-  # Ctrl + non-letter is undetectable, except for Ctrl-\ (0x1C) and Ctrl-_ (0x1F),
-  # which have their own control characters. Multi-byte counts as non-letter.
+  # Multi-byte counts as non-letter.
   if kmCtrl in combo.modifiers and not combo.isSpecial:
     let ch = combo.char.asciiChar
-    if ch.isNone or ch.get notin {'a' .. 'z', '\\', '_'}:
+    if ch.isNone or ch.get notin CtrlChars:
       return none(KeyCombo)
 
   # Shift+letter: terminals send uppercase without Shift (see eventToKeyCombo).

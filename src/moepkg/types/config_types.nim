@@ -241,7 +241,7 @@ type
       cfg,
       cfgNoUi,
       cfgDocDescription:
-        "Keys `<leader>` stands for in the left-hand side of a key mapping " &
+        "Keys `<leader>` stands for in a key mapping " &
         "(`\"Space\"`, `\",\"`); empty is the default, as in Vim"
     .}: string
     bracketSplit* {.
@@ -930,13 +930,18 @@ type
       ## language. Kept apart from `servers` so it never touches server launch.
 
   # Key mapping settings
+  RhsForm* = enum ## How a mapping's right-hand side was written.
+    rfAuto ## Bare: a command if it names one, else keys.
+    rfKeys ## `keys =`: always keys.
+    rfCommand ## `command =`: always a command.
+
   KeyMappingEntry* = object
     ## A single [KeyMapping] right-hand side. A bare TOML string maps to
     ## `KeyMappingEntry(rhs: s, noremap: true)`; an inline table can additionally
     ## carry args, force a key sequence, and toggle noremap.
     rhs*: string ## Command name, key sequence, or "mode_switch <mode>" etc.
     args*: seq[string] ## Explicit args (may contain spaces); empty resolves rhs as-is.
-    forceKeySeq*: bool ## true skips command-name resolution (verbatim key sequence).
+    rhsForm*: RhsForm
     noremap*: bool ## true replays verbatim (Vim :noremap); false expands recursively.
 
   KeyMappingConfig* = object

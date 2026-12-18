@@ -196,7 +196,7 @@ ignoring case and `_`. `${filetype}` expands to `Name`.
 | mouseScrollMovesCursor | bool | true | Take the cursor along when the mouse wheel scrolls a window, so it stays in view. When false, the cursor stays where it was |
 | lineWrap | bool | true | Enable line wrapping |
 | timeoutlen | integer | 1000 | Key mapping timeout in milliseconds (0 = no timeout) |
-| leader | string | "\\\\" | Keys `<leader>` stands for in the left-hand side of a key mapping (`"Space"`, `","`); empty is the default, as in Vim |
+| leader | string | "\\\\" | Keys `<leader>` stands for in a key mapping (`"Space"`, `","`); empty is the default, as in Vim |
 | bracketSplit | string (enum: disable, noIndent, indent) | disable | Behavior when pressing Enter between matching bracket pairs (disable/noIndent/indent) |
 <!-- AUTO-GEN:end Standard -->
 
@@ -622,7 +622,7 @@ Keys of a `[[QuickRun.entries]]` table:
 
 Persistent key remappings per editor mode. Uses the same key notation as `:nmap`/`:imap` runtime commands.
 
-Values can be a command name (e.g., `"save"`), a command with arguments (`"<command> <args...>"`), a key sequence (e.g., `"Escape"`), a mode switch (`"mode_switch <mode>"`), or an overlay switch (`"overlay_switch command|search|rename"`). See [How to use - Runtime Key Mapping](howtouse.md#runtime-key-mapping) for the full list of right-hand-side forms.
+Values can be a command name (e.g., `"save"`), a command with arguments (`"<command> <args...>"`), a key sequence (e.g., `"Escape"`, or Vim's `":w<CR>"`), a mode switch (`"mode_switch <mode>"`), or an overlay switch (`"overlay_switch command|search|rename"`). See [How to use - Runtime Key Mapping](howtouse.md#runtime-key-mapping) for the full list of right-hand-side forms.
 
 Supported modes: `All`, `Normal`, `Insert`, `Visual`, `VisualAll`, `VisualLine`, `VisualBlock`, `Replace`, `Command`, `Filer`, `LogViewer`, `Help`, `BufferManager`, `BookmarkManager`, `BackupManager`, `RecoveryManager`, `DiffViewer`, `Config`, `References`, `DocumentSymbol`, `CallHierarchy`, `RecentFile`, `Debug`, `Terminal`, `FileTree`.
 
@@ -648,9 +648,11 @@ leader = "Space"
 
 [KeyMapping.Normal]
 "<leader>w" = "save"   # the same as "Space w"
+"<leader>q" = ":q<CR>" # Vim's notation, as in Vim's :nnoremap
+"Q" = "<Nop>"          # Q does nothing
 ```
 
-It only saves you from writing the key in every mapping. Like the mappings, it is not shown in Config mode. The built-in `Space r` and `Space o` do not move with it.
+It only saves you from writing the key in every mapping. Like the mappings, it is not shown in Config mode. The built-in `Space r` and `Space o` do not move with it. Mapping `Space` itself, even to `<Nop>`, hides them: the mapping runs before the key after `Space` is read. With `"Space" = "<Nop>"`, a `<leader>w` typed with a pause longer than `timeoutlen` after `Space` is a plain `w`, as in Vim; without it, the keys keep waiting. In the Normal, Insert, Visual and Replace modes, a `<leader>` mapping to a command name, as `"<leader>w" = "save"` above, does not run at all then: map it to keys, as `":w<CR>"`.
 
 ```toml
 # Apply to all modes (except CommandLine)
@@ -729,12 +731,12 @@ It only saves you from writing the key in every mapping. Like the mappings, it i
 
 #### Inline table form (noremap, args, forced key sequences)
 
-A bare string value (`"jj" = "Escape"`) is shorthand: it is bound to a registered command if one matches the name, otherwise replayed verbatim as a key sequence (`noremap = true`). For anything the bare string cannot express, a value may instead be an inline table:
+A bare string value (`"jj" = "Escape"`) is shorthand: it is bound to a registered command if one matches the name, otherwise replayed verbatim as a key sequence (`noremap = true`). The spaces and line breaks around a command, as a multi-line string has, are dropped, as are those around keys without a `<...>` key; beside one, each is a key too, a line break Ctrl-J. For anything the bare string cannot express, a value may instead be an inline table:
 
 | Field | Type | Description |
 |:---|:---|:---|
-| `command` | string | Bind the key to a registered command. Mutually exclusive with `keys`. |
-| `keys` | string | Force a key sequence: the right-hand side is always replayed as keys, never resolved as a command. Mutually exclusive with `command`. |
+| `command` | string | Bind the key to a registered command, with its arguments if any. Anything else is an error: write keys in `keys`. Mutually exclusive with `keys`. |
+| `keys` | string | Force a key sequence: the right-hand side is always replayed as keys, never resolved as a command. With a `<...>` key in it, it is read as Vim reads it, as a bare string is. Mutually exclusive with `command`. |
 | `args` | array of strings | Arguments passed to `command` (may contain spaces, unlike the bare `"<command> <args>"` form). Only valid together with `command`. |
 | `noremap` | bool (default `true`) | `true` replays the target verbatim (Vim `:noremap`); `false` expands it recursively through other user mappings (Vim `:map`), except the first key of a target that starts with the key itself, so `"a" = { keys = "ab", noremap = false }` is not recursive, as in Vim. Recursion is depth-bounded, so cyclic mappings fail with an error instead of hanging. |
 

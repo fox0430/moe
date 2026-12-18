@@ -683,7 +683,7 @@ suite "HandlerManager - Map list commands":
     let result = manager.handleCommandMode(buffer, ":nmap")
     check result.kind == hrHandled
     check "NORMAL" in result.statusMessage
-    check "<C-A> -> g g" in result.statusMessage
+    check "<C-A> -> gg" in result.statusMessage
 
   test ":nmap <prefix> with no match shows No mapping found":
     let manager = createTestManager()
@@ -710,10 +710,10 @@ suite "HandlerManager - Map list commands":
 
     let added = manager.handleCommandMode(buffer, ":nmap <leader>w C-a")
     check added.kind == hrHandled
-    check added.statusMessage == "Mapped in NORMAL: <Space>w -> C-a"
+    check added.statusMessage == "Mapped in NORMAL: <Space>w -> <C-A>"
 
     let listed = manager.handleCommandMode(buffer, ":nmap")
-    check "<Space>w -> C-a" in listed.statusMessage
+    check "<Space>w -> <C-A>" in listed.statusMessage
 
     let removed = manager.handleCommandMode(buffer, ":nunmap <leader>w")
     check removed.kind == hrHandled
@@ -722,6 +722,14 @@ suite "HandlerManager - Map list commands":
     let again = manager.handleCommandMode(buffer, ":nunmap <leader>w")
     check again.kind == hrError
     check again.errorMessage == "No mapping found: <Space>w"
+
+  test ":nmap names the right-hand side it cannot read":
+    let
+      manager = createTestManager()
+      buffer = newTextBuffer()
+    let r = manager.handleCommandMode(buffer, ":nmap x C-foo")
+    check r.kind == hrError
+    check r.errorMessage == "Invalid mapping target: C-foo"
 
   test ":nunmap reports the keys whatever the spelling":
     let manager = createTestManager()

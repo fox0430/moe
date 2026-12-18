@@ -26,6 +26,8 @@ import std/[strutils, tables, options, sequtils]
 
 import key_bindings, modes, command_line, command_line_commands
 import key_bindings/commands
+from types/config_types import RhsForm
+export RhsForm
 
 proc parseModes(s: string): seq[EditorMode] =
   ## Parse a mode string to a seq of EditorMode enums.
@@ -171,14 +173,16 @@ proc attachArgs(
         )
   (some(c), "")
 
+const SwitchCommands* = ["mode_switch", "overlay_switch"]
+  ## Right-hand sides that take a target, not commands of the registry.
+
 proc resolveRuntimeCommandTarget(
     registry: KeyBindingRegistry, rhsStr: string
 ): tuple[cmd: Option[Command], err: string] =
   ## Resolve a runtime mapping RHS to a complex Command target. Returns:
   ##   (some cmd, "") -> resolved; caller records it as an rmkCommand mapping
   ##   (none, err)    -> a complex form was attempted but is invalid
-  ##   (none, "")     -> not a complex form; caller falls back to the plain
-  ##                     addRuntimeMapping (bare command name / key sequence)
+  ##   (none, "")     -> not a complex form
   let tokens = rhsStr.splitWhitespace()
   if tokens.len == 0:
     return (none(Command), "")
@@ -208,6 +212,70 @@ const RemovedCommands = ["buffer-next-tab", "buffer-prev-tab"]
   ## typed as the keys of its name. `gt` / `gT` turned the window's own tabs,
   ## which are gone: the tab line lists every buffer, as `:bnext` walks them.
 
+type
+  RhsKind = enum
+    rkCommand
+    rkKeys
+    rkError
+
+  RhsTarget = object ## What a right-hand side is.
+    case kind: RhsKind
+    of rkCommand:
+      command: Command
+      name: string ## The right-hand side without the blanks around it.
+    of rkKeys:
+      discard
+    of rkError:
+      error: string
+
+proc resolveRhs(
+    registry: KeyBindingRegistry,
+    rhs: string,
+    args: seq[string] = @[],
+    form = rfAuto,
+    exNamesAsKeys = false,
+): RhsTarget =
+  ## Whether `rhs` is a command or keys. This alone decides it, for the mapping
+  ## and its warnings alike. The parameters are those of
+  ## `addRuntimeMappingExpanded`.
+  if form == rfKeys:
+    return RhsTarget(kind: rkKeys)
+  # The blanks around a command, such as the line breaks of a multi-line
+  # string, are not part of it. Around keys they are kept.
+  let
+    text = rhs.strip(chars = {' ', '\t', '\r', '\n'})
+    tokens = text.splitWhitespace()
+  # Vim's `<CR>` makes the whole of `save <CR>` keys, before any command name.
+  if form == rfAuto and args.len == 0 and rhsIsVimNotation(text):
+    return RhsTarget(kind: rkKeys)
+
+  if tokens.len > 0:
+    if tokens[0] in RemovedCommands:
+      return RhsTarget(kind: rkError, error: "unknown command '" & tokens[0] & "'")
+    if exNamesAsKeys and registry.namesExCommand(tokens[0]):
+      return RhsTarget(kind: rkKeys)
+    let (cmd, err) =
+      if registry.commandRegistry.hasKey(text):
+        if args.len > 0:
+          attachArgs(registry.commandRegistry[text], args)
+        else:
+          (some(registry.commandRegistry[text]), "")
+      elif args.len == 0:
+        resolveRuntimeCommandTarget(registry, text)
+      else:
+        (none(Command), "")
+    if err.len > 0:
+      return RhsTarget(kind: rkError, error: err)
+    if cmd.isSome:
+      return RhsTarget(kind: rkCommand, command: cmd.get, name: text)
+
+  if form == rfCommand or args.len > 0:
+    var error = "unknown command '" & text & "'"
+    if args.len == 0 and parseRhsKeys(rhs, registry.leader).error.len == 0:
+      error.add " (write { keys = ... } for keys)"
+    return RhsTarget(kind: rkError, error: error)
+  RhsTarget(kind: rkKeys)
+
 proc addRuntimeMappingExpanded*(
     registry: KeyBindingRegistry,
     mode: EditorMode,
@@ -215,43 +283,71 @@ proc addRuntimeMappingExpanded*(
     rhsStr: string,
     noremap = true,
     args: seq[string] = @[],
-    forceKeySeq = false,
+    form = rfAuto,
     exNamesAsKeys = false,
 ): string =
   ## Runtime `:nmap` / `[KeyMapping]` entry point. Understands complex RHS forms
   ## (`mode_switch <mode>`, `overlay_switch <overlay>`, `<command> <args...>`) in
   ## addition to the bare command name / key sequence handled by
-  ## addRuntimeMapping. `forceKeySeq` binds `rhsStr` as a verbatim key sequence
-  ## (skipping command resolution); explicit `args` attaches arguments to a
-  ## registered command without whitespace-splitting (so args may contain
-  ## spaces). `exNamesAsKeys` (the `:map` commands) reads an RHS that starts
-  ## with a `:` command name as keys, as Vim does: `:nnoremap Q w` moves by a
-  ## word. Returns "" on success, an error message otherwise.
-  if forceKeySeq:
-    return registry.addRuntimeMapping(mode, lhsStr, rhsStr, noremap, asKeys = true)
+  ## addRuntimeMapping. An RHS with Vim's `<...>` keys (`:w<CR>`) is read as
+  ## keys, as Vim reads it. `form` is how the config wrote it: `rfKeys` skips
+  ## command resolution, `rfCommand` takes only a command. Explicit `args`
+  ## attaches arguments to a registered command without whitespace-splitting (so
+  ## args may contain spaces). `exNamesAsKeys` (the `:map` commands) reads an RHS
+  ## that starts with a `:` command name as keys, as Vim does: `:nnoremap Q w`
+  ## moves by a word. Returns "" on success, an error message otherwise.
+  let target = registry.resolveRhs(rhsStr, args, form, exNamesAsKeys)
+  case target.kind
+  of rkCommand:
+    registry.setRuntimeCommandMapping(
+      mode, lhsStr, target.name, target.command, noremap
+    )
+  of rkKeys:
+    registry.addRuntimeMapping(mode, lhsStr, rhsStr, noremap, asKeys = true)
+  of rkError:
+    target.error
 
-  let tokens = rhsStr.splitWhitespace()
-  if tokens.len > 0 and tokens[0] in RemovedCommands:
-    return "unknown command '" & tokens[0] & "'"
+proc commandReadAsKeys(
+    registry: KeyBindingRegistry, rhs: string, exNamesAsKeys: bool
+): string =
+  ## The command name a bare RHS starts with though a `<...>` key makes it all
+  ## keys (`save <CR>`), or "". A name of 1 or 2 letters is more likely keys
+  ## (`dd<Esc>`).
+  if not rhsIsVimNotation(rhs) or
+      registry.resolveRhs(rhs, exNamesAsKeys = exNamesAsKeys).kind != rkKeys:
+    return ""
+  let name = rhs.strip.split({'\0' .. ' ', '<'}, maxsplit = 1)[0]
+  if name in SwitchCommands or (name.len >= 3 and registry.commandRegistry.hasKey(name)):
+    name
+  else:
+    ""
 
-  if exNamesAsKeys:
-    if tokens.len > 0 and registry.namesExCommand(tokens[0]):
-      return registry.addRuntimeMapping(mode, lhsStr, rhsStr, noremap, asKeys = true)
+const ReadAsKeysNote = "treated as a key sequence for its <...> key"
 
-  if args.len > 0:
-    if not registry.commandRegistry.hasKey(rhsStr):
-      return "unknown command '" & rhsStr & "'"
-    let (cmd, err) = attachArgs(registry.commandRegistry[rhsStr], args)
-    if err.len > 0:
-      return err
-    return registry.setRuntimeCommandMapping(mode, lhsStr, rhsStr, cmd.get, noremap)
+proc configReadAsKeysNote*(registry: KeyBindingRegistry, rhsStr: string): string =
+  ## What to write in [KeyMapping] for the command a bare RHS names but is read
+  ## as keys, or "".
+  let name = registry.commandReadAsKeys(rhsStr, exNamesAsKeys = false)
+  if name.len == 0:
+    return ""
+  let asCommand =
+    if name in SwitchCommands:
+      "\"" & name & " <target>\" with no <...> key to switch"
+    else:
+      let
+        args = rhsStr.splitWhitespace()[1 ..^ 1]
+        takesArgs =
+          args.len > 0 and attachArgs(registry.commandRegistry[name], args).err.len == 0
+      "{ command = \"" & name & "\"" & (if takesArgs: ", args = [...]" else: "") &
+        " } to run the command"
+  asCommand & ", or { keys = ... } (" & ReadAsKeysNote & ")"
 
-  let (cmd, err) = resolveRuntimeCommandTarget(registry, rhsStr)
-  if err.len > 0:
-    return err
-  if cmd.isSome:
-    return registry.setRuntimeCommandMapping(mode, lhsStr, rhsStr, cmd.get, noremap)
-  return registry.addRuntimeMapping(mode, lhsStr, rhsStr, noremap)
+proc mapReadAsKeysNote*(registry: KeyBindingRegistry, rhsStr: string): string =
+  ## The note of a `:map` command whose RHS names a command but is read as keys,
+  ## or "". The name of a `:` command is always keys there.
+  let name = registry.commandReadAsKeys(rhsStr, exNamesAsKeys = true)
+  if name.len > 0 and not registry.namesExCommand(name):
+    result = "not the command " & name & ": " & ReadAsKeysNote
 
 proc looksLikeUnknownCommand*(registry: KeyBindingRegistry, rhsStr: string): bool =
   ## Heuristic for catching a command-name typo in a bare [KeyMapping] RHS. An
@@ -261,7 +357,10 @@ proc looksLikeUnknownCommand*(registry: KeyBindingRegistry, rhsStr: string): boo
   ## key sequence. The RHS is still applied as a key sequence; the caller only
   ## surfaces a warning. Special keys like "Escape" parse to a single combo, so
   ## the length check below excludes them.
-  if rhsStr.len < 3 or registry.commandRegistry.hasKey(rhsStr):
+  if registry.resolveRhs(rhsStr).kind != rkKeys:
+    return false
+  let rhsStr = rhsStr.strip
+  if rhsStr.len < 3:
     return false
   if not rhsStr.allCharsInSet({'a' .. 'z', 'A' .. 'Z', '0' .. '9', '_'}):
     return false

@@ -29,7 +29,7 @@ import std/[tables, strutils, options, sequtils]
 
 import celina_backend as celina
 
-import modes, logger, unicode_utils, register_names
+import modes, logger, unicode_utils, register_names, vim_key_notation
 import key_bindings/registry
 export registry
 
@@ -176,7 +176,7 @@ proc parseKeyString*(s: string): seq[KeyCombo] =
       return @[]
 
 proc parseBracketKey(body: string): Option[KeyCombo] =
-  ## The key `<body>` names in a left-hand side, as Vim's key notation: a named
+  ## The key `<body>` names in a mapping, as Vim's key notation: a named
   ## key or one with modifiers. Vim's own names are read as well as moe's.
   let
     nameStart = body.rfind('-') + 1
@@ -261,23 +261,128 @@ proc parseLeader*(s: string): seq[KeyCombo] =
     return @[KeyCombo(isSpecial: false, char: " ")]
   parseLhs(s, leader = @[])
 
-proc rhsVimNotation(rhs: string): string =
-  ## The first `<...>` in `rhs` that a left-hand side would read as a key, or
-  ## Vim's `<Nop>`, `<Plug>` or `<Cmd>`, or "". A right-hand side does not read
-  ## them yet.
+proc charKey*(c: string): KeyCombo =
+  ## The key that types the character `c`, whose bytes it keeps. DEL is itself.
+  case c[0]
+  of '\t':
+    KeyCombo(isSpecial: true, special: skTab)
+  of '\r':
+    KeyCombo(isSpecial: true, special: skEnter)
+  of '\e':
+    KeyCombo(isSpecial: true, special: skEscape)
+  of '\0':
+    # Ctrl-@, which arrives as Ctrl-Space.
+    KeyCombo(isSpecial: false, char: " ", modifiers: {kmCtrl})
+  of '\x01' .. '\x08', '\x0a' .. '\x0c', '\x0e' .. '\x1a', '\x1c' .. '\x1f':
+    KeyCombo(
+      isSpecial: false, char: $chr(c[0].ord + 0x40).toLowerAscii, modifiers: {kmCtrl}
+    )
+  else:
+    KeyCombo(isSpecial: false, char: c)
+
+type RhsBracketKind = enum
+  rbText ## Not a key: `<b>` types its letters, as Vim.
+  rbKey
+  rbLeader
+  rbUnread ## Vim reads a key moe cannot: `<Cmd>`, `<Insert>`.
+
+proc rhsBracketEnd(s: string, start: int): int =
+  ## The `>` that closes the `<` at `start`, or -1. After modifiers, any one
+  ## character is the key: `<C->>`.
+  let keyStart = vimModifiersEnd(s, start + 1)
+  if keyStart > start + 1:
+    let next = keyStart + s.runeLenAt(keyStart)
+    if next < s.len and s[next] == '>':
+      return next
+  result = s.find('>', keyStart)
+  if result >= 0 and s.find('<', start + 1) in start + 1 ..< result:
+    result = -1
+
+proc rhsBracketKind(body: string): RhsBracketKind =
+  if cmpIgnoreCase(body, "leader") == 0:
+    rbLeader
+  elif body.len > 0 and parseBracketKey(body).isSome:
+    rbKey
+  elif vimMappingReadsAsKey(body):
+    rbUnread
+  else:
+    rbText
+
+proc isNopRhs(rhs: string): bool =
+  ## Vim reads `<Nop>` only as a whole right-hand side: `a<Nop>b` is its letters.
+  cmpIgnoreCase(rhs, "<Nop>") == 0
+
+proc rhsIsVimNotation*(rhs: string): bool =
+  ## `rhs` is read as Vim reads it, not by `parseKeyString`: it is `<Nop>`, or
+  ## has a `<...>` Vim or `parseLhs` reads as keys. Nothing else counts, not a
+  ## raw control character either.
+  if rhs.isNopRhs:
+    return true
   var i = rhs.find('<')
   while i >= 0:
-    let close = rhs.find('>', i + 1)
-    if close < 0:
-      break
-    let body = rhs[i + 1 ..< close]
-    if '<' notin body and body.len > 0 and (
-      body.toLowerAscii in ["leader", "nop", "plug", "cmd"] or
-      parseBracketKey(body).isSome
-    ):
-      return rhs[i .. close]
+    let close = rhsBracketEnd(rhs, i)
+    if close > i and rhsBracketKind(rhs[i + 1 ..< close]) != rbText:
+      return true
     i = rhs.find('<', i + 1)
-  ""
+
+proc parseVimRhs(
+    s: string, leader: seq[KeyCombo]
+): tuple[keys: seq[KeyCombo], unread: string] =
+  ## Read `s`, valid UTF-8, as Vim does: each character is a key, a space too,
+  ## and `<...>` names one. A raw Ctrl-V is not a key but quotes the character
+  ## after it: the `<` of `^V<CR>` is a `<`. `unread` is the first `<...>` Vim
+  ## reads as a key and moe cannot, such as `<Cmd>`.
+  if s.isNopRhs:
+    return
+  var i = 0
+  while i < s.len:
+    if s[i] == '<':
+      let close = rhsBracketEnd(s, i)
+      if close > i:
+        let body = s[i + 1 ..< close]
+        let kind = rhsBracketKind(body)
+        case kind
+        of rbKey:
+          result.keys.add parseBracketKey(body).get
+        of rbLeader:
+          result.keys.add leader
+        of rbUnread:
+          return (@[], s[i .. close])
+        of rbText:
+          discard
+        if kind != rbText:
+          i = close + 1
+          continue
+    elif s[i] == '\x16':
+      inc i
+      if i == s.len:
+        break
+    let n = s.runeLenAt(i)
+    result.keys.add charKey(s[i ..< i + n])
+    i += n
+
+const InvalidRhsError* = "Invalid mapping target"
+  ## The error of a right-hand side that names no keys. It leaves out which.
+
+proc parseRhsKeys*(
+    rhs: string, leader: seq[KeyCombo]
+): tuple[keys: seq[KeyCombo], error: string] =
+  ## The keys of a right-hand side that is keys, in Vim's notation or moe's, or
+  ## why it cannot be read, for a caller that shows `rhs` itself. `<Nop>` is no
+  ## keys and no error.
+  if validateUtf8(rhs) >= 0:
+    return (@[], InvalidRhsError & ": not valid UTF-8")
+  if not rhs.isNopRhs and rhs.strip.isNopRhs:
+    # Vim types its letters, which nobody means.
+    return (@[], "<Nop> must be the whole right-hand side, with no space around it")
+  if rhsIsVimNotation(rhs):
+    let (keys, unread) = parseVimRhs(rhs, leader)
+    if unread.len > 0:
+      return (@[], "Vim's " & unread & " is not read in a right-hand side yet")
+    return (keys, "")
+  result.keys = parseKeyString(rhs)
+  if result.keys.len == 0:
+    result.error = InvalidRhsError
 
 proc setLeader*(registry: KeyBindingRegistry, s: string) =
   ## Use `s` for the `<leader>` of the mappings defined from now on. A leader
@@ -296,7 +401,7 @@ proc ctrlShiftedChar*(lhs: string): string =
       continue
     let parts = token.split('-')
     if parts.len < 2 or parts[^1].len != 1 or
-        parts[^1][0] notin Letters + {'\\', '_', '/'}:
+        parts[^1][0] notin CtrlChars + {'A' .. 'Z', '/'}:
       continue
     let mods = parts[0 ..^ 2].mapIt(it.toUpperAscii)
     if ("C" in mods or "CTRL" in mods) and
@@ -381,12 +486,9 @@ proc addRuntimeMapping*(
     registry.rebuildEffectiveBindings(mode)
   else:
     # Otherwise, parse RHS as a key sequence.
-    let notation = rhsVimNotation(rhsStr)
-    if notation.len > 0:
-      return "Vim's " & notation & " is not read in a right-hand side yet: " & rhsStr
-    let rhsKeys = parseKeyString(rhsStr)
-    if rhsKeys.len == 0:
-      return "Invalid mapping target: " & rhsStr
+    let (rhsKeys, err) = parseRhsKeys(rhsStr, registry.leader)
+    if err.len > 0:
+      return err
 
     let mapping = RuntimeKeyMapping(
       triggerKeys: lhsKeys,
@@ -471,6 +573,36 @@ proc startsWith*(keys, prefix: openArray[KeyCombo]): bool =
       return false
   true
 
+proc rhsKeyNotation(key: KeyCombo): string =
+  if not key.isSpecial and key.modifiers != {} and key.char in ["<", ">"]:
+    # `<M->>` is read here, unlike on the left.
+    key.keyComboToString
+  else:
+    key.keyNotation
+
+proc rhsKeysNotation*(keys: seq[KeyCombo]): string =
+  ## `keys` as a listing shows a right-hand side, in Vim's notation. Where that
+  ## would name other keys, a `<` is `<lt>`, or a space separates the keys.
+  if keys.len == 0:
+    return "<Nop>"
+  let names = keys.mapIt(it.rhsKeyNotation)
+  result = names.join
+  if parseRhsKeys(result, leader = @[]).keys != keys:
+    result =
+      if "<" in names:
+        names.mapIt(if it == "<": "<lt>" else: it).join
+      else:
+        names.join(" ")
+  # A line cannot show a control character.
+  for c in {'\0' .. '\x1f', '\x7f'}:
+    result = result.replace($c, "^" & chr(c.ord xor 0x40))
+
+proc rhsNotation*(mapping: RuntimeKeyMapping): string =
+  ## The right-hand side of `mapping` as a listing shows it.
+  case mapping.kind
+  of rmkCommand: mapping.targetStr
+  of rmkKeySequence: mapping.targetKeys.rhsKeysNotation
+
 proc listRuntimeMappings*(
     registry: KeyBindingRegistry, mode: EditorMode, prefix: string = ""
 ): seq[string] =
@@ -482,7 +614,7 @@ proc listRuntimeMappings*(
   let prefixKeys = parseLhs(prefix, registry.leader)
   for m in registry.runtimeMappings[mode]:
     if prefix.len == 0 or (prefixKeys.len > 0 and m.triggerKeys.startsWith(prefixKeys)):
-      result.add(m.triggerKeys.keysNotation & " -> " & m.targetStr)
+      result.add(m.triggerKeys.keysNotation & " -> " & m.rhsNotation)
 
 proc getRuntimeKeySeqMappings*(
     registry: KeyBindingRegistry, mode: EditorMode

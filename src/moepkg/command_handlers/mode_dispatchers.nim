@@ -353,6 +353,7 @@ proc handleCommandMode*(
   of hrMapAdd:
     var firstError = ""
     var modeNames: seq[string] = @[]
+    var rhs = ""
     for mode in r.mapAddModes:
       let err = manager.keyBindingRegistry.addRuntimeMappingExpanded(
         mode, r.mapAddLhs, r.mapAddRhs, noremap = r.mapAddNoremap, exNamesAsKeys = true
@@ -362,11 +363,17 @@ proc handleCommandMode*(
           firstError = err
       else:
         modeNames.add(modeLabel(mode))
+        rhs = manager.keyBindingRegistry.getAllRuntimeMappings(mode)[^1].rhsNotation
     if firstError.len > 0:
+      if firstError == InvalidRhsError:
+        firstError.add ": " & r.mapAddRhs
       return HandlerResult(kind: hrError, errorMessage: firstError)
     # Show the keys, as `:nmap` lists them, not the typed spelling.
     let lhs = parseLhs(r.mapAddLhs, manager.keyBindingRegistry.leader).keysNotation
-    let msg = "Mapped in " & modeNames.join(", ") & ": " & lhs & " -> " & r.mapAddRhs
+    let note = manager.keyBindingRegistry.mapReadAsKeysNote(r.mapAddRhs)
+    var msg = "Mapped in " & modeNames.join(", ") & ": " & lhs & " -> " & rhs
+    if note.len > 0:
+      msg.add " (" & note & ")"
     return HandlerResult(
       kind: hrHandled, modeTransition: some(EditorMode.Normal), statusMessage: msg
     )

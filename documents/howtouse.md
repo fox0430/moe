@@ -1291,12 +1291,14 @@ the `:` command line, the `/` and `?` search line, and the LSP rename prompt.
 | `Space` | Space key |
 | `j j`, `g g` | Multi-key sequences (space-separated) |
 | `jj`, `gg` | Vim-style concatenated keys (equivalent to `j j`, `g g`) |
-| `<leader>` | The keys of the `leader` setting, `\` by default (`{lhs}` only) |
-| `<C-w>x`, `<Space>w`, `<CR>` | Vim's notation (`{lhs}` only) |
+| `<leader>` | The keys of the `leader` setting, `\` by default |
+| `<C-w>x`, `<Space>w`, `<CR>` | Vim's notation |
+| `<Nop>` | No key (`{rhs}` only): `:nnoremap Q <Nop>` |
 
 As in Vim, a mapping keeps the `<leader>` it was defined with. A `{lhs}` with a
 `<...>` that names no key, such as `<laeder>w`, is an error. The listings show
-the keys of a mapping in Vim's notation, however it was written: `C-s` as `<C-S>`.
+the keys of a mapping in Vim's notation, on both sides, however it was written:
+`C-s` as `<C-S>`, `Escape` as `<Esc>` and `<leader>` as its keys.
 As in Vim, Ctrl with a letter has no case: `C-V` is the same key as `C-v`, and
 `C-S-v` is that key too. `[KeyMapping]` reports a `C-V` or `C-S-v` it is given
 (not Vim's `<C-V>`), and a `C-S-/`, which is `C-/`. `C-i` is the same key as
@@ -1308,13 +1310,41 @@ name of moe's own notation, as in `<leader>Enter`, is an error: write it
 `<leader><Enter>`. Vim's `<C-[>`, `<C-@>`, `<S-Space>`, `<Nul>`, `<NL>` and
 `<Insert>` are not read: write `<Esc>` for `<C-[>`.
 
+A `{rhs}` with a `<...>` key in it is read as Vim reads it, before any command
+name: each character is a key, a space and the spaces at the end of the line
+too, and `Enter` or `C-w` is its letters. `:nnoremap <leader>w :w<CR>` writes
+the file, and `:inoremap ;s some text<Esc>` types `some text`. Without a `<...>`
+key, a space separates keys as before: `:inoremap ;s some text` types
+`sometext`. `<lt>` is a `<`, and a `<...>` Vim does not read as a key, such as
+`<b>`, is its letters. A key Vim reads and moe does not, such as `<Cmd>`,
+`<Plug>`, `<SID>`, `<localleader>` or `<Insert>`, is an error. moe's own names,
+such as `<Escape>` and `<Ctrl-x>`, are keys here as on the left, though Vim types
+their letters. `<Nop>` is no key only as the whole `{rhs}`, and an error with a
+space around it. `:map` and `:noremap` map Insert and Replace mode too, unlike in
+Vim: to free Space, write `:nnoremap <Space> <Nop>`, as after `:noremap` Space
+would type nothing in those modes.
+
+Beside a `<...>` key, a control character typed with Ctrl-V is its key too, as in
+Vim: Ctrl-V Enter is `<CR>`. A Ctrl-V there, typed with Ctrl-V Ctrl-V, quotes the
+next character: the `<CR>` after it is its letters. Without a `<...>` key, a
+control character is not a key, and an Enter at the end is dropped: write `<CR>`
+or `<Tab>`. In Insert and Replace mode a `<C-h>` or `<C-j>` in the `{rhs}` does
+nothing yet, unlike in Vim: write `<BS>` or `<CR>`.
+
+In `[KeyMapping]`, a bare string that starts with a command name of three or
+more letters and has a `<...>` key, such as `"terminal htop <CR>"`, is keys too,
+and is reported: write `{ command = "terminal", args = [...] }` to run the
+command, or `{ keys = "..." }` for the keys. So is one that starts with
+`mode_switch` or `overlay_switch`. The `:map` family says so in its message when
+the name is one of moe's own commands, as in `:nmap Q save <CR>`.
+
 The `{rhs}` can take any of these forms:
 
 | RHS form | Meaning |
 |:---|:---|
 | `<command>` | A registered command name (e.g. `save-and-quit`) |
 | `<command> <args...>` | A registered command with arguments |
-| `<keys>` | A key sequence replayed as input (e.g. `Escape`, `g g`) |
+| `<keys>` | A key sequence replayed as input (e.g. `Escape`, `g g`, `:w<CR>`) |
 | `mode_switch <mode>` | Switch to a mode (`normal`, `insert`, `visual`, `replace`, `command`) |
 | `overlay_switch <overlay>` | Open an overlay (`command`, `search`, `rename`) |
 
@@ -1325,25 +1355,28 @@ A right-hand side that starts with a Vim-style `:` command name (`w`, `x`, `q`,
 `bd`, `quit`, `bdelete`, ..., the
 [aliases](configfile.md#command-mode-command-aliases) except `saveall`) is a key
 sequence, as in Vim: `:nnoremap Q w` moves by a word. To run the `:` command,
-type it: `:nnoremap C-s :w Enter`. In the `[KeyMapping]` config section these
+type it: `:nnoremap C-s :w<CR>`. In the `[KeyMapping]` config section these
 names run the `:` command instead. moe's own command names such as `save` and
 `undo` stay commands.
 
 **Examples:**
 
-```
-:nmap C-s save-and-quit       " Ctrl-S as :wq (Normal mode)
-:imap jj Escape               " jj exits Insert mode
-:nmap C-a g g                 " Ctrl-A goes to first line
-:vmap C-c Escape              " Ctrl-C exits Visual mode
-:cmap C-a Home                " Ctrl-A moves to line start (Command mode)
-:nmap C-e mode_switch insert  " Ctrl-E enters Insert mode
-:nmap C-p overlay_switch command  " Ctrl-P opens the command line
-:nmap                         " List all Normal mode mappings
-:map                          " List all mode mappings
-:nunmap C-s                   " Remove Ctrl-S mapping in Normal mode
-:nmapclear                    " Clear all Normal mode runtime mappings
-```
+| Command | Meaning |
+|:---|:---|
+| `:nmap C-s save-and-quit` | Ctrl-S as `:wq` (Normal mode) |
+| `:imap jj Escape` | `jj` exits Insert mode |
+| `:inoremap jk <Esc>` | `jk` exits Insert mode, in Vim's notation |
+| `:nnoremap <leader>w :w<CR>` | `\w` writes the file |
+| `:nnoremap Q <Nop>` | `Q` does nothing |
+| `:nmap C-a g g` | Ctrl-A goes to first line |
+| `:vmap C-c Escape` | Ctrl-C exits Visual mode |
+| `:cmap C-a Home` | Ctrl-A moves to line start (Command mode) |
+| `:nmap C-e mode_switch insert` | Ctrl-E enters Insert mode |
+| `:nmap C-p overlay_switch command` | Ctrl-P opens the command line |
+| `:nmap` | List all Normal mode mappings |
+| `:map` | List all mode mappings |
+| `:nunmap C-s` | Remove Ctrl-S mapping in Normal mode |
+| `:nmapclear` | Clear all Normal mode runtime mappings |
 
 </details>
 

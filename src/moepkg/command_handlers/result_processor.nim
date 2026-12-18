@@ -943,6 +943,28 @@ proc replayMappingKeys(
   let remapFrom = if targetKeys.startsWith(mapping.triggerKeys): 1 else: 0
   editor.putReplayInTypeahead(targetKeys, remapFrom, depth + 1, standsFor)
 
+proc forgetFilerEscape*(win: EditorWindow) =
+  ## Input the Filer handler never sees comes between two Escapes.
+  if win.modeState.kind == mskFiler:
+    win.modeState.filer.lastKeyWasEscape = false
+
+proc forgetEscape(editor: Editor) =
+  ## A key no handler gets comes between two Escapes, which then do not hide the
+  ## search matches.
+  editor.state.lastKeyWasEscape = false
+  let win = editor.activeWindow
+  case win.modeState.kind
+  of mskFiler:
+    win.modeState.filer.lastKeyWasEscape = false
+  of mskFileTree:
+    win.modeState.fileTree.lastKeyWasEscape = false
+  of mskHelp:
+    win.modeState.help.lastKeyWasEscape = false
+  of mskConfig:
+    win.modeState.config.lastKeyWasEscape = false
+  else:
+    discard
+
 proc replayRuntimeKeySequence(
     editor: Editor, mapping: RuntimeKeyMapping, lhsKeys: seq[KeyInput]
 ): ReplayOutcome =
@@ -960,11 +982,12 @@ proc replayRuntimeKeySequence(
   result = editor.replayMappingKeys(mapping, lhsKeys.standsFor)
   if holds and not editor.holdsOnlyTyped:
     state.insertResumeHeld = true
-
-proc forgetFilerEscape*(win: EditorWindow) =
-  ## Input the Filer handler never sees comes between two Escapes.
-  if win.modeState.kind == mskFiler:
-    win.modeState.filer.lastKeyWasEscape = false
+  if mapping.targetKeys.len == 0:
+    # `<Nop>` sends the handler no key.
+    editor.forgetEscape()
+    if state.insertResume == irArmed:
+      # It runs no command either, so Ctrl-o still waits for one, as in Vim.
+      state.insertResume = irWaiting
 
 proc runRuntimeCommand(
     editor: Editor, mapping: RuntimeKeyMapping, standsFor: seq[KeyCombo]

@@ -182,11 +182,11 @@ suite "KeybindConfig - Undo/Redo keybindings":
     check binding.isSome
     check binding.get.name == "redo"
 
-suite "KeybindConfig - forceKeySeq":
+suite "KeybindConfig - rfKeys":
   test "registers in runtimeMappings":
     let registry = newKeyBindingRegistry()
     check registry.addRuntimeMappingExpanded(
-      EditorMode.Insert, "jj", "Escape", forceKeySeq = true
+      EditorMode.Insert, "jj", "Escape", form = rfKeys
     ) == ""
 
     check registry.runtimeMappings[EditorMode.Insert].len > 0
@@ -199,7 +199,7 @@ suite "KeybindConfig - forceKeySeq":
   test "defaults to noremap":
     let registry = newKeyBindingRegistry()
     check registry.addRuntimeMappingExpanded(
-      EditorMode.Insert, "jj", "Escape", forceKeySeq = true
+      EditorMode.Insert, "jj", "Escape", form = rfKeys
     ) == ""
 
     check registry.runtimeMappings[EditorMode.Insert][^1].noremap
@@ -207,7 +207,7 @@ suite "KeybindConfig - forceKeySeq":
   test "noremap = false is recursive":
     let registry = newKeyBindingRegistry()
     check registry.addRuntimeMappingExpanded(
-      EditorMode.Normal, "x", "dd", noremap = false, forceKeySeq = true
+      EditorMode.Normal, "x", "dd", noremap = false, form = rfKeys
     ) == ""
 
     let lastMapping = registry.runtimeMappings[EditorMode.Normal][^1]
@@ -218,7 +218,7 @@ suite "KeybindConfig - forceKeySeq":
     let registry = newKeyBindingRegistry()
     let initialCount = registry.bindings[EditorMode.Insert].len
     check registry.addRuntimeMappingExpanded(
-      EditorMode.Insert, "jj", "Escape", forceKeySeq = true
+      EditorMode.Insert, "jj", "Escape", form = rfKeys
     ) == ""
 
     check registry.bindings[EditorMode.Insert].len == initialCount
@@ -226,7 +226,7 @@ suite "KeybindConfig - forceKeySeq":
   test "an invalid trigger is refused":
     let registry = newKeyBindingRegistry()
     check registry.addRuntimeMappingExpanded(
-      EditorMode.Insert, "C-invalid-xyz", "Escape", forceKeySeq = true
+      EditorMode.Insert, "C-invalid-xyz", "Escape", form = rfKeys
     ) != ""
 
     check not registry.runtimeMappings.hasKey(EditorMode.Insert) or
@@ -235,7 +235,7 @@ suite "KeybindConfig - forceKeySeq":
   test "an invalid target is refused":
     let registry = newKeyBindingRegistry()
     check registry.addRuntimeMappingExpanded(
-      EditorMode.Insert, "jj", "C-invalid-xyz", forceKeySeq = true
+      EditorMode.Insert, "jj", "C-invalid-xyz", form = rfKeys
     ) != ""
 
     check not registry.runtimeMappings.hasKey(EditorMode.Insert) or

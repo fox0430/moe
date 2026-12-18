@@ -262,7 +262,7 @@ suite "prompt: Ctrl-R":
     e.setReg('a', "A")
     e.setReg('b', "B")
     check e.keyRouter.registry.addRuntimeMappingExpanded(
-      EditorMode.Command, "a", "b", forceKeySeq = true
+      EditorMode.Command, "a", "b", form = rfKeys
     ).len == 0
     e.press(":", "C-r", "a")
     check e.line == "A"
@@ -271,7 +271,7 @@ suite "prompt: Ctrl-R":
     let e = createEditor(@["x"])
     e.setReg('a', "A")
     check e.keyRouter.registry.addRuntimeMappingExpanded(
-      EditorMode.Command, "q", "C-r a", forceKeySeq = true
+      EditorMode.Command, "q", "C-r a", form = rfKeys
     ).len == 0
     e.press(":", "q")
     check e.line == "A"
@@ -547,7 +547,7 @@ suite "prompt: Ctrl-V":
     let e = createEditor(@["x"])
     for lhs in ["a", "6"]:
       check e.keyRouter.registry.addRuntimeMappingExpanded(
-        EditorMode.Command, lhs, "b", forceKeySeq = true
+        EditorMode.Command, lhs, "b", form = rfKeys
       ).len == 0
     e.press(":", "C-v", "a")
     check e.line == "a"

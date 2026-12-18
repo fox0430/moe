@@ -38,6 +38,7 @@ type
       ## Known key with a valid value naming something that could not be
       ## loaded (a theme file, an installed theme), or with no value, a config
       ## file that could not be read. The `expected` field says why.
+    sikRefused ## Known key with a value refused. The `expected` field says why.
 
   SettingIssue* = object
     ## One setting that was not applied. Holds the facts only; the wording
@@ -68,6 +69,9 @@ proc addLoadFailure*(vr: var ValidationResult, name, val, reason: string) =
   vr.errors.add(
     SettingIssue(kind: sikLoadFailed, name: name, val: val, expected: reason)
   )
+
+proc addRefused*(vr: var ValidationResult, name, val, reason: string) =
+  vr.errors.add(SettingIssue(kind: sikRefused, name: name, val: val, expected: reason))
 
 proc addUnknownKey*(vr: var ValidationResult, name: string) =
   vr.errors.add(SettingIssue(kind: sikUnknownKey, name: name))
@@ -103,6 +107,8 @@ proc toMessage*(item: SettingIssue): string =
   of sikInvalidValue:
     "Invalid value for '" & item.name & "': got '" & item.val.shortVal & "', expected " &
       item.expected
+  of sikRefused:
+    "Invalid value '" & item.val.shortVal & "' for '" & item.name & "': " & item.expected
   of sikUnknownKey:
     "Unknown key: '" & item.name & "'"
   of sikUnsupported:
