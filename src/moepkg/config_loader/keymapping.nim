@@ -68,7 +68,7 @@ proc loadKeyMappingModeConfig*(
       continue
     let ctrlUpper = ctrlUppercaseLetter(key)
     if ctrlUpper.len > 0:
-      let letter = ctrlUpper.strip(chars = {'<', '>'})[^1]
+      let letter = ctrlUpper[^1]
       vr.addDeprecated(
         fullKey(section, key),
         ctrlUpper & " is the same key as C-" & letter.toLowerAscii,

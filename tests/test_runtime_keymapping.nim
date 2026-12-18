@@ -133,8 +133,9 @@ suite "parseLhs":
   test "ctrlUppercaseLetter finds Ctrl with an uppercase letter":
     for (lhs, found) in {
       "C-S": "C-S",
-      "<C-S>x": "<C-S>",
-      "g <C-W>": "<C-W>",
+      "<C-S>x": "",
+      "g <C-W>": "",
+      "<C-W> C-W": "C-W",
       "M-C-V": "M-C-V",
       "C-s": "",
       "C-S-s": "",
