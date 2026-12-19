@@ -1072,7 +1072,9 @@ type
     debug*: DebugConfig
     theme*: ThemeConfig
     lsp*: LspConfig
-    keyMapping*: KeyMappingConfig
+    keyMapping*: KeyMappingConfig ## moerc.toml's [KeyMapping]
+    keyFileMapping*: KeyMappingConfig
+      ## keybindings.toml's, which win over `keyMapping`. Not saved to moerc.toml.
     shellCommands*: Table[string, UserCommandEntry] ## Shell command definitions
     commandAliases*: Table[string, UserCommandEntry] ## User-defined command aliases
     disabledCommandAliases*: seq[string] ## Built-in command aliases disabled by the user

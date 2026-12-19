@@ -17,7 +17,7 @@
 #                                                                              #
 #[############################################################################]#
 
-import std/[unittest, options, tables, os, strutils]
+import std/[unittest, options, tables, os, sequtils, strutils]
 
 import pkg/parsetoml
 
@@ -283,6 +283,304 @@ suite "editor_init: applyKeyMappings inline entries":
 
     check vr.hasErrors
 
+suite "editor_init: two names of one key":
+  proc apply(
+      toml: string, leader = "\\", keyFile = "", parser = newBuiltinCommandLineParser()
+  ): tuple[registry: KeyBindingRegistry, km: KeyMappingConfig, vr: ValidationResult] =
+    result.registry = newKeyBindingRegistry()
+    result.registry.setupDefaultBindings
+    result.registry.setLeader(leader)
+    result.vr = newValidationResult()
+    loadKeyMappingConfig(
+      parseString(toml).getTable(), result.km, result.vr, section = ""
+    )
+    var fileMappings: KeyMappingConfig
+    if keyFile.len > 0:
+      loadKeyMappingConfig(
+        parseString(keyFile).getTable(), fileMappings, result.vr, section = ""
+      )
+    result.registry.applyKeyMappings(result.km, result.vr, fileMappings, parser)
+
+  proc targets(registry: KeyBindingRegistry, mode = EditorMode.Normal): seq[string] =
+    for mapping in registry.runtimeMappings.getOrDefault(mode):
+      result.add mapping.targetStr
+
+  test "the last is used and the other reported":
+    for (leader, first, last) in [
+      ("\\", "Tab", "C-i"),
+      ("\\", "<leader>w", "\\w"),
+      ("Space", "<leader>w", "Space w"),
+    ]:
+      checkpoint first & " " & last
+      let (registry, km, vr) = apply(
+        "[Normal]\n'" & first & "' = \"save\"\n'" & last & "' = { command = \"quit\" }\n",
+        leader,
+      )
+      check registry.targets == @["quit"]
+      check vr.toErrorMessages ==
+        @[
+          "Invalid value for 'Normal." & first & "': got 'save', expected " &
+            "one entry for a key: " & last & " is the same key and is used"
+        ]
+      check toSeq(km.perMode[EditorMode.Normal].keys) == @[first, last]
+
+  test "one that does not apply leaves the other in use":
+    let bad = "\"C-i\" = \"mode_switch nosuch\"\n"
+    for (toml, keyFile) in [
+      ("[Normal]\n\"Tab\" = \"save\"\n" & bad, ""),
+      ("[Normal]\n\"Tab\" = \"save\"\n", "[Normal]\n" & bad),
+    ]:
+      let (registry, km, vr) = apply(toml, keyFile = keyFile)
+      check registry.targets == @["save"]
+      check vr.errors.len == 1
+      check vr.errors[0].name == "Normal.C-i"
+      check "Tab" in km.perMode[EditorMode.Normal]
+
+  test "a likely command typo does not replace another name of the key":
+    for toml in [
+      "[Normal]\n\"Tab\" = \"save\"\n\"C-i\" = \"sav\"\n",
+      "[Normal]\n\"C-i\" = \"sav\"\n\"Tab\" = \"save\"\n",
+    ]:
+      checkpoint toml
+      let (registry, _, vr) = apply(toml)
+      check registry.targets == @["save"]
+      check vr.errors.len == 1
+      check vr.errors[0].name == "Normal.C-i"
+      check "Tab is the same key and is used" in vr.toErrorMessages[0]
+
+  test "a likely command typo in keybindings.toml wins over moerc.toml":
+    let (registry, _, vr) = apply(
+      "[Normal]\n\"Tab\" = \"save\"\n", keyFile = "[Normal]\n\"C-i\" = \"ggVG\"\n"
+    )
+    check registry.targets == @["ggVG"]
+    check vr.errors.len == 1
+    check vr.errors[0].name == "Normal.C-i"
+    check "treated as a key sequence" in vr.toErrorMessages[0]
+
+  test "a likely command typo does not replace another of keybindings.toml":
+    let (registry, _, vr) = apply(
+      "[Normal]\n\"<Tab>\" = \"save\"\n",
+      keyFile = "[Normal]\n\"Tab\" = \"quit\"\n\"C-i\" = \"sav\"\n",
+    )
+    check registry.targets == @["quit"]
+    check vr.errors.len == 1
+    check vr.errors[0].name == "Normal.C-i"
+
+  test "a likely command typo is reported with the name in use":
+    # The typo of keybindings.toml takes the key from the valid "Tab".
+    let (registry, _, vr) = apply(
+      "[Normal]\n\"Tab\" = \"save\"\n\"C-i\" = \"sav\"\n",
+      keyFile = "[Normal]\n\"<Tab>\" = \"ggVG\"\n",
+    )
+    check registry.targets == @["ggVG"]
+    check vr.errors.mapIt(it.name) == @["Normal.C-i", "Normal.<Tab>"]
+    check "<Tab> is the same key and is used" in vr.toErrorMessages[0]
+
+  test "a likely command typo in All is reported once":
+    for toml in [
+      "[All]\n\"Tab\" = \"save\"\n\"C-i\" = \"sav\"\n", "[All]\n\"C-i\" = \"sav\"\n"
+    ]:
+      checkpoint toml
+      let (_, _, vr) = apply(toml)
+      check vr.errors.len == 1
+      check vr.errors[0].name == "All.C-i"
+
+  test "a likely command typo does not take the key where the other is refused":
+    # Insert refuses a command on C-a, but takes keys.
+    const
+      Valid = "\"C-a\" = \"save\"\n"
+      Typo = "\"<C-a>\" = \"sav\"\n"
+    for (toml, keyFile) in [
+      ("[All]\n" & Valid & Typo, ""),
+      ("[All]\n" & Typo & Valid, ""),
+      ("[All]\n" & Typo, "[All]\n" & Valid),
+    ]:
+      checkpoint toml & keyFile
+      let (registry, _, vr) = apply(toml, keyFile = keyFile)
+      check registry.targets == @["save"]
+      check registry.targets(EditorMode.Insert).len == 0
+      check vr.errors.mapIt(it.name) == @["All.Insert.C-a", "All.<C-a>"]
+      check "C-a is the same key and is used" in vr.toErrorMessages[1]
+
+  test "the same thing written in another form is not reported":
+    for (first, last) in [
+      ("\"g g\"", "{ keys = \"g g\" }"),
+      ("\"save\"", "{ command = \"save\", noremap = false }"),
+      ("\"save out.txt\"", "{ command = \"save\", args = [\"out.txt\"] }"),
+      ("\"save out.txt\"", "\"w out.txt\""),
+      ("\"save\"", "\"w\""),
+      ("\"w\"", "\"save\""),
+      ("\"switch-to-visual\"", "\"mode_switch visual\""),
+      ("\"mode_switch insert\"", "\"mode_switch Insert\""),
+      ("\"switch-to-insert\"", "\"mode_switch insert\""),
+      ("\"switch-to-search\"", "\"overlay_switch search\""),
+      ("\"q\"", "\"quit\""),
+      ("\"bn\"", "\"bnext\""),
+      ("\"save-and-quit\"", "\"wq\""),
+      ("\"file-close\"", "\"bd\""),
+      ("\"save-if-modified-and-quit\"", "\"x\""),
+      ("\"window-quit\"", "\"q\""),
+      ("\"file-open\"", "\"filer-open\""),
+      ("\"terminal make test\"", "{ command = \"terminal\", args = [\"make test\"] }"),
+      ("\"bd My Notes.txt\"", "{ command = \"bd\", args = [\"My Notes.txt\"] }"),
+      ("\"move-right\"", "\"visual-move-right\""),
+    ]:
+      checkpoint last
+      check apply("[Normal]\n\"Tab\" = " & first & "\n\"C-i\" = " & last & "\n").vr.errors.len ==
+        0
+
+  test "a difference in what it does is reported":
+    for (first, last) in [
+      ("\"g g\"", "{ keys = \"g g\", noremap = false }"),
+      ("\"save a\"", "\"save b\""),
+      ("\"mode_switch insert\"", "\"mode_switch visual\""),
+      ("\"save\"", "{ keys = \"save\" }"),
+      ("\"q\"", "\"qa\""),
+      ("\"save\"", "\"w a\""),
+      ("\"close-window\"", "\"q\""),
+      ("\"terminal make test\"", "\"terminal make\""),
+      ("\"bd a b\"", "\"bd a\""),
+      ("\"move-right\"", "\"visual-move-left\""),
+      ("\"switch-to-search-backward\"", "\"overlay_switch search\""),
+    ]:
+      checkpoint last
+      check apply("[Normal]\n\"Tab\" = " & first & "\n\"C-i\" = " & last & "\n").vr.errors.len ==
+        1
+
+  test "switch-to-visual and mode_switch visual differ in Visual mode":
+    for section in ["Visual", "VisualAll", "All"]:
+      checkpoint section
+      let (_, _, vr) = apply(
+        "[" & section &
+          "]\n\"Tab\" = \"switch-to-visual\"\n\"C-i\" = \"mode_switch visual\"\n"
+      )
+      check vr.errors.mapIt(it.name) == @[section & ".Tab"]
+
+  test "switch-to-visual* and mode_switch differ only where the first ends the mode":
+    for (section, target, errors) in [
+      ("VisualLine", "visual", 0),
+      ("VisualBlock", "visual", 0),
+      ("VisualLine", "visual-line", 1),
+      ("VisualBlock", "visual-line", 0),
+      # VisualLine falls back to the mappings of Visual.
+      ("Visual", "visual-line", 1),
+    ]:
+      checkpoint section & " " & target
+      let (_, _, vr) = apply(
+        "[" & section & "]\n\"Tab\" = \"switch-to-" & target &
+          "\"\n\"C-i\" = \"mode_switch " & target.replace("-") & "\"\n"
+      )
+      check vr.errors.len == errors
+
+  test "save and w differ in Insert and Replace mode":
+    # They run only the `:` form.
+    for section in ["Insert", "Replace"]:
+      for (first, last) in [("w", "save"), ("save", "w"), ("wq", "save-and-quit")]:
+        checkpoint section & " " & first & " " & last
+        let (_, _, vr) = apply(
+          "[" & section & "]\n\"Tab\" = \"" & first & "\"\n\"C-i\" = \"" & last & "\"\n"
+        )
+        check vr.errors.mapIt(it.name) == @[section & ".Tab"]
+
+  test "the configured aliases tell what a `:` command runs":
+    let parser = newBuiltinCommandLineParser()
+    parser.addAlias("q", claQuitAll)
+    parser.removeAlias("w")
+    for (first, last, errors) in [
+      ("quit", "q", 1), ("qa", "q", 0), ("save", "w", 1), ("w", "w", 0)
+    ]:
+      checkpoint first & " " & last
+      let (_, _, vr) = apply(
+        "[Normal]\n\"Tab\" = \"" & first & "\"\n\"C-i\" = \"" & last & "\"\n",
+        parser = parser,
+      )
+      check vr.errors.len == errors
+
+  test "newEditorRegistries compares mappings with the configured aliases":
+    var cfg = newEditorConfig()
+    cfg.commandAliases["q"] = UserCommandEntry(command: "quitall")
+    cfg.keyMapping.perMode[EditorMode.Normal]["Tab"] = entry("quit")
+    cfg.keyMapping.perMode[EditorMode.Normal]["C-i"] = entry("q")
+    var vr = newValidationResult()
+    discard newEditorRegistries(cfg, vr)
+    check vr.errors.mapIt(it.name) == @["Normal.Tab"]
+
+  test "a likely command typo is reported under a same name in keybindings.toml":
+    let (registry, _, vr) =
+      apply("[Normal]\n\"Tab\" = \"sav\"\n", keyFile = "[Normal]\n\"Tab\" = \"quit\"\n")
+    check registry.targets == @["quit"]
+    check vr.errors.mapIt(it.name) == @["Normal.Tab"]
+    check "the entry of keybindings.toml is used" in vr.toErrorMessages[0]
+
+  test "a refused entry of keybindings.toml leaves the same name of moerc.toml":
+    let (registry, _, vr) = apply(
+      "[Normal]\n\"Tab\" = \"save\"\n",
+      keyFile = "[Normal]\n\"Tab\" = \"mode_switch nosuch\"\n",
+    )
+    check registry.targets == @["save"]
+    check vr.errors.mapIt(it.name) == @["Normal.Tab"]
+
+  test "a refused entry of moerc.toml is not reported where keybindings.toml wins":
+    for lhs in ["Tab", "C-i"]:
+      checkpoint lhs
+      let (registry, _, vr) = apply(
+        "[Normal]\n\"" & lhs & "\" = \"buffer-next-tab\"\n",
+        keyFile = "[Normal]\n\"Tab\" = \"bnext\"\n",
+      )
+      check registry.targets == @["bnext"]
+      check vr.errors.len == 0
+
+  test "a refused entry of moerc.toml is reported where keybindings.toml is refused":
+    let (_, _, vr) = apply(
+      "[Normal]\n\"Tab\" = \"buffer-next-tab\"\n",
+      keyFile = "[Normal]\n\"Tab\" = \"mode_switch nosuch\"\n",
+    )
+    check vr.errors.mapIt(it.name) == @["Normal.Tab", "Normal.Tab"]
+
+  test "a refused entry is reported when the same file maps the key too":
+    let (registry, _, vr) =
+      apply("[Normal]\n\"Tab\" = \"buffer-next-tab\"\n\"C-i\" = \"bnext\"\n")
+    check registry.targets == @["bnext"]
+    check vr.errors.mapIt(it.name) == @["Normal.Tab"]
+
+  test "mapped to the same thing is not reported":
+    let (registry, _, vr) =
+      apply("[Normal]\n\"Tab\" = \"jump-forward\"\n\"C-i\" = \"jump-forward\"\n")
+    check registry.targets == @["jump-forward"]
+    check vr.errors.len == 0
+
+  test "keybindings.toml wins over moerc.toml without a report":
+    let (registry, km, vr) = apply(
+      "[Normal]\n\"Tab\" = \"save\"\n\"C-i\" = \"jump-forward\"\n",
+      keyFile = "[Normal]\n\"Tab\" = \"quit\"\n",
+    )
+    check registry.targets == @["quit"]
+    check vr.errors.len == 0
+    check toSeq(km.perMode[EditorMode.Normal].keys) == @["Tab", "C-i"]
+
+  test "in All it is reported once":
+    let (registry, _, vr) = apply("[All]\n\"Tab\" = \"save\"\n\"C-i\" = \"quit\"\n")
+    check registry.targets == @["quit"]
+    check registry.targets(EditorMode.Insert) == @["quit"]
+    check vr.errors.len == 1
+    check vr.errors[0].name == "All.Tab"
+
+  test "one still used in a mode of All is kept":
+    # Insert refuses a command on C-a, but takes keys.
+    let (registry, km, vr) = apply("[All]\n\"C-a\" = \"Home\"\n\"<C-a>\" = \"save\"\n")
+    check registry.targets == @["save"]
+    check registry.targets(EditorMode.Insert) == @["Home"]
+    check km.all.len == 2
+    check vr.errors.len == 1
+    check vr.errors[0].name == "All.Insert.<C-a>"
+
+  test "entries of different sections or keys are not reported":
+    check apply("[All]\n\"Tab\" = \"save\"\n[Normal]\n\"C-i\" = \"quit\"\n").vr.errors.len ==
+      0
+    check apply(
+      "[Normal]\n\"<leader>w\" = \"save\"\n'\\w' = \"quit\"\n", leader = "Space"
+    ).vr.errors.len == 0
+
 suite "editor_init: reapplyKeyMappings (config reload)":
   test "resets to the configured state, dropping session :nmap and removed entries":
     let registry = newKeyBindingRegistry()
@@ -393,7 +691,7 @@ suite "config_loader: shipped example keybindings.toml":
     check not vr.hasErrors
 
 suite "config_loader: dedicated keymap file":
-  test "loadKeyMappingFile merges top-level mode sections from the XDG path":
+  test "loadKeyMappingFile reads top-level mode sections from the XDG path":
     let tmp = getTempDir() / "moe_keymap_file_test"
     removeDir(tmp)
     createDir(tmp / "moe")

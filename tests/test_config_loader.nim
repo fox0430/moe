@@ -286,6 +286,25 @@ timeoutlen = 0
     check vr.toDeprecationMessages ==
       @["Deprecated key 'KeyMapping.Normal.C-S': C-S is the same key as C-s"]
 
+  test "Ctrl with Shift and a letter in [KeyMapping] is reported, still taken":
+    let (config, vr) = loadFromTomlString("[KeyMapping.Normal]\n\"C-S-v\" = \"save\"\n")
+    check "C-S-v" in config.keyMapping.perMode[EditorMode.Normal]
+    check vr.toDeprecationMessages ==
+      @["Deprecated key 'KeyMapping.Normal.C-S-v': C-S-v is the same key as C-v"]
+
+  test "the key a [KeyMapping] name is reported as keeps its Alt":
+    for (name, key) in {
+      "C-M-S-s": "C-M-s", "M-C-V": "C-M-v", "C-S-i": "Tab", "C-S-/": "C-_"
+    }:
+      checkpoint name
+      let (_, vr) =
+        loadFromTomlString("[KeyMapping.Normal]\n\"" & name & "\" = \"save\"\n")
+      check vr.toDeprecationMessages ==
+        @[
+          "Deprecated key 'KeyMapping.Normal." & name & "': " & name &
+            " is the same key as " & key
+        ]
+
   test "timeoutlen negative value is detected":
     let tomlStr = """
 [Standard]

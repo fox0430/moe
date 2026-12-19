@@ -1142,6 +1142,13 @@ Key mappings are resolved in two stages.
 
 **Stage 1 — merge the configured mappings into one layer.** `moerc.toml`'s `[KeyMapping.*]` sections and the dedicated `keybindings.toml` feed the *same* per-mode tables. When the **same key in the same section** is defined in both files, the dedicated `keybindings.toml` wins (it is merged last). Entries in *different* sections do not collide at this stage.
 
+Two names of one key are the same key here too: `C-i` and `Tab`, `C-m` and `Enter`, or `<leader>w` and the keys it stands for. Of the entries of one section that name the same key:
+
+- A valid entry of `keybindings.toml` wins over those of `moerc.toml`.
+- Within one file, the last valid entry is used. One that looks like a mistyped command name (`"C-i" = "sav"`) does not replace another, even in a mode of the section where the other is refused.
+- An entry that is not used is reported as an error if it looks like a mistyped command name, or if the entry used is of the same file and does something else. What a `:` command name does is what your `[CommandAliases]` make of it.
+- An entry that cannot be applied, such as one naming a removed command, is reported as an error, but not one of `moerc.toml` whose key a valid entry of `keybindings.toml` takes.
+
 **Stage 2 — apply the merged layer over the built-in defaults**, where (for the same key in the same target mode) later overrides earlier:
 
 1. Built-in default bindings
@@ -1170,7 +1177,7 @@ These are the directories of [`moerc.toml`](#configuration-file).
 
 The current directory is not searched, so a `keybindings.toml` inside a project you open cannot change your key mappings.
 
-Entries here are merged on top of `moerc.toml`'s `[KeyMapping]` section. When both define the same key in the same mode, the dedicated file wins (it is loaded last).
+Entries here are merged on top of `moerc.toml`'s `[KeyMapping]` section. When both define the same key in the same mode, the dedicated file wins (it is loaded last). Saving the configuration from Config mode does not write the entries of this file to `moerc.toml`.
 
 #### Format
 

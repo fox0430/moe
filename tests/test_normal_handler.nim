@@ -797,7 +797,7 @@ suite "NormalModeHandler - Jump List":
     state.jumpList = initJumpList()
 
     # Simulate Ctrl-i
-    let keyCombo = KeyCombo(isSpecial: false, char: "i", modifiers: {kmCtrl})
+    let keyCombo = parseKeyCombo("C-i").get
     let r = handler.handleNormalModeKey(buf, state, viewport, keyCombo)
 
     check r.kind == nmrError
@@ -850,7 +850,7 @@ suite "NormalModeHandler - Jump List":
 
     let
       ctrlO = KeyCombo(isSpecial: false, char: "o", modifiers: {kmCtrl})
-      ctrlI = KeyCombo(isSpecial: false, char: "i", modifiers: {kmCtrl})
+      ctrlI = parseKeyCombo("C-i").get
     check press(KeyCombo(isSpecial: false, char: "3"), ctrlO).kind == nmrHandled
     check state.cursor.line == 1
     check press(KeyCombo(isSpecial: false, char: "2"), ctrlI).kind == nmrHandled
@@ -1416,7 +1416,7 @@ suite "NormalModeHandler - Jump List Edge Cases":
       # Already at end
 
     # Simulate Ctrl-i
-    let keyCombo = KeyCombo(isSpecial: false, char: "i", modifiers: {kmCtrl})
+    let keyCombo = parseKeyCombo("C-i").get
     let r = handler.handleNormalModeKey(buf, state, viewport, keyCombo)
 
     check r.kind == nmrError
@@ -1495,7 +1495,7 @@ suite "NormalModeHandler - Jump List Edge Cases":
       1,
     )
 
-    let keyCombo = KeyCombo(isSpecial: false, char: "i", modifiers: {kmCtrl})
+    let keyCombo = parseKeyCombo("C-i").get
     discard handler.handleNormalModeKey(buf, state, viewport, keyCombo)
     check state.jumpList.list.len == 2
     check state.jumpList.index == 1
@@ -1542,7 +1542,7 @@ suite "NormalModeHandler - Jump List Edge Cases":
     )
 
     # Simulate Ctrl-i
-    let keyCombo = KeyCombo(isSpecial: false, char: "i", modifiers: {kmCtrl})
+    let keyCombo = parseKeyCombo("C-i").get
     let r = handler.handleNormalModeKey(buf, state, viewport, keyCombo)
 
     check r.kind == nmrJumpToBuffer

@@ -130,7 +130,7 @@ suite "parseLhs":
     check parseLeader(" ") == space
     check parseLeader("  ").len == 0
 
-  test "ctrlUppercaseLetter finds Ctrl with an uppercase letter":
+  test "ctrlShiftedChar finds Ctrl with an uppercase letter or Shift":
     for (lhs, found) in {
       "C-S": "C-S",
       "<C-S>x": "",
@@ -138,14 +138,21 @@ suite "parseLhs":
       "<C-W> C-W": "C-W",
       "M-C-V": "M-C-V",
       "C-s": "",
-      "C-S-s": "",
+      "C-S-s": "C-S-s",
+      "C-S-Left": "",
+      "C-S-_": "C-S-_",
+      "C-S-/": "C-S-/",
+      "C-S-\\": "C-S-\\",
+      "C-/": "",
+      "C-_": "",
+      "C-\\": "",
       "<C-S-S>": "",
       "S": "",
       "M-S": "",
       "<leader>S": "",
     }:
       checkpoint lhs
-      check ctrlUppercaseLetter(lhs) == found
+      check ctrlShiftedChar(lhs) == found
 
 suite "<leader> in mappings":
   proc newRegistry(): KeyBindingRegistry =
@@ -401,7 +408,7 @@ suite "keysNotation":
       "j j": "jj",
       "C-s": "<C-S>",
       "C-w x": "<C-W>x",
-      "C-S-s": "<C-S-S>",
+      "C-S-s": "<C-S>",
       "M-x": "<M-x>",
       "M-X": "<M-X>",
       "M->": "M->",

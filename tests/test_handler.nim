@@ -17215,3 +17215,28 @@ suite "* and g* put their search in the history, as Vim's nv_ident":
     check e.cursor == BufferPosition(line: 0, column: 4)
     e.press("/", "Up", "Enter")
     check e.cursor == BufferPosition(line: 0, column: 0)
+
+suite "Keys a terminal sends as the same bytes in mappings":
+  proc run(maps: openArray[(string, string)], key: KeyCombo): string =
+    let e = createTestEditorWithBuffer("one")
+    for (lhs, rhs) in maps:
+      check e.keyBindingRegistry.addRuntimeMapping(
+        EditorMode.Normal, lhs, rhs, noremap = false
+      ).len == 0
+    check e.handleKeyCombo(key)
+    e.activeBuffer.getLine(0)
+
+  test "a typed Tab runs the mapping of C-i":
+    check run({"C-i": "i X Escape"}, KeyCombo(isSpecial: true, special: skTab)) == "Xone"
+
+  test "a recursive mapping finds the mapping under either name":
+    for (lhs, rhs) in {"C-i": "Tab", "Tab": "C-i", "C-m": "Enter", "C-w": "C-S-w"}:
+      checkpoint lhs
+      check run({lhs: "i X Escape", "Q": rhs}, parseKeyCombo("Q").get) == "Xone"
+
+  test "a frontend's own form of the key finds it too":
+    for key in [
+      KeyCombo(isSpecial: false, char: "W", modifiers: {kmCtrl}),
+      KeyCombo(isSpecial: false, char: "w", modifiers: {kmCtrl, kmShift}),
+    ]:
+      check run({"C-w": "i X Escape"}, key) == "Xone"

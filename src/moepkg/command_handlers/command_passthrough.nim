@@ -204,7 +204,7 @@ proc lookupPassthrough*(commandId: string): Option[PassthroughKind] =
     some(ptBufferDelete)
   of "file.new":
     some(ptNewFile)
-  of "file.open", "filer.open":
+  of "filer.open":
     some(ptEnterFiler)
   of "quickrun":
     some(ptQuickRun)

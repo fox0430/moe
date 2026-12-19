@@ -24,9 +24,9 @@
 ## `Command` variants. This keeps `setupDefaultBindings` in `key_bindings.nim`
 ## free of the 183 hand-written `registerCommand` calls it used to contain.
 
-import std/[tables, options]
+import std/[tables, options, strutils]
 
-import ../[types, modes, command_config]
+import ../[types, modes, command_config, command_line]
 import ./[registry, window_commands]
 
 export window_commands
@@ -177,7 +177,7 @@ const ActionCommands: seq[tuple[name, desc, commandId: string]] = @[
   ("quit-force", "Quit without saving", "file.quit.force"),
   ("close-window-force", "Close window without saving (as :q!)", "window.close.force"),
   ("macro-record", "Start/stop macro recording", "macro.record"),
-  ("file-open", "Open file (enter filer)", "file.open"),
+  ("file-open", "Open file (enter filer)", "filer.open"),
   ("file-new", "Create new empty buffer", "file.new"),
   ("file-close", "Close current buffer", "file.close"),
   ("filer-open", "Open file explorer", "filer.open"),
@@ -529,6 +529,74 @@ proc cmdlineAliasCommand*(name: string): Option[Command] =
     if alias.name == name:
       return some(alias.execCmdlineCommand)
   none(Command)
+
+const ExActionOfCommand = {
+  "file.save": claSave,
+  "file.save.and.quit": claSaveAndQuit,
+  "file.save.if.modified.and.quit": claSaveIfModifiedAndQuit,
+  "file.close": claBufferDelete,
+  "window.quit": claQuit,
+}.toTable ## Commands with an id of their own that do what a `:` command does.
+
+proc exCommand(
+    command: Command, mode: EditorMode, parser: CommandLineParser
+): Option[tuple[action: CommandLineAction, args: seq[string]]] =
+  ## What `command` runs in `mode` as a `:` command, by the names `parser` knows.
+  if command.isExecCmdline:
+    let
+      line = command.execLine
+      parsed = parser.parseCommandLine(line.text)
+      action = parsed.abbreviatedAction.get(parsed.action)
+    var args = parsed.args & line.args
+    if action in {claTerminal, claBufferDelete} and args.len > 1:
+      # One shell command line or buffer name, however it is split.
+      args = @[args.join(" ")]
+    if action != claUnknown:
+      return some((action, args))
+  elif command.args.len == 0 and command.commandId in ExActionOfCommand and
+      mode notin {EditorMode.Insert, EditorMode.Replace}:
+    # Insert and Replace run only the `:` form.
+    return some((ExActionOfCommand[command.commandId], newSeq[string]()))
+
+proc sameTarget*(
+    a, b: RuntimeKeyMapping, mode: EditorMode, parser: CommandLineParser
+): bool =
+  ## Whether the two do the same in `mode`, however their right-hand sides are
+  ## written: `save x` and `w x` are both `:w x`, unless `parser` has another
+  ## command for `:w`.
+  if a.kind != b.kind:
+    return false
+  case a.kind
+  of rmkKeySequence:
+    a.targetKeys == b.targetKeys and a.noremap == b.noremap
+  of rmkCommand:
+    let (x, y) = (a.command, b.command)
+    if x.kind != y.kind:
+      return false
+    case x.kind
+    of ctMotion:
+      x.motion == y.motion
+    of ctModeSwitch:
+      # In Visual mode `switch-to-visual` ends it, where `mode_switch visual` stays.
+      # The line and block modes also use the mappings of Visual.
+      x.targetMode == y.targetMode and (
+        x.name == y.name or not x.targetMode.isVisualAllMode or
+        mode notin {EditorMode.Visual, x.targetMode}
+      )
+    of ctOverlaySwitch:
+      # The name alone tells a backward search from a forward one.
+      const Backward = "switch-to-search-backward"
+      x.targetOverlay == y.targetOverlay and (x.name == Backward) == (
+        y.name == Backward
+      )
+    of ctOperatorPending:
+      x.name == y.name and x.operatorType == y.operatorType and x.reverse == y.reverse and
+        x.targetChar == y.targetChar
+    of ctAction, ctTextObject, ctOperator, ctCustom:
+      if x.commandId == y.commandId and x.args == y.args:
+        return true
+      let ex = x.exCommand(mode, parser)
+      ex.isSome and ex == y.exCommand(mode, parser)
 
 proc registerCommandModeAliases(reg: KeyBindingRegistry) =
   ## Register Command mode command aliases (`:bd`, `:q`, `:w`, `:bnext` ...)

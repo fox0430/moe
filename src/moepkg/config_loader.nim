@@ -298,8 +298,8 @@ proc loadKept(path, content: string): EditorConfig =
   buildConfig(toml, quiet)
 
 proc loadConfigSources*(prior = ConfigSources(), followConfig = true): LoadedConfig =
-  ## Load configuration from the default location, then merge the optional
-  ## dedicated keymap file (keybindings.toml) on top of moerc.toml [KeyMapping].
+  ## Load configuration from the default location, and the optional
+  ## dedicated keymap file (keybindings.toml).
   ## A file that fails to load, or a moerc.toml emptied or gone, loads from
   ## the content `prior`, the sources in use, has for it. Puts nothing in use.
   ##
@@ -355,7 +355,7 @@ proc loadConfigSources*(prior = ConfigSources(), followConfig = true): LoadedCon
     # Those of a moerc.toml kept were reported when it loaded.
     if fresh:
       result.issues[cfrConfig].errors.add entryIssues.errors
-  loadKeyMappingFile(result.config.keyMapping, result.issues[cfrKeyMapping], reader)
+  loadKeyMappingFile(result.config.keyFileMapping, result.issues[cfrKeyMapping], reader)
 
   reader.next.configTheme = result.config.theme
   if prior.themeSetting.isSome:

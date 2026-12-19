@@ -226,7 +226,8 @@ suite "KeyCombo - parseKeyCombo":
     check slash.isSome
     check slash.get.char == "_"
     check slash == parseKeyCombo("C-_")
-    check parseKeyCombo("C-M-/").isNone
+    check parseKeyCombo("C-M-/").isSome
+    check parseKeyCombo("C-M-/") == parseKeyCombo("C-M-_")
 
   test "Parse multibyte character as one combo":
     let result = parseKeyCombo("\u3042")
@@ -950,10 +951,11 @@ suite "KeyCombo - edge cases":
     check kmCtrl in upper.get.modifiers
     check kmCtrl in lower.get.modifiers
 
-  test "Ctrl+letter has no case, unless Shift is written":
-    for (upper, lower) in {"C-S": "C-s", "C-M-S": "C-M-s"}:
-      check parseKeyCombo(upper) == parseKeyCombo(lower)
-    check parseKeyCombo("C-S-s").get.char == "S"
+  test "Ctrl+letter has neither case nor Shift":
+    for (other, key) in {
+      "C-S": "C-s", "C-M-S": "C-M-s", "C-S-s": "C-s", "C-M-S-s": "C-M-s"
+    }:
+      check parseKeyCombo(other) == parseKeyCombo(key)
     check parseKeyCombo("M-S").get.char == "S"
 
   test "A is Alt, as in Vim's notation":
@@ -1110,7 +1112,7 @@ suite "KeyCombo - parseKeyCombo additional cases":
     check kmCtrl in result.get.modifiers
     check kmAlt in result.get.modifiers
     check kmShift notin result.get.modifiers
-    check result.get.char == "X"
+    check result.get.char == "x"
 
   test "Parse Shift+Tab collapses to BackTab (#2597)":
     # Terminals report Shift+Tab as the dedicated BackTab keycode, so
@@ -1754,7 +1756,7 @@ suite "File operation commands registration":
 
     check "file-open" in registry.commandRegistry
     check registry.commandRegistry["file-open"].kind == ctAction
-    check registry.commandRegistry["file-open"].commandId == "file.open"
+    check registry.commandRegistry["file-open"].commandId == "filer.open"
 
   test "file-new is registered":
     let registry = newKeyBindingRegistry()
@@ -2098,10 +2100,61 @@ suite "eventToKeyCombo - control bytes celina names as digits":
     check eventToKeyCombo(charEvent("4", {})).get.char == "4"
     check eventToKeyCombo(charEvent("3", {celina.KeyModifier.Ctrl})).get.char == "3"
 
-  test "Alt+Ctrl-4 to Alt+Ctrl-7 keep the digit":
-    for digit in ["4", "5", "6", "7"]:
+  test "Alt+Ctrl-4 to Alt+Ctrl-7 are the keys a terminal sends those bytes for":
+    for (digit, name) in [("4", "\\"), ("5", "]"), ("6", "^"), ("7", "_")]:
       let combo = eventToKeyCombo(
         charEvent(digit, {celina.KeyModifier.Ctrl, celina.KeyModifier.Alt})
       ).get
-      check combo.char == digit
+      check combo.char == name
       check kmAlt in combo.modifiers
+
+suite "canonicalKey":
+  test "a key named in a mapping is the key a terminal gives for it":
+    const
+      Ctrl = celina.KeyModifier.Ctrl
+      Alt = celina.KeyModifier.Alt
+      Shift = celina.KeyModifier.Shift
+    for (name, code, ch, modifiers) in [
+      ("C-i", celina.KeyCode.Tab, "\t", {}),
+      ("C-m", celina.KeyCode.Enter, "\r", {}),
+      ("C-M-i", celina.KeyCode.Tab, "\t", {Alt}),
+      ("C-M-m", celina.KeyCode.Enter, "\r", {Alt}),
+      ("C-S-w", celina.KeyCode.Char, "w", {Ctrl, Shift}),
+      ("C-S-i", celina.KeyCode.Char, "i", {Ctrl, Shift}),
+      ("C-M-\\", celina.KeyCode.Char, "4", {Ctrl, Alt}),
+      ("C-M-_", celina.KeyCode.Char, "7", {Ctrl, Alt}),
+    ]:
+      checkpoint name
+      let event = celina.Event(
+        kind: celina.EventKind.Key,
+        key: celina.KeyEvent(code: code, char: ch, modifiers: modifiers),
+      )
+      check eventToKeyCombo(event) == parseKeyCombo(name)
+
+  test "a Shift left on by a frontend is dropped where the key implies it":
+    let backTab = KeyCombo(isSpecial: true, special: skBackTab, modifiers: {kmShift})
+    check some(backTab.canonicalKey) == parseKeyCombo("S-Tab")
+    for ch in ["_", "/"]:
+      let key = KeyCombo(isSpecial: false, char: ch, modifiers: {kmCtrl, kmShift})
+      check some(key.canonicalKey) == parseKeyCombo("C-_")
+    let quit = KeyCombo(isSpecial: false, char: "\\", modifiers: {kmCtrl, kmShift})
+    check some(quit.canonicalKey) == parseKeyCombo("C-\\")
+
+  test "a BackTab event with Shift is the key S-Tab names":
+    let event = celina.Event(
+      kind: celina.EventKind.Key,
+      key: celina.KeyEvent(
+        code: celina.KeyCode.BackTab, modifiers: {celina.KeyModifier.Shift}
+      ),
+    )
+    check eventToKeyCombo(event) == parseKeyCombo("S-Tab")
+
+  test "a recorded key reads back as the same key":
+    for name in ["C-i", "C-m", "C-S-w", "S-Tab", "C-M-i"]:
+      checkpoint name
+      let key = parseKeyCombo(name).get
+      check stringToKeyCombo(keyComboToString(key)).get == key
+
+  test "Ctrl-H and Ctrl-J are not Backspace and Enter":
+    check parseKeyCombo("C-h") != parseKeyCombo("Backspace")
+    check parseKeyCombo("C-j") != parseKeyCombo("Enter")

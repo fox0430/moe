@@ -286,17 +286,21 @@ proc setLeader*(registry: KeyBindingRegistry, s: string) =
   if leader.len > 0:
     registry.leader = leader
 
-proc ctrlUppercaseLetter*(lhs: string): string =
-  ## The first bare Ctrl with an uppercase letter and no Shift in `lhs`, such as
-  ## `C-S`, or "". Vim's `<C-S>` is its usual spelling of Ctrl-s, not reported.
+proc ctrlShiftedChar*(lhs: string): string =
+  ## The first bare Ctrl with an uppercase letter or Shift in `lhs`, such as
+  ## `C-V` or `C-S-v`, or "": neither makes another key. So is Shift with the
+  ## other characters Ctrl takes, as in `C-S-/`. Vim's `<C-V>` is its usual
+  ## spelling of Ctrl-v, not reported.
   for token in strutils.splitWhitespace(lhs):
     if token.startsWith('<'):
       continue
     let parts = token.split('-')
-    if parts.len < 2 or parts[^1].len != 1 or parts[^1][0] notin {'A' .. 'Z'}:
+    if parts.len < 2 or parts[^1].len != 1 or
+        parts[^1][0] notin Letters + {'\\', '_', '/'}:
       continue
     let mods = parts[0 ..^ 2].mapIt(it.toUpperAscii)
-    if ("C" in mods or "CTRL" in mods) and "S" notin mods and "SHIFT" notin mods:
+    if ("C" in mods or "CTRL" in mods) and
+        (parts[^1][0] in {'A' .. 'Z'} or "S" in mods or "SHIFT" in mods):
       return token
   ""
 
@@ -849,13 +853,12 @@ proc setupDefaultBindings*(registry: KeyBindingRegistry) =
 
 func ctrlCharOf(ch: string): string =
   ## celina names the bytes 0x1c-0x1f Ctrl-4 to Ctrl-7, but a terminal sends
-  ## the same bytes for Ctrl-\, Ctrl-], Ctrl-^ and Ctrl-_. Ctrl-/ sent as
-  ## CSI u is Ctrl-_ too, as `parseKeyCombo` reads it.
+  ## the same bytes for Ctrl-\, Ctrl-], Ctrl-^ and Ctrl-_, after ESC with Alt too.
   case ch
   of "4": "\\"
   of "5": "]"
   of "6": "^"
-  of "7", "/": "_"
+  of "7": "_"
   else: ch
 
 proc eventToKeyCombo*(event: celina.Event): Option[KeyCombo] =
@@ -868,11 +871,8 @@ proc eventToKeyCombo*(event: celina.Event): Option[KeyCombo] =
   # Check if it's a character key
   if event.key.code == celina.KeyCode.Char:
     let ch = $event.key.char
-    # Alt is the ESC-prefixed form of the same byte, which is a different key.
-    let remapCtrl =
-      celina.KeyModifier.Ctrl in event.key.modifiers and
-      celina.KeyModifier.Alt notin event.key.modifiers
-    combo = KeyCombo(isSpecial: false, char: if remapCtrl: ch.ctrlCharOf else: ch)
+    let ctrl = celina.KeyModifier.Ctrl in event.key.modifiers
+    combo = KeyCombo(isSpecial: false, char: if ctrl: ch.ctrlCharOf else: ch)
   else:
     # Map special keys
     case event.key.code
@@ -925,17 +925,10 @@ proc eventToKeyCombo*(event: celina.Event): Option[KeyCombo] =
     # For character keys, the shift state is already reflected in the character
     # itself (e.g., 'T' vs 't', '!' vs '1'). Only include Shift modifier for
     # special keys (arrows, function keys, etc.) where shift changes behavior.
-    # skBackTab already encodes Shift+Tab in the keycode, so suppress the
-    # redundant kmShift to match `parseKeyCombo("S-Tab")` -> skBackTab.
-    if combo.isSpecial and combo.special != skBackTab:
+    if combo.isSpecial:
       combo.modifiers.incl(kmShift)
 
-  # Some terminals deliver Shift+Tab as `KeyCode.Tab + Shift modifier` instead
-  # of the dedicated `KeyCode.BackTab`. Normalize that to skBackTab here so it
-  # matches `parseKeyCombo("S-Tab")`, which already collapses to skBackTab.
-  if combo.isSpecial and combo.special == skTab and kmShift in combo.modifiers:
-    combo.special = skBackTab
-    combo.modifiers.excl(kmShift)
+  combo = combo.canonicalKey
 
   logDebug(
     "keybind",

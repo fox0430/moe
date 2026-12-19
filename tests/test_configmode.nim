@@ -2211,7 +2211,7 @@ suite "ConfigMode - descriptor completeness":
       "editorConfig", "log", "theme", "lsp", "hooks",
     ].toHashSet
     let excluded = [
-      "debug", "keyMapping", "shellCommands", "commandAliases",
+      "debug", "keyMapping", "keyFileMapping", "shellCommands", "commandAliases",
       "disabledCommandAliases", "filetypeExtensions",
     ].toHashSet
 

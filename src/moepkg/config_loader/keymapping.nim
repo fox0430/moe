@@ -54,7 +54,8 @@ proc loadKeyMappingModeConfig*(
   ## Load one [KeyMapping.<mode>] sub-table. A string value is the terse form;
   ## an inline table is the structured escape hatch. Only structural validation
   ## happens here (key parse, types, mutual exclusion); command existence is
-  ## validated at apply time against the real registry.
+  ## validated at apply time against the real registry, as is which of two names
+  ## of one key is used.
   for key, value in table:
     # LHS (key) validation.
     # Which keys `<leader>` names does not matter to whether it is valid.
@@ -66,13 +67,10 @@ proc loadKeyMappingModeConfig*(
         "valid key (e.g. \"C-s\", \"jj\", \"g d\", \"<leader>w\")",
       )
       continue
-    let ctrlUpper = ctrlUppercaseLetter(key)
-    if ctrlUpper.len > 0:
-      let letter = ctrlUpper[^1]
-      vr.addDeprecated(
-        fullKey(section, key),
-        ctrlUpper & " is the same key as C-" & letter.toLowerAscii,
-      )
+    let shifted = ctrlShiftedChar(key)
+    if shifted.len > 0:
+      let name = parseKeyCombo(shifted).get.keyComboToString.strip(chars = {'<', '>'})
+      vr.addDeprecated(fullKey(section, key), shifted & " is the same key as " & name)
 
     case value.kind
     of TomlValueKind.String:
@@ -206,11 +204,11 @@ proc getKeyMappingFilePath*(): string =
 proc loadKeyMappingFile*(
     config: var KeyMappingConfig, vr: var ValidationResult, reader: var SourceReader
 ) =
-  ## Merge the optional dedicated keymap file into `config`. The file uses the
+  ## Load the optional dedicated keymap file into `config`. The file uses the
   ## same per-mode entry format as moerc.toml's [KeyMapping] section, but with
   ## the mode tables at the top level (`[Normal]`, `[Insert]`, `[All]`, …) since
-  ## the whole file is keymaps. Entries here override moerc.toml [KeyMapping]
-  ## entries for the same key in the same mode (it is loaded last).
+  ## the whole file is keymaps. `config` is kept apart from moerc.toml's, so that
+  ## a save does not write these entries there; they win when applied.
   ## A file that cannot be read or parsed loads from the content in use.
   let found = reader.searchSource(KeyMappingFileName, cfrKeyMapping)
   if found.state == fsMissing:

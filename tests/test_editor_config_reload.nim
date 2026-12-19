@@ -466,6 +466,102 @@ suite "editor_config_reload - watched files":
       e.checkConfigNow()
       check e.state.statusMessage == ""
 
+  test "keybindings.toml wins over every moerc.toml name of the key":
+    for rhs in ["\"quit\"", "{ command = \"quit\" }"]:
+      checkpoint rhs
+      withWatchedEditor(configDir, e):
+        writeFile(
+          configDir / "moerc.toml",
+          "[Theme]\nkind = \"default\"\n\n[KeyMapping.Normal]\n" &
+            "\"Tab\" = \"save\"\n\"C-i\" = \"jump-forward\"\n",
+        )
+        writeFile(configDir / "keybindings.toml", "[Normal]\n\"Tab\" = " & rhs & "\n")
+        e.checkConfigNow()
+        let mappings = e.keyBindingRegistry.runtimeMappings[EditorMode.Normal]
+        check mappings.len == 1
+        check mappings[0].targetStr == "quit"
+
+  test "a save keeps the moerc.toml name of a key keybindings.toml names too":
+    for (leader, inConfig, inKeys) in [("\\", "C-i", "Tab"), (",", "<leader>w", ",w")]:
+      checkpoint inConfig
+      withWatchedEditor(configDir, e):
+        let path = configDir / "moerc.toml"
+        writeFile(
+          path,
+          "[Standard]\nliveReloadOfConf = true\nleader = '" & leader &
+            "'\n\n[KeyMapping.Normal]\n\"" & inConfig & "\" = \"jump-forward\"\n",
+        )
+        writeFile(
+          configDir / "keybindings.toml", "[Normal]\n\"" & inKeys & "\" = \"save\"\n"
+        )
+        e.checkConfigNow()
+        check e.state.statusMessage == "Configuration reloaded"
+        proc targets(e: Editor): seq[string] =
+          e.keyBindingRegistry.runtimeMappings[EditorMode.Normal].mapIt(it.targetStr)
+
+        check e.targets == @["save"]
+        var written: seq[OwnWrite]
+        check saveConfigToToml(e.config, path, written).isOk
+        let again = loadConfig().get
+        check not again[1].hasErrors
+        check toSeq(again[0].keyMapping.perMode[EditorMode.Normal].keys) == @[inConfig]
+        # Read back, it still works the same and is not reported.
+        e.checkConfigNow()
+        check e.state.statusMessage == "Configuration reloaded"
+        check e.targets == @["save"]
+
+  test "a save leaves the keybindings.toml entries out of moerc.toml":
+    # Both the same spelling of the key and another.
+    for inKeys in ["Tab", "C-i"]:
+      checkpoint inKeys
+      withWatchedEditor(configDir, e):
+        let
+          path = configDir / "moerc.toml"
+          keymap = configDir / "keybindings.toml"
+        writeFile(
+          path,
+          "[Standard]\nliveReloadOfConf = true\n\n[KeyMapping.Normal]\n\"Tab\" = \"save\"\n",
+        )
+        writeFile(keymap, "[Normal]\n\"" & inKeys & "\" = \"quit\"\n")
+        e.checkConfigNow()
+        proc targets(e: Editor): seq[string] =
+          e.keyBindingRegistry.runtimeMappings[EditorMode.Normal].mapIt(it.targetStr)
+
+        check e.targets == @["quit"]
+        var written: seq[OwnWrite]
+        check saveConfigToToml(e.config, path, written).isOk
+        # Taken as gone at the second check.
+        removeFile(keymap)
+        e.checkConfigNow()
+        e.checkConfigNow()
+        check e.state.statusMessage == "Configuration reloaded"
+        check e.targets == @["save"]
+
+  test "a leader changed to name a key keybindings.toml maps is reported":
+    withWatchedEditor(configDir, e):
+      writeFile(
+        configDir / "keybindings.toml",
+        "[Normal]\n\"<leader>w\" = \"save\"\n\",w\" = \"quit\"\n",
+      )
+      e.checkConfigNow()
+      check e.state.statusMessage == "Configuration reloaded"
+      writeFile(
+        configDir / "moerc.toml",
+        "[Standard]\nleader = ','\n\n[Theme]\nkind = \"default\"\n",
+      )
+      e.checkConfigNow()
+      check "one entry for a key: ,w is the same key" in e.state.statusMessage
+
+  test "mappings are compared with the aliases of the same reload":
+    withWatchedEditor(configDir, e):
+      writeFile(
+        configDir / "moerc.toml",
+        "[CommandAliases.q]\ncommand = \"quitall\"\n\n[KeyMapping.Normal]\n" &
+          "\"Tab\" = \"quit\"\n\"C-i\" = \"q\"\n",
+      )
+      e.checkConfigNow()
+      check "one entry for a key: C-i is the same key" in e.state.statusMessage
+
   test "keybindings.toml deleted and written again between checks":
     withWatchedEditor(configDir, e):
       let path = configDir / "keybindings.toml"

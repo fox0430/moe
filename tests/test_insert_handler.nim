@@ -1114,7 +1114,7 @@ suite "InsertModeHandler - Ctrl Key Combinations":
     state.tabStop = 2
     state.cursor = BufferPosition(line: 0, column: 0)
 
-    let keyCombo = KeyCombo(isSpecial: false, char: "i", modifiers: {kmCtrl})
+    let keyCombo = parseKeyCombo("C-i").get
     let r = handler.handleInsertModeKey(buf, state, keyCombo)
 
     check r.kind == imrHandled
