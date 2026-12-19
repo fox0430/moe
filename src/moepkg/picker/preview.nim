@@ -27,13 +27,18 @@ import std/[monotimes, options, os, strutils, times]
 import pkg/results
 
 import ../types/editor_types
-import ../[types, buffer, encoding, buffer_load_config, unicode_utils]
-import session
+import ../[types, buffer, encoding, buffer_load_config, unicode_utils, wanted_column]
+import session, layout, preview_matches
 
 const
   PreviewMaxBytes* = 1024 * 1024 ## The start of a larger file is read
   PreviewSettle* = initDuration(milliseconds = 50)
     ## How long the selection rests on a file before it is read
+  PreviewMatchWait = initDuration(milliseconds = 4)
+    ## How long a frame waits for the matches it asked for: those of an
+    ## ordinary screen come in it, so it is not drawn without them first
+  PreviewMatchRetry = initDuration(milliseconds = 500)
+    ## How long until a search that got no thread is asked for again
   PreviewReadsKept = 8
   PreviewHighlightBudget = 2000 ## Lines highlighted a frame
   Title = "Preview"
@@ -45,6 +50,9 @@ type PickerPreviewView* = object
   topLine*: int
   markLine*: Option[int] ## The line of the item's hit, marked
   markColumn*: int ## The byte of the hit's match in that line
+  ofSearch*: bool ## The items are a search's: its matches are lit, not hlsearch's
+  search*: Option[PickerSearchSpec]
+    ## What the search the items came from matches; none with none to light
 
 proc cutAtLineEnd*(head: string, encoding: CharacterEncoding): string =
   ## `head`, the start of a longer file in `encoding`, up to and with its last
@@ -391,8 +399,117 @@ proc pickerPreviewView*(e: Editor, height: int): PickerPreviewView =
     result.title.add " (buffer differs from the file searched)"
   result.message = shown.message
   result.buffer = shown.buffer
+  result.ofSearch = s.listsMatches
+  # The items' run, not the one typed since: their hits are its matches.
+  if not s.run.isNil and s.run.kind == prkSearch and s.run.spec.pattern.len > 0:
+    result.search = some(s.run.spec.matchPart)
   if shown.buffer != nil:
     result.topLine = s.previewTop(item, height, shown.buffer.len)
     if hit.isSome and hit.get < shown.buffer.len:
       result.markLine = hit
       result.markColumn = at.get.column
+
+proc previewLeftCell*(view: PickerPreviewView, width, height, tabStop: int): int =
+  ## The cell of the lines the rows of `view`, `width` cells of text, start at:
+  ## one sideways scroll for all, so the hit's match is on screen, in the middle
+  ## when past the right edge, as Vim's 'sidescroll' 0 puts the cursor. None
+  ## once the hit's line is scrolled out of the rows.
+  if view.markLine.isNone or view.markLine.get >= view.buffer.len or width <= 0 or
+      view.markLine.get notin view.topLine ..< view.topLine + height:
+    return 0
+  let
+    line = view.buffer.sharedLine(view.markLine.get)
+    column = byteToCharPos(line.text, min(view.markColumn, line.text.len))
+    span = line.text.cellSpan(column, tabStop)
+  if span.last >= width:
+    max(0, span.first - width div 2)
+  else:
+    0
+
+proc previewMatchKey*(
+    view: PickerPreviewView, width, height, tabStop: int
+): PreviewMatchKey =
+  ## What the matches in the rows of `view` depend on. Reads no line, as every
+  ## frame asks, drawn or not.
+  PreviewMatchKey(
+    search: view.search.get,
+    buffer: view.buffer.id,
+    contentVersion: view.buffer.contentVersion,
+    markLine: view.markLine,
+    markColumn: view.markColumn,
+    topLine: view.topLine,
+    width: width,
+    height: height,
+    tabStop: tabStop,
+  )
+
+proc askMatches(view: PickerPreviewView, key: PreviewMatchKey): PreviewMatches =
+  ## Ask for the matches in the rows `key` says.
+  let leftCell = view.previewLeftCell(key.width, key.height, key.tabStop)
+  var rows: seq[PreviewMatchRow]
+  for line in key.topLine ..< min(key.topLine + key.height, view.buffer.len):
+    let
+      shared = view.buffer.sharedLine(line)
+      shown = shared.text.shownFrom(leftCell, key.width, key.tabStop)
+    rows.add PreviewMatchRow(
+      line: shared, column: shown.column, first: shown.startByte, last: shown.endByte
+    )
+  let hitRow =
+    if view.markLine.isSome:
+      view.markLine.get - key.topLine
+    else:
+      -1
+  PreviewMatches(
+    key: key, ticket: askPreviewMatches(key.search, rows, hitRow, view.markColumn)
+  )
+
+proc advancePreviewMatches*(
+    e: Editor, rect: PickerRect, until = getMonoTime() + PreviewMatchWait
+) =
+  ## Find the matches the preview drawn at `rect` lights, asking for them again
+  ## only as what it shows changes, or a while after there was no thread to look
+  ## for them. A screen slow to search is drawn without
+  ## them, and again as they come. They are waited for no later than `until`,
+  ## and not while input waits.
+  let s = e.state.picker
+  if s.isNil:
+    return
+  template matches(): untyped =
+    s.preview.matches
+
+  # A column of margin after the border.
+  let
+    width = rect.width - 1
+    view = e.pickerPreviewView(rect.height)
+  if view.buffer.isNil or view.search.isNone or width <= 0 or rect.height <= 0:
+    if matches.ticket != 0:
+      dropPreviewMatches()
+    matches = PreviewMatches()
+    return
+  let key = view.previewMatchKey(width, rect.height, e.tabStop)
+  let now = getMonoTime()
+  if matches.key == key and matches.ticket == 0 and
+      (matches.askAgainAt.isNone or now < matches.askAgainAt.get):
+    return
+  var waitUntil = now
+  # One not asked for any more: the picker was closed meanwhile, and resumed.
+  if matches.key != key or not matches.ticket.previewMatchesAsked:
+    matches = view.askMatches(key)
+    if matches.ticket == 0:
+      matches.askAgainAt = some(now + PreviewMatchRetry)
+      return
+    if not stoppedMatchesAtWork():
+      waitUntil = min(now + PreviewMatchWait, until)
+  while true:
+    let found = takePreviewMatches(matches.ticket)
+    if found.isSome:
+      matches.ticket = 0
+      matches.rows = found.get
+      e.state.redraw.request(rrPicker)
+      return
+    if getMonoTime() >= waitUntil:
+      return
+    # Keys read during a wait in place are held where `inputArrived` does not look.
+    if not e.inputArrived.isNil and not e.waitingInPlace and e.inputArrived():
+      return
+    sleep(0)

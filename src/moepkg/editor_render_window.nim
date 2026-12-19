@@ -69,6 +69,8 @@ type
     useTwoColor*: bool
     blockShown*: BlockShown ## What a block selection shows over on this line
     searchRanges*: seq[ColumnRange]
+    searchColor*: EditorColorPairIndex = EditorColorPairIndex.searchResult
+    hasNoCursor*: bool
     replaceRanges*: seq[ColumnRange] ## Text the substitute preview wrote
     wordRanges*: seq[ColumnRange]
     colorCodeMatches*: seq[ColorCodeMatch]
@@ -203,9 +205,10 @@ proc blockShownOn(
   else:
     BlockShown()
 
-proc looksForWord(e: Editor, textBuffer: TextBuffer): bool =
+proc looksForWord(e: Editor, textBuffer: TextBuffer, ctx: RenderContext): bool =
   ## Whether rows of `textBuffer` highlight the current word.
-  textBuffer != nil and not e.state.isSearchOverlay and e.state.currentWord.len > 0
+  textBuffer != nil and not ctx.hasNoCursor and not e.state.isSearchOverlay and
+    e.state.currentWord.len > 0
 
 proc newLineStyleContext*(
     e: Editor,
@@ -236,6 +239,8 @@ proc newLineStyleContext*(
       else:
         BufferId(0),
     isActiveWindow: ctx.isActiveWindow,
+    searchColor: ctx.searchColor,
+    hasNoCursor: ctx.hasNoCursor,
     isCursorLine: lineIndex == ctx.cursorLine,
     visualActive: ctx.isActiveWindow and ctx.windowMode.isVisualAllMode,
     lineConflict: e.resolveLineConflict(textBuffer, lineIndex, fullLine),
@@ -310,13 +315,13 @@ proc newLineStyleContext*(
       result.replaceRanges.add preview.replaced[i].cols
       i.inc
 
-  if e.looksForWord(textBuffer):
+  if e.looksForWord(textBuffer, ctx):
     let excludeCol = if lineIndex == ctx.cursorLine: ctx.cursorCol else: -1
     result.wordRanges = fullLine.findWordMatchRanges(
       e.state.currentWord, excludeCol, shown.startByte, shown.startCol, shown.endByte
     )
 
-proc linePrecomputed(
+proc linePrecomputed*(
     e: Editor,
     textBuffer: TextBuffer,
     lineIndex: int,
@@ -408,6 +413,15 @@ proc cursorLineStyle(lineCtx: LineStyleContext): Style =
 template cursorColumnApplies(e: Editor, displayCol: int, cursorDisplayCol: int): bool =
   e.showCursorColumn and displayCol >= 0 and displayCol == cursorDisplayCol
 
+proc documentHighlightAt(
+    e: Editor, lineCtx: LineStyleContext, pos: BufferPosition
+): Option[int] =
+  ## The kind of the document highlight to draw at `pos`, if any.
+  if lineCtx.hasNoCursor:
+    none(int)
+  else:
+    e.state.isPositionInDocumentHighlight(lineCtx.bufferId, pos)
+
 proc overlayPatchSyntax(
     e: Editor,
     pos: BufferPosition,
@@ -420,7 +434,7 @@ proc overlayPatchSyntax(
   ## modifiers are preserved; only the bg may be overridden, except that the
   ## buffer's own `cursorLineColor` also sets the fg.
   ## Priority: documentHighlight > gitConflict > cursorLine > cursorColumn.
-  let highlightKind = e.state.isPositionInDocumentHighlight(lineCtx.bufferId, pos)
+  let highlightKind = e.documentHighlightAt(lineCtx, pos)
   if highlightKind.isSome:
     return bgOnly(getDocumentHighlightStyle(highlightKind.get).bg)
   if lineCtx.gitConflictApplies:
@@ -494,7 +508,7 @@ proc baseStyleWithOverlay(
       overlay
     )
   else:
-    let highlightKind = e.state.isPositionInDocumentHighlight(lineCtx.bufferId, pos)
+    let highlightKind = e.documentHighlightAt(lineCtx, pos)
     if highlightKind.isSome:
       getDocumentHighlightStyle(highlightKind.get)
     elif lineCtx.gitConflictApplies:
@@ -582,7 +596,7 @@ proc getSelectionStyle*(
   elif e.matchesCurrentWord(lineCtx, pos):
     currentWordStyle()
   elif lineCtx.matchesSearchHighlight(pos):
-    searchHighlightStyle()
+    getThemeStyle(lineCtx.searchColor)
   else:
     e.baseStyleWithOverlay(
       buffer, pos, windowMode, displayCol, cursorDisplayCol, lineCtx, walk
@@ -619,9 +633,10 @@ proc charOverridePatch(
 ): StylePatch =
   ## Per-character style overrides applied on top of the resolved base style.
   ## Priority (later wins): fullWidthSpace < trailingSpaces < colorCode.
-  ## Returns `noPatch` when no override fires, and on text the substitute
-  ## preview wrote, which keeps the replaceText color.
-  if lineCtx.replaceRanges.isColumnInRanges(col):
+  ## Returns `noPatch` when no override fires, on text the substitute preview
+  ## wrote, which keeps the replaceText color, and on a match `searchOnTop`.
+  if lineCtx.replaceRanges.isColumnInRanges(col) or
+      (ctx.searchOnTop and lineCtx.searchRanges.isColumnInRanges(col)):
     return noPatch
   var patch = noPatch
   if rune == FULLWIDTH_SPACE and e.config.highlight.fullWidthSpace and
@@ -651,7 +666,7 @@ proc lineFillPatch(
   if inVisualSelection:
     return full(visualStyle())
   if inSearchMatch:
-    return full(searchHighlightStyle())
+    return full(getThemeStyle(lineCtx.searchColor))
   if lineCtx.gitConflictApplies:
     return full(conflictStyleFor(lineCtx.lineConflict, lineCtx.useTwoColor))
   if e.cursorLineApplies(lineCtx):
@@ -939,7 +954,7 @@ proc renderLineSegmentWithSelection*(
       selectedEndX < 0 and not e.cursorLineApplies(lineCtx):
     var last = buffer[lastX, screenY]
     if not last.isShadow:
-      last.style = searchHighlightStyle()
+      last.style = getThemeStyle(lineCtx.searchColor)
       buffer[lastX, screenY] = last
 
   # Fill the rest of the line to the window right edge.
@@ -1088,7 +1103,7 @@ proc renderWindowLineWrapped*(
   # current word needs where they end. The highlight was already advanced by
   # `updateForFrame` before the draw.
   let shownEnd =
-    if e.looksForWord(window.buffer):
+    if e.looksForWord(window.buffer, ctx):
       line.skipWrapRows(startByteCol, maxScreenY - screenY, maxWidth, tabStop).endByte
     else:
       line.len

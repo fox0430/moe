@@ -39,6 +39,7 @@ import
   config_types, window_manager_types, lsp_integration_types
 import ../path_key
 import ../fold_open
+from ../color import EditorColorPairIndex
 
 export
   types, motion, commands, command_registry, modes, handler_types,
@@ -173,6 +174,12 @@ type
     searchLines*: Option[Slice[int]]
       ## The lines of the window's buffer the hlsearch highlight draws on;
       ## none for all
+    searchColor*: EditorColorPairIndex = EditorColorPairIndex.searchResult
+      ## What the search's matches are drawn in
+    searchOnTop*: bool ## Its matches are drawn over color codes and trailing spaces too
+    hasNoCursor*: bool
+      ## Shows no cursor, so nothing found from the editor's is highlighted: the
+      ## word under it, a language server's uses of it
 
   IndentInfo* = object
     ## Cached indentation analysis for a line to avoid O(n²) performance

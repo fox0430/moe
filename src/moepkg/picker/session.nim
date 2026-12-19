@@ -50,6 +50,10 @@ proc searchesFor*(prompt: string): bool =
   ## telescope's live_grep.
   prompt.searchTarget.pattern.len > 0
 
+proc listsMatches*(s: PickerSession): bool =
+  ## Whether the items are the hits of a search, also before its first run.
+  not s.live.isNil or (not s.run.isNil and s.run.kind == prkSearch)
+
 proc itemsAnswer*(s: PickerSession, prompt: string): bool =
   ## Whether the items are for `prompt`: a live search's the hits of a run
   ## for it not dropped, or none when it has no pattern. Any other source's

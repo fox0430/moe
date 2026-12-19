@@ -19,6 +19,9 @@
 
 import std/[unittest, atomics, importutils, locks, monotimes, os, random, times]
 
+when defined(linux):
+  import std/posix
+
 import ../src/moepkg/chunk_pool {.all.}
 
 type Counts = object
@@ -153,6 +156,61 @@ suite "chunk pool":
         check counts.workers.load() == 0
         check run.help(1) == 0
       counts.free()
+
+  when defined(linux):
+    test "a thread refused is asked for again by the next run":
+      const RLIMIT_NPROC = 6.cint
+      if geteuid() == 0:
+        skip() # The limit does not hold root back.
+      else:
+        let pool = newChunkPool(1)
+        let counts = newCounts(10)
+        var limit: RLimit
+        check getrlimit(RLIMIT_NPROC, limit) == 0
+        var none = limit
+        none.rlim_cur = 0
+        check setrlimit(RLIMIT_NPROC, none) == 0
+        block:
+          let run = startChunks(pool, 10, 1, countItems, counts)
+          check setrlimit(RLIMIT_NPROC, limit) == 0
+          check not run.hasWorkers
+          run.wait()
+          check counts.workers.load() == 0
+        block:
+          let run = startChunks(pool, 10, 1, countItems, counts)
+          check run.hasWorkers
+          check waitUntil(
+            proc(): bool =
+              counts.workers.load() == 10
+          )
+          run.wait()
+        counts.free()
+
+    test "a pool with a thread does not ask for the ones refused again":
+      const RLIMIT_NPROC = 6.cint
+      if geteuid() == 0:
+        skip() # The limit does not hold root back.
+      else:
+        privateAccess(ChunkPool)
+        privateAccess(PoolShared)
+        let pool = newChunkPool(2)
+        let counts = newCounts(10)
+        pool.shared.workers = 1
+        startChunks(pool, 10, 1, countItems, counts).wait()
+        pool.shared.workers = 2
+        var limit: RLimit
+        check getrlimit(RLIMIT_NPROC, limit) == 0
+        var none = limit
+        none.rlim_cur = 0
+        check setrlimit(RLIMIT_NPROC, none) == 0
+        block:
+          let run = startChunks(pool, 10, 1, countItems, counts)
+          check setrlimit(RLIMIT_NPROC, limit) == 0
+          check run.hasWorkers
+          run.wait()
+        check pool.shared.spawned == 1
+        check pool.shared.workers == 1
+        counts.free()
 
   test "stop gives up the unclaimed chunks and waits for running ones":
     let pool = newChunkPool(2)

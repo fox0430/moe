@@ -1025,12 +1025,15 @@ const PickerIntro* =
   "come, Enter beeps rather than open an earlier regex's hit. One in error leaves\n" &
   "the earlier hits listed and says why. Beside the list, or under it on a narrow\n" &
   "screen, the selected item's file shows: its buffer as it is, or the start of the\n" &
-  "file once the selection rests on it, a hit's line in the middle. Hits are of the\n" &
-  "files as saved, so in a buffer that differs from its file a hit's line may have\n" &
-  "moved, as the preview's title then says. `[Picker] preview = false` shows none,\n" &
-  "nor does a screen too small for it, and Shift-Down and Shift-Up then recall the\n" &
-  "query history as on the command line. With `[Picker] fuzzy = false` each word of\n" &
-  "the query matches only unbroken and the list keeps the source's order. With\n" &
+  "file once the selection rests on it, a hit's line in the middle. For\n" &
+  "`grep_string` and `live_grep` it lights the matches of the search listed, in\n" &
+  "place of those of 'hlsearch', and for no source the uses of the word under the\n" &
+  "cursor. Hits are of the files as saved, so in a buffer that differs from its\n" &
+  "file a hit's line may have moved, as the preview's title then says. With\n" &
+  "`[Picker] preview = false` none shows, nor on a screen too small for it, and\n" &
+  "Shift-Down and Shift-Up then recall the query history as on the command line.\n" &
+  "With `[Picker] fuzzy = false` each word of the query matches only unbroken and\n" &
+  "the list keeps the source's order. With\n" &
   "`[Picker] sortOrder = \"descending\"` the best item is on the list's bottom row\n" &
   "and the rest go up from it; the keys still move down and up the screen. With\n" &
   "`[Picker] showHiddenFiles = true` `files` lists hidden files too, `.git`\n" &

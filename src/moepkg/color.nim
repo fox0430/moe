@@ -298,6 +298,7 @@ type
     pickerDetail
     pickerPreview
     pickerPreviewLine
+    pickerPreviewMatch
 
     # Notification popup
     notificationPopupInfo
@@ -676,6 +677,8 @@ const
     EditorColorPairIndex.pickerDetail: "Picker: prompt mark, item count and notes",
     EditorColorPairIndex.pickerPreview: "Picker: preview background",
     EditorColorPairIndex.pickerPreviewLine: "Picker: the hit's line in the preview",
+    EditorColorPairIndex.pickerPreviewMatch:
+      "Picker: a match of the search in the preview",
     EditorColorPairIndex.notificationPopupInfo: "Notification popup: info body",
     EditorColorPairIndex.notificationPopupInfoBorder: "Notification popup: info border",
     EditorColorPairIndex.notificationPopupWarning: "Notification popup: warning body",

@@ -52,7 +52,7 @@ type
     lock: Lock
     cond: Cond ## Wakes the workers when a run is queued
     head, tail: ptr RunShared ## Runs that may have chunks left to claim
-    workers: int ## Threads to create
+    workers: int ## Threads wanted
     spawned: int
     threads: ptr UncheckedArray[Thread[ptr PoolShared]]
 
@@ -209,7 +209,9 @@ proc spawnWorkers(pool: ptr PoolShared) =
       createThread(pool.threads[pool.spawned], workerMain, pool)
     except ResourceExhaustedError:
       # Too few threads only slows the runs down: the callers run the rest.
-      pool.workers = pool.spawned
+      # With none at all, the next run asks again.
+      if pool.spawned > 0:
+        pool.workers = pool.spawned
       return
     inc pool.spawned
 
@@ -239,6 +241,11 @@ proc state*(run: ChunksRun): ChunksState =
     csStopped
   else:
     csDone
+
+proc hasWorkers*(run: ChunksRun): bool =
+  ## Whether the pool had a thread to run the chunks as `run` started. With
+  ## none, they run only in `help` and `wait`.
+  run.shared != nil and run.shared.pool != nil
 
 proc stop*(run: ChunksRun) =
   ## Gives up the unclaimed chunks. Running ones go on, and the run ends with

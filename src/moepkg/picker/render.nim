@@ -290,7 +290,12 @@ proc renderPickerPreview*(
   let
     lines = view.buffer
     editorBg = getThemeStyle(EditorColorPairIndex.default).bg
-    search = e.shownSearchIn(lines)
+    # One search's matches lit, not two: whose a match is would not show.
+    search =
+      if view.ofSearch:
+        ShownSearch()
+      else:
+        e.shownSearchIn(lines)
     ctx = RenderContext(
       cursorLine: -1,
       cursorCol: -1,
@@ -300,20 +305,21 @@ proc renderPickerPreview*(
       isActiveWindow: false,
       search: search.spec,
       searchLines: search.lines,
+      searchColor:
+        if view.ofSearch:
+          EditorColorPairIndex.pickerPreviewMatch
+        else:
+          EditorColorPairIndex.searchResult,
+      searchOnTop: view.ofSearch,
+      hasNoCursor: true,
     )
-  # One sideways scroll for all the rows, so the hit's match is on screen: in
-  # the middle when past the right edge, as Vim's 'sidescroll' 0 puts the
-  # cursor. None once the hit's line is scrolled out of the rows.
-  var leftCell = 0
-  if view.markLine.isSome and view.markLine.get < lines.len and rect.width > 1 and
-      view.markLine.get in view.topLine ..< view.topLine + rect.height:
-    let
-      text = lines.getLine(view.markLine.get)
-      column = byteToCharPos(text, min(view.markColumn, text.len))
-      span = text.cellSpan(column, e.tabStop)
-      width = rect.width - 1
-    if span.last >= width:
-      leftCell = max(0, span.first - width div 2)
+  let leftCell = view.previewLeftCell(rect.width - 1, rect.height, e.tabStop)
+  # None until they are found, rather than those of another screen.
+  var matches: PreviewMatches
+  if view.search.isSome and
+      e.state.picker.preview.matches.key ==
+      view.previewMatchKey(rect.width - 1, rect.height, e.tabStop):
+    matches = e.state.picker.preview.matches
   let mark = getThemeStyle(EditorColorPairIndex.pickerPreviewLine).bg
   for i in 0 ..< rect.height:
     let
@@ -327,9 +333,23 @@ proc renderPickerPreview*(
       # Only the cells the row shows are styled one by one, as a window's are:
       # a minified file's line is long. The line's style context still scans
       # all of it, as a window's does.
+      let shared = lines.sharedLine(line)
+      template text(): untyped =
+        shared.text
+
       let
-        text = lines.getLine(line)
         shown = text.shownFrom(leftCell, rect.width - 1, e.tabStop)
+        lineEnd = shared.charLen
+      var precomputed = e.linePrecomputed(
+        lines,
+        line,
+        shared,
+        lineEnd,
+        ctx,
+        showsLine = shown.startByte < shown.endByte or shown.column == lineEnd,
+      )
+      if i < matches.rows.len:
+        precomputed.lineCtx.searchRanges = matches.rows[i]
       e.renderLineSegmentWithSelection(
         lines,
         buffer,
@@ -339,6 +359,7 @@ proc renderPickerPreview*(
         line,
         shown.column,
         ctx,
+        precomputed,
         startCell = shown.cell,
         leftCell = leftCell,
       )

@@ -210,7 +210,7 @@ proc waitForListing*(e: Editor): bool =
   if not s.listing:
     return true
   let notice =
-    if not s.live.isNil or s.run.kind == prkSearch:
+    if s.listsMatches:
       "Searching (Ctrl-C to stop)"
     else:
       "Listing files (Ctrl-C to stop)"

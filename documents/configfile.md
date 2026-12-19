@@ -2198,13 +2198,15 @@ written before these keys draws the picker as the completion menu:
 | pickerDetail | popupWindowDetail |
 | pickerPreview | picker |
 | pickerPreviewLine | selectArea |
+| pickerPreviewMatch | searchResult |
 
 `pickerBorder`, `pickerTitle` and `pickerDetail` are drawn on the `picker`
 background, and `pickerMatch` and `pickerMatchSel` on the row's: these keys
 give only their foreground, italic and bold. `pickerPreview` gives only its
 background, which the preview's text is drawn on in its syntax colors; a
 background of the line's own, such as a code block's, stays. `pickerPreviewLine`
-gives only the background of a grep hit's line in the preview. A VS Code theme colors the picker as its
+gives only the background of a grep hit's line in the preview, and
+`pickerPreviewMatch` the colors of the search's matches in the lines it shows. A VS Code theme colors the picker as its
 Quick Open (`quickInput.*`, `quickInputList.*`, `list.highlightForeground`,
 `descriptionForeground`). Its frame, `widget.border`, is taken only in high
 contrast themes: elsewhere it is too faint without the shadow VS Code draws, so
@@ -2549,6 +2551,7 @@ italic, and `declaration` and `definition` in bold. The others change nothing.
 | pickerDetail | Picker: prompt mark, item count and notes |
 | pickerPreview | Picker: preview background |
 | pickerPreviewLine | Picker: the hit's line in the preview |
+| pickerPreviewMatch | Picker: a match of the search in the preview |
 | notificationPopupInfo | Notification popup: info body |
 | notificationPopupInfoBorder | Notification popup: info border |
 | notificationPopupWarning | Notification popup: warning body |

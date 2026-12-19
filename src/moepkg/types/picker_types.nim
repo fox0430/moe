@@ -23,7 +23,7 @@
 import std/[bitops, math, monotimes, options, os, strutils]
 
 import ../buffer/core
-import ../page_seq
+import ../[page_seq, primitives]
 import ../picker/[catalog, matcher, picker_run]
 
 export catalog, matcher, picker_run, page_seq
@@ -206,6 +206,21 @@ type
       ## run's before, as half typed it often is. One with no thread to start
       ## on is not kept here: it is asked for again
 
+  PreviewMatchKey* = object ## What the matches a preview shows depend on.
+    search*: PickerSearchSpec ## Its `matchPart`
+    buffer*: BufferId
+    contentVersion*: int
+    markLine*: Option[int] ## With `markColumn`, how far it is scrolled sideways
+    markColumn*, topLine*, width*, height*, tabStop*: int
+
+  PreviewMatches* = object
+    ## The matches in the preview on screen, kept as it is drawn again at each
+    ## key typed and each batch of hits.
+    key*: PreviewMatchKey
+    ticket*: int ## What `rows` is to be taken by while still looked for, else 0
+    askAgainAt*: Option[MonoTime] ## Set when there was no thread to look for them
+    rows*: seq[seq[ColumnRange]] ## Empty until taken
+
   PickerPreview* = object
     ## The preview of the selected item. `subject` is worked out again only
     ## when the selection moves to another item, as finding a file's buffer
@@ -220,6 +235,7 @@ type
       ## The item `scrollTop` is for; another starts where it starts, as the
       ## selection moving to it scrolled nothing
     reads*: seq[PreviewRead] ## Files read, the last shown first
+    matches*: PreviewMatches
 
 const
   PickerBlockShift = fastLog2(nextPowerOfTwo(mappedLen(PickerItem)))
