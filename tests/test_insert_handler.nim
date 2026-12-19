@@ -4570,7 +4570,7 @@ suite "Insert Mode Handler - closer typed at the start of a line":
   test "without smartIndent the closer stays":
     check closerTyped(langC, "int f() {\n  ", "}", smart = false) == ("  }", 3)
 
-suite "Insert Mode Handler - block words (shell, Lua)":
+suite "Insert Mode Handler - block words (shell, Lua, C, JS)":
   proc typed(language: SourceLanguage, text: string, smart = true): string =
     ## The buffer after typing `text`, whose lines carry no indent.
     let buf = newTextBuffer()
@@ -5005,6 +5005,91 @@ suite "Insert Mode Handler - block words (shell, Lua)":
 
   test "a Lua name starting with a word gives the indent back":
     checkTyped "if a then\n  endx()\n  done = 1\n  elsewhere()\nend", langLua
+
+  test "a control statement's one statement, no braces, as Neovim's cindent":
+    for language in [langC, langCpp, langJava, langCsharp]:
+      checkTyped "void f() {\n  if (x)\n    foo();\n  bar();\n}", language
+    checkTyped "void f() {\n  for (;;)\n    if (a)\n      x();\n  y();\n}", langC
+    checkTyped "void f() {\n  if (a &&\n    b)\n    x();\n  y();\n}", langC
+    checkTyped "void f() {\n  if (x) a();\n  b();\n}", langC
+    checkTyped "void f() {\n  while (c);\n  x();\n}", langC
+    checkTyped "void f() {\n  if (x)\n    foo(a,\n      b);\n  z();\n}", langC
+    checkTyped "void f() {\n  for (i = 0;\n    i < n;\n    i++)\n    x();\n  y();\n}",
+      langC
+
+  test "a `{` typed on its own line after a control statement goes back":
+    checkTyped "void f()\n{\n  if (x)\n  {\n    x();\n  }\n  y();\n}", langC
+    checkTyped "void f()\n{\n  while (x)\n  {\n  }\n}", langCsharp
+
+  test "an `else` goes to the `if` it follows":
+    checkTyped "void f() {\n  if (x)\n    foo();\n  else\n    y();\n  z();\n}", langC
+    checkTyped "void f() {\n  if (a)\n    x();\n  else if (b)\n    y();\n" &
+      "  else\n    z();\n  w();\n}", langC
+    checkTyped "void f() {\n  if (x) {\n    a();\n  } else\n    b();\n  c();\n}", langC
+    # The inner `if` takes the first `else`, then the outer the second.
+    checkTyped "void f() {\n  if (a)\n    if (b)\n      x();\n    else\n      y();\n" &
+      "  else\n    z();\n  w();\n}", langC
+    checkTyped "void f() {\n  if (a)\n    if (b)\n      x();\n  elsewhere();\n}", langC
+
+  test "a `do`'s `while` goes to the `do`":
+    checkTyped "void f() {\n  do\n    x();\n  while (c);\n  y();\n}", langC
+    checkTyped "void f() {\n  do {\n    x();\n  } while (c)\n  y();\n}", langC
+    # The `do` waits for its `while`, inside the statements whose body it is.
+    checkTyped "void f() {\n  if (a)\n    do\n      x();\n    while (c);\n  y();\n}",
+      langC
+    checkTyped "if (a)\n  do\n    x()\n  while (c)\ny()", langJavaScript
+    checkTyped "do {\n  x()\n}\nwhile (c)\ny()", langJavaScript
+    checkTyped "void f()\n{\n  do\n  {\n    x();\n  }\n  while (c);\n  y();\n}", langC
+    # Its body goes on past an `else`, or a loop of its own.
+    checkTyped "void f() {\n  do\n    if (a)\n      x();\n    else\n      y();\n" &
+      "  while (c);\n  z();\n}", langC
+    checkTyped "do\n  if (a)\n    x()\n  else\n    y()\nwhile (c)\nz()", langJavaScript
+    checkTyped "void f() {\n  do\n    while (a)\n      x();\n  while (b);\n  y();\n}",
+      langC
+
+  test "a `{` on the line closing a condition opens the body at the statement":
+    checkTyped "void f() {\n  for (i = 0;\n    i < n;\n    i++) {\n    x();\n  }\n  y();\n}",
+      langC
+    checkTyped "void f() {\n  if (a) {\n    x();\n  } else if (b &&\n    c) {\n" &
+      "    y();\n  }\n}", langC
+    checkTyped "while (a &&\n  b) {\n  x()\n}\ny()", langJavaScript
+
+  test "a statement ending with its own `}` ends the body":
+    checkTyped "void f() {\n  if (x)\n    switch (y) {\n      case 1: break;\n    }\n" &
+      "  z();\n}", langC
+    checkTyped "void f() {\n  if (x)\n    switch (y) {\n    }\n  else\n    z();\n  w();\n}",
+      langC
+    checkTyped "void f() {\n  if (x)\n    try {\n      a();\n    } catch (E e) {\n" &
+      "      b();\n    } finally {\n      c();\n    }\n  d();\n}", langJava
+    checkTyped "if (x)\n  try {\n    a()\n  } catch (e) {\n    b()\n  }\nc()",
+      langJavaScript
+
+  test "a C++ attribute before the body":
+    checkTyped "void f() {\n  if (x) [[likely]]\n  {\n    a();\n  }\n  else\n    b();\n" &
+      "  c();\n}", langCpp
+    checkTyped "void f() {\n  if (x) [[unlikely]] {\n    a();\n  } else\n    b();\n  c();\n}",
+      langCpp
+
+  test "a doc comment's tags are no code of the statement":
+    checkTyped "if (x)\n  /** @type {Foo} */\n  y = cast(z)\nw()", langJavaScript
+
+  test "a statement gone on over lines stays at the body, as the other lines":
+    checkTyped "void f() {\n  if (x)\n    return\n    1;\n  y();\n}", langC
+
+  test "a line break may end a JavaScript statement, as Neovim's indent":
+    for language in [langJavaScript, langJsx, langTypeScript, langTsx]:
+      checkTyped "if (x)\n  foo()\nbar()", language
+    checkTyped "if (x)\n  return\ny()", langJavaScript
+    checkTyped "if (a)\n  if (b)\n    x()\n  else\n    y()\nz()", langJavaScript
+    checkTyped "do\n  x()\nwhile (c)\ny()", langJavaScript
+    checkTyped "if (x)\n  a = b +\n  c\nd", langJavaScript
+    checkTyped "for await (const a of b)\n  c()\nd", langTypeScript
+    checkTyped "o = {\n  if: 1,\n  do: 2,\n}\nx", langJavaScript
+
+  test "words of a control statement in one language only":
+    checkTyped "void f() {\n  if constexpr (x)\n    a();\n  b();\n}", langCpp
+    checkTyped "using System;\nclass A {\n  void F() {\n    foreach (var x in y)\n" &
+      "      a();\n    using (var r = f())\n      b();\n    c();\n  }\n}", langCsharp
 
 suite "Insert Mode Handler - snippet stops across a closer's reindent":
   test "a stop in the indent keeps the closer it covered":
