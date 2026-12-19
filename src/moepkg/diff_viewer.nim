@@ -534,6 +534,7 @@ proc buildFileHighlight(
       @[],
       language,
       DefaultMaxHighlightLineLength,
+      maxRead = MaxStateLineLen, # All in one frame.
     )
     return Highlight(colorSegments: segments)
   except CatchableError:

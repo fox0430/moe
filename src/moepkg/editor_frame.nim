@@ -494,7 +494,7 @@ proc updateForFrame*(
     # below, such as one that opens a comment, parses to EOF, which on a large
     # file must not block the frame; later frames go on below.
     # Budget for the active buffer's first slice (the inactive-buffer sweep
-    # below has its own cap), charged by the ACTUAL lines each call consumed.
+    # below has its own cap), charged what the lines each call parsed cost.
     # The timed loop after it goes past it.
     const ActiveFrameBudget = 4000
     var activeBudget = ActiveFrameBudget

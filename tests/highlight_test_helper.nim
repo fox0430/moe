@@ -30,6 +30,20 @@ proc parsedCache*(states: openArray[TokenizerState]): IncrementalHighlight =
   ## The cache after a parse of every line.
   initIncrementalHighlight(hbBuiltin, TokenizerState(), states, states.len)
 
+proc parsedCache*(lines: seq[string], language: SourceLanguage): IncrementalHighlight =
+  ## The cache after a parse of `lines`, as the editor makes it.
+  parsedCache(
+    parseLineStates(
+      proc(i: int): string =
+        lines[i],
+      0,
+      lines.high,
+      TokenizerState(),
+      language,
+      0,
+    ).states
+  )
+
 proc parseOn*(
     incr: IncrementalHighlight,
     lineCount: int,

@@ -550,7 +550,8 @@ proc loadFileWithDecoded*(
     else:
       detectLanguage(path)
 
-  # What the first screen shows, in whole; the frames do the rest.
+  # What the first screen shows, in whole unless its lines are very long; the
+  # frames do the rest.
   b.startHighlight(1000)
   b.highlightNeedsUpdate = false
 

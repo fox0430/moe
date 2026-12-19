@@ -138,6 +138,14 @@ proc resumePoint*(
   ## caught up with far from the top.
   b.incrementalHighlight.resumePoint(line, reach, b.settledRows)
 
+proc stateAfterLine*(b: TextBuffer, line: int): Option[TokenizerState] =
+  ## The builtin tokenizer's state entering the line after `line`, when the
+  ## highlight has it up to date.
+  if line < b.settledRows:
+    let s = b.incrementalHighlight.lineStates[line]
+    if s.backend == hbBuiltin:
+      return some(s)
+
 proc ensureHighlight(b: TextBuffer) =
   ## Give `b` an empty highlight if it has none and schedule a rebuild.
   if b.highlight == nil:
@@ -247,15 +255,16 @@ proc newParse(b: TextBuffer, states: openArray[TokenizerState]): IncrementalHigh
     b.effectiveHighlightBackend, b.newBufferTokenizerState(), states, b.len
   )
 
-proc startHighlight*(b: TextBuffer, lines: int) =
-  ## Begin the parse of text just loaded with about `lines` lines of it; the
-  ## rest is left to `continueHighlight`.
+proc startHighlight*(b: TextBuffer, budget: int) =
+  ## Begin the parse of text just loaded with `budget` of it, in lines, of which
+  ## a long one can cost more (see `parseLines`); the rest is left to
+  ## `continueHighlight`.
   b.highlight = Highlight()
   b.incrementalHighlight = nil
   if b.syntaxLanguage != SourceLanguage.langNone and b.len > 0:
     b.incrementalHighlight = b.newParse([])
     var parsed: int
-    discard b.advance(lines, parsed)
+    discard b.advance(budget, parsed)
 
 proc highlightLeft*(b: TextBuffer): bool =
   ## Whether lines are left to parse, by the load or since a write.
@@ -263,8 +272,8 @@ proc highlightLeft*(b: TextBuffer): bool =
 
 proc continueHighlight*(b: TextBuffer, budgetLines: int, parsedLines: var int): bool =
   ## Parse about `budgetLines` more lines (0 = all) of what the load or a write
-  ## left to do; true while lines are left. `parsedLines` receives the actual
-  ## lines consumed.
+  ## left to do; true while lines are left. `parsedLines` receives what the
+  ## lines parsed cost, more than one for some long ones (see `parseLines`).
   parsedLines = 0
   if b.isUtilityBuffer:
     return false
@@ -275,7 +284,7 @@ proc updateHighlight*(b: TextBuffer, budgetLines: int, parsedLines: var int): bo
   ## Catch the highlight up with the writes since the last call, if there were
   ## any; call before rendering. `budgetLines` bounds the parse (0 = none):
   ## true while lines are left, for `continueHighlight` on later frames.
-  ## `parsedLines` receives the actual lines consumed.
+  ## `parsedLines` receives what the lines parsed cost (see `parseLines`).
   parsedLines = 0
   if not b.highlightNeedsUpdate or b.isUtilityBuffer:
     return false
@@ -302,16 +311,17 @@ proc updateHighlight*(b: TextBuffer, budgetLines: int, parsedLines: var int): bo
       var lines = newSeqOfCap[string](b.len)
       for line in b.lines:
         lines.add(line)
-      b.incrementalHighlight = b.newParse(
-        parseLineStates(
-          lines,
-          0,
-          b.newBufferTokenizerState(),
-          b.syntaxLanguage,
-          b.maxHighlightLineLength,
-        )
+      let (states, cost) = parseLineStates(
+        proc(i: int): string =
+          lines[i],
+        0,
+        lines.high,
+        b.newBufferTokenizerState(),
+        b.syntaxLanguage,
+        b.maxHighlightLineLength,
       )
-      parsedLines = b.len
+      b.incrementalHighlight = b.newParse(states)
+      parsedLines = cost
   # Only LSP diagnostics are underlined; skip the rebuild when an edit moved
   # none.
   if b.diagnosticsDirty:
@@ -333,8 +343,8 @@ proc continueHighlight*(b: TextBuffer, budgetLines: int = 0): bool =
 
 proc advanceHighlight*(b: TextBuffer, budget: int): int =
   ## Bring the highlight on by one slice, of `budget` lines but at most 1000:
-  ## what a write asked for, or what is left to parse. Returns the lines
-  ## charged, those actually consumed (the end of the buffer cuts one short).
+  ## what a write asked for, or what is left to parse. Returns what the lines
+  ## parsed cost (the end of the buffer cuts one short).
   if b.highlightNeedsUpdate:
     discard b.updateHighlight(min(1000, budget), result)
   else:

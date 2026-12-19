@@ -316,6 +316,8 @@ type
     start: int ## The first line read for itself; those above lead up to it.
     text: string
     starts: seq[int] ## Where each line starts in `text`.
+    cuts: seq[int] ## The lines of `text`, from 0, that 'synmaxcol' cut.
+    tail: seq[string] ## The last lines of `text` when they are not the buffer's.
     state: Option[TokenizerState] ## What the tokenizer starts from, past line 0.
 
   LexedToken = tuple[first, last: int, kind, after: TokenClass, inside, endsType: bool]
@@ -351,11 +353,16 @@ proc lexed(buffer: TextBuffer, first, last: int, tail: seq[string] = @[]): Lexed
   result.first = if resume.isSome: resume.get.line else: start
   if resume.isSome and result.first > 0:
     result.state = some(resume.get.state)
+  result.tail = tail
   let cap = buffer.maxHighlightLineLength
-  template add(lineText: string) =
+  template add(line: string) =
+    let lineText = line
     result.starts.add result.text.len
     if cap > 0 and lineText.len > cap:
-      result.text.add lineText.charSubStr(0, cap)
+      let head = lineText.charSubStr(0, cap)
+      if head.len < lineText.len:
+        result.cuts.add result.starts.high
+      result.text.add head
     else:
       result.text.add lineText
     result.text.add '\n'
@@ -376,43 +383,151 @@ proc isUnfinished(js: JsLikeState): bool =
       return js.braces[i] in JsUnfinishedKinds
   false
 
-iterator tokens(buffer: TextBuffer, lexed: Lexed): LexedToken =
-  var g = GeneralTokenizer()
-  g.initGeneralTokenizer(lexed.text)
-  if lexed.state.isSome:
-    g.restoreTokenizerState(lexed.state.get)
-  while true:
-    let
-      before = g.state
-      inHeredoc = before == gtLongStringLit and g.lang.shell.heredocMarker.len > 0
-      inCssTemplate =
-        before == gtLongStringLit and g.lang.jslike.templateKinds.len > 0 and
-        g.lang.jslike.templateKinds[^1] == 'c'
-    g.getNextToken(buffer.syntaxLanguage)
-    if g.kind == gtEof or g.start > lexed.text.high:
-      break
-    # Kinds are for colors: a heredoc's end marker, highlighted as a keyword,
-    # is text, and a tag in a long comment (JSDoc's `@param {T}`), highlighted
-    # as a directive, is the comment. The CSS of a JS template is text too, as
-    # its brackets pair with none of the code's; its `${` leaves the template.
-    let kind =
-      if inHeredoc or (inCssTemplate and g.state == gtLongStringLit):
-        gtLongStringLit
-      elif before in {gtLongComment, gtDocLongComment}:
-        before
-      else:
-        g.kind
-    template js(): untyped =
-      g.lang.jslike
+proc isInside(state: TokenClass, js: JsLikeState): bool =
+  ## `LexedToken.inside` where the tokenizer is in `state` and `js`.
+  state == gtLongStringLit or js.isUnfinished
 
-    yield (
-      max(0, g.start),
-      min(g.start + g.length - 1, lexed.text.high),
-      kind,
-      g.state,
-      g.state == gtLongStringLit or js.isUnfinished,
-      js.prev == jpCloseAngle and js.prevClosed != '\0',
-    )
+proc endsType(js: JsLikeState): bool =
+  ## `LexedToken.endsType` of the token that left `js`.
+  js.prev == jpCloseAngle and js.prevClosed != '\0'
+
+proc stateAfterCut(
+    buffer: TextBuffer,
+    lexed: Lexed,
+    line: int,
+    head: string,
+    entering: TokenizerState,
+    readable: var int,
+): TokenizerState =
+  ## The state entering the line after line `line` of `lexed`, which 'synmaxcol'
+  ## cut to `head`: the highlight's, or else as it makes it, reading at most
+  ## about `readable` bytes, which what it read is taken from.
+  let
+    row = lexed.first + line
+    tailLine = line - (lexed.starts.len - lexed.tail.len)
+  if tailLine < 0:
+    let known = buffer.stateAfterLine(row)
+    if known.isSome:
+      return known.get
+  let
+    whole =
+      if tailLine >= 0:
+        lexed.tail[tailLine]
+      else:
+        buffer.getLine(row)
+    (ended, read) =
+      stateAfterCutLine(whole, head, row, entering, buffer.syntaxLanguage, readable)
+  readable = max(0, readable - read)
+  ended
+
+iterator tokens(buffer: TextBuffer, lexed: Lexed): LexedToken =
+  ## The tokens of `lexed`. As in the highlight, the line after one 'synmaxcol'
+  ## cut starts from what all of that line leaves open. The `\n` of a cut line
+  ## is in a string or comment when that is what goes on below.
+  var
+    readable = MaxStateLineLen
+    entering = lexed.state.get(TokenizerState())
+    line = 0 # The first line of those lexed together.
+    cut = 0
+  while line < lexed.starts.len:
+    let
+      isCut = cut < lexed.cuts.len and lexed.cuts[cut] == line
+      next =
+        if isCut:
+          line + 1
+        elif cut < lexed.cuts.len:
+          lexed.cuts[cut]
+        else:
+          lexed.starts.len
+      base = lexed.starts[line]
+      stop =
+        if next < lexed.starts.len:
+          lexed.starts[next]
+        else:
+          lexed.text.len
+      text =
+        if lexed.cuts.len == 0:
+          lexed.text
+        else:
+          lexed.text[base ..< stop]
+    var
+      g = GeneralTokenizer()
+      ended: Option[TokenizerState] # For the cut line below those lexed.
+      held: Option[LexedToken] # The last token so far of a cut line.
+    g.initGeneralTokenizer(text)
+    if line > 0 or lexed.state.isSome:
+      g.restoreTokenizerState(entering)
+    while true:
+      let
+        before = g.state
+        inHeredoc = before == gtLongStringLit and g.lang.shell.heredocMarker.len > 0
+        inCssTemplate =
+          before == gtLongStringLit and g.lang.jslike.templateKinds.len > 0 and
+          g.lang.jslike.templateKinds[^1] == 'c'
+      g.getNextToken(buffer.syntaxLanguage)
+      if g.kind == gtEof or g.start > text.high:
+        break
+      # Kinds are for colors: a heredoc's end marker, highlighted as a keyword,
+      # is text, and a tag in a long comment (JSDoc's `@param {T}`), highlighted
+      # as a directive, is the comment. The CSS of a JS template is text too, as
+      # its brackets pair with none of the code's; its `${` leaves the template.
+      let
+        kind =
+          if inHeredoc or (inCssTemplate and g.state == gtLongStringLit):
+            gtLongStringLit
+          elif before in {gtLongComment, gtDocLongComment}:
+            before
+          else:
+            g.kind
+        token: LexedToken = (
+          base + max(0, g.start),
+          base + min(g.start + g.length - 1, text.high),
+          kind,
+          g.state,
+          isInside(g.state, g.lang.jslike),
+          g.lang.jslike.endsType,
+        )
+      if not isCut and cut < lexed.cuts.len and token.last == stop - 1:
+        # Not at the end of input, where a lexer may drop what is open.
+        ended = some(stateAfterLines(g, text, buffer.syntaxLanguage))
+      if isCut:
+        if held.isSome:
+          yield held.get
+        held = some(token)
+      else:
+        yield token
+    if isCut:
+      entering = buffer.stateAfterCut(lexed, line, text, entering, readable)
+      let
+        braces = entering.lang.jslike.braces
+        goesOn =
+          if entering.state in StringTokens + LongTokens:
+            entering.state
+          elif braces.len > 0 and braces[^1] in {'"', '\''}:
+            gtStringLit # A JSX attribute value, which only `braces` tells.
+          else:
+            gtWhitespace
+      var newline: LexedToken = (
+        stop - 1,
+        stop - 1,
+        goesOn,
+        entering.state,
+        isInside(entering.state, entering.lang.jslike),
+        entering.lang.jslike.endsType,
+      )
+      if held.isSome:
+        var token = held.get
+        if token.kind == goesOn:
+          newline.first = token.first
+        else:
+          token.last = min(token.last, stop - 2)
+          if token.first <= token.last:
+            yield token
+      yield newline
+      inc cut
+    else:
+      entering = ended.get(captureTokenizerState(g))
+    line = next
 
 proc readFirst(buffer: TextBuffer, line: int): int =
   ## The first line read for what is open at `line`: `MaxOpenerSearchLines`

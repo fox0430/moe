@@ -225,6 +225,8 @@ func scanNested(
   ending = neClosed
   var inner: seq[char] # Quotes and `{` opened inside, innermost last
   result = pos
+  defer:
+    noteLookahead(buf, pos, result)
   while buf[result] notin eolChars:
     let top =
       if inner.len > 0:
@@ -292,8 +294,10 @@ func closedCommentEnd(buf: cstring, pos: int): int =
   var p = pos + 2
   while not (buf[p] == '*' and buf[p + 1] == '/'):
     if buf[p] in eolChars:
+      noteLookahead(buf, pos, p)
       return -1
     inc p
+  noteLookahead(buf, pos, p)
   p + 2
 
 func skipTrivia(buf: cstring, pos: int, d: CssDialect): tuple[pos: int, blank: bool] =
@@ -430,8 +434,13 @@ proc endStatement(g: var GeneralTokenizer) =
 func skipToTerminator(buf: cstring, pos: int, d: CssDialect): int =
   ## The first `{`, `;` or `}` from `pos` on its line, past strings, comments
   ## and interpolations; -1 when the line has none.
-  var p = pos
+  var
+    p = pos
+    seen = pos
+  defer:
+    noteLookahead(buf, pos, seen)
   while true:
+    seen = p
     case buf[p]
     of '\0', '\n', '\r':
       return -1

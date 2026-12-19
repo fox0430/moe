@@ -117,6 +117,9 @@ type
       ## Taken inside a token running over lines, so it holds what the lexer
       ## knew where the token ended (the depth of nested comments), not here: a
       ## parse may not start from it.
+    cut*: bool
+      ## Past a line the line cap cut, which is read on its own: nothing below
+      ## bears on the state (see `parseLines`).
     backend*: HighlightBackend
     when defined(moe.matter) or defined(features.moe.matter):
       matterState*: MatterLineState
@@ -190,15 +193,13 @@ type
 const
   DefaultMaxHighlightLineLength* = 3000
     ## Default per-line tokenization cap (in runes). A single huge line (e.g.
-    ## minified JS collapsed onto one line) would otherwise stall a frame, since
-    ## the chunk drivers budget by line count, not bytes within a line. Beyond
-    ## this column the line is rendered as plain text. `<= 0` disables the cap.
-    ## Mirrors vim's `synmaxcol` (default 3000).
+    ## minified JS collapsed onto one line) would otherwise stall a frame with
+    ## its colors. Beyond this column the line is rendered as plain text. `<= 0`
+    ## disables the cap. Mirrors vim's `synmaxcol` (default 3000).
     ##
-    ## Tradeoff (same as vim): a multi-line construct (block comment, triple-quoted
-    ## string) that opens before the cap but *closes past it* on the same line is
-    ## seen as still-open, bleeding its color onto following lines until the next
-    ## real close. Detecting this needs tokenizing past the cap — the work it avoids.
+    ## Unlike in vim, a construct that opens before the cap and closes past it
+    ## does not bleed onto the lines below: the rest of the line is read for the
+    ## state it ends in (see `stateAfterCutLine`), which `parseLines` charges for.
 
   MaxSemanticTokens* = 200_000
     ## Hard cap on tokens per response. Above this, `applySemanticTokens` rejects
@@ -218,8 +219,9 @@ const
     ## otherwise walk every row of the buffer in a full-doc reply.
 
   ChunkSize* = 100
-    ## Lines per chunk of a re-parse or the initial load. Exported so tests
-    ## can place fixtures on a boundary without hardcoding row alignment.
+    ## Lines per chunk of a re-parse or the initial load, fewer when some cost
+    ## more (see `parseLines`). Exported so tests can place fixtures on a
+    ## boundary without hardcoding row alignment.
 
 let defaultStyle* =
   Style(fg: ColorValue(kind: Default), bg: ColorValue(kind: Default), modifiers: {})
@@ -266,7 +268,7 @@ proc `==`*(a, b: TokenizerState): bool =
   when defined(moe.matter) or defined(features.moe.matter):
     if a.backend == hbMatter:
       return a.matterState == b.matterState
-  a.state == b.state and a.inexact == b.inexact and a.lang == b.lang
+  a.state == b.state and a.inexact == b.inexact and a.cut == b.cut and a.lang == b.lang
 
 proc hash*(s: TokenizerState): Hash =
   ## Agrees with `==`.
@@ -274,7 +276,7 @@ proc hash*(s: TokenizerState): Hash =
   when defined(moe.matter) or defined(features.moe.matter):
     if s.backend == hbMatter:
       return !$(h !& hash(s.matterState))
-  !$(h !& hash(s.state) !& hash(s.inexact) !& hash(s.lang))
+  !$(h !& hash(s.state) !& hash(s.inexact) !& hash(s.cut) !& hash(s.lang))
 
 const
   EmptySlot = 0'i32
@@ -494,10 +496,22 @@ proc noteWrite*(incrHighlight: IncrementalHighlight, rows: Slice[int], lineCount
   template reuse(): untyped =
     incrHighlight.reuse
 
-  # A small margin covers tokens spanning the boundary.
-  let
-    kept = max(0, rows.a - 2)
-    above = reuse.a .. min(reuse.b, kept - 1)
+  # A small margin covers tokens spanning the boundary. None does past a line
+  # the cap cut, and reading that one again may cost much.
+  proc endsCut(row: int): bool =
+    let at =
+      if row < incrHighlight.settled:
+        row
+      elif row in reuse:
+        row - incrHighlight.moved
+      else:
+        return false
+    at < incrHighlight.lineStates.len and incrHighlight.lineStates[at].cut
+
+  var kept = rows.a
+  while kept > max(0, rows.a - 2) and not endsCut(kept - 1):
+    dec kept
+  let above = reuse.a .. min(reuse.b, kept - 1)
   # Only one run is kept. The one further down saves the most.
   # The state the last of `rows` had still tells what the next was parsed from.
   reuse.a = max(reuse.a, rows.b)
@@ -1398,16 +1412,18 @@ proc carryLineContext(
     lineStates: var seq[TokenizerState],
     bufferStr: string,
     entering: LangState,
+    firstRow = 0,
 ) =
   ## Fill in the context of the lines above each boundary, for a language that
   ## resolves a construct against them. Done from the text, not in the lexer: a
   ## token can cross many lines, but every boundary it crosses needs its own
-  ## value. `entering` holds the context entering the buffer.
+  ## value. `entering` holds the context entering the buffer, and `lineStates`
+  ## starts with the state past line `firstRow` of it.
   case language
   of SourceLanguage.langYaml:
     var
       above = entering.yaml
-      row = 0
+      row = -firstRow
       lineStart = 0
     for i in 0 .. bufferStr.len:
       let atEnd = i == bufferStr.len
@@ -1415,10 +1431,36 @@ proc carryLineContext(
         above.noteYamlLine(bufferStr, lineStart, i)
         lineStart = i + 1
         if (atEnd or bufferStr[i] == '\n') and row < lineStates.len:
-          lineStates[row].lang.yaml.headerIndentAbove = above.headerIndentAbove
+          if row >= 0:
+            lineStates[row].lang.yaml.headerIndentAbove = above.headerIndentAbove
           inc row
   else:
     discard
+
+proc stateAfterLines*(
+    g: GeneralTokenizer, text: string, language: SourceLanguage
+): TokenizerState =
+  ## The state entering the line after `text`, whole lines of which `g` has read
+  ## the last token, as the highlight keeps it.
+  var states = @[captureTokenizerState(g)]
+  carryLineContext(language, states, text, g.lang, text.count('\n') - 1)
+  states[0]
+
+func resumable(state: sink TokenizerState, language: SourceLanguage): TokenizerState =
+  ## `state`, where the tokenizer stopped, as one a line can start from.
+  ##
+  ## Markdown may stop with a state that holds only within a line (`gtCodeFence`
+  ## before a fence's language name); normalize it away. Fenced-code
+  ## continuation states must NOT be normalized: the sub-tokenizer consumed the
+  ## newline and resumes on exactly the states below.
+  const MarkdownResumableStates = {
+    gtDocLongComment, gtLongStringLit, gtLongComment, gtStringLit, gtCData, gtCharLit,
+    gtKey,
+  }
+  result = state
+  if language == SourceLanguage.langMarkdown and
+      result.state notin MarkdownResumableStates:
+    result.state = gtWhitespace
 
 proc initHighlightIncrementalFromStr*(
     bufferStr: string,
@@ -1620,29 +1662,11 @@ proc initHighlightIncrementalFromStr*(
   # array would index out of bounds in the chunked drivers and desynchronize
   # the settled lines from the cache (see `advanceParse`).
   # The padded lines carry no segments (un-highlighted) and resume from the
-  # stop state — degraded but stable, matching the break's intent.
-  #
-  # Markdown may stop with a state that holds only within a line (`gtCodeFence`
-  # before a fence's language name); normalize it away. Fenced-code
-  # continuation states must NOT be normalized: the sub-tokenizer consumed the
-  # newline and resumes on exactly the states below. Every pad row must be
-  # resumable, not just the last.
-  const MarkdownResumableStates = {
-    gtDocLongComment, gtLongStringLit, gtLongComment, gtStringLit, gtCData, gtCharLit,
-    gtKey,
-  }
-  let normalizeMarkdown =
-    language == SourceLanguage.langMarkdown and token.state notin MarkdownResumableStates
-  if normalizeMarkdown:
-    var normalized = captureTokenizerState(token)
-    normalized.state = gtWhitespace
-    while currentRow <= endLine:
-      lineStates.add(normalized)
-      inc currentRow
-  else:
-    while currentRow <= endLine:
-      lineStates.add(captureTokenizerState(token))
-      inc currentRow
+  # stop state — degraded but stable, matching the break's intent. Every pad
+  # row must be resumable, not just the last.
+  while currentRow <= endLine:
+    lineStates.add(captureTokenizerState(token).resumable(language))
+    inc currentRow
 
   # No lexer writes this context, so `token.lang` still holds the entering value.
   carryLineContext(language, lineStates, bufferStr, token.lang)
@@ -1694,14 +1718,216 @@ proc initHighlightIncrementalFromStr*(
 
   return (segments: merged, lineStates: lineStates)
 
+const
+  MaxStateLineLen* = 256 * 1024
+    ## Bytes of the longest line read past the line cap for the state it ends in.
+
+  StateBytesPerLine = 256
+    ## Bytes read for the state a cut line ends in that cost as much of a parse
+    ## budget as one line.
+
+  LookaheadPerByte = 64
+    ## Bytes a lexer looks ahead that cost about as much as one it lexes.
+
+  MaxStateLookahead* = 16 * 1024 * 1024
+    ## Bytes looked ahead in a cut line before it counts as too long to read.
+
+  StateSight* = 4096
+    ## Bytes a lexer sees at least past a token when it reads a cut line for its
+    ## state. It sees more when it looks ahead for something further on.
+
+  StateStep = 2048 ## Bytes it reads of the line at least before it sees further.
+
+  LineBoundLanguages = {SourceLanguage.langJson, SourceLanguage.langLog}
+    ## Those whose lexers carry nothing from one line to the next.
+
+  PlainChars = Letters + Digits + {' ', ',', '.', '+', '-', '/', '=', '_', ':'}
+    ## Characters of data embedded in a line (base64, the path of an SVG), none
+    ## of which opens or closes anything alone (see `withoutPlainRuns`).
+
+  PlainEdge = 64 ## Bytes read at each end of a run of `PlainChars`.
+
+  MinKnownLineLen = 8 * 1024
+    ## Bytes of the shortest cut line worth remembering the state of.
+
+type KnownCutLine = object ## A cut line read, and what `stateAfterCutLine` gave.
+  line: string
+  headLen: int
+  first: bool ## It is the first line of the text.
+  entering: TokenizerState
+  language: SourceLanguage
+  ended: TokenizerState
+  read: int
+
+var
+  knownCutLines {.threadvar.}: array[2, KnownCutLine]
+    ## The last ones read, as smart indent and the highlight read the same line
+    ## several times for one key.
+  nextKnownCutLine {.threadvar.}: int
+
+proc stateAfterLine(
+    text: string,
+    row: int,
+    entering: TokenizerState,
+    language: SourceLanguage,
+    read: var int,
+    maxLookahead = int.high,
+): Option[TokenizerState] =
+  ## The state entering the line after `text`, one line with its `\n` and no
+  ## NULs, entered in `entering`; none when its lexer looks ahead more than
+  ## `maxLookahead` bytes in all. Adds what it cost to `read`, in bytes lexed.
+  ##
+  ## Read through a window that moves along it, as lexers look ahead as far as
+  ## the line goes, some of them at every token. Only the end of the line is read
+  ## with all of it in sight, as YAML looks back from there for the header and
+  ## the indent of a block scalar.
+  let lineEnd = text.len - 2 # With a `\r`.
+  var
+    window: string
+    base = 0 # Where the window starts in `text`.
+    looked = 0
+    g = GeneralTokenizer()
+  g.initGeneralTokenizer(text)
+  if row > 0:
+    g.restoreTokenizerState(entering)
+  defer:
+    read += text.len + looked div LookaheadPerByte
+  while true:
+    let
+      atStart = g
+      start = base + g.pos
+    var first =
+      if start >= lineEnd:
+        0
+      else:
+        max(0, start - StateStep)
+    # Not inside blanks: a lexer looks back over them for the start of the line.
+    while first > 0 and text[first] in {' ', '\t'}:
+      dec first
+    var
+      size = 2 * StateStep + StateSight
+      moved = false
+    while not moved:
+      let stop = min(text.len, start + size)
+      window = text[first ..< stop]
+      g = atStart
+      g.moveWindow(window, first - base)
+      while true:
+        lookahead = Lookahead()
+        g.getNextToken(language)
+        looked += lookahead.scanned
+        if looked > maxLookahead:
+          return none(TokenizerState)
+        let last = min(g.start + g.length - 1, window.high)
+        if g.kind == gtEof or tokenizerLeftBuffer(g.start, last):
+          if stop == text.len:
+            return some(g.stateAfterLines(text, language).resumable(language))
+          break
+        let past = first + last + 1
+        if past == text.len:
+          return some(g.stateAfterLines(text, language))
+        if stop < text.len and (past > stop - StateSight or lookahead.cutShort):
+          # The end of the window may have cut it short, or what tells its kind.
+          break
+        if past >= start + StateStep or (first > 0 and past >= lineEnd):
+          base = first
+          moved = true
+          break
+      size *= 2
+
+func withoutPlainRuns(line: string, maxLen: int): string =
+  ## `line` less the middle of its long runs of `PlainChars`, which changes
+  ## nothing of the state it ends in. A `/` that may open a comment or a regex
+  ## ends a run, and so does a `--`, as either may hide what follows. Longer
+  ## than `maxLen`, and not all of it, when that does not make it short enough.
+  var
+    copied = 0 # What of `line` is in the result or left out.
+    runStart = 0
+  for i in 0 .. line.len:
+    if i < line.len and line[i] in PlainChars and
+        not (line[i] == '/' and i > 0 and line[i - 1] notin Letters + Digits + {'_'}) and
+        not (line[i] == '-' and i > 0 and line[i - 1] == '-'):
+      continue
+    if i - runStart > 2 * PlainEdge:
+      result.add line[copied ..< runStart + PlainEdge]
+      copied = i - PlainEdge
+    if result.len + i - copied > maxLen:
+      break
+    runStart = i + 1
+  result.add line[copied ..< min(line.len, copied + max(0, maxLen - result.len) + 1)]
+
+proc readCutLine(
+    line, head: string,
+    row: int,
+    entering: TokenizerState,
+    language: SourceLanguage,
+    maxRead: int,
+): tuple[state: TokenizerState, read: int] =
+  ## `stateAfterCutLine`, read anew.
+  var text =
+    if line.len <= maxRead:
+      line
+    elif maxRead > 0:
+      line.withoutPlainRuns(maxRead)
+    else:
+      ""
+  if text.len in 1 .. maxRead:
+    result.read = (line.len - text.len) div LookaheadPerByte
+    text.spaceNuls()
+    text.add '\n'
+    let ended =
+      stateAfterLine(text, row, entering, language, result.read, MaxStateLookahead)
+    if ended.isSome:
+      result.state = ended.get
+      return
+  result.state = stateAfterLine(head, row, entering, language, result.read).get
+
+proc stateAfterCutLine*(
+    line, head: string,
+    row: int,
+    entering: TokenizerState,
+    language: SourceLanguage,
+    maxRead = MaxStateLineLen,
+): tuple[state: TokenizerState, read: int] =
+  ## The state entering the line after `line`, of which the line cap left `head`
+  ## (with its `\n` and no NULs), entered in `entering`. At most `maxRead` bytes
+  ## of `line` are read, not counting data embedded in it; it is as if a longer
+  ## one ended with `head`. `read` is what that costs in bytes lexed, also for a
+  ## line it still knows.
+  if language in LineBoundLanguages:
+    var read: int
+    return (stateAfterLine(head, row, entering, language, read).get, 0)
+  let maxRead = min(maxRead, MaxStateLineLen)
+  if line.len notin MinKnownLineLen .. MaxStateLineLen:
+    return readCutLine(line, head, row, entering, language, maxRead)
+
+  for known in knownCutLines:
+    if known.language == language and known.headLen == head.len and
+        known.first == (row == 0) and known.line == line and
+        (row == 0 or known.entering == entering):
+      return (known.ended, known.read)
+  result = readCutLine(line, head, row, entering, language, maxRead)
+  if line.len > maxRead:
+    return
+  knownCutLines[nextKnownCutLine] = KnownCutLine(
+    line: line,
+    headLen: head.len,
+    first: row == 0,
+    entering: entering,
+    language: language,
+    ended: result.state,
+    read: result.read,
+  )
+  nextKnownCutLine = (nextKnownCutLine + 1) mod knownCutLines.len
+
 type CappedText* = object ## Lines joined for a tokenizer by `addLine`.
   str: string
   tails: seq[ColorSegment]
   rows: int
 
 proc addLine*(text: var CappedText, line: string, maxLineLen: int) =
-  ## Add `line` and its `\n`, cut after `maxLineLen` characters so the
-  ## tokenizer never sees the excess (bounds per-line work to O(cap)). A cut
+  ## Add `line` and its `\n`, cut after `maxLineLen` characters: past them no
+  ## colors are made (the excess is read only for the state it ends in). A cut
   ## line gets a default-colored "tail" segment over the dropped remainder, on
   ## its row counted from the first line added. `maxLineLen <= 0` disables
   ## capping.
@@ -1732,6 +1958,10 @@ proc addLine*(text: var CappedText, line: string, maxLineLen: int) =
   text.str.add '\n'
   inc text.rows
 
+proc endsCut(text: CappedText): bool =
+  ## Whether `addLine` cut the last line.
+  text.tails.len > 0 and text.tails[^1].firstRow == text.rows - 1
+
 proc buildBufferStrCapped*(
     lines: seq[string], startLine, endLine, maxLineLen: int
 ): tuple[str: string, tails: seq[ColorSegment]] =
@@ -1761,6 +1991,75 @@ proc buildBufferStrCapped*(
   text.str.spaceNuls()
   (move text.str, move text.tails)
 
+proc isCut(line: string, maxLineLen: int): bool =
+  ## Whether `addLine` cuts `line`.
+  maxLineLen > 0 and line.len > maxLineLen and
+    line.charSubStr(0, maxLineLen).len < line.len
+
+proc parseLines(
+    getLine: proc(i: int): string,
+    first, last: int,
+    initialState: TokenizerState,
+    reservedWords: seq[ReservedWord],
+    language: SourceLanguage,
+    maxLineLen: int,
+    colors: bool,
+    chunk, budget: int,
+    maxRead = int.high,
+): tuple[segments: seq[ColorSegment], lineStates: seq[TokenizerState], cost: int] =
+  ## Parse from line `first`, entered in `initialState`, up to `last` or until
+  ## `budget` is spent (0 = unlimited), one line at least: `lineStates` has one
+  ## state per line parsed. Up to `chunk` lines are lexed in one go, and one the
+  ## cap cuts on its own, as the line below starts from what all of it leaves
+  ## open. A line costs 1, and a cut one also what is read of it for that (see
+  ## `stateAfterCutLine`), at most about `maxRead` bytes in all. Matter reads no
+  ## line past the cap.
+  let cuts = initialState.backend == hbBuiltin
+  var
+    row = first
+    state = initialState
+    readable = maxRead
+
+  template parse(lines: seq[string]) =
+    let
+      (text, tails) = buildBufferStrCapped(lines, 0, lines.high, maxLineLen)
+      made = initHighlightIncrementalFromStr(
+        text, row, row + lines.high, state, reservedWords, language, tails, colors
+      )
+    result.segments.add made.segments
+    result.lineStates.add made.lineStates
+
+  while row <= last and (budget <= 0 or result.cost < budget):
+    var
+      lines: seq[string]
+      cutLine: seq[string] # None or one, below `lines`.
+    while cutLine.len == 0 and lines.len < chunk and row + lines.len <= last and
+        (budget <= 0 or result.cost < budget):
+      var line = getLine(row + lines.len)
+      inc result.cost
+      if cuts and line.isCut(maxLineLen):
+        cutLine.add move line
+      else:
+        lines.add move line
+    if lines.len > 0:
+      parse(lines)
+      row += lines.len
+      state = result.lineStates[^1]
+    if cutLine.len > 0:
+      if colors:
+        parse(cutLine)
+        result.lineStates.setLen(result.lineStates.len - 1)
+      var head = cutLine[0].charSubStr(0, maxLineLen) & '\n'
+      head.spaceNuls()
+      let (ended, read) =
+        stateAfterCutLine(cutLine[0], head, row, state, language, readable)
+      readable = max(0, readable - read)
+      result.cost += read div StateBytesPerLine
+      inc row
+      state = ended
+      state.cut = true
+      result.lineStates.add state
+
 proc initHighlightIncremental*(
     lines: seq[string],
     startLine: int,
@@ -1769,56 +2068,57 @@ proc initHighlightIncremental*(
     reservedWords: seq[ReservedWord],
     language: SourceLanguage,
     maxLineLen: int = 0,
+    maxRead = int.high,
 ): tuple[segments: seq[ColorSegment], lineStates: seq[TokenizerState]] =
   ## Parse lines[startLine..endLine] and produce color segments with matching
   ## row numbers. `lines` must contain entries at indices startLine..endLine.
-  ## `maxLineLen` caps per-line tokenization (see `buildBufferStrCapped`).
+  ## `maxLineLen` caps the colors of each line, and `maxRead` what is read past
+  ## that (see `parseLines`).
   if language == SourceLanguage.langNone or lines.len == 0:
     return (segments: @[], lineStates: @[])
-  let (bufferStr, tails) = buildBufferStrCapped(lines, startLine, endLine, maxLineLen)
-  initHighlightIncrementalFromStr(
-    bufferStr,
+  let parsed = parseLines(
+    proc(i: int): string =
+      lines[i],
     startLine,
     min(endLine, lines.high),
     initialState,
     reservedWords,
     language,
-    tails,
+    maxLineLen,
+    colors = true,
+    chunk = int.high,
+    budget = 0,
+    maxRead = maxRead,
   )
+  (parsed.segments, parsed.lineStates)
 
 proc parseLineStates*(
-    lines: seq[string],
-    startLine: int,
+    getLine: proc(i: int): string,
+    first, last: int,
     initialState: TokenizerState,
     language: SourceLanguage,
     maxLineLen: int,
-): seq[TokenizerState] =
-  ## The tokenizer state at the end of each of `lines`, the rows from
-  ## `startLine` on, entered in `initialState`. Read `ChunkSize` lines at a
-  ## time, so that an exact state is never further up than that.
+    budget = 0,
+): tuple[states: seq[TokenizerState], cost: int] =
+  ## The tokenizer state at the end of each of the rows from `first`, entered in
+  ## `initialState`, up to `last` or until `budget` is spent, and what they cost
+  ## of it (see `parseLines`). Read `ChunkSize` lines at a time, so that an exact
+  ## state is never further up than that.
   if language == SourceLanguage.langNone:
-    return @[]
-  result = newSeqOfCap[TokenizerState](lines.len)
-  var first = 0
-  while first < lines.len:
-    let
-      last = min(first + ChunkSize - 1, lines.high)
-      (bufferStr, _) = buildBufferStrCapped(lines, first, last, maxLineLen)
-      entering =
-        if first == 0:
-          initialState
-        else:
-          result[^1]
-    result.add initHighlightIncrementalFromStr(
-      bufferStr,
-      startLine + first,
-      startLine + last,
-      entering,
-      @[],
-      language,
-      colors = false,
-    ).lineStates
-    first = last + 1
+    return
+  let parsed = parseLines(
+    getLine,
+    first,
+    last,
+    initialState,
+    @[],
+    language,
+    maxLineLen,
+    colors = false,
+    chunk = ChunkSize,
+    budget = budget,
+  )
+  (parsed.lineStates, parsed.cost)
 
 proc resumePoint*(
     incrHighlight: IncrementalHighlight, line, reach, settled: int
@@ -1857,7 +2157,8 @@ proc colorRun*(
   ## worth of them, from the states cached at the ends of lines. `line` must be
   ## among the first `settled`, whose states are up to date; the rows after it
   ## come out right whatever their states are, as the text alone decides them.
-  ## `addRow` adds a row's line.
+  ## Not so below a line the cap cut, where the run ends: what is past the cap
+  ## decides there, which only the state tells. `addRow` adds a row's line.
   var
     start = line
     stop = min(lineCount, line + ColorRunRows)
@@ -1888,7 +2189,9 @@ proc colorRun*(
   let enough = max(ColorRunBytes, above)
   var last = line
   text.addRow(line)
-  while last + 1 < stop and text.str.len - above < enough:
+  # No row above `line` is cut: the state past one is exact.
+  while last + 1 < stop and text.str.len - above < enough and
+      not (incrHighlight.backend == hbBuiltin and text.endsCut):
     inc last
     text.addRow(last)
   text.str.spaceNuls()
@@ -1924,7 +2227,7 @@ proc advanceParse*(
   ## to do, until every line is settled. `budgetLines` bounds the work of a
   ## call (chunks are atomic, so one may slightly exceed it); `<= 0` is no
   ## bound. Returns true while lines are left; call again to go on.
-  ## `parsedLines` receives the lines parsed.
+  ## `parsedLines` receives what the lines parsed cost (see `parseLines`).
   parsedLines = 0
   if language == SourceLanguage.langNone:
     return false
@@ -1950,14 +2253,11 @@ proc advanceParse*(
     if reuse.a > reuse.b:
       states.setLen(first)
 
-    var
-      last = min(first + ChunkSize - 1, lineCount - 1)
-      meets = false
+    var last = min(first + ChunkSize - 1, lineCount - 1)
     # End where there is an exact state to meet, if there is one.
     for row in countdown(min(last, reuse.b), max(first, reuse.a)):
       if not states[row].inexact:
         last = row
-        meets = true
         break
 
     var entering = incrHighlight.cachedTokenizerState(first, language)
@@ -1966,12 +2266,12 @@ proc advanceParse*(
         entering.matterState.failed = false
     incrHighlight.retryFailed = false
 
-    var lines = newSeq[string](last - first + 1)
-    for i in first .. last:
-      lines[i - first] = getLine(i)
-    let made = parseLineStates(lines, first, entering, language, maxLineLen)
-    parsedLines += made.len
-    let met = meets and made[^1] == states[last]
+    let (made, cost) =
+      parseLineStates(getLine, first, last, entering, language, maxLineLen, ChunkSize)
+    parsedLines += cost
+    # Lines that cost much end it sooner.
+    last = first + made.high
+    let met = last in reuse and not states[last].inexact and made[^1] == states[last]
     for i, state in made:
       if first + i < states.len:
         states[first + i] = state

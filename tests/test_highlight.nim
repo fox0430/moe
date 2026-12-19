@@ -26,7 +26,7 @@ import
 import pkg/celina
 
 import ../src/moepkg/highlight {.all.}
-import ../src/moepkg/syntax/tokenizer
+import ../src/moepkg/syntax/[dispatch, tokenizer]
 import ../src/moepkg/buffer {.all.}
 import ../src/moepkg/lsp/protocol/types as lspTypes
 import highlight_test_helper
@@ -2459,7 +2459,7 @@ suite "Highlight - a lexer that stops early":
 
 suite "Highlight - inside a token over many lines":
   proc cacheOf(lines: seq[string], language: SourceLanguage): IncrementalHighlight =
-    parsedCache(parseLineStates(lines, 0, TokenizerState(), language, 0))
+    parsedCache(lines, language)
 
   proc edit(
       lines: seq[string],
@@ -3807,6 +3807,569 @@ suite "Highlight - line-length cap (synmaxcol)":
     check hl.getColorPair(0, 1) == EditorColorPairIndex.longComment # '[' of #[
     check hl.getColorPair(0, 5) == EditorColorPairIndex.longComment # within cap
     check hl.getColorPair(1, 0) == EditorColorPairIndex.longComment # continued
+
+  proc matchesFullParse(buf: TextBuffer, cap: int): bool =
+    ## Whether the states of `buf` and what it draws are those of a parse of
+    ## all its lines in one go.
+    var lines: seq[string]
+    for i in 0 ..< buf.len:
+      lines.add buf.getLine(i)
+    let (segments, states) = initHighlightIncremental(
+      lines, 0, lines.high, TokenizerState(), @[], buf.language, cap
+    )
+    result = not buf.highlightLeft and buf.drawnSegments == segments.filled
+    for i, state in states:
+      # A longer read knows only past a token what it left open.
+      let cached = buf.incrementalHighlight.lineStates[i]
+      if not state.inexact and not cached.inexact:
+        result = result and cached == state
+
+  proc colorsBelow(
+      language: SourceLanguage, lines: seq[string], cap: int
+  ): tuple[cut, short: seq[EditorColorPairIndex]] =
+    ## The colors of the last line, below a line the cap cuts and with that
+    ## line gone.
+    proc last(lines: seq[string]): seq[EditorColorPairIndex] =
+      let
+        (segments, _) = initHighlightIncremental(
+          lines, 0, lines.high, TokenizerState(), @[], language, cap
+        )
+        highlight = Highlight(colorSegments: segments)
+      for column in 0 ..< lines[^1].len:
+        result.add highlight.getColorPair(lines.high, column)
+
+    var short = lines
+    short.delete(lines.high - 1)
+    (last(lines), last(short))
+
+  test "what a capped line closes past the cap is closed below it":
+    let long = "a".repeat(50)
+    for (language, line, below) in [
+      (SourceLanguage.langNim, "#[ " & long & " ]#", "let x = 1"),
+      (SourceLanguage.langNim, "let s = \"\"\"" & long & "\"\"\"", "let x = 1"),
+      (SourceLanguage.langC, "int a; /* " & long & " */", "int x = 1;"),
+      (SourceLanguage.langJavaScript, "let s = `" & long & "`", "let x = 1"),
+      (SourceLanguage.langJavaScript, "let s = `${f(" & long & ")}`", "let x = 1"),
+      (SourceLanguage.langPython, "s = \"\"\"" & long & "\"\"\"", "def f():"),
+      (SourceLanguage.langCss, "a{b:c} d{e:" & long & "}", "a:hover { b: c }"),
+      (SourceLanguage.langHtml, "<a><script>" & long & "</script>", "<b>if</b>"),
+      (SourceLanguage.langBash, "P=\"" & long & "\"", "if ls; then"),
+      (SourceLanguage.langBash, "P=$(f \"" & long & "\")", "if ls; then"),
+      (SourceLanguage.langLua, "s = [[" & long & "]]", "local x = 1"),
+      (SourceLanguage.langRust, "/* /* " & long & " */ */", "let x = 1;"),
+      (SourceLanguage.langJsx, "<div title=\"" & long & "\"/>", "let x = 1"),
+    ]:
+      checkpoint $language & ": " & line
+      let (cut, short) = colorsBelow(language, @[line, below], 20)
+      check cut == short
+
+  test "what is open above a capped line stays open":
+    let long = "a".repeat(50)
+    for (language, above, below) in [
+      (SourceLanguage.langNim, "#[ #[", "let x = 1"),
+      (SourceLanguage.langC, "/*", "int x = 1;"),
+      (SourceLanguage.langJavaScript, "let s = `", "let x = 1"),
+      (SourceLanguage.langBash, "P=\"", "if ls; then"),
+      (SourceLanguage.langBash, "cat <<EOF", "if ls; then"),
+      (SourceLanguage.langMarkdown, "```nim", "let x = 1"),
+      (SourceLanguage.langHtml, "<script>", "let x = 1"),
+      (SourceLanguage.langJsx, "<div>", "let x = 1"),
+    ]:
+      checkpoint $language & ": " & above
+      let (cut, short) = colorsBelow(language, @[above, long, below], 20)
+      check cut == short
+
+  test "what a capped line closes stays closed":
+    let long = "a".repeat(50)
+    for (language, above, line, below) in [
+      (SourceLanguage.langJavaScript, "/*!", "*/" & long, "let x = 1"),
+      (SourceLanguage.langJavaScript, "/*!", "*/ f(\"" & long & "\")", "let x = 1"),
+      (SourceLanguage.langJavaScript, "/*!", "*/ f(`" & long & "`)", "let x = 1"),
+      (SourceLanguage.langNim, "#[ #[", "]# ]# #[ " & long & "]#", "let x = 1"),
+      (SourceLanguage.langBash, "P=\"", "${a}\"; Q=\"" & long & "\"", "if ls; then"),
+      (SourceLanguage.langHtml, "<script>", "</script><b>" & long, "<b>if</b>"),
+    ]:
+      checkpoint $language & ": " & line
+      let
+        (cut, _) = colorsBelow(language, @[above, line, below], 20)
+        (fresh, _) = colorsBelow(language, @["", below], 20)
+      check cut == fresh
+
+  test "what a capped line leaves open past the cap is open below it":
+    let
+      long = "a".repeat(50)
+      (cut, _) = colorsBelow(
+        SourceLanguage.langJavaScript, @["f(`a`, `" & long, "let x = 1"], 20
+      )
+    check cut[0] == EditorColorPairIndex.stringLit
+
+  test "what a capped line opens past the cap is open below it":
+    let long = "a;".repeat(50)
+    for (language, opener, below, color) in [
+      (
+        SourceLanguage.langJavaScript, "x = `", "let x = 1",
+        EditorColorPairIndex.stringLit,
+      ),
+      (
+        SourceLanguage.langJavaScript, "/* x", "let x = 1",
+        EditorColorPairIndex.longComment,
+      ),
+      (SourceLanguage.langC, "/* x", "int x = 1;", EditorColorPairIndex.longComment),
+    ]:
+      checkpoint $language & ": " & opener
+      let (cut, _) = colorsBelow(language, @[long & opener, below], 20)
+      check cut[0] == color
+
+  test "a long line read through a window ends as one read in one go":
+    # Tokens shorter and longer than the window, and what spans many tokens.
+    const Pieces = [
+      "`", "${", "}", "/*", "*/", "\"", "'", "f(", ")", "{", ";", "<a b=\"", "\">",
+      "</a>", "css`", "#{", "a[", "]", "$(", "/x/", "\\", "#[", "]#", "\"\"\"", "$$",
+      "[x](", "あ", "@media x{", "url(", "<script>", "</script>", "<!--", "-->",
+      "r#\"", "\"#", "[[", "]]", "a<b<c>>",
+    ]
+    var r = initRand(7)
+    proc last(
+        line: string, above: TokenizerState, language: SourceLanguage, cap: int
+    ): TokenizerState =
+      result = parseLineStates(
+        proc(i: int): string =
+          line,
+        1,
+        1,
+        above,
+        language,
+        cap,
+      ).states[0]
+      result.cut = false
+      if result.state == gtEof:
+        result.state = gtNone # Both say that nothing is open.
+
+    for language in SourceLanguage:
+      if language == SourceLanguage.langNone:
+        continue
+      for round in 0 ..< 12:
+        # What opens closes close by, as lexers look ahead only so far.
+        var line = r.sample(Pieces)
+        while line.len < 30_000:
+          if r.rand(60) == 0:
+            line.add "/*" & "b ".repeat(r.rand(6000)) & "*/"
+          else:
+            line.add "x" &
+              r.sample(["(y) ", "{y} ", "[y] ", "\"y\" ", "'y' ", "; ", "/*y*/ "])
+        line.add r.sample(Pieces)
+        checkpoint $language & " round " & $round
+        let above = TokenizerState()
+        check last(line, above, language, 20) == last(line, above, language, 0)
+
+  test "what a lexer looks ahead in a long line counts, up to a limit":
+    proc cost(language: SourceLanguage, line: string): int =
+      parseLineStates(
+        proc(i: int): string =
+          line,
+        0,
+        0,
+        TokenizerState(),
+        language,
+        3000,
+      ).cost
+
+    const Len = 240_000
+    for (language, piece) in [
+      (SourceLanguage.langBash, "a["),
+      (SourceLanguage.langScss, "a{#{"),
+      (SourceLanguage.langMarkdown, "["),
+      (SourceLanguage.langMarkdown, "\e[0;31mok \e[0m"),
+      (SourceLanguage.langJavaScript, "=/["),
+    ]:
+      checkpoint $language & ": " & piece.escape
+      let
+        looking = cost(language, piece.repeat(Len div piece.len))
+        plain = cost(language, "a ".repeat(Len div 2))
+      check looking > plain
+      # Bytes looked ahead are charged 64 to one lexed, and the head is read too.
+      check looking < plain + 2 * (MaxStateLookahead div 64) div 256
+
+  test "a lexer that looks far ahead in a long line sees what it looks for":
+    for (language, line, below) in [
+      (
+        SourceLanguage.langJavaScript,
+        "x = /[" & "\\u1234".repeat(1500) & "`]/g; f(1);",
+        "let y = 1",
+      ),
+      (SourceLanguage.langBash, "a[" & "1 + ".repeat(3000) & "1 << 2]=3", "if ls; then"),
+      (
+        SourceLanguage.langMarkdown,
+        "costs $5 " & "prose ".repeat(2000) & "then US$$ end",
+        "# Title",
+      ),
+      (
+        SourceLanguage.langMarkdown,
+        "```json {" & "\"key\": 1, ".repeat(1200) & "}```",
+        "# Title",
+      ),
+    ]:
+      checkpoint $language
+      let lines = @["", line, below]
+      check colorsBelow(language, lines, 3000).cut == colorsBelow(language, lines, 0).cut
+
+  test "a CSS value too long to read ends on its line":
+    for language in [SourceLanguage.langCss, SourceLanguage.langScss]:
+      for value in [
+        "url(data:font/woff2;base64," & "A".repeat(300_000) & ") format(\"woff2\");",
+        "a, ".repeat(100_000) & "b;",
+      ]:
+        checkpoint $language & ": " & value[0 .. 8]
+        let lines = @["@font-face {", "  src: " & value, "  font-weight: bold;"]
+        check colorsBelow(language, lines, 3000).cut ==
+          colorsBelow(language, lines, 0).cut
+
+  test "what a value too long to read is in stays open unless the line closes it":
+    let data = "A".repeat(300_000)
+    for (language, above, line, below) in [
+      (SourceLanguage.langCss, "", "a { b: url(data:" & data & ");", "  color: red;"),
+      (SourceLanguage.langCss, "", "a { b: url(\"" & data & "\");", "  color: red;"),
+      (SourceLanguage.langScss, "a {", "b { c: url(" & data & ");", "  color: red;"),
+      (SourceLanguage.langCss, "", "a { b: url(" & data & ") }", "i:hover { b: c }"),
+      (
+        SourceLanguage.langJavaScript,
+        "x = css`",
+        "a { b: url(" & data & ");",
+        "  c: d;",
+      ),
+      (SourceLanguage.langJsx, "", "x = <img src=\"" & data & "\"", "  alt=\"b\" id />"),
+      (SourceLanguage.langJsx, "", "x = <img src=\"" & data & "\" />", "let x = 1"),
+    ]:
+      checkpoint $language & ": " & line[0 .. 12] & " ... " & line[^3 .. ^1]
+      let lines = @[above, line, below]
+      check colorsBelow(language, lines, 3000).cut == colorsBelow(language, lines, 0).cut
+
+  test "data embedded in a line too long to read changes nothing below it":
+    const Base64 = Letters + Digits + {'+', '/'}
+    var
+      r = initRand(3)
+      data = newString(1_000_000)
+    for c in data.mitems:
+      c = r.sample(Base64)
+    for (language, line, below) in [
+      (SourceLanguage.langJsx, "x = <img src=\"" & data & "\" />;", "const y = 1"),
+      (
+        SourceLanguage.langJsx,
+        "x = <svg><path d=\"" & "M0 1.5L-2,3".repeat(30_000) & "\" /></svg>;",
+        "const y = 1",
+      ),
+      (
+        SourceLanguage.langCss,
+        "@font-face{src:url(data:" & data & ")}",
+        "i:hover{color:red}",
+      ),
+      (SourceLanguage.langCss, "a { b: url(" & data & ") } /* x */", "i:hover{b:c}"),
+      (SourceLanguage.langCss, "@media x { a { b: url(" & data & ") }", "  color: red;"),
+      (SourceLanguage.langScss, ".a { .b { c: url(" & data & ") }", "  color: red;"),
+      (
+        SourceLanguage.langJavaScript,
+        "const a = { logo: \"" & data & "\",",
+        "  default: 1, delete() {}",
+      ),
+      (SourceLanguage.langToml, "a = [\"" & data & "\",", "[\"b\"]"),
+      (SourceLanguage.langJavaScript, "x = '" & data & "' // it's `", "const y = 1"),
+      (
+        SourceLanguage.langJavaScript,
+        "x = 1" & " ".repeat(600) & "// `" & data,
+        "const y = 1",
+      ),
+      (SourceLanguage.langJavaScript, "x = `" & data, "const y = 1"),
+    ]:
+      checkpoint $language & ": " & line[0 .. 12] & " ... " & line[^3 .. ^1]
+      let lines = @["", line, below]
+      check colorsBelow(language, lines, 3000).cut == colorsBelow(language, lines, 0).cut
+
+  test "a comment opened amid data in a line too long to read hides its end":
+    let data = "iVBORw0KGgo".repeat(30_000)
+    for (language, line, below) in [
+      (
+        SourceLanguage.langLua,
+        "x = 1" & " ".repeat(600) & "-- " & data & " [[",
+        "local x = 1",
+      ),
+      (
+        SourceLanguage.langHaskell,
+        "x = 1" & " ".repeat(600) & "-- " & data & " {-",
+        "module A where",
+      ),
+      (SourceLanguage.langLatex, "x " & "y ".repeat(600) & "% " & data & " $", "a $b$"),
+      (
+        SourceLanguage.langLisp,
+        "x" & " ".repeat(600) & "; " & data & " \"",
+        "(defun f ())",
+      ),
+      (
+        SourceLanguage.langJavaScript,
+        "a=1;".repeat(200) & "//" & data & "`",
+        "const y = 1",
+      ),
+      (
+        SourceLanguage.langJavaScript,
+        "a=" & "b+".repeat(200) & "c=/" & "d".repeat(200) & "`/; e='" & data & "'",
+        "const y = 1",
+      ),
+    ]:
+      checkpoint $language & ": " & line[0 .. 12] & " ... " & line[^3 .. ^1]
+      let lines = @["", line, below]
+      check colorsBelow(language, lines, 3000).cut == colorsBelow(language, lines, 0).cut
+
+  test "a long run of blanks in a cut line is not the start of it":
+    for blanks in [2000, 2100, 9000]:
+      checkpoint $blanks
+      let lines =
+        @["", "key =" & " ".repeat(blanks) & "[" & "[\"x\"], ".repeat(1000), "[\"a\"]"]
+      check colorsBelow(SourceLanguage.langToml, lines, 3000).cut ==
+        colorsBelow(SourceLanguage.langToml, lines, 0).cut
+
+  test "lines are read past the cap up to a limit in all":
+    proc below(maxRead: int): TokenClass =
+      initHighlightIncremental(
+        @["/*" & "a ".repeat(5000) & "*/ `", "x"],
+        0,
+        1,
+        TokenizerState(),
+        @[],
+        SourceLanguage.langJavaScript,
+        3000,
+        maxRead,
+      ).lineStates[0].state
+
+    # In this order, as a line once read is remembered.
+    check below(0) != gtLongStringLit
+    check below(int.high) == gtLongStringLit
+
+  test "a lexer at the end of a CSS template asks for no more of a long line":
+    # The last declaration has no `;`, so the lexer looks for one up to the end.
+    let line =
+      "const B=styled.button`color:red;padding:${p=>p.theme.x}px`;".repeat(1000)
+    var g = GeneralTokenizer()
+    g.initGeneralTokenizer(line)
+    var asked = 0
+    while true:
+      lookahead = Lookahead()
+      g.getNextToken(SourceLanguage.langJavaScript)
+      if g.kind == gtEof or g.pos > line.len - 100:
+        break
+      asked += ord(lookahead.cutShort)
+    check asked == 0
+
+  test "a cut line read again gives what it gave, for what it was entered in":
+    let
+      line = "f(1); ".repeat(3000)
+      head = line[0 ..< 3000] & "\n"
+    proc ended(state: TokenClass): tuple[state: TokenizerState, read: int] =
+      stateAfterCutLine(
+        line, head, 1, TokenizerState(state: state), SourceLanguage.langJavaScript
+      )
+
+    let
+      code = ended(gtNone)
+      comment = ended(gtLongComment)
+    check comment.state.state == gtLongComment
+    check code.state.state != gtLongComment
+    check ended(gtNone) == code
+    check ended(gtLongComment) == comment
+
+  test "an HTML comment in a template goes on below a capped line":
+    let
+      lines = @["x = `", "<!-- a", "b " & "c".repeat(50), "d -->`", "let x = 1"]
+      colors = proc(cap: int): seq[EditorColorPairIndex] =
+        let h = Highlight(
+          colorSegments: initHighlightIncremental(
+            lines,
+            0,
+            lines.high,
+            TokenizerState(),
+            @[],
+            SourceLanguage.langJavaScript,
+            cap,
+          ).segments
+        )
+        for (row, column) in [(1, 0), (2, 0), (3, 0), (3, 5), (4, 0)]:
+          result.add h.getColorPair(row, column)
+    check colors(20) == colors(0)
+    check colors(0) ==
+      @[
+        EditorColorPairIndex.longComment, EditorColorPairIndex.longComment,
+        EditorColorPairIndex.longComment, EditorColorPairIndex.stringLit,
+        EditorColorPairIndex.keyword,
+      ]
+
+  test "a block scalar a capped line opens ends where its key's indent says":
+    let key = "  \"" & "kkk\\n".repeat(3000) & "\": |"
+    for lineEnd in ["", "\r"]:
+      checkpoint "line end: " & lineEnd.escape
+      let lines = @["a:", key & lineEnd, "    text", "  next: 1"]
+      check colorsBelow(SourceLanguage.langYaml, lines, 20).cut ==
+        colorsBelow(SourceLanguage.langYaml, lines, 0).cut
+
+  test "a JSX attribute a capped line leaves open is open below it":
+    let (cut, _) = colorsBelow(
+      SourceLanguage.langJsx, @["<div title=\"" & "a".repeat(50), "let x = 1"], 20
+    )
+    check cut[0] == EditorColorPairIndex.stringLit
+
+  test "a capped line too long to read goes on from where the cap cut it":
+    let long = "~".repeat(MaxStateLineLen)
+    for (language, above, line, below) in [
+      (SourceLanguage.langJavaScript, "", "f(`" & long & "`", "let x = 1"),
+      (SourceLanguage.langJavaScript, "/*!", "\0*/ f(" & long, "let x = 1"),
+      (SourceLanguage.langJavaScript, "/*!", long & "*/", "let x = 1"),
+      (SourceLanguage.langBash, "P=\"", "${a}" & long, "if ls; then"),
+      (
+        SourceLanguage.langScss,
+        "",
+        ".a { .b { c: d } /* " & long & " */",
+        "  color: red;",
+      ),
+    ]:
+      checkpoint $language & ": " & above & " " & line[0 .. 8]
+      let head = line[0 ..< 20]
+      check colorsBelow(language, @[above, line, below], 20).cut ==
+        colorsBelow(language, @[above, head, below], 20).cut
+
+  test "a heredoc a capped line opens is open below it":
+    let (cut, _) = colorsBelow(
+      SourceLanguage.langBash, @["cat <<EOF | " & "a".repeat(50), "if ls; then"], 20
+    )
+    check cut[0] == EditorColorPairIndex.stringLit
+
+  test "lines read past the cap count as more than one of a budget":
+    const cap = 20
+    let line = "f(" & "a".repeat(10_000) & ")"
+    let buf = newTextBuffer()
+    buf.language = SourceLanguage.langJavaScript
+    buf.setMaxHighlightLineLength(cap)
+    var lines = newSeq[string](300)
+    for l in lines.mitems:
+      l = line
+    discard buf.insertText(BufferPosition(line: 0, column: 0), lines.join("\n"))
+
+    var parsed: int
+    discard buf.updateHighlight(1000, parsed)
+    check parsed >= 1000
+    check buf.incrementalHighlight.settled < 50
+    while buf.continueHighlight(1000):
+      discard
+    check buf.incrementalHighlight.settled == buf.len
+
+    # An edit reads a few lines before it finds the states below unchanged.
+    discard buf.insertText(BufferPosition(line: 100, column: 0), "x")
+    var ongoing = buf.updateHighlight(100, parsed)
+    check parsed < 200
+    while ongoing:
+      ongoing = buf.continueHighlight(100, parsed)
+    check buf.matchesFullParse(cap)
+
+  proc cutLines(count, len: int, open: string, language: SourceLanguage): TextBuffer =
+    ## `count` lines past a cap of 20 that leave `open` open there.
+    result = newTextBuffer()
+    result.language = language
+    result.setMaxHighlightLineLength(20)
+    let line = open & "a".repeat(len) & (if open == "f(": ")" else: "")
+    discard result.insertText(
+      BufferPosition(line: 0, column: 0), (line & "\n").repeat(count - 1) & line
+    )
+
+  test "cut lines of a language that carries nothing over lines cost one each":
+    let buf = cutLines(300, 10_000, "\"a\": 1, ", SourceLanguage.langJson)
+    var parsed: int
+    discard buf.updateHighlight(200, parsed)
+    check parsed == 200
+    check buf.incrementalHighlight.settled == 200
+
+  test "lines of a language said to carry nothing over lines carry nothing":
+    for language in [SourceLanguage.langJson, SourceLanguage.langLog]:
+      for line in [
+        "\"a", "\"a\\", "'a", "/* a", "[{(", "\"a\": \"b\\\"", "// a", "a: |", "\\"
+      ]:
+        checkpoint $language & ": " & line
+        let (cut, _) = colorsBelow(language, @[line, "\"a\": 1"], 0)
+        let (fresh, _) = colorsBelow(language, @["", "\"a\": 1"], 0)
+        check cut == fresh
+
+  test "loading a file reads no more long lines than a budget":
+    let path = getTempDir() / "moe_test_long_lines_load.js"
+    writeFile(path, ("f(" & "a".repeat(20_000) & ")\n").repeat(300))
+    defer:
+      removeFile(path)
+    let buf = newTextBuffer()
+    require buf.loadFile(path).isOk
+    check buf.incrementalHighlight.settled in 1 .. 100
+    while buf.continueHighlight():
+      discard
+    check buf.incrementalHighlight.settled == buf.len
+
+  test "an edit among the longest lines is parsed in one call":
+    # The lines above the edit are not read again.
+    let buf = cutLines(8, MaxStateLineLen - 10, "f(", SourceLanguage.langJavaScript)
+    buf.updateHighlight()
+    for (row, text) in [(5, "x"), (3, "y"), (4, "z")]:
+      discard buf.insertText(BufferPosition(line: row, column: 0), text)
+      var parsed: int
+      check not buf.updateHighlight(1000, parsed)
+      check parsed < 1100
+
+  test "edits during a re-parse of cut lines end as a full parse":
+    var r = initRand(42)
+    const Pieces = ["`", "/*", "*/", "f(", "${", "}", "x", "\"", "\n", "\n"]
+    for round in 0 ..< 60:
+      let buf = cutLines(40, 400, "f(", SourceLanguage.langJavaScript)
+      var parsed: int
+      for edit in 0 ..< 12:
+        let
+          row = r.rand(buf.len - 1)
+          column = r.rand(min(60, buf.getLine(row).len))
+        if r.rand(3) == 0 and buf.len > 5:
+          discard buf.deleteRange(
+            BufferPosition(line: max(0, row - 1), column: 0),
+            BufferPosition(line: row, column: 0),
+          )
+        else:
+          discard
+            buf.insertText(BufferPosition(line: row, column: column), r.sample(Pieces))
+        discard buf.updateHighlight(1 + r.rand(12), parsed)
+        for _ in 0 ..< r.rand(3):
+          discard buf.continueHighlight(1 + r.rand(12))
+      discard buf.updateHighlight(50, parsed)
+      while buf.continueHighlight(50):
+        discard
+      checkpoint "round " & $round
+      check buf.matchesFullParse(20)
+
+  test "an edit of several cut lines recolors the rows below them":
+    # Few lines are read in one go here, so their states meet the old ones soon.
+    let buf = cutLines(60, 20_000, "f(", SourceLanguage.langJavaScript)
+    for row in [30, 50]:
+      discard buf.insertText(BufferPosition(line: row, column: 0), "x = 1\n")
+    buf.updateHighlight()
+    check buf.matchesFullParse(20)
+    discard buf.beginTransaction()
+    for row in [10, 30, 50]:
+      discard buf.insertText(BufferPosition(line: row, column: 0), "/* ")
+    discard buf.commitTransaction()
+    var ongoing = buf.updateHighlight(10)
+    while ongoing:
+      ongoing = buf.continueHighlight(10)
+    check buf.getColorPair(51, 0) == EditorColorPairIndex.longComment
+    check buf.matchesFullParse(20)
+
+  test "reserved words set after a load show below cut lines":
+    let path = getTempDir() / "moe_test_long_lines_todo.js"
+    writeFile(path, ("f(" & "a".repeat(20_000) & ")\n").repeat(150) & "// TODO\n")
+    defer:
+      removeFile(path)
+    let buf = newTextBuffer()
+    require buf.loadFile(path).isOk
+    buf.setReservedWords(toReservedWords(@["TODO"]))
+    while buf.continueHighlight(1000):
+      discard
+    check buf.getColorPair(150, 3) == EditorColorPairIndex.reservedWord
 
   test "incremental update stays consistent with a full capped parse":
     const cap = 10
