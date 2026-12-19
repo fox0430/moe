@@ -27,7 +27,7 @@
 ## - Auto-completion (Ctrl+N/Ctrl+P to navigate, Tab to commit)
 ## - Macro recording support
 
-import std/[options, unicode, strutils, monotimes, tables]
+import std/[options, unicode, sequtils, strutils, monotimes, tables]
 
 import pkg/results
 
@@ -145,7 +145,7 @@ proc stepOver(state: EditorState, buffer: TextBuffer) =
 
 const TypedClosers = [")", "]", "}"]
 
-proc mayReindent(buffer: TextBuffer, text: string): bool =
+proc mayReindent*(buffer: TextBuffer, text: string): bool =
   ## Whether typing `text` can change the line's indent: a closer, or, with
   ## block words, anything that ends one or goes on past it.
   text in TypedClosers or buffer.language in BlockWordLanguages
@@ -198,14 +198,23 @@ proc handleCharacterInsertion*(
   )
 
 proc handleBackspace*(
-    handler: InsertModeHandler, buffer: TextBuffer, state: EditorState
+    handler: InsertModeHandler,
+    buffer: TextBuffer,
+    state: EditorState,
+    key = KeyCombo(isSpecial: true, special: skBackspace),
 ): InsertModeResult =
-  ## Handle backspace key
+  ## Handle backspace key, pressed as `key`. One that took the closer too is
+  ## recorded as such.
+  var tookCloser = false
   buffer.keepingReindentedWord(state):
     let r = deleteBeforeCursor(buffer, state)
     if r.isErr:
       return InsertModeResult(kind: imrError, errorMessage: r.error)
-  InsertModeResult(kind: imrHandled, modeTransition: none(EditorMode))
+    tookCloser = r.get
+  result = InsertModeResult(kind: imrHandled, modeTransition: none(EditorMode))
+  if tookCloser:
+    result.typedBefore = @[TypedInput(kind: tiKey, key: key, tookCloser: true)]
+    result.keyConsumed = true
 
 proc handleDelete*(
     handler: InsertModeHandler, buffer: TextBuffer, state: EditorState
@@ -230,13 +239,23 @@ proc shiftTypingStart(state: EditorState, edits: openArray[TextEdit]) =
   state.insertStart.stop.line += edits.linesAddedAtOrAbove(start.stop.line)
 
 proc handleNewline*(
-    handler: InsertModeHandler, buffer: TextBuffer, state: EditorState
+    handler: InsertModeHandler,
+    buffer: TextBuffer,
+    state: EditorState,
+    key = KeyCombo(isSpecial: true, special: skEnter),
 ): InsertModeResult =
-  ## Handle newline insertion with auto-indentation
+  ## Handle newline insertion with auto-indentation, for the key pressed as
+  ## `key`. One that split a pair is recorded as such.
+  let
+    splits = buffer.newlineSplitsPair(state)
+    versionBefore = buffer.contentVersion
   # Call the insert_commands implementation which has auto-indent logic
   insertNewline(buffer, state)
 
-  return InsertModeResult(kind: imrHandled, modeTransition: none(EditorMode))
+  result = InsertModeResult(kind: imrHandled, modeTransition: none(EditorMode))
+  if splits and buffer.contentVersion != versionBefore:
+    result.typedBefore = @[TypedInput(kind: tiKey, key: key, splitPair: true)]
+    result.keyConsumed = true
 
 proc handleTab*(
     handler: InsertModeHandler, buffer: TextBuffer, state: EditorState
@@ -492,7 +511,7 @@ proc insertCharInSession(
   )
 
 proc backspaceInSession(
-    handler: InsertModeHandler, buffer: TextBuffer, state: EditorState
+    handler: InsertModeHandler, buffer: TextBuffer, state: EditorState, key: KeyCombo
 ): InsertModeResult =
   ## Backspace during a snippet session: a pending placeholder default is
   ## wiped wholesale (selection semantics); otherwise a plain backspace with
@@ -526,7 +545,7 @@ proc backspaceInSession(
       except IndexDefect, CatchableError:
         false
     )
-  let res = handler.handleBackspace(buffer, state)
+  let res = handler.handleBackspace(buffer, state, key)
   if res.kind != imrHandled:
     # The edit did not land; remapping against a range that was never deleted
     # would corrupt the stop coordinates.
@@ -1175,6 +1194,29 @@ proc shouldRetriggerSignatureHelp*(keyCombo: KeyCombo): bool =
   let ch = keyCombo.char.asciiChar
   ch.isSome and isRetriggerChar(ch.get)
 
+proc doing(
+    res: sink InsertModeResult,
+    handler: InsertModeHandler,
+    buffer: TextBuffer,
+    key: KeyCombo,
+    does: SpecialKey,
+): InsertModeResult =
+  ## `res` of the edit `does` makes, recorded as `key`, which is bound to it.
+  ## `.` types `key` again, and the `.` register reads what it did.
+  result = res
+  if result.kind != imrHandled or buffer.contentVersion == handler.keyStart.version:
+    return
+  result.typedBefore = @[
+    TypedInput(
+      kind: tiKey,
+      key: key,
+      does: some(does),
+      tookCloser: result.typedBefore.anyIt(it.kind == tiKey and it.tookCloser),
+      splitPair: result.typedBefore.anyIt(it.kind == tiKey and it.splitPair),
+    )
+  ]
+  result.keyConsumed = true
+
 proc handleInsertModeKey*(
     handler: InsertModeHandler,
     buffer: TextBuffer,
@@ -1249,9 +1291,9 @@ proc handleInsertModeKey*(
       # common in-session Backspace path).
       let backspaceResult =
         if state.snippetSession.active:
-          handler.backspaceInSession(buffer, state)
+          handler.backspaceInSession(buffer, state, keyCombo)
         else:
-          handler.handleBackspace(buffer, state)
+          handler.handleBackspace(buffer, state, keyCombo)
       if handler.completionManager.isPathCompletion:
         # Re-check path context after backspace
         if pathPrefixBeforeCursor(buffer, state.cursor.line, state.cursor.column).len > 0:
@@ -1355,7 +1397,7 @@ proc handleInsertModeKey*(
       return insertResult
 
     if keyCombo.isSpecial and keyCombo.special == skBackspace:
-      return handler.backspaceInSession(buffer, state)
+      return handler.backspaceInSession(buffer, state, keyCombo)
 
     if keyCombo.isSpecial and keyCombo.special == skDelete:
       if session.defaultPending and session.stops[session.index].len > 0:
@@ -1555,11 +1597,15 @@ proc handleInsertModeKey*(
         return InsertModeResult(kind: imrExecCommand, execLine: cmd.execLine)
       case cmd.commandId
       of "insert.backspace":
-        return handler.handleBackspace(buffer, state)
+        return handler.handleBackspace(buffer, state).doing(
+            handler, buffer, keyCombo, skBackspace
+          )
       of "insert.delete":
-        return handler.handleDelete(buffer, state)
+        return
+          handler.handleDelete(buffer, state).doing(handler, buffer, keyCombo, skDelete)
       of "insert.newline":
-        return handler.handleNewline(buffer, state)
+        return
+          handler.handleNewline(buffer, state).doing(handler, buffer, keyCombo, skEnter)
       else:
         return InsertModeResult(kind: imrUnhandled)
     else:
@@ -1581,11 +1627,11 @@ proc handleInsertModeKey*(
   if keyCombo.isSpecial:
     case keyCombo.special
     of skBackspace:
-      return handler.handleBackspace(buffer, state)
+      return handler.handleBackspace(buffer, state, keyCombo)
     of skDelete:
       return handler.handleDelete(buffer, state)
     of skEnter:
-      return handler.handleNewline(buffer, state)
+      return handler.handleNewline(buffer, state, keyCombo)
     of skTab:
       return handler.handleTab(buffer, state)
     of skLeft:

@@ -188,6 +188,7 @@ proc applyNormalModeResult(
           )
         # Clear replace history when entering Replace mode
         state.editState.replaceHistory = @[]
+        state.startReplaceRecord()
     return HandlerResult(
       kind: hrHandled,
       modeTransition: r.modeTransition,

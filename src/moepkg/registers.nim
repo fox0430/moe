@@ -399,7 +399,7 @@ proc setRegister*(
   ## Write the register `name` as Vim's setreg() does: the unnamed register
   ## still holds what it did, unless `name` is `"`, which writes "0 and makes
   ## it the unnamed register.
-  if not name.isValidRegisterName:
+  if not name.isWritableRegisterName:
     return err("Invalid register name: " & $name)
   if name.isBlackHoleRegisterName:
     return ok(())

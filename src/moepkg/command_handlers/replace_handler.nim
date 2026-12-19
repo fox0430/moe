@@ -41,6 +41,9 @@ type
     case kind*: ReplaceModeResultKind
     of rmrHandled:
       modeTransition*: Option[EditorMode]
+      moves*: bool
+        # A move that ends what the `.` register holds even where the cursor
+        # stays put (Home, End)
     of rmrUnhandled:
       discard
     of rmrExecCommand:
@@ -228,7 +231,11 @@ proc handleMotion*(
 
   # At an edge Vim beeps, but the keys after it still run (ins_left).
   discard handler.motionController.moveCursorByMotion(state, motionCmd)
-  return ReplaceModeResult(kind: rmrHandled, modeTransition: none(EditorMode))
+  return ReplaceModeResult(
+    kind: rmrHandled,
+    modeTransition: none(EditorMode),
+    moves: motion in {Motion.Home, Motion.End},
+  )
 
 proc handleModeSwitch*(
     handler: ReplaceModeHandler, targetMode: EditorMode

@@ -26,9 +26,11 @@ import pkg/results
 import
   ../[
     types, motion, key_bindings, config, logger, notification_popup, unicode_utils,
-    fold_open,
+    fold_open, register_names, visual_selection, modes,
   ]
 import ../buffer/[core, undo]
+from ../command_handlers/visual_commands import
+  VisopBlock, forVisop, keepsRegisters, selectionTop, takenBy
 
 type
   ## Built-in command identifiers
@@ -181,6 +183,14 @@ type
     ## Where a command takes a waiting operator: none when it acts over nothing
     ## (Vim beeps), err with a message
 
+  RegisterWrite* = enum
+    ## Whether a command writes the register it names, and in Visual over what:
+    ## a read-only register refuses it before it acts. A command `.` runs again
+    ## (`x`, a Visual `d`) or that goes on into Insert (`c`) refuses it itself.
+    rwNone
+    rwSelection ## The selection as it is (`y`, the clipboard's cut)
+    rwKeepBlock ## Its whole lines, a block as it is (`Y`)
+
   ## Command information stored in registry
   RegisteredCommand* = object
     id*: CommandId
@@ -189,6 +199,7 @@ type
     handler*: CommandHandler
     minArgs*: int
     maxArgs*: int
+    writes*: RegisterWrite
 
   ## Central command registry
   CommandRegistry* = ref object
@@ -303,6 +314,7 @@ proc register*(
     handler: CommandHandler,
     minArgs = 0,
     maxArgs = 100,
+    writes = rwNone,
 ) =
   ## Register a new command
   let cmd = RegisteredCommand(
@@ -312,6 +324,7 @@ proc register*(
     handler: handler,
     minArgs: minArgs,
     maxArgs: maxArgs,
+    writes: writes,
   )
 
   # Store in appropriate location
@@ -333,6 +346,46 @@ proc registerTarget*(registry: CommandRegistry, id: string, finder: TargetFinder
   ## Let a waiting operator act over the command `id` (`dn`), up to `finder`'s
   ## place.
   registry.targets[id] = finder
+
+proc refusesRegister*(ctx: CommandContext, operand: VisualSelection): bool =
+  ## Whether the register this command names is one a yank or a delete cannot
+  ## write: Vim beeps and does nothing but leave Visual, the cursor where the
+  ## operator over `operand` would have started. A change still goes into
+  ## Insert there, as Vim's op_change after op_delete refused.
+  result = ctx.register.isSome and not ctx.register.get.isWritableRegisterName
+  if not result:
+    return
+  ctx.state.beep()
+  if ctx.state.mode.isVisualAllMode:
+    let top = ctx.buffer.selectionTop(operand, ctx.state.tabStop)
+    # Leaving Visual saves the area `'<` and `'>` name, so the cursor moves after.
+    ctx.state.leaveVisual()
+    ctx.cursor = top
+  # Vim's operators drop curswant, refused or not.
+  ctx.state.preferredColumn = -1
+
+proc refusesRegister*(
+    ctx: CommandContext, operand: VisualSelection, area: BlockArea, change = false
+): bool =
+  ## `refusesRegister` for a Visual delete or change over `operand`, the cells
+  ## of `area` when blockwise: one that leaves the registers as they were never
+  ## gets to the register, as in Vim's op_delete.
+  ctx.register.isSome and not ctx.register.get.isWritableRegisterName and
+    not ctx.buffer.takenBy(operand, area, ctx.state.tabStop).keepsRegisters(change) and
+    ctx.refusesRegister(operand)
+
+proc refusesRegister*(ctx: CommandContext, writes = rwSelection): bool =
+  ## `refusesRegister` over what `writes` says of the selection in Visual.
+  let operand =
+    if not ctx.state.mode.isVisualAllMode:
+      VisualSelection()
+    else:
+      case writes
+      of rwNone, rwSelection:
+        ctx.state.operandSelection
+      of rwKeepBlock:
+        ctx.state.operandSelection.forVisop(vbKeep)
+  ctx.refusesRegister(operand)
 
 proc findCommand*(registry: CommandRegistry, id: CommandId): Option[RegisteredCommand] =
   ## Find a command by CommandId
@@ -375,6 +428,8 @@ proc execute*(
     return Result[(), string].err "Too many arguments: expected at most " &
       $command.maxArgs & ", got " & $args.len
 
+  if command.writes != rwNone and ctx.refusesRegister(command.writes):
+    return ok(())
   return
     try:
       command.handler(ctx, args)
@@ -402,6 +457,8 @@ proc execute*(
     return Result[(), string].err "Too many arguments: expected at most " &
       $command.maxArgs & ", got " & $args.len
 
+  if command.writes != rwNone and ctx.refusesRegister(command.writes):
+    return ok(())
   return
     try:
       command.handler(ctx, args)

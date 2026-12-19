@@ -851,6 +851,9 @@ proc putRepeatInTypeahead(e: Editor, r: HandlerResult): ReplayOutcome =
   ## recorded, so the record does not take them again.
   if e.state.pendingInput.macroState.playbackDepth >= MaxMacroRecursionDepth:
     return e.stopRecursiveMacro()
+  if r.repeatLeave and e.state.statusMessage == InsertModeMessage:
+    # Insert is left before another key is read.
+    e.state.statusMessage = ""
   let repeated = RepeatedInsert(
     typed: r.repeatTyped,
     newLine: r.repeatNewLine,
@@ -1177,20 +1180,48 @@ proc stuffKeys(e: Editor, outcome: ReplayOutcome): ReplayOutcome =
   ## unmapped, as Vim reads its stuff buffer first. They run one expansion
   ## deeper, so keys that keep stuffing keys (a register that puts in itself)
   ## end as a recursive mapping does.
+  ## An Insert record to type again goes in front of them, the Insert Ctrl-o
+  ## waits for behind them, as Vim's stuff buffer runs before its reedit.
   result = outcome
-  if e.state.stuffedKeys.len == 0:
-    return
-  var keys: seq[KeyInput]
-  for (combo, typed) in e.state.stuffedKeys:
-    keys.add KeyInput(combo: combo, remap: false, typed: typed)
-  e.state.stuffedKeys = @[]
-  var depths = e.replayDepths
-  if depths.mapExpand >= MaxMapRecursionDepth:
-    if result != roQuit:
-      result = e.stopRecursiveMapping()
-  else:
-    depths.mapExpand += 1
-  e.keyRouter.putInTypeahead(keys, depths)
+  let inserts = e.state.stuffedInserts
+  e.state.stuffedInserts = 0
+  if inserts > 0:
+    e.setInsertResumeAside()
+  if e.state.stuffedKeys.len > 0:
+    var keys: seq[KeyInput]
+    for (combo, typed) in e.state.stuffedKeys:
+      keys.add KeyInput(combo: combo, remap: false, typed: typed)
+    e.state.stuffedKeys = @[]
+    var depths = e.replayDepths
+    if depths.mapExpand >= MaxMapRecursionDepth:
+      if result != roQuit:
+        result = e.stopRecursiveMapping()
+    else:
+      depths.mapExpand += 1
+    e.keyRouter.putInTypeahead(keys, depths)
+  if inserts > 0 and e.state.editState.lastInserted.isSome:
+    let typed =
+      if result != roContinue:
+        # The stop flushes the typeahead, the record and the leave with it.
+        result
+      else:
+        e.putRepeatInTypeahead(
+          HandlerResult(
+            kind: hrRepeatInsert,
+            repeatTyped: e.state.editState.lastInserted.get,
+            repeatTimes: inserts,
+            repeatAsTyping: true,
+            repeatLeave: true,
+          )
+        )
+    if typed != roContinue:
+      # Nothing is typed, so Insert entered for it ends here.
+      if e.state.mode == EditorMode.Insert:
+        e.state.dropInsertRecord()
+        discard
+          processReplayedResult(e, e.handlerManager.leaveInsert(e), e.activeBuffer)
+      if result != roQuit:
+        result = typed
 
 proc runKey(manager: HandlerManager, e: Editor, ends: bool): ReplayOutcome
 

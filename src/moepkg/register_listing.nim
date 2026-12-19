@@ -94,10 +94,17 @@ proc listingLine*(name: char, reg: Register, width: int): string =
   "  " & reg.kind.typeLetter & "  \"" & name & "   " & reg.listingContent(width)
 
 proc registerListing*(
-    r: Registers, names: string, readSelections: bool, width: int
+    r: Registers,
+    names: string,
+    readSelections: bool,
+    width: int,
+    readOnly: openArray[(char, Register)] = [],
 ): seq[string] =
   ## What `:registers {names}` shows: the header, then the registers in
-  ## `names` that were ever written (all when empty).
+  ## `names` that were ever written (all when empty), then the read-only
+  ## ones in `readOnly` that hold something, as Vim's ex_display.
   result = @[RegisterListingHeader]
   for (name, reg) in r.listedRegisters(names, readSelections):
+    result.add listingLine(name, reg, width)
+  for (name, reg) in readOnly:
     result.add listingLine(name, reg, width)

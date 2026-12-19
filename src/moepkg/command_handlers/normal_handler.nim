@@ -651,8 +651,8 @@ proc handleNormalModeKey*(
           return NormalModeResult(kind: nmrHandled, modeTransition: none(EditorMode))
       elif registerChar == ':':
         # @: - repeat last Command mode command
-        if state.input.commandState.history.len > 0:
-          let lastCmd = state.input.commandState.history[0]
+        if state.input.commandState.lastRun.len > 0:
+          let lastCmd = state.input.commandState.lastRun
           return NormalModeResult(
             kind: nmrExecCommand,
             execLine: ExecLine(text: lastCmd),

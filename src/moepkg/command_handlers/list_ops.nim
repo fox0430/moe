@@ -23,10 +23,12 @@
 import std/[os, unicode]
 from std/strutils import splitLines
 
+import pkg/results
+
 import
   ../[
-    app_info, buffer, editor, git_conflict, hit_enter, register_listing, types,
-    unicode_utils,
+    app_info, buffer, editor, git_conflict, hit_enter, read_only_registers,
+    register_listing, registers, types, unicode_utils,
   ]
 
 import editor_ops, handler_result
@@ -119,9 +121,15 @@ proc processChangeResult*(e: Editor, r: HandlerResult): bool =
 
 proc showRegisters*(e: Editor, names: string) =
   ## Show the registers in `names`, all when empty, in a temp message.
+  var readOnly: seq[(char, Register)]
+  for name in ReadOnlyRegisterNames:
+    if names.len == 0 or name in names:
+      let text = e.state.readOnlyRegisterText(e.activeBuffer, name)
+      if text.isOk and text.get.len > 0:
+        readOnly.add (name, toRegister(text.get, isLine = false))
   e.showListing(
     e.state.registers.registerListing(
-      names, e.state.config.clipboard.enable, e.screenSize.width
+      names, e.state.config.clipboard.enable, e.screenSize.width, readOnly
     )
   )
 

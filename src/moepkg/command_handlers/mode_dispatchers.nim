@@ -310,10 +310,9 @@ proc handleInsertMode*(
   of imrTypeAgain:
     if state.editState.lastInserted.isNone:
       # Vim's E29; Ctrl-@ still leaves Insert.
-      const noneYet = "E29: No inserted text yet"
       if not r.thenLeave:
-        return HandlerResult(kind: hrError, errorMessage: noneYet)
-      state.statusMessage = noneYet
+        return HandlerResult(kind: hrError, errorMessage: NoInsertedText)
+      state.statusMessage = NoInsertedText
       return manager.leaveInsert(editor)
     return HandlerResult(
       kind: hrRepeatInsert,
@@ -493,6 +492,7 @@ proc handleVisualMode*(
 proc leaveReplace*(editor: Editor, target = EditorMode.Normal): HandlerResult =
   ## Leave Replace as Escape does, what it typed being one change.
   let buffer = editor.activeBuffer
+  editor.state.closeInsertRecord()
   var message = ""
   if buffer.inTransaction:
     let transactionResult = buffer.commitTransaction()
@@ -506,11 +506,24 @@ proc handleReplaceMode*(
 ): HandlerResult =
   ## Handle Replace mode input
   let buffer = editor.activeBuffer
-  let r = manager.replaceHandler.handleReplaceModeKey(buffer, editor.state, keyCombo)
+  let state = editor.state
+  state.noteOutsideChange()
+  let
+    cursorBefore = state.cursor
+    versionBefore = buffer.contentVersion
+    r = manager.replaceHandler.handleReplaceModeKey(buffer, state, keyCombo)
   case r.kind
   of rmrHandled:
     if r.modeTransition.isSome and r.modeTransition.get != EditorMode.Replace:
       return editor.leaveReplace(r.modeTransition.get)
+    state.noteReplaceKey(
+      buffer,
+      keyCombo,
+      reindents = not keyCombo.isSpecial and buffer.mayReindent(keyCombo.char),
+      moves = r.moves,
+      cursorBefore,
+      versionBefore,
+    )
     return HandlerResult(
       kind: hrHandled, modeTransition: r.modeTransition, statusMessage: ""
     )

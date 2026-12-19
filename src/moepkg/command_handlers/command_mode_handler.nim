@@ -159,8 +159,8 @@ proc insertPastedTextInCommand*(e: Editor, text: string) =
     e.updateSubstitutePreviewIfNeeded()
 
 proc cancelCommandLine*(e: Editor) =
-  ## Leave the command line without running it. Unlike Vim, the line does not
-  ## go into the history, since `@:` runs the newest entry.
+  ## Leave the command line without running it. Unlike in Vim, the line does
+  ## not go into the history.
   e.state.commandCompletionManager.cancelCompletion()
   endThemePreview()
   # Exit overlay and restore base mode; closing takes the `:s` preview back.
@@ -209,9 +209,9 @@ proc updateCompletionAfterTyping(e: Editor, typed: string) =
 
 proc runCommandLine(e: Editor): ReplayOutcome =
   ## Run the command line, or leave it when there is nothing after the `:`.
-  ## A line a key was typed at then goes into the history, not one a mapping
-  ## or a register ran to the end. It goes in after it ran, as Vim's
-  ## last_cmdline, which the newest entry stands for to `@:` and `":`.
+  ## A line a key was typed at then goes into the history and becomes the
+  ## last line run, not one a mapping or a register ran to the end. It goes in
+  ## after it ran, as Vim's last_cmdline.
   if e.state.input.line.text.len == 0:
     e.cancelCommandLine()
     return roContinue
@@ -224,6 +224,7 @@ proc runCommandLine(e: Editor): ReplayOutcome =
   # path and hrExecCommand (@:) share a single entry point.
   result = e.executeCommandOverlay(":" & text)
   if typed:
+    e.state.input.commandState.lastRun = text
     e.addCommandToHistory(text)
 
 proc applyCompletion(e: Editor): bool =

@@ -1106,7 +1106,7 @@ prompt has no history yet.
 | <kbd>**Delete**</kbd> | Delete the character under the cursor, or the one before it at the end; on an empty `:`, `/` or `?` line, leave it |
 | <kbd>**Ctrl**</kbd> <kbd>**u**</kbd> | Delete all the text before the cursor |
 | <kbd>**Ctrl**</kbd> <kbd>**w**</kbd> | Delete the word before the cursor |
-| <kbd>**Ctrl**</kbd> <kbd>**r**</kbd> <kbd>**Any key**</kbd> | Insert a register as if typed, with what would end the line as it is: a letter or a digit, `"`, `-`, `*`, `+`, `_`, `%` for the file name, `/` for the last search or `:` for the last command line |
+| <kbd>**Ctrl**</kbd> <kbd>**r**</kbd> <kbd>**Any key**</kbd> | Insert a register as if typed, with what would end the line as it is: a letter or a digit, `"`, `-`, `*`, `+`, `_`, `%` for the file name, `/` for the last search, `:` for the last command line or `.` for the last inserted text |
 | <kbd>**Ctrl**</kbd> <kbd>**r**</kbd> <kbd>**Ctrl**</kbd> <kbd>**r**</kbd> <kbd>**Any key**</kbd> | Insert a register, or what the keys below take, literally; Ctrl-r Ctrl-o is the same |
 | <kbd>**Ctrl**</kbd> <kbd>**r**</kbd> <kbd>**Ctrl**</kbd> <kbd>**w**</kbd> | Insert the word under the cursor; with incsearch, at the match and without what was typed of it |
 | <kbd>**Ctrl**</kbd> <kbd>**r**</kbd> <kbd>**Ctrl**</kbd> <kbd>**a**</kbd> | Insert the WORD under the cursor |

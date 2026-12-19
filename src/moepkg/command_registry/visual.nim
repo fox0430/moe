@@ -23,7 +23,8 @@ import std/options
 
 import pkg/results
 
-import ../[types, modes, visual_block]
+import
+  ../[types, modes, visual_block, visual_selection, register_names, read_only_registers]
 import ../buffer/core
 import ../command_handlers/visual_commands
 
@@ -57,8 +58,10 @@ proc operateOn(
   if not sel.active:
     return ok(())
   let shape = ctx.buffer.visualShape(sel, area, ctx.state.tabStop)
-  # As `c`, a refused operator says so in the status line only.
-  if runVisualOperator(ctx.buffer, ctx.state, op, sel, area, count, ctx.register).isOk:
+  # As `c`, an operator that fails says so in the status line only. One whose
+  # register refused it is what `.` repeats, as in Vim.
+  if (op == voDelete and ctx.refusesRegister(sel, area)) or
+      runVisualOperator(ctx.buffer, ctx.state, op, sel, area, count, ctx.register).isOk:
     ctx.recordChange(
       LastEditCommand(
         kind: lecVisualOperator,
@@ -73,8 +76,8 @@ proc handleVisualOperator*(
     ctx: CommandContext, op: VisualOperator, count = 1
 ): Result[(), string] =
   ## Act with `op` over the selection. `.` acts again over an area of the
-  ## same size at the cursor, with the same count; a refused operator leaves
-  ## what `.` repeats as it was.
+  ## same size at the cursor, with the same count; an operator that fails
+  ## leaves what `.` repeats as it was.
   let (sel, area) = ctx.buffer.operandArea(ctx.state)
   ctx.operateOn(op, sel, area, count)
 
@@ -123,26 +126,34 @@ proc handleVisualBlockAppend*(ctx: CommandContext): Result[(), string] =
   ctx.startVisualInsert(ieVisualAppend, sel, area)
   Result[(), string].ok ()
 
-proc changeOver(ctx: CommandContext, sel: VisualSelection, area: BlockArea) =
-  let shape = ctx.buffer.visualShape(sel, area, ctx.state.tabStop)
+proc changeOver(
+    ctx: CommandContext, sel: VisualSelection, area: BlockArea
+): Result[(), string] =
+  let entry = InsertEntry(
+    kind: ieVisualChange, shape: ctx.buffer.visualShape(sel, area, ctx.state.tabStop)
+  )
+  let start = ctx.buffer.selectionStart(sel, ctx.state.tabStop)
+  if ctx.refusesRegister(sel, area, change = true):
+    # Typing can start past the last character, where Normal's cursor cannot.
+    ctx.cursor = start
+    return ctx.changeRefused(entry, sel.changedBlock(area))
   visualChange(ctx.buffer, ctx.state, sel, area, ctx.register)
   ctx.cursor = ctx.state.cursor
   if ctx.state.mode == EditorMode.Insert:
-    ctx.enterInsert(InsertEntry(kind: ieVisualChange, shape: shape), 1)
+    ctx.enterInsert(entry, 1)
+  ok(())
 
 proc handleVisualChange*(ctx: CommandContext): Result[(), string] =
   ## Delete selection and enter insert mode. `.` changes an area of the same
   ## size at the cursor.
   let (sel, area) = ctx.buffer.operandArea(ctx.state)
   ctx.changeOver(sel, area)
-  Result[(), string].ok ()
 
 proc handleVisualChange*(ctx: CommandContext, inBlock: VisopBlock): Result[(), string] =
   ## Change the selection's whole lines, and a block as `inBlock` says.
   let (sel, area) = ctx.buffer.operandArea(ctx.state, inBlock)
   ctx.keepingLineEndForGv(sel):
-    ctx.changeOver(sel, area)
-  Result[(), string].ok ()
+    result = ctx.changeOver(sel, area)
 
 proc handleVisualSwapSelection*(ctx: CommandContext): Result[(), string] =
   ## Swap cursor between start and end of selection
@@ -150,18 +161,87 @@ proc handleVisualSwapSelection*(ctx: CommandContext): Result[(), string] =
   ctx.cursor = ctx.state.cursor
   Result[(), string].ok ()
 
+proc deleteForPut(
+    ctx: CommandContext, keepRegisters, forInsert: bool
+): Result[Option[bool], string] =
+  ## Delete the selection before what goes in where it was, as Vim's nv_put
+  ## for a register it does not put as text: whether that goes after the
+  ## cursor, as the delete left it short of there. None with no selection.
+  ## `forInsert` as in `visualDelete`.
+  let (sel, area) = ctx.buffer.operandArea(ctx.state)
+  if not sel.active:
+    return ok(none(bool))
+  let start =
+    case sel.kind
+    of vskBlock:
+      area.topLeft
+    of vskLine:
+      BufferPosition(line: min(sel.start.line, sel.current.line), column: 0)
+    of vskChar:
+      sel.getSelectionRange()[0]
+  let deleted = visualDelete(
+    ctx.buffer,
+    ctx.state,
+    sel,
+    area,
+    if keepRegisters:
+      some('_')
+    else:
+      none(char),
+    forInsert = forInsert,
+  )
+  if deleted.isErr:
+    return err(deleted.error)
+  ok(
+    some(
+      if sel.kind == vskLine:
+        ctx.cursor.line < start.line
+      else:
+        ctx.cursor.column < start.column
+    )
+  )
+
 proc handleVisualPaste*(
     ctx: CommandContext, args: seq[string], cursorAfter: bool = false, before = false
 ): Result[(), string] =
   ## Paste over selection (p) as many times as the given count says.
   ## `cursorAfter` is gp/gP, `before` is P/gP; P also keeps the registers.
+  let keepRegisters = before and not cursorAfter
+  if ctx.register.isSome and ctx.register.get.isReadOnlyRegisterName:
+    # `.` is typed again, not put. A read-only register that holds nothing
+    # fails only after the selection went, as Vim's nv_put.
+    let name = ctx.register.get
+    let missing = ctx.state.readOnlyRegisterError(ctx.buffer, name)
+    if name == '.' or missing.isSome:
+      let
+        anchor = ctx.state.activeWindow.visualSelection.start
+        kind = ctx.state.operandSelection.kind
+        wanted = ctx.state.wanted
+        forward = ?ctx.deleteForPut(keepRegisters, forInsert = missing.isNone)
+      if forward.isSome:
+        # `gv` selects from where the delete left the cursor: to where Visual
+        # started for `.`, as Vim's, else only where the text would have gone,
+        # as after `visualPaste`.
+        ctx.buffer.lastVisual = some(
+          VisualArea(
+            start: if missing.isNone: anchor else: ctx.cursor,
+            cursor: ctx.cursor,
+            kind: kind,
+            wanted: wanted,
+          )
+        )
+      if missing.isSome:
+        return err(missing.get)
+      if forward.isSome:
+        return ctx.putInserted(forward.get, ctx.givenCount(args), cursorAfter)
+      return ok(())
   result = visualPaste(
     ctx.buffer,
     ctx.state,
     ctx.clipboardConfig,
     cursorAfter,
     ctx.register,
-    keepRegisters = before and not cursorAfter,
+    keepRegisters = keepRegisters,
     before = before,
     count = ctx.givenCount(args),
   )
@@ -217,6 +297,7 @@ proc registerVisualCommands*(registry: CommandRegistry) =
       handleVisualYank(ctx),
     0,
     0,
+    writes = rwSelection,
   )
 
   registry.register(
@@ -227,6 +308,7 @@ proc registerVisualCommands*(registry: CommandRegistry) =
       handleVisualYank(ctx, lines = true),
     0,
     0,
+    writes = rwKeepBlock,
   )
 
   registry.register(

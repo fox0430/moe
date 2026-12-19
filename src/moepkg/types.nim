@@ -398,6 +398,9 @@ type
 
   CommandState* = object ## Command mode (ex-mode) state grouped together
     history*: seq[string] # Command history (most recent first)
+    lastRun*: string
+      # The last line run this session, as Vim's last_cmdline: what `":` and `@:`
+      # take, not the history read from disk
 
   MacroRecording* = object ## One `q<reg>...q` session
     register*: char # Register (a-z) being recorded to
@@ -422,6 +425,8 @@ type
       # What `.` repeated before the Insert record started, which Ctrl-o reads
     lastInserted*: Option[seq[TypedInput]]
       # What Ctrl-A and Ctrl-@ type again, none before any insert
+    replaceTyped*: Option[seq[TypedInput]]
+      # What Replace typed since it began or the cursor last moved, none after
     typing*: InsertTyping # The recorder of the Insert session under way
     lastFindChar*: Option[LastFindChar] # Last f/F/t/T for ; and , repeat
     replaceHistory*: seq[ReplaceHistoryEntry] # Replace mode undo history
@@ -1257,6 +1262,9 @@ type
     pendingInput*: PendingInputState # See pending_input.nim for isActive/cancelAll.
     stuffedKeys*: seq[tuple[combo: KeyCombo, typed: bool]]
       # Keys the key being run left to run next, as Vim's stuff buffer
+    stuffedInserts*: int
+      # Times the key being run left the last inserted text to type again in
+      # Insert, before `stuffedKeys`, as Vim's stuff_inserted
     beepCount*: int
       ## Times a command has beeped (`beep`); a replay compares it around a key
     keyTyped*: bool
