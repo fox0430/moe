@@ -281,7 +281,7 @@ ignoring case and `_`. `${filetype}` expands to `Name`.
 | gitConflict | bool | true | Highlight git merge conflict blocks (`<<<<<<<` / `=======` / `>>>>>>>`) |
 | gitConflictTwoColor | bool | true | Use GitHub-style two-color scheme (ours / theirs distinct); false for single red background |
 | uri | bool | true | Underline URIs |
-| maxHighlightLineLength | integer | 3000 | Stop syntax highlighting a line past this many characters (0 = unlimited). Bounds frame time on very long lines such as minified code |
+| maxHighlightLineLength | integer | 3000 | Stop syntax highlighting a line past this many characters (0 = unlimited). A line of up to 256 KiB is still read to its end, without coloring the rest, so that the lines below it get the right colors |
 <!-- AUTO-GEN:end Highlight -->
 
 

@@ -1949,13 +1949,96 @@ suite "smart_indent - reading a line where the highlight cannot tell":
 
 suite "smart_indent - lines past synmaxcol":
   test "nothing past the cap is code, wherever reading starts":
-    # The highlight reads `  g(` as code; so does the search for its opener,
-    # though it starts above the long line.
-    let long = "x".repeat(40) & " /*"
-    let buf = newBufferIn(langC, "int f() {\n" & long & "\n  g(\n  )")
-    buf.setMaxHighlightLineLength(20)
-    buf.updateHighlight()
-    check buf.closerAlignment(3, 2) == (0, 2)
+    let buf = newBufferIn(langC, "int f() {\n" & "x".repeat(40) & " g(\n  )")
+    check buf.closerAlignment(2, 2) == (0, 1)
+    for highlighted in [false, true]:
+      checkpoint $highlighted
+      buf.setMaxHighlightLineLength(20)
+      if highlighted:
+        buf.updateHighlight()
+      check buf.closerAlignment(2, 2).line == -1
+
+  test "a comment opened past the cap is open below it":
+    # The highlight and the search for an opener, which starts above the long
+    # line, both read `  g(` as a comment.
+    let buf = newBufferIn(langC, "int f() {\n" & "x".repeat(40) & " /*\n  g(\n  )")
+    let uncut = buf.closerAlignment(3, 2)
+    check uncut.line == -1
+    for highlighted in [false, true]:
+      checkpoint $highlighted
+      buf.setMaxHighlightLineLength(20)
+      if highlighted:
+        buf.updateHighlight()
+      check buf.closerAlignment(3, 2) == uncut
+
+  test "a string or comment the cap leaves open ends with its line":
+    let long = "x".repeat(40)
+    for line in ["  a = `" & long & "`;", "  /* " & long & " */", "  a(" & long & ");"]:
+      for highlighted in [false, true]:
+        checkpoint line & " " & $highlighted
+        let buf = newBufferIn(langJavaScript, "f(() => {\n" & line & "\n  g(\n  )")
+        buf.setMaxHighlightLineLength(10)
+        if highlighted:
+          buf.updateHighlight()
+        check buf.closerAlignment(3, 2) == (0, 2)
+
+  test "one open above a cut line still is below it":
+    let buf = newBufferIn(langJavaScript, "a = `\n" & "x".repeat(40) & "\n  g(\n  )")
+    let uncut = buf.closerAlignment(3, 2)
+    check uncut != (0, 2)
+    buf.setMaxHighlightLineLength(10)
+    check buf.closerAlignment(3, 2) == uncut
+
+  test "a string continued into a cut line is no code there":
+    let text = "f(\nchar *s = \"ab\\\n(" & "a".repeat(40) & "\";\n)"
+    for highlighted in [false, true]:
+      checkpoint $highlighted
+      let buf = newBufferIn(langC, text)
+      buf.setMaxHighlightLineLength(20)
+      if highlighted:
+        buf.updateHighlight()
+      check buf.closerAlignment(3, 0) == (0, 0)
+
+  test "below a cut line, a shell string is open as without the cap":
+    # The cap falls inside the string, right past an expansion and before the
+    # string, which what is open there (`$(`) has the line read for.
+    let long = "a".repeat(30)
+    for (line, below, cap) in [
+      ("P=\"aaa${b}" & long & "\"", "if ls; then\n  x\nfi", 5),
+      ("P=\"aaa${b}" & long & "\"", "if ls; then\n  x\nfi", 10),
+      ("P=$(" & long & " \"" & long, "if ls; then\")\n  x\nfi", 10),
+    ]:
+      for highlighted in [false, true]:
+        checkpoint line & " " & $cap & " " & $highlighted
+        let
+          buf = newBufferIn(langBash, line & "\n" & below)
+          uncut = buf.leadingWordAlignLine(3)
+        check uncut == (if line[2] == '$': -1 else: 1)
+        buf.setMaxHighlightLineLength(cap)
+        if highlighted:
+          buf.updateHighlight()
+        check buf.leadingWordAlignLine(3) == uncut
+
+  test "below a line too long to read, its tag is closed as in the highlight":
+    let
+      data = "a".repeat(300_000)
+      buf =
+        newBufferIn(langJsx, "if (a)\n  x = <img src=\"" & data & "\" />\n  if (b)\n")
+    for highlighted in [false, true]:
+      checkpoint $highlighted
+      buf.setMaxHighlightLineLength(3000)
+      if highlighted:
+        buf.updateHighlight()
+      let indent = buf.enterIndent(2, 8)
+      check (indent.steps, indent.alignTo) == (1, -1)
+
+  test "below a cut line, a JSX attribute value is open as without the cap":
+    let buf = newBufferIn(langJsx, "x = <a b=\"" & "c".repeat(30) & "\n(a)\">b</a>")
+    for cap in [0, 10, 15]:
+      checkpoint $cap
+      buf.setMaxHighlightLineLength(cap)
+      let read = buf.tokenLines(1, 1)
+      check read.lines[1 - read.first].inString
 
 suite "smart_indent - Nim keywords after a comment closed on the line":
   test "a block comment closed on the line does not stop the keyword indent":

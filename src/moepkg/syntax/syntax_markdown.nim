@@ -91,8 +91,11 @@ proc openingFence(lexer: GeneralTokenizer, pos: int): tuple[len, baseCol: int] =
     var q = p
     while lexer.buf[q] notin eolChars:
       if lexer.buf[q] == '`':
-        return
+        break
       inc q
+    noteLookahead(lexer.buf, pos, q)
+    if lexer.buf[q] == '`':
+      return
   let baseCol = lexer.fenceBaseCol(pos)
   if baseCol >= 0:
     result = (p - pos, baseCol)
@@ -855,6 +858,7 @@ proc markdownNextToken*(lexer: var GeneralTokenizer) =
         foundClose = true
         break
       inc lookAhead
+    noteLookahead(lexer.buf, position, lookAhead)
 
     if foundClose and lexer.buf[lookAhead + 1] == '(':
       # Link text
@@ -955,6 +959,7 @@ proc markdownNextToken*(lexer: var GeneralTokenizer) =
           hasClose = true
           break
         inc scan
+      noteLookahead(lexer.buf, position, scan)
       if hasClose:
         lexer.kind = gtStringLit
         inc position

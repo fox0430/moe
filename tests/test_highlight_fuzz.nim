@@ -2259,7 +2259,7 @@ suite "Line locality":
           (fullSegs, _) =
             initHighlightIncremental(buf, 0, buf.high, TokenizerState(), @[], lang)
           full = Highlight(colorSegments: fullSegs)
-          ih = parsedCache(parseLineStates(buf, 0, TokenizerState(), lang, 0))
+          ih = parsedCache(buf, lang)
         for _ in 0 ..< 60:
           let
             first = rng.rand(buf.high)

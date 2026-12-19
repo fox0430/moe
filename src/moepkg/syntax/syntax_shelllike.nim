@@ -456,6 +456,8 @@ proc subscriptAt(g: GeneralTokenizer, position: int): bool =
   var
     p = position + 1
     depth = 1
+  defer:
+    noteLookahead(g.buf, position, p)
   while g.buf[p] notin {'\0', '\n', '\r'}:
     case g.buf[p]
     of '[':

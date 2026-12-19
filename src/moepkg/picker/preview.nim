@@ -40,7 +40,8 @@ const
   PreviewMatchRetry = initDuration(milliseconds = 500)
     ## How long until a search that got no thread is asked for again
   PreviewReadsKept = 8
-  PreviewHighlightBudget = 2000 ## Lines highlighted a frame
+  PreviewHighlightBudget = 2000
+    ## Highlighted a frame, in lines; a long one can cost more
   Title = "Preview"
 
 type PickerPreviewView* = object

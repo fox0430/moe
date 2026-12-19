@@ -541,6 +541,8 @@ proc scanRegExp(g: GeneralTokenizer, pos: var int): bool =
   ## unchanged, when the line ends first.
   var p = pos
   var inClass = false
+  defer:
+    noteLookahead(g.buf, pos, p)
   while true:
     case g.buf[p]
     of '\0', '\n', '\r':
@@ -814,6 +816,8 @@ func opensTypeArgs(g: GeneralTokenizer, pos: int): bool =
     open = "" # Brackets, innermost last
     last = '\0' # The last character that is not a blank
     p = pos
+  defer:
+    noteLookahead(g.buf, pos, p)
   while true:
     g.skipTrivia(p)
     let c = g.buf[p]
@@ -1033,6 +1037,8 @@ func closesAhead(g: GeneralTokenizer, pos: int): bool =
     depth = 0 # Elements opened since
     braces = 0 # Containers opened since
     p = pos
+  defer:
+    noteLookahead(g.buf, pos, p)
   while g.buf[p] notin {'\r', '\n', '\0'}:
     if g.buf[p] == '{':
       inc braces
@@ -1280,6 +1286,8 @@ proc openInterpolation(g: var GeneralTokenizer) =
   g.lang.jslike.braces.add 'e'
   g.lang.jslike.setPrev(jpOperator)
 
+const PrescanCost = 8 ## Bytes looked ahead that one lexed ahead counts as.
+
 proc copyCssText(g: var GeneralTokenizer, tsMode, jsx: bool): CssTemplateText =
   ## The text of the innermost template read as CSS on the line of `g.pos`.
   ## Where it and its `${...}` end, the JS lexer finds by lexing on from
@@ -1328,6 +1336,10 @@ proc copyCssText(g: var GeneralTokenizer, tsMode, jsx: bool): CssTemplateText =
     elif f.lang.jslike.braceDepthStack.len == textBraces:
       blanks.add (holeAt, f.pos - 1)
       holeAt = -1
+  # Lexed, which costs more than a look. Whether the end of the text cut it
+  # short is up to the CSS lexer.
+  {.cast(gcsafe).}:
+    lookahead.scanned += PrescanCost * (f.pos - g.pos)
   if lineEnd >= 0:
     result.stop = lineEnd
     if g.buf[lineEnd] == '\n':
@@ -1361,7 +1373,9 @@ proc cssTemplateNextToken(g: var GeneralTokenizer, tsMode, jsx: bool) =
     return
   if g.cssTexts.len != g.lang.jslike.cssOuter.len:
     g.cssTexts.setLen g.lang.jslike.cssOuter.len
-  let held = g.cssTexts[^1]
+  let
+    held = g.cssTexts[^1]
+    cutShort = lookahead.cutShort
   if held.text.isNil or pos < held.base or pos >= held.stop:
     g.cssTexts[^1] = g.copyCssText(tsMode, jsx)
   let
@@ -1373,6 +1387,9 @@ proc cssTemplateNextToken(g: var GeneralTokenizer, tsMode, jsx: bool) =
   g.state = g.lang.css.carried
   cssNextToken(g)
   g.lang.css.carried = g.state
+  if wholeBuf[g.cssTexts[^1].stop] != '\0':
+    # The end of the copy is that of the template or the line, not of the text.
+    lookahead.cutShort = cutShort
   let hole = g.length == 2 and g.buf.opensJsHole(g.start)
   when not defined(release):
     if not hole:

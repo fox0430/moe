@@ -735,6 +735,38 @@ proc initGeneralTokenizer*(g: var GeneralTokenizer, buf: string) =
   g.hyprPart = hpKey
   g.hyprCommasToDispatcher = 0
 
+type Lookahead* = object ## What lexers read past their tokens on this thread.
+  scanned*: int ## Bytes.
+  cutShort*: bool ## The end of the text came before an answer.
+
+var lookahead* {.threadvar.}: Lookahead
+
+func noteLookahead*(buf: cstring, first, stop: int) =
+  ## A lexer looked from `first` to `stop` for what a token is. Only for scans
+  ## that may go on to the end of the line.
+  {.cast(noSideEffect), cast(gcsafe).}:
+    lookahead.scanned += stop - first
+    if buf[stop] == '\0':
+      lookahead.cutShort = true
+
+proc moveWindow*(g: var GeneralTokenizer, buf: string, by: int) =
+  ## Go on in `buf`, a window of the same text that starts `by` bytes past the
+  ## one lexed so far.
+  g.buf = buf
+  g.pos -= by
+  if g.mdMarkerEnd > 0: # Else none.
+    g.mdMarkerEnd = max(0, g.mdMarkerEnd - by)
+  g.mdBlockBase = 0
+  g.mdBlockEnd = 0
+  g.mdBlockText = nil
+  for css in g.cssTexts.mitems:
+    let start =
+      if css.textStart > 0:
+        max(0, css.textStart - by)
+      else:
+        0
+    css = CssTemplateText(textStart: start)
+
 proc scanToTerminator*(buf: cstring, pos: var int, t0, t1, t2: char): bool =
   ## Advance `pos` until the 3-byte terminator `t0 t1 t2` (consumed) or the
   ## end of the buffer. Returns true if the terminator was found. Used for

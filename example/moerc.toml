@@ -185,7 +185,7 @@ gitConflictTwoColor = true             # Use two-color scheme (ours / theirs dis
 
 uri = true                             # Underline URIs
 
-maxHighlightLineLength = 3000          # Stop syntax highlighting a line past this many characters (0 = unlimited); bounds frame time on very long lines such as minified code
+maxHighlightLineLength = 3000          # Stop syntax highlighting a line past this many characters (0 = unlimited). A line of up to 256 KiB is still read to its end, without coloring the rest
 
 [AutoBackup]
 
