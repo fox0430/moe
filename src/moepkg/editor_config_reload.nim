@@ -213,19 +213,24 @@ proc adopt(e: Editor, loaded: LoadedConfig) =
   if configChanged:
     var newConfig = loaded.config
     e.applyConfigSettings(newConfig)
-    # Keybindings are declarative: the TOML config is authoritative, so reset
+    # Command aliases/shell commands are declarative: rebuild them from the
+    # reloaded config (this drops session add/removeCommandAlias changes).
+    # Before the mappings, which are compared by what their `:` commands run.
+    e.commandConfig.applyCommandConfig(newConfig, e.commandLineParser)
+    # Keybindings are declarative too: the TOML config is authoritative, so reset
     # the user mapping layer and re-apply it (this drops session `:nmap`
     # mappings). Done here (file-change-triggered) rather than in
     # applyConfigSettings, which also runs on every keystroke in Config mode.
-    e.keyBindingRegistry.reapplyKeyMappings(newConfig.keyMapping, vr)
-    # Command aliases/shell commands are declarative too: rebuild them from the
-    # reloaded config (this drops session add/removeCommandAlias changes).
-    e.commandConfig.applyCommandConfig(newConfig, e.commandLineParser)
+    e.keyBindingRegistry.reapplyKeyMappings(
+      newConfig.keyMapping, vr, newConfig.keyFileMapping, e.commandLineParser
+    )
     applied = true
   else:
     if loaded.sources.keyMapping.content != inUse.keyMapping.content:
-      e.config.keyMapping = loaded.config.keyMapping
-      e.keyBindingRegistry.reapplyKeyMappings(e.config.keyMapping, vr)
+      e.config.keyFileMapping = loaded.config.keyFileMapping
+      e.keyBindingRegistry.reapplyKeyMappings(
+        e.config.keyMapping, vr, e.config.keyFileMapping, e.commandLineParser
+      )
       applied = true
     if loaded.sources.grammars != inUse.grammars:
       when defined(moe.matter) or defined(features.moe.matter):

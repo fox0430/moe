@@ -227,6 +227,33 @@ proc toSpecialKeyCombo*(
   if meta:
     result.modifiers.incl(kmMeta)
 
+func canonicalKey*(key: KeyCombo): KeyCombo =
+  ## The one form of the keys a terminal sends as the same bytes: Ctrl-I is Tab,
+  ## Ctrl-M is Enter, Ctrl-/ is Ctrl-_, Shift-Tab is BackTab, and Ctrl with a
+  ## character has neither case nor Shift. A key typed and a key named in a
+  ## mapping both go through it, so that they match. Ctrl-H and Ctrl-J stay apart
+  ## from Backspace and Enter, as in Vim.
+  result = key
+  if key.isSpecial:
+    if key.special in {skTab, skBackTab} and kmShift in key.modifiers:
+      result.special = skBackTab
+      result.modifiers.excl(kmShift)
+    return
+  if kmCtrl notin key.modifiers:
+    return
+  result.modifiers.excl(kmShift)
+  result.char = key.char.toLowerAscii
+  let others = result.modifiers - {kmCtrl}
+  case result.char
+  of "i":
+    result = KeyCombo(isSpecial: true, special: skTab, modifiers: others)
+  of "m":
+    result = KeyCombo(isSpecial: true, special: skEnter, modifiers: others)
+  of "/":
+    result.char = "_"
+  else:
+    discard
+
 proc parseKeyCombo*(s: string): Option[KeyCombo] =
   ## Parse a string like "C-x" or "M-w" into a KeyCombo
   ## C = Ctrl, M or A = Meta/Alt, S = Shift
@@ -304,21 +331,15 @@ proc parseKeyCombo*(s: string): Option[KeyCombo] =
       else:
         return none(KeyCombo)
 
-  # Set the modifiers once
+  # The checks below are of the key itself, not of how it was written.
   combo.modifiers = modifiers
-
-  # Ctrl+letter has no case, as in Vim: terminals send the lowercase one.
-  if not combo.isSpecial and kmCtrl in modifiers and kmShift notin modifiers:
-    combo.char = combo.char.toLowerAscii
+  combo = combo.canonicalKey
 
   # Ctrl + non-letter is undetectable, except for Ctrl-\ (0x1C) and Ctrl-_ (0x1F),
-  # which have their own control characters. Terminals send 0x1F for Ctrl-/ too,
-  # so Ctrl-/ is normalized to Ctrl-_. Multi-byte counts as non-letter.
+  # which have their own control characters. Multi-byte counts as non-letter.
   if kmCtrl in combo.modifiers and not combo.isSpecial:
-    if combo.char == "/" and kmAlt notin combo.modifiers:
-      combo.char = "_"
     let ch = combo.char.asciiChar
-    if ch.isNone or ch.get notin {'a' .. 'z', 'A' .. 'Z', '\\', '_'}:
+    if ch.isNone or ch.get notin {'a' .. 'z', '\\', '_'}:
       return none(KeyCombo)
 
   # Shift+letter: terminals send uppercase without Shift (see eventToKeyCombo).
@@ -331,12 +352,6 @@ proc parseKeyCombo*(s: string): Option[KeyCombo] =
       # Shift+non-letter (incl. multi-byte) has no shifted form; reject so
       # caller uses the literal char (e.g. "!" not "S-1").
       return none(KeyCombo)
-
-  # Normalize Shift+Tab: terminals report it as the dedicated BackTab keycode
-  # (see `eventToKeyCombo`), so "S-Tab" must map to skBackTab without Shift.
-  if kmShift in combo.modifiers and combo.isSpecial and combo.special == skTab:
-    combo.special = skBackTab
-    combo.modifiers.excl(kmShift)
 
   # Note: `S-<other special>` (e.g. `S-Enter`, `S-Backspace`, `S-Up`) is
   # accepted here, but most terminals do *not* distinguish the shifted form
@@ -434,12 +449,7 @@ proc keyNotation*(keyCombo: KeyCombo): string =
       return "<Space>"
     named.char = "Space"
   elif kmCtrl in named.modifiers:
-    let upper = named.char.toUpperAscii
-    if upper != named.char:
-      named.char = upper
-    elif upper != upper.toLowerAscii:
-      # An uppercase letter is the shifted one.
-      named.modifiers.incl(kmShift)
+    named.char = named.char.toUpperAscii
   result = keyComboToString(named)
   if named.modifiers != {} and named.char in ["<", ">"]:
     # `<M->>` is not read.
@@ -563,11 +573,6 @@ proc stringToKeyCombo*(s: string): Option[KeyCombo] =
     if specialOpt.isSome:
       var combo = specialOpt.get
       combo.modifiers = modifiers
-      # `<S-Tab>` (and the redundant `<Tab>` + Shift) collapses to skBackTab to
-      # match `parseKeyCombo` and `eventToKeyCombo`.
-      if combo.isSpecial and combo.special == skTab and kmShift in combo.modifiers:
-        combo.special = skBackTab
-        combo.modifiers.excl(kmShift)
       # Reject unreliable Space combinations to stay aligned with
       # `parseKeyCombo`:
       # - `<S-Space>` is layout-dependent — terminals deliver shifted space
@@ -578,11 +583,12 @@ proc stringToKeyCombo*(s: string): Option[KeyCombo] =
       if not combo.isSpecial and combo.char == " " and
           (kmShift in combo.modifiers or kmCtrl in combo.modifiers):
         return none(KeyCombo)
-      return some(combo)
+      return some(combo.canonicalKey)
 
     # Fall back to modifier + character key (e.g. `<C-a>`, `<M-w>`).
     if modifiers != {}:
-      return some(KeyCombo(isSpecial: false, char: key, modifiers: modifiers))
+      return
+        some(canonicalKey(KeyCombo(isSpecial: false, char: key, modifiers: modifiers)))
     return none(KeyCombo)
   else:
     # Regular character

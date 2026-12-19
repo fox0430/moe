@@ -33,7 +33,17 @@ type TerminalResult* = enum
   trSwitchToNormal # Switch to Terminal-Normal sub-mode
 
 func isCtrlChar(keyCombo: KeyCombo, chars: openArray[string]): bool =
-  not keyCombo.isSpecial and kmCtrl in keyCombo.modifiers and keyCombo.char in chars
+  ## Ctrl without Alt: a terminal sends ESC before the character for Alt.
+  not keyCombo.isSpecial and kmCtrl in keyCombo.modifiers and
+    kmAlt notin keyCombo.modifiers and keyCombo.char in chars
+
+func ctrlByte(ch: char): string =
+  ## The control character Ctrl with `ch` sends, or "".
+  case ch
+  of 'a' .. 'z', 'A' .. 'Z', '@', '[', '\\', ']', '^', '_':
+    $chr(ch.ord and 0x1f)
+  else:
+    ""
 
 proc keyComboToBytes*(keyCombo: KeyCombo): string =
   ## Convert a KeyCombo to raw terminal bytes for PTY forwarding.
@@ -104,25 +114,9 @@ proc keyComboToBytes*(keyCombo: KeyCombo): string =
       let chOpt = keyCombo.char.asciiChar
       if chOpt.isNone:
         return ""
-      let ch = chOpt.get
-      if ch >= 'a' and ch <= 'z':
-        return $chr(ch.ord - 'a'.ord + 1)
-      elif ch >= 'A' and ch <= 'Z':
-        return $chr(ch.ord - 'A'.ord + 1)
-      elif ch == '\\':
-        return TtyQuitChar
-      elif ch == ']':
-        return "\x1d" # GS
-      elif ch == '^':
-        return "\x1e" # RS
-      elif ch == '_':
-        return "\x1f" # US
-      elif ch == '@':
-        return "\x00" # NUL
-      elif ch == '[':
-        return "\x1b" # ESC
-      else:
-        return ""
+      result = chOpt.get.ctrlByte
+      if result.len > 0 and kmAlt in keyCombo.modifiers:
+        result = "\x1b" & result
     elif kmAlt in keyCombo.modifiers:
       # Alt+key -> ESC + key (ASCII only)
       let chOpt = keyCombo.char.asciiChar

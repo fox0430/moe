@@ -331,6 +331,7 @@ proc newEditorConfig*(): EditorConfig =
       languageFeatures: initTable[string, Table[string, bool]](),
     ),
     keyMapping: KeyMappingConfig(),
+    keyFileMapping: KeyMappingConfig(),
     shellCommands: initTable[string, UserCommandEntry](),
     commandAliases: initTable[string, UserCommandEntry](),
     disabledCommandAliases: @[],

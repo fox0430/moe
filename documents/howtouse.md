@@ -1295,10 +1295,15 @@ As in Vim, a mapping keeps the `<leader>` it was defined with. A `{lhs}` with a
 `<...>` that names no key, such as `<laeder>w`, is an error. The listings show
 the keys of a mapping in Vim's notation, however it was written: `C-s` as `<C-S>`.
 As in Vim, Ctrl with a letter has no case: `C-V` is the same key as `C-v`, and
-`[KeyMapping]` reports a `C-V` it is given (not Vim's `<C-V>`). After a
-`<...>`, a key name of moe's own notation, as in `<leader>Enter`, is an error:
-write it `<leader><Enter>`. Vim's `<C-[>`, `<C-@>`, `<S-Space>`, `<Nul>`, `<NL>`
-and `<Insert>` are not read: write `<Esc>` for `<C-[>`.
+`C-S-v` is that key too. `[KeyMapping]` reports a `C-V` or `C-S-v` it is given
+(not Vim's `<C-V>`), and a `C-S-/`, which is `C-/`. `C-i` is the same key as
+`Tab`, and `C-m` as `Enter`: a terminal sends the same for both. When a
+`[KeyMapping]` section names one key in two ways, the last valid one is used
+(see [Application order](configfile.md#application-order)), and the other is
+reported if it maps the key to something else. After a `<...>`, a key
+name of moe's own notation, as in `<leader>Enter`, is an error: write it
+`<leader><Enter>`. Vim's `<C-[>`, `<C-@>`, `<S-Space>`, `<Nul>`, `<NL>` and
+`<Insert>` are not read: write `<Esc>` for `<C-[>`.
 
 The `{rhs}` can take any of these forms:
 

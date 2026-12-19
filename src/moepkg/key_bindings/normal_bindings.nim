@@ -55,8 +55,7 @@ const NormalBindings: seq[tuple[key, cmd: string]] = @[
   ("C-x", "decrement-number"),
   # Jump / changelist
   ("C-o", "jump-back"),
-  ("C-i", "jump-forward"),
-  ("Tab", "jump-forward"), # Tab = Ctrl-I in terminal
+  ("Tab", "jump-forward"), # Ctrl-I
   ("g ;", "changelist-prev"),
   ("g ,", "changelist-next"),
   # Bookmarks

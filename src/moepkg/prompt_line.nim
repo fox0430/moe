@@ -59,7 +59,7 @@ proc promptKey(key: KeyCombo, typed: bool): PromptKey =
       if typed: pkLeave else: pkRun
     else:
       pkOther
-  elif key.char == "\n" or key.char == "\r" or key.isCtrl('j') or key.isCtrl('m'):
+  elif key.char == "\n" or key.char == "\r" or key.isCtrl('j'):
     pkEnter
   elif key.isCtrlC:
     pkLeave

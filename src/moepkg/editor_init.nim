@@ -23,79 +23,180 @@
 ## CommandConfig, CommandLineParser) from an `EditorConfig`. Extracted from
 ## `newEditor` (editor.nim) to keep the constructor focused.
 
-import std/[options, tables]
+import std/[options, sets, tables]
 
 import config, config_loader, command_registry, command_config, command_line, modes
 
 import key_bindings except Command
+from key_bindings/commands import sameTarget
 import keybind_config
 
-proc applyKeyMappings*(
-    registry: KeyBindingRegistry, km: KeyMappingConfig, vr: var ValidationResult
+proc applySection(
+    registry: KeyBindingRegistry,
+    vr: var ValidationResult,
+    modes: set[EditorMode],
+    label: string,
+    own, keyFile: OrderedTable[string, KeyMappingEntry],
+    parser: CommandLineParser,
 ) =
-  ## Apply user-defined key mappings from the moerc.toml [KeyMapping] section.
+  ## Apply one [KeyMapping.<label>] section to `modes`: moerc.toml's `own`
+  ## entries and then keybindings.toml's, which win over them. Of the names of
+  ## one key, the last that applies is used, but a likely command typo does not
+  ## take a key another entry of the same file maps, even in a mode that refuses
+  ## that entry. One used in no mode is reported when it is such a typo, or when
+  ## the same file maps the key to something else. One refused in a mode is
+  ## reported there, unless keybindings.toml replaces it anyway.
+  var
+    mappings: seq[
+      tuple[
+        lhs: string, e: KeyMappingEntry, keys: seq[KeyCombo], inKeyFile, isTypo: bool
+      ]
+    ] # The rest refers to an entry by its index here.
+    inUse: HashSet[int]
+    replacedBy: Table[int, int]
+    named: seq[tuple[mode: EditorMode, entry: int]]
+    applied: Table[(EditorMode, int), RuntimeKeyMapping]
+    used: Table[(EditorMode, seq[KeyCombo]), int]
+      # The entry in use for each key of a mode.
+    valid: Table[seq[KeyCombo], int]
+      # The last entry of each key that applies in some mode and is no typo.
+    refused: seq[tuple[mode: EditorMode, entry: int, err: string]]
+  for (entries, inKeyFile) in [(own, false), (keyFile, true)]:
+    for lhs, e in entries:
+      let isTypo =
+        not e.forceKeySeq and e.args.len == 0 and registry.looksLikeUnknownCommand(
+          e.rhs
+        )
+      mappings.add (lhs, e, parseLhs(lhs, registry.leader), inKeyFile, isTypo)
+
+  # The typos last, when the keys the other entries take in any mode are known.
+  for typoPass in [false, true]:
+    for mode in modes:
+      for i, m in mappings:
+        if m.isTypo != typoPass:
+          continue
+        if typoPass and m.keys in valid and
+            (mappings[valid[m.keys]].inKeyFile or not m.inKeyFile):
+          named.add (mode, i)
+          continue
+        let err = registry.addRuntimeMappingExpanded(
+          mode, m.lhs, m.e.rhs, m.e.noremap, m.e.args, m.e.forceKeySeq
+        )
+        if err.len > 0:
+          refused.add (mode, i, err)
+          continue
+        named.add (mode, i)
+        applied[(mode, i)] = registry.runtimeMappings[mode][^1]
+        used[(mode, m.keys)] = i
+        if not typoPass:
+          valid[m.keys] = max(i, valid.getOrDefault(m.keys, i))
+
+  for (mode, i, err) in refused:
+    let
+      m = mappings[i]
+      by = used.getOrDefault((mode, m.keys), -1)
+    if not m.inKeyFile and by >= 0 and mappings[by].inKeyFile:
+      continue
+    # Labelled by the section name common to moerc.toml and keybindings.toml.
+    let section =
+      if modes.len > 1:
+        label & "." & $mode
+      else:
+        label
+    vr.addError(section & "." & m.lhs, m.e.rhs, err)
+
+  for (mode, i) in named:
+    let m = mappings[i]
+    # None where a typo was passed over and the valid entry is refused.
+    let by = used.getOrDefault((mode, m.keys), -1)
+    if by < 0:
+      continue
+    if by == i:
+      inUse.incl i
+    elif m.isTypo or (
+      m.inKeyFile == mappings[by].inKeyFile and
+      not applied[(mode, i)].sameTarget(applied[(mode, by)], mode, parser)
+    ):
+      replacedBy[i] = by
+
+  # Once for the section, when what is used in every mode is known.
+  for i, m in mappings:
+    let name = label & "." & m.lhs
+    if i in inUse:
+      if m.isTypo:
+        # Applied as a key sequence, but the RHS looks like a typo'd command.
+        vr.addError(
+          name, m.e.rhs,
+          "a registered command name (treated as a key sequence; possible command typo)",
+        )
+    elif i in replacedBy:
+      let
+        by = mappings[replacedBy[i]].lhs
+        usedInstead =
+          if by == m.lhs:
+            "the entry of keybindings.toml is used"
+          else:
+            by & " is the same key and is used"
+      if m.isTypo:
+        vr.addError(
+          name,
+          m.e.rhs,
+          "a registered command name (possible command typo; " & usedInstead & ")",
+        )
+      else:
+        vr.addError(name, m.e.rhs, "one entry for a key: " & usedInstead)
+
+proc applyKeyMappings*(
+    registry: KeyBindingRegistry,
+    km: KeyMappingConfig,
+    vr: var ValidationResult,
+    keyFile = KeyMappingConfig(),
+    parser = newBuiltinCommandLineParser(),
+) =
+  ## Apply user-defined key mappings from the moerc.toml [KeyMapping] section
+  ## and from keybindings.toml (`keyFile`).
   ## This is the single point where a mapping RHS is resolved against the real
   ## command registry; failures are recorded in `vr` and skipped, so one bad
-  ## entry never aborts startup.
+  ## entry never aborts startup. `parser`, with the configured aliases, tells
+  ## what the `:` commands run.
   ##
   ## Precedence (later wins): "All" (every mode but Command) < "VisualAll"
   ## (the three visual modes) < per-mode mappings. The application order below
   ## preserves that override behaviour.
-  # `vr` is passed explicitly (not captured) since Nim cannot capture a `var`
-  # param in a nested closure.
-  proc apply(
-      vr: var ValidationResult,
-      mode: EditorMode,
-      label: string,
-      mappings: OrderedTable[string, KeyMappingEntry],
-      multi = false,
-  ) =
-    for lhs, e in mappings:
-      let
-        err = registry.addRuntimeMappingExpanded(
-          mode, lhs, e.rhs, e.noremap, e.args, e.forceKeySeq
-        )
-        # `km` is the merged keymap layer, so an entry's origin (moerc
-        # [KeyMapping.<section>] vs the top-level [<section>] of keybindings.toml)
-        # is unknown here. Label by the section name common to both files (no
-        # "KeyMapping." prefix, which would be wrong for keybindings.toml).
-        name =
-          if multi:
-            label & "." & $mode & "." & lhs
-          else:
-            label & "." & lhs
-      if err.len > 0:
-        vr.addError(name, e.rhs, err)
-      elif not e.forceKeySeq and e.args.len == 0 and
-          registry.looksLikeUnknownCommand(e.rhs):
-        # Applied as a key sequence, but the RHS looks like a typo'd command.
-        vr.addError(
-          name, e.rhs,
-          "a registered command name (treated as a key sequence; possible command typo)",
-        )
-
-  # "All" applies to every mode first (mode-specific mappings can override).
+  registry.applySection(
+    vr,
+    {EditorMode.low .. EditorMode.high} - {EditorMode.Command},
+    "All",
+    km.all,
+    keyFile.all,
+    parser,
+  )
+  registry.applySection(
+    vr,
+    {EditorMode.Visual, EditorMode.VisualBlock, EditorMode.VisualLine},
+    "VisualAll",
+    km.visualAll,
+    keyFile.visualAll,
+    parser,
+  )
   for mode in EditorMode:
-    if mode != EditorMode.Command:
-      apply(vr, mode, "All", km.all, multi = true)
-
-  # "VisualAll" applies to the three visual modes.
-  for mode in [EditorMode.Visual, EditorMode.VisualBlock, EditorMode.VisualLine]:
-    apply(vr, mode, "VisualAll", km.visualAll, multi = true)
-
-  # Per-mode mappings.
-  for mode in EditorMode:
-    apply(vr, mode, $mode, km.perMode[mode])
+    registry.applySection(
+      vr, {mode}, $mode, km.perMode[mode], keyFile.perMode[mode], parser
+    )
 
 proc reapplyKeyMappings*(
-    registry: KeyBindingRegistry, km: KeyMappingConfig, vr: var ValidationResult
+    registry: KeyBindingRegistry,
+    km: KeyMappingConfig,
+    vr: var ValidationResult,
+    keyFile = KeyMappingConfig(),
+    parser = newBuiltinCommandLineParser(),
 ) =
   ## Reset the user mapping layer to the configured state for a live config
   ## reload: clear all runtime mappings (including session `:nmap` ones, since
   ## the declarative TOML config is authoritative) and re-apply [KeyMapping].
   for mode in EditorMode:
     registry.clearRuntimeMappings(mode)
-  registry.applyKeyMappings(km, vr)
+  registry.applyKeyMappings(km, vr, keyFile, parser)
 
 proc applyCommandConfig*(
     cmdConfig: CommandConfig, editorConfig: EditorConfig, parser: CommandLineParser
@@ -147,12 +248,15 @@ proc newEditorRegistries*(
   cmdRegistry.registerBuiltinCommands
   keyRegistry.setupDefaultBindings
 
-  # Apply moerc.toml [KeyMapping] overrides on top of the default bindings.
-  keyRegistry.setLeader(editorConfig.standard.leader)
-  keyRegistry.applyKeyMappings(editorConfig.keyMapping, vr)
-
   # Load command configuration (default aliases minus disabled, user
   # [CommandAliases], [ShellCommands]) and apply it to the parser.
   cmdConfig.applyCommandConfig(editorConfig, cmdLineParser)
+
+  # Apply the [KeyMapping] overrides on top of the default bindings, after the
+  # aliases, which tell what a mapping to a `:` command runs.
+  keyRegistry.setLeader(editorConfig.standard.leader)
+  keyRegistry.applyKeyMappings(
+    editorConfig.keyMapping, vr, editorConfig.keyFileMapping, cmdLineParser
+  )
 
   result = (cmdRegistry, keyRegistry, cmdConfig, cmdLineParser)

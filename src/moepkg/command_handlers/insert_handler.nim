@@ -1161,11 +1161,6 @@ proc isCtrlR(keyCombo: KeyCombo): bool =
   not keyCombo.isSpecial and kmCtrl in keyCombo.modifiers and
     keyCombo.char.toLowerAscii == "r"
 
-proc isCtrlI(keyCombo: KeyCombo): bool =
-  ## Check if key is Ctrl+I (insert tab)
-  not keyCombo.isSpecial and kmCtrl in keyCombo.modifiers and
-    keyCombo.char.toLowerAscii == "i"
-
 proc shouldTriggerSignatureHelp*(keyCombo: KeyCombo): bool =
   ## Check if the typed character should trigger signature help
   if keyCombo.isSpecial or keyCombo.modifiers != {}:
@@ -1524,10 +1519,6 @@ proc handleInsertModeKey*(
     return InsertModeResult(
       kind: imrHandled, modeTransition: some(EditorMode.Normal), isCtrlOExit: true
     )
-
-  if keyCombo.isCtrlI:
-    # Ctrl+I - insert tab
-    return handler.handleTab(buffer, state)
 
   if keyCombo.isCtrlA or keyCombo.isCtrlAt:
     # Ctrl+A - type what was inserted last again; Ctrl+@ - and leave Insert

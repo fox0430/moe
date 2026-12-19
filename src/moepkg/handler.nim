@@ -1882,7 +1882,7 @@ proc handleKeyCombo*(e: Editor, keyCombo: KeyCombo): bool =
   ## input into Moe's `KeyCombo` type. Terminal-specific events such as Quit,
   ## paste, and mouse input remain handled by `handleEvent`.
   e.asInput:
-    result = e.noteQuit(e.dispatchKeyCombo(keyCombo))
+    result = e.noteQuit(e.dispatchKeyCombo(keyCombo.canonicalKey))
 
 proc handleInterrupt*(e: Editor): bool =
   ## Handle a frontend interrupt request, such as Ctrl-C in a terminal: the

@@ -193,6 +193,12 @@ suite "Control keys as a terminal sends them":
     for b in ['\x1c', '\x1d', '\x1e', '\x1f']:
       check keyComboToBytes(keyFromByte(b)) == $b
 
+  test "Alt with Ctrl sends ESC and the control character":
+    for b in ['\x01', '\x0e', '\x1c', '\x1d', '\x1e', '\x1f']:
+      let key =
+        eventToKeyCombo(celina.Event(kind: celina.EventKind.Key, key: mapAltKey(b))).get
+      check keyComboToBytes(key) == "\x1b" & $b
+
   test "Alt+Ctrl-\\ does not arm the Ctrl-N switch":
     let termState = newTerminalState("echo test", 80, 24)
     require termState.isOk
@@ -203,7 +209,7 @@ suite "Control keys as a terminal sends them":
     let altQuit = eventToKeyCombo(
       celina.Event(kind: celina.EventKind.Key, key: mapAltKey('\x1c'))
     ).get
-    check altQuit.char == "4"
+    check altQuit == parseKeyCombo("C-M-\\").get
     check handleTerminalModeKey(ts, altQuit) == trHandled
     check not ts.waitingForCtrlN
     check handleTerminalModeKey(ts, keyFromByte('\x0e')) == trHandled
