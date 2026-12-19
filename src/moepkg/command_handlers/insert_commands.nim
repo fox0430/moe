@@ -220,10 +220,10 @@ proc joinLineAbove(buffer: TextBuffer, state: EditorState): Result[void, string]
   state.passStop()
   ok()
 
-proc deleteCharsBefore(buffer: TextBuffer, state: EditorState): Result[void, string] =
+proc deleteCharsBefore(buffer: TextBuffer, state: EditorState): Result[bool, string] =
   ## Delete the adjacent matching brackets or quotes around the cursor, back to
   ## a soft tab stop or one character before the cursor, which is past the
-  ## start of the line.
+  ## start of the line. True when a closer after the cursor went too.
   let pos = state.cursor
   if state.autoDeleteParen:
     let currentLine = buffer.getLine(pos.line)
@@ -242,7 +242,7 @@ proc deleteCharsBefore(buffer: TextBuffer, state: EditorState): Result[void, str
         if closeResult.isErr:
           return err(closeResult.error)
         state.cursor.column -= 1
-        return ok()
+        return ok(true)
     except IndexDefect, CatchableError:
       # If accessing rune fails, fall through to normal backspace
       discard
@@ -270,17 +270,21 @@ proc deleteCharsBefore(buffer: TextBuffer, state: EditorState): Result[void, str
     if deleteResult.isErr:
       return err(deleteResult.error)
     state.cursor.column -= 1
-  ok()
+  ok(false)
 
-proc deleteBeforeCursor*(buffer: TextBuffer, state: EditorState): Result[void, string] =
+proc deleteBeforeCursor*(buffer: TextBuffer, state: EditorState): Result[bool, string] =
   ## Backspace in Insert mode: adjacent matching brackets or quotes around
   ## the cursor, a soft tab stop, a character, or the line break before the line.
+  ## True when a closer after the cursor went too.
   let pos = state.cursor
   if pos.line == 0 and pos.column == 0:
-    return ok()
+    return ok(false)
   state.stopArrow(pos)
   if pos.column == 0:
-    return buffer.joinLineAbove(state)
+    let joined = buffer.joinLineAbove(state)
+    if joined.isErr:
+      return err(joined.error)
+    return ok(false)
   result = buffer.deleteCharsBefore(state)
   state.passStop()
 
@@ -317,6 +321,15 @@ proc insertDelete*(buffer: TextBuffer, state: EditorState) =
   if r.isErr:
     state.statusMessage = r.error
 
+proc newlineSplitsPair*(buffer: TextBuffer, state: EditorState): bool =
+  ## Whether Enter at the cursor, between () [] {}, puts the closer on a line of
+  ## its own too ('bracketSplit').
+  if state.bracketSplit == bsmDisable or state.cursor.column <= 0:
+    return false
+  let line = buffer.getLine(state.cursor.line)
+  state.cursor.column < line.charLen and
+    isAdjacentBracketPair(line, state.cursor.column - 1)
+
 proc insertNewline*(buffer: TextBuffer, state: EditorState) =
   ## Handle newline insertion with optional auto-indentation
   let unkeyed = state.anchorUnkeyedEdits(buffer)
@@ -329,9 +342,7 @@ proc insertNewline*(buffer: TextBuffer, state: EditorState) =
   let currentLineText = buffer.getLine(pos.line)
 
   # Split bracket pair onto three lines when cursor sits between () [] {}
-  if state.bracketSplit != bsmDisable and pos.column > 0 and
-      pos.column < currentLineText.charLen and
-      isAdjacentBracketPair(currentLineText, pos.column - 1):
+  if buffer.newlineSplitsPair(state):
     let indented = state.bracketSplit == bsmIndent
     # Raw buffer: copied indent is unintended edit.
     let autoIndent = state.autoIndent and buffer.allowsTextTransforms

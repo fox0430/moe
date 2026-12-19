@@ -39,7 +39,7 @@ proc pasteSource(ctx: CommandContext): Result[Register, string] =
   let name = ctx.register.get('"')
   if ctx.register.isSome:
     ctx.state.statusMessage = ""
-  let source = ?ctx.buffer.putSource(ctx.state.registers, name, ctx.clipboardConfig)
+  let source = ?ctx.buffer.putSource(ctx.state, name, ctx.clipboardConfig)
   if source.isEmpty:
     return err(nothingInRegister(name))
   logDebug("paste", "Using register '" & $name & "', kind=" & $source.kind)
@@ -54,6 +54,8 @@ proc handlePut*(
   if ctx.register.isSome and ctx.register.get.isBlackHoleRegisterName:
     # The black hole register reads as nothing, and nothing is put.
     return ok(())
+  if ctx.register == some('.'):
+    return ctx.putInserted(forward, count, cursorEnd)
   let count = max(1, count)
   let source = ?ctx.pasteSource()
   let flags =
@@ -193,6 +195,9 @@ proc handleDeleteChar*(
     ctx.state.preferredColumn = -1
     ctx.recordChange(change)
     return ok(())
+  if ctx.refusesRegister():
+    ctx.recordChange(change)
+    return ok(())
 
   # Auto-delete adjacent matching brackets or quotes only (e.g., [] () {} "" '')
   if ctx.state.autoDeleteParen and actualCount == 1:
@@ -268,10 +273,16 @@ proc handleDeleteCharBefore*(ctx: CommandContext, count: int = 1): Result[(), st
   # What `.` repeats, as for `x`.
   let change =
     LastEditCommand(kind: lecDeleteChar, deleteCount: actualCount, deleteForward: false)
-
   # At the beginning of the line, as `x` at the end (Vim's `dh`).
   if ctx.cursor.column == 0:
     ctx.state.preferredColumn = -1
+    ctx.recordChange(change)
+    return ok(())
+
+  if ctx.refusesRegister():
+    # The cursor goes where `dh` would have started, as Vim's
+    # do_pending_operator.
+    ctx.cursor.column -= min(actualCount, ctx.cursor.column)
     ctx.recordChange(change)
     return ok(())
 
@@ -373,6 +384,9 @@ proc handleSubstituteChar*(
   if ctx.cursor.column >= lineContent.charLen:
     # At end of line, just enter insert mode
     return ctx.beginInsert(InsertEntry(kind: ieSubstitute), count)
+
+  if ctx.refusesRegister():
+    return ctx.changeRefused(InsertEntry(kind: ieSubstitute))
 
   # Calculate how many characters we can actually delete
   let charsAvailable = lineContent.charLen - ctx.cursor.column
@@ -695,6 +709,8 @@ proc repeatVisualInsert(ctx: CommandContext, entry: InsertEntry): Result[(), str
   of ieVisualAppend:
     visualBlockAppend(ctx.buffer, ctx.state, sel, area)
   of ieVisualChange:
+    if ctx.refusesRegister(sel, area, change = true):
+      return ctx.changeRefused(entry, sel.changedBlock(area))
     visualChange(ctx.buffer, ctx.state, sel, area, ctx.register)
   else:
     return err("Not a Visual change: " & $entry.kind)
@@ -1116,8 +1132,10 @@ proc registerEditCommands*(registry: CommandRegistry) =
         of ieVisualChange, ieVisualInsert, ieVisualAppend:
           return ctx.repeatVisualInsert(record.entry)
       of lecVisualOperator:
-        # With the count the operator had.
         let (sel, area) = ?ctx.repeatedArea(lastCmd.visualShape)
+        if lastCmd.visualOperator == voDelete and ctx.refusesRegister(sel, area):
+          return ok(())
+        # With the count the operator had.
         return runVisualOperator(
           ctx.buffer, ctx.state, lastCmd.visualOperator, sel, area, lastCmd.visualCount,
           ctx.register,

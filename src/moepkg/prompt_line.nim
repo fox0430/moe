@@ -25,7 +25,8 @@ import std/[options, strutils, unicode]
 
 import pkg/results
 
-import types, buffer, key_bindings, registers, unicode_utils, char_class
+import
+  types, buffer, key_bindings, registers, unicode_utils, char_class, read_only_registers
 
 type
   PromptKey* = enum
@@ -572,28 +573,55 @@ proc registerText(
   if key.isSpecial or key.modifiers != {} or key.char.len != 1:
     return ok(newSeq[string]())
   let name = key.char[0]
-  case name
-  of '%':
-    if b.fullPath.isNone:
-      return err("E32: No file name")
-    ok(@[b.bufferName.get])
-  of '/':
-    if state.input.search.last.pattern.len == 0:
-      return err("E35: No previous regular expression")
-    ok(@[state.input.search.last.pattern])
-  of ':':
-    if state.input.commandState.history.len == 0:
-      return err("E30: No previous command line")
-    ok(@[state.input.commandState.history[0]])
-  else:
-    if not name.isValidRegisterName:
-      return ok(newSeq[string]())
-    ok(
-      state.registers
-        .textToPut(name, state.config.clipboard)
-        .get(Register()).getContent
-        .split('\n')
+  if name.isReadOnlyRegisterName:
+    let text = ?state.readOnlyRegisterText(b, name)
+    # Only `.` has line breaks; a line feed in the others stands for a NUL.
+    return ok(
+      if name == '.':
+        text.split('\n')
+      else:
+        @[text]
     )
+  if not name.isValidRegisterName:
+    return ok(newSeq[string]())
+  ok(
+    state.registers
+      .textToPut(name, state.config.clipboard)
+      .get(Register()).getContent
+      .split('\n')
+  )
+
+proc typeInserted(line: var PromptLine, typed: openArray[TypedInput]): bool =
+  ## Type the last inserted text again on the line, as Vim's cmdline_paste_str
+  ## does, a line break as a CR. Only what edits the line runs: unlike in Vim,
+  ## none of it leaves the prompt or runs the line, so a Backspace on an empty
+  ## line, a Delete at the end and a key only Insert knows do nothing. Returns
+  ## whether the line changed.
+  let before = (line.text, line.cursor)
+  for step in typed.typedAgain:
+    case step.kind
+    of tsText:
+      line.insert(step.text.replace('\n', '\r'))
+    of tsKey:
+      let
+        key = step.key
+        edits =
+          if key.isSpecial:
+            case key.special
+            of skBackspace:
+              line.text.len > 0
+            of skDelete:
+              # There the prompt's own Delete takes the character before.
+              line.cursor < line.text.charLen
+            of skLeft, skRight:
+              true
+            else:
+              false
+          else:
+            key.isCtrl('w') or key.isCtrl('u')
+      if edits:
+        discard line.edit(key, @[])
+  (line.text, line.cursor) != before
 
 proc quoteKey(state: EditorState): KeyCombo =
   ## The key that puts the next one in as it is at the open prompt: Ctrl-V, as
@@ -617,6 +645,11 @@ proc readRegister(state: EditorState, b: TextBuffer, key: KeyCombo): LineEdit =
       key.char[0].isClipboardRegisterName
     )
   line.wait = pwNone
+  if not literally and not key.isSpecial and key.modifiers == {} and key.char == ".":
+    let typed = state.lastInsertedTyped.valueOr:
+      state.statusMessage = error
+      return leBeep
+    return if line.typeInserted(typed): lePasted else: leStill
   let found = state.registerText(b, key)
   if found.isErr:
     state.statusMessage = found.error

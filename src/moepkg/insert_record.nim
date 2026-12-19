@@ -28,6 +28,10 @@ import pkg/results
 
 import types, buffer, unicode_utils
 
+const NoInsertedText* = "E29: No inserted text yet" ## Vim's, before any Insert
+
+const InsertModeMessage* = "-- INSERT --" ## Shown while Insert is on
+
 proc repeatsTyped*(entry: InsertEntry): bool =
   ## Whether the entry's count types the text again (`3ifoo`, `2o`) rather than
   ## going to the command (`3s`, `3cw`).
@@ -101,21 +105,45 @@ proc startInsertRecord*(
 
 proc closeInsertRecord*(state: EditorState) =
   ## End what the session adds to the record: Ctrl-A types it from now on and
-  ## Escape no longer types it again.
+  ## Escape no longer types it again. What Replace typed ends the same way.
   if state.editState.typing.open:
     state.editState.typing.open = false
     state.editState.lastInserted = some(state.editState.insertRecord.typed)
+  if state.editState.replaceTyped.isSome:
+    state.editState.lastInserted = move state.editState.replaceTyped
+    state.editState.replaceTyped = none(seq[TypedInput])
   state.editState.typing.repeatsLeft = 0
+
+proc startReplaceRecord*(state: EditorState) =
+  ## Begin noting what Replace types, the last inserted text once it ends.
+  state.editState.replaceTyped = some(newSeq[TypedInput]())
+  state.settleTyping()
+
+proc noteReplaced(state: EditorState, typed: TypedInput) =
+  if state.editState.replaceTyped.isNone:
+    state.editState.replaceTyped = some(newSeq[TypedInput]())
+  state.editState.replaceTyped.get.add typed
 
 proc endInsertRecord*(state: EditorState) =
   state.closeInsertRecord()
   state.editState.typing.repeating = false
 
+proc dropInsertRecord*(state: EditorState) =
+  ## Take back the record a command just opened when nothing will be typed in
+  ## it: the last inserted text stays, and `.` repeats the change before.
+  if not state.editState.typing.open or state.editState.insertRecord.typed.len > 0:
+    return
+  state.editState.typing.open = false
+  state.editState.typing.repeatsLeft = 0
+  state.editState.lastEditCommand = state.editState.changeBefore.command
+  state.editState.insertRecord = state.editState.changeBefore.record
+
 proc addTyped(record: var InsertRecord, typed: TypedInput) =
   ## Add `typed` to the record. Text that replaces the whole of the text put in
   ## just before it (a completion cycled through) takes its place, so `.` types
   ## only the last.
-  if typed.kind == tiText and record.typed.len == 0 and typed.text.len == 0:
+  if typed.kind == tiText and record.typed.len == 0 and typed.text.len == 0 and
+      not typed.isBackspace:
     return
   if typed.kind == tiText and record.typed.len > 0:
     let last = record.typed[^1]
@@ -125,6 +153,7 @@ proc addTyped(record: var InsertRecord, typed: TypedInput) =
         kind: tiText,
         removeBefore: last.removeBefore + typed.removeBefore - last.cursorAt,
         removeAfter: last.removeAfter + typed.removeAfter,
+        isBackspace: last.isBackspace or typed.isBackspace,
         text: typed.text,
         cursorAt: typed.cursorAt,
         foldJoin: typed.foldJoin,
@@ -252,6 +281,36 @@ proc noteKey*(
     state.noteTyped([TypedInput(kind: tiKey, key: key)], cursorBefore)
   elif moves or state.cursor != cursorBefore:
     state.noteMove()
+
+proc noteReplaceKey*(
+    state: EditorState,
+    buffer: TextBuffer,
+    key: KeyCombo,
+    reindents, moves: bool,
+    cursorBefore: BufferPosition,
+    versionBefore: int,
+) =
+  ## Note what a key did in Replace, not the key, which Insert would pair or
+  ## delete a pair for when it is typed again. `reindents` if the character may
+  ## change the line's indent there. A Backspace counts even where it only
+  ## moved the cursor, as in Vim.
+  let
+    edits = buffer.contentVersion != versionBefore
+    erases = key.isSpecial and key.special == skBackspace
+  if edits or (erases and state.cursor != cursorBefore):
+    if erases:
+      state.noteReplaced(TypedInput(kind: tiText, removeBefore: 1, isBackspace: true))
+    elif key.isSpecial:
+      state.noteReplaced(TypedInput(kind: tiKey, key: key))
+    else:
+      state.noteReplaced(
+        TypedInput(kind: tiText, text: key.char, cursorAt: key.char.charLen)
+      )
+      if reindents:
+        state.noteReplaced(TypedInput(kind: tiReindent))
+  elif moves or state.cursor != cursorBefore:
+    state.noteMove()
+  state.settleTyping()
 
 proc noteTypedText*(
     state: EditorState, text: string, at: BufferPosition, foldJoin: FoldJoin

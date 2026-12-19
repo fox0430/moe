@@ -121,6 +121,17 @@ Stores the value of the last used register. After adding to a named register wit
 
 `"_` keeps nothing: `"_dd` deletes a line without changing any register.
 
+### Read-only registers
+
+| Name | Description                    |
+|------|--------------------------------|
+| .    | The last inserted text         |
+| :    | The last command line run      |
+| %    | The current file name          |
+| /    | The last search pattern        |
+
+They can be put (`"%p`), read with Ctrl-R at the command line and listed with `:registers`. As in Vim, `".p` types the last inserted text again after the cursor (`".P` before it, and in Visual mode where the selection was), and a yank or a delete into one of them beeps and does nothing. A change (`"%cw`, `"%s`) beeps too, deletes nothing and still starts Insert. One that holds nothing yet is an error (`E29`, `E30`, `E32`, `E35`); in Visual mode `p` deletes the selection first. `":` is the last command line run in this session, not one from the saved history.
+
 ### Putting
 
 Putting an empty register other than the unnamed one and the clipboard ones (`"*`, `"+`) is an error (`E353`); the unnamed one reads the system clipboard when it is empty. In Visual mode, `p` puts over the selection and stores the replaced text as a delete does, and `P` leaves the registers as they are.

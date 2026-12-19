@@ -20,6 +20,8 @@
 ## Key combinations and what Insert mode records of them, kept out of
 ## `key_bindings/registry` so `types` need not import the binding tables.
 
+import std/options
+
 import fold_join
 export fold_join
 
@@ -76,11 +78,18 @@ type
     case kind*: TypedInputKind
     of tiKey:
       key*: KeyCombo
+      does*: Option[SpecialKey]
+        # The key whose edit it made, when bound to another's (`insert-newline`)
+      tookCloser*: bool # A Backspace that took the closer after the cursor too
+      splitPair*: bool # An Enter that put the closer on a line of its own too
     of tiRight, tiReindent:
       discard
     of tiText:
       removeBefore*: int # Characters before the cursor the text replaces
       removeAfter*: int # and after it
+      isBackspace*: bool
+        # Replace's Backspace, which counts even first in a record, unlike a
+        # snippet's default taken out
       text*: string
       cursorAt*: int # Characters into `text` the cursor ends up at
       foldJoin*: FoldJoin

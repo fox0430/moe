@@ -26,7 +26,10 @@ import std/[options, strutils, unicode]
 import pkg/results
 
 import
-  ../[config, cursor_util, registers, render_utils, types, unicode_utils, wanted_column]
+  ../[
+    config, cursor_util, registers, read_only_registers, render_utils, types,
+    unicode_utils, wanted_column,
+  ]
 import ../buffer/[core, edit, fold]
 
 type
@@ -42,18 +45,29 @@ type
     last*: BufferPosition ## Its last character
 
 proc putSource*(
-    buffer: TextBuffer, registers: Registers, name: char, clipboard: ClipboardConfig
+    buffer: TextBuffer, state: EditorState, name: char, clipboard: ClipboardConfig
 ): Result[Register, string] =
   ## The register `name` as a put brings it into `buffer`, its text made fit
   ## for the buffer. Empty, it was never written and there is nothing to put
   ## (Vim's E353); what an empty yank left puts nothing, but quietly. Fails
-  ## only when reading a system selection does.
-  let reg = ?registers.textToPut(name, clipboard)
+  ## when reading a system selection does, or a read-only register that holds
+  ## nothing yet.
+  let reg =
+    if name.isReadOnlyRegisterName:
+      ?state.readOnlyRegister(buffer, name)
+    else:
+      ?state.registers.textToPut(name, clipboard)
   var lines = newSeqOfCap[string](reg.lines.len)
   case reg.kind
   of rkChars:
     for text in reg.lines:
-      lines.add buffer.preparePastedText(text)
+      lines.add(
+        if name.isReadOnlyRegisterName:
+          # One line, whatever CR it holds.
+          buffer.preparePastedRow(text)
+        else:
+          buffer.preparePastedText(text)
+      )
   of rkLines:
     # Line by line, each with its break: a CR before it goes with it, as in
     # CRLF, and one within the line breaks it.

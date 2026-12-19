@@ -141,23 +141,29 @@ proc forVisop*(sel: VisualSelection, inBlock: VisopBlock): VisualSelection =
   of vskLine:
     discard
 
-proc selectionTop(
+proc selectionStart*(
     buffer: TextBuffer, sel: VisualSelection, tabStop: int
 ): BufferPosition =
-  ## Where Vim puts the cursor for an operator over `sel`: a block's top left, a
-  ## line's first column unless the cursor came up to it from a later line. On
-  ## the line's last character at most, as in Normal mode.
-  result =
-    case sel.kind
-    of vskBlock:
-      buffer.blockArea(sel, tabStop, measureWidest = false).topLeft
-    of vskLine:
-      if sel.current.line < sel.start.line:
-        sel.current
-      else:
-        BufferPosition(line: sel.start.line, column: 0)
-    of vskChar:
-      sel.getSelectionRange()[0]
+  ## Where Vim starts an operator over `sel`: a block's top left, a line's first
+  ## column unless the cursor came up to it from a later line. It can be past
+  ## the line's last character, as the cursor can in Visual.
+  case sel.kind
+  of vskBlock:
+    buffer.blockArea(sel, tabStop, measureWidest = false).topLeft
+  of vskLine:
+    if sel.current.line < sel.start.line:
+      sel.current
+    else:
+      BufferPosition(line: sel.start.line, column: 0)
+  of vskChar:
+    sel.getSelectionRange()[0]
+
+proc selectionTop*(
+    buffer: TextBuffer, sel: VisualSelection, tabStop: int
+): BufferPosition =
+  ## Where an operator over `sel` leaves the cursor: where it starts, but on the
+  ## line's last character at most, as in Normal mode.
+  result = buffer.selectionStart(sel, tabStop)
   clampCursorToLastChar(result, buffer.getLine(result.line).charLen)
 
 proc openCommandLine*(buffer: TextBuffer, state: EditorState, after = "") =
@@ -225,7 +231,20 @@ proc undoCursor(sel: VisualSelection, area: BlockArea): BufferPosition =
   of vskChar:
     sel.getSelectionRange()[0]
 
-proc keepsRegisters(taken: Register, change = false): bool =
+proc takenBy*(
+    buffer: TextBuffer, sel: VisualSelection, area: BlockArea, tabStop: int
+): Register =
+  ## What a delete of `sel`, the cells of `area` when blockwise, takes.
+  case sel.kind
+  of vskBlock:
+    buffer.takenBlock(area, tabStop)
+  of vskLine:
+    lineRegister(buffer, sel)
+  of vskChar:
+    let (selStart, selEnd) = sel.getSelectionRange()
+    toRegister(buffer.getTextInRange(selStart, selEnd), false)
+
+proc keepsRegisters*(taken: Register, change = false): bool =
   ## A Visual delete or change that took `taken` leaves the registers as they
   ## were, as Vim's op_delete does over an empty region (`v` on the empty last
   ## line, oap->empty) and for a delete, not a change, within one empty line
@@ -298,14 +317,17 @@ proc visualDelete*(
     sel: VisualSelection,
     area: BlockArea,
     register = none(char),
+    forInsert = false,
 ): Result[(), string] =
   ## Delete `sel`, the cells of `area` when blockwise, into `register` (else
-  ## the delete registers) and return to previous mode
+  ## the delete registers) and return to previous mode. `forInsert` leaves the
+  ## transaction open for the Insert the caller enters, so one undo takes back
+  ## both.
   if not sel.active:
     return ok(())
   var deleted: Register
 
-  let txr = withTransaction(buffer, "Visual delete", some(undoCursor(sel, area))):
+  template deleteSelection() =
     case sel.kind
     of vskBlock:
       checkVisualEdit(state, deleteBlockSelection(buffer, state, area, deleted))
@@ -314,13 +336,23 @@ proc visualDelete*(
     of vskChar:
       let (selStart, selEnd) = sel.getSelectionRange()
 
-      deleted = toRegister(buffer.getTextInRange(selStart, selEnd), false)
+      deleted = buffer.takenBy(sel, area, state.tabStop)
 
       checkVisualEdit(state, buffer.deleteRange(selStart, selEnd))
       state.cursor = selStart
+
+  let
+    undoAt = undoCursor(sel, area)
+    txr =
+      if forInsert:
+        withTransactionForInsert(buffer, "Visual delete", undoAt):
+          deleteSelection()
+      else:
+        withTransaction(buffer, "Visual delete", some(undoAt)):
+          deleteSelection()
   failedVisualEdit(state, txr)
 
-  # Registers are outside the buffer transaction, so store after commit.
+  # Registers are outside the buffer transaction, so store after the delete.
   if not deleted.keepsRegisters:
     state.registers.storeDeleted(register, deleted)
 
@@ -762,7 +794,7 @@ proc visualChange*(
         checkVisualEdit(state, buffer.emptyLinesForChange(state, startLine, endLine))
       of vskChar:
         let selEnd = sel.getSelectionRange()[1]
-        deleted = toRegister(buffer.getTextInRange(undoAt, selEnd), false)
+        deleted = buffer.takenBy(sel, area, state.tabStop)
 
         checkVisualEdit(state, buffer.deleteRange(undoAt, selEnd))
 
@@ -836,7 +868,7 @@ proc visualPaste*(
   if not sel.active:
     return
   let regName = register.get('"')
-  let source = buffer.putSource(state.registers, regName, clipboardConfig).valueOr:
+  let source = buffer.putSource(state, regName, clipboardConfig).valueOr:
     state.leaveVisual()
     return Result[(), string].err(error)
   let
@@ -911,7 +943,7 @@ proc visualPaste*(
       flags.incl pfLines
     of vskChar:
       let (selStart, selEnd) = sel.getSelectionRange()
-      deleted = toRegister(buffer.getTextInRange(selStart, selEnd), false)
+      deleted = buffer.takenBy(sel, cells, state.tabStop)
       checkPasteErr(buffer.deleteRange(selStart, selEnd))
       state.cursor = selStart
       clampCursorToLastChar(state.cursor, buffer.getLine(selStart.line).charLen)

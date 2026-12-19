@@ -1170,8 +1170,8 @@ suite "HandlerManager - Repeat last Command mode command (@:)":
     let state = createTestState()
     let viewport = createTestViewport()
 
-    # Set up command history (":set number" was the last command)
-    state.input.commandState.history = @["set number"]
+    # ":set number" was the last command line run
+    state.input.commandState.lastRun = "set number"
 
     # Simulate @: via keybinding registry: @ builds sequence, : completes it
     let atKey = KeyCombo(isSpecial: false, char: "@", modifiers: {})
@@ -1191,14 +1191,15 @@ suite "HandlerManager - Repeat last Command mode command (@:)":
     check colonResult.execLine.text == "set number"
     check colonResult.execCommandCount == 1
 
-  test "@: with no command history shows error":
+  test "@: with no command line run yet shows error, whatever the history holds":
+    # Vim 9.2: E30 at startup though viminfo filled the history.
     let manager = createTestManager()
     let buffer = newTextBuffer()
     discard buffer.insertText(BufferPosition(line: 0, column: 0), "hello")
     let state = createTestState()
     let viewport = createTestViewport()
 
-    state.input.commandState.history = @[]
+    state.input.commandState.history = @["wq"]
 
     let atKey = KeyCombo(isSpecial: false, char: "@", modifiers: {})
     discard manager.handleNormalMode(
@@ -1220,7 +1221,7 @@ suite "HandlerManager - Repeat last Command mode command (@:)":
     let state = createTestState()
     let viewport = createTestViewport()
 
-    state.input.commandState.history = @["set number"]
+    state.input.commandState.lastRun = "set number"
 
     # Type "3@:" (count 3, then @:)
     let threeKey = KeyCombo(isSpecial: false, char: "3", modifiers: {})

@@ -105,7 +105,7 @@ suite ":registers":
   proc testEditor(): Editor =
     let config = newEditorConfig()
     config.clipboard.enable = false
-    newEditor(config)
+    result = newEditor(config)
 
   test "Shows the listing in a temp message":
     let e = testEditor()

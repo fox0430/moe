@@ -54,7 +54,18 @@ proc isBlackHoleRegisterName*(c: char): bool =
   ## Check if character is the black hole register name (_)
   c == '_'
 
-proc isValidRegisterName*(c: char): bool =
-  ## Check if character is any valid register name
+proc isReadOnlyRegisterName*(c: char): bool =
+  ## The registers only read, as Vim's: the last inserted text (.), the last
+  ## command line (:), the file name (%) and the last search pattern (/).
+  c in {'.', ':', '%', '/'}
+
+proc isWritableRegisterName*(c: char): bool =
+  ## The registers a yank, a delete or setreg() writes, as Vim's
+  ## valid_yank_reg(writing).
   c.isNamedRegisterName or c.isNumberRegisterName or c.isSmallDeleteRegisterName or
     c.isClipboardRegisterName or c.isBlackHoleRegisterName or c == '"'
+
+proc isValidRegisterName*(c: char): bool =
+  ## The registers `"x` names and a put or Ctrl-R reads: the writable ones and
+  ## the read-only ones.
+  c.isWritableRegisterName or c.isReadOnlyRegisterName

@@ -114,4 +114,5 @@ proc registerClipboardCommands*(registry: CommandRegistry) =
       handleClipboardCut(ctx),
     0,
     0,
+    writes = rwSelection,
   )

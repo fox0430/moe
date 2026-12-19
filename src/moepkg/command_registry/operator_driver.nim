@@ -470,6 +470,25 @@ proc finishOperator*(
   if (target.get.start < target.get.finish or target.get.motionType == mtLinewise) and
       ctx.buffer.foldState.getCollapsedFoldAt(ctx.cursor.line).isSome:
     ctx.cursor = BufferPosition(line: ctx.buffer.foldStart(ctx.cursor.line), column: 0)
+  template rememberOperator() =
+    ctx.recordChange(
+      LastEditCommand(
+        kind: lecOperatorMotion, operator: op.operatorType, operand: operand
+      )
+    )
+
+  # A delete or a change that takes nothing never gets to the register, as in
+  # Vim's op_delete; a yank of nothing does.
+  if (
+    op.operatorType == OpYank or
+    (op.operatorType in {OpDelete, OpChange} and not range.isEmpty)
+  ) and ctx.refusesRegister:
+    if op.operatorType == OpChange:
+      return ctx.changeRefused(InsertEntry(kind: ieChange, operand: operand))
+    if op.operatorType == OpDelete:
+      # `.` is refused again, as in Vim, which notes the command first.
+      rememberOperator()
+    return ok(())
   let opResult = executeOperatorOnRange(
     ctx, op.operatorType, range, op.operatorCount, some(op.topLine)
   )
@@ -482,11 +501,7 @@ proc finishOperator*(
     # What is typed next belongs to the change, so Insert records it.
     ctx.enterInsert(InsertEntry(kind: ieChange, operand: operand), 1)
   else:
-    ctx.recordChange(
-      LastEditCommand(
-        kind: lecOperatorMotion, operator: op.operatorType, operand: operand
-      )
-    )
+    rememberOperator()
   ok(())
 
 proc repeatOperator*(

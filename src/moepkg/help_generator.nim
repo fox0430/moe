@@ -736,7 +736,7 @@ const CommandLineEditingCommands*: HelpGroup = HelpGroup(
     HelpEntry(
       syntax: "Ctrl-r any",
       description:
-        "Insert a register as if typed, with what would end the line as it is: a letter or a digit, `\"`, `-`, `*`, `+`, `_`, `%` for the file name, `/` for the last search or `:` for the last command line",
+        "Insert a register as if typed, with what would end the line as it is: a letter or a digit, `\"`, `-`, `*`, `+`, `_`, `%` for the file name, `/` for the last search, `:` for the last command line or `.` for the last inserted text",
     ),
     HelpEntry(
       syntax: "Ctrl-r Ctrl-r any",
