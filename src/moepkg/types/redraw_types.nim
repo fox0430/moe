@@ -33,7 +33,7 @@ type
     rrReload ## The config was read again
     rrHighlight ## Highlighting went on over frames
     rrScroll ## A smooth scroll is under way
-    rrPicker ## The picker's preview read or colored more
+    rrPicker ## The picker's preview read or colored more, or its matches were found
 
   WindowFrameKey* = object
     ## What a window shows, as far as a frame can tell without drawing it.

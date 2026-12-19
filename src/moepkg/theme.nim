@@ -77,6 +77,8 @@ const PickerColorFallbacks* = [
   (EditorColorPairIndex.pickerPreview, EditorColorPairIndex.picker),
   # The hit's line, as telescope's TelescopePreviewLine links to Visual.
   (EditorColorPairIndex.pickerPreviewLine, EditorColorPairIndex.selectArea),
+  # A grep's match, as telescope's TelescopePreviewMatch links to Search.
+  (EditorColorPairIndex.pickerPreviewMatch, EditorColorPairIndex.searchResult),
 ]
 
 proc withPickerLinks*(colors: ThemeColors): ThemeColors =
@@ -381,6 +383,7 @@ const DefaultColors*: ThemeColors = withPickerLinks(
     EditorColorPairIndex.pickerDetail: ColorPair(),
     EditorColorPairIndex.pickerPreview: ColorPair(),
     EditorColorPairIndex.pickerPreviewLine: ColorPair(),
+    EditorColorPairIndex.pickerPreviewMatch: ColorPair(),
 
     # Notification popup
     EditorColorPairIndex.notificationPopupInfo: makeColorPair("#ffffff", "#323232"),
@@ -804,6 +807,7 @@ const LightColors*: ThemeColors = withPickerLinks(
       EditorColorPairIndex.pickerDetail: ColorPair(),
       EditorColorPairIndex.pickerPreview: ColorPair(),
       EditorColorPairIndex.pickerPreviewLine: ColorPair(),
+      EditorColorPairIndex.pickerPreviewMatch: ColorPair(),
 
       # Notification popup
       EditorColorPairIndex.notificationPopupInfo: makeColorPair("#000000", "#d0d0d0"),

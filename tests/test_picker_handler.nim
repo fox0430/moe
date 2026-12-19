@@ -699,11 +699,11 @@ suite "picker: the screen":
     const
       Fgs = [
         "#ff0000", "#00ff00", "#0000ff", "#ffff00", "#ff00ff", "#00ffff", "#ff8700",
-        "#87ff00", "#ffafd7",
+        "#87ff00", "#ffafd7", "#d7af00",
       ]
       Bgs = [
         "#5f0000", "#005f00", "#00005f", "#5f5f00", "#5f005f", "#005f5f", "#875f00",
-        "#5f8700", "#00875f",
+        "#5f8700", "#00875f", "#5f5f87",
       ]
     for i, (picker, _) in PickerColorFallbacks:
       colors[picker] = ColorPair(

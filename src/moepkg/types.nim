@@ -51,7 +51,7 @@ import
   types/key_combo_types,
   types/background_process_types,
   types/picker_types,
-  picker/matching,
+  picker/[matching, preview_matches],
   types/redraw_types,
   config,
   config_sources,
@@ -2049,6 +2049,7 @@ proc exitOverlay*(state: EditorState, kind: OverlayKind) =
       # Nor are the files read for the preview kept: a resume reads again.
       state.picker.preview.reads = @[]
       state.picker.stopListing()
+      dropPreviewMatches()
       # The items and lists are the session's alone from here on.
       stopMatching(state.picker.matchState)
       state.lastPicker = state.picker

@@ -52,7 +52,7 @@ import
   signature_help, hover_popup, modes, notification_popup, unicode_utils, motion, buffer,
   lsp_integration, editor_window_layout, editor_notify, macro_recording, page_scroll,
   search_ops, fold_open
-import picker/[render, layout, preview, files]
+import picker/[render, layout, preview, preview_matches, files]
 
 export editor_notify
 
@@ -576,6 +576,7 @@ proc updateForFrame*(
     if shownAdvanced:
       e.state.redraw.request(rrHighlight)
 
+  freeEndedMatches()
   # The preview of an open picker: a file it read is a buffer of no window.
   if e.state.isPickerOverlay:
     let layout = e.state.pickerScreenLayout(area.width, area.height)
@@ -589,6 +590,13 @@ proc updateForFrame*(
   e.state.updateSearchCount(e.activeBuffer())
   for window in e.windowManager.windows:
     window.viewport.noteHeight()
+
+  if e.state.isPickerOverlay:
+    # After the layout, so for the rows the draw shows.
+    e.advancePreviewMatches(
+      e.state.pickerScreenLayout(area.width, area.height).preview,
+      frameStart + PickerSpareTime,
+    )
 
   # After the layout: the size follows the screen cursor.
   if e.state.lspCache.hoverPopup.isActive():

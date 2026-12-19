@@ -17,7 +17,9 @@
 #                                                                              #
 #[############################################################################]#
 
-import std/[importutils, monotimes, os, strutils, unicode, unittest]
+import
+  std/
+    [atomics, importutils, monotimes, options, os, strutils, tables, unicode, unittest]
 from std/times import initDuration
 
 import pkg/results
@@ -30,7 +32,9 @@ import
   ]
 import ../src/moepkg/syntax/tokenizer
 import ../src/moepkg/command_handlers/result_processor
+import ../src/moepkg/chunk_pool
 import ../src/moepkg/picker/[layout, render, session]
+import ../src/moepkg/picker/preview_matches {.all.}
 import ../src/moepkg/picker/preview {.all.}
 import ../src/moepkg/buffer/core {.all.}
 import highlight_test_helper
@@ -852,3 +856,534 @@ suite "picker preview: layout":
     let l = pickerLayout(120, 40, 2)
     check l.preview.height == 0
     check l.list.width == l.frame.width - 2
+
+proc openGrepPicker(
+    e: Editor,
+    path: string,
+    line, column: int,
+    pattern: string,
+    fixed = false,
+    caseMode = pscSensitive,
+) =
+  ## A picker over the active window with a hit at `line` and `column` of
+  ## `path`, as a search for `pattern` listed it, its preview read.
+  let entry = PickerEntry(
+    key: "hit",
+    display: "hit",
+    target:
+      PickerTarget(kind: ptkLocation, locPath: path, locLine: line, locColumn: column),
+  )
+  let spec = PickerSearchSpec(
+    root: dir, pattern: pattern, fixed: fixed, caseMode: caseMode, crlf: true
+  )
+  e.state.enterPickerOverlay(
+    PickerSession(
+      title: "Grep",
+      items: @[entry].toPickerItems,
+      previews: true,
+      run: PickerRun(kind: prkSearch, spec: spec),
+    ),
+    "",
+    e.activeWindow,
+  )
+  e.state.picker.advancePicker("", fuzzy = true)
+  e.settlePreview()
+
+proc awaitMatches(e: Editor, rect: PickerRect) =
+  ## Find the matches of the preview at `rect`, however long it takes.
+  e.advancePreviewMatches(rect)
+  while e.state.picker.preview.matches.ticket != 0:
+    sleep(1)
+    e.advancePreviewMatches(rect)
+
+proc holdThread(
+    held: ptr Atomic[bool], first, last: int
+) {.nimcall, gcsafe, raises: [].} =
+  while held[].load:
+    sleep(1)
+
+template holdingThread(body: untyped) =
+  ## Run `body` with the matching thread kept busy, so no search asked for ends.
+  block:
+    var held: Atomic[bool]
+    held.store(true)
+    let holding = pool.startChunks(1, 1, holdThread, addr held)
+    check holding.hasWorkers
+    try:
+      body
+    finally:
+      held.store(false)
+      holding.wait()
+
+proc drawPreview(e: Editor, width, height: int): Buffer =
+  result = newBuffer(width, height)
+  e.renderPickerPreview(
+    result,
+    PickerRect(x: 0, y: 0, width: width, height: height),
+    e.pickerPreviewView(height),
+  )
+
+proc preview(e: Editor, width = 30, height = 5): Buffer =
+  ## The preview drawn with its matches found.
+  e.awaitMatches(PickerRect(x: 0, y: 0, width: width, height: height))
+  e.drawPreview(width, height)
+
+proc lit(screen: Buffer, y: int): string =
+  ## The row's symbols in `pickerPreviewMatch`'s background, `.` for others.
+  let bg = getThemeStyle(EditorColorPairIndex.pickerPreviewMatch).bg
+  for x in 1 ..< screen.area.width:
+    let cell = screen[x, y]
+    result.add(if cell.style.bg == bg: cell.symbol else: ".")
+  result = result.strip(leading = false, chars = {'.'})
+
+suite "picker preview: a search's matches":
+  setup:
+    createDir(dir)
+  teardown:
+    removeDir(dir)
+
+  test "Every match in the lines shown, in pickerPreviewMatch's colors":
+    let e = newPreviewEditor()
+    let a = dir / "a.txt"
+    writeFile(a, "foo fooo bar\nbar fo\nnone\n")
+    e.openGrepPicker(a, 0, 0, "fo+")
+    let screen = e.preview()
+    check screen.lit(0) == "foo.fooo"
+    check screen.lit(1) == "....fo"
+    check screen.lit(2) == ""
+    let style = getThemeStyle(EditorColorPairIndex.pickerPreviewMatch)
+    check style.bg == getThemeStyle(EditorColorPairIndex.searchResult).bg
+    check screen[5, 1].style.fg == style.fg
+    # Elsewhere in the hit's line, its own background.
+    check screen[4, 0].style.bg ==
+      getThemeStyle(EditorColorPairIndex.pickerPreviewLine).bg
+
+  test "Smart case and a fixed string, as the search took them":
+    let e = newPreviewEditor()
+    let a = dir / "a.txt"
+    writeFile(a, "foo Foo\naxb a.b\n")
+    e.openGrepPicker(a, 0, 4, "Foo", caseMode = pscSmart)
+    check e.preview().lit(0) == "....Foo"
+    let b = dir / "b.txt"
+    writeFile(b, "foo Foo\naxb a.b\n")
+    let other = newPreviewEditor()
+    other.openGrepPicker(b, 0, 0, "foo", caseMode = pscSmart)
+    check other.preview().lit(0) == "foo.Foo"
+    let c = dir / "c.txt"
+    writeFile(c, "axb a.b\n")
+    let fixed = newPreviewEditor()
+    fixed.openGrepPicker(c, 0, 4, "a.b", fixed = true)
+    check fixed.preview().lit(0) == "....a.b"
+
+  test "An empty match lights nothing":
+    let e = newPreviewEditor()
+    let a = dir / "a.txt"
+    writeFile(a, "abc\nxx\n")
+    e.openGrepPicker(a, 0, 0, "x*")
+    let screen = e.preview()
+    check screen.lit(0) == ""
+    check screen.lit(1) == "xx"
+
+  test "A match over a tab or a wide character lights its cells":
+    let e = newPreviewEditor()
+    e.config.standard.tabStop = 8
+    let a = dir / "a.txt"
+    writeFile(a, "a\tb あい c\n")
+    e.openGrepPicker(a, 0, 0, "\tb あ")
+    let screen = e.preview()
+    let bg = getThemeStyle(EditorColorPairIndex.pickerPreviewMatch).bg
+    # The tab takes cells 1 to 7, "あ" 10 and 11; the row starts at x 1.
+    for cell in 1 .. 11:
+      check screen[1 + cell, 0].style.bg == bg
+    check screen[1, 0].style.bg != bg
+    check screen[13, 0].style.bg != bg
+
+  test "A line scrolled sideways lights only the matches on screen":
+    let e = newPreviewEditor()
+    let a = dir / "a.txt"
+    writeFile(a, "target " & "x".repeat(300) & " target y\n")
+    e.openGrepPicker(a, 0, 308, "target")
+    let screen = e.preview(width = 41)
+    check screen.row(0, 1, 41).count("target") == 1
+    check screen.lit(0).strip(chars = {'.'}) == "target"
+
+  test "Not the editor's hlsearch, which files still show":
+    let e = newPreviewEditor()
+    e.state.input.search.hlsearch = true
+    e.state.input.search.hlsearchTempDisabled = false
+    e.state.input.search.last = SearchSpec(pattern: "bar")
+    let a = dir / "a.txt"
+    writeFile(a, "foo bar\n")
+    e.openGrepPicker(a, 0, 0, "foo")
+    check e.preview().lit(0) == "foo"
+    let files = newPreviewEditor()
+    files.state.input.search.hlsearch = true
+    files.state.input.search.hlsearchTempDisabled = false
+    files.state.input.search.last = SearchSpec(pattern: "bar")
+    files.openFilePicker([a])
+    files.settlePreview()
+    check files.preview().lit(0) == "....bar"
+
+  test "In a theme whose match has the editor's background, the preview's own":
+    let e = newPreviewEditor()
+    let a = dir / "a.txt"
+    writeFile(a, "none\nfoo bar\n")
+    let saved = themeColors
+    var colors = saved
+    colors[EditorColorPairIndex.pickerPreview] = ColorPair(
+      foreground: ThemeColor(rgb: color.rgb("#ffffff")),
+      background: ThemeColor(rgb: color.rgb("#00005f")),
+    )
+    colors[EditorColorPairIndex.pickerPreviewMatch] = ColorPair(
+      foreground: ThemeColor(rgb: color.rgb("#ff0000")),
+      background: saved[EditorColorPairIndex.default].background,
+    )
+    setThemeColors(colors)
+    defer:
+      setThemeColors(saved)
+    e.openGrepPicker(a, 0, 0, "foo")
+    let screen = e.preview()
+    check screen[1, 1].style.fg ==
+      getThemeStyle(EditorColorPairIndex.pickerPreviewMatch).fg
+    check screen[1, 1].style.bg == getThemeStyle(EditorColorPairIndex.pickerPreview).bg
+
+  test "Not the word under the editor's cursor, for any source":
+    let e = newPreviewEditor()
+    let a = dir / "a.txt"
+    writeFile(a, "foo bar\n")
+    e.state.currentWord = "foo"
+    e.openGrepPicker(a, 0, 0, "foo")
+    check e.preview().lit(0) == "foo"
+    let files = newPreviewEditor()
+    files.state.currentWord = "foo"
+    files.openFilePicker([a])
+    files.settlePreview()
+    check files.preview()[1, 0].style.bg !=
+      getThemeStyle(EditorColorPairIndex.currentWord).bg
+
+  test "The hit after many matches in its line":
+    let e = newPreviewEditor()
+    let a = dir / "a.txt"
+    writeFile(a, "a".repeat(20_000) & " ab\n")
+    e.openGrepPicker(a, 0, 20_001, "a")
+    check e.preview(width = 41).lit(0).endsWith("a.a")
+
+  test "A match the left edge cuts shows when its rest matches":
+    let e = newPreviewEditor()
+    let a = dir / "a.txt"
+    writeFile(a, "x".repeat(300) & " target\n" & "y".repeat(400) & "\n")
+    e.openGrepPicker(a, 0, 301, "target|y+")
+    let words = e.preview(width = 41)
+    check words.lit(1) == "y".repeat(40)
+    let other = newPreviewEditor()
+    other.openGrepPicker(a, 0, 301, "target|\\<y+")
+    let anchored = other.preview(width = 41)
+    check anchored.lit(0).strip(chars = {'.'}) == "target"
+    check anchored.lit(1) == "y".repeat(40)
+
+  test "A line scrolled sideways lights the matches of a scan from its start":
+    let e = newPreviewEditor()
+    let a = dir / "a.txt"
+    # The left edge is inside the second line's string of "o"s.
+    writeFile(
+      a,
+      "x".repeat(300) & " \"hit\"\n" & "a=\"" & "o".repeat(290) & "\"; b = \"two\";" &
+        "z".repeat(60) & "\n",
+    )
+    e.openGrepPicker(a, 0, 301, "\"[^\"]*\"")
+    let screen = e.preview(width = 41)
+    check screen.lit(0).strip(chars = {'.'}) == "\"hit\""
+    let row = screen.row(1, 1, 41)
+    check row.contains("o\"; b = \"two\";")
+    check screen.lit(1) ==
+      "o".repeat(row.find('"')) & "\"" & ".".repeat("; b = ".len) & "\"two\""
+
+  test "Once over, the matches found stay, and none of another scan come":
+    let text = "\"one\" \"two\" \"three\""
+    var finder = newMatchFinder(PickerSearchSpec(pattern: "\"[^\"]*\"")).get
+    var looks = 0
+    proc never(): bool {.gcsafe, raises: [].} =
+      false
+
+    proc atOnce(): bool {.gcsafe, raises: [].} =
+      true
+
+    let afterTwo = proc(): bool {.gcsafe, raises: [].} =
+      inc looks
+      looks == 2
+    check finder.spansIn(text, 2, text.len, never) == @[2 ..< 5, 6 ..< 11, 12 ..< 19]
+    check finder.spansIn(text, 2, text.len, afterTwo) == @[2 ..< 5, 6 ..< 11]
+    # The match looked for then ends left of what shows.
+    check finder.spansIn(text, 7, text.len, atOnce).len == 0
+
+  test "The hit of a pattern costly before it":
+    let e = newPreviewEditor()
+    let a = dir / "a.txt"
+    writeFile(a, "a".repeat(17) & "b foo\n")
+    e.openGrepPicker(a, 0, 19, "(a+)+$|foo")
+    check e.preview(width = 41).lit(0).endsWith(".foo")
+
+  test "A screen slow to search is drawn unlit, and again as its matches come":
+    let e = newPreviewEditor()
+    let a = dir / "a.txt"
+    # Each match is looked for to the line's end.
+    writeFile(a, "a".repeat(100_000) & "\nb a\n")
+    e.openGrepPicker(a, 0, 0, "a.*b|a")
+    let rect = PickerRect(x: 0, y: 0, width: 41, height: 1)
+    holdingThread:
+      e.advancePreviewMatches(rect)
+      check e.state.picker.preview.matches.ticket != 0
+      check e.drawPreview(41, 1).lit(0) == ""
+    e.state.redraw.reasons = {}
+    e.awaitMatches(rect)
+    check rrPicker in e.state.redraw.reasons
+    check e.drawPreview(41, 1).lit(0) == "a".repeat(40)
+
+  test "A screen scrolled on from lights nothing of the one before":
+    let e = newPreviewEditor()
+    let a = dir / "a.txt"
+    writeFile(a, "a".repeat(100_000) & "\nb a\n")
+    e.openGrepPicker(a, 0, 0, "a.*b|a")
+    let rect = PickerRect(x: 0, y: 0, width: 41, height: 1)
+    holdingThread:
+      e.advancePreviewMatches(rect)
+      let before = e.state.picker.preview.matches.ticket
+      check before.previewMatchesAsked
+      e.scrollPickerPreview(1, getMonoTime(), 1)
+      check e.drawPreview(41, 1).lit(0) == ""
+      e.advancePreviewMatches(rect)
+      check not before.previewMatchesAsked
+    e.awaitMatches(rect)
+    check e.drawPreview(41, 1).lit(0) == "..a"
+
+  test "Closing the picker stops the search, and a resume asks again":
+    let e = newPreviewEditor()
+    let a = dir / "a.txt"
+    writeFile(a, "a".repeat(100_000) & "\n")
+    e.openGrepPicker(a, 0, 0, "a.*b|a")
+    let rect = PickerRect(x: 0, y: 0, width: 41, height: 1)
+    let session = e.state.picker
+    holdingThread:
+      e.advancePreviewMatches(rect)
+      let before = session.preview.matches.ticket
+      check before.previewMatchesAsked
+      e.state.exitOverlay(okPicker)
+      check not before.previewMatchesAsked
+    e.state.enterPickerOverlay(session, "", e.activeWindow)
+    e.state.picker.advancePicker("", fuzzy = true)
+    e.settlePreview()
+    e.awaitMatches(rect)
+    check e.drawPreview(41, 1).lit(0) == "a".repeat(40)
+
+  test "A stopped search is let go of by a frame after it ended, picker or not":
+    let e = newPreviewEditor()
+    var held: Atomic[bool]
+    held.store(true)
+    privateAccess(MatchJob)
+    let j = create(MatchJob)
+    j.run = pool.startChunks(1, 1, holdThread, addr held)
+    left[].add j
+    discard e.frame()
+    check stoppedMatchesAtWork()
+    held.store(false)
+    j.run.wait()
+    discard e.frame()
+    check left[].len == 0
+
+  test "With no thread to search on, nothing is lit until one is to be had":
+    let e = newPreviewEditor()
+    let a = dir / "a.txt"
+    writeFile(a, "foo\nfoo\n")
+    e.openGrepPicker(a, 0, 0, "foo")
+    let made = pool
+    pool = newChunkPool(0)
+    try:
+      check e.preview().lit(0) == ""
+    finally:
+      pool = made
+    e.scrollPickerPreview(1, getMonoTime(), 5)
+    check e.preview().lit(0) == "foo"
+
+  test "A screen that got no thread is searched later with nothing moved":
+    let e = newPreviewEditor()
+    let a = dir / "a.txt"
+    writeFile(a, "foo\n")
+    e.openGrepPicker(a, 0, 0, "foo")
+    let rect = PickerRect(x: 0, y: 0, width: 41, height: 1)
+    let made = pool
+    pool = newChunkPool(0)
+    try:
+      e.advancePreviewMatches(rect)
+    finally:
+      pool = made
+    template matches(): untyped =
+      e.state.picker.preview.matches
+
+    check matches.askAgainAt.isSome
+    # Not at each frame.
+    matches.askAgainAt = some(getMonoTime() + initDuration(minutes = 5))
+    e.advancePreviewMatches(rect)
+    check matches.ticket == 0
+    check matches.rows.len == 0
+    matches.askAgainAt = some(getMonoTime())
+    e.awaitMatches(rect)
+    check matches.askAgainAt.isNone
+    check e.drawPreview(41, 1).lit(0) == "foo"
+
+  test "Matches are not waited for while input waits or with the frame's time spent":
+    let e = newPreviewEditor()
+    let a = dir / "a.txt"
+    writeFile(a, "foo\nfoo\n")
+    e.openGrepPicker(a, 0, 0, "foo")
+    let rect = PickerRect(x: 0, y: 0, width: 41, height: 1)
+    var looked = 0
+    e.inputArrived = proc(): bool {.closure, gcsafe, raises: [].} =
+      inc looked
+      true
+    holdingThread:
+      # Returns before it looks for input.
+      e.advancePreviewMatches(rect, getMonoTime())
+      check looked == 0
+      check e.state.picker.preview.matches.ticket != 0
+    e.awaitMatches(rect)
+    e.scrollPickerPreview(1, getMonoTime(), 1)
+    looked = 0
+    holdingThread:
+      e.advancePreviewMatches(rect, getMonoTime() + initDuration(minutes = 5))
+      check looked == 1
+      check e.state.picker.preview.matches.ticket != 0
+    e.awaitMatches(rect)
+    check e.drawPreview(41, 1).lit(0) == "foo"
+
+  test "A listed hit past the steps of a scan from the line's start is lit":
+    let e = newPreviewEditor()
+    let a = dir / "a.txt"
+    let before = ("a".repeat(20) & "b ").repeat(2)
+    writeFile(a, before & "foo a foo\n")
+    proc never(): bool {.gcsafe, raises: [].} =
+      false
+
+    var finder = newMatchFinder(PickerSearchSpec(pattern: "(a+)+$|foo")).get
+    # The search had more steps, from the lines before.
+    check finder.spansIn(before & "foo", 0, before.len + 3, never).len == 0
+    e.openGrepPicker(a, 0, before.len, "(a+)+$|foo")
+    privateAccess(MatchJob)
+    holdingThread:
+      e.advancePreviewMatches(PickerRect(x: 0, y: 0, width: 80, height: 5))
+      # The limit of steps is to end the first scan, not that of time.
+      current.timeLimit = initDuration(minutes = 5)
+    check e.preview(width = 80).lit(0).strip(chars = {'.'}) == "foo...foo"
+
+  test "A whole frame lights the matches":
+    let e = newPreviewEditor()
+    let a = dir / "a.txt"
+    writeFile(a, "needle\n")
+    e.openGrepPicker(a, 0, 0, "needle")
+    discard e.frame()
+    let rect = e.state.pickerScreenLayout(120, 40).preview
+    e.awaitMatches(rect)
+    let screen = e.frame()
+    check screen[rect.x + 1, rect.y].symbol == "n"
+    check screen[rect.x + 1, rect.y].style.bg ==
+      getThemeStyle(EditorColorPairIndex.pickerPreviewMatch).bg
+
+  test "A greedy match in a line of more bytes than the least limit has steps":
+    let e = newPreviewEditor()
+    let a = dir / "a.txt"
+    writeFile(a, "foo bar" & "x".repeat(200_000) & "\n")
+    e.openGrepPicker(a, 0, 0, "foo.*bar")
+    check e.preview(width = 41).lit(0) == "foo bar"
+
+  test "The matches are found again only as what is shown changes":
+    let e = newPreviewEditor()
+    let a = dir / "a.txt"
+    writeFile(a, "foo\nbar foo\n" & numbered("line", 10))
+    e.openGrepPicker(a, 0, 0, "foo")
+    check e.preview().lit(0) == "foo"
+    # Emptied, they stay so while nothing changes.
+    for row in e.state.picker.preview.matches.rows.mitems:
+      row.setLen(0)
+    check e.preview().lit(0) == ""
+    e.scrollPickerPreview(1, getMonoTime(), 5)
+    check e.preview().lit(0) == "....foo"
+    e.state.picker.run =
+      PickerRun(kind: prkSearch, spec: PickerSearchSpec(pattern: "bar"))
+    check e.preview().lit(0) == "bar"
+    let shown = e.pickerPreviewView(5).buffer
+    check shown.insertText(BufferPosition(line: 1, column: 0), "x").isOk
+    check e.preview().lit(0) == ".bar"
+
+  test "A match on a color code or trailing spaces has the match's colors":
+    let e = newPreviewEditor()
+    e.config.highlight.colorCodeHighlight = true
+    e.config.highlight.trailingSpaces = true
+    let a = dir / "a.txt"
+    writeFile(a, "#ff0000 #00ff00  \n")
+    e.openGrepPicker(a, 0, 0, "#ff0000| +$")
+    let screen = e.preview()
+    let match = getThemeStyle(EditorColorPairIndex.pickerPreviewMatch)
+    for x in [1, 7, 16, 17]:
+      check screen[x, 0].style.bg == match.bg
+    # One that is no match keeps its own.
+    check screen[9, 0].style.bg notin
+      [match.bg, getThemeStyle(EditorColorPairIndex.pickerPreviewLine).bg]
+
+  test "Not a language server's uses of the word under the editor's cursor":
+    let e = newPreviewEditor()
+    let a = dir / "a.txt"
+    writeFile(a, "foo bar\n")
+    e.openFilePicker([a])
+    e.settlePreview()
+    let plain = e.preview()[1, 0].style
+    e.state.lspCache.documentHighlightCache = DocumentHighlightCache(
+      isValid: true,
+      bufferId: e.pickerPreviewView(5).buffer.id,
+      itemsByLine:
+        {0: @[DocumentHighlightItem(startColumn: 0, endColumn: 3, kind: 1)]}.toTable,
+    )
+    check e.preview()[1, 0].style == plain
+
+  test "A line too costly to search keeps the matches before, as do the others":
+    let e = newPreviewEditor()
+    let a = dir / "a.txt"
+    let costly = "foo " & "a".repeat(25) & "b"
+    writeFile(a, "foo\n" & costly & "\n")
+    e.openGrepPicker(a, 0, 0, "foo|(a+)+$")
+    let screen = e.preview(width = 41)
+    check screen.lit(0) == "foo"
+    check screen.lit(1) == "foo"
+    # With no limit of time, the one of steps ends it, for that line only.
+    proc never(): bool {.gcsafe, raises: [].} =
+      false
+
+    var finder = newMatchFinder(PickerSearchSpec(pattern: "foo|(a+)+$")).get
+    for text in [costly, "foo"]:
+      check finder.spansIn(text, 0, text.len, never) == @[0 ..< 3]
+
+  test "The items' search, not one typed since":
+    let e = newPreviewEditor()
+    let a = dir / "a.txt"
+    writeFile(a, "foo bar\n")
+    e.openGrepPicker(a, 0, 0, "foo")
+    e.state.picker.live = PickerLive(
+      next: PickerRun(kind: prkSearch, spec: PickerSearchSpec(pattern: "bar"))
+    )
+    check e.preview().lit(0) == "foo"
+
+  test "No search yet, or one in error, lights nothing":
+    let e = newPreviewEditor()
+    e.state.input.search.hlsearch = true
+    e.state.input.search.hlsearchTempDisabled = false
+    e.state.input.search.last = SearchSpec(pattern: "bar")
+    let a = dir / "a.txt"
+    writeFile(a, "foo (bar\n")
+    e.openGrepPicker(a, 0, 0, "(")
+    template unlit(): bool =
+      let screen = e.preview()
+      screen.lit(0) == "" and
+        screen[6, 0].style.bg != getThemeStyle(EditorColorPairIndex.searchResult).bg
+
+    check unlit()
+    e.state.picker.live = PickerLive()
+    e.state.picker.run = nil
+    check unlit()

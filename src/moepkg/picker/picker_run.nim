@@ -25,6 +25,7 @@
 import std/[monotimes, options, times]
 
 import pkg/shirabe
+import pkg/shirabe/matcher as shirabe_matcher
 
 import ../cpu_count
 
@@ -53,6 +54,13 @@ type
     fixed*: bool
     caseMode*: PickerSearchCase
     crlf*: bool
+
+  PickerMatchFinder* = object
+    ## Finds the matches of a search in lines, as the search's own `Matcher`
+    ## does, on the thread that made it.
+    matcher: Matcher
+
+  StopCheck* = proc(): bool {.gcsafe, raises: [].}
 
   PickerSearchTarget* = object
     ## What a search typed at the prompt looks for, compared whole to tell
@@ -194,6 +202,69 @@ proc toCaseMode(mode: PickerSearchCase): CaseMode =
   of pscInsensitive: cmInsensitive
   of pscSmart: cmSmart
 
+proc searchOptions(spec: PickerSearchSpec): SearchOptions =
+  SearchOptions(
+    pattern: spec.pattern,
+    fixed: spec.fixed,
+    caseMode: spec.caseMode.toCaseMode,
+    crlf: spec.crlf,
+  )
+
+proc matchPart*(spec: PickerSearchSpec): PickerSearchSpec =
+  ## `spec` without where it searches: what decides the text it matches.
+  result = spec
+  result.root = ""
+  result.scope = PickerScope()
+
+proc newMatchFinder*(spec: PickerSearchSpec): Option[PickerMatchFinder] {.raises: [].} =
+  ## A finder of the matches of `spec`; none for a pattern in error.
+  try:
+    some(PickerMatchFinder(matcher: newMatcher(spec.searchOptions)))
+  except PatternError:
+    none(PickerMatchFinder)
+
+proc spansIn*(
+    finder: var PickerMatchFinder,
+    text: string,
+    first, last: int,
+    over: StopCheck,
+    hit = -1,
+): seq[Slice[int]] {.raises: [].} =
+  ## The bytes of `text[first ..< last]` in a match, in order and apart, found
+  ## until `over`, looked at after each match. The matches are those of a scan
+  ## from the start of `text`, as each begins past the one before. Empty ones
+  ## are left out, as rg colors none, and so are those after one past the limit
+  ## of steps. The search may list a hit there: its limit grows with the bytes
+  ## it scanned before the line. So `hit`, the byte a listed one starts at, is
+  ## scanned from again when the limit ends the scan before it.
+  if first >= last:
+    return
+  var
+    done = first
+    start = 0
+    scanned = 0 # The end of the last match, shown or not
+  while true:
+    try:
+      # Older Nim infers Exception of reni's calls.
+      {.cast(raises: [CatchableError]).}:
+        for span in finder.matcher.matches(text, start):
+          if span.a >= last:
+            break
+          # A `\K` in a lookbehind reports bytes before where the scan stands.
+          let (a, b) = (max(span.a, done), min(span.b, last))
+          if a < b:
+            result.add a ..< b
+            done = b
+          scanned = max(scanned, span.b)
+          if done >= last or over():
+            break
+      return
+    except CatchableError:
+      # Past the limit of steps; the matches before it stay.
+      if hit <= start or hit < scanned or hit >= last or over():
+        return
+      start = hit
+
 proc searchTarget*(prompt: string): PickerSearchTarget =
   ## What the prompt `prompt` of a live search looks for.
   PickerSearchTarget(pattern: prompt)
@@ -210,12 +281,7 @@ proc startSearch*(spec: PickerSearchSpec, typed = false): PickerRun {.raises: []
   ## others. Being refused costs little, so it may be asked for again at each
   ## frame.
   result = PickerRun(kind: prkSearch, spec: spec)
-  let opts = SearchOptions(
-    pattern: spec.pattern,
-    fixed: spec.fixed,
-    caseMode: spec.caseMode.toCaseMode,
-    crlf: spec.crlf,
-  )
+  let opts = spec.searchOptions
   try:
     # `PatternError` is no `ValueError`.
     let options = walkOptions(spec.scope)

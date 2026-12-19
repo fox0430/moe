@@ -145,8 +145,8 @@
       }
     },
     "shirabe": {
-      "version": "0.2.1",
-      "vcsRevision": "032bb00549db1514634084290731a5e7691bc4c5",
+      "version": "0.3.0",
+      "vcsRevision": "67b31afe7fbbdd18644611b59ef07b0433013566",
       "url": "https://github.com/fox0430/shirabe",
       "downloadMethod": "git",
       "dependencies": [
@@ -154,7 +154,7 @@
         "reni"
       ],
       "checksums": {
-        "sha1": "84a0eea46f96274bd8dc58d677c189d42140539e"
+        "sha1": "adaf5a08404a395e96bfc45755e2eb69bb4af352"
       }
     },
     "regex": {
