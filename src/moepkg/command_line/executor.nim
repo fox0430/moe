@@ -443,11 +443,21 @@ proc execute*(parser: CommandLineParser, cmd: ParsedCommand): CommandLineResult 
           CommandLineResult(kind: claCmap, mapLhs: "", mapRhs: "", noremap: noremap)
       else:
         discard
-    if cmd.args.len == 1:
+    # Only a space or a tab ends the keys, as in Vim: a raw CR or FF is a key of
+    # the right-hand side, kept as typed.
+    let
+      text =
+        if cmd.argText.startsWith(cmd.args[0]):
+          cmd.argText
+        else:
+          cmd.args.join(" ")
+      lhs = text.split({' ', '\t'}, maxsplit = 1)[0]
+      rhs = text[lhs.len .. ^1].strip(trailing = false, chars = {' ', '\t'})
+    if rhs.len == 0:
       # Vim-compat: `:nmap <prefix>` lists mappings whose lhs starts with
       # <prefix>. Signal that by leaving mapRhs empty; the handler routes an
       # empty rhs to hrMapList with the prefix.
-      let prefix = cmd.args[0]
+      let prefix = lhs
       case cmd.action
       of claMap, claNoremap:
         return
@@ -469,17 +479,6 @@ proc execute*(parser: CommandLineParser, cmd: ParsedCommand): CommandLineResult 
           CommandLineResult(kind: claCmap, mapLhs: prefix, mapRhs: "", noremap: noremap)
       else:
         discard
-    let lhs = cmd.args[0]
-    # The RHS as typed: splitting and joining would lose tabs.
-    let rhs = block:
-      let text = cmd.argText
-      if text.startsWith(lhs):
-        var i = lhs.len
-        while i < text.len and text[i] in Whitespace:
-          inc i
-        text[i ..^ 1]
-      else:
-        cmd.args[1 ..^ 1].join(" ")
     case cmd.action
     of claMap, claNoremap:
       return CommandLineResult(kind: claMap, mapLhs: lhs, mapRhs: rhs, noremap: noremap)

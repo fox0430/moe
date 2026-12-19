@@ -444,22 +444,11 @@ proc isControl(c: char): bool =
   c < ' ' or c == '\x7f'
 
 proc keyOf(c: string): KeyCombo =
-  ## The key that types the character `c`, whose bytes it keeps.
-  case c[0]
-  of '\t':
-    KeyCombo(isSpecial: true, special: skTab)
-  of '\r':
-    KeyCombo(isSpecial: true, special: skEnter)
-  of '\e':
-    KeyCombo(isSpecial: true, special: skEscape)
-  of '\x7f':
+  ## The key that types the character `c` at a prompt, where DEL erases.
+  if c[0] == '\x7f':
     KeyCombo(isSpecial: true, special: skBackspace)
-  of '\x00' .. '\x08', '\x0a' .. '\x0c', '\x0e' .. '\x1a', '\x1c' .. '\x1f':
-    KeyCombo(
-      isSpecial: false, char: $chr(ord(c[0]) + 0x40).toLowerAscii, modifiers: {kmCtrl}
-    )
   else:
-    KeyCombo(isSpecial: false, char: c)
+    c.charKey
 
 proc asTyped(
     lines: openArray[string], quote: KeyCombo

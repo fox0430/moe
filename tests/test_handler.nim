@@ -3933,6 +3933,134 @@ suite "Command Mode - History Navigation (prefix match)":
     check e.state.input.line.entry == some(1)
     check e.state.input.line.lookfor == some("")
 
+suite "Vim's <...> in the right-hand side of :map, as Vim 9.2":
+  proc runLine(e: Editor, line: string): bool =
+    ## The `:` line ran and mapped.
+    e.state.enterCommandOverlay()
+    e.state.input.line.text = line
+    e.state.input.line.cursor = line.len
+    handleCommandModeEvent(e, makeEnterEvent()) and
+      e.state.statusMessage.startsWith("Mapped")
+
+  proc press(e: Editor, spec: string): bool =
+    ## Every key of `spec` was handled.
+    result = true
+    for key in keysOf(spec):
+      if not e.handleKeyCombo(key):
+        result = false
+
+  test ":nnoremap <leader>w :w<CR> writes the buffer":
+    let e = newEditor(newEditorConfig())
+    let path = getTempDir() / "moe_test_rhs_leader_write.txt"
+    writeFile(path, "abc\n")
+    defer:
+      removeFile(path)
+    check e.loadFile(path).isOk
+    discard e.activeBuffer.insertText(BufferPosition(line: 0, column: 0), "X")
+
+    check e.runLine("nnoremap <leader>w :w<CR>")
+    check e.press("\\w")
+
+    check readFile(path) == "Xabc\n"
+    check not e.state.isCommandOverlay
+
+  test ":inoremap jk <Esc> leaves Insert":
+    let e = createTestEditorWithBuffer("abc")
+    check e.runLine("inoremap jk <Esc>")
+    check e.press("ixjk")
+
+    check e.activeBuffer.getLine(0) == "xabc"
+    check e.state.mode == EditorMode.Normal
+
+  test "<Nop> after Ctrl-o leaves it waiting for a command":
+    let e = createTestEditorWithBuffer("one two three")
+    check e.runLine("nnoremap Q <Nop>")
+    check e.press("i<C-o>QQdw")
+    check e.activeBuffer.getLine(0) == "two three"
+    check e.state.mode == EditorMode.Insert
+
+    check e.press("<C-o>dQwx")
+    check e.activeBuffer.getLine(0) == "xthree"
+
+  test "<C-M> breaks the line in Insert and Replace":
+    let e = createTestEditorWithBuffer("")
+    for mapCommand in ["inoremap", "rmap"]:
+      check e.runLine(mapCommand & " ;m a<C-M>b")
+    for start in ["i", "R"]:
+      check e.press(start & ";m<Esc>")
+      check e.activeBuffer.getLine(e.state.cursor.line - 1) == "a"
+      check e.activeBuffer.getLine(e.state.cursor.line) == "b"
+      check e.press("o<Esc>")
+
+  test "a <Nop> key between two Escapes in the Filer keeps them apart":
+    let e = createFilerEditor(3)
+    for (lhs, rhs) in [("Q", "<Nop>"), ("W", "<Esc>")]:
+      check e.keyRouter.registry.addRuntimeMappingExpanded(EditorMode.Filer, lhs, rhs) ==
+        ""
+    e.state.input.search.last = SearchSpec(pattern: "a", direction: Forward)
+    discard e.press("<Esc>Q<Esc>")
+    check not e.state.input.search.hlsearchTempDisabled
+    # A key mapped to Escape still counts as one.
+    discard e.press("W")
+    check e.state.input.search.hlsearchTempDisabled
+
+  test "a <Nop> key between two Escapes in Normal mode keeps them apart":
+    let e = createTestEditorWithBuffer("abc")
+    check e.runLine("nnoremap Q <Nop>")
+    e.state.input.search.last = SearchSpec(pattern: "a", direction: Forward)
+    discard e.press("<Esc>Q<Esc>")
+    check not e.state.input.search.hlsearchTempDisabled
+    discard e.press("<Esc>")
+    check e.state.input.search.hlsearchTempDisabled
+
+  test "a <Nop> key between two Escapes in the help keeps them apart":
+    let e = createTestEditorWithBuffer("abc")
+    e.state.enterCommandOverlay()
+    e.state.input.line.text = "help"
+    e.state.input.line.cursor = 4
+    check handleCommandModeEvent(e, makeEnterEvent())
+    check e.activeWindow.modeState.kind == mskHelp
+    check e.keyRouter.registry.addRuntimeMappingExpanded(EditorMode.Help, "Q", "<Nop>") ==
+      ""
+    e.state.input.search.last = SearchSpec(pattern: "a", direction: Forward)
+    discard e.press("<Esc>Q<Esc>")
+    check not e.state.input.search.hlsearchTempDisabled
+
+  test "a command name made keys by a <...> key is told":
+    let e = createTestEditorWithBuffer("abc")
+    const Note = "treated as a key sequence"
+    check e.runLine("nmap Q save <CR>")
+    check "not the command save: " & Note in e.state.statusMessage
+    for rhs in ["save", "dd<CR>", ":w<CR>", "quit<CR>"]:
+      # `quit` is the name of a `:` command, which is keys without a `<...>` too.
+      checkpoint rhs
+      check e.runLine("nmap Q " & rhs)
+      check Note notin e.state.statusMessage
+
+  test "Ctrl-J and Ctrl-H mapped to a command run it in Insert and Replace":
+    let e = createTestEditorWithBuffer("abc\ndef")
+    for mapCommand in ["imap", "rmap"]:
+      check e.runLine(mapCommand & " C-j move-down")
+      check e.runLine(mapCommand & " C-h move-left")
+    for start in ["i", "R"]:
+      e.state.cursor = BufferPosition(line: 0, column: 1)
+      check e.press(start & "<C-j>")
+      check e.state.cursor == BufferPosition(line: 1, column: 1)
+      check e.press("<C-h>")
+      check e.state.cursor == BufferPosition(line: 1, column: 0)
+      check e.press("<Esc>")
+    check e.activeBuffer.len == 2
+    check e.activeBuffer.getLine(0) == "abc"
+    check e.activeBuffer.getLine(1) == "def"
+
+  test "a space is a key, the one at the end of the line too":
+    let e = createTestEditorWithBuffer("abc")
+    check e.runLine("nnoremap Q ia b<Esc>A  ")
+    check e.press("Q")
+
+    check e.activeBuffer.getLine(0) == "a babc  "
+    check e.state.mode == EditorMode.Insert
+
 suite "Command line history - only a line a key was typed at, as Vim":
   # Expected values are measured in Vim 9.2 with keys typed through a pty:
   # getcmdline adds a `:` line, and makes it what `@:` runs, only when a key

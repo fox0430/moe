@@ -6221,7 +6221,7 @@ number = true
     check config.keyMapping.perMode[Visual].len == 0
     check config.keyMapping.perMode[LogViewer].len == 0
 
-  test "Terse string entry defaults (noremap, no forceKeySeq, no args)":
+  test "Terse string entry defaults (noremap, rfAuto, no args)":
     let toml = """
 [KeyMapping.Insert]
 "jj" = "Escape"
@@ -6231,7 +6231,7 @@ number = true
     let e = config.keyMapping.perMode[Insert]["jj"]
     check e.rhs == "Escape"
     check e.noremap == true
-    check e.forceKeySeq == false
+    check e.rhsForm == rfAuto
     check e.args.len == 0
 
   test "Inline table: forced key sequence with noremap = false":
@@ -6243,8 +6243,17 @@ number = true
     check not vr.hasErrors
     let e = config.keyMapping.perMode[Normal]["x"]
     check e.rhs == "dd"
-    check e.forceKeySeq == true
+    check e.rhsForm == rfKeys
     check e.noremap == false
+
+  test "Inline table: keys that cannot be read say why":
+    let (_, vr) =
+      loadFromTomlString("[KeyMapping.Normal]\n\"x\" = { keys = \"C-invalid\" }\n")
+    check vr.toErrorMessages ==
+      @[
+        "Invalid value 'C-invalid' for 'KeyMapping.Normal.x.keys': " &
+          "Invalid mapping target"
+      ]
 
   test "Inline table: command with spaced args":
     let toml = """
@@ -6256,7 +6265,7 @@ number = true
     let e = config.keyMapping.perMode[Normal]["C-s"]
     check e.rhs == "save"
     check e.args == @["a b"]
-    check e.forceKeySeq == false
+    check e.rhsForm == rfCommand
 
   test "Inline table: command + keys is mutually exclusive":
     let toml = """
@@ -6281,6 +6290,21 @@ number = true
 """
     let (_, vr) = loadFromTomlString(toml)
     check vr.hasErrors
+
+  test "Inline table: keys in Vim's notation, an unread key reported":
+    let toml = """
+[KeyMapping.Normal]
+"x" = { keys = ":w<CR>" }
+"y" = { keys = "<Nop>" }
+"z" = { keys = "<Cmd>w<CR>" }
+"""
+    let (config, vr) = loadFromTomlString(toml)
+    check config.keyMapping.perMode[Normal]["x"].rhs == ":w<CR>"
+    check config.keyMapping.perMode[Normal]["y"].rhs == "<Nop>"
+    check "z" notin config.keyMapping.perMode[Normal]
+    check vr.errors.len == 1
+    check vr.errors[0].name == "KeyMapping.Normal.z.keys"
+    check "<Cmd>" in vr.errors[0].expected
 
 suite "Config - saveConfigToToml with KeyMapping":
   test "KeyMapping round-trip":
@@ -6438,7 +6462,7 @@ suite "Config - saveConfigToToml with KeyMapping":
     check loaded.keyMapping.perMode[Debug].len == 1
     check loaded.keyMapping.perMode[Terminal].len == 1
 
-  test "Inline entry round-trip (forceKeySeq + noremap=false)":
+  test "Inline entry round-trip (keys = + noremap=false)":
     inc testFileCounter
     let testFile =
       getTempDir() / "moe_test_keymap_inline_save_" & $testFileCounter & ".toml"
@@ -6449,7 +6473,7 @@ suite "Config - saveConfigToToml with KeyMapping":
     config.theme.kind = tkDefault
     config.theme.path = ""
     config.keyMapping.perMode[Normal]["x"] =
-      KeyMappingEntry(rhs: "dd", forceKeySeq: true, noremap: false)
+      KeyMappingEntry(rhs: "dd", rhsForm: rfKeys, noremap: false)
 
     let saveResult = saveConfigToToml(config, testFile)
     check saveResult.isOk
@@ -6460,8 +6484,30 @@ suite "Config - saveConfigToToml with KeyMapping":
     check not vr.hasErrors
     let e = loaded.keyMapping.perMode[Normal]["x"]
     check e.rhs == "dd"
-    check e.forceKeySeq == true
+    check e.rhsForm == rfKeys
     check e.noremap == false
+
+  test "Inline command entry round-trip keeps command =":
+    inc testFileCounter
+    let testFile =
+      getTempDir() / "moe_test_keymap_command_save_" & $testFileCounter & ".toml"
+    defer:
+      removeFile(testFile)
+
+    var config = newEditorConfig()
+    config.theme.kind = tkDefault
+    config.theme.path = ""
+    config.keyMapping.perMode[Normal]["x"] =
+      KeyMappingEntry(rhs: "save", rhsForm: rfCommand, noremap: true)
+
+    check saveConfigToToml(config, testFile).isOk
+    check "command = \"save\"" in readFile(testFile)
+
+    let loadResult = loadConfigFromToml(testFile)
+    check loadResult.isOk
+    let (loaded, vr) = loadResult.get
+    check not vr.hasErrors
+    check loaded.keyMapping.perMode[Normal]["x"].rhsForm == rfCommand
 
   test "Empty KeyMapping not saved":
     inc testFileCounter

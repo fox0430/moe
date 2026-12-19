@@ -32,7 +32,7 @@ proc entry(rhs: string): KeyMappingEntry =
 
 proc keysEntry(keys: string): KeyMappingEntry =
   ## `{ keys = "..." }`
-  KeyMappingEntry(rhs: keys, forceKeySeq: true, noremap: true)
+  KeyMappingEntry(rhs: keys, rhsForm: rfKeys, noremap: true)
 
 suite "editor_init: applyKeyMappings":
   test "\"All\" applies to every mode except Command":
@@ -95,6 +95,47 @@ suite "editor_init: applyKeyMappings":
       if m.triggerKeys == parseKeyString("x"):
         target = m.targetStr
     check target == "undo" # per-mode wins over All
+
+  test "an RHS in Vim's notation is keys, an unread key reported":
+    let registry = newKeyBindingRegistry()
+    registry.setupDefaultBindings()
+    registry.setLeader(",")
+    var km = newEditorConfig().keyMapping
+    km.perMode[Normal]["<leader>w"] = entry(":w<CR>")
+    km.perMode[Normal]["x"] = entry("<Nop>")
+    km.perMode[Normal]["y"] = entry("<Plug>(foo)")
+    var vr = newValidationResult()
+    registry.applyKeyMappings(km, vr)
+
+    let mappings = registry.runtimeMappings[Normal]
+    check mappings.len == 2
+    check mappings[0].triggerKeys == parseKeyString(", w")
+    check mappings[0].targetKeys == parseKeyString(": w Enter")
+    check mappings[1].targetKeys.len == 0
+    check vr.errors.len == 1
+    check vr.errors[0].name == "Normal.y"
+
+  test "a command name made keys by a <...> key is reported with how to run it":
+    for (rhs, advice) in [
+      ("terminal htop <CR>", "{ command = \"terminal\", args = [...] } to run"),
+      ("terminal<CR>", "{ command = \"terminal\" } to run"),
+      # A motion takes no arguments.
+      ("move-down<CR>", "{ command = \"move-down\" } to run"),
+      ("move-down <CR>", "{ command = \"move-down\" } to run"),
+      ("mode_switch <CR>", "\"mode_switch <target>\" with no <...> key"),
+    ]:
+      checkpoint rhs
+      let registry = newKeyBindingRegistry()
+      registry.setupDefaultBindings()
+      var km = newEditorConfig().keyMapping
+      km.all["Q"] = entry(rhs)
+      var vr = newValidationResult()
+      registry.applyKeyMappings(km, vr)
+      check registry.runtimeMappings[Normal][0].kind == rmkKeySequence
+      # Once, not for each mode.
+      check vr.errors.len == 1
+      check vr.errors[0].name == "All.Q"
+      check advice in vr.toErrorMessages[0]
 
 suite "editor_init: newEditorRegistries":
   test "creates and initializes all four registries":
@@ -226,11 +267,31 @@ suite "editor_init: applyKeyMappings inline entries":
     check e.activeBuffer.getLine(0) == "abc"
     check e.state.cursor.column == 1
 
-  test "forceKeySeq with noremap=false records a recursive key sequence":
+  test "a command name read as keys for its <...> is reported":
+    let registry = newKeyBindingRegistry()
+    registry.setupDefaultBindings()
+    var km = newEditorConfig().keyMapping
+    km.perMode[Normal]["a"] = entry("terminal tmux send-keys <Enter>")
+    km.perMode[Normal]["b"] = entry("save<CR>")
+    km.perMode[Normal]["c"] = entry("dd<Esc>")
+    km.perMode[Normal]["d"] = entry(":save<CR>")
+    km.perMode[Normal]["e"] = keysEntry("save<CR>")
+    km.perMode[Normal]["f"] = entry("mode_switch insert<CR>")
+    km.perMode[Normal]["g"] = entry("overlay_switch command <CR>")
+    var vr = newValidationResult()
+    registry.applyKeyMappings(km, vr)
+
+    check registry.runtimeMappings[Normal].allIt(it.kind == rmkKeySequence)
+    check vr.errors.mapIt(it.name) == @["Normal.a", "Normal.b", "Normal.f", "Normal.g"]
+    check "command = \"terminal\"" in vr.errors[0].expected
+    check "mode_switch <target>" in vr.errors[2].expected
+    check "args" notin vr.errors[2].expected
+
+  test "rfKeys with noremap=false records a recursive key sequence":
     let registry = newKeyBindingRegistry()
     var km = newEditorConfig().keyMapping
     km.perMode[Normal]["x"] =
-      KeyMappingEntry(rhs: "dd", forceKeySeq: true, noremap: false)
+      KeyMappingEntry(rhs: "dd", rhsForm: rfKeys, noremap: false)
     var vr = newValidationResult()
     registry.applyKeyMappings(km, vr)
 
@@ -304,6 +365,107 @@ suite "editor_init: two names of one key":
   proc targets(registry: KeyBindingRegistry, mode = EditorMode.Normal): seq[string] =
     for mapping in registry.runtimeMappings.getOrDefault(mode):
       result.add mapping.targetStr
+
+  test "a right-hand side is a command, keys or an error, whatever is around it":
+    # What the mapping shows (an error when empty), and a part of the one
+    # message, if any. In this order: bare, `command =`, `keys =`.
+    type
+      Read = tuple[shown, message: string]
+      Row = tuple[text: string, bare, command, keys: Read]
+
+    const
+      Unknown: Read = ("", "unknown command")
+      AsKeys = "treated as a key sequence for its"
+    const Rows: seq[Row] = @[
+      ("save", ("save", ""), ("save", ""), ("save", "")),
+      (
+        "terminal htop",
+        ("terminal htop", ""),
+        ("terminal htop", ""),
+        ("terminalhtop", ""),
+      ),
+      (
+        "mode_switch insert",
+        ("mode_switch insert", ""),
+        ("mode_switch insert", ""),
+        ("mode_switchinsert", ""),
+      ),
+      ("terminl", ("terminl", "possible command typo"), Unknown, ("terminl", "")),
+      ("terminl htop", ("terminlhtop", ""), Unknown, ("terminlhtop", "")),
+      ("dd", ("dd", ""), Unknown, ("dd", "")),
+      ("save<CR>", ("save<CR>", AsKeys), Unknown, ("save<CR>", "")),
+      (":w<CR>", (":w<CR>", ""), Unknown, (":w<CR>", "")),
+    ]
+    for (text, bare, command, keys) in Rows:
+      for (before, after) in [
+        ("", ""),
+        (" ", ""),
+        ("", " "),
+        ("", "\\n"),
+        ("", "\\r\\n"),
+        ("\\r\\n  ", "\\r\\n"),
+        ("\\t", " \\n"),
+      ]:
+        let value = "\"" & before & text & after & "\""
+        for (toml, want, isKeys) in [
+          (value, bare, bare.shown == keys.shown and text != "save"),
+          ("{ command = " & value & " }", command, false),
+          ("{ keys = " & value & " }", keys, true),
+        ]:
+          checkpoint toml
+          let
+            (registry, _, vr) = apply("[Normal]\n\"Q\" = " & toml & "\n")
+            shown = registry.listRuntimeMappings(EditorMode.Normal)
+          if want.shown.len == 0:
+            check shown.len == 0
+          elif isKeys:
+            # The blanks around keys may be keys too.
+            check shown.len == 1
+            let mapping = registry.runtimeMappings[EditorMode.Normal][0]
+            check mapping.kind == rmkKeySequence
+            if before.len == 0 and after.len == 0:
+              check shown == @["Q -> " & want.shown]
+          else:
+            check shown == @["Q -> " & want.shown]
+            check registry.runtimeMappings[EditorMode.Normal][0].kind == rmkCommand
+          if want.message.len == 0:
+            check vr.errors.len == 0
+          else:
+            check vr.errors.len == 1
+            check want.message in vr.toErrorMessages[0]
+
+  test "an entry every mode of a section refuses is reported once":
+    for (section, rhs, names) in [
+      ("All", "{ command = \"terminl\" }", @["All.Q"]),
+      ("VisualAll", "{ command = \"dd\" }", @["VisualAll.Q"]),
+      ("All", "\"a<Insert>\"", @["All.Q"]),
+      ("Normal", "{ command = \"dd\" }", @["Normal.Q"]),
+    ]:
+      checkpoint section & " " & rhs
+      let (_, _, vr) = apply("[" & section & "]\n\"Q\" = " & rhs & "\n")
+      check vr.errors.mapIt(it.name) == names
+    # One only Insert refuses names the mode.
+    let (_, _, vr) = apply("[All]\n\"C-a\" = { command = \"save\" }\n")
+    check vr.errors.mapIt(it.name) == @["All.Insert.C-a"]
+
+  test "a command taken out is refused, whatever is around it":
+    for value in ["buffer-next-tab", "buffer-next-tab\\n", " buffer-next-tab 2"]:
+      for toml in ["\"" & value & "\"", "{ command = \"" & value & "\" }"]:
+        checkpoint toml
+        let (registry, _, vr) = apply("[Normal]\n\"Q\" = " & toml & "\n")
+        check registry.listRuntimeMappings(EditorMode.Normal).len == 0
+        check "unknown command 'buffer-next-tab'" in vr.toErrorMessages[0]
+
+  test "a line break around keys is a key only beside a <...>":
+    for (value, shown) in {
+      "\"Escape\\n\"": "<Esc>",
+      "{ keys = \"C-w w\\r\\n\" }": "<C-W>w",
+      "{ keys = \"save\\n\" }": "save",
+      "\":w<CR>\\n\"": ":w<CR><C-J>",
+    }:
+      checkpoint value
+      let (registry, _, _) = apply("[Normal]\n\"Q\" = " & value & "\n")
+      check registry.listRuntimeMappings(EditorMode.Normal) == @["Q -> " & shown]
 
   test "the last is used and the other reported":
     for (leader, first, last) in [
@@ -709,7 +871,7 @@ suite "config_loader: dedicated keymap file":
       loadKeyMappingFile(km, vr)
       check not vr.hasErrors
       check km.perMode[Normal]["jj"].rhs == "Escape"
-      check km.perMode[Normal]["x"].forceKeySeq == true
+      check km.perMode[Normal]["x"].rhsForm == rfKeys
       check km.perMode[Normal]["x"].noremap == false
     finally:
       if hadXdg:
