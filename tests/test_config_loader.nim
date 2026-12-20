@@ -1697,6 +1697,125 @@ followSymlinks = true
     check config.picker.followSymlinks
     check not newEditorConfig().picker.followSymlinks
 
+  test "ignore is read":
+    let tomlStr = """
+[Picker]
+ignore = ["build/", "*.min.js", "{dist,vendor}/"]
+"""
+    let (config, vr) = loadFromTomlString(tomlStr)
+    check not vr.hasErrors
+    check config.picker.ignore == @["build/", "*.min.js", "{dist,vendor}/"]
+    check newEditorConfig().picker.ignore.len == 0
+
+  test "Invalid ignore globs are reported and left out":
+    let tomlStr = """
+[Picker]
+ignore = ["build/", "[abc", "", "!keep.txt", "\\!literal", "#h.txt", "*.log"]
+"""
+    let (config, vr) = loadFromTomlString(tomlStr)
+    check vr.hasErrors
+    check vr.errors.len == 3
+    check vr.errors[0].kind == sikRefused
+    check vr.errors[0].name == "Picker.ignore[1]"
+    check vr.errors[0].expected == "unclosed character class; missing ']'"
+    check vr.errors[1].kind == sikRefused
+    check vr.errors[1].name == "Picker.ignore[2]"
+    check vr.errors[1].expected == "the glob is empty"
+    check vr.errors[2].kind == sikRefused
+    check vr.errors[2].name == "Picker.ignore[3]"
+    check vr.errors[2].expected.startsWith("a leading '!' is not allowed")
+    check "in TOML" in vr.errors[2].expected
+    check config.picker.ignore == @["build/", "\\!literal", "#h.txt", "*.log"]
+
+  test "Ignore globs that leave no pattern are reported and left out":
+    let tomlStr = """
+[Picker]
+ignore = ["build/", " ", "/", "{}", "//", "\\/", "\\/ ", "{,}", "*.log"]
+"""
+    let (config, vr) = loadFromTomlString(tomlStr)
+    check vr.hasErrors
+    check vr.errors.len == 7
+    for i, idx in [1, 2, 3, 4, 5, 6, 7]:
+      check vr.errors[i].kind == sikRefused
+      check vr.errors[i].name == "Picker.ignore[" & $idx & "]"
+      check vr.errors[i].expected == "no pattern to match"
+    check config.picker.ignore == @["build/", "*.log"]
+
+  test "Ignore globs over the combined limit are reported and the rest kept":
+    let many = "{" & "a,".repeat(32768) & "a}"
+    let tomlStr = "[Picker]\nignore = [\"" & many & "\", \"" & many & "\", \"*.log\"]\n"
+    let (config, vr) = loadFromTomlString(tomlStr)
+    check vr.hasErrors
+    check vr.errors.len == 1
+    check vr.errors[0].kind == sikRefused
+    check vr.errors[0].name == "Picker.ignore[1]"
+    check "globs together" in vr.errors[0].expected
+    check config.picker.ignore == @[many, "*.log"]
+
+  test "Ignore globs over the combined limit keep a later glob that still fits":
+    let many = "{" & "a,".repeat(32768) & "a}"
+    let tomlStr =
+      "[Picker]\nignore = [\"" & many & "\", \"" & many & "\", \"" & many &
+      "\", \"*.log\"]\n"
+    let (config, vr) = loadFromTomlString(tomlStr)
+    check vr.hasErrors
+    check vr.errors.len == 2
+    check vr.errors[0].kind == sikRefused
+    check vr.errors[0].name == "Picker.ignore[1]"
+    check "globs together" in vr.errors[0].expected
+    check vr.errors[1].kind == sikRefused
+    check vr.errors[1].name == "Picker.ignore[2]"
+    check "globs together" in vr.errors[1].expected
+    check config.picker.ignore == @[many, "*.log"]
+
+  test "Ignore globs over the combined byte limit are refused from the first one over it":
+    let
+      part = "{" & "a".repeat(90) & "," & "a".repeat(90) & "}"
+      big = part.repeat(11)
+      tomlStr =
+        "[Picker]\nignore = [\"" & big & "\", \"" & big & "\", \"" & big & "\", \"" & big &
+        "\", \"*.log\"]\n"
+    let (config, vr) = loadFromTomlString(tomlStr)
+    check vr.hasErrors
+    check vr.errors.len == 3
+    for i, error in vr.errors:
+      check error.name == "Picker.ignore[" & $(i + 2) & "]"
+      check "globs together" in error.expected
+    check config.picker.ignore == @[big, big]
+
+  test "Ignore globs over both combined limits keep those that fit before the byte limit":
+    let
+      part = "{" & "a".repeat(90) & "," & "a".repeat(90) & "}"
+      big = part.repeat(11)
+      many = "{" & "a,".repeat(64999) & "a}"
+      globs = @[big, many, "*.log", big, big, "*.tmp"]
+    var quoted: seq[string] = @[]
+    for glob in globs:
+      quoted.add "\"" & glob & "\""
+    let (config, vr) =
+      loadFromTomlString("[Picker]\nignore = [" & quoted.join(", ") & "]\n")
+    check vr.errors.len == 3
+    for i, at in [1, 4, 5]:
+      check vr.errors[i].name == "Picker.ignore[" & $at & "]"
+    check config.picker.ignore == @[big, "*.log", big]
+
+  test "Ignore globs over the combined limit do not reparse kept globs per later glob":
+    let many = "{" & "a,".repeat(64999) & "a}"
+    var entries = @["\"" & many & "\""]
+    for i in 0 ..< 3000:
+      entries.add "\"z" & $i & "\""
+    let tomlStr = "[Picker]\nignore = [" & entries.join(", ") & "]\n"
+    let (config, vr) = loadFromTomlString(tomlStr)
+    check vr.hasErrors
+    check vr.errors.len == 2464
+    check vr.errors[0].name == "Picker.ignore[537]"
+    for error in vr.errors:
+      check "globs together" in error.expected
+    check config.picker.ignore.len == 537
+    check config.picker.ignore[0] == many
+    check config.picker.ignore[1] == "z0"
+    check config.picker.ignore[536] == "z535"
+
 suite "Config Validation - StartUp.FileTree section":
   test "Valid StartUp.FileTree config passes validation":
     let tomlStr = """
@@ -3845,6 +3964,7 @@ suite "Config - saveConfigToToml round-trip completeness":
     modifyAllFields(config.notification)
     modifyAllFields(config.filer)
     modifyAllFields(config.fileTree)
+    modifyAllFields(config.picker)
     modifyAllFields(config.autocomplete)
     modifyAllFields(config.autoSave)
     modifyAllFields(config.persist)
@@ -3906,6 +4026,7 @@ suite "Config - saveConfigToToml round-trip completeness":
     check config.notification == loaded.notification
     check config.filer == loaded.filer
     check config.fileTree == loaded.fileTree
+    check config.picker == loaded.picker
     check config.autocomplete == loaded.autocomplete
     check config.autoSave == loaded.autoSave
     check config.persist == loaded.persist

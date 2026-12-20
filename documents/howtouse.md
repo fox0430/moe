@@ -1160,7 +1160,12 @@ and the rest go up from it; the keys still move down and up the screen. With
 `[Picker] showHiddenFiles = true` `files` lists hidden files too, `.git`
 included, and with `[Picker] showIgnoredFiles = true` ignored files too, as `rg
 --no-ignore` does: a hidden file a `!` rule brought back then goes unless hidden
-files are listed too. `grep_string` and `live_grep` search the files `files`
+files are listed too. With `[Picker] ignore = ["build/", "*.min.js"]` those
+globs, in rg's `--glob` format, leave matching files and directories out of
+`files`, `grep_string` and `live_grep`; they win over `showHiddenFiles` and
+`showIgnoredFiles`, and a glob starting with `!` is refused (write `\!` for a
+name starting with `!`; in TOML, write `"\\!name"` or `'\!name'`).
+`grep_string` and `live_grep` search the files `files`
 lists. Each may list many more files, and hits in them, with `.git`, `.cache` or
 `node_modules` and the like. With `[Picker] followSymlinks = true` `files` lists
 a link to a file under the link's own path and the files under a link to a

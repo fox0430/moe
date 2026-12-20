@@ -243,6 +243,76 @@ suite "picker: files":
       check e.settle()
       check e.state.picker.sortedKeys == expected
 
+  test "`:picker files` leaves out the files [Picker] ignore says":
+    createDir(dir / ".git")
+    createDir(dir / "build")
+    createDir(dir / "dist")
+    createDir(dir / "vendor")
+    createDir(dir / "src")
+    createDir(dir / "sub" / "build")
+    writeFile(dir / ".gitignore", "x.log\nbuild/\n")
+    writeFile(dir / "a.txt", "")
+    writeFile(dir / ".hidden", "")
+    writeFile(dir / "x.log", "")
+    writeFile(dir / "build" / "out.txt", "")
+    writeFile(dir / "sub" / "build" / "nested.txt", "")
+    writeFile(dir / "dist" / "d.txt", "")
+    writeFile(dir / "vendor" / "v.txt", "")
+    writeFile(dir / "a.min.js", "")
+    writeFile(dir / "keep.js", "")
+    writeFile(dir / ".hidden.min.js", "")
+    writeFile(dir / "src" / "a.nim", "")
+    writeFile(dir / "src" / "b.min.js", "")
+    for (hidden, ignored, expected) in [
+      (false, false, @["a.txt", "keep.js", "src" / "a.nim"]),
+      (
+        true,
+        true,
+        @[".gitignore", ".hidden", "a.txt", "keep.js", "src" / "a.nim", "x.log"],
+      ),
+    ]:
+      let e = newFilesEditor()
+      e.config.picker.ignore = @["build/", "*.min.js", "{dist,vendor}/"]
+      e.config.picker.showHiddenFiles = hidden
+      e.config.picker.showIgnoredFiles = ignored
+      e.typeKeys(":picker files<Enter>")
+      check e.state.isPickerOverlay
+      check e.settle()
+      check e.state.picker.sortedKeys == expected
+
+  test "[Picker] ignore does not leave buffers out":
+    writeFile(dir / "a.txt", "")
+    let e = newFilesEditor()
+    e.typeKeys(":e a.txt<Enter>")
+    e.config.picker.ignore = @["*.txt"]
+    e.typeKeys(":picker buffers<Enter>")
+    check e.state.isPickerOverlay
+    check "a.txt" in e.state.picker.keys
+
+  test "`:picker files` reports an invalid [Picker] ignore":
+    writeFile(dir / "a.txt", "")
+    let e = newFilesEditor()
+    e.config.picker.ignore = @["[abc"]
+    e.typeKeys(":picker files<Enter>")
+    check e.state.isPickerOverlay
+    check e.settle()
+    check e.state.picker.listStatus.state == pssFailed
+    check "error parsing glob '[abc'" in e.state.picker.listStatus.message
+    check "![abc" notin e.state.picker.listStatus.message
+
+  test "[Picker] ignore excludes a name starting with ! by escaping it":
+    createDir(dir / "sub")
+    writeFile(dir / "!keep.txt", "")
+    writeFile(dir / "keep.txt", "")
+    writeFile(dir / "sub" / "!drop.txt", "")
+    writeFile(dir / "sub" / "drop.txt", "")
+    let e = newFilesEditor()
+    e.config.picker.ignore = @["\\!keep.txt", "\\!drop.txt"]
+    e.typeKeys(":picker files<Enter>")
+    check e.state.isPickerOverlay
+    check e.settle()
+    check e.state.picker.sortedKeys == @["keep.txt", "sub" / "drop.txt"]
+
   test "With follow, the files through symlinks are listed, but not a loop or a dangling link":
     let outside =
       getTempDir() / ("moe_test_picker_files_outside_" & $getCurrentProcessId())

@@ -206,6 +206,18 @@ suite "picker: search run":
     check run.messages.diagnostics[0] == run.failure
     check run.takeHits(10).len == 0
 
+  test "An invalid ignore glob fails a files or search run at once":
+    let scope = PickerScope(ignore: @["[abc"])
+    for run in [
+      startFiles(dir, scope),
+      startSearch(PickerSearchSpec(root: dir, scope: scope, pattern: "foo")),
+    ]:
+      check run.ended == preFailed
+      check run.state == preFailed
+      check "error parsing glob '[abc'" in run.failure
+      check "![abc" notin run.failure
+      check run.messages.diagnostics == @[run.failure]
+
   test "The end is kept once told, the tool let go":
     writeFile(dir / "a.txt", "foo\n")
     let run = startSearch(PickerSearchSpec(root: dir, pattern: "foo", fixed: true))
@@ -471,6 +483,21 @@ suite "picker: grep_string":
     e.typeKeys(":picker grep_string<Enter>")
     check e.settle()
     check e.state.picker.rows == @[".hidden.txt:1:1:foo", "b.txt:1:1:foo"]
+
+  test "[Picker] ignore leaves files and directories out of the files searched":
+    createDir(dir / "build")
+    createDir(dir / "src")
+    writeFile(dir / "a.txt", "foo\n")
+    writeFile(dir / "a.min.js", "foo\n")
+    writeFile(dir / "keep.js", "foo\n")
+    writeFile(dir / "build" / "out.txt", "foo\n")
+    writeFile(dir / "src" / "b.txt", "foo\n")
+    let e = newGrepEditor()
+    e.edit("a.txt")
+    e.config.picker.ignore = @["build/", "*.min.js", "src/"]
+    e.typeKeys(":picker grep_string<Enter>")
+    check e.settle()
+    check e.state.picker.rows == @["a.txt:1:1:foo", "keep.js:1:1:foo"]
 
   test "Links are searched through as followSymlinks says, a loop left to the log":
     writeFile(dir / "b.txt", "foo\n")
@@ -818,6 +845,16 @@ suite "picker: live_grep":
     e.typeKeys("fo+\\d{2}")
     check e.settleLive()
     check e.state.picker.rows == @["a.txt:3:1:foo22"]
+
+  test "[Picker] ignore leaves files out of the live search":
+    createDir(dir / "vendor")
+    writeFile(dir / "a.txt", "foo\n")
+    writeFile(dir / "vendor" / "v.txt", "foo\n")
+    let e = newGrepEditor()
+    e.config.picker.ignore = @["vendor/"]
+    e.typeKeys(":picker live_grep<Enter>foo")
+    check e.settleLive()
+    check e.state.picker.rows == @["a.txt:1:1:foo"]
 
   test "A pattern of one character searches, an empty one not":
     writeFile(dir / "a.txt", "日本\nf\n")

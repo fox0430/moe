@@ -620,6 +620,12 @@ type
       cfgDocDescription:
         "Follow symbolic links in the files picker: list a link to a file, and the files under a link to a directory, and search them with grep_string and live_grep"
     .}: bool
+    ignore* {.
+      cfg,
+      cfgNoUi,
+      cfgDocDescription:
+        "Globs of files and directories to leave out of the files picker, and out of grep_string and live_grep, in the format of rg's --glob (gitignore globs, with {a,b} alternatives). Those files stay out even with showHiddenFiles or showIgnoredFiles; a glob starting with ! is refused (write \\! for a name starting with !; in TOML, write \"\\\\!name\" in a basic string or '\\!name' in a literal string)"
+    .}: seq[string]
 
   # Autocomplete settings
   AutocompleteConfig* {.cfgSection: "Autocomplete".} = object

@@ -172,6 +172,7 @@ proc pickerScope(e: Editor): PickerScope =
     hidden: e.config.picker.showHiddenFiles,
     ignored: e.config.picker.showIgnoredFiles,
     follow: e.config.picker.followSymlinks,
+    ignore: e.config.picker.ignore,
   )
 
 proc collectPickerItems*(e: Editor, spec: PickerSpec): Result[PickerContents, string] =

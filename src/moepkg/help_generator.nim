@@ -1039,7 +1039,12 @@ const PickerIntro* =
   "`[Picker] showHiddenFiles = true` `files` lists hidden files too, `.git`\n" &
   "included, and with `[Picker] showIgnoredFiles = true` ignored files too, as `rg\n" &
   "--no-ignore` does: a hidden file a `!` rule brought back then goes unless hidden\n" &
-  "files are listed too. `grep_string` and `live_grep` search the files `files`\n" &
+  "files are listed too. With `[Picker] ignore = [\"build/\", \"*.min.js\"]` those\n" &
+  "globs, in rg's `--glob` format, leave matching files and directories out of\n" &
+  "`files`, `grep_string` and `live_grep`; they win over `showHiddenFiles` and\n" &
+  "`showIgnoredFiles`, and a glob starting with `!` is refused (write `\\!` for a\n" &
+  "name starting with `!`; in TOML, write `\"\\\\!name\"` or `'\\!name'`).\n" &
+  "`grep_string` and `live_grep` search the files `files`\n" &
   "lists. Each may list many more files, and hits in them, with `.git`, `.cache` or\n" &
   "`node_modules` and the like. With `[Picker] followSymlinks = true` `files` lists\n" &
   "a link to a file under the link's own path and the files under a link to a\n" &
