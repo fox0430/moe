@@ -28,6 +28,7 @@ import pkg/shirabe
 import pkg/shirabe/matcher as shirabe_matcher
 
 import ../cpu_count
+import glob_error
 
 const SettleTime = initDuration(milliseconds = 20)
   ## How long, a look each time, the jobs still at work when a run was
@@ -46,6 +47,7 @@ type
     hidden*: bool ## Hidden ones too, `.git` among them, as `rg --hidden`
     ignored*: bool ## Those ignore files leave out too, as `rg --no-ignore`
     follow*: bool ## Through symlinks too, as `rg --follow`
+    ignore*: seq[string] ## Excluded globs, in rg's `--glob` syntax
 
   PickerSearchSpec* = object ## What to search for, whichever tool runs it.
     root*: string ## Paths are relative to it
@@ -140,6 +142,8 @@ proc walkOptions(scope: PickerScope): WalkOptions =
     result.hidden = true
   if scope.ignored:
     result.ignoreFiles = {}
+  for glob in scope.ignore:
+    result.globs.add "!" & glob
 
 proc keepDiagnostics(run: PickerRun, diagnostics: seq[Diagnostic]) =
   ## Keep the tool's failures to tell and the links it passed over to log.
@@ -183,18 +187,21 @@ proc refused*(run: PickerRun): bool =
   ## later it may get one, where one that failed for its pattern fails again.
   run.refused
 
-proc startFiles*(root: string, scope: PickerScope): PickerRun =
+proc startFiles*(root: string, scope: PickerScope): PickerRun {.raises: [].} =
   ## Start listing all the files of `scope` under `root`, as rg lists them.
   # No limit, as telescope's find_files.
-  let options = walkOptions(scope)
-  result = PickerRun(
-    kind: prkFiles,
-    files: runPool.made.startFiles(root, options, maxFiles = 0),
-    live: true,
-  )
-  if result.files.refused:
-    result.files = sparePool.made.startFiles(root, options, maxFiles = 0)
-  result.failRefused()
+  try:
+    let options = walkOptions(scope)
+    result = PickerRun(
+      kind: prkFiles,
+      files: runPool.made.startFiles(root, options, maxFiles = 0),
+      live: true,
+    )
+    if result.files.refused:
+      result.files = sparePool.made.startFiles(root, options, maxFiles = 0)
+    result.failRefused()
+  except CatchableError as error:
+    result = failedRun(prkFiles, globErrorReason(error.msg))
 
 proc toCaseMode(mode: PickerSearchCase): CaseMode =
   case mode
@@ -278,8 +285,8 @@ proc startSearch*(spec: PickerSearchSpec, typed = false): PickerRun {.raises: []
   ## Start searching for `spec`. A pattern the tool refuses, or no thread left
   ## to search on, makes a run over from the start, failed, with the reason in
   ## its messages. One `typed` at the prompt leaves the spare threads to the
-  ## others. Being refused costs little, so it may be asked for again at each
-  ## frame.
+  ## others. Being refused costs little more than parsing the globs of the scope,
+  ## so it may be asked for again at each frame.
   result = PickerRun(kind: prkSearch, spec: spec)
   let opts = spec.searchOptions
   try:
@@ -291,7 +298,7 @@ proc startSearch*(spec: PickerSearchSpec, typed = false): PickerRun {.raises: []
     result.live = true
     result.failRefused()
   except CatchableError as error:
-    result.failure = error.msg
+    result.failure = globErrorReason(error.msg)
     result.ended = preFailed
 
 proc takePaths*(run: PickerRun, max: int): seq[string] =

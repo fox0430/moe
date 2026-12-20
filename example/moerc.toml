@@ -373,6 +373,7 @@ sortOrder = "ascending"                # "ascending" (best on top) or "descendin
 showHiddenFiles = false                # Also list hidden files, .git included, in the files, grep_string and live_grep pickers
 showIgnoredFiles = false               # Also list files that .gitignore and the like leave out in the files, grep_string and live_grep pickers
 followSymlinks = false                 # Follow symbolic links in the files, grep_string and live_grep pickers
+ignore = []                            # Globs to leave out of the files, grep_string and live_grep pickers (rg --glob format), e.g. ["build/", "*.min.js"]; a leading ! is refused (write "\\!name" in TOML for a name starting with !)
 
 [StartUp.FileOpen]
 autoSplit = true                       # Auto-split on startup when opening multiple files

@@ -513,6 +513,13 @@ suite "picker: oldfiles":
       e.typeKeys("<C-n><Enter>")
       check e.shownFile == "beta.txt"
 
+  test "[Picker] ignore does not leave old files out":
+    withOldfiles([files[0]]):
+      let e = newOldfilesEditor()
+      e.config.picker.ignore = @["*.txt"]
+      e.typeKeys(":picker oldfiles<Enter>")
+      check e.state.picker.keys == @[files[0]]
+
   test "The files gone or no longer files are not listed, and stay saved":
     let gone = dir / "gone.txt"
     let sub = dir / "sub"

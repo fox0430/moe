@@ -2377,6 +2377,7 @@ suite "ConfigMode - descriptor completeness":
       ("QuickRun", "nimOptions"),
       ("QuickRun", "shOptions"),
       ("QuickRun", "bashOptions"),
+      ("Picker", "ignore"),
     ].toHashSet
 
     let missing = allFields - descriptorFields - excluded

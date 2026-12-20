@@ -1509,6 +1509,7 @@ Please check more [details](lsp.md)
 | showHiddenFiles | bool | false | Also list hidden files, and the files under hidden directories, .git included, in the files picker, and search them with grep_string and live_grep. Big hidden trees such as .git and .cache add many more files, and memory for each |
 | showIgnoredFiles | bool | false | Also list the files that .gitignore, .ignore and the like leave out in the files picker, and search them with grep_string and live_grep. With no ignore file read, a hidden file that a `!` rule brought back goes unless showHiddenFiles is on too. Ignored trees such as node_modules add many more files, and memory for each |
 | followSymlinks | bool | false | Follow symbolic links in the files picker: list a link to a file, and the files under a link to a directory, and search them with grep_string and live_grep |
+| ignore | string array | [] | Globs of files and directories to leave out of the files picker, and out of grep_string and live_grep, in the format of rg's --glob (gitignore globs, with {a,b} alternatives). Those files stay out even with showHiddenFiles or showIgnoredFiles; a glob starting with ! is refused (write \\! for a name starting with !; in TOML, write "\\\\!name" in a basic string or '\\!name' in a literal string) |
 <!-- AUTO-GEN:end Picker -->
 
 

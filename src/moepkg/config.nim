@@ -232,6 +232,7 @@ proc newEditorConfig*(): EditorConfig =
       showHiddenFiles: false,
       showIgnoredFiles: false,
       followSymlinks: false,
+      ignore: @[],
     ),
     autocomplete:
       AutocompleteConfig(enable: true, windowBorder: true, lspOnlyAfterDot: false),

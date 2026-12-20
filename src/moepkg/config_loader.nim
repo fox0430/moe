@@ -58,10 +58,11 @@ import
     hooks as hooksLoader,
     quick_run as quickRunLoader,
     filetype as filetypeLoader,
+    picker as pickerLoader,
   ]
 export
   base, save_base, simple, debug, lsp, themeLoader, keymapping, user_commands,
-  hooksLoader, quickRunLoader, filetypeLoader
+  hooksLoader, quickRunLoader, filetypeLoader, pickerLoader
 
 # Every top-level section name moerc.toml accepts. Each sub-module owns the
 # names it handles; "StartUp" is the parent table of `[StartUp.FileOpen]` and
@@ -177,6 +178,7 @@ proc buildConfig(toml: TomlValueRef, vr: var ValidationResult): EditorConfig =
   # ShellCommands, DisabledCommandAliases, Filetype) and the nested [StartUp.*]
   # sections are handled by hand below.
   generateSectionLoaders(toml, config, vr, EditorConfig)
+  validatePickerIgnore(config.picker.ignore, vr)
   if parseLeader(config.standard.leader).len == 0:
     vr.addError(
       "Standard.leader", config.standard.leader, "valid key (e.g. \"Space\", \",\")"

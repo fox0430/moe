@@ -20,8 +20,9 @@
 ## The files source: the files under the working directory, listed by shirabe
 ## on its own threads as rg lists them (ignore files honored, hidden files
 ## passed over, symlinks not followed, unless `[Picker] showIgnoredFiles`,
-## `showHiddenFiles` and `followSymlinks` say so), as many as there are. The
-## walk has no set order, so files that match alike go by path (`poKey`).
+## `showHiddenFiles`, `followSymlinks` and `ignore` say so), as many as there
+## are. The walk has no set order, so files that match alike go by path
+## (`poKey`).
 
 import std/[monotimes, options, os, times]
 
