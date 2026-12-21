@@ -418,11 +418,18 @@ type NoUndoSwap* = object
   semantic: seq[seq[Option[SemanticOverlayLine]]]
     ## The overlay on each hunk's replaced rows, which moving back across the
     ## swap cannot rebuild: it drops the tokens an edit cuts into.
+  storageCheckpoint: Option[StorageCheckpoint]
+    ## The PieceTable before the swap. Writing the old text back instead would
+    ## add it to the table again, and nothing frees what a table was given.
+  bufferId: BufferId
   version: int ## The buffer's contentVersion just after the swap
   textIdBefore: int64 ## The buffer's textId before the swap
   movedSave: bool
     ## The buffer was saved before the swap, which is no change to save, so
     ## the saved text moved with it and moves back with taking it back.
+  saveGeneration: uint64
+    ## `saveGeneration` when the swap was made, so a save made while it is
+    ## applied keeps the restored text modified.
   indentFolds: Option[FoldSnapshot]
     ## The indent folds before the swap, which a swap leaves as they are and
     ## taking it back puts back.
@@ -455,11 +462,15 @@ proc replaceLineSpansNoUndo*(
   let
     textIdBefore = b.textId
     movedSave = b.isAtSavedState
+    saveGeneration = b.saveGeneration
+  var storageCheckpoint = b.takeStorageCheckpoint()
   for hunk in hunks:
     b.backendReplaceLines(hunk.start, hunk.oldText.len, hunk.newText)
   b.advanceContentVersion()
   if movedSave:
     b.savedTextId = b.textId
+  if storageCheckpoint.isSome:
+    storageCheckpoint = some(b.sealStorageCheckpoint(storageCheckpoint.get))
   let change = BufferChange(
     kind: ckReplaceLines, replaceLinesHunks: hunks, replaceLinesRows: rrKeep
   )
@@ -471,9 +482,12 @@ proc replaceLineSpansNoUndo*(
     NoUndoSwap(
       change: change,
       semantic: semantic,
+      storageCheckpoint: storageCheckpoint,
+      bufferId: b.id,
       version: b.contentVersion,
       textIdBefore: textIdBefore,
       movedSave: movedSave,
+      saveGeneration: saveGeneration,
       indentFolds: indentFolds,
     )
   )
@@ -513,7 +527,7 @@ proc replaceLinesNoUndo*(
 proc isLatest*(b: TextBuffer, swap: NoUndoSwap): bool =
   ## Whether nothing changed `b` since `swap`, which so still says where its
   ## rows are.
-  b.contentVersion == swap.version
+  b.id == swap.bufferId and b.contentVersion == swap.version
 
 proc revertNoUndo*(b: TextBuffer, swap: NoUndoSwap): bool =
   ## Take back `swap` as undo does; false when the buffer changed since, as
@@ -523,20 +537,30 @@ proc revertNoUndo*(b: TextBuffer, swap: NoUndoSwap): bool =
     return false
   let
     hunks = swap.change.replaceLinesHunks
-    moveSaveBack = swap.movedSave and b.isAtSavedState
-  # Advanced first: if a hunk fails part way, `swap` no longer says where the
-  # rows are, and isLatest must say so.
-  b.advanceContentVersion()
-  for i in countdown(hunks.high, 0):
-    b.backendReplaceLines(hunks[i].start, hunks[i].newText.len, hunks[i].oldText)
+    savedSince = b.saveGeneration != swap.saveGeneration
+    moveSaveBack = swap.movedSave and b.isAtSavedState and not savedSince
+  if swap.storageCheckpoint.isSome:
+    if not b.restoreStorageCheckpoint(swap.storageCheckpoint.get):
+      return false
+  else:
+    # Advanced first: if a hunk fails part way, `swap` no longer says where the
+    # rows are, and isLatest must say so.
+    b.advanceContentVersion()
+    for i in countdown(hunks.high, 0):
+      b.backendReplaceLines(hunks[i].start, hunks[i].newText.len, hunks[i].oldText)
+  # Every hunk went back, so the text is the one before the swap. A save made
+  # while the swap was applied leaves the restored text modified.
+  b.textId = swap.textIdBefore
+  if moveSaveBack:
+    b.savedTextId = swap.textIdBefore
   b.followChange(swap.change, NoUndoFollowers, undone = true, indentFolds = false)
   if swap.indentFolds.isSome and b.foldMethod == fmIndent:
     b.foldState.restoreSnapshot(swap.indentFolds.get)
-  b.shiftLineArraysUnmarked(swap.change, undone = true)
-  # Every hunk went back, so the text is the one before the swap.
-  if moveSaveBack:
-    b.savedTextId = swap.textIdBefore
-  b.textId = swap.textIdBefore
+  if savedSince:
+    # The file holds the swapped text, so the rows put back differ from it.
+    b.shiftLineArraysMarkedBack(swap.change)
+  else:
+    b.shiftLineArraysUnmarked(swap.change, undone = true)
   if not b.highlight.isNil:
     var shift = 0
     for k, hunk in hunks:

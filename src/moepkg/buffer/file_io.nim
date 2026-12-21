@@ -526,7 +526,7 @@ proc loadFileWithDecoded*(
   b.lastLoadedContent = some(raw)
 
   b.changeSeq = 0
-  b.savedTextId = b.textId
+  b.noteSavedText()
 
   b.clearUndoRedoState()
   b.clearDiagnostics()

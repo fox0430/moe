@@ -19,14 +19,16 @@
 
 ## Piece Tree buffer backend
 ##
-## Stores text as a set of pieces referencing two buffers (original + add),
-## organized in a Red-Black Tree for O(log n) operations.
+## Stores text as a set of pieces in a persistent Red-Black Tree for O(log n)
+## operations. Each piece references a text chunk whose prefix never changes;
+## only the active add chunk is appended to, and checkpoints rotate it so
+## restoring an older snapshot leaves chunks it does not reach free to collect.
 ##
 ## The line API (insertLine, insertIntoLine, replaceLine, `[]=`,
 ## modifyLineContent) takes text without '\n'; TextBuffer splits on newlines
 ## first. What a newline does there is unspecified and differs by backend.
 
-import std/[algorithm, strutils]
+import std/[algorithm, sets, strutils]
 
 import ../char_append
 
@@ -43,8 +45,21 @@ type
     line: int
     column: int
 
+  ChunkLedger = ref object
+    bytes: int
+
+  TextPieceBufferObj = object
+    value: string
+    lineStarts: seq[int]
+    ledger: ChunkLedger
+    frozen: bool
+      ## Set when a checkpoint holds this chunk; the next write starts a fresh
+      ## add chunk instead of appending here.
+
+  TextPieceBuffer = ref TextPieceBufferObj
+
   PieceTreeNodeObj = object
-    bufferIndex: BufferIndex
+    buffer: TextPieceBuffer
     start: PieceBufferPosition
     endPos: PieceBufferPosition
     length: int
@@ -59,12 +74,9 @@ type
 
   PieceTreeNode = ref PieceTreeNodeObj
 
-  TextPieceBuffer = ref object
-    value: string
-    lineStarts: seq[int]
-
   PieceTable* = ref object
     buffers: array[BufferIndex, TextPieceBuffer]
+    ledger: ChunkLedger
     root: PieceTreeNode
     cachedLineCount*: int
     cachedByteLen*: int
@@ -74,13 +86,35 @@ type
   PieceTableSnapshot* = object
     root: PieceTreeNode
     buffers: array[BufferIndex, TextPieceBuffer] # ref copy (shared)
+    ledger: ChunkLedger
     cachedLineCount: int
     cachedByteLen: int
+
+proc chunkBytes(value: string, lineStarts: seq[int]): int {.inline.} =
+  sizeof(TextPieceBufferObj) + value.capacity + lineStarts.capacity * sizeof(int)
+
+proc `=destroy`(x: var TextPieceBufferObj) =
+  if not x.ledger.isNil:
+    x.ledger.bytes -= chunkBytes(x.value, x.lineStarts)
+    x.ledger = nil
+  `=destroy`(x.value)
+  `=destroy`(x.lineStarts)
+
+proc newTextChunk(
+    ledger: ChunkLedger, value: sink string, lineStarts: sink seq[int]
+): TextPieceBuffer =
+  result =
+    TextPieceBuffer(value: move value, lineStarts: move lineStarts, ledger: ledger)
+  if not ledger.isNil:
+    ledger.bytes += chunkBytes(result.value, result.lineStarts)
+
+proc newEmptyChunk(ledger: ChunkLedger): TextPieceBuffer =
+  newTextChunk(ledger, "", @[0])
 
 proc copyNode(n: PieceTreeNode): PieceTreeNode {.inline.} =
   ## Shallow copy for path-copying. Children are shared.
   PieceTreeNode(
-    bufferIndex: n.bufferIndex,
+    buffer: n.buffer,
     start: n.start,
     endPos: n.endPos,
     length: n.length,
@@ -127,7 +161,7 @@ proc newNodeFromData(
 ): PieceTreeNode {.inline.} =
   ## Create a new node with data's piece data. Recomputes subtree metrics.
   result = PieceTreeNode(
-    bufferIndex: data.bufferIndex,
+    buffer: data.buffer,
     start: data.start,
     endPos: data.endPos,
     length: data.length,
@@ -401,7 +435,7 @@ proc pModifyAtOffset(
 proc canCoalesce(a, b: PieceTreeNode): bool {.inline.} =
   ## Two adjacent pieces can be coalesced if they reference the same buffer
   ## and a's end position equals b's start position.
-  not a.isNil and not b.isNil and a.bufferIndex == b.bufferIndex and a.endPos == b.start
+  not a.isNil and not b.isNil and a.buffer == b.buffer and a.endPos == b.start
 
 proc nodeByOffset(
     pt: PieceTable, offset: int
@@ -507,7 +541,7 @@ proc lineStartByteOffset(pt: PieceTable, lineNumber: int): int =
       cur = cur.left
     elif linesRemaining <= llf + cur.lineFeedCount:
       let localLine = linesRemaining - llf
-      let buf = pt.buffers[cur.bufferIndex]
+      let buf = cur.buffer
       let sOff = buf.bufferOffset(cur.start)
       let targetLineInBuf = cur.start.line + localLine
       return offset + ll + (buf.lineStarts[targetLineInBuf] - sOff)
@@ -541,7 +575,7 @@ proc lineByteRange(pt: PieceTable, lineNumber: int): tuple[startOff: int, endOff
       cur = cur.left
     elif linesRemaining <= llf + cur.lineFeedCount:
       let localLine = linesRemaining - llf
-      let buf = pt.buffers[cur.bufferIndex]
+      let buf = cur.buffer
       let sOff = buf.bufferOffset(cur.start)
       let targetLineInBuf = cur.start.line + localLine
       let startOff = offset + ll + (buf.lineStarts[targetLineInBuf] - sOff)
@@ -586,7 +620,7 @@ proc substringBytes(pt: PieceTable, start, length: int): string =
     elif pos < ll + cur.length:
       # Found the starting node — process it
       let localOff = pos - ll
-      let buf = pt.buffers[cur.bufferIndex]
+      let buf = cur.buffer
       let sOff = buf.bufferOffset(cur.start)
       let take = min(remaining, cur.length - localOff)
       result.addChars(
@@ -610,7 +644,7 @@ proc substringBytes(pt: PieceTable, start, length: int): string =
       break
     dec sp
     cur = stack[sp]
-    let b = pt.buffers[cur.bufferIndex]
+    let b = cur.buffer
     let s = b.bufferOffset(cur.start)
     let tk = min(remaining, cur.length)
     result.addChars(b.value.toOpenArray(s, s + tk - 1))
@@ -618,11 +652,10 @@ proc substringBytes(pt: PieceTable, start, length: int): string =
     cur = cur.right
 
 proc newPieceTable*(): PieceTable =
+  let ledger = ChunkLedger()
   PieceTable(
-    buffers: [
-      TextPieceBuffer(value: "", lineStarts: @[0]),
-      TextPieceBuffer(value: "", lineStarts: @[0]),
-    ],
+    buffers: [newEmptyChunk(ledger), newEmptyChunk(ledger)],
+    ledger: ledger,
     root: nil,
     cachedLineCount: 1,
     cachedByteLen: 0,
@@ -633,12 +666,11 @@ proc newPieceTable*(text: sink string): PieceTable =
   if content.len > 0 and content[^1] == '\n':
     content.setLen(content.len - 1)
 
+  let ledger = ChunkLedger()
   if content.len == 0:
     return PieceTable(
-      buffers: [
-        TextPieceBuffer(value: "", lineStarts: @[0]),
-        TextPieceBuffer(value: "", lineStarts: @[0]),
-      ],
+      buffers: [newEmptyChunk(ledger), newEmptyChunk(ledger)],
+      ledger: ledger,
       root: nil,
       cachedLineCount: 1,
       cachedByteLen: 0,
@@ -650,9 +682,10 @@ proc newPieceTable*(text: sink string): PieceTable =
   let endLine = lineStarts.len - 1
   let contentLen = content.len
   let endCol = contentLen - lineStarts[endLine]
+  let original = newTextChunk(ledger, move content, lineStarts)
 
   let node = PieceTreeNode(
-    bufferIndex: biOriginal,
+    buffer: original,
     start: PieceBufferPosition(line: 0, column: 0),
     endPos: PieceBufferPosition(line: endLine, column: endCol),
     length: contentLen,
@@ -665,10 +698,8 @@ proc newPieceTable*(text: sink string): PieceTable =
   )
 
   PieceTable(
-    buffers: [
-      TextPieceBuffer(value: move content, lineStarts: lineStarts),
-      TextPieceBuffer(value: "", lineStarts: @[0]),
-    ],
+    buffers: [original, newEmptyChunk(ledger)],
+    ledger: ledger,
     root: node,
     cachedLineCount: lfCount + 1,
     cachedByteLen: contentLen,
@@ -733,7 +764,10 @@ proc `[]`*(pt: PieceTable, lineNumber: int): string =
 proc addToAddBuffer(
     pt: PieceTable, text: string
 ): tuple[start: PieceBufferPosition, endPos: PieceBufferPosition, lfCount: int] =
+  if pt.buffers[biAdd].frozen:
+    pt.buffers[biAdd] = newEmptyChunk(pt.ledger)
   let buf = pt.buffers[biAdd]
+  let beforeBytes = chunkBytes(buf.value, buf.lineStarts)
   let startOff = buf.value.len
   let startLine = buf.lineStarts.len - 1
   let startCol = startOff - buf.lineStarts[startLine]
@@ -746,6 +780,9 @@ proc addToAddBuffer(
       inc lfCount
       buf.lineStarts.add(startOff + i + 1)
 
+  if not buf.ledger.isNil:
+    buf.ledger.bytes += chunkBytes(buf.value, buf.lineStarts) - beforeBytes
+
   let endLine = buf.lineStarts.len - 1
   let endCol = buf.value.len - buf.lineStarts[endLine]
 
@@ -756,13 +793,10 @@ proc addToAddBuffer(
   )
 
 proc newPieceNode(
-    pt: PieceTable,
-    bufIdx: BufferIndex,
-    start, endPos: PieceBufferPosition,
-    length, lfCount: int,
+    buffer: TextPieceBuffer, start, endPos: PieceBufferPosition, length, lfCount: int
 ): PieceTreeNode =
   PieceTreeNode(
-    bufferIndex: bufIdx,
+    buffer: buffer,
     start: start,
     endPos: endPos,
     length: length,
@@ -779,7 +813,7 @@ proc insertTextAt(pt: PieceTable, offset: int, text: string) =
     return
 
   let (start, endPos, lfCount) = pt.addToAddBuffer(text)
-  let newNode = pt.newPieceNode(biAdd, start, endPos, text.len, lfCount)
+  let newNode = newPieceNode(pt.buffers[biAdd], start, endPos, text.len, lfCount)
 
   if pt.root.isNil:
     pt.root = newNode
@@ -802,7 +836,7 @@ proc insertTextAt(pt: PieceTable, offset: int, text: string) =
       pt.root = pInsert(pt.root, clampedOffset, newNode)
     else:
       # Split the node: trim existing to left half, insert new + right half
-      let buf = pt.buffers[node.bufferIndex]
+      let buf = node.buffer
       let nodeStartOff = buf.bufferOffset(node.start)
       let leftEndOff = nodeStartOff + localOff
       let leftEndLine = buf.bufferLineForOffset(leftEndOff)
@@ -814,7 +848,7 @@ proc insertTextAt(pt: PieceTable, offset: int, text: string) =
       let rightLF = node.lineFeedCount - leftLF
       let rightLen = node.length - localOff
 
-      let nodeBufIdx = node.bufferIndex
+      let nodeBuf = node.buffer
       let oldEnd = node.endPos
       let leftLen = localOff
 
@@ -830,7 +864,7 @@ proc insertTextAt(pt: PieceTable, offset: int, text: string) =
       pt.root = pInsert(pt.root, clampedOffset - localOff + leftLen, newNode)
 
       # Step 3: Insert right half after new piece
-      let rightNode = pt.newPieceNode(nodeBufIdx, rightStart, oldEnd, rightLen, rightLF)
+      let rightNode = newPieceNode(nodeBuf, rightStart, oldEnd, rightLen, rightLF)
       pt.root =
         pInsert(pt.root, clampedOffset - localOff + leftLen + text.len, rightNode)
 
@@ -860,7 +894,7 @@ proc deleteNodeAt(pt: PieceTable, offset: int, count: int) =
       remaining -= deleteFromNode
     elif localOff == 0:
       # Delete from beginning of node — trim start
-      let buf = pt.buffers[node.bufferIndex]
+      let buf = node.buffer
       let nodeStartOff = buf.bufferOffset(node.start)
       let newStartOff = nodeStartOff + deleteFromNode
       let newStartLine = buf.bufferLineForOffset(newStartOff)
@@ -879,7 +913,7 @@ proc deleteNodeAt(pt: PieceTable, offset: int, count: int) =
       remaining -= deleteFromNode
     elif localOff + deleteFromNode == node.length:
       # Delete from end of node — trim end
-      let buf = pt.buffers[node.bufferIndex]
+      let buf = node.buffer
       let nodeStartOff = buf.bufferOffset(node.start)
       let newEndOff = nodeStartOff + localOff
       let newEndLine = buf.bufferLineForOffset(newEndOff)
@@ -899,7 +933,7 @@ proc deleteNodeAt(pt: PieceTable, offset: int, count: int) =
       remaining -= deleteFromNode
     else:
       # Delete from middle — split into left + right, removing middle
-      let buf = pt.buffers[node.bufferIndex]
+      let buf = node.buffer
       let nodeStartOff = buf.bufferOffset(node.start)
       let nodeAbsStart = pos - localOff
 
@@ -919,7 +953,7 @@ proc deleteNodeAt(pt: PieceTable, offset: int, count: int) =
       let rightLF = node.lineFeedCount - leftLF - deletedLF
       let rightLen = node.length - localOff - deleteFromNode
       let oldEnd = node.endPos
-      let nodeBufIdx = node.bufferIndex
+      let nodeBuf = node.buffer
 
       # Trim existing node to left piece
       pt.root = pModifyAtOffset(
@@ -930,7 +964,7 @@ proc deleteNodeAt(pt: PieceTable, offset: int, count: int) =
       )
 
       # Insert right piece after left piece
-      let rightNode = pt.newPieceNode(nodeBufIdx, rightStart, oldEnd, rightLen, rightLF)
+      let rightNode = newPieceNode(nodeBuf, rightStart, oldEnd, rightLen, rightLF)
       pt.root = pInsert(pt.root, nodeAbsStart + leftLen, rightNode)
 
       remaining -= deleteFromNode
@@ -1060,8 +1094,7 @@ proc deleteAtLineCol*(pt: PieceTable, line: int, col: int, count: int = 1) =
 
 proc clear*(pt: PieceTable) =
   pt.root = nil
-  pt.buffers[biOriginal] = TextPieceBuffer(value: "", lineStarts: @[0])
-  pt.buffers[biAdd] = TextPieceBuffer(value: "", lineStarts: @[0])
+  pt.buffers = [newEmptyChunk(pt.ledger), newEmptyChunk(pt.ledger)]
   pt.cachedLineCount = 1
   pt.cachedByteLen = 0
 
@@ -1073,8 +1106,7 @@ proc flatten*(pt: PieceTable) =
   pt.root = nil
 
   if text.len == 0:
-    pt.buffers[biOriginal] = TextPieceBuffer(value: "", lineStarts: @[0])
-    pt.buffers[biAdd] = TextPieceBuffer(value: "", lineStarts: @[0])
+    pt.buffers = [newEmptyChunk(pt.ledger), newEmptyChunk(pt.ledger)]
     pt.cachedLineCount = 1
     pt.cachedByteLen = 0
     return
@@ -1083,9 +1115,10 @@ proc flatten*(pt: PieceTable) =
   let lfCount = lineStarts.len - 1
   let endLine = lineStarts.len - 1
   let endCol = text.len - lineStarts[endLine]
+  let original = newTextChunk(pt.ledger, text, lineStarts)
 
   let node = PieceTreeNode(
-    bufferIndex: biOriginal,
+    buffer: original,
     start: PieceBufferPosition(line: 0, column: 0),
     endPos: PieceBufferPosition(line: endLine, column: endCol),
     length: text.len,
@@ -1097,16 +1130,40 @@ proc flatten*(pt: PieceTable) =
     subtreeLineFeedCount: lfCount,
   )
 
-  pt.buffers[biOriginal] = TextPieceBuffer(value: text, lineStarts: lineStarts)
-  pt.buffers[biAdd] = TextPieceBuffer(value: "", lineStarts: @[0])
+  pt.buffers = [original, newEmptyChunk(pt.ledger)]
   pt.root = node
   pt.cachedLineCount = lfCount + 1
   pt.cachedByteLen = text.len
 
+proc liveChunks(pt: PieceTable): seq[TextPieceBuffer] =
+  ## The chunks the current table and its active buffers reach, once each.
+  var seen: HashSet[pointer]
+  template add(chunk: TextPieceBuffer) =
+    if not chunk.isNil and not seen.containsOrIncl(cast[pointer](chunk)):
+      result.add chunk
+
+  add pt.buffers[biOriginal]
+  add pt.buffers[biAdd]
+  var stack: array[64, PieceTreeNode]
+  var sp = 0
+  var cur = pt.root
+  while cur != nil or sp > 0:
+    while cur != nil:
+      stack[sp] = cur
+      inc sp
+      cur = cur.left
+    dec sp
+    cur = stack[sp]
+    add cur.buffer
+    cur = cur.right
+
 proc wasteRatio*(pt: PieceTable): float =
-  ## Returns the ratio of unreferenced bytes to total buffer size.
-  ## 0.0 means no waste, 1.0 means all waste.
-  let totalBufSize = pt.buffers[biOriginal].value.len + pt.buffers[biAdd].value.len
+  ## The ratio of unreferenced bytes in the chunks the current table reaches.
+  ## Chunks only snapshots keep alive are not counted: flattening cannot free
+  ## them. 0.0 means no waste, 1.0 means all waste.
+  var totalBufSize = 0
+  for chunk in pt.liveChunks:
+    totalBufSize += chunk.value.len
   if totalBufSize == 0:
     return 0.0
   1.0 - (pt.cachedByteLen.float / totalBufSize.float)
@@ -1133,7 +1190,7 @@ proc `$`*(pt: PieceTable): string =
       cur = cur.left
     dec sp
     cur = stack[sp]
-    let buf = pt.buffers[cur.bufferIndex]
+    let buf = cur.buffer
     let sOff = buf.bufferOffset(cur.start)
     let eOff = buf.bufferOffset(cur.endPos)
     result.addChars(buf.value.toOpenArray(sOff, eOff - 1))
@@ -1155,7 +1212,7 @@ iterator chars*(pt: PieceTable): char =
       cur = cur.left
     dec sp
     cur = stack[sp]
-    let buf = pt.buffers[cur.bufferIndex]
+    let buf = cur.buffer
     let sOff = buf.bufferOffset(cur.start)
     let eOff = buf.bufferOffset(cur.endPos)
     for i in sOff ..< eOff:
@@ -1183,7 +1240,7 @@ iterator lines*(pt: PieceTable): string =
         cur = cur.left
       dec sp
       cur = stack[sp]
-      let buf = pt.buffers[cur.bufferIndex]
+      let buf = cur.buffer
       let sOff = buf.bufferOffset(cur.start)
       let eOff = buf.bufferOffset(cur.endPos)
       var pos = sOff
@@ -1204,12 +1261,16 @@ iterator lines*(pt: PieceTable): string =
       cur = cur.right
     yield currentLine
 
-proc estimateMemoryUsage*(pt: PieceTable): int =
-  result = sizeof(PieceTable)
-  result += pt.buffers[biOriginal].value.len
-  result += pt.buffers[biAdd].value.len
-  result += pt.buffers[biOriginal].lineStarts.len * sizeof(int)
-  result += pt.buffers[biAdd].lineStarts.len * sizeof(int)
+proc memoryUsage*(pt: PieceTable): tuple[current, snapshotText: int] =
+  ## `current` is the current tree's nodes and the chunks it reaches;
+  ## `snapshotText` the chunks only snapshots keep alive. The nodes only
+  ## snapshots hold are in neither, as the table cannot reach them.
+  var liveText = 0
+  for chunk in pt.liveChunks:
+    liveText += chunkBytes(chunk.value, chunk.lineStarts)
+  result.current = sizeof(pt[]) + liveText
+  if not pt.ledger.isNil:
+    result.snapshotText = pt.ledger.bytes - liveText
   # Stack-based in-order traversal for node count
   var stack: array[64, PieceTreeNode]
   var sp = 0
@@ -1221,8 +1282,13 @@ proc estimateMemoryUsage*(pt: PieceTable): int =
       cur = cur.left
     dec sp
     cur = stack[sp]
-    result += sizeof(PieceTreeNodeObj)
+    result.current += sizeof(PieceTreeNodeObj)
     cur = cur.right
+
+proc estimateMemoryUsage*(pt: PieceTable): int =
+  ## Both parts of `memoryUsage`, so without the nodes only snapshots hold.
+  let usage = pt.memoryUsage
+  usage.current + usage.snapshotText
 
 proc getTableInfo*(
     pt: PieceTable
@@ -1244,13 +1310,24 @@ proc getTableInfo*(
 
 proc takeSnapshot*(pt: PieceTable): PieceTableSnapshot =
   ## O(1) snapshot: saves root pointer and buffer refs.
-  ## Safe because buffers are append-only and tree is persistent (path-copying).
+  ## Safe because the tree is persistent (path-copying) and pieces reference
+  ## their chunks directly, so any snapshot stays valid after later writes.
   PieceTableSnapshot(
     root: pt.root,
     buffers: pt.buffers,
+    ledger: pt.ledger,
     cachedLineCount: pt.cachedLineCount,
     cachedByteLen: pt.cachedByteLen,
   )
+
+proc takeCheckpoint*(pt: PieceTable): PieceTableSnapshot =
+  ## Snapshot `pt` for writes to be taken back later. The active add chunk is
+  ## marked frozen so the next write starts a fresh chunk and restoring the
+  ## snapshot releases only the chunks that write allocated. Other snapshots
+  ## stay valid.
+  result = pt.takeSnapshot()
+  if not pt.buffers[biAdd].isNil:
+    pt.buffers[biAdd].frozen = true
 
 type
   PieceRun = object ## A whole subtree, or what a walk left of one piece.
@@ -1260,14 +1337,12 @@ type
 
   SharedText = tuple[bytes, lineFeeds: int]
 
-proc open(
-    runs: var seq[PieceRun], buffers: array[BufferIndex, TextPieceBuffer], fromEnd: bool
-) =
+proc open(runs: var seq[PieceRun], fromEnd: bool) =
   ## Put the parts of the subtree on top of `runs` in its place, the one the
   ## walk meets first on top.
   let
     node = runs.pop.node
-    first = buffers[node.bufferIndex].bufferOffset(node.start)
+    first = node.buffer.bufferOffset(node.start)
     piece = PieceRun(node: node, first: first, last: first + node.length)
     (near, far) =
       if fromEnd:
@@ -1280,16 +1355,10 @@ proc open(
   if near != nil:
     runs.add PieceRun(node: near, whole: true)
 
-proc sharedText(
-    a, b: PieceTreeNode,
-    buffers: array[BufferIndex, TextPieceBuffer],
-    limit: int,
-    fromEnd: bool,
-): SharedText =
-  ## How much two trees over `buffers` have in common from the start, or from
-  ## the end, up to `limit` bytes: the same bytes of the same buffer, so equal
-  ## text written twice does not count. Subtrees the trees share are skipped
-  ## whole.
+proc sharedText(a, b: PieceTreeNode, limit: int, fromEnd: bool): SharedText =
+  ## How much two trees have in common from the start, or from the end, up to
+  ## `limit` bytes: the same bytes of the same chunk, so equal text written
+  ## twice does not count. Subtrees the trees share are skipped whole.
   var x, y: seq[PieceRun]
   if a != nil:
     x.add PieceRun(node: a, whole: true)
@@ -1306,11 +1375,11 @@ proc sharedText(
       discard x.pop
       discard y.pop
     elif p.whole and (not q.whole or p.node.subtreeLength >= q.node.subtreeLength):
-      x.open(buffers, fromEnd)
+      x.open(fromEnd)
     elif q.whole:
-      y.open(buffers, fromEnd)
+      y.open(fromEnd)
     else:
-      if p.node.bufferIndex != q.node.bufferIndex or
+      if p.node.buffer != q.node.buffer or
           (if fromEnd: p.last != q.last else: p.first != q.first):
         break
       let
@@ -1320,7 +1389,7 @@ proc sharedText(
             p.last - count
           else:
             p.first
-        buf = buffers[p.node.bufferIndex]
+        buf = p.node.buffer
       result.bytes += count
       result.lineFeeds +=
         buf.bufferLineForOffset(first + count) - buf.bufferLineForOffset(first)
@@ -1340,23 +1409,25 @@ proc changedRows*(pt: PieceTable, snap: PieceTableSnapshot): Slice[int] =
   ## read off the two texts, whatever led from one to the other. When it
   ## changes how many there are, the rows are those of `pt` as it is, and the
   ## ones below them move.
-  if pt.buffers != snap.buffers:
+  if pt.buffers[biOriginal] != snap.buffers[biOriginal]:
     # Rebuilt since (`flatten`): no bytes to tell the same by.
     return 0 .. high(int)
   let
     shorter = min(pt.cachedByteLen, snap.cachedByteLen)
-    above = sharedText(pt.root, snap.root, pt.buffers, shorter, fromEnd = false)
+    above = sharedText(pt.root, snap.root, shorter, fromEnd = false)
   if above.bytes == shorter and pt.cachedByteLen == snap.cachedByteLen and
       pt.cachedLineCount == snap.cachedLineCount:
     return 0 .. -1
-  let below =
-    sharedText(pt.root, snap.root, pt.buffers, shorter - above.bytes, fromEnd = true)
+  let below = sharedText(pt.root, snap.root, shorter - above.bytes, fromEnd = true)
   # A table with no lines has no row to name, yet it changes.
   above.lineFeeds .. max(above.lineFeeds, pt.cachedLineCount - 1 - below.lineFeeds)
 
 proc restoreSnapshot*(pt: PieceTable, snap: PieceTableSnapshot) =
-  ## O(1) restore: replaces root and buffer refs.
+  ## O(1) restore: replaces root and active buffer refs. Chunks only the
+  ## restored-away tree reached become free to collect.
   pt.root = snap.root
   pt.buffers = snap.buffers
+  if not snap.ledger.isNil:
+    pt.ledger = snap.ledger
   pt.cachedLineCount = snap.cachedLineCount
   pt.cachedByteLen = snap.cachedByteLen

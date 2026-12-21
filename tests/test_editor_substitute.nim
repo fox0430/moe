@@ -45,6 +45,9 @@ proc createTestEditor(): Editor =
 proc setBufferContent(e: Editor, content: string) =
   e.activeWindow.setTab(newTextBuffer(content))
 
+proc setBufferContent(e: Editor, content: string, backend: BufferBackend) =
+  e.activeWindow.setTab(newTextBuffer(content, backend = backend))
+
 proc textLines(b: TextBuffer): seq[string] =
   for line in b.lines:
     result.add line
@@ -594,3 +597,73 @@ suite "editor_substitute - git refresh":
     e.cancelSubstitutePreview()
     e.tickGitCache()
     check e.activeBuffer.id in e.state.git.diffEntries
+
+suite "editor_substitute - backends":
+  for backend in [GapBuffer, PieceTable]:
+    test "cancelling a clean preview restores its state [" & $backend & "]":
+      let e = createTestEditor()
+      setBufferContent(e, "a,b\nx", backend)
+      let buffer = e.activeBuffer
+      let
+        textId = buffer.textId
+        savedTextId = buffer.savedTextId
+      e.startSubstitutePreview()
+      e.updateSubstitutePreview(",", "\\r", "".parseSubstituteFlags)
+      check buffer.textLines == @["a", "b", "x"]
+      check not buffer.isModified
+      e.cancelSubstitutePreview()
+      check buffer.textLines == @["a,b", "x"]
+      check buffer.textId == textId
+      check buffer.savedTextId == savedTextId
+      check not buffer.isModified
+
+    test "cancelling a preview restores side state [" & $backend & "]":
+      let e = createTestEditor()
+      setBufferContent(e, "aa\nbb,cc\ndd\nee", backend)
+      let buffer = e.activeBuffer
+      buffer.markUnrecordedChange()
+      buffer.ensureMarkersSize()
+      buffer.ensureModifiedLinesSize()
+      buffer.setLineMarker(2, GitAdded)
+      buffer.toggleBookmark(3)
+      buffer.namedMarks['k'] = some(BufferPosition(line: 3, column: 0))
+      check buffer.foldState.addFold(1, 2)
+      buffer.setDiagnostics(
+        dsrcSyntaxCheck,
+        @[BufferDiagnostic(startLine: 3, endLine: 3, severity: bdsError)],
+      )
+      if buffer.highlight.isNil:
+        buffer.highlight = Highlight(colorSegments: @[])
+      buffer.highlight.semantic = {
+        3: SemanticOverlayLine(
+          tokens: @[SemanticOverlayToken(firstColumn: 0, length: 2)]
+        )
+      }.toTable
+      buffer.highlight.semanticContentVersion = buffer.contentVersion
+      let
+        textId = buffer.textId
+        savedTextId = buffer.savedTextId
+        marks = buffer.namedMarks
+      e.startSubstitutePreview()
+      e.updateSubstitutePreview(",", "\\r", "".parseSubstituteFlags)
+      check buffer.len == 5
+      check buffer.lineMarkers.len == 5
+      check buffer.modifiedLines.len == 5
+      check buffer.diagnosticMarker(4).isSome
+      e.cancelSubstitutePreview()
+      check buffer.textLines == @["aa", "bb,cc", "dd", "ee"]
+      check buffer.textId == textId
+      check buffer.savedTextId == savedTextId
+      check buffer.isModified
+      check buffer.lineMarkers.len == 4
+      check buffer.lineMarkers[2] == some(GitAdded)
+      check buffer.modifiedLines.len == 4
+      check buffer.bookmarks == @[3]
+      check buffer.namedMarks == marks
+      check buffer.foldState.folds.len == 1
+      check buffer.foldState.folds[0].startLine == 1
+      check buffer.foldState.folds[0].endLine == 2
+      check buffer.diagnosticMarker(3).isSome
+      check buffer.diagnosticMarker(4).isNone
+      check buffer.highlight.semantic.hasKey(3)
+      check not buffer.highlight.semantic.hasKey(4)
