@@ -248,13 +248,37 @@ proc actOnExternalChange(e: Editor, buf: TextBuffer, filePath: string) =
   e.finishReload(buf, filePath, roExternal, announce = buf == e.activeBuffer())
 
 proc checkBufferForExternalChange(e: Editor, buf: TextBuffer) =
-  ## One buffer's half of the poll sweep: detect, then either owe the reload
-  ## until the edit group closes or act on it now.
+  ## One buffer's half of the poll sweep: detect a deletion, a change, or an
+  ## appearing file, then warn, owe the reload until the edit group closes, or
+  ## act on it now.
   # A viewer's buffer holds rendered content, not the file it came from.
-  if buf.isUtilityBuffer or buf.fullPath.isNone or not buf.isExternallyModified():
+  if buf.isUtilityBuffer or buf.fullPath.isNone:
     return
 
+  let change = buf.diskChangeSince
   let filePath = $buf.fullPath.get
+
+  if change == diskVanished:
+    if not buf.externalDeleteWarned:
+      e.reportExternalChange(
+        buf,
+        "Warning: " & buf.bufferName.get(filePath) & " was deleted on disk",
+        isError = false,
+      )
+      buf.externalDeleteWarned = true
+      # Treat the deletion as the change already reported; the return path
+      # clears both flags when the file is back.
+      buf.externalModWarned = true
+    return
+
+  # The file is back after a reported deletion; a later deletion or change
+  # must warn again.
+  if change in {diskChanged, diskAppeared, diskUnchanged} and buf.externalDeleteWarned:
+    buf.externalDeleteWarned = false
+    buf.externalModWarned = false
+
+  if change notin {diskChanged, diskAppeared}:
+    return
 
   # Mid-edit: keep the text the session started on, warn now rather than let
   # the user type against a file that moved, and owe the reload.
@@ -273,10 +297,11 @@ proc checkBufferForExternalChange(e: Editor, buf: TextBuffer) =
   e.actOnExternalChange(buf, filePath)
 
 proc maybeReloadExternallyModifiedFile*(e: Editor) =
-  ## Poll every file buffer for an external change and act on it: reload a
-  ## clean buffer, warn about a modified one, and owe the reload while an edit
-  ## group is open. Background splits are polled too, so a `git checkout` that
-  ## rewrites several open files is picked up in all of them.
+  ## Poll every file buffer for an external change and act on it: warn about a
+  ## deleted file, reload a clean buffer, warn about a modified one, and owe
+  ## the reload while an edit group is open. Background splits are polled too,
+  ## so a `git checkout` that rewrites several open files is picked up in all
+  ## of them.
   ##
   ## Enabled by `liveReloadOfFile`. The `stat` sweep is rate-limited by
   ## `fileModCheckInterval`; an owed reload is not, and runs on the first frame
@@ -300,8 +325,7 @@ proc maybeReloadExternallyModifiedFile*(e: Editor) =
   e.state.timing.lastFileModCheck = now
 
   for buf in e.buffers:
-    if not buf.reloadDeferred:
-      e.checkBufferForExternalChange(buf)
+    e.checkBufferForExternalChange(buf)
 
 proc reloadBuffer*(
     e: Editor, buf: TextBuffer, origin: ReadOrigin

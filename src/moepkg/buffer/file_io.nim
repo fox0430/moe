@@ -408,6 +408,7 @@ proc applyFileStamp*(b: TextBuffer, stamp: FileStamp) =
   ## Set `stamp` as the baseline for external-change checks.
   b.fileBaseline = stamp
   b.externalModWarned = false
+  b.externalDeleteWarned = false
   b.autoSaveSkipWarned = false
   b.reloadDeferred = false
 

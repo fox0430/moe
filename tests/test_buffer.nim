@@ -2103,6 +2103,27 @@ suite "Buffer - externalModWarned":
     discard buf.saveFile(path)
     check buf.externalModWarned == false
 
+  test "loadFile resets externalDeleteWarned":
+    let path = getTempDir() / "test_externalDeleteWarned_load.txt"
+    writeFile(path, "hello")
+    defer:
+      removeFile(path)
+
+    let buf = newTextBuffer()
+    buf.externalDeleteWarned = true
+    discard buf.loadFile(path)
+    check buf.externalDeleteWarned == false
+
+  test "saveFile resets externalDeleteWarned":
+    let path = getTempDir() / "test_externalDeleteWarned_save.txt"
+    defer:
+      removeFile(path)
+
+    let buf = newTextBuffer("hello")
+    buf.externalDeleteWarned = true
+    discard buf.saveFile(path)
+    check buf.externalDeleteWarned == false
+
 suite "Git Change Navigation - findNextGitChange":
   test "No markers at all":
     let buf = newTextBuffer()
