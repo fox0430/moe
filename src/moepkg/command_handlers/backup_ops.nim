@@ -74,6 +74,7 @@ proc refreshRollbackFileMetadata(
   if preserveExternalChange:
     # Keep the old baseline so a stale buffer cannot overwrite external edits.
     buf.externalModWarned = false
+    buf.externalDeleteWarned = false
     return
 
   buf.noteFileStamp(path)

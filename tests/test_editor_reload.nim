@@ -169,6 +169,181 @@ suite "editor_reload - maybeReloadExternallyModifiedFile":
     e.maybeReloadExternallyModifiedFile()
     check e.activeBuffer.getLine(0) == "changed on disk"
 
+suite "editor_reload - externally deleted file":
+  test "warns once when the active file is deleted on disk":
+    let e = createTestEditor()
+    let path = getTempDir() / "moe_test_reload_deleted.txt"
+    writeFile(path, "original")
+    defer:
+      if fileExists(path):
+        removeFile(path)
+    discard e.loadFile(path)
+    removeFile(path)
+    e.state.timing.lastFileModCheck = pastMonoTime(5000)
+    e.maybeReloadExternallyModifiedFile()
+
+    check e.activeBuffer.getLine(0) == "original"
+    check "Warning:" in e.state.statusMessage
+    check "deleted" in e.state.statusMessage
+    check e.activeBuffer.externalDeleteWarned
+    check e.activeBuffer.externalModWarned
+
+    e.state.statusMessage = ""
+    e.state.timing.lastFileModCheck = pastMonoTime(5000)
+    e.maybeReloadExternallyModifiedFile()
+    check e.state.statusMessage == ""
+
+  test "warns when a modified buffer's file is deleted on disk":
+    let e = createTestEditor()
+    let path = getTempDir() / "moe_test_reload_deleted_modified.txt"
+    writeFile(path, "original")
+    defer:
+      if fileExists(path):
+        removeFile(path)
+    discard e.loadFile(path)
+    check e.activeBuffer.insertText(BufferPosition(line: 0, column: 0), "unsaved ").isOk
+    removeFile(path)
+    e.state.timing.lastFileModCheck = pastMonoTime(5000)
+    e.maybeReloadExternallyModifiedFile()
+
+    check e.activeBuffer.getLine(0) == "unsaved original"
+    check "Warning:" in e.state.statusMessage
+    check "deleted" in e.state.statusMessage
+
+  test "warns while an edit group is open":
+    let e = createTestEditor()
+    let path = getTempDir() / "moe_test_reload_deleted_insert.txt"
+    writeFile(path, "original")
+    defer:
+      if fileExists(path):
+        removeFile(path)
+    discard e.loadFile(path)
+    e.setMode(EditorMode.Insert)
+    removeFile(path)
+    e.state.timing.lastFileModCheck = pastMonoTime(5000)
+    e.maybeReloadExternallyModifiedFile()
+
+    check e.activeBuffer.getLine(0) == "original"
+    check "Warning:" in e.state.statusMessage
+    check "deleted" in e.state.statusMessage
+    check not e.activeBuffer.reloadDeferred
+
+  test "warns for a buffer that is open but not active":
+    let e = createTestEditor()
+    e.config.notification.popupNotifications = true
+    let
+      pathA = getTempDir() / "moe_test_reload_deleted_bg_a.txt"
+      pathB = getTempDir() / "moe_test_reload_deleted_bg_b.txt"
+    writeFile(pathA, "a original")
+    writeFile(pathB, "b original")
+    defer:
+      if fileExists(pathA):
+        removeFile(pathA)
+      if fileExists(pathB):
+        removeFile(pathB)
+    discard e.loadFile(pathA)
+    let bufB = newTextBuffer("")
+    check bufB.loadFile(pathB).isOk
+    e.addBuffer(bufB)
+    removeFile(pathB)
+    e.state.timing.lastFileModCheck = pastMonoTime(5000)
+    e.maybeReloadExternallyModifiedFile()
+
+    check e.state.notificationPopup.queue.len == 1
+    check "deleted" in e.state.notificationPopup.queue[0].message
+    check bufB.externalDeleteWarned
+
+  test "does not warn for a file that never existed":
+    let e = createTestEditor()
+    let path = getTempDir() / "moe_test_reload_deleted_never.txt"
+    removeFile(path)
+    defer:
+      if fileExists(path):
+        removeFile(path)
+    discard e.loadFile(path)
+    e.state.timing.lastFileModCheck = pastMonoTime(5000)
+    e.maybeReloadExternallyModifiedFile()
+
+    check "Warning:" notin e.state.statusMessage
+
+  test "resets the warning when the file returns and can warn again":
+    let e = createTestEditor()
+    let path = getTempDir() / "moe_test_reload_deleted_return.txt"
+    writeFile(path, "original")
+    defer:
+      if fileExists(path):
+        removeFile(path)
+    discard e.loadFile(path)
+    removeFile(path)
+    e.state.timing.lastFileModCheck = pastMonoTime(5000)
+    e.maybeReloadExternallyModifiedFile()
+    check e.activeBuffer.externalDeleteWarned
+
+    sleep(50)
+    writeFile(path, "recreated")
+    e.state.timing.lastFileModCheck = pastMonoTime(5000)
+    e.maybeReloadExternallyModifiedFile()
+    check e.activeBuffer.getLine(0) == "recreated"
+    check not e.activeBuffer.externalDeleteWarned
+    check not e.activeBuffer.externalModWarned
+
+    removeFile(path)
+    e.state.timing.lastFileModCheck = pastMonoTime(5000)
+    e.maybeReloadExternallyModifiedFile()
+    check e.activeBuffer.externalDeleteWarned
+    check "Warning:" in e.state.statusMessage
+    check "deleted" in e.state.statusMessage
+
+  test "resets the warning when a modified buffer's file returns":
+    let e = createTestEditor()
+    let path = getTempDir() / "moe_test_reload_deleted_return_modified.txt"
+    writeFile(path, "original")
+    defer:
+      if fileExists(path):
+        removeFile(path)
+    discard e.loadFile(path)
+    check e.activeBuffer.insertText(BufferPosition(line: 0, column: 0), "unsaved ").isOk
+    removeFile(path)
+    e.state.timing.lastFileModCheck = pastMonoTime(5000)
+    e.maybeReloadExternallyModifiedFile()
+    check e.activeBuffer.externalDeleteWarned
+
+    sleep(50)
+    writeFile(path, "new content")
+    e.state.timing.lastFileModCheck = pastMonoTime(5000)
+    e.maybeReloadExternallyModifiedFile()
+    check e.activeBuffer.getLine(0) == "unsaved original"
+    check not e.activeBuffer.externalDeleteWarned
+    check e.activeBuffer.externalModWarned
+    check "changed on disk" in e.state.statusMessage
+
+    removeFile(path)
+    e.state.timing.lastFileModCheck = pastMonoTime(5000)
+    e.maybeReloadExternallyModifiedFile()
+    check e.activeBuffer.externalDeleteWarned
+    check "deleted" in e.state.statusMessage
+
+  test "warns when a file with a deferred reload is deleted":
+    let e = createTestEditor()
+    let path = getTempDir() / "moe_test_reload_deleted_deferred.txt"
+    writeFile(path, "original")
+    defer:
+      if fileExists(path):
+        removeFile(path)
+    discard e.loadFile(path)
+    e.setMode(EditorMode.Insert)
+    sleep(50)
+    writeFile(path, "changed on disk")
+    e.state.timing.lastFileModCheck = pastMonoTime(5000)
+    e.maybeReloadExternallyModifiedFile()
+    check e.activeBuffer.reloadDeferred
+
+    removeFile(path)
+    e.state.timing.lastFileModCheck = pastMonoTime(5000)
+    e.maybeReloadExternallyModifiedFile()
+    check e.activeBuffer.externalDeleteWarned
+    check "deleted" in e.state.statusMessage
+
 suite "editor_reload - reloadCurrentFile":
   test "returns an error when the buffer has no file path":
     let e = createTestEditor()

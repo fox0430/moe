@@ -639,6 +639,9 @@ type
       ## `none` reads as "assume the file differs".
     externalModWarned*: bool
       ## Whether the reload watcher already reported the change (reset on load/save).
+    externalDeleteWarned*: bool
+      ## Whether the reload watcher already reported the file's deletion
+      ## (reset on load/save, or when the file reappears).
     autoSaveSkipWarned*: bool
       ## Whether auto save already reported skipping this buffer (reset on load/save).
     reloadDeferred*: bool
