@@ -17,10 +17,12 @@
 fg = '#b2b2b2'           # 249
 bg = '#262626'           # 235
 grey = '#626262'         # 241
+commentGrey = '#808080'  # 244
 lightGrey = '#949494'    # 246
 darker = '#1c1c1c'       # 234
 dark = '#303030'         # 236
 black = '#3a3a3a'        # 237
+selection = '#444444'    # 238
 red = '#d75f5f'          # 167
 orange = '#d7875f'       # 173
 yellow = '#d7af87'       # 180
@@ -34,7 +36,9 @@ lightBlue = '#87d7ff'    # 117
 hint = '#5f5f87'         # 60
 highlightText = '#444444' # 238
 darkGreen = '#005f00'    # 22
+darkTeal = '#005f5f'     # 23
 darkRed = '#5f0000'      # 52
+midRed = '#870000'       # 88
 darkBlue = '#00005f'     # 17
 darkPurple = '#5f005f'   # 53
 
@@ -80,10 +84,10 @@ decNumber = { fg = "orange" }
 floatNumber = { fg = "orange" }
 hexNumber = { fg = "orange" }
 octNumber = { fg = "orange" }
-comment = { fg = "grey", italic = true }
-longComment = { fg = "grey", italic = true }
-docComment = { fg = "grey", italic = true }
-docLongComment = { fg = "grey", italic = true }
+comment = { fg = "commentGrey" }
+longComment = { fg = "commentGrey" }
+docComment = { fg = "commentGrey" }
+docLongComment = { fg = "commentGrey" }
 whitespace = { fg = "fg" }
 preprocessor = { fg = "purple" }
 pragma = { fg = "green" }
@@ -160,20 +164,20 @@ currentFile = { fg = "fg", bg = "dark" }
 file = { fg = "fg", bg = "bg" }
 
 popupWindow = { fg = "fg", bg = "bg" }
-popupWinCurrentLine = { fg = "fg", bg = "dark" }
+popupWinCurrentLine = { fg = "fg", bg = "selection" }
 popupWindowBorder = { fg = "grey", bg = "bg" }
-popupWindowDetail = { fg = "grey", bg = "bg" }
+popupWindowDetail = { fg = "lightGrey", bg = "bg" }
 popupWindowScrollBar = { fg = "yellow", bg = "bg" }
 popupWindowActiveParameter = { fg = "yellow", bg = "bg" }
 popupWindowMatch = { fg = "green", bg = "bg" }
-popupWindowMatchSel = { fg = "green", bg = "bg" }
+popupWindowMatchSel = { fg = "green", bg = "selection" }
 
-notificationPopupInfo = { fg = "fg", bg = "bg" }
-notificationPopupInfoBorder = { fg = "grey", bg = "bg" }
-notificationPopupWarning = { fg = "yellow", bg = "bg" }
-notificationPopupWarningBorder = { fg = "grey", bg = "bg" }
-notificationPopupError = { fg = "red", bg = "bg" }
-notificationPopupErrorBorder = { fg = "grey", bg = "bg" }
+notificationPopupInfo = { fg = "fg", bg = "black" }
+notificationPopupInfoBorder = { fg = "grey", bg = "black" }
+notificationPopupWarning = { fg = "yellow", bg = "black" }
+notificationPopupWarningBorder = { fg = "grey", bg = "black" }
+notificationPopupError = { fg = "red", bg = "black" }
+notificationPopupErrorBorder = { fg = "grey", bg = "black" }
 
 pickerTitle = { fg = "blue" }
 pickerDetail = { fg = "green" }
@@ -205,19 +209,19 @@ gitConflictOurs = { fg = "fg", bg = "darkPurple" }
 gitConflictBase = { fg = "fg", bg = "darker" }
 gitConflictTheirs = { fg = "fg", bg = "darkBlue" }
 
-backupManagerCurrentLine = { fg = "fg", bg = "dark" }
+backupManagerCurrentLine = { fg = "fg", bg = "selection" }
 
-recoveryManagerCurrentLine = { fg = "fg", bg = "dark" }
+recoveryManagerCurrentLine = { fg = "fg", bg = "selection" }
 
-diffViewerAddedLine = { fg = "yellow", bg = "bg" }
-diffViewerDeletedLine = { fg = "orange", bg = "bg" }
-diffViewerAddedWord = { bg = "darkGreen" }
-diffViewerDeletedWord = { bg = "darkRed" }
-diffViewerAddedLineBg = { bg = "darker" }
-diffViewerDeletedLineBg = { bg = "darker" }
-diffViewerFiller = { fg = "fg", bg = "bg" }
+diffViewerAddedLine = { fg = "green", bg = "bg" }
+diffViewerDeletedLine = { fg = "red", bg = "bg" }
+diffViewerAddedWord = { bg = "darkTeal" }
+diffViewerDeletedWord = { bg = "midRed" }
+diffViewerAddedLineBg = { bg = "darkGreen" }
+diffViewerDeletedLineBg = { bg = "darkRed" }
+diffViewerFiller = { fg = "grey", bg = "darker" }
 
-configModeCurrentLine = { fg = "fg", bg = "dark" }
+configModeCurrentLine = { fg = "fg", bg = "selection" }
 
 currentLine = { bg = "dark" }
 
@@ -239,8 +243,8 @@ sidebarSessionInsertedSign = { fg = "green", bg = "bg" }
 sidebarBookmarkSign = { fg = "cyan", bg = "bg" }
 
 # Viewer common colors
-viewerHeader = { fg = "fg", bg = "bg" }
-viewerSelectedLine = { fg = "fg", bg = "dark" }
+viewerHeader = { fg = "yellow", bg = "bg" }
+viewerSelectedLine = { fg = "fg", bg = "selection" }
 viewerEmptyMessage = { fg = "fg", bg = "bg" }
 
 # Filer mode specific
@@ -255,22 +259,22 @@ bufferManagerActive = { fg = "green" }
 bufferManagerModified = { fg = "yellow" }
 
 # Configuration mode specific
-configModeSection = { fg = "fg", bg = "bg" }
+configModeSection = { fg = "green", bg = "bg" }
 configModeEditMode = { fg = "dark", bg = "yellow" }
 configModePopup = { fg = "fg", bg = "bg" }
-configModePopupSelected = { fg = "fg", bg = "dark" }
+configModePopupSelected = { fg = "fg", bg = "selection" }
 
 # Diff viewer specific
-diffViewerHeader = { fg = "fg" }
-diffViewerMeta = { fg = "fg" }
+diffViewerHeader = { fg = "cyan" }
+diffViewerMeta = { fg = "yellow" }
 
 # Other viewers
-recentFileMissing = { fg = "fg" }
-debugViewerSectionHeader = { fg = "fg" }
-referencesViewerHeader = { fg = "fg" }
-documentSymbolViewerHeader = { fg = "fg" }
-callHierarchyViewerHeader = { fg = "fg" }
-helpViewerSectionHeader = { fg = "fg" }
+recentFileMissing = { fg = "grey" }
+debugViewerSectionHeader = { fg = "blue" }
+referencesViewerHeader = { fg = "blue" }
+documentSymbolViewerHeader = { fg = "green" }
+callHierarchyViewerHeader = { fg = "green" }
+helpViewerSectionHeader = { fg = "blue" }
 
 # Indentation guide
 indentationLine = { fg = "grey" }
@@ -288,4 +292,4 @@ documentHighlightRead = { fg = "fg", bg = "darkGreen" }
 documentHighlightWrite = { fg = "fg", bg = "darkRed" }
 
 # Temporary message area
-tempMessageBorder = { fg = "grey", bg = "bg" }
+tempMessageBorder = { fg = "fg", bg = "grey" }

@@ -413,16 +413,15 @@ suite "side-by-side: syntax highlight":
 
     let line = buf.getLine(changed)
     let rightStart = line.find(SideBySideSeparator) + SideBySideSeparator.charLen
-    # "x = 2": '2' is the changed word. Its foreground stays the number
-    # syntax color while the background marks the change.
+    # "x = 2": '2' is the changed word, which gives up its syntax color for the
+    # background marking the change. The rest of the line keeps it.
     let
       addedWordBg = getThemeStyle(diffViewerAddedWord).bg
       addedLineBg = getThemeStyle(diffViewerAddedLineBg).bg
-    check buf.highlight.getColorPair(changed, rightStart + 4) == decNumber
+    check buf.highlight.getColorPair(changed, rightStart) == identifier
+    check buf.highlight.getColorPair(changed, rightStart + 4) == default
     check buf.highlight.getSegmentBg(changed, rightStart + 4) == some(addedWordBg)
     check buf.highlight.getSegmentBg(changed, rightStart) == some(addedLineBg)
-    # The diff line color is no longer used as a foreground.
-    check buf.highlight.getColorPair(changed, rightStart + 4) != diffViewerAddedLine
 
   test "Unknown language keeps backgrounds with default text":
     let backupFile = getTempDir() / "moe_sbs_plain_backup.txt"
@@ -621,13 +620,13 @@ suite "side-by-side: highlight segments":
       rightStart = line.find(SideBySideSeparator) + SideBySideSeparator.charLen
     check st.sideRows[row].kind == sbrChanged
     # Unchanged "=" keeps the line tint; the changed identifiers/numbers get
-    # the word tint while their syntax foreground is preserved.
-    check buf.highlight.getColorPair(row, 0) == identifier
+    # the word tint and the plain text color.
+    check buf.highlight.getColorPair(row, 0) == default
     check buf.highlight.getSegmentBg(row, 0) == some(deletedWordBg)
     check buf.highlight.getSegmentBg(row, 2) == some(deletedLineBg)
-    check buf.highlight.getColorPair(row, 4) == decNumber
+    check buf.highlight.getColorPair(row, 4) == default
     check buf.highlight.getSegmentBg(row, 4) == some(deletedWordBg)
-    check buf.highlight.getColorPair(row, rightStart) == identifier
+    check buf.highlight.getColorPair(row, rightStart) == default
     check buf.highlight.getSegmentBg(row, rightStart) == some(addedWordBg)
     check buf.highlight.getSegmentBg(row, rightStart + 2) == some(addedLineBg)
     check buf.highlight.getSegmentBg(row, rightStart + 4) == some(addedWordBg)

@@ -26,9 +26,9 @@
 ## implicit and hard to extend. `StylePatch` makes the intent first-class.
 ##
 ## Modifier semantics: union. The `modifiers` field is always set-union'd
-## into the base; an empty set means "no change". To replace a base style
-## entirely (including modifiers), use `full(s)` which packages every
-## field of the source Style.
+## into the base; an empty set means "no change". `full(s)` packages every
+## field of the source Style, but keeps the base's modifiers too; those in
+## `dropped` are taken off the base first.
 
 import std/options
 
@@ -38,18 +38,19 @@ type StylePatch* = object
   fg*: Option[ColorValue]
   bg*: Option[ColorValue]
   modifiers*: set[StyleModifier]
+  dropped*: set[StyleModifier]
 
 const noPatch* = StylePatch()
 
 func merge*(base: Style, patch: StylePatch): Style {.inline.} =
   ## Apply `patch` on top of `base`. fg/bg are replaced when the patch
-  ## specifies them; modifiers are unioned.
+  ## specifies them; modifiers are unioned, less the base's `dropped`.
   result = base
   if patch.fg.isSome:
     result.fg = patch.fg.get
   if patch.bg.isSome:
     result.bg = patch.bg.get
-  result.modifiers = base.modifiers + patch.modifiers
+  result.modifiers = base.modifiers - patch.dropped + patch.modifiers
 
 func bgOnly*(bg: ColorValue): StylePatch {.inline.} =
   StylePatch(bg: some(bg))

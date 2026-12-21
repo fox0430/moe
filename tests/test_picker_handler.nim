@@ -712,6 +712,12 @@ suite "picker: the screen":
         "#5f0000", "#005f00", "#00005f", "#5f5f00", "#5f005f", "#005f5f", "#875f00",
         "#5f8700", "#00875f", "#5f5f87",
       ]
+    # The popup's apart from the editor's too, which the default theme has alike.
+    for (_, popup) in PickerColorFallbacks:
+      colors[popup] = ColorPair(
+        foreground: ThemeColor(rgb: color.rgb("#ffffff")),
+        background: ThemeColor(rgb: color.rgb("#870000")),
+      )
     for i, (picker, _) in PickerColorFallbacks:
       colors[picker] = ColorPair(
         foreground: ThemeColor(rgb: color.rgb(Fgs[i])),

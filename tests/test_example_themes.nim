@@ -17,7 +17,7 @@
 #                                                                              #
 #[############################################################################]#
 
-import std/[unittest, os, algorithm, sequtils]
+import std/[unittest, os, algorithm, math, sequtils]
 
 import pkg/[results, parsetoml]
 
@@ -60,7 +60,9 @@ proc missingColors(colors: TomlTableRef): seq[string] =
 
 suite "example/themes/*.toml":
   test "Bundled themes exist":
-    for name in ["dark.toml", "light.toml", "vivid.toml"]:
+    for name in [
+      "dark.toml", "light.toml", "vivid.toml", "one_dark.toml", "one_dark_256.toml"
+    ]:
       check fileExists(ExampleThemesDir / name)
 
   for path in toSeq(walkFiles(ExampleThemesDir / "*.toml")).sorted:
@@ -111,6 +113,142 @@ suite "picker preview background":
   test "shows every syntax color of the built-in themes":
     check DefaultColors.previewHides.len == 0
     check LightColors.previewHides.len == 0
+    check OneDarkColors.previewHides.len == 0
+    check OneDark256Colors.previewHides.len == 0
+
+proc sameFgAndBg(colors: ThemeColors): seq[EditorColorPairIndex] =
+  ## Entries that draw text in the color of its own background.
+  for index in EditorColorPairIndex:
+    let pair = colors[index]
+    if index notin ColorBgOnlyEntries + {EditorColorPairIndex.scrollBarThumb} and
+        not pair.foreground.rgb.isTermDefaultColor and
+        pair.foreground.rgb == pair.background.rgb:
+      result.add index
+
+const
+  Tints = {
+    EditorColorPairIndex.snippetTabStop, EditorColorPairIndex.selectArea,
+    EditorColorPairIndex.gitConflict, EditorColorPairIndex.gitConflictOurs,
+    EditorColorPairIndex.gitConflictBase, EditorColorPairIndex.gitConflictTheirs,
+    EditorColorPairIndex.diffViewerAddedLineBg,
+    EditorColorPairIndex.diffViewerDeletedLineBg, EditorColorPairIndex.currentLineBg,
+    EditorColorPairIndex.currentColumnBg,
+  } ## Backgrounds put behind text that keeps its syntax color.
+  Marks = {
+    EditorColorPairIndex.gitConflictMarker, EditorColorPairIndex.diffViewerAddedWord,
+    EditorColorPairIndex.diffViewerDeletedWord, EditorColorPairIndex.configModeEditMode,
+    EditorColorPairIndex.diffViewerFiller, EditorColorPairIndex.tempMessageBorder,
+    EditorColorPairIndex.notificationPopupInfo,
+    EditorColorPairIndex.notificationPopupWarning,
+    EditorColorPairIndex.notificationPopupError,
+  } ## Backgrounds that tell their text from the rest.
+
+proc luminance(color: Rgb): float =
+  ## As WCAG defines it.
+  proc linear(channel: int): float =
+    let c = channel / 255
+    if c <= 0.03928:
+      c / 12.92
+    else:
+      pow((c + 0.055) / 1.055, 2.4)
+
+  0.2126 * color.red.int.linear + 0.7152 * color.green.int.linear +
+    0.0722 * color.blue.int.linear
+
+proc contrast(a, b: ThemeColor): float =
+  let (x, y) = (a.rgb.luminance, b.rgb.luminance)
+  (max(x, y) + 0.05) / (min(x, y) + 0.05)
+
+suite "changed words in the diff viewer":
+  for path in toSeq(walkFiles(ExampleThemesDir / "*.toml")).sorted:
+    test path.extractFilename & ": readable and apart from their line":
+      # Drawn in the default text color.
+      let loaded = loadThemeFromToml(path)
+      require loaded.isOk
+      let colors = loaded.get
+      for (word, line) in {
+        EditorColorPairIndex.diffViewerAddedWord:
+          EditorColorPairIndex.diffViewerAddedLineBg,
+        EditorColorPairIndex.diffViewerDeletedWord:
+          EditorColorPairIndex.diffViewerDeletedLineBg,
+      }:
+        checkpoint $word
+        check contrast(
+          colors[EditorColorPairIndex.default].foreground, colors[word].background
+        ) >= 3
+        check colors[word].background.rgb != colors[line].background.rgb
+
+suite "the default theme's colors stay apart":
+  for (name, colors) in [
+    ("One Dark", OneDarkColors), ("One Dark 256", OneDark256Colors)
+  ]:
+    test name & ": no text in the color of its background":
+      check colors.sameFgAndBg.len == 0
+
+    test name & ": syntax colors are readable on tints":
+      # Comments have about 2.5 on One Dark's own background.
+      for tint in Tints:
+        for index in EditorColorPairIndex.keyword .. EditorColorPairIndex.property:
+          if index != EditorColorPairIndex.whitespace:
+            checkpoint $tint & " " & $index
+            check contrast(colors[index].foreground, colors[tint].background) >= 1.9
+
+    test name & ": text drawn over the syntax colors is readable":
+      let marker = colors[EditorColorPairIndex.gitConflictMarker]
+      check contrast(marker.foreground, marker.background) >= 4
+
+    test name & ": the selected row of a list stands out":
+      for (row, list) in {
+        EditorColorPairIndex.popupWinCurrentLine: EditorColorPairIndex.popupWindow,
+        EditorColorPairIndex.popupWindowMatchSel: EditorColorPairIndex.popupWindow,
+        EditorColorPairIndex.configModePopupSelected:
+          EditorColorPairIndex.configModePopupBg,
+        EditorColorPairIndex.viewerSelectedLine: EditorColorPairIndex.default,
+      }:
+        checkpoint $row
+        check contrast(colors[row].background, colors[list].background) >= 1.5
+        check contrast(colors[row].foreground, colors[row].background) >= 4
+      # The detail is drawn on the selected row's background too.
+      check contrast(
+        colors[EditorColorPairIndex.popupWindowDetail].foreground,
+        colors[EditorColorPairIndex.popupWinCurrentLine].background,
+      ) >= 3
+
+    test name & ": tints and marks differ from the editor's background":
+      for index in Tints + Marks:
+        checkpoint $index
+        check colors[index].background.rgb !=
+          colors[EditorColorPairIndex.default].background.rgb
+
+    test name & ": added and deleted differ in the diff viewer":
+      for (added, deleted) in {
+        EditorColorPairIndex.diffViewerAddedLineBg:
+          EditorColorPairIndex.diffViewerDeletedLineBg,
+        EditorColorPairIndex.diffViewerAddedWord:
+          EditorColorPairIndex.diffViewerDeletedWord,
+      }:
+        check colors[added].background.rgb != colors[deleted].background.rgb
+
+    test name & ": added and deleted lines of a diff file are green and red":
+      for (line, sign) in {
+        EditorColorPairIndex.diffViewerAddedLine:
+          EditorColorPairIndex.sidebarGitAddedSign,
+        EditorColorPairIndex.diffViewerDeletedLine:
+          EditorColorPairIndex.sidebarGitDeletedSign,
+      }:
+        check colors[line].foreground.rgb == colors[sign].foreground.rgb
+
+    test name & ": the current line shows in a Markdown code block":
+      for index in [
+        EditorColorPairIndex.currentLineBg, EditorColorPairIndex.currentColumnBg,
+        EditorColorPairIndex.default,
+      ]:
+        check colors[EditorColorPairIndex.markdownCodeBlock].background.rgb !=
+          colors[index].background.rgb
+
+    test name & ": no italics":
+      for index in EditorColorPairIndex:
+        check not colors[index].italic
 
 suite "example/themes/light.toml as the bundled light theme":
   test "loads to LightColors":
@@ -121,3 +259,18 @@ suite "example/themes/light.toml as the bundled light theme":
     for index in EditorColorPairIndex:
       checkpoint $index
       check loaded.get[index] == LightColors[index]
+
+suite "example/themes: the default theme's colors and those standing in for them":
+  for (name, colors) in [
+    ("one_dark.toml", OneDarkColors),
+    ("one_dark_256.toml", OneDark256Colors),
+    ("dark.toml", DefaultColors),
+  ]:
+    test name & " loads to the built-in colors":
+      var vr = newValidationResult()
+      let loaded = loadThemeFromToml(ExampleThemesDir / name, vr)
+      require loaded.isOk
+      check vr.errors.len == 0
+      for index in EditorColorPairIndex:
+        checkpoint $index
+        check loaded.get[index] == colors[index]

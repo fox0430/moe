@@ -178,6 +178,24 @@ suite "Config view - values changed elsewhere":
     check EditorColorPairIndex.file in themeSource.omittedFg
     check EditorColorPairIndex.file in themeSource.omittedBg
 
+  test "a color confirmed as it was still follows its fallback":
+    let e = createTestEditor()
+    e.showColors()
+    let win = e.openConfig()
+    themeSource = ThemeSource(omittedFg: {EditorColorPairIndex.file}, omittedBg: {})
+    let
+      kept = colorValueString(EditorColorPairIndex.file, true)
+      before = themeColors
+    themeFileColors = some(before)
+
+    setColorValue(win.state, win.state.select("Theme Colors", "file.fg"), kept)
+    check themeColors == before
+    check EditorColorPairIndex.file in themeSource.omittedFg
+    check not themeColorsEdited()
+
+    setColorValue(win.state, win.state.select("Theme Colors", "default.fg"), "#999999")
+    check colorValueString(EditorColorPairIndex.file, true) == "#999999"
+
 suite "Config view - rows shown or hidden by a change elsewhere":
   test "a key refreshes the rows and keeps the selection on its row":
     let e = createTestEditor()

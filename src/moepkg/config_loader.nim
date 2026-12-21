@@ -274,7 +274,7 @@ proc loadConfigFromToml*(
   Result[(EditorConfig, ValidationResult), string].ok((config, vr))
 
 type LoadedConfig* = object
-  config*: EditorConfig ## Its theme is the one read.
+  config*: EditorConfig ## Its theme is the setting of the one read.
   issues*: array[ConfigFileRole, ValidationResult]
     ## What was wrong with the files of each role.
   sources*: ConfigSources ## The files read, and those in use if adopted.
@@ -437,6 +437,12 @@ type OutsideSettings* = object
   content*: string ## The file, whether its settings are valid or not.
   base: string ## The settings moe had then, as `configText`.
 
+proc savesUnnamedTheme(config: EditorConfig): bool =
+  ## Whether a save is to put the edited colors of a theme `config` does not
+  ## name in a file, and name that.
+  config.theme == ThemeConfig(kind: tkConfig) and themeInUse.kind == tkConfig and
+    themeColorsEdited()
+
 proc readOutsideSettings*(
     path: string,
     saved: Option[SavedSettings],
@@ -463,7 +469,7 @@ proc readOutsideSettings*(
   if failure.len > 0:
     return Outside.err(failure)
   let outside = OutsideSettings(content: content, base: saved.get.settings)
-  if configText(config) == outside.base:
+  if configText(config) == outside.base and not config.savesUnnamedTheme:
     # Nothing to put on top, so the file is written as it is.
     return Outside.ok(some(outside))
   let loss = parsingLoss(content)
@@ -501,6 +507,117 @@ proc isSameTheme(a, b: ThemeConfig, configDir: string): bool =
   a.kind == b.kind and
     resolveThemePath(a.path, configDir) == resolveThemePath(b.path, configDir)
 
+proc contentFor(
+    config: EditorConfig, path: string, outside: Option[OutsideSettings]
+): tuple[text: string, namesTheme: bool] =
+  ## What a save of `config` to `path` writes, and whether that has the theme
+  ## setting of `config`, not one `outside` has. Raises if it does not parse.
+  result = (configText(config), true)
+  if outside.isSome:
+    result.text = outside.get.mergedText(config, path)
+    var quiet = newValidationResult()
+    result.namesTheme = isSameTheme(
+      buildConfig(parseTomlText(result.text, path), quiet).theme,
+      config.theme,
+      absoluteName(path).parentDir,
+    )
+
+proc saveThemeInUse(path: string, written: var seq[OwnWrite]): string =
+  ## Write the colors to `path`, the theme file in use from then on. Why it
+  ## failed, or "".
+  let content = writeThemeToml(themeColors, path, themeSource)
+  if content.isErr:
+    return content.error
+  written.add (path, cfrTheme, content.get)
+  themeFileColors = some(themeColors)
+  themeSource = themeSource.sourceFor(themeColors)
+  themeInUse = ThemeConfig(kind: tkConfig, path: path)
+
+proc homeRelative(path: string): string =
+  ## `path` with the home dir as `~`, if it is in there.
+  result = path
+  let home = getHomeDir()
+  if home.isAbsolute and path.startsWith(home):
+    let short = "~" / path[home.len .. ^1]
+    if expandTilde(short) == path:
+      result = short
+
+proc saveUnnamedTheme(
+    config: EditorConfig, configDir: string, written: var seq[OwnWrite]
+): string =
+  ## Save the edited colors of a theme `config` does not name to its file, and
+  ## name that from then on: the next start may otherwise choose another. Why it
+  ## failed, or "".
+  var path, name: string
+  if themeInUse.path.len > 0:
+    path = themeInUse.path
+    name = PreviousThemePath
+  else:
+    path = configDir / "themes" / DefaultThemeFileName
+    name = homeRelative(path)
+    # Never read, so it is the user's own.
+    if fileExists(path) or symlinkExists(path):
+      return name & " already exists; set [Theme] path to it, or rename it"
+  result = saveThemeInUse(path, written)
+  if result.len == 0:
+    config.theme.path = name
+
+proc undoUnnamedTheme(
+    config: EditorConfig, before: ThemeSnapshot, written: var seq[OwnWrite]
+) =
+  ## Take back a default theme `saveUnnamedTheme` saved to a new file, when no
+  ## moerc.toml was written to name it: left there, it would pass for the
+  ## user's own at the next start and refuse further saves.
+  let path = themeInUse.path
+  if not tryRemoveFile(path):
+    # Still there, so it stays named for the rest of the session.
+    return
+  for i in countdown(written.high, 0):
+    if written[i].path == path:
+      written.delete(i)
+  restoreTheme(before)
+  config.theme.path = ""
+
+proc writeConfigToml(
+    config: EditorConfig,
+    path: string,
+    written: var seq[OwnWrite],
+    outside: Option[OutsideSettings],
+): Result[bool, string] =
+  ## Write moerc.toml alone. Whether it has the theme setting of `config`.
+  let configDir = absoluteName(path).parentDir
+  try:
+    let (content, namesTheme) = config.contentFor(path, outside)
+
+    # A save never creates a theme file outside a moe config dir: a missing one
+    # there, relative or not, is refused before anything is written, as edited
+    # colors would create it. Pre-existing paths stay permissive.
+    if namesTheme and config.theme.kind == tkConfig and config.theme.path.len > 0 and
+        not fileExists(resolveThemePath(config.theme.path, configDir)) and
+        not isThemePathAllowed(resolveThemePath(config.theme.path, configDir)):
+      return Result[bool, string].err(
+        "Theme.path outside moe config dir: " & config.theme.path
+      )
+
+    # Ensure directory exists
+    let dir = parentDir(path)
+    if not dirExists(dir):
+      try:
+        createDir(dir)
+      except CatchableError as e:
+        return Result[bool, string].err("Failed to create directory: " & e.msg)
+
+    let saved = writeOrRestore(path, content)
+    if saved.isErr:
+      return Result[bool, string].err("Failed to write config file: " & saved.error)
+    # What a broken moerc.toml loads from later, so only one that parses.
+    var toml: TomlValueRef
+    if parseConfig(path, content, toml).len == 0:
+      written.add (path, cfrConfig, content)
+    Result[bool, string].ok(namesTheme)
+  except CatchableError as e:
+    Result[bool, string].err("Failed to write config file: " & e.msg)
+
 proc saveConfigToToml*(
     config: EditorConfig,
     path: string,
@@ -511,52 +628,38 @@ proc saveConfigToToml*(
   ## edited. Of the settings `outside` has, only those changed in moe are
   ## replaced. Each file written, even by a save that fails, goes in `written`;
   ## a moerc.toml that does not parse back is left out, so that the next check
-  ## reads it and says so.
+  ## reads it and says so. A theme not named, edited, is saved to a file that
+  ## `config` names from then on, unless a theme setting of `outside` stays.
   # Absolute, as a theme path is resolved against it to tell where it is.
   let configDir = absoluteName(path).parentDir
+  # Before moerc.toml, which is to name it only once it is there.
+  let themeBefore = snapshotTheme()
   var
-    content = configText(config)
-    # Whether the file is to name the theme in use, and so one missing matters.
-    namesTheme = true
-  if outside.isSome:
-    try:
-      content = outside.get.mergedText(config, path)
-      var quiet = newValidationResult()
-      namesTheme = isSameTheme(
-        buildConfig(parseTomlText(content, path), quiet).theme, config.theme, configDir
-      )
-    except CatchableError as e:
-      return Result[void, string].err("Failed to write config file: " & e.msg)
+    themeFailure = ""
+    createdTheme = false
+  if config.savesUnnamedTheme:
+    let keepsTheme =
+      try:
+        config.contentFor(path, outside).namesTheme
+      except CatchableError as e:
+        return Result[void, string].err("Failed to write config file: " & e.msg)
+    if not keepsTheme:
+      themeFailure = "[Theme] in " & homeRelative(path) & " was changed outside moe"
+    else:
+      let isDefault = themeInUse.path.len == 0
+      themeFailure = config.saveUnnamedTheme(configDir, written)
+      createdTheme = isDefault and themeFailure.len == 0
 
-  # A save never creates a theme file outside a moe config dir: a missing one
-  # there, relative or not, is refused before anything is written, as edited
-  # colors would create it. Pre-existing paths stay permissive.
-  if namesTheme and config.theme.kind == tkConfig and config.theme.path.len > 0 and
-      not fileExists(resolveThemePath(config.theme.path, configDir)) and
-      not isThemePathAllowed(resolveThemePath(config.theme.path, configDir)):
-    return Result[void, string].err(
-      "Theme.path outside moe config dir: " & config.theme.path
-    )
+  let saved = config.writeConfigToml(path, written, outside)
+  if saved.isErr:
+    if createdTheme:
+      config.undoUnnamedTheme(themeBefore, written)
+    return Result[void, string].err(saved.error)
+  # Whether the file names the theme in use, and so one missing matters.
+  let namesTheme = saved.get
 
-  # Ensure directory exists
-  let dir = parentDir(path)
-  if not dirExists(dir):
-    try:
-      createDir(dir)
-    except CatchableError as e:
-      return Result[void, string].err("Failed to create directory: " & e.msg)
-
-  # Write to file
-  try:
-    let saved = writeOrRestore(path, content)
-    if saved.isErr:
-      return Result[void, string].err("Failed to write config file: " & saved.error)
-    # What a broken moerc.toml loads from later, so only one that parses.
-    var toml: TomlValueRef
-    if parseConfig(path, content, toml).len == 0:
-      written.add (path, cfrConfig, content)
-  except CatchableError as e:
-    return Result[void, string].err("Failed to write config file: " & e.msg)
+  if themeFailure.len > 0:
+    return Result[void, string].err(themeFailure)
 
   # Colors go back only to the file they came from, never to one that did not
   # load. An unchanged theme is left alone so a save that only touches other
@@ -580,12 +683,9 @@ proc saveConfigToToml*(
       )
     elif themeColorsEdited() or
         (drawn and isMissing and namesTheme and canCreateTheme(config.theme.path)):
-      let themeResult = writeThemeToml(themeColors, themePath, themeSource)
-      if themeResult.isErr:
-        return Result[void, string].err(themeResult.error)
-      written.add (themePath, cfrTheme, themeResult.get)
-      themeFileColors = some(themeColors)
-      themeSource = themeSource.sourceFor(themeColors)
+      let failure = saveThemeInUse(themePath, written)
+      if failure.len > 0:
+        return Result[void, string].err(failure)
 
   return Result[void, string].ok()
 

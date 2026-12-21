@@ -103,9 +103,13 @@ type
     themeSetting*: Option[ThemeConfig]
       ## The [Theme] setting the colors in use were loaded for, `:theme` and
       ## the Config view included; none before any.
+    resolvedTheme*: Option[ThemeConfig]
+      ## The theme `themeSetting` stands for: itself, or for one not named the
+      ## default as found when the setting took effect.
     configTheme*: ThemeConfig
       ## [Theme] as the config in use took it from moerc.toml, at the last
-      ## load or save: a `:theme` pick stays until moerc.toml's changes.
+      ## load or save: a `:theme` pick stays until moerc.toml's changes. The
+      ## path is "" when moerc.toml names none.
     fromLoad*: bool
       ## Made by a load, which looks for every config file; not so for an
       ## editor given its config until it starts watching.
@@ -251,6 +255,7 @@ proc replaceRole*(
   of cfrTheme:
     sources.theme = fresh.theme
     sources.themeSetting = fresh.themeSetting
+    sources.resolvedTheme = fresh.resolvedTheme
   of cfrGrammar:
     sources.grammars = fresh.grammars
 

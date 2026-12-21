@@ -80,7 +80,7 @@ proc newTerminalState*(
     else:
       ""
   var env: seq[(string, string)]
-  let fgBg = colorFgBg(themeColors)
+  let fgBg = colorFgBg(drawnThemeColors())
   if fgBg.isSome:
     env.add ("COLORFGBG", fgBg.get)
   let ptyResult = openPtyAndSpawn(spawnCommand, cols, rows, env)
@@ -187,7 +187,7 @@ proc pollOutput*(state: TerminalState): bool =
   if state.grid.pendingResponses.len > 0:
     flushBlocked = not state.flushPendingResponses(writeBudget)
 
-  state.grid.syncReportedColors(themeColors)
+  state.grid.syncReportedColors(drawnThemeColors())
 
   var updated = false
   var bytesRead = 0

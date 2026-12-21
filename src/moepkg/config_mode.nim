@@ -129,8 +129,9 @@ let configDescriptors* = makeDescriptors()
 # Item building and value access
 
 proc colorValueString*(index: EditorColorPairIndex, isFg: bool): string =
-  ## Current value of a theme color channel as "#rrggbb" or "termDefault"
-  let pair = getThemeColor(index)
+  ## Current value of a theme color channel as "#rrggbb" or "termDefault": the
+  ## theme's own, whatever is drawn for it.
+  let pair = themeColors[index]
   let tc = if isFg: pair.foreground else: pair.background
   toHex(tc.rgb).get("termDefault")
 
@@ -240,7 +241,8 @@ proc buildItemList*(state: ConfigModeState) =
       discard # Color items are not produced by descriptors
 
   # Theme colors live in global `themeColors`, not EditorConfig. Listed only
-  # while drawn from a theme file, where `:w` can persist them.
+  # while drawn from a theme file or the default theme not named, where `:w` can
+  # persist them.
   if cfg.theme.kind == tkConfig and themeInUse.kind == tkConfig:
     state.items.add ConfigItem(
       kind: cvkSection,
@@ -462,10 +464,14 @@ proc setColorValue*(state: ConfigModeState, itemIndex: int, value: string) =
     return # Caller validates before calling
 
   var colors = themeColors
+  let color = ThemeColor(rgb: parsed.get)
   if item.colorIsFg:
-    colors[item.colorIndex].foreground = ThemeColor(rgb: parsed.get)
+    colors[item.colorIndex].foreground = color
   else:
-    colors[item.colorIndex].background = ThemeColor(rgb: parsed.get)
+    colors[item.colorIndex].background = color
+  if colors == themeColors:
+    # Confirmed as it was: no edit, so it still follows its fallback.
+    return
   var source = themeSource
   colors.noteThemeColorEdited(source, item.colorIndex, item.colorIsFg)
   themeSource = source

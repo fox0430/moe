@@ -550,11 +550,12 @@ kind = "config"                        # Theme kind: "default", "config", "vscod
 # Code - OSS (usual Linux and macOS installs). Colors VS Code has none for come
 # from the bundled dark or light theme, whichever matches the editor background.
 
-# Path to custom theme file (used when kind = "config")
+# Path to custom theme file (used when kind = "config"). Without one, the built-in
+# default theme (One Dark) is used and no file is created.
 # Sample themes available in example/themes/: dark.toml, light.toml, vivid.toml,
-# monokai_classic.toml, one_dark.toml, one_dark_256.toml (for colorMode = "256"),
+# monokai_classic.toml, one_dark.toml (the default), one_dark_256.toml,
 # apprentice.toml, visual_studio_light.toml
-path = "~/.config/moe/themes/dark.toml" # Theme file path
+# path = "~/.config/moe/themes/one_dark.toml"
 
 [EditorConfig]
 

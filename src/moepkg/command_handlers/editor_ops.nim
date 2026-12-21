@@ -926,9 +926,11 @@ proc currentThemeName(): string =
   of tkVscode:
     "vscode (Theme.kind)"
   of tkConfig:
-    let
-      path = themeInUse.path
-      name = path.splitFile.name
+    let path = themeInUse.path
+    if path.len == 0:
+      # The built-in theme of a config that names none
+      return DefaultThemeName
+    let name = path.splitFile.name
     # `:theme` takes one word, and "default" is always the built-in theme.
     if name != DefaultThemeName and not name.contains(Whitespace) and
         sameFileEntity(findUserTheme(name), path): name else: path

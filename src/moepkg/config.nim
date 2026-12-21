@@ -32,8 +32,12 @@ export config_types, highlight_types
 when defined(moe.matter) or defined(features.moe.matter):
   import syntax/matter_backend
 
-const DefaultThemePath* = "~/.config/moe/themes/dark.toml"
-  ## The [Theme] path when moerc.toml has none, created when missing
+const
+  DefaultThemeFileName* = "one_dark.toml"
+    ## What the default theme is saved as, in the themes directory beside
+    ## moerc.toml, once its colors are edited.
+  PreviousThemePath* = "~/.config/moe/themes/dark.toml"
+    ## The default before One Dark. See `defaultTheme`.
 
 proc isToolAvailable(toolCommand: string): bool =
   ## Check if a command-line tool is available in PATH
@@ -305,7 +309,7 @@ proc newEditorConfig*(): EditorConfig =
       jumpList: DebugJumpListConfig(enable: true),
       lsp: DebugLspConfig(enable: true),
     ),
-    theme: ThemeConfig(kind: tkConfig, path: DefaultThemePath),
+    theme: ThemeConfig(kind: tkConfig, path: ""),
     lsp: LspConfig(
       enable: false,
       timeout: 30000,

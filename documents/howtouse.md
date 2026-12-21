@@ -1043,7 +1043,7 @@ a `!`, each of them writes the settings in use without looking at the file.
 | `tabmove` | Move the tab page |
 | `tabmove {number\|+N\|-N\|$\|#}` | Move the tab page after the one numbered (0 for first), N to the right or left, last, or after the one last gone from |
 | `tabs` | List the tab pages and their windows |
-| `theme themeName` | Change color theme; e.g. `theme dark` |
+| `theme themeName` | Change color theme; e.g. `theme default` |
 | `theme` | Show the current color theme |
 | `sy[ntax] on\|off` | Turn syntax highlighting on (or `enable`) or off everywhere |
 | `noh[lsearch]` | Hide search highlights until the next search |

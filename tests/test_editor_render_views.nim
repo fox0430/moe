@@ -44,6 +44,8 @@ proc createTestEditor(tabLine = false): Editor =
   ## so whether it shows is set before they are laid out.
   let config = newEditorConfig()
   config.tabLine.enable = tabLine
+  # Not the theme file of whoever runs the tests.
+  config.theme.kind = tkDefault
   let vr = newValidationResult()
   result = newEditor(config, vr)
   # Clear any startup status message (e.g. theme validation errors) so it does

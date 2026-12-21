@@ -2534,17 +2534,19 @@ suite "ConfigMode - Theme Colors":
     for item in state.items:
       check item.kind != cvkColor
 
-  test "color items hidden when config theme has no path":
-    # Without a path there is nowhere for :w to persist the colors, so the
-    # items must not be shown (otherwise editing them is a silent no-op).
+  test "color items shown for the default theme not named":
+    # :w writes them to a theme file of its own.
     let cfg = newEditorConfig()
-    cfg.theme.kind = tkConfig
-    cfg.theme.path = ""
-    initTheme(cfg)
-    let state = newConfigModeState(cfg)
-    for item in state.items:
-      check item.kind != cvkColor
-      check item.section != "Theme Colors"
+    check cfg.theme == ThemeConfig(kind: tkConfig, path: "")
+    withTempHome(tmpHome):
+      initTheme(cfg)
+      check newConfigModeState(cfg).findColorItem("keyword.fg") >= 0
+
+      # But not when a dark.toml taken for it does not load.
+      createDir(tmpHome / ".config" / "moe" / "themes")
+      writeFile(tmpHome / ".config" / "moe" / "themes" / "dark.toml", "[Colors\n")
+      initTheme(cfg)
+      check newConfigModeState(cfg).findColorItem("keyword.fg") < 0
 
   test "normal entry exposes both fg and bg":
     let cfg = newEditorConfig()

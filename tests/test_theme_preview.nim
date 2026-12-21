@@ -27,7 +27,8 @@ import ../src/moepkg/config_mode
 import ../src/moepkg/command_handlers/handler_result
 import ../src/moepkg/handler {.all.}
 import ../src/moepkg/command_handlers/theme_preview
-from ../src/moepkg/theme import DefaultColors
+from ../src/moepkg/command_handlers/editor_ops import applyThemeCommand
+from ../src/moepkg/theme import OneDarkColors
 import vim_like_test_helper, config_test_helper
 
 proc press(e: Editor, spec: string) =
@@ -48,6 +49,9 @@ proc background(): Rgb =
 proc newPreviewEditor(): Editor =
   result = newVimLikeEditor(@["hello"], 0, 0)
   result.config.theme = ThemeConfig(kind: tkDefault)
+  # Whatever the terminal running the tests has.
+  result.config.standard.colorMode = cm24bit
+  useColorMode(cm24bit)
   initTheme(result.config)
 
 suite "Theme preview on the command line":
@@ -109,6 +113,28 @@ suite "Theme preview on the command line":
       check state.items[state.selectedIndex].kind == cvkColor
       e.press("<Esc>")
 
+  test "Color rows of a default theme not named stay listed through a preview":
+    withTempHome(home):
+      writeTheme(home, "red", "#aa0000")
+      let e = newPreviewEditor()
+      e.config.theme = ThemeConfig(kind: tkConfig)
+      initTheme(e.config)
+      e.applyThemeCommand("")
+      check e.state.statusMessage == "default"
+      let
+        state = newConfigModeState(e.config)
+        rows = state.items.len
+      check state.items[^1].kind == cvkColor
+
+      e.press(":theme red")
+      check isThemePreviewActive()
+      discard state.refreshItems()
+      check state.items.len == rows
+      check saveConfigToToml(e.config, home / "moerc.toml").isOk
+      check e.config.theme.path == ""
+      e.press("<Esc>")
+      check themeColors == OneDarkColors
+
   test "Enter applies the previewed theme":
     withTempHome(home):
       writeTheme(home, "red", "#aa0000")
@@ -163,7 +189,7 @@ suite "Theme preview on the command line":
       e.press(":theme red<Enter>")
 
       e.press(":theme default")
-      check background() == DefaultColors[EditorColorPairIndex.default].background.rgb
+      check background() == OneDarkColors[EditorColorPairIndex.default].background.rgb
       check e.config.theme.kind == tkConfig
 
       e.press("<Esc>")

@@ -330,7 +330,7 @@ suite "Config - newEditorConfig defaults":
     let config = newEditorConfig()
 
     check config.theme.kind == tkConfig
-    check config.theme.path == "~/.config/moe/themes/dark.toml"
+    check config.theme.path == ""
 
   test "LSP config defaults":
     let config = newEditorConfig()

@@ -88,8 +88,8 @@ type
     unifiedWordRanges*: seq[seq[ColumnRange]] # Per-item changed-word ranges
     renderedSideBySide*: bool # True when the current buffer actually shows two columns
     renderedWidth*: int # Text width the current buffer was built for
-    renderedThemeGeneration*: int
-      ## Theme generation the current buffer's colors were read from. The
+    renderedColorsGeneration*: int
+      ## `drawnColorsGeneration` the current buffer's colors were read from. The
       ## segments carry concrete backgrounds, so a theme change forces a
       ## rebuild.
     tabStop*: int # Tab width used to expand side-by-side row text

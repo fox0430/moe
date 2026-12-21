@@ -694,8 +694,11 @@ proc preservePipedText(
     piped: sink PipedText, cause: ref Exception, cmdLineConfig: CmdLineConfig
 ) {.noreturn.} =
   ## Leave a recovery copy of text no editor holds yet, after a crash. With the
-  ## default settings: the user's may be what crashed.
-  let editor = newEditor(newEditorConfig(), newValidationResult())
+  ## default settings: the user's may be what crashed. The built-in theme too, not
+  ## a dark.toml of the user's.
+  let config = newEditorConfig()
+  config.theme.kind = tkDefault
+  let editor = newEditor(config, newValidationResult())
   editor.openPipedText(piped, show = true, readonly = cmdLineConfig.isReadonly)
   editor.preserveAndExit(
     nil, crashDeath(cause), cmdLineConfig, initLogger(enabled = false)

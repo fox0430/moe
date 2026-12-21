@@ -245,7 +245,7 @@ proc endColorFrame*() =
 proc madeFrom(kept: KeptColors, b: TextBuffer): bool =
   ## Whether `kept` holds colors of `b` as it is now.
   kept.contentVersion == b.contentVersion and kept.parse == b.incrementalHighlight and
-    kept.theme == (themeGeneration(), globalColorMode) and
+    kept.theme == (drawnColorsGeneration(), globalColorMode) and
     kept.reservedWords == b.reservedWords
 
 proc rowColors*(b: TextBuffer, line: int): RowColors =
@@ -287,7 +287,7 @@ proc rowColors*(b: TextBuffer, line: int): RowColors =
     contentVersion: b.contentVersion,
     parse: b.incrementalHighlight,
     reservedWords: b.reservedWords,
-    theme: (themeGeneration(), globalColorMode),
+    theme: (drawnColorsGeneration(), globalColorMode),
     run: run,
     read: true,
   )

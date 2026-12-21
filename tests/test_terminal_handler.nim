@@ -942,6 +942,42 @@ suite "colorFgBg":
     globalColorMode = cmkNone
     check colorFgBg(withBackground(Rgb(red: 255, green: 255, blue: 255))).isNone
 
+suite "A terminal is told the colors drawn for the theme":
+  test "COLORFGBG and OSC 10/11 follow the colors standing in for the theme":
+    let
+      savedMode = globalColorMode
+      savedColors = themeColors
+    defer:
+      setThemeColors(savedColors)
+      setColorMode(savedMode)
+
+    var dark, light = themeColors
+    dark[EditorColorPairIndex.default].background.rgb = Rgb(red: 0, green: 0, blue: 0)
+    light[EditorColorPairIndex.default].foreground.rgb = Rgb(red: 0, green: 0, blue: 0)
+    light[EditorColorPairIndex.default].background.rgb =
+      Rgb(red: 255, green: 255, blue: 255)
+    setThemeColors(dark)
+    setColorMode(cmk256color, some(ThemeStandIn(theme: dark, drawn: light)))
+
+    let termState = newTerminalState("printf '[%s]' \"$COLORFGBG\"; sleep 5", 80, 24)
+    require termState.isOk
+    let ts = termState.get
+    defer:
+      ts.cleanup()
+
+    var shown = ""
+    for _ in 0 ..< 300:
+      discard ts.pollOutput()
+      shown = ""
+      for cell in ts.grid.cells[0]:
+        shown.add cell.ch
+      if "]" in shown:
+        break
+      sleep(10)
+    check "[0;15]" in shown
+    check ts.grid.reportedFg == some((0'u8, 0'u8, 0'u8))
+    check ts.grid.reportedBg == some((255'u8, 255'u8, 255'u8))
+
 suite "syncReportedColors":
   proc withDefault(fg, bg: Rgb): ThemeColors =
     result = themeColors
