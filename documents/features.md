@@ -78,6 +78,18 @@ candidates; in Nim, those can include procedures usable with unified function
 call syntax as well as fields and other symbols. Other completions continue to
 merge buffer words and language-server results. The option defaults to `false`.
 
+### Shell variables
+
+In Bash and Zsh files, after a `$` or `${` that expands a variable, the popup
+offers only names a variable can have: the words of the open buffers, then the
+environment variables, marked `environment`. Language-server results are merged
+in as elsewhere. The shell's keywords and builtins are left out there, unless
+an open buffer uses one as a variable (`time=`, `$time`, `for time in`). Other
+commands an open buffer names, such as `grep`, are still offered as its words.
+In the body of a heredoc this works after `$` but not after `${`. In single
+quotes, comments and other places where nothing is expanded, the usual words
+are offered. Fish files get the usual words everywhere.
+
 ### moerc.toml completion
 
 When the open buffer is `moerc.toml`, the popup also offers the settings moe

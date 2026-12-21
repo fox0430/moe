@@ -146,6 +146,43 @@ proc stateAfterLine*(b: TextBuffer, line: int): Option[TokenizerState] =
     if s.backend == hbBuiltin:
       return some(s)
 
+proc enteringState*(b: TextBuffer, line, reach: int): Option[TokenizerState] =
+  ## The builtin tokenizer state entering `line` for the current text.
+  ## If the highlight is behind, reads from its last settled line at most
+  ## `reach` lines ahead without updating the cache. Unlike `resumePoint`,
+  ## may return a state inside a multi-line token. None at line 0, without
+  ## a builtin highlight, or when further behind than `reach`.
+  let incr = b.incrementalHighlight
+  if line <= 0 or incr == nil or incr.backend != hbBuiltin:
+    return
+  let upToDate = b.settledRows
+  if line - 1 < upToDate:
+    let s = incr.lineStates[line - 1]
+    if s.backend == hbBuiltin:
+      return some(s)
+    return
+  if line - upToDate > reach:
+    return
+  let start =
+    if upToDate > 0:
+      incr.lineStates[upToDate - 1]
+    else:
+      b.newBufferTokenizerState()
+  if start.backend != hbBuiltin:
+    return
+  let (states, _) = parseLineStates(
+    proc(i: int): string =
+      b.getLine(i),
+    upToDate,
+    line - 1,
+    start,
+    b.syntaxLanguage,
+    b.maxHighlightLineLength,
+    budget = reach,
+  )
+  if states.len == line - upToDate:
+    return some(states[^1])
+
 proc ensureHighlight(b: TextBuffer) =
   ## Give `b` an empty highlight if it has none and schedule a rebuild.
   if b.highlight == nil:
