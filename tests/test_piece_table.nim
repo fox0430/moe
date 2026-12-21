@@ -106,7 +106,7 @@ proc verifyInOrder(pt: PieceTable): bool =
       stack.add(cur)
       cur = cur.left
     cur = stack.pop()
-    let buf = pt.buffers[cur.bufferIndex]
+    let buf = cur.buffer
     let sOff = buf.bufferOffset(cur.start)
     let eOff = buf.bufferOffset(cur.endPos)
     text.add(buf.value[sOff ..< eOff])
@@ -116,9 +116,33 @@ proc verifyInOrder(pt: PieceTable): bool =
     text.add('\n')
   text == $pt
 
+proc verifyChunks(pt: PieceTable): bool =
+  ## Every chunk the tree and active buffers reach belongs to the table's
+  ## ledger, so snapshots and the table account for the same chunks.
+  if pt.ledger.isNil or pt.buffers[biOriginal].isNil or pt.buffers[biAdd].isNil:
+    return false
+  if pt.buffers[biOriginal].ledger != pt.ledger or pt.buffers[biAdd].ledger != pt.ledger:
+    return false
+  var stack: array[64, PieceTreeNode]
+  var sp = 0
+  var cur = pt.root
+  while cur != nil or sp > 0:
+    while cur != nil:
+      stack[sp] = cur
+      inc sp
+      cur = cur.left
+    dec sp
+    cur = stack[sp]
+    if cur.buffer.isNil or cur.buffer.ledger != pt.ledger:
+      return false
+    cur = cur.right
+  true
+
 proc verifyAll(pt: PieceTable): bool =
   ## Convenience: verify all RB properties, metrics, and in-order consistency.
-  verifyRBProperties(pt) and verifyMetrics(pt) and verifyInOrder(pt)
+  verifyRBProperties(pt) and verifyMetrics(pt) and verifyInOrder(pt) and verifyChunks(
+    pt
+  )
 
 proc insertB(pt: PieceTable, index: int, text: string) =
   ## Byte-offset insert, mirroring the removed `insert(index, text)`.
@@ -558,6 +582,14 @@ suite "PieceTable - Compaction":
     let ratio = pt.wasteRatio()
     # Total: 5 + 6 = 11, referenced: 6. Waste = 5/11 ≈ 0.4545
     check ratio > 0.4 and ratio < 0.5
+
+  test "wasteRatio counts each chunk once across checkpoints":
+    let pt = newPieceTable("hello")
+    for _ in 0 ..< 3:
+      discard pt.takeCheckpoint()
+      pt.insertB(2, "ab")
+    check pt.liveChunks.len == 4
+    check pt.wasteRatio() == 0.0
 
   test "wasteRatio zero for no edits":
     let pt = newPieceTable("hello")
@@ -1110,3 +1142,108 @@ suite "PieceTable - Tree Height Bounds":
     let info = pt.getTableInfo()
     check info.height <= 40
     check verifyAll(pt)
+
+suite "PieceTable - Checkpoints":
+  test "taking a checkpoint keeps the add chunk for the first write":
+    let pt = newPieceTable("base")
+    let add = pt.buffers[biAdd]
+    let checkpoint = pt.takeCheckpoint()
+    check pt.buffers[biAdd] == add
+    pt.insertTextAt(pt.cachedByteLen, "x")
+    check pt.buffers[biAdd] != add
+    check add.value == ""
+    pt.restoreSnapshot(checkpoint)
+    check $pt == "base"
+    check verifyAll(pt)
+
+  test "restoring a checkpoint drops what was written after it":
+    let pt = newPieceTable("a\nb\nc")
+    pt.insertLine(1, "kept")
+    let
+      snap = pt.takeCheckpoint()
+      text = $pt
+      used = pt.estimateMemoryUsage
+    pt.replaceLineRun(0, ["x", "y", "z"])
+    pt.insertLine(2, "w")
+    check pt.estimateMemoryUsage > used
+    pt.restoreSnapshot(snap)
+    check $pt == text
+    check pt.estimateMemoryUsage <= used
+    check verifyAll(pt)
+
+  test "restoring a checkpoint releases text written into a non-empty add buffer":
+    let pt = newPieceTable("base")
+    pt.insertTextAt(pt.cachedByteLen, "x\n".repeat(100))
+    let
+      before = $pt
+      snap = pt.takeCheckpoint()
+      used = pt.estimateMemoryUsage
+    pt.insertTextAt(pt.cachedByteLen, "!")
+    check pt.estimateMemoryUsage > used
+    pt.restoreSnapshot(snap)
+    check $pt == before
+    check pt.estimateMemoryUsage <= used
+    check verifyAll(pt)
+
+  test "a checkpoint can be taken back and written again":
+    let pt = newPieceTable("a\nb")
+    let
+      checkpoint = pt.takeCheckpoint()
+      used = pt.estimateMemoryUsage
+    for _ in 0 ..< 3:
+      pt.insertTextAt(pt.cachedByteLen, "x".repeat(1000))
+      check pt.estimateMemoryUsage > used
+      pt.restoreSnapshot(checkpoint)
+      check $pt == "a\nb"
+      check pt.estimateMemoryUsage <= used
+    check verifyAll(pt)
+
+  test "estimateMemoryUsage counts chunks a snapshot keeps alive":
+    let pt = newPieceTable("base")
+    pt.insertTextAt(pt.cachedByteLen, "x".repeat(10000))
+    let before = pt.estimateMemoryUsage
+    var snap = pt.takeSnapshot()
+    pt.flatten()
+    let withSnap = pt.estimateMemoryUsage
+    check withSnap > before
+    check pt.memoryUsage.snapshotText >= 10000
+    snap = pt.takeSnapshot()
+    check pt.estimateMemoryUsage < withSnap
+    check pt.memoryUsage.snapshotText == 0
+
+  test "a checkpoint restore keeps chunks a later snapshot still reaches":
+    let pt = newPieceTable("a\nb")
+    let
+      checkpoint = pt.takeCheckpoint()
+      used = pt.estimateMemoryUsage
+    pt.insertTextAt(pt.cachedByteLen, "x".repeat(10000))
+    var later = pt.takeSnapshot()
+    check pt.estimateMemoryUsage > used
+    pt.restoreSnapshot(checkpoint)
+    check $pt == "a\nb"
+    check pt.estimateMemoryUsage > used
+    later = pt.takeSnapshot()
+    check pt.estimateMemoryUsage <= used
+    check verifyAll(pt)
+
+  test "snapshots before and after a checkpoint stay valid":
+    let pt = newPieceTable("a\nb")
+    let first = pt.takeSnapshot()
+    pt[0] = "one"
+    let second = pt.takeSnapshot()
+    let checkpoint = pt.takeCheckpoint()
+    pt[1] = "dropped"
+    let later = pt.takeSnapshot()
+    check $pt == "one\ndropped"
+    pt.restoreSnapshot(checkpoint)
+    check $pt == "one\nb"
+    check verifyAll(pt)
+    pt.insertLine(2, "two\nthree")
+    check $pt == "one\nb\ntwo\nthree"
+    check verifyAll(pt)
+    pt.restoreSnapshot(first)
+    check $pt == "a\nb"
+    pt.restoreSnapshot(second)
+    check $pt == "one\nb"
+    pt.restoreSnapshot(later)
+    check $pt == "one\ndropped"

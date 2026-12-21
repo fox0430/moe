@@ -687,6 +687,9 @@ type
       ## entry left, a snapshot restore, a write taken back whole) gives that
       ## text's id back. Two equal ids are the same text.
     savedTextId*: int64 ## `textId` at the last save or load.
+    saveGeneration*: uint64
+      ## Advanced when the saved text is recorded, so a no-undo swap can tell
+      ## a save made while it was applied from the one it started with.
     baseTextId*: int64 ## `textId` the history starts from, at its last drop.
     nextTextId: int64
     editTextIdBefore: int64
@@ -806,9 +809,14 @@ type
 
     # Backend storage. Reassigning this whole field swaps the backend in place
     # (see BufferStorage); read the active kind via the `backendKind` accessor.
-    # Written only through `writeStorage`, `restoreStorageSnapshot` and
-    # `replaceStorage`, which move `contentVersion` first.
+    # Text is written only through `writeStorage`, `restoreStorageSnapshot`,
+    # `restoreStorageCheckpoint` and `replaceStorage`, which move
+    # `contentVersion` first. `takeStorageCheckpoint` leaves the text as it is
+    # and only freezes the active add chunk for the next write.
     storage: BufferStorage
+    storageEpoch: uint64
+      ## Advanced whenever `storage` is replaced, so checkpoints taken from an
+      ## earlier backend instance are refused.
 
 const AutoBackendLargeFileThreshold* = 1024 * 1024
   ## In auto-backend mode, a file at or above this size loads into PieceTable
@@ -1549,6 +1557,7 @@ proc replaceStorage*(b: TextBuffer, storage: sink BufferStorage) =
   ## Put `storage` in place of the backend `b` holds.
   b.noteWrite(EveryRow)
   b.storage = storage
+  b.storageEpoch.inc
 
 proc takeStorageSnapshot*(b: TextBuffer): PieceTableSnapshot =
   ## The PieceTable `b` holds as it is now, for `restoreStorageSnapshot`.
@@ -1559,6 +1568,57 @@ proc restoreStorageSnapshot*(b: TextBuffer, snapshot: PieceTableSnapshot) =
   b.noteWrite(b.storage.pieceTable.changedRows(snapshot))
   b.storage.pieceTable.restoreSnapshot(snapshot)
 
+type StorageCheckpoint* = object
+  ## A reversible PieceTable state for one write undo does not record. Once
+  ## sealed it can be taken back only while the buffer still holds the state
+  ## that write left: the same storage, recorded changes and content version.
+  bufferId: BufferId
+  storageEpoch: uint64
+  changeSeq: int
+  version: int ## `contentVersion` the no-undo write left; < 0 until sealed
+  snapshot: PieceTableSnapshot
+
+proc takeStorageCheckpoint*(b: TextBuffer): Option[StorageCheckpoint] =
+  ## Start a no-undo write that `sealStorageCheckpoint` and
+  ## `restoreStorageCheckpoint` can take back. The active PieceTable add chunk
+  ## is frozen so the next write allocates a fresh one and the restore releases
+  ## what that write added; other snapshots stay valid.
+  if b.backendKind != PieceTable:
+    return none(StorageCheckpoint)
+  some(
+    StorageCheckpoint(
+      bufferId: b.id,
+      storageEpoch: b.storageEpoch,
+      changeSeq: b.changeSeq,
+      version: -1,
+      snapshot: b.storage.pieceTable.takeCheckpoint(),
+    )
+  )
+
+proc sealStorageCheckpoint*(
+    b: TextBuffer, checkpoint: StorageCheckpoint
+): StorageCheckpoint =
+  ## Record the state the no-undo write left. An unsealed checkpoint cannot be
+  ## taken back.
+  if b.backendKind != PieceTable or b.id != checkpoint.bufferId or
+      b.storageEpoch != checkpoint.storageEpoch or b.changeSeq != checkpoint.changeSeq:
+    return checkpoint
+  result = checkpoint
+  result.version = b.contentVersion
+
+proc restoreStorageCheckpoint*(b: TextBuffer, checkpoint: StorageCheckpoint): bool =
+  ## Put the storage `b` holds back to `checkpoint`, releasing the chunks the
+  ## write added. False when `b` is no longer the buffer, storage, recorded
+  ## change state or content version the checkpoint was sealed for, and after
+  ## the checkpoint has been taken back once.
+  if b.backendKind != PieceTable or b.id != checkpoint.bufferId or
+      b.storageEpoch != checkpoint.storageEpoch or b.changeSeq != checkpoint.changeSeq or
+      checkpoint.version < 0 or b.contentVersion != checkpoint.version:
+    return false
+  b.noteWrite(b.storage.pieceTable.changedRows(checkpoint.snapshot))
+  b.storage.pieceTable.restoreSnapshot(checkpoint.snapshot)
+  true
+
 proc markUnrecordedChange*(b: TextBuffer) =
   ## Count a change undo did not record, so the buffer reads as modified.
   # Still advanced: caches keyed on changeSeq must see the new text.
@@ -1566,8 +1626,13 @@ proc markUnrecordedChange*(b: TextBuffer) =
   # The change may not have gone through a backend write.
   b.advanceContentVersion()
 
-proc markSaved*(b: TextBuffer) =
+proc noteSavedText*(b: TextBuffer) =
+  ## Record the current text as saved without touching the modified line marks.
   b.savedTextId = b.textId
+  b.saveGeneration.inc
+
+proc markSaved*(b: TextBuffer) =
+  b.noteSavedText()
   for i in 0 ..< b.modifiedLines.len:
     b.modifiedLines[i] = lmkUnmodified
 
@@ -3630,6 +3695,32 @@ proc ensureModifiedLinesSize*(b: TextBuffer) =
   elif b.modifiedLines.len > bufferLen:
     b.modifiedLines.setLen(bufferLen)
 
+proc markChangedLines(b: TextBuffer, change: BufferChange) =
+  ## Mark the lines `change`, already applied, left modified.
+  b.ensureMarkersSize()
+  b.ensureModifiedLinesSize()
+  for line in modifiedLinesOf(change):
+    # Only upgrade to lmkModified if not already marked as inserted
+    if line in 0 ..< b.modifiedLines.len and b.modifiedLines[line] != lmkInserted:
+      b.modifiedLines[line] = lmkModified
+
+proc shiftLineArraysMarkedBack*(b: TextBuffer, change: BufferChange) =
+  ## Shift `lineMarkers` and `modifiedLines` back across the ckReplaceLines
+  ## `change`, marking what taking it back changes as an edit would.
+  var
+    back = BufferChange(kind: ckReplaceLines, replaceLinesRows: rrKeep)
+    shift = 0
+  for hunk in change.replaceLinesHunks:
+    back.replaceLinesHunks.add LineHunk(
+      start: hunk.start - shift, oldText: hunk.newText, newText: hunk.oldText
+    )
+    shift += hunk.newText.len - hunk.oldText.len
+  var edits: seq[SpanEdit]
+  for edit in back.spanEdits:
+    edits.add edit
+  b.shiftLineArrays(edits, lmkInserted)
+  b.markChangedLines(back)
+
 proc captureSnapshotIfNeeded*(b: TextBuffer) {.inline.} =
   ## Capture snapshots before mutation for undo/redo.
   ## For PieceTable: captures full snapshot for O(1) undo/redo.
@@ -3828,13 +3919,7 @@ proc pushUndoChange*(b: TextBuffer, change: BufferChange, foldJoin = fjNone) =
 
   let namedMarkChanges = diffNamedMarks(marksBefore, b.namedMarks, touchedMarks)
 
-  # Mark the changed lines as modified
-  b.ensureMarkersSize()
-  b.ensureModifiedLinesSize()
-  for line in modifiedLinesOf(change):
-    # Only upgrade to lmkModified if not already marked as inserted
-    if line in 0 ..< b.modifiedLines.len and b.modifiedLines[line] != lmkInserted:
-      b.modifiedLines[line] = lmkModified
+  b.markChangedLines(change)
 
   if not b.inTransaction:
     b.noteChangePosition(getChangePosition(change))

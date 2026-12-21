@@ -3250,6 +3250,46 @@ suite "Buffer - NoUndo swaps":
     check b.textOf == @["a,b", "c", "d,e"]
     check b.changeSeq == changeSeq
 
+  test "swaps taken back leave no text behind in a PieceTable":
+    let b = newTextBuffer("a,b\nc\nd,e", backend = PieceTable)
+    check b.replaceLine(1, "C").isOk
+    let
+      textId = b.textId
+      used = b.estimateMemoryUsage
+    for _ in 0 ..< 3:
+      let swap = b.splitTwo
+      check b.textOf == @["a", "b", "C", "d", "e"]
+      check b.revertNoUndo(swap)
+      check b.textOf == @["a,b", "C", "d,e"]
+      check b.textId == textId
+      check b.estimateMemoryUsage <= used
+
+  test "swaps taken back leave no capacity behind after a long edit":
+    let b = newTextBuffer("a,b\nc", backend = PieceTable)
+    let longLine = "a," & "x".repeat(1000)
+    check b.replaceLine(0, longLine).isOk
+    let used = b.estimateMemoryUsage
+    let swap = b.replaceLineSpansNoUndo(
+      @[LineEdit(start: 0, delete: 1, insert: @["a", longLine[2 .. ^1]])]
+    ).get
+    check b.estimateMemoryUsage > used
+    check b.revertNoUndo(swap)
+    check b.textOf == @[longLine, "c"]
+    check b.estimateMemoryUsage <= used
+
+  test "undo and redo work across a swap taken back in a PieceTable":
+    let b = newTextBuffer("a,b\nc\nd,e", backend = PieceTable)
+    check b.replaceLine(1, "C").isOk
+    check b.replaceLine(1, "CC").isOk
+    check b.undo().isOk
+    let swap = b.splitTwo
+    check b.revertNoUndo(swap)
+    check b.redo().isOk
+    check b.textOf == @["a,b", "CC", "d,e"]
+    check b.undo().isOk
+    check b.undo().isOk
+    check b.textOf == @["a,b", "c", "d,e"]
+
   test "lineBefore reads the text as it was before the swaps":
     let b = newTextBuffer("a,b\nc\nd,e")
     let swap = b.splitTwo
@@ -3293,6 +3333,133 @@ suite "Buffer - NoUndo swaps":
     discard b.replaceLinesNoUndo(2, 1, ["z"])
     check not b.revertNoUndo(swap)
     check b.textOf == @["a", "b", "z"]
+
+  test "a swap is not latest on another buffer":
+    let
+      a = newTextBuffer("a,b\nc", backend = PieceTable)
+      b = newTextBuffer("a,b\nc", backend = PieceTable)
+      swap = a.replaceLinesNoUndo(0, 1, ["a", "b"]).get
+    # The same swap on `b`, so only the buffer id tells the two apart.
+    check b.replaceLinesNoUndo(0, 1, ["a", "b"]).isSome
+    check a.contentVersion == b.contentVersion
+    check a.isLatest(swap)
+    check not b.isLatest(swap)
+    check not b.revertNoUndo(swap)
+    check b.textOf == @["a", "b", "c"]
+
+  test "storage checkpoints belong to one PieceTable buffer":
+    let
+      a = newTextBuffer("a,b\nc", backend = PieceTable)
+      b = newTextBuffer("a,b\nc", backend = PieceTable)
+      g = newTextBuffer("a,b\nc", backend = GapBuffer)
+    check g.takeStorageCheckpoint().isNone
+    var checkpoint = a.takeStorageCheckpoint().get
+    check not a.restoreStorageCheckpoint(checkpoint)
+    let swap =
+      a.replaceLineSpansNoUndo(@[LineEdit(start: 0, delete: 1, insert: @["x"])]).get
+    checkpoint = a.sealStorageCheckpoint(checkpoint)
+    check a.textOf == @["x", "c"]
+    # The same write on `b`, so only the buffer id tells the two apart.
+    check b.replaceLineSpansNoUndo(@[LineEdit(start: 0, delete: 1, insert: @["x"])]).isSome
+    check a.contentVersion == b.contentVersion
+    check a.changeSeq == b.changeSeq
+    check not b.restoreStorageCheckpoint(checkpoint)
+    check b.textOf == @["x", "c"]
+    check a.restoreStorageCheckpoint(checkpoint)
+    check a.textOf == @["a,b", "c"]
+    check not a.restoreStorageCheckpoint(checkpoint)
+    discard swap
+
+  test "a storage checkpoint is refused after the buffer changed":
+    let b = newTextBuffer("a,b\nc", backend = PieceTable)
+    var checkpoint = b.takeStorageCheckpoint().get
+    let swap =
+      b.replaceLineSpansNoUndo(@[LineEdit(start: 0, delete: 1, insert: @["x"])]).get
+    checkpoint = b.sealStorageCheckpoint(checkpoint)
+    discard b.replaceLine(0, "y")
+    check not b.restoreStorageCheckpoint(checkpoint)
+    check b.textOf == @["y", "c"]
+    discard swap
+
+  test "a storage checkpoint is refused after the storage is replaced":
+    let a = newTextBuffer("a,b\nc", backend = PieceTable)
+    var checkpoint = a.takeStorageCheckpoint().get
+    let swap =
+      a.replaceLineSpansNoUndo(@[LineEdit(start: 0, delete: 1, insert: @["x"])]).get
+    checkpoint = a.sealStorageCheckpoint(checkpoint)
+    a.replaceStorage(newBufferStorage(PieceTable, "new\nfile"))
+    check not a.restoreStorageCheckpoint(checkpoint)
+    check a.textOf == @["new", "file"]
+    discard swap
+
+  test "a storage checkpoint is not sealed once the storage is replaced":
+    let a = newTextBuffer("a,b\nc", backend = PieceTable)
+    var checkpoint = a.takeStorageCheckpoint().get
+    a.replaceStorage(newBufferStorage(PieceTable, "new\nfile"))
+    checkpoint = a.sealStorageCheckpoint(checkpoint)
+    check not a.restoreStorageCheckpoint(checkpoint)
+    check a.textOf == @["new", "file"]
+
+  test "taking a swap back puts the text ids back":
+    for backend in [GapBuffer, PieceTable]:
+      let b = newTextBuffer("a,b\nc", backend = backend)
+      let
+        textId = b.textId
+        savedTextId = b.savedTextId
+      let swap = b.replaceLineSpansNoUndo(
+        @[LineEdit(start: 0, delete: 1, insert: @["a", "b"])]
+      ).get
+      check b.textId != textId
+      check b.revertNoUndo(swap)
+      check b.textOf == @["a,b", "c"]
+      check b.textId == textId
+      check b.savedTextId == savedTextId
+      check not b.isModified
+
+  test "a save while a swap is applied leaves the restored text modified":
+    for backend in [GapBuffer, PieceTable]:
+      let b = newTextBuffer("a,b\nc", backend = backend)
+      let swap = b.replaceLineSpansNoUndo(
+        @[LineEdit(start: 0, delete: 1, insert: @["a", "b"])]
+      ).get
+      b.markSaved()
+      check b.revertNoUndo(swap)
+      check b.textOf == @["a,b", "c"]
+      check b.isModified
+      check b.modifiedLines[0] == lmkModified
+
+  test "a save while a swap is applied marks the rows put back as an edit would":
+    let b = newTextBuffer("a,b\nc\nd\ne\nf\ng", backend = PieceTable)
+    let swap = b.replaceLineSpansNoUndo(
+      @[
+        LineEdit(start: 0, delete: 1, insert: @["a", "b"]),
+        LineEdit(start: 2, delete: 2, insert: @["de"]),
+        LineEdit(start: 5, delete: 1, insert: @["G"]),
+      ]
+    ).get
+    check b.textOf == @["a", "b", "c", "de", "f", "G"]
+    b.markSaved()
+    check b.revertNoUndo(swap)
+    let edited = newTextBuffer("a\nb\nc\nde\nf\nG", backend = PieceTable)
+    check edited.replaceLineSpans(
+      @[
+        LineEdit(start: 0, delete: 2, insert: @["a,b"]),
+        LineEdit(start: 3, delete: 1, insert: @["d", "e"]),
+        LineEdit(start: 5, delete: 1, insert: @["g"]),
+      ]
+    ).isOk
+    check b.textOf == @["a,b", "c", "d", "e", "f", "g"]
+    check b.textOf == edited.textOf
+    check b.modifiedLines == edited.modifiedLines
+    check b.modifiedLines[4] == lmkUnmodified
+    for row in [0, 2, 3, 5]:
+      check b.modifiedLines[row] != lmkUnmodified
+
+  test "taking a swap back without a save marks no row":
+    let b = newTextBuffer("a,b\nc", backend = PieceTable)
+    let swap = b.replaceLinesNoUndo(0, 1, ["a", "b"]).get
+    check b.revertNoUndo(swap)
+    check b.modifiedLines == @[lmkUnmodified, lmkUnmodified]
 
   test "a NoUndo swap leaves the marks and the last Visual area where they are":
     let b = newTextBuffer("a,b\nc")

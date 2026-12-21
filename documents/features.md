@@ -284,7 +284,7 @@ Best for large files with arbitrary-position edits requiring consistent O(log n)
 
 ### PieceTable
 
-A persistent Red-Black tree of "pieces", each describing a span in one of two append-only text buffers (original and add). The tree uses path-copying (Okasaki-style functional updates) so that old tree roots remain valid even after mutations. This enables **O(1) snapshot-based undo/redo**.
+A persistent Red-Black tree of "pieces", each describing a span in a text chunk it references: the original text, or one of any number of add chunks. Only the active add chunk is appended to; a checkpoint freezes it, so the next write starts a new one, and restoring the checkpoint frees the chunks written after it that nothing else holds. The tree uses path-copying (Okasaki-style functional updates) so that old tree roots remain valid even after mutations. This enables **O(1) snapshot-based undo/redo**.
 
 Best for any file size; particularly suited when undo/redo performance matters.
 
