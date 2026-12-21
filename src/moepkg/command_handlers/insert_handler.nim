@@ -911,18 +911,13 @@ proc triggerLspCompletionRequest*(
   )
 
   if handler.lspCompletionAllowed(buffer, state):
-    # If LSP completion is available, check whether we can skip the request and
-    # filter client-side. The skip check must run BEFORE the fallback
-    # triggerCompletion below, which recollects buffer words. When
-    # lsp.completion.enable is off we fall through to buffer completions only,
-    # without touching LSP.
+    # Check whether the LSP request can be skipped and filtered client-side
+    # before the fallback triggerCompletion below starts the list over.
     if handler.completionManager.shouldSkipLspRequest(prefix):
       if handler.completionManager.lspItems.len > 0:
-        # Filter existing LSP items client-side without clearing them.
-        # Schema candidates depend on the cursor position, not just the
-        # prefix, so they are still recollected.
-        handler.completionManager.refreshSchemaEntries(
-          buffer, state.cursor.line, state.cursor.column
+        # Keep server items; local candidates still depend on the cursor.
+        handler.completionManager.refreshLocalCandidates(
+          buffer, state.cursor.line, state.cursor.column, buffer.language
         )
         handler.completionManager.menu.prefix = prefix
         handler.completionManager.menu.entries =
@@ -1303,7 +1298,10 @@ proc handleInsertModeKey*(
         else:
           handler.completionManager.cancelCompletion()
       elif handler.completionManager.completeAfterBackspace(
-        buffer, state.cursor.line, state.cursor.column
+        buffer,
+        state.cursor.line,
+        state.cursor.column,
+        canTrigger = state.config.autocomplete.enable,
       ):
         handler.triggerLspCompletionRequest(buffer, state)
       return backspaceResult

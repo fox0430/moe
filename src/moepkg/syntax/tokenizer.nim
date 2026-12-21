@@ -374,9 +374,10 @@ type
 
   ShellState* = object
     heredocMarker*: string
-      ## End marker of a heredoc whose body is open or starts on the next line,
-      ## after `-` for `<<-` (tabs may come before it) or `=`; empty when none.
-      ## While `markerText` is set, only the part of the marker read so far.
+      ## End marker of the open heredoc, or the one starting next line; empty
+      ## when none. Prefixed with `=` for `<<` or `-` for `<<-` (leading tabs
+      ## allowed), or `'`/`_` for quoted markers, whose bodies do not expand.
+      ## While `markerText` is set, only the part read so far.
     markerText*: string
       ## While a `\` line continuation cuts the end marker short, its source
       ## text so far after `-` or `=`, continuations removed; the next line

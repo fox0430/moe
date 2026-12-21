@@ -35,8 +35,8 @@ import celina_backend as celina
 
 import
   buffer, word_dictionary, command_completion, config_schema, fuzzy_match, color,
-  popup_render, unicode_utils
-import syntax/tokenizer
+  popup_render, unicode_utils, shell_completion, highlight
+import syntax/[tokenizer, syntax_shelllike]
 import lsp/protocol/types as lspTypes
 
 export lspTypes
@@ -53,6 +53,7 @@ type
     csKeyword ## From language keywords
     csFilePath ## From file system paths
     csConfigSchema ## From the moerc.toml schema
+    csVariable ## From shell variable names
 
   CompletionEntry* = object ## A single completion entry
     word*: string ## The word to insert
@@ -106,6 +107,11 @@ type
       ## Other FileEditMode buffers for multi-buffer completion
     schemaEntries*: seq[CompletionEntry]
       ## moerc.toml schema candidates for the triggered position.
+    inShellVariable*: bool
+      ## Only shell variable names are offered, set by `refreshBufferWords`.
+    environmentWords*: HashSet[string]
+      ## Environment variable names offered after a shell `$`, excluding the
+      ## word at the cursor.
     isPathCompletion*: bool ## Whether currently in path completion mode
     pathBasePath*: string ## Base directory for resolving relative paths
     pathOriginalPrefix*: string ## Full path prefix typed so far (e.g. "./src/")
@@ -119,6 +125,8 @@ type
     ## out the words it removed.
     textId: int64 ## The text they are counted for
     counts: CountTable[string]
+    variableUses: CountTable[string]
+      ## Shell keywords used as variables, with their counts.
     scanned: int ## Bytes read counting the text whole
     followed: int ## Bytes read following changes since completion last used them
 
@@ -811,6 +819,42 @@ proc refreshSchemaEntries*(
       lspItemIndex: -1,
     )
 
+const EnvironmentDetail = "environment"
+
+const ShellStateReach = 1000
+  ## Max lines above the cursor to read to catch up with the highlight.
+
+proc expandsShellVariable(buffer: TextBuffer, line, col: int): bool =
+  ## Whether the word before column `col` of `line` names an expanded shell
+  ## variable, using the tokenizer state entering the line (up to
+  ## `ShellStateReach` lines above).
+  let language = buffer.syntaxLanguage
+  if language notin CompletionShellLanguages:
+    return false
+  var
+    text: string
+    stop: int
+  block:
+    let shared = buffer.sharedLine(line)
+    let word = shared.text.runBeforeColumn(col, isWordChar)
+    if word.a < 0 or (word.len > 0 and shared.text[word.a] notin IdentStartChars):
+      # A digit starts no name: `$1x` is `$1` and `x`.
+      return false
+    let cap = buffer.maxHighlightLineLength
+    # Match the highlight's line-length cap without copying the whole line.
+    text =
+      if cap > 0 and shared.text.len > cap:
+        shared.text.charSubStr(0, cap)
+      else:
+        shared.text
+    if word.a > text.len:
+      return false
+    stop = word.a
+  # The highlight reads each line with its line break.
+  text.add '\n'
+  text.spaceNuls()
+  expandsVariable(text, stop, buffer.enteringState(line, ShellStateReach), language)
+
 func prefixMatchTier(entry: CompletionEntry, prefix: string): int =
   ## Ranking tier by how well the entry matches the typed prefix, so prefix
   ## matches outrank loose fuzzy (subsequence) matches regardless of source:
@@ -846,6 +890,53 @@ proc schemaEntryBlock(mgr: CompletionManager, prefix: string): seq[CompletionEnt
         result = b.matchScore - a.matchScore
       if result == 0:
         result = cmp(a.filterText, b.filterText)
+
+proc variableEntryBlock(mgr: CompletionManager, prefix: string): seq[CompletionEntry] =
+  ## Variable candidates matching `prefix` from buffer and environment words,
+  ## prefix matches first. Environment names are marked as variables.
+  var
+    shown = initHashSet[string]()
+    found: seq[(CompletionEntry, bool)] ## With whether the buffer has it.
+  proc offer(found: var seq[(CompletionEntry, bool)], name: string, inBuffer: bool) =
+    let score =
+      if prefix.len == 0:
+        0
+      else:
+        matchScore(prefix, name)
+    if prefix.len == 0 or score > 0:
+      shown.incl name
+      var entry = CompletionEntry(
+        word: name, matchScore: score, source: csVariable, lspItemIndex: -1
+      )
+      if name in mgr.environmentWords:
+        entry.kind = some(cikVariable)
+        entry.detail = some(EnvironmentDetail)
+      found.add (entry, inBuffer)
+
+  for name in mgr.allWords:
+    found.offer(name, true)
+  for name in mgr.environmentWords:
+    # Skip names already offered from the buffer.
+    if name notin shown:
+      found.offer(name, false)
+  found.sort do(a, b: (CompletionEntry, bool)) -> int:
+    result = prefixMatchTier(a[0], prefix) - prefixMatchTier(b[0], prefix)
+    if result == 0:
+      result = ord(b[1]) - ord(a[1])
+    if result == 0:
+      result = b[0].matchScore - a[0].matchScore
+    if result == 0:
+      result = cmp(a[0].word, b[0].word)
+  result = newSeqOfCap[CompletionEntry](found.len)
+  for f in found:
+    result.add f[0]
+
+proc localEntries(mgr: CompletionManager, prefix: string): seq[CompletionEntry] =
+  ## The candidates found without the server.
+  if mgr.inShellVariable:
+    mgr.variableEntryBlock(prefix)
+  else:
+    mgr.bufferWordEntries(prefix)
 
 proc filterAndSortEntries*(
     mgr: CompletionManager, prefix: string
@@ -907,7 +998,7 @@ proc filterAndSortEntries*(
       lspShown.incl(e.word)
       lspShown.incl(e.displayText)
     if not lspOnly:
-      for e in mgr.bufferWordEntries(prefix):
+      for e in mgr.localEntries(prefix):
         if e.word notin lspShown:
           result.add(e)
 
@@ -921,7 +1012,7 @@ proc filterAndSortEntries*(
   else:
     # No LSP items: buffer words stand alone (already prefix-before-fuzzy via
     # their match score).
-    result = mgr.bufferWordEntries(prefix)
+    result = mgr.localEntries(prefix)
 
   # The schema knows exactly which keys and values are accepted, so its
   # candidates lead the list and buffer words repeating one are dropped.
@@ -995,6 +1086,8 @@ proc triggerPathCompletion*(
   # Clear LSP and schema state
   mgr.dropLspState()
   mgr.schemaEntries = @[]
+  mgr.inShellVariable = false
+  mgr.environmentWords.clear()
 
   # Collect and filter entries
   mgr.menu.entries = mgr.filterAndSortEntries(filenamePart)
@@ -1006,22 +1099,81 @@ proc triggerPathCompletion*(
   else:
     mgr.state = csIdle
 
-proc countWords(counts: var CountTable[string], text: string, by: int) =
-  ## Count the words of `text` once more (`by` 1) or once less (`by` -1).
-  for span in text.wordSpans:
-    let word = text[span]
-    if by > 0:
-      counts.inc(word)
-    elif counts.getOrDefault(word) > 1:
-      counts.inc(word, -1)
+const
+  ShellKeywordSet = toHashSet(shellKeywords) + toHashSet(zshKeywords)
+  DeclaringWords = [
+    "declare", "export", "float", "for", "integer", "local", "read", "readonly",
+    "select", "typeset", "unset", "vared",
+  ] ## Commands whose next argument names a variable.
+  UseContext = 16 ## Context bytes needed to judge variable use.
+
+func usedAsVariable(text: string, word: Slice[int]): bool =
+  ## Whether `word` in `text` is used as a shell variable: expanded, assigned
+  ## (`word=`, `word+=`, `word[`, not `-word=`), or declared after one of
+  ## `DeclaringWords` and its options. Only surrounding text is inspected, so
+  ## operands such as `dd if=` count too.
+  template at(i: int): char =
+    if i in 0 .. text.high:
+      text[i]
     else:
-      counts.del(word)
+      '\0'
+
+  let
+    first = word.a - UseContext # Look no further back than UseContext
+    after = at(word.b + 1)
+  var p = word.a - 1
+  if at(p) != '-' and (after in {'=', '['} or (after == '+' and at(word.b + 2) == '=')):
+    return true
+
+  if at(p) in {' ', '\t'}:
+    while true:
+      while p > first and at(p) in {' ', '\t'}:
+        dec p
+      let last = p
+      while p > first and at(p) in IdentChars + {'-'}:
+        dec p
+      if p == last or at(p) in IdentChars + {'-'}:
+        return false
+      if at(p + 1) != '-':
+        return text[p + 1 .. last] in DeclaringWords
+      if at(p) notin {' ', '\t'}:
+        return false
+
+  while p > first and at(p) in {'#', '!', '+', '^', '=', '~'}:
+    dec p
+  if at(p) == ')':
+    while p > first and at(p) != '(':
+      dec p
+    return p - 2 >= first and at(p) == '(' and at(p - 1) == '{' and at(p - 2) == '$'
+  at(p) == '$' or (at(p) == '{' and p > first and at(p - 1) == '$')
+
+proc add(counts: var CountTable[string], word: string, by: int) =
+  if by > 0:
+    counts.inc(word)
+  elif counts.getOrDefault(word) > 1:
+    counts.inc(word, -1)
+  else:
+    counts.del(word)
+
+proc countWords(words: CountedWords, text: string, within: Slice[int], by: int) =
+  ## Add (`by` 1) or remove (`by` -1) the words of `text` in `within`.
+  ## Text outside `within` only tells how words are used.
+  for span in text.wordSpans:
+    if span.a < within.a or span.b > within.b:
+      continue
+    let word = text[span]
+    words.counts.add(word, by)
+    if word in ShellKeywordSet and text.usedAsVariable(span):
+      words.variableUses.add(word, by)
+
+proc countWords(words: CountedWords, text: string, by: int) =
+  words.countWords(text, 0 .. text.high, by)
 
 proc readCounts(buffer: TextBuffer): CountedWords =
   ## The words of `buffer`, read whole.
-  result = CountedWords(textId: buffer.textId, counts: initCountTable[string]())
+  result = CountedWords(textId: buffer.textId)
   for line in buffer.lines:
-    result.counts.countWords(line, 1)
+    result.countWords(line, 1)
     result.scanned += line.len + 1
 
 func isAsciiBreak(c: char): bool =
@@ -1082,14 +1234,14 @@ proc breakAfter(b: TextBuffer, line, at: int): int =
     reach *= 4
 
 proc countTextEdit(
-    counts: var CountTable[string], b: TextBuffer, line, at: int, old, new: string
+    words: CountedWords, b: TextBuffer, line, at: int, old, new: string
 ): int =
   ## Count `old` turning into `new`, which starts at byte `at` of row `line`
   ## of the text as it now is. The bytes read, or -1, counting nothing, when
   ## it cannot be counted.
   # The bytes either side of the change up to an ASCII break are the same
-  # before and after it, and so is how they decode: the words that changed
-  # all lie between those breaks.
+  # before and after it, so only words between those breaks change. Searching
+  # `UseContext` bytes out also catches words whose use changed.
   if old.len > CountedEditMax or new.len > CountedEditMax:
     return -1
   let
@@ -1100,33 +1252,34 @@ proc countTextEdit(
         at + new.len
       else:
         new.len - new.rfind('\n') - 1
-    start = b.breakBefore(line, at)
-    stop = b.breakAfter(endLine, endByte)
+    endLen = b.lineByteLen(endLine)
+    start = b.breakBefore(line, max(0, at - UseContext))
+    stop = b.breakAfter(endLine, min(endLen, endByte + UseContext))
   if start < 0 or stop < 0:
     return -1
   let
-    left = b.lineBytes(line, start, at)
-    right = b.lineBytes(endLine, endByte, stop)
-  counts.countWords(left & old & right, -1)
-  counts.countWords(left & new & right, 1)
+    lead = min(start, UseContext)
+    trail = min(endLen - stop, UseContext)
+    left = b.lineBytes(line, start - lead, at)
+    right = b.lineBytes(endLine, endByte, stop + trail)
+  for (text, by) in [(left & old & right, -1), (left & new & right, 1)]:
+    words.countWords(text, lead .. text.high - trail, by)
   2 * (left.len + right.len) + old.len + new.len
 
-proc countChange(
-    counts: var CountTable[string], b: TextBuffer, change: BufferChange
-): int =
+proc countChange(words: CountedWords, b: TextBuffer, change: BufferChange): int =
   ## Count `change`, just made to `b`. The bytes read, or -1, counting
   ## nothing, when it cannot be counted.
   case change.kind
   of ckInsertText:
-    result = counts.countTextEdit(
+    result = words.countTextEdit(
       b, change.insertPos.line, change.insertByteOffset, "", change.insertText
     )
   of ckDeleteText:
-    result = counts.countTextEdit(
+    result = words.countTextEdit(
       b, change.deletePos.line, change.deleteByteOffset, change.deletedText, ""
     )
   of ckDeleteRange:
-    result = counts.countTextEdit(
+    result = words.countTextEdit(
       b, change.deleteStartPos.line, change.deleteRangeByteOffset,
       change.deletedRangeText, "",
     )
@@ -1135,18 +1288,18 @@ proc countChange(
     result = change.insertLineText.len
     if result > CountedEditMax:
       return -1
-    counts.countWords(change.insertLineText, 1)
+    words.countWords(change.insertLineText, 1)
   of ckDeleteLine:
     result = change.deletedLineText.len
     if result > CountedEditMax:
       return -1
-    counts.countWords(change.deletedLineText, -1)
+    words.countWords(change.deletedLineText, -1)
   of ckReplaceLine:
     result = change.replaceLineOldText.len + change.replaceLineNewText.len
     if result > CountedEditMax:
       return -1
-    counts.countWords(change.replaceLineOldText, -1)
-    counts.countWords(change.replaceLineNewText, 1)
+    words.countWords(change.replaceLineOldText, -1)
+    words.countWords(change.replaceLineNewText, 1)
   of ckReplaceLines:
     for hunk in change.replaceLinesHunks:
       for row in hunk.oldText:
@@ -1157,9 +1310,9 @@ proc countChange(
       return -1
     for hunk in change.replaceLinesHunks:
       for row in hunk.oldText:
-        counts.countWords(row, -1)
+        words.countWords(row, -1)
       for row in hunk.newText:
-        counts.countWords(row, 1)
+        words.countWords(row, 1)
   of ckTransaction, ckSnapshot:
     result = -1
 
@@ -1174,7 +1327,7 @@ proc followWords*(mgr: CompletionManager, b: TextBuffer, change: BufferChange) =
     return
   let bytes =
     if change.textIdBefore != UnknownTextId and entry.textId == change.textIdBefore:
-      entry.counts.countChange(b, change)
+      entry.countChange(b, change)
     else:
       -1
   entry.followed += bytes
@@ -1241,16 +1394,38 @@ proc buildAllWords(
     mgr.allWords.add(keyword)
     addedKeywords.incl(keyword)
 
+proc buildVariableWords(
+    mgr: CompletionManager, sources: seq[CountedWords], currentWord: string
+) =
+  ## Set `allWords` to words from `sources` that can name variables, and
+  ## `environmentWords` to environment variable names, excluding the cursor
+  ## word. Shell keywords count only where used as variables.
+  func usedInAny(word: string): bool =
+    for source in sources:
+      if word in source.variableUses:
+        return true
+
+  mgr.allWords = @[]
+  for i, source in sources:
+    for word in source.counts.keys:
+      if word != currentWord and word.isVariableName and
+          not word.inAny(sources.toOpenArray(0, i - 1)) and
+          (word notin ShellKeywordSet or word.usedInAny):
+        mgr.allWords.add(word)
+  for name in environmentVariables():
+    if name != currentWord:
+      mgr.environmentWords.incl(name)
+
 proc refreshBufferWords(
     mgr: CompletionManager,
     buffer: TextBuffer,
     cursorLine, cursorCol: int,
     language: SourceLanguage,
 ) =
-  ## Rebuild `mgr.allWords` (buffer/other-buffer words plus language keywords)
-  ## for the cursor position. Each buffer's words are counted once and then
-  ## follow the changes made to it, through `followWords`; a buffer is read
-  ## whole again only when its text moved some other way, such as an undo.
+  ## Rebuild `mgr.allWords` for the cursor position without the cursor word:
+  ## buffer/other-buffer words and keywords, or variable names after `$`.
+  ## Counts follow edits via `followWords`; other changes re-read the buffer.
+  mgr.inShellVariable = buffer.expandsShellVariable(cursorLine, cursorCol)
   var
     ids = @[buffer.id]
     sources = @[mgr.refreshCounts(buffer)]
@@ -1266,7 +1441,21 @@ proc refreshBufferWords(
     mgr.counted.del(id)
 
   let currentWord = wordAtPosition(buffer, cursorLine, cursorCol)
-  mgr.buildAllWords(sources, currentWord, language)
+  mgr.environmentWords.clear()
+  if mgr.inShellVariable:
+    mgr.buildVariableWords(sources, currentWord)
+  else:
+    mgr.buildAllWords(sources, currentWord, language)
+
+proc refreshLocalCandidates*(
+    mgr: CompletionManager,
+    buffer: TextBuffer,
+    cursorLine, cursorCol: int,
+    language: SourceLanguage,
+) =
+  ## Refresh local completion candidates and schema entries at the cursor.
+  mgr.refreshBufferWords(buffer, cursorLine, cursorCol, language)
+  mgr.refreshSchemaEntries(buffer, cursorLine, cursorCol)
 
 proc updateCompletionContext*(
     mgr: CompletionManager,
@@ -1300,11 +1489,7 @@ proc triggerCompletion*(
   ## Optionally includes language-specific keywords
   let prefix = prefixBeforeCursor(buffer, cursorLine, cursorCol)
 
-  # Collect words (cached per buffer, see `refreshBufferWords`)
-  mgr.refreshBufferWords(buffer, cursorLine, cursorCol, language)
-
-  # Collect the moerc.toml schema candidates for this position.
-  mgr.refreshSchemaEntries(buffer, cursorLine, cursorCol)
+  mgr.refreshLocalCandidates(buffer, cursorLine, cursorCol, language)
 
   # Set trigger position
   mgr.setTrigger(buffer.id, cursorLine, cursorCol - prefix.charLen, prefix)
@@ -1331,28 +1516,32 @@ proc cancelCompletion*(mgr: CompletionManager) =
   mgr.menu.hasSelection = false
   mgr.dropLspState()
   mgr.schemaEntries = @[]
+  mgr.inShellVariable = false
+  mgr.environmentWords.clear()
   mgr.isPathCompletion = false
   mgr.pathBasePath = ""
   mgr.pathOriginalPrefix = ""
 
 proc completeAfterBackspace*(
-    mgr: CompletionManager, buffer: TextBuffer, cursorLine, cursorCol: int
+    mgr: CompletionManager,
+    buffer: TextBuffer,
+    cursorLine, cursorCol: int,
+    canTrigger = true,
 ): bool =
-  ## Follow a Backspace in the word as Vim's ins_compl_bs: deleting the whole
-  ## word ends the completion. Deleting into the text the server was asked
-  ## about, or with an incomplete answer, drops the server's candidates and is
-  ## true, as the server must be asked again.
+  ## Follow a Backspace as Vim's ins_compl_bs, dropping stale server
+  ## candidates. Returns true when the caller should re-trigger completion;
+  ## local candidates are refreshed otherwise.
   let prefix = prefixBeforeCursor(buffer, cursorLine, cursorCol)
   if cursorLine != mgr.menu.triggerLine or cursorCol <= mgr.menu.triggerCol or
       prefix.len < MinPrefixLength:
     mgr.cancelCompletion()
     return false
-  result = not mgr.lspListCovers(prefix)
-  if result:
+  if not mgr.lspListCovers(prefix):
     mgr.dropLspState()
-  # Backspace can move the cursor across a config context boundary, so
-  # re-analyze the line.
-  mgr.refreshSchemaEntries(buffer, cursorLine, cursorCol)
+    if canTrigger:
+      return true
+  # The word or config context at the cursor may have changed.
+  mgr.refreshLocalCandidates(buffer, cursorLine, cursorCol, buffer.language)
   mgr.updateFilter(prefix)
 
 proc selectNext*(mgr: CompletionManager) =

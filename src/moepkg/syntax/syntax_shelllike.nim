@@ -159,6 +159,8 @@ proc scanMarker[T: string | cstring](
         return
       inc(p)
       if at(p) != '\0':
+        # An escaped character quotes the marker as quotes do: `<<\EOF`.
+        result.quoted = true
         result.marker.add at(p)
         inc(p)
     else:
@@ -177,6 +179,11 @@ proc lineText(g: GeneralTokenizer, position: int): string =
   for i in position ..< p:
     result[i - position] = g.buf[i]
 
+const
+  QuotedPrefixes = {'\'', '_'}
+    ## Heredoc marker prefixes for quoted bodies, which do not expand.
+  TabsPrefixes = {'-', '_'} ## `<<-` marker prefixes, where leading tabs are allowed.
+
 proc takeMarker[T: string | cstring](
     g: var GeneralTokenizer, prefix: char, text: T, start: int
 ) =
@@ -194,25 +201,36 @@ proc takeMarker[T: string | cstring](
     g.lang.shell.markerText = ""
     # An empty quoted marker ends the body at its first empty line; nothing
     # after `<<` opens no heredoc.
+    let settled =
+      if not m.quoted:
+        prefix
+      elif prefix == '-':
+        '_'
+      else:
+        '\''
     g.lang.shell.heredocMarker =
       if m.marker.len > 0 or m.quoted:
-        prefix & m.marker
+        settled & m.marker
       else:
         ""
 
-proc noteHeredoc(g: var GeneralTokenizer, position: int) =
-  ## Take the end marker of the heredoc a `<<` at `position` opens. A `<<<`
-  ## here-string opens none, nor does a `<<` in arithmetic, where it is a shift.
+proc markerStart(g: GeneralTokenizer, position: int): int =
+  ## Start of the heredoc end marker opened by `<<` at `position`, or -1.
+  ## A `<<<` here-string and arithmetic `<<` open none.
   if g.inArithmetic or g.buf[position] != '<' or g.buf[position + 1] != '<' or
       g.buf[position + 2] == '<':
-    return
-  var p = position + 2
-  let tabs = g.buf[p] == '-'
-  if tabs:
-    inc(p)
-  while g.buf[p] in {' ', '\t'}:
-    inc(p)
-  g.takeMarker((if tabs: '-' else: '='), g.buf, p)
+    return -1
+  result = position + 2
+  if g.buf[result] == '-':
+    inc(result)
+  while g.buf[result] in {' ', '\t'}:
+    inc(result)
+
+proc noteHeredoc(g: var GeneralTokenizer, position: int) =
+  ## Take the end marker of the heredoc a `<<` at `position` opens.
+  let p = g.markerStart(position)
+  if p >= 0:
+    g.takeMarker((if g.buf[position + 2] == '-': '-' else: '='), g.buf, p)
 
 proc lineContentStart(g: GeneralTokenizer, position: int): int =
   ## Past a Markdown code block's indent to its fence from a line's start.
@@ -236,6 +254,16 @@ proc takeMarkerRest(g: var GeneralTokenizer, position: int) =
       carried[0], carried[1 ..^ 1] & g.lineText(g.lineContentStart(position)), 0
     )
 
+proc carriedMarkerEnd*(g: GeneralTokenizer, position: int): int =
+  ## End of a heredoc marker carried onto the line at `position` by a `\`
+  ## continuation, or -1. Call before reading the line.
+  let carried = g.lang.shell.markerText
+  if carried.len == 0 or (position > 0 and g.buf[position - 1] != '\n'):
+    return -1
+  let first = g.lineContentStart(position)
+  let m = scanMarker(carried[1 ..^ 1] & g.lineText(first), 0, g.markerStops)
+  first + m.len - (carried.len - 1)
+
 proc heredocLine(g: var GeneralTokenizer, position: int): int =
   ## A line of a heredoc's body from its start at `position`, with its line
   ## break; or its end marker, which closes the heredoc.
@@ -249,7 +277,7 @@ proc heredocLine(g: var GeneralTokenizer, position: int): int =
   var
     first = g.lineContentStart(result)
     last = lineEnd
-  if g.lang.shell.heredocMarker[0] == '-':
+  if g.lang.shell.heredocMarker[0] in TabsPrefixes:
     while g.buf[first] == '\t':
       inc(first)
   if last > first and g.buf[last - 1] == '\r':
@@ -350,6 +378,104 @@ proc isEscaped(g: GeneralTokenizer, position: int): bool =
     dec(p)
   (position - p) mod 2 == 1
 
+proc startsExpansion*(g: GeneralTokenizer, position: int): bool =
+  ## Whether the `$` at `position` starts an expansion: not escaped and not
+  ## the second `$` of the process-ID parameter `$$`. Bash and Zsh.
+  if position < 0 or g.buf[position] != '$':
+    return false
+  var first = position
+  while first > 0 and g.buf[first - 1] == '$':
+    dec(first)
+  var count = position - first + 1
+  if g.isEscaped(first):
+    dec(count)
+  count mod 2 == 1
+
+proc flagsEnd(g: GeneralTokenizer, position: int): int =
+  ## Position past the `)` of Zsh `${(...)name}` flags whose `(` is at
+  ## `position`, or -1 if they do not close on this line. Flag arguments may
+  ## be bracketed and may contain `)`, e.g. `(s.).)`.
+  if position < 2 or g.buf[position] != '(' or g.buf[position - 1] != '{' or
+      not g.startsExpansion(position - 2):
+    return -1
+  const lineEnds = {'\0', '\n', '\r'}
+  var p = position + 1
+  defer:
+    noteLookahead(g.buf, position, p)
+  while g.buf[p] notin lineEnds:
+    let flag = g.buf[p]
+    inc(p)
+    if flag == ')':
+      return p
+    let arguments =
+      case flag
+      of 'g', 'j', 's', 'Z', '_', 'I': 1
+      of 'l', 'r': 3
+      else: 0
+    let opening = g.buf[p]
+    let closing =
+      case opening
+      of '(': ')'
+      of '[': ']'
+      of '{': '}'
+      of '<': '>'
+      else: opening
+    for i in 1 .. arguments:
+      # Only the first is required, and `)` closes the flags without it.
+      if g.buf[p] in lineEnds or g.buf[p] != opening or opening == ')':
+        break
+      inc(p)
+      while g.buf[p] != closing:
+        if g.buf[p] in lineEnds:
+          return -1
+        inc(p)
+      inc(p)
+  -1
+
+proc expandsNameAt*(g: GeneralTokenizer, position: int, dialect: ShellDialect): bool =
+  ## Whether the name at `position` follows an expanding `$`, including Bash
+  ## `${#`/`${!` and Zsh flags (`${(...)}`, `$+`, `^`, `=`, `~`).
+  let braced = g.inExpansion
+  var p = position - 1
+  case dialect
+  of sdZsh:
+    if p >= 0 and g.buf[p] in {'#', '+'}:
+      dec(p)
+    while p >= 0 and g.buf[p] in {'^', '=', '~'}:
+      dec(p)
+    if braced and p >= 0 and g.buf[p] == ')':
+      let past = p + 1
+      while p >= 0 and g.flagsEnd(p) != past:
+        dec(p)
+      dec(p)
+  of sdShell:
+    if braced and p > 0 and g.buf[p] in {'#', '!'} and g.buf[p - 1] == '{':
+      dec(p)
+  of sdFish:
+    discard
+  if braced and p >= 0 and g.buf[p] == '{':
+    dec(p)
+  g.startsExpansion(p)
+
+proc inExpandingHeredoc*(g: GeneralTokenizer): bool =
+  ## Whether the lexer is in an unquoted heredoc body, where `$` expands.
+  g.state == gtLongStringLit and g.lang.shell.heredocMarker.len > 0 and
+    g.lang.shell.markerText.len == 0 and
+    g.lang.shell.heredocMarker[0] notin QuotedPrefixes
+
+proc heredocMarkerEnd*(g: GeneralTokenizer, position: int): int =
+  ## End of the heredoc end marker opened by `<<` at `position`, or -1 if none
+  ## (including inside a `${ }`).
+  let p =
+    if g.inExpansion:
+      -1
+    else:
+      g.markerStart(position)
+  if p < 0:
+    return -1
+  let m = scanMarker(g.buf, p, g.markerStops)
+  p + m.len
+
 proc startsWord(g: GeneralTokenizer, position: int, boundary: set[char]): bool =
   ## Whether a word starts at `position`: after a line break, an unescaped
   ## `boundary` character, or the backquote that opens a substitution. A line
@@ -382,7 +508,10 @@ proc quotedPart(g: var GeneralTokenizer, position: int): int =
     elif c == closing:
       g.popContext()
       return result + 1
-    elif quote == '"' and (c == '`' or (c == '$' and g.buf[result + 1] in {'(', '{'})):
+    elif quote == '"' and (
+      c == '`' or
+      (c == '$' and g.buf[result + 1] in {'(', '{'} and g.startsExpansion(result))
+    ):
       if result > g.start:
         return
       g.kind = gtOperator
@@ -635,14 +764,8 @@ proc shellLikeNextToken*(g: var GeneralTokenizer, dialect: ShellDialect) =
         # A string goes on across lines, one token per line, so a line's
         # entering state says it starts inside the string.
         # `$'` opens an ANSI-C string, but not after the `$$` variable.
-        var dollars = pos
-        while dollars > 0 and g.buf[dollars - 1] == '$':
-          dec(dollars)
-        var count = pos - dollars
-        if count > 0 and g.isEscaped(dollars):
-          dec(count)
         g.lang.shell.contexts.add(
-          if g.buf[pos] == '\'' and count mod 2 == 1:
+          if g.buf[pos] == '\'' and g.startsExpansion(pos - 1):
             '$'
           else:
             g.buf[pos]
@@ -669,15 +792,23 @@ proc shellLikeNextToken*(g: var GeneralTokenizer, dialect: ShellDialect) =
           else:
             inc(pos)
     of '(', ')', ':', ',', ';', '.':
-      if dialect != sdFish:
+      let flags =
+        if dialect == sdZsh and g.inExpansion:
+          g.flagsEnd(pos)
+        else:
+          -1
+      if flags >= 0:
+        # Read the flags as one token; their delimiters open no contexts.
+        pos = flags - 1
+      elif dialect != sdFish:
         # Track `((` / `$((` arithmetic by its parentheses, and command
         # substitutions.
         if g.buf[pos] == '(':
           # `$(`, or a `<(` / `>(` (Zsh: `=(` starting a word) process
           # substitution outside arithmetic.
           let substitution =
-            pos > 0 and not g.isEscaped(pos - 1) and (
-              g.buf[pos - 1] == '$' or (
+            g.startsExpansion(pos - 1) or (
+              pos > 0 and not g.isEscaped(pos - 1) and (
                 not g.inArithmetic and (
                   g.buf[pos - 1] in {'<', '>'} or (
                     dialect == sdZsh and g.buf[pos - 1] == '=' and
@@ -704,15 +835,13 @@ proc shellLikeNextToken*(g: var GeneralTokenizer, dialect: ShellDialect) =
       if dialect != sdFish:
         # `$[ ]` is arithmetic too; brackets inside arithmetic nest with it.
         if g.buf[pos] == '[':
-          if g.inArithmetic or
-              (pos > 0 and g.buf[pos - 1] == '$' and not g.isEscaped(pos - 1)) or
-              g.subscriptAt(pos):
+          if g.inArithmetic or g.startsExpansion(pos - 1) or g.subscriptAt(pos):
             g.lang.shell.contexts.add '['
         elif g.buf[pos] == ']':
           discard g.closeContext({'['}, {'a'})
         # And `${ }`, whose quotes nest.
         elif g.buf[pos] == '{':
-          if pos > 0 and g.buf[pos - 1] == '$' and not g.isEscaped(pos - 1):
+          if g.startsExpansion(pos - 1):
             g.lang.shell.contexts.add 'e'
           elif g.inSubstitution and not g.inExpansion:
             g.lang.shell.contexts.add '{'

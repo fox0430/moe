@@ -47,7 +47,7 @@ import ../src/moepkg/lsp/protocol/types as lsp_protocol_types
 import ../src/moepkg/types/lsp_integration_types
 import ../src/moepkg/lsp/worker
 from std/importutils import privateAccess
-from std/os import getTempDir, absolutePath, normalizedPath, `/`
+from std/os import getTempDir, absolutePath, normalizedPath, putEnv, delEnv, `/`
 
 proc createTestState(): EditorState =
   ## Create a minimal EditorState for testing
@@ -3671,6 +3671,45 @@ suite "InsertModeHandler - LSP debounce prefix staleness":
     check state.cursor.column == 8
 
 suite "InsertModeHandler - autocomplete / lsp completion gates":
+  test "Typing on with the server's candidates leaves out the word just typed":
+    putEnv("MOE_TEST_TYPED", "1")
+    putEnv("MOE_TEST_TYPED_ON", "1")
+    defer:
+      delEnv("MOE_TEST_TYPED")
+      delEnv("MOE_TEST_TYPED_ON")
+    let buf = newTextBuffer("echo $MOE_TEST_TYP")
+    buf.language = langBash
+    let lsp = newLspIntegration("")
+    lsp.enabled = true
+    let keyBindingRegistry = newKeyBindingRegistry()
+    setupDefaultBindings(keyBindingRegistry)
+    let commandRegistry = newCommandRegistry()
+    registerBuiltinCommands(commandRegistry)
+    let motionController =
+      newMotionController(buf, createTestState(), createTestViewport())
+    let handler =
+      newInsertModeHandler(keyBindingRegistry, motionController, commandRegistry, lsp)
+    let state = createTestState()
+    state.cursor = BufferPosition(line: 0, column: 18)
+
+    proc words(): seq[string] =
+      handler.completionManager.menu.entries.mapIt(it.word)
+
+    discard handler.typeAndFrame(
+      buf, state, KeyCombo(isSpecial: false, char: "E", modifiers: {})
+    )
+    handler.completionManager.setLspItems(
+      @[lsp_protocol_types.CompletionItem(label: "MOE_TEST_TYPED_LSP")]
+    )
+    # No request follows, so the server's candidates are filtered in place.
+    handler.completionManager.lastLspRequestTime = getMonoTime()
+    check "MOE_TEST_TYPED" in words()
+    discard handler.handleInsertModeKey(
+      buf, state, KeyCombo(isSpecial: false, char: "D", modifiers: {})
+    )
+    check buf.getLine(0) == "echo $MOE_TEST_TYPED"
+    check words() == @["MOE_TEST_TYPED_LSP", "MOE_TEST_TYPED_ON"]
+
   test "triggerLspCompletionRequest is a no-op when autocomplete.enable is false":
     let buf = newTextBuffer()
     discard buf.insertText(BufferPosition(line: 0, column: 0), "hel")

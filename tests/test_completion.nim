@@ -23,6 +23,7 @@ import
 import pkg/celina
 
 import ../src/moepkg/[buffer, completion, unicode_utils, color]
+import ../src/moepkg/syntax/tokenizer
 import ../src/moepkg/lsp/protocol/types as lspTypes
 
 suite "Completion - extractWords":
@@ -2819,3 +2820,422 @@ enable = true
     let mgr = newCompletionManager()
     mgr.triggerCompletion(buf, 4, 7)
     check "number" notin mgr.words
+
+suite "Completion - shell variables after $":
+  proc shellBuffer(text: string, language = langBash): TextBuffer =
+    result = newTextBuffer(text)
+    result.language = language
+
+  proc words(mgr: CompletionManager): seq[string] =
+    mgr.menu.entries.mapIt(it.word)
+
+  setup:
+    putEnv("MOE_TEST_SHELL_VAR", "1")
+  teardown:
+    delEnv("MOE_TEST_SHELL_VAR")
+
+  test "Only variable names follow $":
+    let buf = shellBuffer("MOE_TEST_LOCAL=1\nmoe_word 1moe\necho $MOE")
+    let mgr = newCompletionManager()
+    mgr.triggerCompletion(buf, 2, 9, langBash)
+    check mgr.inShellVariable
+    check mgr.words[0] == "MOE_TEST_LOCAL"
+    check "moe_word" in mgr.words
+    check "1moe" notin mgr.words
+    check "MOE" notin mgr.words
+    check "MOE_TEST_SHELL_VAR" in mgr.words
+    check mgr.menu.entries.allIt(it.source == csVariable)
+
+  test "No keyword is offered after $":
+    let buf = shellBuffer("echo $i")
+    let mgr = newCompletionManager()
+    mgr.triggerCompletion(buf, 0, 7, langBash)
+    check "if" notin mgr.words
+
+  test "A keyword the buffer has only as one is not offered after $":
+    let text = "if true; then\n  echo --type=a\nelse\n  exit 1\nfi\necho $"
+    for language in [langBash, langZsh]:
+      let buf = shellBuffer(text & "e", language)
+      let mgr = newCompletionManager()
+      mgr.triggerCompletion(buf, 5, 7, language)
+      for word in ["echo", "else", "exit", "then", "true", "if", "fi", "type"]:
+        check word notin mgr.allWords
+
+  test "A keyword the buffer uses as a variable is offered after $":
+    for use in [
+      "time=1", "time+=1", "echo $time", "echo ${time}", "x=${time:-1}", "time[0]=1",
+      "for time in a b; do", "read time", "read -r time", "local time",
+      "f() {local time", "typeset -gA time", "readonly -a time", "echo ${#time}",
+      "echo ${!time}", "echo $+time", "echo ${+time}", "echo ${(k)time}",
+      "echo ${(U)^time}",
+    ]:
+      checkpoint use
+      let buf = shellBuffer(use & "\necho $ti")
+      let mgr = newCompletionManager()
+      mgr.triggerCompletion(buf, 1, 8, langBash)
+      check "time" in mgr.words
+
+  test "A keyword that only looks declared is not offered after $":
+    for text in [
+      "xfor time", "x-read time", "for -- x time", "read; time", "-r time", "(k)time",
+      "{(k)time", "#time", "echo time", " time", "read\ntime",
+    ]:
+      checkpoint text
+      let buf = shellBuffer(text & "\necho $ti")
+      let mgr = newCompletionManager()
+      mgr.triggerCompletion(buf, buf.len - 1, 8, langBash)
+      check "time" notin mgr.words
+
+  test "Edits beside a keyword change whether it is offered":
+    let
+      buf = shellBuffer("")
+      mgr = newCompletionManager()
+    buf.setChangeMadeHook(
+      proc(b: TextBuffer, change: BufferChange) =
+        mgr.followWords(b, change)
+    )
+    proc offered(): bool =
+      mgr.triggerCompletion(buf, 1, 8, langBash)
+      "time" in mgr.words
+
+    proc insert(col: int, text: string) =
+      discard buf.insertText(BufferPosition(line: 0, column: col), text)
+
+    proc delete(first, last: int) =
+      discard buf.deleteRange(
+        BufferPosition(line: 0, column: first), BufferPosition(line: 0, column: last)
+      )
+
+    insert(0, "a time b\necho $ti")
+    check not offered()
+    insert(6, "=") # a time= b
+    check offered()
+    insert(6, "+") # a time+= b
+    check offered()
+    insert(7, "x") # a time+x= b
+    check not offered()
+    delete(7, 7)
+    check offered()
+    delete(6, 7) # a time b
+    check not offered()
+    insert(2, "{") # a {time b
+    check not offered()
+    insert(2, "$") # a ${time b
+    check offered()
+    insert(3, "x") # a $x{time b
+    check not offered()
+    delete(3, 3)
+    check offered()
+    insert(8, "s") # a ${times b
+    check not offered()
+    delete(8, 8)
+    check offered()
+    delete(2, 3) # a time b
+    check not offered()
+    check mgr.wordScans == 1
+
+  test "Random edits keep the keywords a scan finds used as variables":
+    const Pieces = [
+      "if", "time", "$", "{", "=", "+", "-", " ", "x", "é", "for ", "readonly", " -r ",
+      "(k)", "#", "[",
+    ]
+    var r = initRand(3895)
+    let
+      buf = shellBuffer("")
+      mgr = newCompletionManager()
+    buf.setChangeMadeHook(
+      proc(b: TextBuffer, change: BufferChange) =
+        mgr.followWords(b, change)
+    )
+    discard buf.insertText(BufferPosition(line: 0, column: 0), "echo $\n$time if=")
+    mgr.triggerCompletion(buf, 0, 6, langBash)
+    var used = 0
+    for step in 0 ..< 1000:
+      let
+        chars = buf.getLine(1).charLen
+        col = r.rand(chars)
+        at = BufferPosition(line: 1, column: col)
+      if chars > 0 and (chars > 40 or r.rand(1) == 0):
+        let last = min(chars - 1, col + r.rand(2))
+        discard buf.deleteRange(at, BufferPosition(line: 1, column: last))
+      else:
+        discard buf.insertText(at, Pieces[r.rand(Pieces.high)])
+      mgr.triggerCompletion(buf, 0, 6, langBash)
+      let scanned = newCompletionManager()
+      scanned.triggerCompletion(buf, 0, 6, langBash)
+      checkpoint buf.getLine(1).escape
+      check mgr.allWords.toHashSet == scanned.allWords.toHashSet
+      if "time" in mgr.allWords or "if" in mgr.allWords:
+        inc used
+    check used in 1 ..< 1000
+    check mgr.wordScans == 1
+
+  test "The buffer's words come above the environment's":
+    let buf = shellBuffer("MOE_TEST_SHELL_ZZZ\necho ${MOE_TEST_SHELL")
+    let mgr = newCompletionManager()
+    mgr.triggerCompletion(buf, 1, 21, langBash)
+    check mgr.words[0] == "MOE_TEST_SHELL_ZZZ"
+    check mgr.menu.entries[0].detail.isNone
+    let env = mgr.menu.entries.filterIt(it.word == "MOE_TEST_SHELL_VAR")
+    require env.len == 1
+    check env[0].detail.isSome
+
+  test "Only the environment's names are shown as variables":
+    let buf = shellBuffer("moe_test_word\necho $moe_test_")
+    let mgr = newCompletionManager()
+    putEnv("moe_test_env", "1")
+    defer:
+      delEnv("moe_test_env")
+    mgr.triggerCompletion(buf, 1, 15, langBash)
+    let word = mgr.menu.entries.filterIt(it.word == "moe_test_word")
+    let env = mgr.menu.entries.filterIt(it.word == "moe_test_env")
+    require word.len == 1 and env.len == 1
+    check word[0].kind.isNone
+    check env[0].kind == some(cikVariable)
+
+  test "A variable the buffer assigns is offered once":
+    let buf = shellBuffer("export MOE_TEST_SHELL_VAR=2\necho $MOE_TEST_SHELL_V")
+    let mgr = newCompletionManager()
+    mgr.triggerCompletion(buf, 1, 22, langBash)
+    check mgr.words.countIt(it == "MOE_TEST_SHELL_VAR") == 1
+
+  test "An environment's name the buffer has is shown as a variable":
+    let buf =
+      shellBuffer("echo $MOE_TEST_SHELL_VAR\nMOE_TEST_SHELL_ZZZ\necho $MOE_TEST_SHELL_")
+    let mgr = newCompletionManager()
+    mgr.triggerCompletion(buf, 2, 20, langBash)
+    check mgr.words == @["MOE_TEST_SHELL_VAR", "MOE_TEST_SHELL_ZZZ"]
+    check mgr.menu.entries[0].kind == some(cikVariable)
+    check mgr.menu.entries[0].detail == some("environment")
+    check mgr.menu.entries[1].kind.isNone
+
+  test "Without $ the buffer words stay":
+    let buf = shellBuffer("MOE_TEST_LOCAL=1\nmoe_word\necho moe")
+    let mgr = newCompletionManager()
+    mgr.triggerCompletion(buf, 2, 8, langBash)
+    check not mgr.inShellVariable
+    check "moe_word" in mgr.words
+
+  test "Not where the $ expands nothing":
+    for (text, col) in [
+      ("echo '$MOE", 10), ("# $MOE", 6), ("echo $$MOE", 10), ("echo \\$MOE", 10)
+    ]:
+      let buf = shellBuffer("moe_word\n" & text)
+      let mgr = newCompletionManager()
+      mgr.triggerCompletion(buf, 1, col, langBash)
+      check not mgr.inShellVariable
+      check "moe_word" in mgr.words
+
+  test "Not after a positional parameter":
+    let buf = shellBuffer("echo $1")
+    let mgr = newCompletionManager()
+    mgr.triggerCompletion(buf, 0, 7, langBash)
+    check not mgr.inShellVariable
+
+  test "In double quotes and a default value":
+    for (text, col) in [("echo \"$MOE", 10), ("echo ${x:-$MOE", 14)]:
+      let buf = shellBuffer(text)
+      let mgr = newCompletionManager()
+      mgr.triggerCompletion(buf, 0, col, langBash)
+      check mgr.inShellVariable
+
+  test "In a subscript past a shift":
+    let buf = shellBuffer("arr[1<<$HOME]=1")
+    let mgr = newCompletionManager()
+    mgr.triggerCompletion(buf, 0, 10, langBash)
+    check mgr.inShellVariable
+
+  test "Settled again when the server is asked":
+    let buf = shellBuffer("echo $MOE\nec")
+    let mgr = newCompletionManager()
+    mgr.triggerCompletion(buf, 0, 9, langBash)
+    check mgr.inShellVariable
+    mgr.triggerLspCompletion(buf, 1, 2, langBash)
+    check not mgr.inShellVariable
+    check "echo" in mgr.words
+
+  test "Not in other languages":
+    let buf = shellBuffer("moe_word\n$moe", langNim)
+    let mgr = newCompletionManager()
+    mgr.triggerCompletion(buf, 1, 4, langNim)
+    check not mgr.inShellVariable
+    check "moe_word" in mgr.words
+
+  test "Zsh":
+    let buf = shellBuffer("MOE_TEST_ZSH=1\necho $MOE_TEST_Z", langZsh)
+    let mgr = newCompletionManager()
+    mgr.triggerCompletion(buf, 1, 16, langZsh)
+    check mgr.inShellVariable
+    check mgr.words[0] == "MOE_TEST_ZSH"
+
+  test "Not Fish yet":
+    let buf = shellBuffer("set MOE_TEST_FISH 1\necho $MOE_TEST_F", langFish)
+    let mgr = newCompletionManager()
+    mgr.triggerCompletion(buf, 1, 16, langFish)
+    check not mgr.inShellVariable
+
+  test "Not the environment's name being typed":
+    let buf = shellBuffer("echo $MOE_TEST_SHELL_VAR")
+    let mgr = newCompletionManager()
+    mgr.triggerCompletion(buf, 0, 24, langBash)
+    check mgr.inShellVariable
+    check "MOE_TEST_SHELL_VAR" notin mgr.words
+
+  test "From the state the highlight enters the line in":
+    for (text, offers) in [
+      ("echo 'a\n$MOE", false),
+      ("echo \"a\n$MOE", true),
+      ("cat <<'EOF'\n$MOE", false),
+      ("cat <<EOF\n$MOE", true),
+    ]:
+      # Edited in, so the highlight is built.
+      let buf = shellBuffer("")
+      discard buf.insertText(BufferPosition(line: 0, column: 0), text)
+      buf.updateHighlight()
+      require buf.enteringState(1, 0).isSome
+      let mgr = newCompletionManager()
+      mgr.triggerCompletion(buf, 1, 4, langBash)
+      check mgr.inShellVariable == offers
+
+  test "Before the highlight catches up, as after it":
+    for (first, offers) in [
+      ("echo 'a", false),
+      ("echo \"a", true),
+      ("cat <<'EOF'", false),
+      ("cat <<EOF", true),
+    ]:
+      let buf = shellBuffer("")
+      discard buf.insertText(BufferPosition(line: 0, column: 0), first)
+      buf.updateHighlight()
+      # Type the rest before the highlight catches up.
+      discard buf.insertText(BufferPosition(line: 0, column: first.len), "\n$MOE")
+      let caught = buf.enteringState(1, 1000)
+      require caught.isSome
+      let mgr = newCompletionManager()
+      mgr.triggerCompletion(buf, 1, 4, langBash)
+      check mgr.inShellVariable == offers
+      buf.updateHighlight()
+      let settled = buf.enteringState(1, 0)
+      require settled.isSome
+      # Exact state, not just parse progress.
+      check settled.get.state == caught.get.state
+      check settled.get.lang == caught.get.lang
+      mgr.triggerCompletion(buf, 1, 4, langBash)
+      check mgr.inShellVariable == offers
+
+  test "A quote opened past 'synmaxcol' above is seen, as by the highlight":
+    let buf = shellBuffer("")
+    buf.setMaxHighlightLineLength(20)
+    buf.updateHighlight()
+    let first = "echo " & 'x'.repeat(40) & " 'a"
+    discard buf.insertText(BufferPosition(line: 0, column: 0), first & "\n$MOE")
+    let caught = buf.enteringState(1, 1000)
+    require caught.isSome
+    let mgr = newCompletionManager()
+    mgr.triggerCompletion(buf, 1, 4, langBash)
+    check not mgr.inShellVariable
+    buf.updateHighlight()
+    check buf.enteringState(1, 0) == caught
+
+  test "Further behind than the reach, the line is read as code":
+    let buf = shellBuffer("")
+    discard buf.insertText(BufferPosition(line: 0, column: 0), "echo 'a")
+    buf.updateHighlight()
+    discard buf.insertText(
+      BufferPosition(line: 0, column: 7), "\n" & "a\n".repeat(1100) & "$MOE"
+    )
+    let mgr = newCompletionManager()
+    mgr.triggerCompletion(buf, 1101, 4, langBash)
+    check mgr.inShellVariable
+    buf.updateHighlight()
+    mgr.triggerCompletion(buf, 1101, 4, langBash)
+    check not mgr.inShellVariable
+
+  test "Without a highlight the line is read as code":
+    # No highlight state is available.
+    let buf = shellBuffer("echo 'a\n$MOE")
+    let mgr = newCompletionManager()
+    mgr.triggerCompletion(buf, 1, 4, langBash)
+    check mgr.inShellVariable
+
+  test "Past 'synmaxcol' no variable is offered":
+    let buf = shellBuffer("echo " & 'x'.repeat(40) & " $MOE")
+    buf.setMaxHighlightLineLength(20)
+    let mgr = newCompletionManager()
+    mgr.triggerCompletion(buf, 0, 50, langBash)
+    check not mgr.inShellVariable
+
+  test "An edit to the buffer is seen":
+    let buf = shellBuffer("echo $MOE_TEST_N")
+    let mgr = newCompletionManager()
+    mgr.triggerCompletion(buf, 0, 16, langBash)
+    check "MOE_TEST_NEW" notin mgr.words
+    discard buf.insertText(BufferPosition(line: 0, column: 0), "MOE_TEST_NEW=1; ")
+    mgr.triggerCompletion(buf, 0, 32, langBash)
+    check "MOE_TEST_NEW" in mgr.words
+
+  test "Server candidates come first, without a repeated name":
+    let buf = shellBuffer("MOE_TEST_LOCAL=1\necho $MOE_TEST_L")
+    let mgr = newCompletionManager()
+    mgr.triggerCompletion(buf, 1, 16, langBash)
+    mgr.setLspItems(
+      @[
+        CompletionItem(label: "MOE_TEST_LOCAL", kind: some(cikVariable)),
+        CompletionItem(label: "MOE_TEST_LSP", kind: some(cikVariable)),
+      ]
+    )
+    check mgr.words[0 .. 1] == @["MOE_TEST_LOCAL", "MOE_TEST_LSP"]
+    check mgr.menu.entries[0 .. 1].allIt(it.source == csLsp)
+    check mgr.words.countIt(it == "MOE_TEST_LOCAL") == 1
+
+  test "Backspace keeps the variable context":
+    let buf = shellBuffer("moe_word\necho $MOE_TEST_SH")
+    let mgr = newCompletionManager()
+    mgr.triggerCompletion(buf, 1, 17, langBash)
+    discard buf.deleteRange(
+      BufferPosition(line: 1, column: 16), BufferPosition(line: 1, column: 16)
+    )
+    discard mgr.completeAfterBackspace(buf, 1, 16)
+    check mgr.inShellVariable
+    check mgr.menu.entries.allIt(it.source == csVariable)
+    check "MOE_TEST_SH" notin mgr.words
+    check "MOE_TEST_SHELL_VAR" in mgr.words
+
+  test "Backspace offers the word that was whole":
+    putEnv("MOE_TEST_SHELL_VARS", "1")
+    defer:
+      delEnv("MOE_TEST_SHELL_VARS")
+    for (head, typed, longer) in [
+      ("echo $", "MOE_TEST_SHELL_VAR", "MOE_TEST_SHELL_VARS"),
+      ("echo ", "alphabet", "alphabets"),
+    ]:
+      let buf = shellBuffer("alphabets\nalphabet\n" & head & typed)
+      let mgr = newCompletionManager()
+      let last = head.len + typed.high
+      mgr.triggerCompletion(buf, 2, last + 1, langBash)
+      check mgr.words == @[longer]
+      discard buf.deleteRange(
+        BufferPosition(line: 2, column: last), BufferPosition(line: 2, column: last)
+      )
+      discard mgr.completeAfterBackspace(buf, 2, last)
+      check mgr.words == @[typed, longer]
+
+  test "In the language of :set syntax=":
+    for (syntax, text, offers) in [
+      (langPython, "echo\n$MOE", false),
+      (langZsh, "echo\n$+MOE", true),
+      (langBash, "echo\n$+MOE", false),
+    ]:
+      let buf = shellBuffer(text)
+      buf.setSyntaxLanguage(syntax)
+      buf.updateHighlight()
+      let mgr = newCompletionManager()
+      mgr.triggerCompletion(buf, 1, buf.getLine(1).len, buf.language)
+      check mgr.inShellVariable == offers
+
+  test "Cancel clears the variable context":
+    let buf = shellBuffer("echo $MOE")
+    let mgr = newCompletionManager()
+    mgr.triggerCompletion(buf, 0, 9, langBash)
+    mgr.cancelCompletion()
+    check not mgr.inShellVariable
