@@ -56,6 +56,17 @@ type
     attrs*: set[TerminalAttr]
     widePadding*: bool # Second cell of a wide (CJK) character
 
+  StyleRun* = object ## Consecutive characters drawn in one style.
+    chars*: int32
+    fg*, bg*: TerminalColor
+    attrs*: set[TerminalAttr]
+
+  TerminalRow* = object
+    ## A row as text and its styles, without the blanks at its end. Far smaller
+    ## than its cells, so this is how the scrollback keeps rows.
+    text*: string
+    runs*: seq[StyleRun]
+
   ReportedRgb* = tuple[r, g, b: uint8]
 
   AnsiParserState* = enum
@@ -76,7 +87,7 @@ type
     cursorCol*: int
     cursorVisible*: bool
     # Scrollback
-    scrollbackBuffer*: Deque[seq[TerminalCell]]
+    scrollbackBuffer*: Deque[TerminalRow]
     maxScrollback*: int
     scrollbackDropped*: int
       ## How many rows have fallen off the top of the scrollback, ever: a row's
@@ -200,6 +211,17 @@ proc indexedColor*(idx: uint8): TerminalColor =
 proc rgbColor*(r, g, b: uint8): TerminalColor =
   TerminalColor(kind: ckRgb, r: r, g: g, b: b)
 
+func `==`*(a, b: TerminalColor): bool =
+  if a.kind != b.kind:
+    return false
+  case a.kind
+  of ckDefault:
+    true
+  of ckIndexed:
+    a.index == b.index
+  of ckRgb:
+    a.r == b.r and a.g == b.g and a.b == b.b
+
 proc charDisplayWidth(ch: string): int =
   ## Return the display width of a UTF-8 character (1 for narrow, 2 for wide/CJK).
   if ch.len == 0:
@@ -221,7 +243,7 @@ proc newTerminalGrid*(cols, rows: int): TerminalGrid =
     cursorRow: 0,
     cursorCol: 0,
     cursorVisible: true,
-    scrollbackBuffer: initDeque[seq[TerminalCell]](),
+    scrollbackBuffer: initDeque[TerminalRow](),
     maxScrollback: DefaultMaxScrollback,
     currentFg: defaultColor(),
     currentBg: defaultColor(),
@@ -288,6 +310,53 @@ proc blankCells(cols, rows: int): seq[seq[TerminalCell]] =
   for r in 0 ..< rows:
     result[r] = newRow(cols)
 
+func isPainted*(cell: TerminalCell): bool =
+  ## A blank here still shows: a background, reverse video or a line.
+  cell.bg.kind != ckDefault or taReverse in cell.attrs or taUnderline in cell.attrs or
+    taStrikethrough in cell.attrs
+
+proc toRow(cells: seq[TerminalCell]): TerminalRow =
+  ## `cells` down to the last one that shows anything. A painted blank is text,
+  ## as a space a program wrote is in Vim. Blink is never drawn, so it is left out.
+  template drawnAttrs(a: untyped): set[TerminalAttr] =
+    a.attrs - {taBlink}
+
+  template sameStyle(a, b: untyped): bool =
+    a.fg == b.fg and a.bg == b.bg and a.drawnAttrs == b.drawnAttrs
+
+  # Size both exactly first: the scrollback holds thousands of these.
+  var
+    last = -1
+    bytes, textBytes, runs, textRuns = 0
+    previous = -1
+  for i in 0 ..< cells.len:
+    if cells[i].widePadding:
+      continue
+    bytes += max(1, cells[i].ch.len)
+    if previous < 0 or not sameStyle(cells[i], cells[previous]):
+      inc runs
+    previous = i
+    if (cells[i].ch.len > 0 and cells[i].ch != " ") or cells[i].isPainted:
+      last = i
+      textBytes = bytes
+      textRuns = runs
+
+  result =
+    TerminalRow(text: newStringOfCap(textBytes), runs: newSeqOfCap[StyleRun](textRuns))
+  for i in 0 .. last:
+    if cells[i].widePadding:
+      continue
+    if cells[i].ch.len > 0:
+      result.text.add(cells[i].ch)
+    else:
+      result.text.add(' ')
+    if result.runs.len > 0 and sameStyle(cells[i], result.runs[^1]):
+      inc result.runs[^1].chars
+    else:
+      result.runs.add(
+        StyleRun(chars: 1, fg: cells[i].fg, bg: cells[i].bg, attrs: cells[i].drawnAttrs)
+      )
+
 proc scrollUp(grid: TerminalGrid) =
   ## Scroll the scrolling region up by one line, inserting a blank line at the
   ## bottom of the region. The displaced top line is pushed to scrollback only
@@ -298,13 +367,13 @@ proc scrollUp(grid: TerminalGrid) =
 
   if grid.scrollTop == 0 and grid.scrollBottom == grid.rows - 1 and
       not grid.altScreenActive:
-    grid.scrollbackBuffer.addLast(grid.cells[grid.scrollTop])
+    grid.scrollbackBuffer.addLast(grid.cells[grid.scrollTop].toRow)
     if grid.scrollbackBuffer.len > grid.maxScrollback:
       grid.scrollbackBuffer.shrink(fromFirst = 1)
       inc grid.scrollbackDropped
 
   for r in grid.scrollTop ..< grid.scrollBottom:
-    grid.cells[r] = grid.cells[r + 1]
+    swap(grid.cells[r], grid.cells[r + 1])
   grid.cells[grid.scrollBottom] = newRow(grid.cols)
 
 proc scrollDown(grid: TerminalGrid) =
@@ -313,7 +382,7 @@ proc scrollDown(grid: TerminalGrid) =
   if grid.rows == 0:
     return
   for r in countdown(grid.scrollBottom, grid.scrollTop + 1):
-    grid.cells[r] = grid.cells[r - 1]
+    swap(grid.cells[r], grid.cells[r - 1])
   grid.cells[grid.scrollTop] = newRow(grid.cols)
 
 proc lineFeed(grid: TerminalGrid) =
@@ -899,7 +968,7 @@ proc processCsi(grid: TerminalGrid, buf: string) =
       let n = min(rawN, grid.scrollBottom - grid.cursorRow + 1)
       for _ in 0 ..< n:
         for r in countdown(grid.scrollBottom, grid.cursorRow + 1):
-          grid.cells[r] = grid.cells[r - 1]
+          swap(grid.cells[r], grid.cells[r - 1])
         grid.cells[grid.cursorRow] = newRow(grid.cols)
   of 'M':
     # Delete Line - acts only when the cursor is inside the scrolling region;
@@ -915,7 +984,7 @@ proc processCsi(grid: TerminalGrid, buf: string) =
       let n = min(rawN, grid.scrollBottom - grid.cursorRow + 1)
       for _ in 0 ..< n:
         for r in grid.cursorRow ..< grid.scrollBottom:
-          grid.cells[r] = grid.cells[r + 1]
+          swap(grid.cells[r], grid.cells[r + 1])
         grid.cells[grid.scrollBottom] = newRow(grid.cols)
   of 'c':
     # DA1 - Primary Device Attributes
@@ -1165,11 +1234,6 @@ proc processOutput*(grid: TerminalGrid, data: string) =
     i += 1
   grid.needsRedraw = true
 
-func isPainted*(cell: TerminalCell): bool =
-  ## A blank here still shows: a background, reverse video or a line.
-  cell.bg.kind != ckDefault or taReverse in cell.attrs or taUnderline in cell.attrs or
-    taStrikethrough in cell.attrs
-
 proc lastShownRow(grid: TerminalGrid): int =
   ## The last row of the grid with something to show, -1 when none has.
   result = -1
@@ -1180,38 +1244,28 @@ proc lastShownRow(grid: TerminalGrid): int =
         result = r
         break
 
-iterator snapshotRows*(grid: TerminalGrid, first = 0): lent seq[TerminalCell] =
-  ## The rows of the session's text for Terminal-Normal from the `first`th: the
-  ## scrollback, then the grid down to its last row with something to show.
-  ## The scrollback stays above the alternate screen too, as in Vim and Neovim.
+# The session's text for Terminal-Normal is `scrollbackRows`, then `screenRows`.
+# The scrollback stays above the alternate screen too, as in Vim and Neovim.
+
+iterator scrollbackRows*(grid: TerminalGrid, first = 0): lent TerminalRow =
+  ## The rows of the scrollback from the `first`th, without copying them.
   for i in first ..< grid.scrollbackBuffer.len:
     yield grid.scrollbackBuffer[i]
 
-  for r in max(0, first - grid.scrollbackBuffer.len) .. grid.lastShownRow:
-    yield grid.cells[r]
+iterator screenRows*(grid: TerminalGrid): TerminalRow =
+  ## The rows of the grid down to the last one with something to show.
+  for r in 0 .. grid.lastShownRow:
+    yield grid.cells[r].toRow
 
 proc snapshotLen*(grid: TerminalGrid): int =
-  ## How many rows `snapshotRows` yields, without copying them.
+  ## How many rows `scrollbackRows` and `screenRows` yield together.
   grid.scrollbackBuffer.len + grid.lastShownRow + 1
-
-proc rowText*(row: seq[TerminalCell]): string =
-  ## The text of a snapshot row, down to its last cell that shows anything. A
-  ## painted blank is text, as a space a program wrote is in Vim.
-  var textEnd = 0
-  for cell in row:
-    if cell.widePadding:
-      continue
-    if cell.ch.len > 0:
-      result.add(cell.ch)
-    else:
-      result.add(' ')
-    if (cell.ch.len > 0 and cell.ch != " ") or cell.isPainted:
-      textEnd = result.len
-  result.setLen(textEnd)
 
 proc toPlainText*(grid: TerminalGrid): string =
   ## Convert the snapshot rows to plain text (no colors).
   var lines: seq[string] = @[]
-  for row in grid.snapshotRows:
-    lines.add(rowText(row))
+  for row in grid.scrollbackRows:
+    lines.add(row.text)
+  for row in grid.screenRows:
+    lines.add(row.text)
   lines.join("\n")
