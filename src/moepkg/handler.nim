@@ -77,6 +77,7 @@ import
   ]
 import prompt_line
 from config_mode import clearKeySequence
+from command_handlers/insert_commands import openTypingSession
 export command_mode_handler, search_mode_handler, cursor_util, frontend_input
 
 proc addRunningProcess*(e: Editor, p: BackgroundProcess, label = "", path = "") =
@@ -397,6 +398,7 @@ proc handlePasteText(e: Editor, text: sink string, letsHeldGo = false): bool =
   ## keys held for a mapping.
   if e.endCommandForPaste(e.startNonKeyInput(letsHeldGo)):
     return true
+  e.state.endTypingWait()
   case e.resolvePasteSink()
   of psOverlay:
     # Single-line character fields, so normalize unconditionally.
@@ -425,15 +427,13 @@ proc handlePasteText(e: Editor, text: sink string, letsHeldGo = false): bool =
   # Handle paste differently based on mode
   case e.state.mode
   of EditorMode.Insert:
-    # In Insert mode: Insert text directly without auto-indentation.
-    # If a transaction is already active (e.g. Insert mode edit), use it
-    # instead of starting a new one so the paste is part of the same undo group.
-    let ownTransaction = not activeBuffer.inTransaction
-    if ownTransaction:
-      let transactionResult = activeBuffer.beginTransaction("Paste")
-      if transactionResult.isErr:
-        e.state.statusMessage = "Paste failed: " & transactionResult.error
-        return true
+    # In Insert mode: Insert text directly without auto-indentation, in the
+    # typing session, which a move ended and the first input that types starts
+    # again, as Vim's stop_arrow.
+    let opened = activeBuffer.openTypingSession(e.state)
+    if opened.len > 0:
+      e.state.statusMessage = "Paste failed: " & opened
+      return true
 
     e.state.noteOutsideChange()
     let pos = e.cursor
@@ -442,14 +442,7 @@ proc handlePasteText(e: Editor, text: sink string, letsHeldGo = false): bool =
     let insertResult = activeBuffer.insertTextEnd(pos, pastedText, foldJoin = fjPasted)
     if insertResult.isErr:
       activeBuffer.dropEditAnchor()
-      var msg = "Paste failed: " & insertResult.error
-      if ownTransaction:
-        let rollbackResult = activeBuffer.rollbackTransaction()
-        if rollbackResult.isErr:
-          logError "handler",
-            "Failed to rollback paste transaction: " & rollbackResult.error
-          msg &= " (rollback failed: " & rollbackResult.error & ")"
-      e.state.statusMessage = msg
+      e.state.statusMessage = "Paste failed: " & insertResult.error
       return true
 
     e.activeWindow.cursor = insertResult.get.cursor
@@ -464,12 +457,6 @@ proc handlePasteText(e: Editor, text: sink string, letsHeldGo = false): bool =
         e.state.statusMessage = reindented.error
       e.state.noteReindent()
       e.state.settleTyping()
-
-    if ownTransaction:
-      let commitResult = activeBuffer.commitTransaction()
-      if commitResult.isErr:
-        logError "handler", "Failed to commit paste transaction: " & commitResult.error
-        e.state.statusMessage = "Paste failed: " & commitResult.error
   else:
     # For other modes, just show a message
     e.state.statusMessage = "Paste not supported in this mode"
@@ -753,7 +740,9 @@ proc middleClickPaste(e: Editor, row, col: int) =
     if targetWindow.buffer.readOnly:
       e.notify("Buffer is read-only", nlError)
       return
-    if targetWindow.mode != EditorMode.Normal and targetWindow.mode != EditorMode.Insert:
+    if targetWindow.mode notin {
+      EditorMode.Normal, EditorMode.Insert, EditorMode.Replace
+    }:
       return
 
   # Before any mode change, so a failure leaves no stray Insert state.
@@ -808,14 +797,20 @@ proc middleClickPaste(e: Editor, row, col: int) =
       return
     e.setMode(EditorMode.Insert)
     e.state.statusMessage = "-- INSERT --"
-
-  # Reuse existing Insert transaction if any.
-  let ownTransaction = not activeBuffer.inTransaction
-  if ownTransaction:
-    let transactionResult = activeBuffer.beginTransaction("Middle-click paste")
-    if transactionResult.isErr:
-      e.notify("Paste failed: " & transactionResult.error, nlError)
+  else:
+    # Into the typing session, which a move ended and the first input that
+    # types starts again, as Vim's stop_arrow.
+    let opened = activeBuffer.openTypingSession(e.state)
+    if opened.len > 0:
+      e.notify("Paste failed: " & opened, nlError)
       return
+
+  if e.state.mode == EditorMode.Replace:
+    let error = e.handlerManager.replaceWithText(e, pastedText)
+    if error.len > 0:
+      e.notify("Paste failed: " & error, nlError)
+    e.activeWindow.viewport.detachedFromCursor = false
+    return
 
   e.state.noteOutsideChange()
   let pos = e.cursor
@@ -827,17 +822,16 @@ proc middleClickPaste(e: Editor, row, col: int) =
     var msg = "Paste failed: " & insertResult.error
     # Roll back the transaction we opened; a joined session transaction is
     # left untouched for the mode's own commit path.
-    if ownTransaction or enteringInsertFromNormal:
+    if enteringInsertFromNormal:
       let rollbackResult = activeBuffer.rollbackTransaction()
       if rollbackResult.isErr:
         logError "handler",
           "Failed to rollback paste transaction: " & rollbackResult.error
         msg &= " (rollback failed: " & rollbackResult.error & ")"
-      if enteringInsertFromNormal:
-        # The Insert session never started: return to Normal mode and drop the
-        # "-- INSERT --" indicator this paste put on the status row.
-        e.setMode(EditorMode.Normal)
-        e.state.statusMessage = ""
+      # The Insert session never started: return to Normal mode and drop the
+      # "-- INSERT --" indicator this paste put on the status row.
+      e.setMode(EditorMode.Normal)
+      e.state.statusMessage = ""
     e.notify(msg, nlError)
     return
 
@@ -848,12 +842,6 @@ proc middleClickPaste(e: Editor, row, col: int) =
   # scroll still holds, or a wheel scroll with mouseScrollMovesCursor off left,
   # would otherwise keep the cursor off-screen after the insert.
   e.activeWindow.viewport.detachedFromCursor = false
-
-  if ownTransaction:
-    let commitResult = activeBuffer.commitTransaction()
-    if commitResult.isErr:
-      logError "handler", "Failed to commit paste transaction: " & commitResult.error
-      e.notify("Paste failed: " & commitResult.error, nlError)
 
 func pointerGranularity(
     input: PointerInput, selection: VisualSelection
@@ -908,12 +896,8 @@ func visualMode(granularity: PointerSelectionGranularity): EditorMode =
 
 proc enterPointerVisualMode(e: Editor, granularity: PointerSelectionGranularity) =
   if not e.state.mode.isVisualAllMode:
-    let previousMode = e.state.mode
-    if previousMode in {EditorMode.Insert, EditorMode.Replace}:
-      e.finalizeModeForFocusMove()
-      e.state.previousMode = EditorMode.Normal
-    else:
-      e.state.previousMode = previousMode
+    # Also what waits for another window: a selection ends typing.
+    e.finalizeModeForFocusMove(typesOn = false)
   # The press left what Insert waited for, which would take the next key.
   e.state.pendingInput.cancelAll(e.keyRouter.registry)
   e.setMode(granularity.visualMode)
@@ -981,12 +965,17 @@ proc operatorClickHit(e: Editor, input: PointerInput): Option[TextHit] =
 proc beginPointerSelection(e: Editor, input: PointerInput, hit: PointerTextHit) =
   e.focusWindow(hit.windowIndex)
 
+  # Leaving the other window may have taken an auto-indent off the line pressed.
+  var pressed = hit.text.position
+  pressed.column =
+    min(pressed.column, max(0, e.activeBuffer.getLineLen(pressed.line) - 1))
+
   let
     oldCursor = e.cursor
     oldSelection = e.activeWindow.visualSelection
     extendSelection = kmShift in input.modifiers
     granularity = input.pointerGranularity(oldSelection)
-    pressedRange = e.activeBuffer.pointerRange(hit.text.position, granularity)
+    pressedRange = e.activeBuffer.pointerRange(pressed, granularity)
 
   if not extendSelection:
     e.state.leaveVisual()
@@ -1008,9 +997,13 @@ proc beginPointerSelection(e: Editor, input: PointerInput, hit: PointerTextHit) 
   )
 
   if extendSelection or granularity in {psgWord, psgLine}:
-    e.updatePointerSelection(hit.text.position)
+    e.updatePointerSelection(pressed)
   else:
-    e.cursor = hit.text.position
+    if hit.text.pastEol:
+      # Insert and Replace type on after the last character, as in Vim.
+      pressed.column =
+        maxCursorColumn(e.activeBuffer.getLineLen(pressed.line), e.state.mode)
+    e.cursor = pressed
     e.activeWindow.viewport.detachedFromCursor = false
 
 proc updatePointerGesture(e: Editor, input: PointerInput): bool =

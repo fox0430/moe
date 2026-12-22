@@ -363,7 +363,7 @@ suite "what the record takes of a step over":
     e.state.config.standard.forceInsertMode = true
     e.enforceModePolicy()
     e.press("foo(x")
-    check e.commitForcedInsertBoundary(restart = false).isOk
+    check e.commitForcedInsertBoundary().isOk
     check not e.state.editState.typing.open
     e.press(");")
     check e.lines == @["foo(x);"]

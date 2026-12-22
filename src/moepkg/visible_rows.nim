@@ -52,6 +52,7 @@ type
     exact*: bool
       ## The cell is the first of that character or empty line, where a cursor
       ## can be put. Vim's coladvance fails on others.
+    pastEol*: bool ## The cell is right of the end of the line, on no fold
 
 proc initRowLayout*(
     buffer: TextBuffer,
@@ -389,11 +390,13 @@ proc hitAt*(rl: RowLayout, viewport: ViewPort, row, cell: int): TextHit =
   if pastEol and visible.isSome and visible.get.fold.isSome:
     column = 0
     exact = true
+    pastEol = false
   TextHit(
     row: row,
     cell: cell,
     position: BufferPosition(line: line, column: column),
     exact: exact,
+    pastEol: pastEol,
   )
 
 func wrapPosAbove*(aLine, aSeg, bLine, bSeg: int): bool {.inline.} =

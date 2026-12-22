@@ -36,6 +36,7 @@ import
   editor_window,
   editor_window_state,
   editor_window_tab,
+  editor_mode,
   editor_config_reload,
   buffer,
   window_manager
@@ -144,6 +145,7 @@ proc resumeCoveredMode(
     e.placeInTab(win, e.tabBuffer(win))
     e.deriveTabMode(win)
     e.syncTabView(win)
+    e.landTyping()
     e.centerCursorLine(win)
     return
 
@@ -155,6 +157,8 @@ proc resumeCoveredMode(
       entry.returnMode
   )
   e.syncTabView(win)
+  # Before the position, which rests past the end of the line in Insert.
+  e.landTyping()
   # A session that left the job, or went back to it, under the viewer placed
   # the window as it does every window on it.
   if not entry.sessionLeftCovered:
@@ -245,6 +249,9 @@ proc enterViewerMode*(
     e.markSplitJump(origin, here)
 
   let win = e.activeWindow
+  # A viewer cannot take typing: Insert or Replace waits in the editor for a
+  # window that can, so the viewer never returns to it.
+  e.parkTyping()
   if not reentering:
     if placement == vpInPlace:
       # Showing the listing in the window is a jump, as `:e` of another buffer
@@ -384,7 +391,8 @@ proc leaveViewerMode*(e: Editor, mode: EditorMode) =
   discard e.tearDownViewer(mode, none(EditorMode))
 
 proc leaveViewerModeForJump*(e: Editor, mode: EditorMode): Option[ViewerEntry] =
-  ## Exit before a jump: a text mode lands in Normal, and the origin position is
-  ## restored so the jump list anchors there. Returns the entry, none when
-  ## `mode` held no viewer.
+  ## Exit before a jump: a text mode lands in Normal, or goes on in the typing
+  ## that waits or forced Insert (`landTyping`). The origin position is restored
+  ## so the jump list anchors there. Returns the entry, none when `mode` held no
+  ## viewer.
   e.tearDownViewer(mode, some(EditorMode.Normal))

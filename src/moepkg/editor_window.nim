@@ -58,10 +58,10 @@ proc saveActiveWindowState*(e: Editor) =
     if e.state.hasOverlay:
       e.activeWindow.mode = e.state.baseMode
 
-proc checkEnteredCursor(e: Editor, win: EditorWindow) =
-  ## Bring the cursor of `win`, just entered, back onto its text, as Vim's
-  ## win_enter checks it: an edit from another window may have left it past
-  ## the end of its line. With Insert to resume after Ctrl-o it may rest just
+proc checkWindowCursor*(e: Editor, win: EditorWindow) =
+  ## Bring the cursor of `win` back onto its text after an edit from elsewhere
+  ## may have left it past the end of its line, as Vim's win_enter checks a
+  ## window just entered. With Insert to resume after Ctrl-o it may rest just
   ## past the end, as Vim's restart_edit lets it.
   if win.modeState.kind == mskNone and not win.buffer.isNil:
     let clamped = e.motionController.cursorManager.clampPosition(
@@ -80,6 +80,11 @@ proc syncActiveWindow*(e: Editor, checkCursor = true) =
   ## the cursor of the window split.
   let left = e.state.activeWindow
   if left != nil and left != e.activeWindow:
+    # Insert and Replace live only in the focused window, as Vim's mode is the
+    # editor's: they wait in the editor for the window entered to take them.
+    # A move that ended the mode first (`finalizeModeForFocusMove`) left
+    # nothing to do.
+    e.parkTyping()
     # Visual lives only in the focused window, as in Vim: nothing would move
     # the anchor of a window left behind when another one edits its text.
     left.leaveVisual()
@@ -87,8 +92,12 @@ proc syncActiveWindow*(e: Editor, checkCursor = true) =
       left.keepAim(e.state.tabStop)
     e.endConfigEdit(left)
   e.state.activeWindow = e.activeWindow
-  if checkCursor and left != e.activeWindow:
-    e.checkEnteredCursor(e.activeWindow)
+  if left != e.activeWindow:
+    # Only a move lands typing: a window that comes to take it while the focus
+    # stays does not start typing on its own.
+    e.landTyping()
+    if checkCursor:
+      e.checkWindowCursor(e.activeWindow)
   e.motionController.bindToWindow(e.activeWindow)
 
 proc setActiveWindowScreenCursor*(e: Editor, window: EditorWindow) =
@@ -267,8 +276,9 @@ proc startSplitWindow(e: Editor, newWindow, origin: EditorWindow, fresh: bool) =
   let anotherTab = newWindow.tabBufferId != origin.tabBufferId
   if anotherTab:
     e.placeInTab(newWindow, e.tabBuffer(newWindow))
-  e.syncActiveWindow(checkCursor = false)
+  # The tab's mode first, so typing lands only where it can go on.
   e.deriveTabMode(newWindow)
+  e.syncActiveWindow(checkCursor = false)
   newWindow.previousMode = EditorMode.Normal
   if anotherTab or fresh:
     e.centerCursorLine(newWindow)
@@ -350,8 +360,9 @@ proc openWindowBesideSidebar*(e: Editor, buf: TextBuffer): Result[void, string] 
 
   e.placeInTab(win, buf)
   # Placed in what the tab shows, which may not be `buf`: a Terminal-Normal copy.
-  e.syncActiveWindow(checkCursor = false)
+  # The tab's mode first, so typing lands only where it can go on.
   e.deriveTabMode(win)
+  e.syncActiveWindow(checkCursor = false)
   e.centerCursorLine(win)
   e.state.previousMode = EditorMode.Normal
   e.setActiveWindowScreenCursor(win)
@@ -551,7 +562,8 @@ proc vnew*(e: Editor): Result[(), string] =
 
 proc focusWindow*(e: Editor, index: int) =
   ## Hand the focus to the window at `index`, ending the mode of the window
-  ## left behind.
+  ## left behind. Insert or Replace goes on in the window entered, as Vim's
+  ## mode outlives a move.
   if index == e.windowManager.activeWindowIndex or index < 0 or
       index >= e.windowManager.windows.len:
     return
@@ -564,57 +576,15 @@ proc focusWindow*(e: Editor, index: int) =
 
 proc switchToNextWindow*(e: Editor) =
   ## Switch to the next window (Ctrl-w, w)
-  if e.windowManager.windows.len <= 1:
-    return
-
-  # Save current window state before switching
-  e.saveActiveWindowState()
-
-  # Switch to next window using window manager
-  e.windowManager.switchToNextWindow()
-
-  # Sync and restore the new active window state
-  e.syncActiveWindow()
-
-  # Update cursor position immediately to avoid visual glitch
-  if e.windowManager.activeWindowIndex < e.windowManager.windows.len:
-    e.setActiveWindowScreenCursor(e.activeWindow)
+  e.focusWindow(e.windowManager.nextWindowIndex)
 
 proc switchToPrevWindow*(e: Editor) =
   ## Switch to the last accessed window (Ctrl-w, p)
-  if e.windowManager.windows.len <= 1:
-    return
-
-  # Save current window state before switching
-  e.saveActiveWindowState()
-
-  # Switch to previous window using window manager
-  e.windowManager.switchToPrevWindow()
-
-  # Sync and restore the new active window state
-  e.syncActiveWindow()
-
-  # Update cursor position immediately to avoid visual glitch
-  if e.windowManager.activeWindowIndex < e.windowManager.windows.len:
-    e.setActiveWindowScreenCursor(e.activeWindow)
+  e.focusWindow(e.windowManager.prevWindowIndex)
 
 proc moveToWindowDirection*(e: Editor, direction: WindowDirection) =
   ## Move the focus to the nearest window in `direction` (Ctrl-w h/j/k/l)
-  if e.windowManager.windows.len <= 1:
-    return
-
-  # Save current window state before switching
-  e.saveActiveWindowState()
-
-  if not e.windowManager.moveToWindowDirection(direction):
-    return
-
-  # Sync and restore the new active window state
-  e.syncActiveWindow()
-
-  # Update cursor position immediately to avoid visual glitch
-  if e.windowManager.activeWindowIndex < e.windowManager.windows.len:
-    e.setActiveWindowScreenCursor(e.activeWindow)
+  e.focusWindow(e.windowManager.windowIndexInDirection(direction))
 
 proc increaseWindowWidth*(e: Editor) =
   ## Increase the active window's width
@@ -710,7 +680,8 @@ proc closeFileTree*(e: Editor) =
   e.windowManager.onlyWindow()
   e.placeInTab(win, buf)
   # Placed in what the tab shows, which may not be `buf`: a Terminal-Normal copy.
-  e.syncActiveWindow(checkCursor = false)
+  # The tab's mode first, so typing lands only where it can go on.
   e.deriveTabMode(win)
+  e.syncActiveWindow(checkCursor = false)
   e.centerCursorLine(win)
   e.setActiveWindowScreenCursor(win)

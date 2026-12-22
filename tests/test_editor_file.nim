@@ -31,6 +31,7 @@ import ../src/moepkg/[cmdline, message_log, editor_substitute]
 import ../src/moepkg/command_line/substitute_parser
 import ../src/moepkg/command_handlers/startup_commands
 import ../src/moepkg/command_handlers/handler_result
+from ../src/moepkg/command_handlers/insert_commands import openTypingSession
 import ../src/moepkg/handler
 import vim_like_test_helper
 
@@ -910,13 +911,16 @@ suite "Editor - saveFile":
     check e.loadFile(testFile).isOk
     e.activeBuffer.editorConfig =
       some(BufferEditorConfig(trimTrailingWhitespace: some(true)))
+    require e.activeBuffer.openTypingSession(e.state) == ""
     check e.activeBuffer.insertText(BufferPosition(line: 0, column: 0), "x").isOk
 
     let saveResult = e.saveFile(e.activeBuffer())
 
     check saveResult.isOk
     check readFile(testFile) == "xhello\n"
-    check e.activeBuffer.inTransaction
+    check e.state.mode == EditorMode.Insert
+    # The next input that types opens another.
+    check not e.activeBuffer.inTransaction
 
   test "Save file to existing path":
     let e = createTestEditor()
@@ -1584,13 +1588,16 @@ suite "Editor - autoSave":
     check e.loadFile(testFile).isOk
     e.activeBuffer.editorConfig =
       some(BufferEditorConfig(trimTrailingWhitespace: some(true)))
+    require e.activeBuffer.openTypingSession(e.state) == ""
     check e.activeBuffer.insertText(BufferPosition(line: 0, column: 0), "x").isOk
     e.state.timing.lastAutoSave = getMonoTime() - initDuration(hours = 1)
 
     e.autoSave()
 
     check readFile(testFile) == "xhello\n"
-    check e.activeBuffer.inTransaction
+    check e.state.mode == EditorMode.Insert
+    # The next input that types opens another.
+    check not e.activeBuffer.inTransaction
 
   test "Auto save does nothing when disabled":
     var config = newEditorConfig()
@@ -2381,6 +2388,7 @@ suite "Editor - saveFile explicit buffer":
     check e.loadFile(fgFile).isOk
     e.enforceModePolicy()
     let fgBuf = e.activeBuffer
+    require fgBuf.openTypingSession(e.state) == ""
     check fgBuf.insertText(BufferPosition(line: 0, column: 0), "x").isOk
     require fgBuf.inTransaction
     let openChangesBefore = fgBuf.currentTransaction.get.changes.len

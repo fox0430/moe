@@ -782,12 +782,7 @@ proc placeCursor*(e: Editor, at: TargetPosition) =
       utf16ToCharIndex(text, at.column)
     of cuByte:
       byteToCharPos(text, min(at.column, text.len))
-  # Insert mode allows the cursor at charLen (append position)
-  let last =
-    if e.state.mode == EditorMode.Insert:
-      text.charLen
-    else:
-      max(0, text.charLen - 1)
+  let last = maxCursorColumn(text.charLen, e.state.mode)
   e.activeWindow.cursor = BufferPosition(line: line, column: clamp(column, 0, last))
 
 proc placesJumpCursor*(win: EditorWindow): bool =

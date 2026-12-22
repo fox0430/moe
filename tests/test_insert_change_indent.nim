@@ -301,7 +301,7 @@ suite "Insert Ctrl-T and Ctrl-D - an auto-indent a boundary takes off":
       )
     )
 
-    check e.commitForcedInsertBoundary(restart = false).isOk
+    check e.commitForcedInsertBoundary().isOk
 
     check e.state.mode == EditorMode.Insert
     check e.lines == @["    ab", "", "x"]

@@ -30,13 +30,15 @@ import ../src/moepkg/[highlight, editor_window, hover_popup, setting_options]
 import ../src/moepkg/command_handlers/[handler_result, result_processor]
 import ../src/moepkg/editor_frame {.all.}
 import ../src/moepkg/buffer {.all.}
+from ../src/moepkg/command_handlers/insert_commands import openTypingSession
 import ../src/moepkg/buffer/core {.all.}
 
 suite "tick - forced Insert mode boundaries":
-  test "commits an idle edit group and starts the next one":
+  test "commits an idle edit group and stays in Insert":
     let config = newEditorConfig()
     config.standard.forceInsertMode = true
     let e = newEditor(config)
+    require e.activeBuffer.openTypingSession(e.state) == ""
     check e.activeBuffer.insertText(BufferPosition(line: 0, column: 0), "hello").isOk
     e.cursor = BufferPosition(line: 0, column: 5)
     e.state.timing.lastInputTime = getMonoTime() - initDuration(milliseconds = 600)
@@ -44,8 +46,8 @@ suite "tick - forced Insert mode boundaries":
     e.tick()
 
     check e.activeBuffer.undoStack.len == 1
-    check e.activeBuffer.inTransaction
-    check e.activeBuffer.currentTransaction.get.changes.len == 0
+    check not e.activeBuffer.inTransaction
+    check e.state.mode == EditorMode.Insert
 
 suite "tick - frontend Git status subscription":
   test "does not maintain Git status without a display or frontend consumer":

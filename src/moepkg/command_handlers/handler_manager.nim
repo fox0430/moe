@@ -304,6 +304,10 @@ proc handleKeyCombo*(
     startBuffer = e.activeBuffer
     startMode = e.state.mode
   if startMode in {EditorMode.Insert, EditorMode.Replace} and not startBuffer.isNil:
+    # A move ended the session, which starts again with the key typed.
+    let error = startBuffer.openTypingSession(e.state)
+    if error.len > 0:
+      e.state.statusMessage = error
     e.state.anchorEdits(startBuffer)
   let res =
     case startMode

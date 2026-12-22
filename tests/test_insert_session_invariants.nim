@@ -138,8 +138,11 @@ proc matchActiveWindowIndexAssign(code: string): int =
     if code.assignsAt(idx + Field.len, compound = true) >= 0:
       inc result
 
-proc matchFinalizeForBufferSwitch(code: string): int =
-  code.countCalls("finalizeInsertSessionForBufferSwitch")
+proc matchEndTyping(code: string): int =
+  ## Ends of the session of the state's window before a move: `endTyping`
+  ## itself and the two entries to it.
+  code.countCalls("e.endTyping") + code.countCalls("parkTyping") +
+    code.countCalls("finalizeModeForFocusMove")
 
 proc matchRecordStart(code: string): int =
   code.countCalls("startInsertRecord")
@@ -241,12 +244,24 @@ let Invariants = @[
       "Finalizing outside the enumerated sites either double-commits or " &
       "commits a session the caller does not own.",
     skipFiles: @[],
-    match: matchFinalizeForBufferSwitch,
+    match: matchEndTyping,
     allow: @[
-      # The shared tab transition.
+      # `parkTyping` and `finalizeModeForFocusMove` end it through `endTyping`;
+      # the latter parks too.
+      ("moepkg/editor_mode.nim", 3),
+      # The focus leaves the window (`parkTyping`), and moves to another
+      # (`finalizeModeForFocusMove`).
+      ("moepkg/editor_window.nim", 2),
+      # The window stops taking typing (`parkTyping`): it shows another tab,
       ("moepkg/editor_window_tab.nim", 1),
-      # The focus handoff.
-      ("moepkg/editor_mode.nim", 1),
+      # or a viewer covers it.
+      ("moepkg/viewer_mode.nim", 1),
+      # The focus moves (`finalizeModeForFocusMove`): to a buffer's window,
+      ("moepkg/editor_buffers.nim", 1),
+      # by a click or a drag,
+      ("moepkg/handler.nim", 1),
+      # or by a window command.
+      ("moepkg/command_handlers/window_ops.nim", 2),
     ],
   ),
   Invariant(
@@ -376,9 +391,13 @@ suite "Invariant scanner self-tests":
     check m.hits("let i = e.windowManager.activeWindowIndex") == 0
 
   test "session finalize matches the call, not the definition":
-    let m = matchFinalizeForBufferSwitch
-    check m.hits("e.finalizeInsertSessionForBufferSwitch(buf)") == 1
-    check m.hits("proc finalizeInsertSessionForBufferSwitch*(e: Editor) =") == 0
+    let m = matchEndTyping
+    check m.hits("if e.endTyping(typesOn = true):") == 1
+    check m.hits("proc endTyping(e: Editor, typesOn: bool): bool =") == 0
+    check m.hits("e.endTypingSession(buffer)") == 0
+    check m.hits("e.parkTyping()") == 1
+    check m.hits("proc parkTyping*(e: Editor) =") == 0
+    check m.hits("e.finalizeModeForFocusMove(typesOn = false)") == 1
 
   test "record start and end match calls, not definitions":
     check matchRecordStart.hits("ctx.state.startInsertRecord(entry, count)") == 1

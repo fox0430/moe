@@ -75,30 +75,24 @@ proc prunePreviousWindow*(wm: EditorWindowManager) =
 
   wm.previousWindow = nil
 
-proc switchToNextWindow*(wm: EditorWindowManager) =
-  ## Switch to the next window (Ctrl-w w)
+proc nextWindowIndex*(wm: EditorWindowManager): int =
+  ## The window Ctrl-w w goes to, -1 when there is no other.
   if wm.windows.len <= 1:
-    return
+    return -1
+  (wm.activeWindowIndex + 1) mod wm.windows.len
 
-  let nextIndex = (wm.activeWindowIndex + 1) mod wm.windows.len
-  wm.activateWindow(nextIndex)
-
-proc switchToPrevWindow*(wm: EditorWindowManager) =
-  ## Switch to the last accessed window (Ctrl-w p). Like Vim, this does nothing
-  ## when there is no such window left, rather than falling back to a neighbour.
+proc prevWindowIndex*(wm: EditorWindowManager): int =
+  ## The last accessed window, which Ctrl-w p goes to, -1 when none is left.
+  ## Like Vim, there is no falling back to a neighbour.
   if wm.windows.len <= 1 or wm.previousWindow == nil:
-    return
+    return -1
+  wm.windows.find(wm.previousWindow)
 
-  for i, window in wm.windows:
-    if window == wm.previousWindow:
-      wm.activateWindow(i)
-      return
-
-proc moveToWindowDirection*(wm: EditorWindowManager, direction: WindowDirection): bool =
-  ## Move the focus to the nearest window in `direction` (Ctrl-w h/j/k/l).
-  ## Returns true when the focus moved.
+proc windowIndexInDirection*(wm: EditorWindowManager, direction: WindowDirection): int =
+  ## The nearest window in `direction`, which Ctrl-w h/j/k/l goes to, -1 when
+  ## there is none.
   if wm.windows.len <= 1 or wm.activeWindowIndex >= wm.windows.len:
-    return false
+    return -1
 
   let
     activeWindow = wm.windows[wm.activeWindowIndex]
@@ -177,11 +171,7 @@ proc moveToWindowDirection*(wm: EditorWindowManager, direction: WindowDirection)
       bestOverlap = overlap
       bestHasCursor = hasCursor
 
-  if bestIndex < 0:
-    return false
-
-  wm.activateWindow(bestIndex)
-  return true
+  bestIndex
 
 proc groupWindowsByY*(wm: EditorWindowManager): seq[seq[int]] =
   ## Group windows by their Y coordinate (horizontal groups)

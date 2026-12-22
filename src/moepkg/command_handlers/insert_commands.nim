@@ -58,6 +58,27 @@ proc beginReplaceModeSession*(
     return ok(())
   buffer.beginTransaction("Replace mode edit", cursorPos = some(state.cursor))
 
+proc openTypingSession*(buffer: TextBuffer, state: EditorState): string =
+  ## Begin the transaction of the Insert or Replace going on when none is open:
+  ## a move or an undo boundary ended the last, and typing starts a session
+  ## where the cursor now is, as Vim's stop_arrow saves for undo there. While
+  ## nothing is changed yet, an open one follows the cursor, so undo goes back
+  ## to where typing began. Returns an error message, or "".
+  if buffer.readOnly:
+    return ""
+  if buffer.inTransaction:
+    buffer.moveUnchangedTransaction(state.cursor)
+    return ""
+  let error =
+    if state.mode == EditorMode.Replace:
+      beginReplaceModeSession(buffer, state).errorOr("")
+    else:
+      beginInsertModeSession(buffer, state).errorOr("")
+  if error.len > 0:
+    "Failed to begin transaction: " & error
+  else:
+    ""
+
 proc markAutoIndented(
     buffer: TextBuffer, state: EditorState, line: int, indented: bool
 ) =

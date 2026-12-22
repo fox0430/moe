@@ -30,6 +30,7 @@ import
   editor_file,
   editor_hooks,
   editor_lsp,
+  editor_mode,
   motion,
   editor_codelens,
   editor_notify,
@@ -51,10 +52,7 @@ proc isBeingEdited*(e: Editor, buf: TextBuffer): bool =
   # its Esc takes back lines a reload underneath it would have replaced.
   if e.state.ui.substitutePreview.isActive and e.state.ui.substitutePreview.buffer == buf:
     return true
-  for window in e.windowManager.windows:
-    if window.buffer == buf and window.mode in {EditorMode.Insert, EditorMode.Replace}:
-      return true
-  false
+  e.isTypedIn(buf)
 
 proc invalidatePositionStateForBuffer*(e: Editor, buf: TextBuffer) =
   ## Drop or re-clamp every editor-level state naming a position in `buf`,

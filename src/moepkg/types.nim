@@ -863,6 +863,10 @@ type
     moved*: bool # The cursor moved since the last change (Vim's arrow_used)
     changed*: bool # Insert changed the text (Vim's !ins_need_undo)
 
+  ParkedTyping* = object ## Insert or Replace waiting for a window to go on in
+    mode*: EditorMode
+    insertStart*: InsertStart # Where the text typed before the wait starts
+
   VisualOperator* = enum ## A Visual operator `.` acts with again
     voDelete
     voIndent
@@ -1298,6 +1302,10 @@ type
     # Ctrl-o came while the Insert change was still being typed, so `.`
     # repeats the change before it
     insertResumeInChange*: bool
+    parkedTyping*: Option[ParkedTyping]
+      ## Insert or Replace going on while the focused window cannot take it,
+      ## as Vim's mode is the editor's: the next window that can goes on in
+      ## it. No other window holds Insert or Replace meanwhile.
     # Startup window actions completed (runs once on first render)
     startUpWindowsDone*: bool
     # Notification popup manager
@@ -1980,6 +1988,13 @@ proc hasOverlay*(state: EditorState): bool =
 proc resumesInsert*(state: EditorState): bool =
   ## True while Insert waits to resume after Ctrl-o.
   state.insertResume != irNone
+
+proc endTypingWait*(state: EditorState) =
+  ## A key or a paste runs as a command of the focused window, which shows
+  ## its own mode while typing waits for a window that can take it: typing
+  ## ends there, as Vim's Escape would end the Insert it shows. Pointer input
+  ## leaves the wait, as Vim's mouse in Insert.
+  state.parkedTyping = none(ParkedTyping)
 
 proc isCommandOverlay*(state: EditorState): bool =
   ## Check if command overlay is active

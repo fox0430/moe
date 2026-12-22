@@ -122,15 +122,16 @@ proc applyClose*(e: Editor, force: bool, discardChanges = false): bool =
   when not defined(moe.embedded):
     # `:q!` ends the job its window shows, not one a viewer covers.
     let endsTabJob = force and e.isShowingTab(activeWin, activeWin.tabBufferId)
-  # As a focus move, the mode ends with the window: Insert typed from with
-  # Normal mode off leaves no popup or session behind.
+  # As a focus move, the session ends with the window: Insert typed from with
+  # Normal mode off leaves no popup or session behind. Typing goes on in the
+  # window the focus goes to.
   e.finalizeModeForFocusMove()
   e.closeLiveViewer()
   if e.activeWindow != activeWin:
     # A split viewer closed its own window as part of teardown.
     return true
   if e.state.mode in {EditorMode.Insert, EditorMode.Replace}:
-    # An in-place viewer's teardown resumed the Insert it covered.
+    # An in-place viewer's teardown may have put forced Insert back on.
     e.finalizeModeForFocusMove()
   let tab = activeWin.tabBufferId
   let held = e.heldBuffers(activeWin)
