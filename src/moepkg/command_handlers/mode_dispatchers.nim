@@ -1226,7 +1226,7 @@ when not defined(moe.embedded):
       keyCombo: KeyCombo,
   ): HandlerResult =
     ## Handle Terminal mode input
-    case handleTerminalModeKey(termState, keyCombo)
+    case handleTerminalModeKey(termState, keyCombo, state.keyTyped)
     of trHandled:
       return HandlerResult(
         kind: hrHandled, modeTransition: none(EditorMode), statusMessage: ""
@@ -1242,6 +1242,16 @@ when not defined(moe.embedded):
         kind: hrHandled,
         modeTransition: none(EditorMode),
         statusMessage: "-- TERMINAL NORMAL --",
+      )
+    of trRefused:
+      # An error, so the replay stops instead of losing keys on the way.
+      return HandlerResult(
+        kind: hrError,
+        errorMessage:
+          if termState.pty.writeFailed:
+            "Terminal is no longer reachable"
+          else:
+            "Terminal is not reading the replayed keys",
       )
 
 template dispatchSubState(

@@ -39,12 +39,12 @@ export options
 
 type
   ReplayDepths* = object ## How deep in replays an input runs.
-    mapExpand*: int ## See `KeyRouter.mapExpandDepth`
     playback*: int ## Registers and mappings' right-hand sides it runs in
     executing*: int ## Registers it runs in, as Vim's reg_executing
     repeating*: bool
       ## It types an Insert record again, which the record does not take (see
       ## `InsertTyping.repeating`)
+    stuffed*: int ## Keys a prompt's Ctrl-R stuffed that it runs in
 
   RepeatedInsert* = ref object ## An Insert record `.`, Ctrl-A or a count types again.
     typed*: seq[TypedInput] ## What one round types
@@ -71,6 +71,7 @@ type
 
   QueuedKey* = object ## An input waiting in the typeahead, with the depths it runs at.
     depths*: ReplayDepths
+    stuffed*: bool ## Put in as Vim's stuff buffer is, not its typebuf
     case kind*: QueuedKind
     of qkKey:
       input*: KeyInput
@@ -147,9 +148,12 @@ type
       ## How many keys at the head of the typeahead the router holds for a
       ## longer mapping, as Vim leaves them in its typebuf. The typeahead holds
       ## nothing else then.
+    stuffedDepth*: int ## See `ReplayDepths.stuffed`
+    breakcheckSliceMs*: int = 30
+      ## How long a drain runs between looks for a typed Ctrl-C.
     mapExpandDepth*: int
-      ## Recursion depth for `:map` (noremap=false) replay. Guards against
-      ## cyclic mappings via `MaxMapRecursionDepth`.
+      ## Mappings expanded since an input last ran, as Vim's mapdepth, which
+      ## `MaxMapDepth` bounds.
     typeahead*: Deque[QueuedKey]
       ## Inputs waiting to run, the next first, as Vim's typeahead. A replay
       ## puts its keys in front of the keys already there.

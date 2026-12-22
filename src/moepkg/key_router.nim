@@ -75,11 +75,13 @@ proc putInTypeahead*(router: KeyRouter, items: openArray[QueuedKey]) =
     router.typeahead.addFirst items[i]
 
 proc putInTypeahead*(
-    router: KeyRouter, keys: openArray[KeyInput], depths: ReplayDepths
+    router: KeyRouter, keys: openArray[KeyInput], depths: ReplayDepths, stuffed = false
 ) =
   ## Put `keys` in front of the typeahead, in their order, to run at `depths`.
   for i in countdown(keys.high, 0):
-    router.typeahead.addFirst QueuedKey(kind: qkKey, input: keys[i], depths: depths)
+    router.typeahead.addFirst QueuedKey(
+      kind: qkKey, input: keys[i], depths: depths, stuffed: stuffed
+    )
 
 proc heldKeysLabel*(router: KeyRouter): string =
   ## The held keys, as Vim's showcmd shows them.

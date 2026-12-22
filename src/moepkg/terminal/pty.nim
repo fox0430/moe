@@ -30,6 +30,9 @@ type
   WriteChunkKind* = enum
     wcEssential ## Bytes the child must receive: a keystroke or a query answer.
     wcDroppable ## Bytes an interrupt is allowed to drop, such as a paste.
+    wcReplayed
+      ## A key a mapping or a register sent. An interrupt drops it too, whole: one
+      ## the child is already inside is finished.
 
   WriteChunk* = object
     data*: string
@@ -53,6 +56,7 @@ type
     writeOffset*: int ## How much of the front chunk the fd has already taken.
     essentialBytes*: int ## Queued wcEssential bytes the fd has not taken yet.
     droppableBytes*: int ## Queued wcDroppable bytes the fd has not taken yet.
+    replayedBytes*: int ## Queued wcReplayed bytes the fd has not taken yet.
     writeFailed*: bool
       ## A write to the master fd failed for real (not EAGAIN), so the fd is
       ## gone and nothing more can reach the child.
@@ -68,6 +72,11 @@ const
     ## that already exist in memory and that an interrupt can drop, so they get a
     ## budget of their own; one past what is left of it is refused whole, never
     ## cut, because half a pasted command is worse than none of it.
+
+  maxPtyReplayedBytes* = 1024 * 1024
+    ## Bound on the replayed keys queued at once, apart from the typed ones, so
+    ## a replay that runs itself never makes us refuse the Ctrl-C that stops it.
+    ## Each key is a chunk of its own, which takes about 50 times its byte.
 
   maxPtyReadBytesPerPoll* = 256 * 1024
     ## Byte cap for one pollOutput drain. Bounds tick cost so a runaway
@@ -216,7 +225,7 @@ proc tryWriteNonblock(
 
 proc pendingWriteBytes*(pty: PtyHandle): int =
   ## Bytes queued for the child that the fd has not taken yet.
-  pty.essentialBytes + pty.droppableBytes
+  pty.essentialBytes + pty.droppableBytes + pty.replayedBytes
 
 proc clearWriteQueue*(pty: PtyHandle) =
   ## Drop everything still queued.
@@ -224,20 +233,34 @@ proc clearWriteQueue*(pty: PtyHandle) =
   pty.writeOffset = 0
   pty.essentialBytes = 0
   pty.droppableBytes = 0
+  pty.replayedBytes = 0
 
-proc cancelDroppable*(pty: PtyHandle): bool {.discardable.} =
-  ## Drop every droppable chunk and keep the rest of the queue in order. A chunk
+proc cancelDroppable*(
+    pty: PtyHandle, kinds: set[WriteChunkKind] = {wcDroppable, wcReplayed}
+): bool {.discardable.} =
+  ## Drop every chunk of `kinds` and keep the rest of the queue in order. A paste
   ## the child is already inside still owes it the tail it was queued with, in
   ## the chunk's own place, so what was queued after it is not misread.
   ## Returns true if anything was dropped.
   var
     kept = initDeque[WriteChunk]()
     essential = 0
+    droppable = 0
+    replayed = 0
+    offset = 0
     isFront = true
   for chunk in pty.writeQueue.items:
     let started = isFront and pty.writeOffset > 0
     isFront = false
-    if chunk.kind == wcDroppable:
+    if chunk.kind == wcReplayed and chunk.kind in kinds:
+      if started:
+        # The rest of the key: half an escape sequence would eat what follows.
+        let rest = chunk.data[pty.writeOffset ..< chunk.data.len]
+        kept.addLast WriteChunk(data: rest, kind: wcEssential)
+        essential += rest.len
+      else:
+        result = true
+    elif chunk.kind == wcDroppable and chunk.kind in kinds:
       result = true
       if started:
         # What is owed depends on how far the fd got. Stopped inside the
@@ -259,16 +282,25 @@ proc cancelDroppable*(pty: PtyHandle): bool {.discardable.} =
           kept.addLast WriteChunk(data: owed, kind: wcEssential)
           essential += owed.len
     else:
-      var keep = chunk
+      # Left as it is, with `writeOffset`: a paste's markers count from the
+      # start of its chunk.
       if started:
-        keep.data = chunk.data[pty.writeOffset ..< chunk.data.len]
-      kept.addLast keep
-      essential += keep.data.len
+        offset = pty.writeOffset
+      kept.addLast chunk
+      let left = chunk.data.len - (if started: pty.writeOffset else: 0)
+      case chunk.kind
+      of wcEssential:
+        essential += left
+      of wcDroppable:
+        droppable += left
+      of wcReplayed:
+        replayed += left
 
   pty.writeQueue = kept
-  pty.writeOffset = 0
+  pty.writeOffset = offset
   pty.essentialBytes = essential
-  pty.droppableBytes = 0
+  pty.droppableBytes = droppable
+  pty.replayedBytes = replayed
 
 proc flushWrites*(
     pty: PtyHandle, maxBytes: int = maxPtyWriteBytesPerFlush
@@ -294,6 +326,8 @@ proc flushWrites*(
       pty.essentialBytes -= written
     of wcDroppable:
       pty.droppableBytes -= written
+    of wcReplayed:
+      pty.replayedBytes -= written
 
     let chunkDone = pty.writeOffset >= pty.writeQueue.peekFirst.data.len
     if chunkDone:
@@ -342,6 +376,12 @@ proc queueWrite*(
         "Write of " & $data.len & " bytes does not fit the " & $maxPtyDroppableBytes &
           " byte budget (" & $pty.droppableBytes & " bytes already queued)"
       )
+  of wcReplayed:
+    if pty.replayedBytes + data.len > maxPtyReplayedBytes:
+      return err(
+        "Too many replayed keys queued (" & $pty.replayedBytes &
+          " bytes pending); child is not consuming input"
+      )
 
   pty.writeQueue.addLast WriteChunk(
     data: data, kind: kind, headBytes: headBytes, tailBytes: tailBytes
@@ -351,6 +391,8 @@ proc queueWrite*(
     pty.essentialBytes += data.len
   of wcDroppable:
     pty.droppableBytes += data.len
+  of wcReplayed:
+    pty.replayedBytes += data.len
   ok()
 
 proc queueResponse*(pty: PtyHandle, data: string): Result[void, string] =

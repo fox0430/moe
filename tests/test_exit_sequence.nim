@@ -20,9 +20,12 @@
 ## Tests for the exit sequence in moe.nim: preserving on a crash or a signal,
 ## the user's quit suppressing it, and teardown dying of a late signal.
 
-import std/[importutils, os, options, posix, strutils, unittest]
+import std/[deques, importutils, os, options, posix, sequtils, strutils, unittest]
 
 import pkg/chronos
+import pkg/celina/async/async_app {.all.}
+import pkg/celina/async/async_io {.all.}
+import pkg/celina/core/events
 
 import ../src/moe {.all.}
 import
@@ -567,3 +570,89 @@ suite "exit sequence - crashDeath":
     )
     check WIFEXITED(status)
     check WEXITSTATUS(status) == 0
+
+suite "blockingWait - InputClosed":
+  test "InputClosed stops a wait and is given back by finish":
+    privateAccess(AsyncApp)
+    privateAccess(AsyncInputReader)
+    let app = newAsyncApp()
+    app.inputReader = AsyncInputReader(closed: true)
+    app.typeahead = initDeque[Event]()
+    app.unreadEvents([Event(kind: EventKind.InputClosed)])
+
+    let wait = blockingWait(app)
+    check wait.interrupted()
+    wait.finish()
+
+    let events = app.readAvailableEvents()
+    check events.len == 1
+    check events[0].kind == EventKind.InputClosed
+
+  proc appWithInput(stdinFd: cint, events: openArray[Event]): AsyncApp =
+    privateAccess(AsyncApp)
+    privateAccess(AsyncInputReader)
+    result = newAsyncApp()
+    result.inputReader = AsyncInputReader(usePolling: true, stdinFd: stdinFd)
+    result.typeahead = initDeque[Event]()
+    result.unreadEvents(events)
+
+  proc keyEvent(ch: string): Event =
+    Event(kind: EventKind.Key, key: KeyEvent(code: KeyCode.Char, char: ch))
+
+  test "a wait in a replay gives the replay's input back in order":
+    var fds: array[2, cint]
+    require pipe(fds) == 0
+    defer:
+      discard close(fds[0])
+      discard close(fds[1])
+    let app = appWithInput(fds[0], [keyEvent("a")])
+
+    let wait = blockingWait(app)
+    check wait.breakcheck() == bcNone
+    app.unreadEvents([keyEvent("b")])
+    check not wait.interrupted()
+    wait.finish()
+    check wait.breakcheck() == bcNone
+    wait.finish()
+
+    let events = app.readAvailableEvents()
+    check events.mapIt(it.key.char) == @["a", "b"]
+
+  test "a Ctrl-C in a wait drops what the replay around it read before":
+    var fds: array[2, cint]
+    require pipe(fds) == 0
+    defer:
+      discard close(fds[0])
+      discard close(fds[1])
+    let app = appWithInput(fds[0], [keyEvent("d"), keyEvent("d")])
+
+    let wait = blockingWait(app)
+    check wait.breakcheck() == bcNone
+    app.unreadEvents([Event(kind: EventKind.Quit)])
+    check wait.interrupted()
+    wait.finish()
+    # The replay ends with the wait's failure.
+    wait.finish()
+
+    check app.readAvailableEvents().len == 0
+
+  test "a large paste does not stop a replay, and is all kept":
+    var fds: array[2, cint]
+    require pipe(fds) == 0
+    defer:
+      discard close(fds[0])
+      discard close(fds[1])
+    const PasteLen = 2 shl 20
+    let
+      paste = Event(kind: EventKind.Paste, pastedText: "x".repeat(PasteLen))
+      app = appWithInput(fds[0], [keyEvent("o"), paste, keyEvent("z")])
+
+    let wait = blockingWait(app)
+    check wait.breakcheck() == bcNone
+    wait.finish()
+
+    let events = app.readAvailableEvents()
+    require events.len == 3
+    check events[0].key.char == "o"
+    check events[1].pastedText.len == PasteLen
+    check events[2].key.char == "z"

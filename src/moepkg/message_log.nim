@@ -27,23 +27,29 @@ const MaxLspMessageLogLen* = 20000
   ## pretty-printed document per keystroke, so the log must be bounded or it
   ## grows without limit over a long session.
 
+const MaxMessageLogLen* = 20000
+  ## Cap on retained editor messages: a replay that runs itself can log one
+  ## each round until a Ctrl-C stops it.
+
 var messageLog {.threadvar.}: seq[string]
 var lspMessageLog {.threadvar.}: seq[string]
 
-proc trimLspMessageLog() =
+proc trimLog(log: var seq[string], maxLen: int) =
   ## Drop the oldest half once the cap is exceeded. Halving (rather than
   ## trimming one line at a time) amortizes the cost to O(1) per add.
-  if lspMessageLog.len > MaxLspMessageLogLen:
-    lspMessageLog = lspMessageLog[^(MaxLspMessageLogLen div 2) .. ^1]
+  if log.len > maxLen:
+    log = log[^(maxLen div 2) .. ^1]
 
 proc addMessageLog*(message: string) =
   ## Add a message to the log.
   messageLog.add(message)
+  messageLog.trimLog(MaxMessageLogLen)
 
 proc addMessageLog*(messages: seq[string]) =
   ## Add multiple messages to the log.
   for m in messages:
     messageLog.add(m)
+  messageLog.trimLog(MaxMessageLogLen)
 
 proc getMessageLog*(): seq[string] =
   ## Return all messages in the log.
@@ -62,13 +68,13 @@ proc messageLogLen*(): int =
 proc addLspMessageLog*(message: string) =
   ## Add a message to the LSP log.
   lspMessageLog.add(message)
-  trimLspMessageLog()
+  lspMessageLog.trimLog(MaxLspMessageLogLen)
 
 proc addLspMessageLog*(messages: seq[string]) =
   ## Add multiple messages to the LSP log.
   for m in messages:
     lspMessageLog.add(m)
-  trimLspMessageLog()
+  lspMessageLog.trimLog(MaxLspMessageLogLen)
 
 var degradedStreaks {.threadvar.}: Table[string, string]
   ## Last logged message per key; suppresses repeats from timer-driven checks.

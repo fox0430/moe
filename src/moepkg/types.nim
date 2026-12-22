@@ -1166,6 +1166,13 @@ type
     of paoFilter:
       filter*: FilterInfo
 
+  ReplayScope* = object
+    ## Resource baselines of the drain that is running. Limits count what this
+    ## drain queued, not the work that was already waiting before it began.
+    active*: bool
+    pendingBase*: int
+    lspBase*: int
+
   FrontendRequests* = object
     ## Frontend-side effects requested by editor-core state changes.
     ## Frontends drain these requests from their own event/render loop.
@@ -1325,6 +1332,7 @@ type
     input*: InputState # Command-line/search input state (text, cursor, history)
     tabLines*: seq[TabLine] # Most recently left first
     pending*: seq[PendingAsyncOp] # Async ops drained by the main event loop
+    replayScope*: ReplayScope ## Set by the running drain; zero when no drain is running.
     commandEpoch*: uint64
       # Bumped when the user stops the external commands. Each command captures
       # it when queued and re-checks after every await, so work in flight stops

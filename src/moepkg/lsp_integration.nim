@@ -1279,6 +1279,10 @@ proc onBufferSave*(lsp: LspIntegration, buffer: TextBuffer) =
     # Drop the memo so the next sync re-derives it.
     lsp.documents[path].forgetSyncAttempt()
 
+proc pendingRequestCount*(lsp: LspIntegration): int =
+  ## Requests sent and not answered yet, as far as the event loop has read.
+  if lsp.isNil: 0 else: lsp.service.getPendingRequestCount
+
 # Polling for server messages
 proc poll*(lsp: LspIntegration, timeoutMs: int = 0) =
   ## Poll for LSP server messages

@@ -41,6 +41,9 @@ type
     grid*: TerminalGrid
     exitCode*: Option[int]
     waitingForCtrlN*: bool # Waiting for Ctrl-N after Ctrl-\
+    heldQuitKind*: WriteChunkKind
+      ## Whether the held Ctrl-\ was typed or replayed. Its budget and what an
+      ## interrupt may drop follow the key that held it, not the key after it.
     needsBufferRefresh*: bool
     text*: TextBuffer
       ## The session's tab, which holds its scrollback and screen as Vim's

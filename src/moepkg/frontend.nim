@@ -35,6 +35,11 @@
 ## frontend drives; a host here does not, so a quit it acts on waits for
 ## nothing. `BufWritePre` hooks are the exception: a write runs them where it
 ## is and waits. Set `Editor.blockingWait` to draw and take Ctrl-C meanwhile.
+## Its `breakcheck` is called from inside key handling while a replay runs
+## long; a host that cannot read input then leaves it nil, and a replay that
+## runs itself stops at a depth instead of at a Ctrl-C. Give back what either
+## takes in `finish`. A write in a replay waits inside it, so a Ctrl-C read there
+## is to drop what `breakcheck` took before it too.
 ##
 ## `activateBuffer` keeps its `bool` shape for hosts already built against it.
 ## `tryActivateBuffer` is the same call with the reason it failed — a buffer that
@@ -50,10 +55,13 @@ import
   config, editor, editor_frame, editor_display, editor_buffers, frontend_input, handler
 import command_handlers/handler_result
 from types/editor_types import
-  BlockingWait, HostResultFilter, hostResultRequestCount, takeHostResultRequest
+  BlockingWait, Breakcheck, HostResultFilter, hostResultRequestCount,
+  takeHostResultRequest
 
 export handler_result.HandlerResult, handler_result.HandlerResultKind
-export BlockingWait, HostResultFilter, hostResultRequestCount, takeHostResultRequest
+export
+  BlockingWait, Breakcheck, HostResultFilter, hostResultRequestCount,
+  takeHostResultRequest
 
 export config.EditorConfig, config.newEditorConfig
 export editor.Editor, editor.newEditor

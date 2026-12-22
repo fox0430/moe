@@ -20,7 +20,7 @@
 ## Ctrl-R and Ctrl-V at the prompts, through the keys. The results are Vim
 ## 9.2's, the ones with 'incsearch' and a typed Ctrl-C measured in a terminal.
 
-import std/[options, os, strutils, tables, unittest]
+import std/[deques, options, os, strutils, tables, unittest]
 
 import pkg/results
 
@@ -29,6 +29,7 @@ import
     buffer, command_completion, config, editor, editor_render_window, handler,
     key_bindings, keybind_config, modes, prompt_line, registers, render_utils, types,
   ]
+from ../src/moepkg/command_handlers/typeahead import UninterruptibleReplayDepth
 
 import clipboard_test_helper
 
@@ -236,13 +237,51 @@ suite "prompt: Ctrl-R":
     e.press(":", "C-r", "a")
     check e.line == "aGGb"
 
-  test "a register that puts in itself ends":
+  test "a register that puts in itself goes on until a Ctrl-C":
+    # Vim 9.2 with `:let @a="a\<C-r>a"`: `:<C-r>a` types a's until a Ctrl-C,
+    # which leaves the line.
+    let e = createEditor(@["x"])
+    var looks = 0
+    e.keyRouter.breakcheckSliceMs = 0
+    e.blockingWait.breakcheck = proc(): Breakcheck {.closure, gcsafe, raises: [].} =
+      inc looks
+      if looks == 2: bcInterrupt else: bcNone
+    e.blockingWait.finish = proc() {.closure, gcsafe, raises: [].} =
+      discard
+    e.setReg('a', "a\x12a")
+
+    e.press(":", "C-r", "a")
+
+    check looks == 2
+    check not e.state.isCommandOverlay
+    check e.keyRouter.typeahead.len == 0
+
+  test "with no Ctrl-C to stop it, a register that puts in itself stops":
     let e = createEditor(@["x"])
     e.setReg('a', "a\x12a")
+
     e.press(":", "C-r", "a")
-    check e.state.isCommandOverlay
-    check e.line.startsWith("aa")
-    check "recursive" in e.state.statusMessage
+
+    check e.keyRouter.typeahead.len == 0
+    check e.line == "a".repeat(UninterruptibleReplayDepth + 1)
+
+  test "a Ctrl-C mapped on the line stops it all the same":
+    # Vim 9.2: a Ctrl-C typed while busy is no mapping's (:help map_CTRL-C).
+    let e = createEditor(@["x"])
+    check e.keyBindingRegistry.addRuntimeMapping(
+      EditorMode.Command, "C-c", "b", asKeys = true
+    ).len == 0
+    e.keyRouter.breakcheckSliceMs = 0
+    e.blockingWait.breakcheck = proc(): Breakcheck {.closure, gcsafe, raises: [].} =
+      bcInterrupt
+    e.blockingWait.finish = proc() {.closure, gcsafe, raises: [].} =
+      discard
+    e.setReg('a', "a\x12a")
+
+    e.press(":", "C-r", "a")
+
+    check not e.state.isCommandOverlay
+    check e.keyRouter.typeahead.len == 0
 
   test "keys that end the line go on in the mode it returns to":
     let e = createEditor(@["foo"])
@@ -536,12 +575,6 @@ suite "prompt: Ctrl-V":
 
     e.press("/", "C-v", "6", "6", "C-u", "x")
     check e.line == "x"
-
-  test "the typed key that ends a code runs at the depth stuffed keys stop at":
-    let e = createEditor(@["foo"])
-    e.keyRouter.mapExpandDepth = 1000
-    e.press("/", "C-v", "6", "5", "Escape")
-    check not e.state.isSearchOverlay
 
   test "a mapping takes neither the key nor the digits, nor the key after a code":
     let e = createEditor(@["x"])

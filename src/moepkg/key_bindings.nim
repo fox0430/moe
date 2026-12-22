@@ -762,12 +762,27 @@ proc holdRegister(registry: KeyBindingRegistry, name: char) =
   registry.sequenceState.pendingKeys = ""
   registry.sequenceState.waitingForChar = false
 
+proc activeBindings(
+    registry: KeyBindingRegistry
+): lent Table[EditorMode, seq[KeyBinding]] =
+  ## Lent, as a key looks its table up several times.
+  if registry.defaultsOnly:
+    return registry.defaultBindings
+  return registry.bindings
+
+proc activeSequences(
+    registry: KeyBindingRegistry
+): lent Table[EditorMode, Table[seq[KeyCombo], Command]] =
+  if registry.defaultsOnly:
+    return registry.defaultSequences
+  return registry.sequences
+
 proc updatePossibleSequences*(registry: KeyBindingRegistry, mode: EditorMode) =
   ## Update the list of possible sequences based on current keys
   registry.sequenceState.possibleSequences = @[]
 
-  if mode in registry.sequences:
-    for seq, _ in registry.sequences[mode]:
+  if mode in registry.activeSequences:
+    for seq, _ in registry.activeSequences[mode]:
       if seq.len >= registry.sequenceState.keys.len:
         # Check if current keys match the beginning of this sequence
         var matches = true
@@ -782,10 +797,10 @@ proc findSingleBinding*(
     registry: KeyBindingRegistry, mode: EditorMode, combo: KeyCombo
 ): Option[Command] =
   ## Find the command bound to a single key combination
-  if mode notin registry.bindings:
+  if mode notin registry.activeBindings:
     return none(Command)
 
-  for binding in registry.bindings[mode]:
+  for binding in registry.activeBindings[mode]:
     if binding.combo == combo:
       return some(binding.command)
 
@@ -879,14 +894,14 @@ proc processKey*(
   logDebug("keybind", "processKey: current keys=[" & keysStr & "]")
 
   # Check if this completes a sequence
-  if mode in registry.sequences:
+  if mode in registry.activeSequences:
     logDebug(
       "keybind",
       "processKey: checking sequences for mode, numSequences=" &
-        $registry.sequences[mode].len,
+        $registry.activeSequences[mode].len,
     )
-    if registry.sequenceState.keys in registry.sequences[mode]:
-      let command = registry.sequences[mode][registry.sequenceState.keys]
+    if registry.sequenceState.keys in registry.activeSequences[mode]:
+      let command = registry.activeSequences[mode][registry.sequenceState.keys]
 
       # Check if this command requires additional input
       if command.kind == ctOperatorPending:
