@@ -5080,21 +5080,20 @@ suite "middleClickPaste":
       check e.activeBuffer.getLine(0) == "hello"
       check e.state.statusMessage == "Paste failed: Line position out of bounds: 5"
 
-  test "Insert mode without transaction - failed insert rolls back the paste's own transaction":
+  test "Insert mode without transaction - failed insert leaves the typing session open":
     let testText = "insert_own_txn_fail_paste"
     withFakePrimary(testText):
       let e = createTestEditorForMiddleClick("hello")
       e.state.mode = EditorMode.Insert
-      # No beginTransaction here, so middleClickPaste opens its own. The
-      # out-of-bounds line makes insertText fail, hitting the own-transaction
-      # rollback path (enteringInsertFromNormal is false here, so no mode
-      # switch happens).
+      # No session, as after a move: the paste starts it as a typed key would,
+      # and the out-of-bounds line makes insertText fail inside it
+      # (enteringInsertFromNormal is false here, so no mode switch happens).
       e.windowManager.windows[0].cursor = BufferPosition(line: 5, column: 0)
 
       e.middleClickInWindow()
 
       check e.state.mode == EditorMode.Insert
-      check not e.activeBuffer.inTransaction
+      check e.activeBuffer.inTransaction
       check e.activeBuffer.getLine(0) == "hello"
       check e.activeBuffer.len == 1
       check e.windowManager.windows[0].cursor.line == 5
@@ -5211,7 +5210,7 @@ suite "handlePasteEvent":
     # Transaction should still be active (owned by Insert mode, not paste)
     check e.activeBuffer.inTransaction
 
-  test "Insert mode without transaction - paste creates own transaction":
+  test "Insert mode without transaction - paste starts the typing session":
     let e = createTestEditorForPaste("hello")
     e.state.mode = EditorMode.Insert
     e.windowManager.windows[0].cursor = BufferPosition(line: 0, column: 5)
@@ -5221,8 +5220,9 @@ suite "handlePasteEvent":
     discard e.handleEvent(event)
 
     check $e.activeBuffer.getLine(0) == "hello world"
-    # Transaction should have been committed by paste
-    check not e.activeBuffer.inTransaction
+    # As after a move: the paste starts the session the typing after it joins,
+    # as Vim's stop_arrow.
+    check e.activeBuffer.inTransaction
 
   test "Insert mode with active transaction - multiline paste":
     let e = createTestEditorForPaste("hello")
@@ -5358,9 +5358,9 @@ suite "handleKeyCombo - :bnext under forceInsertMode":
     check start.buffer == second
     check not startBuffer.inTransaction
     check e.state.mode == EditorMode.Insert
-    check second.inTransaction
 
     e.press("y")
+    check second.inTransaction
     check $second.getLine(0) == "ysecond"
     check $startBuffer.getLine(0) == "x"
 
@@ -5457,7 +5457,11 @@ suite "handleKeyCombo - Insert resumes after the Ctrl-o command":
     check e.activeWindow != start
     check e.state.mode == EditorMode.FileTree
     check not buf.inTransaction
+    # The FileTree cannot take typing, which waits in the editor for a window
+    # that can, as Vim's mode is the editor's.
     check start.mode == EditorMode.Normal
+    require e.state.parkedTyping.isSome
+    check e.state.parkedTyping.get.mode == EditorMode.Insert
     check $buf.getLine(0) == "x"
 
   for (name, content, keys, typed) in [
@@ -6463,6 +6467,41 @@ suite "handleKeyCombo - frontend-neutral input":
     check $e.activeBuffer.getLine(0) == "é🙂"
     check e.cursor.column == 2
 
+  test "committed GUI text replaces across a line break in Replace":
+    let e = createTestEditorWithBuffer("xyz")
+    e.state.mode = EditorMode.Replace
+
+    check e.handleTextInput("a\nb")
+
+    check e.activeBuffer.len == 2
+    check $e.activeBuffer.getLine(0) == "a"
+    check $e.activeBuffer.getLine(1) == "bz"
+    check e.cursor == BufferPosition(line: 1, column: 1)
+    check e.state.editState.replaceHistory.len == 3
+
+  test "committed GUI text replaces across CRLF and CR in Replace":
+    for text in ["a\r\nb", "a\rb"]:
+      let e = createTestEditorWithBuffer("xyz")
+      e.state.mode = EditorMode.Replace
+
+      check e.handleTextInput(text)
+
+      check e.activeBuffer.len == 2
+      check $e.activeBuffer.getLine(0) == "a"
+      check $e.activeBuffer.getLine(1) == "bz"
+      check e.cursor == BufferPosition(line: 1, column: 1)
+
+  test "committed GUI text raw bytes refuse in Replace leaves the line whole":
+    let e = createTestEditorWithBuffer("xyz")
+    e.activeBuffer.keepRaw = true
+    e.state.mode = EditorMode.Replace
+
+    discard e.handleTextInput("\na")
+
+    check e.activeBuffer.len == 1
+    check $e.activeBuffer.getLine(0) == "xyz"
+    check e.state.editState.replaceHistory.len == 0
+
   test "multi-rune text advances the command cursor by runes":
     let e = createTestEditorWithBuffer("")
     e.state.enterCommandOverlay()
@@ -6699,10 +6738,12 @@ suite "forced Insert mode":
     config.standard.forceInsertMode = true
     newEditor(config)
 
-  test "editor starts with a valid Insert session":
+  test "editor starts in Insert, and typing opens its session":
     let e = createForcedInsertEditor()
 
     check e.state.mode == EditorMode.Insert
+    check not e.activeBuffer.inTransaction
+    e.typeKeys("a")
     check e.activeBuffer.inTransaction
 
   test "committed GUI text inserts without a Normal-mode command":
@@ -6721,9 +6762,8 @@ suite "forced Insert mode":
     check e.handleKeyCombo(escapeKey)
 
     check e.state.mode == EditorMode.Insert
-    check e.activeBuffer.inTransaction
+    check not e.activeBuffer.inTransaction
     check e.activeBuffer.undoStack.len == 1
-    check e.activeBuffer.currentTransaction.get.changes.len == 0
 
   test "Ctrl-U after the Ctrl-O command line stops where typing resumed":
     # As Vim's `Aabc<C-o>:<Esc>d<C-u>`.
@@ -6747,9 +6787,8 @@ suite "forced Insert mode":
 
     check e.state.mode == EditorMode.Insert
     check e.cursor == BufferPosition(line: 0, column: 1)
-    check e.activeBuffer.inTransaction
+    check not e.activeBuffer.inTransaction
     check e.activeBuffer.undoStack.len == 1
-    check e.activeBuffer.currentTransaction.get.changes.len == 0
 
   test "Escape and Ctrl-C keep the column vertical moves want":
     let downKey = KeyCombo(isSpecial: true, special: skDown, fnNum: 0, modifiers: {})
@@ -6921,7 +6960,6 @@ suite "forced Insert mode":
     e.enforceModePolicy()
 
     check e.state.mode == EditorMode.Insert
-    check e.activeBuffer.inTransaction
 
 suite "Macro recording - Command / Search overlay keys":
   # Regression: overlay dispatch used to bypass macro recording, so `qa:s/foo/bar/<CR>q`
@@ -7929,7 +7967,11 @@ suite "handleMouseEvent - Cross-window jump finalizes stale state":
     check e.activeWindow == target
     require target.cursor.line == 1
     check e.state.mode == EditorMode.Insert
-    check target.insertStart.at == target.cursor
+    # Typing starts where the first key types, as after a click in one window.
+    let clicked = target.cursor
+    check e.handleKeyCombo(parseKeyCombo("Q").get)
+    check target.insertStart.at == clicked
+    check target.insertStart.stop == clicked
 
   test "A Ctrl-w waiting for its second key does not follow the click":
     let e = createTestEditorWithBuffer("aaa\nbbb\nccc")
@@ -7958,7 +8000,7 @@ suite "handleMouseEvent - Cross-window jump finalizes stale state":
     check handled
     check e.windowManager.activeWindowIndex == 1
     check e.state.mode == EditorMode.Insert
-    check buf2.inTransaction
+    check not buf2.inTransaction
 
   test "Insert-mode transaction on old buffer is committed":
     # Without the finalize hook, bufA's open transaction leaks past the jump.
@@ -7978,7 +8020,10 @@ suite "handleMouseEvent - Cross-window jump finalizes stale state":
 
     check e.windowManager.activeWindowIndex == 1
     check not bufA.inTransaction
-    check e.state.mode == EditorMode.Normal
+    # Typing goes on in the window clicked, as in Vim, with a session the
+    # next key starts.
+    check e.state.mode == EditorMode.Insert
+    check not buf2.inTransaction
 
   test "Completion and signature help close on the jump":
     let e = createTestEditorWithBuffer("aaa\nbbb\nccc")
@@ -9419,7 +9464,7 @@ suite ":q ends the session beside only the sidebar and split Help, as Vim's only
     check shown.getLine(0) == "orig"
     check shown.undoStack.len == 0
     check e.state.mode == EditorMode.Insert
-    check hidden.inTransaction
+    check not hidden.inTransaction
 
   test ":q! from an in-place viewer on the last window goes to a hidden change":
     let dir = createTempDir("moe_q_aux", "")
@@ -10058,7 +10103,6 @@ suite "handleInterrupt - Visual":
     e.config.standard.forceInsertMode = true
     e.state.config.standard.forceInsertMode = true
     e.enforceModePolicy()
-    check e.activeBuffer.commitTransaction().isOk
     # A mouse selection started from Insert records Normal as the way back.
     e.state.selectVisual(
       BufferPosition(line: 0, column: 0), BufferPosition(line: 0, column: 4)
@@ -10068,7 +10112,6 @@ suite "handleInterrupt - Visual":
     check e.handleInterrupt()
 
     check e.state.mode == EditorMode.Insert
-    check e.activeBuffer.inTransaction
 
 suite "middleClickPaste - the click picks the target":
   proc fakeTerminalState(): TerminalState =

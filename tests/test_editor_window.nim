@@ -61,14 +61,17 @@ suite "vsplit":
     # Both windows should have the same buffer
     check e.windowManager.windows[0].buffer == e.windowManager.windows[1].buffer
 
-  test "vsplit activates new window in Normal mode":
+  test "vsplit takes Insert on into the new window, as Vim's mode":
     let e = createTestEditor()
+    let origin = e.activeWindow
     e.setMode(EditorMode.Insert)
 
     let result = e.vsplit()
     check result.isOk
-    # New window should be in Normal mode
-    check e.activeWindow.mode == EditorMode.Normal
+    check e.activeWindow != origin
+    check e.activeWindow.mode == EditorMode.Insert
+    # Insert lives only in the focused window.
+    check origin.mode == EditorMode.Normal
 
 suite "vsplitWithBuffer":
   test "vertical split with new buffer":
@@ -144,14 +147,17 @@ suite "hsplit":
     # Both windows should have the same buffer
     check e.windowManager.windows[0].buffer == e.windowManager.windows[1].buffer
 
-  test "hsplit activates new window in Normal mode":
+  test "hsplit takes Insert on into the new window, as Vim's mode":
     let e = createTestEditor()
+    let origin = e.activeWindow
     e.setMode(EditorMode.Insert)
 
     let result = e.hsplit()
     check result.isOk
-    # New window should be in Normal mode
-    check e.activeWindow.mode == EditorMode.Normal
+    check e.activeWindow != origin
+    check e.activeWindow.mode == EditorMode.Insert
+    # Insert lives only in the focused window.
+    check origin.mode == EditorMode.Normal
 
 suite "hsplitWithBuffer":
   test "horizontal split with new buffer":

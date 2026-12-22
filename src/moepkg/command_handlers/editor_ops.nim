@@ -770,8 +770,8 @@ proc enterFilerInActiveWindow*(e: Editor, path: string) =
 
 proc focusFileTreeWindow*(e: Editor): bool =
   ## Focus the fileTree sidebar, or return false if none is open. Unlike
-  ## `toggleFileTree`, it never closes the sidebar. The window left ends its
-  ## mode as any focus move does.
+  ## `toggleFileTree`, it never closes the sidebar. Insert or Replace waits
+  ## for a window that can take it.
   for i, win in e.windowManager.windows:
     if win.isSidebar:
       e.focusWindow(i)

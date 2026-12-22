@@ -19,11 +19,12 @@
 
 ## Replace mode handler
 
-import std/options
+import std/[options, strutils]
 
 import pkg/results
 
-import ../[types, modes, key_bindings, motion, command_registry, key_router]
+import
+  ../[types, modes, key_bindings, motion, command_registry, key_router, unicode_utils]
 import ../buffer/[core, edit]
 import ../types/editor_types
 import handler_types
@@ -63,62 +64,68 @@ proc newReplaceModeHandler*(
     commandRegistry: commandRegistry,
   )
 
+proc replaceRefusal*(buffer: TextBuffer, state: EditorState, text: string): string =
+  ## Why `text` cannot be typed over what is at the cursor, or "". To be asked
+  ## before any of it is typed: a line break typed first would stay.
+  let pos = state.cursor
+  if not buffer.allowsTextTransforms and pos.line in 0 ..< buffer.len and
+      pos.column < buffer.getLineLen(pos.line) and not text.allCharsInSet({'\n'}):
+    rawBytesRejection("replace")
+  else:
+    ""
+
 proc handleCharacterReplacement*(
     handler: ReplaceModeHandler, buffer: TextBuffer, state: EditorState, text: string
 ): ReplaceModeResult =
-  ## Handle character replacement in Replace mode
-  ##
-  ## If cursor is at end of line, insert character (like Insert mode).
-  ## Otherwise, replace the character at cursor position.
-  let pos = state.cursor
-  let lineContent = buffer.getLine(pos.line)
-  var insertEnd: BufferPosition
+  ## Type `text`, which holds no line break, over as many characters from the
+  ## cursor on. What runs past the end of the line is inserted.
+  let
+    pos = state.cursor
+    line = buffer.getLine(pos.line)
+    over = line.charSubStr(pos.column, text.charLen)
+    overLen = over.charLen
 
-  if pos.column >= lineContent.charLen:
-    # At end of line, insert character (no original character to save)
-    let insertResult = buffer.insertTextEnd(pos, text)
-    if insertResult.isErr:
-      return ReplaceModeResult(
-        kind: rmrError, errorMessage: "Failed to insert text: " & insertResult.error
-      )
-    insertEnd = insertResult.get.cursor
-    # Save empty string as original character for consistency
-    state.editState.replaceHistory.add(
-      ReplaceHistoryEntry(kind: rheReplace, pos: pos, originalChar: "")
-    )
-  else:
-    # Replace char at cursor; byte size needs decoding so refused for raw buffers.
+  if overLen > 0:
+    # Byte size needs decoding so refused for raw buffers.
     # Append past end remains allowed.
     if not buffer.allowsTextTransforms:
       return
         ReplaceModeResult(kind: rmrError, errorMessage: rawBytesRejection("replace"))
-
-    # Save original character for undo with backspace
-    let originalChar = lineContent.charSubStr(pos.column, 1)
-
-    # Delete existing character
-    let deleteResult = buffer.deleteChar(pos)
+    let deleteResult = buffer.deleteRange(
+      pos, BufferPosition(line: pos.line, column: pos.column + overLen - 1)
+    )
     if deleteResult.isErr:
       return ReplaceModeResult(
-        kind: rmrError,
-        errorMessage: "Failed to delete character: " & deleteResult.error,
+        kind: rmrError, errorMessage: "Failed to delete text: " & deleteResult.error
       )
 
-    # Insert new character
-    let insertResult = buffer.insertTextEnd(pos, text)
-    if insertResult.isErr:
-      return ReplaceModeResult(
-        kind: rmrError, errorMessage: "Failed to insert text: " & insertResult.error
-      )
-    insertEnd = insertResult.get.cursor
-
-    # Only add to history if operations succeeded
-    state.editState.replaceHistory.add(
-      ReplaceHistoryEntry(kind: rheReplace, pos: pos, originalChar: originalChar)
+  let insertResult = buffer.insertTextEnd(pos, text)
+  if insertResult.isErr:
+    return ReplaceModeResult(
+      kind: rmrError, errorMessage: "Failed to insert text: " & insertResult.error
     )
 
-  # Move cursor right after replacement/insertion
-  state.cursor.column = insertEnd.column
+  # Backspace gives the characters back one by one, nothing for one typed past
+  # the end of the line.
+  var
+    column = pos.column
+    at = 0
+  for _ in text.chars:
+    var original = ""
+    if at < over.len:
+      let size = over.runeSizeAt(at)
+      original = over[at ..< at + size]
+      at += size
+    state.editState.replaceHistory.add(
+      ReplaceHistoryEntry(
+        kind: rheReplace,
+        pos: BufferPosition(line: pos.line, column: column),
+        originalChar: original,
+      )
+    )
+    inc column
+
+  state.cursor.column = insertResult.get.cursor.column
 
   return ReplaceModeResult(kind: rmrHandled, modeTransition: none(EditorMode))
 
@@ -278,9 +285,24 @@ proc handleReplaceModeKey*(
       # Other command types not supported in replace mode
       return ReplaceModeResult(kind: rmrUnhandled)
 
-  # Handle regular character replacement
+  # Handle regular character replacement. Committed GUI text may hold more than
+  # one rune, and a line break types as Enter does.
   if not keyCombo.isSpecial and keyCombo.modifiers == {}:
-    return handler.handleCharacterReplacement(buffer, state, keyCombo.char)
+    let refusal = buffer.replaceRefusal(state, keyCombo.char)
+    if refusal.len > 0:
+      return ReplaceModeResult(kind: rmrError, errorMessage: refusal)
+    var first = true
+    for line in keyCombo.char.split('\n'):
+      if not first:
+        let newlineResult = handler.handleNewline(buffer, state)
+        if newlineResult.kind != rmrHandled:
+          return newlineResult
+      first = false
+      if line.len > 0:
+        let replaceResult = handler.handleCharacterReplacement(buffer, state, line)
+        if replaceResult.kind != rmrHandled:
+          return replaceResult
+    return ReplaceModeResult(kind: rmrHandled, modeTransition: none(EditorMode))
 
   # Handle special keys
   if keyCombo.isSpecial:

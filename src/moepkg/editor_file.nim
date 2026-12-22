@@ -33,6 +33,7 @@ import
   search_utils,
   editorconfig_helper,
   editor_hooks,
+  editor_window,
   path_key,
   editor_mode,
   editor_notify,
@@ -488,7 +489,7 @@ proc saveFile*(
   # the active buffer's undo grouping.
   let savingActiveBuffer = buffer == e.activeBuffer()
   if savingActiveBuffer:
-    let insertBoundaryResult = e.commitForcedInsertBoundary(restart = false)
+    let insertBoundaryResult = e.commitForcedInsertBoundary()
     if insertBoundaryResult.isErr:
       return err(insertBoundaryResult.error)
   defer:
@@ -583,7 +584,7 @@ proc buffersToSave*(e: Editor, force: bool): BatchSaveSelection =
 proc saveAllBuffers*(e: Editor, force: bool = false): SaveAllBuffersResult =
   ## Save every modified file-backed buffer (`:wa`). Each path is written once.
   ## As Vim's E141, one without a file name is a failure, `force` or not.
-  let insertBoundaryResult = e.commitForcedInsertBoundary(restart = false)
+  let insertBoundaryResult = e.commitForcedInsertBoundary()
   if insertBoundaryResult.isErr:
     result.failures.add((path: "", error: insertBoundaryResult.error))
     return
@@ -657,7 +658,7 @@ proc autoSave*(e: Editor) =
   if elapsed < threshold and not previewEnded:
     return
 
-  let insertBoundaryResult = e.commitForcedInsertBoundary(restart = false)
+  let insertBoundaryResult = e.commitForcedInsertBoundary()
   if insertBoundaryResult.isErr:
     logError(
       "editor", "Auto save insert boundary failed: " & insertBoundaryResult.error
@@ -683,7 +684,15 @@ proc autoSave*(e: Editor) =
       continue
     # Reverted on save failure, unlike `:w`'s: an autosave failure is only
     # logged, so a kept trim would be an edit nobody saw.
-    let didTrimRes = trimTrailingWhitespaceTracked(buffer)
+    # Text being typed keeps its trailing space. Forced Insert never leaves
+    # Insert, so there it would never be trimmed.
+    let didTrimRes =
+      if not e.forceInsertMode and e.isTypedIn(buffer):
+        Result[tuple[didTrim: bool, changeList: ChangeListState], string].ok(
+          (didTrim: false, changeList: ChangeListState())
+        )
+      else:
+        trimTrailingWhitespaceTracked(buffer)
     if didTrimRes.isErr:
       logError(
         "editor", "Auto save trim failed for " & savePath & ": " & didTrimRes.error
@@ -708,6 +717,10 @@ proc autoSave*(e: Editor) =
       else:
         logError("editor", "Auto save failed for " & savePath & ": " & saveResult.error)
       continue
+
+    if didTrim and e.activeWindow.buffer == buffer:
+      # Forced Insert goes on, on the space trimmed.
+      e.checkWindowCursor(e.activeWindow)
 
     savedCount += 1
     savedPaths.add(buffer.bufferName.get(savePath))

@@ -181,7 +181,6 @@ suite "editor_config_reload - applyConfigSettings":
     e.applyConfigSettings(newConfig)
 
     check e.state.mode == EditorMode.Insert
-    check e.activeBuffer.inTransaction
 
   test "enabling forced Insert mode preserves an active overlay":
     let e = createTestEditor()

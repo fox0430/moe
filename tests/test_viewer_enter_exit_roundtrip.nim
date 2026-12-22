@@ -39,6 +39,8 @@ import
     editor_documentsymbol, editor_callhierarchy, editor_buffers, diff_viewer,
   ]
 import ../src/moepkg/command_handlers/[handler_result, result_processor]
+from ../src/moepkg/handler import handleKeyCombo
+import vim_like_test_helper
 import ../src/moepkg/buffer/core
 import ../src/moepkg/lsp/protocol/types as lspTypes
 
@@ -776,11 +778,10 @@ suite "Viewer round-trip - split-window viewers":
     e.checkSplitClosed(origWin, origBuf, windowsBefore)
     check e.bufferById(scratchId).isNone
 
-  test "hrConfig + hrConfigQuit restores the mode Config was opened from":
-    # Config is the one split viewer whose exit restores the mode it was opened
-    # from instead of Normal. The return mode is captured on the origin window
-    # before the vsplit, so it is the real prior mode and not the fresh split
-    # window's (always Normal).
+  test "hrConfig from Insert, then :q in Config, leaves Normal":
+    # Config can be opened from Insert, which waits in the editor while Config
+    # has the focus. A key in Config is Config's and ends that wait, as Vim's
+    # Esc before `:q` from a window it cannot type in.
     let (e, path) = editorOnFile("moe_rt_config.txt")
     defer:
       removeFile(path)
@@ -796,10 +797,17 @@ suite "Viewer round-trip - split-window viewers":
     check e.activeWindow != origWin
     check e.activeWindow.modeState.kind == mskConfig
     check e.state.previousMode == EditorMode.Insert
-    check origWin.mode == EditorMode.Insert
+    # Insert waits in the editor, not in a window, for one that can take it.
+    check origWin.mode == EditorMode.Normal
+    require e.state.parkedTyping.isSome
+    check e.state.parkedTyping.get.mode == EditorMode.Insert
+    # The split never typed, so Config does not return to Insert in it.
+    check e.activeWindow.viewerEntry.get.returnMode == EditorMode.Normal
 
-    discard e.processResult(HandlerResult(kind: hrConfigQuit), e.activeBuffer())
-    check e.state.mode == EditorMode.Insert
+    for key in keysOf(":q<Enter>"):
+      check e.handleKeyCombo(key)
+    check e.state.mode == EditorMode.Normal
+    check e.state.parkedTyping.isNone
     check e.windowManager.windows.len == windowsBefore
     check e.activeWindow == origWin
     check e.activeWindow.buffer == origBuf

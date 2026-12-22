@@ -127,15 +127,9 @@ proc closeInsertGroup(e: Editor, buffer: TextBuffer): Result[void, string] =
 proc reopenInsertGroup(e: Editor, buffer: TextBuffer) =
   ## Start the typing group `closeInsertGroup` ended, Insert or Replace still
   ## going on.
-  if buffer.readOnly or buffer.inTransaction:
-    return
-  let error =
-    if e.state.mode == EditorMode.Replace:
-      beginReplaceModeSession(buffer, e.state).errorOr("")
-    else:
-      beginInsertModeSession(buffer, e.state).errorOr("")
+  let error = buffer.openTypingSession(e.state)
   if error.len > 0:
-    e.state.statusMessage = "Failed to begin transaction: " & error
+    e.state.statusMessage = error
 
 proc processHistoryResult(e: Editor, r: HandlerResult, activeBuffer: TextBuffer): bool =
   ## Execute undo/redo at a committed Insert boundary. Buffer history rejects
@@ -1340,6 +1334,7 @@ proc runKey(manager: HandlerManager, e: Editor, ends: bool): ReplayOutcome =
   # Before the command starts, so the jump is not counted as its move.
   e.completeScrollAnimation()
   e.state.armInsertResume()
+  e.state.endTypingWait()
   let beeps = e.state.beepCount
   let wasTyped = e.state.keyTyped
   let wasInterrupted = e.state.interrupted

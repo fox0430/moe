@@ -426,8 +426,8 @@ suite "editor_reload - reloadCurrentFile":
 
   test "clamps a second window on the same buffer with its own mode":
     # Both windows show the reloaded buffer, but they are in different modes:
-    # clamping the inactive one with the active window's Normal rules would
-    # pull its Insert cursor back off the end of the line.
+    # clamping the inactive one with the active window's Insert rules would
+    # leave its Normal cursor past the end of the line.
     let e = createTestEditor()
     let path = getTempDir() / "moe_test_reload_clamp_same.txt"
     writeFile(path, "abc")
@@ -441,24 +441,30 @@ suite "editor_reload - reloadCurrentFile":
     e.setMode(EditorMode.Insert)
     # One past the last character: valid in Insert, not in Normal.
     e.cursor = BufferPosition(line: 0, column: 3)
-    let insertWindow = e.activeWindow
+    let normalWindow = e.activeWindow
 
     var activatedOther = false
     for i, window in e.windowManager.windows:
-      if window != insertWindow:
+      if window != normalWindow:
         e.windowManager.activateWindow(i)
         activatedOther = true
         break
     check activatedOther
+    # Insert goes on in the window entered; the window left is in Normal with
+    # its cursor where typing left it, as Vim's start_arrow leaves it.
     e.syncActiveWindow()
-    e.setMode(EditorMode.Normal)
+    check e.state.mode == EditorMode.Insert
+    check normalWindow.mode == EditorMode.Normal
+    check normalWindow.cursor == BufferPosition(line: 0, column: 3)
+    e.cursor = BufferPosition(line: 0, column: 3)
     sleep(50)
     # Line 0 keeps its three characters, so column 3 stays valid for Insert and
     # stays invalid for Normal.
     writeFile(path, "abc\nsecond line")
     check e.reloadCurrentFile().isOk
 
-    check insertWindow.cursor == BufferPosition(line: 0, column: 3)
+    check e.cursor == BufferPosition(line: 0, column: 3)
+    check normalWindow.cursor == BufferPosition(line: 0, column: 2)
 
 suite "editor_reload - position state invalidation":
   test "cancels a visual selection and leaves visual mode":

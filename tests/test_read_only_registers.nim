@@ -848,16 +848,18 @@ suite "Read-only registers: what Replace typed":
     check e.lines == @["xyzdef"]
     check e.held == "xyz"
 
-  test "going to another window ends it":
+  test "going to another window ends what it notes":
     let e = newVimLikeEditor(@["abcdef"], 0, 0)
     e.press(":vsplit<Enter>")
     check e.windowManager.windows.len == 2
     e.press("Rxy")
     e.focusWindow(1 - e.windowManager.activeWindowIndex)
     check e.held == "xy"
-    check e.state.mode == EditorMode.Normal
-    e.press("ifoo<Escape>")
+    # Replace goes on there, and what it types is noted anew.
+    check e.state.mode == EditorMode.Replace
+    e.press("foo<Escape>")
     check e.held == "foo"
+    check e.state.mode == EditorMode.Normal
 
 suite "Read-only registers: a read-only buffer":
   proc refused(keys: string, lines = @["abcdef", "abcdef"]): Editor =

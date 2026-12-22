@@ -400,9 +400,11 @@ proc moveWindowToTab*(e: Editor, win: EditorWindow, buf: TextBuffer): TabMove =
     return tabAlreadyShown
 
   let isActiveWindow = win == e.activeWindow
-  # Only the active window owns the global Insert session.
-  if isActiveWindow:
-    e.finalizeInsertSessionForBufferSwitch(win.buffer)
+  # Only the state's window holds Insert or Replace. Its session ends, and the
+  # mode goes on in the buffer moved to if it can take it.
+  let holdsMode = win == e.state.activeWindow
+  if holdsMode:
+    e.parkTyping()
   # The selection is in the old tab's text; Vim leaves Visual on `:b` too, and
   # saves it for `gv` as setMode does.
   if win.mode.isVisualAllMode:
@@ -429,6 +431,8 @@ proc moveWindowToTab*(e: Editor, win: EditorWindow, buf: TextBuffer): TabMove =
     # `clearModeState` leaves `win.mode` alone; reset `win` directly so a
     # background window doesn't stick in a special mode.
     win.mode = EditorMode.Normal
+  if holdsMode and isActiveWindow:
+    e.landTyping()
 
   # Re-apply forceInsertMode for the active window only.
   if isActiveWindow:

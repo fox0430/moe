@@ -514,6 +514,56 @@ suite "ReplaceModeHandler - Key Handling":
     check r.kind == rmrHandled
     check buf.getLine(0) == "xello"
 
+  test "Handle multi-rune text":
+    let buf = newTextBuffer()
+    discard buf.insertText(BufferPosition(line: 0, column: 0), "xyz")
+    let handler = createTestHandler(buf)
+    let state = createTestState()
+    state.cursor = BufferPosition(line: 0, column: 0)
+
+    let keyCombo = KeyCombo(isSpecial: false, char: "aあ", modifiers: {})
+    let r = handler.handleReplaceModeKey(buf, state, keyCombo)
+
+    check r.kind == rmrHandled
+    check buf.getLine(0) == "aあz"
+    check state.cursor == BufferPosition(line: 0, column: 2)
+    check state.editState.replaceHistory.len == 2
+    check state.editState.replaceHistory[0].originalChar == "x"
+    check state.editState.replaceHistory[1].originalChar == "y"
+
+  test "Handle text with a line break":
+    let buf = newTextBuffer()
+    discard buf.insertText(BufferPosition(line: 0, column: 0), "xyz")
+    let handler = createTestHandler(buf)
+    let state = createTestState()
+    state.cursor = BufferPosition(line: 0, column: 0)
+
+    let keyCombo = KeyCombo(isSpecial: false, char: "a\nb", modifiers: {})
+    let r = handler.handleReplaceModeKey(buf, state, keyCombo)
+
+    check r.kind == rmrHandled
+    check buf.len == 2
+    check buf.getLine(0) == "a"
+    check buf.getLine(1) == "bz"
+    check state.cursor == BufferPosition(line: 1, column: 1)
+    check state.editState.replaceHistory.len == 3
+    check state.editState.replaceHistory[0].kind == rheReplace
+    check state.editState.replaceHistory[0].pos == BufferPosition(line: 0, column: 0)
+    check state.editState.replaceHistory[0].originalChar == "x"
+    check state.editState.replaceHistory[1].kind == rheNewline
+    check state.editState.replaceHistory[1].pos == BufferPosition(line: 0, column: 1)
+    check state.editState.replaceHistory[2].kind == rheReplace
+    check state.editState.replaceHistory[2].pos == BufferPosition(line: 1, column: 0)
+    check state.editState.replaceHistory[2].originalChar == "y"
+
+    check handler.handleBackspace(buf, state).kind == rmrHandled
+    check buf.getLine(1) == "yz"
+    check handler.handleBackspace(buf, state).kind == rmrHandled
+    check buf.getLine(0) == "ayz"
+    check handler.handleBackspace(buf, state).kind == rmrHandled
+    check buf.getLine(0) == "xyz"
+    check state.cursor == BufferPosition(line: 0, column: 0)
+
   test "Handle PageUp key":
     let buf = newTextBuffer()
     discard buf.insertText(BufferPosition(line: 0, column: 0), "line1")

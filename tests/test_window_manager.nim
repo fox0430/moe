@@ -107,58 +107,58 @@ suite "EditorWindowManager - activeBuffer":
     check buf.get == wm.windows[1].buffer
 
 suite "EditorWindowManager - Window Switching":
-  test "switchToNextWindow with single window does nothing":
+  test "nextWindowIndex with single window finds none":
     let wm = createSingleWindowManager()
 
-    wm.switchToNextWindow()
+    check wm.nextWindowIndex == -1
 
     check wm.activeWindowIndex == 0
     check wm.windows[0].active == true
 
-  test "switchToNextWindow cycles through windows":
+  test "nextWindowIndex cycles through windows":
     let wm = newEditorWindowManager()
     wm.windows.add(createTestWindow(0, 0, 40, 24, active = true))
     wm.windows.add(createTestWindow(41, 0, 39, 24, active = false))
     wm.activeWindowIndex = 0
 
-    wm.switchToNextWindow()
+    wm.activateWindow(wm.nextWindowIndex)
 
     check wm.activeWindowIndex == 1
     check wm.windows[0].active == false
     check wm.windows[1].active == true
 
-  test "switchToNextWindow wraps around":
+  test "nextWindowIndex wraps around":
     let wm = newEditorWindowManager()
     wm.windows.add(createTestWindow(0, 0, 40, 24, active = false))
     wm.windows.add(createTestWindow(41, 0, 39, 24, active = true))
     wm.activeWindowIndex = 1
 
-    wm.switchToNextWindow()
+    wm.activateWindow(wm.nextWindowIndex)
 
     check wm.activeWindowIndex == 0
     check wm.windows[0].active == true
     check wm.windows[1].active == false
 
-  test "switchToPrevWindow with single window does nothing":
+  test "prevWindowIndex with single window finds none":
     let wm = createSingleWindowManager()
 
-    wm.switchToPrevWindow()
+    check wm.prevWindowIndex == -1
 
     check wm.activeWindowIndex == 0
     check wm.windows[0].active == true
 
-  test "switchToPrevWindow without a last accessed window does nothing":
+  test "prevWindowIndex without a last accessed window finds none":
     let wm = newEditorWindowManager()
     wm.windows.add(createTestWindow(0, 0, 40, 24, active = false))
     wm.windows.add(createTestWindow(41, 0, 39, 24, active = true))
     wm.activeWindowIndex = 1
 
-    wm.switchToPrevWindow()
+    check wm.prevWindowIndex == -1
 
     check wm.activeWindowIndex == 1
     check wm.windows[1].active == true
 
-  test "switchToPrevWindow returns to the last accessed window":
+  test "prevWindowIndex returns to the last accessed window":
     let wm = newEditorWindowManager()
     wm.windows.add(createTestWindow(0, 0, 26, 24, active = true))
     wm.windows.add(createTestWindow(27, 0, 26, 24))
@@ -166,12 +166,12 @@ suite "EditorWindowManager - Window Switching":
     wm.activateWindow(0)
     wm.activateWindow(2)
 
-    wm.switchToPrevWindow()
+    wm.activateWindow(wm.prevWindowIndex)
 
     check wm.activeWindowIndex == 0
     check wm.windows[0].active == true
 
-  test "switchToPrevWindow toggles between the two last windows":
+  test "prevWindowIndex toggles between the two last windows":
     let wm = newEditorWindowManager()
     wm.windows.add(createTestWindow(0, 0, 26, 24, active = true))
     wm.windows.add(createTestWindow(27, 0, 26, 24))
@@ -179,12 +179,12 @@ suite "EditorWindowManager - Window Switching":
     wm.activateWindow(0)
     wm.activateWindow(2)
 
-    wm.switchToPrevWindow()
-    wm.switchToPrevWindow()
+    wm.activateWindow(wm.prevWindowIndex)
+    wm.activateWindow(wm.prevWindowIndex)
 
     check wm.activeWindowIndex == 2
 
-  test "switchToPrevWindow follows the window, not its index, after a swap":
+  test "prevWindowIndex follows the window, not its index, after a swap":
     let wm = newEditorWindowManager()
     wm.windows.add(createTestWindow(0, 0, 40, 24, active = true))
     wm.windows.add(createTestWindow(41, 0, 39, 24))
@@ -193,11 +193,11 @@ suite "EditorWindowManager - Window Switching":
     wm.activateWindow(1)
 
     wm.swapWindows()
-    wm.switchToPrevWindow()
+    wm.activateWindow(wm.prevWindowIndex)
 
     check wm.windows[wm.activeWindowIndex] == previous
 
-  test "switchToPrevWindow does nothing after the last accessed window is gone":
+  test "prevWindowIndex finds none after the last accessed window is gone":
     let wm = newEditorWindowManager()
     wm.windows.add(createTestWindow(0, 0, 26, 24, active = true))
     wm.windows.add(createTestWindow(27, 0, 26, 24))
@@ -210,7 +210,7 @@ suite "EditorWindowManager - Window Switching":
     wm.windows.delete(0)
     wm.activeWindowIndex = 1
 
-    wm.switchToPrevWindow()
+    check wm.prevWindowIndex == -1
 
     check wm.activeWindowIndex == 1
 
@@ -225,47 +225,47 @@ suite "EditorWindowManager - Directional Window Movement":
     wm.activeWindowIndex = 0
     wm
 
-  test "moveToWindowDirection with single window does nothing":
+  test "windowIndexInDirection with single window finds none":
     let wm = createSingleWindowManager()
 
-    check not wm.moveToWindowDirection(wdRight)
+    check wm.windowIndexInDirection(wdRight) == -1
     check wm.activeWindowIndex == 0
 
-  test "moveToWindowDirection moves right and left":
+  test "windowIndexInDirection moves right and left":
     let wm = createGridManager()
 
-    check wm.moveToWindowDirection(wdRight)
+    wm.activateWindow(wm.windowIndexInDirection(wdRight))
     check wm.activeWindowIndex == 1
     check wm.windows[1].active
 
-    check wm.moveToWindowDirection(wdLeft)
+    wm.activateWindow(wm.windowIndexInDirection(wdLeft))
     check wm.activeWindowIndex == 0
     check wm.windows[0].active
 
-  test "moveToWindowDirection moves down and up":
+  test "windowIndexInDirection moves down and up":
     let wm = createGridManager()
 
-    check wm.moveToWindowDirection(wdDown)
+    wm.activateWindow(wm.windowIndexInDirection(wdDown))
     check wm.activeWindowIndex == 2
 
-    check wm.moveToWindowDirection(wdUp)
+    wm.activateWindow(wm.windowIndexInDirection(wdUp))
     check wm.activeWindowIndex == 0
 
-  test "moveToWindowDirection stays when there is no window in the direction":
+  test "windowIndexInDirection finds none when there is no window in the direction":
     let wm = createGridManager()
 
-    check not wm.moveToWindowDirection(wdLeft)
-    check not wm.moveToWindowDirection(wdUp)
+    check wm.windowIndexInDirection(wdLeft) == -1
+    check wm.windowIndexInDirection(wdUp) == -1
     check wm.activeWindowIndex == 0
 
-  test "moveToWindowDirection keeps the column when moving vertically":
+  test "windowIndexInDirection keeps the column when moving vertically":
     let wm = createGridManager()
     wm.activateWindow(1)
 
-    check wm.moveToWindowDirection(wdDown)
+    wm.activateWindow(wm.windowIndexInDirection(wdDown))
     check wm.activeWindowIndex == 3
 
-  test "moveToWindowDirection picks the neighbour holding the cursor row":
+  test "windowIndexInDirection picks the neighbour holding the cursor row":
     # Full-height window on the left, two stacked windows on the right.
     let wm = newEditorWindowManager()
     wm.windows.add(createTestWindow(0, 0, 40, 24, active = true))
@@ -274,10 +274,10 @@ suite "EditorWindowManager - Directional Window Movement":
     wm.activeWindowIndex = 0
     wm.windows[0].screenCursor = CursorPosition(x: 0, y: 20)
 
-    check wm.moveToWindowDirection(wdRight)
+    wm.activateWindow(wm.windowIndexInDirection(wdRight))
     check wm.activeWindowIndex == 2
 
-  test "moveToWindowDirection falls back to the largest overlap without a cursor row":
+  test "windowIndexInDirection falls back to the largest overlap without a cursor row":
     # Cursor row 12 sits in no right window's rows (they start at 14).
     let wm = newEditorWindowManager()
     wm.windows.add(createTestWindow(0, 0, 40, 24, active = true))
@@ -286,27 +286,27 @@ suite "EditorWindowManager - Directional Window Movement":
     wm.activeWindowIndex = 0
     wm.windows[0].screenCursor = CursorPosition(x: 0, y: 12)
 
-    check wm.moveToWindowDirection(wdRight)
+    wm.activateWindow(wm.windowIndexInDirection(wdRight))
     check wm.activeWindowIndex == 2
 
-  test "moveToWindowDirection stays when the candidate shares no rows":
+  test "windowIndexInDirection finds none when the candidate shares no rows":
     # Top-right and bottom-left windows only touch diagonally.
     let wm = newEditorWindowManager()
     wm.windows.add(createTestWindow(41, 0, 39, 12, active = true))
     wm.windows.add(createTestWindow(0, 13, 40, 11))
     wm.activeWindowIndex = 0
 
-    check not wm.moveToWindowDirection(wdLeft)
+    check wm.windowIndexInDirection(wdLeft) == -1
     check wm.activeWindowIndex == 0
 
-  test "moveToWindowDirection picks the nearest window in the direction":
+  test "windowIndexInDirection picks the nearest window in the direction":
     let wm = newEditorWindowManager()
     wm.windows.add(createTestWindow(0, 0, 20, 24))
     wm.windows.add(createTestWindow(21, 0, 20, 24))
     wm.windows.add(createTestWindow(42, 0, 20, 24, active = true))
     wm.activeWindowIndex = 2
 
-    check wm.moveToWindowDirection(wdLeft)
+    wm.activateWindow(wm.windowIndexInDirection(wdLeft))
     check wm.activeWindowIndex == 1
 
 suite "EditorWindowManager - maximizeWindowHeight":
@@ -2180,16 +2180,16 @@ suite "EditorWindowManager - Integration":
     wm.windows.add(createTestWindow(54, 0, 26, 24, active = false))
     wm.activeWindowIndex = 0
 
-    wm.switchToNextWindow()
+    wm.activateWindow(wm.nextWindowIndex)
     check wm.activeWindowIndex == 1
 
-    wm.switchToNextWindow()
+    wm.activateWindow(wm.nextWindowIndex)
     check wm.activeWindowIndex == 2
 
-    wm.switchToNextWindow()
+    wm.activateWindow(wm.nextWindowIndex)
     check wm.activeWindowIndex == 0 # Wrapped around
 
-    wm.switchToPrevWindow()
+    wm.activateWindow(wm.prevWindowIndex)
     check wm.activeWindowIndex == 2 # Wrapped back
 
 suite "EditorWindowManager - the tab of a split":

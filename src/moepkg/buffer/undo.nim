@@ -233,6 +233,12 @@ proc beginTransaction*(
   )
   return ok(())
 
+proc moveUnchangedTransaction*(b: TextBuffer, cursorPos: BufferPosition) =
+  ## Have undo put the cursor at `cursorPos`, if the open transaction holds no
+  ## change yet.
+  if b.currentTransaction.isSome and b.currentTransaction.get.changes.len == 0:
+    b.currentTransaction.get.cursorPos = some(cursorPos)
+
 proc commitTransaction*(b: TextBuffer): Result[(), string] =
   ## Commit the current transaction
   ## Returns error if no transaction is in progress

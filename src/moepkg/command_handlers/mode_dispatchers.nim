@@ -69,6 +69,7 @@ type BlockInsertEnd* = enum
   ## cursor
   bieTyping ## Insert goes on where the cursor is (an undo step)
   bieResume ## Insert goes on after a Normal command or a command line (Ctrl-o)
+  bieMove ## Insert goes on where a move of the focus or buffer lands
   bieLeave ## Insert ends, and leaving it steps back
 
 proc replicateBlockInsert*(
@@ -80,11 +81,15 @@ proc replicateBlockInsert*(
   ## (Vim's op_insert and op_change). An `I` or `A` that typed
   ## something then puts the cursor on the block's top left, as Vim's
   ## op_insert, unless Insert goes on where it is (`bieTyping`), and the step
-  ## back of leaving Insert leaves it there. Returns an error message, or "".
+  ## back of leaving Insert leaves it there. A move (`bieMove`) takes the
+  ## cursor off the block's window, so nothing is copied. Returns an error
+  ## message, or "".
   if state.editState.visualBlockInsertContext.isNone:
     return ""
   let ctx = state.editState.visualBlockInsertContext.get
   state.editState.visualBlockInsertContext = none(types.VisualBlockInsertContext)
+  if ending == bieMove:
+    return ""
   let area = ctx.area
   if state.cursor.line != area.firstLine or area.firstLine >= buffer.len or
       state.interrupted:
@@ -507,6 +512,10 @@ proc handleReplaceMode*(
   ## Handle Replace mode input
   let buffer = editor.activeBuffer
   let state = editor.state
+  var keyCombo = keyCombo
+  if not keyCombo.isSpecial:
+    # Committed GUI text may break lines with CR or CRLF.
+    keyCombo.char = buffer.normalizeNewlines(keyCombo.char)
   state.noteOutsideChange()
   let
     cursorBefore = state.cursor
@@ -535,6 +544,64 @@ proc handleReplaceMode*(
     return HandlerResult(kind: hrExecCommand, execLine: r.execLine, execCommandCount: 1)
   of rmrError:
     return HandlerResult(kind: hrError, errorMessage: r.errorMessage)
+
+proc replaceWithText*(manager: HandlerManager, editor: Editor, text: string): string =
+  ## Type `text` over what is at the cursor in Replace mode, as Vim's
+  ## middle click there: a character over each one, and a line break splits
+  ## the line. Text that ends in a line break is put as whole lines above the
+  ## cursor's instead. Returns an error message, or "".
+  let
+    buffer = editor.activeBuffer
+    state = editor.state
+  if text.endsWith('\n'):
+    state.noteOutsideChange()
+    state.anchorEdits(buffer)
+    let inserted = buffer.insertTextEnd(
+      BufferPosition(line: state.cursor.line, column: 0), text, openLine = olAbove
+    )
+    if inserted.isErr:
+      buffer.dropEditAnchor()
+      return inserted.error
+    state.cursor = inserted.get.cursor
+    # Its positions are those before the lines were put.
+    state.editState.replaceHistory = @[]
+    state.openFoldsOfEdits(buffer)
+    return ""
+
+  let lines = text.split('\n')
+  let refusal = buffer.replaceRefusal(state, text)
+  if refusal.len > 0:
+    return refusal
+  state.noteOutsideChange()
+  state.anchorEdits(buffer)
+
+  proc typeOver(key: KeyCombo): string =
+    ## Returns an error message, or "".
+    let
+      cursorBefore = state.cursor
+      versionBefore = buffer.contentVersion
+      r =
+        if key.isSpecial:
+          manager.replaceHandler.handleNewline(buffer, state)
+        else:
+          manager.replaceHandler.handleCharacterReplacement(buffer, state, key.char)
+    if r.kind == rmrError:
+      return r.errorMessage
+    state.noteReplaceKey(
+      buffer, key, reindents = false, moves = r.moves, cursorBefore, versionBefore
+    )
+
+  # A line at a time: each edit costs the length of the line.
+  var first = true
+  for line in lines:
+    if not first:
+      result = typeOver(KeyCombo(isSpecial: true, special: skEnter))
+    first = false
+    if result.len == 0 and line.len > 0:
+      result = typeOver(KeyCombo(isSpecial: false, char: line))
+    if result.len > 0:
+      break
+  state.openFoldsOfEdits(buffer)
 
 proc listSearchAnchor(buffer: TextBuffer, line: int, backward: bool): BufferPosition =
   ## Where /, ?, n and N in a listing of names (Filer, Buffer manager) search

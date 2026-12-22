@@ -29,7 +29,7 @@ import command_handlers/insert_commands
 from command_handlers/insert_handler import closeInsertPopups
 from pending_input import cancelAll
 
-func forceInsertMode(e: Editor): bool =
+func forceInsertMode*(e: Editor): bool =
   not e.isNil and not e.config.isNil and e.config.standard.forceInsertMode
 
 func canForceInsertMode(e: Editor): bool =
@@ -46,19 +46,10 @@ proc clearInsertSessionTracking(e: Editor) =
   e.state.endInsertRecord()
   e.state.editState.visualBlockInsertContext = none(types.VisualBlockInsertContext)
 
-proc finalizeInsertSessionForBufferSwitch*(e: Editor, oldBuffer: TextBuffer) =
-  ## Abandon the Insert session before the active window is repointed at
-  ## another buffer or window. Call before reassigning `window.buffer`, passing
-  ## the buffer that owns the session. Handles Insert/Replace, closing the
-  ## Insert popups, committing `oldBuffer`'s transaction and clearing all
-  ## Insert tracking state. A no-op
-  ## when no Insert session is active. Insert waiting after Ctrl-o has no
-  ## session to abandon; it resumes in the window moved to, as in Vim.
-  ##
-  ## `.` still repeats what was typed.
-  if e.state.mode notin {EditorMode.Insert, EditorMode.Replace}:
-    return
-
+proc endTypingSession(e: Editor, oldBuffer: TextBuffer) =
+  ## End the Insert or Replace session typed into `oldBuffer`: close the Insert
+  ## popups, commit its transaction and clear all Insert tracking state. `.`
+  ## still repeats what was typed.
   if not e.handlerManager.isNil:
     e.handlerManager.insertHandler.closeInsertPopups()
 
@@ -79,26 +70,86 @@ proc finalizeInsertSessionForBufferSwitch*(e: Editor, oldBuffer: TextBuffer) =
   e.state.editState.visualBlockInsertContext = none(types.VisualBlockInsertContext)
   e.state.editState.autoIndentedLine = none(AutoIndentedLine)
 
+proc leaveTypingSession(e: Editor, oldBuffer: TextBuffer): bool =
+  ## End the Insert or Replace session typed into `oldBuffer` for a move of the
+  ## focus or of the active window's buffer, as Vim's start_arrow ends the
+  ## insert for a cursor move: what `.` repeats ends, the untouched auto-indent
+  ## comes off, and a Visual-block insert is not copied. The mode goes on, and
+  ## the next key typed starts a session where the cursor then is
+  ## (`openTypingSession`). False when the session cannot commit, which the
+  ## status line then says.
+  if not e.handlerManager.isNil:
+    e.handlerManager.insertHandler.closeInsertPopups()
+  let finalized = finalizeInsertExit(oldBuffer, e.state, bieMove)
+  e.state.editState.replaceHistory = @[]
+  e.state.editState.autoIndentedLine = none(AutoIndentedLine)
+  if finalized.isErr:
+    logError "handler", finalized.error
+    e.state.statusMessage = finalized.error
+    return false
+  if finalized.get.len > 0:
+    e.state.statusMessage = finalized.get
+  true
+
+proc endTyping(e: Editor, typesOn: bool): bool =
+  ## End the Insert or Replace session of the state's window, before the move
+  ## that takes the focus or the buffer from it. The mode waits for where the
+  ## move lands unless `typesOn` is false or the session cannot commit; then
+  ## it ends in Normal mode and true is returned. A no-op when no Insert
+  ## session is active. Insert waiting after Ctrl-o has no session to end; it
+  ## resumes in the window moved to, as in Vim.
+  if e.state.mode notin {EditorMode.Insert, EditorMode.Replace}:
+    return false
+  let buffer = e.state.activeWindow.buffer
+  if typesOn:
+    if e.leaveTypingSession(buffer):
+      return false
+  else:
+    e.endTypingSession(buffer)
   e.state.previousMode = e.state.mode
   e.state.mode = EditorMode.Normal
+  true
 
-proc finalizeModeForFocusMove*(e: Editor) =
+proc parkTyping*(e: Editor) =
+  ## The state's window, which holds the mode, stops taking typing: the focus
+  ## leaves it, it shows another buffer, or a viewer covers it. Its Insert or
+  ## Replace session ends as Vim's start_arrow ends one for a cursor move, and
+  ## the mode waits in the editor for `landTyping`, so no window but the
+  ## focused one holds it. The window goes to Normal mode with its cursor
+  ## where it is, as Vim's start_arrow leaves it. A session that cannot commit
+  ## ends typing instead.
+  let win = e.state.activeWindow
+  if win.isNil or win.mode notin {EditorMode.Insert, EditorMode.Replace}:
+    return
+  let typing = ParkedTyping(mode: win.mode, insertStart: win.insertStart)
+  if e.endTyping(typesOn = true):
+    win.adjustCursorAfterInsertExit()
+    return
+  win.setMode(EditorMode.Normal)
+  e.state.parkedTyping = some(typing)
+
+proc finalizeModeForFocusMove*(e: Editor, typesOn = true) =
   ## Exit the current mode before the focus is handed to another window.
+  ## Insert or Replace waits for where the focus lands (`parkTyping`) unless
+  ## `typesOn` is false, which ends it in the window or in the wait.
   ## pendingOperator carries no buffer identity and an open transaction is
   ## per-buffer, so either would misfire on the new buffer. Visual ends as in Vim.
-  let activeBuffer = e.activeBuffer()
-  let wasInInsert = e.state.mode in {EditorMode.Insert, EditorMode.Replace}
-
-  # Share the buffer-switch finalizer so the two exits cannot drift apart.
-  e.finalizeInsertSessionForBufferSwitch(activeBuffer)
-
-  if wasInInsert:
-    # The finalizer leaves the cursor alone; Insert/Replace parks it one left.
-    e.activeWindow.adjustCursorAfterInsertExit()
+  let waited = e.state.parkedTyping
+  if typesOn:
+    e.parkTyping()
+  else:
+    e.state.parkedTyping = none(ParkedTyping)
+    if e.endTyping(typesOn = false):
+      # The finalizer leaves the cursor alone; Insert/Replace parks it one left.
+      e.activeWindow.adjustCursorAfterInsertExit()
 
   e.state.leaveVisual()
 
   e.state.pendingInput.cancelAll(e.keyRouter.registry)
+
+  if typesOn and e.state.parkedTyping != waited:
+    # Typing waits, and the mode it left is the one before.
+    return
 
   # state.mode aliases activeWindow.mode; the subsequent swap re-aliases to
   # the target window's own saved mode. Only an edit mode is rewound: Normal
@@ -107,8 +158,82 @@ proc finalizeModeForFocusMove*(e: Editor) =
   if e.state.mode.isFileEditMode:
     e.state.mode = EditorMode.Normal
 
+proc takesTyping(win: EditorWindow): bool =
+  ## Whether Insert or Replace can go on in `win`: it shows its own text, of a
+  ## buffer that can change.
+  win.modeState.kind == mskNone and win.viewerEntry.isNone and not win.buffer.isNil and
+    not win.buffer.readOnly
+
+proc typingToLand(e: Editor, win: EditorWindow): Option[ParkedTyping] =
+  ## What a move that lands in `win` types on in: the Insert or Replace
+  ## waiting, or the Insert the configuration rests in, which has typed nothing
+  ## for Ctrl-W and Ctrl-U to stop at.
+  if e.state.parkedTyping.isSome:
+    e.state.parkedTyping
+  elif e.forceInsertMode and win.mode == EditorMode.Normal:
+    const nowhere = BufferPosition(line: -1, column: -1)
+    some(
+      ParkedTyping(
+        mode: EditorMode.Insert, insertStart: InsertStart(at: nowhere, stop: nowhere)
+      )
+    )
+  else:
+    none(ParkedTyping)
+
+proc isTypedIn*(e: Editor, buf: TextBuffer): bool =
+  ## Whether a window showing `buf` is in Insert or Replace. After a move no
+  ## transaction is open until the next input that types.
+  for win in e.windowManager.windows:
+    if win.buffer == buf and win.mode in {EditorMode.Insert, EditorMode.Replace}:
+      return true
+  false
+
+proc landTyping*(e: Editor) =
+  ## Go on in the Insert or Replace waiting in the editor, or in forced Insert,
+  ## if the focused window can take it, once a move lands there or its viewer
+  ## closes. The cursor is placed after this, by the rules of the mode. The
+  ## move ended what was typed, so the next input that types starts a session
+  ## where the cursor then is (`openTypingSession`), as Vim's stop_arrow. Where
+  ## Ctrl-W and Ctrl-U stop comes along, as Vim's Insstart is the editor's. A
+  ## window in Terminal mode ends the wait, as a terminal job in Vim takes
+  ## Insert's place.
+  let win = e.activeWindow
+  let waiting = e.typingToLand(win)
+  if waiting.isNone:
+    return
+  when not defined(moe.embedded):
+    if win.modeState.kind == mskTerminal and not win.isBrowsingTerminal:
+      e.state.parkedTyping = none(ParkedTyping)
+      return
+  if win.mode in {EditorMode.Insert, EditorMode.Replace}:
+    # Forced Insert has typing going on already.
+    e.state.parkedTyping = none(ParkedTyping)
+    return
+  if not win.takesTyping:
+    return
+  let typing = waiting.get
+  e.state.parkedTyping = none(ParkedTyping)
+  # What the move ended may have shortened the line under a cursor copied
+  # before it (a split's, when an auto-indent comes off): Insert rests at most
+  # just past the end, as Vim's split copies the cursor Ctrl-o left.
+  let
+    line = clamp(win.cursor.line, 0, max(0, win.buffer.len - 1))
+    column = min(win.cursor.column, win.buffer.getLineLen(line))
+  if line != win.cursor.line or column != win.cursor.column:
+    win.moveCursorKeepingWanted(BufferPosition(line: line, column: column))
+  # Entering Insert drops the column vertical moves want, which Vim's curswant
+  # keeps where typing only goes on.
+  let wanted = win.wanted
+  e.setMode(typing.mode)
+  win.wanted = wanted
+  win.insertStart = typing.insertStart
+  win.insertStart.moved = true
+  e.state.settleTyping()
+
 proc enforceModePolicy*(e: Editor) =
-  ## Keep an editable window in a valid Insert session when Normal mode is disabled.
+  ## Keep an editable window in Insert when Normal mode is disabled. The next
+  ## input that types starts its session (`openTypingSession`), so undo goes
+  ## back to where that typing began.
   if not e.forceInsertMode or e.state.overlay.isSome:
     return
 
@@ -122,21 +247,12 @@ proc enforceModePolicy*(e: Editor) =
       e.setMode(EditorMode.Normal)
     return
 
-  if e.currentMode notin {EditorMode.Normal, EditorMode.Insert}:
-    return
-
-  let transactionResult = beginInsertModeSession(e.activeBuffer, e.state)
-  if transactionResult.isErr:
-    e.state.statusMessage = "Failed to begin transaction: " & transactionResult.error
-    return
-
   if e.currentMode == EditorMode.Normal:
     e.setMode(EditorMode.Insert)
 
-proc commitForcedInsertBoundary*(
-    e: Editor, restart: bool = true
-): Result[void, string] =
-  ## Commit the active forced-Insert transaction for undo/save boundaries.
+proc commitForcedInsertBoundary*(e: Editor): Result[void, string] =
+  ## Commit the active forced-Insert transaction for undo/save boundaries. The
+  ## next input that types starts another.
   if not e.forceInsertMode or e.currentMode != EditorMode.Insert or
       e.activeBuffer.readOnly:
     return ok()
@@ -155,11 +271,6 @@ proc commitForcedInsertBoundary*(
       commitInsertModeBoundary(e.activeBuffer, e.state)
   if commitResult.isErr:
     return err(commitResult.error)
-
-  if restart:
-    let beginResult = beginInsertModeSession(e.activeBuffer, e.state)
-    if beginResult.isErr:
-      return err("Failed to begin transaction: " & beginResult.error)
 
   ok()
 

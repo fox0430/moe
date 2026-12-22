@@ -288,6 +288,19 @@ suite "hitAt":
     check rl.hit(9, 1) == (at(2, 1), true)
     check rl.hit(9, 8) == (at(2, 2), false)
 
+  test "only a cell right of the end of the line is past it":
+    let rl = newTextBuffer("abc\n\ndef").noWrap
+    check not rl.hitAt(ViewPort(), 0, 2).pastEol
+    check rl.hitAt(ViewPort(), 0, 3).pastEol
+    check rl.hitAt(ViewPort(), 1, 1).pastEol
+    let wrapped = newTextBuffer("abcdefghiあx").wrapAt10
+    check not wrapped.hitAt(ViewPort(), 0, 9).pastEol
+    check wrapped.hitAt(ViewPort(), 1, 5).pastEol
+    let folded = newTextBuffer("ab\ncd\nef")
+    check folded.foldState.addFold(0, 1)
+    folded.foldState.setFlag(0, ffClosed)
+    check not folded.noWrap.hitAt(ViewPort(), 0, 9).pastEol
+
   test "it goes by what the window shows":
     let rl = newTextBuffer("abc\ndefgh").noWrap
     check rl.hit(0, 1, ViewPort(topLine: 1, leftCell: 2)) == (at(1, 3), true)

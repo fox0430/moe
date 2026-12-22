@@ -246,15 +246,15 @@ suite "piped_stdin - openPipedText":
       check buffer.readOnly
       check not buffer.isModified
 
-  test "Forced Insert mode keeps a transaction after loading piped text":
+  test "Forced Insert mode goes on after loading piped text":
     var config = newEditorConfig()
     config.standard.forceInsertMode = true
     let e = newEditor(config, newValidationResult())
     check e.state.mode == EditorMode.Insert
-    check e.activeBuffer.inTransaction
     e.openPipedText(PipedText(text: "one\n"), show = true, readonly = false)
     check e.state.mode == EditorMode.Insert
-    check e.activeBuffer.inTransaction
+    # Typing opens it.
+    check not e.activeBuffer.inTransaction
     check not e.activeBuffer.readOnly
 
   test "Readonly piped text leaves forced Insert mode":
@@ -442,7 +442,7 @@ suite "startup_files - openStartupFiles":
         check forced.open([secret], some("one\n"), readonly = readonly).isOk
         check forced.activeBuffer.getLine(0) == "one"
         check forced.buffers.len == 1
-        check forced.activeBuffer.inTransaction == not readonly
+        check not forced.activeBuffer.inTransaction
         check forced.state.mode ==
           (if readonly: EditorMode.Normal else: EditorMode.Insert)
 
