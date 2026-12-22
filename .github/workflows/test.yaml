@@ -117,6 +117,8 @@ jobs:
     env:
       MOE_TEST_SHARD: ${{ matrix.shard }}
       MOE_TEST_SHARDS: 4
+      # test_handler.nim alone takes about 2 minutes on a slow runner.
+      MOE_TEST_TIMEOUT: 300
       # Runs in the lsp-e2e job instead so the shards never pay for
       # `nimble install lasm`.
       MOE_TEST_EXCLUDE: test_lsp_e2e_lasm.nim
