@@ -52,12 +52,29 @@ type HelpGroup* = object
     ## hand-written text pads beyond that natural max (e.g. one extra
     ## trailing space for visual breathing room).
 
-func withWindowCommands(g: HelpGroup, after = ""): HelpGroup =
+func withWindowCommands(g: HelpGroup, after = "", sidebar = false): HelpGroup =
   ## `g` with a `Ctrl-w` entry per `WindowSecondKeyCommands` row, inserted
   ## after the entry whose syntax is `after`, or appended when it is empty.
+  ## The FileTree `sidebar` cannot move to a tab page, and takes `gt` and the
+  ## like with no count.
   var windowEntries: seq[HelpEntry]
   for c in WindowSecondKeyCommands:
+    if sidebar and c.name == "window-to-tab-page":
+      continue
     windowEntries.add HelpEntry(syntax: "Ctrl-w " & c.key, description: c.desc)
+  for c in TabPageCommands:
+    let desc =
+      if sidebar and "[count]" in c.desc:
+        c.desc.split(", or ")[0]
+      else:
+        c.desc
+    windowEntries.add HelpEntry(syntax: "g " & c.key, description: desc)
+    windowEntries.add HelpEntry(syntax: "Ctrl-w g " & c.key, description: desc)
+    for k in TabPageKeys:
+      if k.name == c.name:
+        windowEntries.add HelpEntry(
+          syntax: k.key.replace("C-Page", "Ctrl-Page "), description: desc
+        )
   var at = g.entries.len
   if after.len > 0:
     at = -1
@@ -550,9 +567,7 @@ const RegisterCommands*: HelpGroup = HelpGroup(
   ]
 )
 
-# `minWidth: 9` pads one past the longest entry (`gp or gP`).
 const VisualModeCommands*: HelpGroup = HelpGroup(
-  minWidth: 9,
   entries: @[
     HelpEntry(syntax: "d or x", description: "Delete text"),
     HelpEntry(
@@ -633,13 +648,21 @@ const VisualModeCommands*: HelpGroup = HelpGroup(
     ),
     HelpEntry(syntax: "Ctrl-s", description: "Selection Range (LSP)"),
     HelpEntry(syntax: "Esc", description: "Go to Normal mode"),
-  ],
+  ]
 ).withWindowCommands(after = "Ctrl-s")
 
 const ReplaceModeCommands*: HelpGroup = HelpGroup(
   entries: @[
     HelpEntry(syntax: "Esc", description: "Go to Normal mode"),
     HelpEntry(syntax: "Backspace", description: "Undo"),
+    HelpEntry(
+      syntax: "Ctrl-Page Down",
+      description: "Go to the next tab page and keep replacing there",
+    ),
+    HelpEntry(
+      syntax: "Ctrl-Page Up",
+      description: "Go to the previous tab page and keep replacing there",
+    ),
   ]
 )
 
@@ -678,6 +701,14 @@ const InsertModeCommands*: HelpGroup = HelpGroup(
     HelpEntry(
       syntax: "Ctrl-o",
       description: "Execute one Normal mode command and return to Insert mode",
+    ),
+    HelpEntry(
+      syntax: "Ctrl-Page Down",
+      description: "Go to the next tab page and keep inserting there",
+    ),
+    HelpEntry(
+      syntax: "Ctrl-Page Up",
+      description: "Go to the previous tab page and keep inserting there",
     ),
     HelpEntry(syntax: "Ctrl-a", description: "Insert the previously inserted text"),
     HelpEntry(
@@ -873,7 +904,7 @@ const FileTreeModeCommands*: HelpGroup = HelpGroup(
     HelpEntry(syntax: ":", description: "Enter command mode"),
     HelpEntry(syntax: "Esc", description: "Clear search highlight (press twice)"),
   ]
-).withWindowCommands()
+).withWindowCommands(sidebar = true)
 
 const BufferManagerModeCommands*: HelpGroup = HelpGroup(
   entries: @[
@@ -1369,6 +1400,10 @@ proc renderCommandModeHead*(): seq[HelpLine] {.compileTime.} =
       helpEntriesFor("bd") & helpEntriesFor("vs") & helpEntriesFor("sp") &
       helpEntriesFor("only") & helpEntriesFor("filetree") & helpEntriesFor("filer") &
       helpEntriesFor("cd") & helpEntriesFor("pwd"),
+    helpEntriesFor("tabnew") & helpEntriesFor("tabnext") & helpEntriesFor("tabprevious") &
+      helpEntriesFor("tabfirst") & helpEntriesFor("tablast") & helpEntriesFor(
+      "tabclose"
+    ) & helpEntriesFor("tabonly") & helpEntriesFor("tabmove") & helpEntriesFor("tabs"),
     helpEntriesFor("theme") & helpEntriesFor("syntax") & helpEntriesFor("nohlsearch") &
       helpEntriesFor("stripwhitespace"),
   ]

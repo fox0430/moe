@@ -31,7 +31,7 @@
 ## commandId back into `:<cmdlineName>` so the full command-line parser (and
 ## its modified-buffer safety checks) runs.
 
-import std/[tables, sequtils, options, strutils]
+import std/[tables, sequtils, options]
 
 import command_line, command_line_commands
 import types/command_config_types
@@ -95,18 +95,19 @@ const keyMappableCommandModeAliases*: seq[KeyMappableCommandAlias] = block:
   s
 
 proc fullCommandName*(name: string): string =
-  ## `name` lowercased, with an abbreviation (`noh`) spelled out (`nohlsearch`).
-  result = name.toLowerAscii()
+  ## `name` as it is looked up, with an abbreviation (`noh`) spelled out (`nohlsearch`).
+  result = name.commandLookupName
   if result in CommandAbbreviations:
     result = CommandAbbreviations[result].name
 
 proc resolveCommandName*(name: string): Option[CommandLineAction] =
-  ## Resolve a command name string, or an abbreviation of one, to a
-  ## CommandLineAction. Returns none if the name is not recognized.
+  ## Resolve a command name string, or a short form the `:` line accepts
+  ## (`noh`, `tabn`), to a CommandLineAction. Returns none if the name is not
+  ## recognized.
   let full = fullCommandName(name)
   if full in CommandNameTable:
     return some(CommandNameTable[full])
-  return none(CommandLineAction)
+  return builtinAction(full)
 
 proc canonicalCommandName*(action: CommandLineAction): Option[string] =
   ## Reverse lookup of `CommandNameTable`: return the canonical long-form
@@ -120,7 +121,7 @@ proc canonicalCommandName*(action: CommandLineAction): Option[string] =
 proc isDefaultCommandAlias*(alias: string): bool =
   ## True if `alias` names a built-in default command alias, i.e. the set
   ## registered by `loadDefaultConfig`.
-  let key = alias.toLowerAscii()
+  let key = alias.commandLookupName
   for spec in CommandLineCommandTable:
     if spec.action.isSome and not spec.isTomlOnly and spec.name == key:
       return true
@@ -138,7 +139,7 @@ proc addAlias*(
     config: CommandConfig, alias: string, action: CommandLineAction, description = ""
 ) =
   ## Add a command alias with optional description
-  let key = alias.toLowerAscii()
+  let key = alias.commandLookupName
   config.aliases[key] = action
   if description.len > 0:
     config.aliasDescriptions[key] = description
@@ -147,7 +148,7 @@ proc addAlias*(
 
 proc removeAlias*(config: CommandConfig, alias: string) =
   ## Remove a command alias and its description
-  let key = alias.toLowerAscii()
+  let key = alias.commandLookupName
   config.aliases.del(key)
   config.aliasDescriptions.del(key)
 
@@ -155,7 +156,7 @@ proc addShellCommand*(
     config: CommandConfig, name: string, command: string, description = ""
 ) =
   ## Add a shell command definition with optional description
-  config.shellCommands[name.toLowerAscii()] =
+  config.shellCommands[name.commandLookupName] =
     ShellCommandEntry(command: command, description: description)
 
 proc disableCommand*(config: CommandConfig, action: CommandLineAction) =

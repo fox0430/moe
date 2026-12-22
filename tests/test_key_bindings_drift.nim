@@ -205,6 +205,14 @@ suite "key bindings — command name drift detection":
     for a in WindowSecondKeyAlternates:
       if not WindowSecondKeyCommands.anyIt(it.key == a.key):
         problems.add("alternates for an unknown key: " & a.key)
+    for (key, name, _, _) in TabPageCommands:
+      if name notin registered or
+          windowGKeyToHandlerResult(parseKeyCombo(key).get).isNone:
+        problems.add("does not resolve after C-w g: " & key)
+    for (key, name) in TabPageKeys:
+      if name notin registered or
+          tabPageKeyToHandlerResult(parseKeyCombo(key).get).isNone:
+        problems.add("does not resolve: " & key)
     # `C-w C-c` does nothing in Vim.
     for k in ["z", "C-c"]:
       if windowSecondKeyToHandlerResult(parseKeyCombo(k).get).isSome:

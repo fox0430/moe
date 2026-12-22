@@ -189,6 +189,8 @@ proc bindVisualModes*(registry: KeyBindingRegistry) =
     for c in WindowSecondKeyCommands:
       for key in windowSecondKeys(c.key):
         registry.bindKey(mode, "C-w " & key, c.name)
+    for (key, cmd) in tabPageBindings():
+      registry.bindKey(mode, key, cmd)
   for (key, cmd) in VisualOnlyBindings & VisualSwitchBindings:
     registry.bindKey(EditorMode.Visual, key, cmd)
   for (key, cmd) in VisualBlockOnlyBindings:

@@ -23,7 +23,7 @@
 ## a single mode-list loop.
 
 import ../modes
-import ./registry
+import ./[registry, window_commands]
 
 const InsertReplaceBindings: seq[tuple[key, cmd: string]] =
   @[("Escape", "switch-to-normal"), ("C-c", "switch-to-normal")]
@@ -32,4 +32,6 @@ proc bindInsertAndReplaceModes*(registry: KeyBindingRegistry) =
   ## Apply default Insert and Replace mode bindings.
   for mode in [EditorMode.Insert, EditorMode.Replace]:
     for (key, cmd) in InsertReplaceBindings:
+      registry.bindKey(mode, key, cmd)
+    for (key, cmd) in TabPageKeys:
       registry.bindKey(mode, key, cmd)

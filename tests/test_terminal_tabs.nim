@@ -707,6 +707,67 @@ suite "Terminal tabs - closing a window keeps its session":
 
     e.checkSessionKept(termBuf)
 
+suite "Terminal tabs - tab pages":
+  for command in ["tabclose 2", "tabonly"]:
+    test ":" & command & " takes an ended session and leaves a running one":
+      for ended in [true, false]:
+        let e = createTestEditor()
+        let fileWin = e.activeWindow
+        require e.newTabPage().isOk
+        let termBuf = registerFakeTerminal(e, "bash")
+        if ended:
+          e.endJob(termBuf.id)
+        require e.goToWindow(fileWin)
+
+        e.runCommand(command)
+
+        check e.tabPages.len == 1
+        check e.activeWindow == fileWin
+        check e.terminalStates.hasKey(termBuf.id) == not ended
+        check e.bufferById(termBuf.id).isSome == not ended
+
+  test ":tabclose leaves the session the current tab page shows":
+    let e = createTestEditor()
+    let fileWin = e.activeWindow
+    require e.newTabPage().isOk
+    let termBuf = registerFakeTerminal(e, "bash")
+    discard e.enterNormal()
+
+    e.runCommand("tabclose")
+
+    check e.tabPages.len == 1
+    check e.activeWindow == fileWin
+    check e.state.mode == EditorMode.Normal
+    check e.terminalStates.hasKey(termBuf.id)
+
+  test "Ctrl-w g t goes from a running job, and coming back resumes it":
+    let e = createTestEditor()
+    let fileWin = e.activeWindow
+    require e.newTabPage().isOk
+    let termBuf = registerFakeTerminal(e, "bash")
+    let termWin = e.activeWindow
+    for key in ["C-w", "g", "t"]:
+      discard e.handleKeyCombo(parseKeyCombo(key).get)
+    check e.activeWindow == fileWin
+    check e.state.mode == EditorMode.Normal
+    for key in ["g", "t"]:
+      discard e.handleKeyCombo(parseKeyCombo(key).get)
+    check e.activeWindow == termWin
+    e.checkOnSession(termWin, termBuf)
+    check e.state.mode == EditorMode.Terminal
+
+  test "Ctrl-w T moves a running job's window":
+    let e = createTestEditor()
+    require e.vsplit().isOk
+    let termBuf = registerFakeTerminal(e, "bash")
+    let termWin = e.activeWindow
+    for key in ["C-w", "T"]:
+      discard e.handleKeyCombo(parseKeyCombo(key).get)
+    check e.tabPages.len == 2
+    check e.activeWindow == termWin
+    e.checkOnSession(termWin, termBuf)
+    check e.state.mode == EditorMode.Terminal
+
 proc quits(e: Editor, command: string): bool =
   ## Whether the Command line `command` ends the editor.
   discard e.handleKeyCombo(charKey(":"))

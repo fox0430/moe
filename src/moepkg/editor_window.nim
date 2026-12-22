@@ -30,6 +30,7 @@ import
   editorconfig_helper,
   highlight_config,
   buffer_load_config,
+  editor_config_reload,
   editor_window_layout,
   editor_window_tab,
   editor_mode,
@@ -91,6 +92,7 @@ proc syncActiveWindow*(e: Editor, checkCursor = true) =
     if left.modeState.kind == mskNone:
       left.keepAim(e.state.tabStop)
     e.endConfigEdit(left)
+    left.clearKeySequence()
   e.state.activeWindow = e.activeWindow
   if left != e.activeWindow:
     # Only a move lands typing: a window that comes to take it while the focus
@@ -99,6 +101,10 @@ proc syncActiveWindow*(e: Editor, checkCursor = true) =
     if checkCursor:
       e.checkWindowCursor(e.activeWindow)
   e.motionController.bindToWindow(e.activeWindow)
+  if left != nil and left != e.activeWindow:
+    # An edit a mapping made has had no key loop to apply it. Last, as applying
+    # may change the mode of the window entered.
+    e.applyPendingConfigEdit(left)
 
 proc setActiveWindowScreenCursor*(e: Editor, window: EditorWindow) =
   ## Calculate and set screen cursor position for the active window
@@ -227,12 +233,11 @@ proc viewerOrigin*(
   )
 
 proc splitOrigin(
-    e: Editor
+    e: Editor, win: EditorWindow
 ): tuple[viewport: ViewPort, cursor: BufferPosition, fresh: bool] =
-  ## Where a split of the active window's tab starts. A viewer's own position
+  ## Where a split of the tab of `win` starts. A viewer's own position
   ## is in its listing; the tab's is in its entry while the window is still on
   ## that tab. `fresh` when it has none and comes to the tab anew.
-  let win = e.activeWindow
   if win.viewerEntry.isNone:
     return (win.viewport, win.cursor, false)
   let entry = win.viewerEntry.get
@@ -244,7 +249,11 @@ proc splitOrigin(
   # A split starts in Normal.
   let origin = e.viewerOrigin(entry, tab, EditorMode.Normal)
   (
-    ViewPort(topLine: origin.topLine, leftCell: entry.originLeftCell),
+    ViewPort(
+      topLine: origin.topLine,
+      topWrapOffset: entry.originTopWrapOffset,
+      leftCell: entry.originLeftCell,
+    ),
     origin.cursor,
     false,
   )
@@ -334,6 +343,18 @@ proc tabWindow(buf: TextBuffer, viewport: ViewPort): EditorWindow =
     wrapCountCache: WrapCountCache(),
   )
 
+proc startFreshWindow(e: Editor, win: EditorWindow, buf: TextBuffer) =
+  ## Bring up `win`, the active window, on `buf`'s tab as the split of no other:
+  ## a lone sidebar has no jumps or alternate to hand on.
+  e.placeInTab(win, buf)
+  # Placed in what the tab shows, which may not be `buf`: a Terminal-Normal copy.
+  # The tab's mode first, so typing lands only where it can go on.
+  e.deriveTabMode(win)
+  e.syncActiveWindow(checkCursor = false)
+  e.centerCursorLine(win)
+  e.state.previousMode = EditorMode.Normal
+  e.setActiveWindowScreenCursor(win)
+
 proc openWindowBesideSidebar*(e: Editor, buf: TextBuffer): Result[void, string] =
   ## Open a window on `buf`'s tab right of the active sidebar and focus it, for
   ## when the sidebar is the only window.
@@ -356,14 +377,7 @@ proc openWindowBesideSidebar*(e: Editor, buf: TextBuffer): Result[void, string] 
   e.windowManager.windows.insert(win, sideIndex + 1)
   e.windowManager.activeWindowIndex = sideIndex + 1
 
-  e.placeInTab(win, buf)
-  # Placed in what the tab shows, which may not be `buf`: a Terminal-Normal copy.
-  # The tab's mode first, so typing lands only where it can go on.
-  e.deriveTabMode(win)
-  e.syncActiveWindow(checkCursor = false)
-  e.centerCursorLine(win)
-  e.state.previousMode = EditorMode.Normal
-  e.setActiveWindowScreenCursor(win)
+  e.startFreshWindow(win, buf)
   ok()
 
 proc roomForVsplit*(e: Editor): Result[(), string] =
@@ -413,7 +427,7 @@ proc vsplitWithBuffer*(
   e.saveActiveWindowState()
 
   let
-    origin = e.splitOrigin()
+    origin = e.splitOrigin(e.activeWindow)
     originWindow = e.activeWindow
   let bufferResult = e.windowManager.vsplitWithBuffer(
     e.tabBuffer(e.activeWindow), origin.viewport, origin.cursor, buffer, right
@@ -484,7 +498,7 @@ proc hsplitWithBuffer*(
   e.saveActiveWindowState()
 
   let
-    origin = e.splitOrigin()
+    origin = e.splitOrigin(e.activeWindow)
     originWindow = e.activeWindow
     previousWindow = e.windowManager.previousWindow
   let bufferResult = e.windowManager.hsplitWithBuffer(
@@ -619,14 +633,32 @@ proc swapWindow*(e: Editor) =
   e.windowManager.swapWindows()
   e.syncActiveWindow()
 
-proc enterTabPage(e: Editor, page: EditorWindowManager) =
-  ## Show `page`. Its windows are fitted to the screen at once, or the cursor
-  ## would scroll by heights from before a resize.
+proc showTabPage(e: Editor, page: EditorWindowManager) =
+  ## Make `page` the current one; the caller syncs its active window. Its
+  ## windows are fitted to the screen at once, or the cursor would scroll by
+  ## heights from before a resize. The tab page left is the one `g<Tab>` goes
+  ## back to. If it closed, that stays as it was, or is none when it is `page`.
+  if e.currentTabPage in e.tabPages:
+    e.lastTabPage = e.currentTabPage
+  elif e.lastTabPage == page:
+    e.lastTabPage = nil
   e.currentTabPage = page
   if e.screenSize.width > 0 and e.screenSize.height > 0:
     page.fitArea(e.windowArea, e.windowStatus)
+
+proc enterTabPage(e: Editor, page: EditorWindowManager) =
+  ## Show `page` and hand the focus to its active window.
+  e.showTabPage(page)
   e.syncActiveWindow()
   e.setActiveWindowScreenCursor(e.activeWindow)
+
+proc goToTabPage*(e: Editor, page: EditorWindowManager) =
+  ## Go to `page`, ending the mode of the window left behind.
+  if page == e.currentTabPage:
+    return
+  e.finalizeModeForFocusMove()
+  e.saveActiveWindowState()
+  e.enterTabPage(page)
 
 proc goToWindow*(e: Editor, win: EditorWindow): bool =
   ## Hand the focus to `win`, going to its tab page first, as Vim's
@@ -638,10 +670,8 @@ proc goToWindow*(e: Editor, win: EditorWindow): bool =
   if page == e.windowManager:
     e.focusWindow(index)
     return true
-  e.finalizeModeForFocusMove()
-  e.saveActiveWindowState()
   page.activateWindow(index)
-  e.enterTabPage(page)
+  e.goToTabPage(page)
   true
 
 proc standsWithout*(page: EditorWindowManager, win: EditorWindow): bool =
@@ -668,13 +698,16 @@ proc othersStand*(e: Editor, win: EditorWindow): bool =
   let page = e.tabPageOf(win)
   page.isNil or page.standsWithout(win) or e.otherTabPageStands(page)
 
-proc removeTabPage(e: Editor, page: EditorWindowManager) =
-  ## Drop `page` with its windows. From the current one, go to the tab page
-  ## on its right, else on its left, as Vim does when one closes.
+proc removeTabPage*(e: Editor, page: EditorWindowManager) =
+  ## Drop `page`, not the only one, with its windows. From the current one, go
+  ## to the tab page on its right, else on its left, as Vim does when one
+  ## closes; as for `closeWindowOf`, the caller ends the mode first.
   let index = e.tabPages.find(page)
   for win in page.windows:
     e.releaseTabLines(win)
   e.tabPages.delete(index)
+  if page == e.lastTabPage:
+    e.lastTabPage = nil
   if page == e.currentTabPage:
     e.enterTabPage(e.tabPages[min(index, e.tabPages.high)])
 
@@ -736,6 +769,132 @@ proc closeWindow*(e: Editor): bool =
   ## Close the active window
   ## Returns true if editor should quit (last window closed)
   e.closeWindowOf(e.activeWindow)
+
+proc closeOtherWindows*(e: Editor) =
+  ## Close every window of the tab page but the active one, as Vim's `:only`.
+  for win in e.windowManager.windows:
+    if win != e.activeWindow:
+      e.releaseTabLines(win)
+  e.windowManager.onlyWindow()
+  e.syncActiveWindow()
+  e.setActiveWindowScreenCursor(e.activeWindow)
+
+proc addTabPage(e: Editor, win: EditorWindow, index: int) =
+  ## Insert a tab page of `win` alone, filling the area, at `index` and show it.
+  ## The caller syncs `win`, once its mode is settled.
+  let area = e.windowManager.area
+  if area.width > 0 and area.height > 0:
+    win.viewport.x = 0
+    win.viewport.y = area.top
+    win.viewport.width = area.width
+    win.viewport.height = area.height
+  let page = EditorWindowManager(windows: @[win], area: area)
+  e.tabPages.insert(page, index)
+  e.showTabPage(page)
+
+proc splitSource(e: Editor): Option[EditorWindow] =
+  ## The window a new tab page is split off: the active one, or from the
+  ## FileTree sidebar the one it serves; none when the sidebar is alone.
+  if not e.activeWindow.isSidebar:
+    return some(e.activeWindow)
+  let served = e.sidebarTarget()
+  if served >= 0:
+    some(e.windowManager.windows[served])
+  else:
+    none(EditorWindow)
+
+proc openTabPage(e: Editor, buf: TextBuffer, asJump: bool) =
+  ## Show `buf` in a new tab page right of the current one, in a window made as
+  ## a split of `splitSource`, if any. With `asJump`, Ctrl-o comes back from it.
+  e.finalizeModeForFocusMove()
+  e.saveActiveWindowState()
+  let
+    splitOff = e.splitSource()
+    size = e.activeWindow.viewport
+    win = tabWindow(
+      buf, ViewPort(x: size.x, y: size.y, width: size.width, height: size.height)
+    )
+  if splitOff.isNone:
+    e.registerSplitBuffer(buf, applyConfig = false, context = "openTabPage")
+    e.addTabPage(win, e.tabPageIndex + 1)
+    e.startFreshWindow(win, buf)
+    return
+  let
+    source = splitOff.get
+    here = source.jumpHere
+    origin = e.splitOrigin(source)
+  if buf.id == source.tabBufferId:
+    win.cursor = origin.cursor
+    win.viewport.restoreViewState(origin.viewport.viewState)
+  e.registerSplitBuffer(buf, applyConfig = false, context = "openTabPage")
+  e.addTabPage(win, e.tabPageIndex + 1)
+  e.startSplitWindow(win, source, origin.fresh)
+  if asJump:
+    e.markSplitJump(source, here)
+
+proc newTabPage*(e: Editor, path = none(string)): Result[(), string] =
+  ## Open `path`, or a new empty buffer, in a new tab page, as Vim's `:tabnew`.
+  ## Unlike a split's, the window left keeps its alternate, as in Vim.
+  let buf =
+    if path.isSome:
+      ?e.loadSplitBuffer(path.get)
+    else:
+      newTextBuffer()
+  e.openTabPage(buf, asJump = true)
+  ok(())
+
+proc splitToTabPage*(e: Editor) =
+  ## Show the tab of `splitSource` in a new tab page as well, for a viewer to
+  ## cover. A lone FileTree sidebar has none: the last opened buffer then.
+  let
+    source = e.splitSource()
+    beside = e.tabBesideLoneSidebar()
+  # Not `beside.get(newTextBuffer())`, which would use up a buffer number.
+  let buf =
+    if source.isSome:
+      e.tabBuffer(source.get)
+    elif beside.isSome:
+      beside.get
+    else:
+      newTextBuffer()
+  e.openTabPage(buf, asJump = false)
+
+proc moveWindowToTabPage*(e: Editor, number = 0): Result[(), string] =
+  ## Move the active window to a new tab page, as Vim's CTRL-W T: right of the
+  ## current one, or the one `number` counts, from 1. The window stays the
+  ## same, with its jump list, alternate and viewer.
+  let
+    page = e.windowManager
+    win = e.activeWindow
+  if win.isSidebar:
+    return err("Cannot move the file tree to another tab page")
+  # The FileTree sidebar cannot be left alone.
+  if not page.standsWithout(win):
+    # Vim says so with no error.
+    e.state.statusMessage = "Already only one window"
+    return ok(())
+  e.finalizeModeForFocusMove()
+  e.saveActiveWindowState()
+  discard page.closeWindowAt(
+    page.activeWindowIndex,
+    e.windowStatus,
+    splitRight = e.config.standard.splitRight,
+    splitBelow = e.config.standard.splitBelow,
+  )
+  let index =
+    if number > 0:
+      min(number - 1, e.tabPages.len)
+    else:
+      e.tabPageIndex + 1
+  e.addTabPage(win, index)
+  e.syncActiveWindow()
+  e.setActiveWindowScreenCursor(win)
+  ok(())
+
+proc moveTabPage*(e: Editor, index: int) =
+  ## Put the current tab page at `index` among the others.
+  e.tabPages.delete(e.tabPageIndex)
+  e.tabPages.insert(e.currentTabPage, clamp(index, 0, e.tabPages.len))
 
 proc closeFileTree*(e: Editor) =
   ## Close the FileTree sidebar, the active window. Alone in its tab page, it

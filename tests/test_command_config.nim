@@ -23,6 +23,7 @@ import std/[unittest, tables, options]
 
 import ../src/moepkg/command_config {.all.}
 import ../src/moepkg/command_line {.all.}
+import ../src/moepkg/command_line_commands
 
 suite "CommandConfig - newCommandConfig":
   test "Creates config with empty aliases":
@@ -381,6 +382,16 @@ suite "resolveCommandName":
     check resolveCommandName("noh") == some(claClearSearchHighlight)
     check resolveCommandName("NOHL") == some(claClearSearchHighlight)
     check resolveCommandName("no").isNone
+
+  test "Resolves every name the command line runs":
+    for spec in CommandLineCommandTable:
+      if spec.action.isSome:
+        checkpoint spec.name
+        check resolveCommandName(spec.name) == spec.action
+    check resolveCommandName("tabn") == some(claTabNext)
+    check resolveCommandName("tabN") == some(claTabPrevious)
+    check resolveCommandName("q") == some(claQuit)
+    check resolveCommandName("q!").isNone
 
   test "Returns none for unknown command":
     check resolveCommandName("nonexistent").isNone

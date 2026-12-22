@@ -58,6 +58,11 @@ type PassthroughKind* = enum
   ptOnlyWindow
   ptSplitWindow
   ptVSplitWindow
+  ptWindowToTabPage
+  # tab.page.*
+  ptTabPageNext
+  ptTabPagePrev
+  ptTabPageLastUsed
   # file.*
   ptSave
   ptSaveAndQuit
@@ -118,7 +123,7 @@ const WindowResizeCountUnsupported* = "A window resize count is not supported"
 
 const EndsVisualOnFocusChange* = {
   ptNextWindow, ptPrevWindow, ptMoveWindowLeft, ptMoveWindowDown, ptMoveWindowUp,
-  ptMoveWindowRight,
+  ptMoveWindowRight, ptTabPageNext, ptTabPagePrev, ptTabPageLastUsed, ptWindowToTabPage,
 }
   ## Visual ends when the focus moves (`syncActiveWindow`), so with no window
   ## to go to the selection is kept, as in Vim.
@@ -135,6 +140,10 @@ proc countError*(k: PassthroughKind): string =
     WindowResizeCountUnsupported
   else:
     ""
+
+const KeepsTyping* = {ptTabPageNext, ptTabPagePrev, ptTabPageLastUsed}
+  ## Run from Insert and Replace, which go on in the tab page gone to, as Vim's
+  ## CTRL-PageDown there.
 
 const KeepsVisual* = {
   ptLspSelectionRange, ptMaximizeWindowHeight, ptIncreaseWindowHeight,
@@ -192,6 +201,14 @@ proc lookupPassthrough*(commandId: string): Option[PassthroughKind] =
     some(ptSplitWindow)
   of "window.vsplit":
     some(ptVSplitWindow)
+  of "window.to.tab.page":
+    some(ptWindowToTabPage)
+  of "tab.page.next":
+    some(ptTabPageNext)
+  of "tab.page.prev":
+    some(ptTabPagePrev)
+  of "tab.page.last.used":
+    some(ptTabPageLastUsed)
   of "file.save":
     some(ptSave)
   of "file.save.and.quit":
@@ -239,8 +256,9 @@ proc lookupPassthrough*(commandId: string): Option[PassthroughKind] =
   else:
     none(PassthroughKind)
 
-proc toHandlerResult*(k: PassthroughKind): HandlerResult =
-  ## Translate a PassthroughKind into its canonical HandlerResult.
+proc toHandlerResult*(k: PassthroughKind, count = 0): HandlerResult =
+  ## Translate a PassthroughKind into its canonical HandlerResult. `count` is
+  ## the one typed before the key, 0 for none, for the commands that take one.
   case k
   of ptTerminalQuit:
     HandlerResult(kind: hrTerminalQuit)
@@ -285,6 +303,14 @@ proc toHandlerResult*(k: PassthroughKind): HandlerResult =
     HandlerResult(kind: hrHSplit, hsplitFilename: none(string))
   of ptVSplitWindow:
     HandlerResult(kind: hrVSplit, vsplitFilename: none(string))
+  of ptWindowToTabPage:
+    HandlerResult(kind: hrTabPage, tabPageOp: tpMoveWindow, tabPageCount: count)
+  of ptTabPageNext:
+    HandlerResult(kind: hrTabPage, tabPageOp: tpGo, tabPageCount: count)
+  of ptTabPagePrev:
+    HandlerResult(kind: hrTabPage, tabPageOp: tpBack, tabPageCount: count)
+  of ptTabPageLastUsed:
+    HandlerResult(kind: hrTabPage, tabPageOp: tpLastUsed)
   of ptSave:
     HandlerResult(kind: hrSave, saveFilename: none(string), forceSave: false)
   of ptSaveAndQuit:
@@ -337,16 +363,33 @@ proc toHandlerResult*(k: PassthroughKind): HandlerResult =
   of ptLspDocumentSymbol:
     HandlerResult(kind: hrLspDocumentSymbol)
 
+proc namedPassthrough(name: string): Option[HandlerResult] =
+  let commandId = actionCommandId(name)
+  if commandId.isNone:
+    return none(HandlerResult)
+  let passthrough = lookupPassthrough(commandId.get)
+  if passthrough.isNone:
+    return none(HandlerResult)
+  some(passthrough.get.toHandlerResult())
+
+proc windowGKeyToHandlerResult*(key: KeyCombo): Option[HandlerResult] =
+  ## `windowSecondKeyToHandlerResult` for the key after `C-w g`.
+  for c in TabPageCommands:
+    if parseKeyCombo(c.key) == some(key):
+      return namedPassthrough(c.name)
+  none(HandlerResult)
+
+proc tabPageKeyToHandlerResult*(key: KeyCombo): Option[HandlerResult] =
+  ## HandlerResult for a `TabPageKeys` key, none for any other.
+  for c in TabPageKeys:
+    if parseKeyCombo(c.key) == some(key):
+      return namedPassthrough(c.name)
+  none(HandlerResult)
+
 proc windowSecondKeyToHandlerResult*(key: KeyCombo): Option[HandlerResult] =
   ## HandlerResult for a `C-w <key>` second key, resolved through the same
   ## command names as the Normal-mode bindings. None for unknown keys.
   for c in WindowSecondKeyCommands:
     if windowSecondKeys(c.key).anyIt(parseKeyCombo(it) == some(key)):
-      let commandId = actionCommandId(c.name)
-      if commandId.isNone:
-        return none(HandlerResult)
-      let passthrough = lookupPassthrough(commandId.get)
-      if passthrough.isNone:
-        return none(HandlerResult)
-      return some(passthrough.get.toHandlerResult())
+      return namedPassthrough(c.name)
   none(HandlerResult)

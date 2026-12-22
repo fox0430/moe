@@ -55,6 +55,15 @@ type
     claHSplit # :sp (horizontal split)
     claNew # :new (new empty buffer in horizontal split)
     claVnew # :vnew (new empty buffer in vertical split)
+    claTabNew # :tabnew, :tabedit (new tab page)
+    claTabNext # :tabnext (next tab page, or one by number)
+    claTabPrevious # :tabprevious (previous tab page)
+    claTabFirst # :tabfirst (first tab page)
+    claTabLast # :tablast (last tab page)
+    claTabClose # :tabclose (close a tab page)
+    claTabOnly # :tabonly (close all other tab pages)
+    claTabMove # :tabmove (move the tab page)
+    claTabs # :tabs (list the tab pages)
     claBufferNext # :bnext, :bn (next buffer)
     claBufferPrev # :bprev, :bp (previous buffer)
     claBufferFirst # :bfirst, :bf (first buffer)
@@ -222,6 +231,12 @@ type
       discard
     of claVnew:
       discard
+    of claTabNew:
+      tabNewFilename*: Option[string]
+    of claTabNext, claTabPrevious, claTabClose, claTabOnly, claTabMove:
+      tabPageArg*: string # Which tab page, as typed: `2`, `+1`, `$`, `#` or none
+    of claTabFirst, claTabLast, claTabs:
+      discard
     of claBufferNext, claBufferPrev, claBufferFirst, claBufferLast:
       discard
     of claBufferDelete:
@@ -333,6 +348,10 @@ type
     of claUnknown:
       errorMessage*: string
 
+const TabPageArgActions* =
+  {claTabNext, claTabPrevious, claTabClose, claTabOnly, claTabMove}
+  ## Actions that take which tab page (`TabPageOp`).
+
 const JumpActions* = {claDeleteLines, claSubstitute}
   ## Actions that mark where they start as a jump, as Vim's setpcmark. :s
   ## marks it once it finds a match, with `n` too.
@@ -355,6 +374,7 @@ const ArgumentRequiredActions* = {
   claLspExecuteCommand, # requires command
   claVSplit, # optional but user may want to specify file
   claHSplit, # optional but user may want to specify file
+  claTabNew, # optional but user may want to specify file
   claFiler, # optional but user may want to specify path
   claChangeDir, # optional but user may want to specify path
   claTerminal, # optional but user may want to specify command
@@ -383,14 +403,16 @@ const ArgumentRequiredActions* = {
 const NoArgumentActions* = {
   claQuit, claQuitAll, claSave, claSaveAll, claSaveAndQuit, claSaveIfModifiedAndQuit,
   claSaveAllAndQuit, claEnew, claHelp, claRegisters, claUndo, claRedo, claDeleteLines,
-  claNew, claVnew, claBufferNext, claBufferPrev, claBufferFirst, claBufferLast,
-  claStripWhitespace, claLogViewer, claJobs, claQuickRun, claBufferManager,
-  claBackupManager, claRecoveryManager, claRecentFile, claClearSearchHighlight,
-  claBackground, claJumpList, claChanges, claBookmarks, claVersion, claPrintWorkingDir,
-  claConflictNext, claConflictPrev, claBuild, claDebug, claConfig, claPutConfigFile,
-  claLspLog, claLspFormat, claLspRestart, claLspFold, claLspCallHierarchyIncoming,
-  claLspCallHierarchyOutgoing, claMapclear, claNmapclear, claImapclear, claVmapclear,
-  claRmapclear, claCmapclear, claOnlyWindow, claEditConfigFile, claCquit, claRestart,
+  claNew, claVnew, claTabNext, claTabPrevious, claTabFirst, claTabLast, claTabClose,
+  claTabOnly, claTabMove, claTabs, claBufferNext, claBufferPrev, claBufferFirst,
+  claBufferLast, claStripWhitespace, claLogViewer, claJobs, claQuickRun,
+  claBufferManager, claBackupManager, claRecoveryManager, claRecentFile,
+  claClearSearchHighlight, claBackground, claJumpList, claChanges, claBookmarks,
+  claVersion, claPrintWorkingDir, claConflictNext, claConflictPrev, claBuild, claDebug,
+  claConfig, claPutConfigFile, claLspLog, claLspFormat, claLspRestart, claLspFold,
+  claLspCallHierarchyIncoming, claLspCallHierarchyOutgoing, claMapclear, claNmapclear,
+  claImapclear, claVmapclear, claRmapclear, claCmapclear, claOnlyWindow,
+  claEditConfigFile, claCquit, claRestart,
 }
 
 static:

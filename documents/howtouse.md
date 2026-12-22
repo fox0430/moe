@@ -246,7 +246,16 @@ Text piped into moe, as in `ls | moe`, opens in a buffer without a name once the
 | <kbd>**Ctrl**</kbd> <kbd>**w**</kbd> <kbd>**<**</kbd> | Decrease window width |
 | <kbd>**Ctrl**</kbd> <kbd>**w**</kbd> <kbd>**=**</kbd> | Equalize all window sizes |
 | <kbd>**Ctrl**</kbd> <kbd>**w**</kbd> <kbd>**x**</kbd> | Swap window with next window |
+| <kbd>**Ctrl**</kbd> <kbd>**w**</kbd> <kbd>**T**</kbd> | Move the window to a new tab page |
 | <kbd>**Ctrl**</kbd> <kbd>**w**</kbd> <kbd>**n**</kbd> | Create a new empty buffer in a horizontally split window |
+| <kbd>**g**</kbd> <kbd>**t**</kbd> | Go to the next tab page, or to tab page [count] |
+| <kbd>**Ctrl**</kbd> <kbd>**w**</kbd> <kbd>**g**</kbd> <kbd>**t**</kbd> | Go to the next tab page, or to tab page [count] |
+| <kbd>**Ctrl**</kbd> <kbd>**Page Down**</kbd> | Go to the next tab page, or to tab page [count] |
+| <kbd>**g**</kbd> <kbd>**T**</kbd> | Go to the previous tab page, or [count] to the left |
+| <kbd>**Ctrl**</kbd> <kbd>**w**</kbd> <kbd>**g**</kbd> <kbd>**T**</kbd> | Go to the previous tab page, or [count] to the left |
+| <kbd>**Ctrl**</kbd> <kbd>**Page Up**</kbd> | Go to the previous tab page, or [count] to the left |
+| <kbd>**g**</kbd> <kbd>**Tab**</kbd> | Go to the tab page last gone from |
+| <kbd>**Ctrl**</kbd> <kbd>**w**</kbd> <kbd>**g**</kbd> <kbd>**Tab**</kbd> | Go to the tab page last gone from |
 | <kbd>**/**</kbd> | Search forwards for a regex, PCRE style; Vim's `\<` and `\>` go around plain text, as in `\<word\>` for the whole word; anywhere else out of a `[...]` class they are an error |
 | <kbd>**?**</kbd> | Search backwards, as / |
 | <kbd>**\\**</kbd> <kbd>**r**</kbd> | QuickRun |
@@ -395,7 +404,16 @@ A macro may run itself, as `@a` at the end of register `a`. It goes on until a k
 | <kbd>**Ctrl**</kbd> <kbd>**w**</kbd> <kbd>**<**</kbd> | Decrease window width |
 | <kbd>**Ctrl**</kbd> <kbd>**w**</kbd> <kbd>**=**</kbd> | Equalize all window sizes |
 | <kbd>**Ctrl**</kbd> <kbd>**w**</kbd> <kbd>**x**</kbd> | Swap window with next window |
+| <kbd>**Ctrl**</kbd> <kbd>**w**</kbd> <kbd>**T**</kbd> | Move the window to a new tab page |
 | <kbd>**Ctrl**</kbd> <kbd>**w**</kbd> <kbd>**n**</kbd> | Create a new empty buffer in a horizontally split window |
+| <kbd>**g**</kbd> <kbd>**t**</kbd> | Go to the next tab page, or to tab page [count] |
+| <kbd>**Ctrl**</kbd> <kbd>**w**</kbd> <kbd>**g**</kbd> <kbd>**t**</kbd> | Go to the next tab page, or to tab page [count] |
+| <kbd>**Ctrl**</kbd> <kbd>**Page Down**</kbd> | Go to the next tab page, or to tab page [count] |
+| <kbd>**g**</kbd> <kbd>**T**</kbd> | Go to the previous tab page, or [count] to the left |
+| <kbd>**Ctrl**</kbd> <kbd>**w**</kbd> <kbd>**g**</kbd> <kbd>**T**</kbd> | Go to the previous tab page, or [count] to the left |
+| <kbd>**Ctrl**</kbd> <kbd>**Page Up**</kbd> | Go to the previous tab page, or [count] to the left |
+| <kbd>**g**</kbd> <kbd>**Tab**</kbd> | Go to the tab page last gone from |
+| <kbd>**Ctrl**</kbd> <kbd>**w**</kbd> <kbd>**g**</kbd> <kbd>**Tab**</kbd> | Go to the tab page last gone from |
 | <kbd>**Esc**</kbd> | Go to Normal mode |
 <!-- AUTO-GEN:end VisualMode -->
 
@@ -411,6 +429,8 @@ A macro may run itself, as `@a` at the end of register `a`. It goes on until a k
 |:---|:---|
 | <kbd>**Esc**</kbd> | Go to Normal mode |
 | <kbd>**Backspace**</kbd> | Undo |
+| <kbd>**Ctrl**</kbd> <kbd>**Page Down**</kbd> | Go to the next tab page and keep replacing there |
+| <kbd>**Ctrl**</kbd> <kbd>**Page Up**</kbd> | Go to the previous tab page and keep replacing there |
 <!-- AUTO-GEN:end ReplaceMode -->
 
 </details>
@@ -435,6 +455,8 @@ A macro may run itself, as `@a` at the end of register `a`. It goes on until a k
 | <kbd>**Ctrl**</kbd> <kbd>**u**</kbd> | Delete the characters typed before the cursor, or else all before it but the auto-indent, or join the line above at the start |
 | <kbd>**Ctrl**</kbd> <kbd>**r**</kbd> | Signature Help (LSP) |
 | <kbd>**Ctrl**</kbd> <kbd>**o**</kbd> | Execute one Normal mode command and return to Insert mode |
+| <kbd>**Ctrl**</kbd> <kbd>**Page Down**</kbd> | Go to the next tab page and keep inserting there |
+| <kbd>**Ctrl**</kbd> <kbd>**Page Up**</kbd> | Go to the previous tab page and keep inserting there |
 | <kbd>**Ctrl**</kbd> <kbd>**a**</kbd> | Insert the previously inserted text |
 | <kbd>**Ctrl**</kbd> <kbd>**@**</kbd> OR <kbd>**Ctrl**</kbd> <kbd>**Space**</kbd> | Insert the previously inserted text and go to Normal mode |
 | <kbd>**Esc**</kbd> | Go to Normal mode |
@@ -633,6 +655,14 @@ Open the fileTree sidebar with `:filetree` command; the focus moves to it, and f
 | <kbd>**Ctrl**</kbd> <kbd>**w**</kbd> <kbd>**=**</kbd> | Equalize all window sizes |
 | <kbd>**Ctrl**</kbd> <kbd>**w**</kbd> <kbd>**x**</kbd> | Swap window with next window |
 | <kbd>**Ctrl**</kbd> <kbd>**w**</kbd> <kbd>**n**</kbd> | Create a new empty buffer in a horizontally split window |
+| <kbd>**g**</kbd> <kbd>**t**</kbd> | Go to the next tab page |
+| <kbd>**Ctrl**</kbd> <kbd>**w**</kbd> <kbd>**g**</kbd> <kbd>**t**</kbd> | Go to the next tab page |
+| <kbd>**Ctrl**</kbd> <kbd>**Page Down**</kbd> | Go to the next tab page |
+| <kbd>**g**</kbd> <kbd>**T**</kbd> | Go to the previous tab page |
+| <kbd>**Ctrl**</kbd> <kbd>**w**</kbd> <kbd>**g**</kbd> <kbd>**T**</kbd> | Go to the previous tab page |
+| <kbd>**Ctrl**</kbd> <kbd>**Page Up**</kbd> | Go to the previous tab page |
+| <kbd>**g**</kbd> <kbd>**Tab**</kbd> | Go to the tab page last gone from |
+| <kbd>**Ctrl**</kbd> <kbd>**w**</kbd> <kbd>**g**</kbd> <kbd>**Tab**</kbd> | Go to the tab page last gone from |
 <!-- AUTO-GEN:end FileTreeMode -->
 
 </details>
@@ -978,6 +1008,21 @@ bool, open the enum popup, or start editing an int/float/string/color.
 | `sp` | Horizontal split window |
 | `sp filename` | Open in a horizontal split window |
 | `only` | Close all other windows |
+| `tabnew` | Open a new tab page |
+| `tabnew filename` | Open a file in a new tab page |
+| `tabnext` | Go to the next tab page |
+| `tabnext {number\|+N\|-N\|$\|#}` | Go to a tab page by number, N to the right or left, the last, or the one last gone from |
+| `tabprevious` | Go to the previous tab page |
+| `tabprevious N` | Go N tab pages to the left |
+| `tabfirst` | Go to the first tab page |
+| `tablast` | Go to the last tab page |
+| `tabclose` | Close the tab page |
+| `tabclose {number\|+N\|-N\|$\|#}` | Close another tab page, named as for `tabnext` |
+| `tabonly` | Close all other tab pages |
+| `tabonly {number\|+N\|-N\|$\|#}` | Close all tab pages but the one named as for `tabnext` |
+| `tabmove` | Move the tab page |
+| `tabmove {number\|+N\|-N\|$\|#}` | Move the tab page after the one numbered (0 for first), N to the right or left, last, or after the one last gone from |
+| `tabs` | List the tab pages and their windows |
 | `theme themeName` | Change color theme; e.g. `theme dark` |
 | `sy[ntax] on\|off` | Turn syntax highlighting on (or `enable`) or off everywhere |
 | `noh[lsearch]` | Hide search highlights until the next search |

@@ -32,6 +32,7 @@ import
   celina_backend as celina,
   editor,
   editor_window_layout,
+  editor_window_state,
   key_bindings,
   modes,
   buffer,
@@ -76,7 +77,6 @@ import
     result_processor, command_passthrough, theme_preview,
   ]
 import prompt_line
-from config_mode import clearKeySequence
 from command_handlers/insert_commands import openTypingSession
 export command_mode_handler, search_mode_handler, cursor_util, frontend_input
 
@@ -243,10 +243,10 @@ proc handleRecentFileModeKeyCombo(e: Editor, keyCombo: KeyCombo): bool =
       hrReferencesJumpTo, hrDocumentSymbolQuit, hrDocumentSymbolJumpTo,
       hrCallHierarchyQuit, hrCallHierarchyJumpTo, hrCallHierarchyRequestIncoming,
       hrCallHierarchyRequestOutgoing, hrEnterTerminal, hrTerminalQuit, hrExecCommand,
-      hrOnlyWindow, hrEnterFileTree, hrFileTreeOpenFile, hrFileTreeQuit, hrOpenUri,
-      hrCquit, hrConflictNext, hrConflictPrev, hrMapAdd, hrMapRemove, hrMapClear,
-      hrMapList, hrPlaybackMacro, hrRepeatInsert, hrUndo, hrRedo, hrJobs, hrPickerEnter,
-      hrPickerOpen, hrSetSyntaxLanguage:
+      hrOnlyWindow, hrTabNew, hrTabPage, hrEnterFileTree, hrFileTreeOpenFile,
+      hrFileTreeQuit, hrOpenUri, hrCquit, hrConflictNext, hrConflictPrev, hrMapAdd,
+      hrMapRemove, hrMapClear, hrMapList, hrPlaybackMacro, hrRepeatInsert, hrUndo,
+      hrRedo, hrJobs, hrPickerEnter, hrPickerOpen, hrSetSyntaxLanguage:
     discard # Not expected from RecentFile mode handler
 
   # Route overlay/mode transitions through processResult so a viewer target
@@ -372,14 +372,21 @@ proc waitsForTarget(e: Editor): bool =
   e.state.pendingInput.pendingOperator.isSome or
     e.state.pendingInput.waitsForOperand(e.keyRouter.registry)
 
+proc endViewerKeys(e: Editor): bool =
+  ## Forget the half-typed keys of the active viewer. True if it waited after
+  ## a `g`.
+  result = e.activeWindow.waitsForG
+  e.activeWindow.clearKeySequence()
+
 proc endCommandForPaste(e: Editor, ended: bool): bool =
   ## A paste, bracketed or by a middle click, started (`ended` as
   ## `startNonKeyInput` gives it), ends the command being built (an operator,
-  ## a count, a register), or under an overlay, the wait of the prompt's
-  ## Ctrl-R or Ctrl-V or of a picker's `d`, `c` or `g`. True if nothing is to
-  ## be pasted: the command waited for a motion or an operand, which the paste
-  ## then takes the place of, as Vim's clearopbeep. Insert and Replace have
-  ## only the first keys of a mapping to a command, which are typed already.
+  ## a count, a register) or the `g` of a viewer, or under an overlay, the wait
+  ## of the prompt's Ctrl-R or Ctrl-V or of a picker's `d`, `c` or `g`. True if
+  ## nothing is to be pasted: the command waited for a motion or an operand,
+  ## which the paste then takes the place of, as Vim's clearopbeep. Insert and
+  ## Replace have only the first keys of a mapping to a command, which are
+  ## typed already.
   var cancelled = false
   if e.state.hasOverlay:
     result = e.state.cancelPickerPending()
@@ -388,6 +395,8 @@ proc endCommandForPaste(e: Editor, ended: bool): bool =
     result =
       e.state.mode notin {EditorMode.Insert, EditorMode.Replace} and e.waitsForTarget
     cancelled = e.state.pendingInput.cancelAll(e.keyRouter.registry)
+    if e.endViewerKeys():
+      cancelled = true
   if ended or cancelled:
     e.state.pendingInput.macroState.recordBreak()
   if result:
@@ -576,6 +585,8 @@ proc cancelKeysAtMouse(e: Editor, ended: bool) =
   if not e.state.hasOverlay and
       (e.state.mode == EditorMode.Normal or e.state.mode.isVisualAllMode):
     cancelled = e.state.pendingInput.cancelAll(e.keyRouter.registry)
+  elif not e.state.hasOverlay:
+    cancelled = e.endViewerKeys()
   if ended or cancelled:
     e.state.pendingInput.macroState.recordBreak()
 
@@ -1105,10 +1116,26 @@ proc handleWindowCommand(e: Editor, keyCombo: KeyCombo): Option[bool] =
   ## none if not a window command key.
   if e.state.pendingInput.pendingCommand == PendingWindowCmd:
     e.state.pendingInput.pendingCommand = PendingNone
+    if keyCombo == KeyCombo(isSpecial: false, char: "g"):
+      e.state.pendingInput.pendingCommand = PendingWindowGCmd
+      return some(true)
     let r = windowSecondKeyToHandlerResult(keyCombo)
     if r.isSome:
       return some(e.processResult(r.get, e.activeBuffer()))
     return some(true) # Unknown window command, cancel
+
+  if e.state.pendingInput.pendingCommand == PendingWindowGCmd:
+    e.state.pendingInput.pendingCommand = PendingNone
+    let r = windowGKeyToHandlerResult(keyCombo)
+    if r.isSome:
+      return some(e.processResult(r.get, e.activeBuffer()))
+    return some(true)
+
+  # As in the file edit modes. A Terminal job reads them itself, as in Vim.
+  if e.state.mode != EditorMode.Terminal:
+    let r = tabPageKeyToHandlerResult(keyCombo)
+    if r.isSome:
+      return some(e.processResult(r.get, e.activeBuffer()))
 
   # Check for Ctrl-w to enter window command mode
   if not keyCombo.isSpecial and kmCtrl in keyCombo.modifiers and keyCombo.char == "w":
@@ -1376,8 +1403,8 @@ proc handlePopupKeyCombo(e: Editor, keyCombo: KeyCombo): Option[bool] =
 proc handleSpecialModeWindowCommandKeyCombo(
     e: Editor, keyCombo: KeyCombo
 ): Option[bool] =
-  ## Ctrl-W window commands for special/viewer modes (those outside the
-  ## file-edit mode set). Returns some(result) if handled, none otherwise.
+  ## Ctrl-W window commands and the tab page keys for special/viewer modes
+  ## (those outside the file-edit mode set). Returns some(result) if handled, none otherwise.
   if e.state.mode in {
     EditorMode.Normal, EditorMode.Insert, EditorMode.Visual, EditorMode.VisualBlock,
     EditorMode.VisualLine, EditorMode.Replace,
@@ -1385,16 +1412,25 @@ proc handleSpecialModeWindowCommandKeyCombo(
     return none(bool)
 
   # Cancel window command mode on Escape
-  if e.state.pendingInput.pendingCommand == PendingWindowCmd and keyCombo.isSpecial and
-      keyCombo.special == skEscape:
+  if e.state.pendingInput.pendingCommand in {PendingWindowCmd, PendingWindowGCmd} and
+      keyCombo.isSpecial and keyCombo.special == skEscape:
     e.state.pendingInput.pendingCommand = PendingNone
     return some(true)
 
   let window = e.activeWindow
+  # `gt` and the like: the viewer has read the `g`.
+  let tabPageResult =
+    if window.waitsForG:
+      windowGKeyToHandlerResult(keyCombo)
+    else:
+      none(HandlerResult)
+  # These keys never reach the viewer's handler, which clears the sequence.
+  if tabPageResult.isSome:
+    window.clearKeySequence()
+    return some(e.processResult(tabPageResult.get, e.activeBuffer()))
   result = e.handleWindowCommand(keyCombo)
-  # These keys never reach the Config handler that clears the sequence.
-  if result.isSome and window.modeState.kind == mskConfig:
-    window.modeState.config.clearKeySequence()
+  if result.isSome:
+    window.clearKeySequence()
 
 proc syncCompletionOtherBuffers(e: Editor, activeBuffer: TextBuffer) =
   ## Populate completion manager's `otherBuffers` with all FileEditMode
@@ -1551,10 +1587,7 @@ proc dispatchKeyCombo(e: Editor, keyCombo: KeyCombo): bool =
   # Plain cursor movement leaves pendingApply false, avoiding a theme reread and
   # a full re-highlight of every buffer on each keystroke.
   if e.currentMode == EditorMode.Config:
-    let win = e.activeWindow
-    if win.modeState.kind == mskConfig and win.modeState.config.pendingApply:
-      e.applyConfigSettings(e.config)
-      win.modeState.config.pendingApply = false
+    e.applyPendingConfigEdit(e.activeWindow)
 
   # For LogViewer mode, update viewport to follow cursor
   # (LogViewer handles cursor directly without using MotionController)

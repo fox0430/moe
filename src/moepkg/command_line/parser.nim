@@ -40,11 +40,11 @@ proc newCommandLineParser*(): CommandLineParser =
 
 proc addAlias*(parser: CommandLineParser, alias: string, action: CommandLineAction) =
   ## Add a command alias to the parser
-  parser.aliases[alias.toLowerAscii()] = action
+  parser.aliases[alias.commandLookupName] = action
 
 proc removeAlias*(parser: CommandLineParser, alias: string) =
   ## Remove a command alias from the parser
-  parser.aliases.del(alias.toLowerAscii())
+  parser.aliases.del(alias.commandLookupName)
 
 proc clearAliases*(parser: CommandLineParser) =
   ## Clear all command aliases
@@ -98,18 +98,18 @@ proc parseName(parser: CommandLineParser, line: string, result: var ParsedComman
     if bangPos <= 0 or bangPos >= first.high:
       break splitEmbeddedBang
     let name = first[0 ..< bangPos]
-    if name != "d" and not parser.isKnownName(name.toLowerAscii()):
+    if name != "d" and not parser.isKnownName(name.commandLookupName):
       break splitEmbeddedBang
     let rest = first[bangPos + 1 ..^ 1]
     parts[0] = first[0 .. bangPos]
     parts.insert(rest, 1)
 
   # Vim ends a name at its letters, so ":bd2" is ":bd 2", ":d2" is ":d 2",
-  # ":b#" is ":b #", ":s/a/b/" is ":s /a/b/" and ":registers\"a" is
-  # ":registers \"a".
+  # ":b#" is ":b #", ":tabm+1" is ":tabm +1", ":s/a/b/" is ":s /a/b/" and
+  # ":registers\"a" is ":registers \"a".
   block splitAtNameEnd:
     let first = parts[0]
-    if parser.isKnownName(first.toLowerAscii()):
+    if parser.isKnownName(first.commandLookupName):
       break splitAtNameEnd
     var nameEnd = 0
     while nameEnd < first.len and first[nameEnd].isAlphaAscii:
@@ -125,7 +125,7 @@ proc parseName(parser: CommandLineParser, line: string, result: var ParsedComman
           # only, as Vim; `:registers/` lists the search register.
           if "substitute".startsWith(letters):
             claSubstitute
-          elif parser.aliases.getOrDefault(letters.toLowerAscii(), claUnknown) ==
+          elif parser.aliases.getOrDefault(letters.commandLookupName, claUnknown) ==
               claRegisters:
             claRegisters
           else:
@@ -133,11 +133,12 @@ proc parseName(parser: CommandLineParser, line: string, result: var ParsedComman
         elif letters == "d" and "d" notin parser.aliases:
           claDeleteLines
         else:
-          parser.aliases.getOrDefault(letters.toLowerAscii(), claUnknown)
+          parser.aliases.getOrDefault(letters.commandLookupName, claUnknown)
     if (action == claSubstitute and rest[0] == '/') or
         (action == claDeleteLines and rest.allCharsInSet(Digits)) or
         (action == claRegisters and rest[0] != '!') or
-        (action in BufferArgActions and (rest == "#" or rest.allCharsInSet(Digits))):
+        (action in BufferArgActions and (rest == "#" or rest.allCharsInSet(Digits))) or
+        (action in TabPageArgActions and rest[0] in Digits + {'+', '-', '$', '#'}):
       parts[0] = letters
       parts.insert(rest, 1)
       result.action = action
@@ -158,12 +159,12 @@ proc parseName(parser: CommandLineParser, line: string, result: var ParsedComman
   if cmd.endsWith("!"):
     result.flags.add("force")
 
-  # Look up command in aliases (case-insensitive)
+  # Look up command in aliases (`commandLookupName`)
   let baseCmd =
     if cmd.endsWith("!"):
-      cmd[0 ..^ 2].toLowerAscii()
+      cmd[0 ..^ 2].commandLookupName
     else:
-      cmd.toLowerAscii()
+      cmd.commandLookupName
   if result.action != claUnknown:
     # The name ran into its arguments, which told what it is.
     result.args = parts[1 ..^ 1]

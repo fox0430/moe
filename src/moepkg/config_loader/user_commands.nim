@@ -21,11 +21,11 @@
 ## free-form user-defined entries that map an alias name to a command
 ## (and an optional description).
 
-import std/[algorithm, options, sequtils, tables, strutils]
+import std/[algorithm, options, sequtils, tables]
 
 import pkg/parsetoml
 
-import ../[config, command_config]
+import ../[config, command_config, command_line_commands]
 
 import base, save_base
 
@@ -58,7 +58,8 @@ proc loadCommandAliasesConfig*(
       vr.addError(section & "." & key & ".command", $t["command"].kind, "string")
       continue
     let cmdName = fullCommandName(t["command"].getStr())
-    if resolveCommandName(cmdName).isNone:
+    let action = resolveCommandName(cmdName)
+    if action.isNone:
       vr.addError(section & "." & key, cmdName, "valid command name")
       continue
     var description = ""
@@ -69,8 +70,9 @@ proc loadCommandAliasesConfig*(
         vr.addError(
           section & "." & key & ".description", $t["description"].kind, "string"
         )
-    commandAliases[key.toLowerAscii()] =
-      UserCommandEntry(command: cmdName, description: description)
+    commandAliases[key.commandLookupName] = UserCommandEntry(
+      command: canonicalCommandName(action.get).get(cmdName), description: description
+    )
 
 proc loadShellCommandsConfig*(
     table: TomlTableRef,
@@ -104,7 +106,7 @@ proc loadShellCommandsConfig*(
         vr.addError(
           section & "." & key & ".description", $t["description"].kind, "string"
         )
-    shellCommands[key.toLowerAscii()] =
+    shellCommands[key.commandLookupName] =
       UserCommandEntry(command: cmd, description: description)
 
 proc loadDisabledCommandAliasesConfig*(

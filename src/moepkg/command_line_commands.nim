@@ -31,7 +31,7 @@
 ## also introduced (which still lives in `command_line/types.nim`). The
 ## default field values make the entry a runnable `:name`.
 
-import std/[options, tables]
+import std/[options, strutils, tables]
 
 import command_line/types, help_description
 
@@ -526,6 +526,176 @@ const CommandLineCommandTable*: seq[CommandLineCommandSpec] = @[
     action: some(claOnlyWindow),
     isCanonicalLong: true,
     rangeUse: ruUnsupported,
+  ),
+  # Tab pages
+  CommandLineCommandSpec(
+    name: "tabnew",
+    completionDescription: "Open a new tab page",
+    helpEntries: @[
+      HelpEntry(syntax: "tabnew", description: "Open a new tab page"),
+      HelpEntry(syntax: "tabnew filename", description: "Open a file in a new tab page"),
+    ],
+    action: some(claTabNew),
+    isCanonicalLong: true,
+    rangeUse: ruUnsupported,
+    takesFilePath: true,
+    keymapBaseDescription: "Open a new tab page",
+  ),
+  CommandLineCommandSpec(
+    name: "tabedit",
+    completionDescription: "Open a new tab page",
+    helpEntries: @[],
+    action: some(claTabNew),
+    isCanonicalLong: false,
+    takesFilePath: true,
+  ),
+  CommandLineCommandSpec(
+    name: "tabe",
+    completionDescription: "Open a new tab page",
+    helpEntries: @[],
+    action: some(claTabNew),
+    isCanonicalLong: false,
+    takesFilePath: true,
+  ),
+  CommandLineCommandSpec(
+    name: "tabnext",
+    completionDescription: "Go to the next tab page",
+    helpEntries: @[
+      HelpEntry(syntax: "tabnext", description: "Go to the next tab page"),
+      HelpEntry(
+        syntax: "tabnext {number|+N|-N|$|#}",
+        description:
+          "Go to a tab page by number, N to the right or left, the last, or the one last gone from",
+      ),
+    ],
+    action: some(claTabNext),
+    isCanonicalLong: true,
+    rangeUse: ruUnsupported,
+    keymapBaseDescription: "Go to the next tab page",
+  ),
+  CommandLineCommandSpec(
+    name: "tabn",
+    completionDescription: "Go to the next tab page",
+    helpEntries: @[],
+    action: some(claTabNext),
+    isCanonicalLong: false,
+  ),
+  CommandLineCommandSpec(
+    name: "tabprevious",
+    completionDescription: "Go to the previous tab page",
+    helpEntries: @[
+      HelpEntry(syntax: "tabprevious", description: "Go to the previous tab page"),
+      HelpEntry(syntax: "tabprevious N", description: "Go N tab pages to the left"),
+    ],
+    action: some(claTabPrevious),
+    isCanonicalLong: true,
+    rangeUse: ruUnsupported,
+    keymapBaseDescription: "Go to the previous tab page",
+  ),
+  CommandLineCommandSpec(
+    name: "tabp",
+    completionDescription: "Go to the previous tab page",
+    helpEntries: @[],
+    action: some(claTabPrevious),
+    isCanonicalLong: false,
+  ),
+  CommandLineCommandSpec(
+    name: "tabNext",
+    completionDescription: "Go to the previous tab page",
+    helpEntries: @[],
+    action: some(claTabPrevious),
+    isCanonicalLong: false,
+  ),
+  CommandLineCommandSpec(
+    name: "tabfirst",
+    completionDescription: "Go to the first tab page",
+    helpEntries:
+      @[HelpEntry(syntax: "tabfirst", description: "Go to the first tab page")],
+    action: some(claTabFirst),
+    isCanonicalLong: true,
+    keymapBaseDescription: "Go to the first tab page",
+  ),
+  CommandLineCommandSpec(
+    name: "tablast",
+    completionDescription: "Go to the last tab page",
+    helpEntries: @[HelpEntry(syntax: "tablast", description: "Go to the last tab page")],
+    action: some(claTabLast),
+    isCanonicalLong: true,
+    keymapBaseDescription: "Go to the last tab page",
+  ),
+  CommandLineCommandSpec(
+    name: "tabclose",
+    completionDescription: "Close the tab page",
+    helpEntries: @[
+      HelpEntry(syntax: "tabclose", description: "Close the tab page"),
+      HelpEntry(
+        syntax: "tabclose {number|+N|-N|$|#}",
+        description: "Close another tab page, named as for `tabnext`",
+      ),
+    ],
+    action: some(claTabClose),
+    isCanonicalLong: true,
+    rangeUse: ruUnsupported,
+    keymapBaseDescription: "Close the tab page",
+  ),
+  CommandLineCommandSpec(
+    name: "tabc",
+    completionDescription: "Close the tab page",
+    helpEntries: @[],
+    action: some(claTabClose),
+    isCanonicalLong: false,
+  ),
+  CommandLineCommandSpec(
+    name: "tabonly",
+    completionDescription: "Close all other tab pages",
+    helpEntries: @[
+      HelpEntry(syntax: "tabonly", description: "Close all other tab pages"),
+      HelpEntry(
+        syntax: "tabonly {number|+N|-N|$|#}",
+        description: "Close all tab pages but the one named as for `tabnext`",
+      ),
+    ],
+    action: some(claTabOnly),
+    isCanonicalLong: true,
+    rangeUse: ruUnsupported,
+    keymapBaseDescription: "Close all other tab pages",
+  ),
+  CommandLineCommandSpec(
+    name: "tabo",
+    completionDescription: "Close all other tab pages",
+    helpEntries: @[],
+    action: some(claTabOnly),
+    isCanonicalLong: false,
+  ),
+  CommandLineCommandSpec(
+    name: "tabmove",
+    completionDescription: "Move the tab page",
+    helpEntries: @[
+      HelpEntry(syntax: "tabmove", description: "Move the tab page"),
+      HelpEntry(
+        syntax: "tabmove {number|+N|-N|$|#}",
+        description:
+          "Move the tab page after the one numbered (0 for first), N to the right or left, last, or after the one last gone from",
+      ),
+    ],
+    action: some(claTabMove),
+    isCanonicalLong: true,
+    rangeUse: ruUnsupported,
+  ),
+  CommandLineCommandSpec(
+    name: "tabm",
+    completionDescription: "Move the tab page",
+    helpEntries: @[],
+    action: some(claTabMove),
+    isCanonicalLong: false,
+  ),
+  CommandLineCommandSpec(
+    name: "tabs",
+    completionDescription: "List the tab pages and their windows",
+    helpEntries:
+      @[HelpEntry(syntax: "tabs", description: "List the tab pages and their windows")],
+    action: some(claTabs),
+    isCanonicalLong: true,
   ),
   # Buffer management
   CommandLineCommandSpec(
@@ -1422,6 +1592,14 @@ const CommandAbbreviations*:
           "Ambiguous abbreviation: " & abbreviation
         t[abbreviation] = (spec.name, spec.action.get)
   t
+
+func commandLookupName*(name: string): string =
+  ## The key a command `name` is looked up by. Case is ignored, but for Vim's
+  ## `:tabN[ext]`, which goes the other way from `:tabnext`.
+  if name.len >= "tabN".len and "tabNext".startsWith(name):
+    "tabNext"
+  else:
+    name.toLowerAscii()
 
 const CommandLineSpecialHelp*:
   tuple[

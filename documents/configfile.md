@@ -797,6 +797,10 @@ Commands are grouped by category below. Any command name listed here can be used
 | window-only | Close all other windows (as :only) |
 | window-split | Split current window horizontally |
 | window-vsplit | Split current window vertically |
+| window-to-tab-page | Move the window to a new tab page |
+| tab-page-next | Go to the next tab page, or to tab page [count] |
+| tab-page-prev | Go to the previous tab page, or [count] to the left |
+| tab-page-last-used | Go to the tab page last gone from |
 
 ##### Mode switching
 
@@ -1119,6 +1123,13 @@ modified-buffer guard for `:bdelete` / `:quit` apply automatically. The runtime
 | q / quit | Quit |
 | qa / quitall | Quit all |
 | restart | Restart moe |
+| tabnew | Open a new tab page |
+| tabnext | Go to the next tab page |
+| tabprevious | Go to the previous tab page |
+| tabfirst | Go to the first tab page |
+| tablast | Go to the last tab page |
+| tabclose | Close the tab page |
+| tabonly | Close all other tab pages |
 | terminal | Open terminal emulator (default shell) |
 | w | Save current buffer |
 | wa / saveall | Save all buffers |
@@ -1561,6 +1572,15 @@ Available command names:
 | hsplit | Horizontal split |
 | new | New buffer in horizontal split |
 | vnew | New buffer in vertical split |
+| tabnew | Open a new tab page |
+| tabnext | Go to the next tab page |
+| tabprevious | Go to the previous tab page |
+| tabfirst | Go to the first tab page |
+| tablast | Go to the last tab page |
+| tabclose | Close the tab page |
+| tabonly | Close all other tab pages |
+| tabmove | Move the tab page |
+| tabs | List the tab pages and their windows |
 | buffernext | Show next buffer in this window |
 | bufferprev | Show previous buffer in this window |
 | bufferfirst | Show first buffer in this window |
@@ -1603,6 +1623,7 @@ Available command names:
 Disable built-in command aliases.
 Each entry must name a built-in default alias (`q`, `w`, `wq`, ...).
 An abbreviation a command accepts on the `:` line names that command: `noh` disables `nohlsearch`, along with all of its abbreviations, and the configuration is saved with the full name.
+As on the `:` line, `tabN` is `tabNext`, a name of its own that goes to the previous tab page: disabling it leaves `tabprevious` and `tabnext`.
 A user alias defined in `[CommandAliases]` may reuse a disabled default's name.
 
 Example:

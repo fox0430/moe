@@ -27,7 +27,7 @@ import
   ../[types, modes, key_bindings, motion, command_registry, key_router, unicode_utils]
 import ../buffer/[core, edit]
 import ../types/editor_types
-import handler_types
+import command_passthrough, handler_types
 import ../fold_open
 export handler_types
 
@@ -36,6 +36,7 @@ type
     rmrHandled
     rmrUnhandled
     rmrExecCommand
+    rmrPassthrough ## A command the editor runs, Replace going on (`KeepsTyping`)
     rmrError
 
   ReplaceModeResult* = object ## Result of replace mode command execution
@@ -49,6 +50,8 @@ type
       discard
     of rmrExecCommand:
       execLine*: ExecLine
+    of rmrPassthrough:
+      passthroughKind*: PassthroughKind
     of rmrError:
       errorMessage*: string
 
@@ -280,6 +283,9 @@ proc handleReplaceModeKey*(
       # A `:` command runs through the command line, as in Insert.
       if cmd.isExecCmdline:
         return ReplaceModeResult(kind: rmrExecCommand, execLine: cmd.execLine)
+      let passthrough = lookupPassthrough(cmd.commandId)
+      if passthrough.isSome and passthrough.get in KeepsTyping:
+        return ReplaceModeResult(kind: rmrPassthrough, passthroughKind: passthrough.get)
       return ReplaceModeResult(kind: rmrUnhandled)
     else:
       # Other command types not supported in replace mode

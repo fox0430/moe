@@ -255,3 +255,5 @@ proc bindNormalMode*(registry: KeyBindingRegistry) =
   for c in WindowSecondKeyCommands:
     for key in windowSecondKeys(c.key):
       registry.bindKey(EditorMode.Normal, "C-w " & key, c.name)
+  for (key, cmd) in tabPageBindings():
+    registry.bindKey(EditorMode.Normal, key, cmd)

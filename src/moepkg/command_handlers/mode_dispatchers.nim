@@ -326,6 +326,8 @@ proc handleInsertMode*(
       repeatAsTyping: true,
       repeatLeave: r.thenLeave,
     )
+  of imrPassthrough:
+    return toHandlerResult(r.passthroughKind)
   of imrUnhandled:
     return HandlerResult(kind: hrUnhandled)
   of imrExecCommand:
@@ -483,7 +485,7 @@ proc handleVisualMode*(
       kind: hrHandled, modeTransition: none(EditorMode), statusMessage: ""
     )
   of vmrPassthrough:
-    return toHandlerResult(r.passthroughKind)
+    return toHandlerResult(r.passthroughKind, r.passthroughCount)
   of vmrUnhandled:
     return HandlerResult(kind: hrUnhandled)
   of vmrExecCommand:
@@ -536,6 +538,8 @@ proc handleReplaceMode*(
     return HandlerResult(
       kind: hrHandled, modeTransition: r.modeTransition, statusMessage: ""
     )
+  of rmrPassthrough:
+    return toHandlerResult(r.passthroughKind)
   of rmrUnhandled:
     return HandlerResult(kind: hrUnhandled)
   of rmrExecCommand:

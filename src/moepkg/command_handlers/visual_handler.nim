@@ -58,6 +58,7 @@ type
       discard
     of vmrPassthrough:
       passthroughKind*: PassthroughKind
+      passthroughCount*: int ## The count typed, 0 for none
     of vmrExecCommand:
       execLine*: ExecLine
         ## Visual mode has no count prefix, so the dispatcher always
@@ -309,7 +310,11 @@ proc handleVisualModeKey*(
           VisualModeResult(kind: vmrError, errorMessage: passthrough.get.countError)
       if passthrough.get notin KeepsVisual + EndsVisualOnFocusChange:
         state.leaveVisual()
-      return VisualModeResult(kind: vmrPassthrough, passthroughKind: passthrough.get)
+      return VisualModeResult(
+        kind: vmrPassthrough,
+        passthroughKind: passthrough.get,
+        passthroughCount: if cmd.hasCount: cmd.count else: 0,
+      )
 
   # An operator waiting since before Visual would take the next motion.
   if cmd.kind == ctModeSwitch and cmd.targetMode.isVisualAllMode:

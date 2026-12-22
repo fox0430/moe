@@ -17,7 +17,7 @@
 #                                                                              #
 #[############################################################################]#
 
-import std/[strformat, strutils, sequtils, options, monotimes, os, tables]
+import std/[strformat, sequtils, options, monotimes, os, tables]
 
 import pkg/[results, chronos]
 
@@ -79,7 +79,7 @@ proc addCommandAlias*(
   let commandName = canonicalCommandName(action)
   if commandName.isNone:
     return err fmt"Unknown command action: {action}"
-  var key = alias.toLowerAscii()
+  var key = alias.commandLookupName
   # An abbreviation of a disabled default it stands for restores that default,
   # as removeCommandAlias disabled it under the full name.
   if key notin e.commandLineParser.aliases and key in CommandAbbreviations:
@@ -101,7 +101,7 @@ proc removeCommandAlias*(e: Editor, alias: string): Result[(), string] =
   ## as a [DisabledCommandAliases] entry. An abbreviation (`noh`) that is no
   ## alias itself removes the alias it abbreviates (`nohlsearch`), as
   ## [DisabledCommandAliases] reads it, when `:noh` runs that alias.
-  var key = alias.toLowerAscii()
+  var key = alias.commandLookupName
   if not e.commandLineParser.aliases.hasKey(key):
     let full = e.commandLineParser.abbreviatedName(key)
     if full.isNone:

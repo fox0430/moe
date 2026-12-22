@@ -73,3 +73,57 @@ proc clearModeState*(win: EditorWindow, mode: EditorMode) =
   # record.
   if win.viewerEntry.isSome and win.viewerEntry.get.mode == mode:
     discard win.takeViewerEntry()
+
+template withKeySequence(modeState: ModeState, st, body: untyped) =
+  ## Run `body` with `st` as the viewer state that holds a half-typed `gg`, if
+  ## the window has one.
+  template withField(field: untyped) =
+    block:
+      let st {.inject.} = field
+      body
+
+  case modeState.kind
+  of mskFiler:
+    withField(modeState.filer)
+  of mskFileTree:
+    withField(modeState.fileTree)
+  of mskLogViewer:
+    withField(modeState.logViewer)
+  of mskHelp:
+    withField(modeState.help)
+  of mskBufferManager:
+    withField(modeState.bufferManager)
+  of mskBookmarkManager:
+    withField(modeState.bookmarkManager)
+  of mskBackupManager:
+    withField(modeState.backupManager)
+  of mskRecoveryManager:
+    withField(modeState.recoveryManager)
+  of mskDiffViewer:
+    withField(modeState.diffViewer)
+  of mskConfig:
+    withField(modeState.config)
+  of mskReferences:
+    withField(modeState.references)
+  of mskDocumentSymbol:
+    withField(modeState.documentSymbol)
+  of mskCallHierarchy:
+    withField(modeState.callHierarchy)
+  of mskRecentFile:
+    withField(modeState.recentFile)
+  of mskNone, mskDebug, mskTerminal:
+    discard
+
+proc waitsForG*(win: EditorWindow): bool =
+  ## Whether the viewer in `win` has read the `g` of a `gg`.
+  win.modeState.withKeySequence(st):
+    result = st.waitingForG
+
+proc clearKeySequence*(win: EditorWindow) =
+  ## Forget a half-typed `gg`, double Escape or `DD` of the viewer in `win`.
+  win.modeState.withKeySequence(st):
+    st.waitingForG = false
+    when compiles(st.lastKeyWasEscape):
+      st.lastKeyWasEscape = false
+    when compiles(st.armedDiscardIndex):
+      st.armedDiscardIndex = none(int)

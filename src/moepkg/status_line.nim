@@ -218,6 +218,13 @@ proc shownFileName(textBuffer: TextBuffer, mode: EditorMode, form: NameForm): st
       not result.endsWith(DirSep):
     result.add DirSep
 
+proc windowName*(window: EditorWindow): string =
+  ## What `:tabs` calls `window`: its buffer as the status line names it, else
+  ## the mode that stands for it there.
+  result = shownFileName(window.buffer, window.shownMode, nfName)
+  if result.len == 0:
+    result = "[" & modeLabel(window.shownMode) & "]"
+
 proc part(text: string, role: StatusRole): StatusItem =
   StatusItem(text: text, role: role)
 
