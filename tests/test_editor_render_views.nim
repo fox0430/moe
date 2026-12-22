@@ -33,7 +33,7 @@ import ../src/moepkg/key_bindings except Command
 import ../src/moepkg/types/config_mode_types
 import ../src/moepkg/editor_render_views {.all.}
 import ../src/moepkg/command_handlers/editor_ops
-import ../src/moepkg/hit_enter
+import ../src/moepkg/[hit_enter, tab_line]
 
 proc showMessages(e: Editor, lines: seq[string]) =
   ## Put up temporary messages as a listing does, on the editor's screen.
@@ -3184,6 +3184,41 @@ suite "renderSplitView - Global tab line":
     check top.viewport.height == topHeight
     check bottom.viewport.height == bottomHeight
     check bottom.viewport.y + bottom.viewport.height == 24 - CommandRowHeight
+
+  test "The tab line ends with the tab page numbers, the current one marked":
+    let e = createTestEditor(tabLine = true)
+    var buffer = e.frame()
+    let right = buffer.area.width - 1
+    check buffer[right - 1, 0].symbol == " "
+
+    check e.newTabPage().isOk
+    buffer = e.frame()
+    var ends = ""
+    for x in right - 5 .. right:
+      ends.add buffer[x, 0].symbol
+    check ends == " 1  2 "
+    check buffer[right - 1, 0].style == currentTabStyle
+    check buffer[right - 4, 0].style != currentTabStyle
+
+  test "A blank parts a cut tab from the current tab page number":
+    let e = createTestEditor(tabLine = true)
+    discard e.frame()
+    check e.newTabPage().isOk
+    e.goToTabPage(e.tabPages[0])
+    # The last buffer, so no count follows its tab.
+    check e.tryActivateBuffer(e.listedBuffers[^1].id).isOk
+    e.activeBuffer.takeName("/" & "x".repeat(300))
+    let
+      buffer = e.frame()
+      numbersX = buffer.area.width - 6
+    check buffer[numbersX, 0].style == currentTabStyle
+    check buffer[numbersX - 1, 0].symbol == " "
+    check buffer[numbersX - 1, 0].style != currentTabStyle
+    check buffer[numbersX - 2, 0].style == currentTabStyle
+    check e.tabLineTabAt(0, numbersX - 2).isSome
+    check e.tabLineTabAt(0, numbersX - 1).isNone
+    check e.tabLinePageAt(0, numbersX - 1).isNone
+    check e.tabLinePageAt(0, numbersX).isSome
 
   test "Showing the tab line keeps heights set by hand":
     let e = createTestEditor(tabLine = false)

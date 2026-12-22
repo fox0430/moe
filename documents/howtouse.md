@@ -682,7 +682,19 @@ The tab line at the top of the screen lists every buffer the same way, by buffer
 number, and marks the one the current window shows. Clicking a tab shows that
 buffer in the current window, as `:b number` does; the FileTree refuses it with
 `E1513`. When the tabs do not fit, the line keeps the current buffer in view and
-shows how many tabs each end hides, as `<2 ` and ` 3>`.
+shows how many tabs each end hides, as `<2 ` and ` 3>`. A name too long to fit
+beside these counts is cut with `...`; a line too narrow for both leaves the
+counts out.
+
+With more than one tab page, their numbers are at the right end of the tab line,
+the current one highlighted. Clicking a number goes to that tab page, as
+`{number}gt` does. The numbers take at most half of the line; when they do not
+fit, each end shows how many it hides in the same way. A narrow line gives them
+more than half when the current number and those counts need it, and shows none
+when even these do not fit.
+
+Clicks in the tab line need `mouse = true` under `[Standard]` in the
+configuration file.
 
 `:b #` switches to the alternate buffer: the one the window showed before the
 current one. Each window has its own. A split of the same buffer takes over the

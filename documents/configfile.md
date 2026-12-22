@@ -1145,7 +1145,7 @@ Example:
 "F2" = "wq"
 ```
 
-Arguments after one of these names go on its `:` line: `"Space w" = "w out.txt"` runs `:w out.txt`, and `save` with arguments is `:w` too. For a command that takes a path (`w`, `wq`, `x`, `filetree`), each entry of `args` stays one path, spaces and all, so `"Space w" = { command = "w", args = ["My Notes.txt"] }` writes `My Notes.txt`. The arguments of `terminal` are a shell command line, as typed after `:terminal`, so `{ command = "terminal", args = ["make test"] }` runs `make test`. Those of `picker` are the source and what `:picker` takes after it: `"Space f" = "picker files"` opens the file picker, and the words after `--` are the query it starts with, each entry of `args` whole (`{ command = "picker", args = ["oldfiles", "--", "src"] }`). A mapping that gives one of the path commands more than one path, or `picker` a source it does not have, is an error when the configuration is read.
+Arguments after one of these names go on its `:` line: `"Space w" = "w out.txt"` runs `:w out.txt`, and `save` with arguments is `:w` too. For a command that takes a path (`w`, `wq`, `x`, `tabnew`, `filetree`), each entry of `args` stays one path, spaces and all, so `"Space w" = { command = "w", args = ["My Notes.txt"] }` writes `My Notes.txt`. The arguments of `terminal` are a shell command line, as typed after `:terminal`, so `{ command = "terminal", args = ["make test"] }` runs `make test`. Those of `picker` are the source and what `:picker` takes after it: `"Space f" = "picker files"` opens the file picker, and the words after `--` are the query it starts with, each entry of `args` whole (`{ command = "picker", args = ["oldfiles", "--", "src"] }`). A mapping that gives one of the path commands more than one path, or `picker` a source it does not have, is an error when the configuration is read.
 
 In Insert and Replace mode, one of these leaves the mode first, as `<Esc>:w<CR>` does: `[KeyMapping.Replace] "C-s" = "w"` ends what was typed as one change, returns to Normal mode, and then runs `:w`.
 
@@ -2470,8 +2470,8 @@ italic, and `declaration` and `definition` in bold. The others change nothing.
 | statusLineFileTreeModeInactive | Status line in File tree mode (inactive) |
 | statusLineGitChangedLines | Status line git changed-lines counter |
 | statusLineGitBranch | Status line git branch name |
-| tab | Tab title in the tab line |
-| currentTab | Current tab title in the tab line |
+| tab | Tab title and tab page number in the tab line |
+| currentTab | Current tab title and tab page number in the tab line |
 | commandLine | Command line |
 | errorMessage | Error message |
 | warnMessage | Warning message |

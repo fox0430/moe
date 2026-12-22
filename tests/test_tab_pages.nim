@@ -21,7 +21,7 @@
 ## the editor does to a buffer reaches the windows of every tab page; the
 ## commands and keys on tab pages are at the end.
 
-import std/[unittest, options, os, strutils]
+import std/[unittest, options, os, strutils, tables]
 
 import pkg/results
 
@@ -34,6 +34,7 @@ import
   ../src/moepkg/[editor_command_output, viewer_mode, buffer_manager, buffer_listings]
 import ../src/moepkg/[editor_window_layout, editor_window_state, help_viewer]
 import ../src/moepkg/[editor_open, editor_frame]
+import ../src/moepkg/[tab_line, hover_popup, editor_codelens, lsp_request_context]
 import ../src/moepkg/command_handlers/[editor_ops, handler_result, result_processor]
 import vim_like_test_helper
 
@@ -1088,3 +1089,111 @@ suite "Tab pages: arranging":
     e.ex("tabs")
     check e.state.ui.tempMessages ==
       @["Tab page 1", "    [No Name]", "Tab page 2", "> + [No Name]", "  + [No Name]"]
+
+proc press(e: Editor, row, column: int): bool =
+  e.handlePointerInput(initPointerInput(row, column))
+
+proc withTabLine(e: Editor) =
+  ## Lay the windows out below the tab line, 80 cells wide, with the mouse on.
+  e.config.standard.mouse = true
+  e.state.showTabLine = true
+  e.screenSize.width = 80
+  e.screenSize.height = 24
+  e.windowManager.fitArea(e.windowArea, e.windowStatus)
+
+suite "Tab pages: the numbers in the tab line":
+  test "A click on a number goes to that tab page":
+    let e = tenLines()
+    e.withTabLine()
+    # No numbers with only one.
+    check e.tabLinePageAt(0, 79).isNone
+    e.ex("tabnew")
+    e.ex("tabnew")
+    check e.at == "3/3"
+    # " 1  2  3 " in the last nine cells.
+    check e.press(0, 71)
+    check e.at == "1/3"
+    check e.lastTabPage == e.tabPages[2]
+    check e.press(0, 76)
+    check e.at == "2/3"
+    # The current one again.
+    check e.press(0, 74)
+    check e.at == "2/3"
+    check e.lastTabPage == e.tabPages[0]
+    check e.tabLinePageAt(0, 70).isNone
+    check e.tabLinePageAt(1, 71).isNone
+
+  test "No numbers with the tab line off":
+    let e = tenLines()
+    e.withTabLine()
+    e.ex("tabnew")
+    check e.tabLinePageAt(0, 79).isSome
+    e.state.showTabLine = false
+    check e.tabLinePageAt(0, 79).isNone
+
+  test "Insert goes on in the tab page clicked, as with Ctrl-PageDown":
+    let e = tenLines()
+    e.withTabLine()
+    e.ex("tabnew")
+    check e.typeKeys("ix")
+    check e.press(0, 75)
+    check e.at == "1/2"
+    check e.state.mode == EditorMode.Insert
+
+  test "A click closes the LSP popups of the tab page left":
+    let e = tenLines()
+    e.withTabLine()
+    e.ex("tabnew")
+    e.state.lspCache.hoverPopup.show("doc", 0, 0)
+    e.showCodeLensPicker(@[CodeLensItem()])
+    # The current one leaves nothing.
+    check e.press(0, 78)
+    check e.state.lspCache.hoverPopup.isActive
+    check e.state.lspCache.codeLensPicker.isActive
+    check e.press(0, 75)
+    check e.at == "1/2"
+    check not e.state.lspCache.hoverPopup.isActive
+    check not e.state.lspCache.codeLensPicker.isActive
+
+  test "A click drops the hover on its way to the tab page left":
+    let e = tenLines()
+    e.withTabLine()
+    e.ex("tabnew")
+    e.state.lspCache.storeContextualRequest(lrfHover, e.activeBuffer, 0)
+    e.state.lspCache.autoHoverPoll.cursorLine = 0
+    e.state.lspCache.autoHoverPoll.cursorColumn = 0
+    # The current one leaves nothing.
+    check e.press(0, 78)
+    check lrfHover in e.state.lspCache.pending
+    check e.press(0, 75)
+    check e.at == "1/2"
+    check lrfHover notin e.state.lspCache.pending
+    # The automatic popup looks again, even at the same position.
+    check e.state.lspCache.autoHoverPoll.requestTargetChanged(0, 0, -1)
+
+  test "A click ends the g a viewer waits after":
+    let e = tenLines()
+    e.withTabLine()
+    e.ex("tabnew")
+    e.ex("filer")
+    let win = e.activeWindow
+    check e.typeKeys("g")
+    check win.waitsForG
+    check e.press(0, 75)
+    check e.at == "1/2"
+    check e.press(0, 78)
+    check e.at == "2/2"
+    check e.activeWindow == win
+    check not win.waitsForG
+    check e.typeKeys("T")
+    check e.at == "2/2"
+
+  test "A buffer's tab is not found under the numbers":
+    let e = tenLines()
+    e.withTabLine()
+    for i in 1 .. 12:
+      e.addBuffer(newTextBuffer("b" & $i & "\n"))
+    e.ex("tabnew")
+    for column in 74 .. 79:
+      check e.tabLineTabAt(0, column).isNone
+      check e.tabLinePageAt(0, column).isSome

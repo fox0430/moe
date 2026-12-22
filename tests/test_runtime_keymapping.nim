@@ -1917,6 +1917,11 @@ suite "addRuntimeMappingExpanded - complex command targets":
     ) == ""
     check registry.runtimeMappings[Normal][^1].command.execLine ==
       ExecLine(text: "w", args: @["My Notes.txt"])
+    check registry.addRuntimeMappingExpanded(
+      Normal, "C-y", "tabnew", args = @["My Notes.txt"]
+    ) == ""
+    check registry.runtimeMappings[Normal][^1].command.execLine ==
+      ExecLine(text: "tabnew", args: @["My Notes.txt"])
 
   test "complex mapping survives a rebuild triggered by another mapping":
     var registry = newKeyBindingRegistry()
