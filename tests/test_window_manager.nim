@@ -24,7 +24,7 @@ import pkg/results
 import ../src/moepkg/window_manager {.all.}
 import ../src/moepkg/[types, buffer, render_utils, logger]
 
-proc createTestWindow(x, y, width, height: int, active = false): EditorWindow =
+proc createTestWindow(x, y, width, height: int): EditorWindow =
   ## Create a test window with specified viewport
   let buf = newTextBuffer()
   discard buf.insertText(BufferPosition(line: 0, column: 0), "Test content")
@@ -34,13 +34,12 @@ proc createTestWindow(x, y, width, height: int, active = false): EditorWindow =
     viewport:
       ViewPort(topLine: 0, leftCell: 0, width: width, height: height, x: x, y: y),
     cursor: BufferPosition(line: 0, column: 0),
-    active: active,
   )
 
 proc createSingleWindowManager(width = 80, height = 24): EditorWindowManager =
   ## Create a window manager with a single window
   let wm = newEditorWindowManager()
-  wm.windows.add(createTestWindow(0, 0, width, height, active = true))
+  wm.windows.add(createTestWindow(0, 0, width, height))
   wm.activeWindowIndex = 0
   wm
 
@@ -97,8 +96,8 @@ suite "EditorWindowManager - activeBuffer":
 
   test "activeBuffer returns correct buffer with multiple windows":
     let wm = newEditorWindowManager()
-    wm.windows.add(createTestWindow(0, 0, 40, 24, active = false))
-    wm.windows.add(createTestWindow(41, 0, 39, 24, active = true))
+    wm.windows.add(createTestWindow(0, 0, 40, 24))
+    wm.windows.add(createTestWindow(41, 0, 39, 24))
     wm.activeWindowIndex = 1
 
     let buf = wm.activeBuffer()
@@ -113,31 +112,26 @@ suite "EditorWindowManager - Window Switching":
     check wm.nextWindowIndex == -1
 
     check wm.activeWindowIndex == 0
-    check wm.windows[0].active == true
 
   test "nextWindowIndex cycles through windows":
     let wm = newEditorWindowManager()
-    wm.windows.add(createTestWindow(0, 0, 40, 24, active = true))
-    wm.windows.add(createTestWindow(41, 0, 39, 24, active = false))
+    wm.windows.add(createTestWindow(0, 0, 40, 24))
+    wm.windows.add(createTestWindow(41, 0, 39, 24))
     wm.activeWindowIndex = 0
 
     wm.activateWindow(wm.nextWindowIndex)
 
     check wm.activeWindowIndex == 1
-    check wm.windows[0].active == false
-    check wm.windows[1].active == true
 
   test "nextWindowIndex wraps around":
     let wm = newEditorWindowManager()
-    wm.windows.add(createTestWindow(0, 0, 40, 24, active = false))
-    wm.windows.add(createTestWindow(41, 0, 39, 24, active = true))
+    wm.windows.add(createTestWindow(0, 0, 40, 24))
+    wm.windows.add(createTestWindow(41, 0, 39, 24))
     wm.activeWindowIndex = 1
 
     wm.activateWindow(wm.nextWindowIndex)
 
     check wm.activeWindowIndex == 0
-    check wm.windows[0].active == true
-    check wm.windows[1].active == false
 
   test "prevWindowIndex with single window finds none":
     let wm = createSingleWindowManager()
@@ -145,22 +139,20 @@ suite "EditorWindowManager - Window Switching":
     check wm.prevWindowIndex == -1
 
     check wm.activeWindowIndex == 0
-    check wm.windows[0].active == true
 
   test "prevWindowIndex without a last accessed window finds none":
     let wm = newEditorWindowManager()
-    wm.windows.add(createTestWindow(0, 0, 40, 24, active = false))
-    wm.windows.add(createTestWindow(41, 0, 39, 24, active = true))
+    wm.windows.add(createTestWindow(0, 0, 40, 24))
+    wm.windows.add(createTestWindow(41, 0, 39, 24))
     wm.activeWindowIndex = 1
 
     check wm.prevWindowIndex == -1
 
     check wm.activeWindowIndex == 1
-    check wm.windows[1].active == true
 
   test "prevWindowIndex returns to the last accessed window":
     let wm = newEditorWindowManager()
-    wm.windows.add(createTestWindow(0, 0, 26, 24, active = true))
+    wm.windows.add(createTestWindow(0, 0, 26, 24))
     wm.windows.add(createTestWindow(27, 0, 26, 24))
     wm.windows.add(createTestWindow(54, 0, 26, 24))
     wm.activateWindow(0)
@@ -169,11 +161,10 @@ suite "EditorWindowManager - Window Switching":
     wm.activateWindow(wm.prevWindowIndex)
 
     check wm.activeWindowIndex == 0
-    check wm.windows[0].active == true
 
   test "prevWindowIndex toggles between the two last windows":
     let wm = newEditorWindowManager()
-    wm.windows.add(createTestWindow(0, 0, 26, 24, active = true))
+    wm.windows.add(createTestWindow(0, 0, 26, 24))
     wm.windows.add(createTestWindow(27, 0, 26, 24))
     wm.windows.add(createTestWindow(54, 0, 26, 24))
     wm.activateWindow(0)
@@ -186,7 +177,7 @@ suite "EditorWindowManager - Window Switching":
 
   test "prevWindowIndex follows the window, not its index, after a swap":
     let wm = newEditorWindowManager()
-    wm.windows.add(createTestWindow(0, 0, 40, 24, active = true))
+    wm.windows.add(createTestWindow(0, 0, 40, 24))
     wm.windows.add(createTestWindow(41, 0, 39, 24))
     wm.activateWindow(0)
     let previous = wm.windows[0]
@@ -199,7 +190,7 @@ suite "EditorWindowManager - Window Switching":
 
   test "prevWindowIndex finds none after the last accessed window is gone":
     let wm = newEditorWindowManager()
-    wm.windows.add(createTestWindow(0, 0, 26, 24, active = true))
+    wm.windows.add(createTestWindow(0, 0, 26, 24))
     wm.windows.add(createTestWindow(27, 0, 26, 24))
     wm.windows.add(createTestWindow(54, 0, 26, 24))
     wm.activateWindow(0)
@@ -218,7 +209,7 @@ suite "EditorWindowManager - Directional Window Movement":
   proc createGridManager(): EditorWindowManager =
     ## 2x2 grid: 0 top-left, 1 top-right, 2 bottom-left, 3 bottom-right
     let wm = newEditorWindowManager()
-    wm.windows.add(createTestWindow(0, 0, 40, 12, active = true))
+    wm.windows.add(createTestWindow(0, 0, 40, 12))
     wm.windows.add(createTestWindow(41, 0, 39, 12))
     wm.windows.add(createTestWindow(0, 13, 40, 11))
     wm.windows.add(createTestWindow(41, 13, 39, 11))
@@ -236,11 +227,9 @@ suite "EditorWindowManager - Directional Window Movement":
 
     wm.activateWindow(wm.windowIndexInDirection(wdRight))
     check wm.activeWindowIndex == 1
-    check wm.windows[1].active
 
     wm.activateWindow(wm.windowIndexInDirection(wdLeft))
     check wm.activeWindowIndex == 0
-    check wm.windows[0].active
 
   test "windowIndexInDirection moves down and up":
     let wm = createGridManager()
@@ -268,7 +257,7 @@ suite "EditorWindowManager - Directional Window Movement":
   test "windowIndexInDirection picks the neighbour holding the cursor row":
     # Full-height window on the left, two stacked windows on the right.
     let wm = newEditorWindowManager()
-    wm.windows.add(createTestWindow(0, 0, 40, 24, active = true))
+    wm.windows.add(createTestWindow(0, 0, 40, 24))
     wm.windows.add(createTestWindow(41, 0, 39, 16))
     wm.windows.add(createTestWindow(41, 17, 39, 7))
     wm.activeWindowIndex = 0
@@ -280,7 +269,7 @@ suite "EditorWindowManager - Directional Window Movement":
   test "windowIndexInDirection falls back to the largest overlap without a cursor row":
     # Cursor row 12 sits in no right window's rows (they start at 14).
     let wm = newEditorWindowManager()
-    wm.windows.add(createTestWindow(0, 0, 40, 24, active = true))
+    wm.windows.add(createTestWindow(0, 0, 40, 24))
     wm.windows.add(createTestWindow(41, 14, 39, 4))
     wm.windows.add(createTestWindow(41, 19, 39, 5))
     wm.activeWindowIndex = 0
@@ -292,7 +281,7 @@ suite "EditorWindowManager - Directional Window Movement":
   test "windowIndexInDirection finds none when the candidate shares no rows":
     # Top-right and bottom-left windows only touch diagonally.
     let wm = newEditorWindowManager()
-    wm.windows.add(createTestWindow(41, 0, 39, 12, active = true))
+    wm.windows.add(createTestWindow(41, 0, 39, 12))
     wm.windows.add(createTestWindow(0, 13, 40, 11))
     wm.activeWindowIndex = 0
 
@@ -303,7 +292,7 @@ suite "EditorWindowManager - Directional Window Movement":
     let wm = newEditorWindowManager()
     wm.windows.add(createTestWindow(0, 0, 20, 24))
     wm.windows.add(createTestWindow(21, 0, 20, 24))
-    wm.windows.add(createTestWindow(42, 0, 20, 24, active = true))
+    wm.windows.add(createTestWindow(42, 0, 20, 24))
     wm.activeWindowIndex = 2
 
     wm.activateWindow(wm.windowIndexInDirection(wdLeft))
@@ -313,7 +302,7 @@ suite "EditorWindowManager - maximizeWindowHeight":
   proc createColumnManager(): EditorWindowManager =
     ## Three windows stacked in one column, single status line layout
     let wm = newEditorWindowManager()
-    wm.windows.add(createTestWindow(0, 0, 80, 7, active = true))
+    wm.windows.add(createTestWindow(0, 0, 80, 7))
     wm.windows.add(createTestWindow(0, 8, 80, 7))
     wm.windows.add(createTestWindow(0, 16, 80, 8))
     wm.activeWindowIndex = 0
@@ -358,7 +347,7 @@ suite "EditorWindowManager - maximizeWindowHeight":
     # Left column stops well above the bottom; the full height right window
     # is the only one carrying the status and command line area.
     let wm = newEditorWindowManager()
-    wm.windows.add(createTestWindow(0, 0, 40, 7, active = true))
+    wm.windows.add(createTestWindow(0, 0, 40, 7))
     wm.windows.add(createTestWindow(0, 8, 40, 7))
     wm.windows.add(createTestWindow(41, 0, 39, 24))
     wm.activeWindowIndex = 0
@@ -383,7 +372,7 @@ suite "EditorWindowManager - maximizeWindowHeight":
   test "maximizeWindowHeight ignores windows outside the vertical group":
     # Side by side windows have no vertical group to redistribute.
     let wm = newEditorWindowManager()
-    wm.windows.add(createTestWindow(0, 0, 40, 24, active = true))
+    wm.windows.add(createTestWindow(0, 0, 40, 24))
     wm.windows.add(createTestWindow(41, 0, 39, 24))
     wm.activeWindowIndex = 0
 
@@ -403,8 +392,8 @@ suite "EditorWindowManager - closeWindow":
 
   test "closeWindow removes window and returns false":
     let wm = newEditorWindowManager()
-    wm.windows.add(createTestWindow(0, 0, 40, 24, active = true))
-    wm.windows.add(createTestWindow(41, 0, 39, 24, active = false))
+    wm.windows.add(createTestWindow(0, 0, 40, 24))
+    wm.windows.add(createTestWindow(41, 0, 39, 24))
     wm.activeWindowIndex = 0
 
     let shouldQuit = wm.closeWindow(wsBottomWindows)
@@ -414,8 +403,8 @@ suite "EditorWindowManager - closeWindow":
 
   test "closeWindow adjusts activeWindowIndex when closing last window":
     let wm = newEditorWindowManager()
-    wm.windows.add(createTestWindow(0, 0, 40, 24, active = false))
-    wm.windows.add(createTestWindow(41, 0, 39, 24, active = true))
+    wm.windows.add(createTestWindow(0, 0, 40, 24))
+    wm.windows.add(createTestWindow(41, 0, 39, 24))
     wm.activeWindowIndex = 1
 
     discard wm.closeWindow(wsBottomWindows)
@@ -424,21 +413,21 @@ suite "EditorWindowManager - closeWindow":
 
   test "closeWindow activates remaining window":
     let wm = newEditorWindowManager()
-    wm.windows.add(createTestWindow(0, 0, 40, 24, active = true))
-    wm.windows.add(createTestWindow(41, 0, 39, 24, active = false))
+    wm.windows.add(createTestWindow(0, 0, 40, 24))
+    wm.windows.add(createTestWindow(41, 0, 39, 24))
     wm.activeWindowIndex = 0
 
     discard wm.closeWindow(wsBottomWindows)
 
     check wm.windows.len == 1
-    check wm.windows[0].active == true
+    check wm.activeWindowIndex == 0
 
 suite "EditorWindowManager - closeWindow focus":
   proc row(): EditorWindowManager =
     ## Three windows side by side, the middle one active.
     result = newEditorWindowManager()
     result.windows.add(createTestWindow(0, 0, 26, 24))
-    result.windows.add(createTestWindow(27, 0, 26, 24, active = true))
+    result.windows.add(createTestWindow(27, 0, 26, 24))
     result.windows.add(createTestWindow(54, 0, 26, 24))
     result.activeWindowIndex = 1
 
@@ -446,7 +435,7 @@ suite "EditorWindowManager - closeWindow focus":
     ## Three stacked windows, the middle one active.
     result = newEditorWindowManager()
     result.windows.add(createTestWindow(0, 0, 80, 7))
-    result.windows.add(createTestWindow(0, 8, 80, 7, active = true))
+    result.windows.add(createTestWindow(0, 8, 80, 7))
     result.windows.add(createTestWindow(0, 16, 80, 7))
     result.activeWindowIndex = 1
 
@@ -455,7 +444,6 @@ suite "EditorWindowManager - closeWindow focus":
       let next = wm.windows[2]
       discard wm.closeWindow(wsBottomWindows)
       check wm.windows[wm.activeWindowIndex] == next
-      check next.active
 
   test "the previous window with splitRight / splitBelow":
     let r = row()
@@ -492,7 +480,7 @@ suite "EditorWindowManager - closeWindow focus":
     let side = createTestWindow(0, 0, 20, 24)
     side.fixedWidth = some(20)
     wm.windows.add(side)
-    wm.windows.add(createTestWindow(21, 0, 29, 24, active = true))
+    wm.windows.add(createTestWindow(21, 0, 29, 24))
     wm.windows.add(createTestWindow(51, 0, 29, 24))
     wm.activeWindowIndex = 1
     let right = wm.windows[2]
@@ -503,7 +491,7 @@ suite "EditorWindowManager - closeWindow focus":
   test "a column beside it: its top window, as Vim does":
     for splitRight in [false, true]:
       let wm = newEditorWindowManager()
-      wm.windows.add(createTestWindow(0, 0, 40, 24, active = true))
+      wm.windows.add(createTestWindow(0, 0, 40, 24))
       wm.windows.add(createTestWindow(41, 0, 39, 12))
       wm.windows.add(createTestWindow(41, 13, 39, 11))
       wm.activeWindowIndex = 0
@@ -515,7 +503,7 @@ suite "EditorWindowManager - closeWindow focus":
   test "the window that took the space, not a same-width one elsewhere":
     # N | T over N2 | B: the space of N goes down to N2, so the focus does too.
     let wm = newEditorWindowManager()
-    wm.windows.add(createTestWindow(0, 0, 40, 11, active = true))
+    wm.windows.add(createTestWindow(0, 0, 40, 11))
     wm.windows.add(createTestWindow(41, 0, 39, 11))
     wm.windows.add(createTestWindow(0, 12, 40, 12))
     wm.windows.add(createTestWindow(41, 12, 39, 12))
@@ -542,7 +530,6 @@ suite "EditorWindowManager - closeWindow focus":
     for k in 0 ..< 10:
       wm.windows.add(createTestWindow(k * 8, 0, 7, 24))
     wm.activeWindowIndex = 8
-    wm.windows[8].active = true
     let next = wm.windows[9]
     discard wm.closeWindow(wsBottomWindows)
     check wm.windows[wm.activeWindowIndex] == next
@@ -553,7 +540,7 @@ suite "EditorWindowManager - closeWindow focus":
     wm.windows.add(createTestWindow(0, 0, 26, 24))
     wm.windows.add(createTestWindow(27, 0, 26, 12))
     wm.windows.add(createTestWindow(27, 13, 26, 11))
-    wm.windows.add(createTestWindow(54, 0, 26, 24, active = true))
+    wm.windows.add(createTestWindow(54, 0, 26, 24))
     wm.activeWindowIndex = 3
     let
       c = wm.windows[0]
@@ -568,7 +555,7 @@ suite "EditorWindowManager - closeWindow focus":
   test "a row below takes the space of the window above":
     # T over L | R over B, close T: L and R grow up, B stays put.
     let wm = newEditorWindowManager()
-    wm.windows.add(createTestWindow(0, 0, 80, 7, active = true))
+    wm.windows.add(createTestWindow(0, 0, 80, 7))
     wm.windows.add(createTestWindow(0, 8, 40, 7))
     wm.windows.add(createTestWindow(41, 8, 39, 7))
     wm.windows.add(createTestWindow(0, 16, 80, 7))
@@ -709,16 +696,16 @@ suite "EditorWindowManager - Vertical Split":
     check result.get == originalBuffer
     check wm.windows[1].buffer == originalBuffer
 
-  test "vsplit deactivates original window":
+  test "vsplit makes the new window active":
     let wm = createSingleWindowManager()
-    check wm.windows[0].active == true
+    let original = wm.windows[0]
 
     discard wm.vsplit(
       wm.windows[0].buffer, wm.windows[0].viewport, BufferPosition(line: 0, column: 0)
     )
 
-    check wm.windows[0].active == true # New window (left) is active
-    check wm.windows[1].active == false # Original window (right) is inactive
+    check wm.windows[1] == original
+    check wm.activeWindowIndex == 0 # New window (left) is active
 
 suite "EditorWindowManager - Horizontal Split":
   test "hsplit creates two stacked windows":
@@ -753,9 +740,9 @@ suite "EditorWindowManager - Horizontal Split":
     check result.isOk
     check result.get == originalBuffer
 
-  test "hsplit deactivates original window":
+  test "hsplit makes the new window active":
     let wm = createSingleWindowManager()
-    check wm.windows[0].active == true
+    let original = wm.windows[0]
 
     discard wm.hsplit(
       wm.windows[0].buffer,
@@ -764,8 +751,8 @@ suite "EditorWindowManager - Horizontal Split":
       wsBottomWindows,
     )
 
-    check wm.windows[0].active == true # New window (top) is active
-    check wm.windows[1].active == false # Original window (bottom) is inactive
+    check wm.windows[1] == original
+    check wm.activeWindowIndex == 0 # New window (top) is active
 
   test "hsplit with multiStatusLine":
     let wm = createSingleWindowManager(80, 24)
@@ -836,8 +823,6 @@ suite "EditorWindowManager - vsplitWithBuffer":
     check wm.windows[0] == old
     check wm.windows[1].buffer == newBuf
     check wm.activeWindowIndex == 1
-    check wm.windows[1].active
-    check not old.active
     check old.viewport.x == 0
     check old.viewport.x + old.viewport.width < wm.windows[1].viewport.x
 
@@ -896,7 +881,7 @@ suite "EditorWindowManager - fitArea":
     # Two windows, 11 and 12 rows with the separator, over a 24-row screen.
     let wm = newEditorWindowManager()
     wm.area = windowArea(80, 24, false)
-    wm.windows.add(createTestWindow(0, 0, 80, 11, active = true))
+    wm.windows.add(createTestWindow(0, 0, 80, 11))
     wm.windows.add(createTestWindow(0, 12, 80, 11))
     wm.fitArea(windowArea(80, 24, true), wsBottomWindows)
     check wm.area == windowArea(80, 24, true)
@@ -909,7 +894,7 @@ suite "EditorWindowManager - fitArea":
   test "hiding the tab line gives the row back to the bottom windows":
     let wm = newEditorWindowManager()
     wm.area = windowArea(80, 24, true)
-    wm.windows.add(createTestWindow(0, 1, 40, 22, active = true))
+    wm.windows.add(createTestWindow(0, 1, 40, 22))
     wm.windows.add(createTestWindow(41, 1, 39, 10))
     wm.windows.add(createTestWindow(41, 12, 39, 11))
     wm.fitArea(windowArea(80, 24, false), wsBottomWindows)
@@ -924,7 +909,7 @@ suite "EditorWindowManager - fitArea":
   test "a bottom window at its minimum height has the column scaled instead":
     let wm = newEditorWindowManager()
     wm.area = windowArea(80, 24, false)
-    wm.windows.add(createTestWindow(0, 0, 80, 20, active = true))
+    wm.windows.add(createTestWindow(0, 0, 80, 20))
     wm.windows.add(createTestWindow(0, 21, 80, 2))
     wm.fitArea(windowArea(80, 24, true), wsBottomWindows)
     check wm.windows[0].viewport.y == 1
@@ -935,7 +920,7 @@ suite "EditorWindowManager - fitArea":
   test "a resize keeps the windows below the tab line":
     let wm = newEditorWindowManager()
     wm.area = windowArea(80, 24, true)
-    wm.windows.add(createTestWindow(0, 1, 80, 10, active = true))
+    wm.windows.add(createTestWindow(0, 1, 80, 10))
     wm.windows.add(createTestWindow(0, 12, 80, 11))
     wm.fitArea(windowArea(100, 40, true), wsBottomWindows)
     check wm.windows[0].viewport.y == 1
@@ -957,7 +942,7 @@ suite "EditorWindowManager - a split stays in its column":
     test "splitting a one-row window keeps off the command row, " & $status:
       let wm = newEditorWindowManager()
       wm.windows.add(createTestWindow(0, 0, 80, 22))
-      wm.windows.add(createTestWindow(0, 22, 80, 1, active = true))
+      wm.windows.add(createTestWindow(0, 22, 80, 1))
       wm.activeWindowIndex = 1
       wm.splitActive(status)
       check findMaxBottomY(wm.windows) == 23
@@ -972,7 +957,7 @@ suite "EditorWindowManager - a split stays in its column":
   test "room for a split counts the windows already in the column":
     let wm = newEditorWindowManager()
     wm.windows.add(createTestWindow(0, 0, 80, 2))
-    wm.windows.add(createTestWindow(0, 2, 80, 2, active = true))
+    wm.windows.add(createTestWindow(0, 2, 80, 2))
     wm.activeWindowIndex = 1
     check wm.roomForHsplit(wsEveryWindow).isErr
     wm.windows[1].viewport.height = 4
@@ -988,7 +973,7 @@ suite "EditorWindowManager - a split stays in its column":
 suite "EditorWindowManager - height changes keep a text row":
   proc stacked(topHeight, bottomHeight: int): EditorWindowManager =
     result = newEditorWindowManager()
-    result.windows.add(createTestWindow(0, 0, 80, topHeight, active = true))
+    result.windows.add(createTestWindow(0, 0, 80, topHeight))
     result.windows.add(createTestWindow(0, topHeight, 80, bottomHeight))
 
   test "growing stops at the neighbour's status row":
@@ -1038,7 +1023,6 @@ suite "EditorWindowManager - hsplitWithBuffer":
     check wm.windows[0] == old
     check wm.windows[1].buffer == newBuf
     check wm.activeWindowIndex == 1
-    check wm.windows[1].active
     check old.viewport.y == top
     check old.viewport.y + old.viewport.height <= wm.windows[1].viewport.y
 
@@ -1101,8 +1085,8 @@ suite "EditorWindowManager - resizeWindows":
 
   test "resizeWindows handles multiple windows":
     let wm = newEditorWindowManager()
-    wm.windows.add(createTestWindow(0, 0, 40, 24, active = true))
-    wm.windows.add(createTestWindow(41, 0, 39, 24, active = false))
+    wm.windows.add(createTestWindow(0, 0, 40, 24))
+    wm.windows.add(createTestWindow(41, 0, 39, 24))
 
     wm.resizeScreen(160, 48, 80, 24, wsBottomWindows)
 
@@ -1127,7 +1111,7 @@ suite "EditorWindowManager - resizeWindows":
     let wm = newEditorWindowManager()
     # Geometry produced by vsplit at the default 80x20 screen size
     wm.windows.add(createTestWindow(0, 0, 39, 20))
-    wm.windows.add(createTestWindow(40, 0, 40, 20, active = true))
+    wm.windows.add(createTestWindow(40, 0, 40, 20))
     wm.activeWindowIndex = 1
 
     wm.resizeScreen(180, 45, 80, 20, wsBottomWindows)
@@ -1149,7 +1133,7 @@ suite "EditorWindowManager - resizeWindows":
   test "hsplit layout survives large upscale without overlap":
     let wm = newEditorWindowManager()
     # Geometry produced by hsplit at the default 80x20 screen size
-    wm.windows.add(createTestWindow(0, 0, 80, 9, active = true))
+    wm.windows.add(createTestWindow(0, 0, 80, 9))
     wm.windows.add(createTestWindow(0, 10, 80, 10))
     wm.activeWindowIndex = 0
 
@@ -1171,7 +1155,7 @@ suite "EditorWindowManager - resizeWindows":
     let wm = newEditorWindowManager()
     # Even tiling at 180x45
     wm.windows.add(createTestWindow(0, 0, 89, 44))
-    wm.windows.add(createTestWindow(90, 0, 90, 44, active = true))
+    wm.windows.add(createTestWindow(90, 0, 90, 44))
     wm.activeWindowIndex = 1
 
     wm.resizeScreen(100, 30, 180, 45, wsBottomWindows)
@@ -1190,7 +1174,7 @@ suite "EditorWindowManager - resizeWindows":
     # Regression: equalizeWidthsForResize used to stretch single-element
     # groups to newWidth, overlapping mismatched-height right neighbors.
     let wm = newEditorWindowManager()
-    wm.windows.add(createTestWindow(0, 0, 40, 20, active = true))
+    wm.windows.add(createTestWindow(0, 0, 40, 20))
     wm.windows.add(createTestWindow(41, 0, 39, 10))
     wm.windows.add(createTestWindow(41, 11, 39, 9))
     wm.activeWindowIndex = 0
@@ -1237,7 +1221,7 @@ suite "EditorWindowManager - Layout invariants (S10)":
     # FileTree + split right column at 60 cols: the right column's scaled x
     # lands inside the FileTree span; shift the flex windows right of it.
     let wm = newEditorWindowManager()
-    wm.windows.add(createTestWindow(0, 0, 30, 24, active = true))
+    wm.windows.add(createTestWindow(0, 0, 30, 24))
     wm.windows[0].fixedWidth = some(30)
     wm.windows.add(createTestWindow(31, 0, 49, 12))
     wm.windows.add(createTestWindow(31, 13, 49, 11))
@@ -1259,7 +1243,7 @@ suite "EditorWindowManager - Layout invariants (S10)":
   for (oldWidth, newWidth) in [(80, 120), (80, 60), (80, 20)]:
     test "resize fills " & $newWidth & " columns with a lone fixed-width window":
       let wm = newEditorWindowManager()
-      wm.windows.add(createTestWindow(0, 0, oldWidth, 24, active = true))
+      wm.windows.add(createTestWindow(0, 0, oldWidth, 24))
       wm.windows[0].fixedWidth = some(30)
       wm.activeWindowIndex = 0
 
@@ -1275,7 +1259,7 @@ suite "EditorWindowManager - Layout invariants (S10)":
         let
           below = 11 + windowSeparatorRows(status)
           wm = newEditorWindowManager()
-        wm.windows.add(createTestWindow(0, 0, 100, 11, active = true))
+        wm.windows.add(createTestWindow(0, 0, 100, 11))
         wm.windows.add(createTestWindow(0, below, 100, 11))
         let fixed = if fixedOnTop: 0 else: 1
         wm.windows[fixed].fixedWidth = some(30)
@@ -1293,7 +1277,7 @@ suite "EditorWindowManager - Layout invariants (S10)":
       $newWidth & " columns":
       # :sp then :vs: the bottom window touches both top windows.
       let wm = newEditorWindowManager()
-      wm.windows.add(createTestWindow(0, 0, 50, 11, active = true))
+      wm.windows.add(createTestWindow(0, 0, 50, 11))
       wm.windows.add(createTestWindow(51, 0, 49, 11))
       wm.windows.add(createTestWindow(0, 11, 100, 12))
       wm.activeWindowIndex = 0
@@ -1311,7 +1295,7 @@ suite "EditorWindowManager - Layout invariants (S10)":
       $newWidth & " columns":
       # The left window of the row below touches the full-width window.
       let wm = newEditorWindowManager()
-      wm.windows.add(createTestWindow(0, 0, 100, 11, active = true))
+      wm.windows.add(createTestWindow(0, 0, 100, 11))
       wm.windows.add(createTestWindow(0, 11, 50, 12))
       wm.windows.add(createTestWindow(51, 11, 49, 6))
       wm.windows.add(createTestWindow(51, 17, 49, 6))
@@ -1336,7 +1320,7 @@ suite "EditorWindowManager - Layout invariants (S10)":
       wm.windows.add(createTestWindow(0, 0, 30, 11))
       wm.windows[0].fixedWidth = some(30)
       wm.windows.add(createTestWindow(0, 12, 30, 11))
-      wm.windows.add(createTestWindow(31, 0, 69, 23, active = true))
+      wm.windows.add(createTestWindow(31, 0, 69, 23))
       wm.activeWindowIndex = 2
 
       wm.resizeScreen(newWidth, 24, 100, 24, wsBottomWindows)
@@ -1354,7 +1338,7 @@ suite "EditorWindowManager - Layout invariants (S10)":
     wm.windows.add(createTestWindow(0, 0, 30, 11))
     wm.windows[0].fixedWidth = some(30)
     wm.windows.add(createTestWindow(0, 12, 30, 11))
-    wm.windows.add(createTestWindow(31, 0, 69, 23, active = true))
+    wm.windows.add(createTestWindow(31, 0, 69, 23))
     wm.activeWindowIndex = 2
 
     wm.resizeScreen(200, 24, 100, 24, wsBottomWindows)
@@ -1371,7 +1355,7 @@ suite "EditorWindowManager - Layout invariants (S10)":
     let wm = newEditorWindowManager()
     wm.windows.add(createTestWindow(0, 0, 30, 23))
     wm.windows[0].fixedWidth = some(30)
-    wm.windows.add(createTestWindow(31, 0, 69, 11, active = true))
+    wm.windows.add(createTestWindow(31, 0, 69, 11))
     wm.windows.add(createTestWindow(31, 12, 69, 11))
     wm.activeWindowIndex = 1
 
@@ -1392,7 +1376,7 @@ suite "EditorWindowManager - Layout invariants (S10)":
     wm.windows.add(createTestWindow(21, 0, 20, 11))
     wm.windows[1].fixedWidth = some(20)
     wm.windows.add(createTestWindow(21, 12, 20, 11))
-    wm.windows.add(createTestWindow(42, 0, 58, 23, active = true))
+    wm.windows.add(createTestWindow(42, 0, 58, 23))
     wm.activeWindowIndex = 3
 
     wm.resizeScreen(200, 24, 100, 24, wsBottomWindows)
@@ -1412,7 +1396,7 @@ suite "EditorWindowManager - Layout invariants (S10)":
       # column, one in the right. Spread as one row, the right one would
       # cross the column edge and overlap the left ones.
       let wm = newEditorWindowManager()
-      wm.windows.add(createTestWindow(0, 0, 23, 3, active = true))
+      wm.windows.add(createTestWindow(0, 0, 23, 3))
       wm.windows.add(createTestWindow(0, 3, 23, 11))
       wm.windows.add(createTestWindow(0, 14, 4, 5))
       wm.windows.add(createTestWindow(5, 14, 18, 5))
@@ -1436,7 +1420,7 @@ suite "EditorWindowManager - Layout invariants (S10)":
     # Scaled to 12 rows, window 6 lands in the gap between two windows of
     # the right column; the height pass then moves one of them into its rows.
     let wm = newEditorWindowManager()
-    wm.windows.add(createTestWindow(0, 0, 6, 2, active = true))
+    wm.windows.add(createTestWindow(0, 0, 6, 2))
     wm.windows.add(createTestWindow(0, 3, 6, 6))
     wm.windows.add(createTestWindow(0, 10, 6, 2))
     wm.windows.add(createTestWindow(0, 13, 6, 10))
@@ -1462,7 +1446,7 @@ suite "EditorWindowManager - Layout invariants (S10)":
       let wm = newEditorWindowManager()
       wm.windows.add(createTestWindow(0, 0, 30, 23))
       wm.windows[0].fixedWidth = some(30)
-      wm.windows.add(createTestWindow(31, 0, 34, 11, active = true))
+      wm.windows.add(createTestWindow(31, 0, 34, 11))
       wm.windows.add(createTestWindow(31, 11, 34, 12))
       wm.windows.add(createTestWindow(66, 0, 34, 11))
       wm.windows.add(createTestWindow(66, 11, 34, 12))
@@ -1490,7 +1474,7 @@ suite "EditorWindowManager - Layout invariants (S10)":
     wm.windows[2].fixedWidth = some(30)
     wm.windows.add(createTestWindow(35, 11, 14, 12))
     wm.windows.add(createTestWindow(50, 11, 15, 12))
-    wm.windows.add(createTestWindow(66, 0, 34, 23, active = true))
+    wm.windows.add(createTestWindow(66, 0, 34, 23))
     wm.activeWindowIndex = 5
 
     wm.resizeScreen(200, 24, 100, 24, wsEveryWindow)
@@ -1509,7 +1493,7 @@ suite "EditorWindowManager - Layout invariants (S10)":
     let wm = newEditorWindowManager()
     wm.windows.add(createTestWindow(0, 0, 49, 10))
     wm.windows[0].fixedWidth = some(49)
-    wm.windows.add(createTestWindow(50, 0, 50, 4, active = true))
+    wm.windows.add(createTestWindow(50, 0, 50, 4))
     wm.windows.add(createTestWindow(50, 5, 24, 5))
     wm.windows.add(createTestWindow(75, 5, 25, 5))
     wm.windows.add(createTestWindow(0, 11, 100, 12))
@@ -1528,7 +1512,7 @@ suite "EditorWindowManager - Layout invariants (S10)":
     # Window 4 matches the fixed window 5 below it but has nothing to its
     # right to take the room.
     let wm = newEditorWindowManager()
-    wm.windows.add(createTestWindow(0, 0, 24, 23, active = true))
+    wm.windows.add(createTestWindow(0, 0, 24, 23))
     wm.windows.add(createTestWindow(25, 0, 24, 23))
     wm.windows[1].fixedWidth = some(24)
     wm.windows.add(createTestWindow(50, 0, 24, 11))
@@ -1550,7 +1534,7 @@ suite "EditorWindowManager - Layout invariants (S10)":
       # The editor left of the column takes the room, as Vim gives it to a
       # window without a fixed width.
       let wm = newEditorWindowManager()
-      wm.windows.add(createTestWindow(0, 0, 64, 23, active = true))
+      wm.windows.add(createTestWindow(0, 0, 64, 23))
       wm.windows.add(createTestWindow(65, 0, 35, 11))
       wm.windows[1].fixedWidth = some(30)
       wm.windows.add(createTestWindow(65, 12, 35, 11))
@@ -1569,7 +1553,7 @@ suite "EditorWindowManager - Layout invariants (S10)":
     let wm = newEditorWindowManager()
     wm.windows.add(createTestWindow(0, 0, 30, 24))
     wm.windows[0].fixedWidth = some(30)
-    wm.windows.add(createTestWindow(31, 0, 49, 12, active = true))
+    wm.windows.add(createTestWindow(31, 0, 49, 12))
     wm.windows.add(createTestWindow(31, 13, 49, 11))
     wm.activeWindowIndex = 1
 
@@ -1591,7 +1575,7 @@ suite "EditorWindowManager - Layout invariants (S10)":
     # Same with a two-window flex group under the fixed window: the whole
     # group starts right of it.
     let wm = newEditorWindowManager()
-    wm.windows.add(createTestWindow(0, 0, 30, 24, active = true))
+    wm.windows.add(createTestWindow(0, 0, 30, 24))
     wm.windows[0].fixedWidth = some(30)
     wm.windows.add(createTestWindow(31, 0, 25, 12))
     wm.windows.add(createTestWindow(57, 0, 23, 12))
@@ -1630,7 +1614,7 @@ suite "EditorWindowManager - Layout invariants (S10)":
     # The closeWindow fallback must keep the invariants on the
     # multiStatusLine path too (its height arithmetic differs).
     let wm = newEditorWindowManager()
-    wm.windows.add(createTestWindow(0, 0, 50, 24, active = true))
+    wm.windows.add(createTestWindow(0, 0, 50, 24))
     wm.windows.add(createTestWindow(51, 0, 49, 12))
     wm.windows.add(createTestWindow(51, 13, 49, 11))
     wm.activeWindowIndex = 0
@@ -1647,7 +1631,7 @@ suite "EditorWindowManager - Layout invariants (S10)":
 
   test "equalizeHeightsForResize keeps heights positive on tiny screens":
     let wm = newEditorWindowManager()
-    wm.windows.add(createTestWindow(0, 0, 80, 10, active = true))
+    wm.windows.add(createTestWindow(0, 0, 80, 10))
     wm.windows.add(createTestWindow(0, 11, 80, 10))
     wm.activeWindowIndex = 0
 
@@ -1662,7 +1646,7 @@ suite "EditorWindowManager - Layout invariants (S10)":
     # A single-element vertical group (gap exceeds the ±1 tolerance) must
     # stop at the lower neighbor instead of the screen bottom.
     let wm = newEditorWindowManager()
-    wm.windows.add(createTestWindow(0, 0, 80, 10, active = true))
+    wm.windows.add(createTestWindow(0, 0, 80, 10))
     wm.windows.add(createTestWindow(0, 12, 80, 10))
     wm.activeWindowIndex = 0
 
@@ -1677,7 +1661,7 @@ suite "EditorWindowManager - Layout invariants (S10)":
     # :vsplit → right :split → left :q: the full-height left column matches
     # no remaining window; the fallback must reclaim its space.
     let wm = newEditorWindowManager()
-    wm.windows.add(createTestWindow(0, 0, 50, 24, active = true))
+    wm.windows.add(createTestWindow(0, 0, 50, 24))
     wm.windows.add(createTestWindow(51, 0, 49, 12))
     wm.windows.add(createTestWindow(51, 13, 49, 11))
     wm.activeWindowIndex = 0
@@ -1698,7 +1682,7 @@ suite "EditorWindowManager - Layout invariants (S10)":
     # :hsplit → bottom :vsplit → top :q: the full-width top row matches no
     # remaining window; the fallback reclaims its space.
     let wm = newEditorWindowManager()
-    wm.windows.add(createTestWindow(0, 0, 100, 12, active = true))
+    wm.windows.add(createTestWindow(0, 0, 100, 12))
     wm.windows.add(createTestWindow(0, 13, 50, 11))
     wm.windows.add(createTestWindow(51, 13, 49, 11))
     wm.activeWindowIndex = 0
@@ -1718,7 +1702,7 @@ suite "EditorWindowManager - Layout invariants (S10)":
   test "zero-height window still detects the right neighbor boundary":
     # A 0-height window must not swallow the right column; it bounds as one row tall.
     let wm = newEditorWindowManager()
-    wm.windows.add(createTestWindow(0, 5, 40, 0, active = true))
+    wm.windows.add(createTestWindow(0, 5, 40, 0))
     wm.windows.add(createTestWindow(41, 5, 39, 10))
     wm.activeWindowIndex = 0
 
@@ -1762,7 +1746,7 @@ suite "EditorWindowManager - Layout invariants (S10)":
     # expanded to full width and overlapped the right column.
     let wm = newEditorWindowManager()
     # Tall-left + stacked-right (mismatched heights → single-element groups)
-    wm.windows.add(createTestWindow(0, 0, 40, 20, active = true))
+    wm.windows.add(createTestWindow(0, 0, 40, 20))
     wm.windows.add(createTestWindow(41, 0, 39, 10))
     wm.windows.add(createTestWindow(41, 11, 39, 9))
     wm.activeWindowIndex = 0
@@ -1786,7 +1770,7 @@ suite "EditorWindowManager - Layout invariants (S10)":
     wm.windows.add(createTestWindow(0, 0, 30, 5))
     wm.windows.add(createTestWindow(31, 6, 25, 5))
     wm.windows.add(createTestWindow(57, 12, 20, 5))
-    wm.windows.add(createTestWindow(0, 18, 77, 1, active = true))
+    wm.windows.add(createTestWindow(0, 18, 77, 1))
     wm.activeWindowIndex = 3
 
     discard wm.closeWindow(wsBottomWindows)
@@ -1874,7 +1858,7 @@ suite "EditorWindowManager - Layout invariants (S10)":
   test "resize keeps windows positive and non-overlapping with multi status lines":
     # Per-window status-line arithmetic must keep the same invariants on a tiny screen.
     let wm = newEditorWindowManager()
-    wm.windows.add(createTestWindow(0, 0, 80, 10, active = true))
+    wm.windows.add(createTestWindow(0, 0, 80, 10))
     wm.windows.add(createTestWindow(0, 11, 80, 10))
     wm.activeWindowIndex = 0
 
@@ -1952,7 +1936,7 @@ suite "EditorWindowManager - Layout invariants (S10)":
     # The column fallback must drop the separator on a box too small to
     # hold it, so the last window stays inside the box.
     let wm = newEditorWindowManager()
-    wm.windows.add(createTestWindow(0, 0, 50, 2, active = true))
+    wm.windows.add(createTestWindow(0, 0, 50, 2))
     wm.windows.add(createTestWindow(51, 0, 49, 1))
     wm.windows.add(createTestWindow(51, 1, 49, 1))
     wm.activeWindowIndex = 0
@@ -1973,7 +1957,7 @@ suite "EditorWindowManager - Layout invariants (S10)":
     # The multiStatusLine column fallback keeps the invariants on a box too
     # small for per-window status lines.
     let wm = newEditorWindowManager()
-    wm.windows.add(createTestWindow(0, 0, 50, 2, active = true))
+    wm.windows.add(createTestWindow(0, 0, 50, 2))
     wm.windows.add(createTestWindow(51, 0, 49, 1))
     wm.windows.add(createTestWindow(51, 1, 49, 1))
     wm.activeWindowIndex = 0
@@ -2046,7 +2030,7 @@ suite "EditorWindowManager - Layout invariants (S10)":
 
   test "resize on a tiny screen keeps the bottom window on-screen with multi status lines":
     let wm = newEditorWindowManager()
-    wm.windows.add(createTestWindow(0, 0, 80, 10, active = true))
+    wm.windows.add(createTestWindow(0, 0, 80, 10))
     wm.windows.add(createTestWindow(0, 11, 80, 10))
     wm.activeWindowIndex = 0
 
@@ -2130,7 +2114,6 @@ suite "EditorWindowManager - Integration":
     check wm.windows.len == 3
 
     # Close the middle window
-    wm.deactivateAllWindows()
     wm.activateWindow(1)
     discard wm.closeWindow(wsBottomWindows)
     check wm.windows.len == 2
@@ -2158,7 +2141,6 @@ suite "EditorWindowManager - Integration":
     check wm.windows.len == 3
 
     # Close the middle window
-    wm.deactivateAllWindows()
     wm.activateWindow(1)
     discard wm.closeWindow(wsBottomWindows)
     check wm.windows.len == 2
@@ -2175,9 +2157,9 @@ suite "EditorWindowManager - Integration":
 
   test "Switch through all windows":
     let wm = newEditorWindowManager()
-    wm.windows.add(createTestWindow(0, 0, 26, 24, active = true))
-    wm.windows.add(createTestWindow(27, 0, 26, 24, active = false))
-    wm.windows.add(createTestWindow(54, 0, 26, 24, active = false))
+    wm.windows.add(createTestWindow(0, 0, 26, 24))
+    wm.windows.add(createTestWindow(27, 0, 26, 24))
+    wm.windows.add(createTestWindow(54, 0, 26, 24))
     wm.activeWindowIndex = 0
 
     wm.activateWindow(wm.nextWindowIndex)
@@ -2409,7 +2391,6 @@ suite "EditorWindowManager - Split Size Proportions":
     )
     check wm.windows.len == 3
 
-    wm.deactivateAllWindows()
     wm.activateWindow(1)
     discard wm.closeWindow(wsBottomWindows)
     check wm.windows.len == 2
@@ -2437,7 +2418,6 @@ suite "EditorWindowManager - Split Size Proportions":
     )
     check wm.windows.len == 3
 
-    wm.deactivateAllWindows()
     wm.activateWindow(1)
     discard wm.closeWindow(wsBottomWindows)
     check wm.windows.len == 2
@@ -2598,9 +2578,9 @@ suite "EditorWindowManager - Window Resize":
   test "increaseWindowWidth with two horizontal windows":
     let wm = newEditorWindowManager()
     # Left window: active
-    wm.windows.add(createTestWindow(0, 0, 39, 24, active = true))
+    wm.windows.add(createTestWindow(0, 0, 39, 24))
     # Right window
-    wm.windows.add(createTestWindow(40, 0, 40, 24, active = false))
+    wm.windows.add(createTestWindow(40, 0, 40, 24))
     wm.activeWindowIndex = 0
 
     wm.increaseWindowWidth()
@@ -2612,9 +2592,9 @@ suite "EditorWindowManager - Window Resize":
   test "decreaseWindowWidth with two horizontal windows":
     let wm = newEditorWindowManager()
     # Left window: active
-    wm.windows.add(createTestWindow(0, 0, 39, 24, active = true))
+    wm.windows.add(createTestWindow(0, 0, 39, 24))
     # Right window
-    wm.windows.add(createTestWindow(40, 0, 40, 24, active = false))
+    wm.windows.add(createTestWindow(40, 0, 40, 24))
     wm.activeWindowIndex = 0
 
     wm.decreaseWindowWidth()
@@ -2626,9 +2606,9 @@ suite "EditorWindowManager - Window Resize":
   test "increaseWindowHeight with two vertical windows":
     let wm = newEditorWindowManager()
     # Top window: active
-    wm.windows.add(createTestWindow(0, 0, 80, 11, active = true))
+    wm.windows.add(createTestWindow(0, 0, 80, 11))
     # Bottom window
-    wm.windows.add(createTestWindow(0, 12, 80, 12, active = false))
+    wm.windows.add(createTestWindow(0, 12, 80, 12))
     wm.activeWindowIndex = 0
 
     wm.increaseWindowHeight(wsBottomWindows)
@@ -2640,9 +2620,9 @@ suite "EditorWindowManager - Window Resize":
   test "decreaseWindowHeight with two vertical windows":
     let wm = newEditorWindowManager()
     # Top window: active
-    wm.windows.add(createTestWindow(0, 0, 80, 11, active = true))
+    wm.windows.add(createTestWindow(0, 0, 80, 11))
     # Bottom window
-    wm.windows.add(createTestWindow(0, 12, 80, 12, active = false))
+    wm.windows.add(createTestWindow(0, 12, 80, 12))
     wm.activeWindowIndex = 0
 
     wm.decreaseWindowHeight(wsBottomWindows)
@@ -2653,8 +2633,8 @@ suite "EditorWindowManager - Window Resize":
 
   test "increaseWindowWidth respects minimum width":
     let wm = newEditorWindowManager()
-    wm.windows.add(createTestWindow(0, 0, 78, 24, active = true))
-    wm.windows.add(createTestWindow(79, 0, 1, 24, active = false))
+    wm.windows.add(createTestWindow(0, 0, 78, 24))
+    wm.windows.add(createTestWindow(79, 0, 1, 24))
     wm.activeWindowIndex = 0
 
     # Neighbor has width 1, cannot shrink further
@@ -2664,8 +2644,8 @@ suite "EditorWindowManager - Window Resize":
 
   test "decreaseWindowWidth respects minimum width":
     let wm = newEditorWindowManager()
-    wm.windows.add(createTestWindow(0, 0, 1, 24, active = true))
-    wm.windows.add(createTestWindow(2, 0, 78, 24, active = false))
+    wm.windows.add(createTestWindow(0, 0, 1, 24))
+    wm.windows.add(createTestWindow(2, 0, 78, 24))
     wm.activeWindowIndex = 0
 
     # Active window has width 1, cannot shrink further
@@ -2675,8 +2655,8 @@ suite "EditorWindowManager - Window Resize":
 
   test "increaseWindowHeight respects minimum height":
     let wm = newEditorWindowManager()
-    wm.windows.add(createTestWindow(0, 0, 80, 22, active = true))
-    wm.windows.add(createTestWindow(0, 23, 80, 1, active = false))
+    wm.windows.add(createTestWindow(0, 0, 80, 22))
+    wm.windows.add(createTestWindow(0, 23, 80, 1))
     wm.activeWindowIndex = 0
 
     # Neighbor has height 1, cannot shrink further
@@ -2686,8 +2666,8 @@ suite "EditorWindowManager - Window Resize":
 
   test "decreaseWindowHeight respects minimum height":
     let wm = newEditorWindowManager()
-    wm.windows.add(createTestWindow(0, 0, 80, 1, active = true))
-    wm.windows.add(createTestWindow(0, 2, 80, 22, active = false))
+    wm.windows.add(createTestWindow(0, 0, 80, 1))
+    wm.windows.add(createTestWindow(0, 2, 80, 22))
     wm.activeWindowIndex = 0
 
     # Active window has height 1, cannot shrink further
@@ -2697,8 +2677,8 @@ suite "EditorWindowManager - Window Resize":
 
   test "equalizeAllWindows with two horizontal windows":
     let wm = newEditorWindowManager()
-    wm.windows.add(createTestWindow(0, 0, 20, 24, active = true))
-    wm.windows.add(createTestWindow(21, 0, 59, 24, active = false))
+    wm.windows.add(createTestWindow(0, 0, 20, 24))
+    wm.windows.add(createTestWindow(21, 0, 59, 24))
     wm.activeWindowIndex = 0
 
     wm.equalizeAllWindows(wsBottomWindows)
@@ -2713,7 +2693,7 @@ suite "EditorWindowManager - Window Resize":
   test "equalizeAllWindows restores a 2x2 grid after maximizeWindowHeight":
     proc grid(): EditorWindowManager =
       result = newEditorWindowManager()
-      result.windows.add(createTestWindow(0, 0, 39, 12, active = true))
+      result.windows.add(createTestWindow(0, 0, 39, 12))
       result.windows.add(createTestWindow(40, 0, 40, 12))
       result.windows.add(createTestWindow(0, 13, 39, 11))
       result.windows.add(createTestWindow(40, 13, 40, 11))
@@ -2731,12 +2711,10 @@ suite "EditorWindowManager - Window Resize":
 
   test "increaseWindowWidth updates fixedWidth so relayout keeps the new width":
     let wm = newEditorWindowManager()
-    wm.windows.add(createTestWindow(0, 0, 20, 24, active = false))
-    wm.windows.add(createTestWindow(21, 0, 59, 24, active = true))
+    wm.windows.add(createTestWindow(0, 0, 20, 24))
+    wm.windows.add(createTestWindow(21, 0, 59, 24))
     wm.windows[0].fixedWidth = some(20)
     wm.activeWindowIndex = 0
-    wm.windows[0].active = true
-    wm.windows[1].active = false
 
     wm.increaseWindowWidth(5)
 
@@ -2771,7 +2749,6 @@ suite "EditorWindowManager - Only Window":
 
     check wm.windows.len == 1
     check wm.activeWindowIndex == 0
-    check wm.windows[0].active == true
     check wm.windows[0].viewport.x == 0
     check wm.windows[0].viewport.y == 0
     check wm.windows[0].viewport.width == 80
@@ -2877,7 +2854,6 @@ suite "EditorWindowManager - swapWindows":
         tabBufferId: buf0.id,
         viewport: ViewPort(x: 0, y: 0, width: 39, height: 24, topLine: 0, leftCell: 0),
         cursor: BufferPosition(line: 0, column: 3),
-        active: true,
       )
     )
     wm.windows.add(
@@ -2886,7 +2862,6 @@ suite "EditorWindowManager - swapWindows":
         tabBufferId: buf1.id,
         viewport: ViewPort(x: 40, y: 0, width: 40, height: 24, topLine: 0, leftCell: 0),
         cursor: BufferPosition(line: 0, column: 5),
-        active: false,
       )
     )
     wm.activeWindowIndex = 0
@@ -2919,7 +2894,6 @@ suite "EditorWindowManager - swapWindows":
         tabBufferId: buf0.id,
         viewport: ViewPort(x: 0, y: 0, width: 80, height: 11, topLine: 0, leftCell: 0),
         cursor: BufferPosition(line: 0, column: 0),
-        active: true,
       )
     )
     wm.windows.add(
@@ -2928,7 +2902,6 @@ suite "EditorWindowManager - swapWindows":
         tabBufferId: buf1.id,
         viewport: ViewPort(x: 0, y: 12, width: 80, height: 12, topLine: 0, leftCell: 0),
         cursor: BufferPosition(line: 0, column: 0),
-        active: false,
       )
     )
     wm.activeWindowIndex = 0
@@ -2958,7 +2931,6 @@ suite "EditorWindowManager - swapWindows":
         tabBufferId: buf0.id,
         viewport: ViewPort(x: 0, y: 0, width: 26, height: 24, topLine: 0, leftCell: 0),
         cursor: BufferPosition(line: 0, column: 0),
-        active: false,
       )
     )
     wm.windows.add(
@@ -2967,7 +2939,6 @@ suite "EditorWindowManager - swapWindows":
         tabBufferId: buf1.id,
         viewport: ViewPort(x: 27, y: 0, width: 26, height: 24, topLine: 0, leftCell: 0),
         cursor: BufferPosition(line: 0, column: 0),
-        active: false,
       )
     )
     wm.windows.add(
@@ -2976,7 +2947,6 @@ suite "EditorWindowManager - swapWindows":
         tabBufferId: buf2.id,
         viewport: ViewPort(x: 54, y: 0, width: 26, height: 24, topLine: 0, leftCell: 0),
         cursor: BufferPosition(line: 0, column: 0),
-        active: true,
       )
     )
     wm.activeWindowIndex = 2
@@ -3009,7 +2979,6 @@ suite "EditorWindowManager - swapWindows":
         tabBufferId: buf0.id,
         viewport: ViewPort(x: 0, y: 0, width: 39, height: 24, topLine: 2, leftCell: 3),
         cursor: BufferPosition(line: 2, column: 4),
-        active: true,
       )
     )
     wm.windows.add(
@@ -3018,7 +2987,6 @@ suite "EditorWindowManager - swapWindows":
         tabBufferId: buf1.id,
         viewport: ViewPort(x: 40, y: 0, width: 40, height: 24, topLine: 0, leftCell: 0),
         cursor: BufferPosition(line: 0, column: 7),
-        active: false,
       )
     )
     wm.activeWindowIndex = 0
@@ -3048,7 +3016,6 @@ suite "EditorWindowManager - swapWindows":
         tabBufferId: buf0.id,
         viewport: ViewPort(x: 0, y: 0, width: 39, height: 24, topLine: 0, leftCell: 0),
         cursor: BufferPosition(line: 0, column: 0),
-        active: true,
       )
     )
     wm.windows.add(
@@ -3057,7 +3024,6 @@ suite "EditorWindowManager - swapWindows":
         tabBufferId: buf1.id,
         viewport: ViewPort(x: 40, y: 0, width: 40, height: 24, topLine: 0, leftCell: 0),
         cursor: BufferPosition(line: 0, column: 0),
-        active: false,
       )
     )
     wm.activeWindowIndex = 0
@@ -3325,30 +3291,30 @@ suite "EditorWindowManager - resizeWindows keeps the command row free":
 
   test "growing a single window":
     let wm = newEditorWindowManager()
-    wm.windows.add createTestWindow(0, 0, 80, 23, active = true)
+    wm.windows.add createTestWindow(0, 0, 80, 23)
     check wm.bottomAfter(24, 40) == 39
 
   test "shrinking a single window":
     let wm = newEditorWindowManager()
-    wm.windows.add createTestWindow(0, 0, 80, 23, active = true)
+    wm.windows.add createTestWindow(0, 0, 80, 23)
     check wm.bottomAfter(24, 20) == 19
 
   test "growing stacked windows":
     let wm = newEditorWindowManager()
-    wm.windows.add createTestWindow(0, 0, 80, 12, active = true)
+    wm.windows.add createTestWindow(0, 0, 80, 12)
     wm.windows.add createTestWindow(0, 12, 80, 11)
     check wm.bottomAfter(24, 40) == 39
 
   test "growing side-by-side windows":
     let wm = newEditorWindowManager()
-    wm.windows.add createTestWindow(0, 0, 40, 23, active = true)
+    wm.windows.add createTestWindow(0, 0, 40, 23)
     wm.windows.add createTestWindow(40, 0, 40, 23)
     check wm.bottomAfter(24, 40) == 39
     check wm.windows[0].viewport.height == wm.windows[1].viewport.height
 
   test "a group keeps the separator above a wider window":
     let wm = newEditorWindowManager()
-    wm.windows.add createTestWindow(0, 0, 40, 5, active = true)
+    wm.windows.add createTestWindow(0, 0, 40, 5)
     wm.windows.add createTestWindow(0, 6, 40, 5)
     wm.windows.add createTestWindow(41, 0, 39, 11)
     wm.windows.add createTestWindow(0, 12, 80, 11)
@@ -3358,7 +3324,7 @@ suite "EditorWindowManager - resizeWindows keeps the command row free":
 
   test "a hidden status line takes no row from the last window":
     let wm = newEditorWindowManager()
-    wm.windows.add createTestWindow(0, 0, 80, 23, active = true)
+    wm.windows.add createTestWindow(0, 0, 80, 23)
     discard wm.hsplit(
       wm.windows[0].buffer,
       wm.windows[0].viewport,
@@ -3370,14 +3336,14 @@ suite "EditorWindowManager - resizeWindows keeps the command row free":
 
   test "a hidden status line takes no row from the scroll":
     let wm = newEditorWindowManager()
-    wm.windows.add createTestWindow(0, 0, 80, 23, active = true)
+    wm.windows.add createTestWindow(0, 0, 80, 23)
     wm.windows[0].cursor = BufferPosition(line: 22, column: 0)
     wm.resizeScreen(100, 24, 80, 24, wsNone)
     check wm.windows[0].viewport.topLine == 0
 
   test "a group above a wider window stops at that window":
     let wm = newEditorWindowManager()
-    wm.windows.add createTestWindow(0, 0, 40, 6, active = true)
+    wm.windows.add createTestWindow(0, 0, 40, 6)
     wm.windows.add createTestWindow(0, 6, 40, 6)
     wm.windows.add createTestWindow(40, 0, 40, 12)
     wm.windows.add createTestWindow(0, 12, 80, 11)

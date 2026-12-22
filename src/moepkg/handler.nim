@@ -199,7 +199,7 @@ proc handleRecentFileModeKeyCombo(e: Editor, keyCombo: KeyCombo): bool =
       logError("handler", "File not found: " & filePath)
       e.state.statusMessage = "File not found: " & filePath
       return true
-    e.leaveViewerMode(EditorMode.RecentFile)
+    discard e.leaveViewerModeForJump(EditorMode.RecentFile)
     # Open the file in the now-active window
     let editResult = e.editFile(filePath)
     if editResult.isErr:
@@ -988,7 +988,7 @@ proc beginPointerSelection(e: Editor, input: PointerInput, hit: PointerTextHit) 
 
   e.state.pointerSelection = PointerSelectionGesture(
     active: true,
-    windowIndex: hit.windowIndex,
+    window: e.activeWindow,
     bufferId: e.activeBuffer.id,
     anchorFirst: anchor,
     anchorLast: if extendSelection: anchor else: pressedRange.last,
@@ -1012,13 +1012,12 @@ proc updatePointerGesture(e: Editor, input: PointerInput): bool =
 
   let gesture = e.state.pointerSelection
   # An overlay may have opened since the press without a key.
-  if e.state.hasOverlay or gesture.windowIndex != e.windowManager.activeWindowIndex or
-      gesture.windowIndex < 0 or gesture.windowIndex >= e.windowManager.windows.len or
+  if e.state.hasOverlay or gesture.window != e.activeWindow or
       e.activeBuffer.id != gesture.bufferId:
-    e.state.pointerSelection.active = false
+    e.state.pointerSelection.reset()
     return false
 
-  let hit = e.pointerHitInWindow(input, gesture.windowIndex)
+  let hit = e.pointerHitInWindow(input, e.windowManager.activeWindowIndex)
   if hit.isSome:
     let
       position = hit.get.position
@@ -1045,13 +1044,13 @@ proc handlePointerInputCore(e: Editor, input: PointerInput): bool =
   if input.action in {paDrag, paRelease}:
     result = e.updatePointerGesture(input)
     if input.action == paRelease:
-      e.state.pointerSelection.active = false
+      e.state.pointerSelection.reset()
     return
   if input.action != paPress:
     return false
 
   let begun = e.beginNonKeyInput()
-  e.state.pointerSelection.active = false
+  e.state.pointerSelection.reset()
   if begun.stop:
     return true
 
@@ -1134,7 +1133,7 @@ proc settleWindowForInput(e: Editor, isKeyInput: bool) =
   ## other input acts on what the window shows.
   if isKeyInput:
     e.state.windowDisplay.scrollAnimation.finishPageScroll()
-    e.state.pointerSelection.active = false
+    e.state.pointerSelection.reset()
     if e.windowManager.windows.len > 0:
       e.activeWindow.viewport.detachedFromCursor = false
   else:
@@ -1398,9 +1397,9 @@ proc handleSpecialModeWindowCommandKeyCombo(
 
 proc syncCompletionOtherBuffers(e: Editor, activeBuffer: TextBuffer) =
   ## Populate completion manager's `otherBuffers` with all FileEditMode
-  ## buffers except the active one.
+  ## buffers in a window of any tab page, except the active one.
   var otherBufs: seq[TextBuffer] = @[]
-  for win in e.windowManager.windows:
+  for win in e.allWindows:
     if win.mode.isFileEditMode and win.buffer != activeBuffer and
         not win.buffer.isUtilityBuffer:
       otherBufs.add(win.buffer)
@@ -1503,7 +1502,7 @@ proc dispatchKeyCombo(e: Editor, keyCombo: KeyCombo): bool =
   when not defined(moe.embedded):
     # Before any dispatch, so a key the editor consumes never leaves a Ctrl-\
     # held past the keystroke it was pressed for.
-    for win in e.windowManager.windows:
+    for win in e.allWindows:
       if win.modeState.kind == mskTerminal:
         win.modeState.terminal.releaseHeldQuitForKey(keyCombo)
 
@@ -1739,10 +1738,9 @@ proc runFilterAsync(
       # Only the window the command was typed in jumps to the start of the
       # range, as in vim, and it may be gone or showing something else by now.
       # The rest are re-clamped: a filter can leave the buffer shorter.
-      let windows = editor.windowManager.windows
-      if info.windowIndex in 0 ..< windows.len and
-          windows[info.windowIndex].buffer.id == info.bufferId:
-        windows[info.windowIndex].cursor = BufferPosition(line: info.first, column: 0)
+      if not editor.tabPageOf(info.window).isNil and
+          info.window.buffer.id == info.bufferId:
+        info.window.cursor = BufferPosition(line: info.first, column: 0)
       editor.clampAllWindowCursors()
 
       # One report: separate notifications overwrite each other on the status

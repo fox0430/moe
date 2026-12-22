@@ -41,11 +41,6 @@ import
   buffer,
   window_manager
 
-proc mainWindowCount*(e: Editor): int =
-  for win in e.windowManager.windows:
-    if not win.isSidebar:
-      inc result
-
 proc keepsSession*(e: Editor, win: EditorWindow): bool =
   ## Whether `win` keeps the session going. Help does not unless the active
   ## window shows Help too, as help windows in Vim's only_one_window(). Nor
@@ -58,7 +53,11 @@ proc keepsSession*(e: Editor, win: EditorWindow): bool =
   not (win.isSidebar or (win.modeState.kind == mskHelp and not inHelp))
 
 proc isLastSessionWindow*(e: Editor): bool =
-  ## Whether closing the active window ends the session. See `keepsSession`.
+  ## Whether closing the active window ends the session, as Vim's
+  ## only_one_window: never while another tab page stands
+  ## (`otherTabPageStays`). See `keepsSession`.
+  if e.otherTabPageStays:
+    return false
   var count = 0
   for win in e.windowManager.windows:
     if e.keepsSession(win):
@@ -164,34 +163,51 @@ proc resumeCoveredMode(
   if not entry.sessionLeftCovered:
     e.restoreViewerPosition(win, entry)
 
+type ViewerExit* = enum
+  ## Why a viewer goes.
+  veQuit ## The user closes it. Alone in its tab page, a split closes that too.
+  veMakeWay
+    ## Something else is about to be shown in this tab page: a split alone in
+    ## it keeps its window.
+
 proc undoViewer(
-    e: Editor, win: EditorWindow, entry: ViewerEntry, textMode: Option[EditorMode]
+    e: Editor,
+    win: EditorWindow,
+    entry: ViewerEntry,
+    textMode: Option[EditorMode],
+    exit: ViewerExit,
 ) =
   ## Shared exit once the entry is taken. A split placement closes the window it
-  ## opened unless it is the last one; the covered mode resumes only if the
-  ## window survived — a closed split leaves a neighbour that was never in the
-  ## viewer mode.
+  ## opened unless it is the last one (`exit` says of what); the covered mode
+  ## resumes only if the window survived — a closed split leaves a neighbour
+  ## that was never in the viewer mode.
   # An edit a mapping made has had no key loop to apply it yet.
   if win.modeState.kind == mskConfig and win.modeState.config.pendingApply:
     e.applyConfigSettings(e.config)
   # The window's state is the viewer's while its entry is live, the DiffViewer
   # opened over it included.
   win.dropModeState()
-  if entry.placement != vpInPlace and e.mainWindowCount() > 1:
+  let othersStay =
+    case exit
+    of veQuit:
+      e.othersStand(win)
+    of veMakeWay:
+      e.windowManager.standsWithout(win)
+  if entry.placement != vpInPlace and othersStay:
     discard e.closeWindow()
   if e.activeWindow == win:
     e.resumeCoveredMode(win, entry, textMode)
     # The view is the tab's again.
     e.syncActiveWindow()
 
-proc closeLiveViewer*(e: Editor) =
+proc closeLiveViewer*(e: Editor, exit = veQuit) =
   ## Tear down whichever viewer is live in the active window (no-op if none)
   ## and resume what it covered. A split placement closes the active window, so
   ## callers must re-read `Editor.activeWindow` afterwards.
   let win = e.activeWindow
   let entry = win.takeViewerEntry()
   if entry.isSome:
-    e.undoViewer(win, entry.get, none(EditorMode))
+    e.undoViewer(win, entry.get, none(EditorMode), exit)
 
 proc enterViewerMode*(
     e: Editor,
@@ -235,7 +251,7 @@ proc enterViewerMode*(
           active.modeState.kind == modeStateKind(mode):
         reentering = true
         break
-      e.closeLiveViewer()
+      e.closeLiveViewer(veMakeWay)
   else:
     let origin = e.activeWindow
     let here = origin.jumpHere
@@ -375,7 +391,7 @@ proc focusExistingViewerWindow*(e: Editor, mode: EditorMode): bool =
   false
 
 proc tearDownViewer(
-    e: Editor, mode: EditorMode, textMode: Option[EditorMode]
+    e: Editor, mode: EditorMode, textMode: Option[EditorMode], exit: ViewerExit
 ): Option[ViewerEntry] =
   ## Shared exit. The record is taken only when it belongs to `mode` so an
   ## unrelated caller cannot consume it (no mode switch either in that case).
@@ -384,15 +400,15 @@ proc tearDownViewer(
   if result.isNone:
     win.clearModeState(mode)
     return
-  e.undoViewer(win, result.get, textMode)
+  e.undoViewer(win, result.get, textMode, exit)
 
 proc leaveViewerMode*(e: Editor, mode: EditorMode) =
-  ## Undo `enterViewerMode`, resuming what the viewer covered.
-  discard e.tearDownViewer(mode, none(EditorMode))
+  ## Quit the viewer, resuming what it covered.
+  discard e.tearDownViewer(mode, none(EditorMode), veQuit)
 
 proc leaveViewerModeForJump*(e: Editor, mode: EditorMode): Option[ViewerEntry] =
   ## Exit before a jump: a text mode lands in Normal, or goes on in the typing
   ## that waits or forced Insert (`landTyping`). The origin position is restored
   ## so the jump list anchors there. Returns the entry, none when `mode` held no
   ## viewer.
-  e.tearDownViewer(mode, some(EditorMode.Normal))
+  e.tearDownViewer(mode, some(EditorMode.Normal), veMakeWay)

@@ -494,7 +494,6 @@ suite "Cursor line in Visual mode":
     window.viewport.height = 24
     window.viewport.x = 0
     window.viewport.y = 0
-    window.active = active
     let pos = BufferPosition(line: 0, column: 1)
     if visual:
       e.state.selectVisual(pos, pos)
@@ -649,7 +648,6 @@ suite "renderWindowSidebar - Basic behavior":
     let window = EditorWindow(
       viewport: ViewPort(x: 0, y: 0, width: 80, height: 24),
       cursor: BufferPosition(line: 0, column: 0),
-      active: true,
     )
 
     let sidebar = createTestSidebar(10)
@@ -662,7 +660,6 @@ suite "renderWindowSidebar - Basic behavior":
     let window = EditorWindow(
       viewport: ViewPort(x: 5, y: 2, width: 70, height: 20),
       cursor: BufferPosition(line: 0, column: 0),
-      active: true,
     )
 
     let sidebar = createTestSidebar(10)
@@ -675,7 +672,6 @@ suite "renderWindowSidebar - Basic behavior":
     let window = EditorWindow(
       viewport: ViewPort(x: 0, y: 0, width: 80, height: 24),
       cursor: BufferPosition(line: 0, column: 0),
-      active: true,
     )
 
     let sidebar = createTestSidebar(5)
@@ -689,7 +685,6 @@ suite "renderWindowSidebar - Basic behavior":
     let window = EditorWindow(
       viewport: ViewPort(x: 0, y: 0, width: 80, height: 24),
       cursor: BufferPosition(line: 0, column: 0),
-      active: true,
     )
 
     let sidebar = createTestSidebar(5)
@@ -878,7 +873,6 @@ suite "renderWindow - Basic behavior":
     window.viewport.height = 24
     window.viewport.x = 0
     window.viewport.y = 0
-    window.active = false
 
     e.renderWindow(buffer, window, 4, true, false)
 
@@ -978,7 +972,6 @@ suite "renderWindow - Visual selection":
     window.viewport.height = 24
     window.viewport.x = 0
     window.viewport.y = 0
-    window.active = true
 
     e.renderWindow(buffer, window, 0, true, true)
 
@@ -1001,7 +994,6 @@ suite "renderWindow - Visual selection":
     window.viewport.height = 24
     window.viewport.x = 0
     window.viewport.y = 0
-    window.active = true
 
     e.renderWindow(buffer, window, 0, true, true)
 
@@ -1024,7 +1016,6 @@ suite "renderWindow - Visual selection":
     window.viewport.height = 24
     window.viewport.x = 0
     window.viewport.y = 0
-    window.active = true
 
     e.renderWindow(buffer, window, 0, true, true)
 
@@ -1057,7 +1048,6 @@ suite "renderWindow - Visual selection over indentation guides":
     window.cursor.line = 0
     window.cursor.column = 5
     window.mode = EditorMode.Visual
-    window.active = true
 
     e.renderWindow(buffer, window, 0, true, true)
 
@@ -1097,7 +1087,6 @@ suite "renderWindow - Visual selection over indentation guides":
     window.cursor.line = 0
     window.cursor.column = 0
     window.mode = EditorMode.Normal
-    window.active = true
 
     e.renderWindow(buffer, window, 0, true, true)
 
@@ -1132,7 +1121,6 @@ suite "renderWindow - Visual selection on empty line":
     window.cursor.line = 0
     window.cursor.column = 0
     window.mode = EditorMode.Visual
-    window.active = true
 
     e.renderWindow(buffer, window, 0, true, true)
 
@@ -1165,7 +1153,6 @@ suite "renderWindow - Visual selection on empty line":
     window.cursor.line = 0
     window.cursor.column = 0
     window.mode = EditorMode.Visual
-    window.active = true
 
     e.renderWindow(buffer, window, 0, true, true)
 
@@ -1197,7 +1184,6 @@ suite "renderWindow - Visual selection on empty line":
     window.cursor.line = 0
     window.cursor.column = 0
     window.mode = EditorMode.Normal
-    window.active = true
 
     e.renderWindow(buffer, window, 0, true, true)
 
@@ -1231,7 +1217,6 @@ proc selectedCells(
   window.viewport.x = 0
   window.viewport.y = 0
   window.viewport.leftCell = leftCell
-  window.active = true
 
   e.renderWindow(buffer, window, 0, true, true)
 
@@ -1318,7 +1303,6 @@ suite "renderWindow - Visual selection over the line break":
       window.viewport.x = 0
       window.viewport.y = 0
       window.cursor = BufferPosition(line: 0, column: 0)
-      window.active = true
 
       e.renderWindow(buffer, window, 0, true, true)
 
@@ -1434,7 +1418,6 @@ proc matchedCells(
   window.viewport.x = 0
   window.viewport.y = 0
   window.viewport.leftCell = leftCell
-  window.active = true
   if visual.len > 0:
     e.state.selectVisual(visual[0], visual[^1])
   else:
@@ -1505,7 +1488,6 @@ suite "renderWindow - Empty search matches":
       window.viewport.x = 0
       window.viewport.y = 0
       window.cursor = BufferPosition(line: 0, column: 0)
-      window.active = true
 
       e.renderWindow(buffer, window, 0, true, true)
 
@@ -2115,7 +2097,6 @@ suite "Markdown code block - line background":
     window.viewport.x = 0
     window.viewport.y = 0
     window.viewport.leftCell = 0
-    window.active = true
     window.cursor.line = 1
     window.cursor.column = 5
 
@@ -4936,7 +4917,6 @@ suite "renderWindowLineNoWrap - display-width clipping":
       BufferPosition(line: 0, column: 0), BufferPosition(line: 0, column: 5), vskLine
     )
     let window = e.scrolledWindow(2)
-    window.active = true
 
     e.renderWindow(buffer, window, 0, true, true)
 
@@ -5283,7 +5263,6 @@ suite "renderWindow - Visual block over screen cells":
     window.viewport.x = 0
     window.viewport.y = 0
     window.viewport.leftCell = 0
-    window.active = true
 
     e.renderWindow(buffer, window, 0, true, true)
 
@@ -5310,7 +5289,6 @@ suite "renderWindow - Visual block over screen cells":
     window.viewport.x = 0
     window.viewport.y = 0
     window.viewport.leftCell = 0
-    window.active = true
 
     e.renderWindow(buffer, window, 0, true, true)
 
@@ -5339,7 +5317,6 @@ suite "renderWindow - Visual block over screen cells":
       window.viewport.x = 0
       window.viewport.y = 0
       window.viewport.leftCell = 0
-      window.active = true
 
       e.renderWindow(buffer, window, 0, true, true)
 
@@ -5369,7 +5346,6 @@ suite "renderWindow - Visual block over screen cells":
       window.viewport.x = 0
       window.viewport.y = 0
       window.viewport.leftCell = 0
-      window.active = true
 
       e.renderWindow(buffer, window, 0, true, true)
 
@@ -5397,7 +5373,6 @@ suite "renderWindow - Visual block over screen cells":
     window.viewport.x = 0
     window.viewport.y = 0
     window.viewport.leftCell = 2
-    window.active = true
 
     e.renderWindow(buffer, window, 0, true, true)
 
@@ -5423,7 +5398,6 @@ suite "renderWindow - Visual block over screen cells":
     window.viewport.x = 0
     window.viewport.y = 0
     window.viewport.leftCell = 2
-    window.active = true
 
     e.renderWindow(buffer, window, 0, true, true)
 
@@ -5450,7 +5424,6 @@ suite "renderWindow - Visual block over screen cells":
     window.viewport.x = 0
     window.viewport.y = 0
     window.viewport.leftCell = 1
-    window.active = true
 
     e.renderWindow(buffer, window, 0, true, true)
 

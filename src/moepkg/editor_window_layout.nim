@@ -46,9 +46,15 @@ proc steadyReservedLines*(e: Editor, isBottomWindow: bool): int =
   ## with the dynamic reserve instead flings a bottom-row cursor to (0, 0).
   windowStatusRows(e.windowStatus, isBottomWindow)
 
+proc isBottomWindow(e: Editor, window: EditorWindow): bool =
+  ## Whether `window` is at the bottom of its own tab page. A hidden one keeps
+  ## the size it was last laid out at.
+  let page = e.tabPageOf(window)
+  (if page.isNil: e.windowManager else: page).windows.reachesBottom(window)
+
 proc steadyReservedLines*(e: Editor, window: EditorWindow): int =
-  ## `steadyReservedLines` of `window` where it sits in the current layout.
-  e.steadyReservedLines(e.windowManager.windows.reachesBottom(window))
+  ## `steadyReservedLines` of `window` where it sits in its tab page.
+  e.steadyReservedLines(e.isBottomWindow(window))
 
 proc textRows*(e: Editor, window: EditorWindow): int =
   ## Rows `window` scrolls its text in, stable as `steadyReservedLines` is.
@@ -90,7 +96,7 @@ proc calculateTerminalAreaDimensions*(
     e: Editor, window: EditorWindow
 ): tuple[cols, rows: int] =
   ## Compute the correct PTY cols/rows for a terminal in the given window.
-  let isBottomWindow = e.windowManager.windows.reachesBottom(window)
+  let isBottomWindow = e.isBottomWindow(window)
   result = (
     cols: window.viewport.width,
     rows: max(1, e.terminalContentRows(window, isBottomWindow)),
@@ -99,8 +105,9 @@ proc calculateTerminalAreaDimensions*(
 proc minimumTerminalAreaDimensions*(
     e: Editor, id: BufferId
 ): Option[tuple[cols, rows: int]] =
-  ## The smallest grid every window showing the session parked on `id` can
-  ## display, or none when no window shows it (a background tab).
+  ## The smallest grid every window of the current tab page showing the session
+  ## parked on `id` can display, or none when none there shows it: a session
+  ## shown only in another tab page is in the background, as a hidden one.
   ##
   ## Several windows can show one session (`:b N`, `:bd` successor). The
   ## minimum fits them all; the largest size would clip prompts in smaller

@@ -21,7 +21,7 @@
 ##
 ## Split out from `window_manager` so modules that only need
 ## `EditorWindowManager` (notably `types/editor_types` for the
-## `Editor.windowManager` field) do not transitively pull in the ~1300 lines
+## `Editor.tabPages` field) do not transitively pull in the ~1300 lines
 ## of split/resize/layout procs. `EditorWindow` itself lives in `types.nim`.
 
 import ../types

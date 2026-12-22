@@ -219,7 +219,9 @@ type
       forceClose*: bool
       asQuit*: bool
         ## Vim's `:quit`, not `:close`: the session ends when only the FileTree
-        ## sidebar and Help windows would remain (see `isLastSessionWindow`).
+        ## sidebar and Help windows would remain in the tab page and no other
+        ## tab page stands, as one of Help alone does (see
+        ## `isLastSessionWindow`).
     of hrGotoLine:
       lineNumber*: int
     of hrVSplit:

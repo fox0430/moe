@@ -193,6 +193,7 @@ proc newEditor*(
       x: 0,
       y: initialArea.top,
     )
+    firstTabPage = EditorWindowManager(area: initialArea)
 
   result = Editor(
     lsp: lspIntegration,
@@ -294,7 +295,8 @@ proc newEditor*(
     commandLineParser: cmdLineParser,
     commandConfig: cmdConfig,
     handlerManager: nil, # Will be set after executer is created
-    windowManager: EditorWindowManager(area: initialArea),
+    tabPages: @[firstTabPage],
+    currentTabPage: firstTabPage,
     buffers: @[], # Will be initialized below
     config: editorConfig, # Store configuration
   )
@@ -335,7 +337,6 @@ proc newEditor*(
       mode: EditorMode.Normal,
       previousMode: EditorMode.Normal,
       screenCursor: CursorPosition(x: 0, y: 0),
-      active: true,
       wrapCountCache: WrapCountCache(),
     )
   )

@@ -144,6 +144,12 @@ proc matchEndTyping(code: string): int =
   code.countCalls("e.endTyping") + code.countCalls("parkTyping") +
     code.countCalls("finalizeModeForFocusMove")
 
+proc matchCurrentTabPageAssign(code: string): int =
+  const Field = "currentTabPage"
+  for idx in code.occurrences(Field):
+    if code.assignsAt(idx + Field.len, compound = false) >= 0:
+      inc result
+
 proc matchRecordStart(code: string): int =
   code.countCalls("startInsertRecord")
 
@@ -219,8 +225,8 @@ let Invariants = @[
       ("moepkg/editor_command_output.nim", 1),
       # Off a lone FileTree sidebar onto the window that replaces it, and back
       # off a split opened without the focus (no session there yet), and
-      # focusWindow, which ends the session first.
-      ("moepkg/editor_window.nim", 3),
+      # focusWindow and goToWindow, which end the session first.
+      ("moepkg/editor_window.nim", 4),
       # Onto the FileTree sidebar just before toggleFileTree closes it.
       ("moepkg/command_handlers/editor_ops.nim", 1),
     ],
@@ -239,6 +245,19 @@ let Invariants = @[
     ],
   ),
   Invariant(
+    name: "tab page switch",
+    guidance:
+      "Switching the tab page moves the focus without the focus primitive: " &
+      "the session of the window left must end first.",
+    skipFiles: @[],
+    match: matchCurrentTabPageAssign,
+    allow: @[
+      # enterTabPage: goToWindow ends the session first, and so does whoever
+      # closes the active window (closeWindowOf).
+      ("moepkg/editor_window.nim", 1)
+    ],
+  ),
+  Invariant(
     name: "session finalize on buffer switch",
     guidance:
       "Finalizing outside the enumerated sites either double-commits or " &
@@ -249,9 +268,9 @@ let Invariants = @[
       # `parkTyping` and `finalizeModeForFocusMove` end it through `endTyping`;
       # the latter parks too.
       ("moepkg/editor_mode.nim", 3),
-      # The focus leaves the window (`parkTyping`), and moves to another
-      # (`finalizeModeForFocusMove`).
-      ("moepkg/editor_window.nim", 2),
+      # The focus leaves the window (`parkTyping`), and moves to another, in the
+      # tab page or in another one (`finalizeModeForFocusMove`).
+      ("moepkg/editor_window.nim", 3),
       # The window stops taking typing (`parkTyping`): it shows another tab,
       ("moepkg/editor_window_tab.nim", 1),
       # or a viewer covers it.
@@ -389,6 +408,13 @@ suite "Invariant scanner self-tests":
     check m.hits("e.windowManager.activeWindowIndex += 1") == 1
     check m.hits("if e.windowManager.activeWindowIndex == 0:") == 0
     check m.hits("let i = e.windowManager.activeWindowIndex") == 0
+
+  test "tab page switch matches writes, not reads":
+    let m = matchCurrentTabPageAssign
+    check m.hits("e.currentTabPage = page") == 1
+    check m.hits("if page == e.currentTabPage:") == 0
+    check m.hits("currentTabPage: firstTabPage,") == 0
+    check m.hits("let current = e.currentTabPage") == 0
 
   test "session finalize matches the call, not the definition":
     let m = matchEndTyping

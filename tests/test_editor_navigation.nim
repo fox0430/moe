@@ -843,7 +843,7 @@ suite "editor_navigation - openWindow option":
     # The other window still shows the original file at its original position
     var foundOriginal = false
     for win in e.windowManager.windows:
-      if not win.active:
+      if win != e.activeWindow:
         check $win.buffer.fullPath.get == testFile1
         check win.cursor.line == 1
         foundOriginal = true

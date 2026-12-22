@@ -285,7 +285,6 @@ type
       # for `gv` before the edit moved it, so leaving Visual keeps it.
     insertStart*: InsertStart
       # Where the window's Insert typing starts, from the cursor on entering Insert.
-    active*: bool # Whether this is the active window
     mode*: EditorMode
       # Current mode for this window. Enter a Visual mode through `setMode`,
       # which puts the anchor on the cursor.
@@ -954,10 +953,11 @@ type
     psgBlock
 
   PointerSelectionGesture* = object
-    ## Transient pointer-selection state. The buffer identity prevents a drag
-    ## from applying an anchor to another split or a newly switched tab.
+    ## Transient pointer-selection state. The window and buffer identities
+    ## prevent a drag from applying an anchor to another window, in any tab
+    ## page, or to a newly shown buffer.
     active*: bool
-    windowIndex*: int
+    window*: EditorWindow
     bufferId*: BufferId
     anchorFirst*: BufferPosition
     anchorLast*: BufferPosition
@@ -1128,7 +1128,7 @@ type
   FilterInfo* =
     tuple[
       bufferId: BufferId,
-      windowIndex: int,
+      window: EditorWindow,
       command: string,
       first: int,
       last: int,
@@ -1137,8 +1137,8 @@ type
     ## A buffer range to hand to a command. The run is asynchronous, so the
     ## lines fed in and the output put back are gated on `contentVersion`.
     ##
-    ## `windowIndex` is the window the command was typed in, the only one that
-    ## follows the output. It is a hint: splits can come and go meanwhile.
+    ## `window` is the window the command was typed in, the only one that
+    ## follows the output. It may be closed or show another buffer by then.
 
   PendingAsyncOpKind* = enum
     paoTerminalCommand

@@ -49,6 +49,7 @@ proc frameKey*(e: Editor): FrameKey =
   for window in e.windowManager.windows:
     result.windows.add window.windowKey
   result.activeWindow = e.windowManager.activeWindowIndex
+  result.tabPages = (e.tabPageIndex, e.tabPages.len)
 
   var modified: Hash = 0
   for b in e.buffers:
@@ -88,7 +89,8 @@ proc frameKey*(e: Editor): FrameKey =
 
 proc changedParts*(a, b: FrameKey): set[FrameKeyPart] =
   ## The parts in which `a` and `b` differ.
-  if a.windows != b.windows or a.activeWindow != b.activeWindow:
+  if a.windows != b.windows or a.activeWindow != b.activeWindow or
+      a.tabPages != b.tabPages:
     result.incl fkWindows
   if a.buffers != b.buffers:
     result.incl fkBuffers

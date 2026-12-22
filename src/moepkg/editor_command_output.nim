@@ -66,20 +66,22 @@ proc showCommandOutput*(
   if staleIdx >= 0:
     let stale = editor.buffers[staleIdx]
     replaced = some(stale.id)
-    # A window a viewer covers is not reused: showing the output would put the
-    # viewer's window in Normal. It still moves its tab below.
+    # Every window on the old output, in any tab page, goes to the new one.
+    # One is reused only in the current tab page, as Vim's bufwinnr finds a
+    # window, and not under a viewer: showing the output would put the
+    # viewer's window in Normal.
     var
       outputWindow: EditorWindow = nil
-      covered = false
-    for window in editor.windowManager.windows:
+      shown = false
+    for window in editor.allWindows:
       if window.tabBufferId != stale.id:
         continue
-      if window.viewerEntry.isSome:
-        covered = true
-      elif outputWindow.isNil:
+      shown = true
+      if outputWindow.isNil and window.viewerEntry.isNone and
+          editor.tabPageOf(window) == editor.windowManager:
         outputWindow = window
     discard editor.removeBufferAt(staleIdx)
-    if not outputWindow.isNil or covered:
+    if shown:
       editor.addBuffer(outputBuffer)
       applyHighlightConfig(outputBuffer, editor.config)
       # Covered windows only move their tab, so leaving the viewer shows the new

@@ -91,7 +91,11 @@ type
     commandLineParser*: CommandLineParser
     commandConfig*: CommandConfig
     handlerManager*: HandlerManager
-    windowManager*: EditorWindowManager
+    tabPages*: seq[EditorWindowManager]
+      ## Vim's tab pages, left to right: each its own windows, current window
+      ## and Ctrl-w p target. Never empty.
+    currentTabPage*: EditorWindowManager
+      ## The tab page on the screen, one of `tabPages`, as Vim's curtab.
     buffers*: seq[TextBuffer]
     bufferIdIndex*: Table[BufferId, TextBuffer]
       ## O(1) lookup table from BufferId to TextBuffer, kept in sync with
@@ -187,6 +191,47 @@ type
     hasContent*: bool
 
 # Basic accessor procedures
+proc windowManager*(e: Editor): EditorWindowManager =
+  ## The current tab page.
+  e.currentTabPage
+
+proc tabPageIndex*(e: Editor): int =
+  ## Where the current tab page stands among `tabPages`, from 0.
+  e.tabPages.find(e.currentTabPage)
+
+iterator allWindows*(e: Editor): EditorWindow =
+  ## Every window of every tab page, nearest first as Vim's check_changed_any
+  ## goes: the current window, the rest of the current tab page, then the
+  ## other tab pages from the left.
+  let current = e.currentTabPage
+  let first =
+    if current.activeWindowIndex in 0 ..< current.windows.len:
+      current.activeWindowIndex
+    else:
+      0
+  for k in -1 .. e.tabPages.high:
+    let page =
+      if k < 0:
+        current
+      else:
+        e.tabPages[k]
+    if k < 0 or page != current:
+      for j in 0 ..< page.windows.len:
+        let i =
+          if k >= 0 or j > first:
+            j
+          elif j == 0:
+            first
+          else:
+            j - 1
+        yield page.windows[i]
+
+proc tabPageOf*(e: Editor, window: EditorWindow): EditorWindowManager =
+  ## The tab page `window` is in; nil when it is in none.
+  for page in e.tabPages:
+    if window in page.windows:
+      return page
+
 proc activeWindow*(e: Editor): EditorWindow {.inline.} =
   ## Get the currently active window
   e.windowManager.windows[e.windowManager.activeWindowIndex]
@@ -232,26 +277,33 @@ proc bufferIndexById*(e: Editor, id: BufferId): int =
       return i
   return -1
 
+proc commandWindow(e: Editor): EditorWindow =
+  # Asked at every input and edit: an index out of range must not raise.
+  if e.windowManager.activeWindowIndex in 0 ..< e.windowManager.windows.len:
+    e.activeWindow
+  else:
+    nil
+
 iterator windowsFollowing(e: Editor, b: TextBuffer): EditorWindow =
   ## The windows whose cursor and top line follow the text of `b`: all on it
   ## but the current one, whose cursor the command places. An edit from
   ## outside the commands moves the current one too.
-  let windows = e.windowManager
-  for i, window in windows.windows:
-    if window.buffer == b and (e.outsideEdit or i != windows.activeWindowIndex):
+  let current = e.commandWindow
+  for window in e.allWindows:
+    if window.buffer == b and (e.outsideEdit or window != current):
       yield window
 
 iterator viewersOver(e: Editor, b: TextBuffer): EditorWindow =
   ## The windows a viewer covers and puts back on `b`. Not a command's to
   ## place, so they follow its text in the current window too.
-  for window in e.windowManager.windows:
+  for window in e.allWindows:
     if window.viewerEntry.isSome and window.viewerEntry.get.returnTab == b.id:
       yield window
 
 proc moveRowsFollowing(e: Editor, b: TextBuffer, move: RowMove) =
   ## Move what the editor keeps by row in `b` across `move`.
   # Every window's jumps, as Vim's mark_adjust.
-  for window in e.windowManager.windows:
+  for window in e.allWindows:
     window.jumps.moveAcross(b.id, move)
   e.state.tabLines.moveAcross(b.id, move)
   for window in e.windowsFollowing(b):
@@ -294,7 +346,7 @@ proc saveRowsFollowing(e: Editor, b: TextBuffer): BufferRowsRestore =
       window, entry.originCursor, entry.originTopLine, entry.originTopWrapOffset
     )
   var jumps: seq[tuple[window: EditorWindow, jumps: JumpListState]]
-  for window in e.windowManager.windows:
+  for window in e.allWindows:
     jumps.add (window, window.jumps)
   let
     editor = e
@@ -377,7 +429,7 @@ proc deleteBufferAtNoLsp*(e: Editor, idx: int) =
     e.handlerManager.insertHandler.completionManager.forgetWords(id)
   e.state.tabLines.keepItIf(it.bufferId != id)
   # From every window, as Neovim's mark_forget_file.
-  for window in e.windowManager.windows:
+  for window in e.allWindows:
     window.jumps.dropJumpsTo(id)
   buf.setContentReplacedHook(nil)
   buf.setFileReadHook(nil)
@@ -406,16 +458,9 @@ proc setMode*(e: Editor, mode: EditorMode) {.inline.} =
   ## Set the current mode in the active window
   e.activeWindow.setMode(mode)
 
-proc commandWindow(e: Editor): EditorWindow =
-  # Ends every input, so an index left out of range must not raise here.
-  if e.windowManager.activeWindowIndex in 0 ..< e.windowManager.windows.len:
-    e.activeWindow
-  else:
-    nil
-
 proc startCommandPart(e: Editor) =
   e.commandRanIn = e.commandWindow
-  for win in e.windowManager.windows:
+  for win in e.allWindows:
     win.noteCommandStart()
 
 proc settleCommandPart(e: Editor) =

@@ -287,7 +287,7 @@ proc processViewerResult*(e: Editor, r: HandlerResult): bool =
       e.state.statusMessage = "Failed to open filer: " & routed.error
       return true
     # Tear down the viewer so startPath resolves from the underlying file.
-    e.closeLiveViewer()
+    e.closeLiveViewer(veMakeWay)
     # The tab, not the view: the focus may land on a neighbour still running a
     # viewer, whose covered buffer may since have been deleted.
     let originBuffer = e.tabBuffer(e.activeWindow)
@@ -461,7 +461,7 @@ proc processViewerResult*(e: Editor, r: HandlerResult): bool =
     e.state.previousMode = e.state.mode
     # Drain viewers so the terminal takeover leaves no dangling viewer state.
     while e.activeWindow.viewerEntry.isSome:
-      e.closeLiveViewer()
+      e.closeLiveViewer(veMakeWay)
     e.enterTerminalInActiveWindow(r.enterTerminalCommand)
     return true
   else:

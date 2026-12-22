@@ -183,7 +183,7 @@ proc typingToLand(e: Editor, win: EditorWindow): Option[ParkedTyping] =
 proc isTypedIn*(e: Editor, buf: TextBuffer): bool =
   ## Whether a window showing `buf` is in Insert or Replace. After a move no
   ## transaction is open until the next input that types.
-  for win in e.windowManager.windows:
+  for win in e.allWindows:
     if win.buffer == buf and win.mode in {EditorMode.Insert, EditorMode.Replace}:
       return true
   false

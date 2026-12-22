@@ -1242,7 +1242,6 @@ suite "Editor - isBufferShared":
         tabBufferId: buffer.id,
         viewport: e.viewport,
         cursor: BufferPosition(line: 0, column: 0),
-        active: false,
       )
     )
 

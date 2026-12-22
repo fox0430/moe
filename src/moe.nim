@@ -58,7 +58,7 @@ proc isBrowsed(e: Editor, id: BufferId): bool =
   ## Vim's 'nohidden' unloads a finished terminal.
   if not e.terminalStates[id].inTerminalNormal:
     return false
-  for window in e.windowManager.windows:
+  for window in e.allWindows:
     if window.tabBufferId == id and
         (window.viewerEntry.isNone or window.viewerEntry.get.placement == vpInPlace):
       return true
@@ -69,7 +69,8 @@ proc pollTerminalSessions*(e: Editor) =
   ## tear down the ones that exited. Called on every frame.
   ##
   ## Follows `e.terminalStates`, not the windows: a backgrounded session is in
-  ## no window, and a child whose output nobody drains blocks in write().
+  ## no window of the current tab page, and a child whose output nobody drains
+  ## blocks in write().
   var exited: seq[BufferId]
   for id, session in e.terminalStates:
     let printed = session.pollOutput()

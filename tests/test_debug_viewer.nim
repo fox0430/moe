@@ -139,6 +139,7 @@ suite "debug_viewer - generateWindowInfo":
     generateWindowInfo(
       lines,
       windowIndex = 0,
+      tabPage = 1,
       isActive = true,
       bufferNumber = BufferId(1),
       viewportX = 0,
@@ -163,6 +164,7 @@ suite "debug_viewer - generateWindowInfo":
     generateWindowInfo(
       lines,
       windowIndex = 0,
+      tabPage = 1,
       isActive = true,
       bufferNumber = BufferId(7),
       viewportX = 0,
@@ -186,6 +188,7 @@ suite "debug_viewer - generateWindowInfo":
     generateWindowInfo(
       lines,
       windowIndex = 0,
+      tabPage = 1,
       isActive = true,
       bufferNumber = BufferId(1),
       viewportX = 0,

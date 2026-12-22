@@ -109,7 +109,7 @@ proc jumpTo*(
     if resolved.isErr:
       if split.get.opened:
         # Don't leave the window opened for the jump behind
-        discard e.closeWindow()
+        discard e.closeInTabPage(e.activeWindow)
       e.restoreSidebarFocus(side, previous)
       return err(resolved.error)
     landing = some(resolved.get)

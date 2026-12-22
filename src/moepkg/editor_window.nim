@@ -19,7 +19,7 @@
 
 ## Window split and buffer management procedures
 
-import std/options
+import std/[options, sequtils]
 
 import pkg/results
 
@@ -325,12 +325,11 @@ proc tabBesideLoneSidebar*(e: Editor): Option[TextBuffer] =
     none(TextBuffer)
 
 proc tabWindow(buf: TextBuffer, viewport: ViewPort): EditorWindow =
-  ## An active window on `buf`'s tab, in Normal mode.
+  ## A window on `buf`'s tab, in Normal mode.
   EditorWindow(
     viewBuffer: buf,
     tabBufferId: buf.id,
     viewport: viewport,
-    active: true,
     mode: EditorMode.Normal,
     wrapCountCache: WrapCountCache(),
   )
@@ -342,7 +341,6 @@ proc openWindowBesideSidebar*(e: Editor, buf: TextBuffer): Result[void, string] 
   let side = e.activeWindow
   let sideWidth = side.fixedWidth.get
   side.viewport.width = sideWidth
-  e.windowManager.deactivateAllWindows()
 
   let win = tabWindow(
     buf,
@@ -621,29 +619,92 @@ proc swapWindow*(e: Editor) =
   e.windowManager.swapWindows()
   e.syncActiveWindow()
 
-proc closeWindowOf*(e: Editor, win: EditorWindow): bool =
-  ## Close `win`. The focus moves only when `win` is the active window, as
-  ## Vim's win_close. Returns true if editor should quit (last window closed)
-  let index = e.windowManager.windows.find(win)
-  if index < 0:
+proc enterTabPage(e: Editor, page: EditorWindowManager) =
+  ## Show `page`. Its windows are fitted to the screen at once, or the cursor
+  ## would scroll by heights from before a resize.
+  e.currentTabPage = page
+  if e.screenSize.width > 0 and e.screenSize.height > 0:
+    page.fitArea(e.windowArea, e.windowStatus)
+  e.syncActiveWindow()
+  e.setActiveWindowScreenCursor(e.activeWindow)
+
+proc goToWindow*(e: Editor, win: EditorWindow): bool =
+  ## Hand the focus to `win`, going to its tab page first, as Vim's
+  ## goto_tabpage_win. Whether `win` is in any tab page.
+  let page = e.tabPageOf(win)
+  if page.isNil:
     return false
+  let index = page.windows.find(win)
+  if page == e.windowManager:
+    e.focusWindow(index)
+    return true
+  e.finalizeModeForFocusMove()
+  e.saveActiveWindowState()
+  page.activateWindow(index)
+  e.enterTabPage(page)
+  true
+
+proc standsWithout*(page: EditorWindowManager, win: EditorWindow): bool =
+  ## Whether `page` keeps a window besides `win` and the FileTree sidebar,
+  ## which cannot keep a tab page alone.
+  page.windows.anyIt(it != win and not it.isSidebar)
+
+proc otherTabPageStands(e: Editor, page: EditorWindowManager): bool =
+  ## Whether a tab page besides `page` stands, so that closing the last window
+  ## of `page` does not end the session. One holding the FileTree sidebar alone
+  ## does not count, though the focus may go to it: `removeTabPage` goes to the
+  ## neighbour, whatever it holds.
+  e.tabPages.anyIt(it != page and it.standsWithout(nil))
+
+proc otherTabPageStays*(e: Editor): bool =
+  ## Whether a tab page besides the current one stands. See
+  ## `otherTabPageStands`.
+  e.otherTabPageStands(e.currentTabPage)
+
+proc othersStand*(e: Editor, win: EditorWindow): bool =
+  ## Whether a window besides `win` and the FileTree sidebar stands, in its
+  ## tab page or another, as Vim's `!ONE_WINDOW || first_tabpage->tp_next`
+  ## with the sidebar not counted: what `:bd` and a split viewer may close.
+  let page = e.tabPageOf(win)
+  page.isNil or page.standsWithout(win) or e.otherTabPageStands(page)
+
+proc removeTabPage(e: Editor, page: EditorWindowManager) =
+  ## Drop `page` with its windows. From the current one, go to the tab page
+  ## on its right, else on its left, as Vim does when one closes.
+  let index = e.tabPages.find(page)
+  for win in page.windows:
+    e.releaseTabLines(win)
+  e.tabPages.delete(index)
+  if page == e.currentTabPage:
+    e.enterTabPage(e.tabPages[min(index, e.tabPages.high)])
+
+proc closeInTabPage*(e: Editor, win: EditorWindow): bool =
+  ## Close `win`, in any tab page, and never the tab page: for taking back a
+  ## window opened for something that failed. `closeWindowOf` is the user's
+  ## close. Returns true, with `win` kept, if it is the last window there.
+  let page = e.tabPageOf(win)
+  if page.isNil:
+    return false
+  let index = page.windows.find(win)
 
   logDebug(
     "editor",
-    "closeWindowOf called: windows.len=" & $e.windowManager.windows.len &
-      " activeWindowIndex=" & $e.windowManager.activeWindowIndex & " index=" & $index,
+    "closeInTabPage called: windows.len=" & $page.windows.len & " activeWindowIndex=" &
+      $page.activeWindowIndex & " index=" & $index,
   )
 
   e.releaseTabLines(win)
-  let shouldQuit = e.windowManager.closeWindowAt(
+  let isLast = page.closeWindowAt(
     index,
     e.windowStatus,
     splitRight = e.config.standard.splitRight,
     splitBelow = e.config.standard.splitBelow,
   )
 
-  if shouldQuit:
+  if isLast:
     return true
+  if page != e.windowManager:
+    return false
 
   # Sync to the new active window (includes mode/cursor sync)
   e.syncActiveWindow()
@@ -654,17 +715,39 @@ proc closeWindowOf*(e: Editor, win: EditorWindow): bool =
 
   return false
 
+proc closeWindowOf*(e: Editor, win: EditorWindow): bool =
+  ## Close `win`, in any tab page. The focus moves only when `win` is the
+  ## active window, as Vim's win_close, to another tab page if this one
+  ## closes; the mode of `win` does not end, so the caller ends it first
+  ## (`finalizeModeForFocusMove`). Closing the last window of a tab page
+  ## closes the tab page, unless it is the only one; so does leaving the
+  ## FileTree sidebar alone, which cannot be: a focused sidebar goes with
+  ## `win`, and the focus to another tab page. Returns true if the editor
+  ## should quit: `win` is the last window of the last tab page.
+  let page = e.tabPageOf(win)
+  if page.isNil:
+    return false
+  if e.tabPages.len > 1 and not page.standsWithout(win):
+    e.removeTabPage(page)
+    return false
+  e.closeInTabPage(win)
+
 proc closeWindow*(e: Editor): bool =
   ## Close the active window
   ## Returns true if editor should quit (last window closed)
   e.closeWindowOf(e.activeWindow)
 
 proc closeFileTree*(e: Editor) =
-  ## Close the FileTree sidebar, the active window. When it is the last
-  ## window, a window on the last opened buffer takes its place, as Vim's `:bd`
-  ## shows another buffer rather than a new one.
-  e.activeWindow.clearModeState(EditorMode.FileTree)
-  if not e.closeWindow():
+  ## Close the FileTree sidebar, the active window. Alone in its tab page, it
+  ## closes the tab page if another stands (`othersStand`), as `:bd` does. Else
+  ## a window on the last opened buffer takes its place, as Vim's `:bd` shows
+  ## another buffer rather than a new one.
+  let side = e.activeWindow
+  side.clearModeState(EditorMode.FileTree)
+  if e.othersStand(side):
+    discard e.closeWindowOf(side)
+    return
+  if not e.closeInTabPage(side):
     return
   # Replace the sidebar rather than turn it into a file window, which would
   # keep its width and the FileTree listing as its tab.

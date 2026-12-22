@@ -270,19 +270,26 @@ proc closesOnDelete(win: EditorWindow, id: BufferId): bool =
   win.tabBufferId == id and win.viewerEntry.isNone and not win.isSidebar
 
 proc closeWindowsOn(e: Editor, id: BufferId, keepActive: bool) =
-  ## Close the windows showing `id` but the last one, as Vim's `:bd`. The
-  ## FileTree is not counted: it cannot be left alone. The active window goes
-  ## first, so the focus moves where closing it sends it; closing the others
-  ## keeps the focus. `keepActive` keeps the active window instead, as Vim's
-  ## empty_curbuf when no buffer is left to show.
+  ## Close the windows showing `id` as Vim's `:bd`. The active window goes
+  ## first, unless it is the last of the last tab page (do_buffer), so the
+  ## focus moves where closing it sends it. Of the others, closing which keeps
+  ## the focus, all but the last go in the current tab page and every one in
+  ## the others (close_windows); a tab page left without one closes with it.
+  ## The FileTree is not counted: it cannot be left alone. `keepActive` keeps
+  ## the active window instead, as Vim's empty_curbuf when no buffer is left
+  ## to show.
   if not keepActive:
-    while e.activeWindow.closesOnDelete(id) and e.mainWindowCount > 1:
+    while e.activeWindow.closesOnDelete(id) and e.othersStand(e.activeWindow):
       e.finalizeModeForFocusMove()
       discard e.closeWindowOf(e.activeWindow)
-  while e.mainWindowCount > 1:
+  while true:
     var target: EditorWindow = nil
-    for win in e.windowManager.windows:
-      if win != e.activeWindow and win.closesOnDelete(id):
+    for win in e.allWindows:
+      if win == e.activeWindow or not win.closesOnDelete(id):
+        continue
+      let page = e.tabPageOf(win)
+      if (page == e.windowManager and page.standsWithout(win)) or
+          (page != e.windowManager and e.othersStand(win)):
         target = win
         break
     if target.isNil:
@@ -304,15 +311,15 @@ proc removeBufferAt*(e: Editor, idx: int): TextBuffer =
   e.deleteBufferAt(idx)
 
 proc dropBuffer(e: Editor, id: BufferId) =
-  ## Remove `id` as Vim's `:bd` does: close the windows showing it but the
-  ## last, and show in each window left on it the buffer its own jump list
-  ## picks (`bufferAfterDelete`), else a fresh `[No Name]`.
+  ## Remove `id` as Vim's `:bd` does: close the windows showing it
+  ## (`closeWindowsOn`), and show in each window left on it the buffer its own
+  ## jump list picks (`bufferAfterDelete`), else a fresh `[No Name]`.
   let onlyBuffer = e.buffers.len == 1 and e.buffers[0].id == id
   e.closeWindowsOn(id, keepActive = onlyBuffer)
   # Picked once the windows are closed and before the jumps into `id` go, as
   # Vim picks from the window left.
   var staying: seq[tuple[window: EditorWindow, successor: Option[TextBuffer]]]
-  for window in e.windowManager.windows:
+  for window in e.allWindows:
     if window.tabBufferId == id:
       staying.add (window, e.bufferAfterDelete(window, id))
   let index = e.bufferIndexById(id)
@@ -550,13 +557,13 @@ proc redirectWindowsFromBuffer*(
     e: Editor, deletedBuffer: TextBuffer, newBuf: TextBuffer
 ) =
   ## Move every window parked on `deletedBuffer` to `newBuf`.
-  for window in e.windowManager.windows:
+  for window in e.allWindows:
     if window.tabBufferId == deletedBuffer.id:
       e.moveTabUnder(window, newBuf)
 
 proc deleteBufferById*(e: Editor, id: BufferId): Result[(), string] =
-  ## Remove `id` as Vim's `:bd` does, closing the windows showing it but the
-  ## last (`dropBuffer`).
+  ## Remove `id` as Vim's `:bd` does, closing the windows showing it
+  ## (`dropBuffer`).
   when not defined(moe.embedded):
     if e.terminalStates.hasKey(id):
       # Terminal sessions need PTY cleanup; delegate to the dedicated path
@@ -621,9 +628,10 @@ proc deleteCurrentBuffer*(e: Editor, force: bool = false): Result[(), string] =
   ## `:bd`: end the active window's viewer or FileTree if it shows one, else
   ## delete the buffer it is parked on. `ok` therefore does not always mean a
   ## buffer went; a host closing a tab by id uses `closeBuffer`.
-  ## The windows showing it close but the last, which shows another buffer,
-  ## as Vim's `:bd` (`dropBuffer`). If this was the only buffer, a fresh empty
-  ## `[No Name]` buffer takes its place.
+  ## The windows showing it close as Vim's `:bd` (`dropBuffer`), which can close
+  ## the current tab page; the last window of the last tab page stays and shows
+  ## another buffer. If this was the only buffer, a fresh empty `[No Name]`
+  ## buffer takes its place.
   ##
   ## The target is the window's tab, not `activeBuffer()` — they differ in
   ## Terminal-Normal. `force` skips the modified and running-job checks as
@@ -701,7 +709,7 @@ proc openFileInBackground*(e: Editor, path: string): Result[TextBuffer, string] 
 proc moveAlternates*(editor: Editor, stale: BufferId, buf: TextBuffer) =
   ## Let a window whose alternate was `stale`, a buffer `buf` replaced, go to
   ## `buf` with `:b #`.
-  for window in editor.windowManager.windows:
+  for window in editor.allWindows:
     if window.alternateBufferId == stale and window.tabBufferId != buf.id:
       window.alternateBufferId = buf.id
 
@@ -715,7 +723,7 @@ proc isReusableEmptyTab*(e: Editor, win: EditorWindow, buf: TextBuffer): bool =
       buf.id == e.state.commandOutputBufferId or e.isTerminalBuffer(buf.id):
     return false
   # Asked before and after `win` leaves it, so `win` itself is not counted.
-  for other in e.windowManager.windows:
+  for other in e.allWindows:
     if other != win and e.holds(other, buf):
       return false
   true
@@ -736,7 +744,7 @@ proc replaceEmptyTab*(
   # Where Vim reuses the buffer number, moe keeps the new buffer's own id and
   # moves what pointed at the empty buffer to it, before deleting it drops
   # the jumps into it. The delete cannot fail: `isReusableEmptyTab` found it.
-  for window in e.windowManager.windows:
+  for window in e.allWindows:
     window.jumps.retargetJumps(oldTab.id, buffer.id)
   discard e.deleteBufferById(oldTab.id)
   e.moveAlternates(oldTab.id, buffer)
