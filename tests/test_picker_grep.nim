@@ -1289,13 +1289,19 @@ suite "picker: live_grep":
     setCurrentDir(dir)
 
   test "A resume of a search closed before its hits searches again":
-    writeFile(dir / "a.txt", "foo\n")
+    writeFile(dir / "a.txt", "foo\nfoo\n")
     let e = newGrepEditor()
     e.typeKeys(":picker live_grep -- foo<Enter>")
     let closed = e.state.picker.searching
     check not closed.isNil
-    # Its hits queued by the close, its jobs over.
+    # A hit left in its queue by the close, its jobs over. One is taken first:
+    # until a job starts, the run looks settled.
     let deadline = getMonoTime() + initDuration(seconds = 10)
+    var taken = closed.takeHits(1)
+    while taken.len == 0 and getMonoTime() < deadline:
+      sleep(1)
+      taken = closed.takeHits(1)
+    check taken.len == 1
     while not closed.toolSettled and getMonoTime() < deadline:
       sleep(1)
     check closed.toolSettled
@@ -1304,7 +1310,7 @@ suite "picker: live_grep":
     e.typeKeys(":picker resume<Enter>")
     check e.settleLive()
     check e.state.picker.run != closed
-    check e.state.picker.rows == @["a.txt:1:1:foo"]
+    check e.state.picker.rows == @["a.txt:1:1:foo", "a.txt:2:1:foo"]
     check e.state.picker.listStatus.state == pssDone
 
   test "A register's Enter waits for the hits of the pattern typed":
