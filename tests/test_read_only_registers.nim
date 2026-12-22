@@ -171,7 +171,7 @@ suite "Read-only registers: put":
     e.press("ix<Escape>")
     e.state.pendingInput.macroState.registers['a'] = @["\"", ".", "p", "@", "a"]
     e.press("@a")
-    check e.state.statusMessage.startsWith("Macro recursion limit exceeded")
+    check e.state.statusMessage.startsWith("Replay recursion limit exceeded")
     check e.state.mode == EditorMode.Normal
 
   test "a \".p the recursion limit stops leaves what . holds, and what `.` repeats":
@@ -179,7 +179,7 @@ suite "Read-only registers: put":
     e.press("ihello<Escape>")
     e.state.pendingInput.macroState.registers['a'] = @["\"", ".", "p", "@", "a"]
     e.press("@a")
-    check e.state.statusMessage.startsWith("Macro recursion limit exceeded")
+    check e.state.statusMessage.startsWith("Replay recursion limit exceeded")
     let before = e.lines[0].len
     e.press("\".p")
     check e.lines[0].len == before + 5
@@ -258,7 +258,7 @@ suite "Read-only registers: put":
       EditorMode.Normal, "F2", "\" . g p F2", noremap = false
     ).len == 0
     e.press("<F2>")
-    check e.state.statusMessage.startsWith("recursive mapping")
+    check e.state.statusMessage.startsWith("Replay recursion limit exceeded")
     check e.state.mode == EditorMode.Normal
     check not e.activeBuffer.inTransaction
 

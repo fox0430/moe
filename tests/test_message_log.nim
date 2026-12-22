@@ -50,6 +50,20 @@ suite "message_log - Message Log":
     check messageLogLen() == 0
     check getMessageLog().len == 0
 
+  test "the log is capped at MaxMessageLogLen":
+    for i in 0 ..< MaxMessageLogLen + 5000:
+      addMessageLog("line " & $i)
+    check messageLogLen() <= MaxMessageLogLen
+    check getMessageLog()[^1] == "line " & $(MaxMessageLogLen + 4999)
+
+  test "the cap holds via the seq overload":
+    var batch: seq[string]
+    for i in 0 ..< MaxMessageLogLen + 5000:
+      batch.add("b" & $i)
+    addMessageLog(batch)
+    check messageLogLen() <= MaxMessageLogLen
+    check getMessageLog()[^1] == "b" & $(MaxMessageLogLen + 4999)
+
   test "messageLogLen on empty log":
     check messageLogLen() == 0
 

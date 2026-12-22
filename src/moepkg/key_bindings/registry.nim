@@ -157,6 +157,8 @@ type
       ## on `KeyBinding`/`Command`/`KeyCombo` being value types (table assignment
       ## deep-copies); adding a ref field to any of them would break it.
     defaultSequences*: Table[EditorMode, Table[seq[KeyCombo], Command]]
+    defaultsOnly*: bool
+      ## Keys are looked up in the default tables, as with no mapping to a command.
     commandRegistry*: Table[string, Command]
     sequenceState*: KeySequenceState ## Current built-in sequence being built
     runtimeMappings*: Table[EditorMode, seq[RuntimeKeyMapping]]

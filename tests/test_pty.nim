@@ -397,6 +397,41 @@ suite "queueWrite - non-blocking against a stopped child":
     check pty.pendingWriteBytes == 0
     check pty.queueWrite("z").isOk
 
+  test "A cancel drops the replayed keys and finishes the one begun":
+    let pty = PtyHandle(masterFd: -1, childPid: Pid(0), closed: false)
+    check pty.queueWrite("\x1b[A", wcReplayed).isOk
+    check pty.queueWrite("a", wcReplayed).isOk
+    check pty.queueWrite("K").isOk
+    pty.writeOffset = 1
+    pty.replayedBytes -= 1
+
+    check pty.cancelDroppable()
+    check pty.writeQueue.len == 2
+    check pty.writeQueue[0].data == "[A"
+    check pty.writeQueue[1].data == "K"
+    check pty.replayedBytes == 0
+    check pty.pendingWriteBytes == 3
+
+  test "A cancel of the replayed keys leaves a paste the fd is inside":
+    let pty = PtyHandle(masterFd: -1, childPid: Pid(0), closed: false)
+    let paste = "\x1b[200~paste\x1b[201~"
+    check pty.queueWrite(paste, wcDroppable, headBytes = 6, tailBytes = 6).isOk
+    check pty.queueWrite("a", wcReplayed).isOk
+    pty.writeOffset = 8
+    pty.droppableBytes -= 8
+
+    check pty.cancelDroppable({wcReplayed})
+    check pty.writeQueue.len == 1
+    check pty.writeQueue[0].data == paste
+    check pty.writeOffset == 8
+    check pty.pendingWriteBytes == paste.len - 8
+
+  test "Replayed keys that fill their budget leave room for a keystroke":
+    let pty = PtyHandle(masterFd: -1, childPid: Pid(0), closed: false)
+    check pty.queueWrite("z".repeat(maxPtyReplayedBytes), wcReplayed).isOk
+    check pty.queueWrite("z", wcReplayed).isErr
+    check pty.queueWrite("\x03").isOk
+
 suite "queueResponse":
   test "An answer goes ahead of a queued paste":
     let pty = PtyHandle(masterFd: -1, childPid: Pid(0), closed: false)

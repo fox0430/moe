@@ -23,9 +23,13 @@
 ## it is decided here, and so is the drain loop; running each input is the
 ## caller's.
 
-import std/[options, deques]
+import std/[options, deques, monotimes, times, sequtils]
 
-import ../[editor, modes, types, key_bindings, key_router, macro_recording, hit_enter]
+import
+  ../[
+    editor, modes, types, key_bindings, key_router, macro_recording, hit_enter,
+    quick_run_utils, lsp_integration,
+  ]
 
 type ReplayOutcome* = enum
   ## Outcome from a single replayed key, after full processResult side effects.
@@ -38,8 +42,57 @@ type TypeaheadFlush* = enum
   tfReplayed ## At an error: what replays left.
   tfAll ## At a quit, an exception or an interrupt.
 
-const MaxMacroRecursionDepth* = 100
-  ## Macro recursion depth guard (@a inside @a...) before abort.
+const UninterruptibleReplayDepth* = 100
+  ## How deep replays may go where no Ctrl-C can stop them: a host that gives
+  ## `Editor.blockingWait` no `breakcheck`, and the tests. A mapping's
+  ## right-hand side goes to `MaxMapDepth` instead, for E223 to come first; a
+  ## chain that mixes it with registers, repeats or stuffed keys stops at
+  ## whichever limit it reaches first. Past it, any replay also stops for what
+  ## it piles up (see `stopsTooDeep`): one that deep runs itself, where a
+  ## count's repeats, which end, are no deeper than the first.
+
+const MaxQueuedInputs* = 100_000
+  ## How long the typeahead may be for a replay past the depth limit to go
+  ## deeper, counting what waited before the replay began: one that leaves keys
+  ## behind each time it runs itself would take all the memory before a Ctrl-C
+  ## comes.
+
+proc looksForBreaks(e: Editor): bool =
+  ## A host that takes input in a breakcheck gives it back in its finish.
+  not e.blockingWait.breakcheck.isNil and not e.blockingWait.finish.isNil
+
+proc queuedByReplay(e: Editor): int =
+  ## Commands and unanswered LSP requests this drain queued. Work that was
+  ## already waiting when the drain began does not stop an unrelated input.
+  if e.state.replayScope.active:
+    let lspPending = e.lsp.pendingRequestCount
+    if e.state.pending.len < e.state.replayScope.pendingBase:
+      e.state.replayScope.pendingBase = e.state.pending.len
+    if lspPending < e.state.replayScope.lspBase:
+      e.state.replayScope.lspBase = lspPending
+    (e.state.pending.len - e.state.replayScope.pendingBase) +
+      (lspPending - e.state.replayScope.lspBase)
+  else:
+    e.state.pending.len + e.lsp.pendingRequestCount
+
+proc stopsTooDeep*(e: Editor, depth: int, limit = UninterruptibleReplayDepth): bool =
+  ## Whether a replay `depth` deep stops, with a message: past `limit` for want
+  ## of a Ctrl-C to stop it, or, whatever its `limit`, for what piled up, which
+  ## a Ctrl-C may come too late for: the event loop, which clears it, does not
+  ## run meanwhile. That counts the pending commands and LSP requests this drain
+  ## queued, and the keys still in the typeahead. Only from
+  ## UninterruptibleReplayDepth on, so a long register and a count run out.
+  if depth < UninterruptibleReplayDepth:
+    return false
+  if depth >= limit and not e.looksForBreaks:
+    e.state.statusMessage = "Replay recursion limit exceeded (max " & $limit & ")"
+  elif e.keyRouter.typeahead.len >= MaxQueuedInputs:
+    e.state.statusMessage = "Replay leaves too many keys to run"
+  elif e.queuedByReplay >= UninterruptibleReplayDepth:
+    e.state.statusMessage = "Replay queues too many commands"
+  else:
+    return false
+  true
 
 proc showsMorePrompt*(e: Editor): bool =
   ## Vim's more-prompt is up over the temporary messages.
@@ -47,22 +100,17 @@ proc showsMorePrompt*(e: Editor): bool =
 
 proc replayDepths*(e: Editor): ReplayDepths =
   ReplayDepths(
-    mapExpand: e.keyRouter.mapExpandDepth,
     playback: e.state.pendingInput.macroState.playbackDepth,
     executing: e.state.pendingInput.macroState.executingDepth,
     repeating: e.state.editState.typing.repeating,
+    stuffed: e.keyRouter.stuffedDepth,
   )
 
 proc `replayDepths=`*(e: Editor, depths: ReplayDepths) =
-  e.keyRouter.mapExpandDepth = depths.mapExpand
   e.state.pendingInput.macroState.playbackDepth = depths.playback
   e.state.pendingInput.macroState.executingDepth = depths.executing
   e.state.editState.typing.repeating = depths.repeating
-
-proc stopRecursiveMacro*(e: Editor): ReplayOutcome =
-  e.state.statusMessage =
-    "Macro recursion limit exceeded (max " & $MaxMacroRecursionDepth & ")"
-  roAbort
+  e.keyRouter.stuffedDepth = depths.stuffed
 
 proc setInsertResumeAside*(e: Editor) =
   ## Set the Insert Ctrl-o waits for aside, behind what goes in front of the
@@ -85,6 +133,13 @@ proc isTyped(queued: QueuedKey): bool =
   of qkBreak, qkClick, qkError, qkRegister, qkExecLine, qkResumeInsert, qkRepeatInsert:
     false
 
+proc holdsMapped*(e: Editor): bool =
+  ## Whether a register or a mapping left input in the typeahead, as Vim's
+  ## tb_maplen > 0: not what goes through its stuff buffer.
+  e.keyRouter.typeahead.anyIt(
+    not it.isTyped and not it.stuffed and it.kind notin {qkResumeInsert, qkRepeatInsert}
+  )
+
 proc holdsOnlyTyped*(e: Editor): bool =
   ## No replayed input is in the typeahead (Vim's typebuf_maplen() == 0).
   for queued in e.keyRouter.typeahead:
@@ -106,6 +161,7 @@ proc flushTypeahead*(e: Editor, flush: TypeaheadFlush) =
   ## runs after the error. A quit, an exception or an interrupt drops it all.
   let router = e.keyRouter
   router.held = 0
+  router.mapExpandDepth = 0
   var kept: seq[QueuedKey]
   while router.typeahead.len > 0:
     let queued = router.typeahead.popFirst()
@@ -119,6 +175,17 @@ proc flushTypeahead*(e: Editor, flush: TypeaheadFlush) =
   router.putInTypeahead(kept)
   if flush == tfAll:
     discard e.endsHeldMapping()
+
+proc dropPendingOps(e: Editor, first: int): int =
+  ## Drop the commands queued for the event loop from `first` on, and return
+  ## how many there were.
+  result = max(0, e.state.pending.len - first)
+  for i in first ..< e.state.pending.len:
+    let op = e.state.pending[i]
+    if op.kind == paoQuickRun:
+      removeQuickRunWorkDir(op.quickRun.workDir)
+  if first < e.state.pending.len:
+    e.state.pending.setLen(first)
 
 template drainingTypeahead*(e: Editor, body: untyped): ReplayOutcome =
   ## `body`, which drains the typeahead. An exception drops what it left.
@@ -167,9 +234,10 @@ proc registerInputs(keys: seq[string], depths: ReplayDepths): seq[QueuedKey] =
 proc expandRegister*(e: Editor, register: QueuedKey): ReplayOutcome =
   ## Put the inputs of `register` in front of the typeahead, to run one replay
   ## deeper as a running register (Vim's reg_executing), and its repeats after
-  ## them.
-  if e.state.pendingInput.macroState.playbackDepth >= MaxMacroRecursionDepth:
-    return e.stopRecursiveMacro()
+  ## them. A register that runs itself goes on until it fails or a Ctrl-C
+  ## stops it, as in Vim.
+  if e.stopsTooDeep(register.depths.playback):
+    return roAbort
   if register.registerTimes > 1:
     var rest = register
     rest.registerTimes -= 1
@@ -181,7 +249,13 @@ proc expandRegister*(e: Editor, register: QueuedKey): ReplayOutcome =
   roContinue
 
 proc drainTypeahead*(
-    e: Editor, outcome: ReplayOutcome, step: proc(): ReplayOutcome, settle: proc()
+    e: Editor,
+    outcome: ReplayOutcome,
+    step: proc(): ReplayOutcome,
+    settle: proc(),
+    interrupt: proc(),
+    letsHeldGo = false,
+    onStop: proc() = nil,
 ): ReplayOutcome =
   ## Run the typeahead with `step`, which runs what is at its head, after the
   ## input before it ended with `outcome`. An error drops what replays left in
@@ -191,11 +265,37 @@ proc drainTypeahead*(
   ## Vim's more-prompt reads typed keys before the typeahead, which waits
   ## behind it. Keys held for a mapping run on: they are typed input still
   ## being read. The drain ends when the router holds the keys left, for
-  ## more.
+  ## more, unless `letsHeldGo`: `step` then lets go of them.
+  ##
+  ## A long drain looks for a typed Ctrl-C now and then where it is, as Vim's
+  ## ui_breakcheck, through `Editor.blockingWait.breakcheck`: nothing else runs
+  ## meanwhile, and nothing is drawn, so a replay does not depend on how fast
+  ## it runs. `interrupt` then drops the typeahead and puts the Ctrl-C in it.
+  ## What the event loop is to answer (`bcLeave`) drops it all and ends the
+  ## drain. Either drops the commands the drain queued for the event loop too,
+  ## and calls `onStop`, for an input that waits outside the typeahead. After a
+  ## Ctrl-C a message tells how many commands that were.
+  ## What else came is read once the drain is over.
   result = outcome
-  let router = e.keyRouter
+  let
+    router = e.keyRouter
+    pendingBefore = e.state.pending.len
+  let previousScope = e.state.replayScope
+  e.state.replayScope = ReplayScope(
+    active: true, pendingBase: pendingBefore, lspBase: e.lsp.pendingRequestCount
+  )
+  defer:
+    e.state.replayScope = previousScope
   if result == roAbort:
     e.flushTypeahead(tfReplayed)
+  var
+    lookedAt = getMonoTime()
+    ranSinceLook = false
+    tookInput = false
+    notRun = 0
+  defer:
+    if tookInput:
+      e.blockingWait.finish()
   block draining:
     while true:
       if result == roQuit:
@@ -209,6 +309,33 @@ proc drainTypeahead*(
         settle()
       if router.typeahead.len == 0:
         break draining
+      if ranSinceLook and not router.isHoldingKeys and e.looksForBreaks and
+          getMonoTime() - lookedAt >=
+          initDuration(milliseconds = router.breakcheckSliceMs):
+        tookInput = true
+        let found = e.blockingWait.breakcheck()
+        lookedAt = getMonoTime()
+        ranSinceLook = false
+        if found != bcNone:
+          # The input taken goes with the typeahead, as Vim's FLUSH_INPUT.
+          e.blockingWait.finish()
+          tookInput = false
+          let dropped = e.dropPendingOps(pendingBefore)
+          if found != bcLeave:
+            notRun += dropped
+          if not onStop.isNil:
+            onStop()
+        case found
+        of bcNone:
+          discard
+        of bcInterrupt:
+          interrupt()
+          if router.typeahead.len == 0:
+            break draining
+        of bcLeave:
+          e.flushTypeahead(tfAll)
+          result = roAbort
+          break draining
       if router.typeahead.peekFirst.kind == qkResumeInsert:
         e.state.insertResume = router.typeahead.popFirst().resume
         settle()
@@ -219,6 +346,7 @@ proc drainTypeahead*(
           step()
         finally:
           e.replayDepths = depths
+      ranSinceLook = true
       case ran
       of roContinue:
         discard
@@ -227,8 +355,13 @@ proc drainTypeahead*(
         e.flushTypeahead(tfReplayed)
       of roQuit:
         result = roQuit
-      if router.isHoldingKeys and result != roQuit:
+      if router.isHoldingKeys and result != roQuit and not letsHeldGo:
         break draining
+  # Last, as the Ctrl-C sets a message of its own.
+  if notRun > 0:
+    e.state.statusMessage =
+      "Interrupted: " & $notRun & " queued command" & (if notRun == 1: "" else: "s") &
+      " not run"
   when not defined(release):
     # Only the drain leaves input in the typeahead, and only these two wait.
     let more = e.showsMorePrompt

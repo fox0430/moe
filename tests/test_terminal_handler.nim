@@ -189,6 +189,57 @@ suite "Control keys as a terminal sends them":
     check ts.waitingForCtrlN
     check handleTerminalModeKey(ts, keyFromByte('\x0e')) == trSwitchToNormal
 
+  test "A refused replayed key sends no held Ctrl-backslash alone":
+    withStalledChild(ts):
+      fillPipe(ts)
+      check ts.pty.queueWrite("z".repeat(maxPtyReplayedBytes - 1), wcReplayed).isOk
+      check handleTerminalModeKey(ts, charKey("\\", {kmCtrl}), typed = false) ==
+        trHandled
+      check ts.waitingForCtrlN
+      check handleTerminalModeKey(ts, charKey("a"), typed = false) == trRefused
+      check not ts.waitingForCtrlN
+      check '\x1c' notin queuedBytes(ts.pty)
+      check ts.pty.replayedBytes <= maxPtyReplayedBytes
+
+  test "A typed key that cannot fit drops the held Ctrl-backslash":
+    withStalledChild(ts):
+      fillPipe(ts)
+      check ts.pty.queueWrite("z".repeat(maxPtyWriteQueueBytes - 1)).isOk
+      ts.waitingForCtrlN = true
+
+      check handleTerminalModeKey(ts, charKey("a")) == trHandled
+
+      check not ts.waitingForCtrlN
+      check '\x1c' notin queuedBytes(ts.pty)
+
+  test "A consumed key near the cap still delivers the held Ctrl-backslash":
+    withStalledChild(ts):
+      fillPipe(ts)
+      check ts.pty.queueWrite("z".repeat(maxPtyWriteQueueBytes - 1)).isOk
+      check handleTerminalModeKey(ts, charKey("\\", {kmCtrl})) == trHandled
+      require ts.waitingForCtrlN
+
+      releaseHeldQuitForKey(ts, charKey("a"))
+
+      check not ts.waitingForCtrlN
+      check queuedBytes(ts.pty).endsWith("\x1c")
+
+  test "A typed held Ctrl-backslash stays essential next to a replayed key":
+    withStalledChild(ts):
+      fillPipe(ts)
+      check handleTerminalModeKey(ts, charKey("\\", {kmCtrl})) == trHandled
+      require ts.waitingForCtrlN
+
+      check handleTerminalModeKey(ts, charKey("a"), typed = false) == trHandled
+
+      check ts.pty.writeQueue.len == 2
+      check ts.pty.writeQueue[0].kind == wcEssential
+      check ts.pty.writeQueue[0].data == "\x1c"
+      check ts.pty.writeQueue[1].kind == wcReplayed
+      check ts.pty.writeQueue[1].data == "a"
+      ts.cancelReplayedKeys()
+      check queuedBytes(ts.pty) == "\x1c"
+
   test "Ctrl-\\, Ctrl-], Ctrl-^ and Ctrl-_ keep their bytes":
     for b in ['\x1c', '\x1d', '\x1e', '\x1f']:
       check keyComboToBytes(keyFromByte(b)) == $b
@@ -678,7 +729,7 @@ suite "pasteInput forwards pasted text to the PTY":
       discard ts.refreshedText()
       require ts.pty.writeOffset > 0
 
-      ts.cancelQueuedPastes()
+      ts.cancelQueuedInput()
       # The child is closed out of the paste, but no \x03 is typed at it: the
       # keys belong to the editor while the scrollback is being browsed.
       check ts.pty.queuedBytes == "\x1b[201~"

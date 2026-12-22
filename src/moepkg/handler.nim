@@ -321,13 +321,15 @@ proc insertPastedTextInPrompt(e: Editor, text: string) =
   else:
     discard e.state.input.line.insertPasted(text)
 
-proc letHeldKeysGoFirst(e: Editor) =
+proc letHeldKeysGoFirst(e: Editor): bool =
   ## Let go of the keys held for a mapping before an input that is not a key
   ## acts, so it does not run ahead of them: Vim reads it after them from its
   ## typeahead. A quit they run is noted, and the frontend's tick ends the
-  ## session.
-  if e.keyRouter.isHoldingKeys and e.handlerManager.letHeldKeysGo(e) == roQuit:
+  ## session. True if a Ctrl-C stopped them, which drops the input too.
+  let (outcome, stopped) = e.handlerManager.letHeldKeysGo(e)
+  if outcome == roQuit:
     e.beginQuit()
+  stopped
 
 proc morePromptTakes(e: Editor, pages = false): bool =
   ## The more-prompt is up and reads the input that is not a key, as Vim's
@@ -351,11 +353,10 @@ proc startNonKeyInput(e: Editor, ended: bool): bool =
 proc beginNonKeyInput(e: Editor): tuple[stop, ended: bool] =
   ## Start a click or a scroll (see `startNonKeyInput`): the keys held for a
   ## mapping run first, as Vim reads it after them from its typeahead. `stop`
-  ## if it is to do nothing: the held keys quit, or brought up the
-  ## more-prompt, which then reads it.
+  ## if it is to do nothing: the held keys quit, a Ctrl-C stopped them, or they
+  ## brought up the more-prompt, which then reads it.
   let holding = e.keyRouter.isHoldingKeys
-  e.letHeldKeysGoFirst()
-  if e.state.quitDecided:
+  if e.letHeldKeysGoFirst() or e.state.quitDecided:
     result.stop = true
     return
   if e.showsMorePrompt:
@@ -1470,8 +1471,9 @@ pasteHook = proc(e: Editor, text: sink string, letsHeldGo: bool): ReplayOutcome 
 
 proc flushInput(e: Editor) =
   ## Drop the input queued before an interrupt, as Vim's FLUSH_INPUT: the
-  ## typeahead, which holds no more than keys held for a mapping then, and the
-  ## pastes the active terminal has yet to send.
+  ## typeahead, which holds keys held for a mapping or what a running replay
+  ## left, and the pastes and replayed keys the active terminal has yet to
+  ## send.
   e.flushTypeahead(tfAll)
   when not defined(moe.embedded):
     # An overlay over Terminal or the hit-enter prompt takes the Ctrl-C; the
@@ -1479,7 +1481,45 @@ proc flushInput(e: Editor) =
     let win = e.activeWindow
     if win.modeState.kind == mskTerminal and not e.state.hasOverlay and
         e.state.ui.tempMessages.len == 0:
-      win.modeState.terminal.cancelQueuedPastes()
+      win.modeState.terminal.cancelQueuedInput()
+
+proc interruptWith(e: Editor, key: var KeyInput, recorded: KeyCombo) =
+  ## Make typed `key` the key that interrupts, after the input it drops, and
+  ## `recorded` what a recording gets for it.
+  e.flushInput()
+  # Recorded as it is read, whatever then takes it, as Vim records it.
+  e.state.pendingInput.macroState.recordTypedKeys([recorded])
+  key.standsFor = @[]
+  key.interrupts = true
+
+proc beforeTypedKey(e: Editor, keyCombo: KeyCombo, interrupts: bool) =
+  ## What every typed key needs before it runs, after `beginInput`, the
+  ## interrupting Ctrl-C a drain finds included.
+
+  # Like input that is not a key, an interrupt leaves the window as it shows:
+  # a smooth page scroll stops there.
+  e.settleWindowForInput(isKeyInput = not interrupts)
+  e.state.armInsertResume()
+
+  when not defined(moe.embedded):
+    # Before any dispatch, so a key the editor consumes never leaves a Ctrl-\
+    # held past the keystroke it was pressed for, and a window the key closes
+    # still gets it.
+    for win in e.allWindows:
+      if win.modeState.kind == mskTerminal:
+        win.modeState.terminal.releaseHeldQuitForKey(keyCombo)
+
+  e.updateViewportReservedLines()
+  e.syncCompletionOtherBuffers(e.activeBuffer)
+
+interruptHook = proc(e: Editor, recorded: KeyCombo): KeyInput =
+  # A Ctrl-C a long drain found, which no mapping takes, as Vim's got_int
+  # while busy. The input it starts runs where the drain is.
+  e.beginInput()
+  e.beforeTypedKey(CtrlC, interrupts = true)
+  result = typedKey(CtrlC)
+  result.remap = false
+  e.interruptWith(result, recorded)
 
 proc dispatchKeyCombo(e: Editor, keyCombo: KeyCombo): bool =
   ## Handle one frontend-neutral key combination, without noting a quit.
@@ -1494,30 +1534,13 @@ proc dispatchKeyCombo(e: Editor, keyCombo: KeyCombo): bool =
       e.readsKeyUnmapped(keyCombo) or
       not e.keyRouter.startsMapping(e.routerMode, keyCombo)
     )
-  # Like input that is not a key, an interrupt leaves the window as it shows:
-  # a smooth page scroll stops there.
-  e.settleWindowForInput(isKeyInput = not interrupts)
-  e.state.armInsertResume()
-
-  when not defined(moe.embedded):
-    # Before any dispatch, so a key the editor consumes never leaves a Ctrl-\
-    # held past the keystroke it was pressed for.
-    for win in e.allWindows:
-      if win.modeState.kind == mskTerminal:
-        win.modeState.terminal.releaseHeldQuitForKey(keyCombo)
-
-  e.updateViewportReservedLines()
-  e.syncCompletionOtherBuffers(e.activeBuffer)
+  e.beforeTypedKey(keyCombo, interrupts)
 
   # The one place a key enters as typed, so every mode records it alike.
   # Replayed keys come from the typeahead and stand for no typed keys.
   var key = typedKey(keyCombo)
   if interrupts:
-    e.flushInput()
-    # Recorded as it is read, whatever then takes it, as Vim records it.
-    e.state.pendingInput.macroState.recordTypedKeys([CtrlC])
-    key.standsFor = @[]
-    key.interrupts = true
+    e.interruptWith(key, key.combo)
   let outcome =
     if more:
       e.handlerManager.answerMorePrompt(e, key)

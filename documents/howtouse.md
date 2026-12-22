@@ -298,6 +298,8 @@ Text piped into moe, as in `ls | moe`, opens in a buffer without a name once the
 | <kbd>**g**</kbd> <kbd>**m**</kbd> <kbd>**c**</kbd> | Clear all bookmarks in current buffer |
 <!-- AUTO-GEN:end NormalMode -->
 
+A macro may run itself, as `@a` at the end of register `a`. It goes on until a key fails or `Ctrl-C` stops it, with the screen not redrawn meanwhile; it also stops, once it has run itself 100 times, if it queued 100 or more shell commands or LSP requests still to be answered, once 100,000 keys are still to run, counting those that were waiting before it began, or once a terminal window stops reading the keys it sends.
+
 </details>
 
 ## Register

@@ -127,12 +127,15 @@ type Death = object ## Why the editor is leaving without the user asking it to.
   of ckCrash, ckUnknown:
     discard
 
+proc isIoFailure(e: ref Exception): bool =
+  ## What a terminal that is gone raises.
+  e of IOError or e of OSError or e of TerminalError
+
 proc crashDeath(e: ref Exception): Death =
   ## Prefer a taken signal as the cause: a closed terminal fails tty I/O often
   ## before SIGHUP arrives, so an I/O crash waits briefly for one.
   var sig = takenSignal()
-  let ioFailed = e of IOError or e of OSError or e of TerminalError
-  if sig == 0 and ioFailed and signalWatcherRunning():
+  if sig == 0 and e.isIoFailure and signalWatcherRunning():
     sig = waitForTakenSignal(200.milliseconds)
   if sig == 0:
     Death(kind: ckCrash, exception: e)
@@ -302,13 +305,51 @@ template editorCallback(
       finally:
         setMainBusy(false)
 
+proc isBareMove(event: Event): bool =
+  ## The mouse moving with no button down, which `handleEvent` drops.
+  event.kind == EventKind.Mouse and event.mouse.kind == MouseEventKind.Move
+
 type HeldInput = ref object
-  ## Input read while the editor waited in place, until the wait is over.
+  ## Input read while the editor waited in place, until the wait is over. It has
+  ## no limit: only the user adds to it, and a Ctrl-C drops it.
   events: seq[Event]
   interrupted: bool ## Ctrl-C came: everything held is dropped.
+  closed: bool ## No more input comes.
+
+proc take(held: HeldInput, app: AsyncApp) =
+  ## Hold the input that arrived, noting a Ctrl-C, after which all is dropped.
+  try:
+    for event in app.readAvailableEvents():
+      # celina reads Ctrl-C, as a byte or as CSI u, as `Quit`.
+      case event.kind
+      of EventKind.Quit:
+        held.interrupted = true
+      of EventKind.InputClosed:
+        held.closed = true
+      else:
+        # A replay runs as long as it likes, and the mouse moves on meanwhile.
+        if not held.interrupted and not event.isBareMove:
+          held.events.add event
+  except Exception as e:
+    logWarn("moe", "reading input failed: " & e.msg)
+    if e.isIoFailure:
+      held.closed = true
+
+proc finish(held: HeldInput, app: AsyncApp) =
+  if held.interrupted:
+    held.events.setLen(0)
+  if held.closed:
+    held.events.add Event(kind: EventKind.InputClosed)
+  app.unreadEvents(held.events)
+  held.events.setLen(0)
+  held.interrupted = false
+  held.closed = false
 
 proc blockingWait(app: AsyncApp): BlockingWait =
   ## Draw and read input through `app` while its loop is held up by a handler.
+  ## A wait entered during a replay shares its buffer: a Ctrl-C there drops what
+  ## the replay read before it too, and what the wait gives back the replay's
+  ## next look reads again.
   let held = HeldInput()
   BlockingWait(
     render: proc(): bool {.gcsafe, raises: [].} =
@@ -325,28 +366,31 @@ proc blockingWait(app: AsyncApp): BlockingWait =
           false,
     interrupted: proc(): bool {.gcsafe, raises: [].} =
       {.cast(gcsafe).}:
-        try:
-          for event in app.readAvailableEvents():
-            # celina reads Ctrl-C, as a byte or as CSI u, as `Quit`.
-            if event.kind == EventKind.Quit:
-              held.interrupted = true
-            elif not held.interrupted:
-              held.events.add event
-        except Exception:
-          discard
+        held.take(app)
+        if takenSignal() != 0 or held.closed:
+          # A deadly signal or the end of input stops a wait too, for the loop
+          # to answer it in time; nothing typed runs before it does.
+          held.interrupted = true
         held.interrupted,
+    breakcheck: proc(): Breakcheck {.gcsafe, raises: [].} =
+      {.cast(gcsafe).}:
+        held.take(app)
+        if takenSignal() != 0 or held.closed:
+          # Nothing typed runs before the loop answers it.
+          held.interrupted = true
+          bcLeave
+        elif held.interrupted:
+          bcInterrupt
+        else:
+          bcNone,
     finish: proc() {.gcsafe, raises: [].} =
       {.cast(gcsafe).}:
-        if not held.interrupted:
-          app.unreadEvents(held.events)
-        held.events.setLen(0)
-        held.interrupted = false,
+        held.finish(app),
   )
 
 proc inputArrived(app: AsyncApp): proc(): bool {.closure, gcsafe, raises: [].} =
-  ## Whether input waits for `app`'s loop, a mouse moving with no button down
-  ## aside: `handleEvent` drops it. What it reads goes back to the loop, to be
-  ## read next as if never taken.
+  ## Whether input waits for `app`'s loop, a bare mouse move aside. What it
+  ## reads goes back to the loop, to be read next as if never taken.
   proc(): bool {.gcsafe, raises: [].} =
     {.cast(gcsafe).}:
       try:
@@ -355,7 +399,7 @@ proc inputArrived(app: AsyncApp): proc(): bool {.closure, gcsafe, raises: [].} =
           return false
         app.unreadEvents(events)
         for ev in events:
-          if ev.kind != EventKind.Mouse or ev.mouse.kind != MouseEventKind.Move:
+          if not ev.isBareMove:
             return true
         return false
       except Exception:
@@ -424,6 +468,16 @@ proc runEditor(
           return erContinue
         of ewaHandle:
           discard # The editor is not quitting; fall through to the event.
+
+        if e.kind == EventKind.InputClosed:
+          # No key can come any more, to save or to quit. The SIGHUP of a closed
+          # terminal may still be on its way.
+          editor.preserveAndExit(
+            app,
+            crashDeath((ref IOError)(msg: "the terminal closed the input")),
+            cmdLineConfig,
+            log,
+          )
 
         let shouldContinue = editor.handleEvent(e)
         editor.applyFrontendRequests(app)

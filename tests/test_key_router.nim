@@ -679,8 +679,8 @@ suite "KeyRouter - typeahead":
 
   test "keys put in go in front of the keys there, in their order":
     let router = newRouter()
-    let outer = ReplayDepths(mapExpand: 1, playback: 3, executing: 0)
-    let inner = ReplayDepths(mapExpand: 2, playback: 4, executing: 1)
+    let outer = ReplayDepths(playback: 3, executing: 0)
+    let inner = ReplayDepths(playback: 4, executing: 1)
     router.putInTypeahead([input('c'), input('d')], outer)
     router.putInTypeahead([input('a'), input('b')], inner)
     check router.combos == "abcd"

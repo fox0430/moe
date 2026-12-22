@@ -224,21 +224,6 @@ suite "playbackMacro - depth and recursion guards":
     check r.kind == hrError
     check state.pendingInput.macroState.playbackDepth == 0
 
-  test "MaxMacroRecursionDepth guard refuses playback at the limit":
-    let manager = newTestManager()
-    let buffer = newTextBuffer()
-    let state = newTestState()
-    let viewport = newTestViewport()
-    let editor =
-      createTestEditor(buffer, state, viewport, manager.keyBindingRegistry, manager)
-
-    # MaxMacroRecursionDepth = 100.
-    state.pendingInput.macroState.playbackDepth = 100
-    let r = playbackMacro(editor, @[])
-    check r.kind == hrError
-    # Guard rejects without touching the counter — caller retains its depth.
-    check state.pendingInput.macroState.playbackDepth == 100
-
 suite "playbackMacro - nested `@X` recursion":
   test "nested @a inside @b sets lastRegister to the inner register":
     ## Regression protection for the pure @-in-macro path. When `@b`'s body

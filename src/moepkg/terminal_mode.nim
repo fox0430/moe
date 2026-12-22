@@ -119,19 +119,23 @@ proc flushWrites*(state: TerminalState) =
   var budget = maxPtyWriteBytesPerFlush
   state.flushWrites(budget)
 
-proc queueBytes(state: TerminalState, data: string): bool {.discardable.} =
+proc queueBytes(state: TerminalState, data: string, kind: WriteChunkKind): bool =
   ## Queue bytes for the child. Returns whether they were queued.
-  let writeResult = state.pty.queueWrite(data)
+  let writeResult = state.pty.queueWrite(data, kind)
   if writeResult.isErr:
     logError "terminal", writeResult.error
     return false
   true
 
-proc feedInput*(state: TerminalState, data: string) =
+proc feedInput*(
+    state: TerminalState, data: string, kind = wcEssential
+): bool {.discardable.} =
   ## Queue raw bytes for the child (keystrokes) and push what we can now.
+  ## False if the queue refused them; a child that exited takes none, which is
+  ## no refusal.
   if state.pty.closed:
-    return
-  state.queueBytes(data)
+    return true
+  result = state.queueBytes(data, kind)
   state.flushWrites()
 
 proc flushPendingResponses(
@@ -221,19 +225,35 @@ proc pollOutput*(state: TerminalState): bool =
 
   false
 
-proc releaseHeldQuit*(state: TerminalState) =
-  ## Send the Ctrl-\ that a pending Terminal-Normal switch is holding back.
+proc releaseHeldQuit*(state: TerminalState): bool {.discardable.} =
+  ## Send the Ctrl-\ that a pending Terminal-Normal switch is holding back,
+  ## under the kind of the key that held it. False if the queue refused it.
+  result = true
   if state.waitingForCtrlN:
     state.waitingForCtrlN = false
-    state.feedInput(TtyQuitChar)
+    result = state.feedInput(TtyQuitChar, state.heldQuitKind)
 
-proc sendInput*(state: TerminalState, data: string) =
-  ## Forward keystroke bytes, releasing a held Ctrl-\ ahead of them. Keys the
-  ## editor consumes release it too, before dispatch, so the hold never
-  ## outlives the keystroke it was pressed for.
-  state.releaseHeldQuit()
-  if data.len > 0:
-    state.feedInput(data)
+proc sendInput*(
+    state: TerminalState, data: string, kind = wcEssential
+): bool {.discardable.} =
+  ## Forward keystroke bytes, releasing a held Ctrl-\ ahead of them. When both
+  ## have the same kind they go in one queued write, so a refused key does not
+  ## leave the Ctrl-\ to reach the child alone. Different kinds keep their own
+  ## budget and cancellation: the typed one stays when a replayed key is
+  ## dropped. False if the queue refused the key bytes.
+  if state.waitingForCtrlN:
+    let heldKind = state.heldQuitKind
+    state.waitingForCtrlN = false
+    if data.len == 0:
+      return state.feedInput(TtyQuitChar, heldKind)
+    state.flushWrites()
+    if heldKind == kind:
+      return state.feedInput(TtyQuitChar & data, kind)
+    discard state.feedInput(TtyQuitChar, heldKind)
+    return state.feedInput(data, kind)
+  if data.len == 0:
+    return true
+  state.feedInput(data, kind)
 
 proc sanitizePastedText*(text: string): string =
   ## Drop C0/C1 controls and normalize newlines to CR. The CRs are kept: a
@@ -297,17 +317,25 @@ proc pasteInput*(
 
   ok()
 
-proc cancelQueuedPastes*(state: TerminalState) =
-  ## Drop the pastes still queued so an aborted paste stops here. What the user
-  ## typed - a held Ctrl-\ included - and the answers the child asked for stay
-  ## queued. A bracketed paste gets its closing marker; an unbracketed one has
-  ## no marker to close, so the child is sent Ctrl-U to kill the half-pasted
-  ## line instead.
+proc cancelReplayedKeys*(state: TerminalState) =
+  ## Drop the keys a replay sent that the child has yet to read, and the
+  ## Ctrl-\ it left held. A held Ctrl-\ of a typed key stays: a typed key lets
+  ## go of one typed before it runs.
+  if state.waitingForCtrlN and state.heldQuitKind == wcReplayed:
+    state.waitingForCtrlN = false
+  state.pty.cancelDroppable({wcReplayed})
+
+proc cancelQueuedInput*(state: TerminalState) =
+  ## Drop the pastes and the replayed keys still queued, so what a Ctrl-C
+  ## stops ends here. What the user typed - a held Ctrl-\ included - and the
+  ## answers the child asked for stay queued. A bracketed paste gets its closing
+  ## marker; an unbracketed one has no marker to close, so the child is sent
+  ## Ctrl-U to kill the half-pasted line instead.
   state.pty.cancelDroppable()
 
 proc interrupt*(state: TerminalState) =
   ## Ctrl-C: drop what the interrupt is allowed to drop, then send it.
-  state.cancelQueuedPastes()
+  state.cancelQueuedInput()
   state.sendInput("\x03")
 
 proc terminalColorToColorValue(tc: TerminalColor): ColorValue =

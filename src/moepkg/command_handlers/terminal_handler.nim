@@ -25,12 +25,14 @@
 import std/options
 
 import ../[terminal_mode, key_bindings, unicode_utils]
+import ../terminal/pty
 import handler_types
 export handler_types
 
 type TerminalResult* = enum
   trHandled # Key was forwarded to PTY or processed
   trSwitchToNormal # Switch to Terminal-Normal sub-mode
+  trRefused # The child reads too slowly to take a replayed key
 
 func isCtrlChar(keyCombo: KeyCombo, chars: openArray[string]): bool =
   ## Ctrl without Alt: a terminal sends ESC before the character for Alt.
@@ -130,15 +132,19 @@ proc releaseHeldQuitForKey*(termState: TerminalState, keyCombo: KeyCombo) =
   ## A held Ctrl-\ lives exactly one keystroke. Ctrl-N and a second Ctrl-\
   ## complete the idiom in `handleTerminalModeKey`; every other key delivers
   ## the quit character now, even when the editor consumes the key and the
-  ## shell never sees it.
+  ## shell never sees it. Called before a typed key runs; a replayed one
+  ## releases it in `sendInput`.
   if keyCombo.isCtrlChar(["n", "N"]) or keyCombo.isCtrlChar(["\\", TtyQuitChar]):
     return
   termState.releaseHeldQuit()
 
 proc handleTerminalModeKey*(
-    termState: TerminalState, keyCombo: KeyCombo
+    termState: TerminalState, keyCombo: KeyCombo, typed = true
 ): TerminalResult =
   ## Handle a key press in Terminal-Input: forward almost everything to the PTY.
+  ## A key not `typed` comes from a replay, which a Ctrl-C drops and a full
+  ## queue refuses.
+  let kind = if typed: wcEssential else: wcReplayed
 
   # Ctrl-\ is held back rather than swallowed: only Ctrl-N completes the
   # idiom, and every other key releases it first.
@@ -150,11 +156,13 @@ proc handleTerminalModeKey*(
   if keyCombo.isCtrlChar(["\\", TtyQuitChar]):
     # A doubled Ctrl-\ is the whole idiom: it delivers the held quit
     # character and arms nothing further.
+    var sent = true
     if termState.waitingForCtrlN:
-      termState.releaseHeldQuit()
+      sent = termState.releaseHeldQuit()
     else:
       termState.waitingForCtrlN = true
-    return trHandled
+      termState.heldQuitKind = kind
+    return if sent or typed: trHandled else: trRefused
 
-  termState.sendInput(keyComboToBytes(keyCombo))
-  trHandled
+  let sent = termState.sendInput(keyComboToBytes(keyCombo), kind)
+  if sent or typed: trHandled else: trRefused

@@ -59,6 +59,15 @@ type
     ## Return true to queue a dispatched result for the host instead of applying
     ## Moe's side effects. Covers commands, mappings, and viewer/window keys.
 
+  Breakcheck* = enum
+    ## What a look at the input during a long replay found.
+    bcNone
+    bcInterrupt ## A Ctrl-C came.
+    bcLeave
+      ## What the event loop is to answer came: a deadly signal, or the end of
+      ## the input, after which no Ctrl-C can. `finish` then drops the input
+      ## taken, as after a Ctrl-C.
+
   BlockingWait* = object
     ## The frontend's part while the editor waits in place for a command, as a
     ## `BufWritePre` hook is waited for: the event loop does not run, so the
@@ -66,10 +75,21 @@ type
     render*: proc(): bool {.closure, gcsafe, raises: [].}
       ## Draw a frame now; false when it could not.
     interrupted*: proc(): bool {.closure, gcsafe, raises: [].}
-      ## Take the input that arrived; true once Ctrl-C was among it.
+      ## Take the input that arrived; true once Ctrl-C was among it, or once
+      ## a deadly signal came, which the event loop is to answer.
+    breakcheck*: proc(): Breakcheck {.closure, gcsafe, raises: [].}
+      ## Called from inside key handling while a replay runs long, as Vim's
+      ## ui_breakcheck: take the input that arrived without waiting, keep all
+      ## but a Ctrl-C for `finish`, draw nothing and call back into
+      ## nothing. Nil when no input can be read meanwhile: replays then stop
+      ## at a depth. Unused without `finish`, which gives the input back.
     finish*: proc() {.closure, gcsafe, raises: [].}
-      ## The wait is over: give back the input taken, for the editor to read
-      ## next, or drop it after a Ctrl-C, as Vim flushes its typeahead.
+      ## The wait or the replay is over: give back the input taken by
+      ## `interrupted` and `breakcheck`, for the editor to read next, or drop it
+      ## after a Ctrl-C or what the event loop is to answer, as Vim flushes its
+      ## typeahead. The end of the input is still given back, for the event loop
+      ## to see. A wait in the middle of a replay calls it too: what it gives
+      ## back is taken again by the next `breakcheck`.
 
   BufferUse* = object
     ## When a window last started showing each buffer this session, as Vim's
