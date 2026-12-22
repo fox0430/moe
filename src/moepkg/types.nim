@@ -1202,6 +1202,7 @@ type
   PendingCommand* = enum
     PendingNone
     PendingWindowCmd # Ctrl-W prefix: waiting for window subcommand
+    PendingWindowGCmd # Ctrl-W g: waiting for its last key
 
   PendingInputState* = object
     ## Pending-input FSMs cleared together on Escape. KeyRouter's built-in

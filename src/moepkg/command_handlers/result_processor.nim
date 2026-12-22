@@ -38,7 +38,7 @@ import
 import
   backup_ops, config_ops, debug_ops, editor_ops, file_ops, handler_result,
   handler_manager, list_ops, lsp_ops, misc_ops, option_ops, picker_ops, recovery_ops,
-  theme_preview, typeahead, viewer_ops, visual_commands, window_ops
+  tab_page_ops, theme_preview, typeahead, viewer_ops, visual_commands, window_ops
 when not defined(moe.embedded):
   import ../terminal_mode
 
@@ -358,8 +358,10 @@ proc processResultWithHost(
     return e.processWindowResult(r, activeBuffer)
   of hrFilerOpenFile, hrFilerOpenFileVSplit, hrFilerOpenFileHSplit, hrFileTreeOpenFile,
       hrFilerDeleteFile, hrOpenUri, hrQuickRun, hrVSplit, hrHSplit, hrNew, hrVnew,
-      hrEdit, hrEnew:
+      hrTabNew, hrEdit, hrEnew:
     return e.processFileResult(r, activeBuffer)
+  of hrTabPage:
+    return e.processTabPageResult(r)
   of hrFilerShowInfo:
     # Show file information in status line
     e.state.statusMessage = r.filerFileInfo
@@ -1096,7 +1098,8 @@ proc readsKeyUnmapped*(e: Editor, keyCombo: KeyCombo): bool =
     e.state.input.line.wait != pwNone
   else:
     e.state.pendingInput.waitsForOperand(e.keyRouter.registry) or
-      e.cancelEndsCommand(keyCombo)
+      e.cancelEndsCommand(keyCombo) or
+      (not e.state.hasOverlay and e.activeWindow.waitsForG)
 
 proc answerTypedKey(e: Editor, keyCombo: KeyCombo): bool =
   ## Answer the prompt under the temporary messages with a typed key. True

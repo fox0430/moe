@@ -723,6 +723,26 @@ proc handleCommandModeInput*(
     handler.executeNew()
   of claVnew:
     handler.executeVnew()
+  of claTabNew:
+    HandlerResult(kind: hrTabNew, tabNewFilename: cmdResult.tabNewFilename)
+  of claTabNext:
+    HandlerResult(kind: hrTabPage, tabPageOp: tpNext, tabPageArg: cmdResult.tabPageArg)
+  of claTabPrevious:
+    HandlerResult(
+      kind: hrTabPage, tabPageOp: tpPrevious, tabPageArg: cmdResult.tabPageArg
+    )
+  of claTabFirst:
+    HandlerResult(kind: hrTabPage, tabPageOp: tpFirst)
+  of claTabLast:
+    HandlerResult(kind: hrTabPage, tabPageOp: tpLast)
+  of claTabClose:
+    HandlerResult(kind: hrTabPage, tabPageOp: tpClose, tabPageArg: cmdResult.tabPageArg)
+  of claTabOnly:
+    HandlerResult(kind: hrTabPage, tabPageOp: tpOnly, tabPageArg: cmdResult.tabPageArg)
+  of claTabMove:
+    HandlerResult(kind: hrTabPage, tabPageOp: tpMove, tabPageArg: cmdResult.tabPageArg)
+  of claTabs:
+    HandlerResult(kind: hrTabPage, tabPageOp: tpList)
   of claBufferNext:
     handler.executeBufferNext()
   of claBufferPrev:

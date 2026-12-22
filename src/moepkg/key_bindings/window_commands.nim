@@ -39,6 +39,7 @@ const WindowSecondKeyCommands*: seq[tuple[key, name, desc, commandId: string]] =
   ("<", "window-decrease-width", "Decrease window width", "window.decrease-width"),
   ("=", "window-equalize", "Equalize all window sizes", "window.equalize"),
   ("x", "window-swap", "Swap window with next window", "window.swap"),
+  ("T", "window-to-tab-page", "Move the window to a new tab page", "window.to.tab.page"),
   (
     "n", "window-new", "Create a new empty buffer in a horizontally split window",
     "window.new",
@@ -48,6 +49,30 @@ const WindowSecondKeyCommands*: seq[tuple[key, name, desc, commandId: string]] =
   ## command's ActionCommands entry. Single source for `normal_bindings`
   ## (`C-w <key>` entries), `command_passthrough.windowSecondKeyToHandlerResult`
   ## (special-mode `C-w`) and the `Ctrl-w` help entries.
+
+const TabPageCommands*: seq[tuple[key, name, desc, commandId: string]] = @[
+  (
+    "t", "tab-page-next", "Go to the next tab page, or to tab page [count]",
+    "tab.page.next",
+  ),
+  (
+    "T", "tab-page-prev", "Go to the previous tab page, or [count] to the left",
+    "tab.page.prev",
+  ),
+  (
+    "Tab", "tab-page-last-used", "Go to the tab page last gone from",
+    "tab.page.last.used",
+  ),
+]
+  ## The key after `g`, and after `C-w g`, of the commands that go to another
+  ## tab page. Single source for the bindings, the special modes' `C-w g` and
+  ## the help entries.
+
+const TabPageKeys*: seq[tuple[key, name: string]] = @[
+  ("C-PageDown", "tab-page-next"), ("C-PageUp", "tab-page-prev")
+]
+  ## The keys that go to another tab page from every mode but a Terminal job
+  ## and the Debug viewer, which read them themselves.
 
 const WindowSecondKeyAlternates*: seq[tuple[key: string, alternates: seq[string]]] = @[
   ("w", @["C-w"]),
@@ -73,3 +98,11 @@ func windowSecondKeys*(key: string): seq[string] =
   for a in WindowSecondKeyAlternates:
     if a.key == key:
       result.add a.alternates
+
+func tabPageBindings*(): seq[tuple[key, cmd: string]] =
+  ## The keys of Normal and the Visual modes that go to another tab page.
+  for c in TabPageCommands:
+    result.add ("g " & c.key, c.name)
+    result.add ("C-w g " & c.key, c.name)
+  for c in TabPageKeys:
+    result.add (c.key, c.name)

@@ -116,6 +116,9 @@ type
       ## and Ctrl-w p target. Never empty.
     currentTabPage*: EditorWindowManager
       ## The tab page on the screen, one of `tabPages`, as Vim's curtab.
+    lastTabPage*: EditorWindowManager
+      ## The tab page last gone from, the target of `g<Tab>`; nil when there is
+      ## none or it closed.
     buffers*: seq[TextBuffer]
     bufferIdIndex*: Table[BufferId, TextBuffer]
       ## O(1) lookup table from BufferId to TextBuffer, kept in sync with

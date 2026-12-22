@@ -73,10 +73,15 @@ proc argumentError*(cmd: ParsedCommand): string =
   if action == claSubstitute and "force" in cmd.flags:
     # Vim delimits a pattern with `!` too.
     "Only / is supported as the :s delimiter"
-  elif action in {claDeleteLines, claRegisters} and "force" in cmd.flags:
+  elif action in {
+    claDeleteLines, claRegisters, claTabNext, claTabPrevious, claTabFirst, claTabLast,
+    claTabMove, claTabs,
+  } and "force" in cmd.flags:
     "E477: No ! allowed"
   elif action == claDeleteLines and cmd.args.len > 0:
     # Vim takes a register and a count, which are not supported.
+    "E488: Trailing characters: " & cmd.args.join(" ")
+  elif action in {claTabFirst, claTabLast, claTabs} and cmd.args.len > 0:
     "E488: Trailing characters: " & cmd.args.join(" ")
   elif action in FileNameActions and cmd.args.len > 1:
     "Only one file name allowed"
@@ -272,6 +277,19 @@ proc execute*(parser: CommandLineParser, cmd: ParsedCommand): CommandLineResult 
     return CommandLineResult(kind: claNew)
   of claVnew:
     return CommandLineResult(kind: claVnew)
+  of claTabNew:
+    return CommandLineResult(
+      kind: claTabNew,
+      tabNewFilename:
+        if cmd.args.len > 0:
+          some(cmd.args[0])
+        else:
+          none(string),
+    )
+  of claTabNext, claTabPrevious, claTabClose, claTabOnly, claTabMove:
+    return CommandLineResult(kind: action, tabPageArg: cmd.args.join(" "))
+  of claTabFirst, claTabLast, claTabs:
+    return CommandLineResult(kind: action)
   of claBufferNext:
     return CommandLineResult(kind: claBufferNext)
   of claBufferPrev:

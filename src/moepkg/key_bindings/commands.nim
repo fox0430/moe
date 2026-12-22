@@ -137,7 +137,7 @@ func withWindowCommands(
     commands: seq[tuple[name, desc, commandId: string]]
 ): seq[tuple[name, desc, commandId: string]] =
   result = commands
-  for c in WindowSecondKeyCommands:
+  for c in WindowSecondKeyCommands & TabPageCommands:
     result.add (c.name, c.desc, c.commandId)
 
 const ActionCommands: seq[tuple[name, desc, commandId: string]] = @[

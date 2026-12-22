@@ -44,6 +44,11 @@ when not defined(moe.embedded):
     result = e.isJobRunning(id)
     e.closeTerminalBuffer(id)
 
+  proc closeSessionsOutOfView(e: Editor, tabs: seq[BufferId]) =
+    ## `closeSessionOutOfView` for the `tabs` of windows closed together.
+    for tab in tabs:
+      discard e.closeSessionOutOfView(tab, force = false)
+
 type GaveUp = object ## What `giveUp` let go of.
   lost: seq[string] ## Each change dropped and job ended, as the status says it.
   failed: string ## Why a change could not be dropped, or "".
@@ -146,6 +151,17 @@ proc applyClose*(e: Editor, force: bool, discardChanges = false): bool =
     e.state.beep()
   true
 
+proc closeTabPage*(e: Editor, page: EditorWindowManager) =
+  ## Close `page`, not the only one, and its windows: changed buffers and
+  ## running jobs stay, hidden.
+  if page == e.windowManager:
+    e.finalizeModeForFocusMove()
+  when not defined(moe.embedded):
+    let tabs = page.windows.mapIt(it.tabBufferId)
+  e.removeTabPage(page)
+  when not defined(moe.embedded):
+    e.closeSessionsOutOfView(tabs)
+
 proc processWindowResult*(e: Editor, r: HandlerResult, activeBuffer: TextBuffer): bool =
   ## Handle buffer / window switching and layout kinds. Returns true to continue.
   case r.kind
@@ -225,16 +241,9 @@ proc processWindowResult*(e: Editor, r: HandlerResult, activeBuffer: TextBuffer)
     when not defined(moe.embedded):
       let closedTabs =
         e.windowManager.windows.filterIt(it != e.activeWindow).mapIt(it.tabBufferId)
-    for win in e.windowManager.windows:
-      if win != e.activeWindow:
-        e.releaseTabLines(win)
-    e.windowManager.onlyWindow()
-    e.syncActiveWindow()
-    if e.windowManager.windows.len > 0:
-      e.setActiveWindowScreenCursor(e.activeWindow)
+    e.closeOtherWindows()
     when not defined(moe.embedded):
-      for tab in closedTabs:
-        discard e.closeSessionOutOfView(tab, force = false)
+      e.closeSessionsOutOfView(closedTabs)
     return true
   of hrBufferDelete:
     let deleteResult =

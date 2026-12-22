@@ -192,6 +192,17 @@ The fileTree supports navigation (`j`/`k`/`gg`/`G`), expanding/collapsing direct
 
 See [How to use - FileTree Mode](howtouse.md#filetree-mode) for key bindings.
 
+## Tab pages
+
+As in Vim, a tab page is a layout of windows of its own, and only one is on the screen at a time. All of them share the buffer list, so the tab line lists the same buffers in each.
+
+- `:tabnew [file]` (or `:tabedit`) opens one right of the current one, and `Ctrl-w T` moves the current window to one.
+- `gt`, `gT`, `:tabnext` and `:tabprevious` go to the next and the previous one, `3gt` to the third, and `g<Tab>` to the one last gone from. `Ctrl-PageDown` and `Ctrl-PageUp` do so from Insert and Replace mode too, which go on there. They work from the viewers and the FileTree sidebar as well, with no count; from a running Terminal job, use `Ctrl-w gt` and `Ctrl-w gT`. The Debug viewer takes none of these keys; use the commands there.
+- `:tabclose` closes one and `:tabonly` all the others. Changed buffers and running Terminal jobs stay in the buffer list. Closing the last window of a tab page closes the tab page too.
+- `:tabmove` moves the current one, and `:tabs` lists them with their windows.
+
+The FileTree sidebar belongs to the tab page it was opened in.
+
 ## Search count
 
 After a search, the status line of the active window shows the cursor's place among the matches, as `[3/10]`: the matches that start at or before the cursor, then all of them. It follows the cursor in Normal and Visual mode and, with `incsearch`, the pattern being typed after `/` or `?`, and goes away with `:noh`, double-Escape, or a search with no match. It shows with `hlsearch` off too. A large buffer shows `[?/??]` while it is being counted.

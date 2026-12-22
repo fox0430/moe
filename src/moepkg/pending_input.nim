@@ -46,8 +46,10 @@ proc typedKeys*(pi: PendingInputState, registry: KeyBindingRegistry): string =
     result.add(pi.pendingOperator.get.typedKeys)
   if pi.pendingTextObject.isSome:
     result.add(pi.pendingTextObject.get.typedKeys)
-  if pi.pendingCommand == PendingWindowCmd:
+  if pi.pendingCommand in {PendingWindowCmd, PendingWindowGCmd}:
     result.add(CtrlW.keyComboLabel)
+  if pi.pendingCommand == PendingWindowGCmd:
+    result.add("g")
   result.add(registry.typedKeys)
 
 proc cancelOperatorPending*(pi: var PendingInputState): bool {.discardable.} =

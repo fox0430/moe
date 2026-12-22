@@ -33,9 +33,11 @@ import
 import ../src/moepkg/path_key
 import ../src/moepkg/types/editor_types
 import ../src/moepkg/key_bindings
+import ../src/moepkg/handler
 import
   ../src/moepkg/command_handlers/
     [handler_result, recovery_manager_handler, recovery_ops, viewer_ops]
+import vim_like_test_helper
 
 let TestRecoveryDir = getTempDir() / "moe_test_recovery_manager"
 
@@ -2392,3 +2394,24 @@ suite "recovery manager - keys":
           state, 24, KeyCombo(isSpecial: false, char: ch, modifiers: m)
         )
         check r.kind == rcmrUnhandled
+
+  test "A window or tab page key takes the question of D back":
+    for keys in ["<C-PageDown>", "<C-PageUp>", "<C-w><Esc>", "<C-w>g<Esc>"]:
+      checkpoint keys
+      cleanupTestDir()
+      defer:
+        cleanupTestDir()
+      let dir = TestRecoveryDir / "20260920T000000_7"
+      let copy = dir / PayloadDirName / "0000-half.txt"
+      createDir(dir / PayloadDirName)
+      writeFile(copy, "half written")
+
+      let e = createNoticeEditor()
+      e.enterRecovery(initRecoveryManagerState(e.recovery.get, "", e.buffers))
+      for key in keysOf("D" & keys & "D"):
+        check e.handleKeyCombo(key)
+      check fileExists(copy)
+      # The last D asked again, so one more discards.
+      for key in keysOf("D"):
+        check e.handleKeyCombo(key)
+      check not fileExists(copy)

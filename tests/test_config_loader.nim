@@ -6659,6 +6659,33 @@ ww = { command = "saveall" }
     check config.commandAliases["x"].command == "quit"
     check config.commandAliases["ww"].command == "saveall"
 
+  test "Names of tab page commands are the commands they are on the command line":
+    let tomlStr = """
+[CommandAliases]
+gb = { command = "tabNext" }
+gf = { command = "tabnext" }
+te = { command = "tabedit" }
+tf = { command = "tabn" }
+tc = { command = "tabc" }
+"""
+    let (config, vr) = loadFromTomlString(tomlStr)
+    check not vr.hasErrors
+    check config.commandAliases["gb"].command == "tabprevious"
+    check config.commandAliases["gf"].command == "tabnext"
+    check config.commandAliases["te"].command == "tabnew"
+    check config.commandAliases["tf"].command == "tabnext"
+    check config.commandAliases["tc"].command == "tabclose"
+
+  test "An alias named tabN is kept apart from tabprevious and tabnext":
+    let tomlStr = """
+[CommandAliases]
+tabN = { command = "tabclose" }
+"""
+    let (config, vr) = loadFromTomlString(tomlStr)
+    check not vr.hasErrors
+    check config.commandAliases.len == 1
+    check config.commandAliases["tabNext"].command == "tabclose"
+
   test "An abbreviated command is saved with the full name":
     let tomlStr = """
 [CommandAliases]
@@ -6828,6 +6855,15 @@ aliases = ["Q"]
     let (config, vr) = loadFromTomlString(tomlStr)
     check not vr.hasErrors
     check config.disabledCommandAliases == @["q"]
+
+  test "tabN disables tabNext, not tabn or tabprevious":
+    let tomlStr = """
+[DisabledCommandAliases]
+aliases = ["tabN"]
+"""
+    let (config, vr) = loadFromTomlString(tomlStr)
+    check not vr.hasErrors
+    check config.disabledCommandAliases == @["tabNext"]
 
   test "An abbreviation disables the command it stands for":
     let tomlStr = """

@@ -40,7 +40,7 @@ import
     command_mode_handler, editor_ops, file_ops, handler_result, result_processor,
     window_ops,
   ]
-import ../src/moepkg/command_line/substitute_parser
+import ../src/moepkg/command_line/[parser, substitute_parser]
 
 proc createTestEditor(): Editor =
   ## Create a minimal editor for testing
@@ -4997,6 +4997,23 @@ suite "Editor - addCommandAlias/removeCommandAlias":
     check e.removeCommandAlias("ZZ").isOk
 
     check "zz" notin e.commandLineParser.aliases
+
+  test "removeCommandAlias and addCommandAlias keep tabN apart from tabprevious":
+    let e = createTestEditor()
+
+    check e.removeCommandAlias("tabN").isOk
+    check "tabn" in e.commandLineParser.aliases
+    check e.commandLineParser.parseCommandLine("tabN").action == claUnknown
+    check e.commandLineParser.parseCommandLine("tabprevious").action == claTabPrevious
+
+    check e.addCommandAlias("tabN", claTabPrevious).isOk
+    check e.commandLineParser.parseCommandLine("tabN").action == claTabPrevious
+    check e.commandLineParser.parseCommandLine("tabn").action == claTabNext
+    check e.config.disabledCommandAliases.len == 0
+
+    check e.addCommandAlias("tabNext", claTabClose).isOk
+    check e.commandLineParser.parseCommandLine("tabN").action == claTabClose
+    check e.commandLineParser.parseCommandLine("tabprevious").action == claTabPrevious
 
   test "removeCommandAlias takes an abbreviation for the alias it abbreviates":
     let e = createTestEditor()

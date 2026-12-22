@@ -8935,9 +8935,9 @@ suite "executeCommand - read-only gate allowlists stay in sync":
       "view.redraw", "visual.filter", "visual.reselect", "visual.swap.selection",
       "visual.yank", "visual.yank.lines",
     ]
-    # `C-w` window commands go to the editor before the registry and its gate.
+    # `C-w` window and tab page commands go to the editor before the registry and its gate.
     var windowCommandIds: HashSet[string]
-    for c in WindowSecondKeyCommands:
+    for c in WindowSecondKeyCommands & TabPageCommands:
       if lookupPassthrough(c.commandId).isSome:
         windowCommandIds.incl c.commandId
     for id in visualModeCommandIds():

@@ -43,7 +43,7 @@ proc listingName(win: EditorWindow): string =
       win.viewerEntry.get.mode
   "[" & $mode & "]"
 
-proc showListing(e: Editor, lines: seq[string]) =
+proc showListing*(e: Editor, lines: seq[string]) =
   e.state.ui.showTempMessages(lines, tempMessageRows(e.screenSize.height))
 
 proc processJumpResult*(e: Editor, r: HandlerResult): bool =

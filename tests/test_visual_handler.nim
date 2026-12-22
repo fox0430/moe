@@ -707,13 +707,14 @@ suite "VisualModeHandler - commands the editor runs":
           check r.passthroughKind == kind
         # Selection range grows the selection and resizing keeps it, as
         # Vim's CTRL-W `+`, `_` and `=`; the others run outside Visual, as a
-        # command typed after `:` does. Moving to another window leaves Visual
+        # command typed after `:` does. Moving to another window or tab page leaves Visual
         # to the focus change, so with no window to go to it stays on.
         if kind in {
           ptLspSelectionRange, ptMaximizeWindowHeight, ptIncreaseWindowHeight,
           ptDecreaseWindowHeight, ptIncreaseWindowWidth, ptDecreaseWindowWidth,
           ptEqualizeWindows, ptNextWindow, ptPrevWindow, ptMoveWindowLeft,
-          ptMoveWindowDown, ptMoveWindowUp, ptMoveWindowRight,
+          ptMoveWindowDown, ptMoveWindowUp, ptMoveWindowRight, ptTabPageNext,
+          ptTabPagePrev, ptTabPageLastUsed, ptWindowToTabPage,
         }:
           check state.mode == mode
         else:

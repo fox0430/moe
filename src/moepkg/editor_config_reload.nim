@@ -176,6 +176,12 @@ proc applyConfigSettings*(e: Editor, newConfig: EditorConfig) =
   # Needs the path-to-language map set just above.
   e.clearDisabledLspState()
 
+proc applyPendingConfigEdit*(e: Editor, win: EditorWindow) =
+  ## Apply a value changed in the Config viewer of `win`, if one still waits.
+  if win.modeState.kind == mskConfig and win.modeState.config.pendingApply:
+    e.applyConfigSettings(e.config)
+    win.modeState.config.pendingApply = false
+
 proc watchConfigSources*(e: Editor) =
   ## Watch the files the config would be loaded from now, for an editor whose
   ## config was not loaded with them. The theme watched is the one in use, as

@@ -189,6 +189,8 @@ type
     hrTerminalQuit # Close terminal and return to previous mode
     hrExecCommand # Execute a Command mode command directly (@:)
     hrOnlyWindow # Close all other windows (:only)
+    hrTabNew # Open a new tab page (:tabnew)
+    hrTabPage # Go to, close, move or list tab pages (`TabPageOp`)
     hrEnterFileTree # Enter/toggle fileTree sidebar
     hrFileTreeOpenFile # Open file from fileTree
     hrFileTreeQuit # Close fileTree sidebar
@@ -203,6 +205,20 @@ type
     hrMapList # List runtime key mappings
     hrPickerEnter # Open a picker (:picker)
     hrPickerOpen # Open what a picker's item names, the picker closed
+
+  TabPageOp* = enum ## What `hrTabPage` does.
+    tpGo ## `gt`: the next, or the one the count numbers
+    tpBack ## `gT`: a count to the left
+    tpLastUsed ## `g<Tab>`: the one last gone from
+    tpMoveWindow ## CTRL-W T: the window to a tab page of its own
+    tpNext ## `:tabnext`
+    tpPrevious ## `:tabprevious`
+    tpFirst ## `:tabfirst`
+    tpLast ## `:tablast`
+    tpClose ## `:tabclose`
+    tpOnly ## `:tabonly`
+    tpMove ## `:tabmove`
+    tpList ## `:tabs`
 
   HandlerResult* = object ## Unified result type for all handlers
     case kind*: HandlerResultKind
@@ -495,6 +511,12 @@ type
         # a key names, which runs at once
     of hrOnlyWindow:
       discard
+    of hrTabNew:
+      tabNewFilename*: Option[string]
+    of hrTabPage:
+      tabPageOp*: TabPageOp
+      tabPageArg*: string ## Which tab page, as typed after the `:` command
+      tabPageCount*: int ## The count of a key, 0 for none
     of hrEnterFileTree:
       enterFileTreePath*: Option[string]
     of hrFileTreeOpenFile:
@@ -589,12 +611,12 @@ proc group*(k: HandlerResultKind): HandlerResultGroup =
       hrToggleBoolOption, hrShowOption, hrClearSearchHighlight, hrVersion, hrChangeDir,
       hrPrintWorkingDir, hrShellCommand, hrMan, hrBackground, hrSave, hrSaveAll,
       hrSaveAndQuit, hrSaveAllAndQuit, hrBufferNext, hrBufferPrev, hrBufferFirst,
-      hrBufferLast, hrBuffer, hrBufferDelete, hrStripWhitespace, hrOnlyWindow,
-      hrEnterFileTree, hrJumpToBuffer, hrFilerOpenFile, hrFilerOpenFileVSplit,
-      hrFilerOpenFileHSplit, hrFilerDeleteFile, hrFilerShowInfo, hrFilerQuit,
-      hrLogViewerRefresh, hrHelpViewerQuit, hrReferencesQuit, hrReferencesJumpTo,
-      hrDocumentSymbolQuit, hrDocumentSymbolJumpTo, hrCallHierarchyQuit,
-      hrCallHierarchyJumpTo, hrCallHierarchyRequestIncoming,
+      hrBufferLast, hrBuffer, hrBufferDelete, hrStripWhitespace, hrOnlyWindow, hrTabNew,
+      hrTabPage, hrEnterFileTree, hrJumpToBuffer, hrFilerOpenFile,
+      hrFilerOpenFileVSplit, hrFilerOpenFileHSplit, hrFilerDeleteFile, hrFilerShowInfo,
+      hrFilerQuit, hrLogViewerRefresh, hrHelpViewerQuit, hrReferencesQuit,
+      hrReferencesJumpTo, hrDocumentSymbolQuit, hrDocumentSymbolJumpTo,
+      hrCallHierarchyQuit, hrCallHierarchyJumpTo, hrCallHierarchyRequestIncoming,
       hrCallHierarchyRequestOutgoing, hrBufferManagerSelectBuffer,
       hrBufferManagerDeleteBuffer, hrBufferManagerQuit, hrBookmarkManagerJump,
       hrBookmarkManagerDelete, hrBookmarkManagerQuit, hrBackupManagerRestore,

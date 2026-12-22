@@ -37,7 +37,7 @@ import
     completion, signature_help, lsp_integration, lsp_request_context, key_router,
     macro_recording, auto_pair,
   ]
-import handler_types, insert_commands, smart_indent
+import command_passthrough, handler_types, insert_commands, smart_indent
 import ../fold_open
 import ../insert_record
 import ../types/editor_types
@@ -50,6 +50,7 @@ type
     imrExecCommand
       ## Command mode command alias bridge — run `:<alias>` via the
       ## command-line parser
+    imrPassthrough ## A command the editor runs, Insert going on (`KeepsTyping`)
     imrTypeAgain ## Type what was inserted last again (Ctrl-A, Ctrl-@)
     imrError
 
@@ -68,6 +69,8 @@ type
         # (Home, End)
     of imrUnhandled:
       discard
+    of imrPassthrough:
+      passthroughKind*: PassthroughKind
     of imrTypeAgain:
       thenLeave*: bool # Leave Insert after it, as Ctrl-@ does
     of imrExecCommand:
@@ -1605,6 +1608,10 @@ proc handleInsertModeKey*(
         return
           handler.handleNewline(buffer, state).doing(handler, buffer, keyCombo, skEnter)
       else:
+        let passthrough = lookupPassthrough(cmd.commandId)
+        if passthrough.isSome and passthrough.get in KeepsTyping:
+          return
+            InsertModeResult(kind: imrPassthrough, passthroughKind: passthrough.get)
         return InsertModeResult(kind: imrUnhandled)
     else:
       # Other command types not supported in insert mode

@@ -81,6 +81,7 @@ type
       openUri*: string
     of nmrPassthrough:
       passthroughKind*: PassthroughKind
+      passthroughCount*: int ## The count typed, 0 for none
 
 proc updateCursorToJumpPosition(
     handler: NormalModeHandler,
@@ -290,10 +291,10 @@ proc resumeInsert*(
 # All text manipulation (delete, yank, change) is now handled by the
 # operator+motion system in command_registry.nim
 
-proc fromPassthrough(k: PassthroughKind): NormalModeResult {.inline.} =
+proc fromPassthrough(k: PassthroughKind, count = 0): NormalModeResult {.inline.} =
   ## Wrap a PassthroughKind in NormalModeResult. handler_manager will unwrap
   ## it back to a HandlerResult via command_passthrough.toHandlerResult.
-  NormalModeResult(kind: nmrPassthrough, passthroughKind: k)
+  NormalModeResult(kind: nmrPassthrough, passthroughKind: k, passthroughCount: count)
 
 when not defined(moe.embedded):
   proc browsingCommand(
@@ -518,7 +519,7 @@ proc handleNormalModeKey*(
     if ptAction.isSome:
       if cmd.hasCount and ptAction.get.countError.len > 0:
         return NormalModeResult(kind: nmrError, errorMessage: ptAction.get.countError)
-      return fromPassthrough(ptAction.get)
+      return fromPassthrough(ptAction.get, if cmd.hasCount: cmd.count else: 0)
     # Handle various actions based on command ID
     case cmd.commandId
     of "edit.repeat":

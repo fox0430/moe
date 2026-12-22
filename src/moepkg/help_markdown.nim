@@ -60,8 +60,9 @@ const
   ## doc groups by user-discoverability (basic → forced → window-scoped).
   CommandModeHeadNames = @[
     "bg", "man", "e", "saveas", "ene", "new", "vnew", "undo", "redo", "delete", "ls",
-    "b", "bprev", "bnext", "bfirst", "blast", "bd", "vs", "sp", "only", "theme",
-    "syntax", "nohlsearch", "stripwhitespace",
+    "b", "bprev", "bnext", "bfirst", "blast", "bd", "vs", "sp", "only", "tabnew",
+    "tabnext", "tabprevious", "tabfirst", "tablast", "tabclose", "tabonly", "tabmove",
+    "tabs", "theme", "syntax", "nohlsearch", "stripwhitespace",
   ]
 
   CommandModeTailNames = @[

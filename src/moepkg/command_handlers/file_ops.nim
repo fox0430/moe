@@ -325,6 +325,23 @@ proc processFileResult*(e: Editor, r: HandlerResult, activeBuffer: TextBuffer): 
     elif filerPath.isSome:
       e.enterFilerInActiveWindow(filerPath.get)
     return true
+  of hrTabNew:
+    let path =
+      if r.tabNewFilename.isSome:
+        some(expandTilde(r.tabNewFilename.get))
+      else:
+        none(string)
+    if path.isSome and dirExists(path.get):
+      e.splitToTabPage()
+      e.enterFilerInActiveWindow(absolutePath(path.get))
+      return true
+    let opened = e.newTabPage(path)
+    if opened.isErr:
+      logError("handler", "Opening a tab page failed: " & opened.error)
+      e.state.statusMessage = "Error: " & opened.error
+      # As the other tab page commands, it ends the mapping that ran it.
+      e.state.beep()
+    return true
   of hrNew:
     if e.activeWindow.isSidebar:
       e.newFromSidebar(vertical = false)

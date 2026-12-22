@@ -163,7 +163,7 @@ proc applyNormalModeResult(
   # Trivial passthrough variants (window.*, file.*, buffer.*.tab, lsp.*
   # custom) collapse into a single shared translation table.
   if r.kind == nmrPassthrough:
-    return toHandlerResult(r.passthroughKind)
+    return toHandlerResult(r.passthroughKind, r.passthroughCount)
 
   case r.kind
   of nmrHandled:

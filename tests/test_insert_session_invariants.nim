@@ -269,8 +269,9 @@ let Invariants = @[
       # the latter parks too.
       ("moepkg/editor_mode.nim", 3),
       # The focus leaves the window (`parkTyping`), and moves to another, in the
-      # tab page or in another one (`finalizeModeForFocusMove`).
-      ("moepkg/editor_window.nim", 3),
+      # tab page, in another one, or in one opened for a new window or for the
+      # active window itself (`finalizeModeForFocusMove`).
+      ("moepkg/editor_window.nim", 5),
       # The window stops taking typing (`parkTyping`): it shows another tab,
       ("moepkg/editor_window_tab.nim", 1),
       # or a viewer covers it.
@@ -279,8 +280,8 @@ let Invariants = @[
       ("moepkg/editor_buffers.nim", 1),
       # by a click or a drag,
       ("moepkg/handler.nim", 1),
-      # or by a window command.
-      ("moepkg/command_handlers/window_ops.nim", 2),
+      # or by a window command, closing the tab page included.
+      ("moepkg/command_handlers/window_ops.nim", 3),
     ],
   ),
   Invariant(

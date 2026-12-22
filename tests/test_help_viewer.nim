@@ -19,7 +19,9 @@
 
 import std/[unittest, sequtils, strutils, tables]
 from std/unicode import runeLen
-import ../src/moepkg/[help_viewer, buffer, color, highlight]
+import
+  ../src/moepkg/
+    [help_viewer, help_generator, help_description, buffer, color, highlight]
 import pkg/celina
 
 proc texts(state: HelpViewerState): seq[string] =
@@ -439,31 +441,45 @@ suite "HelpViewer - Mode sections (snapshot)":
   test "# Normal mode section preserves representative entries":
     let state = newHelpViewerState()
     check state.texts.contains("# Normal mode")
-    check state.texts.contains("h          - Go left")
-    check state.texts.contains("gg         - Go to the first line")
-    check state.texts.contains("dgN        - Delete previous search match")
+    check state.texts.contains("h              - Go left")
+    check state.texts.contains("gg             - Go to the first line")
+    check state.texts.contains("dgN            - Delete previous search match")
     check state.texts.contains(
-      "ca{ or ca} - Delete around curly brackets and enter insert mode"
+      "ca{ or ca}     - Delete around curly brackets and enter insert mode"
     )
 
-  test "# Visual mode section uses minWidth=9 padding":
+  test "# Visual mode section is aligned to the widest entry":
     let state = newHelpViewerState()
     check state.texts.contains("# Visual mode")
-    # natural max is 8 ("gp or gP"); minWidth pads to 9
-    check state.texts.contains("d or x    - Delete text")
+    # "Ctrl-Page Down"
+    check state.texts.contains("d or x         - Delete text")
     check state.texts.contains(
-      "Ctrl-a    - Increase the first number on each selected line"
+      "Ctrl-a         - Increase the first number on each selected line"
     )
-    check state.texts.contains("Esc       - Go to Normal mode")
+    check state.texts.contains("Esc            - Go to Normal mode")
     check state.texts.contains(
-      "gp or gP  - Paste over the selection and leave the cursor after the pasted text (replacing the whole buffer parks on the last pasted character)"
+      "gp or gP       - Paste over the selection and leave the cursor after the pasted text (replacing the whole buffer parks on the last pasted character)"
     )
 
-  test "# Replace mode section is aligned to width 9":
+  test "# Replace mode section is aligned to the widest entry":
     let state = newHelpViewerState()
     check state.texts.contains("# Replace mode")
-    check state.texts.contains("Esc       - Go to Normal mode")
-    check state.texts.contains("Backspace - Undo")
+    check state.texts.contains("Backspace      - Undo")
+    check state.texts.contains(
+      "Ctrl-Page Down - Go to the next tab page and keep replacing there"
+    )
+
+  test "The FileTree lists the tab page keys":
+    var syntaxes: seq[string]
+    for entry in FileTreeModeCommands.entries:
+      syntaxes.add entry.syntax
+    for keys in ["g t", "g T", "g Tab", "Ctrl-w g t", "Ctrl-Page Down"]:
+      check keys in syntaxes
+
+  test "The FileTree lists no count and no Ctrl-w T, as it takes neither":
+    for entry in FileTreeModeCommands.entries:
+      check entry.syntax != "Ctrl-w T"
+      check "[count]" notin entry.description.toPlainText
 
   test "# Insert mode section is aligned to widest entry":
     let state = newHelpViewerState()
