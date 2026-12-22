@@ -320,60 +320,47 @@ proc terminalColorToColorValue(tc: TerminalColor): ColorValue =
   of ckRgb:
     ColorValue(kind: celina.Rgb, rgb: RgbColor(r: tc.r, g: tc.g, b: tc.b))
 
-proc terminalCellToStyle*(cell: TerminalCell): Style =
-  ## Convert a TerminalCell's colors and attributes to a celina Style.
+proc toStyle(fg, bg: TerminalColor, attrs: set[TerminalAttr]): Style =
+  ## Convert terminal colors and attributes to a celina Style.
   var modifiers: set[StyleModifier] = {}
-  if taBold in cell.attrs:
+  if taBold in attrs:
     modifiers.incl(StyleModifier.Bold)
-  if taDim in cell.attrs:
+  if taDim in attrs:
     modifiers.incl(StyleModifier.Dim)
-  if taItalic in cell.attrs:
+  if taItalic in attrs:
     modifiers.incl(StyleModifier.Italic)
-  if taUnderline in cell.attrs:
+  if taUnderline in attrs:
     modifiers.incl(StyleModifier.Underline)
-  if taReverse in cell.attrs:
+  if taReverse in attrs:
     modifiers.incl(StyleModifier.Reversed)
-  if taStrikethrough in cell.attrs:
+  if taStrikethrough in attrs:
     modifiers.incl(StyleModifier.Crossed)
 
   Style(
-    fg: terminalColorToColorValue(cell.fg),
-    bg: terminalColorToColorValue(cell.bg),
+    fg: terminalColorToColorValue(fg),
+    bg: terminalColorToColorValue(bg),
     modifiers: modifiers,
   )
 
-proc addRowSegments(
-    segments: var seq[ColorSegment], row: seq[TerminalCell], line: int
-) =
-  ## One segment per run of a style on `row`, positioned in the characters of
-  ## its text.
-  var
-    column, first = 0
-    runStyle: Style
-  template addRun() =
+proc terminalCellToStyle*(cell: TerminalCell): Style =
+  toStyle(cell.fg, cell.bg, cell.attrs)
+
+proc addRowSegments(segments: var seq[ColorSegment], row: TerminalRow, line: int) =
+  ## One segment per style run of `row`, positioned in the characters of its
+  ## text.
+  var column = 0
+  for run in row.runs:
     segments.add(
       ColorSegment(
         firstRow: line,
-        firstColumn: first,
+        firstColumn: column,
         lastRow: line,
-        lastColumn: column - 1,
+        lastColumn: column + run.chars.int - 1,
         color: EditorColorPairIndex.default,
-        style: runStyle,
+        style: toStyle(run.fg, run.bg, run.attrs),
       )
     )
-
-  for cell in row:
-    if cell.widePadding:
-      continue
-    let style = terminalCellToStyle(cell)
-    if column == 0:
-      runStyle = style
-    elif style != runStyle:
-      addRun()
-      first = column
-      runStyle = style
-    inc column
-  addRun()
+    column += run.chars.int
 
 proc refreshText*(state: TerminalState) =
   ## Bring the session's tab up to its scrollback and screen for Terminal-Normal,
@@ -403,9 +390,14 @@ proc refreshText*(state: TerminalState) =
         moved.firstRow -= cut
         moved.lastRow -= cut
         segments.add moved
-  for row in grid.snapshotRows(kept):
+  template addRow(row: TerminalRow) =
     segments.addRowSegments(row, kept + lines.len)
-    lines.add(rowText(row))
+    lines.add(row.text)
+
+  for row in grid.scrollbackRows(kept):
+    addRow(row)
+  for row in grid.screenRows:
+    addRow(row)
   if kept == 0 and lines.len == 0:
     lines.add ""
 

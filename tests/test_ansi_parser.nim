@@ -1090,13 +1090,80 @@ suite "TerminalGrid - scrollbackDropped":
     check grid.scrollbackDropped == 4
     check grid.toPlainText() == "R4\nR5\nR6\nR7"
 
-  test "snapshotRows starts at the row asked for":
+  test "scrollbackRows starts at the row asked for":
     let grid = newTerminalGrid(10, 2)
     grid.processOutput("A\r\nB\r\nC\r\nD")
     var rows: seq[string]
-    for row in grid.snapshotRows(1):
-      rows.add rowText(row)
-    check rows == @["B", "C", "D"]
+    for row in grid.scrollbackRows(1):
+      rows.add row.text
+    check rows == @["B"]
+
+suite "TerminalGrid - rows kept in the scrollback":
+  proc scrolledOff(line: string, cols = 20): TerminalRow =
+    ## `line` once it has left the screen.
+    let grid = newTerminalGrid(cols, 2)
+    grid.processOutput(line & "\x1b[0m\r\n\r\n")
+    require grid.scrollbackBuffer.len == 1
+    grid.scrollbackBuffer[0]
+
+  test "plain text is one run without the blanks at the end":
+    let row = scrolledOff("ab c  ")
+    check row.text == "ab c"
+    check row.runs.len == 1
+    check row.runs[0].chars == 4
+
+  test "an empty row holds nothing":
+    let row = scrolledOff("")
+    check row.text == ""
+    check row.runs.len == 0
+
+  test "each change of color or attribute starts a run":
+    let row = scrolledOff(
+      "\x1b[31mab\x1b[32mc\x1b[1md\x1b[0m\x1b[38;2;1;2;3me\x1b[38;2;1;2;4mf"
+    )
+    check row.text == "abcdef"
+    check row.runs.len == 5
+    check row.runs[0].chars == 2
+    check row.runs[0].fg == indexedColor(1)
+    check row.runs[1].fg == indexedColor(2)
+    check row.runs[1].attrs == {}
+    check row.runs[2].attrs == {taBold}
+    check row.runs[3].fg == rgbColor(1, 2, 3)
+    check row.runs[4].fg == rgbColor(1, 2, 4)
+
+  test "blink, which is never drawn, starts no run":
+    let row = scrolledOff("a\x1b[5mb\x1b[25mc")
+    check row.text == "abc"
+    check row.runs.len == 1
+    check row.runs[0].chars == 3
+    check row.runs[0].attrs == {}
+
+  test "painted blanks at the end are kept":
+    let row = scrolledOff("a\x1b[41m  ")
+    check row.text == "a  "
+    check row.runs.len == 2
+    check row.runs[1].chars == 2
+    check row.runs[1].bg == indexedColor(1)
+
+  test "a wide character counts once":
+    let row = scrolledOff("あ\x1b[31mい")
+    check row.text == "あい"
+    check row.runs.len == 2
+    check row.runs[0].chars == 1
+    check row.runs[1].chars == 1
+
+  test "a skipped cell reads as a space":
+    check scrolledOff("a\x1b[5Gb").text == "a   b"
+
+  test "rows of the screen read as they do once scrolled off":
+    let
+      line = "a\x1b[31mあ\x1b[42m \x1b[0m  "
+      grid = newTerminalGrid(20, 2)
+    grid.processOutput(line)
+    var rows: seq[TerminalRow]
+    for row in grid.screenRows:
+      rows.add row
+    check rows == @[scrolledOff(line)]
 
 suite "TerminalGrid - Insert/Delete line clamps large counts":
   test "insert line count beyond the region just blanks it":
