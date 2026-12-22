@@ -44,18 +44,11 @@ proc activeBuffer*(wm: EditorWindowManager): Option[TextBuffer] =
   if wm.windows.len > 0 and wm.activeWindowIndex < wm.windows.len:
     return some(wm.windows[wm.activeWindowIndex].buffer)
 
-proc deactivateAllWindows*(wm: EditorWindowManager) =
-  ## Deactivate all windows
-  for window in wm.windows.mitems:
-    window.active = false
-
 proc activateWindow*(wm: EditorWindowManager, index: int) =
   ## Activate a specific window by index and update activeWindowIndex
   if index >= 0 and index < wm.windows.len:
     if index != wm.activeWindowIndex and wm.activeWindowIndex < wm.windows.len:
       wm.previousWindow = wm.windows[wm.activeWindowIndex]
-    wm.deactivateAllWindows()
-    wm.windows[index].active = true
     wm.activeWindowIndex = index
 
 proc prunePreviousWindow*(wm: EditorWindowManager) =
@@ -967,13 +960,13 @@ proc closeWindowAt*(
     splitBelow = false,
 ): bool =
   ## Close the window at `index` and redistribute space to remaining windows.
-  ## Returns true if this was the last window (editor should quit).
-  ## Note: The last window is never actually deleted - only the quit flag is returned
+  ## Returns true if this was the last window of the tab page, which is kept:
+  ## the caller closes the tab page or quits.
   ## The space goes to the windows on one side (`siblingOf`). Closing the
   ## active window moves the focus there too; closing another one keeps it, as
   ## Vim's win_close.
 
-  # If only one window left, indicate should quit but don't delete the window
+  # The last window is reported, not deleted.
   # This ensures windows.len >= 1 invariant is maintained
   if wm.windows.len <= 1:
     return true
@@ -1023,10 +1016,6 @@ proc closeWindowAt*(
   # Only now: the window the clamped index pointed at may stay the previous one.
   wm.prunePreviousWindow()
 
-  # Activate the new active window
-  if wm.windows.len > 0:
-    wm.activateWindow(wm.activeWindowIndex)
-
   # Normalize degenerate dimensions so the redistribution cannot violate
   # the positive-dimension invariant.
   for win in wm.windows:
@@ -1057,7 +1046,6 @@ proc onlyWindow*(wm: EditorWindowManager) =
   # Keep only the active window
   wm.windows = @[activeWin]
   wm.activeWindowIndex = 0
-  wm.activateWindow(0)
   wm.prunePreviousWindow()
 
   activeWin.viewport.x = 0
@@ -1099,7 +1087,6 @@ proc vsplitWithBuffer*(
   if not right:
     wm.windows[wm.activeWindowIndex].viewport.x =
       origX + splitWidth + WindowSeparatorWidth
-  wm.deactivateAllWindows()
 
   # When opening the same buffer, inherit cursor position and viewport scroll
   let isSameBuffer = newBuffer == currentBuffer
@@ -1123,7 +1110,6 @@ proc vsplitWithBuffer*(
       y: origY,
     ),
     cursor: newCursor,
-    active: true,
     mode: EditorMode.Normal, # New windows start in Normal mode
     wrapCountCache: WrapCountCache(),
   )
@@ -1232,8 +1218,6 @@ proc hsplitWithBuffer*(
 
   let active = wm.windows[wm.activeWindowIndex]
 
-  wm.deactivateAllWindows()
-
   # When opening the same buffer, inherit cursor position and viewport scroll
   let isSameBuffer = newBuffer == currentBuffer
   let newCursor =
@@ -1258,7 +1242,6 @@ proc hsplitWithBuffer*(
       y: active.viewport.y,
     ),
     cursor: newCursor,
-    active: true,
     mode: EditorMode.Normal, # New windows start in Normal mode
     wrapCountCache: WrapCountCache(),
   )

@@ -80,7 +80,6 @@ proc addSecondWindow(e: Editor): EditorWindow =
     mode: EditorMode.Normal,
     previousMode: EditorMode.Normal,
     screenCursor: CursorPosition(x: 0, y: 0),
-    active: false,
     wrapCountCache: WrapCountCache(),
   )
   e.windowManager.windows.add(result)
@@ -145,6 +144,27 @@ suite "pollTerminalSessions - multi-window regression":
     # last one, which leaves Terminal mode.
     check e.windowManager.windows.len == 1
     check e.activeWindow.mode != EditorMode.Terminal
+
+suite "pollTerminalSessions - tab pages":
+  test "An exited shell stays while a window in another tab page browses it":
+    let e = createTestEditor()
+    let first = e.windowManager.windows[0]
+    let browsing = EditorWindow(
+      viewBuffer: first.buffer,
+      tabBufferId: first.buffer.id,
+      viewport: ViewPort(width: 80, height: 24),
+      mode: EditorMode.Normal,
+      previousMode: EditorMode.Normal,
+      wrapCountCache: WrapCountCache(),
+    )
+    e.tabPages.add EditorWindowManager(windows: @[browsing])
+    let termBuf = e.registerExitedTerminalInWindow(browsing, "bash")
+    browsing.modeState.terminal.inTerminalNormal = true
+
+    e.pollTerminalSessions()
+
+    check e.terminalStates.hasKey(termBuf.id)
+    check e.tabPages.len == 2
 
 suite "pollTerminalSessions - sub-mode round trip":
   proc singleTerminalEditor(): Editor =

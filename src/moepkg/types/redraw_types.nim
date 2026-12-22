@@ -63,8 +63,9 @@ type
   FrameKey* = object
     ## What a frame shows that can change without a key, gathered every frame
     ## and compared to the one of the frame last drawn.
-    windows*: seq[WindowFrameKey]
+    windows*: seq[WindowFrameKey] ## The current tab page's.
     activeWindow*: int
+    tabPages*: tuple[active, count: int]
     buffers*: tuple[count: int, modified: int]
       ## Every buffer the tab line lists, and a hash of which are modified
     mode*: tuple[mode, overlay: int]

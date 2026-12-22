@@ -233,7 +233,7 @@ proc clampAllWindowCursors*(e: Editor) =
   ## workspace edit can rewrite — and shrink — a buffer shown in an inactive
   ## window, leaving its cursor past the new end. Clamping an in-bounds cursor
   ## is a no-op, so this is safe to call broadly.
-  for window in e.windowManager.windows:
+  for window in e.allWindows:
     let clamped = e.motionController.cursorManager.clampPosition(
       CursorPosition(x: window.cursor.column, y: window.cursor.line),
       window.buffer,

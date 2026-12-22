@@ -1701,7 +1701,7 @@ suite "Hooks - quitting":
       kind: paoFilter,
       filter: (
         bufferId: buf.id,
-        windowIndex: editor.windowManager.activeWindowIndex,
+        window: editor.activeWindow,
         command: "sort",
         first: 0,
         last: 1,

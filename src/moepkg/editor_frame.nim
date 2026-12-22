@@ -60,6 +60,27 @@ proc shutdown*(e: Editor) =
   ## Shutdown editor and clean up resources (including LSP servers)
   e.lsp.shutdown()
 
+proc addWindowsInfo*(e: Editor, lines: var seq[string]) =
+  ## The Debug viewer's section for each window of every tab page.
+  for t, page in e.tabPages:
+    for i, window in page.windows:
+      generateWindowInfo(
+        lines,
+        i,
+        t + 1,
+        page == e.windowManager and i == page.activeWindowIndex,
+        window.tabBufferId,
+        window.viewport.x,
+        window.viewport.y,
+        window.viewport.width,
+        window.viewport.height,
+        window.viewport.topLine,
+        window.viewport.leftCell,
+        window.cursor.line,
+        window.cursor.column,
+        e.config.debug.windowNode.enable,
+      )
+
 proc maybeUpdateDebugBuffer*(e: Editor) =
   ## Refresh every Debug viewer's listing periodically (auto-refresh). A
   ## window is one by its state, so a `:split` copy refreshes too.
@@ -82,22 +103,7 @@ proc maybeUpdateDebugBuffer*(e: Editor) =
   var debugLines: seq[string] = @[]
   let debugConfig = e.config.debug
 
-  for i, window in e.windowManager.windows:
-    generateWindowInfo(
-      debugLines,
-      i,
-      i == e.windowManager.activeWindowIndex,
-      window.tabBufferId,
-      window.viewport.x,
-      window.viewport.y,
-      window.viewport.width,
-      window.viewport.height,
-      window.viewport.topLine,
-      window.viewport.leftCell,
-      window.cursor.line,
-      window.cursor.column,
-      debugConfig.windowNode.enable,
-    )
+  e.addWindowsInfo(debugLines)
 
   for buf in e.buffers:
     generateBufferInfo(

@@ -76,7 +76,7 @@ proc invalidatePositionStateForBuffer*(e: Editor, buf: TextBuffer) =
       e.activeWindow.viewport.restoreViewState(preview.originalView)
     preview = SubstitutePreview()
 
-  for window in e.windowManager.windows:
+  for window in e.allWindows:
     if window.buffer != buf:
       continue
 
@@ -129,11 +129,11 @@ proc invalidatePositionStateForBuffer*(e: Editor, buf: TextBuffer) =
 
   # The gesture anchors into the buffer it started on, whichever is active now.
   if e.state.pointerSelection.active and e.state.pointerSelection.bufferId == buf.id:
-    e.state.pointerSelection.active = false
+    e.state.pointerSelection.reset()
 
   # Jump entries still point at this file, but a line may be gone or shorter.
   let cursorManager = e.motionController.cursorManager
-  for window in e.windowManager.windows:
+  for window in e.allWindows:
     window.jumps.clampJumps(
       buf.id,
       proc(line, column: int): tuple[line, column: int] =

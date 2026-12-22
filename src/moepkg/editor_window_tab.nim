@@ -76,7 +76,7 @@ when not defined(moe.embedded):
   proc syncTerminalWindows*(e: Editor, session: TerminalState) =
     ## Follow a sub-mode change of `session` in every window that shows it.
     ## Covered ones follow when their viewer ends.
-    for win in e.windowManager.windows:
+    for win in e.allWindows:
       if win.modeState.kind == mskTerminal and win.modeState.terminal == session:
         e.syncTerminalView(win)
 
@@ -171,7 +171,7 @@ proc holds*(e: Editor, win: EditorWindow, buf: TextBuffer): bool =
 
 proc holderCount*(e: Editor, buf: TextBuffer): int =
   ## How many windows hold `buf`. See `holds`.
-  for win in e.windowManager.windows:
+  for win in e.allWindows:
     if e.holds(win, buf):
       inc result
 
@@ -242,14 +242,9 @@ proc leaveTabLine(e: Editor, win: EditorWindow, covered: Option[ViewerEntry]) =
   )
 
 proc lastCursorIn*(e: Editor, buf: TextBuffer): Option[BufferPosition] =
-  ## Where the cursor stands in `buf`: the active window first, then any other
-  ## window on it, then where a window last left it. None if never shown.
-  let active = e.activeWindow
-  if active.tabBufferId == buf.id:
-    result = active.cursorInTab(active.viewerEntry)
-    if result.isSome:
-      return
-  for win in e.windowManager.windows:
+  ## Where the cursor stands in `buf`: in the nearest window on it (see
+  ## `allWindows`), else where a window last left it. None if never shown.
+  for win in e.allWindows:
     if win.tabBufferId == buf.id:
       result = win.cursorInTab(win.viewerEntry)
       if result.isSome:

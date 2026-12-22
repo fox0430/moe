@@ -119,7 +119,7 @@ proc processMiscResult*(e: Editor, r: HandlerResult, activeBuffer: TextBuffer): 
       kind: paoFilter,
       filter: (
         bufferId: r.hrFilterBufferId,
-        windowIndex: e.windowManager.activeWindowIndex,
+        window: e.activeWindow,
         command: r.hrFilterCommand,
         first: r.hrFilterFirst,
         last: r.hrFilterLast,

@@ -223,6 +223,7 @@ proc generateBufferStatusInfo*(
 proc generateWindowInfo*(
     lines: var seq[string],
     windowIndex: int,
+    tabPage: int,
     isActive: bool,
     bufferNumber: BufferId,
     viewportX, viewportY: int,
@@ -231,10 +232,12 @@ proc generateWindowInfo*(
     cursorLine, cursorColumn: int,
     enabled: bool = true,
 ) =
-  ## Generate debug info for a window
+  ## Generate debug info for a window. `windowIndex` counts within `tabPage`,
+  ## which is numbered from 1.
   if not enabled:
     return
   lines.addSection("Window " & $windowIndex)
+  lines.addField("tabPage", $tabPage)
   lines.addField("active", formatBool(isActive))
   # The buffer number `:b N` takes, so it reads the same as in `:ls`.
   lines.addField("bufferNumber", $bufferNumber.int)

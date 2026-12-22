@@ -117,7 +117,7 @@ type QuitBlocker* = object
 proc heldBySession(e: Editor, buf: TextBuffer): bool =
   ## Whether a window that keeps the session holds `buf`. A window the session
   ## ends with, such as a Help window, holds nothing that survives it.
-  for win in e.windowManager.windows:
+  for win in e.allWindows:
     if e.keepsSession(win) and e.holds(win, buf):
       return true
 
@@ -125,12 +125,12 @@ proc quitBlocker(
     e: Editor, hiddenOnly: bool, spare = none(BufferId)
 ): Option[QuitBlocker] =
   ## The change or running job that ending the session would lose, found as
-  ## Vim's check_changed_any: the active window's buffers, then those of the
-  ## other windows, then every buffer by number. `hiddenOnly`, that of `!`,
-  ## skips the changes a window keeping the session holds; of the jobs, `!`
-  ## ends only `spare`, the one the window shows.
+  ## Vim's check_changed_any: the buffers the windows hold, nearest window
+  ## first (see `allWindows`), then every buffer by number. `hiddenOnly`, that
+  ## of `!`, skips the changes a window keeping the session holds; of the jobs,
+  ## `!` ends only `spare`, the one the window shows.
   var ids: seq[BufferId]
-  for win in @[e.activeWindow] & e.windowManager.windows:
+  for win in e.allWindows:
     for buf in e.heldBuffers(win):
       ids.add buf.id
   for buf in e.listedBuffers:
@@ -178,24 +178,24 @@ proc closeLastWindowError*(e: Editor, visible: TextBuffer): string =
 
 proc showBlocker(e: Editor, id: BufferId): Result[void, string] =
   ## As Vim's check_changed_any: stay where the active window shows `id`, else
-  ## go to a window that shows it, else show it in the active one.
-  if e.isShowingTab(e.activeWindow, id):
-    return ok()
-  for i, win in e.windowManager.windows:
+  ## go to the nearest window that shows it, in any tab page, else show it in
+  ## the active one.
+  for win in e.allWindows:
     if e.isShowingTab(win, id):
-      e.focusWindow(i)
+      if win != e.activeWindow:
+        discard e.goToWindow(win)
       return ok()
   e.tryActivateBuffer(id)
 
 proc runningJob*(e: Editor, spare = none(BufferId)): Option[BufferId] =
   ## The running Terminal job a quit would kill, found as Vim's E947 does:
-  ## the jobs on screen first, the active window's before all. `spare` is the
-  ## session a `:q!` ends along with its window.
+  ## the jobs windows show first, the nearest window's before all (see
+  ## `allWindows`). `spare` is the session a `:q!` ends along with its window.
   when defined(moe.embedded):
     none(BufferId)
   else:
     var ids: seq[BufferId]
-    for win in @[e.activeWindow] & e.windowManager.windows:
+    for win in e.allWindows:
       if e.isShowingTab(win, win.tabBufferId):
         ids.add win.tabBufferId
     for buf in e.buffers:
@@ -283,7 +283,7 @@ proc closeVerdict*(e: Editor, force, asQuit: bool): CloseVerdict =
     if asQuit:
       e.isLastSessionWindow()
     else:
-      e.windowManager.windows.len <= 1
+      e.tabPages.len <= 1 and e.windowManager.windows.len <= 1
   if not lastWindow:
     return CloseVerdict(kind: cvClose)
   var spare = none(BufferId)
@@ -825,8 +825,6 @@ proc toggleFileTree*(
     startX = minX
     fullHeight = maxYEnd - minY
 
-  e.windowManager.deactivateAllWindows()
-
   let ftWindow = EditorWindow(
     viewBuffer: ftBuffer,
     tabBufferId: ftBuffer.id,
@@ -834,7 +832,6 @@ proc toggleFileTree*(
       topLine: 0, leftCell: 0, width: ftWidth, height: fullHeight, x: startX, y: minY
     ),
     cursor: BufferPosition(line: 0, column: 0),
-    active: false,
     mode: EditorMode.FileTree,
     modeState: ModeState(kind: mskFileTree, fileTree: ftState),
     fixedWidth: some(ftWidth),
@@ -843,7 +840,6 @@ proc toggleFileTree*(
 
   e.windowManager.windows.insert(ftWindow, 0)
   e.windowManager.activeWindowIndex += 1
-  e.windowManager.windows[e.windowManager.activeWindowIndex].active = true
 
   # Group by Y-row and equalize each row's widths
   var yRows: seq[int] = @[]

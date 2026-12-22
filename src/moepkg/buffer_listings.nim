@@ -41,7 +41,7 @@ proc syncBufferListings*(e: Editor) =
   ## match keep their view, and the scroll with it. Runs after each result, so
   ## the next key of a mapping sees the new rows, and each frame.
   var rebind = false
-  for win in e.windowManager.windows:
+  for win in e.allWindows:
     case win.modeState.kind
     of mskBufferManager:
       let state = win.modeState.bufferManager

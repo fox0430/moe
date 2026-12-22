@@ -36,22 +36,7 @@ proc processDebugResult*(e: Editor, r: HandlerResult): bool =
       return true
     var debugLines: seq[string] = @[]
     let debugConfig = e.config.debug
-    for i, window in e.windowManager.windows:
-      generateWindowInfo(
-        debugLines,
-        i,
-        i == e.windowManager.activeWindowIndex,
-        window.tabBufferId,
-        window.viewport.x,
-        window.viewport.y,
-        window.viewport.width,
-        window.viewport.height,
-        window.viewport.topLine,
-        window.viewport.leftCell,
-        window.cursor.line,
-        window.cursor.column,
-        debugConfig.windowNode.enable,
-      )
+    e.addWindowsInfo(debugLines)
     for buf in e.buffers:
       generateBufferInfo(
         debugLines,

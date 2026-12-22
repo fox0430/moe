@@ -32,10 +32,11 @@ proc createTestEditor*(
       newKeyBindingRegistry()
     else:
       keyBindingRegistry
+  let page = EditorWindowManager(windows: @[state.activeWindow], activeWindowIndex: 0)
   Editor(
     state: state,
-    windowManager:
-      EditorWindowManager(windows: @[state.activeWindow], activeWindowIndex: 0),
+    tabPages: @[page],
+    currentTabPage: page,
     keyBindingRegistry: registry,
     keyRouter: newKeyRouter(registry, TimeoutPolicy(timeoutlen: 1000, enabled: true)),
     handlerManager: handlerManager,

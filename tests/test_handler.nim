@@ -946,7 +946,7 @@ suite "Filter op":
       kind: paoFilter,
       filter: (
         bufferId: buf.id,
-        windowIndex: editor.windowManager.activeWindowIndex,
+        window: editor.activeWindow,
         command: command,
         first: first,
         last: last,
@@ -1000,7 +1000,7 @@ suite "Filter op":
       kind: paoFilter,
       filter: (
         bufferId: buf.id,
-        windowIndex: 0,
+        window: editor.windowManager.windows[0],
         command: "sh -c 'sleep 0.3; sort'",
         first: 0,
         last: 1,
@@ -1343,7 +1343,7 @@ suite "handlePendingAsyncOperations drains ops queued from async tasks":
       kind: paoFilter,
       filter: (
         bufferId: BufferId(999_999),
-        windowIndex: 0,
+        window: editor.windowManager.windows[0],
         command: "cat",
         first: 0,
         last: 0,
@@ -1846,7 +1846,6 @@ suite "frontend-neutral pointer and scroll input":
       tabBufferId: rightBuffer.id,
       viewport: ViewPort(x: 40, y: 0, width: 40, height: 24, topLine: 0, leftCell: 0),
       cursor: BufferPosition(line: 0, column: 0),
-      active: false,
       mode: EditorMode.Normal,
     )
     e.windowManager.windows.add(rightWindow)
@@ -1883,7 +1882,6 @@ suite "frontend-neutral pointer and scroll input":
       tabBufferId: rightBuffer.id,
       viewport: ViewPort(x: 20, y: 0, width: 20, height: 10, topLine: 0, leftCell: 0),
       cursor: BufferPosition(line: 0, column: 0),
-      active: false,
       mode: EditorMode.Normal,
     )
     e.windowManager.windows.add(rightWindow)
@@ -1910,7 +1908,6 @@ suite "frontend-neutral pointer and scroll input":
       tabBufferId: rightBuffer.id,
       viewport: ViewPort(x: 20, y: 0, width: 20, height: 10, topLine: 0, leftCell: 0),
       cursor: BufferPosition(line: 0, column: 0),
-      active: false,
       mode: EditorMode.Normal,
     )
     e.windowManager.windows.add(rightWindow)
@@ -2166,7 +2163,6 @@ suite "frontend-neutral pointer and scroll input":
       tabBufferId: rightBuffer.id,
       viewport: ViewPort(x: 20, y: 0, width: 20, height: 10, topLine: 0, leftCell: 0),
       cursor: BufferPosition(line: 0, column: 0),
-      active: false,
       mode: EditorMode.Normal,
     )
     e.windowManager.windows.add(rightWindow)
@@ -2382,7 +2378,6 @@ suite "handleMouseEvent - Wheel Scroll":
       tabBufferId: rightBuffer.id,
       viewport: ViewPort(x: 40, y: 0, width: 40, height: 24, topLine: 0, leftCell: 0),
       cursor: BufferPosition(line: 0, column: 0),
-      active: false,
       mode: EditorMode.Help,
     )
     rightWindow.modeState = ModeState(kind: mskHelp, help: newHelpViewerState())
@@ -2491,7 +2486,6 @@ suite "handleMouseEvent - Wheel Scroll Multi-Window":
       tabBufferId: buf2.id,
       viewport: ViewPort(x: 40, y: 0, width: 40, height: 24, topLine: 0, leftCell: 0),
       cursor: BufferPosition(line: 0, column: 0),
-      active: false,
       mode: EditorMode.Normal,
     )
     e.windowManager.windows.add(win2)
@@ -2694,7 +2688,6 @@ proc createSplitEditor(multiStatusLine: bool = true): Editor =
       tabBufferId: buf2.id,
       viewport: ViewPort(x: 0, y: 12, width: 80, height: 11, topLine: 0, leftCell: 0),
       cursor: BufferPosition(line: 0, column: 0),
-      active: false,
       mode: EditorMode.Normal,
     )
   )
@@ -7944,7 +7937,6 @@ proc addSecondWindow(e: Editor, buf2: TextBuffer, vpx: int = 40) =
     viewport:
       ViewPort(x: vpx, y: 0, width: 80 - vpx, height: 24, topLine: 0, leftCell: 0),
     cursor: BufferPosition(line: 0, column: 0),
-    active: false,
     mode: EditorMode.Normal,
   )
   e.windowManager.windows.add(win2)
@@ -10146,7 +10138,6 @@ suite "middleClickPaste - the click picks the target":
       mode: EditorMode.Normal,
       previousMode: EditorMode.Normal,
       screenCursor: CursorPosition(x: 0, y: 0),
-      active: false,
       wrapCountCache: WrapCountCache(),
     )
     e.windowManager.windows.add(bottom)
@@ -10183,7 +10174,6 @@ suite "middleClickPaste - the click picks the target":
         mode: EditorMode.Normal,
         previousMode: EditorMode.Normal,
         screenCursor: CursorPosition(x: 0, y: 0),
-        active: false,
         wrapCountCache: WrapCountCache(),
       )
     )
@@ -10373,7 +10363,6 @@ suite "pointerHitInWindow":
         viewport: ViewPort(x: 0, y: 12, width: 80, height: 12, topLine: 0, leftCell: 0),
         cursor: BufferPosition(line: 0, column: 0),
         mode: EditorMode.Normal,
-        active: false,
         wrapCountCache: WrapCountCache(),
       )
     )
@@ -10436,7 +10425,6 @@ suite "windowIndexAtCell":
         viewport: ViewPort(x: 0, y: 12, width: 80, height: 12, topLine: 0, leftCell: 0),
         cursor: BufferPosition(line: 0, column: 0),
         mode: EditorMode.Normal,
-        active: false,
         wrapCountCache: WrapCountCache(),
       )
     )

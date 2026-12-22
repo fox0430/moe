@@ -99,9 +99,7 @@ proc processPickerOpen*(
     e.state.statusMessage = "Buffer no longer available"
     e.state.beep()
     return true
-  let origin = e.windowManager.windows.find(r.pickerOrigin)
-  if origin >= 0:
-    e.focusWindow(origin)
+  discard e.goToWindow(r.pickerOrigin)
   if e.activeWindow.viewerEntry.isSome:
     discard e.leaveViewerModeForJump(e.activeWindow.mode)
   var subject = subject
