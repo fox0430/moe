@@ -36,6 +36,8 @@ import
   editor_mode,
   editor_window_state,
   editor_lsp,
+  editor_hover,
+  editor_codelens,
   editor_hooks,
   editor_persist,
   git_cache,
@@ -638,11 +640,14 @@ proc showTabPage(e: Editor, page: EditorWindowManager) =
   ## windows are fitted to the screen at once, or the cursor would scroll by
   ## heights from before a resize. The tab page left is the one `g<Tab>` goes
   ## back to. If it closed, that stays as it was, or is none when it is `page`.
+  ## The LSP popups belong to the window left, so they close.
   if e.currentTabPage in e.tabPages:
     e.lastTabPage = e.currentTabPage
   elif e.lastTabPage == page:
     e.lastTabPage = nil
   e.currentTabPage = page
+  e.leaveHover()
+  e.state.lspCache.hideCodeLensPicker()
   if e.screenSize.width > 0 and e.screenSize.height > 0:
     page.fitArea(e.windowArea, e.windowStatus)
 

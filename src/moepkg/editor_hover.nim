@@ -163,6 +163,15 @@ proc hideHoverPopup*(cache: var LspCacheState) =
   ## Hide the hover popup
   cache.hoverPopup.hide()
 
+proc leaveHover*(e: Editor) =
+  ## Drop the hover of a window being left: its popup, and the request that
+  ## would show one. The automatic popup forgets where it last looked, so it
+  ## shows again on coming back to the same position.
+  e.cancelIfPending(lrfHover)
+  e.state.lspCache.hideHoverPopup()
+  e.state.lspCache.autoHoverPoll.cursorLine = -1
+  e.state.lspCache.autoHoverPoll.cursorColumn = -1
+
 proc hoverPopupScrollDown*(cache: var LspCacheState) =
   ## Scroll hover popup down
   cache.hoverPopup.scrollDown()

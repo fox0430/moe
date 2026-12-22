@@ -651,7 +651,12 @@ type PointerTextHit = object
 proc pointerTabPress(e: Editor, input: PointerInput): bool =
   ## Show the buffer of the tab a primary press hit in the active window, as
   ## `:b N`: a jump, refused in the FileTree sidebar. The focus stays, as no
-  ## window owns the tab line. Drags and releases never switch tabs.
+  ## window owns the tab line. A press on a tab page number goes to that tab
+  ## page, as `Ngt`. Drags and releases never switch tabs.
+  let page = e.tabLinePageAt(input.row, input.column)
+  if page.isSome:
+    e.goToTabPage(page.get)
+    return true
   let tab = e.tabLineTabAt(input.row, input.column)
   if tab.isNone:
     return false

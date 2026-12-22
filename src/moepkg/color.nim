@@ -561,8 +561,9 @@ const
     EditorColorPairIndex.statusLineGitChangedLines:
       "Status line git changed-lines counter",
     EditorColorPairIndex.statusLineGitBranch: "Status line git branch name",
-    EditorColorPairIndex.tab: "Tab title in the tab line",
-    EditorColorPairIndex.currentTab: "Current tab title in the tab line",
+    EditorColorPairIndex.tab: "Tab title and tab page number in the tab line",
+    EditorColorPairIndex.currentTab:
+      "Current tab title and tab page number in the tab line",
     EditorColorPairIndex.commandLine: "Command line",
     EditorColorPairIndex.errorMessage: "Error message",
     EditorColorPairIndex.warnMessage: "Warning message",

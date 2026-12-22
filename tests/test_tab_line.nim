@@ -120,12 +120,31 @@ suite "TabLine - tabLineLayout":
     check layout.rightHidden == 3
     check layout.rightMarkerX == 18
 
-  test "Nothing when the center alone is too wide":
+  test "A center wider than the line is cut to fit beside the markers":
+    # "<1 " + 14 + " 1>".
     let layout = tabLineLayout([5, 30, 5], center = 1, width = 20)
-    check layout.last < layout.first
-    check layout.xs.len == 0
+    check (layout.first, layout.last) == (1, 1)
+    check layout.xs == @[3]
+    check layout.widths == @[14]
+    check layout.leftHidden == 1
+    check layout.rightHidden == 1
+    check layout.rightMarkerX == 17
+
+  test "The only tab is cut to the line":
+    let layout = tabLineLayout([30], center = 0, width = 20)
+    check layout.xs == @[0]
+    check layout.widths == @[20]
+
+  test "The markers go when they leave the center too few cells":
+    check tabLineLayout([5, 30, 5], center = 1, width = 15).widths == @[9]
+    let layout = tabLineLayout([5, 30, 5], center = 1, width = 14)
+    check layout.widths == @[14]
     check layout.leftHidden == 0
     check layout.rightHidden == 0
+
+  test "Nothing on a line of no width":
+    let layout = tabLineLayout([5, 30], center = 1, width = 0)
+    check layout.last < layout.first
 
   test "The markers go when only the center fits":
     let layout = tabLineLayout([5, 10, 5], center = 1, width = 12)
@@ -149,8 +168,8 @@ suite "TabLine - tabLineLayout":
       widths.add 1
     let layout = tabLineLayout(widths, center = 1, width = 20)
     check (layout.first, layout.last) == (1, 1)
-    check layout.leftHidden == 0
-    check layout.rightHidden == 0
+    check layout.leftHidden == 1
+    check layout.rightHidden == 10
 
   test "Without a center the tabs fill from the left":
     let layout = tabLineLayout([5, 5, 5, 5], center = -1, width = 14)
@@ -211,6 +230,70 @@ suite "TabLine - drawTabLine":
     check line.startsWith("<9 ")
     check "verylongfilename10" in line
     check line.strip.endsWith(" 8>")
+
+  test "Cuts a center tab wider than the line, and a click on it hits":
+    let
+      other = createTestTextBuffer("/path/a.nim")
+      long = createTestTextBuffer("/path/" & "x".repeat(30) & ".nim")
+    var displayBuffer = createTestBuffer()
+    drawTabLine(@[other, long], some(long.id), some(long.id), displayBuffer, 0, 0, 20)
+    check displayBuffer.getBufferLine(0).strip(leading = false) ==
+      "<1  " & "x".repeat(13) & "..."
+    for column in 0 ..< 3:
+      check hitTestTabLine(@[other, long], some(long.id), 0, 20, column) == -1
+    for column in 3 ..< 20:
+      check hitTestTabLine(@[other, long], some(long.id), 0, 20, column) == 1
+    check hitTestTabLine(@[other, long], some(long.id), 0, 20, 20) == -1
+
+  test "Pads a tab cut before a wide character":
+    let long = createTestTextBuffer("/path/" & "あ".repeat(20) & ".nim")
+    var displayBuffer = createTestBuffer()
+    drawTabLine(@[long], some(long.id), some(long.id), displayBuffer, 0, 0, 21)
+    # " " + 8 wide + "..." is 20 cells.
+    check displayBuffer[19, 0].symbol == "."
+    check displayBuffer[20, 0].symbol == " "
+    check displayBuffer[20, 0].style == displayBuffer[0, 0].style
+    check displayBuffer[21, 0].style != displayBuffer[0, 0].style
+
+  test "An emoji of several runes is drawn whole, in the cells of its tab":
+    for name in ["👨‍👩‍👧.txt", "👍🏽.md", "❤️.md"]:
+      let
+        buf = createTestTextBuffer("/path/" & name)
+        w = displayWidth(buildTabText(buf))
+      var displayBuffer = createTestBuffer()
+      drawTabLine(@[buf], some(buf.id), some(buf.id), displayBuffer, 0, 0, 40)
+      check name in displayBuffer.getBufferLine(0)
+      check displayBuffer[w - 1, 0].style == getCurrentTabStyle()
+      check displayBuffer[w, 0].style == getTabStyle()
+      check hitTestTabLine(@[buf], some(buf.id), 0, 40, w - 1) == 0
+      check hitTestTabLine(@[buf], some(buf.id), 0, 40, w) == -1
+
+  test "A cut tab keeps its modified mark":
+    let long = createTestTextBuffer("/path/" & "x".repeat(30), modified = true)
+    var displayBuffer = createTestBuffer()
+    drawTabLine(@[long], some(long.id), some(long.id), displayBuffer, 0, 0, 20)
+    check displayBuffer.getBufferLine(0).strip(leading = false) ==
+      " " & "x".repeat(13) & "...[+]"
+
+  test "A tab cut the most beside the markers keeps a wide letter":
+    let buf = createTestTextBuffer("日本語ファイル.txt", modified = true)
+    check buildTabText(buf, MinCutTabWidth) == " 日...[+]"
+
+  test "A name is whole when only its trailing blank does not fit":
+    for modified in [false, true]:
+      let
+        buf = createTestTextBuffer("/path/file.nim", modified)
+        text = " file.nim" & (if modified: "[+]" else: "")
+      check buildTabText(buf, text.len + 1) == text & " "
+      check buildTabText(buf, text.len) == text
+      check "..." in buildTabText(buf, text.len - 1)
+
+  test "A cut tab never passes its width":
+    for modified in [false, true]:
+      let long = createTestTextBuffer("/path/" & "👍🏽あ".repeat(9), modified)
+      for width in 0 .. 30:
+        check displayWidth(buildTabText(long, width)) <= width
+      check ("[+]" in buildTabText(long, 3)) == modified
 
   test "Renders at specified Y position":
     var displayBuffer = createTestBuffer()
@@ -314,6 +397,43 @@ suite "TabLine - hitTestTabLine":
     check hitTestTabLine(@[buf1], none(BufferId), 10, 80, 10) == 0
     check hitTestTabLine(@[buf1], none(BufferId), 10, 80, 9) == -1
     check hitTestTabLine(@[buf1], none(BufferId), 10, 80, 10 + w) == -1
+
+suite "TabLine - tabPageNumbers":
+  test "None for only one tab page":
+    let numbers = tabPageNumbers(1, 0, 80)
+    check numbers.texts.len == 0
+    check numbers.x == 80
+    check numbers.buffersWidth == 80
+    check numbers.layout.tabAt(0) == -1
+
+  test "Flush with the right end":
+    let numbers = tabPageNumbers(3, 1, 80)
+    check numbers.texts == @[" 1 ", " 2 ", " 3 "]
+    check numbers.x == 71
+    check numbers.buffersWidth == 70
+    check numbers.layout.xs == @[0, 3, 6]
+
+  test "At most half of the line, the current one in view":
+    for current in 0 ..< 20:
+      let numbers = tabPageNumbers(20, current, 40)
+      check numbers.x >= 20
+      check current in numbers.layout.first .. numbers.layout.last
+      check numbers.layout.leftHidden + numbers.layout.rightHidden +
+        numbers.layout.xs.len == 20
+
+  test "Past half of a narrow line for the counts beside the current one":
+    # "<2 " + " 3 " + " 2>" is 9 cells, all five numbers 15.
+    for width in 9 .. 17:
+      let numbers = tabPageNumbers(5, 2, width)
+      check numbers.x == width - 9
+      check numbers.layout.leftHidden == 2
+      check numbers.layout.rightHidden == 2
+    check tabPageNumbers(5, 2, 8).layout.xs.len == 0
+
+  test "None on a line too narrow for the current one":
+    let numbers = tabPageNumbers(2, 0, 5)
+    check numbers.x == 5
+    check numbers.layout.last < numbers.layout.first
 
 suite "TabLine - sanitize control characters":
   proc hasControl(s: string): bool =
