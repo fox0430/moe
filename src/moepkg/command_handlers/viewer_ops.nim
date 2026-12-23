@@ -105,8 +105,7 @@ proc processViewerResult*(e: Editor, r: HandlerResult): bool =
         else:
           ""
       # Create new buffer with updated content
-      let newBuffer = newTextBuffer(logContent)
-      newBuffer.readOnly = true
+      let newBuffer = newListingBuffer(logContent)
       # Replace the window's buffer
       activeWin.setView(newBuffer)
       # Clamp cursor if needed
@@ -323,8 +322,7 @@ proc processViewerResult*(e: Editor, r: HandlerResult): bool =
         logLines.join("\n")
       else:
         ""
-    let logBuffer = newTextBuffer(logContent)
-    logBuffer.readOnly = true
+    let logBuffer = newListingBuffer(logContent)
     let enterResult = e.enterViewerMode(
       EditorMode.LogViewer,
       ModeState(kind: mskLogViewer, logViewer: newLogViewerState(lckEditor)),
@@ -343,8 +341,7 @@ proc processViewerResult*(e: Editor, r: HandlerResult): bool =
         logLines.join("\n")
       else:
         ""
-    let logBuffer = newTextBuffer(logContent)
-    logBuffer.readOnly = true
+    let logBuffer = newListingBuffer(logContent)
     let enterResult = e.enterViewerMode(
       EditorMode.LogViewer,
       ModeState(kind: mskLogViewer, logViewer: newLogViewerState(lckLsp)),

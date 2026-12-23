@@ -73,8 +73,7 @@ proc processConfigResult*(e: Editor, r: HandlerResult): bool =
   of hrConfig:
     if e.focusExistingViewerWindow(EditorMode.Config):
       return true
-    let configBuffer = newTextBuffer("")
-    configBuffer.readOnly = true
+    let configBuffer = newListingBuffer("")
     let enterResult = e.enterViewerMode(
       EditorMode.Config,
       ModeState(kind: mskConfig, config: newConfigModeState(e.config)),

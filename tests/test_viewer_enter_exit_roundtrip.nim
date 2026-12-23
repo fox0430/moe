@@ -36,7 +36,8 @@ from std/strutils import contains
 import
   ../src/moepkg/[
     editor, config, config_loader, types, lsp_service, editor_navigation,
-    editor_documentsymbol, editor_callhierarchy, editor_buffers, diff_viewer,
+    editor_documentsymbol, editor_callhierarchy, editor_buffers, editor_window,
+    diff_viewer,
   ]
 import ../src/moepkg/command_handlers/[handler_result, result_processor]
 from ../src/moepkg/handler import handleKeyCombo
@@ -862,6 +863,44 @@ suite "Viewer round-trip - split-window viewers":
     check e.state.mode == EditorMode.Debug
     check e.activeWindow.modeState.kind == mskDebug
     check e.state.timing.debugUpdateInterval > 0
+
+suite "Viewers take no buffer number":
+  test "each viewer opened by a command":
+    # The next buffer is numbered as if the viewer had not opened.
+    for kind in [
+      hrEnterFiler, hrEnterBufferManager, hrEnterBookmarkManager, hrEnterLogViewer,
+      hrLspLog, hrEnterHelpViewer, hrEnterBackupManager, hrEnterRecoveryManager,
+      hrRecentFile, hrDebug, hrConfig, hrEnterFileTree,
+    ]:
+      checkpoint $kind
+      let (e, path) = editorOnFile("moe_rt_number.txt")
+      defer:
+        removeFile(path)
+      let last = e.addEmptyBuffer().id.int
+      discard e.processResult(HandlerResult(kind: kind), e.activeBuffer())
+      check e.activeWindow.modeState.kind != mskNone
+      check e.activeBuffer.id.int < 0
+      check e.activeBuffer.readOnly
+      check e.addEmptyBuffer().id.int == last + 1
+
+  test "refreshing the log takes none either":
+    let (e, path) = editorOnFile("moe_rt_number_refresh.txt")
+    defer:
+      removeFile(path)
+    let last = e.addEmptyBuffer().id.int
+    discard e.processResult(HandlerResult(kind: hrEnterLogViewer), e.activeBuffer())
+    require e.activeWindow.modeState.kind == mskLogViewer
+    let before = e.activeBuffer
+    discard e.processResult(HandlerResult(kind: hrLogViewerRefresh), e.activeBuffer())
+    check e.activeWindow.modeState.kind == mskLogViewer
+    check e.activeBuffer != before
+    check e.activeBuffer.id.int < 0
+    check e.addEmptyBuffer().id.int == last + 1
+
+  test "the diff's two layouts":
+    let state = newDiffViewerState()
+    check state.createDiffTextBuffer().id.int < 0
+    check state.createSideBySideTextBuffer().id.int < 0
 
 suite "Viewer round-trip - FileTree":
   test "hrEnterFileTree + hrFileTreeQuit drops the window and its fixed width":

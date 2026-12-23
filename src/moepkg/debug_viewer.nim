@@ -239,8 +239,16 @@ proc generateWindowInfo*(
   lines.addSection("Window " & $windowIndex)
   lines.addField("tabPage", $tabPage)
   lines.addField("active", formatBool(isActive))
-  # The buffer number `:b N` takes, so it reads the same as in `:ls`.
-  lines.addField("bufferNumber", $bufferNumber.int)
+  # The buffer number `:b N` takes, so it reads the same as in `:ls`. The file
+  # tree's sidebar covers no buffer: its tab is its listing, with an id below
+  # zero.
+  lines.addField(
+    "bufferNumber",
+    if bufferNumber.int < 0:
+      "none"
+    else:
+      $bufferNumber.int,
+  )
   lines.addField("viewport.x", $viewportX)
   lines.addField("viewport.y", $viewportY)
   lines.addField("viewport.width", $viewportWidth)
@@ -431,5 +439,4 @@ proc createDebugTextBuffer*(state: DebugViewerState): TextBuffer =
     if i > 0:
       content.add('\n')
     content.add(line)
-  result = newTextBuffer(content)
-  result.readOnly = true
+  result = newListingBuffer(content)

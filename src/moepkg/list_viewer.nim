@@ -182,5 +182,4 @@ proc toListTextBuffer*[T](
     for i in 0 ..< v.items.len:
       content.add('\n')
       content.add(formatItem(v.items[i]))
-  result = newTextBuffer(content)
-  result.readOnly = true
+  result = newListingBuffer(content)

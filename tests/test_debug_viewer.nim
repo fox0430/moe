@@ -183,6 +183,30 @@ suite "debug_viewer - generateWindowInfo":
         break
     check found
 
+  test "a buffer without a number shows none":
+    var lines: seq[string] = @[]
+    generateWindowInfo(
+      lines,
+      windowIndex = 0,
+      tabPage = 1,
+      isActive = true,
+      bufferNumber = BufferId(-1),
+      viewportX = 0,
+      viewportY = 0,
+      viewportWidth = 80,
+      viewportHeight = 24,
+      viewportTopLine = 0,
+      viewportLeftCell = 0,
+      cursorLine = 0,
+      cursorColumn = 0,
+    )
+    var found = false
+    for line in lines:
+      if line.strip().startsWith("bufferNumber") and line.endsWith(": none"):
+        found = true
+        break
+    check found
+
   test "disabled generates nothing":
     var lines: seq[string] = @[]
     generateWindowInfo(

@@ -249,8 +249,7 @@ proc createHelpTextBuffer*(state: HelpViewerState): TextBuffer =
       shown.keyFirst.inc
       shown.keyEnd.inc
     lines.add shown
-  result = newTextBuffer(lines.mapIt(it.text).join("\n"))
-  result.readOnly = true
+  result = newListingBuffer(lines.mapIt(it.text).join("\n"))
   # As Vim's help window: no line numbers, colors of its own.
   result.isUtilityBuffer = true
   result.highlightNeedsUpdate = false
