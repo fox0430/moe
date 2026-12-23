@@ -520,6 +520,15 @@ const CommandLineCommandTable*: seq[CommandLineCommandSpec] = @[
     takesFilePath: true,
   ),
   CommandLineCommandSpec(
+    name: "close",
+    completionDescription: "Close current window",
+    helpEntries: @[HelpEntry(syntax: "clo[se]", description: "Close current window")],
+    action: some(claClose),
+    isCanonicalLong: true,
+    rangeUse: ruUnsupported,
+    minAbbrev: 3,
+  ),
+  CommandLineCommandSpec(
     name: "only",
     completionDescription: "Close all other windows",
     helpEntries: @[HelpEntry(syntax: "only", description: "Close all other windows")],

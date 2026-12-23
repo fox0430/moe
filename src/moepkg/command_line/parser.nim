@@ -133,15 +133,25 @@ proc parseName(parser: CommandLineParser, line: string, result: var ParsedComman
         elif letters == "d" and "d" notin parser.aliases:
           claDeleteLines
         else:
-          parser.aliases.getOrDefault(letters.commandLookupName, claUnknown)
+          let name = letters.commandLookupName
+          if name in parser.aliases:
+            parser.aliases[name]
+          elif name in parser.shellCommands:
+            claUnknown
+          else:
+            parser.abbreviatedAction(name).get(claUnknown)
     if (action == claSubstitute and rest[0] == '/') or
         (action == claDeleteLines and rest.allCharsInSet(Digits)) or
         (action == claRegisters and rest[0] != '!') or
         (action in BufferArgActions and (rest == "#" or rest.allCharsInSet(Digits))) or
+        (action == claClose and rest.allCharsInSet(Digits)) or
         (action in TabPageArgActions and rest[0] in Digits + {'+', '-', '$', '#'}):
       parts[0] = letters
       parts.insert(rest, 1)
-      result.action = action
+      if action == claSubstitute or
+          parser.abbreviatedName(letters.commandLookupName).isNone:
+        # The lookup below keeps an abbreviation as one (`abbreviatedAction`).
+        result.action = action
 
   block:
     # After the name, or after the `!` a name runs into, as `parts` has it.

@@ -233,6 +233,7 @@ type
       discard
     of hrCloseWindow:
       forceClose*: bool
+        ## The `!` of `:q!`, set only with `asQuit`: `:close!` is `:close`.
       asQuit*: bool
         ## Vim's `:quit`, not `:close`: the session ends when only the FileTree
         ## sidebar and Help windows would remain in the tab page and no other

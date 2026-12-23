@@ -1399,8 +1399,8 @@ proc renderCommandModeHead*(): seq[HelpLine] {.compileTime.} =
     helpEntriesFor("ls") & helpEntriesFor("b") & helpEntriesFor("bprev") &
       helpEntriesFor("bnext") & helpEntriesFor("bfirst") & helpEntriesFor("blast") &
       helpEntriesFor("bd") & helpEntriesFor("vs") & helpEntriesFor("sp") &
-      helpEntriesFor("only") & helpEntriesFor("filetree") & helpEntriesFor("filer") &
-      helpEntriesFor("cd") & helpEntriesFor("pwd"),
+      helpEntriesFor("close") & helpEntriesFor("only") & helpEntriesFor("filetree") &
+      helpEntriesFor("filer") & helpEntriesFor("cd") & helpEntriesFor("pwd"),
     helpEntriesFor("tabnew") & helpEntriesFor("tabnext") & helpEntriesFor("tabprevious") &
       helpEntriesFor("tabfirst") & helpEntriesFor("tablast") & helpEntriesFor(
       "tabclose"

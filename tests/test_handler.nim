@@ -8491,13 +8491,10 @@ suite "Ctrl-w window commands in special modes":
       check e.state.mode == EditorMode.Normal
       check e.bufferIndexById(scratchId) < 0
 
-  test "Ctrl-w c on the last window does not quit over a modified buffer":
-    # The in-place Filer hides the modified file buffer from the window.
+  test "Ctrl-w c on the last window keeps an in-place viewer":
     let (e, path) = editorOnTempFile("moe_ctrlw_close_last.txt")
     defer:
       removeFile(path)
-    check e.handleKeyCombo(KeyCombo(isSpecial: false, char: "x", modifiers: {}))
-    check e.activeBuffer().isModified
     check e.processResult(HandlerResult(kind: hrEnterFiler), e.activeBuffer())
     check e.state.mode == EditorMode.Filer
     check e.windowManager.windows.len == 1
@@ -8505,40 +8502,7 @@ suite "Ctrl-w window commands in special modes":
     e.sendWindowCommand("c")
 
     check e.state.mode == EditorMode.Filer
-    check e.state.statusMessage.contains("No write since last change")
-
-  test "Ctrl-w c on the last window does not quit over the visible modified buffer":
-    let (e, path) = editorOnTempFile("moe_ctrlw_close_last_visible.txt")
-    defer:
-      removeFile(path)
-    check e.handleKeyCombo(KeyCombo(isSpecial: false, char: "x", modifiers: {}))
-    check e.windowManager.windows.len == 1
-
-    e.sendWindowCommand("c")
-
-    check e.windowManager.windows.len == 1
-    check e.activeBuffer().isModified
-    check e.state.statusMessage == "No write since last change (use :q! to discard)"
-
-  test "Ctrl-w c on the last window counts the visible and the hidden modified buffers":
-    let (e, path) = editorOnTempFile("moe_ctrlw_close_last_both.txt")
-    let other = getTempDir() / "moe_ctrlw_close_last_both_other.txt"
-    writeFile(other, "other\n")
-    defer:
-      removeFile(path)
-      removeFile(other)
-    check e.handleKeyCombo(KeyCombo(isSpecial: false, char: "x", modifiers: {}))
-    check e.activeBuffer().isModified
-    check e.editFile(other).isOk
-    check e.handleKeyCombo(KeyCombo(isSpecial: false, char: "x", modifiers: {}))
-    check e.activeBuffer().isModified
-    check e.windowManager.windows.len == 1
-
-    e.sendWindowCommand("c")
-
-    check e.windowManager.windows.len == 1
-    check e.state.statusMessage ==
-      "No write since last change: 2 buffers modified (use :qa! to discard)"
+    check e.state.statusMessage == "E444: Cannot close last window"
 
   test "Ctrl-w c refused on the last window drops the rest of the mapping":
     let (e, path) = editorOnTempFile("moe_ctrlw_close_last_mapped.txt")
@@ -8553,36 +8517,6 @@ suite "Ctrl-w window commands in special modes":
 
     check e.windowManager.windows.len == 1
     check e.activeBuffer().getLine(0) == "ine0"
-
-  test "Ctrl-w c on the last window quits when nothing is modified":
-    let (e, path) = editorOnTempFile("moe_ctrlw_close_last_clean.txt")
-    defer:
-      removeFile(path)
-    check e.handleKeyCombo(KeyCombo(isSpecial: false, char: "w", modifiers: {kmCtrl}))
-    check not e.handleKeyCombo(KeyCombo(isSpecial: false, char: "c", modifiers: {}))
-
-  test "Forced close of the last window quits over a modified buffer":
-    let (e, path) = editorOnTempFile("moe_ctrlw_close_last_force.txt")
-    defer:
-      removeFile(path)
-    check e.handleKeyCombo(KeyCombo(isSpecial: false, char: "x", modifiers: {}))
-    check not e.processResult(
-      HandlerResult(kind: hrCloseWindow, forceClose: true), e.activeBuffer()
-    )
-
-  test "Forced close of the last window stops at a hidden change":
-    let (e, path) = editorOnTempFile("moe_ctrlw_close_last_force_hidden.txt")
-    defer:
-      removeFile(path)
-    let background = newTextBuffer("world")
-    e.addBuffer(background)
-    discard background.insertText(BufferPosition(line: 0, column: 5), "!")
-
-    check e.processResult(
-      HandlerResult(kind: hrCloseWindow, forceClose: true), e.activeBuffer()
-    )
-    check e.state.statusMessage.startsWith("No write since last change for buffer")
-    check e.activeBuffer == background
 
   test ":q! quits with a modified visible buffer":
     let (e, path) = editorOnTempFile("moe_q_force_modified.txt")

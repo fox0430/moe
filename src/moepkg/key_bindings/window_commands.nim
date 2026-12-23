@@ -27,7 +27,7 @@ const WindowSecondKeyCommands*: seq[tuple[key, name, desc, commandId: string]] =
   ("j", "window-move-down", "Move to the window below", "window.move.down"),
   ("k", "window-move-up", "Move to the window above", "window.move.up"),
   ("l", "window-move-right", "Move to the window on the right", "window.move.right"),
-  ("c", "close-window", "Close current window", "window.close"),
+  ("c", "close-window", "Close current window (as :close)", "window.close"),
   ("q", "window-quit", "Quit current window (as :q)", "window.quit"),
   ("o", "window-only", "Close all other windows (as :only)", "window.only"),
   ("s", "window-split", "Split current window horizontally", "window.split"),

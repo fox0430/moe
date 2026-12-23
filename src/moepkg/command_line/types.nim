@@ -31,9 +31,13 @@ import ../picker/catalog
 export SearchMatch
 export range_parser
 
+const WindowNumberUnsupported* = "A window number is not supported"
+  ## For `:close N` and the `C-w` keys that take a window number as a count.
+
 type
   CommandLineAction* = enum
     claQuit # :q
+    claClose # :close (close the window, never the last one)
     claQuitAll # :qa (quit all)
     claSave # :w
     claSaveAs # :saveas
@@ -187,6 +191,8 @@ type
     case kind*: CommandLineAction
     of claQuit:
       forceQuit*: bool # true for :q!
+    of claClose:
+      discard # `!` changes nothing: a changed buffer stays, hidden, without it
     of claQuitAll:
       forceQuitAll*: bool # true for :qa!
     of claSave, claSaveAs:
@@ -401,18 +407,18 @@ const ArgumentRequiredActions* = {
 }
 
 const NoArgumentActions* = {
-  claQuit, claQuitAll, claSave, claSaveAll, claSaveAndQuit, claSaveIfModifiedAndQuit,
-  claSaveAllAndQuit, claEnew, claHelp, claRegisters, claUndo, claRedo, claDeleteLines,
-  claNew, claVnew, claTabNext, claTabPrevious, claTabFirst, claTabLast, claTabClose,
-  claTabOnly, claTabMove, claTabs, claBufferNext, claBufferPrev, claBufferFirst,
-  claBufferLast, claStripWhitespace, claLogViewer, claJobs, claQuickRun,
-  claBufferManager, claBackupManager, claRecoveryManager, claRecentFile,
-  claClearSearchHighlight, claBackground, claJumpList, claChanges, claBookmarks,
-  claVersion, claPrintWorkingDir, claConflictNext, claConflictPrev, claBuild, claDebug,
-  claConfig, claPutConfigFile, claLspLog, claLspFormat, claLspRestart, claLspFold,
-  claLspCallHierarchyIncoming, claLspCallHierarchyOutgoing, claMapclear, claNmapclear,
-  claImapclear, claVmapclear, claRmapclear, claCmapclear, claOnlyWindow,
-  claEditConfigFile, claCquit, claRestart,
+  claQuit, claClose, claQuitAll, claSave, claSaveAll, claSaveAndQuit,
+  claSaveIfModifiedAndQuit, claSaveAllAndQuit, claEnew, claHelp, claRegisters, claUndo,
+  claRedo, claDeleteLines, claNew, claVnew, claTabNext, claTabPrevious, claTabFirst,
+  claTabLast, claTabClose, claTabOnly, claTabMove, claTabs, claBufferNext,
+  claBufferPrev, claBufferFirst, claBufferLast, claStripWhitespace, claLogViewer,
+  claJobs, claQuickRun, claBufferManager, claBackupManager, claRecoveryManager,
+  claRecentFile, claClearSearchHighlight, claBackground, claJumpList, claChanges,
+  claBookmarks, claVersion, claPrintWorkingDir, claConflictNext, claConflictPrev,
+  claBuild, claDebug, claConfig, claPutConfigFile, claLspLog, claLspFormat,
+  claLspRestart, claLspFold, claLspCallHierarchyIncoming, claLspCallHierarchyOutgoing,
+  claMapclear, claNmapclear, claImapclear, claVmapclear, claRmapclear, claCmapclear,
+  claOnlyWindow, claEditConfigFile, claCquit, claRestart,
 }
 
 static:
