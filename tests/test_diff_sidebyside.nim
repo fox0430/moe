@@ -1000,7 +1000,7 @@ suite "side-by-side: toggle routing and repaint":
     var buffer = createTestBuffer()
     win.viewerEntry = some(
       ViewerEntry(
-        mode: EditorMode.DiffViewer, returnTab: win.tabBufferId, listing: win.buffer.id
+        kind: mskDiffViewer, returnTab: win.tabBufferId, listing: win.buffer.id
       )
     )
     let unified = win.shownBufferId

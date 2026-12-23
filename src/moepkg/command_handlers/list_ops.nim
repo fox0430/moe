@@ -36,12 +36,9 @@ import editor_ops, handler_result
 proc listingName(win: EditorWindow): string =
   ## A viewer's listing in `:jumps`, by the viewer, as Vim names a buffer with
   ## no file by its kind. A DiffViewer goes in the backup manager's entry.
-  let mode =
-    if win.modeState.kind == mskDiffViewer:
-      EditorMode.DiffViewer
-    else:
-      win.viewerEntry.get.mode
-  "[" & $mode & "]"
+  let kind =
+    if win.modeState.kind == mskDiffViewer: mskDiffViewer else: win.viewerEntry.get.kind
+  "[" & $kind.viewerMode & "]"
 
 proc showListing*(e: Editor, lines: seq[string]) =
   e.state.ui.showTempMessages(lines, tempMessageRows(e.screenSize.height))

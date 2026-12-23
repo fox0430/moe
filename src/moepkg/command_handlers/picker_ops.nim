@@ -100,8 +100,7 @@ proc processPickerOpen*(
     e.state.beep()
     return true
   discard e.goToWindow(r.pickerOrigin)
-  if e.activeWindow.viewerEntry.isSome:
-    discard e.leaveViewerModeForJump(e.activeWindow.mode)
+  e.leaveLiveViewerForJump()
   var subject = subject
   if not subject.isBuffer:
     # Named relative to the working directory, as `:e` and telescope do. The

@@ -89,7 +89,7 @@ suite "clearModeState":
       let listing = newTextBuffer($mode)
       win.enterMode(state, listing)
 
-      win.clearModeState(mode)
+      win.clearModeState(modeStateKind(mode))
 
       checkpoint $mode
       check win.buffer == listing
@@ -101,7 +101,7 @@ suite "clearModeState":
     let buf = newTextBuffer("normal")
     win.setTab(buf)
 
-    win.clearModeState(EditorMode.Normal)
+    win.clearModeState(mskNone)
 
     check win.buffer == buf
 
@@ -114,7 +114,7 @@ suite "clearModeState":
     )
     win.mode = EditorMode.Normal
 
-    win.clearModeState(win.mode)
+    win.clearModeState(modeStateKind(win.mode))
     check win.modeState.kind == mskBufferManager
 
     win.dropModeState()
@@ -124,7 +124,7 @@ suite "clearModeState":
     let e = createTestEditor()
     let win = e.activeWindow
     win.viewerEntry =
-      some(ViewerEntry(mode: EditorMode.BackupManager, returnTab: win.tabBufferId))
+      some(ViewerEntry(kind: mskBackupManager, returnTab: win.tabBufferId))
     win.enterMode(
       ModeState(
         kind: mskDiffViewer,
@@ -134,7 +134,7 @@ suite "clearModeState":
       newTextBuffer("diff"),
     )
 
-    win.clearModeState(EditorMode.DiffViewer)
+    win.clearModeState(mskDiffViewer)
 
     check win.modeState.kind == mskNone
     check win.viewerEntry.isSome
@@ -168,7 +168,7 @@ suite "ModeState variant invariants":
 
     # Clearing a mode that does not match the current variant should not
     # erase the unrelated payload or touch the view.
-    win.clearModeState(EditorMode.Help)
+    win.clearModeState(mskHelp)
 
     check win.modeState.kind == mskFiler
     check win.buffer == beforeBuffer
@@ -180,7 +180,7 @@ suite "ModeState variant invariants":
     let win = e.activeWindow
     win.modeState = ModeState(kind: mskFiler, filer: FilerState())
 
-    win.clearModeState(EditorMode.Terminal)
+    win.clearModeState(mskTerminal)
 
     check win.modeState.kind == mskFiler
 

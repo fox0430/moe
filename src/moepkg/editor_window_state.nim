@@ -32,16 +32,16 @@ proc isSidebar*(win: EditorWindow): bool =
   win.fixedWidth.isSome
 
 proc takeViewerEntry*(win: EditorWindow): Option[ViewerEntry] =
-  ## Remove and return the viewer entry, whichever mode it belongs to. Its
+  ## Remove and return the viewer entry, whichever viewer it belongs to. Its
   ## listing ends here.
   win.retireListing(win)
   result = win.viewerEntry
   win.viewerEntry = none(ViewerEntry)
 
-proc takeViewerEntry*(win: EditorWindow, mode: EditorMode): Option[ViewerEntry] =
-  ## Take only when the entry belongs to `mode`, so an unrelated caller cannot
+proc takeViewerEntry*(win: EditorWindow, kind: ModeStateKind): Option[ViewerEntry] =
+  ## Take only when the entry is of `kind`, so an unrelated caller cannot
   ## strip another viewer's record.
-  if win.viewerEntry.isSome and win.viewerEntry.get.mode == mode:
+  if win.viewerEntry.isSome and win.viewerEntry.get.kind == kind:
     win.takeViewerEntry()
   else:
     none(ViewerEntry)
@@ -58,12 +58,12 @@ proc dropModeState*(win: EditorWindow) =
     win.fixedWidth = none(int)
   win.modeState = ModeState(kind: mskNone)
 
-proc clearModeState*(win: EditorWindow, mode: EditorMode) =
-  ## `dropModeState` plus `mode`'s viewer entry, gated on the variant actually
-  ## matching `mode` so callers that clear an unrelated mode do not disturb
+proc clearModeState*(win: EditorWindow, kind: ModeStateKind) =
+  ## `dropModeState` plus the viewer entry of `kind`, gated on the variant actually
+  ## being `kind` so callers that clear an unrelated one do not disturb
   ## whatever state happens to be live on the window. Not for Terminal either
   ## (see `dropModeState`).
-  if win.modeState.kind != modeStateKind(mode):
+  if win.modeState.kind != kind:
     return
 
   win.dropModeState()
@@ -71,7 +71,7 @@ proc clearModeState*(win: EditorWindow, mode: EditorMode) =
   # Drop the viewer entry too; leaveViewerMode takes it beforehand. Gated on
   # ownership so a DiffViewer teardown does not strip the backup manager's
   # record.
-  if win.viewerEntry.isSome and win.viewerEntry.get.mode == mode:
+  if win.viewerEntry.isSome and win.viewerEntry.get.kind == kind:
     discard win.takeViewerEntry()
 
 template withKeySequence(modeState: ModeState, st, body: untyped) =

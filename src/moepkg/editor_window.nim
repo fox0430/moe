@@ -907,7 +907,7 @@ proc closeFileTree*(e: Editor) =
   ## a window on the last opened buffer takes its place, as Vim's `:bd` shows
   ## another buffer rather than a new one.
   let side = e.activeWindow
-  side.clearModeState(EditorMode.FileTree)
+  side.clearModeState(mskFileTree)
   if e.othersStand(side):
     discard e.closeWindowOf(side)
     return

@@ -525,7 +525,7 @@ proc processResultEpilogue(
     # truth; modeState.kind could have been reset behind its back.
     let alreadyLive =
       e.activeWindow.viewerEntry.isSome and
-      e.activeWindow.viewerEntry.get.mode == newMode
+      e.activeWindow.viewerEntry.get.kind == modeStateKind(newMode)
 
     if not alreadyLive and newMode in ModesNeedingContext:
       e.state.statusMessage = "Cannot switch to " & $newMode & " mode directly"

@@ -225,6 +225,7 @@ proc enterViewerMode*(
   ## Fails only when no window can be made for it.
   var placement = placement
   let
+    kind = modeStateKind(mode)
     side = e.activeWindow
     previous = e.windowManager.previousWindow
   if ?e.leaveSidebar():
@@ -246,8 +247,7 @@ proc enterViewerMode*(
       let active = e.activeWindow
       if active.viewerEntry.isNone:
         break
-      if active.viewerEntry.get.mode == mode and
-          active.modeState.kind == modeStateKind(mode):
+      if active.viewerEntry.get.kind == kind and active.modeState.kind == kind:
         reentering = true
         break
       e.closeLiveViewer(veMakeWay)
@@ -274,7 +274,7 @@ proc enterViewerMode*(
       win.jumps.addJump(win.jumpHere)
     win.viewerEntry = some(
       ViewerEntry(
-        mode: mode,
+        kind: kind,
         placement: placement,
         returnMode: win.mode,
         returnState: win.modeState,
@@ -358,7 +358,7 @@ proc splitViewer*(e: Editor, placement: ViewerPlacement): Result[void, string] =
   # The copy shows the listing, not a selection on it.
   win.leaveVisual()
   let
-    entryMode = win.viewerEntry.get.mode
+    entryMode = win.viewerEntry.get.kind.viewerMode
     mode = win.mode
     state = win.modeState.splitCopy
     cursor = win.cursor
@@ -379,35 +379,44 @@ proc splitViewer*(e: Editor, placement: ViewerPlacement): Result[void, string] =
   e.syncActiveWindow()
   ok()
 
-proc focusExistingViewerWindow*(e: Editor, mode: EditorMode): bool =
-  ## Activate an already-open viewer window in `mode`; false when none exists.
+proc focusExistingViewerWindow*(e: Editor, kind: ModeStateKind): bool =
+  ## Activate an already-open viewer window of `kind`; false when none exists.
   ## Used by split viewers to focus instead of stacking a duplicate.
   for i, win in e.windowManager.windows:
-    if win.viewerEntry.isSome and win.viewerEntry.get.mode == mode:
+    if win.viewerEntry.isSome and win.viewerEntry.get.kind == kind:
       e.windowManager.activateWindow(i)
       e.syncActiveWindow()
       return true
   false
 
 proc tearDownViewer(
-    e: Editor, mode: EditorMode, textMode: Option[EditorMode], exit: ViewerExit
+    e: Editor, kind: ModeStateKind, textMode: Option[EditorMode], exit: ViewerExit
 ): Option[ViewerEntry] =
-  ## Shared exit. The record is taken only when it belongs to `mode` so an
+  ## Shared exit. The record is taken only when it is of `kind` so an
   ## unrelated caller cannot consume it (no mode switch either in that case).
   let win = e.activeWindow
-  result = win.takeViewerEntry(mode)
+  result = win.takeViewerEntry(kind)
   if result.isNone:
-    win.clearModeState(mode)
+    # The state is another viewer's while its entry is live.
+    if win.viewerEntry.isNone:
+      win.clearModeState(kind)
     return
   e.undoViewer(win, result.get, textMode, exit)
 
-proc leaveViewerMode*(e: Editor, mode: EditorMode) =
+proc leaveViewerMode*(e: Editor, kind: ModeStateKind) =
   ## Quit the viewer, resuming what it covered.
-  discard e.tearDownViewer(mode, none(EditorMode), veQuit)
+  discard e.tearDownViewer(kind, none(EditorMode), veQuit)
 
-proc leaveViewerModeForJump*(e: Editor, mode: EditorMode): Option[ViewerEntry] =
+proc leaveViewerModeForJump*(e: Editor, kind: ModeStateKind): Option[ViewerEntry] =
   ## Exit before a jump: a text mode lands in Normal, or goes on in the typing
   ## that waits or forced Insert (`landTyping`). The origin position is restored
-  ## so the jump list anchors there. Returns the entry, none when `mode` held no
-  ## viewer.
-  e.tearDownViewer(mode, some(EditorMode.Normal), veMakeWay)
+  ## so the jump list anchors there. Returns the entry, none when no viewer
+  ## of `kind` was open.
+  e.tearDownViewer(kind, some(EditorMode.Normal), veMakeWay)
+
+proc leaveLiveViewerForJump*(e: Editor) =
+  ## `leaveViewerModeForJump` for whichever viewer is live, the DiffViewer over
+  ## its backup manager included. A no-op with none.
+  let win = e.activeWindow
+  if win.viewerEntry.isSome:
+    discard e.leaveViewerModeForJump(win.viewerEntry.get.kind)

@@ -1923,9 +1923,7 @@ suite "Terminal tabs - a session takes the window over":
     let e = createTestEditor()
     e.activeWindow.viewerEntry = some(
       ViewerEntry(
-        mode: EditorMode.BufferManager,
-        placement: vpInPlace,
-        returnMode: EditorMode.Normal,
+        kind: mskBufferManager, placement: vpInPlace, returnMode: EditorMode.Normal
       )
     )
 
@@ -2366,7 +2364,7 @@ suite "Terminal tabs - the view is derived from the sub-mode":
     check e.activeWindow.viewerEntry.isSome
     check e.activeWindow.tabBufferId == textBuf.id
 
-    e.leaveViewerMode(EditorMode.BufferManager)
+    e.leaveViewerMode(mskBufferManager)
 
     check e.activeWindow.viewerEntry.isNone
     check e.state.mode == EditorMode.Normal
@@ -2485,7 +2483,7 @@ suite "Terminal tabs - the view is derived from the sub-mode":
     discard e.processResult(r, textBuf)
     require e.bufferById(termId).isNone
 
-    e.leaveViewerMode(EditorMode.BufferManager)
+    e.leaveViewerMode(mskBufferManager)
 
     check e.activeWindow.tabBufferId != termId
     check e.activeWindow.buffer.id != termId
@@ -2559,7 +2557,7 @@ suite "Terminal tabs - the window's mode follows its tab":
     require e.bufferById(textBuf.id).isNone
     require e.activeWindow.modeState.kind == mskBufferManager
 
-    e.leaveViewerMode(EditorMode.BufferManager)
+    e.leaveViewerMode(mskBufferManager)
 
     checkOnSession(e, e.activeWindow, termBuf)
     check e.state.mode == EditorMode.Terminal
@@ -2580,7 +2578,7 @@ suite "Terminal tabs - the window's mode follows its tab":
     require e.activeWindow.tabBufferId == textBuf.id
     require e.activeWindow.modeState.kind == mskBufferManager
 
-    e.leaveViewerMode(EditorMode.BufferManager)
+    e.leaveViewerMode(mskBufferManager)
 
     check e.state.mode == EditorMode.Normal
     check e.activeWindow.modeState.kind == mskNone
@@ -2702,7 +2700,7 @@ suite "Terminal tabs - the window's mode follows its tab":
     require e.activeWindow.tabBufferId == textBuf.id
 
     # What an Enter on a file that then fails to open leaves behind.
-    discard e.leaveViewerModeForJump(EditorMode.Filer)
+    discard e.leaveViewerModeForJump(mskFiler)
 
     check e.state.mode == EditorMode.Normal
     check e.activeWindow.modeState.kind == mskNone

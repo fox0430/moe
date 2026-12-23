@@ -84,10 +84,10 @@ proc processViewerResult*(e: Editor, r: HandlerResult): bool =
   ## Handle viewer quit / jump / refresh kinds. Returns true to continue.
   case r.kind
   of hrLogViewerQuit:
-    e.leaveViewerMode(EditorMode.LogViewer)
+    e.leaveViewerMode(mskLogViewer)
     return true
   of hrFilerQuit:
-    e.leaveViewerMode(EditorMode.Filer)
+    e.leaveViewerMode(mskFiler)
     return true
   of hrLogViewerRefresh:
     # Refresh log viewer content by creating new buffer with updated content
@@ -115,10 +115,10 @@ proc processViewerResult*(e: Editor, r: HandlerResult): bool =
       e.state.statusMessage = "Log refreshed"
     return true
   of hrHelpViewerQuit:
-    e.leaveViewerMode(EditorMode.Help)
+    e.leaveViewerMode(mskHelp)
     return true
   of hrReferencesQuit:
-    e.leaveViewerMode(EditorMode.References)
+    e.leaveViewerMode(mskReferences)
     return true
   of hrReferencesJumpTo:
     # The path is LSP-server-sourced; refuse obviously invalid values even
@@ -129,11 +129,11 @@ proc processViewerResult*(e: Editor, r: HandlerResult): bool =
     let win = e.activeWindow
     let openWindow =
       win.modeState.kind == mskReferences and win.modeState.references.openWindowOnJump
-    discard e.leaveViewerModeForJump(EditorMode.References)
+    discard e.leaveViewerModeForJump(mskReferences)
     discard e.jumpToLspPosition(r.jumpToPath, r.jumpToLine, r.jumpToColumn, openWindow)
     return true
   of hrDocumentSymbolQuit:
-    e.leaveViewerMode(EditorMode.DocumentSymbol)
+    e.leaveViewerMode(mskDocumentSymbol)
     return true
   of hrDocumentSymbolJumpTo:
     let activeWin = e.activeWindow
@@ -142,12 +142,12 @@ proc processViewerResult*(e: Editor, r: HandlerResult): bool =
         activeWin.modeState.documentSymbol.filePath
       else:
         ""
-    discard e.leaveViewerModeForJump(EditorMode.DocumentSymbol)
+    discard e.leaveViewerModeForJump(mskDocumentSymbol)
     if filePath.len > 0:
       discard e.jumpToLspPosition(filePath, r.symbolLine, r.symbolColumn)
     return true
   of hrCallHierarchyQuit:
-    e.leaveViewerMode(EditorMode.CallHierarchy)
+    e.leaveViewerMode(mskCallHierarchy)
     return true
   of hrCallHierarchyJumpTo:
     # The URI is LSP-server-sourced: only a well-formed local file URI may
@@ -157,7 +157,7 @@ proc processViewerResult*(e: Editor, r: HandlerResult): bool =
       e.state.statusMessage = "Cannot jump to non-file location: " & pathRes.error
       return true
     let path = pathRes.get
-    discard e.leaveViewerModeForJump(EditorMode.CallHierarchy)
+    discard e.leaveViewerModeForJump(mskCallHierarchy)
     discard
       e.jumpToLspPosition(path, r.callHierarchyJumpLine, r.callHierarchyJumpColumn)
     return true
@@ -170,11 +170,11 @@ proc processViewerResult*(e: Editor, r: HandlerResult): bool =
     discard e.requestCallHierarchyOutgoingForItem(r.callHierarchyOutgoingItem)
     return true
   of hrBufferManagerQuit:
-    e.leaveViewerMode(EditorMode.BufferManager)
+    e.leaveViewerMode(mskBufferManager)
     return true
   of hrBufferManagerSelectBuffer:
     # Select the buffer and switch to it (stable id survives list mutations)
-    discard e.leaveViewerModeForJump(EditorMode.BufferManager)
+    discard e.leaveViewerModeForJump(mskBufferManager)
     let activated = e.tryActivateBuffer(r.selectBufferId)
     if activated.isErr:
       e.state.statusMessage = activated.error
@@ -204,12 +204,12 @@ proc processViewerResult*(e: Editor, r: HandlerResult): bool =
       e.state.beep()
     return true
   of hrBookmarkManagerQuit:
-    e.leaveViewerMode(EditorMode.BookmarkManager)
+    e.leaveViewerMode(mskBookmarkManager)
     return true
   of hrBookmarkManagerJump:
     # Resolve BufferId at jump time to survive buffer-list mutations.
     let jumpLine = r.bookmarkJumpLine
-    discard e.leaveViewerModeForJump(EditorMode.BookmarkManager)
+    discard e.leaveViewerModeForJump(mskBookmarkManager)
     let landing = e.resolveBuffer(r.bookmarkJumpBufferId)
     if landing.isErr:
       e.state.statusMessage = landing.error
@@ -227,13 +227,13 @@ proc processViewerResult*(e: Editor, r: HandlerResult): bool =
       bmState.deleteSelectedBookmark(e.buffers)
     return true
   of hrBackupManagerQuit:
-    e.leaveViewerMode(EditorMode.BackupManager)
+    e.leaveViewerMode(mskBackupManager)
     return true
   of hrRecoveryManagerQuit:
-    e.leaveViewerMode(EditorMode.RecoveryManager)
+    e.leaveViewerMode(mskRecoveryManager)
     return true
   of hrRecentFileQuit:
-    e.leaveViewerMode(EditorMode.RecentFile)
+    e.leaveViewerMode(mskRecentFile)
     e.state.statusMessage = ""
     return true
   of hrDiffViewerQuit:
@@ -304,7 +304,7 @@ proc processViewerResult*(e: Editor, r: HandlerResult): bool =
     e.toggleFileTree(r.enterFileTreePath, activeBufLocal)
     return true
   of hrRecentFile:
-    if e.focusExistingViewerWindow(EditorMode.RecentFile):
+    if e.focusExistingViewerWindow(mskRecentFile):
       return true
     let loadResult = e.enterRecentFileMode()
     if loadResult.isErr:
@@ -314,7 +314,7 @@ proc processViewerResult*(e: Editor, r: HandlerResult): bool =
       e.state.statusMessage = ""
     return true
   of hrEnterLogViewer:
-    if e.focusExistingViewerWindow(EditorMode.LogViewer):
+    if e.focusExistingViewerWindow(mskLogViewer):
       return true
     let logLines = getMessageLog()
     let logContent =
@@ -333,7 +333,7 @@ proc processViewerResult*(e: Editor, r: HandlerResult): bool =
       e.state.statusMessage = "Failed to open log: " & enterResult.error
     return true
   of hrLspLog:
-    if e.focusExistingViewerWindow(EditorMode.LogViewer):
+    if e.focusExistingViewerWindow(mskLogViewer):
       return true
     let logLines = getLspMessageLog()
     let logContent =
@@ -352,7 +352,7 @@ proc processViewerResult*(e: Editor, r: HandlerResult): bool =
       e.state.statusMessage = "Failed to open LSP log: " & enterResult.error
     return true
   of hrEnterHelpViewer:
-    if e.focusExistingViewerWindow(EditorMode.Help):
+    if e.focusExistingViewerWindow(mskHelp):
       return true
     let helpState = newHelpViewerState()
     let enterResult = e.enterViewerMode(
@@ -390,7 +390,7 @@ proc processViewerResult*(e: Editor, r: HandlerResult): bool =
       e.state.statusMessage = "Failed to open bookmark manager: " & entered.error
     return true
   of hrEnterBackupManager:
-    if e.focusExistingViewerWindow(EditorMode.BackupManager):
+    if e.focusExistingViewerWindow(mskBackupManager):
       return true
     let baseBackupDir = e.config.autoBackup.getBaseBackupDir()
     # The tab, not the view: typed inside a viewer, it is about the file below.
@@ -414,13 +414,13 @@ proc processViewerResult*(e: Editor, r: HandlerResult): bool =
     # focus change. A `:recover` issued in the viewer itself means "refresh".
     let fromRecoveryViewer =
       e.activeWindow.viewerEntry.isSome and
-      e.activeWindow.viewerEntry.get.mode == EditorMode.RecoveryManager
+      e.activeWindow.viewerEntry.get.kind == mskRecoveryManager
     # The tab, not the view, as for `:backup`.
     let source = e.commandTab()
     var sourceFilePath = ""
     if not r.allRecovery and not fromRecoveryViewer and source.fullPath.isSome:
       sourceFilePath = $source.fullPath.get
-    if e.focusExistingViewerWindow(EditorMode.RecoveryManager):
+    if e.focusExistingViewerWindow(mskRecoveryManager):
       # Re-scope, not just focus: focusing alone would make `:recover!` a
       # no-op, leaving the unnamed copies it exists to reach unreachable.
       let win = e.activeWindow

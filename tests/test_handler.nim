@@ -2597,8 +2597,15 @@ proc createFilerEditor(
   result.windowManager.windows[0].viewport.topLine = topLine
 
 suite "handleMouseEvent - Left Click Filer Mode":
+  proc listedFiler(entryCount: int, topLine = 0, selectedIndex = 0): Editor =
+    ## With the listing drawn, as a click goes by its rows.
+    result = createFilerEditor(entryCount, topLine, selectedIndex)
+    let win = result.activeWindow
+    win.setView(win.modeState.filer.createFilerTextBuffer(false))
+    win.viewport.topLine = topLine
+
   test "Click selects correct entry (no tab line)":
-    let e = createFilerEditor(20)
+    let e = listedFiler(20)
     e.state.showTabLine = false
     e.state.showStatusLine = true
 
@@ -2609,7 +2616,7 @@ suite "handleMouseEvent - Left Click Filer Mode":
     check e.windowManager.windows[0].modeState.filer.selectedIndex == 3
 
   test "Click selects correct entry below the tab line":
-    let e = createFilerEditor(20)
+    let e = listedFiler(20)
     e.moveBelowTabLine()
     e.state.showStatusLine = true
 
@@ -2620,7 +2627,7 @@ suite "handleMouseEvent - Left Click Filer Mode":
     check e.windowManager.windows[0].modeState.filer.selectedIndex == 2
 
   test "Click selects correct entry with topLine offset":
-    let e = createFilerEditor(20, topLine = 5)
+    let e = listedFiler(20, topLine = 5)
     e.state.showTabLine = false
     e.state.showStatusLine = true
 
@@ -2630,8 +2637,21 @@ suite "handleMouseEvent - Left Click Filer Mode":
     check handled == true
     check e.windowManager.windows[0].modeState.filer.selectedIndex == 7
 
+  test "Click on a wrapped name's second row selects that entry":
+    let e = listedFiler(20)
+    e.state.showTabLine = false
+    e.state.showStatusLine = true
+    e.setLineWrap(true)
+    let win = e.activeWindow
+    win.setView(newTextBuffer("x".repeat(win.viewport.width + 10) & "\nshort\nlast"))
+
+    check e.handleMouseEvent(makeLeftClickEvent(5, 1))
+    check win.modeState.filer.selectedIndex == 0
+    check e.handleMouseEvent(makeLeftClickEvent(5, 2))
+    check win.modeState.filer.selectedIndex == 1
+
   test "Click selects correct entry with both tab line and topLine":
-    let e = createFilerEditor(20, topLine = 5)
+    let e = listedFiler(20, topLine = 5)
     e.moveBelowTabLine()
     e.state.showStatusLine = true
 
@@ -2642,7 +2662,7 @@ suite "handleMouseEvent - Left Click Filer Mode":
     check e.windowManager.windows[0].modeState.filer.selectedIndex == 8
 
   test "Click on tab line area is ignored":
-    let e = createFilerEditor(20)
+    let e = listedFiler(20)
     e.moveBelowTabLine()
     e.state.showStatusLine = true
 
@@ -2655,7 +2675,7 @@ suite "handleMouseEvent - Left Click Filer Mode":
   test "Click on status line area is ignored":
     # viewport height=24, statusLine+cmdLine=2 reserved lines
     # valid filer area: y in [0..21] (without tab line)
-    let e = createFilerEditor(20)
+    let e = listedFiler(20)
     e.state.showTabLine = false
     e.state.showStatusLine = true
 
@@ -2665,7 +2685,7 @@ suite "handleMouseEvent - Left Click Filer Mode":
     check handled == false
 
   test "Click beyond entry count is ignored":
-    let e = createFilerEditor(3)
+    let e = listedFiler(3)
     e.state.showTabLine = false
     e.state.showStatusLine = true
 

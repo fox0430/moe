@@ -36,7 +36,6 @@ import
   editor_window_state,
   logger,
   modes,
-  render_utils,
   visible_rows
 
 from config_mode import endKeyInput, isEditing
@@ -348,11 +347,7 @@ proc centerCursorLine*(e: Editor, win: EditorWindow) =
   if win.cursor.line == 0:
     return
   initRowLayout(
-    win.buffer,
-    win.wrapCountCache,
-    effectiveLineWrap(e.lineWrap, win.mode),
-    e.textAreaWidth(win),
-    e.tabStop,
+    win.buffer, win.wrapCountCache, e.lineWrap, e.textAreaWidth(win), e.tabStop
   )
     .scrollViewportToCursor(
       win.viewport,

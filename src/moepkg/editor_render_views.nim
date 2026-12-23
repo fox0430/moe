@@ -60,7 +60,6 @@ type WindowLayout = object
   reservedLines: int
   adjustHeight: int
   textAreaWidth: int
-  effectiveLineWrap: bool
   renderMode: EditorMode
 
 proc updateViewportSize*(e: Editor, area: Rect): bool =
@@ -114,7 +113,7 @@ proc clampDetachedViewport(e: Editor, window: EditorWindow, layout: WindowLayout
     return
 
   window.viewport.topLine = clamp(window.viewport.topLine, 0, textBuffer.len - 1)
-  if layout.effectiveLineWrap:
+  if e.lineWrap:
     let rowLayout = initRowLayout(
       textBuffer, window.wrapCountCache, true, layout.textAreaWidth, e.tabStop
     )
@@ -205,9 +204,6 @@ proc computeWindowLayout(
     adjustHeight =
       max(1, window.viewport.height - e.steadyReservedLines(isBottomWindow))
     textAreaWidth = e.textAreaWidth(window, lineNumOffset)
-    # Utility windows (Filer / Help / BufferManager / ...) render in no-wrap mode
-    # regardless of the global lineWrap setting.
-    effectiveLineWrap = effectiveLineWrap(e.lineWrap, window.mode)
     # For overlay modes (Command, Search, Rename) over the active window, paint
     # the underlying base mode as background.
     renderMode =
@@ -219,7 +215,6 @@ proc computeWindowLayout(
     reservedLines: reservedLines,
     adjustHeight: adjustHeight,
     textAreaWidth: textAreaWidth,
-    effectiveLineWrap: effectiveLineWrap,
     renderMode: renderMode,
   )
 
@@ -297,7 +292,7 @@ proc advanceLayoutForFrame*(e: Editor, area: Rect) =
     else:
       adjustViewportForCursor(
         window.viewport, window.cursor, layout.adjustHeight, layout.textAreaWidth,
-        layout.effectiveLineWrap, window.buffer, e.tabStop, window.wrapCountCache,
+        e.lineWrap, window.buffer, e.tabStop, window.wrapCountCache,
         window.cursorOnTabEnd,
       )
 

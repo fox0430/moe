@@ -119,7 +119,7 @@ suite "Split viewer - covers a split of the active tab":
     let dupWin = e.activeWindow
     require dupWin != helpWin
     check dupWin.mode == EditorMode.Help
-    check dupWin.viewerEntry.get.mode == EditorMode.Help
+    check dupWin.viewerEntry.get.kind == mskHelp
     check dupWin.tabBufferId == fileBuf.id
     check dupWin.buffer == listing
     check dupWin.cursor == BufferPosition(line: 3, column: 0)
@@ -873,7 +873,7 @@ suite "Split viewer - with a DiffViewer over it":
     let dupWin = e.activeWindow
     require dupWin != win
     check dupWin.mode == EditorMode.DiffViewer
-    check dupWin.viewerEntry.get.mode == EditorMode.BackupManager
+    check dupWin.viewerEntry.get.kind == mskBackupManager
     require dupWin.modeState.kind == mskDiffViewer
     check dupWin.modeState.diffReturn != bkState
 

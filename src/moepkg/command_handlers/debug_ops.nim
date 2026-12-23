@@ -32,7 +32,7 @@ proc processDebugResult*(e: Editor, r: HandlerResult): bool =
   ## Open or focus the debug viewer. Returns true to continue.
   case r.kind
   of hrDebug:
-    if e.focusExistingViewerWindow(EditorMode.Debug):
+    if e.focusExistingViewerWindow(mskDebug):
       return true
     var debugLines: seq[string] = @[]
     let debugConfig = e.config.debug
@@ -120,7 +120,7 @@ proc processDebugResult*(e: Editor, r: HandlerResult): bool =
         e.state.timing.debugUpdateInterval = 500
     return true
   of hrDebugViewerQuit:
-    e.leaveViewerMode(EditorMode.Debug)
+    e.leaveViewerMode(mskDebug)
     return true
   else:
     return true # Not the debug kind; caller misrouted (defensive)

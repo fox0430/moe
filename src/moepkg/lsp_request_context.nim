@@ -78,7 +78,9 @@ proc classifyResponse*(e: Editor, ctx: LspRequestContext): LspResponseState =
   ##   response handler down-stream reads `e.activeBuffer`, so a mid-flight
   ##   buffer switch must drop even when the origin buffer is still open.
   ## - lrsStale: origin buffer was edited since the request was sent.
-  ## - lrsHijack: current mode is outside the request's validModes set.
+  ## - lrsHijack: current mode is outside the request's validModes set, or an
+  ##   item-driven request that names validModes finds a listing, which its
+  ##   answer would cover. One that names none has its own guard.
   ## Item-driven contexts (ctx.isItemDriven == true) skip the buffer/version
   ## guard entirely — they target an LSP item, not the active buffer — and
   ## report lrsFresh unless a mode-hijack applies. Their callers own the
@@ -86,7 +88,8 @@ proc classifyResponse*(e: Editor, ctx: LspRequestContext): LspResponseState =
   if ctx.blockedByOverlay and e.state.overlay.isSome:
     return lrsOverlay
   if ctx.isItemDriven:
-    if ctx.validModes.card > 0 and e.state.mode notin ctx.validModes:
+    if ctx.validModes.card > 0 and
+        (e.state.mode notin ctx.validModes or e.activeWindow.showsListing):
       return lrsHijack
     return lrsFresh
   let bufOpt = e.bufferById(ctx.bufferId)

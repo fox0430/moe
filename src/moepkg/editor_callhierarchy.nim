@@ -148,12 +148,15 @@ proc handleCallsResponse(
       e.state.statusMessage = "Call hierarchy result dropped: viewer lost focus"
     return
 
-  # CallHierarchy re-entry (viewer toggling between Incoming and Outgoing) is
-  # not covered by validModes because CallHierarchy mode itself is a valid
-  # target; keep the manual guard.
-  if e.state.overlay.isSome or (
-    not e.state.mode.isNormalOrVisualMode and e.state.mode != EditorMode.CallHierarchy
-  ):
+  # One from a text window would cover the listing shown now.
+  if ctx.viewerWindow.isNil and e.activeWindow.showsListing:
+    e.state.statusMessage = "Call hierarchy result dropped: a listing has the focus"
+    return
+
+  # The viewer it came from (toggling between Incoming and Outgoing) takes the
+  # answer in any mode; a text window only where it can be covered.
+  if e.state.overlay.isSome or
+      (ctx.viewerWindow.isNil and not e.state.mode.isNormalOrVisualMode):
     return
 
   let (viewKind, emptyMsg) =
@@ -190,8 +193,8 @@ proc pollLspCallHierarchy*(e: Editor) =
   ##
   ## classifyResponse honours ctx.isItemDriven: for item-driven requests it
   ## skips the buffer/version guard (the viewer's synthetic buffer would
-  ## otherwise trigger lrsGone) and the inline mode-hijack check in
-  ## handleCallsResponse remains the sole gate.
+  ## otherwise trigger lrsGone). handleCallsResponse checks the mode, that no
+  ## listing would be covered, and that a viewer's own request still finds it.
   e.pollOneShotLspResponse(CallHierarchyFeatures, "call hierarchy"):
     if feature in {lrfCallHierarchyPrepareIncoming, lrfCallHierarchyPrepareOutgoing}:
       handlePrepareResponse(e, feature, resultOpt)

@@ -3044,7 +3044,7 @@ suite "Handler - Scroll operations":
         layout = initRowLayout(
           ctx.buffer,
           ctx.motionController.viewportManager.wrapCountCache,
-          ctx.state.effectiveLineWrap(),
+          ctx.state.lineWrap,
           wrapWidthFor(viewport.width, viewportOffsetFor(ctx.buffer, ctx.state)),
           ctx.state.tabStop,
         )
