@@ -28,7 +28,7 @@
 ## statement takes for its body without braces (`if (x)⏎foo();`).
 
 import std/[options, strutils]
-import ../syntax/[tokenizer, dispatch]
+import ../syntax/[tokenizer, dispatch, syntax_shelllike]
 import ../highlight
 import ../buffer/[core, highlight]
 import ../unicode_utils
@@ -122,11 +122,16 @@ const
   WordAfter = Blanks + {';', '&', '|', '<', '>', '(', ')', '`'}
     ## What may follow a block word.
   WordTokens = {gtKeyword, gtIdentifier}
-  CommandLeads =
-    ["if", "then", "do", "else", "elif", "while", "until", "time", "coproc"]
-    ## Words another command, so another block word, may follow.
-  NameLeads = ["function", "coproc", "always"]
-    ## Words a `{` may follow, past a name or at once.
+  CommandLeads = [
+    shellLeads(sdShell, {wrCommand, wrTime, wrCoproc}),
+    shellLeads(sdZsh, {wrCommand, wrTime, wrCoproc}),
+  ]
+    ## Words another command, so another block word, may follow; for Bash and
+    ## for Zsh.
+  NameLeads = [
+    shellLeads(sdShell, {wrFunctionName, wrCoproc}),
+    shellLeads(sdZsh, {wrFunctionName, wrCoproc}),
+  ] ## Words a name, then a `{`, may follow.
   BraceLoops = ["for", "select", "repeat", "foreach"]
     ## Loops whose body may be in braces, with no `do` and `done`.
   ZshTests = ["if", "elif", "while", "until"]
@@ -391,6 +396,19 @@ proc endsType(js: JsLikeState): bool =
   ## `LexedToken.endsType` of the token that left `js`.
   js.prev == jpCloseAngle and js.prevClosed != '\0'
 
+proc shellCodeKind(kind: TokenClass, first: char): TokenClass =
+  ## A shell token's class as read for its structure: the lexer colors words
+  ## by their role in a command, which says nothing of their syntax here.
+  ## Brackets and words read as they would with no roles.
+  if kind notin {gtNone, gtIdentifier, gtFunctionName, gtBuiltin}:
+    kind
+  elif first in Openers + Closers:
+    gtKeyword
+  elif kind == gtNone:
+    kind
+  else:
+    gtIdentifier
+
 proc stateAfterCut(
     buffer: TextBuffer,
     lexed: Lexed,
@@ -424,6 +442,7 @@ iterator tokens(buffer: TextBuffer, lexed: Lexed): LexedToken =
   ## The tokens of `lexed`. As in the highlight, the line after one 'synmaxcol'
   ## cut starts from what all of that line leaves open. The `\n` of a cut line
   ## is in a string or comment when that is what goes on below.
+  let shell = buffer.language in ShellLanguages
   var
     readable = MaxStateLineLen
     entering = lexed.state.get(TokenizerState())
@@ -477,6 +496,8 @@ iterator tokens(buffer: TextBuffer, lexed: Lexed): LexedToken =
             gtLongStringLit
           elif before in {gtLongComment, gtDocLongComment}:
             before
+          elif shell:
+            shellCodeKind(g.kind, text[max(0, g.start)])
           else:
             g.kind
         token: LexedToken = (
@@ -942,7 +963,7 @@ proc readWord(
     reader.command = true
   let goesOnAfterBody = reader.ifBodyEnded
   reader.ifBodyEnded = false
-  if alone and reader.command and word in NameLeads:
+  if alone and reader.command and word in NameLeads[ord(zsh)]:
     reader.naming = true
   if alone and reader.command and reader.stack.len <= reader.loop.depth and
       (reader.loop.word notin ZshTests or found.index >= 0):
@@ -952,9 +973,9 @@ proc readWord(
   if not (alone and reader.command) or found.index < 0 or
   # A pattern whose `case` is out of sight.
   (found.opens and after == ')'):
-    reader.command = alone and reader.command and word in CommandLeads
+    reader.command = alone and reader.command and word in CommandLeads[ord(zsh)]
     return
-  reader.command = found.closes or word in CommandLeads
+  reader.command = found.closes or word in CommandLeads[ord(zsh)]
   if goesOnAfterBody and word in ["elif", "else"]:
     # Of an `if` whose braces close it.
     if word == "elif":
