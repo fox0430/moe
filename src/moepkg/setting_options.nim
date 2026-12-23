@@ -70,6 +70,7 @@ type
     bsoFoldEnable
     bsoSplitRight
     bsoSplitBelow
+    bsoMouse
 
   IntSettingOption* = enum
     ## Integer setting options that can be set via `:set X=N`.
@@ -384,6 +385,14 @@ const SetOptionTable*: seq[SetOptionSpec] = @[
     description: "Open horizontal splits below the window, or above with nosplitbelow",
     kind: sokBool,
     boolOption: bsoSplitBelow,
+  ),
+  SetOptionSpec(
+    longName: "mouse",
+    shortName: "",
+    description:
+      "Enable/disable the mouse; `set mouse=a` and `set mouse=` do the same, and Vim's other mode flags (e.g. `set mouse=nv`) also enable it in every mode",
+    kind: sokBool,
+    boolOption: bsoMouse,
   ),
   SetOptionSpec(
     longName: "scrollbarwidth",

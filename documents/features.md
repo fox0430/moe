@@ -194,7 +194,7 @@ See [How to use - FileTree Mode](howtouse.md#filetree-mode) for key bindings.
 
 ## Tab pages
 
-As in Vim, a tab page is a layout of windows of its own, and only one is on the screen at a time. All of them share the buffer list, so the tab line lists the same buffers in each. With more than one tab page, the right end of the tab line shows their numbers, the current one highlighted; click a number to go to that tab page (with `mouse = true` under `[Standard]`).
+As in Vim, a tab page is a layout of windows of its own, and only one is on the screen at a time. All of them share the buffer list, so the tab line lists the same buffers in each. With more than one tab page, the right end of the tab line shows their numbers, the current one highlighted; click a number to go to that tab page (with `mouse = true` under `[Standard]`, or after `:set mouse`).
 
 - `:tabnew [file]` (or `:tabedit`) opens one right of the current one, and `Ctrl-w T` moves the current window to one.
 - `gt`, `gT`, `:tabnext` and `:tabprevious` go to the next and the previous one, `3gt` to the third, and `g<Tab>` to the one last gone from. `Ctrl-PageDown` and `Ctrl-PageUp` do so from Insert and Replace mode too, which go on there. They work from the viewers and the FileTree sidebar as well, with no count; from a running Terminal job, use `Ctrl-w gt` and `Ctrl-w gT`. The Debug viewer takes none of these keys; use the commands there.

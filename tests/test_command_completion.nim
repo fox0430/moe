@@ -1615,6 +1615,8 @@ suite "CommandCompletion - SetOptions and executeSet sync":
       "nosplitright",
       "splitbelow",
       "nosplitbelow",
+      "mouse",
+      "nomouse",
       # Integer options
       "tabstop",
       "shiftwidth",
@@ -1651,8 +1653,8 @@ suite "CommandCompletion - SetOptions and executeSet sync":
       "buildonsave", "nobuildonsave", "showgitinactive", "noshowgitinactive", "wrap",
       "nowrap", "expandtab", "noexpandtab", "scrollbar", "noscrollbar", "foldenable",
       "nofoldenable", "splitright", "nosplitright", "splitbelow", "nosplitbelow",
-      "tabstop", "shiftwidth", "softtabstop", "scrollbarwidth", "scrollfriction",
-      "scrollairdrag", "foldmethod",
+      "mouse", "nomouse", "tabstop", "shiftwidth", "softtabstop", "scrollbarwidth",
+      "scrollfriction", "scrollairdrag", "foldmethod",
     ]
     for key in SetOptions.keys:
       check key in executeSetPrimaryOptions

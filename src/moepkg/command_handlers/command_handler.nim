@@ -314,6 +314,14 @@ proc executeSet*(
       let language = getSourceLanguage(value.get)
       if language != langNone:
         return HandlerResult(kind: hrSetSyntaxLanguage, highlightLanguage: language)
+  # Vim's 'mouse' lists the modes the mouse works in. Ours has one switch: any
+  # of Vim's flags turns it on, none turns it off.
+  if spec.kind == sokBool and spec.boolOption == bsoMouse and prefix == spNone and
+      suffix == "" and value.isSome and not valueAfterSpace and
+      value.get.allCharsInSet({'a', 'n', 'v', 'i', 'c', 'h', 'r'}):
+    return HandlerResult(
+      kind: hrSetBoolOption, boolOption: bsoMouse, boolValue: value.get.len > 0
+    )
   # A bool option refuses any other value, so that `nu=0` cannot turn it on.
   if valueAfterSpace or (spec.kind == sokBool and value.isSome):
     return rejected("E474: Invalid argument")
