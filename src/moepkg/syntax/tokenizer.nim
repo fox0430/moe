@@ -385,11 +385,53 @@ type
     contexts*: string
       ## Quoting the lexer is in, innermost last: `"`, `'` and `$` (for `$'`)
       ## strings, `(` and `` ` `` command substitutions, `e` for a `${`
-      ## expansion, `{` for a brace inside a substitution, `p` for a
-      ## parenthesis inside one, `c` for a `case` inside one, whose
+      ## expansion, `p` for a parenthesis inside one, `c` for a `case` inside one, whose
       ## patterns end with an unmatched `)`, and `a` and `[` for a parenthesis
       ## and a bracket of `((`, `$((`, `$[` or `name[` arithmetic, where `<<`
-      ## is a shift.
+      ## is a shift. Where words take roles, also `r` for an array's or a Zsh
+      ## loop's `(` list, `t` for `[[ ]]`, `u` for a parenthesis around its
+      ## terms and `g` for one within a word, as of a glob or a regex.
+    scopes*: string
+      ## Three bytes per context: the role to go on with once it closes, with
+      ## `inBracket` in its top bit, and the role and the `braces` plus one of
+      ## the word it opened in.
+    next*: SlotRole ## What the next word is.
+    word*: WordRole ## What the word at hand is, while `inWord`.
+    inWord*: bool ## A word goes on: the next token is part of it.
+    braces*: int
+      ## Open `{` in the word at hand, which its `}` close, or -1 where any is
+      ## text. Only Zsh's, where one more `}` ends the word.
+    redirect*: bool ## The next word is a redirection's target.
+    inBracket*: bool ## Among the words of a `[` command, up to its `]`.
+    continued*: bool
+      ## The last token, past blanks on its line, was a `\` line continuation.
+
+  WordRole* = enum
+    wrCommand ## Where a command starts; as a word's role, a command's name.
+    wrPrefixed
+      ## After an assignment before a command, or in Bash a redirection: another
+      ## one, or the command, but few words are reserved.
+    wrArgument
+    wrDeclaration ## After `declare` or the like: an argument or an assignment.
+    wrLoopName ## After `for`, `select` or `foreach`.
+    wrLoopIn ## After a loop's name: `in`, `do` or a Zsh list.
+    wrLoopBody ## On a line after a loop's name: `in`, or its body's command.
+    wrCaseWord ## After `case`.
+    wrCaseIn ## After the word of a `case`: its `in`.
+    wrPattern ## A `case` pattern.
+    wrAlternative ## A `case` pattern after `|` or `(`, never `esac`.
+    wrFunctionName ## After `function`.
+    wrCoproc ## After Bash's `coproc`: a name or a command.
+    wrTime ## After `time`: its options, then a command.
+    wrEnded ## After `fi`, `done`, `esac` or `}`: a reserved word, else an argument.
+    wrRepeatCount ## After Zsh's `repeat`: its count, then a command.
+    wrTestTerm ## In a `[[ ]]`, where a term starts: after `[[`, `&&`, `||`, `!` or `(`.
+    wrKeyword ## A word's role only: a reserved word.
+    wrBuiltin ## A word's role only: a builtin command.
+    wrAssignment ## A word's role only: `NAME=value`, up to its `=`.
+    wrValue ## A word's role only: right after the `=` of `NAME=`.
+
+  SlotRole* = range[wrCommand .. wrTestTerm] ## A role the next word can have.
 
   TomlState* = object
     arrayDepth*: int ## Open `[` of array values, which can span lines.

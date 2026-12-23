@@ -901,7 +901,7 @@ suite "syntax_markdown - fence lines":
         (gtListMarker, "- "),
         (gtCodeFence, "```"),
         (gtKeyword, "sh"),
-        (gtIdentifier, "make"),
+        (gtFunctionName, "make"),
         (gtCodeFence, "```"),
         (gtHeading, "#"),
         (gtWhitespace, " "),
@@ -914,7 +914,7 @@ suite "syntax_markdown - fence lines":
         (gtListMarker, "10. "),
         (gtCodeFence, "```"),
         (gtKeyword, "sh"),
-        (gtIdentifier, "make"),
+        (gtFunctionName, "make"),
         (gtCodeFence, "```"),
         (gtHeading, "#"),
         (gtWhitespace, " "),
@@ -927,7 +927,7 @@ suite "syntax_markdown - fence lines":
         (gtListMarker, "- "),
         (gtCodeFence, "```"),
         (gtKeyword, "sh"),
-        (gtIdentifier, "make"),
+        (gtFunctionName, "make"),
         (gtCodeFence, "```"),
         (gtHeading, "#"),
         (gtWhitespace, " "),
@@ -950,7 +950,12 @@ suite "syntax_markdown - fence lines":
     let tokens =
       collectTokens("  ```bash\n  cat <<EO\\\n  F\n  body\n  EOF\n  echo hi\n  ```")
     check (gtLongStringLit, "  body\n") in tokens
-    check (gtKeyword, "echo") in tokens
+    check (gtBuiltin, "echo") in tokens
+
+  test "a shell line continuation in a block ends at an empty line":
+    check (gtFunctionName, "bar") in collectTokens("```sh\nfoo \\\n\nbar\n```")
+    check (gtFunctionName, "bar") in collectTokens("- ```sh\n  foo \\\n\n  bar\n  ```")
+    check (gtIdentifier, "bar") in collectTokens("```sh\nfoo \\\n  bar\n```")
 
   test "a closing fence indented past a continuation-line fence closes":
     check lineTokens("1. item\n\n   ```sh\n   make\n      ```\n# Heading\n") ==
@@ -959,7 +964,7 @@ suite "syntax_markdown - fence lines":
         (gtIdentifier, "item"),
         (gtCodeFence, "```"),
         (gtKeyword, "sh"),
-        (gtIdentifier, "make"),
+        (gtFunctionName, "make"),
         (gtCodeFence, "```"),
         (gtHeading, "#"),
         (gtWhitespace, " "),
@@ -985,7 +990,7 @@ suite "syntax_markdown - fence lines":
       @[
         (gtCodeFence, "```"),
         (gtKeyword, "sh"),
-        (gtIdentifier, "make"),
+        (gtFunctionName, "make"),
         (gtCodeFence, "```"),
         (gtHeading, "#"),
         (gtWhitespace, " "),
@@ -999,7 +1004,7 @@ suite "syntax_markdown - fence lines":
         (gtWhitespace, "  "),
         (gtCodeFence, "```"),
         (gtKeyword, "sh"),
-        (gtIdentifier, "make"),
+        (gtFunctionName, "make"),
         (gtCodeFence, "```"),
         (gtHeading, "#"),
         (gtWhitespace, " "),
@@ -1054,7 +1059,7 @@ suite "syntax_markdown - fence lines":
     let tokens = collectTokens("```sh\ncat <<EOF\n{ x\nEOF\necho }\n```\n# heading")
     check (gtLongStringLit, "{ x\n") in tokens
     check (gtKeyword, "EOF") in tokens
-    check (gtKeyword, "}") in tokens
+    check (gtBuiltin, "echo") in tokens
     check tokens.count((gtCodeFence, "```")) == 2
     check (gtHeading, "#") in tokens
 
@@ -1067,7 +1072,7 @@ suite "syntax_markdown - fence lines":
     let tokens =
       collectTokens("- item\n\n  ```sh\n  cat <<EOF\n  x\n  EOF\n  echo a\n  ```")
     check (gtKeyword, "  EOF") in tokens
-    check (gtKeyword, "echo") in tokens
+    check (gtBuiltin, "echo") in tokens
 
   test "an unclosed heredoc or string in a ```sh block ends at the closing fence":
     for body in ["cat <<EOF\n{", "echo 'a\nb"]:
@@ -1918,3 +1923,9 @@ suite "syntax_markdown - codeBlockDelegate":
       tokens.add((g.kind, "```nim\necho 1\n```"[g.start ..< g.start + g.length]))
     check (gtLongStringLit, "echo 1") in tokens
     check tokens[^1] == (gtCodeFence, "```")
+
+suite "syntax_markdown - shell words in a code block":
+  test "the blanks Markdown takes end words and commands":
+    let tokens = collectTokens("```sh\necho hi\n  ls -l\n```")
+    check (gtIdentifier, "hi") in tokens
+    check (gtFunctionName, "ls") in tokens

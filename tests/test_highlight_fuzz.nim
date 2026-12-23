@@ -748,6 +748,49 @@ proc shellCorpus(): seq[seq[string]] =
       "x=\"$(case $y in a) echo esac;; b) :;; esac)\" 'ok'", "cat <<''", "it's", "",
       "y=`#note it's` 'a'", "cat <<-\"\"", "\t", "ls 'q'",
     ],
+    @[
+      "if [[ $x =~ ^(a|b)$ ]]; then", "  ls !(*.txt|*.md) x", "fi", "local -a arr=(a",
+      "  b) other", "case $x", "echo a", "time -p ls",
+    ],
+    @[
+      "coproc foo { ls; }", "a=( $( [[ x ]] && echo ) ) b", "[[ ( $x == a ) &&",
+      "  -n y ]] && ls", "arr=(", "  a", ")", "x=$(case a in (b) c;; esac) d",
+    ],
+    @[
+      "for x in a; do if y; then z; fi done", "coproc while [[ -f l ]]; do",
+      "  find . -exec grep y {} \\;; then", "  echo found", "foo \\", "", "bar",
+      "case x in a) b;;& c) d;& e) f;; esac", "7z x a.7z",
+    ],
+    @[
+      "gcc-12 main.c", "printf '%s' \"${f%%+([0-9])}\" done",
+      "echo ${x//@(a|b)/y} rest", "\\rm -rf build", "time ! grep -q x f",
+      "x=`[[ -f a` ; ls", "echo `a=(b c` d", "echo ${x/{a,b}/y} rest",
+    ],
+    @[
+      "if [[ -f x", "then", "  echo a", "fi", "[[ -f x]] && ls", "ls", "[[ ! ",
+      "  -z x ]] && ls", "arr=( a b", "make && ls", "a=(x > y) ls",
+    ],
+  ]
+
+proc shellParenthesisCorpus(): seq[seq[string]] =
+  @[
+    @[
+      "for((i=1;i<100;i<<=1)); do", "  ls", "done", "[[ $l =~ ^([^;]+) ]] && ls",
+      "x=\"$([[ ( -f a &&", "  -f b ) ]] && echo \"it's\")\"", "x=\\", "(a b) ls",
+      "if (( x > 1", "then", "  ls", "fi", "case $a in a) x=(b ;;", "esac",
+      "[[ a == @(kvm|", "  b) ]]",
+    ],
+    @["x=\"$(ls !(a|", "  b) $(( n -", "  done )) \"it's\")\"", "ls"],
+  ]
+
+proc zshParenthesisCorpus(): seq[seq[string]] =
+  @[
+    @[
+      "files=( (#i)foo* bar", "  (a|b)*.c )", "case $x in", "  (free|net)bsd*) ls;;",
+      "  (a|b) |c) ls;;", "esac", "[[ $v = <-># ]] && ls", "(( h += ##$c ))",
+      "x=${y//(#b)((a)#)/z}", "ls *(a", "b)",
+    ],
+    @["x=\"$(ls *(.", "  N) \"it's\")\"", "$~cmd a", "$=words[1] b"],
   ]
 
 proc zshCorpus(): seq[seq[string]] =
@@ -767,6 +810,20 @@ proc zshCorpus(): seq[seq[string]] =
     ],
     @["cont=\"a \\", "b\"", "for f in *.txt; do", "  echo $f", "done"],
     @["cat <<\"EOF\"", "  }", "EOF", "print ok"],
+    @[
+      "case $x {", "  a) ls ;;", "}", "{ ls } always { echo }", "for x (a b) ls",
+      "if [[ a ]] {", "  ls (#i)*.txt y", "}",
+    ],
+    @[
+      "if [[ -f x ]] { echo a } else { echo b }", "repeat 3 do echo hi; done",
+      "echo { foo", "() { echo $1 } a b", "ls *((#i)a) b | wc",
+      "case x in a) b;| c) d;; esac",
+    ],
+    @["echo ${x/(#b)(a)/y} rest", "if [[ -f x", "then", "  ls", "fi"],
+    @[
+      "for a b (x y) echo $a", "function foo bar { ls }", "function -T f {", "}",
+      "a=(x ; y) ls", "for x", "in a b", "do ls; done",
+    ],
   ]
 
 proc fishCorpus(): seq[seq[string]] =
@@ -1595,10 +1652,14 @@ suite "Incremental Highlight Fuzz":
     check runFuzz(SourceLanguage.langYaml, yamlCorpus(), iters, baseSeed)
 
   test "Bash: incremental output matches full reparse under random edits":
-    check runFuzz(SourceLanguage.langBash, shellCorpus(), iters, baseSeed)
+    check runFuzz(
+      SourceLanguage.langBash, shellCorpus() & shellParenthesisCorpus(), iters, baseSeed
+    )
 
   test "Zsh: incremental output matches full reparse under random edits":
-    check runFuzz(SourceLanguage.langZsh, zshCorpus(), iters, baseSeed)
+    check runFuzz(
+      SourceLanguage.langZsh, zshCorpus() & zshParenthesisCorpus(), iters, baseSeed
+    )
 
   test "Fish: incremental output matches full reparse under random edits":
     check runFuzz(SourceLanguage.langFish, fishCorpus(), iters, baseSeed)
@@ -2197,6 +2258,9 @@ proc localityCorpora(): seq[(SourceLanguage, seq[seq[string]])] =
     (SourceLanguage.langHaskell, haskellCorpus()),
     (SourceLanguage.langJson, jsonCorpus()),
     (SourceLanguage.langCommitEditMsg, commitEditMsgCorpus()),
+    # Last, as a corpus moves the mutants of those after it.
+    (SourceLanguage.langBash, shellParenthesisCorpus()),
+    (SourceLanguage.langZsh, zshParenthesisCorpus()),
   ]
 
 proc localityMutants(

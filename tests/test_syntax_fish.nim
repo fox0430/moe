@@ -567,6 +567,20 @@ suite "syntax_fish - fishNextToken string continuation":
     check g.kind == gtStringLit
     check g.state == gtNone
 
+suite "syntax_fish - fishNextToken comments":
+  test "a `#` starting the line after a `\\` continuation":
+    var g: GeneralTokenizer
+    g.initGeneralTokenizer("ls a \\\n# it's b\nls")
+    var comment = ""
+    while true:
+      g.fishNextToken()
+      if g.kind == gtEof:
+        break
+      check g.kind != gtStringLit
+      if g.kind == gtComment:
+        comment = "ls a \\\n# it's b\nls"[g.start ..< g.start + g.length]
+    check comment == "# it's b"
+
 suite "syntax_fish - fishNextToken shebang":
   test "shebang line":
     var g: GeneralTokenizer
