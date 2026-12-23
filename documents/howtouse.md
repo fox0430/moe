@@ -948,7 +948,7 @@ bool, open the enum popup, or start editing an int/float/string/color.
 | `$` or `.` or `'a` or `+N` or `-N` | Jump to an address: `$` last line, `.` current line, `'a` mark (`a` to `z`), `'<` / `'>` first / last selected line, `+N` / `-N` relative; e.g. `:.+3` |
 | `! shell command` | Shell command execution |
 | `1,10!command` | Replace the lines in range with what `command` makes of them; either side may be an address, e.g. `:%!sort` or `:'<,'>!sort` |
-| `bg` | Pause the editor and show the recent terminal output |
+| `bg` | Suspend moe to the shell (resume with the shell's fg) |
 | `man arguments` | Show the given UNIX manual page, if available; e.g. `:man man` |
 | `e filename` | Open file |
 | `e` | Reload current file (error if unsaved changes) |

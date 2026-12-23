@@ -1102,11 +1102,11 @@ const CommandLineCommandTable*: seq[CommandLineCommandSpec] = @[
   ),
   CommandLineCommandSpec(
     name: "bg",
-    completionDescription: "Pause the editor and show the recent terminal output",
+    completionDescription: "Suspend moe to the shell (resume with the shell's fg)",
     helpEntries: @[
       HelpEntry(
         syntax: "bg",
-        description: "Pause the editor and show the recent terminal output",
+        description: "Suspend moe to the shell (resume with the shell's fg)",
       )
     ],
     action: some(claBackground),

@@ -273,7 +273,7 @@ suite "HelpViewer - Command mode rendering (snapshot)":
     )
     check state.texts.contains("! shell command          - Shell command execution")
     check state.texts.contains(
-      "bg                       - Pause the editor and show the recent terminal output"
+      "bg                       - Suspend moe to the shell (resume with the shell's fg)"
     )
 
   test "head group 2 (:e family) is aligned to width 16":
