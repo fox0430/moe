@@ -52,7 +52,7 @@ import
   signature_help, hover_popup, modes, notification_popup, unicode_utils, motion, buffer,
   lsp_integration, editor_window_layout, editor_notify, macro_recording, page_scroll,
   search_ops, fold_open
-import picker/[render, layout, preview, preview_matches, files]
+import picker/[render, layout, preview, preview_matches, files, grep]
 
 export editor_notify
 
@@ -599,6 +599,9 @@ proc updateForFrame*(
 
   if e.state.isPickerOverlay:
     # After the layout, so for the rows the draw shows.
+    let listHeight = e.state.pickerScreenLayout(area.width, area.height).list.height
+    if e.state.picker.lightRows(listHeight, getMonoTime() + PickerBudget):
+      e.state.redraw.request(rrPicker)
     e.advancePreviewMatches(
       e.state.pickerScreenLayout(area.width, area.height).preview,
       frameStart + PickerSpareTime,

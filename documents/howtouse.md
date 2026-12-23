@@ -1199,14 +1199,15 @@ file and line. In Visual mode, map it, as `"Space g" = "picker grep_string
 visual"` under `[KeyMapping.VisualAll]`: `:picker` takes no range, so the
 `'<,'>` that `:` puts there is refused. `live_grep` searches those files for the
 regex typed, again as each key changes it, from its first character on, and
-lists the hits by file and line, matched by no query. The regex is Oniguruma's,
-not that of `/`, though `\<` and `\>` bound a word as in Vim, and 'ignorecase'
-and 'smartcase' decide the case as for `/`. Until the hits of the regex typed
-come, Enter beeps rather than open an earlier regex's hit. One in error leaves
-the earlier hits listed and says why. Beside the list, or under it on a narrow
-screen, the selected item's file shows: its buffer as it is, or the start of the
-file once the selection rests on it, a hit's line in the middle. For
-`grep_string` and `live_grep` it lights the matches of the search listed, in
+lists the hits by file and line, matched by no query, the first match in each
+that is not blank lit, though maybe none in a long line. The regex is
+Oniguruma's, not that of `/`, though `\<` and `\>` bound a word as in Vim, and
+'ignorecase' and 'smartcase' decide the case as for `/`. Until the hits of the
+regex typed come, Enter beeps rather than open an earlier regex's hit. One in
+error leaves the earlier hits listed and says why. Beside the list, or under it
+on a narrow screen, the selected item's file shows: its buffer as it is, or the
+start of the file once the selection rests on it, a hit's line in the middle.
+For `grep_string` and `live_grep` it lights the matches of the search listed, in
 place of those of 'hlsearch', and for no source the uses of the word under the
 cursor. Hits are of the files as saved, so in a buffer that differs from its
 file a hit's line may have moved, as the preview's title then says. With

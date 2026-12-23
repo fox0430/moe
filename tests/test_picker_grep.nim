@@ -107,10 +107,15 @@ proc finish(run: PickerRun): PickerRunEnd =
     sleep(1)
 
 proc hit(
-    line = 1, column = 0, text = "", textStart = 0, truncated = false
+    line = 1, column = 0, text = "", textStart = 0, truncated = false, matchEnd = 0
 ): PickerSearchLine =
   PickerSearchLine(
-    line: line, column: column, text: text, textStart: textStart, truncated: truncated
+    line: line,
+    column: column,
+    matchEnd: matchEnd,
+    text: text,
+    textStart: textStart,
+    truncated: truncated,
   )
 
 proc edit(e: Editor, path: string, line = 0, column = 0) =
@@ -125,7 +130,7 @@ proc settlePreview(e: Editor) =
   e.advancePickerPreview(now + PreviewSettle, onScreen = true)
 
 proc keyOf(path: string, hit: PickerSearchLine): string =
-  locationKey(path, hit, result)
+  discard locationKey(path, hit, result)
 
 proc group(path: string, lines: varargs[int]): PickerSearchHits =
   result.path = path
@@ -183,6 +188,26 @@ suite "picker: grep item":
     check keyOf("a", hit(text = "foo bar", truncated = true)) == "a:1:1:foo bar…"
     let partCut = hit(column = 600, text = "foo bar", textStart = 600, truncated = true)
     check keyOf("a", partCut) == "a:1:601:…foo bar"
+
+  test "The bytes of the key that show the match":
+    proc shownMatch(hit: PickerSearchLine): string =
+      var key = ""
+      let match = locationKey("a", hit, key)
+      key[match]
+
+    check shownMatch(hit(column = 4, matchEnd = 7, text = "    foo bar")) == "foo"
+    # What the trim or the cut took of the match does not show.
+    check shownMatch(hit(column = 0, matchEnd = 5, text = "    foo")) == "f"
+    check shownMatch(hit(column = 0, matchEnd = 2, text = "    foo")) == ""
+    check shownMatch(hit(matchEnd = 900, text = "foo bar", truncated = true)) ==
+      "foo bar"
+    let part = hit(
+      column = 604, matchEnd = 607, text = "foo bar", textStart = 600, truncated = true
+    )
+    check shownMatch(part) == "bar"
+    check shownMatch(hit(column = 3, matchEnd = 3, text = "foo bar")) == ""
+    # A replaced byte takes more bytes than it did.
+    check shownMatch(hit(column = 2, matchEnd = 6, text = "\xff f\xffoo b")) == "f�oo"
 
 suite "picker: grep_string argument":
   test "grep_string takes visual, another source no argument":
@@ -845,6 +870,117 @@ suite "picker: live_grep":
     e.typeKeys("fo+\\d{2}")
     check e.settleLive()
     check e.state.picker.rows == @["a.txt:3:1:foo22"]
+
+  proc lit(e: Editor): seq[string] =
+    ## The rows of the list as drawn, `.` for what is not in the match's colors.
+    let
+      layout = e.state.pickerScreenLayout(80, 24)
+      height = layout.list.height
+    discard e.state.picker.lightRows(height, getMonoTime() + initDuration(seconds = 10))
+    let view = e.state.pickerView(height)
+    var screen = newBuffer(80, 24)
+    screen.renderPicker(layout, view, "")
+    for i, row in view.rows:
+      let index =
+        if row.selected:
+          EditorColorPairIndex.pickerMatchSel
+        else:
+          EditorColorPairIndex.pickerMatch
+      var text = ""
+      for x in layout.list.x + 1 ..< layout.list.x + layout.list.width:
+        let cell = screen[x, layout.list.y + i]
+        text.add(if cell.style.fg == getThemeStyle(index).fg: cell.symbol else: ".")
+      result.add text.strip(leading = false, chars = {'.'})
+
+  test "The first match of each hit is lit in the list":
+    # `f` and `a` in the path are not the regex's match.
+    writeFile(dir / "fa.txt", "  日本 foo foo\nfa\nfoooo\n")
+    let e = newGrepEditor()
+    e.config.picker.preview = false
+    e.typeKeys(":picker live_grep<Enter>fo+")
+    check e.settleLive()
+    check e.state.picker.rows == @["fa.txt:1:10:日本 foo foo", "fa.txt:3:1:foooo"]
+    # Two cells each for 日 and 本.
+    check e.lit == @[".".repeat("fa.txt:1:10:".len + 5) & "foo", "...........foooo"]
+
+  test "A match is lit where the search found it, whatever the blanks trimmed":
+    writeFile(dir / "a.txt", "x foo\n    foo foo\n")
+    let e = newGrepEditor()
+    e.typeKeys(":picker live_grep<Enter>^\\s+foo")
+    check e.settleLive()
+    check e.lit == @[".".repeat("a.txt:2:1:".len) & "foo"]
+
+  test "The next match is lit when none of the first shows":
+    writeFile(dir / "a.txt", "    foo bar\nx foo\n\tbar\n")
+    let e = newGrepEditor()
+    e.typeKeys(":picker live_grep<Enter>\\s+|foo")
+    check e.settleLive()
+    check e.state.picker.rows ==
+      @["a.txt:1:1:foo bar", "a.txt:2:2:x foo", "a.txt:3:1:bar"]
+    # A blank would not be seen lit, also between words.
+    check e.lit ==
+      @[
+        ".".repeat("a.txt:1:1:".len) & "foo", ".".repeat("a.txt:2:2:x ".len) & "foo", ""
+      ]
+    e.typeKeys("<C-u>foo|")
+    check e.settleLive()
+    check e.lit ==
+      @[
+        ".".repeat("a.txt:1:1:".len) & "foo", ".".repeat("a.txt:2:1:x ".len) & "foo", ""
+      ]
+
+  test "The next match is lit where the key shows the line changed":
+    # Interior tabs and broken bytes are replaced in the key; the regex sees
+    # the line as it is.
+    writeFile(dir / "a.txt", "\t\xff\tfoo\n")
+    let e = newGrepEditor()
+    e.typeKeys(":picker live_grep<Enter>^|\\t\\Kfoo")
+    check e.settleLive()
+    let rows = e.lit
+    check rows.len == 1
+    check rows[0].endsWith(".foo")
+
+  test "Only rows on screen are searched for another match, a few at a time":
+    writeFile(dir / "a.txt", "x foo\n".repeat(50))
+    let e = newGrepEditor()
+    e.typeKeys(":picker live_grep<Enter>foo|")
+    check e.settleLive()
+    let s = e.state.picker
+    proc sought(): int =
+      for item in s.items:
+        if not item.seeks:
+          inc result
+
+    check sought() == 0
+    # Past the deadline, a row at a call.
+    check s.lightRows(10, getMonoTime())
+    check sought() == 1
+    let later = getMonoTime() + initDuration(seconds = 10)
+    check s.lightRows(10, later)
+    check sought() == 10
+    check not s.lightRows(10, later)
+
+  test "No other match is looked for in a cut line":
+    # `$` would match where the text is cut.
+    writeFile(dir / "a.txt", "o".repeat(2000) & "\n")
+    let e = newGrepEditor()
+    e.typeKeys(":picker live_grep<Enter>x*|o$")
+    check e.settleLive()
+    check e.state.picker.rows.len == 1
+    check e.lit == @[""]
+
+  test "An empty match lights nothing, nor does grep_string's search":
+    writeFile(dir / "a.txt", "foo\n")
+    let e = newGrepEditor()
+    e.edit("a.txt")
+    e.typeKeys(":picker grep_string<Enter>")
+    check e.settle()
+    check e.state.picker.rows == @["a.txt:1:1:foo"]
+    check e.lit == @[""]
+    e.typeKeys("<Esc><Esc>:picker live_grep<Enter>x*")
+    check e.settleLive()
+    check e.state.picker.rows == @["a.txt:1:1:foo"]
+    check e.lit == @[""]
 
   test "[Picker] ignore leaves files out of the live search":
     createDir(dir / "vendor")

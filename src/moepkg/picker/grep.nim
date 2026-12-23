@@ -35,17 +35,19 @@ const
     ## are still at work: longer than between the keys of usual typing, as over
     ## a dead mount each search started keeps a thread.
 
-proc locationKey(shown: string, hit: PickerSearchLine, key: var string) =
+proc locationKey(shown: string, hit: PickerSearchLine, key: var string): Slice[int] =
   ## Make `key` the key of the hit `hit` in the file whose relative path made
   ## fit to display is `shown`, made once for all of the file's hits:
   ## `path:line:column:text`, the column 1-based in bytes and the text without
   ## its leading blanks, as rg's `--trim`. A cut text shows `…` where it was
   ## cut: at its start for a part around a match far into the line, else at
-  ## its end.
-  let text = hit.text
-  var trimmed = 0
-  while trimmed < text.len and text[trimmed] in {' ', '\t', '\v', '\f'}:
-    inc trimmed
+  ## its end. Returns the bytes of `key` that show the match to light, without
+  ## what the trim or the cut took of it.
+  let
+    text = hit.text
+    trimmed = text.leadingBlanks
+    first = clamp(hit.column - hit.textStart, trimmed, text.len)
+    last = clamp(hit.matchEnd - hit.textStart, first, text.len)
   key.setLen 0
   key.add shown
   key.add ':'
@@ -60,10 +62,79 @@ proc locationKey(shown: string, hit: PickerSearchLine, key: var string) =
     key.setLen at + text.len - trimmed
     if text.len > trimmed:
       copyMem(key[at].addr, text[trimmed].unsafeAddr, text.len - trimmed)
+    result = at + first - trimmed ..< at + last - trimmed
   else:
-    key.add text[trimmed ..^ 1].forDisplay
+    # In parts, as what is replaced may change its length.
+    key.add text[trimmed ..< first].forDisplay
+    let at = key.len
+    key.add text[first ..< last].forDisplay
+    result = at ..< key.len
+    key.add text[last ..^ 1].forDisplay
   if hit.truncated and hit.textStart == 0:
     key.add "…"
+
+proc seeksMatch(hit: PickerSearchLine): bool =
+  ## Whether the match of `hit` is blank, so another in its line is to be lit.
+  ## Not in a cut text: `^`, `$` and the like would match at the cut.
+  if hit.truncated or hit.textStart > 0:
+    return false
+  let
+    first = min(hit.column, hit.text.len)
+    last = clamp(hit.matchEnd, first, hit.text.len)
+  hit.text.toOpenArray(first, last - 1).isBlank
+
+proc addRest(key: var string, text: string) =
+  ## Add to `key`, the key of a hit in the line `text`, what `lineOf` needs to
+  ## make the line again: the blanks trimmed, or the line when the key shows it
+  ## with bytes replaced.
+  let trimmed = text.leadingBlanks
+  if text.toOpenArray(trimmed, text.high).displaysAsIs:
+    key.add text[0 ..< trimmed]
+  else:
+    key.add text
+
+proc lineOf(items: PickerItems, i: int): tuple[line: string, textAt: int] =
+  ## The line of the `i`th item, a hit added with its rest, and the byte of its
+  ## key that the line's text, trimmed, starts at.
+  let
+    key = items.key(i)
+    target = items[i].target
+  result.textAt =
+    items.textOf(target.text).forDisplay.len + len(":" & $(target.line + 1)) +
+    len(":" & $(target.column + 1) & ":")
+  result.line = items.rest(i)
+  if result.line.isBlank:
+    result.line.add key[result.textAt ..^ 1]
+
+proc lightRows*(s: PickerSession, height: int, deadline: MonoTime): bool =
+  ## Look for another match to light in the rows on screen, `height` of them,
+  ## whose first is blank: here and not as the hits come, which may be many
+  ## more. Goes on until `deadline`, after a row at least; the next call looks
+  ## in those left. Whether a row changed.
+  if s.live.isNil or s.run.isNil:
+    return
+  var finder = none(PickerMatchFinder)
+  for row in s.topIndex ..< min(s.rowCount, s.topIndex + height):
+    let i = s.rowItem(row)
+    if not s.items[i].seeks:
+      continue
+    if finder.isNone:
+      finder = newMatchFinder(s.run.spec)
+      if finder.isNone:
+        return
+    let
+      (line, textAt) = s.items.lineOf(i)
+      match = finder.get.visibleMatchIn(line)
+    s.items[i].endSeek()
+    if match.len > 0:
+      let
+        trimmed = line.leadingBlanks
+        first = max(match.a, trimmed)
+        start = textAt + line[trimmed ..< first].forDisplay.len
+      s.items[i].light(start ..< start + line[first .. match.b].forDisplay.len)
+      result = true
+    if getMonoTime() >= deadline:
+      return
 
 proc startGrep*(
     s: PickerSession,
@@ -106,7 +177,14 @@ proc addHits(s: PickerSession, hits: var seq[PickerSearchHits]) =
     elif shown.len == 0:
       shown = group.path.forDisplay
     for hit in group.lines:
-      locationKey(shown, hit, key)
+      let
+        match = locationKey(shown, hit, key)
+        keyLen = key.len
+      var rest = none(int)
+      # Only a live search's matches are lit.
+      if not s.live.isNil and hit.seeksMatch:
+        key.addRest(hit.text)
+        rest = some(key.len - keyLen)
       s.items.add(
         key,
         PickerItemTarget(
@@ -116,6 +194,8 @@ proc addHits(s: PickerSession, hits: var seq[PickerSearchHits]) =
           line: clampedInt32(hit.line - 1),
           column: clampedInt32(hit.column),
         ),
+        match,
+        rest,
       )
 
 proc takeHits*(s: PickerSession, deadline: Option[MonoTime]) =

@@ -30,10 +30,16 @@ import pkg/shirabe/matcher as shirabe_matcher
 import ../cpu_count
 import glob_error
 
-const SettleTime = initDuration(milliseconds = 20)
-  ## How long, a look each time, the jobs still at work when a run was
-  ## stopped are waited for, for their messages. One stuck on a dead mount
-  ## is left.
+const
+  SettleTime = initDuration(milliseconds = 20)
+    ## How long, a look each time, the jobs still at work when a run was
+    ## stopped are waited for, for their messages. One stuck on a dead mount
+    ## is left.
+  VisibleMatchSteps = 2000
+    ## The limit of steps at each byte when a hit's line is searched for a
+    ## match that is not blank: far under the search's own, as the main thread
+    ## does it.
+  Blanks = {' ', '\t', '\v', '\f'}
 
 type
   PickerSearchCase* = enum
@@ -83,6 +89,7 @@ type
   PickerSearchLine* = object ## A matching line, as the picker takes it.
     line*: int ## 1-based
     column*: int ## Byte offset of the first match in the line, 0-based
+    matchEnd*: int ## Byte offset of that match's end in the line
     text*: string
     textStart*: int ## Byte offset of `text` in the line
     truncated*: bool
@@ -307,6 +314,31 @@ proc takePaths*(run: PickerRun, max: int): seq[string] =
   if run.live:
     result = run.files.take(max)
 
+proc leadingBlanks*(text: openArray[char]): int =
+  ## The length of the blanks at the start of `text`, which a hit's key leaves
+  ## out.
+  while result < text.len and text[result] in Blanks:
+    inc result
+
+proc isBlank*(text: openArray[char]): bool =
+  ## Whether `text` is empty or only blanks: lit, it would show nothing.
+  text.leadingBlanks == text.len
+
+proc visibleMatchIn*(
+    finder: var PickerMatchFinder, text: string
+): Slice[int] {.raises: [].} =
+  ## The first match in `text` that is not blank; empty for none, or when the
+  ## scan passes the limit of steps before it.
+  result = 0 ..< 0
+  try:
+    # Older Nim infers Exception of reni's calls.
+    {.cast(raises: [CatchableError]).}:
+      for span in finder.matcher.matches(text, stepLimit = VisibleMatchSteps):
+        if span.a < span.b and not text.toOpenArray(span.a, span.b - 1).isBlank:
+          return span.a ..< span.b
+  except CatchableError:
+    discard # Past the limit of steps
+
 proc takeHits*(run: PickerRun, max: int): seq[PickerSearchHits] =
   ## Up to `max` matching lines queued so far, in groups by file. Never waits.
   assert run.kind == prkSearch
@@ -327,6 +359,7 @@ proc takeHits*(run: PickerRun, max: int): seq[PickerSearchHits] =
       hits.lines.add PickerSearchLine(
         line: hit.line,
         column: hit.column,
+        matchEnd: hit.matchEnd,
         text: move hit.text,
         textStart: hit.textStart,
         truncated: truncated,

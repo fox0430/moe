@@ -672,9 +672,10 @@ const
     EditorColorPairIndex.pickerBorder: "Picker: border and rules",
     EditorColorPairIndex.pickerTitle: "Picker: titles on the border",
     EditorColorPairIndex.pickerSelection: "Picker: selected item",
-    EditorColorPairIndex.pickerMatch: "Picker: characters the query matched",
+    EditorColorPairIndex.pickerMatch:
+      "Picker: characters the query or the live search matched",
     EditorColorPairIndex.pickerMatchSel:
-      "Picker: characters the query matched in the selected item",
+      "Picker: characters the query or the live search matched in the selected item",
     EditorColorPairIndex.pickerDetail: "Picker: prompt mark, item count and notes",
     EditorColorPairIndex.pickerPreview: "Picker: preview background",
     EditorColorPairIndex.pickerPreviewLine: "Picker: the hit's line in the preview",
