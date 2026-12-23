@@ -933,11 +933,12 @@ const CommandLineCommandTable*: seq[CommandLineCommandSpec] = @[
   # Theme / search / whitespace
   CommandLineCommandSpec(
     name: "theme",
-    completionDescription: "Change color theme; e.g. theme dark",
+    completionDescription: "Show or change color theme; e.g. theme dark",
     helpEntries: @[
       HelpEntry(
         syntax: "theme themeName", description: "Change color theme; e.g. `theme dark`"
-      )
+      ),
+      HelpEntry(syntax: "theme", description: "Show the current color theme"),
     ],
     action: some(claTheme),
     isCanonicalLong: true,

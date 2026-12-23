@@ -31,8 +31,11 @@ import
     command_config, command_registry, logger, modes, types, viewer_mode, buffer_manager,
     editor_window_state,
   ]
+from ../src/moepkg/config_dir import moeConfigDirs
+from ../src/moepkg/config_sources import configDir
 import ../src/moepkg/path_key
 import ../src/moepkg/filer
+from ../src/moepkg/vscode_theme {.all.} import VsCodeFlavor, vsCodeSettingsFilePath
 import config_test_helper
 import visual_test_helper
 import
@@ -4894,6 +4897,177 @@ background = "#111111"
         e.applyThemeCommand("mytheme")
         check e.state.statusMessage == "Theme changed to: mytheme"
         check e.config.theme.path == homeThemes / "mytheme.toml"
+
+  template shownTheme(e: Editor, setting: ThemeConfig): string =
+    ## What `:theme` shows once `setting` is in use. A template, for its checks
+    ## to fail the test.
+    block:
+      let theme = setting
+      var vr = newValidationResult()
+      e.config.theme = theme
+      e.state.timing.configSources.putThemeInUse(theme, vr)
+      check e.processResult(HandlerResult(kind: hrTheme), e.activeBuffer)
+      check e.config.theme == theme
+      e.state.statusMessage
+
+  test ":theme without a name shows the current theme":
+    withTempHome(tmpHome):
+      let
+        e = createTestEditor()
+        before = snapshotTheme()
+        themesDir = tmpHome / ".config" / "moe" / "themes"
+        outside = tmpHome / "outside.toml"
+      defer:
+        restoreTheme(before)
+      createDir(themesDir)
+      for name in ["mytheme", "default", "my theme"]:
+        writeFile(themesDir / (name & ".toml"), ThemeText)
+      writeFile(outside, ThemeText)
+      createSymlink(tmpHome / ".config", tmpHome / "linked")
+
+      check e.shownTheme(ThemeConfig(kind: tkDefault)) == "default"
+      for (path, shown) in {
+        themesDir / "mytheme.toml": "mytheme",
+        "~/.config/moe/themes/mytheme.toml": "mytheme",
+        # Other spellings of the file `:theme mytheme` loads.
+        themesDir & "/../themes/mytheme.toml": "mytheme",
+        tmpHome / "linked" / "moe" / "themes" / "mytheme.toml": "mytheme",
+        # `:theme default` is the built-in theme, not this file.
+        themesDir / "default.toml": themesDir / "default.toml",
+        # `:theme` takes one word.
+        themesDir / "my theme.toml": themesDir / "my theme.toml",
+        outside: outside,
+      }:
+        check e.shownTheme(ThemeConfig(kind: tkConfig, path: path)) == shown
+
+  test ":theme shows the name of a theme file with an invalid entry":
+    withTempHome(tmpHome):
+      let
+        e = createTestEditor()
+        before = snapshotTheme()
+        path = tmpHome / ".config" / "moe" / "themes" / "partial.toml"
+      defer:
+        restoreTheme(before)
+      createDir(path.parentDir)
+      writeFile(path, ThemeText & "lineNum = \"notacolor\"\n")
+
+      check e.shownTheme(ThemeConfig(kind: tkConfig, path: path)) == "partial"
+      e.applyThemeCommand("partial")
+      check e.state.statusMessage.startsWith("Failed to load theme: ")
+
+  test ":theme shows the theme file loaded after the config dir moves":
+    withTempHome(tmpHome):
+      putEnv("XDG_CONFIG_HOME", tmpHome / "xdg")
+      let
+        e = createTestEditor()
+        before = snapshotTheme()
+        dirs = moeConfigDirs()
+        loadedPath = dirs[0] / "themes" / "a.toml"
+      defer:
+        restoreTheme(before)
+      require dirs.len > 1
+      createDir(loadedPath.parentDir)
+      writeFile(loadedPath, ThemeText)
+
+      # No moerc.toml is in use, so a relative path is taken from the first dir.
+      check e.shownTheme(ThemeConfig(kind: tkConfig, path: "themes/a.toml")) == "a"
+
+      createDir(dirs[1])
+      writeFile(dirs[1] / "moerc.toml", "")
+      check e.state.timing.configSources.configDir == dirs[1]
+      e.applyThemeCommand("")
+      check e.state.statusMessage == "a"
+
+  test ":theme shows default when the configured theme failed to load":
+    withTempHome(tmpHome):
+      let
+        e = createTestEditor()
+        before = snapshotTheme()
+        themesDir = tmpHome / ".config" / "moe" / "themes"
+      defer:
+        restoreTheme(before)
+      createDir(themesDir)
+      writeFile(themesDir / "broken.toml", "[Colors\n")
+
+      for theme in [
+        ThemeConfig(kind: tkConfig),
+        ThemeConfig(kind: tkConfig, path: themesDir / "broken.toml"),
+        ThemeConfig(kind: tkConfig, path: tmpHome / "missing.toml"),
+        ThemeConfig(kind: tkVscode),
+      ]:
+        check e.shownTheme(theme) == "default"
+
+  test ":theme shows the theme drawn, though another editor loaded it":
+    withTempHome(tmpHome):
+      let
+        failed = createTestEditor()
+        other = createTestEditor()
+        before = snapshotTheme()
+        themesDir = tmpHome / ".config" / "moe" / "themes"
+      defer:
+        restoreTheme(before)
+      createDir(themesDir)
+      writeFile(themesDir / "broken.toml", "[Colors\n")
+      writeFile(themesDir / "mytheme.toml", ThemeText)
+
+      check failed.shownTheme(
+        ThemeConfig(kind: tkConfig, path: themesDir / "broken.toml")
+      ) == "default"
+      check other.shownTheme(
+        ThemeConfig(kind: tkConfig, path: themesDir / "mytheme.toml")
+      ) == "mytheme"
+      failed.applyThemeCommand("")
+      check failed.state.statusMessage == "mytheme"
+      check failed.shownTheme(ThemeConfig(kind: tkDefault)) == "default"
+      other.applyThemeCommand("")
+      check other.state.statusMessage == "default"
+
+  test ":theme shows the theme file a save creates":
+    withTempHome(tmpHome):
+      let
+        e = createTestEditor()
+        before = snapshotTheme()
+        configDir = tmpHome / ".config" / "moe"
+      defer:
+        restoreTheme(before)
+      createDir(configDir / "themes")
+      check e.shownTheme(ThemeConfig(kind: tkDefault)) == "default"
+
+      e.config.theme =
+        ThemeConfig(kind: tkConfig, path: configDir / "themes" / "new.toml")
+      check saveConfigToToml(e.config, configDir / "moerc.toml").isOk
+      e.applyThemeCommand("")
+      check e.state.statusMessage == "new"
+
+  test ":theme shows the VS Code theme by its setting":
+    withTempHome(tmpHome):
+      let
+        e = createTestEditor()
+        before = snapshotTheme()
+        settings = vsCodeSettingsFilePath(VsCodeFlavor.VSCode)
+        extDir = tmpHome / ".vscode" / "extensions" / "me.my-theme"
+      defer:
+        restoreTheme(before)
+      createDir(settings.parentDir)
+      writeFile(settings, """{"workbench.colorTheme": "My Theme"}""")
+      createDir(extDir)
+      writeFile(
+        extDir / "package.json",
+        """{"contributes": {"themes": [
+          {"label": "My Theme", "uiTheme": "vs-dark", "path": "./t.json"}]}}""",
+      )
+      writeFile(extDir / "t.json", """{"colors": {}, "tokenColors": []}""")
+
+      check e.shownTheme(ThemeConfig(kind: tkVscode)) == "vscode (Theme.kind)"
+
+      # A `:theme` that fails puts the VS Code theme back.
+      let themesDir = tmpHome / ".config" / "moe" / "themes"
+      createDir(themesDir)
+      writeFile(themesDir / "broken.toml", "[Colors\n")
+      e.applyThemeCommand("broken")
+      check e.state.statusMessage.startsWith("Failed to load theme: ")
+      e.applyThemeCommand("")
+      check e.state.statusMessage == "vscode (Theme.kind)"
 
   test ":theme <missing> leaves config.theme untouched":
     withTempHome(tmpHome):

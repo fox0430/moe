@@ -465,6 +465,7 @@ proc saveConfigToToml*(
       written.add (themePath, cfrTheme, themeResult.get)
       themeFileColors = some(themeColors)
       themeSource = source.sourceFor(themeColors)
+      themeInUse = ThemeConfig(kind: tkConfig, path: themePath)
 
   return Result[void, string].ok()
 

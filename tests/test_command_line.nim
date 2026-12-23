@@ -839,9 +839,16 @@ suite "CommandLine - execute":
     check result.kind == claTheme
     check result.themeName == "dark"
 
-  test "Execute :theme without name returns error":
+  test "Execute :theme without name asks for the current one":
     let result = parser.parseAndExecute(":theme")
-    check result.kind == claUnknown
+    check result.kind == claTheme
+    check result.themeName == ""
+
+  test "Execute :theme! refuses the bang":
+    for line in [":theme!", ":theme! dark"]:
+      let result = parser.parseAndExecute(line)
+      check result.kind == claUnknown
+      check result.errorMessage == "E477: No ! allowed"
 
   test "Execute shell command :!ls":
     let result = parser.parseAndExecute(":!ls")

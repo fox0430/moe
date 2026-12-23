@@ -97,7 +97,7 @@ type
     claConfig # :config (open configuration mode)
     claPutConfigFile # :putconfigfile (write sample config file)
     claMan # :man (show manual page)
-    claTheme # :theme (change color theme)
+    claTheme # :theme (show or change color theme)
     claLspLog # :lsplog (open LSP log viewer)
     claLspFormat # :lspformat (LSP document formatting)
     claLspRestart # :lsprestart (restart LSP server)
@@ -302,7 +302,7 @@ type
     of claMan:
       manPage*: string # Manual page name
     of claTheme:
-      themeName*: string # Theme name
+      themeName*: string # Theme name (empty = show the current one)
     of claLspLog:
       discard
     of claLspFormat:
@@ -370,7 +370,7 @@ const ArgumentRequiredActions* = {
   claShellCommand, # requires command
   claFilter, # requires command
   claMan, # requires page name
-  claTheme, # requires theme name
+  claTheme, # optional theme name
   claLspExecuteCommand, # requires command
   claVSplit, # optional but user may want to specify file
   claHSplit, # optional but user may want to specify file

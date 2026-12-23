@@ -75,7 +75,7 @@ proc argumentError*(cmd: ParsedCommand): string =
     "Only / is supported as the :s delimiter"
   elif action in {
     claDeleteLines, claRegisters, claTabNext, claTabPrevious, claTabFirst, claTabLast,
-    claTabMove, claTabs,
+    claTabMove, claTabs, claTheme,
   } and "force" in cmd.flags:
     "E477: No ! allowed"
   elif action == claDeleteLines and cmd.args.len > 0:
@@ -397,10 +397,12 @@ proc execute*(parser: CommandLineParser, cmd: ParsedCommand): CommandLineResult 
       return
         CommandLineResult(kind: claUnknown, errorMessage: "Manual page name required")
   of claTheme:
-    if cmd.args.len > 0:
-      return CommandLineResult(kind: claTheme, themeName: cmd.args[0])
-    else:
-      return CommandLineResult(kind: claUnknown, errorMessage: "Theme name required")
+    let name =
+      if cmd.args.len > 0:
+        cmd.args[0]
+      else:
+        ""
+    return CommandLineResult(kind: claTheme, themeName: name)
   of claLspLog:
     return CommandLineResult(kind: claLspLog)
   of claLspFormat:

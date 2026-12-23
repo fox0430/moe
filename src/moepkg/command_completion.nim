@@ -629,8 +629,9 @@ proc triggerArgumentCompletion*(
       mgr.argStartX = baseArgX
     mgr.originalDirPrefix = ""
   elif action == claTheme:
-    # `:theme` takes a single name.
-    if commandText.isPastFirstArgument(cmd):
+    # `:theme` takes a single name, and refuses a `!`.
+    if commandText.isPastFirstArgument(cmd) or
+        parser.execute(parser.parseCommandLine(commandText)).kind != claTheme:
       mgr.state = ccsIdle
       return
     mgr.mode = cmThemeName
