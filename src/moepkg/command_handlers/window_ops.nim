@@ -147,8 +147,7 @@ proc applyClose*(e: Editor, force: bool, discardChanges = false): bool =
     endsJob = endsTabJob
   let failed = e.giveUp(held, tab, endsJob, discardChanges).failed
   if failed.len > 0:
-    e.state.statusMessage = failed
-    e.state.beep()
+    e.state.failCommand(failed)
   true
 
 proc closeTabPage*(e: Editor, page: EditorWindowManager) =
@@ -170,7 +169,7 @@ proc processWindowResult*(e: Editor, r: HandlerResult, activeBuffer: TextBuffer)
     let landing = e.resolveBuffer(r.jumpBufferId)
     if landing.isErr:
       # The walk stays where it stepped, as Vim's movemark when getfile fails.
-      e.state.statusMessage = landing.error
+      e.state.failCommand(landing.error)
       return true
     # Ctrl-o walks the list, so this is no new jump.
     e.land(landing.get, some(TargetPosition(line: r.jumpLine, column: r.jumpColumn)))
@@ -252,13 +251,11 @@ proc processWindowResult*(e: Editor, r: HandlerResult, activeBuffer: TextBuffer)
       else:
         e.deleteBufferByArg(r.deleteBufferArg, r.forceBufferDelete)
     if deleteResult.isErr:
-      e.state.statusMessage = deleteResult.error
-      # As a Vim error, the refusal ends the mapping that ran it.
-      e.state.beep()
+      e.state.failCommand(deleteResult.error)
     return true
   of hrTerminalQuit:
     when defined(moe.embedded):
-      e.state.statusMessage = "Terminal mode is unavailable in embedded builds"
+      e.state.failCommand("Terminal mode is unavailable in embedded builds")
     else:
       # Close the session as :bd does: its windows close, and one that has to stay
       # shows another buffer and leaves Terminal mode.

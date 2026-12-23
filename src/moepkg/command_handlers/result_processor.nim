@@ -147,7 +147,7 @@ proc processHistoryResult(e: Editor, r: HandlerResult, activeBuffer: TextBuffer)
   let boundaryResult = e.closeInsertGroup(activeBuffer)
 
   if boundaryResult.isErr:
-    e.state.statusMessage = boundaryResult.error
+    e.state.failCommand(boundaryResult.error)
   else:
     let ctx = CommandContext(
       buffer: activeBuffer,
@@ -163,7 +163,7 @@ proc processHistoryResult(e: Editor, r: HandlerResult, activeBuffer: TextBuffer)
         builtin(bcEditRedo)
     let historyResult = e.commandRegistry.execute(ctx, commandId)
     if historyResult.isErr:
-      e.state.statusMessage = historyResult.error
+      e.state.failCommand(historyResult.error)
 
   if resumeInsert:
     e.reopenInsertGroup(activeBuffer)
@@ -227,8 +227,7 @@ proc processSaveAndQuit(
     clearAutoIndentIfUnedited(activeBuffer, e.state)
   let closed = e.closeInsertGroup(activeBuffer)
   if closed.isErr:
-    e.state.statusMessage = closed.error
-    e.state.beep()
+    e.state.failCommand(closed.error)
     return true
   let written = e.writeForQuit(r)
   if written.isNone:
@@ -318,9 +317,7 @@ proc processResultWithHost(
         else:
           ""
     if blocker.len > 0:
-      e.state.statusMessage = blocker
-      # Fails the command, so a mapping stops there.
-      e.state.beep()
+      e.state.failCommand(blocker)
       return true
 
   if e.interceptHostResult(r):
@@ -528,7 +525,7 @@ proc processResultEpilogue(
       e.activeWindow.viewerEntry.get.mode == newMode
 
     if not alreadyLive and newMode in ModesNeedingContext:
-      e.state.statusMessage = "Cannot switch to " & $newMode & " mode directly"
+      e.state.failCommand("Cannot switch to " & $newMode & " mode directly")
       return true
 
     # Switching between Visual kinds keeps where Visual was entered from.

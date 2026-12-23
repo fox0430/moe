@@ -81,7 +81,7 @@ proc processConfigResult*(e: Editor, r: HandlerResult): bool =
       vpVSplit,
     )
     if enterResult.isErr:
-      e.state.statusMessage = "Failed to open config: " & enterResult.error
+      e.state.failCommand("Failed to open config: " & enterResult.error)
     return true
   of hrConfigQuit:
     e.leaveViewerMode(EditorMode.Config)
@@ -92,7 +92,7 @@ proc processConfigResult*(e: Editor, r: HandlerResult): bool =
       e.state.statusMessage = "Config saved: " & written.get
       logInfo("config", "Config saved: " & written.get)
     else:
-      e.state.statusMessage = written.error.saveFailedMessage
+      e.state.failCommand(written.error.saveFailedMessage)
     return true
   of hrPutConfigFile:
     # Write current configuration to file (:putConfigFile)
@@ -101,9 +101,9 @@ proc processConfigResult*(e: Editor, r: HandlerResult): bool =
       e.state.statusMessage = "Config written: " & written.get
       logInfo("config", "Config written: " & written.get)
     elif written.error.backupFailed:
-      e.state.statusMessage = "Error: Failed to backup config: " & written.error.reason
+      e.state.failCommand("Error: Failed to backup config: " & written.error.reason)
     else:
-      e.state.statusMessage = "Failed to write config: " & written.error.reason
+      e.state.failCommand("Failed to write config: " & written.error.reason)
       logError("config", "Failed to write config: " & written.error.reason)
     return true
   else:

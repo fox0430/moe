@@ -144,7 +144,7 @@ proc processRecoveryResult*(e: Editor, r: HandlerResult): bool =
         else:
           "Failed to read the preserved copy"
       e.rereadAfterFailure(rcState)
-      e.state.statusMessage = message
+      e.state.failCommand(message)
       addMessageLog message
       return true
 
@@ -153,7 +153,7 @@ proc processRecoveryResult*(e: Editor, r: HandlerResult): bool =
       # The path comes out of recovery.json, so it may carry control
       # characters. Log it too: the status line is gone on the next key press.
       let message = "Cannot restore: " & sanitizeForDisplay(targetResult.error)
-      e.state.statusMessage = message
+      e.state.failCommand(message)
       addMessageLog message
       return true
     let target = targetResult.get
@@ -172,7 +172,7 @@ proc processRecoveryResult*(e: Editor, r: HandlerResult): bool =
       e.undoOpen(target)
       # The opened buffer is gone again, so only this record is left.
       let message = "Failed to restore: " & replaced.error
-      e.state.statusMessage = message
+      e.state.failCommand(message)
       addMessageLog message
       return true
 
@@ -206,7 +206,7 @@ proc processRecoveryResult*(e: Editor, r: HandlerResult): bool =
     discard e.leaveViewerModeForJump(EditorMode.RecoveryManager)
     let activated = e.tryActivateBuffer(restoredId)
     if activated.isErr:
-      e.state.statusMessage = activated.error
+      e.state.failCommand(activated.error)
       return true
 
     # How the restore got here decides the message, not the diff: a buffer
@@ -253,7 +253,7 @@ proc processRecoveryResult*(e: Editor, r: HandlerResult): bool =
     else:
       let message = "Failed to mark the preserved copy: " & reason
       e.rereadAfterFailure(rcState)
-      e.state.statusMessage = message
+      e.state.failCommand(message)
       addMessageLog message
     return true
   of hrRecoveryManagerDiscard:
@@ -269,7 +269,7 @@ proc processRecoveryResult*(e: Editor, r: HandlerResult): bool =
         else:
           "Failed to discard the preserved copy"
       e.rereadAfterFailure(rcState)
-      e.state.statusMessage = message
+      e.state.failCommand(message)
       addMessageLog message
     return true
   else:

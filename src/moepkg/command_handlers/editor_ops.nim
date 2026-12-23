@@ -237,8 +237,7 @@ proc refuseQuitFor*(
       message = wrote & "; " & message
     if shown.isErr:
       message &= "; " & shown.error
-    e.state.statusMessage = message
-    e.state.beep()
+    e.state.failCommand(message)
 
 proc refuseQuitForRunningJob*(
     e: Editor, show: bool, spare = none(BufferId), endKeys = ":qa!"
@@ -330,12 +329,12 @@ proc refuseClose*(e: Editor, verdict: CloseVerdict, wrote = "") =
       let shown = e.showBlocker(blocker.id)
       if shown.isErr:
         message &= "; " & shown.error
-    e.state.statusMessage =
+    e.state.failCommand(
       if wrote.len > 0:
         wrote & "; " & message
       else:
         message
-    e.state.beep()
+    )
   of cvClose, cvEndSession:
     discard
 
@@ -420,8 +419,7 @@ type
 
 proc refuse(e: Editor, refusal: QuitWriteRefusal) =
   ## As a Vim error, the refusal ends the mapping that ran it.
-  e.state.statusMessage = refusal.message
-  e.state.beep()
+  e.state.failCommand(refusal.message)
 
 type QuitWriteTarget = enum
   qwNothing ## `:x` and ZZ with nothing to write.
@@ -642,7 +640,9 @@ proc processSaveAllResult*(e: Editor, r: HandlerResult) =
   let msg = saveAllStatusMessage(saveResult)
   # Surface failures / skips / no-op; gate the success summary on saveScreenNotify.
   if saveResult.failures.len > 0 or saveResult.skippedExternal.len > 0 or
-      saveResult.unwritten.len > 0 or saveResult.savedCount == 0:
+      saveResult.unwritten.len > 0:
+    e.state.failCommand(msg)
+  elif saveResult.savedCount == 0:
     e.state.statusMessage = msg
   elif e.config.notification.screenNotifications and
       e.config.notification.saveScreenNotify:
@@ -657,7 +657,7 @@ proc processSaveAllAndQuitResult*(e: Editor, r: HandlerResult): bool =
   let saveResult = e.saveAllBuffers(r.forceSaveAllAndQuitAfter)
   # Quitting discards unwritten buffers, so stay without `!` and say why.
   if saveResult.failures.len > 0 or saveResult.skippedExternal.len > 0:
-    e.state.statusMessage = saveAllStatusMessage(saveResult)
+    e.state.failCommand(saveAllStatusMessage(saveResult))
     logError("handler", "Save all and quit aborted: " & e.state.statusMessage)
     # The editor stays, so the files that were written say what went wrong here.
     for warning in saveResult.warnings:
@@ -698,24 +698,28 @@ proc processSaveResult*(e: Editor, r: HandlerResult, activeBuffer: TextBuffer) =
   if e.state.mode == EditorMode.LogViewer and r.saveFilename.isNone:
     let saved = e.trySaveLogViewerBuffer()
     if saved.isSome:
-      e.state.statusMessage = logViewerSaveMessage(saved.get)
+      let msg = logViewerSaveMessage(saved.get)
+      if saved.get.isOk:
+        e.state.statusMessage = msg
+      else:
+        e.state.failCommand(msg)
       return
     # Without a log in the window, it writes as any buffer does, as `:wq`.
   if e.state.mode == EditorMode.Config and r.saveFilename.isSome:
-    e.state.statusMessage = ConfigTakesNoFileName
+    e.state.failCommand(ConfigTakesNoFileName)
   elif e.state.mode == EditorMode.Config:
     let written = e.writeConfigFile()
     if written.isOk:
       e.state.statusMessage = "Config saved: " & written.get
       logInfo("config", "Config saved: " & written.get)
     else:
-      e.state.statusMessage = written.error.saveFailedMessage
+      e.state.failCommand(written.error.saveFailedMessage)
   else:
     let saveResult =
       e.saveFile(activeBuffer, r.saveFilename, r.forceSave, saveAs = r.saveAs)
     if saveResult.isErr:
       logError("handler", "Save command failed: " & saveResult.error)
-      e.state.statusMessage = "Error: " & saveResult.error
+      e.state.failCommand("Error: " & saveResult.error)
     else:
       let
         savedPath = saveResult.get.path
@@ -766,7 +770,7 @@ proc enterFilerInActiveWindow*(e: Editor, path: string) =
     vpInPlace,
   )
   if entered.isErr:
-    e.state.statusMessage = "Failed to open filer: " & entered.error
+    e.state.failCommand("Failed to open filer: " & entered.error)
 
 proc focusFileTreeWindow*(e: Editor): bool =
   ## Focus the fileTree sidebar, or return false if none is open. Unlike
@@ -921,18 +925,18 @@ when not defined(moe.embedded):
 
 proc enterTerminalInActiveWindow*(e: Editor, command: string) =
   when defined(moe.embedded):
-    e.state.statusMessage = "Terminal mode is unavailable in embedded builds"
+    e.state.failCommand("Terminal mode is unavailable in embedded builds")
   else:
     ## Open a new Terminal session as a tab in the active window.
     let switchable = e.activeWindow.checkTabSwitch()
     if switchable.isErr:
       # Before the PTY starts.
-      e.state.statusMessage = switchable.error
+      e.state.failCommand(switchable.error)
       return
     let (cols, rows) = e.calculateTerminalAreaDimensions(e.activeWindow)
     let termResult = newTerminalState(command, cols, rows)
     if termResult.isErr:
-      e.state.statusMessage = "Terminal error: " & termResult.error
+      e.state.failCommand("Terminal error: " & termResult.error)
       return
 
     discard e.installTerminalSession(termResult.get, command)
@@ -966,11 +970,11 @@ proc applyThemeCommand*(e: Editor, themeName: string) =
     else:
       let themePath = findUserTheme(themeName)
       if themePath.len == 0:
-        e.state.statusMessage = "Theme not found: " & themeName
+        e.state.failCommand("Theme not found: " & themeName)
         return
       ThemeConfig(kind: tkConfig, path: themePath)
   var vr = newValidationResult()
   if e.config.setTheme(e.state.timing.configSources, theme, vr):
     e.state.statusMessage = "Theme changed to: " & themeName
   else:
-    e.state.statusMessage = "Failed to load theme: " & vr.toErrorMessages.join("; ")
+    e.state.failCommand("Failed to load theme: " & vr.toErrorMessages.join("; "))
