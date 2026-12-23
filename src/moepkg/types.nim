@@ -1970,6 +1970,13 @@ proc `statusMessage=`*(state: EditorState, msg: string) =
     addMessageLog(msg)
     logDebug("editorMessage", msg)
 
+proc failCommand*(state: EditorState, msg: string) =
+  ## The command fails with `msg`, as a Vim error: what a register or mapping
+  ## queued after it does not run (`beep`). A message that is no failure goes
+  ## through `statusMessage=`.
+  state.statusMessage = msg
+  state.beep()
+
 proc setStatusQuiet*(state: EditorState, msg: string) =
   ## Set the status message *without* the logging side effects of the
   ## `statusMessage=` setter (no addMessageLog / logDebug). Use this in tests

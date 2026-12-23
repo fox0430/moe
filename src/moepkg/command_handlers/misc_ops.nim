@@ -61,7 +61,7 @@ proc changeDirectory(e: Editor, path: Option[string]) =
     target = getHomeDir()
   elif path.get == "-":
     if e.state.previousDir.len == 0:
-      e.state.statusMessage = "E186: No previous directory"
+      e.state.failCommand("E186: No previous directory")
       return
     target = e.state.previousDir
   else:
@@ -70,12 +70,13 @@ proc changeDirectory(e: Editor, path: Option[string]) =
   try:
     setCurrentDir(target)
   except OSError as err:
-    e.state.statusMessage =
+    e.state.failCommand(
       if dirExists(target):
         "Can't change directory to \"" & target & "\": " &
           osErrorMsg(OSErrorCode(err.errorCode))
       else:
         "E344: Can't find directory \"" & target & "\" in cdpath"
+    )
     return
 
   let newDir =
@@ -89,11 +90,10 @@ proc changeDirectory(e: Editor, path: Option[string]) =
   e.state.statusMessage = newDir
 
 proc printWorkingDirectory(e: Editor) =
-  e.state.statusMessage =
-    try:
-      getCurrentDir()
-    except OSError:
-      "E187: Directory unknown"
+  try:
+    e.state.statusMessage = getCurrentDir()
+  except OSError:
+    e.state.failCommand("E187: Directory unknown")
 
 proc processMiscResult*(e: Editor, r: HandlerResult, activeBuffer: TextBuffer): bool =
   ## Handle misc side-effect kinds. Returns true to continue.
@@ -162,7 +162,7 @@ proc processMiscResult*(e: Editor, r: HandlerResult, activeBuffer: TextBuffer): 
   of hrBuild:
     let filePath = activeBuffer.fullPathString
     if filePath.len == 0:
-      e.state.statusMessage = "Build error: File not saved"
+      e.state.failCommand("Build error: File not saved")
       logError("handler", "Build failed: No file path")
     else:
       e.submitBuild(

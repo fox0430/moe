@@ -126,14 +126,15 @@ proc processBackupResult*(e: Editor, r: HandlerResult): bool =
           -1
       if srcIdx < 0:
         # No source buffer: refuse rather than overwrite the file without undo.
-        e.state.statusMessage = "Cannot restore: source buffer not found"
+        e.state.failCommand("Cannot restore: source buffer not found")
         return true
       let srcBuf = e.buffers[srcIdx]
       if srcBuf.fullPath.isSome and
           srcBuf.fullPath.get.isExcludedFromBackup(e.config.autoBackup):
-        e.state.statusMessage =
+        e.state.failCommand(
           "Cannot restore: the file is in a directory excluded from backup, " &
-          "so its current content could not be kept"
+            "so its current content could not be kept"
+        )
         return true
 
       # Same write gate as `:wa`: restore must not pick which buffer's edits survive.
@@ -144,8 +145,9 @@ proc processBackupResult*(e: Editor, r: HandlerResult): bool =
           "restore",
           "Restore refused for " & sourcePath & ": " & decision.refusal.message,
         )
-        e.state.statusMessage =
+        e.state.failCommand(
           "Cannot restore: " & restoreRefusalMessage(decision.refusal)
+        )
         return true
 
       let previousContent = srcBuf.getFileContent()
@@ -161,8 +163,9 @@ proc processBackupResult*(e: Editor, r: HandlerResult): bool =
             "restore",
             "Cannot safely snapshot current file " & sourcePath & ": " & ex.msg,
           )
-          e.state.statusMessage =
+          e.state.failCommand(
             "Cannot restore: failed to read the current file safely: " & ex.msg
+          )
           return true
       let sourceWasExternallyModified = srcBuf.isExternallyModified()
       var restoredContent: string
@@ -174,8 +177,9 @@ proc processBackupResult*(e: Editor, r: HandlerResult): bool =
           "restore",
           "Restore refused for " & sourcePath & ": " & writeGateNow.refusal.message,
         )
-        e.state.statusMessage =
+        e.state.failCommand(
           "Cannot restore: " & restoreRefusalMessage(writeGateNow.refusal)
+        )
         return true
       if bkState.restoreBackup(
         backupIndex, restoredContent, writePremise(writeGateNow.expectAbsent, false)
@@ -201,12 +205,14 @@ proc processBackupResult*(e: Editor, r: HandlerResult): bool =
               sourcePath, sourceWasExternallyModified or externalChangePreserved
             )
             if externalChangePreserved:
-              e.state.statusMessage =
+              e.state.failCommand(
                 "Backup restore cancelled; source file changed externally"
+              )
             else:
-              e.state.statusMessage =
+              e.state.failCommand(
                 "Backup restore cancelled; failed to " & recoveryContext & ": " &
-                safetyBackupResult.error
+                  safetyBackupResult.error
+              )
           else:
             srcBuf.refreshRollbackFileMetadata(sourcePath, true)
             logError(
@@ -214,9 +220,10 @@ proc processBackupResult*(e: Editor, r: HandlerResult): bool =
               "Failed to " & recoveryContext & " and roll back " & sourcePath & ": " &
                 safetyBackupResult.error & "; rollback: " & rollbackResult.error,
             )
-            e.state.statusMessage =
+            e.state.failCommand(
               "Backup restore failed and could not " & recoveryContext & ": " &
-              rollbackResult.error
+                rollbackResult.error
+            )
         else:
           # Reload the source buffer from the restored file on disk
           let textResult = srcBuf.loadFile(sourcePath)
@@ -251,11 +258,13 @@ proc processBackupResult*(e: Editor, r: HandlerResult): bool =
                 sourcePath, sourceWasExternallyModified or externalChangePreserved
               )
               if externalChangePreserved:
-                e.state.statusMessage =
+                e.state.failCommand(
                   "Backup restore cancelled; source file changed externally"
+                )
               else:
-                e.state.statusMessage =
+                e.state.failCommand(
                   "Backup restore rolled back after reload failure: " & textResult.error
+                )
             else:
               srcBuf.refreshRollbackFileMetadata(sourcePath, true)
               logError(
@@ -263,15 +272,16 @@ proc processBackupResult*(e: Editor, r: HandlerResult): bool =
                 "Failed to reload restored backup and roll back " & sourcePath & ": " &
                   textResult.error & "; rollback: " & rollbackResult.error,
               )
-              e.state.statusMessage =
+              e.state.failCommand(
                 "Restored but failed to reload or roll back: " & textResult.error
+              )
         # Refresh the list so the new safety backup is visible.
         bkState.refresh()
         activeWin.setView(bkState.createBackupManagerTextBuffer())
         activeWin.cursor.line = min(bkState.selectedIndex + 1, activeWin.buffer.len - 1)
         activeWin.cursor.column = 0
       else:
-        e.state.statusMessage = "Failed to restore backup"
+        e.state.failCommand("Failed to restore backup")
     return true
   of hrBackupManagerDelete:
     # Delete the selected backup
@@ -286,7 +296,7 @@ proc processBackupResult*(e: Editor, r: HandlerResult): bool =
         activeWin.cursor.line = min(bkState.selectedIndex + 1, activeWin.buffer.len - 1)
         activeWin.cursor.column = 0
       else:
-        e.state.statusMessage = "Failed to delete backup"
+        e.state.failCommand("Failed to delete backup")
     return true
   of hrBackupManagerOpenDiff:
     # Open diff viewer for the selected backup
@@ -314,7 +324,7 @@ proc processBackupResult*(e: Editor, r: HandlerResult): bool =
         e.state.previousMode = e.state.mode
         e.setMode(EditorMode.DiffViewer)
         if dvState.errorMessage.len > 0:
-          e.state.statusMessage = "Diff error: " & dvState.errorMessage
+          e.state.failCommand("Diff error: " & dvState.errorMessage)
     return true
   else:
     return true # Not a backup-manager kind; caller misrouted (defensive)

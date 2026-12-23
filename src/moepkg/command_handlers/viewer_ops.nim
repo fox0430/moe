@@ -124,13 +124,14 @@ proc processViewerResult*(e: Editor, r: HandlerResult): bool =
     # The path is LSP-server-sourced; refuse obviously invalid values even
     # though the items are already validated when the viewer is built.
     if r.jumpToPath.len == 0 or '\0' in r.jumpToPath:
-      e.state.statusMessage = "Invalid reference target path"
+      e.state.failCommand("Invalid reference target path")
       return true
     let win = e.activeWindow
     let openWindow =
       win.modeState.kind == mskReferences and win.modeState.references.openWindowOnJump
     discard e.leaveViewerModeForJump(EditorMode.References)
-    discard e.jumpToLspPosition(r.jumpToPath, r.jumpToLine, r.jumpToColumn, openWindow)
+    if not e.jumpToLspPosition(r.jumpToPath, r.jumpToLine, r.jumpToColumn, openWindow):
+      e.state.beep()
     return true
   of hrDocumentSymbolQuit:
     e.leaveViewerMode(EditorMode.DocumentSymbol)
@@ -143,8 +144,9 @@ proc processViewerResult*(e: Editor, r: HandlerResult): bool =
       else:
         ""
     discard e.leaveViewerModeForJump(EditorMode.DocumentSymbol)
-    if filePath.len > 0:
-      discard e.jumpToLspPosition(filePath, r.symbolLine, r.symbolColumn)
+    if filePath.len > 0 and
+        not e.jumpToLspPosition(filePath, r.symbolLine, r.symbolColumn):
+      e.state.beep()
     return true
   of hrCallHierarchyQuit:
     e.leaveViewerMode(EditorMode.CallHierarchy)
@@ -154,12 +156,12 @@ proc processViewerResult*(e: Editor, r: HandlerResult): bool =
     # open a buffer, so anything else is refused here.
     let pathRes = lsp_service.validateLocalFileUri(r.callHierarchyJumpUri)
     if pathRes.isErr:
-      e.state.statusMessage = "Cannot jump to non-file location: " & pathRes.error
+      e.state.failCommand("Cannot jump to non-file location: " & pathRes.error)
       return true
     let path = pathRes.get
     discard e.leaveViewerModeForJump(EditorMode.CallHierarchy)
-    discard
-      e.jumpToLspPosition(path, r.callHierarchyJumpLine, r.callHierarchyJumpColumn)
+    if not e.jumpToLspPosition(path, r.callHierarchyJumpLine, r.callHierarchyJumpColumn):
+      e.state.beep()
     return true
   of hrCallHierarchyRequestIncoming:
     # Request incoming calls for selected item
@@ -177,7 +179,7 @@ proc processViewerResult*(e: Editor, r: HandlerResult): bool =
     discard e.leaveViewerModeForJump(EditorMode.BufferManager)
     let activated = e.tryActivateBuffer(r.selectBufferId)
     if activated.isErr:
-      e.state.statusMessage = activated.error
+      e.state.failCommand(activated.error)
     return true
   of hrBufferManagerDeleteBuffer:
     # closeBuffer refuses a modified buffer or a running job as :bd does, and
@@ -190,18 +192,17 @@ proc processViewerResult*(e: Editor, r: HandlerResult): bool =
         if deleteResult.isErr:
           # There is no `!` here to add; name the command that has one.
           let force = ":bd! " & $deleteId.int
-          e.state.statusMessage =
+          e.state.failCommand(
             if e.isJobRunning(deleteId):
               "Job still running (use " & force & " to end it)"
             elif e.bufferById(deleteId).get.isModified:
               "No write since last change (use " & force & " to override)"
             else:
               deleteResult.error
-          e.state.beep()
+          )
     else:
       # Cannot delete the only buffer
-      e.state.statusMessage = "Cannot delete the last buffer"
-      e.state.beep()
+      e.state.failCommand("Cannot delete the last buffer")
     return true
   of hrBookmarkManagerQuit:
     e.leaveViewerMode(EditorMode.BookmarkManager)
@@ -212,7 +213,7 @@ proc processViewerResult*(e: Editor, r: HandlerResult): bool =
     discard e.leaveViewerModeForJump(EditorMode.BookmarkManager)
     let landing = e.resolveBuffer(r.bookmarkJumpBufferId)
     if landing.isErr:
-      e.state.statusMessage = landing.error
+      e.state.failCommand(landing.error)
       return true
     # As a mark in Vim, a bookmark is a jump in the same buffer too.
     e.addToJumpList(e.state.jumpHere)
@@ -283,7 +284,7 @@ proc processViewerResult*(e: Editor, r: HandlerResult): bool =
     # Resolve startPath in the window the filer will cover, not the sidebar.
     let routed = e.leaveSidebar()
     if routed.isErr:
-      e.state.statusMessage = "Failed to open filer: " & routed.error
+      e.state.failCommand("Failed to open filer: " & routed.error)
       return true
     # Tear down the viewer so startPath resolves from the underlying file.
     e.closeLiveViewer(veMakeWay)
@@ -309,7 +310,7 @@ proc processViewerResult*(e: Editor, r: HandlerResult): bool =
     let loadResult = e.enterRecentFileMode()
     if loadResult.isErr:
       logError("handler", "Failed to enter Recent File mode: " & loadResult.error)
-      e.state.statusMessage = "Error: " & loadResult.error
+      e.state.failCommand("Error: " & loadResult.error)
     else:
       e.state.statusMessage = ""
     return true
@@ -330,7 +331,7 @@ proc processViewerResult*(e: Editor, r: HandlerResult): bool =
       vpHSplit,
     )
     if enterResult.isErr:
-      e.state.statusMessage = "Failed to open log: " & enterResult.error
+      e.state.failCommand("Failed to open log: " & enterResult.error)
     return true
   of hrLspLog:
     if e.focusExistingViewerWindow(EditorMode.LogViewer):
@@ -349,7 +350,7 @@ proc processViewerResult*(e: Editor, r: HandlerResult): bool =
       vpHSplit,
     )
     if enterResult.isErr:
-      e.state.statusMessage = "Failed to open LSP log: " & enterResult.error
+      e.state.failCommand("Failed to open LSP log: " & enterResult.error)
     return true
   of hrEnterHelpViewer:
     if e.focusExistingViewerWindow(EditorMode.Help):
@@ -362,7 +363,7 @@ proc processViewerResult*(e: Editor, r: HandlerResult): bool =
       vpHSplit,
     )
     if enterResult.isErr:
-      e.state.statusMessage = "Failed to open help: " & enterResult.error
+      e.state.failCommand("Failed to open help: " & enterResult.error)
     return true
   of hrEnterBufferManager:
     let bmState = newBufferManagerState()
@@ -375,7 +376,7 @@ proc processViewerResult*(e: Editor, r: HandlerResult): bool =
       vpInPlace,
     )
     if entered.isErr:
-      e.state.statusMessage = "Failed to open buffer manager: " & entered.error
+      e.state.failCommand("Failed to open buffer manager: " & entered.error)
     return true
   of hrEnterBookmarkManager:
     let bkmState = newBookmarkManagerState()
@@ -387,7 +388,7 @@ proc processViewerResult*(e: Editor, r: HandlerResult): bool =
       vpInPlace,
     )
     if entered.isErr:
-      e.state.statusMessage = "Failed to open bookmark manager: " & entered.error
+      e.state.failCommand("Failed to open bookmark manager: " & entered.error)
     return true
   of hrEnterBackupManager:
     if e.focusExistingViewerWindow(EditorMode.BackupManager):
@@ -403,7 +404,7 @@ proc processViewerResult*(e: Editor, r: HandlerResult): bool =
       vpVSplit,
     )
     if enterResult.isErr:
-      e.state.statusMessage = "Failed to open backup manager: " & enterResult.error
+      e.state.failCommand("Failed to open backup manager: " & enterResult.error)
     return true
   of hrEnterRecoveryManager:
     # An unnamed buffer has no file to ask about, so the list widens to every
@@ -451,7 +452,7 @@ proc processViewerResult*(e: Editor, r: HandlerResult): bool =
       vpVSplit,
     )
     if enterResult.isErr:
-      e.state.statusMessage = "Failed to open recovery manager: " & enterResult.error
+      e.state.failCommand("Failed to open recovery manager: " & enterResult.error)
     return true
   of hrEnterTerminal:
     # Capture previousMode before teardown.

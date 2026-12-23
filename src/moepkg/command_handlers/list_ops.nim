@@ -149,7 +149,7 @@ proc processConflictJumpResult*(e: Editor, r: HandlerResult): bool =
       e.activeWindow.cursor.column = 0
       e.updateViewportForCursor(e.cursor)
     else:
-      e.state.statusMessage = "No next git conflict"
+      e.state.failCommand("No next git conflict")
     return true
   of hrConflictPrev:
     let buf = e.activeBuffer()
@@ -160,7 +160,7 @@ proc processConflictJumpResult*(e: Editor, r: HandlerResult): bool =
       e.activeWindow.cursor.column = 0
       e.updateViewportForCursor(e.cursor)
     else:
-      e.state.statusMessage = "No previous git conflict"
+      e.state.failCommand("No previous git conflict")
     return true
   else:
     return true # Not a conflict-jump kind; caller misrouted (defensive)

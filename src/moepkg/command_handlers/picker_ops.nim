@@ -39,8 +39,7 @@ proc processPickerEnter*(e: Editor, r: HandlerResult): bool =
   let spec = r.pickerSpec
   if spec.resume:
     if not e.state.resumePickerOverlay(e.activeWindow):
-      e.state.statusMessage = "No picker to resume"
-      e.state.beep()
+      e.state.failCommand("No picker to resume")
       return true
     # The buffers closed and the files removed since it was left are gone
     # from it. Not for a source listed on threads, as the files and a
@@ -68,8 +67,7 @@ proc processPickerEnter*(e: Editor, r: HandlerResult): bool =
   else:
     let contents = e.collectPickerItems(spec)
     if contents.isErr:
-      e.state.statusMessage = contents.error
-      e.state.beep()
+      e.state.failCommand(contents.error)
       return true
     let session = PickerSession(
       title: contents.get.title,
@@ -96,8 +94,7 @@ proc processPickerOpen*(
   # A buffer gone since the list was made fails before the viewer goes, as
   # Vim's `:b` of one leaves all as it was.
   if subject.isBuffer and e.bufferIndexById(subject.id) < 0:
-    e.state.statusMessage = "Buffer no longer available"
-    e.state.beep()
+    e.state.failCommand("Buffer no longer available")
     return true
   discard e.goToWindow(r.pickerOrigin)
   if e.activeWindow.viewerEntry.isSome:
@@ -110,6 +107,5 @@ proc processPickerOpen*(
     subject.path = subject.path.shortName
   let opened = e.jumpTo(subject, at, r.pickerPlacement, asSplitFile = true)
   if opened.isErr:
-    e.state.statusMessage = opened.error
-    e.state.beep()
+    e.state.failCommand(opened.error)
   true

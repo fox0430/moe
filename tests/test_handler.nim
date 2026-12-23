@@ -16732,13 +16732,13 @@ suite "List commands in a viewer":
     check e.state.statusMessage == "No external commands are running"
 
 suite "One-shot commands in a viewer":
-  for (cmd, message) in [
-    (":theme default", "Theme changed to: default"),
-    (":lsprestart", "LSP is not enabled"),
-    (":putconfigfile", "Config written: "),
-    (":theme nonexistent", "Theme not found: nonexistent"),
-    (":build", "Build error: File not saved"),
-    (":lspfold", "LSP not enabled"),
+  for (cmd, message, outcome) in [
+    (":theme default", "Theme changed to: default", roContinue),
+    (":lsprestart", "LSP is not enabled", roContinue),
+    (":putconfigfile", "Config written: ", roContinue),
+    (":theme nonexistent", "Theme not found: nonexistent", roAbort),
+    (":build", "Build error: File not saved", roAbort),
+    (":lspfold", "LSP not enabled", roContinue),
   ]:
     test cmd & " keeps the viewer it was typed from":
       withTempHome(tmpDir):
@@ -16747,7 +16747,7 @@ suite "One-shot commands in a viewer":
         e.config.theme.kind = tkDefault
         e.config.theme.path = ""
 
-        check e.executeCommandOverlay(cmd) == roContinue
+        check e.executeCommandOverlay(cmd) == outcome
 
         check e.state.statusMessage.startsWith(message)
         check e.currentMode == EditorMode.Filer
@@ -16804,7 +16804,7 @@ suite "Change directory command":
 
   test ":cd - goes back to the previous directory":
     let e = createTestEditorWithBuffer("hello")
-    check e.executeCommandOverlay(":cd -") == roContinue
+    check e.executeCommandOverlay(":cd -") == roAbort
     check e.state.statusMessage == "E186: No previous directory"
     check getCurrentDir() == startDir
 
@@ -16821,7 +16821,7 @@ suite "Change directory command":
 
   test ":cd to a missing directory stays":
     let e = createTestEditorWithBuffer("hello")
-    check e.executeCommandOverlay(":cd " & tempRoot / "missing") == roContinue
+    check e.executeCommandOverlay(":cd " & tempRoot / "missing") == roAbort
     check e.state.statusMessage ==
       "E344: Can't find directory \"" & tempRoot / "missing" & "\" in cdpath"
     check getCurrentDir() == startDir
@@ -16892,7 +16892,7 @@ suite "Change directory command":
     check e.executeCommandOverlay(":cd " & tempRoot / "sub") == roContinue
     removeDir(tempRoot / "a")
 
-    check e.executeCommandOverlay(":cd -") == roContinue
+    check e.executeCommandOverlay(":cd -") == roAbort
     check e.state.statusMessage ==
       "E344: Can't find directory \"" & tempRoot / "a" & "\" in cdpath"
     check getCurrentDir() == tempRoot / "sub"
@@ -16907,7 +16907,7 @@ suite "Change directory command":
     if geteuid() == 0:
       skip()
     else:
-      check e.executeCommandOverlay(":cd " & locked) == roContinue
+      check e.executeCommandOverlay(":cd " & locked) == roAbort
       check e.state.statusMessage ==
         "Can't change directory to \"" & locked & "\": " &
         osErrorMsg(OSErrorCode(posix.EACCES))
@@ -17047,7 +17047,7 @@ suite "Print working directory command":
     setCurrentDir(tempRoot / "gone")
     removeDir(tempRoot / "gone")
 
-    check e.executeCommandOverlay(":pwd") == roContinue
+    check e.executeCommandOverlay(":pwd") == roAbort
     check e.state.statusMessage == "E187: Directory unknown"
 
 suite "A middle-click paste below a fold's last line":
