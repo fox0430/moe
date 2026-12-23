@@ -937,9 +937,29 @@ proc enterTerminalInActiveWindow*(e: Editor, command: string) =
 
     discard e.installTerminalSession(termResult.get, command)
 
+proc currentThemeName(): string =
+  ## The name `:theme` finds the theme file drawn by, the path of one it does
+  ## not find by its file name, or the setting for the VS Code theme.
+  case themeInUse.kind
+  of tkDefault:
+    DefaultThemeName
+  of tkVscode:
+    "vscode (Theme.kind)"
+  of tkConfig:
+    let
+      path = themeInUse.path
+      name = path.splitFile.name
+    # `:theme` takes one word, and "default" is always the built-in theme.
+    if name != DefaultThemeName and not name.contains(Whitespace) and
+        sameFileEntity(findUserTheme(name), path): name else: path
+
 proc applyThemeCommand*(e: Editor, themeName: string) =
   ## Apply a `:theme` selection via `setTheme` so `config.theme`, the theme
   ## file watched and `themeColors` stay in sync before saveConfigToToml.
+  ## Without a name, show the current theme as Vim's `:colorscheme` does.
+  if themeName.len == 0:
+    e.state.statusMessage = currentThemeName()
+    return
   let theme =
     if themeName == DefaultThemeName:
       ThemeConfig(kind: tkDefault)

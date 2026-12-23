@@ -1606,7 +1606,7 @@ Available command names:
 | config | Configuration mode |
 | putconfigfile | Write sample config file |
 | man | Show manual |
-| theme | Change theme |
+| theme | Show or change theme |
 | terminal | Open terminal |
 | only | Close all other windows |
 | lsplog | LSP log viewer |
@@ -1993,6 +1993,8 @@ Notes:
 |:-----------------------------|:-----------------------------|:---------------------------|:---------------------------|
 | kind | ThemeKind | config | Theme kind |
 | path | string | ~/.config/moe/themes/dark.toml | A path of user theme, relative to the directory of `moerc.toml` unless absolute. A missing file is created with the default colors only for an absolute (or `~`) path. Also Please set `"config"` to `Theme.kind`. |
+
+`:theme` without a name shows the current theme: its name, or the path of a theme file that `:theme <name>` does not find by its file name. A file with invalid entries is still shown by its name, though `:theme <name>` refuses to load it. It is `default` when the configured theme failed to load and no earlier version of the file was in use, and `vscode (Theme.kind)` for the VS Code theme.
 
 `:theme <name>` searches for `<name>.toml` in the following locations (in order):
 

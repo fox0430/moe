@@ -693,20 +693,31 @@ proc themeColorsEdited*(): bool =
 # palette; then it only leaves out the channels linked to their fallback.
 var themeSource*: ThemeSource
 
+# The theme `themeColors` are drawn from, with the path of its file resolved:
+# the default theme when the [Theme] setting did not load. Global as the colors.
+var themeInUse*: ThemeConfig = ThemeConfig(kind: tkDefault)
+
 type ThemeSnapshot* = object
   ## The loaded theme as a whole, to put back after a temporary load.
   colors: ThemeColors
   fileColors: Option[ThemeColors]
   source: ThemeSource
+  theme: ThemeConfig
 
 proc snapshotTheme*(): ThemeSnapshot =
-  ThemeSnapshot(colors: themeColors, fileColors: themeFileColors, source: themeSource)
+  ThemeSnapshot(
+    colors: themeColors,
+    fileColors: themeFileColors,
+    source: themeSource,
+    theme: themeInUse,
+  )
 
 proc restoreTheme*(snapshot: ThemeSnapshot) =
   ## Put back what `snapshotTheme` took, as a theme change.
   setThemeColors(snapshot.colors)
   themeFileColors = snapshot.fileColors
   themeSource = snapshot.source
+  themeInUse = snapshot.theme
 
 proc sharedStatusLineSource*(colors: ThemeColors): ThemeSource
 proc sourceFor*(source: ThemeSource, colors: ThemeColors): ThemeSource
@@ -723,6 +734,7 @@ proc writeThemeToml*(
 ): Result[string, string]
 
 proc useTheme(theme: ThemeConfig, colors: ThemeColors, source: ThemeSource) =
+  ## Draw in `theme`, whose path is resolved.
   setThemeColors(colors)
   themeFileColors =
     if theme.kind == tkConfig:
@@ -730,11 +742,13 @@ proc useTheme(theme: ThemeConfig, colors: ThemeColors, source: ThemeSource) =
     else:
       none(ThemeColors)
   themeSource = source
+  themeInUse = theme
 
 proc useDefaultTheme() =
   initDefaultTheme()
   themeFileColors = none(ThemeColors)
   themeSource = ThemeSource().withFallbackLinks(themeColors)
+  themeInUse = ThemeConfig(kind: tkDefault)
 
 proc seedsMissingTheme*(path: string): bool =
   ## Whether a missing theme file [Theme] `path` names is created with the
@@ -839,7 +853,11 @@ proc useThemeSource*(
       let loaded =
         loadThemeWithSource(theme, configDir, reported, sources.theme.content)
       if loaded.isOk:
-        useTheme(theme, loaded.get[0], loaded.get[1])
+        useTheme(
+          ThemeConfig(kind: tkConfig, path: sources.theme.path),
+          loaded.get[0],
+          loaded.get[1],
+        )
         return
     elif theme.path.len == 0:
       let loaded = loadThemeWithSource(theme, configDir, vr)
@@ -904,7 +922,9 @@ proc showTheme*(theme: ThemeConfig, configDir: string, vr: var ValidationResult)
   let loaded = loadThemeWithSource(theme, configDir, vr)
   if loaded.isErr:
     return false
-  useTheme(theme, loaded.get[0], loaded.get[1])
+  var shown = theme
+  shown.path = resolveThemePath(theme.path, configDir)
+  useTheme(shown, loaded.get[0], loaded.get[1])
   true
 
 # Serializers

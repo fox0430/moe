@@ -138,6 +138,19 @@ suite "Theme preview on the command line":
       check background() == original
       check not isThemePreviewActive()
 
+  test "A line Enter refuses previews nothing":
+    withTempHome(home):
+      writeTheme(home, "red", "#aa0000")
+      let e = newPreviewEditor()
+      let original = background()
+
+      e.press(":theme! red")
+      check background() == original
+      check not isThemePreviewActive()
+      e.press("<Enter>")
+      check e.state.statusMessage == "E477: No ! allowed"
+      check background() == original
+
   test "A theme loaded meanwhile stays after Esc":
     withTempHome(home):
       writeTheme(home, "red", "#aa0000")

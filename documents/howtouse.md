@@ -1036,6 +1036,7 @@ bool, open the enum popup, or start editing an int/float/string/color.
 | `tabmove {number\|+N\|-N\|$\|#}` | Move the tab page after the one numbered (0 for first), N to the right or left, last, or after the one last gone from |
 | `tabs` | List the tab pages and their windows |
 | `theme themeName` | Change color theme; e.g. `theme dark` |
+| `theme` | Show the current color theme |
 | `sy[ntax] on\|off` | Turn syntax highlighting on (or `enable`) or off everywhere |
 | `noh[lsearch]` | Hide search highlights until the next search |
 | `stripwhitespace` | Delete trailing spaces |

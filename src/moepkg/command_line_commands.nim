@@ -937,7 +937,8 @@ const CommandLineCommandTable*: seq[CommandLineCommandSpec] = @[
     helpEntries: @[
       HelpEntry(
         syntax: "theme themeName", description: "Change color theme; e.g. `theme dark`"
-      )
+      ),
+      HelpEntry(syntax: "theme", description: "Show the current color theme"),
     ],
     action: some(claTheme),
     isCanonicalLong: true,
