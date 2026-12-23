@@ -14,10 +14,7 @@ proc syncIndentFolds*(state: EditorState, buffer: TextBuffer) =
   ## keep them up to date.
   if buffer.isNil or buffer.foldMethod != fmIndent:
     return
-  let
-    tabStop = state.tabStop(buffer)
-    shiftWidth = state.shiftWidth(buffer)
-  buffer.syncIndentFolds(if shiftWidth > 0: shiftWidth else: tabStop, tabStop)
+  buffer.syncIndentFolds(state.effectiveShiftWidth(buffer), state.tabStop(buffer))
 
 proc opensFolds*(state: EditorState): bool =
   state.keyTyped and state.pendingInput.pendingOperator.isNone

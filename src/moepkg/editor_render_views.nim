@@ -116,7 +116,11 @@ proc clampDetachedViewport(e: Editor, window: EditorWindow, layout: WindowLayout
   window.viewport.topLine = clamp(window.viewport.topLine, 0, textBuffer.len - 1)
   if layout.effectiveLineWrap:
     let rowLayout = initRowLayout(
-      textBuffer, window.wrapCountCache, true, layout.textAreaWidth, e.tabStop
+      textBuffer,
+      window.wrapCountCache,
+      true,
+      layout.textAreaWidth,
+      e.state.tabStop(textBuffer),
     )
     window.viewport.topWrapOffset = clamp(
       window.viewport.topWrapOffset, 0, rowLayout.lineRows(window.viewport.topLine) - 1
@@ -296,8 +300,14 @@ proc advanceLayoutForFrame*(e: Editor, area: Rect) =
         activeCursorInViewport = e.cursorIsInViewport(window, layout)
     else:
       adjustViewportForCursor(
-        window.viewport, window.cursor, layout.adjustHeight, layout.textAreaWidth,
-        layout.effectiveLineWrap, window.buffer, e.tabStop, window.wrapCountCache,
+        window.viewport,
+        window.cursor,
+        layout.adjustHeight,
+        layout.textAreaWidth,
+        layout.effectiveLineWrap,
+        window.buffer,
+        e.state.tabStop(window.buffer),
+        window.wrapCountCache,
         window.cursorOnTabEnd,
       )
 

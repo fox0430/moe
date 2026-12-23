@@ -71,9 +71,18 @@ proc processDebugResult*(e: Editor, r: HandlerResult): bool =
       debugConfig.search.enable,
     )
     generateDisplayInfo(
-      debugLines, e.showStatusLine, e.multiStatusLine, e.showLineNumbers,
-      e.showCursorLine, e.showSyntax, e.showIndentationLines, e.showSidebar,
-      e.scrollbarWidth, e.showModifiedLines, e.lineWrap, e.tabStop,
+      debugLines,
+      e.showStatusLine,
+      e.multiStatusLine,
+      e.showLineNumbers,
+      e.showCursorLine,
+      e.showSyntax,
+      e.showIndentationLines,
+      e.showSidebar,
+      e.scrollbarWidth,
+      e.showModifiedLines,
+      e.lineWrap,
+      e.state.tabStop(e.tabBuffer(e.activeWindow)),
       debugConfig.editorView.enable,
     )
     generateMacroInfo(

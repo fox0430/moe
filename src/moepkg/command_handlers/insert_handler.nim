@@ -268,9 +268,9 @@ proc handleTab*(
   ## When expandTab is true, aligns to the next softTabStop boundary
   let pos = state.cursor
 
-  if state.expandTab:
+  if state.expandTab(buffer):
     # Insert spaces to align to next softTabStop boundary
-    let sts = effectiveSoftTabStop(state)
+    let sts = state.effectiveSoftTabStop(buffer)
     let tabWidth = max(1, sts) # Ensure at least 1 space
     let spacesToInsert = tabWidth - (pos.column mod tabWidth)
     let spaces = " ".repeat(spacesToInsert)

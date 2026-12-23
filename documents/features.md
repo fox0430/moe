@@ -250,6 +250,8 @@ Supported properties:
 
 Per-buffer overrides are automatically applied when switching between windows, so different files can have different settings simultaneously.
 
+`:set tabstop`, `:set shiftwidth` and `:set expandtab` win over `.editorconfig` in the buffer they are typed in, and `.editorconfig` wins over the configuration file. `:e` or `:e!` without a file name, or a `:q!` that discards the buffer's changes, drops what `:set` gave the buffer, which goes back to `.editorconfig`, or else to the current default. That default is the last value given with `:set`, if any, not the one in the configuration file. A reload because another program changed the file keeps what `:set` gave the buffer.
+
 ## Buffer Backends
 
 moe supports multiple buffer backend implementations. Each backend offers different performance characteristics suited to different editing scenarios. You can configure the default backend in `moerc.toml`.

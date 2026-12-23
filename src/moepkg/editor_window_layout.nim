@@ -227,7 +227,7 @@ proc renderedCellPos*(
     column,
     e.lineWrap,
     e.wrapWidth(window),
-    e.tabStop,
+    e.state.tabStop(window.buffer),
     window.viewport.leftCell,
     onTabEnd,
   )
@@ -246,7 +246,7 @@ proc rowLayoutFor*(
     wrapCache,
     e.lineWrap,
     wrapWidthFor(viewportWidth, gutterAndScrollbar),
-    e.tabStop,
+    e.state.tabStop(buffer),
   )
 
 proc calculateWindowCursor*(

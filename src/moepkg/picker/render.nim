@@ -325,12 +325,14 @@ proc renderPickerPreview*(
       searchOnTop: view.ofSearch,
       hasNoCursor: true,
     )
-  let leftCell = view.previewLeftCell(rect.width - 1, rect.height, e.tabStop)
+  let
+    tabStop = e.state.tabStop(view.buffer)
+    leftCell = view.previewLeftCell(rect.width - 1, rect.height, tabStop)
   # None until they are found, rather than those of another screen.
   var matches: PreviewMatches
   if view.search.isSome and
       e.state.picker.preview.matches.key ==
-      view.previewMatchKey(rect.width - 1, rect.height, e.tabStop):
+      view.previewMatchKey(rect.width - 1, rect.height, tabStop):
     matches = e.state.picker.preview.matches
   let mark = getThemeStyle(EditorColorPairIndex.pickerPreviewLine).bg
   for i in 0 ..< rect.height:
@@ -350,7 +352,7 @@ proc renderPickerPreview*(
         shared.text
 
       let
-        shown = text.shownFrom(leftCell, rect.width - 1, e.tabStop)
+        shown = text.shownFrom(leftCell, rect.width - 1, tabStop)
         lineEnd = shared.charLen
       var precomputed = e.linePrecomputed(
         lines,

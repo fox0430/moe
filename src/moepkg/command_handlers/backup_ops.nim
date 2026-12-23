@@ -299,9 +299,19 @@ proc processBackupResult*(e: Editor, r: HandlerResult): bool =
         # The initial presentation follows [DiffViewer] config.
         let initialMode =
           if e.config.diffViewer.sideBySide: dvmSideBySide else: dvmUnified
+        # The source file's own 'tabstop': the window shows the listing.
+        let srcIndex = e.findBufferByPath(bkState.sourceFilePath)
+        let srcBuf =
+          if srcIndex >= 0:
+            e.buffers[srcIndex]
+          else:
+            nil
         let dvState = initDiffViewerState(
-          bkState.sourceFilePath, entry.fullPath, initialMode,
-          e.config.diffViewer.wordHighlight, e.tabStop,
+          bkState.sourceFilePath,
+          entry.fullPath,
+          initialMode,
+          e.config.diffViewer.wordHighlight,
+          e.state.tabStop(srcBuf),
         )
         # Size by the text area so the gutter cannot clip the right column.
         let textWidth = e.diffViewerTextWidth(activeWin, dvState)

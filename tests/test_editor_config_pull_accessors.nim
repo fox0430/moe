@@ -558,7 +558,7 @@ suite "EditorState - per-buffer .editorconfig overrides for tabStop/shiftWidth/e
     check e.state.shiftWidth == 3
     check e.state.expandTab == false
 
-  test "setter writes through override so getter returns the new value":
+  test "setter wins over .editorconfig and leaves it, so getter returns the new value":
     let e = mkEditor()
     e.config.standard.tabStop = 2
     e.config.standard.shiftWidth = 2
@@ -575,9 +575,10 @@ suite "EditorState - per-buffer .editorconfig overrides for tabStop/shiftWidth/e
     check e.state.tabStop == 8
     check e.state.shiftWidth == 6
     check e.state.expandTab == false
-    check e.activeBuffer.editorConfig.get.tabStop == some(8)
-    check e.activeBuffer.editorConfig.get.shiftWidth == some(6)
-    check e.activeBuffer.editorConfig.get.expandTab == some(false)
+    check e.activeBuffer.localIndent ==
+      LocalIndent(tabStop: some(8), shiftWidth: some(6), expandTab: some(false))
+    check e.activeBuffer.editorConfig.get ==
+      BufferEditorConfig(tabStop: some(4), shiftWidth: some(4), expandTab: some(true))
 
   test "state.tabStop is safe when activeWindow is nil":
     let s = EditorState(config: newEditorConfig())

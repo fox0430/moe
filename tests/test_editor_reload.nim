@@ -99,6 +99,32 @@ suite "editor_reload - maybeReloadExternallyModifiedFile":
     check e.activeBuffer.getLine(0) == "changed on disk"
     check e.state.statusMessage == "File reloaded: " & path
 
+  test "keeps what :set gave the buffer, and rereads .editorconfig":
+    let dir = getTempDir() / "moe_test_reload_keeps_set_indent"
+    createDir(dir)
+    defer:
+      removeDir(dir)
+    let path = dir / "a.txt"
+    writeFile(dir / ".editorconfig", "root = true\n\n[*]\nindent_size = 2\n")
+    writeFile(path, "original")
+    let e = createTestEditor()
+    check e.loadFile(path).isOk
+    e.shiftWidth = 8
+    check e.tabStop == 2
+
+    writeFile(dir / ".editorconfig", "root = true\n\n[*]\nindent_size = 4\n")
+    e.activeBuffer.applyFileStamp(presentStamp(getTime() - 24.hours, 0))
+    writeFile(path, "changed on disk")
+    e.state.timing.lastFileModCheck = pastMonoTime(5000)
+    e.maybeReloadExternallyModifiedFile()
+    check e.activeBuffer.getLine(0) == "changed on disk"
+    check e.shiftWidth == 8
+    check e.tabStop == 4
+
+    # `:e!` goes back to .editorconfig.
+    check e.reloadCurrentFile().isOk
+    check e.shiftWidth == 4
+
   test "reloads a clean buffer when a file appears under its name":
     # `:e nofile` baselines against absence; an appearing file is a change.
     let e = createTestEditor()
@@ -364,6 +390,33 @@ suite "editor_reload - reloadCurrentFile":
     check result.isOk
     check e.activeBuffer.getLine(0) == "reloaded content"
     check e.state.statusMessage == "File reloaded: " & path
+
+  test "drops what :set gave the buffer":
+    let e = createTestEditor()
+    let path = getTempDir() / "moe_test_reload_local_indent.txt"
+    writeFile(path, "original")
+    defer:
+      removeFile(path)
+    discard e.loadFile(path)
+    e.shiftWidth = 8
+    e.config.standard.shiftWidth = 4
+    check e.shiftWidth == 8
+    check e.reloadCurrentFile().isOk
+    check e.shiftWidth == 4
+
+  test "a reload the user did not ask for keeps what :set gave the buffer":
+    let e = createTestEditor()
+    let path = getTempDir() / "moe_test_reload_internal_indent.txt"
+    writeFile(path, "original")
+    defer:
+      removeFile(path)
+    discard e.loadFile(path)
+    e.shiftWidth = 8
+    e.config.standard.shiftWidth = 2
+    require e.reloadCurrentFile(origin = roInternal).isOk
+    check e.shiftWidth == 8
+    require e.reloadCurrentFile().isOk
+    check e.shiftWidth == 2
 
   test "does not announce when the caller asked for silence":
     let e = createTestEditor()
