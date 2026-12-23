@@ -89,8 +89,7 @@ proc createBufferManagerTextBuffer*(state: BufferManagerState): TextBuffer =
   for entry in state.items:
     lines.add sanitizeForDisplay(entry.name)
 
-  result = newTextBuffer(lines.join("\n"))
-  result.readOnly = true
+  result = newListingBuffer(lines.join("\n"))
   result.isUtilityBuffer = true
   result.highlightNeedsUpdate = false
 

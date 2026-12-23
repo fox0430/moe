@@ -1964,7 +1964,8 @@ proc newTextBuffer*(
     detached = false,
 ): TextBuffer =
   ## A `detached` buffer, one the editor's list never holds (a picker's
-  ## preview), takes an id below zero instead of the next buffer number.
+  ## preview, a viewer's listing), takes an id below zero instead of the next
+  ## buffer number. For a listing, use `newListingBuffer`.
   result = TextBuffer(storage: newBufferStorage(backend, move content))
   result.textId = FirstTextId
   result.savedTextId = FirstTextId
@@ -1987,6 +1988,12 @@ proc newTextBuffer*(
   result.foldState = initFoldState()
   result.editorConfig = none(BufferEditorConfig)
   result.highlight = Highlight()
+
+proc newListingBuffer*(content: sink string): TextBuffer =
+  ## A read-only buffer a viewer draws. The editor's list never holds it, so it
+  ## takes no buffer number.
+  result = newTextBuffer(move content, detached = true)
+  result.readOnly = true
 
 proc `[]`*(b: TextBuffer, lineIndex: int): string =
   ## Bracket operator for accessing lines by index

@@ -342,8 +342,7 @@ proc createFilerTextBuffer*(state: FilerState, showIcons: bool): TextBuffer =
       content.add('\n')
     content.add(line)
 
-  result = newTextBuffer(content)
-  result.readOnly = true
+  result = newListingBuffer(content)
   result.isUtilityBuffer = true
   result.highlightNeedsUpdate = false
   result.language = langNone

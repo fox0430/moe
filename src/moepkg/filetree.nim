@@ -375,8 +375,7 @@ proc createFileTreeTextBuffer*(state: FileTreeState, showIcons: bool): TextBuffe
     content = "(empty)"
     lines.add("(empty)")
 
-  result = newTextBuffer(content)
-  result.readOnly = true
+  result = newListingBuffer(content)
   result.isUtilityBuffer = true
   result.highlightNeedsUpdate = false
   result.language = langNone

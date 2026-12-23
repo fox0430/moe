@@ -1100,9 +1100,8 @@ proc createDiffTextBuffer*(state: DiffViewerState): TextBuffer =
     content.add(line.text)
   if state.wordHighlight:
     state.ensureUnifiedWordRanges()
-  result = newTextBuffer(content)
+  result = newListingBuffer(content)
   result.language = langDiff
-  result.readOnly = true
   result.highlight = Highlight(
     colorSegments:
       buildUnifiedSegments(state.items, state.wordHighlight, state.unifiedWordRanges),
@@ -1128,9 +1127,8 @@ proc createSideBySideTextBuffer*(
     content = "(No differences)"
     lines = @[content]
 
-  result = newTextBuffer(content)
+  result = newListingBuffer(content)
   result.language = langDiff
-  result.readOnly = true
   result.highlight = Highlight(
     colorSegments: buildSideBySideSegments(
       state.sideRows, lines, leftWidth, rightWidth, state.wordHighlight
