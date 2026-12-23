@@ -17,7 +17,7 @@
 #                                                                              #
 #[############################################################################]#
 
-import std/[atomics, sequtils, strutils, unittest]
+import std/[options, atomics, sequtils, strutils, unittest]
 
 import ../src/moepkg/[page_seq, types]
 
@@ -92,6 +92,22 @@ suite "picker: the items":
     check items.keys == @["a", "b"]
     let taken = move(items[0])
     check items.textOf(taken.key) == "a"
+
+  test "An item takes 64 bytes, as a source may list millions":
+    check sizeof(PickerItem) == 64
+
+  test "The rest is kept with the key but is no part of it":
+    var items: PickerItems
+    items.add("a:foo  ", PickerItemTarget(kind: ptkFile), rest = some(2))
+    items.add("b", PickerItemTarget(kind: ptkFile), rest = some(0))
+    items.add("c", PickerItemTarget(kind: ptkFile))
+    check items.keys == @["a:foo", "b", "c"]
+    check items.rest(0) == "  "
+    check items.rest(1) == ""
+    check items[1].seeks
+    check not items[2].seeks
+    items[0].endSeek()
+    check not items[0].seeks
 
   test "An index past the items is refused":
     var items = @[item("a")].toPickerItems

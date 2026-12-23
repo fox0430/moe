@@ -2577,8 +2577,8 @@ italic, and `declaration` and `definition` in bold. The others change nothing.
 | pickerBorder | Picker: border and rules |
 | pickerTitle | Picker: titles on the border |
 | pickerSelection | Picker: selected item |
-| pickerMatch | Picker: characters the query matched |
-| pickerMatchSel | Picker: characters the query matched in the selected item |
+| pickerMatch | Picker: characters the query or the live search matched |
+| pickerMatchSel | Picker: characters the query or the live search matched in the selected item |
 | pickerDetail | Picker: prompt mark, item count and notes |
 | pickerPreview | Picker: preview background |
 | pickerPreviewLine | Picker: the hit's line in the preview |

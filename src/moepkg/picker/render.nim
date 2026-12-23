@@ -38,6 +38,7 @@ type
   PickerRowView* = object
     text*: string
     matched*: seq[int] ## The characters of `text` the query matched
+    searched*: ColumnRange ## Those to light for the search typed at the prompt
     selected*: bool
 
   PickerView* = object
@@ -85,6 +86,13 @@ proc pickerView*(state: EditorState, height: int): PickerView =
         for column in fuzzyRuneColumns(s.items.chars(key), positions):
           if column >= 0:
             view.matched.add int(keyAt) + column
+    elif not s.live.isNil:
+      let (first, last) = (int(s.items[index].matchStart), int(s.items[index].matchEnd))
+      if first < last:
+        # A hit shows its key.
+        let start = view.text.charLen(0, first)
+        view.searched =
+          ColumnRange(startCol: start, endCol: start + view.text.charLen(first, last))
     result.rows.add view
 
 proc pickerCountWidth(s: PickerSession): int =
@@ -109,10 +117,11 @@ proc drawText(
     style: Style,
     skip = 0,
     marked: seq[int] = @[],
+    markedRange = ColumnRange(),
     markStyle = style,
 ) =
   ## `text` from `x` up to `limitX`, its first `skip` cells left out and the
-  ## characters `marked` in `markStyle`.
+  ## characters `marked` and those of `markedRange` in `markStyle`.
   if y < 0 or y >= buffer.area.height:
     return
   let limitX = min(limitX, buffer.area.width)
@@ -124,7 +133,9 @@ proc drawText(
     if cellX + w > limitX:
       break
     if cellX >= x:
-      let s = if column in marked: markStyle else: style
+      let isMarked =
+        column in markedRange.startCol ..< markedRange.endCol or column in marked
+      let s = if isMarked: markStyle else: style
       cellX += buffer.setRuneCell(cellX, y, r, s)
     else:
       cellX += w
@@ -260,6 +271,7 @@ proc renderPicker*(
       row.text,
       style,
       marked = row.matched,
+      markedRange = row.searched,
       markStyle = mark,
     )
 

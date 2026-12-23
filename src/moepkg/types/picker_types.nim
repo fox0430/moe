@@ -90,7 +90,13 @@ type
   PickerItem* = object ## An item kept: plain data, its text in the items' `PickerText`.
     key*: PickerTextSpan
     display*: PickerTextSpan
-    keyAt*: int32
+    keyAt*: uint16
+    matchStart*, matchEnd*: uint16
+      ## The bytes of `key` to light for the search that listed it; none when
+      ## equal. Small, to fit where the item had padding.
+    seek: uint16
+      ## One more than the bytes kept after those of `key` (`rest`) while the
+      ## hit's line is to be searched for a match to light (`seeks`), else 0
     target*: PickerItemTarget
 
   PickerItemBlock = PageSeq[PickerItem] ## `PickerBlockItems` long
@@ -344,9 +350,37 @@ proc addText*(items: var PickerItems, chars: openArray[char]): PickerTextSpan =
   ## Keep `chars` in the items' text, for a target to name.
   items.text.add(chars)
 
-proc add*(items: var PickerItems, key: openArray[char], target: PickerItemTarget) =
-  ## Add an item matched on `key` and showing it, that opens `target`.
-  items.addKept(PickerItem(key: items.text.add(key), target: target))
+proc seeks*(item: PickerItem): bool =
+  ## Whether the match to light is blank and the line is still to be searched
+  ## for another, once the item is on screen.
+  item.seek > 0
+
+proc endSeek*(item: var PickerItem) =
+  ## Have `item`'s line searched no more; its rest is not told any more.
+  item.seek = 0
+
+proc light*(item: var PickerItem, match: Slice[int]) =
+  ## Light the bytes `match` of the key, none past what an item can tell.
+  if match.len > 0 and match.b < int(high(uint16)):
+    item.matchStart = uint16(match.a)
+    item.matchEnd = uint16(match.b + 1)
+
+proc add*(
+    items: var PickerItems,
+    key: openArray[char],
+    target: PickerItemTarget,
+    match = 0 ..< 0,
+    rest = none(int),
+) =
+  ## Add an item matched on `key` and showing it, that opens `target`. `match`
+  ## is the bytes of `key` to light. With `rest` the item `seeks`, and the last
+  ## `rest` bytes of `key` are no part of it, only kept with it.
+  var item = PickerItem(key: items.text.add(key), target: target)
+  if rest.isSome:
+    item.seek = uint16(rest.get + 1)
+    item.key.len -= int32(rest.get)
+  item.light(match)
+  items.addKept(item)
 
 proc addUnderRoot(items: var PickerItems, keySpan, pathSpan: PickerTextSpan) =
   items.addKept(
@@ -393,7 +427,7 @@ proc add*(items: var PickerItems, entry: sink PickerEntry) =
         column: clampedInt32(entry.target.locColumn),
       )
   items.addKept(
-    PickerItem(key: key, display: display, keyAt: int32(entry.keyAt), target: target)
+    PickerItem(key: key, display: display, keyAt: uint16(entry.keyAt), target: target)
   )
 
 template textPages*(items: PickerItems): PickerTextPages =
@@ -412,6 +446,14 @@ proc textOf*(items: PickerItems, span: PickerTextSpan): string =
 proc key*(items: PickerItems, i: int): string =
   ## A copy of the key of the `i`th item.
   items.textOf(items[i].key)
+
+proc rest*(items: PickerItems, i: int): string =
+  ## A copy of what was kept after the key of the `i`th item, one that `seeks`.
+  assert items[i].seeks
+  var span = items[i].key
+  span.start += span.len
+  span.len = int32(items[i].seek) - 1
+  items.textOf(span)
 
 proc shown*(items: PickerItems, i: int): string =
   ## What the list shows for the `i`th item.
