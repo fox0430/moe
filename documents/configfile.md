@@ -772,7 +772,7 @@ Commands are grouped by category below. Any command name listed here can be used
 | save-and-quit | Save file and close the window (as :wq) |
 | save-if-modified-and-quit | Save file if modified and close the window (as :x) |
 | quit-force | Quit without saving |
-| close-window | Close current window |
+| close-window | Close current window (as :close) |
 | close-window-force | Close window without saving (as :q!) |
 | file-new | Create new empty buffer |
 | file-open | Open file (enter filer) |
@@ -1608,6 +1608,7 @@ Available command names:
 | man | Show manual |
 | theme | Show or change theme |
 | terminal | Open terminal |
+| close | Close current window |
 | only | Close all other windows |
 | lsplog | LSP log viewer |
 | lspformat | LSP format |

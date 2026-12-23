@@ -94,6 +94,20 @@ suite "Host result interception":
       check e.activeBuffer() == original
       check e.buffers.len == 1
 
+  test ":close! reaches the hook as :close, not as a forced close":
+    let e = testEditor()
+    defer:
+      e.releaseExternalResources()
+    e.hostResultFilter = proc(host: Editor, r: HandlerResult): bool =
+      r.kind == hrCloseWindow
+    for (command, force) in [(":close", false), (":close!", false), (":q!", true)]:
+      check e.executeCommandOverlay(command) != roQuit
+      let request = e.takeHostResultRequest()
+      require request.isSome
+      check request.get.kind == hrCloseWindow
+      check request.get.forceClose == force
+      check request.get.asQuit == force
+
   test "runtime key remaps reach the same result hook":
     let e = testEditor()
     defer:

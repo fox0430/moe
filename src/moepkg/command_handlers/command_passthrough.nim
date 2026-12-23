@@ -34,6 +34,7 @@
 import std/[options, sequtils]
 
 import ../key_bindings/[commands, registry]
+from ../command_line/types import WindowNumberUnsupported
 import ./handler_result
 
 type PassthroughKind* = enum
@@ -98,8 +99,6 @@ const PicksWindowByCount* =
   ## and `N<C-w>x`. Window numbers are not supported yet, so a count is
   ## refused rather than run on the current window.
 
-const WindowCountUnsupported* = "A window number count is not supported"
-
 const SizesNewWindowByCount* = {ptSplitWindow, ptVSplitWindow, ptNewWindow}
   ## Vim makes the new window N lines (or columns) for `N<C-w>s`. Refused
   ## until supported, not split at the default size.
@@ -131,7 +130,7 @@ const EndsVisualOnFocusChange* = {
 proc countError*(k: PassthroughKind): string =
   ## Why `k` with a count is refused, empty when the count is fine.
   if k in PicksWindowByCount:
-    WindowCountUnsupported
+    WindowNumberUnsupported
   elif k in SizesNewWindowByCount:
     WindowSizeCountUnsupported
   elif k in MovesByCount:
@@ -291,7 +290,7 @@ proc toHandlerResult*(k: PassthroughKind, count = 0): HandlerResult =
   of ptNewWindow:
     HandlerResult(kind: hrNew)
   of ptCloseWindow:
-    HandlerResult(kind: hrCloseWindow, forceClose: false)
+    HandlerResult(kind: hrCloseWindow)
   of ptCloseWindowForce:
     # ZQ, which is `:q!`.
     HandlerResult(kind: hrCloseWindow, forceClose: true, asQuit: true)

@@ -195,13 +195,14 @@ proc applyCloseVerdict(
 proc processCloseWindow(
     e: Editor, r: HandlerResult, activeBuffer: TextBuffer, hostHandled: var bool
 ): bool =
-  ## Vim's `:quit` or `:close`.
+  ## Vim's `:quit` or `:close`, whose `!` changes nothing.
+  let force = r.forceClose and r.asQuit
   e.applyCloseVerdict(
-    e.closeVerdict(r.forceClose, r.asQuit),
-    r.forceClose,
+    e.closeVerdict(force, r.asQuit),
+    force,
     activeBuffer,
     hostHandled,
-    discardChanges = r.forceClose and r.asQuit,
+    discardChanges = force,
   )
 
 proc processSaveAndQuit(

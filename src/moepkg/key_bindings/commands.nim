@@ -535,6 +535,7 @@ const ExActionOfCommand = {
   "file.save.and.quit": claSaveAndQuit,
   "file.save.if.modified.and.quit": claSaveIfModifiedAndQuit,
   "file.close": claBufferDelete,
+  "window.close": claClose,
   "window.quit": claQuit,
 }.toTable ## Commands with an id of their own that do what a `:` command does.
 

@@ -112,6 +112,60 @@ suite "C-w o in the FileTree sidebar":
         check tree.viewport.x == 0
         check tree.viewport.width == width
 
+suite "C-w c and :close":
+  for keys in ["<C-w>c", ":close<Enter>", ":clo<Enter>", ":close!<Enter>"]:
+    test keys & " closes the window, hiding its changes":
+      let e = newEditor()
+      check e.typeKeys("<C-w>nix<Esc>")
+      require e.windowCount == 2
+      let changed = e.activeBuffer
+      check e.typeKeys(keys)
+      check e.windowCount == 1
+      check e.activeBuffer != changed
+      check changed in e.buffers
+      check changed.isModified
+
+    test keys & " is refused on the last window, changed or not":
+      let e = newEditor()
+      for typed in ["", "ix<Esc>"]:
+        check e.typeKeys(typed)
+        e.state.statusMessage = ""
+        check e.typeKeys(keys)
+        check e.windowCount == 1
+        check e.state.statusMessage == "E444: Cannot close last window"
+
+  test "a forced close that is not a :quit hides the changes too":
+    let e = newEditor()
+    check e.typeKeys("<C-w>nix<Esc>")
+    require e.windowCount == 2
+    let changed = e.activeBuffer
+    check e.processResult(HandlerResult(kind: hrCloseWindow, forceClose: true), changed)
+    check e.windowCount == 1
+    check changed in e.buffers
+    check changed.isModified
+
+  test "in Config :close leaves the viewer":
+    let e = newEditor()
+    discard e.processResult(HandlerResult(kind: hrConfig), e.activeBuffer())
+    require e.state.mode == EditorMode.Config
+    check e.typeKeys("<C-w>o")
+    check e.typeKeys(":close<Enter>")
+    check e.state.mode == EditorMode.Normal
+    check e.activeWindow.modeState.kind == mskNone
+
+  for (typed, message) in [
+    ("close 2", "A window number is not supported"),
+    ("close2", "A window number is not supported"),
+    ("clo2", "A window number is not supported"),
+    ("close a.txt", "E488: Trailing characters: a.txt"),
+  ]:
+    test ":" & typed & " closes nothing":
+      let e = newEditor()
+      check e.typeKeys("<C-w>v")
+      check e.typeKeys(":" & typed & "<Enter>")
+      check e.windowCount == 2
+      check e.state.statusMessage == message
+
 suite "C-w q":
   for keys in ["<C-w>q", "<C-w><C-q>"]:
     test keys & " closes the window when others remain":
@@ -298,7 +352,7 @@ suite "C-w keys that pick a window by count":
       require e.windowCount == 3
       check e.typeKeys(keys)
       check e.windowCount == 3
-      check e.state.statusMessage == "A window number count is not supported"
+      check e.state.statusMessage == "A window number is not supported"
 
     test "v then " & keys & " is refused":
       let e = newEditor()
@@ -306,7 +360,7 @@ suite "C-w keys that pick a window by count":
       require e.windowCount == 3
       check e.typeKeys("v" & keys)
       check e.windowCount == 3
-      check e.state.statusMessage == "A window number count is not supported"
+      check e.state.statusMessage == "A window number is not supported"
 
 suite "C-w split keys with a count":
   for keys in ["5<C-w>s", "5<C-w>v", "5<C-w>n"]:
