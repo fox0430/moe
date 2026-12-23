@@ -693,8 +693,8 @@ fit, each end shows how many it hides in the same way. A narrow line gives them
 more than half when the current number and those counts need it, and shows none
 when even these do not fit.
 
-Clicks in the tab line need `mouse = true` under `[Standard]` in the
-configuration file.
+Clicks in the tab line need the mouse on: `mouse = true` under `[Standard]` in
+the configuration file, or `:set mouse` for the running session.
 
 `:b #` switches to the alternate buffer: the one the window showed before the
 current one. Each window has its own. A split of the same buffer takes over the
@@ -1080,6 +1080,7 @@ bool, open the enum popup, or start editing an int/float/string/color.
 | `set foldenable` or `set nofoldenable` | Show folds closed or every fold open (alias: `fen`, `nofen`) |
 | `set splitright` or `set nosplitright` | Open vertical splits right of the window, or left with nosplitright (alias: `spr`, `nospr`) |
 | `set splitbelow` or `set nosplitbelow` | Open horizontal splits below the window, or above with nosplitbelow (alias: `sb`, `nosb`) |
+| `set mouse` or `set nomouse` | Enable/disable the mouse; `set mouse=a` and `set mouse=` do the same, and Vim's other mode flags (e.g. `set mouse=nv`) also enable it in every mode |
 | `set scrollbarwidth=number` | Change scrollbar width (0 = hidden); e.g. `set scrollbarwidth=1` |
 | `set tabstop=number` | Change tab stop width; e.g. `set tabstop=4` (alias: `ts`) |
 | `set shiftwidth=number` | Change indent width; e.g. `set shiftwidth=4` (alias: `sw`) |

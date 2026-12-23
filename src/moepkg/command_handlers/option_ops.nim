@@ -69,6 +69,7 @@ proc boolOptionValue(e: Editor, option: BoolSettingOption, buffer: TextBuffer): 
   of bsoFoldEnable: buffer.foldEnable
   of bsoSplitRight: e.config.standard.splitRight
   of bsoSplitBelow: e.config.standard.splitBelow
+  of bsoMouse: e.config.standard.mouse
 
 proc setBoolOption(
     e: Editor, option: BoolSettingOption, value: bool, buffer: TextBuffer
@@ -150,6 +151,9 @@ proc setBoolOption(
     e.config.standard.splitRight = value
   of bsoSplitBelow:
     e.config.standard.splitBelow = value
+  of bsoMouse:
+    e.config.standard.mouse = value
+    e.state.requestMouseCapture(value)
 
 proc intOptionValue(e: Editor, option: IntSettingOption): int =
   case option

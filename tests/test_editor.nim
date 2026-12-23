@@ -2211,6 +2211,25 @@ suite "Editor - Config mode changes sync to display via applyConfigSettings":
     e.applyConfigSettings(e.config)
     check e.state.showSidebar == not original
 
+suite "Editor - :set mouse":
+  test "set and toggle update the config and ask the frontend for the capture":
+    let e = createTestEditor()
+    e.config.standard.mouse = false
+    discard e.state.takeMouseCaptureRequest()
+
+    discard e.processResult(
+      HandlerResult(kind: hrSetBoolOption, boolOption: bsoMouse, boolValue: true),
+      e.activeBuffer(),
+    )
+    check e.config.standard.mouse
+    check e.state.takeMouseCaptureRequest() == some(true)
+
+    discard e.processResult(
+      HandlerResult(kind: hrToggleBoolOption, toggledOption: bsoMouse), e.activeBuffer()
+    )
+    check not e.config.standard.mouse
+    check e.state.takeMouseCaptureRequest() == some(false)
+
 suite "Editor - :set ignorecase/smartcase/incsearch survive Config-mode re-apply":
   # Regression: bsoIgnoreCase/SmartCase/IncSearch used to write only the
   # `state.input.search` mirror; applyConfigSettings (run on every Config-mode

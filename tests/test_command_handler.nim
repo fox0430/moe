@@ -1839,6 +1839,22 @@ suite "CommandModeHandler - handleCommandModeInput":
       check result.kind == hrSetSyntaxLanguage
       check result.followFiletype
 
+  test "Handle :set mouse with Vim's flags":
+    let handler = setupHandler()
+    let buffer = setupBuffer()
+
+    for (input, value) in [
+      (":set mouse=a", true), (":set mouse=nvi", true), (":set mouse=", false)
+    ]:
+      let result = handler.handleCommandModeInput(buffer, input)
+      check result.kind == hrSetBoolOption
+      check result.boolOption == bsoMouse
+      check result.boolValue == value
+    for args in ["mouse=0", "mouse=off", "mouse a", "nomouse=a"]:
+      let result = handler.handleCommandModeInput(buffer, ":set " & args)
+      check result.kind == hrError
+      check result.errorMessage == "E474: Invalid argument: " & args
+
   test "Handle :set syntax=java and :set syn java":
     let handler = setupHandler()
     let buffer = setupBuffer()
@@ -2427,6 +2443,7 @@ suite "CommandModeHandler - executeSet enum coverage":
       ("foldenable", bsoFoldEnable),
       ("splitright", bsoSplitRight),
       ("splitbelow", bsoSplitBelow),
+      ("mouse", bsoMouse),
     ]
 
     # Verify each option returns the expected enum value
