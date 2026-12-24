@@ -93,7 +93,7 @@ proc printWorkingDirectory(e: Editor) =
   try:
     e.state.statusMessage = getCurrentDir()
   except OSError:
-    e.state.failCommand("E187: Directory unknown")
+    e.state.failCommand(NoCurrentDir)
 
 proc processMiscResult*(e: Editor, r: HandlerResult, activeBuffer: TextBuffer): bool =
   ## Handle misc side-effect kinds. Returns true to continue.

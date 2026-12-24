@@ -17,7 +17,7 @@
 #                                                                              #
 #[############################################################################]#
 
-import std/[strformat, sequtils, options, monotimes, os, tables]
+import std/[strformat, sequtils, options, monotimes, tables]
 
 import pkg/[results, chronos]
 
@@ -57,7 +57,7 @@ import
   render_utils, git_conflict, logger, config_loader, search_utils, hover_popup,
   notification_popup, command_completion, color, recent_file_mode, registers, persist,
   command_line, command_config, key_router, config, window_manager, lsp_integration,
-  recovery_notice, config_sources
+  recovery_notice, config_sources, path_key
 
 import command_line_commands
 import command_handlers/handler_manager
@@ -176,7 +176,7 @@ proc newEditor*(
   logDebug("editor", "Buffer backend: " & $editorConfig.bufferBackend.kind)
 
   # Initialize LSP integration with current working directory as workspace root
-  let lspIntegration = newLspIntegration(getCurrentDir())
+  let lspIntegration = newLspIntegration(currentDir())
 
   # The initial buffer and viewport are owned by the default window created
   # below; the editor has no separate buffer/viewport field, so keep local

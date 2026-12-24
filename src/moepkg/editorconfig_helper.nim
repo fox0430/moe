@@ -22,7 +22,7 @@
 ## This module integrates the editorconfig-nim library to automatically apply
 ## per-file settings based on .editorconfig files.
 
-import std/[options, tables, strutils, os]
+import std/[options, tables, strutils]
 
 import pkg/editorconfig
 
@@ -38,7 +38,7 @@ proc getEditorConfigProperties*(filePath: string): Option[Table[string, string]]
     return none(Table[string, string])
 
   try:
-    let absPath = absolutePath(filePath)
+    let absPath = absoluteName(filePath)
     let props = getProperties(absPath)
     if props.len > 0:
       return some(props)

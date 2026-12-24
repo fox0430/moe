@@ -25,7 +25,7 @@ import std/[os, options, sets, strutils, tables, times, unicode]
 
 import celina_backend as celina
 
-import buffer/core, highlight, color, filer, dir_scan, unicode_utils
+import buffer/core, highlight, color, filer, dir_scan, path_key, unicode_utils
 
 import types/filetree_types
 export filetree_types
@@ -148,7 +148,7 @@ proc newFileTreeState*(
     rootPath: string, width: int = DefaultFileTreeWidth
 ): FileTreeState =
   ## Create a new FileTreeState for the given directory
-  let normalizedRootPath = normalizedPath(absolutePath(expandTilde(rootPath)))
+  let normalizedRootPath = normalizedPath(absoluteName(expandTilde(rootPath)))
   result = FileTreeState(
     rootPath: normalizedRootPath,
     rootNodes: @[],
@@ -303,7 +303,7 @@ proc getSelectedNode*(state: FileTreeState): Option[FileTreeNode] =
 
 proc revealPath*(state: FileTreeState, filePath: string) =
   ## Expand ancestors and select the given file path in the tree
-  let normPath = normalizedPath(absolutePath(filePath))
+  let normPath = normalizedPath(absoluteName(filePath))
 
   # Only reveal paths within the root tree
   if not isRelativeTo(normPath, state.rootPath):

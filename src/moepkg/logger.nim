@@ -23,7 +23,7 @@
 
 import std/[times, os, strformat, locks, syncio]
 
-import unicode_utils
+import path_key, unicode_utils
 
 type
   LogLevel* {.pure.} = enum
@@ -44,7 +44,8 @@ proc getLogFilePath(): string =
   ## Determine the log file path
   ## Priority: ./moe-debug.log (current directory), fallback to /tmp/moe-debug.log
   ## Note: This does not create the file, just determines the path
-  result = getCurrentDir() / "moe-debug.log"
+  let dir = currentDir()
+  (if dir.len > 0: dir else: getTempDir()) / "moe-debug.log"
 
 proc initLogger*(
     minLevel: LogLevel = LogLevel.Debug,
@@ -93,7 +94,7 @@ var globalLogger: Logger
 try:
   globalLogger = initLogger()
 except CatchableError:
-  # Fallback to disabled logger if initialization fails (e.g., getCurrentDir() fails)
+  # Fallback to disabled logger if initialization fails
   globalLogger = Logger(enabled: false)
 
 proc close*(logger: Logger) =

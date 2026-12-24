@@ -25,7 +25,7 @@ import std/[os, options, times, strutils]
 
 import celina_backend as celina
 
-import buffer/core, highlight, color, dir_scan, unicode_utils
+import buffer/core, highlight, color, dir_scan, path_key, unicode_utils
 import syntax/tokenizer
 
 import types/filer_types
@@ -69,7 +69,7 @@ proc refresh*(state: FilerState) =
 
 proc newFilerState*(path: string): FilerState =
   ## Create a new FilerState for the given directory
-  let normalizedPath = normalizedPath(absolutePath(expandTilde(path)))
+  let normalizedPath = normalizedPath(absoluteName(expandTilde(path)))
   result = FilerState(
     currentPath: normalizedPath, entries: @[], selectedIndex: 0, showHidden: true
   )
@@ -126,7 +126,7 @@ proc toggleHidden*(state: FilerState) =
 
 proc enterDirectory*(state: FilerState, path: string): bool =
   ## Enter a directory, returns true if successful
-  let normalizedPath = normalizedPath(absolutePath(path))
+  let normalizedPath = normalizedPath(absoluteName(path))
   if dirExists(normalizedPath):
     state.currentPath = normalizedPath
     state.selectedIndex = 0

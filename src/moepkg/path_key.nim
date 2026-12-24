@@ -53,15 +53,30 @@ proc storedFullName*(name: string): FullName =
   ## A name a record written as full keeps; nothing else makes one this way.
   FullName(name)
 
+proc currentDir*(): string {.raises: [].} =
+  ## The current directory, or "" when it has been removed, which
+  ## `getCurrentDir` raises for.
+  try:
+    getCurrentDir()
+  except OSError:
+    ""
+
+proc absoluteName*(path: string): string {.raises: [].} =
+  ## `path` from the current directory, or as it is when that has been removed.
+  ## `absolutePath` raises then, even for a `path` already absolute.
+  if path.isAbsolute:
+    return path
+  let cwd = currentDir()
+  if cwd.len == 0:
+    path
+  else:
+    cwd / path
+
 proc pathKey*(path: string): string {.raises: [].} =
   ## Tilde-expanded, absolute, normalized form of `path`. Never raises.
   if path.len == 0:
     return ""
-  try:
-    normalizedPath(absolutePath(expandTilde(path)))
-  except ValueError, OSError:
-    # Fall back to the raw spelling when there is nothing to resolve against.
-    normalizedPath(path)
+  normalizedPath(absoluteName(expandTilde(path)))
 
 proc fullName*(path, cwd: string): Option[FullName] {.raises: [].} =
   ## As Vim's fix_fname: absolute against `cwd`, with the directories followed
@@ -112,12 +127,7 @@ proc fullName*(path, cwd: string): Option[FullName] {.raises: [].} =
 
 proc fullName*(path: string): Option[FullName] {.raises: [].} =
   ## `fullName` against the current directory.
-  let cwd =
-    try:
-      getCurrentDir()
-    except OSError:
-      ""
-  fullName(path, cwd)
+  fullName(path, currentDir())
 
 proc shortenedName*(fullPath, dir: string): string {.raises: [].} =
   ## As Vim's shorten_fname: `fullPath` relative to `dir` when it lies under

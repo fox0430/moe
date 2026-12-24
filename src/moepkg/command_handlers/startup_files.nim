@@ -27,7 +27,7 @@ import pkg/results
 import
   ../[
     buffer, editor, editor_buffers, editor_file, editor_mode, editor_notify,
-    message_log, piped_stdin,
+    message_log, path_key, piped_stdin,
   ]
 import editor_ops
 
@@ -81,7 +81,7 @@ proc openStartupFiles*(
     if filePaths.len == 0:
       return ok(())
     if filePaths.len == 1 and dirExists(filePaths[0]):
-      e.enterFilerInActiveWindow(absolutePath(filePaths[0]))
+      e.enterFilerInActiveWindow(absoluteName(filePaths[0]))
     else:
       let loaded = e.loadFile(filePaths[0])
       if loaded.isErr:

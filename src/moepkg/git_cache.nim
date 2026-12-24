@@ -40,7 +40,7 @@ import std/[options, tables, monotimes, times, os, osproc, strutils]
 
 import pkg/results
 
-import buffer/core, git_diff
+import buffer/core, git_diff, path_key
 import types/git_cache_types
 
 export git_cache_types
@@ -48,7 +48,7 @@ export git_cache_types
 const GitBranchTtlMs = 5000
 
 proc canonicalDirectory(path: string): string =
-  result = normalizedPath(absolutePath(path))
+  result = normalizedPath(absoluteName(path))
   try:
     result = expandFilename(result)
   except OSError:

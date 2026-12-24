@@ -28,7 +28,7 @@ import std/[options, os, strutils]
 
 import pkg/results
 
-import ../[modes, command_line, command_config, command_registry]
+import ../[modes, command_line, command_config, command_registry, path_key]
 import ../buffer/[core, edit, search, undo]
 import ../setting_options
 from ../syntax/tokenizer import SourceLanguage, getSourceLanguage
@@ -175,7 +175,7 @@ proc executeEdit*(
     let expanded = expandTilde(filename.get)
     if dirExists(expanded):
       return
-        HandlerResult(kind: hrEnterFiler, enterFilerPath: some(absolutePath(expanded)))
+        HandlerResult(kind: hrEnterFiler, enterFilerPath: some(absoluteName(expanded)))
     return HandlerResult(kind: hrEdit, editFilename: some(expanded), forceEdit: force)
   if not force and buffer.isModified:
     return unsavedChangesErr()
@@ -186,7 +186,7 @@ proc executeFiler*(handler: CommandModeHandler, path: Option[string]): HandlerRe
   ## A regular file opens its parent directory.
   if path.isNone:
     return HandlerResult(kind: hrEnterFiler, enterFilerPath: none(string))
-  let expanded = absolutePath(expandTilde(path.get))
+  let expanded = absoluteName(expandTilde(path.get))
   if dirExists(expanded):
     return HandlerResult(kind: hrEnterFiler, enterFilerPath: some(expanded))
   if fileExists(expanded):

@@ -51,6 +51,7 @@ import
   cursor_util,
   background_process,
   key_router,
+  path_key,
   macro_recording,
   visible_rows,
   viewer_mode,
@@ -1751,7 +1752,7 @@ proc runFilterAsync(
 
       let startResult = startFilterProcess(
         BackgroundProcessCommand(
-          cmd: "sh", args: @["-c", info.command], workingDir: getCurrentDir()
+          cmd: "sh", args: @["-c", info.command], workingDir: currentDir()
         )
       )
       if startResult.isErr:
