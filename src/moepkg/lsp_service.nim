@@ -28,7 +28,7 @@ import pkg/[results, chronos, jsony]
 import lsp/[worker, default_servers]
 import lsp/protocol/types
 import buffer/undo
-import logger
+import logger, path_key
 
 export worker, types
 
@@ -227,7 +227,7 @@ proc newLspService*(workspaceRoot: string = ""): LspService =
       if workspaceRoot.len > 0:
         workspaceRoot
       else:
-        getCurrentDir(),
+        currentDir(),
     enabled: true,
     requestTimeoutMs: DefaultRequestTimeoutMs,
     pendingResponses:
@@ -329,7 +329,7 @@ proc pathToUri*(path: string): string =
   if path.startsWith("file://"):
     return path
   var segments: seq[string]
-  for segment in path.absolutePath().split('/'):
+  for segment in path.absoluteName().split('/'):
     segments.add(encodeUrl(segment, usePlus = false))
   return "file://" & segments.join("/")
 

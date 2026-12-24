@@ -41,6 +41,9 @@ when not defined(moe.embedded):
 
 import config_ops, handler_result
 
+const NoCurrentDir* = "E187: Directory unknown"
+  ## Said when the current directory, removed since, is what a command needs.
+
 proc trySaveLogViewerBuffer*(e: Editor): Option[Result[string, string]] =
   ## Save the log viewer's content to a timestamped file in the current
   ## directory: the path written, or why nothing was. None outside LogViewer.
@@ -49,7 +52,11 @@ proc trySaveLogViewerBuffer*(e: Editor): Option[Result[string, string]] =
     return none(Result[string, string])
   let
     kind = activeWin.modeState.logViewer.contentKind
-    path = getCurrentDir() / logViewerSaveFileName(kind, now())
+    dir = currentDir()
+  if dir.len == 0:
+    return some(Result[string, string].err(NoCurrentDir))
+  let
+    path = dir / logViewerSaveFileName(kind, now())
     writeRes = saveLogViewerContentToFile(activeWin.buffer.getTextString(), path)
   if writeRes.isOk:
     return some(Result[string, string].ok(path))
@@ -708,8 +715,17 @@ proc processGotoLineResult*(e: Editor, r: HandlerResult, activeBuffer: TextBuffe
   e.state.preferredColumn = -1
   e.updateViewportForCursor(e.cursor)
 
+proc checkDirKnown*(e: Editor, path: string): bool =
+  ## False, failing the command, when `path` is relative to a current directory
+  ## that has been removed. Ask before changing any window for `path`.
+  result = expandTilde(path).isAbsolute or currentDir().len > 0
+  if not result:
+    e.state.failCommand(NoCurrentDir)
+
 proc enterFilerInActiveWindow*(e: Editor, path: string) =
   ## Open the filer on `path`, starting on the current file when it is there.
+  if not e.checkDirKnown(path):
+    return
   let filerState = newFilerState(path)
   let current = e.commandTab().fullPath
   if current.isSome:
@@ -765,7 +781,9 @@ proc toggleFileTree*(
     elif activeBuffer.fullPath.isSome:
       parentDir($activeBuffer.fullPath.get)
     else:
-      getCurrentDir()
+      currentDir()
+  if not e.checkDirKnown(rootPath):
+    return
 
   let ftState = newFileTreeState(rootPath, e.config.fileTree.width)
   let ftBuffer = ftState.createFileTreeTextBuffer(e.config.filer.showIcons)

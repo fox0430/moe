@@ -26,8 +26,8 @@ import pkg/results
 
 import
   ../[
-    buffer, editor, editor_window_state, filetree, filer, logger, quick_run_utils,
-    types, uri_utils, viewer_mode,
+    buffer, editor, editor_window_state, filetree, filer, logger, path_key,
+    quick_run_utils, types, uri_utils, viewer_mode,
   ]
 
 import editor_ops, handler_result
@@ -65,7 +65,9 @@ proc splitFromSidebar(e: Editor, dir: Option[string], vertical: bool) =
     elif side.modeState.kind == mskFileTree:
       side.modeState.fileTree.rootPath
     else:
-      getCurrentDir()
+      currentDir()
+  if not e.checkDirKnown(path):
+    return
   let opened = e.openFromSidebar(
     proc(): Result[(), string] =
       if vertical:
@@ -232,8 +234,11 @@ proc processFileResult*(e: Editor, r: HandlerResult, activeBuffer: TextBuffer): 
         if activeBufferLocal.fullPath.isSome:
           ($activeBufferLocal.fullPath.get).parentDir
         else:
-          getCurrentDir()
-      if not e.followFileLink(absolutePath(expandTilde(uri), basePath)):
+          currentDir()
+      let target = expandTilde(uri)
+      if basePath.len == 0 and not target.isAbsolute:
+        e.state.failCommand(NoCurrentDir)
+      elif not e.followFileLink(absolutePath(target, basePath)):
         e.state.beep()
     return true
   of hrQuickRun:
@@ -272,7 +277,7 @@ proc processFileResult*(e: Editor, r: HandlerResult, activeBuffer: TextBuffer): 
         none(string)
     let filerPath =
       if expandedVsplit.isSome and dirExists(expandedVsplit.get):
-        some(absolutePath(expandedVsplit.get))
+        some(absoluteName(expandedVsplit.get))
       else:
         none(string)
     let splitFilename =
@@ -285,6 +290,8 @@ proc processFileResult*(e: Editor, r: HandlerResult, activeBuffer: TextBuffer): 
       return true
     if e.activeWindow.isSidebar and splitFilename.isSome:
       e.splitFileFromSidebar(splitFilename.get, vertical = true)
+      return true
+    if filerPath.isSome and not e.checkDirKnown(filerPath.get):
       return true
     let splitResult = e.vsplit(splitFilename)
     if splitResult.isErr:
@@ -306,7 +313,7 @@ proc processFileResult*(e: Editor, r: HandlerResult, activeBuffer: TextBuffer): 
         none(string)
     let filerPath =
       if expandedHsplit.isSome and dirExists(expandedHsplit.get):
-        some(absolutePath(expandedHsplit.get))
+        some(absoluteName(expandedHsplit.get))
       else:
         none(string)
     let splitFilename =
@@ -319,6 +326,8 @@ proc processFileResult*(e: Editor, r: HandlerResult, activeBuffer: TextBuffer): 
       return true
     if e.activeWindow.isSidebar and splitFilename.isSome:
       e.splitFileFromSidebar(splitFilename.get, vertical = false)
+      return true
+    if filerPath.isSome and not e.checkDirKnown(filerPath.get):
       return true
     let splitResult = e.hsplit(splitFilename)
     if splitResult.isErr:
@@ -334,8 +343,10 @@ proc processFileResult*(e: Editor, r: HandlerResult, activeBuffer: TextBuffer): 
       else:
         none(string)
     if path.isSome and dirExists(path.get):
+      if not e.checkDirKnown(path.get):
+        return true
       e.splitToTabPage()
-      e.enterFilerInActiveWindow(absolutePath(path.get))
+      e.enterFilerInActiveWindow(absoluteName(path.get))
       return true
     let opened = e.newTabPage(path)
     if opened.isErr:

@@ -38,7 +38,7 @@ import std/[options, os, strutils, tables]
 
 import pkg/[parsetoml, results]
 
-import config, config_dir, config_sources, color, config_macros
+import config, config_dir, config_sources, color, config_macros, path_key
 from key_bindings import DefaultLeader, parseLeader
 
 when defined(moe.matter) or defined(features.moe.matter):
@@ -88,10 +88,10 @@ when defined(moe.matter) or defined(features.moe.matter):
     ## contents stay in memory; Matter itself never performs implicit I/O.
     ## The issues with a file go in `vr`, those with an entry, which no file is
     ## read for, in `configVr`: they are moerc.toml's.
-    let configDir = normalizedPath(absolutePath(parentDir(configPath)))
+    let configDir = normalizedPath(absoluteName(parentDir(configPath)))
     var sources: seq[MatterGrammarSource]
     for fileName in config.matterGrammarFiles:
-      let grammarPath = normalizedPath(absolutePath(configDir / fileName))
+      let grammarPath = normalizedPath(absoluteName(configDir / fileName))
       if fileName.isAbsolute or not grammarPath.isRelativeTo(configDir):
         configVr.addError(
           "Highlight.matterGrammarFiles", fileName, "relative path inside " & configDir
@@ -420,7 +420,7 @@ proc saveConfigToToml*(
   # there, relative or not, is refused before anything is written, as edited
   # colors would create it. Pre-existing paths stay permissive.
   # Absolute, as a theme path is resolved against it to tell where it is.
-  let configDir = (if path.isAbsolute: path else: absolutePath(path)).parentDir
+  let configDir = absoluteName(path).parentDir
   if config.theme.kind == tkConfig and config.theme.path.len > 0 and
       not fileExists(resolveThemePath(config.theme.path, configDir)) and
       not isThemePathAllowed(resolveThemePath(config.theme.path, configDir)):

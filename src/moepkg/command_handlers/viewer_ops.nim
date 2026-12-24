@@ -28,7 +28,7 @@ import
   ../[
     buffer, buffer_manager, bookmark_manager, editor, editor_callhierarchy,
     editor_window_layout, editor_window_state, help_viewer, log_viewer, logger,
-    lsp_service, message_log, types, viewer_mode,
+    lsp_service, message_log, path_key, types, viewer_mode,
   ]
 import ../[backup, backup_manager, diff_viewer, recovery_index, recovery_manager]
 
@@ -281,6 +281,17 @@ proc processViewerResult*(e: Editor, r: HandlerResult): bool =
             "Diff: word highlight off"
     return true
   of hrEnterFiler:
+    proc startPath(tab: TextBuffer): string =
+      if r.enterFilerPath.isSome:
+        r.enterFilerPath.get
+      elif tab.fullPath.isSome:
+        parentDir($tab.fullPath.get)
+      else:
+        currentDir()
+
+    # Refused before the focus moves or a viewer closes.
+    if not e.checkDirKnown(startPath(e.commandTab())):
+      return true
     # Resolve startPath in the window the filer will cover, not the sidebar.
     let routed = e.leaveSidebar()
     if routed.isErr:
@@ -291,14 +302,7 @@ proc processViewerResult*(e: Editor, r: HandlerResult): bool =
     # The tab, not the view: the focus may land on a neighbour still running a
     # viewer, whose covered buffer may since have been deleted.
     let originBuffer = e.tabBuffer(e.activeWindow)
-    let startPath =
-      if r.enterFilerPath.isSome:
-        r.enterFilerPath.get
-      elif originBuffer.fullPath.isSome:
-        parentDir($originBuffer.fullPath.get)
-      else:
-        getCurrentDir()
-    e.enterFilerInActiveWindow(startPath)
+    e.enterFilerInActiveWindow(startPath(originBuffer))
     return true
   of hrEnterFileTree:
     let activeBufLocal = e.activeBuffer()

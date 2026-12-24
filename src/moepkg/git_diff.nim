@@ -30,7 +30,7 @@ else:
 
 import pkg/results
 
-import buffer/[core, file_io, markers], logger
+import buffer/[core, file_io, markers], logger, path_key
 
 import types/git_diff_types
 export git_diff_types
@@ -358,11 +358,7 @@ proc advanceToGitShow(
     canonGitRoot = tryCanonicalPath(gitRoot)
   # Relative buffer paths resolve against the process CWD, matching the
   # directory where the rev-parse stage ran git.
-  let resolvedFilePath =
-    if diffProc.filePath.isAbsolute:
-      diffProc.filePath
-    else:
-      absolutePath(diffProc.filePath)
+  let resolvedFilePath = absoluteName(diffProc.filePath)
   let canonFilePath = tryCanonicalPath(resolvedFilePath)
   # Compare collapsed paths so a ".."-reached sibling is not mistaken for an
   # in-repo file.

@@ -35,7 +35,7 @@ import celina_backend as celina
 
 import
   buffer, word_dictionary, command_completion, config_schema, fuzzy_match, color,
-  popup_render, unicode_utils, shell_completion, highlight
+  popup_render, unicode_utils, shell_completion, highlight, path_key
 import syntax/[tokenizer, syntax_shelllike]
 import lsp/protocol/types as lspTypes
 
@@ -1059,7 +1059,7 @@ proc triggerPathCompletion*(
     if buffer.fullPath.isSome:
       parentDir($buffer.fullPath.get)
     else:
-      getCurrentDir()
+      currentDir()
 
   mgr.isPathCompletion = true
   mgr.pathBasePath = basePath
