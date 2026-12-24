@@ -245,7 +245,7 @@ Supported properties:
 | `tab_width` | Number of columns for tab character |
 | `end_of_line` | `lf`, `crlf`, or `cr` |
 | `charset` | `utf-8`, `utf-8-bom`, `utf-16be`, `utf-16le` |
-| `trim_trailing_whitespace` | `true` or `false` (applied on save) |
+| `trim_trailing_whitespace` | `true` or `false` (applied on save; an auto save trims nothing in a file while an Insert or Replace session is open in it, and otherwise leaves the line being typed on. With `forceInsertMode`, Insert does not hold the trim back, and the cursor line of every window showing the file is left. A space left this way is written to the file, and is trimmed by the next `:w`, or by the next auto save after another edit) |
 | `insert_final_newline` | `true` or `false` |
 
 Per-buffer overrides are automatically applied when switching between windows, so different files can have different settings simultaneously.

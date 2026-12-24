@@ -49,6 +49,26 @@ proc settleTyping*(state: EditorState) =
   if not state.insertStart.keepStop:
     state.insertStart.stop = state.insertStart.at
 
+proc keepTypingOver*(state: EditorState, buffer: TextBuffer, before: int) =
+  ## The editor's own edit took `buffer` from the contentVersion `before` to
+  ## the one it has: it is no typing and no outside change, so what was noted of
+  ## the text as it was still holds. Where typing starts comes back onto a line
+  ## the edit shortened.
+  if buffer != state.activeWindow.buffer:
+    return
+  let now = buffer.contentVersion
+  if state.editState.typing.lastVersion == before:
+    state.editState.typing.lastVersion = now
+  if state.editState.autoIndentedLine.isSome and
+      state.editState.autoIndentedLine.get.version == before:
+    state.editState.autoIndentedLine.get.version = now
+  template ontoText(pos: var BufferPosition) =
+    if pos.line in 0 ..< buffer.len:
+      pos.column = min(pos.column, buffer.getLineLen(pos.line))
+
+  state.insertStart.at.ontoText
+  state.insertStart.stop.ontoText
+
 proc stopArrow*(state: EditorState, at: BufferPosition) =
   ## A change at `at` after the cursor moved starts the typed text there, as
   ## Vim's stop_arrow does. Moved right of where Ctrl-W and Ctrl-U stop, once
