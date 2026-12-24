@@ -1837,7 +1837,7 @@ proc saveIncludesText*(svc: LspService, path: string): bool =
   return save["includeText"].getBool(false)
 
 proc requestFormatting*(
-    svc: LspService, path: string, tabSize: int = 2, insertSpaces: bool = true
+    svc: LspService, path: string, tabSize: int, insertSpaces: bool
 ): Future[Result[seq[TextEdit], string]] {.
     async: (raises: [CancelledError, TransactionRollbackError])
 .} =

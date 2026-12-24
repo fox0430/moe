@@ -374,8 +374,12 @@ proc requestLspFormat*(e: Editor): Future[bool] {.async: (raises: [CancelledErro
       let versionBeforeRequest = activeBuffer.contentVersion
 
       # Get formatting result from LSP
-      let formatResult =
-        await e.lsp.requestFormatting(activeBuffer, trigger = lrtUserAction)
+      let formatResult = await e.lsp.requestFormatting(
+        activeBuffer,
+        tabSize = e.state.effectiveShiftWidth(activeBuffer),
+        insertSpaces = e.state.expandTab(activeBuffer),
+        trigger = lrtUserAction,
+      )
       if formatResult.isErr:
         e.state.statusMessage =
           "LSP format failed: " & sanitizeForLog(formatResult.error)
