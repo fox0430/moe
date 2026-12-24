@@ -159,7 +159,7 @@ proc intOptionValue(e: Editor, option: IntSettingOption): int =
   case option
   of isoTabStop: e.state.tabStop
   of isoShiftWidth: e.state.shiftWidth
-  of isoSoftTabStop: e.config.standard.softTabStop
+  of isoSoftTabStop: e.state.softTabStop
   of isoScrollbarWidth: e.config.standard.scrollbarWidth
 
 proc setIntOption(e: Editor, option: IntSettingOption, value: int) =
@@ -169,7 +169,7 @@ proc setIntOption(e: Editor, option: IntSettingOption, value: int) =
   of isoShiftWidth:
     e.state.shiftWidth = value
   of isoSoftTabStop:
-    e.config.standard.softTabStop = value
+    e.state.softTabStop = value
   of isoScrollbarWidth:
     e.config.standard.scrollbarWidth = value
 

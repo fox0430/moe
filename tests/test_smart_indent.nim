@@ -465,6 +465,7 @@ suite "Insert Commands - insertNewline smart indent (Nim)":
   test "Tab indent unit honored when expandTab=false":
     let buf = newNimBuffer("var")
     let state = createSmartIndentState()
+    state.config.filetype.recommendedIndent = false
     state.expandTab = false
     state.cursor = BufferPosition(line: 0, column: 3)
 
@@ -534,6 +535,7 @@ suite "Insert Commands - insertNewline smart indent (Nim)":
   test "Enter rebuilds the indent 'shiftwidth' columns deeper, as Vim's smartindent":
     let buf = newNimBuffer("    var")
     let state = createSmartIndentState()
+    state.config.filetype.recommendedIndent = false
     state.expandTab = false
     state.tabStop = 8
     state.shiftWidth = 4
@@ -841,14 +843,15 @@ suite "smart_indent - a trailing colon (Python)":
     check buf.enterIndent(0, buf.getLine(0).len).steps == 0
 
   test "Enter indents from the header":
-    check entered(langPython, "  if x:") == "    "
-    check entered(langPython, "  def f(\n      a):") == "    "
+    check entered(langPython, "  if x:") == "      "
+    check entered(langPython, "  def f(\n      a):") == "      "
 
   test "Enter goes on from the header's own tabs or spaces":
     proc opened(text: string, expandTab: bool): string =
       let
         buf = highlighted(langPython, text)
         state = createSmartIndentState()
+      state.config.filetype.recommendedIndent = false
       state.config.standard.expandTab = expandTab
       state.cursor = BufferPosition(line: 0, column: text.len)
       buf.insertNewline(state)
@@ -908,16 +911,16 @@ suite "smart_indent - a trailing colon (YAML)":
     check entered(langYaml, "-\ta:") == "    "
     check entered(langYaml, "--- 1\n-\t\ta:") == "      "
 
-  test "bracketSplit keeps to 'expandtab'":
+  test "bracketSplit puts in no tab":
     let
       buf = highlighted(langYaml, "a: []")
       state = createSmartIndentState()
     state.config.standard.smartIndent = false
-    state.config.standard.expandTab = false
+    buf.localIndent.expandTab = some(false)
     state.config.standard.bracketSplit = bsmIndent
     state.cursor = BufferPosition(line: 0, column: 4)
     buf.insertNewline(state)
-    check buf.getLine(1) == "\t"
+    check buf.getLine(1) == "  "
 
   test "The indent has no tabs":
     for (text, indent) in [("a:", "  "), ("- a:", "    "), ("a: [", "  ")]:

@@ -274,6 +274,7 @@ type
   LocalIndent* = object ## What `:set` gave this buffer, until `:e` or `:q!` rereads it
     tabStop*: Option[int]
     shiftWidth*: Option[int]
+    softTabStop*: Option[int]
     expandTab*: Option[bool]
 
   LineEnding* = enum

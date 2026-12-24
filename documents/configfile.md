@@ -110,7 +110,7 @@ The names accepted by `filetype` in `[[QuickRun.entries]]` and
 `[[Hook.entries]]`. Any of `Name`, `Display name` and `Aliases` works,
 ignoring case and `_`. `${filetype}` expands to `Name`.
 
-<!-- AUTO-GEN:start Filetype -->
+<!-- AUTO-GEN:start FiletypeNames -->
 | Name | Display name | Aliases |
 |:---|:---|:---|
 | astro | Astro |  |
@@ -151,7 +151,7 @@ ignoring case and `_`. `${filetype}` expands to `Name`.
 | xml | XML |  |
 | yaml | Yaml | yml |
 | zsh | Zsh |  |
-<!-- AUTO-GEN:end Filetype -->
+<!-- AUTO-GEN:end FiletypeNames -->
 
 ### Standard table
 
@@ -162,11 +162,11 @@ ignoring case and `_`. `${filetype}` expands to `Name`.
 | relativeNumber | bool | false | Display relative line numbers |
 | statusLine | bool | true | Display status lines |
 | syntax | bool | true | Enable syntax highlighting |
-| indentationLines | bool | true | Enable indentation lines |
+| indentationLines | bool | true | Enable indentation lines, one every indent width (none when the width is 1) |
 | tabStop | integer | 2 | Tab width |
-| shiftWidth | integer | 0 | Indent width (0 = use tabStop) |
-| softTabStop | integer | 0 | Tab/Backspace width in insert mode (0 = use tabStop) |
-| expandTab | bool | false | Expand tabs to spaces |
+| shiftWidth | integer | 0 | Indent width (0 = use tabStop). `recommendedIndent` in `[Filetype]` wins over it |
+| softTabStop | integer | 0 | Tab/Backspace width in insert mode (0 = use tabStop). `recommendedIndent` in `[Filetype]` wins over it |
+| expandTab | bool | false | Expand tabs to spaces. `recommendedIndent` in `[Filetype]` wins over it |
 | foldMethod | string (enum: manual, indent) | manual | How folds are made in a new buffer: "manual" (zf) or "indent" (from the indent of the lines) |
 | foldEnable | bool | true | Show folds closed in a new buffer; false opens every fold (Vim's 'nofoldenable') |
 | splitRight | bool | false | Open a vertical split right of the current window (Vim's 'splitright') |
@@ -1664,18 +1664,61 @@ Usage:
 - `:nimbuild --release` runs `nimble build --release`
 
 
+### Filetype table
+
+<!-- AUTO-GEN:start Filetype -->
+| Name | Type | Default Value | Description |
+|:---|:---|:---|:---|
+| recommendedIndent | bool | true | Indent by the settings recommended for the file type, which win over `[Standard]`: Python and Rust by 4 spaces, YAML by 2, Nim with spaces, Go with tabs. When off, YAML still uses spaces |
+<!-- AUTO-GEN:end Filetype -->
+
+`recommendedIndent` is Vim's `g:python_recommended_style` and the like for
+every file type at once. It sets these; a dash leaves the setting to
+`[Standard]`:
+
+| File type | expandTab | shiftWidth |
+|:---|:---|:---|
+| nim | true | - |
+| python | true | 4 |
+| rust | true | 4 |
+| yaml | true | 2 |
+| go | false | 0 (use tabStop) |
+
+Where it sets `shiftWidth`, `softTabStop` follows the shift width in effect, so
+Tab indents as far as `>>` under `expandTab`; without it, Tab always inserts one
+tab. `tabStop` is never changed. `.editorconfig` and `:set` in the buffer win
+over it.
+
+A file moe keeps as raw bytes, such as one in Shift_JIS, has no file type, so
+`[Standard]` applies to it, also in YAML. Use `.editorconfig` or `:set expandtab`
+for such files.
+
+The indent a file already has is not looked at. In a Python or Rust file
+indented with tabs, `>>`, `<<`, Ctrl-T and Ctrl-D turn all the tabs in the
+line's indent into spaces, while Tab adds spaces after them. With `smartIndent`,
+Enter after a block opener adds spaces to the tabs in Python and turns them into
+spaces in Rust. When `tabStop` is less than 4, as by default, a tab is also less
+than one indent step: at 2, `<<` takes off the width of two tabs at once, Ctrl-D
+and Backspace in the indent go back to the previous multiple of 4 columns, one
+or two tabs away, and `foldMethod = "indent"` and the indentation lines count
+two tabs as one level. Use `indent_style = tab` in `.editorconfig`
+or turn `recommendedIndent` off for such files. With `:set noexpandtab` alone
+the shift width stays 4, two tabs at `tabStop` 2; `:set shiftwidth=0` as well
+makes one step one tab.
+
+
 ### Filetype.Extension table
 
 Pick the file type of files by their extension, as Neovim's
 `vim.filetype.add({ extension = ... })`. The file type decides the syntax
-highlighting and is what `filetype` in `[[QuickRun.entries]]` and
-`[[Hook.entries]]` matches. Each key is an extension without the dot, matched
-case-sensitively, and each value is a [Filetype](#filetype) name, or `none` for
-plain text. It takes precedence over the built-in extensions, but not over the
-built-in file names such as `Dockerfile` or `.bashrc`. Files opened after a
-change pick it up; open buffers keep their file type until the file is read
-again (`:e!`). Language servers still go by `extensions` in
-`[Lsp.{languageId}]`.
+highlighting and the indent settings that `recommendedIndent` in [Filetype](#filetype-table) sets,
+and is what `filetype` in `[[QuickRun.entries]]` and `[[Hook.entries]]` matches.
+Each key is an extension without the dot, matched case-sensitively, and each
+value is a [Filetype](#filetype) name, or `none` for plain text. It takes
+precedence over the built-in extensions, but not over the built-in file names
+such as `Dockerfile` or `.bashrc`. Files opened after a change pick it up; open
+buffers keep their file type until the file is read again (`:e!`). Language
+servers still go by `extensions` in `[Lsp.{languageId}]`.
 
 Example:
 ```toml

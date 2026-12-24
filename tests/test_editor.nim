@@ -1406,7 +1406,7 @@ root = true
 
 [*.py]
 indent_style = space
-indent_size = 4
+indent_size = 3
 """,
     )
     writeFile(path, "print('hi')\n")
@@ -1414,7 +1414,7 @@ indent_size = 4
     check e.editFile(path).isOk
     check e.activeBuffer.editorConfig.isSome
     check e.activeBuffer.editorConfig.get.expandTab == some(true)
-    check e.state.shiftWidth == 4
+    check e.state.shiftWidth == 3
 
     # Drop the matching section so a reload should discard the overrides.
     writeFile(
@@ -1429,7 +1429,8 @@ indent_style = space
 
     check e.reloadCurrentFile().isOk
     check e.activeBuffer.editorConfig.isNone
-    check e.state.shiftWidth == e.config.standard.shiftWidth
+    # Python's own.
+    check e.state.shiftWidth == 4
 
 suite "Editor - Display toggle functions":
   test "Toggle status line visibility":

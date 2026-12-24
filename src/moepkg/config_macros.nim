@@ -1659,8 +1659,8 @@ proc configTree(td: NimNode, path: string): ConfigNode {.compileTime.} =
 
 ## Section groups
 ##
-## A *section group* owns both scalar keys of its own parent table and a set of
-## child tables.
+## A *section group* owns scalar keys of its own parent table, a set of child
+## tables, or both.
 ##
 ## Groups are deliberately NOT `{.cfgSection.}` types: the whole-config walk
 ## would then emit a strict unknown-key check on the parent table, which is
@@ -1684,13 +1684,14 @@ proc groupName(td: NimNode): string =
   arg.strVal
 
 proc groupTree*(T: NimNode): ConfigNode {.compileTime.} =
-  ## The config tree of a section group. A group must own at least one child
-  ## table, or a lost pragma would expand every generator to nothing.
+  ## The config tree of a section group. A group must own a key or a
+  ## child table, or a lost pragma would expand every generator to nothing.
   let ownerTd = groupOwner(T)
   result = configTree(ownerTd, groupName(ownerTd))
-  if result.children.len == 0:
+  if result.children.len == 0 and scalarKeys(ownerTd).len == 0:
     error(
-      "no {.cfgSubSection.} or {.cfgArrayOfTables.} fields found on " & ownerTd.repr,
+      "no {.cfg.}, {.cfgSubSection.} or {.cfgArrayOfTables.} fields found on " &
+        ownerTd.repr,
       ownerTd,
     )
 

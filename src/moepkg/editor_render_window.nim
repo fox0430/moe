@@ -603,18 +603,22 @@ proc getSelectionStyle*(
     )
 
 proc shouldShowIndentationGuide*(
-    e: Editor, indentInfo: IndentInfo, displayX, charIdx, tabStop: int
+    e: Editor, indentInfo: IndentInfo, displayX, charIdx, step: int
 ): bool =
   ## Check if an indentation guide should be shown at this position
   ## Uses cached indentInfo to avoid O(n²) performance
   ## displayX: the display column position (accounting for tabs)
   ## charIdx: the character index in the line
-  ## tabStop: that of the buffer drawn
+  ## step: columns of one indent step in the buffer drawn
   if not e.showIndentationLines:
     return false
 
-  # Only show guides at indent levels (multiples of tabStop)
-  if displayX mod tabStop != 0:
+  # Guides one column apart would fill the whole indent
+  if step <= 1:
+    return false
+
+  # Only show guides at indent levels (multiples of step)
+  if displayX mod step != 0:
     return false
 
   # Don't show on column 0
@@ -766,7 +770,9 @@ proc renderLineSegmentWithSelection*(
   template lineCtx(): LineStyleContext =
     precomputed.lineCtx
 
-  let tabStop = e.state.tabStop(textBuffer)
+  let
+    tabStop = e.state.tabStop(textBuffer)
+    guideStep = e.state.effectiveShiftWidth(textBuffer)
 
   # Always render character by character to apply syntax highlighting.
   # `displayX` is the cell's column on the row, negative over the cells of a
@@ -843,7 +849,9 @@ proc renderLineSegmentWithSelection*(
         # No guides in the diff viewer: +/- markers and synthetic
         # side-by-side rows make the leading-whitespace analysis misfire.
         if ctx.windowMode != EditorMode.DiffViewer and not lineCtx.undecorated and
-            e.shouldShowIndentationGuide(indentInfo, leftCell + displayX, col, tabStop):
+            e.shouldShowIndentationGuide(
+              indentInfo, leftCell + displayX, col, guideStep
+            ):
           let guideStyle = indentationLineStyle().merge(bgOnly(cellStyle.bg))
           buffer.setCell(screenX + displayX, screenY, "│", 1, guideStyle)
         else:
@@ -888,7 +896,7 @@ proc renderLineSegmentWithSelection*(
       afterFiller = true
     elif cellRune == ' '.Rune and ctx.windowMode != EditorMode.DiffViewer and
         not lineCtx.undecorated and
-        e.shouldShowIndentationGuide(indentInfo, leftCell + displayX, col, tabStop):
+        e.shouldShowIndentationGuide(indentInfo, leftCell + displayX, col, guideStep):
       if screenX + displayX < ctx.windowRightEdge:
         let guideStyle = indentationLineStyle().merge(bgOnly(style.bg))
         buffer.setCell(screenX + displayX, screenY, "│", 1, guideStyle)

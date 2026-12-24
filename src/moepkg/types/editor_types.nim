@@ -554,10 +554,9 @@ flag2(showModifiedLines, bool, standard, showModifiedLines)
 flag2(showGitDiff, bool, git, showChangedLine)
 flag2(showSyntaxChecker, bool, syntaxChecker, enable)
 flag2(lineWrap, bool, standard, lineWrap)
-flag2(softTabStop, int, standard, softTabStop)
 
-# tabStop / shiftWidth / expandTab: delegate to EditorState, where a buffer's `:set`
-# wins over its .editorconfig, and that over the global config.
+# tabStop / shiftWidth / softTabStop / expandTab: delegate to EditorState, which
+# says what wins over the global config.
 proc tabStop*(e: Editor): int =
   e.state.tabStop
 
@@ -569,6 +568,12 @@ proc shiftWidth*(e: Editor): int =
 
 proc `shiftWidth=`*(e: Editor, v: int) =
   e.state.shiftWidth = v
+
+proc softTabStop*(e: Editor): int =
+  e.state.softTabStop
+
+proc `softTabStop=`*(e: Editor, v: int) =
+  e.state.softTabStop = v
 
 proc expandTab*(e: Editor): bool =
   e.state.expandTab

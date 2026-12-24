@@ -72,6 +72,37 @@ type BlockInsertEnd* = enum
   bieMove ## Insert goes on where a move of the focus or buffer lands
   bieLeave ## Insert ends, and leaving it steps back
 
+proc gainedText(
+    ctx: types.VisualBlockInsertContext, line: string, tabStop: int
+): string =
+  ## What `line`, the first line of a Visual-block insert, gained from where
+  ## typing started, which an indent changed or rebuilt meanwhile moves, as in
+  ## Vim's op_insert and op_change. Past the indent, `c` goes along with the
+  ## text, and so do `I` and `A` when the indent gained characters. Otherwise
+  ## `I` and `A` stay at their screen cell, so spaces turned into a tab can
+  ## copy text of the line too.
+  let
+    before = ctx.lineBefore
+    indentLen = getLineIndent(before).len
+    pastIndent = ctx.area.topLeft.column > indentLen
+    indentGrowth = getLineIndent(line).len - indentLen
+    start =
+      if line.charSubStr(0, ctx.insertColumn) == before.charSubStr(0, ctx.insertColumn):
+        # Not by cell, which would skip a zero-width character typed first.
+        ctx.insertColumn
+      elif pastIndent and (indentGrowth > 0 or ctx.kind == vbiChange):
+        ctx.insertColumn + indentGrowth
+      elif ctx.kind == vbiChange:
+        ctx.insertColumn
+      else:
+        let cell = displayWidthUpToWithTabs(before, ctx.insertColumn, tabStop)
+        screenXToCharIndex(line, 0, cell, tabStop)
+    gained = (line.charLen - start) - (before.charLen - ctx.insertColumn)
+  if gained > 0:
+    line.charSubStr(start, gained)
+  else:
+    ""
+
 proc replicateBlockInsert*(
     buffer: TextBuffer, state: EditorState, ending = bieLeave
 ): string =
@@ -95,15 +126,12 @@ proc replicateBlockInsert*(
       state.interrupted:
     return ""
   let
-    firstLine = buffer.getLine(area.firstLine)
-    gained = firstLine.charLen - ctx.firstLineLen
+    typed = ctx.gainedText(buffer.getLine(area.firstLine), state.tabStop)
     lastLine = min(area.lastLine, buffer.len - 1)
-  if gained <= 0:
+  if typed.len == 0:
     return ""
   if lastLine > area.firstLine:
-    let
-      typed = firstLine.charSubStr(min(ctx.insertColumn, ctx.firstLineLen), gained)
-      kind = ctx.kind
+    let kind = ctx.kind
     var below = area
     below.firstLine.inc
     below.lastLine = lastLine

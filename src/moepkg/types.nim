@@ -24,6 +24,7 @@ import celina_backend as celina
 import
   modes,
   buffer,
+  language_indent,
   types/registers_types,
   types/filer_types,
   types/filetree_types,
@@ -1007,7 +1008,7 @@ type
     kind*: VisualBlockInsertKind
     area*: BlockArea ## The block the insert came from
     insertColumn*: int ## Where typing starts on the first line
-    firstLineLen*: int ## Characters on the first line when the insert began
+    lineBefore*: string ## The first line when the insert began
 
   LspLocationItem* = object ## Single location item for LSP results display
     uri*: string # File URI
@@ -1464,15 +1465,20 @@ flag2(showModifiedLines, bool, standard, showModifiedLines)
 flag2(showGitDiff, bool, git, showChangedLine)
 flag2(showSyntaxChecker, bool, syntaxChecker, enable)
 flag2(lineWrap, bool, standard, lineWrap)
-flag2(softTabStop, int, standard, softTabStop)
 
-# tabStop / shiftWidth / expandTab, each on its own: the buffer's `:set`, then
-# its .editorconfig, then the global config. activeWindow may be nil in
-# transient states (early init, teardown, test harnesses).
+# tabStop / shiftWidth / softTabStop / expandTab, each on its own: the buffer's
+# `:set`, then its .editorconfig, then its language, then the global config.
+# activeWindow may be nil in transient states (early init, teardown, test
+# harnesses).
 proc activeBufferOrNil(s: EditorState): TextBuffer =
   if s.activeWindow.isNil: nil else: s.activeWindow.buffer
 
-template indentSetting(name, T: untyped) =
+proc languageIndent(s: EditorState, buf: TextBuffer): LanguageIndent =
+  ## Looked up on every read, so a reload of the file or the config needs no
+  ## update. By the file's language, not the one `:set syntax=` picked.
+  buf.language.languageIndent(s.config.filetype.recommendedIndent)
+
+template indentGetter(name, T: untyped, byLanguage: static bool) =
   proc name*(s: EditorState, buf: TextBuffer): T =
     ## The option's value in `buf`, which need not be the active window's.
     if not buf.isNil:
@@ -1480,8 +1486,45 @@ template indentSetting(name, T: untyped) =
         return buf.localIndent.name.get
       if buf.editorConfig.isSome and buf.editorConfig.get.name.isSome:
         return buf.editorConfig.get.name.get
+      when byLanguage:
+        let own = s.languageIndent(buf).name
+        if own.isSome:
+          return own.get
     s.config.standard.name
 
+indentGetter(tabStop, int, byLanguage = false)
+indentGetter(shiftWidth, int, byLanguage = true)
+indentGetter(expandTab, bool, byLanguage = true)
+
+proc effectiveShiftWidth*(s: EditorState, buf: TextBuffer): int =
+  ## Columns of one indent step in `buf`: 'shiftwidth', or 'tabstop' when it is 0.
+  let width = s.shiftWidth(buf)
+  if width > 0:
+    width
+  else:
+    s.tabStop(buf)
+
+proc softTabStop*(s: EditorState, buf: TextBuffer): int =
+  ## The option's value in `buf`, which need not be the active window's. Where
+  ## the language sets 'shiftwidth' it is the one in effect, whoever set that,
+  ## so that Tab and `>>` agree.
+  if not buf.isNil:
+    if buf.localIndent.softTabStop.isSome:
+      return buf.localIndent.softTabStop.get
+    if s.languageIndent(buf).shiftWidth.isSome:
+      return s.effectiveShiftWidth(buf)
+  s.config.standard.softTabStop
+
+proc effectiveSoftTabStop*(s: EditorState, buf: TextBuffer): int =
+  ## Columns Tab and Backspace go by in `buf`: 'softtabstop', or 'tabstop' when
+  ## it is 0.
+  let width = s.softTabStop(buf)
+  if width > 0:
+    width
+  else:
+    s.tabStop(buf)
+
+template indentOption(name, T: untyped) =
   proc name*(s: EditorState): T =
     s.name(s.activeBufferOrNil)
 
@@ -1492,25 +1535,10 @@ template indentSetting(name, T: untyped) =
     if not buf.isNil:
       buf.localIndent.name = some(v)
 
-indentSetting(tabStop, int)
-indentSetting(shiftWidth, int)
-indentSetting(expandTab, bool)
-
-proc effectiveShiftWidth*(s: EditorState, buf: TextBuffer): int =
-  ## Columns of one indent step in `buf`: 'shiftwidth', or 'tabstop' when it is 0.
-  let width = s.shiftWidth(buf)
-  if width > 0:
-    width
-  else:
-    s.tabStop(buf)
-
-proc effectiveSoftTabStop*(s: EditorState, buf: TextBuffer): int =
-  ## Columns Tab and Backspace go by in `buf`: 'softtabstop', or 'tabstop' when
-  ## it is 0.
-  if s.softTabStop > 0:
-    s.softTabStop
-  else:
-    s.tabStop(buf)
+indentOption(tabStop, int)
+indentOption(shiftWidth, int)
+indentOption(softTabStop, int)
+indentOption(expandTab, bool)
 
 flag2(autoIndent, bool, standard, autoIndent)
 flag2(smartIndent, bool, standard, smartIndent)

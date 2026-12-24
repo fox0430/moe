@@ -2208,7 +2208,7 @@ suite "ConfigMode - descriptor completeness":
       "highlight", "autoBackup", "quickRun", "notification", "filer", "fileTree",
       "diffViewer", "picker", "autocomplete", "autoSave", "persist", "git", "filter",
       "syntaxChecker", "smoothScroll", "startUpFileOpen", "startUpFileTree",
-      "editorConfig", "log", "theme", "lsp", "hooks",
+      "editorConfig", "log", "theme", "lsp", "hooks", "filetype",
     ].toHashSet
     let excluded = [
       "debug", "keyMapping", "keyFileMapping", "shellCommands", "commandAliases",
@@ -2235,7 +2235,7 @@ suite "ConfigMode - descriptor completeness":
       "Highlight", "AutoBackup", "QuickRun", "Notification", "Filer", "FileTree",
       "DiffViewer", "Picker", "Autocomplete", "AutoSave", "Persist", "Git",
       "SyntaxChecker", "SmoothScroll", "StartUp.FileOpen", "StartUp.FileTree",
-      "EditorConfig", "Log", "Theme", "Lsp", "Hook",
+      "EditorConfig", "Log", "Theme", "Lsp", "Hook", "Filetype",
     ]:
       check name in sections
 

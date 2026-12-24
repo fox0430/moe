@@ -7220,6 +7220,19 @@ suite "Config Validation - Filetype section":
     let (_, vr) = loadFromTomlString("[Filetype.Pattern]\nx = \"java\"\n")
     check vr.errors.anyIt(it.kind == sikUnknownKey and it.name == "Filetype.Pattern")
 
+  test "recommendedIndent loads, beside [Filetype.Extension]":
+    check newEditorConfig().filetype.recommendedIndent
+    let (config, vr) = loadFromTomlString(
+      "[Filetype]\nrecommendedIndent = false\n[Filetype.Extension]\nfoo = \"java\"\n"
+    )
+    check not vr.hasErrors
+    check not config.filetype.recommendedIndent
+    check config.filetypeExtensions["foo"] == "java"
+
+    let (kept, wrong) = loadFromTomlString("[Filetype]\nrecommendedIndent = 1\n")
+    check wrong.errors.anyIt(it.name == "Filetype.recommendedIndent")
+    check kept.filetype.recommendedIndent
+
   test "[Filetype.Extension] round-trip":
     inc testFileCounter
     let testFile = getTempDir() / "moe_test_filetype_" & $testFileCounter & ".toml"
@@ -7231,6 +7244,7 @@ suite "Config Validation - Filetype section":
     config.theme.path = ""
     config.filetypeExtensions["foo"] = "java"
     config.filetypeExtensions["h"] = "none"
+    config.filetype.recommendedIndent = false
 
     check saveConfigToToml(config, testFile).isOk
     check "\nfoo = \"java\"\n" in readFile(testFile)
@@ -7239,3 +7253,4 @@ suite "Config Validation - Filetype section":
     let (loaded, vr) = loadResult.get
     check not vr.hasErrors
     check loaded.filetypeExtensions == config.filetypeExtensions
+    check not loaded.filetype.recommendedIndent

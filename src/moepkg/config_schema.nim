@@ -120,6 +120,7 @@ proc derivedSections(): seq[ConfigSchemaSection] =
   generateSectionGroupSchema(result, LspConfig)
   generateSectionGroupSchema(result, QuickRunConfig)
   generateSectionGroupSchema(result, HookConfig)
+  generateSectionGroupSchema(result, FiletypeConfig)
 
 const DerivedSectionNames* = derivedSections().mapIt(it.name)
   ## Their names, pinned against the reference docs in the test suite: a

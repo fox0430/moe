@@ -283,6 +283,87 @@ suite "Visual block operators count screen cells":
     e.press("4", "|", "C-v", "j", "j", "I", "X", "Y", "Escape")
     check e.lines == @["abcXYdefgh", "ab XY c", "abcXYdefgh"]
 
+  test "insert after a Backspace that cuts a tab short copies as Vim":
+    # Each checked against Vim: what is left of the tab was not typed.
+    for (typed, first, second) in [
+      ("", "    foo", "\tfoo"),
+      ("X", "    Xfoo", "\tfoo"),
+      ("ABCDEF", "    ABCDEFfoo", "\tEFfoo"),
+    ]:
+      checkpoint typed
+      let e = newTestEditor("\tfoo\n\tfoo")
+      e.state.config.standard.tabStop = 8
+      e.state.config.standard.softTabStop = 4
+      e.state.config.standard.expandTab = true
+      e.press("w", "C-v", "j", "I", "Backspace")
+      for c in typed:
+        e.press($c)
+      e.press("Escape")
+      check e.lines == @[first, second]
+
+  test "Ctrl-T and Ctrl-D in a block insert that turn tabs into spaces copy as Vim":
+    # Each checked against Vim.
+    const
+      Two = "\t\tfoobar"
+      Three = "\t\t\tfoobar"
+      Spaces = "    foobar"
+    for (line, keys, first, second) in [
+      (Two, "^ C-v j I C-t X", "        Xfoobar", "\t\t    Xfoobar"),
+      (Two, "^ C-v j I X C-t Y", "        XYfoobar", "\t\t    XYfoobar"),
+      (Two, "^ C-v j I C-t C-t X", "            Xfoobar", "\t\t        Xfoobar"),
+      (Two, "^ C-v j I C-t C-d X", "    Xfoobar", "\t\tXfoobar"),
+      (Two, "^ C-v j I C-t Backspace X", "    Xfoobar", "\t\tXfoobar"),
+      (Two, "0 C-v j I C-t X", "    X    foobar", "    X  \t\tfoobar"),
+      (Three, "^ C-v j I C-d X", "    Xfoobar", "\t\t\tfoobar"),
+      (Three, "^ C-v j I C-d A B C D E F", "    ABCDEFfoobar", "\t\t\tCDEFfoobar"),
+      # Past the indent, what is typed moves along with it.
+      (Two, "^ l C-v j I C-t X Y", "        fXYoobar", "\t\tfXYoobar"),
+      (Three, "^ l C-v j I C-d X Y", "    fXYoobar", "\t\t\tfXYoobar"),
+      (Spaces, "^ l C-v j I C-t X Y", "        fXYoobar", "    fXYoobar"),
+      (Spaces, "^ l C-v j I C-d X Y", "fXYoobar", "    foobar"),
+      (Two, "^ l C-v j A C-t X Y", "        foXYobar", "\t\tfoXYobar"),
+      (Two, "^ C-v j A C-t X Y", "        fXYoobar", "\t\tf   fXYoobar"),
+      (Two, "^ l C-v j c C-t X Y", "        fXYobar", "\t\tfXYobar"),
+      (Spaces, "^ l C-v j c C-d X Y", "fXYobar", "    fXYobar"),
+      (Two, "^ C-v j c C-t X Y", "        XYoobar", "\t\t      XYoobar"),
+    ]:
+      checkpoint escape(line) & " " & keys
+      let e = newTestEditor(line & "\n" & line)
+      e.state.config.standard.tabStop = 2
+      e.state.config.standard.softTabStop = 4
+      e.state.config.standard.shiftWidth = 4
+      e.state.config.standard.expandTab = true
+      e.press(keys.split(' '))
+      e.press("Escape")
+      check e.lines == @[first, second]
+
+  test "Ctrl-T in a block insert that turns spaces into a tab copies as Vim":
+    # Each checked against Vim.
+    for (keys, first, second) in [
+      ("^ C-v j I C-t X", "\tXfoobar", "    \tXfoobar"),
+      # Past the indent, typing started at a cell now inside the tab.
+      ("^ l C-v j I C-t X Y", "\tfXYoobar", "    f\tfXYoobar"),
+    ]:
+      checkpoint keys
+      let e = newTestEditor("    foobar\n    foobar")
+      e.state.config.standard.tabStop = 8
+      e.state.config.standard.softTabStop = 0
+      e.state.config.standard.shiftWidth = 8
+      e.state.config.standard.expandTab = false
+      e.press(keys.split(' '))
+      e.press("Escape")
+      check e.lines == @[first, second]
+
+  test "a zero-width character typed first in a block insert is copied":
+    # Unlike Vim, which drops it for `I` and copies nothing for `A`.
+    for (key, want) in [("I", "f\u0301Xoobar"), ("A", "fo\u0301Xobar")]:
+      checkpoint key
+      let e = newTestEditor("foobar\nfoobar")
+      e.press("l", "C-v", "j", key)
+      check e.handleKeyCombo(KeyCombo(isSpecial: false, char: "\u0301"))
+      e.press("X", "Escape")
+      check e.lines == @[want, want]
+
   test "append goes right of a tab inside the block":
     let e = newTestEditor("abcdefgh\na\tb")
     e.press("3", "|", "C-v", "j", "A", "X", "Y", "Escape")

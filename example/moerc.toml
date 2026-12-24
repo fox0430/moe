@@ -8,7 +8,7 @@ statusLine = true                      # Show status line
 
 syntax = true                          # Syntax highlighting
 
-indentationLines = true                # Indentation guides
+indentationLines = true                # Indentation guides, one every indent width
 
 tabStop = 2                            # Tab width
 
@@ -229,6 +229,10 @@ timeout = 30                           # Timeout in seconds
 # filetype    = ["nim"]            # Default: every file type
 # filter      = "/scratch/"        # Regex over the path. Default: every path
 # workingDir  = ".."               # Relative to the file's directory. Default: that directory
+
+[Filetype]
+
+recommendedIndent = true               # Indent as recommended for the file type (Python: 4 spaces, ...)
 
 # File types by extension, in place of the built-in ones. The value is a
 # filetype name (as in ${filetype}) or "none" for plain text.
