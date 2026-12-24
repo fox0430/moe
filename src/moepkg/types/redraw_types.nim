@@ -72,6 +72,7 @@ type
     messages*: tuple[status, commandLine, waitNotice, lspProgress: string]
     tempMessages*: seq[string]
     tempMessagesTop*: int
+    tempMessagePrompt*: string
     commandLineCursor*: int
     searchCount*: tuple[current, total: int, complete, shown: bool]
     gitRevision*: uint64

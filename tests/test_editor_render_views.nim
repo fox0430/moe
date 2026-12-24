@@ -33,7 +33,7 @@ import ../src/moepkg/key_bindings except Command
 import ../src/moepkg/types/config_mode_types
 import ../src/moepkg/editor_render_views {.all.}
 import ../src/moepkg/command_handlers/editor_ops
-import ../src/moepkg/[hit_enter, tab_line]
+import ../src/moepkg/[hit_enter, tab_line, editor_redraw]
 
 proc showMessages(e: Editor, lines: seq[string]) =
   ## Put up temporary messages as a listing does, on the editor's screen.
@@ -968,7 +968,7 @@ suite "renderTempMessages - Basic behavior":
     e.viewport.height = 23
     let rows = tempMessageRows(buffer.area.height)
     e.state.ui.showTempMessages(toSeq(1 .. 30).mapIt("Message " & $it), rows)
-    e.state.ui.scrollTempMessages(5, rows)
+    e.state.ui.scrollTempMessages(5, more = true)
 
     e.advanceLayoutForFrame(buffer)
     e.renderTempMessages(buffer)
@@ -979,6 +979,24 @@ suite "renderTempMessages - Basic behavior":
     check buffer.rowText(23, 10) == "-- More --"
     check e.state.screenCursor.x == "-- More --".len
 
+  test "The more-prompt lists its keys on the prompt line":
+    let e = createTestEditor()
+    var buffer = createTestBuffer()
+
+    e.viewport.width = 80
+    e.viewport.height = 23
+    e.showMessages(toSeq(1 .. 30).mapIt("Message " & $it))
+    let before = e.frameKey
+    e.state.ui.listMorePromptKeys()
+    check changedParts(before, e.frameKey) == {fkMessages}
+
+    e.advanceLayoutForFrame(buffer)
+    e.renderTempMessages(buffer)
+
+    check buffer.rowText(23, MorePromptKeys.len) == MorePromptKeys
+    # Vim ends the list with a space and leaves the cursor after it.
+    check e.state.screenCursor.x == MorePromptKeys.len
+
   test "Temp messages clamp a top past the last screenful":
     let e = createTestEditor()
     var buffer = createTestBuffer()
@@ -987,7 +1005,7 @@ suite "renderTempMessages - Basic behavior":
     e.viewport.height = 23
     let rows = tempMessageRows(buffer.area.height)
     e.state.ui.showTempMessages(toSeq(1 .. 30).mapIt("Message " & $it), rows)
-    e.state.ui.scrollTempMessages(100, rows)
+    e.state.ui.scrollTempMessages(100, more = false)
 
     e.advanceLayoutForFrame(buffer)
     e.renderTempMessages(buffer)

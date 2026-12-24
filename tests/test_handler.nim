@@ -12193,11 +12193,186 @@ suite "handleKeyCombo - temporary messages, as at Vim's hit-enter prompt":
     check e.state.ui.tempMessages.len == 5
     check e.state.mode == EditorMode.Normal
     check e.activeBuffer.getLine(0) == "abc"
+    # Vim 9.2 lists the keys it takes, until one scrolls.
+    check e.state.ui.tempMessagePrompt == MorePromptKeys
+    e.press("j")
+    check e.state.ui.tempMessagePrompt == "-- More --"
 
     e.press("G", "x")
 
     check e.state.ui.tempMessages.len == 0
     check e.activeBuffer.getLine(0) == "bc"
+
+  test "the more-prompt scrolls on Enter, Space, Backspace and Ctrl keys":
+    # :h more-prompt: <CR> and <NL> go a line down, <Space> and CTRL-F a
+    # screen, <BS> a line back and CTRL-B a screen back.
+    let e = createEditorWithMessages("abc\ndef")
+    e.screenSize.height = 20
+    e.showMessages(toSeq(1 .. 60).mapIt($it))
+
+    e.press("Enter", "C-j", "C-m")
+    check e.state.ui.tempMessagesTop == 3
+    e.press("Backspace", "C-h", "k")
+    check e.state.ui.tempMessagesTop == 0
+    e.press("Space")
+    check e.state.ui.tempMessagesTop == 18
+    e.press("C-f")
+    check e.state.ui.tempMessagesTop == 36
+    e.press("C-b")
+    check e.state.ui.tempMessagesTop == 18
+    check e.state.ui.tempMessages.len == 60
+
+    # At their end the hit-enter prompt is up, which Enter ends.
+    e.press("Space", "Space")
+    check e.state.ui.tempMessagesTop == 42
+    e.press("Enter")
+    check e.state.ui.tempMessages.len == 0
+    check e.cursor == BufferPosition(line: 0, column: 0)
+
+  test "a mapping's Enter waits behind the more-prompt it does not scroll":
+    let e = createEditorWithMessages("abc\ndef\nghi")
+    e.state.ui.clearTempMessages()
+    e.press("G", "g", "g")
+    e.screenSize.height = 4
+    check e.keyBindingRegistry.addRuntimeMapping(
+      EditorMode.Normal, "Q", ": j u m p Enter Enter", true
+    ).len == 0
+
+    e.press("Q")
+    check e.state.ui.tempMessagesTop == 0
+    check e.showsMorePrompt
+
+    e.press("q")
+    check e.state.ui.tempMessages.len == 0
+    check e.cursor.line == 1
+
+  test "once scrolled to their end, Backspace runs":
+    # Vim's hit-enter prompt scrolls back on b, k, u, g, <Up> and <PageUp>
+    # only.
+    let e = createEditorWithMessages("abc")
+    e.activeWindow.cursor = BufferPosition(line: 0, column: 2)
+    e.screenSize.height = 5
+    e.showMessages(@["1", "2", "3", "4", "5"])
+
+    e.press("G", "Backspace")
+
+    check e.state.ui.tempMessages.len == 0
+    check e.cursor == BufferPosition(line: 0, column: 1)
+
+  test "the keys that scroll back are ignored when at most a line scrolled":
+    # Vim 9.2: `:echo "a\nb"` stays up on them. On 8 rows, 8 lines scrolled
+    # to their end ignore k, 9 scroll back.
+    for key in ["k", "u", "b", "g", "Up", "PageUp"]:
+      let fits = createEditorWithMessages("abc\ndef")
+      fits.activeWindow.cursor = BufferPosition(line: 1, column: 0)
+      fits.press(key)
+      check fits.state.ui.tempMessages == @["message"]
+      check fits.cursor == BufferPosition(line: 1, column: 0)
+
+      let e = createEditorWithMessages("abc")
+      e.screenSize.height = 5
+      e.showMessages(@["1", "2", "3", "4"])
+      e.press("G", key)
+      check e.state.ui.tempMessages.len == 4
+      check e.state.ui.tempMessagesTop == 1
+
+      e.showMessages(@["1", "2", "3", "4", "5"])
+      e.press("G", key)
+      check e.state.ui.tempMessagesTop < 2
+      check e.showsMorePrompt
+
+  test "a screen with no row for them brings up no more-prompt":
+    let e = createEditorWithMessages("abc")
+    e.screenSize.height = 2
+    e.showMessages(@["1", "2", "3"])
+    e.press("k")
+    check not e.showsMorePrompt
+    e.press("Enter")
+    check e.state.ui.tempMessages.len == 0
+
+  test "the keys that scroll down are ignored when they fill the screen":
+    # Vim 9.2 on 8 rows: 7 lines over the prompt ignore j, 6 let it run.
+    for key in ["j", "d", "f", "Down", "PageDown"]:
+      let e = createEditorWithMessages("abc\ndef")
+      e.screenSize.height = 5
+      e.showMessages(@["1", "2", "3"])
+      e.press(key)
+      check e.state.ui.tempMessages.len == 3
+      check e.cursor == BufferPosition(line: 0, column: 0)
+
+    let e = createEditorWithMessages("abc\ndef")
+    e.screenSize.height = 5
+    e.showMessages(@["1", "2"])
+    e.press("j")
+    check e.state.ui.tempMessages.len == 0
+    check e.cursor == BufferPosition(line: 1, column: 0)
+
+  test "Shift-Space answers both prompts as Space":
+    # Vim 9.2, sent as CSI 32;2u.
+    let shiftSpace = KeyCombo(isSpecial: false, char: " ", modifiers: {kmShift})
+    let e = createEditorWithMessages("abc")
+    e.screenSize.height = 5
+    e.showMessages(toSeq(1 .. 6).mapIt($it))
+
+    check e.handleKeyCombo(shiftSpace)
+    check e.state.ui.tempMessagesTop == 3
+    check e.handleKeyCombo(shiftSpace)
+    check e.state.ui.tempMessages.len == 0
+    check e.cursor == BufferPosition(line: 0, column: 0)
+
+  test "Enter and Backspace answer the prompts with Shift or Ctrl too":
+    # Vim 9.2, sent as CSI 13;2u and the like. Alt-Enter and Shift-Esc only
+    # list the more-prompt's keys.
+    template special(key, mods: untyped): KeyCombo =
+      KeyCombo(isSpecial: true, special: key, modifiers: mods)
+
+    for (enter, backspace) in [
+      (special(skEnter, {kmShift}), special(skBackspace, {kmShift})),
+      (special(skEnter, {kmCtrl}), special(skBackspace, {kmCtrl})),
+      (special(skEnter, {kmShift, kmCtrl}), special(skBackspace, {kmShift, kmCtrl})),
+    ]:
+      let e = createEditorWithMessages("abc\ndef")
+      e.screenSize.height = 5
+      e.showMessages(toSeq(1 .. 6).mapIt($it))
+
+      check e.handleKeyCombo(enter)
+      check e.state.ui.tempMessagesTop == 1
+      check e.handleKeyCombo(backspace)
+      check e.state.ui.tempMessagesTop == 0
+      check e.state.ui.tempMessagePrompt == "-- More --"
+
+      e.press("G")
+      check e.handleKeyCombo(enter)
+      check e.state.ui.tempMessages.len == 0
+      check e.cursor == BufferPosition(line: 0, column: 0)
+
+    for key in [special(skEnter, {kmAlt}), special(skEscape, {kmShift})]:
+      let e = createEditorWithMessages("abc")
+      e.screenSize.height = 5
+      e.showMessages(toSeq(1 .. 6).mapIt($it))
+      check e.handleKeyCombo(key)
+      check e.state.ui.tempMessagesTop == 0
+      check e.state.ui.tempMessagePrompt == MorePromptKeys
+
+  test "on a screen grown to fit them, the more-prompt ends going down only":
+    # Vim 9.2 on 8 rows grown to 40: k and b leave -- More --, G and Space go
+    # to the hit-enter prompt.
+    for key in ["k", "b", "g", "Backspace"]:
+      let e = createEditorWithMessages("abc")
+      e.screenSize.height = 5
+      e.showMessages(@["1", "2", "3", "4", "5"])
+      e.screenSize.height = 24
+      e.press(key)
+      check e.showsMorePrompt
+
+    for key in ["G", "Space"]:
+      let e = createEditorWithMessages("abc")
+      e.screenSize.height = 5
+      e.showMessages(@["1", "2", "3", "4", "5"])
+      e.screenSize.height = 24
+      e.press(key)
+      check e.state.ui.tempMessages.len == 5
+      check not e.showsMorePrompt
 
   test "G runs once they are scrolled to their end":
     # Vim 9.2: a second G at "Press ENTER" ends the listing and goes to the
@@ -12234,7 +12409,7 @@ suite "handleKeyCombo - temporary messages, as at Vim's hit-enter prompt":
     check e.state.ui.tempMessages.len > 3
     e.press("j")
     check e.state.ui.tempMessagesTop == 1
-    e.press("Enter")
+    e.press("q")
     e.press(":", "j", "u", "m", "p", "Enter")
     check e.state.ui.tempMessagesTop == 0
 
@@ -12248,7 +12423,7 @@ suite "handleKeyCombo - temporary messages, as at Vim's hit-enter prompt":
     check e.state.ui.tempMessages.len > 3
     e.press("j")
     check e.state.ui.tempMessagesTop == 1
-    e.press("Enter")
+    e.press("q")
     e.press(":", "r", "e", "g", "i", "s", "t", "e", "r", "s", "Enter")
     check e.state.ui.tempMessagesTop == 0
 
@@ -12476,6 +12651,7 @@ suite "handleKeyCombo - temporary messages, as at Vim's hit-enter prompt":
     check e.handlePaste("foo")
 
     check e.state.ui.tempMessages.len == 30
+    check e.state.ui.tempMessagePrompt == MorePromptKeys
     check e.activeBuffer.getLine(0) == "abc"
 
     e.press("q")
@@ -12496,6 +12672,7 @@ suite "handleKeyCombo - temporary messages, as at Vim's hit-enter prompt":
     discard e.handleScrollInput(initScrollInput(2, 2, 3))
 
     check e.state.ui.tempMessagesTop == 0
+    check e.state.ui.tempMessagePrompt == "-- More --"
     check e.activeWindow.viewport.topLine == 0
 
     e.press("q")
@@ -12820,7 +12997,7 @@ suite "handleKeyCombo - temporary messages, as at Vim's hit-enter prompt":
     check e.state.pendingInput.macroState.isRecording
     check e.heldInputs == 1
 
-    e.press("Enter")
+    e.press("q")
 
     check not e.state.pendingInput.macroState.isRecording
     check e.state.pendingInput.macroState.registers['a'] == @["Q"]
