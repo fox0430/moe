@@ -196,6 +196,23 @@ suite "CommandLine - CommandLineParser creation and aliases":
     parser.addAlias("q", claQuit)
     check parser.aliases["q"] == claQuit
 
+  test "A number run into an abbreviation goes to an alias of that name first":
+    var parser = newCommandLineParser()
+    parser.addAlias("close", claClose)
+    check parser.parseCommandLine("clo2").action == claUnknown
+    check parser.parseCommandLine("clo2").abbreviatedAction == some(claClose)
+    check parser.parseCommandLine("clo2").args == @["2"]
+    parser.addAlias("clo", claBufferDelete)
+    check parser.parseCommandLine("clo2").action == claBufferDelete
+    check parser.parseCommandLine("clo2").args == @["2"]
+
+  test "A pattern run into an abbreviation of :substitute is still :s":
+    let parser = newBuiltinCommandLineParser()
+    for name in ["s", "su", "sub", "substitute"]:
+      let cmd = parser.parseCommandLine(":" & name & "/a/b/")
+      check cmd.action == claSubstitute
+      check cmd.abbreviatedAction.isNone
+
   test "Remove alias":
     let parser = newCommandLineParser()
     parser.addAlias("q", claQuit)
@@ -839,9 +856,16 @@ suite "CommandLine - execute":
     check result.kind == claTheme
     check result.themeName == "dark"
 
-  test "Execute :theme without name returns error":
+  test "Execute :theme without name asks for the current one":
     let result = parser.parseAndExecute(":theme")
-    check result.kind == claUnknown
+    check result.kind == claTheme
+    check result.themeName == ""
+
+  test "Execute :theme! refuses the bang":
+    for line in [":theme!", ":theme! dark"]:
+      let result = parser.parseAndExecute(line)
+      check result.kind == claUnknown
+      check result.errorMessage == "E477: No ! allowed"
 
   test "Execute shell command :!ls":
     let result = parser.parseAndExecute(":!ls")

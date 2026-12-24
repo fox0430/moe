@@ -520,6 +520,15 @@ const CommandLineCommandTable*: seq[CommandLineCommandSpec] = @[
     takesFilePath: true,
   ),
   CommandLineCommandSpec(
+    name: "close",
+    completionDescription: "Close current window",
+    helpEntries: @[HelpEntry(syntax: "clo[se]", description: "Close current window")],
+    action: some(claClose),
+    isCanonicalLong: true,
+    rangeUse: ruUnsupported,
+    minAbbrev: 3,
+  ),
+  CommandLineCommandSpec(
     name: "only",
     completionDescription: "Close all other windows",
     helpEntries: @[HelpEntry(syntax: "only", description: "Close all other windows")],
@@ -937,7 +946,8 @@ const CommandLineCommandTable*: seq[CommandLineCommandSpec] = @[
     helpEntries: @[
       HelpEntry(
         syntax: "theme themeName", description: "Change color theme; e.g. `theme dark`"
-      )
+      ),
+      HelpEntry(syntax: "theme", description: "Show the current color theme"),
     ],
     action: some(claTheme),
     isCanonicalLong: true,
@@ -1272,11 +1282,11 @@ const CommandLineCommandTable*: seq[CommandLineCommandSpec] = @[
   ),
   CommandLineCommandSpec(
     name: "bg",
-    completionDescription: "Pause the editor and show the recent terminal output",
+    completionDescription: "Suspend moe to the shell (resume with the shell's fg)",
     helpEntries: @[
       HelpEntry(
         syntax: "bg",
-        description: "Pause the editor and show the recent terminal output",
+        description: "Suspend moe to the shell (resume with the shell's fg)",
       )
     ],
     action: some(claBackground),

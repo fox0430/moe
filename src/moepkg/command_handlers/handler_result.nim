@@ -166,7 +166,7 @@ type
     hrConfigSaveConfig # Save configuration to file
     hrPutConfigFile # Write sample config file (:putConfigFile)
     hrMan # Show manual page (:man)
-    hrTheme # Change color theme (:theme)
+    hrTheme # Show or change color theme (:theme)
     hrLspLog # Open LSP log viewer (:lspLog)
     hrLspFormat # LSP document formatting (:lspFormat)
     hrLspRestart # Restart LSP server (:lspRestart)
@@ -233,6 +233,7 @@ type
       discard
     of hrCloseWindow:
       forceClose*: bool
+        ## The `!` of `:q!`, set only with `asQuit`: `:close!` is `:close`.
       asQuit*: bool
         ## Vim's `:quit`, not `:close`: the session ends when only the FileTree
         ## sidebar and Help windows would remain in the tab page and no other
@@ -457,7 +458,7 @@ type
     of hrMan:
       hrManPage*: string
     of hrTheme:
-      hrThemeName*: string
+      hrThemeName*: string ## Empty shows the current one
     of hrLspLog:
       discard
     of hrLspFormat:

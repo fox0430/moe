@@ -574,6 +574,26 @@ template checkSessionKept(e: Editor, termBuf: TextBuffer) =
   checkOnSession(e, e.activeWindow, termBuf)
 
 suite "Terminal tabs - closing a window keeps its session":
+  test ":close! hides the job, where :q! ends it":
+    let e = createTestEditor()
+    require e.vsplit().isOk
+    let termBuf = registerFakeTerminal(e, "bash")
+    discard e.enterNormal()
+
+    e.runCommand("close!")
+
+    e.checkSessionKept(termBuf)
+
+  test "a forced close that is not a :quit hides the job too":
+    let e = createTestEditor()
+    require e.vsplit().isOk
+    let termBuf = registerFakeTerminal(e, "bash")
+    discard e.enterNormal()
+
+    check e.processResult(HandlerResult(kind: hrCloseWindow, forceClose: true), termBuf)
+
+    e.checkSessionKept(termBuf)
+
   test "Ctrl-w c in Terminal-Input":
     let e = createTestEditor()
     require e.vsplit().isOk
@@ -823,13 +843,17 @@ suite "Terminal tabs - a running job keeps the editor open":
       e.checkRefusedShowing(termBuf, hint)
       check not e.state.restartRequested
 
-  test "Ctrl-w c on the last window is refused":
+  test "Ctrl-w c on the last window is refused, not going to the job":
     let e = createTestEditor()
     let termBuf = e.hiddenJob()
+    let shown = e.activeBuffer
 
     e.closeWindowWithCtrlW()
 
-    e.checkRefusedShowing(termBuf, InputQuitHint)
+    check e.windowManager.windows.len == 1
+    check e.activeBuffer == shown
+    check e.activeBuffer != termBuf
+    check e.state.statusMessage == "E444: Cannot close last window"
 
   test "ZQ is refused":
     let e = createTestEditor()

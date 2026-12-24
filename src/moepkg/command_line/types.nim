@@ -31,9 +31,13 @@ import ../picker/catalog
 export SearchMatch
 export range_parser
 
+const WindowNumberUnsupported* = "A window number is not supported"
+  ## For `:close N` and the `C-w` keys that take a window number as a count.
+
 type
   CommandLineAction* = enum
     claQuit # :q
+    claClose # :close (close the window, never the last one)
     claQuitAll # :qa (quit all)
     claSave # :w
     claSaveAs # :saveas
@@ -97,7 +101,7 @@ type
     claConfig # :config (open configuration mode)
     claPutConfigFile # :putconfigfile (write sample config file)
     claMan # :man (show manual page)
-    claTheme # :theme (change color theme)
+    claTheme # :theme (show or change color theme)
     claLspLog # :lsplog (open LSP log viewer)
     claLspFormat # :lspformat (LSP document formatting)
     claLspRestart # :lsprestart (restart LSP server)
@@ -187,6 +191,8 @@ type
     case kind*: CommandLineAction
     of claQuit:
       forceQuit*: bool # true for :q!
+    of claClose:
+      discard # `!` changes nothing: a changed buffer stays, hidden, without it
     of claQuitAll:
       forceQuitAll*: bool # true for :qa!
     of claSave, claSaveAs:
@@ -302,7 +308,7 @@ type
     of claMan:
       manPage*: string # Manual page name
     of claTheme:
-      themeName*: string # Theme name
+      themeName*: string # Theme name (empty = show the current one)
     of claLspLog:
       discard
     of claLspFormat:
@@ -370,7 +376,7 @@ const ArgumentRequiredActions* = {
   claShellCommand, # requires command
   claFilter, # requires command
   claMan, # requires page name
-  claTheme, # requires theme name
+  claTheme, # optional theme name
   claLspExecuteCommand, # requires command
   claVSplit, # optional but user may want to specify file
   claHSplit, # optional but user may want to specify file
@@ -401,18 +407,18 @@ const ArgumentRequiredActions* = {
 }
 
 const NoArgumentActions* = {
-  claQuit, claQuitAll, claSave, claSaveAll, claSaveAndQuit, claSaveIfModifiedAndQuit,
-  claSaveAllAndQuit, claEnew, claHelp, claRegisters, claUndo, claRedo, claDeleteLines,
-  claNew, claVnew, claTabNext, claTabPrevious, claTabFirst, claTabLast, claTabClose,
-  claTabOnly, claTabMove, claTabs, claBufferNext, claBufferPrev, claBufferFirst,
-  claBufferLast, claStripWhitespace, claLogViewer, claJobs, claQuickRun,
-  claBufferManager, claBackupManager, claRecoveryManager, claRecentFile,
-  claClearSearchHighlight, claBackground, claJumpList, claChanges, claBookmarks,
-  claVersion, claPrintWorkingDir, claConflictNext, claConflictPrev, claBuild, claDebug,
-  claConfig, claPutConfigFile, claLspLog, claLspFormat, claLspRestart, claLspFold,
-  claLspCallHierarchyIncoming, claLspCallHierarchyOutgoing, claMapclear, claNmapclear,
-  claImapclear, claVmapclear, claRmapclear, claCmapclear, claOnlyWindow,
-  claEditConfigFile, claCquit, claRestart,
+  claQuit, claClose, claQuitAll, claSave, claSaveAll, claSaveAndQuit,
+  claSaveIfModifiedAndQuit, claSaveAllAndQuit, claEnew, claHelp, claRegisters, claUndo,
+  claRedo, claDeleteLines, claNew, claVnew, claTabNext, claTabPrevious, claTabFirst,
+  claTabLast, claTabClose, claTabOnly, claTabMove, claTabs, claBufferNext,
+  claBufferPrev, claBufferFirst, claBufferLast, claStripWhitespace, claLogViewer,
+  claJobs, claQuickRun, claBufferManager, claBackupManager, claRecoveryManager,
+  claRecentFile, claClearSearchHighlight, claBackground, claJumpList, claChanges,
+  claBookmarks, claVersion, claPrintWorkingDir, claConflictNext, claConflictPrev,
+  claBuild, claDebug, claConfig, claPutConfigFile, claLspLog, claLspFormat,
+  claLspRestart, claLspFold, claLspCallHierarchyIncoming, claLspCallHierarchyOutgoing,
+  claMapclear, claNmapclear, claImapclear, claVmapclear, claRmapclear, claCmapclear,
+  claOnlyWindow, claEditConfigFile, claCquit, claRestart,
 }
 
 static:

@@ -234,7 +234,7 @@ Text piped into moe, as in `ls | moe`, opens in a buffer without a name once the
 | <kbd>**Ctrl**</kbd> <kbd>**w**</kbd> <kbd>**j**</kbd> | Move to the window below |
 | <kbd>**Ctrl**</kbd> <kbd>**w**</kbd> <kbd>**k**</kbd> | Move to the window above |
 | <kbd>**Ctrl**</kbd> <kbd>**w**</kbd> <kbd>**l**</kbd> | Move to the window on the right |
-| <kbd>**Ctrl**</kbd> <kbd>**w**</kbd> <kbd>**c**</kbd> | Close current window |
+| <kbd>**Ctrl**</kbd> <kbd>**w**</kbd> <kbd>**c**</kbd> | Close current window (as :close) |
 | <kbd>**Ctrl**</kbd> <kbd>**w**</kbd> <kbd>**q**</kbd> | Quit current window (as :q) |
 | <kbd>**Ctrl**</kbd> <kbd>**w**</kbd> <kbd>**o**</kbd> | Close all other windows (as :only) |
 | <kbd>**Ctrl**</kbd> <kbd>**w**</kbd> <kbd>**s**</kbd> | Split current window horizontally |
@@ -392,7 +392,7 @@ A macro may run itself, as `@a` at the end of register `a`. It goes on until a k
 | <kbd>**Ctrl**</kbd> <kbd>**w**</kbd> <kbd>**j**</kbd> | Move to the window below |
 | <kbd>**Ctrl**</kbd> <kbd>**w**</kbd> <kbd>**k**</kbd> | Move to the window above |
 | <kbd>**Ctrl**</kbd> <kbd>**w**</kbd> <kbd>**l**</kbd> | Move to the window on the right |
-| <kbd>**Ctrl**</kbd> <kbd>**w**</kbd> <kbd>**c**</kbd> | Close current window |
+| <kbd>**Ctrl**</kbd> <kbd>**w**</kbd> <kbd>**c**</kbd> | Close current window (as :close) |
 | <kbd>**Ctrl**</kbd> <kbd>**w**</kbd> <kbd>**q**</kbd> | Quit current window (as :q) |
 | <kbd>**Ctrl**</kbd> <kbd>**w**</kbd> <kbd>**o**</kbd> | Close all other windows (as :only) |
 | <kbd>**Ctrl**</kbd> <kbd>**w**</kbd> <kbd>**s**</kbd> | Split current window horizontally |
@@ -642,7 +642,7 @@ Open the fileTree sidebar with `:filetree` command; the focus moves to it, and f
 | <kbd>**Ctrl**</kbd> <kbd>**w**</kbd> <kbd>**j**</kbd> | Move to the window below |
 | <kbd>**Ctrl**</kbd> <kbd>**w**</kbd> <kbd>**k**</kbd> | Move to the window above |
 | <kbd>**Ctrl**</kbd> <kbd>**w**</kbd> <kbd>**l**</kbd> | Move to the window on the right |
-| <kbd>**Ctrl**</kbd> <kbd>**w**</kbd> <kbd>**c**</kbd> | Close current window |
+| <kbd>**Ctrl**</kbd> <kbd>**w**</kbd> <kbd>**c**</kbd> | Close current window (as :close) |
 | <kbd>**Ctrl**</kbd> <kbd>**w**</kbd> <kbd>**q**</kbd> | Quit current window (as :q) |
 | <kbd>**Ctrl**</kbd> <kbd>**w**</kbd> <kbd>**o**</kbd> | Close all other windows (as :only) |
 | <kbd>**Ctrl**</kbd> <kbd>**w**</kbd> <kbd>**s**</kbd> | Split current window horizontally |
@@ -992,7 +992,7 @@ bool, open the enum popup, or start editing an int/float/string/color.
 | `$` or `.` or `'a` or `+N` or `-N` | Jump to an address: `$` last line, `.` current line, `'a` mark (`a` to `z`), `'<` / `'>` first / last selected line, `+N` / `-N` relative; e.g. `:.+3` |
 | `! shell command` | Shell command execution |
 | `1,10!command` | Replace the lines in range with what `command` makes of them; either side may be an address, e.g. `:%!sort` or `:'<,'>!sort` |
-| `bg` | Pause the editor and show the recent terminal output |
+| `bg` | Suspend moe to the shell (resume with the shell's fg) |
 | `man arguments` | Show the given UNIX manual page, if available; e.g. `:man man` |
 | `e filename` | Open file |
 | `e` | Reload current file (error if unsaved changes) |
@@ -1019,6 +1019,7 @@ bool, open the enum popup, or start editing an int/float/string/color.
 | `vs filename` | Open in a vertical split window |
 | `sp` | Horizontal split window |
 | `sp filename` | Open in a horizontal split window |
+| `clo[se]` | Close current window |
 | `only` | Close all other windows |
 | `tabnew` | Open a new tab page |
 | `tabnew filename` | Open a file in a new tab page |
@@ -1036,6 +1037,7 @@ bool, open the enum popup, or start editing an int/float/string/color.
 | `tabmove {number\|+N\|-N\|$\|#}` | Move the tab page after the one numbered (0 for first), N to the right or left, last, or after the one last gone from |
 | `tabs` | List the tab pages and their windows |
 | `theme themeName` | Change color theme; e.g. `theme dark` |
+| `theme` | Show the current color theme |
 | `sy[ntax] on\|off` | Turn syntax highlighting on (or `enable`) or off everywhere |
 | `noh[lsearch]` | Hide search highlights until the next search |
 | `stripwhitespace` | Delete trailing spaces |
@@ -1136,7 +1138,7 @@ bool, open the enum popup, or start editing an int/float/string/color.
 
 `bnext`, `bprev`, `bfirst` and `blast` show, in the active window, the next, previous, lowest-numbered and highest-numbered buffer of the list, as Vim does. `bnext` and `bprev` wrap around, and reach every buffer `:ls` lists, also those no window shows (for example after `:q` closed their window). In the FileTree they are refused with E1513, as in a Vim window with 'winfixbuf'.
 
-Closing a window keeps its buffer in the list. `:q!` (and `ZQ`) is the exception, as in Vim: changes in a buffer no other window shows are discarded with the window, a file being read back from disk and a buffer with no file removed, and a Terminal job the window shows ends. On the last window, `:q`, `:q!`, `Ctrl-w q`, `:wq`, `:wq!`, `:x`, `:x!` and `ZZ` do not quit while another buffer has changes or a Terminal job still runs: the window goes to the first of them, as Vim does (the window's own buffers, then those other windows show, then the rest by buffer number; `:q!` skips the changes the window itself holds). `:wq`, `:x` and `ZZ` have written first, and `:q!` gives up what the window held as on any other close.
+Closing a window keeps its buffer in the list. `:q!` (and `ZQ`) is the exception, as in Vim: changes in a buffer no other window shows are discarded with the window, a file being read back from disk and a buffer with no file removed, and a Terminal job the window shows ends. `:close` (and `Ctrl-w c`) never quits: the last window stays, with E444, except in Config, where it leaves the viewer as `:q` does. On the last window, `:q`, `:q!`, `Ctrl-w q`, `:wq`, `:wq!`, `:x`, `:x!` and `ZZ` do not quit while another buffer has changes or a Terminal job still runs: the window goes to the first of them, as Vim does (the window's own buffers, then those other windows show, then the rest by buffer number; `:q!` skips the changes the window itself holds). `:wq`, `:x` and `ZZ` have written first, and `:q!` gives up what the window held as on any other close.
 
 </details>
 

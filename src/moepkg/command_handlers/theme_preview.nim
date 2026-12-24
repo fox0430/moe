@@ -41,14 +41,13 @@ proc isThemePreviewActive*(): bool =
 proc typedThemeName(e: Editor): string =
   ## The name Enter would have moe load with `:theme`, or "" for another
   ## command or one the host handles.
-  let parsed = e.commandLineParser.parseCommandLine(e.state.commandLine)
-  if parsed.abbreviatedAction.get(parsed.action) != claTheme or parsed.args.len == 0:
+  let
+    parsed = e.commandLineParser.parseCommandLine(e.state.commandLine)
+    run = e.commandLineParser.execute(parsed)
+  if run.kind != claTheme or e.hostTakesCommand(parsed) or
+      e.hostTakesResult(HandlerResult(kind: hrTheme, hrThemeName: run.themeName)):
     return ""
-  let name = parsed.args[0]
-  if e.hostTakesCommand(parsed) or
-      e.hostTakesResult(HandlerResult(kind: hrTheme, hrThemeName: name)):
-    return ""
-  name
+  run.themeName
 
 proc themeConfigOf(name: string): Option[ThemeConfig] =
   ## What `:theme name` would load, or none when it names no theme.

@@ -112,7 +112,7 @@ proc processDebugResult*(e: Editor, r: HandlerResult): bool =
       vpVSplit,
     )
     if enterResult.isErr:
-      e.state.statusMessage = "Failed to open debug: " & enterResult.error
+      e.state.failCommand("Failed to open debug: " & enterResult.error)
     else:
       e.state.statusMessage = "Debug info (auto-refresh)"
       e.state.timing.lastDebugUpdate = getMonoTime()

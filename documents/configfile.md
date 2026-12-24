@@ -772,7 +772,7 @@ Commands are grouped by category below. Any command name listed here can be used
 | save-and-quit | Save file and close the window (as :wq) |
 | save-if-modified-and-quit | Save file if modified and close the window (as :x) |
 | quit-force | Quit without saving |
-| close-window | Close current window |
+| close-window | Close current window (as :close) |
 | close-window-force | Close window without saving (as :q!) |
 | file-new | Create new empty buffer |
 | file-open | Open file (enter filer) |
@@ -1606,8 +1606,9 @@ Available command names:
 | config | Configuration mode |
 | putconfigfile | Write sample config file |
 | man | Show manual |
-| theme | Change theme |
+| theme | Show or change theme |
 | terminal | Open terminal |
+| close | Close current window |
 | only | Close all other windows |
 | lsplog | LSP log viewer |
 | lspformat | LSP format |
@@ -1993,6 +1994,8 @@ Notes:
 |:-----------------------------|:-----------------------------|:---------------------------|:---------------------------|
 | kind | ThemeKind | config | Theme kind |
 | path | string | ~/.config/moe/themes/dark.toml | A path of user theme, relative to the directory of `moerc.toml` unless absolute. A missing file is created with the default colors only for an absolute (or `~`) path. Also Please set `"config"` to `Theme.kind`. |
+
+`:theme` without a name shows the current theme: its name, or the path of a theme file that `:theme <name>` does not find by its file name. A file with invalid entries is still shown by its name, though `:theme <name>` refuses to load it. It is `default` when the configured theme failed to load and no earlier version of the file was in use, and `vscode (Theme.kind)` for the VS Code theme.
 
 `:theme <name>` searches for `<name>.toml` in the following locations (in order):
 

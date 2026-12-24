@@ -156,6 +156,9 @@ Host-owned errors still abort replay; the host only owns their presentation.
 are consumed, so dispatch can detect a new request when the filter drains
 earlier requests during the same call.
 
+A host that owns `hrTheme` also receives `:theme` without a name, which asks to
+show the current theme: `hrThemeName` is then empty.
+
 For Git status in embedding frontends, see
 [Git updates in embedding frontends](embedding-git.md).
 

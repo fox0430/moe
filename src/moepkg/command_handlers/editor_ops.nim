@@ -153,29 +153,6 @@ proc changeError(buf: TextBuffer): string =
   let name = buf.displayName.get(buf.bufferName.get("[No Name]"))
   "No write since last change for buffer \"" & name & "\" (use :qa! to discard)"
 
-proc closeLastWindowError*(e: Editor, visible: TextBuffer): string =
-  ## Error for `:close` of the last window, which ends the session, while any
-  ## buffer is modified, or "" when none is. `visible` counts too: `C-w c`
-  ## reaches the close without the check `:q` makes. The hint names `:qa!`
-  ## where `:q!` would refuse too.
-  var others = 0
-  for buf in e.buffers:
-    if buf != visible and buf.isModified:
-      others.inc
-  let hint =
-    if e.quitBlocker(hiddenOnly = true).isSome:
-      " (use :qa! to discard)"
-    else:
-      " (use :q! to discard)"
-  if visible.isModified:
-    if others == 0:
-      return "No write since last change" & hint
-    return "No write since last change: " & $(others + 1) & " buffers modified" & hint
-  if others == 0:
-    return ""
-  "No write since last change: " & $others & " other buffer" &
-    (if others > 1: "s" else: "") & " modified" & hint
-
 proc showBlocker(e: Editor, id: BufferId): Result[void, string] =
   ## As Vim's check_changed_any: stay where the active window shows `id`, else
   ## go to the nearest window that shows it, in any tab page, else show it in
@@ -187,10 +164,10 @@ proc showBlocker(e: Editor, id: BufferId): Result[void, string] =
       return ok()
   e.tryActivateBuffer(id)
 
-proc runningJob*(e: Editor, spare = none(BufferId)): Option[BufferId] =
+proc runningJob*(e: Editor): Option[BufferId] =
   ## The running Terminal job a quit would kill, found as Vim's E947 does:
   ## the jobs windows show first, the nearest window's before all (see
-  ## `allWindows`). `spare` is the session a `:q!` ends along with its window.
+  ## `allWindows`).
   when defined(moe.embedded):
     none(BufferId)
   else:
@@ -201,7 +178,7 @@ proc runningJob*(e: Editor, spare = none(BufferId)): Option[BufferId] =
     for buf in e.buffers:
       ids.add buf.id
     for id in ids:
-      if e.isJobRunning(id) and some(id) != spare:
+      if e.isJobRunning(id):
         return some(id)
     none(BufferId)
 
@@ -237,15 +214,12 @@ proc refuseQuitFor*(
       message = wrote & "; " & message
     if shown.isErr:
       message &= "; " & shown.error
-    e.state.statusMessage = message
-    e.state.beep()
+    e.state.failCommand(message)
 
-proc refuseQuitForRunningJob*(
-    e: Editor, show: bool, spare = none(BufferId), endKeys = ":qa!"
-): bool =
+proc refuseQuitForRunningJob*(e: Editor, show: bool, endKeys = ":qa!"): bool =
   ## Whether a running Terminal job keeps the session from ending, as Vim's
   ## E947: the quit would kill it. See `runningJob` and `refuseQuitFor`.
-  let job = e.runningJob(spare)
+  let job = e.runningJob()
   if job.isSome:
     e.refuseQuitFor(job.get, show, endKeys = endKeys)
   job.isSome
@@ -255,8 +229,8 @@ type
     cvClose ## The window closes and the session goes on.
     cvEndSession ## The window is the session's last, so the session ends.
     cvRefuse
-      ## A change or a job keeps the window: `blocker`, which the refusal
-      ## brings into view, else the window's own change `message` says.
+      ## The window stays: over the change or job `blocker`, which the refusal
+      ## brings into view, else for what `message` says.
 
   CloseVerdict* = object
     ## What closing the active window comes to, decided before anything moves.
@@ -270,46 +244,29 @@ type
 proc closeVerdict*(e: Editor, force, asQuit: bool): CloseVerdict =
   ## The checks of Vim's `:quit` (`asQuit`) or `:close`, in its order: the
   ## window's own changes, then on the last window what the session would
-  ## lose. Touches nothing. `force` ends the job the window shows.
+  ## lose. `:close` never ends the session. Touches nothing. `force`, for
+  ## `:quit` alone, ends the job the window shows.
   let win = e.activeWindow
-  let shown = win.buffer
   if asQuit and not force:
     for held in e.heldBuffers(win):
       if held.isModified and e.holderCount(held) <= 1:
         return CloseVerdict(
           kind: cvRefuse, message: "No write since last change (add ! to override)"
         )
-  let lastWindow =
-    if asQuit:
-      e.isLastSessionWindow()
-    else:
-      e.tabPages.len <= 1 and e.windowManager.windows.len <= 1
-  if not lastWindow:
+  if not asQuit:
+    if e.tabPages.len <= 1 and e.windowManager.windows.len <= 1:
+      return CloseVerdict(kind: cvRefuse, message: "E444: Cannot close last window")
+    return CloseVerdict(kind: cvClose)
+  if not e.isLastSessionWindow():
     return CloseVerdict(kind: cvClose)
   var spare = none(BufferId)
   when not defined(moe.embedded):
     if force and e.isShowingTab(win, win.tabBufferId):
       spare = some(win.tabBufferId)
-  if asQuit:
-    # `!` gives up only what the window holds.
-    let blocker = e.quitBlocker(hiddenOnly = force, spare)
-    if blocker.isSome:
-      return CloseVerdict(kind: cvRefuse, blocker: blocker)
-    return CloseVerdict(kind: cvEndSession)
-  # Vim refuses `:close` of the last window (E444); moe ends the session,
-  # showing a job but not a change. `!` gives up only what the window holds.
-  if force:
-    let blocker = e.quitBlocker(hiddenOnly = true, spare)
-    if blocker.isSome:
-      return CloseVerdict(kind: cvRefuse, blocker: blocker)
-  else:
-    let discardErr = e.closeLastWindowError(shown)
-    if discardErr.len > 0:
-      return CloseVerdict(kind: cvRefuse, message: discardErr)
-  let job = e.runningJob(spare)
-  if job.isSome:
-    return
-      CloseVerdict(kind: cvRefuse, blocker: some(QuitBlocker(id: job.get, job: true)))
+  # `!` gives up only what the window holds.
+  let blocker = e.quitBlocker(hiddenOnly = force, spare)
+  if blocker.isSome:
+    return CloseVerdict(kind: cvRefuse, blocker: blocker)
   CloseVerdict(kind: cvEndSession)
 
 proc refuseClose*(e: Editor, verdict: CloseVerdict, wrote = "") =
@@ -330,12 +287,12 @@ proc refuseClose*(e: Editor, verdict: CloseVerdict, wrote = "") =
       let shown = e.showBlocker(blocker.id)
       if shown.isErr:
         message &= "; " & shown.error
-    e.state.statusMessage =
+    e.state.failCommand(
       if wrote.len > 0:
         wrote & "; " & message
       else:
         message
-    e.state.beep()
+    )
   of cvClose, cvEndSession:
     discard
 
@@ -420,8 +377,7 @@ type
 
 proc refuse(e: Editor, refusal: QuitWriteRefusal) =
   ## As a Vim error, the refusal ends the mapping that ran it.
-  e.state.statusMessage = refusal.message
-  e.state.beep()
+  e.state.failCommand(refusal.message)
 
 type QuitWriteTarget = enum
   qwNothing ## `:x` and ZZ with nothing to write.
@@ -642,7 +598,9 @@ proc processSaveAllResult*(e: Editor, r: HandlerResult) =
   let msg = saveAllStatusMessage(saveResult)
   # Surface failures / skips / no-op; gate the success summary on saveScreenNotify.
   if saveResult.failures.len > 0 or saveResult.skippedExternal.len > 0 or
-      saveResult.unwritten.len > 0 or saveResult.savedCount == 0:
+      saveResult.unwritten.len > 0:
+    e.state.failCommand(msg)
+  elif saveResult.savedCount == 0:
     e.state.statusMessage = msg
   elif e.config.notification.screenNotifications and
       e.config.notification.saveScreenNotify:
@@ -657,7 +615,7 @@ proc processSaveAllAndQuitResult*(e: Editor, r: HandlerResult): bool =
   let saveResult = e.saveAllBuffers(r.forceSaveAllAndQuitAfter)
   # Quitting discards unwritten buffers, so stay without `!` and say why.
   if saveResult.failures.len > 0 or saveResult.skippedExternal.len > 0:
-    e.state.statusMessage = saveAllStatusMessage(saveResult)
+    e.state.failCommand(saveAllStatusMessage(saveResult))
     logError("handler", "Save all and quit aborted: " & e.state.statusMessage)
     # The editor stays, so the files that were written say what went wrong here.
     for warning in saveResult.warnings:
@@ -698,24 +656,28 @@ proc processSaveResult*(e: Editor, r: HandlerResult, activeBuffer: TextBuffer) =
   if e.state.mode == EditorMode.LogViewer and r.saveFilename.isNone:
     let saved = e.trySaveLogViewerBuffer()
     if saved.isSome:
-      e.state.statusMessage = logViewerSaveMessage(saved.get)
+      let msg = logViewerSaveMessage(saved.get)
+      if saved.get.isOk:
+        e.state.statusMessage = msg
+      else:
+        e.state.failCommand(msg)
       return
     # Without a log in the window, it writes as any buffer does, as `:wq`.
   if e.state.mode == EditorMode.Config and r.saveFilename.isSome:
-    e.state.statusMessage = ConfigTakesNoFileName
+    e.state.failCommand(ConfigTakesNoFileName)
   elif e.state.mode == EditorMode.Config:
     let written = e.writeConfigFile()
     if written.isOk:
       e.state.statusMessage = "Config saved: " & written.get
       logInfo("config", "Config saved: " & written.get)
     else:
-      e.state.statusMessage = written.error.saveFailedMessage
+      e.state.failCommand(written.error.saveFailedMessage)
   else:
     let saveResult =
       e.saveFile(activeBuffer, r.saveFilename, r.forceSave, saveAs = r.saveAs)
     if saveResult.isErr:
       logError("handler", "Save command failed: " & saveResult.error)
-      e.state.statusMessage = "Error: " & saveResult.error
+      e.state.failCommand("Error: " & saveResult.error)
     else:
       let
         savedPath = saveResult.get.path
@@ -766,7 +728,7 @@ proc enterFilerInActiveWindow*(e: Editor, path: string) =
     vpInPlace,
   )
   if entered.isErr:
-    e.state.statusMessage = "Failed to open filer: " & entered.error
+    e.state.failCommand("Failed to open filer: " & entered.error)
 
 proc focusFileTreeWindow*(e: Editor): bool =
   ## Focus the fileTree sidebar, or return false if none is open. Unlike
@@ -921,36 +883,56 @@ when not defined(moe.embedded):
 
 proc enterTerminalInActiveWindow*(e: Editor, command: string) =
   when defined(moe.embedded):
-    e.state.statusMessage = "Terminal mode is unavailable in embedded builds"
+    e.state.failCommand("Terminal mode is unavailable in embedded builds")
   else:
     ## Open a new Terminal session as a tab in the active window.
     let switchable = e.activeWindow.checkTabSwitch()
     if switchable.isErr:
       # Before the PTY starts.
-      e.state.statusMessage = switchable.error
+      e.state.failCommand(switchable.error)
       return
     let (cols, rows) = e.calculateTerminalAreaDimensions(e.activeWindow)
     let termResult = newTerminalState(command, cols, rows)
     if termResult.isErr:
-      e.state.statusMessage = "Terminal error: " & termResult.error
+      e.state.failCommand("Terminal error: " & termResult.error)
       return
 
     discard e.installTerminalSession(termResult.get, command)
 
+proc currentThemeName(): string =
+  ## The name `:theme` finds the theme file drawn by, the path of one it does
+  ## not find by its file name, or the setting for the VS Code theme.
+  case themeInUse.kind
+  of tkDefault:
+    DefaultThemeName
+  of tkVscode:
+    "vscode (Theme.kind)"
+  of tkConfig:
+    let
+      path = themeInUse.path
+      name = path.splitFile.name
+    # `:theme` takes one word, and "default" is always the built-in theme.
+    if name != DefaultThemeName and not name.contains(Whitespace) and
+        sameFileEntity(findUserTheme(name), path): name else: path
+
 proc applyThemeCommand*(e: Editor, themeName: string) =
   ## Apply a `:theme` selection via `setTheme` so `config.theme`, the theme
   ## file watched and `themeColors` stay in sync before saveConfigToToml.
+  ## Without a name, show the current theme as Vim's `:colorscheme` does.
+  if themeName.len == 0:
+    e.state.statusMessage = currentThemeName()
+    return
   let theme =
     if themeName == DefaultThemeName:
       ThemeConfig(kind: tkDefault)
     else:
       let themePath = findUserTheme(themeName)
       if themePath.len == 0:
-        e.state.statusMessage = "Theme not found: " & themeName
+        e.state.failCommand("Theme not found: " & themeName)
         return
       ThemeConfig(kind: tkConfig, path: themePath)
   var vr = newValidationResult()
   if e.config.setTheme(e.state.timing.configSources, theme, vr):
     e.state.statusMessage = "Theme changed to: " & themeName
   else:
-    e.state.statusMessage = "Failed to load theme: " & vr.toErrorMessages.join("; ")
+    e.state.failCommand("Failed to load theme: " & vr.toErrorMessages.join("; "))

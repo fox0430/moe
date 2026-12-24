@@ -211,6 +211,12 @@ suite "CommandCompletion - theme names":
       check collectThemeNames("").mapIt(it.command) ==
         @["both", "dark", "default", "light"]
 
+  test ":theme! completes nothing, as it is refused":
+    withThemes(["dark.toml"]):
+      let mgr = newCommandCompletionManager()
+      mgr.triggerBuiltinArgCompletion(":theme! ")
+      check not mgr.isActive
+
   test ":theme completes its first word only":
     withThemes(["dark.toml"]):
       let mgr = newCommandCompletionManager()

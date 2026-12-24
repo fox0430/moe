@@ -49,7 +49,7 @@ proc openFromSidebar(e: Editor, inServed, beside: proc(): Result[(), string]): b
       inServed()
   if openResult.isErr:
     logError("handler", "Open from the file tree failed: " & openResult.error)
-    e.state.statusMessage = "Error: " & openResult.error
+    e.state.failCommand("Error: " & openResult.error)
     e.restoreSidebarFocus(side, previous)
     return false
   true
@@ -147,7 +147,7 @@ proc processFileResult*(e: Editor, r: HandlerResult, activeBuffer: TextBuffer): 
     discard e.leaveViewerModeForJump(mskFiler)
     let editResult = e.editFile(r.filerFilePath)
     if editResult.isErr:
-      e.state.statusMessage = "Error: " & editResult.error
+      e.state.failCommand("Error: " & editResult.error)
     else:
       if e.config.notification.screenNotifications and
           e.config.notification.filerScreenNotify:
@@ -159,12 +159,12 @@ proc processFileResult*(e: Editor, r: HandlerResult, activeBuffer: TextBuffer): 
     # Open file in vertical split from filer
     let room = e.roomForVsplit()
     if room.isErr:
-      e.state.statusMessage = "Error: " & room.error
+      e.state.failCommand("Error: " & room.error)
       return true
     discard e.leaveViewerModeForJump(mskFiler)
     let splitResult = e.vsplit(some(r.filerFilePath))
     if splitResult.isErr:
-      e.state.statusMessage = "Error: " & splitResult.error
+      e.state.failCommand("Error: " & splitResult.error)
     else:
       e.setMode(EditorMode.Normal)
       if e.config.notification.screenNotifications and
@@ -177,12 +177,12 @@ proc processFileResult*(e: Editor, r: HandlerResult, activeBuffer: TextBuffer): 
     # Open file in horizontal split from filer
     let room = e.roomForHsplit()
     if room.isErr:
-      e.state.statusMessage = "Error: " & room.error
+      e.state.failCommand("Error: " & room.error)
       return true
     discard e.leaveViewerModeForJump(mskFiler)
     let splitResult = e.hsplit(some(r.filerFilePath))
     if splitResult.isErr:
-      e.state.statusMessage = "Error: " & splitResult.error
+      e.state.failCommand("Error: " & splitResult.error)
     else:
       e.setMode(EditorMode.Normal)
       if e.config.notification.screenNotifications and
@@ -209,20 +209,21 @@ proc processFileResult*(e: Editor, r: HandlerResult, activeBuffer: TextBuffer): 
           logInfo("filer", "Deleted: " & deleteResult.path)
       else:
         # Deletion failed
-        e.state.statusMessage = "Delete failed: " & deleteResult.error
+        e.state.failCommand("Delete failed: " & deleteResult.error)
         logError("filer", "Delete failed: " & deleteResult.error)
       e.refreshFilerBuffer(activeWin)
     return true
   of hrOpenUri:
     let uri = r.openUri
     if isLocalFileUri(uri):
-      discard e.followFileLink(fileUriToPath(uri))
+      if not e.followFileLink(fileUriToPath(uri)):
+        e.state.beep()
     elif isExternalUri(uri):
       let openResult = openExternalUri(uri)
       if openResult.isOk:
         e.state.statusMessage = "Opened: " & uri
       else:
-        e.state.statusMessage = openResult.error
+        e.state.failCommand(openResult.error)
     else:
       # Plain file path - a relative one is resolved from the current buffer's
       # directory.
@@ -232,13 +233,14 @@ proc processFileResult*(e: Editor, r: HandlerResult, activeBuffer: TextBuffer): 
           ($activeBufferLocal.fullPath.get).parentDir
         else:
           getCurrentDir()
-      discard e.followFileLink(absolutePath(expandTilde(uri), basePath))
+      if not e.followFileLink(absolutePath(expandTilde(uri), basePath)):
+        e.state.beep()
     return true
   of hrQuickRun:
     # `:quickrun`, `\r` in Normal mode and a Visual mode mapping all run here.
     let prepareResult = e.prepareQuickRun(activeBuffer)
     if prepareResult.isErr:
-      e.state.statusMessage = "QuickRun error: " & prepareResult.error
+      e.state.failCommand("QuickRun error: " & prepareResult.error)
       logError("handler", "QuickRun prepare failed: " & prepareResult.error)
     else:
       let prepared = prepareResult.get
@@ -261,7 +263,7 @@ proc processFileResult*(e: Editor, r: HandlerResult, activeBuffer: TextBuffer): 
     if r.vsplitFilename.isNone and e.activeWindow.viewerEntry.isSome:
       let splitResult = e.splitViewer(vpVSplit)
       if splitResult.isErr:
-        e.state.statusMessage = "Error: " & splitResult.error
+        e.state.failCommand("Error: " & splitResult.error)
       return true
     let expandedVsplit =
       if r.vsplitFilename.isSome:
@@ -287,7 +289,7 @@ proc processFileResult*(e: Editor, r: HandlerResult, activeBuffer: TextBuffer): 
     let splitResult = e.vsplit(splitFilename)
     if splitResult.isErr:
       logError("handler", "Vertical split failed: " & splitResult.error)
-      e.state.statusMessage = "Error: " & splitResult.error
+      e.state.failCommand("Error: " & splitResult.error)
     elif filerPath.isSome:
       e.enterFilerInActiveWindow(filerPath.get)
     return true
@@ -295,7 +297,7 @@ proc processFileResult*(e: Editor, r: HandlerResult, activeBuffer: TextBuffer): 
     if r.hsplitFilename.isNone and e.activeWindow.viewerEntry.isSome:
       let splitResult = e.splitViewer(vpHSplit)
       if splitResult.isErr:
-        e.state.statusMessage = "Error: " & splitResult.error
+        e.state.failCommand("Error: " & splitResult.error)
       return true
     let expandedHsplit =
       if r.hsplitFilename.isSome:
@@ -321,7 +323,7 @@ proc processFileResult*(e: Editor, r: HandlerResult, activeBuffer: TextBuffer): 
     let splitResult = e.hsplit(splitFilename)
     if splitResult.isErr:
       logError("handler", "Horizontal split failed: " & splitResult.error)
-      e.state.statusMessage = "Error: " & splitResult.error
+      e.state.failCommand("Error: " & splitResult.error)
     elif filerPath.isSome:
       e.enterFilerInActiveWindow(filerPath.get)
     return true
@@ -338,9 +340,7 @@ proc processFileResult*(e: Editor, r: HandlerResult, activeBuffer: TextBuffer): 
     let opened = e.newTabPage(path)
     if opened.isErr:
       logError("handler", "Opening a tab page failed: " & opened.error)
-      e.state.statusMessage = "Error: " & opened.error
-      # As the other tab page commands, it ends the mapping that ran it.
-      e.state.beep()
+      e.state.failCommand("Error: " & opened.error)
     return true
   of hrNew:
     if e.activeWindow.isSidebar:
@@ -349,7 +349,7 @@ proc processFileResult*(e: Editor, r: HandlerResult, activeBuffer: TextBuffer): 
     let newResult = e.new()
     if newResult.isErr:
       logError("handler", "New failed: " & newResult.error)
-      e.state.statusMessage = "Error: " & newResult.error
+      e.state.failCommand("Error: " & newResult.error)
     return true
   of hrVnew:
     if e.activeWindow.isSidebar:
@@ -358,27 +358,27 @@ proc processFileResult*(e: Editor, r: HandlerResult, activeBuffer: TextBuffer): 
     let vnewResult = e.vnew()
     if vnewResult.isErr:
       logError("handler", "Vnew failed: " & vnewResult.error)
-      e.state.statusMessage = "Error: " & vnewResult.error
+      e.state.failCommand("Error: " & vnewResult.error)
     return true
   of hrEdit:
     if r.editFilename.isSome:
       let editResult = e.editFile(r.editFilename.get)
       if editResult.isErr:
         logError("handler", "Edit failed: " & editResult.error)
-        e.state.statusMessage = "Error: " & editResult.error
+        e.state.failCommand("Error: " & editResult.error)
       else:
         e.state.statusMessage = "Opened: " & r.editFilename.get
     else:
       let reloadResult = e.reloadCurrentFile()
       if reloadResult.isErr:
         logError("handler", "Reload failed: " & reloadResult.error)
-        e.state.statusMessage = "Error: " & reloadResult.error
+        e.state.failCommand("Error: " & reloadResult.error)
     return true
   of hrEnew:
     let enewResult = e.enew()
     if enewResult.isErr:
       logError("handler", "Enew failed: " & enewResult.error)
-      e.state.statusMessage = "Error: " & enewResult.error
+      e.state.failCommand("Error: " & enewResult.error)
     return true
   else:
     return true # Not a file kind; caller misrouted (defensive)

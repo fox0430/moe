@@ -75,13 +75,16 @@ proc argumentError*(cmd: ParsedCommand): string =
     "Only / is supported as the :s delimiter"
   elif action in {
     claDeleteLines, claRegisters, claTabNext, claTabPrevious, claTabFirst, claTabLast,
-    claTabMove, claTabs,
+    claTabMove, claTabs, claTheme,
   } and "force" in cmd.flags:
     "E477: No ! allowed"
   elif action == claDeleteLines and cmd.args.len > 0:
     # Vim takes a register and a count, which are not supported.
     "E488: Trailing characters: " & cmd.args.join(" ")
-  elif action in {claTabFirst, claTabLast, claTabs} and cmd.args.len > 0:
+  elif action == claClose and cmd.args.len == 1 and cmd.args[0].allCharsInSet(Digits):
+    # Vim's window number, which must not close the active window instead.
+    WindowNumberUnsupported
+  elif action in {claClose, claTabFirst, claTabLast, claTabs} and cmd.args.len > 0:
     "E488: Trailing characters: " & cmd.args.join(" ")
   elif action in FileNameActions and cmd.args.len > 1:
     "Only one file name allowed"
@@ -122,6 +125,8 @@ proc execute*(parser: CommandLineParser, cmd: ParsedCommand): CommandLineResult 
   case action
   of claQuit:
     return CommandLineResult(kind: claQuit, forceQuit: "force" in cmd.flags)
+  of claClose:
+    return CommandLineResult(kind: claClose)
   of claQuitAll:
     return CommandLineResult(kind: claQuitAll, forceQuitAll: "force" in cmd.flags)
   of claSave, claSaveAs:
@@ -397,10 +402,12 @@ proc execute*(parser: CommandLineParser, cmd: ParsedCommand): CommandLineResult 
       return
         CommandLineResult(kind: claUnknown, errorMessage: "Manual page name required")
   of claTheme:
-    if cmd.args.len > 0:
-      return CommandLineResult(kind: claTheme, themeName: cmd.args[0])
-    else:
-      return CommandLineResult(kind: claUnknown, errorMessage: "Theme name required")
+    let name =
+      if cmd.args.len > 0:
+        cmd.args[0]
+      else:
+        ""
+    return CommandLineResult(kind: claTheme, themeName: name)
   of claLspLog:
     return CommandLineResult(kind: claLspLog)
   of claLspFormat:

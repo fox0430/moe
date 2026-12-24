@@ -684,6 +684,8 @@ proc handleCommandModeInput*(
   case cmdResult.kind
   of claQuit:
     handler.executeQuit(buffer, cmdResult.forceQuit, isSharedBuffer)
+  of claClose:
+    HandlerResult(kind: hrCloseWindow)
   of claQuitAll:
     handler.executeQuitAll(buffer, cmdResult.forceQuitAll, otherModifiedCount)
   of claSave:

@@ -8511,13 +8511,10 @@ suite "Ctrl-w window commands in special modes":
       check e.state.mode == EditorMode.Normal
       check e.bufferIndexById(scratchId) < 0
 
-  test "Ctrl-w c on the last window does not quit over a modified buffer":
-    # The in-place Filer hides the modified file buffer from the window.
+  test "Ctrl-w c on the last window keeps an in-place viewer":
     let (e, path) = editorOnTempFile("moe_ctrlw_close_last.txt")
     defer:
       removeFile(path)
-    check e.handleKeyCombo(KeyCombo(isSpecial: false, char: "x", modifiers: {}))
-    check e.activeBuffer().isModified
     check e.processResult(HandlerResult(kind: hrEnterFiler), e.activeBuffer())
     check e.state.mode == EditorMode.Filer
     check e.windowManager.windows.len == 1
@@ -8525,40 +8522,7 @@ suite "Ctrl-w window commands in special modes":
     e.sendWindowCommand("c")
 
     check e.state.mode == EditorMode.Filer
-    check e.state.statusMessage.contains("No write since last change")
-
-  test "Ctrl-w c on the last window does not quit over the visible modified buffer":
-    let (e, path) = editorOnTempFile("moe_ctrlw_close_last_visible.txt")
-    defer:
-      removeFile(path)
-    check e.handleKeyCombo(KeyCombo(isSpecial: false, char: "x", modifiers: {}))
-    check e.windowManager.windows.len == 1
-
-    e.sendWindowCommand("c")
-
-    check e.windowManager.windows.len == 1
-    check e.activeBuffer().isModified
-    check e.state.statusMessage == "No write since last change (use :q! to discard)"
-
-  test "Ctrl-w c on the last window counts the visible and the hidden modified buffers":
-    let (e, path) = editorOnTempFile("moe_ctrlw_close_last_both.txt")
-    let other = getTempDir() / "moe_ctrlw_close_last_both_other.txt"
-    writeFile(other, "other\n")
-    defer:
-      removeFile(path)
-      removeFile(other)
-    check e.handleKeyCombo(KeyCombo(isSpecial: false, char: "x", modifiers: {}))
-    check e.activeBuffer().isModified
-    check e.editFile(other).isOk
-    check e.handleKeyCombo(KeyCombo(isSpecial: false, char: "x", modifiers: {}))
-    check e.activeBuffer().isModified
-    check e.windowManager.windows.len == 1
-
-    e.sendWindowCommand("c")
-
-    check e.windowManager.windows.len == 1
-    check e.state.statusMessage ==
-      "No write since last change: 2 buffers modified (use :qa! to discard)"
+    check e.state.statusMessage == "E444: Cannot close last window"
 
   test "Ctrl-w c refused on the last window drops the rest of the mapping":
     let (e, path) = editorOnTempFile("moe_ctrlw_close_last_mapped.txt")
@@ -8573,36 +8537,6 @@ suite "Ctrl-w window commands in special modes":
 
     check e.windowManager.windows.len == 1
     check e.activeBuffer().getLine(0) == "ine0"
-
-  test "Ctrl-w c on the last window quits when nothing is modified":
-    let (e, path) = editorOnTempFile("moe_ctrlw_close_last_clean.txt")
-    defer:
-      removeFile(path)
-    check e.handleKeyCombo(KeyCombo(isSpecial: false, char: "w", modifiers: {kmCtrl}))
-    check not e.handleKeyCombo(KeyCombo(isSpecial: false, char: "c", modifiers: {}))
-
-  test "Forced close of the last window quits over a modified buffer":
-    let (e, path) = editorOnTempFile("moe_ctrlw_close_last_force.txt")
-    defer:
-      removeFile(path)
-    check e.handleKeyCombo(KeyCombo(isSpecial: false, char: "x", modifiers: {}))
-    check not e.processResult(
-      HandlerResult(kind: hrCloseWindow, forceClose: true), e.activeBuffer()
-    )
-
-  test "Forced close of the last window stops at a hidden change":
-    let (e, path) = editorOnTempFile("moe_ctrlw_close_last_force_hidden.txt")
-    defer:
-      removeFile(path)
-    let background = newTextBuffer("world")
-    e.addBuffer(background)
-    discard background.insertText(BufferPosition(line: 0, column: 5), "!")
-
-    check e.processResult(
-      HandlerResult(kind: hrCloseWindow, forceClose: true), e.activeBuffer()
-    )
-    check e.state.statusMessage.startsWith("No write since last change for buffer")
-    check e.activeBuffer == background
 
   test ":q! quits with a modified visible buffer":
     let (e, path) = editorOnTempFile("moe_q_force_modified.txt")
@@ -16818,13 +16752,13 @@ suite "List commands in a viewer":
     check e.state.statusMessage == "No external commands are running"
 
 suite "One-shot commands in a viewer":
-  for (cmd, message) in [
-    (":theme default", "Theme changed to: default"),
-    (":lsprestart", "LSP is not enabled"),
-    (":putconfigfile", "Config written: "),
-    (":theme nonexistent", "Theme not found: nonexistent"),
-    (":build", "Build error: File not saved"),
-    (":lspfold", "LSP not enabled"),
+  for (cmd, message, outcome) in [
+    (":theme default", "Theme changed to: default", roContinue),
+    (":lsprestart", "LSP is not enabled", roContinue),
+    (":putconfigfile", "Config written: ", roContinue),
+    (":theme nonexistent", "Theme not found: nonexistent", roAbort),
+    (":build", "Build error: File not saved", roAbort),
+    (":lspfold", "LSP not enabled", roContinue),
   ]:
     test cmd & " keeps the viewer it was typed from":
       withTempHome(tmpDir):
@@ -16833,7 +16767,7 @@ suite "One-shot commands in a viewer":
         e.config.theme.kind = tkDefault
         e.config.theme.path = ""
 
-        check e.executeCommandOverlay(cmd) == roContinue
+        check e.executeCommandOverlay(cmd) == outcome
 
         check e.state.statusMessage.startsWith(message)
         check e.currentMode == EditorMode.Filer
@@ -16890,7 +16824,7 @@ suite "Change directory command":
 
   test ":cd - goes back to the previous directory":
     let e = createTestEditorWithBuffer("hello")
-    check e.executeCommandOverlay(":cd -") == roContinue
+    check e.executeCommandOverlay(":cd -") == roAbort
     check e.state.statusMessage == "E186: No previous directory"
     check getCurrentDir() == startDir
 
@@ -16907,7 +16841,7 @@ suite "Change directory command":
 
   test ":cd to a missing directory stays":
     let e = createTestEditorWithBuffer("hello")
-    check e.executeCommandOverlay(":cd " & tempRoot / "missing") == roContinue
+    check e.executeCommandOverlay(":cd " & tempRoot / "missing") == roAbort
     check e.state.statusMessage ==
       "E344: Can't find directory \"" & tempRoot / "missing" & "\" in cdpath"
     check getCurrentDir() == startDir
@@ -16978,7 +16912,7 @@ suite "Change directory command":
     check e.executeCommandOverlay(":cd " & tempRoot / "sub") == roContinue
     removeDir(tempRoot / "a")
 
-    check e.executeCommandOverlay(":cd -") == roContinue
+    check e.executeCommandOverlay(":cd -") == roAbort
     check e.state.statusMessage ==
       "E344: Can't find directory \"" & tempRoot / "a" & "\" in cdpath"
     check getCurrentDir() == tempRoot / "sub"
@@ -16993,7 +16927,7 @@ suite "Change directory command":
     if geteuid() == 0:
       skip()
     else:
-      check e.executeCommandOverlay(":cd " & locked) == roContinue
+      check e.executeCommandOverlay(":cd " & locked) == roAbort
       check e.state.statusMessage ==
         "Can't change directory to \"" & locked & "\": " &
         osErrorMsg(OSErrorCode(posix.EACCES))
@@ -17133,7 +17067,7 @@ suite "Print working directory command":
     setCurrentDir(tempRoot / "gone")
     removeDir(tempRoot / "gone")
 
-    check e.executeCommandOverlay(":pwd") == roContinue
+    check e.executeCommandOverlay(":pwd") == roAbort
     check e.state.statusMessage == "E187: Directory unknown"
 
 suite "A middle-click paste below a fold's last line":
