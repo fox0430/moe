@@ -1198,6 +1198,8 @@ type
     tempMessagesMore*: bool
       ## Whether Vim's more-prompt is up over them rather than its hit-enter
       ## prompt, decided as they go out. See `hit_enter.showTempMessages`.
+    tempMessagesKeys*: bool
+      ## The more-prompt lists its keys, after input it does not take.
     waitNotice*: string
       ## What the editor is waiting for in place, in the command row over an
       ## open command line; empty when it waits for nothing.

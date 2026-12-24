@@ -76,7 +76,7 @@ import
     handler_manager, command_mode_handler, search_mode_handler, picker_handler,
     result_processor, command_passthrough, theme_preview,
   ]
-import prompt_line
+import prompt_line, hit_enter
 from command_handlers/insert_commands import openTypingSession
 export command_mode_handler, search_mode_handler, cursor_util, frontend_input
 
@@ -1236,6 +1236,7 @@ proc dispatchPaste(e: Editor, text: sink string): bool =
   ## Run a typed paste from the end of the typeahead, unless the more-prompt
   ## takes it. False when the editor decided to quit.
   if e.morePromptTakes():
+    e.state.ui.listMorePromptKeys()
     return true
   if e.windowManager.windows.len > 0:
     e.activeWindow.viewport.detachedFromCursor = false

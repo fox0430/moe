@@ -1082,23 +1082,20 @@ proc readsKeyUnmapped*(e: Editor, keyCombo: KeyCombo): bool =
 
 proc answerTypedKey(e: Editor, keyCombo: KeyCombo): bool =
   ## Answer the prompt under the temporary messages with a typed key. True
-  ## when that uses the key up: Enter, Space, q, Ctrl-J and Ctrl-C only
-  ## dismiss, and Esc too at the more-prompt. Vim puts any other key back to
-  ## run, so `:` starts a command line, or types itself in Insert mode.
-  ## Messages taller than the screen scroll on the keys of Vim's more-prompt
-  ## instead, and stay up on the keys it ignores.
-  let
-    lineCount = e.state.ui.tempMessages.len
-    rows = tempMessageRows(e.screenSize.height)
-    more = e.state.ui.morePromptUp()
-    top = hitEnterScroll(keyCombo, e.state.ui.tempMessagesTop, lineCount, rows)
-  if top.isSome:
-    e.state.ui.scrollTempMessages(top.get, rows)
-    return true
-  if more and not keyCombo.endsMorePrompt:
-    return true
-  e.state.ui.clearTempMessages()
-  keyCombo.dismissUsesKey(more)
+  ## when that uses the key up. Vim puts the keys its prompt does not take back
+  ## to run, so `:` starts a command line, or types itself in Insert mode.
+  let answer =
+    e.state.ui.answerPromptKey(keyCombo, tempMessageRows(e.screenSize.height))
+  case answer.kind
+  of paScroll:
+    e.state.ui.scrollTempMessages(answer.top, answer.more)
+  of paIgnore:
+    discard
+  of paListKeys:
+    e.state.ui.listMorePromptKeys()
+  of paDismiss, paRunKey:
+    e.state.ui.clearTempMessages()
+  answer.kind != paRunKey
 
 proc answerHitEnter(e: Editor, key: KeyInput): bool =
   ## Answer the hit-enter prompt with the key at the head of the typeahead, as
