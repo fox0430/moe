@@ -50,9 +50,11 @@ type
     hasSharpOperator
     hasSharpPunctuation
     hasShebang
+    hasTextBlocks
     hasTripleBacktickFramedExpressions
     hasTripleDashPreprocessor
     hasTripleSlashDocComments
+    hasVerbatimStrings
 
   ## The set of rules applying for a given language.
   ##

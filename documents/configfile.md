@@ -912,7 +912,7 @@ In a visual mode, `switch-to-visual`, `switch-to-visual-line` and `switch-to-vis
 | substitute-char | Substitute character at cursor |
 | substitute-line | Substitute line |
 | toggle-case | Toggle case of character at cursor |
-| autoindent-line | Auto indent current line |
+| autoindent-line | Auto indent current line by its language's rules, with or without smartIndent |
 | repeat-last-change | Repeat last change |
 | end-command | End the command being built |
 | redraw | Clear and redraw the screen |

@@ -22,4 +22,6 @@ static:
   doAssert javaBuiltinTypes.isSorted
 
 proc javaNextToken*(g: var GeneralTokenizer) =
-  clikeNextToken(g, javaKeywords, {hasGenerics}, javaBooleans, javaBuiltinTypes)
+  clikeNextToken(
+    g, javaKeywords, {hasGenerics, hasTextBlocks}, javaBooleans, javaBuiltinTypes
+  )

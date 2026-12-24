@@ -13,4 +13,6 @@ const csharpKeywords* = [
 ]
 
 proc csharpNextToken*(g: var GeneralTokenizer) =
-  clikeNextToken(g, csharpKeywords, {hasPreprocessor, hasTripleSlashDocComments})
+  clikeNextToken(
+    g, csharpKeywords, {hasPreprocessor, hasTripleSlashDocComments, hasVerbatimStrings}
+  )

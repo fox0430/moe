@@ -31,6 +31,8 @@ import
     visible_rows,
   ]
 import ../src/moepkg/command_registry {.all.}
+import ../src/moepkg/buffer/highlight
+import ../src/moepkg/syntax/tokenizer
 import ../src/moepkg/key_bindings/window_commands
 import ../src/moepkg/command_handlers/[command_passthrough, visual_commands]
 
@@ -5753,6 +5755,38 @@ suite "Handler - Other Commands":
 
     check registry.execute(ctx, custom("autoindent.line")).isOk
     check buffer[1] == "\tworld"
+
+  test "autoindent line (==) skips blank lines above and goes to the text":
+    let buffer = newTextBuffer("    hello\n\n  world")
+    let ctx = createTestContext(buffer)
+    ctx.state.mode = EditorMode.Normal
+    ctx.setCursor(2, 5)
+    let registry = createTestRegistry()
+
+    check registry.execute(ctx, custom("autoindent.line")).isOk
+    check buffer[2] == "    world"
+    check ctx.cursor == BufferPosition(line: 2, column: 4)
+
+  test "autoindent line (==) goes by the language and undoes as one change":
+    let buffer = newTextBuffer("fn f() {\nfoo();\n    }")
+    buffer.language = SourceLanguage.langRust
+    buffer.updateHighlight()
+    let ctx = createTestContext(buffer)
+    ctx.state.config.standard.tabStop = 4
+    ctx.state.config.standard.expandTab = true
+    check not ctx.state.config.standard.smartIndent
+    ctx.state.mode = EditorMode.Normal
+    let registry = createTestRegistry()
+
+    ctx.setCursor(1, 0)
+    check registry.execute(ctx, custom("autoindent.line")).isOk
+    check buffer[1] == "    foo();"
+    ctx.setCursor(2, 4)
+    check registry.execute(ctx, custom("autoindent.line")).isOk
+    check buffer[2] == "}"
+    check buffer.undo().isOk
+    check buffer[2] == "    }"
+    check buffer[1] == "    foo();"
 
   test "operator delete to end (D)":
     let buffer = newTextBuffer("hello world test")
