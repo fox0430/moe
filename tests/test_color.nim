@@ -18,6 +18,8 @@
 #[############################################################################]#
 
 import std/[unittest, options]
+when not defined(moe.embedded):
+  import std/os
 
 import pkg/celina
 
@@ -461,13 +463,80 @@ suite "color - theme colors":
     check style.modifiers == {Bold, Italic}
     check getThemeStyle(EditorColorPairIndex.comment).modifiers == {Italic}
 
-suite "color - colorModeRank":
-  test "ranking order":
-    check colorModeRank(cmkNone) == -1
-    check colorModeRank(cmk8color) == 0
-    check colorModeRank(cmk16color) == 1
-    check colorModeRank(cmk256color) == 2
-    check colorModeRank(cmk24bit) == 3
+when not defined(moe.embedded):
+  suite "color - colorModeRank":
+    test "ranking order":
+      check colorModeRank(cmkNone) == -1
+      check colorModeRank(cmk8color) == 0
+      check colorModeRank(cmk16color) == 1
+      check colorModeRank(cmk256color) == 2
+      check colorModeRank(cmk24bit) == 3
+
+  suite "color - detectTerminalColorCapability":
+    const Vars = ["TERM", "COLORTERM", "TERMINFO", "TERMINFO_DIRS", "HOME", "NO_COLOR"]
+    var
+      savedVars: seq[(string, bool, string)]
+      savedCapability: Option[ColorModeKind]
+
+    setup:
+      savedCapability = cachedTerminalCapability
+      savedVars = @[]
+      for name in Vars:
+        savedVars.add (name, existsEnv(name), getEnv(name))
+        delEnv(name)
+      cachedTerminalCapability = none(ColorModeKind)
+
+    teardown:
+      cachedTerminalCapability = savedCapability
+      for (name, existed, value) in savedVars:
+        if existed:
+          putEnv(name, value)
+        else:
+          delEnv(name)
+
+    test "every celina level has its mode":
+      check toColorModeKind(NoColor) == cmk8color
+      check toColorModeKind(Color8) == cmk8color
+      check toColorModeKind(Color16) == cmk16color
+      check toColorModeKind(Color256) == cmk256color
+      check toColorModeKind(TrueColor) == cmk24bit
+
+    test "modern terminals without COLORTERM have 256 colors":
+      for term in ["xterm-kitty", "alacritty", "foot"]:
+        checkpoint term
+        putEnv("TERM", term)
+        cachedTerminalCapability = none(ColorModeKind)
+        check detectTerminalColorCapability() == cmk256color
+
+    test "COLORTERM gives 24bit":
+      putEnv("TERM", "xterm-256color")
+      putEnv("COLORTERM", "truecolor")
+      check detectTerminalColorCapability() == cmk24bit
+
+    test "a terminal without color still gets 8 colors":
+      for term in ["dumb", "vt100", "vt220", ""]:
+        checkpoint term
+        putEnv("TERM", term)
+        cachedTerminalCapability = none(ColorModeKind)
+        check detectTerminalColorCapability() == cmk8color
+        check applyColorModeFallback(cmk24bit) == cmk8color
+        check applyColorModeFallback(cmkNone) == cmkNone
+
+    test "a terminal without color wins over COLORTERM":
+      putEnv("TERM", "vt100")
+      putEnv("COLORTERM", "truecolor")
+      check detectTerminalColorCapability() == cmk8color
+
+    test "NO_COLOR is ignored":
+      putEnv("TERM", "xterm-256color")
+      putEnv("NO_COLOR", "1")
+      check detectTerminalColorCapability() == cmk256color
+
+    test "the result is cached":
+      putEnv("TERM", "xterm-256color")
+      check detectTerminalColorCapability() == cmk256color
+      putEnv("TERM", "dumb")
+      check detectTerminalColorCapability() == cmk256color
 
 suite "color - applyColorModeFallback":
   test "cmkNone always returns cmkNone":

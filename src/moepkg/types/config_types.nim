@@ -240,7 +240,14 @@ type
         "while it fits the reload limits; past them the buffer is replaced " &
         "and the undo history is cleared"
     .}: bool
-    colorMode* {.cfg, cfgDocDescription: "Terminal color mode".}: ColorMode
+    colorMode* {.
+      cfg,
+      cfgDocDescription:
+        "Maximum number of colors to use. Lowered to what the terminal " &
+        "supports, as detected from `TERM`, `COLORTERM` and terminfo, but " &
+        "never below 8 unless set to `none`. A `TERM` without colors wins " &
+        "over `COLORTERM`, giving 8. `NO_COLOR` is ignored"
+    .}: ColorMode
     mouse* {.cfg, cfgDocDescription: "Enable mouse cursor movement".}: bool
     mouseScrollMovesCursor* {.
       cfg,

@@ -22,7 +22,7 @@
 ## This module provides RGB color handling, theme color definitions,
 ## and conversion utilities for the editor's color scheme.
 
-import std/[strutils, strformat, options, os]
+import std/[strutils, strformat, options]
 
 import pkg/results
 
@@ -1129,72 +1129,41 @@ proc setThemeColors*(colors: ThemeColors) =
   themeColors = colors
   inc themeGenerationCounter
 
-var cachedTerminalCapability: Option[ColorModeKind] = none(ColorModeKind)
+when not defined(moe.embedded):
+  var cachedTerminalCapability: Option[ColorModeKind] = none(ColorModeKind)
 
-proc detectTerminalColorCapability*(): ColorModeKind =
-  ## Detect terminal color capability from environment variables.
-  ## Result is cached after first call.
-  ##
-  ## Detection order:
-  ## 1. COLORTERM=truecolor or 24bit → 24bit
-  ## 2. TERM ends with "-256color" or contains "256color" → 256 colors
-  ## 3. TERM is a known color terminal → 16 colors
-  ## 4. TERM contains "-color" suffix → 16 colors
-  ## 5. Otherwise → 8 colors
+  proc toColorModeKind(support: ColorSupport): ColorModeKind =
+    case support
+    # Not cmkNone: the selection, search matches and status line are only
+    # visible by color. An explicit `colorMode = "none"` still turns it off.
+    of NoColor, Color8:
+      cmk8color
+    of Color16:
+      cmk16color
+    of Color256:
+      cmk256color
+    of TrueColor:
+      cmk24bit
 
-  if cachedTerminalCapability.isSome:
-    return cachedTerminalCapability.get
+  proc detectTerminalColorCapability*(): ColorModeKind =
+    ## The colors the terminal supports, as celina detects them from the
+    ## environment and terminfo. Cached after the first call.
+    if cachedTerminalCapability.isNone:
+      var env = currentColorSupportEnv()
+      # NO_COLOR is not supported: it would override an explicit colorMode too.
+      env.noColor = ""
+      cachedTerminalCapability = some(detectColorSupport(env).toColorModeKind)
+    cachedTerminalCapability.get
 
-  let colorterm = getEnv("COLORTERM").toLowerAscii
-  if colorterm in ["truecolor", "24bit"]:
-    cachedTerminalCapability = some(cmk24bit)
-    return cmk24bit
-
-  let term = getEnv("TERM").toLowerAscii
-
-  # Check for 256 color support
-  if term.endsWith("-256color") or "256color" in term:
-    cachedTerminalCapability = some(cmk256color)
-    return cmk256color
-
-  # Known 16-color capable terminals
-  const knownColorTerminals = [
-    "xterm",
-    "xterm-color",
-    "screen",
-    "screen-color",
-    "tmux",
-    "tmux-color",
-    "rxvt",
-    "rxvt-unicode",
-    "linux", # Linux console
-    "cygwin",
-    "ansi",
-  ]
-
-  for known in knownColorTerminals:
-    if term == known or term.startsWith(known & "-"):
-      cachedTerminalCapability = some(cmk16color)
-      return cmk16color
-
-  # Check for generic color suffix (e.g., "foo-color")
-  if term.endsWith("-color"):
-    cachedTerminalCapability = some(cmk16color)
-    return cmk16color
-
-  # Fallback to 8 colors for unknown terminals
-  cachedTerminalCapability = some(cmk8color)
-  return cmk8color
-
-proc colorModeRank(mode: ColorModeKind): int {.inline.} =
-  ## Return rank of color mode (higher = more colors)
-  case mode
-  of cmk8color: 0
-  of cmk16color: 1
-  of cmk256color: 2
-  of cmk24bit: 3
-  of cmkNone: -1
-    # Special case
+  proc colorModeRank(mode: ColorModeKind): int {.inline.} =
+    ## Return rank of color mode (higher = more colors)
+    case mode
+    of cmk8color: 0
+    of cmk16color: 1
+    of cmk256color: 2
+    of cmk24bit: 3
+    of cmkNone: -1
+      # Special case
 
 proc applyColorModeFallback*(requested: ColorModeKind): ColorModeKind =
   ## Apply fallback if the requested color mode exceeds terminal capability.
