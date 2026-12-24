@@ -98,7 +98,7 @@ proc getSelectionStyleAt(
     selection = selection,
     pos = pos,
     cursorCol = cursorCol,
-    windowMode = windowMode,
+    showsText = windowMode.isFileEditMode,
     lineCtx = lineCtx,
     walk = walk,
     displayCol = displayCol,
@@ -3832,6 +3832,13 @@ suite "charOverridePatch":
     # Help mode is NOT a file edit mode; per-char overrides should suppress.
     RenderContext(windowMode: EditorMode.Help, windowRightEdge: 80)
 
+  test "a listing in Normal takes no per-char override":
+    let e = createTestEditor()
+    e.config.highlight.fullWidthSpace = true
+    var ctx = fileEditCtx()
+    ctx.listing = true
+    check e.charOverridePatch(ctx, LineStyleContext(), FULLWIDTH_SPACE, 3) == noPatch
+
   test "no override returns noPatch":
     let e = createTestEditor()
     e.config.highlight.fullWidthSpace = false
@@ -5152,7 +5159,7 @@ suite "newLineStyleContext - substitute preview":
       VisualSelection(),
       BufferPosition(line: 0, column: 1),
       cursorCol = 0,
-      windowMode = EditorMode.Normal,
+      showsText = true,
       lineCtx = lineCtx,
       walk = walk,
     )
@@ -5494,7 +5501,7 @@ suite "newLineStyleContext - URI underline":
       selection,
       BufferPosition(line: row, column: col),
       cursorCol = -1,
-      windowMode = mode,
+      showsText = mode.isFileEditMode,
       lineCtx = lineCtx,
       walk = walk,
     )

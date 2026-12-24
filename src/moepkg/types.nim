@@ -241,9 +241,9 @@ type
     vpHSplit
 
   ViewerEntry* = object
-    ## What a viewer entry has to undo on exit. `mode` makes the record
+    ## What a viewer entry has to undo on exit. `kind` makes the record
     ## self-identifying so an unrelated teardown cannot consume it.
-    mode*: EditorMode
+    kind*: ModeStateKind
     placement*: ViewerPlacement
     returnMode*: EditorMode
     returnState*: ModeState
@@ -515,7 +515,7 @@ type
     lrsFresh # buffer/version/mode all match
     lrsStale # contentVersion drifted since send
     lrsGone # bufferId no longer exists
-    lrsHijack # mode outside validModes
+    lrsHijack # mode outside validModes, or a listing would be covered
     lrsOverlay # an overlay owns the screen and would be painted over
 
   LspCacheState* = object ## LSP cache and picker state grouped together
@@ -2225,6 +2225,19 @@ proc shownMode*(win: EditorWindow): EditorMode =
     else:
       win.mode
 
+const ListingKinds* =
+  {low(ModeStateKind) .. high(ModeStateKind)} - {mskNone, mskTerminal}
+  ## The states of a window that shows a listing rather than a buffer's text.
+
+proc showsListing*(win: EditorWindow): bool =
+  ## Whether `win` shows a listing, whatever its mode.
+  win.modeState.kind in ListingKinds
+
+proc showsText*(win: EditorWindow): bool =
+  ## Whether `win` shows a buffer's text in a mode that edits or browses it, so
+  ## it is decorated. A Terminal-Normal window does.
+  win.mode.isFileEditMode and not win.showsListing
+
 proc shownBufferId*(win: EditorWindow): BufferId =
   ## What `win` shows, by the id a jump in it is recorded with: a viewer's
   ## listing, or else its tab.
@@ -2277,6 +2290,13 @@ proc modeStateKind*(mode: EditorMode): ModeStateKind =
   of EditorMode.RecentFile: mskRecentFile
   of EditorMode.Terminal: mskTerminal
   else: mskNone
+
+proc viewerMode*(kind: ModeStateKind): EditorMode =
+  ## The mode a window showing a listing of `kind` is in.
+  for mode in EditorMode:
+    if mode.modeStateKind == kind:
+      return mode
+  EditorMode.Normal
 
 proc debounceThreshold*(poll: DebouncedLspPoll): times.Duration =
   let shift = min(poll.rejectStreak, MaxLspDebounceBackoffShift)

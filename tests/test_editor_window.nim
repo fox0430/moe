@@ -645,9 +645,7 @@ suite "enew - additional cases":
     e.activeWindow.setView(newTextBuffer("diff"))
     e.activeWindow.viewerEntry = some(
       ViewerEntry(
-        mode: EditorMode.BackupManager,
-        placement: vpInPlace,
-        returnMode: EditorMode.Normal,
+        kind: mskBackupManager, placement: vpInPlace, returnMode: EditorMode.Normal
       )
     )
     e.activeWindow.modeState = ModeState(
@@ -765,7 +763,7 @@ suite "Help viewer - split window open and close":
     activeWin.modeState = ModeState(kind: mskHelp, help: helpState)
 
     # Close help viewer (same logic as hrHelpViewerQuit)
-    activeWin.clearModeState(EditorMode.Help)
+    activeWin.clearModeState(mskHelp)
     activeWin.mode = EditorMode.Normal
     e.setMode(EditorMode.Normal)
     let buf = activeWin.buffer
@@ -796,7 +794,7 @@ suite "Help viewer - split window open and close":
     activeWin.modeState = ModeState(kind: mskHelp, help: helpState)
 
     # Close help viewer - should not close window since only 1 window
-    activeWin.clearModeState(EditorMode.Help)
+    activeWin.clearModeState(mskHelp)
     activeWin.mode = EditorMode.Normal
     e.setMode(EditorMode.Normal)
     # windows.len == 1, so skip closing

@@ -190,6 +190,7 @@ type
     selection*: VisualSelection ## The rendered window's own selection
     blockArea*: BlockArea ## The cells `selection` covers when it is a block
     windowMode*: EditorMode ## Mode of the window being rendered
+    listing*: bool ## The window shows a listing, not a buffer's text
     windowRightEdge*: int
       ## Absolute screen X of the right edge of the window's text, left of the
       ## scrollbar

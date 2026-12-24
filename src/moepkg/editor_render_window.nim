@@ -99,19 +99,19 @@ type
 
 const WholeLine*: ShownBytes = (0, 0, int.high)
 
+template showsText(ctx: RenderContext): bool =
+  ## As the window's `showsText`.
+  ctx.windowMode.isFileEditMode and not ctx.listing
+
 template decorates(ctx: RenderContext, lineCtx: LineStyleContext): bool =
   ## Whether the file-edit decorations draw on the line.
-  ctx.windowMode.isFileEditMode and not lineCtx.undecorated
+  ctx.showsText and not lineCtx.undecorated
 
-template hasSyntaxHighlight(
-    e: Editor, buffer: TextBuffer, windowMode: EditorMode
-): bool =
+template hasSyntaxHighlight(e: Editor, buffer: TextBuffer, showsText: bool): bool =
   ## The diff viewer and the terminal color their rows themselves: `:syntax
   ## off` turns syntax highlighting off, not the diff's added/removed tints.
-  not buffer.highlight.isNil and (e.showSyntax or buffer.highlight.ownColors) and (
-    windowMode.isFileEditMode or buffer.syntaxLanguage != langNone or
-    buffer.isUtilityBuffer
-  )
+  not buffer.highlight.isNil and (e.showSyntax or buffer.highlight.ownColors) and
+    (showsText or buffer.syntaxLanguage != langNone or buffer.isUtilityBuffer)
 
 proc resolveLineConflict(
     e: Editor, textBuffer: TextBuffer, lineIndex: int, line: string
@@ -255,7 +255,7 @@ proc newLineStyleContext*(
     # A utility buffer's look is its own, also while Visual runs on it.
     undecorated: textBuffer != nil and textBuffer.isUtilityBuffer,
     colors:
-      if textBuffer != nil and e.hasSyntaxHighlight(textBuffer, ctx.windowMode):
+      if textBuffer != nil and e.hasSyntaxHighlight(textBuffer, ctx.showsText):
         textBuffer.rowColors(lineIndex)
       else:
         RowColors(),
@@ -290,7 +290,7 @@ proc newLineStyleContext*(
   # through edits and re-parses. Raw buffers would show binary as URIs; a
   # terminal's literal colors carry the program's own underlines.
   if e.config.highlight.uri and textBuffer != nil and
-      e.hasSyntaxHighlight(textBuffer, ctx.windowMode) and
+      e.hasSyntaxHighlight(textBuffer, ctx.showsText) and
       not textBuffer.highlight.literalColors and not textBuffer.isUtilityBuffer and
       textBuffer.allowsTextTransforms:
     for m in findAllUris(fullLine, textBuffer.maxHighlightLineLength):
@@ -491,14 +491,14 @@ proc baseStyleWithOverlay(
     e: Editor,
     buffer: TextBuffer,
     pos: BufferPosition,
-    windowMode: EditorMode,
+    showsText: bool,
     displayCol: int,
     cursorDisplayCol: int,
     lineCtx: LineStyleContext,
     walk: var SegmentWalk,
 ): Style =
   ## Compute base style (syntax highlight + document highlight / cursor line/column overlay).
-  if e.hasSyntaxHighlight(buffer, windowMode):
+  if e.hasSyntaxHighlight(buffer, showsText):
     let
       seg = lineCtx.colors.segmentIndex(walk, pos.column)
       colorPair = buffer.highlight.getColorPair(lineCtx.colors, pos.column, seg)
@@ -558,7 +558,7 @@ proc getSelectionStyle*(
     selection: VisualSelection,
     pos: BufferPosition,
     cursorCol: int,
-    windowMode: EditorMode,
+    showsText: bool,
     lineCtx: LineStyleContext,
     walk: var SegmentWalk,
     displayCol: int = -1,
@@ -571,7 +571,7 @@ proc getSelectionStyle*(
   ## next.
   # Keep the original foreground (syntax highlight) for bg-only overlays.
   template syntaxBaseStyle(): Style =
-    if e.hasSyntaxHighlight(buffer, windowMode):
+    if e.hasSyntaxHighlight(buffer, showsText):
       let seg = lineCtx.colors.segmentIndex(walk, pos.column)
       buffer.highlight.segmentStyle(
         pos,
@@ -599,7 +599,7 @@ proc getSelectionStyle*(
     getThemeStyle(lineCtx.searchColor)
   else:
     e.baseStyleWithOverlay(
-      buffer, pos, windowMode, displayCol, cursorDisplayCol, lineCtx, walk
+      buffer, pos, showsText, displayCol, cursorDisplayCol, lineCtx, walk
     )
 
 proc shouldShowIndentationGuide*(
@@ -790,7 +790,7 @@ proc renderLineSegmentWithSelection*(
       selection,
       BufferPosition(line: lineIndex, column: col),
       ctx.cursorCol,
-      ctx.windowMode,
+      ctx.showsText,
       displayCol = cell,
       cursorDisplayCol = ctx.cursorDisplayCol,
       lineCtx = lineCtx,
@@ -1396,7 +1396,7 @@ proc renderRowMark(
     style = e.baseStyleWithOverlay(
       window.buffer,
       BufferPosition(line: line, column: 0),
-      ctx.windowMode,
+      ctx.showsText,
       -1,
       ctx.cursorDisplayCol,
       lineCtx,
@@ -1482,6 +1482,7 @@ proc renderWindow*(
       else:
         BlockArea(),
     windowMode: window.mode,
+    listing: window.showsListing,
     windowRightEdge: e.textRightEdge(window),
     isActiveWindow: isActiveWindow,
     search: shown.spec,

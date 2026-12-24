@@ -203,7 +203,7 @@ proc processRecoveryResult*(e: Editor, r: HandlerResult): bool =
     # Show what was restored: a modified buffer left behind an open listing is
     # one `:wa` writes out before the user has seen it.
     let restoredId = target.buffer.id
-    discard e.leaveViewerModeForJump(EditorMode.RecoveryManager)
+    discard e.leaveViewerModeForJump(mskRecoveryManager)
     let activated = e.tryActivateBuffer(restoredId)
     if activated.isErr:
       e.state.failCommand(activated.error)

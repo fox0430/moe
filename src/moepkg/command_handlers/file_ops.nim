@@ -144,7 +144,7 @@ proc processFileResult*(e: Editor, r: HandlerResult, activeBuffer: TextBuffer): 
   case r.kind
   of hrFilerOpenFile:
     # Open file from filer in the active window
-    discard e.leaveViewerModeForJump(EditorMode.Filer)
+    discard e.leaveViewerModeForJump(mskFiler)
     let editResult = e.editFile(r.filerFilePath)
     if editResult.isErr:
       e.state.failCommand("Error: " & editResult.error)
@@ -161,7 +161,7 @@ proc processFileResult*(e: Editor, r: HandlerResult, activeBuffer: TextBuffer): 
     if room.isErr:
       e.state.failCommand("Error: " & room.error)
       return true
-    discard e.leaveViewerModeForJump(EditorMode.Filer)
+    discard e.leaveViewerModeForJump(mskFiler)
     let splitResult = e.vsplit(some(r.filerFilePath))
     if splitResult.isErr:
       e.state.failCommand("Error: " & splitResult.error)
@@ -179,7 +179,7 @@ proc processFileResult*(e: Editor, r: HandlerResult, activeBuffer: TextBuffer): 
     if room.isErr:
       e.state.failCommand("Error: " & room.error)
       return true
-    discard e.leaveViewerModeForJump(EditorMode.Filer)
+    discard e.leaveViewerModeForJump(mskFiler)
     let splitResult = e.hsplit(some(r.filerFilePath))
     if splitResult.isErr:
       e.state.failCommand("Error: " & splitResult.error)

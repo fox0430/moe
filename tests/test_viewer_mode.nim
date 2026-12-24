@@ -96,7 +96,7 @@ suite "viewer_mode - enterViewerMode (vpInPlace)":
     let result =
       e.enterViewerMode(EditorMode.Filer, modeState, newTextBuffer("filer"), vpInPlace)
     check result.isOk
-    check e.activeWindow.viewerEntry.get.mode == EditorMode.Filer
+    check e.activeWindow.viewerEntry.get.kind == mskFiler
 
 suite "viewer_mode - leaveViewerMode":
   test "restores the original buffer, cursor, viewport and mode":
@@ -111,7 +111,7 @@ suite "viewer_mode - leaveViewerMode":
     discard
       e.enterViewerMode(EditorMode.Help, makeHelpModeState(), helpBuffer, vpInPlace)
     check e.activeWindow.mode == EditorMode.Help
-    e.leaveViewerMode(EditorMode.Help)
+    e.leaveViewerMode(mskHelp)
     check e.activeWindow.buffer == originalBuffer
     check e.activeWindow.cursor.line == 1
     check e.activeWindow.cursor.column == 2
@@ -132,7 +132,7 @@ suite "viewer_mode - leaveViewerMode":
     # position with the text instead.
     require fileBuf.replaceAllLines(["aaaa", "ab"]).isOk
 
-    e.leaveViewerMode(EditorMode.Help)
+    e.leaveViewerMode(mskHelp)
 
     check e.activeWindow.mode == EditorMode.Normal
     check e.activeWindow.cursor == BufferPosition(line: 1, column: 1)
@@ -141,7 +141,7 @@ suite "viewer_mode - leaveViewerMode":
     let (e, path) = editorOnFile("moe_viewer_leave2.txt")
     defer:
       removeFile(path)
-    e.leaveViewerMode(EditorMode.Help)
+    e.leaveViewerMode(mskHelp)
     check e.activeBuffer.len == 3
 
   test "a viewer ends the selection it would cover":
@@ -156,7 +156,7 @@ suite "viewer_mode - leaveViewerMode":
     )
     check not e.state.visualSelection.active
 
-    e.leaveViewerMode(EditorMode.Help)
+    e.leaveViewerMode(mskHelp)
 
     check e.state.mode == EditorMode.Normal
     check not e.state.visualSelection.active
@@ -172,7 +172,7 @@ suite "viewer_mode - leaveViewerMode":
     e.state.previousMode = EditorMode.Help
     e.state.mode = EditorMode.Visual
 
-    e.leaveViewerMode(EditorMode.Help)
+    e.leaveViewerMode(mskHelp)
 
     check e.state.mode == EditorMode.Normal
     check not e.state.visualSelection.active
@@ -201,7 +201,7 @@ suite "viewer_mode - enterViewerMode (vpVSplit)":
     discard
       e.enterViewerMode(EditorMode.Help, makeHelpModeState(), helpBuffer, vpVSplit)
     check e.windowManager.windows.len == windowCount + 1
-    e.leaveViewerMode(EditorMode.Help)
+    e.leaveViewerMode(mskHelp)
     check e.windowManager.windows.len == windowCount
 
   test ":bd closes the split, as Vim closes the windows on a deleted buffer":
@@ -255,14 +255,32 @@ suite "viewer_mode - focusExistingViewerWindow":
     let viewerIndex = e.windowManager.activeWindowIndex
     e.windowManager.activateWindow(0)
     check e.windowManager.activeWindowIndex == 0
-    check e.focusExistingViewerWindow(EditorMode.Help)
+    check e.focusExistingViewerWindow(mskHelp)
     check e.windowManager.activeWindowIndex == viewerIndex
 
   test "returns false when no viewer window exists":
     let (e, path) = editorOnFile("moe_viewer_focus2.txt")
     defer:
       removeFile(path)
-    check e.focusExistingViewerWindow(EditorMode.Help) == false
+    check e.focusExistingViewerWindow(mskHelp) == false
+
+suite "showsText":
+  test "a listing never shows text, whatever the window's mode":
+    let e = createTestEditor()
+    let win = e.activeWindow
+    for mode in [EditorMode.Normal, EditorMode.Visual]:
+      win.mode = mode
+      win.modeState = ModeState(kind: mskNone)
+      check win.showsText
+      win.modeState = makeHelpModeState()
+      check win.showsListing
+      check not win.showsText
+
+  test "each listing's kind has the mode it opens in":
+    for kind in ListingKinds:
+      checkpoint $kind
+      check kind.viewerMode.modeStateKind == kind
+      check kind.viewerMode != EditorMode.Normal
 
 suite "viewer_mode - closeLiveViewer":
   test "is a no-op without a live viewer":
@@ -295,7 +313,7 @@ suite "viewer_mode - leaveViewerModeForJump":
     discard
       e.enterViewerMode(EditorMode.Help, makeHelpModeState(), helpBuffer, vpInPlace)
     e.activeWindow.cursor = BufferPosition(line: 0, column: 6)
-    let entry = e.leaveViewerModeForJump(EditorMode.Help)
+    let entry = e.leaveViewerModeForJump(mskHelp)
     check entry.isSome
     check e.activeWindow.mode == EditorMode.Normal
     # The jump list anchors at the cursor, so it must be the origin, not the
@@ -313,7 +331,7 @@ suite "viewer_mode - leaveViewerModeForJump":
       EditorMode.Help, makeHelpModeState(), newTextBuffer("help line 1"), vpInPlace
     )
 
-    discard e.leaveViewerModeForJump(EditorMode.Help)
+    discard e.leaveViewerModeForJump(mskHelp)
 
     check e.state.mode == EditorMode.Normal
     check not e.state.visualSelection.active
@@ -339,7 +357,7 @@ suite "viewer_mode - from the FileTree sidebar":
     check tree.mode == EditorMode.FileTree
     check tree.viewerEntry.isNone
 
-    e.leaveViewerMode(EditorMode.Help)
+    e.leaveViewerMode(mskHelp)
 
     check fileWin.mode == EditorMode.Normal
     check fileWin.buffer == fileBuf
@@ -377,7 +395,7 @@ suite "viewer_mode - tab switch teardown":
     check e.activeWindow.viewerEntry.isNone
     check e.activeWindow.modeState.kind == mskNone
     check e.activeWindow.mode == EditorMode.Normal
-    check not e.focusExistingViewerWindow(EditorMode.BackupManager)
+    check not e.focusExistingViewerWindow(mskBackupManager)
 
   test "a tab switch drops the viewer's state after a mode switch over it":
     # `mode_switch` to a text mode only flips the mode, so the mode no longer
@@ -399,6 +417,62 @@ suite "viewer_mode - tab switch teardown":
     check e.activeWindow.viewerEntry.isNone
     check e.activeWindow.modeState.kind == mskNone
     check e.activeWindow.mode == EditorMode.Normal
+
+  test "a diff left for a picker's item takes the backup manager's entry along":
+    for mode in [EditorMode.DiffViewer, EditorMode.Normal]:
+      checkpoint $mode
+      let (e, path) = editorOnFile("moe_viewer_picker_diff.txt")
+      defer:
+        removeFile(path)
+      let
+        win = e.activeWindow
+        fileBuffer = win.buffer
+      check e.enterViewerMode(
+        EditorMode.BackupManager,
+        ModeState(kind: mskBackupManager, backupManager: newBackupManagerState()),
+        newTextBuffer("backups"),
+        vpInPlace,
+      ).isOk
+      win.modeState = ModeState(
+        kind: mskDiffViewer,
+        diffViewer: newDiffViewerState(),
+        diffReturn: win.modeState.backupManager,
+      )
+      e.setMode(mode)
+
+      discard e.processResult(
+        HandlerResult(
+          kind: hrPickerOpen,
+          pickerTarget: PickerTarget(kind: ptkFile, path: path),
+          pickerPlacement: vpVSplit,
+          pickerOrigin: win,
+        ),
+        e.activeBuffer,
+      )
+
+      check e.windowManager.windows.len == 2
+      check win.viewerEntry.isNone
+      check win.modeState.kind == mskNone
+      check win.mode == EditorMode.Normal
+      check win.buffer == fileBuffer
+
+  test "leaving another viewer's kind leaves the diff alone":
+    let e = createTestEditor()
+    let win = e.activeWindow
+    check e.enterViewerMode(
+      EditorMode.BackupManager,
+      ModeState(kind: mskBackupManager, backupManager: newBackupManagerState()),
+      newTextBuffer("backups"),
+      vpInPlace,
+    ).isOk
+    win.modeState = ModeState(
+      kind: mskDiffViewer,
+      diffViewer: newDiffViewerState(),
+      diffReturn: win.modeState.backupManager,
+    )
+    check e.leaveViewerModeForJump(mskDiffViewer).isNone
+    check win.modeState.kind == mskDiffViewer
+    check win.viewerEntry.isSome
 
 suite "viewer_mode - splitting from an in-place viewer":
   test "a split of the covered tab starts where the tab was, not at the listing's cursor":
@@ -441,7 +515,7 @@ suite "viewer_mode - the tab moved under the viewer":
     ).isOk
 
     e.moveTabUnder(win, first)
-    e.leaveViewerMode(EditorMode.Help)
+    e.leaveViewerMode(mskHelp)
 
     check win.tabBufferId == first.id
     check win.cursor == BufferPosition(line: 60, column: 0)

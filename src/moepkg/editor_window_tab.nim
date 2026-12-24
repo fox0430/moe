@@ -36,7 +36,6 @@ import
   editor_window_state,
   logger,
   modes,
-  render_utils,
   visible_rows
 
 from config_mode import endKeyInput, isEditing
@@ -350,7 +349,7 @@ proc centerCursorLine*(e: Editor, win: EditorWindow) =
   initRowLayout(
     win.buffer,
     win.wrapCountCache,
-    effectiveLineWrap(e.lineWrap, win.mode),
+    e.lineWrap,
     e.textAreaWidth(win),
     e.state.tabStop(win.buffer),
   )

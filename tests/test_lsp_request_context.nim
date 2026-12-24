@@ -26,7 +26,7 @@ import std/importutils
 import pkg/results
 
 import ../src/moepkg/path_key
-import ../src/moepkg/[editor, config, config_loader, modes, types]
+import ../src/moepkg/[editor, config, config_loader, modes, types, help_viewer]
 import ../src/moepkg/buffer/core
 import ../src/moepkg/buffer
 import ../src/moepkg/editor_lsp
@@ -121,6 +121,19 @@ suite "classifyResponse":
     let ctxHijack =
       makeCtx(BufferId(0), -1, validModes = {EditorMode.Insert}, isItemDriven = true)
     check classifyResponse(e, ctxHijack) == lrsHijack
+
+  test "Item-driven ctx with validModes: a listing in Normal hijacks it":
+    let e = createTestEditor()
+    let win = e.activeWindow
+    var ctx =
+      makeCtx(BufferId(0), -1, validModes = {EditorMode.Normal}, isItemDriven = true)
+    win.modeState = ModeState(kind: mskHelp, help: newHelpViewerState())
+    require e.state.mode == EditorMode.Normal
+    check classifyResponse(e, ctx) == lrsHijack
+
+    # One that names no modes is for its own guard to judge.
+    ctx.validModes = {}
+    check classifyResponse(e, ctx) == lrsFresh
 
   test "lrsGone when the active buffer switched to a different open buffer":
     # Regression: the pre-refactor per-feature guard compared active.filePath

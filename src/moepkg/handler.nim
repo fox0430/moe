@@ -199,7 +199,7 @@ proc handleRecentFileModeKeyCombo(e: Editor, keyCombo: KeyCombo): bool =
       logError("handler", "File not found: " & filePath)
       e.state.statusMessage = "File not found: " & filePath
       return true
-    discard e.leaveViewerModeForJump(EditorMode.RecentFile)
+    discard e.leaveViewerModeForJump(mskRecentFile)
     # Open the file in the now-active window
     let editResult = e.editFile(filePath)
     if editResult.isErr:
@@ -1106,9 +1106,16 @@ proc handlePointerInputCore(e: Editor, input: PointerInput): bool =
 
     # Ignore clicks above the window or on its status line
     if screenY >= 0 and screenY < vp.height - reservedLines:
-      let clickedIndex = vp.topLine + screenY
-      if clickedIndex >= 0 and clickedIndex < filerState.entries.len:
-        filerState.selectedIndex = clickedIndex
+      let
+        layout = e.rowLayoutFor(
+          e.activeWindow.buffer,
+          vp.width,
+          e.viewportOffsetFor(e.activeWindow),
+          e.activeWindow.wrapCountCache,
+        )
+        row = layout.rowAt(vp.topLine, vp.topWrapOffset, screenY)
+      if row.isSome and row.get.line < filerState.entries.len:
+        filerState.selectedIndex = row.get.line
         return true
 
   return false
@@ -1438,12 +1445,11 @@ proc handleSpecialModeWindowCommandKeyCombo(
     window.clearKeySequence()
 
 proc syncCompletionOtherBuffers(e: Editor, activeBuffer: TextBuffer) =
-  ## Populate completion manager's `otherBuffers` with all FileEditMode
-  ## buffers in a window of any tab page, except the active one.
+  ## Populate completion manager's `otherBuffers` with the buffers
+  ## whose text shows in a window of any tab page, except the active one.
   var otherBufs: seq[TextBuffer] = @[]
   for win in e.allWindows:
-    if win.mode.isFileEditMode and win.buffer != activeBuffer and
-        not win.buffer.isUtilityBuffer:
+    if win.showsText and win.buffer != activeBuffer and not win.buffer.isUtilityBuffer:
       otherBufs.add(win.buffer)
   e.handlerManager.insertHandler.completionManager.otherBuffers = otherBufs
 

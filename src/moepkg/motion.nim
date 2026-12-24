@@ -1314,7 +1314,7 @@ proc updateViewport*(
     buffer.len,
     state.showStatusLine,
     state.motionReservedLines(),
-    state.effectiveLineWrap(),
+    state.lineWrap,
     buffer,
     viewportOffsetFor(buffer, state),
     state.tabStop,
@@ -1336,7 +1336,7 @@ proc rowLayout*(controller: MotionController): RowLayout =
   initRowLayout(
     controller.executor.buffer,
     controller.viewportManager.wrapCountCache,
-    state.effectiveLineWrap(),
+    state.lineWrap,
     wrapWidthFor(
       controller.viewportManager.viewport.width,
       viewportOffsetFor(controller.executor.buffer, state),
@@ -1358,8 +1358,7 @@ proc unwrapped(controller: MotionController, cmd: MotionCommand): MotionCommand 
   ## `cmd`, with gj and gk as `j` and `k` when lines do not wrap, as Vim's
   ## nv_g_cmd.
   result = cmd
-  if cmd.motion in ScreenLineMotions and
-      not controller.cursorManager.state.effectiveLineWrap():
+  if cmd.motion in ScreenLineMotions and not controller.cursorManager.state.lineWrap:
     result.motion = if cmd.motion == Motion.ScreenLineDown: Motion.Down else: Motion.Up
 
 proc opensFoldOn(motion: Motion, start: BufferPosition, landing: MotionLanding): bool =

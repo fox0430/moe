@@ -361,6 +361,23 @@ suite "editor_callhierarchy - mode-hijack guard":
 
     check e.state.statusMessage == "Call hierarchy result dropped: viewer lost focus"
 
+  test "a response to a text window's request leaves a focused viewer and says so":
+    let e = createTestEditor()
+    e.lsp.enabled = true
+    let seedItems = @[makeCallHierarchyItem("seed", "file:///seed.nim", 0, 0)]
+    e.enterCallHierarchyMode(seedItems, chvkOutgoing)
+    let reqId = 8688
+    e.injectPending(lrfCallHierarchyIncoming, reqId)
+    e.state.lspCache.pending[lrfCallHierarchyIncoming].isItemDriven = true
+    let items = @[makeCallHierarchyItem("a", "file:///a.nim", 1, 0)]
+    e.injectLspResponse(reqId, incomingCallsResponseJson(items))
+
+    e.pollLspCallHierarchy()
+
+    check e.activeWindow.modeState.callHierarchy.viewKind == chvkOutgoing
+    check e.state.statusMessage ==
+      "Call hierarchy result dropped: a listing has the focus"
+
   test "a request for an item from a text window is not tied to a viewer":
     let e = createTestEditor()
     e.lsp.enabled = true
@@ -392,6 +409,7 @@ suite "editor_callhierarchy - mode-hijack guard":
       cursorCol: -1,
       validModes: {},
       isItemDriven: true,
+      viewerWindow: e.activeWindow,
     )
     let items = @[makeCallHierarchyItem("caller", "file:///x.nim", 2, 0)]
     e.injectLspResponse(reqId, incomingCallsResponseJson(items))

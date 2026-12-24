@@ -827,14 +827,6 @@ func windowStatusRows*(status: WindowStatus, isBottomWindow: bool): int =
   of wsEveryWindow:
     StatusLineReserve
 
-func effectiveLineWrap*(lineWrap: bool, mode: EditorMode): bool {.inline.} =
-  ## Actual wrap for a window. Utility windows never wrap.
-  lineWrap and mode.isFileEditMode
-
-proc effectiveLineWrap*(state: EditorState): bool {.inline.} =
-  ## Actual wrap for active window (overlay keeps base mode).
-  effectiveLineWrap(state.lineWrap, state.mode)
-
 func motionReservedLines*(state: EditorState): int {.inline.} =
   ## Reserved rows for viewport. Handles `-1` sentinel; `0` is valid.
   if state.windowDisplay.viewportReservedLines >= 0:

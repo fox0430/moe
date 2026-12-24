@@ -31,7 +31,8 @@ import ../src/moepkg/handler {.all.}
 import ../src/moepkg/[editor_window_tab, editor_reload, editor_buffers]
 import ../src/moepkg/[frontend_input, completion, visual_selection, key_bindings]
 import
-  ../src/moepkg/[editor_command_output, viewer_mode, buffer_manager, buffer_listings]
+  ../src/moepkg/
+    [editor_command_output, viewer_mode, buffer_manager, buffer_listings, log_viewer]
 import ../src/moepkg/[editor_window_layout, editor_window_state, help_viewer]
 import ../src/moepkg/[editor_open, editor_frame]
 import ../src/moepkg/[tab_line, hover_popup, editor_codelens, lsp_request_context]
@@ -326,7 +327,7 @@ suite "Tab pages: closing and going":
     )
     check e.tabPages.len == 2
     check e.activeWindow == viewer
-    check viewer.viewerEntry.get.mode == EditorMode.Filer
+    check viewer.viewerEntry.get.kind == mskFiler
     check other.viewerEntry.isNone
 
   test "A failed open from the FileTree sidebar alone keeps its tab page":
@@ -466,6 +467,16 @@ suite "Tab pages: what is held across a change of tab page":
     discard e.addTabPage(words)
     e.syncCompletionOtherBuffers(e.activeBuffer)
     check e.handlerManager.insertHandler.completionManager.otherBuffers == @[words]
+
+  test "Insert completion takes no words from a listing in Normal":
+    let e = tenLines()
+    let listing = newTextBuffer("someLongIdentifier\n")
+    let win = e.addTabPage(e.activeBuffer)
+    win.setView(listing)
+    win.modeState = ModeState(kind: mskLogViewer, logViewer: newLogViewerState())
+    require win.mode == EditorMode.Normal
+    e.syncCompletionOtherBuffers(e.activeBuffer)
+    check listing notin e.handlerManager.insertHandler.completionManager.otherBuffers
 
 proc ex(e: Editor, line: string) =
   e.state.statusMessage = ""

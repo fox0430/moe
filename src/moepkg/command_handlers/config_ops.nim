@@ -71,7 +71,7 @@ proc processConfigResult*(e: Editor, r: HandlerResult): bool =
   ## Returns true to continue.
   case r.kind
   of hrConfig:
-    if e.focusExistingViewerWindow(EditorMode.Config):
+    if e.focusExistingViewerWindow(mskConfig):
       return true
     let configBuffer = newListingBuffer("")
     let enterResult = e.enterViewerMode(
@@ -84,7 +84,7 @@ proc processConfigResult*(e: Editor, r: HandlerResult): bool =
       e.state.failCommand("Failed to open config: " & enterResult.error)
     return true
   of hrConfigQuit:
-    e.leaveViewerMode(EditorMode.Config)
+    e.leaveViewerMode(mskConfig)
     return true
   of hrConfigSaveConfig:
     let written = e.writeConfigFile()

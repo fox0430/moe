@@ -609,6 +609,7 @@ suite "Viewer round-trip - CallHierarchy":
 
     let outgoingId = 7103
     e.injectPending(lrfCallHierarchyOutgoing, outgoingId, isItemDriven = true)
+    e.state.lspCache.pending[lrfCallHierarchyOutgoing].viewerWindow = win
     e.injectLspResponse(
       outgoingId,
       outgoingCallsResponseJson(@[makeCallHierarchyItem("callee", "file://" & path, 4)]),
