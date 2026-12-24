@@ -641,13 +641,13 @@ proc combos*(keys: openArray[KeyInput]): seq[KeyCombo] =
 
 proc typedKey*(combo: KeyCombo): KeyInput =
   ## A key the user typed, which mappings may take.
-  KeyInput(combo: combo, remap: true, typed: true, standsFor: @[combo])
+  KeyInput(combo: combo, remap: true, typed: true, records: true)
 
-proc standsFor*(keys: openArray[KeyInput]): seq[KeyCombo] =
-  ## The typed keys `keys` stand for together, as the left-hand side of a
-  ## mapping they complete.
+proc recorded*(keys: openArray[KeyInput]): seq[KeyCombo] =
+  ## The keys of `keys` a recording takes when they are read.
   for k in keys:
-    result.add(k.standsFor)
+    if k.records:
+      result.add(k.combo)
 
 proc isDigitKey*(combo: KeyCombo): bool =
   ## Check if the key combination is a digit (0-9)

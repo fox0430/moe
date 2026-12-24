@@ -752,42 +752,22 @@ proc processReplayedResult*(
     return roQuit
   roContinue
 
-template recordingIfRan(
-    e: Editor, keys: seq[KeyCombo], body: untyped
-): Option[ReplayOutcome] =
-  ## `body` for a key that stands for the typed `keys`, recording them once it
-  ## has run (`some`) if a recording was on before it. The keys that start or
-  ## stop a recording thus stay out of it, as Vim drops what the stopping key's
-  ## fetch recorded.
-  block:
-    let recording = e.state.pendingInput.macroState.isRecording
-    let ran: Option[ReplayOutcome] = body
-    if recording and ran.isSome:
-      e.state.pendingInput.macroState.recordTypedKeys(keys)
-    ran
-
 proc putReplayInTypeahead(
-    e: Editor, combos: seq[KeyCombo], remapFrom: int, standsFor: seq[KeyCombo]
+    e: Editor, combos: seq[KeyCombo], remapFrom: int
 ): ReplayOutcome =
   ## Put `combos`, a mapping's right-hand side, in front of the typeahead to
   ## run one replay deeper, as Vim puts it in place of the left-hand side.
-  ## Mappings take the keys from `remapFrom` on. The first key stands for the
-  ## typed left-hand side `standsFor`, as in Vim, so a stop there leaves it out
-  ## of the recording and a later one keeps it.
+  ## Mappings take the keys from `remapFrom` on.
   if combos.len == 0:
-    # Vim records typed keys as it reads them, whatever comes of them.
-    e.state.pendingInput.macroState.recordTypedKeys(standsFor)
     return roContinue
   var depths = e.replayDepths
   # Past 'maxmapdepth', so mappings that expand with no input run still end
   # with E223 first.
   if e.stopsTooDeep(depths.playback, MaxMapDepth):
-    e.state.pendingInput.macroState.recordTypedKeys(standsFor)
     return roAbort
   var keys = newSeq[KeyInput](combos.len)
   for i, k in combos:
     keys[i] = KeyInput(combo: k, remap: i >= remapFrom, typed: false)
-  keys[0].standsFor = standsFor
   depths.playback += 1
   e.keyRouter.putInTypeahead(keys, depths)
   roContinue
@@ -945,9 +925,7 @@ proc stopRecursiveMapping(editor: Editor): ReplayOutcome =
   editor.state.statusMessage = "recursive mapping (max " & $MaxMapDepth & ")"
   roAbort
 
-proc replayMappingKeys(
-    editor: Editor, mapping: RuntimeKeyMapping, standsFor: seq[KeyCombo]
-): ReplayOutcome =
+proc replayMappingKeys(editor: Editor, mapping: RuntimeKeyMapping): ReplayOutcome =
   ## `:noremap` keys run unmapped; `:map` keys meet the mappings again, all
   ## but the first when they start with the left-hand side, so `:map a ab`
   ## does not recur, as in Vim. Either way only the keys themselves: a
@@ -957,7 +935,6 @@ proc replayMappingKeys(
   let router = editor.keyRouter
   router.mapExpandDepth += 1
   if router.mapExpandDepth >= MaxMapDepth:
-    editor.state.pendingInput.macroState.recordTypedKeys(standsFor)
     return editor.stopRecursiveMapping()
   let targetKeys = mapping.targetKeys
   let remapFrom =
@@ -967,7 +944,7 @@ proc replayMappingKeys(
       1
     else:
       0
-  editor.putReplayInTypeahead(targetKeys, remapFrom, standsFor)
+  editor.putReplayInTypeahead(targetKeys, remapFrom)
 
 proc forgetFilerEscape*(win: EditorWindow) =
   ## Input the Filer handler never sees comes between two Escapes.
@@ -1005,7 +982,10 @@ proc replayRuntimeKeySequence(
   let holds =
     state.insertResume != irNone and state.mode.isVisualAllMode and
     lhsKeys.allIt(it.typed) and editor.holdsOnlyTyped
-  result = editor.replayMappingKeys(mapping, lhsKeys.standsFor)
+  # Recorded as they are read, whatever comes of them, as in Vim. The next read
+  # goes on with this one.
+  state.pendingInput.macroState.fetchTypedKeys(lhsKeys.recorded, expands = true)
+  result = editor.replayMappingKeys(mapping)
   if holds and not editor.holdsOnlyTyped:
     state.insertResumeHeld = true
   if mapping.targetKeys.len == 0:
@@ -1016,18 +996,19 @@ proc replayRuntimeKeySequence(
       state.insertResume = irWaiting
 
 proc runRuntimeCommand(
-    editor: Editor, mapping: RuntimeKeyMapping, standsFor: seq[KeyCombo]
+    editor: Editor, mapping: RuntimeKeyMapping, lhsKeys: seq[KeyInput]
 ): Option[ReplayOutcome] =
   ## Run the command an `rmkCommand` mapping holds, with the arguments it gives,
-  ## for the typed keys `standsFor` of its left-hand side. `none` when it holds
-  ## none that can run here, which runs nothing and records nothing.
+  ## once its left-hand side `lhsKeys` is read. `none` when it holds none that
+  ## can run here, which runs nothing and puts the keys back unread.
   editor.activeWindow.forgetFilerEscape()
-  editor.recordingIfRan(standsFor):
-    let cmdResult = executeCommandDirect(mapping.command)
-    if cmdResult.isSome:
-      some(processReplayedResult(editor, cmdResult.get, editor.activeBuffer))
-    else:
-      none(ReplayOutcome)
+  let recorded = lhsKeys.recorded
+  editor.state.pendingInput.macroState.fetchTypedKeys(recorded)
+  let cmdResult = executeCommandDirect(mapping.command)
+  if cmdResult.isNone:
+    editor.state.pendingInput.macroState.unfetchTypedKeys(recorded.len)
+    return none(ReplayOutcome)
+  some(processReplayedResult(editor, cmdResult.get, editor.activeBuffer))
 
 proc runMapping(
     manager: HandlerManager,
@@ -1039,7 +1020,7 @@ proc runMapping(
   ## command that cannot run here.
   case mapping.kind
   of rmkCommand:
-    editor.runRuntimeCommand(mapping, lhsKeys.standsFor)
+    editor.runRuntimeCommand(mapping, lhsKeys)
   of rmkKeySequence:
     some(editor.replayRuntimeKeySequence(mapping, lhsKeys))
 
@@ -1167,12 +1148,17 @@ proc promptReadsHead(e: Editor, left: var int): Option[ReplayOutcome] =
   left = router.typeahead.len
   let key = head.input
   if e.answerHitEnter(key):
+    # Vim reads it with the recording off, and the read it came up in, after a
+    # mapping to <Nop>, goes on, as at the more-prompt.
     e.activeWindow.forgetFilerEscape()
     return some(roContinue)
   if not promptLayerHook.isNil:
-    let prompted = e.recordingIfRan(key.standsFor, promptLayerHook(e, key.combo))
+    let recorded = [key].recorded
+    e.state.pendingInput.macroState.fetchTypedKeys(recorded)
+    let prompted = promptLayerHook(e, key.combo)
     if prompted.isSome:
       return prompted
+    e.state.pendingInput.macroState.unfetchTypedKeys(recorded.len)
   router.typeahead.addFirst head
 
 proc runHeadKey(
@@ -1214,7 +1200,8 @@ proc runHeadKey(
         return prompted.get
     let key = router.typeahead.popFirst().input
     left = router.typeahead.len
-    e.recordingIfRan(key.standsFor, some(manager.runAsItself(e, key))).get
+    e.state.pendingInput.macroState.fetchTypedKeys([key].recorded)
+    manager.runAsItself(e, key)
   of rrWaiting, rrCancelled, rrCommand:
     # rrCancelled and rrCommand come only from `resolveBuiltin`.
     roContinue
@@ -1498,7 +1485,7 @@ proc playbackKeyCombos*(
   ## execute a `RuntimeKeyMapping.targetKeys` (now seq[KeyCombo]) directly.
   let remapFrom = if remap: 0 else: combos.len
   let outcome = editor.handlerManager.withTypeahead(editor):
-    editor.putReplayInTypeahead(combos, remapFrom, @[])
+    editor.putReplayInTypeahead(combos, remapFrom)
   outcomeToHandlerResult(editor, outcome)
 
 proc runKeyCombo*(

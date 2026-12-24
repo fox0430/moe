@@ -347,6 +347,7 @@ proc startNonKeyInput(e: Editor, ended: bool): bool =
   ## wait for keys, which a recording must show: the held keys (`ended`), or
   ## Ctrl-o's.
   e.activeWindow.forgetFilerEscape()
+  e.state.pendingInput.macroState.endRead()
   result = ended or e.state.insertResume == irWaiting
   e.state.armInsertResume()
 
@@ -366,6 +367,13 @@ proc beginNonKeyInput(e: Editor): tuple[stop, ended: bool] =
     result.stop = true
     return
   result.ended = e.startNonKeyInput(holding)
+
+proc endReadAtMouse(e: Editor) =
+  ## A click or a scroll ends the read of the keys before it, even one that
+  ## then does nothing. Not one the more-prompt takes, nor while keys are held
+  ## for a mapping, whose read goes on unless the input lets them go.
+  if e.config.standard.mouse and not e.showsMorePrompt and not e.keyRouter.isHoldingKeys:
+    e.state.pendingInput.macroState.endRead()
 
 proc waitsForTarget(e: Editor): bool =
   ## The command being built waits for a motion or an operand.
@@ -1245,6 +1253,8 @@ proc handlePointerInput*(e: Editor, input: PointerInput): bool =
   ## obtain the selection text and pass it to `handlePaste`.
   e.prepareForInput(false, keepMessage = input.action != paPress)
   e.asInput:
+    if input.action == paPress:
+      e.endReadAtMouse()
     result = e.handlePointerInputCore(input)
   e.enforceModePolicy()
 
@@ -1253,6 +1263,8 @@ proc handleScrollInput*(e: Editor, input: ScrollInput): ScrollOutcome =
   ## and return the movement/region metadata needed for GUI repainting.
   e.prepareForInput(false)
   e.asInput:
+    if input.deltaPhysicalRows != 0:
+      e.endReadAtMouse()
     result = e.handleScrollInputCore(input)
 
 proc celinaMouseModifiers(
@@ -1278,6 +1290,7 @@ proc handleMouseEventCore(e: Editor, event: Event): bool =
   if mouse.kind != celina.MouseEventKind.Press:
     return false
 
+  e.endReadAtMouse()
   let modifiers = celinaMouseModifiers(mouse.modifiers)
   case mouse.button
   of mouse_logic.MouseButton.WheelUp:
@@ -1530,7 +1543,7 @@ proc interruptWith(e: Editor, key: var KeyInput, recorded: KeyCombo) =
   e.flushInput()
   # Recorded as it is read, whatever then takes it, as Vim records it.
   e.state.pendingInput.macroState.recordTypedKeys([recorded])
-  key.standsFor = @[]
+  key.records = false
   key.interrupts = true
 
 proc beforeTypedKey(e: Editor, keyCombo: KeyCombo, interrupts: bool) =
@@ -1578,7 +1591,7 @@ proc dispatchKeyCombo(e: Editor, keyCombo: KeyCombo): bool =
   e.beforeTypedKey(keyCombo, interrupts)
 
   # The one place a key enters as typed, so every mode records it alike.
-  # Replayed keys come from the typeahead and stand for no typed keys.
+  # Replayed keys come from the typeahead and are never recorded.
   var key = typedKey(keyCombo)
   if interrupts:
     e.interruptWith(key, key.combo)

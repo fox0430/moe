@@ -136,11 +136,11 @@ type
     typed*: bool
       ## Typed by the user, not produced by a mapping or a register. An error
       ## drops the keys mappings produced but keeps these, as in Vim.
-    standsFor*: seq[KeyCombo]
-      ## The typed keys a recording takes once this key has run: itself when
-      ## typed, the typed left-hand side for the first key of a mapping's
-      ## right-hand side, none for other keys. Not `typed`: that first key
-      ## stands for typed keys without being one.
+    records*: bool
+      ## A recording takes it when it is read, as Vim's gotchars. Not `typed`:
+      ## an interrupting Ctrl-C and the typed key a prompt's Ctrl-V stuffs back
+      ## are recorded already. Keys taken back with `unfetchTypedKeys` keep it,
+      ## to be recorded again.
     interrupts*: bool
       ## A typed Ctrl-C no mapping takes, as Vim's got_int: the command it
       ## ends stops short of repeating what was typed.

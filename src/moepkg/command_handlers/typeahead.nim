@@ -167,11 +167,6 @@ proc flushTypeahead*(e: Editor, flush: TypeaheadFlush) =
     let queued = router.typeahead.popFirst()
     if flush == tfReplayed and queued.isTyped:
       kept.add queued
-      continue
-    # Vim records typed keys as it reads them, whatever comes of them: the
-    # keys a replayed key stands for were read, the typed keys left were not.
-    if queued.kind == qkKey and not queued.input.typed:
-      e.state.pendingInput.macroState.recordTypedKeys(queued.input.standsFor)
   router.putInTypeahead(kept)
   if flush == tfAll:
     discard e.endsHeldMapping()

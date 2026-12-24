@@ -66,14 +66,12 @@ proc typeKeys(
     viewport: ViewPort,
     keys: varargs[string],
 ): NormalModeResult =
-  ## Feed typed keys as `handleKeyCombo` does: run each one, then record it if
-  ## a recording was on before it.
+  ## Feed typed keys as the typeahead does: record each one as it is read, then
+  ## run it.
   for key in keys:
     let combo = parseKeyCombo(key).get
-    let recording = state.pendingInput.macroState.isRecording
+    state.pendingInput.macroState.fetchTypedKeys([combo])
     result = handler.handleNormalModeKey(buf, state, viewport, combo)
-    if recording:
-      state.pendingInput.macroState.recordTypedKeys([combo])
 
 proc createTestHandler(buf: TextBuffer): NormalModeHandler =
   ## Create a NormalModeHandler for testing
