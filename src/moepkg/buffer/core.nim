@@ -271,6 +271,11 @@ type
     expandTab*: Option[bool]
     trimTrailingWhitespace*: Option[bool]
 
+  LocalIndent* = object ## What `:set` gave this buffer, until `:e` or `:q!` rereads it
+    tabStop*: Option[int]
+    shiftWidth*: Option[int]
+    expandTab*: Option[bool]
+
   LineEnding* = enum
     LF
     CRLF
@@ -809,6 +814,7 @@ type
 
     # Per-buffer EditorConfig overrides
     editorConfig*: Option[BufferEditorConfig]
+    localIndent*: LocalIndent ## Wins over `editorConfig`
 
     # Backend storage. Reassigning this whole field swaps the backend in place
     # (see BufferStorage); read the active kind via the `backendKind` accessor.

@@ -26,9 +26,10 @@ import buffer/core
 template loadWithConfig*(buffer: TextBuffer, config: EditorConfig, load: untyped) =
   ## Run `load`, which fills `buffer` from a file, with the highlight cap set
   ## before it (the first chunk reads it) and `.editorconfig` and the reserved
-  ## words after it (the load resets what they set). A `return` in `load`
-  ## skips what comes after.
+  ## words after it (the load resets what they set). What `:set` gave the
+  ## buffer goes, as on a reload. A `return` in `load` skips what comes after.
   buffer.applyHighlightCap(config)
   load
+  buffer.localIndent = LocalIndent()
   applyEditorConfigToBuffer(buffer, config)
   applyHighlightConfig(buffer, config)

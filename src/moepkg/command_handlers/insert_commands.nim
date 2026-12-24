@@ -135,34 +135,26 @@ proc emptyLinesForChange*(
   state.cursor = BufferPosition(line: startLine, column: indent.len)
   ok(())
 
-proc effectiveShiftWidth*(state: EditorState): int =
-  ## Get the effective shift width (for >>/<<, auto-indent)
-  ## Returns shiftWidth if > 0, otherwise tabStop (Vim compatible)
-  if state.shiftWidth > 0: state.shiftWidth else: state.tabStop
+proc indentSteps(state: EditorState, buffer: TextBuffer): tuple[tabStop, shift: int] =
+  ## 'tabstop' and the effective 'shiftwidth' of `buffer`, at least 1 each.
+  (max(1, state.tabStop(buffer)), max(1, state.effectiveShiftWidth(buffer)))
 
-proc effectiveSoftTabStop*(state: EditorState): int =
-  ## Get the effective soft tab stop (for Tab/Backspace in insert mode)
-  ## Returns softTabStop if > 0, otherwise tabStop (Vim compatible)
-  if state.softTabStop > 0: state.softTabStop else: state.tabStop
-
-proc indentSteps(state: EditorState): tuple[tabStop, shift: int] =
-  ## 'tabstop' and the effective 'shiftwidth', at least 1 each.
-  (max(1, state.tabStop), max(1, effectiveShiftWidth(state)))
-
-proc indentOfWidth(state: EditorState, width: int): string =
+proc indentOfWidth(state: EditorState, buffer: TextBuffer, width: int): string =
   ## An indent `width` columns wide: tabs and then spaces, or only spaces with
   ## 'expandtab', as Vim's set_indent.
-  if state.expandTab:
+  if state.expandTab(buffer):
     return " ".repeat(width)
-  let tabStop = state.indentSteps.tabStop
+  let tabStop = state.indentSteps(buffer).tabStop
   "\t".repeat(width div tabStop) & " ".repeat(width mod tabStop)
 
-proc rebuiltIndent*(state: EditorState, indent: string, steps = 0): string =
+proc rebuiltIndent*(
+    state: EditorState, buffer: TextBuffer, indent: string, steps = 0
+): string =
   ## `indent` rebuilt from its width, as Vim's open_line without 'copyindent',
   ## and `steps` 'shiftwidth's wider (narrower when negative, down to none).
-  let (tabStop, shift) = state.indentSteps
+  let (tabStop, shift) = state.indentSteps(buffer)
   let width = displayWidthWithTabs(indent, tabStop) + steps * shift
-  state.indentOfWidth(max(0, width))
+  state.indentOfWidth(buffer, max(0, width))
 
 proc smartRebuiltIndent(
     state: EditorState, buffer: TextBuffer, base: string, steps = 0
@@ -171,7 +163,7 @@ proc smartRebuiltIndent(
   ## YAML, which allows no tab there; and kept in Python, where one block's
   ## indent has to start with that of the block around it.
   let
-    (tabStop, shift) = state.indentSteps
+    (tabStop, shift) = state.indentSteps(buffer)
     width = max(0, displayWidthWithTabs(base, tabStop) + steps * shift)
   if buffer.language == SourceLanguage.langYaml:
     return " ".repeat(width)
@@ -180,8 +172,8 @@ proc smartRebuiltIndent(
     # A tab would fall short of its width off a tab stop.
     if '\t' notin base or displayWidthWithTabs(base, tabStop) mod tabStop != 0:
       return base & " ".repeat(added)
-    return base & state.indentOfWidth(added)
-  state.indentOfWidth(width)
+    return base & state.indentOfWidth(buffer, added)
+  state.indentOfWidth(buffer, width)
 
 proc smartIndentOf(
     state: EditorState, buffer: TextBuffer, line, split: int, indent: string
@@ -271,7 +263,7 @@ proc deleteCharsBefore(buffer: TextBuffer, state: EditorState): Result[bool, str
   # softTabStop-aware backspace: in leading whitespace, delete back to the
   # previous boundary; elsewhere one character.
   var deleteCount = 1
-  if state.expandTab:
+  if state.expandTab(buffer):
     let upToCursor = buffer.getLine(pos.line).charSubStr(0, pos.column)
     var allSpaces = upToCursor.charLen == pos.column
     if allSpaces:
@@ -280,7 +272,7 @@ proc deleteCharsBefore(buffer: TextBuffer, state: EditorState): Result[bool, str
           allSpaces = false
           break
     if allSpaces:
-      let tabWidth = max(1, effectiveSoftTabStop(state))
+      let tabWidth = max(1, state.effectiveSoftTabStop(buffer))
       let remainder = pos.column mod tabWidth
       deleteCount = min(if remainder == 0: tabWidth else: remainder, pos.column)
   # Delete from the top down so each position is stable, and move the
@@ -375,12 +367,12 @@ proc insertNewline*(buffer: TextBuffer, state: EditorState) =
     # Both new lines are rebuilt, so they agree on tabs and spaces.
     let middleIndent =
       if indented:
-        state.rebuiltIndent(baseIndent, steps = 1)
+        state.rebuiltIndent(buffer, baseIndent, steps = 1)
       else:
         ""
     let closeIndent =
       if indented:
-        state.rebuiltIndent(baseIndent)
+        state.rebuiltIndent(buffer, baseIndent)
       else:
         ""
     let textToInsert = "\n" & middleIndent & "\n" & closeIndent
@@ -520,7 +512,7 @@ proc shiftLines*(
   if not buffer.allowsTextTransforms:
     return err(rawBytesRejection(if left: "dedent" else: "indent"))
   let
-    (tabStop, step) = state.indentSteps
+    (tabStop, step) = state.indentSteps(buffer)
     shift = step * amount
   var spans: seq[LineEdit]
   for row in max(0, first) .. min(last, buffer.len - 1):
@@ -535,7 +527,7 @@ proc shiftLines*(
           max(0, width - shift)
         else:
           width + shift
-      newIndent = state.indentOfWidth(newWidth)
+      newIndent = state.indentOfWidth(buffer, newWidth)
     if newIndent == indent:
       continue
     let shifted = newIndent & text[indent.len .. ^1]
@@ -622,7 +614,7 @@ proc changeIndent*(
     return err(rawBytesRejection(if deeper: "indent" else: "dedent"))
 
   let
-    (tabStop, shift) = state.indentSteps
+    (tabStop, shift) = state.indentSteps(buffer)
     indent = getLineIndent(buffer.getLine(pos.line))
     width = displayWidthWithTabs(indent, tabStop)
     shifts =
@@ -635,7 +627,7 @@ proc changeIndent*(
     newWidth = shifts * shift
     offset = pos.column - indent.len
   var
-    newIndent = state.indentOfWidth(newWidth)
+    newIndent = state.indentOfWidth(buffer, newWidth)
     # The cursor's column once the line has `newIndent`.
     column = newIndent.len + offset
   if offset < 0:

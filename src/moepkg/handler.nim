@@ -694,7 +694,7 @@ proc pointerHitInWindow(
     gutterWidth,
     e.steadyReservedLines(window),
     e.lineWrap,
-    e.tabStop,
+    e.state.tabStop(window.buffer),
     e.wrapWidth(window),
     window.wrapCountCache,
   )

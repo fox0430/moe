@@ -265,6 +265,14 @@ suite "EditorConfig Support":
     check buf.editorConfig.isSome
     check buf.editorConfig.get.tabStop == some(16)
 
+  test "applyEditorConfigToBuffer drops the overrides once EditorConfig is off":
+    let buf = newTextBuffer()
+    buf.editorConfig = some(BufferEditorConfig(tabStop: some(2)))
+    let config = newEditorConfig()
+    config.editorConfig.enable = false
+    applyEditorConfigToBuffer(buf, config)
+    check buf.editorConfig.isNone
+
   test "applyEditorConfig with indent_size tab without tab_width":
     var props = initTable[string, string]()
     props["indent_size"] = "tab"

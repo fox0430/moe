@@ -1458,58 +1458,51 @@ flag2(showSyntaxChecker, bool, syntaxChecker, enable)
 flag2(lineWrap, bool, standard, lineWrap)
 flag2(softTabStop, int, standard, softTabStop)
 
-# tabStop / shiftWidth / expandTab: read prefers per-buffer .editorconfig
-# overrides, write updates both the global config and the active buffer's
-# override so `:set tabstop=N` is immediately visible even under an
-# .editorconfig override (vim-compatible buffer-local `:set`). activeWindow
-# may be nil in transient states (early init, teardown, test harnesses), so
-# guard before dereferencing its buffer.
-proc tabStop*(s: EditorState, buf: TextBuffer): int =
-  ## 'tabstop' of `buf`, which need not be the active window's.
-  if not buf.isNil and buf.editorConfig.isSome and buf.editorConfig.get.tabStop.isSome:
-    return buf.editorConfig.get.tabStop.get
-  s.config.standard.tabStop
+# tabStop / shiftWidth / expandTab, each on its own: the buffer's `:set`, then
+# its .editorconfig, then the global config. activeWindow may be nil in
+# transient states (early init, teardown, test harnesses).
+proc activeBufferOrNil(s: EditorState): TextBuffer =
+  if s.activeWindow.isNil: nil else: s.activeWindow.buffer
 
-proc tabStop*(s: EditorState): int =
-  s.tabStop(if s.activeWindow.isNil: nil else: s.activeWindow.buffer)
+template indentSetting(name, T: untyped) =
+  proc name*(s: EditorState, buf: TextBuffer): T =
+    ## The option's value in `buf`, which need not be the active window's.
+    if not buf.isNil:
+      if buf.localIndent.name.isSome:
+        return buf.localIndent.name.get
+      if buf.editorConfig.isSome and buf.editorConfig.get.name.isSome:
+        return buf.editorConfig.get.name.get
+    s.config.standard.name
 
-proc `tabStop=`*(s: EditorState, v: int) =
-  s.config.standard.tabStop = v
-  if not s.activeWindow.isNil:
-    let buf = s.activeWindow.buffer
-    if not buf.isNil and buf.editorConfig.isSome:
-      buf.editorConfig.get.tabStop = some(v)
+  proc name*(s: EditorState): T =
+    s.name(s.activeBufferOrNil)
 
-proc shiftWidth*(s: EditorState, buf: TextBuffer): int =
-  ## 'shiftwidth' of `buf`, which need not be the active window's.
-  if not buf.isNil and buf.editorConfig.isSome and buf.editorConfig.get.shiftWidth.isSome:
-    return buf.editorConfig.get.shiftWidth.get
-  s.config.standard.shiftWidth
+  proc `name=`*(s: EditorState, v: T) =
+    ## Sets the global value and the active buffer's own, as Vim's `:set`.
+    s.config.standard.name = v
+    let buf = s.activeBufferOrNil
+    if not buf.isNil:
+      buf.localIndent.name = some(v)
 
-proc shiftWidth*(s: EditorState): int =
-  s.shiftWidth(if s.activeWindow.isNil: nil else: s.activeWindow.buffer)
+indentSetting(tabStop, int)
+indentSetting(shiftWidth, int)
+indentSetting(expandTab, bool)
 
-proc `shiftWidth=`*(s: EditorState, v: int) =
-  s.config.standard.shiftWidth = v
-  if not s.activeWindow.isNil:
-    let buf = s.activeWindow.buffer
-    if not buf.isNil and buf.editorConfig.isSome:
-      buf.editorConfig.get.shiftWidth = some(v)
+proc effectiveShiftWidth*(s: EditorState, buf: TextBuffer): int =
+  ## Columns of one indent step in `buf`: 'shiftwidth', or 'tabstop' when it is 0.
+  let width = s.shiftWidth(buf)
+  if width > 0:
+    width
+  else:
+    s.tabStop(buf)
 
-proc expandTab*(s: EditorState): bool =
-  if not s.activeWindow.isNil:
-    let buf = s.activeWindow.buffer
-    if not buf.isNil and buf.editorConfig.isSome and
-        buf.editorConfig.get.expandTab.isSome:
-      return buf.editorConfig.get.expandTab.get
-  s.config.standard.expandTab
-
-proc `expandTab=`*(s: EditorState, v: bool) =
-  s.config.standard.expandTab = v
-  if not s.activeWindow.isNil:
-    let buf = s.activeWindow.buffer
-    if not buf.isNil and buf.editorConfig.isSome:
-      buf.editorConfig.get.expandTab = some(v)
+proc effectiveSoftTabStop*(s: EditorState, buf: TextBuffer): int =
+  ## Columns Tab and Backspace go by in `buf`: 'softtabstop', or 'tabstop' when
+  ## it is 0.
+  if s.softTabStop > 0:
+    s.softTabStop
+  else:
+    s.tabStop(buf)
 
 flag2(autoIndent, bool, standard, autoIndent)
 flag2(smartIndent, bool, standard, smartIndent)

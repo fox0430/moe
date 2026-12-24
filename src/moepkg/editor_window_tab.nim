@@ -352,7 +352,7 @@ proc centerCursorLine*(e: Editor, win: EditorWindow) =
     win.wrapCountCache,
     effectiveLineWrap(e.lineWrap, win.mode),
     e.textAreaWidth(win),
-    e.tabStop,
+    e.state.tabStop(win.buffer),
   )
     .scrollViewportToCursor(
       win.viewport,
