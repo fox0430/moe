@@ -404,6 +404,12 @@ type
   MacroRecording* = object ## One `q<reg>...q` session
     register*: char # Register (a-z) being recorded to
     keys*: seq[string] # Typed keys so far
+    fetched*: int
+      ## How many of `keys` the last read took, as Vim's last_recorded_len:
+      ## the key that stops the session drops them.
+    fetchGoesOn*: bool
+      ## The last read only put a mapping in place of the keys it took, so
+      ## the next one goes on with it, as Vim's vgetc loops over mappings.
 
   MacroState* = object ## Macro recording and playback state grouped together
     recording*: Option[MacroRecording]

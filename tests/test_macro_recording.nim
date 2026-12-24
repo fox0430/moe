@@ -24,10 +24,12 @@
 
 import std/[unittest, options, tables]
 
+import pkg/celina/core/[events, mouse_logic]
+
 import
   ../src/moepkg/[
     types, editor, handler, buffer, config, key_bindings, registers, editor_display,
-    macro_recording,
+    macro_recording, frontend_input, modes,
   ]
 import ../src/moepkg/command_handlers/[result_processor, handler_result]
 import ../src/moepkg/hit_enter
@@ -141,7 +143,180 @@ suite "q from a mapping":
     check e.activeBuffer.getLine(0) == "c"
     check not e.macroState.isRecording
 
-  test "keys a right-hand side leaves held stand for no typed keys":
+  test "a chain of mappings that stops drops every key behind it":
+    # Vim 9.2 with `nmap Q W` and `nmap W q`: recording `xQ` keeps `x`.
+    let e = newTestEditor("abc")
+    check e.handlerManager.keyBindingRegistry.addRuntimeMapping(
+      EditorMode.Normal, "Q", "W", noremap = false, asKeys = true
+    ) == ""
+    check e.handlerManager.keyBindingRegistry.addRuntimeMapping(
+      EditorMode.Normal, "W", "q", asKeys = true
+    ) == ""
+
+    e.press("q", "a", "x", "Q")
+
+    check not e.macroState.isRecording
+    check e.macroState.registers['a'] == @["x"]
+
+  test "a typed key that completes a mapping a right-hand side began is dropped with it":
+    # Vim 9.2 with `nmap Q g` and `nmap gq q`: recording `xQq` keeps `x`, and
+    # with `nmap gq xq` it keeps `xQq`.
+    for (rhs, kept) in [("q", @["x"]), ("xq", @["x", "Q", "q"])]:
+      let e = newTestEditor("abcd")
+      check e.handlerManager.keyBindingRegistry.addRuntimeMapping(
+        EditorMode.Normal, "Q", "g", noremap = false, asKeys = true
+      ) == ""
+      check e.handlerManager.keyBindingRegistry.addRuntimeMapping(
+        EditorMode.Normal, "gq", rhs, asKeys = true
+      ) == ""
+
+      e.press("q", "a", "x", "Q", "q")
+
+      check not e.macroState.isRecording
+      check e.macroState.registers['a'] == kept
+
+  test "a key mapped to <Nop> is read with the key after it":
+    # Vim 9.2 with `nmap Q <Nop>`: recording `xQq` keeps `x`, `xQjq` keeps `xQj`.
+    for (keys, kept) in [(@["Q", "q"], @["x"]), (@["Q", "j", "q"], @["x", "Q", "j"])]:
+      let e = newTestEditor("abcd")
+      check e.handlerManager.keyBindingRegistry.addRuntimeMapping(
+        EditorMode.Normal, "Q", "<Nop>"
+      ) == ""
+
+      e.press("q", "a", "x")
+      e.press(keys)
+
+      check not e.macroState.isRecording
+      check e.macroState.registers['a'] == kept
+
+  test "a Ctrl-C or a break after a <Nop> key ends its read":
+    for breaks in [false, true]:
+      let e = newTestEditor("abcd")
+      check e.handlerManager.keyBindingRegistry.addRuntimeMapping(
+        EditorMode.Normal, "Q", "<Nop>"
+      ) == ""
+
+      e.press("q", "a", "x", "Q")
+      if breaks:
+        e.macroState.recordBreak()
+      else:
+        e.press("C-c")
+      let before = e.macroState.recording.get.keys
+      e.press("q")
+
+      check before.len == 3
+      check e.macroState.registers['a'] == before
+
+  test "a click, a scroll or a paste after a <Nop> key ends its read":
+    for input in ["click", "right click", "right click event", "scroll", "paste"]:
+      checkpoint(input)
+      let e = newTestEditor("abcd")
+      e.config.standard.mouse = true
+      check e.handlerManager.keyBindingRegistry.addRuntimeMapping(
+        EditorMode.Normal, "Q", "<Nop>"
+      ) == ""
+
+      e.press("q", "a", "x", "Q")
+      case input
+      of "click":
+        check e.handlePointerInput(initPointerInput(0, 1))
+      of "right click":
+        check not e.handlePointerInput(initPointerInput(0, 1, button = pbSecondary))
+      of "right click event":
+        check e.handleEvent(
+          Event(
+            kind: EventKind.Mouse,
+            mouse: MouseEvent(
+              kind: MouseEventKind.Press,
+              button: mouse_logic.MouseButton.Right,
+              x: 1,
+              y: 0,
+            ),
+          )
+        )
+      of "scroll":
+        check e.handleScrollInput(ScrollInput(deltaPhysicalRows: 1)).handled
+      else:
+        check e.handlePaste("z")
+      e.press("q")
+
+      check not e.macroState.isRecording
+      check e.macroState.registers['a'] == @["x", "Q"]
+
+  test "a scroll of no rows after a <Nop> key leaves its read going on":
+    let e = newTestEditor("abcd")
+    e.config.standard.mouse = true
+    check e.handlerManager.keyBindingRegistry.addRuntimeMapping(
+      EditorMode.Normal, "Q", "<Nop>"
+    ) == ""
+
+    e.press("q", "a", "x", "Q")
+    check not e.handleScrollInput(ScrollInput(deltaPhysicalRows: 0)).handled
+    e.press("q")
+
+    check not e.macroState.isRecording
+    check e.macroState.registers['a'] == @["x"]
+
+  test "a prompt that comes up after a <Nop> key leaves its read going on":
+    # Vim 9.2 with `nmap Q <Nop>` and a timer that echoes after `qaxQ`: Enter
+    # at the hit-enter prompt, or q at the more-prompt, then q keeps `x`.
+    for (lines, key) in [(2, "Enter"), (100, "q")]:
+      checkpoint(key)
+      let e = newTestEditor("abcd")
+      check e.handlerManager.keyBindingRegistry.addRuntimeMapping(
+        EditorMode.Normal, "Q", "<Nop>"
+      ) == ""
+
+      e.press("q", "a", "x", "Q")
+      e.showMessages(newSeq[string](lines))
+      check e.state.ui.morePromptUp == (lines == 100)
+      e.press(key)
+      check e.state.ui.tempMessages.len == 0
+      check e.macroState.isRecording
+      e.press("q")
+
+      check not e.macroState.isRecording
+      check e.macroState.registers['a'] == @["x"]
+
+  test "a click or a scroll over a picker after a <Nop> key ends its read":
+    for scrolls in [false, true]:
+      let e = newTestEditor("abcd")
+      e.config.standard.mouse = true
+      check e.handlerManager.keyBindingRegistry.addRuntimeMapping(
+        EditorMode.Normal, "Q", "<Nop>"
+      ) == ""
+
+      e.press("q", "a", "x", "Q")
+      e.state.enterPickerOverlay(PickerSession(title: "Files"), "", e.activeWindow)
+      if scrolls:
+        discard e.handleScrollInput(ScrollInput(deltaPhysicalRows: 1))
+      else:
+        discard e.handlePointerInput(initPointerInput(0, 1))
+      e.state.exitOverlay(okPicker)
+      e.press("q")
+
+      check not e.macroState.isRecording
+      check e.macroState.registers['a'] == @["x", "Q"]
+
+  test "a right click leaves the read of keys held for a mapping going on":
+    # `nmap Q g` and `nmap gq q`: the click does not let the held `g` go.
+    let e = newTestEditor("abcd")
+    e.config.standard.mouse = true
+    check e.handlerManager.keyBindingRegistry.addRuntimeMapping(
+      EditorMode.Normal, "Q", "g", noremap = false, asKeys = true
+    ) == ""
+    check e.handlerManager.keyBindingRegistry.addRuntimeMapping(
+      EditorMode.Normal, "gq", "q", asKeys = true
+    ) == ""
+
+    e.press("q", "a", "x", "Q")
+    check not e.handlePointerInput(initPointerInput(0, 1, button = pbSecondary))
+    e.press("q")
+
+    check not e.macroState.isRecording
+    check e.macroState.registers['a'] == @["x"]
+
+  test "keys a right-hand side leaves held are not recorded":
     let e = newTestEditor("abc\nabc")
     check e.handlerManager.keyBindingRegistry.addRuntimeMapping(
       EditorMode.Normal, "ggz", "l", asKeys = true

@@ -17,10 +17,10 @@
 #                                                                              #
 #[############################################################################]#
 
-## One `q<reg>...q` recording session over typed keys. A key's typed keys are
-## recorded once it has run, so the keys that start or stop a recording stay
-## out of it, as in Vim, and replayed keys, which stand for none, never reach
-## it.
+## One `q<reg>...q` recording session over typed keys. Typed keys are recorded
+## as they are read, as Vim's gotchars, and the key that stops the session
+## drops what its read took, so the keys that start or stop a recording stay
+## out of it. Replayed keys never reach it.
 
 import std/[options, strscans, strutils, tables]
 
@@ -38,12 +38,52 @@ proc recordingRegister*(m: MacroState): Option[char] =
 proc startRecording*(m: var MacroState, register: char) =
   m.recording = some(MacroRecording(register: register))
 
+proc endRead(r: var MacroRecording) =
+  r.fetched = 0
+  r.fetchGoesOn = false
+
+proc endRead*(m: var MacroState) =
+  ## An input that is not a key was read: the keys before it stay when the
+  ## session stops, and the next read starts anew.
+  if m.recording.isSome:
+    m.recording.get.endRead()
+
+proc addOutsideRead(r: var MacroRecording, key: string) =
+  ## Record `key`, which no read takes, so it ends the one before.
+  r.keys.add(key)
+  r.endRead()
+
 proc recordTypedKeys*(m: var MacroState, keys: openArray[KeyCombo]) =
-  ## Append the typed keys behind a key that has run.
+  ## Append typed keys that no read takes, as an interrupt's Ctrl-C.
   if m.recording.isNone:
     return
   for key in keys:
+    m.recording.get.addOutsideRead(keyComboToString(key))
+
+proc fetchTypedKeys*(
+    m: var MacroState, keys: openArray[KeyCombo], expands: bool = false
+) =
+  ## Record `keys` as a read takes them, after what the read before took if
+  ## it only expanded a mapping, as Vim's vgetc goes on over mappings. A read
+  ## that `expands` a mapping lets the next one go on with it.
+  if m.recording.isNone:
+    return
+  if not m.recording.get.fetchGoesOn:
+    m.recording.get.fetched = 0
+  m.recording.get.fetchGoesOn = expands
+  for key in keys:
     m.recording.get.keys.add(keyComboToString(key))
+  m.recording.get.fetched += keys.len
+
+proc unfetchTypedKeys*(m: var MacroState, count: int) =
+  ## Take back the last `count` keys a read took, which go back unread, as
+  ## Vim's ungetchars. Their next read goes on with this one.
+  if m.recording.isNone:
+    return
+  let n = min(count, m.recording.get.fetched)
+  m.recording.get.keys.setLen(m.recording.get.keys.len - n)
+  m.recording.get.fetched -= n
+  m.recording.get.fetchGoesOn = true
 
 const BreakMark* = "<InputBreak>"
   ## Recorded where an input that is not a key came between the keys and ended
@@ -53,7 +93,7 @@ const BreakMark* = "<InputBreak>"
 proc recordBreak*(m: var MacroState) =
   ## Nothing to end for the playback before the first recorded key.
   if m.recording.isSome and m.recording.get.keys.len > 0:
-    m.recording.get.keys.add(BreakMark)
+    m.recording.get.addOutsideRead(BreakMark)
 
 const ClickMarkStart = "<InputClick:"
 
@@ -72,15 +112,16 @@ proc parseClickMark*(key: string): Option[tuple[row, cell: int]] =
 proc recordClick*(m: var MacroState, row, cell: int) =
   ## As for a break, no operator of the playback's waits before its first key.
   if m.recording.isSome and m.recording.get.keys.len > 0:
-    m.recording.get.keys.add(clickMark(row, cell))
+    m.recording.get.addOutsideRead(clickMark(row, cell))
 
 proc stopRecording*(m: var MacroState, afterCtrlO: bool) =
-  ## Save the session into its register. The key that stops it is still
-  ## running, so its typed keys are not in it.
+  ## Save the session into its register, without the keys the read of the
+  ## key that stops it took, as Vim's get_recorded.
   if m.recording.isNone:
     return
   let register = m.recording.get.register
   var keys = move m.recording.get.keys
+  keys.setLen(max(0, keys.len - m.recording.get.fetched))
   m.recording = none(MacroRecording)
   # Like Vim, stopping with `<C-o>q` from Insert mode drops the `<C-o>` too.
   if afterCtrlO and keys.len > 0:

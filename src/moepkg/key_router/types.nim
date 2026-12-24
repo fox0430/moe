@@ -109,8 +109,8 @@ type
   RouteResultKind* = enum
     rrRunMapping
       ## A runtime mapping fired. Its left-hand side took `lhsKeys` off the
-      ## typeahead, the last of them at `depths`; the caller runs `mapping`,
-      ## whose right-hand side or command stands for their typed keys.
+      ## typeahead, the last of them at `depths`; the caller records their
+      ## typed keys and runs `mapping`.
     rrWaiting
       ## The keys at the head of the typeahead start a longer mapping: the
       ## router holds them for more. `waitsForTimeout` is true for
