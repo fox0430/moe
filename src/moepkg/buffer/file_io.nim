@@ -31,7 +31,7 @@ import ../[encoding, highlight, logger, path_key]
 
 when defined(posix):
   import std/posix
-import core, atomic_write, edit
+import core, atomic_write, edit, undo
 import highlight as buffer_highlight
 
 export WritePremise, writePremise
@@ -306,7 +306,16 @@ proc lineCount*(decoded: DecodedText): int =
   if decoded.text.len > 0 and decoded.text[^1] == '\n':
     dec result
 
-proc adoptFileShape(b: TextBuffer, shape: FileShape) =
+proc fileShape*(b: TextBuffer): FileShape =
+  ## How a save of `b` writes its text.
+  FileShape(
+    encoding: b.encoding,
+    hasBom: b.hasBom,
+    lineEnding: b.lineEnding,
+    endOfLine: b.endOfLine,
+  )
+
+proc adoptFileShape*(b: TextBuffer, shape: FileShape) =
   ## Make `b` save its text back the way `shape` was written.
   b.encoding = shape.encoding
   b.hasBom = shape.hasBom
@@ -819,13 +828,21 @@ proc writeCopy*(
   return Result[(), string].ok ()
 
 proc saveFile*(
-    buffer: TextBuffer, path: string, checkExternalMod: bool = false
+    buffer: TextBuffer,
+    path: string,
+    checkExternalMod: bool = false,
+    joinSince: Option[UndoJoinPoint] = none(UndoJoinPoint),
 ): Result[(), string] =
+  ## Write the buffer to `path` and make that its file. With `joinSince` a
+  ## write that succeeds folds the undo entries since into one.
   let full = ?fullNameOf(path)
   let written = buffer.putBufferOnFile(path, checkExternalMod)
   if written.isErr:
     return Result[(), string].err written.error
 
+  # Before `markSaved`: joining reads the modified line marks the edits left.
+  if joinSince.isSome:
+    buffer.joinUndoSince(joinSince.get)
   buffer.markSaved()
   if buffer.fullPath != some(full):
     # The check ran on the former path; the LSP layer drops its own report.

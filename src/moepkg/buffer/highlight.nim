@@ -60,20 +60,39 @@ proc setHighlightBackend*(b: TextBuffer, backend: HighlightBackend) =
     b.incrementalHighlight = nil
     b.highlightNeedsUpdate = true
 
+template settingSyntax(b: TextBuffer, body: untyped) =
+  ## Run `body`, dropping the syntax-derived caches if it changed what `b` is
+  ## highlighted as.
+  let before = b.syntaxLanguage
+  body
+  if b.syntaxLanguage != before:
+    b.incrementalHighlight = nil
+    b.highlightNeedsUpdate = true
+
 proc setSyntaxLanguage*(b: TextBuffer, language: SourceLanguage) =
   ## Highlight `b` as `language` from now on, reloads included, as Vim's
   ## `:set syntax=` does; `langNone` highlights nothing. The file's `language`
-  ## stays, and picking it drops the override. Syntax-derived caches are
-  ## dropped as in `setHighlightBackend`.
-  let before = b.syntaxLanguage
-  b.syntaxOverride =
-    if language == b.language:
-      none(SourceLanguage)
-    else:
-      some(language)
-  if language != before:
-    b.incrementalHighlight = nil
-    b.highlightNeedsUpdate = true
+  ## stays, and picking it drops the override. `langNone` is always kept, so
+  ## that a language found later does not turn highlighting on.
+  b.settingSyntax:
+    b.syntaxOverride =
+      if language == b.language and language != SourceLanguage.langNone:
+        none(SourceLanguage)
+      else:
+        some(language)
+
+proc setFileLanguage*(b: TextBuffer, language: SourceLanguage) =
+  ## Make `language` the file's, as Vim's `:set filetype=` does. A `:set syntax=`
+  ## override stays, unless it names the same language.
+  b.settingSyntax:
+    b.language = language
+    if b.syntaxOverride.isSome:
+      b.setSyntaxLanguage(b.syntaxOverride.get)
+
+proc followFileLanguage*(b: TextBuffer) =
+  ## Drop what `:set syntax=` picked and highlight `b` as its file's language.
+  b.settingSyntax:
+    b.syntaxOverride = none(SourceLanguage)
 
 when defined(moe.matter) or defined(features.moe.matter):
   proc setMatterGrammarSet*(b: TextBuffer, grammars: MatterGrammarSet) =
