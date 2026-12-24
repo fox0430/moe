@@ -114,16 +114,11 @@ proc saveLastSearch*(last: LastSearch): Result[void, string] =
     return err(fmt"Failed to create dir: {e.msg}: {dir}")
 
   try:
-    # `copyFileWithPermissions` in the hardlink path is declared to raise
-    # `Exception`; it raises only OS and I/O errors.
-    {.cast(raises: [CatchableError]).}:
-      let w = writeAtomic(
-        pathStr,
-        $(%*{"pattern": last.pattern, "noSmartcase": last.noSmartcase}),
-        wpForce,
-      )
-      if w.isErr:
-        return err(fmt"{pathStr}: {w.error}")
+    let w = writeAtomic(
+      pathStr, $(%*{"pattern": last.pattern, "noSmartcase": last.noSmartcase}), wpForce
+    )
+    if w.isErr:
+      return err(fmt"{pathStr}: {w.error}")
   except CatchableError as e:
     return err(fmt"{pathStr}: {e.msg}")
   ok()

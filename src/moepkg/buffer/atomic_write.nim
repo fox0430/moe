@@ -23,9 +23,9 @@
 ##
 ## Strategy follows Vim's `bkc=auto` + `writebackup` semantics:
 ##   - New file → exclusive create + fsync + fsync(dir).
-##   - Symlink or hardlinked target → in-place with `<path>~` backup so the
-##     link relationship (target of the symlink, or the shared inode of a
-##     hardlink group) is preserved.
+##   - Symlink or hardlinked target → in-place with a `<path>~` backup
+##     (another name when that one is taken) so the link relationship (target
+##     of the symlink, or the shared inode of a hardlink group) is preserved.
 ##   - Otherwise → same-dir temp file + chmod/chown to match + rename over.
 ##
 ## Rename is atomic on POSIX when source and destination are on the same
@@ -44,6 +44,8 @@ when defined(posix):
 const
   TmpPrefix = ".moe.tmp."
   BackupSuffix = "~"
+  CopyChunkSize = 64 * 1024
+  MaxNameBytes = 255 ## NAME_MAX on the file systems moe targets.
 
 const FileAppearedErrorMsg* =
   "A file appeared at this path while saving. Use :w! to overwrite it."
@@ -65,6 +67,13 @@ proc writePremise*(expectAbsent: bool, force: bool): WritePremise =
     wpCreateExclusive
   else:
     wpOverwrite
+
+when defined(linux):
+  const AclXattr = "system.posix_acl_access"
+
+  proc fgetxattr(
+    fd: cint, name: cstring, value: pointer, size: csize_t
+  ): int {.importc, header: "<sys/xattr.h>".}
 
 when not defined(posix):
   var tmpCounter {.threadvar.}: uint64
@@ -168,13 +177,12 @@ proc writeAndFsync(path: string, content: string): Result[(), string] =
   Result[(), string].ok ()
 
 when defined(posix):
-  proc writeFdAndFsync(fd: cint, content: string): Result[(), string] =
-    ## Write `content` to `fd` and fsync. Leaves `fd` open.
+  proc writeFd(fd: cint, data: openArray[char]): Result[(), string] =
+    ## Write all of `data` to `fd`.
     var written = 0
-    while written < content.len:
-      let n = posix.write(
-        fd, cast[pointer](unsafeAddr content[written]), content.len - written
-      )
+    while written < data.len:
+      let n =
+        posix.write(fd, cast[pointer](unsafeAddr data[written]), data.len - written)
       if n < 0:
         let e = errno
         if e == EINTR:
@@ -184,6 +192,9 @@ when defined(posix):
         return Result[(), string].err("cannot write: no progress")
       written += n
 
+    Result[(), string].ok ()
+
+  proc fsyncFd(fd: cint): Result[(), string] =
     var rc = posix.fsync(fd)
     while rc != 0 and errno == EINTR:
       rc = posix.fsync(fd)
@@ -191,6 +202,13 @@ when defined(posix):
       return Result[(), string].err("fsync failed: " & $posix.strerror(errno))
 
     Result[(), string].ok ()
+
+  proc writeFdAndFsync(fd: cint, content: string): Result[(), string] =
+    ## Write `content` to `fd` and fsync. Leaves `fd` open.
+    let wr = writeFd(fd, content)
+    if wr.isErr:
+      return wr
+    fsyncFd(fd)
 
   proc writeTempExclusive(
       dir: string, base: string, content: string, tmpPath: var string
@@ -300,23 +318,175 @@ proc writeNewFile(
 
   Result[(), string].ok ()
 
-proc writeInPlace(path: string, content: string, cls: TargetClass): Result[(), string] =
-  ## Vim `bkc=yes` + `writebackup`: copy current content to `<path>~`, write
+when defined(posix):
+  proc copyFd(src, dst: cint): Result[(), string] =
+    ## Copy the rest of `src` to `dst`. Leaves both open.
+    var chunk = newString(CopyChunkSize)
+    while true:
+      let n = posix.read(src, addr chunk[0], chunk.len)
+      if n < 0:
+        let e = errno
+        if e == EINTR:
+          continue
+        return Result[(), string].err("cannot read: " & $posix.strerror(e))
+      if n == 0:
+        return Result[(), string].ok ()
+      let wr = writeFd(dst, chunk.toOpenArray(0, n - 1))
+      if wr.isErr:
+        return wr
+
+  proc mayHaveAcl(fd: cint): bool =
+    ## True unless `fd` is known to have no POSIX ACL.
+    when defined(linux):
+      fgetxattr(fd, AclXattr, nil, 0) >= 0 or
+        (errno != ENODATA and errno != EOPNOTSUPP and errno != ENOSYS)
+    else:
+      false
+
+  proc copyAccess(src, dst: cint): Result[(), string] =
+    ## Give `dst` the group and mode of `src`. When the group cannot be given,
+    ## group and others get only what both had, so nobody gains access.
+    if mayHaveAcl(src) or mayHaveAcl(dst):
+      # The group bits are the ACL mask, not the group's rights. `dst` can
+      # inherit an ACL from its directory. Leave it to its owner alone.
+      return Result[(), string].ok ()
+    var st: Stat
+    if fstat(src, st) != 0:
+      return Result[(), string].err("cannot stat: " & $posix.strerror(errno))
+    var mode = st.st_mode.int and 0o777
+    if fchown(dst, cast[Uid](-1), st.st_gid) != 0:
+      let shared = (mode shr 3) and mode and 0o7
+      mode = (mode and 0o700) or (shared shl 3) or shared
+    if fchmod(dst, mode.Mode) != 0:
+      return Result[(), string].err("cannot chmod: " & $posix.strerror(errno))
+    Result[(), string].ok ()
+
+  proc fallbackBackupTemplate(path: string): string =
+    ## `<path>.XXXXXX~` for mkstemps, with the file name cut to fit the limit.
+    const Suffix = ".XXXXXX" & BackupSuffix
+    let nameLen = path.extractFilename.len
+    var keep = min(nameLen, MaxNameBytes - Suffix.len)
+    if keep < nameLen:
+      # Do not cut inside a UTF-8 character: some file systems refuse that.
+      let start = path.len - nameLen
+      while keep > 0 and (path[start + keep].ord and 0xC0) == 0x80:
+        dec keep
+    path[0 ..< path.len - nameLen + keep] & Suffix
+
+  proc openBackup(path: string, backup: var string): cint =
+    ## Create `<path>~`, or `<path>.XXXXXX~` when that is taken or too long.
+    ## O_EXCL also refuses a symlink, so the copy cannot land in its target.
+    backup = path & BackupSuffix
+    result = posix.open(backup.cstring, O_WRONLY or O_CREAT or O_EXCL, 0o600.Mode)
+    if result < 0 and (errno == EEXIST or errno == ENAMETOOLONG):
+      backup = fallbackBackupTemplate(path)
+      result = posix.mkstemps(backup.cstring, BackupSuffix.len)
+
+  proc createBackup(path: string): Result[string, string] =
+    ## Copy `path` to a backup name nothing uses yet and return that name.
+    ## Whatever is already at `<path>~` belongs to the user and is not touched.
+    let src = posix.open(path.cstring, O_RDONLY)
+    if src < 0:
+      return Result[string, string].err(
+        "cannot create backup: cannot read " & path & ": " & $posix.strerror(errno)
+      )
+    defer:
+      discard posix.close(src)
+
+    var backup: string
+    let dst = openBackup(path, backup)
+    if dst < 0:
+      return Result[string, string].err(
+        "cannot create backup " & backup & ": " & $posix.strerror(errno)
+      )
+    var copied = copyFd(src, dst)
+    if copied.isOk:
+      copied = fsyncFd(dst)
+    if copied.isOk:
+      # Not fatal: the backup stays readable by its owner alone.
+      let access = copyAccess(src, dst)
+      if access.isErr:
+        logWarn("buffer", "atomic write: " & access.error & ": " & backup)
+    discard posix.close(dst)
+    if copied.isErr:
+      try:
+        removeFile(backup)
+      except CatchableError:
+        discard
+      return Result[string, string].err(
+        "cannot create backup " & backup & ": " & copied.error
+      )
+    Result[string, string].ok(backup)
+
+  proc rewriteFrom(backup, path: string): bool =
+    ## Overwrite `path` with `backup` and fsync it.
+    let src = posix.open(backup.cstring, O_RDONLY)
+    if src < 0:
+      return false
+    defer:
+      discard posix.close(src)
+
+    var dst = posix.open(path.cstring, O_WRONLY)
+    if dst < 0:
+      # The failed write could not open it either; the caller compares.
+      dst = posix.open(path.cstring, O_RDONLY)
+      if dst < 0:
+        return false
+      result = fsyncFd(dst).isOk
+    else:
+      # Rewritten even when it reads back the same: a failed fsync leaves pages
+      # that look written but may never reach the disk.
+      let copied = copyFd(src, dst).isOk
+      # Cut even after a partial copy, so no tail of the failed write remains.
+      let cut = ftruncate(dst, lseek(dst, 0, SEEK_CUR)) == 0
+      result = copied and cut and fsyncFd(dst).isOk
+    discard posix.close(dst)
+
+else:
+  proc createBackup(path: string): Result[string, string] =
+    ## No O_EXCL outside POSIX; check-then-create only.
+    var
+      backup = path & BackupSuffix
+      n = 0
+    while fileExists(backup) or dirExists(backup) or symlinkExists(backup):
+      inc n
+      backup = path & "." & $n & BackupSuffix
+    try:
+      copyFile(path, backup)
+      setFilePermissions(backup, getFilePermissions(path))
+    except CatchableError as e:
+      return Result[string, string].err("cannot create backup " & backup & ": " & e.msg)
+    Result[string, string].ok(backup)
+
+  proc rewriteFrom(backup, path: string): bool =
+    try:
+      copyFile(backup, path)
+      true
+    except CatchableError:
+      false
+
+proc restoreFromBackup(path: string, backup: string): bool =
+  ## Put the pre-save content back after a failed write. True only when `path`
+  ## holds it durably, so the backup is no longer needed.
+  try:
+    rewriteFrom(backup, path) and sameFileContent(backup, path)
+  except CatchableError:
+    false
+
+proc writeInPlace(path: string, content: string): Result[(), string] =
+  ## Vim `bkc=yes` + `writebackup`: copy current content to a backup, write
   ## in place, fsync, drop backup on success. Preserves hardlinks and the
   ## symlink target since neither the inode nor the link itself is replaced.
   let expected = snapshotTarget(path)
   let expectedCls = classifyTarget(path)
   if expected.isNone:
     return Result[(), string].err(TargetChangedErrorMsg)
-  let backup = path & BackupSuffix
-  try:
-    # copy — not rename — so hardlinks stay linked and symlinks stay
-    # pointing at the same target.
-    copyFileWithPermissions(path, backup)
-  except OSError as e:
-    return Result[(), string].err("cannot create backup " & backup & ": " & e.msg)
-  except CatchableError as e:
-    return Result[(), string].err("cannot create backup " & backup & ": " & e.msg)
+  # copy — not rename — so hardlinks stay linked and symlinks stay pointing at
+  # the same target.
+  let created = createBackup(path)
+  if created.isErr:
+    return Result[(), string].err(created.error)
+  let backup = created.get
 
   if writeTargetMoved(expected, expectedCls, path):
     # Target changed after the strategy was chosen; drop the backup of the new content.
@@ -328,12 +498,18 @@ proc writeInPlace(path: string, content: string, cls: TargetClass): Result[(), s
 
   let wr = writeAndFsync(path, content)
   if wr.isErr:
-    # Try to put the pre-save content back so we do not leave a truncated
-    # file. If that also fails, the `~` file remains for manual recovery.
+    # Keep the backup only while it is the sole good copy.
+    if not restoreFromBackup(path, backup):
+      logError(
+        "buffer",
+        "atomic write: recovery failed for " & path & "; its content is in " & backup,
+      )
+      return
+        Result[(), string].err(wr.error & "; the previous content is kept in " & backup)
     try:
-      copyFileWithPermissions(backup, path)
+      removeFile(backup)
     except CatchableError:
-      logError("buffer", "atomic write: recovery from backup failed for " & path)
+      logWarn("buffer", "atomic write: could not remove backup " & backup)
     return wr
 
   if not fsyncDir(path.parentDir):
@@ -378,7 +554,10 @@ proc writeTempRename(
     return Result[(), string].err(TargetChangedErrorMsg)
 
   try:
-    moveFile(tmp, path)
+    # Older Nim (2.2.4) infers `Exception` for moveFile; it raises only OS and
+    # I/O errors.
+    {.cast(raises: [CatchableError]).}:
+      moveFile(tmp, path)
   except OSError as e:
     try:
       removeFile(tmp)
@@ -403,7 +582,7 @@ proc writeAtomic*(
   ## Save `content` to `path` with crash/power-loss resistance. Picks the
   ## write strategy per Vim `bkc=auto`:
   ##   - No existing file → exclusive create + fsync + fsync(dir).
-  ##   - Symlink or hardlinked → in-place with `<path>~` backup.
+  ##   - Symlink or hardlinked → in-place with a backup beside it.
   ##   - Otherwise → same-dir temp + rename with permissions/owner restore.
   ##
   ## `premise` is what the gate approved and must be passed explicitly;
@@ -421,5 +600,5 @@ proc writeAtomic*(
     if not cls.exists:
       return writeNewFile(path, content, refuseIfAppeared = true)
   if cls.isSymlink or cls.linkCount > 1:
-    return writeInPlace(path, content, cls)
+    return writeInPlace(path, content)
   writeTempRename(path, content, cls)

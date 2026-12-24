@@ -1169,7 +1169,7 @@ proc writeThemeToml*(
       return Result[string, string].err("Failed to backup theme file: " & e.msg)
 
     # The `.bac` file already is the backup of an in-place write; `writeAtomic`
-    # would put another at `<path>~`, over whatever is there.
+    # would make another.
     if mustWriteInPlace(expandedPath):
       let inPlace = writeThemeInPlace(expandedPath, content)
       if inPlace.isErr:

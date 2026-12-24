@@ -19,6 +19,8 @@
 
 import std/[unittest, os, json, times, posix]
 
+import pkg/results
+
 import ../src/moepkg/[backup_manager, path_key]
 import ../src/moepkg/buffer/atomic_write
 
@@ -447,5 +449,5 @@ suite "backup_manager - restoreBackup (edge cases)":
 
     let state = initBackupManagerState(TestBackupDir, fullName(sourcePath))
     var restored: string
-    check state.restoreBackup(0, restored, wpCreateExclusive) == false
+    check state.restoreBackup(0, restored, wpCreateExclusive).isErr
     check readFile(sourcePath) == "appeared"
