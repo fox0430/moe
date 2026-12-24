@@ -191,7 +191,7 @@ ignoring case and `_`. `${filetype}` expands to `Name`.
 | popupWindowInExmode | bool | true | Show Pop-up window in Command mode |
 | autoDeleteParen | bool | true | Delete adjacent matching brackets or quotes together: Backspace in Insert mode or X between them, or x on the first one (x and X only with a count of 1) |
 | liveReloadOfFile | bool | true | Enable live reload of opening files. A reload is one undoable edit while it fits the reload limits; past them the buffer is replaced and the undo history is cleared |
-| colorMode | string (enum: 8, 16, 256, 24bit, none) | 24bit | Terminal color mode |
+| colorMode | string (enum: 8, 16, 256, 24bit, none) | 24bit | Maximum number of colors to use. Lowered to what the terminal supports, as detected from `TERM`, `COLORTERM` and terminfo, but never below 8 unless set to `none`. A `TERM` without colors wins over `COLORTERM`, giving 8. `NO_COLOR` is ignored |
 | mouse | bool | false | Enable mouse cursor movement |
 | mouseScrollMovesCursor | bool | true | Take the cursor along when the mouse wheel scrolls a window, so it stays in view. When false, the cursor stays where it was |
 | lineWrap | bool | true | Enable line wrapping |

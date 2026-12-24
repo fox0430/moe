@@ -449,6 +449,90 @@ suite "exit sequence - windDown":
     check WIFEXITED(status)
     check WEXITSTATUS(status) == 0
 
+suite "exit sequence - waitUntilWritable":
+  setup:
+    removeDir(TestRoot)
+
+  teardown:
+    removeDir(TestRoot)
+
+  proc fullPipe(): array[2, cint] =
+    doAssert pipe(result) == 0
+    doAssert fcntl(result[1], F_SETFL, O_NONBLOCK) == 0
+    var chunk: array[4096, char]
+    while write(result[1], chunk[0].addr, chunk.len) > 0:
+      discard
+
+  test "Waits for a stalled reader to drain":
+    let status = runChild(
+      TestRoot / "drain",
+      proc() =
+        let
+          fds = fullPipe()
+          start = Moment.now() # Before the fork, so load only lengthens the wait.
+          pid = fork()
+        doAssert pid >= 0
+        if pid == 0:
+          sleep(300)
+          var chunk: array[4096, char]
+          for _ in 0 ..< 4:
+            discard read(fds[0], chunk[0].addr, chunk.len)
+          exitnow(0)
+        # `fds[0]` stays open here, so the write below has a reader.
+        doAssert waitUntilWritable(fds[1], 20.seconds)
+        doAssert Moment.now() - start >= 300.milliseconds
+        doAssert write(fds[1], "x".cstring, 1) == 1
+        exitnow(0),
+    )
+    check WIFEXITED(status)
+    check WEXITSTATUS(status) == 0
+
+  test "Returns when the reader is gone":
+    let status = runChild(
+      TestRoot / "gone",
+      proc() =
+        let fds = fullPipe()
+        discard close(fds[0])
+        doAssert waitUntilWritable(fds[1], 20.seconds)
+        exitnow(0),
+    )
+    check WIFEXITED(status)
+    check WEXITSTATUS(status) == 0
+
+  test "Gives up at the limit":
+    let status = runChild(
+      TestRoot / "limit",
+      proc() =
+        let
+          fds = fullPipe()
+          start = Moment.now()
+        doAssert not waitUntilWritable(fds[1], 300.milliseconds)
+        doAssert Moment.now() - start >= 300.milliseconds
+        exitnow(0),
+    )
+    check WIFEXITED(status)
+    check WEXITSTATUS(status) == 0
+
+  when signalWatcherSupported:
+    test "A signal ends the wait, unless it is the one being died of":
+      let status = runChild(
+        TestRoot / "signal",
+        proc() =
+          watch(20.seconds, 20.seconds)
+          let fds = fullPipe()
+          discard kill(getpid(), SIGTERM)
+          doAssert waitForTakenSignal(5.seconds) == SIGTERM
+          var start = Moment.now()
+          doAssert not waitUntilWritable(fds[1], 10.seconds)
+          doAssert Moment.now() - start < 5.seconds
+          start = Moment.now()
+          doAssert not waitUntilWritable(fds[1], 300.milliseconds, SIGTERM)
+          doAssert Moment.now() - start >= 300.milliseconds
+          exitnow(0),
+      )
+      check WIFEXITED(status)
+      check WEXITSTATUS(status) == 0
+
 suite "exit sequence - settle":
   setup:
     removeDir(TestRoot)

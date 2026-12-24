@@ -24,7 +24,8 @@ import std/[strformat, os, options, tables, monotimes]
 
 import pkg/[celina, results, chronos]
 from std/posix import
-  isatty, STDERR_FILENO, STDIN_FILENO, STDOUT_FILENO, Sigset, SIGTTOU
+  EINTR, FD_SET, FD_ZERO, STDERR_FILENO, STDIN_FILENO, STDOUT_FILENO, SIGTTOU, Sigset,
+  TFdSet, Timeval, errno, isatty, select
 from std/termios import tcFlush, TCIFLUSH
 
 import
@@ -167,6 +168,27 @@ proc writeExitReports(editor: Editor) =
   except IOError:
     discard
 
+const DrainLimit = 5.seconds
+  ## How long an exit waits for a stalled terminal. Well inside the watcher's
+  ## finish deadline, so the report and the teardown still run.
+
+proc waitUntilWritable(fd: cint, limit: Duration, answered: cint = 0): bool =
+  ## Whether `fd` takes output, or can never take any, within `limit`. A taken
+  ## signal ends the wait, unless it is `answered`, the one being died of.
+  let deadline = Moment.now() + limit
+  while true:
+    var
+      fds: TFdSet
+      slice = Timeval(tv_usec: 50_000)
+    FD_ZERO(fds)
+    FD_SET(fd, fds)
+    # Not `poll`: Darwin's `poll` rejects ttys.
+    let ready = select(fd + 1, nil, fds.addr, nil, slice.addr)
+    if ready > 0 or (ready < 0 and errno != EINTR):
+      return true
+    if takenSignal() != answered or Moment.now() >= deadline:
+      return false
+
 var preserving = none(Death)
   ## Set once, so a nested death cannot restart the sequence or change the exit.
 
@@ -215,7 +237,12 @@ proc preserveAndExit(
   try:
     if not app.isNil and not background:
       # Aborts an escape sequence a cut frame write left open, then restores.
+      # Before the wait, as it turns raw mode off even on a stalled terminal.
       app.emergencyRestore()
+      # There it gives up with modes still on: try again once it drains.
+      let answered = if death.kind == ckSignal: death.signal else: 0
+      if waitUntilWritable(STDOUT_FILENO, DrainLimit, answered):
+        app.emergencyRestore()
 
     if not background or isatty(STDERR_FILENO) != 1:
       if death.kind == ckSignal:
@@ -577,6 +604,11 @@ proc runEditor(
       await app.runAsync()
     except Exception as e:
       editor.preserveAndExit(app, crashDeath(e), cmdLineConfig, log)
+
+    # On a stalled terminal `runAsync` gives up with modes still on: try again
+    # once it drains. Only a signal that comes during the wait ends it early.
+    if waitUntilWritable(STDOUT_FILENO, DrainLimit, takenSignal()):
+      app.restoreTerminal()
 
     if not editor.config.standard.disableChangeCursor:
       # Restore cursor to default style on exit
