@@ -19,7 +19,8 @@
 
 ## Tests for editor_lsp.nim
 
-import std/[unittest, os, options, strutils, tables, importutils, json, unicode]
+import
+  std/[unittest, os, options, strutils, tables, importutils, json, unicode, tempfiles]
 
 import pkg/[chronos, results]
 
@@ -29,7 +30,7 @@ import
 import ../src/moepkg/path_key
 import ../src/moepkg/editor_lsp {.all.}
 import ../src/moepkg/editor_lsp_rename {.all.}
-import ../src/moepkg/editor_substitute
+import ../src/moepkg/[editor_buffers, editor_substitute]
 import ../src/moepkg/command_line/substitute_parser
 import ../src/moepkg/lsp_integration {.all.}
 import ../src/moepkg/lsp_service
@@ -1123,6 +1124,92 @@ suite "editor_lsp - per-feature config gates":
 
     check not waitFor e.requestLspFormat()
     check e.state.statusMessage == "LSP document formatting is not supported"
+
+when defined(posix):
+  suite "editor_lsp - formatting options":
+    proc formatOptionsSent(config: EditorConfig, editorConfig = ""): JsonNode =
+      ## The `options` :lspformat sends for a file under `editorConfig`.
+      let dir = createTempDir("moe_lsp_format_", "")
+      defer:
+        removeDir(dir)
+      let
+        path = dir / "a.nim"
+        log = dir / "requests.log"
+      writeFile(path, "echo 1\n")
+      writeFile(dir / ".editorconfig", "root = true\n" & editorConfig)
+
+      # Logs what it is sent, and answers the formatting request with no edits.
+      let script = """
+emit() { printf 'Content-Length: %s\r\n\r\n%s' "${#1}" "$1"; }
+exec 3<&0
+cat <&3 > "$0" &
+emit '{"jsonrpc":"2.0","id":1,"result":{"capabilities":{"documentFormattingProvider":true}}}'
+n=0
+while [ $n -lt 400 ]; do
+  id=$(sed -n '/textDocument\/formatting/s/.*"id":\([0-9]*\).*/\1/p' "$0")
+  if [ -n "$id" ]; then
+    emit "{\"jsonrpc\":\"2.0\",\"id\":$id,\"result\":[]}"
+    break
+  fi
+  n=$((n + 1))
+  sleep 0.05
+done
+sleep 30
+"""
+      let e = newEditor(config, newValidationResult())
+      e.lsp.setEnabled(true)
+      e.lsp.service.setConfig(
+        "nim",
+        LanguageServerConfig(
+          command: "sh", args: @["-c", script, log], extensions: @["nim"], enabled: true
+        ),
+      )
+      defer:
+        e.lsp.shutdown()
+      doAssert e.openFileInActiveWindow(path).isOk
+      let buffer = e.activeBuffer()
+
+      for _ in 0 ..< 500:
+        e.lsp.service.poll()
+        # The capabilities arrive before the worker takes requests.
+        if e.lsp.hasFormattingSupport(buffer) and e.lsp.service.isWorkerReady("nim"):
+          break
+        sleep(10)
+      doAssert e.lsp.hasFormattingSupport(buffer)
+      doAssert e.lsp.service.isWorkerReady("nim")
+
+      doAssert waitFor(e.requestLspFormat()), e.state.statusMessage
+      for line in readFile(log).splitLines:
+        if "textDocument/formatting" in line:
+          # The next message's header follows the body on the same line.
+          let body = line[0 .. line.rfind('}')]
+          return parseJson(body)["params"]["options"]
+
+    test "the settings decide the indent":
+      let config = newEditorConfig()
+      config.standard.tabStop = 8
+      config.standard.shiftWidth = 4
+      config.standard.expandTab = true
+      # Nim's own indent is spaces, which would hide the setting.
+      config.filetype.recommendedIndent = false
+      check formatOptionsSent(config) == %*{"tabSize": 4, "insertSpaces": true}
+
+    test "a shiftWidth of 0 is tabStop, and tabs are asked for without expandTab":
+      let config = newEditorConfig()
+      config.standard.tabStop = 8
+      config.standard.shiftWidth = 0
+      config.standard.expandTab = false
+      # Nim's own indent is spaces.
+      config.filetype.recommendedIndent = false
+      check formatOptionsSent(config) == %*{"tabSize": 8, "insertSpaces": false}
+
+    test ".editorconfig wins over the settings":
+      let config = newEditorConfig()
+      config.standard.tabStop = 8
+      config.standard.expandTab = false
+      config.filetype.recommendedIndent = false
+      check formatOptionsSent(config, "[*]\nindent_style = space\nindent_size = 3\n") ==
+        %*{"tabSize": 3, "insertSpaces": true}
 
 suite "editor_lsp - per-language feature gates":
   proc langEditor(): (Editor, TextBuffer, TextBuffer) =

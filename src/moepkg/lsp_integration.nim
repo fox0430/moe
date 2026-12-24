@@ -2308,13 +2308,13 @@ proc shutdown*(lsp: LspIntegration) =
 proc requestFormatting*(
     lsp: LspIntegration,
     buffer: TextBuffer,
-    tabSize: int = 2,
-    insertSpaces: bool = true,
+    tabSize: int,
+    insertSpaces: bool,
     trigger: LspRequestTrigger = lrtAutomatic,
 ): Future[Result[seq[TextEdit], string]] {.
     async: (raises: [CancelledError, TransactionRollbackError])
 .} =
-  ## Request formatting for a buffer
+  ## Request formatting for a buffer. `tabSize` is the columns of one indent step.
   let pathRes = resolveLspPathForRequest(lsp, buffer, lrfFormatting, trigger)
   if pathRes.isErr:
     return err(pathRes.error)

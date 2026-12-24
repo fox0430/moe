@@ -142,6 +142,12 @@ autoHoverDelay = 300
 
 `lspformat` in Command mode. Format the buffer.
 
+The server is asked to indent by `shiftWidth` columns (`tabStop` when it is 0), with spaces when `expandTab` is on and tabs when it is off. The language's recommended indent (`recommendedIndent` in `[Filetype]`) takes precedence over `[Standard]` in `moerc.toml`, `.editorconfig` over that, and a later `:set` in the buffer over all of them. A server may follow its own settings instead.
+
+`expandTab` is off by default and the indent a file already has is not looked at, so formatting a space-indented file may convert it to tabs. For such a project, set `expandTab = true`, add an `.editorconfig`, or run `:set expandtab` first. Languages whose recommended indent is spaces need none of this.
+
+The protocol has one number for both the indent step and the width of a tab. When `shiftWidth` and `tabStop` differ, the server takes `shiftWidth` as the width of a tab, including the tabs already in the file. With `expandTab` off, an indent step may then come back as one tab.
+
 ### Folding Range
 
 `lspfold` in Command mode. Requests folding ranges from the language server and

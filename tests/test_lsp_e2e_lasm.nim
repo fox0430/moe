@@ -553,7 +553,7 @@ proc awaitRename(
 
 proc awaitFormatting(svc: LspService, path: string): Result[seq[TextEdit], string] =
   proc runner(): Future[Result[seq[TextEdit], string]] {.async.} =
-    return await svc.requestFormatting(path)
+    return await svc.requestFormatting(path, tabSize = 2, insertSpaces = true)
 
   waitFor runner()
 
