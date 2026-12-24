@@ -27,7 +27,7 @@
 ## pairs) MUST be exported from this module so per-section loader modules
 ## can resolve them at macro-expansion time.
 
-import std/[os, options, tables, strutils]
+import std/[os, options, streams, tables, strformat, strutils]
 
 import pkg/parsetoml
 
@@ -53,6 +53,25 @@ const
     "palette name ([A-Za-z_][A-Za-z0-9_-]*, not a hex color or \"termDefault\")"
   themePaletteValueExpected* =
     "string literal color (\"#RRGGBB\" hex or \"termDefault\"), not a [Palette] name"
+
+proc parseTomlText*(content, path: string): TomlValueRef =
+  ## `parseString`, with 2^63 raised as a ValueError: parsetoml reports other
+  ## integers out of range, but lets an OverflowDefect out for this one.
+  let stream = newStringStream(content)
+  defer:
+    stream.close()
+  try:
+    parseStream(stream, path)
+  except OverflowDefect:
+    # The parser has read one character past the number, unless the text ends.
+    var stop = stream.getPosition
+    if stop > 0 and content[stop - 1] notin Digits:
+      dec stop
+    let
+      before = content[0 ..< stop]
+      line = before.count('\n') + 1
+      column = before.len - before.rfind('\n')
+    raise newException(ValueError, &"{path}({line}:{column}) integer out of range")
 
 proc parseColorMode*(s: string): ColorMode =
   case s

@@ -423,7 +423,7 @@ proc loadThemeText*(
 
   var toml: TomlValueRef
   try:
-    toml = parseString(content, path)
+    toml = parseTomlText(content, path)
   except CatchableError as e:
     return Loaded.err("Failed to parse theme file: " & e.msg)
 

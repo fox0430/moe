@@ -149,6 +149,20 @@ suite "Config schema - section headers":
     check parseSectionHeader("  ['a']").isNone
     check parseSectionHeader("  [1, 2]").isNone
 
+  test "Quoted parts of a dotted name are a header":
+    check parseSectionHeader("[Lsp.\"vue.js\"]") == some(("Lsp.\"vue.js\"", false))
+    check parseSectionHeader("[Lsp.'c#'.Hover] # c") == some(("Lsp.'c#'.Hover", false))
+    check parseSectionHeader("[Lsp.\"a\\\"],b\"]") == some(("Lsp.\"a\\\"],b\"", false))
+    # Quotes that change nothing are dropped, to match the schema names.
+    check parseSectionHeader("[ Lsp . \"rust\" . Hover ]") ==
+      some(("Lsp.rust.Hover", false))
+
+  test "Quotes outside a dotted name are not a header":
+    check parseSectionHeader("[\"a.b\"]").isNone
+    check parseSectionHeader("[Lsp.\"a\", \"b\"]").isNone
+    check parseSectionHeader("[Lsp.\"a\"b]").isNone
+    check parseSectionHeader("[Lsp.\"a\".]").isNone
+
   test "An array-of-tables header names its section and reports its form":
     check parseSectionHeader("[[Hook.entries]]") == some(("Hook.entries", true))
     # The inner brackets sit against the outer ones; `[ [x] ]` is no header.
@@ -235,6 +249,20 @@ suite "Config schema - context analysis":
     check ctx.kind == cckSection
     check ctx.arrayOfTables
     check ctx.head == "Hook."
+
+  test "A quoted language offers what the bare one does":
+    let bare = candidates(analyzeLine("[Lsp.rust.", 10, "")).texts
+    check "Hover" in bare
+    for head in ["[Lsp.\"rust\".", "[Lsp.'rust'.", "[ Lsp . \"rust\" ."]:
+      checkpoint head
+      let ctx = analyzeLine(head, head.len, "")
+      check ctx.head == "Lsp.rust."
+      check candidates(ctx).texts == bare
+
+  test "A header inside an open quote offers nothing":
+    for head in ["[Lsp.\"vue.", "[\"Lsp."]:
+      checkpoint head
+      check candidates(analyzeLine(head, head.len, "")).len == 0
 
   test "A gap between the brackets is not an array-of-tables header":
     check analyzeLine("[ [Hook", 7, "").kind == cckNone
