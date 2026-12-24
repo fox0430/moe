@@ -674,7 +674,7 @@ proc visualToInsertMode*(
           kind: vbiInsert,
           area: area,
           insertColumn: area.topLeft.column,
-          firstLineLen: buffer.getLine(area.firstLine).charLen,
+          lineBefore: buffer.getLine(area.firstLine),
         )
       )
     else:
@@ -743,7 +743,7 @@ proc visualBlockAppend*(
       kind: vbiAppend,
       area: area,
       insertColumn: state.cursor.column,
-      firstLineLen: buffer.getLine(area.firstLine).charLen,
+      lineBefore: buffer.getLine(area.firstLine),
     )
   )
 
@@ -777,15 +777,15 @@ proc visualChange*(
         checkVisualEdit(state, deleteBlockSelection(buffer, state, area, deleted))
         # Typing starts where the block was, past the last character when the
         # block reached the line's end, as Vim's op_change.
-        let lineLen = buffer.getLine(startLine).charLen
-        if area.topLeft.column > state.cursor.column and lineLen > 0:
+        let lineBefore = buffer.getLine(startLine)
+        if area.topLeft.column > state.cursor.column and lineBefore.len > 0:
           state.cursor.column.inc
         state.editState.visualBlockInsertContext = some(
           VisualBlockInsertContext(
             kind: vbiChange,
             area: area,
             insertColumn: state.cursor.column,
-            firstLineLen: lineLen,
+            lineBefore: lineBefore,
           )
         )
       of vskLine:

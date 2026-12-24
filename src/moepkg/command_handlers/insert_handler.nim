@@ -35,7 +35,7 @@ import
   ../[
     types, buffer, config, modes, key_bindings, motion, command_registry, unicode_utils,
     completion, signature_help, lsp_integration, lsp_request_context, key_router,
-    macro_recording, auto_pair,
+    macro_recording, auto_pair, render_utils,
   ]
 import command_passthrough, handler_types, insert_commands, smart_indent
 import ../fold_open
@@ -200,24 +200,30 @@ proc handleCharacterInsertion*(
     keyConsumed: action != apNone,
   )
 
+proc backspace(
+    buffer: TextBuffer, state: EditorState, key: KeyCombo, edit: var BackspaceEdit
+): InsertModeResult =
+  ## Backspace, pressed as `key`, with what it did in `edit`. One that took the
+  ## closer too is recorded as such.
+  buffer.keepingReindentedWord(state):
+    let r = deleteBeforeCursor(buffer, state)
+    if r.isErr:
+      return InsertModeResult(kind: imrError, errorMessage: r.error)
+    edit = r.get
+  result = InsertModeResult(kind: imrHandled, modeTransition: none(EditorMode))
+  if edit.tookCloser:
+    result.typedBefore = @[TypedInput(kind: tiKey, key: key, tookCloser: true)]
+    result.keyConsumed = true
+
 proc handleBackspace*(
     handler: InsertModeHandler,
     buffer: TextBuffer,
     state: EditorState,
     key = KeyCombo(isSpecial: true, special: skBackspace),
 ): InsertModeResult =
-  ## Handle backspace key, pressed as `key`. One that took the closer too is
-  ## recorded as such.
-  var tookCloser = false
-  buffer.keepingReindentedWord(state):
-    let r = deleteBeforeCursor(buffer, state)
-    if r.isErr:
-      return InsertModeResult(kind: imrError, errorMessage: r.error)
-    tookCloser = r.get
-  result = InsertModeResult(kind: imrHandled, modeTransition: none(EditorMode))
-  if tookCloser:
-    result.typedBefore = @[TypedInput(kind: tiKey, key: key, tookCloser: true)]
-    result.keyConsumed = true
+  ## Handle backspace key, pressed as `key`.
+  var edit: BackspaceEdit
+  buffer.backspace(state, key, edit)
 
 proc handleDelete*(
     handler: InsertModeHandler, buffer: TextBuffer, state: EditorState
@@ -272,7 +278,10 @@ proc handleTab*(
     # Insert spaces to align to next softTabStop boundary
     let sts = state.effectiveSoftTabStop(buffer)
     let tabWidth = max(1, sts) # Ensure at least 1 space
-    let spacesToInsert = tabWidth - (pos.column mod tabWidth)
+    let column = displayWidthUpToWithTabs(
+      buffer.getLine(pos.line), pos.column, state.tabStop(buffer)
+    )
+    let spacesToInsert = tabWidth - (column mod tabWidth)
     let spaces = " ".repeat(spacesToInsert)
 
     let insertResult = buffer.insertText(pos, spaces)
@@ -518,12 +527,9 @@ proc backspaceInSession(
 ): InsertModeResult =
   ## Backspace during a snippet session: a pending placeholder default is
   ## wiped wholesale (selection semantics); otherwise a plain backspace with
-  ## the stop coordinates remapped. An adjacent-pair auto-delete also removes
-  ## the closing character after the cursor, which the backward-delete shape
-  ## [newCursor, before) cannot describe, so the pair case is detected up
-  ## front and remapped as the two-column range it really deletes. Shared by
-  ## the session key handling and the completion popup's Backspace path,
-  ## which runs before it.
+  ## the stop coordinates remapped by the edit it made. Shared by the session
+  ## key handling and the completion popup's Backspace path, which runs before
+  ## it.
   template session(): untyped =
     state.snippetSession
 
@@ -538,39 +544,41 @@ proc backspaceInSession(
       typedBefore: pendingResult.get,
       keyConsumed: true,
     )
-  let before = state.cursor
-  # Mirrors handleBackspace's own pair check so the remap knows the deleted
-  # range in advance.
-  let pairDeleted =
-    state.autoDeleteParen and before.column > 0 and (
-      try:
-        isAdjacentPair(buffer.getLine(before.line), before.column - 1)
-      except IndexDefect, CatchableError:
-        false
-    )
-  let res = handler.handleBackspace(buffer, state, key)
+  let stopsBefore = session.stops
+  var edit: BackspaceEdit
+  let res = buffer.backspace(state, key, edit)
   if res.kind != imrHandled:
     # The edit did not land; remapping against a range that was never deleted
     # would corrupt the stop coordinates.
     return res
-  let oldEnd =
-    if pairDeleted:
-      BufferPosition(line: before.line, column: before.column + 1)
-    else:
-      before
-  remapAfterEdit(session, state.cursor, oldEnd, state.cursor)
+  remapAfterEdit(session, edit.start, edit.oldEnd, edit.newEnd)
   # The generic remap shifts later stops but never resizes the stop the edit
-  # happened inside: shrink the current stop by however many of the deleted
-  # columns sat within its typed content, so its recorded length stays in
-  # sync (Shift-Tab re-selection / highlight). Deleting at the stop's start
+  # happened inside: take the deleted columns within its typed content off the
+  # current stop and add those put in their place, so its recorded length stays
+  # in sync (Shift-Tab re-selection / highlight). Deleting at the stop's start
   # lands in the remap's swallowed-stop branch, which already zeroed the
   # length: the len > 0 guard keeps this from shrinking it again.
-  if before.line == state.cursor.line and cur.pos.line == state.cursor.line and
-      cur.pos.column <= state.cursor.column and session.stops[session.index].len > 0:
-    let overlap = min(oldEnd.column, cur.pos.column + cur.len) - state.cursor.column
+  if edit.oldEnd.line == edit.start.line and cur.pos.line == edit.start.line and
+      cur.pos.column <= edit.start.column and session.stops[session.index].len > 0:
+    let overlap = min(edit.oldEnd.column, cur.pos.column + cur.len) - edit.start.column
     if overlap > 0:
-      session.stops[session.index].len =
-        max(0, session.stops[session.index].len - overlap)
+      session.stops[session.index].len = max(
+        0,
+        session.stops[session.index].len - overlap + edit.newEnd.column -
+          edit.start.column,
+      )
+  # The remap leaves swallowed stops before the spaces that replaced a tab cut
+  # short. They belong to a stop only when it held the tab.
+  if edit.newEnd != edit.start:
+    for i, old in stopsBefore:
+      if old.pos < edit.start or old.pos >= edit.oldEnd:
+        continue
+      let rest = max(0, old.pos.column + old.len - edit.oldEnd.column)
+      if old.pos > edit.start:
+        session.stops[i].pos = edit.newEnd
+        session.stops[i].len = rest
+      elif old.len > 0:
+        session.stops[i].len = edit.newEnd.column - edit.start.column + rest
   return res
 
 proc landOnCurrentStop(buffer: TextBuffer, state: EditorState) =

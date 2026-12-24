@@ -1037,12 +1037,22 @@ suite "config_macros: arrays of tables":
       )
     )
 
-  test "a childless group schema is rejected":
+  test "a group with only keys of its own has a schema":
+    type KeysGroup {.cfgGroup: "Keys".} = object
+      top {.cfg.}: bool
+
+    var schema: seq[ConfigSchemaSection]
+    generateSectionGroupSchema(schema, KeysGroup)
+    check schema.len == 1
+    check schema[0].name == "Keys"
+    check schema[0].keys.mapIt(it.name) == @["top"]
+
+  test "a group schema with neither a key nor a child table is rejected":
     check not compiles(
       (
         block:
           type EmptyGroup {.cfgGroup: "Empty".} = object
-            top {.cfg.}: bool
+            top: bool
 
           var schema: seq[ConfigSchemaSection]
           generateSectionGroupSchema(schema, EmptyGroup)

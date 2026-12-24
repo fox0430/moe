@@ -114,18 +114,32 @@ type
     relativeNumber* {.cfg, cfgDocDescription: "Display relative line numbers".}: bool
     statusLine* {.cfg, cfgDocDescription: "Display status lines".}: bool
     syntax* {.cfg, cfgDocDescription: "Enable syntax highlighting".}: bool
-    indentationLines* {.cfg, cfgDocDescription: "Enable indentation lines".}: bool
+    indentationLines* {.
+      cfg,
+      cfgDocDescription:
+        "Enable indentation lines, one every indent width (none when the width is 1)"
+    .}: bool
     tabStop* {.cfg, cfgMin: 1, cfgMax: 16, cfgDocDescription: "Tab width".}: int
     shiftWidth* {.
-      cfg, cfgMin: 0, cfgMax: 16, cfgDocDescription: "Indent width (0 = use tabStop)"
+      cfg,
+      cfgMin: 0,
+      cfgMax: 16,
+      cfgDocDescription:
+        "Indent width (0 = use tabStop). `recommendedIndent` in `[Filetype]` wins over it"
     .}: int ## Indent width, 0 = use tabStop (Vim compatible)
     softTabStop* {.
       cfg,
       cfgMin: 0,
       cfgMax: 16,
-      cfgDocDescription: "Tab/Backspace width in insert mode (0 = use tabStop)"
+      cfgDocDescription:
+        "Tab/Backspace width in insert mode (0 = use tabStop). " &
+        "`recommendedIndent` in `[Filetype]` wins over it"
     .}: int ## Tab/Backspace width in insert mode, 0 = use tabStop (Vim compatible)
-    expandTab* {.cfg, cfgDocDescription: "Expand tabs to spaces".}: bool
+    expandTab* {.
+      cfg,
+      cfgDocDescription:
+        "Expand tabs to spaces. `recommendedIndent` in `[Filetype]` wins over it"
+    .}: bool
     foldMethod* {.
       cfg,
       cfgDocDescription:
@@ -1057,6 +1071,16 @@ type
     entries* {.cfgArrayOfTables: "entries", cfgEntryRules: checkHookEntry.}:
       seq[HookEntry]
 
+  FiletypeConfig* {.cfgGroup: "Filetype", cfgDocDescription: "Settings per file type".} = object
+    ## `[Filetype]`'s own keys. `[Filetype.Extension]` is `filetypeExtensions`.
+    recommendedIndent* {.
+      cfg,
+      cfgDocDescription:
+        "Indent by the settings recommended for the file type, which win over " &
+        "`[Standard]`: Python and Rust by 4 spaces, YAML by 2, Nim with spaces, " &
+        "Go with tabs. When off, YAML still uses spaces"
+    .}: bool = true
+
   # Main configuration
   EditorConfig* = ref object
     standard*: StandardConfig
@@ -1094,6 +1118,7 @@ type
     commandAliases*: Table[string, UserCommandEntry] ## User-defined command aliases
     disabledCommandAliases*: seq[string] ## Built-in command aliases disabled by the user
     hooks*: HookConfig ## User commands attached to editor events
+    filetype*: FiletypeConfig
     filetypeExtensions*: Table[string, string]
       ## `[Filetype.Extension]`: extension without the dot -> filetype name
 

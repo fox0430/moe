@@ -74,7 +74,7 @@ proc changeRefused*(
         kind: vbiChange,
         area: changed.get,
         insertColumn: ctx.cursor.column,
-        firstLineLen: ctx.buffer.getLine(ctx.cursor.line).charLen,
+        lineBefore: ctx.buffer.getLine(ctx.cursor.line),
       )
     )
 

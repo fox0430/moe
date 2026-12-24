@@ -159,21 +159,19 @@ proc rebuiltIndent*(
 proc smartRebuiltIndent(
     state: EditorState, buffer: TextBuffer, base: string, steps = 0
 ): string =
-  ## `base` rebuilt as `rebuiltIndent` for 'smartindent', but of spaces only in
-  ## YAML, which allows no tab there; and kept in Python, where one block's
-  ## indent has to start with that of the block around it.
-  let
-    (tabStop, shift) = state.indentSteps(buffer)
-    width = max(0, displayWidthWithTabs(base, tabStop) + steps * shift)
-  if buffer.language == SourceLanguage.langYaml:
-    return " ".repeat(width)
+  ## `base` rebuilt as `rebuiltIndent` for 'smartindent' and 'bracketSplit', but
+  ## of spaces only in YAML, which allows no tab there; and kept in Python, where
+  ## one block's indent has to start with that of the block around it.
+  let (tabStop, shift) = state.indentSteps(buffer)
   if buffer.language == SourceLanguage.langPython and steps >= 0 and base.len > 0:
     let added = steps * shift
     # A tab would fall short of its width off a tab stop.
     if '\t' notin base or displayWidthWithTabs(base, tabStop) mod tabStop != 0:
       return base & " ".repeat(added)
     return base & state.indentOfWidth(buffer, added)
-  state.indentOfWidth(buffer, width)
+  result = state.rebuiltIndent(buffer, base, steps)
+  if buffer.language == SourceLanguage.langYaml:
+    result = " ".repeat(displayWidthWithTabs(result, tabStop))
 
 proc smartIndentOf(
     state: EditorState, buffer: TextBuffer, line, split: int, indent: string
@@ -212,12 +210,12 @@ proc insertTab*(buffer: TextBuffer, state: EditorState) =
   # Move cursor right after insertion
   state.cursor.column += 1
 
-proc passStop(state: EditorState) =
-  ## Deleting back past where Ctrl-W and Ctrl-U stop takes it along, as Vim's
-  ## Insstart_orig.
+proc passStop(state: EditorState, reached: BufferPosition) =
+  ## Deleting back to `reached`, past where Ctrl-W and Ctrl-U stop, takes the
+  ## stop along, as Vim's Insstart_orig.
   let stop = state.insertStart.stop
-  if state.cursor.line == stop.line and state.cursor.column < stop.column:
-    state.insertStart.stop.column = state.cursor.column
+  if reached.line == stop.line and reached.column < stop.column:
+    state.insertStart.stop.column = reached.column
 
 proc joinLineAbove(buffer: TextBuffer, state: EditorState): Result[void, string] =
   ## Backspace at the start of a line joins it to the line above. Typing that
@@ -230,13 +228,21 @@ proc joinLineAbove(buffer: TextBuffer, state: EditorState): Result[void, string]
   state.cursor = joined.get
   if state.insertStart.at.line == line:
     state.insertStart.at = joined.get
-  state.passStop()
+  state.passStop(state.cursor)
   ok()
 
-proc deleteCharsBefore(buffer: TextBuffer, state: EditorState): Result[bool, string] =
+type BackspaceEdit* = object
+  ## What Backspace did: the text of [start, oldEnd) gave way to that of
+  ## [start, newEnd), which is empty unless a tab was cut short.
+  start*, oldEnd*, newEnd*: BufferPosition
+  tookCloser*: bool ## A closer after the cursor went too
+
+proc deleteCharsBefore(
+    buffer: TextBuffer, state: EditorState
+): Result[BackspaceEdit, string] =
   ## Delete the adjacent matching brackets or quotes around the cursor, back to
   ## a soft tab stop or one character before the cursor, which is past the
-  ## start of the line. True when a closer after the cursor went too.
+  ## start of the line.
   let pos = state.cursor
   if state.autoDeleteParen:
     let currentLine = buffer.getLine(pos.line)
@@ -255,26 +261,37 @@ proc deleteCharsBefore(buffer: TextBuffer, state: EditorState): Result[bool, str
         if closeResult.isErr:
           return err(closeResult.error)
         state.cursor.column -= 1
-        return ok(true)
+        return ok(
+          BackspaceEdit(
+            start: pairPos,
+            oldEnd: BufferPosition(line: pos.line, column: pos.column + 1),
+            newEnd: pairPos,
+            tookCloser: true,
+          )
+        )
     except IndexDefect, CatchableError:
       # If accessing rune fails, fall through to normal backspace
       discard
 
-  # softTabStop-aware backspace: in leading whitespace, delete back to the
-  # previous boundary; elsewhere one character.
-  var deleteCount = 1
+  # In leading whitespace under 'expandtab', back to the previous soft tab stop
+  # on screen; elsewhere one character.
+  var
+    deleteCount = 1
+    fill = 0
   if state.expandTab(buffer):
     let upToCursor = buffer.getLine(pos.line).charSubStr(0, pos.column)
-    var allSpaces = upToCursor.charLen == pos.column
-    if allSpaces:
-      for (ch, _) in upToCursor.chars:
-        if ch != Rune(' ') and ch != Rune('\t'):
-          allSpaces = false
-          break
-    if allSpaces:
-      let tabWidth = max(1, state.effectiveSoftTabStop(buffer))
-      let remainder = pos.column mod tabWidth
-      deleteCount = min(if remainder == 0: tabWidth else: remainder, pos.column)
+    if upToCursor.len == pos.column and upToCursor.allCharsInSet({' ', '\t'}):
+      let
+        tabStop = max(1, state.tabStop(buffer))
+        softStop = max(1, state.effectiveSoftTabStop(buffer))
+        width = displayWidthWithTabs(upToCursor, tabStop)
+        target = (width - 1) div softStop * softStop
+      var kept = pos.column - 1
+      while displayWidthUpToWithTabs(upToCursor, kept, tabStop) > target:
+        dec kept
+      deleteCount = pos.column - kept
+      # A tab that reached across the stop gives back the columns before it.
+      fill = target - displayWidthUpToWithTabs(upToCursor, kept, tabStop)
   # Delete from the top down so each position is stable, and move the
   # cursor only after each edit succeeds.
   for i in 0 ..< deleteCount:
@@ -283,23 +300,31 @@ proc deleteCharsBefore(buffer: TextBuffer, state: EditorState): Result[bool, str
     if deleteResult.isErr:
       return err(deleteResult.error)
     state.cursor.column -= 1
-  ok(false)
+  let start = state.cursor
+  if fill > 0:
+    let filled = buffer.insertText(start, " ".repeat(fill))
+    if filled.isErr:
+      return err(filled.error)
+    state.cursor.column += fill
+  ok(BackspaceEdit(start: start, oldEnd: pos, newEnd: state.cursor))
 
-proc deleteBeforeCursor*(buffer: TextBuffer, state: EditorState): Result[bool, string] =
+proc deleteBeforeCursor*(
+    buffer: TextBuffer, state: EditorState
+): Result[BackspaceEdit, string] =
   ## Backspace in Insert mode: adjacent matching brackets or quotes around
   ## the cursor, a soft tab stop, a character, or the line break before the line.
-  ## True when a closer after the cursor went too.
   let pos = state.cursor
   if pos.line == 0 and pos.column == 0:
-    return ok(false)
+    return ok(BackspaceEdit(start: pos, oldEnd: pos, newEnd: pos))
   state.stopArrow(pos)
   if pos.column == 0:
     let joined = buffer.joinLineAbove(state)
     if joined.isErr:
       return err(joined.error)
-    return ok(false)
+    return ok(BackspaceEdit(start: state.cursor, oldEnd: pos, newEnd: state.cursor))
   result = buffer.deleteCharsBefore(state)
-  state.passStop()
+  # The cursor is past the spaces a tab cut short gave back.
+  state.passStop(if result.isOk: result.get.start else: state.cursor)
 
 proc insertBackspace*(buffer: TextBuffer, state: EditorState) =
   ## Handle backspace key in insert mode
@@ -364,15 +389,16 @@ proc insertNewline*(buffer: TextBuffer, state: EditorState) =
         getLineIndent(currentLineText)
       else:
         ""
-    # Both new lines are rebuilt, so they agree on tabs and spaces.
+    # Both new lines are rebuilt, so they agree on tabs and spaces; Python keeps
+    # the indent the line has.
     let middleIndent =
       if indented:
-        state.rebuiltIndent(buffer, baseIndent, steps = 1)
+        state.smartRebuiltIndent(buffer, baseIndent, steps = 1)
       else:
         ""
     let closeIndent =
       if indented:
-        state.rebuiltIndent(buffer, baseIndent)
+        state.smartRebuiltIndent(buffer, baseIndent)
       else:
         ""
     let textToInsert = "\n" & middleIndent & "\n" & closeIndent
@@ -816,7 +842,7 @@ proc deleteTypedBefore(
   if deleted.isErr:
     return err(deleted.error)
   state.cursor.column = col
-  state.passStop()
+  state.passStop(state.cursor)
   ok()
 
 proc deleteWordBackward*(buffer: TextBuffer, state: EditorState) =

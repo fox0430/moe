@@ -233,7 +233,10 @@ proc buildConfig(toml: TomlValueRef, vr: var ValidationResult): EditorConfig =
 
   if expectTable(toml, FiletypeSectionName, vr):
     loadFiletypeConfig(
-      toml[FiletypeSectionName].getTable(), config.filetypeExtensions, vr
+      toml[FiletypeSectionName].getTable(),
+      config.filetype,
+      config.filetypeExtensions,
+      vr,
     )
 
 proc parseConfig(path, content: string, toml: var TomlValueRef): string =
@@ -411,7 +414,7 @@ proc saveConfigToToml*(
   appendDisabledCommandAliasesToml(lines, config.disabledCommandAliases)
   appendQuickRunToml(lines, config.quickRun)
   appendHookToml(lines, config.hooks)
-  appendFiletypeToml(lines, config.filetypeExtensions)
+  appendFiletypeToml(lines, config.filetype, config.filetypeExtensions)
 
   # A save never creates a theme file outside a moe config dir: a missing one
   # there, relative or not, is refused before anything is written, as edited

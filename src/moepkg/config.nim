@@ -337,6 +337,7 @@ proc newEditorConfig*(): EditorConfig =
     commandAliases: initTable[string, UserCommandEntry](),
     disabledCommandAliases: @[],
     hooks: HookConfig(),
+    filetype: FiletypeConfig(),
     filetypeExtensions: initTable[string, string](),
   )
   when defined(moe.matter) or defined(features.moe.matter):

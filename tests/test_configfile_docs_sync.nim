@@ -82,7 +82,8 @@ suite "every section the declarations produce is documented":
   ## it against the schema instead.
   test "the docs cover exactly the derived sections":
     let documented = (
-      SectionNames & LspSectionNames & QuickRunSectionNames & HookSectionNames
+      SectionNames & LspSectionNames & QuickRunSectionNames & HookSectionNames &
+      FiletypeSectionNames
     ).toHashSet
     for name in DerivedSectionNames:
       if name notin documented:

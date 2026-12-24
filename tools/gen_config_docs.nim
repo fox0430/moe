@@ -250,6 +250,7 @@ macro defineGroupSections(ownerField: untyped, GroupT: typedesc): untyped =
 defineGroupSections(lsp, LspConfig)
 defineGroupSections(quickRun, QuickRunConfig)
 defineGroupSections(hooks, HookConfig)
+defineGroupSections(filetype, FiletypeConfig)
 
 proc replaceMarkers(text: string, name, body: string): string =
   ## Replace the content between `<!-- AUTO-GEN:start name -->` and
@@ -313,7 +314,7 @@ proc generateFiletypeMarkdown(): string =
       "| " & escapeMdCell(name) & " | " & escapeMdCell(sourceLanguageToStr[language]) &
       " | " & escapeMdCell(aliases.join(", ")) & " |\n"
 
-const ExtraSectionNames* = @["Colors", "Filetype"]
+const ExtraSectionNames* = @["Colors", "FiletypeNames"]
   ## Section names handled outside the struct-driven `defineSections`
   ## dispatch. Each entry has a one-off generator invoked from
   ## `regenerateConfigDocs` after the standard sections.
@@ -322,7 +323,7 @@ proc bodyForExtra(name: string): string =
   case name
   of "Colors":
     generateColorsMarkdown()
-  of "Filetype":
+  of "FiletypeNames":
     generateFiletypeMarkdown()
   else:
     raise newException(ValueError, "unknown extra section: " & name)
@@ -342,6 +343,8 @@ proc regenerateConfigDocs*(input: string): string =
     result = replaceMarkers(result, name, quickRunBodyFor(name, cfg))
   for name in HookSectionNames:
     result = replaceMarkers(result, name, hookBodyFor(name, cfg))
+  for name in FiletypeSectionNames:
+    result = replaceMarkers(result, name, filetypeBodyFor(name, cfg))
   for name in ExtraSectionNames:
     result = replaceMarkers(result, name, bodyForExtra(name))
 
@@ -354,7 +357,7 @@ proc main() {.used.} =
   let regenerated = regenerateConfigDocs(original)
   let totalSections =
     SectionNames.len + LspSectionNames.len + QuickRunSectionNames.len +
-    HookSectionNames.len + ExtraSectionNames.len
+    HookSectionNames.len + FiletypeSectionNames.len + ExtraSectionNames.len
   if regenerated != original:
     writeFile(DocsPath, regenerated)
     echo "regenerated ", totalSections, " section(s) in ", DocsPath

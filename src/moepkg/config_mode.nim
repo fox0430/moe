@@ -123,6 +123,8 @@ proc makeDescriptors(): seq[ConfigItemDescriptor] =
   # every repeated table: the UI edits one value per row.
   generateSectionGroupDescriptors(result, hooks, HookConfig)
 
+  generateSectionGroupDescriptors(result, filetype, FiletypeConfig)
+
 # Global descriptor table (built once)
 let configDescriptors* = makeDescriptors()
 

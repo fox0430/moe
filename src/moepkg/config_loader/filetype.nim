@@ -17,14 +17,14 @@
 #                                                                              #
 #[############################################################################]#
 
-## TOML loader and serializer for `[Filetype]`: the user's file type detection,
-## as Neovim's `vim.filetype.add`. Only `[Filetype.Extension]` exists so far.
+## TOML loader and serializer for `[Filetype]`, and for `[Filetype.Extension]`,
+## the user's file type detection, as Neovim's `vim.filetype.add`.
 
 import std/[algorithm, options, sequtils, strutils, tables]
 
 import pkg/parsetoml
 
-import ../file_command
+import ../[config, file_command]
 import ../syntax/tokenizer
 
 import base, save_base
@@ -48,11 +48,18 @@ proc canonicalFiletype(name: string): string =
   ""
 
 proc loadFiletypeConfig*(
-    table: TomlTableRef, extensions: var Table[string, string], vr: var ValidationResult
+    table: TomlTableRef,
+    filetype: var FiletypeConfig,
+    extensions: var Table[string, string],
+    vr: var ValidationResult,
 ) =
-  ## Load `[Filetype.Extension]`. Value format: `foo = "java"`; the key is the
-  ## extension without the dot, matched case-sensitively.
-  checkUnknownKeys(table, FiletypeSubSectionNames, FiletypeSectionName, vr)
+  ## Load `[Filetype]` and `[Filetype.Extension]`, whose entries are
+  ## `foo = "java"`: the key is the extension without the dot, matched
+  ## case-sensitively.
+  const knownKeys =
+    @(generateSectionGroupKeys(FiletypeConfig)) & @FiletypeSubSectionNames
+  checkUnknownKeys(table, knownKeys, FiletypeSectionName, vr)
+  generateSectionGroupLoader(table, filetype, vr, FiletypeConfig)
   if not expectTable(table, ExtensionTableName, vr, FiletypeSectionName):
     return
   for ext, value in table[ExtensionTableName].getTable():
@@ -69,7 +76,10 @@ proc loadFiletypeConfig*(
       continue
     extensions[ext] = name
 
-proc appendFiletypeToml*(lines: var seq[string], extensions: Table[string, string]) =
+proc appendFiletypeToml*(
+    lines: var seq[string], filetype: FiletypeConfig, extensions: Table[string, string]
+) =
+  generateSectionGroupSerializer(lines, filetype, FiletypeConfig)
   if extensions.len > 0:
     lines.add "[" & ExtensionSectionName & "]"
     for ext in toSeq(extensions.keys).sorted:

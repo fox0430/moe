@@ -1136,7 +1136,7 @@ bool, open the enum popup, or start editing an int/float/string/color.
 | `conflictprev` | Jump to previous git merge conflict block |
 <!-- AUTO-GEN:end CommandMode -->
 
-`set tabstop`, `set shiftwidth` and `set expandtab` change the current buffer and the default for buffers without a value of their own. In the buffer they win over `.editorconfig`, the configuration file and the Config view, also when those change later, until `:e` or `:e!` rereads the file, or a `:q!` discards the buffer's changes. The buffer then goes back to `.editorconfig`, or else to the current default, which `set` has changed too. A reload because another program changed the file keeps them.
+`set tabstop`, `set shiftwidth`, `set softtabstop` and `set expandtab` change the current buffer and the default for buffers without a value of their own. In the buffer they win over `.editorconfig`, the indent recommended for the file type, the configuration file and the Config view, also when those change later, until `:e` or `:e!` rereads the file, or a `:q!` discards the buffer's changes. The buffer then goes back to `.editorconfig`, or else to the file type's indent, or else to the current default, which `set` has changed too. A reload because another program changed the file keeps them.
 
 `bnext`, `bprev`, `bfirst` and `blast` show, in the active window, the next, previous, lowest-numbered and highest-numbered buffer of the list, as Vim does. `bnext` and `bprev` wrap around, and reach every buffer `:ls` lists, also those no window shows (for example after `:q` closed their window). In the FileTree they are refused with E1513, as in a Vim window with 'winfixbuf'.
 

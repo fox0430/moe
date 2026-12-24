@@ -1098,6 +1098,16 @@ suite "renderWindow - Visual selection over indentation guides":
         check buffer[x, 0].style.bg != visStyle.bg
     check guideCellsChecked >= 1
 
+suite "shouldShowIndentationGuide":
+  test "an indent step of one column draws no guides":
+    let e = createTestEditor()
+    e.state.showIndentationLines = true
+    let info = IndentInfo(hasContent: true, leadingWhitespaceEnd: 7)
+
+    check e.shouldShowIndentationGuide(info, 2, 2, step = 2)
+    for x in 0 .. 7:
+      check not e.shouldShowIndentationGuide(info, x, x, step = 1)
+
 suite "renderWindow - Visual selection on empty line":
   test "Visual mode shows selection at column 0 of empty line (no-wrap)":
     let e = createTestEditor()
@@ -2480,6 +2490,34 @@ suite "shouldShowIndentationGuide - Detailed":
     let info = IndentInfo(leadingWhitespaceEnd: 5, hasContent: true)
 
     check e.shouldShowIndentationGuide(info, 2, -1, e.tabStop) == false
+
+  test "Guides are one 'shiftwidth' apart, not one 'tabstop'":
+    for (tabStop, shiftWidth, guides) in [
+      (2, 4, @[4]), (8, 2, @[2, 4, 6]), (2, 0, @[2, 4, 6])
+    ]:
+      checkpoint $(tabStop, shiftWidth)
+      let e = createTestEditor()
+      e.state.showIndentationLines = true
+      e.state.tabStop = tabStop
+      e.state.shiftWidth = shiftWidth
+      discard
+        e.activeBuffer.insertText(BufferPosition(line: 0, column: 0), "        foo")
+      let window = e.activeWindow
+      window.viewport.width = 80
+      window.viewport.height = 24
+      window.viewport.x = 0
+      window.viewport.y = 0
+      window.viewport.leftCell = 0
+      var buffer = createTestBuffer()
+      let ctx = RenderContext(cursorLine: 0, cursorCol: 0, windowRightEdge: 80)
+      e.renderWindowLineNoWrap(buffer, window, 0, ctx, 0, 0)
+      let textX = e.calculateSidebarWidth(window)
+      check buffer[textX + 8, 0].symbol == "f"
+      var drawn: seq[int]
+      for col in 0 ..< 8:
+        if buffer[textX + col, 0].symbol == "│":
+          drawn.add col
+      check drawn == guides
 
 suite "getSelectionStyle - Basic":
   test "Returns cursor style at cursor position":
