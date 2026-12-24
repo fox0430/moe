@@ -1,0 +1,322 @@
+# Apprentice for moe
+# Ported from https://github.com/romainl/Apprentice
+#
+# The MIT License (MIT)
+#
+# Copyright (c) 2016 Romain Lafourcade
+#
+# Permission is hereby granted, free of charge, to any person obtaining a copy
+# of this software and associated documentation files (the "Software"), to deal
+# in the Software without restriction, including without limitation the rights
+# to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+# copies of the Software, and to permit persons to whom the Software is
+# furnished to do so, subject to the following conditions:
+#
+# The above copyright notice and this permission notice shall be included in all
+# copies or substantial portions of the Software.
+#
+# THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+# IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+# FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+# AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+# LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+# OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+# SOFTWARE.
+#
+# Every color is one of the xterm 256 palette, so the theme looks the same
+# with colorMode = "256". With "16" the diff viewer's changed words look the
+# same as the rest of their line.
+#
+# Color format: "#RRGGBB" (hex) or "termDefault" (terminal default color)
+# Define named colors under [Palette] and reuse them as fg/bg values.
+# Add "italic = true" to an entry to draw its text in italics.
+# Add "bold = true" to an entry to draw its text in bold.
+
+[Palette]
+
+# Grays (xterm number in comments)
+fg = '#bcbcbc'        # 250
+bg = '#262626'        # 235
+darker = '#1c1c1c'    # 234
+lighter = '#303030'   # 236
+gray238 = '#444444'   # 238
+gray239 = '#4e4e4e'   # 239 (not in Apprentice)
+gray240 = '#585858'   # 240
+comment = '#6c6c6c'   # 242
+lightGray = '#9e9e9e' # 247 (not in Apprentice)
+brightFg = '#e4e4e4'  # 254 (not in Apprentice)
+
+red = '#af5f5f'       # 131
+orange = '#ff8700'    # 208
+yellow = '#ffffaf'    # 229
+olive = '#87875f'     # 101
+green = '#87af87'     # 108
+darkGreen = '#5f875f' # 65
+teal = '#5f8787'      # 66
+cyan = '#5fafaf'      # 73
+blue = '#5f87af'      # 67
+lightBlue = '#87afd7' # 110
+purple = '#8787af'    # 103
+
+# Not in Apprentice: text on popups, and tints dark enough for syntax colors
+lightRed = '#d78787'     # 174
+darkRedBg = '#5f0000'    # 52
+redBg = '#870000'        # 88
+darkBlueBg = '#00005f'   # 17
+blueBg = '#0000af'       # 19
+darkPurpleBg = '#5f005f' # 53
+
+[Colors]
+
+foreground = "fg"
+background = "bg"
+
+# Apprentice has a darker gutter (234), but moe draws sidebar cells without a
+# sign on the background, so the whole gutter stays on it.
+lineNum = { fg = "comment", bg = "bg" }
+
+currentLineNum = { fg = "fg", bg = "lighter" }
+
+statusLineMode = { fg = "bg", bg = "olive" }
+statusLineModeLabel = { fg = "bg", bg = "green" }
+statusLineModeInactive = { fg = "olive", bg = "gray238" }
+
+statusLineGitChangedLines = { fg = "fg", bg = "gray238" }
+statusLineGitBranch = { fg = "fg", bg = "gray238" }
+
+tab = { fg = "olive", bg = "gray238" }
+currentTab = { fg = "bg", bg = "olive" }
+
+commandLine = { fg = "fg", bg = "bg" }
+
+errorMessage = { fg = "red", bg = "bg" }
+
+warnMessage = { fg = "orange", bg = "bg" }
+
+searchResult = { fg = "bg", bg = "yellow" }
+
+selectArea = { fg = "fg", bg = "blueBg" }
+
+keyword = { fg = "lightBlue" }
+functionName = { fg = "yellow" }
+typeName = { fg = "purple" }
+boolean = { fg = "orange" }
+charLit = { fg = "orange" }
+stringLit = { fg = "green" }
+specialVar = { fg = "blue" }
+builtin = { fg = "purple" }
+binNumber = { fg = "orange" }
+decNumber = { fg = "orange" }
+floatNumber = { fg = "orange" }
+hexNumber = { fg = "orange" }
+octNumber = { fg = "orange" }
+comment = { fg = "comment" }
+longComment = { fg = "comment" }
+docComment = { fg = "comment" }
+docLongComment = { fg = "comment" }
+whitespace = { fg = "gray240" }
+preprocessor = { fg = "teal" }
+pragma = { fg = "teal" }
+identifier = { fg = "fg" }
+table = { fg = "teal" }
+date = { fg = "orange" }
+logError = { fg = "red" }
+logWarning = { fg = "orange" }
+logInfo = { fg = "fg" }
+logUuid = { fg = "cyan" }
+operator = { fg = "lightBlue" }
+property = { fg = "fg" }
+
+markdownCodeBlock = { fg = "fg", bg = "darker" }
+markdownHeading = { fg = "lightBlue" }
+markdownCode = { fg = "green" }
+markdownLinkUrl = { fg = "teal" }
+markdownListMarker = { fg = "orange" }
+markdownFrontmatter = { fg = "teal" }
+
+namespace = { fg = "purple" }
+className = { fg = "purple" }
+enumName = { fg = "purple" }
+enumMember = { fg = "orange" }
+interfaceName = { fg = "purple" }
+typeParameter = { fg = "purple" }
+parameter = { fg = "fg" }
+variable = { fg = "fg" }
+string = { fg = "green" }
+event = { fg = "fg" }
+function = { fg = "yellow" }
+method = { fg = "yellow" }
+macro = { fg = "teal" }
+regexp = { fg = "darkGreen" }
+decorator = { fg = "teal" }
+angle = { fg = "fg" }
+arithmetic = { fg = "lightBlue" }
+attribute = { fg = "teal" }
+attributeBracket = { fg = "teal" }
+bitwise = { fg = "lightBlue" }
+brace = { fg = "fg" }
+bracket = { fg = "fg" }
+builtinAttribute = { fg = "teal" }
+builtinType = { fg = "purple" }
+colon = { fg = "fg" }
+comma = { fg = "fg" }
+comparison = { fg = "lightBlue" }
+constParameter = { fg = "orange" }
+derive = { fg = "purple" }
+deriveHelper = { fg = "purple" }
+dot = { fg = "fg" }
+escapeSequence = { fg = "darkGreen" }
+invalidEscapeSequence = { fg = "red" }
+formatSpecifier = { fg = "darkGreen" }
+generic = { fg = "fg" }
+label = { fg = "lightBlue" }
+lifetime = { fg = "teal" }
+logical = { fg = "lightBlue" }
+macroBang = { fg = "teal" }
+parenthesis = { fg = "fg" }
+punctuation = { fg = "fg" }
+selfKeyword = { fg = "blue" }
+selfTypeKeyword = { fg = "purple" }
+semicolon = { fg = "fg" }
+typeAlias = { fg = "purple" }
+toolModule = { fg = "fg" }
+union = { fg = "purple" }
+unresolvedReference = { fg = "fg" }
+
+inlayHint = { fg = "comment" }
+codeLens = { fg = "comment" }
+
+currentFile = { fg = "fg", bg = "lighter" }
+file = { fg = "fg", bg = "bg" }
+
+popupWindow = { fg = "fg", bg = "gray238" }
+popupWinCurrentLine = { fg = "bg", bg = "teal" }
+popupWindowBorder = { fg = "lightGray", bg = "gray238" }
+popupWindowDetail = { fg = "brightFg", bg = "gray238" }
+popupWindowScrollBar = { fg = "yellow", bg = "gray238" }
+popupWindowActiveParameter = { fg = "yellow", bg = "gray238" }
+popupWindowMatch = { fg = "yellow", bg = "gray238" }
+popupWindowMatchSel = { fg = "yellow", bg = "teal" }
+
+notificationPopupInfo = { fg = "fg", bg = "gray238" }
+notificationPopupInfoBorder = { fg = "lightGray", bg = "gray238" }
+notificationPopupWarning = { fg = "orange", bg = "gray238" }
+notificationPopupWarningBorder = { fg = "lightGray", bg = "gray238" }
+notificationPopupError = { fg = "lightRed", bg = "gray238" }
+notificationPopupErrorBorder = { fg = "lightGray", bg = "gray238" }
+
+pickerTitle = { fg = "lightBlue" }
+pickerDetail = { fg = "lightGray" }
+pickerPreview = { bg = "bg" }
+
+replaceText = { fg = "bg", bg = "red" }
+
+parenPair = { fg = "yellow", bg = "darker" }
+
+currentWord = { fg = "fg", bg = "gray239" }
+
+snippetTabStop = { fg = "fg", bg = "darkPurpleBg" }
+
+findCharMatch = { fg = "bg", bg = "red" }
+
+highlightFullWidthSpace = { fg = "fg", bg = "red" }
+
+highlightTrailingSpaces = { fg = "fg", bg = "red" }
+
+reservedWord = { fg = "yellow", bg = "gray238" }
+
+syntaxCheckInfo = { fg = "fg", bg = "bg" }
+syntaxCheckHint = { fg = "cyan", bg = "bg" }
+syntaxCheckWarn = { fg = "orange", bg = "bg" }
+syntaxCheckErr = { fg = "red", bg = "bg" }
+
+gitConflict = { fg = "fg", bg = "darkRedBg" }
+gitConflictMarker = { fg = "fg", bg = "gray238" }
+gitConflictOurs = { fg = "fg", bg = "darkPurpleBg" }
+gitConflictBase = { fg = "fg", bg = "darker" }
+gitConflictTheirs = { fg = "fg", bg = "darkBlueBg" }
+
+backupManagerCurrentLine = { fg = "fg", bg = "lighter" }
+
+recoveryManagerCurrentLine = { fg = "fg", bg = "lighter" }
+
+diffViewerAddedLine = { fg = "green", bg = "bg" }
+diffViewerDeletedLine = { fg = "red", bg = "bg" }
+diffViewerAddedWord = { bg = "blueBg" }
+diffViewerDeletedWord = { bg = "redBg" }
+diffViewerAddedLineBg = { bg = "darkBlueBg" }
+diffViewerDeletedLineBg = { bg = "darkRedBg" }
+diffViewerFiller = { fg = "gray240", bg = "darker" }
+
+configModeCurrentLine = { fg = "fg", bg = "lighter" }
+
+currentLine = { bg = "lighter" }
+
+currentColumn = { bg = "lighter" }
+
+foldingLine = { fg = "comment", bg = "darker" }
+
+sidebarGitAddedSign = { fg = "green", bg = "bg" }
+sidebarGitDeletedSign = { fg = "red", bg = "bg" }
+sidebarGitChangedSign = { fg = "yellow", bg = "bg" }
+sidebarGitConflictSign = { fg = "orange", bg = "bg" }
+
+sidebarSyntaxCheckInfoSign = { fg = "fg", bg = "bg" }
+sidebarSyntaxCheckHintSign = { fg = "cyan", bg = "bg" }
+sidebarSyntaxCheckWarnSign = { fg = "orange", bg = "bg" }
+sidebarSyntaxCheckErrSign = { fg = "red", bg = "bg" }
+sidebarSessionModifiedSign = { fg = "yellow", bg = "bg" }
+sidebarSessionInsertedSign = { fg = "green", bg = "bg" }
+sidebarBookmarkSign = { fg = "cyan", bg = "bg" }
+
+# Viewer common colors
+viewerHeader = { fg = "lightBlue", bg = "bg" }
+viewerSelectedLine = { fg = "bg", bg = "teal" }
+viewerEmptyMessage = { fg = "comment", bg = "bg" }
+
+# Filer mode specific
+filerDirectory = { fg = "cyan" }
+filerSymlink = { fg = "purple" }
+filerSymlinkDir = { fg = "purple" }
+filerHiddenFile = { fg = "comment" }
+filerExecutable = { fg = "green" }
+
+# Buffer manager specific
+bufferManagerActive = { fg = "green" }
+bufferManagerModified = { fg = "orange" }
+
+# Configuration mode specific
+configModeSection = { fg = "lightBlue", bg = "bg" }
+configModeEditMode = { fg = "bg", bg = "yellow" }
+configModePopup = { fg = "fg", bg = "gray238" }
+configModePopupSelected = { fg = "bg", bg = "teal" }
+
+# Diff viewer specific
+diffViewerHeader = { fg = "lightBlue" }
+diffViewerMeta = { fg = "comment" }
+
+# Other viewers
+recentFileMissing = { fg = "comment" }
+debugViewerSectionHeader = { fg = "lightBlue" }
+referencesViewerHeader = { fg = "lightBlue" }
+documentSymbolViewerHeader = { fg = "lightBlue" }
+callHierarchyViewerHeader = { fg = "lightBlue" }
+helpViewerSectionHeader = { fg = "lightBlue" }
+
+# Indentation guide
+indentationLine = { fg = "gray240" }
+
+# Undecodable bytes drawn as <xx>
+invalidByte = { fg = "red" }
+
+# Scroll bar
+scrollBarThumb = { fg = "gray240", bg = "gray240" }
+scrollBarTrack = { fg = "fg", bg = "lighter" }
+
+# LSP document highlight (drawn under the syntax colors)
+documentHighlightText = { fg = "fg", bg = "darkPurpleBg" }
+documentHighlightRead = { fg = "fg", bg = "darkBlueBg" }
+documentHighlightWrite = { fg = "fg", bg = "darkRedBg" }
+
+# Temporary message area
+tempMessageBorder = { fg = "fg", bg = "gray240" }
