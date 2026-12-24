@@ -26,7 +26,7 @@ import std/[options, tables, strutils, os]
 
 import pkg/editorconfig
 
-import buffer/core, config, logger, setting_issue
+import buffer/core, config, logger, path_key, setting_issue
 
 const MaxTabWidth = 16
   ## Matches the global config cfgMax for Standard.tabStop/shiftWidth.
@@ -247,29 +247,31 @@ proc applyEditorConfig*(buffer: TextBuffer, props: Table[string, string]) =
   ## Resolve `props` for `buffer` and apply the result.
   buffer.applyEditorConfig(resolveEditorConfig(props, buffer.allowsTextTransforms))
 
-proc applyEditorConfigToBuffer*(buffer: TextBuffer, config: EditorConfig) =
-  ## Convenience proc that gets EditorConfig properties and applies them
-  ## to a buffer. Drops the overrides of an earlier call if EditorConfig is
-  ## disabled or buffer has no path.
-  if not config.editorConfig.enable or buffer.fullPath.isNone:
+proc applyEditorConfigOf*(
+    buffer: TextBuffer, config: EditorConfig, file: Option[FullName]
+) =
+  ## Apply to `buffer` what EditorConfig sets for `file`. Drops the overrides of
+  ## an earlier call if EditorConfig is disabled or there is no `file`.
+  if not config.editorConfig.enable or file.isNone:
     buffer.editorConfig = none(BufferEditorConfig)
     buffer.noteSettingIssues(@[])
     return
 
-  let props = getEditorConfigProperties($buffer.fullPath.get)
+  let props = getEditorConfigProperties($file.get)
   if props.isSome:
     buffer.applyEditorConfig(
       resolveEditorConfig(props.get, buffer.allowsTextTransforms)
     )
-    logDebug(
-      "editorconfig",
-      "Applied EditorConfig to " & buffer.bufferName.get & ": " & $props.get,
-    )
+    logDebug("editorconfig", "Applied EditorConfig of " & $file.get & ": " & $props.get)
   else:
     # No matching section (or file removed) — drop stale overrides so a reload
     # falls back to the global config.
     buffer.editorConfig = none(BufferEditorConfig)
     buffer.noteSettingIssues(@[])
+
+proc applyEditorConfigToBuffer*(buffer: TextBuffer, config: EditorConfig) =
+  ## `applyEditorConfigOf` for the buffer's own file.
+  buffer.applyEditorConfigOf(config, buffer.fullPath)
 
 proc shouldTrimTrailingWhitespace*(buffer: TextBuffer): bool =
   ## Check if the buffer has EditorConfig trim_trailing_whitespace enabled.

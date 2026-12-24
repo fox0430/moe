@@ -234,7 +234,7 @@ See [How to use - Runtime Key Mapping](howtouse.md#runtime-key-mapping) for full
 
 moe supports [EditorConfig](https://editorconfig.org) for maintaining consistent coding styles across editors.
 
-When a file is opened, moe automatically looks for `.editorconfig` files, from the file's directory with symlinks followed up to the root, and applies the settings to the buffer. EditorConfig is enabled by default and can be disabled in the configuration file.
+When a file is opened, moe automatically looks for `.editorconfig` files, from the file's directory with symlinks followed up to the root, and applies the settings to the buffer. It does the same for the new name when an unnamed buffer is first written with `:w filename` and on `:saveas`, so the file is written with the encoding, line endings and final newline set for it; if that write fails, the buffer keeps its former name and settings, and trailing whitespace trimmed only for the new name comes back. Indentation set with `:set` stays. EditorConfig is enabled by default and can be disabled in the configuration file.
 
 Supported properties:
 

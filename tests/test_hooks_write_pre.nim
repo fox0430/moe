@@ -1192,6 +1192,32 @@ template oneUndoScenarios(backend: BufferBackendKind, tag: string) =
     check buf.lines == @["b", "a"]
     check buf.changeList == @[BufferPosition(line: 1, column: 0)]
 
+  test "Only the trim of a new name is taken back when its write fails" & tag:
+    let (editor, dir, _) =
+      setupOn(backend, "one_undo_new_name", "b  \na  \n", @[writePreEx("%s/a/x/")])
+    defer:
+      removeDir(dir)
+    let buf = editor.activeBuffer
+    buf.editorConfig = none(BufferEditorConfig)
+    writeFile(
+      dir / ".editorconfig", "root = true\n[*.md]\ntrim_trailing_whitespace = true\n"
+    )
+    check editor.saveFile(buf, some(dir / "missing" / "a.md"), saveAs = true).isErr
+    check buf.lines == @["b  ", "x  "]
+    check buf.undo().isOk
+    check buf.lines == @["b  ", "a  "]
+    check buf.undo().isErr
+
+    check editor.saveFile(buf, some(dir / "a.md"), saveAs = true).isOk
+    check readFile(dir / "a.md") == "b\nx\n"
+    check not buf.isModified
+    check buf.undo().isOk
+    check buf.lines == @["b  ", "a  "]
+    check buf.undo().isErr
+    check buf.redo().isOk
+    check buf.lines == @["b", "x"]
+    check not buf.isModified
+
 suite "BufWritePre - one write is one undo":
   oneUndoScenarios(bbcGapBuffer, " [GapBuffer]")
   oneUndoScenarios(bbcPieceTable, " [PieceTable]")

@@ -19,7 +19,7 @@
 
 ## File operation procedures (load, save, auto-save, auto-backup)
 
-import std/[options, os, monotimes, times, strutils]
+import std/[options, os, monotimes, sequtils, times, strutils]
 
 import pkg/results
 
@@ -46,7 +46,9 @@ import
   lsp_integration,
   quick_run_utils,
   recovery_notice,
-  editor_substitute
+  editor_substitute,
+  setting_issue,
+  unicode_utils
 
 type SkippedSave* = tuple[path: string, buffer: TextBuffer, reason: WriteRefusal]
   ## File a batch save skipped.
@@ -311,36 +313,63 @@ proc queueWriteHooks(e: Editor, buffer: TextBuffer, writtenPath: string) =
   )
 
 func withWarnings(error: string, warnings: seq[string]): string =
-  ## `error` with the warnings of the `BufWritePre` commands below it: the
-  ## failed write is all the user hears of them.
+  ## `error` with the warnings of the write below it: the failed write is all
+  ## the user hears of them.
   result = error
   for warning in warnings:
     result.add "\n" & warning
 
+type LentTrim = object
+  ## A trim only a name not yet taken asks for: undone if the write fails, one
+  ## undo entry with the hooks' edits if it succeeds.
+  since: UndoJoinPoint ## Where the write's own edits begin.
+  didTrim: bool
+  changeList: ChangeListState ## As it was before the trim.
+
 proc settleBeforeWrite(
-    e: Editor, buffer: TextBuffer, savePath: string
-): WritePreResult =
+    e: Editor, buffer: TextBuffer, savePath: string, lendTrim: bool
+): tuple[pre: WritePreResult, lent: LentTrim] =
   ## Run the `BufWritePre` hooks and the EditorConfig trim for `buffer` about
   ## to be written to `savePath`, joined as one undo entry: Vim takes back what
   ## one write's autocommands did with one `u`. It stays if the write fails, as
-  ## in Vim. Each step that fails takes back only its own change. A failed
+  ## in Vim, but for a trim lent with `lendTrim`, left unjoined for the caller to
+  ## settle. Each step that fails takes back only its own change. A failed
   ## rollback leaves the history as it is: it is not to be built on.
-  let joinPoint = buffer.undoJoinPoint()
+  result.lent.since = buffer.undoJoinPoint()
   # The write is one change on the changelist.
   buffer.withChangeListBlock:
-    result = e.runWritePreHooks(buffer, savePath, writtenLanguage(buffer, savePath))
-    if result.refusal.len == 0:
+    result.pre = e.runWritePreHooks(buffer, savePath, writtenLanguage(buffer, savePath))
+    if result.pre.refusal.len == 0:
+      let changeId = buffer.currentChangeId
+      result.lent.changeList = buffer.changeListState
       try:
         let trimmed = trimTrailingWhitespaceIfConfigured(buffer)
         if trimmed.isErr:
-          result.refusal = "Failed to trim trailing whitespace: " & trimmed.error
+          result.pre.refusal = "Failed to trim trailing whitespace: " & trimmed.error
+        elif lendTrim:
+          result.lent.didTrim = buffer.currentChangeId != changeId
       except TransactionRollbackError as exc:
-        result.refusal = "Failed to trim trailing whitespace: " & exc.msg
-        result.rollbackFailed = true
-  if not result.rollbackFailed:
-    buffer.joinUndoSince(joinPoint)
-  if result.refusal.len > 0:
-    logError("editor", "Save refused for " & savePath & ": " & result.refusal)
+        result.pre.refusal = "Failed to trim trailing whitespace: " & exc.msg
+        result.pre.rollbackFailed = true
+  if not result.pre.rollbackFailed and not result.lent.didTrim:
+    buffer.joinUndoSince(result.lent.since)
+  if result.pre.refusal.len > 0:
+    logError("editor", "Save refused for " & savePath & ": " & result.pre.refusal)
+
+proc settleBeforeWrite(
+    e: Editor, buffer: TextBuffer, savePath: string
+): WritePreResult =
+  ## The same for a write to the buffer's own file, whose trim stays.
+  e.settleBeforeWrite(buffer, savePath, lendTrim = false).pre
+
+proc takeBack(buffer: TextBuffer, lent: LentTrim) =
+  ## Undo a lent trim after its write failed; the hooks' edits stay.
+  if not lent.didTrim:
+    return
+  let reverted = buffer.revertTrimIfNeeded(lent.didTrim, lent.changeList)
+  if reverted.isErr:
+    logError("editor", "Failed to revert trim after a failed write: " & reverted.error)
+  buffer.joinUndoSince(lent.since)
 
 proc noteBufferSaved*(
     e: Editor, buffer: TextBuffer, savedPath: string, automatic = false
@@ -376,7 +405,9 @@ type
   WriteOutcome* = object
     kind*: WriteKind
     path*: string ## The file written.
-    warnings*: seq[string] ## `BufWritePre` failures the write went past.
+    warnings*: seq[string]
+      ## What the write went past: `BufWritePre` failures and, for a name taken,
+      ## `.editorconfig` issues.
 
 proc writeDecisionInSession*(
     e: Editor,
@@ -439,6 +470,88 @@ proc writeKindFor(
     wkTakesName
   else:
     wkCopy
+
+type FileSettings = object
+  ## What `.editorconfig` sets on a buffer, and what was said of it.
+  editorConfig: Option[BufferEditorConfig]
+  shape: FileShape
+  issues: seq[SettingIssue]
+  notices: seq[BufferNotice]
+
+proc fileSettings(buffer: TextBuffer): FileSettings =
+  FileSettings(
+    editorConfig: buffer.editorConfig,
+    shape: buffer.fileShape,
+    issues: buffer.settingIssues,
+    notices: buffer.pendingNotices,
+  )
+
+proc restore(buffer: TextBuffer, settings: FileSettings) =
+  buffer.editorConfig = settings.editorConfig
+  buffer.adoptFileShape(settings.shape)
+  buffer.settingIssues = settings.issues
+  buffer.pendingNotices = settings.notices
+
+proc takeSettingsOf(
+    e: Editor, buffer: TextBuffer, file: FullName, shown: string
+): seq[string] =
+  ## Give `buffer` what `.editorconfig` sets for `file` in place of what it set
+  ## for the former file, returning what is wrong with it.
+  buffer.settingIssues = @[]
+  buffer.pendingNotices.keepItIf(it.kind != bnSetting)
+  buffer.applyEditorConfigOf(e.config, some(file))
+  for notice in buffer.pendingNotices:
+    if notice.kind == bnSetting:
+      let msg = (shown & ": " & notice.issue.toMessage).forDisplay
+      logWarn("buffer", msg)
+      result.add msg
+  buffer.pendingNotices.keepItIf(it.kind != bnSetting)
+
+proc writeUnderNewName(
+    e: Editor, buffer: TextBuffer, path: string, force: bool, warnings: var seq[string]
+): Result[(), string] =
+  ## Write `buffer` to `path` and give it that name. The hooks, the trim and the
+  ## write go by the `.editorconfig` of `path`, but the buffer is the former
+  ## file's until the write succeeds: unlike in Vim, a failed one leaves its name
+  ## and settings alone, and takes back a trim only `path` asks for. As in Vim a
+  ## language it already has stays.
+  let file = ?fullNameOf(path)
+  let former = buffer.fileSettings
+  let ownTrim = buffer.shouldTrimTrailingWhitespace
+  var written = false
+  var lent: LentTrim
+  defer:
+    if not written:
+      buffer.restore(former)
+      buffer.takeBack(lent)
+  warnings.add e.takeSettingsOf(buffer, file, path)
+  let settled = e.settleBeforeWrite(buffer, path, lendTrim = not ownTrim)
+  lent = settled.lent
+  let writePre = settled.pre
+  warnings.add writePre.warnings
+  if writePre.refusal.len > 0:
+    return err(writePre.refusal)
+  let joinSince =
+    if lent.didTrim:
+      some(lent.since)
+    else:
+      none(UndoJoinPoint)
+  discard ?buffer.saveFile(path, checkExternalMod = not force, joinSince = joinSince)
+  written = true
+  if buffer.language == SourceLanguage.langNone and buffer.allowsTextTransforms:
+    buffer.setFileLanguage(detectLanguage(path))
+  e.noteRenamed(buffer)
+  ok(())
+
+proc writeOwnFile(
+    e: Editor, buffer: TextBuffer, path: string, force: bool, warnings: var seq[string]
+): Result[(), string] =
+  ## Write `buffer` to the file it already names.
+  let writePre = e.settleBeforeWrite(buffer, path)
+  warnings.add writePre.warnings
+  if writePre.refusal.len > 0:
+    return err(writePre.refusal)
+  buffer.saveFile(path, checkExternalMod = not force)
 
 proc saveFile*(
     e: Editor,
@@ -509,25 +622,21 @@ proc saveFile*(
       e.queueWriteHooks(buffer, savePath)
     return ok(WriteOutcome(kind: kind, path: savePath))
 
-  # Not for a copy: the buffer is not being saved.
-  let writePre = e.settleBeforeWrite(buffer, savePath)
-  if writePre.refusal.len > 0:
-    return err(writePre.refusal.withWarnings(writePre.warnings))
-
-  # Save the file
   logDebug("editor", "Saving file: " & savePath)
-  let saveResult = buffer.saveFile(savePath, checkExternalMod = not force)
+  var warnings: seq[string]
+  let saveResult =
+    if kind == wkTakesName:
+      e.writeUnderNewName(buffer, savePath, force, warnings)
+    else:
+      e.writeOwnFile(buffer, savePath, force, warnings)
   if saveResult.isErr:
     logError("editor", "Failed to save file " & savePath & ": " & saveResult.error)
-    return err(saveResult.error.withWarnings(writePre.warnings))
+    return err(saveResult.error.withWarnings(warnings))
 
   logInfo("editor", "Successfully saved file: " & savePath)
-  if kind == wkTakesName:
-    e.noteRenamed(buffer)
-
   e.noteBufferSaved(buffer, savePath)
 
-  ok(WriteOutcome(kind: kind, path: savePath, warnings: writePre.warnings))
+  ok(WriteOutcome(kind: kind, path: savePath, warnings: warnings))
 
 proc prepareQuickRun*(
     e: Editor, buffer: TextBuffer

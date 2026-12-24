@@ -3658,3 +3658,359 @@ suite "Editor - :e reuses an empty [No Name] buffer, as Vim":
     check e.jumpToFile(path, some(TargetPosition(line: 1, column: 0))).isOk
     check e.state.jumpList.list.len == 1
     check e.state.jumpList.list[0].bufferId == start.id
+
+suite "Editor - settings a buffer takes with a new name":
+  proc freshDir(name: string): string =
+    result = getTempDir() / name
+    removeDir(result)
+    createDir(result)
+    # Keeps an .editorconfig above the temporary directory out.
+    writeFile(result / ".editorconfig", "root = true\n")
+
+  test "The first name of an unnamed buffer gives its language and highlight":
+    let dir = freshDir("moe_test_first_name_language")
+    defer:
+      removeDir(dir)
+    let e = createTestEditor()
+    let buf = e.activeBuffer
+    check buf.insertText(BufferPosition(line: 0, column: 0), "let x = 1").isOk
+    buf.highlightNeedsUpdate = false
+
+    check e.saveFile(buf, some(dir / "a.nim")).isOk
+    check buf.language == SourceLanguage.langNim
+    check buf.syntaxLanguage == SourceLanguage.langNim
+    check buf.highlightNeedsUpdate
+
+  test "A syntax picked by hand outlives the first name":
+    let dir = freshDir("moe_test_first_name_syntax")
+    defer:
+      removeDir(dir)
+    let e = createTestEditor()
+    let buf = e.activeBuffer
+    buf.setSyntaxLanguage(SourceLanguage.langPython)
+
+    check e.saveFile(buf, some(dir / "a.nim")).isOk
+    check buf.language == SourceLanguage.langNim
+    check buf.syntaxLanguage == SourceLanguage.langPython
+
+  test "Save-as keeps a language the buffer has, and a copy changes nothing":
+    let dir = freshDir("moe_test_saveas_language")
+    defer:
+      removeDir(dir)
+    writeFile(dir / "a.go", "package main\n")
+    writeFile(dir / "plain", "text\n")
+    let e = createTestEditor()
+    check e.loadFile(dir / "a.go").isOk
+    check e.saveFile(e.activeBuffer, some(dir / "b.py"), saveAs = true).isOk
+    check e.activeBuffer.language == SourceLanguage.langGo
+
+    check e.loadFile(dir / "plain").isOk
+    check e.saveFile(e.activeBuffer, some(dir / "c.py")).isOk
+    check e.activeBuffer.language == SourceLanguage.langNone
+
+  test "The .editorconfig of the new name replaces that of the former":
+    let dir = freshDir("moe_test_new_name_editorconfig")
+    defer:
+      removeDir(dir)
+    writeFile(
+      dir / ".editorconfig",
+      "root = true\n[*.nim]\nindent_style = space\nindent_size = 7\n",
+    )
+    let e = createTestEditor()
+    let buf = e.activeBuffer
+    check e.saveFile(buf, some(dir / "a.nim")).isOk
+    require buf.editorConfig.isSome
+    check buf.editorConfig.get.shiftWidth == some(7)
+
+    # A name no section matches drops them.
+    check e.saveFile(buf, some(dir / "a.txt"), saveAs = true).isOk
+    check buf.editorConfig.isNone or buf.editorConfig.get.shiftWidth.isNone
+
+  test "The first write is in the form the new name's .editorconfig asks":
+    let dir = freshDir("moe_test_new_name_shape")
+    defer:
+      removeDir(dir)
+    writeFile(
+      dir / ".editorconfig",
+      "root = true\n[*.bat]\nend_of_line = crlf\ninsert_final_newline = false\n" &
+        "trim_trailing_whitespace = true\n[*.u16]\ncharset = utf-16le\n",
+    )
+    let e = createTestEditor()
+    let buf = e.activeBuffer
+    check buf.insertText(BufferPosition(line: 0, column: 0), "a  \nb").isOk
+
+    check e.saveFile(buf, some(dir / "run.bat")).isOk
+    check readFile(dir / "run.bat") == "a\r\nb"
+    check buf.lineEnding == CRLF
+    check buf.fileHoldsBuffer
+
+    check e.saveFile(buf, some(dir / "b.u16"), saveAs = true).isOk
+    check readFile(dir / "b.u16").startsWith("\xFF\xFE")
+    check buf.fileHoldsBuffer
+
+  test "syntax=off outlives the first name, until syntax=on":
+    let dir = freshDir("moe_test_first_name_syntax_off")
+    defer:
+      removeDir(dir)
+    let e = createTestEditor()
+    let buf = e.activeBuffer
+    buf.setSyntaxLanguage(SourceLanguage.langNone)
+
+    check e.saveFile(buf, some(dir / "a.nim")).isOk
+    check buf.language == SourceLanguage.langNim
+    check buf.syntaxLanguage == SourceLanguage.langNone
+    buf.followFileLanguage()
+    check buf.syntaxLanguage == SourceLanguage.langNim
+
+  test "A syntax pick the new name agrees with is dropped":
+    let dir = freshDir("moe_test_first_name_same_syntax")
+    defer:
+      removeDir(dir)
+    let e = createTestEditor()
+    let buf = e.activeBuffer
+    buf.setSyntaxLanguage(SourceLanguage.langNim)
+
+    check e.saveFile(buf, some(dir / "a.nim")).isOk
+    check buf.syntaxOverride.isNone
+    check buf.syntaxLanguage == SourceLanguage.langNim
+
+  test "The language goes by the path as given, as on a load":
+    let dir = freshDir("moe_test_first_name_symlink")
+    defer:
+      removeDir(dir)
+    createDir(dir / "hyprland")
+    createSymlink(dir / "hyprland", dir / "hypr")
+    let path = dir / "hypr" / "application-style.conf"
+    let e = createTestEditor()
+    check e.saveFile(e.activeBuffer, some(path)).isOk
+    check e.activeBuffer.language != SourceLanguage.langNone
+    let reopened = newTextBuffer()
+    check reopened.loadFile(path).isOk
+    check e.activeBuffer.language == reopened.language
+
+  test "An .editorconfig issue is returned with the write, once per name":
+    let dir = freshDir("moe_test_saveas_setting_issue")
+    defer:
+      removeDir(dir)
+    for sub in ["p", "q"]:
+      createDir(dir / sub)
+      writeFile(
+        dir / sub / ".editorconfig", "root = true\n[*.nim]\nindent_style = foo\n"
+      )
+    writeFile(dir / "p" / "a.nim", "let x = 1\n")
+    let e = createTestEditor()
+    check e.loadFile(dir / "p" / "a.nim").isOk
+    let buf = e.activeBuffer
+    discard buf.takeNotices
+
+    let failed = e.saveFile(buf, some(dir / "q" / "missing" / "b.nim"), saveAs = true)
+    require failed.isErr
+    check "indent_style" in failed.error
+
+    let saved = e.saveFile(buf, some(dir / "q" / "b.nim"), saveAs = true)
+    require saved.isOk
+    check saved.get.warnings.len == 1
+    check "b.nim" in saved.get.warnings[0]
+    check "indent_style" in saved.get.warnings[0]
+    # Nothing is left to replace the write's message on the next frame.
+    check buf.pendingNotices.len == 0
+
+    let again = e.saveFile(buf)
+    require again.isOk
+    check again.get.warnings.len == 0
+
+  test "The write's message stands with an .editorconfig issue":
+    let dir = freshDir("moe_test_first_name_issue_message")
+    defer:
+      removeDir(dir)
+    writeFile(dir / ".editorconfig", "root = true\n[*]\nindent_style = foo\n")
+    let e = createTestEditor()
+    e.processSaveResult(
+      HandlerResult(kind: hrSave, saveFilename: some(dir / "a.nim")), e.activeBuffer
+    )
+    e.drainNotices([e.activeBuffer])
+    check "Saved: " in e.state.statusMessage
+    check "indent_style" in e.state.statusMessage
+
+  test "An .editorconfig issue of a write that ends the session is read on exit":
+    let dir = freshDir("moe_test_first_name_issue_quit")
+    defer:
+      removeDir(dir)
+    writeFile(dir / ".editorconfig", "root = true\n[*]\ncharset = latin1\n")
+    let e = createTestEditor()
+    check not e.processResult(
+      HandlerResult(kind: hrSaveAndQuit, saveAndQuitFilename: some(dir / "notes.txt")),
+      e.activeBuffer,
+    )
+    check fileExists(dir / "notes.txt")
+    require e.state.exitReports.len == 1
+    check "charset" in e.state.exitReports[0]
+
+  test "A refused save-as changes neither the name nor what goes by it":
+    let dir = freshDir("moe_test_refused_saveas")
+    defer:
+      removeDir(dir)
+    writeFile(dir / "a.txt", "a\n")
+    writeFile(dir / "b.nim", "b\n")
+    let e = createTestEditor()
+    check e.loadFile(dir / "a.txt").isOk
+    check e.saveFile(e.activeBuffer, some(dir / "b.nim"), saveAs = true).isErr
+    check e.activeBuffer.fullPath == fullName(dir / "a.txt")
+    check e.activeBuffer.language == SourceLanguage.langNone
+    check e.activeBuffer.lastLoadedContent.isSome
+
+  test "A failed save-as leaves the buffer the former file's":
+    let dir = freshDir("moe_test_failed_saveas")
+    defer:
+      removeDir(dir)
+    writeFile(
+      dir / ".editorconfig",
+      "root = true\n[a.txt]\nindent_size = 3\n[*.bat]\nindent_size = 7\n" &
+        "end_of_line = crlf\ninsert_final_newline = false\ncharset = utf-16le\n",
+    )
+    writeFile(dir / "a.txt", "a\nb\n")
+    let e = createTestEditor()
+    check e.loadFile(dir / "a.txt").isOk
+    let
+      buf = e.activeBuffer
+      shape = buf.fileShape
+      settings = buf.editorConfig
+      target = dir / "missing" / "run.bat"
+    require settings.isSome
+    check e.saveFile(buf, some(target), saveAs = true).isErr
+    check buf.fullPath == fullName(dir / "a.txt")
+    check buf.language == SourceLanguage.langNone
+    check buf.fileShape == shape
+    check buf.editorConfig == settings
+    check buf.fileHoldsBuffer
+    check not buf.isModified
+    check not buf.isExternallyModified
+
+    # The next plain write is the former file's.
+    check buf.insertText(BufferPosition(line: 0, column: 0), "0").isOk
+    check e.saveFile(buf).isOk
+    check readFile(dir / "a.txt") == "0a\nb\n"
+
+  for backend in [bbcGapBuffer, bbcPieceTable]:
+    test "A failed save-as takes back a trim only the new name asks for [" & $backend &
+      "]":
+      let dir = freshDir("moe_test_failed_saveas_trim")
+      defer:
+        removeDir(dir)
+      writeFile(
+        dir / ".editorconfig", "root = true\n[*.txt]\ntrim_trailing_whitespace = true\n"
+      )
+      writeFile(dir / "a.md", "a  \nb  \n")
+      let e = createTestEditorWithBackend(backend)
+      check e.loadFile(dir / "a.md").isOk
+      let buf = e.activeBuffer
+      check e.saveFile(buf, some(dir / "missing" / "a.txt"), saveAs = true).isErr
+      check buf.getLine(0) == "a  "
+      check buf.getLine(1) == "b  "
+      check not buf.isModified
+      check buf.changeList.len == 0
+      check buf.undo().isErr
+      check buf.redo().isErr
+      check e.saveFile(buf).isOk
+      check readFile(dir / "a.md") == "a  \nb  \n"
+
+      # One that succeeds trims, and one undo takes it back.
+      check e.saveFile(buf, some(dir / "a.txt"), saveAs = true).isOk
+      check readFile(dir / "a.txt") == "a\nb\n"
+      check not buf.isModified
+      check buf.undo().isOk
+      check buf.getLine(0) == "a  "
+      check buf.isModified
+
+  test "A failed save-as keeps a trim the former file asks for too":
+    let dir = freshDir("moe_test_failed_saveas_own_trim")
+    defer:
+      removeDir(dir)
+    writeFile(
+      dir / ".editorconfig", "root = true\n[*]\ntrim_trailing_whitespace = true\n"
+    )
+    writeFile(dir / "a.md", "a  \n")
+    let e = createTestEditor()
+    check e.loadFile(dir / "a.md").isOk
+    let target = dir / "missing" / "a.txt"
+    check e.saveFile(e.activeBuffer, some(target), saveAs = true).isErr
+    check e.activeBuffer.getLine(0) == "a"
+
+  test "A failed first write leaves the buffer unnamed, and a retry starts over":
+    let dir = freshDir("moe_test_failed_first_write")
+    defer:
+      removeDir(dir)
+    let e = createTestEditor()
+    let buf = e.activeBuffer
+    let target = dir / "proj" / "a.py"
+    check buf.insertText(BufferPosition(line: 0, column: 0), "a\nb").isOk
+    check e.saveFile(buf, some(target)).isErr
+    check buf.fullPath.isNone
+    check buf.language == SourceLanguage.langNone
+    check buf.isModified
+    check e.saveFile(buf).isErr
+
+    createDir(dir / "proj")
+    writeFile(dir / "proj" / ".editorconfig", "root = true\n[*]\nend_of_line = crlf\n")
+    check e.saveFile(buf, some(target)).isOk
+    check readFile(target) == "a\r\nb\r\n"
+    check buf.language == SourceLanguage.langPython
+    check not buf.isModified
+
+  test "A write to a directory not there does not take the name of a file":
+    let dir = freshDir("moe_test_first_write_missing_dir")
+    defer:
+      removeDir(dir)
+    let e = createTestEditor()
+    check e.saveFile(e.activeBuffer, some(dir / "newdir/")).isErr
+    check e.saveFile(e.activeBuffer).isErr
+    check not fileExists(dir / "newdir")
+
+  when defined(posix):
+    test "After a failed save-as the file at that name opens as itself":
+      # The superuser writes anywhere.
+      if geteuid() == 0:
+        skip()
+      else:
+        let dir = freshDir("moe_test_failed_saveas_open")
+        writeFile(dir / "a.txt", "a\n")
+        createDir(dir / "locked")
+        writeFile(dir / "locked" / "foo", "foo\n")
+        setFilePermissions(dir / "locked", {fpUserRead, fpUserExec})
+        defer:
+          setFilePermissions(dir / "locked", {fpUserRead, fpUserWrite, fpUserExec})
+          removeDir(dir)
+        let e = createTestEditor()
+        check e.loadFile(dir / "a.txt").isOk
+        let former = e.activeBuffer
+        let target = dir / "locked" / "foo"
+        check e.saveFile(former, some(target), force = true, saveAs = true).isErr
+
+        let opened = e.loadOrCreateBuffer(target)
+        require opened.isOk
+        check opened.get.id != former.id
+        check opened.get.getLine(0) == "foo"
+
+    test ":q! drops an unnamed buffer whose forced write failed":
+      if geteuid() == 0:
+        skip()
+      else:
+        let dir = freshDir("moe_test_failed_write_quit")
+        createDir(dir / "locked")
+        writeFile(dir / "locked" / "foo", "foo\n")
+        setFilePermissions(dir / "locked" / "foo", {})
+        setFilePermissions(dir / "locked", {fpUserRead, fpUserExec})
+        defer:
+          setFilePermissions(dir / "locked", {fpUserRead, fpUserWrite, fpUserExec})
+          removeDir(dir)
+        let e = createTestEditor()
+        check e.vsplit(right = true).isOk
+        check e.editFile(dir / "other.txt").isOk
+        check e.enew().isOk
+        let buf = e.activeBuffer
+        check buf.insertText(BufferPosition(line: 0, column: 0), "text").isOk
+        check e.saveFile(buf, some(dir / "locked" / "foo"), force = true).isErr
+        discard e.processResult(
+          HandlerResult(kind: hrCloseWindow, forceClose: true, asQuit: true), buf
+        )
+        check e.bufferIndexById(buf.id) < 0

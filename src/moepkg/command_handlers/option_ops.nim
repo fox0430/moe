@@ -249,10 +249,10 @@ proc processSetOptionResult*(
     # that decodes them.
     if r.followFiletype:
       e.setBoolOption(bsoSyntax, true, activeBuffer)
-      activeBuffer.setSyntaxLanguage(activeBuffer.language)
+      activeBuffer.followFileLanguage()
       if r.allBuffers:
         for buffer in e.buffers:
-          buffer.setSyntaxLanguage(buffer.language)
+          buffer.followFileLanguage()
     let
       language = if r.followFiletype: activeBuffer.language else: r.highlightLanguage
       name = sourceLanguageToFiletype[language]
@@ -268,7 +268,8 @@ proc processSetOptionResult*(
         else:
           "Cannot highlight this buffer: syntax=" & name
     else:
-      activeBuffer.setSyntaxLanguage(language)
+      if not r.followFiletype:
+        activeBuffer.setSyntaxLanguage(language)
       e.state.statusMessage =
         if r.followFiletype and language == langNone:
           "syntax = on"
