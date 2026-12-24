@@ -549,7 +549,7 @@ kind = "config"                        # Theme kind: "default", "config", "vscod
 # Path to custom theme file (used when kind = "config")
 # Sample themes available in example/themes/: dark.toml, light.toml, vivid.toml,
 # monokai_classic.toml, one_dark.toml, one_dark_256.toml (for colorMode = "256"),
-# visual_studio_light.toml
+# apprentice.toml, visual_studio_light.toml
 path = "~/.config/moe/themes/dark.toml" # Theme file path
 
 [EditorConfig]
