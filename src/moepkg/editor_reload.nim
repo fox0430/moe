@@ -176,7 +176,10 @@ proc finishReload*(
   ## line alone, for a reload no keystroke asked for.
   let isActive = buf == e.activeBuffer()
 
-  # Reload is the user's chance to pick up an edited .editorconfig.
+  # `:e` and `:e!` are the way back from `:set` to .editorconfig. A reload the
+  # user did not ask for leaves what `:set` gave the buffer.
+  if origin == roUser:
+    buf.localIndent = LocalIndent()
   applyEditorConfigToBuffer(buf, e.config)
 
   if isActive:

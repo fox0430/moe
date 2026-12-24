@@ -195,13 +195,13 @@ proc shownSearchIn*(e: Editor, textBuffer: TextBuffer): ShownSearch =
       e.state.ui.substitutePreview.swap.get.rowAcross(result.lines.get.b)
 
 proc blockShownOn(
-    e: Editor, ctx: RenderContext, lineIndex: int, text: string
+    e: Editor, textBuffer: TextBuffer, ctx: RenderContext, lineIndex: int, text: string
 ): BlockShown =
   ## What the window's selection shows over on line `lineIndex` when it is a
   ## block, else nothing.
   if ctx.selection.active and ctx.selection.kind == vskBlock and
       lineIndex in ctx.blockArea.firstLine .. ctx.blockArea.lastLine:
-    ctx.blockArea.shownOn(lineIndex, text, e.tabStop)
+    ctx.blockArea.shownOn(lineIndex, text, e.state.tabStop(textBuffer))
   else:
     BlockShown()
 
@@ -232,7 +232,7 @@ proc newLineStyleContext*(
   result = LineStyleContext(
     lineIndex: lineIndex,
     lineEnd: if lineEnd >= 0: lineEnd else: line.charLen,
-    blockShown: e.blockShownOn(ctx, lineIndex, fullLine),
+    blockShown: e.blockShownOn(textBuffer, ctx, lineIndex, fullLine),
     bufferId:
       if textBuffer != nil:
         textBuffer.id
@@ -603,17 +603,18 @@ proc getSelectionStyle*(
     )
 
 proc shouldShowIndentationGuide*(
-    e: Editor, indentInfo: IndentInfo, displayX: int, charIdx: int
+    e: Editor, indentInfo: IndentInfo, displayX, charIdx, tabStop: int
 ): bool =
   ## Check if an indentation guide should be shown at this position
   ## Uses cached indentInfo to avoid O(n²) performance
   ## displayX: the display column position (accounting for tabs)
   ## charIdx: the character index in the line
+  ## tabStop: that of the buffer drawn
   if not e.showIndentationLines:
     return false
 
   # Only show guides at indent levels (multiples of tabStop)
-  if displayX mod e.tabStop != 0:
+  if displayX mod tabStop != 0:
     return false
 
   # Don't show on column 0
@@ -765,6 +766,8 @@ proc renderLineSegmentWithSelection*(
   template lineCtx(): LineStyleContext =
     precomputed.lineCtx
 
+  let tabStop = e.state.tabStop(textBuffer)
+
   # Always render character by character to apply syntax highlighting.
   # `displayX` is the cell's column on the row, negative over the cells of a
   # character the left edge cuts; tabs are measured from `leftCell + displayX`.
@@ -803,7 +806,7 @@ proc renderLineSegmentWithSelection*(
     # column shows over the one cell under it, as in Vim, so `style` and
     # `outsideStyle` leave it out.
     let
-      spacesToNextTab = tabAdvance(leftCell + displayX, e.tabStop)
+      spacesToNextTab = tabAdvance(leftCell + displayX, tabStop)
       patch = e.charOverridePatch(ctx, lineCtx, TAB_CHAR, col)
       shown = lineCtx.blockShown
       outsideBefore =
@@ -840,7 +843,7 @@ proc renderLineSegmentWithSelection*(
         # No guides in the diff viewer: +/- markers and synthetic
         # side-by-side rows make the leading-whitespace analysis misfire.
         if ctx.windowMode != EditorMode.DiffViewer and not lineCtx.undecorated and
-            e.shouldShowIndentationGuide(indentInfo, leftCell + displayX, col):
+            e.shouldShowIndentationGuide(indentInfo, leftCell + displayX, col, tabStop):
           let guideStyle = indentationLineStyle().merge(bgOnly(cellStyle.bg))
           buffer.setCell(screenX + displayX, screenY, "│", 1, guideStyle)
         else:
@@ -885,7 +888,7 @@ proc renderLineSegmentWithSelection*(
       afterFiller = true
     elif cellRune == ' '.Rune and ctx.windowMode != EditorMode.DiffViewer and
         not lineCtx.undecorated and
-        e.shouldShowIndentationGuide(indentInfo, leftCell + displayX, col):
+        e.shouldShowIndentationGuide(indentInfo, leftCell + displayX, col, tabStop):
       if screenX + displayX < ctx.windowRightEdge:
         let guideStyle = indentationLineStyle().merge(bgOnly(style.bg))
         buffer.setCell(screenX + displayX, screenY, "│", 1, guideStyle)
@@ -1088,7 +1091,7 @@ proc renderWindowLineWrapped*(
   if screenY >= maxScreenY:
     return
 
-  let tabStop = e.tabStop
+  let tabStop = e.state.tabStop(window.buffer)
 
   # Skip leading wrap segments scrolled off the top (partial first line). Keep
   # wrapLineCount advancing so the resumed first visible row is treated as a
@@ -1210,7 +1213,7 @@ proc renderWindowLineNoWrap*(
   # the line start.
   let
     leftCell = window.viewport.leftCell
-    shown = line.shownFrom(leftCell, cellBudget, e.tabStop)
+    shown = line.shownFrom(leftCell, cellBudget, e.state.tabStop(window.buffer))
     lineEnd = shared.charLen
   e.renderLineSegmentWithSelection(
     window.buffer,
@@ -1312,7 +1315,7 @@ proc rowLayoutOf(e: Editor, window: EditorWindow, lineNumOffset: int): RowLayout
     window.wrapCountCache,
     e.lineWrap,
     e.wrapWidth(window, lineNumOffset),
-    e.tabStop,
+    e.state.tabStop(window.buffer),
   )
 
 proc renderScrollbar*(
@@ -1474,7 +1477,7 @@ proc renderWindow*(
     blockArea:
       if window.mode == EditorMode.VisualBlock:
         window.buffer.blockArea(
-          window.visualSelection, e.tabStop, measureWidest = false
+          window.visualSelection, e.state.tabStop(window.buffer), measureWidest = false
         )
       else:
         BlockArea(),

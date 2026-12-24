@@ -2421,7 +2421,7 @@ suite "shouldShowIndentationGuide - Detailed":
     e.state.showIndentationLines = false
     let info = IndentInfo(leadingWhitespaceEnd: 7, hasContent: true)
 
-    check e.shouldShowIndentationGuide(info, 4, 2) == false
+    check e.shouldShowIndentationGuide(info, 4, 2, e.tabStop) == false
 
   test "No guide at displayX 0":
     let e = createTestEditor()
@@ -2429,7 +2429,7 @@ suite "shouldShowIndentationGuide - Detailed":
     e.state.tabStop = 2
     let info = IndentInfo(leadingWhitespaceEnd: 7, hasContent: true)
 
-    check e.shouldShowIndentationGuide(info, 0, 0) == false
+    check e.shouldShowIndentationGuide(info, 0, 0, e.tabStop) == false
 
   test "Guide at tabStop multiples":
     let e = createTestEditor()
@@ -2438,9 +2438,9 @@ suite "shouldShowIndentationGuide - Detailed":
     let info = IndentInfo(leadingWhitespaceEnd: 11, hasContent: true)
 
     # displayX=4 is a multiple of 4
-    check e.shouldShowIndentationGuide(info, 4, 3) == true
+    check e.shouldShowIndentationGuide(info, 4, 3, e.tabStop) == true
     # displayX=8 is a multiple of 4
-    check e.shouldShowIndentationGuide(info, 8, 7) == true
+    check e.shouldShowIndentationGuide(info, 8, 7, e.tabStop) == true
 
   test "No guide at non-tabStop positions":
     let e = createTestEditor()
@@ -2448,10 +2448,10 @@ suite "shouldShowIndentationGuide - Detailed":
     e.state.tabStop = 4
     let info = IndentInfo(leadingWhitespaceEnd: 11, hasContent: true)
 
-    check e.shouldShowIndentationGuide(info, 1, 0) == false
-    check e.shouldShowIndentationGuide(info, 2, 1) == false
-    check e.shouldShowIndentationGuide(info, 3, 2) == false
-    check e.shouldShowIndentationGuide(info, 5, 4) == false
+    check e.shouldShowIndentationGuide(info, 1, 0, e.tabStop) == false
+    check e.shouldShowIndentationGuide(info, 2, 1, e.tabStop) == false
+    check e.shouldShowIndentationGuide(info, 3, 2, e.tabStop) == false
+    check e.shouldShowIndentationGuide(info, 5, 4, e.tabStop) == false
 
   test "No guide when hasContent is false":
     let e = createTestEditor()
@@ -2459,8 +2459,8 @@ suite "shouldShowIndentationGuide - Detailed":
     e.state.tabStop = 2
     let info = IndentInfo(leadingWhitespaceEnd: -1, hasContent: false)
 
-    check e.shouldShowIndentationGuide(info, 2, 1) == false
-    check e.shouldShowIndentationGuide(info, 4, 3) == false
+    check e.shouldShowIndentationGuide(info, 2, 1, e.tabStop) == false
+    check e.shouldShowIndentationGuide(info, 4, 3, e.tabStop) == false
 
   test "No guide past leadingWhitespaceEnd":
     let e = createTestEditor()
@@ -2469,9 +2469,9 @@ suite "shouldShowIndentationGuide - Detailed":
     let info = IndentInfo(leadingWhitespaceEnd: 3, hasContent: true)
 
     # charIdx=4 is past whitespace end (3)
-    check e.shouldShowIndentationGuide(info, 4, 4) == false
+    check e.shouldShowIndentationGuide(info, 4, 4, e.tabStop) == false
     # charIdx=5 is past whitespace end
-    check e.shouldShowIndentationGuide(info, 6, 5) == false
+    check e.shouldShowIndentationGuide(info, 6, 5, e.tabStop) == false
 
   test "No guide for negative charIdx":
     let e = createTestEditor()
@@ -2479,7 +2479,7 @@ suite "shouldShowIndentationGuide - Detailed":
     e.state.tabStop = 2
     let info = IndentInfo(leadingWhitespaceEnd: 5, hasContent: true)
 
-    check e.shouldShowIndentationGuide(info, 2, -1) == false
+    check e.shouldShowIndentationGuide(info, 2, -1, e.tabStop) == false
 
 suite "getSelectionStyle - Basic":
   test "Returns cursor style at cursor position":
@@ -5441,6 +5441,35 @@ suite "renderWindow - Visual block over screen cells":
     check buffer[2, 1].style.bg == visBg
     check buffer[3, 1].style.bg == visBg
     check buffer[4, 1].style.bg != visBg
+
+suite "Tab width of a window's own buffer":
+  proc twoTabWidths(lineWrap: bool): tuple[e: Editor, other: EditorWindow] =
+    ## The active window at 'tabstop' 4 beside `other`, whose buffer has 8.
+    let e = createTestEditor()
+    e.state.lineWrap = lineWrap
+    e.state.showSidebar = false
+    e.state.showLineNumbers = false
+    e.state.scrollbar = false
+    e.state.showIndentationLines = false
+    let otherBuffer = newTextBuffer("\tx\n")
+    otherBuffer.localIndent.tabStop = some(8)
+    e.tabStop = 4
+    let other = EditorWindow(
+      viewBuffer: otherBuffer,
+      viewport: ViewPort(width: 40, height: 10),
+      wrapCountCache: WrapCountCache(),
+    )
+    (e, other)
+
+  test "A window not focused draws and lays out its tabs at its buffer's width":
+    for lineWrap in [false, true]:
+      let (e, other) = twoTabWidths(lineWrap)
+      var buffer = createTestBuffer()
+      e.renderWindow(buffer, other, 0, false, true)
+      check buffer[4, 0].symbol == " "
+      check buffer[8, 0].symbol == "x"
+      check e.rowLayoutFor(other.buffer, 40, 0, other.wrapCountCache).tabStop == 8
+      check e.rowLayoutFor(e.activeBuffer, 40, 0, other.wrapCountCache).tabStop == 4
 
 suite "newLineStyleContext - URI underline":
   proc uriEditor(text: string): Editor =

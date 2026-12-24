@@ -249,8 +249,10 @@ proc applyEditorConfig*(buffer: TextBuffer, props: Table[string, string]) =
 
 proc applyEditorConfigToBuffer*(buffer: TextBuffer, config: EditorConfig) =
   ## Convenience proc that gets EditorConfig properties and applies them
-  ## to a buffer. Does nothing if EditorConfig is disabled or buffer has no path.
+  ## to a buffer. Drops the overrides of an earlier call if EditorConfig is
+  ## disabled or buffer has no path.
   if not config.editorConfig.enable or buffer.fullPath.isNone:
+    buffer.editorConfig = none(BufferEditorConfig)
     buffer.noteSettingIssues(@[])
     return
 

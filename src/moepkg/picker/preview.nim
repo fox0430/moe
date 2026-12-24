@@ -487,7 +487,7 @@ proc advancePreviewMatches*(
       dropPreviewMatches()
     matches = PreviewMatches()
     return
-  let key = view.previewMatchKey(width, rect.height, e.tabStop)
+  let key = view.previewMatchKey(width, rect.height, e.state.tabStop(view.buffer))
   let now = getMonoTime()
   if matches.key == key and matches.ticket == 0 and
       (matches.askAgainAt.isNone or now < matches.askAgainAt.get):

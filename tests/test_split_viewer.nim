@@ -861,6 +861,26 @@ template checkNoModeState(win: EditorWindow) =
   check win.modeState.kind == mskNone
 
 suite "Split viewer - with a DiffViewer over it":
+  test "the diff and the debug viewer go by the file's own 'tabstop'":
+    let (e, path) = editorOnFile("moe_sv_diff_tabstop.txt")
+    defer:
+      removeFile(path)
+    e.tabStop = 8
+    e.config.standard.tabStop = 2
+    e.run(HandlerResult(kind: hrDebug))
+    require e.activeWindow.modeState.kind == mskDebug
+    e.state.timing.lastDebugUpdate = getMonoTime() - initDuration(seconds = 10)
+    e.maybeUpdateDebugBuffer()
+    var shown = ""
+    for i in 0 ..< e.activeWindow.buffer.len:
+      let line = e.activeWindow.buffer.getLine(i)
+      if "tabStop" in line:
+        shown = line
+    check shown.endsWith("8")
+    e.run(HandlerResult(kind: hrDebugViewerQuit))
+    let win = e.openBackupDiff()
+    check win.modeState.diffViewer.tabStop == 8
+
   test ":vsplit in the diff opens the diff again over its own backup manager":
     let (e, path) = editorOnFile("moe_sv_diff_vsplit.txt")
     defer:

@@ -103,7 +103,7 @@ suite "Insert Commands - rebuiltIndent":
       state.expandTab = c.et
 
       checkpoint $c
-      check state.rebuiltIndent(c.indent, steps = 1) == c.want
+      check state.rebuiltIndent(nil, c.indent, steps = 1) == c.want
 
   test "an indent keeps its width and is rebuilt":
     type Case = tuple[ts: int, et: bool, indent, want: string]
@@ -121,33 +121,51 @@ suite "Insert Commands - rebuiltIndent":
       state.expandTab = c.et
 
       checkpoint $c
-      check state.rebuiltIndent(c.indent) == c.want
+      check state.rebuiltIndent(nil, c.indent) == c.want
 
 suite "Insert Commands - effectiveShiftWidth":
   test "Returns shiftWidth when set":
     let state = createTestState()
     state.tabStop = 8
     state.shiftWidth = 4
-    check effectiveShiftWidth(state) == 4
+    check state.effectiveShiftWidth(nil) == 4
 
   test "Falls back to tabStop when shiftWidth is 0":
     let state = createTestState()
     state.tabStop = 8
     state.shiftWidth = 0
-    check effectiveShiftWidth(state) == 8
+    check state.effectiveShiftWidth(nil) == 8
 
 suite "Insert Commands - effectiveSoftTabStop":
   test "Returns softTabStop when set":
     let state = createTestState()
     state.tabStop = 8
     state.softTabStop = 4
-    check effectiveSoftTabStop(state) == 4
+    check state.effectiveSoftTabStop(nil) == 4
 
   test "Falls back to tabStop when softTabStop is 0":
     let state = createTestState()
     state.tabStop = 8
     state.softTabStop = 0
-    check effectiveSoftTabStop(state) == 8
+    check state.effectiveSoftTabStop(nil) == 8
+
+suite "Insert Commands - indent settings of the edited buffer":
+  test "an edit follows its buffer, not the active window's":
+    let
+      state = createTestState()
+      active = newTextBuffer()
+      edited = newTextBuffer("a\n")
+    state.activeWindow.setView(active)
+    active.editorConfig =
+      some(BufferEditorConfig(tabStop: some(8), expandTab: some(false)))
+    edited.editorConfig = some(
+      BufferEditorConfig(tabStop: some(4), shiftWidth: some(3), expandTab: some(true))
+    )
+
+    check edited.shiftLines(state, 0, 0, left = false).isOk
+    check edited.getLine(0) == "   a"
+    check state.rebuiltIndent(edited, "\t") == "    "
+    check state.effectiveSoftTabStop(edited) == 4
 
 suite "Insert Commands - shiftLines with shiftWidth":
   test "Indent uses shiftWidth when set":

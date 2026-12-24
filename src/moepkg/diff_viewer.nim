@@ -58,7 +58,7 @@ const MaxWordDiffLineLength* = 4096
 
 const DefaultDiffTabStop* = 2
   ## Fallback tab width for side-by-side rows; production callers pass
-  ## e.tabStop.
+  ## the source file's own 'tabstop'.
 
 const MaxSyntaxHighlightFileSize* = 512 * 1024
   ## Skip side-by-side syntax highlighting above this file size. Tokenizing

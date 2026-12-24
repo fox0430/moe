@@ -347,7 +347,11 @@ proc centerCursorLine*(e: Editor, win: EditorWindow) =
   if win.cursor.line == 0:
     return
   initRowLayout(
-    win.buffer, win.wrapCountCache, e.lineWrap, e.textAreaWidth(win), e.tabStop
+    win.buffer,
+    win.wrapCountCache,
+    e.lineWrap,
+    e.textAreaWidth(win),
+    e.state.tabStop(win.buffer),
   )
     .scrollViewportToCursor(
       win.viewport,

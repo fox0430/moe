@@ -556,9 +556,8 @@ flag2(showSyntaxChecker, bool, syntaxChecker, enable)
 flag2(lineWrap, bool, standard, lineWrap)
 flag2(softTabStop, int, standard, softTabStop)
 
-# tabStop / shiftWidth / expandTab: delegate to EditorState so the per-buffer
-# .editorconfig override is updated alongside the global config, matching the
-# custom setters in types.nim.
+# tabStop / shiftWidth / expandTab: delegate to EditorState, where a buffer's `:set`
+# wins over its .editorconfig, and that over the global config.
 proc tabStop*(e: Editor): int =
   e.state.tabStop
 

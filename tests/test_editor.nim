@@ -5360,11 +5360,11 @@ suite "Editor - addCommandAlias/removeCommandAlias":
 
     check "q" notin e.commandLineParser.aliases
 
-suite "Editor - tab/indent setters sync .editorconfig override":
+suite "Editor - tab/indent setters under .editorconfig":
   # Regression: Editor-layer setters used to write only config.standard.*,
-  # leaving buf.editorConfig unchanged. Since the getter prefers the override,
-  # a write via `e.tabStop = v` was silently overshadowed on read.
-  test "tabStop= updates both the config and the buffer override":
+  # and the getter prefers .editorconfig, so a write via `e.tabStop = v` was
+  # silently overshadowed on read.
+  test "tabStop= wins in the buffer and leaves what .editorconfig said":
     let e = createTestEditor()
     let buf = e.activeBuffer()
     buf.editorConfig = some(BufferEditorConfig(tabStop: some(2)))
@@ -5372,10 +5372,11 @@ suite "Editor - tab/indent setters sync .editorconfig override":
     e.tabStop = 8
 
     check e.config.standard.tabStop == 8
-    check buf.editorConfig.get.tabStop == some(8)
+    check buf.localIndent.tabStop == some(8)
+    check buf.editorConfig.get.tabStop == some(2)
     check e.tabStop == 8
 
-  test "shiftWidth= updates both the config and the buffer override":
+  test "shiftWidth= wins in the buffer and leaves what .editorconfig said":
     let e = createTestEditor()
     let buf = e.activeBuffer()
     buf.editorConfig = some(BufferEditorConfig(shiftWidth: some(2)))
@@ -5383,10 +5384,11 @@ suite "Editor - tab/indent setters sync .editorconfig override":
     e.shiftWidth = 8
 
     check e.config.standard.shiftWidth == 8
-    check buf.editorConfig.get.shiftWidth == some(8)
+    check buf.localIndent.shiftWidth == some(8)
+    check buf.editorConfig.get.shiftWidth == some(2)
     check e.shiftWidth == 8
 
-  test "expandTab= updates both the config and the buffer override":
+  test "expandTab= wins in the buffer and leaves what .editorconfig said":
     let e = createTestEditor()
     let buf = e.activeBuffer()
     buf.editorConfig = some(BufferEditorConfig(expandTab: some(false)))
@@ -5394,8 +5396,46 @@ suite "Editor - tab/indent setters sync .editorconfig override":
     e.expandTab = true
 
     check e.config.standard.expandTab == true
-    check buf.editorConfig.get.expandTab == some(true)
+    check buf.localIndent.expandTab == some(true)
+    check buf.editorConfig.get.expandTab == some(false)
     check e.expandTab == true
+
+  test "a set value stays in its buffer when the global one changes":
+    for editorConfig in [
+      none(BufferEditorConfig), some(BufferEditorConfig(expandTab: some(true)))
+    ]:
+      let e = createTestEditor()
+      e.activeBuffer.editorConfig = editorConfig
+      let other = newTextBuffer()
+
+      e.shiftWidth = 8
+      check e.state.shiftWidth(other) == 8
+      e.config.standard.shiftWidth = 4
+      check e.shiftWidth == 8
+      check e.state.shiftWidth(other) == 4
+
+  test "a file loaded into the buffer drops what :set gave it":
+    let dir = getTempDir() / "moe_test_load_drops_set_indent"
+    createDir(dir)
+    defer:
+      removeDir(dir)
+    writeFile(dir / ".editorconfig", "root = true\n\n[*]\nindent_size = 2\n")
+    writeFile(dir / "a.txt", "a\n")
+
+    let e = createTestEditor()
+    e.tabStop = 8
+    e.shiftWidth = 8
+    check e.loadFile(dir / "a.txt").isOk
+    check e.activeBuffer.localIndent == LocalIndent()
+    check e.shiftWidth == 2
+    check e.tabStop == 2
+
+  test "a second set wins over the first":
+    let e = createTestEditor()
+    e.activeBuffer.editorConfig = some(BufferEditorConfig(tabStop: some(2)))
+    e.tabStop = 8
+    e.tabStop = 4
+    check e.tabStop == 4
 
 suite "Editor - handler CommandContext sees live config after applyConfigSettings":
   # Regression: handlers used to snapshot Clipboard/SmoothScroll/Notification at
