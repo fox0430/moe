@@ -431,7 +431,7 @@ proc writeBeforeQuit(
   of qwNothing:
     ok(QuitWrite())
   of qwConfig:
-    let written = e.writeConfigFile()
+    let written = e.writeConfigFile(r.forceQuitAfterSave)
     if written.isErr:
       return err(QuitWriteRefusal(message: written.error.saveFailedMessage))
     ok(QuitWrite(wrote: "Config saved: " & written.get))
@@ -673,7 +673,7 @@ proc processSaveResult*(e: Editor, r: HandlerResult, activeBuffer: TextBuffer) =
   if e.state.mode == EditorMode.Config and r.saveFilename.isSome:
     e.state.failCommand(ConfigTakesNoFileName)
   elif e.state.mode == EditorMode.Config:
-    let written = e.writeConfigFile()
+    let written = e.writeConfigFile(r.forceSave)
     if written.isOk:
       e.state.statusMessage = "Config saved: " & written.get
       logInfo("config", "Config saved: " & written.get)

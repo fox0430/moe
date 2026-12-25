@@ -953,6 +953,13 @@ current settings interactively; press <kbd>**Enter**</kbd> (or
 <kbd>**l**</kbd> / <kbd>**Space**</kbd>) on the selected row to toggle a
 bool, open the enum popup, or start editing an int/float/string/color.
 
+`:w` saves the settings to `moerc.toml`. Settings changed in the file since moe
+read it, such as by an editor or another moe, are kept unless you changed the
+same ones, a list counting as one setting; without `liveReloadOfConf` they take
+effect at the next start. A file rewritten loses its comments. A file that does
+not parse is left alone. `:wq`, `:x` and `:putconfigfile` save the same way. With
+a `!`, each of them writes the settings in use without looking at the file.
+
 <!-- AUTO-GEN:start ConfigMode -->
 | Keys | Description |
 |:---|:---|
@@ -1101,7 +1108,8 @@ bool, open the enum popup, or start editing an int/float/string/color.
 | `lspcallhierarchyincoming` | Show incoming calls (callers) at cursor |
 | `lspcallhierarchyoutgoing` | Show outgoing calls (callees) at cursor |
 | `help` | Open this help |
-| `putconfigfile` | Put a sample configuration file in ~/.config/moe |
+| `putconfigfile` | Write the settings to the configuration file |
+| `putconfigfile!` | Write the settings to the configuration file, dropping what changed in it outside |
 | `moerc` | Open the configuration file (moerc.toml) for editing |
 | `quickrun` | Quick run |
 | `recent` | Open recent file selection mode (Only supported on Linux) |

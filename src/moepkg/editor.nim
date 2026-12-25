@@ -138,6 +138,9 @@ proc newEditor*(
   # the load is still a change. A config not loaded from files watches them as
   # they are now, with its own theme.
   var configSources = sources
+  if sources.savedSettings.isSome:
+    # A setting given on the command line is not one changed in moe.
+    configSources.savedSettings.get.settings = configText(editorConfig)
   if not sources.fromLoad:
     configSources.themeSetting = some(editorConfig.theme)
     if editorConfig.standard.liveReloadOfConf:

@@ -71,6 +71,16 @@ type
       ## What the config in use was built from; none when it failed to load
       ## with nothing to keep.
 
+  SavedSettings* = object
+    ## The settings in use as moerc.toml last gave or took them: what differs
+    ## now was changed in moe.
+    settings*: string
+      ## As moe writes them. Loading the file again later could give others: a
+      ## dir it names may be there or not.
+    content*: Option[string]
+      ## The file these are all the settings of, "" for none; none when it holds
+      ## others too, kept from outside.
+
   ConfigSources* = object
     ## What the config in use was built from: the result of the last load
     ## put in use, with only one role replaced since by moe's own writes,
@@ -79,6 +89,12 @@ type
     config*: InUseFile
       ## The moerc.toml in use, which a failure, an emptied or a missing one
       ## keeps; its dir is where saves go and relative paths are taken from.
+    savedSettings*: Option[SavedSettings]
+      ## None when unknown, as for an editor given its config, which a save
+      ## writes whole.
+    emptied*: Option[string]
+      ## What moerc.toml held with changes from outside when a failed save had to
+      ## empty it: the next save takes the empty file as still holding it.
     keyMapping*: InUseFile ## The keybindings.toml in use.
     grammars*: Table[string, string] ## The content of each grammar in use.
     theme*: InUseFile

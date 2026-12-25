@@ -817,7 +817,7 @@ proc handleCommandModeInput*(
   of claConfig:
     HandlerResult(kind: hrConfig)
   of claPutConfigFile:
-    HandlerResult(kind: hrPutConfigFile)
+    HandlerResult(kind: hrPutConfigFile, forcePutConfig: cmdResult.forcePutConfig)
   of claMan:
     HandlerResult(kind: hrMan, hrManPage: cmdResult.manPage)
   of claTheme:

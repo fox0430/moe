@@ -99,7 +99,7 @@ type
     claBuild # :build (build current buffer)
     claDebug # :debug (open debug mode)
     claConfig # :config (open configuration mode)
-    claPutConfigFile # :putconfigfile (write sample config file)
+    claPutConfigFile # :putconfigfile (write the settings to the config file)
     claMan # :man (show manual page)
     claTheme # :theme (show or change color theme)
     claLspLog # :lsplog (open LSP log viewer)
@@ -304,7 +304,7 @@ type
     of claConfig:
       discard
     of claPutConfigFile:
-      discard
+      forcePutConfig*: bool # true for :putconfigfile!
     of claMan:
       manPage*: string # Manual page name
     of claTheme:

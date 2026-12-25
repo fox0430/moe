@@ -164,7 +164,7 @@ type
     hrConfig # Open configuration mode (:conf)
     hrConfigQuit # Close config mode and return to previous mode
     hrConfigSaveConfig # Save configuration to file
-    hrPutConfigFile # Write sample config file (:putConfigFile)
+    hrPutConfigFile # Write the settings to the config file (:putConfigFile)
     hrMan # Show manual page (:man)
     hrTheme # Show or change color theme (:theme)
     hrLspLog # Open LSP log viewer (:lspLog)
@@ -454,7 +454,7 @@ type
     of hrConfigSaveConfig:
       discard
     of hrPutConfigFile:
-      discard
+      forcePutConfig*: bool
     of hrMan:
       hrManPage*: string
     of hrTheme:

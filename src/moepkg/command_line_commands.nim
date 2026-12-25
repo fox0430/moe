@@ -1104,12 +1104,17 @@ const CommandLineCommandTable*: seq[CommandLineCommandSpec] = @[
   ),
   CommandLineCommandSpec(
     name: "putconfigfile",
-    completionDescription: "Put a sample configuration file in ~/.config/moe",
+    completionDescription: "Write the settings to the configuration file",
     helpEntries: @[
       HelpEntry(
         syntax: "putconfigfile",
-        description: "Put a sample configuration file in ~/.config/moe",
-      )
+        description: "Write the settings to the configuration file",
+      ),
+      HelpEntry(
+        syntax: "putconfigfile!",
+        description:
+          "Write the settings to the configuration file, dropping what changed in it outside",
+      ),
     ],
     action: some(claPutConfigFile),
     isCanonicalLong: true,
