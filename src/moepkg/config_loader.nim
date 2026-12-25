@@ -48,6 +48,7 @@ when defined(moe.matter) or defined(features.moe.matter):
 import
   config_loader/[
     base,
+    merge,
     save_base,
     simple,
     debug,
@@ -59,6 +60,7 @@ import
     quick_run as quickRunLoader,
     filetype as filetypeLoader,
     picker as pickerLoader,
+    write_or_restore,
   ]
 export
   base, save_base, simple, debug, lsp, themeLoader, keymapping, user_commands,
@@ -302,6 +304,29 @@ proc loadKept(path, content: string): EditorConfig =
   discard parseConfig(path, content, toml)
   buildConfig(toml, quiet)
 
+proc configText*(config: EditorConfig): string =
+  ## `config` as a moerc.toml.
+  var lines: seq[string] = @[]
+
+  # Serialize every {.cfgSection.} section of EditorConfig (in field-declaration
+  # order). This single macro call expands to one `appendXxxToml`-equivalent per
+  # section, derived from the type, so it cannot drift from the loader dispatch
+  # above. Sections without {.cfgSection.} are appended by hand afterwards.
+  generateSectionSerializers(lines, config, EditorConfig)
+
+  appendThemeToml(lines, config.theme)
+  appendLspToml(lines, config.lsp)
+  appendKeyMappingToml(lines, config.keyMapping)
+  appendDebugToml(lines, config.debug)
+  appendCommandAliasesToml(lines, config.commandAliases)
+  appendShellCommandsToml(lines, config.shellCommands)
+  appendDisabledCommandAliasesToml(lines, config.disabledCommandAliases)
+  appendQuickRunToml(lines, config.quickRun)
+  appendHookToml(lines, config.hooks)
+  appendFiletypeToml(lines, config.filetype, config.filetypeExtensions)
+
+  lines.join("\n")
+
 proc loadConfigSources*(prior = ConfigSources(), followConfig = true): LoadedConfig =
   ## Load configuration from the default location, and the optional
   ## dedicated keymap file (keybindings.toml).
@@ -347,6 +372,23 @@ proc loadConfigSources*(prior = ConfigSources(), followConfig = true): LoadedCon
       result.issues[cfrConfig].addLoadFailure("config", "", failure)
       reader.next.config = InUseFile(path: found.path)
 
+  # Settings in use stay while moerc.toml has nothing new, and those of an
+  # editor given its config never came from it.
+  reader.next.savedSettings =
+    if not followConfig or
+        (prior.themeSetting.isSome and (not fresh or found.content == kept)):
+      prior.savedSettings
+    else:
+      some(
+        SavedSettings(
+          content: some(reader.next.config.content.get("")),
+          settings: configText(result.config),
+        )
+      )
+
+  if not fresh:
+    reader.next.emptied = prior.emptied
+
   let configDir = reader.next.configDir
   when defined(moe.matter) or defined(features.moe.matter):
     var entryIssues = newValidationResult()
@@ -390,38 +432,106 @@ proc loadConfig*(): Result[(EditorConfig, ValidationResult), string] =
 
 type OwnWrite* = tuple[path: string, role: ConfigFileRole, content: string]
 
+type OutsideSettings* = object
+  ## A moerc.toml holding other settings than moe loaded from it or saved.
+  content*: string ## The file, whether its settings are valid or not.
+  base: string ## The settings moe had then, as `configText`.
+
+proc readOutsideSettings*(
+    path: string,
+    saved: Option[SavedSettings],
+    config: EditorConfig,
+    emptied = none(string),
+): Result[Option[OutsideSettings], string] =
+  ## What the moerc.toml at `path` holds by now if it changed since `saved`, or
+  ## why it cannot be kept with the settings of `config` on top. None for one
+  ## that is gone or empty, or that cannot be read, which writing it tells. One
+  ## that a failed save left empty counts as holding `emptied`, what it had
+  ## before.
+  type Outside = Result[Option[OutsideSettings], string]
+  let
+    read = readStamped(path)
+    content =
+      if read.stamp.state == fsEmpty:
+        emptied.get("")
+      else:
+        read.content.get("")
+  if saved.isNone or content.strip.len == 0 or saved.get.content == some(content):
+    return Outside.ok(none(OutsideSettings))
+  var toml, again: TomlValueRef
+  let failure = parseConfig(path, content, toml)
+  if failure.len > 0:
+    return Outside.err(failure)
+  let outside = OutsideSettings(content: content, base: saved.get.settings)
+  if configText(config) == outside.base:
+    # Nothing to put on top, so the file is written as it is.
+    return Outside.ok(some(outside))
+  let loss = parsingLoss(content)
+  if loss.len > 0:
+    return Outside.err(loss)
+  if parseConfig(path, tomlText(toml), again).len > 0 or not sameValue(again, toml):
+    return Outside.err("Cannot write back what changed in the file")
+  Outside.ok(some(outside))
+
+proc mergedText(outside: OutsideSettings, config: EditorConfig, path: string): string =
+  ## The file of `outside` with the settings changed in `config` on top: as it
+  ## is, comments and all, when that changes nothing.
+  let
+    disk = parseTomlText(outside.content, path)
+    before = tomlText(disk)
+  mergeChanges(
+    disk, parseTomlText(outside.base, path), parseTomlText(configText(config), path)
+  )
+  result = tomlText(disk)
+  if result == before:
+    result = outside.content
+
+proc holdsSettingsOf*(content, path: string, config: EditorConfig): bool =
+  ## Whether loading `content` gives the settings of `config`, with nothing to
+  ## report.
+  try:
+    var issues = newValidationResult()
+    let loaded = buildConfig(parseTomlText(content, path), issues)
+    issues.errors.len == 0 and configText(loaded) == configText(config)
+  except CatchableError:
+    false
+
+proc isSameTheme(a, b: ThemeConfig, configDir: string): bool =
+  ## Whether `a` and `b` name the same theme, however its path is spelled.
+  a.kind == b.kind and
+    resolveThemePath(a.path, configDir) == resolveThemePath(b.path, configDir)
+
 proc saveConfigToToml*(
-    config: EditorConfig, path: string, written: var seq[OwnWrite]
+    config: EditorConfig,
+    path: string,
+    written: var seq[OwnWrite],
+    outside = none(OutsideSettings),
 ): Result[void, string] =
   ## Save configuration to a TOML file, and the theme file if its colors were
-  ## edited. Each file written, even by a save that fails, goes in `written`;
+  ## edited. Of the settings `outside` has, only those changed in moe are
+  ## replaced. Each file written, even by a save that fails, goes in `written`;
   ## a moerc.toml that does not parse back is left out, so that the next check
   ## reads it and says so.
-  var lines: seq[string] = @[]
-
-  # Serialize every {.cfgSection.} section of EditorConfig (in field-declaration
-  # order). This single macro call expands to one `appendXxxToml`-equivalent per
-  # section, derived from the type, so it cannot drift from the loader dispatch
-  # above. Sections without {.cfgSection.} are appended by hand afterwards.
-  generateSectionSerializers(lines, config, EditorConfig)
-
-  appendThemeToml(lines, config.theme)
-  appendLspToml(lines, config.lsp)
-  appendKeyMappingToml(lines, config.keyMapping)
-  appendDebugToml(lines, config.debug)
-  appendCommandAliasesToml(lines, config.commandAliases)
-  appendShellCommandsToml(lines, config.shellCommands)
-  appendDisabledCommandAliasesToml(lines, config.disabledCommandAliases)
-  appendQuickRunToml(lines, config.quickRun)
-  appendHookToml(lines, config.hooks)
-  appendFiletypeToml(lines, config.filetype, config.filetypeExtensions)
+  # Absolute, as a theme path is resolved against it to tell where it is.
+  let configDir = absoluteName(path).parentDir
+  var
+    content = configText(config)
+    # Whether the file is to name the theme in use, and so one missing matters.
+    namesTheme = true
+  if outside.isSome:
+    try:
+      content = outside.get.mergedText(config, path)
+      var quiet = newValidationResult()
+      namesTheme = isSameTheme(
+        buildConfig(parseTomlText(content, path), quiet).theme, config.theme, configDir
+      )
+    except CatchableError as e:
+      return Result[void, string].err("Failed to write config file: " & e.msg)
 
   # A save never creates a theme file outside a moe config dir: a missing one
   # there, relative or not, is refused before anything is written, as edited
   # colors would create it. Pre-existing paths stay permissive.
-  # Absolute, as a theme path is resolved against it to tell where it is.
-  let configDir = absoluteName(path).parentDir
-  if config.theme.kind == tkConfig and config.theme.path.len > 0 and
+  if namesTheme and config.theme.kind == tkConfig and config.theme.path.len > 0 and
       not fileExists(resolveThemePath(config.theme.path, configDir)) and
       not isThemePathAllowed(resolveThemePath(config.theme.path, configDir)):
     return Result[void, string].err(
@@ -437,9 +547,10 @@ proc saveConfigToToml*(
       return Result[void, string].err("Failed to create directory: " & e.msg)
 
   # Write to file
-  let content = lines.join("\n")
   try:
-    writeFile(path, content)
+    let saved = writeOrRestore(path, content)
+    if saved.isErr:
+      return Result[void, string].err("Failed to write config file: " & saved.error)
     # What a broken moerc.toml loads from later, so only one that parses.
     var toml: TomlValueRef
     if parseConfig(path, content, toml).len == 0:
@@ -454,8 +565,16 @@ proc saveConfigToToml*(
   # file's comments, formatting and outside edits.
   if config.theme.kind == tkConfig and config.theme.path.len > 0:
     let themePath = resolveThemePath(config.theme.path, configDir)
-    let seed = not fileExists(themePath) and seedsMissingTheme(config.theme.path)
-    if seed or themeColorsEdited():
+    let
+      isMissing = not fileExists(themePath)
+      seed = isMissing and seedsMissingTheme(config.theme.path)
+    if isMissing and not namesTheme:
+      if themeColorsEdited():
+        return Result[void, string].err(
+          "Theme colors not saved: " & themePath & " is gone, and the file names " &
+            "another theme"
+        )
+    elif seed or themeColorsEdited():
       # Colors that came from no theme file are written as a seeded file is
       let source =
         if themeFileColors.isNone:

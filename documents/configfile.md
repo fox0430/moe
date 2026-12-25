@@ -1604,7 +1604,7 @@ Available command names:
 | build | Build |
 | debug | Debug mode |
 | config | Configuration mode |
-| putconfigfile | Write sample config file |
+| putconfigfile | Write the settings to the config file |
 | man | Show manual |
 | theme | Show or change theme |
 | terminal | Open terminal |

@@ -56,7 +56,8 @@ const
 
 proc parseTomlText*(content, path: string): TomlValueRef =
   ## `parseString`, with 2^63 raised as a ValueError: parsetoml reports other
-  ## integers out of range, but lets an OverflowDefect out for this one.
+  ## integers out of range, but lets an OverflowDefect out for this one. So with
+  ## any other Defect, such as for a table header under an empty array.
   let stream = newStringStream(content)
   defer:
     stream.close()
@@ -72,6 +73,10 @@ proc parseTomlText*(content, path: string): TomlValueRef =
       line = before.count('\n') + 1
       column = before.len - before.rfind('\n')
     raise newException(ValueError, &"{path}({line}:{column}) integer out of range")
+  except Defect:
+    # It may have read the end of the line.
+    let line = content[0 ..< max(stream.getPosition - 1, 0)].count('\n') + 1
+    raise newException(ValueError, &"{path}({line}) not valid TOML")
 
 proc parseColorMode*(s: string): ColorMode =
   case s

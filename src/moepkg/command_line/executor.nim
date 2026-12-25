@@ -394,7 +394,8 @@ proc execute*(parser: CommandLineParser, cmd: ParsedCommand): CommandLineResult 
   of claConfig:
     return CommandLineResult(kind: claConfig)
   of claPutConfigFile:
-    return CommandLineResult(kind: claPutConfigFile)
+    return
+      CommandLineResult(kind: claPutConfigFile, forcePutConfig: "force" in cmd.flags)
   of claMan:
     if cmd.args.len > 0:
       return CommandLineResult(kind: claMan, manPage: cmd.args[0])

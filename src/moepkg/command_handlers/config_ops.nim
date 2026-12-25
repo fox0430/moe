@@ -20,7 +20,7 @@
 ## Config mode side effects (entry, exit, save, putConfigFile), split
 ## out of result_processor.nim.
 
-import std/os
+import std/[options, os, sequtils]
 
 import pkg/results
 
@@ -33,24 +33,78 @@ type ConfigWriteError* = object
   backupFailed*: bool ## The copy of the old file failed, so nothing was written.
   reason*: string
 
-proc writeConfigFile*(e: Editor): Result[string, ConfigWriteError] =
+proc restrictLike(path, original: string) =
+  ## Give `path`, created if missing, the permissions of `original` before it
+  ## holds anything, as the settings may have a token.
+  close(open(path, fmAppend))
+  try:
+    # Writable, for the next copy.
+    setFilePermissions(path, getFilePermissions(original) + {fpUserWrite})
+  except OSError as ex:
+    # Another user's file, or a file system without permissions.
+    logDebug("config", "Cannot set permissions of " & path & ": " & ex.msg)
+
+proc writeConfigFile*(e: Editor, force = false): Result[string, ConfigWriteError] =
   ## Write the settings to the config file, backing up the one there first.
-  ## The path written, or why nothing was.
+  ## The path written, or why nothing was. Settings changed in the file since it
+  ## was read stay unless changed here too. With `force` the file is not looked
+  ## at, which one that does not parse takes.
   let configPath = e.state.timing.configSources.configFilePath
-  if fileExists(configPath):
+  var outside = none(OutsideSettings)
+  if not force:
+    let read = readOutsideSettings(
+      configPath, e.state.timing.configSources.savedSettings, e.config,
+      e.state.timing.configSources.emptied,
+    )
+    if read.isErr:
+      return
+        err(ConfigWriteError(reason: read.error & " (add ! to overwrite the file)"))
+    outside = read.get
+  # One a failed save had to empty is what the backup is for.
+  if statFile(configPath).state == fsContent:
+    e.state.timing.configSources.emptied = none(string)
     let backupPath = configPath & ".bac"
     try:
+      backupPath.restrictLike(configPath)
       copyFile(configPath, backupPath)
+      # A full disk goes unnoticed when it only shows as the copy is closed.
+      if not sameFileContent(configPath, backupPath):
+        raise newException(IOError, "cannot write all of " & backupPath)
       logInfo("config", "Backed up existing config to: " & backupPath)
     except CatchableError as ex:
       logError("config", "Failed to backup config: " & ex.msg)
       return err(ConfigWriteError(backupFailed: true, reason: ex.msg))
   var written: seq[OwnWrite]
-  let saveResult = saveConfigToToml(e.config, configPath, written)
+  let saveResult = saveConfigToToml(e.config, configPath, written, outside)
+  # A forced save that fails too leaves what an earlier one had to empty.
+  if statFile(configPath).state != fsEmpty:
+    e.state.timing.configSources.emptied = none(string)
+  elif outside.isSome:
+    e.state.timing.configSources.emptied = some(outside.get.content)
+  let saved = written.filterIt(it.role == cfrConfig)
+  if saved.len > 0:
+    e.state.timing.configSources.savedSettings = some(
+      SavedSettings(
+        settings: configText(e.config),
+        content:
+          if outside.isSome:
+            none(string)
+          else:
+            some(saved[0].content),
+      )
+    )
   # Not a change to reload: that would drop session state such as `:nmap`.
   # Even a failed save may have written some of them.
   for (path, role, content) in written:
-    e.state.timing.configSources.recordWrite(path, role, content)
+    # One written with settings not in use here is recorded as those in use, so
+    # that whatever else it holds from now on is for a reload to load.
+    let inUse =
+      if role == cfrConfig and outside.isSome and
+          not content.holdsSettingsOf(path, e.config):
+        configText(e.config)
+      else:
+        content
+    e.state.timing.configSources.recordWrite(path, role, inUse)
     if role == cfrConfig:
       # moerc.toml is written before the theme file, so it holds [Theme] even
       # when writing the theme fails.
@@ -96,7 +150,7 @@ proc processConfigResult*(e: Editor, r: HandlerResult): bool =
     return true
   of hrPutConfigFile:
     # Write current configuration to file (:putConfigFile)
-    let written = e.writeConfigFile()
+    let written = e.writeConfigFile(r.forcePutConfig)
     if written.isOk:
       e.state.statusMessage = "Config written: " & written.get
       logInfo("config", "Config written: " & written.get)

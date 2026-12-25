@@ -19,14 +19,16 @@
 
 ## Tests for editor_config_reload.nim
 
-import std/[unittest, os, monotimes, times, strutils, sequtils, tables, hashes]
+import
+  std/[unittest, os, json, math, monotimes, times, strutils, sequtils, tables, hashes]
 
-import pkg/results
+import pkg/[parsetoml, results]
 
 import
   ../src/moepkg/
     [editor, config, config_loader, editor_config_reload, lsp_integration, types]
 import ../src/moepkg/color {.all.}
+import ../src/moepkg/config_loader/merge
 import ../src/moepkg/types/editor_types
 import ../src/moepkg/[config_dir, config_sources, key_bindings, registers]
 import ../src/moepkg/command_handlers/[config_ops, theme_preview]
@@ -35,6 +37,8 @@ import config_test_helper, vim_like_test_helper
 
 when defined(posix):
   import std/posix
+when defined(linux):
+  import ../src/moepkg/config_loader/write_or_restore
 when defined(moe.matter) or defined(features.moe.matter):
   import ../src/moepkg/syntax/[matter_backend, tokenizer]
   import matter_test_grammars
@@ -959,6 +963,691 @@ suite "editor_config_reload - watched files":
       e.checkConfigNow()
       check e.state.statusMessage == "Configuration reloaded"
       check e.config.standard.number == true
+
+  template withLoadedEditor(configDir, e, body: untyped) =
+    ## As moe starts, with liveReloadOfConf off.
+    withTempHome(tmpDir):
+      let configDir = tmpDir / ".config" / "moe"
+      createDir(configDir)
+      writeFile(
+        configDir / "moerc.toml",
+        "[Standard]\nnumber = true\n\n[Theme]\nkind = \"default\"\n",
+      )
+      let
+        loaded = loadConfigSources()
+        e = newEditor(loaded.config, loaded.vr, loaded.sources)
+      body
+
+  proc savedConfig(): EditorConfig =
+    loadConfigSources().config
+
+  test "a save keeps what changed in moerc.toml outside, but for what changed here":
+    withLoadedEditor(configDir, e):
+      let path = configDir / "moerc.toml"
+      writeFile(
+        path,
+        "[Standard]\nnumber = false\ntabStop = 3\n\n[CommandAliases]\nfoo = { command = \"write\" }\n",
+      )
+      e.config.standard.tabStop = 7
+      e.config.commandAliases["bar"] = UserCommandEntry(command: "quit")
+      for _ in 0 .. 1:
+        # Saving again does not take the outside changes back.
+        check e.writeConfigFile().isOk
+        let saved = savedConfig()
+        check not saved.standard.number
+        check saved.standard.tabStop == 7
+        check saved.commandAliases["foo"].command == "save"
+        check saved.commandAliases["bar"].command == "quit"
+      # Not in use until loaded.
+      check e.config.standard.number
+
+      # Removed here, or outside.
+      e.config.commandAliases.del "bar"
+      let kept = readFile(path).splitLines.filterIt(not it.startsWith("foo ="))
+      writeFile(path, kept.join("\n"))
+      check e.writeConfigFile().isOk
+      check savedConfig().commandAliases.len == 0
+
+      check e.writeConfigFile(force = true).isOk
+      check savedConfig().standard.number
+
+  test "a save keeps what is wrong in moerc.toml outside for the next load to report":
+    withLoadedEditor(configDir, e):
+      let path = configDir / "moerc.toml"
+      e.config.standard.tabStop = 7
+      check e.writeConfigFile().isOk
+      writeFile(
+        path,
+        "[Standard]\ntabStop = \"8\"\nnumbr = false\nstrange = 2020-01-02T03:04:05Z\n" &
+          "\"a \\\"b\\\\\" = [1.5, 2.0]\n\n[Nowhere]\nx = [{ y = \"\\u0001\" }]\n\n[Empty]\n",
+      )
+      let outside = parseTomlText(readFile(path), path)
+      e.config.standard.number = false
+      check e.writeConfigFile().isOk
+      let written = parseTomlText(readFile(path), path)
+      check not written["Standard"]["number"].getBool(true)
+      written["Standard"].delete("number")
+      check written.toJson == outside.toJson
+      check "Standard.tabStop" in loadConfigSources().vr.errors.mapIt(it.name)
+
+      # Changed here too, it is replaced.
+      e.config.standard.tabStop = 5
+      check e.writeConfigFile().isOk
+      check savedConfig().standard.tabStop == 5
+
+  test "a save with nothing changed here leaves a file changed outside as it is":
+    withLoadedEditor(configDir, e):
+      let path = configDir / "moerc.toml"
+      e.config.commandAliases["foo"] = UserCommandEntry(command: "quit")
+      check e.writeConfigFile().isOk
+      for content in [
+        "# [Standard]\n# number = true\n", "[Standard] # Mine\ntabStop=3\n"
+      ]:
+        writeFile(path, content)
+        for _ in 0 .. 1:
+          check e.writeConfigFile().isOk
+          check readFile(path) == content
+
+      # Never emptied, which would count as a file being rewritten.
+      writeFile(path, "[CommandAliases]\nfoo = { command = \"quit\" }\n")
+      e.config.commandAliases.del "foo"
+      check e.writeConfigFile().isOk
+      check readFile(path).strip == "[CommandAliases]"
+
+  test "a save does not put a command line override over a change outside":
+    withTempHome(tmpDir):
+      let path = tmpDir / ".config/moe/moerc.toml"
+      createDir(path.parentDir)
+      let loaded = loadConfigSources()
+      loaded.config.bufferBackend.kind = bbcRope
+      let e = newEditor(loaded.config, loaded.vr, loaded.sources)
+      const content = "[BufferBackend] # Mine\nkind = \"gapBuffer\"\n"
+      writeFile(path, content)
+      check e.writeConfigFile().isOk
+      check readFile(path) == content
+
+  test "a save does not look for a theme the file names no more":
+    for dir in [".config/moe/themes", "dotfiles"]:
+      checkpoint dir
+      withTempHome(tmpDir):
+        let
+          path = tmpDir / ".config/moe/moerc.toml"
+          old = tmpDir / dir / "a.toml"
+          renamed = tmpDir / dir / "b.toml"
+        createDir(path.parentDir)
+        createDir(old.parentDir)
+        writeTheme(old, "#ff0000")
+        writeFile(path, "[Theme]\nkind = \"config\"\npath = \"" & old & "\"\n")
+        let
+          loaded = loadConfigSources()
+          e = newEditor(loaded.config, loaded.vr, loaded.sources)
+        moveFile(old, renamed)
+        writeFile(path, readFile(path).replace("a.toml", "b.toml"))
+        e.config.standard.tabStop = 7
+        check e.writeConfigFile().isOk
+        check not fileExists(old)
+        check savedConfig().theme.path == renamed
+
+        # Colors edited have nowhere to go.
+        var colors = themeColors
+        colors[EditorColorPairIndex.keyword].foreground =
+          ThemeColor(rgb: rgb("#00ff00"))
+        setThemeColors(colors)
+        let failed = e.writeConfigFile()
+        check failed.isErr
+        check "Theme colors not saved" in failed.error.reason
+        check not fileExists(old)
+        check savedConfig().standard.tabStop == 7
+
+  test "a theme file gone is written again when the file spells its path another way":
+    withTempHome(tmpDir):
+      let
+        path = tmpDir / ".config/moe/moerc.toml"
+        theme = tmpDir / ".config/moe/themes/x.toml"
+      createDir(theme.parentDir)
+      writeTheme(theme, "#ff0000")
+      writeFile(path, "[Theme]\nkind = \"config\"\npath = \"" & theme & "\"\n")
+      let
+        loaded = loadConfigSources()
+        e = newEditor(loaded.config, loaded.vr, loaded.sources)
+      const spelled = "~/.config/moe/themes/x.toml"
+      writeFile(path, readFile(path).replace(theme, spelled))
+      removeFile(theme)
+      var colors = themeColors
+      colors[EditorColorPairIndex.keyword].foreground = ThemeColor(rgb: rgb("#00ff00"))
+      setThemeColors(colors)
+      check e.writeConfigFile().isOk
+      check fileExists(theme)
+      check savedConfig().theme.path == spelled
+
+  test "a file put back after a save that kept other changes is loaded":
+    withWatchedEditor(configDir, e):
+      let
+        path = configDir / "moerc.toml"
+        first = readFile(path)
+        tabStop = e.config.standard.tabStop
+      writeFile(path, first & "\n[Autocomplete]\nenable = false\n")
+      e.config.standard.tabStop = 7
+      check e.writeConfigFile().isOk
+      writeFile(path, first)
+      e.checkConfigNow()
+      check e.state.statusMessage == "Configuration reloaded"
+      check e.config.standard.tabStop == tabStop
+
+  test "a save keeps small floats":
+    withLoadedEditor(configDir, e):
+      let path = configDir / "moerc.toml"
+      const floats =
+        "[Lsp.x]\ncommand = \"x\"\nsettings = { a = 0.00000003, " &
+        "b = -3.05e-8, c = 1.5e30, d = 0.1, e = 0.0, f = { g = 0 } }\n"
+      writeFile(path, floats)
+      for _ in 0 .. 2:
+        e.config.standard.number = not e.config.standard.number
+        check e.writeConfigFile().isOk
+      let settings = parseTomlText(readFile(path), path)["Lsp"]["x"]["settings"]
+      check "a = 0.00000003\n" in readFile(path)
+      check almostEqual(settings["b"].getFloat, -3.05e-8, 16)
+      check almostEqual(settings["c"].getFloat, 1.5e30, 16)
+      check settings["d"].getFloat == 0.1
+      check "e = 0.0\n" in readFile(path)
+      check settings["f"]["g"].getInt == 0
+      # Of the settings in use too, once loaded.
+      check savedConfig().configText.parseTomlText(path).kind == TomlValueKind.Table
+
+  test "a theme set back outside after a save that kept other changes is loaded":
+    withLoadedEditor(configDir, e):
+      let path = configDir / "moerc.toml"
+      writeFile(path, readFile(path) & "\n[Autocomplete]\nenable = false\n")
+      let themePath = configDir / "themes" / "other.toml"
+      createDir(configDir / "themes")
+      writeTheme(themePath, "#5fd7ff")
+      e.pickTheme(themePath)
+      check e.writeConfigFile().isOk
+      check savedConfig().theme.path == themePath
+      writeFile(path, readFile(path).replace("\"config\"", "\"default\""))
+      check loadConfigSources(e.state.timing.configSources).config.theme.kind ==
+        tkDefault
+
+  test "a save keeps a dir named outside, there or not":
+    withTempHome(tmpDir):
+      let configDir = tmpDir / ".config" / "moe"
+      createDir(configDir)
+      let
+        path = configDir / "moerc.toml"
+        dir = configDir / "mounted"
+      writeFile(path, "[AutoBackup]\nbackupDir = \"" & dir & "\"\n")
+      for there in [false, true]:
+        checkpoint $there
+        if there:
+          createDir(dir)
+        let
+          loaded = loadConfigSources()
+          one = newEditor(loaded.config, loaded.vr, loaded.sources)
+        # Gone or mounted since.
+        if there:
+          removeDir(dir)
+        else:
+          createDir(dir)
+        writeFile(path, readFile(path) & "\n# Edited\n")
+        one.config.standard.tabStop = if there: 6 else: 7
+        check one.writeConfigFile().isOk
+        check parseTomlText(readFile(path), path)["AutoBackup"]["backupDir"].getStr ==
+          dir
+        if not there:
+          removeDir(dir)
+
+  test "a save drops an old key that would undo what changed here":
+    withTempHome(tmpDir):
+      let configDir = tmpDir / ".config" / "moe"
+      createDir(configDir)
+      let path = configDir / "moerc.toml"
+      const old =
+        "[StatusLine]\nmerge = true\n\n[CommandAliases]\nFoo = { command = \"write\" }\n"
+      writeFile(path, old)
+      let
+        loaded = loadConfigSources()
+        one = newEditor(loaded.config, loaded.vr, loaded.sources)
+      check not one.config.statusLine.multipleStatusLine
+      writeFile(path, old & "\n[Standard]\nnumber = false\n")
+      check one.writeConfigFile().isOk
+      check not savedConfig().statusLine.multipleStatusLine
+      check savedConfig().commandAliases.len == 1
+
+      one.config.statusLine.multipleStatusLine = true
+      one.config.commandAliases.del "foo"
+      check one.writeConfigFile().isOk
+      check savedConfig().statusLine.multipleStatusLine
+      check savedConfig().commandAliases.len == 0
+      check not savedConfig().standard.number
+
+  test "a save keeps a theme named outside as a whole":
+    withLoadedEditor(configDir, e):
+      let path = configDir / "moerc.toml"
+      const named =
+        "[Theme]\nkind = \"config\"\npath = \"~/.config/moe/themes/x.toml\"\n"
+      createDir(configDir / "themes")
+      writeTheme(configDir / "themes" / "x.toml", "#ff0000")
+      writeFile(path, named)
+      e.config.standard.number = false
+      check e.writeConfigFile().isOk
+      check savedConfig().theme ==
+        ThemeConfig(kind: tkConfig, path: "~/.config/moe/themes/x.toml")
+
+      e.config.theme = ThemeConfig(kind: tkVscode)
+      check e.writeConfigFile().isOk
+      check savedConfig().theme.kind == tkVscode
+      check "x.toml" notin readFile(path)
+
+  test "a moerc.toml gone or emptied is written whole":
+    withLoadedEditor(configDir, e):
+      let path = configDir / "moerc.toml"
+      e.config.standard.number = false
+      check e.writeConfigFile().isOk
+      writeFile(path, "")
+      check e.writeConfigFile().isOk
+      check not savedConfig().standard.number
+      removeFile(path)
+      check e.writeConfigFile().isOk
+      check not savedConfig().standard.number
+
+  test "of two editors, the second to save does not undo the first":
+    withTempHome(tmpDir):
+      # Neither finds a moerc.toml at its start.
+      let
+        a = loadConfigSources()
+        b = loadConfigSources()
+        one = newEditor(a.config, a.vr, a.sources)
+        two = newEditor(b.config, b.vr, b.sources)
+      one.config.standard.number = false
+      check one.writeConfigFile().isOk
+      two.config.standard.tabStop = 7
+      check two.writeConfigFile().isOk
+      check one.writeConfigFile().isOk
+      check not savedConfig().standard.number
+      check savedConfig().standard.tabStop == 7
+
+  test "a moerc.toml that does not parse is not overwritten without force":
+    const broken = "[Standard]\nnumber = false\ntabStop = \n"
+    for atStart in [false, true]:
+      checkpoint $atStart
+      withLoadedEditor(configDir, first):
+        let path = configDir / "moerc.toml"
+        var e = first
+        if not atStart:
+          check e.writeConfigFile().isOk
+        let backup =
+          if atStart:
+            ""
+          else:
+            readFile(path & ".bac")
+        writeFile(path, broken)
+        if atStart:
+          let loaded = loadConfigSources()
+          e = newEditor(loaded.config, loaded.vr, loaded.sources)
+        e.config.standard.tabStop = 7
+        let refused = e.writeConfigFile()
+        check refused.isErr
+        check refused.error.saveFailedMessage.startsWith(
+          "Failed to save config: Failed to parse config file: "
+        )
+        check refused.error.reason.endsWith(" (add ! to overwrite the file)")
+        check readFile(path) == broken
+        if not atStart:
+          check readFile(path & ".bac") == backup
+
+        # Repaired outside, it is saved over as any other.
+        writeFile(path, "[Standard]\nnumber = false\n")
+        check e.writeConfigFile().isOk
+        check not savedConfig().standard.number
+        check savedConfig().standard.tabStop == 7
+
+        writeFile(path, broken)
+        check e.writeConfigFile(force = true).isOk
+        check savedConfig().standard.tabStop == 7
+
+  test "a moerc.toml the parser fails on is refused too":
+    withLoadedEditor(configDir, e):
+      let path = configDir / "moerc.toml"
+      const broken = "[QuickRun]\nentries = []\n\n[QuickRun.entries]\n"
+      writeFile(path, broken)
+      let refused = e.writeConfigFile()
+      check refused.isErr
+      check "(4) not valid TOML" in refused.error.reason
+      check readFile(path) == broken
+
+  test "a moerc.toml the parser drops a part of is refused too":
+    withLoadedEditor(configDir, e):
+      let path = configDir / "moerc.toml"
+      const lossy =
+        "[Lsp.rust]\nsettings = { check.command = \"clippy\", check.features = \"all\" }\n"
+      writeFile(path, lossy)
+      e.config.standard.tabStop = 7
+      let refused = e.writeConfigFile()
+      check refused.isErr
+      check "Dotted keys" in refused.error.reason
+      check readFile(path) == lossy
+
+    for text in [
+      "x = { a.b = 1, a.c = 2 }", "x = [{ \"a\".b = 1, a . c = 2 }]",
+      "x = { a.b = { c.d = 1, 'c'.e = 2 } }", "x = { a.b.c = 1, a.b.d = 2 }",
+      "s = \"\"\"\"{\"\"\"\" # {\nx = { a.b = \"}\", a.c = 2 }",
+    ]:
+      checkpoint text
+      check "Dotted keys" in parsingLoss(text)
+    for text in [
+      "x = { a.b = 1 a.c = 2 }", "x = { a.b = \"}\" a.c = 2 }",
+      "x = [{ a.b = [1, 2] a.c = { d = 1 } }]",
+    ]:
+      check "comma" in parsingLoss(text)
+    for text in [
+      "x = { a.b = 1 }", "x = { a.b = 1, c.b = 2 }", "a.b = 1\na.c = 2",
+      "[t.a]\nb = 1\n[t.c]\nb = [1.5, 1.5]",
+      "x = { a = { b = 1, c = 1 }, d = \"a.b = 1, a.c = 1\" }",
+      "x = '{ a.b = 1, a.c = 2 }' # { a.b = 1, a.c = 2 }",
+      "x = [{ a.b = 1 }, { a.c = 2 }]",
+    ]:
+      checkpoint text
+      check parsingLoss(text) == ""
+
+    for text in ["x = 07:32:00.05", "x = [1979-05-27T07:32:00.005Z]"]:
+      checkpoint text
+      check "fraction" in parsingLoss(text)
+    for text in [
+      "x = 07:32:00.5", "x = 07:32:00.50", "x = 07:32:00.0", "x = 07:32:00",
+      "x = \"07:32:00.05\" # 07:32:00.05",
+    ]:
+      checkpoint text
+      check parsingLoss(text) == ""
+
+  test "a moerc.toml with a NUL byte is not cut there":
+    withLoadedEditor(configDir, e):
+      let path = configDir / "moerc.toml"
+      const text = "[Standard]\nnumber = false\n\0\n[Hook]\n"
+      writeFile(path, text)
+      e.config.standard.tabStop = 7
+      let refused = e.writeConfigFile()
+      check refused.isErr
+      check "NUL" in refused.error.reason
+      check readFile(path) == text
+
+  test "a save that changes nothing leaves a file that cannot be rewritten":
+    for text in [
+      "[Lsp.rust]\nsettings = { check.command = \"clippy\", check.features = \"all\" }\n",
+      "[Lsp.rust.settings]\nat = 07:32:00.05\n",
+      "[Standard]\nnumber = false\n\0\n[Hook]\n",
+    ]:
+      checkpoint text
+      withLoadedEditor(configDir, e):
+        let path = configDir / "moerc.toml"
+        writeFile(path, text)
+        check e.writeConfigFile().isOk
+        check readFile(path) == text
+
+  when defined(posix):
+    test "the backup is no more readable than moerc.toml":
+      withLoadedEditor(configDir, e):
+        let
+          path = configDir / "moerc.toml"
+          backup = path & ".bac"
+        writeFile(path, "[Standard]\nnumber = false\n")
+        setFilePermissions(path, {fpUserRead, fpUserWrite})
+        removeFile(backup)
+        check e.writeConfigFile().isOk
+        check getFilePermissions(backup) == {fpUserRead, fpUserWrite}
+
+        # One left by an older version.
+        setFilePermissions(backup, {fpUserRead, fpUserWrite, fpGroupRead, fpOthersRead})
+        check e.writeConfigFile().isOk
+        check getFilePermissions(backup) == {fpUserRead, fpUserWrite}
+
+  test "a moerc.toml broken while reloading is not saved over either":
+    withLoadedEditor(configDir, e):
+      let path = configDir / "moerc.toml"
+      e.config.standard.liveReloadOfConf = true
+      writeFile(path, "[Standard]\nnumber = \n")
+      e.checkConfigNow()
+      check "Failed to parse" in e.state.statusMessage
+      check e.writeConfigFile().isErr
+      check readFile(path) == "[Standard]\nnumber = \n"
+
+  test "a save before a reload keeps both changes, and the reload loads them":
+    withTempHome(tmpDir):
+      let path = tmpDir / ".config/moe/moerc.toml"
+      const watched =
+        "[Theme]\nkind = \"default\"\n\n[Standard]\nliveReloadOfConf = true\n"
+      createDir(path.parentDir)
+      writeFile(path, watched)
+      let
+        loaded = loadConfigSources()
+        e = newEditor(loaded.config, loaded.vr, loaded.sources)
+      e.config.standard.tabStop = 7
+      writeFile(path, watched & "number = false\n")
+      check e.writeConfigFile().isOk
+      check e.config.standard.number
+      e.checkConfigNow()
+      check e.state.statusMessage == "Configuration reloaded"
+      check not e.config.standard.number
+      check e.config.standard.tabStop == 7
+      e.checkConfigNow()
+      check e.state.statusMessage == ""
+
+  when defined(posix):
+    test "a save needs no write access to the dir once the backup is there":
+      if geteuid() == 0:
+        skip()
+      else:
+        withLoadedEditor(configDir, e):
+          check e.writeConfigFile().isOk
+          e.config.standard.tabStop = 7
+          let permissions = getFilePermissions(configDir)
+          setFilePermissions(configDir, {fpUserRead, fpUserExec})
+          let saved = e.writeConfigFile()
+          setFilePermissions(configDir, permissions)
+          check saved.isOk
+          check savedConfig().standard.tabStop == 7
+
+  when defined(linux):
+    var RLIMIT_FSIZE {.importc, header: "<sys/resource.h>".}: cint
+
+    test "a save that cannot be written whole leaves the file as it was":
+      for linked in [false, true]:
+        checkpoint $linked
+        withLoadedEditor(configDir, e):
+          let path = configDir / "moerc.toml"
+          const before = "[Standard]\nnumber = false\ntabStop = 7\nsmartcase = false\n"
+          if linked:
+            moveFile(path, configDir / "real.toml")
+            createSymlink(configDir / "real.toml", path)
+          writeFile(path, before)
+          e.config.standard.ignorecase = not e.config.standard.ignorecase
+          # As a full disk stops it.
+          var old: RLimit
+          require getrlimit(RLIMIT_FSIZE, old) == 0
+          let ignored = signal(SIGXFSZ, SIG_IGN)
+          var short = old
+          short.rlim_cur = before.len
+          require setrlimit(RLIMIT_FSIZE, short) == 0
+          let failed = e.writeConfigFile()
+          require setrlimit(RLIMIT_FSIZE, old) == 0
+          discard signal(SIGXFSZ, ignored)
+          check failed.isErr
+          check readFile(path) == before
+          check readFile(path & ".bac") == before
+
+          check e.writeConfigFile().isOk
+          check symlinkExists(path) == linked
+          check savedConfig().standard.tabStop == 7
+          check not savedConfig().standard.smartcase
+          check savedConfig().standard.ignorecase == e.config.standard.ignorecase
+          for kind, file in walkDir(configDir):
+            check ".moe.tmp." notin file
+
+    test "a save that cannot back the file up whole leaves it as it was":
+      withLoadedEditor(configDir, e):
+        let
+          path = configDir / "moerc.toml"
+          before = readFile(path)
+        e.config.standard.tabStop = 7
+        var old: RLimit
+        require getrlimit(RLIMIT_FSIZE, old) == 0
+        let ignored = signal(SIGXFSZ, SIG_IGN)
+        var short = old
+        short.rlim_cur = 10
+        require setrlimit(RLIMIT_FSIZE, short) == 0
+        let failed = e.writeConfigFile()
+        require setrlimit(RLIMIT_FSIZE, old) == 0
+        discard signal(SIGXFSZ, ignored)
+        check failed.isErr
+        check failed.error.backupFailed
+        check readFile(path) == before
+
+    test "a file that cannot be written back is written whole by the next save":
+      withLoadedEditor(configDir, e):
+        let path = configDir / "moerc.toml"
+        e.config.standard.number = false
+        check e.writeConfigFile().isOk
+        let before = readFile(path)
+        copyFile(path, path & ".bac")
+        var old: RLimit
+        require getrlimit(RLIMIT_FSIZE, old) == 0
+        let ignored = signal(SIGXFSZ, SIG_IGN)
+        var short = old
+        short.rlim_cur = 25
+        require setrlimit(RLIMIT_FSIZE, short) == 0
+        let failed = writeOrRestore(path, before & "\n")
+        require setrlimit(RLIMIT_FSIZE, old) == 0
+        discard signal(SIGXFSZ, ignored)
+        check failed.isErr
+        check failed.error.endsWith("the previous content is in " & path & ".bac")
+        check readFile(path) == ""
+
+        check e.writeConfigFile().isOk
+        check readFile(path) == before
+        check readFile(path & ".bac") == before
+
+    test "a save after one that emptied the file keeps what changed outside":
+      # As a disk that fills up once the backup is written.
+      proc shrinkLimit(signal: cint) {.noconv.} =
+        var limit: RLimit
+        discard getrlimit(RLIMIT_FSIZE, limit)
+        limit.rlim_cur = 10
+        discard setrlimit(RLIMIT_FSIZE, limit)
+
+      for reload in [false, true]:
+        checkpoint $reload
+        withLoadedEditor(configDir, e):
+          let path = configDir / "moerc.toml"
+          const outside = "[Standard]\nnumber = false\n"
+          writeFile(path, outside)
+          e.config.standard.tabStop = 7
+          var old: RLimit
+          require getrlimit(RLIMIT_FSIZE, old) == 0
+          let before = signal(SIGXFSZ, shrinkLimit)
+          var short = old
+          short.rlim_cur = outside.len
+          require setrlimit(RLIMIT_FSIZE, short) == 0
+          let failed = e.writeConfigFile()
+          require setrlimit(RLIMIT_FSIZE, old) == 0
+          discard signal(SIGXFSZ, before)
+          check failed.isErr
+          check not failed.error.backupFailed
+          check readFile(path) == ""
+          check readFile(path & ".bac") == outside
+
+          # Nor does another that fails, even one not looking at the file.
+          let ignored = signal(SIGXFSZ, SIG_IGN)
+          short.rlim_cur = 10
+          require setrlimit(RLIMIT_FSIZE, short) == 0
+          let forced = e.writeConfigFile(force = true)
+          require setrlimit(RLIMIT_FSIZE, old) == 0
+          discard signal(SIGXFSZ, ignored)
+          check forced.isErr
+          check readFile(path) == ""
+          check e.state.timing.configSources.emptied == some(outside)
+
+          if reload:
+            # Reading the empty file does not forget it.
+            let loaded = loadConfigSources(e.state.timing.configSources)
+            check loaded.sources.emptied == some(outside)
+          check e.writeConfigFile().isOk
+          check not savedConfig().standard.number
+          check savedConfig().standard.tabStop == 7
+
+          # Emptied by someone else later, it holds nothing to keep.
+          writeFile(path, "")
+          check e.writeConfigFile().isOk
+          check savedConfig().standard.number
+
+    test "a first save that cannot be written whole leaves no file":
+      withTempHome(tmpDir):
+        let
+          path = tmpDir / ".config/moe/moerc.toml"
+          target = tmpDir / "real.toml"
+        createDir(path.parentDir)
+        createSymlink(target, path)
+        let
+          loaded = loadConfigSources()
+          e = newEditor(loaded.config, loaded.vr, loaded.sources)
+        e.config.standard.tabStop = 7
+        var old: RLimit
+        require getrlimit(RLIMIT_FSIZE, old) == 0
+        let ignored = signal(SIGXFSZ, SIG_IGN)
+        var short = old
+        short.rlim_cur = 200
+        require setrlimit(RLIMIT_FSIZE, short) == 0
+        let failed = e.writeConfigFile()
+        require setrlimit(RLIMIT_FSIZE, old) == 0
+        discard signal(SIGXFSZ, ignored)
+        check failed.isErr
+        check symlinkExists(path)
+        check not fileExists(target)
+
+        check e.writeConfigFile().isOk
+        check fileExists(target)
+        check savedConfig().standard.tabStop == 7
+
+  test "the commands that write the config take a bang":
+    withLoadedEditor(configDir, e):
+      let path = configDir / "moerc.toml"
+      const broken = "[Standard]\nnumber = \n"
+
+      proc run(command: string) =
+        for ch in ":" & command:
+          discard e.handleKeyCombo(KeyCombo(isSpecial: false, char: $ch, modifiers: {}))
+        discard e.handleKeyCombo(KeyCombo(isSpecial: true, special: skEnter))
+
+      run("config")
+      check e.state.mode == EditorMode.Config
+      for command in ["w", "putconfigfile", "wq", "x"]:
+        checkpoint command
+        writeFile(path, broken)
+        run(command)
+        check "add ! to overwrite the file" in e.state.statusMessage
+        check e.state.mode == EditorMode.Config
+        check readFile(path) == broken
+      for command in ["w!", "putconfigfile!", "wq!"]:
+        checkpoint command
+        writeFile(path, broken)
+        run(command)
+        check readFile(path) != broken
+
+  test "a save that ends with the settings in use is not a change":
+    withWatchedEditor(configDir, e):
+      let path = configDir / "moerc.toml"
+      for (tabStop, reloads) in [("3", false), ("3\nnumbr = true", true)]:
+        checkpoint tabStop
+        check e.writeConfigFile().isOk
+        e.checkConfigNow()
+        let saved = readFile(path)
+        let line = "tabStop = " & $e.config.standard.tabStop
+        check line in saved
+        writeFile(path, saved.replace(line, "tabStop = " & tabStop))
+        inc e.config.standard.tabStop, 5
+        check e.writeConfigFile().isOk
+        e.state.statusMessage = ""
+        e.checkConfigNow()
+        # What is wrong in the file is still for the load to report.
+        check (e.state.statusMessage != "") == reloads
 
   test "writing the config from moe is not a change":
     withWatchedEditor(configDir, e):

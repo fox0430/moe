@@ -41,7 +41,7 @@ const LspSectionName* = cfgGroupName(LspConfig)
 # Deprecated bool keys, each standing for one `clientCommands` entry. Not
 # `{.cfgDeprecated.}`: `[Lsp.<languageId>]` has no type to derive from. To drop
 # them, delete this table and its uses.
-const DeprecatedClientCommandKeys = [
+const DeprecatedClientCommandKeys* = [
   ("rustAnalyzerRunSingle", RunSingleCommand),
   ("rustAnalyzerDebugSingle", DebugSingleCommand),
 ]
@@ -198,7 +198,8 @@ proc jsonToTomlInline*(n: JsonNode): string =
         result.add ", "
       first = false
       result.add toTomlKey(key) & " = " & jsonToTomlInline(val)
-    result.add "}"
+    # The space is for parsetoml, which takes the `}` of `0}` with the 0.
+    result.add " }"
   of JArray:
     result = "["
     var idx = 0
