@@ -45,19 +45,21 @@ proc isColumnInRanges*(ranges: seq[ColumnRange], col: int): bool =
       hi = mid
   lo < ranges.len and ranges[lo].covers(col)
 
-proc analyzeIndentation*(lineText: string): IndentInfo =
+proc analyzeIndentation*(lineText: string, tabStop: int): IndentInfo =
   ## Analyze a line once to determine indentation properties
   ## Returns cached information to avoid repeated line scanning (O(n) instead of O(n²))
   result.leadingWhitespaceEnd = -1
-  result.hasContent = false
 
-  var charIdx = 0
+  var
+    charIdx = 0
+    width = 0
   for (rune, _) in lineText.chars:
     if rune != ' '.Rune and rune != TAB_CHAR:
       # Found first non-whitespace character
       result.leadingWhitespaceEnd = charIdx - 1
-      result.hasContent = true
+      result.width = width
       break
+    width += rune.runeCells(width, tabStop)
     charIdx += 1
 
 proc isPositionInDocumentHighlight*(

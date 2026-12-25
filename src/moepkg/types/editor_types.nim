@@ -212,7 +212,9 @@ type
   IndentInfo* = object
     ## Cached indentation analysis for a line to avoid O(n²) performance
     leadingWhitespaceEnd*: int
-    hasContent*: bool
+    width*: int
+      ## Cells the leading whitespace takes, 0 on a line of nothing else, which
+      ## has no indent to guide
 
 # Basic accessor procedures
 proc windowManager*(e: Editor): EditorWindowManager =

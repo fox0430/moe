@@ -36,78 +36,78 @@ proc createTestEditor(): Editor =
 
 suite "analyzeIndentation - Basic cases":
   test "Empty string":
-    let info = analyzeIndentation("")
+    let info = analyzeIndentation("", tabStop = 4)
     check info.leadingWhitespaceEnd == -1
-    check info.hasContent == false
+    check info.width == 0
 
   test "Single space":
-    let info = analyzeIndentation(" ")
-    check info.hasContent == false
+    let info = analyzeIndentation(" ", tabStop = 4)
+    check info.leadingWhitespaceEnd == -1
+    check info.width == 0
 
   test "Multiple spaces only":
-    let info = analyzeIndentation("        ")
-    check info.hasContent == false
+    let info = analyzeIndentation("        ", tabStop = 4)
+    check info.leadingWhitespaceEnd == -1
+    check info.width == 0
 
   test "Tabs only":
-    let info = analyzeIndentation("\t\t\t")
-    check info.hasContent == false
+    let info = analyzeIndentation("\t\t\t", tabStop = 4)
+    check info.leadingWhitespaceEnd == -1
+    check info.width == 0
 
   test "Content without indentation":
-    let info = analyzeIndentation("hello")
+    let info = analyzeIndentation("hello  x", tabStop = 4)
     check info.leadingWhitespaceEnd == -1
-    check info.hasContent == true
+    check info.width == 0
 
   test "Single space before content":
-    let info = analyzeIndentation(" x")
+    let info = analyzeIndentation(" x", tabStop = 4)
     check info.leadingWhitespaceEnd == 0
-    check info.hasContent == true
 
   test "Multiple spaces before content":
-    let info = analyzeIndentation("    hello world")
+    let info = analyzeIndentation("    hello world", tabStop = 4)
     check info.leadingWhitespaceEnd == 3
-    check info.hasContent == true
 
   test "Tab before content":
-    let info = analyzeIndentation("\thello")
+    let info = analyzeIndentation("\thello", tabStop = 4)
     check info.leadingWhitespaceEnd == 0
-    check info.hasContent == true
 
   test "Mixed tabs and spaces":
-    let info = analyzeIndentation("\t  \t  code")
+    let info = analyzeIndentation("\t  \t  code", tabStop = 4)
     check info.leadingWhitespaceEnd == 5
-    check info.hasContent == true
+
+suite "analyzeIndentation - Width":
+  test "Counts the cells of spaces and tabs":
+    for (line, width) in [
+      ("x", 0), ("   x", 3), ("\tx", 4), ("  \tx", 4), ("\t  x", 6), ("    ", 0)
+    ]:
+      checkpoint line
+      check analyzeIndentation(line, tabStop = 4).width == width
 
 suite "analyzeIndentation - Unicode":
   test "Japanese text without indentation":
-    let info = analyzeIndentation("こんにちは")
+    let info = analyzeIndentation("こんにちは", tabStop = 4)
     check info.leadingWhitespaceEnd == -1
-    check info.hasContent == true
 
   test "Indented Japanese text":
-    let info = analyzeIndentation("  日本語")
+    let info = analyzeIndentation("  日本語", tabStop = 4)
     check info.leadingWhitespaceEnd == 1
-    check info.hasContent == true
 
   test "Full-width space is not treated as indentation":
     # Full-width space (U+3000) is content, not whitespace for indentation
-    let info = analyzeIndentation("　hello")
-    check info.leadingWhitespaceEnd == -1
-    check info.hasContent == true
+    let info = analyzeIndentation("  　hello", tabStop = 4)
+    check info.leadingWhitespaceEnd == 1
+    check info.width == 2
 
 suite "analyzeIndentation - Edge cases":
-  test "Only newline character":
-    let info = analyzeIndentation("\n")
-    check info.hasContent == true # \n is content
-
-  test "Space then newline":
-    let info = analyzeIndentation(" \n")
-    check info.leadingWhitespaceEnd == 0
-    check info.hasContent == true
+  test "A newline is content":
+    let info = analyzeIndentation("  \n", tabStop = 4)
+    check info.leadingWhitespaceEnd == 1
+    check info.width == 2
 
   test "Very deep indentation":
-    let info = analyzeIndentation("                                x")
+    let info = analyzeIndentation("                                x", tabStop = 4)
     check info.leadingWhitespaceEnd == 31
-    check info.hasContent == true
 
 suite "isVisualAllMode - Comprehensive":
   test "All visual modes return true":
@@ -256,12 +256,12 @@ suite "IndentInfo structure":
   test "Default values":
     var info: IndentInfo
     check info.leadingWhitespaceEnd == 0
-    check info.hasContent == false
+    check info.width == 0
 
   test "Initialized values":
-    let info = IndentInfo(leadingWhitespaceEnd: 5, hasContent: true)
+    let info = IndentInfo(leadingWhitespaceEnd: 5, width: 6)
     check info.leadingWhitespaceEnd == 5
-    check info.hasContent == true
+    check info.width == 6
 
 suite "isColumnInRanges":
   test "empty ranges":
