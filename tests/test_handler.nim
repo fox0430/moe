@@ -38,6 +38,7 @@ import ../src/moepkg/path_key
 import ../src/moepkg/celina_backend
 import pkg/celina/core/mouse_logic
 
+from ../src/moepkg/config_loader import initTheme
 import config_test_helper
 import ../src/moepkg/tab_line
 import visual_test_helper, clipboard_test_helper
@@ -3168,8 +3169,13 @@ suite "handleCommandModeEvent - :putconfigfile":
         tmpDir / ".config" / "moe" / "themes" / "moe_test_putconfigfile_theme.toml"
 
       let e = createTestEditorWithBuffer("hello")
+      createDir(themeFile.parentDir)
+      writeFile(themeFile, "[Colors]\n")
       e.config.theme.kind = tkConfig
       e.config.theme.path = themeFile
+      initTheme(e.config)
+      # The theme in use, so the save writes it again.
+      removeFile(themeFile)
 
       e.state.enterCommandOverlay()
       e.state.input.line.text = "putconfigfile"

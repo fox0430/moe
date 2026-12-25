@@ -34,6 +34,12 @@ proc createTestEditor(): Editor =
   config.theme.kind = tkDefault
   newEditor(config, newValidationResult())
 
+proc showColors(e: Editor) =
+  ## As if the theme were drawn from a file, so that its colors are listed.
+  e.config.theme =
+    ThemeConfig(kind: tkConfig, path: getTempDir() / "moe_config_live_theme.toml")
+  themeInUse = e.config.theme
+
 proc run(e: Editor, r: HandlerResult) =
   discard e.processResult(r, e.activeBuffer())
 
@@ -139,8 +145,7 @@ suite "Config view - values changed elsewhere":
 
   test "a theme color shows the theme's current value":
     let e = createTestEditor()
-    e.config.theme.kind = tkConfig
-    e.config.theme.path = getTempDir() / "moe_config_live_theme.toml"
+    e.showColors()
     let win = e.openConfig()
     let idx = win.state.select("Theme Colors", "keyword.fg")
 
@@ -154,8 +159,7 @@ suite "Config view - values changed elsewhere":
 
   test "a live top-level color edit refreshes the entries the theme leaves out":
     let e = createTestEditor()
-    e.config.theme.kind = tkConfig
-    e.config.theme.path = getTempDir() / "moe_config_live_theme_fallback.toml"
+    e.showColors()
     let win = e.openConfig()
     let idx = win.state.select("Theme Colors", "default.fg")
 
@@ -178,22 +182,23 @@ suite "Config view - rows shown or hidden by a change elsewhere":
   test "a key refreshes the rows and keeps the selection on its row":
     let e = createTestEditor()
     let win = e.openConfig()
-    discard win.state.select("Theme", "kind")
+    let last = win.state.items.high
+    win.state.selectedIndex = last
     for item in win.state.items:
-      check not (item.section == "Theme" and item.displayName == "path")
+      check item.section != "Theme Colors"
 
-    e.config.theme.kind = tkConfig
+    e.showColors()
     e.press(win, skDown)
 
     let selected = win.state.items[win.state.selectedIndex]
-    check selected.section == "Theme"
-    check selected.displayName == "path"
+    check selected.section == "Theme Colors"
+    check win.state.selectedIndex == last + 1
 
   test "an edit is dropped when its row is hidden":
     let e = createTestEditor()
-    e.config.theme.kind = tkConfig
+    e.showColors()
     let win = e.openConfig()
-    discard win.state.select("Theme", "path")
+    discard win.state.select("Theme Colors", "keyword.fg")
     win.state.startEdit()
     require win.state.isEditing
 
@@ -201,13 +206,13 @@ suite "Config view - rows shown or hidden by a change elsewhere":
     discard win.state.refreshItems()
 
     check not win.state.isEditing
-    check win.state.items[win.state.selectedIndex].section == "Theme"
+    check win.state.selectedIndex in 0 .. win.state.items.high
 
   test "a key meant for a dropped edit does not reach the list":
     let e = createTestEditor()
-    e.config.theme.kind = tkConfig
+    e.showColors()
     let win = e.openConfig()
-    discard win.state.select("Theme", "path")
+    discard win.state.select("Theme Colors", "keyword.fg")
     win.state.startEdit()
     require win.state.isEditing
 
@@ -220,9 +225,9 @@ suite "Config view - rows shown or hidden by a change elsewhere":
 
   test "a frame that drops an edit reports it and leaves the next key alone":
     let e = createTestEditor()
-    e.config.theme.kind = tkConfig
+    e.showColors()
     let win = e.openConfig()
-    discard win.state.select("Theme", "path")
+    discard win.state.select("Theme Colors", "keyword.fg")
     win.state.startEdit()
     require win.state.isEditing
 
@@ -235,19 +240,15 @@ suite "Config view - rows shown or hidden by a change elsewhere":
 
   test "the search anchor stays on its row":
     let e = createTestEditor()
-    e.config.theme.kind = tkConfig
     let win = e.openConfig()
-    let anchor = win.state.select("Theme", "path") + 1
-    let row = win.state.items[anchor]
-    win.state.searchStartIndex = anchor
+    let anchor = win.state.select("Theme", "path")
+    # A row before it that the refresh drops.
+    win.state.items.insert(ConfigItem(kind: cvkSection, displayName: "gone"), 0)
+    win.state.searchStartIndex = anchor + 1
 
-    e.config.theme.kind = tkDefault
     discard win.state.refreshItems()
 
-    check win.state.searchStartIndex == anchor - 1
-    let item = win.state.items[win.state.searchStartIndex]
-    check item.section == row.section
-    check item.displayName == row.displayName
+    check win.state.searchStartIndex == anchor
 
 proc themeFileEditor(path: string): Editor =
   ## An editor whose theme file sets keyword.fg to #5fd7ff.

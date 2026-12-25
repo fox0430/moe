@@ -1729,24 +1729,94 @@ suite "editor_config_reload - watched files":
       check e.state.statusMessage == ""
       check e.stampOf(themePath).digest == before.digest
 
-  test "a save that fails on the theme file keeps the theme `:theme` picked":
-    withWatchedEditor(configDir, e):
-      createDir(configDir / "themes")
-      # moerc.toml is written, then writing the theme fails.
-      let unwritable = configDir / "themes" / "dir.toml"
-      createDir(unwritable)
-      e.config.theme.kind = tkConfig
-      e.config.theme.path = unwritable
-      check e.writeConfigFile().isErr
-      check unwritable in readFile(configDir / "moerc.toml")
+  when defined(posix):
+    test "a save that fails on the theme file keeps the theme `:theme` picked":
+      if geteuid() == 0:
+        skip()
+      else:
+        withWatchedEditor(configDir, e):
+          createDir(configDir / "themes")
+          # moerc.toml is written, then writing the theme fails.
+          let unwritable = configDir / "themes" / "locked.toml"
+          writeTheme(unwritable, "#00ff00")
+          e.pickTheme(unwritable)
+          var colors = themeColors
+          colors[EditorColorPairIndex.keyword].foreground =
+            ThemeColor(rgb: rgb("#0000ff"))
+          setThemeColors(colors)
+          setFilePermissions(unwritable, {fpUserRead})
+          check e.writeConfigFile().isErr
+          check unwritable in readFile(configDir / "moerc.toml")
 
-      let picked = configDir / "themes" / "picked.toml"
-      writeTheme(picked, "#ff0000")
-      e.pickTheme(picked)
-      writeFile(configDir / "keybindings.toml", "[Normal]\n")
+          let picked = configDir / "themes" / "picked.toml"
+          writeTheme(picked, "#ff0000")
+          e.pickTheme(picked)
+          writeFile(configDir / "keybindings.toml", "[Normal]\n")
+          e.checkConfigNow()
+          check e.state.statusMessage == "Configuration reloaded"
+          check e.config.theme.path == picked
+
+  test "a broken default theme file since deleted is created again":
+    withTempHome(tmpDir):
+      let
+        configDir = tmpDir / ".config" / "moe"
+        themePath = configDir / "themes" / "dark.toml"
+        before = snapshotTheme()
+      defer:
+        restoreTheme(before)
+      createDir(configDir / "themes")
+      writeFile(themePath, "[Colors\n")
+      writeFile(
+        configDir / "moerc.toml",
+        "[Standard]\nliveReloadOfConf = true\n\n[Theme]\nkind = \"config\"\npath = \"" &
+          themePath & "\"\n",
+      )
+      let
+        loaded = loadConfigSources()
+        e = newEditor(loaded.config, loaded.vr, loaded.sources)
+      require themeInUse.kind == tkDefault
+
+      removeFile(themePath)
       e.checkConfigNow()
+      # Not yet: it may be written again in a moment.
+      check not fileExists(themePath)
+      e.checkConfigNow()
+      check fileExists(themePath)
+      check themeInUse == ThemeConfig(kind: tkConfig, path: themePath)
       check e.state.statusMessage == "Configuration reloaded"
-      check e.config.theme.path == picked
+      e.checkConfigNow()
+      check e.state.statusMessage == ""
+
+  when defined(posix):
+    test "a default theme file that cannot be created is not a reload":
+      if geteuid() == 0:
+        skip()
+      else:
+        withTempHome(tmpDir):
+          let
+            configDir = tmpDir / ".config" / "moe"
+            themes = configDir / "themes"
+            before = snapshotTheme()
+          createDir(themes)
+          setFilePermissions(themes, {fpUserRead, fpUserExec})
+          defer:
+            setFilePermissions(themes, {fpUserRead, fpUserWrite, fpUserExec})
+            restoreTheme(before)
+          writeFile(
+            configDir / "moerc.toml",
+            "[Standard]\nliveReloadOfConf = true\n\n[Theme]\nkind = \"config\"\npath = \"" &
+              themes / "dark.toml" & "\"\n",
+          )
+          let
+            loaded = loadConfigSources()
+            e = newEditor(loaded.config, loaded.vr, loaded.sources)
+          require themeInUse.kind == tkDefault
+
+          # Nothing in it loads.
+          writeFile(configDir / "keybindings.toml", "[Normal\n")
+          e.checkConfigNow()
+          check e.state.statusMessage.len > 0
+          check "Configuration reloaded" notin e.state.statusMessage
 
   test "a relative theme path that names no file is an error, not a new theme":
     withTempHome(tmpDir):

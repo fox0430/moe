@@ -2036,7 +2036,7 @@ Notes:
 | Name | Type | Default Value | Description |
 |:-----------------------------|:-----------------------------|:---------------------------|:---------------------------|
 | kind | ThemeKind | config | Theme kind |
-| path | string | ~/.config/moe/themes/dark.toml | A path of user theme, relative to the directory of `moerc.toml` unless absolute. A missing file is created with the default colors only for an absolute (or `~`) path. Also Please set `"config"` to `Theme.kind`. |
+| path | string | ~/.config/moe/themes/dark.toml | A path of user theme, relative to the directory of `moerc.toml` unless absolute. A missing `themes/dark.toml` in the moe config directory is created with the default colors when the theme is loaded, if the path is absolute (or starts with `~`). Any other missing file is an error. If the file of the theme in use has been deleted from the moe config directory, saving the configuration writes it again; for a relative path, only when its colors were edited. Also Please set `"config"` to `Theme.kind`. |
 
 `:theme` without a name shows the current theme: its name, or the path of a theme file that `:theme <name>` does not find by its file name. A file with invalid entries is still shown by its name, though `:theme <name>` refuses to load it. It is `default` when the configured theme failed to load and no earlier version of the file was in use, and `vscode (Theme.kind)` for the VS Code theme.
 
@@ -2150,7 +2150,8 @@ using them would be ambiguous. A palette value is always a literal color: it
 cannot name another palette entry. `[Palette]` may come before or after
 `[Colors]`.
 
-The Config mode edits the colors themselves, not the names. Saving keeps a
+The Config mode edits the colors themselves, not the names. It lists them only
+while a theme file is in use, not when that file failed to load. Saving keeps a
 name on the entries it was written for while the palette still holds that
 color; changing one entry writes that entry as a hex value and leaves the
 palette values alone. Entries the file leaves out stay left out as long as they

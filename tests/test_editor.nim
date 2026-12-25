@@ -5023,7 +5023,7 @@ background = "#111111"
       other.applyThemeCommand("")
       check other.state.statusMessage == "default"
 
-  test ":theme shows the theme file a save creates":
+  test ":theme shows the theme file a save writes again":
     withTempHome(tmpHome):
       let
         e = createTestEditor()
@@ -5034,8 +5034,11 @@ background = "#111111"
       createDir(configDir / "themes")
       check e.shownTheme(ThemeConfig(kind: tkDefault)) == "default"
 
-      e.config.theme =
-        ThemeConfig(kind: tkConfig, path: configDir / "themes" / "new.toml")
+      let path = configDir / "themes" / "new.toml"
+      writeFile(path, "[Colors]\n")
+      check e.shownTheme(ThemeConfig(kind: tkConfig, path: path)) == "new"
+      e.config.theme = ThemeConfig(kind: tkConfig, path: path)
+      removeFile(path)
       check saveConfigToToml(e.config, configDir / "moerc.toml").isOk
       e.applyThemeCommand("")
       check e.state.statusMessage == "new"

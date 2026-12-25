@@ -2838,19 +2838,20 @@ suite "advanceLayoutForFrame - Config view follows the config":
         return state
     raiseAssert section & "." & name & " not listed"
 
-  test "a row hidden elsewhere disappears on the next frame":
+  test "a row shown by a change elsewhere appears on the next frame":
     let e = createTestEditor()
     var buffer = createTestBuffer()
     e.config.theme.kind = tkDefault
     let state = e.setupConfig("Theme", "kind")
 
     e.config.theme.kind = tkConfig
+    themeInUse = ThemeConfig(kind: tkConfig)
     e.advanceLayoutForFrame(buffer)
 
-    var hasPath = false
+    var hasColors = false
     for item in state.items:
-      hasPath = hasPath or (item.section == "Theme" and item.displayName == "path")
-    check hasPath
+      hasColors = hasColors or item.section == "Theme Colors"
+    check hasColors
     # The selected row is still listed, so the selection stays on it.
     check state.items[state.selectedIndex].displayName == "kind"
 
@@ -2858,7 +2859,8 @@ suite "advanceLayoutForFrame - Config view follows the config":
     let e = createTestEditor()
     var buffer = createTestBuffer()
     e.config.theme.kind = tkConfig
-    let state = e.setupConfig("Theme", "path")
+    themeInUse = ThemeConfig(kind: tkConfig)
+    let state = e.setupConfig("Theme Colors", "keyword.fg")
     state.startEdit()
     require state.isEditing
 
