@@ -222,7 +222,7 @@ proc jsonToTomlInline*(n: JsonNode): string =
 proc appendLspServerToml(
     lines: var seq[string], name: string, server: LspServerConfig
 ) =
-  lines.add "[Lsp." & name & "]"
+  lines.add "[Lsp." & toTomlKey(name) & "]"
   lines.add "extensions = " & toTomlStringArray(server.extensions)
   lines.add "command = " & toTomlString(server.command)
   lines.add "trace = " & toTomlString($server.trace)
@@ -249,6 +249,6 @@ proc appendLspToml*(lines: var seq[string], cfg: LspConfig) =
     if name in cfg.languageFeatures:
       let features = cfg.languageFeatures[name]
       for feature in toSeq(features.keys).sorted:
-        lines.add "[Lsp." & name & "." & feature & "]"
+        lines.add "[Lsp." & toTomlKey(name) & "." & feature & "]"
         lines.add LspLanguageFeatureKey & " = " & toTomlBool(features[feature])
         lines.add ""

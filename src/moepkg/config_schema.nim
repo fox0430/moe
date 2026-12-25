@@ -30,7 +30,7 @@ import std/[options, sequtils, strutils]
 
 import config_macros, unicode_utils
 
-import lsp/default_servers, syntax/tokenizer
+import config_loader/save_base, lsp/default_servers, syntax/tokenizer
 
 import types/config_types
 
@@ -300,6 +300,53 @@ func stripComment(line: string): string =
   else:
     line
 
+func normalizeQuotedName(name: string): string =
+  ## A dotted name with quoted parts (`Lsp."vue.js"`), or "" when it is not one.
+  ## Quotes a bare key does not need are dropped, as the schema has none. A lone
+  ## quoted part is refused: it may be an array element (`["a"]`).
+  var
+    parts: seq[string]
+    i = 0
+  while true:
+    while i < name.len and name[i] in {' ', '\t'}:
+      inc i
+    let start = i
+    if i < name.len and name[i] in {'"', '\''}:
+      let quote = name[i]
+      inc i
+      while i < name.len and name[i] != quote:
+        if quote == '"' and name[i] == '\\':
+          inc i
+        inc i
+      if i >= name.len:
+        return ""
+      inc i
+      let inner = name[start + 1 ..< i - 1]
+      parts.add(
+        if inner.isTomlBareKey:
+          inner
+        else:
+          name[start ..< i]
+      )
+    else:
+      while i < name.len and name[i] notin {'.', ' ', '\t'}:
+        inc i
+      let part = name[start ..< i]
+      if not part.isTomlBareKey:
+        return ""
+      parts.add part
+    while i < name.len and name[i] in {' ', '\t'}:
+      inc i
+    if i >= name.len:
+      break
+    if name[i] != '.':
+      return ""
+    inc i
+  if parts.len > 1:
+    parts.join(".")
+  else:
+    ""
+
 func parseSectionHeader*(
     line: string
 ): Option[tuple[name: string, arrayOfTables: bool]] =
@@ -307,7 +354,8 @@ func parseSectionHeader*(
   ## An array-of-tables header names a section like any other, so its keys
   ## complete inside it. A trailing comment is allowed. An element of a
   ## multi-line array (`["a", "b"]`) also looks bracketed, so a name holding a
-  ## bracket, comma or quote is rejected.
+  ## bracket or comma is rejected, and quotes are allowed only around the parts
+  ## of a dotted name (`[Lsp."vue.js"]`).
   ##
   ## `[1]` and `[[1]]` are a section by these rules and an array element in
   ## TOML; only the lines above say which. The caller decides, by asking only
@@ -322,8 +370,12 @@ func parseSectionHeader*(
     if inner.len >= 2 and inner[0] == '[' and inner[^1] == ']':
       inner = inner[1 ..^ 2]
       arrayOfTables = true
-    let name = inner.strip
-    if name.len > 0 and name.find({'[', ']', ',', '"', '\''}) < 0:
+    var name = inner.strip
+    if name.find({'"', '\''}) >= 0:
+      name = normalizeQuotedName(name)
+      if name.len > 0:
+        return some((name, arrayOfTables))
+    elif name.len > 0 and name.find({'[', ']', ','}) < 0:
       return some((name, arrayOfTables))
 
 func quoteChar(state: QuoteState): char =
@@ -397,10 +449,19 @@ func analyzeLine*(
         # The header is already closed before the cursor.
         return ConfigCompletionContext(kind: cckNone)
       let dot = typed.rfind('.')
+      var head =
+        if dot >= 0:
+          typed[0 .. dot]
+        else:
+          ""
+      if head.find({'"', '\''}) >= 0:
+        # Kept as typed when it does not normalize (a dot inside an open quote),
+        # so it matches no section rather than every one.
+        let name = normalizeQuotedName(head[0 ..^ 2])
+        if name.len > 0:
+          head = name & "."
       return ConfigCompletionContext(
-        kind: cckSection,
-        head: (if dot >= 0: typed[0 .. dot] else: ""),
-        arrayOfTables: arrayOfTables,
+        kind: cckSection, head: head, arrayOfTables: arrayOfTables
       )
     if section.len == 0:
       return ConfigCompletionContext(kind: cckNone)

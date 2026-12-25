@@ -2821,6 +2821,17 @@ enable = true
     mgr.triggerCompletion(buf, 4, 7)
     check "number" notin mgr.words
 
+  test "A quoted section header ends the section above it":
+    for header in ["[Lsp.\"vue.js\"]", "[Lsp.\"vue.js\".Hover]"]:
+      checkpoint header
+      let buf = newTextBuffer(
+        "[Standard]\ntabStop = 2\n\n" & header & "\nnumb",
+        some(getTempDir() / "moerc.toml"),
+      )
+      let mgr = newCompletionManager()
+      mgr.triggerCompletion(buf, 4, 4)
+      check "number" notin mgr.words
+
 suite "Completion - shell variables after $":
   proc shellBuffer(text: string, language = langBash): TextBuffer =
     result = newTextBuffer(text)

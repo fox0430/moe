@@ -221,7 +221,7 @@ proc loadKeyMappingFile*(
     failure = "Failed to read " & found.path
   else:
     try:
-      toml = parseString(found.content.get, found.path)
+      toml = parseTomlText(found.content.get, found.path)
       reader.next.keyMapping = InUseFile(path: found.path, content: found.content)
     except CatchableError:
       failure = getCurrentExceptionMsg()
@@ -236,7 +236,7 @@ proc loadKeyMappingFile*(
     reader.next.keyMapping = kept
     var quiet = newValidationResult()
     loadKeyMappingConfig(
-      parseString(kept.content.get, kept.path).getTable(), config, quiet, section = ""
+      parseTomlText(kept.content.get, kept.path).getTable(), config, quiet, section = ""
     )
     return
   # Top-level mode sections (no "KeyMapping" prefix) → empty error-label prefix.

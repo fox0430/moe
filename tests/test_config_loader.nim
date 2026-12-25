@@ -3914,6 +3914,62 @@ suite "Config - escapeTomlBasicString":
     check escapeTomlBasicString("\x01") == "\\u0001"
     check escapeTomlBasicString("\x7f") == "\\u007F"
 
+suite "Config - integers out of range":
+  const TooBig = ["9223372036854775808", "-9223372036854775809", "0x8000000000000000"]
+
+  test "moerc.toml fails to load instead of crashing":
+    for value in TooBig:
+      let (_, vr) = loadFromTomlString("[Standard]\ntabStop = " & value & "\n")
+      check vr.errors.len == 1
+      check vr.errors[0].name == "parse"
+
+  test "The error says where the integer is":
+    const Value = "9223372036854775808"
+    for (content, at) in [
+      ("a = 1\nb = " & Value & "\nc = 2\n", "(2:24)"),
+      ("a = 1\r\nb = " & Value & "\r\n", "(2:24)"),
+      ("a = 1\nb = " & Value, "(2:24)"),
+      ("b = [" & Value & "]\n", "(1:25)"),
+    ]:
+      checkpoint content
+      var message = ""
+      try:
+        discard parseTomlText(content, "moerc.toml")
+      except ValueError as e:
+        message = e.msg
+      check message == "moerc.toml" & at & " integer out of range"
+
+  test "A theme file fails to load instead of crashing":
+    for value in TooBig:
+      var vr = newValidationResult()
+      let loaded =
+        loadThemeText("theme.toml", "[Colors]\nforeground = " & value & "\n", vr)
+      check loaded.isErr
+
+suite "Config - Lsp language names that need quotes":
+  test "A language's server and features survive a save":
+    for name in ["c#", "vue.js", "objective-c"]:
+      inc testFileCounter
+      let testFile = getTempDir() / "moe_test_lsp_quoted_" & $testFileCounter & ".toml"
+      defer:
+        removeFile(testFile)
+
+      let (config, vr) = loadFromTomlString(
+        "[Lsp.\"" & name & "\"]\ncommand = \"server\"\nextensions = [\"ext\"]\n\n" &
+          "[Lsp.\"" & name & "\".Hover]\nenable = false\n"
+      )
+      check not vr.hasErrors
+      check config.saveConfigToToml(testFile).isOk
+
+      let reloaded = loadConfigFromToml(testFile)
+      check reloaded.isOk
+      if reloaded.isOk:
+        let lsp = reloaded.get[0].lsp
+        check lsp.servers == config.lsp.servers
+        check lsp.languageFeatures == config.lsp.languageFeatures
+        check name in lsp.servers
+        check name in lsp.languageFeatures
+
 suite "Config - saveConfigToToml round-trip completeness":
   # Recursively modify all fields to non-default values via fieldPairs.
   # When a new field is added to any config type, fieldPairs automatically

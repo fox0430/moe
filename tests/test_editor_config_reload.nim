@@ -465,6 +465,18 @@ suite "editor_config_reload - watched files":
       e.checkConfigNow()
       check e.state.statusMessage == ""
 
+  test "keybindings.toml with 2^63 is reported and keeps the mappings in use":
+    withWatchedEditor(configDir, e):
+      let path = configDir / "keybindings.toml"
+      writeFile(path, "[Normal]\njj = \"Escape\"\n")
+      e.checkConfigNow()
+      require e.config.keyFileMapping.perMode[Normal]["jj"].rhs == "Escape"
+
+      writeFile(path, "[Normal]\njj = 9223372036854775808\n")
+      e.checkConfigNow()
+      check "integer out of range" in e.state.statusMessage
+      check e.config.keyFileMapping.perMode[Normal]["jj"].rhs == "Escape"
+
   test "keybindings.toml wins over every moerc.toml name of the key":
     for rhs in ["\"quit\"", "{ command = \"quit\" }"]:
       checkpoint rhs

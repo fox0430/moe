@@ -242,7 +242,7 @@ proc buildConfig(toml: TomlValueRef, vr: var ValidationResult): EditorConfig =
 proc parseConfig(path, content: string, toml: var TomlValueRef): string =
   ## Why `content` does not parse, or "" with it parsed into `toml`.
   try:
-    toml = parseString(content, path)
+    toml = parseTomlText(content, path)
   except CatchableError as e:
     return "Failed to parse config file: " & e.msg
 
