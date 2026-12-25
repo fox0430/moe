@@ -1036,7 +1036,7 @@ suite "renderWindow - Visual selection over indentation guides":
     )
 
     # 4 leading spaces + "body"; with tabStop=2, indent guides land at
-    # displayX 2 (space at charIdx 2).
+    # displayX 0 and 2.
     discard e.activeBuffer.insertText(BufferPosition(line: 0, column: 0), "    body")
 
     let window = e.windowManager.windows[0]
@@ -1055,11 +1055,11 @@ suite "renderWindow - Visual selection over indentation guides":
     let guideStyle = indentationLineStyle()
     var guideCellsChecked = 0
     for x in 0 ..< 40:
-      if buffer[x, 0].symbol == "│":
+      if buffer[x, 0].symbol == indentGuideSymbol():
         guideCellsChecked += 1
         check buffer[x, 0].style.fg == guideStyle.fg
         check buffer[x, 0].style.bg == visStyle.bg
-    check guideCellsChecked >= 1
+    check guideCellsChecked == 2
 
   test "Indent guide keeps normal background outside visual selection":
     let e = createTestEditor()
@@ -1093,20 +1093,20 @@ suite "renderWindow - Visual selection over indentation guides":
     let visStyle = visualStyle()
     var guideCellsChecked = 0
     for x in 0 ..< 40:
-      if buffer[x, 0].symbol == "│":
+      if buffer[x, 0].symbol == indentGuideSymbol():
         guideCellsChecked += 1
         check buffer[x, 0].style.bg != visStyle.bg
-    check guideCellsChecked >= 1
+    check guideCellsChecked == 2
 
 suite "shouldShowIndentationGuide":
   test "an indent step of one column draws no guides":
     let e = createTestEditor()
     e.state.showIndentationLines = true
-    let info = IndentInfo(hasContent: true, leadingWhitespaceEnd: 7)
+    let info = IndentInfo(leadingWhitespaceEnd: 7, width: 8)
 
-    check e.shouldShowIndentationGuide(info, 2, 2, step = 2)
+    check e.shouldShowIndentationGuide(info, 2, step = 2)
     for x in 0 .. 7:
-      check not e.shouldShowIndentationGuide(info, x, x, step = 1)
+      check not e.shouldShowIndentationGuide(info, x, step = 1)
 
 suite "renderWindow - Visual selection on empty line":
   test "Visual mode shows selection at column 0 of empty line (no-wrap)":
@@ -2429,79 +2429,93 @@ suite "shouldShowIndentationGuide - Detailed":
   test "Disabled when showIndentationLines is false":
     let e = createTestEditor()
     e.state.showIndentationLines = false
-    let info = IndentInfo(leadingWhitespaceEnd: 7, hasContent: true)
+    let info = IndentInfo(leadingWhitespaceEnd: 7, width: 8)
 
-    check e.shouldShowIndentationGuide(info, 4, 2, e.tabStop) == false
+    check e.shouldShowIndentationGuide(info, 4, e.tabStop) == false
 
-  test "No guide at displayX 0":
+  test "The indent is measured only when guides are on":
+    let
+      e = createTestEditor()
+      textBuffer = newTextBuffer("        foo")
+      line = textBuffer.sharedLine(0)
+      ctx = RenderContext(cursorLine: 0, cursorCol: 0, windowRightEdge: 80)
+    for (shows, width) in [(true, 8), (false, 0)]:
+      e.state.showIndentationLines = shows
+      check e.linePrecomputed(textBuffer, 0, line, line.charLen, ctx).indentInfo.width ==
+        width
+
+  test "Guide in the first column":
     let e = createTestEditor()
     e.state.showIndentationLines = true
     e.state.tabStop = 2
-    let info = IndentInfo(leadingWhitespaceEnd: 7, hasContent: true)
+    let info = IndentInfo(leadingWhitespaceEnd: 7, width: 8)
 
-    check e.shouldShowIndentationGuide(info, 0, 0, e.tabStop) == false
+    check e.shouldShowIndentationGuide(info, 0, e.tabStop) == true
 
   test "Guide at tabStop multiples":
     let e = createTestEditor()
     e.state.showIndentationLines = true
     e.state.tabStop = 4
-    let info = IndentInfo(leadingWhitespaceEnd: 11, hasContent: true)
+    let info = IndentInfo(leadingWhitespaceEnd: 11, width: 12)
 
     # displayX=4 is a multiple of 4
-    check e.shouldShowIndentationGuide(info, 4, 3, e.tabStop) == true
+    check e.shouldShowIndentationGuide(info, 4, e.tabStop) == true
     # displayX=8 is a multiple of 4
-    check e.shouldShowIndentationGuide(info, 8, 7, e.tabStop) == true
+    check e.shouldShowIndentationGuide(info, 8, e.tabStop) == true
 
   test "No guide at non-tabStop positions":
     let e = createTestEditor()
     e.state.showIndentationLines = true
     e.state.tabStop = 4
-    let info = IndentInfo(leadingWhitespaceEnd: 11, hasContent: true)
+    let info = IndentInfo(leadingWhitespaceEnd: 11, width: 12)
 
-    check e.shouldShowIndentationGuide(info, 1, 0, e.tabStop) == false
-    check e.shouldShowIndentationGuide(info, 2, 1, e.tabStop) == false
-    check e.shouldShowIndentationGuide(info, 3, 2, e.tabStop) == false
-    check e.shouldShowIndentationGuide(info, 5, 4, e.tabStop) == false
+    check e.shouldShowIndentationGuide(info, 1, e.tabStop) == false
+    check e.shouldShowIndentationGuide(info, 2, e.tabStop) == false
+    check e.shouldShowIndentationGuide(info, 3, e.tabStop) == false
+    check e.shouldShowIndentationGuide(info, 5, e.tabStop) == false
 
-  test "No guide when hasContent is false":
+  test "No guide on a line of only whitespace":
     let e = createTestEditor()
     e.state.showIndentationLines = true
-    e.state.tabStop = 2
-    let info = IndentInfo(leadingWhitespaceEnd: -1, hasContent: false)
+    let info = analyzeIndentation("        ", tabStop = 2)
 
-    check e.shouldShowIndentationGuide(info, 2, 1, e.tabStop) == false
-    check e.shouldShowIndentationGuide(info, 4, 3, e.tabStop) == false
+    for x in 0 .. 8:
+      check not e.shouldShowIndentationGuide(info, x, step = 2)
 
-  test "No guide past leadingWhitespaceEnd":
+  test "No guide from the indent's width on":
     let e = createTestEditor()
     e.state.showIndentationLines = true
-    e.state.tabStop = 2
-    let info = IndentInfo(leadingWhitespaceEnd: 3, hasContent: true)
+    let info = IndentInfo(leadingWhitespaceEnd: 3, width: 4)
 
-    # charIdx=4 is past whitespace end (3)
-    check e.shouldShowIndentationGuide(info, 4, 4, e.tabStop) == false
-    # charIdx=5 is past whitespace end
-    check e.shouldShowIndentationGuide(info, 6, 5, e.tabStop) == false
+    check e.shouldShowIndentationGuide(info, 2, step = 2)
+    for x in 4 .. 8:
+      check not e.shouldShowIndentationGuide(info, x, step = 2)
 
-  test "No guide for negative charIdx":
+  test "No guide for a level the indent does not fill":
     let e = createTestEditor()
     e.state.showIndentationLines = true
-    e.state.tabStop = 2
-    let info = IndentInfo(leadingWhitespaceEnd: 5, hasContent: true)
+    let info = IndentInfo(leadingWhitespaceEnd: 5, width: 6)
 
-    check e.shouldShowIndentationGuide(info, 2, -1, e.tabStop) == false
+    check e.shouldShowIndentationGuide(info, 0, step = 4)
+    check not e.shouldShowIndentationGuide(info, 4, step = 4)
 
   test "Guides are one 'shiftwidth' apart, not one 'tabstop'":
-    for (tabStop, shiftWidth, guides) in [
-      (2, 4, @[4]), (8, 2, @[2, 4, 6]), (2, 0, @[2, 4, 6])
+    for (tabStop, shiftWidth, indent, guides) in [
+      (2, 4, "        ", @[0, 4]),
+      (8, 2, "        ", @[0, 2, 4, 6]),
+      (2, 0, "        ", @[0, 2, 4, 6]),
+      (4, 4, "      ", @[0]),
+      (4, 4, "   ", @[]),
+      (4, 4, "\t\t", @[0, 4]),
+      (8, 4, "\t  ", @[0, 4]),
     ]:
-      checkpoint $(tabStop, shiftWidth)
+      checkpoint $(tabStop, shiftWidth, indent)
       let e = createTestEditor()
       e.state.showIndentationLines = true
       e.state.tabStop = tabStop
       e.state.shiftWidth = shiftWidth
       discard
-        e.activeBuffer.insertText(BufferPosition(line: 0, column: 0), "        foo")
+        e.activeBuffer.insertText(BufferPosition(line: 0, column: 0), indent & "foo")
       let window = e.activeWindow
       window.viewport.width = 80
       window.viewport.height = 24
@@ -2512,12 +2526,131 @@ suite "shouldShowIndentationGuide - Detailed":
       let ctx = RenderContext(cursorLine: 0, cursorCol: 0, windowRightEdge: 80)
       e.renderWindowLineNoWrap(buffer, window, 0, ctx, 0, 0)
       let textX = e.calculateSidebarWidth(window)
-      check buffer[textX + 8, 0].symbol == "f"
+      let width = indent.displayWidthWithTabs(tabStop)
+      check buffer[textX + width, 0].symbol == "f"
       var drawn: seq[int]
-      for col in 0 ..< 8:
-        if buffer[textX + col, 0].symbol == "│":
+      for col in 0 ..< width:
+        if buffer[textX + col, 0].symbol == indentGuideSymbol():
           drawn.add col
       check drawn == guides
+
+suite "indentGuideSymbol":
+  test "The Linux console and multiplexers that may run on it get a middle bar":
+    for term in [
+      "linux", "linux-16color", "linux2.6", "screen.linux", "screen.linux-s",
+      "screen-bce.linux", "screen", "screen-256color", "tmux", "tmux-256color",
+    ]:
+      checkpoint term
+      check indentGuideSymbol(hasLeftEdgeBar(term)) == "│"
+    for term in ["xterm-256color", "foot", ""]:
+      checkpoint term
+      check indentGuideSymbol(hasLeftEdgeBar(term)) == "▏"
+
+suite "Indentation guides - wrapped rows and listings":
+  proc guideCells(
+      indent: string, skipSegments = 0, listing = false, textWidth = 10, text = "foo"
+  ): seq[seq[int]] =
+    ## The guides on each row of a line wrapped at `textWidth` cells.
+    let e = createTestEditor()
+    e.state.showIndentationLines = true
+    e.state.tabStop = 4
+    e.state.shiftWidth = 4
+    discard e.activeBuffer.insertText(BufferPosition(line: 0, column: 0), indent & text)
+    let
+      window = e.activeWindow
+      textX = e.calculateSidebarWidth(window)
+    window.viewport.width = textX + textWidth
+    window.viewport.height = 24
+    window.viewport.x = 0
+    window.viewport.y = 0
+    var
+      buffer = createTestBuffer()
+      screenY = 0
+      lineIndex = 0
+    let ctx = RenderContext(windowRightEdge: textX + textWidth, listing: listing)
+    e.renderWindowLineWrapped(
+      buffer, window, 0, ctx, screenY, lineIndex, 20, skipSegments
+    )
+    for y in 0 ..< screenY:
+      var cells: seq[int]
+      for x in 0 ..< textWidth:
+        if buffer[textX + x, y].symbol == indentGuideSymbol():
+          cells.add x
+      result.add cells
+
+  test "Wrapped rows count the levels from the line's start":
+    # The levels start at cells 0, 4, 8 and 12; the one at 16 is not filled.
+    check guideCells(" ".repeat(17)) == @[@[0, 4, 8], @[2]]
+
+  test "A row resumed below the window's top keeps its guides":
+    check guideCells(" ".repeat(25), skipSegments = 1) == @[@[2, 6], @[0]]
+
+  test "Spaces and tabs in the text draw no guide":
+    let
+      none: seq[int] = @[]
+      text = "a" & " ".repeat(12) & "\t\tb"
+      rows = guideCells("    ", text = text)
+    check rows.len > 2
+    check rows[0] == @[0]
+    for row in rows[1 .. ^1]:
+      check row == none
+    # Rows resumed after the indent, too.
+    for skipped in 1 ..< rows.len:
+      check guideCells("    ", skipSegments = skipped, text = text) ==
+        rows[skipped .. ^1]
+
+  test "Wrapped rows of tabs":
+    check guideCells("\t\t\t", textWidth = 8) == @[@[0, 4], @[0]]
+
+  test "Wrapped rows of spaces and tabs keep guides at the tabs' left edges":
+    # The tabs end at cells 12, 16, 20 and 24 of the line, two to a row. The
+    # first is drawn wider on its row than it is on the line, and starts no level.
+    let
+      indent = " ".repeat(10) & "\t\t\t\t"
+      rows = guideCells(indent)
+    check rows == @[@[0, 4, 8], @[4], @[0, 4], @[]]
+    # The same however many rows are above the window's top.
+    for skipped in 1 .. 3:
+      check guideCells(indent, skipSegments = skipped) == rows[skipped .. ^1]
+
+  test "A listing's margin draws no guide":
+    check guideCells("    ") == @[@[0]]
+    let none: seq[int] = @[]
+    check guideCells("    ", listing = true) == @[none]
+
+  test "Command output draws no guide":
+    let e = createTestEditor()
+    e.state.showIndentationLines = true
+    e.state.tabStop = 4
+    e.state.shiftWidth = 4
+    let textBuffer = e.activeBuffer
+    discard textBuffer.insertText(BufferPosition(line: 0, column: 0), "    foo")
+    let ctx = RenderContext(windowRightEdge: 80)
+
+    var buffer = createTestBuffer()
+    e.renderLineSegmentWithSelection(textBuffer, buffer, "    foo", 0, 0, 0, 0, ctx)
+    check buffer[0, 0].symbol == indentGuideSymbol()
+
+    e.state.commandOutputBufferId = textBuffer.id
+    buffer = createTestBuffer()
+    e.renderLineSegmentWithSelection(textBuffer, buffer, "    foo", 0, 0, 0, 0, ctx)
+    check buffer[0, 0].symbol == " "
+    check buffer[4, 0].symbol == "f"
+
+  test "A segment after the indent draws no guide without its cell given":
+    let e = createTestEditor()
+    e.state.showIndentationLines = true
+    e.state.tabStop = 4
+    e.state.shiftWidth = 4
+    let textBuffer = e.activeBuffer
+    discard textBuffer.insertText(BufferPosition(line: 0, column: 0), "    foo bar")
+    var buffer = createTestBuffer()
+    # The space after "foo", at the row's first cell.
+    e.renderLineSegmentWithSelection(
+      textBuffer, buffer, " bar", 0, 0, 0, 7, RenderContext(windowRightEdge: 80)
+    )
+    check buffer[0, 0].symbol == " "
+    check buffer[1, 0].symbol == "b"
 
 suite "getSelectionStyle - Basic":
   test "Returns cursor style at cursor position":
@@ -4986,7 +5119,7 @@ suite "renderWindowLineNoWrap - display-width clipping":
 
     # The second tab starts at cell 4, drawn at 2, and 'f' at cell 8.
     check buffer[0, 0].symbol == " "
-    check buffer[2, 0].symbol == "│"
+    check buffer[2, 0].symbol == indentGuideSymbol()
     check buffer[6, 0].symbol == "f"
 
 suite "renderScrollbar - fold/wrap-aware display rows":

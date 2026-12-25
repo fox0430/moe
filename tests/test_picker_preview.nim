@@ -27,8 +27,8 @@ import pkg/results
 import ../src/moepkg/celina_backend
 import
   ../src/moepkg/[
-    editor, types, config, editor_frame, buffer, encoding, handler, key_bindings,
-    job_lanes, color,
+    editor, types, config, editor_frame, editor_render_window, buffer, encoding,
+    handler, key_bindings, job_lanes, color,
   ]
 import ../src/moepkg/syntax/tokenizer
 import ../src/moepkg/command_handlers/result_processor
@@ -417,6 +417,7 @@ suite "picker preview: in the picker":
 
   test "A long line draws the cells the row shows, tabs and all":
     let e = newPreviewEditor()
+    e.config.standard.indentationLines = false
     let a = dir / "long.txt"
     writeFile(a, "\tab" & "x".repeat(500_000) & "\n")
     e.openFilePicker([a])
@@ -427,6 +428,20 @@ suite "picker preview: in the picker":
     let shown = screen.row(p.y, p.x, p.x + p.width)
     check shown.startsWith(" ".repeat(1 + e.tabStop) & "abxxx")
     check shown.len == p.width
+
+  test "Indentation guides start at the first column of the text":
+    let e = newPreviewEditor()
+    check e.showIndentationLines
+    let step = e.state.effectiveShiftWidth(e.activeBuffer)
+    let a = dir / "indented.txt"
+    writeFile(a, " ".repeat(2 * step) & "ab\n")
+    e.openFilePicker([a])
+    discard e.frame()
+    e.settlePreview()
+    let screen = e.frame()
+    let p = e.state.pickerScreenLayout(120, 40).preview
+    let level = indentGuideSymbol() & " ".repeat(step - 1)
+    check screen.row(p.y, p.x, p.x + p.width).startsWith(" " & level & level & "ab")
 
   test "Scrolling stops with the last line at the top":
     let e = newPreviewEditor()

@@ -162,7 +162,7 @@ ignoring case and `_`. `${filetype}` expands to `Name`.
 | relativeNumber | bool | false | Display relative line numbers |
 | statusLine | bool | true | Display status lines |
 | syntax | bool | true | Enable syntax highlighting |
-| indentationLines | bool | true | Enable indentation lines, one every indent width (none when the width is 1) |
+| indentationLines | bool | true | Enable indentation lines, one at the start of each full indent width from the first column (none in listings, command output or when the width is 1) |
 | tabStop | integer | 2 | Tab width |
 | shiftWidth | integer | 0 | Indent width (0 = use tabStop). `recommendedIndent` in `[Filetype]` wins over it |
 | softTabStop | integer | 0 | Tab/Backspace width in insert mode (0 = use tabStop). `recommendedIndent` in `[Filetype]` wins over it |

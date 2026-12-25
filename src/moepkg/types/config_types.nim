@@ -117,7 +117,7 @@ type
     indentationLines* {.
       cfg,
       cfgDocDescription:
-        "Enable indentation lines, one every indent width (none when the width is 1)"
+        "Enable indentation lines, one at the start of each full indent width from the first column (none in listings, command output or when the width is 1)"
     .}: bool
     tabStop* {.cfg, cfgMin: 1, cfgMax: 16, cfgDocDescription: "Tab width".}: int
     shiftWidth* {.

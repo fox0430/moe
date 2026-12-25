@@ -8,7 +8,7 @@ statusLine = true                      # Show status line
 
 syntax = true                          # Syntax highlighting
 
-indentationLines = true                # Indentation guides, one every indent width
+indentationLines = true                # Indentation guides, one at the start of each full indent width
 
 tabStop = 2                            # Tab width
 

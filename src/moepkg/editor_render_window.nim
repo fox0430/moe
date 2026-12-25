@@ -19,7 +19,7 @@
 
 ## Window and line rendering procedures
 
-import std/[algorithm, enumerate, options, strutils, unicode, tables]
+import std/[algorithm, enumerate, options, os, strutils, unicode, tables]
 
 import celina_backend as celina
 
@@ -321,6 +321,16 @@ proc newLineStyleContext*(
       e.state.currentWord, excludeCol, shown.startByte, shown.startCol, shown.endByte
     )
 
+proc hasIndentGuides(e: Editor, textBuffer: TextBuffer, ctx: RenderContext): bool =
+  ## Whether guides are on and the leading whitespace drawn is code indentation.
+  ## Not in listings and command output, nor in the diff viewer: +/- markers and
+  ## synthetic side-by-side rows make the leading-whitespace analysis misfire.
+  e.showIndentationLines and ctx.windowMode != EditorMode.DiffViewer and not ctx.listing and
+  (
+    textBuffer == nil or
+    not (textBuffer.isUtilityBuffer or textBuffer.id == e.state.commandOutputBufferId)
+  )
+
 proc linePrecomputed*(
     e: Editor,
     textBuffer: TextBuffer,
@@ -332,11 +342,12 @@ proc linePrecomputed*(
     shown = WholeLine,
 ): LinePrecomputed =
   ## The values for rendering the `shown` bytes of `line`. A row that shows
-  ## none of the line (`showsLine` false) skips the scans they need.
+  ## none of the line (`showsLine` false) skips the scans they need. Where no
+  ## indentation guides are drawn, the line has no indent.
   LinePrecomputed(
     indentInfo:
-      if showsLine:
-        analyzeIndentation(line.text)
+      if showsLine and e.hasIndentGuides(textBuffer, ctx):
+        analyzeIndentation(line.text, e.state.tabStop(textBuffer))
       else:
         IndentInfo(),
     lineCtx:
@@ -602,13 +613,30 @@ proc getSelectionStyle*(
       buffer, pos, showsText, displayCol, cursorDisplayCol, lineCtx, walk
     )
 
+func hasLeftEdgeBar*(term: string): bool =
+  ## Whether the terminal `term` names can be expected to have `▏`. The fonts
+  ## of the Linux console (`linux`, `linux-16color`, ...) do not. tmux and GNU
+  ## screen may be running on it, and their names hide the outer terminal.
+  not (term.startsWith("linux") or term.startsWith("tmux") or term.startsWith("screen"))
+
+let drawsLeftEdgeBar = hasLeftEdgeBar(getEnv("TERM"))
+
+func indentGuideSymbol*(leftEdgeBar: bool): string =
+  ## A bar along the left edge of its cell, where the indent level starts, or
+  ## in the cell's middle where the terminal has no such bar.
+  if leftEdgeBar: "▏" else: "│"
+
+proc indentGuideSymbol*(): string =
+  ## The guide drawn on this terminal.
+  indentGuideSymbol(drawsLeftEdgeBar)
+
 proc shouldShowIndentationGuide*(
-    e: Editor, indentInfo: IndentInfo, displayX, charIdx, step: int
+    e: Editor, indentInfo: IndentInfo, displayX, step: int
 ): bool =
   ## Check if an indentation guide should be shown at this position
   ## Uses cached indentInfo to avoid O(n²) performance
-  ## displayX: the display column position (accounting for tabs)
-  ## charIdx: the character index in the line
+  ## displayX: the line's cell (accounting for tabs), at least the indent's
+  ##   width for anything after the indent
   ## step: columns of one indent step in the buffer drawn
   if not e.showIndentationLines:
     return false
@@ -621,17 +649,8 @@ proc shouldShowIndentationGuide*(
   if displayX mod step != 0:
     return false
 
-  # Don't show on column 0
-  if displayX == 0:
-    return false
-
-  # Check if this position is within leading whitespace
-  if charIdx < 0:
-    return false
-
-  # Use cached indentation info: O(1) instead of O(n)
-  # Show guide only if we're within leading whitespace and line has content
-  return indentInfo.hasContent and charIdx <= indentInfo.leadingWhitespaceEnd
+  # The indent must fill the whole level the guide starts
+  displayX + step <= indentInfo.width
 
 proc charOverridePatch(
     e: Editor, ctx: RenderContext, lineCtx: LineStyleContext, rune: Rune, col: int
@@ -744,6 +763,7 @@ proc renderLineSegmentWithSelection*(
     precomputed: LinePrecomputed,
     startCell = 0,
     leftCell = 0,
+    wrapCell = 0,
 ) =
   ## Render a screen row of a line: `displayLine`, the line's text from
   ## column `startColumn`, and the cells after it to the window's right edge.
@@ -757,6 +777,9 @@ proc renderLineSegmentWithSelection*(
   ## draws them, a character the left edge cuts shows its remaining cells, a
   ## tab's as blanks and a wide character's as `<`, and a wide character the
   ## right edge cuts shows as `>`. Cells past the right edge are not drawn.
+  ## `wrapCell` is the line's cell a wrapped row starts at: tabs are measured
+  ## from the row, but indentation guides from the line. Unused on a row that
+  ## starts after the indent.
   ## ctx: RenderContext containing cursor position and selection information
   ## precomputed: indentInfo/lineCtx built from the line the caller holds and
   ##   shared across wrap segments of the same logical line. The caller is
@@ -779,6 +802,13 @@ proc renderLineSegmentWithSelection*(
   # character the left edge cuts; tabs are measured from `leftCell + displayX`.
   var
     displayX = startCell - leftCell
+    # The line's cell the character starts at, kept up over the indent only:
+    # after it, it stays at or past the indent's width.
+    lineCell =
+      if startColumn <= indentInfo.leadingWhitespaceEnd:
+        wrapCell + startCell
+      else:
+        indentInfo.width
     afterFiller = false
     segWalk = SegmentWalk()
 
@@ -787,6 +817,10 @@ proc renderLineSegmentWithSelection*(
   # than procs to avoid closure-capture overhead and to let displayX mutate
   # in place. Modifier union (vs. full replacement) is intentional: syntax
   # modifiers like Bold/Italic are preserved through char overrides.
+
+  template showsGuide(offset = 0): bool =
+    # Whether a guide stands `offset` cells into the character at `lineCell`.
+    e.shouldShowIndentationGuide(indentInfo, lineCell + offset, guideStep)
 
   template styleAt(selection: VisualSelection, col, cell: int): Style =
     # The style of character `col` drawn on row column `cell`, or -1 to leave
@@ -846,14 +880,13 @@ proc renderLineSegmentWithSelection*(
           else:
             style
       if displayX >= 0 and screenX + displayX < ctx.windowRightEdge:
-        # No guides in the diff viewer: +/- markers and synthetic
-        # side-by-side rows make the leading-whitespace analysis misfire.
-        if ctx.windowMode != EditorMode.DiffViewer and not lineCtx.undecorated and
-            e.shouldShowIndentationGuide(
-              indentInfo, leftCell + displayX, col, guideStep
-            ):
+        # On a wrapped row a tab can be drawn wider than it is on the line.
+        # Drawn narrower, it leaves out the guides of the cells it lacks.
+        if i < tabAdvance(lineCell, tabStop) and showsGuide(i):
           let guideStyle = indentationLineStyle().merge(bgOnly(cellStyle.bg))
-          buffer.setCell(screenX + displayX, screenY, "│", 1, guideStyle)
+          buffer.setCell(
+            screenX + displayX, screenY, indentGuideSymbol(), 1, guideStyle
+          )
         else:
           buffer.setCell(screenX + displayX, screenY, " ", 1, cellStyle.merge(patch))
       displayX += 1
@@ -894,12 +927,10 @@ proc renderLineSegmentWithSelection*(
           buffer.setCell(screenX + x, screenY, filler, 1, fillerStyle)
       displayX += width
       afterFiller = true
-    elif cellRune == ' '.Rune and ctx.windowMode != EditorMode.DiffViewer and
-        not lineCtx.undecorated and
-        e.shouldShowIndentationGuide(indentInfo, leftCell + displayX, col, guideStep):
+    elif cellRune == ' '.Rune and showsGuide():
       if screenX + displayX < ctx.windowRightEdge:
         let guideStyle = indentationLineStyle().merge(bgOnly(style.bg))
-        buffer.setCell(screenX + displayX, screenY, "│", 1, guideStyle)
+        buffer.setCell(screenX + displayX, screenY, indentGuideSymbol(), 1, guideStyle)
       displayX += 1
       afterFiller = false
     else:
@@ -931,6 +962,8 @@ proc renderLineSegmentWithSelection*(
           max(0, displayX)
       style = styleAt(ctx.selection, col, cell)
     renderChar(rune, col, style)
+    if col <= indentInfo.leadingWhitespaceEnd:
+      lineCell += rune.runeCells(lineCell, tabStop)
     col += 1
 
   # Whether the selection shows over the cell after the text, which virtual
@@ -1127,6 +1160,14 @@ proc renderWindowLineWrapped*(
     shown = (startByteCol, startCharCol, shownEnd),
   )
 
+  # The line's cell the row starts at, kept up over the indent only, so the text
+  # of a long line is not measured.
+  var wrapCell =
+    if startCharCol <= precomputed.indentInfo.leadingWhitespaceEnd:
+      line.displayWidthUpToWithTabs(startCharCol, tabStop)
+    else:
+      0
+
   while startCharCol < lineCharLen and screenY < maxScreenY:
     # Use byte-position-aware function to avoid O(n) skip per segment
     let
@@ -1167,10 +1208,14 @@ proc renderWindowLineWrapped*(
           startCharCol,
           ctx,
           precomputed = precomputed,
+          wrapCell = wrapCell,
         )
 
     inc screenY
     inc wrapLineCount
+    if startCharCol <= precomputed.indentInfo.leadingWhitespaceEnd:
+      for (rune, _) in displayLine.chars:
+        wrapCell += rune.runeCells(wrapCell, tabStop)
     startCharCol = endCharCol
     startByteCol = actualEndByte
 
