@@ -822,7 +822,7 @@ proc middleClickPaste(e: Editor, row, col: int) =
       e.notify("Paste failed: " & insertTransaction.error, nlError)
       return
     e.setMode(EditorMode.Insert)
-    e.state.statusMessage = "-- INSERT --"
+    e.state.statusMessage = InsertModeMessage
   else:
     # Into the typing session, which a move ended and the first input that
     # types starts again, as Vim's stop_arrow.

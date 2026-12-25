@@ -480,9 +480,18 @@ proc `cursor=`*(e: Editor, pos: BufferPosition) {.inline.} =
   ## Set the cursor position in the active window
   e.activeWindow.cursor = pos
 
+proc showModeMessage(e: Editor, mode: EditorMode) =
+  # Show the mode's name on entering Replace or a Visual mode.
+  # Insert sets its own message elsewhere.
+  if mode in {
+    EditorMode.Replace, EditorMode.Visual, EditorMode.VisualLine, EditorMode.VisualBlock
+  }:
+    e.state.statusMessage = "-- " & mode.modeLabel & " --"
+
 proc setMode*(e: Editor, mode: EditorMode) {.inline.} =
   ## Set the current mode in the active window
   e.activeWindow.setMode(mode)
+  showModeMessage(e, mode)
 
 proc startCommandPart(e: Editor) =
   e.commandRanIn = e.commandWindow
