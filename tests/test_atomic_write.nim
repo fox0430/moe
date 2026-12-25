@@ -17,11 +17,11 @@
 #                                                                              #
 #[############################################################################]#
 
-import std/[unittest, os, strutils, options]
+import std/[algorithm, unittest, os, strutils, options]
 
 import pkg/results
 
-import ../src/moepkg/buffer/atomic_write
+import ../src/moepkg/buffer/atomic_write {.all.}
 
 when defined(posix):
   import std/posix
@@ -178,6 +178,241 @@ when defined(posix):
       check stA2.st_ino == stB2.st_ino
       check readFile(a) == "updated"
       check readFile(b) == "updated"
+
+  suite "atomic_write - in-place backup":
+    proc names(dir: string): seq[string] =
+      for _, p in walkDir(dir, relative = true):
+        result.add(p)
+      result.sort()
+
+    test "a user's `~` file survives a hardlink save":
+      let dir = mkTmpDir("bkhard")
+      defer:
+        rmTree(dir)
+      let path = dir / "foo"
+      writeFile(path, "before")
+      createHardlink(path, dir / "alias")
+      writeFile(path & "~", "precious")
+
+      check writeAtomic(path, "after").isOk
+      check readFile(path) == "after"
+      check readFile(dir / "alias") == "after"
+      check readFile(path & "~") == "precious"
+      check names(dir) == @["alias", "foo", "foo~"]
+
+    test "a user's `~` file survives a symlink save":
+      let dir = mkTmpDir("bksym")
+      defer:
+        rmTree(dir)
+      let path = dir / "foo"
+      writeFile(dir / "real", "before")
+      createSymlink(dir / "real", path)
+      writeFile(path & "~", "precious")
+      writeFile(path & "~1", "precious too")
+
+      check writeAtomic(path, "after").isOk
+      check readFile(dir / "real") == "after"
+      check readFile(path & "~") == "precious"
+      check readFile(path & "~1") == "precious too"
+      check names(dir) == @["foo", "foo~", "foo~1", "real"]
+
+    test "a `~` symlink is neither followed nor removed":
+      let dir = mkTmpDir("bklink")
+      defer:
+        rmTree(dir)
+      let path = dir / "foo"
+      writeFile(path, "before")
+      createHardlink(path, dir / "alias")
+      writeFile(dir / "victim", "precious")
+      createSymlink(dir / "victim", path & "~")
+
+      check writeAtomic(path, "after").isOk
+      check readFile(path) == "after"
+      check readFile(dir / "victim") == "precious"
+      check symlinkExists(path & "~")
+
+    test "a dangling `~` symlink does not get its target created":
+      let dir = mkTmpDir("bkdangle")
+      defer:
+        rmTree(dir)
+      let path = dir / "foo"
+      writeFile(path, "before")
+      createHardlink(path, dir / "alias")
+      createSymlink(dir / "missing", path & "~")
+
+      check writeAtomic(path, "after").isOk
+      check readFile(path) == "after"
+      check names(dir) == @["alias", "foo", "foo~"]
+      check symlinkExists(path & "~")
+
+    test "a second backup name still ends in `~`":
+      let dir = mkTmpDir("bkname")
+      defer:
+        rmTree(dir)
+      let path = dir / "foo"
+      writeFile(path, "before")
+
+      let first = createBackup(path)
+      check first.get == path & "~"
+      let second = createBackup(path)
+      check second.isOk
+      check second.get != first.get
+      check second.get.startsWith(path & ".")
+      check second.get.endsWith("~")
+      check readFile(second.get) == "before"
+
+    test "a long file name leaves room for the second backup name":
+      let dir = mkTmpDir("bklong")
+      defer:
+        rmTree(dir)
+      for name in [repeat('a', 248), repeat('a', 254), repeat('a', 255)]:
+        let path = dir / name
+        writeFile(path, "before")
+        createHardlink(path, dir / "alias")
+        if name.len < 255:
+          writeFile(path & "~", "precious")
+        let before = names(dir)
+
+        check writeAtomic(path, "after").isOk
+        check readFile(dir / "alias") == "after"
+        check names(dir) == before
+        if name.len < 255:
+          check readFile(path & "~") == "precious"
+        removeFile(dir / "alias")
+
+    test "a long backup name is not cut inside a character":
+      let short = "dir" / repeat('a', 247)
+      check fallbackBackupTemplate(short) == short & ".XXXXXX~"
+      check fallbackBackupTemplate("dir" / repeat("あ", 85)) ==
+        "dir" / (repeat("あ", 82) & ".XXXXXX~")
+
+    test "the backup of a symlink takes the access of the file, not the link":
+      let dir = mkTmpDir("bkaccess")
+      defer:
+        rmTree(dir)
+      writeFile(dir / "real", "before")
+      check chmod((dir / "real").cstring, Mode(0o640)) == 0
+      createSymlink(dir / "real", dir / "foo")
+
+      let backup = createBackup(dir / "foo")
+      check backup.isOk
+      var a, b: Stat
+      check stat((dir / "real").cstring, a) == 0
+      check stat(backup.get.cstring, b) == 0
+      check a.st_gid == b.st_gid
+      check (b.st_mode.int and 0o777) == 0o640
+
+    test "the backup copies content larger than one chunk":
+      let dir = mkTmpDir("bklarge")
+      defer:
+        rmTree(dir)
+      let path = dir / "foo"
+      let content = repeat("0123456789", CopyChunkSize div 4)
+      writeFile(path, content)
+      check chmod(path.cstring, Mode(0o640)) == 0
+
+      let backup = createBackup(path)
+      check backup.isOk
+      check readFile(backup.get) == content
+      check getFilePermissions(backup.get) == getFilePermissions(path)
+
+    test "a failed write that left the file intact leaves no backup":
+      if geteuid() == 0:
+        skip() # root can open a read-only file for writing
+      else:
+        let dir = mkTmpDir("bkfail")
+        defer:
+          rmTree(dir)
+        let path = dir / "foo"
+        writeFile(path, "before")
+        createHardlink(path, dir / "alias")
+        writeFile(path & "~", "precious")
+        check chmod(path.cstring, Mode(0o444)) == 0
+
+        check writeAtomic(path, "after").isErr
+        check readFile(path) == "before"
+        check readFile(path & "~") == "precious"
+        check names(dir) == @["alias", "foo", "foo~"]
+
+    test "a truncated file is restored from the backup":
+      let dir = mkTmpDir("bkrestore")
+      defer:
+        rmTree(dir)
+      let path = dir / "foo"
+      writeFile(path, "before")
+      let backup = createBackup(path)
+      check backup.isOk
+      writeFile(path, "be")
+
+      check restoreFromBackup(path, backup.get)
+      check readFile(path) == "before"
+      writeFile(path, "longer than before")
+      check restoreFromBackup(path, backup.get)
+      check readFile(path) == "before"
+      check not restoreFromBackup(dir / "missing_dir" / "foo", backup.get)
+
+    test "a recovery that stops partway leaves no tail of the failed write":
+      let dir = mkTmpDir("bkpartial")
+      defer:
+        rmTree(dir)
+      let path = dir / "foo"
+      writeFile(path, "new text")
+      # A directory opens for reading, but reading from it fails.
+      createDir(dir / "unreadable")
+
+      check not restoreFromBackup(path, dir / "unreadable")
+      check readFile(path) == ""
+
+    when defined(linux):
+      proc setxattr(
+        path, name: cstring, value: pointer, size: csize_t, flags: cint
+      ): cint {.importc, header: "<sys/xattr.h>".}
+
+      proc setTestAcl(path, name: string): bool =
+        ## user::rw-, user:12345:rw-, group::---, mask::rw-, other::---
+        var acl = "\x02\0\0\0"
+        for (tag, perm, id) in [
+          ("\x01", "\x06", "\xff\xff\xff\xff"),
+          ("\x02", "\x06", "\x39\x30\0\0"),
+          ("\x04", "\0", "\xff\xff\xff\xff"),
+          ("\x10", "\x06", "\xff\xff\xff\xff"),
+          ("\x20", "\0", "\xff\xff\xff\xff"),
+        ]:
+          acl.add(tag & "\0" & perm & "\0" & id)
+        setxattr(path.cstring, name.cstring, addr acl[0], acl.len.csize_t, 0) == 0
+
+      proc modeOf(path: string): int =
+        var st: Stat
+        doAssert stat(path.cstring, st) == 0
+        st.st_mode.int and 0o777
+
+      test "the backup of a file with an ACL is readable by its owner alone":
+        let dir = mkTmpDir("bkacl")
+        defer:
+          rmTree(dir)
+        let path = dir / "foo"
+        writeFile(path, "before")
+        if not setTestAcl(path, "system.posix_acl_access"):
+          skip() # no ACL support here
+        else:
+          check modeOf(path) == 0o660
+          let backup = createBackup(path)
+          check backup.isOk
+          check modeOf(backup.get) == 0o600
+
+      test "an ACL inherited from the directory gives nobody the backup":
+        let dir = mkTmpDir("bkdefacl")
+        defer:
+          rmTree(dir)
+        let path = dir / "foo"
+        writeFile(path, "before")
+        check chmod(path.cstring, Mode(0o640)) == 0
+        if not setTestAcl(dir, "system.posix_acl_default"):
+          skip() # no ACL support here
+        else:
+          let backup = createBackup(path)
+          check backup.isOk
+          check modeOf(backup.get) == 0o600
 
   suite "atomic_write - permissions preserved":
     test "temp+rename keeps the original mode":

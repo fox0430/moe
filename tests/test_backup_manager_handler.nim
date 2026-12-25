@@ -20,10 +20,12 @@
 ## Tests for backup_manager_handler.nim
 ## This module tests the Backup Manager mode command handler functionality.
 
-import std/[unittest, times, os]
+import std/[unittest, times, os, strutils]
 
 import ../src/moepkg/[key_bindings, backup_manager]
+import ../src/moepkg/buffer/atomic_write
 import ../src/moepkg/command_handlers/backup_manager_handler
+import ../src/moepkg/command_handlers/backup_ops {.all.}
 
 const TestViewportHeight = 24
 
@@ -269,3 +271,14 @@ suite "backup_manager_handler: Single entry state":
 
     check result.kind == bkmrDelete
     check result.deleteIndex == 0
+
+suite "backup_ops: restore failure message":
+  test "a file that moved during the restore is not answered with :w!":
+    for error in [TargetChangedErrorMsg, FileAppearedErrorMsg]:
+      let msg = restoreFailureMessage(error)
+      check ":w!" notin msg
+      check ":e!" in msg
+      check "Close the backup manager" in msg
+
+  test "other errors are shown as they are":
+    check restoreFailureMessage("the file is read-only") == "the file is read-only"

@@ -148,36 +148,38 @@ proc restoreBackup*(
     index: int,
     restoredContent: var string,
     premise = wpOverwrite,
-): bool =
+): Result[void, string] =
   ## Restore a backup file to its source atomically.
-  ## Returns true on success.
   if index < 0 or index >= state.items.len:
-    return false
+    return err("no such backup")
 
   let entry = state.items[index]
   if not fileExists(entry.fullPath):
-    return false
+    return err("the backup file is gone")
 
   # rename() bypasses the read-only bit; check explicitly.
   if fileExists(state.sourceFilePath):
     try:
       if fpUserWrite notin getFilePermissions(state.sourceFilePath):
-        return false
-    except OSError:
-      return false
+        return err("the file is read-only")
+    except OSError as e:
+      return err(e.msg)
 
   var content: string
   try:
     content = readFile(entry.fullPath)
-  except CatchableError:
-    return false
+  except CatchableError as e:
+    return err("cannot read the backup: " & e.msg)
 
   restoredContent = content
-  not writeAtomic(state.sourceFilePath, content, premise).isErr
+  let written = writeAtomic(state.sourceFilePath, content, premise)
+  if written.isErr:
+    return err(written.error)
+  ok()
 
 proc restoreBackup*(state: BackupManagerState, index: int): bool =
   var restoredContent: string
-  state.restoreBackup(index, restoredContent)
+  state.restoreBackup(index, restoredContent).isOk
 
 proc createBackupManagerTextBuffer*(state: BackupManagerState): TextBuffer =
   ## Create a TextBuffer from backup entries for rendering via the normal view path

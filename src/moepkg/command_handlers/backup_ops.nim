@@ -96,6 +96,17 @@ proc restoreRefusalMessage(refusal: WriteRefusal): string =
   of writeRefusedHeldByAnotherBuffer:
     "the file is open in another buffer."
 
+proc restoreFailureMessage(error: string): string =
+  ## Restore error; `:w!` would write the buffer over the file, not the backup.
+  if error == TargetChangedErrorMsg:
+    "the file changed on disk during the restore. Close the backup manager and " &
+      "reload it with :e! first."
+  elif error == FileAppearedErrorMsg:
+    "a file appeared there during the restore. Close the backup manager and " &
+      "reload it with :e! first."
+  else:
+    error
+
 proc processBackupResult*(e: Editor, r: HandlerResult): bool =
   ## Handle hrBackupManager* kinds (refresh, restore, delete, diff).
   ## Returns true to continue.
@@ -181,9 +192,10 @@ proc processBackupResult*(e: Editor, r: HandlerResult): bool =
           "Cannot restore: " & restoreRefusalMessage(writeGateNow.refusal)
         )
         return true
-      if bkState.restoreBackup(
+      let restored = bkState.restoreBackup(
         backupIndex, restoredContent, writePremise(writeGateNow.expectAbsent, false)
-      ):
+      )
+      if restored.isOk:
         # Take the safety backup after the restore so its cleanup can't delete
         # the entry being restored; the disk-only copy leaves srcBuf holding
         # the pre-restore content as the undo snapshot.
@@ -281,7 +293,10 @@ proc processBackupResult*(e: Editor, r: HandlerResult): bool =
         activeWin.cursor.line = min(bkState.selectedIndex + 1, activeWin.buffer.len - 1)
         activeWin.cursor.column = 0
       else:
-        e.state.failCommand("Failed to restore backup")
+        logError("restore", "Failed to restore " & sourcePath & ": " & restored.error)
+        e.state.failCommand(
+          "Failed to restore backup: " & restoreFailureMessage(restored.error)
+        )
     return true
   of hrBackupManagerDelete:
     # Delete the selected backup
