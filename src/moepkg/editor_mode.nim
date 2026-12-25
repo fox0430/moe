@@ -121,7 +121,7 @@ proc parkTyping*(e: Editor) =
   let win = e.state.activeWindow
   if win.isNil or win.mode notin {EditorMode.Insert, EditorMode.Replace}:
     return
-  let typing = ParkedTyping(mode: win.mode, insertStart: win.insertStart)
+  let typing = ParkedTyping(mode: win.mode, insertStart: win.insertStart, window: win)
   if e.endTyping(typesOn = true):
     win.adjustCursorAfterInsertExit()
     return

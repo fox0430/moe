@@ -872,6 +872,7 @@ type
   ParkedTyping* = object ## Insert or Replace waiting for a window to go on in
     mode*: EditorMode
     insertStart*: InsertStart # Where the text typed before the wait starts
+    window*: EditorWindow # Where it was typed; nil when nothing was
 
   VisualOperator* = enum ## A Visual operator `.` acts with again
     voDelete

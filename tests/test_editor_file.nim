@@ -1582,7 +1582,7 @@ suite "Editor - autoSave":
     config.autoSave.interval = 1
     let e = createTestEditorWithConfig(config)
     let testFile = getTempDir() / "moe_test_forced_insert_autosave_trim.txt"
-    writeFile(testFile, "hello   \n")
+    writeFile(testFile, "hello\nend   \n")
     defer:
       removeFile(testFile)
     check e.loadFile(testFile).isOk
@@ -1594,7 +1594,7 @@ suite "Editor - autoSave":
 
     e.autoSave()
 
-    check readFile(testFile) == "xhello\n"
+    check readFile(testFile) == "xhello\nend\n"
     check e.state.mode == EditorMode.Insert
     # The next input that types opens another.
     check not e.activeBuffer.inTransaction

@@ -36,6 +36,7 @@ from ../src/moepkg/editor_buffers import TargetPosition
 from ../src/moepkg/command_handlers/editor_ops import toggleFileTree
 from ../src/moepkg/editor_window_layout import gutterWidth
 from ../src/moepkg/frontend_input import initPointerInput, PointerAction
+from ../src/moepkg/insert_record import keepTypingOver
 import vim_like_test_helper, clipboard_test_helper
 
 template press(e: Editor, spec: string) =
@@ -85,6 +86,20 @@ proc middleClickAt(y, x: int): Event =
 proc ex(e: Editor, command: string) =
   ## Forced Insert's Ctrl-o opens the command line straight away.
   e.press("<C-o>" & command & "<Enter>")
+
+proc autoSaveNow(e: Editor) =
+  ## An auto save that is due.
+  e.state.timing.lastAutoSave = getMonoTime() - initDuration(hours = 1)
+  e.autoSave()
+
+proc newTrimEditor(dir: string, forceInsert = false): Editor =
+  ## Auto save is on, and files in `dir` are trimmed when saved.
+  writeFile(
+    dir / ".editorconfig", "root = true\n[*]\ntrim_trailing_whitespace = true\n"
+  )
+  result = newTestEditor(forceInsert)
+  result.config.autoSave.enable = true
+  result.config.autoSave.interval = 1
 
 suite "Typing goes on after a click in another window":
   test "Insert goes on in the window clicked":
@@ -422,8 +437,7 @@ suite "Typing goes on after a click in another window":
     e.focusWindow(e.windowManager.windows.find(e.otherWindow))
     e.focusWindow(e.windowManager.windows.find(typed))
     require e.cursor.column == 5
-    e.state.timing.lastAutoSave = getMonoTime() - initDuration(hours = 1)
-    e.autoSave()
+    e.autoSaveNow()
 
     check not b.isModified
     check readFile(dir / "b.txt") == "foo  "
@@ -432,26 +446,275 @@ suite "Typing goes on after a click in another window":
     e.press("bar")
     check b.lineOf(0) == "foo  bar"
 
-  test "an auto save in forced Insert keeps the cursor on the line it trims":
+  test "an auto save in forced Insert keeps the space just typed":
     let dir = createTempDir("moe_typing_moves", "")
     defer:
       removeDir(dir)
-    writeFile(
-      dir / ".editorconfig", "root = true\n[*]\ntrim_trailing_whitespace = true\n"
-    )
-    let e = newTestEditor(forceInsert = true)
-    e.config.autoSave.enable = true
-    e.config.autoSave.interval = 1
-    let a = e.openFile(dir, "a.txt", "foo\n")
+    let e = newTrimEditor(dir, forceInsert = true)
+    let a = e.openFile(dir, "a.txt", "foo\nend  \n")
     e.enforceModePolicy()
     e.press("<End>  ")
     require a.lineOf(0) == "foo  "
-    e.state.timing.lastAutoSave = getMonoTime() - initDuration(hours = 1)
-    e.autoSave()
+    e.autoSaveNow()
 
-    require a.lineOf(0) == "foo"
+    check not a.isModified
+    check readFile(dir / "a.txt") == "foo  \nend\n"
     check e.state.mode == EditorMode.Insert
-    check e.cursor == BufferPosition(line: 0, column: 3)
+    check e.cursor == BufferPosition(line: 0, column: 5)
+    e.press("bar")
+    check a.lineOf(0) == "foo  bar"
+
+  test "an auto save in forced Insert trims a line once the cursor has left it":
+    let dir = createTempDir("moe_typing_moves", "")
+    defer:
+      removeDir(dir)
+    let e = newTrimEditor(dir, forceInsert = true)
+    let a = e.openFile(dir, "a.txt", "foo\n")
+    e.enforceModePolicy()
+    e.press("<End> ")
+    e.autoSaveNow()
+    require readFile(dir / "a.txt") == "foo \n"
+
+    e.press("<Enter>x")
+    e.autoSaveNow()
+    check a.lineOf(0) == "foo"
+    check readFile(dir / "a.txt") == "foo\nx\n"
+
+  test "Ctrl-W takes the whole word after an auto save trimmed where typing began":
+    let dir = createTempDir("moe_typing_moves", "")
+    defer:
+      removeDir(dir)
+    let e = newTrimEditor(dir, forceInsert = true)
+    let a = e.openFile(dir, "a.txt", "foo  \n")
+    e.enforceModePolicy()
+    e.press("<End><Enter>x")
+    e.autoSaveNow()
+    require a.lineOf(0) == "foo"
+    e.press("<Backspace><Backspace>")
+    require e.cursor == BufferPosition(line: 0, column: 3)
+    e.press("barbaz<C-w>")
+    check a.lineOf(0) == "foo"
+
+  test "an auto save brings back the cursor of another window on a line it trims":
+    let dir = createTempDir("moe_typing_moves", "")
+    defer:
+      removeDir(dir)
+    let e = newTrimEditor(dir)
+    let a = e.openFile(dir, "a.txt", "foo\nend  \n")
+    e.press("x:split<Enter>")
+    require e.windowManager.windows.len == 2
+    let other = e.otherWindow
+    require other.buffer == a
+    other.cursor = BufferPosition(line: 1, column: 4)
+    e.autoSaveNow()
+    require a.lineOf(1) == "end"
+    check other.cursor == BufferPosition(line: 1, column: 2)
+
+  test "an auto save during Ctrl-o keeps the space just typed":
+    let dir = createTempDir("moe_typing_moves", "")
+    defer:
+      removeDir(dir)
+    let e = newTrimEditor(dir)
+    let a = e.openFile(dir, "a.txt", "foo\n")
+    e.press("A <C-o>")
+    require e.state.resumesInsert
+    e.autoSaveNow()
+    check not a.isModified
+    check readFile(dir / "a.txt") == "foo \n"
+    e.press(":noh<Enter>bar")
+    check a.lineOf(0) == "foo bar"
+
+  test "an auto save while Insert waits for a window keeps the space just typed":
+    for forced in [false, true]:
+      checkpoint "forceInsertMode: " & $forced
+      let dir = createTempDir("moe_typing_moves", "")
+      defer:
+        removeDir(dir)
+      let e = newTrimEditor(dir, forceInsert = forced)
+      let a = e.openFile(dir, "a.txt", "foo\nend  \n")
+      e.enforceModePolicy()
+      e.press(if forced: "<End> " else: "A ")
+      e.parkTyping()
+      require e.state.parkedTyping.isSome
+      e.autoSaveNow()
+      check readFile(dir / "a.txt") == "foo \nend\n"
+      e.landTyping()
+      e.press("bar")
+      check a.lineOf(0) == "foo bar"
+
+  test "an auto save while Insert waits trims the cursor's line in other windows":
+    let dir = createTempDir("moe_typing_moves", "")
+    defer:
+      removeDir(dir)
+    let e = newTrimEditor(dir)
+    let b = e.openFile(dir, "b.txt", "foo\nend\n")
+    e.press("A  <Esc>:split<Enter>")
+    require e.windowManager.windows.len == 2
+    discard e.openFile(dir, "a.txt", "foo\n")
+    require e.otherWindow.buffer == b
+    require e.otherWindow.cursor.line == 0
+    e.press("A ")
+    e.parkTyping()
+    require e.state.parkedTyping.isSome
+    e.autoSaveNow()
+    check readFile(dir / "b.txt") == "foo\nend\n"
+    check readFile(dir / "a.txt") == "foo \n"
+
+  test "an auto save during Ctrl-o trims the other files":
+    let dir = createTempDir("moe_typing_moves", "")
+    defer:
+      removeDir(dir)
+    let e = newTrimEditor(dir)
+    let b = e.openFile(dir, "b.txt", "foo\nend  \n")
+    e.press("x")
+    let a = e.openFile(dir, "a.txt", "foo\nend  \n")
+    e.press("A <C-o>")
+    require e.state.resumesInsert
+    require b.isModified
+    e.autoSaveNow()
+    check readFile(dir / "b.txt") == "oo\nend\n"
+    # Only the line typed on is kept in the file typed in.
+    check a.lineOf(0) == "foo "
+    e.press(":noh<Enter>bar<Esc>")
+    check a.lineOf(0) == "foo bar"
+
+  test "an auto save writes no unmodified file to trim the space it kept":
+    for forced in [false, true]:
+      checkpoint "forceInsertMode: " & $forced
+      let dir = createTempDir("moe_typing_moves", "")
+      defer:
+        removeDir(dir)
+      let e = newTrimEditor(dir, forceInsert = forced)
+      let a = e.openFile(dir, "a.txt", "foo\nend\n")
+      e.enforceModePolicy()
+      e.press(if forced: "<End> " else: "A ")
+      e.autoSaveNow()
+      require readFile(dir / "a.txt") == "foo \nend\n"
+      e.press(if forced: "<Down>" else: "<Esc>j")
+      removeFile(dir / "a.txt")
+      e.autoSaveNow()
+      check a.lineOf(0) == "foo "
+      check not fileExists(dir / "a.txt")
+      # An explicit write trims it, modified or not.
+      if forced:
+        e.ex("w")
+      else:
+        e.press(":w<Enter>")
+      check readFile(dir / "a.txt") == "foo\nend\n"
+
+  test "a trim rolled back is no outside change to the typing":
+    let e = newTestEditor(forceInsert = true)
+    e.config.standard.autoIndent = true
+    let a = e.activeBuffer
+    e.enforceModePolicy()
+    e.press("    foo<Enter>")
+    require a.lineOf(1) == "    "
+    require e.commitForcedInsertBoundary().isOk
+    let
+      before = a.contentVersion
+      text = a.textId
+    require a.beginTransaction("trim").isOk
+    require a.replaceLine(0, "foo").isOk
+    check a.textId != text
+    require a.rollbackTransaction().isOk
+    # How auto save tells a clean rollback.
+    require a.textId == text
+    require a.contentVersion != before
+    e.state.keepTypingOver(a, before)
+    check e.state.editState.typing.lastVersion == a.contentVersion
+    e.press("<Up>")
+    check a.lineOf(1) == ""
+
+  test "an auto save leaves alone an unmodified file with trailing spaces":
+    let dir = createTempDir("moe_typing_moves", "")
+    defer:
+      removeDir(dir)
+    let e = newTrimEditor(dir, forceInsert = true)
+    let a = e.openFile(dir, "a.txt", "foo  \nend\n")
+    e.enforceModePolicy()
+    e.press("<Down>")
+    e.autoSaveNow()
+    check a.lineOf(0) == "foo  "
+    check readFile(dir / "a.txt") == "foo  \nend\n"
+
+  test "an untouched auto-indent comes off after an auto save trims another line":
+    let dir = createTempDir("moe_typing_moves", "")
+    defer:
+      removeDir(dir)
+    let e = newTrimEditor(dir, forceInsert = true)
+    e.config.standard.autoIndent = true
+    let a = e.openFile(dir, "a.txt", "    foo\nend  \n")
+    e.enforceModePolicy()
+    e.press("<End><Enter>")
+    require a.lineOf(1) == "    "
+    e.autoSaveNow()
+    require a.lineOf(1) == "    "
+    require a.lineOf(2) == "end"
+
+    e.press("<Down>")
+    check a.lineOf(1) == ""
+
+  test "an auto save in Normal mode trims the cursor's line too":
+    let dir = createTempDir("moe_typing_moves", "")
+    defer:
+      removeDir(dir)
+    let e = newTrimEditor(dir)
+    let a = e.openFile(dir, "a.txt", "foo\nend  \n")
+    e.press("A  <Esc>")
+    require e.cursor.column == 4
+    e.autoSaveNow()
+    check not a.isModified
+    check readFile(dir / "a.txt") == "foo\nend\n"
+    check e.cursor == BufferPosition(line: 0, column: 2)
+
+  test "an auto save trims the cursor's line in a window not typed in":
+    let dir = createTempDir("moe_typing_moves", "")
+    defer:
+      removeDir(dir)
+    let e = newTrimEditor(dir)
+    let b = e.openFile(dir, "b.txt", "foo\nend\n")
+    e.press("A  <Esc>:split<Enter>")
+    require e.windowManager.windows.len == 2
+    let a = e.openFile(dir, "a.txt", "foo\n")
+    e.press("A ")
+    require e.state.mode == EditorMode.Insert
+    require e.otherWindow.buffer == b
+    require e.otherWindow.cursor.line == 0
+    e.autoSaveNow()
+    check readFile(dir / "b.txt") == "foo\nend\n"
+    check readFile(dir / "a.txt") == "foo \n"
+    e.press("x")
+    check a.lineOf(0) == "foo x"
+
+  test "an auto save during a search after Ctrl-o keeps the space just typed":
+    let dir = createTempDir("moe_typing_moves", "")
+    defer:
+      removeDir(dir)
+    let e = newTrimEditor(dir)
+    e.config.standard.incrementalSearch = true
+    let a = e.openFile(dir, "a.txt", "foo\nmid\nend\n")
+    e.press("A <C-o>/end")
+    require e.cursor.line == 2
+    e.autoSaveNow()
+    check a.lineOf(0) == "foo "
+    e.press("<Esc>bar")
+    check a.lineOf(0) == "foo bar"
+
+  test "an auto save after a key in another view keeps the space typed in forced Insert":
+    let dir = createTempDir("moe_typing_moves", "")
+    defer:
+      removeDir(dir)
+    let e = newTrimEditor(dir, forceInsert = true)
+    let a = e.openFile(dir, "a.txt", "foo\nend\n")
+    e.enforceModePolicy()
+    e.press("<End> ")
+    e.parkTyping()
+    e.state.endTypingWait()
+    e.autoSaveNow()
+    check a.lineOf(0) == "foo "
+    e.landTyping()
+    e.press("bar")
+    check a.lineOf(0) == "foo bar"
 
   test "a paste after the click is one undo step with the typing after it":
     let dir = createTempDir("moe_typing_moves", "")

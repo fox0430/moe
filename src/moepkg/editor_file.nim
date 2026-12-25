@@ -46,6 +46,7 @@ import
   lsp_integration,
   quick_run_utils,
   recovery_notice,
+  insert_record,
   editor_substitute,
   setting_issue,
   unicode_utils
@@ -172,7 +173,10 @@ proc savePersistData*(e: Editor) {.raises: [].} =
     if r.isErr:
       logError("editor", "Failed to save bookmarks: " & r.error)
 
-proc trimTrailingWhitespaceIfConfigured(buffer: TextBuffer): Result[(), string] =
+proc trimTrailingWhitespaceIfConfigured(
+    buffer: TextBuffer, keepLines: openArray[int] = []
+): Result[(), string] =
+  ## The lines of `keepLines` are left as they are.
   ## Raises TransactionRollbackError when a failed trim cannot be rolled back:
   ## nothing vouches for the buffer then.
   # Skip for read-only and raw buffers (trim may corrupt raw bytes).
@@ -188,6 +192,8 @@ proc trimTrailingWhitespaceIfConfigured(buffer: TextBuffer): Result[(), string] 
   # Fast check: skip transaction if nothing to trim.
   var hasTrailing = false
   for i in 0 ..< buffer.len:
+    if i in keepLines:
+      continue
     let line = buffer.getLine(i)
     if line.strip(leading = false, trailing = true).len != line.len:
       hasTrailing = true
@@ -203,6 +209,8 @@ proc trimTrailingWhitespaceIfConfigured(buffer: TextBuffer): Result[(), string] 
   var failed = false
   try:
     for i in 0 ..< buffer.len:
+      if i in keepLines:
+        continue
       let line = buffer.getLine(i)
       let trimmed = line.strip(leading = false, trailing = true)
       if trimmed.len != line.len:
@@ -256,7 +264,7 @@ proc trimTrailingWhitespaceIfConfigured(buffer: TextBuffer): Result[(), string] 
   ok(())
 
 proc trimTrailingWhitespaceTracked(
-    buffer: TextBuffer
+    buffer: TextBuffer, keepLines: openArray[int]
 ): Result[tuple[didTrim: bool, changeList: ChangeListState], string] =
   ## Trim and report whether anything changed plus a pre-trim snapshot of the
   ## changelist, for exact revert on save failure. A failed rollback is an
@@ -265,7 +273,7 @@ proc trimTrailingWhitespaceTracked(
   let changeListBefore = buffer.changeListState
   let trimResult =
     try:
-      trimTrailingWhitespaceIfConfigured(buffer)
+      trimTrailingWhitespaceIfConfigured(buffer, keepLines)
     except TransactionRollbackError as exc:
       Result[(), string].err exc.msg
   if trimResult.isErr:
@@ -740,6 +748,29 @@ proc saveAllBuffers*(e: Editor, force: bool = false): SaveAllBuffersResult =
       result.failures.add((path: buffer.displayName.get("[No Name]"), error: error))
       result.unnamed.add buffer.id
 
+proc typingLines(e: Editor, buffer: TextBuffer): seq[int] =
+  ## The lines of `buffer` typing may go on in: where a cursor is, or goes back
+  ## to when a viewer over the buffer closes or a search is cancelled. That is
+  ## the focused window's, the one typed in last while typing waits for a
+  ## window, and every window's in forced Insert.
+  let
+    parked = e.state.parkedTyping
+    typesInFocused =
+      e.forceInsertMode or e.state.resumesInsert or
+      e.activeWindow.mode in {EditorMode.Insert, EditorMode.Replace}
+  for win in e.allWindows:
+    if not (
+      e.forceInsertMode or (typesInFocused and win == e.activeWindow) or
+      (parked.isSome and win == parked.get.window)
+    ):
+      continue
+    if win.buffer == buffer:
+      result.add win.cursor.line
+    elif win.viewerEntry.isSome and win.viewerEntry.get.returnTab == buffer.id:
+      result.add win.viewerEntry.get.originCursor.line
+  if typesInFocused and e.state.isSearchOverlay and e.activeWindow.buffer == buffer:
+    result.add e.state.input.search.startPos.line
+
 proc autoSave*(e: Editor) =
   ## Automatically save modified buffers if auto save is enabled and interval has passed
   ## This should be called periodically (e.g., from render loop)
@@ -793,21 +824,24 @@ proc autoSave*(e: Editor) =
       continue
     # Reverted on save failure, unlike `:w`'s: an autosave failure is only
     # logged, so a kept trim would be an edit nobody saw.
-    # Text being typed keeps its trailing space. Forced Insert never leaves
-    # Insert, so there it would never be trimmed.
-    let didTrimRes =
-      if not e.forceInsertMode and e.isTypedIn(buffer):
-        Result[tuple[didTrim: bool, changeList: ChangeListState], string].ok(
-          (didTrim: false, changeList: ChangeListState())
-        )
-      else:
-        trimTrailingWhitespaceTracked(buffer)
+    # Text being typed keeps its trailing space.
+    let
+      keepLines = e.typingLines(buffer)
+      versionBefore = buffer.contentVersion
+      textBefore = buffer.textId
+    let didTrimRes = trimTrailingWhitespaceTracked(buffer, keepLines)
     if didTrimRes.isErr:
       logError(
         "editor", "Auto save trim failed for " & savePath & ": " & didTrimRes.error
       )
+      if buffer.textId == textBefore:
+        # Rolled back to the same text, under a new version.
+        e.state.keepTypingOver(buffer, versionBefore)
       continue
     let (didTrim, changeListBefore) = didTrimRes.get
+    defer:
+      if didTrim:
+        e.state.keepTypingOver(buffer, versionBefore)
 
     let saveResult = buffer.saveFile(savePath, checkExternalMod = true)
     if saveResult.isErr:
@@ -827,9 +861,11 @@ proc autoSave*(e: Editor) =
         logError("editor", "Auto save failed for " & savePath & ": " & saveResult.error)
       continue
 
-    if didTrim and e.activeWindow.buffer == buffer:
-      # Forced Insert goes on, on the space trimmed.
-      e.checkWindowCursor(e.activeWindow)
+    if didTrim:
+      for win in e.allWindows:
+        if win.buffer == buffer and win.cursor.line notin keepLines:
+          # The cursor may have been on the space trimmed.
+          e.checkWindowCursor(win)
 
     savedCount += 1
     savedPaths.add(buffer.bufferName.get(savePath))
