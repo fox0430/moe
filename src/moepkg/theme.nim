@@ -19,11 +19,14 @@
 
 ## Default theme definitions for moe editor
 ##
-## This module provides the default dark theme and the bundled light theme.
+## This module puts the default theme in use, and holds the built-in dark and
+## light colors that a theme leaving some out takes them from.
 
 import std/[os, strutils]
 
-import color, config_dir
+import color, config_dir, theme_one_dark
+
+export theme_one_dark
 
 const
   DefaultThemeName* = "default" ## The `:theme` name of the built-in colors
@@ -94,6 +97,8 @@ proc withPreviewBg(colors: ThemeColors, bg: string): ThemeColors =
   result[EditorColorPairIndex.pickerPreview].background = ThemeColor(rgb: rgb(bg))
 
 const DefaultColors*: ThemeColors = withPickerLinks(
+  # What a theme file or a VS Code theme starts from; the default theme itself
+  # is `OneDarkColors`.
   [
     # Basic
     EditorColorPairIndex.default: makeColorPair("#dadada", "#000000"),
@@ -977,12 +982,12 @@ proc adaptDiffTintsToBackground*(
       colors[index] = LightColors[index]
 
 proc initDefaultTheme*() =
-  ## Initialize the theme with default colors.
-  setThemeColors(DefaultColors)
+  ## Initialize the theme with the default theme's colors.
+  setThemeColors(OneDarkColors)
 
-# Initialize the global theme to the bundled defaults at module load. The
+# Initialize the global theme to the default theme at module load. The
 # `themeColors` global lives in `color.nim`, which cannot reference
-# `DefaultColors` here without an import cycle, so it is zero-initialized
+# `OneDarkColors` here without an import cycle, so it is zero-initialized
 # (every channel 0 -> all-black `#000000`). Anything drawn before `initTheme`
 # runs, as in a test or tooling, would otherwise be black on black.
-setThemeColors(DefaultColors)
+initDefaultTheme()

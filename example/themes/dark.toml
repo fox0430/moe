@@ -80,7 +80,7 @@ enumName = { fg = "#2ac3de" }
 enumMember = { fg = "#d19a66" }
 interfaceName = { fg = "#2ac3de" }
 typeParameter = { fg = "#2ac3de" }
-parameter = { fg = "#abb2bf" }
+parameter = { fg = "#dadada" }
 variable = { fg = "#dadada" }
 string = { fg = "#98c379" }
 event = { fg = "#dadada" }

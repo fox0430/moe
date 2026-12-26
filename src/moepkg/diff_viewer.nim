@@ -752,7 +752,8 @@ proc appendPanelSegments(
     wordRanges: seq[ColumnRange],
 ) =
   ## Emit contiguous segments covering `panelLen` columns from `panelStart`.
-  ## Columns past `textLen` are padding: `lineBg` but no syntax color.
+  ## Columns past `textLen` are padding: `lineBg` but no syntax color. Changed
+  ## words have none either, as few would show on `wordBg`.
   if panelLen <= 0:
     return
   let
@@ -763,13 +764,15 @@ proc appendPanelSegments(
     runColor = EditorColorPairIndex.default
     runBg = DefaultBg
   for col in 0 .. panelLen:
-    let color =
-      if col >= textLen:
-        EditorColorPairIndex.default
-      else:
-        syntaxColorAt(syntax, col, baseColor)
+    let
+      inWord = useWordBg and inColumnRanges(wordRanges, col)
+      color =
+        if col >= textLen or inWord:
+          EditorColorPairIndex.default
+        else:
+          syntaxColorAt(syntax, col, baseColor)
     let bg =
-      if useWordBg and inColumnRanges(wordRanges, col):
+      if inWord:
         wordBg
       elif useLineBg:
         lineBg
@@ -799,8 +802,8 @@ proc buildSideBySideSegments(
     leftWidth, rightWidth: int,
     wordHighlight: bool,
 ): seq[ColorSegment] =
-  ## Build per-cell highlight segments for side-by-side lines. Text keeps its
-  ## syntax color and the diff is carried by the background: a full-panel tint
+  ## Build per-cell highlight segments for side-by-side lines. Text but changed
+  ## words keeps its syntax color and the diff is carried by the background: a full-panel tint
   ## for added/deleted lines and a stronger one for changed words. Every
   ## column is covered: one without a segment has no background.
   let sepCharLen = SideBySideSeparator.charLen
@@ -1146,9 +1149,9 @@ proc needsWidthRebuild*(state: DiffViewerState, textWidth: int): bool =
   wantsSideBySide or state.renderedSideBySide
 
 proc needsThemeRebuild*(state: DiffViewerState): bool =
-  ## Whether the theme changed since the buffer was built. The segments bake
+  ## Whether the colors drawn changed since the buffer was built. The segments bake
   ## concrete background colors, so a theme switch needs a rebuild.
-  state.renderedThemeGeneration != themeGeneration()
+  state.renderedColorsGeneration != drawnColorsGeneration()
 
 proc needsRebuild*(state: DiffViewerState, textWidth: int): bool =
   ## Whether the buffer must be rebuilt before the next draw.
@@ -1167,7 +1170,7 @@ proc refreshDiffTextBuffer*(state: DiffViewerState, textWidth: int = 160): TextB
     state.renderedSideBySide = false
     result = state.createDiffTextBuffer()
   state.renderedWidth = textWidth
-  state.renderedThemeGeneration = themeGeneration()
+  state.renderedColorsGeneration = drawnColorsGeneration()
   if state.renderedSideBySide != wasSideBySide:
     # The two presentations index different row sequences; keep the selection
     # on the same diff line.

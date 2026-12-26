@@ -4227,6 +4227,35 @@ suite "overlayPatchSyntax priority chain":
     )
     check patch == noPatch
 
+  test "a conflict's marker lines take the theme's fg, its sides the syntax's":
+    let e = createTestEditor()
+    for (kind, twoColor, setsFg) in [
+      (cmkStartMarker, true, true),
+      (cmkSeparator, true, true),
+      (cmkOurs, true, false),
+      (cmkStartMarker, false, false),
+    ]:
+      checkpoint $kind & " " & $twoColor
+      let
+        style = conflictStyleFor(kind, twoColor)
+        patch = e.overlayPatchSyntaxAt(
+          pos = BufferPosition(line: 0, column: 0),
+          cursorLine = -1,
+          displayCol = -1,
+          cursorDisplayCol = -1,
+          lineConflict = kind,
+          useTwoColor = twoColor,
+          colorPair = EditorColorPairIndex.keyword,
+        )
+      check patch.bg == some(style.bg)
+      check patch.fg == (if setsFg: some(style.fg) else: none(ColorValue))
+
+      # A comment's shape does not show on a marker line; a URI's underline does.
+      let comment = Style(modifiers: {StyleModifier.Italic, StyleModifier.Underline})
+      check comment.merge(patch).modifiers ==
+        (if setsFg: style.modifiers + {StyleModifier.Underline}
+        else: comment.modifiers)
+
   test "searchResult colorPair does not suppress gitConflict":
     let e = createTestEditor()
     e.state.showCursorLine = true

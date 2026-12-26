@@ -21,7 +21,7 @@
 ## per-theme `[Colors]` file (`loadThemeFromToml`/`saveThemeToToml`) and
 ## the `initTheme` entry point used at editor startup.
 
-import std/[os, options, tables, strutils]
+import std/[os, options, sequtils, tables, strutils]
 
 import pkg/[parsetoml, results]
 
@@ -70,9 +70,9 @@ proc loadThemeConfig*(
   const section = ThemeSectionName
   checkUnknownKeys(table, ThemeConfigKeys, section, vr)
   loadEnum(table, "kind", config.kind, vr, section, parseThemeKind, ValidThemeKinds)
-  # Path existence is not validated here even when kind = tkConfig: the default
-  # theme file is seeded when missing, so that a fresh environment whose
-  # moerc.toml already points at it starts cleanly.
+  # Path existence is not validated here even when kind = tkConfig: a missing
+  # dark.toml is seeded, so that a fresh environment whose moerc.toml already
+  # points at it starts cleanly.
   # Bootstrap failures (unwritable path) are still surfaced under `Theme.path`
   # when the theme is put in use.
   loadString(table, "path", config.path, vr, section)
@@ -121,23 +121,10 @@ const ModifierFallbacks = block:
     doAssert source.isNone or ord(source.get) < ord(index)
   sources
 
-const NoBoldEntries = block:
-  ## Entries that draw no text of their own, only backgrounds and blank cells.
-  var entries =
-    ColorBgOnlyEntries + {
-      EditorColorPairIndex.selectArea, EditorColorPairIndex.snippetTabStop,
-      EditorColorPairIndex.highlightTrailingSpaces,
-      EditorColorPairIndex.highlightFullWidthSpace, EditorColorPairIndex.scrollBarThumb,
-      EditorColorPairIndex.scrollBarTrack, EditorColorPairIndex.whitespace,
-    }
-  for index in DiffViewerTints:
-    entries.incl index
-  entries
-
-# Those and the entries for frames and guides: slanted box-drawing characters
-# do not join.
+# Entries without text and those for frames and guides: slanted box-drawing
+# characters do not join.
 const NoItalicEntries =
-  NoBoldEntries + {
+  NoTextEntries + {
     EditorColorPairIndex.indentationLine, EditorColorPairIndex.popupWindowBorder,
     EditorColorPairIndex.pickerBorder, EditorColorPairIndex.notificationPopupInfoBorder,
     EditorColorPairIndex.notificationPopupWarningBorder,
@@ -281,6 +268,10 @@ proc applyColorFallback(
       colors[specific].foreground = colors[generic].foreground
     if specific in omittedBg:
       colors[specific].background = colors[generic].background
+  # The bundled fg goes with the bundled bg only.
+  const marker = EditorColorPairIndex.gitConflictMarker
+  if marker in omittedFg and marker notin omittedBg:
+    colors[marker].foreground = colors[EditorColorPairIndex.default].foreground
 
 proc withFallbackLinks*(source: ThemeSource, colors: ThemeColors): ThemeSource =
   ## `source` also leaving out the channels that hold the color they fall back
@@ -314,7 +305,7 @@ proc fallbackItalic(colors: ThemeColors, index: EditorColorPairIndex): bool =
 proc fallbackBold(colors: ThemeColors, index: EditorColorPairIndex): bool =
   ## The bold `index` loads with when the theme leaves it out.
   let source = ModifierFallbacks[index]
-  index notin NoBoldEntries and source.isSome and colors[source.get].bold
+  index notin NoTextEntries and source.isSome and colors[source.get].bold
 
 proc applyModifierFallback(colors: var ThemeColors, source: ThemeSource) =
   for index in EditorColorPairIndex:
@@ -579,7 +570,7 @@ proc loadThemeText*(
             vr.addError(subkeyPath, $subval, themeBoldExpected)
           elif index == EditorColorPairIndex.default:
             vr.addError(subkeyPath, $subval, themeBoldOnDefaultExpected)
-          elif index in NoBoldEntries:
+          elif index in NoTextEntries:
             vr.addError(subkeyPath, $subval, themeBoldNoTextExpected)
           else:
             colors[index].bold = subval.getBool()
@@ -612,6 +603,79 @@ proc loadThemeFromToml*(path: string): Result[ThemeColors, string] =
   var vr = newValidationResult()
   loadThemeFromToml(path, vr)
 
+const OldDarkColors = block:
+  ## Colors dark.toml was created or shipped with that `DefaultColors` no longer
+  ## has.
+  var olds: seq[tuple[index: EditorColorPairIndex, isFg: bool, color: Rgb]]
+  for index in StatusLineModeEntries[slmInactive]:
+    for (fg, bg) in [("#61afef", "#ffffff"), ("#abb2bf", "#3e4452")]:
+      olds.add (index, true, rgb(fg))
+      olds.add (index, false, rgb(bg))
+  olds.add (EditorColorPairIndex.currentFile, true, rgb("#ffffff"))
+  olds.add (EditorColorPairIndex.file, true, rgb("#ffffff"))
+  olds.add (EditorColorPairIndex.popupWinCurrentLine, true, rgb("#61afef"))
+  olds.add (EditorColorPairIndex.popupWinCurrentLine, false, rgb("#000000"))
+  olds.add (EditorColorPairIndex.parameter, true, rgb("#abb2bf"))
+  # From the `pcLink` key
+  olds.add (EditorColorPairIndex.filerSymlink, true, rgb("#008080"))
+  olds.add (EditorColorPairIndex.filerSymlinkDir, true, rgb("#008080"))
+  olds
+
+const RemovedDarkKeys = [
+  "inlineValue", "statusLineQuickRunMode", "statusLineQuickRunModeLabel",
+  "statusLineQuickRunModeInactive",
+] ## Keys dark.toml was created or shipped with that no longer exist.
+
+proc isUneditedDarkTheme(
+    colors: ThemeColors, source: ThemeSource, vr: ValidationResult
+): bool =
+  ## Whether every color a theme file sets is one that dark.toml came with, now
+  ## or in an earlier version. What it leaves out is not the user's, but what
+  ## was rejected, as `vr` tells, may be.
+  for issue in vr.errors:
+    if issue.kind != sikUnknownKey or
+        issue.name notin RemovedDarkKeys.mapIt("Theme.Colors." & it):
+      return false
+
+  proc isSet(index: EditorColorPairIndex, isFg: bool): bool =
+    if index notin (if isFg: source.omittedFg else: source.omittedBg):
+      return true
+    for kind in StatusLineModeColor:
+      if index in StatusLineModeEntries[kind] and
+          source.statusLineModes.hasKey((kind, isFg)):
+        return true
+
+  for index in EditorColorPairIndex:
+    let (own, default) = (colors[index], DefaultColors[index])
+    if own.italic != default.italic or own.bold != default.bold:
+      return false
+    if own.foreground != default.foreground and isSet(index, true) and
+        (index, true, own.foreground.rgb) notin OldDarkColors:
+      return false
+    if own.background != default.background and isSet(index, false) and
+        (index, false, own.background.rgb) notin OldDarkColors:
+      return false
+  true
+
+proc defaultTheme*(): ThemeConfig =
+  ## The theme of a config that names none: the built-in one, but the previous
+  ## default file while it holds colors of the user's own, so that an update
+  ## does not drop them.
+  result = ThemeConfig(kind: tkDefault)
+  let previous = expandTilde(PreviousThemePath)
+  if fileExists(previous):
+    var vr = newValidationResult()
+    let loaded = loadThemeWithSource(previous, vr)
+    if loaded.isErr or not isUneditedDarkTheme(loaded.get[0], loaded.get[1], vr):
+      result = ThemeConfig(kind: tkConfig, path: PreviousThemePath)
+
+proc resolved(theme: ThemeConfig): ThemeConfig =
+  ## The theme the setting `theme` stands for.
+  if theme == ThemeConfig(kind: tkConfig):
+    defaultTheme()
+  else:
+    theme
+
 proc loadThemeWithSource*(
     theme: ThemeConfig,
     configDir: string,
@@ -627,22 +691,24 @@ proc loadThemeWithSource*(
 
   type Loaded = Result[(ThemeColors, ThemeSource), string]
 
-  let loaded =
-    case theme.kind
-    of tkDefault:
-      Loaded.ok((DefaultColors, ThemeSource().withFallbackLinks(DefaultColors)))
-    of tkConfig:
-      let path = resolveThemePath(theme.path, configDir)
-      if content.isSome:
-        loadThemeText(path, content.get, vr)
-      else:
-        loadThemeWithSource(path, vr)
-    of tkVscode:
-      let vscode = loadVSCodeTheme()
-      if vscode.isErr:
-        Loaded.err(vscode.error)
-      else:
-        Loaded.ok((vscode.get, ThemeSource().withFallbackLinks(vscode.get)))
+  let
+    theme = theme.resolved
+    loaded =
+      case theme.kind
+      of tkDefault:
+        Loaded.ok((OneDarkColors, ThemeSource().withFallbackLinks(OneDarkColors)))
+      of tkConfig:
+        let path = resolveThemePath(theme.path, configDir)
+        if content.isSome:
+          loadThemeText(path, content.get, vr)
+        else:
+          loadThemeWithSource(path, vr)
+      of tkVscode:
+        let vscode = loadVSCodeTheme()
+        if vscode.isErr:
+          Loaded.err(vscode.error)
+        else:
+          Loaded.ok((vscode.get, ThemeSource().withFallbackLinks(vscode.get)))
   if loaded.isErr:
     return loaded
   var colors = loaded.get[0]
@@ -682,10 +748,28 @@ proc loadTheme*(config: EditorConfig): Result[ThemeColors, string] =
 # never stamped over the user's theme file.
 var themeFileColors*: Option[ThemeColors]
 
-proc themeColorsEdited*(): bool =
-  ## True when the in-memory colors came from the theme file and differ from
-  ## what was last loaded or saved.
-  themeFileColors.isSome and themeColors != themeFileColors.get
+proc useColorMode*(mode: ColorMode) =
+  ## Draw in `mode`, or in as many colors as the terminal has if that is fewer.
+  ## Fewer than 24 bits draw the default theme in colors that stay apart in them.
+  let
+    requested =
+      case mode
+      of cm8color: cmk8color
+      of cm16color: cmk16color
+      of cm256color: cmk256color
+      of cm24bit: cmk24bit
+      of cmNone: cmkNone
+    drawn = applyColorModeFallback(requested)
+    standIn =
+      case drawn
+      of cmk24bit, cmkNone:
+        none(ThemeStandIn)
+      of cmk256color:
+        some(ThemeStandIn(theme: OneDarkColors, drawn: OneDark256Colors))
+      of cmk8color, cmk16color:
+        # One Dark's backgrounds all turn black in these.
+        some(ThemeStandIn(theme: OneDarkColors, drawn: DefaultColors))
+  setColorMode(drawn, standIn)
 
 # What the theme file holds as of the last load or save: the [Palette] table and
 # the channels written by name or left out. Without a palette when the theme did
@@ -693,9 +777,15 @@ proc themeColorsEdited*(): bool =
 # palette; then it only leaves out the channels linked to their fallback.
 var themeSource*: ThemeSource
 
-# The theme in use, with the path of its file resolved: the default theme when
-# the [Theme] setting did not load. A preview draws other colors without
-# changing it. Global as the colors.
+proc themeColorsEdited*(): bool =
+  ## True when the in-memory colors came from the theme file and differ from
+  ## what was last loaded or saved.
+  themeFileColors.isSome and themeColors != themeFileColors.get
+
+# The theme in use, with the path of its file resolved: `tkConfig` without a
+# path for the built-in default of a config that names none, whose colors can be
+# saved, and `tkDefault` when the [Theme] setting did not load. A preview draws
+# other colors without changing it. Global as the colors.
 var themeInUse*: ThemeConfig = ThemeConfig(kind: tkDefault)
 
 type ThemeSnapshot* = object
@@ -746,9 +836,11 @@ proc useTheme(theme: ThemeConfig, colors: ThemeColors, source: ThemeSource) =
   themeInUse = theme
 
 proc useDefaultTheme() =
+  ## Draw in the default theme, for one that did not load too: its colors are
+  ## then not to be saved.
   initDefaultTheme()
   themeFileColors = none(ThemeColors)
-  themeSource = ThemeSource().withFallbackLinks(themeColors)
+  themeSource = ThemeSource().withFallbackLinks(OneDarkColors)
   themeInUse = ThemeConfig(kind: tkDefault)
 
 proc canCreateTheme*(path: string): bool =
@@ -760,27 +852,35 @@ proc canCreateTheme*(path: string): bool =
   expanded.isAbsolute and isThemePathAllowed(expanded)
 
 proc seedsMissingTheme*(path: string): bool =
-  ## Whether a missing theme file [Theme] `path` names is created with the
-  ## default colors: only the default theme's file, in the themes directory of a
-  ## moe config dir. Anywhere else they would pass for another theme.
+  ## Whether a missing theme file [Theme] `path` names is created with the dark
+  ## theme's colors: only `dark.toml`, the default file before, in the themes
+  ## directory of a moe config dir. Anywhere else they would pass for another
+  ## theme.
   let expanded = expandTilde(path)
   expanded.isAbsolute and normalizedPath(expanded).parentDir in userThemesDirs() and
-    expanded.extractFilename == DefaultThemePath.extractFilename
+    expanded.extractFilename == PreviousThemePath.extractFilename
 
 proc loadThemeSource*(
-    theme: ThemeConfig,
+    setting: ThemeConfig,
     configDir: string,
     vr: var ValidationResult,
     reader: var SourceReader,
 ) =
-  ## Read the `kind = "config"` file `theme` names into `reader.next.theme`,
+  ## Read the `kind = "config"` file `setting` names into `reader.next.theme`,
   ## taking a relative path from `configDir`. One missing, emptied, unreadable
   ## or failing to load keeps the content in use for the same file: it is
   ## being written again or edited. A missing one a theme is seeded for is left
   ## to `useThemeSource`. The other kinds read nothing here.
+  ## An unnamed one stays what it was taken for while the setting does.
+  let theme =
+    if reader.prior.themeSetting == some(setting) and reader.prior.resolvedTheme.isSome:
+      reader.prior.resolvedTheme.get
+    else:
+      setting.resolved
   reader.next.theme = InUseFile()
-  reader.next.themeSetting = some(theme)
-  if theme.kind != tkConfig or theme.path.len == 0:
+  reader.next.themeSetting = some(setting)
+  reader.next.resolvedTheme = some(theme)
+  if theme.kind != tkConfig:
     return
   let path = resolveThemePath(theme.path, configDir)
   let (state, content) = reader.read(path, cfrTheme)
@@ -838,14 +938,19 @@ proc awaitsSeed*(sources: ConfigSources, theme: ThemeConfig): bool =
     sources.isMissing(file.path)
 
 proc useThemeSource*(
-    theme: ThemeConfig, sources: var ConfigSources, vr: var ValidationResult
+    setting: ThemeConfig, sources: var ConfigSources, vr: var ValidationResult
 ) =
-  ## Draw in `theme` from `sources` as `loadThemeSource` left it. The colors
-  ## of a `kind = "config"` theme come from the content read, whose issues
-  ## were reported then. A missing file a theme is seeded for is written with
-  ## the defaults here; the other kinds load here. Falls back to the default
-  ## theme.
-  let configDir = sources.configDir
+  ## Draw in the theme of `setting` from `sources` as `loadThemeSource` left
+  ## it. The colors of a `kind = "config"` theme come from the content read,
+  ## whose issues were reported then. A missing file a theme is seeded for is
+  ## written with the dark theme here; the other kinds load here. Falls back to
+  ## the default theme. A `setting` other than the one `sources` were loaded
+  ## for is read here.
+  if sources.themeSetting != some(setting):
+    sources.loadThemeInto(setting, vr)
+  let
+    theme = sources.resolvedTheme.get(setting)
+    configDir = sources.configDir
   case theme.kind
   of tkConfig:
     if sources.awaitsSeed(theme):
@@ -867,10 +972,6 @@ proc useThemeSource*(
           loaded.get[1],
         )
         return
-    elif theme.path.len == 0:
-      let loaded = loadThemeWithSource(theme, configDir, vr)
-      if loaded.isErr:
-        vr.addLoadFailure("Theme.path", theme.path, loaded.error)
   of tkVscode:
     let loaded = loadThemeWithSource(theme, configDir, vr)
     if loaded.isOk:
@@ -878,7 +979,13 @@ proc useThemeSource*(
       return
     vr.addLoadFailure("Theme.kind", "vscode", loaded.error)
   of tkDefault:
-    discard
+    useDefaultTheme()
+    if setting.kind == tkConfig:
+      # The default as not named: colors edited are saved, to a file of its own.
+      themeFileColors = some(themeColors)
+      themeSource = builtinThemeSource(themeColors)
+      themeInUse = ThemeConfig(kind: tkConfig)
+    return
   useDefaultTheme()
 
 proc setTheme*(
@@ -895,6 +1002,7 @@ proc setTheme*(
     # Only the path changes, which this kind does not use: not to be refused
     # when the VS Code theme does not load.
     sources.themeSetting = some(theme)
+    sources.resolvedTheme = some(theme)
     config.theme = theme
     return true
   var next = sources

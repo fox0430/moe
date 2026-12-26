@@ -93,6 +93,10 @@ proc gitConflictTheirsStyle*(): Style =
   ## Style for the "theirs" side of a merge conflict.
   getThemeStyle(EditorColorPairIndex.gitConflictTheirs)
 
+proc isMarker*(kind: ConflictMarkerKind): bool =
+  ## Whether a line of `kind` is one of the marker lines.
+  kind in {cmkStartMarker, cmkBaseMarker, cmkSeparator, cmkEndMarker}
+
 proc conflictStyleFor*(kind: ConflictMarkerKind, useTwoColor: bool): Style =
   ## Resolve the background style for a conflict line kind.
   if not useTwoColor:

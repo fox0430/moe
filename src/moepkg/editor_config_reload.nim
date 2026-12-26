@@ -100,15 +100,8 @@ proc applyConfigSettings*(e: Editor, newConfig: EditorConfig) =
   e.state.timing.gitDiffUpdateInterval = newConfig.git.updateInterval
   e.state.git.setGitDiffRefreshInterval(newConfig.git.updateInterval.int64)
 
-  # Update color mode with fallback
-  let requestedColorMode =
-    case newConfig.standard.colorMode
-    of cm8color: cmk8color
-    of cm16color: cmk16color
-    of cm256color: cmk256color
-    of cm24bit: cmk24bit
-    of cmNone: cmkNone
-  globalColorMode = applyColorModeFallback(requestedColorMode)
+  # Update color mode with fallback, and the default theme with it
+  useColorMode(newConfig.standard.colorMode)
 
   e.state.registers.followClipboardConfig(newConfig.clipboard)
 

@@ -22,7 +22,7 @@
 ## This module provides RGB color handling, theme color definitions,
 ## and conversion utilities for the editor's color scheme.
 
-import std/[strutils, strformat, options]
+import std/[math, strutils, strformat, options]
 
 import pkg/results
 
@@ -844,6 +844,18 @@ const ColorBgOnlyEntries* = {
   EditorColorPairIndex.pickerPreview, EditorColorPairIndex.pickerPreviewLine,
 } ## Color pairs that only use their background.
 
+const NoTextEntries* =
+  ColorBgOnlyEntries + {
+    EditorColorPairIndex.selectArea, EditorColorPairIndex.snippetTabStop,
+    EditorColorPairIndex.highlightTrailingSpaces,
+    EditorColorPairIndex.highlightFullWidthSpace, EditorColorPairIndex.scrollBarThumb,
+    EditorColorPairIndex.scrollBarTrack, EditorColorPairIndex.whitespace,
+    EditorColorPairIndex.diffViewerAddedWord,
+    EditorColorPairIndex.diffViewerDeletedWord,
+    EditorColorPairIndex.diffViewerAddedLineBg,
+    EditorColorPairIndex.diffViewerDeletedLineBg, EditorColorPairIndex.diffViewerFiller,
+  } ## Entries that draw no text of their own, only backgrounds and blank cells.
+
 type StatusLineModeColor* = enum
   ## Theme keys that color the status line of every mode. They are not entries
   ## of their own: each sets the per-mode entries a theme leaves out.
@@ -1100,34 +1112,180 @@ proc toStyle*(colorPair: ColorPair, modifiers: set[StyleModifier]): Style =
     modifiers: modifiers + colorPair.styleModifiers,
   )
 
-# Global theme colors (will be initialized from theme.nim)
+# The theme in use, as saved and edited (will be initialized from theme.nim).
+# Draw with `getThemeColor` and `getThemeStyle`, as another may stand in for it.
 var themeColors*: ThemeColors
 
+type ThemeStandIn* = object ## Colors to draw in for the theme `theme`, edited or not.
+  theme*, drawn*: ThemeColors
+
+var
+  themeStandIn: Option[ThemeStandIn]
+  standInColors: ThemeColors # Its `drawn` under the edits, while `drawsStandIn`
+  drawsStandIn: bool
+
 proc getThemeColor*(index: EditorColorPairIndex): ColorPair {.inline.} =
-  ## Get color pair from current theme.
-  themeColors[index]
+  ## Get the color pair drawn for the current theme.
+  if drawsStandIn:
+    standInColors[index]
+  else:
+    themeColors[index]
+
+proc drawnThemeColors*(): ThemeColors =
+  ## The colors drawn for the current theme.
+  if drawsStandIn: standInColors else: themeColors
 
 proc getThemeStyle*(index: EditorColorPairIndex): Style {.inline.} =
   ## Get celina Style from current theme.
-  themeColors[index].toStyle
+  index.getThemeColor.toStyle
 
 proc getThemeStyle*(
     index: EditorColorPairIndex, modifiers: set[StyleModifier]
 ): Style {.inline.} =
   ## Get celina Style from current theme with modifiers.
-  themeColors[index].toStyle(modifiers)
+  index.getThemeColor.toStyle(modifiers)
 
-var themeGenerationCounter = 1
+var
+  themeGenerationCounter = 1
+  drawnColorsGenerationCounter = 1
 
 proc themeGeneration*(): int =
-  ## Bumped on every theme change, so caches holding concrete colors can tell
-  ## whether they are stale.
+  ## Bumped on every theme change, but not when only the colors drawn for the
+  ## theme do.
   themeGenerationCounter
+
+proc drawnColorsGeneration*(): int =
+  ## Bumped whenever the colors drawn change, so caches holding concrete colors
+  ## can tell whether they are stale.
+  drawnColorsGenerationCounter
+
+proc isVersionOf(colors, theme: ThemeColors): bool =
+  ## Whether `colors` is `theme` with some colors edited: most are still its.
+  var same = 0
+  for index in EditorColorPairIndex:
+    same += ord(colors[index].foreground == theme[index].foreground)
+    same += ord(colors[index].background == theme[index].background)
+  same > colors.len
+
+proc hidesText(pair: ColorPair): bool =
+  ## Whether the text of `pair` is drawn in the color of its background. The
+  ## terminal's default foreground and background are different colors.
+  not pair.foreground.rgb.isTermDefaultColor and
+    pair.foreground.rgb.toColorValue == pair.background.rgb.toColorValue
+
+proc approxRgb(value: ColorValue): Rgb =
+  ## The RGB of an indexed color, taking xterm's for the first 16, which the
+  ## host may draw otherwise.
+  const Ansi = [
+    0x000000, 0x800000, 0x008000, 0x808000, 0x000080, 0x800080, 0x008080, 0xc0c0c0,
+    0x808080, 0xff0000, 0x00ff00, 0xffff00, 0x0000ff, 0xff00ff, 0x00ffff, 0xffffff,
+  ]
+  let index = value.indexed256
+  if index >= 16:
+    return xterm256ToRgb(index)
+  let hex = Ansi[index]
+  Rgb(
+    red: int16(hex shr 16),
+    green: int16((hex shr 8) and 0xff),
+    blue: int16(hex and 0xff),
+  )
+
+proc luminance(color: Rgb): float =
+  ## As WCAG defines it.
+  proc linear(channel: int16): float =
+    let c = channel.float / 255
+    if c <= 0.03928:
+      c / 12.92
+    else:
+      pow((c + 0.055) / 1.055, 2.4)
+
+  0.2126 * color.red.linear + 0.7152 * color.green.linear + 0.0722 * color.blue.linear
+
+proc isReadable(pair: ColorPair): bool =
+  ## Whether the text of `pair` stands out from its background as drawn in an
+  ## indexed color mode. Assumed so with a default color, which only the host knows.
+  const MinContrast = 2.0
+  let (fg, bg) = (pair.foreground.rgb.toColorValue, pair.background.rgb.toColorValue)
+  if fg.kind != Indexed256 or bg.kind != Indexed256:
+    return true
+  let (a, b) = (fg.approxRgb.luminance, bg.approxRgb.luminance)
+  (max(a, b) + 0.05) / (min(a, b) + 0.05) >= MinContrast
+
+proc withEditsFrom(standIn: ThemeStandIn, colors: ThemeColors): ThemeColors =
+  ## What `standIn` draws, with what `colors` changed of its theme kept. Where
+  ## one side changed would be hard to read, the other is that of `colors` too
+  ## if that is readable. Text still hidden gets any other side that shows it,
+  ## but text `colors` itself hides stays hidden. A background that stands out
+  ## from the editor's never stops doing so for a foreground edited: the text
+  ## turns black or white instead.
+  result = standIn.drawn
+
+  proc drawsAsEditor(colors: ThemeColors, bg: ThemeColor): bool =
+    bg.rgb.toColorValue ==
+      colors[EditorColorPairIndex.default].background.rgb.toColorValue
+
+  for index in EditorColorPairIndex:
+    let
+      (own, base) = (colors[index], standIn.theme[index])
+      fgEdited = own.foreground != base.foreground
+      bgEdited = own.background != base.background
+    if fgEdited:
+      result[index].foreground = own.foreground
+    if bgEdited:
+      result[index].background = own.background
+    if index in NoTextEntries and not bgEdited:
+      discard # No text to keep readable
+    elif (fgEdited or bgEdited) and own.foreground == own.background and
+        not own.foreground.rgb.isTermDefaultColor:
+      if bgEdited:
+        result[index].foreground = own.background
+      else:
+        result[index].foreground = result[index].background
+    elif fgEdited and not bgEdited and not result[index].isReadable and
+        (own.isReadable or result[index].hidesText) and
+        not result.drawsAsEditor(result[index].background) and
+        result.drawsAsEditor(own.background):
+      result[index].foreground = ThemeColor(rgb: rgb("#000000"))
+      if not result[index].isReadable:
+        result[index].foreground = ThemeColor(rgb: rgb("#ffffff"))
+    elif fgEdited != bgEdited and not result[index].isReadable and own.isReadable:
+      result[index].foreground = own.foreground
+      result[index].background = own.background
+    elif fgEdited != bgEdited and result[index].hidesText:
+      for other in [
+        if fgEdited: own.background else: own.foreground,
+        ThemeColor(rgb: rgb("#000000")),
+        ThemeColor(rgb: rgb("#ffffff")),
+      ]:
+        if fgEdited:
+          result[index].background = other
+        else:
+          result[index].foreground = other
+        if not result[index].hidesText:
+          break
+    if own.italic != base.italic:
+      result[index].italic = own.italic
+    if own.bold != base.bold:
+      result[index].bold = own.bold
+
+proc updateDrawnColors() =
+  drawsStandIn = themeStandIn.isSome and themeColors.isVersionOf(themeStandIn.get.theme)
+  if drawsStandIn:
+    standInColors = themeStandIn.get.withEditsFrom(themeColors)
+  inc drawnColorsGenerationCounter
 
 proc setThemeColors*(colors: ThemeColors) =
   ## Set the current theme colors.
   themeColors = colors
   inc themeGenerationCounter
+  updateDrawnColors()
+
+proc setColorMode*(mode: ColorModeKind, standIn = none(ThemeStandIn)) =
+  ## Draw in `mode`, and in `standIn` for the theme it names.
+  if mode != globalColorMode or standIn != themeStandIn:
+    globalColorMode = mode
+    themeStandIn = standIn
+    updateDrawnColors()
 
 when not defined(moe.embedded):
   var cachedTerminalCapability: Option[ColorModeKind] = none(ColorModeKind)

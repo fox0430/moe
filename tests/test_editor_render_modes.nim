@@ -35,9 +35,8 @@ proc createTestEditor(): Editor =
   ## Create a minimal editor for testing
   let config = newEditorConfig()
   # Use the bundled default theme so the test is hermetic. Without this the
-  # default config's tkConfig theme.path (~/.config/moe/themes/dark.toml) would
-  # load the user's real theme file, making color assertions environment-
-  # dependent (and break entirely if that file is missing or corrupted).
+  # default config would load a ~/.config/moe/themes/dark.toml of the user's own,
+  # making color assertions environment-dependent.
   config.theme.kind = tkDefault
   # The window starts on the top row.
   config.tabLine.enable = false

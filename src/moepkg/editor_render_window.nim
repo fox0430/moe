@@ -443,13 +443,21 @@ proc overlayPatchSyntax(
 ): StylePatch =
   ## Background overlay for the syntax-highlighted code path. Syntax fg and
   ## modifiers are preserved; only the bg may be overridden, except that the
-  ## buffer's own `cursorLineColor` also sets the fg.
+  ## buffer's own `cursorLineColor` and a conflict's marker lines, which are no
+  ## code, also set the fg. The marker lines take their own shape as well.
   ## Priority: documentHighlight > gitConflict > cursorLine > cursorColumn.
   let highlightKind = e.documentHighlightAt(lineCtx, pos)
   if highlightKind.isSome:
     return bgOnly(getDocumentHighlightStyle(highlightKind.get).bg)
   if lineCtx.gitConflictApplies:
-    return bgOnly(conflictStyleFor(lineCtx.lineConflict, lineCtx.useTwoColor).bg)
+    let style = conflictStyleFor(lineCtx.lineConflict, lineCtx.useTwoColor)
+    return
+      if lineCtx.useTwoColor and lineCtx.lineConflict.isMarker:
+        var patch = full(style)
+        patch.dropped = {StyleModifier.Bold, StyleModifier.Italic}
+        patch
+      else:
+        bgOnly(style.bg)
   # `searchResult` colorPair already paints the bg; suppress cursorLine/Column
   # so the search hit stays visible.
   if colorPair != EditorColorPairIndex.searchResult:

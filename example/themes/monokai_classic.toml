@@ -195,8 +195,8 @@ recoveryManagerCurrentLine = { fg = "fg", bg = "dark" }
 
 diffViewerAddedLine = { fg = "yellow", bg = "bg" }
 diffViewerDeletedLine = { fg = "orange", bg = "bg" }
-diffViewerAddedWord = { bg = "green" }
-diffViewerDeletedWord = { bg = "red" }
+diffViewerAddedWord = { bg = "#4a6b14" }
+diffViewerDeletedWord = { bg = "#8c1d45" }
 diffViewerAddedLineBg = { bg = "grey" }
 diffViewerDeletedLineBg = { bg = "dark" }
 diffViewerFiller = { fg = "fg", bg = "bg" }

@@ -25,17 +25,17 @@ import ../src/moepkg/theme {.all.}
 # Declared first so it observes the global state established purely by module
 # initialization, before any later suite mutates it.
 suite "theme - global seed":
-  test "themeColors is seeded with DefaultColors at module load":
+  test "themeColors is seeded with the default theme at module load":
     ## `color.nim` zero-initializes the `themeColors` global (every channel 0,
-    ## i.e. all-black #000000) because it cannot reference `DefaultColors`
-    ## without an import cycle. `theme.nim` seeds the global with `DefaultColors`
+    ## i.e. all-black #000000) because it cannot reference `OneDarkColors`
+    ## without an import cycle. `theme.nim` seeds the global with `OneDarkColors`
     ## at module load so that anything drawn before `initTheme`, as in a test
     ## or tooling, is not black on black. Removing the seed makes this fail.
-    check themeColors == DefaultColors
+    check themeColors == OneDarkColors
 
     # Discriminate against the zero-initialized (all-black) state: the default
-    # foreground in DefaultColors is #dadada (red 218), never 0.
-    check themeColors[EditorColorPairIndex.default].foreground.rgb.red == 218
+    # foreground in OneDarkColors is #abb2bf (red 171), never 0.
+    check themeColors[EditorColorPairIndex.default].foreground.rgb.red == 171
     check themeColors[EditorColorPairIndex.default].foreground.rgb != rgb("#000000")
 
 suite "theme - makeColorPair helper":
@@ -96,7 +96,7 @@ suite "theme - initDefaultTheme":
   test "initDefaultTheme sets theme colors":
     initDefaultTheme()
     let defaultColor = getThemeColor(EditorColorPairIndex.default)
-    check defaultColor.foreground.rgb.red == 218
+    check defaultColor.foreground.rgb.red == 171
 
 suite "theme - diff viewer tints follow the background":
   test "A light background takes the light theme's tints":

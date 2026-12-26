@@ -319,7 +319,9 @@ suite "HelpViewer - Command mode rendering (snapshot)":
     # segments for the howtouse.md renderer; `toPlainText` strips the
     # code-span markers before the TUI sees the line, so the rendered
     # prose has no `` ` `` glyphs.
-    check state.texts.contains("theme themeName - Change color theme; e.g. theme dark")
+    check state.texts.contains(
+      "theme themeName - Change color theme; e.g. theme default"
+    )
     check state.texts.contains(
       "noh[lsearch]    - Hide search highlights until the next search"
     )

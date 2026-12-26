@@ -55,7 +55,7 @@ import
 
 import
   render_utils, git_conflict, logger, config_loader, search_utils, hover_popup,
-  notification_popup, command_completion, color, recent_file_mode, registers, persist,
+  notification_popup, command_completion, recent_file_mode, registers, persist,
   command_line, command_config, key_router, config, window_manager, lsp_integration,
   recovery_notice, config_sources, path_key
 
@@ -121,15 +121,9 @@ proc newEditor*(
   ## If validation errors exist, they will be displayed in the status message.
   ## `sources`, the files `editorConfig` was loaded from, are what
   ## liveReloadOfConf watches.
-  let requestedColorMode =
-    case editorConfig.standard.colorMode
-    of cm8color: cmk8color
-    of cm16color: cmk16color
-    of cm256color: cmk256color
-    of cm24bit: cmk24bit
-    of cmNone: cmkNone
-  # Keep the requested mode in config so saving does not pin the fallback.
-  globalColorMode = applyColorModeFallback(requestedColorMode)
+  # Before the theme, which depends on it. The config keeps the requested mode,
+  # so saving does not pin the fallback.
+  useColorMode(editorConfig.standard.colorMode)
 
   # Accumulator for validation errors discovered during initialization.
   var configVr = vr

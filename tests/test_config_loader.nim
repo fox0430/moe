@@ -2610,6 +2610,30 @@ statusLineNormalMode = { fg = "#111111", bg = "#222222" }
     check colors.get[EditorColorPairIndex.file].foreground.rgb == rgb("#777777")
     check colors.get[EditorColorPairIndex.file].background.rgb == rgb("#123456")
 
+  test "gitConflictMarker with only a bg takes the theme's foreground":
+    const marker = EditorColorPairIndex.gitConflictMarker
+    inc testFileCounter
+    let testFile = getTempDir() / "moe_test_theme_marker_" & $testFileCounter & ".toml"
+    defer:
+      removeFile(testFile)
+      removeFile(testFile & ".bac")
+    const Top = "[Colors]\nforeground = \"#111111\"\nbackground = \"#ffffff\"\n"
+
+    writeFile(testFile, Top & "gitConflictMarker = { bg = \"#ffe0e0\" }\n")
+    var vr = newValidationResult()
+    let (colors, source) = loadThemeWithSource(testFile, vr).get
+    check colors[marker].foreground.rgb == rgb("#111111")
+    check colors[marker].background.rgb == rgb("#ffe0e0")
+    # Still left out when saved
+    require saveThemeToToml(colors, testFile, source).isOk
+    check "gitConflictMarker = { bg = \"#ffe0e0\" }" in readFile(testFile)
+
+    # Left out as a whole, or given a fg, it is not touched.
+    writeFile(testFile, Top)
+    check loadThemeFromToml(testFile).get[marker] == DefaultColors[marker]
+    writeFile(testFile, Top & "gitConflictMarker = { fg = \"#222222\" }\n")
+    check loadThemeFromToml(testFile).get[marker].foreground.rgb == rgb("#222222")
+
   test "A live top-level edit keeps the omitted entries omitted when saved":
     inc testFileCounter
     let testFile =
@@ -3489,13 +3513,13 @@ builtin = { bold = true }
     check loadThemeFromToml(testFile).get == colors
 
 suite "Config - loadTheme":
-  test "tkDefault returns DefaultColors":
+  test "tkDefault returns the default theme":
     var config = newEditorConfig()
     config.theme.kind = tkDefault
     let result = loadTheme(config)
     check result.isOk
     let colors = result.get
-    check colors == DefaultColors
+    check colors == OneDarkColors
 
   test "tkConfig with valid file returns Ok":
     inc testFileCounter
@@ -3544,7 +3568,7 @@ suite "Config - initTheme":
       check vr.errors[0].toMessage.startsWith(
         "Theme.kind = 'vscode': theme 'No Such Theme' not found"
       )
-      check themeColors == DefaultColors
+      check themeColors == OneDarkColors
 
   test "A theme file that cannot be parsed is a load failure of Theme.path":
     inc testFileCounter
@@ -3565,7 +3589,7 @@ suite "Config - initTheme":
       "Theme.path = '" & themeFile & "': Failed to parse theme file"
     )
 
-  test "Bootstrap: the missing default theme file is seeded with DefaultColors":
+  test "Bootstrap: the missing dark.toml is seeded with DefaultColors":
     withTempHome(tmpHome):
       let themeFile = tmpHome / ".config" / "moe" / "themes" / "dark.toml"
 
@@ -3582,7 +3606,8 @@ suite "Config - initTheme":
       check themeFileColors.isSome
 
       let loaded = loadThemeFromToml(themeFile)
-      check loaded.isOk
+      require loaded.isOk
+      check loaded.get == DefaultColors
 
   test "A missing theme file of another name is an error, not a copy of the default":
     withTempHome(tmpHome):
@@ -3597,14 +3622,14 @@ suite "Config - initTheme":
         check vr.errors[0].name == "Theme.path"
         check vr.errors[0].expected == "existing theme file at " & themeFile
         check not fileExists(themeFile)
-        check themeColors == DefaultColors
+        check themeColors == OneDarkColors
         check themeFileColors.isNone
 
         # Nor does a save write the colors fallen back to.
         check saveConfigToToml(config, tmpHome / "moerc.toml").isOk
         check not fileExists(themeFile)
 
-  test "Only the default theme's own dark.toml is seeded":
+  test "Only the dark.toml of the themes directory is seeded":
     withTempHome(tmpHome):
       let moeDir = tmpHome / ".config" / "moe"
       for path in ["themes/gruvbox/dark.toml", "dark.toml"]:
@@ -3646,13 +3671,13 @@ suite "Config - initTheme":
       var other = newEditorConfig()
       other.theme = ThemeConfig(kind: tkConfig, path: themeFile)
       initTheme(other)
-      require themeColors != DefaultColors
+      require themeColors != OneDarkColors
 
       var
         sources = ConfigSources()
         vr = newValidationResult()
       check config.setTheme(sources, ThemeConfig(kind: tkDefault), vr)
-      check themeColors == DefaultColors
+      check themeColors == OneDarkColors
 
   test "Bootstrap: the seeded file keeps fallback colors linked":
     withTempHome(tmpHome):
@@ -5886,7 +5911,7 @@ suite "Config - Theme path containment (regression)":
 
     check not dirExists(baseDir)
 
-    # Seed a non-default theme so the fallback to DefaultColors is observable.
+    # Seed a non-default theme so the fallback to OneDarkColors is observable.
     var seededColors = DefaultColors
     seededColors[EditorColorPairIndex.keyword].foreground =
       ThemeColor(rgb: Rgb(red: 0x12, green: 0x34, blue: 0x56))
@@ -5904,7 +5929,7 @@ suite "Config - Theme path containment (regression)":
     check not dirExists(baseDir)
     check not fileExists(themeFile)
     check themeFileColors.isNone
-    check themeColors == DefaultColors
+    check themeColors == OneDarkColors
 
   test "initTheme does not create via ../ traversal":
     withTempHome(tmpHome):

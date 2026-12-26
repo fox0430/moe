@@ -32,7 +32,7 @@ import ../src/moepkg/config_loader/merge
 import ../src/moepkg/types/editor_types
 import ../src/moepkg/[config_dir, config_sources, key_bindings, registers]
 import ../src/moepkg/command_handlers/[config_ops, theme_preview]
-import ../src/moepkg/handler
+import ../src/moepkg/[config_mode, handler, theme]
 import config_test_helper, vim_like_test_helper
 
 when defined(posix):
@@ -425,6 +425,807 @@ suite "editor_config_reload - colorMode fallback":
     e.applyConfigSettings(e.config)
     check globalColorMode == cmk256color
     check e.config.standard.colorMode == cm24bit
+
+suite "editor_config_reload - default theme without 24-bit color":
+  setup:
+    let
+      savedCapability = cachedTerminalCapability
+      savedMode = globalColorMode
+      savedTheme = snapshotTheme()
+    cachedTerminalCapability = some(cmk256color)
+
+  teardown:
+    cachedTerminalCapability = some(cmk24bit)
+    useColorMode(cm24bit)
+    cachedTerminalCapability = savedCapability
+    globalColorMode = savedMode
+    restoreTheme(savedTheme)
+
+  proc editorWith(mode: ColorMode, theme = ThemeConfig(kind: tkDefault)): Editor =
+    let config = newEditorConfig()
+    config.standard.colorMode = mode
+    config.theme = theme
+    newEditor(config, newValidationResult())
+
+  proc keywordRow(view: ConfigModeState): int =
+    ## The row of `keyword.fg`.
+    for i, item in view.items:
+      if item.kind == cvkColor and item.colorIndex == EditorColorPairIndex.keyword and
+          item.colorIsFg:
+        return i
+    raiseAssert "no keyword.fg row"
+
+  test "24bit draws its 256-color version":
+    for mode in [cm24bit, cm256color]:
+      discard editorWith(mode)
+      check globalColorMode == cmk256color
+      check drawnThemeColors() == OneDark256Colors
+
+  test "8 and 16 colors draw the dark theme":
+    for (capability, mode) in {
+      cmk16color: cm24bit, cmk8color: cm24bit, cmk256color: cm16color
+    }:
+      cachedTerminalCapability = some(capability)
+      discard editorWith(mode)
+      checkpoint $capability & " " & $mode
+      check drawnThemeColors() == DefaultColors
+      check themeColors == OneDarkColors
+      let lineNum = getThemeStyle(EditorColorPairIndex.lineNum)
+      check lineNum.fg != lineNum.bg
+      if globalColorMode == cmk16color:
+        for index in [
+          EditorColorPairIndex.selectArea, EditorColorPairIndex.currentLineBg
+        ]:
+          check getThemeStyle(index).bg != getThemeStyle(EditorColorPairIndex.default).bg
+
+  test "A terminal with 24-bit color keeps it":
+    cachedTerminalCapability = some(cmk24bit)
+    discard editorWith(cm24bit)
+    check globalColorMode == cmk24bit
+    check drawnThemeColors() == OneDarkColors
+
+  test "colorMode = none keeps it":
+    discard editorWith(cmNone)
+    check drawnThemeColors() == OneDarkColors
+
+  test "Follows a change of colorMode":
+    let e = editorWith(cm24bit)
+    for (mode, colors) in {
+      cm16color: DefaultColors, cm24bit: OneDark256Colors, cmNone: OneDarkColors
+    }:
+      let config = newEditorConfig()
+      config[] = e.config[]
+      config.standard.colorMode = mode
+      e.applyConfigSettings(config)
+      checkpoint $mode
+      check drawnThemeColors() == colors
+
+  test "A theme file of other colors is drawn as it is":
+    withTempHome(tmpDir):
+      let path = tmpDir / ".config" / "moe" / "themes" / "mine.toml"
+      createDir(path.parentDir)
+      writeTheme(path, "#123456")
+      discard editorWith(cm24bit, ThemeConfig(kind: tkConfig, path: path))
+      check drawnThemeColors()[EditorColorPairIndex.keyword].foreground.rgb ==
+        rgb("#123456")
+
+  test "The 256-color theme picked by name survives a change of colorMode":
+    withTempHome(tmpDir):
+      let path = tmpDir / ".config" / "moe" / "themes" / "one_dark_256.toml"
+      createDir(path.parentDir)
+      check saveThemeToToml(OneDark256Colors, path).isOk
+      let e = editorWith(cm24bit, ThemeConfig(kind: tkConfig, path: path))
+      check drawnThemeColors() == OneDark256Colors
+      e.config.standard.colorMode = cm16color
+      e.applyConfigSettings(e.config)
+      check drawnThemeColors() == OneDark256Colors
+
+  test "The settings saved stay the default theme's":
+    withTempHome(tmpDir):
+      let
+        configPath = tmpDir / ".config" / "moe" / "moerc.toml"
+        e = editorWith(cm24bit, newEditorConfig().theme)
+      check drawnThemeColors() == OneDark256Colors
+      check saveConfigToToml(e.config, configPath).isOk
+      check "colorMode = \"24bit\"" in readFile(configPath)
+      check e.config.theme == newEditorConfig().theme
+      check not dirExists(tmpDir / ".config" / "moe" / "themes")
+      check drawnThemeColors() == OneDark256Colors
+
+  test "Leaving a theme preview draws it again":
+    discard editorWith(cm24bit)
+    let before = snapshotTheme()
+    setThemeColors(LightColors)
+    restoreTheme(before)
+    check drawnThemeColors() == OneDark256Colors
+    useColorMode(cmNone)
+    check drawnThemeColors() == OneDarkColors
+
+  test "A change of colorMode during a theme preview still lets it be left":
+    withTempHome(tmpDir):
+      let path = tmpDir / ".config" / "moe" / "themes" / "mine.toml"
+      createDir(path.parentDir)
+      writeTheme(path, "#123456")
+      let
+        e = editorWith(cmNone, ThemeConfig(kind: tkConfig, path: path))
+        before = themeColors
+      e.press(":theme default")
+      check drawnThemeColors() == OneDarkColors
+
+      let config = newEditorConfig()
+      config[] = e.config[]
+      config.standard.colorMode = cm24bit
+      e.applyConfigSettings(config)
+      check drawnThemeColors() == OneDark256Colors
+
+      e.press("<Esc>")
+      check themeColors == before
+      check drawnThemeColors() == before
+
+  test "The Config view edits the theme's own colors, not those drawn":
+    withTempHome(tmpDir):
+      let
+        e = editorWith(cm24bit, newEditorConfig().theme)
+        view = newConfigModeState(e.config)
+        row = view.keywordRow
+        before = themeGeneration()
+      check colorValueString(EditorColorPairIndex.keyword, true) == "#c678dd"
+
+      # Confirmed as it was.
+      view.setColorValue(row, "#c678dd")
+      check themeGeneration() == before
+      check drawnThemeColors() == OneDark256Colors
+
+      # Set back to what it was.
+      view.setColorValue(row, "#123456")
+      var edited = OneDark256Colors
+      edited[EditorColorPairIndex.keyword].foreground = ThemeColor(rgb: rgb("#123456"))
+      check drawnThemeColors() == edited
+      view.setColorValue(row, "#c678dd")
+      check themeColors == OneDarkColors
+      check drawnThemeColors() == OneDark256Colors
+
+  test "A color edited in the Config view is saved over the default theme":
+    withTempHome(tmpDir):
+      let
+        configPath = tmpDir / ".config" / "moe" / "moerc.toml"
+        themePath = tmpDir / ".config" / "moe" / "themes" / "one_dark.toml"
+        e = editorWith(cm24bit, newEditorConfig().theme)
+        view = newConfigModeState(e.config)
+      view.setColorValue(view.keywordRow, "#123456")
+
+      var expected = OneDarkColors
+      expected[EditorColorPairIndex.keyword].foreground =
+        ThemeColor(rgb: rgb("#123456"))
+      check themeColors == expected
+      check saveConfigToToml(e.config, configPath).isOk
+      check loadThemeFromToml(themePath).get == expected
+
+  test "A color edited keeps the backgrounds apart in 16 colors":
+    cachedTerminalCapability = some(cmk16color)
+    withTempHome(tmpDir):
+      let
+        e = editorWith(cm24bit, newEditorConfig().theme)
+        view = newConfigModeState(e.config)
+      view.setColorValue(view.keywordRow, "#ff0000")
+      check getThemeColor(EditorColorPairIndex.keyword).foreground.rgb == rgb("#ff0000")
+      for index in [EditorColorPairIndex.selectArea, EditorColorPairIndex.currentLineBg]:
+        check getThemeStyle(index).bg != getThemeStyle(EditorColorPairIndex.default).bg
+
+  test "One side of a color edited never hides its text":
+    for capability in [cmk16color, cmk8color]:
+      cachedTerminalCapability = some(capability)
+      discard editorWith(cm24bit)
+      for (index, isFg, color) in [
+        (EditorColorPairIndex.statusLineNormalModeLabel, true, "#ffffff"),
+        (EditorColorPairIndex.viewerSelectedLine, false, "#1e2127"),
+        (EditorColorPairIndex.selectArea, true, "#ff0000"),
+      ]:
+        checkpoint $capability & " " & $index
+        var colors = OneDarkColors
+        if isFg:
+          colors[index].foreground = ThemeColor(rgb: rgb(color))
+        else:
+          colors[index].background = ThemeColor(rgb: rgb(color))
+        setThemeColors(colors)
+        let style = getThemeStyle(index)
+        check style.fg != style.bg
+        if isFg:
+          check getThemeColor(index).foreground.rgb == rgb(color)
+        else:
+          check getThemeColor(index).background.rgb == rgb(color)
+
+      # Text that shows keeps the background standing in.
+      check getThemeColor(EditorColorPairIndex.selectArea).background ==
+        DefaultColors[EditorColorPairIndex.selectArea].background
+
+      # The terminal's default colors do not hide each other.
+      var colors = OneDarkColors
+      colors[EditorColorPairIndex.documentHighlightRead].background =
+        DefaultBackgroundColor
+      setThemeColors(colors)
+      check getThemeColor(EditorColorPairIndex.documentHighlightRead).foreground ==
+        DefaultForegroundColor
+
+  test "One side of a color edited never makes its text hard to read":
+    # Dark on light in One Dark, light on dark in what stands in, or the reverse.
+    const Yellow = "#e5c07b"
+    for (capability, index, isFg, color) in [
+      (cmk256color, EditorColorPairIndex.gitConflictMarker, false, Yellow),
+      (cmk16color, EditorColorPairIndex.gitConflictMarker, false, Yellow),
+      (cmk16color, EditorColorPairIndex.searchResult, false, Yellow),
+      (cmk16color, EditorColorPairIndex.gitConflictMarker, true, "#21252c"),
+    ]:
+      checkpoint $capability & " " & $index
+      cachedTerminalCapability = some(capability)
+      discard editorWith(cm24bit)
+      var colors = OneDarkColors
+      if isFg:
+        colors[index].foreground = ThemeColor(rgb: rgb(color))
+      else:
+        colors[index].background = ThemeColor(rgb: rgb(color))
+      setThemeColors(colors)
+      check getThemeColor(index).foreground == colors[index].foreground
+      check getThemeColor(index).background == colors[index].background
+
+  test "A foreground edited keeps a background that stands out":
+    # One Dark's own backgrounds are the editor's black in these modes.
+    for (capability, index, color, keepsFg) in [
+      (cmk16color, EditorColorPairIndex.selectArea, "#0000ff", true),
+      (cmk16color, EditorColorPairIndex.selectArea, "#3d59a1", true),
+      (cmk16color, EditorColorPairIndex.snippetTabStop, "#0000ff", true),
+      (cmk16color, EditorColorPairIndex.currentFile, "#ffffff", false),
+      (cmk16color, EditorColorPairIndex.statusLineNormalMode, "#abb2c0", false),
+      (cmk8color, EditorColorPairIndex.viewerSelectedLine, "#ffffff", false),
+    ]:
+      checkpoint $capability & " " & $index & " " & color
+      cachedTerminalCapability = some(capability)
+      discard editorWith(cm24bit)
+      var colors = OneDarkColors
+      colors[index].foreground = ThemeColor(rgb: rgb(color))
+      setThemeColors(colors)
+      check getThemeColor(index).background == DefaultColors[index].background
+      let style = getThemeStyle(index)
+      check style.bg != getThemeStyle(EditorColorPairIndex.default).bg
+      check (getThemeColor(index).foreground == colors[index].foreground) == keepsFg
+      if not keepsFg:
+        check style.fg != style.bg
+
+  test "A color no background makes readable keeps the one standing in":
+    # Red on black in 8 colors, in One Dark too.
+    cachedTerminalCapability = some(cmk8color)
+    discard editorWith(cm24bit)
+    var colors = OneDarkColors
+    colors[EditorColorPairIndex.errorMessage].foreground =
+      ThemeColor(rgb: rgb("#e06c76"))
+    setThemeColors(colors)
+    check getThemeColor(EditorColorPairIndex.errorMessage).background ==
+      DefaultColors[EditorColorPairIndex.errorMessage].background
+
+  test "Text hidden on purpose stays hidden":
+    for capability in [cmk256color, cmk16color, cmk8color]:
+      cachedTerminalCapability = some(capability)
+      discard editorWith(cm24bit)
+      let editorBg = OneDarkColors[EditorColorPairIndex.default].background
+      for index in [
+        EditorColorPairIndex.popupWindowBorder, EditorColorPairIndex.lineNum
+      ]:
+        checkpoint $capability & " " & $index
+        var colors = OneDarkColors
+        colors[index].foreground = editorBg
+        colors[index].background = editorBg
+        setThemeColors(colors)
+        let style = getThemeStyle(index)
+        check style.fg == style.bg
+        check style.bg == getThemeStyle(EditorColorPairIndex.default).bg
+
+suite "editor_config_reload - theme file of a config that names none":
+  const
+    Dark = ".config/moe/themes/dark.toml"
+    OneDark = ".config/moe/themes/one_dark.toml"
+    DefaultThemePath = "~/" & OneDark
+
+  proc themeUsed(loaded: LoadedConfig): ThemeConfig =
+    loaded.sources.resolvedTheme.get
+
+  proc themeUsed(e: Editor): ThemeConfig =
+    e.state.timing.configSources.resolvedTheme.get
+
+  const
+    BuiltIn = ThemeConfig(kind: tkDefault)
+    OwnDark = ThemeConfig(kind: tkConfig, path: PreviousThemePath)
+
+  proc withKeyword(colors: ThemeColors): ThemeColors =
+    result = colors
+    result[EditorColorPairIndex.keyword].foreground = ThemeColor(rgb: rgb("#123456"))
+
+  test "dark.toml with colors of the user's own stays in use":
+    withTempHome(tmpDir):
+      createDir(tmpDir / ".config/moe/themes")
+      check saveThemeToToml(DefaultColors.withKeyword, tmpDir / Dark).isOk
+      check loadConfigSources().themeUsed == OwnDark
+
+      let moerc = tmpDir / ".config/moe/moerc.toml"
+      writeFile(moerc, "[Standard]\nnumber = false\n")
+      check loadConfigSources().themeUsed == OwnDark
+      # The setting stays what moerc.toml says.
+      check loadConfigSources().config.theme.path == ""
+      check defaultTheme() == OwnDark
+
+      # Named, the default one is what it says.
+      writeFile(moerc, "[Theme]\npath = \"" & DefaultThemePath & "\"\n")
+      check loadConfigSources().themeUsed.path == DefaultThemePath
+
+  test "dark.toml as it was created gives way to One Dark":
+    withTempHome(tmpDir):
+      check loadConfigSources().themeUsed == BuiltIn
+      createDir(tmpDir / ".config/moe/themes")
+      check saveThemeToToml(DefaultColors, tmpDir / Dark).isOk
+      check loadConfigSources().themeUsed == BuiltIn
+
+  test "dark.toml of the user's own stays in use beside a one_dark.toml":
+    withTempHome(tmpDir):
+      createDir(tmpDir / ".config/moe/themes")
+      check saveThemeToToml(OneDarkColors, tmpDir / OneDark).isOk
+      check saveThemeToToml(DefaultColors.withKeyword, tmpDir / Dark).isOk
+      check loadConfigSources().themeUsed == OwnDark
+
+  test "dark.toml as an earlier version created it gives way to One Dark":
+    const Rest = """
+currentFile = { fg = "#ffffff", bg = "#61afef" }
+file = { fg = "#ffffff", bg = "#000000" }
+dir = { fg = "#61afef", bg = "#000000" }
+pcLink = { fg = "#008080", bg = "#000000" }
+popupWinCurrentLine = { fg = "#61afef", bg = "#000000" }
+parameter = { fg = "#abb2bf" }
+"""
+    withTempHome(tmpDir):
+      createDir(tmpDir / ".config/moe/themes")
+      for inactive in [
+        "{ fg = \"#61afef\", bg = \"#ffffff\" }",
+        "{ fg = \"#abb2bf\", bg = \"#3e4452\" }",
+      ]:
+        checkpoint inactive
+        let old =
+          "[Colors]\nforeground = \"#dadada\"\nbackground = \"#000000\"\n" &
+          "statusLineNormalModeInactive = " & inactive & "\n" & Rest
+        writeFile(tmpDir / Dark, old)
+        check loadConfigSources().themeUsed == BuiltIn
+
+        # With anything of the user's own it stays.
+        for edit in [
+          "keyword = { fg = \"#123456\" }", "keyword = { bold = true }",
+          "tab = { bg = \"#123456\" }", "statusLineMode = { bg = \"#123456\" }",
+        ]:
+          checkpoint edit
+          writeFile(tmpDir / Dark, old & edit & "\n")
+          check loadConfigSources().themeUsed == OwnDark
+
+  test "dark.toml with entries that are rejected stays in use":
+    withTempHome(tmpDir):
+      createDir(tmpDir / ".config/moe/themes")
+      for entry in [
+        "keyword = \"#123456\"", "keyword = { fg = \"#12345\" }",
+        "keywrod = { fg = \"#123456\" }",
+      ]:
+        checkpoint entry
+        writeFile(tmpDir / Dark, "[Colors]\n" & entry & "\n")
+        check loadConfigSources().themeUsed == OwnDark
+
+  test "dark.toml with keys removed since gives way to One Dark":
+    withTempHome(tmpDir):
+      createDir(tmpDir / ".config/moe/themes")
+      var old = "[Colors]\n"
+      for key in [
+        "inlineValue", "statusLineQuickRunMode", "statusLineQuickRunModeLabel",
+        "statusLineQuickRunModeInactive",
+      ]:
+        old.add key & " = { fg = \"#ffffff\", bg = \"#000000\" }\n"
+      writeFile(tmpDir / Dark, old)
+      check loadConfigSources().themeUsed == BuiltIn
+
+  test "Editing dark.toml leaves the theme in use on a reload":
+    withTempHome(tmpDir):
+      createDir(tmpDir / ".config/moe/themes")
+      let moerc = tmpDir / ".config/moe/moerc.toml"
+      writeFile(moerc, "[Standard]\nnumber = true\n")
+      check saveThemeToToml(DefaultColors, tmpDir / Dark).isOk
+      let first = loadConfigSources()
+      check first.themeUsed == BuiltIn
+      check first.sources.configTheme.path == ""
+
+      check saveThemeToToml(DefaultColors.withKeyword, tmpDir / Dark).isOk
+      writeFile(moerc, "[Standard]\nnumber = false\n")
+      check loadConfigSources(first.sources).themeUsed == BuiltIn
+
+      # As after `:theme default`
+      var picked = first.sources
+      picked.themeSetting = some(ThemeConfig(kind: tkDefault))
+      check loadConfigSources(picked).config.theme == ThemeConfig(kind: tkDefault)
+
+      # Named now, it is what moerc.toml says.
+      writeFile(moerc, "[Theme]\npath = \"" & PreviousThemePath & "\"\n")
+      let named = loadConfigSources(picked)
+      check named.config.theme.path == PreviousThemePath
+
+      # No longer named, the default is looked up again.
+      check saveThemeToToml(DefaultColors, tmpDir / Dark).isOk
+      writeFile(moerc, "[Standard]\nnumber = false\n")
+      check loadConfigSources(named.sources).themeUsed == BuiltIn
+
+  test "The default theme creates no file, and one that is named is reported":
+    let savedTheme = snapshotTheme()
+    withTempHome(tmpDir):
+      createDir(tmpDir / ".config/moe")
+      let moerc = tmpDir / ".config/moe/moerc.toml"
+      # A file in the place of the directory
+      writeFile(tmpDir / ".config/moe/themes", "")
+      for named in [false, true]:
+        checkpoint $named
+        writeFile(
+          moerc,
+          if named:
+            "[Theme]\npath = \"" & DefaultThemePath & "\"\n"
+          else:
+            "[Standard]\nnumber = false\n",
+        )
+        var
+          loaded = loadConfigSources()
+          vr = loaded.vr
+        useThemeSource(loaded.config.theme, loaded.sources, vr)
+        check vr.hasErrors == named
+        check themeColors == OneDarkColors
+        if not named:
+          # Nor does a save fail or name one.
+          check saveConfigToToml(loaded.config, moerc).isOk
+          check "path =" notin readFile(moerc).split("[Theme]")[1].split("\n[")[0]
+          check loadConfigSources().themeUsed == BuiltIn
+    restoreTheme(savedTheme)
+
+  test "An editor given a config finds the theme as one loading it does":
+    let savedTheme = snapshotTheme()
+    for watched in [false, true]:
+      checkpoint $watched
+      withTempHome(tmpDir):
+        createDir(tmpDir / ".config/moe/themes")
+        let config = newEditorConfig()
+        config.standard.liveReloadOfConf = watched
+        check newEditor(config).themeUsed == BuiltIn
+        check themeColors == OneDarkColors
+        check not fileExists(tmpDir / OneDark)
+
+        check saveThemeToToml(DefaultColors.withKeyword, tmpDir / Dark).isOk
+        check newEditor(config).themeUsed == OwnDark
+        check themeColors == DefaultColors.withKeyword
+    restoreTheme(savedTheme)
+
+  test "A color edited in a dark.toml not named is saved to it":
+    let savedTheme = snapshotTheme()
+    withTempHome(tmpDir):
+      createDir(tmpDir / ".config/moe/themes")
+      check saveThemeToToml(DefaultColors.withKeyword, tmpDir / Dark).isOk
+      let e = newEditor(newEditorConfig())
+      var colors = themeColors
+      colors[EditorColorPairIndex.comment].foreground = ThemeColor(rgb: rgb("#654321"))
+      setThemeColors(colors)
+      check e.writeConfigFile().isOk
+      check loadThemeFromToml(tmpDir / Dark).get == colors
+      check e.config.theme.path == PreviousThemePath
+      check not fileExists(tmpDir / OneDark)
+      check loadConfigSources().themeUsed == OwnDark
+
+      # Named, it stays in use with the colors it was created with.
+      setThemeColors(DefaultColors)
+      check e.writeConfigFile().isOk
+      check loadThemeFromToml(tmpDir / Dark).get == DefaultColors
+      check loadConfigSources().themeUsed == OwnDark
+    restoreTheme(savedTheme)
+
+  test "The default theme edited does not overwrite a one_dark.toml not named":
+    let savedTheme = snapshotTheme()
+    withTempHome(tmpDir):
+      createDir(tmpDir / ".config/moe/themes")
+      writeFile(tmpDir / OneDark, "# mine\n")
+      let e = newEditor(newEditorConfig())
+      e.config.standard.number = false
+      setThemeColors(OneDarkColors.withKeyword)
+      for _ in 0 .. 1:
+        let saved = e.writeConfigFile()
+        check saved.isErr
+        check saved.error.saveFailedMessage ==
+          "Config saved, but not the theme colors: " & DefaultThemePath &
+          " already exists; set [Theme] path to it, or rename it"
+      check readFile(tmpDir / OneDark) == "# mine\n"
+      check not fileExists(tmpDir / OneDark & ".bac")
+      check e.config.theme.path == ""
+      check themeColorsEdited()
+      # The other settings are saved.
+      check not loadConfigSources().config.standard.number
+
+      moveFile(tmpDir / OneDark, tmpDir / ".config/moe/themes/mine.toml")
+      check e.writeConfigFile().isOk
+      check loadThemeFromToml(tmpDir / OneDark).get == OneDarkColors.withKeyword
+    restoreTheme(savedTheme)
+
+  test "The default theme edited is saved beside the moerc.toml in use":
+    let savedTheme = snapshotTheme()
+    withTempHome(tmpDir):
+      putEnv("XDG_CONFIG_HOME", tmpDir / "cfg")
+      let e = newEditor(newEditorConfig())
+      setThemeColors(OneDarkColors.withKeyword)
+      check e.writeConfigFile().isOk
+      check e.config.theme.path == "~/cfg/moe/themes/one_dark.toml"
+      check loadThemeFromToml(tmpDir / "cfg/moe/themes/one_dark.toml").get ==
+        OneDarkColors.withKeyword
+      check fileExists(tmpDir / "cfg/moe/moerc.toml")
+      check not fileExists(tmpDir / OneDark)
+      check loadConfigSources().themeUsed.path == e.config.theme.path
+    restoreTheme(savedTheme)
+
+  test "The default theme edited is saved to a file that is named and watched":
+    let savedTheme = snapshotTheme()
+    withTempHome(tmpDir):
+      let config = newEditorConfig()
+      config.standard.liveReloadOfConf = true
+      let e = newEditor(config)
+      setThemeColors(OneDarkColors.withKeyword)
+      check e.writeConfigFile().isOk
+      check e.config.theme.path == DefaultThemePath
+      check loadThemeFromToml(tmpDir / OneDark).get == OneDarkColors.withKeyword
+      check not themeColorsEdited()
+      check loadConfigSources().themeUsed.path == DefaultThemePath
+
+      # Its own write is no change; one from outside is.
+      e.state.statusMessage = ""
+      e.checkConfigNow()
+      check e.state.statusMessage == ""
+      check saveThemeToToml(OneDarkColors, tmpDir / OneDark).isOk
+      e.checkConfigNow()
+      check themeColors == OneDarkColors
+    restoreTheme(savedTheme)
+
+  test "The default theme edited stays unnamed when its file cannot be written":
+    let savedTheme = snapshotTheme()
+    withTempHome(tmpDir):
+      createDir(tmpDir / ".config/moe")
+      writeFile(tmpDir / ".config/moe/themes", "")
+      let e = newEditor(newEditorConfig())
+      e.config.standard.number = false
+      setThemeColors(OneDarkColors.withKeyword)
+      check e.writeConfigFile().isErr
+      check e.config.theme.path == ""
+      check themeColorsEdited()
+      # The other settings are saved.
+      let loaded = loadConfigSources()
+      check not loaded.config.standard.number
+      check loaded.config.theme.path == ""
+    restoreTheme(savedTheme)
+
+  test "The default theme edited leaves no file when moerc.toml cannot be written":
+    let savedTheme = snapshotTheme()
+    withTempHome(tmpDir):
+      let moerc = tmpDir / ".config/moe/moerc.toml"
+      # A directory in its place, which fails for root too.
+      createDir(moerc)
+      let e = newEditor(newEditorConfig())
+      setThemeColors(OneDarkColors.withKeyword)
+      for _ in 0 .. 1:
+        let saved = e.writeConfigFile()
+        check saved.isErr
+        check saved.error.saveFailedMessage.startsWith(
+          "Failed to save config: Failed to write config file"
+        )
+        check not fileExists(tmpDir / OneDark)
+        check e.config.theme.path == ""
+        check themeColors == OneDarkColors.withKeyword
+        check themeColorsEdited()
+
+      removeDir(moerc)
+      check e.writeConfigFile().isOk
+      check loadThemeFromToml(tmpDir / OneDark).get == OneDarkColors.withKeyword
+      check loadConfigSources().themeUsed.path == DefaultThemePath
+    restoreTheme(savedTheme)
+
+  test "The default theme edited is named in a moerc.toml changed outside":
+    let savedTheme = snapshotTheme()
+    withTempHome(tmpDir):
+      let moerc = tmpDir / ".config/moe/moerc.toml"
+      createDir(moerc.parentDir)
+      let
+        loaded = loadConfigSources()
+        e = newEditor(loaded.config, loaded.vr, loaded.sources)
+      setThemeColors(OneDarkColors.withKeyword)
+
+      # Refused before the theme gets a file, though only its colors changed.
+      writeFile(moerc, "[Nowhere]\nx = { a.b = 1, a.c = 2 }\n")
+      check e.writeConfigFile().isErr
+      check not fileExists(tmpDir / OneDark)
+      check e.config.theme.path == ""
+
+      writeFile(moerc, "[Standard]\nnumber = false\n")
+      check e.writeConfigFile().isOk
+      check loadThemeFromToml(tmpDir / OneDark).get == OneDarkColors.withKeyword
+      check loadConfigSources().config.theme.path == DefaultThemePath
+      check not loadConfigSources().config.standard.number
+    restoreTheme(savedTheme)
+
+  test "Colors edited are saved for a theme setting changed in moe":
+    # As any setting, [Theme] changed in moe wins over the file's.
+    let savedTheme = snapshotTheme()
+    for outside in [
+      "[Standard]\nnumber = false\n\n[Theme]\nkind = \"default\"\n",
+      "[Theme]\nkind = \"vscode\"\n",
+    ]:
+      checkpoint outside
+      restoreTheme(savedTheme)
+      withTempHome(tmpDir):
+        let moerc = tmpDir / ".config/moe/moerc.toml"
+        createDir(moerc.parentDir)
+        writeFile(moerc, "[Theme]\nkind = \"default\"\n")
+        let
+          loaded = loadConfigSources()
+          e = newEditor(loaded.config, loaded.vr, loaded.sources)
+        var vr = newValidationResult()
+        require e.config.setTheme(
+          e.state.timing.configSources, ThemeConfig(kind: tkConfig), vr
+        )
+        setThemeColors(OneDarkColors.withKeyword)
+        writeFile(moerc, outside)
+        check e.writeConfigFile().isOk
+        check loadThemeFromToml(tmpDir / OneDark).get == OneDarkColors.withKeyword
+        check loadConfigSources().config.theme.path == DefaultThemePath
+        check loadConfigSources().config.standard.number == ("number" notin outside)
+    restoreTheme(savedTheme)
+
+  test "Colors edited do not replace a theme set outside":
+    let savedTheme = snapshotTheme()
+    const Refused =
+      "Config saved, but not the theme colors: [Theme] in " &
+      "~/.config/moe/moerc.toml was changed outside moe"
+    for setting in [
+      "kind = \"vscode\"",
+      "kind = \"default\"",
+      "path = \"~/.config/moe/themes/x.toml\"",
+      "path = \"" & DefaultThemePath & "\"",
+    ]:
+      for ownDark in [false, true]:
+        checkpoint setting & " " & $ownDark
+        restoreTheme(savedTheme)
+        withTempHome(tmpDir):
+          let moerc = tmpDir / ".config/moe/moerc.toml"
+          createDir(tmpDir / ".config/moe/themes")
+          if ownDark:
+            check saveThemeToToml(DefaultColors.withKeyword, tmpDir / Dark).isOk
+          let
+            loaded = loadConfigSources()
+            e = newEditor(loaded.config, loaded.vr, loaded.sources)
+          # As another moe that saved its colors leaves it.
+          if DefaultThemePath in setting:
+            check saveThemeToToml(OneDarkColors, tmpDir / OneDark).isOk
+          writeFile(moerc, "[Theme]\n" & setting & "\n")
+          let outside = loadConfigSources().config.theme
+          var colors = themeColors
+          colors[EditorColorPairIndex.comment].foreground =
+            ThemeColor(rgb: rgb("#654321"))
+          setThemeColors(colors)
+          e.config.standard.tabStop = 7
+          for _ in 0 .. 1:
+            let saved = e.writeConfigFile()
+            check saved.isErr
+            check saved.error.saveFailedMessage == Refused
+          check loadConfigSources().config.theme == outside
+          check loadConfigSources().config.standard.tabStop == 7
+          check e.config.theme.path == ""
+          check themeColors == colors
+          check themeColorsEdited()
+          if DefaultThemePath in setting:
+            check loadThemeFromToml(tmpDir / OneDark).get == OneDarkColors
+          else:
+            check not fileExists(tmpDir / OneDark)
+          if ownDark:
+            check loadThemeFromToml(tmpDir / Dark).get == DefaultColors.withKeyword
+    restoreTheme(savedTheme)
+
+  test "A theme another editor named stays named after a save here":
+    let savedTheme = snapshotTheme()
+    withTempHome(tmpDir):
+      createDir(tmpDir / ".config/moe")
+      let
+        a = loadConfigSources()
+        b = loadConfigSources()
+        one = newEditor(a.config, a.vr, a.sources)
+        two = newEditor(b.config, b.vr, b.sources)
+        themeOfTwo = snapshotTheme()
+      setThemeColors(OneDarkColors.withKeyword)
+      check one.writeConfigFile().isOk
+      # Each editor is a process with a theme of its own.
+      restoreTheme(themeOfTwo)
+      two.config.standard.tabStop = 7
+      check two.writeConfigFile().isOk
+      let saved = loadConfigSources().config
+      check saved.theme.path == DefaultThemePath
+      check saved.standard.tabStop == 7
+      check loadThemeFromToml(tmpDir / OneDark).get == OneDarkColors.withKeyword
+    restoreTheme(savedTheme)
+
+  test "A theme changed between the load and the editor is the one drawn":
+    let savedTheme = snapshotTheme()
+    withTempHome(tmpDir):
+      createDir(tmpDir / ".config/moe/themes")
+      check saveThemeToToml(DefaultColors.withKeyword, tmpDir / Dark).isOk
+      writeFile(
+        tmpDir / ".config/moe/moerc.toml", "[Theme]\npath = \"~/" & Dark & "\"\n"
+      )
+      let loaded = loadConfigSources()
+      loaded.config.theme = ThemeConfig(kind: tkDefault)
+      let e = newEditor(loaded.config, loaded.vr, loaded.sources)
+      check themeColors == OneDarkColors
+      check e.themeUsed == BuiltIn
+    restoreTheme(savedTheme)
+
+  test "A theme file picked in the session that cannot be created is reported":
+    let savedTheme = snapshotTheme()
+    withTempHome(tmpDir):
+      createDir(tmpDir / ".config/moe")
+      var
+        loaded = loadConfigSources()
+        vr = loaded.vr
+      useThemeSource(loaded.config.theme, loaded.sources, vr)
+      # A file in the place of the directory
+      writeFile(tmpDir / ".config/moe/themes", "")
+      let before = loaded.config.theme
+      check not loaded.config.setTheme(
+        loaded.sources, ThemeConfig(kind: tkConfig, path: PreviousThemePath), vr
+      )
+      check vr.hasErrors
+      check loaded.config.theme == before
+    restoreTheme(savedTheme)
+
+  test "A theme picked stays on a reload for an editor given dark.toml unnamed":
+    let savedTheme = snapshotTheme()
+    withTempHome(tmpDir):
+      createDir(tmpDir / ".config/moe/themes")
+      let moerc = tmpDir / ".config/moe/moerc.toml"
+      writeFile(moerc, "[Standard]\nliveReloadOfConf = true\n")
+      check saveThemeToToml(DefaultColors.withKeyword, tmpDir / Dark).isOk
+      let (config, vr) = loadConfig().get
+      let e = newEditor(config, vr)
+      check e.themeUsed == OwnDark
+      check e.state.timing.configSources.configTheme.path == ""
+
+      var issues = newValidationResult()
+      let picked = ThemeConfig(kind: tkDefault)
+      check e.config.setTheme(e.state.timing.configSources, picked, issues)
+      writeFile(moerc, "[Standard]\nliveReloadOfConf = true\nnumber = false\n")
+      check loadConfigSources(e.state.timing.configSources).config.theme == picked
+    restoreTheme(savedTheme)
+
+  test "A dark.toml deleted after it failed to load is created by a load, not a save":
+    let savedTheme = snapshotTheme()
+    withTempHome(tmpDir):
+      createDir(tmpDir / ".config/moe/themes")
+      writeFile(tmpDir / Dark, "[Colors\n")
+      let config = newEditorConfig()
+      config.theme.path = PreviousThemePath
+      discard newEditor(config, newValidationResult())
+      check themeColors == OneDarkColors
+
+      removeFile(tmpDir / Dark)
+      check saveConfigToToml(config, tmpDir / ".config/moe/moerc.toml").isOk
+      check not fileExists(tmpDir / Dark)
+      initTheme(config)
+      check loadThemeFromToml(tmpDir / Dark).get == DefaultColors
+    restoreTheme(savedTheme)
+
+  test "A missing dark.toml is created with the dark theme":
+    let savedTheme = snapshotTheme()
+    withTempHome(tmpDir):
+      let config = newEditorConfig()
+      config.theme.path = PreviousThemePath
+      discard newEditor(config, newValidationResult())
+      check loadThemeFromToml(tmpDir / Dark).get == DefaultColors
+      check themeColors == DefaultColors
+    restoreTheme(savedTheme)
 
 suite "editor_config_reload - watched files":
   template withWatchedEditor(configDir, e, body: untyped) =
@@ -1095,7 +1896,8 @@ suite "editor_config_reload - watched files":
         setThemeColors(colors)
         let failed = e.writeConfigFile()
         check failed.isErr
-        check "Theme colors not saved" in failed.error.reason
+        check failed.error.configSaved
+        check "names another theme" in failed.error.reason
         check not fileExists(old)
         check savedConfig().standard.tabStop == 7
 

@@ -246,7 +246,8 @@ type
         "Maximum number of colors to use. Lowered to what the terminal " &
         "supports, as detected from `TERM`, `COLORTERM` and terminfo, but " &
         "never below 8 unless set to `none`. A `TERM` without colors wins " &
-        "over `COLORTERM`, giving 8. `NO_COLOR` is ignored"
+        "over `COLORTERM`, giving 8. `NO_COLOR` is ignored. " &
+        "The default theme is then drawn in colors made for that many"
     .}: ColorMode
     mouse* {.cfg, cfgDocDescription: "Enable mouse cursor movement".}: bool
     mouseScrollMovesCursor* {.
@@ -843,7 +844,7 @@ type
   # Theme settings
   ThemeConfig* = object
     kind*: ThemeKind
-    path*: string
+    path*: string ## "" for one not named: the default theme.
 
   # LSP trace level
   LspTraceLevel* = enum

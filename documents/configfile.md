@@ -30,13 +30,17 @@ You can use the [example](../example/moerc.toml).
 
 - type: string
 
-| Name |
-|:-----------------------------|
-| none |
-| 8 |
-| 16 |
-| 256 |
-| 24bit |
+| Name | Description |
+|:-----------------------------|:-----------------------------|
+| none | No colors |
+| 8 | 8 colors |
+| 16 | 16 colors |
+| 256 | 256 colors |
+| 24bit | 24-bit color, or as many colors as the terminal has (default) |
+
+A mode with more colors than the terminal has is lowered to what it has. Whether
+it has 24-bit color is told from `COLORTERM` (`truecolor` or `24bit`), a `TERM`
+ending in `-direct`, or terminfo.
 
 
 ### ClipboardTool
@@ -98,7 +102,7 @@ You can use the [example](../example/moerc.toml).
 
 | Name | Description |
 |:-----------------------------|:-----------------------------|
-| default | The default theme |
+| default | The default theme (`example/themes/one_dark.toml`) |
 | vscode | VSCode theme |
 | config | User theme. Also please set `Theme.path` |
 
@@ -191,7 +195,7 @@ ignoring case and `_`. `${filetype}` expands to `Name`.
 | popupWindowInExmode | bool | true | Show Pop-up window in Command mode |
 | autoDeleteParen | bool | true | Delete adjacent matching brackets or quotes together: Backspace in Insert mode or X between them, or x on the first one (x and X only with a count of 1) |
 | liveReloadOfFile | bool | true | Enable live reload of opening files. A reload is one undoable edit while it fits the reload limits; past them the buffer is replaced and the undo history is cleared |
-| colorMode | string (enum: 8, 16, 256, 24bit, none) | 24bit | Maximum number of colors to use. Lowered to what the terminal supports, as detected from `TERM`, `COLORTERM` and terminfo, but never below 8 unless set to `none`. A `TERM` without colors wins over `COLORTERM`, giving 8. `NO_COLOR` is ignored |
+| colorMode | string (enum: 8, 16, 256, 24bit, none) | 24bit | Maximum number of colors to use. Lowered to what the terminal supports, as detected from `TERM`, `COLORTERM` and terminfo, but never below 8 unless set to `none`. A `TERM` without colors wins over `COLORTERM`, giving 8. `NO_COLOR` is ignored. The default theme is then drawn in colors made for that many |
 | mouse | bool | false | Enable mouse cursor movement |
 | mouseScrollMovesCursor | bool | true | Take the cursor along when the mouse wheel scrolls a window, so it stays in view. When false, the cursor stays where it was |
 | lineWrap | bool | true | Enable line wrapping |
@@ -2036,7 +2040,33 @@ Notes:
 | Name | Type | Default Value | Description |
 |:-----------------------------|:-----------------------------|:---------------------------|:---------------------------|
 | kind | ThemeKind | config | Theme kind |
-| path | string | ~/.config/moe/themes/dark.toml | A path of user theme, relative to the directory of `moerc.toml` unless absolute. A missing `themes/dark.toml` in the moe config directory is created with the default colors when the theme is loaded, if the path is absolute (or starts with `~`). Any other missing file is an error. If the file of the theme in use has been deleted from the moe config directory, saving the configuration writes it again; for a relative path, only when its colors were edited. Also Please set `"config"` to `Theme.kind`. |
+| path | string | | A path of user theme. Without one, the default theme is used. It is relative to the directory of `moerc.toml` unless absolute. A missing `themes/dark.toml` in the moe config directory is created with the colors of `example/themes/dark.toml` when the theme is loaded, if the path is absolute (or starts with `~`). Any other missing file is an error. If the file of the theme in use has been deleted from the moe config directory, saving the configuration writes it again; for a relative path, only when its colors were edited. Also Please set `"config"` to `Theme.kind`. |
+
+The default theme is One Dark. When fewer than 24 bits of color are drawn, it is
+drawn in other colors: its 256-color version (`example/themes/one_dark_256.toml`)
+in 256 colors, and those of `example/themes/dark.toml` in 8 or 16. Only the
+colors on the screen change: the `[Theme]` setting and the theme file stay. A color edited, in the configuration
+mode or in the theme file, is drawn as set, and the rest in the other colors. If
+that would make an entry's text hard to read, the color not edited is the
+theme's, or black or white if the text would still be hidden; text given the color of its own background stays hidden. A theme most of whose colors are not One Dark's is always drawn as it is.
+
+Without a `path`, the default theme is built into moe and no theme file is
+created. Editing its colors in the configuration mode and saving writes them to
+`themes/one_dark.toml` in the directory of `moerc.toml`, and sets `path` to it. A
+`one_dark.toml` that `path` does not name is not read, nor overwritten: the colors
+are not saved until it is renamed. Nor are they if `[Theme]` was changed in
+`moerc.toml` outside moe in the meantime: that setting is kept, unless `[Theme]`
+was changed in moe too.
+
+The default theme was `~/.config/moe/themes/dark.toml` before. Without a `path`,
+that file stays in use if its colors were changed from those moe created it with,
+or if it has entries moe cannot read, such as `keyword = "#ffffff"` of the old
+format. One converted with `tools/migrate_theme_toml.nim` may stay in use even if
+its colors were never changed. Editing its colors in the configuration mode and
+saving sets `path` to it. Set `path`, or `kind = "default"`, to choose.
+This is decided when moe starts: while the default theme is in use,
+`liveReloadOfConf` does not watch `dark.toml`, and a change to it takes effect at
+the next start.
 
 `:theme` without a name shows the current theme: its name, or the path of a theme file that `:theme <name>` does not find by its file name. A file with invalid entries is still shown by its name, though `:theme <name>` refuses to load it. It is `default` when the configured theme failed to load and no earlier version of the file was in use, and `vscode (Theme.kind)` for the VS Code theme.
 
@@ -2057,9 +2087,12 @@ And, `termDefault` can be used for both foreground and background to use the ter
 Each entry under `[Colors]` is an inline table that sets `fg` and/or `bg`,
 for example `lineNum = { fg = "#636d83", bg = "#000000" }`. The top-level
 `foreground` and `background` keys override the editor's default text and
-background colors. An entry whose `bg` is omitted inherits the top-level
+background colors. Colors a theme file leaves out are not One Dark's: they come
+from the built-in dark theme (`example/themes/dark.toml`), apart from the
+fallbacks described below. An entry whose `bg` is omitted inherits the top-level
 `background` if its bundled `bg` is `#000000`; otherwise it keeps the bundled
-`bg`, except for the fallbacks described below.
+`bg`, except for the fallbacks described below. A `gitConflictMarker` with only a
+`bg` takes the top-level `foreground`.
 
 An entry can also set `italic = true` (the default is `false`) to draw its text
 in italics:
@@ -2071,8 +2104,9 @@ comment = { fg = "#636d83", bg = "#000000", italic = true }
 The italic shape comes from the terminal and the font it uses; where either
 lacks italics, the text is drawn upright. moe always asks for italics and does
 not check whether the terminal supports them, so the same theme can look
-different between terminals. The bundled themes and the ones in
-`example/themes` set no italics.
+different between terminals. GNU screen draws italics in reverse video. Of the
+bundled themes and the ones in `example/themes`, only Monokai Classic sets
+italics, for comments.
 
 `italic` belongs to one entry. It cannot be put on `foreground` or `background`,
 which are plain colors, nor on a `default` entry; setting it on an entry that
@@ -2084,7 +2118,9 @@ draws only a background, blanks, a frame or a guide (`currentLine`,
 viewer's line, word and filler tints) is an error, and such an entry does not
 take `italic` from the entry it falls back to. The picker's titles have their
 own key, `pickerTitle`, which can be italic. `gitConflict*` and `documentHighlight*` draw text only where
-syntax highlighting is off; elsewhere the text keeps its own shape. Text under a
+syntax highlighting is off; elsewhere the text keeps its own shape, except that
+conflict marker lines are drawn in the color and shape of `gitConflictMarker`
+while `gitConflictTwoColor` is on. Text under a
 search match, the current word, a matching paren, an `f`/`t` candidate, a
 diagnostic or an LSP semantic token takes that entry's shape, as does a reserved
 word such as `TODO` in a comment, so an italic comment is upright there. The
@@ -2151,13 +2187,15 @@ cannot name another palette entry. `[Palette]` may come before or after
 `[Colors]`.
 
 The Config mode edits the colors themselves, not the names. It lists them only
-while a theme file is in use, not when that file failed to load. Saving keeps a
+while a theme file or the default theme without a `path` is in use, not when the
+theme file failed to load. Saving keeps a
 name on the entries it was written for while the palette still holds that
 color; changing one entry writes that entry as a hex value and leaves the
 palette values alone. Entries the file leaves out stay left out as long as they
 would load as the same color. A save that changes no color does not rewrite the theme
-file at all, so its comments and layout stay. A save that does change a color
-rewrites the whole file: comments are lost, and `[Palette]` entries that
+file at all, so its comments and layout stay. Confirming a color as it was
+changes nothing: an entry that is left out still follows its key. A save that
+does change a color rewrites the whole file: comments are lost, and `[Palette]` entries that
 failed validation when the file was read are not written back. A save
 writes `italic` and `bold` on the entries the file sets them on, `false`
 included, and leaves them out on the ones that inherit them.
@@ -2180,7 +2218,7 @@ Theme files written by earlier versions list every per-mode key
 (`statusLineNormalMode`, `statusLineInsertModeLabel` and so on). Remove those
 lines for the shared keys to take effect. Versions that did not draw the
 `Inactive` colors also wrote them out, as `{ fg = "#61afef", bg = "#ffffff" }` in
-the default theme. Remove those lines if inactive windows get a white status
+the `dark.toml` they created. Remove those lines if inactive windows get a white status
 line. The Config mode edits the per-mode
 colors only.
 
