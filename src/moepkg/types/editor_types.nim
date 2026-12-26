@@ -481,12 +481,23 @@ proc `cursor=`*(e: Editor, pos: BufferPosition) {.inline.} =
   e.activeWindow.cursor = pos
 
 proc showModeMessage*(e: Editor, mode: EditorMode) =
-  ## Show the mode's name on entering Replace or a Visual mode.
-  ## Insert sets its own message elsewhere.
-  if mode in {
+  ## Show the mode's name on entering Replace or a Visual mode, and clear it on
+  ## leaving them. Any other message stays. Insert sets its own message elsewhere.
+  ## `mode` is the mode we want to switch to.
+  func formattedMessage(m: EditorMode): string =
+    "-- " & m.modeLabel & " --"
+
+  const NamedModes = {
     EditorMode.Replace, EditorMode.Visual, EditorMode.VisualLine, EditorMode.VisualBlock
-  }:
-    e.state.statusMessage = "-- " & mode.modeLabel & " --"
+  }
+
+  if mode in NamedModes:
+    e.state.statusMessage = mode.formattedMessage
+  else:
+    for m in NamedModes:
+      if e.state.statusMessage == m.formattedMessage:
+        e.state.statusMessage = ""
+        break
 
 proc setMode*(e: Editor, mode: EditorMode) {.inline.} =
   ## Set the current mode in the active window
