@@ -34,7 +34,7 @@ import
 import ../buffer/[core, edit, undo]
 import ../fold_open
 import ../syntax/tokenizer
-import smart_indent
+import smart_indent, line_indent
 
 proc beginInsertModeSession*(
     buffer: TextBuffer, state: EditorState
@@ -563,6 +563,60 @@ proc shiftLines*(
     else:
       spans.add LineEdit(start: row, delete: 1, insert: @[shifted])
   buffer.replaceLineSpans(spans)
+
+proc reindented(state: EditorState, buffer: TextBuffer, line: int): string =
+  ## The indent `==` gives `line`: by the language's rules with or without
+  ## 'smartindent', and where it has none, that of the nearest line above. One
+  ## already as wide stays as it is written.
+  let
+    text = buffer.getLine(line)
+    indent = getLineIndent(text)
+  let to = buffer.lineIndent(line)
+  case to.kind
+  of likKeep:
+    return indent
+  of likNoRules:
+    if indent.len == text.len:
+      return ""
+    for l in countdown(line - 1, 0):
+      let above = buffer.getLine(l)
+      if not above.isEmptyOrWhitespace:
+        return getLineIndent(above)
+    return indent
+  of likAt:
+    let base =
+      if to.at.alignTo < 0:
+        ""
+      elif to.at.column > 0:
+        buffer.getLine(to.at.alignTo)[0 ..< to.at.column]
+      else:
+        getLineIndent(buffer.getLine(to.at.alignTo))
+    result = state.smartRebuiltIndent(buffer, base, to.at.steps)
+    let
+      (tabStop, shift) = state.indentSteps(buffer)
+      past =
+        displayWidthWithTabs(indent, tabStop) - displayWidthWithTabs(result, tabStop)
+    if past == 0 or (past > 0 and ilDeeper in to.leeway) or
+        (past < 0 and ilShallower in to.leeway) or
+        (past in -shift .. -1 and ilStepBack in to.leeway):
+      return indent
+
+proc reindentLine*(
+    buffer: TextBuffer, state: EditorState, line: int
+): Result[(), string] =
+  ## Give `line` the indent its place in the code asks for. The cursor does not
+  ## move.
+  if not buffer.allowsTextTransforms:
+    return err(rawBytesRejection("auto indent"))
+  let
+    text = buffer.getLine(line)
+    indent = getLineIndent(text)
+    newIndent = state.reindented(buffer, line)
+  if newIndent == indent:
+    return ok(())
+  buffer.replaceLineSpans(
+    @[LineEdit(start: line, delete: 1, insert: @[newIndent & text[indent.len .. ^1]])]
+  )
 
 proc applyIndent(
     buffer: TextBuffer, state: EditorState, newIndent: string, column: int

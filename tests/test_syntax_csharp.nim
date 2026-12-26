@@ -17,7 +17,7 @@
 #                                                                              #
 #[############################################################################]#
 
-import std/unittest
+import std/[strutils, unittest]
 
 import ../src/moepkg/syntax/[tokenizer, syntax_csharp]
 
@@ -509,3 +509,100 @@ suite "syntax_csharp - csharpNextToken doc comments":
     g.initGeneralTokenizer("// regular")
     g.csharpNextToken()
     check g.kind == gtComment
+
+suite "syntax_csharp - strings over lines":
+  proc kinds(text: string): seq[(TokenClass, string)] =
+    var g: GeneralTokenizer
+    g.initGeneralTokenizer(text)
+    while true:
+      g.csharpNextToken()
+      if g.kind == gtEof:
+        break
+      if g.kind != gtWhitespace:
+        result.add (g.kind, text[g.start ..< g.start + g.length])
+
+  test "a verbatim string runs over lines, and a pair of quotes is text":
+    check kinds("s = @\"a\\\n{ \"\"b\n\";}") ==
+      @[
+        (gtIdentifier, "s"),
+        (gtOperator, "="),
+        (gtOperator, "@"),
+        (gtStringLit, "\"a\\\n"),
+        (gtLongStringLit, "{ \"\"b\n"),
+        (gtLongStringLit, "\""),
+        (gtPunctuation, ";"),
+        (gtPunctuation, "}"),
+      ]
+    check kinds("@\"\";")[1 ..^ 1] == @[(gtStringLit, "\"\""), (gtPunctuation, ";")]
+    check kinds("$@\"a\\\";")[^1] == (gtPunctuation, ";")
+
+  test "a raw string runs to as many quotes as open it":
+    check kinds("\"\"\"\"\n{ \"\"\"\n\"\"\"\";") ==
+      @[
+        (gtStringLit, "\"\"\"\"\n"),
+        (gtLongStringLit, "{ \"\"\"\n"),
+        (gtLongStringLit, "\"\"\"\""),
+        (gtPunctuation, ";"),
+      ]
+
+  test "a string in a hole does not end the one around it":
+    for text in [
+      "$@\"a {G(\"x\")} b\"", "@$\"{G(\"x\")}\"", "$\"{F(\"\"\"x\"\"\")}\"",
+      "$\"{G($\"{H(\"x\")}\")}\"", "$\"{G('\"', '}', '\\'')}\"", "$\"{G('\\'','}')}\"",
+      "$\"{new A { b = \"}\" }}\"", "$$\"\"\"{ {{G(\"\"\"x\"\"\")}} \"\"\"",
+      "$@\"{G(@\"a\"\"b\")} \"\"c\"\"\"",
+    ]:
+      checkpoint text
+      let tokens = kinds(text & ";d")
+      check tokens.len == 4
+      check tokens[^3 .. ^1] ==
+        @[
+          (gtStringLit, text[text.find('"') .. ^1]),
+          (gtPunctuation, ";"),
+          (gtIdentifier, "d"),
+        ]
+
+  test "a hole on a later line, and one after an escape":
+    check kinds("$@\"a\n {G(\"x\")}\n b\";")[^3 .. ^1] ==
+      @[
+        (gtLongStringLit, " {G(\"x\")}\n"),
+        (gtLongStringLit, " b\""),
+        (gtPunctuation, ";"),
+      ]
+    check kinds("$\"\\n{G(\"x\")}\";")[^2 .. ^1] ==
+      @[(gtStringLit, "{G(\"x\")}\""), (gtPunctuation, ";")]
+
+  test "a brace that opens no hole is text":
+    for text in ["$\"{{\"", "$@\"{{\"", "$\"{a\"", "$@\"{a\"", "@\"{\"", "\"{\""]:
+      checkpoint text
+      check kinds(text & ";\"b\"")[^2 .. ^1] ==
+        @[(gtPunctuation, ";"), (gtStringLit, "\"b\"")]
+
+  test "what a string starts with is not kept past it":
+    for text in ["$\"a\"", "$@\"a\nb\"", "$\"\\n\"", "$\"a\\\n\n"]:
+      checkpoint text
+      var g: GeneralTokenizer
+      g.initGeneralTokenizer(text)
+      while true:
+        g.csharpNextToken()
+        if g.kind == gtEof:
+          break
+      check g.lang == defaultLangState()
+
+  test "a hole with too few braces to close it stays on its line":
+    check kinds("$$\"\"\"{{x}\n}\"\"\";")[^3 .. ^1] ==
+      @[
+        (gtStringLit, "\"\"\"{{x}\n"),
+        (gtLongStringLit, "}\"\"\""),
+        (gtPunctuation, ";"),
+      ]
+    check kinds("$$\"\"\"{{x}")[^1] == (gtStringLit, "\"\"\"{{x}")
+
+  test "many holes left open do not hang":
+    for part in ["{$\"", "{$\"{a", "{a"]:
+      checkpoint part
+      let text = "$\"" & part.repeat(900)
+      var length = 0
+      for (_, token) in kinds(text):
+        length += token.len
+      check length == text.len

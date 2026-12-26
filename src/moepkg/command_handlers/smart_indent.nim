@@ -34,22 +34,22 @@ import ../buffer/[core, highlight]
 import ../unicode_utils
 
 const
-  NoIndentLanguages = {
+  NoIndentLanguages* = {
     langNone, langCommitEditMsg, langDiff, langGitRebaseTodo, langGitignore, langHtml,
     langLatex, langLog, langMarkdown, langXml,
   } ## Prose, markup and line lists: brackets there are text, not structure.
-  BracketTokens = {gtPunctuation, gtOperator, gtKeyword}
+  BracketTokens* = {gtPunctuation, gtOperator, gtKeyword}
     ## What code brackets come out as; text, keys, strings and comments do not.
-  CommentTokens = {gtComment, gtLongComment, gtDocComment, gtDocLongComment}
-  LongTokens = {gtLongComment, gtDocLongComment, gtLongStringLit}
+  CommentTokens* = {gtComment, gtLongComment, gtDocComment, gtDocLongComment}
+  LongTokens* = {gtLongComment, gtDocLongComment, gtLongStringLit}
     ## Comments and strings that run over lines.
-  StringTokens = {gtStringLit, gtEscapeSequence, gtCharLit}
+  StringTokens* = {gtStringLit, gtEscapeSequence, gtCharLit}
   MaxOpenerSearchLines = 1000 ## How far above a line is read for what is open at it.
   MaxResumeLines = MaxOpenerSearchLines + 1000
     ## How far above the last line read a known tokenizer state is looked for;
     ## past it, that line is read on its own.
-  Openers = {'(', '[', '{'}
-  Closers = {')', ']', '}'}
+  Openers* = {'(', '[', '{'}
+  Closers* = {')', ']', '}'}
   NimContinuationKeywords = ["or", "and", "object", "tuple", "enum"]
   NimBlockDeclKeywords = ["var", "let", "const", "type"]
   PythonBlockKeywords = [
@@ -101,19 +101,19 @@ const
     ),
     ShellCase,
   ]
-  ShellLanguages = {langBash, langZsh}
-  BracelessLanguages = {
+  ShellLanguages* = {langBash, langZsh}
+  BracelessLanguages* = {
     langC, langCpp, langCsharp, langJava, langJavaScript, langJsx, langTypeScript,
     langTsx,
   } ## Where a control statement may take one statement for its body, no braces.
-  AsiLanguages = {langJavaScript, langJsx, langTypeScript, langTsx}
+  AsiLanguages* = {langJavaScript, langJsx, langTypeScript, langTsx}
     ## Where a line break may end a statement.
   JsUnfinishedKinds = {'<', '>', '/', '"', '\'', 'A', 'a', 'C', 'S', 'F', 'R', '?', 'Q'}
     ## What `JsLikeState.braces` holds where more has to come: a JSX tag or
     ## element, a type's `< >`, a head waiting for its `{`, or a ternary or
     ## conditional type waiting for its `:`.
   JsTypeMarkers = {'T', 'H', 'X'} ## Types with no bracket around, which may be whole.
-  DirectiveLanguages = {langC, langCpp, langCsharp} ## With `#` directives.
+  DirectiveLanguages* = {langC, langCpp, langCsharp} ## With `#` directives.
   ReaderLanguages = BracelessLanguages + {langLua}
     ## Read from the top down into frames, for the indent of a line.
   BlockWordLanguages* = ShellLanguages + ReaderLanguages
@@ -175,6 +175,11 @@ proc stripNimCodeOnly*(line: string): string =
         result.add('x')
         inc i
     of '\'':
+      if i > 0 and line[i - 1] in IdentChars:
+        # The suffix of a number (`0x80'u8`).
+        result.add(c)
+        inc i
+        continue
       result.add(' ')
       inc i
       while i < line.len:
@@ -299,12 +304,12 @@ proc nimNeedsExtraIndent(line: string): bool =
   return false
 
 type
-  LineToken =
+  LineToken* =
     tuple[first, last: int, kind: TokenClass, continues, inside, endsType: bool]
     ## A token's bytes on one line; `continues` when it runs past the line. For
     ## `inside` and `endsType` see `LexedToken`.
 
-  TokenLine = tuple[text: string, tokens: seq[LineToken], inString, inLong: bool]
+  TokenLine* = tuple[text: string, tokens: seq[LineToken], inString, inLong: bool]
     ## `inString` when it starts inside a string, `inLong` inside a long
     ## comment or string, a heredoc's body among them.
 
@@ -611,14 +616,14 @@ proc tokenLines(
 proc tokenLine(buffer: TextBuffer, line: int): TokenLine =
   buffer.tokenLines(line, line).lines[0]
 
-proc linesAbove(
+proc linesAbove*(
     buffer: TextBuffer, line: int, tail: seq[string] = @[]
 ): tuple[first: int, lines: seq[TokenLine]] =
   ## `line` and the lines read above it for what is open at it, from
   ## `readFirst`; with `tail`, its lines in place of `line`.
   buffer.tokenLines(max(0, line - MaxOpenerSearchLines), line, tail)
 
-proc isCodeBracket(tokens: seq[LineToken], text: string, i: int): bool =
+proc isCodeBracket*(tokens: seq[LineToken], text: string, i: int): bool =
   ## Whether byte `i` of `text` is a bracket in code.
   if text[i] notin Openers + Closers:
     return false
@@ -637,14 +642,14 @@ iterator codeBrackets(
         if text[i] in Openers + Closers:
           yield (i, text[i])
 
-proc firstNonBlankAt(text: string, start: int): int =
+proc firstNonBlankAt*(text: string, start: int): int =
   ## Byte of the first non-blank at or after `start`; -1 for none.
   for i in start ..< text.len:
     if text[i] notin {' ', '\t'}:
       return i
   -1
 
-proc lastNonBlankBefore(text: string, stop: int): int =
+proc lastNonBlankBefore*(text: string, stop: int): int =
   ## Byte of the last non-blank before `stop`; -1 for none.
   for i in countdown(min(stop, text.len) - 1, 0):
     if text[i] notin Whitespace:
@@ -1857,7 +1862,7 @@ proc openerOf(closer: char): char =
 proc isBracket(frame: BlockFrame): bool =
   frame.word[0] in Openers
 
-proc ownsIndent(at: TokenLine): bool =
+proc ownsIndent*(at: TokenLine): bool =
   ## Whether the line's indent is code's: it begins outside any string or long
   ## comment. Only such a line is lined up with or lined up.
   not (at.inString or at.inLong)
@@ -2278,7 +2283,7 @@ proc wordOf(reader: BlockReader, at: TokenLine, i: int): string =
         (reader.language in AsiLanguages and text == "with"):
       return text
 
-proc codeHead(at: TokenLine): int =
+proc codeHead*(at: TokenLine): int =
   ## Index of the first token of code on the line, past comments
   ## (`--[[c]] end`); -1 for none.
   for i, t in at.tokens:
@@ -2484,7 +2489,7 @@ proc blockAlignment(buffer: TextBuffer, line: int, words = false): Alignment =
   if anchor.isSome and anchor.get.line >= 0:
     result = anchor.get
 
-proc blockIndent(
+proc blockIndent*(
     buffer: TextBuffer, line, column: int, tail: seq[string], carried = false
 ): NewLineIndent =
   ## The indent of a line begun at byte `column` of `line`, read with the lines
@@ -2549,7 +2554,7 @@ proc bodyCloserAlignment(buffer: TextBuffer, line, column: int): Option[Alignmen
   if at.ownsIndent and not reader.directive:
     return reader.closedBody(at.text[column])
 
-proc controlIndent(
+proc controlIndent*(
     buffer: TextBuffer, line, column: int, tail: seq[string]
 ): Option[NewLineIndent] =
   ## `blockIndent` where a control statement says where the line goes; none

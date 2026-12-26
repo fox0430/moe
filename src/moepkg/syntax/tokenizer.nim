@@ -443,6 +443,14 @@ type
     rawDelimiter*: string
       ## Delimiter of the C++ raw string open, `x` for `R"x(`. Only meaningful
       ## while `state` is `gtLongStringLit`.
+    quotes*: int
+      ## How many `"` close the Java text block or C# string open: 1 for a
+      ## verbatim one, 0 for a C++ raw string. Only meaningful while `state` is
+      ## `gtLongStringLit`.
+    dollars*: int
+      ## How many `$` the C# string open starts with, 0 for one without `{}`
+      ## holes. Only meaningful while `state` is `gtStringLit` or
+      ## `gtLongStringLit`.
 
   CssPart* = enum
     ## Where in a CSS/SCSS statement the lexer is, which decides what a name is.

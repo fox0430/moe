@@ -427,3 +427,29 @@ suite "syntax_java - generics":
     check angles("Map<String,\n  Integer> m;") == @[
       ("<", gtOperator), (">", gtOperator)
     ]
+
+suite "syntax_java - strings over lines":
+  proc kinds(text: string): seq[(TokenClass, string)] =
+    var g: GeneralTokenizer
+    g.initGeneralTokenizer(text)
+    while true:
+      g.javaNextToken()
+      if g.kind == gtEof:
+        break
+      if g.kind != gtWhitespace:
+        result.add (g.kind, text[g.start ..< g.start + g.length])
+
+  test "a text block runs over lines to its quotes":
+    check kinds("s = \"\"\"\n a {\n\\\"\"\" \"\"\";}") ==
+      @[
+        (gtIdentifier, "s"),
+        (gtOperator, "="),
+        (gtStringLit, "\"\"\"\n"),
+        (gtLongStringLit, " a {\n"),
+        (gtLongStringLit, "\\\"\"\" \"\"\""),
+        (gtPunctuation, ";"),
+        (gtPunctuation, "}"),
+      ]
+
+  test "with text after its quotes it is none":
+    check kinds("\"\"\"a\n{")[^1] == (gtPunctuation, "{")

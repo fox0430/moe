@@ -349,7 +349,11 @@ const CustomCommands: seq[tuple[name, desc, commandId: string]] = @[
   ("lsp-selection-range", "Expand selection range (LSP)", "lsp.selection.range"),
   ("lsp-document-link", "Follow document link at cursor (LSP)", "lsp.document.link"),
   ("open-uri", "Open URI/file under cursor", "editor.open.uri"),
-  ("autoindent-line", "Auto indent current line", "autoindent.line"),
+  (
+    "autoindent-line",
+    "Auto indent current line by its language's rules, with or without smartIndent",
+    "autoindent.line",
+  ),
   ("scroll-cursor-top", "Scroll cursor to top of screen", "scroll.cursor.top"),
   ("scroll-cursor-center", "Scroll cursor to center of screen", "scroll.cursor.center"),
   ("scroll-cursor-bottom", "Scroll cursor to bottom of screen", "scroll.cursor.bottom"),

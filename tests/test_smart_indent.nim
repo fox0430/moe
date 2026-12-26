@@ -127,6 +127,10 @@ suite "smart_indent - stripNimCodeOnly":
   test "Triple-quote disables stripping (returns empty)":
     check stripNimCodeOnly("let s = \"\"\" foo") == ""
 
+  test "a number's suffix opens no char literal":
+    check stripNimCodeOnly("if a < 0x80'u8:") == "if a < 0x80'u8:"
+    check stripNimCodeOnly("f(1'i32, ':')") == "f(1'i32,  x )"
+
   test "Hash inside string is not treated as comment":
     check stripNimCodeOnly("echo \"a#b\" + 1") == "echo  xxx  + 1"
 

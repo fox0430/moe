@@ -30,7 +30,8 @@ import
     visual_block, fold_open, cursor_util,
   ]
 import ../buffer/[core, edit, fold, undo]
-import ../command_handlers/[number_increment, put_text, visual_commands]
+import
+  ../command_handlers/[insert_commands, number_increment, put_text, visual_commands]
 
 import core, operator_engine, operator_driver, insert_entry
 
@@ -870,60 +871,16 @@ proc registerEditCommands*(registry: CommandRegistry) =
   registry.register(
     custom("autoindent.line"),
     "Auto Indent Line",
-    "Auto indent current line to match previous line (== command)",
+    "Auto indent current line by the lines above it (== command)",
     proc(ctx: CommandContext, args: seq[string]): Result[(), string] =
-      let currentLine = ctx.cursor.line
-
-      # Can't auto indent first line or empty line
-      if currentLine == 0:
-        return Result[(), string].ok ()
-
-      let lineContent = ctx.buffer.getLine(currentLine)
-      if lineContent.len == 0:
-        return Result[(), string].ok ()
-
-      # Get previous line indent (leading spaces and tabs)
-      let prevLine = ctx.buffer.getLine(currentLine - 1)
-      var prevIndent = 0
-      for i in 0 ..< prevLine.len:
-        if prevLine[i] == ' ' or prevLine[i] == '\t':
-          inc prevIndent
-        else:
-          break
-
-      # Count current line's leading whitespace
-      var currentIndent = 0
-      for i in 0 ..< lineContent.len:
-        if lineContent[i] == ' ' or lineContent[i] == '\t':
-          inc currentIndent
-        else:
-          break
-
-      # No change needed if the indents are identical (compare the whitespace
-      # itself, so "\t\t" vs "  " counts as a change)
-      if prevLine[0 ..< prevIndent] == lineContent[0 ..< currentIndent]:
-        return Result[(), string].ok ()
-
-      # Rebuild the line with the previous line's indent (copied verbatim to
-      # keep tabs) in front of the current line's non-whitespace content.
-      let newIndent = prevLine[0 ..< prevIndent]
-      let reindent = proc(text: string): string =
-        newIndent & text[min(currentIndent, text.len) ..^ 1]
-
-      let lineStart = BufferPosition(line: currentLine, column: 0)
-      let lineEnd = BufferPosition(line: currentLine, column: lineContent.charLen - 1)
-
-      let txr = withTransaction(ctx.buffer, "auto indent line"):
-        let res = ctx.buffer.transformRange(lineStart, lineEnd, "auto indent", reindent)
-        if res.isErr:
-          return err(res.error)
+      let line = ctx.cursor.line
+      let txr = withTransaction(ctx.buffer, "auto indent line", some(ctx.cursor)):
+        ctx.buffer.reindentLine(ctx.state, line).isOkOr:
+          return err(error)
       if txr.isErr:
         return err(txr.error)
-
-      # Move cursor to first non-blank character
-      ctx.cursor.column = prevIndent
-
-      return Result[(), string].ok (),
+      ctx.cursor = linewiseChangeStart(ctx.buffer, line)
+      ok(()),
     0,
     0, # No arguments
   )
