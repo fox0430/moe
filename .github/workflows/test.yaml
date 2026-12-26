@@ -126,7 +126,7 @@ jobs:
       # goes missing, so they fail rather than skip.
       MOE_TEST_CLIPBOARD_TOOLS: xsel,xclip
       CCACHE_COMPILERCHECK: content
-      CCACHE_MAXSIZE: 400M
+      CCACHE_MAXSIZE: 800M
     steps:
     - uses: actions/checkout@v7
     - run: |
