@@ -1,8 +1,3 @@
-[![](https://github.com/fox0430/moe/workflows/Build/badge.svg)](https://github.com/fox0430/moe/workflows/Build)
-[![](https://github.com/fox0430/moe/workflows/CFF/badge.svg)](https://github.com/fox0430/moe/workflows/CFF)
-[![](https://github.com/fox0430/moe/workflows/Tests/badge.svg)](https://github.com/fox0430/moe/workflows/Tests)
-[![](https://img.shields.io/badge/License-GPLv3-blue.svg)](https://www.gnu.org/licenses/gpl-3.0)
-
 ## moe
 
 A command line based editor inspired by Vim written in Nim.
@@ -15,7 +10,7 @@ This project's goals are easily customizable, high productivity, user friendly, 
 
 - Written in [Nim](https://nim-lang.org)
 
-- [Selectable buffer backend](https://github.com/fox0430/moe/blob/develop/documents/features.md#buffer-backends) ( >= 0.5.0 )
+- [Selectable buffer backend](https://github.com/fox0430/moe/blob/develop/documents/features.md#buffer-backends)
   - GapBuffer
   - Sqrt Decomposition
   - Rope (B-tree)
@@ -79,7 +74,7 @@ This project's goals are easily customizable, high productivity, user friendly, 
 
 - Incremental search
 
-- Fuzzy search (WIP)
+- Fuzzy search
 
 - Auto save
 
@@ -109,7 +104,7 @@ This project's goals are easily customizable, high productivity, user friendly, 
 
 - Macros
 
-- Terminal ( >= 0.5.0 )
+- Terminal
 
 - Language Server Protocol (WIP)
 
