@@ -119,6 +119,14 @@ the user's cache directory, and the next run starts the longest files first so t
 no long one starts last. Files with no recorded time start before the others; delete
 the file to forget the times.
 
+Installing [ccache](https://ccache.dev/) is optional, but it makes `nimble ptest` much
+faster after switching between branches or worktrees. Put its compiler wrappers first in
+`PATH` (`/usr/lib/ccache/bin` on Arch Linux, `/usr/lib/ccache` on Debian and Ubuntu):
+
+```sh
+PATH="/usr/lib/ccache/bin:$PATH" nimble ptest
+```
+
 A few tests (`SequentialTests` in `tools/test_sharding.nim`) are compiled with the
 others but run after them. The clipboard ones run one at a time with the display;
 the rest run side by side without it, except `TerminalTests`, which run alone because
