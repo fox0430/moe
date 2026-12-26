@@ -33,12 +33,13 @@ proc enterInsert*(ctx: CommandContext, entry: InsertEntry, count: int) =
   ## Enter Insert for `entry` once its command has made its own edits, and
   ## record what is typed for `.`.
   ctx.state.mode = EditorMode.Insert
+  # As in Vim, the mode message replaces what a mapping showed before it.
+  ctx.state.statusMessage = ""
   if entry.kind in {ieOpenBelow, ieOpenAbove}:
     # The typed text starts at the line start, indent and all, as Vim's edit()
     # with startln.
     ctx.state.insertStart.at.column = 0
     ctx.state.insertStart.stop.column = 0
-  ctx.state.statusMessage = InsertModeMessage
   ctx.state.startInsertRecord(entry, count, ctx.register)
 
 proc beginInsert*(

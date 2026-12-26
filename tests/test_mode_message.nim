@@ -17,40 +17,103 @@
 #                                                                              #
 #[############################################################################]#
 
-## The mode's name on the status row, on entering and leaving Visual and Replace.
+## The mode's name on the command line, as Vim's showmode shows it.
 
 import std/unittest
 
-import ../src/moepkg/[editor, types]
+import ../src/moepkg/[celina_backend, editor, editor_display, types]
+import ../src/moepkg/editor_render_views
 import ../src/moepkg/handler {.all.}
 import ../src/moepkg/command_handlers/result_processor
 import vim_like_test_helper
 
-proc messageAfter(keys: string, mapping = ""): string =
-  let e = newVimLikeEditor(@["abc abc", "def"], 0, 0)
+proc editorAfter(keys: string, mapping = ""): Editor =
+  result = newVimLikeEditor(@["abc abc", "def"], 0, 0)
   if mapping.len > 0:
-    discard e.executeCommandOverlay(":nnoremap Q " & mapping)
+    discard result.executeCommandOverlay(":nnoremap Q " & mapping)
   for key in keysOf(keys):
-    check e.handleKeyCombo(key)
-  e.state.statusMessage
+    check result.handleKeyCombo(key)
+
+proc modeAfter(keys: string, mapping = ""): string =
+  editorAfter(keys, mapping).modeMessage
+
+proc commandLine(e: Editor, width = 80): string =
+  ## The bottom row as drawn.
+  var buffer = newBuffer(rect(0, 0, width, 24))
+  e.advanceLayoutForFrame(buffer)
+  e.renderBottomLines(buffer)
+  for x in 0 ..< width:
+    result.add buffer[x, 23].symbol
+  result = result.strip
 
 suite "Mode message":
-  test "entering Visual and Replace shows the mode's name":
-    check messageAfter("v") == "-- VISUAL --"
-    check messageAfter("V") == "-- VISUAL LINE --"
-    check messageAfter("<C-v>") == "-- VISUAL BLOCK --"
-    check messageAfter("R") == "-- REPLACE --"
-    check messageAfter("vl<Esc>gv") == "-- VISUAL --"
+  test "entering a mode shows its name":
+    check modeAfter("i") == "-- INSERT --"
+    check modeAfter("v") == "-- VISUAL --"
+    check modeAfter("V") == "-- VISUAL LINE --"
+    check modeAfter("<C-v>") == "-- VISUAL BLOCK --"
+    check modeAfter("R") == "-- REPLACE --"
+    check modeAfter("vl<Esc>gv") == "-- VISUAL --"
 
-  test "leaving Visual and Replace hides the mode's name":
-    check messageAfter("v<Esc>") == ""
-    check messageAfter("V<Esc>") == ""
-    check messageAfter("<C-v><Esc>") == ""
-    check messageAfter("R<Esc>") == ""
+  test "it stays while the cursor moves and text is typed":
+    check editorAfter("vlj").commandLine == "-- VISUAL --"
+    check editorAfter("Vj").commandLine == "-- VISUAL LINE --"
+    check editorAfter("<C-v>jl").commandLine == "-- VISUAL BLOCK --"
+    check editorAfter("ix<Left>y").commandLine == "-- INSERT --"
+    check editorAfter("Rx<Left>y").commandLine == "-- REPLACE --"
 
-  test "a mapping that leaves the mode clears it":
-    check messageAfter("Q", "v<Esc>") == ""
-    check messageAfter("Q", "R<Esc>") == ""
+  test "leaving the mode hides it":
+    for keys in ["i<Esc>", "v<Esc>", "V<Esc>", "<C-v><Esc>", "R<Esc>", "vly", "vd"]:
+      checkpoint keys
+      check editorAfter(keys).commandLine == ""
 
-  test "a search from Visual keeps its result":
-    check messageAfter("v/zzz<Enter>") == "Pattern not found: zzz"
+  test "a mapping that leaves the mode hides it":
+    check modeAfter("Q", "v<Esc>") == ""
+    check modeAfter("Q", "R<Esc>") == ""
+
+  test "Ctrl-o shows the mode it returns to":
+    check modeAfter("i<C-o>") == "-- (insert) --"
+    check modeAfter("i<C-o>v") == "-- (insert) VISUAL --"
+    check modeAfter("i<C-o>l") == "-- INSERT --"
+
+  test "a message covers it until the next key":
+    let e = editorAfter("v/zzz<Enter>")
+    check e.commandLine == "Pattern not found: zzz"
+    for key in keysOf("l"):
+      check e.handleKeyCombo(key)
+    check e.commandLine == "-- VISUAL --"
+
+  test "entering a mode replaces a message shown before it in a mapping":
+    # Vim 9.2 with `nnoremap Q :w<CR>i`, and the same for the others.
+    check editorAfter("Q", ":pwd<CR>").commandLine.len > 0
+    for (key, message) in {
+      "i": "-- INSERT --",
+      "o": "-- INSERT --",
+      "cw": "-- INSERT --",
+      "v": "-- VISUAL --",
+      "V": "-- VISUAL LINE --",
+      "R": "-- REPLACE --",
+    }:
+      checkpoint key
+      check editorAfter("Q", ":pwd<CR>" & key).commandLine == message
+
+  test "a drag replaces a message that came after the press":
+    let e = editorAfter("")
+    e.state.statusMessage = "hey"
+    e.enterPointerVisualMode(psgCharacter)
+    check e.commandLine == "-- VISUAL --"
+
+  test "a prompt takes its place":
+    check modeAfter("v:") == ""
+    check editorAfter("v:").commandLine == ":'<,'>"
+
+  test "it shares the row with the recording label when there is no status line":
+    let e = editorAfter("qaix")
+    check e.commandLine == "-- INSERT --"
+    e.state.showStatusLine = false
+    check e.commandLine == "-- INSERT -- recording @a"
+
+  test "the recording label is clipped after it on a narrow screen":
+    let e = editorAfter("qa<C-v>l")
+    e.state.showStatusLine = false
+    check e.commandLine(width = 30) == "-- VISUAL BLOCK -- recording @"

@@ -30,8 +30,6 @@ import types, buffer, unicode_utils
 
 const NoInsertedText* = "E29: No inserted text yet" ## Vim's, before any Insert
 
-const InsertModeMessage* = "-- INSERT --" ## Shown while Insert is on
-
 proc repeatsTyped*(entry: InsertEntry): bool =
   ## Whether the entry's count types the text again (`3ifoo`, `2o`) rather than
   ## going to the command (`3s`, `3cw`).

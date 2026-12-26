@@ -125,6 +125,7 @@ suite "Editor display status queries":
       FrontendStatus(
         modeLabel: "INSERT",
         message: "Saved",
+        modeMessage: "-- INSERT --",
         git: ActiveGitStatus(
           branch: "feature/frontend-status", added: 4, modified: 2, deleted: 1
         ),

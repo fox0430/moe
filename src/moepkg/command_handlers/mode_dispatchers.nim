@@ -1271,9 +1271,7 @@ when not defined(moe.embedded):
       termState.refreshText()
       termState.inTerminalNormal = true
       return HandlerResult(
-        kind: hrHandled,
-        modeTransition: none(EditorMode),
-        statusMessage: "-- TERMINAL NORMAL --",
+        kind: hrHandled, modeTransition: none(EditorMode), statusMessage: ""
       )
     of trRefused:
       # An error, so the replay stops instead of losing keys on the way.

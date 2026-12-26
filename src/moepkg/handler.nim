@@ -822,7 +822,6 @@ proc middleClickPaste(e: Editor, row, col: int) =
       e.notify("Paste failed: " & insertTransaction.error, nlError)
       return
     e.setMode(EditorMode.Insert)
-    e.state.statusMessage = InsertModeMessage
   else:
     # Into the typing session, which a move ended and the first input that
     # types starts again, as Vim's stop_arrow.
@@ -854,10 +853,8 @@ proc middleClickPaste(e: Editor, row, col: int) =
         logError "handler",
           "Failed to rollback paste transaction: " & rollbackResult.error
         msg &= " (rollback failed: " & rollbackResult.error & ")"
-      # The Insert session never started: return to Normal mode and drop the
-      # "-- INSERT --" indicator this paste put on the status row.
+      # The Insert session never started: return to Normal mode.
       e.setMode(EditorMode.Normal)
-      e.state.statusMessage = ""
     e.notify(msg, nlError)
     return
 
@@ -921,13 +918,14 @@ func visualMode(granularity: PointerSelectionGranularity): EditorMode =
   of psgCharacter, psgWord: EditorMode.Visual
 
 proc enterPointerVisualMode(e: Editor, granularity: PointerSelectionGranularity) =
+  # A drag keeps the message, which would cover the mode message.
+  e.state.statusMessage = ""
   if not e.state.mode.isVisualAllMode:
     # Also what waits for another window: a selection ends typing.
     e.finalizeModeForFocusMove(typesOn = false)
   # The press left what Insert waited for, which would take the next key.
   e.state.pendingInput.cancelAll(e.keyRouter.registry)
   e.setMode(granularity.visualMode)
-  e.showModeMessage(granularity.visualMode)
 
 proc updatePointerSelection(e: Editor, position: BufferPosition) =
   let

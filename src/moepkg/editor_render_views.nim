@@ -621,10 +621,17 @@ proc renderBottomLines*(e: Editor, buffer: var Buffer) =
         buffer.setString(
           buffer.area.x, areaTopY + i, sanitizeForDisplay(line), commandStyle()
         )
-    elif not e.showStatusLine and recording.len > 0 and
-        charDisplayWidth(recording) <= width:
-      # With no status line to carry it, it takes the command line as in Vim
-      buffer.setString(buffer.area.x, screenBottomY, recording, commandStyle())
+    else:
+      var line = e.modeMessage
+      if not e.showStatusLine and recording.len > 0:
+        # With no status line to carry it, it takes the command line as in Vim
+        if line.len > 0:
+          # Clipped when too wide, so that a part still tells of the recording
+          line.add " " & recording
+        elif charDisplayWidth(recording) <= width:
+          line = recording
+      if line.len > 0:
+        buffer.setString(buffer.area.x, screenBottomY, line, commandStyle())
     if pendingKeys.len > 0:
       buffer.renderPendingKeys(screenBottomY, pendingKeys)
 
