@@ -927,6 +927,7 @@ proc enterPointerVisualMode(e: Editor, granularity: PointerSelectionGranularity)
   # The press left what Insert waited for, which would take the next key.
   e.state.pendingInput.cancelAll(e.keyRouter.registry)
   e.setMode(granularity.visualMode)
+  e.showModeMessage(granularity.visualMode)
 
 proc updatePointerSelection(e: Editor, position: BufferPosition) =
   let

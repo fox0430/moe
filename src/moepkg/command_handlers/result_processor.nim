@@ -549,6 +549,7 @@ proc processResultEpilogue(
         return true
     elif not focused:
       e.setMode(newMode)
+      e.showModeMessage(newMode)
 
       # Adjust cursor when transitioning from Insert or Replace to Normal mode
       # Ctrl-o has placed the cursor itself (leaveInsertForCtrlO)
