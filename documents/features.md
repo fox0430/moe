@@ -2,10 +2,9 @@
 
 ## Automatic backups
 
-Automatic backups are enabled by default.
+Automatic backups are disabled by default. To enable them, set `enable = true` in the `[AutoBackup]` table of the configuration file.
 
-Automatic backups are recommended to keep it enabled
-Backup to `~/.cache/moe/backups` by default.
+Backups are saved to `~/.cache/moe/backups` by default.
 
 You can set an interval to execute backups.
 
