@@ -252,7 +252,6 @@ suite "Viewer round-trip - Filer":
     )
     check win.mode == EditorMode.References
     let refsBuf = win.buffer
-    let statusBefore = e.state.statusMessage
 
     discard e.processResult(
       HandlerResult(kind: hrHandled, modeTransition: some(EditorMode.Visual)),
@@ -268,7 +267,7 @@ suite "Viewer round-trip - Filer":
     check e.state.mode == EditorMode.References
     check win.modeState.kind == mskReferences
     check win.buffer == refsBuf
-    check e.state.statusMessage == statusBefore
+    check e.state.statusMessage == ""
 
   test "a mode_switch to a payload-only mode is rejected, not entered":
     # References/DocumentSymbol/CallHierarchy/DiffViewer have nothing to list
