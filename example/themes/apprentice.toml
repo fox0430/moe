@@ -211,6 +211,8 @@ pickerPreview = { bg = "bg" }
 
 replaceText = { fg = "bg", bg = "red" }
 
+yankHighlight = { fg = "bg", bg = "cyan" }
+
 parenPair = { fg = "yellow", bg = "darker" }
 
 currentWord = { fg = "fg", bg = "gray239" }

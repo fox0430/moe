@@ -403,6 +403,7 @@ const DefaultColors*: ThemeColors = withPickerLinks(
 
     # Highlighting
     EditorColorPairIndex.replaceText: makeColorPair("#ffffff", "#be5046"),
+    EditorColorPairIndex.yankHighlight: makeColorPair("#000000", "#e5c07b"),
     EditorColorPairIndex.parenPair: makeColorPair("#ffffff", "#61afef"),
     EditorColorPairIndex.currentWord: makeColorPair("#ffffff", "#808080"),
     EditorColorPairIndex.snippetTabStop: makeColorPair("#ffffff", "#5c3d6e"),
@@ -827,6 +828,7 @@ const LightColors*: ThemeColors = withPickerLinks(
 
       # Highlighting
       EditorColorPairIndex.replaceText: makeColorPair("#000000", "#ff0000"),
+      EditorColorPairIndex.yankHighlight: makeColorPair("#000000", "#ffd700"),
       EditorColorPairIndex.parenPair: makeColorPair("#000000", "#808080"),
       EditorColorPairIndex.currentWord: makeColorPair("#000000", "#808080"),
       EditorColorPairIndex.snippetTabStop: makeColorPair("#000000", "#800080"),

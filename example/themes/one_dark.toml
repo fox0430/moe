@@ -168,6 +168,8 @@ pickerDetail = { fg = "green" }
 
 replaceText = { fg = "dark", bg = "green" }
 
+yankHighlight = { fg = "dark", bg = "#e5c04b" }
+
 parenPair = { fg = "fg", bg = "grey" }
 
 currentWord = { fg = "fg", bg = "grey" }

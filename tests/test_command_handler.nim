@@ -2430,6 +2430,7 @@ suite "CommandModeHandler - executeSet enum coverage":
       ("highlightgitconflict", bsoHighlightGitConflict),
       ("highlightgitconflicttwocolor", bsoHighlightGitConflictTwoColor),
       ("highlighturi", bsoHighlightUri),
+      ("highlightyank", bsoHighlightYank),
       ("multistatusline", bsoMultipleStatusLine),
       ("ignorecase", bsoIgnoreCase),
       ("smartcase", bsoSmartCase),

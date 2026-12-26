@@ -187,7 +187,9 @@ type
       ## counting as one, for relative line numbers
     cursorCol*: int
     cursorDisplayCol*: int ## Screen column of cursor (accounting for tabs/wide chars)
-    selection*: VisualSelection ## The rendered window's own selection
+    selection*: VisualSelection
+      ## The rendered window's own selection, or the yank it shows lit
+    selectionIsYank*: bool ## `selection` is a yank, drawn in its own colors
     blockArea*: BlockArea ## The cells `selection` covers when it is a block
     windowMode*: EditorMode ## Mode of the window being rendered
     listing*: bool ## The window shows a listing, not a buffer's text

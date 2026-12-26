@@ -185,6 +185,10 @@ gitConflictTwoColor = true             # Use two-color scheme (ours / theirs dis
 
 uri = true                             # Underline URIs
 
+yank = false                           # Highlight yanked text for a moment
+
+yankTimeout = 150                      # How long yanked text stays highlighted (milliseconds)
+
 maxHighlightLineLength = 3000          # Stop syntax highlighting a line past this many characters (0 = unlimited). A line of up to 256 KiB is still read to its end, without coloring the rest
 
 [AutoBackup]

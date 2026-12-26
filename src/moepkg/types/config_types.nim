@@ -398,6 +398,13 @@ type
         "Use GitHub-style two-color scheme (ours / theirs distinct); false for single red background"
     .}: bool
     uri* {.cfg, cfgDocDescription: "Underline URIs".}: bool
+    yank* {.cfg, cfgDocDescription: "Highlight yanked text for a moment".}: bool
+    yankTimeout* {.
+      cfg,
+      cfgMin: 1,
+      cfgMax: 10000,
+      cfgDocDescription: "How long yanked text stays highlighted (milliseconds)"
+    .}: int
     maxHighlightLineLength* {.
       cfg,
       cfgMin: 0,

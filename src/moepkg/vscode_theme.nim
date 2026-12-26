@@ -331,6 +331,7 @@ const VsColorDefaults = [
   ("editor.foreground", byKind("#BBBBBB", "#333333", "#FFFFFF", "@foreground")),
   ("editor.selectionBackground", byKind("#264F78", "#ADD6FF", "#F3F518", "#0F4A85")),
   ("editor.selectionForeground", byKind("", "", "#000000", "#FFFFFF")),
+  ("editor.findMatchBackground", byKind("#515C6A", "#A8AC94", "", "")),
   ("editor.findMatchHighlightBackground", byKind("#EA5C0055", "#EA5C0055", "", "")),
   # Unset, VS Code draws the border instead; a terminal can only fill the line.
   (
@@ -607,6 +608,25 @@ proc setPair(
     colors.setFg(fg.over(bg.get), targets)
     colors.setBg(bg, targets)
 
+proc isApartFrom(bg: Rgb, others: openArray[Rgb]): bool =
+  ## Whether `bg` is easy to tell from each of the backgrounds `others`, also
+  ## as the 256 and 16 color modes draw them.
+  const MinDifference = 24 ## Of the channel that differs most
+  for other in others:
+    if max(
+      [abs(bg.red - other.red), abs(bg.green - other.green), abs(bg.blue - other.blue)]
+    ) < MinDifference or
+        rgbTo256Color(bg.red, bg.green, bg.blue) ==
+        rgbTo256Color(other.red, other.green, other.blue) or
+        rgbTo16Color(bg.red, bg.green, bg.blue) ==
+        rgbTo16Color(other.red, other.green, other.blue):
+      return false
+  true
+
+proc isReadableOn(fg: Option[Rgba], bg: Rgb): bool =
+  const MinContrast = 4.0
+  fg.isSome and contrast(fg.get.blend(bg), bg) >= MinContrast
+
 proc themeEntry(packageJson: JsonNode, themeName: string): JsonNode =
   ## The package's `contributes.themes` entry for the theme, nil if it has
   ## none. Its file and its kind both come from this one entry.
@@ -626,6 +646,7 @@ const TmThemeGlobalColors = [
   ("foreground", "editor.foreground"),
   ("selection", "editor.selectionBackground"),
   ("findMatchHighlight", "editor.findMatchHighlightBackground"),
+  ("currentFindMatchHighlight", "editor.findMatchBackground"),
   ("lineHighlight", "editor.lineHighlightBackground"),
   ("invisibles", "editorWhitespace.foreground"),
 ]
@@ -929,6 +950,16 @@ proc makeColorThemeFromVSCodeThemeFile(
     vs.color("editor.findMatchHighlightBackground"),
     [I.searchResult, I.findCharMatch],
   )
+  # A yank takes the current match's color where it shows over the other matches
+  # and the editor. Else moe's own stays: the selection's would not show on text
+  # just selected.
+  let
+    matchFg = vs.rgba("editor.findMatchForeground").orElse(editorText)
+    matchBg = vs.color("editor.findMatchBackground")
+  if matchBg.isSome and
+      matchBg.get.isApartFrom([result[I.searchResult].background.rgb, vs.surface]) and
+      matchFg.isReadableOn(matchBg.get):
+    result.setPair(matchFg, matchBg, [I.yankHighlight])
   # VS Code has no column highlight; use the line's. Only the background shows.
   result.setBg(vs.lineHighlight, [I.currentLineBg, I.currentColumnBg])
   result.setPair(

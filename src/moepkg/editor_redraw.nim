@@ -71,6 +71,7 @@ proc frameKey*(e: Editor): FrameKey =
   result.gitRevision = s.git.revision
   if e.lsp != nil and e.lsp.service != nil:
     result.lspActivity = e.lsp.service.activity
+  result.yankLit = s.yankHighlight.isSome
   if s.notificationPopup != nil:
     result.notifications = s.notificationPopup.generation
   result.screenCursor = (s.screenCursor.x, s.screenCursor.y, s.cursorVisible)
@@ -110,6 +111,8 @@ proc changedParts*(a, b: FrameKey): set[FrameKeyPart] =
     result.incl fkLsp
   if a.notifications != b.notifications:
     result.incl fkNotifications
+  if a.yankLit != b.yankLit:
+    result.incl fkYankHighlight
   if a.screenCursor != b.screenCursor:
     result.incl fkScreenCursor
   if a.picker != b.picker or a.pickerPreview != b.pickerPreview:
@@ -134,4 +137,6 @@ proc noteDrawn*(e: Editor) =
   ## Record a frame as drawn: what it showed, and that the requests are met.
   ## Call it once the frame is drawn, as the draw may move the screen cursor.
   e.state.redraw.drawn = e.frameKey
+  if e.state.yankHighlight.isSome:
+    e.state.yankHighlight.get.drawn = true
   e.state.redraw.reasons = {}

@@ -285,6 +285,8 @@ ignoring case and `_`. `${filetype}` expands to `Name`.
 | gitConflict | bool | true | Highlight git merge conflict blocks (`<<<<<<<` / `=======` / `>>>>>>>`) |
 | gitConflictTwoColor | bool | true | Use GitHub-style two-color scheme (ours / theirs distinct); false for single red background |
 | uri | bool | true | Underline URIs |
+| yank | bool | false | Highlight yanked text for a moment |
+| yankTimeout | integer | 150 | How long yanked text stays highlighted (milliseconds) |
 | maxHighlightLineLength | integer | 3000 | Stop syntax highlighting a line past this many characters (0 = unlimited). A line of up to 256 KiB is still read to its end, without coloring the rest, so that the lines below it get the right colors |
 <!-- AUTO-GEN:end Highlight -->
 
@@ -2297,6 +2299,12 @@ key. If a theme does not set `fg`, `bg`, `italic` or `bold` for it, that comes
 from `builtin`, the key JS/TS used for constructors before, so Java's and
 Rust's builtin types take `builtin`'s look too.
 
+#### Yank highlight color
+
+`yankHighlight` colors the text just yanked while `Highlight.yank` is on. Give
+it a color other than `searchResult`'s, or yanking a search match shows no
+change.
+
 #### Picker colors
 
 The picker (`:picker`) has its own keys. If a theme does not set `fg`, `bg`,
@@ -2675,6 +2683,7 @@ italic, and `declaration` and `definition` in bold. The others change nothing.
 | notificationPopupError | Notification popup: error body |
 | notificationPopupErrorBorder | Notification popup: error border |
 | replaceText | Replace command replacement text |
+| yankHighlight | Text just yanked (Highlight.yank) |
 | parenPair | Matching bracket pair highlight |
 | currentWord | Other occurrences of the word under cursor |
 | snippetTabStop | Active snippet tabstop placeholder (completion snippet Tab cycling) |

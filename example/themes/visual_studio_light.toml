@@ -157,6 +157,8 @@ notificationPopupErrorBorder = { fg = "#e51400", bg = "#f3f3f3" }
 
 replaceText = { fg = "#000000", bg = "#d7ebab" }
 
+yankHighlight = { fg = "#000000", bg = "#a8ac94" }
+
 # editorBracketMatch.background #0064001A
 parenPair = { fg = "#000000", bg = "#e5efe5" }
 

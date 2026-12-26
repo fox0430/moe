@@ -376,6 +376,41 @@ suite "vscode_theme - makeColorThemeFromVSCodeThemeFile":
     check result[EditorColorPairIndex.searchResult].background.rgb ==
       Rgb(red: 0x62, green: 0x33, blue: 0x14)
 
+  test "a yank takes the current match's color where it shows":
+    proc yank(match: string, matchFg = "", others = "#ea5c00"): ColorPair =
+      let colors = %*{
+        "editor.background": "#101010",
+        "editor.foreground": "#cccccc",
+        "editor.findMatchHighlightBackground": others,
+        "editor.findMatchBackground": match,
+      }
+      if matchFg.len > 0:
+        colors["editor.findMatchForeground"] = %matchFg
+      makeColorThemeFromVSCodeThemeFile(%*{"colors": colors})[
+        EditorColorPairIndex.yankHighlight
+      ]
+
+    # What a match that cannot be seen leaves.
+    let own = yank("#00000000")
+    check own.background.rgb != rgb("#101010")
+    check yank("#515c6a").background.rgb == rgb("#515c6a")
+    check yank("#ea5c00") == own
+    # Nearly the other matches' color, and nearly the editor's.
+    check yank("#e05808") == own
+    check yank("#ffffff08") == own
+    # Both are index 58 of 256.
+    check yank("#624b14", others = "#623314") == own
+    # Hard to read in the editor's text color, but not in the match's own.
+    check yank("#9e6a03") == own
+    let read = yank("#9e6a03", matchFg = "#ffffff")
+    check read.background.rgb == rgb("#9e6a03")
+    check read.foreground.rgb == rgb("#ffffff")
+
+  test "a yank does not take the selection's color":
+    let colors = makeColorThemeFromVSCodeThemeFile(%*{"type": "dark", "colors": {}})
+    check colors[EditorColorPairIndex.yankHighlight].background.rgb !=
+      colors[EditorColorPairIndex.selectArea].background.rgb
+
   test "current line background":
     let themeJson =
       %*{"colors": {"editor.lineHighlightBackground": "#ffffff0a"}, "tokenColors": []}
