@@ -623,6 +623,19 @@ proc linesAbove*(
   ## `readFirst`; with `tail`, its lines in place of `line`.
   buffer.tokenLines(max(0, line - MaxOpenerSearchLines), line, tail)
 
+proc nextCodeLine*(buffer: TextBuffer, line: int): int =
+  ## The first line under `line` with code; -1 for none near.
+  const Step = 32
+  var first = line + 1
+  while first < min(buffer.len, line + MaxOpenerSearchLines):
+    let read = buffer.tokenLines(first, min(buffer.len - 1, first + Step - 1))
+    for i, at in read.lines:
+      for t in at.tokens:
+        if t.kind notin {gtWhitespace} + CommentTokens:
+          return read.first + i
+    first += Step
+  -1
+
 proc isCodeBracket*(tokens: seq[LineToken], text: string, i: int): bool =
   ## Whether byte `i` of `text` is a bracket in code.
   if text[i] notin Openers + Closers:

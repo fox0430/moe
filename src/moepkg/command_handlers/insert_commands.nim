@@ -584,22 +584,32 @@ proc reindented(state: EditorState, buffer: TextBuffer, line: int): string =
         return getLineIndent(above)
     return indent
   of likAt:
-    let base =
-      if to.at.alignTo < 0:
+    proc base(at: NewLineIndent): string =
+      if at.alignTo < 0:
         ""
-      elif to.at.column > 0:
-        buffer.getLine(to.at.alignTo)[0 ..< to.at.column]
+      elif at.column > 0:
+        buffer.getLine(at.alignTo)[0 ..< at.column]
       else:
-        getLineIndent(buffer.getLine(to.at.alignTo))
-    result = state.smartRebuiltIndent(buffer, base, to.at.steps)
+        getLineIndent(buffer.getLine(at.alignTo))
+
+    result = state.smartRebuiltIndent(buffer, to.at.base, to.at.steps)
     let
       (tabStop, shift) = state.indentSteps(buffer)
-      past =
-        displayWidthWithTabs(indent, tabStop) - displayWidthWithTabs(result, tabStop)
+      width = displayWidthWithTabs(indent, tabStop)
+      past = width - displayWidthWithTabs(result, tabStop)
     if past == 0 or (past > 0 and ilDeeper in to.leeway) or
+        (past in 1 .. 2 * shift and ilTwoDeeper in to.leeway) or
         (past < 0 and ilShallower in to.leeway) or
         (past in -shift .. -1 and ilStepBack in to.leeway):
       return indent
+    for other in to.others:
+      if width == displayWidthWithTabs(other.base, tabStop) + other.steps * shift:
+        return indent
+    if to.below >= 0:
+      let below = getLineIndent(buffer.getLine(to.below))
+      if width == displayWidthWithTabs(below, tabStop) and
+          state.reindented(buffer, to.below) == below:
+        return indent
 
 proc reindentLine*(
     buffer: TextBuffer, state: EditorState, line: int
