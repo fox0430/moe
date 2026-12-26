@@ -20,8 +20,10 @@
 ## The theme a `:theme` line names is drawn before the line runs.
 
 import std/[os, unittest]
+import pkg/results
 
 import ../src/moepkg/[editor, types, color, config_loader, command_line, key_bindings]
+import ../src/moepkg/config_mode
 import ../src/moepkg/command_handlers/handler_result
 import ../src/moepkg/handler {.all.}
 import ../src/moepkg/command_handlers/theme_preview
@@ -67,6 +69,45 @@ suite "Theme preview on the command line":
       check not e.state.isCommandOverlay
       check background() == original
       check not isThemePreviewActive()
+
+  test "A preview leaves the theme in use and saves nothing over its file":
+    withTempHome(home):
+      writeTheme(home, "red", "#aa0000")
+      writeTheme(home, "blue", "#0000aa")
+      let
+        e = newPreviewEditor()
+        bluePath = home / ".config" / "moe" / "themes" / "blue.toml"
+      e.config.theme = ThemeConfig(kind: tkConfig, path: bluePath)
+      initTheme(e.config)
+
+      for name in ["red", "default"]:
+        e.press(":theme " & name)
+        check isThemePreviewActive()
+        check themeInUse == e.config.theme
+        removeFile(bluePath)
+        check saveConfigToToml(e.config, home / "moerc.toml").isOk
+        check not fileExists(bluePath)
+        e.press("<Esc>")
+        check background() == rgb("#0000aa")
+
+  test "Color rows stay listed and selected through a preview":
+    withTempHome(home):
+      writeTheme(home, "blue", "#0000aa")
+      let e = newPreviewEditor()
+      e.config.theme = ThemeConfig(
+        kind: tkConfig, path: home / ".config" / "moe" / "themes" / "blue.toml"
+      )
+      initTheme(e.config)
+      let state = newConfigModeState(e.config)
+      state.selectedIndex = state.items.high
+      let selected = state.items[state.selectedIndex].displayName
+
+      e.press(":theme default")
+      check isThemePreviewActive()
+      discard state.refreshItems()
+      check state.items[state.selectedIndex].displayName == selected
+      check state.items[state.selectedIndex].kind == cvkColor
+      e.press("<Esc>")
 
   test "Enter applies the previewed theme":
     withTempHome(home):

@@ -558,36 +558,34 @@ proc saveConfigToToml*(
   except CatchableError as e:
     return Result[void, string].err("Failed to write config file: " & e.msg)
 
-  # Skip the theme write when the user's file is on disk but `themeColors`
-  # doesn't mirror it (the theme fell back to defaults). A missing file is
-  # still bootstrapped where `seedsMissingTheme` allows, and an unchanged theme
-  # is left alone so a save that only touches other settings preserves the
-  # file's comments, formatting and outside edits.
+  # Colors go back only to the file they came from, never to one that did not
+  # load. An unchanged theme is left alone so a save that only touches other
+  # settings preserves the file's comments, formatting and outside edits; its
+  # file is written again when gone.
   if config.theme.kind == tkConfig and config.theme.path.len > 0:
-    let themePath = resolveThemePath(config.theme.path, configDir)
     let
+      themePath = resolveThemePath(config.theme.path, configDir)
       isMissing = not fileExists(themePath)
-      seed = isMissing and seedsMissingTheme(config.theme.path)
-    if isMissing and not namesTheme:
-      if themeColorsEdited():
-        return Result[void, string].err(
-          "Theme colors not saved: " & themePath & " is gone, and the file names " &
-            "another theme"
-        )
-    elif seed or themeColorsEdited():
-      # Colors that came from no theme file are written as a seeded file is
-      let source =
-        if themeFileColors.isNone:
-          builtinThemeSource(themeColors)
-        else:
-          themeSource
-      let themeResult = writeThemeToml(themeColors, themePath, source)
+      drawn =
+        themeFileColors.isSome and
+        themeInUse == ThemeConfig(kind: tkConfig, path: themePath)
+    if themeColorsEdited() and not drawn:
+      return Result[void, string].err(
+        "Theme colors not saved: they are not those of " & themePath
+      )
+    elif themeColorsEdited() and isMissing and not namesTheme:
+      return Result[void, string].err(
+        "Theme colors not saved: " & themePath & " is gone, and the file names " &
+          "another theme"
+      )
+    elif themeColorsEdited() or
+        (drawn and isMissing and namesTheme and canCreateTheme(config.theme.path)):
+      let themeResult = writeThemeToml(themeColors, themePath, themeSource)
       if themeResult.isErr:
         return Result[void, string].err(themeResult.error)
       written.add (themePath, cfrTheme, themeResult.get)
       themeFileColors = some(themeColors)
-      themeSource = source.sourceFor(themeColors)
-      themeInUse = ThemeConfig(kind: tkConfig, path: themePath)
+      themeSource = themeSource.sourceFor(themeColors)
 
   return Result[void, string].ok()
 

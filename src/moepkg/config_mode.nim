@@ -104,8 +104,6 @@ proc makeDescriptors(): seq[ConfigItemDescriptor] =
     kind: cvkString,
     displayName: "path",
     section: "Theme",
-    visibleWhen: proc(c: EditorConfig): bool =
-      c.theme.kind == tkConfig,
     stringGet: proc(c: EditorConfig): string =
       c.theme.path,
     stringSetter: proc(c: EditorConfig, v: string) =
@@ -242,8 +240,8 @@ proc buildItemList*(state: ConfigModeState) =
       discard # Color items are not produced by descriptors
 
   # Theme colors live in global `themeColors`, not EditorConfig. Listed only
-  # for `tkConfig` with a path, where `:w` can persist them.
-  if cfg.theme.kind == tkConfig and cfg.theme.path.len > 0:
+  # while drawn from a theme file, where `:w` can persist them.
+  if cfg.theme.kind == tkConfig and themeInUse.kind == tkConfig:
     state.items.add ConfigItem(
       kind: cvkSection,
       displayName: "Theme Colors",
@@ -604,7 +602,8 @@ proc toggleBoolValue*(state: ConfigModeState, editorState: EditorState) =
 proc cycleEnumValue*(
     state: ConfigModeState, editorState: EditorState, forward: bool = true
 ) =
-  ## Cycle through enum options
+  ## Cycle through enum options. One that is refused, as a theme that does not
+  ## load is, is skipped, unless going on to the next would drop color edits.
   let itemIndex = state.getSelectedItemIndex()
   if itemIndex < 0:
     return
@@ -614,11 +613,25 @@ proc cycleEnumValue*(
     var currentIdx = item.enumOptions.find(item.enumValue(state.config))
     if currentIdx < 0:
       currentIdx = 0
-    if forward:
-      currentIdx = (currentIdx + 1) mod item.enumOptions.len
-    else:
-      currentIdx = (currentIdx - 1 + item.enumOptions.len) mod item.enumOptions.len
-    state.setTextValue(editorState, itemIndex, item.enumOptions[currentIdx])
+    let
+      count = item.enumOptions.len
+      step =
+        if forward:
+          1
+        else:
+          count - 1
+      before = item.enumValue(state.config)
+    var refusal = ""
+    for _ in 1 ..< count:
+      currentIdx = (currentIdx + step) mod count
+      state.setTextValue(editorState, itemIndex, item.enumOptions[currentIdx])
+      if item.enumValue(state.config) != before or themeColorsEdited():
+        break
+      if refusal.len == 0 and editorState != nil:
+        refusal = editorState.statusMessage
+    # Report the option asked for, not the last one tried.
+    if refusal.len > 0:
+      editorState.statusMessage = refusal
 
 proc incrementIntValue*(state: ConfigModeState, editorState: EditorState) =
   ## Increment integer value

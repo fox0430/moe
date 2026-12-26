@@ -19,7 +19,7 @@
 
 import std/[unittest, options, os, strutils, sets, tables, importutils]
 from pkg/celina import newBuffer, Style, `[]`
-import ../src/moepkg/[config, color, theme, types, unicode_utils]
+import ../src/moepkg/[config, config_loader, color, theme, types, unicode_utils]
 import ../src/moepkg/config_mode {.all.}
 import config_test_helper
 
@@ -1396,28 +1396,6 @@ suite "ConfigMode - value writes":
     # The value should have changed in the config
     check $cfg.standard.colorMode == state.items[colorModeIndex].enumValue(state.config)
 
-  test "A change re-anchors within same section when edited item is hidden by rebuild":
-    let cfg = newEditorConfig()
-    let state = newConfigModeState(cfg)
-
-    var pathIndex = -1
-    for i, item in state.items:
-      if item.section == "Theme" and item.displayName == "path":
-        pathIndex = i
-        break
-    check pathIndex >= 0
-
-    cfg.theme.kind = tkDefault
-    state.selectedIndex = pathIndex
-    state.setTextValue(testEditorState(cfg), pathIndex, "some/new/path")
-
-    for item in state.items:
-      check not (item.section == "Theme" and item.displayName == "path")
-
-    check state.selectedIndex >= 0
-    check state.selectedIndex < state.items.len
-    check state.items[state.selectedIndex].section == "Theme"
-
 suite "ConfigMode - pendingApply":
   test "pendingApply defaults to false":
     let cfg = newEditorConfig()
@@ -1498,6 +1476,10 @@ suite "ConfigMode - pendingApply":
     check state.pendingApply == false
 
   test "setColorValue does not set pendingApply":
+    let before = snapshotTheme()
+    defer:
+      restoreTheme(before)
+    themeInUse = ThemeConfig(kind: tkConfig)
     let cfg = newEditorConfig()
     let state = newConfigModeState(cfg)
     var colorIdx = -1
@@ -1944,6 +1926,12 @@ suite "ConfigMode - Edge cases and guard conditions":
     check result == false
     check state.editMode == false
 
+proc findThemeItem(state: ConfigModeState, name: string): int =
+  result = -1
+  for i, item in state.items:
+    if item.section == "Theme" and item.displayName == name:
+      return i
+
 suite "ConfigMode - Theme section":
   test "Theme section header exists":
     let cfg = newEditorConfig()
@@ -2021,94 +2009,157 @@ suite "ConfigMode - Theme section":
       check state.editMode == true
       check state.editBuffer == cfg.theme.path
 
-      # Use a path inside the moe config dir so initTheme's bootstrap can
-      # seed it and the revert-on-failure guard doesn't roll back a
-      # legitimate edit. Paths outside the config dir are rejected.
+      # The file has to exist, or the revert-on-failure guard rolls back the edit
       let tmpPath =
         tmpHome / ".config" / "moe" / "themes" / "moe_configmode_theme_test.toml"
+      createDir(tmpPath.parentDir)
+      writeFile(tmpPath, "[Colors]\n")
       state.editBuffer = tmpPath
       state.editCursor = state.editBuffer.len
       let result = state.confirmEdit(testEditorState(cfg))
       check result == true
       check cfg.theme.path == tmpPath
 
-  test "Theme path is visible when kind is config":
-    let cfg = newEditorConfig()
-    cfg.theme.kind = tkConfig
-    let state = newConfigModeState(cfg)
+  test "Theme path is listed for every kind":
+    for kind in ThemeKind:
+      let cfg = newEditorConfig()
+      cfg.theme.kind = kind
+      check newConfigModeState(cfg).findThemeItem("path") >= 0
 
-    var found = false
-    for item in state.items:
-      if item.kind == cvkString and item.section == "Theme" and
-          item.displayName == "path":
-        found = true
-        break
-    check found
+  test "A kind refused for its missing path is accepted once the path is fixed":
+    withTempHome(tmpHome):
+      let
+        themes = tmpHome / ".config" / "moe" / "themes"
+        cfg = newEditorConfig()
+        before = snapshotTheme()
+      defer:
+        restoreTheme(before)
+      createDir(themes)
+      writeFile(themes / "mine.toml", "[Colors]\n")
+      cfg.theme = ThemeConfig(kind: tkDefault, path: themes / "gone.toml")
+      let
+        state = newConfigModeState(cfg)
+        editorState = testEditorState(cfg)
 
-  test "Theme path is hidden when kind is default":
-    let cfg = newEditorConfig()
-    cfg.theme.kind = tkDefault
-    let state = newConfigModeState(cfg)
+      state.setTextValue(editorState, state.findThemeItem("kind"), "config")
+      check cfg.theme.kind == tkDefault
+      check "Theme.path" in editorState.statusMessage
 
-    var found = false
-    for item in state.items:
-      if item.kind == cvkString and item.section == "Theme" and
-          item.displayName == "path":
-        found = true
-        break
-    check not found
+      state.setTextValue(editorState, state.findThemeItem("path"), themes / "mine.toml")
+      state.setTextValue(editorState, state.findThemeItem("kind"), "config")
+      check cfg.theme == ThemeConfig(kind: tkConfig, path: themes / "mine.toml")
 
-  test "Theme path is hidden when kind is vscode":
-    let cfg = newEditorConfig()
-    cfg.theme.kind = tkVscode
-    let state = newConfigModeState(cfg)
+  test "Cycling to a kind that does not load keeps the theme and its color edits":
+    withTempHome(tmpHome):
+      let
+        theme = tmpHome / ".config" / "moe" / "themes" / "mine.toml"
+        cfg = newEditorConfig()
+        before = snapshotTheme()
+      defer:
+        restoreTheme(before)
+      createDir(theme.parentDir)
+      writeFile(theme, "[Colors]\n")
+      cfg.theme = ThemeConfig(kind: tkConfig, path: theme)
+      initTheme(cfg)
+      var colors = themeColors
+      colors[EditorColorPairIndex.keyword].foreground = ThemeColor(rgb: rgb("#123456"))
+      setThemeColors(colors)
+      let
+        state = newConfigModeState(cfg)
+        editorState = testEditorState(cfg)
+      state.selectedIndex = state.findThemeItem("kind")
 
-    var found = false
-    for item in state.items:
-      if item.kind == cvkString and item.section == "Theme" and
-          item.displayName == "path":
-        found = true
-        break
-    check not found
+      # No VS Code theme is there.
+      state.cycleEnumValue(editorState)
+      check cfg.theme.kind == tkConfig
+      check themeColors == colors
+      check themeColorsEdited()
+      check "vscode" in editorState.statusMessage
 
-  test "Changing kind to config shows path":
-    let cfg = newEditorConfig()
-    cfg.theme.kind = tkDefault
-    let state = newConfigModeState(cfg)
+  test "A refused kind reports its own error only":
+    withTempHome(tmpHome):
+      let
+        cfg = newEditorConfig()
+        before = snapshotTheme()
+      defer:
+        restoreTheme(before)
+      cfg.theme = ThemeConfig(
+        kind: tkDefault, path: tmpHome / ".config" / "moe" / "themes" / "gone.toml"
+      )
+      let
+        state = newConfigModeState(cfg)
+        editorState = testEditorState(cfg)
+      state.selectedIndex = state.findThemeItem("kind")
+      state.cycleEnumValue(editorState)
+      check cfg.theme.kind == tkDefault
+      check "gone.toml" in editorState.statusMessage
+      check "vscode" notin editorState.statusMessage
 
-    # path should not exist
-    var pathFound = false
-    for item in state.items:
-      if item.kind == cvkString and item.section == "Theme" and
-          item.displayName == "path":
-        pathFound = true
-        break
-    check not pathFound
+  test "Cycling skips a kind that does not load when no color was edited":
+    withTempHome(tmpHome):
+      let
+        cfg = newEditorConfig()
+        before = snapshotTheme()
+      defer:
+        restoreTheme(before)
+      cfg.theme = ThemeConfig(
+        kind: tkVscode, path: tmpHome / ".config" / "moe" / "themes" / "gone.toml"
+      )
+      initTheme(cfg)
+      require not themeColorsEdited()
+      let
+        state = newConfigModeState(cfg)
+        editorState = testEditorState(cfg)
+      state.selectedIndex = state.findThemeItem("kind")
+      state.cycleEnumValue(editorState, forward = false)
+      check cfg.theme.kind == tkDefault
+      check "gone.toml" in editorState.statusMessage
 
-    # Change kind to config
-    var kindIndex = -1
-    for i, item in state.items:
-      if item.kind == cvkEnum and item.section == "Theme" and item.displayName == "kind":
-        kindIndex = i
-        break
+  test "A row that is gone hands the selection to its section":
+    let
+      state = newConfigModeState(newEditorConfig())
+      path = state.findThemeItem("path")
+    # A row before `path` that the refresh drops.
+    state.items.insert(
+      ConfigItem(
+        kind: cvkBool,
+        section: "Theme",
+        descriptorIndex: state.items[path].descriptorIndex,
+      ),
+      path,
+    )
+    state.selectedIndex = path
+    discard state.refreshItems()
+    check state.selectedIndex == path
+    check state.items[path].displayName == "path"
 
-    check kindIndex >= 0
-    state.selectedIndex = kindIndex
-    state.setTextValue(testEditorState(cfg), kindIndex, "config")
+  test "The path can be fixed while the VS Code theme does not load":
+    withTempHome(tmpHome):
+      let
+        theme = tmpHome / ".config" / "moe" / "themes" / "mine.toml"
+        cfg = newEditorConfig()
+        before = snapshotTheme()
+      defer:
+        restoreTheme(before)
+      createDir(theme.parentDir)
+      writeFile(theme, "[Colors]\n")
+      cfg.theme = ThemeConfig(kind: tkVscode, path: theme.parentDir / "gone.toml")
+      initTheme(cfg)
+      require themeInUse.kind == tkDefault
+      let
+        state = newConfigModeState(cfg)
+        editorState = testEditorState(cfg)
 
-    # Now path should be visible
-    pathFound = false
-    for item in state.items:
-      if item.kind == cvkString and item.section == "Theme" and
-          item.displayName == "path":
-        pathFound = true
-        break
-    check pathFound
+      state.setTextValue(editorState, state.findThemeItem("path"), theme)
+      check cfg.theme == ThemeConfig(kind: tkVscode, path: theme)
+      check editorState.statusMessage == ""
+      state.setTextValue(editorState, state.findThemeItem("kind"), "config")
+      check cfg.theme == ThemeConfig(kind: tkConfig, path: theme)
 
   test "Theme change reverts on load failure and surfaces status":
-    # Point Theme.path outside the moe config dir; the containment guard
-    # rejects it before any bootstrap write, and the edit must roll
-    # cfg.theme back to the working baseline and reach statusMessage.
+    # Only the default theme file is created when missing: any other is an
+    # error, and the edit must roll cfg.theme back to the working baseline and
+    # reach statusMessage.
     let workingPath = getTempDir() / "moe_configmode_theme_baseline.toml"
     defer:
       try:
@@ -2132,48 +2183,11 @@ suite "ConfigMode - Theme section":
     let editorState = testEditorState(cfg)
     editorState.statusMessage = ""
     state.selectedIndex = pathIndex
-    # /proc/1/... is outside the moe config dir, so the containment guard
-    # rejects it before any bootstrap write.
     state.setTextValue(editorState, pathIndex, "/proc/1/moe_theme_should_fail.toml")
 
     check cfg.theme.path == workingPath
     check editorState.statusMessage.len > 0
     check "Failed to load theme" in editorState.statusMessage
-
-  test "Changing kind from config hides path":
-    let cfg = newEditorConfig()
-    cfg.theme.kind = tkConfig
-    let state = newConfigModeState(cfg)
-
-    # path should exist
-    var pathFound = false
-    for item in state.items:
-      if item.kind == cvkString and item.section == "Theme" and
-          item.displayName == "path":
-        pathFound = true
-        break
-    check pathFound
-
-    # Change kind to default (never fails, unlike vscode which depends on
-    # a working VSCode install being present).
-    var kindIndex = -1
-    for i, item in state.items:
-      if item.kind == cvkEnum and item.section == "Theme" and item.displayName == "kind":
-        kindIndex = i
-        break
-
-    check kindIndex >= 0
-    state.selectedIndex = kindIndex
-    state.setTextValue(testEditorState(cfg), kindIndex, "default")
-
-    # Now path should be hidden
-    pathFound = false
-    for item in state.items:
-      if item.kind == cvkString and item.section == "Theme" and
-          item.displayName == "path":
-        pathFound = true
-        break
-    check not pathFound
 
 suite "ConfigMode - descriptor completeness":
   privateAccess ConfigItemDescriptor
@@ -2476,7 +2490,12 @@ suite "ConfigMode - Theme Colors":
 
   setup:
     # Deterministic global theme state for each test.
+    let themeBefore = snapshotTheme()
     setThemeColors(DefaultColors)
+    themeInUse = ThemeConfig(kind: tkConfig)
+
+  teardown:
+    restoreTheme(themeBefore)
 
   test "color items present and section header shown when kind is config":
     let cfg = newEditorConfig()
@@ -2492,6 +2511,13 @@ suite "ConfigMode - Theme Colors":
         hasColor = true
     check hasSection
     check hasColor
+
+  test "color items hidden while the theme file did not load":
+    themeInUse = ThemeConfig(kind: tkDefault)
+    let cfg = newEditorConfig()
+    cfg.theme.kind = tkConfig
+    for item in newConfigModeState(cfg).items:
+      check item.kind != cvkColor
 
   test "color items hidden when kind is default":
     let cfg = newEditorConfig()
@@ -2514,6 +2540,7 @@ suite "ConfigMode - Theme Colors":
     let cfg = newEditorConfig()
     cfg.theme.kind = tkConfig
     cfg.theme.path = ""
+    initTheme(cfg)
     let state = newConfigModeState(cfg)
     for item in state.items:
       check item.kind != cvkColor
@@ -2649,19 +2676,18 @@ suite "ConfigMode - Theme Colors":
     check state.items[idx].matchesSearchQuery(state.config, "ff0000")
 
   test "A refresh after a color edit snaps selection near its row when color items become hidden":
-    # Regression: if a rebuild hides the edited color item (e.g. the config
-    # theme path was cleared out from under it), selection recovery must not
+    # Regression: if a rebuild hides the edited color item (e.g. a reload
+    # fell back to the default theme), selection recovery must not
     # leave selectedIndex pointing at whatever unrelated row it held before.
     let cfg = newEditorConfig()
     cfg.theme.kind = tkConfig
-    cfg.theme.path = "somepath"
     let state = newConfigModeState(cfg)
 
     let idx = state.findColorItem("keyword.fg")
     check idx > 0
 
     # Force the next rebuild to drop every color item.
-    cfg.theme.path = ""
+    themeInUse = ThemeConfig(kind: tkDefault)
     state.selectedIndex = idx
 
     state.setColorValue(idx, "#123456")

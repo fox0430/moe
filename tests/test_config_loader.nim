@@ -3517,6 +3517,11 @@ suite "Config - loadTheme":
     let result = loadTheme(config)
     check result.isErr
 
+proc useBuiltinTheme() =
+  var config = newEditorConfig()
+  config.theme = ThemeConfig(kind: tkDefault)
+  initTheme(config)
+
 suite "Config - initTheme":
   test "tkDefault does not crash":
     var config = newEditorConfig()
@@ -3560,12 +3565,9 @@ suite "Config - initTheme":
       "Theme.path = '" & themeFile & "': Failed to parse theme file"
     )
 
-  test "Bootstrap: missing tkConfig file is seeded with DefaultColors":
+  test "Bootstrap: the missing default theme file is seeded with DefaultColors":
     withTempHome(tmpHome):
-      inc testFileCounter
-      let themeFile =
-        tmpHome / ".config" / "moe" / "themes" & "/moe_test_inittheme_bootstrap_" &
-        $testFileCounter & ".toml"
+      let themeFile = tmpHome / ".config" / "moe" / "themes" / "dark.toml"
 
       check not fileExists(themeFile)
 
@@ -3582,12 +3584,79 @@ suite "Config - initTheme":
       let loaded = loadThemeFromToml(themeFile)
       check loaded.isOk
 
+  test "A missing theme file of another name is an error, not a copy of the default":
+    withTempHome(tmpHome):
+      let themeFile = tmpHome / ".config" / "moe" / "themes" / "monokai_classic.toml"
+      for path in [themeFile, "~/.config/moe/themes/monokai_classic.toml"]:
+        var config = newEditorConfig()
+        config.theme = ThemeConfig(kind: tkConfig, path: path)
+        var vr = newValidationResult()
+        initTheme(config, vr)
+
+        require vr.errors.len == 1
+        check vr.errors[0].name == "Theme.path"
+        check vr.errors[0].expected == "existing theme file at " & themeFile
+        check not fileExists(themeFile)
+        check themeColors == DefaultColors
+        check themeFileColors.isNone
+
+        # Nor does a save write the colors fallen back to.
+        check saveConfigToToml(config, tmpHome / "moerc.toml").isOk
+        check not fileExists(themeFile)
+
+  test "Only the default theme's own dark.toml is seeded":
+    withTempHome(tmpHome):
+      let moeDir = tmpHome / ".config" / "moe"
+      for path in ["themes/gruvbox/dark.toml", "dark.toml"]:
+        var config = newEditorConfig()
+        config.theme = ThemeConfig(kind: tkConfig, path: moeDir / path)
+        var vr = newValidationResult()
+        initTheme(config, vr)
+        check vr.errors.anyIt(it.name == "Theme.path")
+        check not fileExists(moeDir / path)
+      check seedsMissingTheme("~/.config/moe/themes/dark.toml")
+      check seedsMissingTheme(moeDir / "themes" / ".." / "themes" / "dark.toml")
+
+  test "Picking a missing theme file keeps the theme in use":
+    withTempHome(tmpHome):
+      let themes = tmpHome / ".config" / "moe" / "themes"
+      createDir(themes)
+      writeFile(themes / "red.toml", "[Colors]\nforeground = \"#ff0000\"\n")
+      let config = newEditorConfig()
+      var
+        sources = ConfigSources()
+        vr = newValidationResult()
+      let red = ThemeConfig(kind: tkConfig, path: themes / "red.toml")
+      require config.setTheme(sources, red, vr)
+      let colors = themeColors
+
+      let missing = ThemeConfig(kind: tkConfig, path: themes / "monokai_classic.toml")
+      check not config.setTheme(sources, missing, vr)
+      check vr.hasErrors
+      check config.theme == red
+      check themeColors == colors
+      check not fileExists(missing.path)
+
+  test "Setting the default theme draws it over colors another editor set":
+    withTempHome(tmpHome):
+      let themeFile = tmpHome / "red.toml"
+      writeFile(themeFile, "[Colors]\nforeground = \"#ff0000\"\n")
+      let config = newEditorConfig()
+      config.theme.kind = tkDefault
+      var other = newEditorConfig()
+      other.theme = ThemeConfig(kind: tkConfig, path: themeFile)
+      initTheme(other)
+      require themeColors != DefaultColors
+
+      var
+        sources = ConfigSources()
+        vr = newValidationResult()
+      check config.setTheme(sources, ThemeConfig(kind: tkDefault), vr)
+      check themeColors == DefaultColors
+
   test "Bootstrap: the seeded file keeps fallback colors linked":
     withTempHome(tmpHome):
-      inc testFileCounter
-      let themeFile =
-        tmpHome / ".config" / "moe" / "themes" & "/moe_test_inittheme_links_" &
-        $testFileCounter & ".toml"
+      let themeFile = tmpHome / ".config" / "moe" / "themes" / "dark.toml"
       var config = newEditorConfig()
       config.theme.kind = tkConfig
       config.theme.path = themeFile
@@ -3618,13 +3687,10 @@ suite "Config - initTheme":
 
   test "Bootstrap failure (unwritable path) falls back to default":
     withTempHome(tmpHome):
-      inc testFileCounter
-      let notADir =
-        tmpHome / ".config" / "moe" / "themes" /
-        ("moe_test_inittheme_boot_notadir_" & $testFileCounter)
+      let notADir = tmpHome / ".config" / "moe" / "themes"
       createDir(parentDir(notADir))
       writeFile(notADir, "sentinel")
-      let themeFile = notADir / "theme.toml"
+      let themeFile = notADir / "dark.toml"
 
       # Must pass containment so the save-failure branch is exercised.
       check isThemePathAllowed(themeFile)
@@ -3637,13 +3703,10 @@ suite "Config - initTheme":
 
   test "Bootstrap failure (unwritable path) is reported in ValidationResult":
     withTempHome(tmpHome):
-      inc testFileCounter
-      let notADir =
-        tmpHome / ".config" / "moe" / "themes" /
-        ("moe_test_inittheme_boot_report_" & $testFileCounter)
+      let notADir = tmpHome / ".config" / "moe" / "themes"
       createDir(parentDir(notADir))
       writeFile(notADir, "sentinel")
-      let themeFile = notADir / "theme.toml"
+      let themeFile = notADir / "dark.toml"
 
       # Must pass containment so the save-failure branch is exercised.
       check isThemePathAllowed(themeFile)
@@ -4598,25 +4661,21 @@ suite "Config - saveConfigToToml saves theme file":
       let configFile =
         tmpHome / ".config" / "moe" /
         ("moe_test_save_cfg_theme_" & $testFileCounter & ".toml")
-      let themeFile =
-        tmpHome / ".config" / "moe" / "themes" /
-        ("moe_test_save_cfg_theme_colors_" & $testFileCounter & ".toml")
-
-      # Set up global themeColors
-      setThemeColors(DefaultColors)
-      themeFileColors = none(ThemeColors)
+      let themeFile = tmpHome / ".config" / "moe" / "themes" / "dark.toml"
 
       var config = newEditorConfig()
       config.theme.kind = tkConfig
       config.theme.path = themeFile
+      initTheme(config)
+      var colors = themeColors
+      colors[EditorColorPairIndex.keyword].foreground = ThemeColor(rgb: rgb("#0a0b0c"))
+      setThemeColors(colors)
 
       let result = saveConfigToToml(config, configFile)
       check result.isOk
-      check fileExists(themeFile)
-
-      # Verify the theme file can be loaded
       let loadResult = loadThemeFromToml(themeFile)
-      check loadResult.isOk
+      require loadResult.isOk
+      check loadResult.get == colors
 
   test "Theme file is not saved when kind is tkDefault":
     inc testFileCounter
@@ -4723,15 +4782,13 @@ background = "#123456"
     check readFile(themeFile) != userThemeToml
     check loadThemeFromToml(themeFile).isOk
 
-  test "Bootstrap: theme file is written when it doesn't exist yet":
+  test "A save creates no theme file the colors did not come from":
     withTempHome(tmpHome):
       inc testFileCounter
       let configFile =
         tmpHome / ".config" / "moe" /
         ("moe_test_save_cfg_theme_bootstrap_" & $testFileCounter & ".toml")
-      let themeFile =
-        tmpHome / ".config" / "moe" / "themes" /
-        ("moe_test_save_cfg_theme_bootstrap_colors_" & $testFileCounter & ".toml")
+      let themeFile = tmpHome / ".config" / "moe" / "themes" / "dark.toml"
 
       check not fileExists(themeFile)
 
@@ -4739,25 +4796,18 @@ background = "#123456"
       config.theme.kind = tkConfig
       config.theme.path = themeFile
 
-      setThemeColors(DefaultColors)
-      themeFileColors = none(ThemeColors)
+      useBuiltinTheme()
 
       let result = saveConfigToToml(config, configFile)
       check result.isOk
-      check fileExists(themeFile)
-      check loadThemeFromToml(themeFile).isOk
+      check not fileExists(themeFile)
 
 suite "Config - theme file is written only when colors changed":
   setup:
-    let
-      savedThemeColors = themeColors
-      savedThemeFileColors = themeFileColors
-      savedThemeSource = themeSource
+    let themeBefore = snapshotTheme()
 
   teardown:
-    setThemeColors(savedThemeColors)
-    themeFileColors = savedThemeFileColors
-    themeSource = savedThemeSource
+    restoreTheme(themeBefore)
 
   let userThemeToml = """
 # Hand-written layout saveThemeToToml would not reproduce.
@@ -4879,7 +4929,7 @@ background = "#f0f0f0"
       check saveConfigToToml(config, tmpHome / "moerc.toml").isOk
       check fileExists(themeFile)
 
-  test "Edits after a save recreated a broken theme file are saved":
+  test "Colors that did not come from the theme file are never saved to it":
     withTempHome(tmpHome):
       let
         configFile = tmpHome / "moerc.toml"
@@ -4893,18 +4943,31 @@ background = "#f0f0f0"
       initTheme(config)
       check themeFileColors.isNone
 
-      # The broken file itself is never overwritten.
       editKeyword(0x01)
       check saveConfigToToml(config, configFile).isOk
       check readFile(themeFile) == "[Colors\n"
 
       removeFile(themeFile)
       check saveConfigToToml(config, configFile).isOk
-      check fileExists(themeFile)
+      check not fileExists(themeFile)
 
+  test "Edited colors of another theme file are an error, not saved":
+    withTempHome(tmpHome):
+      let themes = tmpHome / ".config" / "moe" / "themes"
+      createDir(themes)
+      writeFile(themes / "a.toml", userThemeToml)
+      writeFile(themes / "b.toml", userThemeToml)
+      var config = newEditorConfig()
+      config.theme = ThemeConfig(kind: tkConfig, path: themes / "a.toml")
+      initTheme(config)
       editKeyword(0x0a)
-      check saveConfigToToml(config, configFile).isOk
-      check "#0a0b0c" in readFile(themeFile)
+
+      config.theme.path = themes / "b.toml"
+      let saved = saveConfigToToml(config, tmpHome / "moerc.toml")
+      require saved.isErr
+      check saved.error.startsWith("Theme colors not saved")
+      check readFile(themes / "a.toml") == userThemeToml
+      check readFile(themes / "b.toml") == userThemeToml
 
   test "A failed load or another theme kind forgets the loaded colors":
     let (config, _, themeFile) = initLoadedTheme()
@@ -5496,8 +5559,8 @@ foreground = "dimmed1"
       let configFile =
         getTempDir() / "moe_test_theme_palette_fallback_cfg_" & $testFileCounter &
         ".toml"
-      # Bootstrapping is only allowed inside the moe config dir.
-      let missingTheme = tmpHome / ".config" / "moe" / "themes" / "fallback.toml"
+      # Only the default theme file is created when missing.
+      let missingTheme = tmpHome / ".config" / "moe" / "themes" / "dark.toml"
       defer:
         removeFile(paletteTheme)
         removeFile(brokenTheme)
@@ -5520,7 +5583,7 @@ foreground = "dimmed1"
 
       # The missing file is bootstrapped without the previous palette.
       config.theme.path = missingTheme
-      check saveConfigToToml(config, configFile).isOk
+      initTheme(config)
       check fileExists(missingTheme)
       check "\n[Palette]\n" notin readFile(missingTheme)
       check "\nstatusLineMode = " in readFile(missingTheme)
@@ -5815,7 +5878,8 @@ suite "Config - Theme path containment (regression)":
   test "initTheme does not create dirs/files outside config dir (absolute)":
     inc testFileCounter
     let baseDir = getTempDir() / "moe_test_theme_escape_" & $testFileCounter
-    let themeFile = baseDir / "subdir" / "theme.toml"
+    # The name of the one file seeded, so that only its directory refuses it.
+    let themeFile = baseDir / "subdir" / "dark.toml"
     defer:
       if dirExists(baseDir):
         removeDir(baseDir)
@@ -5844,10 +5908,7 @@ suite "Config - Theme path containment (regression)":
 
   test "initTheme does not create via ../ traversal":
     withTempHome(tmpHome):
-      inc testFileCounter
-      let themeFile =
-        tmpHome / ".config" / "moe" / "themes" / ".." / ".." /
-        ("evil_" & $testFileCounter & ".toml")
+      let themeFile = tmpHome / ".config" / "moe" / "themes" / ".." / ".." / "dark.toml"
       let resolved = normalizedPath(absolutePath(expandTilde(themeFile)))
 
       check not isThemePathAllowed(themeFile)

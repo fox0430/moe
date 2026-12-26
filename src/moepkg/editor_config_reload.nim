@@ -251,6 +251,13 @@ proc adopt(e: Editor, loaded: LoadedConfig) =
     e.config.theme = loaded.config.theme
     useThemeSource(e.config.theme, e.state.timing.configSources, vr)
     applied = true
+  elif loaded.sources.awaitsSeed(loaded.config.theme):
+    # A broken default theme file since deleted has the same path and no content
+    # before and after, but is to be created again.
+    e.config.theme = loaded.config.theme
+    useThemeSource(e.config.theme, e.state.timing.configSources, vr)
+    if e.state.timing.configSources.theme.content.isSome:
+      applied = true
 
   if not applied:
     # Nothing new loaded: only what is wrong.
