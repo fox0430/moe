@@ -40,7 +40,9 @@ type TransactionRollbackError* = object of ValueError
 # NOTE: this signature must stay in sync with the redoChange definition
 # below. Nim does not cross-check the two — editing one without the other
 # will silently call the wrong overload or fail at link time.
-proc redoChange(b: TextBuffer, change: BufferChange): Result[(), string]
+proc redoChange(
+  b: TextBuffer, change: BufferChange, textOnly = false
+): Result[(), string]
 
 proc changedMarkNames(change: BufferChange): set[char] =
   ## Collect names touched anywhere inside a transaction. A mark can be
@@ -63,8 +65,13 @@ func undoFollowers(change: BufferChange): set[EditFollower] =
   else:
     AllFollowers - {efLineArrays, efSemantic, efFolds, efLastVisual, efRowsMoved}
 
-proc undoChange(b: TextBuffer, change: BufferChange): Result[(), string] =
-  ## Apply the inverse of a single change (internal helper)
+proc undoChange(
+    b: TextBuffer, change: BufferChange, textOnly = false
+): Result[(), string] =
+  ## Apply the inverse of a single change (internal helper). `textOnly` puts
+  ## the text back alone: no follower, mark or line array moves. The writes
+  ## still give the buffer a new `textId`, and `changeSeq` stays; as undo() and
+  ## redo() do, the caller sets both.
   ## Returns error if the operation fails
   try:
     case change.kind
@@ -110,11 +117,11 @@ proc undoChange(b: TextBuffer, change: BufferChange): Result[(), string] =
       var i = n - 1
       b.holdingRows(change):
         while i >= 0:
-          let r = b.undoChange(change.transactionChanges[i])
+          let r = b.undoChange(change.transactionChanges[i], textOnly)
           if r.isErr:
             # Roll forward indices (i+1 .. n-1) which we already reverted.
             for j in (i + 1) .. (n - 1):
-              let rr = b.redoChange(change.transactionChanges[j])
+              let rr = b.redoChange(change.transactionChanges[j], textOnly)
               if rr.isErr:
                 logError(
                   "buffer",
@@ -124,10 +131,14 @@ proc undoChange(b: TextBuffer, change: BufferChange): Result[(), string] =
           dec i
     of ckSnapshot:
       b.restoreStorageSnapshot(change.snapshotData)
-      b.lineMarkers = change.snapshotLineMarkers
-      # b.modifiedLines currently holds the post-mutation state; reverse it.
-      applyUndo(b.modifiedLines, change.modifiedLinesDelta)
-      b.bookmarks = change.snapshotBookmarks
+      if not textOnly:
+        b.lineMarkers = change.snapshotLineMarkers
+        # b.modifiedLines currently holds the post-mutation state; reverse it.
+        applyUndo(b.modifiedLines, change.modifiedLinesDelta)
+        b.bookmarks = change.snapshotBookmarks
+
+    if textOnly:
+      return ok(())
 
     # Move followers back; ckTransaction recurses.
     if change.kind != ckTransaction:
@@ -162,29 +173,13 @@ proc undoChange(b: TextBuffer, change: BufferChange): Result[(), string] =
 
 proc makeInverseSnapshotEntry(b: TextBuffer, change: BufferChange): BufferChange =
   ## Build the inverse ckSnapshot entry for undo()/redo(). The piece tree and
-  ## markers are captured from the CURRENT (pre-restore) buffer; the
-  ## bidirectional modifiedLinesDelta is shared as-is so the same delta drives
-  ## both directions.
-  BufferChange(
-    startSeq: change.startSeq,
-    endSeq: change.endSeq,
-    id: change.id, # preserve identity across undo/redo
-    kind: ckSnapshot,
-    snapshotData: b.takeStorageSnapshot(),
-    snapshotCursorPos: change.snapshotCursorPos,
-    snapshotLineMarkers: b.lineMarkers,
-    modifiedLinesDelta: change.modifiedLinesDelta,
-    snapshotBookmarks: b.bookmarks,
-    snapshotEdits: change.snapshotEdits,
-    snapshotRows: change.snapshotRows,
-    snapshotNotedRows: change.snapshotNotedRows,
-    namedMarkChanges: change.namedMarkChanges,
-    isReload: change.isReload,
-    reloadChangeList: change.reloadChangeList,
-    visualAcross: change.visualAcross,
-    reloadChargeLines: change.reloadChargeLines,
-    reloadChargeBytes: change.reloadChargeBytes,
-  )
+  ## markers are captured from the CURRENT (pre-restore) buffer; every other
+  ## field, the bidirectional modifiedLinesDelta among them, is shared as-is so
+  ## the same entry drives both directions.
+  result = change
+  result.snapshotData = b.takeStorageSnapshot()
+  result.snapshotLineMarkers = b.lineMarkers
+  result.snapshotBookmarks = b.bookmarks
 
 proc clearMarkersIfAtSavedState(b: TextBuffer) {.inline.} =
   ## After undo/redo lands on the saved undo-tree node the buffer matches disk,
@@ -747,8 +742,10 @@ proc discardRedoEntry*(b: TextBuffer, changeId: int64): bool =
     b.refundReloadUndoBudget(b.redoStack.popLast())
     return true
 
-proc redoChange(b: TextBuffer, change: BufferChange): Result[(), string] =
-  ## Re-apply a single change (internal helper)
+proc redoChange(
+    b: TextBuffer, change: BufferChange, textOnly = false
+): Result[(), string] =
+  ## Re-apply a single change (internal helper). `textOnly` as for undoChange.
   ## Returns error if the operation fails
   try:
     case change.kind
@@ -782,10 +779,10 @@ proc redoChange(b: TextBuffer, change: BufferChange): Result[(), string] =
       var i = 0
       b.holdingRows(change):
         while i < n:
-          let r = b.redoChange(change.transactionChanges[i])
+          let r = b.redoChange(change.transactionChanges[i], textOnly)
           if r.isErr:
             for j in countdown(i - 1, 0):
-              let rr = b.undoChange(change.transactionChanges[j])
+              let rr = b.undoChange(change.transactionChanges[j], textOnly)
               if rr.isErr:
                 logError(
                   "buffer",
@@ -795,10 +792,14 @@ proc redoChange(b: TextBuffer, change: BufferChange): Result[(), string] =
           inc i
     of ckSnapshot:
       b.restoreStorageSnapshot(change.snapshotData)
-      b.lineMarkers = change.snapshotLineMarkers
-      # b.modifiedLines currently holds the pre-mutation state; re-apply it.
-      applyRedo(b.modifiedLines, change.modifiedLinesDelta)
-      b.bookmarks = change.snapshotBookmarks
+      if not textOnly:
+        b.lineMarkers = change.snapshotLineMarkers
+        # b.modifiedLines currently holds the pre-mutation state; re-apply it.
+        applyRedo(b.modifiedLines, change.modifiedLinesDelta)
+        b.bookmarks = change.snapshotBookmarks
+
+    if textOnly:
+      return ok(())
 
     # Move followers forward; symmetric to undoChange.
     if change.kind != ckTransaction:

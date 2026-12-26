@@ -2130,6 +2130,21 @@ proc getChangePosition*(change: BufferChange): BufferPosition =
   of ckSnapshot:
     return change.snapshotCursorPos
 
+proc copyCommonFields*(dst: var BufferChange, src: BufferChange) =
+  ## Give `dst` the fields of `src` that every kind has, but for the line
+  ## arrays saved for undo, so an entry remade as another kind keeps them all.
+  dst.startSeq = src.startSeq
+  dst.endSeq = src.endSeq
+  dst.id = src.id
+  dst.textIdBefore = src.textIdBefore
+  dst.textIdAfter = src.textIdAfter
+  dst.namedMarkChanges = src.namedMarkChanges
+  dst.isReload = src.isReload
+  dst.reloadChangeList = src.reloadChangeList
+  dst.reloadChargeLines = src.reloadChargeLines
+  dst.reloadChargeBytes = src.reloadChargeBytes
+  dst.visualAcross = src.visualAcross
+
 func givesRowsUp*(change: BufferChange): bool =
   ## Whether `change` gives rows up, losing their bookmarks for good.
   if change.kind != ckReplaceLines:
@@ -2644,6 +2659,50 @@ iterator savedRows(change: BufferChange): RowSpan =
       yield change.transactionRows.get
   of ckReplaceLine:
     discard
+
+proc addSavedRowSpans(spans: var seq[RowSpan], change: BufferChange) =
+  if change.kind == ckTransaction and change.transactionRows.isNone:
+    for inner in change.transactionChanges:
+      spans.addSavedRowSpans(inner)
+  else:
+    for rows in change.savedRows:
+      spans.add rows
+
+proc savedRowSpans*(change: BufferChange): seq[RowSpan] =
+  ## The rows undo and redo of `change` move the folds, the last Visual area
+  ## and the jump list across, in the order redo meets them; undo meets them
+  ## backwards, each turned around.
+  result.addSavedRowSpans(change)
+
+proc addNotedRows(rows: var seq[int], change: BufferChange) =
+  case change.kind
+  of ckTransaction:
+    if change.transactionRows.isSome:
+      # One command that saved its rows, as Vim's u_save: undo and redo meet
+      # them once, at their first.
+      rows.add change.transactionRows.get.start
+    else:
+      for inner in change.transactionChanges:
+        rows.addNotedRows(inner)
+  of ckSnapshot:
+    let noted = change.snapshotNotedRows
+    if noted.len == 0:
+      rows.add change.snapshotCursorPos.line
+    else:
+      for i in 0 ..< noted.len:
+        rows.add noted[i]
+  else:
+    # The rows a snapshot of the same change records, so backends agree.
+    let first = rows.len
+    for edit in change.spanEdits:
+      rows.add edit.start.line
+    if rows.len == first:
+      rows.add getChangePosition(change).line
+
+proc notedRows*(change: BufferChange): seq[int] =
+  ## The rows undo and redo of `change` put on the changelist, in the order
+  ## redo meets them; undo meets them backwards.
+  result.addNotedRows(change)
 
 proc notifyRowsMoved(b: TextBuffer, move: RowMove) =
   if b.rowMovesStopped > 0 or b.rowsMovedHook == nil:
@@ -3585,41 +3644,13 @@ proc noteUndoRow(b: TextBuffer, row: int) =
 proc noteUndoRows*(b: TextBuffer, change: BufferChange, redone: bool) =
   ## Put the rows `change` edits on the changelist in the order Vim's
   ## u_undoredo meets them: the newest edit first on undo, the oldest on redo.
-  case change.kind
-  of ckTransaction:
-    if change.transactionRows.isSome:
-      # One command that saved its rows, as Vim's u_save: undo and redo meet
-      # them once, at their first.
-      b.noteUndoRow(change.transactionRows.get.start)
-    elif redone:
-      for inner in change.transactionChanges:
-        b.noteUndoRows(inner, redone)
-    else:
-      for i in countdown(change.transactionChanges.high, 0):
-        b.noteUndoRows(change.transactionChanges[i], redone)
-  of ckSnapshot:
-    let rows = change.snapshotNotedRows
-    if rows.len == 0:
-      b.noteUndoRow(change.snapshotCursorPos.line)
-    elif redone:
-      for i in 0 ..< rows.len:
-        b.noteUndoRow(rows[i])
-    else:
-      for i in countdown(rows.len - 1, 0):
-        b.noteUndoRow(rows[i])
+  let rows = change.notedRows
+  if redone:
+    for row in rows:
+      b.noteUndoRow(row)
   else:
-    # The rows a snapshot of the same change records, so backends agree.
-    var rows: seq[int]
-    for edit in change.spanEdits:
-      rows.add edit.start.line
-    if rows.len == 0:
-      b.noteUndoRow(getChangePosition(change).line)
-    elif redone:
-      for row in rows:
-        b.noteUndoRow(row)
-    else:
-      for i in countdown(rows.high, 0):
-        b.noteUndoRow(rows[i])
+    for i in countdown(rows.high, 0):
+      b.noteUndoRow(rows[i])
 
 proc shiftedPositions*(
     b: TextBuffer, positions: seq[BufferPosition], shifts: openArray[LineShift]
