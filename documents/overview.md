@@ -11,12 +11,14 @@ See [How to use](howtouse.md) for the available modes and commands.
 
 ## Install / Update
 
-Install the latest development version from GitHub with nimble.
-Run the same commands again to update it:
+Install with nimble. Run the same commands again to update it:
 
 ```sh
 nimble refresh               # Update the nimble package list
-nimble install -y moe@#head  # Install moe from the head of the GitHub repository
+nimble install -y moe        # Install the latest release
 ```
+
+To install the latest development version instead, use
+`nimble install -y moe@#head`.
 
 To build from source or run the tests, see [developer.md](developer.md).
