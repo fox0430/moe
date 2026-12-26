@@ -19,6 +19,17 @@ proc displayVariable(tool: ClipboardTool): string =
   of cbtWlClipboard: "WAYLAND_DISPLAY"
   of cbtWin32yank, cbtPbcopy: ""
 
+proc exitsInTime(p: Process, limit = initDuration(seconds = 3)): bool =
+  ## Whether `p` exits within `limit`. Kills it otherwise.
+  let deadline = getMonoTime() + limit
+  while p.running():
+    if getMonoTime() > deadline:
+      p.kill()
+      discard p.waitForExit()
+      return false
+    sleep(10)
+  true
+
 proc readProbeStderr(argv: seq[string]): Option[string] =
   ## Stderr of `argv`, or none if it runs past a few seconds. Stdout is
   ## dropped so a large selection cannot fill the pipe.
@@ -30,13 +41,8 @@ proc readProbeStderr(argv: seq[string]): Option[string] =
     )
     defer:
       p.close()
-    let deadline = getMonoTime() + initDuration(seconds = 3)
-    while p.running():
-      if getMonoTime() > deadline:
-        p.kill()
-        discard p.waitForExit()
-        return none(string)
-      sleep(10)
+    if not p.exitsInTime():
+      return none(string)
     some(p.outputStream.readAll())
   else:
     some("")
@@ -92,6 +98,73 @@ proc canUseClipboardTool*(tool: ClipboardTool): bool =
       stderr.writeLine("  skipping the tests of ", tool, ": ", reason)
     displayReachable[tool] = some(reason.len == 0)
   displayReachable[tool].get()
+
+proc primaryProbeCommands(tool: ClipboardTool): tuple[write, read: string] =
+  ## Spelled out rather than taken from clipboard.nim, so a wrong command there
+  ## fails the tests instead of skipping them.
+  case tool
+  of cbtWlClipboard:
+    ("wl-copy --primary", "wl-paste -n --primary")
+  of cbtXsel:
+    ("xsel -i -p", "xsel -o -p")
+  of cbtXclip:
+    ("xclip -selection primary -i", "xclip -selection primary -o")
+  of cbtWin32yank, cbtPbcopy:
+    ("", "")
+
+proc writePrimaryProbe(command, text: string): bool =
+  ## Whether `command` takes `text` as PRIMARY. No pipes: the writer stays in
+  ## the background to serve the selection and would hold them open.
+  let p = startProcess(
+    "/bin/sh",
+    # `exec`, so a timeout kills the tool and not just the shell.
+    args = ["-c", "exec " & command & " >/dev/null 2>&1 <<EOF\n" & text & "\nEOF\n"],
+    options = {poParentStreams},
+  )
+  defer:
+    p.close()
+  p.exitsInTime() and p.peekExitCode() == 0
+
+proc readPrimaryProbe(command: string): string =
+  ## What `command` reads from PRIMARY, or "" if it runs past half a second.
+  let p = startProcess(
+    "/bin/sh", args = ["-c", "exec " & command & " </dev/null 2>/dev/null"]
+  )
+  defer:
+    p.close()
+  if p.exitsInTime(initDuration(milliseconds = 500)):
+    result = p.outputStream.readAll().strip()
+
+proc primaryKeepsWrite(tool: ClipboardTool): bool =
+  let commands = primaryProbeCommands(tool)
+  if commands.write.len == 0:
+    return false
+  # Unique, so an earlier probe's text is not taken for this one's.
+  let text = "moe-primary-probe-" & $getCurrentProcessId() & "-" & $getMonoTime().ticks
+  if not writePrimaryProbe(commands.write, text):
+    return false
+  # A read can stall while the selection changes hands, so try again.
+  let deadline = getMonoTime() + initDuration(seconds = 3)
+  for _ in 1 .. 10:
+    if readPrimaryProbe(commands.read) == text:
+      return true
+    if getMonoTime() > deadline:
+      break
+    sleep(100)
+
+proc canUsePrimarySelection*(tool: ClipboardTool): bool =
+  ## Whether PRIMARY keeps what `tool` itself writes to it. A desktop can stop
+  ## serving PRIMARY while CLIPBOARD still works, and can recover later, so the
+  ## answer is not cached. A tool named in MOE_TEST_CLIPBOARD_TOOLS is not
+  ## probed, as in `canUseClipboardTool`.
+  if tool in requiredClipboardTools():
+    return true
+  result = primaryKeepsWrite(tool)
+  if not result:
+    stderr.writeLine(
+      "  skipping the PRIMARY checks of ", tool,
+      ": PRIMARY does not return what the tool wrote",
+    )
 
 proc clipboardFilePath*(fakeDir: string): string =
   ## Path of the fake CLIPBOARD selection content file.

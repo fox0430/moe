@@ -1127,6 +1127,7 @@ suite "Registers clipboard integration":
     if not available:
       skip()
     else:
+      let primaryUsable = canUsePrimarySelection(tool)
       let r = initRegisters()
       r.setClipboardTool(tool)
       r.storeYanked(none(char), "old internal", false)
@@ -1135,8 +1136,9 @@ suite "Registers clipboard integration":
       # Verify they landed before our explicit sync write below.
       let clipSeeded = readClipboardWithRetry(tool, "old internal")
       check clipSeeded.isOk and clipSeeded.get() == "old internal"
-      let primarySeeded = readPrimaryWithRetry(tool, "old internal")
-      check primarySeeded.isOk and primarySeeded.get() == "old internal"
+      if primaryUsable:
+        let primarySeeded = readPrimaryWithRetry(tool, "old internal")
+        check primarySeeded.isOk and primarySeeded.get() == "old internal"
 
       # Write directly to system clipboard (simulating external app copy)
       let testText = "external clipboard content"
@@ -1160,7 +1162,7 @@ suite "Registers clipboard integration":
 
   test "PRIMARY changes do not affect the unnamed put":
     let (available, tool) = getAvailableTool()
-    if not available:
+    if not available or not canUsePrimarySelection(tool):
       skip()
     else:
       let r = initRegisters()
@@ -1196,6 +1198,7 @@ suite "Registers clipboard integration":
     if not available:
       skip()
     else:
+      let primaryUsable = canUsePrimarySelection(tool)
       let r = initRegisters()
       r.setClipboardTool(tool)
       r.storeYanked(none(char), "cached internal", false)
@@ -1204,8 +1207,9 @@ suite "Registers clipboard integration":
       # the external write below.
       let clipSeeded = readClipboardWithRetry(tool, "cached internal")
       check clipSeeded.isOk and clipSeeded.get() == "cached internal"
-      let primarySeeded = readPrimaryWithRetry(tool, "cached internal")
-      check primarySeeded.isOk and primarySeeded.get() == "cached internal"
+      if primaryUsable:
+        let primarySeeded = readPrimaryWithRetry(tool, "cached internal")
+        check primarySeeded.isOk and primarySeeded.get() == "cached internal"
 
       # An external copy after moe's yank is picked up by the next put.
       let testText = "external copy after yank"
@@ -1227,7 +1231,7 @@ suite "Registers clipboard integration":
 
   test "a yank writes to PRIMARY selection":
     let (available, tool) = getAvailableTool()
-    if not available:
+    if not available or not canUsePrimarySelection(tool):
       skip()
     else:
       let r = initRegisters()
@@ -1243,9 +1247,27 @@ suite "Registers clipboard integration":
 
       cleanup(tool)
 
-  test "a yank writes to both CLIPBOARD and PRIMARY":
+  test "a yank writes to CLIPBOARD selection":
     let (available, tool) = getAvailableTool()
     if not available:
+      skip()
+    else:
+      let r = initRegisters()
+      r.setClipboardTool(tool)
+
+      let testText = "clipboard selection test"
+      r.storeYanked(none(char), testText, false)
+
+      # Writes are synchronous
+      let clipResult = readClipboardWithRetry(tool, testText)
+      check clipResult.isOk
+      check clipResult.get() == testText
+
+      cleanup(tool)
+
+  test "a yank writes to both CLIPBOARD and PRIMARY":
+    let (available, tool) = getAvailableTool()
+    if not available or not canUsePrimarySelection(tool):
       skip()
     else:
       let r = initRegisters()
@@ -1267,7 +1289,7 @@ suite "Registers clipboard integration":
 
   test "yank syncs to PRIMARY selection":
     let (available, tool) = getAvailableTool()
-    if not available:
+    if not available or not canUsePrimarySelection(tool):
       skip()
     else:
       let r = initRegisters()
