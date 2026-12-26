@@ -549,7 +549,10 @@ proc processResultEpilogue(
         return true
     elif not focused:
       e.setMode(newMode)
-      e.showModeMessage(newMode)
+      if newMode == EditorMode.Replace or newMode.isVisualAllMode:
+        # As in Vim, the mode message replaces what a mapping showed before it.
+        # Insert does so in `enterInsert`.
+        e.state.statusMessage = ""
 
       # Adjust cursor when transitioning from Insert or Replace to Normal mode
       # Ctrl-o has placed the cursor itself (leaveInsertForCtrlO)
@@ -845,9 +848,6 @@ proc putRepeatInTypeahead(e: Editor, r: HandlerResult): ReplayOutcome =
       discard processReplayedResult(e, e.handlerManager.leaveInsert(e), e.activeBuffer)
       e.state.statusMessage = message
     return roAbort
-  if r.repeatLeave and e.state.statusMessage == InsertModeMessage:
-    # Insert is left before another key is read.
-    e.state.statusMessage = ""
   let repeated = RepeatedInsert(
     typed: r.repeatTyped,
     newLine: r.repeatNewLine,
@@ -1251,7 +1251,7 @@ proc stuffKeys(e: Editor, outcome: ReplayOutcome): ReplayOutcome =
         e.state.dropInsertRecord()
         discard
           processReplayedResult(e, e.handlerManager.leaveInsert(e), e.activeBuffer)
-        if message != InsertModeMessage:
+        if message.len > 0:
           e.state.statusMessage = message
       if result != roQuit:
         result = typed

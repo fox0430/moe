@@ -760,7 +760,8 @@ suite "renderBottomLines - Pending keys":
       "2\"a3\"bd": "2\"a3\"bd",
     }:
       checkpoint keys
-      check bottomRowAfter(keys) == " ".repeat(69) & alignLeft(shown, 11)
+      let mode = if keys[0] == 'v': "-- VISUAL --" else: ""
+      check bottomRowAfter(keys) == alignLeft(mode, 69) & alignLeft(shown, 11)
 
   test "Shows nothing once the command ends or is cancelled":
     for keys in [

@@ -3538,6 +3538,16 @@ suite "Terminal tabs - the status line names the session":
     check e.names("[Terminal: bash]")
     check e.names("[Terminal: bash (1)]")
 
+  test "the command line names Terminal but not Terminal-Normal, as in Neovim":
+    let e = createTestEditor()
+    discard registerFakeTerminal(e, "bash")
+    check e.modeMessage == "-- TERMINAL --"
+    discard e.enterNormal()
+    check e.modeMessage == ""
+    check e.state.statusMessage == ""
+    e.press("v")
+    check e.modeMessage == "-- VISUAL --"
+
   test "Visual in Terminal-Normal names the session":
     let e = createTestEditor()
     discard registerFakeTerminal(e, "bash")

@@ -5071,10 +5071,7 @@ suite "middleClickPaste":
       check e.windowManager.windows[0].cursor.line == 5
       check e.state.statusMessage == "Paste failed: Line position out of bounds: 5"
 
-  test "Normal mode - failed insert clears the Insert indicator with popups on":
-    # The paste puts "-- INSERT --" on the status row before inserting. With
-    # popups enabled the failure never overwrites it, so the row would keep
-    # advertising Insert while the editor is back in Normal.
+  test "Normal mode - failed insert leaves no status message with popups on":
     withFakePrimary("indicator_paste"):
       let e = createTestEditorForMiddleClick("hello")
       e.config.notification.popupNotifications = true

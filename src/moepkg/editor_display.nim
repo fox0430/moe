@@ -36,6 +36,9 @@ type
     modeLabel*: string
     recordingLabel*: string
     message*: string
+    modeMessage*: string
+      ## Vim's showmode message (`-- INSERT --`), for a host to show while
+      ## `message` is empty.
     pendingKeys*: string
       ## The keys of a command not complete yet (`"a2y`). `message` does not
       ## carry them, so a host shows this to tell an operator is pending.
@@ -49,6 +52,22 @@ proc statusModeLabel*(e: Editor): string =
     e.state.overlayModeLabel
   else:
     modeLabel(e.activeWindow.shownMode, e.state.resumesInsert)
+
+proc modeMessage*(e: Editor): string =
+  ## Vim's showmode message (`-- INSERT --`), empty in the modes it does not
+  ## name. Read from state on every draw, so it shows again once a message that
+  ## covered it is gone.
+  if e.state.hasOverlay:
+    return ""
+  let mode = e.activeWindow.mode
+  case mode
+  of EditorMode.Insert, EditorMode.Replace, EditorMode.Visual, EditorMode.VisualLine,
+      EditorMode.VisualBlock, EditorMode.Terminal:
+    "-- " & modeLabel(mode, e.state.resumesInsert) & " --"
+  of EditorMode.Normal:
+    if e.state.resumesInsert: "-- (insert) --" else: ""
+  else:
+    ""
 
 proc currentStatusMessage*(e: Editor): string =
   ## Return the current transient status message.
@@ -83,6 +102,7 @@ proc frontendStatus*(e: Editor): FrontendStatus =
     modeLabel: e.statusModeLabel,
     recordingLabel: e.state.pendingInput.macroState.recordingLabel,
     message: e.currentStatusMessage,
+    modeMessage: e.modeMessage,
     pendingKeys: e.pendingKeys,
     git: e.activeGitStatus,
   )
