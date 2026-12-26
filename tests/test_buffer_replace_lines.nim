@@ -357,10 +357,7 @@ suite "Buffer - marks set after a filter, across its undo and redo":
   # Vim 9.2: `:3,6!sort`, then `4mark b` and `u` drops 'b; then `4mark c` and
   # `<C-r>` drops 'c. Undo and redo move marks as u_undoredo, not as the filter.
   test "Undo and redo drop the marks on the rows they put back":
-    # PieceTable undoes from a snapshot, which leaves the marks as they are.
     for backend in BufferBackend:
-      if backend == PieceTable:
-        continue
       let b = bufferOf(backend, @["l1", "l2", "d", "c", "b", "a", "l7", "l8"])
       check b.replaceLines(2, 4, ["a", "b", "c", "d"], rows = rrFilter).isOk
       b.namedMarks['b'] = some(BufferPosition(line: 3))
@@ -369,6 +366,148 @@ suite "Buffer - marks set after a filter, across its undo and redo":
       b.namedMarks['c'] = some(BufferPosition(line: 3))
       check b.redo().isOk
       check b.namedMarks['c'].isNone
+
+suite "Buffer - marks set after an edit, across its undo and redo":
+  test "They move with their row, and go when it does":
+    # As Vim: `append(1, ["1", "2"])`, `1mark a`, `4mark b`, `3mark c`, then
+    # `u` drops 'c and `<C-r>` takes 'b back down.
+    for backend in BufferBackend:
+      let b = bufferOf(backend, @["a", "b"])
+      check b.replaceLines(1, 0, ["1", "2"]).isOk
+      b.namedMarks['a'] = some(BufferPosition(line: 0))
+      b.namedMarks['b'] = some(BufferPosition(line: 3))
+      b.namedMarks['c'] = some(BufferPosition(line: 2))
+      check b.undo().isOk
+      check b.namedMarks['a'] == some(BufferPosition(line: 0))
+      check b.namedMarks['b'] == some(BufferPosition(line: 1))
+      check b.namedMarks['c'].isNone
+      check b.redo().isOk
+      check b.namedMarks['b'] == some(BufferPosition(line: 3))
+
+  test "Edits within a line move no mark, nor do their undo and redo":
+    # Vim: `ma` `dw` `u` and `$ma` `0` `dw` `u` leave 'a where it was.
+    for backend in BufferBackend:
+      for column in [0, 10]:
+        let
+          b = bufferOf(backend, @["hello world"])
+          mark = some(BufferPosition(line: 0, column: column))
+        b.namedMarks['a'] = mark
+        check b.deleteRange(BufferPosition(), BufferPosition(column: 5)).isOk
+        check b[0] == "world"
+        check b.namedMarks['a'] == mark
+        check b.undo().isOk
+        check b.namedMarks['a'] == mark
+        check b.redo().isOk
+        check b.namedMarks['a'] == mark
+
+  test "Undo and redo swap the marks for those set on the other side":
+    # Vim: `1G4lma` `0x` `3G0ma` `u` `<C-r>`, and `4Gma` `1Gdd` `2G0ma` `u`
+    # `<C-r>`, each then with `ma` between the `u` and the `<C-r>`.
+    for backend in BufferBackend:
+      for inTransaction in [false, true]:
+        for wholeLine in [false, true]:
+          let
+            b = bufferOf(backend, @["hello world", "two", "three", "four", "five"])
+            before =
+              if wholeLine:
+                some(BufferPosition(line: 3))
+              else:
+                some(BufferPosition(column: 4))
+            after = some(BufferPosition(line: 1))
+            later = some(BufferPosition(line: 2))
+          b.namedMarks['a'] = before
+          if inTransaction:
+            check b.beginTransaction("edit").isOk
+          if wholeLine:
+            check b.deleteLine(0).isOk
+          else:
+            check b.deleteChar(BufferPosition()).isOk
+          if inTransaction:
+            check b.commitTransaction().isOk
+          b.namedMarks['a'] = after
+          check b.undo().isOk
+          check b.namedMarks['a'] == before
+          check b.redo().isOk
+          check b.namedMarks['a'] == after
+          check b.undo().isOk
+          b.namedMarks['a'] = later
+          check b.redo().isOk
+          check b.namedMarks['a'] == after
+          check b.undo().isOk
+          check b.namedMarks['a'] == later
+
+  test "Joined entries put back the marks set before the first":
+    for backend in BufferBackend:
+      let b = bufferOf(backend, @["one", "two", "three", "four"])
+      b.namedMarks['a'] = some(BufferPosition(line: 3))
+      let point = b.undoJoinPoint
+      check b.deleteLine(0).isOk
+      b.namedMarks['a'] = some(BufferPosition(line: 0))
+      check b.deleteChar(BufferPosition()).isOk
+      b.joinUndoSince(point)
+      b.namedMarks['a'] = some(BufferPosition(line: 1))
+      check b.undo().isOk
+      check b.len == 4
+      check b.namedMarks['a'] == some(BufferPosition(line: 3))
+      check b.redo().isOk
+      check b.namedMarks['a'] == some(BufferPosition(line: 1))
+
+  test "A mark on a line broken in two stays, and goes when set after":
+    # Vim: `0ma` `5li<CR>` `u` keeps 'a; with `ma` after the break, `u` drops it.
+    for backend in BufferBackend:
+      for inTransaction in [false, true]:
+        let b = bufferOf(backend, @["hello world", "z"])
+        b.namedMarks['a'] = some(BufferPosition())
+        if inTransaction:
+          check b.beginTransaction("insert").isOk
+        check b.insertText(BufferPosition(column: 5), "\n").isOk
+        check b.insertText(BufferPosition(line: 1), "foo").isOk
+        if inTransaction:
+          check b.commitTransaction().isOk
+        b.namedMarks['b'] = some(BufferPosition())
+        b.namedMarks['c'] = some(BufferPosition(line: 1, column: 8))
+        b.namedMarks['d'] = some(BufferPosition(line: 2))
+        check b.undo(2).isOk
+        check b[0] == "hello world"
+        check b.namedMarks['a'] == some(BufferPosition())
+        check b.namedMarks['b'].isNone
+        check b.namedMarks['c'].isNone
+        check b.namedMarks['d'] == some(BufferPosition(line: 1))
+        check b.redo(2).isOk
+        check b.namedMarks['a'] == some(BufferPosition())
+        check b.namedMarks['d'] == some(BufferPosition(line: 2))
+
+  test "Rows saved at once keep the marks their edits left in place":
+    for backend in BufferBackend:
+      let b = bufferOf(backend, @["a", "b", "c", "d"])
+      b.namedMarks['a'] = some(BufferPosition(line: 0))
+      b.namedMarks['b'] = some(BufferPosition(line: 1))
+      b.namedMarks['d'] = some(BufferPosition(line: 3))
+      let before = b.namedMarks
+      check b.beginTransaction("rows").isOk
+      b.savingRows(RowSpan(start: 0, before: 3, after: 2)):
+        check b.deleteLine(1).isOk
+      check b.commitTransaction().isOk
+      let after = b.namedMarks
+      check after['a'] == before['a']
+      check after['b'].isNone
+      check after['d'] == some(BufferPosition(line: 2))
+      check b.undo().isOk
+      check b.namedMarks == before
+      check b.redo().isOk
+      check b.namedMarks == after
+
+  test "A rolled back transaction puts the marks back":
+    for backend in BufferBackend:
+      let b = bufferOf(backend, @["a", "b", "c", "d"])
+      for line, name in ['a', 'b', 'c', 'd']:
+        b.namedMarks[name] = some(BufferPosition(line: line))
+      let before = b.namedMarks
+      check b.beginTransaction("rows").isOk
+      b.savingRows(RowSpan(start: 0, before: 3, after: 2)):
+        check b.deleteLine(1).isOk
+      check b.rollbackTransaction().isOk
+      check b.namedMarks == before
 
 suite "Buffer - marks across a coarse rewrite":
   # Unrelated text in place of the old rows: the named marks on them go, the

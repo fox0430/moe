@@ -132,9 +132,8 @@ suite "Buffer - entry fields kept":
     check common * snapshot ==
       toHashSet [
         "savedModifiedLines", "savedLineMarkers", "startSeq", "endSeq", "id",
-        "textIdBefore", "textIdAfter", "namedMarkChanges", "isReload",
-        "reloadChangeList", "reloadChargeLines", "reloadChargeBytes", "visualAcross",
-        "kind",
+        "textIdBefore", "textIdAfter", "marksAcross", "isReload", "reloadChangeList",
+        "reloadChargeLines", "reloadChargeBytes", "visualAcross", "kind",
       ]
 
     let reload = new ReloadChangeList
@@ -148,7 +147,7 @@ suite "Buffer - entry fields kept":
       id: 6,
       textIdBefore: 9,
       textIdAfter: 10,
-      namedMarkChanges: @[NamedMarkChange(name: 'a')],
+      marksAcross: @[(name: 'a', pos: BufferPosition(line: 1))],
       isReload: true,
       reloadChangeList: reload,
       reloadChargeLines: 7,
@@ -163,7 +162,7 @@ suite "Buffer - entry fields kept":
     check dst.id == 6
     check dst.textIdBefore == 9
     check dst.textIdAfter == 10
-    check dst.namedMarkChanges.len == 1
+    check dst.marksAcross.len == 1
     check dst.isReload
     check dst.reloadChangeList == reload
     check dst.reloadChargeLines == 7
@@ -184,7 +183,7 @@ suite "Buffer - entry fields kept":
     entry.id = 6
     entry.textIdBefore = 9
     entry.textIdAfter = 10
-    entry.namedMarkChanges = @[NamedMarkChange(name: 'a')]
+    entry.marksAcross = @[(name: 'a', pos: BufferPosition(line: 1))]
     entry.isReload = true
     entry.reloadChangeList = reload
     entry.reloadChargeLines = 7
@@ -203,7 +202,7 @@ suite "Buffer - entry fields kept":
     check inverse.id == 6
     check inverse.textIdBefore == 9
     check inverse.textIdAfter == 10
-    check inverse.namedMarkChanges == entry.namedMarkChanges
+    check inverse.marksAcross == entry.marksAcross
     check inverse.isReload
     check inverse.reloadChangeList == reload
     check inverse.reloadChargeLines == 7

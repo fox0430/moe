@@ -1385,26 +1385,28 @@ suite "Buffer - Row-ref subscribers dispatch (folds/bookmarks)":
   test "an insert that merged a character leaves what is on the row in place":
     # The pasted bytes complete a lead byte left waiting on the line, so a
     # column before the insertion point changes and the row no longer maps by
-    # a column shift. Taking one would move every mark on the row three
+    # a column shift. Taking one would move every diagnostic on the row three
     # columns right, and undo would take three columns back off coordinates
     # that never moved.
     let buf = newTextBuffer("\xF0ab")
-    buf.namedMarks['a'] = some(BufferPosition(line: 0, column: 2))
+    buf.setDiagnostics(dsrcLsp, @[BufferDiagnostic(startCol: 2, endCol: 3)])
+    template columns(): untyped =
+      buf.diagnostics[dsrcLsp].items.mapIt((it.startCol, it.endCol))
 
     discard buf.insertText(BufferPosition(line: 0, column: 1), "\x9F\x98\x81")
     check buf.getLine(0).charLen == 3
-    check buf.namedMarks['a'] == some(BufferPosition(line: 0, column: 2))
+    check columns() == @[(2, 3)]
 
     discard buf.undo()
     check buf.getLine(0) == "\xF0ab"
-    check buf.namedMarks['a'] == some(BufferPosition(line: 0, column: 2))
+    check columns() == @[(2, 3)]
 
-  test "an ordinary single-line insert still shifts the columns after it":
+  test "an insert within a line leaves the named marks in place, as Vim does":
     let buf = newTextBuffer("AB")
     buf.namedMarks['a'] = some(BufferPosition(line: 0, column: 1))
 
     discard buf.insertText(BufferPosition(line: 0, column: 1), "xy")
-    check buf.namedMarks['a'] == some(BufferPosition(line: 0, column: 3))
+    check buf.namedMarks['a'] == some(BufferPosition(line: 0, column: 1))
 
   test "a delete that merged a character leaves what is on the row in place":
     # Mirror of the insert case: removing the byte lets 0xF0 complete over what
@@ -1413,22 +1415,24 @@ suite "Buffer - Row-ref subscribers dispatch (folds/bookmarks)":
     # deleted text would take one column where the row actually lost four.
     let buf = newTextBuffer("\xF0a\x9F\x98\x81b")
     check buf.getLine(0).charLen == 6
-    buf.namedMarks['a'] = some(BufferPosition(line: 0, column: 5))
+    buf.setDiagnostics(dsrcLsp, @[BufferDiagnostic(startCol: 5, endCol: 6)])
+    template columns(): untyped =
+      buf.diagnostics[dsrcLsp].items.mapIt((it.startCol, it.endCol))
 
     discard buf.deleteChar(BufferPosition(line: 0, column: 1))
     check buf.getLine(0).charLen == 2
-    check buf.namedMarks['a'] == some(BufferPosition(line: 0, column: 5))
+    check columns() == @[(5, 6)]
 
     discard buf.undo()
     check buf.getLine(0) == "\xF0a\x9F\x98\x81b"
-    check buf.namedMarks['a'] == some(BufferPosition(line: 0, column: 5))
+    check columns() == @[(5, 6)]
 
-  test "an ordinary single-character delete still shifts the columns after it":
+  test "a delete within a line leaves the named marks in place, as Vim does":
     let buf = newTextBuffer("ABCD")
     buf.namedMarks['a'] = some(BufferPosition(line: 0, column: 3))
 
     discard buf.deleteChar(BufferPosition(line: 0, column: 1))
-    check buf.namedMarks['a'] == some(BufferPosition(line: 0, column: 2))
+    check buf.namedMarks['a'] == some(BufferPosition(line: 0, column: 3))
 
   test "fold shifts down after ckInsertText with newlines":
     let buf = newTextBuffer("Line1\nLine2\nLine3\nLine4")
@@ -3492,9 +3496,9 @@ suite "Buffer - NoUndo swaps":
     let b = newTextBuffer("aaaa,bbbb\nc")
     let swap = b.replaceLinesNoUndo(0, 1, ["aaaa", "bbbb"]).get
     # A rewritten line keeps its marks' columns, as Vim's :s does.
-    check b.markAcross(BufferPosition(line: 0, column: 7), swap) ==
+    check BufferPosition(line: 0, column: 7).markAcross(swap) ==
       some(BufferPosition(line: 0, column: 7))
-    check b.markAcross(BufferPosition(line: 1, column: 0), swap) ==
+    check BufferPosition(line: 1, column: 0).markAcross(swap) ==
       some(BufferPosition(line: 2, column: 0))
 
   test "rowAcross takes a line to the last row its hunk or a hunk above left":
@@ -3521,12 +3525,12 @@ suite "Buffer - NoUndo swaps":
     let swap = b.undoStack[^1]
     check swap.kind == ckReplaceLines
     # The marks on the old rows move onto the output; the surplus go.
-    check b.markAcross(BufferPosition(line: 1, column: 0), swap) ==
+    check BufferPosition(line: 1, column: 0).markAcross(swap) ==
       some(BufferPosition(line: 1, column: 0))
-    check b.markAcross(BufferPosition(line: 2, column: 0), swap) ==
+    check BufferPosition(line: 2, column: 0).markAcross(swap) ==
       some(BufferPosition(line: 2, column: 0))
-    check b.markAcross(BufferPosition(line: 3, column: 0), swap).isNone
-    check b.markAcross(BufferPosition(line: 4, column: 0), swap) ==
+    check BufferPosition(line: 3, column: 0).markAcross(swap).isNone
+    check BufferPosition(line: 4, column: 0).markAcross(swap) ==
       some(BufferPosition(line: 3, column: 0))
 
   test "revertNoUndo puts back the semantic overlay of a swapped row":

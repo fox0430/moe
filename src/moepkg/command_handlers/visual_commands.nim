@@ -888,6 +888,7 @@ proc visualPaste*(
         BlockArea()
     # Deleting every line leaves one empty line, which goes after the put.
     emptied = sel.kind == vskLine and startLine == 0 and endLine >= buffer.len - 1
+    onlyLine = emptied and buffer.len == 1
 
   var
     deleted: Register
@@ -972,6 +973,9 @@ proc visualPaste*(
           let last = buffer.len - 1
           state.cursor =
             BufferPosition(line: last, column: max(0, buffer.getLine(last).charLen - 1))
+        if onlyLine and buffer.len == 1:
+          # As Vim, one line in place of the only one keeps its row on undo.
+          buffer.setSavedRows(@[])
   if txr.isErr:
     failPaste(txr.error)
 

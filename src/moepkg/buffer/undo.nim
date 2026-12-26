@@ -21,7 +21,7 @@
 ## PieceTable, and the inverse-application helpers used by both undo()
 ## and redo().
 
-import std/[deques, options]
+import std/[deques, options, sequtils]
 
 import pkg/results
 
@@ -44,26 +44,16 @@ proc redoChange(
   b: TextBuffer, change: BufferChange, textOnly = false
 ): Result[(), string]
 
-proc changedMarkNames(change: BufferChange): set[char] =
-  ## Collect names touched anywhere inside a transaction. A mark can be
-  ## deleted and restored to the same position by a composite edit such as J;
-  ## it still needs an aggregate delta so redo restores it after replaying the
-  ## inner line operations.
-  for markChange in change.namedMarkChanges:
-    result.incl(markChange.name)
-  if change.kind == ckTransaction:
-    for inner in change.transactionChanges:
-      result = result + changedMarkNames(inner)
-
 func undoFollowers(change: BufferChange): set[EditFollower] =
   ## Followers undo/redo moves across `change`: all but wholesale-restored
   ## line arrays; only diagnostics for ckSnapshot, without semantic overlay.
-  ## The folds, the Visual area and the jump list move by `rowsAcrossUndo`
-  ## instead.
+  ## The folds, the named marks, the Visual area and the jump list move by
+  ## `rowsAcrossUndo` instead.
   if change.kind == ckSnapshot:
     {efDiagnostics}
   else:
-    AllFollowers - {efLineArrays, efSemantic, efFolds, efLastVisual, efRowsMoved}
+    AllFollowers -
+      {efLineArrays, efSemantic, efFolds, efNamedMarks, efLastVisual, efRowsMoved}
 
 proc undoChange(
     b: TextBuffer, change: BufferChange, textOnly = false
@@ -144,7 +134,6 @@ proc undoChange(
     if change.kind != ckTransaction:
       b.followChange(change, change.undoFollowers, undone = true)
     b.rowsAcrossUndo(change, undone = true)
-    b.namedMarks.applyNamedMarkChanges(change.namedMarkChanges, useAfter = false)
 
     # For non-snapshot: restore modifiedLines from pre-mutation snapshot
     if change.kind != ckSnapshot and change.savedModifiedLines.len > 0:
@@ -246,6 +235,8 @@ proc commitTransaction*(b: TextBuffer): Result[(), string] =
   b.inTransaction = false
   b.currentTransaction = none(BufferTransaction)
   b.forgetSavedRows()
+  # Rows typing left as many as it found move nothing.
+  transaction.rows.keepItIf(it.before != it.after)
 
   # Add transaction as a single undo entry if it has changes
   if transaction.changes.len > 0:
@@ -255,9 +246,6 @@ proc commitTransaction*(b: TextBuffer): Result[(), string] =
     # step, regardless of inner change count.
     let preTxnSeq = transaction.startSeq
     let postTxnSeq = b.changeSeq
-    var touchedMarks: set[char]
-    for change in transaction.changes:
-      touchedMarks = touchedMarks + changedMarkNames(change)
     b.noteChangePosition(transaction.changedAt.get(firstChangePos))
     if b.pendingSnapshot.isSome:
       # PieceTable: single O(1) snapshot undo entry for entire transaction
@@ -280,10 +268,9 @@ proc commitTransaction*(b: TextBuffer): Result[(), string] =
             computeDelta(b.pendingSnapshotModifiedLines, b.modifiedLines),
           snapshotBookmarks: b.pendingSnapshotBookmarks,
           snapshotEdits: b.takePendingSnapshotEdits(),
-          snapshotRows: b.takePendingSnapshotRows(),
+          snapshotRows: snapshotRowsOf(move(transaction.rows)),
           snapshotNotedRows: b.takePendingSnapshotNotedRows(),
-          namedMarkChanges:
-            diffNamedMarks(b.pendingSnapshotNamedMarks, b.namedMarks, touchedMarks),
+          marksAcross: transaction.namedMarksBefore.savedMarks,
           visualAcross: transaction.lastVisualBefore.boxed,
         )
       )
@@ -306,8 +293,8 @@ proc commitTransaction*(b: TextBuffer): Result[(), string] =
         transactionChanges: move(transaction.changes),
         transactionDescription: transaction.description,
         transactionCursorPos: transaction.cursorPos,
-        namedMarkChanges:
-          diffNamedMarks(transaction.namedMarksBefore, b.namedMarks, touchedMarks),
+        transactionRows: some(move(transaction.rows)),
+        marksAcross: transaction.namedMarksBefore.savedMarks,
         visualAcross: transaction.lastVisualBefore.boxed,
       )
       b.undoStack.addLast(transactionChange)
@@ -323,14 +310,15 @@ proc commitTransaction*(b: TextBuffer): Result[(), string] =
   return ok(())
 
 type SavedRowsMark = object ## Where the edits `savingRows` groups begin.
-  changes, seq, snapshotRows, snapshotNotedRows: int
+  changes, seq, rows, snapshotNotedRows: int
 
 proc markSavedRows(b: TextBuffer): SavedRowsMark =
   doAssert b.inTransaction and b.currentTransaction.isSome
+  b.currentTransaction.get.settleRows()
   SavedRowsMark(
     changes: b.currentTransaction.get.changes.len,
     seq: b.changeSeq,
-    snapshotRows: b.pendingSnapshotRows.len,
+    rows: b.currentTransaction.get.rows.len,
     snapshotNotedRows: b.pendingSnapshotNotedRows.len,
   )
 
@@ -338,9 +326,10 @@ proc putSavedRows(b: TextBuffer, mark: SavedRowsMark, rows: RowSpan) =
   ## Record the edits since `mark` as having saved `rows`.
   if b.changeSeq == mark.seq or b.currentTransaction.isNone:
     return
+  b.currentTransaction.get.rows.setLen(mark.rows)
+  b.currentTransaction.get.rows.add rows
+  b.currentTransaction.get.settleRows()
   if b.pendingSnapshot.isSome:
-    b.pendingSnapshotRows.setLen(mark.snapshotRows)
-    b.pendingSnapshotRows.add rows
     # Noted once, at their first, as the other backends note them.
     b.pendingSnapshotNotedRows.setLen(mark.snapshotNotedRows)
     b.pendingSnapshotNotedRows.add rows.start
@@ -362,14 +351,15 @@ proc putSavedRows(b: TextBuffer, mark: SavedRowsMark, rows: RowSpan) =
       textIdBefore: inner[0].textIdBefore,
       textIdAfter: inner[^1].textIdAfter,
       transactionChanges: inner,
-      transactionRows: some(rows),
+      # Noted once, at their first.
+      transactionNotedRow: some(rows.start),
     )
 
 template savingRows*(b: TextBuffer, rows: RowSpan, body: untyped) =
   ## Run `body`, edits in the open transaction, as one command that saved
-  ## `rows` as Vim's u_save does: undo and redo move the folds, the last Visual
-  ## area and the jump list across `rows` once, not across each edit. Vim's
-  ## fold adjustment on undo is not linear, so the two differ.
+  ## `rows` as Vim's u_save does: undo and redo move the folds, the named marks,
+  ## the last Visual area and the jump list across `rows` once, not across each
+  ## edit. Vim's fold adjustment on undo is not linear, so the two differ.
   bind markSavedRows, putSavedRows
   let savedRowsMark = markSavedRows(b)
   try:
@@ -454,7 +444,8 @@ template withTransactionForInsert*(
   ## As withTransaction, but a success leaves the transaction open for the
   ## Insert session the change enters, so one undo takes back the change and
   ## what was typed, putting the cursor at `undoCursor`. The change list gets
-  ## the first change's position, so `body` makes it where typing starts.
+  ## the first change's position unless `body` sets the transaction's
+  ## `changedAt`: one of the two is where typing starts.
   guardedTransaction(b, description, some(undoCursor), body):
     Result[(), string].ok(())
 
@@ -483,7 +474,6 @@ proc rollbackTransaction*(b: TextBuffer): Result[(), string] =
       b.restoreStorageSnapshot(b.pendingSnapshot.get)
       b.lineMarkers = b.pendingSnapshotMarkers
       b.modifiedLines = b.pendingSnapshotModifiedLines
-      b.namedMarks = b.pendingSnapshotNamedMarks
       b.bookmarks = b.pendingSnapshotBookmarks
       b.followBack(b.pendingSnapshotEdits, {efDiagnostics})
     else:
@@ -491,12 +481,14 @@ proc rollbackTransaction*(b: TextBuffer): Result[(), string] =
         let r = b.undoChange(transaction.changes[i])
         if r.isErr:
           # Clean up transaction state even if rollback partially fails
+          b.namedMarks = transaction.namedMarksBefore
           b.lastVisual = transaction.lastVisualBefore
           b.foldState.restoreSnapshot(transaction.foldsBefore)
           b.inTransaction = false
           b.currentTransaction = none(BufferTransaction)
           b.discardPendingSnapshot()
           return err("Failed to rollback transaction: " & r.error)
+    b.namedMarks = transaction.namedMarksBefore
     b.lastVisual = transaction.lastVisualBefore
     # As if it never happened: an undo would keep what fold commands did since.
     b.foldState.restoreSnapshot(transaction.foldsBefore)
@@ -523,20 +515,6 @@ type UndoJoinPoint* = object ## Where the entries `joinUndoSince` joins begin.
 
 proc undoJoinPoint*(b: TextBuffer): UndoJoinPoint =
   UndoJoinPoint(changeId: b.currentChangeId)
-
-proc joinedMarkChanges(b: TextBuffer, first: int): seq[NamedMarkChange] =
-  ## The marks the undo entries from `first` on changed, from before the first
-  ## to after the last.
-  for k in first ..< b.undoStack.len:
-    for change in b.undoStack[k].namedMarkChanges:
-      var found = false
-      for joined in result.mitems:
-        if joined.name == change.name:
-          joined.after = change.after
-          found = true
-          break
-      if not found:
-        result.add change
 
 proc joinedSnapshot(b: TextBuffer, first: int): BufferChange =
   ## One ckSnapshot entry for the undo entries from `first` on, the newest of
@@ -576,7 +554,7 @@ proc joinedSnapshot(b: TextBuffer, first: int): BufferChange =
     snapshotEdits: edits,
     snapshotRows: rows,
     snapshotNotedRows: noted,
-    namedMarkChanges: b.joinedMarkChanges(first),
+    marksAcross: head.marksAcross,
     visualAcross: head.visualAcross,
   )
 
@@ -594,6 +572,7 @@ proc joinedTransaction(entries: sink seq[BufferChange]): BufferChange =
     textIdAfter: entries[^1].textIdAfter,
     kind: ckTransaction,
     transactionChanges: entries,
+    marksAcross: entries[0].marksAcross,
     visualAcross: entries[0].visualAcross,
   )
 
@@ -652,6 +631,7 @@ proc undo*(b: TextBuffer, count: int = 1): Result[BufferPosition, string] =
   let initialChangeSeq = b.changeSeq
   let initialChangeList = b.changeListState
   let initialLastVisual = b.lastVisual
+  let initialNamedMarks = b.namedMarks
 
   # Undo 'count' changes
   for i in 0 ..< count:
@@ -680,6 +660,7 @@ proc undo*(b: TextBuffer, count: int = 1): Result[BufferPosition, string] =
       redoEntry.savedLineMarkers = b.lineMarkers
 
     let visualBefore = b.lastVisual
+    let marksBefore = b.namedMarks
     let r = b.undoChange(change)
     if r.isErr:
       # Roll forward the already-undone changes so the buffer returns to the
@@ -696,6 +677,7 @@ proc undo*(b: TextBuffer, count: int = 1): Result[BufferPosition, string] =
       b.advanceContentVersion()
       b.restoreChangeListState(initialChangeList)
       b.lastVisual = initialLastVisual
+      b.namedMarks = initialNamedMarks
       b.undoStack.addLast(change)
       for j in countdown(poppedOriginals.len - 1, 0):
         b.undoStack.addLast(poppedOriginals[j])
@@ -709,6 +691,8 @@ proc undo*(b: TextBuffer, count: int = 1): Result[BufferPosition, string] =
     if change.visualAcross != nil:
       redoEntry.visualAcross = visualBefore.boxed
       b.lastVisual = some(change.visualAcross[])
+    redoEntry.marksAcross = marksBefore.savedMarks
+    b.namedMarks.putBack(change.marksAcross)
 
     undoneChanges.add(redoEntry)
     poppedOriginals.add(change)
@@ -805,7 +789,6 @@ proc redoChange(
     if change.kind != ckTransaction:
       b.followChange(change, change.undoFollowers)
     b.rowsAcrossUndo(change, undone = false)
-    b.namedMarks.applyNamedMarkChanges(change.namedMarkChanges, useAfter = true)
 
     # For non-snapshot: restore modifiedLines from pre-mutation snapshot
     if change.kind != ckSnapshot and change.savedModifiedLines.len > 0:
@@ -846,6 +829,7 @@ proc redo*(b: TextBuffer, count: int = 1): Result[BufferPosition, string] =
   let initialChangeSeq = b.changeSeq
   let initialChangeList = b.changeListState
   let initialLastVisual = b.lastVisual
+  let initialNamedMarks = b.namedMarks
 
   # Redo 'count' changes
   for i in 0 ..< count:
@@ -872,6 +856,7 @@ proc redo*(b: TextBuffer, count: int = 1): Result[BufferPosition, string] =
       undoEntry.savedLineMarkers = b.lineMarkers
 
     let visualBefore = b.lastVisual
+    let marksBefore = b.namedMarks
     let r = b.redoChange(change)
     if r.isErr:
       # Roll back the already-redone changes so the buffer returns to the
@@ -888,6 +873,7 @@ proc redo*(b: TextBuffer, count: int = 1): Result[BufferPosition, string] =
       b.advanceContentVersion()
       b.restoreChangeListState(initialChangeList)
       b.lastVisual = initialLastVisual
+      b.namedMarks = initialNamedMarks
       b.redoStack.addLast(change)
       for j in countdown(poppedOriginals.len - 1, 0):
         b.redoStack.addLast(poppedOriginals[j])
@@ -900,6 +886,8 @@ proc redo*(b: TextBuffer, count: int = 1): Result[BufferPosition, string] =
     if change.visualAcross != nil:
       undoEntry.visualAcross = visualBefore.boxed
       b.lastVisual = some(change.visualAcross[])
+    undoEntry.marksAcross = marksBefore.savedMarks
+    b.namedMarks.putBack(change.marksAcross)
 
     redoneChanges.add(undoEntry)
     poppedOriginals.add(change)

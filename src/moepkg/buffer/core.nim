@@ -301,10 +301,7 @@ type
 
   NamedMarks* = array['a' .. 'z', Option[BufferPosition]]
 
-  NamedMarkChange* = object
-    ## Sparse before/after state for one mark changed by a buffer edit.
-    name*: char
-    before*, after*: Option[BufferPosition]
+  SavedMark* = tuple[name: char, pos: BufferPosition]
 
   WantedColumn* = object
     ## The column vertical moves aim for, as Vim's curswant: `cell` counted
@@ -383,7 +380,10 @@ type
       ## `TextBuffer.textId` of the text without this entry; `UnknownTextId`
       ## when no text is known to be it.
     textIdAfter*: int64 ## `TextBuffer.textId` of the text with this entry.
-    namedMarkChanges*: seq[NamedMarkChange]
+    marksAcross*: seq[SavedMark]
+      ## The named marks set on the side undo or redo of this entry leads to,
+      ## as Vim's uh_namedm: put back then, and swapped for those set until
+      ## then. Unused on the changes inside a transaction.
     isReload*: bool ## This entry is a reload that landed as an edit.
     reloadChangeList*: ref ReloadChangeList ## nil unless a reload.
     reloadChargeLines*: int
@@ -454,10 +454,14 @@ type
       transactionChanges*: seq[BufferChange]
       transactionDescription*: string
       transactionCursorPos*: Option[BufferPosition]
-      transactionRows*: Option[RowSpan]
-        ## The rows the command saved as Vim's u_save does, once for all of
-        ## `transactionChanges`: undo and redo move the folds, the last Visual
-        ## area and the jump list across these instead of each change's.
+      transactionRows*: Option[seq[RowSpan]]
+        ## The rows saved as Vim's u_save does, once for all of
+        ## `transactionChanges`: undo and redo move the folds, the named marks,
+        ## the last Visual area and the jump list across these instead of each
+        ## change's. None on a transaction inside another, which saves them, and
+        ## on joined undo entries, which each have their own.
+      transactionNotedRow*: Option[int]
+        ## The row undo and redo put on the changelist instead of each change's.
     of ckSnapshot:
       snapshotData*: PieceTableSnapshot
       snapshotCursorPos*: BufferPosition
@@ -472,11 +476,11 @@ type
         ## Restored wholesale like snapshotLineMarkers;
         ## the non-snapshot line-op branches shift via adjustBookmarksFor*.
       snapshotEdits*: CowSeq[SpanEdit]
-        ## Replaced text, in order, for diagnostics and `lastVisual` to follow
-        ## across undo and redo. Shared with the inverse entry.
+        ## Replaced text, in order, for diagnostics to follow across undo and
+        ## redo. Shared with the inverse entry.
       snapshotRows*: CowSeq[RowSpan]
-        ## Rows each change rewrote, in order, for the folds, `lastVisual` and
-        ## the jump list. Shared like `snapshotEdits`.
+        ## Rows each change rewrote, in order, for the folds, the named marks,
+        ## `lastVisual` and the jump list. Shared like `snapshotEdits`.
       snapshotNotedRows*: CowSeq[int]
         ## Rows undo and redo put on the changelist, in order, as the other
         ## backends note them. Shared like `snapshotEdits`.
@@ -580,6 +584,10 @@ type
     cursorPos*: Option[BufferPosition] # Cursor position before the transaction
     changedAt*: Option[BufferPosition]
       ## Where the changelist puts it, when not at its first change.
+    rows*: seq[RowSpan] ## The rows its changes saved, in order
+    typing*: bool ## Insert or Replace types in it: see beginTyping.
+    settled*: int ## How many of `rows` no longer grow.
+    unsaved*: bool ## The edits going on save no rows: see withoutSavingRows.
     namedMarksBefore*: NamedMarks
     lastVisualBefore*: Option[VisualArea]
     foldsBefore*: FoldSnapshot ## Restored by a rollback
@@ -723,10 +731,8 @@ type
     pendingSnapshot*: Option[PieceTableSnapshot]
     pendingSnapshotMarkers*: CowSeq[Option[LineMarkerKind]]
     pendingSnapshotModifiedLines*: seq[LineModificationKind]
-    pendingSnapshotNamedMarks*: NamedMarks
     pendingSnapshotBookmarks*: seq[int]
     pendingSnapshotEdits*: seq[SpanEdit] ## Replaced text since the snapshot
-    pendingSnapshotRows*: seq[RowSpan] ## Rewritten rows since the snapshot
     pendingSnapshotNotedRows*: seq[int] ## Rows to note since the snapshot
 
     # Sidebar markers for git diff and conflicts
@@ -2138,7 +2144,7 @@ proc copyCommonFields*(dst: var BufferChange, src: BufferChange) =
   dst.id = src.id
   dst.textIdBefore = src.textIdBefore
   dst.textIdAfter = src.textIdAfter
-  dst.namedMarkChanges = src.namedMarkChanges
+  dst.marksAcross = src.marksAcross
   dst.isReload = src.isReload
   dst.reloadChangeList = src.reloadChangeList
   dst.reloadChargeLines = src.reloadChargeLines
@@ -2199,38 +2205,21 @@ proc countNewlines(s: string): int {.inline.} =
     if c == '\n':
       inc result
 
-proc diffNamedMarks*(
-    before, after: NamedMarks, touched: set[char] = {}
-): seq[NamedMarkChange] =
-  ## Keep only marks whose state changed, avoiding a full mark array in every
-  ## undo entry. `touched` includes marks temporarily moved by a transaction
-  ## even when their final position equals their initial one.
-  for name in 'a' .. 'z':
-    if before[name] != after[name] or name in touched:
-      result.add(NamedMarkChange(name: name, before: before[name], after: after[name]))
+func savedMarks*(marks: NamedMarks): seq[SavedMark] =
+  ## The marks that are set, for an undo entry to keep.
+  for name, pos in marks:
+    if pos.isSome:
+      result.add (name, pos.get)
 
-proc applyNamedMarkChanges*(
-    marks: var NamedMarks, changes: seq[NamedMarkChange], useAfter: bool
-) =
-  ## Apply one side of a sparse named-mark delta without disturbing marks set
-  ## after the edit on names the edit did not affect.
-  for change in changes:
-    marks[change.name] = if useAfter: change.after else: change.before
+proc putBack*(marks: var NamedMarks, saved: openArray[SavedMark]) =
+  ## Set the `saved` marks again, leaving the rest be.
+  for (name, pos) in saved:
+    marks[name] = some(pos)
 
-proc markAcrossEdit(
-    b: TextBuffer, pos: BufferPosition, edit: SpanEdit
-): Option[BufferPosition] =
+func markAcrossEdit(pos: BufferPosition, edit: SpanEdit): Option[BufferPosition] =
   ## Vim's mark_adjust: where a mark at `pos` goes across `edit`, none when
-  ## its row is deleted.
+  ## its row is deleted. An edit within a line moves no mark.
   result = some(pos)
-  if edit.inLine:
-    if pos.line == edit.start.line and pos.column >= edit.start.column:
-      let lastColumn = max(0, b.getLine(edit.start.line).charLen - 1)
-      result.get.column = min(
-        max(edit.start.column, pos.column + edit.newEnd.column - edit.oldEnd.column),
-        lastColumn,
-      )
-    return
   let rows = edit.rows
   if rows.isNone:
     return
@@ -2240,10 +2229,10 @@ proc markAcrossEdit(
     result = none(BufferPosition)
 
 proc moveNamedMarks(b: TextBuffer, edit: SpanEdit) =
-  ## Drop marks on deleted rows, move the rest with the text.
+  ## Drop marks on deleted rows, move the rest with their rows.
   for mark in b.namedMarks.mitems:
     if mark.isSome:
-      mark = b.markAcrossEdit(mark.get, edit)
+      mark = markAcrossEdit(mark.get, edit)
 
 func boxed*(area: Option[VisualArea]): ref VisualArea =
   if area.isSome:
@@ -2656,7 +2645,8 @@ iterator savedRows(change: BufferChange): RowSpan =
       yield change.snapshotRows[i]
   of ckTransaction:
     if change.transactionRows.isSome:
-      yield change.transactionRows.get
+      for rows in change.transactionRows.get:
+        yield rows
   of ckReplaceLine:
     discard
 
@@ -2669,18 +2659,16 @@ proc addSavedRowSpans(spans: var seq[RowSpan], change: BufferChange) =
       spans.add rows
 
 proc savedRowSpans*(change: BufferChange): seq[RowSpan] =
-  ## The rows undo and redo of `change` move the folds, the last Visual area
-  ## and the jump list across, in the order redo meets them; undo meets them
-  ## backwards, each turned around.
+  ## The rows undo and redo of `change` move the folds, the named marks, the
+  ## last Visual area and the jump list across, in the order redo meets them;
+  ## undo meets them backwards, each turned around.
   result.addSavedRowSpans(change)
 
 proc addNotedRows(rows: var seq[int], change: BufferChange) =
   case change.kind
   of ckTransaction:
-    if change.transactionRows.isSome:
-      # One command that saved its rows, as Vim's u_save: undo and redo meet
-      # them once, at their first.
-      rows.add change.transactionRows.get.start
+    if change.transactionNotedRow.isSome:
+      rows.add change.transactionNotedRow.get
     else:
       for inner in change.transactionChanges:
         rows.addNotedRows(inner)
@@ -2759,33 +2747,46 @@ template replacingSpan*(b: TextBuffer, edit: SpanEdit, body: untyped) =
       moveLastVisual(b, move)
       notifyRowsMoved(b, move)
 
-proc restoreRows*(
-    b: TextBuffer, rows: openArray[RowSpan], undone: bool, visual = false
-) =
-  ## Move the jump list, and the last Visual area when `visual`, across undo
-  ## (`undone`) or redo of edits to `rows`, as Vim's u_undoredo does.
-  template restore(r: RowSpan) =
-    let move = restoreMove(r)
-    if visual:
-      b.moveLastVisual(move)
-    b.notifyRowsMoved(move)
+func handedOver(pos: BufferPosition, move: RowMove): Option[BufferPosition] =
+  ## Where a named mark at `pos` goes across `move`; none when it goes.
+  if move.drops(pos.line):
+    none(BufferPosition)
+  else:
+    some(BufferPosition(line: pos.line.moved(move), column: pos.column))
 
+iterator restoreMoves(rows: openArray[RowSpan], undone: bool): RowMove =
+  ## The moves undo (`undone`) or redo of edits to `rows` makes, as Vim's
+  ## u_undoredo does.
   if undone:
     for i in countdown(rows.high, 0):
-      restore(
+      yield restoreMove(
         RowSpan(start: rows[i].start, before: rows[i].after, after: rows[i].before)
       )
   else:
     for r in rows:
-      restore(r)
+      yield restoreMove(r)
+
+proc restoreRows*(
+    b: TextBuffer, rows: openArray[RowSpan], undone: bool, visual = false
+) =
+  ## Move the named marks, the jump list and, when `visual`, the last Visual
+  ## area across undo (`undone`) or redo of edits to `rows`.
+  for move in rows.restoreMoves(undone):
+    if visual:
+      b.moveLastVisual(move)
+    for mark in b.namedMarks.mitems:
+      if mark.isSome:
+        mark = mark.get.handedOver(move)
+    b.notifyRowsMoved(move)
 
 proc rowsAcrossUndo*(b: TextBuffer, change: BufferChange, undone: bool) =
-  ## Move the folds, the last Visual area, unless `change` restores it, and the
-  ## jump list across undo/redo of `change`.
+  ## Move the folds, the named marks, the last Visual area, unless `change`
+  ## restores it, and the jump list across undo/redo of `change`.
   if b.rowsHeld > 0:
     return
   let visual = change.visualAcross == nil and b.lastVisual.isSome
-  if not visual and b.rowsMovedHook == nil and b.foldState.folds.len == 0:
+  if not visual and b.rowsMovedHook == nil and b.foldState.folds.len == 0 and
+      b.namedMarks == default(NamedMarks):
     return
   var rows: seq[RowSpan]
   for r in change.savedRows:
@@ -2953,13 +2954,6 @@ proc follow(
     b.moveNamedMarks(edit)
   if efDiagnostics in followers:
     b.moveDiagnostics(edit)
-
-func handedOver(pos: BufferPosition, move: RowMove): Option[BufferPosition] =
-  ## Where a named mark at `pos` goes across `move`; none when it goes.
-  if move.drops(pos.line):
-    none(BufferPosition)
-  else:
-    some(BufferPosition(line: pos.line.moved(move), column: pos.column))
 
 proc handOver(b: TextBuffer, rows: RowSpan, followers: set[EditFollower]) =
   ## Move what follows the rows across a filter handing its old rows' marks
@@ -3380,10 +3374,10 @@ proc followChange*(
             b.pendingSnapshotNotedRows[^1] != edit.start.line:
           b.pendingSnapshotNotedRows.add edit.start.line
         b.pendingSnapshotEdits.record(edit)
+    if recording and edits.len == 0 and b.pendingSnapshot.isSome:
+      # As `addNotedRows` does for a change that left the text as it was.
+      b.pendingSnapshotNotedRows.add getChangePosition(change).line
     b.followAll(edits, followers)
-    if recording and b.pendingSnapshot.isSome:
-      for rows in change.savedRows:
-        b.pendingSnapshotRows.add rows
   if efSemantic in followers and not b.highlight.isNil:
     let seam = change.seamLine
     if seam >= 0:
@@ -3395,9 +3389,7 @@ proc followChange*(
   if efFolds in followers and indentFolds:
     b.followIndentFolds(change, undone)
 
-proc markAcross*(
-    b: TextBuffer, pos: BufferPosition, change: BufferChange
-): Option[BufferPosition] =
+func markAcross*(pos: BufferPosition, change: BufferChange): Option[BufferPosition] =
   ## Where a mark at `pos` goes across `change` as it is made; none when its
   ## row is deleted.
   result = some(pos)
@@ -3407,7 +3399,7 @@ proc markAcross*(
   for step in change.madeSteps:
     if topDown and step.edit.start.line > result.get.line:
       return
-    result = b.markAcrossEdit(result.get, step.edit)
+    result = markAcrossEdit(result.get, step.edit)
     if result.isNone:
       return
     if step.handOver.isSome:
@@ -3415,15 +3407,6 @@ proc markAcross*(
         result = result.get.handedOver(adjustMove(first, last, amount))
         if result.isNone:
           return
-
-func onFilterOutput(change: BufferChange, pos: BufferPosition): bool =
-  ## Whether `pos`, after `change`, is on the rows a filter in it handed the
-  ## marks on its old rows over to.
-  if change.kind == ckReplaceLines and change.replaceLinesRows == rrFilter:
-    for hunk in change.replaceLinesHunks:
-      if pos.line >= hunk.start and
-          pos.line < hunk.start + min(hunk.oldText.len, hunk.newText.len):
-        return true
 
 var awaitedReportIds = 0
 
@@ -3782,7 +3765,6 @@ proc captureSnapshotIfNeeded*(b: TextBuffer) {.inline.} =
     # after this and clones once; same-line edits never clone.
     b.pendingSnapshotMarkers = b.lineMarkers
     b.pendingSnapshotModifiedLines = b.modifiedLines
-    b.pendingSnapshotNamedMarks = b.namedMarks
     b.pendingSnapshotBookmarks = b.bookmarks
   # Capture modifiedLines snapshot for non-PieceTable backends (once per undo entry).
   # PieceTable diffs pendingSnapshotModifiedLines into a ckSnapshot delta instead.
@@ -3804,10 +3786,10 @@ proc takePendingSnapshotEdits*(b: TextBuffer): CowSeq[SpanEdit] =
   if b.pendingSnapshotEdits.len > 0:
     result = initCowSeq(move(b.pendingSnapshotEdits))
 
-proc takePendingSnapshotRows*(b: TextBuffer): CowSeq[RowSpan] =
-  ## Move rewritten rows since the snapshot into its undo entry; nil when none.
-  if b.pendingSnapshotRows.len > 0:
-    result = initCowSeq(move(b.pendingSnapshotRows))
+proc snapshotRowsOf*(rows: sink seq[RowSpan]): CowSeq[RowSpan] =
+  ## Saved rows for a snapshot undo entry; nil when none.
+  if rows.len > 0:
+    result = initCowSeq(rows)
 
 proc takePendingSnapshotNotedRows*(b: TextBuffer): CowSeq[int] =
   ## Move the rows to note since the snapshot into its undo entry; nil when
@@ -3825,12 +3807,10 @@ proc discardPendingSnapshot*(b: TextBuffer) {.inline.} =
   b.editTextIdBefore = UnknownTextId
   b.pendingSnapshotMarkers.clear()
   b.pendingSnapshotModifiedLines.setLen(0)
-  b.pendingSnapshotNamedMarks = default(NamedMarks)
   b.pendingSnapshotBookmarks.setLen(0)
   # Released, not truncated: one large edit would otherwise leave its capacity
   # on the buffer for good.
   b.pendingSnapshotEdits = @[]
-  b.pendingSnapshotRows = @[]
   b.pendingSnapshotNotedRows = @[]
   b.hasPendingModifiedLinesSnapshot = false
   b.pendingModifiedLinesSnapshot.setLen(0)
@@ -3912,6 +3892,96 @@ proc refundReloadUndoBudget*(b: TextBuffer, entry: BufferChange) =
   b.reloadUndoLines -= entry.reloadChargeLines
   b.reloadUndoBytes -= entry.reloadChargeBytes
 
+proc settleRows*(t: var BufferTransaction) =
+  ## Have the next edit save rows of its own.
+  t.settled = t.rows.len
+
+proc settleRows*(b: TextBuffer) =
+  ## Have the next edit of the open transaction, if any, save rows of its own.
+  if b.currentTransaction.isSome:
+    b.currentTransaction.get.settleRows()
+
+proc beginTyping*(b: TextBuffer) =
+  ## Typing starts in the open transaction. Vim saves rows for it once, so from
+  ## here a line break added or taken back within the rows last saved only
+  ## grows or shrinks them.
+  if b.currentTransaction.isSome and not b.currentTransaction.get.typing:
+    b.currentTransaction.get.typing = true
+    b.currentTransaction.get.settleRows()
+
+proc setSavedRows*(b: TextBuffer, rows: sink seq[RowSpan]) =
+  ## Have the open transaction save `rows`, in the order redo meets them, not
+  ## those its changes so far tell.
+  b.currentTransaction.get.rows = rows
+
+func grow(saved: var RowSpan, rows: RowSpan): bool =
+  ## Take `rows`, saved next, into `saved`; false when they reach out of it.
+  result =
+    rows.start >= saved.start and rows.start + rows.before <= saved.start + saved.after
+  if result:
+    saved.after += rows.after - rows.before
+
+func covering(first, next: RowSpan): RowSpan =
+  ## The one span that `first` and then `next` rewrite between them.
+  let
+    start = min(first.start, next.start)
+    reach = max(first.start + first.after, next.start + next.before) - start
+  RowSpan(
+    start: start,
+    before: reach + first.before - first.after,
+    after: reach + next.after - next.before,
+  )
+
+proc saveJoined(t: var BufferTransaction, rows: RowSpan) =
+  ## Save `rows`, which drop more than the typing saved last holds, as one span
+  ## with those they overlap. Vim's undo fails there (E340).
+  var joined = t.rows.pop.covering(rows)
+  while t.rows.len > t.settled and joined.start <= t.rows[^1].start + t.rows[^1].after and
+      t.rows[^1].start <= joined.start + joined.before:
+    joined = t.rows.pop.covering(joined)
+  t.rows.add joined
+
+proc saveRows(t: var BufferTransaction, change: BufferChange) =
+  ## Note the rows `change` saved, or grow those saved for the typing going on.
+  for rows in change.savedRows:
+    let growing = t.typing and t.rows.len > t.settled
+    if growing and t.unsaved:
+      # Wherever they are, as Vim's u_getbot counts the lines.
+      let after = t.rows[^1].after + rows.after - rows.before
+      if after >= 0:
+        t.rows[^1].after = after
+      else:
+        t.saveJoined(rows)
+    elif not (growing and t.rows[^1].grow(rows)):
+      t.rows.add rows
+
+template withoutSavingRows*(b: TextBuffer, body: untyped) =
+  ## Run `body`, typing for which Vim calls no u_save: the lines it adds or
+  ## drops count for the rows saved last.
+  if b.currentTransaction.isSome:
+    b.currentTransaction.get.unsaved = true
+  try:
+    body
+  finally:
+    if b.currentTransaction.isSome:
+      b.currentTransaction.get.unsaved = false
+
+proc savedRowsCount*(b: TextBuffer): int =
+  ## How many rows the open transaction has saved so far; see joinSavedRows.
+  if b.currentTransaction.isSome:
+    result = b.currentTransaction.get.rows.len
+
+proc joinSavedRows*(b: TextBuffer, first: int) =
+  ## Have the rows the open transaction saved from the `first` on count as
+  ## saved once, for edits that replace one span. Typing may still grow them.
+  if b.currentTransaction.isNone:
+    return
+  template rows(): untyped =
+    b.currentTransaction.get.rows
+
+  while rows.len > first + 1 and rows[first].grow(rows[first + 1]):
+    rows.delete(first + 1)
+
 proc pushUndoChange*(b: TextBuffer, change: BufferChange, foldJoin = fjNone) =
   ## Add a change to the undo stack (or current transaction)
   ## Always increments changeSeq to mark buffer as modified. Rows the change
@@ -3956,17 +4026,6 @@ proc pushUndoChange*(b: TextBuffer, change: BufferChange, foldJoin = fjNone) =
         join.get.acrossJoin(visualBefore.get.cursor, keepDropped = true),
       )
 
-  # A filter keeps the marks on the rows its output takes. Undo and redo drop
-  # every mark on those rows and put back the saved ones, as Vim's u_undoredo,
-  # so the kept ones go in the change though they end where they were.
-  var touchedMarks: set[char]
-  for name in 'a' .. 'z':
-    if marksBefore[name].isSome and b.namedMarks[name].isSome and
-        change.onFilterOutput(b.namedMarks[name].get):
-      touchedMarks.incl name
-
-  let namedMarkChanges = diffNamedMarks(marksBefore, b.namedMarks, touchedMarks)
-
   b.markChangedLines(change)
 
   if not b.inTransaction:
@@ -3976,7 +4035,6 @@ proc pushUndoChange*(b: TextBuffer, change: BufferChange, foldJoin = fjNone) =
   var changeWithSnapshot = change
   if needsBookmarkRestore:
     changeWithSnapshot.replaceLinesSavedBookmarks = bookmarksBefore
-  changeWithSnapshot.namedMarkChanges = namedMarkChanges
   changeWithSnapshot.startSeq = preSeq
   changeWithSnapshot.endSeq = postSeq
   changeWithSnapshot.textIdBefore = b.editTextIdBefore
@@ -4000,6 +4058,7 @@ proc pushUndoChange*(b: TextBuffer, change: BufferChange, foldJoin = fjNone) =
     if changeWithSnapshot.textIdBefore != t.lastTextId:
       t.chained = false
     t.lastTextId = b.textId
+    t.saveRows(change)
     t.changes.add(changeWithSnapshot)
   elif b.pendingSnapshot.isSome:
     # PieceTable: convert to O(1) snapshot undo entry
@@ -4018,10 +4077,9 @@ proc pushUndoChange*(b: TextBuffer, change: BufferChange, foldJoin = fjNone) =
           computeDelta(b.pendingSnapshotModifiedLines, b.modifiedLines),
         snapshotBookmarks: b.pendingSnapshotBookmarks,
         snapshotEdits: b.takePendingSnapshotEdits(),
-        snapshotRows: b.takePendingSnapshotRows(),
+        snapshotRows: snapshotRowsOf(change.savedRowSpans),
         snapshotNotedRows: b.takePendingSnapshotNotedRows(),
-        namedMarkChanges:
-          diffNamedMarks(b.pendingSnapshotNamedMarks, b.namedMarks, touchedMarks),
+        marksAcross: marksBefore.savedMarks,
         visualAcross: visualBefore.boxed,
       )
     )
@@ -4030,6 +4088,7 @@ proc pushUndoChange*(b: TextBuffer, change: BufferChange, foldJoin = fjNone) =
   else:
     # Add directly to undo stack
     changeWithSnapshot.id = b.allocateChangeId()
+    changeWithSnapshot.marksAcross = marksBefore.savedMarks
     changeWithSnapshot.visualAcross = visualBefore.boxed
     b.undoStack.addLast(changeWithSnapshot)
 

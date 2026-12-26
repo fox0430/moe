@@ -68,6 +68,7 @@ proc openTypingSession*(buffer: TextBuffer, state: EditorState): string =
     return ""
   if buffer.inTransaction:
     buffer.moveUnchangedTransaction(state.cursor)
+    buffer.beginTyping()
     return ""
   let error =
     if state.mode == EditorMode.Replace:
@@ -77,6 +78,7 @@ proc openTypingSession*(buffer: TextBuffer, state: EditorState): string =
   if error.len > 0:
     "Failed to begin transaction: " & error
   else:
+    buffer.beginTyping()
     ""
 
 proc markAutoIndented(
@@ -122,17 +124,21 @@ proc emptyLinesForChange*(
       getLineIndent(buffer.getLine(startLine))
     else:
       ""
-  # Recorded where typing starts, which `g;` goes back to.
-  let emptied = buffer.replaceLines(
-    startLine,
-    min(endLine, buffer.len - 1) - startLine + 1,
-    [indent],
-    column = indent.len,
-  )
+  # The rest of the lines go first, on their own, as Vim's op_delete saves
+  # them: undo keeps what is on the line left.
+  let rest = min(endLine, buffer.len - 1) - startLine
+  if rest > 0:
+    let dropped = buffer.replaceLines(startLine + 1, rest, [])
+    if dropped.isErr:
+      return err(dropped.error)
+  let emptied = buffer.replaceLines(startLine, 1, [indent], column = indent.len)
   if emptied.isErr:
     return err(emptied.error)
   buffer.markAutoIndented(state, startLine, autoIndent)
   state.cursor = BufferPosition(line: startLine, column: indent.len)
+  if buffer.currentTransaction.isSome:
+    # Where typing starts, which `g;` goes back to.
+    buffer.currentTransaction.get.changedAt = some(state.cursor)
   ok(())
 
 proc indentSteps(state: EditorState, buffer: TextBuffer): tuple[tabStop, shift: int] =
@@ -222,7 +228,13 @@ proc joinLineAbove(buffer: TextBuffer, state: EditorState): Result[void, string]
   ## started on the line starts where the two meet, as Vim's Insstart does,
   ## and a stop right of there comes back to it.
   let line = state.cursor.line
-  let joined = buffer.joinWithNextLine(line - 1)
+  var joined: Result[BufferPosition, string]
+  if state.insertStart.at.line == line:
+    joined = buffer.joinWithNextLine(line - 1)
+  else:
+    # Vim's ins_bs saves only on the line typing started on.
+    buffer.withoutSavingRows:
+      joined = buffer.joinWithNextLine(line - 1)
   if joined.isErr:
     return err(joined.error)
   state.cursor = joined.get
@@ -402,8 +414,10 @@ proc insertNewline*(buffer: TextBuffer, state: EditorState) =
       else:
         ""
     let textToInsert = "\n" & middleIndent & "\n" & closeIndent
-    let insertResult =
-      buffer.insertText(pos, textToInsert, foldJoin = state.typedJoin(fjPasted))
+    var insertResult: Result[(), string]
+    buffer.withoutSavingRows:
+      insertResult =
+        buffer.insertText(pos, textToInsert, foldJoin = state.typedJoin(fjPasted))
     if insertResult.isErr:
       state.statusMessage = insertResult.error
       return
@@ -443,8 +457,10 @@ proc insertNewline*(buffer: TextBuffer, state: EditorState) =
     if cut.isErr:
       state.statusMessage = cut.error
       return
-  let insertResult =
-    buffer.insertText(at, "\n" & newLineIndent, foldJoin = state.typedJoin(fjTyped))
+  var insertResult: Result[(), string]
+  buffer.withoutSavingRows:
+    insertResult =
+      buffer.insertText(at, "\n" & newLineIndent, foldJoin = state.typedJoin(fjTyped))
   if insertResult.isErr:
     state.statusMessage = insertResult.error
     return
