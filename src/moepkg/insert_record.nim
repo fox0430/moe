@@ -247,11 +247,14 @@ proc clearUntouchedAutoIndent*(buffer: TextBuffer, line: int): Result[bool, stri
 
 proc noteMove(state: EditorState) =
   ## The cursor moved without typing: the record ends, and the auto-indent
-  ## nothing was typed after comes off the line if the cursor left it.
+  ## nothing was typed after comes off the line if the cursor left it. What is
+  ## typed next saves rows of its own for undo. That is settled here, not in
+  ## stopArrow, which can run after the edit.
   state.closeInsertRecord()
   state.insertStart.moved = true
   let buffer = state.activeWindow.buffer
   if not buffer.isNil:
+    buffer.settleRows()
     let untouched = buffer.untouchedAutoIndent(state)
     if untouched.isSome and untouched.get != state.cursor.line:
       let cleared = buffer.clearUntouchedAutoIndent(untouched.get)

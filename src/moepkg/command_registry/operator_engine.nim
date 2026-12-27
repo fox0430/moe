@@ -361,7 +361,8 @@ proc setPendingOperator*(
 proc namedMarkPosition*(
     ctx: CommandContext, name: char
 ): Result[BufferPosition, string] =
-  ## Resolve a buffer-local mark, clamping its column after line replacements.
+  ## Resolve a buffer-local mark. Edits within a line do not move marks, so its
+  ## column may be past the end of the line and is clamped.
   if name notin {'a' .. 'z'}:
     return err("Invalid mark (use a-z)")
   let mark = ctx.buffer.namedMarks[name]

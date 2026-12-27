@@ -821,6 +821,7 @@ proc middleClickPaste(e: Editor, row, col: int) =
     if insertTransaction.isErr:
       e.notify("Paste failed: " & insertTransaction.error, nlError)
       return
+    activeBuffer.beginTyping()
     e.setMode(EditorMode.Insert)
   else:
     # Into the typing session, which a move ended and the first input that

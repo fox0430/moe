@@ -1600,6 +1600,9 @@ proc applyTextEdits*(
     let txr = buffer.beginTransaction("LSP TextEdits")
     if txr.isErr:
       return err("Failed to begin transaction: " & txr.error)
+  defer:
+    # Not typed, so typing in the transaction joined saves rows of its own.
+    buffer.settleRows()
 
   # Sort edits in reverse order (back to front), keeping the original index
   # as a tiebreaker for same-position edits (see compareTextEditReverse)

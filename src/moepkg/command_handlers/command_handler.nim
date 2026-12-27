@@ -29,7 +29,7 @@ import std/[options, os, strutils]
 import pkg/results
 
 import ../[modes, command_line, command_config, command_registry, path_key]
-import ../buffer/[core, edit, search, undo]
+import ../buffer/[core, edit, search, undo, span_edit]
 import ../setting_options
 from ../syntax/tokenizer import SourceLanguage, getSourceLanguage
 import handler_types, handler_result, ex_range
@@ -502,6 +502,17 @@ proc writeSubstitution(buffer: TextBuffer, spans: seq[LineEdit]): Result[void, s
     let replaceResult = buffer.replaceLineSpans(spans)
     if replaceResult.isErr:
       return err(replaceResult.error)
+    # As Vim saves them: the pieces broken off go in above what is left, one by
+    # one.
+    var
+      rows: seq[RowSpan]
+      shift = 0
+    for s in spans:
+      let added = s.insert.len - s.delete
+      for i in 0 ..< added:
+        rows.add RowSpan(start: s.start + shift + i, after: 1)
+      shift += added
+    buffer.setSavedRows(rows)
   if txr.isErr:
     return err(txr.error)
   ok()

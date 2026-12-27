@@ -1987,6 +1987,26 @@ suite "Buffer - Batch Partial Failure Recovery (count>1)":
     check r2.isOk
     check b.getLine(0) == "abc X"
 
+  test "a failed undo(count) or redo(count) keeps the named marks":
+    for backend in BufferBackend:
+      let b = newTextBuffer("a\nb", backend = backend)
+      let bad = BufferChange(kind: ckInsertLine, insertLineIdx: 999)
+      check b.insertText(BufferPosition(line: 1), "x\n").isOk
+      # Undo drops this one with its row; redo cannot tell where it was.
+      b.namedMarks['c'] = some(BufferPosition(line: 1))
+      b.undoStack.addFirst(bad)
+      check b.undo(2).isErr
+      check b.namedMarks['c'] == some(BufferPosition(line: 1))
+
+      discard b.undoStack.popFirst()
+      check b.undo().isOk
+      check b.deleteLine(0).isOk
+      check b.undo().isOk
+      b.namedMarks['d'] = some(BufferPosition(line: 0))
+      b.redoStack.addFirst(bad)
+      check b.redo(2).isErr
+      check b.namedMarks['d'] == some(BufferPosition(line: 0))
+
 suite "Buffer - Transaction Cursor Cache Staleness":
   test "redo of a transaction does not reuse a stale char->byte cache":
     # Default backend is GapBuffer, so a committed transaction is stored as a

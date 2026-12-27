@@ -100,11 +100,6 @@ func goesTopDown*(edits: openArray[SpanEdit]): bool =
 func isInsertion(edit: SpanEdit): bool =
   edit.oldEnd == edit.start
 
-func inLine*(edit: SpanEdit): bool =
-  ## Whether `edit` stays on one line with known columns.
-  not edit.guessed and edit.oldEnd.line == edit.start.line and
-    edit.newEnd.line == edit.start.line
-
 func rowsFrom(edit: SpanEdit, start: int): Option[RowSpan] =
   let
     before = edit.oldEnd.line - edit.start.line

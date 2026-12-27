@@ -68,8 +68,8 @@ proc inPreview*(e: Editor, pos: BufferPosition): BufferPosition =
 
   if not preview.isActive or preview.swap.isNone:
     return pos
-  result = preview.buffer.markAcross(pos, preview.swap.get).get(pos)
-  # A guessed line edit moves no column, so keep the cursor on the line.
+  result = pos.markAcross(preview.swap.get).get(pos)
+  # An edit within a line moves no column, so keep the cursor on what is left.
   let lastColumn = max(0, preview.buffer.getLine(result.line).charLen - 1)
   result.column = min(result.column, lastColumn)
 
@@ -84,7 +84,7 @@ proc inPreview*(e: Editor, view: ViewState): ViewState =
     let
       swap = preview.swap.get
       top = BufferPosition(line: view.topLine, column: 0)
-    result.topLine = preview.buffer.markAcross(top, swap).get(top).line
+    result.topLine = top.markAcross(swap).get(top).line
     if preview.buffer.lineBefore(swap, view.topLine) !=
         preview.buffer.getLine(result.topLine):
       result.topWrapOffset = 0

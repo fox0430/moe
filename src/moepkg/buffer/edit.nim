@@ -636,11 +636,9 @@ proc rowAcross*(swap: NoUndoSwap, index: int): int =
     shift += hunk.newText.len - hunk.oldText.len
   index + shift
 
-proc markAcross*(
-    b: TextBuffer, pos: BufferPosition, swap: NoUndoSwap
-): Option[BufferPosition] =
+func markAcross*(pos: BufferPosition, swap: NoUndoSwap): Option[BufferPosition] =
   ## Where `swap` took a mark at `pos`; none when it dropped its row.
-  b.markAcross(pos, swap.change)
+  pos.markAcross(swap.change)
 
 proc deleteAllLines*(b: TextBuffer): Result[(), string] =
   ## Delete every line, leaving one empty line. The empty line is added below
@@ -838,7 +836,8 @@ proc replaceSpan*(
 ): Result[(), string] =
   ## Replace the text from `first` up to `last` (exclusive) with `text`, as
   ## Neovim's nvim_buf_set_text does for an API edit: the windows and jumps on
-  ## the buffer follow the span replaced as a whole.
+  ## the buffer follow the span replaced as a whole, and undo saves it once.
+  let savedBefore = b.savedRowsCount
   var replaced = SpanEdit(start: first, oldEnd: first, newEnd: first)
   b.replacingSpan(replaced):
     if first < last:
@@ -864,6 +863,7 @@ proc replaceSpan*(
       if inserted.isErr:
         return err("Failed to insert text: " & inserted.error)
       replaced.newEnd = inserted.get.insertEnd
+  b.joinSavedRows(savedBefore)
   ok(())
 
 proc splitLine*(b: TextBuffer, pos: BufferPosition): Result[(), string] =

@@ -902,6 +902,12 @@ proc typeAgain(e: Editor, queued: QueuedKey): ReplayOutcome =
       TypedInput(kind: tiKey, key: KeyCombo(isSpecial: true, special: skEnter))
     else:
       repeated.typed[step]
+  if typed.kind != tiKey:
+    # As every input that types; a key does so where it runs.
+    let error = e.activeBuffer.openTypingSession(e.state)
+    if error.len > 0:
+      e.state.statusMessage = error
+      return roAbort
   case typed.kind
   of tiKey:
     e.keyRouter.typeahead.addFirst QueuedKey(

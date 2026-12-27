@@ -4645,6 +4645,24 @@ suite "handlePasteText":
     # Cursor advances by rune count: 4 runes inserted
     check e.windowManager.windows[0].cursor.column == 9
 
+suite "A middle click from Normal starts typing":
+  test "undo keeps the marks when its line break is taken back":
+    withFakePrimary("x\n"):
+      for i in 0 .. 2:
+        let e = createTestEditorForMiddleClick("abc\nd\ne\n")
+        e.middleClickInWindow()
+        check e.state.mode == EditorMode.Insert
+        check e.activeBuffer.len == 4
+        for key in ["<Backspace>", "<Escape>"]:
+          discard e.handleKeyCombo(stringToKeyCombo(key).get)
+        check e.activeBuffer.len == 3
+        e.activeBuffer.namedMarks['a'] = some(BufferPosition(line: i))
+        discard e.handleKeyCombo(stringToKeyCombo("u").get)
+        check e.activeBuffer.getLine(0) == "abc"
+        check e.activeBuffer.namedMarks['a'].isSome
+        if e.activeBuffer.namedMarks['a'].isSome:
+          check e.activeBuffer.namedMarks['a'].get.line == i
+
 suite "A paste ends the command being built":
   test "a bracketed paste":
     for keys in [@["2", "d"], @["f"], @["d", "i"], @["\"", "a"], @["2"], @["g"]]:

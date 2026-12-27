@@ -3227,9 +3227,9 @@ block namedMarks:
     doAssert state.cursor == BufferPosition(line: 3, column: 2)
     doAssert buf.insertText(BufferPosition(line: 3), "x").isOk
     discard press(handler, buf, state, "`a")
-    doAssert state.cursor == BufferPosition(line: 3, column: 3)
+    doAssert state.cursor == BufferPosition(line: 3, column: 2)
 
-  block followsDeleteRangeColumns:
+  block keepsColumnsAcrossDeleteRange:
     let buf = newTextBuffer()
     doAssert buf.insertText(BufferPosition(), "alpha beta gamma").isOk
     let handler = createTestHandler(buf)
@@ -3238,7 +3238,7 @@ block namedMarks:
     discard press(handler, buf, state, "ma")
     state.cursor.column = 0
     doAssert press(handler, buf, state, "dw").kind == nmrHandled
-    doAssert buf.namedMarks['a'] == some(BufferPosition(column: 5))
+    doAssert buf.namedMarks['a'] == some(BufferPosition(column: 11))
 
     let multi = newTextBuffer()
     doAssert multi.insertText(BufferPosition(), "abcdef\nuvwxyz\nend").isOk
