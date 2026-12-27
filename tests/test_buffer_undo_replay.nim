@@ -133,7 +133,7 @@ suite "Buffer - entry fields kept":
       toHashSet [
         "savedModifiedLines", "savedLineMarkers", "startSeq", "endSeq", "id",
         "textIdBefore", "textIdAfter", "marksAcross", "isReload", "reloadChangeList",
-        "reloadChargeLines", "reloadChargeBytes", "visualAcross", "kind",
+        "reloadChargeLines", "reloadChargeBytes", "visualAcross", "time", "kind",
       ]
 
     let reload = new ReloadChangeList
@@ -153,6 +153,7 @@ suite "Buffer - entry fields kept":
       reloadChargeLines: 7,
       reloadChargeBytes: 8,
       visualAcross: visual,
+      time: 9,
       savedModifiedLines: @[lmkModified],
     )
     var dst = BufferChange(kind: ckSnapshot)
@@ -168,6 +169,7 @@ suite "Buffer - entry fields kept":
     check dst.reloadChargeLines == 7
     check dst.reloadChargeBytes == 8
     check dst.visualAcross == visual
+    check dst.time == 9
     # The saved line arrays are for the kind they were saved for.
     check dst.savedModifiedLines.len == 0
 

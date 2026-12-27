@@ -48,12 +48,57 @@ func undoFollowers(change: BufferChange): set[EditFollower] =
   ## Followers undo/redo moves across `change`: all but wholesale-restored
   ## line arrays; only diagnostics for ckSnapshot, without semantic overlay.
   ## The folds, the named marks, the Visual area and the jump list move by
-  ## `rowsAcrossUndo` instead.
+  ## `rowsAcrossUndo` instead. An entry read from the undofile has no line
+  ## arrays saved, so they follow it.
   if change.kind == ckSnapshot:
     {efDiagnostics}
+  elif change.isRestored:
+    AllFollowers - {efSemantic, efFolds, efNamedMarks, efLastVisual, efRowsMoved}
   else:
     AllFollowers -
       {efLineArrays, efSemantic, efFolds, efNamedMarks, efLastVisual, efRowsMoved}
+
+proc restoredEntryFits*(b: TextBuffer, change: BufferChange, undone: bool): bool =
+  ## Whether the text holds the lines the read entry `change` replaces: its
+  ## new lines for an undo, its old ones for a redo. The undofile matched
+  ## the text it was read with, so only a wrong history fails this.
+  var d = 0
+  for hunk in change.replaceLinesHunks:
+    let (start, rows) =
+      if undone:
+        (hunk.start, hunk.newText.len)
+      else:
+        (hunk.start - d, hunk.oldText.len)
+    if start < 0 or start + rows > b.len:
+      return false
+    for i in 0 ..< rows:
+      let want =
+        if undone:
+          hunk.newText[i]
+        else:
+          hunk.oldText[i]
+      if b.getLine(start + i) != want:
+        return false
+    d += hunk.newText.len - hunk.oldText.len
+  true
+
+proc markRestoredRows(b: TextBuffer, change: BufferChange, undone: bool) =
+  ## Mark the rows the read entry `change` left changed, as its edits would
+  ## have: undone, its hunks turned around, each where it lands then.
+  var marking = BufferChange(kind: ckReplaceLines, replaceLinesRows: rrKeep)
+  if undone:
+    var d = 0
+    for hunk in change.replaceLinesHunks:
+      marking.replaceLinesHunks.add LineHunk(
+        start: hunk.start - d, oldText: hunk.newText, newText: hunk.oldText
+      )
+      d += hunk.newText.len - hunk.oldText.len
+  else:
+    marking.replaceLinesHunks = change.replaceLinesHunks
+  b.ensureModifiedLinesSize()
+  for line in modifiedLinesOf(marking):
+    if line in 0 ..< b.modifiedLines.len and b.modifiedLines[line] != lmkInserted:
+      b.modifiedLines[line] = lmkModified
 
 proc undoChange(
     b: TextBuffer, change: BufferChange, textOnly = false
@@ -96,6 +141,8 @@ proc undoChange(
     of ckReplaceLine:
       b.backendReplaceLine(change.replaceLineIdx, change.replaceLineOldText)
     of ckReplaceLines:
+      if change.replaceLinesRestored and not b.restoredEntryFits(change, undone = true):
+        return err("The undo history read does not match the text")
       for i in countdown(change.replaceLinesHunks.high, 0):
         let hunk = change.replaceLinesHunks[i]
         b.backendReplaceLines(hunk.start, hunk.newText.len, hunk.oldText)
@@ -144,9 +191,12 @@ proc undoChange(
       b.lineMarkers = change.savedLineMarkers
 
     # A rewritten span that gave rows up dropped their bookmarks and the
-    # reversed events cannot bring them back, so restore them wholesale.
-    if change.givesRowsUp:
+    # reversed events cannot bring them back, so restore them wholesale. A
+    # read entry saved none.
+    if change.givesRowsUp and not change.replaceLinesRestored:
       b.bookmarks = change.replaceLinesSavedBookmarks
+    if change.isRestored:
+      b.markRestoredRows(change, undone = true)
 
     # Ensure lineMarkers and modifiedLines stay in sync after undo operations
     b.ensureMarkersSize()
@@ -223,6 +273,83 @@ proc moveUnchangedTransaction*(b: TextBuffer, cursorPos: BufferPosition) =
   if b.currentTransaction.isSome and b.currentTransaction.get.changes.len == 0:
     b.currentTransaction.get.cursorPos = some(cursorPos)
 
+proc assembledEntry(
+    b: TextBuffer, transaction: var BufferTransaction, consume: bool
+): BufferChange =
+  ## The entry `transaction`, which has changes, commits as: one O(1)
+  ## snapshot for the PieceTable, else one holding the changes. `consume`
+  ## moves the changes and the pending snapshot's parts into it, as the
+  ## commit does; else they are copied, for a transaction still open.
+  let firstChangePos = getChangePosition(transaction.changes[0])
+  var rows =
+    if consume:
+      move(transaction.rows)
+    else:
+      transaction.rows
+  # Rows typing left as many as it found move nothing.
+  rows.keepItIf(it.before != it.after)
+  if b.pendingSnapshot.isSome:
+    let ranges =
+      if transaction.chained and transaction.lastTextId == b.textId and
+          transaction.startTextId == b.pendingSnapshotTextId:
+        transaction.changes.rowsOfAll
+      else:
+        everyRow(b.pendingSnapshot.get.lineCount, b.len)
+    result = BufferChange(
+      kind: ckSnapshot,
+      snapshotData: b.pendingSnapshot.get,
+      snapshotCursorPos: transaction.cursorPos.get(firstChangePos),
+      snapshotLineMarkers: b.pendingSnapshotMarkers,
+      modifiedLinesDelta: computeDelta(b.pendingSnapshotModifiedLines, b.modifiedLines),
+      snapshotBookmarks: b.pendingSnapshotBookmarks,
+      snapshotRanges: initCowSeq(ranges),
+      textIdBefore: b.pendingSnapshotTextId,
+      snapshotRows: snapshotRowsOf(move(rows)),
+      marksAcross: transaction.namedMarksBefore.savedMarks,
+      visualAcross: transaction.lastVisualBefore.boxed,
+    )
+    if consume:
+      result.snapshotEdits = b.takePendingSnapshotEdits()
+      result.snapshotNotedRows = b.takePendingSnapshotNotedRows()
+    else:
+      result.snapshotEdits = initCowSeq(b.pendingSnapshotEdits)
+      result.snapshotNotedRows = initCowSeq(b.pendingSnapshotNotedRows)
+  else:
+    result = BufferChange(
+      kind: ckTransaction,
+      transactionDescription: transaction.description,
+      transactionCursorPos: transaction.cursorPos,
+      # Undoing the changes gives the start back only if nothing they do not
+      # hold was written between or after them.
+      textIdBefore:
+        if transaction.chained and transaction.lastTextId == b.textId:
+          transaction.startTextId
+        else:
+          UnknownTextId,
+      transactionRows: some(move(rows)),
+      marksAcross: transaction.namedMarksBefore.savedMarks,
+      visualAcross: transaction.lastVisualBefore.boxed,
+    )
+    # Moved when committed: the changes hold one entry per inner change, so
+    # copying them costs as much as the transaction itself.
+    if consume:
+      result.transactionChanges = move(transaction.changes)
+    else:
+      result.transactionChanges = transaction.changes
+  # changeSeq was inc'd once per inner change in pushUndoChange; the ends let
+  # undo() and redo() restore it in one step.
+  result.startSeq = transaction.startSeq
+  result.endSeq = b.changeSeq
+  result.textIdAfter = b.textId
+  result.time = unixNow()
+
+proc openTransactionEntry*(b: TextBuffer): Option[BufferChange] =
+  ## The entry the open transaction would commit as now, none if it has no
+  ## changes: the undofile keeps a save in Insert mode as one entry.
+  if b.inTransaction and b.currentTransaction.isSome and
+      b.currentTransaction.get.changes.len > 0:
+    return some(b.assembledEntry(b.currentTransaction.get, consume = false))
+
 proc commitTransaction*(b: TextBuffer): Result[(), string] =
   ## Commit the current transaction
   ## Returns error if no transaction is in progress
@@ -235,72 +362,20 @@ proc commitTransaction*(b: TextBuffer): Result[(), string] =
   b.inTransaction = false
   b.currentTransaction = none(BufferTransaction)
   b.forgetSavedRows()
-  # Rows typing left as many as it found move nothing.
-  transaction.rows.keepItIf(it.before != it.after)
 
   # Add transaction as a single undo entry if it has changes
   if transaction.changes.len > 0:
-    let firstChangePos = getChangePosition(transaction.changes[0])
-    # changeSeq was inc'd once per inner change in pushUndoChange. Snapshot the
-    # post-commit value so undo() can restore the pre-transaction state in one
-    # step, regardless of inner change count.
-    let preTxnSeq = transaction.startSeq
-    let postTxnSeq = b.changeSeq
-    b.noteChangePosition(transaction.changedAt.get(firstChangePos))
-    if b.pendingSnapshot.isSome:
-      # PieceTable: single O(1) snapshot undo entry for entire transaction
-      b.undoStack.addLast(
-        BufferChange(
-          startSeq: preTxnSeq,
-          endSeq: postTxnSeq,
-          id: b.allocateChangeId(),
-          textIdBefore: b.pendingSnapshotTextId,
-          textIdAfter: b.textId,
-          kind: ckSnapshot,
-          snapshotData: b.pendingSnapshot.get,
-          snapshotCursorPos:
-            if transaction.cursorPos.isSome:
-              transaction.cursorPos.get
-            else:
-              firstChangePos,
-          snapshotLineMarkers: b.pendingSnapshotMarkers,
-          modifiedLinesDelta:
-            computeDelta(b.pendingSnapshotModifiedLines, b.modifiedLines),
-          snapshotBookmarks: b.pendingSnapshotBookmarks,
-          snapshotEdits: b.takePendingSnapshotEdits(),
-          snapshotRows: snapshotRowsOf(move(transaction.rows)),
-          snapshotNotedRows: b.takePendingSnapshotNotedRows(),
-          marksAcross: transaction.namedMarksBefore.savedMarks,
-          visualAcross: transaction.lastVisualBefore.boxed,
-        )
-      )
+    b.noteChangePosition(
+      transaction.changedAt.get(getChangePosition(transaction.changes[0]))
+    )
+    let snapshot = b.pendingSnapshot.isSome
+    var entry = b.assembledEntry(transaction, consume = true)
+    entry.id = b.allocateChangeId()
+    b.undoStack.addLast(move entry)
+    if snapshot:
       # Pending snapshot state is now consumed into the entry; reset it all.
       b.discardPendingSnapshot()
-    else:
-      let transactionChange = BufferChange(
-        startSeq: preTxnSeq,
-        endSeq: postTxnSeq,
-        id: b.allocateChangeId(),
-        # Undoing the changes gives the start back only if nothing they do not
-        # hold was written between or after them.
-        textIdBefore:
-          if transaction.chained and transaction.lastTextId == b.textId:
-            transaction.startTextId
-          else:
-            UnknownTextId,
-        textIdAfter: b.textId,
-        kind: ckTransaction,
-        transactionChanges: move(transaction.changes),
-        transactionDescription: transaction.description,
-        transactionCursorPos: transaction.cursorPos,
-        transactionRows: some(move(transaction.rows)),
-        marksAcross: transaction.namedMarksBefore.savedMarks,
-        visualAcross: transaction.lastVisualBefore.boxed,
-      )
-      b.undoStack.addLast(transactionChange)
-    # Note: changeSeq was inc'd per inner change in pushUndoChange; preTxnSeq /
-    # postTxnSeq above let undo() / redo() restore changeSeq atomically.
-    # Note: redoStack was already cleared by the first change in pushUndoChange
+    # Note: redoStack was already cleared by the first change in pushUndoChange.
   else:
     # Zero-change transaction: beginTransaction captured a pending snapshot that
     # no undo entry consumes here. Discard it so the next edit's ckSnapshot
@@ -531,14 +606,24 @@ proc joinedSnapshot(b: TextBuffer, first: int): BufferChange =
     edits = entry(0).snapshotEdits
     rows = entry(0).snapshotRows
     noted = entry(0).snapshotNotedRows
+    chained = true
+    parts = @[entry(0).rowsOf]
   for k in 1 ..< count:
+    chained = chained and entry(k).textIdBefore == entry(k - 1).textIdAfter
+    parts.add entry(k).rowsOf
     for i in 0 ..< entry(k).snapshotEdits.len:
       edits.add entry(k).snapshotEdits[i]
     for i in 0 ..< entry(k).snapshotRows.len:
       rows.add entry(k).snapshotRows[i]
     for i in 0 ..< entry(k).snapshotNotedRows.len:
       noted.add entry(k).snapshotNotedRows[i]
-  let head = entry(0)
+  let
+    head = entry(0)
+    ranges =
+      if chained:
+        composeAll(move parts)
+      else:
+        everyRow(head.snapshotData.lineCount, b.len)
   BufferChange(
     startSeq: head.startSeq,
     endSeq: entry(count - 1).endSeq,
@@ -554,8 +639,10 @@ proc joinedSnapshot(b: TextBuffer, first: int): BufferChange =
     snapshotEdits: edits,
     snapshotRows: rows,
     snapshotNotedRows: noted,
+    snapshotRanges: initCowSeq(ranges),
     marksAcross: head.marksAcross,
     visualAcross: head.visualAcross,
+    time: entry(count - 1).time,
   )
 
 proc joinedTransaction(entries: sink seq[BufferChange]): BufferChange =
@@ -571,9 +658,10 @@ proc joinedTransaction(entries: sink seq[BufferChange]): BufferChange =
     textIdBefore: before,
     textIdAfter: entries[^1].textIdAfter,
     kind: ckTransaction,
-    transactionChanges: entries,
     marksAcross: entries[0].marksAcross,
     visualAcross: entries[0].visualAcross,
+    time: entries[^1].time,
+    transactionChanges: entries,
   )
 
 proc joinUndoSince*(b: TextBuffer, point: UndoJoinPoint) =
@@ -612,6 +700,13 @@ proc joinUndoSince*(b: TextBuffer, point: UndoJoinPoint) =
     joined = joinedTransaction(move entries)
   b.undoStack.addLast(joined)
 
+const UnfitHistory* =
+  "The undo history read from the undo file does not match the text; " &
+  "it is dropped from here"
+
+const DriftedText* =
+  "The text was changed outside the undo history; it cannot be applied from here"
+
 proc undo*(b: TextBuffer, count: int = 1): Result[BufferPosition, string] =
   ## Undo the last 'count' changes (or all changes in a transaction group)
   ## Returns the suggested cursor position for the first undone change
@@ -640,24 +735,52 @@ proc undo*(b: TextBuffer, count: int = 1): Result[BufferPosition, string] =
 
     let change = b.undoStack.popLast()
 
+    if change.isRestored and not b.restoredEntryFits(change, undone = true):
+      # What was undone so far stays, as when the history runs out; the next
+      # undo meets this one first. When the text is the history's, the part
+      # read is what is wrong, so it goes with all it leads to.
+      if undoneChanges.len > 0:
+        b.undoStack.addLast(change)
+        break
+      if b.textId != change.textIdAfter:
+        # Not the entry's fault: it fits the text it was made for.
+        b.undoStack.addLast(change)
+        return err(DriftedText)
+      b.refundReloadUndoBudget(change)
+      while b.undoStack.len > 0:
+        b.refundReloadUndoBudget(b.undoStack.popLast())
+      # The history now starts at the text as it is.
+      b.baseTextId = b.textId
+      return err(UnfitHistory)
+
     # For snapshot undo: capture current (post) tree/markers before
     # restoring. modifiedLinesDelta is bidirectional, so the same delta drives
-    # the redo entry — no full-array recapture needed.
+    # the redo entry — no full-array recapture needed. A read entry turns into
+    # one the first time it is applied.
+    let convert = change.isRestored and b.backendKind == PieceTable
     var redoEntry =
       if change.kind == ckSnapshot:
         b.makeInverseSnapshotEntry(change)
+      elif convert:
+        b.restoredAsSnapshot(change)
       else:
         change
     # A snapshot gives its text back whole; replaying the inverse gives the
     # text before only from the text the entry left.
     let exact = change.kind == ckSnapshot or b.textId == change.textIdAfter
-    if change.kind == ckSnapshot:
+    if redoEntry.kind == ckSnapshot:
       redoEntry.textIdBefore = change.textIdBefore
       redoEntry.textIdAfter = b.textId
-    # For non-snapshot: save current modifiedLines and lineMarkers so redo can undo back
-    if change.kind != ckSnapshot:
+    # For non-snapshot: save current modifiedLines and lineMarkers so redo can
+    # undo back. A read entry's follow the hunks instead.
+    if change.kind != ckSnapshot and not change.isRestored:
       redoEntry.savedModifiedLines = b.modifiedLines
       redoEntry.savedLineMarkers = b.lineMarkers
+    let linesBefore =
+      if convert:
+        b.modifiedLines
+      else:
+        @[]
 
     let visualBefore = b.lastVisual
     let marksBefore = b.namedMarks
@@ -683,6 +806,13 @@ proc undo*(b: TextBuffer, count: int = 1): Result[BufferPosition, string] =
         b.undoStack.addLast(poppedOriginals[j])
       # Whatever the backend left keeps the new id it wrote with.
       return err("Undo failed: " & r.error)
+
+    if convert:
+      redoEntry.modifiedLinesDelta = computeDelta(b.modifiedLines, linesBefore)
+    if redoEntry.kind == ckSnapshot and redoEntry.textIdAfter != change.textIdAfter:
+      # It keeps a text with a write in it the rows do not tell of.
+      redoEntry.snapshotRanges =
+        initCowSeq(everyRow(b.len, redoEntry.snapshotData.lineCount))
 
     if change.reloadChangeList != nil:
       b.moveChangeListAcrossReload(change.reloadChangeList[], undone = true)
@@ -753,6 +883,8 @@ proc redoChange(
     of ckReplaceLine:
       b.backendReplaceLine(change.replaceLineIdx, change.replaceLineNewText)
     of ckReplaceLines:
+      if change.replaceLinesRestored and not b.restoredEntryFits(change, undone = false):
+        return err("The undo history read does not match the text")
       for hunk in change.replaceLinesHunks:
         b.backendReplaceLines(hunk.start, hunk.oldText.len, hunk.newText)
     of ckTransaction:
@@ -798,6 +930,9 @@ proc redoChange(
     if change.kind != ckSnapshot and change.savedLineMarkers.len > 0:
       b.lineMarkers = change.savedLineMarkers
 
+    if change.isRestored:
+      b.markRestoredRows(change, undone = false)
+
     # Ensure lineMarkers and modifiedLines stay in sync after redo operations
     b.ensureMarkersSize()
     b.ensureModifiedLinesSize()
@@ -809,6 +944,14 @@ proc redoChange(
     let e = getCurrentException()
     logError("buffer", "Redo operation failed: " & e.msg)
     return err("Failed to redo change: " & e.msg)
+
+proc undoText*(b: TextBuffer, change: BufferChange): Result[(), string] =
+  ## Undo `change` on `b`, the text alone: for a copy that holds nothing else.
+  b.undoChange(change, textOnly = true)
+
+proc redoText*(b: TextBuffer, change: BufferChange): Result[(), string] =
+  ## Redo `change` on `b`, the text alone, as `undoText`.
+  b.redoChange(change, textOnly = true)
 
 proc redo*(b: TextBuffer, count: int = 1): Result[BufferPosition, string] =
   ## Redo the last 'count' undone changes
@@ -838,22 +981,46 @@ proc redo*(b: TextBuffer, count: int = 1): Result[BufferPosition, string] =
 
     let change = b.redoStack.popLast()
 
+    if change.isRestored and not b.restoredEntryFits(change, undone = false):
+      # As in undo().
+      if redoneChanges.len > 0:
+        b.redoStack.addLast(change)
+        break
+      if b.textId != change.textIdBefore:
+        # Not the entry's fault: it fits the text it was made for.
+        b.redoStack.addLast(change)
+        return err(DriftedText)
+      b.refundReloadUndoBudget(change)
+      while b.redoStack.len > 0:
+        b.refundReloadUndoBudget(b.redoStack.popLast())
+      return err(UnfitHistory)
+
     # For snapshot redo: capture current (pre) tree/markers before
     # re-applying. modifiedLinesDelta is bidirectional, so the same delta drives
-    # the undo entry — no full-array recapture needed.
+    # the undo entry — no full-array recapture needed. A read entry turns into
+    # one the first time it is applied.
+    let convert = change.isRestored and b.backendKind == PieceTable
     var undoEntry =
       if change.kind == ckSnapshot:
         b.makeInverseSnapshotEntry(change)
+      elif convert:
+        b.restoredAsSnapshot(change)
       else:
         change
     let exact = change.kind == ckSnapshot or b.textId == change.textIdBefore
-    if change.kind == ckSnapshot:
+    if undoEntry.kind == ckSnapshot:
       undoEntry.textIdBefore = b.textId
       undoEntry.textIdAfter = change.textIdAfter
-    # For non-snapshot: save current modifiedLines and lineMarkers so undo can restore
-    if change.kind != ckSnapshot:
+    # For non-snapshot: save current modifiedLines and lineMarkers so undo can
+    # restore. A read entry's follow the hunks instead.
+    if change.kind != ckSnapshot and not change.isRestored:
       undoEntry.savedModifiedLines = b.modifiedLines
       undoEntry.savedLineMarkers = b.lineMarkers
+    let linesBefore =
+      if convert:
+        b.modifiedLines
+      else:
+        @[]
 
     let visualBefore = b.lastVisual
     let marksBefore = b.namedMarks
@@ -878,6 +1045,13 @@ proc redo*(b: TextBuffer, count: int = 1): Result[BufferPosition, string] =
       for j in countdown(poppedOriginals.len - 1, 0):
         b.redoStack.addLast(poppedOriginals[j])
       return err("Redo failed: " & r.error)
+
+    if convert:
+      undoEntry.modifiedLinesDelta = computeDelta(linesBefore, b.modifiedLines)
+    if undoEntry.kind == ckSnapshot and undoEntry.textIdBefore != change.textIdBefore:
+      # As in undo().
+      undoEntry.snapshotRanges =
+        initCowSeq(everyRow(undoEntry.snapshotData.lineCount, b.len))
 
     if change.reloadChangeList != nil:
       b.moveChangeListAcrossReload(change.reloadChangeList[], undone = false)

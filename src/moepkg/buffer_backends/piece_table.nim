@@ -90,6 +90,9 @@ type
     cachedLineCount: int
     cachedByteLen: int
 
+func lineCount*(snapshot: PieceTableSnapshot): int =
+  snapshot.cachedLineCount
+
 proc chunkBytes(value: string, lineStarts: seq[int]): int {.inline.} =
   sizeof(TextPieceBufferObj) + value.capacity + lineStarts.capacity * sizeof(int)
 
