@@ -19,7 +19,7 @@
 
 ## Tests for line_indent.nim: where `==` puts a line.
 
-import std/[options, strutils, unittest]
+import std/[monotimes, options, strutils, times, unittest]
 
 import pkg/results
 
@@ -69,9 +69,9 @@ template checkRebuilt(language: SourceLanguage, text: string) =
   check reindentAll(language, want.flattened) == want
   check reindentAll(language, want) == want
 
-template checkKept(language: SourceLanguage, text: string) =
+template checkKept(language: SourceLanguage, text: string, expandTab = true) =
   let want = text
-  check reindentAll(language, want) == want
+  check reindentAll(language, want, expandTab) == want
 
 suite "line indent: brackets":
   test "blocks, closers and what follows them":
@@ -230,6 +230,17 @@ suite "line indent: lines too deep come back":
     check reindentAll(
       langJava, "class A {\n  @Override\n        public void f() {\n  }\n}"
     ) == "class A {\n  @Override\n  public void f() {\n  }\n}"
+    check reindentAll(langJavaScript, "switch (a) {\n  case b:\n        c();\n}") ==
+      "switch (a) {\n  case b:\n    c();\n}"
+    for (language, text) in {
+      langJavaScript: "import {\n  a,\n  b,\n} from 'c';",
+      langJavaScript: "const {\n  a,\n  b,\n} = c;",
+      langGo: "func f() {\n  a := T{\n    b: 1,\n    c: 2,\n  }\n}",
+      langLua: "f(function()\n  a()\n  b()\nend)",
+    }:
+      var lines = text.splitLines
+      lines[2] = "    " & lines[2]
+      check reindentAll(language, lines.join("\n")) == text
     check reindentAll(langJava, "class A {\n  @B(c = \"d\")\n      void f() {\n  }\n}") ==
       "class A {\n  @B(c = \"d\")\n  void f() {\n  }\n}"
     check reindentAll(langRust, "#[derive(Debug)]\n    struct A {\n  b: C,\n}") ==
@@ -381,3 +392,564 @@ suite "line indent: lines whose move would change the code":
     checkKept langYaml, "  a: 1\n  b: 2"
     checkKept langYaml, "# c\n  - a\n  - b"
     checkKept langYaml, "\n  a: 1"
+
+suite "line indent: lines that may go on with the one above":
+  ## Nothing shows whether they do: they stay where either reading puts them,
+  ## and so does the statement after them.
+  test "a value or an operand broken after a comma or an operator":
+    checkKept langGo, "func f() {\n  return a,\n    b\n}"
+    checkKept langGo, "func f() {\n  a, b := c(),\n    d()\n  e()\n}"
+    checkKept langGo, "func f() {\n  return a *\n    b\n}"
+    checkKept langJavaScript, "function f() {\n  return a,\n    b;\n}"
+    checkKept langJavaScript, "function f() {\n  const x =\n    a ??\n    b;\n  c();\n}"
+    checkKept langJavaScript, "function f() {\n  x = a *\n    b;\n  c();\n}"
+    checkKept langJavaScript, "x = a\n  === b;\nc();"
+    checkKept langJavaScript, "a = {\n  foo:\n    bar,\n  b: c,\n};"
+    checkKept langLua, "x = a <\n  c\nd()"
+    checkKept langLua, "f(function()\n  local b, c = d,\n    e\n  g()\nend)"
+    checkKept langTypeScript, "type A = B &\n  C;\nd();"
+    checkKept langNim, "for a in 0 ..<\n    b:\n  c()"
+    checkKept langPython, "a = {\n  b:\n    c,\n  d: e,\n}"
+    checkKept langPython, "a(\n  \"b\"\n    \"c\",\n  d,\n)"
+
+  test "a { that starts a value":
+    checkKept langLua, "local a =\n  { b = 1 }\nc()"
+    checkKept langJavaScript, "const a =\n  { b: 1 };\nc();"
+    checkKept langC, "static const int a[] =\n  { 1, 2 };\nint b;"
+    checkKept langNim, "if a in\n    {1, 2}:\n  b()"
+
+  test "the item after one that goes on":
+    checkKept langRust,
+      "fn f() {\n  let a = A {\n    b: c\n      .d(),\n    e: f,\n  };\n}"
+    checkKept langRust,
+      "fn f() {\n  match a {\n    B => c\n      .d(),\n    E => f,\n  }\n}"
+    checkKept langC, "enum a {\n  B = 1 |\n    2,\n  C,\n};"
+
+  test "an argument after one that starts beside the bracket and goes on":
+    checkKept langC, "void f() {\n  foo(a, b +\n         c,\n      d);\n}"
+    checkKept langPython, "f(a, b +\n     c,\n  d)"
+
+  test "what a list of type parameters is followed by":
+    checkKept langCpp, "template <typename A,\n          typename B>\nclass C {\n};"
+    checkKept langRust, "fn f() -> Result<\n  A,\n  B,\n> {\n  c();\n}"
+    checkKept langCpp, "std::map<\n  A,\n  B\n> c;"
+    checkKept langTypeScript, "a().b<\n  C\n>();\nd();"
+
+  test "the block of a brace in the middle of a statement":
+    checkKept langTypeScript, "a = b\n  ? {\n      c: 1,\n    }\n  : d;\ne();"
+    checkKept langTypeScript, "type A =\n  | {\n    b: C\n  }\n  | D\ne();"
+    checkKept langRust,
+      "fn f() {\n  if a\n    || {\n      b()\n    }\n  {\n    c();\n  }\n}"
+
+suite "line indent: what words and marks mean in one language":
+  test "a call on the line after a closer":
+    checkKept langRust, "fn f() {\n  a(\n    b,\n  )\n  .unwrap();\n}"
+    checkKept langRust,
+      "fn f() {\n  match a {\n    A | B\n    | C => 1,\n    D => 2,\n  }\n}"
+
+  test "Lua operands under an if alone":
+    checkKept langLua, "if\n  a ~= b\n  or not c\nthen\n  d()\nend"
+
+  test "braces after a ]":
+    checkKept langCss, "a[href] {\n  transition: a 1s,\n    b 2s;\n  c: d;\n}"
+    checkKept langCpp,
+      "void f() {\n  g([&] {\n    int a = 1,\n        b = 2;\n    c();\n  });\n}"
+
+  test "using, lock and fixed":
+    checkKept langCpp, "using A = B<\n  C>;\nint d;"
+    checkKept langCsharp,
+      "class A {\n  void F() {\n    using (a)\n    using (b)\n    {\n      c();\n    }\n    d();\n  }\n}"
+
+  test "a key called local":
+    checkRebuilt langJavaScript, "a = {\n  local: 1,\n  b: 2,\n  c: 3,\n};"
+
+  test "an operator that starts a line without going on":
+    checkRebuilt langGo, "import (\n  \"a\"\n  . \"io\"\n)"
+    checkRebuilt langRust, "fn f() {\n  let a = 1;\n  |x| x + a\n}"
+
+  test "the body of a for over two closers":
+    checkRebuilt langGo,
+      "func f() {\n  for _, a := range []struct{ b int }{{\n    b: 1,\n  }, {\n    b: 2,\n  }} {\n    c(a)\n  }\n}"
+
+  test "a namespace with its brace on a line of its own":
+    checkKept langCpp, "namespace a\n{\nint b;\nint c;\n}"
+    checkKept langCpp, "namespace a\n{\n  int b;\n  int c;\n}"
+
+  test "labels":
+    checkKept langC, "void f() {\n  if (a)\n    b();\nout:\n  c();\n  d();\n}"
+
+  test "a switch that starts too far above to be read":
+    var text = "void f() {\n  switch (a) {"
+    for i in 0 ..< 500:
+      text.add "\n  case " & $i & ":\n    b();\n    break;"
+    checkKept langC, text & "\n  }\n}"
+
+  test "both branches of an #if with an if":
+    checkKept langC,
+      "void f() {\n#ifdef A\n  if (a)\n#else\n  if (b)\n#endif\n    c();\n  d();\n}"
+
+  test "GNU braces":
+    checkKept langC, "void\nf()\n{\n  if (a)\n    {\n      b();\n    }\n  c();\n}"
+
+  test "TOML keys under their table":
+    checkKept langToml, "[a]\n  b = 1\n  c = 2\n\n[d]\ne = 1"
+    checkRebuilt langToml, "a = [\n  1,\n  2,\n]"
+
+  test "a Python closer level with the items":
+    checkKept langPython, "a = [\n  1,\n  2,\n  ]\nb()"
+
+  test "code lined up less than a step past the bracket":
+    checkKept langC, "int a[] = {{ 1,\n           2 }};\nint b;"
+    checkKept langBash, "a=(b\n   c\n   d)\ne"
+
+  test "shell patterns level with the case":
+    checkKept langBash, "case $a in\nb)\n  c\n  ;;\nd)\n  e\n  ;;\nesac"
+
+suite "line indent: Nim statements":
+  test "a value on the line below":
+    for word in ["return", "discard", "raise", "yield"]:
+      checkKept langNim, "proc f() =\n  " & word & "\n    a(b)\n  c()"
+    checkKept langNim,
+      "proc f(): int =\n  return\n    if a:\n      1\n    else:\n      2\n\ng()"
+
+  test "after an enum that ends with a comma":
+    checkKept langNim, "type A = enum\n  b,\n  c,\n\nproc d() =\n  e()"
+
+  test "lists under a word":
+    checkRebuilt langNim, "import a except\n  b"
+    checkRebuilt langNim, "using\n  a: int"
+    checkRebuilt langNim, "type A = concept\n  a is b"
+
+  test "a routine as an argument":
+    checkKept langNim, "f(\n  proc(\n      a: int,\n      b: int,\n  ) =\n    c()\n)"
+
+  test "a header with a long string on its line":
+    checkRebuilt langNim, "if a == \"\"\"b\"\"\":\n  c()"
+
+  test "a quoted name ends no operator":
+    checkRebuilt langNim, "let a = `b`\nlet c = d"
+
+suite "line indent: comments":
+  test "level with the line below, or with the comment above":
+    checkKept langJavaScript, "a\n  .b()\n  // why\n  .c();\nd();"
+    checkKept langC, "int f() {\n  a(); // one\n       // two\n  b();\n}"
+    checkKept langGo, "func f() {\n  switch {\n  // one\n  case a:\n    b()\n  }\n}"
+
+  test "in place of any other":
+    checkRebuilt langPython, "def f():\n  # a\n  b()"
+    check reindentAll(langNim, "proc f() =\n## A.\n  b()") ==
+      "proc f() =\n  ## A.\n  b()"
+    checkRebuilt langGo, "func f() {\n  // a\n  b()\n  // c\n}"
+    check reindentAll(langC, "int f() {\n  a();\n      // b\n  c();\n}") ==
+      "int f() {\n  a();\n  // b\n  c();\n}"
+
+suite "line indent: words that mean more than one thing":
+  test "a Nim word after a comma":
+    checkKept langNim, "runTest \"a\",\n  proc() =\n    b()\nc()"
+    checkKept langNim, "foo a,\n  block:\n    b\nc()"
+    checkKept langNim, "echo a,\n  if b: c else: d\ne()"
+    checkKept langNim,
+      "proc f() =\n  check a,\n    case b\n    of c: d\n    else: e\n  g()"
+    # After an enum it is a statement.
+    checkKept langNim,
+      "type\n  A = enum\n    b = (1, \"c\"),\n    d,\n\nproc e() =\n  g()"
+
+  test "a label for goto in a switch":
+    checkKept langC,
+      "void f() {\n  switch (a) {\n    case 1:\n      b();\n    retry:\n      c();\n      d();\n  }\n}"
+    checkKept langC,
+      "void f() {\n  switch (a) {\n    case 1:\n    retry:\n      c();\n      d();\n  }\n}"
+    checkKept langC,
+      "void f() {\n  switch (a) {\n  case 1:\n    b();\nretry:\n    c();\n    d();\n  }\n}"
+    # That of a switch around the block is not its own.
+    checkKept langC,
+      "void f() {\n  switch (a) {\n  case 1: {\n    b();\nretry:\n    c();\n  }\n  }\n}"
+
+  test "a key called return":
+    checkRebuilt langJavaScript, "a = {\n  next: b,\n  return: c,\n  throw: d,\n};"
+    checkKept langJavaScript, "function f() {\n  return a,\n    b;\n}"
+
+  test "inline and extern functions are no namespaces":
+    checkRebuilt langCpp, "inline int f()\n{\n  return 1;\n}"
+    checkRebuilt langCpp, "inline int f() {\n  return 1;\n}"
+    checkRebuilt langC, "extern int f(int a)\n{\n  return 1;\n}"
+    checkRebuilt langCpp, "extern \"C\" int f() {\n  return 1;\n}"
+    checkKept langCpp, "inline namespace a {\nint b;\n}"
+    checkKept langCpp, "extern \"C\" {\nint b;\n}"
+    checkKept langCpp, "extern \"C\"\n{\nint b;\n}"
+    checkKept langCpp, "extern \"C\" { // c\nint b;\n}"
+    checkKept langCpp, "extern \"C\" /* a b */ {\nint b;\n}"
+    checkKept langCpp, "extern\"C\" {\nint b;\n}"
+    checkKept langCpp, "extern \"C\" // a b\n{\nint b;\n}"
+
+  test "items too deep in a list":
+    check reindentAll(langJavaScript, "export default {\n  a: b,\n      c: d,\n};") ==
+      "export default {\n  a: b,\n  c: d,\n};"
+    check reindentAll(langTypeScript, "export enum A {\n  B,\n      C,\n}") ==
+      "export enum A {\n  B,\n  C,\n}"
+    check reindentAll(langLua, "a.setup {\n  b = 1,\n      c = 2,\n}") ==
+      "a.setup {\n  b = 1,\n  c = 2,\n}"
+    checkKept langJavaScript, "export function f() {\n  a = b,\n    c = d;\n}"
+
+  test "statements of a function in a Lua table":
+    checkKept langLua,
+      "a.setup {\n  b = function()\n    c, d = e,\n      g\n    h()\n  end,\n  i = 1,\n}"
+
+  test "a condition over lines in the head of a C# using":
+    for word in ["if", "using", "lock", "fixed"]:
+      check reindentAll(langCsharp, word & " (\n      a ||\nb)") ==
+        word & " (\n      a ||\n      b)"
+
+suite "line indent: whether the line above has ended":
+  test "a method called return in an object":
+    checkRebuilt langJavaScript,
+      "const it = {\n  next: a,\n  return(v) { return b; },\n  throw(e) { throw e; },\n  c: d,\n};"
+    checkRebuilt langJavaScript,
+      "const it = {\n  return() {\n    a();\n  },\n  throw(e) {\n    b();\n  },\n};"
+    checkKept langJavaScript, "function f() {\n  return a,\n    b;\n}"
+
+  test "keys spelt as operators":
+    check reindentAll(langJavaScript, "a = {\n  b: 1,\n      in: 2,\n      as: 3,\n}") ==
+      "a = {\n  b: 1,\n  in: 2,\n  as: 3,\n}"
+    checkKept langTypeScript, "function f() {\n  const a = b\n    as C;\n}"
+
+  test "a generator method":
+    check reindentAll(langJavaScript, "class A {\n  a() {}\n      *b() {}\n}") ==
+      "class A {\n  a() {}\n  *b() {}\n}"
+    checkKept langJavaScript, "function f() {\n  const a = b\n    * c;\n}"
+
+  test "an operand that reads as a label":
+    checkKept langC, "int f() {\n  x = a ?\n    b:\n    c;\n  d();\n}"
+    checkKept langC, "int f() {\n  x = a ?\n    b ?\n    c:\n    d:\n    e;\n  g();\n}"
+    checkKept langC, "int f() {\n  a();\nout:\nerr:\n  b();\n}"
+
+  test "a shell group after a command in the background":
+    checkRebuilt langBash, "f() {\n  a &\n  { c; }\n  d\n}"
+    checkKept langBash, "f() {\n  a &&\n    { c; }\n  d\n}"
+
+suite "line indent: other places only for a reason":
+  test "a closer in a chain":
+    checkRebuilt langJavaScript,
+      "fetch(a)\n  .then((b) => {\n    c(b)\n  })\n  .catch((d) => {\n    e(d)\n  })"
+    checkRebuilt langRust,
+      "fn f() {\n  a\n    .map(|b| {\n      c(b)\n    })\n    .d();\n}"
+    checkKept langRust, "fn f() {\n  a(\n    b,\n  )\n  .unwrap();\n}"
+    # tsc counts the body from the statement.
+    checkKept langJavaScript, "a\n  .b((c) => {\n  d(c);\n})\n  .e();"
+    checkKept langNim,
+      "proc f() =\n  while a and\n      b(\n        c\n      )\n  :\n    d()"
+
+  test "a comment alone in a block":
+    checkRebuilt langScss, "a {\n  /* b */\n}"
+    checkKept langC, "class A {\nb:\n  // c\n\n  // d\n};"
+
+  test "a body after a directive":
+    checkRebuilt langC, "int f() {\n  if (a)\n#ifdef B\n    c();\n#endif\n  d();\n}"
+    checkRebuilt langC,
+      "int f() {\n  switch (a) {\n    case 1:\n#ifdef B\n      c();\n#endif\n  }\n}"
+
+  test "a body after a branch that ends in its header":
+    checkKept langC,
+      "int f() {\n#ifdef A\n  if (a)\n    b();\n  else\n#endif\n  c();\n}"
+    checkKept langC,
+      "int f() {\n#ifdef A\n  if (a)\n#else\n  if (b)\n#endif\n    c();\n}"
+
+  test "a comment as deep as a line that is too deep":
+    check reindentAll(langC, "int f() {\n  a();\n      // b\n      c();\n}") ==
+      "int f() {\n  a();\n  // b\n  c();\n}"
+    check reindentAll(
+      langC, "int f() {\n  a();\n      // b\n\n      // c\n      d();\n}"
+    ) == "int f() {\n  a();\n  // b\n\n  // c\n  d();\n}"
+    checkKept langJavaScript, "a\n    // b\n    // c\n    .d();"
+
+proc reindentOne(language: SourceLanguage, text: string, line: int): string =
+  ## `line` of `text` after `==` on it alone.
+  let buffer = newTextBuffer(text)
+  buffer.language = language
+  buffer.localIndent =
+    LocalIndent(tabStop: some(2), shiftWidth: some(2), expandTab: some(true))
+  buffer.updateHighlight()
+  check buffer.reindentLine(newState(), line).isOk
+  buffer.getLine(line)
+
+template checkTooDeep(language: SourceLanguage, text: string, at: int) =
+  ## `text` comes back when line `at` of it is two steps too deep.
+  let want = text
+  var lines = want.splitLines
+  lines[at] = "    " & lines[at]
+  check reindentAll(language, lines.join("\n")) == want
+
+suite "line indent: what a brace is around":
+  test "names going on in a block of the JS family":
+    for head in [
+      "foo: {", "x = new Promise((r) => {", "s.attr(\"class\", function (d) {",
+      "if (el.class) {", "f = (a) => {", "} else {", "{", "f(a.enum, () => {",
+    ]:
+      checkKept langJavaScript, head & "\n  const a = 1,\n    b = 2;\n  c();\n}"
+    for head in ["case 1: {", "case A.B: {", "case 'a': {", "default: {"]:
+      checkKept langJavaScript,
+        "switch (x) {\n  " & head & "\n    const a = 1,\n      b = 2;\n    c();\n  }\n}"
+    for head in [
+      "function f(): A {", "function f(): A[] {", "function f(): Promise<A> {",
+      "function f(): { a: b } {", "const f = (): A => {",
+    ]:
+      checkKept langTypeScript, head & "\n  const a = 1,\n    b = 2;\n  c();\n}"
+    checkKept langJavaScript,
+      "function f() {\n  return (r) => {\n    const a = 1,\n      b = 2;\n  };\n}"
+    checkKept langJavaScript,
+      "x = {\n  a: () => {\n    const b = 1,\n      c = 2;\n  },\n};"
+    checkKept langJavaScript, "f = (a) =>\n{\n  const b = 1,\n    c = 2;\n};"
+
+  test "items of an object, a pattern or a type":
+    for head in ["a = b || {", "a = b && {", "a = b ?? {", "a = b ? {", "f(a, {"]:
+      checkTooDeep langJavaScript, head & "\n  c: 1,\n  d: 2,\n}", 2
+    for head in ["type A = B & {", "export interface A extends B<C> {"]:
+      checkTooDeep langTypeScript, head & "\n  c: d,\n  e: f,\n}", 2
+    checkTooDeep langTsx, "a = <B c={{\n  d: 1,\n  e: 2,\n}} />;", 2
+
+  test "members by any name":
+    for member in ["readonly c: d,", "[c: string]: d,", "'c-d': e,", "get: d,"]:
+      checkTooDeep langTypeScript, "interface A {\n  a: b,\n  " & member & "\n}", 2
+    checkTooDeep langJavaScript, "class A {\n  a() {}\n  [b]() {}\n}", 2
+
+  test "a Go literal in the head of a block":
+    checkTooDeep langGo,
+      "func f() {\n  if err := g(&T{\n    A: 1,\n    B: 2,\n  }); err != nil {\n  }\n}",
+      3
+    for literal in ["[]T{", "[]*a.T{", "map[string]T{", "[]struct{ a int }{"]:
+      checkTooDeep langGo,
+        "func f() {\n  for _, t := range " & literal & "\n    b,\n    c,\n  } {\n  }\n}",
+        3
+
+  test "values going on in a Go function":
+    for head in ["func f() T {", "func f() []T {", "x := g(func() T {"]:
+      checkKept langGo, head & "\n  a, b := c(),\n    d()\n}"
+
+suite "line indent: a brace is around items only where that is sure":
+  test "a JS block after a `}` and a label":
+    checkKept langJavaScript,
+      "switch (x) {\n  case 1: {\n    a();\n  } case 2: {\n    const a = 1,\n      b = 2;\n    c();\n  } default: {\n    const a = 1,\n      b = 2;\n    c();\n  }\n}"
+    checkKept langJavaScript,
+      "function f() {\n  if (a) foo: {\n    const a = 1,\n      b = 2;\n    c();\n  }\n}"
+
+  test "a Go block whose head has a `;`":
+    for head in ["if err := g(); err != nil", "for i := 0; i < n; i++"]:
+      checkKept langGo,
+        "func f() {\n\t" & head & " {\n\t\ta, b := c(),\n\t\t\td()\n\t\te()\n\t}\n}",
+        expandTab = false
+
+  test "a Go function whose result ends with a `}`":
+    for kind in ["interface{}", "map[string]interface{}", "chan struct{}"]:
+      checkKept langGo,
+        "func h() " & kind & " {\n\ta, b := c(),\n\t\td()\n\treturn a\n}",
+        expandTab = false
+
+  test "a Go block after a field of an indexed value":
+    for head in ["for _, x := range y[k].items", "if a[x].ok"]:
+      checkKept langGo,
+        "func f() {\n\t" & head & " {\n\t\ta, b = c(),\n\t\t\td()\n\t\te()\n\t}\n}",
+        expandTab = false
+
+  test "a Go block in a block or under a case":
+    checkKept langGo,
+      "func f() {\n\t{\n\t\ta, b := c(),\n\t\t\td()\n\t\te()\n\t}\n}", expandTab = false
+    checkKept langGo,
+      "func f() {\n\tswitch x {\n\tcase 1: {\n\t\ta, b := c(),\n\t\t\td()\n\t\te()\n\t}\n\t}\n}",
+      expandTab = false
+
+  test "a Lua function on the line of the bracket":
+    checkKept langLua, "vim.schedule(function()\n  a, b = c(),\n    d()\n  e()\nend)"
+
+  test "a C++ lambda that is returned":
+    for head in ["[&]", "[&]() mutable", "[&]() -> int"]:
+      checkKept langCpp,
+        "auto f() {\n  return " & head &
+          " {\n    int a = 1,\n        b = 2;\n    c();\n  };\n}"
+
+  test "a C block in a block or a parenthesis":
+    checkKept langC, "int f() {\n  {\n    int a = 1,\n        b = 2;\n    c();\n  }\n}"
+    checkKept langC, "int x = ({\n  int a = 1,\n      b = 2;\n  c();\n});"
+
+  test "items too deep still go back":
+    check reindentAll(langGo, "var a = []T{\n\t{\n\t\tb,\n\t\t\tc,\n\t},\n}", false) ==
+      "var a = []T{\n\t{\n\t\tb,\n\t\tc,\n\t},\n}"
+    check reindentAll(langC, "int a[] = {\n  {\n    1,\n      2,\n  },\n};") ==
+      "int a[] = {\n  {\n    1,\n    2,\n  },\n};"
+    check reindentAll(langJavaScript, "x = a ? {\n  b,\n} : {\n  c,\n    d,\n};") ==
+      "x = a ? {\n  b,\n} : {\n  c,\n  d,\n};"
+
+suite "line indent: what starts too far above to be read":
+  test "an item of a list":
+    let text =
+      "var a = map[string]int{\n" & "  \"b\": 1,\n".repeat(1200) & "      \"c\": 2,\n}"
+    check reindentOne(langGo, text, 1201) == "  \"c\": 2,"
+
+  test "an item near the end of a long list":
+    for (language, head) in {
+      langC: "int a[] = {", langJava: "int[] a = {", langRust: "let a = A {"
+    }:
+      let text = head & "\n" & "  1,\n".repeat(1200) & "}"
+      for line in [998, 1200]:
+        check reindentOne(language, text, line) == "  1,"
+
+  test "a long list whose items go on over lines is read once":
+    let started = getMonoTime()
+    for (language, head, item) in [
+      (langGo, "x := map[string]func(){", "  \"a\": b +\n    c,\n"),
+      (langLua, "f(function()", "  a or\n    c,\n"),
+      (langTypeScript, "x: never & y {", "  a = b ||\n    c,\n"),
+    ]:
+      let text = head & "\n" & item.repeat(495) & "  d,"
+      check reindentOne(language, text, 991) == "  d,"
+    # Each took over ten times as long when every item read the list again.
+    check getMonoTime() - started < initDuration(seconds = 5)
+
+  test "names going on":
+    for (language, head) in {langJavaScript: "const a = 1,", langGo: "a, b := c(),"}:
+      let text = "{\n" & "  a()\n".repeat(1200) & "  " & head & "\n    d()\n}"
+      check reindentOne(language, text, 1202) == "    d()"
+
+  test "what follows a switch that has ended":
+    let cases = "    case 1:\n      b();\n      break;\n".repeat(400)
+    for (language, text) in {
+      langC: "int f() {\n  switch (a) {\n" & cases & "  }\nout:\n  c();",
+      langGo: "func f() {\n  switch a {\n" & cases & "  }\nout:\n  for {",
+      langC:
+        "int f() {\n  switch (a) {\n    case 0:\n      switch (b) {\n" & cases.indent(4) &
+        "      }\n    case 1:",
+    }:
+      let lines = text.splitLines
+      check reindentOne(language, text, lines.high) == lines[^1]
+
+  test "a label and its statement in a switch that has not":
+    let
+      cases = "    case 1:\n      b();\n      break;\n".repeat(400)
+      text = "int f() {\n  switch (a) {\n" & cases & "case 2:\nc();"
+      lines = text.splitLines
+    check reindentOne(langC, text, lines.high - 1) == "    case 2:"
+    check reindentOne(langC, text.replace("\ncase 2", "\n    case 2"), lines.high) ==
+      "      c();"
+
+suite "line indent: level with the line above":
+  test "a statement after a label for goto, in a file of wider steps":
+    for (language, text) in {
+      langC: "void f() {\n    a();\nout:\n    b();\n}",
+      langGo: "func f() {\n    a()\nout:\n    b()\n}",
+      langC: "void f() {\n    if (a)\n        c();\nout:\n    b();\n}",
+    }:
+      let line = text.splitLines.len - 2
+      check reindentOne(language, text, line) == text.splitLines[line]
+
+  test "an argument after strings in a row":
+    let text = "void f() {\n  a(\"b\"\n         \"c\",\nd);\n}"
+    check reindentOne(langC, text, 3) == "         d);"
+
+suite "line indent: what is no value":
+  test "a Nim statement or branch under a word that may stand alone":
+    # No deeper than the word, whichever block it closes.
+    for word in ["discard", "return", "raise", "yield"]:
+      for line in [
+        "else:", "elif b:", "except A:", "finally:", "of b:", "let a = b", "break",
+        "return a", "proc a() =", "proc a*[T](b: T) =", "iterator `[]`(): int =",
+      ]:
+        let text = "if a:\n  " & word & "\n      " & line
+        checkpoint text
+        check reindentOne(langNim, text, 2) == "  " & line
+
+  test "a Nim value under one":
+    for value in ["proc(a: int) =\n      b()", "if a: b else: c", "a.b"]:
+      checkKept langNim, "proc f() =\n  return\n    " & value
+
+  test "a Lua line under one that ends with varargs":
+    checkTooDeep langLua, "function f(...)\n  local a = ...\n  b()\nend", 2
+    checkTooDeep langLua, "function f(...)\n  return ...\nend", 2
+    checkTooDeep langLua,
+      "function f(...)\n  if a then\n    return ...\n  else\n    b()\n  end\nend", 3
+
+suite "line indent: how deep a line that may go on stays":
+  test "two steps, not three":
+    for language in [langC, langPython, langRust]:
+      for steps in 0 .. 3:
+        let
+          text = "f(\n  a\n  " & "  ".repeat(steps) & "b\n)"
+          want = if steps <= 2: steps else: 0
+        checkpoint $language & " " & $steps
+        check reindentOne(language, text, 2) == "  " & "  ".repeat(want) & "b"
+
+  test "a set under an `=` in Nim":
+    checkKept langNim, "const B =\n  {1}"
+    check reindentOne(langNim, "const B =\n        {1}", 1) == "  {1}"
+
+  test "a block under a label":
+    for label in ["case 1:", "default:"]:
+      let head = "switch (a) {\n  " & label & "\n"
+      for language in [langJavaScript, langTypeScript]:
+        checkKept language, head & "    {\n      b();\n    }\n}"
+        checkKept language, head & "  {\n    b();\n  }\n}"
+        check reindentOne(language, head & "      {\n", 2) == "    {"
+    checkKept langJavaScript, "a = {\n  default:\n    {\n      b: 1,\n    },\n};"
+
+suite "line indent: what is no other place":
+  test "a method after one whose head runs over lines":
+    let text =
+      "class A {\n  void f(\n      int a)\n      throws B {\n    c();\n  }\n\n" &
+      "  void g() {\n  }\n}"
+    checkKept langJava, text
+    checkTooDeep langJava, text, 7
+
+  test "a C++ initializer after one in braces":
+    check reindentOne(langCpp, "a(\n    T b)\n    : c(b)\n    , d{b}\n    , e(b)", 4) ==
+      "    , e(b)"
+
+  test "a comment after a block":
+    checkKept langJava, "class A {\n  void f() {\n  }\n  // why\n  void g() {\n  }\n}"
+
+  test "a property in the second object of a ternary":
+    for head in ["const x = a ? {", "return a ? {"]:
+      let text =
+        "function f() {\n  " & head &
+        "\n    a: 1,\n  } : {\n    c: 1,\n    d: 2,\n  }\n}"
+      checkKept langJavaScript, text
+      checkTooDeep langJavaScript, text, 5
+      checkTooDeep langTypeScript, text, 5
+
+  test "a shell pattern with its commands, level with the case":
+    check reindentAll(langBash, "case $a in\nb) c;;\n  d) e;;\nesac") ==
+      "case $a in\n  b) c;;\n  d) e;;\nesac"
+    check reindentAll(langBash, "case $a in\nb) c\n  ;;\nesac").splitLines[1] == "  b) c"
+    checkKept langBash, "case $a in\nb)\n  c\n  ;;\nd)\n  e\n  ;;\nesac"
+    checkKept langBash, "case $a in\nb) # why\n  c\n  ;;\nesac"
+
+  test "a Rust operand after `|`":
+    check reindentAll(langRust, "const A: u32 = B\n| C\n| D;") ==
+      "const A: u32 = B\n  | C\n  | D;"
+    check reindentAll(langRust, "fn f() {\n  let a = b\n  | c;\n}") ==
+      "fn f() {\n  let a = b\n    | c;\n}"
+    checkKept langRust, "match a {\n  A | B\n  | C => 1,\n  D => 2,\n}"
+    checkKept langRust, "match a {\n  A { b: 1 }\n  | C if d == e => 1,\n  D => 2,\n}"
+
+  test "a property in a ternary whose marks start lines":
+    let text =
+      "const x = a\n  ? {\n      b: 1,\n    }\n  : {\n      c: 1,\n      d: 2,\n    };"
+    for language in [langJavaScript, langTypeScript]:
+      checkKept language, text
+      checkTooDeep language, text, 6
+
+  test "a line after a property named as an operator":
+    checkTooDeep langLua, "local a = B.new\nc()", 1
+    checkTooDeep langLua, "local new = as\nc()", 1
+    checkTooDeep langLua, "local a = new\nc()", 1
+    checkTooDeep langJavaScript, "x = a.as\nc()", 1
+    checkTooDeep langJavaScript, "x = a?.in\nc()", 1
+
+  test "a line after an operator that is a word":
+    checkKept langLua, "if not\n    a then\n  b()\nend"
+    checkKept langLua, "for a, b\n    in c() do\n  d()\nend"
+    checkKept langJavaScript, "x = new\n    A()"
+    checkKept langJavaScript, "x = [...new\n    A()]"
+
+  test "an interface member with a `$` in its name":
+    for name in ["$c", "c$d", "$", "readonly $c"]:
+      let text = "interface A {\n  a: b,\n  " & name & ": d,\n}"
+      checkKept langTypeScript, text
+      checkTooDeep langTypeScript, text, 2
