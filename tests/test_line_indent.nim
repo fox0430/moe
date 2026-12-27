@@ -19,7 +19,7 @@
 
 ## Tests for line_indent.nim: where `==` puts a line.
 
-import std/[monotimes, options, strutils, times, unittest]
+import std/[options, strutils, times, unittest]
 
 import pkg/results
 
@@ -793,16 +793,23 @@ suite "line indent: what starts too far above to be read":
         check reindentOne(language, text, line) == "  1,"
 
   test "a long list whose items go on over lines is read once":
-    let started = getMonoTime()
     for (language, head, item) in [
       (langGo, "x := map[string]func(){", "  \"a\": b +\n    c,\n"),
       (langLua, "f(function()", "  a or\n    c,\n"),
       (langTypeScript, "x: never & y {", "  a = b ||\n    c,\n"),
     ]:
-      let text = head & "\n" & item.repeat(495) & "  d,"
-      check reindentOne(language, text, 991) == "  d,"
-    # Each took over ten times as long when every item read the list again.
-    check getMonoTime() - started < initDuration(seconds = 5)
+      proc cpuFor(items: int): float =
+        ## The least of three goes, as other processes slow some of them.
+        let text = head & "\n" & item.repeat(items) & "  d,"
+        result = Inf
+        for _ in 0 ..< 3:
+          let started = cpuTime()
+          check reindentOne(language, text, 2 * items + 1) == "  d,"
+          result = min(result, cpuTime() - started)
+
+      # Four times the items take about 13 times as long, and took 50 times
+      # when every item read the list again.
+      check cpuFor(240) < cpuFor(60) * 26
 
   test "names going on":
     for (language, head) in {langJavaScript: "const a = 1,", langGo: "a, b := c(),"}:
