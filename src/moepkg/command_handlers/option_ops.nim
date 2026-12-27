@@ -56,6 +56,7 @@ proc boolOptionValue(e: Editor, option: BoolSettingOption, buffer: TextBuffer): 
   of bsoHighlightGitConflict: e.config.highlight.gitConflict
   of bsoHighlightGitConflictTwoColor: e.config.highlight.gitConflictTwoColor
   of bsoHighlightUri: e.config.highlight.uri
+  of bsoHighlightYank: e.config.highlight.yank
   of bsoMultipleStatusLine: e.config.statusLine.multipleStatusLine
   of bsoIgnoreCase: e.state.ignorecase
   of bsoSmartCase: e.state.smartcase
@@ -122,6 +123,8 @@ proc setBoolOption(
     e.config.highlight.gitConflictTwoColor = value
   of bsoHighlightUri:
     e.config.highlight.uri = value
+  of bsoHighlightYank:
+    e.config.highlight.yank = value
   of bsoMultipleStatusLine:
     e.config.statusLine.multipleStatusLine = value
   of bsoIgnoreCase:

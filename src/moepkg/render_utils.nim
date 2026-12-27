@@ -183,6 +183,10 @@ proc replaceTextStyle*(): Style =
   ## Style of the text a substitute preview wrote
   getThemeStyle(EditorColorPairIndex.replaceText)
 
+proc yankHighlightStyle*(): Style =
+  ## Style of text just yanked
+  getThemeStyle(EditorColorPairIndex.yankHighlight)
+
 proc currentWordStyle*(): Style =
   ## Get current word highlight style from theme
   getThemeStyle(EditorColorPairIndex.currentWord)

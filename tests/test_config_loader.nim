@@ -2805,6 +2805,20 @@ statusLineNormalMode = { fg = "#111111", bg = "#222222" }
     require result.isOk
     check result.get[EditorColorPairIndex.builtinType].foreground.rgb == rgb("#0067c0")
 
+  test "yankHighlight does not follow searchResult":
+    inc testFileCounter
+    let testFile = getTempDir() / "moe_test_theme_yank_" & $testFileCounter & ".toml"
+    writeFile(
+      testFile, "[Colors]\n" & "searchResult = { fg = \"#111111\", bg = \"#222222\" }\n"
+    )
+    defer:
+      removeFile(testFile)
+
+    let result = loadThemeFromToml(testFile)
+    require result.isOk
+    check result.get[EditorColorPairIndex.yankHighlight] ==
+      DefaultColors[EditorColorPairIndex.yankHighlight]
+
   test "Markdown keys without a valid fg take the replaced key's fg":
     inc testFileCounter
     let testFile =

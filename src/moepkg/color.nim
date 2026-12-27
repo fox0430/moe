@@ -310,6 +310,7 @@ type
 
     # Highlighting
     replaceText
+    yankHighlight
     parenPair
     currentWord
     snippetTabStop
@@ -690,6 +691,7 @@ const
     EditorColorPairIndex.notificationPopupErrorBorder:
       "Notification popup: error border",
     EditorColorPairIndex.replaceText: "Replace command replacement text",
+    EditorColorPairIndex.yankHighlight: "Text just yanked (Highlight.yank)",
     EditorColorPairIndex.parenPair: "Matching bracket pair highlight",
     EditorColorPairIndex.currentWord: "Other occurrences of the word under cursor",
     EditorColorPairIndex.snippetTabStop:
@@ -1010,7 +1012,7 @@ proc toCubeLevel(v: int32): int32 =
   else:
     (v - 35) div 40
 
-proc rgbTo256Color(r, g, b: int16): uint8 =
+proc rgbTo256Color*(r, g, b: int16): uint8 =
   ## Nearest index of the cube (16-231) or the gray ramp (232-255), as tmux's
   ## colour_find_rgb. 0-15 are left out: terminals draw them differently.
   let
@@ -1201,6 +1203,11 @@ proc luminance(color: Rgb): float =
 
   0.2126 * color.red.linear + 0.7152 * color.green.linear + 0.0722 * color.blue.linear
 
+proc contrast*(a, b: Rgb): float =
+  ## The contrast ratio of two colors as WCAG defines it, 1 to 21.
+  let (x, y) = (a.luminance, b.luminance)
+  (max(x, y) + 0.05) / (min(x, y) + 0.05)
+
 proc isReadable(pair: ColorPair): bool =
   ## Whether the text of `pair` stands out from its background as drawn in an
   ## indexed color mode. Assumed so with a default color, which only the host knows.
@@ -1208,8 +1215,7 @@ proc isReadable(pair: ColorPair): bool =
   let (fg, bg) = (pair.foreground.rgb.toColorValue, pair.background.rgb.toColorValue)
   if fg.kind != Indexed256 or bg.kind != Indexed256:
     return true
-  let (a, b) = (fg.approxRgb.luminance, bg.approxRgb.luminance)
-  (max(a, b) + 0.05) / (min(a, b) + 0.05) >= MinContrast
+  contrast(fg.approxRgb, bg.approxRgb) >= MinContrast
 
 proc withEditsFrom(standIn: ThemeStandIn, colors: ThemeColors): ThemeColors =
   ## What `standIn` draws, with what `colors` changed of its theme kept. Where

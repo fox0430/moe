@@ -1076,6 +1076,7 @@ a `!`, each of them writes the settings in use without looking at the file.
 | `set highlightgitconflict` or `set nohighlightgitconflict` | Highlight git merge conflict blocks (`<<<<<<<` / `=======` / `>>>>>>>`) (alias: `hgc`, `nohgc`) |
 | `set highlightgitconflicttwocolor` or `set nohighlightgitconflicttwocolor` | Use two-color (ours/theirs) conflict scheme; disable for single-color fallback (alias: `hgctc`, `nohgctc`) |
 | `set highlighturi` or `set nohighlighturi` | Underline URIs (alias: `hu`, `nohu`) |
+| `set highlightyank` or `set nohighlightyank` | Highlight yanked text for a moment (alias: `hy`, `nohy`) |
 | `set multistatusline` or `set nomultistatusline` | Enable/disable multiple status line (alias: `msl`, `nomsl`) |
 | `set ignorecase` or `set noignorecase` | Enable/disable ignorecase (alias: `ic`, `noic`) |
 | `set smartcase` or `set nosmartcase` | Enable/disable smartcase (alias: `scs`, `noscs`) |

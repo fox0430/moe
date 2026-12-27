@@ -27,7 +27,7 @@ import pkg/results
 import
   ../[
     cursor_util, types, motion, modes, registers, logger, unicode_utils, pending_input,
-    fold_open,
+    fold_open, yank_highlight,
   ]
 import ../buffer/[core, edit, undo]
 import ../command_handlers/insert_commands
@@ -221,6 +221,7 @@ proc executeOperatorOnRange*(
     let text = rangeRegister(ctx.buffer, range)
 
     storeYankedText(ctx, text)
+    ctx.state.lightYank(ctx.buffer, range, ctx.register)
 
     ctx.report(
       OpYank,

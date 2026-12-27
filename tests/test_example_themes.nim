@@ -21,7 +21,8 @@ import std/[unittest, os, algorithm, math, sequtils]
 
 import pkg/[results, parsetoml]
 
-import ../src/moepkg/[config_loader, color, theme]
+import ../src/moepkg/[config_loader, theme]
+import ../src/moepkg/color {.all.}
 
 const ExampleThemesDir = currentSourcePath().parentDir / ".." / "example" / "themes"
 
@@ -177,6 +178,27 @@ suite "changed words in the diff viewer":
           colors[EditorColorPairIndex.default].foreground, colors[word].background
         ) >= 3
         check colors[word].background.rgb != colors[line].background.rgb
+
+suite "a yank's color":
+  template checkYank(colors: ThemeColors) =
+    # A template, as a failed check in a proc leaves the test [OK].
+    let
+      yank = colors[EditorColorPairIndex.yankHighlight]
+      search = colors[EditorColorPairIndex.searchResult].background.rgb
+      bg = yank.background.rgb
+    check contrast(yank.foreground, yank.background) >= 4
+    for other in [search, colors[EditorColorPairIndex.default].background.rgb]:
+      check bg != other
+      check rgbTo256Color(bg.red, bg.green, bg.blue) !=
+        rgbTo256Color(other.red, other.green, other.blue)
+      check rgbTo16Color(bg.red, bg.green, bg.blue) !=
+        rgbTo16Color(other.red, other.green, other.blue)
+
+  for path in toSeq(walkFiles(ExampleThemesDir / "*.toml")).sorted:
+    test path.extractFilename & ": apart from a search match and the editor":
+      let loaded = loadThemeFromToml(path)
+      require loaded.isOk
+      checkYank(loaded.get)
 
 suite "the default theme's colors stay apart":
   for (name, colors) in [

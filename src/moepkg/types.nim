@@ -953,6 +953,15 @@ type
       ## The first line's character at `startCell`, or its end on a shorter
       ## line (Vim's oap->start).
 
+  YankHighlight* = object ## A yank shown lit until its time is over.
+    window*: EditorWindow ## The window it was made in
+    buffer*: TextBuffer
+    contentVersion*: int ## The buffer's then; the light ends as it changes
+    selection*: VisualSelection ## The text it took
+    area*: BlockArea ## The cells of `selection` when it is a block
+    drawn*: bool ## Whether a frame has shown it
+    until*: Option[MonoTime] ## None until the first tick after that frame
+
   PointerSelectionGranularity* = enum
     ## Unit established by the primary-button press for the rest of a gesture.
     psgCharacter
@@ -1273,6 +1282,7 @@ type
     editState*: EditState # Edit operation state (motions, repeat, etc.)
     pointerSelection*: PointerSelectionGesture
       ## Primary-button gesture currently owned by the editor.
+    yankHighlight*: Option[YankHighlight] ## See yank_highlight.nim
     snippetSession*: SnippetSession # Snippet tabstop cycling state (Insert mode)
     config*: EditorConfig ## Aliases `Editor.config`; never reassigned.
     timing*: TimingState

@@ -176,6 +176,8 @@ proc newEditorConfig*(): EditorConfig =
       gitConflict: true,
       gitConflictTwoColor: true,
       uri: true,
+      yank: false,
+      yankTimeout: 150,
       # Keep in sync with highlight.DefaultMaxHighlightLineLength. Not referenced
       # directly: config.nim must not import the highlight engine (keeps its
       # dependency closure small).

@@ -147,6 +147,8 @@ notificationPopupErrorBorder = { fg = "#ff0000", bg = "#323232" }
 
 replaceText = { fg = "#000000", bg = "#ff0087" }
 
+yankHighlight = { fg = "#000000", bg = "#ffff00" }
+
 parenPair = { fg = "#000000", bg = "#808080" }
 
 currentWord = { fg = "#000000", bg = "#808080" }

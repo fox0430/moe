@@ -29,7 +29,7 @@ import pkg/results
 import
   ../[
     cursor_util, types, registers, modes, config, unicode_utils, visual_selection,
-    visual_block, fold_open,
+    visual_block, fold_open, yank_highlight,
   ]
 import ../buffer/[core, edit, undo]
 import insert_commands, number_increment, put_text
@@ -199,6 +199,7 @@ proc visualYank*(
     if lines:
       sel = sel.forVisop(vbKeep)
     state.registers.storeYanked(register, buffer.selectedRegister(sel, state.tabStop))
+    state.lightYank(buffer, sel, register)
     state.cursor = buffer.selectionTop(sel, state.tabStop)
     state.statusMessage = ""
     state.leaveVisual()

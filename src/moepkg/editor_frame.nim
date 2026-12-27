@@ -29,6 +29,7 @@ import celina_backend as celina
 
 import
   types/editor_types,
+  yank_highlight,
   editor_reload,
   editor_config_reload,
   editor_mode,
@@ -396,10 +397,12 @@ proc tick*(e: Editor) =
   ## (see the per-phase docs for the dependencies between them) and must match
   ## the original sequence.
   ##
-  ## Only notifications run once the user quit: the frames left show the
-  ## wait for the hooks the quit owes, and auto save must not write what `:q!`
-  ## threw away. Nor while a write waits for its `BufWritePre` command: a
-  ## reload, an LSP edit or an auto save would land in the middle of it.
+  ## Only notifications and the yank highlight run once the user quit: the
+  ## frames left show the wait for the hooks the quit owes, and auto save must
+  ## not write what `:q!` threw away. Nor while a write waits for its
+  ## `BufWritePre` command: a reload, an LSP edit or an auto save would land in
+  ## the middle of it.
+  e.state.tickYankHighlight()
   if e.state.quitDecided or e.waitingInPlace:
     e.tickNotifications()
     return

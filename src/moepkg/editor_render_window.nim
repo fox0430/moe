@@ -44,6 +44,7 @@ import
   buffer,
   visual_selection,
   visual_block,
+  yank_highlight,
   wanted_column,
   search_ops,
   uri_utils
@@ -68,6 +69,7 @@ type
     lineConflict*: ConflictMarkerKind
     useTwoColor*: bool
     blockShown*: BlockShown ## What a block selection shows over on this line
+    selectionIsYank*: bool ## As the context's
     searchRanges*: seq[ColumnRange]
     searchColor*: EditorColorPairIndex = EditorColorPairIndex.searchResult
     hasNoCursor*: bool
@@ -201,9 +203,10 @@ proc blockShownOn(
   ## block, else nothing.
   if ctx.selection.active and ctx.selection.kind == vskBlock and
       lineIndex in ctx.blockArea.firstLine .. ctx.blockArea.lastLine:
-    ctx.blockArea.shownOn(lineIndex, text, e.state.tabStop(textBuffer))
-  else:
-    BlockShown()
+    result = ctx.blockArea.shownOn(lineIndex, text, e.state.tabStop(textBuffer))
+    if ctx.selectionIsYank:
+      # A block takes no line break.
+      result.lineEnd = false
 
 proc looksForWord(e: Editor, textBuffer: TextBuffer, ctx: RenderContext): bool =
   ## Whether rows of `textBuffer` highlight the current word.
@@ -238,6 +241,7 @@ proc newLineStyleContext*(
         textBuffer.id
       else:
         BufferId(0),
+    selectionIsYank: ctx.selectionIsYank,
     isActiveWindow: ctx.isActiveWindow,
     searchColor: ctx.searchColor,
     hasNoCursor: ctx.hasNoCursor,
@@ -603,6 +607,8 @@ proc getSelectionStyle*(
       normalStyle()
 
   if lineCtx.showsSelected(selection, pos):
+    if lineCtx.selectionIsYank:
+      return yankHighlightStyle()
     syntaxBaseStyle().merge(bgOnly(visualStyle().bg))
   elif e.matchesSnippetStop(lineCtx, pos):
     syntaxBaseStyle().merge(bgOnly(snippetTabStopStyle().bg))
@@ -661,14 +667,25 @@ proc shouldShowIndentationGuide*(
   displayX + step <= indentInfo.width
 
 proc charOverridePatch(
-    e: Editor, ctx: RenderContext, lineCtx: LineStyleContext, rune: Rune, col: int
+    e: Editor,
+    ctx: RenderContext,
+    lineCtx: LineStyleContext,
+    rune: Rune,
+    col: int,
+    outside = false,
 ): StylePatch =
   ## Per-character style overrides applied on top of the resolved base style.
   ## Priority (later wins): fullWidthSpace < trailingSpaces < colorCode.
   ## Returns `noPatch` when no override fires, on text the substitute preview
-  ## wrote, which keeps the replaceText color, and on a match `searchOnTop`.
+  ## wrote, which keeps the replaceText color, on a match `searchOnTop`, and on
+  ## a lit yank, but for a tab's cells `outside` the block that cuts it.
   if lineCtx.replaceRanges.isColumnInRanges(col) or
-      (ctx.searchOnTop and lineCtx.searchRanges.isColumnInRanges(col)):
+      (ctx.searchOnTop and lineCtx.searchRanges.isColumnInRanges(col)) or (
+    lineCtx.selectionIsYank and not outside and
+    lineCtx.showsSelected(
+      ctx.selection, BufferPosition(line: lineCtx.lineIndex, column: col)
+    )
+  ):
     return noPatch
   var patch = noPatch
   if rune == FULLWIDTH_SPACE and e.config.highlight.fullWidthSpace and
@@ -696,7 +713,12 @@ proc lineFillPatch(
   ## cursorLine > cursorColumn > lineBg > none. Returns `noPatch`
   ## when the cell should keep `normalStyle()`.
   if inVisualSelection:
-    return full(visualStyle())
+    return full(
+      if lineCtx.selectionIsYank:
+        yankHighlightStyle()
+      else:
+        visualStyle()
+    )
   if inSearchMatch:
     return full(getThemeStyle(lineCtx.searchColor))
   if lineCtx.gitConflictApplies:
@@ -872,6 +894,11 @@ proc renderLineSegmentWithSelection*(
           styleAt(VisualSelection(), col, -1)
         else:
           style
+      outsidePatch =
+        if outsideBefore + outsideAfter > 0:
+          e.charOverridePatch(ctx, lineCtx, TAB_CHAR, col, outside = true)
+        else:
+          patch
     for i in 0 ..< spacesToNextTab:
       let
         outside = i < outsideBefore or i >= spacesToNextTab - outsideAfter
@@ -896,7 +923,10 @@ proc renderLineSegmentWithSelection*(
             screenX + displayX, screenY, indentGuideSymbol(), 1, guideStyle
           )
         else:
-          buffer.setCell(screenX + displayX, screenY, " ", 1, cellStyle.merge(patch))
+          let cellPatch = if outside: outsidePatch else: patch
+          buffer.setCell(
+            screenX + displayX, screenY, " ", 1, cellStyle.merge(cellPatch)
+          )
       displayX += 1
 
   template renderInvalidByteCell(rune: Rune, col: int, style: Style) =
@@ -1324,6 +1354,18 @@ proc textRightEdge(e: Editor, window: EditorWindow): int =
   ## scrollbar.
   window.viewport.x + window.viewport.width - e.calculateScrollbarWidth(window)
 
+proc yankCoversFold(ctx: RenderContext, buffer: TextBuffer, fold: Fold): bool =
+  ## Whether the lit yank took all of `fold`'s text. A block takes only cells.
+  if not ctx.selectionIsYank or ctx.selection.kind == vskBlock:
+    return false
+  let (first, last) = ctx.selection.getSelectionRange()
+  if first.line > fold.startLine or last.line < fold.endLine:
+    return false
+  ctx.selection.kind == vskLine or (
+    (first.line < fold.startLine or first.column == 0) and
+    (last.line > fold.endLine or last.column >= buffer.getLineLen(fold.endLine) - 1)
+  )
+
 proc renderFoldLine*(
     e: Editor,
     buffer: var Buffer,
@@ -1367,7 +1409,12 @@ proc renderFoldLine*(
         foldText.charSubStr(0, fitChars)
       else:
         foldText
-    buffer.setString(textScreenX, actualScreenY, displayText, foldStyle())
+    let style =
+      if ctx.yankCoversFold(window.buffer, fold):
+        yankHighlightStyle()
+      else:
+        foldStyle()
+    buffer.setString(textScreenX, actualScreenY, displayText, style)
 
 proc rowLayoutOf(e: Editor, window: EditorWindow, lineNumOffset: int): RowLayout =
   ## Row walk context for a window, keyed on the width the renderer wraps at.
@@ -1529,7 +1576,9 @@ proc renderWindow*(
       window.cursor.column
 
   # Create render context for this window
-  let shown = e.shownSearchIn(window.buffer)
+  let
+    shown = e.shownSearchIn(window.buffer)
+    yank = e.state.yankShownIn(window)
   var ctx = RenderContext(
     cursorLine: window.cursor.line,
     cursorCol: window.cursor.column,
@@ -1556,6 +1605,11 @@ proc renderWindow*(
       else:
         @[],
   )
+
+  if yank.isSome:
+    ctx.selection = yank.get.selection
+    ctx.blockArea = yank.get.area
+    ctx.selectionIsYank = true
 
   # The frame budget for highlight advancement is owned solely by
   # `updateForFrame`; the draw pass must not advance re-parses, or the

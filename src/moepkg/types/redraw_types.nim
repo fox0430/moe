@@ -57,6 +57,7 @@ type
     fkGit
     fkLsp
     fkNotifications
+    fkYankHighlight
     fkScreenCursor
     fkPicker
 
@@ -78,6 +79,7 @@ type
     gitRevision*: uint64
     lspActivity*: int
     notifications*: int
+    yankLit*: bool
     screenCursor*: tuple[x, y: int, visible: bool]
     picker*:
       tuple[

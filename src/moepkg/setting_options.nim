@@ -57,6 +57,7 @@ type
     bsoHighlightGitConflict
     bsoHighlightGitConflictTwoColor
     bsoHighlightUri
+    bsoHighlightYank
     bsoMultipleStatusLine
     bsoIgnoreCase
     bsoSmartCase
@@ -294,6 +295,13 @@ const SetOptionTable*: seq[SetOptionSpec] = @[
     description: "Underline URIs",
     kind: sokBool,
     boolOption: bsoHighlightUri,
+  ),
+  SetOptionSpec(
+    longName: "highlightyank",
+    shortName: "hy",
+    description: "Highlight yanked text for a moment",
+    kind: sokBool,
+    boolOption: bsoHighlightYank,
   ),
   SetOptionSpec(
     longName: "multistatusline",
