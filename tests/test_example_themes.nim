@@ -59,6 +59,21 @@ proc missingColors(colors: TomlTableRef): seq[string] =
       if needed and not isSet:
         result.add key & "." & side
 
+proc colorsOutsidePalette(toml: TomlValueRef): seq[string] =
+  ## `[Colors]` values that are neither a `[Palette]` name nor "termDefault".
+  let palette = toml["Palette"].getTable
+
+  proc isOutside(color: TomlValueRef): bool =
+    color.getStr != "termDefault" and not palette.hasKey(color.getStr)
+
+  for key, value in toml["Colors"].getTable:
+    if value.kind == TomlValueKind.Table:
+      for side in ["fg", "bg"]:
+        if value.getTable.hasKey(side) and value[side].isOutside:
+          result.add key & "." & side
+    elif value.isOutside:
+      result.add key
+
 suite "example/themes/*.toml":
   test "Bundled themes exist":
     for name in [
@@ -94,6 +109,16 @@ suite "example/themes/*.toml":
       if missing.len > 0:
         echo "  Missing: ", missing
       check missing.len == 0
+
+    test name & ": Keeps its colors in the palette":
+      let toml = parseFile(path)
+      if not toml.hasKey("Palette"):
+        skip()
+      else:
+        let outside = colorsOutsidePalette(toml)
+        if outside.len > 0:
+          echo "  Outside the palette: ", outside
+        check outside.len == 0
 
 proc previewHides(colors: ThemeColors): seq[EditorColorPairIndex] =
   ## Syntax entries whose fg is the picker preview's bg, so the preview of a
