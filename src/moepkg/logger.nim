@@ -57,16 +57,12 @@ proc initLogger*(
   ## Args:
   ##   minLevel: Minimum log level to record (default: Debug)
   ##   enabled: Whether logging is enabled (default: false)
-  ##   clearOnStart: Whether to clear existing log file on start (default: false)
+  ##   clearOnStart: Whether an enabled logger clears the existing log file (default: false)
   ##
   ## Returns:
   ##   A new Logger instance
 
   let filePath = getLogFilePath()
-
-  if clearOnStart and fileExists(filePath):
-    # Clear before logs
-    writeFile(filePath, "")
 
   result = Logger(filePath: filePath, minLevel: minLevel, enabled: enabled)
 
