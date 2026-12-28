@@ -41,6 +41,7 @@ darkRed = '#5f0000'      # 52
 midRed = '#870000'       # 88
 darkBlue = '#00005f'     # 17
 darkPurple = '#5f005f'   # 53
+gold = '#d7af00'         # 178
 
 [Colors]
 
@@ -184,7 +185,7 @@ pickerDetail = { fg = "green" }
 
 replaceText = { fg = "dark", bg = "green" }
 
-yankHighlight = { fg = "dark", bg = "#d7af00" }
+yankHighlight = { fg = "dark", bg = "gold" }
 
 parenPair = { fg = "fg", bg = "grey" }
 

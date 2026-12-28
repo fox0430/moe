@@ -25,6 +25,25 @@ green = '#98c379'
 blue = '#61afef'
 cyan = '#56b6c2'
 purple = '#c678dd'
+brightFg = '#dadada'
+brightCyan = '#2ac3de'
+lightBlue = '#89ddff'
+hint = '#636d83'
+gold = '#e5c04b'
+
+# Background tints
+snippetBg = '#402a50'
+conflictBg = '#452a2c'
+conflictOursBg = '#3b2d52'
+conflictBaseBg = '#40361f'
+conflictTheirsBg = '#203a4d'
+addedWordBg = '#2b5a35'
+deletedWordBg = '#6b2f37'
+addedLineBg = '#1f3526'
+deletedLineBg = '#3b2226'
+highlightTextBg = '#3c3c50'
+highlightReadBg = '#284628'
+highlightWriteBg = '#503232'
 
 [Colors]
 
@@ -92,57 +111,57 @@ markdownLinkUrl = { fg = "blue" }
 markdownListMarker = { fg = "red" }
 markdownFrontmatter = { fg = "green" }
 
-namespace = { fg = "#2ac3de" }
-className = { fg = "#2ac3de" }
-enumName = { fg = "#2ac3de" }
-enumMember = { fg = "#d19a66" }
-interfaceName = { fg = "#2ac3de" }
-typeParameter = { fg = "#2ac3de" }
-parameter = { fg = "#abb2bf" }
-variable = { fg = "#dadada" }
-string = { fg = "#98c379" }
-event = { fg = "#dadada" }
-function = { fg = "#61afef" }
-method = { fg = "#61afef" }
-macro = { fg = "#c678dd" }
-regexp = { fg = "#98c379" }
-decorator = { fg = "#c678dd" }
-angle = { fg = "#dadada" }
-arithmetic = { fg = "#89ddff" }
-attribute = { fg = "#c678dd" }
-attributeBracket = { fg = "#c678dd" }
-bitwise = { fg = "#89ddff" }
-brace = { fg = "#dadada" }
-bracket = { fg = "#dadada" }
-builtinAttribute = { fg = "#c678dd" }
+namespace = { fg = "brightCyan" }
+className = { fg = "brightCyan" }
+enumName = { fg = "brightCyan" }
+enumMember = { fg = "orange" }
+interfaceName = { fg = "brightCyan" }
+typeParameter = { fg = "brightCyan" }
+parameter = { fg = "fg" }
+variable = { fg = "brightFg" }
+string = { fg = "green" }
+event = { fg = "brightFg" }
+function = { fg = "blue" }
+method = { fg = "blue" }
+macro = { fg = "purple" }
+regexp = { fg = "green" }
+decorator = { fg = "purple" }
+angle = { fg = "brightFg" }
+arithmetic = { fg = "lightBlue" }
+attribute = { fg = "purple" }
+attributeBracket = { fg = "purple" }
+bitwise = { fg = "lightBlue" }
+brace = { fg = "brightFg" }
+bracket = { fg = "brightFg" }
+builtinAttribute = { fg = "purple" }
 builtinType = { fg = "yellow" }
-colon = { fg = "#dadada" }
-comma = { fg = "#dadada" }
-comparison = { fg = "#89ddff" }
-constParameter = { fg = "#d19a66" }
-derive = { fg = "#2ac3de" }
-deriveHelper = { fg = "#2ac3de" }
-dot = { fg = "#dadada" }
-escapeSequence = { fg = "#d19a66" }
-invalidEscapeSequence = { fg = "#e06c75" }
-formatSpecifier = { fg = "#d19a66" }
-generic = { fg = "#dadada" }
-label = { fg = "#dadada" }
-lifetime = { fg = "#c678dd" }
-logical = { fg = "#89ddff" }
-macroBang = { fg = "#c678dd" }
-parenthesis = { fg = "#dadada" }
-punctuation = { fg = "#dadada" }
-selfKeyword = { fg = "#e06c75" }
-selfTypeKeyword = { fg = "#2ac3de" }
-semicolon = { fg = "#dadada" }
-typeAlias = { fg = "#2ac3de" }
-toolModule = { fg = "#dadada" }
-union = { fg = "#2ac3de" }
-unresolvedReference = { fg = "#dadada" }
+colon = { fg = "brightFg" }
+comma = { fg = "brightFg" }
+comparison = { fg = "lightBlue" }
+constParameter = { fg = "orange" }
+derive = { fg = "brightCyan" }
+deriveHelper = { fg = "brightCyan" }
+dot = { fg = "brightFg" }
+escapeSequence = { fg = "orange" }
+invalidEscapeSequence = { fg = "red" }
+formatSpecifier = { fg = "orange" }
+generic = { fg = "brightFg" }
+label = { fg = "brightFg" }
+lifetime = { fg = "purple" }
+logical = { fg = "lightBlue" }
+macroBang = { fg = "purple" }
+parenthesis = { fg = "brightFg" }
+punctuation = { fg = "brightFg" }
+selfKeyword = { fg = "red" }
+selfTypeKeyword = { fg = "brightCyan" }
+semicolon = { fg = "brightFg" }
+typeAlias = { fg = "brightCyan" }
+toolModule = { fg = "brightFg" }
+union = { fg = "brightCyan" }
+unresolvedReference = { fg = "brightFg" }
 
-inlayHint = { fg = "#636d83" }
-codeLens = { fg = "#636d83" }
+inlayHint = { fg = "hint" }
+codeLens = { fg = "hint" }
 
 currentFile = { fg = "fg", bg = "dark" }
 file = { fg = "fg", bg = "bg" }
@@ -168,13 +187,13 @@ pickerDetail = { fg = "green" }
 
 replaceText = { fg = "dark", bg = "green" }
 
-yankHighlight = { fg = "dark", bg = "#e5c04b" }
+yankHighlight = { fg = "dark", bg = "gold" }
 
 parenPair = { fg = "fg", bg = "grey" }
 
 currentWord = { fg = "fg", bg = "grey" }
 
-snippetTabStop = { fg = "fg", bg = "#402a50" }
+snippetTabStop = { fg = "fg", bg = "snippetBg" }
 
 findCharMatch = { fg = "dark", bg = "green" }
 
@@ -189,11 +208,11 @@ syntaxCheckHint = { fg = "cyan", bg = "bg" }
 syntaxCheckWarn = { fg = "yellow", bg = "bg" }
 syntaxCheckErr = { fg = "red", bg = "bg" }
 
-gitConflict = { fg = "fg", bg = "#452a2c" }
+gitConflict = { fg = "fg", bg = "conflictBg" }
 gitConflictMarker = { fg = "dark", bg = "red" }
-gitConflictOurs = { fg = "fg", bg = "#3b2d52" }
-gitConflictBase = { fg = "fg", bg = "#40361f" }
-gitConflictTheirs = { fg = "fg", bg = "#203a4d" }
+gitConflictOurs = { fg = "fg", bg = "conflictOursBg" }
+gitConflictBase = { fg = "fg", bg = "conflictBaseBg" }
+gitConflictTheirs = { fg = "fg", bg = "conflictTheirsBg" }
 
 backupManagerCurrentLine = { fg = "fg", bg = "selection" }
 
@@ -201,10 +220,10 @@ recoveryManagerCurrentLine = { fg = "fg", bg = "selection" }
 
 diffViewerAddedLine = { fg = "green", bg = "bg" }
 diffViewerDeletedLine = { fg = "red", bg = "bg" }
-diffViewerAddedWord = { bg = "#2b5a35" }
-diffViewerDeletedWord = { bg = "#6b2f37" }
-diffViewerAddedLineBg = { bg = "#1f3526" }
-diffViewerDeletedLineBg = { bg = "#3b2226" }
+diffViewerAddedWord = { bg = "addedWordBg" }
+diffViewerDeletedWord = { bg = "deletedWordBg" }
+diffViewerAddedLineBg = { bg = "addedLineBg" }
+diffViewerDeletedLineBg = { bg = "deletedLineBg" }
 diffViewerFiller = { fg = "grey", bg = "darker" }
 
 configModeCurrentLine = { fg = "fg", bg = "selection" }
@@ -273,9 +292,9 @@ scrollBarThumb = { fg = "grey", bg = "grey" }
 scrollBarTrack = { fg = "fg", bg = "dark" }
 
 # LSP document highlight
-documentHighlightText = { fg = "termDefault", bg = "#3c3c50" }
-documentHighlightRead = { fg = "termDefault", bg = "#284628" }
-documentHighlightWrite = { fg = "termDefault", bg = "#503232" }
+documentHighlightText = { fg = "termDefault", bg = "highlightTextBg" }
+documentHighlightRead = { fg = "termDefault", bg = "highlightReadBg" }
+documentHighlightWrite = { fg = "termDefault", bg = "highlightWriteBg" }
 
 # Temporary message area
 tempMessageBorder = { fg = "fg", bg = "grey" }
