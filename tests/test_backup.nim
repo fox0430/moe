@@ -1,4 +1,4 @@
-import std/[unittest, os, options, json, strutils]
+import std/[unittest, os, options, json, strutils, tempfiles]
 import pkg/results
 import ../src/moepkg/[backup, buffer, config, path_key]
 
@@ -315,39 +315,38 @@ suite "backup - backupBuffer":
     removeFile(testSourceFile)
 
   test "Return error when directory is excluded":
-    let testSourceFile = getTempDir() / "excluded/test.txt"
-    createDir(getTempDir() / "excluded")
+    let root = createTempDir("moe_test_backup_", "")
+    defer:
+      removeDir(root)
+    let testSourceFile = root / "excluded/test.txt"
+    createDir(root / "excluded")
     writeFile(testSourceFile, "content")
 
     let buf = newTextBuffer()
     discard buf.loadFile(testSourceFile)
 
-    let config = createTestConfig(dirToExclude = @[getTempDir() / "excluded"])
+    let config = createTestConfig(dirToExclude = @[root / "excluded"])
     let result = backupBuffer(buf.fullPath, buf.getTextString(), config)
 
     check result.isErr
     check result.error == "Directory excluded from backup"
-
-    removeFile(testSourceFile)
-    removeDir(getTempDir() / "excluded")
 
   test "Return error when subdirectory is excluded":
-    let testSourceFile = getTempDir() / "excluded/subdir/test.txt"
-    createDir(getTempDir() / "excluded/subdir")
+    let root = createTempDir("moe_test_backup_", "")
+    defer:
+      removeDir(root)
+    let testSourceFile = root / "excluded/subdir/test.txt"
+    createDir(root / "excluded/subdir")
     writeFile(testSourceFile, "content")
 
     let buf = newTextBuffer()
     discard buf.loadFile(testSourceFile)
 
-    let config = createTestConfig(dirToExclude = @[getTempDir() / "excluded"])
+    let config = createTestConfig(dirToExclude = @[root / "excluded"])
     let result = backupBuffer(buf.fullPath, buf.getTextString(), config)
 
     check result.isErr
     check result.error == "Directory excluded from backup"
-
-    removeFile(testSourceFile)
-    removeDir(getTempDir() / "excluded/subdir")
-    removeDir(getTempDir() / "excluded")
 
   test "A file opened through a symlinked directory is excluded by either name":
     let real = expandFilename(getTempDir()) / "moe_test_backup_real"
@@ -484,21 +483,21 @@ suite "backup - backupBuffer":
 
   test "Exclude pattern should not match partial directory names":
     # Excluding /etc should not exclude /etcfoo
-    let testSourceFile = getTempDir() / "etcfoo/test.txt"
-    createDir(getTempDir() / "etcfoo")
+    let root = createTempDir("moe_test_backup_", "")
+    defer:
+      removeDir(root)
+    let testSourceFile = root / "etcfoo/test.txt"
+    createDir(root / "etcfoo")
     writeFile(testSourceFile, "content")
 
     let buf = newTextBuffer()
     discard buf.loadFile(testSourceFile)
 
-    let config = createTestConfig(dirToExclude = @[getTempDir() / "etc"])
+    let config = createTestConfig(dirToExclude = @[root / "etc"])
     let result = backupBuffer(buf.fullPath, buf.getTextString(), config)
 
-    # Should succeed because /tmp/etcfoo is not /tmp/etc
+    # Should succeed because etcfoo is not etc
     check result.isOk
-
-    removeFile(testSourceFile)
-    removeDir(getTempDir() / "etcfoo")
 
   test "A relative excluded entry excludes nothing, whatever the current directory":
     let dir = expandFilename(getTempDir()) / "moe_test_backup_rel"

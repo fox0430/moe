@@ -13,6 +13,10 @@
 #   MOE_TEST_DRY_RUN   list the selected files and exit without running them
 #   MOE_TEST_NIM_FLAGS extra flags for `nim c`, e.g. "--opt:size"
 #
+# The runner sets MOE_TEST_CACHE_ROOT for the tests: a directory for their
+# private caches, removed at the end even when a test was killed or the run was
+# stopped with Ctrl-C.
+#
 # A sharded run prints `Timing: <file> <seconds>s` per file, which
 # tools/rebalance_shards.nim reads to update tools/test_shards.txt.
 #
@@ -25,7 +29,8 @@
 # the ones of DisplayTests one after another with the display, the others
 # side by side without it, and the TerminalTests last, each alone.
 
-import std/[algorithm, osproc, os, strtabs, strutils, sequtils, tables, times]
+import
+  std/[algorithm, osproc, os, strtabs, strutils, sequtils, tables, tempfiles, times]
 import ./test_sharding
 
 const
@@ -49,6 +54,20 @@ const
     ("WAYLAND_SOCKET", ""),
     ("WAYLAND_DISPLAY", "moe-test-no-wayland-display"),
   ]
+
+type InterruptedError = object of CatchableError
+
+var interrupted {.volatile.}: bool
+
+proc onInterrupt() {.noconv.} =
+  # Only note it: Nim's own handler would end the runner without its cleanup.
+  # The tests get the Ctrl-C too. A second one ends the runner at once.
+  interrupted = true
+  unsetControlCHook()
+
+proc checkInterrupted() =
+  if interrupted:
+    raise newException(InterruptedError, "interrupted")
 
 proc durationsPath(): string =
   # An empty XDG_CACHE_HOME counts as unset, but getCacheDir returns it as is.
@@ -279,11 +298,13 @@ proc main() =
     measured: Table[string, float]
 
   proc beforeTest(idx: int) =
+    checkInterrupted()
     startedAt[idx] = epochTime()
 
   # A failed file's time says nothing about its cost, so it is left out of
   # the timings and keeps its last recorded duration.
   proc afterTest(idx: int, p: Process) =
+    checkInterrupted()
     let
       file = batchFiles[idx]
       seconds = epochTime() - startedAt[idx]
@@ -300,6 +321,9 @@ proc main() =
   var
     realEnv = newStringTable(modeCaseSensitive)
     savedDisplay: seq[(string, string)]
+  setControlCHook(onInterrupt)
+  let cacheRoot = createTempDir("moe_ptest_cache_", "")
+  putEnv("MOE_TEST_CACHE_ROOT", cacheRoot)
   for name, value in envPairs():
     realEnv[name] = value
   for (name, standIn) in HiddenDisplayVars:
@@ -341,6 +365,7 @@ proc main() =
       running.add start(nextLane, 0)
       inc nextLane
     while running.len > 0:
+      checkInterrupted()
       var i = 0
       while i < running.len:
         let code = running[i].process.peekExitCode()
@@ -393,12 +418,22 @@ proc main() =
     let terminalFiles = TerminalTests.filterIt(it in compiled)
     if terminalFiles.len > 0:
       runLanes(@[(terminalFiles, StringTableRef(nil))])
+  except InterruptedError:
+    discard # Reported below, once the cleanup is done.
   finally:
     saveDurations(measured)
     for (name, _) in HiddenDisplayVars:
       delEnv(name)
     for (name, value) in savedDisplay:
       putEnv(name, value)
+    try:
+      removeDir(cacheRoot)
+    except OSError as e:
+      stderr.writeLine "Could not remove ", cacheRoot, ": ", e.msg
+
+  if interrupted:
+    echo "\nInterrupted."
+    quit(1)
 
   echo "\nFinished ", totalFiles, " files"
 

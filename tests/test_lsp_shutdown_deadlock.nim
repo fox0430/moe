@@ -29,7 +29,7 @@
 ## A watchdog thread bounds the wait: if stop() ever hangs again it quit(1)s so
 ## the suite fails fast instead of hanging CI.
 
-import std/[unittest, os, monotimes, times, strutils, atomics]
+import std/[unittest, os, monotimes, times, strutils, atomics, tempfiles]
 
 import pkg/results
 
@@ -70,19 +70,24 @@ while true:
 
 var stopFinished: Atomic[bool]
 
-proc watchdog(deadlineMs: int) {.thread.} =
+proc watchdog(args: tuple[deadlineMs: int, serverDir: string]) {.thread.} =
   ## Escape a regressed (infinite) joinThread so the suite fails instead of
   ## hanging: poll until stop() reports done, else force-exit past the deadline.
-  let deadline = getMonoTime() + initDuration(milliseconds = deadlineMs)
+  let deadline = getMonoTime() + initDuration(milliseconds = args.deadlineMs)
   while getMonoTime() < deadline:
     if stopFinished.load(moAcquire):
       return
     sleep(20)
   if not stopFinished.load(moAcquire):
     stderr.writeLine(
-      "REGRESSION: worker.stop() did not return within " & $deadlineMs &
+      "REGRESSION: worker.stop() did not return within " & $args.deadlineMs &
         "ms -- the LSP shutdown deadlock is back"
     )
+    # quit skips the teardown.
+    try:
+      removeDir(args.serverDir)
+    except OSError:
+      discard
     quit(1)
 
 proc childrenOfThisProcess(): seq[string] =
@@ -109,19 +114,23 @@ proc buildStuckServer(baseDir: string) =
   if nimExe.len == 0 or not fileExists(nimExe):
     nimExe = findExe("nim")
   doAssert nimExe.len > 0, "could not locate the nim compiler"
+  # nim runs any config.nims above the source, and others can write to /tmp.
+  # The user's own nim settings must not change the build either.
   let rc = execShellCmd(
-    nimExe & " c --hints:off --warnings:off -o:" & baseDir.quoteShell & " " &
-      src.quoteShell
+    nimExe & " c --skipUserCfg --skipProjCfg --skipParentCfg --hints:off" &
+      " --warnings:off -o:" & baseDir.quoteShell & " " & src.quoteShell
   )
   doAssert rc == 0, "failed to build the stuck-server fixture"
 
 suite "LspWorker - shutdown deadlock":
-  let serverBin = getTempDir() / "moe_stuck_lsp_server"
+  setup:
+    let
+      serverDir = createTempDir("moe_stuck_lsp_", "")
+      serverBin = serverDir / "moe_stuck_lsp_server"
 
   teardown:
     # Runs even if the build assert, a check, or stop() raises mid-test.
-    removeFile(serverBin & ".nim")
-    removeFile(serverBin)
+    removeDir(serverDir)
 
   test "stop() returns promptly when the worker is wedged in a blocking write":
     buildStuckServer(serverBin)
@@ -151,8 +160,8 @@ suite "LspWorker - shutdown deadlock":
     sleep(200)
 
     stopFinished.store(false, moRelease)
-    var wd: Thread[int]
-    createThread(wd, watchdog, 15000)
+    var wd: Thread[tuple[deadlineMs: int, serverDir: string]]
+    createThread(wd, watchdog, (15000, serverDir))
 
     let t0 = getMonoTime()
     w.stop()

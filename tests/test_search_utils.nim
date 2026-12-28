@@ -22,6 +22,9 @@ import std/[unittest, os, strutils]
 import pkg/results
 
 import ../src/moepkg/search_utils {.all.}
+import isolation_test_helper
+
+isolateCacheHome()
 
 suite "Search History - File Operations":
   setup:
@@ -252,93 +255,38 @@ suite "shouldIgnoreCase":
     check not shouldIgnoreCase("helloWorld", ignorecase = true, smartcase = true)
 
 suite "loadSearchHistory and saveSearchHistory":
-  var originalHistory: seq[string] = @[]
-  var historyPath: string = ""
-  var pathAvailable: bool = false
-
   setup:
-    # Get the actual history path used by the module
-    let setupPathResult = getSearchHistoryPath()
-    if setupPathResult.isOk:
-      historyPath = setupPathResult.get.string
-      pathAvailable = true
-      # Backup existing history if it exists
-      if fileExists(historyPath):
-        originalHistory = loadSearchHistory()
-
-  teardown:
-    # Restore original history
-    if historyPath.len > 0:
-      if originalHistory.len > 0:
-        discard saveSearchHistory(originalHistory)
-      elif fileExists(historyPath):
-        removeFile(historyPath)
+    removeFile(getSearchHistoryPath().get.string)
 
   test "load from non-existent file returns empty":
-    # loadSearchHistory uses getSearchHistoryPath internally,
-    # so we test the general behavior
-    let history = loadSearchHistory()
-    # Should not crash, returns empty or existing history
-    check history.len >= 0
+    check loadSearchHistory().len == 0
 
   test "saveSearchHistory respects limit":
-    if not pathAvailable:
-      skip()
-    else:
-      var history: seq[string] = @[]
-      for i in 0 ..< 100:
-        history.add("search" & $i)
+    var history: seq[string] = @[]
+    for i in 0 ..< 100:
+      history.add("search" & $i)
 
-      # Save with limit 50
-      let result = saveSearchHistory(history, 50)
-      check result.isOk
+    check saveSearchHistory(history, 50).isOk
+    # Load with a higher limit, so only the save can have cut it.
+    check loadSearchHistory(100) == history[0 ..< 50]
 
-      # Load and verify
-      let loaded = loadSearchHistory(50)
-      check loaded.len <= 50
+  test "loadSearchHistory respects limit":
+    let history = @["one", "two", "three", "four"]
+    check saveSearchHistory(history).isOk
+    check loadSearchHistory(3) == history[0 ..< 3]
 
   test "an entry with a line break is not saved, as it would read back as two":
-    let hadCacheHome = existsEnv("XDG_CACHE_HOME")
-    let cacheHome = getEnv("XDG_CACHE_HOME")
-    let dir = getTempDir() / ("moe_search_history_" & $getCurrentProcessId())
-    createDir(dir)
-    putEnv("XDG_CACHE_HOME", dir)
-    defer:
-      if hadCacheHome:
-        putEnv("XDG_CACHE_HOME", cacheHome)
-      else:
-        delEnv("XDG_CACHE_HOME")
-      removeDir(dir)
     check saveSearchHistory(@["one", "foo\rbar\r", "a\nb", "two"]).isOk
     check loadSearchHistory() == @["one", "two"]
 
   test "saveSearchHistory and loadSearchHistory roundtrip":
-    if not pathAvailable:
-      skip()
-    else:
-      let testHistory = @["pattern1", "pattern2", "pattern3"]
-      let saveResult = saveSearchHistory(testHistory)
-      check saveResult.isOk
-
-      let loaded = loadSearchHistory()
-      check loaded.len >= 3
-      # The first entries should match (most recent first)
-      check loaded[0] == "pattern1"
-      check loaded[1] == "pattern2"
-      check loaded[2] == "pattern3"
+    let history = @["pattern1", "pattern2", "pattern3"]
+    check saveSearchHistory(history).isOk
+    check loadSearchHistory() == history
 
   test "saveSearchHistory skips empty entries":
-    if not pathAvailable:
-      skip()
-    else:
-      let historyWithEmpty = @["pattern1", "", "pattern2", "", "pattern3"]
-      let saveResult = saveSearchHistory(historyWithEmpty)
-      check saveResult.isOk
-
-      let loaded = loadSearchHistory()
-      # Empty entries should be filtered out on save
-      for entry in loaded:
-        check entry.len > 0
+    check saveSearchHistory(@["pattern1", "", "pattern2", "", "pattern3"]).isOk
+    check loadSearchHistory() == @["pattern1", "pattern2", "pattern3"]
 
 suite "hasUpperCase: regex syntax":
   test "A capital beyond ASCII counts":

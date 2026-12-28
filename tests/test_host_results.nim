@@ -8,6 +8,9 @@ import
 import ../src/moepkg/command_handlers/result_processor
 from vim_like_test_helper import keysOf
 import config_test_helper
+import isolation_test_helper
+
+isolateCacheHome()
 
 proc testEditor(): Editor =
   newEditor(newEditorConfig())

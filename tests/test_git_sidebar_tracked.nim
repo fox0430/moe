@@ -29,6 +29,9 @@ import std/[os, osproc, options, unittest]
 import pkg/results
 
 import ../src/moepkg/[buffer, git_cache, sidebar]
+import isolation_test_helper
+
+isolateGit()
 
 proc setupRepo(dir: string) =
   if dirExists(dir):

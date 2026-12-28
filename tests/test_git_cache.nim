@@ -24,6 +24,9 @@ import std/[unittest, options, os, osproc, tables, monotimes]
 import pkg/results
 
 import ../src/moepkg/[buffer, git_cache]
+import isolation_test_helper
+
+isolateGit()
 
 proc bufferAt(path: string): TextBuffer =
   ## A buffer whose file path is outside any repository, so scheduling fails
