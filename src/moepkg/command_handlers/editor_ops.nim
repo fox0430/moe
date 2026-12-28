@@ -496,16 +496,14 @@ proc reportQuitWrite*(e: Editor, written: QuitWrite) =
     e.state.statusMessage = written.wrote
   # After the write's message, which a build announcing itself replaces.
   e.startQuitWriteBuild(written)
-  for warning in written.warnings:
-    e.appendStatus(warning)
+  e.notifyAll(written.warnings, nlWarning, belowStatus = true)
 
 proc reportRefusedQuitWrite*(e: Editor, written: QuitWrite, verdict: CloseVerdict) =
   ## Report the write of :wq/:x/ZZ and the refusal of the :quit after it.
   # Before the refusal, which a build announcing itself would hide.
   e.startQuitWriteBuild(written)
   e.refuseClose(verdict, written.wrote)
-  for warning in written.warnings:
-    e.appendStatus(warning)
+  e.notifyAll(written.warnings, nlWarning, belowStatus = true)
 
 proc skippedSummary(skipped: seq[SkippedSave]): string =
   ## Batch skip reasons, counted per reason.
@@ -612,8 +610,7 @@ proc processSaveAllResult*(e: Editor, r: HandlerResult) =
   elif e.config.notification.screenNotifications and
       e.config.notification.saveScreenNotify:
     e.state.statusMessage = msg
-  for warning in saveResult.warnings:
-    e.appendStatus(warning)
+  e.showWarnings(saveResult)
   e.logSaveAll(saveResult)
 
 proc processSaveAllAndQuitResult*(e: Editor, r: HandlerResult): bool =
@@ -625,8 +622,7 @@ proc processSaveAllAndQuitResult*(e: Editor, r: HandlerResult): bool =
     e.state.failCommand(saveAllStatusMessage(saveResult))
     logError("handler", "Save all and quit aborted: " & e.state.statusMessage)
     # The editor stays, so the files that were written say what went wrong here.
-    for warning in saveResult.warnings:
-      e.appendStatus(warning)
+    e.showWarnings(saveResult)
     return true
   # As Vim's E948, after the writes and without bringing the job into view.
   let job =
@@ -642,8 +638,7 @@ proc processSaveAllAndQuitResult*(e: Editor, r: HandlerResult): bool =
       else:
         ""
     e.refuseQuitFor(job.get, show = false, wrote)
-    for warning in saveResult.warnings:
-      e.appendStatus(warning)
+    e.showWarnings(saveResult)
     return true
   if saveResult.unwritten.len > 0:
     # Forced quit discards the edits that lost the race; leave a trace.
@@ -652,7 +647,7 @@ proc processSaveAllAndQuitResult*(e: Editor, r: HandlerResult): bool =
       "Quitting with " & $saveResult.unwritten.len &
         " buffer(s) left unsaved on files another buffer wrote",
     )
-  for warning in saveResult.warnings:
+  for warning in saveResult.warnings & saveResult.undoWarnings:
     e.state.exitReports.add warning
   logInfo("handler", "All files saved, quitting editor")
   false
@@ -697,12 +692,11 @@ proc processSaveResult*(e: Editor, r: HandlerResult, activeBuffer: TextBuffer) =
             "Saved a copy: " & savedPath
           else:
             "Saved: " & activeBuffer.bufferName.get(savedPath)
-      for warning in saveResult.get.warnings:
-        e.appendStatus(warning)
-      if isCopy:
-        # Not a save of the buffer, so nothing runs on save.
-        return
-      e.buildAndCheckOnSave(activeBuffer, savedPath)
+      if not isCopy:
+        # A copy is not a save of the buffer, so nothing runs on it.
+        e.buildAndCheckOnSave(activeBuffer, savedPath)
+      # After the build's own message, which replaces the status line.
+      e.notifyAll(saveResult.get.warnings, nlWarning, belowStatus = true)
 
 proc processGotoLineResult*(e: Editor, r: HandlerResult, activeBuffer: TextBuffer) =
   ## Move the cursor to the first non-blank of the line, as Vim's

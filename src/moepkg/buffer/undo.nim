@@ -343,11 +343,15 @@ proc assembledEntry(
   result.textIdAfter = b.textId
   result.time = unixNow()
 
+proc hasOpenChanges*(b: TextBuffer): bool =
+  ## Whether a transaction is open and holds a change.
+  b.inTransaction and b.currentTransaction.isSome and
+    b.currentTransaction.get.changes.len > 0
+
 proc openTransactionEntry*(b: TextBuffer): Option[BufferChange] =
   ## The entry the open transaction would commit as now, none if it has no
   ## changes: the undofile keeps a save in Insert mode as one entry.
-  if b.inTransaction and b.currentTransaction.isSome and
-      b.currentTransaction.get.changes.len > 0:
+  if b.hasOpenChanges:
     return some(b.assembledEntry(b.currentTransaction.get, consume = false))
 
 proc commitTransaction*(b: TextBuffer): Result[(), string] =

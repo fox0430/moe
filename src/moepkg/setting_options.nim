@@ -72,6 +72,7 @@ type
     bsoSplitRight
     bsoSplitBelow
     bsoMouse
+    bsoUndoFile
 
   IntSettingOption* = enum
     ## Integer setting options that can be set via `:set X=N`.
@@ -401,6 +402,14 @@ const SetOptionTable*: seq[SetOptionSpec] = @[
       "Enable/disable the mouse; `set mouse=a` and `set mouse=` do the same, and Vim's other mode flags (e.g. `set mouse=nv`) also enable it in every mode",
     kind: sokBool,
     boolOption: bsoMouse,
+  ),
+  SetOptionSpec(
+    longName: "undofile",
+    shortName: "udf",
+    description:
+      "Keep the undo history of files in undo files, or not, for every buffer",
+    kind: sokBool,
+    boolOption: bsoUndoFile,
   ),
   SetOptionSpec(
     longName: "scrollbarwidth",

@@ -881,7 +881,9 @@ proc reloadFileIfContentChanged*(b: TextBuffer): Result[bool, string] =
   ##
   ## The reload lands as a single undoable edit while it fits the undo limits;
   ## past them the contents are replaced and undo history is dropped, as in
-  ## `reloadFile`.
+  ## `reloadFile`. So is a file that was not there until now, into a buffer
+  ## with no text and no history: nothing is lost, so that is its first read,
+  ## not a change to undo.
   if b.fullPath.isNone:
     return err("Buffer has no file path")
 
@@ -889,6 +891,9 @@ proc reloadFileIfContentChanged*(b: TextBuffer): Result[bool, string] =
   if not fileExists(path):
     return err("File does not exist: " & path)
 
+  let firstRead =
+    b.fileBaseline.observed == fileObservedAbsent and not b.hasUndoHistory and b.len == 1 and
+    b.lineByteLen(0) == 0
   let stamp = captureFileStamp(path)
 
   var content: string
@@ -914,7 +919,8 @@ proc reloadFileIfContentChanged*(b: TextBuffer): Result[bool, string] =
   # Fallback is a wholesale load. Binary content rides no undo entry.
   let oldLineCount = b.len
   var landsAsEdit =
-    b.allowsTextTransforms and not b.readOnly and oldLineCount <= UndoableReloadMaxLines and
+    not firstRead and b.allowsTextTransforms and not b.readOnly and
+    oldLineCount <= UndoableReloadMaxLines and
     decoded.lineCount <= UndoableReloadMaxLines and
     decoded.text.len <= UndoableReloadMaxBytes and
     b.reloadUndoLines + oldLineCount + decoded.lineCount <= UndoableReloadBudgetLines and

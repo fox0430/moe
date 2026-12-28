@@ -21,7 +21,7 @@
 
 from std/strutils import contains, endsWith, find, startsWith
 
-import std/[algorithm, deques, hashes, options, os, tables, times, unicode]
+import std/[algorithm, deques, hashes, options, os, sequtils, tables, times, unicode]
 
 import
   ../[encoding, highlight, logger, path_key, primitives, setting_issue, unicode_utils]
@@ -70,6 +70,7 @@ type
     bnContent ## What moe did with bytes it could not treat as ordinary text
     bnSetting ## A `.editorconfig` value moe did not apply
     bnReadError ## Reading stopped before the end; the buffer holds the part read
+    bnUndoFile ## An undo history not read or not kept
 
   BufferNotice* = object
     ## Something the user should hear about a buffer. Holds the facts only;
@@ -81,6 +82,8 @@ type
       issue*: SettingIssue
     of bnReadError:
       error*: string
+    of bnUndoFile:
+      problem*: string
 
   LineMarkerKind* = enum
     ## Per-line marker classification stored in `TextBuffer.lineMarkers`.
@@ -287,6 +290,17 @@ type
     SqrtDecomp # Sqrt decomposition - O(√n) random access, good for large files
     Rope # B-tree rope - O(log n) operations
     PieceTable # Piece tree (Red-Black Tree) - O(log n) operations
+
+  UndoFileWarning* = enum ## What the undofile tells the user of once per buffer.
+    ufwNotRead
+    ufwNewerForm
+    ufwBroken
+    ufwWriteFailed
+    ufwNotUndoFile
+    ufwNotOwner
+    ufwCheckFailed
+    ufwCutShort
+    ufwOverLimit
 
   BufferChangeKind* = enum ## Undo/Redo system types
     ckInsertText
@@ -545,6 +559,10 @@ type
     ## disk. Unlike the row/col remap stream, which describes edits, a
     ## replacement invalidates positions rather than remapping them.
 
+  UndoFileLimits* = object
+    entries*: int
+    bytes*: int ## Of the entries as written, the header not counted
+
   ContentFingerprint* = object
     ## Identity of the exact bytes last read from, or written to, the file.
     ## The size travels with the hash so a collision cannot pass as a match.
@@ -672,6 +690,12 @@ type
       ## (reset on load/save, or when the file reappears).
     autoSaveSkipWarned*: bool
       ## Whether auto save already reported skipping this buffer (reset on load/save).
+    undoFileWarned*: tuple[path: string, warnings: set[UndoFileWarning]]
+      ## What the user was already told of the undofile at `path`, until a
+      ## write that goes well.
+    undoFileInUse*: tuple[path: string, stamp: FileStamp]
+      ## The undofile this history was last read from or written to, as it was
+      ## then; "" for none.
     reloadDeferred*: bool
       ## An external change was detected while an edit group was open. The
       ## reload runs as soon as the group closes, not at the next poll.
@@ -754,6 +778,8 @@ type
 
     # Git merge conflict ranges (populated by git_conflict.scanBufferForConflicts)
     conflictBlocks*: seq[ConflictBlock]
+    conflictsScannedAt*: Option[int]
+      ## `contentVersion` when last scanned for conflict markers.
 
     # Modified line tracking (session-based, cleared on save)
     modifiedLines*: seq[LineModificationKind]
@@ -913,6 +939,11 @@ proc `==`*(a, b: BufferNotice): bool =
     a.issue == b.issue
   of bnReadError:
     a.error == b.error
+  of bnUndoFile:
+    a.problem == b.problem
+
+proc hasUndoHistory*(b: TextBuffer): bool =
+  b.undoStack.len > 0 or b.redoStack.len > 0
 
 proc noteContent*(b: TextBuffer) =
   ## Queue what `b` did with content that is not ordinary text, unless the
@@ -949,10 +980,20 @@ proc noteReadError*(b: TextBuffer, error: string) =
   ## Queue a notice that `b` holds only what was read before `error`.
   b.pendingNotices.add BufferNotice(kind: bnReadError, error: error)
 
+proc noteUndoFile*(b: TextBuffer, problem: string) =
+  ## Queue a notice that `b`'s undo history was not read or not kept.
+  b.pendingNotices.add BufferNotice(kind: bnUndoFile, problem: problem)
+
 proc takeNotices*(b: TextBuffer): seq[BufferNotice] =
   ## Take the pending notices, clearing them.
   result = b.pendingNotices
   b.pendingNotices = @[]
+
+proc takeUndoFileNotices*(b: TextBuffer): seq[BufferNotice] =
+  ## Take the pending notices of the undofile alone.
+  if b.pendingNotices.len > 0:
+    result = b.pendingNotices.filterIt(it.kind == bnUndoFile)
+    b.pendingNotices.keepItIf(it.kind != bnUndoFile)
 
 proc clearNotices*(b: TextBuffer) =
   ## Drop pending and already reported notices, for a buffer taking on a

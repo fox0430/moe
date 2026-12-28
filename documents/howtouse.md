@@ -1091,6 +1091,7 @@ a `!`, each of them writes the settings in use without looking at the file.
 | `set splitright` or `set nosplitright` | Open vertical splits right of the window, or left with nosplitright (alias: `spr`, `nospr`) |
 | `set splitbelow` or `set nosplitbelow` | Open horizontal splits below the window, or above with nosplitbelow (alias: `sb`, `nosb`) |
 | `set mouse` or `set nomouse` | Enable/disable the mouse; `set mouse=a` and `set mouse=` do the same, and Vim's other mode flags (e.g. `set mouse=nv`) also enable it in every mode |
+| `set undofile` or `set noundofile` | Keep the undo history of files in undo files, or not, for every buffer (alias: `udf`, `noudf`) |
 | `set scrollbarwidth=number` | Change scrollbar width (0 = hidden); e.g. `set scrollbarwidth=1` |
 | `set tabstop=number` | Change tab stop width; e.g. `set tabstop=4` (alias: `ts`) |
 | `set shiftwidth=number` | Change indent width; e.g. `set shiftwidth=4` (alias: `sw`) |

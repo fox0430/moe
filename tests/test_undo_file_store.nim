@@ -17,13 +17,16 @@
 #                                                                              #
 #[############################################################################]#
 
-## Where undofiles go and how they are written, read and removed.
+## Where undofiles go and how they are written and read.
 
-import std/[unittest, os, times, strutils]
+import std/[sequtils, unittest, os, strutils]
+# Its `$` has side effects, which the `error` of a Result with a stamp may not.
+import std/times except `$`
 
 import pkg/results
 
-import ../src/moepkg/[undo_file_store, undo_file_format]
+import ../src/moepkg/[buffer, undo_file_store, undo_file_format]
+from ../src/moepkg/config_dir import absoluteHomeDir
 
 when defined(posix):
   import std/posix
@@ -40,8 +43,18 @@ suite "Undo file store - names":
 
   test "a path too long for a name is named by its hash":
     let name = undoFileName("/" & repeat("d/", 200) & "a.txt")
-    check name.len <= 255
+    check name.len <= 143
     check name.startsWith("%moe%")
+    when not defined(windows):
+      # 143 is all eCryptfs takes.
+      check undoFileName("/" & repeat("d", 142)) == "%" & repeat("d", 142)
+      check undoFileName("/" & repeat("d", 143)).startsWith("%moe%")
+
+  test "a path with a % does not share a name with another":
+    when not defined(windows):
+      check undoFileName("/d/a%b") != undoFileName("/d/a/b")
+      check undoFileName("/a/%b") != undoFileName("/a%/b")
+      check undoFileName("/d/a%b").startsWith("%moe%")
 
   test "the default directory is the state one":
     when not defined(windows):
@@ -51,7 +64,42 @@ suite "Undo file store - names":
       # Relative is ignored, as the XDG spec says.
       putEnv("XDG_STATE_HOME", "relative")
       check defaultUndoDir() == getHomeDir() / ".local" / "state" / "moe" / "undo"
+      # Nor does a relative HOME make it one of the current directory.
+      let home = getEnv("HOME")
+      putEnv("HOME", ".")
+      check defaultUndoDir().isAbsolute
+      putEnv("HOME", home)
       putEnv("XDG_STATE_HOME", saved)
+
+  test "a relative directory is taken from the config's":
+    when not defined(windows):
+      check expandUndoDir("undo", "/home/u/.config/moe") == "/home/u/.config/moe/undo"
+      check expandUndoDir("../undo", "/home/u/.config/moe") == "/home/u/.config/undo"
+      check expandUndoDir("/var/undo", "/home/u/.config/moe") == "/var/undo"
+      check expandUndoDir("~/undo", "/etc") == getHomeDir() / "undo"
+      check expandUndoDir("", "/etc") == defaultUndoDir()
+
+  test "a relative HOME does not put ~ under the config's directory":
+    when defined(posix):
+      let home = getEnv("HOME")
+      putEnv("HOME", ".")
+      defer:
+        putEnv("HOME", home)
+      check expandUndoDir("~/undo", "/etc") == absoluteHomeDir() / "undo"
+      check expandUndoDir("~", "/etc") == absoluteHomeDir()
+      # Not a home: a directory of that name.
+      check expandUndoDir("~undo", "/etc") == "/etc/~undo"
+
+  test "a write gives the stamp of the very file it wrote":
+    let path = scratchDir("stamp") / "f"
+    let first = writeUndoFile(path, UndoFileMagic & "1")
+    check first.isOk
+    check first.get == captureFileStamp(path)
+    # One of the same size that took its place is another.
+    let second = writeUndoFile(path, UndoFileMagic & "2")
+    check second.isOk
+    check second.get == captureFileStamp(path)
+    check first.get != second.get
 
   test "a link in the last part is resolved":
     when defined(posix):
@@ -85,28 +133,56 @@ suite "Undo file store - writing and reading":
     when defined(posix):
       if geteuid() != 0:
         # Refused for its owner, before anything is tried.
-        check removeUndoFile("/etc/passwd").error.issue == uwiNotOwner
+        check writeUndoFile("/etc/passwd", UndoFileMagic).error.issue == uwiNotOwner
 
-  test "a file that is not an undofile is neither replaced nor removed":
+  test "another user's file that may not be read is told apart":
+    when defined(posix):
+      if geteuid() != 0:
+        # macOS has the second.
+        for path in ["/etc/shadow", "/etc/master.passwd"]:
+          if fileExists(path):
+            check readUndoFile(path, 1 shl 20).error.issue == uriNotOwner
+
+  test "a file of the user's own that may not be read is named":
+    when defined(posix):
+      if geteuid() != 0:
+        let path = scratchDir("unreadable") / "f"
+        writeFile(path, UndoFileMagic)
+        setFilePermissions(path, {})
+        let r = readUndoFile(path, 1 shl 20)
+        check r.error.issue == uriFailed
+        check path notin r.error.msg
+
+  test "a file that is not an undofile is not replaced":
     let dir = scratchDir("foreign")
     let path = dir / "f"
     writeFile(path, "the user's own file")
     let wrote = writeUndoFile(path, UndoFileMagic & "x")
     check wrote.isErr
     check wrote.error.issue == uwiNotUndoFile
-    let removed = removeUndoFile(path)
-    check removed.isErr
     check readFile(path) == "the user's own file"
 
-  test "an undofile is replaced and removed":
+  test "an undofile is replaced":
     let dir = scratchDir("own")
     let path = dir / "f"
     check writeUndoFile(path, UndoFileMagic & "1").isOk
     check writeUndoFile(path, UndoFileMagic & "2").isOk
     check readFile(path) == UndoFileMagic & "2"
-    check removeUndoFile(path).get
-    check not fileExists(path)
-    check not removeUndoFile(path).get
+
+  test "one that is to stay is not replaced":
+    let dir = scratchDir("kept")
+    let path = dir / "f"
+    check writeUndoFile(path, UndoFileMagic & "1").isOk
+    let wrote = writeUndoFile(
+      path,
+      UndoFileMagic & "2",
+      proc(): bool =
+        true,
+    )
+    check wrote.isErr
+    check wrote.error.issue == uwiKept
+    check readFile(path) == UndoFileMagic & "1"
+    check toSeq(walkDir(dir)).len == 1
 
   test "a link is replaced, not what it points to":
     when defined(posix):
@@ -142,6 +218,15 @@ suite "Undo file store - writing and reading":
     let r = readUndoFile(dir / "f", 50)
     check r.isErr
     check r.error.issue == uriTooLarge
+
+  test "the head of a file is read however large it is":
+    let dir = scratchDir("head")
+    let data = UndoFileMagic & repeat('x', 200_000)
+    check writeUndoFile(dir / "f", data).isOk
+    let r = readUndoFileHead(dir / "f")
+    check r.isOk
+    check r.get.len < data.len
+    check data.startsWith(r.get)
 
   test "missing is told apart":
     let r = readUndoFile(scratchDir("missing") / "f", 50)

@@ -27,6 +27,7 @@ import std/[options, deques, sequtils]
 import pkg/results
 
 import ../[primitives, logger]
+from ../encoding import invalidUtf8At
 import ../buffer_backends/piece_table
 import core, span_edit, row_ranges, undo, internal_mutations
 
@@ -49,15 +50,12 @@ type
     current*: int ## Entries before it are undone by `u`, the rest redone
     lineCount*: int ## Lines of the text now, S(current)
 
-  UndoFileLimits* = object
-    entries*: int
-    bytes*: int ## Of the entries as written, the header not counted
-
   BuiltHistory* = object
     history*: UndoFileHistory
     cutShort*: bool
       ## An entry could not be replayed, or the text left the history there, so
       ## the history stops before it rather than at the limits.
+    overBytes*: bool ## An entry was left out for the byte limit.
     dropped*: seq[string] ## What did not fit its entry; see `fit`.
 
 func hunkShift(hunks: openArray[LineHunk]): int =
@@ -192,42 +190,123 @@ proc fit*(h: var UndoFileHistory): Result[seq[string], string] =
     entry.dropUnfit(counts[i], counts[i + 1], undone = i < h.current, dropped)
   ok(dropped)
 
+proc keepDecodable*(h: var UndoFileHistory): int =
+  ## Drop the entries whose undo or redo would bring back bytes that are not
+  ## UTF-8, and those past them, for a buffer whose text was decoded. How many.
+  func undecodable(lines: openArray[string]): bool =
+    lines.anyIt(it.invalidUtf8At >= 0)
+
+  var
+    first = h.current
+    last = h.current
+  while first > 0 and not h.entries[first - 1].hunks.anyIt(it.oldText.undecodable):
+    dec first
+  while last < h.entries.len and not h.entries[last].hunks.anyIt(it.newText.undecodable):
+    inc last
+  result = h.entries.len - (last - first)
+  if result > 0:
+    h.entries = h.entries[first ..< last]
+    h.current -= first
+
 # Hunks from the rows an entry rewrote.
 
-proc addTrimmed(hunks: var seq[LineHunk], start: int, old, new: sink seq[string]) =
-  ## The hunk swapping `old` for `new` at `start`, the rows both keep at its
-  ## ends dropped; as many rows on both sides, only the runs that differ.
+type TableRows = object ## `len` rows of a PieceTable from `start`, read as asked.
+  table: PieceTable
+  start, len: int
+
+proc `[]`(rows: TableRows, i: int): string =
+  rows.table.getLine(rows.start + i)
+
+proc byteLen(rows: TableRows, i: int): int =
+  rows.table.lineByteLen(rows.start + i)
+
+func byteLen(rows: seq[string], i: int): int =
+  rows[i].len
+
+proc sameRow[T](old: T, i: int, new: T, j: int): bool =
+  old.byteLen(i) == new.byteLen(j) and old[i] == new[j]
+
+const HunkBytes = 16 ## Where a hunk starts and its two counts
+
+proc rowBytes[T](rows: T, i: int): int =
+  ## What the row takes in the undofile, its length before it.
+  8 + rows.byteLen(i)
+
+proc addTrimmed[T](
+    hunks: var seq[LineHunk], start: int, old, new: T, left: var int
+): bool =
+  ## Add the hunk swapping `old` for `new` at `start`, the rows both keep at its
+  ## ends dropped; as many rows on both sides, only the runs that differ. What
+  ## they take in the undofile comes off `left`: false as soon as it does not
+  ## fit, before the rows past it are copied.
+  template spend(bytes: int) =
+    let cost = bytes
+    if cost > left:
+      return false
+    left -= cost
+
   if old.len == new.len:
-    var i = 0
-    while i < old.len:
-      if old[i] == new[i]:
-        inc i
+    var inRun = false
+    for i in 0 ..< old.len:
+      if sameRow(old, i, new, i):
+        inRun = false
         continue
-      var j = i
-      while j < old.len and old[j] != new[j]:
-        inc j
-      hunks.add LineHunk(start: start + i, oldText: old[i ..< j], newText: new[i ..< j])
-      i = j
-    return
+      spend(old.rowBytes(i) + new.rowBytes(i) + (if inRun: 0 else: HunkBytes))
+      if not inRun:
+        hunks.add LineHunk(start: start + i)
+        inRun = true
+      hunks[^1].oldText.add old[i]
+      hunks[^1].newText.add new[i]
+    return true
   var
     first = 0
     oldLast = old.len
     newLast = new.len
-  while first < oldLast and first < newLast and old[first] == new[first]:
+  while first < oldLast and first < newLast and sameRow(old, first, new, first):
     inc first
-  while oldLast > first and newLast > first and old[oldLast - 1] == new[newLast - 1]:
+  while oldLast > first and newLast > first and
+      sameRow(old, oldLast - 1, new, newLast - 1):
     dec oldLast
     dec newLast
-  if first < oldLast or first < newLast:
-    hunks.add LineHunk(
-      start: start + first,
-      oldText: old[first ..< oldLast],
-      newText: new[first ..< newLast],
-    )
+  # As many rows on both sides would have come above, so some are left.
+  spend(HunkBytes)
+  var hunk = LineHunk(start: start + first)
+  for i in first ..< oldLast:
+    spend(old.rowBytes(i))
+    hunk.oldText.add old[i]
+  for i in first ..< newLast:
+    spend(new.rowBytes(i))
+    hunk.newText.add new[i]
+  hunks.add move hunk
+  true
 
-proc trimmed(hunks: openArray[LineHunk]): seq[LineHunk] =
+proc trimmed(hunks: openArray[LineHunk], left = high(int)): Option[seq[LineHunk]] =
+  ## None when they take more than `left` bytes.
+  var
+    left = left
+    kept: seq[LineHunk]
   for hunk in hunks:
-    result.addTrimmed(hunk.start, hunk.oldText, hunk.newText)
+    if not kept.addTrimmed(hunk.start, hunk.oldText, hunk.newText, left):
+      return none(seq[LineHunk])
+  some(move kept)
+
+proc hunksBetween(
+    ranges: openArray[RowRange], old, new: PieceTable, left: int
+): Option[seq[LineHunk]] =
+  ## The hunks for the rows `ranges` rewrote, read from the states on either
+  ## side. None when they take more than `left` bytes.
+  var
+    left = left
+    d = 0
+    hunks: seq[LineHunk]
+  for r in ranges:
+    let
+      before = TableRows(table: old, start: r.start - d, len: r.before)
+      after = TableRows(table: new, start: r.start, len: r.after)
+    if not hunks.addTrimmed(r.start, before, after, left):
+      return none(seq[LineHunk])
+    d += r.rowDelta
+  some(move hunks)
 
 proc rowsIn[T](source: T, start, count: int): seq[string] =
   result = newSeqOfCap[string](count)
@@ -249,8 +328,9 @@ proc newRows[T](source: T, ranges: openArray[RowRange]): seq[seq[string]] =
 proc hunksOf(
     ranges: openArray[RowRange], old, new: sink seq[seq[string]]
 ): seq[LineHunk] =
+  var left = high(int)
   for i, r in ranges:
-    result.addTrimmed(r.start, move old[i], move new[i])
+    discard result.addTrimmed(r.start, old[i], new[i], left)
 
 # The parts of an entry other than its hunks.
 
@@ -273,10 +353,12 @@ proc entryOf(change: BufferChange, hunks: sink seq[LineHunk]): UndoFileEntry =
 
 type Budget = object
   entries, bytes: int
+  overBytes: bool ## An entry was refused for its bytes.
 
 proc take(budget: var Budget, entry: UndoFileEntry): bool =
   let size = entry.encodedBytes
-  if budget.entries < 1 or size > budget.bytes:
+  if size > budget.bytes:
+    budget.overBytes = true
     return false
   dec budget.entries
   budget.bytes -= size
@@ -342,7 +424,7 @@ proc stepEntry(
         r.redoText(change)
     if replayed.isErr:
       return none(UndoFileEntry)
-    return some(change.entryOf(change.replaceLinesHunks.trimmed))
+    return some(change.entryOf(change.replaceLinesHunks.trimmed.get))
   let ranges = change.rowsOf
   if undone:
     var new = r.newRows(ranges)
@@ -354,17 +436,6 @@ proc stepEntry(
     if r.redoText(change).isErr:
       return none(UndoFileEntry)
     some(change.entryOf(hunksOf(ranges, move old, r.newRows(ranges))))
-
-iterator undoSide(b: TextBuffer, open: Option[BufferChange]): BufferChange =
-  ## The entries undo meets from the text now, the open transaction's first.
-  if open.isSome:
-    yield open.get
-  for i in countdown(b.undoStack.len - 1, 0):
-    yield b.undoStack[i]
-
-iterator redoSide(b: TextBuffer): BufferChange =
-  for i in countdown(b.redoStack.len - 1, 0):
-    yield b.redoStack[i]
 
 func leadsFrom(change: BufferChange, at: var int64, undone: bool): bool =
   ## Whether `change` is undone or redone from the text `at`, which then
@@ -378,65 +449,37 @@ func leadsFrom(change: BufferChange, at: var int64, undone: bool): bool =
   result = near == at and far != UnknownTextId
   at = far
 
-proc buildByReplay(
-    b: TextBuffer, open: Option[BufferChange], budget: var Budget
-): Result[BuiltHistory, string] =
-  ## The history of a backend that keeps each change: replay the entries on a
-  ## copy of the text, read the rows they rewrote, then apply the hunks made
-  ## from them to see they lead back to the text now.
-  var
-    built = BuiltHistory()
-    redone: seq[UndoFileEntry]
-    undone: seq[UndoFileEntry]
-    at = b.textId
+type Side = object ## One way out from the text now, an entry at a time.
+  undone: bool ## Towards the older entries, else the ones to redo
+  next: int ## The entry met next, 0 the nearest to the text now
+  at: int64 ## The text reached
+  entries: seq[UndoFileEntry] ## Those taken, the nearest first
+  replayed: TextBuffer ## The text reached, for a backend that keeps each change
+  near, spare: PieceTable ## The state reached and one to swap with it, else
+  known: bool
+    ## Whether `near` is the state reached. An entry read from the file and not
+    ## yet applied has no state of its own, so none follows it.
 
-  let far = b.textCopy
-  for change in b.redoSide:
-    if not change.leadsFrom(at, undone = false):
-      built.cutShort = true
-      break
-    let entry = far.stepEntry(change, undone = false)
-    if entry.isNone:
-      built.cutShort = true
-      break
-    if not budget.take(entry.get):
-      if far.undoText(change).isErr:
-        return err("A redo replayed could not be taken back")
-      break
-    redone.add entry.get
-  for i in countdown(redone.high, 0):
-    if not far.undoHunks(redone[i].hunks):
-      return err("A redo hunk does not fit the text it replaces")
-  if not far.sameText(b):
-    return err("The redo hunks do not lead back to the text")
-
-  let old = b.textCopy
-  at = b.textId
-  for change in b.undoSide(open):
-    if not change.leadsFrom(at, undone = true):
-      built.cutShort = true
-      break
-    let entry = old.stepEntry(change, undone = true)
-    if entry.isNone:
-      built.cutShort = true
-      break
-    if not budget.take(entry.get):
-      if old.redoText(change).isErr:
-        return err("An undo replayed could not be taken back")
-      break
-    undone.add entry.get
-  for i in countdown(undone.high, 0):
-    if not old.redoHunks(undone[i].hunks):
-      return err("An undo hunk does not fit the text it replaces")
-  if not old.sameText(b):
-    return err("The undo hunks do not lead back to the text")
-
-  for i in countdown(undone.high, 0):
-    built.history.entries.add move undone[i]
-  built.history.current = undone.len
-  for entry in redone.mitems:
-    built.history.entries.add move entry
-  ok(built)
+proc replay(
+    side: var Side, change: BufferChange, budget: var Budget, built: var BuiltHistory
+): Result[bool, string] =
+  ## Replay `change` on the copy of the text and read the rows it rewrote.
+  ## False when the side ends before it.
+  let entry = side.replayed.stepEntry(change, side.undone)
+  if entry.isNone:
+    built.cutShort = true
+    return ok(false)
+  if not budget.take(entry.get):
+    let back =
+      if side.undone:
+        side.replayed.redoText(change)
+      else:
+        side.replayed.undoText(change)
+    if back.isErr:
+      return err("An entry replayed could not be taken back")
+    return ok(false)
+  side.entries.add entry.get
+  ok(true)
 
 proc balances(before, after: PieceTable, hunks: openArray[LineHunk]): bool =
   ## Whether `hunks` account for the lines and bytes `before` and `after`
@@ -449,94 +492,132 @@ proc balances(before, after: PieceTable, hunks: openArray[LineHunk]): bool =
   before.lineCount + lines == after.lineCount and
     before.cachedByteLen + bytes == after.cachedByteLen
 
-proc buildFromSnapshots(
-    b: TextBuffer, open: Option[BufferChange], budget: var Budget
-): Result[BuiltHistory, string] =
-  ## The history of the PieceTable, whose entries keep the states, not the
-  ## changes: read the rows each rewrote from the states on either side.
-  var
-    built = BuiltHistory()
-    redone: seq[UndoFileEntry]
-    undone: seq[UndoFileEntry]
-    at = b.textId
-  let live = b.takeStorageSnapshot()
+proc compareStates(
+    side: var Side, change: BufferChange, budget: var Budget, built: var BuiltHistory
+): Result[bool, string] =
+  ## Read the rows `change`, of the PieceTable, rewrote from the states on
+  ## either side of it. False when the side ends before it.
+  # What it takes besides its hunks, which may then have the rest.
+  var entry = change.entryOf(@[])
+  let left = budget.bytes - entry.encodedBytes
+  var hunks: Option[seq[LineHunk]]
+  if change.isRestored:
+    hunks = change.replaceLinesHunks.trimmed(left)
+    side.known = false
+  elif change.kind == ckSnapshot and side.known:
+    side.spare.restoreSnapshot(change.snapshotData)
+    let (old, new) =
+      if side.undone:
+        (side.spare, side.near)
+      else:
+        (side.near, side.spare)
+    hunks = hunksBetween(change.rowsOf, old, new, left)
+    if hunks.isSome and not balances(old, new, hunks.get):
+      return err("An entry's hunks do not account for its change")
+    swap(side.near, side.spare)
+  else:
+    built.cutShort = true
+    return ok(false)
+  if hunks.isNone:
+    budget.overBytes = true
+    return ok(false)
+  entry.hunks = move hunks.get
+  if not budget.take(entry):
+    return ok(false)
+  side.entries.add entry
+  ok(true)
 
-  # Each side walks from the text now; an entry read from the file and not
-  # yet applied has no state of its own, so none follows it.
-  var
-    near = newPieceTable()
-    spare = newPieceTable()
-    known = true
-  near.restoreSnapshot(live)
-  for change in b.redoSide:
-    if not change.leadsFrom(at, undone = false):
+proc step(
+    side: var Side,
+    b: TextBuffer,
+    open: Option[BufferChange],
+    budget: var Budget,
+    built: var BuiltHistory,
+): Result[bool, string] =
+  ## Take the next entry of `side`, the open transaction's before those undo
+  ## meets. False when the side ends.
+  if budget.entries < 1:
+    # What lies past the limit is not looked at, so nothing is said of it.
+    return ok(false)
+
+  template take(change: BufferChange): untyped =
+    if not change.leadsFrom(side.at, side.undone):
       built.cutShort = true
-      break
-    var entry: UndoFileEntry
-    if change.isRestored:
-      entry = change.entryOf(change.replaceLinesHunks.trimmed)
-      known = false
-    elif change.kind == ckSnapshot and known:
-      spare.restoreSnapshot(change.snapshotData)
-      let ranges = change.rowsOf
-      entry =
-        change.entryOf(hunksOf(ranges, near.oldRows(ranges), spare.newRows(ranges)))
-      if not balances(near, spare, entry.hunks):
-        return err("A redo's hunks do not account for its change")
-      swap(near, spare)
+      return ok(false)
+    if b.backendKind == PieceTable:
+      side.compareStates(change, budget, built)
     else:
-      built.cutShort = true
-      break
-    if not budget.take(entry):
-      break
-    redone.add entry
+      side.replay(change, budget, built)
 
-  near.restoreSnapshot(live)
-  known = true
-  at = b.textId
-  for change in b.undoSide(open):
-    if not change.leadsFrom(at, undone = true):
-      built.cutShort = true
-      break
-    var entry: UndoFileEntry
-    if change.isRestored:
-      entry = change.entryOf(change.replaceLinesHunks.trimmed)
-      known = false
-    elif change.kind == ckSnapshot and known:
-      spare.restoreSnapshot(change.snapshotData)
-      let ranges = change.rowsOf
-      entry =
-        change.entryOf(hunksOf(ranges, spare.oldRows(ranges), near.newRows(ranges)))
-      if not balances(spare, near, entry.hunks):
-        return err("An undo's hunks do not account for its change")
-      swap(near, spare)
-    else:
-      built.cutShort = true
-      break
-    if not budget.take(entry):
-      break
-    undone.add entry
+  var i = side.next
+  inc side.next
+  if side.undone:
+    if open.isSome:
+      if i == 0:
+        return take(open.get)
+      dec i
+    if i >= b.undoStack.len:
+      return ok(false)
+    take(b.undoStack[b.undoStack.len - 1 - i])
+  else:
+    if i >= b.redoStack.len:
+      return ok(false)
+    take(b.redoStack[b.redoStack.len - 1 - i])
 
-  for i in countdown(undone.high, 0):
-    built.history.entries.add move undone[i]
-  built.history.current = undone.len
-  for entry in redone.mitems:
-    built.history.entries.add move entry
-  ok(built)
+proc leadsBack(side: Side, b: TextBuffer): Result[void, string] =
+  ## Whether the hunks replayed lead back to the text now. Ends with
+  ## `side.replayed` there.
+  for i in countdown(side.entries.high, 0):
+    let fits =
+      if side.undone:
+        side.replayed.redoHunks(side.entries[i].hunks)
+      else:
+        side.replayed.undoHunks(side.entries[i].hunks)
+    if not fits:
+      return err("A hunk does not fit the text it replaces")
+  if not side.replayed.sameText(b):
+    return err("The hunks do not lead back to the text")
+  ok()
 
 proc buildUndoFileHistory*(
     b: TextBuffer, limits: UndoFileLimits
 ): Result[BuiltHistory, string] =
-  ## The history to write for `b`, as far as `limits` go: the redo side
-  ## first, the nearest entries to the text now first. An err is a check the
-  ## built hunks failed, which only an error in recording explains.
-  var budget = Budget(entries: limits.entries, bytes: limits.bytes)
+  ## The history to write for `b`, as far as `limits` go: from the text now
+  ## outwards, an entry of each side in turn, so neither uses up what the
+  ## nearest of the other need. An err is a check the built hunks failed, which
+  ## only an error in recording explains.
   let open = b.openTransactionEntry
-  var built =
+  var
+    built = BuiltHistory()
+    budget = Budget(entries: limits.entries, bytes: limits.bytes)
+    undoSide = Side(undone: true, at: b.textId)
+    redoSide = Side(undone: false, at: b.textId)
+  for side in [addr undoSide, addr redoSide]:
     if b.backendKind == PieceTable:
-      ?b.buildFromSnapshots(open, budget)
+      side.near = newPieceTable()
+      side.spare = newPieceTable()
+      side.near.restoreSnapshot(b.takeStorageSnapshot())
+      side.known = true
     else:
-      ?b.buildByReplay(open, budget)
+      side.replayed = b.textCopy
+
+  var undoGoes, redoGoes = true
+  while undoGoes or redoGoes:
+    if undoGoes:
+      undoGoes = ?undoSide.step(b, open, budget, built)
+    if redoGoes:
+      redoGoes = ?redoSide.step(b, open, budget, built)
+
+  if b.backendKind != PieceTable:
+    ?undoSide.leadsBack(b)
+    ?redoSide.leadsBack(b)
+
+  for i in countdown(undoSide.entries.high, 0):
+    built.history.entries.add move undoSide.entries[i]
+  built.history.current = undoSide.entries.len
+  for entry in redoSide.entries.mitems:
+    built.history.entries.add move entry
+  built.overBytes = budget.overBytes
   built.history.lineCount = b.len
   built.dropped = ?built.history.fit
   if built.dropped.len > 0:
@@ -545,29 +626,35 @@ proc buildUndoFileHistory*(
       "Left out of the undo file: " & $built.dropped.len & " that did not fit, first " &
         built.dropped[0],
     )
-  ok(built)
+  ok(move built)
 
-proc restoreUndoFileHistory*(b: TextBuffer, h: UndoFileHistory) =
+proc restoreUndoFileHistory*(b: TextBuffer, h: sink UndoFileHistory) =
   ## Put `h`, taken by `fit` and matched to the text, as `b`'s history. The
-  ## text is at its saved state, and the history is empty.
-  doAssert b.undoStack.len == 0 and b.redoStack.len == 0 and not b.inTransaction
+  ## text is at its saved state, and the history is empty. The text does not
+  ## change, so neither does `contentVersion`: what was made of it still holds.
+  ## An open transaction, which has no change yet, starts over from `h`.
+  doAssert b.undoStack.len == 0 and b.redoStack.len == 0 and not b.hasOpenChanges
+  let open = b.currentTransaction
+  if b.inTransaction:
+    doAssert b.commitTransaction().isOk
   var
+    h = h
     changes = newSeq[BufferChange](h.entries.len)
     textIds = newSeq[int64](h.entries.len + 1) # Of S(0) to S(n).
   for id in textIds.mitems:
     id = b.allocateTextId()
-  for i, entry in h.entries:
+  for i, entry in h.entries.mpairs:
     changes[i] = BufferChange(
       kind: ckReplaceLines,
-      replaceLinesHunks: entry.hunks,
+      replaceLinesHunks: move entry.hunks,
       replaceLinesColumn: entry.cursor.column,
       replaceLinesRows: rrKeep,
       replaceLinesRestored: true,
       replaceLinesCursor: some(entry.cursor),
-      replaceLinesSavedRows: entry.savedRows,
-      replaceLinesNotedRows: entry.notedRows,
+      replaceLinesSavedRows: move entry.savedRows,
+      replaceLinesNotedRows: move entry.notedRows,
     )
-    changes[i].marksAcross = entry.namedMarks
+    changes[i].marksAcross = move entry.namedMarks
     if entry.visual.isSome:
       changes[i].visualAcross = entry.visual.boxed
     changes[i].time = entry.time
@@ -582,7 +669,8 @@ proc restoreUndoFileHistory*(b: TextBuffer, h: UndoFileHistory) =
   for i in countdown(changes.high, h.current):
     b.redoStack.addLast move changes[i]
   b.changeSeq = h.current + 1
-  b.advanceContentVersion()
   b.textId = textIds[h.current]
   b.baseTextId = textIds[0]
   b.markSaved()
+  if open.isSome:
+    doAssert b.beginTransaction(open.get.description, open.get.cursorPos).isOk

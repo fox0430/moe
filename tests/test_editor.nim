@@ -4335,6 +4335,51 @@ suite "Editor - BackupManager restore failure":
     check readFile(sourceFile) == "original content"
     check not sourceBuffer.isExternallyModified()
 
+  test "a file back after a rollback removed it leaves the text to undo":
+    let e = createTestEditor()
+    let dir = getTempDir() / "moe_test_backup_restore_rollback_removed"
+    removeDir(dir)
+    createDir(dir)
+    defer:
+      removeDir(dir)
+    let
+      sourceFile = dir / "a.txt"
+      backupFile = dir / "a.bak"
+    writeFile(sourceFile, "original")
+    writeFile(backupFile, "restored")
+    check e.editFile(sourceFile).isOk
+    # Under a regular file, so the safety backup cannot be written.
+    e.config.autoBackup.backupDir = some(backupFile / "backups")
+    let sourceBuffer = e.activeBuffer()
+    removeFile(sourceFile)
+
+    let win = e.activeWindow
+    win.setTab(newTextBuffer("backup list"))
+    win.mode = EditorMode.BackupManager
+    e.setMode(EditorMode.BackupManager)
+    win.modeState = ModeState(
+      kind: mskBackupManager,
+      backupManager: BackupManagerState(
+        items:
+          @[BackupEntry(filename: "backup", timestamp: now(), fullPath: backupFile)],
+        selectedIndex: 0,
+        sourceFilePath: sourceFile,
+      ),
+    )
+    check e.processResult(
+      HandlerResult(kind: hrBackupManagerRestore, restoreBackupIndex: 0),
+      e.activeBuffer(),
+    )
+    check not fileExists(sourceFile)
+    check sourceBuffer.fileBaseline.observed == fileObservedAbsent
+
+    writeFile(sourceFile, "other")
+    let reloaded = sourceBuffer.reloadFileIfContentChanged()
+    check reloaded.isOk and reloaded.get
+    check sourceBuffer.getTextString == "other"
+    check sourceBuffer.undo().isOk
+    check sourceBuffer.getTextString == "original"
+
   test "preserves external changes after clean rollback":
     let e = createTestEditor()
     let

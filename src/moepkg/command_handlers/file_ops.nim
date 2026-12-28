@@ -261,8 +261,7 @@ proc processFileResult*(e: Editor, r: HandlerResult, activeBuffer: TextBuffer): 
       if e.config.notification.screenNotifications and
           e.config.notification.quickRunScreenNotify:
         e.state.statusMessage = quickRunStartupMessage(prepared.filePath)
-      for warning in prepared.warnings:
-        e.appendStatus(warning)
+      e.notifyAll(prepared.warnings, nlWarning, belowStatus = true)
     return true
   of hrVSplit:
     if r.vsplitFilename.isNone and e.activeWindow.viewerEntry.isSome:

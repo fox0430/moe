@@ -341,7 +341,7 @@ suite "Undo file - round trip":
       check encodeUndoFile(header, h).len ==
         header.headerBytes + h.entries.mapIt(it.encodedBytes).foldl(a + b, 0)
 
-  test "the limits keep the entries nearest the text, the redo side first":
+  test "the limits keep the entries nearest the text":
     let b = newTextBuffer("a", backend = GapBuffer, detached = true)
     for i in 0 ..< 10:
       check b.insert(b.len, "line " & $i).isOk
@@ -350,10 +350,10 @@ suite "Undo file - round trip":
     let built = buildUndoFileHistory(b, UndoFileLimits(entries: 5, bytes: 1 shl 20))
     check built.isOk
     check built.get.history.entries.len == 5
-    check built.get.history.current == 2
+    check built.get.history.current == 3
     let r = b.reread(built.get.history)
-    check r.undo(5).isOk
-    check r.lines.len == 6
+    check r.undo(3).isOk
+    check r.lines.len == 5
 
   test "an entry larger than what is left stops that side":
     let b = newTextBuffer("a", backend = GapBuffer, detached = true)
@@ -363,6 +363,85 @@ suite "Undo file - round trip":
     check built.isOk
     check built.get.history.entries.len == 1
     check not built.get.cutShort
+
+  test "the byte limit is kept to the byte":
+    for backend in Backends:
+      for (name, edit) in {
+        "runs": @[
+          LineEdit(start: 1, delete: 3, insert: @["B", "l2", "long D"]),
+          LineEdit(start: 6, delete: 1, insert: @["F"]),
+        ],
+        "rows added": @[LineEdit(start: 1, delete: 2, insert: @["l1", "n", "m", "l2"])],
+        "rows deleted": @[LineEdit(start: 2, delete: 4, insert: @["l5"])],
+      }:
+        checkpoint $backend & " " & name
+        let b = newTextBuffer(
+          (0 ..< 8).mapIt("l" & $it).join("\n"), backend = backend, detached = true
+        )
+        check b.beginTransaction("edit").isOk
+        for i in countdown(edit.high, 0):
+          for _ in 0 ..< edit[i].delete:
+            check b.deleteLine(edit[i].start).isOk
+          for j, line in edit[i].insert:
+            check b.insert(edit[i].start + j, line).isOk
+        check b.commitTransaction().isOk
+        for undone in [false, true]:
+          if undone:
+            check b.undo().isOk
+          let size = buildUndoFileHistory(b, Roomy).get.history.entries[0].encodedBytes
+          let whole = buildUndoFileHistory(b, UndoFileLimits(entries: 9, bytes: size))
+          check whole.get.history.entries.len == 1
+          check not whole.get.overBytes
+          let short =
+            buildUndoFileHistory(b, UndoFileLimits(entries: 9, bytes: size - 1))
+          check short.get.history.entries.len == 0
+          check short.get.overBytes
+          check not short.get.cutShort
+          # Read back, an entry has its hunks already.
+          let r = b.reread(buildUndoFileHistory(b, Roomy).get.history)
+          for (bytes, count) in [(size, 1), (size - 1, 0)]:
+            let again =
+              buildUndoFileHistory(r, UndoFileLimits(entries: 9, bytes: bytes))
+            check again.get.history.entries.len == count
+            check again.get.overBytes == (count == 0)
+
+  test "what lies past the entry limit is not looked at":
+    for backend in Backends:
+      let b = newTextBuffer("a\nb\nc", backend = backend, detached = true)
+      check b.insertText(BufferPosition(line: 1), "zz").isOk
+      check b.replaceLineSpansNoUndo([LineEdit(start: 1, delete: 1, insert: @["QQQ"])]).isSome
+      b.markUnrecordedChange()
+      check b.insert(0, "new").isOk
+      let built = buildUndoFileHistory(b, UndoFileLimits(entries: 1, bytes: 1 shl 20))
+      check built.isOk
+      check built.get.history.entries.len == 1
+      check not built.get.cutShort
+
+  test "each side keeps its nearest entries, and what one leaves goes to the other":
+    for backend in Backends:
+      let b = newTextBuffer("a", backend = backend, detached = true)
+      for i in 0 ..< 10:
+        check b.insert(b.len, "line " & $i).isOk
+      for (undone, entries, undo, redo) in [
+        (0, 1, 1, 0),
+        (5, 1, 1, 0),
+        (5, 2, 1, 1),
+        (5, 5, 3, 2),
+        (2, 7, 5, 2),
+        (8, 7, 2, 5),
+        (10, 3, 0, 3),
+        (5, 0, 0, 0),
+      ]:
+        checkpoint $backend & " " & $(undone, entries)
+        for _ in 0 ..< undone:
+          check b.undo().isOk
+        let built =
+          buildUndoFileHistory(b, UndoFileLimits(entries: entries, bytes: 1 shl 20))
+        check built.isOk
+        check built.get.history.current == undo
+        check built.get.history.entries.len - undo == redo
+        for _ in 0 ..< undone:
+          check b.redo().isOk
 
 suite "Undo file - read entries":
   for backend in Backends:

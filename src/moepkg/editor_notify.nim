@@ -177,18 +177,33 @@ proc render(buf: TextBuffer, notice: BufferNotice): string =
     where & ": " & notice.issue.toMessage
   of bnReadError:
     where & ": read error: " & notice.error & "; holds only the part read"
+  of bnUndoFile:
+    where & ": " & notice.problem
 
 proc drainNotices*(e: Editor, bufs: openArray[TextBuffer], belowStatus = false) =
   ## Report and clear the pending notices of `bufs` as one report, so that two
-  ## buffers coming into view together do not overwrite each other.
-  ## `belowStatus` is as for `notifyAll`.
-  var msgs: seq[string]
-  for buf in bufs:
-    for notice in buf.takeNotices:
+  ## buffers coming into view together do not overwrite each other. Those of an
+  ## undofile are reported for every buffer: they tell what went wrong now, not
+  ## how to take the text once it is seen. They go below the status line when
+  ## alone: what it says may be of another file. `belowStatus` is as for
+  ## `notifyAll`.
+  var
+    msgs: seq[string]
+    undoOnly = true
+  template report(buf: TextBuffer, notices: seq[BufferNotice]) =
+    for notice in notices:
       let msg = buf.render(notice)
-      logWarn("buffer", msg)
       msgs.add msg
-  e.notifyAll(msgs, nlWarning, belowStatus)
+      # One of an undofile was logged when it was queued.
+      if notice.kind != bnUndoFile:
+        logWarn("buffer", msg)
+        undoOnly = false
+
+  for buf in bufs:
+    report(buf, buf.takeNotices)
+  for buf in e.buffers:
+    report(buf, buf.takeUndoFileNotices)
+  e.notifyAll(msgs, nlWarning, belowStatus or undoOnly)
 
 proc shownWithNotices*(e: Editor): seq[TextBuffer] =
   ## The buffers on screen that have pending notices.

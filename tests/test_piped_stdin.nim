@@ -294,21 +294,20 @@ suite "piped_stdin - openPipedText":
 
   test "Updates the conflict-scan baseline of the active buffer":
     let e = createTestEditor()
-    e.state.timing.lastConflictScanSeq = -1
     e.openPipedText(
       PipedText(text: "<<<<<<< a\nx\n=======\ny\n>>>>>>> b\n"),
       show = true,
       readonly = false,
     )
-    check e.state.timing.lastConflictScanSeq == e.activeBuffer.changeSeq
+    check e.activeBuffer.conflictsScannedAt == some(e.activeBuffer.contentVersion)
 
   test "A listed buffer does not replace the active buffer's scan baseline":
     let e = createTestEditor()
     let shown = e.activeBuffer
-    e.state.timing.lastConflictScanSeq = 42
+    let before = e.state.timing.lastConflictScan
     e.openPipedText(PipedText(text: "one\n"), show = false, readonly = false)
     check e.activeBuffer == shown
-    check e.state.timing.lastConflictScanSeq == 42
+    check e.state.timing.lastConflictScan == before
 
 suite "piped_stdin - listStartupFiles":
   test "Files are listed behind the piped text, missing ones too":

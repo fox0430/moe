@@ -24,7 +24,7 @@ import std/os
 when defined(posix):
   import std/posix
 
-proc absoluteHomeDir(): string =
+proc absoluteHomeDir*(): string =
   ## The home dir. A relative HOME would point into the cwd, so the user
   ## database answers instead, or the root dir if that has no answer either.
   result = getHomeDir()

@@ -34,6 +34,7 @@ import
   editorconfig_helper,
   editor_hooks,
   editor_window,
+  editor_undo_file,
   path_key,
   editor_mode,
   editor_notify,
@@ -75,6 +76,7 @@ type SaveAllBuffersResult* = object
   unnamed*: seq[BufferId]
     ## Modified buffers without a file name; the last of `failures`, in order.
   warnings*: seq[string] ## `BufWritePre` failures the writes went past.
+  undoWarnings*: seq[string] ## Undo histories not saved.
 
 proc refreshGitDiff*(e: Editor) =
   ## Mark the active buffer's diff stale so the next tick re-runs the pipeline.
@@ -107,8 +109,7 @@ proc loadFile*(e: Editor, path: string): Result[(), string] =
   # Scan for git conflict markers. Run regardless of the highlight config so
   # that `buffer.conflictBlocks` is populated for future navigation commands.
   e.activeBuffer.refreshConflicts()
-  e.state.timing.lastConflictScanSeq = e.activeBuffer.changeSeq
-  e.state.timing.lastConflictScan = getMonoTime()
+  e.noteConflictScan()
 
   # LSP initialization - non-blocking, will start in background
   discard e.lsp.onBufferOpen(e.activeBuffer) # onBufferOpen reports its own failure
@@ -381,13 +382,16 @@ proc takeBack(buffer: TextBuffer, lent: LentTrim) =
 
 proc noteBufferSaved*(
     e: Editor, buffer: TextBuffer, savedPath: string, automatic = false
-) =
+): seq[string] =
   ## Queue `BufWritePost` hooks, refresh git gutter, notify LSP and settle
   ## restored copies after `buffer` was written to `savedPath`.
   ## `automatic` (timer write) fires hooks only when `onAutoSave` is set.
+  ## Returns warnings to show below the save's own message.
   if not automatic or e.config.hooks.onAutoSave:
     e.queueWriteHooks(buffer, savedPath)
   e.noteSavedForRecovery(buffer)
+  for warning in e.writeUndoFileFor(buffer):
+    result.add (buffer.bufferName.get(savedPath) & ": " & warning).forDisplay
   if e.showGitDiff:
     e.state.git.requestGitRefresh(buffer)
   if e.lsp.enabled:
@@ -415,7 +419,7 @@ type
     path*: string ## The file written.
     warnings*: seq[string]
       ## What the write went past: `BufWritePre` failures and, for a name taken,
-      ## `.editorconfig` issues.
+      ## `.editorconfig` issues; or an undo history not saved.
 
 proc writeDecisionInSession*(
     e: Editor,
@@ -642,7 +646,7 @@ proc saveFile*(
     return err(saveResult.error.withWarnings(warnings))
 
   logInfo("editor", "Successfully saved file: " & savePath)
-  e.noteBufferSaved(buffer, savePath)
+  warnings.add e.noteBufferSaved(buffer, savePath)
 
   ok(WriteOutcome(kind: kind, path: savePath, warnings: warnings))
 
@@ -660,6 +664,10 @@ proc prepareQuickRun*(
         return err(written.error)
       ok(written.get.warnings),
   )
+
+proc showWarnings*(e: Editor, saved: SaveAllBuffersResult) =
+  ## Report a batch's warnings below what the status line says of it.
+  e.notifyAll(saved.warnings & saved.undoWarnings, nlWarning, belowStatus = true)
 
 proc batchFileKey(full: FullName): string =
   ## Batch key for the file `full`: entity when resolvable, else full name.
@@ -738,7 +746,7 @@ proc saveAllBuffers*(e: Editor, force: bool = false): SaveAllBuffersResult =
     result.savedPaths.add(name)
     logInfo("editor", "Saved file: " & savePath)
 
-    e.noteBufferSaved(buffer, savePath)
+    result.undoWarnings.add e.noteBufferSaved(buffer, savePath)
 
   for buffer in e.buffers:
     if buffer.isModified and buffer.fullPath.isNone and not buffer.isUtilityBuffer and
@@ -810,6 +818,8 @@ proc autoSave*(e: Editor) =
   # All buffers, not just visible windows, so background tabs are covered.
   var savedCount = 0
   var savedPaths: seq[string] = @[]
+  var undoWarnings: seq[string]
+  var reported = false ## Whether the status line says what was saved.
 
   # Same set as `:wa`: one write per file.
   let selected = e.buffersToSave(force = false)
@@ -870,7 +880,7 @@ proc autoSave*(e: Editor) =
     savedCount += 1
     savedPaths.add(buffer.bufferName.get(savePath))
 
-    e.noteBufferSaved(buffer, savePath, automatic = true)
+    undoWarnings.add e.noteBufferSaved(buffer, savePath, automatic = true)
 
   e.state.timing.lastAutoSave = now
   e.state.timing.autoSaveAfterPreview = heldByPreview
@@ -887,6 +897,7 @@ proc autoSave*(e: Editor) =
     # Screen notification (status message)
     if e.config.notification.screenNotifications and
         e.config.notification.autoSaveScreenNotify:
+      reported = true
       if savedCount == 1:
         e.state.statusMessage = "Auto saved: " & savedPaths[0]
       else:
@@ -915,6 +926,8 @@ proc autoSave*(e: Editor) =
     skipNotes.add msg
   if skipNotes.len > 0:
     e.notifyAll(skipNotes, nlError)
+  # Below a message this auto save put there, not one left from before.
+  e.notifyAll(undoWarnings, nlWarning, belowStatus = reported or skipNotes.len > 0)
 
 proc updateInputTime*(e: Editor) =
   ## Update the last input time (called when user provides input)
