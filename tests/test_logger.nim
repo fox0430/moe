@@ -17,7 +17,7 @@
 #                                                                              #
 #[############################################################################]#
 
-import std/[unittest, os, strutils, importutils]
+import std/[unittest, os, strutils, importutils, posix]
 
 import ../src/moepkg/logger {.all.}
 
@@ -49,6 +49,66 @@ suite "logger - Initialization":
   test "initLogger with custom log level":
     let logger = initLogger(minLevel = LogLevel.Warn)
     check logger.minLevel == LogLevel.Warn
+
+suite "logger - clearOnStart":
+  setup:
+    let
+      oldDir = getCurrentDir()
+      dir = getTempDir() / "moe_test_logger_clear_on_start_" & $getCurrentProcessId()
+      logPath = dir / "moe-debug.log"
+    createDir(dir)
+    setCurrentDir(dir)
+    writeFile(logPath, "old\n")
+
+  teardown:
+    setCurrentDir(oldDir)
+    removeDir(dir)
+
+  test "An enabled logger clears the log of an earlier run":
+    let logger = initLogger(enabled = true, clearOnStart = true)
+    logger.log(LogLevel.Info, "test", "new")
+    logger.close()
+    let text = readFile(logPath)
+    check "old" notin text
+    check "new" in text
+
+  test "An enabled logger keeps the earlier log without clearOnStart":
+    let logger = initLogger(enabled = true)
+    logger.log(LogLevel.Info, "test", "new")
+    logger.close()
+    let text = readFile(logPath)
+    check "old" in text
+    check "new" in text
+
+  test "A disabled logger leaves the log alone":
+    let logger = initLogger(enabled = false, clearOnStart = true)
+    check not logger.enabled
+    check readFile(logPath) == "old\n"
+
+  test "An enabled logger falls back when the earlier log is read-only":
+    if geteuid() == 0:
+      skip() # root can write to read-only files
+    else:
+      let
+        fallbackDir = dir / "tmp"
+        hadTmpDir = existsEnv("TMPDIR")
+        oldTmpDir = getEnv("TMPDIR")
+      createDir(fallbackDir)
+      putEnv("TMPDIR", fallbackDir)
+      defer:
+        if hadTmpDir:
+          putEnv("TMPDIR", oldTmpDir)
+        else:
+          delEnv("TMPDIR")
+      setFilePermissions(logPath, {fpUserRead})
+
+      let logger = initLogger(enabled = true, clearOnStart = true)
+      check logger.enabled
+      logger.log(LogLevel.Info, "test", "new")
+      logger.close()
+      check logger.filePath == fallbackDir / "moe-debug.log"
+      check "new" in readFile(fallbackDir / "moe-debug.log")
+      check readFile(logPath) == "old\n"
 
 suite "logger - Log level filtering":
   test "log does nothing when logger is disabled":

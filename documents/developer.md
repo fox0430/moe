@@ -191,7 +191,7 @@ moe -d                 # or --debug
 moe --debug --clear-log    # Also truncate the existing log file on start
 ```
 
-Or set it in the config file:
+To truncate the log on every start with `--debug`, set this in the config file (it does not enable logging by itself):
 
 ```toml
 [Log]

@@ -30,7 +30,7 @@ export startup_command
 
 type CmdLineConfig* = object ## Command line configuration
   debugEnabled*: bool ## Enable debug logging
-  clearLog*: bool ## Clear existing log file on start
+  clearLog*: bool ## Clear existing log file on start, with debugEnabled
   isReadonly*: bool ## Open files in readonly mode
   filePaths*: seq[string] ## File paths to open (supports multiple files)
   pipedTextFirst*: bool
@@ -60,7 +60,7 @@ Arguments:
   --                       Only file names after this
   -R                       Readonly mode
   -d, --debug              Enable debug logging
-  --clear-log              Clear existing debug log file on start
+  --clear-log              With --debug, clear the existing log file on start
   --buffer-backend=<name>  Override buffer backend for this session
                            (auto, gapBuffer, sqrtDecomp, rope, pieceTable)
   -h, --help               Print this help
