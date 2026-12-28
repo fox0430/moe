@@ -27,6 +27,9 @@ import pkg/results
 
 import ../src/moepkg/buffer
 import ../src/moepkg/git_diff {.all.}
+import isolation_test_helper
+
+isolateGit()
 
 proc writtenBuffer(content: string): string =
   ## A temp file holding `content`, as the pipeline's start writes the buffer.

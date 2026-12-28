@@ -41,7 +41,7 @@ import pkg/celina/core/mouse_logic
 from ../src/moepkg/config_loader import initTheme
 import config_test_helper
 import ../src/moepkg/tab_line
-import visual_test_helper, clipboard_test_helper
+import visual_test_helper, clipboard_test_helper, isolation_test_helper
 from vim_like_test_helper import foldRanges, keysOf
 
 import
@@ -72,6 +72,8 @@ from ../src/moepkg/log_viewer import newLogViewerState
 from ../src/moepkg/command_handlers/editor_ops import
   toggleFileTree, focusFileTreeWindow
 from ../src/moepkg/app_info import generateVersionInfoMessage
+
+isolateCacheHome()
 
 proc showMessages(e: Editor, lines: seq[string]) =
   ## Put up temporary messages as a listing does, on the editor's screen.
@@ -1213,16 +1215,8 @@ suite "Pending async operations":
     check bodyRan
 
 suite "releaseExternalResources":
-  # persist off: savePersistData writes to the real user persist directory.
-  proc newQuitPathEditor(): Editor =
-    var config = newEditorConfig()
-    config.persist.search = false
-    config.persist.commandHistory = false
-    config.persist.cursorPosition = false
-    return newEditor(config)
-
   test "clears the process lists":
-    let editor = newQuitPathEditor()
+    let editor = newEditor(newEditorConfig())
 
     editor.releaseExternalResources()
 
@@ -1233,7 +1227,7 @@ suite "releaseExternalResources":
     test "reaps a child it started and never released":
       # A job whose release would need the event loop to turn again.
       let child = startChild("sleep", getTempDir(), @["30"]).get
-      let editor = newQuitPathEditor()
+      let editor = newEditor(newEditorConfig())
 
       editor.releaseExternalResources()
 
@@ -1253,7 +1247,7 @@ suite "releaseExternalResources":
       discard posix.waitpid(pid, status, 0)
     var info: SigInfo
     discard waitidRetrying(pid.int, info, WEXITED or WNOWAIT)
-    let editor = newQuitPathEditor()
+    let editor = newEditor(newEditorConfig())
 
     editor.releaseExternalResources()
 
@@ -1261,7 +1255,7 @@ suite "releaseExternalResources":
 
   test "is idempotent":
     # A crash during quit runs it twice.
-    let editor = newQuitPathEditor()
+    let editor = newEditor(newEditorConfig())
 
     editor.releaseExternalResources()
     editor.releaseExternalResources()

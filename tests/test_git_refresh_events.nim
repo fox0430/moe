@@ -2,6 +2,9 @@
 import std/[options, os, osproc, streams, tables, tempfiles, monotimes, times]
 import pkg/results
 import ../src/moepkg/[buffer, git_cache, git_diff]
+import isolation_test_helper
+
+isolateGit()
 
 proc git(root: string, args: openArray[string]): string =
   let child = startProcess(
