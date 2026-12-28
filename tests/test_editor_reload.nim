@@ -19,7 +19,7 @@
 
 ## Tests for editor_reload.nim
 
-import std/[unittest, os, monotimes, options, posix, times, strutils]
+import std/[unittest, os, monotimes, options, posix, tables, times, strutils]
 
 import pkg/results
 import visual_test_helper
@@ -32,6 +32,7 @@ import
 import ../src/moepkg/types/editor_types
 import ../src/moepkg/buffer
 import ../src/moepkg/command_line/substitute_parser
+import ../src/moepkg/terminal/[pty, ansi_parser]
 
 proc createTestEditor(): Editor =
   let config = newEditorConfig()
@@ -819,10 +820,10 @@ suite "editor_reload - maybeUpdateConflicts":
     defer:
       removeFile(path)
     discard e.loadFile(path)
-    e.state.timing.lastConflictScanSeq = e.activeBuffer.changeSeq
-    e.state.timing.lastConflictScan = pastMonoTime(5000)
+    let staleScan = pastMonoTime(5000)
+    e.state.timing.lastConflictScan = staleScan
     e.maybeUpdateConflicts()
-    check e.activeBuffer.changeSeq == e.state.timing.lastConflictScanSeq
+    check e.state.timing.lastConflictScan == staleScan
 
   test "rescans after the buffer changes":
     let e = createTestEditor()
@@ -831,13 +832,71 @@ suite "editor_reload - maybeUpdateConflicts":
     defer:
       removeFile(path)
     discard e.loadFile(path)
-    e.state.timing.lastConflictScanSeq = e.activeBuffer.changeSeq
     let staleScan = pastMonoTime(5000)
     e.state.timing.lastConflictScan = staleScan
     discard e.activeBuffer.insert(1, "new line")
     e.maybeUpdateConflicts()
-    check e.state.timing.lastConflictScanSeq == e.activeBuffer.changeSeq
     check e.state.timing.lastConflictScan > staleScan
+    e.state.timing.lastConflictScan = staleScan
+    e.maybeUpdateConflicts()
+    check e.state.timing.lastConflictScan == staleScan
+
+  test "a scan of one buffer does not pass for another's":
+    let e = createTestEditor()
+    let first = e.activeBuffer
+    discard first.insert(1, "x")
+    e.state.timing.lastConflictScan = pastMonoTime(5000)
+    e.maybeUpdateConflicts()
+    let other = newTextBuffer("")
+    e.addBuffer(other)
+    e.activeWindow.setTab(other)
+    discard other.insert(1, "<<<<<<< a")
+    check other.changeSeq == first.changeSeq
+    e.state.timing.lastConflictScan = pastMonoTime(5000)
+    e.maybeUpdateConflicts()
+    check other.lineMarkers[1] == some(GitConflict)
+
+    # Back to one scanned before, there is nothing to look for.
+    e.activeWindow.setTab(first)
+    let staleScan = pastMonoTime(5000)
+    e.state.timing.lastConflictScan = staleScan
+    e.maybeUpdateConflicts()
+    check e.state.timing.lastConflictScan == staleScan
+
+  test "a terminal's output is not scanned":
+    let e = createTestEditor()
+    let b = e.activeBuffer
+    e.terminalStates[b.id] = TerminalState(
+      pty: PtyHandle(masterFd: -1, childPid: Pid(0), closed: false),
+      grid: newTerminalGrid(80, 24),
+      exitCode: none(int),
+      inTerminalNormal: true,
+      text: b,
+    )
+    check b.refreshRows(
+      [LineEdit(start: 0, delete: 1, insert: @["<<<<<<< a", "=======", ">>>>>>> b"])]
+    ).isOk
+    e.state.timing.lastConflictScan = pastMonoTime(5000)
+    e.maybeUpdateConflicts()
+    check b.conflictBlocks.len == 0
+    check b.lineMarkers[0].isNone
+
+  test "a :s preview is not scanned until it ends":
+    let e = createTestEditor()
+    let b = e.activeBuffer
+    discard b.insert(1, "x")
+    e.state.timing.lastConflictScan = pastMonoTime(5000)
+    e.maybeUpdateConflicts()
+    e.startSubstitutePreview()
+    e.updateSubstitutePreview("x", "<<<<<<< a", SubstituteFlags())
+    check b.getLine(1) == "<<<<<<< a"
+    let staleScan = pastMonoTime(5000)
+    e.state.timing.lastConflictScan = staleScan
+    e.maybeUpdateConflicts()
+    check e.state.timing.lastConflictScan == staleScan
+    check b.lineMarkers[1].isNone
+    e.cancelSubstitutePreview()
+    check b.getLine(1) == "x"
 
 suite "editor_reload - content replacement drives invalidation":
   test "a bare loadFile on a registered buffer invalidates its window":

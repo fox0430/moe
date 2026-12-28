@@ -26,6 +26,7 @@ import std/[monotimes, options, times]
 import
   types/editor_types,
   editor_notify,
+  editor_undo_file,
   editor_lsp,
   editor_init,
   editor_mode,
@@ -159,6 +160,7 @@ proc applyConfigSettings*(e: Editor, newConfig: EditorConfig) =
 
   if newConfig != e.config:
     e.config[] = newConfig[]
+  e.readUndoFiles()
   e.enforceModePolicy()
 
   # Re-apply [Lsp.<lang>] entries so live reload / :lspRestart pick up server

@@ -859,6 +859,10 @@ proc openFileInNewRightWindow*(e: Editor, path: string): Result[(), string] =
   ?e.openWindowBesideSidebar(bufferResult.get)
   ok(())
 
+proc noteConflictScan*(e: Editor) =
+  ## The active buffer was just scanned for conflict markers.
+  e.state.timing.lastConflictScan = getMonoTime()
+
 proc openPipedText*(
     e: Editor, piped: sink PipedText, show, readonly: bool
 ): TextBuffer {.discardable.} =
@@ -876,8 +880,7 @@ proc openPipedText*(
     buffer.noteReadError(piped.error)
   buffer.refreshConflicts()
   if buffer == e.activeBuffer:
-    e.state.timing.lastConflictScanSeq = buffer.changeSeq
-    e.state.timing.lastConflictScan = getMonoTime()
+    e.noteConflictScan()
   if readonly:
     buffer.markSaved()
     buffer.readOnly = true

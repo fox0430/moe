@@ -27,6 +27,7 @@ import pkg/results
 
 import
   types/editor_types,
+  editor_buffers,
   editor_file,
   editor_hooks,
   editor_lsp,
@@ -34,6 +35,7 @@ import
   motion,
   editor_codelens,
   editor_notify,
+  editor_substitute,
   editorconfig_helper,
   git_cache,
   git_conflict,
@@ -159,7 +161,7 @@ proc refreshBufferGitAndConflicts*(e: Editor, buf: TextBuffer) =
   ## Refresh the git-diff gutter and rescan conflict markers for `buf` after its
   ## on-disk content was replaced out-of-band (e.g. a backup restore). Operates
   ## on an arbitrary, possibly non-active buffer, so it deliberately leaves the
-  ## active-buffer conflict-scan throttle (`lastConflictScan*`) untouched.
+  ## active-buffer conflict-scan throttle (`noteConflictScan`) untouched.
   e.state.git.requestGitRefresh(buf)
   buf.refreshConflicts()
 
@@ -187,8 +189,7 @@ proc finishReload*(
       e.state.statusMessage = "File reloaded: " & buf.bufferName.get(filePath)
     e.refreshGitDiff()
     buf.refreshConflicts()
-    e.state.timing.lastConflictScan = getMonoTime()
-    e.state.timing.lastConflictScanSeq = buf.changeSeq
+    e.noteConflictScan()
   else:
     e.refreshBufferGitAndConflicts(buf)
 
@@ -357,12 +358,17 @@ proc maybeUpdateConflicts*(e: Editor) =
   ## modified since the last scan. Debounced by `conflictScanInterval` to
   ## keep editing responsive on very large files.
   let activeBuffer = e.activeBuffer()
-  if activeBuffer.changeSeq == e.state.timing.lastConflictScanSeq:
+  # A terminal's output or a listing may show markers, but has no conflict.
+  if e.isListing(activeBuffer):
+    return
+  if activeBuffer.conflictsScannedAt == some(activeBuffer.contentVersion):
+    return
+  # A `:s` preview's lines are not the user's text.
+  if e.previewIsOn(activeBuffer):
     return
   let now = getMonoTime()
   let threshold = initDuration(milliseconds = e.state.timing.conflictScanInterval)
   if now - e.state.timing.lastConflictScan < threshold:
     return
   activeBuffer.refreshConflicts()
-  e.state.timing.lastConflictScan = now
-  e.state.timing.lastConflictScanSeq = activeBuffer.changeSeq
+  e.noteConflictScan()

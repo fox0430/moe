@@ -161,6 +161,43 @@ type
       cfgDocDescription:
         "Open a horizontal split below the current window (Vim's 'splitbelow')"
     .}: bool
+    undoFile* {.
+      cfg,
+      cfgDocDescription:
+        "Keep the undo history of a file for the next session, in an undo " &
+        "file written when the file is saved and read when it is opened " &
+        "(Vim's 'undofile'). It is not used once the file was changed " &
+        "elsewhere, unless moe had the file open and took the change in as " &
+        "one that can be undone, which it does not for a large file or with " &
+        "`liveReloadOfFile` off. Format on save with a BufWritePre hook: " &
+        "what a BufWritePost one changes after `:wq`, or after `:w` with " &
+        "`:q` right behind it, counts as changed elsewhere. The undo file " &
+        "holds deleted text too, and moe never removes it: with the option " &
+        "off or the file deleted, it stays in `undoDir`"
+    .}: bool
+    undoDir* {.
+      cfg,
+      cfgDocDescription:
+        "Directory undo files go in, made if missing; a relative one is taken " &
+        "from the directory of moerc.toml, empty for " &
+        "$XDG_STATE_HOME/moe/undo (~/.local/state/moe/undo)"
+    .}: string
+    undoFileMaxEntries* {.
+      cfg,
+      cfgMin: 0,
+      cfgMax: 1_000_000,
+      cfgDocDescription:
+        "Most undo entries an undo file keeps, those nearest the text first " &
+        "(0 = no limit)"
+    .}: int
+    undoFileMaxBytes* {.
+      cfg,
+      cfgMin: 0,
+      cfgMax: 1_073_741_824,
+      cfgDocDescription:
+        "Most bytes the entries of an undo file take, those nearest the text " &
+        "first (0 = 1 GiB, the highest limit)"
+    .}: int
     sidebar* {.cfg, cfgDocDescription: "Enable Sidebars for editor views".}: bool
     scrollbar* {.
       cfg, cfgDocDescription: "Enable scrollbar on the right edge of windows"

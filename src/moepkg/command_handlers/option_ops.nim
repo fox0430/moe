@@ -22,7 +22,7 @@
 
 from std/strutils import parseEnum
 
-import ../[editor, registers, setting_options, types]
+import ../[editor, editor_undo_file, registers, setting_options, types]
 import ../buffer/highlight as buffer_highlight
 import ../buffer/fold
 import ../fold_open
@@ -71,6 +71,7 @@ proc boolOptionValue(e: Editor, option: BoolSettingOption, buffer: TextBuffer): 
   of bsoSplitRight: e.config.standard.splitRight
   of bsoSplitBelow: e.config.standard.splitBelow
   of bsoMouse: e.config.standard.mouse
+  of bsoUndoFile: e.config.standard.undoFile
 
 proc setBoolOption(
     e: Editor, option: BoolSettingOption, value: bool, buffer: TextBuffer
@@ -157,6 +158,9 @@ proc setBoolOption(
   of bsoMouse:
     e.config.standard.mouse = value
     e.state.requestMouseCapture(value)
+  of bsoUndoFile:
+    e.config.standard.undoFile = value
+    e.readUndoFiles()
 
 proc intOptionValue(e: Editor, option: IntSettingOption): int =
   case option

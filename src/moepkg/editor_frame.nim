@@ -367,10 +367,9 @@ proc tickAutoSave(e: Editor) =
 
 proc tickBufferNotes(e: Editor) =
   ## Report the pending notices of every buffer on screen. Notices belong to
-  ## the buffer, so an unshown buffer keeps them until some window shows it.
-  let bufs = e.shownWithNotices
-  if bufs.len > 0:
-    e.drainNotices(bufs)
+  ## the buffer, so an unshown buffer keeps them until some window shows it,
+  ## but for those of its undofile (`drainNotices`).
+  e.drainNotices(e.shownWithNotices)
 
 proc tickNotifications(e: Editor) =
   ## Dismiss expired popup notifications.

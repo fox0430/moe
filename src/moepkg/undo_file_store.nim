@@ -17,22 +17,26 @@
 #                                                                              #
 #[############################################################################]#
 
-## Where undofiles live and how they are read, written and removed: a file
-## of the user's own, never followed through a link, and nothing that is not
-## an undofile replaced or removed.
+## Where undofiles live and how they are read and written: a file of the
+## user's own, never followed through a link, and nothing that is not an
+## undofile replaced.
 
 import std/[os, times]
 
 import pkg/results
 
-import sha256, undo_file_format
+import buffer, sha256, undo_file_format
 import buffer/atomic_write
+from config_dir import absoluteHomeDir
 
 when defined(posix):
   import std/posix
 
 const
-  MaxNameBytes = 255 ## NAME_MAX
+  MaxNameBytes = 143
+    ## The least a common filesystem takes (eCryptfs), not NAME_MAX, so that a
+    ## path has one name wherever the directory is.
+  MaxHeadBytes = 64 * 1024 ## A header and the longest path in it, with room
   StaleTmpAge = initDuration(hours = 1)
     ## A temporary file older than this is left from a crash, not another
     ## moe writing.
@@ -48,15 +52,16 @@ type
   UndoFileWriteIssue* = enum
     uwiNotUndoFile ## Something other than an undofile is there
     uwiNotOwner ## Another user's undofile or, as root, directory
+    uwiKept ## The caller would have the one there stay
     uwiFailed
 
   UndoFileReadFailure* = object
     issue*: UndoFileReadIssue
-    msg*: string
+    msg*: string ## Why, without the path: the caller names it
 
   UndoFileWriteFailure* = object
     issue*: UndoFileWriteIssue
-    msg*: string
+    msg*: string ## Why, without the path: the caller names it
 
 proc defaultUndoDir*(): string =
   ## Neovim's: the state directory, `$XDG_STATE_HOME` when absolute, macOS
@@ -74,18 +79,26 @@ proc defaultUndoDir*(): string =
     if state.len > 0 and state.isAbsolute:
       state / "moe" / "undo"
     else:
-      getHomeDir() / ".local" / "state" / "moe" / "undo"
+      normalizedPath(absoluteHomeDir()) / ".local" / "state" / "moe" / "undo"
 
-proc expandUndoDir*(dir: string): string =
-  ## `dir` as set, `~` expanded; empty for the default.
+proc expandUndoDir*(dir, configDir: string): string =
+  ## `dir` as set, `~` expanded and a relative one taken from `configDir`, so
+  ## that it is one directory wherever moe starts; empty for the default.
   if dir.len == 0:
-    defaultUndoDir()
-  else:
-    expandTilde(dir)
+    return defaultUndoDir()
+  result =
+    if dir == "~" or (dir.len > 1 and dir[0] == '~' and dir[1] in {DirSep, AltSep}):
+      # Not `expandTilde`, which a relative HOME would lead astray.
+      absoluteHomeDir() / dir.substr(1)
+    else:
+      dir
+  if not result.isAbsolute:
+    result = normalizedPath(configDir / result)
 
 proc undoFileName*(path: string, dir = ""): string =
   ## Vim's: the absolute path with its separators turned to `%`. A path too
-  ## long for that is named by its hash.
+  ## long for that, or with a `%` that would read as a separator, is named by
+  ## its hash.
   result = newStringOfCap(path.len)
   for c in path:
     when defined(windows):
@@ -96,7 +109,7 @@ proc undoFileName*(path: string, dir = ""): string =
   when defined(windows):
     # MAX_PATH bounds the whole path there.
     tooLong = tooLong or (dir / result).len >= 260
-  if tooLong:
+  if tooLong or '%' in path:
     result = "%moe%" & sha256(path).toHex
 
 proc resolvedUndoPath*(fullPath: string): string =
@@ -135,9 +148,9 @@ when defined(posix):
     data.setLen(got)
     ok(data)
 
-proc readUndoFile*(path: string, maxBytes: int): Result[string, UndoFileReadFailure] =
-  ## The bytes of the undofile at `path`, if it is a file of the user's own
-  ## no larger than `maxBytes`.
+proc readStart(path: string, maxBytes, most: int): Result[string, UndoFileReadFailure] =
+  ## The first `most` bytes of the undofile at `path`, if it is a file of the
+  ## user's own no larger than `maxBytes`.
   template fail(i: UndoFileReadIssue, m: string): untyped =
     return err(UndoFileReadFailure(issue: i, msg: m))
 
@@ -151,21 +164,25 @@ proc readUndoFile*(path: string, maxBytes: int): Result[string, UndoFileReadFail
       if e == ENOENT or e == ENOTDIR:
         fail(uriMissing, "")
       elif e == ELOOP:
-        fail(uriNotRegular, "A link: " & path)
-      else:
-        fail(uriFailed, errText())
+        fail(uriNotRegular, "A link")
+      elif e == EACCES:
+        # Undofiles are 0600, so another user's does not even open.
+        var st: Stat
+        if lstat(path.cstring, st) == 0 and st.st_uid != geteuid():
+          fail(uriNotOwner, "Another user's")
+      fail(uriFailed, $strerror(e))
     defer:
       discard posix.close(fd)
     var st: Stat
     if fstat(fd, st) != 0:
       fail(uriFailed, errText())
     if not S_ISREG(st.st_mode):
-      fail(uriNotRegular, "Not a file: " & path)
+      fail(uriNotRegular, "Not a file")
     if st.st_uid != geteuid():
-      fail(uriNotOwner, "Another user's: " & path)
+      fail(uriNotOwner, "Another user's")
     if st.st_size > maxBytes:
-      fail(uriTooLarge, "Too large: " & path)
-    let data = readAll(fd, int(st.st_size))
+      fail(uriTooLarge, "Too large")
+    let data = readAll(fd, int(min(st.st_size, most)))
     if data.isErr:
       fail(uriFailed, data.error)
     ok(data.get)
@@ -174,31 +191,43 @@ proc readUndoFile*(path: string, maxBytes: int): Result[string, UndoFileReadFail
       fail(uriMissing, "")
     try:
       if getFileSize(path) > maxBytes:
-        fail(uriTooLarge, "Too large: " & path)
-      ok(readFile(path))
+        fail(uriTooLarge, "Too large")
+      var f = open(path)
+      defer:
+        f.close()
+      var data = newString(int(min(f.getFileSize, most)))
+      data.setLen(f.readChars(data))
+      ok(data)
     except CatchableError as e:
       fail(uriFailed, e.msg)
 
-proc replaceable(path: string): Result[bool, UndoFileWriteFailure] =
-  ## Whether something is at `path` that writing may replace or removing may
-  ## remove: an undofile, or a link, which goes rather than what it points
-  ## to. False when nothing is there.
+proc readUndoFile*(path: string, maxBytes: int): Result[string, UndoFileReadFailure] =
+  ## The bytes of the undofile at `path`, if it is a file of the user's own
+  ## no larger than `maxBytes`.
+  readStart(path, maxBytes, high(int))
+
+proc readUndoFileHead*(path: string): Result[string, UndoFileReadFailure] =
+  ## The start of the undofile at `path`, enough for `decodeHeader`, however
+  ## large the file is.
+  readStart(path, high(int), MaxHeadBytes)
+
+proc checkReplaceable(path: string): Result[void, UndoFileWriteFailure] =
+  ## An err when something other than an undofile of the user's own is at
+  ## `path`. A link may be replaced: it goes, not what it points to.
   template notUndoFile(): untyped =
-    return
-      err(UndoFileWriteFailure(issue: uwiNotUndoFile, msg: "Not an undo file: " & path))
+    return err(UndoFileWriteFailure(issue: uwiNotUndoFile, msg: "Not an undo file"))
 
   when defined(posix):
     var st: Stat
     if lstat(path.cstring, st) != 0:
       if errno == ENOENT:
-        return ok(false)
+        return ok()
       return err(UndoFileWriteFailure(issue: uwiFailed, msg: errText()))
     if st.st_uid != geteuid():
       # Its owner could not read what would take its place.
-      return
-        err(UndoFileWriteFailure(issue: uwiNotOwner, msg: "Another user's: " & path))
+      return err(UndoFileWriteFailure(issue: uwiNotOwner, msg: "Another user's"))
     if S_ISLNK(st.st_mode):
-      return ok(true)
+      return ok()
     if not S_ISREG(st.st_mode):
       notUndoFile()
     let fd = openNoFollow(path)
@@ -209,14 +238,14 @@ proc replaceable(path: string): Result[bool, UndoFileWriteFailure] =
     let head = readAll(fd, UndoFileMagic.len)
     if head.isErr or head.get != UndoFileMagic:
       notUndoFile()
-    ok(true)
+    ok()
   else:
     if symlinkExists(path):
-      return ok(true)
+      return ok()
     if dirExists(path):
       notUndoFile()
     if not fileExists(path):
-      return ok(false)
+      return ok()
     try:
       var f = open(path)
       defer:
@@ -227,7 +256,7 @@ proc replaceable(path: string): Result[bool, UndoFileWriteFailure] =
         notUndoFile()
     except CatchableError as e:
       return err(UndoFileWriteFailure(issue: uwiFailed, msg: e.msg))
-    ok(true)
+    ok()
 
 func leavesToOwner*(user, owner: int): bool =
   ## Whether `user` writes no undofile where the directory is `owner`'s: root,
@@ -264,9 +293,15 @@ proc makeDirs(dir: string): Result[void, string] =
     return err(e.msg)
   ok()
 
+var sweptDir {.threadvar.}: string ## The directory last cleared of stale temps.
+
 proc removeStaleTemps(dir: string) =
   ## Remove temporary files a crash left, the user's own and old enough
-  ## that no other moe is still writing them.
+  ## that no other moe is still writing them. Once for a directory, not on every
+  ## save: it may hold thousands of files.
+  if dir == sweptDir:
+    return
+  sweptDir = dir
   let cutoff = getTime() - StaleTmpAge
   try:
     for kind, path in walkDir(dir):
@@ -278,23 +313,33 @@ proc removeStaleTemps(dir: string) =
         if lstat(path.cstring, st) != 0 or not S_ISREG(st.st_mode) or
             st.st_uid != geteuid():
           continue
-      if getLastModificationTime(path) < cutoff:
-        removeFile(path)
+      # Another moe may be clearing the same files: one gone leaves the rest.
+      try:
+        if getLastModificationTime(path) < cutoff:
+          removeFile(path)
+      except CatchableError:
+        discard
   except CatchableError:
     discard
 
-proc writeUndoFile*(path, data: string): Result[void, UndoFileWriteFailure] =
+proc writeUndoFile*(
+    path, data: string, keepsOther: proc(): bool {.raises: [].} = nil
+): Result[FileStamp, UndoFileWriteFailure] =
   ## Write `data` to `path` whole or not at all, readable by the user alone.
+  ## `keepsOther` is asked just before the replacement whether what is there by
+  ## then stays. Returns the stamp of the file written, not of what is at `path`
+  ## afterwards: another moe may have replaced it by then.
   template failed(m: string): untyped =
     return err(UndoFileWriteFailure(issue: uwiFailed, msg: m))
 
   let dir = path.parentDir
   if foreignDir(dir):
-    return err(UndoFileWriteFailure(issue: uwiNotOwner, msg: "Another user's: " & dir))
+    return
+      err(UndoFileWriteFailure(issue: uwiNotOwner, msg: "Another user's directory"))
   let made = makeDirs(dir)
   if made.isErr:
     failed(made.error)
-  discard ?replaceable(path)
+  ?checkReplaceable(path)
   removeStaleTemps(dir)
   var tmp: string
   # Not named after `path`, whose name may leave no room for more.
@@ -306,23 +351,21 @@ proc writeUndoFile*(path, data: string): Result[void, UndoFileWriteFailure] =
       setFilePermissions(tmp, {fpUserRead, fpUserWrite})
     except CatchableError:
       discard
-  try:
-    moveFile(tmp, path)
-  except CatchableError as e:
+  template dropTemp() =
     try:
       removeFile(tmp)
     except CatchableError:
       discard
+
+  # A rename changes none of it.
+  let stamp = captureFileStamp(tmp)
+  if keepsOther != nil and keepsOther():
+    dropTemp()
+    return err(UndoFileWriteFailure(issue: uwiKept, msg: "Replaced since"))
+  try:
+    moveFile(tmp, path)
+  except CatchableError as e:
+    dropTemp()
     failed(e.msg)
   discard fsyncDir(dir)
-  ok()
-
-proc removeUndoFile*(path: string): Result[bool, UndoFileWriteFailure] =
-  ## Remove the undofile at `path`; true when one was there.
-  if not ?replaceable(path):
-    return ok(false)
-  try:
-    removeFile(path)
-  except CatchableError as e:
-    return err(UndoFileWriteFailure(issue: uwiFailed, msg: e.msg))
-  ok(true)
+  ok(stamp)

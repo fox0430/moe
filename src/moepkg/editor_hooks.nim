@@ -50,6 +50,7 @@ import
   blocking_filter,
   buffer,
   editor_notify,
+  editor_undo_file,
   hooks,
   job_lanes,
   motion,
@@ -590,5 +591,6 @@ type ReadOrigin* = enum
 
 proc noteBufferRead*(e: Editor, buf: TextBuffer, origin: ReadOrigin) =
   ## The one way a read announces itself, whatever path performed it.
+  e.noteReadForUndoFile(buf)
   if origin == roUser:
     e.queueHooks(heBufReadPost, buf)

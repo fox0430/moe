@@ -622,7 +622,6 @@ type
     lastFrameStart*: MonoTime
       # When the last `updateForFrame` began; input after it waits for a frame.
     lastConflictScan*: MonoTime # Timestamp of last conflict marker scan
-    lastConflictScanSeq*: int # Buffer changeSeq at last conflict scan
     conflictScanInterval*: int64 # Minimum milliseconds between conflict scans
     lastAutoSave*: MonoTime # Timestamp of last auto save
     autoSaveAfterPreview*: bool
@@ -634,6 +633,8 @@ type
       # Minimum milliseconds between file mod checks (default: 1000)
     lastConfigCheck*: MonoTime # Timestamp of last config file modification check
     configSources*: ConfigSources # The config files the config in use was read from
+    undoDirInUse*: Option[string]
+      # Where the undofiles of the open buffers were looked for, none while off
     configCheckInterval*: int64
       # Minimum milliseconds between config mod checks (default: 2000)
     lastDebugUpdate*: MonoTime # Timestamp of last debug buffer update

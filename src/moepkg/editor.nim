@@ -202,7 +202,6 @@ proc newEditor*(
       timing: TimingState(
         gitDiffUpdateInterval: editorConfig.git.updateInterval,
         lastConflictScan: getMonoTime(),
-        lastConflictScanSeq: -1,
         conflictScanInterval: DefaultConflictScanIntervalMs,
         lastAutoSave: getMonoTime(),
         lastAutoBackup: getMonoTime(),

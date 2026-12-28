@@ -212,6 +212,7 @@ proc refreshConflicts*(buffer: TextBuffer) =
   ## Rescan the buffer and reapply conflict markers. Safe to call repeatedly.
   let blocks = scanBufferForConflicts(buffer)
   applyConflictsToBuffer(buffer, blocks)
+  buffer.conflictsScannedAt = some(buffer.contentVersion)
 
 proc blockConflictKind(buffer: TextBuffer, line: int): ConflictMarkerKind =
   ## The role of `line` inside a scanned conflict block, `cmkNone` outside

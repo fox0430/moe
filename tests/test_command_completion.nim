@@ -1625,6 +1625,9 @@ suite "CommandCompletion - SetOptions and executeSet sync":
       "nosplitbelow",
       "mouse",
       "nomouse",
+      # Undo file
+      "undofile",
+      "noundofile",
       # Integer options
       "tabstop",
       "shiftwidth",
@@ -1662,8 +1665,8 @@ suite "CommandCompletion - SetOptions and executeSet sync":
       "showgitinactive", "noshowgitinactive", "wrap", "nowrap", "expandtab",
       "noexpandtab", "scrollbar", "noscrollbar", "foldenable", "nofoldenable",
       "splitright", "nosplitright", "splitbelow", "nosplitbelow", "mouse", "nomouse",
-      "tabstop", "shiftwidth", "softtabstop", "scrollbarwidth", "scrollfriction",
-      "scrollairdrag", "foldmethod",
+      "undofile", "noundofile", "tabstop", "shiftwidth", "softtabstop",
+      "scrollbarwidth", "scrollfriction", "scrollairdrag", "foldmethod",
     ]
     for key in SetOptions.keys:
       check key in executeSetPrimaryOptions

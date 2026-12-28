@@ -2445,6 +2445,7 @@ suite "CommandModeHandler - executeSet enum coverage":
       ("splitright", bsoSplitRight),
       ("splitbelow", bsoSplitBelow),
       ("mouse", bsoMouse),
+      ("undofile", bsoUndoFile),
     ]
 
     # Verify each option returns the expected enum value
