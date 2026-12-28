@@ -27,7 +27,7 @@ import pkg/results
 
 import ../src/moepkg/[buffer, config, highlight, types]
 import ../src/moepkg/buffer/highlight as buffer_highlight
-import ../src/moepkg/command_handlers/insert_commands
+import ../src/moepkg/command_handlers/[insert_commands, line_indent]
 import ../src/moepkg/syntax/tokenizer
 
 type State = enum
@@ -71,11 +71,31 @@ proc putLine(buffer: TextBuffer, line: int, text: string) =
       .expect("the line is replaced")
     buffer.updateHighlight()
 
-proc checkFile(path: string, maxLines: int) =
+proc checkFile(path: string, maxLines: int, isNamed: bool, checked: var int): bool =
+  ## False when the file cannot be read. Those with text, in a language
+  ## with rules, count in `checked`. `isNamed` for one from the command line,
+  ## not from a list.
+  if path.dirExists:
+    # As `find` and `git ls-files` list them.
+    return true
+  if path.symlinkExists and not path.fileExists:
+    # `git ls-files` lists a dangling link too.
+    if isNamed:
+      stderr.writeLine "cannot open: ", path
+    return not isNamed
   let language = path.detectLanguage
   if language == langNone:
+    # A mistyped name may have none either.
+    result = path.fileExists
+    if not result:
+      stderr.writeLine "cannot open: ", path
     return
-  var lines = path.readFile.replace("\r\n", "\n").splitLines
+  var lines =
+    try:
+      path.readFile.replace("\r\n", "\n").splitLines
+    except IOError as e:
+      stderr.writeLine e.msg
+      return false
   if lines.len > maxLines:
     lines.setLen maxLines
   let
@@ -91,6 +111,8 @@ proc checkFile(path: string, maxLines: int) =
   buffer.localIndent =
     LocalIndent(tabStop: some(width), shiftWidth: some(0), expandTab: some(not tabs))
   buffer.updateHighlight()
+  if lines.join.strip.len > 0 and buffer.lineIndent(0).kind != likNoRules:
+    inc checked
   for line in 0 ..< buffer.len:
     let
       text = buffer.getLine(line)
@@ -123,6 +145,7 @@ proc checkFile(path: string, maxLines: int) =
           text.strip,
         ].join("\t")
       buffer.putLine(line, text)
+  true
 
 proc readResults(path: string): Table[string, string] =
   ## The lines of a run by state and place.
@@ -168,11 +191,32 @@ proc main() =
     if args[0].startsWith("--lines:"):
       maxLines = args[0]["--lines:".len .. ^1].parseInt
       args.delete 0
-    if args == @["-"]:
-      args = stdin.readAll.splitLines
-    for path in args:
-      if path.len > 0:
-        path.checkFile(maxLines)
+    if args.len == 0:
+      usage()
+    var
+      isWhole = true
+      checked = 0
+      paths: seq[string]
+    let isNamed = args != @["-"]
+    if not isNamed:
+      for path in stdin.lines:
+        if path.len > 0:
+          paths.add path
+      if paths.len == 0:
+        quit "no paths on stdin", 2
+    else:
+      paths = args
+      for path in paths:
+        if path.dirExists:
+          stderr.writeLine path, " is a directory: name its files"
+          isWhole = false
+    for path in paths:
+      if not path.checkFile(maxLines, isNamed, checked):
+        isWhole = false
+    if checked == 0:
+      quit "no file was checked: do not compare this run", 1
+    if not isWhole:
+      quit "some files were not read: do not compare this run", 1
   of "compare":
     if args.len != 3:
       usage()

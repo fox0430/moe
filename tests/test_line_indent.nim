@@ -725,6 +725,340 @@ suite "line indent: what a brace is around":
     for head in ["func f() T {", "func f() []T {", "x := g(func() T {"]:
       checkKept langGo, head & "\n  a, b := c(),\n    d()\n}"
 
+  test "a Go literal of functions":
+    for kind in ["map[string]func()", "[]func() error", "[]func(int) (a, error)"]:
+      checkTooDeep langGo, "x := " & kind & "{\n  a,\n  b,\n}", 2
+    for head in ["func f() []func() {", "x := g(func() []func() error {"]:
+      checkKept langGo, head & "\n  a, b := c(),\n    d()\n}"
+
+  test "enum values under an attribute":
+    for head in [
+      "enum __attribute__((packed)) {", "enum __attribute__((packed)) A {",
+      "enum A __attribute__((packed)) {", "enum __attribute((packed)) {",
+    ]:
+      checkTooDeep langC, head & "\n  B,\n  C,\n};", 2
+    checkTooDeep langCpp, "enum class alignas(4) A {\n  B,\n  C,\n};", 2
+    checkKept langC, "enum A f(int b) {\n  int a = 1,\n      b = 2;\n  c();\n}"
+
+  test "an initializer after a call on its line":
+    for head in ["return g().h(new E {", "x = g(a()).h(new E {"]:
+      checkTooDeep langCsharp,
+        "void F() {\n  " & head & "\n    A = 1,\n    B = 2,\n  });\n}", 3
+    checkTooDeep langCpp, "auto f() {\n  return g(h, A{\n    1,\n    2,\n  });\n}", 3
+
+  test "a word in a string or in brackets":
+    for head in ["g(\"enum A\", [&]() {", "if (a == \"new\") {", "f(new A(), () => {"]:
+      let language = if "=>" in head: langCsharp else: langCpp
+      checkKept language, head & "\n  int a = 1,\n      b = 2;\n  c();\n}"
+
+  test "a lambda that is returned":
+    checkKept langCsharp,
+      "A F() {\n  return x => {\n    int a = 1,\n        b = 2;\n    c();\n  };\n}"
+    checkKept langJava,
+      "A f() {\n  return x -> {\n    int a = 1,\n        b = 2;\n    c();\n  };\n}"
+
+  test "members of a class that extends a call":
+    for head in ["class A extends m(B) {", "x = class extends m(B) {"]:
+      checkTooDeep langJavaScript, head & "\n  a() {}\n  *b() {}\n}", 2
+    checkKept langTypeScript,
+      "function f<A extends B>(a: A) {\n  const a = 1,\n    b = 2;\n  c();\n}"
+
+  test "a JS body after that of a class":
+    for head in [
+      "const A = class extends B {}, f = function() {",
+      "class A extends B {} function f() {", "x = {A: class extends B {}, f() {",
+      "class A {} function f(): T {",
+    ]:
+      checkKept langTypeScript, head & "\n  const a = 1,\n    b = 2;\n  c();\n}"
+    for head in [
+      "class A {} class B extends m(C) {", "class A extends B<{}, C> {",
+      "class A<T extends {}> extends m(B) {",
+    ]:
+      checkTooDeep langTypeScript, head & "\n  a() {}\n  *b() {}\n}", 2
+
+  test "a C# delegate and a C++ lambda without parameters":
+    for head in [
+      "return f(a).g(new Thread(delegate {", "return new Thread(delegate {",
+      "return Task.Run(async delegate {",
+    ]:
+      checkKept langCsharp,
+        "A F() {\n  " & head & "\n    int a = 1,\n        b = 2;\n    c();\n  });\n}"
+    for head in [
+      "return [&] __attribute__((noinline)) {", "return [&] mutable {",
+      "return [] -> int {",
+    ]:
+      checkKept langCpp,
+        "auto f() {\n  " & head & "\n    int a = 1,\n        b = 2;\n    c();\n  };\n}"
+    for head in ["return a[0].g(A{", "return g(\"ab\"[0], A{"]:
+      checkTooDeep langCpp, "auto f() {\n  " & head & "\n    1,\n    2,\n  });\n}", 3
+    checkTooDeep langCsharp, "[Flags] enum A {\n  B,\n  C,\n}", 2
+
+  test "a Go block after a literal of functions":
+    for head in ["for _, f := range []func(){a, b}{", "case []func(), func(){"]:
+      checkKept langGo, head & "\n  a, b := c(),\n    d()\n}"
+    for kind in [
+      "[]*func()", "[]chan func()", "[]<-chan func()", "[]chan<- func()",
+      "[]func() struct{}",
+    ]:
+      checkTooDeep langGo, "x := " & kind & "{\n  a,\n  b,\n}", 2
+
+  test "a Go function sent to a channel of a list, and a case of a type":
+    for head in ["chs[i] <- func(){", "chs[i] <- func() {", "case []func():{"]:
+      checkKept langGo, head & "\n  a, b := c(),\n    d()\n}"
+
+  test "a JS body after keys named as the words of a class":
+    checkKept langJavaScript,
+      "x = {class: A, extends: B, f() {\n  const a = 1,\n    b = 2;\n  c();\n}}"
+
+  test "a JS body after that of a class and a comparison":
+    checkKept langJavaScript,
+      "const A = class extends B {}, f = a > b ? function() {\n  const c = 1,\n" &
+        "    d = 2;\n  e();\n} : g;"
+
+  test "a JS object after a value in braces":
+    for head in ["x = a ? `p${b}` : {", "x = a ? {b} : {", "let a = {}, b: {"]:
+      checkTooDeep langJavaScript, head & "\n  c: 1,\n  d: 2,\n}", 2
+    checkTooDeep langTypeScript, "x = a ? {b} as T : {\n  c: 1,\n  d: 2,\n}", 2
+
+  test "a JS object after a body on its line":
+    for head in [
+      "const x = f(a) ? `p${b}` : {", "let f = () => {}, b: {",
+      "x = a ? function() {} : {", "x = a ? function() {} as T : {",
+    ]:
+      checkTooDeep langTypeScript, head & "\n  c: 1,\n  d: 2,\n}", 2
+    checkTooDeep langTsx, "const x = f(a) ? <B>{c}</B> : {\n  c: 1,\n  d: 2,\n}", 2
+
+  test "the last of more declarations on a line":
+    for head in [
+      "enum E {A} class A extends B {} f = function() {", "enum E {A} function f(): T {"
+    ]:
+      checkKept langTypeScript, head & "\n  const a = 1,\n    b = 2;\n  c();\n}"
+    for head in ["x = class<T extends {}> {", "enum E {A} class A {"]:
+      checkTooDeep langTypeScript, head & "\n  a() {}\n  *b() {}\n}", 2
+
+  test "the type of an optional property in a brace of unknown kind":
+    checkTooDeep langTypeScript,
+      "interface A\n  extends B {\n  b?: {\n    c: 1,\n    d: 2,\n  }\n}", 4
+
+  test "a Go function after a type of functions":
+    checkKept langGo, "case []func(): f = func(){\n  a, b := c(),\n    d()\n}"
+    checkTooDeep langGo, "x := []func() func(){\n  a,\n  b,\n}", 2
+
+  test "a C++ variable named as a word of C#":
+    checkTooDeep langCpp,
+      "auto f() {\n  return g(delegate, A{\n    1,\n    2,\n  });\n}", 3
+
+  test "a Go function that returns functions, without a blank":
+    for head in [
+      "func f() []func(){", "func (t *T) f() []func() error{",
+      "func f(a int) []func(int) int{", "func f() map[string]func(){",
+      "func f() [][]*func(){", "x := g(func() []func(){",
+    ]:
+      checkKept langGo, head & "\n  a, b := c(),\n    d()\n}"
+    for kind in ["[][]func()", "map[string][]func()", "[]map[string]func() error"]:
+      checkTooDeep langGo, "x := " & kind & "{\n  a,\n  b,\n}", 2
+
+  test "members under a head with the type of a function":
+    for head in [
+      "class A extends B<() => {}> {", "class A<T = () => {}> {",
+      "class A<T extends () => {}> {", "class A extends B<() => {}> implements C {",
+      "class A<T = () => {}> extends m(B) {", "class A extends B<C<() => {}>> {",
+    ]:
+      checkTooDeep langTypeScript, head & "\n  a() {}\n  *b() {}\n}", 2
+    checkTooDeep langTypeScript, "interface A<T = () => {}> {\n  a: b;\n  c: d;\n}", 2
+
+  test "members under a head with a blank before its type parameters":
+    for head in [
+      "class A <T = () => {}> {", "class A extends B <() => {}> {",
+      "interface A <T = () => { a: b }> {", "class A <T = () => {}> extends m(B) {",
+    ]:
+      checkTooDeep langTypeScript, head & "\n  a() {}\n  *b() {}\n}", 2
+
+  test "a class with a name outside ASCII":
+    for head in [
+      "class 猫 extends B {} function f(a) {",
+      "class C extends 猫 {} function f(a) {",
+      "class Aé extends éB {} function f(a) {",
+      "x = { a: class 猫 extends B { c = 1 }, d(e) {",
+      "x = { 猫class: A, extends: B, f(a) {",
+    ]:
+      checkKept langTypeScript, head & "\n  const a = 1,\n    b = 2;\n  c();\n}"
+    for head in [
+      "class 猫 {", "class 猫<T> {", "class A extends 猫 {",
+      "class A extends b.猫 {", "interface é {",
+    ]:
+      checkTooDeep langTypeScript, head & "\n  a() {}\n  *b() {}\n}", 2
+    checkTooDeep langTypeScript, "x = {\n  猫: {\n    c: 1,\n    d: 2,\n  }\n}", 4
+
+  test "a name with a keyword after a `$`":
+    for head in [
+      "function f(): $type {", "function f(): $enum {", "function f(): $in {",
+      "function f(): $class {", "function f(): a$type {",
+    ]:
+      checkKept langTypeScript, head & "\n  const a = 1,\n    b = 2;\n  c();\n}"
+    for head in ["class $type {", "class A extends $in {", "class A extends b.$enum {"]:
+      checkTooDeep langTypeScript, head & "\n  a() {}\n  *b() {}\n}", 2
+
+  test "words with only a comment between them":
+    checkTooDeep langC, "enum/*x*/A {\n  B,\n  C,\n};", 2
+    checkTooDeep langTypeScript, "class/*x*/A {\n  a() {}\n  *b() {}\n}", 2
+    checkTooDeep langCsharp,
+      "class A {\n  B f() {\n    return/*x*/new A {\n      b = 1,\n      c = 2,\n    };\n  }\n}",
+      4
+
+  test "a generic method named class":
+    for head in [
+      "class A { class<T>(a: T): T {", "x = { class<T extends B>(a: T) {",
+      "class A { static class<T extends B>(a: T) {",
+      "class A { #class<T extends B>(a) {", "class A { class<T = () => {}>(a: T) {",
+    ]:
+      checkKept langTypeScript, head & "\n  const a = 1,\n    b = 2;\n  c();\n}"
+
+  test "a JS function after a class between two comparisons":
+    for head in [
+      "x = a < 1 ? class extends B {} : b > 2 ? function() {",
+      "x = {a: b < 1, c: class extends B {}, d: b > 2, f() {",
+      "x=a<1?class extends B{}:b>2?function(){",
+      "x={a:b<1,c:class extends B{},d:b>2,f(){",
+      "x=a<1?class extends B<()=>{}>{}:b>2?function(){",
+    ]:
+      checkKept langTypeScript, head & "\n  const a = 1,\n    b = 2;\n  c();\n}"
+
+  test "a block in the body of a lambda that is returned":
+    for head in ["return f(\"a (b)\", x => { try {", "return f(x => { try {"]:
+      checkKept langCsharp, head & "\n  int a = 1,\n      b = 2;\n  c();\n}"
+    checkKept langJava, "return f(x -> { try {\n  int a = 1,\n      b = 2;\n  c();\n}"
+    checkKept langJava, "enum A { B { static {\n  int a = 1,\n      b = 2;\n  c();\n}"
+    checkTooDeep langCpp, "return A{1, B{\n  1,\n  2,\n}};", 2
+
+  test "a Go function multiplied with an indexed value":
+    for head in [
+      "x := a[i] * func() int{", "x := a[i]*func() int{", "x := f(a)[i] * func() int{"
+    ]:
+      checkKept langGo, head & "\n  a, b := c(),\n    d()\n}"
+    for head in ["return []*func(){", "x := [2]*func(){"]:
+      checkTooDeep langGo, head & "\n  a,\n  b,\n}", 2
+
+  test "members of a class that extends a template":
+    for head in [
+      "class A extends m`a ${b}` {", "x = class extends m`${b}` {",
+      "class A extends m`${b}` implements C {", "class A extends m`${b} ${c}` {",
+    ]:
+      checkTooDeep langTypeScript, head & "\n  a() {}\n  *b() {}\n}", 2
+
+  test "a JS body after a regular expression with the words of a class":
+    for head in [
+      "s.replace(/class (\\w+) extends (\\w+)/g, function(m, a) {",
+      "x = {a: /interface A/, f(c): T {", "x = /enum A/.test(b) ? 1 : function(): T {",
+    ]:
+      checkKept langTypeScript, head & "\n  const a = 1,\n    b = 2;\n  c();\n}"
+
+  test "members under a head with an object type after an operator":
+    for head in [
+      "class A extends B<readonly {a: b}[]> {", "class A<T extends keyof {a: b}> {",
+      "interface A extends B<readonly {a: b}[]> {",
+      "class A extends B<unique {a: b}> {",
+      "class A extends B<(a: any) => a is {b: c}> {",
+      "class A extends B<(a: any) => asserts a is {b: c}> {",
+      "interface A extends B<(a: any) => a is {b: c}> {",
+    ]:
+      checkTooDeep langTypeScript, head & "\n  a() {}\n  *b() {}\n}", 2
+
+  test "a type or class named as an operator of types":
+    for name in ["is", "unique", "keyof", "readonly"]:
+      for head in [
+        "function f(a): " & name & " {",
+        "function f(a): B | " & name & " {",
+        "class A { f(a): " & name & " {",
+        "namespace " & name & " {",
+        "module " & name & " {",
+        "declare module " & name & " {",
+        "const a = " & name & "\n{",
+        "a = b || " & name & "\n{",
+      ]:
+        checkKept langTypeScript, head & "\n  const a = 1,\n    b = 2;\n  c();\n}"
+      for head in [
+        "class " & name & " {",
+        "interface " & name & " {",
+        "class A extends " & name & " {",
+        "class A<T = B> extends " & name & " {",
+        "class A implements B, " & name & " {",
+      ]:
+        checkKept langTypeScript, head & "\n  a() {}\n  *b() {}\n}"
+        if name == "is" or "," notin head: # After a `,` it may be an operator.
+          checkTooDeep langTypeScript, head & "\n  a() {}\n  *b() {}\n}", 2
+
+  test "a class or enum named as a word that declares or takes a value":
+    for name in ["namespace", "module", "type", "of", "as", "satisfies"]:
+      for head in [
+        "class " & name & " {",
+        "interface " & name & " {",
+        "class " & name & " extends B {",
+        "class A extends " & name & " {",
+      ]:
+        checkTooDeep langTypeScript, head & "\n  a() {}\n  *b() {}\n}", 2
+      checkTooDeep langTypeScript, "enum " & name & " {\n  B,\n  C,\n}", 2
+      checkKept langTypeScript,
+        "namespace " & name & " {\n  const a = 1,\n    b = 2;\n  c();\n}"
+
+  test "a method after a class that extends a name like an operator":
+    for name in ["type", "is", "unique", "keyof", "readonly", "namespace"]:
+      checkKept langTypeScript,
+        "x = {a: class extends " & name &
+          " {}, f(a) {\n  const a = 1,\n    b = 2;\n  c();\n}"
+
+  test "a block under a variable named is":
+    for head in [
+      "let is", "var is", "a = await is", "a = typeof is", "a = b ? c : new is",
+      "a = b => await is", "a = b as is", "return is",
+    ]:
+      checkKept langTypeScript, head & "\n{\n  const a = 1,\n    b = 2;\n  c();\n}"
+    checkTooDeep langTypeScript, "function f(type): type is {\n  c: 1,\n  d: 2,\n}", 2
+    checkTooDeep langTypeScript,
+      "function f():\n  this is {\n    c: 1,\n    d: 2,\n  }", 3
+
+  test "an object type after an operator of types":
+    for head in [
+      "type A = keyof {", "type A = B | readonly {", "let a: readonly {",
+      "function f(a): a is {", "function f(a): asserts a is {", "let a: B<keyof {",
+    ]:
+      checkKept langTypeScript, head & "\n  c: 1,\n  d: 2,\n}"
+    for head in ["function f(a): a is {", "function f(a): asserts a is {"]:
+      checkTooDeep langTypeScript, head & "\n  c: 1,\n  d: 2,\n}", 2
+
+  test "the body of a function that a class extends":
+    for head in [
+      "x = class extends function(b) {", "class A extends function() {",
+      "class extends async function(b) {", "class A<T extends B> extends function() {",
+    ]:
+      checkKept langTypeScript, head & "\n  const a = 1,\n    b = 2;\n  c();\n}"
+    checkTooDeep langTypeScript,
+      "class A extends m(function() {}) {\n  a() {}\n  *b() {}\n}", 2
+
+  test "a line of many braces is read once":
+    proc cost(language: SourceLanguage, item: string, items, rows: int): float =
+      ## The least of some runs: other work on the machine only adds to it.
+      let
+        row = "  " & item.repeat(items)
+        text = "x = {\n" & (row & "\n").repeat(rows) & row
+      result = float.high
+      for _ in 1 .. 3:
+        let started = cpuTime()
+        check reindentOne(language, text, rows + 1) == row
+        result = min(result, cpuTime() - started)
+
+    for (language, item) in [
+      (langC, "{1,2},"),
+      (langJava, "{1,2},"),
+      (langCpp, "A{1},"),
+      (langGo, "T{1},"),
+      (langJavaScript, "{a:1},"),
+      (langJavaScript, "a:{},"),
+    ]:
+      # As many items on long lines, within 'synmaxcol', as on short ones. Over
+      # ten times the cost when each brace reads the line again.
+      check cost(language, item, 480, 20) < 5 * cost(language, item, 24, 400)
+
 suite "line indent: a brace is around items only where that is sure":
   test "a JS block after a `}` and a label":
     checkKept langJavaScript,
@@ -794,7 +1128,7 @@ suite "line indent: what starts too far above to be read":
 
   test "a long list whose items go on over lines is read once":
     for (language, head, item) in [
-      (langGo, "x := map[string]func(){", "  \"a\": b +\n    c,\n"),
+      (langGo, "x := T {", "  \"a\": b +\n    c,\n"),
       (langLua, "f(function()", "  a or\n    c,\n"),
       (langTypeScript, "x: never & y {", "  a = b ||\n    c,\n"),
     ]:
