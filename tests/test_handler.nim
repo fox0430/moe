@@ -73,7 +73,7 @@ from ../src/moepkg/command_handlers/editor_ops import
   toggleFileTree, focusFileTreeWindow
 from ../src/moepkg/app_info import generateVersionInfoMessage
 
-isolateCacheHome()
+isolateUserDirs()
 
 proc showMessages(e: Editor, lines: seq[string]) =
   ## Put up temporary messages as a listing does, on the editor's screen.

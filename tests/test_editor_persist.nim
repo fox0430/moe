@@ -17,7 +17,7 @@
 #                                                                              #
 #[############################################################################]#
 
-## Per-file state saved at exit is merged into the cache file as it is then:
+## Per-file state saved at exit is merged into its file as it is then:
 ## entries this session did not restore stay as they are on disk.
 
 import std/[unittest, json, options, os, sequtils, strutils, tables]
@@ -33,6 +33,7 @@ import ../src/moepkg/command_handlers/result_processor
 
 let cacheHome = getTempDir() / "moe_test_editor_persist"
 putEnv("XDG_CACHE_HOME", cacheHome)
+putEnv("XDG_STATE_HOME", cacheHome)
 
 proc createTestEditor(bookmarks = true, cursorPosition = false): Editor =
   var config = newEditorConfig()

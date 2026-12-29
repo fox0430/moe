@@ -24,6 +24,7 @@ import ../src/moepkg/[path_key, persist]
 let TestPersistDir = getTempDir() / "moe_test_persist"
 let TestCacheHome = getTempDir() / "moe_test_persist_cache"
 putEnv("XDG_CACHE_HOME", TestCacheHome)
+putEnv("XDG_STATE_HOME", TestCacheHome)
 
 converter toFullName(path: string): FullName =
   ## Lets a test name a record by the text of its key.
@@ -102,14 +103,14 @@ suite "persist - saveCommandHistory and loadCommandHistory":
     check loaded[2] == "cmd1"
 
   test "An entry with a line break is not saved, as it would read back as two":
-    let hadCacheHome = existsEnv("XDG_CACHE_HOME")
-    let cacheHome = getEnv("XDG_CACHE_HOME")
-    putEnv("XDG_CACHE_HOME", TestPersistDir)
+    let hadStateHome = existsEnv("XDG_STATE_HOME")
+    let stateHome = getEnv("XDG_STATE_HOME")
+    putEnv("XDG_STATE_HOME", TestPersistDir)
     defer:
-      if hadCacheHome:
-        putEnv("XDG_CACHE_HOME", cacheHome)
+      if hadStateHome:
+        putEnv("XDG_STATE_HOME", stateHome)
       else:
-        delEnv("XDG_CACHE_HOME")
+        delEnv("XDG_STATE_HOME")
     check saveCommandHistory(@["one", "foo\rbar\r", "a\nb", "two"]).isOk
     check loadCommandHistory() == @["one", "two"]
 

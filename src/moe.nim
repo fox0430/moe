@@ -735,7 +735,7 @@ proc setUpEditor(
   editor.state.restartBlocker = proc(): string {.gcsafe, raises: [].} =
     restartPlan.restartBlocker()
   # The last search comes back as Vim's viminfo brings `@/` back. Not in
-  # newEditor: tests construct editors and must not read the user's cache.
+  # newEditor: tests construct editors and must not read the user's state.
   editor.restoreLastSearch()
   editor.migratePersistedRecords()
   # Pruned first so the index never lists what is about to go.

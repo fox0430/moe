@@ -21,7 +21,9 @@
 
 import std/[os, unittest]
 
-import ../src/moepkg/config_dir
+import pkg/results
+
+import ../src/moepkg/[config_dir, persist, search_utils]
 
 template withEnv(name, value: string, body: untyped) =
   let had = existsEnv(name)
@@ -51,3 +53,29 @@ suite "moeCacheDir":
       for value in ["", "relative"]:
         withEnv("XDG_CACHE_HOME", value):
           check moeCacheDir() == "/home/someone/.cache/moe"
+
+suite "moeStateDir":
+  test "it is under XDG_STATE_HOME":
+    withEnv("XDG_STATE_HOME", "/somewhere/state"):
+      check moeStateDir() == "/somewhere/state/moe"
+
+  test "an unset, empty or relative XDG_STATE_HOME means ~/.local/state":
+    withEnv("HOME", "/home/someone"):
+      withEnv("XDG_STATE_HOME", ""):
+        check moeStateDir() == "/home/someone/.local/state/moe"
+        putEnv("XDG_STATE_HOME", "relative")
+        check moeStateDir() == "/home/someone/.local/state/moe"
+        delEnv("XDG_STATE_HOME")
+        check moeStateDir() == "/home/someone/.local/state/moe"
+
+suite "Files kept between sessions":
+  test "the histories, positions and bookmarks are in the state dir":
+    withEnv("XDG_CACHE_HOME", "/somewhere/cache"):
+      withEnv("XDG_STATE_HOME", "/somewhere/state"):
+        check getCommandHistoryPath().get.string ==
+          "/somewhere/state/moe/command_history"
+        check getSearchHistoryPath().get.string == "/somewhere/state/moe/search_history"
+        check getLastSearchPath().get.string == "/somewhere/state/moe/last_search"
+        check getCursorPositionsPath().get.string ==
+          "/somewhere/state/moe/cursor_positions.json"
+        check getBookmarksPath().get.string == "/somewhere/state/moe/bookmarks.json"

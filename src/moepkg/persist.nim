@@ -39,16 +39,16 @@ const
   DefaultCommandHistoryLimit* = 1000
   DefaultSearchHistoryLimit* = 1000
 
-proc cacheFilePath*(name: string): Result[Path, string] =
-  ## `name` in moe's cache directory.
-  Result[Path, string].ok Path(moeCacheDir() / name)
+proc stateFilePath*(name: string): Result[Path, string] =
+  ## `name` in moe's state directory.
+  Result[Path, string].ok Path(moeStateDir() / name)
 
 # Command History
 
 proc getCommandHistoryPath*(): Result[Path, string] =
   ## Get the path to the command history file
-  ## Returns: $XDG_CACHE_HOME/moe/command_history
-  cacheFilePath("command_history")
+  ## Returns: $XDG_STATE_HOME/moe/command_history
+  stateFilePath("command_history")
 
 proc loadCommandHistory*(limit: int = DefaultCommandHistoryLimit): seq[string] =
   ## Load command history from disk
@@ -285,8 +285,8 @@ proc updateRecords[T](
 
 proc getCursorPositionsPath*(): Result[Path, string] =
   ## Get the path to the cursor positions file
-  ## Returns: $XDG_CACHE_HOME/moe/cursor_positions.json
-  cacheFilePath("cursor_positions.json")
+  ## Returns: $XDG_STATE_HOME/moe/cursor_positions.json
+  stateFilePath("cursor_positions.json")
 
 proc parseCursorPosition(node: JsonNode): Option[CursorPositionEntry] =
   if node.kind != JObject:
@@ -348,8 +348,8 @@ proc mergedCursorPositions*(
 
 proc getBookmarksPath*(): Result[Path, string] =
   ## Get the path to the bookmarks file
-  ## Returns: $XDG_CACHE_HOME/moe/bookmarks.json
-  cacheFilePath("bookmarks.json")
+  ## Returns: $XDG_STATE_HOME/moe/bookmarks.json
+  stateFilePath("bookmarks.json")
 
 proc parseBookmarks(node: JsonNode): Option[seq[int]] =
   if node.kind != JArray:

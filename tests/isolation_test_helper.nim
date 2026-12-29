@@ -3,14 +3,18 @@
 
 import std/[exitprocs, os, strutils, tempfiles]
 
-proc isolateCacheHome*() =
-  ## Point the cache directory at a private one, removed at exit, so an editor
-  ## under test neither reads nor writes the user's history and positions.
+proc isolateUserDirs*() =
+  ## Point the cache and state directories at a private one, removed at exit,
+  ## so an editor under test neither reads nor writes the user's history and
+  ## positions.
   # A killed test never gets to its exit, so the parallel runner names a
   # directory it removes itself. Empty means the temp directory.
   let dir = createTempDir("moe_test_cache_", "", getEnv("MOE_TEST_CACHE_ROOT"))
-  # Windows has its own name for it.
-  putEnv(when defined(windows): "LOCALAPPDATA" else: "XDG_CACHE_HOME", dir)
+  when defined(windows):
+    putEnv("LOCALAPPDATA", dir)
+  else:
+    putEnv("XDG_CACHE_HOME", dir)
+    putEnv("XDG_STATE_HOME", dir)
   addExitProc(
     proc() =
       try:

@@ -183,7 +183,7 @@ proc migratePersistedRecords*(e: Editor) =
 proc restoreLastSearch*(e: Editor) =
   ## Bring back the last search the previous session left, as Vim's viminfo
   ## brings `@/` back, so `n`, an empty `/` and an empty :s pattern replay it.
-  ## Only the application calls this: tests must not read the user's cache.
+  ## Only the application calls this: tests must not read the user's state.
   if not e.config.persist.search:
     return
   let saved = loadLastSearch()
