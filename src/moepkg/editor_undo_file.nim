@@ -46,12 +46,12 @@ const
     ## does not throw away what was written before.
 
 proc undoFileOn(e: Editor, buffer: TextBuffer): bool =
-  e.config.standard.undoFile and buffer.fullPath.isSome and not buffer.isUtilityBuffer
+  e.config.persist.undoFile and buffer.fullPath.isSome and not buffer.isUtilityBuffer
 
 proc undoFileLimits(e: Editor): UndoFileLimits =
   let
-    entries = e.config.standard.undoFileMaxEntries
-    bytes = e.config.standard.undoFileMaxBytes
+    entries = e.config.persist.undoFileMaxEntries
+    bytes = e.config.persist.undoFileMaxBytes
   UndoFileLimits(
     entries:
       if entries == 0:
@@ -62,7 +62,7 @@ proc undoFileLimits(e: Editor): UndoFileLimits =
   )
 
 proc undoDirOf(e: Editor): string =
-  expandUndoDir(e.config.standard.undoDir, e.state.timing.configSources.configDir)
+  expandUndoDir(e.config.persist.undoDir, e.state.timing.configSources.configDir)
 
 proc undoFileOf(e: Editor, buffer: TextBuffer): string =
   undoFilePath(e.undoDirOf, buffer.fullPathString)
@@ -307,7 +307,7 @@ proc readUndoFiles*(e: Editor) =
   ## an Insert with nothing typed is no edit. A config applied for anything else
   ## looks at none.
   let dir =
-    if e.config.standard.undoFile:
+    if e.config.persist.undoFile:
       some(e.undoDirOf)
     else:
       none(string)

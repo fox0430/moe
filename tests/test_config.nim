@@ -244,6 +244,10 @@ suite "Config - newEditorConfig defaults":
     check config.persist.searchHistoryLimit == 1000
     check config.persist.cursorPosition == true
     check config.persist.bookmarks == true
+    check config.persist.undoFile == false
+    check config.persist.undoDir == ""
+    check config.persist.undoFileMaxEntries == 1000
+    check config.persist.undoFileMaxBytes == 32 * 1024 * 1024
 
   test "Git config defaults":
     let config = newEditorConfig()

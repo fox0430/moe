@@ -42,8 +42,8 @@ proc scratch(name: string): string =
 
 proc undoEditor(undoDir: string, on = true, backend = bbcAuto): Editor =
   var config = newEditorConfig()
-  config.standard.undoFile = on
-  config.standard.undoDir = undoDir
+  config.persist.undoFile = on
+  config.persist.undoDir = undoDir
   config.bufferBackend = BufferBackendConfig(kind: backend)
   newEditor(config, newValidationResult())
 
@@ -328,7 +328,7 @@ suite "Editor - undofile":
     let file = dir / "a.txt"
     writeFile(file, "one\n")
     let e = undoEditor(dir / "undo")
-    e.config.standard.undoFileMaxEntries = 2
+    e.config.persist.undoFileMaxEntries = 2
     check e.loadFile(file).isOk
     let b = e.activeBuffer
     for i in 1 .. 3:
@@ -347,7 +347,7 @@ suite "Editor - undofile":
     let file = dir / "a.txt"
     writeFile(file, "one\n")
     let e = undoEditor(dir / "undo")
-    e.config.standard.undoFileMaxEntries = 2
+    e.config.persist.undoFileMaxEntries = 2
     check e.loadFile(file).isOk
     let b = e.activeBuffer
     for i in 1 .. 5:
@@ -442,8 +442,8 @@ suite "Editor - undofile":
         e.setBoolOption(bsoUndoFile, true, b)
       else:
         var config = newEditorConfig()
-        config.standard.undoFile = true
-        config.standard.undoDir = dir / "undo"
+        config.persist.undoFile = true
+        config.persist.undoDir = dir / "undo"
         e.applyConfigSettings(config)
       checkpoint how
       check b.undoStack.len == 1
@@ -474,7 +474,7 @@ suite "Editor - undofile":
     check e.loadFile(file).isOk
     let b = e.activeBuffer
     let version = b.contentVersion
-    e.config.standard.undoFile = true
+    e.config.persist.undoFile = true
     e.readUndoFileFor(b)
     check b.undoStack.len == 1
     check b.contentVersion == version
@@ -659,8 +659,8 @@ suite "Editor - undofile":
     let b = e.activeBuffer
     check b.undoStack.len == 0
     var config = newEditorConfig()
-    config.standard.undoFile = true
-    config.standard.undoDir = dir / "undo"
+    config.persist.undoFile = true
+    config.persist.undoDir = dir / "undo"
     e.applyConfigSettings(config)
     check b.undoStack.len == 1
     check e.saveFile(b).isOk
@@ -1121,9 +1121,9 @@ suite "Editor - undofile":
     check not e.activeBuffer.hasUndoHistory
     e.takeInFromDisk() # The same bytes, only written again.
     # The Config view changes the config in place.
-    e.config.standard.undoFile = false
+    e.config.persist.undoFile = false
     e.applyConfigSettings(e.config)
-    e.config.standard.undoFile = true
+    e.config.persist.undoFile = true
     e.applyConfigSettings(e.config)
     check e.activeBuffer.hasUndoHistory
 
@@ -1280,7 +1280,7 @@ suite "Editor - undofile":
     let b = e.activeBuffer
     check b.beginTransaction("insert").isOk
     b.readOnly = true
-    e.config.standard.undoFile = true
+    e.config.persist.undoFile = true
     e.readUndoFiles()
     check b.inTransaction
     check b.undoStack.len == 0
@@ -1376,7 +1376,7 @@ suite "Editor - undofile":
     let file = dir / "a.txt"
     writeFile(file, "one\n")
     let e = undoEditor(dir / "undo")
-    e.config.standard.undoFileMaxBytes = 1000
+    e.config.persist.undoFileMaxBytes = 1000
     check e.loadFile(file).isOk
     let b = e.activeBuffer
     check b.insert(1, 'x'.repeat(2000)).isOk
@@ -1390,7 +1390,7 @@ suite "Editor - undofile":
     let file = dir / "a.txt"
     writeFile(file, "one\n")
     let e = undoEditor(dir / "undo")
-    e.config.standard.undoFileMaxBytes = 1000
+    e.config.persist.undoFileMaxBytes = 1000
     check e.loadFile(file).isOk
     let b = e.activeBuffer
     check b.insert(1, 'x'.repeat(2000)).isOk
@@ -1407,7 +1407,7 @@ suite "Editor - undofile":
     let file = dir / "a.txt"
     writeFile(file, "one\n")
     let e = undoEditor(dir / "undo")
-    e.config.standard.undoFileMaxBytes = 1000
+    e.config.persist.undoFileMaxBytes = 1000
     check e.loadFile(file).isOk
     let b = e.activeBuffer
     check b.insert(1, 'x'.repeat(2000)).isOk
@@ -1421,8 +1421,8 @@ suite "Editor - undofile":
     let file = dir / "a.txt"
     writeFile(file, "one\n")
     let e = undoEditor(dir / "undo")
-    e.config.standard.undoFileMaxEntries = 0
-    e.config.standard.undoFileMaxBytes = 0
+    e.config.persist.undoFileMaxEntries = 0
+    e.config.persist.undoFileMaxBytes = 0
     check e.loadFile(file).isOk
     let b = e.activeBuffer
     for i in 1 .. 3:
@@ -1437,7 +1437,7 @@ suite "Editor - undofile":
     let file = dir / "a.txt"
     writeFile(file, "one\n")
     let e = undoEditor(dir / "undo")
-    e.config.standard.undoFileMaxBytes = 1000
+    e.config.persist.undoFileMaxBytes = 1000
     check e.loadFile(file).isOk
     let b = e.activeBuffer
     check b.insert(1, "y").isOk
@@ -1474,16 +1474,16 @@ suite "Editor - undofile":
       check b.insert(1, 'x'.repeat(2000)).isOk
       check b.insert(2, "y").isOk
       if how == "bytes":
-        e.config.standard.undoFileMaxBytes = 1000
+        e.config.persist.undoFileMaxBytes = 1000
       else:
-        e.config.standard.undoFileMaxEntries = 1
+        e.config.persist.undoFileMaxEntries = 1
       check e.saveFile(b).isOk
       let path = undoFilePath(dir / "undo", file)
       let cut = readFile(path)
       if how == "bytes":
-        e.config.standard.undoFileMaxBytes = 10_000
+        e.config.persist.undoFileMaxBytes = 10_000
       else:
-        e.config.standard.undoFileMaxEntries = 10
+        e.config.persist.undoFileMaxEntries = 10
       check e.saveFile(b).isOk
       check readFile(path) != cut
       let again = undoEditor(dir / "undo")
