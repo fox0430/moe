@@ -19,7 +19,8 @@
 
 
 # Builds moe on macOS and runs the tests of what differs there: how children
-# are started, waited for and read. Not the whole suite.
+# are started, waited for and read, and where moe keeps its files. Not the
+# whole suite.
 name: macOS
 
 on:
@@ -38,6 +39,7 @@ on:
       - 'tests/test_pty.nim'
       - 'tests/test_terminal_command.nim'
       - 'tests/test_piped_stdin.nim'
+      - 'tests/test_config_dir.nim'
     branches:
       - develop
       - master
@@ -56,6 +58,7 @@ on:
       - 'tests/test_pty.nim'
       - 'tests/test_terminal_command.nim'
       - 'tests/test_piped_stdin.nim'
+      - 'tests/test_config_dir.nim'
 
 permissions:
   contents: read
@@ -126,3 +129,7 @@ jobs:
     - name: Piped stdin
       if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
       run: nim c -r tests/test_piped_stdin.nim
+
+    - name: Config dir
+      if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+      run: nim c -r tests/test_config_dir.nim

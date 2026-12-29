@@ -22,7 +22,7 @@
 ## Provides helper functions for case-sensitive/insensitive matching,
 ## smartcase logic, and search history / last search persistence
 
-import std/[strutils, os, appdirs, paths, strformat, options, json]
+import std/[strutils, os, paths, strformat, options, json]
 
 import pkg/results
 
@@ -64,7 +64,7 @@ type LastSearch* = object
   noSmartcase*: bool
 
 proc getLastSearchPath*(): Result[Path, string] =
-  ## Returns: ~/$XDG_CACHE_HOME/moe/last_search
+  ## Returns: $XDG_CACHE_HOME/moe/last_search
   cacheFilePath("last_search")
 
 proc loadLastSearch*(): Option[LastSearch] =
@@ -125,16 +125,8 @@ proc saveLastSearch*(last: LastSearch): Result[void, string] =
 
 proc getSearchHistoryPath*(): Result[Path, string] =
   ## Get the path to the search history file
-  ## Returns: ~/$XDG_CACHE_HOME/moe/search_history
-  let cacheDir = appdirs.getCacheDir()
-  if len(cacheDir.string) == 0:
-    return Result[Path, string].err "Failed to get history path"
-
-  var p = cacheDir
-  p.add Path("moe")
-  p.add Path("search_history")
-
-  return Result[Path, string].ok p
+  ## Returns: $XDG_CACHE_HOME/moe/search_history
+  cacheFilePath("search_history")
 
 proc loadSearchHistory*(limit: int = DefaultSearchHistoryLimit): seq[string] =
   ## Load search history from disk
