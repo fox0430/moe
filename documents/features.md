@@ -149,7 +149,7 @@ Putting an empty register other than the unnamed one and the clipboard ones (`"*
 
 ## Bookmarks
 
-moe supports line bookmarks inspired by vim-bookmarks. Bookmarks are per-buffer, displayed in the sidebar with a `♥` indicator, and persisted across sessions in `~/.cache/moe/bookmarks.json`.
+moe supports line bookmarks inspired by vim-bookmarks. Bookmarks are per-buffer, displayed in the sidebar with a `♥` indicator, and persisted across sessions in `~/.local/state/moe/bookmarks.json`.
 
 | Keys | Description |
 |---|---|

@@ -4,7 +4,7 @@ import ../src/moepkg/command_handlers/result_processor
 import ../src/moepkg/[config, editor, handler, register_listing, registers, types]
 import isolation_test_helper
 
-isolateCacheHome()
+isolateUserDirs()
 
 proc chars(text: string): Register =
   initRegister(rkChars, @[text])

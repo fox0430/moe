@@ -64,8 +64,8 @@ type LastSearch* = object
   noSmartcase*: bool
 
 proc getLastSearchPath*(): Result[Path, string] =
-  ## Returns: $XDG_CACHE_HOME/moe/last_search
-  cacheFilePath("last_search")
+  ## Returns: $XDG_STATE_HOME/moe/last_search
+  stateFilePath("last_search")
 
 proc loadLastSearch*(): Option[LastSearch] =
   ## The last search the previous session saved, if any.
@@ -125,8 +125,8 @@ proc saveLastSearch*(last: LastSearch): Result[void, string] =
 
 proc getSearchHistoryPath*(): Result[Path, string] =
   ## Get the path to the search history file
-  ## Returns: $XDG_CACHE_HOME/moe/search_history
-  cacheFilePath("search_history")
+  ## Returns: $XDG_STATE_HOME/moe/search_history
+  stateFilePath("search_history")
 
 proc loadSearchHistory*(limit: int = DefaultSearchHistoryLimit): seq[string] =
   ## Load search history from disk

@@ -472,22 +472,22 @@ suite "picker: resume":
 
 template withOldfiles(paths: openArray[string], body: untyped) =
   ## Run `body` with the cursor positions saved for `paths`, in that order.
-  let cache = dir / "cache"
-  let hadCacheHome = existsEnv("XDG_CACHE_HOME")
-  let cacheHome = getEnv("XDG_CACHE_HOME")
-  putEnv("XDG_CACHE_HOME", cache)
+  let stateDir = dir / "state"
+  let hadStateHome = existsEnv("XDG_STATE_HOME")
+  let stateHome = getEnv("XDG_STATE_HOME")
+  putEnv("XDG_STATE_HOME", stateDir)
   try:
-    createDir(cache / "moe")
+    createDir(stateDir / "moe")
     var records = newJObject()
     for path in paths:
       records[path] = %*{"line": 0, "column": 0}
-    writeFile(cache / "moe" / "cursor_positions.json", $records)
+    writeFile(stateDir / "moe" / "cursor_positions.json", $records)
     body
   finally:
-    if hadCacheHome:
-      putEnv("XDG_CACHE_HOME", cacheHome)
+    if hadStateHome:
+      putEnv("XDG_STATE_HOME", stateHome)
     else:
-      delEnv("XDG_CACHE_HOME")
+      delEnv("XDG_STATE_HOME")
 
 proc newOldfilesEditor(): Editor =
   ## An editor with the files written but none of them opened, so the list

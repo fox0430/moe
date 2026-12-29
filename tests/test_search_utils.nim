@@ -24,7 +24,7 @@ import pkg/results
 import ../src/moepkg/search_utils {.all.}
 import isolation_test_helper
 
-isolateCacheHome()
+isolateUserDirs()
 
 suite "Search History - File Operations":
   setup:
@@ -198,7 +198,7 @@ suite "Search History - Deduplication Logic":
 suite "Search History - Path Functions":
   test "getSearchHistoryPath returns valid path":
     check getSearchHistoryPath().get.string ==
-      getEnv("XDG_CACHE_HOME") / "moe" / "search_history"
+      getEnv("XDG_STATE_HOME") / "moe" / "search_history"
 
 suite "hasUpperCase":
   test "empty string":

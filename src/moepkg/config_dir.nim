@@ -50,10 +50,9 @@ proc moeConfigDirs*(): seq[string] =
   if home notin result:
     result.add home
 
-proc moeCacheDir*(): string =
-  ## The moe cache dir: under `$XDG_CACHE_HOME` when absolute, else `~/.cache`,
-  ## macOS too; under `%LOCALAPPDATA%` on Windows. Not `getCacheDir`, which is
-  ## `~/Library/Caches` on macOS.
+proc moeUserDir(xdgName, homeFallback: string): string =
+  ## The moe dir under `$xdgName` when absolute, else under `homeFallback` of
+  ## the home dir, macOS too; under `%LOCALAPPDATA%` on Windows.
   when defined(windows):
     let local = getEnv("LOCALAPPDATA")
     let base =
@@ -63,11 +62,21 @@ proc moeCacheDir*(): string =
         getHomeDir() / "AppData" / "Local"
     base / "moe"
   else:
-    let xdg = getEnv("XDG_CACHE_HOME")
+    let xdg = getEnv(xdgName)
     if xdg.isAbsolute:
       normalizedPath(xdg / "moe")
     else:
-      normalizedPath(absoluteHomeDir() / ".cache" / "moe")
+      normalizedPath(absoluteHomeDir() / homeFallback / "moe")
+
+proc moeCacheDir*(): string =
+  ## `$XDG_CACHE_HOME/moe`, else `~/.cache/moe`. Not `getCacheDir`, which is
+  ## `~/Library/Caches` on macOS.
+  moeUserDir("XDG_CACHE_HOME", ".cache")
+
+proc moeStateDir*(): string =
+  ## `$XDG_STATE_HOME/moe`, else `~/.local/state/moe`: what is to outlive a
+  ## cleared cache, such as the histories.
+  moeUserDir("XDG_STATE_HOME", ".local" / "state")
 
 const
   ConfigFileName* = "moerc.toml"

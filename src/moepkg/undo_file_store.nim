@@ -27,7 +27,7 @@ import pkg/results
 
 import buffer, sha256, undo_file_format
 import buffer/atomic_write
-from config_dir import absoluteHomeDir
+from config_dir import absoluteHomeDir, moeStateDir
 
 when defined(posix):
   import std/posix
@@ -64,22 +64,8 @@ type
     msg*: string ## Why, without the path: the caller names it
 
 proc defaultUndoDir*(): string =
-  ## Neovim's: the state directory, `$XDG_STATE_HOME` when absolute, macOS
-  ## too; `%LOCALAPPDATA%` on Windows.
-  when defined(windows):
-    let local = getEnv("LOCALAPPDATA")
-    let base =
-      if local.len > 0:
-        local
-      else:
-        getHomeDir() / "AppData" / "Local"
-    base / "moe" / "undo"
-  else:
-    let state = getEnv("XDG_STATE_HOME")
-    if state.len > 0 and state.isAbsolute:
-      state / "moe" / "undo"
-    else:
-      normalizedPath(absoluteHomeDir()) / ".local" / "state" / "moe" / "undo"
+  ## In the state directory, as Neovim's.
+  moeStateDir() / "undo"
 
 proc expandUndoDir*(dir, configDir: string): string =
   ## `dir` as set, `~` expanded and a relative one taken from `configDir`, so
