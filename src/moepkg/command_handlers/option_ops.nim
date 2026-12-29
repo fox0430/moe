@@ -71,7 +71,7 @@ proc boolOptionValue(e: Editor, option: BoolSettingOption, buffer: TextBuffer): 
   of bsoSplitRight: e.config.standard.splitRight
   of bsoSplitBelow: e.config.standard.splitBelow
   of bsoMouse: e.config.standard.mouse
-  of bsoUndoFile: e.config.standard.undoFile
+  of bsoUndoFile: e.config.persist.undoFile
 
 proc setBoolOption(
     e: Editor, option: BoolSettingOption, value: bool, buffer: TextBuffer
@@ -159,7 +159,7 @@ proc setBoolOption(
     e.config.standard.mouse = value
     e.state.requestMouseCapture(value)
   of bsoUndoFile:
-    e.config.standard.undoFile = value
+    e.config.persist.undoFile = value
     e.readUndoFiles()
 
 proc intOptionValue(e: Editor, option: IntSettingOption): int =

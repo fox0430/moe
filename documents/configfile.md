@@ -175,10 +175,6 @@ ignoring case and `_`. `${filetype}` expands to `Name`.
 | foldEnable | bool | true | Show folds closed in a new buffer; false opens every fold (Vim's 'nofoldenable') |
 | splitRight | bool | false | Open a vertical split right of the current window (Vim's 'splitright') |
 | splitBelow | bool | false | Open a horizontal split below the current window (Vim's 'splitbelow') |
-| undoFile | bool | false | Keep the undo history of a file for the next session, in an undo file written when the file is saved and read when it is opened (Vim's 'undofile'). It is not used once the file was changed elsewhere, unless moe had the file open and took the change in as one that can be undone, which it does not for a large file or with `liveReloadOfFile` off. Format on save with a BufWritePre hook: what a BufWritePost one changes after `:wq`, or after `:w` with `:q` right behind it, counts as changed elsewhere. The undo file holds deleted text too, and moe never removes it: with the option off or the file deleted, it stays in `undoDir` |
-| undoDir | string |  | Directory undo files go in, made if missing; a relative one is taken from the directory of moerc.toml, empty for $XDG_STATE_HOME/moe/undo (~/.local/state/moe/undo) |
-| undoFileMaxEntries | integer | 1000 | Most undo entries an undo file keeps, those nearest the text first (0 = no limit) |
-| undoFileMaxBytes | integer | 33554432 | Most bytes the entries of an undo file take, those nearest the text first (0 = 1 GiB, the highest limit) |
 | sidebar | bool | true | Enable Sidebars for editor views |
 | scrollbar | bool | false | Enable scrollbar on the right edge of windows |
 | scrollbarWidth | integer | 1 | Scrollbar width in characters (0 = hidden) |
@@ -461,6 +457,10 @@ Keys of a `[[QuickRun.entries]]` table:
 | searchHistoryLimit | integer | 1000 | The maximum entries of search history to save |
 | cursorPosition | bool | true | Saving last cursor position |
 | bookmarks | bool | true | Saving bookmarks |
+| undoFile | bool | false | Keep the undo history of a file for the next session, in an undo file written when the file is saved and read when it is opened (Vim's 'undofile'). It is not used once the file was changed elsewhere, unless moe had the file open and took the change in as one that can be undone, which it does not for a large file or with `liveReloadOfFile` of `[Standard]` off. Format on save with a BufWritePre hook: what a BufWritePost one changes after `:wq`, or after `:w` with `:q` right behind it, counts as changed elsewhere. The undo file holds deleted text too, and moe never removes it: with the option off or the file deleted, it stays in `undoDir` |
+| undoDir | string |  | Directory undo files go in, made if missing; a relative one is taken from the directory of moerc.toml, empty for $XDG_STATE_HOME/moe/undo (~/.local/state/moe/undo) |
+| undoFileMaxEntries | integer | 1000 | Most undo entries an undo file keeps, those nearest the text first (0 = no limit) |
+| undoFileMaxBytes | integer | 33554432 | Most bytes the entries of an undo file take, those nearest the text first (0 = 1 GiB, the highest limit) |
 <!-- AUTO-GEN:end Persist -->
 
 

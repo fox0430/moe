@@ -26,14 +26,6 @@ splitRight = false                     # Open vertical splits right of the windo
 
 splitBelow = false                     # Open horizontal splits below the window
 
-undoFile = false                       # Keep the undo history for the next session
-
-undoDir = ""                           # Where undo files go ("" = ~/.local/state/moe/undo)
-
-undoFileMaxEntries = 1000              # Most entries an undo file keeps
-
-undoFileMaxBytes = 33554432            # Most bytes the entries of an undo file take
-
 sidebar =  false                       # Show sidebar
 
 scrollbar = true                       # Show scrollbar
@@ -344,6 +336,14 @@ searchHistoryLimit = 1000              # Search history limit
 cursorPosition = true                  # Persist cursor position per file
 
 bookmarks = true                       # Persist bookmarks
+
+undoFile = false                       # Keep the undo history for the next session
+
+undoDir = ""                           # Where undo files go ("" = ~/.local/state/moe/undo)
+
+undoFileMaxEntries = 1000              # Most entries an undo file keeps
+
+undoFileMaxBytes = 33554432            # Most bytes the entries of an undo file take
 
 [Git]
 
