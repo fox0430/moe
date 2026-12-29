@@ -501,8 +501,6 @@ proc runToEnd(prepared: QuickRunPrepareResult): seq[string] =
 
 suite "QuickRunUtils - createWorkDir":
   test "An empty XDG_CACHE_HOME falls back to $HOME/.cache":
-    # `getCacheDir` returns "" for a set-but-empty XDG_CACHE_HOME, though the
-    # XDG spec treats it as unset.
     let home = getTempDir() / "moe_test_quickrun_home"
     removeDir(home)
     createDir(home)

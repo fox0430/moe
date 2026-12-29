@@ -32,6 +32,7 @@ import pkg/[results, chronos]
 import syntax/tokenizer
 import
   config,
+  config_dir,
   buffer/[core, file_io],
   background_process,
   command_string,
@@ -297,17 +298,7 @@ proc createWorkDir(): Result[string, string] =
   ## a run writes. Under the user's cache, not the shared temp dir: compilers
   ## read config from every parent of a source (nim runs any `config.nims` up
   ## the tree), and anyone can put one in /tmp.
-  var cache = getCacheDir()
-  if cache.len == 0:
-    # `getCacheDir` returns "" for a set-but-empty XDG_CACHE_HOME, which the
-    # XDG spec treats as unset and expects to fall back to `$HOME/.cache`.
-    let home = getHomeDir()
-    if home.len > 0:
-      cache = home / ".cache"
-  if not cache.isAbsolute:
-    return
-      Result[string, string].err "no absolute cache directory (HOME or XDG_CACHE_HOME)"
-  let base = cache / "moe" / "quickrun"
+  let base = moeCacheDir() / "quickrun"
   try:
     createDir(base)
   except IOError, OSError:

@@ -197,13 +197,8 @@ suite "Search History - Deduplication Logic":
 
 suite "Search History - Path Functions":
   test "getSearchHistoryPath returns valid path":
-    let cacheDir = os.getCacheDir()
-    if cacheDir.len == 0:
-      skip()
-    else:
-      let path = getSearchHistoryPath().get.string
-      check path.len > 0
-      check path == cacheDir / "moe" / "search_history"
+    check getSearchHistoryPath().get.string ==
+      getEnv("XDG_CACHE_HOME") / "moe" / "search_history"
 
 suite "hasUpperCase":
   test "empty string":

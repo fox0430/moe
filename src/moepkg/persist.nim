@@ -25,14 +25,11 @@
 ## - Bookmarks (per file)
 
 import
-  std/[
-    algorithm, os, appdirs, paths, sequtils, sets, strformat, strutils, tables, json,
-    options,
-  ]
+  std/[algorithm, os, paths, sequtils, sets, strformat, strutils, tables, json, options]
 
 import pkg/results
 
-import logger, path_key
+import config_dir, logger, path_key
 import buffer/atomic_write
 import types/persist_types
 export persist_types
@@ -42,20 +39,16 @@ const
   DefaultCommandHistoryLimit* = 1000
   DefaultSearchHistoryLimit* = 1000
 
+proc cacheFilePath*(name: string): Result[Path, string] =
+  ## `name` in moe's cache directory.
+  Result[Path, string].ok Path(moeCacheDir() / name)
+
 # Command History
 
 proc getCommandHistoryPath*(): Result[Path, string] =
   ## Get the path to the command history file
-  ## Returns: ~/$XDG_CACHE_HOME/moe/command_history
-  let cacheDir = appdirs.getCacheDir()
-  if len(cacheDir.string) == 0:
-    return Result[Path, string].err "Failed to get cache directory"
-
-  var p = cacheDir
-  p.add Path("moe")
-  p.add Path("command_history")
-
-  return Result[Path, string].ok p
+  ## Returns: $XDG_CACHE_HOME/moe/command_history
+  cacheFilePath("command_history")
 
 proc loadCommandHistory*(limit: int = DefaultCommandHistoryLimit): seq[string] =
   ## Load command history from disk
@@ -144,18 +137,6 @@ const
 type
   RecordParser[T] = proc(node: JsonNode): Option[T] {.nimcall, raises: [].}
   RecordEmitter[T] = proc(value: T): JsonNode {.nimcall, raises: [].}
-
-proc cacheFilePath*(name: string): Result[Path, string] =
-  ## `name` in moe's cache directory.
-  let cacheDir = appdirs.getCacheDir()
-  if len(cacheDir.string) == 0:
-    return Result[Path, string].err "Failed to get cache directory"
-
-  var p = cacheDir
-  p.add Path("moe")
-  p.add Path(name)
-
-  return Result[Path, string].ok p
 
 proc readRecords[T](
     path: Result[Path, string], parse: RecordParser[T]
@@ -304,7 +285,7 @@ proc updateRecords[T](
 
 proc getCursorPositionsPath*(): Result[Path, string] =
   ## Get the path to the cursor positions file
-  ## Returns: ~/$XDG_CACHE_HOME/moe/cursor_positions.json
+  ## Returns: $XDG_CACHE_HOME/moe/cursor_positions.json
   cacheFilePath("cursor_positions.json")
 
 proc parseCursorPosition(node: JsonNode): Option[CursorPositionEntry] =
@@ -367,7 +348,7 @@ proc mergedCursorPositions*(
 
 proc getBookmarksPath*(): Result[Path, string] =
   ## Get the path to the bookmarks file
-  ## Returns: ~/$XDG_CACHE_HOME/moe/bookmarks.json
+  ## Returns: $XDG_CACHE_HOME/moe/bookmarks.json
   cacheFilePath("bookmarks.json")
 
 proc parseBookmarks(node: JsonNode): Option[seq[int]] =

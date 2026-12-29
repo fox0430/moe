@@ -17,7 +17,7 @@
 #                                                                              #
 #[############################################################################]#
 
-## The directories moe reads its own configuration from.
+## The directories moe keeps its own files in.
 
 import std/os
 
@@ -49,6 +49,25 @@ proc moeConfigDirs*(): seq[string] =
     result.add normalizedPath(xdg)
   if home notin result:
     result.add home
+
+proc moeCacheDir*(): string =
+  ## The moe cache dir: under `$XDG_CACHE_HOME` when absolute, else `~/.cache`,
+  ## macOS too; under `%LOCALAPPDATA%` on Windows. Not `getCacheDir`, which is
+  ## `~/Library/Caches` on macOS.
+  when defined(windows):
+    let local = getEnv("LOCALAPPDATA")
+    let base =
+      if local.len > 0:
+        local
+      else:
+        getHomeDir() / "AppData" / "Local"
+    base / "moe"
+  else:
+    let xdg = getEnv("XDG_CACHE_HOME")
+    if xdg.isAbsolute:
+      normalizedPath(xdg / "moe")
+    else:
+      normalizedPath(absoluteHomeDir() / ".cache" / "moe")
 
 const
   ConfigFileName* = "moerc.toml"
