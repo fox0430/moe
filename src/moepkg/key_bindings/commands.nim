@@ -391,6 +391,7 @@ const CustomCommands: seq[tuple[name, desc, commandId: string]] = @[
   ("fold-delete", "Delete fold at cursor", "fold.delete"),
   ("fold-delete-all", "Delete all folds", "fold.delete.all"),
   ("quickrun", "Run current buffer", "quickrun"),
+  ("viewer-quit", "Close the viewer in the window (filer, help, ...)", "viewer.quit"),
   ("delete-to-end", "Delete to end of line", "operator.delete.to.end"),
   ("change-to-end", "Change to end of line", "operator.change.to.end"),
   ("delete-char", "Delete character at cursor", "delete.char"),

@@ -118,6 +118,9 @@ type
       ## When true, the RHS keys are replayed non-recursively (`:noremap`); when
       ## false the RHS is re-expanded through the mapping table (`:map`). Only
       ## meaningful for rmkKeySequence; rmkCommand is terminal.
+    ofView*: bool
+      ## Made for one listing: its right-hand side reaches the listing's built-in
+      ## keys even with `noremap`, as it reaches the built-in keys of a mode.
     case kind*: RuntimeMappingKind
     of rmkCommand:
       command*: Command
@@ -133,6 +136,8 @@ type
     remap*: bool
       ## Mappings may take it: false for a key a `:noremap` produced or one let
       ## go unmapped. Such a key ends the keys held before it, as in Vim.
+    meetsViewKeys*: bool
+      ## A listing's built-in keys may take it though `remap` is false.
     typed*: bool
       ## Typed by the user, not produced by a mapping or a register. An error
       ## drops the keys mappings produced but keeps these, as in Vim.
@@ -162,6 +167,11 @@ type
     commandRegistry*: Table[string, Command]
     sequenceState*: KeySequenceState ## Current built-in sequence being built
     runtimeMappings*: Table[EditorMode, seq[RuntimeKeyMapping]]
+    viewDefaults*: array[ModeStateKind, seq[RuntimeKeyMapping]]
+      ## The built-in keys of each listing shown in Normal mode, which hide the
+      ## Normal mode ones, as Vim's `<buffer>` mappings of its help and netrw.
+    viewMappings*: array[ModeStateKind, seq[RuntimeKeyMapping]]
+      ## The user's mappings for one listing, ahead of `viewDefaults`.
     leader*: seq[KeyCombo]
       ## What `<leader>` stands for in a mapping defined from now on, as Vim's mapleader.
 
@@ -702,3 +712,15 @@ proc bindKey*(
     if commandName in registry.commandRegistry:
       let command = registry.commandRegistry[commandName]
       registry.bindKey(mode, combo.get, command)
+
+proc bindViewKey*(
+    registry: KeyBindingRegistry, view: ModeStateKind, keyStr, commandName: string
+) =
+  ## Make `keyStr` a built-in key of the listing `view`.
+  registry.viewDefaults[view].add RuntimeKeyMapping(
+    triggerKeys: @[parseKeyCombo(keyStr).get],
+    targetStr: commandName,
+    noremap: true,
+    kind: rmkCommand,
+    command: registry.commandRegistry[commandName],
+  )

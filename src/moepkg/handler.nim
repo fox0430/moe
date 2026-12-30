@@ -220,7 +220,7 @@ proc handleRecentFileModeKeyCombo(e: Editor, keyCombo: KeyCombo): bool =
       hrBufferLast, hrBuffer, hrJumpToBuffer, hrBufferDelete, hrStripWhitespace,
       hrFilerOpenFile, hrFilerOpenFileVSplit, hrFilerOpenFileHSplit, hrFilerDeleteFile,
       hrFilerShowInfo, hrFilerQuit, hrEnterFiler, hrLogViewerQuit, hrLogViewerRefresh,
-      hrEnterLogViewer, hrHelpViewerQuit, hrEnterHelpViewer, hrQuickRun,
+      hrEnterLogViewer, hrViewerQuit, hrHelpViewerQuit, hrEnterHelpViewer, hrQuickRun,
       hrBufferManagerSelectBuffer, hrBufferManagerDeleteBuffer, hrBufferManagerQuit,
       hrEnterBufferManager, hrBookmarkManagerJump, hrBookmarkManagerDelete,
       hrBookmarkManagerQuit, hrEnterBookmarkManager, hrBackupManagerRestore,
@@ -1594,7 +1594,9 @@ proc dispatchKeyCombo(e: Editor, keyCombo: KeyCombo): bool =
   let interrupts =
     not more and keyCombo.isCtrlC and (
       e.readsKeyUnmapped(keyCombo) or
-      not e.keyRouter.startsMapping(e.routerMode, keyCombo)
+      not e.keyRouter.startsMapping(
+        e.routerMode, keyCombo, e.routerView(keyCombo.typedKey)
+      )
     )
   e.beforeTypedKey(keyCombo, interrupts)
 
@@ -1988,7 +1990,10 @@ proc keyMappingTimeoutMs*(e: Editor): int =
     # Visual's `A` goes back to the job with no binding.
     alwaysRuns =
       alwaysRuns or (e.state.mode.isVisualAllMode and e.activeWindow.hasTerminalJob)
-  e.keyRouter.nextTimeoutMs(e.routerMode, alwaysRuns)
+  if not e.keyRouter.isHoldingKeys:
+    return 0
+  let head = e.keyRouter.typeahead.peekFirst.input
+  e.keyRouter.nextTimeoutMs(e.routerMode, alwaysRuns, e.routerView(head))
 
 proc handleKeyMappingTimeout*(e: Editor): bool =
   ## Handle the key mapping timeout. False when the editor decided to quit.

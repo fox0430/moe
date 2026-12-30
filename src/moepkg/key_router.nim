@@ -50,7 +50,7 @@
 ##   (`hasActiveBuiltinSequence`/`clearBuiltinSequence`/`cancel` below), so
 ##   "router = single decode entry point" holds at the API level as-is.
 
-import std/[tables, deques]
+import std/[tables, deques, sequtils]
 
 import key_router/types
 import key_bindings except Command
@@ -109,28 +109,56 @@ proc hasActiveBuiltinSequence*(router: KeyRouter): bool {.inline.} =
   ## (f/t/r) is currently in progress.
   router.registry.hasActiveSequence()
 
-proc mappingsFor(router: KeyRouter, mode: EditorMode): seq[RuntimeKeyMapping] =
+proc mappingsFor(
+    router: KeyRouter, mode: EditorMode, view: ModeStateKind
+): seq[RuntimeKeyMapping] =
   ## Pick the appropriate mapping table for `mode`. File-edit modes and the
   ## Command overlay only consider key-sequence mappings (rmkCommand bindings
   ## are reached through the normal `findBinding` path in those modes);
   ## special modes also expose rmkCommand mappings so users can `nmap` editor
-  ## commands while a viewer is focused.
-  if mode.isFileEditMode or mode == EditorMode.Command:
-    router.registry.getRuntimeKeySeqMappings(mode)
+  ## commands while a viewer is focused. The mappings of the listing `view`
+  ## come first, commands included, so they win over the mode's for the same
+  ## keys, as Vim's `<buffer>` ones. The mode's command mappings that go on from
+  ## one of them are added too, or the shorter one would always run first.
+  let
+    ofView = router.registry.viewMappings[view] & router.registry.viewDefaults[view]
+    keySeqOnly = mode.isFileEditMode or mode == EditorMode.Command
+  if keySeqOnly and ofView.len == 0:
+    # Runs for every key, so do not copy the command mappings to drop them.
+    return router.registry.getRuntimeKeySeqMappings(mode)
+  result = ofView
+  if keySeqOnly:
+    for m in router.registry.getAllRuntimeMappings(mode):
+      if m.kind == rmkKeySequence or
+          ofView.anyIt(
+            m.triggerKeys.len > it.triggerKeys.len and
+              m.triggerKeys.startsWith(it.triggerKeys)
+          ):
+        result.add m
   else:
-    router.registry.getAllRuntimeMappings(mode)
+    result.add router.registry.getAllRuntimeMappings(mode)
 
-proc startsMapping*(router: KeyRouter, mode: EditorMode, key: KeyCombo): bool =
+proc startsMapping*(
+    router: KeyRouter, mode: EditorMode, key: KeyCombo, view = mskNone
+): bool =
   ## True when a mapping of `mode` starts with `key`, as the router matches
   ## keys. A typed Ctrl-C one does is a key, not an interrupt, as Vim's
   ## mapped_ctrl_c. The command line runs only key-sequence mappings; the
   ## modes with key bindings also run command mappings through them, and the
-  ## Visual Line and Visual Block ones Visual's as well.
+  ## Visual Line and Visual Block ones Visual's as well. `view` is as in
+  ## `routeHead`.
   proc starts(mode: EditorMode, kinds: set[RuntimeMappingKind]): bool =
     router.registry.runtimeMappings.withValue(mode, mappings):
       for m in mappings[]:
         if m.kind in kinds and m.triggerKeys.len > 0 and m.triggerKeys[0] == key:
           return true
+
+  for mappings in [
+    router.registry.viewMappings[view], router.registry.viewDefaults[view]
+  ]:
+    for m in mappings:
+      if m.triggerKeys[0] == key:
+        return true
 
   case mode
   of EditorMode.Command:
@@ -148,18 +176,22 @@ proc keysAtHead(router: KeyRouter, limit: int): tuple[keys: seq[KeyInput], ends:
   ## a key, or a key mappings may not take, as Vim reads a noremap key. The
   ## Insert Ctrl-o waits for is one: Vim puts it back as noremap keys
   ## (put_reedit_in_typebuf).
+  ## Keys only a listing's built-in keys may take (`meetsViewKeys`) do not mix
+  ## with those either.
   ## `limit` is the longest left-hand side: no key past it changes the
   ## decision, so a long replay is not read whole for each key.
+  let remap = router.typeahead.peekFirst.input.remap
   for queued in router.typeahead:
     if result.keys.len == limit:
       return
-    if queued.kind != qkKey or not queued.input.remap:
+    if queued.kind != qkKey or queued.input.remap != remap or
+        not (remap or queued.input.meetsViewKeys):
       result.ends = true
       return
     result.keys.add queued.input
 
 proc routeHead*(
-    router: KeyRouter, mode: EditorMode, literal: bool, ends = false
+    router: KeyRouter, mode: EditorMode, literal: bool, ends = false, view = mskNone
 ): RouteResult =
   ## Decide on the key at the head of the typeahead, a key, against the
   ## mappings of `mode`, as Vim's handle_mapping reads its typebuf: hold it
@@ -171,10 +203,17 @@ proc routeHead*(
   ## `literal` is true when the command being built reads the key as it is
   ## (an operand, an Escape that ends it). That is the command before the
   ## held keys, so it counts only while none are held.
+  ## `view` is the listing whose own mappings come ahead of the mode's.
   let head = router.typeahead.peekFirst.input
-  if router.held == 0 and (literal or not head.remap):
+  if router.held == 0 and literal:
     return RouteResult(kind: rrUnhandled, key: head.combo)
-  let mappings = router.mappingsFor(mode)
+  let mappings =
+    if head.remap:
+      router.mappingsFor(mode, view)
+    elif head.meetsViewKeys:
+      router.registry.viewDefaults[view]
+    else:
+      @[]
   router.held = 0
   if mappings.len == 0:
     return RouteResult(kind: rrUnhandled, key: head.combo)
@@ -204,12 +243,12 @@ proc routeHead*(
     result.lhsKeys.add queued.input
     result.depths = queued.depths
 
-proc flushTimeout*(router: KeyRouter, mode: EditorMode): RouteResult =
+proc flushTimeout*(router: KeyRouter, mode: EditorMode, view = mskNone): RouteResult =
   ## Called when the key-mapping timeout fires: decide on the held keys as if
   ## nothing came after them (see `routeHead`).
   if not router.isHoldingKeys:
     return RouteResult(kind: rrCancelled)
-  router.routeHead(mode, literal = false, ends = true)
+  router.routeHead(mode, literal = false, ends = true, view = view)
 
 proc resolveBuiltin*(
     registry: KeyBindingRegistry, mode: EditorMode, combo: KeyCombo
@@ -258,7 +297,7 @@ proc resolveBuiltin*(
     return RouteResult(kind: rrWaiting, waitsForTimeout: false)
   return RouteResult(kind: rrUnhandled, key: combo)
 
-proc heldKeysRun(router: KeyRouter, mode: EditorMode): bool =
+proc heldKeysRun(router: KeyRouter, mode: EditorMode, view: ModeStateKind): bool =
   ## True unless the held keys, let go with no command being built, would
   ## surely run nothing, as Space in Normal, which only starts built-in
   ## sequences. Only Normal and Visual have such keys. Walks the keys as the
@@ -269,7 +308,7 @@ proc heldKeysRun(router: KeyRouter, mode: EditorMode): bool =
     return true
   let
     registry = router.registry
-    mappings = router.mappingsFor(mode)
+    mappings = router.mappingsFor(mode, view)
     saved = registry.sequenceState
   var keys: seq[KeyCombo]
   for i in 0 ..< router.held:
@@ -298,13 +337,15 @@ proc heldKeysRun(router: KeyRouter, mode: EditorMode): bool =
       return true
   false
 
-proc nextTimeoutMs*(router: KeyRouter, mode: EditorMode, alwaysRuns: bool): int =
+proc nextTimeoutMs*(
+    router: KeyRouter, mode: EditorMode, alwaysRuns: bool, view = mskNone
+): int =
   ## Return the milliseconds the main loop should arm an application timeout
   ## for, with the mappings of `mode`. Zero means no timeout is needed: no keys
   ## are held, or they would run nothing. `alwaysRuns` is true when even an
   ## unbound key does something where the editor is.
   if not router.policy.enabled or router.policy.timeoutlen <= 0 or router.held == 0:
     return 0
-  if alwaysRuns or router.heldKeysRun(mode):
+  if alwaysRuns or router.heldKeysRun(mode, view):
     return router.policy.timeoutlen
   return 0

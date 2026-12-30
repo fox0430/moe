@@ -41,6 +41,7 @@ import ../src/moepkg/command_config
 import ../src/moepkg/key_bindings/normal_bindings {.all.}
 import ../src/moepkg/key_bindings/insert_bindings {.all.}
 import ../src/moepkg/key_bindings/visual_bindings {.all.}
+import ../src/moepkg/key_bindings/view_bindings
 import ../src/moepkg/key_bindings/commands {.all.}
 import ../src/moepkg/key_bindings/registry
 import ../src/moepkg/command_handlers/command_passthrough {.all.}
@@ -130,6 +131,9 @@ suite "key bindings — command name drift detection":
       for (key, cmd) in bindings:
         if cmd notin registered:
           missing.add(groupName & ": " & key & " → " & cmd)
+    for (view, key, cmd) in ViewBindings:
+      if cmd notin registered:
+        missing.add($view & ": " & key & " → " & cmd)
 
     for entry in missing:
       echo "  unregistered: ", entry

@@ -55,6 +55,28 @@ type
     Terminal
     FileTree
 
+  ModeStateKind* {.pure.} = enum
+    ## What a window shows besides its mode, the discriminator for `ModeState`.
+    ## `mskNone` covers all modes that do not carry per-window state
+    ## (Normal/Insert/Visual/... and overlays).
+    mskNone
+    mskFiler
+    mskFileTree
+    mskLogViewer
+    mskHelp
+    mskBufferManager
+    mskBookmarkManager
+    mskBackupManager
+    mskRecoveryManager
+    mskDiffViewer
+    mskDebug
+    mskConfig
+    mskReferences
+    mskDocumentSymbol
+    mskCallHierarchy
+    mskRecentFile
+    mskTerminal
+
   ModeTransition* = object
     newMode*: Option[EditorMode]
     handled*: bool

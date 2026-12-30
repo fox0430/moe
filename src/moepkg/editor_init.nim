@@ -218,6 +218,7 @@ proc reapplyKeyMappings*(
   ## the declarative TOML config is authoritative) and re-apply [KeyMapping].
   for mode in EditorMode:
     registry.clearRuntimeMappings(mode)
+  registry.clearViewMappings()
   registry.applyKeyMappings(km, vr, keyFile, parser)
 
 proc applyCommandConfig*(
