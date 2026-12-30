@@ -145,20 +145,7 @@ proc overlaid(surface: Style, index: EditorColorPairIndex): Style =
   ## `index` drawn on the picker's `surface`: its foreground and modifiers,
   ## the surface's background, so the box stays one color whatever a theme
   ## gives the entry.
-  result = getThemeStyle(index)
-  result.bg = surface.bg
-
-proc onSurface(buffer: var Buffer, left, right, y: int, under, surface: ColorValue) =
-  ## Puts `surface` under the cells of row `y` drawn on `under`, the editor's
-  ## background, as Neovim draws a group with no background on the window's
-  ## Normal. A background of the line's own, such as a code block's, stays.
-  if under == surface:
-    return
-  for x in left ..< right:
-    var cell = buffer[x, y]
-    if cell.style.bg == under:
-      cell.style.bg = surface
-      buffer[x, y] = cell
+  index.onTint(surface)
 
 proc rule(left, right: string, width: int): string =
   result = left
@@ -175,8 +162,6 @@ proc renderPicker*(
     border = normal.overlaid(EditorColorPairIndex.pickerBorder)
     title = normal.overlaid(EditorColorPairIndex.pickerTitle)
     current = getThemeStyle(EditorColorPairIndex.pickerSelection)
-    match = getThemeStyle(EditorColorPairIndex.pickerMatch)
-    matchSel = getThemeStyle(EditorColorPairIndex.pickerMatchSel)
     detail = normal.overlaid(EditorColorPairIndex.pickerDetail)
     right = frame.x + frame.width - 1
   if not layout.shown:
@@ -257,12 +242,19 @@ proc renderPicker*(
     let
       y = rowY(i)
       style = if row.selected: current else: normal
-      matchStyle = if row.selected: matchSel else: match
+      matchStyle =
+        if row.selected:
+          current.overlaid(EditorColorPairIndex.pickerMatchSel)
+        else:
+          normal.overlaid(EditorColorPairIndex.pickerMatch)
     # Take the match's foreground and modifiers, as Neovim lays PmenuMatch over
     # Pmenu; the row keeps its background whatever one a theme gives the match.
     var mark = style
     mark.fg = matchStyle.fg
     mark.modifiers = mark.modifiers + matchStyle.modifiers
+    if drawsFewColors() and mark == style:
+      # The match's color is unreadable on the row, and became the row's.
+      mark.modifiers.incl StyleModifier.Underline
     discard buffer.fillCells(list.x, y, list.x + list.width, style)
     buffer.drawText(
       list.x + 1,
@@ -334,7 +326,7 @@ proc renderPickerPreview*(
       e.state.picker.preview.matches.key ==
       view.previewMatchKey(rect.width - 1, rect.height, tabStop):
     matches = e.state.picker.preview.matches
-  let mark = getThemeStyle(EditorColorPairIndex.pickerPreviewLine).bg
+  let mark = getThemeStyle(EditorColorPairIndex.pickerPreviewLine)
   for i in 0 ..< rect.height:
     let
       y = rect.y + i
@@ -362,6 +354,14 @@ proc renderPickerPreview*(
         ctx,
         showsLine = shown.startByte < shown.endByte or shown.column == lineEnd,
       )
+      # In place of the editor's background, as Neovim draws a group with no
+      # background on the window's Normal. A code block's or a match's stays.
+      precomputed.lineCtx.surface = some(
+        if view.markLine == some(line):
+          RowSurface(style: mark, over: @[editorBg, surface.bg])
+        else:
+          RowSurface(style: surface, over: @[editorBg])
+      )
       if i < matches.rows.len:
         precomputed.lineCtx.searchRanges = matches.rows[i]
       e.renderLineSegmentWithSelection(
@@ -377,13 +377,5 @@ proc renderPickerPreview*(
         startCell = shown.cell,
         leftCell = leftCell,
       )
-      buffer.onSurface(rect.x + 1, right, y, editorBg, surface.bg)
-      if view.markLine == some(line):
-        # Over the surface only: a search's or a code block's background stays.
-        for x in rect.x + 1 ..< min(right, buffer.area.width):
-          var cell = buffer[x, y]
-          if cell.style.bg == surface.bg:
-            cell.style.bg = mark
-            buffer[x, y] = cell
     else:
       discard buffer.fillCells(rect.x, y, right, surface)

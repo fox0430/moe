@@ -173,6 +173,41 @@ suite "renderConfig - search highlight gating":
     e.renderConfig(buffer, e.activeWindow, true, true)
     check countSearchHighlightCells(buffer) == 0
 
+  test "A match shows on a selected row of its color in 16 colors":
+    let e = createTestEditor()
+    let (savedMode, savedColors) = (globalColorMode, themeColors)
+    defer:
+      setColorMode(savedMode)
+      setThemeColors(savedColors)
+    var colors = themeColors
+    colors[EditorColorPairIndex.default].background.rgb = color.rgb("#000000")
+    for index in [
+      EditorColorPairIndex.searchResult, EditorColorPairIndex.viewerSelectedLine
+    ]:
+      colors[index].background.rgb = color.rgb("#0000ff")
+    setColorMode(cmk16color)
+    setThemeColors(colors)
+    var buffer = createTestBuffer()
+    let cfg = e.setupMatchingConfig()
+    e.state.input.search.hlsearch = true
+    e.state.input.search.hlsearchTempDisabled = false
+    for i, item in cfg.items:
+      if cfg.searchQuery.toLowerAscii in item.displayName.toLowerAscii:
+        cfg.selectedIndex = i
+        break
+    e.activeWindow.viewport.topLine = cfg.selectedIndex
+
+    e.renderConfig(buffer, e.activeWindow, true, true)
+    let row = getThemeStyle(EditorColorPairIndex.viewerSelectedLine).bg
+    var y = 0
+    while y < buffer.area.height and buffer[0, y].style.bg != row:
+      inc y
+    check y < buffer.area.height
+    var shown = 0
+    for x in 0 ..< buffer.area.width:
+      shown += ord(buffer[x, y].style.bg notin [row, normalStyle().bg])
+    check shown == cfg.searchQuery.len
+
   test "hlsearch=false hides matches (:set nohlsearch)":
     let e = createTestEditor()
     var buffer = createTestBuffer()

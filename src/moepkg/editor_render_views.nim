@@ -763,9 +763,10 @@ proc renderCodeLensPicker*(e: Editor, buffer: var Buffer) =
     var textX = popupX + 2
     if itemIdx < 9:
       let numStr = $(itemIdx + 1) & "."
-      var numStyle = getThemeStyle(EditorColorPairIndex.popupWindowScrollBar)
-      numStyle.bg = style.bg
-      numStyle.modifiers = numStyle.modifiers + style.modifiers
+      var numStyle = style
+      if itemIdx != selectedIdx or not drawsFewColors():
+        numStyle = EditorColorPairIndex.popupWindowScrollBar.onTint(style)
+        numStyle.modifiers = numStyle.modifiers + style.modifiers
       buffer.setString(textX, y, numStr, numStyle)
       textX += 2
       buffer.setString(textX, y, " ", style)

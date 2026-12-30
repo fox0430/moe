@@ -151,10 +151,6 @@ proc indentationLineStyle*(): Style =
   ## Get indentation guide style from theme
   getThemeStyle(EditorColorPairIndex.indentationLine)
 
-proc invalidByteStyle*(): Style =
-  ## Get the style for an undecodable byte (drawn as `<e3>`)
-  getThemeStyle(EditorColorPairIndex.invalidByte)
-
 proc foldStyle*(): Style =
   ## Get folding line style from theme
   getThemeStyle(EditorColorPairIndex.foldingLine)

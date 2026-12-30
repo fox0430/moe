@@ -88,6 +88,11 @@ type
       ## The buffer's own color for the cursor's line
     undecorated*: bool ## The file-edit decorations stay off this line
     colors*: RowColors ## The line's syntax colors, none without highlighting
+    surface*: Option[RowSurface] ## None on the editor's own background
+
+  RowSurface* = object ## What a row is drawn on in place of the editor's background.
+    style*: Style ## Its text color is for text hard to read on it
+    over*: seq[ColorValue] ## The backgrounds it replaces, the editor's among them
 
   ShownBytes* = tuple[startByte, startCol, endByte: int]
     ## The bytes of a line its rows show; `startByte` starts character `startCol`.
@@ -132,7 +137,7 @@ proc resolveLineBg(
   ## The per-line background overlay (Markdown fenced code block).
   ##
   ## Gated on `e.showSyntax`: without it, character cells fall through the
-  ## `hasSyntaxHighlight` branch in `baseStyleWithOverlay` / `syntaxBaseStyle`
+  ## `hasSyntaxHighlight` branch in `baseStyleWithOverlay` / `textAt`
   ## and never pick up `lineBg`, so applying it to the trailing fill would
   ## paint an unmatched stripe past the text.
   if not e.showSyntax or textBuffer == nil or not textBuffer.isCodeBlockLine(lineIndex):
@@ -437,6 +442,31 @@ proc documentHighlightAt(
   else:
     e.state.isPositionInDocumentHighlight(lineCtx.bufferId, pos)
 
+proc takesSurface(lineCtx: LineStyleContext, bg: ColorValue): bool =
+  ## Whether the row's surface shows in place of `bg`.
+  lineCtx.surface.isSome and bg in lineCtx.surface.get.over
+
+proc surfaceBg(lineCtx: LineStyleContext, bg: ColorValue): ColorValue =
+  ## `bg`, or the row's surface in place of it.
+  if lineCtx.takesSurface(bg): lineCtx.surface.get.style.bg else: bg
+
+proc onSurface(lineCtx: LineStyleContext, style: Style): Style =
+  ## `style`, on the row's surface if that shows in place of its background.
+  if lineCtx.takesSurface(style.bg):
+    style.onTint(lineCtx.surface.get.style)
+  else:
+    style
+
+proc lineOverlay(e: Editor, lineCtx: LineStyleContext): Option[Style] =
+  ## What the whole line is drawn in over its own background, if anything.
+  ## Priority: gitConflict > cursorLine.
+  if lineCtx.gitConflictApplies:
+    some(lineCtx.onSurface(conflictStyleFor(lineCtx.lineConflict, lineCtx.useTwoColor)))
+  elif e.cursorLineApplies(lineCtx):
+    some(lineCtx.cursorLineStyle)
+  else:
+    none(Style)
+
 proc overlayPatchSyntax(
     e: Editor,
     pos: BufferPosition,
@@ -453,62 +483,105 @@ proc overlayPatchSyntax(
   let highlightKind = e.documentHighlightAt(lineCtx, pos)
   if highlightKind.isSome:
     return bgOnly(getDocumentHighlightStyle(highlightKind.get).bg)
+  let line = e.lineOverlay(lineCtx)
   if lineCtx.gitConflictApplies:
-    let style = conflictStyleFor(lineCtx.lineConflict, lineCtx.useTwoColor)
     return
       if lineCtx.useTwoColor and lineCtx.lineConflict.isMarker:
-        var patch = full(style)
+        var patch = full(line.get)
         patch.dropped = {StyleModifier.Bold, StyleModifier.Italic}
         patch
       else:
-        bgOnly(style.bg)
+        bgOnly(line.get.bg)
   # `searchResult` colorPair already paints the bg; suppress cursorLine/Column
   # so the search hit stays visible.
   if colorPair != EditorColorPairIndex.searchResult:
-    if e.cursorLineApplies(lineCtx):
-      let style = lineCtx.cursorLineStyle
+    if line.isSome:
       return
         if lineCtx.cursorLineColor.isSome:
-          full(style)
+          full(line.get)
         else:
-          bgOnly(style.bg)
+          bgOnly(line.get.bg)
     if e.cursorColumnApplies(displayCol, cursorDisplayCol):
       return bgOnly(cursorColumnHighlightStyle().bg)
   noPatch
 
-proc segmentStyle(
+type LineText = object
+  ## Text of the line before a background that goes over it is known.
+  style: Style ## In the text's own colors
+  bg: ColorValue ## What it is on when nothing goes over it
+  hidden: bool ## The theme gives it the color of its background
+
+proc on(text: LineText, bg: ColorValue, lineCtx: LineStyleContext): Style =
+  if lineCtx.surface.isSome and bg == lineCtx.surface.get.style.bg:
+    text.style.onTint(lineCtx.surface.get.style, text.hidden)
+  else:
+    text.style.onBg(bg, text.hidden)
+
+proc shown(text: LineText, lineCtx: LineStyleContext): Style =
+  ## `text` with nothing over it.
+  text.on(text.bg, lineCtx)
+
+proc segmentText(
     highlight: Highlight,
     pos: BufferPosition,
     seg: int,
     colorPair: EditorColorPairIndex,
     lineCtx: LineStyleContext,
     overlaid: bool,
-): Style =
-  ## The style of `pos`, in segment `seg`, from its highlight segments.
+): LineText =
+  ## The text of `pos`, in segment `seg`, from its highlight segments.
   ## `overlaid`: a background goes on top, which reverse video would turn
   ## into the text's color.
   if highlight.literalColors:
-    result = lineCtx.colors.literalStyleAt(seg).withDefaultColors(normalStyle())
+    var style = lineCtx.colors.literalStyleAt(seg).withDefaultColors(normalStyle())
     if overlaid:
-      result.modifiers.excl(StyleModifier.Reversed)
-    return
-  result = colorIndexToStyle(colorPair)
+      style.modifiers.excl(StyleModifier.Reversed)
+    return LineText(style: style, bg: lineCtx.surfaceBg(style.bg))
+  result = LineText(style: colorIndexToStyle(colorPair), hidden: colorPair.hidesText)
   let uri =
     if lineCtx.uriRanges.isColumnInRanges(pos.column):
       {StyleModifier.Underline}
     else:
       {}
-  result.modifiers =
-    result.modifiers +
+  result.style.modifiers =
+    result.style.modifiers +
     highlight.getSegmentModifiers(lineCtx.colors, pos.column, seg, uri)
   let segBg = lineCtx.colors.getSegmentBg(seg)
-  if segBg.isSome:
-    result = result.merge(bgOnly(segBg.get))
-  elif lineCtx.lineBg.isSome:
-    # Fence tokens (```) and the language-name keyword carry no segment bg, so
-    # without this the fence line reads as un-tinted islands inside the block's
-    # stripe. Overlays (cursorLine / gitConflict / …) still win on top.
-    result = result.merge(bgOnly(lineCtx.lineBg.get))
+  # Fence tokens (```) and the language-name keyword carry no segment bg, so
+  # without `lineBg` the fence line reads as un-tinted islands inside the block's
+  # stripe. Overlays (cursorLine / gitConflict / …) still win on top.
+  result.bg = lineCtx.surfaceBg(
+    if segBg.isSome:
+      segBg.get
+    else:
+      lineCtx.lineBg.get(result.style.bg)
+  )
+
+proc textAt(
+    e: Editor,
+    buffer: TextBuffer,
+    pos: BufferPosition,
+    showsText: bool,
+    lineCtx: LineStyleContext,
+    walk: var SegmentWalk,
+): LineText =
+  ## The text of `pos` for a background to go over.
+  if e.hasSyntaxHighlight(buffer, showsText):
+    let seg = lineCtx.colors.segmentIndex(walk, pos.column)
+    buffer.highlight.segmentText(
+      pos,
+      seg,
+      buffer.highlight.getColorPair(lineCtx.colors, pos.column, seg),
+      lineCtx,
+      overlaid = true,
+    )
+  else:
+    let style = normalStyle()
+    LineText(
+      style: style,
+      bg: lineCtx.surfaceBg(style.bg),
+      hidden: EditorColorPairIndex.default.hidesText,
+    )
 
 proc baseStyleWithOverlay(
     e: Editor,
@@ -527,21 +600,33 @@ proc baseStyleWithOverlay(
       colorPair = buffer.highlight.getColorPair(lineCtx.colors, pos.column, seg)
       overlay =
         e.overlayPatchSyntax(pos, lineCtx, displayCol, cursorDisplayCol, colorPair)
-    buffer.highlight.segmentStyle(pos, seg, colorPair, lineCtx, overlay.bg.isSome).merge(
-      overlay
-    )
+      text =
+        buffer.highlight.segmentText(pos, seg, colorPair, lineCtx, overlay.bg.isSome)
+    if overlay.bg.isSome and overlay.fg.isNone:
+      text.on(overlay.bg.get, lineCtx)
+    elif overlay.bg.isNone and colorPair == EditorColorPairIndex.searchResult and
+        not lineCtx.takesSurface(text.style.bg):
+      # What the cell would be on if it were no match.
+      let under = e.overlayPatchSyntax(
+        pos, lineCtx, displayCol, cursorDisplayCol, EditorColorPairIndex.default
+      )
+      text.shown(lineCtx).shownOver(
+        under.bg.get(lineCtx.surfaceBg(lineCtx.lineBg.get(normalStyle().bg)))
+      )
+    else:
+      text.shown(lineCtx).merge(overlay)
   else:
-    let highlightKind = e.documentHighlightAt(lineCtx, pos)
+    let
+      highlightKind = e.documentHighlightAt(lineCtx, pos)
+      line = e.lineOverlay(lineCtx)
     if highlightKind.isSome:
       getDocumentHighlightStyle(highlightKind.get)
-    elif lineCtx.gitConflictApplies:
-      conflictStyleFor(lineCtx.lineConflict, lineCtx.useTwoColor)
-    elif e.cursorLineApplies(lineCtx):
-      lineCtx.cursorLineStyle
+    elif line.isSome:
+      line.get
     elif e.cursorColumnApplies(displayCol, cursorDisplayCol):
       cursorColumnHighlightStyle()
     else:
-      normalStyle()
+      e.textAt(buffer, pos, showsText, lineCtx, walk).shown(lineCtx)
 
 proc showsSelected(
     lineCtx: LineStyleContext, selection: VisualSelection, pos: BufferPosition
@@ -575,6 +660,18 @@ proc showsPastText(
       first.column < lineCtx.lineEnd
     )
 
+template tintShown(lineCtx: LineStyleContext, tint: Style, under: untyped): Style =
+  ## The highlight `tint` where the cell without it is on `under`, which is
+  ## worked out only where `shownOver` needs it.
+  block:
+    let own = tint
+    if lineCtx.takesSurface(own.bg):
+      lineCtx.onSurface(own) # The theme marks it by its text only
+    elif drawsFewColors():
+      own.shownOver(under)
+    else:
+      own
+
 proc getSelectionStyle*(
     e: Editor,
     buffer: TextBuffer,
@@ -592,40 +689,40 @@ proc getSelectionStyle*(
   ## replaceText > currentWord > searchHighlight > baseStyleWithOverlay.
   ## `walk` carries the segment lookup from one character of the row to the
   ## next.
-  # Keep the original foreground (syntax highlight) for bg-only overlays.
-  template syntaxBaseStyle(): Style =
-    if e.hasSyntaxHighlight(buffer, showsText):
-      let seg = lineCtx.colors.segmentIndex(walk, pos.column)
-      buffer.highlight.segmentStyle(
-        pos,
-        seg,
-        buffer.highlight.getColorPair(lineCtx.colors, pos.column, seg),
-        lineCtx,
-        overlaid = true,
-      )
-    else:
-      normalStyle()
+  template text(): LineText =
+    e.textAt(buffer, pos, showsText, lineCtx, walk)
 
-  if lineCtx.showsSelected(selection, pos):
-    if lineCtx.selectionIsYank:
-      return yankHighlightStyle()
-    syntaxBaseStyle().merge(bgOnly(visualStyle().bg))
-  elif e.matchesSnippetStop(lineCtx, pos):
-    syntaxBaseStyle().merge(bgOnly(snippetTabStopStyle().bg))
-  elif e.matchesMatchingParen(lineCtx, pos):
-    parenPairStyle()
-  elif e.matchesFindCharMatch(lineCtx, pos):
-    findCharMatchStyle()
-  elif lineCtx.matchesReplaceText(pos):
-    replaceTextStyle()
-  elif e.matchesCurrentWord(lineCtx, pos):
-    currentWordStyle()
-  elif lineCtx.matchesSearchHighlight(pos):
-    getThemeStyle(lineCtx.searchColor)
-  else:
+  template base(): Style =
     e.baseStyleWithOverlay(
       buffer, pos, showsText, displayCol, cursorDisplayCol, lineCtx, walk
     )
+
+  template shown(tint: Style): Style =
+    lineCtx.tintShown(tint, base().bg)
+
+  template tinted(tint: Style): Style =
+    # Keep the original foreground (syntax highlight).
+    let under = text()
+    under.style.onTint(tint.shown, under.hidden)
+
+  if lineCtx.showsSelected(selection, pos):
+    if lineCtx.selectionIsYank:
+      return yankHighlightStyle().shown
+    visualStyle().tinted
+  elif e.matchesSnippetStop(lineCtx, pos):
+    snippetTabStopStyle().tinted
+  elif e.matchesMatchingParen(lineCtx, pos):
+    parenPairStyle().shown
+  elif e.matchesFindCharMatch(lineCtx, pos):
+    findCharMatchStyle().shown
+  elif lineCtx.matchesReplaceText(pos):
+    replaceTextStyle().shown
+  elif e.matchesCurrentWord(lineCtx, pos):
+    currentWordStyle().shown
+  elif lineCtx.matchesSearchHighlight(pos):
+    getThemeStyle(lineCtx.searchColor).shown
+  else:
+    base()
 
 func hasLeftEdgeBar*(term: string): bool =
   ## Whether the terminal `term` names can be expected to have `▏`. The fonts
@@ -690,16 +787,39 @@ proc charOverridePatch(
   var patch = noPatch
   if rune == FULLWIDTH_SPACE and e.config.highlight.fullWidthSpace and
       ctx.decorates(lineCtx):
-    patch = full(fullWidthSpaceStyle())
+    patch = full(lineCtx.onSurface(fullWidthSpaceStyle()))
   if e.config.highlight.trailingSpaces and col >= lineCtx.trailingSpaceStart and
       ctx.decorates(lineCtx) and
       (rune == ' '.Rune or rune == TAB_CHAR or rune == FULLWIDTH_SPACE):
-    patch = full(trailingSpacesStyle())
+    patch = full(lineCtx.onSurface(trailingSpacesStyle()))
   for ccm in lineCtx.colorCodeMatches:
     if col >= ccm.startCol and col <= ccm.endCol:
       patch = full(ccm.style)
       break
   patch
+
+proc linePatch(
+    e: Editor, lineCtx: LineStyleContext, displayX, cursorDisplayCol: int
+): StylePatch =
+  ## Style of a cell past the line's text with no highlight over it. Priority:
+  ## gitConflict > cursorLine > cursorColumn > lineBg > surface > none. Returns
+  ## `noPatch` when the cell should keep `normalStyle()`.
+  let line = e.lineOverlay(lineCtx)
+  if line.isSome:
+    return full(line.get)
+  if e.cursorColumnApplies(displayX, cursorDisplayCol):
+    return full(cursorColumnHighlightStyle())
+  if lineCtx.lineBg.isSome:
+    return bgOnly(lineCtx.surfaceBg(lineCtx.lineBg.get))
+  if lineCtx.surface.isSome:
+    return bgOnly(lineCtx.surface.get.style.bg)
+  noPatch
+
+proc fillBg(
+    e: Editor, lineCtx: LineStyleContext, displayX, cursorDisplayCol: int
+): ColorValue =
+  ## What a cell past the line's text is on with no highlight over it.
+  e.linePatch(lineCtx, displayX, cursorDisplayCol).bg.get(normalStyle().bg)
 
 proc lineFillPatch(
     e: Editor,
@@ -709,27 +829,20 @@ proc lineFillPatch(
     inVisualSelection, inSearchMatch: bool,
 ): StylePatch =
   ## Style of a cell past the line's text: the fill and the end-of-line
-  ## virtual text. Priority: visualSelection > searchMatch > gitConflict >
-  ## cursorLine > cursorColumn > lineBg > none. Returns `noPatch`
-  ## when the cell should keep `normalStyle()`.
+  ## virtual text. Priority: visualSelection > searchMatch > `linePatch`.
+  template shown(tint: Style): Style =
+    lineCtx.tintShown(tint, e.fillBg(lineCtx, displayX, cursorDisplayCol))
+
   if inVisualSelection:
     return full(
       if lineCtx.selectionIsYank:
-        yankHighlightStyle()
+        yankHighlightStyle().shown
       else:
-        visualStyle()
+        visualStyle().shown
     )
   if inSearchMatch:
-    return full(getThemeStyle(lineCtx.searchColor))
-  if lineCtx.gitConflictApplies:
-    return full(conflictStyleFor(lineCtx.lineConflict, lineCtx.useTwoColor))
-  if e.cursorLineApplies(lineCtx):
-    return full(lineCtx.cursorLineStyle)
-  if e.cursorColumnApplies(displayX, cursorDisplayCol):
-    return full(cursorColumnHighlightStyle())
-  if lineCtx.lineBg.isSome:
-    return bgOnly(lineCtx.lineBg.get)
-  noPatch
+    return full(getThemeStyle(lineCtx.searchColor).shown)
+  e.linePatch(lineCtx, displayX, cursorDisplayCol)
 
 proc appendEndOfLineVirtualText(
     e: Editor,
@@ -766,16 +879,10 @@ proc appendEndOfLineVirtualText(
         continue
       if screenX + result + w > ctx.windowRightEdge:
         return result
-      let bgPatch = e.lineFillPatch(
-        lineCtx,
-        result,
-        ctx.cursorDisplayCol,
-        inVisualSelection = false,
-        inSearchMatch = false,
-      )
+      let bgPatch = e.linePatch(lineCtx, result, ctx.cursorDisplayCol)
       let style =
         if bgPatch.bg.isSome:
-          baseStyle.merge(bgOnly(bgPatch.bg.get))
+          baseStyle.onBg(bgPatch.bg.get, chunk.color.hidesText)
         else:
           baseStyle
       buffer.setCell(screenX + result, screenY, cellRune, w, style)
@@ -935,7 +1042,7 @@ proc renderLineSegmentWithSelection*(
     # indistinguishable from one the file really holds.
     # The byte's own foreground over the line's background, the way the
     # indentation guide is drawn, so selection and cursor-line stay visible.
-    let byteStyle = invalidByteStyle().merge(bgOnly(style.bg))
+    let byteStyle = EditorColorPairIndex.invalidByte.onTint(style)
     for ch in invalidByteText(rune):
       if displayX >= 0 and screenX + displayX < ctx.windowRightEdge:
         buffer.setCell(screenX + displayX, screenY, $ch, 1, byteStyle)
@@ -957,9 +1064,9 @@ proc renderLineSegmentWithSelection*(
       # As in Vim, `<` keeps the cell's background and `>` takes none.
       let (filler, fillerStyle) =
         if displayX < 0:
-          ("<", indentationLineStyle().merge(bgOnly(style.bg)))
+          ("<", EditorColorPairIndex.indentationLine.onTint(style))
         else:
-          (">", indentationLineStyle())
+          (">", lineCtx.onSurface(indentationLineStyle()))
       for x in max(0, displayX) ..< displayX + width:
         if screenX + x < ctx.windowRightEdge:
           buffer.setCell(screenX + x, screenY, filler, 1, fillerStyle)
@@ -1009,6 +1116,7 @@ proc renderLineSegmentWithSelection*(
   # sideways past the line's end and shows nothing of it.
   let
     reachesLineEnd = col == lineCtx.lineEnd
+    textEndX = displayX
     selectedEndX =
       if col >= lineCtx.lineEnd and lineCtx.showsPastText(ctx.selection, col):
         displayX
@@ -1036,7 +1144,23 @@ proc renderLineSegmentWithSelection*(
       selectedEndX < 0 and not e.cursorLineApplies(lineCtx):
     var last = buffer[lastX, screenY]
     if not last.isShadow:
-      last.style = getThemeStyle(lineCtx.searchColor)
+      let lastCell = lastX - screenX
+
+      template under(): ColorValue =
+        if displayX == textEndX and col > startColumn:
+          e.baseStyleWithOverlay(
+            textBuffer,
+            BufferPosition(line: lineIndex, column: col - 1),
+            ctx.showsText,
+            lastCell,
+            ctx.cursorDisplayCol,
+            lineCtx,
+            segWalk,
+          ).bg
+        else:
+          e.fillBg(lineCtx, lastCell, ctx.cursorDisplayCol)
+
+      last.style = lineCtx.tintShown(getThemeStyle(lineCtx.searchColor), under())
       buffer[lastX, screenY] = last
 
   # Fill the rest of the line to the window right edge.
@@ -1411,7 +1535,7 @@ proc renderFoldLine*(
         foldText
     let style =
       if ctx.yankCoversFold(window.buffer, fold):
-        yankHighlightStyle()
+        yankHighlightStyle().shownOver(foldStyle().bg)
       else:
         foldStyle()
     buffer.setString(textScreenX, actualScreenY, displayText, style)

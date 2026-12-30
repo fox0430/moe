@@ -2422,6 +2422,68 @@ suite "renderCodeLensPicker":
     )
     e.renderCodeLensPicker(buffer)
 
+  test "The selected row's number shows where the scroll indicator is hidden":
+    let
+      e = createTestEditor()
+      (savedMode, saved) = (globalColorMode, themeColors)
+    var colors = saved
+    colors[EditorColorPairIndex.popupWindowScrollBar].foreground.rgb =
+      color.rgb("#282c34")
+    colors[EditorColorPairIndex.popupWindowScrollBar].background.rgb =
+      color.rgb("#282c34")
+    setColorMode(cmk16color)
+    setThemeColors(colors)
+    defer:
+      setColorMode(savedMode)
+      setThemeColors(saved)
+    e.viewport.height = 23
+    e.state.screenCursor = CursorPosition(x: 10, y: 5)
+    e.state.lspCache.codeLensPicker = CodeLensPicker(
+      items: @[CodeLensItem(line: 0, column: 0, title: "Run", command: "cmd")],
+      selectedIndex: 0,
+      maxVisibleItems: 1,
+      isActive: true,
+    )
+    var buffer = newBuffer(80, 24)
+    e.renderCodeLensPicker(buffer)
+    var found = false
+    for y in 0 ..< 24:
+      for x in 0 ..< 79:
+        if buffer[x, y].symbol == "1" and buffer[x + 1, y].symbol == ".":
+          found = true
+          check buffer[x, y].style.fg != buffer[x, y].style.bg
+    check found
+
+  test "The selected row's number keeps its own color in 24-bit color":
+    let
+      e = createTestEditor()
+      savedMode = globalColorMode
+    setColorMode(cmk24bit)
+    defer:
+      setColorMode(savedMode)
+    e.viewport.height = 23
+    e.state.screenCursor = CursorPosition(x: 10, y: 5)
+    e.state.lspCache.codeLensPicker = CodeLensPicker(
+      items: @[CodeLensItem(line: 0, column: 0, title: "Run", command: "cmd")],
+      selectedIndex: 0,
+      maxVisibleItems: 1,
+      isActive: true,
+    )
+    var buffer = newBuffer(80, 24)
+    e.renderCodeLensPicker(buffer)
+    let
+      number = getThemeStyle(EditorColorPairIndex.popupWindowScrollBar)
+      row = getThemeStyle(EditorColorPairIndex.popupWinCurrentLine)
+    require number.fg != row.fg
+    var found = false
+    for y in 0 ..< 24:
+      for x in 0 ..< 79:
+        if buffer[x, y].symbol == "1" and buffer[x + 1, y].symbol == ".":
+          found = true
+          check buffer[x, y].style.fg == number.fg
+          check buffer[x, y].style.bg == row.bg
+    check found
+
   test "No crash with extremely small terminal (regression: popupWidth overflow)":
     let e = createTestEditor()
     var buffer = createTestBuffer()

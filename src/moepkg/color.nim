@@ -22,7 +22,7 @@
 ## This module provides RGB color handling, theme color definitions,
 ## and conversion utilities for the editor's color scheme.
 
-import std/[math, strutils, strformat, options]
+import std/[math, sequtils, strutils, strformat, options]
 
 import pkg/results
 
@@ -1123,19 +1123,21 @@ type ThemeStandIn* = object ## Colors to draw in for the theme `theme`, edited o
 
 var
   themeStandIn: Option[ThemeStandIn]
-  standInColors: ThemeColors # Its `drawn` under the edits, while `drawsStandIn`
-  drawsStandIn: bool
+  adjustedColors: ThemeColors
+    # What is drawn for the theme while `drawsAdjusted`: a stand-in's colors, or
+    # its own made to show in few colors
+  drawsAdjusted: bool
 
 proc getThemeColor*(index: EditorColorPairIndex): ColorPair {.inline.} =
   ## Get the color pair drawn for the current theme.
-  if drawsStandIn:
-    standInColors[index]
+  if drawsAdjusted:
+    adjustedColors[index]
   else:
     themeColors[index]
 
 proc drawnThemeColors*(): ThemeColors =
   ## The colors drawn for the current theme.
-  if drawsStandIn: standInColors else: themeColors
+  if drawsAdjusted: adjustedColors else: themeColors
 
 proc getThemeStyle*(index: EditorColorPairIndex): Style {.inline.} =
   ## Get celina Style from current theme.
@@ -1175,17 +1177,25 @@ proc hidesText(pair: ColorPair): bool =
   not pair.foreground.rgb.isTermDefaultColor and
     pair.foreground.rgb.toColorValue == pair.background.rgb.toColorValue
 
-proc approxRgb(value: ColorValue): Rgb =
-  ## The RGB of an indexed color, taking xterm's for the first 16, which the
-  ## host may draw otherwise.
-  const Ansi = [
+type AnsiPalette = array[16, int]
+
+const
+  DarkAnsi: AnsiPalette = [
     0x000000, 0x800000, 0x008000, 0x808000, 0x000080, 0x800080, 0x008080, 0xc0c0c0,
     0x808080, 0xff0000, 0x00ff00, 0xffff00, 0x0000ff, 0xff00ff, 0x00ffff, 0xffffff,
-  ]
+  ] ## The palette of the 256-color table.
+  XtermAnsi: AnsiPalette = [
+    0x000000, 0xcd0000, 0x00cd00, 0xcdcd00, 0x0000ee, 0xcd00cd, 0x00cdcd, 0xe5e5e5,
+    0x7f7f7f, 0xff0000, 0x00ff00, 0xffff00, 0x5c5cff, 0xff00ff, 0x00ffff, 0xffffff,
+  ] ## The palette xterm draws by default, with brighter colors.
+
+proc approxRgb(value: ColorValue, ansi = DarkAnsi): Rgb =
+  ## The RGB of an indexed color, taking `ansi` for the first 16, which the
+  ## host may draw otherwise.
   let index = value.indexed256
   if index >= 16:
     return xterm256ToRgb(index)
-  let hex = Ansi[index]
+  let hex = ansi[index]
   Rgb(
     red: int16(hex shr 16),
     green: int16((hex shr 8) and 0xff),
@@ -1208,14 +1218,329 @@ proc contrast*(a, b: Rgb): float =
   let (x, y) = (a.luminance, b.luminance)
   (max(x, y) + 0.05) / (min(x, y) + 0.05)
 
-proc isReadable(pair: ColorPair): bool =
-  ## Whether the text of `pair` stands out from its background as drawn in an
-  ## indexed color mode. Assumed so with a default color, which only the host knows.
-  const MinContrast = 2.0
-  let (fg, bg) = (pair.foreground.rgb.toColorValue, pair.background.rgb.toColorValue)
+const MinContrast = 2.0
+
+proc isReadable(fg, bg: ColorValue, ansi = DarkAnsi): bool =
+  ## Whether text in `fg` stands out from `bg` in an indexed color mode, on a
+  ## host drawing `ansi`. Assumed so with a default color, which only the host
+  ## knows.
   if fg.kind != Indexed256 or bg.kind != Indexed256:
     return true
-  contrast(fg.approxRgb, bg.approxRgb) >= MinContrast
+  contrast(fg.approxRgb(ansi), bg.approxRgb(ansi)) >= MinContrast
+
+proc isReadable(pair: ColorPair): bool =
+  ## Whether the text of `pair` stands out from its background as drawn.
+  isReadable(pair.foreground.rgb.toColorValue, pair.background.rgb.toColorValue)
+
+proc canBeReadable(fg, bg: ColorValue): bool =
+  ## Whether `isReadable` in either palette. Hosts differ in how bright the first
+  ## colors are, and a theme's color is only given up if hard to read in both.
+  isReadable(fg, bg, DarkAnsi) or isReadable(fg, bg, XtermAnsi)
+
+proc canBeReadable(pair: ColorPair): bool =
+  canBeReadable(pair.foreground.rgb.toColorValue, pair.background.rgb.toColorValue)
+
+proc isSurelyReadable(fg, bg: ColorValue): bool =
+  ## Whether `isReadable` in both palettes, as a color the theme did not pair
+  ## with `bg` must be.
+  isReadable(fg, bg, DarkAnsi) and isReadable(fg, bg, XtermAnsi)
+
+const AnsiColors = [
+  # Colors that 16 colors draw as each index, and 8 colors as the one of its hue.
+  "#000000", "#800000", "#008000", "#808000", "#000080", "#800080", "#008080",
+  "#a0a0a0", "#606060", "#ff0000", "#00ff00", "#ffff00", "#0000ff", "#ff00ff",
+  "#00ffff", "#ffffff",
+].mapIt(ThemeColor(rgb: rgb(it)))
+
+proc drawsFewColors*(): bool {.inline.} =
+  ## Whether colors are drawn in 8 or 16, where different ones can be the same.
+  globalColorMode in {cmk8color, cmk16color}
+
+type TintGroup =
+  tuple[surface: EditorColorPairIndex, alsoOn, tints, beside: set[EditorColorPairIndex]]
+  ## Entries, `tints`, that mark a part of `surface` by their background, which
+  ## must show. Not those meant to be faint, as the cursor line. They must also
+  ## show on `alsoOn`, and are kept apart from `beside`, entries of other groups
+  ## drawn on them, if possible.
+
+func tintGroup(
+    surface: EditorColorPairIndex,
+    tints: set[EditorColorPairIndex],
+    alsoOn: set[EditorColorPairIndex] = {},
+    beside: set[EditorColorPairIndex] = {},
+): TintGroup =
+  (surface: surface, alsoOn: alsoOn, tints: tints, beside: beside)
+
+const
+  TextTints = {
+    EditorColorPairIndex.selectArea, EditorColorPairIndex.snippetTabStop,
+    EditorColorPairIndex.yankHighlight, EditorColorPairIndex.searchResult,
+    EditorColorPairIndex.findCharMatch, EditorColorPairIndex.replaceText,
+    EditorColorPairIndex.parenPair, EditorColorPairIndex.currentWord,
+  } ## The highlights of the editor's text. `shownOver` draws them over a line.
+
+  TintGroups = [
+    # `TextTints` first: the rows below are kept apart from what it draws.
+    tintGroup(surface = EditorColorPairIndex.default, tints = TextTints),
+    tintGroup(
+      surface = EditorColorPairIndex.default,
+      tints = {
+        EditorColorPairIndex.currentFile, EditorColorPairIndex.viewerSelectedLine,
+        EditorColorPairIndex.backupManagerCurrentLine,
+        EditorColorPairIndex.recoveryManagerCurrentLine,
+        EditorColorPairIndex.configModeCurrentLine,
+      },
+      beside = {EditorColorPairIndex.searchResult},
+    ),
+    tintGroup(
+      surface = EditorColorPairIndex.popupWindow,
+      tints = {
+        EditorColorPairIndex.popupWinCurrentLine,
+        EditorColorPairIndex.popupWindowMatchSel,
+      },
+    ),
+    tintGroup(
+      surface = EditorColorPairIndex.picker,
+      tints =
+        {EditorColorPairIndex.pickerSelection, EditorColorPairIndex.pickerMatchSel},
+    ),
+    tintGroup(
+      surface = EditorColorPairIndex.pickerPreview,
+      # The preview takes cells on the editor's background for its surface.
+      alsoOn = {EditorColorPairIndex.default},
+      tints = {
+        EditorColorPairIndex.pickerPreviewLine, EditorColorPairIndex.pickerPreviewMatch
+      },
+    ),
+    tintGroup(
+      surface = EditorColorPairIndex.configModePopupBg,
+      tints = {EditorColorPairIndex.configModePopupSelected},
+    ),
+  ]
+
+proc hueBits(color: Rgb): int =
+  ## The ANSI color, 1 to 6, of the hue of `color` however pale or dark it is,
+  ## or 0 if it is nearly grey.
+  let
+    channels = [color.red.int, color.green.int, color.blue.int]
+    low = min(channels)
+    spread = max(channels) - low
+  if spread < 8:
+    return 0
+  for i, channel in channels:
+    if (channel - low) * 2 >= spread:
+      result = result or (1 shl i)
+
+proc isGreyish(color: Rgb): bool =
+  ## Whether `color` reads as grey, though `hueBits` may give it a hue.
+  let
+    high = max([color.red, color.green, color.blue]).int
+    low = min([color.red, color.green, color.blue]).int
+  (high - low) * 10 < high * 3
+
+proc readableShade(
+    hue: int, bg: ColorValue, canDependOnHost = false
+): Option[ThemeColor] =
+  ## The dark or light color of `hue` that is readable on `bg`, if one is. With
+  ## `canDependOnHost`, one readable in either palette will do if none is in both.
+  let shades =
+    if hue == 0:
+      [AnsiColors[8], AnsiColors[0]] # Grey first, apart from black text
+    else:
+      [AnsiColors[hue], AnsiColors[hue + 8]]
+  for shade in shades:
+    if isSurelyReadable(shade.rgb.toColorValue, bg):
+      return some(shade)
+  if canDependOnHost:
+    for shade in shades:
+      if canBeReadable(shade.rgb.toColorValue, bg):
+        return some(shade)
+
+proc blackOrWhite(bg: ColorValue): ThemeColor =
+  ## The one that stands out more from `bg`, in the palette where it does less.
+  let (black, white) = (AnsiColors[0], AnsiColors[15])
+  if bg.kind != Indexed256:
+    return black
+
+  proc worstContrast(color: ThemeColor): float =
+    let fg = color.rgb.toColorValue
+    min(
+      contrast(fg.approxRgb(DarkAnsi), bg.approxRgb(DarkAnsi)),
+      contrast(fg.approxRgb(XtermAnsi), bg.approxRgb(XtermAnsi)),
+    )
+
+  if black.worstContrast >= white.worstContrast: black else: white
+
+proc hidesText*(index: EditorColorPairIndex): bool =
+  ## Whether the theme itself gives the text of `index` the color of its
+  ## background. Colors that are the same only as drawn do not count.
+  let (fg, bg) = (themeColors[index].foreground, themeColors[index].background)
+  fg == bg and not fg.rgb.isTermDefaultColor
+
+proc onBg(style: Style, bg, fallback: ColorValue, hidden: bool): Style =
+  result = style
+  result.bg = bg
+  if not drawsFewColors() or style.bg == bg:
+    return
+  if hidden:
+    # As a foreground, the default is the terminal's text color.
+    if bg.kind != Default:
+      result.fg = bg
+    return
+  if isSurelyReadable(style.fg, bg):
+    return
+  let
+    hue = style.fg.approxRgb.hueBits
+    shade =
+      if hue == 0:
+        none(ThemeColor)
+      else:
+        readableShade(hue, bg)
+  result.fg =
+    if shade.isSome:
+      shade.get.rgb.toColorValue
+    elif fallback.kind == Indexed256 and isSurelyReadable(fallback, bg):
+      fallback
+    else:
+      bg.blackOrWhite.rgb.toColorValue
+
+proc onBg*(style: Style, bg: ColorValue, hidden = false): Style =
+  ## `style` on the background `bg` instead of its own. In 8 and 16 colors, text
+  ## that would be hard to read there takes another shade, the editor's text
+  ## color, or black or white, and `hidden` text the color of `bg`.
+  ## Put text on a background with this, not by setting `bg`, and only once, on
+  ## the background it ends up on: a second time starts from the changed color.
+  if not drawsFewColors():
+    # Every text cell comes here: do not look up a color that goes unused.
+    result = style
+    result.bg = bg
+    return
+  style.onBg(bg, getThemeStyle(EditorColorPairIndex.default).fg, hidden)
+
+proc onTint*(style, tint: Style, hidden = false): Style =
+  ## `onBg` for the background of `tint`, with its text color for the editor's.
+  style.onBg(tint.bg, tint.fg, hidden)
+
+proc onTint*(index: EditorColorPairIndex, tint: Style): Style =
+  ## The style of `index` on the background of `tint`, hidden if the theme
+  ## hides it.
+  index.getThemeStyle.onTint(tint, index.hidesText)
+
+proc tintColors(hue: int, isLight: bool): seq[ThemeColor] =
+  ## Colors for a background that must show on a light or dark surface, the one
+  ## of `hue` first.
+  let others =
+    if isLight:
+      @[6, 3, 2, 5, 4, 1]
+    else:
+      @[4, 5, 6, 2, 3, 1]
+  for hue in @[hue] & others:
+    result.add AnsiColors[
+      if hue == 0:
+        8
+      elif isLight:
+        hue + 8
+      else:
+        hue
+    ]
+
+proc standsApart(a, b: ColorValue): bool =
+  ## Whether backgrounds `a` and `b` are told apart at a glance: by their hue, or
+  ## as shades of one hue by enough contrast in both palettes.
+  a.kind != Indexed256 or b.kind != Indexed256 or
+    a.approxRgb.hueBits != b.approxRgb.hueBits or isSurelyReadable(a, b)
+
+proc pickTint(
+    hue: int, isLight: bool, avoided, taken: openArray[ColorValue]
+): Option[ThemeColor] =
+  ## The first of `tintColors` drawn as none of `avoided`. One that stands apart
+  ## from all of those comes first, then one drawn as none of `taken`.
+  var best = -1
+  for color in tintColors(hue, isLight):
+    let drawn = color.rgb.toColorValue
+    if drawn in avoided:
+      continue
+    let rank = 2 * ord(avoided.allIt(drawn.standsApart(it))) + ord(drawn notin taken)
+    if rank > best:
+      best = rank
+      result = some(color)
+
+proc isLight(surface: ColorValue): bool =
+  surface.kind == Indexed256 and surface.approxRgb.luminance > 0.18
+
+proc shownOver*(tint: Style, under: ColorValue): Style =
+  ## `tint`, a highlight of the editor's text, drawn over a line whose own
+  ## background is `under`. In 8 and 16 colors, one of the same color takes
+  ## another, if there is one that no other highlight has. Draw a highlight
+  ## over a line that may have a background with this.
+  if not drawsFewColors() or tint.bg != under or under.kind != Indexed256:
+    return tint
+  let editorBg = getThemeStyle(EditorColorPairIndex.default).bg
+  if tint.bg == editorBg:
+    return tint # The theme marks it by its text only
+  var taken: seq[ColorValue]
+  for index in TextTints:
+    taken.add getThemeStyle(index).bg
+  let color =
+    pickTint(under.approxRgb.hueBits, editorBg.isLight, [under, editorBg], taken)
+  if color.isSome:
+    tint.onBg(color.get.rgb.toColorValue)
+  else:
+    tint
+
+proc withTintsShown(colors: ThemeColors): ThemeColors =
+  ## `colors` with the backgrounds in `TintGroups` that are drawn as the surface
+  ## they are on, though they differ from it, in a color that shows.
+  result = colors
+  for group in TintGroups:
+    let ground = colors[group.surface].background.rgb.toColorValue
+    if ground.kind != Indexed256:
+      continue
+    var avoided: seq[ColorValue]
+    for surface in group.alsoOn + {group.surface}:
+      avoided.add colors[surface].background.rgb.toColorValue
+    for index in group.tints:
+      let
+        bg = colors[index].background
+        drawn = bg.rgb.toColorValue
+      var isLost = false
+      for surface in group.alsoOn + {group.surface}:
+        let own = colors[surface].background
+        isLost = isLost or (bg != own and drawn == own.rgb.toColorValue)
+      if not isLost or bg == colors[group.surface].background:
+        continue
+      var taken: seq[ColorValue]
+      for other in group.tints + group.beside:
+        if colors[other].background != bg:
+          taken.add result[other].background.rgb.toColorValue
+      let color = pickTint(bg.rgb.hueBits, ground.isLight, avoided, taken)
+      if color.isSome:
+        result[index].background = color.get
+
+proc withTextReadable(colors, theme: ThemeColors): ThemeColors =
+  ## `colors`, those of `theme` with some backgrounds changed, with text that is
+  ## hard to read as drawn in a readable color of its hue, or else black or
+  ## white. Text the theme hides stays hidden, and indentation guides faint.
+  result = colors
+  for index in EditorColorPairIndex:
+    let (fg, bg) = (theme[index].foreground, colors[index].background)
+    if fg == theme[index].background:
+      result[index].foreground = bg
+      continue
+    if index in NoTextEntries or index == EditorColorPairIndex.indentationLine:
+      continue
+    let
+      drawn = bg.rgb.toColorValue
+      # Grey has no hue worth a color that some hosts draw unreadable.
+      canDependOnHost = bg == theme[index].background and not fg.rgb.isGreyish
+      isKept =
+        if canDependOnHost:
+          colors[index].canBeReadable
+        else:
+          isSurelyReadable(fg.rgb.toColorValue, drawn)
+    if not isKept:
+      let shade = readableShade(fg.rgb.hueBits, drawn, canDependOnHost)
+      result[index].foreground = if shade.isSome: shade.get else: drawn.blackOrWhite
 
 proc withEditsFrom(standIn: ThemeStandIn, colors: ThemeColors): ThemeColors =
   ## What `standIn` draws, with what `colors` changed of its theme kept. Where
@@ -1251,9 +1576,7 @@ proc withEditsFrom(standIn: ThemeStandIn, colors: ThemeColors): ThemeColors =
         (own.isReadable or result[index].hidesText) and
         not result.drawsAsEditor(result[index].background) and
         result.drawsAsEditor(own.background):
-      result[index].foreground = ThemeColor(rgb: rgb("#000000"))
-      if not result[index].isReadable:
-        result[index].foreground = ThemeColor(rgb: rgb("#ffffff"))
+      result[index].foreground = result[index].background.rgb.toColorValue.blackOrWhite
     elif fgEdited != bgEdited and not result[index].isReadable and own.isReadable:
       result[index].foreground = own.foreground
       result[index].background = own.background
@@ -1275,9 +1598,13 @@ proc withEditsFrom(standIn: ThemeStandIn, colors: ThemeColors): ThemeColors =
       result[index].bold = own.bold
 
 proc updateDrawnColors() =
-  drawsStandIn = themeStandIn.isSome and themeColors.isVersionOf(themeStandIn.get.theme)
-  if drawsStandIn:
-    standInColors = themeStandIn.get.withEditsFrom(themeColors)
+  drawsAdjusted =
+    themeStandIn.isSome and themeColors.isVersionOf(themeStandIn.get.theme)
+  if drawsAdjusted:
+    adjustedColors = themeStandIn.get.withEditsFrom(themeColors)
+  elif drawsFewColors():
+    drawsAdjusted = true
+    adjustedColors = themeColors.withTintsShown.withTextReadable(themeColors)
   inc drawnColorsGenerationCounter
 
 proc setThemeColors*(colors: ThemeColors) =

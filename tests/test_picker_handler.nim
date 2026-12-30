@@ -697,6 +697,42 @@ suite "picker: the screen":
     check onSelected
     check not matchBg
 
+  test "A match keeps a mark where its color is unreadable on the selected row":
+    # After the editor, which sets the theme up.
+    let
+      e = newPickerEditor()
+      (savedMode, saved) = (globalColorMode, themeColors)
+    var colors = saved
+    colors[EditorColorPairIndex.pickerSelection].foreground.rgb =
+      Rgb(red: 255, green: 255, blue: 255)
+    colors[EditorColorPairIndex.pickerSelection].background.rgb =
+      Rgb(red: 96, green: 96, blue: 96)
+    colors[EditorColorPairIndex.pickerMatchSel].foreground.rgb =
+      Rgb(red: 255, green: 0, blue: 0)
+    colors[EditorColorPairIndex.pickerMatchSel].background.rgb =
+      Rgb(red: 0, green: 0, blue: 0)
+    colors[EditorColorPairIndex.pickerMatchSel].bold = false
+    setColorMode(cmk16color)
+    setThemeColors(colors)
+    defer:
+      setColorMode(savedMode)
+      setThemeColors(saved)
+    e.typeKeys(":picker buffers<Enter>a")
+    var frame = newBuffer(80, 24)
+    e.render(frame)
+    let current = getThemeStyle(EditorColorPairIndex.pickerSelection)
+    var plain, marked = false
+    for y in 0 ..< 24:
+      for x in 0 ..< 80:
+        let cell = frame[x, y]
+        if cell.style.bg == current.bg and cell.symbol != " ":
+          if cell.style == current:
+            plain = true
+          elif cell.symbol == "a":
+            marked = true
+    check plain
+    check marked
+
   test "The box is drawn in the picker's own entries, not the popup's":
     # After the editor, which sets the theme up.
     let e = newPickerEditor()

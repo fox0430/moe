@@ -187,8 +187,7 @@ proc popupSelectedDetailStyle*(): Style =
   ## Detail text on the selected row: the detail style over the current line's
   ## background, plus its modifiers.
   let row = getThemeStyle(EditorColorPairIndex.popupWinCurrentLine)
-  result = getThemeStyle(EditorColorPairIndex.popupWindowDetail)
-  result.bg = row.bg
+  result = EditorColorPairIndex.popupWindowDetail.onTint(row)
   result.modifiers = result.modifiers + row.modifiers
 
 proc popupBorderStyle*(): Style =
