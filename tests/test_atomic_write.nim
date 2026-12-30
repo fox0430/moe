@@ -216,6 +216,21 @@ when defined(posix):
       check readFile(path & "~1") == "precious too"
       check names(dir) == @["foo", "foo~", "foo~1", "real"]
 
+    test "a backup that cannot be made beside a link is an error":
+      if geteuid() != 0:
+        let dir = mkTmpDir("backupdir")
+        defer:
+          setFilePermissions(dir / "links", {fpUserRead, fpUserWrite, fpUserExec})
+          rmTree(dir)
+        createDir(dir / "links")
+        writeFile(dir / "real", "old")
+        createSymlink(dir / "real", dir / "links" / "link")
+        setFilePermissions(dir / "links", {fpUserRead, fpUserExec})
+        let r = writeAtomic(dir / "links" / "link", "new")
+        check r.isErr
+        check "cannot create a backup beside it: " in r.error
+        check readFile(dir / "real") == "old"
+
     test "a `~` symlink is neither followed nor removed":
       let dir = mkTmpDir("bklink")
       defer:

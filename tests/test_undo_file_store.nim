@@ -25,7 +25,7 @@ import std/times except `$`
 
 import pkg/results
 
-import ../src/moepkg/[buffer, undo_file_store, undo_file_format]
+import ../src/moepkg/[buffer, private_file, undo_file_store, undo_file_format]
 from ../src/moepkg/config_dir import absoluteHomeDir
 
 when defined(posix):
@@ -128,6 +128,7 @@ suite "Undo file store - writing and reading":
     check leavesToOwner(user = 0, owner = 1000)
     check not leavesToOwner(user = 0, owner = 0)
     check not leavesToOwner(user = 1000, owner = 0)
+    check leavesToOwner(user = 0, owner = 65534)
 
   test "another user's file is not replaced":
     when defined(posix):

@@ -2964,6 +2964,25 @@ suite "Command mode - :w {file}, :wq {file} and :saveas, as Vim":
     e.state.input.line.cursor = e.state.input.line.text.len
     handleCommandModeEvent(e, makeEnterEvent())
 
+  test ":w {file} that fails names the file once":
+    let missing = getTempDir() / "moe_no_such_dir" / "main.nim"
+    for command in [":w ", ":wq "]:
+      checkpoint command
+      let e = modifiedOnSrc()
+      check e.run(command & missing)
+      check e.state.statusMessage.startsWith("Error: " & missing & ": cannot create")
+      check e.state.statusMessage.count(missing) == 1
+
+  test ":w that fails names the file, and a directory only once":
+    let missing = getTempDir() / "moe_no_such_dir" / "main.nim"
+    let e = newEditor(newEditorConfig())
+    check e.loadFile(missing).isOk
+    check e.run(":w")
+    check "main.nim: cannot create" in e.state.statusMessage
+    check e.state.statusMessage.count("main.nim") == 1
+    check e.run(":w " & getTempDir())
+    check e.state.statusMessage.count(getTempDir()) == 1
+
   test ":w {file} writes a copy":
     let e = modifiedOnSrc()
     check e.run(":w " & dst)

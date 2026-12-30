@@ -19,7 +19,7 @@
 
 ## Per-file state restored when a file opens and saved when the editor exits.
 
-import std/[algorithm, options, sequtils, tables]
+import std/[algorithm, options, sequtils, strutils, tables]
 
 import pkg/results
 
@@ -27,6 +27,8 @@ import
   types/editor_types,
   path_key,
   persist,
+  private_file,
+  unicode_utils,
   backup,
   logger,
   editor_notify,
@@ -42,16 +44,18 @@ proc reportUnreadable[T](
   if records.unreadableReported:
     return
   records.unreadableReported = true
-  logError("persist", error)
-  e.notify(
-    "Cannot read " & what & ", not saved until fixed or removed: " & error, nlError
-  )
+  let message = "Cannot read " & what & ", not saved until fixed or removed: " & error
+  logError("persist", message)
+  e.notify(message, nlError)
 
 proc savedCursorPosition*(e: Editor, key: FullName): Option[CursorPositionEntry] =
   ## The cursor position recorded for the file at `key`.
   let saved = e.persistedCursorPositions.lookupCursorPosition(key)
   if saved.isErr:
-    e.reportUnreadable(e.persistedCursorPositions, "cursor positions", saved.error)
+    e.reportUnreadable(
+      e.persistedCursorPositions, "cursor positions (cursor_positions.json)",
+      saved.error,
+    )
     return none(CursorPositionEntry)
   saved.get
 
@@ -117,7 +121,7 @@ proc restoreBookmarks*(e: Editor, buffer: TextBuffer) =
   let key = buffer.fullPath.get
   let saved = e.persistedBookmarks.lookupBookmarks(key)
   if saved.isErr:
-    e.reportUnreadable(e.persistedBookmarks, "bookmarks", saved.error)
+    e.reportUnreadable(e.persistedBookmarks, "bookmarks (bookmarks.json)", saved.error)
   elif saved.get.isSome:
     buffer.bookmarks = saved.get.get.filterIt(it < buffer.len)
   e.persistedBookmarks.markRestored(key, buffer.bookmarks)
@@ -196,7 +200,24 @@ proc restoreLastSearch*(e: Editor) =
     # stays clean, as after :noh, and `n`, an empty `/` and a :s show it again.
     e.state.hideSearchMatches()
 
-proc rememberLastSearch*(e: Editor) =
+type SaveFailures* = OrderedTable[PrivateFileFailure, seq[string]]
+  ## What could not be saved, by cause.
+
+proc add*(failures: var SaveFailures, what: string, error: PrivateFileFailure) =
+  ## Log the failure, and keep it for the exit unless the file may be read-only
+  ## on purpose.
+  logError("persist", "Failed to save " & what & ": " & $error)
+  if error.issue != pfiReadOnly:
+    failures.mgetOrPut(error, @[]).add what
+
+proc reportAtExit*(e: Editor, failures: SaveFailures) =
+  ## Add one line per cause to the exit reports.
+  for cause, whats in failures:
+    let report = ("Not saved: " & whats.join(", ") & " (" & $cause & ")").forDisplay
+    if report notin e.state.exitReports:
+      e.state.exitReports.add report
+
+proc rememberLastSearch*(e: Editor, failures: var SaveFailures) =
   ## Keep this session's last search for the next one. Saving goes by
   ## 'persist.search', which the caller has checked.
   let last = e.state.input.search.last
@@ -205,4 +226,4 @@ proc rememberLastSearch*(e: Editor) =
   let r =
     saveLastSearch(LastSearch(pattern: last.pattern, noSmartcase: last.noSmartcase))
   if r.isErr:
-    logError("persist", "Failed to save the last search: " & r.error)
+    failures.add("last search", r.error)

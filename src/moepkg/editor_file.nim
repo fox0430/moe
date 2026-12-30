@@ -138,7 +138,8 @@ proc addCommandToHistory*(e: Editor, command: string) =
 
 proc savePersistData*(e: Editor) {.raises: [].} =
   ## Save all persist data (search history, command history, cursor positions)
-  ## Called on shutdown
+  ## Called on shutdown, so what could not be saved is reported at the exit.
+  var failures: SaveFailures
 
   if e.config.persist.search:
     # Save search history
@@ -146,8 +147,8 @@ proc savePersistData*(e: Editor) {.raises: [].} =
       e.state.input.search.history, e.config.persist.searchHistoryLimit
     )
     if r.isErr:
-      logError("editor", "Failed to save search history: " & r.error)
-    e.rememberLastSearch()
+      failures.add("search history", r.error)
+    e.rememberLastSearch(failures)
 
   if e.config.persist.commandHistory:
     # Save command history
@@ -155,7 +156,7 @@ proc savePersistData*(e: Editor) {.raises: [].} =
       e.state.input.commandState.history, e.config.persist.commandHistoryLimit
     )
     if r.isErr:
-      logError("editor", "Failed to save command history: " & r.error)
+      failures.add("command history", r.error)
 
   let used = e.lastUsedFiles
   if e.config.persist.cursorPosition:
@@ -164,7 +165,7 @@ proc savePersistData*(e: Editor) {.raises: [].} =
       e.persistedCursorPositions.changes, used, e.persistedCursorPositions.restored
     )
     if r.isErr:
-      logError("editor", "Failed to save cursor positions: " & r.error)
+      failures.add("cursor positions", r.error)
 
   if e.config.persist.bookmarks:
     for buf in e.buffers:
@@ -172,7 +173,9 @@ proc savePersistData*(e: Editor) {.raises: [].} =
     let r =
       updateBookmarks(e.persistedBookmarks.changes, used, e.persistedBookmarks.restored)
     if r.isErr:
-      logError("editor", "Failed to save bookmarks: " & r.error)
+      failures.add("bookmarks", r.error)
+
+  e.reportAtExit(failures)
 
 proc trimTrailingWhitespaceIfConfigured(
     buffer: TextBuffer, keepLines: openArray[int] = []
@@ -519,6 +522,12 @@ proc takeSettingsOf(
       result.add msg
   buffer.pendingNotices.keepItIf(it.kind != bnSetting)
 
+proc named[T](written: Result[T, string], name: string): Result[T, string] =
+  ## Lead the error of a write, which names no file, with `name`.
+  if written.isErr:
+    return err(name & ": " & written.error)
+  written
+
 proc writeUnderNewName(
     e: Editor, buffer: TextBuffer, path: string, force: bool, warnings: var seq[string]
 ): Result[(), string] =
@@ -548,7 +557,9 @@ proc writeUnderNewName(
       some(lent.since)
     else:
       none(UndoJoinPoint)
-  discard ?buffer.saveFile(path, checkExternalMod = not force, joinSince = joinSince)
+  discard ?buffer
+    .saveFile(path, checkExternalMod = not force, joinSince = joinSince)
+    .named(path)
   written = true
   if buffer.language == SourceLanguage.langNone and buffer.allowsTextTransforms:
     buffer.setFileLanguage(detectLanguage(path))
@@ -563,7 +574,7 @@ proc writeOwnFile(
   warnings.add writePre.warnings
   if writePre.refusal.len > 0:
     return err(writePre.refusal)
-  buffer.saveFile(path, checkExternalMod = not force)
+  buffer.saveFile(path, checkExternalMod = not force).named(buffer.bufferName.get(path))
 
 proc saveFile*(
     e: Editor,
@@ -623,9 +634,10 @@ proc saveFile*(
 
   if kind == wkCopy:
     # The buffer is not saved, so leave its text and its file's state alone.
-    let copyResult = buffer.writeCopy(savePath, checkExternalMod = not force)
+    let copyResult =
+      buffer.writeCopy(savePath, checkExternalMod = not force).named(savePath)
     if copyResult.isErr:
-      logError("editor", "Failed to write copy " & savePath & ": " & copyResult.error)
+      logError("editor", "Failed to write copy: " & copyResult.error)
       return err(copyResult.error)
     logInfo("editor", "Wrote a copy: " & savePath)
     # A listing fires no hooks, as `queueHooks` for a buffer skips it: it is a
