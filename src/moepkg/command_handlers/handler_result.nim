@@ -92,6 +92,7 @@ type
     hrLogViewerRefresh # Refresh log viewer content
     hrEnterLogViewer # Enter log viewer mode
     hrJobs # :jobs (list running external commands), :jobs! (stop them)
+    hrViewerQuit # Close whichever viewer the window shows
     hrHelpViewerQuit # Close help viewer and return to previous mode
     hrEnterHelpViewer # Enter help viewer mode
     hrQuickRun # Run the current buffer
@@ -324,6 +325,8 @@ type
       discard
     of hrJobs:
       hrStopJobs*: bool
+    of hrViewerQuit:
+      discard
     of hrHelpViewerQuit:
       discard
     of hrEnterHelpViewer:
@@ -633,7 +636,7 @@ proc group*(k: HandlerResultKind): HandlerResultGroup =
       hrLspDocumentSymbol, hrLspCodeLensExecute, hrLspTypeDefinition,
       hrLspImplementation, hrLspHover, hrLspRename, hrLspSelectionRange,
       hrLspDocumentLink, hrConfigQuit, hrConfigSaveConfig, hrDebugViewerQuit,
-      hrLogViewerQuit, hrTerminalQuit, hrExecCommand, hrFileTreeOpenFile,
+      hrLogViewerQuit, hrViewerQuit, hrTerminalQuit, hrExecCommand, hrFileTreeOpenFile,
       hrFileTreeQuit, hrOpenUri, hrPlaybackMacro, hrRepeatInsert, hrMapAdd, hrMapRemove,
       hrMapClear, hrMapList, hrUndo, hrRedo, hrJumpList, hrChanges, hrRegisters, hrJobs,
       hrPickerEnter, hrPickerOpen, hrSetSyntaxLanguage, hrTheme, hrPutConfigFile,

@@ -293,6 +293,29 @@ proc completeScrollAnimation*(e: Editor) =
   ## there as a typed one does (`prepareForInput`).
   e.state.windowDisplay.scrollAnimation.finishPageScroll()
 
+proc settleKey(
+    e: Editor, res: HandlerResult, startMode: EditorMode, startBuffer: TextBuffer
+) =
+  ## The folds after a key or a mapped command ran.
+  # It may change the indent options or show a buffer whose indent folds are not
+  # made yet.
+  e.state.syncIndentFolds(startBuffer)
+  if e.activeBuffer != startBuffer:
+    e.state.syncIndentFolds(e.activeBuffer)
+  e.openTypingFolds(res, startMode, startBuffer)
+
+proc runMappedCommand*(
+    manager: HandlerManager, e: Editor, command: registry.Command, keys: seq[KeyCombo]
+): HandlerResult =
+  ## Run `command` in Normal mode as if it were bound to `keys`.
+  let startBuffer = e.activeBuffer
+  e.state.lastKeyWasEscape = false
+  let r = manager.normalHandler.runMappedCommand(
+    startBuffer, e.state, e.viewport, command, keys
+  )
+  result = manager.applyNormalModeResult(e, r)
+  e.settleKey(result, EditorMode.Normal, startBuffer)
+
 proc handleKeyCombo*(
     manager: HandlerManager, e: Editor, keyCombo: KeyCombo
 ): HandlerResult =
@@ -322,12 +345,7 @@ proc handleKeyCombo*(
     else:
       manager.dispatchSubStateMode(e, keyCombo)
 
-  # A key may change the indent options or show a buffer whose indent folds
-  # are not made yet.
-  e.state.syncIndentFolds(startBuffer)
-  if e.activeBuffer != startBuffer:
-    e.state.syncIndentFolds(e.activeBuffer)
-  e.openTypingFolds(res, startMode, startBuffer)
+  e.settleKey(res, startMode, startBuffer)
   return res
 
 proc runInsertCommand*(

@@ -1109,6 +1109,7 @@ In a visual mode, `switch-to-visual`, `switch-to-visual-line` and `switch-to-vis
 | Command | Description |
 |:----|:----|
 | quickrun | Run current buffer |
+| viewer-quit | Close the viewer in the window (filer, help, ...) |
 | show-char-info | Show ASCII/Unicode value of character under cursor |
 | open-uri | Open URI/file under cursor |
 

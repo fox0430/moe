@@ -74,6 +74,8 @@ type PassthroughKind* = enum
   ptEnterFiler
   # quickrun
   ptQuickRun
+  # viewer.quit
+  ptViewerQuit
   # editor.background
   ptBackground
   # lsp.* (ctCustom)
@@ -224,6 +226,8 @@ proc lookupPassthrough*(commandId: string): Option[PassthroughKind] =
     some(ptEnterFiler)
   of "quickrun":
     some(ptQuickRun)
+  of "viewer.quit":
+    some(ptViewerQuit)
   of "editor.background":
     some(ptBackground)
   of "lsp.goto.definition":
@@ -333,6 +337,8 @@ proc toHandlerResult*(k: PassthroughKind, count = 0): HandlerResult =
     HandlerResult(kind: hrEnterFiler, enterFilerPath: none(string))
   of ptQuickRun:
     HandlerResult(kind: hrQuickRun)
+  of ptViewerQuit:
+    HandlerResult(kind: hrViewerQuit)
   of ptBackground:
     HandlerResult(kind: hrBackground)
   of ptLspGotoDefinition:

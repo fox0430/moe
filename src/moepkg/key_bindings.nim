@@ -37,7 +37,9 @@ export registry
 # here populates the registry side-effect-free at compile time; their entry
 # procs (`registerAllCommands`, `bindNormalMode`, ...) are invoked from
 # `setupDefaultBindings` below.
-import key_bindings/[commands, normal_bindings, visual_bindings, insert_bindings]
+import
+  key_bindings/
+    [commands, normal_bindings, visual_bindings, insert_bindings, view_bindings]
 
 const MaxNumericPrefix* = 1_000_000
   ## Cap on the count prefix. Iterative motions loop `count` times even when
@@ -124,6 +126,12 @@ proc isMidSequence*(registry: KeyBindingRegistry): bool =
   ## True while `processKey` holds the first keys of a multi-key sequence
   ## (the `g` of `gg`). Named API for the same reason as `clearNumericPrefix`.
   registry.sequenceState.keys.len > 0
+
+proc continuesCount*(registry: KeyBindingRegistry, combo: KeyCombo): bool =
+  ## `combo` is a `0` after the first digits of a count (`10j`), which Vim
+  ## reads without mappings (no_zero_mapping).
+  not combo.isSpecial and combo.modifiers == {} and combo.char == "0" and
+    registry.sequenceState.numericPrefix.len > 0
 
 proc awaitOperand*(registry: KeyBindingRegistry, command: Command, typedKeys: string) =
   ## Make the next key the operand of `command`, for a command that takes one
@@ -446,6 +454,26 @@ proc insertBuiltinKeyError(mode: EditorMode, lhsKeys: seq[KeyCombo]): string =
       return "C-a / C-p are built-in in Insert mode and cannot be remapped"
   ""
 
+proc storeMapping(
+    registry: KeyBindingRegistry,
+    mode: EditorMode,
+    view: ModeStateKind,
+    mapping: sink RuntimeKeyMapping,
+): string =
+  ## Record `mapping` in place of one with the same left-hand side. Returns ""
+  ## on success.
+  if view != mskNone:
+    if mode != EditorMode.Normal:
+      return "A listing's mappings are for Normal mode only"
+    mapping.ofView = true
+    registry.viewMappings[view].keepItIf(it.triggerKeys != mapping.triggerKeys)
+    registry.viewMappings[view].add mapping
+  else:
+    registry.runtimeMappings[mode].keepItIf(it.triggerKeys != mapping.triggerKeys)
+    registry.runtimeMappings[mode].add mapping
+    registry.rebuildEffectiveBindings(mode)
+  ""
+
 proc addRuntimeMapping*(
     registry: KeyBindingRegistry,
     mode: EditorMode,
@@ -453,6 +481,7 @@ proc addRuntimeMapping*(
     rhsStr: string,
     noremap = true,
     asKeys = false,
+    view = mskNone,
 ): string =
   ## Add a runtime key mapping. Returns empty string on success, error message on failure.
   ## If RHS is a known command name, registers as key→command.
@@ -460,6 +489,7 @@ proc addRuntimeMapping*(
   ## `asKeys` skips the command lookup and always takes RHS as keys.
   ## `noremap` defaults to true. False, which expands RHS recursively, comes
   ## from the `:map` family or from a config entry with `noremap = false`.
+  ## With `view`, the mapping is only for that listing, and `mode` must be Normal.
   let lhsKeys = parseLhs(lhsStr, registry.leader)
   if lhsKeys.len == 0:
     return "Invalid key: " & lhsStr
@@ -480,10 +510,7 @@ proc addRuntimeMapping*(
       kind: rmkCommand,
       command: command,
     )
-    # Remove existing mapping for same trigger
-    registry.runtimeMappings[mode].keepItIf(it.triggerKeys != lhsKeys)
-    registry.runtimeMappings[mode].add(mapping)
-    registry.rebuildEffectiveBindings(mode)
+    registry.storeMapping(mode, view, mapping)
   else:
     # Otherwise, parse RHS as a key sequence.
     let (rhsKeys, err) = parseRhsKeys(rhsStr, registry.leader)
@@ -497,11 +524,7 @@ proc addRuntimeMapping*(
       kind: rmkKeySequence,
       targetKeys: rhsKeys,
     )
-
-    # Remove existing mapping for same trigger
-    registry.runtimeMappings[mode].keepItIf(it.triggerKeys != lhsKeys)
-    registry.runtimeMappings[mode].add(mapping)
-    registry.rebuildEffectiveBindings(mode)
+    registry.storeMapping(mode, view, mapping)
 
 proc setRuntimeCommandMapping*(
     registry: KeyBindingRegistry,
@@ -510,12 +533,14 @@ proc setRuntimeCommandMapping*(
     rhsStr: string,
     command: Command,
     noremap = true,
+    view = mskNone,
 ): string =
   ## Record (or replace) a runtime key→command mapping from a pre-resolved
   ## Command. Used for complex RHS targets (mode_switch / overlay_switch /
   ## command-with-args) that addRuntimeMapping's RHS parser cannot express;
   ## the resolver lives in keybind_config (it needs parseModes/parseOverlay).
   ## `rhsStr` is kept verbatim for listing/display. Returns "" on success.
+  ## `view` is as in `addRuntimeMapping`.
   let lhsKeys = parseLhs(lhsStr, registry.leader)
   if lhsKeys.len == 0:
     return "Invalid key: " & lhsStr
@@ -529,9 +554,7 @@ proc setRuntimeCommandMapping*(
     kind: rmkCommand,
     command: command,
   )
-  registry.runtimeMappings[mode].keepItIf(it.triggerKeys != lhsKeys)
-  registry.runtimeMappings[mode].add(mapping)
-  registry.rebuildEffectiveBindings(mode)
+  registry.storeMapping(mode, view, mapping)
 
 proc removeRuntimeMapping*(
     registry: KeyBindingRegistry, mode: EditorMode, lhsStr: string
@@ -563,6 +586,11 @@ proc clearRuntimeMappings*(registry: KeyBindingRegistry, mode: EditorMode) =
   if mode in registry.runtimeMappings:
     registry.runtimeMappings[mode] = @[]
     registry.rebuildEffectiveBindings(mode)
+
+proc clearViewMappings*(registry: KeyBindingRegistry) =
+  ## Clear the user's mappings of every listing, leaving the built-in keys.
+  for mappings in registry.viewMappings.mitems:
+    mappings = @[]
 
 proc startsWith*(keys, prefix: openArray[KeyCombo]): bool =
   ## True when `keys` begin with `prefix`.
@@ -806,6 +834,37 @@ proc findSingleBinding*(
 
   return none(Command)
 
+proc startsSequence*(
+    registry: KeyBindingRegistry, mode: EditorMode, combo: KeyCombo
+): bool =
+  ## True when a multi-key binding of `mode` starts with `combo`.
+  if mode in registry.activeSequences:
+    for keys in registry.activeSequences[mode].keys:
+      if keys[0] == combo:
+        return true
+
+proc takeCommand(registry: KeyBindingRegistry, command: Command): Option[Command] =
+  ## `command`, which the keys of the sequence gave, with the count and the
+  ## register typed before it. `none` when it waits for its operand key.
+  if command.kind == ctOperatorPending:
+    registry.sequenceState.pendingCommand = some(command)
+    registry.sequenceState.pendingKeys = registry.typedSequence
+    registry.sequenceState.waitingForChar = true
+    registry.sequenceState.keys = @[] # Clear keys but keep pending state
+    return none(Command)
+  result = some(registry.applyCountToCommand(command))
+  registry.sequenceState.keys = @[]
+  registry.sequenceState.possibleSequences = @[]
+
+proc processMapped*(
+    registry: KeyBindingRegistry, command: Command, keys: seq[KeyCombo]
+): Option[Command] =
+  ## As `processKey` for `keys` bound to `command`, for a mapping kept out of
+  ## the binding tables.
+  registry.sequenceState.unbound = false
+  registry.sequenceState.keys = keys
+  registry.takeCommand(command)
+
 proc processKey*(
     registry: KeyBindingRegistry, mode: EditorMode, combo: KeyCombo
 ): Option[Command] =
@@ -901,21 +960,9 @@ proc processKey*(
         $registry.activeSequences[mode].len,
     )
     if registry.sequenceState.keys in registry.activeSequences[mode]:
-      let command = registry.activeSequences[mode][registry.sequenceState.keys]
-
-      # Check if this command requires additional input
-      if command.kind == ctOperatorPending:
-        registry.sequenceState.pendingCommand = some(command)
-        registry.sequenceState.pendingKeys = registry.typedSequence
-        registry.sequenceState.waitingForChar = true
-        registry.sequenceState.keys = @[] # Clear keys but keep pending state
-        return none(Command) # Wait for next key
-      else:
-        # Apply count and clear sequence
-        let cmdWithCount = registry.applyCountToCommand(command)
-        registry.sequenceState.keys = @[]
-        registry.sequenceState.possibleSequences = @[]
-        return some(cmdWithCount)
+      return registry.takeCommand(
+        registry.activeSequences[mode][registry.sequenceState.keys]
+      )
 
   # Check if we have any possible sequences that could continue
   if registry.sequenceState.possibleSequences.len > 0:
@@ -944,19 +991,8 @@ proc processKey*(
       "keybind", "processKey: single key lookup, found=" & $singleKeyResult.isSome
     )
 
-    # Check if this command requires additional input
-    if singleKeyResult.isSome and singleKeyResult.get.kind == ctOperatorPending:
-      registry.sequenceState.pendingCommand = singleKeyResult
-      registry.sequenceState.pendingKeys = registry.typedSequence
-      registry.sequenceState.waitingForChar = true
-      registry.sequenceState.keys = @[] # Clear keys but keep pending state
-      return none(Command) # Wait for next key
-    elif singleKeyResult.isSome:
-      # Apply count and clear sequence
-      let cmdWithCount = registry.applyCountToCommand(singleKeyResult.get)
-      registry.sequenceState.keys = @[]
-      registry.sequenceState.possibleSequences = @[]
-      return some(cmdWithCount)
+    if singleKeyResult.isSome:
+      return registry.takeCommand(singleKeyResult.get)
     else:
       # No binding found. A count or register typed before the key stays for
       # the caller, which may look the key up in another mode first.
@@ -991,6 +1027,8 @@ proc setupDefaultBindings*(registry: KeyBindingRegistry) =
   registry.bindVisualModes()
 
   registry.bindInsertAndReplaceModes()
+
+  registry.bindViews()
 
   # Snapshot the pristine default tables before any TOML/runtime mapping is
   # applied. `rebuildEffectiveBindings` restores from these so `:unmap`/

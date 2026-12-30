@@ -153,27 +153,6 @@ type
     x*: int
     y*: int
 
-  ModeStateKind* {.pure.} = enum
-    ## Discriminator for `ModeState`. `mskNone` covers all modes that do not
-    ## carry per-window state (Normal/Insert/Visual/... and overlays).
-    mskNone
-    mskFiler
-    mskFileTree
-    mskLogViewer
-    mskHelp
-    mskBufferManager
-    mskBookmarkManager
-    mskBackupManager
-    mskRecoveryManager
-    mskDiffViewer
-    mskDebug
-    mskConfig
-    mskReferences
-    mskDocumentSymbol
-    mskCallHierarchy
-    mskRecentFile
-    mskTerminal
-
   CellSpot* = object
     ## Where a character of a line is drawn: its row of the wrapped line (0
     ## without wrap) and the first and last cell it covers, counted from the

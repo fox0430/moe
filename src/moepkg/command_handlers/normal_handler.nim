@@ -373,6 +373,14 @@ proc ctrlCInNormal*(state: EditorState, registry: KeyBindingRegistry) =
   elif not cancelled:
     state.statusMessage = "Type :qa and press <Enter> to exit"
 
+proc runCommand(
+  handler: NormalModeHandler,
+  buffer: TextBuffer,
+  state: EditorState,
+  viewport: ViewPort,
+  cmd: Command,
+): NormalModeResult
+
 proc handleNormalModeKey*(
     handler: NormalModeHandler,
     buffer: TextBuffer,
@@ -477,18 +485,26 @@ proc handleNormalModeKey*(
         return NormalModeResult(kind: nmrHandled, modeTransition: none(EditorMode))
   if route.kind != rrCommand:
     return NormalModeResult(kind: nmrHandled, modeTransition: none(EditorMode))
-  if state.pendingInput.pendingOperator.isSome or route.command.opensSearch:
+  handler.runCommand(buffer, state, viewport, route.command)
+
+proc runCommand(
+    handler: NormalModeHandler,
+    buffer: TextBuffer,
+    state: EditorState,
+    viewport: ViewPort,
+    cmd: Command,
+): NormalModeResult =
+  ## Run a command its keys gave.
+  if state.pendingInput.pendingOperator.isSome or cmd.opensSearch:
     # The command ends the operator: a motion it acts over, a text object or
     # an operator (`dd`, or another that cancels it). `/` and `?` open the
     # search as in Visual, and an operator waits on until Enter (`d/foo`).
-    let ctx = handler.newContext(buffer, state, viewport, route.command.register)
-    let cmdResult = handler.commandRegistry.executeCommand(ctx, route.command)
+    let ctx = handler.newContext(buffer, state, viewport, cmd.register)
+    let cmdResult = handler.commandRegistry.executeCommand(ctx, cmd)
     if cmdResult.isOk:
       return NormalModeResult(kind: nmrHandled, modeTransition: none(EditorMode))
     else:
       return NormalModeResult(kind: nmrError, errorMessage: cmdResult.error)
-
-  let cmd = route.command
 
   case cmd.kind
   of ctMotion:
@@ -708,6 +724,21 @@ proc handleNormalModeKey*(
       return NormalModeResult(kind: nmrHandled, modeTransition: none(EditorMode))
     else:
       return NormalModeResult(kind: nmrError, errorMessage: cmdResult.error)
+
+proc runMappedCommand*(
+    handler: NormalModeHandler,
+    buffer: TextBuffer,
+    state: EditorState,
+    viewport: ViewPort,
+    command: Command,
+    keys: seq[KeyCombo],
+): NormalModeResult =
+  ## Run `command`, which a listing maps `keys` to, with the count and the
+  ## register typed before them. One that takes an operand key waits for it.
+  let cmd = handler.keyBindingRegistry.processMapped(command, keys)
+  if cmd.isNone:
+    return NormalModeResult(kind: nmrHandled, modeTransition: none(EditorMode))
+  handler.runCommand(buffer, state, viewport, cmd.get)
 
 proc isHandled*(nmResult: NormalModeResult): bool =
   ## Check if the command was handled

@@ -289,6 +289,14 @@ proc processResultWithHost(
     if quit.isSome:
       return e.processResultWithHost(quit.get, activeBuffer, hostHandled)
 
+  # A host sees the quit of the viewer it is.
+  if r.kind == hrViewerQuit:
+    let quit = e.activeWindow.viewerQuit()
+    if quit.isNone:
+      e.state.failCommand("Not in a viewer")
+      return true
+    return e.processResultWithHost(quit.get, activeBuffer, hostHandled)
+
   # As `:q` and `:close` there, `<C-w>q` and `<C-w>c` end the Config viewer,
   # wherever it sits, and a host sees that quit.
   if r.kind == hrCloseWindow and e.state.mode == EditorMode.Config:
@@ -476,6 +484,8 @@ proc processResultWithHost(
       of roContinue:
         discard
       return true
+  of hrViewerQuit:
+    discard # Replaced above by the quit of the viewer in the window.
   of hrPlaybackMacro, hrExecCommand, hrRepeatInsert:
     logWarn(
       "result_processor",
@@ -755,11 +765,11 @@ proc processReplayedResult*(
   roContinue
 
 proc putReplayInTypeahead(
-    e: Editor, combos: seq[KeyCombo], remapFrom: int
+    e: Editor, combos: seq[KeyCombo], remapFrom: int, meetsViewKeys: bool
 ): ReplayOutcome =
   ## Put `combos`, a mapping's right-hand side, in front of the typeahead to
   ## run one replay deeper, as Vim puts it in place of the left-hand side.
-  ## Mappings take the keys from `remapFrom` on.
+  ## Mappings take the keys from `remapFrom` on. `meetsViewKeys` is as in `KeyInput`.
   if combos.len == 0:
     return roContinue
   var depths = e.replayDepths
@@ -769,7 +779,9 @@ proc putReplayInTypeahead(
     return roAbort
   var keys = newSeq[KeyInput](combos.len)
   for i, k in combos:
-    keys[i] = KeyInput(combo: k, remap: i >= remapFrom, typed: false)
+    keys[i] = KeyInput(
+      combo: k, remap: i >= remapFrom, meetsViewKeys: meetsViewKeys, typed: false
+    )
   depths.playback += 1
   e.keyRouter.putInTypeahead(keys, depths)
   roContinue
@@ -949,7 +961,7 @@ proc replayMappingKeys(editor: Editor, mapping: RuntimeKeyMapping): ReplayOutcom
       1
     else:
       0
-  editor.putReplayInTypeahead(targetKeys, remapFrom)
+  editor.putReplayInTypeahead(targetKeys, remapFrom, mapping.ofView)
 
 proc forgetFilerEscape*(win: EditorWindow) =
   ## Input the Filer handler never sees comes between two Escapes.
@@ -1015,6 +1027,19 @@ proc runRuntimeCommand(
     return none(ReplayOutcome)
   some(processReplayedResult(editor, cmdResult.get, editor.activeBuffer))
 
+proc runViewCommand(
+    manager: HandlerManager,
+    editor: Editor,
+    command: registry.Command,
+    lhsKeys: seq[KeyInput],
+): ReplayOutcome =
+  ## Run the command `lhsKeys` are mapped to in a listing, as a key bound to it
+  ## in Normal mode runs it.
+  editor.state.pendingInput.macroState.fetchTypedKeys(lhsKeys.recorded)
+  let r = manager.runMappedCommand(editor, command, lhsKeys.combos)
+  result = processReplayedResult(editor, r, editor.activeBuffer)
+  editor.enforceModePolicy()
+
 proc runMapping(
     manager: HandlerManager,
     editor: Editor,
@@ -1025,7 +1050,12 @@ proc runMapping(
   ## command that cannot run here.
   case mapping.kind
   of rmkCommand:
-    editor.runRuntimeCommand(mapping, lhsKeys)
+    if editor.state.mode == EditorMode.Normal and not editor.state.hasOverlay:
+      # A listing's, or one of Normal mode that goes on from a listing's. The
+      # others of Normal mode are in its bindings.
+      some(manager.runViewCommand(editor, mapping.command, lhsKeys))
+    else:
+      editor.runRuntimeCommand(mapping, lhsKeys)
   of rmkKeySequence:
     some(editor.replayRuntimeKeySequence(mapping, lhsKeys))
 
@@ -1034,6 +1064,35 @@ proc routerMode*(e: Editor): EditorMode =
   ## Search, Rename and Picker overlays, as Vim maps `:`, `/` and `input()`
   ## alike, else the window's.
   if e.state.hasOverlay: EditorMode.Command else: e.state.mode
+
+proc endsRecording(e: Editor, key: KeyInput): bool =
+  ## True when `key`, run by Normal mode, would end the recording: a register
+  ## being run cannot, nor can a key mapped to others, one that starts a longer
+  ## sequence, or one a listing's own mapping sends to the listing.
+  if not e.state.pendingInput.macroState.isRecording or
+      e.state.pendingInput.macroState.executingDepth > 0 or
+      (key.meetsViewKeys and not key.remap):
+    return false
+  let
+    registry = e.keyRouter.registry
+    bound = registry.findSingleBinding(EditorMode.Normal, key.combo)
+  if bound.isNone or bound.get.name != "macro-record":
+    return false
+  if key.remap:
+    for m in registry.getRuntimeKeySeqMappings(EditorMode.Normal):
+      if m.triggerKeys == @[key.combo]:
+        return false
+  not registry.startsSequence(EditorMode.Normal, key.combo)
+
+proc routerView*(e: Editor, key: KeyInput): ModeStateKind =
+  ## The listing whose own mappings `key` meets ahead of Normal mode's, or
+  ## `mskNone`. An operator takes Normal's motions, as Vim's nmap leaves it to
+  ## omap. The key that would end a recording does that instead.
+  let win = e.activeWindow
+  if e.routerMode != EditorMode.Normal or not win.showsListing or
+      e.state.pendingInput.pendingOperator.isSome or e.endsRecording(key):
+    return mskNone
+  win.modeState.kind
 
 proc timeOutHeldKeys*(manager: HandlerManager, editor: Editor): ReplayOutcome =
   ## Decide on the keys the router holds once the timeout fires, as if no key
@@ -1075,16 +1134,16 @@ proc cancelEndsCommand(e: Editor, keyCombo: KeyCombo): bool =
 
 proc readsKeyUnmapped*(e: Editor, keyCombo: KeyCombo): bool =
   ## The command being built reads `keyCombo` as it is, before the mappings
-  ## while none hold keys: an operand, or what cancels the command. A
-  ## picker's Normal mode reads every key so, as telescope's does: mappings
-  ## made for the buffer's modes would break its keys.
+  ## while none hold keys: an operand, a `0` of its count, or what cancels
+  ## the command. A picker's Normal mode reads every key so, as telescope's
+  ## does: mappings made for the buffer's modes would break its keys.
   if e.state.isPickerOverlay and e.state.picker.normal:
     true
   elif e.routerMode == EditorMode.Command:
     e.state.input.line.wait != pwNone
   else:
     e.state.pendingInput.waitsForOperand(e.keyRouter.registry) or
-      e.cancelEndsCommand(keyCombo) or
+      e.keyRouter.registry.continuesCount(keyCombo) or e.cancelEndsCommand(keyCombo) or
       (not e.state.hasOverlay and e.activeWindow.waitsForG)
 
 proc answerTypedKey(e: Editor, keyCombo: KeyCombo): bool =
@@ -1180,7 +1239,9 @@ proc runHeadKey(
     let prompted = e.promptReadsHead(left)
     if prompted.isSome:
       return prompted.get
-  let route = router.routeHead(e.routerMode, e.readsKeyUnmapped(headInput.combo), ends)
+  let route = router.routeHead(
+    e.routerMode, e.readsKeyUnmapped(headInput.combo), ends, e.routerView(headInput)
+  )
   left = router.typeahead.len
   case route.kind
   of rrRunMapping:
@@ -1487,7 +1548,7 @@ proc playbackKeyCombos*(
   ## execute a `RuntimeKeyMapping.targetKeys` (now seq[KeyCombo]) directly.
   let remapFrom = if remap: 0 else: combos.len
   let outcome = editor.handlerManager.withTypeahead(editor):
-    editor.putReplayInTypeahead(combos, remapFrom)
+    editor.putReplayInTypeahead(combos, remapFrom, meetsViewKeys = false)
   outcomeToHandlerResult(editor, outcome)
 
 proc runKeyCombo*(
