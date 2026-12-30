@@ -1384,8 +1384,8 @@ type
 const MaxLspDebounceBackoffShift* = 6
   ## Max exponent for the reject-streak backoff (interval << 6).
 
-# There is no `buffer=` on purpose: every write picks one of these three, so
-# the call site says whether it is a tab switch or a view swap.
+# There is no `buffer=` on purpose: every write picks one of these, so the call
+# site says whether it is a tab switch, a view swap or a listing drawn again.
 
 proc buffer*(win: EditorWindow): TextBuffer {.inline.} =
   win.viewBuffer
@@ -1409,9 +1409,26 @@ proc retabTo*(win: EditorWindow, buf: TextBuffer) {.inline.} =
   win.tabBufferId = buf.id
 
 proc setView*(win: EditorWindow, buf: TextBuffer) {.inline.} =
-  ## Swap what the window draws without moving it off its tab. A viewer's
-  ## listing is redrawn, not replaced: its jumps stay.
+  ## Swap what the window draws without moving it off its tab.
   win.viewBuffer = buf
+
+proc redrawListing*(win: EditorWindow, fresh: TextBuffer) =
+  ## Show the listing in `win` as it is now, built again as `fresh`: the same
+  ## buffer, so its marks and the jumps into it stay on their rows. The caller
+  ## places the cursor. For another listing, `switchListing`.
+  let listing = win.buffer
+  if not listing.isListing:
+    # Never over a buffer's text.
+    win.setView(fresh)
+    return
+  # Only `win` shows it, so only its jumps are in it.
+  listing.setRowsMovedHook(
+    proc(b: TextBuffer, move: RowMove) =
+      win.jumps.moveAcross(b.id, move),
+    nil,
+  )
+  listing.refreshListing(fresh)
+  listing.setRowsMovedHook(nil, nil)
 
 proc retireListing*(win, viewer: EditorWindow) =
   ## `viewer`'s listing is gone from `win` for good, being no buffer: the jumps
@@ -1424,8 +1441,13 @@ proc retireListing*(win, viewer: EditorWindow) =
 
 proc switchListing*(win: EditorWindow, buf: TextBuffer) =
   ## Show another listing in the viewer, one Vim would open as another buffer.
+  let old = win.viewBuffer
   win.viewBuffer = buf
   if win.viewerEntry.isNone:
+    if old.isListing and win.tabBufferId == old.id:
+      # The sidebar's listing stands for its tab.
+      win.tabBufferId = buf.id
+      win.jumps.dropJumpsTo(old.id)
     return
   win.retireListing(win)
   win.viewerEntry.get.listing = buf.id

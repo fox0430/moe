@@ -667,6 +667,9 @@ type
     isUtilityBuffer*: bool
       # Rendered listings (filer, file tree, recent files): no decorations, and
       # never read or written as the file at `fullPath`.
+    rowKeys*: seq[string]
+      ## What each row of a listing stands for, whatever its text says, so a
+      ## redraw tells the rows that stay from new ones. Empty when unknown.
     lineEnding*: LineEnding
     encoding*: CharacterEncoding
     hasBom*: bool # BOM stripped on load, re-emitted on save (UTF-8/16/32)
@@ -1634,6 +1637,11 @@ proc replaceStorage*(b: TextBuffer, storage: sink BufferStorage) =
   b.storage = storage
   b.storageEpoch.inc
 
+proc takeTextOf*(b, other: TextBuffer) =
+  ## Hold the text `other` does, which must not be used again: both would write
+  ## the one backend.
+  b.replaceStorage(other.storage)
+
 proc takeStorageSnapshot*(b: TextBuffer): PieceTableSnapshot =
   ## The PieceTable `b` holds as it is now, for `restoreStorageSnapshot`.
   b.storage.pieceTable.takeSnapshot()
@@ -2074,6 +2082,34 @@ proc newListingBuffer*(content: sink string): TextBuffer =
   ## takes no buffer number.
   result = newTextBuffer(move content, detached = true)
   result.readOnly = true
+
+proc isListing*(b: TextBuffer): bool =
+  ## Whether `b` is one of `newListingBuffer`'s, which no one else holds.
+  b.readOnly and b.id.int < 0
+
+proc copyListing*(b: TextBuffer): TextBuffer =
+  ## A listing of its own with what `b` shows, the options set in it, and the
+  ## marks, the bookmarks and the last Visual area on it.
+  var content = ""
+  for line in b.lines:
+    content.add line
+    content.add '\n'
+  result = newListingBuffer(content)
+  result.isUtilityBuffer = b.isUtilityBuffer
+  result.rowKeys = b.rowKeys
+  result.ffname = b.ffname
+  result.sfname = b.sfname
+  result.language = b.language
+  result.syntaxOverride = b.syntaxOverride
+  if not b.highlight.isNil:
+    result.highlight[] = b.highlight[]
+  result.highlightNeedsUpdate = b.highlightNeedsUpdate or b.syntaxOverride.isSome
+  result.foldMethod = b.foldMethod
+  result.foldState = b.foldState
+  result.localIndent = b.localIndent
+  result.bookmarks = b.bookmarks
+  result.namedMarks = b.namedMarks
+  result.lastVisual = b.lastVisual
 
 proc `[]`*(b: TextBuffer, lineIndex: int): string =
   ## Bracket operator for accessing lines by index

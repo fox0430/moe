@@ -117,7 +117,7 @@ proc processBackupResult*(e: Editor, r: HandlerResult): bool =
     if activeWin.modeState.kind == mskBackupManager:
       let bkState = activeWin.modeState.backupManager
       bkState.refresh()
-      activeWin.setView(bkState.createBackupManagerTextBuffer())
+      activeWin.redrawListing(bkState.createBackupManagerTextBuffer())
       activeWin.cursor.line = min(bkState.selectedIndex + 1, activeWin.buffer.len - 1)
       activeWin.cursor.column = 0
     return true
@@ -289,7 +289,7 @@ proc processBackupResult*(e: Editor, r: HandlerResult): bool =
               )
         # Refresh the list so the new safety backup is visible.
         bkState.refresh()
-        activeWin.setView(bkState.createBackupManagerTextBuffer())
+        activeWin.redrawListing(bkState.createBackupManagerTextBuffer())
         activeWin.cursor.line = min(bkState.selectedIndex + 1, activeWin.buffer.len - 1)
         activeWin.cursor.column = 0
       else:
@@ -307,7 +307,7 @@ proc processBackupResult*(e: Editor, r: HandlerResult): bool =
       if bkState.deleteBackup(backupIndex):
         e.state.statusMessage = "Backup deleted"
         # Regenerate TextBuffer after deletion
-        activeWin.setView(bkState.createBackupManagerTextBuffer())
+        activeWin.redrawListing(bkState.createBackupManagerTextBuffer())
         activeWin.cursor.line = min(bkState.selectedIndex + 1, activeWin.buffer.len - 1)
         activeWin.cursor.column = 0
       else:

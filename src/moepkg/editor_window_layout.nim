@@ -24,7 +24,7 @@
 import std/options
 
 import types/editor_types, render_utils, buffer/core, visible_rows
-import diff_viewer, types/diff_viewer_types
+import diff_viewer, filetree, types/diff_viewer_types
 
 proc windowStatus*(e: Editor): WindowStatus =
   ## Which windows draw a status line.
@@ -202,9 +202,21 @@ proc showDiffView*(window: EditorWindow, state: DiffViewerState, textWidth: int)
   let wasSideBySide = state.renderedSideBySide
   let view = state.refreshDiffTextBuffer(textWidth)
   if state.renderedSideBySide == wasSideBySide:
-    window.setView(view)
+    window.redrawListing(view)
   else:
     window.switchListing(view)
+
+proc showFileTree*(e: Editor, window: EditorWindow) =
+  ## Draw the tree in `window` again. Another root is another listing.
+  let
+    tree = window.modeState.fileTree
+    moved = tree.drawnRoot != tree.rootPath
+    view = tree.createFileTreeTextBuffer(e.config.filer.showIcons)
+  if moved:
+    window.switchListing(view)
+  else:
+    window.redrawListing(view)
+  tree.needsBufferRefresh = false
 
 proc wrapWidth*(e: Editor, window: EditorWindow, lineNumOffset: int): int =
   ## `textAreaWidth` clamped to at least one cell: the `WrapCountCache` key.

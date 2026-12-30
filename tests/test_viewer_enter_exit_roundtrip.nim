@@ -893,7 +893,7 @@ suite "Viewers take no buffer number":
     let before = e.activeBuffer
     discard e.processResult(HandlerResult(kind: hrLogViewerRefresh), e.activeBuffer())
     check e.activeWindow.modeState.kind == mskLogViewer
-    check e.activeBuffer != before
+    check e.activeBuffer == before
     check e.activeBuffer.id.int < 0
     check e.addEmptyBuffer().id.int == last + 1
 
@@ -1107,7 +1107,7 @@ suite "Viewer round-trip - teardown records":
     check e.activeWindow.buffer == origBuf
     check e.buffers.len == buffersBefore
 
-  test "a split viewer registers no buffer, even across a regenerated listing":
+  test "a split viewer registers no buffer, even across a redrawn listing":
     let (e, path) = editorOnFile("moe_rt_refresh_orphan.txt")
     defer:
       removeFile(path)
@@ -1120,7 +1120,7 @@ suite "Viewer round-trip - teardown records":
     check e.buffers.len == buffersBefore
 
     discard e.processResult(HandlerResult(kind: hrLogViewerRefresh), e.activeBuffer())
-    check e.activeWindow.buffer.id != scratchId
+    check e.activeWindow.buffer.id == scratchId
 
     discard e.processResult(HandlerResult(kind: hrLogViewerQuit), e.activeBuffer())
     check e.windowManager.windows.len == windowsBefore
@@ -1180,7 +1180,7 @@ suite "Viewer round-trip - tab identity":
     win.modeState.filer.needsBufferRefresh = true
     discard e.processResult(HandlerResult(kind: hrHandled), e.activeBuffer())
 
-    check win.buffer != firstListing
+    check win.buffer == firstListing
     check win.tabBufferId == origBuf.id
 
   test "deleting the tab under a live viewer moves the tab, not the view":

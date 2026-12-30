@@ -29,7 +29,7 @@ import pkg/[results, chronos]
 
 import
   ../[
-    editor, modes, buffer, logger, types, filetree, primitives, syntax_checker,
+    editor, modes, buffer, logger, types, primitives, syntax_checker,
     command_completion, key_bindings, key_router, command_registry, command_line,
     editor_window_state, pending_input, macro_recording, insert_record, wanted_column,
     search_ops, editor_open, prompt_line, editor_window_layout, config_sources,
@@ -593,10 +593,7 @@ proc processResultEpilogue(
   for win in e.windowManager.windows:
     if win.isSidebar and win.modeState.kind == mskFileTree and
         win.modeState.fileTree.needsBufferRefresh:
-      win.setView(
-        win.modeState.fileTree.createFileTreeTextBuffer(e.config.filer.showIcons)
-      )
-      win.modeState.fileTree.needsBufferRefresh = false
+      e.showFileTree(win)
 
   # Set status message if any
   let statusMsg = r.getStatusMessage()

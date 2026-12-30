@@ -33,7 +33,7 @@ proc getBufferInfos*(e: Editor, activeTabId: BufferId): seq[BufferInfo] =
 proc showListing(win: EditorWindow, view: TextBuffer, line: int) =
   ## Show `view` with the cursor on `line`, the selected row: the list may have
   ## shrunk under the old cursor.
-  win.setView(view)
+  win.redrawListing(view)
   win.cursor = BufferPosition(line: line, column: 0)
 
 proc syncBufferListings*(e: Editor) =

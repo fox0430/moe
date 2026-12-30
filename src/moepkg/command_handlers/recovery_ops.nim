@@ -19,8 +19,8 @@
 
 ## Recovery manager operations.
 ##
-## The listing is rebuilt rather than edited in place: another editor may have
-## discarded a session since it was built.
+## The listing is built again from the store after each change: another editor
+## may have discarded a session since it was built.
 ##
 ## Restoring puts the preserved text into the buffer as one undoable edit, then
 ## closes the listing and shows that buffer. Writing it to disk is left to the
@@ -43,7 +43,7 @@ import handler_result
 
 proc refreshRecoveryView(e: Editor, rcState: RecoveryManagerState) =
   let activeWin = e.activeWindow
-  activeWin.setView(rcState.createRecoveryManagerTextBuffer())
+  activeWin.redrawListing(rcState.createRecoveryManagerTextBuffer())
   activeWin.cursor.line = min(rcState.selectedIndex + 1, activeWin.buffer.len - 1)
   activeWin.cursor.column = 0
 

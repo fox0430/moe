@@ -162,6 +162,23 @@ suite "backup_manager - refresh":
   teardown:
     cleanupTestDir()
 
+  test "The selection stays on its backup, or on its row when that is gone":
+    let
+      sourcePath = "/home/user/refresh_selection.txt"
+      backupDir = createBackupSubDir("refresh_selection", sourcePath)
+    createTestBackupFile(backupDir, "2025-01-14T10:30:45+09:00")
+    createTestBackupFile(backupDir, "2025-01-15T10:30:45+09:00")
+    let state = initBackupManagerState(TestBackupDir, fullName(sourcePath))
+    state.selectedIndex = 1
+
+    createTestBackupFile(backupDir, "2025-01-16T10:30:45+09:00")
+    state.refresh()
+    check state.selectedIndex == 2
+    check state.items[2].filename == "2025-01-14T10:30:45+09:00"
+
+    check state.deleteBackup(2)
+    check state.selectedIndex == 1
+
   test "Refresh updates entries list":
     let
       sourcePath = "/home/user/refresh.txt"
@@ -338,7 +355,7 @@ suite "backup_manager - refresh (edge cases)":
   teardown:
     cleanupTestDir()
 
-  test "Refresh keeps selectedIndex when still valid":
+  test "Refresh keeps the selected backup when a newer one is added":
     let
       sourcePath = "/home/user/keep.txt"
       backupDir = createBackupSubDir("keep1", sourcePath)
@@ -350,12 +367,13 @@ suite "backup_manager - refresh (edge cases)":
     state.selectedIndex = 1
     check state.items.len == 3
 
-    # Add another backup file (entries grow, index still valid)
+    # A newer backup, listed above the selected one
     createTestBackupFile(backupDir, "2025-01-18T12:00:00+09:00")
 
     state.refresh()
     check state.items.len == 4
-    check state.selectedIndex == 1 # Index should remain unchanged
+    check state.selectedIndex == 2
+    check state.items[2].filename == "2025-01-16T11:00:00+09:00"
 
 suite "backup_manager - deleteBackup (edge cases)":
   setup:

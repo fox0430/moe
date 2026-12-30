@@ -195,18 +195,15 @@ proc maybeUpdateDebugBuffer*(e: Editor) =
     # does not push cursor.line past the new buffer's last row.
     debugState.selectedIndex =
       clamp(debugState.selectedIndex, 0, max(0, debugLines.high))
-    let newDebugBuffer = debugState.createDebugTextBuffer()
 
     # Preserve scroll position
     let savedTopLine = window.viewport.topLine
     let savedLeftCell = window.viewport.leftCell
 
-    # Replace buffer in the window.
-    # Debug windows hold no Insert session, so no finalization is needed.
-    window.setView(newDebugBuffer)
+    window.redrawListing(debugState.createDebugTextBuffer())
 
     # Restore scroll position (clamped to valid range)
-    window.viewport.resetViewportTop(min(savedTopLine, max(0, newDebugBuffer.len - 1)))
+    window.viewport.resetViewportTop(min(savedTopLine, max(0, window.buffer.len - 1)))
     window.viewport.leftCell = savedLeftCell
   e.state.timing.lastDebugUpdate = now
 

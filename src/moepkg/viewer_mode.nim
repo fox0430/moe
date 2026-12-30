@@ -365,12 +365,13 @@ proc splitViewer*(e: Editor, placement: ViewerPlacement): Result[void, string] =
     topLine = win.viewport.topLine
     topWrapOffset = win.viewport.topWrapOffset
     leftCell = win.viewport.leftCell
-  ?e.enterViewerMode(entryMode, state, win.buffer, placement)
+    # Its own, as its state is: each is redrawn from the state of its window.
+    listing = win.buffer.copyListing
+  ?e.enterViewerMode(entryMode, state, listing, placement)
   let copy = e.activeWindow
-  # The same listing, with the jumps into it, as Vim's win_init copies the jump
-  # list.
-  copy.viewerEntry.get.listing = win.viewerEntry.get.listing
+  # With the jumps into the listing, as Vim's win_init copies the jump list.
   copy.jumps = win.jumps
+  copy.jumps.retargetJumps(win.viewerEntry.get.listing, listing.id)
   # A DiffViewer over its backup manager: the window is in the diff.
   e.setMode(mode)
   copy.cursor = cursor

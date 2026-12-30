@@ -339,6 +339,7 @@ proc nodeToFileEntry(node: FileTreeNode): FileEntry =
 
 proc createFileTreeTextBuffer*(state: FileTreeState, showIcons: bool): TextBuffer =
   ## Create a TextBuffer from the flat list for rendering via normal view path.
+  state.drawnRoot = state.rootPath
   var content = ""
   var lines: seq[string] = @[]
 
@@ -376,6 +377,10 @@ proc createFileTreeTextBuffer*(state: FileTreeState, showIcons: bool): TextBuffe
     lines.add("(empty)")
 
   result = newListingBuffer(content)
+  for node in state.flatList:
+    result.rowKeys.add node.path
+  if state.flatList.len == 0:
+    result.rowKeys.add ""
   result.isUtilityBuffer = true
   result.highlightNeedsUpdate = false
   result.language = langNone
