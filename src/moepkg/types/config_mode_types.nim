@@ -69,6 +69,8 @@ type
     editCursor*: int # Cursor position in edit buffer (character index, not bytes)
     enumPopupOpen*: bool # Whether enum selection popup is open
     enumPopupIndex*: int # Selected index in enum popup
+    enumPopupScroll*: int # First value the enum popup shows
+    enumPopupRows*: int # How many values it shows, set each frame
     searchQuery*: string # Active search query ("" when no search)
     searchDirection*: SearchDirection # The way the search for it went
     searchStartIndex*: int # Selection index when the current search began

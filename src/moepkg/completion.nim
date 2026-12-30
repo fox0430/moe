@@ -1655,10 +1655,10 @@ proc scrollToSelection*(mgr: CompletionManager) =
     mgr.menu.entries.len,
   )
 
-proc wrappedRows(docPanel: DocPanel, width: int): seq[string] =
+proc wrappedRows(docPanel: DocPanel, width, visibleRows: int): seq[string] =
   ## The rows of the panel's text in `width` columns, up to one past the last
   ## that shows.
-  let needed = docPanel.scrollOffset + DocPanelMaxVisibleLines + 1
+  let needed = docPanel.scrollOffset + visibleRows + 1
   for line in docPanel.lines:
     result.add wrapLine(line, width, needed - result.len)
     if result.len >= needed:
@@ -1671,17 +1671,18 @@ proc fitDocPanel*(
     selectedRow: int = 0,
     cursorY: int = -1,
     gap: CursorGap = CursorGap(),
+    limits: PopupLimits = PopupLimits(),
 ) =
   ## Place the documentation panel by the completion menu and wrap its text.
   ## Prefers the right side of the menu, then the left, then the wider of them
-  ## narrowed. When both are too narrow it goes over or under the menu. It
+  ## narrowed. When both are narrower than its minimum it goes over or under the
+  ## menu, or beside it all the same without the rows for that. It
   ## covers neither the candidates nor the cursor line and the rows of `gap`:
   ## without room for that it gets no width.
   ## selectedRow: rows from the menu's top down to the highlighted candidate,
   ## where a panel beside the menu starts.
   const
     BorderSize = 2
-    MinWidth = DocPanelMinWidth + BorderSize
     MinHeight = 1 + BorderSize
   docPanel.position = PopupPosition()
   docPanel.rows.setLen(0)
@@ -1690,8 +1691,22 @@ proc fitDocPanel*(
   for line in docPanel.lines:
     maxLineLen = max(maxLineLen, line.displayWidth)
   let
+    widthLimits = menuWidthLimits(
+      limits,
+      MenuWidthLimits(min: DocPanelMinWidth, max: DocPanelMaxWidth),
+      screen.width,
+      BorderSize,
+    )
+    maxRows = max(
+      1,
+      limits.maxHeight.orElse(cellSize(DocPanelMaxVisibleLines)).toCells(screen.height),
+    )
     wantedWidth =
-      clamp(maxLineLen + PopupPadding, DocPanelMinWidth, DocPanelMaxWidth) + BorderSize
+      clamp(maxLineLen + PopupPadding, widthLimits.min, widthLimits.max) + BorderSize
+    # The least room to show the panel in: less only for one that fits there.
+    leastWidth = min(wantedWidth, DocPanelMinWidth + BorderSize)
+    # The least to prefer the side of the menu for.
+    minWidth = max(leastWidth, widthLimits.min + BorderSize)
     # The free rows over and under the cursor line, ends excluded.
     over = (top: 0, bottom: cursorY - gap.above)
     under = (top: cursorY + 1 + gap.below, bottom: screen.height - screen.bottomReserve)
@@ -1699,13 +1714,12 @@ proc fitDocPanel*(
     sideRoom = max(screen.width - menu.x - menu.width, menu.x)
     menuRows = if menuIsUnder: under else: over
 
-  if sideRoom >= MinWidth and menuRows.bottom - menuRows.top >= MinHeight:
+  template placeBeside() =
     let width = min(wantedWidth, sideRoom)
-    docPanel.rows = docPanel.wrappedRows(width - BorderSize)
+    docPanel.rows = docPanel.wrappedRows(width - BorderSize, maxRows)
     let
       height = min(
-        min(docPanel.rows.len, DocPanelMaxVisibleLines) + BorderSize,
-        menuRows.bottom - menuRows.top,
+        min(docPanel.rows.len, maxRows) + BorderSize, menuRows.bottom - menuRows.top
       )
       rect = placeBesidePopup(
         PopupRect(x: menu.x, y: menu.y, width: menu.width, height: menu.height),
@@ -1716,14 +1730,18 @@ proc fitDocPanel*(
       )
     docPanel.position =
       PopupPosition(x: rect.x, y: rect.y, width: rect.width, height: rect.height)
+
+  let hasSideRows = menuRows.bottom - menuRows.top >= MinHeight
+  if hasSideRows and sideRoom >= minWidth:
+    placeBeside()
     return
 
-  if screen.width < MinWidth:
+  if screen.width < leastWidth:
     return
   let width = min(wantedWidth, screen.width)
-  docPanel.rows = docPanel.wrappedRows(width - BorderSize)
+  docPanel.rows = docPanel.wrappedRows(width - BorderSize, maxRows)
   let
-    wantedHeight = min(docPanel.rows.len, DocPanelMaxVisibleLines) + BorderSize
+    wantedHeight = min(docPanel.rows.len, maxRows) + BorderSize
     # Past the menu as seen from the cursor line, or across that line.
     past =
       if menuIsUnder:
@@ -1737,6 +1755,8 @@ proc fitDocPanel*(
     height = min(wantedHeight, max(pastRoom, acrossRoom))
     area = if isPast: past else: across
   if height < MinHeight:
+    if hasSideRows and sideRoom >= leastWidth:
+      placeBeside()
     return
   docPanel.position = PopupPosition(
     x: clamp(menu.x, 0, screen.width - width),
@@ -1752,11 +1772,12 @@ proc fitDocPanel*(
 
 proc fitCompletionMenu*(
     mgr: CompletionManager,
-    height, minWidth, maxWidth: PopupSize,
+    limits: PopupLimits,
     cursorX, cursorY: int,
     screen: Screen,
     showBorder: bool,
     gap: CursorGap = CursorGap(),
+    docLimits: PopupLimits = PopupLimits(),
 ) =
   ## Place the menu for the screen cursor, set how many entries it shows there,
   ## scroll it to the selection, and place the documentation panel by it. Run
@@ -1766,10 +1787,9 @@ proc fitCompletionMenu*(
     return
   let
     borderSize = if showBorder: 2 else: 0
-    widthLimits =
-      menuWidthLimits(minWidth, maxWidth, DefaultWidthLimits, screen.width, borderSize)
+    widthLimits = menuWidthLimits(limits, DefaultWidthLimits, screen.width, borderSize)
     # A configured maximum is the only limit.
-    maxDetailWidth = if maxWidth.value > 0: widthLimits.max else: MaxDetailWidth
+    maxDetailWidth = if limits.maxWidth.isSet: widthLimits.max else: MaxDetailWidth
   if mgr.menu.columns.isNone:
     mgr.menu.columns = some(mgr.menu.entries.menuColumns)
   # Anchor the popup to the start of the word being completed, not the
@@ -1781,7 +1801,7 @@ proc fitCompletionMenu*(
     screen.width,
     screen.height,
     mgr.menu.entries,
-    max(1, height.toCells(screen.height)),
+    max(1, limits.maxHeight.orElse(cellSize(DefaultMaxVisible)).toCells(screen.height)),
     showBorder,
     screen.bottomReserve,
     widthLimits,
@@ -1793,7 +1813,9 @@ proc fitCompletionMenu*(
   mgr.scrollToSelection()
   if mgr.docPanel.visible:
     let selectedRow = borderSize div 2 + mgr.menu.selectedIndex - mgr.menu.scrollOffset
-    mgr.docPanel.fitDocPanel(mgr.menu.position, screen, selectedRow, cursorY, gap)
+    mgr.docPanel.fitDocPanel(
+      mgr.menu.position, screen, selectedRow, cursorY, gap, docLimits
+    )
 
 proc renderCompletionPopup*(
     termBuffer: var Buffer,

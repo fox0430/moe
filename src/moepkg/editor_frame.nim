@@ -50,9 +50,10 @@ from command_handlers/insert_handler import runAutoTrigger
 
 import
   config, git_cache, render_utils, logger, message_log, debug_viewer, completion,
-  command_completion, popup_render, signature_help, hover_popup, modes,
-  notification_popup, motion, buffer, lsp_integration, editor_window_layout,
-  editor_notify, macro_recording, page_scroll, search_ops, fold_open
+  command_completion, popup_render, popup_limits, editor_codelens, signature_help,
+  hover_popup, modes, notification_popup, motion, buffer, lsp_integration,
+  editor_window_layout, editor_notify, macro_recording, page_scroll, search_ops,
+  fold_open
 import picker/[render, layout, preview, preview_matches, files, grep]
 
 export editor_notify
@@ -265,7 +266,7 @@ proc tickLsp(e: Editor) =
             nlWarning
           else:
             nlInfo
-        e.state.notificationPopup.addNotification(msg, level)
+        e.state.notificationPopup.addNotification(msg, level, nlgLsp)
     elif e.config.notification.screenNotifications and
         e.config.notification.lspScreenNotify:
       e.notify(lspMessages[^1])
@@ -616,9 +617,7 @@ proc updateForFrame*(
     )
 
   # After the layout: the sizes follow the screen cursor.
-  let
-    completionConfig = e.config.autocomplete
-    screen = initScreen(area.width, area.height, e.state.bottomAreaHeight(area.width))
+  let screen = initScreen(area.width, area.height, e.state.bottomAreaHeight(area.width))
   if e.state.mode == EditorMode.Insert:
     let handler = e.handlerManager.insertHandler
     if e.hostPopupMenus:
@@ -626,29 +625,29 @@ proc updateForFrame*(
       handler.completionManager.scrollToSelection()
     else:
       handler.completionManager.fitCompletionMenu(
-        completionConfig.windowMaxHeight,
-        completionConfig.windowMinWidth,
-        completionConfig.windowMaxWidth,
+        e.config.completionLimits,
         e.state.screenCursor.x,
         e.state.screenCursor.y,
         screen,
-        completionConfig.windowBorder,
+        e.config.autocomplete.windowBorder,
         handler.signatureHelpManager.cursorGap(e.state.screenCursor.y, screen),
+        e.config.docPanelLimits,
       )
   if e.state.isCommandOverlay:
     if e.hostPopupMenus:
       e.state.commandCompletionManager.scrollToSelection()
     else:
-      e.state.commandCompletionManager.fitCommandMenu(
-        completionConfig.windowMaxHeight, completionConfig.windowMinWidth,
-        completionConfig.windowMaxWidth, screen,
-      )
+      e.state.commandCompletionManager.fitCommandMenu(e.config.completionLimits, screen)
+  if e.state.lspCache.codeLensPicker.isActive:
+    e.fitCodeLensPicker(screen)
+  e.fitNotificationPopups(area.width, area.height)
   if e.state.lspCache.hoverPopup.isActive():
     e.state.lspCache.hoverPopup.fitHoverPopup(
       e.state.screenCursor.y,
       area.width,
       area.height,
       e.state.bottomAreaHeight(area.width),
+      e.config.hoverLimits,
     )
 
 proc updateForFrame*(e: Editor, buffer: Buffer): bool =
@@ -706,7 +705,8 @@ proc renderOverlays(e: Editor, buffer: var Buffer) =
       let bottomReserve = e.state.bottomAreaHeight(buffer.area.width)
       let popupPos = calculateSignatureHelpPosition(
         anchorX, e.state.screenCursor.y, buffer.area.width, buffer.area.height,
-        sigHelpMgr.display.signature.len, bottomReserve,
+        sigHelpMgr.display.signature.displayWidth, bottomReserve,
+        e.config.signatureHelpLimits,
       )
       renderSignatureHelpPopup(buffer, sigHelpMgr.display, popupPos, true)
 

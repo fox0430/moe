@@ -30,9 +30,7 @@ import ../src/moepkg/lsp/protocol/types as lspTypes
 proc fitThreeRows(mgr: CompletionManager) =
   ## The fit of a frame whose menu shows three entries.
   mgr.fitCompletionMenu(
-    cellSize(3),
-    cellSize(0),
-    cellSize(0),
+    PopupLimits(own: PopupSizes(maxHeight: cellSize(3))),
     0,
     0,
     initScreen(80, 40, 2),

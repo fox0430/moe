@@ -22,9 +22,17 @@
 
 import std/[options, strutils]
 
-type PopupSize* = object
-  value*: int ## Cells, or percent of the screen
-  isPercent*: bool
+type
+  PopupSize* = object
+    value*: int ## Cells, or percent of the screen
+    isPercent*: bool
+
+  PopupSizes* = object ## Sizes as configured in one place, 0 for those left out
+    maxHeight*, minWidth*, maxWidth*: PopupSize
+
+  PopupLimits* = object ## Configured sizes of a popup, without its border
+    own*: PopupSizes ## Of the popup itself; these win
+    shared*: PopupSizes ## Of `[PopupWindow]`
 
 const PopupSizeExpected* =
   "an unquoted integer of cells or a string from \"1%\" to \"100%\""
@@ -34,6 +42,22 @@ func cellSize*(cells: int): PopupSize =
 
 func percentSize*(percent: int): PopupSize =
   PopupSize(value: percent, isPercent: true)
+
+func isSet*(size: PopupSize): bool =
+  size.value > 0
+
+func orElse*(size, fallback: PopupSize): PopupSize =
+  ## `size`, or `fallback` when it is 0.
+  if size.isSet: size else: fallback
+
+func maxHeight*(limits: PopupLimits): PopupSize =
+  limits.own.maxHeight.orElse(limits.shared.maxHeight)
+
+func minWidth*(limits: PopupLimits): PopupSize =
+  limits.own.minWidth.orElse(limits.shared.minWidth)
+
+func maxWidth*(limits: PopupLimits): PopupSize =
+  limits.own.maxWidth.orElse(limits.shared.maxWidth)
 
 func `$`*(size: PopupSize): string =
   if size.isPercent:
@@ -64,8 +88,9 @@ func parsePopupSize*(text: string, minCells: int = 0): Option[PopupSize] =
     return some(cellSize(value))
 
 func toCells*(size: PopupSize, screenCells: int): int =
-  ## The size on a screen of `screenCells`. A share is at least one cell.
+  ## The size on a screen of `screenCells`, and no more than those. A share is
+  ## at least one cell.
   if size.isPercent:
     max(1, screenCells * size.value div 100)
   else:
-    size.value
+    min(size.value, screenCells)

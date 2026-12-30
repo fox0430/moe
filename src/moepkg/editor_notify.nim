@@ -23,7 +23,36 @@
 import std/[options, strutils, sequtils]
 
 import
-  types/editor_types, logger, message_log, notification_popup, buffer, setting_issue
+  types/editor_types,
+  logger,
+  message_log,
+  notification_popup,
+  buffer,
+  setting_issue,
+  render_utils,
+  types/popup_size
+
+export MaxNotifiedLines
+
+proc fitNotificationPopups*(e: Editor, screenWidth, screenHeight: int) =
+  ## Set the sizes of the notification popups for the screen, 0 before the
+  ## first frame.
+  const
+    MinWidth = 10
+    UnknownWidth = 80
+    UnknownHeight = 24
+  let
+    width = if screenWidth > 0: screenWidth else: UnknownWidth
+    height = if screenHeight > 0: screenHeight else: UnknownHeight
+    c = e.config.notification
+    maxWidth = min(width, max(MinWidth, c.popupMaxWidth.toCells(width)))
+  e.state.notificationPopup.fitNotifications(
+    maxWidth = maxWidth,
+    minWidth = min(maxWidth, c.popupMinWidth.toCells(width)),
+    maxRows = c.popupMaxHeight.toCells(height),
+    termHeight = height,
+    bottomReserve = e.state.bottomAreaHeight(width),
+  )
 
 proc notifyPopup*(e: Editor, msg: string, level: NotificationLevel = nlInfo) =
   ## Notify via popup, always logged to message log.
@@ -60,41 +89,6 @@ proc appendStatus*(e: Editor, msg: string) =
     addMessageLog(msg)
     e.showBelowStatus(msg)
 
-const MaxNotifiedLines* = 8
-  ## Rows one report may spend on screen. The first message is always kept,
-  ## however tall it is.
-
-proc droppedLine(count: int): string =
-  "... and " & $count & " more (:messages)"
-
-proc boundedReport(
-    msgs: openArray[string], rows: proc(s: string): int, maxRows = MaxNotifiedLines
-): string =
-  ## As much of `msgs` as fits in `maxRows` rows, with a last line naming what
-  ## was left out. `rows` measures a message on its route (status line clips,
-  ## popup wraps).
-  var
-    shown: seq[string]
-    used = 0
-  for i, msg in msgs:
-    # Every message but the last must leave room for the "and N more" line.
-    let budget =
-      if i == msgs.len - 1:
-        maxRows
-      else:
-        maxRows - rows(droppedLine(msgs.len - i))
-    let cost = rows(msg)
-    if shown.len > 0 and used + cost > budget:
-      break
-    shown.add msg
-    used += cost
-
-  if shown.len == msgs.len:
-    return shown.join("\n")
-
-  shown.add droppedLine(msgs.len - shown.len)
-  shown.join("\n")
-
 proc notifyAll*(
     e: Editor,
     msgs: openArray[string],
@@ -113,14 +107,7 @@ proc notifyAll*(
     addMessageLog(msg)
 
   if e.config.notification.popupNotifications:
-    let mgr = e.state.notificationPopup
-    mgr.addNotification(
-      msgs.boundedReport(
-        proc(s: string): int =
-          mgr.wrappedRowCount(s)
-      ),
-      level,
-    )
+    e.state.notificationPopup.addReport(msgs, level)
   else:
     # A report taller than the status area would lose its head, since the area
     # grows upward and the renderer keeps its last rows. Height 0 means nothing

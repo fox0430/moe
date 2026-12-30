@@ -255,7 +255,11 @@ popupTimeoutMs = 3000                  # Auto-dismiss timeout in milliseconds
 
 popupMaxVisible = 3                    # Maximum simultaneous popup notifications
 
-popupMaxWidth = 60                     # Maximum popup width in characters
+popupMaxHeight = 0                     # Maximum popup height: rows, or "50%" of moe's height (0 = what fits)
+
+popupMinWidth = 0                      # Minimum popup width: columns, or "50%" of moe's width (0 = as wide as the message)
+
+popupMaxWidth = 60                     # Maximum popup width, border included: columns, or "50%" of moe's width
 
 popupBorder = false                    # Show border around popup notifications
 
@@ -317,11 +321,28 @@ windowBorder = true                    # Autocomplete window border
 
 lspOnlyAfterDot = false                # Prefer LSP results after a dot
 
-windowMaxHeight = 10                   # Maximum height of the completion windows: rows, or "50%" of moe's height
+windowMaxHeight = 0                    # Maximum height of the completion windows: rows, or "50%" of moe's height (0 = as in [PopupWindow])
 
-windowMinWidth = 0                     # Minimum width of the completion windows: columns, or "50%" of moe's width (0 = 15, or 20 in Command mode)
+windowMinWidth = 0                     # Minimum width of the completion windows: columns, or "50%" of moe's width (0 = as in [PopupWindow])
 
-windowMaxWidth = 0                     # Maximum width of the completion windows: columns, or "50%" of moe's width (0 = 80, or 60 in Command mode)
+windowMaxWidth = 0                     # Maximum width of the completion windows: columns, or "50%" of moe's width (0 = as in [PopupWindow])
+
+docWindowMaxHeight = 0                 # Maximum height of the documentation window: rows, or "50%" of moe's height (0 = as in [PopupWindow])
+
+docWindowMinWidth = 0                  # Minimum width of the documentation window: columns, or "50%" of moe's width (0 = as in [PopupWindow])
+
+docWindowMaxWidth = 0                  # Maximum width of the documentation window: columns, or "50%" of moe's width (0 = as in [PopupWindow])
+
+[PopupWindow]
+
+# Sizes shared by the popup windows, each a number of cells or a share of the
+# screen such as "50%" (0 = the default of each window). A window's own setting
+# wins over them. The picker and the notifications have only their own.
+maxHeight = 0                          # Maximum height
+
+minWidth = 0                           # Minimum width
+
+maxWidth = 0                           # Maximum width
 
 [AutoSave]
 
@@ -396,6 +417,8 @@ showHiddenFiles = false                # Also list hidden files, .git included, 
 showIgnoredFiles = false               # Also list files that .gitignore and the like leave out in the files, grep_string and live_grep pickers
 followSymlinks = false                 # Follow symbolic links in the files, grep_string and live_grep pickers
 ignore = []                            # Globs to leave out of the files, grep_string and live_grep pickers (rg --glob format), e.g. ["build/", "*.min.js"]; a leading ! is refused (write "\\!name" in TOML for a name starting with !)
+windowHeight = 0                       # Height of the picker: rows, or "50%" of moe's height (0 = 80%)
+windowWidth = 0                        # Width of the picker: columns, or "50%" of moe's width (0 = 80%)
 
 [StartUp.FileOpen]
 autoSplit = true                       # Auto-split on startup when opening multiple files
@@ -625,6 +648,10 @@ autoHoverDelay = 300                   # Delay in ms before auto hover shows
 
 enable = true                          # Enable signature help
 
+windowMinWidth = 0                     # Minimum width of the window: columns, or "50%" of moe's width (0 = as in [PopupWindow])
+
+windowMaxWidth = 0                     # Maximum width of the window: columns, or "50%" of moe's width (0 = as in [PopupWindow])
+
 [Lsp.DocumentFormatting]
 
 enable = true                          # Enable document formatting
@@ -644,6 +671,12 @@ enable = true                          # Enable document symbols
 [Lsp.Hover]
 
 enable = true                          # Enable hover information
+
+windowMaxHeight = 0                    # Maximum height of the window: rows, or "50%" of moe's height (0 = as in [PopupWindow])
+
+windowMinWidth = 0                     # Minimum width of the window: columns, or "50%" of moe's width (0 = as in [PopupWindow])
+
+windowMaxWidth = 0                     # Maximum width of the window: columns, or "50%" of moe's width (0 = as in [PopupWindow])
 
 [Lsp.InlayHint]
 
@@ -668,6 +701,12 @@ enable = true                          # Enable document links
 [Lsp.CodeLens]
 
 enable = false                         # Enable code lens
+
+windowMaxHeight = 0                    # Maximum height of the list of lenses: rows, or "50%" of moe's height (0 = as in [PopupWindow])
+
+windowMinWidth = 0                     # Minimum width of the list of lenses: columns, or "50%" of moe's width (0 = as in [PopupWindow])
+
+windowMaxWidth = 0                     # Maximum width of the list of lenses: columns, or "50%" of moe's width (0 = as in [PopupWindow])
 
 [Lsp.Rename]
 

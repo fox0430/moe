@@ -541,6 +541,27 @@ suite "LspIntegration - Signature Help":
     check info.stop == 21
     check label[info.start ..< info.stop] == "b: string"
 
+  test "getParameterInfo counts characters, whichever way the label is given":
+    # "𝕏" is 4 bytes and 2 UTF-16 units.
+    const Label = "f(𝕏 引数, 引数二)"
+
+    proc info(first, second: ParameterInformation): auto =
+      getParameterInfo(
+        SignatureHelp(
+          signatures:
+            @[SignatureInformation(label: Label, parameters: some(@[first, second]))],
+          activeParameter: some(1),
+        )
+      )
+
+    let
+      byLabel = ParameterInformation(label: "引数二")
+      byOffsets = ParameterInformation(labelOffsets: some((start: 9, stop: 12)))
+    check info(ParameterInformation(label: "𝕏 引数"), byLabel) == (Label, 8, 11)
+    check info(ParameterInformation(label: "𝕏 引数"), byOffsets) == (Label, 8, 11)
+    check info(ParameterInformation(labelOffsets: some((start: 2, stop: 7))), byLabel) ==
+      (Label, 8, 11)
+
 suite "LspIntegration - newLspIntegration":
   privateAccess(LspIntegration)
 

@@ -29,7 +29,7 @@ import pkg/chronos
 import
   ../[
     editor, key_bindings, buffer, types, command_line, command_completion,
-    unicode_utils, key_router, prompt_line, render_utils, popup_render,
+    unicode_utils, key_router, prompt_line, render_utils, popup_render, popup_limits,
   ]
 import editor_ops, result_processor, theme_preview
 import ex_range
@@ -378,9 +378,7 @@ proc handleCommandModeKeyCombo*(e: Editor, keyCombo: KeyCombo): ReplayOutcome =
       keyCombo.special in {skPageUp, skPageDown}:
     if not e.hostPopupMenus:
       mgr.fitCommandMenu(
-        e.config.autocomplete.windowMaxHeight,
-        e.config.autocomplete.windowMinWidth,
-        e.config.autocomplete.windowMaxWidth,
+        e.config.completionLimits,
         initScreen(
           e.screenSize.width,
           e.screenSize.height,

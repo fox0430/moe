@@ -1056,13 +1056,13 @@ const PickerIntro* =
   "'ignorecase' and 'smartcase' decide the case as for `/`. Until the hits of the\n" &
   "regex typed come, Enter beeps rather than open an earlier regex's hit. One in\n" &
   "error leaves the earlier hits listed and says why. Beside the list, or under it\n" &
-  "on a narrow screen, the selected item's file shows: its buffer as it is, or the\n" &
+  "in a narrow picker, the selected item's file shows: its buffer as it is, or the\n" &
   "start of the file once the selection rests on it, a hit's line in the middle.\n" &
   "For `grep_string` and `live_grep` it lights the matches of the search listed, in\n" &
   "place of those of 'hlsearch', and for no source the uses of the word under the\n" &
   "cursor. Hits are of the files as saved, so in a buffer that differs from its\n" &
   "file a hit's line may have moved, as the preview's title then says. With\n" &
-  "`[Picker] preview = false` none shows, nor on a screen too small for it, and\n" &
+  "`[Picker] preview = false` none shows, nor in a picker too low for it, and\n" &
   "Shift-Down and Shift-Up then recall the query history as on the command line.\n" &
   "With `[Picker] fuzzy = false` each word of the query matches only unbroken and\n" &
   "the list keeps the source's order. With\n" &

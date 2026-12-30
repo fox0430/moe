@@ -309,6 +309,7 @@ suite "renderConfig - enum popup border":
       skip()
     else:
       check configState.isEnumPopupOpen()
+      e.fitEnumPopup(e.activeWindow, true, buffer.area.height)
       e.renderConfig(buffer, e.activeWindow, true, true)
 
       # Every vertical border character must use the border background, never
@@ -337,6 +338,7 @@ suite "renderConfig - enum popup border":
       setThemeColors(saved)
     let configState = e.openEnumPopupOnFirstEnum()
     require not configState.isNil
+    e.fitEnumPopup(e.activeWindow, true, buffer.area.height)
     e.renderConfig(buffer, e.activeWindow, true, true)
 
     var frameCells, italicCells = 0
@@ -357,6 +359,7 @@ suite "renderConfig - enum popup border":
     if configState.isNil:
       skip()
     else:
+      e.fitEnumPopup(e.activeWindow, true, buffer.area.height)
       e.renderConfig(buffer, e.activeWindow, true, true)
 
       # The highlight itself must still be drawn (on the content cells), and it

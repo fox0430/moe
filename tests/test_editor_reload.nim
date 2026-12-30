@@ -277,7 +277,7 @@ suite "editor_reload - externally deleted file":
     e.maybeReloadExternallyModifiedFile()
 
     check e.state.notificationPopup.queue.len == 1
-    check "deleted" in e.state.notificationPopup.queue[0].message
+    check "deleted" in e.state.notificationPopup.queue[0].messages[0]
     check bufB.externalDeleteWarned
 
   test "does not warn for a file that never existed":

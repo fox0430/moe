@@ -29,12 +29,13 @@ type
     hpsActive ## Hover popup is being displayed
 
   HoverPopupDisplay* = object ## Hover popup display state
-    lines*: seq[string] ## Text lines to display (split by \n)
+    text*: seq[string] ## The lines of the text, unwrapped
+    lines*: seq[string] ## The rows to display: `text`, wrapped in an auto hover
     scrollOffset*: int ## Current vertical scroll offset (first visible line)
     horizontalOffset*: int ## Current horizontal scroll offset (first visible column)
     maxVisibleLines*: int ## Maximum number of visible lines
     maxVisibleWidth*: int ## Maximum visible width (set during position calculation)
-    cachedMaxLineWidth*: int ## Cached max line width (computed in show())
+    cachedMaxLineWidth*: int ## Cached max width of `lines`
 
   HoverPopupManager* = ref object ## Manages hover popup state
     state*: HoverPopupState

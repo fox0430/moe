@@ -2939,6 +2939,8 @@ suite "Editor - lspForcePopup":
     check e.state.notificationPopup.queue[1].level == nlWarning
     check e.state.notificationPopup.queue[2].level == nlInfo
     check e.state.notificationPopup.queue[3].level == nlInfo
+    for item in e.state.notificationPopup.queue:
+      check item.log == nlgLsp
 
   test "lspForcePopup disabled falls back to normal notify":
     let e = createTestEditor()

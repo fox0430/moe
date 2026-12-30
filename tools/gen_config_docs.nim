@@ -151,6 +151,7 @@ defineSections:
   ("DiffViewer", cfg.diffViewer, DiffViewerConfig)
   ("Picker", cfg.picker, PickerConfig)
   ("Autocomplete", cfg.autocomplete, AutocompleteConfig)
+  ("PopupWindow", cfg.popupWindow, PopupWindowConfig)
   ("AutoSave", cfg.autoSave, AutoSaveConfig)
   ("SmoothScroll", cfg.smoothScroll, SmoothScrollConfig)
   ("StatusLine", cfg.statusLine, StatusLineConfig)

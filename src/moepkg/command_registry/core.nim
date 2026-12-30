@@ -26,7 +26,7 @@ import pkg/results
 import
   ../[
     types, motion, key_bindings, config, logger, notification_popup, unicode_utils,
-    fold_open, register_names, visual_selection, modes,
+    fold_open, register_names, visual_selection, modes, message_log,
   ]
 import ../buffer/[core, undo]
 from ../command_handlers/visual_commands import
@@ -266,9 +266,10 @@ proc notificationConfig*(ctx: CommandContext): NotificationConfig =
   ctx.state.config.notification
 
 proc notify*(ctx: CommandContext, msg: string, level: NotificationLevel = nlInfo) =
-  ## Send a notification via popup or status line based on config.
+  ## Send a notification via popup or status line based on config. Always logged.
   if ctx.notificationConfig.popupNotifications:
     ctx.state.notificationPopup.addNotification(msg, level)
+    addMessageLog(msg)
   else:
     ctx.state.statusMessage = msg
 

@@ -592,11 +592,24 @@ type
       cfgDocDescription:
         "Maximum number of simultaneous popup notifications (minimum: 1)"
     .}: int
+    popupMaxHeight* {.
+      cfg,
+      cfgMin: 0,
+      cfgDocDescription:
+        "Maximum height of a popup: a number of rows, or a share of the height of moe such as \"50%\" (0 = what the screen has room for, a report of several messages getting 8 rows at most). The border is not counted"
+    .}: PopupSize
+    popupMinWidth* {.
+      cfg,
+      cfgMin: 0,
+      cfgDocDescription:
+        "Minimum width of a popup: a number of columns, or a share of the width of moe such as \"50%\" (0 = as wide as the message). The border or margin is counted, as in `popupMaxWidth`, which takes precedence"
+    .}: PopupSize
     popupMaxWidth* {.
       cfg,
       cfgMin: 10,
-      cfgDocDescription: "Maximum popup width in characters (minimum: 10)"
-    .}: int
+      cfgDocDescription:
+        "Maximum width of a popup: a number of columns (minimum: 10), or a share of the width of moe such as \"50%\". The border or margin is counted. A share of less than 10 columns counts as 10"
+    .}: PopupSize
     popupBorder* {.cfg, cfgDocDescription: "Show border around popup notifications".}:
       bool
 
@@ -655,6 +668,18 @@ type
       cfgDocDescription:
         "Globs of files and directories to leave out of the files picker, and out of grep_string and live_grep, in the format of rg's --glob (gitignore globs, with {a,b} alternatives). Those files stay out even with showHiddenFiles or showIgnoredFiles; a glob starting with ! is refused (write \\! for a name starting with !; in TOML, write \"\\\\!name\" in a basic string or '\\!name' in a literal string)"
     .}: seq[string]
+    windowHeight* {.
+      cfg,
+      cfgMin: 0,
+      cfgDocDescription:
+        "Height of the picker: a number of rows, or a share of the height of moe such as \"50%\" (0 = 80% of the room above the status line). The border is not counted. Less than 4 rows counts as 4. The preview shows under the list only with 12 rows or more"
+    .}: PopupSize
+    windowWidth* {.
+      cfg,
+      cfgMin: 0,
+      cfgDocDescription:
+        "Width of the picker: a number of columns, or a share of the width of moe such as \"50%\" (0 = 80%). The border is not counted. Less than 22 columns counts as 22. The preview shows beside the list with 94 columns or more, else under it"
+    .}: PopupSize
 
   # Autocomplete settings
   AutocompleteConfig* {.cfgSection: "Autocomplete".} = object
@@ -667,21 +692,60 @@ type
     .}: bool
     windowMaxHeight* {.
       cfg,
-      cfgMin: 1,
+      cfgMin: 0,
       cfgDocDescription:
-        "Maximum height of the completion windows, in Insert and Command mode: a number of rows (1 or more), or a share of the height of moe such as \"50%\". The border is not counted, and the window never grows past the room on the screen"
+        "Maximum height of the completion windows, in Insert and Command mode: a number of rows, or a share of the height of moe such as \"50%\" (0 = `maxHeight` of `[PopupWindow]`, or 10 rows when that is 0 too). The border is not counted, and the window never grows past the room on the screen"
     .}: PopupSize
     windowMinWidth* {.
       cfg,
       cfgMin: 0,
       cfgDocDescription:
-        "Minimum width of the completion windows, in Insert and Command mode: a number of columns, or a share of the width of moe such as \"50%\" (0 = 15 columns, or 20 in Command mode). The border is not counted. Set it to the same value as `windowMaxWidth` for a fixed width"
+        "Minimum width of the completion windows, in Insert and Command mode: a number of columns, or a share of the width of moe such as \"50%\" (0 = `minWidth` of `[PopupWindow]`, or 15 columns, 20 in Command mode, when that is 0 too). The border is not counted. Set it to the same value as `windowMaxWidth` for a fixed width"
     .}: PopupSize
     windowMaxWidth* {.
       cfg,
       cfgMin: 0,
       cfgDocDescription:
-        "Maximum width of the completion windows, in Insert and Command mode: a number of columns, or a share of the width of moe such as \"50%\" (0 = 80 columns, or 60 in Command mode, or `windowMinWidth` when that is wider; with 0, the details in Insert mode also get 30 columns at most when the window is sized). It takes precedence over `windowMinWidth`. The border is not counted, and the window never grows past the screen"
+        "Maximum width of the completion windows, in Insert and Command mode: a number of columns, or a share of the width of moe such as \"50%\" (0 = `maxWidth` of `[PopupWindow]`; when that is 0 too, 80 columns, or 60 in Command mode, or the minimum width when that is wider, and the details in Insert mode get 30 columns at most when the window is sized). It takes precedence over the minimum width. The border is not counted, and the window never grows past the screen"
+    .}: PopupSize
+    docWindowMaxHeight* {.
+      cfg,
+      cfgMin: 0,
+      cfgDocDescription:
+        "Maximum height of the documentation window next to the completion window: a number of rows, or a share of the height of moe such as \"50%\" (0 = `maxHeight` of `[PopupWindow]`, or 10 rows). The border is not counted"
+    .}: PopupSize
+    docWindowMinWidth* {.
+      cfg,
+      cfgMin: 0,
+      cfgDocDescription:
+        "Minimum width of the documentation window: a number of columns, or a share of the width of moe such as \"50%\" (0 = `minWidth` of `[PopupWindow]`, or 20 columns). The border is not counted. The window gets narrower where the screen has no room for it"
+    .}: PopupSize
+    docWindowMaxWidth* {.
+      cfg,
+      cfgMin: 0,
+      cfgDocDescription:
+        "Maximum width of the documentation window: a number of columns, or a share of the width of moe such as \"50%\" (0 = `maxWidth` of `[PopupWindow]`, or 60 columns). The border is not counted"
+    .}: PopupSize
+
+  # Sizes shared by the popup windows
+  PopupWindowConfig* {.cfgSection: "PopupWindow".} = object
+    maxHeight* {.
+      cfg,
+      cfgMin: 0,
+      cfgDocDescription:
+        "Maximum height of the popup windows: a number of rows, or a share of the height of moe such as \"50%\" (0 = the default of each window). The border is not counted. It applies to the completion, documentation, hover and Code Lens windows and the list of values in Config mode, each unless its own setting is given. The picker and the notifications have only their own settings"
+    .}: PopupSize
+    minWidth* {.
+      cfg,
+      cfgMin: 0,
+      cfgDocDescription:
+        "Minimum width of the popup windows, signature help included: a number of columns, or a share of the width of moe such as \"50%\" (0 = the default of each window). The border is not counted"
+    .}: PopupSize
+    maxWidth* {.
+      cfg,
+      cfgMin: 0,
+      cfgDocDescription:
+        "Maximum width of the popup windows, signature help included: a number of columns, or a share of the width of moe such as \"50%\" (0 = the default of each window). It takes precedence over `minWidth`, but a window's own minimum width raises it for that window. The border is not counted"
     .}: PopupSize
 
   # Auto save settings
@@ -932,6 +996,44 @@ type
       cfgDocDescription: "Delay in milliseconds before auto hover shows (0 = no delay)"
     .}: int
 
+  # LSP feature with a popup window
+  LspPopupConfig* = object
+    enable* {.cfg, cfgDocDescription: "Enable {}".}: bool
+    windowMaxHeight* {.
+      cfg,
+      cfgMin: 0,
+      cfgDocDescription:
+        "Maximum height of the window: a number of rows, or a share of the height of moe such as \"50%\" (0 = `maxHeight` of `[PopupWindow]`, or the default of the window). The border is not counted"
+    .}: PopupSize
+    windowMinWidth* {.
+      cfg,
+      cfgMin: 0,
+      cfgDocDescription:
+        "Minimum width of the window: a number of columns, or a share of the width of moe such as \"50%\" (0 = `minWidth` of `[PopupWindow]`, or the default of the window). The border is not counted"
+    .}: PopupSize
+    windowMaxWidth* {.
+      cfg,
+      cfgMin: 0,
+      cfgDocDescription:
+        "Maximum width of the window: a number of columns, or a share of the width of moe such as \"50%\" (0 = `maxWidth` of `[PopupWindow]`, or the default of the window). It takes precedence over the minimum width. The border is not counted"
+    .}: PopupSize
+
+  # LSP signature help, whose window is one row high
+  LspSignatureHelpConfig* = object
+    enable* {.cfg, cfgDocDescription: "Enable {}".}: bool
+    windowMinWidth* {.
+      cfg,
+      cfgMin: 0,
+      cfgDocDescription:
+        "Minimum width of the window: a number of columns, or a share of the width of moe such as \"50%\" (0 = `minWidth` of `[PopupWindow]`, or the default of the window). The border is not counted"
+    .}: PopupSize
+    windowMaxWidth* {.
+      cfg,
+      cfgMin: 0,
+      cfgDocDescription:
+        "Maximum width of the window: a number of columns, or a share of the width of moe such as \"50%\" (0 = `maxWidth` of `[PopupWindow]`, or the default of the window). It takes precedence over the minimum width. The border is not counted"
+    .}: PopupSize
+
   # LSP feature with openWindow option
   LspOpenWindowConfig* = object
     enable* {.cfg, cfgDocDescription: "Enable {}".}: bool
@@ -978,7 +1080,7 @@ type
       LspDiagnosticsConfig
     signatureHelp* {.
       cfgSubSection: "SignatureHelp", cfgDocDescription: "LSP Signature Help"
-    .}: LspFeatureConfig
+    .}: LspSignatureHelpConfig
     documentFormatting* {.
       cfgSubSection: "DocumentFormatting", cfgDocDescription: "LSP Document Formatting"
     .}: LspFeatureConfig
@@ -991,7 +1093,7 @@ type
     documentSymbol* {.
       cfgSubSection: "DocumentSymbol", cfgDocDescription: "LSP Document Symbol"
     .}: LspFeatureConfig
-    hover* {.cfgSubSection: "Hover", cfgDocDescription: "LSP Hover".}: LspFeatureConfig
+    hover* {.cfgSubSection: "Hover", cfgDocDescription: "LSP Hover".}: LspPopupConfig
     inlayHint* {.cfgSubSection: "InlayHint", cfgDocDescription: "LSP Inlay Hint".}:
       LspFeatureConfig
     references* {.
@@ -1007,7 +1109,7 @@ type
       cfgSubSection: "DocumentLink", cfgDocDescription: "LSP Document Link"
     .}: LspFeatureConfig
     codeLens* {.cfgSubSection: "CodeLens", cfgDocDescription: "LSP Code Lens".}:
-      LspFeatureConfig
+      LspPopupConfig
     rename* {.cfgSubSection: "Rename", cfgDocDescription: "LSP Rename".}:
       LspFeatureConfig
     semanticTokens* {.
@@ -1168,6 +1270,7 @@ type
     diffViewer*: DiffViewerConfig
     picker*: PickerConfig
     autocomplete*: AutocompleteConfig
+    popupWindow*: PopupWindowConfig
     autoSave*: AutoSaveConfig
     persist*: PersistConfig
     git*: GitConfig

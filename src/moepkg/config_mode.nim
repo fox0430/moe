@@ -294,6 +294,7 @@ proc closeEnumPopup*(state: ConfigModeState) =
   ## Close the enum selection popup without applying
   state.enumPopupOpen = false
   state.enumPopupIndex = 0
+  state.enumPopupScroll = 0
 
 proc clearKeySequence*(state: ConfigModeState) =
   ## Forget a half-typed `gg` or double Escape.

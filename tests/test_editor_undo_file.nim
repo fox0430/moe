@@ -223,7 +223,7 @@ suite "Editor - undofile":
       checkpoint how & ": " & e.state.statusMessage
       check "Undo history not saved" notin e.state.statusMessage
       check e.state.notificationPopup.queue.len == 1
-      check "Undo history not saved" in e.state.notificationPopup.queue[0].message
+      check "Undo history not saved" in e.state.notificationPopup.queue[0].messages[0]
 
   test "a warning of the undofile leaves what the status line says":
     let dir = scratch("below")

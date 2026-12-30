@@ -19,7 +19,10 @@
 
 import std/unittest
 
-import ../src/moepkg/[types, message_log, editor, config, editor_notify]
+import pkg/celina
+
+import
+  ../src/moepkg/[types, message_log, editor, config, editor_notify, buffer, handler]
 
 suite "message_log - Message Log":
   setup:
@@ -211,6 +214,21 @@ suite "message_log - notify":
     e.notify("hook failed", nlError)
 
     check getMessageLog() == @["hook failed"]
+
+  test "A yank and a delete shown as popups are recorded once":
+    let e = newEditor(newEditorConfig())
+    e.config.notification.popupNotifications = true
+    e.config.clipboard.enable = false
+    discard e.activeBuffer.insertText(BufferPosition(line: 0, column: 0), "a\nb")
+    clearMessageLog()
+
+    for key in ["y", "y", "d", "d"]:
+      discard e.handleEvent(
+        Event(kind: EventKind.Key, key: KeyEvent(code: KeyCode.Char, char: key))
+      )
+
+    check getMessageLog() == @["Yanked 1 line(s)", "Deleted 1 line(s)"]
+    check e.state.notificationPopup.queue.len == 2
 
   test "Clearing the status line is not a message":
     let e = newEditor(newEditorConfig())

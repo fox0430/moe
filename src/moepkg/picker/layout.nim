@@ -21,6 +21,7 @@
 ## so the drawing, the screen cursor and the list's scroll agree.
 
 import ../unicode_utils
+import ../types/popup_size
 
 type
   PickerRect* = object
@@ -39,30 +40,48 @@ const
   PickerSizeRatio = 0.8
   PickerMinWidth = 24
   PickerMinHeight = 6
-  PreviewBesideMinWidth = 120
-    ## The screen's width to have the preview beside, telescope's cutoff
+  PreviewBesideMinWidth = 96
+    ## The box's width to have the preview beside: the default one on a screen
+    ## of 120, telescope's cutoff
   PreviewUnderMinHeight = 14 ## The box's height to have the preview under
   PreviewWidthRatio = 0.55 ## As telescope's horizontal layout
   PreviewUnderListRatio = 0.5 ## Of the rows under the prompt, for the list
   PromptMark* = "> "
 
 proc pickerLayout*(
-    width, height, bottomReserve: int, countWidth = 0, preview = false
+    width, height, bottomReserve: int,
+    countWidth = 0,
+    preview = false,
+    boxWidth, boxHeight = PopupSize(),
 ): PickerLayout =
   ## A box in the middle of the screen above the command line and the status
   ## line (`bottomReserve` rows): the prompt on top, the list under it, and
   ## with `preview` the preview right of them on a wide screen, under the list
   ## on a narrower one, or nowhere on a small one. `countWidth` is the width
-  ## of the count the prompt's row ends with.
+  ## of the count the prompt's row ends with. `boxWidth` and `boxHeight`
+  ## are the configured size without the border, 0 for a share of the screen.
+  ## The sizes shared by the popups are not for the picker: it fills its size,
+  ## so one meant for small popups would shrink it.
+  const BorderSize = 2
   let
     room = max(0, height - bottomReserve)
-    w = min(width, max(PickerMinWidth, int(width.float * PickerSizeRatio)))
-    h = min(room, max(PickerMinHeight, int(room.float * PickerSizeRatio)))
+    wantedWidth =
+      if boxWidth.isSet:
+        boxWidth.toCells(width) + BorderSize
+      else:
+        int(width.float * PickerSizeRatio)
+    wantedHeight =
+      if boxHeight.isSet:
+        boxHeight.toCells(height) + BorderSize
+      else:
+        int(room.float * PickerSizeRatio)
+    w = min(width, max(PickerMinWidth, wantedWidth))
+    h = min(room, max(PickerMinHeight, wantedHeight))
     x = max(0, (width - w) div 2)
     y = max(0, (room - h) div 2)
     innerX = x + 1
     innerWidth = max(0, w - 2)
-    beside = preview and width >= PreviewBesideMinWidth
+    beside = preview and w >= PreviewBesideMinWidth
     under = preview and not beside and h >= PreviewUnderMinHeight
     previewWidth =
       if beside:

@@ -108,6 +108,8 @@ proc pickerScreenLayout*(state: EditorState, width, height: int): PickerLayout =
     state.bottomAreaHeight(width),
     countWidth = (if s.isNil: 0 else: s.pickerCountWidth),
     preview = state.showsPickerPreview,
+    boxWidth = state.config.picker.windowWidth,
+    boxHeight = state.config.picker.windowHeight,
   )
 
 proc drawText(

@@ -870,7 +870,8 @@ rustAnalyzerRunSingle = "yes"
       check not vr.hasErrors
       for name, value in fieldPairs(config.lsp):
         when value is LspFeatureConfig or value is LspOpenWindowConfig or
-            value is LspDiagnosticsConfig:
+            value is LspDiagnosticsConfig or value is LspPopupConfig or
+            value is LspSignatureHelpConfig:
           if value.enable != want:
             echo "Lsp feature table not loaded: " & name
           check value.enable == want
@@ -1546,12 +1547,12 @@ enable = 1
     check again.autocomplete.windowMaxWidth == cellSize(40)
 
   test "Invalid completion window sizes keep the defaults":
-    for value in ["0", "-1", "1.5", "true", "\"0%\"", "\"120%\"", "\"10\"", "\"x\""]:
+    for value in ["-1", "1.5", "true", "\"0%\"", "\"120%\"", "\"10\"", "\"x\""]:
       let (config, vr) =
         loadFromTomlString("[Autocomplete]\nwindowMaxHeight = " & value)
       check vr.hasErrors
       check "Autocomplete.windowMaxHeight" in vr.errors[0].name
-      check config.autocomplete.windowMaxHeight == cellSize(10)
+      check config.autocomplete.windowMaxHeight == cellSize(0)
 
   test "A quoted number of cells is told to drop the quotes":
     let (_, vr) = loadFromTomlString("[Autocomplete]\nwindowMaxHeight = \"10\"")
@@ -7253,7 +7254,8 @@ suite "Config - Lsp feature tables round-trip":
     # serializer shows up as a value reverting on reload.
     for name, value in fieldPairs(config.lsp):
       when value is LspFeatureConfig or value is LspOpenWindowConfig or
-          value is LspDiagnosticsConfig:
+          value is LspDiagnosticsConfig or value is LspPopupConfig or
+          value is LspSignatureHelpConfig:
         value.enable = not value.enable
     config.lsp.definition.openWindow = true
     config.lsp.diagnostics.autoHoverDelay = 42
@@ -7270,7 +7272,8 @@ suite "Config - Lsp feature tables round-trip":
     check not vr.hasErrors
     for name, saved, reloaded in fieldPairs(config.lsp, loaded.lsp):
       when saved is LspFeatureConfig or saved is LspOpenWindowConfig or
-          saved is LspDiagnosticsConfig:
+          saved is LspDiagnosticsConfig or saved is LspPopupConfig or
+          saved is LspSignatureHelpConfig:
         if saved != reloaded:
           echo "Lsp feature table did not round-trip: " & name
         check saved == reloaded

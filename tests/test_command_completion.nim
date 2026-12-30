@@ -37,7 +37,9 @@ proc triggerBuiltinArgCompletion(
 
 proc fitThreeRows(mgr: CommandCompletionManager) =
   ## The fit of a frame whose menu shows three entries.
-  mgr.fitCommandMenu(cellSize(3), cellSize(0), cellSize(0), initScreen(80, 40, 2))
+  mgr.fitCommandMenu(
+    PopupLimits(own: PopupSizes(maxHeight: cellSize(3))), initScreen(80, 40, 2)
+  )
 
 suite "CommandCompletion - extractCommandPrefix":
   test "Extract prefix from simple command :wq":
