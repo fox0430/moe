@@ -5820,3 +5820,311 @@ suite "renderWindow - Current word over the rows shown":
     check wordCells("ab ab ab", "ab", wrap = false, width = 3, leftCell = 1) == @["W.W"]
     check wordCells("あい ab", "あい", wrap = false, width = 4, leftCell = 1) ==
       @["WWW"]
+
+suite "renderWindow - 16 colors":
+  setup:
+    let
+      e = createTestEditor()
+      (savedMode, savedColors) = (globalColorMode, themeColors)
+    var colors = themeColors
+    for index in EditorColorPairIndex:
+      colors[index].foreground.rgb = color.rgb("#ffffff")
+      colors[index].background.rgb = color.rgb("#000000")
+
+  teardown:
+    setColorMode(savedMode)
+    setThemeColors(savedColors)
+
+  proc drawn(
+      e: Editor, line: string, lineCtx: LineStyleContext, ctx: RenderContext
+  ): Buffer =
+    result = createTestBuffer()
+    e.renderLineSegmentWithSelection(
+      e.activeBuffer, result, line, 0, 0, 0, 0, ctx, LinePrecomputed(lineCtx: lineCtx)
+    )
+
+  test "Highlights show over a conflict's and the current row's background":
+    let blue = color.rgb("#0000ff")
+    for index in [
+      EditorColorPairIndex.selectArea, EditorColorPairIndex.yankHighlight,
+      EditorColorPairIndex.searchResult, EditorColorPairIndex.currentWord,
+      EditorColorPairIndex.gitConflictOurs, EditorColorPairIndex.currentFile,
+    ]:
+      colors[index].background.rgb = blue
+    setColorMode(cmk16color)
+    setThemeColors(colors)
+    let
+      cols = @[ColumnRange(startCol: 0, endCol: 1)]
+      selection = VisualSelection(
+        active: true,
+        kind: vskChar,
+        start: BufferPosition(line: 0, column: 0),
+        current: BufferPosition(line: 0, column: 0),
+      )
+    for onConflict in [false, true]:
+      for kind in 0 .. 3:
+        var lineCtx = LineStyleContext(lineEnd: 2)
+        if onConflict:
+          lineCtx.lineConflict = cmkOurs
+          lineCtx.useTwoColor = true
+        else:
+          lineCtx.isCursorLine = true
+          lineCtx.cursorLineColor = some(EditorColorPairIndex.currentFile)
+        var ctx = RenderContext(windowRightEdge: 10)
+        case kind
+        of 0:
+          ctx.selection = selection
+        of 1:
+          ctx.selection = selection
+          lineCtx.selectionIsYank = true
+        of 2:
+          lineCtx.searchRanges = cols
+        else:
+          lineCtx.wordRanges = cols
+        checkpoint $onConflict & " " & $kind
+        let buffer = e.drawn("ab", lineCtx, ctx)
+        check buffer[1, 0].style.bg == blue.toColorValue
+        check buffer[5, 0].style.bg == blue.toColorValue
+        check buffer[0, 0].style.bg notin
+          [blue.toColorValue, color.rgb("#000000").toColorValue]
+
+  test "Highlights show over the cursor column's background":
+    let blue = color.rgb("#0000ff")
+    for index in [
+      EditorColorPairIndex.searchResult, EditorColorPairIndex.selectArea,
+      EditorColorPairIndex.currentColumnBg,
+    ]:
+      colors[index].background.rgb = blue
+    setColorMode(cmk16color)
+    setThemeColors(colors)
+    e.showCursorColumn = true
+    # Over text, over the line break, and over the last cell of a full row.
+    for (cell, right) in [(1, 10), (2, 10), (1, 2)]:
+      let
+        match = if right == 2: 2 else: cell
+        lineCtx = LineStyleContext(
+          lineEnd: 2, searchRanges: @[ColumnRange(startCol: match, endCol: match)]
+        )
+      for cursorCell in [0, cell]:
+        checkpoint $cell & " " & $right & " " & $cursorCell
+        let buffer = e.drawn(
+          "ab",
+          lineCtx,
+          RenderContext(windowRightEdge: right, cursorDisplayCol: cursorCell),
+        )
+        check buffer[cell, 0].style.bg != color.rgb("#000000").toColorValue
+        check (buffer[cell, 0].style.bg == blue.toColorValue) == (cursorCell != cell)
+
+  test "An invalid byte is readable in a search match of its color":
+    let red = color.rgb("#ff0000")
+    colors[EditorColorPairIndex.invalidByte].foreground.rgb = red
+    colors[EditorColorPairIndex.searchResult].background.rgb = red
+    setColorMode(cmk16color)
+    setThemeColors(colors)
+    let lineCtx =
+      LineStyleContext(lineEnd: 1, searchRanges: @[ColumnRange(startCol: 0, endCol: 1)])
+    let buffer = e.drawn("\xe3", lineCtx, RenderContext(windowRightEdge: 10))
+    check buffer[0, 0].symbol == "<"
+    check buffer[0, 0].style.bg == red.toColorValue
+    check buffer[0, 0].style.fg != red.toColorValue
+
+  test "Syntax text of the cursor line's color is readable on it":
+    let grey = color.rgb("#606060")
+    colors[EditorColorPairIndex.keyword].foreground.rgb = grey
+    colors[EditorColorPairIndex.currentLineBg].background.rgb = grey
+    setColorMode(cmk16color)
+    setThemeColors(colors)
+    e.showCursorLine = true
+    e.showSyntax = true
+    discard e.activeBuffer.insertText(BufferPosition(line: 0, column: 0), "ab")
+    e.activeBuffer.highlight = Highlight(
+      colorSegments: @[
+        ColorSegment(
+          firstRow: 0,
+          firstColumn: 0,
+          lastRow: 0,
+          lastColumn: 1,
+          color: EditorColorPairIndex.keyword,
+        )
+      ]
+    )
+    for isCursorLine in [false, true]:
+      let
+        lineCtx = LineStyleContext(
+          lineEnd: 2, isCursorLine: isCursorLine, colors: e.activeBuffer.rowColors(0)
+        )
+        buffer = e.drawn(
+          "ab",
+          lineCtx,
+          RenderContext(windowRightEdge: 10, windowMode: EditorMode.Normal),
+        )
+      check (buffer[0, 0].style.fg == grey.toColorValue) == not isCursorLine
+      check (buffer[0, 0].style.bg == grey.toColorValue) == isCursorLine
+
+  test "A match drawn by the view shows on a selected row of its color":
+    let blue = color.rgb("#0000ff")
+    for index in [EditorColorPairIndex.searchResult, EditorColorPairIndex.currentFile]:
+      colors[index].background.rgb = blue
+    setColorMode(cmk16color)
+    setThemeColors(colors)
+    e.showSyntax = true
+    discard e.activeBuffer.insertText(BufferPosition(line: 0, column: 0), "ab")
+    e.activeBuffer.highlight = Highlight(
+      colorSegments: @[
+        ColorSegment(
+          firstRow: 0,
+          firstColumn: 0,
+          lastRow: 0,
+          lastColumn: 0,
+          color: EditorColorPairIndex.searchResult,
+        ),
+        ColorSegment(
+          firstRow: 0,
+          firstColumn: 1,
+          lastRow: 0,
+          lastColumn: 1,
+          color: EditorColorPairIndex.default,
+        ),
+      ]
+    )
+    let
+      lineCtx = LineStyleContext(
+        lineEnd: 2,
+        isCursorLine: true,
+        cursorLineColor: some(EditorColorPairIndex.currentFile),
+        colors: e.activeBuffer.rowColors(0),
+      )
+      buffer = e.drawn(
+        "ab", lineCtx, RenderContext(windowRightEdge: 10, windowMode: EditorMode.Normal)
+      )
+    check buffer[1, 0].style.bg == blue.toColorValue
+    check buffer[0, 0].style.bg notin
+      [blue.toColorValue, color.rgb("#000000").toColorValue]
+
+  test "A yank shows over a closed fold of its color":
+    let blue = color.rgb("#0000ff")
+    for index in [EditorColorPairIndex.yankHighlight, EditorColorPairIndex.foldingLine]:
+      colors[index].background.rgb = blue
+    setColorMode(cmk16color)
+    setThemeColors(colors)
+    discard e.activeBuffer.insertText(BufferPosition(line: 0, column: 0), "a\nb\nc")
+    let
+      window = e.activeWindow
+      fold = Fold(startLine: 0, endLine: 1, flag: ffClosed)
+    window.viewport.width = 80
+    window.viewport.height = 24
+    for isYank in [false, true]:
+      var buffer = createTestBuffer()
+      let ctx = RenderContext(
+        selectionIsYank: isYank,
+        selection: VisualSelection(
+          active: true,
+          kind: vskLine,
+          start: BufferPosition(line: 0, column: 0),
+          current: BufferPosition(line: 1, column: 0),
+        ),
+      )
+      e.renderFoldLine(buffer, window, 0, ctx, 0, fold)
+      # Past the sidebar
+      let x = e.calculateSidebarWidth(window)
+      check (buffer[x, window.viewport.y].style.bg == blue.toColorValue) == not isYank
+
+  proc highlighted(e: Editor, segment: ColorSegment, literal = false): RowColors =
+    ## The colors of line 0, "ab", with `segment` over it.
+    e.showSyntax = true
+    discard e.activeBuffer.insertText(BufferPosition(line: 0, column: 0), "ab")
+    var whole = segment
+    whole.lastColumn = 1
+    e.activeBuffer.highlight =
+      Highlight(colorSegments: @[whole], literalColors: literal)
+    e.activeBuffer.rowColors(0)
+
+  proc selecting(): RenderContext =
+    RenderContext(
+      windowRightEdge: 10,
+      windowMode: EditorMode.Normal,
+      selection: VisualSelection(
+        active: true,
+        kind: vskChar,
+        start: BufferPosition(line: 0, column: 0),
+        current: BufferPosition(line: 0, column: 0),
+      ),
+    )
+
+  test "A program's text of the terminal's background shows when selected":
+    colors[EditorColorPairIndex.selectArea].background.rgb = color.rgb("#800080")
+    setColorMode(cmk16color)
+    setThemeColors(colors)
+    let
+      black = color.rgb("#000000").toColorValue
+      rowColors = e.highlighted(ColorSegment(style: Style(fg: black)), literal = true)
+      buffer =
+        e.drawn("ab", LineStyleContext(lineEnd: 2, colors: rowColors), selecting())
+    check buffer[1, 0].style.fg == black
+    check buffer[0, 0].style.bg == color.rgb("#800080").toColorValue
+    check buffer[0, 0].style.fg != buffer[0, 0].style.bg
+
+  test "Selected text takes its own color, not the one its line gave it":
+    let (red, green) = (color.rgb("#800000"), color.rgb("#00ff00"))
+    colors[EditorColorPairIndex.keyword].foreground.rgb = red
+    colors[EditorColorPairIndex.selectArea].background.rgb = green
+    setColorMode(cmk16color)
+    setThemeColors(colors)
+    let
+      rowColors = e.highlighted(
+        ColorSegment(
+          color: EditorColorPairIndex.keyword, style: Style(bg: red.toColorValue)
+        )
+      )
+      buffer =
+        e.drawn("ab", LineStyleContext(lineEnd: 2, colors: rowColors), selecting())
+    check buffer[1, 0].style.bg == red.toColorValue
+    check buffer[1, 0].style.fg != red.toColorValue
+    check buffer[0, 0].style.bg == green.toColorValue
+    check buffer[0, 0].style.fg == red.toColorValue
+
+  test "A match of the line's end shows over a full row of its color":
+    let red = color.rgb("#800000")
+    colors[EditorColorPairIndex.searchResult].background.rgb = red
+    setColorMode(cmk16color)
+    setThemeColors(colors)
+    let
+      rowColors = e.highlighted(ColorSegment(style: Style(bg: red.toColorValue)))
+      lineCtx = LineStyleContext(
+        lineEnd: 2,
+        colors: rowColors,
+        searchRanges: @[ColumnRange(startCol: 2, endCol: 2)],
+      )
+      buffer = e.drawn(
+        "ab", lineCtx, RenderContext(windowRightEdge: 2, windowMode: EditorMode.Normal)
+      )
+    check buffer[0, 0].style.bg == red.toColorValue
+    check buffer[1, 0].style.bg notin
+      [red.toColorValue, color.rgb("#000000").toColorValue]
+
+  test "Highlights show over a document highlight of their color":
+    let blue = color.rgb("#0000ff")
+    for index in [
+      EditorColorPairIndex.selectArea, EditorColorPairIndex.searchResult,
+      EditorColorPairIndex.documentHighlightText,
+    ]:
+      colors[index].background.rgb = blue
+    setColorMode(cmk16color)
+    setThemeColors(colors)
+    e.state.lspCache.documentHighlightCache.isValid = true
+    e.state.lspCache.documentHighlightCache.bufferId = e.activeBuffer.id
+    e.state.lspCache.documentHighlightCache.itemsByLine = {
+      0: @[DocumentHighlightItem(line: 0, startColumn: 0, endColumn: 2, kind: 1)]
+    }.toTable
+    for isSelected in [false, true]:
+      var
+        lineCtx = LineStyleContext(lineEnd: 2, bufferId: e.activeBuffer.id)
+        ctx = RenderContext(windowRightEdge: 10)
+      if isSelected:
+        ctx = selecting()
+      else:
+        lineCtx.searchRanges = @[ColumnRange(startCol: 0, endCol: 1)]
+      let buffer = e.drawn("ab", lineCtx, ctx)
+      check buffer[1, 0].style.bg == blue.toColorValue
+      check buffer[0, 0].style.bg notin
+        [blue.toColorValue, color.rgb("#000000").toColorValue]

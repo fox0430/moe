@@ -518,7 +518,10 @@ suite "editor_config_reload - default theme without 24-bit color":
       check drawnThemeColors() == OneDark256Colors
       e.config.standard.colorMode = cm16color
       e.applyConfigSettings(e.config)
-      check drawnThemeColors() == OneDark256Colors
+      check themeColors == OneDark256Colors
+      # Its selection would be drawn in the editor's black.
+      check getThemeStyle(EditorColorPairIndex.selectArea).bg !=
+        getThemeStyle(EditorColorPairIndex.default).bg
 
   test "The settings saved stay the default theme's":
     withTempHome(tmpDir):

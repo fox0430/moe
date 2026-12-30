@@ -973,6 +973,82 @@ suite "picker preview: a search's matches":
     check screen[4, 0].style.bg ==
       getThemeStyle(EditorColorPairIndex.pickerPreviewLine).bg
 
+  test "Indentation guides stay faint on the hit's line in 16 colors":
+    let (savedMode, savedColors) = (globalColorMode, themeColors)
+    defer:
+      setColorMode(savedMode)
+      setThemeColors(savedColors)
+    let e = newPreviewEditor()
+    e.config.standard.indentationLines = true
+    var colors = themeColors
+    colors[EditorColorPairIndex.indentationLine].foreground.rgb = color.rgb("#606060")
+    colors[EditorColorPairIndex.pickerPreviewLine].background.rgb = color.rgb("#606060")
+    colors[EditorColorPairIndex.pickerPreviewLine].foreground.rgb = color.rgb("#ffffff")
+    setColorMode(cmk16color)
+    setThemeColors(colors)
+    let a = dir / "a.txt"
+    writeFile(a, "        foo\n        bar\n")
+    e.openGrepPicker(a, 0, 8, "foo")
+    let
+      screen = e.preview()
+      mark = getThemeStyle(EditorColorPairIndex.pickerPreviewLine)
+    for y in [0, 1]:
+      check screen[1, y].symbol == indentGuideSymbol()
+      check screen[1, y].style.fg ==
+        getThemeStyle(EditorColorPairIndex.indentationLine).fg
+    check screen[1, 0].style.bg == mark.bg
+
+  test "Text like an indentation guide is readable on the hit's line in 16 colors":
+    let (savedMode, savedColors) = (globalColorMode, themeColors)
+    defer:
+      setColorMode(savedMode)
+      setThemeColors(savedColors)
+    let e = newPreviewEditor()
+    var colors = themeColors
+    let grey = color.rgb("#606060")
+    colors[EditorColorPairIndex.default].foreground.rgb = grey
+    colors[EditorColorPairIndex.default].background.rgb = color.rgb("#000000")
+    colors[EditorColorPairIndex.indentationLine].foreground.rgb = grey
+    colors[EditorColorPairIndex.pickerPreviewLine].background.rgb = grey
+    colors[EditorColorPairIndex.pickerPreviewLine].foreground.rgb = color.rgb("#ffffff")
+    setColorMode(cmk16color)
+    setThemeColors(colors)
+    let a = dir / "a.txt"
+    writeFile(a, "foo " & indentGuideSymbol() & " bar\n")
+    e.openGrepPicker(a, 0, 0, "foo")
+    let
+      screen = e.preview()
+      mark = getThemeStyle(EditorColorPairIndex.pickerPreviewLine)
+    check screen[5, 0].symbol == indentGuideSymbol()
+    check screen[5, 0].style.bg == mark.bg
+    check screen[5, 0].style.fg != mark.bg
+
+  test "Text of the hit's line keeps its color if the line leaves it readable":
+    let (savedMode, savedColors) = (globalColorMode, themeColors)
+    defer:
+      setColorMode(savedMode)
+      setThemeColors(savedColors)
+    let e = newPreviewEditor()
+    var colors = themeColors
+    # Red on white, hard to read on the preview's red but not on the line's green.
+    colors[EditorColorPairIndex.default].foreground.rgb = color.rgb("#800000")
+    colors[EditorColorPairIndex.default].background.rgb = color.rgb("#ffffff")
+    colors[EditorColorPairIndex.pickerPreview].background.rgb = color.rgb("#800000")
+    colors[EditorColorPairIndex.pickerPreview].foreground.rgb = color.rgb("#ffffff")
+    colors[EditorColorPairIndex.pickerPreviewLine].background.rgb = color.rgb("#00ff00")
+    setColorMode(cmk16color)
+    setThemeColors(colors)
+    let a = dir / "a.txt"
+    writeFile(a, "foo bar\nbar\n")
+    e.openGrepPicker(a, 0, 0, "foo")
+    let
+      screen = e.preview()
+      red = color.rgb("#800000").toColorValue
+    check screen[5, 0].style.bg ==
+      getThemeStyle(EditorColorPairIndex.pickerPreviewLine).bg
+    check screen[5, 0].style.fg == red
+    check screen[1, 1].style.fg != red
+
   test "Smart case and a fixed string, as the search took them":
     let e = newPreviewEditor()
     let a = dir / "a.txt"

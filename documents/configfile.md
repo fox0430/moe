@@ -2054,7 +2054,16 @@ in 256 colors, and those of `example/themes/dark.toml` in 8 or 16. Only the
 colors on the screen change: the `[Theme]` setting and the theme file stay. A color edited, in the configuration
 mode or in the theme file, is drawn as set, and the rest in the other colors. If
 that would make an entry's text hard to read, the color not edited is the
-theme's, or black or white if the text would still be hidden; text given the color of its own background stays hidden. A theme most of whose colors are not One Dark's is always drawn as it is.
+theme's, or black or white if the text would still be hidden; text given the color of its own background stays hidden. A theme most of whose colors are not One Dark's is always drawn as it is in 256 or more colors.
+
+In 8 or 16 colors, a theme's colors can become the same. For any theme but the
+default one, a background that marks something, such as the selection, a search
+match or the selected row of a list, is then drawn in another color if it would
+look like what is around it, and text that would be hard to read is drawn in
+another shade, black or white. In every theme, text drawn on another
+background, such as the cursor line, the selection or a conflict, is kept
+readable in the same way, and a highlight drawn over a line of its own color
+takes another, so it can differ from line to line.
 
 Without a `path`, the default theme is built into moe and no theme file is
 created. Editing its colors in the configuration mode and saving writes them to

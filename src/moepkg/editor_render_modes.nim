@@ -147,7 +147,7 @@ proc renderConfig*(
     # edit style owns that line.
     if searchQuery.len > 0 and not isBeingEdited:
       let
-        hlStyle = searchHighlightStyle()
+        hlStyle = searchHighlightStyle().shownOver(style.bg)
         lineLower = displayLine.toLowerAscii
         queryLower = searchQuery.toLowerAscii
       var searchPos = 0

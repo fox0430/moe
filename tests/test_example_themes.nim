@@ -22,6 +22,9 @@ import std/[unittest, os, algorithm, math, sequtils]
 import pkg/[results, parsetoml]
 
 import ../src/moepkg/[config_loader, theme]
+from ../src/moepkg/completion import popupSelectedDetailStyle
+from ../src/moepkg/command_completion import cmdPopupDescSelectedStyle
+from ../src/moepkg/celina_backend import ColorValue, Style, `==`
 import ../src/moepkg/color {.all.}
 
 const ExampleThemesDir = currentSourcePath().parentDir / ".." / "example" / "themes"
@@ -321,3 +324,291 @@ suite "example/themes: the default theme's colors and those standing in for them
       for index in EditorColorPairIndex:
         checkpoint $index
         check loaded.get[index] == colors[index]
+
+suite "example/themes in 8 and 16 colors":
+  setup:
+    let (savedMode, savedColors) = (globalColorMode, themeColors)
+
+  teardown:
+    setColorMode(savedMode)
+    setThemeColors(savedColors)
+
+  proc ansi(color: ThemeColor): ColorValue =
+    color.rgb.toColorValue
+
+  const TextEntries =
+    {EditorColorPairIndex.low .. EditorColorPairIndex.high} - NoTextEntries -
+    {EditorColorPairIndex.indentationLine}
+
+  for path in walkFiles(ExampleThemesDir / "*.toml"):
+    let
+      name = path.extractFilename
+      theme = loadThemeFromToml(path).get
+
+    test name & ": tints show":
+      for mode in [cmk16color, cmk8color]:
+        setColorMode(mode)
+        setThemeColors(theme)
+        for group in TintGroups:
+          let surface = group.surface
+          for index in group.tints:
+            if theme[index].background == theme[surface].background:
+              continue
+            checkpoint $mode & " " & $index
+            check getThemeColor(index).background.ansi !=
+              getThemeColor(surface).background.ansi
+
+    test name & ": text is readable, and hidden only by the theme":
+      for mode in [cmk16color, cmk8color]:
+        setColorMode(mode)
+        setThemeColors(theme)
+        for index in TextEntries:
+          checkpoint $mode & " " & $index
+          if theme[index].foreground == theme[index].background:
+            check getThemeColor(index).hidesText or
+              theme[index].foreground.rgb.isTermDefaultColor
+          else:
+            check getThemeColor(index).canBeReadable
+
+    test name & ": text is readable on the selection":
+      for mode in [cmk16color, cmk8color]:
+        setColorMode(mode)
+        setThemeColors(theme)
+        for tint in [
+          EditorColorPairIndex.selectArea, EditorColorPairIndex.snippetTabStop,
+          EditorColorPairIndex.pickerPreviewLine,
+        ]:
+          for index in EditorColorPairIndex.keyword ..
+              EditorColorPairIndex.unresolvedReference:
+            if getThemeColor(index).hidesText:
+              continue
+            let style = index.onTint(getThemeStyle(tint))
+            checkpoint $mode & " " & $tint & " " & $index
+            check canBeReadable(style.fg, style.bg)
+
+    test name & ": text of another entry is readable on the row it is drawn on":
+      for mode in [cmk16color, cmk8color]:
+        setColorMode(mode)
+        setThemeColors(theme)
+        for style in [popupSelectedDetailStyle(), cmdPopupDescSelectedStyle()]:
+          checkpoint $mode
+          check style.bg == getThemeStyle(EditorColorPairIndex.popupWinCurrentLine).bg
+          check canBeReadable(style.fg, style.bg)
+
+    test name & ": a highlight shows over any line background":
+      for mode in [cmk16color, cmk8color]:
+        setColorMode(mode)
+        setThemeColors(theme)
+        let editorBg = getThemeStyle(EditorColorPairIndex.default).bg
+        for index in TextTints:
+          let tint = getThemeStyle(index)
+          if tint.bg == editorBg:
+            continue
+          for under in EditorColorPairIndex:
+            let
+              underBg = getThemeStyle(under).bg
+              style = tint.shownOver(underBg)
+            checkpoint $mode & " " & $index & " " & $under
+            check style.bg notin [underBg, editorBg]
+            if tint.bg != underBg:
+              check style == tint
+
+    test name & ": as it is in more colors":
+      for mode in [cmk256color, cmk24bit]:
+        setColorMode(mode)
+        setThemeColors(theme)
+        check drawnThemeColors() == theme
+
+suite "colors in 8 and 16 colors":
+  setup:
+    let (savedMode, savedColors) = (globalColorMode, themeColors)
+
+  teardown:
+    setColorMode(savedMode)
+    setThemeColors(savedColors)
+
+  test "AnsiColors are drawn as their index":
+    globalColorMode = cmk16color
+    for i, color in AnsiColors:
+      check color.rgb.toColorValue.indexed256.int == i
+
+  test "a pale selection keeps its hue, apart from a yank":
+    var colors = LightColors
+    colors[EditorColorPairIndex.selectArea].background.rgb = rgb("#add6ff")
+    setColorMode(cmk16color)
+    setThemeColors(colors)
+    check getThemeColor(EditorColorPairIndex.selectArea).background.rgb == rgb(
+      "#00ffff"
+    )
+    colors[EditorColorPairIndex.yankHighlight].background.rgb = rgb("#00e0e0")
+    setThemeColors(colors)
+    check getThemeStyle(EditorColorPairIndex.selectArea).bg notin [
+      getThemeStyle(EditorColorPairIndex.yankHighlight).bg,
+      getThemeStyle(EditorColorPairIndex.default).bg,
+    ]
+
+  test "red and blue text stays so on black in 8 colors":
+    var colors = LightColors
+    colors[EditorColorPairIndex.default].background.rgb = rgb("#000000")
+    for index in [EditorColorPairIndex.keyword, EditorColorPairIndex.stringLit]:
+      colors[index].background.rgb = rgb("#000000")
+    colors[EditorColorPairIndex.keyword].foreground.rgb = rgb("#cd0000")
+    colors[EditorColorPairIndex.stringLit].foreground.rgb = rgb("#0000ee")
+    setColorMode(cmk8color)
+    setThemeColors(colors)
+    check getThemeStyle(EditorColorPairIndex.keyword).fg.indexed256 == 1
+    check getThemeStyle(EditorColorPairIndex.stringLit).fg.indexed256 == 4
+
+  test "readable colors stay, and unreadable ones keep their hue":
+    var colors = LightColors
+    colors[EditorColorPairIndex.keyword].foreground.rgb = rgb("#aa3300")
+    colors[EditorColorPairIndex.stringLit].foreground.rgb = rgb("#ffee00")
+    setColorMode(cmk16color)
+    setThemeColors(colors)
+    check getThemeColor(EditorColorPairIndex.keyword) ==
+      colors[EditorColorPairIndex.keyword]
+    check getThemeColor(EditorColorPairIndex.stringLit).foreground.rgb == rgb("#808000")
+    check themeColors == colors
+
+  test "grey text on a light background stays apart from black text":
+    var colors = LightColors
+    colors[EditorColorPairIndex.default].foreground.rgb = rgb("#000000")
+    colors[EditorColorPairIndex.comment].foreground.rgb = rgb("#808080")
+    for index in [EditorColorPairIndex.default, EditorColorPairIndex.comment]:
+      colors[index].background.rgb = rgb("#ffffff")
+    setColorMode(cmk16color)
+    setThemeColors(colors)
+    check getThemeStyle(EditorColorPairIndex.comment).fg.indexed256 == 8
+    check getThemeStyle(EditorColorPairIndex.default).fg.indexed256 == 0
+
+  test "the terminal's default background is left alone":
+    var colors = LightColors
+    for index in EditorColorPairIndex:
+      if colors[index].background.rgb == rgb("#ffffff"):
+        colors[index].background = DefaultBackgroundColor
+    setColorMode(cmk16color)
+    setThemeColors(colors)
+    check getThemeColor(EditorColorPairIndex.keyword) ==
+      colors[EditorColorPairIndex.keyword]
+
+  proc drawnIn(mode: ColorModeKind, colors: ThemeColors) =
+    setColorMode(mode)
+    setThemeColors(colors)
+
+  test "text on a background changed is readable whatever blue the host draws":
+    let theme = loadThemeFromToml(ExampleThemesDir / "visual_studio_light.toml").get
+    for mode in [cmk16color, cmk8color]:
+      drawnIn(mode, theme)
+      for index in TextTints - NoTextEntries:
+        let style = getThemeStyle(index)
+        checkpoint $mode & " " & $index
+        if theme[index].background != getThemeColor(index).background:
+          check isSurelyReadable(style.fg, style.bg)
+    drawnIn(cmk8color, theme)
+    let word = getThemeStyle(EditorColorPairIndex.currentWord)
+    check (word.fg.indexed256, word.bg.indexed256) == (7'u8, 4'u8)
+
+  test "text moved to a dark blue background turns white, not black":
+    var colors = LightColors
+    colors[EditorColorPairIndex.keyword].foreground.rgb = rgb("#2020ff")
+    colors[EditorColorPairIndex.keyword].background.rgb = rgb("#0000aa")
+    drawnIn(cmk16color, colors)
+    check getThemeStyle(EditorColorPairIndex.keyword).fg.indexed256 == 15
+
+  test "text the theme hides stays hidden on another background":
+    var colors = LightColors
+    colors[EditorColorPairIndex.default].background.rgb = rgb("#282c34")
+    colors[EditorColorPairIndex.comment].foreground.rgb = rgb("#282c34")
+    colors[EditorColorPairIndex.comment].background.rgb = rgb("#282c34")
+    for lineBg in ["#31353f", "#0000ff"]:
+      colors[EditorColorPairIndex.currentLineBg].background.rgb = rgb(lineBg)
+      drawnIn(cmk16color, colors)
+      let
+        bg = getThemeStyle(EditorColorPairIndex.currentLineBg).bg
+        style = EditorColorPairIndex.comment.onTint(Style(bg: bg))
+      check style.bg == bg
+      check style.fg == bg
+
+  test "a selected row is not drawn in the color of a search match":
+    var colors = LightColors
+    colors[EditorColorPairIndex.default].background.rgb = rgb("#282c34")
+    colors[EditorColorPairIndex.searchResult].background.rgb = rgb("#264f78")
+    const Rows =
+      [EditorColorPairIndex.viewerSelectedLine, EditorColorPairIndex.currentFile]
+    for index in Rows:
+      colors[index].background.rgb = rgb("#2c313c")
+    drawnIn(cmk16color, colors)
+    for index in Rows:
+      check getThemeStyle(index).bg notin [
+        getThemeStyle(EditorColorPairIndex.searchResult).bg,
+        getThemeStyle(EditorColorPairIndex.default).bg,
+      ]
+
+  test "a match in the picker's preview is not drawn in the editor's color":
+    var colors = LightColors
+    colors[EditorColorPairIndex.default].background.rgb = rgb("#404040")
+    colors[EditorColorPairIndex.pickerPreview].background.rgb = rgb("#202020")
+    # Drawn as the preview's surface, and as the editor's.
+    for bg in ["#303030", "#484848"]:
+      colors[EditorColorPairIndex.pickerPreviewMatch].background.rgb = rgb(bg)
+      drawnIn(cmk16color, colors)
+      check getThemeStyle(EditorColorPairIndex.pickerPreviewMatch).bg notin [
+        getThemeStyle(EditorColorPairIndex.default).bg,
+        getThemeStyle(EditorColorPairIndex.pickerPreview).bg,
+      ]
+
+  test "text keeps its hue on another background if a shade is readable there":
+    globalColorMode = cmk16color
+    proc ansi(index: int): ColorValue =
+      AnsiColors[index].rgb.toColorValue
+
+    let style = Style(fg: ansi(2), bg: ansi(0))
+    check style.onBg(ansi(8)).fg == ansi(10)
+    check Style(fg: ansi(10), bg: ansi(0)).onBg(ansi(15)).fg == ansi(2)
+
+  test "a highlight moved off a line takes no close shade of the line's color":
+    let magenta = rgb("#ff00ff")
+    var colors = LightColors
+    colors[EditorColorPairIndex.default].background.rgb = rgb("#000000")
+    colors[EditorColorPairIndex.searchResult].background.rgb = magenta
+    drawnIn(cmk16color, colors)
+    let shown =
+      getThemeStyle(EditorColorPairIndex.searchResult).shownOver(magenta.toColorValue)
+    check shown.bg notin
+      [magenta.toColorValue, rgb("#800080").toColorValue, rgb("#000000").toColorValue]
+
+  test "hidden text does not turn up on the terminal's default background":
+    globalColorMode = cmk16color
+    let hidden = rgb("#282c34").toColorValue
+    let style =
+      Style(fg: hidden, bg: hidden).onBg(DefaultBackgroundColor.rgb.toColorValue, true)
+    check style.fg == hidden
+
+  test "text falls back to black or white, not to the terminal's default color":
+    globalColorMode = cmk16color
+    let
+      yellow = rgb("#ffff00").toColorValue
+      white = rgb("#ffffff").toColorValue
+      tint = Style(fg: DefaultBackgroundColor.rgb.toColorValue, bg: white)
+      style = Style(fg: yellow, bg: rgb("#000000").toColorValue).onTint(tint)
+    check style.fg != tint.fg
+    check isSurelyReadable(style.fg, white)
+
+  test "bluish grey text is readable on black whatever blue the host draws":
+    let theme = loadThemeFromToml(ExampleThemesDir / "dark.toml").get
+    drawnIn(cmk8color, theme)
+    for index in [EditorColorPairIndex.comment, EditorColorPairIndex.lineNum]:
+      let style = getThemeStyle(index)
+      checkpoint $index
+      check isSurelyReadable(style.fg, style.bg)
+
+  test "only the theme's own colors hide text, not those they are drawn in":
+    var colors = LightColors
+    for index in [EditorColorPairIndex.default, EditorColorPairIndex.comment]:
+      colors[index].background.rgb = rgb("#000000")
+    colors[EditorColorPairIndex.comment].foreground.rgb = rgb("#101010")
+    drawnIn(cmk16color, colors)
+    check not EditorColorPairIndex.comment.hidesText
+    colors[EditorColorPairIndex.comment].foreground.rgb = rgb("#000000")
+    drawnIn(cmk16color, colors)
+    check EditorColorPairIndex.comment.hidesText
