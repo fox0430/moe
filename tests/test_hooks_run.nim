@@ -56,6 +56,11 @@ proc turn() =
   ## Give a lane the turn it takes to start what was submitted.
   waitFor sleepAsync(20.milliseconds)
 
+proc hasText(path: string): bool =
+  ## Whether a command has written to `path`. A shell makes the file of a `>`
+  ## before the command runs, so that it exists is too early to read it.
+  fileExists(path) and getFileSize(path) > 0
+
 proc drain(e: Editor, until: proc(): bool) =
   ## Keep the event loop turning until the hooks have had their effect. A lane
   ## starts its job on a later turn and hands back no end to await, hence the
@@ -111,7 +116,7 @@ suite "Hooks - running":
     check editor.hookJobs.len == 1
     editor.drain(
       proc(): bool =
-        fileExists(dir / "out.txt")
+        hasText(dir / "out.txt")
     )
 
     check fileExists(dir / "out.txt")
@@ -152,7 +157,7 @@ suite "Hooks - running":
     editor.queueHooks(heBufWritePost, dir / "a.nim", SourceLanguage.langNim)
     editor.drain(
       proc(): bool =
-        fileExists(dir / "cwd.txt")
+        hasText(dir / "cwd.txt")
     )
 
     check fileExists(dir / "cwd.txt")
@@ -176,7 +181,7 @@ suite "Hooks - running":
     editor.queueHooks(heBufWritePost, dir / "a.nim", SourceLanguage.langNim)
     editor.drain(
       proc(): bool =
-        fileExists(dir / "sub" / "cwd.txt")
+        hasText(dir / "sub" / "cwd.txt")
     )
 
     check readFile(dir / "sub" / "cwd.txt").strip == dir / "sub"
@@ -335,7 +340,7 @@ suite "Hooks - running":
       waitFor editor.handlePendingAsyncOperations(FrontendHooks())
       if getCurrentDir() != before:
         moved = true
-      if fileExists(dir / "pwd"):
+      if hasText(dir / "pwd"):
         break
       waitFor sleepAsync(5.milliseconds)
 
@@ -361,7 +366,7 @@ suite "Hooks - running":
     editor.queueHooks(heBufWritePost, path, SourceLanguage.langNim)
     editor.drain(
       proc(): bool =
-        fileExists(dir / "todo.count")
+        hasText(dir / "todo.count")
     )
     check fileExists(dir / "todo.count") and readFile(dir / "todo.count").strip == "1"
     check not fileExists(dir / "pwned")
@@ -671,7 +676,7 @@ suite "Hooks - running":
     editor.queueHooks(heBufWritePost, dir / "a.nim", SourceLanguage.langNim)
     editor.drain(
       proc(): bool =
-        fileExists(dir / "stdin") and readFile(dir / "stdin").len > 0
+        hasText(dir / "stdin")
     )
     check fileExists(dir / "stdin") and readFile(dir / "stdin").strip == "/dev/null"
 
@@ -808,7 +813,7 @@ suite "Hooks - BufReadPost":
     check editor.hookJobs.len == 1
     editor.drain(
       proc(): bool =
-        fileExists(dir / "out.txt")
+        hasText(dir / "out.txt")
     )
 
     check readFile(dir / "out.txt").strip == "read"
@@ -1030,7 +1035,7 @@ suite "Hooks - one file at a time":
 
     editor.drain(
       proc(): bool =
-        fileExists(log)
+        hasText(log)
     )
     check fileExists(log) and readFile(log).splitLines.filterIt(it.len > 0) == @["ran"]
 
@@ -1061,7 +1066,7 @@ suite "Hooks - one file at a time":
     editor.queueHooks(heBufWritePost, path, SourceLanguage.langNim)
     editor.drain(
       proc(): bool =
-        fileExists(log)
+        hasText(log)
     )
 
     discard editor.stopRunningCommands()
