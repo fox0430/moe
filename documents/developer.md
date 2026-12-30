@@ -132,6 +132,22 @@ others but run after them. The clipboard ones run one at a time with the display
 the rest run side by side without it, except `TerminalTests`, which run alone because
 they take over the terminal.
 
+### Test groups
+
+Most of a small test's time goes to compiling the editor it imports. A
+`tests/test_group_<topic>.nim` imports several such tests so that they are compiled once,
+as one program; the runner runs the group and skips its members. A new test needs no
+group, and a member still runs by itself:
+
+```sh
+nim c -r tests/test_join.nim
+```
+
+Members share one process, so keep a test out of the groups when it changes global state
+without restoring it (the working directory, environment variables, theme colors), or
+when it needs a module such as `handler.nim`, which installs hooks when imported, to be
+absent.
+
 Test files live under `tests/` and follow the `test_<module>.nim` naming convention. They use `std/unittest` (`suite` / `test` / `check`) and are compiled with the chronos async backend (`tests/config.nims` sets `-d:asyncBackend=chronos`).
 
 For async tests, define an inner `proc runTest(): Future[T] {.async.}` and drive it with `waitFor`.

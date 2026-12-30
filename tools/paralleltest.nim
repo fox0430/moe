@@ -196,7 +196,11 @@ proc main() =
     excluded = excludedTestFiles()
     (shardIndex, shardTotal) = shardConfig()
 
-  var discovered = discoverTestFiles().filterIt(it notin excluded)
+  var discovered =
+    try:
+      discoverTestFiles().filterIt(it notin excluded)
+    except ValueError as e:
+      quit("Bad test group: " & e.msg, 1)
 
   # Largest first: it packs the parallel batch better and keeps the order
   # deterministic regardless of what walkDir happens to return.
