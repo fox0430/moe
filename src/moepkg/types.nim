@@ -1339,8 +1339,8 @@ type
       # it when queued and re-checks after every await, so work in flight stops
       # at its next step; emptying the queues cannot reach that work.
     exitReports*: seq[string]
-      # What went wrong while the quit waited, written to stderr once the
-      # screen is gone.
+      # What went wrong while the quit waited or in teardown, written to stderr
+      # once the screen is gone: before teardown, then what teardown added.
     exitWaitStartedAt*: Option[MonoTime]
       # When the quit began waiting for the hooks it owes, so `exitWaitTimeout`
       # measures the wait rather than the frames that notice it.

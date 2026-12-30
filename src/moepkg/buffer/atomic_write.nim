@@ -54,6 +54,13 @@ const FileAppearedErrorMsg* =
 const TargetChangedErrorMsg* =
   "File changed during save; please retry (use :w! to force save, or :e! to reload)."
 
+proc osErrorText*(e: ref CatchableError): string =
+  ## The reason alone, without the paths Nim adds, such as a temporary name.
+  if e of OSError and (ref OSError)(e).errorCode != 0:
+    osErrorMsg(OSErrorCode((ref OSError)(e).errorCode))
+  else:
+    e.msg
+
 type WritePremise* = enum
   ## What the gate approved, carried to the writer. No default fail-open.
   wpOverwrite ## Existing file. A disappearance still exclusive-creates.
@@ -152,31 +159,6 @@ proc writeTargetMoved*(
   expected.isNone or snapshotTarget(path) != expected or
     classifyTarget(path) != expectedCls
 
-proc writeAndFsync(path: string, content: string): Result[(), string] =
-  ## Write `content` to `path` (truncating), flush userspace buffers, and
-  ## fsync the descriptor before close. `path` must not exist as a directory.
-  var f: File
-  if not open(f, path, fmWrite):
-    return Result[(), string].err("cannot open for writing: " & path)
-
-  var msg = ""
-  try:
-    f.write(content)
-    f.flushFile()
-    when defined(posix):
-      if fsync(f.getFileHandle) != 0:
-        msg = "fsync failed: " & path
-  except IOError as e:
-    msg = e.msg
-  except CatchableError as e:
-    msg = e.msg
-  close(f)
-
-  if msg.len > 0:
-    return Result[(), string].err(msg)
-
-  Result[(), string].ok ()
-
 when defined(posix):
   proc writeFd(fd: cint, data: openArray[char]): Result[(), string] =
     ## Write all of `data` to `fd`.
@@ -211,12 +193,48 @@ when defined(posix):
       return wr
     fsyncFd(fd)
 
+proc writeTruncated*(
+    path: string, content: string, newMode = 0o666, sync = true
+): Result[(), string] =
+  ## Write `content` to `path` in place. `newMode`, less the umask, is for a
+  ## file this creates. An error does not name `path`.
+  when defined(posix):
+    # Not through `File`: its flush does not report a full disk.
+    let fd = posix.open(
+      path.cstring, O_WRONLY or O_CREAT or O_TRUNC or O_CLOEXEC, newMode.Mode
+    )
+    if fd < 0:
+      return
+        Result[(), string].err("cannot open for writing: " & $posix.strerror(errno))
+    let wr =
+      if sync:
+        writeFdAndFsync(fd, content)
+      else:
+        writeFd(fd, content)
+    # Some file systems report a failed write only here.
+    let closed = posix.close(fd)
+    if wr.isErr:
+      return wr
+    if closed != 0 and errno != EINTR:
+      return Result[(), string].err("cannot write: " & $posix.strerror(errno))
+  else:
+    try:
+      writeFile(path, content)
+    except CatchableError as e:
+      return Result[(), string].err(e.msg)
+
+  Result[(), string].ok ()
+
+when defined(posix):
   proc writeTempExclusive*(
       dir: string, base: string, content: string, tmpPath: var string
   ): Result[(), string] =
     ## Same-dir temp via mkstemp (kernel-random, O_EXCL). A planted symlink
     ## cannot redirect the write. On error no temp file remains.
-    var tmpl = dir / (TmpPrefix & base & ".XXXXXX")
+    var tmpl = TmpPrefix & base & ".XXXXXX"
+    if dir.len > 0:
+      # Not `/`, which drops a `..` by name, past a linked directory.
+      tmpl = dir & DirSep & tmpl
     let fd = posix.mkstemp(tmpl.cstring)
     if fd < 0:
       let e = errno
@@ -231,7 +249,7 @@ when defined(posix):
         removeFile(tmpPath)
       except CatchableError:
         discard
-      return Result[(), string].err(wr.error & ": " & tmpPath)
+      return wr
 
     Result[(), string].ok ()
 
@@ -245,7 +263,7 @@ else:
     ## limitation on other platforms.
     inc tmpCounter
     tmpPath = dir / (TmpPrefix & base & "." & $tmpCounter)
-    let wr = writeAndFsync(tmpPath, content)
+    let wr = writeTruncated(tmpPath, content)
     if wr.isErr:
       try:
         removeFile(tmpPath)
@@ -277,15 +295,17 @@ proc restoreOwner(path: string, cls: TargetClass) =
       if e != EPERM and e != EACCES:
         logWarn("buffer", "atomic write: chown failed on " & path)
 
-proc createExclusively*(path: string, content: string): Result[(), string] =
+proc createExclusively*(
+    path: string, content: string, newMode = 0o666
+): Result[(), string] =
   ## Create `path` with `content`; fail if it already exists (O_EXCL).
   when defined(posix):
-    let fd = posix.open(path.cstring, O_WRONLY or O_CREAT or O_EXCL, 0o666.Mode)
+    let fd = posix.open(path.cstring, O_WRONLY or O_CREAT or O_EXCL, newMode.Mode)
     if fd < 0:
       let e = errno
       if e == EEXIST:
         return Result[(), string].err(FileAppearedErrorMsg)
-      return Result[(), string].err("cannot create " & path & ": " & $strerror(e))
+      return Result[(), string].err("cannot create: " & $strerror(e))
     let wr = writeFdAndFsync(fd, content)
     discard posix.close(fd)
     if wr.isErr:
@@ -293,25 +313,25 @@ proc createExclusively*(path: string, content: string): Result[(), string] =
         removeFile(path)
       except CatchableError:
         discard
-      return Result[(), string].err(wr.error & ": " & path)
+      return wr
     Result[(), string].ok ()
   else:
     # No O_EXCL outside POSIX; check-then-create only.
     if fileExists(path) or symlinkExists(path):
       return Result[(), string].err(FileAppearedErrorMsg)
-    writeAndFsync(path, content)
+    writeTruncated(path, content)
 
 proc writeNewFile(
-    path: string, content: string, refuseIfAppeared: bool
+    path: string, content: string, refuseIfAppeared: bool, newMode: int
 ): Result[(), string] =
   ## Create-a-new-file path. No rename gain (nothing to swap), but still
   ## fsync file + parent dir so the new inode is durable.
   let wr =
     if refuseIfAppeared:
-      createExclusively(path, content)
+      createExclusively(path, content, newMode)
     else:
       # Forced overwrite; existing file may go.
-      writeAndFsync(path, content)
+      writeTruncated(path, content, newMode)
   if wr.isErr:
     return wr
   if not fsyncDir(path.parentDir):
@@ -386,20 +406,21 @@ when defined(posix):
   proc createBackup(path: string): Result[string, string] =
     ## Copy `path` to a backup name nothing uses yet and return that name.
     ## Whatever is already at `<path>~` belongs to the user and is not touched.
+    ## An error names neither file.
     let src = posix.open(path.cstring, O_RDONLY)
     if src < 0:
       return Result[string, string].err(
-        "cannot create backup: cannot read " & path & ": " & $posix.strerror(errno)
+        "cannot create backup: cannot read the file: " & $posix.strerror(errno)
       )
     defer:
       discard posix.close(src)
 
     var backup: string
     let dst = openBackup(path, backup)
+    # Beside a link, not its target: the two directories may differ.
+    const Failed = "cannot create a backup beside it: "
     if dst < 0:
-      return Result[string, string].err(
-        "cannot create backup " & backup & ": " & $posix.strerror(errno)
-      )
+      return Result[string, string].err(Failed & $posix.strerror(errno))
     var copied = copyFd(src, dst)
     if copied.isOk:
       copied = fsyncFd(dst)
@@ -414,9 +435,7 @@ when defined(posix):
         removeFile(backup)
       except CatchableError:
         discard
-      return Result[string, string].err(
-        "cannot create backup " & backup & ": " & copied.error
-      )
+      return Result[string, string].err(Failed & copied.error)
     Result[string, string].ok(backup)
 
   proc rewriteFrom(backup, path: string): bool =
@@ -456,7 +475,7 @@ else:
       copyFile(path, backup)
       setFilePermissions(backup, getFilePermissions(path))
     except CatchableError as e:
-      return Result[string, string].err("cannot create backup " & backup & ": " & e.msg)
+      return Result[string, string].err("cannot create a backup beside it: " & e.msg)
     Result[string, string].ok(backup)
 
   proc rewriteFrom(backup, path: string): bool =
@@ -497,7 +516,7 @@ proc writeInPlace(path: string, content: string): Result[(), string] =
       discard
     return Result[(), string].err(TargetChangedErrorMsg)
 
-  let wr = writeAndFsync(path, content)
+  let wr = writeTruncated(path, content)
   if wr.isErr:
     # Keep the backup only while it is the sole good copy.
     if not restoreFromBackup(path, backup):
@@ -564,13 +583,13 @@ proc writeTempRename(
       removeFile(tmp)
     except CatchableError:
       discard
-    return Result[(), string].err("rename failed: " & e.msg)
+    return Result[(), string].err("rename failed: " & e.osErrorText)
   except CatchableError as e:
     try:
       removeFile(tmp)
     except CatchableError:
       discard
-    return Result[(), string].err("rename failed: " & e.msg)
+    return Result[(), string].err("rename failed: " & e.osErrorText)
 
   if not fsyncDir(path.parentDir):
     logWarn("buffer", "atomic write: fsync(dir) failed for " & path)
@@ -578,7 +597,7 @@ proc writeTempRename(
   Result[(), string].ok ()
 
 proc writeAtomic*(
-    path: string, content: string, premise = wpOverwrite
+    path: string, content: string, premise = wpOverwrite, newMode = 0o666
 ): Result[(), string] =
   ## Save `content` to `path` with crash/power-loss resistance. Picks the
   ## write strategy per Vim `bkc=auto`:
@@ -588,18 +607,20 @@ proc writeAtomic*(
   ##
   ## `premise` is what the gate approved and must be passed explicitly;
   ## omitting it is overwrite of an existing file, not "nothing was there".
+  ## `newMode`, less the umask, is for a file this creates.
+  ## An error does not name `path`.
   let cls = classifyTarget(path)
   case premise
   of wpForce:
     if not cls.exists:
-      return writeNewFile(path, content, refuseIfAppeared = false)
+      return writeNewFile(path, content, refuseIfAppeared = false, newMode)
   of wpCreateExclusive:
     if cls.exists:
       return Result[(), string].err(FileAppearedErrorMsg)
-    return writeNewFile(path, content, refuseIfAppeared = true)
+    return writeNewFile(path, content, refuseIfAppeared = true, newMode)
   of wpOverwrite:
     if not cls.exists:
-      return writeNewFile(path, content, refuseIfAppeared = true)
+      return writeNewFile(path, content, refuseIfAppeared = true, newMode)
   if cls.isSymlink or cls.linkCount > 1:
     return writeInPlace(path, content)
   writeTempRename(path, content, cls)

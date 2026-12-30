@@ -19,7 +19,7 @@
 
 import std/[unittest, os, sequtils, tables, json, strutils]
 import pkg/results
-import ../src/moepkg/[path_key, persist]
+import ../src/moepkg/[path_key, persist, private_file]
 
 let TestPersistDir = getTempDir() / "moe_test_persist"
 let TestCacheHome = getTempDir() / "moe_test_persist_cache"
@@ -38,7 +38,7 @@ proc updateCursorPositions(
     changes: Table[string, CursorPositionEntry],
     used: openArray[string] = [],
     restored = initTable[string, CursorPositionEntry](),
-): Result[void, string] =
+): PrivateFileResult =
   persist.updateCursorPositions(
     changes.keyed, used.mapIt(storedFullName(it)), restored.keyed
   )
@@ -56,7 +56,7 @@ proc updateBookmarks(
     changes: Table[string, seq[int]],
     used: openArray[string] = [],
     restored = initTable[string, seq[int]](),
-): Result[void, string] =
+): PrivateFileResult =
   persist.updateBookmarks(changes.keyed, used.mapIt(storedFullName(it)), restored.keyed)
 
 proc cleanupTestDir() =

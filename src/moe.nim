@@ -159,12 +159,13 @@ proc leave(death: Death) {.noreturn.} =
     reraiseAsDeath(death.signal)
   quit(1)
 
-proc writeExitReports(editor: Editor) =
-  ## Print the owed work's reports once the screen is gone, before teardown
-  ## (which may block). SIGPIPE is ignored, so a closed stderr only raises.
+proc writeExitReports(editor: Editor, first = 0) =
+  ## Print the reports from `first` on once the screen is gone: the owed work's
+  ## before teardown (which may block), then those teardown added. SIGPIPE is
+  ## ignored, so a closed stderr only raises.
   try:
-    for report in editor.state.exitReports:
-      stderr.writeLine "moe: " & report
+    for i in first ..< editor.state.exitReports.len:
+      stderr.writeLine "moe: " & editor.state.exitReports[i]
   except IOError:
     discard
 
@@ -268,7 +269,10 @@ proc preserveAndExit(
       else:
         logError("moe", "Fatal: " & death.detail)
 
+    let reported = editor.state.exitReports.len
     editor.releaseExternalResources()
+    if not background or isatty(STDERR_FILENO) != 1:
+      editor.writeExitReports(first = reported)
 
     if cmdLineConfig.debugEnabled:
       log.close()
@@ -305,7 +309,9 @@ proc windDown(editor: Editor, cmdLineConfig: CmdLineConfig, log: Logger) =
   # After Ctrl-C, record the owed work before teardown stops it silently.
   editor.abandonExitWait()
   editor.writeExitReports()
+  let reported = editor.state.exitReports.len
   editor.releaseExternalResources()
+  editor.writeExitReports(first = reported)
 
   if cmdLineConfig.debugEnabled:
     logInfo("moe", "Editor shutting down")

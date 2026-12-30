@@ -29,8 +29,7 @@ import
 
 import pkg/results
 
-import config_dir, logger, path_key
-import buffer/atomic_write
+import config_dir, logger, path_key, private_file
 import types/persist_types
 export persist_types
 
@@ -42,6 +41,22 @@ const
 proc stateFilePath*(name: string): Result[Path, string] =
   ## `name` in moe's state directory.
   Result[Path, string].ok Path(moeStateDir() / name)
+
+proc saveHistoryFile*(
+    path: string, history: seq[string], limit: int
+): PrivateFileResult =
+  ## Save the first `limit` entries, one a line. An empty history makes no file.
+  var content = ""
+  for i in 0 ..< min(history.len, limit):
+    # A line break would make it two entries when read
+    if history[i].len == 0 or history[i].contains({'\r', '\n'}):
+      continue
+    content.add history[i]
+    content.add '\n'
+  content.removeSuffix('\n')
+  if content.len == 0 and not pathExists(path):
+    return ok()
+  writePrivateFile(path, content)
 
 # Command History
 
@@ -79,47 +94,15 @@ proc loadCommandHistory*(limit: int = DefaultCommandHistoryLimit): seq[string] =
 
 proc saveCommandHistory*(
     history: seq[string], limit: int = DefaultCommandHistoryLimit
-): Result[void, string] =
+): PrivateFileResult =
   ## Save command history to disk
   ## Saves up to `limit` entries (most recent first)
 
   let historyPath = getCommandHistoryPath()
   if historyPath.isErr:
-    return err(historyPath.error)
+    return err(failure("state directory", historyPath.error))
 
-  let
-    pathSplited = historyPath.get.splitPath
-    pathHeadStr = pathSplited.head.string
-
-  if not dirExists(pathHeadStr):
-    try:
-      createDir(pathHeadStr)
-    except CatchableError as e:
-      return err(fmt"Failed to create dir: {e.msg}: {pathHeadStr}")
-
-  let historyPathStr = historyPath.get.string
-
-  try:
-    # Take only the most recent entries
-    let entriesToSave =
-      if history.len > limit:
-        history[0 ..< limit]
-      else:
-        history
-
-    var content = ""
-    for i, entry in entriesToSave:
-      # A line break would make it two entries when read
-      if entry.len == 0 or entry.contains({'\r', '\n'}):
-        continue
-      content.add entry
-      if i < entriesToSave.high:
-        content.add("\n")
-
-    writeFile(historyPathStr, content)
-    return ok()
-  except CatchableError as e:
-    return err(fmt"Failed to save command history: {e.msg}")
+  saveHistoryFile(historyPath.get.string, history, limit)
 
 # Per-file records
 #
@@ -140,7 +123,9 @@ type
 
 proc readRecords[T](
     path: Result[Path, string], parse: RecordParser[T]
-): Result[tuple[records: OrderedTable[FullName, T], stale: bool], string] {.raises: [].} =
+): Result[tuple[records: OrderedTable[FullName, T], stale: bool], PrivateFileFailure] {.
+    raises: []
+.} =
   ## Entries in `path` in file order; empty when there is no file. A file that
   ## cannot be read or is not a JSON object is an error, never an empty table.
   ## The keys of a file without `FullNamesKey`, written by an older moe, are
@@ -148,15 +133,16 @@ proc readRecords[T](
   ## one, which has no full name, is kept as it is. Never
   ## writes: `migrateRecordFiles` does that once.
   if path.isErr:
-    return err(path.error)
+    return err(failure("state directory", path.error))
   let pathStr = path.get.string
   var records = initOrderedTable[FullName, T]()
   if not fileExists(pathStr):
     return ok((records, false))
+  ?checkReadable(pathStr)
   try:
     let node = parseJson(readFile(pathStr))
     if node.kind != JObject:
-      return err(fmt"{pathStr}: not a JSON object")
+      return err(failure(pathStr, "not a JSON object"))
     let marked = node{FullNamesKey} == %true
     for key, value in node.pairs:
       if key == FullNamesKey:
@@ -172,54 +158,45 @@ proc readRecords[T](
       if full notin records:
         records[full] = parsed.get
     ok((records, not marked))
+  except IOError:
+    # Its message only repeats the path.
+    err(failure(pathStr, "cannot read the file"))
   except CatchableError as e:
-    err(fmt"{pathStr}: {e.msg}")
+    err(failure(pathStr, e.msg))
 
 proc writeRecords[T](
     pathStr: string, records: OrderedTable[FullName, T], emit: RecordEmitter[T]
-): Result[void, string] {.raises: [].} =
+): PrivateFileResult {.raises: [].} =
   ## Write `records` to `pathStr` marked, or remove it when there are none.
   if records.len == 0:
-    try:
-      if fileExists(pathStr):
-        removeFile(pathStr)
-    except CatchableError as e:
-      return err(fmt"Failed to remove {pathStr}: {e.msg}")
-    return ok()
-
-  let dir = pathStr.parentDir
-  try:
-    createDir(dir)
-  except CatchableError as e:
-    return err(fmt"Failed to create dir: {e.msg}: {dir}")
+    return removePrivateFile(pathStr)
 
   var obj = %*{FullNamesKey: true}
   for key, value in records:
     obj[$key] = emit(value)
-  try:
-    let w = writeAtomic(pathStr, $obj, wpForce)
-    if w.isErr:
-      return err(fmt"{pathStr}: {w.error}")
-  except CatchableError as e:
-    return err(fmt"{pathStr}: {e.msg}")
-  ok()
+  replacePrivateFile(pathStr, $obj)
 
 proc loadRecords[T](
     path: Result[Path, string], parse: RecordParser[T]
 ): Result[OrderedTable[FullName, T], string] {.raises: [].} =
   ## As `readRecords`, the records alone.
-  ok((?readRecords(path, parse)).records)
+  let read = readRecords(path, parse)
+  if read.isErr:
+    return err($read.error)
+  ok(read.get.records)
 
 proc migrateRecords[T](
     path: Result[Path, string], parse: RecordParser[T], emit: RecordEmitter[T]
-): Result[void, string] {.raises: [].} =
+): PrivateFileResult {.raises: [].} =
   ## Write a file of an older moe back marked, so its keys are made full once
   ## and not on every lookup. One whose entries all fail to parse is left as
   ## it is, since nothing would be gained by removing it.
-  let (records, stale) = ?readRecords(path, parse)
-  if not stale or records.len == 0:
-    return ok()
-  writeRecords(path.get.string, records, emit)
+  # Reread on each try: another moe may have migrated it.
+  retryChanged:
+    let (records, stale) = ?readRecords(path, parse)
+    if not stale or records.len == 0:
+      return ok()
+    writeRecords(path.get.string, records, emit)
 
 proc mergeRecords[T](
     current: OrderedTable[FullName, T],
@@ -267,19 +244,20 @@ proc updateRecords[T](
     parse: RecordParser[T],
     emit: RecordEmitter[T],
     drop: proc(value: T): bool {.nimcall, raises: [].},
-): Result[void, string] {.raises: [].} =
+): PrivateFileResult {.raises: [].} =
   ## Merge this session's records into the entries in `path` as
   ## `mergeRecords` does, leaving the rest as they are. Nothing is written
   ## when the current file cannot be read or would stay the same, and nothing
   ## is read when there is no change and no used file was restored.
   if changes.len == 0 and not used.anyIt(it in restored):
     return ok()
-  let (current, stale) = ?readRecords(path, parse)
-  let records = mergeRecords(current, changes, used, restored, drop)
-  if records == current and not stale:
-    return ok()
-
-  writeRecords(path.get.string, records, emit)
+  # Reread on each try, to keep what another moe wrote.
+  retryChanged:
+    let (current, stale) = ?readRecords(path, parse)
+    let records = mergeRecords(current, changes, used, restored, drop)
+    if records == current and not stale:
+      return ok()
+    writeRecords(path.get.string, records, emit)
 
 # Cursor Position Persistence
 
@@ -312,7 +290,7 @@ proc updateCursorPositions*(
     changes: Table[FullName, CursorPositionEntry],
     used: openArray[FullName] = [],
     restored = initTable[FullName, CursorPositionEntry](),
-): Result[void, string] =
+): PrivateFileResult =
   ## Merge `changes` into the cursor positions file. `used` are the files this
   ## session showed, the most recent first, and `restored` the positions they
   ## were opened at.
@@ -378,7 +356,7 @@ proc updateBookmarks*(
     changes: Table[FullName, seq[int]],
     used: openArray[FullName] = [],
     restored = initTable[FullName, seq[int]](),
-): Result[void, string] =
+): PrivateFileResult =
   ## Merge `changes` into the bookmarks file. An empty list removes the entry,
   ## and the file goes away with its last entry. `used` and `restored` are as
   ## for `updateCursorPositions`.
@@ -441,11 +419,11 @@ proc migrateRecordFiles*(cursorPositions, bookmarks: bool): Result[void, string]
     let r =
       migrateRecords(getCursorPositionsPath(), parseCursorPosition, emitCursorPosition)
     if r.isErr:
-      errors.add r.error
+      errors.add "cursor positions: " & $r.error
   if bookmarks:
     let r = migrateRecords(getBookmarksPath(), parseBookmarks, emitBookmarks)
     if r.isErr:
-      errors.add r.error
+      errors.add "bookmarks: " & $r.error
   if errors.len > 0:
     return err(errors.join("; "))
   ok()

@@ -25,7 +25,7 @@ import std/[os, times]
 
 import pkg/results
 
-import buffer, sha256, undo_file_format
+import buffer, private_file, sha256, undo_file_format
 import buffer/atomic_write
 from config_dir import absoluteHomeDir, moeStateDir
 
@@ -244,41 +244,6 @@ proc checkReplaceable(path: string): Result[void, UndoFileWriteFailure] =
       return err(UndoFileWriteFailure(issue: uwiFailed, msg: e.msg))
     ok()
 
-func leavesToOwner*(user, owner: int): bool =
-  ## Whether `user` writes no undofile where the directory is `owner`'s: root,
-  ## with a user's HOME kept, would leave files that user can neither read nor
-  ## replace.
-  user == 0 and owner != 0
-
-proc foreignDir(dir: string): bool =
-  ## `leavesToOwner` for `dir`, or for the nearest one above it there is.
-  when defined(posix):
-    var
-      at = dir
-      st: Stat
-    while stat(at.cstring, st) != 0:
-      let above = at.parentDir
-      if above.len == 0 or above == at:
-        return false
-      at = above
-    leavesToOwner(int(geteuid()), int(st.st_uid))
-  else:
-    false
-
-proc makeDirs(dir: string): Result[void, string] =
-  ## `dir` and the directories above it that are missing, the ones made
-  ## readable by the user alone.
-  if dir.len == 0 or dirExists(dir):
-    return ok()
-  ?makeDirs(dir.parentDir)
-  try:
-    createDir(dir)
-    when defined(posix):
-      setFilePermissions(dir, {fpUserRead, fpUserWrite, fpUserExec})
-  except CatchableError as e:
-    return err(e.msg)
-  ok()
-
 var sweptDir {.threadvar.}: string ## The directory last cleared of stale temps.
 
 proc removeStaleTemps(dir: string) =
@@ -322,7 +287,7 @@ proc writeUndoFile*(
   if foreignDir(dir):
     return
       err(UndoFileWriteFailure(issue: uwiNotOwner, msg: "Another user's directory"))
-  let made = makeDirs(dir)
+  let made = makePrivateDirs(dir)
   if made.isErr:
     failed(made.error)
   ?checkReplaceable(path)

@@ -26,7 +26,7 @@ import std/[strutils, os, paths, strformat, options, json]
 
 import pkg/results
 
-import logger, persist, regex_syntax, buffer/atomic_write
+import logger, persist, private_file, regex_syntax
 
 var upperCache: tuple[pattern: string, hasUpper: bool]
 
@@ -100,28 +100,14 @@ proc loadLastSearch*(): Option[LastSearch] =
     logError("search_utils", "Failed to load the last search: " & e.msg)
     none(LastSearch)
 
-proc saveLastSearch*(last: LastSearch): Result[void, string] =
+proc saveLastSearch*(last: LastSearch): PrivateFileResult =
   ## Save `last` for the next session.
   let path = getLastSearchPath()
   if path.isErr:
-    return err(path.error)
+    return err(failure("state directory", path.error))
 
-  let pathStr = path.get.string
-  let dir = pathStr.parentDir
-  try:
-    createDir(dir)
-  except CatchableError as e:
-    return err(fmt"Failed to create dir: {e.msg}: {dir}")
-
-  try:
-    let w = writeAtomic(
-      pathStr, $(%*{"pattern": last.pattern, "noSmartcase": last.noSmartcase}), wpForce
-    )
-    if w.isErr:
-      return err(fmt"{pathStr}: {w.error}")
-  except CatchableError as e:
-    return err(fmt"{pathStr}: {e.msg}")
-  ok()
+  let content = $(%*{"pattern": last.pattern, "noSmartcase": last.noSmartcase})
+  retryChanged(replacePrivateFile(path.get.string, content))
 
 proc getSearchHistoryPath*(): Result[Path, string] =
   ## Get the path to the search history file
@@ -159,53 +145,12 @@ proc loadSearchHistory*(limit: int = DefaultSearchHistoryLimit): seq[string] =
 
 proc saveSearchHistory*(
     history: seq[string], limit: int = DefaultSearchHistoryLimit
-): Result[(), string] =
+): PrivateFileResult =
   ## Save search history to disk
   ## Saves up to `limit` entries (most recent first)
 
   let historyPath = getSearchHistoryPath()
   if historyPath.isErr:
-    logError("search_utils", historyPath.error)
-    return Result[(), string].err(historyPath.error)
+    return err(failure("state directory", historyPath.error))
 
-  let
-    pathSplited = historyPath.get.splitPath
-    pathHeadStr = pathSplited.head.string
-  if not dirExists(pathHeadStr):
-    try:
-      createDir(pathHeadStr)
-    except CatchableError as e:
-      let errMsg = fmt"Failed to create dir: {e.msg}: {pathHeadStr}"
-      logError("search_utils", errMsg)
-      return Result[(), string].err(errMsg)
-
-  let historyPathStr = historyPath.get.string
-
-  if historyPathStr.len == 0:
-    let errMsg = "History path is empty"
-    logDebug("search_utils", errMsg)
-    return Result[(), string].err(errMsg)
-
-  try:
-    # Take only the most recent entries
-    let entriesToSave =
-      if history.len > limit:
-        history[0 ..< limit]
-      else:
-        history
-
-    # Write each entry on a separate line
-    var content = ""
-    for i, entry in entriesToSave:
-      # Skip empty entries, and ones a line break would make two when read
-      if entry.len == 0 or entry.contains({'\r', '\n'}):
-        continue
-      content.add entry
-      # Add newline except for last entry
-      if i < entriesToSave.high:
-        content.add("\n")
-
-    writeFile(historyPathStr, content)
-    return Result[(), string].ok(())
-  except CatchableError as e:
-    return Result[(), string].err(e.msg)
+  saveHistoryFile(historyPath.get.string, history, limit)

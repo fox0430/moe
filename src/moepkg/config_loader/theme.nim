@@ -1304,7 +1304,9 @@ proc writeThemeToml*(
   # unchanged colors and would not repair it.
   let written = writeAtomic(expandedPath, content, wpOverwrite)
   if written.isErr:
-    return Result[string, string].err("Failed to write theme file: " & written.error)
+    return Result[string, string].err(
+      "Failed to write theme file: " & written.error & ": " & expandedPath
+    )
   Result[string, string].ok(content)
 
 proc saveThemeToToml*(

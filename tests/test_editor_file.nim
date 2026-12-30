@@ -1183,6 +1183,8 @@ template saveAllBuffersTrimRevertScenario(makeEditor: untyped, tag: string) =
     let res = e.saveAllBuffers(force = false)
     check res.failures.len == 1
     check res.failures[0].path == dirPath / "missing_subdir" / "file.txt"
+    # `path` tells the file, so the error does not.
+    check "file.txt" notin res.failures[0].error
     check e.activeBuffer.getLine(0) == "xhello"
     check e.activeBuffer.undo().isOk
     check e.activeBuffer.getLine(0) == "xhello   "
@@ -3136,6 +3138,7 @@ suite "Editor - save all and quit":
       "Save failed for 2 buffers; no file name: buffer " & $unnamed.id & "; first: "
     )
     check "file.txt: " in e.state.statusMessage
+    check e.state.statusMessage.count("file.txt") == 1
 
   test "`:wa` that fails says what it skipped before what it saved":
     let e = createTestEditor()

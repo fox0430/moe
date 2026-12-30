@@ -24,7 +24,7 @@ import std/[unittest, json, options, os, sequtils, strutils, tables]
 
 import pkg/results
 
-import ../src/moepkg/[editor, config, config_loader, path_key, persist]
+import ../src/moepkg/[editor, config, config_loader, path_key, persist, private_file]
 import ../src/moepkg/[editor_buffers, editor_file, editor_window]
 import ../src/moepkg/[filer, viewer_mode, window_manager]
 import ../src/moepkg/[editor_persist, search_utils, primitives]
@@ -58,10 +58,10 @@ proc keyed[T](records: Table[string, T]): Table[FullName, T] =
 
 proc updateCursorPositions(
     changes: Table[string, CursorPositionEntry]
-): Result[void, string] =
+): PrivateFileResult =
   persist.updateCursorPositions(changes.keyed)
 
-proc updateBookmarks(changes: Table[string, seq[int]]): Result[void, string] =
+proc updateBookmarks(changes: Table[string, seq[int]]): PrivateFileResult =
   persist.updateBookmarks(changes.keyed)
 
 proc savedBookmarks(): OrderedTable[FullName, seq[int]] =
@@ -170,7 +170,7 @@ suite "bookmark persistence":
     let e = createTestEditor()
 
     check e.openFileInActiveWindow(first).isOk
-    check "Cannot read bookmarks" in e.state.statusMessage
+    check "Cannot read bookmarks (bookmarks.json)" in e.state.statusMessage
 
     e.state.statusMessage = ""
     check e.openFileInActiveWindow(second).isOk
