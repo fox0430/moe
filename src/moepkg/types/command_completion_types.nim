@@ -43,11 +43,16 @@ type
     description*: string ## Brief description of the command
     matchScore*: int ## Score for sorting (higher = better match)
 
+  CommandPopupPosition* = object
+    x*, y*: int
+    width*, height*: int
+
   CommandCompletionMenu* = object ## Completion popup state
     entries*: seq[CommandCompletionEntry]
     selectedIndex*: int ## Currently selected item (0-based, -1 = no selection)
     scrollOffset*: int ## For scrolling long lists
     maxVisible*: int ## Max items to show (default: 10)
+    position*: CommandPopupPosition ## Where the last fit put the window
     prefix*: string ## Current filter prefix
 
   CommandCompletionManager* = ref object ## Manages command completion state

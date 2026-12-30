@@ -70,6 +70,8 @@ type
     of cvkString:
       stringGet: StringGetter
       stringSetter: StringSetter
+      stringNormalize: proc(val: string): Option[string] {.noSideEffect.}
+        ## The text as `stringGet` writes it, none when invalid. nil accepts any.
     of cvkColor:
       discard # Color items are built directly, not via descriptors
     of cvkSection:
@@ -756,7 +758,15 @@ proc confirmEdit*(state: ConfigModeState, editorState: EditorState): bool =
     except ValueError:
       return false # Invalid number
   of cvkString:
-    state.setTextValue(editorState, itemIndex, state.editBuffer)
+    let normalize = item.descriptor.stringNormalize
+    let text =
+      if normalize != nil:
+        normalize(state.editBuffer)
+      else:
+        some(state.editBuffer)
+    if text.isNone:
+      return false # Keep editing
+    state.setTextValue(editorState, itemIndex, text.get)
     state.cancelEdit()
     return true
   of cvkColor:

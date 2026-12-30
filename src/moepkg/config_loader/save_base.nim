@@ -23,6 +23,7 @@
 import std/[options, strformat]
 
 import ../color
+import ../types/popup_size
 
 proc toTomlBool*(val: bool): string =
   if val: "true" else: "false"
@@ -57,6 +58,12 @@ proc escapeTomlBasicString*(val: string): string =
 
 proc toTomlString*(val: string): string =
   "\"" & escapeTomlBasicString(val) & "\""
+
+proc toTomlPopupSize*(size: PopupSize): string =
+  if size.isPercent:
+    toTomlString($size)
+  else:
+    $size
 
 proc isTomlBareKey*(key: string): bool =
   ## A TOML bare key may only contain A-Za-z0-9_- and must be non-empty.

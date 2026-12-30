@@ -195,6 +195,19 @@ proc calculateSignatureHelpPosition*(
     x: rect.x, y: rect.y, width: rect.width, height: rect.height
   )
 
+proc cursorGap*(mgr: SignatureHelpManager, cursorY: int, screen: Screen): CursorGap =
+  ## The rows next to the cursor line the popup takes while it shows.
+  if not mgr.isActive or mgr.display.signature.len == 0:
+    return
+  let pos = calculateSignatureHelpPosition(
+    0, cursorY, screen.width, screen.height, mgr.display.signature.len,
+    screen.bottomReserve,
+  )
+  # A short screen can push the popup over the cursor line, onto both sides.
+  CursorGap(
+    above: max(0, cursorY - pos.y), below: max(0, pos.y + pos.height - cursorY - 1)
+  )
+
 proc renderSignatureHelpPopup*(
     termBuffer: var Buffer,
     display: SignatureHelpDisplay,

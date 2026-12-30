@@ -243,6 +243,38 @@ proc loadInt*(
       else:
         target = intVal
 
+proc loadPopupSize*(
+    table: TomlTableRef,
+    key: string,
+    target: var PopupSize,
+    vr: var ValidationResult,
+    section: string = "",
+    minVal: int = 0,
+) =
+  ## Load a popup dimension: an integer of cells or a `"50%"` string.
+  if not table.hasKey(key):
+    return
+  let
+    val = table[key]
+    size =
+      case val.kind
+      of TomlValueKind.Int:
+        parsePopupSize($val.getInt, minVal)
+      of TomlValueKind.String:
+        # Cells are written as an integer, so a string has to be a share.
+        parsePopupSize(val.getStr).filter(
+          proc(s: PopupSize): bool =
+            s.isPercent
+        )
+      else:
+        none(PopupSize)
+  if size.isSome:
+    target = size.get
+  else:
+    vr.addError(
+      fullKey(section, key), $val, PopupSizeExpected & " (cells >= " & $minVal & ")"
+    )
+
 proc loadFloat*(
     table: TomlTableRef,
     key: string,

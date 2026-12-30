@@ -27,7 +27,13 @@ import std/strutils
 
 import ../src/moepkg/[types, editor, config, message_log, editor_notify, setting_issue]
 import ../src/moepkg/[highlight, editor_window, hover_popup, setting_options]
+import ../src/moepkg/[completion, render_utils, popup_render]
+from ../src/moepkg/signature_help import shsActive, cursorGap
+from ../src/moepkg/command_completion import CommandCompletionEntry, ccsActive
 import ../src/moepkg/command_handlers/[handler_result, result_processor]
+from ../src/moepkg/command_handlers/command_mode_handler import
+  handleCommandModeKeyCombo
+from ../src/moepkg/key_bindings import KeyCombo, SpecialKey
 import ../src/moepkg/editor_frame {.all.}
 import ../src/moepkg/buffer {.all.}
 from ../src/moepkg/command_handlers/insert_commands import openTypingSession
@@ -1571,3 +1577,223 @@ suite "updateForFrame - the syntax option":
     e.config.standard.syntax = true
     discard e.updateForFrame(frameBuffer)
     check e.state.lspCache.inlayHintCache.isValid
+
+suite "Completion window size":
+  proc cornerCells(buf: Buffer): tuple[x, y, width, height: int] =
+    ## The first box drawn in `buf`.
+    for y in 0 ..< buf.area.height:
+      for x in 0 ..< buf.area.width:
+        if buf[x, y].symbol == "┌":
+          var right = x
+          while right < buf.area.width - 1 and buf[right, y].symbol != "┐":
+            inc right
+          var bottom = y
+          while bottom < buf.area.height - 1 and buf[x, bottom].symbol != "└":
+            inc bottom
+          return (x, y, right - x + 1, bottom - y + 1)
+
+  proc insertMenu(config: EditorConfig): Editor =
+    result = newEditor(config)
+    result.state.mode = EditorMode.Insert
+    let mgr = result.handlerManager.insertHandler.completionManager
+    for i in 0 ..< 50:
+      mgr.menu.entries.add CompletionEntry(
+        word: "candidate" & $i, matchScore: 100, source: csBuffer
+      )
+    mgr.state = csActive
+
+  proc frame(e: Editor, width = 80, height = 40): Buffer =
+    result = newBuffer(width, height)
+    discard e.updateForFrame(result)
+    e.draw(result)
+
+  test "the defaults fit the candidates in ten rows":
+    let box = insertMenu(newEditorConfig()).frame.cornerCells
+    check box.height == 12
+    check box.width == completion.MinPopupWidth + 2
+
+  test "a share follows the screen":
+    let config = newEditorConfig()
+    config.autocomplete.windowMaxHeight = percentSize(50)
+    config.autocomplete.windowMaxWidth = percentSize(50)
+    let e = insertMenu(config)
+    e.handlerManager.insertHandler.completionManager.menu.entries[0].word =
+      'w'.repeat(70)
+    let box = e.frame.cornerCells
+    check (box.width, box.height) == (42, 22)
+    let smaller = e.frame(60, 20).cornerCells
+    check (smaller.width, smaller.height) == (32, 12)
+
+  test "a menu taller than the room leaves the cursor line uncovered":
+    let config = newEditorConfig()
+    config.autocomplete.windowMaxHeight = percentSize(100)
+    let e = insertMenu(config)
+    let box = e.frame.cornerCells
+    check box.y > e.state.screenCursor.y
+    check box.y + box.height <= 40 - e.state.bottomAreaHeight(80)
+
+  test "equal limits fix the width":
+    let config = newEditorConfig()
+    config.autocomplete.windowMinWidth = cellSize(40)
+    config.autocomplete.windowMaxWidth = cellSize(40)
+    let e = insertMenu(config)
+    check e.frame.cornerCells.width == 42
+    e.handlerManager.insertHandler.completionManager.menu.entries[0].word =
+      'w'.repeat(70)
+    check e.frame.cornerCells.width == 42
+
+  test "a configured width shows long details whole":
+    let detail = "proc(" & 'a'.repeat(60) & ")"
+
+    proc rowsWith(width: PopupSize): tuple[width: int, whole: bool] =
+      let config = newEditorConfig()
+      config.autocomplete.windowMaxWidth = width
+      let e = insertMenu(config)
+      e.handlerManager.insertHandler.completionManager.menu.entries[0].detail =
+        some(detail)
+      let buf = e.frame(width = 200)
+      result.width = buf.cornerCells.width
+      for y in 0 ..< buf.area.height:
+        var row = ""
+        for x in 0 ..< buf.area.width:
+          row.add buf[x, y].symbol
+        if detail in row:
+          result.whole = true
+
+    # "candidate49", the gap, the detail, the padding and the border
+    check rowsWith(cellSize(0)) == (11 + 2 + 30 + 2 + 2, false)
+    check rowsWith(cellSize(100)) == (11 + 2 + detail.len + 2 + 2, true)
+    check rowsWith(percentSize(100)) == (11 + 2 + detail.len + 2 + 2, true)
+    check rowsWith(cellSize(50)) == (52, false)
+
+  test "signature help and the menu leave each other's rows":
+    let config = newEditorConfig()
+    config.autocomplete.windowMaxHeight = percentSize(50)
+    let e = insertMenu(config)
+    let
+      menu = e.handlerManager.insertHandler.completionManager
+      help = e.handlerManager.insertHandler.signatureHelpManager
+    help.state = shsActive
+    help.display.signature = "f(a: int)"
+    check e.activeBuffer.insertText(BufferPosition(), "x\n".repeat(60)).isOk
+    for line in 0 .. 36:
+      e.activeWindow.cursor.line = line
+      discard e.frame
+      let
+        cursorY = e.state.screenCursor.y
+        gap = help.cursorGap(cursorY, initScreen(80, 40, e.state.bottomAreaHeight(80)))
+        pos = menu.menu.position
+      check gap.above + gap.below == 3
+      check pos.y + pos.height <= cursorY - gap.above or pos.y > cursorY + gap.below
+
+  test "the selection stays shown when the menu shrinks":
+    let config = newEditorConfig()
+    config.autocomplete.windowMaxHeight = cellSize(20)
+    let e = insertMenu(config)
+    let mgr = e.handlerManager.insertHandler.completionManager
+    mgr.menu.hasSelection = true
+    mgr.menu.selectedIndex = 15
+    discard e.frame
+    check mgr.menu.scrollOffset == 0
+    config.autocomplete.windowMaxHeight = cellSize(5)
+    discard e.frame
+    check mgr.menu.maxVisible == 5
+    check mgr.menu.scrollOffset == 11
+
+  test "moves before the first frame scroll by the configured height":
+    let config = newEditorConfig()
+    config.autocomplete.windowMaxHeight = cellSize(20)
+    let e = insertMenu(config)
+    let mgr = e.handlerManager.insertHandler.completionManager
+    for _ in 0 ..< 14:
+      mgr.selectNext()
+    discard e.frame
+    check mgr.menu.scrollOffset == 0
+    for _ in 0 ..< 10:
+      mgr.selectNext()
+    discard e.frame
+    check mgr.menu.scrollOffset == 5
+
+  test "every width and height draws":
+    for border in [true, false]:
+      for size in [cellSize(1), cellSize(2), cellSize(3), cellSize(500)]:
+        let config = newEditorConfig()
+        config.autocomplete.windowBorder = border
+        config.autocomplete.windowMaxHeight = size
+        config.autocomplete.windowMaxWidth = size
+        let e = insertMenu(config)
+        e.handlerManager.insertHandler.completionManager.menu.entries[0].detail =
+          some("detail")
+        for (w, h) in [(80, 24), (4, 4), (1, 1)]:
+          discard e.frame(w, h)
+
+  test "the command line's menu takes the same sizes":
+    let config = newEditorConfig()
+    config.autocomplete.windowMaxHeight = cellSize(4)
+    config.autocomplete.windowMaxWidth = cellSize(50)
+    let e = newEditor(config)
+    e.state.enterCommandOverlay()
+    let mgr = e.state.commandCompletionManager
+    for i in 0 ..< 50:
+      mgr.menu.entries.add CommandCompletionEntry(
+        command: "command" & $i, description: 'd'.repeat(70)
+      )
+    mgr.state = ccsActive
+    let box = e.frame.cornerCells
+    check (box.width, box.height) == (52, 6)
+    config.autocomplete.windowMaxWidth = cellSize(1)
+    check e.frame.cornerCells.width == 3
+    config.autocomplete.windowMaxWidth = cellSize(0)
+    config.autocomplete.windowMinWidth = cellSize(70)
+    check e.frame.cornerCells.width == 72
+
+  test "paging before the first frame moves by the configured height":
+    let config = newEditorConfig()
+    config.autocomplete.windowMaxHeight = cellSize(5)
+    let e = newEditor(config)
+    e.state.enterCommandOverlay()
+    let mgr = e.state.commandCompletionManager
+    for i in 0 ..< 50:
+      mgr.menu.entries.add CommandCompletionEntry(command: "command" & $i)
+    mgr.state = ccsActive
+    mgr.menu.selectedIndex = 0
+    discard e.handleCommandModeKeyCombo(KeyCombo(isSpecial: true, special: skPageDown))
+    check mgr.menu.selectedIndex == 5
+
+  test "a host that draws the menus still gets the scroll":
+    let e = insertMenu(newEditorConfig())
+    e.hostPopupMenus = true
+    let mgr = e.handlerManager.insertHandler.completionManager
+    for _ in 0 ..< 11:
+      mgr.selectNext()
+    discard e.frame
+    check (mgr.menu.maxVisible, mgr.menu.scrollOffset) == (10, 2)
+
+    e.state.mode = EditorMode.Normal
+    e.state.enterCommandOverlay()
+    let commands = e.state.commandCompletionManager
+    for i in 0 ..< 50:
+      commands.menu.entries.add CommandCompletionEntry(command: "command" & $i)
+    commands.state = ccsActive
+    commands.menu.selectedIndex = 11
+    discard e.frame
+    check (commands.menu.maxVisible, commands.menu.scrollOffset) == (10, 2)
+
+  test "documentation shows with a menu too wide to have it beside":
+    let e = insertMenu(newEditorConfig())
+    let mgr = e.handlerManager.insertHandler.completionManager
+    for entry in mgr.menu.entries.mitems:
+      entry.detail = some('t'.repeat(30))
+    mgr.menu.entries[0].word = 'w'.repeat(40)
+    mgr.menu.entries[0].documentation = some("Explained")
+    mgr.menu.hasSelection = true
+    mgr.updateDocPanel()
+    let buf = e.frame
+    var shown = false
+    for y in 0 ..< buf.area.height:
+      var row = ""
+      for x in 0 ..< buf.area.width:
+        row.add buf[x, y].symbol
+      if "Explained" in row:
+        shown = true
+    check shown

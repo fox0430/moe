@@ -30,8 +30,8 @@ from std/strutils import strip
 import pkg/regex
 
 import ../modes
-import highlight_types, fold_method
-export fold_method
+import highlight_types, fold_method, popup_size
+export fold_method, popup_size
 when defined(moe.matter) or defined(features.moe.matter):
   import ../syntax/matter_backend
 
@@ -665,6 +665,24 @@ type
     lspOnlyAfterDot* {.
       cfg, cfgDocDescription: "Use LSP results instead of buffer words after a dot"
     .}: bool
+    windowMaxHeight* {.
+      cfg,
+      cfgMin: 1,
+      cfgDocDescription:
+        "Maximum height of the completion windows, in Insert and Command mode: a number of rows (1 or more), or a share of the height of moe such as \"50%\". The border is not counted, and the window never grows past the room on the screen"
+    .}: PopupSize
+    windowMinWidth* {.
+      cfg,
+      cfgMin: 0,
+      cfgDocDescription:
+        "Minimum width of the completion windows, in Insert and Command mode: a number of columns, or a share of the width of moe such as \"50%\" (0 = 15 columns, or 20 in Command mode). The border is not counted. Set it to the same value as `windowMaxWidth` for a fixed width"
+    .}: PopupSize
+    windowMaxWidth* {.
+      cfg,
+      cfgMin: 0,
+      cfgDocDescription:
+        "Maximum width of the completion windows, in Insert and Command mode: a number of columns, or a share of the width of moe such as \"50%\" (0 = 80 columns, or 60 in Command mode, or `windowMinWidth` when that is wider; with 0, the details in Insert mode also get 30 columns at most when the window is sized). It takes precedence over `windowMinWidth`. The border is not counted, and the window never grows past the screen"
+    .}: PopupSize
 
   # Auto save settings
   AutoSaveConfig* {.cfgSection: "AutoSave".} = object

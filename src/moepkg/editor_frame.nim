@@ -50,9 +50,9 @@ from command_handlers/insert_handler import runAutoTrigger
 
 import
   config, git_cache, render_utils, logger, message_log, debug_viewer, completion,
-  signature_help, hover_popup, modes, notification_popup, unicode_utils, motion, buffer,
-  lsp_integration, editor_window_layout, editor_notify, macro_recording, page_scroll,
-  search_ops, fold_open
+  command_completion, popup_render, signature_help, hover_popup, modes,
+  notification_popup, motion, buffer, lsp_integration, editor_window_layout,
+  editor_notify, macro_recording, page_scroll, search_ops, fold_open
 import picker/[render, layout, preview, preview_matches, files, grep]
 
 export editor_notify
@@ -615,7 +615,34 @@ proc updateForFrame*(
       frameStart + PickerSpareTime,
     )
 
-  # After the layout: the size follows the screen cursor.
+  # After the layout: the sizes follow the screen cursor.
+  let
+    completionConfig = e.config.autocomplete
+    screen = initScreen(area.width, area.height, e.state.bottomAreaHeight(area.width))
+  if e.state.mode == EditorMode.Insert:
+    let handler = e.handlerManager.insertHandler
+    if e.hostPopupMenus:
+      # The host sizes and draws the menu; it reads which entries show.
+      handler.completionManager.scrollToSelection()
+    else:
+      handler.completionManager.fitCompletionMenu(
+        completionConfig.windowMaxHeight,
+        completionConfig.windowMinWidth,
+        completionConfig.windowMaxWidth,
+        e.state.screenCursor.x,
+        e.state.screenCursor.y,
+        screen,
+        completionConfig.windowBorder,
+        handler.signatureHelpManager.cursorGap(e.state.screenCursor.y, screen),
+      )
+  if e.state.isCommandOverlay:
+    if e.hostPopupMenus:
+      e.state.commandCompletionManager.scrollToSelection()
+    else:
+      e.state.commandCompletionManager.fitCommandMenu(
+        completionConfig.windowMaxHeight, completionConfig.windowMinWidth,
+        completionConfig.windowMaxWidth, screen,
+      )
   if e.state.lspCache.hoverPopup.isActive():
     e.state.lspCache.hoverPopup.fitHoverPopup(
       e.state.screenCursor.y,
@@ -641,34 +668,11 @@ proc renderOverlays(e: Editor, buffer: var Buffer) =
   if e.state.mode == EditorMode.Insert:
     let completionMgr = e.handlerManager.insertHandler.completionManager
     if completionMgr.isActive() and not e.hostPopupMenus:
-      # Anchor the popup to the start of the word being completed, not the
-      # current cursor position. This prevents the popup from shifting when
-      # cycling through candidates of different lengths.
-      let anchorX = e.state.screenCursor.x - displayWidth(completionMgr.menu.prefix)
-      let bottomReserve = e.state.bottomAreaHeight(buffer.area.width)
-      let popupPos = calculatePopupPosition(
-        anchorX, e.state.screenCursor.y, buffer.area.width, buffer.area.height,
-        completionMgr.menu.entries, completionMgr.menu.maxVisible,
-        e.config.autocomplete.windowBorder, bottomReserve,
-      )
       renderCompletionPopup(
-        buffer, completionMgr.menu, popupPos, e.config.autocomplete.windowBorder
+        buffer, completionMgr.menu, completionMgr.menu.position,
+        e.config.autocomplete.windowBorder,
       )
-
-      # Render documentation panel next to completion popup. Anchor it to the
-      # highlighted candidate's row (popup border + position within the visible
-      # window) so it tracks the selection as you cycle, instead of pinning to
-      # the popup's first row.
-      if completionMgr.docPanel.visible:
-        let borderOffset = if e.config.autocomplete.windowBorder: 1 else: 0
-        let selectedRowOffset =
-          borderOffset +
-          (completionMgr.menu.selectedIndex - completionMgr.menu.scrollOffset)
-        let docPos = calculateDocPanelPosition(
-          popupPos, buffer.area.width, buffer.area.height, completionMgr.docPanel,
-          bottomReserve, selectedRowOffset,
-        )
-        renderDocPanel(buffer, completionMgr.docPanel, docPos)
+      renderDocPanel(buffer, completionMgr.docPanel)
 
     let sigHelpMgr = e.handlerManager.insertHandler.signatureHelpManager
     if sigHelpMgr.isActive():

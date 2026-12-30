@@ -931,8 +931,9 @@ proc triggerLspCompletionRequest*(
           buffer, state.cursor.line, state.cursor.column, buffer.language
         )
         handler.completionManager.menu.prefix = prefix
-        handler.completionManager.menu.entries =
+        handler.completionManager.menu.setEntries(
           handler.completionManager.filterAndSortEntries(prefix)
+        )
         handler.completionManager.menu.selectedIndex = 0
         handler.completionManager.menu.scrollOffset = 0
         handler.completionManager.menu.hasSelection = false

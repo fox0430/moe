@@ -20,18 +20,24 @@ import ../src/moepkg/syntax/tokenizer
 
 # default-value formatters used by `generateSectionMarkdown`
 
+proc tomlString(v: string): string =
+  ## `v` as a TOML basic string: `"\\"` for a backslash.
+  "\"" & v.multiReplace(("\\", "\\\\"), ("\"", "\\\"")) & "\""
+
 proc formatDocDefault*(v: bool): string =
   $v
 
 proc formatDocDefault*(v: int): string =
   $v
 
+proc formatDocDefault*(v: PopupSize): string =
+  if v.isPercent:
+    ($v).tomlString
+  else:
+    $v
+
 proc formatDocDefault*(v: float): string =
   $v
-
-proc tomlString(v: string): string =
-  ## `v` as a TOML basic string: `"\\"` for a backslash.
-  "\"" & v.multiReplace(("\\", "\\\\"), ("\"", "\\\"")) & "\""
 
 proc formatDocDefault*(v: string): string =
   ## Empty strings render as a blank cell (matching the convention used by

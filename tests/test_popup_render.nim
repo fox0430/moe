@@ -19,11 +19,97 @@
 
 ## Tests for popup drawing primitives (drawBorder / drawClippedRunes / fillCells).
 
-import std/unittest
+import std/[options, unittest]
 
 import pkg/celina
 
 import ../src/moepkg/popup_render
+import ../src/moepkg/types/popup_size
+
+suite "popup_render - menu size":
+  test "parsePopupSize reads cells and shares":
+    check parsePopupSize("20") == some(cellSize(20))
+    check parsePopupSize(" 50% ") == some(percentSize(50))
+    check parsePopupSize("0") == some(cellSize(0))
+    check $percentSize(50) == "50%"
+    check $cellSize(20) == "20"
+
+  test "parsePopupSize refuses what is out of range or no size":
+    for text in ["", "%", "0%", "101%", "-1", "-5%", "half", "1.5"]:
+      check parsePopupSize(text).isNone
+    check parsePopupSize("0", minCells = 1).isNone
+
+  test "menuRows follows the size within the room":
+    check menuRows(cellSize(10), 40, 30) == 10
+    check menuRows(percentSize(50), 40, 30) == 20
+    check menuRows(percentSize(50), 40, 12) == 12
+    check menuRows(percentSize(1), 40, 30) == 1
+    check menuRows(cellSize(10), 3, -1) == 1
+
+  func limits(least, most: int): MenuWidthLimits =
+    MenuWidthLimits(min: least, max: most)
+
+  test "menuWidthLimits takes the defaults for 0, and stays on the screen":
+    let auto = cellSize(0)
+
+    proc of80(least, most: PopupSize): MenuWidthLimits =
+      menuWidthLimits(least, most, limits(20, 60), 80, 2)
+
+    check of80(auto, auto) == limits(20, 60)
+    check of80(auto, cellSize(30)) == limits(20, 30)
+    check of80(auto, percentSize(50)) == limits(20, 40)
+    check of80(auto, percentSize(100)) == limits(20, 78)
+    check of80(cellSize(40), auto) == limits(40, 60)
+    check of80(cellSize(40), cellSize(40)) == limits(40, 40)
+    check menuWidthLimits(auto, auto, limits(20, 60), 40, 2) == limits(20, 38)
+    check menuWidthLimits(auto, cellSize(200), limits(20, 60), 80, 0) == limits(20, 80)
+    check menuWidthLimits(auto, auto, limits(20, 60), 1, 2) == limits(1, 1)
+
+  test "menuWidthLimits lets a minimum raise only the default maximum":
+    let defaults = limits(20, 60)
+    check menuWidthLimits(cellSize(70), cellSize(0), defaults, 80, 2) == limits(70, 70)
+    check menuWidthLimits(cellSize(70), cellSize(30), defaults, 80, 2) == limits(30, 30)
+
+  test "menuContentWidth fits the columns between the limits":
+    check menuContentWidth(MenuColumns(name: 20, detail: 10), limits(15, 80)) == 34
+    check menuContentWidth(MenuColumns(name: 20), limits(15, 80)) == 22
+    check menuContentWidth(MenuColumns(name: 3), limits(15, 80)) == 15
+    check menuContentWidth(MenuColumns(name: 3), limits(10, 10)) == 10
+    check menuContentWidth(MenuColumns(name: 3), limits(40, 40)) == 40
+    check menuContentWidth(MenuColumns(name: 90), limits(15, 80)) == 80
+
+  test "fitTo shares a narrow menu between the columns":
+    check MenuColumns(name: 5, detail: 10).fitTo(30) == MenuColumns(name: 5, detail: 23)
+    check MenuColumns(name: 40, detail: 3).fitTo(30) == MenuColumns(name: 25, detail: 3)
+    check MenuColumns(name: 40, detail: 30).fitTo(32) ==
+      MenuColumns(name: 20, detail: 10)
+
+  test "fitTo keeps names whole that leave room for details":
+    check MenuColumns(name: 60, detail: 30).fitTo(80) ==
+      MenuColumns(name: 60, detail: 18)
+    check MenuColumns(name: 74, detail: 30).fitTo(80) == MenuColumns(
+      name: 74, detail: 4
+    )
+
+  test "fitTo shows details whether or not the longest name just fits":
+    for name in [75, 80, 81]:
+      check MenuColumns(name: name, detail: 30).fitTo(80) ==
+        MenuColumns(name: 52, detail: 26)
+    for name in 15 .. 21:
+      check MenuColumns(name: name, detail: 30).fitTo(20) ==
+        MenuColumns(name: 12, detail: 6)
+
+  test "fitTo gives the names all the room without readable details":
+    check MenuColumns(name: 9).fitTo(10) == MenuColumns(name: 9)
+    check MenuColumns(name: 9, detail: 20).fitTo(10) == MenuColumns(name: 9)
+    check MenuColumns(name: 9, detail: 20).fitTo(3) == MenuColumns(name: 3)
+    check MenuColumns(name: 9, detail: 20).fitTo(0) == MenuColumns(name: 0)
+
+  test "menuScroll shows the selection and leaves no blank rows":
+    check menuScroll(0, 7, 5, 20) == 3
+    check menuScroll(9, 4, 5, 20) == 4
+    check menuScroll(15, 19, 10, 20) == 10
+    check menuScroll(3, -1, 5, 20) == 3
 
 suite "popup_render - drawClippedRunes":
   test "ASCII within limit writes every rune and returns end column":
@@ -179,6 +265,46 @@ suite "popup_render - placeBelowCursor":
     let s = initScreen(5, 24)
     let r = placeBelowCursor(3, 0, width = 10, height = 3, screen = s)
     check r.x == 0
+
+suite "popup_render - placeFittedToCursor":
+  # Rows 0-19 are free, the cursor line apart.
+  let s = initScreen(80, 22, bottomReserve = 2)
+
+  proc span(cursorY, height: int, gap = CursorGap()): (int, int) =
+    let r = placeFittedToCursor(0, cursorY, 10, height, 3, s, gap)
+    (r.y, r.height)
+
+  test "Below when it fits, else above":
+    check span(9, 10) == (10, 10)
+    check span(12, 10) == (2, 10)
+
+  test "Shrinks to the larger side when neither has the room":
+    check span(5, 30) == (6, 14)
+    check span(15, 30) == (0, 15)
+
+  test "Leaves the gap to the other popup":
+    check span(15, 6, CursorGap(above: 3)) == (6, 6)
+    check span(12, 30, CursorGap(above: 3)) == (0, 9)
+    check span(11, 30, CursorGap(above: 3)) == (12, 8)
+    check span(1, 6, CursorGap(below: 3)) == (5, 6)
+
+  test "Keeps the least height on a tiny screen":
+    let r = placeFittedToCursor(0, 0, 10, 8, 3, initScreen(10, 2, 2), CursorGap())
+    check r.height == 3
+    check r.y >= 0
+
+  test "Keeps the bottom reserve when neither side has the least height":
+    let r = placeFittedToCursor(
+      0, 5, 10, 8, 3, initScreen(80, 10, bottomReserve = 2), CursorGap(above: 3)
+    )
+    check (r.y, r.height) == (5, 3)
+
+suite "popup_render - wrapLine":
+  test "Wraps by columns, up to maxRows":
+    check wrapLine("abcdef", 2) == @["ab", "cd", "ef"]
+    check wrapLine("abcdef", 2, maxRows = 2) == @["ab", "cd"]
+    check wrapLine("あいう", 4) == @["あい", "う"]
+    check wrapLine("", 4) == @[""]
 
 suite "popup_render - placeAboveCursor":
   test "Fits above cursor":

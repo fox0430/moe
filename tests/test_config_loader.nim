@@ -1526,6 +1526,38 @@ enable = 1
     check vr.hasErrors
     check "Autocomplete.lspOnlyAfterDot" in vr.errors[0].name
 
+  test "Completion window sizes take cells or a share, and round-trip":
+    let (config, vr) = loadFromTomlString(
+      "[Autocomplete]\nwindowMaxHeight = \"50%\"\nwindowMinWidth = 40\nwindowMaxWidth = 40\n"
+    )
+    check not vr.hasErrors
+    check config.autocomplete.windowMaxHeight == percentSize(50)
+    check config.autocomplete.windowMinWidth == cellSize(40)
+    check config.autocomplete.windowMaxWidth == cellSize(40)
+
+    let path = getTempDir() / "moe_test_popup_size.toml"
+    defer:
+      removeFile(path)
+    require saveConfigToToml(config, path).isOk
+    let (again, againVr) = loadFromTomlString(readFile(path))
+    check not againVr.hasErrors
+    check again.autocomplete.windowMaxHeight == percentSize(50)
+    check again.autocomplete.windowMinWidth == cellSize(40)
+    check again.autocomplete.windowMaxWidth == cellSize(40)
+
+  test "Invalid completion window sizes keep the defaults":
+    for value in ["0", "-1", "1.5", "true", "\"0%\"", "\"120%\"", "\"10\"", "\"x\""]:
+      let (config, vr) =
+        loadFromTomlString("[Autocomplete]\nwindowMaxHeight = " & value)
+      check vr.hasErrors
+      check "Autocomplete.windowMaxHeight" in vr.errors[0].name
+      check config.autocomplete.windowMaxHeight == cellSize(10)
+
+  test "A quoted number of cells is told to drop the quotes":
+    let (_, vr) = loadFromTomlString("[Autocomplete]\nwindowMaxHeight = \"10\"")
+    require vr.hasErrors
+    check "unquoted integer" in vr.errors[0].expected
+
 suite "Config Validation - Persist section":
   test "Valid Persist config passes validation":
     let tomlStr = """

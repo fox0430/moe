@@ -22,9 +22,35 @@ import
 
 import pkg/celina
 
-import ../src/moepkg/[buffer, completion, unicode_utils, color]
+import ../src/moepkg/[buffer, completion, unicode_utils, color, popup_render]
 import ../src/moepkg/syntax/tokenizer
+import ../src/moepkg/types/popup_size
 import ../src/moepkg/lsp/protocol/types as lspTypes
+
+proc fitThreeRows(mgr: CompletionManager) =
+  ## The fit of a frame whose menu shows three entries.
+  mgr.fitCompletionMenu(
+    cellSize(3),
+    cellSize(0),
+    cellSize(0),
+    0,
+    0,
+    initScreen(80, 40, 2),
+    showBorder = true,
+  )
+
+proc fitted(
+    lines: seq[string],
+    menu: PopupPosition,
+    width, height: int,
+    selectedRow = 0,
+    cursorY = -1,
+    gap = CursorGap(),
+    scrollOffset = 0,
+): DocPanel =
+  ## A shown documentation panel with `lines`, laid out by `menu`.
+  result = DocPanel(lines: lines, scrollOffset: scrollOffset, visible: true)
+  result.fitDocPanel(menu, initScreen(width, height, 2), selectedRow, cursorY, gap)
 
 suite "Completion - extractWords":
   test "Extract words from simple line":
@@ -960,8 +986,10 @@ suite "Completion - scroll offset":
     check mgr.menu.scrollOffset == 0
     mgr.selectNext() # index 1
     mgr.selectNext() # index 2
+    mgr.fitThreeRows()
     check mgr.menu.scrollOffset == 0
     mgr.selectNext() # index 3, should scroll
+    mgr.fitThreeRows()
     check mgr.menu.scrollOffset == 1
 
   test "selectPrevious adjusts scroll offset":
@@ -978,10 +1006,13 @@ suite "Completion - scroll offset":
     mgr.menu.scrollOffset = 2
 
     mgr.selectPrevious() # index 3
+    mgr.fitThreeRows()
     check mgr.menu.scrollOffset == 2
     mgr.selectPrevious() # index 2
+    mgr.fitThreeRows()
     check mgr.menu.scrollOffset == 2
     mgr.selectPrevious() # index 1, should scroll up
+    mgr.fitThreeRows()
     check mgr.menu.scrollOffset == 1
 
 suite "Completion - calculatePopupPosition with showBorder=false":
@@ -1255,6 +1286,19 @@ suite "Completion - hasSelection reset":
 
     check mgr.menu.hasSelection == false
 
+  test "the menu width follows entries replaced after a fit":
+    let mgr = newCompletionManager()
+    mgr.menu.setEntries(
+      @[CompletionEntry(word: "a".repeat(40), matchScore: 100, source: csBuffer)]
+    )
+    mgr.fitThreeRows()
+    check mgr.menu.position.width == 40 + 2 + 2
+    mgr.menu.setEntries(
+      @[CompletionEntry(word: "a".repeat(20), matchScore: 100, source: csBuffer)]
+    )
+    mgr.fitThreeRows()
+    check mgr.menu.position.width == 20 + 2 + 2
+
   test "cancelCompletion resets hasSelection":
     let mgr = newCompletionManager()
     mgr.state = csActive
@@ -1525,11 +1569,28 @@ suite "Completion - renderCompletionPopup with detail":
     check termBuffer[1, 0].symbol == "e"
 
     # Detail "fn()" should appear after word + separator gap
-    # maxWordWidth=5, DetailSeparatorWidth=2, so detail starts at x=7
+    # maxWordWidth=5, MenuColumnGap=2, so detail starts at x=7
     check termBuffer[7, 0].symbol == "f"
     check termBuffer[8, 0].symbol == "n"
     check termBuffer[9, 0].symbol == "("
     check termBuffer[10, 0].symbol == ")"
+
+  test "One long word leaves the other rows their details":
+    let menu = CompletionMenu(
+      entries: @[
+        CompletionEntry(word: "len", source: csLsp, detail: some("int")),
+        CompletionEntry(word: 'x'.repeat(40), source: csLsp, detail: some("int")),
+      ],
+      maxVisible: 10,
+    )
+    var termBuffer = newBuffer(80, 24)
+    renderCompletionPopup(
+      termBuffer, menu, PopupPosition(width: 30, height: 2), showBorder = false
+    )
+    for y in 0 .. 1:
+      check termBuffer[27, y].symbol == "i"
+      check termBuffer[29, y].symbol == "t"
+    check termBuffer[24, 1].symbol == "…"
 
   test "Detail uses dim style":
     let menu = CompletionMenu(
@@ -1548,7 +1609,7 @@ suite "Completion - renderCompletionPopup with detail":
     var termBuffer = newBuffer(80, 24)
     renderCompletionPopup(termBuffer, menu, pos, showBorder = false)
 
-    # Detail starts at x = maxWordWidth(3) + DetailSeparatorWidth(2) = 5
+    # Detail starts at x = maxWordWidth(3) + MenuColumnGap(2) = 5
     check termBuffer[5, 0].style == popupDetailStyle()
 
   test "Selected item detail uses selected detail style":
@@ -1948,71 +2009,127 @@ suite "Completion - DocPanel":
 
     check mgr.docPanel.visible == false
 
-  test "calculateDocPanelPosition places right of completion popup":
-    let completionPos = PopupPosition(x: 0, y: 0, width: 20, height: 5)
-    let docPanel = DocPanel(lines: @["short doc"], scrollOffset: 0, visible: true)
-    let pos = calculateDocPanelPosition(completionPos, 80, 24, docPanel)
-    check pos.x == 20 # Right of completion popup
+  test "fitDocPanel places right of the menu, else left":
+    let right = fitted(@["short doc"], PopupPosition(width: 20, height: 5), 80, 24)
+    check right.position.x == 20
+    let left =
+      fitted(@["short doc"], PopupPosition(x: 55, width: 20, height: 5), 80, 24)
+    check left.position.x == 55 - left.position.width
 
-  test "calculateDocPanelPosition falls back to left when no space right":
-    let completionPos = PopupPosition(x: 55, y: 0, width: 20, height: 5)
-    let docPanel = DocPanel(lines: @["short doc"], scrollOffset: 0, visible: true)
-    let pos = calculateDocPanelPosition(completionPos, 80, 24, docPanel)
-    check pos.x < completionPos.x # Should be left of completion
+  test "fitDocPanel narrows the panel to the wider side":
+    let long = @['d'.repeat(60)]
+    let right = fitted(long, PopupPosition(x: 4, width: 42, height: 5), 80, 24)
+    check (right.position.x, right.position.width) == (46, 34)
+    let left = fitted(long, PopupPosition(x: 38, width: 42, height: 5), 80, 24)
+    check (left.position.x, left.position.width) == (0, 38)
 
-  test "calculateDocPanelPosition tracks the highlighted candidate's row":
-    # selectedRowOffset pushes the panel top down to the highlighted row instead
-    # of pinning it to the popup's first row.
-    let completionPos = PopupPosition(x: 0, y: 0, width: 20, height: 12)
-    let docPanel = DocPanel(lines: @["short doc"], scrollOffset: 0, visible: true)
-    let pos =
-      calculateDocPanelPosition(completionPos, 80, 24, docPanel, selectedRowOffset = 3)
-    check pos.y == 3
+  test "fitDocPanel goes past the menu when both sides are too narrow":
+    let docs = @["short doc"]
+    # Under the cursor line 3, then over the cursor line 18
+    let under =
+      fitted(docs, PopupPosition(x: 16, y: 4, width: 48, height: 12), 80, 24, 0, 3)
+    check under.position == PopupPosition(x: 16, y: 16, width: 22, height: 3)
+    let over =
+      fitted(docs, PopupPosition(x: 16, y: 6, width: 48, height: 12), 80, 24, 0, 18)
+    check over.position == PopupPosition(x: 16, y: 3, width: 22, height: 3)
 
-  test "calculateDocPanelPosition clamps upward when the row would overflow":
-    # A row near the bottom would push the panel past the bottom reserve, so it
-    # is clamped up to stay fully on screen.
-    let completionPos = PopupPosition(x: 0, y: 0, width: 20, height: 12)
-    let docPanel = DocPanel(lines: @["short doc"], scrollOffset: 0, visible: true)
-    # popupHeight = 1 visible line + 2 border = 3; termHeight 10, reserve 2.
-    let pos = calculateDocPanelPosition(
-      completionPos, 80, 10, docPanel, bottomReserve = 2, selectedRowOffset = 8
-    )
-    check pos.y == 5 # max(0, 10 - 2 - 3)
+  test "fitDocPanel crosses the cursor line when that side has more room":
+    let menu = PopupPosition(x: 16, y: 10, width: 48, height: 12)
+    let docs = fitted(@["short doc"], menu, 80, 24, 0, 9)
+    check docs.position == PopupPosition(x: 16, y: 6, width: 22, height: 3)
+
+  test "fitDocPanel hides the panel without room":
+    let docs = fitted(@["doc"], PopupPosition(width: 80, height: 21), 80, 24)
+    check docs.position.width == 0
+    var termBuffer = newBuffer(80, 24)
+    renderDocPanel(termBuffer, docs)
+    check termBuffer[0, 0].symbol == " "
+
+  test "fitDocPanel covers neither the menu nor the cursor line":
+    let long = @['d'.repeat(500)]
+    for cursorY in 0 .. 37:
+      for x in 0 .. 60:
+        for gap in [CursorGap(), CursorGap(above: 3)]:
+          let screen = initScreen(80, 40, 2)
+          let rect = placeFittedToCursor(x, cursorY, 48, 12, 3, screen, gap)
+          let menu =
+            PopupPosition(x: rect.x, y: rect.y, width: rect.width, height: rect.height)
+          let pos = fitted(long, menu, 80, 40, rect.height - 2, cursorY, gap).position
+          check pos.width > 0
+          check pos.x >= 0 and pos.x + pos.width <= 80
+          check pos.y >= 0 and pos.y + pos.height <= 38
+          check pos.y + pos.height <= cursorY - gap.above or pos.y > cursorY
+          check pos.x + pos.width <= menu.x or pos.x >= menu.x + menu.width or
+            pos.y + pos.height <= menu.y or pos.y >= menu.y + menu.height
+
+  test "fitDocPanel tracks the highlighted candidate's row":
+    let menu = PopupPosition(width: 20, height: 12)
+    check fitted(@["short doc"], menu, 80, 24, selectedRow = 3).position.y == 3
+
+  test "fitDocPanel clamps upward when the row would overflow":
+    # Three rows end above the bottom reserve of two.
+    let menu = PopupPosition(width: 20, height: 12)
+    check fitted(@["short doc"], menu, 80, 10, selectedRow = 8).position.y == 5
 
   test "renderDocPanel renders content":
-    let docPanel = DocPanel(lines: @["Hello", "World"], scrollOffset: 0, visible: true)
-    let pos = PopupPosition(x: 0, y: 0, width: 12, height: 4)
+    let docs = fitted(@["Hello", "World"], PopupPosition(width: 20, height: 4), 80, 24)
+    check docs.position == PopupPosition(x: 20, y: 0, width: 22, height: 4)
 
     var termBuffer = newBuffer(80, 24)
-    renderDocPanel(termBuffer, docPanel, pos)
+    renderDocPanel(termBuffer, docs)
 
     # Border
-    check termBuffer[0, 0].symbol == "┌"
-    check termBuffer[11, 0].symbol == "┐"
+    check termBuffer[20, 0].symbol == "┌"
+    check termBuffer[41, 0].symbol == "┐"
     # Content
-    check termBuffer[1, 1].symbol == "H"
-    check termBuffer[1, 2].symbol == "W"
+    check termBuffer[21, 1].symbol == "H"
+    check termBuffer[21, 2].symbol == "W"
     # Bottom border
-    check termBuffer[0, 3].symbol == "└"
-    check termBuffer[11, 3].symbol == "┘"
+    check termBuffer[20, 3].symbol == "└"
+    check termBuffer[41, 3].symbol == "┘"
 
-  test "renderDocPanel shows scroll indicators":
-    let docPanel = DocPanel(
-      lines:
-        @["L1", "L2", "L3", "L4", "L5", "L6", "L7", "L8", "L9", "L10", "L11", "L12"],
-      scrollOffset: 1,
-      visible: true,
+  test "a narrowed panel wraps its long lines":
+    # 26 columns are left of the menu's right side, 24 without the border.
+    let docs = fitted(
+      @['a'.repeat(50) & "END", "next"],
+      PopupPosition(x: 10, width: 44, height: 5),
+      80,
+      24,
     )
-    let pos = PopupPosition(x: 0, y: 0, width: 12, height: 12)
+    let pos = docs.position
+    check (pos.x, pos.width, pos.height) == (54, 26, 6)
 
     var termBuffer = newBuffer(80, 24)
-    renderDocPanel(termBuffer, docPanel, pos)
+    renderDocPanel(termBuffer, docs)
+    # 53 columns: the third row holds the last 5, "aaEND".
+    check termBuffer[pos.x + 2, 3].symbol == "a"
+    check termBuffer[pos.x + 3, 3].symbol == "E"
+    check termBuffer[pos.x + 5, 3].symbol == "D"
+    check termBuffer[pos.x + 1, 4].symbol == "n"
+    check termBuffer[pos.x, 5].symbol == "└"
+
+  test "the rows of a wrapped line count for the panel's height":
+    let docs = fitted(@['a'.repeat(1000)], PopupPosition(width: 20, height: 5), 200, 40)
+    let pos = docs.position
+    check pos.height == DocPanelMaxVisibleLines + 2
+    var termBuffer = newBuffer(200, 40)
+    renderDocPanel(termBuffer, docs)
+    check termBuffer[pos.x + pos.width - 1, pos.height - 1].symbol == "▼"
+
+  test "renderDocPanel shows scroll indicators":
+    var lines: seq[string]
+    for i in 1 .. 12:
+      lines.add "L" & $i
+    let docs =
+      fitted(lines, PopupPosition(width: 20, height: 12), 80, 24, scrollOffset = 1)
+
+    var termBuffer = newBuffer(80, 24)
+    renderDocPanel(termBuffer, docs)
 
     # Scroll up indicator at top-right
-    check termBuffer[11, 0].symbol == "▲"
+    check termBuffer[41, 0].symbol == "▲"
     # Scroll down indicator at bottom-right
-    check termBuffer[11, 11].symbol == "▼"
+    check termBuffer[41, 11].symbol == "▼"
 
 suite "Completion - triggerCompletion preserves lspItems":
   test "triggerCompletion does not clear existing lspItems":
@@ -2206,19 +2323,18 @@ suite "Completion - renderCompletionPopup with multibyte characters":
         check termBuffer[x + 1, 0].style == termBuffer[x, 0].style
 
   test "renderDocPanel wide char writes continuation cell":
-    let docPanel = DocPanel(visible: true, lines: @["日本語"], scrollOffset: 0)
-    let pos = PopupPosition(x: 0, y: 0, width: 10, height: 3)
+    let docs = fitted(@["日本語"], PopupPosition(width: 20, height: 3), 80, 24)
 
     var termBuffer = newBuffer(80, 24)
-    renderDocPanel(termBuffer, docPanel, pos)
+    renderDocPanel(termBuffer, docs)
 
-    # Content starts at (1, 1) because of border
-    check termBuffer[1, 1].symbol == "日"
-    check termBuffer[2, 1].symbol == ""
-    check termBuffer[2, 1].style == termBuffer[1, 1].style
-    check termBuffer[3, 1].symbol == "本"
-    check termBuffer[4, 1].symbol == ""
-    check termBuffer[4, 1].style == termBuffer[3, 1].style
+    # Content starts at (21, 1) because of border
+    check termBuffer[21, 1].symbol == "日"
+    check termBuffer[22, 1].symbol == ""
+    check termBuffer[22, 1].style == termBuffer[21, 1].style
+    check termBuffer[23, 1].symbol == "本"
+    check termBuffer[24, 1].symbol == ""
+    check termBuffer[24, 1].style == termBuffer[23, 1].style
 
 suite "Completion - expandSnippet":
   test "Plain text passes through with cursor at end":
@@ -2497,26 +2613,25 @@ suite "Completion - display-width sizing (CJK/wide chars)":
     ]
     check calculateMaxDetailWidth(entries) == 6
 
-  test "calculateDocPanelPosition sizes contentWidth by display cells":
+  test "fitDocPanel sizes contentWidth by display cells":
     # Two lines; widest is 20 CJK runes × 2 = 40 cells. Below DocPanelMaxWidth (60).
     var wide = ""
     for _ in 0 ..< 20:
       wide.add("あ")
-    let docPanel = DocPanel(lines: @["short", wide], scrollOffset: 0, visible: true)
-    let completionPos = PopupPosition(x: 0, y: 0, width: 20, height: 5)
-    let pos = calculateDocPanelPosition(completionPos, 200, 24, docPanel)
+    let pos = fitted(
+      @["short", wide], PopupPosition(x: 0, y: 0, width: 20, height: 5), 200, 24
+    ).position
 
     # popupWidth = contentWidth + 2 (border); contentWidth = 40 + PopupPadding.
     check pos.width == 40 + PopupPadding + 2
 
-  test "calculateDocPanelPosition clamps CJK content at DocPanelMaxWidth":
+  test "fitDocPanel clamps CJK content at DocPanelMaxWidth":
     # 40 CJK runes × 2 = 80 cells + padding would exceed DocPanelMaxWidth (60).
     var wide = ""
     for _ in 0 ..< 40:
       wide.add("あ")
-    let docPanel = DocPanel(lines: @[wide], scrollOffset: 0, visible: true)
-    let completionPos = PopupPosition(x: 0, y: 0, width: 20, height: 5)
-    let pos = calculateDocPanelPosition(completionPos, 200, 24, docPanel)
+    let pos =
+      fitted(@[wide], PopupPosition(x: 0, y: 0, width: 20, height: 5), 200, 24).position
 
     check pos.width == DocPanelMaxWidth + 2
 
