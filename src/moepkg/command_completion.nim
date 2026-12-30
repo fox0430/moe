@@ -818,7 +818,7 @@ proc scrollToSelection*(mgr: CommandCompletionManager) =
   )
 
 proc fitCommandMenu*(
-    mgr: CommandCompletionManager, height, minWidth, maxWidth: PopupSize, screen: Screen
+    mgr: CommandCompletionManager, limits: PopupLimits, screen: Screen
 ) =
   ## Set how many entries the menu shows, within the room above the bottom
   ## area, place it there, and scroll it to the selection. Run each frame
@@ -826,8 +826,11 @@ proc fitCommandMenu*(
   if mgr.menu.entries.len == 0:
     return
   const BorderSize = 2
-  mgr.menu.maxVisible =
-    menuRows(height, screen.height, screen.height - screen.bottomReserve - BorderSize)
+  mgr.menu.maxVisible = menuRows(
+    limits.maxHeight.orElse(cellSize(DefaultMaxVisible)),
+    screen.height,
+    screen.height - screen.bottomReserve - BorderSize,
+  )
   mgr.menu.position = calculateCommandPopupPosition(
     screen.width,
     screen.height,
@@ -835,7 +838,7 @@ proc fitCommandMenu*(
     mgr.menu.maxVisible,
     mgr.argStartX,
     screen.bottomReserve,
-    menuWidthLimits(minWidth, maxWidth, DefaultWidthLimits, screen.width, BorderSize),
+    menuWidthLimits(limits, DefaultWidthLimits, screen.width, BorderSize),
   )
   mgr.scrollToSelection()
 

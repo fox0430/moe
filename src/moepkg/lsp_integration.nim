@@ -2059,7 +2059,8 @@ proc findParameterLabel(
     sigLabel: string, paramIdx: int, params: seq[ParameterInformation]
 ): int =
   ## Locate the paramIdx-th parameter label inside sigLabel by scanning
-  ## parameters in order with word-boundary awareness. Returns -1 if not found.
+  ## parameters in order with word-boundary awareness. Returns its byte offset,
+  ## or -1 if not found.
   template isIdentChar(c: char): bool =
     c == '_' or c.isAlphaNumeric
 
@@ -2083,8 +2084,8 @@ proc findParameterLabel(
     if params[i].labelOffsets.isSome:
       let (a, b) = params[i].labelOffsets.get
       if i == paramIdx:
-        return a
-      cursor = b
+        return sigLabel.utf16OffsetToUtf8(a)
+      cursor = sigLabel.utf16OffsetToUtf8(b)
       continue
     let lbl = params[i].label
     if lbl.len == 0:
@@ -2101,7 +2102,7 @@ proc findParameterLabel(
 
 proc getParameterInfo*(sigHelp: SignatureHelp): tuple[label: string, start, stop: int] =
   ## Get the active parameter's highlighting range within the signature label
-  ## Returns (full label, start position, end position) for highlighting
+  ## Returns (full label, start, end), in characters of the label
   result = ("", -1, -1)
 
   if sigHelp.signatures.len == 0:
@@ -2126,15 +2127,15 @@ proc getParameterInfo*(sigHelp: SignatureHelp): tuple[label: string, start, stop
   let param = params[paramIdx]
   if param.labelOffsets.isSome:
     let (a, b) = param.labelOffsets.get
-    if a >= 0 and b <= sig.label.len and a <= b:
-      result.start = a
-      result.stop = b
+    if a >= 0 and b <= sig.label.utf8OffsetToUtf16(sig.label.len) and a <= b:
+      result.start = sig.label.utf16ToCharIndex(a)
+      result.stop = sig.label.utf16ToCharIndex(b)
       return
   if param.label.len > 0:
     let pos = findParameterLabel(sig.label, paramIdx, params)
     if pos >= 0:
-      result.start = pos
-      result.stop = pos + param.label.len
+      result.start = sig.label[0 ..< pos].charLen
+      result.stop = result.start + param.label.charLen
 
 # Hover content helpers
 proc getHoverText*(hover: Hover): string =

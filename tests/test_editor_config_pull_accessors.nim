@@ -622,7 +622,7 @@ suite "Editor - newEditor routes initial push through applyConfigSettings":
     cfg.notification.popupPosition = "topLeft"
     cfg.notification.popupTimeoutMs = 7777
     cfg.notification.popupMaxVisible = 9
-    cfg.notification.popupMaxWidth = 42
+    cfg.notification.popupMaxWidth = cellSize(42)
     cfg.notification.popupBorder = true
     let e = newEditor(cfg, newValidationResult())
     check e.state.notificationPopup.position == nppTopLeft

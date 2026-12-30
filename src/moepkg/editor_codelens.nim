@@ -29,7 +29,9 @@ import
   highlight,
   lsp_integration,
   unicode_utils,
-  lsp_request_context
+  lsp_request_context,
+  popup_limits,
+  popup_render
 import lsp/[default_servers, rust_runnable]
 import buffer/undo
 
@@ -1024,6 +1026,27 @@ proc showCodeLensPicker*(e: Editor, items: seq[CodeLensItem]) =
     scrollOffset: 0,
     maxVisibleItems: min(items.len, maxVisible),
     isActive: true,
+  )
+
+proc fitCodeLensPicker*(e: Editor, screen: Screen) =
+  ## Set how many items the picker shows on `screen` and scroll it to the
+  ## selection. Run each frame before the draw.
+  template picker(): untyped =
+    e.state.lspCache.codeLensPicker
+
+  let
+    maxHeight = e.config.codeLensLimits.maxHeight
+    cursorY = e.state.screenCursor.y
+    # Of the larger side of the cursor line, without the border.
+    room = max(cursorY, screen.height - screen.bottomReserve - cursorY - 1) - 2
+    rows =
+      if maxHeight.isSet:
+        menuRows(maxHeight, screen.height, room)
+      else:
+        max(1, e.viewport.height - 6)
+  picker.maxVisibleItems = min(picker.items.len, rows)
+  picker.scrollOffset = menuScroll(
+    picker.scrollOffset, picker.selectedIndex, picker.maxVisibleItems, picker.items.len
   )
 
 proc hideCodeLensPicker*(cache: var LspCacheState) =

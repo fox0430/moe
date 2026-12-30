@@ -578,12 +578,12 @@ suite "ConfigMode - Edit mode for Int":
 
     state.selectedIndex = index
     state.startEdit()
-    check state.editBuffer == "10"
-    for text in ["0", "150%", "tall"]:
+    check state.editBuffer == "0"
+    for text in ["-1", "150%", "tall"]:
       state.editBuffer = text
       check not state.confirmEdit(testEditorState(cfg))
       check state.editMode
-      check cfg.autocomplete.windowMaxHeight == cellSize(10)
+      check cfg.autocomplete.windowMaxHeight == cellSize(0)
 
     state.editBuffer = "50%"
     check state.confirmEdit(testEditorState(cfg))
@@ -2251,9 +2251,9 @@ suite "ConfigMode - descriptor completeness":
     let tested = [
       "standard", "bufferBackend", "clipboard", "buildOnSave", "tabLine", "statusLine",
       "highlight", "autoBackup", "quickRun", "notification", "filer", "fileTree",
-      "diffViewer", "picker", "autocomplete", "autoSave", "persist", "git", "filter",
-      "syntaxChecker", "smoothScroll", "startUpFileOpen", "startUpFileTree",
-      "editorConfig", "log", "theme", "lsp", "hooks", "filetype",
+      "diffViewer", "picker", "autocomplete", "popupWindow", "autoSave", "persist",
+      "git", "filter", "syntaxChecker", "smoothScroll", "startUpFileOpen",
+      "startUpFileTree", "editorConfig", "log", "theme", "lsp", "hooks", "filetype",
     ].toHashSet
     let excluded = [
       "debug", "keyMapping", "keyFileMapping", "shellCommands", "commandAliases",
@@ -2278,8 +2278,8 @@ suite "ConfigMode - descriptor completeness":
     for name in [
       "Standard", "BufferBackend", "Clipboard", "BuildOnSave", "TabLine", "StatusLine",
       "Highlight", "AutoBackup", "QuickRun", "Notification", "Filer", "FileTree",
-      "DiffViewer", "Picker", "Autocomplete", "AutoSave", "Persist", "Git",
-      "SyntaxChecker", "SmoothScroll", "StartUp.FileOpen", "StartUp.FileTree",
+      "DiffViewer", "Picker", "Autocomplete", "PopupWindow", "AutoSave", "Persist",
+      "Git", "SyntaxChecker", "SmoothScroll", "StartUp.FileOpen", "StartUp.FileTree",
       "EditorConfig", "Log", "Theme", "Lsp", "Hook", "Filetype",
     ]:
       check name in sections
@@ -2385,6 +2385,7 @@ suite "ConfigMode - descriptor completeness":
     collectFieldNames(cfg.diffViewer, "DiffViewer", allFields)
     collectFieldNames(cfg.picker, "Picker", allFields)
     collectFieldNames(cfg.autocomplete, "Autocomplete", allFields)
+    collectFieldNames(cfg.popupWindow, "PopupWindow", allFields)
     collectFieldNames(cfg.autoSave, "AutoSave", allFields)
     collectFieldNames(cfg.persist, "Persist", allFields)
     collectFieldNames(cfg.git, "Git", allFields)

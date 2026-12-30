@@ -31,11 +31,17 @@ type
     nlWarning
     nlError
 
+  NotificationLog* = enum
+    ## The log that holds a notification in full, as the command that opens it
+    nlgMessages = ":messages"
+    nlgLsp = ":lsplog"
+
   NotificationItem* = object
-    message*: string
+    messages*: seq[string] ## One, or those of a report, in full
     level*: NotificationLevel
+    log*: NotificationLog
     createdAt*: MonoTime
-    lines*: seq[string]
+    lines*: seq[string] ## The rows for the size of the popups
 
   NotificationPopupPosition* = enum
     nppTopRight
@@ -48,6 +54,9 @@ type
     maxVisible*: int
     timeoutMs*: int
     position*: NotificationPopupPosition
-    maxWidth*: int
+    maxWidth*: int ## Of the whole popup
+    minWidth*: int ## Of the whole popup; 0 for none
+    maxRows*: int ## Rows of text a popup shows; 0 for what fits the screen
+    reportRows*: int ## Rows of text a report is laid out in, within the screen
     showBorder*: bool
     generation*: int ## Advanced whenever `queue` changes

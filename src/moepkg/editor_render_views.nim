@@ -45,6 +45,7 @@ import
   color,
   window_manager,
   popup_render,
+  popup_limits,
   recovery_notice,
   hit_enter
 import picker/[layout, render, session]
@@ -287,6 +288,7 @@ proc advanceLayoutForFrame*(e: Editor, area: Rect) =
         window.viewport.topLine = selected - visible + 1
       if window.viewport.topLine < 0:
         window.viewport.topLine = 0
+      e.fitEnumPopup(window, layout.isBottomWindow, area.height)
     elif window.viewport.detachedFromCursor:
       e.clampDetachedViewport(window, layout)
       if layout.isActiveWindow:
@@ -690,7 +692,16 @@ proc renderCodeLensPicker*(e: Editor, buffer: var Buffer) =
     if w > maxDisplayWidth:
       maxDisplayWidth = w
   # Add padding (2 chars each side) + number prefix (3 chars: "N. ") and limit to screen width
-  let contentWidth = max(1, min(maxDisplayWidth + 2 + 3, buffer.area.width - 6))
+  let
+    limits = e.config.codeLensLimits
+    widthLimits = menuWidthLimits(
+      limits,
+      MenuWidthLimits(min: 1, max: buffer.area.width - 6),
+      buffer.area.width,
+      borderSize = 2,
+    )
+    contentWidth = clamp(maxDisplayWidth + 2 + 3, widthLimits.min, widthLimits.max)
+    showsNumbers = contentWidth >= 4 # Else they would run over the border
   let popupWidth = contentWidth + 2 # +2 for border
 
   let popupHeight = visibleCount + 2 # +2 for border
@@ -749,7 +760,7 @@ proc renderCodeLensPicker*(e: Editor, buffer: var Buffer) =
 
     # Draw number prefix for items 1-9
     var textX = popupX + 2
-    if itemIdx < 9:
+    if itemIdx < 9 and showsNumbers:
       let numStr = $(itemIdx + 1) & "."
       var numStyle = EditorColorPairIndex.popupWindowScrollBar.readableOnTint(
         style, showsHidden = itemIdx == selectedIdx
@@ -764,7 +775,7 @@ proc renderCodeLensPicker*(e: Editor, buffer: var Buffer) =
     let maxTextX = popupX + popupWidth - 2
     var currentWidth = 0
     # Adjust maxContentWidth for number prefix (3 chars: "N. ")
-    let prefixWidth = if itemIdx < 9: 3 else: 0
+    let prefixWidth = if itemIdx < 9 and showsNumbers: 3 else: 0
     let maxContentWidth = contentWidth - 2 - prefixWidth
       # Leave space for padding and prefix
 

@@ -214,7 +214,7 @@ suite "Config - newEditorConfig defaults":
     check config.notification.popupPosition == "bottomRight"
     check config.notification.popupTimeoutMs == 3000
     check config.notification.popupMaxVisible == 3
-    check config.notification.popupMaxWidth == 60
+    check config.notification.popupMaxWidth == cellSize(60)
     check config.notification.popupBorder == false
 
   test "Filer config defaults":

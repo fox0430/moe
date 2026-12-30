@@ -28,6 +28,7 @@ import std/[strutils, unicode]
 import celina_backend as celina
 
 import popup_render, unicode_utils, color
+import types/popup_size
 
 import types/hover_popup_types
 export hover_popup_types
@@ -61,13 +62,20 @@ proc isActive*(mgr: HoverPopupManager): bool =
   ## Check if hover popup is active
   mgr.state == hpsActive
 
+proc setLines(display: var HoverPopupDisplay, lines: seq[string]) =
+  display.lines = lines
+  display.cachedMaxLineWidth = 0
+  for line in lines:
+    display.cachedMaxLineWidth = max(display.cachedMaxLineWidth, line.displayWidth)
+
 proc show*(mgr: HoverPopupManager, hoverText: string, line, col: int) =
   ## Show hover popup with the given text
   if hoverText.len == 0:
     mgr.state = hpsIdle
     return
 
-  mgr.display.lines = hoverText.splitLines()
+  mgr.display.text = hoverText.splitLines()
+  mgr.display.setLines(mgr.display.text)
   mgr.display.scrollOffset = 0
   mgr.display.horizontalOffset = 0
   mgr.triggerLine = line
@@ -75,15 +83,10 @@ proc show*(mgr: HoverPopupManager, hoverText: string, line, col: int) =
   mgr.isAutoHover = false
   mgr.state = hpsActive
 
-  # Cache max line width
-  mgr.display.cachedMaxLineWidth = 0
-  for line in mgr.display.lines:
-    mgr.display.cachedMaxLineWidth =
-      max(mgr.display.cachedMaxLineWidth, line.displayWidth)
-
 proc hide*(mgr: HoverPopupManager) =
   ## Hide hover popup
   mgr.state = hpsIdle
+  mgr.display.text = @[]
   mgr.display.lines = @[]
   mgr.display.scrollOffset = 0
   mgr.display.horizontalOffset = 0
@@ -165,21 +168,34 @@ proc fitHoverPopup*(
     cursorY: int,
     termWidth, termHeight: int,
     bottomReserve: int = 2,
+    limits: PopupLimits = PopupLimits(),
 ) =
   ## Size the popup's visible area for the screen: the lines it shows and its
   ## content width. Run each frame before the draw, which places the popup by
   ## this size; scrolling reads it too. The popup is as tall as it needs to
   ## be, or as tall as the room above or below the cursor line allows when it
-  ## has to scroll. `bottomReserve` = rows at the bottom the popup must not
-  ## cross.
+  ## has to scroll, within `limits`. `bottomReserve` = rows at the bottom the
+  ## popup must not cross. An auto hover wraps its text: its keys go to the
+  ## editor, so it cannot scroll.
 
   # Content width from the widest line (CJK-aware).
   var maxLineLen = 0
-  for line in mgr.display.lines:
+  for line in mgr.display.text:
     maxLineLen = max(maxLineLen, line.displayWidth)
 
-  let maxWidth = termWidth - 2
-  let contentWidth = min(max(maxLineLen + PopupPadding, MinPopupWidth), maxWidth)
+  let widthLimits = menuWidthLimits(
+    limits,
+    MenuWidthLimits(min: MinPopupWidth, max: termWidth - 2),
+    termWidth,
+    borderSize = 2,
+  )
+  let contentWidth = clamp(maxLineLen + PopupPadding, widthLimits.min, widthLimits.max)
+
+  if mgr.isAutoHover:
+    var rows: seq[string]
+    for line in mgr.display.text:
+      rows.add line.wrapLine(contentWidth)
+    mgr.display.setLines(rows)
 
   let spaceAbove = cursorY
   let spaceBelow = max(0, termHeight - bottomReserve - cursorY - 1)
@@ -188,7 +204,10 @@ proc fitHoverPopup*(
   let totalLines = mgr.display.lines.len
   var optimalVisibleLines: int
 
-  if totalLines <= DefaultMaxVisibleLines:
+  if limits.maxHeight.isSet:
+    let room = max(spaceAbove, spaceBelow) - 2 # -2 for border
+    optimalVisibleLines = min(totalLines, menuRows(limits.maxHeight, termHeight, room))
+  elif totalLines <= DefaultMaxVisibleLines:
     # No scrolling needed, use actual line count
     optimalVisibleLines = totalLines
   else:
@@ -202,6 +221,11 @@ proc fitHoverPopup*(
 
   mgr.display.maxVisibleLines = optimalVisibleLines
   mgr.display.maxVisibleWidth = contentWidth
+  # A popup that grew leaves no blank rows or columns past the text.
+  mgr.display.scrollOffset =
+    clamp(mgr.display.scrollOffset, 0, max(0, totalLines - optimalVisibleLines))
+  mgr.display.horizontalOffset =
+    clamp(mgr.display.horizontalOffset, 0, max(0, mgr.maxLineWidth - contentWidth))
 
 proc calculateHoverPopupPosition*(
     cursorX, cursorY: int,
@@ -287,12 +311,22 @@ proc renderHoverPopup*(
 
     # Content - with horizontal scroll offset
     var x = contentX
-    var charIdx = 0
+    var skipped = 0
+    var skipping = mgr.display.horizontalOffset > 0
     for r in lineText.runes:
-      # Skip characters before horizontal offset
-      if charIdx < mgr.display.horizontalOffset:
-        inc charIdx
+      # Skip the columns before the horizontal offset. A wide character across
+      # it leaves its second column blank.
+      if skipped < mgr.display.horizontalOffset:
+        skipped += runeWidth(r)
+        if skipped > mgr.display.horizontalOffset:
+          if x >= 0 and x < min(contentX + contentWidth, termBuffer.area.width):
+            termBuffer[x, lineY] = cell(" ", hoverPopupNormalStyle())
+          inc x
         continue
+      # A mark of the last skipped character would land left of the text.
+      if skipping and runeWidth(r) == 0:
+        continue
+      skipping = false
 
       if x >= contentX + contentWidth or x >= termBuffer.area.width:
         break
@@ -300,7 +334,6 @@ proc renderHoverPopup*(
         x += setRuneCell(termBuffer, x, lineY, r, hoverPopupNormalStyle())
       else:
         x += runeWidth(r)
-      inc charIdx
 
     # Fill remaining space with background
     while x < contentX + contentWidth and x < termBuffer.area.width:

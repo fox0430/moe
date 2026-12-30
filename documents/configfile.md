@@ -411,7 +411,9 @@ Keys of a `[[QuickRun.entries]]` table:
 | popupPosition | string (enum: bottomRight, topRight, topLeft, bottomLeft) | "bottomRight" | Popup position: "topRight", "topLeft", "bottomRight", "bottomLeft" |
 | popupTimeoutMs | integer | 3000 | Auto-dismiss timeout in milliseconds (minimum: 100) |
 | popupMaxVisible | integer | 3 | Maximum number of simultaneous popup notifications (minimum: 1) |
-| popupMaxWidth | integer | 60 | Maximum popup width in characters (minimum: 10) |
+| popupMaxHeight | integer or "1%"-"100%" | 0 | Maximum height of a popup: a number of rows, or a share of the height of moe such as "50%" (0 = what the screen has room for, a report of several messages getting 8 rows at most). The border is not counted |
+| popupMinWidth | integer or "1%"-"100%" | 0 | Minimum width of a popup: a number of columns, or a share of the width of moe such as "50%" (0 = as wide as the message). The border or margin is counted, as in `popupMaxWidth`, which takes precedence |
+| popupMaxWidth | integer or "1%"-"100%" | 60 | Maximum width of a popup: a number of columns (minimum: 10), or a share of the width of moe such as "50%". The border or margin is counted. A share of less than 10 columns counts as 10 |
 | popupBorder | bool | false | Show border around popup notifications |
 <!-- AUTO-GEN:end Notification -->
 
@@ -433,10 +435,27 @@ Keys of a `[[QuickRun.entries]]` table:
 | enable | bool | true | Enable/Disable General-purpose autocompletion |
 | windowBorder | bool | true | Show borderline on completion window |
 | lspOnlyAfterDot | bool | false | Use LSP results instead of buffer words after a dot |
-| windowMaxHeight | integer or "1%"-"100%" | 10 | Maximum height of the completion windows, in Insert and Command mode: a number of rows (1 or more), or a share of the height of moe such as "50%". The border is not counted, and the window never grows past the room on the screen |
-| windowMinWidth | integer or "1%"-"100%" | 0 | Minimum width of the completion windows, in Insert and Command mode: a number of columns, or a share of the width of moe such as "50%" (0 = 15 columns, or 20 in Command mode). The border is not counted. Set it to the same value as `windowMaxWidth` for a fixed width |
-| windowMaxWidth | integer or "1%"-"100%" | 0 | Maximum width of the completion windows, in Insert and Command mode: a number of columns, or a share of the width of moe such as "50%" (0 = 80 columns, or 60 in Command mode, or `windowMinWidth` when that is wider; with 0, the details in Insert mode also get 30 columns at most when the window is sized). It takes precedence over `windowMinWidth`. The border is not counted, and the window never grows past the screen |
+| windowMaxHeight | integer or "1%"-"100%" | 0 | Maximum height of the completion windows, in Insert and Command mode: a number of rows, or a share of the height of moe such as "50%" (0 = `maxHeight` of `[PopupWindow]`, or 10 rows when that is 0 too). The border is not counted, and the window never grows past the room on the screen |
+| windowMinWidth | integer or "1%"-"100%" | 0 | Minimum width of the completion windows, in Insert and Command mode: a number of columns, or a share of the width of moe such as "50%" (0 = `minWidth` of `[PopupWindow]`, or 15 columns, 20 in Command mode, when that is 0 too). The border is not counted. Set it to the same value as `windowMaxWidth` for a fixed width |
+| windowMaxWidth | integer or "1%"-"100%" | 0 | Maximum width of the completion windows, in Insert and Command mode: a number of columns, or a share of the width of moe such as "50%" (0 = `maxWidth` of `[PopupWindow]`; when that is 0 too, 80 columns, or 60 in Command mode, or the minimum width when that is wider, and the details in Insert mode get 30 columns at most when the window is sized). It takes precedence over the minimum width. The border is not counted, and the window never grows past the screen |
+| docWindowMaxHeight | integer or "1%"-"100%" | 0 | Maximum height of the documentation window next to the completion window: a number of rows, or a share of the height of moe such as "50%" (0 = `maxHeight` of `[PopupWindow]`, or 10 rows). The border is not counted |
+| docWindowMinWidth | integer or "1%"-"100%" | 0 | Minimum width of the documentation window: a number of columns, or a share of the width of moe such as "50%" (0 = `minWidth` of `[PopupWindow]`, or 20 columns). The border is not counted. The window gets narrower where the screen has no room for it |
+| docWindowMaxWidth | integer or "1%"-"100%" | 0 | Maximum width of the documentation window: a number of columns, or a share of the width of moe such as "50%" (0 = `maxWidth` of `[PopupWindow]`, or 60 columns). The border is not counted |
 <!-- AUTO-GEN:end Autocomplete -->
+
+
+### PopupWindow table
+
+The sizes shared by the popup windows. A window's own setting, such as
+`windowMaxHeight` of `[Lsp.Hover]`, wins over them when it is not 0.
+
+<!-- AUTO-GEN:start PopupWindow -->
+| Name | Type | Default Value | Description |
+|:---|:---|:---|:---|
+| maxHeight | integer or "1%"-"100%" | 0 | Maximum height of the popup windows: a number of rows, or a share of the height of moe such as "50%" (0 = the default of each window). The border is not counted. It applies to the completion, documentation, hover and Code Lens windows and the list of values in Config mode, each unless its own setting is given. The picker and the notifications have only their own settings |
+| minWidth | integer or "1%"-"100%" | 0 | Minimum width of the popup windows, signature help included: a number of columns, or a share of the width of moe such as "50%" (0 = the default of each window). The border is not counted |
+| maxWidth | integer or "1%"-"100%" | 0 | Maximum width of the popup windows, signature help included: a number of columns, or a share of the width of moe such as "50%" (0 = the default of each window). It takes precedence over `minWidth`, but a window's own minimum width raises it for that window. The border is not counted |
+<!-- AUTO-GEN:end PopupWindow -->
 
 
 ### AutoSave table
@@ -1313,6 +1332,8 @@ The same commands as `[KeyMapping]` are available. See [Available commands](#ava
 | Name | Type | Default Value | Description |
 |:---|:---|:---|:---|
 | enable | bool | true | Enable LSP Signature Help |
+| windowMinWidth | integer or "1%"-"100%" | 0 | Minimum width of the window: a number of columns, or a share of the width of moe such as "50%" (0 = `minWidth` of `[PopupWindow]`, or the default of the window). The border is not counted |
+| windowMaxWidth | integer or "1%"-"100%" | 0 | Maximum width of the window: a number of columns, or a share of the width of moe such as "50%" (0 = `maxWidth` of `[PopupWindow]`, or the default of the window). It takes precedence over the minimum width. The border is not counted |
 <!-- AUTO-GEN:end Lsp.SignatureHelp -->
 
 
@@ -1358,6 +1379,9 @@ The same commands as `[KeyMapping]` are available. See [Available commands](#ava
 | Name | Type | Default Value | Description |
 |:---|:---|:---|:---|
 | enable | bool | true | Enable LSP Hover |
+| windowMaxHeight | integer or "1%"-"100%" | 0 | Maximum height of the window: a number of rows, or a share of the height of moe such as "50%" (0 = `maxHeight` of `[PopupWindow]`, or the default of the window). The border is not counted |
+| windowMinWidth | integer or "1%"-"100%" | 0 | Minimum width of the window: a number of columns, or a share of the width of moe such as "50%" (0 = `minWidth` of `[PopupWindow]`, or the default of the window). The border is not counted |
+| windowMaxWidth | integer or "1%"-"100%" | 0 | Maximum width of the window: a number of columns, or a share of the width of moe such as "50%" (0 = `maxWidth` of `[PopupWindow]`, or the default of the window). It takes precedence over the minimum width. The border is not counted |
 <!-- AUTO-GEN:end Lsp.Hover -->
 
 
@@ -1412,6 +1436,9 @@ The same commands as `[KeyMapping]` are available. See [Available commands](#ava
 | Name | Type | Default Value | Description |
 |:---|:---|:---|:---|
 | enable | bool | false | Enable LSP Code Lens |
+| windowMaxHeight | integer or "1%"-"100%" | 0 | Maximum height of the window: a number of rows, or a share of the height of moe such as "50%" (0 = `maxHeight` of `[PopupWindow]`, or the default of the window). The border is not counted |
+| windowMinWidth | integer or "1%"-"100%" | 0 | Minimum width of the window: a number of columns, or a share of the width of moe such as "50%" (0 = `minWidth` of `[PopupWindow]`, or the default of the window). The border is not counted |
+| windowMaxWidth | integer or "1%"-"100%" | 0 | Maximum width of the window: a number of columns, or a share of the width of moe such as "50%" (0 = `maxWidth` of `[PopupWindow]`, or the default of the window). It takes precedence over the minimum width. The border is not counted |
 <!-- AUTO-GEN:end Lsp.CodeLens -->
 
 
@@ -1535,6 +1562,8 @@ Please check more [details](lsp.md)
 | showIgnoredFiles | bool | false | Also list the files that .gitignore, .ignore and the like leave out in the files picker, and search them with grep_string and live_grep. With no ignore file read, a hidden file that a `!` rule brought back goes unless showHiddenFiles is on too. Ignored trees such as node_modules add many more files, and memory for each |
 | followSymlinks | bool | false | Follow symbolic links in the files picker: list a link to a file, and the files under a link to a directory, and search them with grep_string and live_grep |
 | ignore | string array | [] | Globs of files and directories to leave out of the files picker, and out of grep_string and live_grep, in the format of rg's --glob (gitignore globs, with {a,b} alternatives). Those files stay out even with showHiddenFiles or showIgnoredFiles; a glob starting with ! is refused (write \\! for a name starting with !; in TOML, write "\\\\!name" in a basic string or '\\!name' in a literal string) |
+| windowHeight | integer or "1%"-"100%" | 0 | Height of the picker: a number of rows, or a share of the height of moe such as "50%" (0 = 80% of the room above the status line). The border is not counted. Less than 4 rows counts as 4. The preview shows under the list only with 12 rows or more |
+| windowWidth | integer or "1%"-"100%" | 0 | Width of the picker: a number of columns, or a share of the width of moe such as "50%" (0 = 80%). The border is not counted. Less than 22 columns counts as 22. The preview shows beside the list with 94 columns or more, else under it |
 <!-- AUTO-GEN:end Picker -->
 
 

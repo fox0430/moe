@@ -29,6 +29,7 @@ import celina_backend as celina
 
 import lsp_integration, popup_render, unicode_utils, color
 import lsp/protocol/types as lspTypes
+import types/popup_size
 
 type
   SignatureHelpState* = enum
@@ -37,8 +38,8 @@ type
 
   SignatureHelpDisplay* = object ## Signature help popup state
     signature*: string ## The function signature to display
-    activeParamStart*: int ## Start position of active parameter (-1 if none)
-    activeParamEnd*: int ## End position of active parameter (-1 if none)
+    activeParamStart*: int ## First character of active parameter (-1 if none)
+    activeParamEnd*: int ## Character past the active parameter (-1 if none)
     documentation*: string ## Optional documentation
 
   SignatureHelpManager* = ref object ## Manages signature help state
@@ -177,10 +178,18 @@ proc calculateSignatureHelpPosition*(
     termWidth, termHeight: int,
     signatureLen: int,
     bottomReserve: int = 2,
+    limits: PopupLimits = PopupLimits(),
 ): SignatureHelpPopupPosition =
-  ## Signature help appears above the cursor line.
+  ## Signature help appears above the cursor line. `signatureLen` is in columns.
   ## `bottomReserve` = rows at the bottom the popup must not cross.
-  let contentWidth = min(max(signatureLen + PopupPadding, MinPopupWidth), MaxPopupWidth)
+  let widthLimits = menuWidthLimits(
+    limits,
+    MenuWidthLimits(min: MinPopupWidth, max: MaxPopupWidth),
+    termWidth,
+    borderSize = 2,
+  )
+  let contentWidth =
+    clamp(signatureLen + PopupPadding, widthLimits.min, widthLimits.max)
   let popupWidth = contentWidth + 2
   let popupHeight = 3
 
@@ -200,13 +209,32 @@ proc cursorGap*(mgr: SignatureHelpManager, cursorY: int, screen: Screen): Cursor
   if not mgr.isActive or mgr.display.signature.len == 0:
     return
   let pos = calculateSignatureHelpPosition(
-    0, cursorY, screen.width, screen.height, mgr.display.signature.len,
+    0, cursorY, screen.width, screen.height, mgr.display.signature.displayWidth,
     screen.bottomReserve,
   )
   # A short screen can push the popup over the cursor line, onto both sides.
   CursorGap(
     above: max(0, cursorY - pos.y), below: max(0, pos.y + pos.height - cursorY - 1)
   )
+
+proc firstShownChar(display: SignatureHelpDisplay, width: int): int =
+  ## The character a popup of `width` columns starts the signature from, so that
+  ## it shows the active parameter, from its start when that is all it can.
+  ## A cut end takes a column for its ellipsis.
+  if display.activeParamStart < 0:
+    return 0
+  let
+    total = display.signature.displayWidth
+    paramStart = display.signature.displayWidthUpTo(display.activeParamStart)
+    paramEnd = display.signature.displayWidthUpTo(display.activeParamEnd)
+    room =
+      if paramEnd < total:
+        width - 1
+      else:
+        width
+  if total <= width or paramEnd <= room:
+    return 0
+  display.signature.charStartAtWidth(min(paramStart, paramEnd - room + 1))[0]
 
 proc renderSignatureHelpPopup*(
     termBuffer: var Buffer,
@@ -254,10 +282,26 @@ proc renderSignatureHelpPopup*(
       termBuffer[pos.x, contentY] = cell("│", signatureHelpBorderStyle())
 
     # Content - signature with highlighted active parameter
-    var x = contentX
-    var charIdx = 0
+    let
+      firstChar = display.firstShownChar(contentWidth)
+      contentEnd = contentX + contentWidth
+      ellipsis = "…".runeAt(0)
+    var
+      x = contentX
+      charIdx = 0
+      # Columns of the signature not drawn yet
+      rest =
+        display.signature.displayWidth - display.signature.displayWidthUpTo(firstChar)
+    if firstChar > 0 and x < termBuffer.area.width:
+      x += setRuneCell(termBuffer, x, contentY, ellipsis, signatureHelpNormalStyle())
     for r in display.signature.runes:
-      if x >= contentX + contentWidth or x >= termBuffer.area.width:
+      if charIdx < firstChar:
+        inc charIdx
+        continue
+      if x >= contentEnd or x >= termBuffer.area.width:
+        break
+      if x + rest > contentEnd and x + runeWidth(r) >= contentEnd:
+        x += setRuneCell(termBuffer, x, contentY, ellipsis, signatureHelpNormalStyle())
         break
 
       # Determine style based on whether this character is in the active parameter
@@ -269,6 +313,7 @@ proc renderSignatureHelpPopup*(
           signatureHelpNormalStyle()
 
       x += setRuneCell(termBuffer, x, contentY, r, style)
+      rest -= runeWidth(r)
       inc charIdx
 
     # Fill remaining space with background

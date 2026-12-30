@@ -228,23 +228,28 @@ func menuRows*(size: PopupSize, screenHeight, room: int): int =
   clamp(size.toCells(screenHeight), 1, max(1, room))
 
 func menuWidthLimits*(
-    minSize, maxSize: PopupSize, defaults: MenuWidthLimits, screenWidth, borderSize: int
+    limits: PopupLimits, defaults: MenuWidthLimits, screenWidth, borderSize: int
 ): MenuWidthLimits =
   ## The columns a menu takes without its border: the configured sizes, or
   ## `defaults` for the ones that are 0, within the screen. A minimum above the
-  ## default maximum raises it; a configured maximum wins over the minimum.
+  ## default maximum raises it; a configured maximum wins over the minimum,
+  ## but a shared one not over the popup's own minimum.
   let
     room = max(1, screenWidth - borderSize)
     least =
-      if minSize.value > 0:
-        minSize.toCells(screenWidth)
+      if limits.minWidth.isSet:
+        limits.minWidth.toCells(screenWidth)
       else:
         defaults.min
     most =
-      if maxSize.value > 0:
-        maxSize.toCells(screenWidth)
-      else:
+      if limits.own.maxWidth.isSet:
+        limits.own.maxWidth.toCells(screenWidth)
+      elif not limits.shared.maxWidth.isSet:
         max(defaults.max, least)
+      elif limits.own.minWidth.isSet:
+        max(limits.shared.maxWidth.toCells(screenWidth), least)
+      else:
+        limits.shared.maxWidth.toCells(screenWidth)
   result.max = clamp(most, 1, room)
   result.min = min(least, result.max)
 

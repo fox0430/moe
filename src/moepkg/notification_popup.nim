@@ -37,11 +37,16 @@ const
   DefaultTimeoutMs*: int = 3000
   DefaultMaxWidth* = 60
   MaxQueueSize* = 10
+  MaxNotifiedLines* = 8
+    ## Rows one report may spend on screen, unless a height is configured for the
+    ## popups. The first message is always kept, however tall it is.
   # Frame is either a border (2 cols) or space margins (2 cols) — always 2.
   PopupFrameSize* = 2
-  ClampedRowsMarker* = "... (:messages)"
-    ## Stands in for rows a popup had no room to draw, naming where the whole
-    ## report can be read.
+
+func clampedRowsMarker*(log: NotificationLog): string =
+  ## Stands in for rows a popup had no room to draw, naming where the whole
+  ## report can be read.
+  "... (" & $log & ")"
 
 proc notificationInfoStyle*(): Style =
   getThemeStyle(EditorColorPairIndex.notificationPopupInfo)
@@ -68,6 +73,7 @@ proc newNotificationPopupManager*(): NotificationPopupManager =
     timeoutMs: DefaultTimeoutMs,
     position: nppBottomRight,
     maxWidth: DefaultMaxWidth,
+    reportRows: MaxNotifiedLines,
     showBorder: false,
   )
 
@@ -77,28 +83,125 @@ proc wrapMessage(mgr: NotificationPopupManager, message: string): seq[string] =
   for line in message.splitLines():
     result.add(wrapLine(line, contentMaxWidth))
 
-proc wrappedRowCount*(mgr: NotificationPopupManager, message: string): int =
-  ## How many rows `message` takes up in a popup once wrapped.
-  mgr.wrapMessage(message).len
+proc droppedLine(count: int, log: NotificationLog): string =
+  "... and " & $count & " more (" & $log & ")"
 
-proc addNotification*(
-    mgr: NotificationPopupManager, message: string, level: NotificationLevel = nlInfo
+proc boundedReport*(
+    msgs: openArray[string], rows: proc(s: string): int, maxRows: int, log = nlgMessages
+): string {.effectsOf: rows.} =
+  ## As much of `msgs` as fits in `maxRows` rows, with a last line naming what
+  ## was left out. `rows` measures a message on its route (status line clips,
+  ## popup wraps).
+  var
+    shown: seq[string]
+    used = 0
+  for i, msg in msgs:
+    # Every message but the last must leave room for the "and N more" line.
+    let budget =
+      if i == msgs.len - 1:
+        maxRows
+      else:
+        maxRows - rows(droppedLine(msgs.len - i, log))
+    let cost = rows(msg)
+    if shown.len > 0 and used + cost > budget:
+      break
+    shown.add msg
+    used += cost
+
+  if shown.len == msgs.len:
+    return shown.join("\n")
+
+  shown.add droppedLine(msgs.len - shown.len, log)
+  shown.join("\n")
+
+proc fittedLines(
+    mgr: NotificationPopupManager, messages: seq[string], log: NotificationLog
+): seq[string] =
+  ## The rows of a popup for `messages`, those of a report bounded in height.
+  let report = messages.boundedReport(
+    proc(s: string): int =
+      mgr.wrapMessage(s).len,
+    maxRows = mgr.reportRows,
+    log = log,
+  )
+  mgr.wrapMessage(report)
+
+func gapReserve(mgr: NotificationPopupManager, bottomReserve: int): int =
+  ## The rows at the bottom the popups are placed over: `bottomReserve` and a
+  ## row of padding for the bottom corners, none for the top ones.
+  case mgr.position
+  of nppBottomRight, nppBottomLeft:
+    bottomReserve + 1
+  of nppTopRight, nppTopLeft:
+    0
+
+func popupRoom(
+    mgr: NotificationPopupManager, termHeight, bottomReserve: int
+): tuple[rows: int, showBorder: bool] =
+  ## The rows for a popup, its border included, and whether it has one. A
+  ## popup taller than that would cover the editor. A top corner ignores the
+  ## reserved rows when placing, but not when sizing. On a short screen the
+  ## border goes first, since it can be what leaves no room for the message.
+  result.rows = termHeight - max(mgr.gapReserve(bottomReserve), bottomReserve)
+  result.showBorder = mgr.showBorder and result.rows >= 3
+
+proc fitNotifications*(
+    mgr: NotificationPopupManager,
+    maxWidth, minWidth, maxRows, termHeight: int,
+    bottomReserve = 0,
 ) =
-  if message.len == 0:
+  ## Set the sizes of the popups, laying the queued messages out again when
+  ## they changed. A report keeps to the rows of the screen, so that the count
+  ## of the messages it leaves out shows.
+  let
+    room = mgr.popupRoom(termHeight, bottomReserve)
+    reportRows = clamp(
+      if maxRows > 0: maxRows else: MaxNotifiedLines,
+      1,
+      max(1, room.rows - (if room.showBorder: 2 else: 0)),
+    )
+  mgr.minWidth = minWidth
+  mgr.maxRows = maxRows
+  if maxWidth != mgr.maxWidth or reportRows != mgr.reportRows:
+    mgr.maxWidth = maxWidth
+    mgr.reportRows = reportRows
+    for item in mgr.queue.mitems:
+      item.lines = mgr.fittedLines(item.messages, item.log)
+
+proc addReport*(
+    mgr: NotificationPopupManager,
+    messages: openArray[string],
+    level: NotificationLevel = nlInfo,
+    log = nlgMessages,
+) =
+  ## Show `messages` in one popup, with a count of those it has no rows for.
+  ## The caller adds them to `log`, which a shortened popup refers to.
+  if messages.len == 0:
     return
 
-  let wrappedLines = mgr.wrapMessage(message)
-
-  var item = NotificationItem(
-    message: message, level: level, createdAt: getMonoTime(), lines: wrappedLines
+  mgr.queue.add(
+    NotificationItem(
+      messages: @messages,
+      level: level,
+      log: log,
+      createdAt: getMonoTime(),
+      lines: mgr.fittedLines(@messages, log),
+    )
   )
-
-  mgr.queue.add(item)
   inc mgr.generation
 
   # Cap queue size
   while mgr.queue.len > MaxQueueSize:
     mgr.queue.delete(0)
+
+proc addNotification*(
+    mgr: NotificationPopupManager,
+    message: string,
+    level: NotificationLevel = nlInfo,
+    log = nlgMessages,
+) =
+  if message.len > 0:
+    mgr.addReport([message], level, log)
 
 proc tick*(mgr: NotificationPopupManager) =
   let now = getMonoTime()
@@ -132,10 +235,26 @@ proc getBorderStyle*(level: NotificationLevel): Style =
   of nlError:
     notificationErrorBorderStyle()
 
+proc clampedRow(item: NotificationItem, shownLines, width: int): string =
+  ## The last row of a popup that leaves rows out, in `width` columns: the
+  ## marker, after the start of the message when there is no other row.
+  const MinMessageWidth = 8 ## Less of the message tells nothing
+  let marker = item.log.clampedRowsMarker
+  if shownLines == 1:
+    let suffix = if width >= MinMessageWidth + marker.displayWidth: marker else: "…"
+    (item.lines[0] & suffix).truncateToWidthWithSuffix(width, suffix)
+  elif marker.displayWidth <= width:
+    marker
+  else:
+    "..."
+
 type NotificationRect* = object
   item*: NotificationItem
   x*, y*, width*, height*: int
   showBorder*: bool
+  clampedRow*: string
+    ## Drawn as the last row when rows are left out. Settled with the width it
+    ## was measured in, wider than the popup may end up.
 
 proc calculateNotificationPositions*(
     mgr: NotificationPopupManager, termWidth, termHeight: int, bottomReserve: int = 0
@@ -162,29 +281,12 @@ proc calculateNotificationPositions*(
       of nppBottomLeft: pcBottomLeft
       of nppTopRight: pcTopRight
       of nppTopLeft: pcTopLeft
-    # Bottom corners want a single-row padding gap above the reserved area;
-    # fold it into bottomReserve so placeCorner can stay generic.
-    let effectiveReserve =
-      case mgr.position
-      of nppBottomRight, nppBottomLeft:
-        bottomReserve + 1
-      of nppTopRight, nppTopLeft:
-        0
-
-    # A popup taller than the rows left to it would cover the editor. A top
-    # corner ignores the reserved rows when placing, but not when sizing.
+    # The padding gap is folded into the reserve so placeCorner can stay
+    # generic.
     let
-      heightReserve = max(effectiveReserve, bottomReserve)
-      available = termHeight - heightReserve - stackOffset
-
-    # On a short screen the border is dropped first, since it can be what
-    # leaves no room for the message.
-    var
-      showBorder = mgr.showBorder
-      borderSize = if mgr.showBorder: 2 else: 0
-    if available < borderSize + 1:
-      showBorder = false
-      borderSize = 0
+      effectiveReserve = mgr.gapReserve(bottomReserve)
+      (available, showBorder) = mgr.popupRoom(termHeight - stackOffset, bottomReserve)
+      borderSize = if showBorder: 2 else: 0
 
     # A popup with no rows left would be pinned to the screen edge on top of
     # the ones already placed, so it is left to the message log. Later entries
@@ -193,7 +295,12 @@ proc calculateNotificationPositions*(
       break
 
     let
-      popupHeight = min(item.lines.len + borderSize, available)
+      wantedLines =
+        if mgr.maxRows > 0:
+          min(item.lines.len, mgr.maxRows)
+        else:
+          item.lines.len
+      popupHeight = min(wantedLines + borderSize, available)
       shownLines = popupHeight - borderSize
       # The last row of a clamped popup goes to the marker, not to content.
       isClamped = shownLines < item.lines.len
@@ -203,13 +310,16 @@ proc calculateNotificationPositions*(
     var maxLineWidth = 0
     for j in 0 ..< (if isClamped: shownLines - 1 else: shownLines):
       maxLineWidth = max(maxLineWidth, item.lines[j].displayWidth)
+    var clampedRow = ""
     if isClamped:
-      maxLineWidth = max(maxLineWidth, ClampedRowsMarker.displayWidth)
+      clampedRow = item.clampedRow(shownLines, max(1, mgr.maxWidth - PopupFrameSize))
+      maxLineWidth = max(maxLineWidth, clampedRow.displayWidth)
 
     # When border is off, add left and right space margins.
     let margin = if showBorder: 0 else: 2
     # Clamp outer width so popup never exceeds `maxWidth` on screen.
-    let popupWidth = min(maxLineWidth + borderSize + margin, mgr.maxWidth)
+    let popupWidth =
+      min(max(maxLineWidth + borderSize + margin, mgr.minWidth), mgr.maxWidth)
 
     let rect = placeCorner(
       corner,
@@ -227,6 +337,7 @@ proc calculateNotificationPositions*(
         width: rect.width,
         height: rect.height,
         showBorder: showBorder,
+        clampedRow: clampedRow,
       )
     )
 
@@ -258,8 +369,6 @@ proc renderNotificationPopup*(termBuffer: var Buffer, rect: NotificationRect) =
   let shownLines = max(0, min(item.lines.len, pos.height - borderOffset * 2))
   # A clamp can drop the line saying the report was shortened, so the last row
   # drawn says so itself.
-  let marker =
-    if ClampedRowsMarker.displayWidth <= contentWidth: ClampedRowsMarker else: "..."
   let ellipsisRow =
     if shownLines < item.lines.len:
       shownLines - 1
@@ -272,7 +381,7 @@ proc renderNotificationPopup*(termBuffer: var Buffer, rect: NotificationRect) =
 
     let lineText =
       if i == ellipsisRow:
-        marker
+        rect.clampedRow
       else:
         item.lines[i]
 

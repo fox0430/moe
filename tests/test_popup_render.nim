@@ -53,7 +53,12 @@ suite "popup_render - menu size":
     let auto = cellSize(0)
 
     proc of80(least, most: PopupSize): MenuWidthLimits =
-      menuWidthLimits(least, most, limits(20, 60), 80, 2)
+      menuWidthLimits(
+        PopupLimits(own: PopupSizes(minWidth: least, maxWidth: most)),
+        limits(20, 60),
+        80,
+        2,
+      )
 
     check of80(auto, auto) == limits(20, 60)
     check of80(auto, cellSize(30)) == limits(20, 30)
@@ -61,14 +66,42 @@ suite "popup_render - menu size":
     check of80(auto, percentSize(100)) == limits(20, 78)
     check of80(cellSize(40), auto) == limits(40, 60)
     check of80(cellSize(40), cellSize(40)) == limits(40, 40)
-    check menuWidthLimits(auto, auto, limits(20, 60), 40, 2) == limits(20, 38)
-    check menuWidthLimits(auto, cellSize(200), limits(20, 60), 80, 0) == limits(20, 80)
-    check menuWidthLimits(auto, auto, limits(20, 60), 1, 2) == limits(1, 1)
+    check menuWidthLimits(
+      PopupLimits(own: PopupSizes(minWidth: auto, maxWidth: auto)),
+      limits(20, 60),
+      40,
+      2,
+    ) == limits(20, 38)
+    check menuWidthLimits(
+      PopupLimits(own: PopupSizes(minWidth: auto, maxWidth: cellSize(200))),
+      limits(20, 60),
+      80,
+      0,
+    ) == limits(20, 80)
+    check menuWidthLimits(
+      PopupLimits(own: PopupSizes(minWidth: auto, maxWidth: auto)), limits(20, 60), 1, 2
+    ) == limits(1, 1)
 
   test "menuWidthLimits lets a minimum raise only the default maximum":
     let defaults = limits(20, 60)
-    check menuWidthLimits(cellSize(70), cellSize(0), defaults, 80, 2) == limits(70, 70)
-    check menuWidthLimits(cellSize(70), cellSize(30), defaults, 80, 2) == limits(30, 30)
+    check menuWidthLimits(
+      PopupLimits(own: PopupSizes(minWidth: cellSize(70), maxWidth: cellSize(0))),
+      defaults,
+      80,
+      2,
+    ) == limits(70, 70)
+    check menuWidthLimits(
+      PopupLimits(own: PopupSizes(minWidth: cellSize(70), maxWidth: cellSize(30))),
+      defaults,
+      80,
+      2,
+    ) == limits(30, 30)
+    let shared = PopupSizes(minWidth: cellSize(70), maxWidth: cellSize(30))
+    check menuWidthLimits(PopupLimits(shared: shared), defaults, 80, 2) == limits(
+      30, 30
+    )
+    let raised = PopupLimits(own: PopupSizes(minWidth: cellSize(70)), shared: shared)
+    check menuWidthLimits(raised, defaults, 80, 2) == limits(70, 70)
 
   test "menuContentWidth fits the columns between the limits":
     check menuContentWidth(MenuColumns(name: 20, detail: 10), limits(15, 80)) == 34

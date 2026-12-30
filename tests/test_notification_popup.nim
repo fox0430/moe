@@ -44,7 +44,7 @@ suite "NotificationPopup - addNotification":
     mgr.addNotification("Test message")
 
     check mgr.queue.len == 1
-    check mgr.queue[0].message == "Test message"
+    check mgr.queue[0].messages[0] == "Test message"
     check mgr.queue[0].level == nlInfo
     check mgr.queue[0].lines == @["Test message"]
 
@@ -99,7 +99,7 @@ suite "NotificationPopup - addNotification":
 
     check mgr.queue.len == MaxQueueSize
     # Oldest messages should be removed
-    check mgr.queue[0].message == "Message 5"
+    check mgr.queue[0].messages[0] == "Message 5"
 
 suite "NotificationPopup - tick":
   test "Removes expired notifications":
@@ -108,7 +108,7 @@ suite "NotificationPopup - tick":
 
     # Add a notification with a past creation time
     var item = NotificationItem(
-      message: "Old",
+      messages: @["Old"],
       level: nlInfo,
       createdAt: getMonoTime() - initDuration(milliseconds = 200),
       lines: @["Old"],
@@ -133,7 +133,7 @@ suite "NotificationPopup - tick":
 
     # Add expired notification
     var oldItem = NotificationItem(
-      message: "Old",
+      messages: @["Old"],
       level: nlInfo,
       createdAt: getMonoTime() - initDuration(milliseconds = 200),
       lines: @["Old"],
@@ -145,7 +145,7 @@ suite "NotificationPopup - tick":
 
     mgr.tick()
     check mgr.queue.len == 1
-    check mgr.queue[0].message == "Fresh"
+    check mgr.queue[0].messages[0] == "Fresh"
 
 suite "NotificationPopup - hasActiveNotifications":
   test "Returns false when empty":
@@ -272,7 +272,7 @@ suite "NotificationPopup - calculateNotificationPositions":
     let rects = mgr.calculateNotificationPositions(80, 24, bottomReserve = 2)
     check rects.len == 1
     # "short" plus the marker row, not the wide line hidden past the clamp.
-    check rects[0].width == ClampedRowsMarker.displayWidth + 2
+    check rects[0].width == clampedRowsMarker(nlgMessages).displayWidth + 2
 
   test "Bottom-right with bottomReserve for status line":
     let mgr = newNotificationPopupManager()
@@ -515,7 +515,16 @@ suite "NotificationPopup - renderNotificationPopup":
       lastRow.add buf[x, lastContentY].symbol
     # It names the message log: the count is gone, but where to read the whole
     # report must not be.
-    check lastRow.strip() == ClampedRowsMarker
+    check lastRow.strip() == clampedRowsMarker(nlgMessages)
+
+  test "A shortened notification names the log that holds it":
+    let mgr = newNotificationPopupManager()
+    mgr.addNotification("one\ntwo\nthree", log = nlgLsp)
+    mgr.addReport(["one", "two", "three"], log = nlgLsp)
+    mgr.fitNotifications(maxWidth = 60, minWidth = 0, maxRows = 2, termHeight = 24)
+    let rects = mgr.calculateNotificationPositions(80, 24)
+    check rects[1].clampedRow == "... (:lsplog)"
+    check rects[0].item.lines == @["one", "... and 2 more (:lsplog)"]
 
   test "Render notification with warning level":
     var buf = newBuffer(80, 24)

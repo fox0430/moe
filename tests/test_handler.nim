@@ -1427,7 +1427,7 @@ suite "Background op failures route through notify":
 
     check editor.state.notificationPopup.queue.len == 1
     check editor.state.notificationPopup.queue[0].level == nlError
-    check "Syntax check error" in editor.state.notificationPopup.queue[0].message
+    check "Syntax check error" in editor.state.notificationPopup.queue[0].messages[0]
 
   test "syntax check failure still reaches the status line without popups":
     let config = newEditorConfig()
@@ -5018,7 +5018,7 @@ suite "middleClickPaste":
     e.middleClickInWindow()
 
     check e.state.notificationPopup.queue.len == 1
-    check e.state.notificationPopup.queue[0].message.contains("Paste failed")
+    check e.state.notificationPopup.queue[0].messages[0].contains("Paste failed")
     check e.state.notificationPopup.queue[0].level == nlError
     check not e.state.statusMessage.contains("Paste failed")
 
@@ -5041,7 +5041,7 @@ suite "middleClickPaste":
     check e.state.mode == EditorMode.Normal
     check not e.activeBuffer.inTransaction
     check e.state.notificationPopup.queue.len == 1
-    check e.state.notificationPopup.queue[0].message.contains("Paste failed")
+    check e.state.notificationPopup.queue[0].messages[0].contains("Paste failed")
     check not e.state.statusMessage.contains("Paste failed")
     check getMessageLog().len == 1
     check getMessageLog()[0].contains("Paste failed")
@@ -5117,7 +5117,7 @@ suite "middleClickPaste":
       check e.state.mode == EditorMode.Normal
       check e.state.statusMessage == ""
       check e.state.notificationPopup.queue.len == 1
-      check e.state.notificationPopup.queue[0].message.contains("Paste failed")
+      check e.state.notificationPopup.queue[0].messages[0].contains("Paste failed")
 
   test "Insert mode - failed insert leaves joined session transaction open":
     let testText = "insert_fail_paste"

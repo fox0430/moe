@@ -139,7 +139,6 @@ proc applyConfigSettings*(e: Editor, newConfig: EditorConfig) =
   # Update notification popup settings
   e.state.notificationPopup.timeoutMs = newConfig.notification.popupTimeoutMs
   e.state.notificationPopup.maxVisible = newConfig.notification.popupMaxVisible
-  e.state.notificationPopup.maxWidth = newConfig.notification.popupMaxWidth
   e.state.notificationPopup.showBorder = newConfig.notification.popupBorder
   case newConfig.notification.popupPosition
   of "topRight":
@@ -160,6 +159,7 @@ proc applyConfigSettings*(e: Editor, newConfig: EditorConfig) =
 
   if newConfig != e.config:
     e.config[] = newConfig[]
+  e.fitNotificationPopups(e.screenSize.width, e.screenSize.height)
   e.readUndoFiles()
   e.enforceModePolicy()
 

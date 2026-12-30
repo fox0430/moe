@@ -31,11 +31,42 @@ import
   colorcode,
   render_utils,
   config_mode,
+  popup_limits,
+  popup_render,
   unicode_utils,
   editor_window_layout
 
 when not defined(moe.embedded):
   import terminal_mode, terminal/ansi_parser
+
+proc enumPopupRows(
+    e: Editor, window: EditorWindow, isBottomWindow: bool, screenHeight: int
+): int =
+  ## How many values the enum popup of a Config window shows.
+  const BorderSize = 2
+  let
+    configState = window.modeState.config
+    listHeight = window.viewport.height - e.steadyReservedLines(isBottomWindow)
+    selectedRow = configState.selectedIndex - window.viewport.topLine
+    # The rows of the larger side of the selected item.
+    room = max(selectedRow, listHeight - selectedRow - 1) - BorderSize
+    count = configState.getEnumPopupInfo().options.len
+    wanted = e.config.configMenuLimits.maxHeight.orElse(cellSize(count))
+  min(count, menuRows(wanted, screenHeight, room))
+
+proc fitEnumPopup*(
+    e: Editor, window: EditorWindow, isBottomWindow: bool, screenHeight: int
+) =
+  ## Set how many values the enum popup of a Config window shows and scroll it
+  ## to its selection. Run each frame before the draw, after the window's own
+  ## scroll.
+  let configState = window.modeState.config
+  if configState.isEnumPopupOpen:
+    let (options, selected) = configState.getEnumPopupInfo()
+    configState.enumPopupRows = e.enumPopupRows(window, isBottomWindow, screenHeight)
+    configState.enumPopupScroll = menuScroll(
+      configState.enumPopupScroll, selected, configState.enumPopupRows, options.len
+    )
 
 proc renderConfig*(
     e: Editor,
@@ -193,14 +224,28 @@ proc renderConfig*(
     let enumInfo = configState.getEnumPopupInfo()
     if enumInfo.options.len > 0:
       # Calculate popup dimensions
-      var popupWidth = 0
+      const BorderSize = 2
+      var optionWidth = 0
       for opt in enumInfo.options:
-        popupWidth = max(popupWidth, opt.len)
-      popupWidth += 4 # padding and border
-      let popupHeight = enumInfo.options.len + 2 # options + border
+        optionWidth = max(optionWidth, opt.charDisplayWidth)
+      let
+        selectedY = listStartY + (configState.selectedIndex - window.viewport.topLine)
+        roomWidth = max(1, width - BorderSize)
+        widthLimits = menuWidthLimits(
+          e.config.configMenuLimits,
+          MenuWidthLimits(min: 1, max: roomWidth),
+          buffer.area.width,
+          BorderSize,
+        )
+        contentWidth =
+          min(roomWidth, clamp(optionWidth + 2, widthLimits.min, widthLimits.max))
+        popupWidth = contentWidth + BorderSize
+        optionCount = enumInfo.options.len
+        shownOptions = configState.enumPopupRows
+        firstOption = configState.enumPopupScroll
+        popupHeight = shownOptions + BorderSize
 
       # Calculate popup position (near the value display position)
-      let selectedY = listStartY + (configState.selectedIndex - window.viewport.topLine)
       let selectedItem = configState.getSelectedItem()
       var valueX = maxNameWidth + 5 # indent + name + " : "
       if selectedItem.isSome:
@@ -225,17 +270,22 @@ proc renderConfig*(
           EditorColorPairIndex.configModePopupSelected, {StyleModifier.Bold}
         )
 
-      # Draw top border
-      let topBorder = "┌" & "─".repeat(popupWidth - 2) & "┐"
+      # Draw top border, its corner telling of options scrolled off
+      let topBorder =
+        "┌" & "─".repeat(contentWidth) & (if firstOption > 0: "▲" else: "┐")
       buffer.setString(startX + popupX, popupY, topBorder, borderStyle)
 
       # Draw options
-      for i, opt in enumInfo.options:
+      for i in 0 ..< shownOptions:
         let
           y = popupY + 1 + i
-          isSelected = i == enumInfo.selectedIndex
+          isSelected = firstOption + i == enumInfo.selectedIndex
+          opt = enumInfo.options[firstOption + i].truncateToWidthWithSuffix(
+            contentWidth - 2, "…"
+          )
           style = if isSelected: selectedStyle else: popupNormalStyle
-          content = " " & opt.alignLeft(popupWidth - 4) & " "
+          content =
+            " " & opt & " ".repeat(max(0, contentWidth - 1 - opt.charDisplayWidth))
         # Draw the side borders separately with the border style so the frame
         # stays consistent even on the highlighted (selected) row.
         buffer.setString(startX + popupX, y, "│", borderStyle)
@@ -243,7 +293,9 @@ proc renderConfig*(
         buffer.setString(startX + popupX + popupWidth - 1, y, "│", borderStyle)
 
       # Draw bottom border
-      let bottomBorder = "└" & "─".repeat(popupWidth - 2) & "┘"
+      let bottomBorder =
+        "└" & "─".repeat(contentWidth) &
+        (if firstOption + shownOptions < optionCount: "▼" else: "┘")
       buffer.setString(
         startX + popupX, popupY + popupHeight - 1, bottomBorder, borderStyle
       )

@@ -507,7 +507,7 @@ suite "notify - routing and logging":
     e.notify("Build error: boom", nlError)
 
     check e.state.notificationPopup.queue.len == 1
-    check e.state.notificationPopup.queue[0].message == "Build error: boom"
+    check e.state.notificationPopup.queue[0].messages[0] == "Build error: boom"
     check e.state.notificationPopup.queue[0].level == nlError
     check e.state.statusMessage.len == 0
 
@@ -551,7 +551,7 @@ suite "notify - routing and logging":
     e.notifyPopup("Paste failed: boom", nlError)
 
     check e.state.notificationPopup.queue.len == 1
-    check e.state.notificationPopup.queue[0].message == "Paste failed: boom"
+    check e.state.notificationPopup.queue[0].messages[0] == "Paste failed: boom"
     check e.state.notificationPopup.queue[0].level == nlError
     check e.state.statusMessage.len == 0
     check getMessageLog().len == 1

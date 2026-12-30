@@ -119,7 +119,7 @@ Results will be received from the LSP server and displayed automatically.
 
 #### Auto Hover
 
-When `Lsp.Diagnostics.autoHover` is enabled (default: `true`), diagnostic messages are automatically shown in a hover popup when the cursor moves onto a diagnostic range. The popup is dismissed when the cursor moves off the diagnostic.
+When `Lsp.Diagnostics.autoHover` is enabled (default: `true`), diagnostic messages are automatically shown in a hover popup when the cursor moves onto a diagnostic range. The popup is dismissed when the cursor moves off the diagnostic. It wraps long messages and cannot be scrolled; press `K` for a popup that can.
 
 You can also press `K` to manually show hover information, which will include both diagnostic messages and LSP hover content if available.
 
