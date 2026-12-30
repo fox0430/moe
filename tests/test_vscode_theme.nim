@@ -508,7 +508,7 @@ suite "vscode_theme - makeColorThemeFromVSCodeThemeFile":
     check c[EditorColorPairIndex.pickerMatch].background.rgb == rgb("#202020")
     # widget.border is faint outside high contrast and would hide the frame.
     check c[EditorColorPairIndex.pickerBorder].foreground ==
-      c[EditorColorPairIndex.popupWindowBorder].foreground
+      DefaultColors[EditorColorPairIndex.popupWindowBorder].foreground
     check c[EditorColorPairIndex.pickerBorder].background.rgb == rgb("#202020")
     # A title bar color would cover only the title's letters on the border row.
     check c[EditorColorPairIndex.pickerTitle].foreground.rgb == rgb("#e0e0e0")
@@ -2121,6 +2121,56 @@ suite "vscode_theme - VS Code's defaults by theme kind":
     let c = makeColorThemeFromVSCodeThemeFile(empty, vtkHcLight)
     check c[EditorColorPairIndex.popupWinCurrentLine].foreground.rgb == rgb("#ffffff")
     check c[EditorColorPairIndex.popupWinCurrentLine].background.rgb == rgb("#292929")
+
+  test "every part of the popup is readable on its background":
+    for kind in VsThemeKind:
+      for colors in [
+        %*{},
+        %*{"editorSuggestWidget.background": "#202020"},
+        %*{"editorSuggestWidget.background": "#f0f0f0"},
+      ]:
+        let
+          c = makeColorThemeFromVSCodeThemeFile(%*{"colors": colors}, kind)
+          popup = c[EditorColorPairIndex.popupWindow]
+        for index in [
+          EditorColorPairIndex.popupWindowDetail,
+          EditorColorPairIndex.popupWindowScrollBar,
+          EditorColorPairIndex.popupWindowActiveParameter,
+          EditorColorPairIndex.popupWindowBorder,
+        ]:
+          checkpoint $kind & " " & $colors & " " & $index
+          check c[index].background == popup.background
+          if contrast(popup.foreground.rgb, popup.background.rgb) >= 2:
+            check contrast(c[index].foreground.rgb, c[index].background.rgb) >= 2
+
+  test "the picker's border is readable where the popup's background is opposite":
+    for (kind, popupBg, popupFg) in [
+      (vtkLight, "#202020", "#cccccc"), (vtkDark, "#f0f0f0", "#333333")
+    ]:
+      let c = makeColorThemeFromVSCodeThemeFile(
+        %*{
+          "colors": {
+            "editorSuggestWidget.background": popupBg,
+            "editorSuggestWidget.foreground": popupFg,
+          }
+        },
+        kind,
+      )
+      let border = c[EditorColorPairIndex.pickerBorder]
+      checkpoint $kind
+      check border.background == c[EditorColorPairIndex.picker].background
+      check contrast(border.foreground.rgb, border.background.rgb) >= 2
+
+  test "the popup's details are dimmer than its text":
+    let c = makeColorThemeFromVSCodeThemeFile(empty, vtkLight)
+    check c[EditorColorPairIndex.popupWindow].foreground.rgb == rgb("#333333")
+    check c[EditorColorPairIndex.popupWindowDetail].foreground.rgb == rgb("#717171")
+
+  test "a pair from VS Code drops the bold of moe's":
+    require LightColors[EditorColorPairIndex.popupWindowMatchSel].bold
+    let c = makeColorThemeFromVSCodeThemeFile(empty, vtkLight)
+    check not c[EditorColorPairIndex.popupWindowMatchSel].bold
+    check not c[EditorColorPairIndex.pickerMatchSel].bold
 
   test "a token rule with only a font style keeps the editor foreground":
     let c = makeColorThemeFromVSCodeThemeFile(

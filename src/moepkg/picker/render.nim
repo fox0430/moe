@@ -252,8 +252,8 @@ proc renderPicker*(
     var mark = style
     mark.fg = matchStyle.fg
     mark.modifiers = mark.modifiers + matchStyle.modifiers
-    if drawsFewColors() and mark == style:
-      # The match's color is unreadable on the row, and became the row's.
+    if drawsFewColors() and mark.fg == style.fg:
+      # The colors do not tell the match apart, and bold alone may not show.
       mark.modifiers.incl StyleModifier.Underline
     discard buffer.fillCells(list.x, y, list.x + list.width, style)
     buffer.drawText(
@@ -358,7 +358,11 @@ proc renderPickerPreview*(
       # background on the window's Normal. A code block's or a match's stays.
       precomputed.lineCtx.surface = some(
         if view.markLine == some(line):
-          RowSurface(style: mark, over: @[editorBg, surface.bg])
+          RowSurface(
+            style: mark,
+            over: @[editorBg, surface.bg],
+            marks: mark.bg notin [editorBg, surface.bg],
+          )
         else:
           RowSurface(style: surface, over: @[editorBg])
       )

@@ -300,16 +300,6 @@ suite "the default theme's colors stay apart":
       for index in EditorColorPairIndex:
         check not colors[index].italic
 
-suite "example/themes/light.toml as the bundled light theme":
-  test "loads to LightColors":
-    var vr = newValidationResult()
-    let loaded = loadThemeFromToml(ExampleThemesDir / "light.toml", vr)
-    require loaded.isOk
-    check vr.errors.len == 0
-    for index in EditorColorPairIndex:
-      checkpoint $index
-      check loaded.get[index] == LightColors[index]
-
 suite "example/themes: the default theme's colors and those standing in for them":
   for (name, colors) in [
     ("one_dark.toml", OneDarkColors),
@@ -324,6 +314,86 @@ suite "example/themes: the default theme's colors and those standing in for them
       for index in EditorColorPairIndex:
         checkpoint $index
         check loaded.get[index] == colors[index]
+
+suite "example/themes/light.toml as the bundled light theme":
+  test "loads to LightColors":
+    var vr = newValidationResult()
+    let loaded = loadThemeFromToml(ExampleThemesDir / "light.toml", vr)
+    require loaded.isOk
+    check vr.errors.len == 0
+    for index in EditorColorPairIndex:
+      checkpoint $index
+      check loaded.get[index] == LightColors[index]
+
+suite "the light theme's colors are readable":
+  # LightColors is light.toml, as the suite above checks.
+  const TextColors =
+    {EditorColorPairIndex.keyword .. EditorColorPairIndex.unresolvedReference} -
+    {EditorColorPairIndex.whitespace, EditorColorPairIndex.markdownCodeBlock}
+
+  test "syntax colors on the editor's background":
+    let bg = LightColors[EditorColorPairIndex.default].background
+    for index in TextColors:
+      checkpoint $index
+      check contrast(LightColors[index].foreground, bg) >= 3
+
+  test "syntax colors on tints":
+    for tint in Tints:
+      for index in TextColors:
+        checkpoint $tint & " " & $index
+        check contrast(LightColors[index].foreground, LightColors[tint].background) >=
+          1.9
+
+  test "diagnostics, which recolor the text they cover, and signs":
+    for index in [
+      EditorColorPairIndex.syntaxCheckInfo, EditorColorPairIndex.syntaxCheckHint,
+      EditorColorPairIndex.syntaxCheckWarn, EditorColorPairIndex.syntaxCheckErr,
+      EditorColorPairIndex.sidebarSyntaxCheckInfoSign,
+      EditorColorPairIndex.sidebarSyntaxCheckHintSign,
+      EditorColorPairIndex.sidebarSyntaxCheckWarnSign,
+      EditorColorPairIndex.sidebarSyntaxCheckErrSign,
+      EditorColorPairIndex.sidebarGitAddedSign,
+      EditorColorPairIndex.sidebarGitChangedSign,
+      EditorColorPairIndex.sidebarGitDeletedSign, EditorColorPairIndex.warnMessage,
+    ]:
+      checkpoint $index
+      check contrast(LightColors[index].foreground, LightColors[index].background) >= 3
+
+  test "rows of the filer, the buffer manager and the recent files":
+    for index in [
+      EditorColorPairIndex.filerDirectory, EditorColorPairIndex.filerSymlink,
+      EditorColorPairIndex.filerSymlinkDir, EditorColorPairIndex.filerHiddenFile,
+      EditorColorPairIndex.filerExecutable, EditorColorPairIndex.bufferManagerActive,
+      EditorColorPairIndex.bufferManagerModified,
+      EditorColorPairIndex.recentFileMissing, EditorColorPairIndex.viewerEmptyMessage,
+    ]:
+      checkpoint $index
+      check contrast(LightColors[index].foreground, LightColors[index].background) >= 3
+
+  test "info, hint and warning differ from every syntax color":
+    for diagnostic in [
+      EditorColorPairIndex.syntaxCheckInfo, EditorColorPairIndex.syntaxCheckHint,
+      EditorColorPairIndex.syntaxCheckWarn,
+    ]:
+      for index in TextColors:
+        checkpoint $diagnostic & " " & $index
+        check LightColors[diagnostic].foreground != LightColors[index].foreground
+
+  test "tabs, the mode label and the popup":
+    for index in [
+      EditorColorPairIndex.tab, EditorColorPairIndex.currentTab,
+      EditorColorPairIndex.statusLineNormalModeLabel, EditorColorPairIndex.popupWindow,
+      EditorColorPairIndex.popupWinCurrentLine, EditorColorPairIndex.popupWindowDetail,
+      EditorColorPairIndex.popupWindowMatch, EditorColorPairIndex.popupWindowMatchSel,
+      EditorColorPairIndex.popupWindowScrollBar,
+    ]:
+      checkpoint $index
+      check contrast(LightColors[index].foreground, LightColors[index].background) >= 3
+    # Details are on the selected row too.
+    check contrast(
+      LightColors[EditorColorPairIndex.popupWindowDetail].foreground,
+      LightColors[EditorColorPairIndex.popupWinCurrentLine].background,
+    ) >= 3
 
 suite "example/themes in 8 and 16 colors":
   setup:

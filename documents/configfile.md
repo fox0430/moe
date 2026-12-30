@@ -2065,6 +2065,16 @@ background, such as the cursor line, the selection or a conflict, is kept
 readable in the same way, and a highlight drawn over a line of its own color
 takes another, so it can differ from line to line.
 
+In every number of colors, a few entries that would be hard to see on a
+background other than their own take another color there. An indentation guide on
+the selection, a snippet's stop or the marked line of the picker's preview takes
+the color of `whitespace`, or that highlight's text color. The details in a
+completion popup on the selected row, and the numbers in the CodeLens picker,
+take the row's text color. Where that is hard to see too, they take the editor's
+text color, or black or white. Guides given the color of their own background stay
+hidden on every other one too, but the `<` and `>` for a wide character cut by
+the edge of the window still show.
+
 Without a `path`, the default theme is built into moe and no theme file is
 created. Editing its colors in the configuration mode and saving writes them to
 `themes/one_dark.toml` in the directory of `moerc.toml`, and sets `path` to it. A
@@ -2153,7 +2163,7 @@ keyword = { fg = "#c678dd", bg = "#000000", bold = true }
 
 How bold looks also comes from the terminal: some draw it with a heavier font,
 some with a brighter color, some both. The bundled themes and the ones in
-`example/themes` set no bold.
+`example/themes` set no bold, but for the light theme's `popupWindowMatchSel`.
 
 `bold` follows the rules of `italic` above, except where this paragraph says
 otherwise. It can be put on the entries for frames and guides
@@ -2347,7 +2357,11 @@ gives only the background of a grep hit's line in the preview, and
 Quick Open (`quickInput.*`, `quickInputList.*`, `list.highlightForeground`,
 `descriptionForeground`). Its frame, `widget.border`, is taken only in high
 contrast themes: elsewhere it is too faint without the shadow VS Code draws, so
-the border keeps moe's color, as the pop-up window's border does.
+the border keeps moe's color, as the pop-up window's border does. Where moe's
+color is hard to read on the VS Code background, each border takes the text color
+of its own window (`quickInput.foreground`, `editorSuggestWidget.foreground`).
+The pop-up window's details take `descriptionForeground`, and its scroll
+indicator and active parameter the color of its matches.
 
 #### Inactive status line colors
 

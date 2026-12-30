@@ -1190,8 +1190,10 @@ const
   ] ## The palette xterm draws by default, with brighter colors.
 
 proc approxRgb(value: ColorValue, ansi = DarkAnsi): Rgb =
-  ## The RGB of an indexed color, taking `ansi` for the first 16, which the
-  ## host may draw otherwise.
+  ## The RGB of a color other than the default, with `ansi` for the first 16.
+  if value.kind == ColorKind.Rgb:
+    return
+      Rgb(red: value.rgb.r.int16, green: value.rgb.g.int16, blue: value.rgb.b.int16)
   let index = value.indexed256
   if index >= 16:
     return xterm256ToRgb(index)
@@ -1220,13 +1222,12 @@ proc contrast*(a, b: Rgb): float =
 
 const MinContrast = 2.0
 
-proc isReadable(fg, bg: ColorValue, ansi = DarkAnsi): bool =
-  ## Whether text in `fg` stands out from `bg` in an indexed color mode, on a
-  ## host drawing `ansi`. Assumed so with a default color, which only the host
-  ## knows.
-  if fg.kind != Indexed256 or bg.kind != Indexed256:
+proc isReadable(fg, bg: ColorValue, minContrast = MinContrast, ansi = DarkAnsi): bool =
+  ## Whether text in `fg` stands out from `bg`, on a host drawing `ansi`. A
+  ## default color, which only the host knows, is assumed to.
+  if fg.kind == Default or bg.kind == Default:
     return true
-  contrast(fg.approxRgb(ansi), bg.approxRgb(ansi)) >= MinContrast
+  contrast(fg.approxRgb(ansi), bg.approxRgb(ansi)) >= minContrast
 
 proc isReadable(pair: ColorPair): bool =
   ## Whether the text of `pair` stands out from its background as drawn.
@@ -1235,15 +1236,16 @@ proc isReadable(pair: ColorPair): bool =
 proc canBeReadable(fg, bg: ColorValue): bool =
   ## Whether `isReadable` in either palette. Hosts differ in how bright the first
   ## colors are, and a theme's color is only given up if hard to read in both.
-  isReadable(fg, bg, DarkAnsi) or isReadable(fg, bg, XtermAnsi)
+  isReadable(fg, bg, ansi = DarkAnsi) or isReadable(fg, bg, ansi = XtermAnsi)
 
 proc canBeReadable(pair: ColorPair): bool =
   canBeReadable(pair.foreground.rgb.toColorValue, pair.background.rgb.toColorValue)
 
-proc isSurelyReadable(fg, bg: ColorValue): bool =
+proc isSurelyReadable*(fg, bg: ColorValue, minContrast = MinContrast): bool =
   ## Whether `isReadable` in both palettes, as a color the theme did not pair
   ## with `bg` must be.
-  isReadable(fg, bg, DarkAnsi) and isReadable(fg, bg, XtermAnsi)
+  isReadable(fg, bg, minContrast, DarkAnsi) and
+    isReadable(fg, bg, minContrast, XtermAnsi)
 
 const AnsiColors = [
   # Colors that 16 colors draw as each index, and 8 colors as the one of its hue.
@@ -1359,7 +1361,7 @@ proc readableShade(
 proc blackOrWhite(bg: ColorValue): ThemeColor =
   ## The one that stands out more from `bg`, in the palette where it does less.
   let (black, white) = (AnsiColors[0], AnsiColors[15])
-  if bg.kind != Indexed256:
+  if bg.kind == Default:
     return black
 
   proc worstContrast(color: ThemeColor): float =
@@ -1425,6 +1427,69 @@ proc onTint*(index: EditorColorPairIndex, tint: Style): Style =
   ## The style of `index` on the background of `tint`, hidden if the theme
   ## hides it.
   index.getThemeStyle.onTint(tint, index.hidesText)
+
+proc readableOnTint*(
+    index: EditorColorPairIndex,
+    tint: Style,
+    minContrast = MinContrast,
+    standIns: openArray[EditorColorPairIndex] = [],
+    showsHidden = false,
+): Style =
+  ## `onTint`, kept readable in every color mode: text below `minContrast` takes
+  ## the color of one of `standIns`, the tint's or the editor's text color, or
+  ## black or white. Text the theme hides stays hidden, unless `showsHidden`.
+  ## Not for syntax colors, which are the theme's to choose.
+  let hidden = index.hidesText and not showsHidden
+  result = index.getThemeStyle.onTint(tint, hidden)
+  if hidden:
+    if tint.bg.kind != Default:
+      result.fg = tint.bg
+    return
+
+  proc shows(candidate: EditorColorPairIndex): bool =
+    # A hidden color may not show on the terminal's own, unknown background.
+    not (tint.bg.kind == Default and candidate.hidesText) and
+      isSurelyReadable(candidate.getThemeStyle.fg, tint.bg, minContrast)
+
+  if index.shows:
+    result.fg = index.getThemeStyle.fg
+    return
+  for standIn in standIns:
+    if standIn.shows:
+      result.fg = standIn.getThemeStyle.fg
+      return
+  # In few colors, `onTint` may have found a readable shade of its own color.
+  let mustChange = index.hidesText and (tint.bg.kind == Default or result.fg == tint.bg)
+  if drawsFewColors() and not mustChange and
+      isSurelyReadable(result.fg, tint.bg, minContrast):
+    return
+  for fg in [tint.fg, getThemeStyle(EditorColorPairIndex.default).fg]:
+    if isSurelyReadable(fg, tint.bg, minContrast):
+      result.fg = fg
+      return
+  result.fg = tint.bg.blackOrWhite.rgb.toColorValue
+
+const MinGuideContrast = 1.8 # Guides are faint on purpose.
+
+proc guideOnTint*(tint: Style): Style =
+  ## The style of an indentation guide on `tint`.
+  EditorColorPairIndex.indentationLine.readableOnTint(
+    tint, MinGuideContrast, [EditorColorPairIndex.whitespace]
+  )
+
+proc cutMarkOnTint*(tint: Style): Style =
+  ## The style on `tint` of the `<` or `>` for a character cut by an edge: that
+  ## of a guide, but shown even if the theme hides guides, as it stands for text.
+  const Guide = EditorColorPairIndex.indentationLine
+  if tint.bg in [Guide.getThemeStyle.bg, getThemeStyle(EditorColorPairIndex.default).bg] and
+      not Guide.hidesText:
+    # The theme chose how faint a guide is here.
+    result = Guide.onTint(tint)
+    if result.fg != tint.bg:
+      return
+  result = Guide.readableOnTint(
+    tint, MinGuideContrast, [EditorColorPairIndex.whitespace], showsHidden = true
+  )
 
 proc tintColors(hue: int, isLight: bool): seq[ThemeColor] =
   ## Colors for a background that must show on a light or dark surface, the one

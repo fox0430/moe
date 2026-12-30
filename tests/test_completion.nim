@@ -1056,6 +1056,24 @@ suite "Completion - popupSelectedDetailStyle":
     check style.fg == getThemeStyle(EditorColorPairIndex.popupWindowDetail).fg
     check style.bg == getThemeStyle(EditorColorPairIndex.popupWinCurrentLine).bg
 
+  test "takes the row's text color where its own is hard to read":
+    let (saved, savedMode) = (themeColors, globalColorMode)
+    defer:
+      setColorMode(savedMode)
+      setThemeColors(saved)
+    var colors = saved
+    colors[EditorColorPairIndex.popupWindowDetail].foreground.rgb = color.rgb("#202020")
+    colors[EditorColorPairIndex.popupWinCurrentLine].foreground.rgb =
+      color.rgb("#ffffff")
+    colors[EditorColorPairIndex.popupWinCurrentLine].background.rgb =
+      color.rgb("#292929")
+    setThemeColors(colors)
+    for mode in [cmk24bit, cmk256color]:
+      setColorMode(mode)
+      let row = getThemeStyle(EditorColorPairIndex.popupWinCurrentLine)
+      check popupSelectedDetailStyle().fg == row.fg
+      check popupSelectedDetailStyle().bg == row.bg
+
   test "takes the current line's italic":
     let saved = themeColors
     var colors = saved

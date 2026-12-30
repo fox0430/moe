@@ -2454,6 +2454,121 @@ suite "renderCodeLensPicker":
           check buffer[x, y].style.fg != buffer[x, y].style.bg
     check found
 
+  test "The selected row's number is readable where its own color is not":
+    let
+      e = createTestEditor()
+      (savedMode, saved) = (globalColorMode, themeColors)
+    defer:
+      setColorMode(savedMode)
+      setThemeColors(saved)
+    setColorMode(cmk24bit)
+    e.viewport.height = 23
+    e.state.screenCursor = CursorPosition(x: 10, y: 5)
+    e.state.lspCache.codeLensPicker = CodeLensPicker(
+      items: @[CodeLensItem(line: 0, column: 0, title: "Run", command: "cmd")],
+      selectedIndex: 0,
+      maxVisibleItems: 1,
+      isActive: true,
+    )
+    # Hard to read on the row, and hidden by the theme.
+    for (fg, bg) in {"#0000c0": "#808080", "#808080": "#808080"}:
+      var colors = saved
+      colors[EditorColorPairIndex.popupWindowScrollBar].foreground.rgb = color.rgb(fg)
+      colors[EditorColorPairIndex.popupWindowScrollBar].background.rgb = color.rgb(bg)
+      colors[EditorColorPairIndex.popupWinCurrentLine].foreground.rgb =
+        color.rgb("#ffffff")
+      colors[EditorColorPairIndex.popupWinCurrentLine].background.rgb =
+        color.rgb("#0060c0")
+      setThemeColors(colors)
+      var buffer = newBuffer(80, 24)
+      e.renderCodeLensPicker(buffer)
+      let row = getThemeStyle(EditorColorPairIndex.popupWinCurrentLine)
+      var found = false
+      for y in 0 ..< 24:
+        for x in 0 ..< 79:
+          if buffer[x, y].symbol == "1" and buffer[x + 1, y].symbol == ".":
+            found = true
+            check buffer[x, y].style.fg == row.fg
+      check found
+
+  test "The selected row's number shows in few colors on a row marked by text only":
+    let
+      e = createTestEditor()
+      (savedMode, saved) = (globalColorMode, themeColors)
+    defer:
+      setColorMode(savedMode)
+      setThemeColors(saved)
+    e.viewport.height = 23
+    e.state.screenCursor = CursorPosition(x: 10, y: 5)
+    e.state.lspCache.codeLensPicker = CodeLensPicker(
+      items: @[CodeLensItem(line: 0, column: 0, title: "Run", command: "cmd")],
+      selectedIndex: 0,
+      maxVisibleItems: 1,
+      isActive: true,
+    )
+    var colors = saved
+    for index in [
+      EditorColorPairIndex.popupWindow, EditorColorPairIndex.popupWinCurrentLine,
+      EditorColorPairIndex.popupWindowScrollBar,
+    ]:
+      colors[index].background.rgb = color.rgb("#000000")
+    colors[EditorColorPairIndex.popupWindow].foreground.rgb = color.rgb("#ffffff")
+    colors[EditorColorPairIndex.popupWinCurrentLine].foreground.rgb =
+      color.rgb("#ffff00")
+    colors[EditorColorPairIndex.popupWindowScrollBar].foreground.rgb =
+      color.rgb("#000000")
+    for mode in [cmk24bit, cmk256color, cmk16color, cmk8color]:
+      setThemeColors(colors)
+      setColorMode(mode)
+      var buffer = newBuffer(80, 24)
+      e.renderCodeLensPicker(buffer)
+      var found = false
+      for y in 0 ..< 24:
+        for x in 0 ..< 79:
+          if buffer[x, y].symbol == "1" and buffer[x + 1, y].symbol == ".":
+            found = true
+            checkpoint $mode
+            check isSurelyReadable(buffer[x, y].style.fg, buffer[x, y].style.bg)
+      check found
+
+  test "The other rows' numbers are readable where their own color is not":
+    let
+      e = createTestEditor()
+      (savedMode, saved) = (globalColorMode, themeColors)
+    defer:
+      setColorMode(savedMode)
+      setThemeColors(saved)
+    setColorMode(cmk24bit)
+    var colors = saved
+    colors[EditorColorPairIndex.popupWindowScrollBar].foreground.rgb =
+      color.rgb("#0000c0")
+    colors[EditorColorPairIndex.popupWindowScrollBar].background.rgb =
+      color.rgb("#808080")
+    colors[EditorColorPairIndex.popupWindow].foreground.rgb = color.rgb("#cccccc")
+    colors[EditorColorPairIndex.popupWindow].background.rgb = color.rgb("#202020")
+    setThemeColors(colors)
+    e.viewport.height = 23
+    e.state.screenCursor = CursorPosition(x: 10, y: 5)
+    e.state.lspCache.codeLensPicker = CodeLensPicker(
+      items: @[
+        CodeLensItem(line: 0, column: 0, title: "Run", command: "a"),
+        CodeLensItem(line: 0, column: 0, title: "Debug", command: "b"),
+      ],
+      selectedIndex: 0,
+      maxVisibleItems: 2,
+      isActive: true,
+    )
+    var buffer = newBuffer(80, 24)
+    e.renderCodeLensPicker(buffer)
+    var found = false
+    for y in 0 ..< 24:
+      for x in 0 ..< 79:
+        if buffer[x, y].symbol == "2" and buffer[x + 1, y].symbol == ".":
+          found = true
+          check buffer[x, y].style.fg ==
+            getThemeStyle(EditorColorPairIndex.popupWindow).fg
+    check found
+
   test "The selected row's number keeps its own color in 24-bit color":
     let
       e = createTestEditor()
@@ -2699,6 +2814,11 @@ suite "advanceLayoutForFrame - viewer selection drives the window viewport":
 suite "renderSplitView - Buffer manager colors":
   test "Active and modified rows take their theme colors":
     let e = createTestEditor()
+    let savedMode = globalColorMode
+    defer:
+      setColorMode(savedMode)
+    # Not the terminal's: fewer colors draw the rows alike.
+    setColorMode(cmk24bit)
     var buffer = createTestBuffer()
     let active = e.tabBuffer(e.activeWindow)
     active.takeName("/active.nim")

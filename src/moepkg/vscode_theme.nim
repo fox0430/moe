@@ -603,10 +603,28 @@ proc setPair(
 ) =
   ## Text in `fg` on `bg`, both from VS Code or neither: moe's own pair stays
   ## whole rather than mixing with a color VS Code never draws it with. A
-  ## translucent `fg` is blended onto `bg`, the surface it is drawn on.
+  ## translucent `fg` is blended onto `bg`, the surface it is drawn on. Moe's
+  ## bold and italic go with its colors.
   if fg.isSome and bg.isSome:
-    colors.setFg(fg.over(bg.get), targets)
-    colors.setBg(bg, targets)
+    for t in targets:
+      colors[t] = ColorPair(
+        foreground: ThemeColor(rgb: fg.over(bg.get).get),
+        background: ThemeColor(rgb: bg.get),
+      )
+
+proc setPopupPair(
+    colors: var ThemeColors,
+    fg: Option[Rgb],
+    popup: ColorPair,
+    targets: openArray[EditorColorPairIndex],
+) =
+  ## `popup` with its text in `fg`, if that is given and readable there.
+  const MinContrast = 2.0
+  let bg = popup.background.rgb
+  for t in targets:
+    colors[t] = popup
+    if fg.isSome and contrast(fg.get, bg) >= MinContrast:
+      colors[t].foreground = ThemeColor(rgb: fg.get)
 
 proc isApartFrom(bg: Rgb, others: openArray[Rgb]): bool =
   ## Whether `bg` is easy to tell from each of the backgrounds `others`, also
@@ -1036,6 +1054,22 @@ proc makeColorThemeFromVSCodeThemeFile(
     selectedBg,
     [I.popupWindowMatchSel],
   )
+  # Moe's other popup colors may not fit VS Code's background. The selected row
+  # is seen to when drawn.
+  let
+    popup = result[I.popupWindow]
+    accent = some(result[I.popupWindowMatch].foreground.rgb)
+  result.setPopupPair(
+    vs.rgba("descriptionForeground").over(popup.background.rgb),
+    popup,
+    [I.popupWindowDetail],
+  )
+  result.setPopupPair(
+    accent, popup, [I.popupWindowScrollBar, I.popupWindowActiveParameter]
+  )
+  # VS Code's border is faint without its shadow, so moe's stays if readable.
+  let moeBorder = some(result[I.popupWindowBorder].foreground.rgb)
+  result.setPopupPair(moeBorder, popup, [I.popupWindowBorder])
 
   # The picker is VS Code's Quick Open, not the suggest widget. What neither
   # the theme nor VS Code colors stays as the popup.
@@ -1046,11 +1080,10 @@ proc makeColorThemeFromVSCodeThemeFile(
   result[I.pickerPreview] = result[I.picker]
   let pickerSurface = pickerBg.get(vs.surface)
   # VS Code frames Quick Open in widget.border, faint outside high contrast
-  # where a shadow lifts it; a terminal has none, so there moe's color stays,
-  # as for the popup's border.
+  # where a shadow lifts it, so there moe's stays as for the popup's border.
+  result.setPopupPair(moeBorder, result[I.picker], [I.pickerBorder])
   if vs.kind in {vtkHcDark, vtkHcLight}:
     result.setFg(vs.rgba("widget.border").over(pickerSurface), [I.pickerBorder])
-  result.setBg(pickerBg, [I.pickerBorder])
   # On the border row a title bar color would cover only the letters.
   result.setPair(vs.rgba("quickInput.foreground"), pickerBg, [I.pickerTitle])
   result.setPair(vs.rgba("descriptionForeground"), pickerBg, [I.pickerDetail])

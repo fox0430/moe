@@ -527,52 +527,52 @@ const LightColors*: ThemeColors = withPickerLinks(
       # Status line - Normal mode
       EditorColorPairIndex.statusLineNormalMode: makeColorPair("#ffffff", "#8a8a8a"),
       EditorColorPairIndex.statusLineNormalModeLabel:
-        makeColorPair("#ffffff", "#09aefa"),
+        makeColorPair("#ffffff", "#0067c0"),
       EditorColorPairIndex.statusLineNormalModeInactive:
         makeColorPair("#000000", "#a8a854"),
 
       # Status line - Insert mode
       EditorColorPairIndex.statusLineInsertMode: makeColorPair("#ffffff", "#8a8a8a"),
       EditorColorPairIndex.statusLineInsertModeLabel:
-        makeColorPair("#ffffff", "#09aefa"),
+        makeColorPair("#ffffff", "#0067c0"),
       EditorColorPairIndex.statusLineInsertModeInactive:
         makeColorPair("#000000", "#a8a854"),
 
       # Status line - Visual mode
       EditorColorPairIndex.statusLineVisualMode: makeColorPair("#ffffff", "#8a8a8a"),
       EditorColorPairIndex.statusLineVisualModeLabel:
-        makeColorPair("#ffffff", "#09aefa"),
+        makeColorPair("#ffffff", "#0067c0"),
       EditorColorPairIndex.statusLineVisualModeInactive:
         makeColorPair("#000000", "#a8a854"),
 
       # Status line - Replace mode
       EditorColorPairIndex.statusLineReplaceMode: makeColorPair("#ffffff", "#8a8a8a"),
       EditorColorPairIndex.statusLineReplaceModeLabel:
-        makeColorPair("#ffffff", "#09aefa"),
+        makeColorPair("#ffffff", "#0067c0"),
       EditorColorPairIndex.statusLineReplaceModeInactive:
         makeColorPair("#000000", "#a8a854"),
 
       # Status line - Filer mode
       EditorColorPairIndex.statusLineFilerMode: makeColorPair("#ffffff", "#8a8a8a"),
-      EditorColorPairIndex.statusLineFilerModeLabel: makeColorPair("#ffffff", "#09aefa"),
+      EditorColorPairIndex.statusLineFilerModeLabel: makeColorPair("#ffffff", "#0067c0"),
       EditorColorPairIndex.statusLineFilerModeInactive:
         makeColorPair("#000000", "#a8a854"),
 
       # Status line - Command mode
       EditorColorPairIndex.statusLineExMode: makeColorPair("#ffffff", "#8a8a8a"),
-      EditorColorPairIndex.statusLineExModeLabel: makeColorPair("#ffffff", "#09aefa"),
+      EditorColorPairIndex.statusLineExModeLabel: makeColorPair("#ffffff", "#0067c0"),
       EditorColorPairIndex.statusLineExModeInactive: makeColorPair("#000000", "#a8a854"),
 
       # Status line - Log viewer mode
       EditorColorPairIndex.statusLineLogViewerMode: makeColorPair("#ffffff", "#8a8a8a"),
       EditorColorPairIndex.statusLineLogViewerModeLabel:
-        makeColorPair("#ffffff", "#09aefa"),
+        makeColorPair("#ffffff", "#0067c0"),
       EditorColorPairIndex.statusLineLogViewerModeInactive:
         makeColorPair("#000000", "#a8a854"),
 
       # Status line - Help mode
       EditorColorPairIndex.statusLineHelpMode: makeColorPair("#ffffff", "#8a8a8a"),
-      EditorColorPairIndex.statusLineHelpModeLabel: makeColorPair("#ffffff", "#09aefa"),
+      EditorColorPairIndex.statusLineHelpModeLabel: makeColorPair("#ffffff", "#0067c0"),
       EditorColorPairIndex.statusLineHelpModeInactive:
         makeColorPair("#000000", "#a8a854"),
 
@@ -580,7 +580,7 @@ const LightColors*: ThemeColors = withPickerLinks(
       EditorColorPairIndex.statusLineBufferManagerMode:
         makeColorPair("#ffffff", "#8a8a8a"),
       EditorColorPairIndex.statusLineBufferManagerModeLabel:
-        makeColorPair("#ffffff", "#09aefa"),
+        makeColorPair("#ffffff", "#0067c0"),
       EditorColorPairIndex.statusLineBufferManagerModeInactive:
         makeColorPair("#000000", "#a8a854"),
 
@@ -588,7 +588,7 @@ const LightColors*: ThemeColors = withPickerLinks(
       EditorColorPairIndex.statusLineBookmarkManagerMode:
         makeColorPair("#ffffff", "#8a8a8a"),
       EditorColorPairIndex.statusLineBookmarkManagerModeLabel:
-        makeColorPair("#ffffff", "#09aefa"),
+        makeColorPair("#ffffff", "#0067c0"),
       EditorColorPairIndex.statusLineBookmarkManagerModeInactive:
         makeColorPair("#000000", "#a8a854"),
 
@@ -596,7 +596,7 @@ const LightColors*: ThemeColors = withPickerLinks(
       EditorColorPairIndex.statusLineBackupManagerMode:
         makeColorPair("#ffffff", "#8a8a8a"),
       EditorColorPairIndex.statusLineBackupManagerModeLabel:
-        makeColorPair("#ffffff", "#09aefa"),
+        makeColorPair("#ffffff", "#0067c0"),
       EditorColorPairIndex.statusLineBackupManagerModeInactive:
         makeColorPair("#000000", "#a8a854"),
 
@@ -604,41 +604,41 @@ const LightColors*: ThemeColors = withPickerLinks(
       EditorColorPairIndex.statusLineRecoveryManagerMode:
         makeColorPair("#ffffff", "#8a8a8a"),
       EditorColorPairIndex.statusLineRecoveryManagerModeLabel:
-        makeColorPair("#ffffff", "#09aefa"),
+        makeColorPair("#ffffff", "#0067c0"),
       EditorColorPairIndex.statusLineRecoveryManagerModeInactive:
         makeColorPair("#000000", "#a8a854"),
 
       # Status line - Diff viewer mode
       EditorColorPairIndex.statusLineDiffViewerMode: makeColorPair("#ffffff", "#8a8a8a"),
       EditorColorPairIndex.statusLineDiffViewerModeLabel:
-        makeColorPair("#ffffff", "#09aefa"),
+        makeColorPair("#ffffff", "#0067c0"),
       EditorColorPairIndex.statusLineDiffViewerModeInactive:
         makeColorPair("#000000", "#a8a854"),
 
       # Status line - Recent file mode
       EditorColorPairIndex.statusLineRecentFileMode: makeColorPair("#ffffff", "#8a8a8a"),
       EditorColorPairIndex.statusLineRecentFileModeLabel:
-        makeColorPair("#ffffff", "#09aefa"),
+        makeColorPair("#ffffff", "#0067c0"),
       EditorColorPairIndex.statusLineRecentFileModeInactive:
         makeColorPair("#000000", "#a8a854"),
 
       # Status line - Debug mode
       EditorColorPairIndex.statusLineDebugMode: makeColorPair("#ffffff", "#8a8a8a"),
-      EditorColorPairIndex.statusLineDebugModeLabel: makeColorPair("#ffffff", "#09aefa"),
+      EditorColorPairIndex.statusLineDebugModeLabel: makeColorPair("#ffffff", "#0067c0"),
       EditorColorPairIndex.statusLineDebugModeInactive:
         makeColorPair("#000000", "#a8a854"),
 
       # Status line - Configuration mode
       EditorColorPairIndex.statusLineConfigMode: makeColorPair("#ffffff", "#8a8a8a"),
       EditorColorPairIndex.statusLineConfigModeLabel:
-        makeColorPair("#ffffff", "#09aefa"),
+        makeColorPair("#ffffff", "#0067c0"),
       EditorColorPairIndex.statusLineConfigModeInactive:
         makeColorPair("#000000", "#a8a854"),
 
       # Status line - References mode
       EditorColorPairIndex.statusLineReferencesMode: makeColorPair("#ffffff", "#8a8a8a"),
       EditorColorPairIndex.statusLineReferencesModeLabel:
-        makeColorPair("#ffffff", "#09aefa"),
+        makeColorPair("#ffffff", "#0067c0"),
       EditorColorPairIndex.statusLineReferencesModeInactive:
         makeColorPair("#000000", "#a8a854"),
 
@@ -646,7 +646,7 @@ const LightColors*: ThemeColors = withPickerLinks(
       EditorColorPairIndex.statusLineDocumentSymbolMode:
         makeColorPair("#ffffff", "#8a8a8a"),
       EditorColorPairIndex.statusLineDocumentSymbolModeLabel:
-        makeColorPair("#ffffff", "#09aefa"),
+        makeColorPair("#ffffff", "#0067c0"),
       EditorColorPairIndex.statusLineDocumentSymbolModeInactive:
         makeColorPair("#000000", "#a8a854"),
 
@@ -654,21 +654,21 @@ const LightColors*: ThemeColors = withPickerLinks(
       EditorColorPairIndex.statusLineCallHierarchyMode:
         makeColorPair("#ffffff", "#8a8a8a"),
       EditorColorPairIndex.statusLineCallHierarchyModeLabel:
-        makeColorPair("#ffffff", "#09aefa"),
+        makeColorPair("#ffffff", "#0067c0"),
       EditorColorPairIndex.statusLineCallHierarchyModeInactive:
         makeColorPair("#000000", "#a8a854"),
 
       # Status line - Terminal mode
       EditorColorPairIndex.statusLineTerminalMode: makeColorPair("#ffffff", "#8a8a8a"),
       EditorColorPairIndex.statusLineTerminalModeLabel:
-        makeColorPair("#ffffff", "#09aefa"),
+        makeColorPair("#ffffff", "#0067c0"),
       EditorColorPairIndex.statusLineTerminalModeInactive:
         makeColorPair("#000000", "#a8a854"),
 
       # Status line - File tree mode
       EditorColorPairIndex.statusLineFileTreeMode: makeColorPair("#ffffff", "#8a8a8a"),
       EditorColorPairIndex.statusLineFileTreeModeLabel:
-        makeColorPair("#ffffff", "#09aefa"),
+        makeColorPair("#ffffff", "#0067c0"),
       EditorColorPairIndex.statusLineFileTreeModeInactive:
         makeColorPair("#000000", "#a8a854"),
 
@@ -678,25 +678,25 @@ const LightColors*: ThemeColors = withPickerLinks(
       EditorColorPairIndex.statusLineGitBranch: makeColorPair("#ffffff", "#8a8a8a"),
 
       # Tab line
-      EditorColorPairIndex.tab: makeColorPair("#09aefa", "#8a8a8a"),
-      EditorColorPairIndex.currentTab: makeColorPair("#ffffff", "#09aefa"),
+      EditorColorPairIndex.tab: makeColorPair("#000000", "#8a8a8a"),
+      EditorColorPairIndex.currentTab: makeColorPair("#ffffff", "#0067c0"),
 
       # Command line
       EditorColorPairIndex.commandLine: makeColorPair("#ff0000", "#ffffff"),
 
       # Messages
       EditorColorPairIndex.errorMessage: makeColorPair("#ff0000", "#ffffff"),
-      EditorColorPairIndex.warnMessage: makeColorPair("#ffff00", "#ffffff"),
+      EditorColorPairIndex.warnMessage: makeColorPair("#8f8000", "#ffffff"),
 
       # Search result
       EditorColorPairIndex.searchResult: makeColorPair("#000000", "#ff0000"),
       EditorColorPairIndex.findCharMatch: makeColorPair("#000000", "#ff5500"),
 
       # Visual mode selection
-      EditorColorPairIndex.selectArea: makeColorPair("#000000", "#800080"),
+      EditorColorPairIndex.selectArea: makeColorPair("#000000", "#add6ff"),
 
       # Syntax highlighting - Core
-      EditorColorPairIndex.keyword: makeColorPair("#00b16b", "#ffffff"),
+      EditorColorPairIndex.keyword: makeColorPair("#00804d", "#ffffff"),
       EditorColorPairIndex.functionName: makeColorPair("#0040ff", "#ffffff"),
       EditorColorPairIndex.typeName: makeColorPair("#008000", "#ffffff"),
       EditorColorPairIndex.boolean: makeColorPair("#0067c0", "#ffffff"),
@@ -704,11 +704,11 @@ const LightColors*: ThemeColors = withPickerLinks(
       EditorColorPairIndex.builtin: makeColorPair("#0067c0", "#ffffff"),
       EditorColorPairIndex.charLit: makeColorPair("#800080", "#ffffff"),
       EditorColorPairIndex.stringLit: makeColorPair("#800080", "#ffffff"),
-      EditorColorPairIndex.binNumber: makeColorPair("#00ffff", "#ffffff"),
-      EditorColorPairIndex.decNumber: makeColorPair("#00ffff", "#ffffff"),
-      EditorColorPairIndex.floatNumber: makeColorPair("#00ffff", "#ffffff"),
-      EditorColorPairIndex.hexNumber: makeColorPair("#00ffff", "#ffffff"),
-      EditorColorPairIndex.octNumber: makeColorPair("#00ffff", "#ffffff"),
+      EditorColorPairIndex.binNumber: makeColorPair("#008080", "#ffffff"),
+      EditorColorPairIndex.decNumber: makeColorPair("#008080", "#ffffff"),
+      EditorColorPairIndex.floatNumber: makeColorPair("#008080", "#ffffff"),
+      EditorColorPairIndex.hexNumber: makeColorPair("#008080", "#ffffff"),
+      EditorColorPairIndex.octNumber: makeColorPair("#008080", "#ffffff"),
       EditorColorPairIndex.comment: makeColorPair("#808080", "#ffffff"),
       EditorColorPairIndex.longComment: makeColorPair("#808080", "#ffffff"),
       EditorColorPairIndex.docComment: makeColorPair("#606060", "#ffffff"),
@@ -724,7 +724,7 @@ const LightColors*: ThemeColors = withPickerLinks(
       EditorColorPairIndex.logInfo: makeColorPair("#0067c0", "#ffffff"),
       EditorColorPairIndex.logUuid: makeColorPair("#008080", "#ffffff"),
       EditorColorPairIndex.operator: makeColorPair("#0040ff", "#ffffff"),
-      EditorColorPairIndex.property: makeColorPair("#00b7ce", "#ffffff"),
+      EditorColorPairIndex.property: makeColorPair("#00728f", "#ffffff"),
 
       # Syntax highlighting - Markdown
       EditorColorPairIndex.markdownCodeBlock: makeColorPair("#1e1e1e", "#e8e8e8"),
@@ -738,51 +738,51 @@ const LightColors*: ThemeColors = withPickerLinks(
       EditorColorPairIndex.namespace: makeColorPair("#0040ff", "#ffffff"),
       EditorColorPairIndex.className: makeColorPair("#0040ff", "#ffffff"),
       EditorColorPairIndex.enumName: makeColorPair("#0040ff", "#ffffff"),
-      EditorColorPairIndex.enumMember: makeColorPair("#add8e6", "#ffffff"),
-      EditorColorPairIndex.interfaceName: makeColorPair("#00b7ce", "#ffffff"),
-      EditorColorPairIndex.typeParameter: makeColorPair("#add8e6", "#ffffff"),
-      EditorColorPairIndex.parameter: makeColorPair("#add8e6", "#ffffff"),
-      EditorColorPairIndex.variable: makeColorPair("#f8f5d5", "#ffffff"),
-      EditorColorPairIndex.lspString: makeColorPair("#add8e6", "#ffffff"),
-      EditorColorPairIndex.event: makeColorPair("#f8f5d5", "#ffffff"),
-      EditorColorPairIndex.function: makeColorPair("#00b7ce", "#ffffff"),
-      EditorColorPairIndex.`method`: makeColorPair("#00b7ce", "#ffffff"),
-      EditorColorPairIndex.`macro`: makeColorPair("#00b7ce", "#ffffff"),
-      EditorColorPairIndex.regexp: makeColorPair("#add8e6", "#ffffff"),
-      EditorColorPairIndex.decorator: makeColorPair("#add8e6", "#ffffff"),
-      EditorColorPairIndex.angle: makeColorPair("#f8f5d5", "#ffffff"),
-      EditorColorPairIndex.arithmetic: makeColorPair("#f8f5d5", "#ffffff"),
-      EditorColorPairIndex.attribute: makeColorPair("#00b7ce", "#ffffff"),
-      EditorColorPairIndex.attributeBracket: makeColorPair("#00b7ce", "#ffffff"),
-      EditorColorPairIndex.bitwise: makeColorPair("#f8f5d5", "#ffffff"),
-      EditorColorPairIndex.brace: makeColorPair("#f8f5d5", "#ffffff"),
-      EditorColorPairIndex.bracket: makeColorPair("#f8f5d5", "#ffffff"),
-      EditorColorPairIndex.builtinAttribute: makeColorPair("#00b7ce", "#ffffff"),
+      EditorColorPairIndex.enumMember: makeColorPair("#008080", "#ffffff"),
+      EditorColorPairIndex.interfaceName: makeColorPair("#0040ff", "#ffffff"),
+      EditorColorPairIndex.typeParameter: makeColorPair("#008000", "#ffffff"),
+      EditorColorPairIndex.parameter: makeColorPair("#000000", "#ffffff"),
+      EditorColorPairIndex.variable: makeColorPair("#000000", "#ffffff"),
+      EditorColorPairIndex.lspString: makeColorPair("#800080", "#ffffff"),
+      EditorColorPairIndex.event: makeColorPair("#00728f", "#ffffff"),
+      EditorColorPairIndex.function: makeColorPair("#0040ff", "#ffffff"),
+      EditorColorPairIndex.`method`: makeColorPair("#0040ff", "#ffffff"),
+      EditorColorPairIndex.`macro`: makeColorPair("#0067c0", "#ffffff"),
+      EditorColorPairIndex.regexp: makeColorPair("#800080", "#ffffff"),
+      EditorColorPairIndex.decorator: makeColorPair("#0067c0", "#ffffff"),
+      EditorColorPairIndex.angle: makeColorPair("#000000", "#ffffff"),
+      EditorColorPairIndex.arithmetic: makeColorPair("#0040ff", "#ffffff"),
+      EditorColorPairIndex.attribute: makeColorPair("#0067c0", "#ffffff"),
+      EditorColorPairIndex.attributeBracket: makeColorPair("#0067c0", "#ffffff"),
+      EditorColorPairIndex.bitwise: makeColorPair("#0040ff", "#ffffff"),
+      EditorColorPairIndex.brace: makeColorPair("#000000", "#ffffff"),
+      EditorColorPairIndex.bracket: makeColorPair("#000000", "#ffffff"),
+      EditorColorPairIndex.builtinAttribute: makeColorPair("#0067c0", "#ffffff"),
       EditorColorPairIndex.builtinType: makeColorPair("#0067c0", "#ffffff"),
-      EditorColorPairIndex.colon: makeColorPair("#f8f5d5", "#ffffff"),
-      EditorColorPairIndex.comma: makeColorPair("#f8f5d5", "#ffffff"),
-      EditorColorPairIndex.comparison: makeColorPair("#f8f5d5", "#ffffff"),
+      EditorColorPairIndex.colon: makeColorPair("#000000", "#ffffff"),
+      EditorColorPairIndex.comma: makeColorPair("#000000", "#ffffff"),
+      EditorColorPairIndex.comparison: makeColorPair("#0040ff", "#ffffff"),
       EditorColorPairIndex.constParameter: makeColorPair("#0087af", "#ffffff"),
-      EditorColorPairIndex.derive: makeColorPair("#00b7ce", "#ffffff"),
-      EditorColorPairIndex.deriveHelper: makeColorPair("#00b7ce", "#ffffff"),
-      EditorColorPairIndex.dot: makeColorPair("#f8f5d5", "#ffffff"),
-      EditorColorPairIndex.escapeSequence: makeColorPair("#f8f5d5", "#ffffff"),
+      EditorColorPairIndex.derive: makeColorPair("#0067c0", "#ffffff"),
+      EditorColorPairIndex.deriveHelper: makeColorPair("#0067c0", "#ffffff"),
+      EditorColorPairIndex.dot: makeColorPair("#000000", "#ffffff"),
+      EditorColorPairIndex.escapeSequence: makeColorPair("#0067c0", "#ffffff"),
       EditorColorPairIndex.invalidEscapeSequence: makeColorPair("#ff0000", "#ffffff"),
-      EditorColorPairIndex.formatSpecifier: makeColorPair("#f8f5d5", "#ffffff"),
-      EditorColorPairIndex.generic: makeColorPair("#f8f5d5", "#ffffff"),
-      EditorColorPairIndex.label: makeColorPair("#f8f5d5", "#ffffff"),
+      EditorColorPairIndex.formatSpecifier: makeColorPair("#0067c0", "#ffffff"),
+      EditorColorPairIndex.generic: makeColorPair("#000000", "#ffffff"),
+      EditorColorPairIndex.label: makeColorPair("#000000", "#ffffff"),
       EditorColorPairIndex.lifetime: makeColorPair("#0087af", "#ffffff"),
-      EditorColorPairIndex.logical: makeColorPair("#f8f5d5", "#ffffff"),
-      EditorColorPairIndex.macroBang: makeColorPair("#f8f5d5", "#ffffff"),
-      EditorColorPairIndex.parenthesis: makeColorPair("#f8f5d5", "#ffffff"),
-      EditorColorPairIndex.punctuation: makeColorPair("#f8f5d5", "#ffffff"),
-      EditorColorPairIndex.selfKeyword: makeColorPair("#f8f5d5", "#ffffff"),
-      EditorColorPairIndex.selfTypeKeyword: makeColorPair("#f8f5d5", "#ffffff"),
-      EditorColorPairIndex.semicolon: makeColorPair("#f8f5d5", "#ffffff"),
-      EditorColorPairIndex.typeAlias: makeColorPair("#add8e6", "#ffffff"),
-      EditorColorPairIndex.toolModule: makeColorPair("#f8f5d5", "#ffffff"),
-      EditorColorPairIndex.union: makeColorPair("#00b7ce", "#ffffff"),
-      EditorColorPairIndex.unresolvedReference: makeColorPair("#f8f5d5", "#ffffff"),
+      EditorColorPairIndex.logical: makeColorPair("#0040ff", "#ffffff"),
+      EditorColorPairIndex.macroBang: makeColorPair("#0067c0", "#ffffff"),
+      EditorColorPairIndex.parenthesis: makeColorPair("#000000", "#ffffff"),
+      EditorColorPairIndex.punctuation: makeColorPair("#000000", "#ffffff"),
+      EditorColorPairIndex.selfKeyword: makeColorPair("#0067c0", "#ffffff"),
+      EditorColorPairIndex.selfTypeKeyword: makeColorPair("#0067c0", "#ffffff"),
+      EditorColorPairIndex.semicolon: makeColorPair("#000000", "#ffffff"),
+      EditorColorPairIndex.typeAlias: makeColorPair("#008000", "#ffffff"),
+      EditorColorPairIndex.toolModule: makeColorPair("#0040ff", "#ffffff"),
+      EditorColorPairIndex.union: makeColorPair("#008000", "#ffffff"),
+      EditorColorPairIndex.unresolvedReference: makeColorPair("#000000", "#ffffff"),
 
       # LSP features
       EditorColorPairIndex.inlayHint: makeColorPair("#808080", "#ffffff"),
@@ -794,14 +794,19 @@ const LightColors*: ThemeColors = withPickerLinks(
 
       # Popup window
       EditorColorPairIndex.popupWindow: makeColorPair("#000000", "#808080"),
-      EditorColorPairIndex.popupWinCurrentLine: makeColorPair("#ffffff", "#444444"),
+      EditorColorPairIndex.popupWinCurrentLine: makeColorPair("#000000", "#09aefa"),
       EditorColorPairIndex.popupWindowBorder: makeColorPair("#4d4d4d", "#808080"),
-      EditorColorPairIndex.popupWindowDetail: makeColorPair("#4d4d4d", "#808080"),
-      EditorColorPairIndex.popupWindowScrollBar: makeColorPair("#ffff00", "#808080"),
+      EditorColorPairIndex.popupWindowDetail: makeColorPair("#202020", "#808080"),
+      EditorColorPairIndex.popupWindowScrollBar: makeColorPair("#0000c0", "#808080"),
       EditorColorPairIndex.popupWindowActiveParameter:
         makeColorPair("#ffff00", "#808080"),
       EditorColorPairIndex.popupWindowMatch: makeColorPair("#ffff00", "#808080"),
-      EditorColorPairIndex.popupWindowMatchSel: makeColorPair("#ffff00", "#444444"),
+      # Bold, as no color readable on the row differs much from its black text
+      EditorColorPairIndex.popupWindowMatchSel: ColorPair(
+        foreground: ThemeColor(rgb: rgb("#0000c0")),
+        background: ThemeColor(rgb: rgb("#09aefa")),
+        bold: true,
+      ),
 
       # Picker: each set from the entry it falls back to, by withPickerLinks
       EditorColorPairIndex.picker: ColorPair(),
@@ -831,15 +836,15 @@ const LightColors*: ThemeColors = withPickerLinks(
       EditorColorPairIndex.yankHighlight: makeColorPair("#000000", "#ffd700"),
       EditorColorPairIndex.parenPair: makeColorPair("#000000", "#808080"),
       EditorColorPairIndex.currentWord: makeColorPair("#000000", "#808080"),
-      EditorColorPairIndex.snippetTabStop: makeColorPair("#000000", "#800080"),
+      EditorColorPairIndex.snippetTabStop: makeColorPair("#000000", "#e6d0f5"),
       EditorColorPairIndex.highlightFullWidthSpace: makeColorPair("#ffffff", "#ff0000"),
       EditorColorPairIndex.highlightTrailingSpaces: makeColorPair("#ffffff", "#ff0000"),
       EditorColorPairIndex.reservedWord: makeColorPair("#ffffff", "#808080"),
 
       # Syntax checker
-      EditorColorPairIndex.syntaxCheckInfo: makeColorPair("#ffff00", "#ffffff"),
-      EditorColorPairIndex.syntaxCheckHint: makeColorPair("#ffff00", "#ffffff"),
-      EditorColorPairIndex.syntaxCheckWarn: makeColorPair("#ffff00", "#ffffff"),
+      EditorColorPairIndex.syntaxCheckInfo: makeColorPair("#1a85ff", "#ffffff"),
+      EditorColorPairIndex.syntaxCheckHint: makeColorPair("#6f42c1", "#ffffff"),
+      EditorColorPairIndex.syntaxCheckWarn: makeColorPair("#8f8000", "#ffffff"),
       EditorColorPairIndex.syntaxCheckErr: makeColorPair("#ff0000", "#ffffff"),
 
       # Git
@@ -871,14 +876,14 @@ const LightColors*: ThemeColors = withPickerLinks(
       # Side bar
       EditorColorPairIndex.sidebarGitAddedSign: makeColorPair("#008000", "#ffffff"),
       EditorColorPairIndex.sidebarGitDeletedSign: makeColorPair("#ff0000", "#ffffff"),
-      EditorColorPairIndex.sidebarGitChangedSign: makeColorPair("#ffff00", "#ffffff"),
+      EditorColorPairIndex.sidebarGitChangedSign: makeColorPair("#0067c0", "#ffffff"),
       EditorColorPairIndex.sidebarGitConflictSign: makeColorPair("#d73a49", "#ffffff"),
       EditorColorPairIndex.sidebarSyntaxCheckInfoSign:
-        makeColorPair("#ffff00", "#ffffff"),
+        makeColorPair("#1a85ff", "#ffffff"),
       EditorColorPairIndex.sidebarSyntaxCheckHintSign:
-        makeColorPair("#ffff00", "#ffffff"),
+        makeColorPair("#6f42c1", "#ffffff"),
       EditorColorPairIndex.sidebarSyntaxCheckWarnSign:
-        makeColorPair("#ffff00", "#ffffff"),
+        makeColorPair("#8f8000", "#ffffff"),
       EditorColorPairIndex.sidebarSyntaxCheckErrSign:
         makeColorPair("#ff0000", "#ffffff"),
       EditorColorPairIndex.sidebarBookmarkSign: makeColorPair("#0087af", "#ffffff"),
@@ -892,12 +897,12 @@ const LightColors*: ThemeColors = withPickerLinks(
       EditorColorPairIndex.filerDirectory: makeColorPair("#0040ff", "#ffffff"),
       EditorColorPairIndex.filerSymlink: makeColorPair("#008080", "#ffffff"),
       EditorColorPairIndex.filerSymlinkDir: makeColorPair("#800080", "#ffffff"),
-      EditorColorPairIndex.filerHiddenFile: makeColorPair("#a0a0a0", "#ffffff"),
+      EditorColorPairIndex.filerHiddenFile: makeColorPair("#808080", "#ffffff"),
       EditorColorPairIndex.filerExecutable: makeColorPair("#008000", "#ffffff"),
 
       # Buffer manager specific
       EditorColorPairIndex.bufferManagerActive: makeColorPair("#008000", "#ffffff"),
-      EditorColorPairIndex.bufferManagerModified: makeColorPair("#ff8700", "#ffffff"),
+      EditorColorPairIndex.bufferManagerModified: makeColorPair("#8f8000", "#ffffff"),
 
       # Configuration mode specific
       EditorColorPairIndex.configModeSection: makeColorPair("#008000", "#ffffff"),
@@ -916,7 +921,7 @@ const LightColors*: ThemeColors = withPickerLinks(
       EditorColorPairIndex.diffViewerFiller: makeColorPair("#808080", "#ededed"),
 
       # Other viewers
-      EditorColorPairIndex.recentFileMissing: makeColorPair("#a0a0a0", "#ffffff"),
+      EditorColorPairIndex.recentFileMissing: makeColorPair("#808080", "#ffffff"),
       EditorColorPairIndex.debugViewerSectionHeader: makeColorPair("#0040ff", "#ffffff"),
       EditorColorPairIndex.referencesViewerHeader: makeColorPair("#0067c0", "#ffffff"),
       EditorColorPairIndex.documentSymbolViewerHeader:

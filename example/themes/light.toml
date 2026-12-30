@@ -8,256 +8,313 @@
 #   foreground = "termDefault"  # Use terminal's default foreground color
 #   background = "termDefault"  # Use terminal's default background color
 
+[Palette]
+
+black = '#000000'
+white = '#ffffff'
+nearBlack = '#1e1e1e'
+charcoal = '#202020'
+darkGrey = '#4d4d4d'
+dimGrey = '#606060'
+grey = '#808080'
+statusGrey = '#8a8a8a'
+thumbGrey = '#9e9e9e'
+guideGrey = '#bcbcbc'
+lightGrey = '#d0d0d0'
+paleGrey = '#e0e0e0'
+codeBlockBg = '#e8e8e8'
+fillerBg = '#ededed'
+currentLineBg = '#eeeeee'
+red = '#ff0000'
+darkRed = '#cc0000'
+conflictRed = '#d73a49'
+orangeRed = '#ff5500'
+brown = '#805000'
+darkYellow = '#8f8000'
+darkGold = '#b8860b'
+mustard = '#d7af00'
+gold = '#ffd700'
+olive = '#a8a854'
+yellow = '#ffff00'
+green = '#008000'
+seaGreen = '#00804d'
+teal = '#008080'
+darkCyan = '#00728f'
+cyan = '#0087af'
+skyBlue = '#09aefa'
+blue = '#0067c0'
+brightBlue = '#0040ff'
+azure = '#1a85ff'
+navy = '#0000c0'
+purple = '#800080'
+violet = '#6f42c1'
+pink = '#ff0087'
+
+# Background tints
+selection = '#add6ff'
+snippetBg = '#e6d0f5'
+conflictBg = '#ffdcdc'
+conflictOursBg = '#f2dfff'
+conflictBaseBg = '#fff5d7'
+conflictTheirsBg = '#dcefff'
+addedWordBg = '#a8f0b8'
+deletedWordBg = '#ffc4c9'
+addedLineBg = '#e6ffec'
+deletedLineBg = '#ffebe9'
+highlightTextBg = '#dbe6f6'
+highlightReadBg = '#d6efd6'
+highlightWriteBg = '#f6dcdc'
+
 [Colors]
 
-foreground = "#000000"
-background = "#ffffff"
+foreground = "black"
+background = "white"
 
-lineNum = { fg = "#8a8a8a", bg = "#000000" }
+lineNum = { fg = "statusGrey", bg = "black" }
 
-currentLineNum = { fg = "#ffffff", bg = "#000000" }
+currentLineNum = { fg = "white", bg = "black" }
 
-statusLineMode = { fg = "#ffffff", bg = "#8a8a8a" }
-statusLineModeLabel = { fg = "#ffffff", bg = "#09aefa" }
-statusLineModeInactive = { fg = "#000000", bg = "#a8a854" }
+statusLineMode = { fg = "white", bg = "statusGrey" }
+statusLineModeLabel = { fg = "white", bg = "blue" }
+statusLineModeInactive = { fg = "black", bg = "olive" }
 
-statusLineGitChangedLines = { fg = "#ffffff", bg = "#8a8a8a" }
-statusLineGitBranch = { fg = "#ffffff", bg = "#8a8a8a" }
+statusLineGitChangedLines = { fg = "white", bg = "statusGrey" }
+statusLineGitBranch = { fg = "white", bg = "statusGrey" }
 
-tab = { fg = "#09aefa", bg = "#8a8a8a" }
-currentTab = { fg = "#ffffff", bg = "#09aefa" }
+tab = { fg = "black", bg = "statusGrey" }
+currentTab = { fg = "white", bg = "blue" }
 
-commandLine = { fg = "#ff0000", bg = "#ffffff" }
+commandLine = { fg = "red", bg = "white" }
 
-errorMessage = { fg = "#ff0000", bg = "#ffffff" }
+errorMessage = { fg = "red", bg = "white" }
 
-warnMessage = { fg = "#ffff00", bg = "#ffffff" }
+warnMessage = { fg = "darkYellow", bg = "white" }
 
-searchResult = { fg = "#000000", bg = "#ff0000" }
+searchResult = { fg = "black", bg = "red" }
 
-selectArea = { fg = "#000000", bg = "#800080" }
+selectArea = { fg = "black", bg = "selection" }
 
-keyword = { fg = "#00b16b" }
-functionName = { fg = "#0040ff" }
-typeName = { fg = "#008000" }
-boolean = { fg = "#0067c0" }
-charLit = { fg = "#800080" }
-stringLit = { fg = "#800080" }
-specialVar = { fg = "#008000" }
-builtin = { fg = "#0067c0" }
-binNumber = { fg = "#00ffff" }
-decNumber = { fg = "#00ffff" }
-floatNumber = { fg = "#00ffff" }
-hexNumber = { fg = "#00ffff" }
-octNumber = { fg = "#00ffff" }
-comment = { fg = "#808080" }
-longComment = { fg = "#808080" }
-docComment = { fg = "#606060" }
-docLongComment = { fg = "#606060" }
-whitespace = { fg = "#808080" }
-preprocessor = { fg = "#808080" }
-pragma = { fg = "#0067c0" }
-identifier = { fg = "#000000" }
-table = { fg = "#0067c0" }
-date = { fg = "#0067c0" }
-logError = { fg = "#cc0000" }
-logWarning = { fg = "#b8860b" }
-logInfo = { fg = "#0067c0" }
-logUuid = { fg = "#008080" }
-operator = { fg = "#0040ff" }
+keyword = { fg = "seaGreen" }
+functionName = { fg = "brightBlue" }
+typeName = { fg = "green" }
+boolean = { fg = "blue" }
+charLit = { fg = "purple" }
+stringLit = { fg = "purple" }
+specialVar = { fg = "green" }
+builtin = { fg = "blue" }
+binNumber = { fg = "teal" }
+decNumber = { fg = "teal" }
+floatNumber = { fg = "teal" }
+hexNumber = { fg = "teal" }
+octNumber = { fg = "teal" }
+comment = { fg = "grey" }
+longComment = { fg = "grey" }
+docComment = { fg = "dimGrey" }
+docLongComment = { fg = "dimGrey" }
+whitespace = { fg = "grey" }
+preprocessor = { fg = "grey" }
+pragma = { fg = "blue" }
+identifier = { fg = "black" }
+table = { fg = "blue" }
+date = { fg = "blue" }
+logError = { fg = "darkRed" }
+logWarning = { fg = "darkGold" }
+logInfo = { fg = "blue" }
+logUuid = { fg = "teal" }
+operator = { fg = "brightBlue" }
 
-markdownCodeBlock = { fg = "#1e1e1e", bg = "#e8e8e8" }
-markdownHeading = { fg = "#0067c0" }
-markdownCode = { fg = "#008000" }
-markdownLinkUrl = { fg = "#008000" }
-markdownListMarker = { fg = "#0040ff" }
-markdownFrontmatter = { fg = "#808080" }
+markdownCodeBlock = { fg = "nearBlack", bg = "codeBlockBg" }
+markdownHeading = { fg = "blue" }
+markdownCode = { fg = "green" }
+markdownLinkUrl = { fg = "green" }
+markdownListMarker = { fg = "brightBlue" }
+markdownFrontmatter = { fg = "grey" }
 
-namespace = { fg = "#0040ff" }
-className = { fg = "#0040ff" }
-enumName = { fg = "#0040ff" }
-enumMember = { fg = "#add8e6" }
-interfaceName = { fg = "#00b7ce" }
-typeParameter = { fg = "#add8e6" }
-parameter = { fg = "#add8e6" }
-variable = { fg = "#f8f5d5" }
-property = { fg = "#00b7ce" }
-string = { fg = "#add8e6" }
-event = { fg = "#f8f5d5" }
-function = { fg = "#00b7ce" }
-method = { fg = "#00b7ce" }
-macro = { fg = "#00b7ce" }
-regexp = { fg = "#add8e6" }
-decorator = { fg = "#add8e6" }
-angle = { fg = "#f8f5d5" }
-arithmetic = { fg = "#f8f5d5" }
-attribute = { fg = "#00b7ce" }
-attributeBracket = { fg = "#00b7ce" }
-bitwise = { fg = "#f8f5d5" }
-brace = { fg = "#f8f5d5" }
-bracket = { fg = "#f8f5d5" }
-builtinAttribute = { fg = "#00b7ce" }
-builtinType = { fg = "#0067c0" }
-colon = { fg = "#f8f5d5" }
-comma = { fg = "#f8f5d5" }
-comparison = { fg = "#f8f5d5" }
-constParameter = { fg = "#0087af" }
-derive = { fg = "#00b7ce" }
-deriveHelper = { fg = "#00b7ce" }
-dot = { fg = "#f8f5d5" }
-escapeSequence = { fg = "#f8f5d5" }
-invalidEscapeSequence = { fg = "#ff0000" }
-formatSpecifier = { fg = "#f8f5d5" }
-generic = { fg = "#f8f5d5" }
-label = { fg = "#f8f5d5" }
-lifetime = { fg = "#0087af" }
-logical = { fg = "#f8f5d5" }
-macroBang = { fg = "#f8f5d5" }
-parenthesis = { fg = "#f8f5d5" }
-punctuation = { fg = "#f8f5d5" }
-selfKeyword = { fg = "#f8f5d5" }
-selfTypeKeyword = { fg = "#f8f5d5" }
-semicolon = { fg = "#f8f5d5" }
-typeAlias = { fg = "#add8e6" }
-toolModule = { fg = "#f8f5d5" }
-union = { fg = "#00b7ce" }
-unresolvedReference = { fg = "#f8f5d5" }
+namespace = { fg = "brightBlue" }
+className = { fg = "brightBlue" }
+enumName = { fg = "brightBlue" }
+enumMember = { fg = "teal" }
+interfaceName = { fg = "brightBlue" }
+typeParameter = { fg = "green" }
+parameter = { fg = "black" }
+variable = { fg = "black" }
+property = { fg = "darkCyan" }
+string = { fg = "purple" }
+event = { fg = "darkCyan" }
+function = { fg = "brightBlue" }
+method = { fg = "brightBlue" }
+macro = { fg = "blue" }
+regexp = { fg = "purple" }
+decorator = { fg = "blue" }
+angle = { fg = "black" }
+arithmetic = { fg = "brightBlue" }
+attribute = { fg = "blue" }
+attributeBracket = { fg = "blue" }
+bitwise = { fg = "brightBlue" }
+brace = { fg = "black" }
+bracket = { fg = "black" }
+builtinAttribute = { fg = "blue" }
+builtinType = { fg = "blue" }
+colon = { fg = "black" }
+comma = { fg = "black" }
+comparison = { fg = "brightBlue" }
+constParameter = { fg = "cyan" }
+derive = { fg = "blue" }
+deriveHelper = { fg = "blue" }
+dot = { fg = "black" }
+escapeSequence = { fg = "blue" }
+invalidEscapeSequence = { fg = "red" }
+formatSpecifier = { fg = "blue" }
+generic = { fg = "black" }
+label = { fg = "black" }
+lifetime = { fg = "cyan" }
+logical = { fg = "brightBlue" }
+macroBang = { fg = "blue" }
+parenthesis = { fg = "black" }
+punctuation = { fg = "black" }
+selfKeyword = { fg = "blue" }
+selfTypeKeyword = { fg = "blue" }
+semicolon = { fg = "black" }
+typeAlias = { fg = "green" }
+toolModule = { fg = "brightBlue" }
+union = { fg = "green" }
+unresolvedReference = { fg = "black" }
 
-inlayHint = { fg = "#808080" }
-codeLens = { fg = "#808080" }
+inlayHint = { fg = "grey" }
+codeLens = { fg = "grey" }
 
-currentFile = { fg = "#000000", bg = "#09aefa" }
-file = { fg = "#000000", bg = "#ffffff" }
+currentFile = { fg = "black", bg = "skyBlue" }
+file = { fg = "black", bg = "white" }
 
-popupWindow = { fg = "#000000", bg = "#808080" }
-popupWinCurrentLine = { fg = "#ffffff", bg = "#444444" }
-popupWindowBorder = { fg = "#4d4d4d", bg = "#808080" }
-popupWindowDetail = { fg = "#4d4d4d", bg = "#808080" }
-popupWindowScrollBar = { fg = "#ffff00", bg = "#808080" }
-popupWindowActiveParameter = { fg = "#ffff00", bg = "#808080" }
-popupWindowMatch = { fg = "#ffff00", bg = "#808080" }
-popupWindowMatchSel = { fg = "#ffff00", bg = "#444444" }
+popupWindow = { fg = "black", bg = "grey" }
+popupWinCurrentLine = { fg = "black", bg = "skyBlue" }
+popupWindowBorder = { fg = "darkGrey", bg = "grey" }
+popupWindowDetail = { fg = "charcoal", bg = "grey" }
+popupWindowScrollBar = { fg = "navy", bg = "grey" }
+popupWindowActiveParameter = { fg = "yellow", bg = "grey" }
+popupWindowMatch = { fg = "yellow", bg = "grey" }
+popupWindowMatchSel = { fg = "navy", bg = "skyBlue", bold = true }
 
 # The popup's gray would hide gray comments in the picker preview.
-pickerPreview = { bg = "#ffffff" }
+pickerPreview = { bg = "white" }
 
-notificationPopupInfo = { fg = "#000000", bg = "#d0d0d0" }
-notificationPopupInfoBorder = { fg = "#808080", bg = "#d0d0d0" }
-notificationPopupWarning = { fg = "#000000", bg = "#d0d0d0" }
-notificationPopupWarningBorder = { fg = "#b8860b", bg = "#d0d0d0" }
-notificationPopupError = { fg = "#000000", bg = "#d0d0d0" }
-notificationPopupErrorBorder = { fg = "#cc0000", bg = "#d0d0d0" }
+notificationPopupInfo = { fg = "black", bg = "lightGrey" }
+notificationPopupInfoBorder = { fg = "grey", bg = "lightGrey" }
+notificationPopupWarning = { fg = "black", bg = "lightGrey" }
+notificationPopupWarningBorder = { fg = "darkGold", bg = "lightGrey" }
+notificationPopupError = { fg = "black", bg = "lightGrey" }
+notificationPopupErrorBorder = { fg = "darkRed", bg = "lightGrey" }
 
-replaceText = { fg = "#000000", bg = "#ff0000" }
+replaceText = { fg = "black", bg = "red" }
 
-yankHighlight = { fg = "#000000", bg = "#ffd700" }
+yankHighlight = { fg = "black", bg = "gold" }
 
-parenPair = { fg = "#000000", bg = "#808080" }
+parenPair = { fg = "black", bg = "grey" }
 
-currentWord = { fg = "#000000", bg = "#808080" }
+currentWord = { fg = "black", bg = "grey" }
 
-snippetTabStop = { fg = "#000000", bg = "#800080" }
+snippetTabStop = { fg = "black", bg = "snippetBg" }
 
-findCharMatch = { fg = "#000000", bg = "#ff5500" }
+findCharMatch = { fg = "black", bg = "orangeRed" }
 
-highlightFullWidthSpace = { fg = "#ffffff", bg = "#ff0000" }
+highlightFullWidthSpace = { fg = "white", bg = "red" }
 
-highlightTrailingSpaces = { fg = "#ffffff", bg = "#ff0000" }
+highlightTrailingSpaces = { fg = "white", bg = "red" }
 
-reservedWord = { fg = "#ffffff", bg = "#808080" }
+reservedWord = { fg = "white", bg = "grey" }
 
-syntaxCheckInfo = { fg = "#ffff00", bg = "#ffffff" }
-syntaxCheckHint = { fg = "#ffff00", bg = "#ffffff" }
-syntaxCheckWarn = { fg = "#ffff00", bg = "#ffffff" }
-syntaxCheckErr = { fg = "#ff0000", bg = "#ffffff" }
+syntaxCheckInfo = { fg = "azure", bg = "white" }
+syntaxCheckHint = { fg = "violet", bg = "white" }
+syntaxCheckWarn = { fg = "darkYellow", bg = "white" }
+syntaxCheckErr = { fg = "red", bg = "white" }
 
-gitConflict = { fg = "#000000", bg = "#ffdcdc" }
-gitConflictMarker = { fg = "#ffffff", bg = "#d73a49" }
-gitConflictOurs = { fg = "#000000", bg = "#f2dfff" }
-gitConflictBase = { fg = "#000000", bg = "#fff5d7" }
-gitConflictTheirs = { fg = "#000000", bg = "#dcefff" }
+gitConflict = { fg = "black", bg = "conflictBg" }
+gitConflictMarker = { fg = "white", bg = "conflictRed" }
+gitConflictOurs = { fg = "black", bg = "conflictOursBg" }
+gitConflictBase = { fg = "black", bg = "conflictBaseBg" }
+gitConflictTheirs = { fg = "black", bg = "conflictTheirsBg" }
 
-backupManagerCurrentLine = { fg = "#000000", bg = "#ff0087" }
+backupManagerCurrentLine = { fg = "black", bg = "pink" }
 
-recoveryManagerCurrentLine = { fg = "#000000", bg = "#ff0087" }
+recoveryManagerCurrentLine = { fg = "black", bg = "pink" }
 
-diffViewerAddedLine = { fg = "#008000", bg = "#ffffff" }
-diffViewerDeletedLine = { fg = "#ff0000", bg = "#ffffff" }
-diffViewerAddedWord = { bg = "#a8f0b8" }
-diffViewerDeletedWord = { bg = "#ffc4c9" }
-diffViewerAddedLineBg = { bg = "#e6ffec" }
-diffViewerDeletedLineBg = { bg = "#ffebe9" }
-diffViewerFiller = { fg = "#808080", bg = "#ededed" }
+diffViewerAddedLine = { fg = "green", bg = "white" }
+diffViewerDeletedLine = { fg = "red", bg = "white" }
+diffViewerAddedWord = { bg = "addedWordBg" }
+diffViewerDeletedWord = { bg = "deletedWordBg" }
+diffViewerAddedLineBg = { bg = "addedLineBg" }
+diffViewerDeletedLineBg = { bg = "deletedLineBg" }
+diffViewerFiller = { fg = "grey", bg = "fillerBg" }
 
-configModeCurrentLine = { fg = "#000000", bg = "#ff0087" }
+configModeCurrentLine = { fg = "black", bg = "pink" }
 
-currentLine = { bg = "#eeeeee" }
+currentLine = { bg = "currentLineBg" }
 
-currentColumn = { bg = "#eeeeee" }
+currentColumn = { bg = "currentLineBg" }
 
-foldingLine = { fg = "#808080", bg = "#ededed" }
+foldingLine = { fg = "grey", bg = "fillerBg" }
 
-sidebarGitAddedSign = { fg = "#008000", bg = "#ffffff" }
-sidebarGitDeletedSign = { fg = "#ff0000", bg = "#ffffff" }
-sidebarGitChangedSign = { fg = "#ffff00", bg = "#ffffff" }
-sidebarGitConflictSign = { fg = "#d73a49", bg = "#ffffff" }
+sidebarGitAddedSign = { fg = "green", bg = "white" }
+sidebarGitDeletedSign = { fg = "red", bg = "white" }
+sidebarGitChangedSign = { fg = "blue", bg = "white" }
+sidebarGitConflictSign = { fg = "conflictRed", bg = "white" }
 
-sidebarSyntaxCheckInfoSign = { fg = "#ffff00", bg = "#ffffff" }
-sidebarSyntaxCheckHintSign = { fg = "#ffff00", bg = "#ffffff" }
-sidebarSyntaxCheckWarnSign = { fg = "#ffff00", bg = "#ffffff" }
-sidebarSyntaxCheckErrSign = { fg = "#ff0000", bg = "#ffffff" }
-sidebarSessionModifiedSign = { fg = "#b8860b", bg = "#ffffff" }
-sidebarSessionInsertedSign = { fg = "#008000", bg = "#ffffff" }
-sidebarBookmarkSign = { fg = "#0087af", bg = "#ffffff" }
+sidebarSyntaxCheckInfoSign = { fg = "azure", bg = "white" }
+sidebarSyntaxCheckHintSign = { fg = "violet", bg = "white" }
+sidebarSyntaxCheckWarnSign = { fg = "darkYellow", bg = "white" }
+sidebarSyntaxCheckErrSign = { fg = "red", bg = "white" }
+sidebarSessionModifiedSign = { fg = "darkGold", bg = "white" }
+sidebarSessionInsertedSign = { fg = "green", bg = "white" }
+sidebarBookmarkSign = { fg = "cyan", bg = "white" }
 
 # Viewer common colors
-viewerHeader = { fg = "#0040ff", bg = "#ffffff" }
-viewerSelectedLine = { fg = "#ffffff", bg = "#0067c0" }
-viewerEmptyMessage = { fg = "#808080", bg = "#ffffff" }
+viewerHeader = { fg = "brightBlue", bg = "white" }
+viewerSelectedLine = { fg = "white", bg = "blue" }
+viewerEmptyMessage = { fg = "grey", bg = "white" }
 
 # Filer mode specific
-filerDirectory = { fg = "#0040ff" }
-filerSymlink = { fg = "#008080" }
-filerSymlinkDir = { fg = "#800080" }
-filerHiddenFile = { fg = "#a0a0a0" }
-filerExecutable = { fg = "#008000" }
+filerDirectory = { fg = "brightBlue" }
+filerSymlink = { fg = "teal" }
+filerSymlinkDir = { fg = "purple" }
+filerHiddenFile = { fg = "grey" }
+filerExecutable = { fg = "green" }
 
 # Buffer manager specific
-bufferManagerActive = { fg = "#008000" }
-bufferManagerModified = { fg = "#ff8700" }
+bufferManagerActive = { fg = "green" }
+bufferManagerModified = { fg = "darkYellow" }
 
 # Configuration mode specific
-configModeSection = { fg = "#008000", bg = "#ffffff" }
-configModeEditMode = { fg = "#000000", bg = "#d7af00" }
-configModePopup = { fg = "#000000", bg = "#e0e0e0" }
-configModePopupSelected = { fg = "#ffffff", bg = "#0067c0" }
+configModeSection = { fg = "green", bg = "white" }
+configModeEditMode = { fg = "black", bg = "mustard" }
+configModePopup = { fg = "black", bg = "paleGrey" }
+configModePopupSelected = { fg = "white", bg = "blue" }
 
 # Diff viewer specific
-diffViewerHeader = { fg = "#0067c0" }
-diffViewerMeta = { fg = "#805000" }
+diffViewerHeader = { fg = "blue" }
+diffViewerMeta = { fg = "brown" }
 
 # Other viewers
-recentFileMissing = { fg = "#a0a0a0" }
-debugViewerSectionHeader = { fg = "#0040ff" }
-referencesViewerHeader = { fg = "#0067c0" }
-documentSymbolViewerHeader = { fg = "#008000" }
-callHierarchyViewerHeader = { fg = "#008000" }
-helpViewerSectionHeader = { fg = "#0040ff" }
+recentFileMissing = { fg = "grey" }
+debugViewerSectionHeader = { fg = "brightBlue" }
+referencesViewerHeader = { fg = "blue" }
+documentSymbolViewerHeader = { fg = "green" }
+callHierarchyViewerHeader = { fg = "green" }
+helpViewerSectionHeader = { fg = "brightBlue" }
 
 # Indentation guide
-indentationLine = { fg = "#bcbcbc" }
+indentationLine = { fg = "guideGrey" }
 
 # Undecodable bytes drawn as <xx>
-invalidByte = { fg = "#cc0000" }
+invalidByte = { fg = "darkRed" }
 
 # Scroll bar
-scrollBarThumb = { fg = "#9e9e9e", bg = "#9e9e9e" }
-scrollBarTrack = { fg = "#d0d0d0" }
+scrollBarThumb = { fg = "thumbGrey", bg = "thumbGrey" }
+scrollBarTrack = { fg = "lightGrey" }
 
 # LSP document highlight
-documentHighlightText = { fg = "termDefault", bg = "#dbe6f6" }
-documentHighlightRead = { fg = "termDefault", bg = "#d6efd6" }
-documentHighlightWrite = { fg = "termDefault", bg = "#f6dcdc" }
+documentHighlightText = { fg = "termDefault", bg = "highlightTextBg" }
+documentHighlightRead = { fg = "termDefault", bg = "highlightReadBg" }
+documentHighlightWrite = { fg = "termDefault", bg = "highlightWriteBg" }
 
 # Temporary message area
-tempMessageBorder = { fg = "termDefault", bg = "#8a8a8a" }
+tempMessageBorder = { fg = "termDefault", bg = "statusGrey" }
