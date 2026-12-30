@@ -227,7 +227,7 @@ proc writeTruncated*(
 
 when defined(posix):
   proc writeTempExclusive*(
-      dir: string, base: string, content: string, tmpPath: var string
+      dir: string, base: string, content: string, tmpPath: var string, sync = true
   ): Result[(), string] =
     ## Same-dir temp via mkstemp (kernel-random, O_EXCL). A planted symlink
     ## cannot redirect the write. On error no temp file remains.
@@ -242,8 +242,14 @@ when defined(posix):
         Result[(), string].err("cannot create temporary file: " & $posix.strerror(e))
     tmpPath = tmpl
 
-    let wr = writeFdAndFsync(fd, content)
-    discard posix.close(fd)
+    var wr =
+      if sync:
+        writeFdAndFsync(fd, content)
+      else:
+        writeFd(fd, content)
+    # Some file systems report a failed write only here.
+    if posix.close(fd) != 0 and errno != EINTR and wr.isOk:
+      wr = Result[(), string].err("cannot write: " & $posix.strerror(errno))
     if wr.isErr:
       try:
         removeFile(tmpPath)
@@ -255,7 +261,7 @@ when defined(posix):
 
 else:
   proc writeTempExclusive*(
-      dir: string, base: string, content: string, tmpPath: var string
+      dir: string, base: string, content: string, tmpPath: var string, sync = true
   ): Result[(), string] =
     ## Non-POSIX fallback: predictable name without O_EXCL, so a planted
     ## symlink could redirect the write in shared directories. moe targets
@@ -263,7 +269,7 @@ else:
     ## limitation on other platforms.
     inc tmpCounter
     tmpPath = dir / (TmpPrefix & base & "." & $tmpCounter)
-    let wr = writeTruncated(tmpPath, content)
+    let wr = writeTruncated(tmpPath, content, sync = sync)
     if wr.isErr:
       try:
         removeFile(tmpPath)

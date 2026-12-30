@@ -4160,8 +4160,8 @@ suite "Editor - BackupManager restore failure":
         removeFile(backupFile)
 
     check e.editFile(sourceFile).isOk
-    # Under a regular file, so the safety backup cannot be written.
-    e.config.autoBackup.backupDir = some(sourceFile / "backups")
+    # Too long a name to make, which only the safety backup itself finds out.
+    e.config.autoBackup.backupDir = some(getTempDir() / repeat('x', 300))
     let sourceBuffer = e.activeBuffer()
     let win = e.activeWindow
     let bkState = BackupManagerState(
@@ -4274,8 +4274,8 @@ suite "Editor - BackupManager restore failure":
         removeFile(backupFile)
 
     check e.editFile(sourceFile).isOk
-    # Under a regular file, so the safety backup cannot be written.
-    e.config.autoBackup.backupDir = some(sourceFile / "backups")
+    # Too long a name to make, which only the safety backup itself finds out.
+    e.config.autoBackup.backupDir = some(getTempDir() / repeat('x', 300))
     let sourceBuffer = e.activeBuffer()
     discard sourceBuffer.insertText(BufferPosition(line: 0, column: 0), "unsaved ")
     let win = e.activeWindow
@@ -4319,8 +4319,8 @@ suite "Editor - BackupManager restore failure":
         removeFile(backupFile)
 
     check e.editFile(sourceFile).isOk
-    # Under a regular file, so the safety backup cannot be written.
-    e.config.autoBackup.backupDir = some(sourceFile / "backups")
+    # Too long a name to make, which only the safety backup itself finds out.
+    e.config.autoBackup.backupDir = some(getTempDir() / repeat('x', 300))
     let sourceBuffer = e.activeBuffer()
     let win = e.activeWindow
     let bkState = BackupManagerState(
@@ -4358,8 +4358,8 @@ suite "Editor - BackupManager restore failure":
     writeFile(sourceFile, "original")
     writeFile(backupFile, "restored")
     check e.editFile(sourceFile).isOk
-    # Under a regular file, so the safety backup cannot be written.
-    e.config.autoBackup.backupDir = some(backupFile / "backups")
+    # Too long a name to make, which only the safety backup itself finds out.
+    e.config.autoBackup.backupDir = some(getTempDir() / repeat('x', 300))
     let sourceBuffer = e.activeBuffer()
     removeFile(sourceFile)
 
@@ -4408,8 +4408,8 @@ suite "Editor - BackupManager restore failure":
         removeFile(backupFile)
 
     check e.editFile(sourceFile).isOk
-    # Under a regular file, so the safety backup cannot be written.
-    e.config.autoBackup.backupDir = some(sourceFile / "backups")
+    # Too long a name to make, which only the safety backup itself finds out.
+    e.config.autoBackup.backupDir = some(getTempDir() / repeat('x', 300))
     let sourceBuffer = e.activeBuffer()
 
     # Keep the in-memory buffer clean while making the disk content external.
@@ -4489,6 +4489,47 @@ suite "Editor - BackupManager restore failure":
     check readFile(sourceFile) == "external content"
     check e.state.statusMessage.contains("Cannot restore")
     check e.state.statusMessage.contains(":e!")
+
+  test "refuses up front when the current content could not be backed up":
+    let e = createTestEditor()
+    let root = getTempDir() / "moe_test_backup_restore_no_backup"
+    removeDir(root)
+    createDir(root)
+    defer:
+      removeDir(root)
+    let
+      sourceFile = root / "a.txt"
+      backupFile = root / "a.bak"
+    writeFile(sourceFile, "original")
+    writeFile(backupFile, "restored")
+    check e.editFile(sourceFile).isOk
+    # Under a regular file.
+    e.config.autoBackup.backupDir = some(backupFile / "backups")
+    let before = getFileInfo(sourceFile)
+
+    let win = e.activeWindow
+    win.setTab(newTextBuffer("backup list"))
+    win.mode = EditorMode.BackupManager
+    e.setMode(EditorMode.BackupManager)
+    win.modeState = ModeState(
+      kind: mskBackupManager,
+      backupManager: BackupManagerState(
+        items:
+          @[BackupEntry(filename: "backup", timestamp: now(), fullPath: backupFile)],
+        selectedIndex: 0,
+        sourceFilePath: sourceFile,
+      ),
+    )
+    check e.processResult(
+      HandlerResult(kind: hrBackupManagerRestore, restoreBackupIndex: 0),
+      e.activeBuffer(),
+    )
+    check e.state.statusMessage.contains("could not be kept")
+    let after = getFileInfo(sourceFile)
+    # Not written and put back: neither the file nor its time is new.
+    check after.id == before.id
+    check after.lastWriteTime == before.lastWriteTime
+    check readFile(sourceFile) == "original"
 
   test "refuses up front to restore a file in an excluded directory":
     let e = createTestEditor()

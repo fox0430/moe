@@ -21,6 +21,7 @@
 ## directory.
 
 import std/[algorithm, os, strutils, tables, unittest]
+import std/times except `$`
 
 import pkg/results
 
@@ -253,6 +254,44 @@ when defined(posix):
       check saveCommandHistory(@["w"]).isOk
       check saveCommandHistory(@[]).isOk
       check readFile(dir / "command_history") == ""
+
+    test "a relative directory is judged by the current one too":
+      if geteuid() != 0:
+        discard freshState()
+        let old = getCurrentDir()
+        setCurrentDir(scratch)
+        let foreign = foreignDir("not_made_yet", user = 0)
+        setCurrentDir(old)
+        check foreign
+
+    test "a save clears old temporary files a crash left":
+      discard freshState()
+      let dir = scratch / "swept"
+      createDir(dir)
+      for name in [".moe.tmp.state.old", ".moe.tmp.state.new"]:
+        writeFile(dir / name, "x")
+      setLastModificationTime(
+        dir / ".moe.tmp.state.old", getTime() - initDuration(hours = 2)
+      )
+      check replacePrivateFile(dir / "last_search", "{}").isOk
+      check not fileExists(dir / ".moe.tmp.state.old")
+      check fileExists(dir / ".moe.tmp.state.new")
+
+    test "a save through a link to nothing clears them where the file is made":
+      discard freshState()
+      let
+        links = scratch / "links"
+        target = scratch / "linked"
+      createDir(links)
+      createDir(target)
+      createSymlink(target / "last_search", links / "last_search")
+      writeFile(target / ".moe.tmp.state.old", "x")
+      setLastModificationTime(
+        target / ".moe.tmp.state.old", getTime() - initDuration(hours = 2)
+      )
+      check replacePrivateFile(links / "last_search", "{}").isOk
+      check readFile(target / "last_search") == "{}"
+      check not fileExists(target / ".moe.tmp.state.old")
 
     test "only a user namespace has owners outside it":
       check mapsAllUsers("         0          0 4294967295\n")

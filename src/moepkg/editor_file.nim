@@ -977,13 +977,15 @@ proc autoBackup*(e: Editor) =
   # so background-tab buffers would silently miss auto backup.
   var backupCount = 0
   var backupPaths: seq[string] = @[]
-  var backupFailures: seq[string] = @[]
+  var backupFailures: seq[tuple[name, error: string]] = @[]
 
   for buffer in e.buffers:
     # Only backup modified buffers with a file path, never a live `:s` preview
     if buffer.isModified and buffer.fullPath.isSome and not e.holdsPreviewText(buffer):
-      let backupResult =
-        backupBuffer(buffer.fullPath, buffer.getFileContent(), e.config.autoBackup)
+      # On the frame loop, where an fsync for each could hold up the keys.
+      let backupResult = backupBuffer(
+        buffer.fullPath, buffer.getFileContent(), e.config.autoBackup, sync = false
+      )
 
       if backupResult.isOk:
         backupCount += 1
@@ -991,7 +993,7 @@ proc autoBackup*(e: Editor) =
       else:
         if backupResult.error notin
             [NoChangesSinceLastBackupError, DirExcludedFromBackupError]:
-          backupFailures.add(buffer.bufferName.get & ": " & backupResult.error)
+          backupFailures.add((buffer.bufferName.get, backupResult.error))
 
   # Always update last backup time to prevent repeated checks every frame
   e.state.timing.lastAutoBackup = now
@@ -999,10 +1001,19 @@ proc autoBackup*(e: Editor) =
   # Report failures: backup is the user's safety net, a silent miss means
   # work is only one crash away from being lost.
   for failure in backupFailures:
-    logError "editor", "Auto backup failed for " & failure
+    logError "editor", "Auto backup failed for " & failure.name & ": " & failure.error
   if backupFailures.len > 0 and e.config.notification.screenNotifications and
       e.config.notification.autoBackupScreenNotify:
-    e.state.statusMessage = "Auto backup failed for " & $backupFailures.len & " file(s)"
+    let
+      first = backupFailures[0]
+      more =
+        if backupFailures.len > 1:
+          " and " & $(backupFailures.len - 1) & " more"
+        else:
+          ""
+    e.state.statusMessage = (
+      "Auto backup failed for " & first.name.extractFilename & more & ": " & first.error
+    ).forDisplay
 
   # Show notification if any files were backed up
   if backupCount > 0:
@@ -1014,8 +1025,8 @@ proc autoBackup*(e: Editor) =
       else:
         logInfo("editor", "Auto backup: " & $backupCount & " files")
 
-    # Screen notification (status message)
-    if e.config.notification.screenNotifications and
+    # Screen notification (status message), which would hide a failure
+    if backupFailures.len == 0 and e.config.notification.screenNotifications and
         e.config.notification.autoBackupScreenNotify:
       if backupCount == 1:
         e.state.statusMessage = "Auto backup created"

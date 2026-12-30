@@ -1,6 +1,12 @@
 import std/[unittest, os, options, json, strutils, tempfiles]
+import std/times except `$`
 import pkg/results
 import ../src/moepkg/[backup, buffer, config, path_key]
+
+when defined(posix):
+  import std/posix
+
+  var RLIMIT_FSIZE {.importc, header: "<sys/resource.h>".}: cint
 
 let TestBackupDir = getTempDir() / "moe_test_backup"
 
@@ -272,6 +278,19 @@ suite "backup - migrateBackupInfo":
     check readFile(TestBackupDir / "known" / "backup.json") == known
     check readFile(TestBackupDir / "relative" / "backup.json") == relative
 
+  test "Old temporary files a crash left are removed":
+    let dir = TestBackupDir / "crashed"
+    createDir(dir)
+    writeFile(dir / "backup.json", $(%*{"path": "/a.txt", "fullPath": "/a.txt"}))
+    for name in [".moe.tmp.state.old", ".moe.tmp.state.new"]:
+      writeFile(dir / name, "x")
+    setLastModificationTime(
+      dir / ".moe.tmp.state.old", getTime() - initDuration(hours = 2)
+    )
+    check migrateBackupInfo(TestBackupDir).isOk
+    check not fileExists(dir / ".moe.tmp.state.old")
+    check fileExists(dir / ".moe.tmp.state.new")
+
   test "No backup directory is not an error":
     cleanupTestDir()
     check migrateBackupInfo(TestBackupDir).isOk
@@ -313,6 +332,124 @@ suite "backup - backupBuffer":
     check "new " in backupContent
 
     removeFile(testSourceFile)
+
+  when defined(posix):
+    proc backupOf(content: string): BackupResult =
+      backupBuffer(
+        some(storedFullName(getTempDir() / "moe_backup_source.txt")),
+        content,
+        createTestConfig(),
+      )
+
+    test "Backups are for the user alone, whatever the umask":
+      let old = umask(0)
+      let made = backupOf("secret")
+      discard umask(old)
+      check made.isOk
+      let dir = made.get.parentDir
+      check getFilePermissions(made.get) == {fpUserRead, fpUserWrite}
+      check getFilePermissions(dir / "backup.json") == {fpUserRead, fpUserWrite}
+      for d in [dir, TestBackupDir]:
+        check getFilePermissions(d) == {fpUserRead, fpUserWrite, fpUserExec}
+
+    test "A directory for the file that cannot be written is passed over":
+      if geteuid() != 0:
+        let first = backupOf("x")
+        require first.isOk
+        let closed = first.get.parentDir
+        setFilePermissions(closed, {fpUserRead, fpUserExec})
+        let second = backupOf("y")
+        setFilePermissions(closed, {fpUserRead, fpUserWrite, fpUserExec})
+        check second.isOk
+        check second.get.parentDir != closed
+
+    test "A backup directory already there keeps its mode":
+      createDir(TestBackupDir)
+      let shared = {fpUserRead, fpUserWrite, fpUserExec, fpGroupRead, fpGroupExec}
+      setFilePermissions(TestBackupDir, shared)
+      check backupOf("x").isOk
+      check getFilePermissions(TestBackupDir) == shared
+
+    test "A backup that fails leaves no part of it, and its directory is used again":
+      let source = storedFullName(getTempDir() / "moe_backup_source.txt")
+      var old: RLimit
+      require getrlimit(RLIMIT_FSIZE, old) == 0
+      var small = old
+      small.rlim_cur = 1000
+      let handler = signal(SIGXFSZ, SIG_IGN)
+      require setrlimit(RLIMIT_FSIZE, small) == 0
+      let failed = backupOf(repeat("x", 5000))
+      discard setrlimit(RLIMIT_FSIZE, old)
+      discard signal(SIGXFSZ, handler)
+      check failed.isErr
+      check "File too large" in failed.error
+      let dir = getBackupDirForSource(TestBackupDir, source)
+      check dir.len > 0
+      check getBackupFilesInDir(dir).len == 0
+      let made = backupOf(repeat("x", 5000))
+      check made.isOk
+      check made.get.parentDir == dir
+
+  when defined(posix):
+    test "checkCanKeep tells whether a backup could be made, and makes nothing":
+      let
+        source = some(storedFullName(getTempDir() / "moe_backup_source.txt"))
+        config = createTestConfig()
+      check checkCanKeep(source, "y", config).isOk
+      check not dirExists(TestBackupDir)
+      check checkCanKeep(none(FullName), "y", config).isErr
+
+      if geteuid() != 0:
+        let made = backupOf("x")
+        require made.isOk
+        # The base is closed, but the file's own directory takes new backups.
+        setFilePermissions(TestBackupDir, {fpUserRead, fpUserExec})
+        let own = checkCanKeep(source, "y", config)
+        setFilePermissions(made.get.parentDir, {fpUserRead, fpUserExec})
+        let
+          closed = checkCanKeep(source, "y", config)
+          kept = checkCanKeep(source, "x", config)
+          again = backupOf("x")
+        setFilePermissions(TestBackupDir, {fpUserRead, fpUserWrite, fpUserExec})
+        setFilePermissions(made.get.parentDir, {fpUserRead, fpUserWrite, fpUserExec})
+        check own.isOk
+        check closed.isErr
+        # The newest backup holds it already: nothing has to be made.
+        check kept.isOk
+        check again.isErr and again.error == NoChangesSinceLastBackupError
+
+      removeDir(TestBackupDir)
+      createSymlink(getTempDir() / "moe_test_backup_nowhere", TestBackupDir)
+      let dangling = checkCanKeep(source, "y", config)
+      removeFile(TestBackupDir)
+      check dangling.isErr
+
+    test "Only the default directory is closed to other users":
+      let
+        home = createTempDir("moe_test_backup_home_", "")
+        oldHome = getEnv("HOME")
+        shared = {fpUserRead, fpUserWrite, fpUserExec, fpGroupRead, fpOthersRead}
+        private = {fpUserRead, fpUserWrite, fpUserExec}
+      putEnv("HOME", home)
+      defer:
+        putEnv("HOME", oldHome)
+        removeDir(home)
+      let
+        default = expandBackupDir(DefaultBackupDir)
+        chosen = home / "chosen"
+      closeDefaultBackupDir()
+      check not dirExists(default)
+      for dir in [default, chosen]:
+        createDir(dir)
+        setFilePermissions(dir, shared)
+      closeDefaultBackupDir()
+      check getFilePermissions(default) == private
+      check getFilePermissions(chosen) == shared
+
+      removeDir(default)
+      createSymlink(chosen, default)
+      closeDefaultBackupDir()
+      check getFilePermissions(chosen) == shared
 
   test "Return error when directory is excluded":
     let root = createTempDir("moe_test_backup_", "")

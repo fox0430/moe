@@ -148,6 +148,16 @@ proc processBackupResult*(e: Editor, r: HandlerResult): bool =
         )
         return true
 
+      # Before the write: the current content is backed up after it.
+      let
+        previousContent = srcBuf.getFileContent()
+        canKeep = checkCanKeep(srcBuf.fullPath, previousContent, e.config.autoBackup)
+      if canKeep.isErr:
+        e.state.failCommand(
+          "Cannot restore: the current content could not be kept: " & canKeep.error
+        )
+        return true
+
       # Same write gate as `:wa`: restore must not pick which buffer's edits survive.
       let decision =
         e.writeDecisionInSession(srcBuf, sourcePath, choice = chosenByEditor)
@@ -161,7 +171,6 @@ proc processBackupResult*(e: Editor, r: HandlerResult): bool =
         )
         return true
 
-      let previousContent = srcBuf.getFileContent()
       let sourceExisted = fileExists(sourcePath)
       var previousDiskContent = ""
       if sourceExisted:
