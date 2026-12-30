@@ -711,7 +711,8 @@ suite "picker: the screen":
       Rgb(red: 255, green: 0, blue: 0)
     colors[EditorColorPairIndex.pickerMatchSel].background.rgb =
       Rgb(red: 0, green: 0, blue: 0)
-    colors[EditorColorPairIndex.pickerMatchSel].bold = false
+    # Bold may not show, so it is not mark enough.
+    colors[EditorColorPairIndex.pickerMatchSel].bold = true
     setColorMode(cmk16color)
     setThemeColors(colors)
     defer:
@@ -729,7 +730,7 @@ suite "picker: the screen":
           if cell.style == current:
             plain = true
           elif cell.symbol == "a":
-            marked = true
+            marked = StyleModifier.Underline in cell.style.modifiers
     check plain
     check marked
 

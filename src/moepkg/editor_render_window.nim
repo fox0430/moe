@@ -93,6 +93,12 @@ type
   RowSurface* = object ## What a row is drawn on in place of the editor's background.
     style*: Style ## Its text color is for text hard to read on it
     over*: seq[ColorValue] ## The backgrounds it replaces, the editor's among them
+    marks*: bool ## It marks the row, so indentation guides must show on it
+
+  CellStyle* = object ## How a character is drawn.
+    style*: Style
+    mark*: Option[Style]
+      ## The tint of a selection, snippet stop or marked row, if one shows here.
 
   ShownBytes* = tuple[startByte, startCol, endByte: int]
     ## The bytes of a line its rows show; `startByte` starts character `startCol`.
@@ -457,6 +463,34 @@ proc onSurface(lineCtx: LineStyleContext, style: Style): Style =
   else:
     style
 
+proc rowMark(lineCtx: LineStyleContext, bg: ColorValue): Option[Style] =
+  ## The row's surface, if it marks the row and shows as `bg`.
+  if lineCtx.surface.isSome and lineCtx.surface.get.marks and
+      bg == lineCtx.surface.get.style.bg:
+    some(lineCtx.surface.get.style)
+  else:
+    none(Style)
+
+proc guideStyle(cell: CellStyle): Style =
+  ## Style of an indentation guide over `cell`.
+  if cell.mark.isSome:
+    return guideOnTint(cell.mark.get)
+  result = indentationLineStyle().merge(bgOnly(cell.style.bg))
+  # As a foreground, the default is the terminal's text color.
+  if EditorColorPairIndex.indentationLine.hidesText and result.bg.kind != Default:
+    result.fg = result.bg
+
+proc leftCutStyle(cell: CellStyle): Style =
+  ## Style of the `<` for a character cut by the left edge.
+  cutMarkOnTint(cell.mark.get(cell.style))
+
+proc rightCutStyle(lineCtx: LineStyleContext): Style =
+  ## Style of the `>` for a character cut by the right edge. As in Vim, on the
+  ## row's background only.
+  let row =
+    lineCtx.onSurface(Style(fg: normalStyle().fg, bg: indentationLineStyle().bg))
+  cutMarkOnTint(lineCtx.rowMark(row.bg).get(row))
+
 proc lineOverlay(e: Editor, lineCtx: LineStyleContext): Option[Style] =
   ## What the whole line is drawn in over its own background, if anything.
   ## Priority: gitConflict > cursorLine.
@@ -683,7 +717,7 @@ proc getSelectionStyle*(
     walk: var SegmentWalk,
     displayCol: int = -1,
     cursorDisplayCol: int = -1,
-): Style =
+): CellStyle =
   ## Get the appropriate style for a character based on selection state and syntax.
   ## Priority: visualSelection > snippetTabStop > matchingParen > findCharMatch >
   ## replaceText > currentWord > searchHighlight > baseStyleWithOverlay.
@@ -700,29 +734,42 @@ proc getSelectionStyle*(
   template shown(tint: Style): Style =
     lineCtx.tintShown(tint, base().bg)
 
-  template tinted(tint: Style): Style =
+  template unmarked(drawn: Style): CellStyle =
+    CellStyle(style: drawn)
+
+  template tinted(tint: Style): CellStyle =
     # Keep the original foreground (syntax highlight).
-    let under = text()
-    under.style.onTint(tint.shown, under.hidden)
+    let
+      under = text()
+      drawn = tint.shown
+    CellStyle(
+      style: under.style.onTint(drawn, under.hidden),
+      mark:
+        if drawn.bg == normalStyle().bg:
+          none(Style)
+        else:
+          some(drawn),
+    )
 
   if lineCtx.showsSelected(selection, pos):
     if lineCtx.selectionIsYank:
-      return yankHighlightStyle().shown
+      return yankHighlightStyle().shown.unmarked
     visualStyle().tinted
   elif e.matchesSnippetStop(lineCtx, pos):
     snippetTabStopStyle().tinted
   elif e.matchesMatchingParen(lineCtx, pos):
-    parenPairStyle().shown
+    parenPairStyle().shown.unmarked
   elif e.matchesFindCharMatch(lineCtx, pos):
-    findCharMatchStyle().shown
+    findCharMatchStyle().shown.unmarked
   elif lineCtx.matchesReplaceText(pos):
-    replaceTextStyle().shown
+    replaceTextStyle().shown.unmarked
   elif e.matchesCurrentWord(lineCtx, pos):
-    currentWordStyle().shown
+    currentWordStyle().shown.unmarked
   elif lineCtx.matchesSearchHighlight(pos):
-    getThemeStyle(lineCtx.searchColor).shown
+    getThemeStyle(lineCtx.searchColor).shown.unmarked
   else:
-    base()
+    let drawn = base()
+    CellStyle(style: drawn, mark: lineCtx.rowMark(drawn.bg))
 
 func hasLeftEdgeBar*(term: string): bool =
   ## Whether the terminal `term` names can be expected to have `▏`. The fonts
@@ -959,7 +1006,7 @@ proc renderLineSegmentWithSelection*(
     # Whether a guide stands `offset` cells into the character at `lineCell`.
     e.shouldShowIndentationGuide(indentInfo, lineCell + offset, guideStep)
 
-  template styleAt(selection: VisualSelection, col, cell: int): Style =
+  template styleAt(selection: VisualSelection, col, cell: int): CellStyle =
     # The style of character `col` drawn on row column `cell`, or -1 to leave
     # the cursor column out.
     e.getSelectionStyle(
@@ -974,7 +1021,7 @@ proc renderLineSegmentWithSelection*(
       walk = segWalk,
     )
 
-  template renderTabCell(col: int, style: Style) =
+  template renderTabCell(col: int, style: CellStyle) =
     # Tab expands to N spaces up to the next tab stop. Each expanded cell
     # honors indentation-guide drawing; the spaces themselves use a style
     # that may carry the trailingSpaces override. A block's edge can cut the
@@ -1025,14 +1072,13 @@ proc renderLineSegmentWithSelection*(
         # On a wrapped row a tab can be drawn wider than it is on the line.
         # Drawn narrower, it leaves out the guides of the cells it lacks.
         if i < tabAdvance(lineCell, tabStop) and showsGuide(i):
-          let guideStyle = indentationLineStyle().merge(bgOnly(cellStyle.bg))
           buffer.setCell(
-            screenX + displayX, screenY, indentGuideSymbol(), 1, guideStyle
+            screenX + displayX, screenY, indentGuideSymbol(), 1, cellStyle.guideStyle
           )
         else:
           let cellPatch = if outside: outsidePatch else: patch
           buffer.setCell(
-            screenX + displayX, screenY, " ", 1, cellStyle.merge(cellPatch)
+            screenX + displayX, screenY, " ", 1, cellStyle.style.merge(cellPatch)
           )
       displayX += 1
 
@@ -1048,7 +1094,7 @@ proc renderLineSegmentWithSelection*(
         buffer.setCell(screenX + displayX, screenY, $ch, 1, byteStyle)
       displayX += 1
 
-  template renderNormalCell(rune: Rune, col: int, style: Style) =
+  template renderNormalCell(rune: Rune, col: int, style: CellStyle) =
     let cellRune = sanitizeCellRune(rune)
     let width = charWidth(cellRune)
     if width == 0:
@@ -1061,12 +1107,12 @@ proc renderLineSegmentWithSelection*(
         foldZeroWidthRune(buffer, screenX + displayX, screenY, cellRune)
     elif displayX < 0 or screenX + displayX + width > ctx.windowRightEdge:
       # A wide character cut by an edge, drawn dim like the indentation guide.
-      # As in Vim, `<` keeps the cell's background and `>` takes none.
+      # As in Vim, `<` keeps the cell's background.
       let (filler, fillerStyle) =
         if displayX < 0:
-          ("<", EditorColorPairIndex.indentationLine.onTint(style))
+          ("<", style.leftCutStyle)
         else:
-          (">", lineCtx.onSurface(indentationLineStyle()))
+          (">", lineCtx.rightCutStyle)
       for x in max(0, displayX) ..< displayX + width:
         if screenX + x < ctx.windowRightEdge:
           buffer.setCell(screenX + x, screenY, filler, 1, fillerStyle)
@@ -1074,23 +1120,25 @@ proc renderLineSegmentWithSelection*(
       afterFiller = true
     elif cellRune == ' '.Rune and showsGuide():
       if screenX + displayX < ctx.windowRightEdge:
-        let guideStyle = indentationLineStyle().merge(bgOnly(style.bg))
-        buffer.setCell(screenX + displayX, screenY, indentGuideSymbol(), 1, guideStyle)
+        buffer.setCell(
+          screenX + displayX, screenY, indentGuideSymbol(), 1, style.guideStyle
+        )
       displayX += 1
       afterFiller = false
     else:
-      let renderStyle = style.merge(e.charOverridePatch(ctx, lineCtx, cellRune, col))
+      let renderStyle =
+        style.style.merge(e.charOverridePatch(ctx, lineCtx, cellRune, col))
       if screenX + displayX < ctx.windowRightEdge:
         buffer.setCell(screenX + displayX, screenY, cellRune, width, renderStyle)
       displayX += width
       afterFiller = false
 
-  template renderChar(rune: Rune, col: int, style: Style) =
+  template renderChar(rune: Rune, col: int, style: CellStyle) =
     if rune == TAB_CHAR:
       renderTabCell(col, style)
       afterFiller = false
     elif rune.isInvalidByteRune:
-      renderInvalidByteCell(rune, col, style)
+      renderInvalidByteCell(rune, col, style.style)
       afterFiller = false
     else:
       renderNormalCell(rune, col, style)

@@ -776,7 +776,7 @@ proc cmdPopupDescSelectedStyle*(): Style =
   ## Description text on the selected row: the detail style over the
   ## current line's background, plus its modifiers.
   let row = getThemeStyle(EditorColorPairIndex.popupWinCurrentLine)
-  result = EditorColorPairIndex.popupWindowDetail.onTint(row)
+  result = EditorColorPairIndex.popupWindowDetail.readableOnTint(row)
   result.modifiers = result.modifiers + row.modifiers
 
 proc calculateMaxCommandWidth*(entries: seq[CommandCompletionEntry]): int =

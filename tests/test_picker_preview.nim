@@ -28,7 +28,7 @@ import ../src/moepkg/celina_backend
 import
   ../src/moepkg/[
     editor, types, config, editor_frame, editor_render_window, buffer, encoding,
-    handler, key_bindings, job_lanes, color,
+    handler, key_bindings, job_lanes, color, theme, render_utils,
   ]
 import ../src/moepkg/syntax/tokenizer
 import ../src/moepkg/command_handlers/result_processor
@@ -973,7 +973,7 @@ suite "picker preview: a search's matches":
     check screen[4, 0].style.bg ==
       getThemeStyle(EditorColorPairIndex.pickerPreviewLine).bg
 
-  test "Indentation guides stay faint on the hit's line in 16 colors":
+  test "Indentation guides stay faint but on the hit's line in 16 colors":
     let (savedMode, savedColors) = (globalColorMode, themeColors)
     defer:
       setColorMode(savedMode)
@@ -994,9 +994,9 @@ suite "picker preview: a search's matches":
       mark = getThemeStyle(EditorColorPairIndex.pickerPreviewLine)
     for y in [0, 1]:
       check screen[1, y].symbol == indentGuideSymbol()
-      check screen[1, y].style.fg ==
-        getThemeStyle(EditorColorPairIndex.indentationLine).fg
     check screen[1, 0].style.bg == mark.bg
+    check isSurelyReadable(screen[1, 0].style.fg, mark.bg, 1.8)
+    check screen[1, 1].style.fg == getThemeStyle(EditorColorPairIndex.indentationLine).fg
 
   test "Text like an indentation guide is readable on the hit's line in 16 colors":
     let (savedMode, savedColors) = (globalColorMode, themeColors)
@@ -1048,6 +1048,82 @@ suite "picker preview: a search's matches":
       getThemeStyle(EditorColorPairIndex.pickerPreviewLine).bg
     check screen[5, 0].style.fg == red
     check screen[1, 1].style.fg != red
+
+  test "An indentation guide shows on the hit's line":
+    let (savedMode, savedColors) = (globalColorMode, themeColors)
+    defer:
+      setColorMode(savedMode)
+      setThemeColors(savedColors)
+    let e = newPreviewEditor()
+    e.state.showIndentationLines = true
+    setColorMode(cmk24bit)
+    setThemeColors(LightColors)
+    let a = dir / "a.nim"
+    writeFile(a, "if x:\n    if y:\n        foo\n")
+    e.openGrepPicker(a, 2, 8, "foo")
+    let
+      screen = e.preview()
+      mark = getThemeStyle(EditorColorPairIndex.pickerPreviewLine)
+    var guides = 0
+    for y in 0 ..< screen.area.height:
+      for x in 1 ..< screen.area.width:
+        let cell = screen[x, y]
+        if cell.symbol == indentGuideSymbol() and cell.style.bg == mark.bg:
+          inc guides
+          check cell.style.fg != indentationLineStyle().fg
+          check isSurelyReadable(cell.style.fg, mark.bg, 1.8)
+    check guides > 0
+
+  test "`>` for a wide character cut on the hit's line shows":
+    let (savedMode, savedColors) = (globalColorMode, themeColors)
+    defer:
+      setColorMode(savedMode)
+      setThemeColors(savedColors)
+    let e = newPreviewEditor()
+    setColorMode(cmk24bit)
+    setThemeColors(LightColors)
+    let a = dir / "a.txt"
+    # One of the two lengths has a character cut by the edge.
+    var cuts = 0
+    for lead in ["foo ", "foo  "]:
+      writeFile(a, lead & "あ".repeat(100) & "\n")
+      e.openGrepPicker(a, 0, 0, "foo")
+      let
+        screen = e.preview()
+        mark = getThemeStyle(EditorColorPairIndex.pickerPreviewLine)
+      for x in 0 ..< screen.area.width:
+        if screen[x, 0].symbol == ">":
+          inc cuts
+          check screen[x, 0].style.bg == mark.bg
+          check isSurelyReadable(screen[x, 0].style.fg, mark.bg, 1.8)
+    check cuts == 1
+
+  test "Guides stay faint on a hit's line the theme does not mark":
+    let (savedMode, savedColors) = (globalColorMode, themeColors)
+    defer:
+      setColorMode(savedMode)
+      setThemeColors(savedColors)
+    let e = newPreviewEditor()
+    e.state.showIndentationLines = true
+    setColorMode(cmk24bit)
+    var colors = LightColors
+    colors[EditorColorPairIndex.pickerPreviewLine].background =
+      colors[EditorColorPairIndex.pickerPreview].background
+    # Faint enough that a mark would change it.
+    colors[EditorColorPairIndex.indentationLine].foreground =
+      colors[EditorColorPairIndex.pickerPreview].background
+    setThemeColors(colors)
+    let a = dir / "a.nim"
+    writeFile(a, "if x:\n    foo\n")
+    e.openGrepPicker(a, 1, 4, "foo")
+    let screen = e.preview()
+    var guides = 0
+    for y in 0 ..< screen.area.height:
+      for x in 0 ..< screen.area.width:
+        if screen[x, y].symbol == indentGuideSymbol():
+          inc guides
+          check screen[x, y].style.fg == indentationLineStyle().fg
+    check guides > 0
 
   test "Smart case and a fixed string, as the search took them":
     let e = newPreviewEditor()

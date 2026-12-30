@@ -25,7 +25,8 @@ import ../src/moepkg/celina_backend
 import visual_test_helper
 import
   ../src/moepkg/[
-    editor, buffer, config, config_loader, render_utils, modes, color, highlight, types
+    editor, buffer, config, config_loader, render_utils, modes, color, highlight, types,
+    theme,
   ]
 import ../src/moepkg/editor_render_window {.all.}
 import ../src/moepkg/handler
@@ -103,7 +104,7 @@ proc getSelectionStyleAt(
     walk = walk,
     displayCol = displayCol,
     cursorDisplayCol = cursorDisplayCol,
-  )
+  ).style
 
 proc lineFillPatchAt(
     e: Editor,
@@ -2533,6 +2534,131 @@ suite "shouldShowIndentationGuide - Detailed":
         if buffer[textX + col, 0].symbol == indentGuideSymbol():
           drawn.add col
       check drawn == guides
+
+suite "Indentation guides on a selection":
+  setup:
+    let (savedColors, savedMode) = (themeColors, globalColorMode)
+
+  teardown:
+    setThemeColors(savedColors)
+    useColorMode(cmNone)
+    setColorMode(savedMode)
+
+  proc guides(
+      colors: ThemeColors, mode: ColorModeKind, selected: bool
+  ): tuple[top, below: Style] =
+    ## The guides of an indented Nim line, `selected` or under the cursor line's
+    ## highlight, and of the line below it.
+    let e = createTestEditor()
+    # After the editor, which sets its own.
+    setThemeColors(colors)
+    setColorMode(mode)
+    e.state.showSidebar = false
+    e.state.showLineNumbers = false
+    e.state.showIndentationLines = true
+    e.showCursorLine = true
+    e.showSyntax = true
+    let buf = e.activeBuffer
+    discard buf.insertText(BufferPosition(line: 0, column: 0), "    foo\n    bar\n")
+    buf.language = SourceLanguage.langNim
+    buf.updateHighlight()
+    let window = e.windowManager.windows[0]
+    window.viewport = ViewPort(x: 0, y: 0, width: 30, height: 10)
+    if selected:
+      e.state.selectVisual(
+        BufferPosition(line: 0, column: 0), BufferPosition(line: 0, column: 6), vskLine
+      )
+    var screen = newBuffer(30, 12)
+    e.renderWindow(screen, window, 0, true, true)
+    doAssert screen[0, 0].symbol == indentGuideSymbol()
+    doAssert screen[0, 1].symbol == indentGuideSymbol()
+    (screen[0, 0].style, screen[0, 1].style)
+
+  test "A guide shows on a selection in every color mode":
+    for faintBlanks in [false, true]:
+      var colors = LightColors
+      if faintBlanks:
+        colors[EditorColorPairIndex.whitespace].foreground =
+          colors[EditorColorPairIndex.indentationLine].foreground
+      for theme in [colors, DefaultColors]:
+        for mode in [cmk24bit, cmk256color, cmk16color, cmk8color]:
+          let drawn = guides(theme, mode, selected = true)
+          checkpoint $mode & " " & $faintBlanks
+          check drawn.top.bg == visualStyle().bg
+          check isSurelyReadable(drawn.top.fg, drawn.top.bg, 1.8)
+          check drawn.below.fg == indentationLineStyle().fg
+
+  test "A guide shows on a selection whose text color is hard to see on it":
+    var colors = LightColors
+    for index in [EditorColorPairIndex.indentationLine, EditorColorPairIndex.whitespace]:
+      colors[index].foreground.rgb = color.rgb("#d3d3d3")
+    template select(fg, bg: string) =
+      colors[EditorColorPairIndex.selectArea].foreground.rgb = color.rgb(fg)
+      colors[EditorColorPairIndex.selectArea].background.rgb = color.rgb(bg)
+
+    select("#ffffff", "#ffe8b0")
+    for mode in [cmk24bit, cmk256color]:
+      let drawn = guides(colors, mode, selected = true)
+      checkpoint $mode
+      check drawn.top.bg == visualStyle().bg
+      check drawn.top.fg == normalStyle().fg
+
+    # The editor's text color is hard to see too.
+    for (fg, bg, shown) in [
+      ("#fefefe", "#ffe8b0", "#000000"), ("#202020", "#101010", "#ffffff")
+    ]:
+      select(fg, bg)
+      for index in [
+        EditorColorPairIndex.default, EditorColorPairIndex.indentationLine,
+        EditorColorPairIndex.whitespace,
+      ]:
+        colors[index].foreground.rgb = color.rgb(fg)
+      for mode in [cmk24bit, cmk256color]:
+        let drawn = guides(colors, mode, selected = true)
+        checkpoint $mode & " " & bg
+        check isSurelyReadable(drawn.top.fg, drawn.top.bg, 1.8)
+        if mode == cmk24bit:
+          check drawn.top.fg == color.rgb(shown).toColorValue
+
+  test "A guide on the cursor line stays faint though a selection looks the same":
+    var colors = LightColors
+    colors[EditorColorPairIndex.currentLineBg].background =
+      colors[EditorColorPairIndex.selectArea].background
+    let drawn = guides(colors, cmk24bit, selected = false)
+    check drawn.top.bg == visualStyle().bg
+    check drawn.top.fg == indentationLineStyle().fg
+
+  test "Guides the theme hides stay hidden on a selection":
+    var colors = LightColors
+    colors[EditorColorPairIndex.indentationLine].foreground =
+      colors[EditorColorPairIndex.indentationLine].background
+    for mode in [cmk24bit, cmk256color, cmk16color, cmk8color]:
+      let drawn = guides(colors, mode, selected = true)
+      checkpoint $mode
+      check drawn.top.bg == visualStyle().bg
+      check drawn.top.fg == drawn.top.bg
+
+  test "Guides the theme hides stay hidden on the cursor line":
+    var colors = LightColors
+    colors[EditorColorPairIndex.indentationLine].foreground =
+      colors[EditorColorPairIndex.indentationLine].background
+    for mode in [cmk24bit, cmk256color, cmk16color, cmk8color]:
+      let drawn = guides(colors, mode, selected = false)
+      checkpoint $mode
+      if mode == cmk24bit: # Fewer colors may draw the two alike.
+        check drawn.top.bg != drawn.below.bg
+      check drawn.top.fg == drawn.top.bg
+      check drawn.below.fg == drawn.below.bg
+
+  test "A guide that shows on the selection keeps its color":
+    check guides(OneDarkColors, cmk24bit, selected = true).top.fg ==
+      indentationLineStyle().fg
+
+  test "A guide stays faint where the selection does not show":
+    var colors = LightColors
+    colors[EditorColorPairIndex.selectArea].background =
+      colors[EditorColorPairIndex.default].background
+    check guides(colors, cmk24bit, selected = true).top.fg == indentationLineStyle().fg
 
 suite "indentGuideSymbol":
   test "The Linux console and multiplexers that may run on it get a middle bar":
@@ -5136,6 +5262,81 @@ suite "renderWindowLineNoWrap - display-width clipping":
     check buffer[24, 0].symbol == ">"
     check buffer[24, 0].style.bg != visBg
 
+    # The color of guides would vanish on this selection.
+    let (savedMode, savedColors) = (globalColorMode, themeColors)
+    defer:
+      setColorMode(savedMode)
+      setThemeColors(savedColors)
+    setColorMode(cmk24bit)
+    setThemeColors(LightColors)
+    e.renderWindow(buffer, window, 0, true, true)
+    let cut = buffer[0, 0]
+    check cut.symbol == "<"
+    check cut.style.bg == visualStyle().bg
+    check isSurelyReadable(cut.style.fg, cut.style.bg, 1.8)
+
+    # The theme hides the guides.
+    var hiding = LightColors
+    hiding[EditorColorPairIndex.indentationLine].foreground =
+      hiding[EditorColorPairIndex.indentationLine].background
+    setThemeColors(hiding)
+    e.renderWindow(buffer, window, 0, true, true)
+    for x in [0, 24]:
+      let hidden = buffer[x, 0]
+      checkpoint $x
+      check hidden.symbol == (if x == 0: "<" else: ">")
+      check isSurelyReadable(hidden.style.fg, hidden.style.bg, 1.8)
+
+    # It hides blanks too, and nothing is selected.
+    e.state.mode = EditorMode.Normal
+    hiding[EditorColorPairIndex.whitespace] =
+      hiding[EditorColorPairIndex.indentationLine]
+    setThemeColors(hiding)
+    for mode in [cmk24bit, cmk256color, cmk16color, cmk8color]:
+      setColorMode(mode)
+      e.renderWindow(buffer, window, 0, true, true)
+      for x in [0, 24]:
+        let hidden = buffer[x, 0]
+        checkpoint $mode & " " & $x
+        check hidden.symbol == (if x == 0: "<" else: ">")
+        check isSurelyReadable(hidden.style.fg, hidden.style.bg, 1.8)
+
+  test "the mark of a cut character is as faint as a guide on the editor's background":
+    let (savedMode, savedColors) = (globalColorMode, themeColors)
+    defer:
+      setColorMode(savedMode)
+      setThemeColors(savedColors)
+    var colors = LightColors
+    for index in [EditorColorPairIndex.indentationLine, EditorColorPairIndex.whitespace]:
+      colors[index].foreground.rgb = color.rgb("#d3d3d3")
+    setThemeColors(colors)
+    for mode in [cmk24bit, cmk256color]:
+      setColorMode(mode)
+      checkpoint $mode
+      check not isSurelyReadable(indentationLineStyle().fg, normalStyle().bg, 1.8)
+      check cutMarkOnTint(normalStyle()).fg == indentationLineStyle().fg
+      let onSelection = cutMarkOnTint(visualStyle())
+      check isSurelyReadable(onSelection.fg, onSelection.bg, 1.8)
+
+  test "the mark of a cut character shows on the terminal's own background":
+    let (savedMode, savedColors) = (globalColorMode, themeColors)
+    defer:
+      setColorMode(savedMode)
+      setThemeColors(savedColors)
+    var colors = DefaultColors
+    colors[EditorColorPairIndex.default].background =
+      ThemeColor(rgb: TerminalDefaultRgb)
+    for index in [EditorColorPairIndex.indentationLine, EditorColorPairIndex.whitespace]:
+      colors[index].foreground.rgb = color.rgb("#1e1e1e")
+      colors[index].background.rgb = color.rgb("#1e1e1e")
+    for mode in [cmk24bit, cmk256color, cmk16color, cmk8color]:
+      setThemeColors(colors)
+      setColorMode(mode)
+      let row = normalStyle()
+      checkpoint $mode
+      check row.bg.kind == Default
+      check cutMarkOnTint(row).fg == row.fg
+
   test "an indentation guide stands on a tab stop of the line":
     let e = plainNoWrapEditor()
     e.state.showIndentationLines = true
@@ -5362,7 +5563,7 @@ suite "newLineStyleContext - substitute preview":
       showsText = true,
       lineCtx = lineCtx,
       walk = walk,
-    )
+    ).style
     check style == replaceTextStyle()
 
 suite "newLineStyleContext - search highlight":
@@ -5704,7 +5905,7 @@ suite "newLineStyleContext - URI underline":
       showsText = mode.isFileEditMode,
       lineCtx = lineCtx,
       walk = walk,
-    )
+    ).style
 
   test "a URI is underlined and the text around it is not":
     let e = uriEditor("see https://example.com now")
