@@ -21,7 +21,7 @@
 ## user's own, never followed through a link, and nothing that is not an
 ## undofile replaced.
 
-import std/[os, times]
+import std/os
 
 import pkg/results
 
@@ -37,9 +37,6 @@ const
     ## The least a common filesystem takes (eCryptfs), not NAME_MAX, so that a
     ## path has one name wherever the directory is.
   MaxHeadBytes = 64 * 1024 ## A header and the longest path in it, with room
-  StaleTmpAge = initDuration(hours = 1)
-    ## A temporary file older than this is left from a crash, not another
-    ## moe writing.
 
 type
   UndoFileReadIssue* = enum
@@ -243,35 +240,6 @@ proc checkReplaceable(path: string): Result[void, UndoFileWriteFailure] =
     except CatchableError as e:
       return err(UndoFileWriteFailure(issue: uwiFailed, msg: e.msg))
     ok()
-
-var sweptDir {.threadvar.}: string ## The directory last cleared of stale temps.
-
-proc removeStaleTemps(dir: string) =
-  ## Remove temporary files a crash left, the user's own and old enough
-  ## that no other moe is still writing them. Once for a directory, not on every
-  ## save: it may hold thousands of files.
-  if dir == sweptDir:
-    return
-  sweptDir = dir
-  let cutoff = getTime() - StaleTmpAge
-  try:
-    for kind, path in walkDir(dir):
-      if kind != pcFile or path.extractFilename.len <= AtomicTmpPrefix.len or
-          path.extractFilename[0 ..< AtomicTmpPrefix.len] != AtomicTmpPrefix:
-        continue
-      when defined(posix):
-        var st: Stat
-        if lstat(path.cstring, st) != 0 or not S_ISREG(st.st_mode) or
-            st.st_uid != geteuid():
-          continue
-      # Another moe may be clearing the same files: one gone leaves the rest.
-      try:
-        if getLastModificationTime(path) < cutoff:
-          removeFile(path)
-      except CatchableError:
-        discard
-  except CatchableError:
-    discard
 
 proc writeUndoFile*(
     path, data: string, keepsOther: proc(): bool {.raises: [].} = nil

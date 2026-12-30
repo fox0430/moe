@@ -180,6 +180,7 @@ proc migratePersistedRecords*(e: Editor) =
     migrateRecordFiles(e.config.persist.cursorPosition, e.config.persist.bookmarks)
   if r.isErr:
     logError("persist", r.error)
+  closeDefaultBackupDir()
   let b = migrateBackupInfo(getBaseBackupDir(e.config.autoBackup))
   if b.isErr:
     logError("backup", b.error)

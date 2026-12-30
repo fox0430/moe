@@ -17,10 +17,10 @@
 #                                                                              #
 #[############################################################################]#
 
-## moe's own files that only the user may read, such as the histories. What is
-## there already keeps its mode and owner.
+## moe's own files that only the user may read, such as the histories and
+## backups. What is there already keeps its mode and owner.
 
-import std/[os, strutils]
+import std/[os, sets, strutils, times]
 
 import pkg/results
 
@@ -83,7 +83,12 @@ proc foreignDir*(dir: string, user = effectiveUser()): bool =
   when defined(posix):
     if user != 0:
       return false
-    for at in dir.parentDirs:
+    let full =
+      try:
+        dir.absolutePath
+      except CatchableError:
+        dir
+    for at in full.parentDirs:
       var st: Stat
       if stat(at.cstring, st) == 0:
         let owner = int(st.st_uid)
@@ -185,7 +190,7 @@ proc linkTarget(path: string): string =
       else:
         result.splitPath.head & DirSep & target
 
-proc checkMakesFiles(dir: string): PrivateFileResult =
+proc checkMakesFiles*(dir: string): PrivateFileResult =
   ## An error if files cannot be made, replaced or removed in `dir`.
   when defined(posix):
     if access(dir.cstring, W_OK or X_OK) != 0:
@@ -197,7 +202,8 @@ proc checkMakesFiles(dir: string): PrivateFileResult =
       return err(failure(dir, "cannot create files: " & $strerror(e)))
   ok()
 
-proc checkOwnDir(dir: string, user: int): PrivateFileResult =
+proc checkOwnDir*(dir: string, user = effectiveUser()): PrivateFileResult =
+  ## An error for root in another user's directory.
   if foreignDir(dir, user):
     return err(failure(dir, "running as root in another user's directory"))
   ok()
@@ -240,16 +246,48 @@ proc writePrivateFile*(path, content: string): PrivateFileResult =
   ?preparePrivateFile(path)
   writeInPlace(path, content)
 
+const StaleTmpAge = initDuration(hours = 1)
+  ## A temporary file older than this is left from a crash, not another moe
+  ## writing.
+
+var sweptDirs {.threadvar.}: HashSet[string] ## Cleared of stale temps already.
+
+proc removeStaleTemps*(dir: string) =
+  ## Remove temporary files a crash left, the user's own and old enough
+  ## that no other moe is still writing them. Once for a directory, not on every
+  ## save: it may hold thousands of files.
+  if sweptDirs.containsOrIncl(dir):
+    return
+  let cutoff = getTime() - StaleTmpAge
+  try:
+    for kind, path in walkDir(dir):
+      if kind != pcFile or path.extractFilename.len <= AtomicTmpPrefix.len or
+          path.extractFilename[0 ..< AtomicTmpPrefix.len] != AtomicTmpPrefix:
+        continue
+      when defined(posix):
+        var st: Stat
+        if lstat(path.cstring, st) != 0 or not S_ISREG(st.st_mode) or
+            st.st_uid != geteuid():
+          continue
+      # Another moe may be clearing the same files: one gone leaves the rest.
+      try:
+        if getLastModificationTime(path) < cutoff:
+          removeFile(path)
+      except CatchableError:
+        discard
+  except CatchableError:
+    discard
+
 proc changed(path: string): PrivateFileFailure =
   failure(path, "the file kept changing while it was saved", pfiChanged)
 
-proc createWhole(path, content: string): PrivateFileResult =
+proc createWhole(path, content: string, sync: bool): PrivateFileResult =
   ## Create `path` whole or not at all: a partial record could not be read, and
   ## so never be saved again.
   let dir = path.splitPath.head
   var tmp: string
   # Not named after `path`, whose name may leave no room for more.
-  let w = writeTempExclusive(dir, "state", content, tmp)
+  let w = writeTempExclusive(dir, "state", content, tmp, sync)
   if w.isErr:
     return err(failure(dir, w.error))
   template dropTemp() =
@@ -270,18 +308,22 @@ proc createWhole(path, content: string): PrivateFileResult =
   except CatchableError as e:
     dropTemp()
     return err(failure(dir, e.osErrorText))
-  discard fsyncDir(dir)
+  if sync:
+    discard fsyncDir(dir)
   ok()
 
-proc replacePrivateFile*(path, content: string): PrivateFileResult =
+proc replacePrivateFile*(path, content: string, sync = true): PrivateFileResult =
   ## Write so that a crash or a full disk leaves the old or the new. A device,
-  ## such as a link to /dev/null, is written in place.
+  ## such as a link to /dev/null, is written in place. Without `sync` a new file
+  ## may not survive a power loss whole; replacing one always syncs.
   ?preparePrivateFile(path)
+  removeStaleTemps(path.splitPath.head)
   if not pathExists(path):
     let created = linkTarget(path)
     # Still a link if links form a circle; the write below reports that.
     if not symlinkExists(created):
-      return createWhole(created, content)
+      removeStaleTemps(created.splitPath.head)
+      return createWhole(created, content, sync)
   if not fileExists(path):
     return writeInPlace(path, content)
   let

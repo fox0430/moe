@@ -1786,6 +1786,29 @@ suite "Editor - autoBackup":
     # Should not cause any errors
     e.autoBackup()
 
+  test "An auto backup that fails tells why":
+    let blocker = getTempDir() / "moe_test_autobackup_blocker"
+    let file = getTempDir() / "moe_test_autobackup_fail.txt"
+    writeFile(blocker, "")
+    writeFile(file, "original")
+    defer:
+      removeFile(blocker)
+      removeFile(file)
+    var config = newEditorConfig()
+    config.autoBackup.enable = true
+    config.autoBackup.idleTime = 0
+    config.autoBackup.interval = 1
+    config.autoBackup.backupDir = some(blocker / "backups")
+    let e = createTestEditorWithConfig(config)
+    check e.loadFile(file).isOk
+    check e.activeBuffer.insertText(BufferPosition(line: 0, column: 0), "x").isOk
+    e.state.timing.lastInputTime = getMonoTime() - initDuration(hours = 1)
+    e.state.timing.lastAutoBackup = getMonoTime() - initDuration(hours = 1)
+    e.autoBackup()
+    check e.state.statusMessage.startsWith(
+      "Auto backup failed for moe_test_autobackup_fail.txt: cannot create the directory: "
+    )
+
   test "Auto backup respects idle time":
     var config = newEditorConfig()
     config.autoBackup.enable = true
