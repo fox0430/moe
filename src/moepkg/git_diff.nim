@@ -44,6 +44,14 @@ proc gitDiffTempDir(): string =
   ## defunct run can never leave `moe_*` files in the user's working tree.
   getTempDir()
 
+proc newDiffTemp(prefix: string): string =
+  ## Make an empty file for the pipeline that only the user may read, as it
+  ## holds their text. Writing to it later keeps the mode; a shell needs `>|`,
+  ## as `noclobber` has `>` refuse a file that exists.
+  let (file, path) = createTempFile(prefix, ".tmp", gitDiffTempDir())
+  file.close()
+  path
+
 proc removeTempFileSafely(filePath: string) =
   ## Safely remove a temporary file, ignoring errors
   ## Safe to call with empty path or non-existent file
@@ -409,11 +417,13 @@ proc advanceToGitShow(
 
   let tempOriginal =
     try:
-      genTempPath("moe_original_", ".tmp", gitDiffTempDir())
-    except OSError as e:
-      return some(
-        Result[GitDiffInfo, string].err("Failed to create temp file path: " & e.msg)
-      )
+      newDiffTemp("moe_original_")
+    except CatchableError as e:
+      return
+        some(Result[GitDiffInfo, string].err("Failed to create temp file: " & e.msg))
+
+  # Before the child starts, so that every failure cleans it up.
+  diffProc.tempOriginal = tempOriginal
 
   # Redirect via `sh -c` so `git show` writes straight to the temp file.
   # stdout would deadlock the poll loop for blobs larger than the pipe
@@ -423,14 +433,14 @@ proc advanceToGitShow(
   let nextProc =
     try:
       when defined(posix):
-        let command = "exec git -C \"$1\" show \"HEAD:$2\" > \"$3\" 2>/dev/null"
+        let command = "exec git -C \"$1\" show \"HEAD:$2\" >| \"$3\" 2>/dev/null"
         startProcess(
           "sh",
           args = ["-c", command, "sh", canonGitRoot, relativePath, tempOriginal],
           options = {poUsePath},
         )
       else:
-        let command = "exec git show \"HEAD:$1\" > \"$2\" 2>/dev/null"
+        let command = "exec git show \"HEAD:$1\" >| \"$2\" 2>/dev/null"
         startProcess(
           "sh",
           workingDir = canonGitRoot,
@@ -443,7 +453,6 @@ proc advanceToGitShow(
 
   diffProc.process = nextProc
   diffProc.stage = gdsGitShow
-  diffProc.tempOriginal = tempOriginal
   return none(Result[GitDiffInfo, string])
 
 proc advanceToGitDiff(diffProc: GitDiffProcess): Option[Result[GitDiffInfo, string]] =
@@ -453,12 +462,11 @@ proc advanceToGitDiff(diffProc: GitDiffProcess): Option[Result[GitDiffInfo, stri
 
   let tempDiffOut =
     try:
-      genTempPath("moe_diffout_", ".tmp", gitDiffTempDir())
-    except OSError as e:
+      newDiffTemp("moe_diffout_")
+    except CatchableError as e:
       cleanupTempFiles(diffProc)
-      return some(
-        Result[GitDiffInfo, string].err("Failed to create temp file path: " & e.msg)
-      )
+      return
+        some(Result[GitDiffInfo, string].err("Failed to create temp file: " & e.msg))
 
   diffProc.tempDiffOut = tempDiffOut
 
@@ -470,7 +478,7 @@ proc advanceToGitDiff(diffProc: GitDiffProcess): Option[Result[GitDiffInfo, stri
     try:
       when defined(posix):
         let shellCmd =
-          "exec git -C \"$1\" diff --no-index --unified=0 \"$2\" \"$3\" > \"$4\" 2>/dev/null"
+          "exec git -C \"$1\" diff --no-index --unified=0 \"$2\" \"$3\" >| \"$4\" 2>/dev/null"
         startProcess(
           "sh",
           args = [
@@ -481,7 +489,7 @@ proc advanceToGitDiff(diffProc: GitDiffProcess): Option[Result[GitDiffInfo, stri
         )
       else:
         let shellCmd =
-          "exec git diff --no-index --unified=0 \"$1\" \"$2\" > \"$3\" 2>/dev/null"
+          "exec git diff --no-index --unified=0 \"$1\" \"$2\" >| \"$3\" 2>/dev/null"
         startProcess(
           "sh",
           workingDir = diffProc.workingDir,
@@ -568,9 +576,9 @@ proc writeBufferForDiff(buffer: TextBuffer): Result[string, string] =
   ## lives only for this call.
   let path =
     try:
-      genTempPath("moe_modified_", ".tmp", gitDiffTempDir())
-    except OSError as e:
-      return err("Failed to create temp file path: " & e.msg)
+      newDiffTemp("moe_modified_")
+    except CatchableError as e:
+      return err("Failed to create temp file: " & e.msg)
   try:
     writeFile(path, buffer.getFileContent())
   except CatchableError as e:
