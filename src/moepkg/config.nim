@@ -243,8 +243,14 @@ proc newEditorConfig*(): EditorConfig =
       followSymlinks: false,
       ignore: @[],
     ),
-    autocomplete:
-      AutocompleteConfig(enable: true, windowBorder: true, lspOnlyAfterDot: false),
+    autocomplete: AutocompleteConfig(
+      enable: true,
+      windowBorder: true,
+      lspOnlyAfterDot: false,
+      windowMaxHeight: cellSize(10),
+      windowMinWidth: cellSize(0),
+      windowMaxWidth: cellSize(0),
+    ),
     autoSave: AutoSaveConfig(enable: true, interval: 5),
     persist: PersistConfig(
       commandHistory: true,

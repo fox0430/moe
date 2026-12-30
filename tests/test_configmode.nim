@@ -567,6 +567,35 @@ suite "ConfigMode - Edit mode for Int":
     check state.items[intIndex].intValue(state.config) == 5
     check state.editMode == false
 
+  test "confirmEdit keeps editing on a popup size it cannot read":
+    let cfg = newEditorConfig()
+    let state = newConfigModeState(cfg)
+    var index = -1
+    for i, item in state.items:
+      if item.section == "Autocomplete" and item.displayName == "windowMaxHeight":
+        index = i
+    require index >= 0
+
+    state.selectedIndex = index
+    state.startEdit()
+    check state.editBuffer == "10"
+    for text in ["0", "150%", "tall"]:
+      state.editBuffer = text
+      check not state.confirmEdit(testEditorState(cfg))
+      check state.editMode
+      check cfg.autocomplete.windowMaxHeight == cellSize(10)
+
+    state.editBuffer = "50%"
+    check state.confirmEdit(testEditorState(cfg))
+    check cfg.autocomplete.windowMaxHeight == percentSize(50)
+
+    # Another spelling of the same size is no change.
+    state.pendingApply = false
+    state.startEdit()
+    state.editBuffer = " 050% "
+    check state.confirmEdit(testEditorState(cfg))
+    check not state.pendingApply
+
   test "confirmEdit rejects out-of-range int value":
     let cfg = newEditorConfig()
     let state = newConfigModeState(cfg)
@@ -2210,6 +2239,8 @@ suite "ConfigMode - descriptor completeness":
       elif value is Option[string]:
         fields.incl((section, name))
       elif value is seq[string]:
+        fields.incl((section, name))
+      elif value is PopupSize:
         fields.incl((section, name))
       elif value is enum:
         fields.incl((section, name))

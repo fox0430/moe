@@ -24,6 +24,8 @@ import pkg/celina
 import ../src/moepkg/[command_line, command_config, fuzzy_match, color]
 import ../src/moepkg/command_completion {.all.}
 import ../src/moepkg/syntax/tokenizer
+import ../src/moepkg/types/popup_size
+from ../src/moepkg/popup_render import initScreen
 import config_test_helper
 
 proc triggerBuiltinArgCompletion(
@@ -32,6 +34,10 @@ proc triggerBuiltinArgCompletion(
   ## `triggerArgumentCompletion` against the built-in command set, as an editor
   ## without user aliases, shell commands or disabled commands resolves it.
   mgr.triggerArgumentCompletion(commandText, newBuiltinCommandLineParser(), basePath)
+
+proc fitThreeRows(mgr: CommandCompletionManager) =
+  ## The fit of a frame whose menu shows three entries.
+  mgr.fitCommandMenu(cellSize(3), cellSize(0), cellSize(0), initScreen(80, 40, 2))
 
 suite "CommandCompletion - extractCommandPrefix":
   test "Extract prefix from simple command :wq":
@@ -546,8 +552,10 @@ suite "CommandCompletion - selectNext scroll offset":
     mgr.selectNext() # index 0
     mgr.selectNext() # index 1
     mgr.selectNext() # index 2
+    mgr.fitThreeRows()
     check mgr.menu.scrollOffset == 0
     mgr.selectNext() # index 3, should scroll
+    mgr.fitThreeRows()
     check mgr.menu.scrollOffset == 1
 
   test "selectPrevious adjusts scroll offset when needed":
@@ -564,10 +572,13 @@ suite "CommandCompletion - selectNext scroll offset":
     mgr.menu.scrollOffset = 2
 
     mgr.selectPrevious() # index 3
+    mgr.fitThreeRows()
     check mgr.menu.scrollOffset == 2
     mgr.selectPrevious() # index 2
+    mgr.fitThreeRows()
     check mgr.menu.scrollOffset == 2
     mgr.selectPrevious() # index 1, should scroll up
+    mgr.fitThreeRows()
     check mgr.menu.scrollOffset == 1
 
 suite "CommandCompletion - pageSelection":
@@ -601,8 +612,10 @@ suite "CommandCompletion - pageSelection":
     mgr.menu.selectedIndex = 0
 
     mgr.pageSelection(true)
+    mgr.fitThreeRows()
     check mgr.menu.scrollOffset == 1
     mgr.pageSelection(false)
+    mgr.fitThreeRows()
     check mgr.menu.scrollOffset == 0
 
   test "does nothing without a selection or with no entries":
@@ -990,7 +1003,7 @@ suite "CommandCompletion - calculateCommandPopupPosition":
   test "Basic popup position":
     let entries =
       @[CommandCompletionEntry(command: "test", description: "Test", matchScore: 100)]
-    let pos = calculateCommandPopupPosition(0, 80, 24, entries)
+    let pos = calculateCommandPopupPosition(80, 24, entries)
 
     check pos.y >= 0
     check pos.x >= 0
@@ -1000,7 +1013,7 @@ suite "CommandCompletion - calculateCommandPopupPosition":
   test "Popup adjusts for right edge":
     let entries =
       @[CommandCompletionEntry(command: "test", description: "Test", matchScore: 100)]
-    let pos = calculateCommandPopupPosition(70, 80, 24, entries, argStartPos = 70)
+    let pos = calculateCommandPopupPosition(80, 24, entries, argStartPos = 70)
 
     check pos.x + pos.width <= 80 # Should not exceed terminal width
 
@@ -1012,14 +1025,14 @@ suite "CommandCompletion - calculateCommandPopupPosition":
       CommandCompletionEntry(command: "d", description: "", matchScore: 70),
       CommandCompletionEntry(command: "e", description: "", matchScore: 60),
     ]
-    let pos = calculateCommandPopupPosition(0, 80, 24, entries, maxVisible = 3)
+    let pos = calculateCommandPopupPosition(80, 24, entries, maxVisible = 3)
 
     check pos.height == 5 # 3 items + 2 for border
 
   test "Popup with argStartPos offset":
     let entries =
       @[CommandCompletionEntry(command: "file.txt", description: "", matchScore: 100)]
-    let pos = calculateCommandPopupPosition(0, 80, 24, entries, argStartPos = 3)
+    let pos = calculateCommandPopupPosition(80, 24, entries, argStartPos = 3)
 
     # Position should start from argStartPos if it fits
     check pos.x >= 0
@@ -1027,9 +1040,9 @@ suite "CommandCompletion - calculateCommandPopupPosition":
   test "Popup sits above a grown bottom area":
     let entries =
       @[CommandCompletionEntry(command: "test", description: "Test", matchScore: 100)]
-    let single = calculateCommandPopupPosition(0, 80, 24, entries)
+    let single = calculateCommandPopupPosition(80, 24, entries)
     # 3 wrapped command rows + the pushed-up status line
-    let grown = calculateCommandPopupPosition(0, 80, 24, entries, bottomAreaRows = 4)
+    let grown = calculateCommandPopupPosition(80, 24, entries, bottomAreaRows = 4)
 
     # Default (height 1): directly above the bottom row
     check single.y == 24 - 1 - single.height
@@ -1331,8 +1344,6 @@ suite "CommandCompletion - popup constants":
     check DefaultMaxVisible == 10
     check MinPopupWidth == 20
     check MaxPopupWidth == 60
-    check PopupPadding == 2
-    check DescriptionGap == 2
 
 suite "CommandCompletion - edge cases":
   test "fuzzyMatch with special characters":
@@ -1418,7 +1429,7 @@ suite "CommandCompletion - edge cases":
 
   test "calculateCommandPopupPosition with empty entries":
     let entries: seq[CommandCompletionEntry] = @[]
-    let pos = calculateCommandPopupPosition(0, 80, 24, entries)
+    let pos = calculateCommandPopupPosition(80, 24, entries)
     check pos.height == 2 # Just borders
 
   test "calculateCommandPopupPosition respects maxVisible limit":
@@ -1429,7 +1440,7 @@ suite "CommandCompletion - edge cases":
           command: "cmd" & $i, description: "", matchScore: 100 - i
         )
       )
-    let pos = calculateCommandPopupPosition(0, 80, 24, entries, maxVisible = 5)
+    let pos = calculateCommandPopupPosition(80, 24, entries, maxVisible = 5)
     check pos.height == 7 # 5 items + 2 for border
 
   test "selectNext and selectPrevious with single entry":
@@ -1747,26 +1758,28 @@ suite "CommandCompletion - display-width sizing (CJK/wide chars)":
 
 suite "CommandCompletion - truncation display-width boundaries":
   test "CJK command truncates by display width, not rune count":
-    # command "日本語" = 6 cells, description "説明" = 4 cells.
-    # cmdDisplayWidth = min(maxCmdWidth=6, contentWidth - DescriptionGap - 1)
-    # With contentWidth=5, cmdDisplayWidth = min(6, 5-2-1) = 2 → "日" alone won't
-    # fit (needs 2 cells for kanji + 1 for "…" = 3 > 2), so ellipsis-only fallback.
-    # Use a wider popup for a meaningful boundary: contentWidth = 8.
-    # cmdDisplayWidth = min(6, 8-2-1) = 5. "日本語"(6) truncated to "日本"(4)+"…"(1)=5.
+    # The 16 columns of the command do not fit in 15. Less the gap of 2, 13 are
+    # left: a third (4) for the description and 9 for the command, "日本語日"(8)
+    # + "…"(1).
     let menu = CommandCompletionMenu(
-      entries: @[CommandCompletionEntry(command: "日本語", description: "説明")],
+      entries: @[
+        CommandCompletionEntry(
+          command: "日本語日本語日本", description: "説明"
+        )
+      ],
       selectedIndex: 0,
       scrollOffset: 0,
       maxVisible: 10,
     )
-    let pos = CommandPopupPosition(x: 0, y: 0, width: 8, height: 1)
+    let pos = CommandPopupPosition(x: 0, y: 0, width: 15, height: 1)
 
     var termBuffer = newBuffer(80, 24)
     renderCommandCompletionPopup(termBuffer, menu, pos, showBorder = false)
 
     check termBuffer[0, 0].symbol == "日"
-    check termBuffer[2, 0].symbol == "本"
-    check termBuffer[4, 0].symbol == "…"
+    check termBuffer[6, 0].symbol == "日"
+    check termBuffer[8, 0].symbol == "…"
+    check termBuffer[11, 0].symbol == "説"
 
   test "CJK description truncates by display width, not rune count":
     # command "q" (1) + gap(2) → description slot from col 3. contentWidth = 8.
@@ -1790,16 +1803,14 @@ suite "CommandCompletion - truncation display-width boundaries":
     check termBuffer[7, 0].symbol == "…"
 
   test "CJK command that exactly fits is not truncated":
-    # cmdDisplayWidth = 4 exactly matches "日本" (4 cells).
-    # description empty so contentWidth constraint drives cmdDisplayWidth via
-    # min(maxCmdWidth=4, contentWidth - gap - 1). contentWidth = 7 → 7-2-1 = 4.
+    # No description, so the command has the whole 4 columns.
     let menu = CommandCompletionMenu(
       entries: @[CommandCompletionEntry(command: "日本", description: "")],
       selectedIndex: 0,
       scrollOffset: 0,
       maxVisible: 10,
     )
-    let pos = CommandPopupPosition(x: 0, y: 0, width: 7, height: 1)
+    let pos = CommandPopupPosition(x: 0, y: 0, width: 4, height: 1)
 
     var termBuffer = newBuffer(80, 24)
     renderCommandCompletionPopup(termBuffer, menu, pos, showBorder = false)
@@ -1818,7 +1829,7 @@ suite "CommandCompletion - CJK popup sizing":
         command: "日本語コマンド", description: "", matchScore: 100
       )
     ]
-    let pos = calculateCommandPopupPosition(0, 80, 24, entries)
+    let pos = calculateCommandPopupPosition(80, 24, entries)
 
     check pos.width == 20 + 2 # MinPopupWidth + border
 
@@ -1829,6 +1840,6 @@ suite "CommandCompletion - CJK popup sizing":
       wide.add("あ")
     let entries =
       @[CommandCompletionEntry(command: wide, description: "", matchScore: 100)]
-    let pos = calculateCommandPopupPosition(0, 80, 24, entries)
+    let pos = calculateCommandPopupPosition(80, 24, entries)
 
     check pos.width == 30 + 2 + 2 # content(32) + border(2)

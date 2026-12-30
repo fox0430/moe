@@ -29,7 +29,7 @@ import pkg/chronos
 import
   ../[
     editor, key_bindings, buffer, types, command_line, command_completion,
-    unicode_utils, key_router, prompt_line,
+    unicode_utils, key_router, prompt_line, render_utils, popup_render,
   ]
 import editor_ops, result_processor, theme_preview
 import ex_range
@@ -376,6 +376,17 @@ proc handleCommandModeKeyCombo*(e: Editor, keyCombo: KeyCombo): ReplayOutcome =
   # wild menu does; with none selected they go through the history.
   if mgr.isActive() and mgr.menu.selectedIndex >= 0 and keyCombo.isSpecial and
       keyCombo.special in {skPageUp, skPageDown}:
+    if not e.hostPopupMenus:
+      mgr.fitCommandMenu(
+        e.config.autocomplete.windowMaxHeight,
+        e.config.autocomplete.windowMinWidth,
+        e.config.autocomplete.windowMaxWidth,
+        initScreen(
+          e.screenSize.width,
+          e.screenSize.height,
+          e.state.bottomAreaHeight(e.screenSize.width),
+        ),
+      )
     mgr.pageSelection(keyCombo.special == skPageDown)
     discard e.applyCompletion()
     return roContinue

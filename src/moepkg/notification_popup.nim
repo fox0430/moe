@@ -71,30 +71,6 @@ proc newNotificationPopupManager*(): NotificationPopupManager =
     showBorder: false,
   )
 
-proc wrapLine(line: string, maxWidth: int): seq[string] =
-  ## Wrap a single line to fit within maxWidth (in rune width).
-  if line.runeLen == 0:
-    return @[""]
-
-  if maxWidth <= 0:
-    return @[line]
-
-  var current = ""
-  var currentWidth = 0
-
-  for r in line.runes:
-    let w = runeWidth(r)
-    if currentWidth + w > maxWidth and currentWidth > 0:
-      result.add(current)
-      current = $r
-      currentWidth = w
-    else:
-      current.add($r)
-      currentWidth += w
-
-  if current.len > 0:
-    result.add(current)
-
 proc wrapMessage(mgr: NotificationPopupManager, message: string): seq[string] =
   # `maxWidth` bounds the outer popup width, so reserve frame space for content.
   let contentMaxWidth = max(1, mgr.maxWidth - PopupFrameSize)

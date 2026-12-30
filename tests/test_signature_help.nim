@@ -25,7 +25,7 @@ import pkg/celina
 
 import ../src/moepkg/signature_help {.all.}
 import ../src/moepkg/lsp/protocol/types as lspTypes
-import ../src/moepkg/[color, theme]
+import ../src/moepkg/[color, popup_render, theme]
 
 proc createSignatureHelp(
     label: string,
@@ -844,3 +844,17 @@ suite "SignatureHelp - calculateSignatureHelpAnchorX":
       cursorCellX = 4,
     )
     check anchor == 9
+
+suite "Signature Help - cursorGap":
+  proc gapAt(cursorY, height: int): CursorGap =
+    let mgr = newSignatureHelpManager()
+    mgr.state = shsActive
+    mgr.display.signature = "f(a: int)"
+    mgr.cursorGap(cursorY, initScreen(80, height, 2))
+
+  test "Takes the side the popup is on":
+    check gapAt(10, 40) == CursorGap(above: 3)
+    check gapAt(1, 40) == CursorGap(below: 3)
+
+  test "Takes both sides when a short screen pushes the popup over the cursor":
+    check gapAt(2, 6) == CursorGap(above: 1, below: 1)

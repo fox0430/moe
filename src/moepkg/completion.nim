@@ -37,6 +37,7 @@ import
   buffer, word_dictionary, command_completion, config_schema, fuzzy_match, color,
   popup_render, unicode_utils, shell_completion, highlight, path_key
 import syntax/[tokenizer, syntax_shelllike]
+import types/popup_size
 import lsp/protocol/types as lspTypes
 
 export lspTypes
@@ -71,10 +72,12 @@ type
     lspItemIndex*: int ## Index into lspItems (-1 = not from LSP)
 
   CompletionMenu* = object ## Completion popup state
-    entries*: seq[CompletionEntry]
+    entries*: seq[CompletionEntry] ## Replaced with `setEntries`
+    columns: Option[MenuColumns] ## Widths of `entries`, once a fit measured them
     selectedIndex*: int ## Currently selected item (0-based)
     scrollOffset*: int ## For scrolling long lists
     maxVisible*: int ## Max items to show (default: 10)
+    position*: PopupPosition ## Where the last fit put the window
     prefix*: string ## Current filter prefix
     triggerBufferId: BufferId ## Buffer where completion was triggered
     triggerLine*: int ## Line where completion was triggered
@@ -85,6 +88,8 @@ type
     lines*: seq[string] ## Text lines to display
     scrollOffset*: int ## Current vertical scroll offset
     visible*: bool ## Whether the panel is visible
+    rows: seq[string] ## `lines` wrapped by the last fit, as far as they show
+    position*: PopupPosition ## Where the last fit put it; no width when no room
 
   CompletionManager* = ref object ## Manages completion state and operations
     state*: CompletionState
@@ -153,8 +158,8 @@ const
   AutoTriggerPrefixLength* = 1 ## Minimum prefix length for auto-trigger
   MinPopupWidth* = 15 ## Minimum popup width
   MaxPopupWidth* = 80 ## Maximum popup width
-  MaxDetailWidth* = 30 ## Maximum detail column width
-  DetailSeparatorWidth* = 2 ## Gap between word and detail columns
+  DefaultWidthLimits* = MenuWidthLimits(min: MinPopupWidth, max: MaxPopupWidth)
+  MaxDetailWidth* = 30 ## Maximum detail column width without a configured maximum
   PopupPadding* = 2 ## Padding inside popup (left + right)
   LspDebounceMs* = 100 ## Debounce interval for LSP completion requests
   DocPanelMaxWidth* = 60 ## Maximum width of documentation panel
@@ -372,6 +377,11 @@ proc collectBufferWords*(
   result = wordSet.toSeq
 
 # Completion menu operations
+
+proc setEntries*(menu: var CompletionMenu, entries: sink seq[CompletionEntry]) =
+  ## Replace the entries and forget the widths measured for the old ones.
+  menu.entries = entries
+  menu.columns = none(MenuColumns)
 
 proc newCompletionManager*(): CompletionManager =
   ## Create a new completion manager
@@ -1037,7 +1047,7 @@ proc updateFilter*(mgr: CompletionManager, prefix: string) =
   ## selection is invalidated: clear hasSelection so a stale highlight cannot be
   ## committed by the next keystroke (e.g. Tab then Backspace then a letter).
   mgr.menu.prefix = prefix
-  mgr.menu.entries = mgr.filterAndSortEntries(prefix)
+  mgr.menu.setEntries(mgr.filterAndSortEntries(prefix))
   mgr.menu.selectedIndex = 0
   mgr.menu.scrollOffset = 0
   mgr.menu.hasSelection = false
@@ -1089,7 +1099,7 @@ proc triggerPathCompletion*(
   mgr.environmentWords.clear()
 
   # Collect and filter entries
-  mgr.menu.entries = mgr.filterAndSortEntries(filenamePart)
+  mgr.menu.setEntries(mgr.filterAndSortEntries(filenamePart))
   mgr.menu.selectedIndex = 0
   mgr.menu.scrollOffset = 0
 
@@ -1508,7 +1518,7 @@ proc triggerCompletion*(
 proc cancelCompletion*(mgr: CompletionManager) =
   ## Cancel/close the completion popup
   mgr.state = csIdle
-  mgr.menu.entries = @[]
+  mgr.menu.setEntries(@[])
   mgr.menu.selectedIndex = 0
   mgr.menu.scrollOffset = 0
   mgr.menu.prefix = ""
@@ -1550,12 +1560,6 @@ proc selectNext*(mgr: CompletionManager) =
 
   mgr.menu.selectedIndex = (mgr.menu.selectedIndex + 1) mod mgr.menu.entries.len
 
-  # Adjust scroll offset if needed
-  if mgr.menu.selectedIndex >= mgr.menu.scrollOffset + mgr.menu.maxVisible:
-    mgr.menu.scrollOffset = mgr.menu.selectedIndex - mgr.menu.maxVisible + 1
-  elif mgr.menu.selectedIndex < mgr.menu.scrollOffset:
-    mgr.menu.scrollOffset = mgr.menu.selectedIndex
-
 proc selectPrevious*(mgr: CompletionManager) =
   ## Select the previous completion item
   if mgr.menu.entries.len == 0:
@@ -1565,12 +1569,6 @@ proc selectPrevious*(mgr: CompletionManager) =
     mgr.menu.selectedIndex = mgr.menu.entries.len - 1
   else:
     dec mgr.menu.selectedIndex
-
-  # Adjust scroll offset if needed
-  if mgr.menu.selectedIndex < mgr.menu.scrollOffset:
-    mgr.menu.scrollOffset = mgr.menu.selectedIndex
-  elif mgr.menu.selectedIndex >= mgr.menu.scrollOffset + mgr.menu.maxVisible:
-    mgr.menu.scrollOffset = mgr.menu.selectedIndex - mgr.menu.maxVisible + 1
 
 proc getSelectedWord*(mgr: CompletionManager): string =
   ## Get the currently selected completion word
@@ -1605,6 +1603,12 @@ proc calculateMaxDetailWidth*(entries: seq[CompletionEntry]): int =
       if width > result:
         result = width
 
+proc menuColumns(entries: seq[CompletionEntry]): MenuColumns =
+  ## The columns that show `entries` whole.
+  MenuColumns(
+    name: calculateMaxWordWidth(entries), detail: calculateMaxDetailWidth(entries)
+  )
+
 proc calculatePopupPosition*(
     cursorX, cursorY: int,
     termWidth, termHeight: int,
@@ -1612,36 +1616,184 @@ proc calculatePopupPosition*(
     maxVisible: int = DefaultMaxVisible,
     showBorder: bool = true,
     bottomReserve: int = 2,
+    widthLimits: MenuWidthLimits = DefaultWidthLimits,
+    gap: CursorGap = CursorGap(),
+    maxDetailWidth: int = MaxDetailWidth,
+    measured: Option[MenuColumns] = none(MenuColumns),
 ): PopupPosition =
   ## Calculate popup position and size based on content
-  ## Width is determined by longest word (with min/max constraints)
-  ## Prefers below cursor, falls back to above if not enough space
+  ## Width is determined by longest word and detail, within `widthLimits`
+  ## Prefers below cursor, falls back to above if not enough space, and shows
+  ## fewer entries when neither side has it
   ## bottomReserve: rows at the bottom the popup must not cross — the
   ## (possibly grown) command-line/status area
+  ## gap: rows next to the cursor line to leave to signature help
+  ## measured: the widths of `entries` when the caller has them
   let visibleItems = min(entries.len, maxVisible)
   let borderSize = if showBorder: 2 else: 0
   let popupHeight = visibleItems + borderSize
 
-  # Calculate width based on longest word and detail
-  let maxWordWidth = calculateMaxWordWidth(entries)
-  let maxDetailWidth = calculateMaxDetailWidth(entries)
-  let detailSpace =
-    if maxDetailWidth > 0:
-      min(maxDetailWidth, MaxDetailWidth) + DetailSeparatorWidth
-    else:
-      0
-  let contentWidth =
-    max(MinPopupWidth, min(maxWordWidth + detailSpace + PopupPadding, MaxPopupWidth))
-  let popupWidth = contentWidth + borderSize
+  var columns = if measured.isSome: measured.get else: entries.menuColumns
+  columns.detail = min(columns.detail, maxDetailWidth)
+  let popupWidth = columns.menuContentWidth(widthLimits) + borderSize
 
-  let rect = placeBelowCursor(
+  let rect = placeFittedToCursor(
     cursorX,
     cursorY,
     popupWidth,
     popupHeight,
+    minHeight = 1 + borderSize,
     initScreen(termWidth, termHeight, bottomReserve),
+    gap,
   )
   PopupPosition(x: rect.x, y: rect.y, width: rect.width, height: rect.height)
+
+proc scrollToSelection*(mgr: CompletionManager) =
+  ## Scroll the menu so that the selected item is among the `maxVisible` shown.
+  mgr.menu.scrollOffset = menuScroll(
+    mgr.menu.scrollOffset, mgr.menu.selectedIndex, mgr.menu.maxVisible,
+    mgr.menu.entries.len,
+  )
+
+proc wrappedRows(docPanel: DocPanel, width: int): seq[string] =
+  ## The rows of the panel's text in `width` columns, up to one past the last
+  ## that shows.
+  let needed = docPanel.scrollOffset + DocPanelMaxVisibleLines + 1
+  for line in docPanel.lines:
+    result.add wrapLine(line, width, needed - result.len)
+    if result.len >= needed:
+      return
+
+proc fitDocPanel*(
+    docPanel: var DocPanel,
+    menu: PopupPosition,
+    screen: Screen,
+    selectedRow: int = 0,
+    cursorY: int = -1,
+    gap: CursorGap = CursorGap(),
+) =
+  ## Place the documentation panel by the completion menu and wrap its text.
+  ## Prefers the right side of the menu, then the left, then the wider of them
+  ## narrowed. When both are too narrow it goes over or under the menu. It
+  ## covers neither the candidates nor the cursor line and the rows of `gap`:
+  ## without room for that it gets no width.
+  ## selectedRow: rows from the menu's top down to the highlighted candidate,
+  ## where a panel beside the menu starts.
+  const
+    BorderSize = 2
+    MinWidth = DocPanelMinWidth + BorderSize
+    MinHeight = 1 + BorderSize
+  docPanel.position = PopupPosition()
+  docPanel.rows.setLen(0)
+
+  var maxLineLen = 0
+  for line in docPanel.lines:
+    maxLineLen = max(maxLineLen, line.displayWidth)
+  let
+    wantedWidth =
+      clamp(maxLineLen + PopupPadding, DocPanelMinWidth, DocPanelMaxWidth) + BorderSize
+    # The free rows over and under the cursor line, ends excluded.
+    over = (top: 0, bottom: cursorY - gap.above)
+    under = (top: cursorY + 1 + gap.below, bottom: screen.height - screen.bottomReserve)
+    menuIsUnder = menu.y > cursorY
+    sideRoom = max(screen.width - menu.x - menu.width, menu.x)
+    menuRows = if menuIsUnder: under else: over
+
+  if sideRoom >= MinWidth and menuRows.bottom - menuRows.top >= MinHeight:
+    let width = min(wantedWidth, sideRoom)
+    docPanel.rows = docPanel.wrappedRows(width - BorderSize)
+    let
+      height = min(
+        min(docPanel.rows.len, DocPanelMaxVisibleLines) + BorderSize,
+        menuRows.bottom - menuRows.top,
+      )
+      rect = placeBesidePopup(
+        PopupRect(x: menu.x, y: menu.y, width: menu.width, height: menu.height),
+        width,
+        height,
+        initScreen(screen.width, menuRows.bottom),
+        yOffset = selectedRow,
+      )
+    docPanel.position =
+      PopupPosition(x: rect.x, y: rect.y, width: rect.width, height: rect.height)
+    return
+
+  if screen.width < MinWidth:
+    return
+  let width = min(wantedWidth, screen.width)
+  docPanel.rows = docPanel.wrappedRows(width - BorderSize)
+  let
+    wantedHeight = min(docPanel.rows.len, DocPanelMaxVisibleLines) + BorderSize
+    # Past the menu as seen from the cursor line, or across that line.
+    past =
+      if menuIsUnder:
+        (top: menu.y + menu.height, bottom: under.bottom)
+      else:
+        (top: over.top, bottom: menu.y)
+    across = if menuIsUnder: over else: under
+    pastRoom = past.bottom - past.top
+    acrossRoom = across.bottom - across.top
+    isPast = pastRoom >= min(wantedHeight, acrossRoom)
+    height = min(wantedHeight, max(pastRoom, acrossRoom))
+    area = if isPast: past else: across
+  if height < MinHeight:
+    return
+  docPanel.position = PopupPosition(
+    x: clamp(menu.x, 0, screen.width - width),
+    # Against the menu or the cursor line.
+    y:
+      if menuIsUnder == isPast:
+        area.top
+      else:
+        area.bottom - height,
+    width: width,
+    height: height,
+  )
+
+proc fitCompletionMenu*(
+    mgr: CompletionManager,
+    height, minWidth, maxWidth: PopupSize,
+    cursorX, cursorY: int,
+    screen: Screen,
+    showBorder: bool,
+    gap: CursorGap = CursorGap(),
+) =
+  ## Place the menu for the screen cursor, set how many entries it shows there,
+  ## scroll it to the selection, and place the documentation panel by it. Run
+  ## each frame before the draw.
+  if mgr.menu.entries.len == 0:
+    mgr.docPanel.position = PopupPosition()
+    return
+  let
+    borderSize = if showBorder: 2 else: 0
+    widthLimits =
+      menuWidthLimits(minWidth, maxWidth, DefaultWidthLimits, screen.width, borderSize)
+    # A configured maximum is the only limit.
+    maxDetailWidth = if maxWidth.value > 0: widthLimits.max else: MaxDetailWidth
+  if mgr.menu.columns.isNone:
+    mgr.menu.columns = some(mgr.menu.entries.menuColumns)
+  # Anchor the popup to the start of the word being completed, not the
+  # current cursor position. This prevents the popup from shifting when
+  # cycling through candidates of different lengths.
+  mgr.menu.position = calculatePopupPosition(
+    cursorX - displayWidth(mgr.menu.prefix),
+    cursorY,
+    screen.width,
+    screen.height,
+    mgr.menu.entries,
+    max(1, height.toCells(screen.height)),
+    showBorder,
+    screen.bottomReserve,
+    widthLimits,
+    gap,
+    maxDetailWidth,
+    mgr.menu.columns,
+  )
+  mgr.menu.maxVisible = mgr.menu.position.height - borderSize
+  mgr.scrollToSelection()
+  if mgr.docPanel.visible:
+    let selectedRow = borderSize div 2 + mgr.menu.selectedIndex - mgr.menu.scrollOffset
+    mgr.docPanel.fitDocPanel(mgr.menu.position, screen, selectedRow, cursorY, gap)
 
 proc renderCompletionPopup*(
     termBuffer: var Buffer,
@@ -1678,7 +1830,9 @@ proc renderCompletionPopup*(
     drawBorder(termBuffer, pos.x, pos.y, pos.width, pos.height, popupBorderStyle())
 
   # Content (always rendered)
-  let maxWordW = calculateMaxWordWidth(menu.entries)
+  let
+    measured = if menu.columns.isSome: menu.columns.get else: menu.entries.menuColumns
+    columns = measured.fitTo(contentWidth)
   let contentLimit = contentX + contentWidth
   for i in 0 ..< contentHeight:
     let y = contentY + i
@@ -1694,10 +1848,15 @@ proc renderCompletionPopup*(
           else:
             popupNormalStyle()
 
-        # Truncate word by display width (CJK/wide-char safe, contentWidth <= 0 safe)
+        # Truncate word by display width (CJK/wide-char safe, contentWidth <= 0 safe).
+        # Without a detail beside it, it may take the whole row.
+        let
+          showsDetail =
+            columns.detail > 0 and entry.detail.isSome and entry.detail.get.len > 0
+          wordWidth = if showsDetail: columns.name else: contentWidth
         var displayWord = entry.displayText
-        if displayWord.displayWidth > contentWidth:
-          displayWord = truncateToWidthWithSuffix(displayWord, contentWidth, "…")
+        if displayWord.displayWidth > wordWidth:
+          displayWord = truncateToWidthWithSuffix(displayWord, wordWidth, "…")
 
         # Draw word
         var x =
@@ -1709,9 +1868,9 @@ proc renderCompletionPopup*(
             popupSelectedDetailStyle()
           else:
             popupDetailStyle()
-        if entry.detail.isSome and entry.detail.get.len > 0:
+        if showsDetail:
           # Fill gap between word and detail
-          let detailStartX = contentX + maxWordW + DetailSeparatorWidth
+          let detailStartX = contentX + columns.name + MenuColumnGap
           x = fillCells(termBuffer, x, y, min(detailStartX, contentLimit), style)
 
           # Render detail by display width (CJK/wide-char safe, availableDetailWidth <= 0 safe)
@@ -1746,58 +1905,18 @@ proc updateDocPanel*(mgr: CompletionManager) =
   mgr.docPanel.scrollOffset = 0
   mgr.docPanel.visible = true
 
-proc calculateDocPanelPosition*(
-    completionPos: PopupPosition,
-    termWidth, termHeight: int,
-    docPanel: DocPanel,
-    bottomReserve: int = 2,
-    selectedRowOffset: int = 0,
-): PopupPosition =
-  ## Calculate documentation panel position relative to completion popup
-  ## Prefers right side, falls back to left
-  ## bottomReserve: rows at the bottom the panel must not cross — the
-  ## (possibly grown) command-line/status area
-  ## selectedRowOffset: rows from the completion popup's top down to the
-  ## highlighted candidate's row (border + selectedIndex - scrollOffset), so the
-  ## panel tracks the selection instead of pinning to the popup's first row.
-
-  # Calculate content dimensions (max line display width, CJK-aware)
-  var maxLineLen = 0
-  for line in docPanel.lines:
-    maxLineLen = max(maxLineLen, line.displayWidth)
-
-  let contentWidth =
-    min(max(maxLineLen + PopupPadding, DocPanelMinWidth), DocPanelMaxWidth)
-  let popupWidth = contentWidth + 2 # +2 for border
-  let visibleLines = min(docPanel.lines.len, DocPanelMaxVisibleLines)
-  let popupHeight = visibleLines + 2 # +2 for border
-
-  let anchor = PopupRect(
-    x: completionPos.x,
-    y: completionPos.y,
-    width: completionPos.width,
-    height: completionPos.height,
-  )
-  let rect = placeBesidePopup(
-    anchor,
-    popupWidth,
-    popupHeight,
-    initScreen(termWidth, termHeight, bottomReserve),
-    yOffset = selectedRowOffset,
-  )
-  PopupPosition(x: rect.x, y: rect.y, width: rect.width, height: rect.height)
-
-proc renderDocPanel*(termBuffer: var Buffer, docPanel: DocPanel, pos: PopupPosition) =
-  ## Render documentation panel to terminal buffer
-  if not docPanel.visible or docPanel.lines.len == 0:
+proc renderDocPanel*(termBuffer: var Buffer, docPanel: DocPanel) =
+  ## Draw the documentation panel as `fitDocPanel` laid it out. Read-only.
+  let pos = docPanel.position
+  if not docPanel.visible or pos.width <= 0:
     return
 
   let contentX = pos.x + 1
   let contentY = pos.y + 1
   let contentWidth = pos.width - 2
-  let visibleLines = min(docPanel.lines.len, DocPanelMaxVisibleLines)
+  let visibleLines = pos.height - 2
   let canScrollUp = docPanel.scrollOffset > 0
-  let canScrollDown = docPanel.scrollOffset + visibleLines < docPanel.lines.len
+  let canScrollDown = docPanel.scrollOffset + visibleLines < docPanel.rows.len
   let rightX = pos.x + pos.width - 1
   let contentLimit = contentX + contentWidth
 
@@ -1815,8 +1934,8 @@ proc renderDocPanel*(termBuffer: var Buffer, docPanel: DocPanel, pos: PopupPosit
 
     let lineIdx = docPanel.scrollOffset + i
     let lineText =
-      if lineIdx < docPanel.lines.len:
-        docPanel.lines[lineIdx]
+      if lineIdx < docPanel.rows.len:
+        docPanel.rows[lineIdx]
       else:
         ""
 
@@ -1883,7 +2002,7 @@ proc setLspItems*(
   mgr.lspRequestId = none(int)
 
   # Update entries with the new LSP items
-  mgr.menu.entries = mgr.filterAndSortEntries(mgr.menu.prefix)
+  mgr.menu.setEntries(mgr.filterAndSortEntries(mgr.menu.prefix))
   mgr.menu.selectedIndex = 0
   mgr.menu.scrollOffset = 0
   mgr.menu.hasSelection = false
@@ -1984,7 +2103,7 @@ proc triggerLspCompletion*(
   mgr.menu.hasSelection = false
 
   # Filter entries (will only show buffer words until LSP responds)
-  mgr.menu.entries = mgr.filterAndSortEntries(prefix)
+  mgr.menu.setEntries(mgr.filterAndSortEntries(prefix))
   mgr.menu.selectedIndex = 0
   mgr.menu.scrollOffset = 0
 

@@ -585,18 +585,8 @@ proc renderBottomLines*(e: Editor, buffer: var Buffer) =
     # Render command completion popup if active
     if e.state.isCommandOverlay and e.state.commandCompletionManager.isActive() and
         not e.hostPopupMenus:
-      let popupPos = calculateCommandPopupPosition(
-        cursorChar - 1, # Past the `:`
-        buffer.area.width,
-        buffer.area.height,
-        e.state.commandCompletionManager.menu.entries,
-        e.state.commandCompletionManager.menu.maxVisible,
-        e.state.commandCompletionManager.argStartX,
-        bottomAreaRows = e.state.bottomAreaHeight(width),
-      )
-      renderCommandCompletionPopup(
-        buffer, e.state.commandCompletionManager.menu, popupPos
-      )
+      let mgr = e.state.commandCompletionManager
+      renderCommandCompletionPopup(buffer, mgr.menu, mgr.menu.position)
     if pendingKeys.len > 0:
       buffer.renderPendingKeys(screenBottomY, pendingKeys)
   else:

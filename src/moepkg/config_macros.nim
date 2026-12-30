@@ -91,7 +91,7 @@
 ##                                                         skip the field)
 ##
 ## Supported field types:
-##   loader + descriptor: bool, int, float, string, enum
+##   loader + descriptor: bool, int, float, string, enum, PopupSize
 ##   loader only:         Option[string], seq[string]  (mark field with cfgNoUi)
 ##
 ## `LspConfig` is a *section group* (see the `generateSectionGroup*` macros);
@@ -591,6 +591,7 @@ type CfgFieldKind = enum
   cfkEnum
   cfkSeqString
   cfkOptionString
+  cfkPopupSize
   cfkUnsupported
 
 proc classifyConfigFieldType(typeNode: NimNode): CfgFieldKind =
@@ -607,6 +608,8 @@ proc classifyConfigFieldType(typeNode: NimNode): CfgFieldKind =
     cfkFloat
   of "string":
     cfkString
+  of "PopupSize":
+    cfkPopupSize
   else:
     if isEnumTypeIdent(typeNode):
       cfkEnum
@@ -632,6 +635,8 @@ proc docTypeLabel(typeNode: NimNode): string =
       return "float"
     of "string":
       return "string"
+    of "PopupSize":
+      return "integer or \"1%\"-\"100%\""
     else:
       if isEnumTypeIdent(typeNode):
         let vals = enumStringValues(typeNode)
@@ -891,6 +896,14 @@ proc checkNoChildTablePragmas(td: NimNode) =
           "` is not a {.cfgGroup.} type: the pragma would expand to nothing"
         error(msg, p)
 
+proc popupSizeMin(pragmas: NimNode): NimNode =
+  ## The least cells a `PopupSize` field takes: its `{.cfgMin.}`, or 0.
+  let p = findPragma(pragmas, "cfgMin")
+  if p != nil:
+    pragmaArg(p)
+  else:
+    newLit(0)
+
 proc buildLoaderBody(
     td, t, cfgVar, vr: NimNode,
     sec: string,
@@ -1005,6 +1018,10 @@ proc buildLoaderBody(
       else:
         loadCalls.add quote do:
           loadOptionString(`t`, `keyLit`, `fieldAcc`, `vr`, `secLit`)
+    of cfkPopupSize:
+      let minVal = popupSizeMin(pragmas)
+      loadCalls.add quote do:
+        loadPopupSize(`t`, `keyLit`, `fieldAcc`, `vr`, `secLit`, `minVal`)
     of cfkUnsupported:
       error(
         "generateConfigLoader: unsupported field type `" & typeNode.repr &
@@ -1147,6 +1164,9 @@ proc buildSerializerBody(
       emit.add quote do:
         if `fieldAcc`.isSome:
           `lines`.add `keyPrefix` & toTomlString(`fieldAcc`.get)
+    of cfkPopupSize:
+      emit.add quote do:
+        `lines`.add `keyPrefix` & toTomlPopupSize(`fieldAcc`)
     of cfkUnsupported:
       error(
         "config serializer: unsupported field type `" & typeNode.repr & "` for field `" &
@@ -1460,6 +1480,28 @@ proc buildDescriptorsBody(target, innerTd, base: NimNode, sec: string): NimNode 
               `path` = parseEnum[`enumT`](`vIdent`),
             enumOptions: `optsExpr`,
           )
+    of cfkPopupSize:
+      let minVal = popupSizeMin(pragmas)
+      result.add quote do:
+        `target`.add ConfigItemDescriptor(
+          kind: cvkString,
+          displayName: `dispLit`,
+          section: `secLit`,
+          visibleWhen: `visibleExpr`,
+          stringGet: proc(`cIdent`: EditorConfig): string =
+            $`path`,
+          stringSetter: proc(`cIdent`: EditorConfig, `vIdent`: string) =
+            let size = parsePopupSize(`vIdent`, `minVal`)
+            if size.isSome:
+              `path` = size.get
+          ,
+          stringNormalize: proc(`vIdent`: string): Option[string] =
+            let size = parsePopupSize(`vIdent`, `minVal`)
+            if size.isSome:
+              some($size.get)
+            else:
+              none(string),
+        )
     of cfkSeqString, cfkOptionString, cfkUnsupported:
       error(
         "generateAllConfigDescriptors: unsupported field type `" & fieldType.repr &
@@ -2084,7 +2126,7 @@ proc schemaValueTypeIdent(spec: FieldSpec): NimNode =
     ident("cvtEnum")
   of cfkSeqString:
     ident("cvtStringArray")
-  of cfkOptionString:
+  of cfkOptionString, cfkPopupSize:
     ident("cvtString")
   of cfkUnsupported:
     ident("cvtString")

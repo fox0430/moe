@@ -40,7 +40,7 @@ import
   unicode_utils,
   logger
 
-import types/command_completion_types
+import types/[command_completion_types, popup_size]
 import picker/catalog
 from theme import DefaultThemeName, ThemeFileExt, userThemesDirs
 from syntax/tokenizer import
@@ -51,8 +51,7 @@ const
   DefaultMaxVisible* = 10
   MinPopupWidth* = 20
   MaxPopupWidth* = 60
-  PopupPadding* = 2
-  DescriptionGap* = 2 # Gap between command and description
+  DefaultWidthLimits* = MenuWidthLimits(min: MinPopupWidth, max: MaxPopupWidth)
 
 # Command descriptions — derived from the canonical `CommandLineCommandTable`
 # in `command_line_commands.nim`. Specs with an empty completionDescription
@@ -682,17 +681,6 @@ proc cancelCompletion*(mgr: CommandCompletionManager) =
   mgr.baseCommand = ""
   mgr.originalDirPrefix = ""
 
-proc keepSelectionVisible(mgr: CommandCompletionManager) =
-  ## Scroll the menu so the selected completion shows.
-  let selected = mgr.menu.selectedIndex
-  if selected < 0:
-    return
-  let visible = max(1, mgr.menu.maxVisible)
-  if selected < mgr.menu.scrollOffset:
-    mgr.menu.scrollOffset = selected
-  elif selected >= mgr.menu.scrollOffset + visible:
-    mgr.menu.scrollOffset = selected - visible + 1
-
 proc selectNext*(mgr: CommandCompletionManager) =
   ## Select the next completion item
   ## Cycles: -1 → 0 → 1 → ... → n-1 → -1
@@ -707,7 +695,6 @@ proc selectNext*(mgr: CommandCompletionManager) =
     mgr.menu.selectedIndex = -1
   else:
     inc mgr.menu.selectedIndex
-  mgr.keepSelectionVisible()
 
 proc selectPrevious*(mgr: CommandCompletionManager) =
   ## Select the previous completion item
@@ -723,7 +710,6 @@ proc selectPrevious*(mgr: CommandCompletionManager) =
     mgr.menu.selectedIndex = -1
   else:
     dec mgr.menu.selectedIndex
-  mgr.keepSelectionVisible()
 
 proc pageSelection*(mgr: CommandCompletionManager, forward: bool) =
   ## Move the selected completion a page (`maxVisible` entries), clamped to the
@@ -739,7 +725,6 @@ proc pageSelection*(mgr: CommandCompletionManager, forward: bool) =
       min(mgr.menu.entries.high, mgr.menu.selectedIndex + visible)
     else:
       max(0, mgr.menu.selectedIndex - visible)
-  mgr.keepSelectionVisible()
 
 proc getSelectedCommand*(mgr: CommandCompletionManager): string =
   ## Get the currently selected command
@@ -753,10 +738,6 @@ proc isActive*(mgr: CommandCompletionManager): bool =
   mgr.state == ccsActive
 
 # Popup rendering
-
-type CommandPopupPosition* = object
-  x*, y*: int
-  width*, height*: int
 
 # Styles are derived from the current theme on each call so that theme changes
 # (and the theme being loaded after this module is initialized) are reflected.
@@ -795,34 +776,31 @@ proc calculateMaxDescriptionWidth*(entries: seq[CommandCompletionEntry]): int =
     if width > result:
       result = width
 
+proc menuColumns(entries: seq[CommandCompletionEntry]): MenuColumns =
+  ## The columns that show `entries` whole.
+  MenuColumns(
+    name: calculateMaxCommandWidth(entries),
+    detail: calculateMaxDescriptionWidth(entries),
+  )
+
 proc calculateCommandPopupPosition*(
-    commandCursor: int,
     termWidth, termHeight: int,
     entries: seq[CommandCompletionEntry],
     maxVisible: int = DefaultMaxVisible,
     argStartPos: int = 0,
     bottomAreaRows: int = 1,
+    widthLimits: MenuWidthLimits = DefaultWidthLimits,
 ): CommandPopupPosition =
   ## Calculate popup position and size for command completion
   ## Popup appears above the whole reserved bottom area
   ## argStartPos: position where argument starts (for argument completion)
   ## bottomAreaRows: total rows reserved at the bottom — the (possibly
   ## wrapped) command-line rows plus the status line above them
+  ## widthLimits: the columns of content
   let visibleItems = min(entries.len, maxVisible)
   let popupHeight = visibleItems + 2 # +2 for border
 
-  # Calculate width based on longest command + description
-  let maxCmdWidth = calculateMaxCommandWidth(entries)
-  let maxDescWidth = calculateMaxDescriptionWidth(entries)
-
-  # Content width: command + gap + description (if descriptions exist)
-  let contentWidth =
-    if maxDescWidth > 0:
-      let fullWidth = maxCmdWidth + DescriptionGap + maxDescWidth + PopupPadding
-      max(MinPopupWidth, min(fullWidth, MaxPopupWidth))
-    else:
-      max(MinPopupWidth, min(maxCmdWidth + PopupPadding, MaxPopupWidth))
-  let popupWidth = contentWidth + 2 # +2 for border
+  let popupWidth = entries.menuColumns.menuContentWidth(widthLimits) + 2 # +2 for border
 
   let rect = placeAboveReserve(
     argStartPos,
@@ -831,6 +809,35 @@ proc calculateCommandPopupPosition*(
     initScreen(termWidth, termHeight, bottomAreaRows),
   )
   CommandPopupPosition(x: rect.x, y: rect.y, width: rect.width, height: rect.height)
+
+proc scrollToSelection*(mgr: CommandCompletionManager) =
+  ## Scroll the menu so that the selected item is among the `maxVisible` shown.
+  mgr.menu.scrollOffset = menuScroll(
+    mgr.menu.scrollOffset, mgr.menu.selectedIndex, mgr.menu.maxVisible,
+    mgr.menu.entries.len,
+  )
+
+proc fitCommandMenu*(
+    mgr: CommandCompletionManager, height, minWidth, maxWidth: PopupSize, screen: Screen
+) =
+  ## Set how many entries the menu shows, within the room above the bottom
+  ## area, place it there, and scroll it to the selection. Run each frame
+  ## before the draw, and before paging, which may come before the first frame.
+  if mgr.menu.entries.len == 0:
+    return
+  const BorderSize = 2
+  mgr.menu.maxVisible =
+    menuRows(height, screen.height, screen.height - screen.bottomReserve - BorderSize)
+  mgr.menu.position = calculateCommandPopupPosition(
+    screen.width,
+    screen.height,
+    mgr.menu.entries,
+    mgr.menu.maxVisible,
+    mgr.argStartX,
+    screen.bottomReserve,
+    menuWidthLimits(minWidth, maxWidth, DefaultWidthLimits, screen.width, BorderSize),
+  )
+  mgr.scrollToSelection()
 
 proc renderCommandCompletionPopup*(
     termBuffer: var Buffer,
@@ -867,7 +874,7 @@ proc renderCommandCompletionPopup*(
     drawBorder(termBuffer, pos.x, pos.y, pos.width, pos.height, cmdPopupBorderStyle())
 
   # Content (command + aligned description columns)
-  let maxCmdWidth = calculateMaxCommandWidth(menu.entries)
+  let columns = menu.entries.menuColumns.fitTo(contentWidth)
   let contentLimit = contentX + contentWidth
   for i in 0 ..< contentHeight:
     let y = contentY + i
@@ -887,8 +894,11 @@ proc renderCommandCompletionPopup*(
           else:
             cmdPopupDescNormalStyle()
 
-        # Truncate command by display width (CJK/wide-char safe, cmdDisplayWidth <= 0 safe)
-        let cmdDisplayWidth = min(maxCmdWidth, contentWidth - DescriptionGap - 1)
+        # Truncate command by display width (CJK/wide-char safe, cmdDisplayWidth <= 0
+        # safe). Without a description beside it, it may take the whole row.
+        let
+          showsDescription = columns.detail > 0 and entry.description.len > 0
+          cmdDisplayWidth = if showsDescription: columns.name else: contentWidth
         var displayCmd = entry.command
         if displayCmd.displayWidth > cmdDisplayWidth:
           displayCmd = truncateToWidthWithSuffix(displayCmd, cmdDisplayWidth, "…")
@@ -897,12 +907,11 @@ proc renderCommandCompletionPopup*(
         var x =
           drawClippedRunes(termBuffer, contentX, y, contentLimit, displayCmd, cmdStyle)
 
-        # Pad command to max width for alignment
-        let cmdEndX = contentX + min(maxCmdWidth, cmdDisplayWidth) + DescriptionGap
-        x = fillCells(termBuffer, x, y, min(cmdEndX, contentLimit), cmdStyle)
-
         # Draw description if available (display-width safe, remainingWidth <= 0 safe)
-        if entry.description.len > 0:
+        if showsDescription:
+          # Pad command to the column's width for alignment
+          let descX = contentX + columns.name + MenuColumnGap
+          x = fillCells(termBuffer, x, y, min(descX, contentLimit), cmdStyle)
           let remainingWidth = contentLimit - x
           var displayDesc = entry.description
           if displayDesc.displayWidth > remainingWidth:

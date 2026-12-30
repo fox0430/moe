@@ -433,6 +433,9 @@ Keys of a `[[QuickRun.entries]]` table:
 | enable | bool | true | Enable/Disable General-purpose autocompletion |
 | windowBorder | bool | true | Show borderline on completion window |
 | lspOnlyAfterDot | bool | false | Use LSP results instead of buffer words after a dot |
+| windowMaxHeight | integer or "1%"-"100%" | 10 | Maximum height of the completion windows, in Insert and Command mode: a number of rows (1 or more), or a share of the height of moe such as "50%". The border is not counted, and the window never grows past the room on the screen |
+| windowMinWidth | integer or "1%"-"100%" | 0 | Minimum width of the completion windows, in Insert and Command mode: a number of columns, or a share of the width of moe such as "50%" (0 = 15 columns, or 20 in Command mode). The border is not counted. Set it to the same value as `windowMaxWidth` for a fixed width |
+| windowMaxWidth | integer or "1%"-"100%" | 0 | Maximum width of the completion windows, in Insert and Command mode: a number of columns, or a share of the width of moe such as "50%" (0 = 80 columns, or 60 in Command mode, or `windowMinWidth` when that is wider; with 0, the details in Insert mode also get 30 columns at most when the window is sized). It takes precedence over `windowMinWidth`. The border is not counted, and the window never grows past the screen |
 <!-- AUTO-GEN:end Autocomplete -->
 
 

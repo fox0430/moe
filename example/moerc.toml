@@ -317,6 +317,12 @@ windowBorder = true                    # Autocomplete window border
 
 lspOnlyAfterDot = false                # Prefer LSP results after a dot
 
+windowMaxHeight = 10                   # Maximum height of the completion windows: rows, or "50%" of moe's height
+
+windowMinWidth = 0                     # Minimum width of the completion windows: columns, or "50%" of moe's width (0 = 15, or 20 in Command mode)
+
+windowMaxWidth = 0                     # Maximum width of the completion windows: columns, or "50%" of moe's width (0 = 80, or 60 in Command mode)
+
 [AutoSave]
 
 enable = true                          # Auto-save feature

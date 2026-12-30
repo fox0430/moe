@@ -33,6 +33,7 @@ import std/unicode
 import celina_backend as celina
 
 import unicode_utils
+import types/popup_size
 
 type
   PopupRect* = object
@@ -44,11 +45,26 @@ type
     ## cross (grown command-line / status area, plus any padding row).
     width*, height*, bottomReserve*: int
 
+  CursorGap* = object ## Rows next to the cursor line that another popup takes.
+    above*, below*: int
+
+  MenuWidthLimits* = object ## Columns of a completion menu without its border.
+    min*, max*: int
+
+  MenuColumns* = object ## Widths of the columns of a completion menu
+    name*: int
+    detail*: int ## 0 for no details
+
   PopupCorner* = enum
     pcTopLeft
     pcTopRight
     pcBottomLeft
     pcBottomRight
+
+const
+  MenuColumnGap* = 2 ## Between the names and the details of a menu
+  MenuPadding = 2
+  MinMenuDetailWidth = 4 ## Narrower than this, a cut detail says nothing
 
 proc initScreen*(width, height: int, bottomReserve: int = 0): Screen =
   Screen(width: width, height: height, bottomReserve: bottomReserve)
@@ -59,6 +75,33 @@ proc clampXToScreen(preferredX, width, screenWidth: int): int =
   result = preferredX
   if result + width > screenWidth:
     result = max(0, screenWidth - width)
+
+proc wrapLine*(line: string, maxWidth: int, maxRows: int = int.high): seq[string] =
+  ## Wrap a single line to fit within maxWidth (in terminal columns), reading
+  ## no further than its first `maxRows` rows.
+  if line.len == 0:
+    return @[""]
+
+  if maxWidth <= 0:
+    return @[line]
+
+  var current = ""
+  var currentWidth = 0
+
+  for r in line.runes:
+    let w = runeWidth(r)
+    if currentWidth + w > maxWidth and currentWidth > 0:
+      result.add(current)
+      if result.len >= maxRows:
+        return
+      current = $r
+      currentWidth = w
+    else:
+      current.add($r)
+      currentWidth += w
+
+  if current.len > 0:
+    result.add(current)
 
 proc placeBelowCursor*(
     cursorX, cursorY, width, height: int, screen: Screen
@@ -74,6 +117,33 @@ proc placeBelowCursor*(
     if y < 0:
       y = 0
   PopupRect(x: x, y: y, width: width, height: height)
+
+proc placeFittedToCursor*(
+    cursorX, cursorY, width, height, minHeight: int, screen: Screen, gap: CursorGap
+): PopupRect =
+  ## Popup below the cursor, or above when only that side has the room, past the
+  ## rows of `gap`. When neither has, it shrinks to the larger side, down to
+  ## `minHeight`; a side without even that lets it over the cursor line rather
+  ## than the bottom reserve.
+  let
+    bottom = screen.height - screen.bottomReserve
+    belowY = cursorY + 1 + gap.below
+    roomBelow = bottom - belowY
+    roomAbove = cursorY - gap.above
+    below = height <= roomBelow or (height > roomAbove and roomBelow >= roomAbove)
+    room = if below: roomBelow else: roomAbove
+    fitted = min(height, max(minHeight, room))
+    y =
+      if below:
+        belowY
+      else:
+        roomAbove - fitted
+  PopupRect(
+    x: clampXToScreen(cursorX, width, screen.width),
+    y: clamp(y, 0, max(0, bottom - fitted)),
+    width: width,
+    height: fitted,
+  )
 
 proc placeAboveCursor*(
     cursorX, cursorY, width, height: int, screen: Screen
@@ -151,6 +221,67 @@ proc placeCorner*(
   x = max(0, x)
   y = max(0, y)
   PopupRect(x: x, y: y, width: width, height: height)
+
+func menuRows*(size: PopupSize, screenHeight, room: int): int =
+  ## The most entries a menu shows: `size`, within the `room` rows it has
+  ## without its border.
+  clamp(size.toCells(screenHeight), 1, max(1, room))
+
+func menuWidthLimits*(
+    minSize, maxSize: PopupSize, defaults: MenuWidthLimits, screenWidth, borderSize: int
+): MenuWidthLimits =
+  ## The columns a menu takes without its border: the configured sizes, or
+  ## `defaults` for the ones that are 0, within the screen. A minimum above the
+  ## default maximum raises it; a configured maximum wins over the minimum.
+  let
+    room = max(1, screenWidth - borderSize)
+    least =
+      if minSize.value > 0:
+        minSize.toCells(screenWidth)
+      else:
+        defaults.min
+    most =
+      if maxSize.value > 0:
+        maxSize.toCells(screenWidth)
+      else:
+        max(defaults.max, least)
+  result.max = clamp(most, 1, room)
+  result.min = min(least, result.max)
+
+func menuContentWidth*(columns: MenuColumns, limits: MenuWidthLimits): int =
+  ## The content width that shows `columns` whole, with a little padding,
+  ## within `limits`.
+  let detailSpace =
+    if columns.detail > 0:
+      MenuColumnGap + columns.detail
+    else:
+      0
+  clamp(columns.name + detailSpace + MenuPadding, limits.min, limits.max)
+
+func fitTo*(columns: MenuColumns, contentWidth: int): MenuColumns =
+  ## `columns` as a menu `contentWidth` wide draws them. Names that leave room
+  ## for readable details stay whole, and the details get what is left; longer
+  ## names leave the details a third of the room. Details too narrow to read
+  ## are dropped.
+  let
+    room = contentWidth - MenuColumnGap
+    readable = min(columns.detail, MinMenuDetailWidth)
+  if columns.detail > 0:
+    let detail =
+      if room - columns.name >= readable:
+        room - columns.name
+      else:
+        min(columns.detail, room div 3)
+    if detail >= readable:
+      return MenuColumns(name: room - detail, detail: detail)
+  MenuColumns(name: max(0, min(columns.name, contentWidth)))
+
+func menuScroll*(offset, selected, visible, count: int): int =
+  ## `offset` moved so that the menu shows `selected` (negative for none) and
+  ## leaves no blank row below the last of its `count` entries.
+  result = clamp(offset, 0, max(0, count - visible))
+  if selected >= 0:
+    result = clamp(result, max(0, selected - visible + 1), selected)
 
 proc drawBorder*(termBuffer: var Buffer, x, y, width, height: int, style: Style) =
   ## Draw a single-cell box border at (x, y) spanning width × height, clipped to
