@@ -170,10 +170,12 @@ proc toListTextBuffer*[T](
     header: string,
     formatItem: proc(item: T): string,
     emptyPlaceholder = "",
+    keyOf: proc(item: T): string = nil,
 ): TextBuffer =
   ## Build a read-only TextBuffer: a header line followed by one formatted line
   ## per item, rendered through the normal window path. When the list is empty
   ## and `emptyPlaceholder` is non-empty, it is shown as the only body line.
+  ## `keyOf` names an item for `rowKeys`, whatever its line says.
   var content = header
   if v.items.len == 0 and emptyPlaceholder.len > 0:
     content.add('\n')
@@ -183,3 +185,10 @@ proc toListTextBuffer*[T](
       content.add('\n')
       content.add(formatItem(v.items[i]))
   result = newListingBuffer(content)
+  if keyOf != nil:
+    # The header and the placeholder stand for no item.
+    result.rowKeys.add ""
+    for item in v.items:
+      result.rowKeys.add keyOf(item)
+    if v.items.len == 0 and emptyPlaceholder.len > 0:
+      result.rowKeys.add ""

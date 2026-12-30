@@ -106,7 +106,9 @@ proc initBackupManagerState*(
   result.items = initBackupManagerEntries(dirs)
 
 proc refresh*(state: BackupManagerState) =
-  ## Refresh the backup entries list
+  ## Refresh the backup entries list. The selection stays on its backup, or on
+  ## its row when that is gone.
+  let selected = state.getSelectedItem
   let dirs = backupDirsOf(state.baseBackupDir, state.source)
   state.backupDir =
     if dirs.len > 0:
@@ -114,12 +116,11 @@ proc refresh*(state: BackupManagerState) =
     else:
       ""
   state.items = initBackupManagerEntries(dirs)
-  # Clamp selectedIndex to valid range
-  if state.items.len > 0:
-    if state.selectedIndex >= state.items.len:
-      state.selectedIndex = state.items.len - 1
-  else:
-    state.selectedIndex = 0
+  state.keepSelection(
+    selected,
+    proc(a, b: BackupEntry): bool =
+      a.fullPath == b.fullPath,
+  )
 
 proc formatTimestamp*(dt: DateTime): string =
   ## Format a DateTime for display
@@ -187,4 +188,6 @@ proc createBackupManagerTextBuffer*(state: BackupManagerState): TextBuffer =
     "-- Backup Manager: " & state.sourceFilePath & " --",
     formatLine,
     emptyPlaceholder = "No backup files found",
+    keyOf = proc(entry: BackupEntry): string =
+      entry.fullPath,
   )

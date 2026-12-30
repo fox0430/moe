@@ -42,7 +42,6 @@ import
   unicode_utils,
   command_completion,
   diff_viewer,
-  filetree,
   color,
   window_manager,
   popup_render,
@@ -239,8 +238,7 @@ proc syncFileTreeBuffer(e: Editor, window: EditorWindow) =
   let ftState = window.modeState.fileTree
   if ftState.width != window.viewport.width:
     ftState.width = window.viewport.width
-    window.setView(ftState.createFileTreeTextBuffer(e.config.filer.showIcons))
-    ftState.needsBufferRefresh = false
+    e.showFileTree(window)
 
 proc commandAreaTopY(area: Rect, e: Editor): int =
   ## Top row of the command-line area, grown or not.

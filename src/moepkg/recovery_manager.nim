@@ -83,14 +83,16 @@ proc initRecoveryManagerState*(
   initRecoveryManagerState(newRecoveryIndex(baseDir), sourceFilePath, buffers)
 
 proc refresh*(state: RecoveryManagerState, buffers: openArray[TextBuffer]) =
-  ## Re-read the preserved copies, keeping the selection in range.
+  ## Re-read the preserved copies. The selection stays on its copy, or on its
+  ## row when that is gone.
+  let selected = state.getSelectedItem
   state.index.refresh()
   state.items = collectEntries(state.index, state.sourceFilePath, buffers)
-  if state.items.len > 0:
-    if state.selectedIndex >= state.items.len:
-      state.selectedIndex = state.items.high
-  else:
-    state.selectedIndex = 0
+  state.keepSelection(
+    selected,
+    proc(a, b: RecoveryEntry): bool =
+      a.copyPath == b.copyPath,
+  )
 
 proc formatTimestamp*(t: Option[Time]): string =
   ## Local time: the user compares it against their memory of the crash.
@@ -213,4 +215,6 @@ proc createRecoveryManagerTextBuffer*(state: RecoveryManagerState): TextBuffer =
     proc(entry: RecoveryEntry): string =
       entry.formatLine(withPath),
     emptyPlaceholder = "No preserved work found",
+    keyOf = proc(entry: RecoveryEntry): string =
+      entry.copyPath,
   )

@@ -518,6 +518,94 @@ proc refreshRows*(b: TextBuffer, spans: openArray[LineEdit]): Result[(), string]
   b.shiftLineArraysUnmarked(change)
   ok(())
 
+proc keyedChanges(
+    b: TextBuffer, oldLines, newLines, newKeys: openArray[string]
+): seq[BufferChange] =
+  ## The changes that turn the listing `b` into `newLines`, its rows told apart
+  ## by key: first the rows that come and go, then new text on those that stay.
+  var
+    spans = diffLines(b.rowKeys, newKeys).hunks
+    rewritten: seq[LineHunk]
+    oldRow, newRow = 0
+
+  template keepRowsTo(endRow: int) =
+    while oldRow < endRow:
+      if oldLines[oldRow] != newLines[newRow]:
+        rewritten.add LineHunk(
+          start: newRow, oldText: @[oldLines[oldRow]], newText: @[newLines[newRow]]
+        )
+      inc oldRow
+      inc newRow
+
+  for span in spans.mitems:
+    keepRowsTo(span.start)
+    # The diff inserts keys; the rows get their text.
+    for line in span.insert.mitems:
+      line = newLines[newRow]
+      inc newRow
+    oldRow += span.delete
+  keepRowsTo(oldLines.len)
+
+  # Never refused: the spans are the listing's own rows.
+  let moved = b.hunksOf(spans, pastReadOnly = true).valueOr(@[])
+  if moved.len > 0:
+    result.add BufferChange(
+      kind: ckReplaceLines, replaceLinesHunks: moved, replaceLinesRows: rrRewrite
+    )
+  if rewritten.len > 0:
+    result.add BufferChange(
+      kind: ckReplaceLines, replaceLinesHunks: rewritten, replaceLinesRows: rrKeep
+    )
+
+proc unkeyedChanges(
+    b: TextBuffer, oldLines, newLines: openArray[string]
+): seq[BufferChange] =
+  ## `keyedChanges` for rows only their text tells apart.
+  let diff = diffLines(oldLines, newLines)
+  if diff.hunks.len == 0:
+    return
+  # Rows given new text one for one are the same rows, however it differs.
+  let keepsRows = not diff.coarse or oldLines.len == newLines.len
+  result.add BufferChange(
+    kind: ckReplaceLines,
+    # Never refused: the hunks are the text's own.
+    replaceLinesHunks: b.hunksOf(diff.hunks, pastReadOnly = true).valueOr(@[]),
+    replaceLinesRows: (if keepsRows: rrKeep else: rrRewrite),
+  )
+
+proc refreshListing*(b, fresh: TextBuffer) =
+  ## Make the listing `b` show what `fresh`, the same listing built again, does.
+  ## Past read-only, with no undo and no change to save. What is kept by row
+  ## follows the rows both hold, by `rowKeys` when both have them. Takes
+  ## `fresh`'s text, so drop `fresh` after.
+  var oldLines, newLines: seq[string]
+  for line in b.lines:
+    oldLines.add line
+  for line in fresh.lines:
+    newLines.add line
+  let
+    keyed = b.rowKeys.len == oldLines.len and fresh.rowKeys.len == newLines.len
+    # Read before the text goes.
+    changes =
+      if keyed:
+        b.keyedChanges(oldLines, newLines, fresh.rowKeys)
+      else:
+        b.unkeyedChanges(oldLines, newLines)
+  if changes.len > 0:
+    # The text whole, not the hunks written: a PieceTable keeps all it is given.
+    b.takeTextOf(fresh)
+    b.savedTextId = b.textId
+    for change in changes:
+      b.followChange(change, AllFollowers - {efSemantic, efLineArrays})
+      b.shiftLineArraysUnmarked(change)
+  b.rowKeys = fresh.rowKeys
+  # The colors are the listing's own, not parsed from its text.
+  if b.highlight.colorSegments != fresh.highlight.colorSegments:
+    inc b.decorationVersion
+  b.highlight = fresh.highlight
+  b.language = fresh.language
+  b.highlightNeedsUpdate = fresh.highlightNeedsUpdate or b.syntaxOverride.isSome
+
 proc replaceLinesNoUndo*(
     b: TextBuffer, start, delete: int, lines: openArray[string]
 ): Option[NoUndoSwap] =

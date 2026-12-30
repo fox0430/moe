@@ -22,7 +22,7 @@
 ## never registered as a buffer, so it cannot be listed, switched to, or left
 ## behind, and ending the viewer leaves the window's tab as it was.
 
-import std/[unittest, os, options, strutils, times, monotimes, tempfiles]
+import std/[unittest, os, options, sequtils, strutils, times, monotimes, tempfiles]
 
 import pkg/[results, celina]
 
@@ -121,7 +121,9 @@ suite "Split viewer - covers a split of the active tab":
     check dupWin.mode == EditorMode.Help
     check dupWin.viewerEntry.get.kind == mskHelp
     check dupWin.tabBufferId == fileBuf.id
-    check dupWin.buffer == listing
+    # Its own copy, which redrawing the other leaves alone.
+    check dupWin.buffer != listing
+    check toSeq(dupWin.buffer.lines) == toSeq(listing.lines)
     check dupWin.cursor == BufferPosition(line: 3, column: 0)
     check e.buffers.len == buffersBefore
     # Each window has its own selection.
@@ -149,19 +151,23 @@ suite "Split viewer - covers a split of the active tab":
     require dupWin != debugWin
     require dupWin.mode == EditorMode.Debug
 
-    let (before, dupBefore) = (debugWin.buffer, dupWin.buffer)
+    let (before, dupBefore) =
+      (debugWin.buffer.contentVersion, dupWin.buffer.contentVersion)
+    # A row of what it lists changes.
+    e.addToJumpList(JumpPosition(bufferId: e.commandTab().id, line: 1))
     e.state.timing.lastDebugUpdate = MonoTime()
     e.maybeUpdateDebugBuffer()
-    check debugWin.buffer != before
-    check dupWin.buffer != dupBefore
+    check debugWin.buffer.contentVersion != before
+    check dupWin.buffer.contentVersion != dupBefore
 
     # Closing one copy leaves the other refreshing.
     e.run(HandlerResult(kind: hrDebugViewerQuit))
     require dupWin notin e.windowManager.windows
-    let after = debugWin.buffer
+    let after = debugWin.buffer.contentVersion
+    e.addToJumpList(JumpPosition(bufferId: e.commandTab().id, line: 0))
     e.state.timing.lastDebugUpdate = MonoTime()
     e.maybeUpdateDebugBuffer()
-    check debugWin.buffer != after
+    check debugWin.buffer.contentVersion != after
 
   test ":vsplit from Visual in the viewer copies the listing, not the selection":
     let (e, path) = editorOnFile("moe_sv_vsplit_visual.txt")
@@ -309,7 +315,6 @@ suite "Split viewer - ending it":
     check e.buffers.len == buffersBefore
 
   test "a refreshed viewer ends as cleanly":
-    # Refreshing swaps in a new listing.
     let (e, path) = editorOnFile("moe_sv_refreshed.txt")
     defer:
       removeFile(path)
@@ -319,7 +324,7 @@ suite "Split viewer - ending it":
     let logWin = e.activeWindow
     let first = logWin.buffer
     e.run(HandlerResult(kind: hrLogViewerRefresh))
-    require logWin.buffer != first
+    require logWin.buffer == first
 
     e.run(HandlerResult(kind: hrBuffer, bufferArg: $fileBuf.id.int))
 

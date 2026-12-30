@@ -862,7 +862,7 @@ suite "Editor - going to another buffer is a jump, as Vim's setpcmark":
       # A buffer more, so the listing is built again.
       discard e.addEmptyBuffer()
       e.syncBufferListings()
-      check e.activeWindow.buffer.id != listing
+      check e.activeWindow.buffer.id == listing
       check e.activeWindow.shownBufferId == listing
       check e.lastJump.bufferId == listing
       e.closeLiveViewer()
@@ -874,6 +874,9 @@ suite "Editor - going to another buffer is a jump, as Vim's setpcmark":
       let e = createTestEditor()
       check e.editFile(a).isOk
       let aId = e.activeWindow.tabBufferId
+      # Rows enough for the jump to be on one.
+      discard e.addEmptyBuffer()
+      discard e.addEmptyBuffer()
       let bmState = newBufferManagerState()
       bmState.updateEntries(e.getBufferInfos(aId))
       check e.enterViewerMode(
@@ -885,7 +888,9 @@ suite "Editor - going to another buffer is a jump, as Vim's setpcmark":
       let listing = e.activeWindow.shownBufferId
       e.activeWindow.cursor = BufferPosition(line: 1, column: 0)
       e.addToJumpList(e.state.jumpHere)
-      e.activeWindow.setView(newTextBuffer("x\ny\nz"))
+      let view = e.activeWindow.buffer
+      check view.len == 3
+      e.activeWindow.redrawListing(newListingBuffer(view[0] & "\n" & view[1] & "\nz"))
       e.activeWindow.cursor = BufferPosition(line: 2, column: 0)
       check e.state.jumpList.walkBack(e.state.jumpHere) == jwMoved
       # The same listing: Ctrl-o moves the cursor in it.
@@ -960,16 +965,21 @@ suite "Editor - going to another buffer is a jump, as Vim's setpcmark":
       ).isOk
       let origin = e.activeWindow
       let listing = origin.shownBufferId
-      # Redrawn, so the view is no longer the buffer it opened with.
-      origin.setView(bmState.createBufferManagerTextBuffer())
+      origin.redrawListing(bmState.createBufferManagerTextBuffer())
+      check origin.buffer.id == listing
       origin.cursor = BufferPosition(line: 1, column: 0)
       e.addToJumpList(e.state.jumpHere)
       check e.splitViewer(vpHSplit).isOk
       let copy = e.activeWindow
       check copy != origin
-      check copy.shownBufferId == listing
-      check copy.jumps == origin.jumps
-      check e.lastJump == JumpPosition(bufferId: listing, line: 1)
+      # The copy's listing is its own, and so are its jumps into it.
+      let copied = copy.shownBufferId
+      check copied == copy.buffer.id
+      check copied != listing
+      check copy.jumps.len == origin.jumps.len
+      check not copy.jumps.list.anyIt(it.bufferId == listing)
+      check origin.jumps.list[^1].bufferId == listing
+      check e.lastJump == JumpPosition(bufferId: copied, line: 1)
 
   test ":vsplit file from a viewer leaves its listing to the window split":
     filesOnDisk("moe_jump_listing_split_file"):

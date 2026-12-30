@@ -40,6 +40,8 @@ type
 
   FileTreeState* = ref object
     rootPath*: string
+    drawnRoot*: string
+      ## The root the rows were last built for: another one is another listing.
     rootNodes*: seq[FileTreeNode]
     flatList*: seq[FileTreeNode] # Flattened visible nodes
     selectedIndex*: int

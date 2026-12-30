@@ -90,7 +90,6 @@ proc processViewerResult*(e: Editor, r: HandlerResult): bool =
     e.leaveViewerMode(mskFiler)
     return true
   of hrLogViewerRefresh:
-    # Refresh log viewer content by creating new buffer with updated content
     let activeWin = e.activeWindow
     if activeWin.modeState.kind == mskLogViewer:
       let logLines =
@@ -104,14 +103,10 @@ proc processViewerResult*(e: Editor, r: HandlerResult): bool =
           logLines.join("\n")
         else:
           ""
-      # Create new buffer with updated content
-      let newBuffer = newListingBuffer(logContent)
-      # Replace the window's buffer
-      activeWin.setView(newBuffer)
-      # Clamp cursor if needed
-      let maxLine = max(0, newBuffer.len - 1)
-      if e.activeWindow.cursor.line > maxLine:
-        e.activeWindow.cursor.line = maxLine
+      activeWin.redrawListing(newListingBuffer(logContent))
+      let maxLine = max(0, activeWin.buffer.len - 1)
+      if activeWin.cursor.line > maxLine:
+        activeWin.cursor.line = maxLine
       e.state.statusMessage = "Log refreshed"
     return true
   of hrHelpViewerQuit:
@@ -440,7 +435,7 @@ proc processViewerResult*(e: Editor, r: HandlerResult): bool =
         win.modeState = ModeState(kind: mskRecoveryManager, recoveryManager: openState)
         let view = openState.createRecoveryManagerTextBuffer()
         if scope == shown:
-          win.setView(view)
+          win.redrawListing(view)
         else:
           # Another file's copies: another listing.
           win.switchListing(view)

@@ -120,9 +120,13 @@ proc moveToLast*(state: FilerState) =
   state.selectedIndex = max(0, state.entries.len - 1)
 
 proc toggleHidden*(state: FilerState) =
-  ## Toggle display of hidden files
+  ## Toggle display of hidden files. The selection stays on its entry, or on
+  ## its row when that is hidden now.
+  let selected = state.getSelectedEntry()
   state.showHidden = not state.showHidden
   state.refresh()
+  if selected.isSome:
+    state.selectEntry(selected.get.name)
 
 proc enterDirectory*(state: FilerState, path: string): bool =
   ## Enter a directory, returns true if successful
@@ -343,6 +347,10 @@ proc createFilerTextBuffer*(state: FilerState, showIcons: bool): TextBuffer =
     content.add(line)
 
   result = newListingBuffer(content)
+  for entry in state.entries:
+    result.rowKeys.add entry.name
+  if state.entries.len == 0:
+    result.rowKeys.add ""
   result.isUtilityBuffer = true
   result.highlightNeedsUpdate = false
   result.language = langNone

@@ -138,7 +138,7 @@ proc refreshFilerBuffer*(e: Editor, win: EditorWindow) =
     if moved:
       win.switchListing(view)
     else:
-      win.setView(view)
+      win.redrawListing(view)
     filer.needsBufferRefresh = false
 
 proc processFileResult*(e: Editor, r: HandlerResult, activeBuffer: TextBuffer): bool =

@@ -90,6 +90,8 @@ proc createBufferManagerTextBuffer*(state: BufferManagerState): TextBuffer =
     lines.add sanitizeForDisplay(entry.name)
 
   result = newListingBuffer(lines.join("\n"))
+  for entry in state.items:
+    result.rowKeys.add $entry.number
   result.isUtilityBuffer = true
   result.highlightNeedsUpdate = false
 

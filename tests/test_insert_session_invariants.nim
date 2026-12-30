@@ -125,7 +125,7 @@ proc countCalls(code: string, name: string): int =
 proc matchWindowViewReplace(code: string): int =
   ## Calls that replace what a window shows. `viewBuffer` has no setter, so
   ## these three are the only way in. `retabTo` moves the tab under a view that
-  ## stays put, so it abandons nothing.
+  ## stays put, and `redrawListing` keeps the view, so they abandon nothing.
   code.countCalls("setTab") + code.countCalls("setView") +
     code.countCalls("switchListing")
 
@@ -186,28 +186,21 @@ let Invariants = @[
       # `syncTerminalView` site (Terminal windows hold no Insert session) and
       # the two `syncTabView` arms (a viewer resuming holds no session).
       ("moepkg/editor_window_tab.nim", 4),
-      ("moepkg/editor_frame.nim", 1),
       # Entry onto the listing, and onto another one when opened again over
       # itself (its exits go through `syncTabView`).
       ("moepkg/viewer_mode.nim", 2),
-      ("moepkg/command_handlers/backup_ops.nim", 4),
-      # Recovery viewer list rebuild (read-only viewer, no session).
-      ("moepkg/command_handlers/recovery_ops.nim", 1),
-      # The log viewer's refresh, the re-read or re-scope of an open recovery
-      # list, and the diff viewer's quit back to its backup manager (read-only
-      # viewers).
-      ("moepkg/command_handlers/viewer_ops.nim", 4),
-      # Buffer and bookmark listing rebuilds (read-only viewers).
-      ("moepkg/buffer_listings.nim", 1),
-      # Filer / FileTree listing rebuilds. These were invisible to the old
-      # line-based `.buffer =` matcher because the RHS sat on the next line.
-      ("moepkg/command_handlers/result_processor.nim", 1),
-      ("moepkg/command_handlers/file_ops.nim", 2),
-      # FileTree buffer rebuild on resize (read-only viewer, no session).
-      ("moepkg/editor_render_views.nim", 1),
-      # Diff viewer redraw, in the same layout or the other (read-only viewer,
-      # no session).
+      # From the backup manager to a diff (read-only viewers).
+      ("moepkg/command_handlers/backup_ops.nim", 1),
+      # The re-scope of an open recovery list, and the diff viewer's quit back
+      # to its backup manager (read-only viewers).
+      ("moepkg/command_handlers/viewer_ops.nim", 2),
+      # The Filer in another directory (read-only viewer).
+      ("moepkg/command_handlers/file_ops.nim", 1),
+      # The diff viewer in its other layout, and the FileTree on another root
+      # (both read-only, no session).
       ("moepkg/editor_window_layout.nim", 2),
+      # `redrawListing` on a view that is no listing, which no viewer holds.
+      ("moepkg/types.nim", 1),
     ],
   ),
   Invariant(
