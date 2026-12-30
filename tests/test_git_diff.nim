@@ -1112,6 +1112,65 @@ exec """ & quoteShell(realGit) &
         leftovers.add(path)
     check leftovers.len == 0
 
+  when defined(posix):
+    test "a shell that keeps > from replacing files still gives a diff":
+      let testFile = testDir / "noclobber.txt"
+      writeFile(testFile, "line 1\n")
+      require execCmdEx("git add noclobber.txt", workingDir = testDir).exitCode == 0
+      require execCmdEx("git commit -m init", workingDir = testDir).exitCode == 0
+      let buf = newTextBuffer()
+      check buf.loadFile(testFile).isOk
+      discard buf.insertText(BufferPosition(line: 0, column: 0), "changed ")
+
+      # Read where sh is bash.
+      let
+        had = existsEnv("SHELLOPTS")
+        old = getEnv("SHELLOPTS")
+      putEnv("SHELLOPTS", "noclobber")
+      defer:
+        if had:
+          putEnv("SHELLOPTS", old)
+        else:
+          delEnv("SHELLOPTS")
+      let started = startGitDiffFromBufferAsync(buf)
+      require started.isOk
+      var done = none(Result[GitDiffInfo, string])
+      for _ in 0 ..< 500:
+        done = checkGitDiffComplete(started.get)
+        if done.isSome:
+          break
+        sleep(10)
+      require done.isSome
+      require done.get.isOk
+      check done.get.get.lines.len == 1
+
+    test "the temp files are for the user alone, whatever the umask":
+      let testFile = testDir / "private.txt"
+      writeFile(testFile, "line 1\n")
+      require execCmdEx("git add private.txt", workingDir = testDir).exitCode == 0
+      require execCmdEx("git commit -m init", workingDir = testDir).exitCode == 0
+      let buf = newTextBuffer()
+      check buf.loadFile(testFile).isOk
+      discard buf.insertText(BufferPosition(line: 0, column: 0), "changed ")
+
+      let old = umask(0)
+      defer:
+        discard umask(old)
+      let started = startGitDiffFromBufferAsync(buf)
+      require started.isOk
+      let diffProc = started.get
+      defer:
+        abandonGitDiffProcess(diffProc)
+      # All three are there from the start of the last stage to its last poll.
+      for _ in 0 ..< 500:
+        require checkGitDiffComplete(diffProc).isNone
+        if diffProc.stage == gdsGitDiff:
+          break
+        sleep(10)
+      require diffProc.stage == gdsGitDiff
+      for path in [diffProc.tempOriginal, diffProc.tempModified, diffProc.tempDiffOut]:
+        check getFilePermissions(path) == {fpUserRead, fpUserWrite}
+
   test "the buffer is written before the first child starts":
     # The diff is of the text when the pipeline started, and the copy is not
     # held while the git children run.
