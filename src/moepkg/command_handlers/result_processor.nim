@@ -95,8 +95,6 @@ proc modeSwitchEntry(mode: EditorMode): Option[HandlerResult] =
   case mode
   of EditorMode.Filer:
     some(HandlerResult(kind: hrEnterFiler, enterFilerPath: none(string)))
-  of EditorMode.BufferManager:
-    some(HandlerResult(kind: hrEnterBufferManager))
   of EditorMode.BookmarkManager:
     some(HandlerResult(kind: hrEnterBookmarkManager))
   of EditorMode.BackupManager:
@@ -1021,13 +1019,19 @@ proc runRuntimeCommand(
 proc runViewCommand(
     manager: HandlerManager,
     editor: Editor,
-    command: registry.Command,
+    mapping: RuntimeKeyMapping,
     lhsKeys: seq[KeyInput],
 ): ReplayOutcome =
   ## Run the command `lhsKeys` are mapped to in a listing, as a key bound to it
-  ## in Normal mode runs it.
+  ## in Normal mode runs it. A listing's built-in Escape first ends a count or a
+  ## register name, as Normal mode's does; the user's mapping takes it.
+  let combos = lhsKeys.combos
   editor.state.pendingInput.macroState.fetchTypedKeys(lhsKeys.recorded)
-  let r = manager.runMappedCommand(editor, command, lhsKeys.combos)
+  if not mapping.ofView and combos == @[KeyCombo(isSpecial: true, special: skEscape)] and
+      editor.state.cancelPendingCommand(editor.keyRouter.registry):
+    editor.state.lastKeyWasEscape = false
+    return roContinue
+  let r = manager.runMappedCommand(editor, mapping.command, combos)
   result = processReplayedResult(editor, r, editor.activeBuffer)
   editor.enforceModePolicy()
 
@@ -1044,7 +1048,7 @@ proc runMapping(
     if editor.state.mode == EditorMode.Normal and not editor.state.hasOverlay:
       # A listing's, or one of Normal mode that goes on from a listing's. The
       # others of Normal mode are in its bindings.
-      some(manager.runViewCommand(editor, mapping.command, lhsKeys))
+      some(manager.runViewCommand(editor, mapping, lhsKeys))
     else:
       editor.runRuntimeCommand(mapping, lhsKeys)
   of rmkKeySequence:
@@ -1119,7 +1123,8 @@ proc letHeldKeysGo*(
 proc cancelEndsCommand(e: Editor, keyCombo: KeyCombo): bool =
   ## Escape and Ctrl-C end an operator before a Normal mode mapping can take
   ## them: Vim maps an operator's motion with omap, which moe has none of.
-  ## After a count or a register name, a mapping takes them.
+  ## After a count or a register name, a mapping takes them, but for a listing's
+  ## built-in Escape (`runViewCommand`).
   keyCombo.isEscOrCtrlC and e.state.mode == EditorMode.Normal and
     e.state.pendingInput.pendingOperator.isSome
 

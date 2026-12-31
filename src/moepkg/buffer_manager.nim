@@ -22,14 +22,13 @@
 
 import std/[options, strutils]
 
-import buffer/core, list_viewer, unicode_utils, highlight, color
+import buffer/core, unicode_utils, highlight, color
 import types/buffer_manager_types
 
 export buffer_manager_types
-export list_viewer
 
 proc newBufferManagerState*(): BufferManagerState =
-  BufferManagerState(items: @[], selectedIndex: 0)
+  BufferManagerState()
 
 proc toBufferInfo*(buf: TextBuffer, isActive: bool): BufferInfo =
   ## Build a `BufferInfo` from a live buffer; the one field mapping.
@@ -59,27 +58,29 @@ proc initBufferManagerEntries*(bufferInfos: seq[BufferInfo]): seq[BufferEntry] =
   if result.len == 0:
     result.add(BufferEntry(number: 0, name: "No Name", modified: false, active: true))
 
-proc setEntries*(state: BufferManagerState, entries: seq[BufferEntry]) =
-  ## Replace the entries. The selection stays on its buffer; if that is gone, on
-  ## its row.
-  let selected = state.getSelectedItem
-  state.items = entries
-  state.keepSelection(
-    selected,
-    proc(a, b: BufferEntry): bool =
-      a.number == b.number,
-  )
-
 proc updateEntries*(state: BufferManagerState, bufferInfos: seq[BufferInfo]) =
   ## Update the entries from buffer information.
-  state.setEntries(initBufferManagerEntries(bufferInfos))
+  state.items = initBufferManagerEntries(bufferInfos)
 
-proc selectActive*(state: BufferManagerState) =
-  ## Select the current buffer's entry.
+proc entryAt*(state: BufferManagerState, row: int): Option[BufferEntry] =
+  if row in 0 ..< state.items.len:
+    some(state.items[row])
+  else:
+    none(BufferEntry)
+
+proc rowOf*(state: BufferManagerState, entry: Option[BufferEntry], row: int): int =
+  ## The row `entry`'s buffer is on now; if that is gone, `row` or the last one.
+  if entry.isSome:
+    for i, item in state.items:
+      if item.number == entry.get.number:
+        return i
+  clamp(row, 0, max(0, state.items.high))
+
+proc activeRow*(state: BufferManagerState): int =
+  ## The current buffer's row, or the first.
   for i, entry in state.items:
     if entry.active:
-      state.selectedIndex = i
-      return
+      return i
 
 proc createBufferManagerTextBuffer*(state: BufferManagerState): TextBuffer =
   ## Create a TextBuffer from buffer manager entries for rendering via the

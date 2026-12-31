@@ -1525,7 +1525,7 @@ suite "updateForFrame - paren and word under the cursor":
       word = listing.getLine(row).getWordAtPosition(0)
     require word != listing.getLine(e.cursor.line).getWordAtPosition(0)
 
-    win.modeState.bufferManager.selectedIndex = row
+    e.cursor = BufferPosition(line: row, column: 0)
     discard e.updateForFrame(frameBuffer)
 
     check e.cursor.line == row

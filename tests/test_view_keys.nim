@@ -20,18 +20,22 @@
 ## The mappings of one listing shown in Normal mode, ahead of Normal's, as Vim's
 ## `<buffer>` ones.
 
-import std/[algorithm, unittest, options, sequtils, tables]
+import std/[algorithm, unittest, options, sequtils, strutils, tables]
 
-import pkg/parsetoml
+import pkg/[parsetoml, results]
 
 import
   ../src/moepkg/[
-    buffer, config, config_loader, editor, editor_display, editor_init, editor_redraw,
-    handler, help_viewer, key_bindings, key_router, registers, status_line,
-    macro_recording, message_log, modes, pending_input, types,
+    buffer, buffer_listings, config, config_loader, editor, editor_buffers,
+    editor_display, editor_init, editor_redraw, handler, help_viewer, key_bindings,
+    key_router, registers, status_line, macro_recording, message_log, modes,
+    pending_input, types,
   ]
 import ../src/moepkg/command_handlers/[handler_result, result_processor]
 import ../src/moepkg/config_loader/keymapping
+from ../src/moepkg/command_handlers/editor_ops import
+  toggleFileTree, focusFileTreeWindow
+from ../src/moepkg/editor_window_layout import gutterWidth
 
 proc press(e: Editor, keys: string) =
   for key in parseKeyString(keys):
@@ -51,6 +55,9 @@ proc openHelp(e: Editor) =
 
 proc showsHelp(e: Editor): bool =
   e.activeWindow.modeState.kind == mskHelp
+
+proc showsBuffers(e: Editor): bool =
+  e.activeWindow.modeState.kind == mskBufferManager
 
 proc showsLog(e: Editor): bool =
   e.activeWindow.modeState.kind == mskLogViewer
@@ -461,6 +468,280 @@ suite "The log viewer in Normal mode":
     check e.state.beepCount > beeps
     check first.getLine(0) == "one two"
 
+suite "The buffer manager in Normal mode":
+  setup:
+    let e = editorOnText()
+    let first = e.activeBuffer
+    for name in ["/dir/alpha.nim", "/dir/beta.nim", "/dir/gamma.nim"]:
+      let buffer = newTextBuffer("text of " & name)
+      buffer.takeName(name)
+      e.addBuffer(buffer)
+    let buffers {.used.} = e.buffers
+    discard e.processResult(HandlerResult(kind: hrEnterBufferManager), first)
+    require e.showsBuffers
+    require e.state.mode == EditorMode.Normal
+    require e.activeBuffer.len == 4
+
+  proc search(e: Editor, prompt, pattern: string) =
+    e.press(prompt)
+    for c in pattern:
+      discard e.handleKeyCombo(KeyCombo(isSpecial: false, char: $c))
+    e.press("Enter")
+
+  test "it starts on the current buffer":
+    e.press("j Enter")
+    require e.activeBuffer == buffers[1]
+    discard e.processResult(HandlerResult(kind: hrEnterBufferManager), e.activeBuffer)
+    check e.cursor == BufferPosition(line: 1, column: 0)
+
+  test "Normal's keys move with a count, select and yank":
+    e.press("2 j w")
+    check e.cursor.line == 2
+    check e.cursor.column > 0
+    e.press("$ y b")
+    check e.showsBuffers
+    e.press("0 V k y")
+    check e.state.mode == EditorMode.Normal
+    check e.state.registers.getNoNamedRegister().getLines.len == 2
+    check e.showsBuffers
+
+  test "nothing changes the text":
+    let before = e.activeBuffer.contentVersion
+    for keys in ["d d", "x", "i", "R", "p", "u", "J", "> >", "d D"]:
+      checkpoint keys
+      e.press(keys)
+      check e.state.mode == EditorMode.Normal
+      check e.activeBuffer.contentVersion == before
+    check e.showsBuffers
+    check e.buffers.len == 4
+
+  test "Enter and o show the buffer under the cursor":
+    for key in ["Enter", "o"]:
+      checkpoint key
+      e.press("g g 2 j w " & key)
+      check not e.showsBuffers
+      check e.activeBuffer == buffers[2]
+      discard e.processResult(HandlerResult(kind: hrEnterBufferManager), e.activeBuffer)
+
+  test "D deletes the buffer under the cursor, which stays on the row":
+    let listing = e.activeBuffer
+    e.press("j D")
+    check buffers[1] notin e.buffers
+    check e.activeBuffer == listing
+    check listing.len == 3
+    check e.cursor.line == 1
+    e.press("G D")
+    check buffers[3] notin e.buffers
+    check e.cursor.line == listing.len - 1
+    check e.cursor.column <= max(0, listing.getLineLen(e.cursor.line) - 1)
+
+  test "on a closed fold the keys take the row shown for it":
+    for key in ["o", "D"]:
+      checkpoint key
+      e.press("g g j V j z f z o g g 2 j z c")
+      require e.activeBuffer.foldState.getCollapsedFoldAt(2).isSome
+      require e.cursor.line == 2
+      e.press(key)
+      if key == "o":
+        check e.activeBuffer == buffers[1]
+        discard e.processResult(HandlerResult(kind: hrEnterBufferManager), first)
+      else:
+        check buffers[1] notin e.buffers
+        check buffers[2] in e.buffers
+
+  test "in Visual mode the keys are Visual's own":
+    e.press("j v o Enter")
+    check e.showsBuffers
+    check e.state.mode == EditorMode.Visual
+    e.press("Escape")
+    check e.showsBuffers
+    check e.state.mode == EditorMode.Normal
+
+  test "rows that go end Visual mode, and a new mark does not":
+    e.press("j v")
+    check buffers[3].insertText(BufferPosition(line: 0, column: 0), "x").isOk
+    e.syncBufferListings()
+    check e.state.mode == EditorMode.Visual
+    check e.closeBuffer(buffers[1].id).isOk
+    e.syncBufferListings()
+    check e.showsBuffers
+    check e.state.mode == EditorMode.Normal
+
+  test "rows that go end a command waiting for keys, and a new mark does not":
+    for keys in ["y", "v i", "5"]:
+      checkpoint keys
+      let gone = newTextBuffer("gone")
+      e.addBuffer(gone)
+      let last = newTextBuffer("last")
+      e.addBuffer(last)
+      e.syncBufferListings()
+      e.press("G " & keys)
+      require e.state.pendingInput.isActive(e.keyRouter.registry)
+      check last.insertText(BufferPosition(line: 0, column: 0), "x").isOk
+      e.syncBufferListings()
+      check e.state.pendingInput.isActive(e.keyRouter.registry)
+      check e.closeBuffer(gone.id).isOk
+      e.syncBufferListings()
+      check not e.state.pendingInput.isActive(e.keyRouter.registry)
+      check e.state.mode == EditorMode.Normal
+      check e.cursor.line == e.activeBuffer.len - 1
+      e.press("k")
+      check e.cursor.line == e.activeBuffer.len - 2
+
+  test "rows that go end a drag, begun or only pressed":
+    e.config.standard.mouse = true
+    e.state.showTabLine = false
+    e.activeWindow.viewport =
+      ViewPort(x: 0, y: 0, width: 80, height: 24, topLine: 0, leftCell: 0)
+    for dragged in [false, true]:
+      checkpoint $dragged
+      let gone = newTextBuffer("gone")
+      e.addBuffer(gone)
+      e.addBuffer(newTextBuffer("last"))
+      e.syncBufferListings()
+      let
+        x = e.activeWindow.viewport.x + e.gutterWidth(e.activeWindow)
+        y = e.activeWindow.viewport.y
+        row = e.activeBuffer.len - 1
+      check e.handlePointerInput(initPointerInput(y + row, x))
+      require e.cursor.line == row
+      if dragged:
+        check e.handlePointerInput(initPointerInput(y + row, x + 2, action = paDrag))
+        require e.state.mode == EditorMode.Visual
+      check e.closeBuffer(gone.id).isOk
+      e.syncBufferListings()
+      check not e.handlePointerInput(initPointerInput(y, x, action = paDrag))
+      check e.state.mode == EditorMode.Normal
+      check e.cursor.line == row - 1
+
+  test "a row added at the end leaves Visual mode and a command waiting for keys":
+    e.press("j V j")
+    e.addBuffer(newTextBuffer("added"))
+    e.syncBufferListings()
+    check e.activeBuffer.len == 5
+    check e.state.mode == EditorMode.VisualLine
+    check e.cursor.line == 2
+    e.press("Escape")
+    for keys in ["y", "v i", "5"]:
+      checkpoint keys
+      e.press("g g " & keys)
+      let mode = e.state.mode
+      e.addBuffer(newTextBuffer("added"))
+      e.syncBufferListings()
+      check e.state.pendingInput.isActive(e.keyRouter.registry)
+      check e.state.mode == mode
+      e.press("Escape")
+      if e.state.mode != EditorMode.Normal:
+        e.press("Escape")
+      require e.showsBuffers
+
+  test "a row added at the end leaves a drag":
+    e.config.standard.mouse = true
+    e.state.showTabLine = false
+    e.activeWindow.viewport =
+      ViewPort(x: 0, y: 0, width: 80, height: 24, topLine: 0, leftCell: 0)
+    let
+      x = e.activeWindow.viewport.x + e.gutterWidth(e.activeWindow)
+      y = e.activeWindow.viewport.y
+    check e.handlePointerInput(initPointerInput(y + 1, x))
+    e.addBuffer(newTextBuffer("added"))
+    e.syncBufferListings()
+    check e.handlePointerInput(initPointerInput(y + 2, x, action = paDrag))
+    check e.state.mode == EditorMode.Visual
+    check e.cursor.line == 2
+
+  test "a click on the marks is on the row's name":
+    e.config.standard.mouse = true
+    e.state.showTabLine = false
+    require e.gutterWidth(e.activeWindow) > 0
+    let vp = e.activeWindow.viewport
+    check e.handlePointerInput(initPointerInput(vp.y + 2, vp.x))
+    check e.cursor == BufferPosition(line: 2, column: 0)
+
+  test "a search finds the names, not the numbers, and is a jump":
+    let jumps = e.state.jumpList.list.len
+    e.search("/", "gamma")
+    check e.cursor == BufferPosition(line: 3, column: "/dir/".len)
+    check e.state.jumpList.list.len == jumps + 1
+    e.search("?", "^/dir/b")
+    check e.cursor == BufferPosition(line: 2, column: 0)
+    e.press("g g")
+    e.search("/", $buffers[3].id.int & ":")
+    check e.cursor.line == 0
+    check e.showsBuffers
+
+  test "q and Escape close it, to the file":
+    for key in ["q", "Escape"]:
+      checkpoint key
+      e.press("j " & key)
+      check not e.showsBuffers
+      check e.activeBuffer == first
+      check e.state.mode == EditorMode.Normal
+      discard e.processResult(HandlerResult(kind: hrEnterBufferManager), first)
+
+  test "Escape after an operator only cancels it":
+    e.press("d Escape")
+    check e.showsBuffers
+
+  test "Escape after a count or a register only cancels it":
+    for keys in ["5", "\" a", "\" a 5"]:
+      checkpoint keys
+      e.press("g g " & keys & " Escape")
+      check e.showsBuffers
+      check not e.state.pendingInput.isActive(e.keyRouter.registry)
+      e.press("j")
+      check e.cursor.line == 1
+    e.press("Escape")
+    check not e.showsBuffers
+
+  test "the user's mapping of Escape runs after a count":
+    e.map("Escape", "viewer-quit", mskBufferManager)
+    e.press("5 Escape")
+    check not e.showsBuffers
+
+  test "Enter and o refuse a count":
+    for key in ["Enter", "o"]:
+      e.state.statusMessage = ""
+      e.press("3 " & key)
+      check e.state.statusMessage == "A select count is not supported"
+      check e.showsBuffers
+
+  test "opened again from the FileTree sidebar, it stays as it is":
+    let
+      win = e.activeWindow
+      listing = e.activeBuffer
+    e.press("2 j")
+    e.toggleFileTree(none(string), e.activeBuffer)
+    require e.focusFileTreeWindow()
+    require e.activeWindow != win
+    discard e.processResult(HandlerResult(kind: hrEnterBufferManager), e.activeBuffer)
+    check e.activeWindow == win
+    check e.activeBuffer == listing
+    check e.cursor.line == 2
+
+  test "D refuses a count":
+    e.press("j 3 D")
+    check e.state.statusMessage == "A delete count is not supported"
+    check e.buffers.len == 4
+    e.press("D")
+    check e.buffers.len == 3
+
+  test "the status line names it BUFFERS, and Visual mode in it VISUAL":
+    check e.statusModeLabel == "BUFFERS"
+    e.press("v")
+    check e.statusModeLabel == "VISUAL"
+
+  test "its commands fail outside it":
+    e.press("q")
+    e.map("x", "buffer-manager-delete")
+    e.map("X", "buffer-manager-select")
+    for key in ["x", "X"]:
+      e.state.statusMessage = ""
+      e.press(key)
+      check e.state.statusMessage == "Not in the buffer manager"
+    check e.buffers.len == 4
+    check first.getLine(0) == "one two"
+
 suite "[KeyMapping.Help]":
   proc editorWith(toml: string): Editor =
     var vr = newValidationResult()
@@ -519,6 +800,18 @@ suite "[KeyMapping.Help]":
     e.press("x")
     check not e.showsLog
 
+  test "keys mapped in the buffer manager reach its own":
+    let e = editorWith(
+      "[BufferManager]\n\"C-c\" = \"Escape\"\nx = \"buffer-manager-delete\"\n"
+    )
+    e.addBuffer(newTextBuffer("more"))
+    discard e.processResult(HandlerResult(kind: hrEnterBufferManager), e.activeBuffer)
+    require e.showsBuffers
+    e.press("j x")
+    check e.buffers.len == 1
+    e.press("C-c")
+    check not e.showsBuffers
+
   test "mode_switch logviewer goes to the log already shown":
     let e = editorWith("[Normal]\n\"C-g\" = \"mode_switch logviewer\"\n")
     e.press("C-g")
@@ -528,9 +821,30 @@ suite "[KeyMapping.Help]":
     check e.showsLog
     check e.windowManager.windows.len == shown
 
+  test "mode_switch buffermanager leaves the list already shown as it is":
+    let e = editorWith(
+      "[Normal]\n\"C-g\" = \"mode_switch buffermanager\"\n" &
+        "[Visual]\n\"C-g\" = \"mode_switch buffermanager\"\n"
+    )
+    e.addBuffer(newTextBuffer("other"))
+    e.press("C-g")
+    require e.showsBuffers
+    let listing = e.activeBuffer
+    for keys in ["C-g", "v C-g"]:
+      checkpoint keys
+      e.press("g g j " & keys)
+      check e.activeBuffer == listing
+      check e.cursor.line == 1
+      check e.state.mode == EditorMode.Normal
+    e.press("q")
+    check not e.showsBuffers
+
   test "mode_switch to a listing opens it, from the other modes too":
     for (mode, view) in product(
-      @[@["Normal", "Insert", "Replace", "Visual"], @["help", "logviewer"]]
+      @[
+        @["Normal", "Insert", "Replace", "Visual"],
+        @["help", "logviewer", "buffermanager"],
+      ]
     )
         .mapIt((it[0], it[1])):
       checkpoint mode & " " & view
@@ -538,6 +852,7 @@ suite "[KeyMapping.Help]":
       # It does not go through the `:help` name, which can be redefined.
       e.commandLineParser.aliases.del "help"
       e.commandLineParser.aliases.del "log"
+      e.commandLineParser.aliases.del "buffermanager"
       let file = e.activeBuffer
       if mode == "Insert":
         e.press("3 i x")
@@ -546,7 +861,7 @@ suite "[KeyMapping.Help]":
       elif mode == "Visual":
         e.press("v")
       e.press("C-g")
-      check (if view == "help": e.showsHelp else: e.showsLog)
+      check cmpIgnoreCase(e.activeWindow.modeState.kind.viewName, view) == 0
       check e.state.mode == EditorMode.Normal
       check not file.inTransaction
       e.press("q")

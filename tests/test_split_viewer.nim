@@ -192,19 +192,19 @@ suite "Split viewer - covers a split of the active tab":
     let fileBuf = e.activeBuffer()
     let origWin = e.activeWindow
     e.run(HandlerResult(kind: hrEnterBufferManager))
-    require origWin.mode == EditorMode.BufferManager
+    require origWin.modeState.kind == mskBufferManager
 
     e.run(HandlerResult(kind: hrHSplit))
 
     let dupWin = e.activeWindow
     require dupWin != origWin
-    check dupWin.mode == EditorMode.BufferManager
+    check dupWin.modeState.kind == mskBufferManager
     check dupWin.viewerEntry.get.placement == vpHSplit
 
     e.run(HandlerResult(kind: hrBufferManagerQuit))
 
     check dupWin notin e.windowManager.windows
-    check origWin.mode == EditorMode.BufferManager
+    check origWin.modeState.kind == mskBufferManager
     e.focus(origWin)
     e.run(HandlerResult(kind: hrBufferManagerQuit))
     e.checkOnTab(origWin, fileBuf)
@@ -527,12 +527,13 @@ suite "In-place viewer - :bd":
     check e.editFile(lastPath).isOk
     let win = e.openBufferManager()
     let state = win.modeState.bufferManager
-    state.selectedIndex = win.listedIds.find(second.id.int)
-    require state.selectedIndex in 1 ..< win.listedIds.high
+    e.cursor = BufferPosition(line: win.listedIds.find(second.id.int), column: 3)
+    require e.cursor.line in 1 ..< win.listedIds.high
 
     e.run(HandlerResult(kind: hrBufferDelete, deleteBufferArg: $first.id.int))
 
-    check state.items[state.selectedIndex].number == second.id.int
+    check state.items[e.cursor.line].number == second.id.int
+    check e.cursor.column == 3
 
   test ":bd {number} rebinds the active window to the new listing":
     let (e, paths, first, _) = editorOnTwoFiles("moe_bd_bm_sync")
@@ -575,12 +576,11 @@ suite "In-place viewer - :bd":
         removeFile(path)
     let win = e.openBufferManager()
     let state = win.modeState.bufferManager
-    state.selectedIndex = state.items.high
+    e.cursor = BufferPosition(line: state.items.high, column: 0)
 
     e.run(HandlerResult(kind: hrBufferDelete, deleteBufferArg: $second.id.int))
 
-    check state.selectedIndex == state.items.high
-    check win.cursor.line == state.selectedIndex
+    check win.cursor.line == state.items.high
     check win.cursor.line < win.buffer.len
 
   test "a :vsplit refused for room keeps the viewer's selection":
@@ -950,7 +950,7 @@ suite "Split viewer - with a DiffViewer over it":
     require e.windowManager.windows.len == 1
 
     e.run(HandlerResult(kind: hrEnterBufferManager))
-    require win.mode == EditorMode.BufferManager
+    require win.modeState.kind == mskBufferManager
     e.run(HandlerResult(kind: hrBufferManagerQuit))
 
     e.checkOnTab(win, fileBuf)
@@ -1186,8 +1186,8 @@ suite "Split viewer - with the FileTree sidebar":
 
     check e.windowManager.windows.len == 3
     check e.activeWindow != win
-    check e.activeWindow.mode == EditorMode.BufferManager
-    check win.mode == EditorMode.BufferManager
+    check e.activeWindow.modeState.kind == mskBufferManager
+    check win.modeState.kind == mskBufferManager
     e.checkSidebar(tree)
 
   test "an in-place viewer from the sidebar covers the file window":
@@ -1201,7 +1201,7 @@ suite "Split viewer - with the FileTree sidebar":
 
     check e.windowManager.windows.len == 2
     check e.activeWindow == fileWin
-    check fileWin.mode == EditorMode.BufferManager
+    check fileWin.modeState.kind == mskBufferManager
     e.checkSidebar(tree)
 
   test "the filer from the sidebar starts in the file window's directory":
@@ -1387,7 +1387,7 @@ suite "Split viewer - with the FileTree sidebar":
     e.run(HandlerResult(kind: hrEnterBufferManager))
 
     check e.activeWindow == last
-    check last.mode == EditorMode.BufferManager
+    check last.modeState.kind == mskBufferManager
     e.checkOnTab(first, fileBuf)
 
     e.run(HandlerResult(kind: hrBufferManagerQuit))

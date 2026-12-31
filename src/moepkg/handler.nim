@@ -691,15 +691,18 @@ proc pointerHitInWindow(
       (input.row < vp.y or input.row >= vp.y + vp.height):
     return none(TextHit)
 
-  # The scrollbar, right of the text, is on its row's last cell.
+  # The scrollbar, right of the text, is on its row's last cell, and a listing's
+  # marks, left of it, on the first.
   let
     gutterWidth = e.gutterWidth(window)
-    lastColumn = vp.x + gutterWidth + e.wrapWidth(window) - 1
+    textX = vp.x + gutterWidth
+    lastColumn = textX + e.wrapWidth(window) - 1
+    firstColumn = if window.modeState.kind in RowMarkKinds: textX else: vp.x
 
   screenToTextHit(
     vp,
     window.buffer,
-    min(input.column, lastColumn),
+    clamp(input.column, firstColumn, lastColumn),
     input.row,
     gutterWidth,
     e.steadyReservedLines(window),

@@ -67,9 +67,6 @@ suite "Modes - modeLabel":
     check modeLabel(StatusMode(view: mskHelp), resumesInsert = true) == "HELP"
     check modeLabel(StatusMode(mode: EditorMode.Visual, view: mskHelp)) == "VISUAL"
 
-  test "BufferManager mode":
-    check modeLabel(EditorMode.BufferManager) == "BUFFERS"
-
   test "BackupManager mode":
     check modeLabel(EditorMode.BackupManager) == "BACKUPS"
 
@@ -124,9 +121,6 @@ suite "Modes - isFileEditMode":
 
   test "Filer is not file edit mode":
     check isFileEditMode(EditorMode.Filer) == false
-
-  test "BufferManager is not file edit mode":
-    check isFileEditMode(EditorMode.BufferManager) == false
 
   test "BackupManager is not file edit mode":
     check isFileEditMode(EditorMode.BackupManager) == false

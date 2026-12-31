@@ -25,8 +25,7 @@
 
 import std/options
 
-import list_viewer_types, ../unicode_utils
-export list_viewer_types
+import ../unicode_utils
 
 const CurrentBufferMark* = "%"
   ## Marks the current buffer wherever buffers are listed, as Vim's `:ls` does.
@@ -41,9 +40,9 @@ type
     modified*: bool # Whether buffer has unsaved changes
     active*: bool # Whether this is the currently active buffer
 
-  BufferManagerState* = ref object of ListViewer[BufferEntry]
-    ## State for the buffer manager UI.
-    ## items (buffer entries)/selectedIndex/waitingForG are inherited.
+  BufferManagerState* = ref object
+    ## The buffer manager's rows. The one chosen is the cursor's.
+    items*: seq[BufferEntry]
 
   BufferInfo* = object ## Information about a buffer for initializing buffer manager
     number*: int ## Stable buffer number (BufferId)

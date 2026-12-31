@@ -59,6 +59,7 @@ import ../src/moepkg/command_handlers/result_processor
 import ../src/moepkg/command_handlers/[handler_result, misc_ops, editor_ops]
 from ../src/moepkg/help_viewer import newHelpViewerState
 from ../src/moepkg/log_viewer import newLogViewerState
+from ../src/moepkg/bookmark_manager import newBookmarkManagerState
 from ../src/moepkg/buffer_manager import newBufferManagerState
 from ../src/moepkg/command_handlers/editor_ops import
   toggleFileTree, focusFileTreeWindow
@@ -1768,7 +1769,7 @@ suite "frontend-neutral pointer and scroll input":
 
   test "unsupported mode produces an unhandled outcome":
     let e = createTestEditorWithBuffer("0\n1\n2")
-    e.state.mode = EditorMode.BufferManager
+    e.state.mode = EditorMode.Filer
 
     let outcome = e.handleScrollInput(initScrollInput(2, 10, 1))
 
@@ -2354,7 +2355,31 @@ suite "handleMouseEvent - Wheel Scroll":
       tabBufferId: rightBuffer.id,
       viewport: ViewPort(x: 40, y: 0, width: 40, height: 24, topLine: 0, leftCell: 0),
       cursor: BufferPosition(line: 0, column: 0),
-      mode: EditorMode.BufferManager,
+      mode: EditorMode.BookmarkManager,
+    )
+    rightWindow.modeState =
+      ModeState(kind: mskBookmarkManager, bookmarkManager: newBookmarkManagerState())
+    e.windowManager.windows.add(rightWindow)
+
+    let outcome = e.handleScrollInput(initScrollInput(5, 50, 3))
+
+    check outcome.appliedRows == 3
+    check rightWindow.viewport.topLine == 3
+    check rightWindow.viewport.detachedFromCursor
+    check rightWindow.cursor.line == 0
+
+  test "WheelDown over an inactive buffer manager takes its cursor along":
+    let e = createTestEditorWithBuffer("left0\nleft1\nleft2\nleft3")
+    e.state.showTabLine = false
+    e.windowManager.windows[0].viewport =
+      ViewPort(x: 0, y: 0, width: 40, height: 24, topLine: 0, leftCell: 0)
+    let rightBuffer = newTextBuffer("r\n".repeat(59) & "r")
+    let rightWindow = EditorWindow(
+      viewBuffer: rightBuffer,
+      tabBufferId: rightBuffer.id,
+      viewport: ViewPort(x: 40, y: 0, width: 40, height: 24, topLine: 0, leftCell: 0),
+      cursor: BufferPosition(line: 0, column: 0),
+      mode: EditorMode.Normal,
     )
     rightWindow.modeState =
       ModeState(kind: mskBufferManager, bufferManager: newBufferManagerState())
@@ -2364,8 +2389,9 @@ suite "handleMouseEvent - Wheel Scroll":
 
     check outcome.appliedRows == 3
     check rightWindow.viewport.topLine == 3
-    check rightWindow.viewport.detachedFromCursor
-    check rightWindow.cursor.line == 0
+    check not rightWindow.viewport.detachedFromCursor
+    check rightWindow.cursor.line == 3
+    check e.activeWindow == e.windowManager.windows[0]
 
   test "WheelDown in the help takes the cursor along, and a key goes on from there":
     let e = createTestEditorWithBuffer("")
@@ -9972,7 +9998,7 @@ suite "handleInterrupt - Visual":
     e.state.selectVisual(
       BufferPosition(line: 0, column: 0), BufferPosition(line: 0, column: 4)
     )
-    e.state.previousMode = EditorMode.BufferManager
+    e.state.previousMode = EditorMode.Filer
 
     discard e.processResult(
       HandlerResult(kind: hrHandled, modeTransition: some(EditorMode.VisualLine)),
@@ -9983,7 +10009,7 @@ suite "handleInterrupt - Visual":
 
     check e.handleInterrupt()
 
-    check e.state.mode == EditorMode.BufferManager
+    check e.state.mode == EditorMode.Filer
 
   test "Ctrl-C clears a pending Visual operand":
     let e = createTestEditorWithBuffer("hello world")

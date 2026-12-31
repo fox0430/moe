@@ -99,7 +99,7 @@ type
     hrBufferManagerSelectBuffer # Select and switch to a buffer
     hrBufferManagerDeleteBuffer # Delete a buffer
     hrBufferManagerQuit # Close buffer manager and return to previous mode
-    hrEnterBufferManager # Enter buffer manager mode
+    hrEnterBufferManager # Open the buffer manager
     hrBookmarkManagerJump # Jump to selected bookmark
     hrBookmarkManagerDelete # Delete selected bookmark
     hrBookmarkManagerQuit # Close bookmark manager and return to previous mode

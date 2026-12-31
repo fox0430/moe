@@ -52,13 +52,14 @@ suite "KeybindConfig - parseModes":
     check parseModes("quickrun") == @[EditorMode.Normal]
 
   test "mode_switch to a listing in Normal mode opens it, not through the `:` line":
-    for (name, commandId) in {"Help": "help.open", "logviewer": "log.open"}:
+    for (name, commandId) in {
+      "Help": "help.open",
+      "logviewer": "log.open",
+      "buffermanager": "buffer.manager.open",
+    }:
       let (cmd, err) = buildModeSwitchCommand(name)
       check err == ""
       check cmd.get.commandId == commandId
-
-  test "parse buffermanager mode":
-    check parseModes("buffermanager") == @[EditorMode.BufferManager]
 
   test "parse backupmanager mode":
     check parseModes("backupmanager") == @[EditorMode.BackupManager]
@@ -89,7 +90,7 @@ suite "KeybindConfig - parseModes":
 
   test "parse all meta mode":
     let modes = parseModes("all")
-    check modes.len == 20 # All except CommandLine
+    check modes.len == 19 # All except CommandLine
     check EditorMode.Command notin modes
     check EditorMode.Normal in modes
     check EditorMode.Insert in modes
@@ -107,7 +108,7 @@ suite "KeybindConfig - parseModes":
     check parseModes("NORMAL") == @[EditorMode.Normal]
     check parseModes("Normal") == @[EditorMode.Normal]
     check parseModes("INSERT") == @[EditorMode.Insert]
-    check parseModes("ALL").len == 20
+    check parseModes("ALL").len == 19
     check parseModes("VisualAll").len == 3
 
   test "parse unknown mode returns empty seq":

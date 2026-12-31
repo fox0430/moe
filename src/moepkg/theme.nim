@@ -154,7 +154,7 @@ const DefaultColors*: ThemeColors = withPickerLinks(
     EditorColorPairIndex.statusLineHelpModeLabel: makeColorPair("#000000", "#ffffff"),
     EditorColorPairIndex.statusLineHelpModeInactive: makeColorPair("#c0c5d0", "#3e4480"),
 
-    # Status line - Buffer manager mode
+    # Status line - Buffer manager
     EditorColorPairIndex.statusLineBufferManagerMode:
       makeColorPair("#ffffff", "#61afef"),
     EditorColorPairIndex.statusLineBufferManagerModeLabel:
@@ -576,7 +576,7 @@ const LightColors*: ThemeColors = withPickerLinks(
       EditorColorPairIndex.statusLineHelpModeInactive:
         makeColorPair("#000000", "#a8a854"),
 
-      # Status line - Buffer manager mode
+      # Status line - Buffer manager
       EditorColorPairIndex.statusLineBufferManagerMode:
         makeColorPair("#ffffff", "#8a8a8a"),
       EditorColorPairIndex.statusLineBufferManagerModeLabel:

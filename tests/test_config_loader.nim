@@ -6140,7 +6140,7 @@ number = true
     check config.keyMapping.perMode[Filer].len == 0
     check config.keyMapping.perView[mskLogViewer].len == 0
     check config.keyMapping.perView[mskHelp].len == 0
-    check config.keyMapping.perMode[BufferManager].len == 0
+    check config.keyMapping.perView[mskBufferManager].len == 0
     check config.keyMapping.perMode[BackupManager].len == 0
     check config.keyMapping.perMode[DiffViewer].len == 0
     check config.keyMapping.perMode[Config].len == 0
@@ -6457,7 +6457,7 @@ number = true
     check config.keyMapping.perMode[Filer].len == 1
     check config.keyMapping.perView[mskLogViewer].len == 1
     check config.keyMapping.perView[mskHelp].len == 1
-    check config.keyMapping.perMode[BufferManager].len == 1
+    check config.keyMapping.perView[mskBufferManager].len == 1
     check config.keyMapping.perMode[BackupManager].len == 1
     check config.keyMapping.perMode[DiffViewer].len == 1
     check config.keyMapping.perMode[Config].len == 1
@@ -6477,7 +6477,7 @@ number = true
     check config.keyMapping.perMode[Filer].len == 0
     check config.keyMapping.perView[mskLogViewer].len == 0
     check config.keyMapping.perView[mskHelp].len == 0
-    check config.keyMapping.perMode[BufferManager].len == 0
+    check config.keyMapping.perView[mskBufferManager].len == 0
     check config.keyMapping.perMode[BackupManager].len == 0
     check config.keyMapping.perMode[DiffViewer].len == 0
     check config.keyMapping.perMode[Config].len == 0
@@ -6729,7 +6729,7 @@ suite "Config - saveConfigToToml with KeyMapping":
       KeyMappingEntry(rhs: "Escape", noremap: true)
     config.keyMapping.perView[mskHelp]["C-c"] =
       KeyMappingEntry(rhs: "Escape", noremap: true)
-    config.keyMapping.perMode[BufferManager]["C-c"] =
+    config.keyMapping.perView[mskBufferManager]["C-c"] =
       KeyMappingEntry(rhs: "Escape", noremap: true)
     config.keyMapping.perMode[BackupManager]["C-c"] =
       KeyMappingEntry(rhs: "Escape", noremap: true)
@@ -6761,7 +6761,7 @@ suite "Config - saveConfigToToml with KeyMapping":
     check loaded.keyMapping.perMode[Filer]["C-s"].rhs == "Escape"
     check loaded.keyMapping.perView[mskLogViewer].len == 1
     check loaded.keyMapping.perView[mskHelp].len == 1
-    check loaded.keyMapping.perMode[BufferManager].len == 1
+    check loaded.keyMapping.perView[mskBufferManager].len == 1
     check loaded.keyMapping.perMode[BackupManager].len == 1
     check loaded.keyMapping.perMode[DiffViewer].len == 1
     check loaded.keyMapping.perMode[Config].len == 1
