@@ -132,7 +132,7 @@ suite "visual_selection - enterVisual":
 
   test "reshaping a selection keeps the mode Visual came from":
     let state = windowOn(
-      newTextBuffer("hello world"), EditorMode.VisualLine, EditorMode.LogViewer
+      newTextBuffer("hello world"), EditorMode.VisualLine, EditorMode.BufferManager
     ).stateOn
 
     state.enterVisual(
@@ -140,7 +140,7 @@ suite "visual_selection - enterVisual":
     )
 
     check state.mode == EditorMode.Visual
-    check state.previousMode == EditorMode.LogViewer
+    check state.previousMode == EditorMode.BufferManager
     check state.visualSelection.start == BufferPosition(line: 0, column: 1)
 
 suite "visual_selection - coverClosedFolds":
@@ -240,12 +240,12 @@ suite "visual_selection - selectVisualRange":
 suite "visual_selection - leaveVisual":
   test "returns to the mode Visual was entered from":
     let state = windowOn(
-      newTextBuffer("log"), EditorMode.VisualLine, EditorMode.LogViewer
+      newTextBuffer("log"), EditorMode.VisualLine, EditorMode.BufferManager
     ).stateOn
 
     state.leaveVisual()
 
-    check state.mode == EditorMode.LogViewer
+    check state.mode == EditorMode.BufferManager
     check not state.visualSelection.active
 
   test "never returns to another Visual mode":
@@ -266,13 +266,14 @@ suite "visual_selection - leaveVisual":
     check state.cursor == BufferPosition(line: 0, column: 2)
 
   test "puts the cursor back on the line in a viewer":
-    let state =
-      windowOn(newTextBuffer("log"), EditorMode.Visual, EditorMode.LogViewer).stateOn
+    let state = windowOn(
+      newTextBuffer("log"), EditorMode.Visual, EditorMode.BufferManager
+    ).stateOn
     state.cursor = BufferPosition(line: 0, column: 3)
 
     state.leaveVisual()
 
-    check state.mode == EditorMode.LogViewer
+    check state.mode == EditorMode.BufferManager
     check state.cursor == BufferPosition(line: 0, column: 2)
 
   test "leaves the cursor past the end for Insert":
@@ -303,12 +304,12 @@ suite "visual_selection - the command line":
 
   test "`:` returns to the mode Visual was entered from":
     let state = windowOn(
-      newTextBuffer("log"), EditorMode.VisualLine, EditorMode.LogViewer
+      newTextBuffer("log"), EditorMode.VisualLine, EditorMode.BufferManager
     ).stateOn
 
     state.enterCommandOverlay()
 
-    check state.mode == EditorMode.LogViewer
+    check state.mode == EditorMode.BufferManager
 
   test "search keeps Visual, since it moves the cursor":
     let state = windowOn(newTextBuffer("hello"), EditorMode.Visual).stateOn

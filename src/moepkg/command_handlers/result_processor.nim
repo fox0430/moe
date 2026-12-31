@@ -99,8 +99,6 @@ proc modeSwitchEntry(mode: EditorMode): Option[HandlerResult] =
     some(HandlerResult(kind: hrEnterBufferManager))
   of EditorMode.BookmarkManager:
     some(HandlerResult(kind: hrEnterBookmarkManager))
-  of EditorMode.LogViewer:
-    some(HandlerResult(kind: hrEnterLogViewer))
   of EditorMode.BackupManager:
     some(HandlerResult(kind: hrEnterBackupManager))
   of EditorMode.RecoveryManager:

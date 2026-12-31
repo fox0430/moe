@@ -1618,11 +1618,6 @@ proc dispatchKeyCombo(e: Editor, keyCombo: KeyCombo): bool =
   if e.currentMode == EditorMode.Config:
     e.applyPendingConfigEdit(e.activeWindow)
 
-  # For LogViewer mode, update viewport to follow cursor
-  # (LogViewer handles cursor directly without using MotionController)
-  if e.currentMode == EditorMode.LogViewer:
-    e.updateViewportForCursor(e.cursor)
-
   return outcome != roQuit
 
 proc dispatchTextInput(e: Editor, text: string): bool =

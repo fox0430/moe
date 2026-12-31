@@ -124,12 +124,13 @@ suite "Switching between the Visual modes":
   test "ending a switched Visual returns to the viewer it was entered from":
     let e = createTestEditor()
     discard e.processResult(HandlerResult(kind: hrEnterLogViewer), e.activeBuffer)
-    check e.state.mode == EditorMode.LogViewer
+    check e.activeWindow.modeState.kind == mskLogViewer
 
     e.press("v", "V")
     check e.state.mode == EditorMode.VisualLine
     e.press("V")
-    check e.state.mode == EditorMode.LogViewer
+    check e.activeWindow.modeState.kind == mskLogViewer
+    check e.state.mode == EditorMode.Normal
 
   test "ending Visual with its key cancels an operator waiting since before it":
     let e = createTestEditor()

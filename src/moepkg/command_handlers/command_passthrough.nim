@@ -34,6 +34,7 @@
 import std/[options, sequtils]
 
 import ../key_bindings/[commands, registry]
+import ../modes
 from ../command_line/types import WindowNumberUnsupported
 import ./handler_result
 
@@ -76,8 +77,11 @@ type PassthroughKind* = enum
   ptQuickRun
   # viewer.quit
   ptViewerQuit
-  # help.open
+  # log.refresh
+  ptLogRefresh
+  # ViewOpeners
   ptEnterHelpViewer
+  ptEnterLogViewer
   # editor.background
   ptBackground
   # lsp.* (ctCustom)
@@ -148,8 +152,24 @@ const KeepsTyping* = {ptTabPageNext, ptTabPagePrev, ptTabPageLastUsed}
   ## Run from Insert and Replace, which go on in the tab page gone to, as Vim's
   ## CTRL-PageDown there.
 
-const LeavesTyping* = {ptEnterHelpViewer}
+const ViewOpeners*: seq[
+  tuple[
+    view: ModeStateKind,
+    commandId: string,
+    kind: PassthroughKind,
+    opens: HandlerResultKind,
+  ]
+] = @[
+  (mskHelp, "help.open", ptEnterHelpViewer, hrEnterHelpViewer),
+  (mskLogViewer, "log.open", ptEnterLogViewer, hrEnterLogViewer),
+] ## What `mode_switch <listing>` runs for a listing shown in Normal mode.
+
+const LeavesTyping* = block:
   ## Run from Insert and Replace, which are left first as by Escape.
+  var kinds: set[PassthroughKind]
+  for opener in ViewOpeners:
+    kinds.incl opener.kind
+  kinds
 
 const KeepsVisual* = {
   ptLspSelectionRange, ptMaximizeWindowHeight, ptIncreaseWindowHeight,
@@ -233,8 +253,8 @@ proc lookupPassthrough*(commandId: string): Option[PassthroughKind] =
     some(ptQuickRun)
   of "viewer.quit":
     some(ptViewerQuit)
-  of "help.open":
-    some(ptEnterHelpViewer)
+  of "log.refresh":
+    some(ptLogRefresh)
   of "editor.background":
     some(ptBackground)
   of "lsp.goto.definition":
@@ -264,7 +284,15 @@ proc lookupPassthrough*(commandId: string): Option[PassthroughKind] =
   of "lsp.document.symbol":
     some(ptLspDocumentSymbol)
   else:
+    for opener in ViewOpeners:
+      if opener.commandId == commandId:
+        return some(opener.kind)
     none(PassthroughKind)
+
+func opens(k: PassthroughKind): HandlerResultKind =
+  for opener in ViewOpeners:
+    if opener.kind == k:
+      return opener.opens
 
 proc toHandlerResult*(k: PassthroughKind, count = 0): HandlerResult =
   ## Translate a PassthroughKind into its canonical HandlerResult. `count` is
@@ -272,8 +300,8 @@ proc toHandlerResult*(k: PassthroughKind, count = 0): HandlerResult =
   case k
   of ptTerminalQuit:
     HandlerResult(kind: hrTerminalQuit)
-  of ptEnterHelpViewer:
-    HandlerResult(kind: hrEnterHelpViewer)
+  of LeavesTyping:
+    HandlerResult(kind: k.opens)
   of ptNextWindow:
     HandlerResult(kind: hrNextWindow)
   of ptPrevWindow:
@@ -348,6 +376,8 @@ proc toHandlerResult*(k: PassthroughKind, count = 0): HandlerResult =
     HandlerResult(kind: hrQuickRun)
   of ptViewerQuit:
     HandlerResult(kind: hrViewerQuit)
+  of ptLogRefresh:
+    HandlerResult(kind: hrLogViewerRefresh)
   of ptBackground:
     HandlerResult(kind: hrBackground)
   of ptLspGotoDefinition:

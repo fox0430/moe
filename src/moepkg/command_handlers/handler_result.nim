@@ -90,7 +90,7 @@ type
     hrEnterFiler # Enter filer mode with optional path
     hrLogViewerQuit # Close log viewer window
     hrLogViewerRefresh # Refresh log viewer content
-    hrEnterLogViewer # Enter log viewer mode
+    hrEnterLogViewer # Open the log viewer
     hrJobs # :jobs (list running external commands), :jobs! (stop them)
     hrViewerQuit # Close whichever viewer the window shows
     hrHelpViewerQuit # Close help viewer and return to previous mode

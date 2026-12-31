@@ -39,8 +39,8 @@ when not defined(moe.embedded):
 import
   ../[
     render_utils, types, buffer, modes, key_bindings, keybind_config, filer, filetree,
-    diff_viewer, recent_file_mode, command_line, visual_selection, insert_record,
-    wanted_column, visual_block, fold_open, auto_pair, search_ops,
+    diff_viewer, recent_file_mode, command_line, insert_record, wanted_column,
+    visual_block, fold_open, auto_pair, search_ops,
   ]
 
 when not defined(moe.embedded):
@@ -773,56 +773,6 @@ proc handleFileTreeMode*(
   of ftrError:
     return HandlerResult(kind: hrError, errorMessage: r.errorMessage)
 
-proc handleLogViewerMode*(
-    manager: HandlerManager,
-    logState: LogViewerState,
-    buffer: TextBuffer,
-    state: EditorState,
-    viewportHeight: int,
-    keyCombo: KeyCombo,
-): HandlerResult =
-  ## Handle Log Viewer mode input
-  let r = handleLogViewerModeKey(logState, buffer, state, viewportHeight, keyCombo)
-  case r.kind
-  of lvrHandled:
-    return HandlerResult(
-      kind: hrHandled, modeTransition: none(EditorMode), statusMessage: ""
-    )
-  of lvrEnterCommand:
-    # Enter command mode from log viewer
-    return HandlerResult(
-      kind: hrHandled, overlayTransition: some(okCommand), statusMessage: ""
-    )
-  of lvrEnterSearchForward:
-    # Enter search overlay (forward) from log viewer
-    state.enterSearchOverlay(Forward)
-    return HandlerResult(
-      kind: hrHandled, modeTransition: none(EditorMode), statusMessage: ""
-    )
-  of lvrEnterSearchBackward:
-    # Enter search overlay (backward) from log viewer
-    state.enterSearchOverlay(Backward)
-    return HandlerResult(
-      kind: hrHandled, modeTransition: none(EditorMode), statusMessage: ""
-    )
-  of lvrEnterVisual:
-    # Enter the requested Visual variant, which starts the selection at the
-    # cursor. The log buffer stays readOnly, so destructive commands are
-    # blocked in the command registry. `y` / Esc / Ctrl-C return through
-    # `leaveVisual`, which lands on LogViewer because processResult sets
-    # previousMode here.
-    return HandlerResult(
-      kind: hrHandled, modeTransition: some(r.visualKind.visualMode), statusMessage: ""
-    )
-  of lvrQuit:
-    return HandlerResult(kind: hrLogViewerQuit)
-  of lvrRefresh:
-    return HandlerResult(kind: hrLogViewerRefresh)
-  of lvrUnhandled:
-    return HandlerResult(kind: hrUnhandled)
-  of lvrError:
-    return HandlerResult(kind: hrError, errorMessage: r.errorMessage)
-
 proc handleReferencesMode*(
     manager: HandlerManager,
     refState: ReferencesViewerState,
@@ -1261,8 +1211,8 @@ proc dispatchSubStateMode*(
   ## 9 sub-state modes (FileTree, BookmarkManager, BackupManager,
   ## RecoveryManager, DiffViewer, Config, References, DocumentSymbol,
   ## CallHierarchy) share the same dispatch shape and use the
-  ## `dispatchSubState` template. Filer, BufferManager, LogViewer and Terminal
-  ## have non-standard handler signatures and remain as explicit branches.
+  ## `dispatchSubState` template. Filer, BufferManager and Terminal have
+  ## non-standard handler signatures and remain as explicit branches.
   let buffer = editor.activeBuffer
   let state = editor.state
   let viewport = editor.viewport
@@ -1283,17 +1233,6 @@ proc dispatchSubStateMode*(
       return HandlerResult(kind: hrError, errorMessage: "Filer state not initialized")
   of EditorMode.FileTree:
     dispatchSubState(mskFileTree, fileTree, handleFileTreeMode, "FileTree")
-  of EditorMode.LogViewer:
-    # Non-standard handler signature: takes the buffer directly because log
-    # content lives in the TextBuffer. LogViewerState is threaded for the
-    # per-window key-sequence flags (waitingForG).
-    if activeWindow.modeState.kind == mskLogViewer:
-      return manager.handleLogViewerMode(
-        activeWindow.modeState.logViewer, buffer, state, viewport.height, keyCombo
-      )
-    else:
-      return
-        HandlerResult(kind: hrError, errorMessage: "Log viewer state not initialized")
   of EditorMode.BufferManager:
     if activeWindow.modeState.kind == mskBufferManager:
       return manager.handleBufferManagerMode(

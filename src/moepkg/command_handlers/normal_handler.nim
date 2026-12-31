@@ -227,9 +227,6 @@ proc handleModeSwitch*(
     return NormalModeResult(kind: nmrHandled, modeTransition: some(EditorMode.Replace))
   of EditorMode.Filer:
     return NormalModeResult(kind: nmrHandled, modeTransition: some(EditorMode.Filer))
-  of EditorMode.LogViewer:
-    return
-      NormalModeResult(kind: nmrHandled, modeTransition: some(EditorMode.LogViewer))
   of EditorMode.BufferManager:
     return
       NormalModeResult(kind: nmrHandled, modeTransition: some(EditorMode.BufferManager))

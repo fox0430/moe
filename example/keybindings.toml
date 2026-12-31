@@ -62,7 +62,8 @@ C-c = "mode_switch normal"
 [Filer]
 C-c = "Escape"
 
-# The help is shown in Normal mode, so the [Normal] mappings work there too.
-# [Help] applies to Normal mode in the help only, and overrides them:
+# The help and the log viewer are shown in Normal mode, so the [Normal] mappings
+# work there too. [Help] and [LogViewer] apply to Normal mode in that viewer
+# only, and override them:
 # [Help]
 # C-c = "viewer-quit"

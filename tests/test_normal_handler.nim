@@ -547,17 +547,6 @@ suite "NormalModeHandler - All Mode Switches":
     check result.modeTransition.isSome
     check result.modeTransition.get == EditorMode.Filer
 
-  test "Switch to LogViewer mode":
-    let buf = newTextBuffer()
-    let handler = createTestHandler(buf)
-    let state = createTestState()
-
-    let result = handler.handleModeSwitch(EditorMode.LogViewer, state, buf)
-
-    check result.kind == nmrHandled
-    check result.modeTransition.isSome
-    check result.modeTransition.get == EditorMode.LogViewer
-
   test "Switch to BufferManager mode":
     let buf = newTextBuffer()
     let handler = createTestHandler(buf)

@@ -26,6 +26,7 @@ import std/[strutils, tables, options, sequtils]
 
 import key_bindings, modes, command_line, command_line_commands
 import key_bindings/commands
+from command_handlers/command_passthrough import ViewOpeners
 from types/config_types import RhsForm
 export RhsForm
 
@@ -56,8 +57,6 @@ proc parseModes(s: string): seq[EditorMode] =
     # Backward compatibility: the QuickRun mode was removed, but existing
     # configs may still name it; treat it as Normal mode.
     @[EditorMode.Normal]
-  of "logviewer":
-    @[EditorMode.LogViewer]
   of "buffermanager":
     @[EditorMode.BufferManager]
   of "bookmarkmanager":
@@ -113,19 +112,20 @@ proc buildModeSwitchCommand*(
   ## Build a synthetic `mode_switch` Command from a target-mode string. Shared
   ## by the [KeyMapping] loader and the runtime mapping resolver so the two
   ## cannot drift.
-  if modeStr.toLowerAscii == "help":
+  for opener in ViewOpeners:
     # A listing in Normal mode, not a mode.
-    return (
-      some(
-        Command(
-          kind: ctAction,
-          name: "mode_switch",
-          description: "Open the help",
-          commandId: "help.open",
-        )
-      ),
-      "",
-    )
+    if cmpIgnoreCase(modeStr, opener.view.viewName) == 0:
+      return (
+        some(
+          Command(
+            kind: ctAction,
+            name: "mode_switch",
+            description: "Switch to " & modeStr,
+            commandId: opener.commandId,
+          )
+        ),
+        "",
+      )
   let targetModes = parseModes(modeStr)
   if targetModes.len == 0:
     return (none(Command), "invalid target mode: " & modeStr)

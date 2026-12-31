@@ -53,6 +53,7 @@ proc toStatusLineViewColorIndex(view: ModeStateKind): EditorColorPairIndex =
   ## `toStatusLineModeColorIndex` for a listing in `NormalModeViews`.
   case view
   of mskHelp: EditorColorPairIndex.statusLineHelpMode
+  of mskLogViewer: EditorColorPairIndex.statusLineLogViewerMode
   else: EditorColorPairIndex.statusLineNormalMode
 
 static:
@@ -80,8 +81,6 @@ proc toStatusLineModeColorIndex(mode: StatusMode): EditorColorPairIndex =
     EditorColorPairIndex.statusLineExMode
   of EditorMode.Filer:
     EditorColorPairIndex.statusLineFilerMode
-  of EditorMode.LogViewer:
-    EditorColorPairIndex.statusLineLogViewerMode
   of EditorMode.BufferManager:
     EditorColorPairIndex.statusLineBufferManagerMode
   of EditorMode.BookmarkManager:

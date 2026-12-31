@@ -46,9 +46,9 @@ const NoCurrentDir* = "E187: Directory unknown"
 
 proc trySaveLogViewerBuffer*(e: Editor): Option[Result[string, string]] =
   ## Save the log viewer's content to a timestamped file in the current
-  ## directory: the path written, or why nothing was. None outside LogViewer.
+  ## directory: the path written, or why nothing was. None outside the log viewer.
   let activeWin = e.activeWindow
-  if e.state.mode != EditorMode.LogViewer or activeWin.modeState.kind != mskLogViewer:
+  if activeWin.modeState.kind != mskLogViewer:
     return none(Result[string, string])
   let
     kind = activeWin.modeState.logViewer.contentKind
@@ -401,7 +401,7 @@ proc quitWriteTarget(e: Editor, r: HandlerResult, buffer: TextBuffer): QuitWrite
   if r.writeOnlyIfModified and not buffer.isModified and
       not e.showsRunningJob(e.activeWindow):
     return qwNothing
-  if e.state.mode == EditorMode.LogViewer and r.saveAndQuitFilename.isNone:
+  if e.activeWindow.modeState.kind == mskLogViewer and r.saveAndQuitFilename.isNone:
     # The log is never modified, so `:x` and ZZ write none: each write is a
     # new file.
     return qwLog
@@ -436,12 +436,10 @@ proc writeBeforeQuit(
       return err(QuitWriteRefusal(message: written.error.saveFailedMessage))
     ok(QuitWrite(wrote: "Config saved: " & written.get))
   of qwLog:
-    # Without a log in the window, it writes as any buffer does.
-    let saved = e.trySaveLogViewerBuffer()
-    if saved.isNone:
-      return e.writeBuffer(r, buffer)
-    let msg = logViewerSaveMessage(saved.get)
-    if saved.get.isOk:
+    let
+      saved = e.trySaveLogViewerBuffer().get
+      msg = logViewerSaveMessage(saved)
+    if saved.isOk:
       return ok(QuitWrite(wrote: msg))
     err(QuitWriteRefusal(message: msg))
   of qwBuffer:
@@ -655,7 +653,7 @@ proc processSaveAllAndQuitResult*(e: Editor, r: HandlerResult): bool =
 proc processSaveResult*(e: Editor, r: HandlerResult, activeBuffer: TextBuffer) =
   ## Save the active buffer (or LogViewer/Config content) and run the
   ## buildOnSave / syntaxCheckOnSave side effects.
-  if e.state.mode == EditorMode.LogViewer and r.saveFilename.isNone:
+  if r.saveFilename.isNone:
     let saved = e.trySaveLogViewerBuffer()
     if saved.isSome:
       let msg = logViewerSaveMessage(saved.get)
@@ -664,7 +662,6 @@ proc processSaveResult*(e: Editor, r: HandlerResult, activeBuffer: TextBuffer) =
       else:
         e.state.failCommand(msg)
       return
-    # Without a log in the window, it writes as any buffer does, as `:wq`.
   if e.state.mode == EditorMode.Config and r.saveFilename.isSome:
     e.state.failCommand(ConfigTakesNoFileName)
   elif e.state.mode == EditorMode.Config:

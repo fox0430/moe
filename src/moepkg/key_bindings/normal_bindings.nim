@@ -35,6 +35,8 @@ const NormalBindings: seq[tuple[key, cmd: string]] = @[
   ("k", "move-up"),
   ("l", "move-right"),
   ("C-j", "move-down"), # CTRL-J / <NL> = down (Vim built-in)
+  ("C-n", "move-down"),
+  ("C-p", "move-up"),
   ("C-\\ C-n", "end-command"),
   ("C-\\ C-g", "end-command"),
   ("g j", "move-down-screen-line"),
@@ -107,6 +109,7 @@ const NormalBindings: seq[tuple[key, cmd: string]] = @[
   ("PageUp", "page-up"),
   ("PageDown", "page-down"),
   ("Backspace", "move-backspace"),
+  ("C-h", "move-backspace"),
   ("Enter", "next-line-first-non-blank"),
   ("+", "next-line-first-non-blank"),
   ("-", "previous-line-first-non-blank"),

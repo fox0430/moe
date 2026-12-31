@@ -18,7 +18,7 @@
 - [Buffer Manager Mode](#buffer-manager-mode)
 - [Bookmark Manager Mode](#bookmark-manager-mode)
 - [Document Symbol Mode](#document-symbol-mode)
-- [Log Viewer Mode](#log-viewer-mode)
+- [Log Viewer](#log-viewer)
 - [Recent File Mode](#recent-file-mode)
 - [Debug Mode](#debug-mode)
 - [Terminal Mode](#terminal-mode)
@@ -92,8 +92,12 @@ Text piped into moe, as in `ls | moe`, opens in a buffer without a name once the
 | <kbd>**h**</kbd> | Go left |
 | <kbd>**j**</kbd> | Go down |
 | <kbd>**Ctrl**</kbd> <kbd>**j**</kbd> | Go down |
+| <kbd>**Ctrl**</kbd> <kbd>**n**</kbd> | Go down |
 | <kbd>**k**</kbd> | Go up |
+| <kbd>**Ctrl**</kbd> <kbd>**p**</kbd> | Go up |
 | <kbd>**l**</kbd> | Go right |
+| <kbd>**Backspace**</kbd> | Go left, or to the end of the previous line |
+| <kbd>**Ctrl**</kbd> <kbd>**h**</kbd> | Same as Backspace |
 | <kbd>**g**</kbd> <kbd>**j**</kbd> | Go down a screen line |
 | <kbd>**g**</kbd> <kbd>**k**</kbd> | Go up a screen line |
 | <kbd>**w**</kbd> | Go forwards to the start of a word |
@@ -810,51 +814,20 @@ by the active LSP server for the current buffer.
 </details>
 
 
-## Log viewer mode
+## Log viewer
 
 <details open>
   <summary>Log Viewer</summary>
 
 Open the log viewer with `:log` (editor log) or `:lsplog` (LSP log). The
-viewer renders the log as a read-only buffer and supports the usual Vim-style
-motions and searches.
+viewer shows the log as a read-only buffer in Normal mode, so the Normal mode
+keys (motions, counts, searches, Visual mode, yanking) work there too, except
+for:
 
 <!-- AUTO-GEN:start LogViewerMode -->
 | Keys | Description |
 |:---|:---|
-| <kbd>**h**</kbd> OR <kbd>**Left**</kbd> | Go left |
-| <kbd>**j**</kbd> OR <kbd>**Down**</kbd> | Go down |
-| <kbd>**k**</kbd> OR <kbd>**Up**</kbd> | Go up |
-| <kbd>**Ctrl**</kbd> <kbd>**j**</kbd> | Go down |
-| <kbd>**Ctrl**</kbd> <kbd>**n**</kbd> | Go down |
-| <kbd>**Ctrl**</kbd> <kbd>**p**</kbd> | Go up |
-| <kbd>**Backspace**</kbd> | Go left, or to the end of the previous line |
-| <kbd>**Ctrl**</kbd> <kbd>**h**</kbd> | Same as Backspace |
-| <kbd>**l**</kbd> OR <kbd>**Right**</kbd> | Go right |
-| <kbd>**0**</kbd> OR <kbd>**Home**</kbd> | Go to the first character of the line |
-| <kbd>**$**</kbd> OR <kbd>**End**</kbd> | Go to the end of the line |
-| <kbd>**w**</kbd> | Go forwards to the start of a word |
-| <kbd>**b**</kbd> | Go backwards to the start of a word |
-| <kbd>**e**</kbd> | Go forwards to the end of a word |
-| <kbd>**{**</kbd> | Go to the previous blank line |
-| <kbd>**}**</kbd> | Go to the next blank line |
-| <kbd>**g**</kbd> <kbd>**g**</kbd> | Go to the first line |
-| <kbd>**G**</kbd> | Go to the last line |
-| <kbd>**Ctrl**</kbd> <kbd>**d**</kbd> | Half page down |
-| <kbd>**Ctrl**</kbd> <kbd>**u**</kbd> | Half page up |
-| <kbd>**Ctrl**</kbd> <kbd>**f**</kbd> | Page down |
-| <kbd>**Ctrl**</kbd> <kbd>**b**</kbd> | Page up |
-| <kbd>**/**</kbd> | Search forwards |
-| <kbd>**?**</kbd> | Search backwards |
-| <kbd>**n**</kbd> | Repeat the last search |
-| <kbd>**N**</kbd> | Repeat the last search the other way |
-| <kbd>*****</kbd> | Search forwards for the word under cursor |
-| <kbd>**#**</kbd> | Search backwards for the word under cursor |
-| <kbd>**v**</kbd> | Start character-wise Visual selection |
-| <kbd>**V**</kbd> | Start line-wise Visual selection |
-| <kbd>**Ctrl**</kbd> <kbd>**v**</kbd> | Start block-wise Visual selection |
 | <kbd>**r**</kbd> | Refresh log content |
-| <kbd>**:**</kbd> | Enter command mode |
 | <kbd>**q**</kbd> | Close Log Viewer |
 <!-- AUTO-GEN:end LogViewerMode -->
 

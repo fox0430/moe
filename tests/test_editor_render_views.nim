@@ -2772,7 +2772,7 @@ suite "advanceLayoutForFrame - viewer selection drives the window viewport":
     check e.windowManager.windows[0].viewport.topLine == 0
 
   test "a listing scrolls by the rows its wrapped lines are drawn on":
-    for mode in [EditorMode.LogViewer, EditorMode.Normal, EditorMode.Visual]:
+    for mode in [EditorMode.Normal, EditorMode.Visual]:
       checkpoint $mode
       let e = createTestEditor()
       e.setLineWrap(true)
@@ -2786,8 +2786,7 @@ suite "advanceLayoutForFrame - viewer selection drives the window viewport":
         newListingBuffer(lines.join("\n")),
         vpInPlace,
       ).isOk
-      if mode != EditorMode.LogViewer:
-        e.setMode(mode)
+      e.setMode(mode)
       e.activeWindow.cursor.line = 12
 
       e.layoutAndRender(buffer)

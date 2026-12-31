@@ -2732,7 +2732,7 @@ suite "Visual edit commands - read-only failure rolls back and reports":
     let (buf, state) = newReadOnlyVisualState()
     # previousMode differs from Normal here: a regression that hardcodes
     # EditorMode.Normal in the failure path must not pass this check.
-    state.previousMode = EditorMode.LogViewer
+    state.previousMode = EditorMode.BufferManager
     state.selectVisual(
       BufferPosition(line: 0, column: 0), BufferPosition(line: 0, column: 4)
     )
@@ -2742,4 +2742,4 @@ suite "Visual edit commands - read-only failure rolls back and reports":
     check buf.getLine(0) == "Hello World"
     check state.statusMessage.len > 0
     check not state.visualSelection.active
-    check state.mode == EditorMode.LogViewer
+    check state.mode == EditorMode.BufferManager

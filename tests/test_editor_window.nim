@@ -1119,14 +1119,14 @@ suite "Visual and the focus":
   test "it returns to the mode Visual was entered from":
     let e = createTestEditor()
     let origin = e.activeWindow
-    e.state.previousMode = EditorMode.LogViewer
+    e.state.previousMode = EditorMode.BufferManager
     e.state.mode = EditorMode.Visual
     let next = newTextBuffer("next")
     e.addBuffer(next)
     discard e.vsplitWithBuffer(next)
 
     require e.activeWindow != origin
-    check origin.mode == EditorMode.LogViewer
+    check origin.mode == EditorMode.BufferManager
 
   test "going back to the window does not resume the selection":
     let e = createTestEditor()

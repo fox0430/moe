@@ -19,8 +19,8 @@
 
 ## Log viewer state management
 ##
-## This module provides the data structures and operations for the log viewer
-## mode. The actual log content is stored in a TextBuffer.
+## This module provides the data structures and operations for the log viewer.
+## The actual log content is stored in a TextBuffer.
 
 import std/[strformat, times]
 

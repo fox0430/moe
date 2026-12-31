@@ -420,7 +420,7 @@ suite "StatusLine - buildFileDisplay":
     let config = createTestStatusLineConfig()
 
     let result = buildFileDisplay(
-      textBuffer, EditorMode.LogViewer, config, owesPreservedWork = true
+      textBuffer, EditorMode.BufferManager, config, owesPreservedWork = true
     ).joined
 
     check PreservedWorkMark notin result
@@ -447,7 +447,7 @@ suite "StatusLine - buildFileDisplay":
     for mode in [EditorMode.Terminal, EditorMode.Normal, EditorMode.Visual]:
       check buildFileDisplay(textBuffer, mode, config).joined == " [Terminal: sh (1)]"
 
-    check buildFileDisplay(textBuffer, EditorMode.LogViewer, config).len == 0
+    check buildFileDisplay(textBuffer, EditorMode.BufferManager, config).len == 0
 
     # In place of [No Name], which shows whatever these say
     config.filename = false
@@ -799,12 +799,12 @@ suite "StatusLine - parseSetupText":
       for name in ["{filename}", "{filePath}", "{fullPath}"]:
         check activeSetupText(state, textBuffer, name) == "[Terminal: sh (1)]"
 
-    state.mode = EditorMode.LogViewer
+    state.mode = EditorMode.BufferManager
     check activeSetupText(state, textBuffer, "{fullPath}") == ""
 
   test "Names show nothing for a special mode's unnamed buffer":
     var state = createTestState()
-    state.mode = EditorMode.LogViewer
+    state.mode = EditorMode.BufferManager
     let textBuffer = createTestTextBuffer("", false, "test")
 
     check activeSetupText(state, textBuffer, "{filename}{filePath}{fullPath}") == ""

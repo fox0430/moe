@@ -402,11 +402,6 @@ suite "dispatchSubStateMode - early-return branches":
       let r = manager.dispatchSubStateMode(editor, keyCombo)
       check r.kind == hrUnhandled
 
-# LogViewer is intentionally not covered here: it uses buffer-based dispatch
-# instead of logViewerState (see TODO in mode_dispatchers.nim), and the
-# underlying handler dereferences fields that are nil in a minimal test
-# harness. LogViewer behavior is owned by log_viewer_handler tests.
-
 suite "dispatchSubStateMode - Config search highlight clear":
   test "Config double-Escape disables the global hlsearch gate":
     # Regression: a highlight clear in Config mode must propagate to every

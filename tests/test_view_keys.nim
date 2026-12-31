@@ -20,7 +20,7 @@
 ## The mappings of one listing shown in Normal mode, ahead of Normal's, as Vim's
 ## `<buffer>` ones.
 
-import std/[unittest, options, sequtils, tables]
+import std/[algorithm, unittest, options, sequtils, tables]
 
 import pkg/parsetoml
 
@@ -28,7 +28,7 @@ import
   ../src/moepkg/[
     buffer, config, config_loader, editor, editor_display, editor_init, editor_redraw,
     handler, help_viewer, key_bindings, key_router, registers, status_line,
-    macro_recording, modes, pending_input, types,
+    macro_recording, message_log, modes, pending_input, types,
   ]
 import ../src/moepkg/command_handlers/[handler_result, result_processor]
 import ../src/moepkg/config_loader/keymapping
@@ -51,6 +51,9 @@ proc openHelp(e: Editor) =
 
 proc showsHelp(e: Editor): bool =
   e.activeWindow.modeState.kind == mskHelp
+
+proc showsLog(e: Editor): bool =
+  e.activeWindow.modeState.kind == mskLogViewer
 
 template map(e: Editor, lhs, command: string, listing = mskNone) =
   ## A template, as a failed `check` in a proc does not fail the test.
@@ -373,6 +376,91 @@ suite "The help in Normal mode":
     e.press("x")
     check e.state.statusMessage == "Not in the help"
 
+suite "The log viewer in Normal mode":
+  setup:
+    clearMessageLog()
+    for i in 0 .. 3:
+      addMessageLog("entry " & $i & " of the log")
+    let e = editorOnText()
+    let first = e.activeBuffer
+    discard e.processResult(HandlerResult(kind: hrEnterLogViewer), first)
+    require e.showsLog
+    require e.state.mode == EditorMode.Normal
+
+  test "Normal's keys move with a count, select and yank":
+    e.press("2 j w")
+    check e.cursor.line == 2
+    check e.cursor.column > 0
+    e.press("0 V k y")
+    check e.showsLog
+    check e.state.mode == EditorMode.Normal
+    check e.state.registers.getNoNamedRegister().getLines.len == 2
+
+  test "nothing changes the text":
+    let before = e.activeBuffer.contentVersion
+    for keys in ["d d", "x", "i", "R", "p", "u", "o", "J"]:
+      checkpoint keys
+      e.press(keys)
+      check e.state.mode == EditorMode.Normal
+      check e.activeBuffer.contentVersion == before
+    check e.showsLog
+
+  test "Ctrl-n, Ctrl-p and Ctrl-h move as j, k and Backspace":
+    e.press("C-n C-n")
+    check e.cursor.line == 2
+    e.press("C-p")
+    check e.cursor == BufferPosition(line: 1, column: 0)
+    e.press("C-h")
+    check e.cursor == BufferPosition(line: 0, column: e.activeBuffer.getLineLen(0) - 1)
+
+  test "r reads the log again in the same buffer, the cursor kept":
+    let
+      listing = e.activeBuffer
+      lines = listing.len
+    e.press("2 j")
+    addMessageLog("one more")
+    e.press("r")
+    check e.state.statusMessage == "Log refreshed"
+    check e.activeBuffer == listing
+    check listing.len == lines + 1
+    check e.cursor.line == 2
+
+  test "r on a log grown shorter leaves the cursor on a character of it":
+    e.press("G $")
+    clearMessageLog()
+    addMessageLog("x")
+    e.press("r")
+    check e.cursor.line == e.activeBuffer.len - 1
+    check e.cursor.column < e.activeBuffer.getLineLen(e.cursor.line)
+
+  test "r is Visual mode's and an operator's own":
+    let shown = e.activeBuffer.len
+    addMessageLog("one more")
+    e.press("v r x")
+    check e.activeBuffer.len == shown
+    check e.showsLog
+
+  test "q closes it, to the file":
+    e.press("q")
+    check not e.showsLog
+    check e.activeBuffer == first
+
+  test "the status line names it LOG, and Visual mode in it VISUAL":
+    check e.statusModeLabel == "LOG"
+    e.press("v")
+    check e.statusModeLabel == "VISUAL"
+    e.press("Escape")
+    check e.statusModeLabel == "LOG"
+
+  test "log-refresh fails outside it":
+    e.press("q")
+    e.map("x", "log-refresh")
+    let beeps = e.state.beepCount
+    e.press("x")
+    check e.state.statusMessage == "Not in the log viewer"
+    check e.state.beepCount > beeps
+    check first.getLine(0) == "one two"
+
 suite "[KeyMapping.Help]":
   proc editorWith(toml: string): Editor =
     var vr = newValidationResult()
@@ -420,12 +508,36 @@ suite "[KeyMapping.Help]":
     check vr.errors[0].name == "Help.x"
     check registry.viewMappings[mskHelp].len == 0
 
-  test "mode_switch help opens it, from the other modes too":
-    for mode in ["Normal", "Insert", "Replace", "Visual"]:
-      checkpoint mode
-      let e = editorWith("[" & mode & "]\n\"C-g\" = \"mode_switch help\"\n")
+  test "that of the log viewer is its own":
+    let e = editorWith("[LogViewer]\nx = \"viewer-quit\"\n")
+    e.openHelp()
+    e.press("x")
+    check e.showsHelp
+    e.press("q")
+    discard e.processResult(HandlerResult(kind: hrEnterLogViewer), e.activeBuffer)
+    require e.showsLog
+    e.press("x")
+    check not e.showsLog
+
+  test "mode_switch logviewer goes to the log already shown":
+    let e = editorWith("[Normal]\n\"C-g\" = \"mode_switch logviewer\"\n")
+    e.press("C-g")
+    require e.showsLog
+    let shown = e.windowManager.windows.len
+    e.press("C-g")
+    check e.showsLog
+    check e.windowManager.windows.len == shown
+
+  test "mode_switch to a listing opens it, from the other modes too":
+    for (mode, view) in product(
+      @[@["Normal", "Insert", "Replace", "Visual"], @["help", "logviewer"]]
+    )
+        .mapIt((it[0], it[1])):
+      checkpoint mode & " " & view
+      let e = editorWith("[" & mode & "]\n\"C-g\" = \"mode_switch " & view & "\"\n")
       # It does not go through the `:help` name, which can be redefined.
       e.commandLineParser.aliases.del "help"
+      e.commandLineParser.aliases.del "log"
       let file = e.activeBuffer
       if mode == "Insert":
         e.press("3 i x")
@@ -434,7 +546,7 @@ suite "[KeyMapping.Help]":
       elif mode == "Visual":
         e.press("v")
       e.press("C-g")
-      check e.showsHelp
+      check (if view == "help": e.showsHelp else: e.showsLog)
       check e.state.mode == EditorMode.Normal
       check not file.inTransaction
       e.press("q")

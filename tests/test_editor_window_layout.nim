@@ -440,15 +440,6 @@ suite "calculateScrollbarWidth":
     let width = e.calculateScrollbarWidth(win)
     check width == 3
 
-  test "scrollbar disabled for LogViewer mode":
-    let e = createTestEditor()
-    e.state.scrollbar = true
-    e.state.scrollbarWidth = 1
-    let win = e.activeWindow
-    win.mode = EditorMode.LogViewer
-    let width = e.calculateScrollbarWidth(win)
-    check width == 0
-
   test "scrollbar disabled for BufferManager mode":
     let e = createTestEditor()
     e.state.scrollbar = true
