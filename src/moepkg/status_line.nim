@@ -49,12 +49,25 @@ static:
       doAssert $succ(i, 2) == name & "Inactive",
         "expected " & name & "Inactive to follow " & name & "Label"
 
-proc toStatusLineModeColorIndex(mode: EditorMode): EditorColorPairIndex =
+proc toStatusLineViewColorIndex(view: ModeStateKind): EditorColorPairIndex =
+  ## `toStatusLineModeColorIndex` for a listing in `NormalModeViews`.
+  case view
+  of mskHelp: EditorColorPairIndex.statusLineHelpMode
+  else: EditorColorPairIndex.statusLineNormalMode
+
+static:
+  for view in NormalModeViews:
+    doAssert toStatusLineViewColorIndex(view) !=
+      EditorColorPairIndex.statusLineNormalMode, "no status line color for " & $view
+
+proc toStatusLineModeColorIndex(mode: StatusMode): EditorColorPairIndex =
   ## Map an editor mode to its status line background color pair.
   ## The label/inactive variants directly follow this index in
   ## `EditorColorPairIndex` (see `toStatusLineModeLabelColorIndex`
   ## and `toStatusLineModeInactiveColorIndex`).
-  case mode
+  if mode.namesView:
+    return toStatusLineViewColorIndex(mode.view)
+  case mode.mode
   of EditorMode.Normal:
     EditorColorPairIndex.statusLineNormalMode
   of EditorMode.Insert:
@@ -69,8 +82,6 @@ proc toStatusLineModeColorIndex(mode: EditorMode): EditorColorPairIndex =
     EditorColorPairIndex.statusLineFilerMode
   of EditorMode.LogViewer:
     EditorColorPairIndex.statusLineLogViewerMode
-  of EditorMode.Help:
-    EditorColorPairIndex.statusLineHelpMode
   of EditorMode.BufferManager:
     EditorColorPairIndex.statusLineBufferManagerMode
   of EditorMode.BookmarkManager:
@@ -98,17 +109,17 @@ proc toStatusLineModeColorIndex(mode: EditorMode): EditorColorPairIndex =
   of EditorMode.FileTree:
     EditorColorPairIndex.statusLineFileTreeMode
 
-proc toStatusLineModeLabelColorIndex(mode: EditorMode): EditorColorPairIndex =
+proc toStatusLineModeLabelColorIndex(mode: StatusMode): EditorColorPairIndex =
   ## Map an editor mode to its status line mode label color pair.
   ## Relies on the enum layout `statusLine<Mode>Mode` →
   ## `statusLine<Mode>ModeLabel` → `statusLine<Mode>ModeInactive`.
   succ(toStatusLineModeColorIndex(mode))
 
-proc toStatusLineModeInactiveColorIndex(mode: EditorMode): EditorColorPairIndex =
+proc toStatusLineModeInactiveColorIndex(mode: StatusMode): EditorColorPairIndex =
   ## Map an editor mode to its status line color pair in an inactive window.
   succ(toStatusLineModeColorIndex(mode), 2)
 
-proc getStatusLineModeStyle(mode: EditorMode, isActiveWindow: bool): Style =
+proc getStatusLineModeStyle(mode: StatusMode, isActiveWindow: bool): Style =
   ## Get the status line background style of a window in `mode`
   let index =
     if isActiveWindow:
@@ -117,7 +128,7 @@ proc getStatusLineModeStyle(mode: EditorMode, isActiveWindow: bool): Style =
       toStatusLineModeInactiveColorIndex(mode)
   getThemeStyle(index, {StyleModifier.Bold})
 
-proc getStatusLineModeLabelStyle(mode: EditorMode): Style =
+proc getStatusLineModeLabelStyle(mode: StatusMode): Style =
   ## Get the status line mode label style based on current mode
   getThemeStyle(toStatusLineModeLabelColorIndex(mode), {StyleModifier.Bold})
 
@@ -192,19 +203,23 @@ type NameForm = enum
   nfName ## The name as opened, as Vim's %f
   nfFull ## The full name, as Vim's %F
 
-proc shownFileName(textBuffer: TextBuffer, mode: EditorMode, form: NameForm): string =
+func showsFile(m: StatusMode): bool =
+  ## Whether the window is on a buffer's text, in a file editing mode.
+  m.mode.isFileEditMode and m.view == mskNone
+
+proc shownFileName(textBuffer: TextBuffer, mode: StatusMode, form: NameForm): string =
   ## The name of `textBuffer` in `mode`, for the file display and the
   ## placeholders alike: a buffer's own name in Terminal and file-edit modes,
   ## `[No Name]` without a file in file-edit modes, else its path in `form`,
   ## a directory ending in a separator in the Filer.
   if textBuffer.displayName.isSome:
     return
-      if mode == EditorMode.Terminal or mode.isFileEditMode:
+      if mode.mode == EditorMode.Terminal or mode.showsFile:
         sanitizeForDisplay(textBuffer.displayName.get)
       else:
         ""
   if textBuffer.fullPath.isNone:
-    return if mode.isFileEditMode: "[No Name]" else: ""
+    return if mode.showsFile: "[No Name]" else: ""
   let rawPath = textBuffer.bufferName.get
   result =
     case form
@@ -214,23 +229,26 @@ proc shownFileName(textBuffer: TextBuffer, mode: EditorMode, form: NameForm): st
       shownPath(rawPath)
     of nfFull:
       shownPath(textBuffer.fullPathString)
-  if mode == EditorMode.Filer and dirExists(textBuffer.fullPathString) and
+  if mode.mode == EditorMode.Filer and dirExists(textBuffer.fullPathString) and
       not result.endsWith(DirSep):
     result.add DirSep
 
 proc windowName*(window: EditorWindow): string =
   ## What `:tabs` calls `window`: its buffer as the status line names it, else
   ## the mode that stands for it there.
-  result = shownFileName(window.buffer, window.shownMode, nfName)
+  result = shownFileName(window.buffer, window.statusMode, nfName)
   if result.len == 0:
-    result = "[" & modeLabel(window.shownMode) & "]"
+    let mode = window.statusMode
+    result =
+      "[" & (if mode.view != mskNone: viewLabel(mode.view)
+      else: modeLabel(mode)) & "]"
 
 proc part(text: string, role: StatusRole): StatusItem =
   StatusItem(text: text, role: role)
 
 proc buildFileDisplay(
     textBuffer: TextBuffer,
-    mode: EditorMode,
+    mode: StatusMode,
     config: StatusLineConfig,
     owesPreservedWork = false,
 ): seq[StatusItem] =
@@ -240,7 +258,7 @@ proc buildFileDisplay(
   ## shows that instead, as in the tab line.
 
   # Filer mode: show directory path
-  if mode == EditorMode.Filer:
+  if mode.mode == EditorMode.Filer:
     if textBuffer.fullPath.isSome:
       let form = if config.fullPath: nfFull else: nfName
       result.add part(" " & shownFileName(textBuffer, mode, form), srName)
@@ -256,7 +274,7 @@ proc buildFileDisplay(
     return
 
   # For other special modes, the mode label is already shown separately
-  if not mode.isFileEditMode:
+  if not mode.showsFile:
     return
 
   if textBuffer.fullPath.isNone:
@@ -286,13 +304,13 @@ proc buildFileDisplay(
 proc buildGitInfo(
     gc: GitCacheState,
     textBuffer: TextBuffer,
-    mode: EditorMode,
+    mode: StatusMode,
     config: StatusLineConfig,
     isActiveWindow: bool,
 ): seq[StatusItem] =
   ## Git parts (changed lines and branch name) shown ahead of the file name
 
-  if mode == EditorMode.FileTree:
+  if mode.mode == EditorMode.FileTree:
     return
 
   # Git changed lines count (if enabled and active window or showGitInactive)
@@ -339,6 +357,9 @@ const
       for resumesInsert in [false, true]:
         if modeLabel(mode, resumesInsert).len > widest.len:
           widest = modeLabel(mode, resumesInsert)
+    for view in NormalModeViews:
+      if viewLabel(view).len > widest.len:
+        widest = viewLabel(view)
     for overlay in OverlayKind:
       if overlayLabel(overlay).len > widest.len:
         widest = overlayLabel(overlay)
@@ -347,7 +368,7 @@ const
     widest
 
 proc windowModeText(
-    state: EditorState, mode: EditorMode, isActiveWindow: bool
+    state: EditorState, mode: StatusMode, isActiveWindow: bool
 ): string =
   ## The mode a window's status line names. Only the active window has an
   ## overlay or a pending Insert.
@@ -393,7 +414,7 @@ proc expandSetupText(
     gc: GitCacheState,
     buffers: StatusBuffers,
     cursor: BufferPosition,
-    mode: EditorMode,
+    mode: StatusMode,
     modeText, setupText: string,
     facts: RulerFacts,
     widest = false,
@@ -558,12 +579,12 @@ proc buildRuler(
     buffers: StatusBuffers,
     cursor: BufferPosition,
     modeText: string,
-    mode: EditorMode,
+    mode: StatusMode,
     config: StatusLineConfig,
 ): Ruler =
   ## The ruler of the window showing `buffers` in `mode`, in the setupText
   ## format as Vim's 'rulerformat'. Not padded: the layout spaces it.
-  if mode == EditorMode.FileTree:
+  if mode.mode == EditorMode.FileTree:
     return
   let
     format = config.effectiveSetupText
@@ -733,7 +754,7 @@ proc drawStatusLine(
     cursor: BufferPosition,
     buffer: var Buffer,
     x, y, width: int,
-    mode: EditorMode,
+    mode: StatusMode,
     config: StatusLineConfig,
     isActiveWindow, showMode, owesPreservedWork: bool,
     recordingLabel: string,
@@ -794,7 +815,7 @@ proc renderStatusLine*(
     buffer.area.x,
     statusLineY,
     buffer.area.width,
-    state.activeWindow.shownMode,
+    state.activeWindow.statusMode,
     config,
     isActiveWindow = true,
     showMode = config.mode,
@@ -810,7 +831,7 @@ proc renderWindowStatusLine*(
     statusLineX: int,
     statusLineWidth: int,
     isActiveWindow: bool,
-    windowMode: EditorMode,
+    windowMode: StatusMode,
     windowCursor: BufferPosition,
     config: StatusLineConfig,
     owesPreservedWork = false,

@@ -568,10 +568,11 @@ proc scrollTextViewport(e: Editor, window: EditorWindow, deltaPhysicalRows: int)
     window.viewport.restoreViewportTop(topLine, topWrapOffset)
     let isActive = window == e.activeWindow
     # A prompt keeps the cursor it opened on, which `.` and C-r C-w read.
-    if e.config.standard.mouseScrollMovesCursor and window.modeState.kind == mskNone and
+    if e.config.standard.mouseScrollMovesCursor and window.mode.isFileEditMode and
         not (isActive and e.state.hasOverlay):
       # The cursor goes along, as Ctrl-E and Ctrl-Y take it and as Vim's wheel
-      # scrolls the window under the pointer. A list keeps its selection.
+      # scrolls the window under the pointer. A list in a mode of its own keeps
+      # its selection.
       let before = window.cursor
       layout.keepCursorInWindow(
         window, window.viewport, e.textRows(window), layout.tabStop

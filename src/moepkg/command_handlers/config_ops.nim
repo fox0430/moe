@@ -146,7 +146,7 @@ proc processConfigResult*(e: Editor, r: HandlerResult): bool =
       return true
     let configBuffer = newListingBuffer("")
     let enterResult = e.enterViewerMode(
-      EditorMode.Config,
+      mskConfig,
       ModeState(kind: mskConfig, config: newConfigModeState(e.config)),
       configBuffer,
       vpVSplit,

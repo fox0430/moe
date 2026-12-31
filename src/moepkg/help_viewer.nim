@@ -167,7 +167,7 @@ const HelpLines* = UntrimmedHelpLines.withoutTrailingBlanks
 
 proc newHelpViewerState*(): HelpViewerState =
   ## Create a new help viewer state
-  HelpViewerState(items: HelpLines, selectedIndex: 0)
+  HelpViewerState(items: HelpLines)
 
 proc lineCount*(state: HelpViewerState): int =
   ## Get the number of lines in the help
@@ -181,24 +181,31 @@ proc getLine*(state: HelpViewerState, index: int): string =
     ""
 
 func isSectionHeader(line: HelpLine): bool =
-  # `##` sub-sections are left out so [/] step through the top level only.
+  # `##` sub-sections are left out so {/} step through the top level only.
   line.kind == hlkSection
 
-proc moveToNextSection*(state: HelpViewerState) =
-  ## Jump to the next top-level "# " section header.
-  ## Stays put if no further section exists.
-  for i in (state.selectedIndex + 1) ..< state.items.len:
-    if state.items[i].isSectionHeader:
-      state.selectedIndex = i
+func nextSection*(state: HelpViewerState, line, count: int): int =
+  ## The line `count` top-level "# " headings below `line`, or the last one
+  ## there is. `line` when there is none.
+  result = line
+  var left = count
+  for i in line + 1 ..< state.items.len:
+    if left == 0:
       return
+    if state.items[i].isSectionHeader:
+      result = i
+      dec left
 
-proc moveToPreviousSection*(state: HelpViewerState) =
-  ## Jump to the previous top-level "# " section header.
-  ## Stays put if no earlier section exists.
-  for i in countdown(state.selectedIndex - 1, 0):
-    if state.items[i].isSectionHeader:
-      state.selectedIndex = i
+func previousSection*(state: HelpViewerState, line, count: int): int =
+  ## `nextSection` upwards.
+  result = line
+  var left = count
+  for i in countdown(line - 1, 0):
+    if left == 0:
       return
+    if state.items[i].isSectionHeader:
+      result = i
+      dec left
 
 proc helpHighlight(lines: openArray[HelpLine]): Highlight =
   ## Section headings and the keys of entries in their colors, the rest plain.

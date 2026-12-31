@@ -50,7 +50,7 @@ type
     imrExecCommand
       ## Command mode command alias bridge — run `:<alias>` via the
       ## command-line parser
-    imrPassthrough ## A command the editor runs, Insert going on (`KeepsTyping`)
+    imrPassthrough ## A command the editor runs (`KeepsTyping`, `LeavesTyping`)
     imrTypeAgain ## Type what was inserted last again (Ctrl-A, Ctrl-@)
     imrError
 
@@ -1618,7 +1618,7 @@ proc handleInsertModeKey*(
           handler.handleNewline(buffer, state).doing(handler, buffer, keyCombo, skEnter)
       else:
         let passthrough = lookupPassthrough(cmd.commandId)
-        if passthrough.isSome and passthrough.get in KeepsTyping:
+        if passthrough.isSome and passthrough.get in KeepsTyping + LeavesTyping:
           return
             InsertModeResult(kind: imrPassthrough, passthroughKind: passthrough.get)
         return InsertModeResult(kind: imrUnhandled)

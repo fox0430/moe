@@ -58,8 +58,6 @@ proc parseModes(s: string): seq[EditorMode] =
     @[EditorMode.Normal]
   of "logviewer":
     @[EditorMode.LogViewer]
-  of "help":
-    @[EditorMode.Help]
   of "buffermanager":
     @[EditorMode.BufferManager]
   of "bookmarkmanager":
@@ -115,6 +113,19 @@ proc buildModeSwitchCommand*(
   ## Build a synthetic `mode_switch` Command from a target-mode string. Shared
   ## by the [KeyMapping] loader and the runtime mapping resolver so the two
   ## cannot drift.
+  if modeStr.toLowerAscii == "help":
+    # A listing in Normal mode, not a mode.
+    return (
+      some(
+        Command(
+          kind: ctAction,
+          name: "mode_switch",
+          description: "Open the help",
+          commandId: "help.open",
+        )
+      ),
+      "",
+    )
   let targetModes = parseModes(modeStr)
   if targetModes.len == 0:
     return (none(Command), "invalid target mode: " & modeStr)
@@ -285,6 +296,7 @@ proc addRuntimeMappingExpanded*(
     args: seq[string] = @[],
     form = rfAuto,
     exNamesAsKeys = false,
+    view = mskNone,
 ): string =
   ## Runtime `:nmap` / `[KeyMapping]` entry point. Understands complex RHS forms
   ## (`mode_switch <mode>`, `overlay_switch <overlay>`, `<command> <args...>`) in
@@ -295,15 +307,16 @@ proc addRuntimeMappingExpanded*(
   ## attaches arguments to a registered command without whitespace-splitting (so
   ## args may contain spaces). `exNamesAsKeys` (the `:map` commands) reads an RHS
   ## that starts with a `:` command name as keys, as Vim does: `:nnoremap Q w`
-  ## moves by a word. Returns "" on success, an error message otherwise.
+  ## moves by a word. `view` is as in `addRuntimeMapping`. Returns "" on success,
+  ## an error message otherwise.
   let target = registry.resolveRhs(rhsStr, args, form, exNamesAsKeys)
   case target.kind
   of rkCommand:
     registry.setRuntimeCommandMapping(
-      mode, lhsStr, target.name, target.command, noremap
+      mode, lhsStr, target.name, target.command, noremap, view
     )
   of rkKeys:
-    registry.addRuntimeMapping(mode, lhsStr, rhsStr, noremap, asKeys = true)
+    registry.addRuntimeMapping(mode, lhsStr, rhsStr, noremap, asKeys = true, view)
   of rkError:
     target.error
 

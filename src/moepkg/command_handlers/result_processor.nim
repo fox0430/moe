@@ -99,8 +99,6 @@ proc modeSwitchEntry(mode: EditorMode): Option[HandlerResult] =
     some(HandlerResult(kind: hrEnterBufferManager))
   of EditorMode.BookmarkManager:
     some(HandlerResult(kind: hrEnterBookmarkManager))
-  of EditorMode.Help:
-    some(HandlerResult(kind: hrEnterHelpViewer))
   of EditorMode.LogViewer:
     some(HandlerResult(kind: hrEnterLogViewer))
   of EditorMode.BackupManager:
@@ -975,8 +973,6 @@ proc forgetEscape(editor: Editor) =
     win.modeState.filer.lastKeyWasEscape = false
   of mskFileTree:
     win.modeState.fileTree.lastKeyWasEscape = false
-  of mskHelp:
-    win.modeState.help.lastKeyWasEscape = false
   of mskConfig:
     win.modeState.config.lastKeyWasEscape = false
   else:

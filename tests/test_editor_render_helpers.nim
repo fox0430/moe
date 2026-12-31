@@ -121,7 +121,7 @@ suite "isVisualAllMode - Comprehensive":
     check isVisualAllMode(EditorMode.Replace) == false
     check isVisualAllMode(EditorMode.Filer) == false
     check isVisualAllMode(EditorMode.LogViewer) == false
-    check isVisualAllMode(EditorMode.Help) == false
+    check isVisualAllMode(EditorMode.LogViewer) == false
     check isVisualAllMode(EditorMode.BufferManager) == false
     check isVisualAllMode(EditorMode.Config) == false
     check isVisualAllMode(EditorMode.Debug) == false

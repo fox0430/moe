@@ -38,7 +38,7 @@ proc listingName(win: EditorWindow): string =
   ## no file by its kind. A DiffViewer goes in the backup manager's entry.
   let kind =
     if win.modeState.kind == mskDiffViewer: mskDiffViewer else: win.viewerEntry.get.kind
-  "[" & $kind.viewerMode & "]"
+  "[" & kind.viewName & "]"
 
 proc showListing*(e: Editor, lines: seq[string]) =
   e.state.ui.showTempMessages(lines, tempMessageRows(e.screenSize.height))

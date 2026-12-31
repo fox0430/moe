@@ -378,7 +378,7 @@ proc enterRecentFileMode*(e: Editor): Result[void, string] =
   if loadResult.isErr:
     return err(loadResult.error)
   e.enterViewerMode(
-    EditorMode.RecentFile,
+    mskRecentFile,
     ModeState(kind: mskRecentFile, recentFile: state),
     state.createRecentFileTextBuffer(),
     vpVSplit,

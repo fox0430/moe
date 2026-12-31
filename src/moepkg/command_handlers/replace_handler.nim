@@ -36,7 +36,7 @@ type
     rmrHandled
     rmrUnhandled
     rmrExecCommand
-    rmrPassthrough ## A command the editor runs, Replace going on (`KeepsTyping`)
+    rmrPassthrough ## A command the editor runs (`KeepsTyping`, `LeavesTyping`)
     rmrError
 
   ReplaceModeResult* = object ## Result of replace mode command execution
@@ -284,7 +284,7 @@ proc handleReplaceModeKey*(
       if cmd.isExecCmdline:
         return ReplaceModeResult(kind: rmrExecCommand, execLine: cmd.execLine)
       let passthrough = lookupPassthrough(cmd.commandId)
-      if passthrough.isSome and passthrough.get in KeepsTyping:
+      if passthrough.isSome and passthrough.get in KeepsTyping + LeavesTyping:
         return ReplaceModeResult(kind: rmrPassthrough, passthroughKind: passthrough.get)
       return ReplaceModeResult(kind: rmrUnhandled)
     else:

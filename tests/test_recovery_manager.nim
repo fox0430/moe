@@ -69,7 +69,7 @@ proc preserveModified(e: Editor): seq[string] =
 
 proc enterRecovery(e: Editor, state: RecoveryManagerState) =
   check e.enterViewerMode(
-    EditorMode.RecoveryManager,
+    mskRecoveryManager,
     ModeState(kind: mskRecoveryManager, recoveryManager: state),
     state.createRecoveryManagerTextBuffer(),
     vpVSplit,

@@ -80,7 +80,7 @@ proc pollLspDocumentSymbols*(e: Editor) =
         return
 
       let entered = e.enterViewerMode(
-        EditorMode.DocumentSymbol,
+        mskDocumentSymbol,
         ModeState(kind: mskDocumentSymbol, documentSymbol: viewerState),
         viewerState.createDocumentSymbolTextBuffer(),
         vpInPlace,

@@ -6279,7 +6279,7 @@ suite "handleKeyCombo - leaving a Config window ends its key input":
     let e = createTestEditorWithBuffer("line0\nline1")
     let configState = newConfigModeState(e.config)
     require e.enterViewerMode(
-      EditorMode.Config,
+      mskConfig,
       ModeState(kind: mskConfig, config: configState),
       newTextBuffer(""),
       vpVSplit,

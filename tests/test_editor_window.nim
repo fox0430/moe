@@ -729,19 +729,19 @@ suite "Help viewer - split window open and close":
     check e.activeWindow.buffer == helpBuffer
     check helpBuffer.readOnly
 
-  test "Open help viewer sets mode and state":
+  test "Open help viewer sets its state":
     let e = createTestEditor()
     let helpState = newHelpViewerState()
     let helpBuffer = helpState.createHelpTextBuffer()
     let splitResult = e.hsplitWithBuffer(helpBuffer)
     check splitResult.isOk
 
-    e.setMode(EditorMode.Help)
+    e.setMode(EditorMode.Normal)
     let activeWin = e.activeWindow
-    activeWin.mode = EditorMode.Help
+    activeWin.mode = EditorMode.Normal
     activeWin.modeState = ModeState(kind: mskHelp, help: helpState)
 
-    check activeWin.mode == EditorMode.Help
+    check activeWin.mode == EditorMode.Normal
     check activeWin.modeState.kind == mskHelp
 
   test "Close help viewer removes split window and buffer":
@@ -756,10 +756,10 @@ suite "Help viewer - split window open and close":
     check splitResult.isOk
     check e.windowManager.windows.len == 2
 
-    # Set help mode on active window
-    e.setMode(EditorMode.Help)
+    # The help listing on the active window
+    e.setMode(EditorMode.Normal)
     let activeWin = e.activeWindow
-    activeWin.mode = EditorMode.Help
+    activeWin.mode = EditorMode.Normal
     activeWin.modeState = ModeState(kind: mskHelp, help: helpState)
 
     # Close help viewer (same logic as hrHelpViewerQuit)
@@ -790,7 +790,7 @@ suite "Help viewer - split window open and close":
     # Simulate help in single window (edge case - no split)
     let helpState = newHelpViewerState()
     let activeWin = e.activeWindow
-    activeWin.mode = EditorMode.Help
+    activeWin.mode = EditorMode.Normal
     activeWin.modeState = ModeState(kind: mskHelp, help: helpState)
 
     # Close help viewer - should not close window since only 1 window

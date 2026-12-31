@@ -65,8 +65,10 @@ suite "Modes - modeLabel":
   test "LogViewer mode":
     check modeLabel(EditorMode.LogViewer) == "LOG"
 
-  test "Help mode":
-    check modeLabel(EditorMode.Help) == "HELP"
+  test "a listing in Normal mode is named by the listing, but not in Visual":
+    check modeLabel(StatusMode(view: mskHelp)) == "HELP"
+    check modeLabel(StatusMode(view: mskHelp), resumesInsert = true) == "HELP"
+    check modeLabel(StatusMode(mode: EditorMode.Visual, view: mskHelp)) == "VISUAL"
 
   test "BufferManager mode":
     check modeLabel(EditorMode.BufferManager) == "BUFFERS"
@@ -128,9 +130,6 @@ suite "Modes - isFileEditMode":
 
   test "LogViewer is not file edit mode":
     check isFileEditMode(EditorMode.LogViewer) == false
-
-  test "Help is not file edit mode":
-    check isFileEditMode(EditorMode.Help) == false
 
   test "BufferManager is not file edit mode":
     check isFileEditMode(EditorMode.BufferManager) == false

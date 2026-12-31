@@ -398,7 +398,7 @@ proc focus(e: Editor, win: EditorWindow) =
 proc splitFiler(e: Editor): bool =
   let filerState = newFilerState(cacheHome)
   e.enterViewerMode(
-    EditorMode.Filer,
+    mskFiler,
     ModeState(kind: mskFiler, filer: filerState),
     filerState.createFilerTextBuffer(false),
     vpVSplit,
@@ -433,7 +433,7 @@ suite "cursor position persistence":
     e.cursor = BufferPosition(line: 2, column: 3)
     let filerState = newFilerState(cacheHome)
     check e.enterViewerMode(
-      EditorMode.Filer,
+      mskFiler,
       ModeState(kind: mskFiler, filer: filerState),
       filerState.createFilerTextBuffer(false),
       vpInPlace,

@@ -43,6 +43,7 @@ type
     folds*: tuple[shapeGen, flagGen, level: int, disabled: bool]
     modified*: bool
     mode*: int
+    view*: int ## The listing it shows, which may be in Normal mode
     cursor*: tuple[line, column: int]
     top*: tuple[line, wrapOffset, leftCell: int]
     rect*: tuple[x, y, width, height: int]

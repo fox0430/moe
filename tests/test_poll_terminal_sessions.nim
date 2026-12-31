@@ -254,7 +254,7 @@ suite "pollTerminalSessions - sub-mode round trip":
     e.syncActiveWindow()
     let bmState = newBufferManagerState()
     require e.enterViewerMode(
-      EditorMode.BufferManager,
+      mskBufferManager,
       ModeState(kind: mskBufferManager, bufferManager: bmState),
       bmState.createBufferManagerTextBuffer(),
       vpInPlace,
@@ -279,7 +279,7 @@ suite "pollTerminalSessions - sub-mode round trip":
     e.syncActiveWindow()
     let bmState = newBufferManagerState()
     require e.enterViewerMode(
-      EditorMode.BufferManager,
+      mskBufferManager,
       ModeState(kind: mskBufferManager, bufferManager: bmState),
       bmState.createBufferManagerTextBuffer(),
       vpVSplit,

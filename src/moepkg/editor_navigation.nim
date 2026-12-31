@@ -139,7 +139,7 @@ proc handleLspLocations*(
     let refState = newReferencesViewerState(items, title)
     refState.openWindowOnJump = openWindow
     let entered = e.enterViewerMode(
-      EditorMode.References,
+      mskReferences,
       ModeState(kind: mskReferences, references: refState),
       refState.createReferencesTextBuffer(),
       vpInPlace,

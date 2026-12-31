@@ -6139,7 +6139,7 @@ number = true
     check config.keyMapping.perMode[Command].len == 0
     check config.keyMapping.perMode[Filer].len == 0
     check config.keyMapping.perMode[LogViewer].len == 0
-    check config.keyMapping.perMode[Help].len == 0
+    check config.keyMapping.perView[mskHelp].len == 0
     check config.keyMapping.perMode[BufferManager].len == 0
     check config.keyMapping.perMode[BackupManager].len == 0
     check config.keyMapping.perMode[DiffViewer].len == 0
@@ -6456,7 +6456,7 @@ number = true
     check not vr.hasErrors
     check config.keyMapping.perMode[Filer].len == 1
     check config.keyMapping.perMode[LogViewer].len == 1
-    check config.keyMapping.perMode[Help].len == 1
+    check config.keyMapping.perView[mskHelp].len == 1
     check config.keyMapping.perMode[BufferManager].len == 1
     check config.keyMapping.perMode[BackupManager].len == 1
     check config.keyMapping.perMode[DiffViewer].len == 1
@@ -6476,7 +6476,7 @@ number = true
     check not vr.hasErrors
     check config.keyMapping.perMode[Filer].len == 0
     check config.keyMapping.perMode[LogViewer].len == 0
-    check config.keyMapping.perMode[Help].len == 0
+    check config.keyMapping.perView[mskHelp].len == 0
     check config.keyMapping.perMode[BufferManager].len == 0
     check config.keyMapping.perMode[BackupManager].len == 0
     check config.keyMapping.perMode[DiffViewer].len == 0
@@ -6727,7 +6727,7 @@ suite "Config - saveConfigToToml with KeyMapping":
       KeyMappingEntry(rhs: "Escape", noremap: true)
     config.keyMapping.perMode[LogViewer]["C-c"] =
       KeyMappingEntry(rhs: "Escape", noremap: true)
-    config.keyMapping.perMode[Help]["C-c"] =
+    config.keyMapping.perView[mskHelp]["C-c"] =
       KeyMappingEntry(rhs: "Escape", noremap: true)
     config.keyMapping.perMode[BufferManager]["C-c"] =
       KeyMappingEntry(rhs: "Escape", noremap: true)
@@ -6760,7 +6760,7 @@ suite "Config - saveConfigToToml with KeyMapping":
     check loaded.keyMapping.perMode[Filer].len == 1
     check loaded.keyMapping.perMode[Filer]["C-s"].rhs == "Escape"
     check loaded.keyMapping.perMode[LogViewer].len == 1
-    check loaded.keyMapping.perMode[Help].len == 1
+    check loaded.keyMapping.perView[mskHelp].len == 1
     check loaded.keyMapping.perMode[BufferManager].len == 1
     check loaded.keyMapping.perMode[BackupManager].len == 1
     check loaded.keyMapping.perMode[DiffViewer].len == 1

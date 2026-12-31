@@ -17,7 +17,7 @@
 #                                                                              #
 #[############################################################################]#
 
-import std/[unittest, sequtils, strutils, tables]
+import std/[unittest, sequtils, strutils, sugar, tables]
 from std/unicode import runeLen
 import
   ../src/moepkg/
@@ -32,7 +32,6 @@ suite "HelpViewer - State creation":
     let state = newHelpViewerState()
 
     check state.items.len > 0
-    check state.selectedIndex == 0
 
   test "lineCount returns correct count":
     let state = newHelpViewerState()
@@ -41,16 +40,13 @@ suite "HelpViewer - State creation":
     check state.lineCount > 0
 
   test "lines.len matches rendered buffer.len":
-    # Regression: when state.items has more lines than the buffer,
-    # selectedIndex can scroll past the last buffer line into a blank row.
+    # `{` and `}` read `state.items` by the lines of the buffer.
     let state = newHelpViewerState()
     let buf = state.createHelpTextBuffer()
 
     check state.items.len == buf.len
 
   test "last line is non-empty":
-    # Regression: a trailing empty entry in state.items lets selectedIndex
-    # land on a row that the buffer does not render.
     let state = newHelpViewerState()
 
     check state.items.len > 0
@@ -157,102 +153,39 @@ suite "HelpViewer - Line access":
     check state.getLine(state.items.len + 100) == ""
 
 suite "HelpViewer - Section navigation":
-  test "moveToNextSection jumps to next '# ' header":
+  test "nextSection and previousSection stop at top-level headings only":
+    let
+      state = newHelpViewerState()
+      headings = collect:
+        for i, item in state.items:
+          if item.kind == hlkSection:
+            i
+    require headings.len > 3
+    check headings[0] == 0
+    for i in 1 ..< headings.len:
+      check state.nextSection(headings[i - 1], 1) == headings[i]
+      check state.previousSection(headings[i], 1) == headings[i - 1]
+    # From a line between two: the sub-sections and the `#` key are passed over.
+    check state.nextSection(headings[1] + 1, 1) == headings[2]
+    check state.previousSection(headings[1] + 1, 1) == headings[1]
+
+  test "a count goes that many sections, as far as there are":
+    let
+      state = newHelpViewerState()
+      headings = collect:
+        for i, item in state.items:
+          if item.kind == hlkSection:
+            i
+    check state.nextSection(0, 3) == headings[3]
+    check state.previousSection(headings[3], 2) == headings[1]
+    check state.nextSection(0, 1000) == headings[^1]
+    check state.previousSection(headings[3], 1000) == 0
+
+  test "past the last section, and at the first, the line stays":
     let state = newHelpViewerState()
-    # state.texts[0] is "# Exiting" — the first top-level section header.
-    check state.texts[0].startsWith("# ")
-    check state.selectedIndex == 0
-
-    state.moveToNextSection()
-    check state.selectedIndex > 0
-    check state.texts[state.selectedIndex].startsWith("# ")
-    check not state.texts[state.selectedIndex].startsWith("## ")
-
-  test "moveToNextSection skips '## ' sub-section headers":
-    let state = newHelpViewerState()
-
-    # Land on a "## " sub-section line and verify the next jump goes to a
-    # top-level "# " section, not the next "## ".
-    var subIdx = -1
-    for i, line in state.texts:
-      if line.startsWith("## "):
-        subIdx = i
-        break
-    check subIdx >= 0
-
-    state.selectedIndex = subIdx
-    state.moveToNextSection()
-
-    if state.selectedIndex != subIdx:
-      check state.texts[state.selectedIndex].startsWith("# ")
-      check not state.texts[state.selectedIndex].startsWith("## ")
-
-  test "moveToNextSection does not stop at the # key of Normal mode":
-    let state = newHelpViewerState()
-    let key = state.items.findIt(it.kind == hlkEntry and it.text.startsWith("# "))
-    check key >= 0
-    state.selectedIndex = key - 1
-    state.moveToNextSection()
-    check state.selectedIndex != key
-    check state.items[state.selectedIndex].kind == hlkSection
-
-  test "moveToNextSection stays put when no further section exists":
-    let state = newHelpViewerState()
-
-    # Find the last top-level section, then move past it.
-    var lastSectionIdx = -1
-    for i, line in state.texts:
-      if line.startsWith("# ") and not line.startsWith("## "):
-        lastSectionIdx = i
-    check lastSectionIdx >= 0
-
-    state.selectedIndex = lastSectionIdx
-    state.moveToNextSection()
-    check state.selectedIndex == lastSectionIdx
-
-  test "moveToPreviousSection jumps to previous '# ' header":
-    let state = newHelpViewerState()
-
-    # Find the second top-level section and jump back from it.
-    var firstIdx = -1
-    var secondIdx = -1
-    for i, line in state.texts:
-      if line.startsWith("# ") and not line.startsWith("## "):
-        if firstIdx == -1:
-          firstIdx = i
-        else:
-          secondIdx = i
-          break
-    check firstIdx >= 0
-    check secondIdx > firstIdx
-
-    state.selectedIndex = secondIdx
-    state.moveToPreviousSection()
-    check state.selectedIndex == firstIdx
-
-  test "moveToPreviousSection stays put when no earlier section exists":
-    let state = newHelpViewerState()
-    state.selectedIndex = 0
-
-    state.moveToPreviousSection()
-    check state.selectedIndex == 0
-
-  test "moveToPreviousSection skips '## ' sub-section headers":
-    let state = newHelpViewerState()
-
-    var subIdx = -1
-    for i, line in state.texts:
-      if line.startsWith("## "):
-        subIdx = i
-        break
-    check subIdx >= 0
-
-    state.selectedIndex = subIdx
-    state.moveToPreviousSection()
-
-    check state.selectedIndex < subIdx
-    check state.texts[state.selectedIndex].startsWith("# ")
-    check not state.texts[state.selectedIndex].startsWith("## ")
+    let last = state.items.len - 1
+    check state.nextSection(last, 1) == last
+    check state.previousSection(0, 1) == 0
 
 suite "HelpViewer - Command mode rendering (snapshot)":
   ## These assertions pin the exact output of `help_generator` so that any

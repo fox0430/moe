@@ -324,7 +324,7 @@ proc processViewerResult*(e: Editor, r: HandlerResult): bool =
         ""
     let logBuffer = newListingBuffer(logContent)
     let enterResult = e.enterViewerMode(
-      EditorMode.LogViewer,
+      mskLogViewer,
       ModeState(kind: mskLogViewer, logViewer: newLogViewerState(lckEditor)),
       logBuffer,
       vpHSplit,
@@ -343,7 +343,7 @@ proc processViewerResult*(e: Editor, r: HandlerResult): bool =
         ""
     let logBuffer = newListingBuffer(logContent)
     let enterResult = e.enterViewerMode(
-      EditorMode.LogViewer,
+      mskLogViewer,
       ModeState(kind: mskLogViewer, logViewer: newLogViewerState(lckLsp)),
       logBuffer,
       vpHSplit,
@@ -356,7 +356,7 @@ proc processViewerResult*(e: Editor, r: HandlerResult): bool =
       return true
     let helpState = newHelpViewerState()
     let enterResult = e.enterViewerMode(
-      EditorMode.Help,
+      mskHelp,
       ModeState(kind: mskHelp, help: helpState),
       helpState.createHelpTextBuffer(),
       vpHSplit,
@@ -369,7 +369,7 @@ proc processViewerResult*(e: Editor, r: HandlerResult): bool =
     bmState.updateEntries(e.getBufferInfos(e.commandTab().id))
     bmState.selectActive()
     let entered = e.enterViewerMode(
-      EditorMode.BufferManager,
+      mskBufferManager,
       ModeState(kind: mskBufferManager, bufferManager: bmState),
       bmState.createBufferManagerTextBuffer(),
       vpInPlace,
@@ -381,7 +381,7 @@ proc processViewerResult*(e: Editor, r: HandlerResult): bool =
     let bkmState = newBookmarkManagerState()
     bkmState.updateEntries(e.buffers)
     let entered = e.enterViewerMode(
-      EditorMode.BookmarkManager,
+      mskBookmarkManager,
       ModeState(kind: mskBookmarkManager, bookmarkManager: bkmState),
       bkmState.createBookmarkManagerTextBuffer(),
       vpInPlace,
@@ -397,7 +397,7 @@ proc processViewerResult*(e: Editor, r: HandlerResult): bool =
     let source = e.commandTab()
     let bkState = initBackupManagerState(baseBackupDir, source.fullPath)
     let enterResult = e.enterViewerMode(
-      EditorMode.BackupManager,
+      mskBackupManager,
       ModeState(kind: mskBackupManager, backupManager: bkState),
       bkState.createBackupManagerTextBuffer(),
       vpVSplit,
@@ -445,7 +445,7 @@ proc processViewerResult*(e: Editor, r: HandlerResult): bool =
     let rcState =
       initRecoveryManagerState(e.freshRecoveryIndex(), sourceFilePath, e.buffers)
     let enterResult = e.enterViewerMode(
-      EditorMode.RecoveryManager,
+      mskRecoveryManager,
       ModeState(kind: mskRecoveryManager, recoveryManager: rcState),
       rcState.createRecoveryManagerTextBuffer(),
       vpVSplit,

@@ -25,8 +25,8 @@ import ../src/moepkg/celina_backend
 
 import
   ../src/moepkg/[
-    buffer, types, modes, editor, config, config_mode, help_viewer, editor_reload,
-    filer, search_ops, search_utils, key_bindings, unicode_utils, buffer_manager,
+    buffer, types, modes, editor, config, config_mode, editor_reload, filer, search_ops,
+    search_utils, key_bindings, unicode_utils, buffer_manager,
   ]
 import ../src/moepkg/command_handlers/search_mode_handler {.all.}
 import ../src/moepkg/command_handlers/[command_mode_handler, result_processor]
@@ -73,16 +73,6 @@ proc createTestEditorWithBuffer(content: string): Editor =
     ViewPort(x: 0, y: 0, width: 80, height: 24, topLine: 0, leftCell: 0)
   result.motionController.viewportManager.viewport = result.viewport
   result.state.mode = EditorMode.Normal
-
-proc createTestEditorInHelpMode(): Editor =
-  ## Create an editor in Help mode with helpViewerState set up.
-  ## Uses help viewer content as the buffer.
-  let helpState = newHelpViewerState()
-  let helpBuffer = helpState.createHelpTextBuffer()
-  result = createTestEditorWithBuffer("")
-  result.windowManager.windows[0].setTab(helpBuffer)
-  result.windowManager.windows[0].modeState = ModeState(kind: mskHelp, help: helpState)
-  result.state.mode = EditorMode.Help
 
 proc createTestEditorInFilerMode(dir: string): (Editor, FilerState) =
   ## An editor in Filer mode on `dir`: "../" then a.nim, b.txt, c.nim.
@@ -389,118 +379,6 @@ suite "Search mode - Buffer manager selection sync":
     check finalizeSearch(e)
     check bm.selectedIndex == 2
     check e.state.jumpList.list.len == before
-
-suite "Search mode - Help mode incremental search sync":
-  test "performIncrementalSearch syncs selectedIndex on match":
-    let e = createTestEditorInHelpMode()
-    e.state.enterSearchOverlay(Forward)
-    e.state.input.search.incsearch = true
-    e.state.input.search.startPos = BufferPosition(line: 0, column: 0)
-    e.setSearchText("Visual")
-
-    performIncrementalSearch(e)
-
-    let helpState = e.activeWindow.modeState.help
-    # selectedIndex should be updated to the matched line
-    check helpState.selectedIndex == e.cursor.line
-    check helpState.selectedIndex > 0
-
-  test "performIncrementalSearch syncs selectedIndex to startPos on no match":
-    let e = createTestEditorInHelpMode()
-    e.state.enterSearchOverlay(Forward)
-    e.state.input.search.incsearch = true
-    e.state.input.search.startPos = BufferPosition(line: 5, column: 0)
-    e.setSearchText("zzzzNonExistentPattern")
-
-    performIncrementalSearch(e)
-
-    let helpState = e.activeWindow.modeState.help
-    # selectedIndex should be restored to startPos line
-    check helpState.selectedIndex == 5
-
-  test "typing syncs selectedIndex in the help viewer":
-    let e = createTestEditorInHelpMode()
-    e.state.enterSearchOverlay(Forward)
-    e.state.input.search.incsearch = true
-    e.state.input.search.startPos = BufferPosition(line: 0, column: 0)
-
-    # Type "Replace" character by character
-    for ch in "Replace":
-      typeInSearch(e, $ch)
-
-    let helpState = e.activeWindow.modeState.help
-    # selectedIndex should match cursor
-    check helpState.selectedIndex == e.cursor.line
-    check helpState.selectedIndex > 0
-
-  test "finalizeSearch syncs selectedIndex from cursor position":
-    let e = createTestEditorInHelpMode()
-    e.state.enterSearchOverlay(Forward)
-    e.state.input.search.incsearch = true
-    e.state.input.search.startPos = BufferPosition(line: 0, column: 0)
-    e.setSearchText("Visual")
-
-    # Perform incremental search first to move cursor
-    performIncrementalSearch(e)
-    let cursorLineAfterSearch = e.cursor.line
-
-    check finalizeSearch(e)
-
-    let helpState = e.activeWindow.modeState.help
-    # selectedIndex should match cursor position, not reset to first match
-    check helpState.selectedIndex == cursorLineAfterSearch
-
-  test "finalizeSearch without incsearch syncs selectedIndex":
-    let e = createTestEditorInHelpMode()
-    e.state.enterSearchOverlay(Forward)
-    e.state.input.search.incsearch = false
-    e.state.input.search.startPos = BufferPosition(line: 0, column: 0)
-    e.setSearchText("Insert")
-
-    check finalizeSearch(e)
-
-    let helpState = e.activeWindow.modeState.help
-    check helpState.selectedIndex == e.cursor.line
-
-  test "Backspace syncs selectedIndex":
-    let e = createTestEditorInHelpMode()
-    e.state.enterSearchOverlay(Forward)
-    e.state.input.search.incsearch = true
-    e.state.input.search.startPos = BufferPosition(line: 0, column: 0)
-    e.setSearchText("Visual")
-
-    # First search to set position
-    performIncrementalSearch(e)
-    let firstMatchLine = e.cursor.line
-
-    # Add more characters to narrow search
-    typeInSearch(e, " ")
-    typeInSearch(e, "m")
-
-    # Backspace to widen search again
-    backspace(e)
-    backspace(e)
-
-    let helpState = e.activeWindow.modeState.help
-    # Should be back to same position as first match
-    check helpState.selectedIndex == firstMatchLine
-
-  test "cancelSearch restores selectedIndex to startPos":
-    let e = createTestEditorInHelpMode()
-    e.state.enterSearchOverlay(Forward)
-    e.state.input.search.incsearch = true
-    e.state.input.search.startPos = BufferPosition(line: 10, column: 0)
-    e.cursor = BufferPosition(line: 10, column: 0)
-    e.setSearchText("Visual")
-
-    # Move selectedIndex away from startPos via incremental search
-    performIncrementalSearch(e)
-    let helpState = e.activeWindow.modeState.help
-    check helpState.selectedIndex != 10
-
-    # Cancel should restore selectedIndex to startPos
-    cancelSearch(e)
-    check helpState.selectedIndex == 10
 
 suite "Search mode - Config mode integration":
   test "performIncrementalSearch moves selection to a match from the anchor":
@@ -1172,8 +1050,8 @@ suite "Search mode - jump list and viewport on a failed or erased search":
     check e.cursor == BufferPosition(line: 1, column: 0)
     check e.state.statusMessage == "Pattern not found: zzz"
 
-  test "Help mode: an invalid pattern is still the last search":
-    let e = createTestEditorInHelpMode()
+  test "An invalid pattern is still the last search":
+    let e = createTestEditorWithBuffer("abc")
     e.state.enterSearchOverlay(Forward)
     e.state.input.search.incsearch = true
     for ch in "ab(":
