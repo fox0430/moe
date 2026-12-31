@@ -40,10 +40,7 @@ suite "clearModeState":
   test "clears every listing mode's state and leaves the view alone":
     let cases = @[
       (EditorMode.Filer, ModeState(kind: mskFiler, filer: FilerState())),
-      (
-        EditorMode.LogViewer,
-        ModeState(kind: mskLogViewer, logViewer: newLogViewerState()),
-      ),
+      (EditorMode.Normal, ModeState(kind: mskLogViewer, logViewer: newLogViewerState())),
       (EditorMode.Normal, ModeState(kind: mskHelp, help: newHelpViewerState())),
       (
         EditorMode.BufferManager,
@@ -154,7 +151,6 @@ suite "ModeState variant invariants":
     check modeStateKind(EditorMode.Command) == mskNone
     check modeStateKind(EditorMode.Filer) == mskFiler
     check modeStateKind(EditorMode.FileTree) == mskFileTree
-    check modeStateKind(EditorMode.LogViewer) == mskLogViewer
     check modeStateKind(EditorMode.BufferManager) == mskBufferManager
     check modeStateKind(EditorMode.BookmarkManager) == mskBookmarkManager
     check modeStateKind(EditorMode.BackupManager) == mskBackupManager

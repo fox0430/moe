@@ -178,7 +178,7 @@ proc finalizeSearch(e: Editor): bool =
       result = e.goToSearch(spec.get, isRepeat = typed.len == 0)
 
   # Exit overlay and return to base mode
-  # The base mode (Normal, LogViewer, Filer, etc.) is preserved
+  # The base mode (Normal, Filer, etc.) is preserved
   e.state.exitOverlay(okSearch)
   e.setMode(e.state.mode) # Sync window mode
 

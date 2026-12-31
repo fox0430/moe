@@ -2180,7 +2180,7 @@ proc enterSearchOverlay*(
     state: EditorState, direction: SearchDirection, count = 1, countGiven = false
 ) =
   ## Enter search mode overlay, for the `count`-th match (`3/foo`)
-  ## The base mode (Normal, LogViewer, etc.) is preserved
+  ## The base mode (Normal, Filer, etc.) is preserved
   # The prompt takes the message line, as Vim's command line does. Cleared
   # first, so an error closing the command line leaves shows.
   state.statusMessage = ""

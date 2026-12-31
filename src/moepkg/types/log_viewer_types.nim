@@ -30,4 +30,3 @@ type
 
   LogViewerState* = ref object
     contentKind*: LogContentKind # Type of log content (for refresh)
-    waitingForG*: bool # Waiting for second 'g' for 'gg' command

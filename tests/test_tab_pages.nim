@@ -829,7 +829,7 @@ suite "Tab pages: going":
       e.ex("tabnext 2")
       e.ex(viewer)
       let win = e.activeWindow
-      check not e.state.mode.isFileEditMode
+      check win.showsListing
       for (key, to) in {"gt": "3/4", "gT": "1/4", "g<Tab>": "3/4"}:
         checkpoint key
         e.ex("tabnext 3")
@@ -839,7 +839,7 @@ suite "Tab pages: going":
         check e.at == to
 
   test "A tab page key ends the g a viewer waits after":
-    for viewer in ["log", "config"]:
+    for viewer in ["filer", "config"]:
       for key in ["<C-PageDown>", "<C-w>g<Esc>"]:
         checkpoint viewer & " " & key
         let e = tenLines()
@@ -850,7 +850,7 @@ suite "Tab pages: going":
         check not e.activeWindow.waitsForG
 
   test "The key after g in a viewer is read without mappings, as in Normal":
-    for (viewer, mode) in {"log": EditorMode.LogViewer, "filer": EditorMode.Filer}:
+    for (viewer, mode) in {"log": EditorMode.Normal, "filer": EditorMode.Filer}:
       for (key, to) in {"t": "3/4", "T": "1/4", "Tab": "3/4"}:
         checkpoint viewer & " " & key
         let e = fourTabPages()
@@ -867,7 +867,7 @@ suite "Tab pages: going":
         check e.at == to
 
   test "Leaving a viewer or a mouse press ends the g it waits after":
-    for viewer in ["log", "filer"]:
+    for viewer in ["filer"]:
       checkpoint viewer
       let e = tenLines()
       e.config.standard.mouse = true
@@ -889,7 +889,7 @@ suite "Tab pages: going":
       check not win.waitsForG
 
   test "A paste ends the g a viewer waits after":
-    for viewer in ["log", "config", "filer"]:
+    for viewer in ["config", "filer"]:
       checkpoint viewer
       let e = fourTabPages()
       e.ex("tabnext 2")

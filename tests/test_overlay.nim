@@ -204,13 +204,13 @@ suite "Overlay - enterSearchOverlay":
 
     check state.input.search.hlsearchTempDisabled
 
-  test "Preserves LogViewer as base mode":
+  test "Preserves BufferManager as base mode":
     let state = createTestState()
-    state.mode = EditorMode.LogViewer
+    state.mode = EditorMode.BufferManager
     state.enterSearchOverlay(Forward)
 
-    check state.mode == EditorMode.LogViewer
-    check state.baseMode == EditorMode.LogViewer
+    check state.mode == EditorMode.BufferManager
+    check state.baseMode == EditorMode.BufferManager
     check state.isSearchOverlay == true
 
 suite "Overlay - enterRenameOverlay":
@@ -348,11 +348,11 @@ suite "Overlay - baseMode":
 
   test "Returns base mode when search overlay is active":
     let state = createTestState()
-    state.mode = EditorMode.LogViewer
+    state.mode = EditorMode.BufferManager
     state.enterSearchOverlay(Forward)
 
-    check state.mode == EditorMode.LogViewer
-    check state.baseMode == EditorMode.LogViewer
+    check state.mode == EditorMode.BufferManager
+    check state.baseMode == EditorMode.BufferManager
 
   test "Returns base mode when rename overlay is active":
     let state = createTestState()
@@ -411,20 +411,20 @@ suite "Overlay - mode transitions":
     check state.mode == EditorMode.Normal
     check state.hasOverlay == false
 
-  test "LogViewer -> Search -> LogViewer":
+  test "BufferManager -> Search -> BufferManager":
     let state = createTestState()
-    state.mode = EditorMode.LogViewer
+    state.mode = EditorMode.BufferManager
 
-    # Enter search overlay from LogViewer
+    # Enter search overlay from BufferManager
     state.enterSearchOverlay(Backward)
-    check state.mode == EditorMode.LogViewer
-    check state.baseMode == EditorMode.LogViewer
+    check state.mode == EditorMode.BufferManager
+    check state.baseMode == EditorMode.BufferManager
     check state.hasOverlay == true
     check state.isSearchOverlay == true
 
-    # Exit overlay - should return to LogViewer
+    # Exit overlay - should return to BufferManager
     state.exitOverlay(okSearch)
-    check state.mode == EditorMode.LogViewer
+    check state.mode == EditorMode.BufferManager
     check state.hasOverlay == false
 
   test "Normal -> Rename -> Normal":
@@ -529,20 +529,20 @@ suite "Overlay - special mode transitions":
     check state.mode == EditorMode.BufferManager
     check state.previousMode == EditorMode.Normal
 
-  test "LogViewer -> Search -> LogViewer (simulated)":
-    ## Simulates: LogViewer mode, search with /, then cancel search
+  test "BufferManager -> Search -> BufferManager (simulated)":
+    ## Simulates: BufferManager mode, search with /, then cancel search
     let state = createTestState()
-    state.mode = EditorMode.LogViewer
+    state.mode = EditorMode.BufferManager
 
     # Enter search overlay
     state.enterSearchOverlay(Forward)
-    check state.mode == EditorMode.LogViewer
-    check state.baseMode == EditorMode.LogViewer
+    check state.mode == EditorMode.BufferManager
+    check state.baseMode == EditorMode.BufferManager
     check state.isSearchOverlay == true
 
-    # Cancel search (ESC) - should return to LogViewer
+    # Cancel search (ESC) - should return to BufferManager
     state.exitOverlay(okSearch)
-    check state.mode == EditorMode.LogViewer
+    check state.mode == EditorMode.BufferManager
     check state.hasOverlay == false
 
   test "Normal -> Command -> Normal (after :e command, simulated)":
@@ -607,7 +607,7 @@ suite "Overlay - edge cases":
 
     # Test with different base modes
     for baseMode in [
-      EditorMode.Normal, EditorMode.Filer, EditorMode.LogViewer, EditorMode.Config
+      EditorMode.Normal, EditorMode.Filer, EditorMode.BufferManager, EditorMode.Config
     ]:
       state.mode = baseMode
       state.overlay = none(OverlayKind)

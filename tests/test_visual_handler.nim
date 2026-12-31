@@ -742,13 +742,13 @@ suite "VisualModeHandler - Escape returns to previousMode":
     check state.mode == EditorMode.Normal
     check not state.visualSelection.active
 
-  test "Escape from Visual returns to LogViewer when previousMode is LogViewer":
+  test "Escape from Visual returns to BufferManager when previousMode is BufferManager":
     let buf = newTextBuffer()
     discard buf.insertText(BufferPosition(line: 0, column: 0), "log line 1\nlog line 2")
     let handler = createTestHandler(buf)
     let state = createTestState()
     state.mode = EditorMode.Visual
-    state.previousMode = EditorMode.LogViewer
+    state.previousMode = EditorMode.BufferManager
     state.selectVisual(
       BufferPosition(line: 0, column: 0), BufferPosition(line: 0, column: 4)
     )
@@ -759,8 +759,8 @@ suite "VisualModeHandler - Escape returns to previousMode":
 
     check r.kind == vmrHandled
     check r.modeTransition.isSome
-    check r.modeTransition.get == EditorMode.LogViewer
-    check state.mode == EditorMode.LogViewer
+    check r.modeTransition.get == EditorMode.BufferManager
+    check state.mode == EditorMode.BufferManager
     check not state.visualSelection.active
 
   test "C-c from Visual returns to previousMode":
@@ -769,7 +769,7 @@ suite "VisualModeHandler - Escape returns to previousMode":
     let handler = createTestHandler(buf)
     let state = createTestState()
     state.mode = EditorMode.Visual
-    state.previousMode = EditorMode.LogViewer
+    state.previousMode = EditorMode.BufferManager
     state.selectVisual(
       BufferPosition(line: 0, column: 0), BufferPosition(line: 0, column: 4)
     )
@@ -780,8 +780,8 @@ suite "VisualModeHandler - Escape returns to previousMode":
 
     check r.kind == vmrHandled
     check r.modeTransition.isSome
-    check r.modeTransition.get == EditorMode.LogViewer
-    check state.mode == EditorMode.LogViewer
+    check r.modeTransition.get == EditorMode.BufferManager
+    check state.mode == EditorMode.BufferManager
     check not state.visualSelection.active
 
 suite "VisualModeHandler - Ctrl-L":

@@ -2155,6 +2155,21 @@ suite "canonicalKey":
       let key = parseKeyCombo(name).get
       check stringToKeyCombo(keyComboToString(key)).get == key
 
+  test "Ctrl-N, Ctrl-P and Ctrl-H move in Normal and Visual modes as in Vim":
+    let registry = newKeyBindingRegistry()
+    registry.setupDefaultBindings()
+    for mode in [
+      EditorMode.Normal, EditorMode.Visual, EditorMode.VisualLine,
+      EditorMode.VisualBlock,
+    ]:
+      for (key, same) in {"C-n": "j", "C-p": "k", "C-h": "Backspace"}:
+        checkpoint $mode & " " & key
+        let
+          found = registry.findBinding(mode, parseKeyCombo(key).get)
+          wanted = registry.findBinding(mode, parseKeyCombo(same).get)
+        require found.isSome
+        check found.get.name == wanted.get.name
+
   test "Ctrl-H and Ctrl-J are not Backspace and Enter":
     check parseKeyCombo("C-h") != parseKeyCombo("Backspace")
     check parseKeyCombo("C-j") != parseKeyCombo("Enter")

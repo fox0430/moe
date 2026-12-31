@@ -87,8 +87,6 @@ template withKeySequence(modeState: ModeState, st, body: untyped) =
     withField(modeState.filer)
   of mskFileTree:
     withField(modeState.fileTree)
-  of mskLogViewer:
-    withField(modeState.logViewer)
   of mskBufferManager:
     withField(modeState.bufferManager)
   of mskBookmarkManager:
@@ -109,7 +107,7 @@ template withKeySequence(modeState: ModeState, st, body: untyped) =
     withField(modeState.callHierarchy)
   of mskRecentFile:
     withField(modeState.recentFile)
-  of mskNone, mskHelp, mskDebug, mskTerminal:
+  of mskNone, mskHelp, mskLogViewer, mskDebug, mskTerminal:
     discard
 
 proc waitsForG*(win: EditorWindow): bool =

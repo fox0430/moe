@@ -59,6 +59,7 @@ import ../src/moepkg/command_handlers/result_processor
 import ../src/moepkg/command_handlers/[handler_result, misc_ops, editor_ops]
 from ../src/moepkg/help_viewer import newHelpViewerState
 from ../src/moepkg/log_viewer import newLogViewerState
+from ../src/moepkg/buffer_manager import newBufferManagerState
 from ../src/moepkg/command_handlers/editor_ops import
   toggleFileTree, focusFileTreeWindow
 from ../src/moepkg/app_info import generateVersionInfoMessage
@@ -1767,7 +1768,7 @@ suite "frontend-neutral pointer and scroll input":
 
   test "unsupported mode produces an unhandled outcome":
     let e = createTestEditorWithBuffer("0\n1\n2")
-    e.state.mode = EditorMode.LogViewer
+    e.state.mode = EditorMode.BufferManager
 
     let outcome = e.handleScrollInput(initScrollInput(2, 10, 1))
 
@@ -2353,10 +2354,10 @@ suite "handleMouseEvent - Wheel Scroll":
       tabBufferId: rightBuffer.id,
       viewport: ViewPort(x: 40, y: 0, width: 40, height: 24, topLine: 0, leftCell: 0),
       cursor: BufferPosition(line: 0, column: 0),
-      mode: EditorMode.LogViewer,
+      mode: EditorMode.BufferManager,
     )
     rightWindow.modeState =
-      ModeState(kind: mskLogViewer, logViewer: newLogViewerState())
+      ModeState(kind: mskBufferManager, bufferManager: newBufferManagerState())
     e.windowManager.windows.add(rightWindow)
 
     let outcome = e.handleScrollInput(initScrollInput(5, 50, 3))
@@ -4412,10 +4413,10 @@ suite "A mapping to a : command runs it with the mapping's arguments":
     let (e, path) = createEditorForMapped("moe_test_mapped_w_viewer.txt")
     defer:
       removeFile(path)
-    check e.executeCommandOverlay(":log") == roContinue
-    require e.activeWindow.mode == EditorMode.LogViewer
+    check e.executeCommandOverlay(":debug") == roContinue
+    require e.activeWindow.mode == EditorMode.Debug
     let shown = e.activeBuffer.getLine(0)
-    e.map(EditorMode.LogViewer, "Space w", "w " & path)
+    e.map(EditorMode.Debug, "Space w", "w " & path)
 
     e.press("Space", "w")
     check readFile(path).startsWith(shown)
@@ -4453,12 +4454,12 @@ suite "A mapping to a : command runs it with the mapping's arguments":
       (EditorMode.Visual, "Space t", @["v", "Space", "t"]),
       (EditorMode.Insert, "C-s", @["i", "C-s"]),
       (EditorMode.Replace, "C-s", @["R", "C-s"]),
-      (EditorMode.LogViewer, "Space t", @["Space", "t"]),
+      (EditorMode.Debug, "Space t", @["Space", "t"]),
     ]:
       let (e, _) = createEditorForMapped("moe_test_mapped_terminal.txt")
-      if mode == EditorMode.LogViewer:
-        check e.executeCommandOverlay(":log") == roContinue
-        require e.activeWindow.mode == EditorMode.LogViewer
+      if mode == EditorMode.Debug:
+        check e.executeCommandOverlay(":debug") == roContinue
+        require e.activeWindow.mode == EditorMode.Debug
       e.hostResultFilter = proc(host: Editor, r: HandlerResult): bool =
         r.kind == hrEnterTerminal
       check e.keyBindingRegistry.addRuntimeMappingExpanded(
@@ -4483,9 +4484,9 @@ suite "A mapping to a : command runs it with the mapping's arguments":
 
   test "A viewer runs a mapping's own overlay switch too":
     let (e, _) = createEditorForMapped("moe_test_mapped_overlay_viewer.txt")
-    check e.executeCommandOverlay(":log") == roContinue
-    require e.activeWindow.mode == EditorMode.LogViewer
-    e.map(EditorMode.LogViewer, "Space c", "overlay_switch command")
+    check e.executeCommandOverlay(":debug") == roContinue
+    require e.activeWindow.mode == EditorMode.Debug
+    e.map(EditorMode.Debug, "Space c", "overlay_switch command")
 
     e.press("Space", "c")
     check e.state.overlay == some(okCommand)
@@ -9108,7 +9109,7 @@ suite ":wq, :x and ZZ close only their window":
     let e = createTestEditorWithBuffer("hello")
     let fileWin = e.activeWindow
     check e.processResult(HandlerResult(kind: hrEnterLogViewer), e.activeBuffer())
-    require e.state.mode == EditorMode.LogViewer
+    require e.activeWindow.modeState.kind == mskLogViewer
     require e.windowManager.windows.len == 2
 
     check e.typeCommand("wq")
@@ -9131,7 +9132,7 @@ suite ":wq, :x and ZZ close only their window":
     let e = createTestEditorWithBuffer("hello")
     let fileWin = e.activeWindow
     check e.processResult(HandlerResult(kind: hrEnterLogViewer), e.activeBuffer())
-    require e.state.mode == EditorMode.LogViewer
+    require e.activeWindow.modeState.kind == mskLogViewer
     require e.windowManager.windows.len == 2
 
     check e.typeCommand("x")
@@ -9495,7 +9496,7 @@ suite ":q ends the session beside only the sidebar and split Help, as Vim's only
     check e.typeCommand("q")
 
     check e.windowManager.windows.len == 1
-    check e.state.mode == EditorMode.LogViewer
+    check e.activeWindow.modeState.kind == mskLogViewer
 
   test ":x in Help beside another Help and the sidebar closes only the window":
     let dir = createTempDir("moe_q_aux", "")
@@ -9951,7 +9952,8 @@ suite "handleInterrupt - Visual":
       check e.handleKeyCombo(parseKeyCombo(leave).get)
 
       checkpoint(leave)
-      check e.state.mode == EditorMode.LogViewer
+      check e.state.mode == EditorMode.Normal
+      check e.activeWindow.modeState.kind == mskLogViewer
       check e.cursor == cursor
 
   test "Ctrl-C leaves the cursor where Visual had it, unlike leaving Insert":
@@ -9970,7 +9972,7 @@ suite "handleInterrupt - Visual":
     e.state.selectVisual(
       BufferPosition(line: 0, column: 0), BufferPosition(line: 0, column: 4)
     )
-    e.state.previousMode = EditorMode.LogViewer
+    e.state.previousMode = EditorMode.BufferManager
 
     discard e.processResult(
       HandlerResult(kind: hrHandled, modeTransition: some(EditorMode.VisualLine)),
@@ -9981,7 +9983,7 @@ suite "handleInterrupt - Visual":
 
     check e.handleInterrupt()
 
-    check e.state.mode == EditorMode.LogViewer
+    check e.state.mode == EditorMode.BufferManager
 
   test "Ctrl-C clears a pending Visual operand":
     let e = createTestEditorWithBuffer("hello world")

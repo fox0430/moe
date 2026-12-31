@@ -5620,11 +5620,11 @@ suite "Handler - Fold Operations":
     let buffer = newTextBuffer("l0\nl1\nl2")
     let ctx = createTestContext(buffer)
     ctx.setupVisual(0, 0, 1, 0)
-    ctx.state.previousMode = EditorMode.LogViewer
+    ctx.state.previousMode = EditorMode.BufferManager
     let registry = createTestRegistry()
 
     check registry.execute(ctx, builtin(bcFoldCreate)).isOk
-    check ctx.state.mode == EditorMode.LogViewer
+    check ctx.state.mode == EditorMode.BufferManager
 
   test "fold delete":
     let buffer = newTextBuffer("line1\nline2\nline3")

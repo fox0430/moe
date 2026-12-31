@@ -105,8 +105,14 @@ const NormalModeCommands*: HelpGroup = HelpGroup(
     HelpEntry(syntax: "h", description: "Go left"),
     HelpEntry(syntax: "j", description: "Go down"),
     HelpEntry(syntax: "Ctrl-j", description: "Go down"),
+    HelpEntry(syntax: "Ctrl-n", description: "Go down"),
     HelpEntry(syntax: "k", description: "Go up"),
+    HelpEntry(syntax: "Ctrl-p", description: "Go up"),
     HelpEntry(syntax: "l", description: "Go right"),
+    HelpEntry(
+      syntax: "Backspace", description: "Go left, or to the end of the previous line"
+    ),
+    HelpEntry(syntax: "Ctrl-h", description: "Same as Backspace"),
     HelpEntry(syntax: "gj", description: "Go down a screen line"),
     HelpEntry(syntax: "gk", description: "Go up a screen line"),
     HelpEntry(syntax: "w", description: "Go forwards to the start of a word"),
@@ -999,41 +1005,7 @@ const ConfigModeCommands*: HelpGroup = HelpGroup(
 
 const LogViewerModeCommands*: HelpGroup = HelpGroup(
   entries: @[
-    HelpEntry(syntax: "h or Left", description: "Go left"),
-    HelpEntry(syntax: "j or Down", description: "Go down"),
-    HelpEntry(syntax: "k or Up", description: "Go up"),
-    HelpEntry(syntax: "Ctrl-j", description: "Go down"),
-    HelpEntry(syntax: "Ctrl-n", description: "Go down"),
-    HelpEntry(syntax: "Ctrl-p", description: "Go up"),
-    HelpEntry(
-      syntax: "Backspace", description: "Go left, or to the end of the previous line"
-    ),
-    HelpEntry(syntax: "Ctrl-h", description: "Same as Backspace"),
-    HelpEntry(syntax: "l or Right", description: "Go right"),
-    HelpEntry(syntax: "0 or Home", description: "Go to the first character of the line"),
-    HelpEntry(syntax: "$ or End", description: "Go to the end of the line"),
-    HelpEntry(syntax: "w", description: "Go forwards to the start of a word"),
-    HelpEntry(syntax: "b", description: "Go backwards to the start of a word"),
-    HelpEntry(syntax: "e", description: "Go forwards to the end of a word"),
-    HelpEntry(syntax: "{", description: "Go to the previous blank line"),
-    HelpEntry(syntax: "}", description: "Go to the next blank line"),
-    HelpEntry(syntax: "gg", description: "Go to the first line"),
-    HelpEntry(syntax: "G", description: "Go to the last line"),
-    HelpEntry(syntax: "Ctrl-d", description: "Half page down"),
-    HelpEntry(syntax: "Ctrl-u", description: "Half page up"),
-    HelpEntry(syntax: "Ctrl-f", description: "Page down"),
-    HelpEntry(syntax: "Ctrl-b", description: "Page up"),
-    HelpEntry(syntax: "/", description: "Search forwards"),
-    HelpEntry(syntax: "?", description: "Search backwards"),
-    HelpEntry(syntax: "n", description: "Repeat the last search"),
-    HelpEntry(syntax: "N", description: "Repeat the last search the other way"),
-    HelpEntry(syntax: "*", description: "Search forwards for the word under cursor"),
-    HelpEntry(syntax: "#", description: "Search backwards for the word under cursor"),
-    HelpEntry(syntax: "v", description: "Start character-wise Visual selection"),
-    HelpEntry(syntax: "V", description: "Start line-wise Visual selection"),
-    HelpEntry(syntax: "Ctrl-v", description: "Start block-wise Visual selection"),
     HelpEntry(syntax: "r", description: "Refresh log content"),
-    HelpEntry(syntax: ":", description: "Enter command mode"),
     HelpEntry(syntax: "q", description: "Close Log Viewer"),
   ]
 )
@@ -1370,8 +1342,9 @@ proc renderConfigModeSection*(): seq[HelpLine] {.compileTime.} =
   renderGroup(ConfigModeCommands)
 
 proc renderLogViewerModeSection*(): seq[HelpLine] {.compileTime.} =
-  ## The "# Log viewer mode" section body.
-  renderGroup(LogViewerModeCommands)
+  ## The "# Log viewer" section body.
+  prose("The log is shown in Normal mode, so its keys work there too, except for:") &
+    textLine("") & renderGroup(LogViewerModeCommands)
 
 proc renderRecentFileModeSection*(): seq[HelpLine] {.compileTime.} =
   ## The "# Recent file mode" section body.

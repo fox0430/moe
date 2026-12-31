@@ -727,7 +727,7 @@ suite "CommandRegistry - readOnly buffer guard":
     state.config.clipboard = ClipboardConfig(enable: false)
     state.cursor = BufferPosition(line: 0, column: 0)
     state.mode = EditorMode.Normal
-    state.previousMode = EditorMode.LogViewer
+    state.previousMode = EditorMode.BufferManager
 
     let viewport = ViewPort(topLine: 0, leftCell: 0, height: 24, width: 80, x: 0, y: 0)
     let motionController = newMotionController(buffer, state, viewport)
@@ -781,7 +781,7 @@ suite "CommandRegistry - readOnly buffer guard":
     check r.isOk
     check buffer[0] == "hello"
     check not ctx.state.visualSelection.active
-    check ctx.state.mode == EditorMode.LogViewer
+    check ctx.state.mode == EditorMode.BufferManager
     check ctx.state.statusMessage == "Buffer is read-only"
 
   test "motion command still works on read-only buffer":

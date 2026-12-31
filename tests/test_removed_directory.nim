@@ -135,16 +135,16 @@ suite "Current directory removed":
       checkpoint command
       let e = newTestEditor()
       e.typeKeys(":log<Enter>")
-      require e.state.mode == EditorMode.LogViewer
+      require e.activeWindow.modeState.kind == mskLogViewer
       inRemovedDir:
         e.typeKeys(":" & command & "<Enter>")
         check e.state.statusMessage == NoCurrentDir
-        check e.state.mode == EditorMode.LogViewer
+        check e.activeWindow.modeState.kind == mskLogViewer
 
   test "a log is not saved without a directory to save it in":
     let e = newTestEditor()
     e.typeKeys(":log<Enter>")
-    require e.state.mode == EditorMode.LogViewer
+    require e.activeWindow.modeState.kind == mskLogViewer
     inRemovedDir:
       check e.trySaveLogViewerBuffer().get.error == NoCurrentDir
 

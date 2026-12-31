@@ -26,7 +26,7 @@ import pkg/results
 
 import
   ../[
-    buffer, buffer_manager, bookmark_manager, editor, editor_callhierarchy,
+    buffer, buffer_manager, bookmark_manager, cursor_util, editor, editor_callhierarchy,
     editor_window_layout, editor_window_state, help_viewer, log_viewer, logger,
     lsp_service, message_log, path_key, types, viewer_mode,
   ]
@@ -104,10 +104,15 @@ proc processViewerResult*(e: Editor, r: HandlerResult): bool =
         else:
           ""
       activeWin.redrawListing(newListingBuffer(logContent))
-      let maxLine = max(0, activeWin.buffer.len - 1)
-      if activeWin.cursor.line > maxLine:
-        activeWin.cursor.line = maxLine
+      activeWin.cursor.line =
+        min(activeWin.cursor.line, max(0, activeWin.buffer.len - 1))
+      activeWin.cursor.clampCursorToLastChar(
+        activeWin.buffer.getLineLen(activeWin.cursor.line)
+      )
+      e.updateViewportForCursor(activeWin.cursor)
       e.state.statusMessage = "Log refreshed"
+    else:
+      e.state.failCommand("Not in the log viewer")
     return true
   of hrHelpViewerQuit:
     e.leaveViewerMode(mskHelp)

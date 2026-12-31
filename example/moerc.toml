@@ -473,13 +473,10 @@ enable = false                         # Open fileTree sidebar on startup
 # [KeyMapping.Command]
 # "C-a" = "Home"
 #
-# Special mode key mappings (Filer, LogViewer, BufferManager, etc.)
+# Special mode key mappings (Filer, BufferManager, etc.)
 # These work the same way as editing mode mappings.
 #
 # [KeyMapping.Filer]
-# "C-c" = "Escape"
-#
-# [KeyMapping.LogViewer]
 # "C-c" = "Escape"
 #
 # [KeyMapping.BufferManager]
@@ -512,10 +509,14 @@ enable = false                         # Open fileTree sidebar on startup
 # [KeyMapping.Terminal]
 # "C-c" = "Escape"
 #
-# The help is shown in Normal mode, so the Normal mappings work there too.
-# This section applies to Normal mode in the help only, and overrides them.
+# The help and the log viewer are shown in Normal mode, so the Normal mappings
+# work there too. These sections apply to Normal mode in that viewer only, and
+# override them.
 #
 # [KeyMapping.Help]
+# "C-c" = "viewer-quit"
+#
+# [KeyMapping.LogViewer]
 # "C-c" = "viewer-quit"
 
 # Log settings - controls file-based debug logging behavior

@@ -871,20 +871,20 @@ suite "picker: the screen":
   test "A viewer it opened over stays when it closes":
     let e = newPickerEditor()
     check e.executeCommandOverlay(":log") == roContinue
-    require e.activeWindow.mode == EditorMode.LogViewer
+    require e.activeWindow.modeState.kind == mskLogViewer
     e.typeKeys(":picker buffers<Enter><Esc><Esc>")
-    check e.activeWindow.mode == EditorMode.LogViewer
+    check e.activeWindow.modeState.kind == mskLogViewer
 
   test "A buffer gone since the list was made leaves the viewer as it was":
     let e = newPickerEditor()
     check e.executeCommandOverlay(":log") == roContinue
-    require e.activeWindow.mode == EditorMode.LogViewer
+    require e.activeWindow.modeState.kind == mskLogViewer
     e.typeKeys(":picker buffers<Enter>beta")
     check e.closeBuffer(e.bufferIdOf(files[1])).isOk
     let beeps = e.state.beepCount
     e.typeKeys("<Enter>")
     check not e.state.isPickerOverlay
-    check e.activeWindow.mode == EditorMode.LogViewer
+    check e.activeWindow.modeState.kind == mskLogViewer
     check e.state.statusMessage == "Buffer no longer available"
     check e.state.beepCount > beeps
 

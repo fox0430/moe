@@ -506,14 +506,14 @@ suite "A click with other keys pending":
   test "leaves nothing waiting in a viewer Visual mode began in":
     for key in ["i", "f", "\""]:
       let e = createTestEditor()
-      e.setMode(EditorMode.LogViewer)
-      e.state.previousMode = EditorMode.LogViewer
+      e.setMode(EditorMode.BufferManager)
+      e.state.previousMode = EditorMode.BufferManager
       e.setMode(EditorMode.Visual)
       e.press(key)
       check e.state.pendingInput.waitsForOperand(e.keyRouter.registry)
       e.click(0, 4)
 
-      check e.state.mode == EditorMode.LogViewer
+      check e.state.mode == EditorMode.BufferManager
       check not e.state.pendingInput.waitsForOperand(e.keyRouter.registry)
 
   test "cancels what waits for a key":

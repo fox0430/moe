@@ -43,6 +43,8 @@ const SharedVisualBindings: seq[tuple[key, cmd: string]] = @[
   ("j", "move-down"),
   ("k", "move-up"),
   ("C-j", "move-down"), # CTRL-J / <NL> = down (Vim built-in)
+  ("C-n", "move-down"),
+  ("C-p", "move-up"),
   ("g j", "move-down-screen-line"),
   ("g k", "move-up-screen-line"),
   ("g Down", "move-down-screen-line"),
@@ -157,6 +159,7 @@ const SharedVisualBindings: seq[tuple[key, cmd: string]] = @[
   ("PageUp", "page-up"),
   ("PageDown", "page-down"),
   ("Backspace", "move-backspace"),
+  ("C-h", "move-backspace"),
   ("Enter", "next-line-first-non-blank"),
 ]
 

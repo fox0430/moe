@@ -86,7 +86,7 @@ proc newHandlerManager*(
 proc executeCommandDirect*(command: registry.Command): Option[HandlerResult] =
   ## Execute `command` directly, returning a HandlerResult.
   ## This is used for rmkCommand runtime mappings in modes that don't use
-  ## findBinding (Special modes like Filer, LogViewer, etc.), with the command
+  ## findBinding (Special modes like Filer, BufferManager, etc.), with the command
   ## the mapping holds, arguments and all.
   ## Returns none if the command is not executable directly.
 

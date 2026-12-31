@@ -217,7 +217,7 @@ suite "Viewer round-trip - Filer":
     defer:
       removeFile(path)
 
-    discard e.processResult(HandlerResult(kind: hrEnterLogViewer), e.activeBuffer())
+    discard e.processResult(HandlerResult(kind: hrEnterBufferManager), e.activeBuffer())
     let viewerWin = e.activeWindow
     let windowsWithViewer = e.windowManager.windows.len
 
@@ -227,16 +227,16 @@ suite "Viewer round-trip - Filer":
         e.activeBuffer(),
       )
       check e.state.mode == EditorMode.Visual
-      check e.state.previousMode == EditorMode.LogViewer
+      check e.state.previousMode == EditorMode.BufferManager
 
       discard e.processResult(
-        HandlerResult(kind: hrHandled, modeTransition: some(EditorMode.LogViewer)),
+        HandlerResult(kind: hrHandled, modeTransition: some(EditorMode.BufferManager)),
         e.activeBuffer(),
       )
       check e.windowManager.windows.len == windowsWithViewer
       check e.activeWindow == viewerWin
-      check e.state.mode == EditorMode.LogViewer
-      check viewerWin.modeState.kind == mskLogViewer
+      check e.state.mode == EditorMode.BufferManager
+      check viewerWin.modeState.kind == mskBufferManager
 
   test "returning to a live payload-only viewer through previousMode is allowed":
     # Escape from Visual made inside References produces the same modeTransition
@@ -731,8 +731,7 @@ suite "Viewer round-trip - split-window viewers":
 
     discard e.processResult(HandlerResult(kind: hrEnterLogViewer), e.activeBuffer())
     check e.windowManager.windows.len == windowsBefore + 1
-    check e.state.mode == EditorMode.LogViewer
-    check e.activeWindow.mode == EditorMode.LogViewer
+    check e.state.mode == EditorMode.Normal
     check e.activeWindow.modeState.kind == mskLogViewer
     check e.activeWindow.modeState.logViewer.contentKind == lckEditor
     let scratchId = e.activeWindow.buffer.id

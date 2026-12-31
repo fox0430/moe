@@ -6138,7 +6138,7 @@ number = true
     check config.keyMapping.perMode[Replace].len == 0
     check config.keyMapping.perMode[Command].len == 0
     check config.keyMapping.perMode[Filer].len == 0
-    check config.keyMapping.perMode[LogViewer].len == 0
+    check config.keyMapping.perView[mskLogViewer].len == 0
     check config.keyMapping.perView[mskHelp].len == 0
     check config.keyMapping.perMode[BufferManager].len == 0
     check config.keyMapping.perMode[BackupManager].len == 0
@@ -6455,7 +6455,7 @@ number = true
     let (config, vr) = loadFromTomlString(toml)
     check not vr.hasErrors
     check config.keyMapping.perMode[Filer].len == 1
-    check config.keyMapping.perMode[LogViewer].len == 1
+    check config.keyMapping.perView[mskLogViewer].len == 1
     check config.keyMapping.perView[mskHelp].len == 1
     check config.keyMapping.perMode[BufferManager].len == 1
     check config.keyMapping.perMode[BackupManager].len == 1
@@ -6475,7 +6475,7 @@ number = true
     let (config, vr) = loadFromTomlString(toml)
     check not vr.hasErrors
     check config.keyMapping.perMode[Filer].len == 0
-    check config.keyMapping.perMode[LogViewer].len == 0
+    check config.keyMapping.perView[mskLogViewer].len == 0
     check config.keyMapping.perView[mskHelp].len == 0
     check config.keyMapping.perMode[BufferManager].len == 0
     check config.keyMapping.perMode[BackupManager].len == 0
@@ -6529,7 +6529,7 @@ number = true
     check config.keyMapping.perMode[Normal].len == 1
     check config.keyMapping.perMode[Insert].len == 0
     check config.keyMapping.perMode[Visual].len == 0
-    check config.keyMapping.perMode[LogViewer].len == 0
+    check config.keyMapping.perView[mskLogViewer].len == 0
 
   test "Terse string entry defaults (noremap, rfAuto, no args)":
     let toml = """
@@ -6725,7 +6725,7 @@ suite "Config - saveConfigToToml with KeyMapping":
     config.theme.path = ""
     config.keyMapping.perMode[Filer]["C-s"] =
       KeyMappingEntry(rhs: "Escape", noremap: true)
-    config.keyMapping.perMode[LogViewer]["C-c"] =
+    config.keyMapping.perView[mskLogViewer]["C-c"] =
       KeyMappingEntry(rhs: "Escape", noremap: true)
     config.keyMapping.perView[mskHelp]["C-c"] =
       KeyMappingEntry(rhs: "Escape", noremap: true)
@@ -6759,7 +6759,7 @@ suite "Config - saveConfigToToml with KeyMapping":
     check not vr.hasErrors
     check loaded.keyMapping.perMode[Filer].len == 1
     check loaded.keyMapping.perMode[Filer]["C-s"].rhs == "Escape"
-    check loaded.keyMapping.perMode[LogViewer].len == 1
+    check loaded.keyMapping.perView[mskLogViewer].len == 1
     check loaded.keyMapping.perView[mskHelp].len == 1
     check loaded.keyMapping.perMode[BufferManager].len == 1
     check loaded.keyMapping.perMode[BackupManager].len == 1
