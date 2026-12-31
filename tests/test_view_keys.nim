@@ -523,6 +523,17 @@ suite "The buffer manager in Normal mode":
       check e.activeBuffer == buffers[2]
       discard e.processResult(HandlerResult(kind: hrEnterBufferManager), e.activeBuffer)
 
+  test "Enter ends the f and t highlight":
+    for find in ["f", "t"]:
+      checkpoint find
+      e.press("g g j 0 " & find & " a")
+      require e.showsBuffers
+      require e.state.ui.findCharMatches.len > 0
+      e.press("Enter")
+      check e.activeBuffer == buffers[1]
+      check e.state.ui.findCharMatches.len == 0
+      discard e.processResult(HandlerResult(kind: hrEnterBufferManager), e.activeBuffer)
+
   test "D deletes the buffer under the cursor, which stays on the row":
     let listing = e.activeBuffer
     e.press("j D")
