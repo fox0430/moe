@@ -52,7 +52,8 @@ proc pickerLayout*(
     width, height, bottomReserve: int,
     countWidth = 0,
     preview = false,
-    boxWidth, boxHeight = PopupSize(),
+    boxWidth = PopupSize(),
+    boxHeight = PopupSize(),
 ): PickerLayout =
   ## A box in the middle of the screen above the command line and the status
   ## line (`bottomReserve` rows): the prompt on top, the list under it, and
