@@ -1,6 +1,6 @@
 # Which CI shard runs a test file. Shared by paralleltest and rebalance_shards.
 
-import std/[os, strutils, tables]
+import std/[algorithm, os, strutils, tables]
 
 const
   # Tests run after the parallel batch, apart from it: flaky ones that
@@ -23,6 +23,9 @@ const
   # else writing to the terminal meanwhile can be stopped by SIGTTOU (`stty
   # tostop`), and the whole run with it, so they run alone.
   TerminalTests* = ["test_terminal_command.nim"]
+
+  # Test files that only import others, to compile them as one program.
+  GroupPrefix* = "test_group_"
 
   ShardOverridesPath* = "tools" / "test_shards.txt"
 
@@ -124,8 +127,38 @@ proc estimateLoad*(fileSeconds: openArray[float], jobs: int): float =
     longest = max(longest, seconds)
   max(sum / float(jobs), longest)
 
+proc groupMembers*(text: string): seq[string] =
+  ## The test files a `test_group_*.nim` with this text imports.
+  for rawLine in text.splitLines:
+    for word in rawLine.split('#', 1)[0].split(AllChars - IdentChars):
+      if word.startsWith("test_"):
+        result.add word & ".nim"
+
 proc discoverTestFiles*(dir = "tests"): seq[string] =
-  ## Test file names (not paths) under `dir`.
+  ## Test file names (not paths) under `dir` that are run on their own: a file
+  ## a group imports runs in the group only. Raises ValueError when a group
+  ## lists a file that cannot be there.
+  var
+    files: seq[string]
+    groupOf: Table[string, string]
   for it in walkDir(dir, relative = true):
     if it.kind == pcFile and it.path.startsWith("t") and it.path.endsWith(".nim"):
-      result.add it.path
+      files.add it.path
+  files.sort
+  for group in files:
+    if not group.startsWith(GroupPrefix):
+      continue
+    for file in groupMembers(readFile(dir / group)):
+      if file notin files:
+        raise newException(ValueError, group & " imports missing " & file)
+      if file in SequentialTests:
+        raise newException(ValueError, group & " imports the isolated " & file)
+      if file in excludedTestFiles():
+        raise newException(ValueError, group & " imports the excluded " & file)
+      if file in groupOf:
+        raise
+          newException(ValueError, file & " is in " & groupOf[file] & " and " & group)
+      groupOf[file] = group
+  for file in files:
+    if file notin groupOf:
+      result.add file
