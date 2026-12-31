@@ -160,6 +160,13 @@ proc openPtyAndSpawn*(
   ## given) in the child, with `env` set on top of the editor's environment.
   ## Returns the master fd and child pid on success.
 
+  # A failed exec in the child looks like a session that ended at once.
+  if access(shell.cstring, X_OK) != 0:
+    let reason = $strerror(errno)
+    return err("cannot run shell '" & shell & "': " & reason)
+  if not fileExists(shell):
+    return err("cannot run shell '" & shell & "': Not a regular file")
+
   # Everything the child needs is built here: between fork and exec it may
   # only call async-signal-safe functions, since another thread can hold the
   # allocator's lock at the fork.

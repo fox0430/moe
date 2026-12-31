@@ -17,7 +17,7 @@
 #                                                                              #
 #[############################################################################]#
 
-import std/[unittest, posix, os, strutils, times, deques, sequtils]
+import std/[unittest, posix, os, strutils, times, deques, sequtils, tempfiles]
 
 import pkg/results
 
@@ -550,6 +550,28 @@ suite "openPtyAndSpawn - environment":
         sleep(10)
 
     check "[0;15]" in output
+
+suite "openPtyAndSpawn - shell":
+  test "A shell that cannot be run is an error":
+    let dir = createTempDir("moe_test_pty_shell", "")
+    defer:
+      removeDir(dir)
+    let plainFile = dir / "plain"
+    writeFile(plainFile, "")
+    setFilePermissions(plainFile, {fpUserRead, fpUserWrite})
+
+    for (shell, reason) in [
+      (dir / "missing", $strerror(ENOENT)),
+      (plainFile, $strerror(EACCES)),
+      (dir, "Not a regular file"),
+    ]:
+      for command in ["", "true"]:
+        let spawned = openPtyAndSpawn(command, shell = shell)
+        check spawned.isErr
+        if spawned.isErr:
+          check spawned.error == "cannot run shell '" & shell & "': " & reason
+        else:
+          spawned.get.closePty()
 
 suite "openPtyAndSpawn - signal mask":
   test "The child starts with nothing blocked":

@@ -3172,6 +3172,30 @@ suite "Terminal tabs - a session with no command":
     putEnv("SHELL", "")
     check defaultShell() == "/bin/sh"
 
+  test "A SHELL that does not exist is reported and opens no session":
+    let
+      hadShell = existsEnv("SHELL")
+      savedShell = getEnv("SHELL")
+    defer:
+      if hadShell:
+        putEnv("SHELL", savedShell)
+      else:
+        delEnv("SHELL")
+    putEnv("SHELL", "/nonexistent/moe-shell")
+
+    for command in ["", "ls"]:
+      let
+        e = createTestEditor()
+        textBuf = e.buffers[0]
+      e.enterTerminalInActiveWindow(command)
+
+      check e.state.statusMessage ==
+        "Terminal error: cannot run shell '/nonexistent/moe-shell': " &
+        "No such file or directory"
+      check e.terminalStates.len == 0
+      check e.buffers.len == 1
+      check e.activeWindow.tabBufferId == textBuf.id
+
 suite "Terminal tabs - display integration":
   test "BufferManager names the session and marks its tab active in Normal":
     let e = createTestEditor()
