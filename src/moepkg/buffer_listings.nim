@@ -20,7 +20,17 @@
 ## The Buffer Manager and Bookmark Manager list what the buffers hold, so their
 ## rows are kept derived from the buffers.
 
-import types/editor_types, editor_window, buffer_manager, bookmark_manager, buffer
+import std/sequtils
+
+import
+  types/editor_types,
+  types,
+  modes,
+  editor_window,
+  buffer_manager,
+  bookmark_manager,
+  buffer
+from pending_input import cancelAll
 
 export buffer_manager.BufferInfo
 
@@ -48,8 +58,24 @@ proc syncBufferListings*(e: Editor) =
       let entries = initBufferManagerEntries(e.getBufferInfos(e.tabBuffer(win).id))
       if entries == state.items:
         continue
-      state.setEntries(entries)
-      win.showListing(state.createBufferManagerTextBuffer(), state.selectedIndex)
+      let chosen = state.entryAt(win.cursor.line)
+      let shown = state.items.mapIt(it.number)
+      if entries.mapIt(it.number)[0 ..< min(shown.len, entries.len)] != shown:
+        # Positions kept in the old rows do not follow them: a selection's
+        # anchor, a drag's, and the start of a command waiting for keys. Rows
+        # only added at the end move none.
+        win.leaveVisual()
+        if e.state.pointerSelection.window == win:
+          e.state.pointerSelection.reset()
+        if win == e.activeWindow:
+          e.state.pendingInput.cancelAll(e.keyRouter.registry)
+      state.items = entries
+      win.redrawListing(state.createBufferManagerTextBuffer())
+      win.cursor.line = state.rowOf(chosen, win.cursor.line)
+      win.cursor.column = min(
+        win.cursor.column,
+        maxCursorColumn(win.buffer.getLineLen(win.cursor.line), win.mode),
+      )
     of mskBookmarkManager:
       let state = win.modeState.bookmarkManager
       let entries = bookmarkEntries(e.buffers)

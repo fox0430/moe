@@ -3533,21 +3533,18 @@ suite "renderLineSegmentWithSelection - trailing space highlight":
     let tb = newTextBuffer("hello   ")
     var buf = newBuffer(80, 1)
     let ctx = RenderContext(
-      cursorLine: -1,
-      cursorCol: -1,
-      windowMode: EditorMode.BufferManager,
-      windowRightEdge: 80,
+      cursorLine: -1, cursorCol: -1, windowMode: EditorMode.Filer, windowRightEdge: 80
     )
 
     e.renderLineSegmentWithSelection(tb, buf, "hello   ", 0, 0, 0, 0, ctx)
 
     let trailingStyle = trailingSpacesStyle()
-    # Trailing spaces should NOT have trailing space style in BufferManager mode
+    # Trailing spaces should NOT have trailing space style in Filer mode
     check buf[5, 0].style != trailingStyle
     check buf[6, 0].style != trailingStyle
     check buf[7, 0].style != trailingStyle
 
-  test "BufferManager mode does not highlight trailing spaces":
+  test "Filer mode does not highlight trailing spaces":
     let config = newEditorConfig()
     config.theme.kind = tkDefault
     let vr = newValidationResult()
@@ -3560,10 +3557,7 @@ suite "renderLineSegmentWithSelection - trailing space highlight":
     let tb = newTextBuffer("entry   ")
     var buf = newBuffer(80, 1)
     let ctx = RenderContext(
-      cursorLine: -1,
-      cursorCol: -1,
-      windowMode: EditorMode.BufferManager,
-      windowRightEdge: 80,
+      cursorLine: -1, cursorCol: -1, windowMode: EditorMode.Filer, windowRightEdge: 80
     )
 
     e.renderLineSegmentWithSelection(tb, buf, "entry   ", 0, 0, 0, 0, ctx)
@@ -3703,10 +3697,7 @@ suite "renderLineSegmentWithSelection - full-width space highlight":
     let tb = newTextBuffer(text)
     var buf = newBuffer(80, 1)
     let ctx = RenderContext(
-      cursorLine: -1,
-      cursorCol: -1,
-      windowMode: EditorMode.BufferManager,
-      windowRightEdge: 80,
+      cursorLine: -1, cursorCol: -1, windowMode: EditorMode.Filer, windowRightEdge: 80
     )
 
     e.renderLineSegmentWithSelection(tb, buf, text, 0, 0, 0, 0, ctx)
@@ -3800,10 +3791,7 @@ suite "renderLineSegmentWithSelection - tab trailing space highlight":
     let tb = newTextBuffer(text)
     var buf = newBuffer(80, 1)
     let ctx = RenderContext(
-      cursorLine: -1,
-      cursorCol: -1,
-      windowMode: EditorMode.BufferManager,
-      windowRightEdge: 80,
+      cursorLine: -1, cursorCol: -1, windowMode: EditorMode.Filer, windowRightEdge: 80
     )
 
     e.renderLineSegmentWithSelection(tb, buf, text, 0, 0, 0, 0, ctx)
@@ -4135,8 +4123,8 @@ suite "charOverridePatch":
     RenderContext(windowMode: EditorMode.Normal, windowRightEdge: 80)
 
   proc helpCtx(): RenderContext =
-    # BufferManager mode is NOT a file edit mode; per-char overrides should suppress.
-    RenderContext(windowMode: EditorMode.BufferManager, windowRightEdge: 80)
+    # Filer mode is NOT a file edit mode; per-char overrides should suppress.
+    RenderContext(windowMode: EditorMode.Filer, windowRightEdge: 80)
 
   test "a listing in Normal takes no per-char override":
     let e = createTestEditor()

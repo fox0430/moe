@@ -190,7 +190,6 @@ suite "Viewer round-trip - Filer":
 
     for (mode, stateKind, quitResult) in [
       (EditorMode.Filer, mskFiler, hrFilerQuit),
-      (EditorMode.BufferManager, mskBufferManager, hrBufferManagerQuit),
       (EditorMode.BookmarkManager, mskBookmarkManager, hrBookmarkManagerQuit),
     ]:
       discard e.processResult(
@@ -217,7 +216,8 @@ suite "Viewer round-trip - Filer":
     defer:
       removeFile(path)
 
-    discard e.processResult(HandlerResult(kind: hrEnterBufferManager), e.activeBuffer())
+    discard
+      e.processResult(HandlerResult(kind: hrEnterBookmarkManager), e.activeBuffer())
     let viewerWin = e.activeWindow
     let windowsWithViewer = e.windowManager.windows.len
 
@@ -227,16 +227,16 @@ suite "Viewer round-trip - Filer":
         e.activeBuffer(),
       )
       check e.state.mode == EditorMode.Visual
-      check e.state.previousMode == EditorMode.BufferManager
+      check e.state.previousMode == EditorMode.BookmarkManager
 
       discard e.processResult(
-        HandlerResult(kind: hrHandled, modeTransition: some(EditorMode.BufferManager)),
+        HandlerResult(kind: hrHandled, modeTransition: some(EditorMode.BookmarkManager)),
         e.activeBuffer(),
       )
       check e.windowManager.windows.len == windowsWithViewer
       check e.activeWindow == viewerWin
-      check e.state.mode == EditorMode.BufferManager
-      check viewerWin.modeState.kind == mskBufferManager
+      check e.state.mode == EditorMode.BookmarkManager
+      check viewerWin.modeState.kind == mskBookmarkManager
 
   test "returning to a live payload-only viewer through previousMode is allowed":
     # Escape from Visual made inside References produces the same modeTransition

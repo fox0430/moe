@@ -93,7 +93,7 @@ type
     statusLineHelpModeLabel
     statusLineHelpModeInactive
 
-    # Status line - Buffer manager mode
+    # Status line - Buffer manager
     statusLineBufferManagerMode
     statusLineBufferManagerModeLabel
     statusLineBufferManagerModeInactive
@@ -484,11 +484,11 @@ const
     EditorColorPairIndex.statusLineHelpModeInactive:
       "Status line in Help mode (inactive)",
     EditorColorPairIndex.statusLineBufferManagerMode:
-      "Status line in Buffer manager mode (active)",
+      "Status line in the buffer manager (active)",
     EditorColorPairIndex.statusLineBufferManagerModeLabel:
-      "Status line mode label in Buffer manager mode",
+      "Status line mode label in the buffer manager",
     EditorColorPairIndex.statusLineBufferManagerModeInactive:
-      "Status line in Buffer manager mode (inactive)",
+      "Status line in the buffer manager (inactive)",
     EditorColorPairIndex.statusLineBookmarkManagerMode:
       "Status line in Bookmark manager mode (active)",
     EditorColorPairIndex.statusLineBookmarkManagerModeLabel:

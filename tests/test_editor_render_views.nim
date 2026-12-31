@@ -2816,7 +2816,6 @@ suite "renderSplitView - Buffer manager colors":
 
     let state = newBufferManagerState()
     state.updateEntries(e.getBufferInfos(active.id))
-    state.selectedIndex = 0
     check e.enterViewerMode(
       mskBufferManager,
       ModeState(kind: mskBufferManager, bufferManager: state),
@@ -2850,7 +2849,6 @@ suite "renderSplitView - Buffer manager colors":
 
     let state = newBufferManagerState()
     state.updateEntries(e.getBufferInfos(active.id))
-    state.selectedIndex = 0
     check e.enterViewerMode(
       mskBufferManager,
       ModeState(kind: mskBufferManager, bufferManager: state),
@@ -2922,6 +2920,28 @@ suite "renderSplitView - Buffer manager colors":
       if buffer.rowText(y, 6) == "/a.nim":
         found = true
     check found
+
+  test "The cursor column shows on the names":
+    let e = createTestEditor()
+    var buffer = createTestBuffer()
+    e.tabBuffer(e.activeWindow).takeName("/a.nim")
+    let other = newTextBuffer("x")
+    other.takeName("/b.nim")
+    e.addBuffer(other)
+    e.openBufferManager()
+    e.activeWindow.cursor = BufferPosition(line: 0, column: 2)
+    e.showCursorColumn = true
+
+    e.layoutAndRender(buffer)
+
+    let x = e.activeWindow.rowMarkWidth + 2
+    var row = -1
+    for y in 0 ..< buffer.area.height:
+      if "/b.nim" in buffer.rowText(y, buffer.area.width):
+        row = y
+    require row >= 0
+    check buffer[x, row].style.bg == cursorColumnHighlightStyle().bg
+    check buffer[x + 1, row].style.bg != cursorColumnHighlightStyle().bg
 
 suite "renderSplitView - Filer marks":
   proc openFiler(e: Editor, entries: seq[FileEntry]) =

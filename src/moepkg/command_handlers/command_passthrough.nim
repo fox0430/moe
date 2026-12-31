@@ -82,6 +82,7 @@ type PassthroughKind* = enum
   # ViewOpeners
   ptEnterHelpViewer
   ptEnterLogViewer
+  ptEnterBufferManager
   # editor.background
   ptBackground
   # lsp.* (ctCustom)
@@ -162,6 +163,7 @@ const ViewOpeners*: seq[
 ] = @[
   (mskHelp, "help.open", ptEnterHelpViewer, hrEnterHelpViewer),
   (mskLogViewer, "log.open", ptEnterLogViewer, hrEnterLogViewer),
+  (mskBufferManager, "buffer.manager.open", ptEnterBufferManager, hrEnterBufferManager),
 ] ## What `mode_switch <listing>` runs for a listing shown in Normal mode.
 
 const LeavesTyping* = block:

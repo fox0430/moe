@@ -4671,7 +4671,6 @@ suite "Editor - list viewer quit restores origin cursor/viewport":
     win.viewport.leftCell = 2
 
     discard e.processResult(HandlerResult(kind: hrEnterBufferManager), e.activeBuffer())
-    check win.mode == EditorMode.BufferManager
     check win.modeState.kind == mskBufferManager
     check win.cursor.line == 0
     check win.viewport.topLine == 0
@@ -4705,7 +4704,6 @@ suite "Editor - list viewer quit restores origin cursor/viewport":
     win.viewport.leftCell = 3
 
     discard e.processResult(HandlerResult(kind: hrEnterBufferManager), e.activeBuffer())
-    check win.mode == EditorMode.BufferManager
     check win.modeState.kind == mskBufferManager
     check win.buffer != origBuf
     check win.cursor.line == 0
@@ -5903,6 +5901,6 @@ suite "Editor - listings start on the current file":
 
     discard e.processResult(HandlerResult(kind: hrEnterBufferManager), e.activeBuffer())
 
-    let selected = e.activeWindow.modeState.bufferManager.getSelectedItem()
+    let selected = e.activeWindow.modeState.bufferManager.entryAt(e.cursor.line)
     check selected.isSome
     check selected.get.number == shown.id.int

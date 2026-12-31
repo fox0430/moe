@@ -30,6 +30,11 @@ const ViewBindings*: seq[tuple[view: ModeStateKind, key, cmd: string]] = @[
   (mskHelp, "{", "help-section-prev"),
   (mskLogViewer, "q", "viewer-quit"),
   (mskLogViewer, "r", "log-refresh"),
+  (mskBufferManager, "q", "viewer-quit"),
+  (mskBufferManager, "Escape", "viewer-quit"),
+  (mskBufferManager, "Enter", "buffer-manager-select"),
+  (mskBufferManager, "o", "buffer-manager-select"),
+  (mskBufferManager, "D", "buffer-manager-delete"),
 ]
 
 proc bindViews*(registry: KeyBindingRegistry) =

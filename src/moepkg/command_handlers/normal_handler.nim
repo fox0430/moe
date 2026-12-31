@@ -31,10 +31,11 @@ import
     unicode_utils, visual_selection, pending_input, insert_record, fold_open,
     macro_recording,
   ]
-import handler_types, visual_handler, command_passthrough
+import handler_types, handler_result, visual_handler, command_passthrough
 from insert_commands import stepToAppend
 from visual_commands import reselectVisual
 from ../help_viewer import nextSection, previousSection
+from ../buffer_manager import entryAt
 import ../types/editor_types
 export handler_types
 
@@ -48,6 +49,7 @@ type
     nmrExecCommand # Signal to handler_manager to execute a Command mode command
     nmrJumpToBuffer # Signal to handler_manager to jump to buffer and position
     nmrOpenUri # Signal to handler_manager to open URI/file under cursor
+    nmrListingResult # What a command of a listing asks the editor for
     nmrPassthrough
       # Trivial 1:1 forward to a HandlerResult — payload is the canonical
       # PassthroughKind from command_passthrough.nim.
@@ -80,6 +82,8 @@ type
       nmrJumpColumn*: int # Target column number
     of nmrOpenUri:
       openUri*: string
+    of nmrListingResult:
+      listingResult*: HandlerResult
     of nmrPassthrough:
       passthroughKind*: PassthroughKind
       passthroughCount*: int ## The count typed, 0 for none
@@ -110,6 +114,80 @@ proc updateCursorToJumpPosition(
     state.openCursorFolds()
   handler.motionController.viewportManager.updateViewport(state, buffer, state.cursor)
   return NormalModeResult(kind: nmrHandled, modeTransition: none(EditorMode))
+
+proc moveBySection(
+    handler: NormalModeHandler, buffer: TextBuffer, state: EditorState, cmd: Command
+): NormalModeResult =
+  let
+    win = state.activeWindow
+    forward = cmd.commandId == "help.section.next"
+    count = max(1, cmd.count)
+    line =
+      if forward:
+        win.modeState.help.nextSection(state.cursor.line, count)
+      else:
+        win.modeState.help.previousSection(state.cursor.line, count)
+  # Failing stops a register or mapping, as Vim's beep does.
+  if line == state.cursor.line:
+    return NormalModeResult(
+      kind: nmrError,
+      errorMessage: if forward: "No next section" else: "No previous section",
+    )
+  # A jump, as Vim's `}`.
+  recordJump(state)
+  handler.updateCursorToJumpPosition(
+    buffer, state, JumpPosition(bufferId: win.shownBufferId, line: line, column: 0)
+  )
+
+proc actOnListedBuffer(
+    handler: NormalModeHandler, buffer: TextBuffer, state: EditorState, cmd: Command
+): NormalModeResult =
+  if cmd.hasCount:
+    return NormalModeResult(
+      kind: nmrError,
+      errorMessage:
+        if cmd.commandId == "buffer.manager.select":
+          "A select count is not supported"
+        else:
+          "A delete count is not supported",
+    )
+  # A closed fold shows its first row.
+  let
+    row = buffer.foldStart(state.cursor.line)
+    entry = state.activeWindow.modeState.bufferManager.entryAt(row)
+  if entry.isNone:
+    return NormalModeResult(kind: nmrError, errorMessage: "No buffer under the cursor")
+  let id = BufferId(entry.get.number)
+  NormalModeResult(
+    kind: nmrListingResult,
+    listingResult:
+      if cmd.commandId == "buffer.manager.select":
+        HandlerResult(kind: hrBufferManagerSelectBuffer, selectBufferId: id)
+      else:
+        HandlerResult(kind: hrBufferManagerDeleteBuffer, deleteBufferId: id),
+  )
+
+type ListingCommand =
+  tuple
+    commandId: string
+    view: ModeStateKind
+    elsewhere: string ## The error in a window that does not show `view`
+    run: proc(
+      handler: NormalModeHandler, buffer: TextBuffer, state: EditorState, cmd: Command
+    ): NormalModeResult {.nimcall.}
+
+const ListingCommands: seq[ListingCommand] = @[
+  ("help.section.next", mskHelp, "Not in the help", moveBySection),
+  ("help.section.prev", mskHelp, "Not in the help", moveBySection),
+  (
+    "buffer.manager.select", mskBufferManager, "Not in the buffer manager",
+    actOnListedBuffer,
+  ),
+  (
+    "buffer.manager.delete", mskBufferManager, "Not in the buffer manager",
+    actOnListedBuffer,
+  ),
+] ## The commands of one listing, which fail in a window without it.
 
 proc newNormalModeHandler*(
     motionController: MotionController,
@@ -227,9 +305,6 @@ proc handleModeSwitch*(
     return NormalModeResult(kind: nmrHandled, modeTransition: some(EditorMode.Replace))
   of EditorMode.Filer:
     return NormalModeResult(kind: nmrHandled, modeTransition: some(EditorMode.Filer))
-  of EditorMode.BufferManager:
-    return
-      NormalModeResult(kind: nmrHandled, modeTransition: some(EditorMode.BufferManager))
   of EditorMode.BookmarkManager:
     return NormalModeResult(
       kind: nmrHandled, modeTransition: some(EditorMode.BookmarkManager)
@@ -534,6 +609,11 @@ proc runCommand(
       if cmd.hasCount and ptAction.get.countError.len > 0:
         return NormalModeResult(kind: nmrError, errorMessage: ptAction.get.countError)
       return fromPassthrough(ptAction.get, if cmd.hasCount: cmd.count else: 0)
+    for listing in ListingCommands:
+      if listing.commandId == cmd.commandId:
+        if state.activeWindow.modeState.kind != listing.view:
+          return NormalModeResult(kind: nmrError, errorMessage: listing.elsewhere)
+        return listing.run(handler, buffer, state, cmd)
     # Handle various actions based on command ID
     case cmd.commandId
     of "edit.repeat":
@@ -591,31 +671,6 @@ proc runCommand(
       # A jump, as Vim's `['`.
       recordJump(state)
       return handler.updateCursorToJumpPosition(buffer, state, jumpPos)
-    of "help.section.next", "help.section.prev":
-      let win = state.activeWindow
-      if win.modeState.kind != mskHelp:
-        return NormalModeResult(kind: nmrError, errorMessage: "Not in the help")
-      let
-        help = win.modeState.help
-        count = max(1, cmd.count)
-        line =
-          if cmd.commandId == "help.section.next":
-            help.nextSection(state.cursor.line, count)
-          else:
-            help.previousSection(state.cursor.line, count)
-      # Failing stops a register or mapping, as Vim's beep does.
-      if line == state.cursor.line:
-        let message =
-          if cmd.commandId == "help.section.next":
-            "No next section"
-          else:
-            "No previous section"
-        return NormalModeResult(kind: nmrError, errorMessage: message)
-      # A jump, as Vim's `}`.
-      recordJump(state)
-      return handler.updateCursorToJumpPosition(
-        buffer, state, JumpPosition(bufferId: win.shownBufferId, line: line, column: 0)
-      )
     of "bookmark.clear":
       buffer.clearBookmarks()
       return NormalModeResult(kind: nmrHandled)

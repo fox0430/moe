@@ -914,22 +914,8 @@ const FileTreeModeCommands*: HelpGroup = HelpGroup(
 
 const BufferManagerModeCommands*: HelpGroup = HelpGroup(
   entries: @[
-    HelpEntry(syntax: "j or Down", description: "Go down"),
-    HelpEntry(syntax: "k or Up", description: "Go up"),
-    HelpEntry(syntax: "Ctrl-j", description: "Go down"),
-    HelpEntry(syntax: "Ctrl-n", description: "Go down"),
-    HelpEntry(syntax: "Ctrl-p", description: "Go up"),
-    HelpEntry(syntax: "gg", description: "Go to the first buffer"),
-    HelpEntry(syntax: "G", description: "Go to the last buffer"),
-    HelpEntry(syntax: "Ctrl-d", description: "Half page down"),
-    HelpEntry(syntax: "Ctrl-u", description: "Half page up"),
-    HelpEntry(syntax: "Enter or o", description: "Open the selected buffer"),
-    HelpEntry(syntax: "D", description: "Delete the selected buffer"),
-    HelpEntry(syntax: "/", description: "Search the names forward"),
-    HelpEntry(syntax: "?", description: "Search the names backward"),
-    HelpEntry(syntax: "n", description: "Repeat the last search"),
-    HelpEntry(syntax: "N", description: "Repeat the last search the other way"),
-    HelpEntry(syntax: ":", description: "Enter command mode"),
+    HelpEntry(syntax: "Enter or o", description: "Open the buffer under the cursor"),
+    HelpEntry(syntax: "D", description: "Delete the buffer under the cursor"),
     HelpEntry(syntax: "q or Esc", description: "Close Buffer Manager"),
   ]
 )
@@ -1326,8 +1312,10 @@ proc renderFileTreeModeSection*(): seq[HelpLine] {.compileTime.} =
   renderGroup(FileTreeModeCommands)
 
 proc renderBufferManagerModeSection*(): seq[HelpLine] {.compileTime.} =
-  ## The "# Buffer manager mode" section body.
-  renderGroup(BufferManagerModeCommands)
+  ## The "# Buffer manager" section body.
+  prose(
+    "The buffers are listed in Normal mode, so its keys work there too, except for:"
+  ) & textLine("") & renderGroup(BufferManagerModeCommands)
 
 proc renderBookmarkManagerModeSection*(): seq[HelpLine] {.compileTime.} =
   ## The "# Bookmark manager mode" section body.

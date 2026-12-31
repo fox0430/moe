@@ -15,7 +15,7 @@
 - [Call Hierarchy Mode](#call-hierarchy-mode)
 - [Filer Mode](#filer-mode)
 - [FileTree Mode](#filetree-mode)
-- [Buffer Manager Mode](#buffer-manager-mode)
+- [Buffer Manager](#buffer-manager)
 - [Bookmark Manager Mode](#bookmark-manager-mode)
 - [Document Symbol Mode](#document-symbol-mode)
 - [Log Viewer](#log-viewer)
@@ -672,7 +672,7 @@ Open the fileTree sidebar with `:filetree` command; the focus moves to it, and f
 </details>
 
 
-## Buffer manager mode
+## Buffer manager
 
 <details open>
   <summary>Buffer Manager</summary>
@@ -718,6 +718,8 @@ comes back to where the window left, and `3 Ctrl-o` three jumps back.
 is a jump as well, in the new window for a split, so `Ctrl-o` in it goes back
 first to where the window stood. The jumps within a viewer go when you leave it
 or open it again over itself, and the Filer forgets them in another directory.
+`:ls` in the buffer manager leaves the list as it is, with its jumps and the
+cursor where they were.
 A terminal's jumps are in the lines Terminal-Normal shows.
 
 When `:b name` or `:bd name` matches several buffers equally, it reports
@@ -731,25 +733,14 @@ Closing the current window moves the focus as `:q` does, while closing another
 one leaves it where it is. A window where a list such as the buffer manager
 covers the buffer stays open and shows the other buffer once the list closes.
 
+The list is a read-only buffer in Normal mode, so the Normal mode keys (motions,
+counts, searches, Visual mode, yanking) work there too, except for:
+
 <!-- AUTO-GEN:start BufferManagerMode -->
 | Keys | Description |
 |:---|:---|
-| <kbd>**j**</kbd> OR <kbd>**Down**</kbd> | Go down |
-| <kbd>**k**</kbd> OR <kbd>**Up**</kbd> | Go up |
-| <kbd>**Ctrl**</kbd> <kbd>**j**</kbd> | Go down |
-| <kbd>**Ctrl**</kbd> <kbd>**n**</kbd> | Go down |
-| <kbd>**Ctrl**</kbd> <kbd>**p**</kbd> | Go up |
-| <kbd>**g**</kbd> <kbd>**g**</kbd> | Go to the first buffer |
-| <kbd>**G**</kbd> | Go to the last buffer |
-| <kbd>**Ctrl**</kbd> <kbd>**d**</kbd> | Half page down |
-| <kbd>**Ctrl**</kbd> <kbd>**u**</kbd> | Half page up |
-| <kbd>**Enter**</kbd> OR <kbd>**o**</kbd> | Open the selected buffer |
-| <kbd>**D**</kbd> | Delete the selected buffer |
-| <kbd>**/**</kbd> | Search the names forward |
-| <kbd>**?**</kbd> | Search the names backward |
-| <kbd>**n**</kbd> | Repeat the last search |
-| <kbd>**N**</kbd> | Repeat the last search the other way |
-| <kbd>**:**</kbd> | Enter command mode |
+| <kbd>**Enter**</kbd> OR <kbd>**o**</kbd> | Open the buffer under the cursor |
+| <kbd>**D**</kbd> | Delete the buffer under the cursor |
 | <kbd>**q**</kbd> OR <kbd>**Esc**</kbd> | Close Buffer Manager |
 <!-- AUTO-GEN:end BufferManagerMode -->
 

@@ -29,7 +29,6 @@ suite "BufferManagerState - Constructor":
     let state = newBufferManagerState()
 
     check state.items.len == 0
-    check state.selectedIndex == 0
 
 suite "BufferEntry - initBufferManagerEntries":
   test "Create entries from empty buffer list":
@@ -226,32 +225,27 @@ suite "BufferManagerState - updateEntries":
     check state.items[0].name == "/file1.nim"
     check state.items[1].name == "/file2.nim"
 
-  test "Update clamps selectedIndex when entries shrink":
+suite "BufferManagerState - rows":
+  setup:
     let state = newBufferManagerState()
-    state.selectedIndex = 5
+    for number in [3, 5, 8]:
+      state.items.add BufferEntry(number: number, name: "/f" & $number)
 
-    let bufferInfos =
-      @[BufferInfo(filePath: some("/file.nim"), isModified: false, isActive: true)]
+  test "entryAt is the row's entry, none past the ends":
+    check state.entryAt(1).get.number == 5
+    check state.entryAt(-1).isNone
+    check state.entryAt(3).isNone
 
-    state.updateEntries(bufferInfos)
+  test "rowOf follows the buffer, or stays on the row when it is gone":
+    check state.rowOf(some(BufferEntry(number: 8)), 0) == 2
+    check state.rowOf(some(BufferEntry(number: 4)), 1) == 1
+    check state.rowOf(some(BufferEntry(number: 4)), 7) == 2
+    check newBufferManagerState().rowOf(none(BufferEntry), 2) == 0
 
-    check state.items.len == 1
-    check state.selectedIndex == 0
-
-  test "Update preserves valid selectedIndex":
-    let state = newBufferManagerState()
-    state.selectedIndex = 1
-
-    let bufferInfos = @[
-      BufferInfo(filePath: some("/file1.nim"), isModified: false, isActive: false),
-      BufferInfo(filePath: some("/file2.nim"), isModified: false, isActive: true),
-      BufferInfo(filePath: some("/file3.nim"), isModified: false, isActive: false),
-    ]
-
-    state.updateEntries(bufferInfos)
-
-    check state.items.len == 3
-    check state.selectedIndex == 1
+  test "activeRow is the current buffer's, else the first":
+    check state.activeRow == 0
+    state.items[2].active = true
+    check state.activeRow == 2
 
 suite "BufferEntry - formatMark":
   test "Format active unmodified entry":
@@ -319,83 +313,6 @@ suite "createBufferManagerTextBuffer - names and marks":
     check buf.getLine(0) == ""
     check state.mark(0) == ""
     check state.markWidth == 0
-
-suite "BufferManagerState - Integration":
-  test "Full workflow: create, update, navigate, select":
-    let state = newBufferManagerState()
-
-    # Initial state
-    check state.items.len == 0
-
-    # Add some buffers
-    let bufferInfos = @[
-      BufferInfo(filePath: some("/file1.nim"), isModified: false, isActive: true),
-      BufferInfo(filePath: some("/file2.nim"), isModified: true, isActive: false),
-      BufferInfo(filePath: some("/file3.nim"), isModified: false, isActive: false),
-    ]
-    state.updateEntries(bufferInfos)
-
-    check state.items.len == 3
-    check state.selectedIndex == 0
-
-    # Navigate down
-    state.moveDown()
-    check state.selectedIndex == 1
-
-    # Get selected entry
-    let entry = state.getSelectedItem()
-    check entry.isSome
-    check entry.get.name == "/file2.nim"
-
-    # Navigate to end
-    state.moveDown()
-    check state.selectedIndex == 2
-
-    # Try to go past end
-    state.moveDown()
-    check state.selectedIndex == 2
-
-    # Navigate back to top
-    state.moveUp()
-    state.moveUp()
-    check state.selectedIndex == 0
-
-    # Try to go before start
-    state.moveUp()
-    check state.selectedIndex == 0
-
-  test "Update entries while navigated":
-    let state = newBufferManagerState()
-
-    # Initial buffers
-    let bufferInfos1 = @[
-      BufferInfo(
-        number: 1, filePath: some("/file1.nim"), isModified: false, isActive: true
-      ),
-      BufferInfo(
-        number: 2, filePath: some("/file2.nim"), isModified: false, isActive: false
-      ),
-      BufferInfo(
-        number: 3, filePath: some("/file3.nim"), isModified: false, isActive: false
-      ),
-    ]
-    state.updateEntries(bufferInfos1)
-    state.selectedIndex = 2
-
-    # Remove a buffer (simulate closing)
-    let bufferInfos2 = @[
-      BufferInfo(
-        number: 1, filePath: some("/file1.nim"), isModified: false, isActive: true
-      ),
-      BufferInfo(
-        number: 3, filePath: some("/file3.nim"), isModified: false, isActive: false
-      ),
-    ]
-    state.updateEntries(bufferInfos2)
-
-    # The selection stays on its buffer
-    check state.items.len == 2
-    check state.selectedIndex == 1
 
 suite "createBufferManagerTextBuffer - colors":
   test "Every row gets the color of its entry":

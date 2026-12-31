@@ -370,9 +370,19 @@ proc processViewerResult*(e: Editor, r: HandlerResult): bool =
       e.state.failCommand("Failed to open help: " & enterResult.error)
     return true
   of hrEnterBufferManager:
+    # First, so the list shown in the window it goes to is left as it is too.
+    let routed = e.leaveSidebar()
+    if routed.isErr:
+      e.state.failCommand("Failed to open buffer manager: " & routed.error)
+      return true
+    let shown = e.activeWindow
+    if shown.viewerEntry.isSome and shown.viewerEntry.get.kind == mskBufferManager and
+        shown.modeState.kind == mskBufferManager:
+      # Its rows follow the buffers (`syncBufferListings`): nothing to reopen.
+      e.state.leaveVisual()
+      return true
     let bmState = newBufferManagerState()
     bmState.updateEntries(e.getBufferInfos(e.commandTab().id))
-    bmState.selectActive()
     let entered = e.enterViewerMode(
       mskBufferManager,
       ModeState(kind: mskBufferManager, bufferManager: bmState),
@@ -381,6 +391,9 @@ proc processViewerResult*(e: Editor, r: HandlerResult): bool =
     )
     if entered.isErr:
       e.state.failCommand("Failed to open buffer manager: " & entered.error)
+    else:
+      e.cursor = BufferPosition(line: bmState.activeRow, column: 0)
+      e.updateViewportForCursor(e.cursor)
     return true
   of hrEnterBookmarkManager:
     let bkmState = newBookmarkManagerState()

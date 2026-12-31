@@ -642,7 +642,7 @@ proc replaceWithText*(manager: HandlerManager, editor: Editor, text: string): st
   state.openFoldsOfEdits(buffer)
 
 proc listSearchAnchor(buffer: TextBuffer, line: int, backward: bool): BufferPosition =
-  ## Where /, ?, n and N in a listing of names (Filer, Buffer manager) search
+  ## Where /, ?, n and N in the Filer, a listing of names, search
   ## from: the selected row's end (its start, going back), so the selected
   ## entry is passed over.
   let column =
@@ -877,46 +877,6 @@ proc handleCallHierarchyMode*(
   of chvrUnhandled:
     return HandlerResult(kind: hrUnhandled)
   of chvrError:
-    return HandlerResult(kind: hrError, errorMessage: r.errorMessage)
-
-proc handleBufferManagerMode*(
-    manager: HandlerManager,
-    bmState: BufferManagerState,
-    buffer: TextBuffer,
-    state: EditorState,
-    viewportHeight: int,
-    keyCombo: KeyCombo,
-): HandlerResult =
-  ## Handle Buffer Manager mode input
-  let r = handleBufferManagerModeKey(bmState, viewportHeight, keyCombo)
-  case r.kind
-  of bmrHandled:
-    return HandlerResult(
-      kind: hrHandled, modeTransition: none(EditorMode), statusMessage: ""
-    )
-  of bmrSelectBuffer:
-    return
-      HandlerResult(kind: hrBufferManagerSelectBuffer, selectBufferId: r.bufferNumber)
-  of bmrDeleteBuffer:
-    return HandlerResult(
-      kind: hrBufferManagerDeleteBuffer, deleteBufferId: r.deleteBufferNumber
-    )
-  of bmrEnterCommand:
-    # Enter command mode from buffer manager
-    return HandlerResult(
-      kind: hrHandled, overlayTransition: some(okCommand), statusMessage: ""
-    )
-  of bmrEnterSearch, bmrEnterSearchBackward:
-    return state.enterListSearch(
-      buffer, bmState.selectedIndex, r.kind == bmrEnterSearchBackward
-    )
-  of bmrRepeatSearch:
-    return state.repeatListSearch(buffer, bmState.selectedIndex, r.reverse)
-  of bmrQuit:
-    return HandlerResult(kind: hrBufferManagerQuit)
-  of bmrUnhandled:
-    return HandlerResult(kind: hrUnhandled)
-  of bmrError:
     return HandlerResult(kind: hrError, errorMessage: r.errorMessage)
 
 proc handleBookmarkManagerMode*(
@@ -1211,8 +1171,8 @@ proc dispatchSubStateMode*(
   ## 9 sub-state modes (FileTree, BookmarkManager, BackupManager,
   ## RecoveryManager, DiffViewer, Config, References, DocumentSymbol,
   ## CallHierarchy) share the same dispatch shape and use the
-  ## `dispatchSubState` template. Filer, BufferManager and Terminal have
-  ## non-standard handler signatures and remain as explicit branches.
+  ## `dispatchSubState` template. Filer and Terminal have non-standard
+  ## handler signatures and remain as explicit branches.
   let buffer = editor.activeBuffer
   let state = editor.state
   let viewport = editor.viewport
@@ -1233,15 +1193,6 @@ proc dispatchSubStateMode*(
       return HandlerResult(kind: hrError, errorMessage: "Filer state not initialized")
   of EditorMode.FileTree:
     dispatchSubState(mskFileTree, fileTree, handleFileTreeMode, "FileTree")
-  of EditorMode.BufferManager:
-    if activeWindow.modeState.kind == mskBufferManager:
-      return manager.handleBufferManagerMode(
-        activeWindow.modeState.bufferManager, buffer, state, viewport.height, keyCombo
-      )
-    else:
-      return HandlerResult(
-        kind: hrError, errorMessage: "Buffer manager state not initialized"
-      )
   of EditorMode.BookmarkManager:
     dispatchSubState(
       mskBookmarkManager, bookmarkManager, handleBookmarkManagerMode, "Bookmark manager"

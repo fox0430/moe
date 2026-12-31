@@ -2037,7 +2037,7 @@ suite "Terminal tabs - the view is derived from the sub-mode":
     require e.activeWindow.tabBufferId == termB.id
     discard e.enterNormal()
     e.runCommand("ls")
-    require e.state.mode == EditorMode.BufferManager
+    require e.activeWindow.modeState.kind == mskBufferManager
 
     e.closeTerminalBuffer(termB.id)
     require e.activeWindow.tabBufferId == termA.id
@@ -2165,7 +2165,7 @@ suite "Terminal tabs - the view is derived from the sub-mode":
     discard e.enterNormal()
     e.activeWindow.cursor = BufferPosition(line: 1, column: 0)
     e.runCommand("ls")
-    require e.state.mode == EditorMode.BufferManager
+    require e.activeWindow.modeState.kind == mskBufferManager
 
     let origin = e.activeWindow
     require e.vsplit().isOk
@@ -2612,7 +2612,7 @@ suite "Terminal tabs - the window's mode follows its tab":
     let termBuf = registerFakeTerminal(e, "bash")
     discard e.enterNormal()
     e.runCommand("ls")
-    require e.state.mode == EditorMode.BufferManager
+    require e.activeWindow.modeState.kind == mskBufferManager
 
     discard e.handleKeyCombo(charKey("q"))
 
@@ -2630,7 +2630,7 @@ suite "Terminal tabs - the window's mode follows its tab":
     let termBuf = registerFakeTerminal(e, "bash")
     let snapshot = e.enterNormal()
     e.runCommand("ls")
-    require e.state.mode == EditorMode.BufferManager
+    require e.activeWindow.modeState.kind == mskBufferManager
 
     let r = HandlerResult(kind: hrBufferManagerSelectBuffer, selectBufferId: textBuf.id)
     discard e.processResult(r, e.activeBuffer)
@@ -2647,7 +2647,7 @@ suite "Terminal tabs - the window's mode follows its tab":
     let termBuf = registerFakeTerminal(e, "bash")
     let snapshot = e.enterNormal()
     e.runCommand("ls")
-    require e.state.mode == EditorMode.BufferManager
+    require e.activeWindow.modeState.kind == mskBufferManager
 
     require e.tryActivateBuffer(textBuf.id).isOk
 
@@ -2696,7 +2696,7 @@ suite "Terminal tabs - the window's mode follows its tab":
     e.activeWindow.cursor = BufferPosition(line: deepLine, column: 0)
     e.activeWindow.viewport.resetViewportTop(deepLine)
     e.runCommand("ls")
-    require e.state.mode == EditorMode.BufferManager
+    require e.activeWindow.modeState.kind == mskBufferManager
 
     e.endJob(termBuf.id)
     let r = HandlerResult(kind: hrBufferManagerDeleteBuffer, deleteBufferId: termBuf.id)
@@ -2887,7 +2887,7 @@ suite "Terminal tabs - browsing belongs to the session":
     let (covered, browsing) = e.twoWindowsOnSession(textBuf, termBuf)
     e.focusWindow(covered)
     discard e.processResult(HandlerResult(kind: hrEnterBufferManager), e.activeBuffer)
-    require covered.mode == EditorMode.BufferManager
+    require covered.modeState.kind == mskBufferManager
     e.focusWindow(browsing)
     discard e.enterNormal()
     e.focusWindow(covered)
@@ -3086,7 +3086,7 @@ suite "Terminal tabs - splitting off a session":
     let termBuf = registerFakeTerminal(e, "bash")
     discard e.enterNormal()
     e.runCommand("ls")
-    require e.state.mode == EditorMode.BufferManager
+    require e.activeWindow.modeState.kind == mskBufferManager
 
     check e.tryActivateBuffer(termBuf.id).isOk
 

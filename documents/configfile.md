@@ -666,9 +666,9 @@ The legacy mode name `quickrun` (the QuickRun mode no longer exists) is still ac
 
 `[KeyMapping.Visual]`, `[KeyMapping.VisualLine]`, and `[KeyMapping.VisualBlock]` apply to the specific visual mode and override `VisualAll`. A command mapping in `[KeyMapping.Visual]` also runs in VisualLine and VisualBlock for keys they have no binding of their own for, such as `v`, `V` and `C-v`; a key sequence mapping does not.
 
-Special mode sections (`Filer`, `BufferManager`, `BackupManager`, `RecoveryManager`, `DiffViewer`, `Config`, `References`, `DocumentSymbol`, `CallHierarchy`, `RecentFile`, `Debug`, `Terminal`) apply mappings to the corresponding special mode and override `All`.
+Special mode sections (`Filer`, `BackupManager`, `RecoveryManager`, `DiffViewer`, `Config`, `References`, `DocumentSymbol`, `CallHierarchy`, `RecentFile`, `Debug`, `Terminal`) apply mappings to the corresponding special mode and override `All`.
 
-The help and the log viewer are shown in Normal mode, so the keys of `[KeyMapping.Normal]` and `[KeyMapping.All]` work there too. `[KeyMapping.Help]` and `[KeyMapping.LogViewer]` apply to Normal mode in that viewer only, as Vim's `<buffer>` mappings do, and override both. The viewers' own keys, `q`, `{` and `}` in the help and `q` and `r` in the log viewer, also override both; only the viewer's own section changes them.
+The help, the log viewer and the buffer manager are shown in Normal mode, so the keys of `[KeyMapping.Normal]` and `[KeyMapping.All]` work there too. `[KeyMapping.Help]`, `[KeyMapping.LogViewer]` and `[KeyMapping.BufferManager]` apply to Normal mode in that viewer only, as Vim's `<buffer>` mappings do, and override both. The viewers' own keys, `q`, `{` and `}` in the help, `q` and `r` in the log viewer, and `q`, `Escape`, `Enter`, `o` and `D` in the buffer manager, also override both; only the viewer's own section changes them. A `noremap` key sequence, the default, reaches the viewer's own keys only from the viewer's own section: `"C-c" = "Escape"` in `[KeyMapping.All]` does not close the buffer manager, but in `[KeyMapping.BufferManager]` it does.
 
 `[KeyMapping.Command]` applies to every line you type into, as Vim's `cmap` does: the `:` command line, the `/` and `?` search line, and the LSP rename prompt.
 
@@ -726,9 +726,6 @@ It only saves you from writing the key in every mapping. Like the mappings, it i
 [KeyMapping.Filer]
 "C-c" = "Escape"
 
-[KeyMapping.BufferManager]
-"C-c" = "Escape"
-
 [KeyMapping.BackupManager]
 "C-c" = "Escape"
 
@@ -762,6 +759,10 @@ It only saves you from writing the key in every mapping. Like the mappings, it i
 
 # Normal mode in the log viewer only
 [KeyMapping.LogViewer]
+"C-c" = "viewer-quit"
+
+# Normal mode in the buffer manager only
+[KeyMapping.BufferManager]
 "C-c" = "viewer-quit"
 ```
 
@@ -1019,6 +1020,13 @@ In a visual mode, `switch-to-visual`, `switch-to-visual-line` and `switch-to-vis
 |:----|:----|
 | help-section-next | Next section of the help |
 | help-section-prev | Previous section of the help |
+
+##### Buffer manager
+
+| Command | Description |
+|:----|:----|
+| buffer-manager-select | Open the buffer under the cursor in the buffer manager |
+| buffer-manager-delete | Delete the buffer under the cursor in the buffer manager |
 
 ##### Log viewer
 
@@ -2599,9 +2607,9 @@ italic, and `declaration` and `definition` in bold. The others change nothing.
 | statusLineHelpMode | Status line in Help mode (active) |
 | statusLineHelpModeLabel | Status line mode label in Help mode |
 | statusLineHelpModeInactive | Status line in Help mode (inactive) |
-| statusLineBufferManagerMode | Status line in Buffer manager mode (active) |
-| statusLineBufferManagerModeLabel | Status line mode label in Buffer manager mode |
-| statusLineBufferManagerModeInactive | Status line in Buffer manager mode (inactive) |
+| statusLineBufferManagerMode | Status line in the buffer manager (active) |
+| statusLineBufferManagerModeLabel | Status line mode label in the buffer manager |
+| statusLineBufferManagerModeInactive | Status line in the buffer manager (inactive) |
 | statusLineBookmarkManagerMode | Status line in Bookmark manager mode (active) |
 | statusLineBookmarkManagerModeLabel | Status line mode label in Bookmark manager mode |
 | statusLineBookmarkManagerModeInactive | Status line in Bookmark manager mode (inactive) |

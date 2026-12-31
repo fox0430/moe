@@ -159,6 +159,14 @@ const ActionCommands: seq[tuple[name, desc, commandId: string]] = @[
   ("changelist-next", "Jump to next change position", "changelist.next"),
   ("help-section-next", "Next section of the help", "help.section.next"),
   ("help-section-prev", "Previous section of the help", "help.section.prev"),
+  (
+    "buffer-manager-select", "Open the buffer under the cursor in the buffer manager",
+    "buffer.manager.select",
+  ),
+  (
+    "buffer-manager-delete", "Delete the buffer under the cursor in the buffer manager",
+    "buffer.manager.delete",
+  ),
   ("bookmark-toggle", "Toggle bookmark on current line", "bookmark.toggle"),
   ("bookmark-next", "Jump to next bookmark", "bookmark.next"),
   ("bookmark-prev", "Jump to previous bookmark", "bookmark.prev"),
