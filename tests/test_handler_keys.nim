@@ -626,6 +626,26 @@ suite "handleKeyCombo - the column vertical moves want":
       check e.cursor.line == target + 4
       check e.activeBuffer.getLine(target + 4) == "Zabcdefgh"
 
+suite "handleKeyCombo - the f and t highlight":
+  proc press(e: Editor, keys: varargs[string]) =
+    for key in keys:
+      discard e.handleKeyCombo(parseKeyCombo(key).get)
+
+  test "a command the registry does not run ends it":
+    for keys in [@["f", "a"], @["v", "f", "a"]]:
+      checkpoint $keys
+      let e = newEditor(newEditorConfig())
+      let buf = newTextBuffer("banana")
+      e.windowManager.windows[0].setTab(buf)
+      e.windowManager.windows[0].viewport = ViewPort(width: 80, height: 24)
+      e.motionController.bindToWindow(e.activeWindow)
+      check e.hsplit().isOk
+      for key in keys:
+        e.press(key)
+      check e.state.ui.findCharMatches == @[1, 3, 5]
+      e.press("C-w", "w")
+      check e.state.ui.findCharMatches.len == 0
+
 suite "handleKeyCombo - page scrolls":
   # Vim's pagescroll: the window scrolls and the cursor goes along, to the
   # indent of the line it lands on. A smooth scroll ends in the same place,

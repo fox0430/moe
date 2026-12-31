@@ -491,6 +491,8 @@ proc runCommand(
     cmd: Command,
 ): NormalModeResult =
   ## Run a command its keys gave.
+  # Not all of them go through the command registry, which clears it too.
+  state.clearFindCharHighlight(cmd)
   if state.pendingInput.pendingOperator.isSome or cmd.opensSearch:
     # The command ends the operator: a motion it acts over, a text object or
     # an operator (`dd`, or another that cancels it). `/` and `?` open the
