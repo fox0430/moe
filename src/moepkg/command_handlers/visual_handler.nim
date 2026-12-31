@@ -287,6 +287,8 @@ proc handleVisualModeKey*(
     return VisualModeResult(kind: vmrUnhandled)
 
   let cmd = route.command
+  # Not all of them go through the command registry, which clears it too.
+  state.clearFindCharHighlight(cmd)
 
   # Special-case action dispatch — mirrors the `of ctAction` arm in
   # `normal_handler.handleNormalModeKey` so all three mode handlers funnel

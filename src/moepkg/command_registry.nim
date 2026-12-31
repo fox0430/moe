@@ -109,6 +109,12 @@ proc executeFindCharMotion(
   ctx.state.ui.findCharMatches =
     findAllCharPositions(ctx.buffer, ctx.cursor.line, targetChar)
 
+proc clearFindCharHighlight*(state: EditorState, cmd: key_bindings.Command) =
+  ## Drop the f/F/t/T match highlight as `cmd` runs, unless `cmd` is one of them.
+  if cmd.kind != ctOperatorPending or cmd.operatorType notin ["find", "till"]:
+    state.ui.findCharMatches = @[]
+    state.ui.findCharMatchLine = 0
+
 proc executeCommand*(
     registry: CommandRegistry, ctx: CommandContext, cmd: key_bindings.Command
 ): Result[(), string] =
@@ -116,10 +122,7 @@ proc executeCommand*(
   ctx.typedKeys = cmd.typedKeys
   ctx.count = if cmd.count > 1 or (cmd.hasCount and cmd.count > 0): cmd.count else: 0
 
-  # Clear f/F/t/T match highlight when executing a non-find/till command
-  if cmd.kind != ctOperatorPending or cmd.operatorType notin ["find", "till"]:
-    ctx.state.ui.findCharMatches = @[]
-    ctx.state.ui.findCharMatchLine = 0
+  ctx.state.clearFindCharHighlight(cmd)
 
   # Buffer-modifying commands, classified for the read-only gate below. Folds
   # are not opened here: an operator widens its own range over a closed fold.
