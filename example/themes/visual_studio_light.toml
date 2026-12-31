@@ -9,272 +9,341 @@
 # Add "italic = true" to an entry to draw its text in italics.
 # Add "bold = true" to an entry to draw its text in bold.
 
+[Palette]
+
+black = '#000000'
+white = '#ffffff'
+charcoal = '#333333'
+darkGrey = '#616161'
+dimGrey = '#6c6c6c'
+mutedGrey = '#767676'
+grey = '#808080'
+codeLensGrey = '#919191'
+hintGrey = '#969696'
+scrollGrey = '#bababa'
+thumbGrey = '#c1c1c1'
+borderGrey = '#c8c8c8'
+guideGrey = '#d3d3d3'
+lightGrey = '#d4d4d4'
+whitespaceGrey = '#d6d6d6'
+tabGrey = '#ececec'
+currentLineBg = '#eeeeee'
+panelBg = '#f3f3f3'
+scrollTrack = '#f3f3f3'
+red = '#e51400'
+invalidRed = '#cd3131'
+deletedRed = '#f85149'
+stringRed = '#a31515'
+maroon = '#800000'
+crimson = '#811f3f'
+brown = '#895503'
+darkYellow = '#bf8803'
+green = '#008000'
+numberGreen = '#098658'
+labelGreen = '#16825d'
+addedGreen = '#2ea043'
+teal = '#237893'
+changedBlue = '#1b81a8'
+navy = '#000080'
+lineNumBlue = '#0b216f'
+darkBlue = '#0451a5'
+listBlue = '#0060c0'
+matchBlue = '#0066bf'
+statusBlue = '#007acc'
+inactiveBlue = '#1476b8'
+azure = '#1a85ff'
+blue = '#0000ff'
+paleBlue = '#bbe7ff'
+purple = '#800080'
+
+# Background tints
+selection = '#add6ff'
+sameWordBg = '#d6eaff'
+snippetBg = '#ced6e0'
+searchBg = '#f8c9aa'
+findMatchBg = '#a8ac94'
+replaceBg = '#d7ebab'
+parenBg = '#e5efe5'
+foldBg = '#e6f3ff'
+trailingSpaceBg = '#ffdcdc'
+conflictMarkerBg = '#a0e4d6'
+conflictBg = '#ffdcdc'
+conflictOursBg = '#d9f4ef'
+conflictBaseBg = '#e5e5e5'
+conflictTheirsBg = '#d9edff'
+addedWordBg = '#d7e8b1'
+deletedWordBg = '#ffa3a3'
+addedLineBg = '#ebf1dd'
+deletedLineBg = '#ffcccc'
+fillerBg = '#f8f8f8'
+highlightBg = '#d5d5d5'
+highlightWriteBg = '#c2d8e6'
+
 [Colors]
 
-foreground = "#000000"
-background = "#ffffff"
+foreground = "black"
+background = "white"
 
-lineNum = { fg = "#237893", bg = "#ffffff" }
+lineNum = { fg = "teal", bg = "white" }
 
-currentLineNum = { fg = "#0b216f", bg = "#ffffff" }
+currentLineNum = { fg = "lineNumBlue", bg = "white" }
 
 # VS Code status bar: blue #007ACC, remote indicator green #16825D used as mode label,
 # unfocused window #1476B8
-statusLineMode = { fg = "#ffffff", bg = "#007acc" }
-statusLineModeLabel = { fg = "#ffffff", bg = "#16825d" }
-statusLineModeInactive = { fg = "#ffffff", bg = "#1476b8" }
+statusLineMode = { fg = "white", bg = "statusBlue" }
+statusLineModeLabel = { fg = "white", bg = "labelGreen" }
+statusLineModeInactive = { fg = "white", bg = "inactiveBlue" }
 
-statusLineGitChangedLines = { fg = "#ffffff", bg = "#007acc" }
-statusLineGitBranch = { fg = "#ffffff", bg = "#007acc" }
+statusLineGitChangedLines = { fg = "white", bg = "statusBlue" }
+statusLineGitBranch = { fg = "white", bg = "statusBlue" }
 
-tab = { fg = "#616161", bg = "#ececec" }
-currentTab = { fg = "#333333", bg = "#ffffff" }
+tab = { fg = "darkGrey", bg = "tabGrey" }
+currentTab = { fg = "charcoal", bg = "white" }
 
-commandLine = { fg = "#000000", bg = "#ffffff" }
+commandLine = { fg = "black", bg = "white" }
 
-errorMessage = { fg = "#e51400", bg = "#ffffff" }
+errorMessage = { fg = "red", bg = "white" }
 
-warnMessage = { fg = "#bf8803", bg = "#ffffff" }
+warnMessage = { fg = "darkYellow", bg = "white" }
 
 # editor.findMatchHighlightBackground #EA5C0055
-searchResult = { fg = "#000000", bg = "#f8c9aa" }
+searchResult = { fg = "black", bg = "searchBg" }
 
 # editor.selectionBackground
-selectArea = { fg = "#000000", bg = "#add6ff" }
+selectArea = { fg = "black", bg = "selection" }
 
 # ---- TextMate syntax colors (tokenColors) ----
-keyword = { fg = "#0000ff" }
-functionName = { fg = "#000000" }
-typeName = { fg = "#000000" }
-boolean = { fg = "#0000ff" }
-charLit = { fg = "#a31515" }
-stringLit = { fg = "#a31515" }
-specialVar = { fg = "#0000ff" }
-builtin = { fg = "#000000" }
-binNumber = { fg = "#098658" }
-decNumber = { fg = "#098658" }
-floatNumber = { fg = "#098658" }
-hexNumber = { fg = "#098658" }
-octNumber = { fg = "#098658" }
-comment = { fg = "#008000" }
-longComment = { fg = "#008000" }
-docComment = { fg = "#008000" }
-docLongComment = { fg = "#008000" }
-whitespace = { fg = "#d6d6d6" }
-preprocessor = { fg = "#0000ff" }
-pragma = { fg = "#0000ff" }
-identifier = { fg = "#000000" }
-table = { fg = "#800000" }
-date = { fg = "#098658" }
-logError = { fg = "#e51400" }
-logWarning = { fg = "#bf8803" }
-logInfo = { fg = "#1a85ff" }
-logUuid = { fg = "#098658" }
-operator = { fg = "#000000" }
+keyword = { fg = "blue" }
+functionName = { fg = "black" }
+typeName = { fg = "black" }
+boolean = { fg = "blue" }
+charLit = { fg = "stringRed" }
+stringLit = { fg = "stringRed" }
+specialVar = { fg = "blue" }
+builtin = { fg = "black" }
+binNumber = { fg = "numberGreen" }
+decNumber = { fg = "numberGreen" }
+floatNumber = { fg = "numberGreen" }
+hexNumber = { fg = "numberGreen" }
+octNumber = { fg = "numberGreen" }
+comment = { fg = "green" }
+longComment = { fg = "green" }
+docComment = { fg = "green" }
+docLongComment = { fg = "green" }
+whitespace = { fg = "whitespaceGrey" }
+preprocessor = { fg = "blue" }
+pragma = { fg = "blue" }
+identifier = { fg = "black" }
+table = { fg = "maroon" }
+date = { fg = "numberGreen" }
+logError = { fg = "red" }
+logWarning = { fg = "darkYellow" }
+logInfo = { fg = "azure" }
+logUuid = { fg = "numberGreen" }
+operator = { fg = "black" }
 
-markdownCodeBlock = { fg = "#800000", bg = "#f3f3f3" }
-markdownHeading = { fg = "#800000" }
-markdownCode = { fg = "#800000" }
-markdownLinkUrl = { fg = "#0000ff" }
-markdownListMarker = { fg = "#0451a5" }
-markdownFrontmatter = { fg = "#0000ff" }
+markdownCodeBlock = { fg = "maroon", bg = "panelBg" }
+markdownHeading = { fg = "maroon" }
+markdownCode = { fg = "maroon" }
+markdownLinkUrl = { fg = "blue" }
+markdownListMarker = { fg = "darkBlue" }
+markdownFrontmatter = { fg = "blue" }
 
 # ---- LSP semantic tokens ----
 # light_vs only defines a few semantic colors; the rest inherit the
 # TextMate colors above, which in this theme means plain black.
-namespace = { fg = "#000000" }
-className = { fg = "#000000" }
-enumName = { fg = "#000000" }
-enumMember = { fg = "#098658" }
-interfaceName = { fg = "#000000" }
-typeParameter = { fg = "#000000" }
-parameter = { fg = "#000000" }
-variable = { fg = "#000000" }
-property = { fg = "#000000" }
-string = { fg = "#a31515" }
-event = { fg = "#000000" }
-function = { fg = "#000000" }
-method = { fg = "#000000" }
-macro = { fg = "#0000ff" }
-regexp = { fg = "#811f3f" }
-decorator = { fg = "#000000" }
-angle = { fg = "#000000" }
-arithmetic = { fg = "#000000" }
-attribute = { fg = "#000000" }
-attributeBracket = { fg = "#000000" }
-bitwise = { fg = "#000000" }
-brace = { fg = "#000000" }
-bracket = { fg = "#000000" }
-builtinAttribute = { fg = "#000000" }
-builtinType = { fg = "#000000" }
-colon = { fg = "#000000" }
-comma = { fg = "#000000" }
-comparison = { fg = "#000000" }
-constParameter = { fg = "#000000" }
-derive = { fg = "#000000" }
-deriveHelper = { fg = "#000000" }
-dot = { fg = "#000000" }
-escapeSequence = { fg = "#a31515" }
-invalidEscapeSequence = { fg = "#cd3131" }
-formatSpecifier = { fg = "#a31515" }
-generic = { fg = "#000000" }
-label = { fg = "#000000" }
-lifetime = { fg = "#0000ff" }
-logical = { fg = "#000000" }
-macroBang = { fg = "#0000ff" }
-parenthesis = { fg = "#000000" }
-punctuation = { fg = "#000000" }
-selfKeyword = { fg = "#0000ff" }
-selfTypeKeyword = { fg = "#0000ff" }
-semicolon = { fg = "#000000" }
-typeAlias = { fg = "#000000" }
-toolModule = { fg = "#000000" }
-union = { fg = "#000000" }
-unresolvedReference = { fg = "#000000" }
+namespace = { fg = "black" }
+className = { fg = "black" }
+enumName = { fg = "black" }
+enumMember = { fg = "numberGreen" }
+interfaceName = { fg = "black" }
+typeParameter = { fg = "black" }
+parameter = { fg = "black" }
+variable = { fg = "black" }
+property = { fg = "black" }
+string = { fg = "stringRed" }
+event = { fg = "black" }
+function = { fg = "black" }
+method = { fg = "black" }
+macro = { fg = "blue" }
+regexp = { fg = "crimson" }
+decorator = { fg = "black" }
+angle = { fg = "black" }
+arithmetic = { fg = "black" }
+attribute = { fg = "black" }
+attributeBracket = { fg = "black" }
+bitwise = { fg = "black" }
+brace = { fg = "black" }
+bracket = { fg = "black" }
+builtinAttribute = { fg = "black" }
+builtinType = { fg = "black" }
+colon = { fg = "black" }
+comma = { fg = "black" }
+comparison = { fg = "black" }
+constParameter = { fg = "black" }
+derive = { fg = "black" }
+deriveHelper = { fg = "black" }
+dot = { fg = "black" }
+escapeSequence = { fg = "stringRed" }
+invalidEscapeSequence = { fg = "invalidRed" }
+formatSpecifier = { fg = "stringRed" }
+generic = { fg = "black" }
+label = { fg = "black" }
+lifetime = { fg = "blue" }
+logical = { fg = "black" }
+macroBang = { fg = "blue" }
+parenthesis = { fg = "black" }
+punctuation = { fg = "black" }
+selfKeyword = { fg = "blue" }
+selfTypeKeyword = { fg = "blue" }
+semicolon = { fg = "black" }
+typeAlias = { fg = "black" }
+toolModule = { fg = "black" }
+union = { fg = "black" }
+unresolvedReference = { fg = "black" }
 
-inlayHint = { fg = "#969696" }
-codeLens = { fg = "#919191" }
+inlayHint = { fg = "hintGrey" }
+codeLens = { fg = "codeLensGrey" }
 
-currentFile = { fg = "#ffffff", bg = "#0060c0" }
-file = { fg = "#000000", bg = "#ffffff" }
+currentFile = { fg = "white", bg = "listBlue" }
+file = { fg = "black", bg = "white" }
 
 # editorSuggestWidget
-popupWindow = { fg = "#000000", bg = "#f3f3f3" }
-popupWinCurrentLine = { fg = "#ffffff", bg = "#0060c0" }
-popupWindowBorder = { fg = "#c8c8c8", bg = "#f3f3f3" }
-popupWindowDetail = { fg = "#616161", bg = "#f3f3f3" }
-popupWindowScrollBar = { fg = "#bababa", bg = "#f3f3f3" }
-popupWindowActiveParameter = { fg = "#0066bf", bg = "#f3f3f3" }
-popupWindowMatch = { fg = "#0066bf", bg = "#f3f3f3" }
-popupWindowMatchSel = { fg = "#bbe7ff", bg = "#0060c0" }
+popupWindow = { fg = "black", bg = "panelBg" }
+popupWinCurrentLine = { fg = "white", bg = "listBlue" }
+popupWindowBorder = { fg = "borderGrey", bg = "panelBg" }
+popupWindowDetail = { fg = "darkGrey", bg = "panelBg" }
+popupWindowScrollBar = { fg = "scrollGrey", bg = "panelBg" }
+popupWindowActiveParameter = { fg = "matchBlue", bg = "panelBg" }
+popupWindowMatch = { fg = "matchBlue", bg = "panelBg" }
+popupWindowMatchSel = { fg = "paleBlue", bg = "listBlue" }
 
-notificationPopupInfo = { fg = "#000000", bg = "#f3f3f3" }
-notificationPopupInfoBorder = { fg = "#d4d4d4", bg = "#f3f3f3" }
-notificationPopupWarning = { fg = "#000000", bg = "#f3f3f3" }
-notificationPopupWarningBorder = { fg = "#bf8803", bg = "#f3f3f3" }
-notificationPopupError = { fg = "#000000", bg = "#f3f3f3" }
-notificationPopupErrorBorder = { fg = "#e51400", bg = "#f3f3f3" }
+notificationPopupInfo = { fg = "black", bg = "panelBg" }
+notificationPopupInfoBorder = { fg = "lightGrey", bg = "panelBg" }
+notificationPopupWarning = { fg = "black", bg = "panelBg" }
+notificationPopupWarningBorder = { fg = "darkYellow", bg = "panelBg" }
+notificationPopupError = { fg = "black", bg = "panelBg" }
+notificationPopupErrorBorder = { fg = "red", bg = "panelBg" }
 
-replaceText = { fg = "#000000", bg = "#d7ebab" }
+replaceText = { fg = "black", bg = "replaceBg" }
 
-yankHighlight = { fg = "#000000", bg = "#a8ac94" }
+yankHighlight = { fg = "black", bg = "findMatchBg" }
 
 # editorBracketMatch.background #0064001A
-parenPair = { fg = "#000000", bg = "#e5efe5" }
+parenPair = { fg = "black", bg = "parenBg" }
 
 # editor.selectionHighlightBackground #ADD6FF80
-currentWord = { fg = "#000000", bg = "#d6eaff" }
+currentWord = { fg = "black", bg = "sameWordBg" }
 
 # editor.snippetTabstopHighlightBackground #0A326433
-snippetTabStop = { fg = "#000000", bg = "#ced6e0" }
+snippetTabStop = { fg = "black", bg = "snippetBg" }
 
 # editor.findMatchBackground
-findCharMatch = { fg = "#000000", bg = "#a8ac94" }
+findCharMatch = { fg = "black", bg = "findMatchBg" }
 
-highlightFullWidthSpace = { fg = "#ffffff", bg = "#e51400" }
+highlightFullWidthSpace = { fg = "white", bg = "red" }
 
-# highlightTrailingSpaces = { fg = "#ffffff", bg = "#e51400" }
-highlightTrailingSpaces = { fg = "#ffffff", bg = "#ffdcdc" }
+highlightTrailingSpaces = { fg = "white", bg = "trailingSpaceBg" }
 
-reservedWord = { fg = "#ffffff", bg = "#0000ff" }
+reservedWord = { fg = "white", bg = "blue" }
 
-syntaxCheckInfo = { fg = "#1a85ff", bg = "#ffffff" }
-syntaxCheckHint = { fg = "#6c6c6c", bg = "#ffffff" }
-syntaxCheckWarn = { fg = "#bf8803", bg = "#ffffff" }
-syntaxCheckErr = { fg = "#e51400", bg = "#ffffff" }
+syntaxCheckInfo = { fg = "azure", bg = "white" }
+syntaxCheckHint = { fg = "dimGrey", bg = "white" }
+syntaxCheckWarn = { fg = "darkYellow", bg = "white" }
+syntaxCheckErr = { fg = "red", bg = "white" }
 
 # VS Code merge conflict colors (merge.*), blended on white
-gitConflict = { fg = "#000000", bg = "#ffdcdc" }
-gitConflictMarker = { fg = "#000000", bg = "#a0e4d6" }
-gitConflictOurs = { fg = "#000000", bg = "#d9f4ef" }
-gitConflictBase = { fg = "#000000", bg = "#e5e5e5" }
-gitConflictTheirs = { fg = "#000000", bg = "#d9edff" }
+gitConflict = { fg = "black", bg = "conflictBg" }
+gitConflictMarker = { fg = "black", bg = "conflictMarkerBg" }
+gitConflictOurs = { fg = "black", bg = "conflictOursBg" }
+gitConflictBase = { fg = "black", bg = "conflictBaseBg" }
+gitConflictTheirs = { fg = "black", bg = "conflictTheirsBg" }
 
-backupManagerCurrentLine = { fg = "#ffffff", bg = "#0060c0" }
+backupManagerCurrentLine = { fg = "white", bg = "listBlue" }
 
-recoveryManagerCurrentLine = { fg = "#ffffff", bg = "#0060c0" }
+recoveryManagerCurrentLine = { fg = "white", bg = "listBlue" }
 
 # diffEditor.* colors, blended on white
-diffViewerAddedLine = { fg = "#098658", bg = "#ffffff" }
-diffViewerDeletedLine = { fg = "#a31515", bg = "#ffffff" }
-diffViewerAddedWord = { bg = "#d7e8b1" }
-diffViewerDeletedWord = { bg = "#ffa3a3" }
-diffViewerAddedLineBg = { bg = "#ebf1dd" }
-diffViewerDeletedLineBg = { bg = "#ffcccc" }
-diffViewerFiller = { fg = "#808080", bg = "#f8f8f8" }
+diffViewerAddedLine = { fg = "numberGreen", bg = "white" }
+diffViewerDeletedLine = { fg = "stringRed", bg = "white" }
+diffViewerAddedWord = { bg = "addedWordBg" }
+diffViewerDeletedWord = { bg = "deletedWordBg" }
+diffViewerAddedLineBg = { bg = "addedLineBg" }
+diffViewerDeletedLineBg = { bg = "deletedLineBg" }
+diffViewerFiller = { fg = "grey", bg = "fillerBg" }
 
-configModeCurrentLine = { fg = "#ffffff", bg = "#0060c0" }
+configModeCurrentLine = { fg = "white", bg = "listBlue" }
 
 # editor.lineHighlightBorder
-currentLine = { bg = "#eeeeee" }
+currentLine = { bg = "currentLineBg" }
 
-currentColumn = { bg = "#eeeeee" }
+currentColumn = { bg = "currentLineBg" }
 
 # editor.foldBackground #ADD6FF4D
-foldingLine = { fg = "#808080", bg = "#e6f3ff" }
+foldingLine = { fg = "grey", bg = "foldBg" }
 
 # editorGutter.*
-sidebarGitAddedSign = { fg = "#2ea043", bg = "#ffffff" }
-sidebarGitDeletedSign = { fg = "#f85149", bg = "#ffffff" }
-sidebarGitChangedSign = { fg = "#1b81a8", bg = "#ffffff" }
-sidebarGitConflictSign = { fg = "#e51400", bg = "#ffffff" }
+sidebarGitAddedSign = { fg = "addedGreen", bg = "white" }
+sidebarGitDeletedSign = { fg = "deletedRed", bg = "white" }
+sidebarGitChangedSign = { fg = "changedBlue", bg = "white" }
+sidebarGitConflictSign = { fg = "red", bg = "white" }
 
-sidebarSyntaxCheckInfoSign = { fg = "#1a85ff", bg = "#ffffff" }
-sidebarSyntaxCheckHintSign = { fg = "#6c6c6c", bg = "#ffffff" }
-sidebarSyntaxCheckWarnSign = { fg = "#bf8803", bg = "#ffffff" }
-sidebarSyntaxCheckErrSign = { fg = "#e51400", bg = "#ffffff" }
-sidebarSessionModifiedSign = { fg = "#bf8803", bg = "#ffffff" }
-sidebarSessionInsertedSign = { fg = "#098658", bg = "#ffffff" }
-sidebarBookmarkSign = { fg = "#0451a5", bg = "#ffffff" }
+sidebarSyntaxCheckInfoSign = { fg = "azure", bg = "white" }
+sidebarSyntaxCheckHintSign = { fg = "dimGrey", bg = "white" }
+sidebarSyntaxCheckWarnSign = { fg = "darkYellow", bg = "white" }
+sidebarSyntaxCheckErrSign = { fg = "red", bg = "white" }
+sidebarSessionModifiedSign = { fg = "darkYellow", bg = "white" }
+sidebarSessionInsertedSign = { fg = "numberGreen", bg = "white" }
+sidebarBookmarkSign = { fg = "darkBlue", bg = "white" }
 
 # Viewer common colors
-viewerHeader = { fg = "#0000ff", bg = "#ffffff" }
-viewerSelectedLine = { fg = "#ffffff", bg = "#0060c0" }
-viewerEmptyMessage = { fg = "#767676", bg = "#ffffff" }
+viewerHeader = { fg = "blue", bg = "white" }
+viewerSelectedLine = { fg = "white", bg = "listBlue" }
+viewerEmptyMessage = { fg = "mutedGrey", bg = "white" }
 
 # Filer mode specific
-filerDirectory = { fg = "#0000ff" }
-filerSymlink = { fg = "#0451a5" }
-filerSymlinkDir = { fg = "#800080" }
-filerHiddenFile = { fg = "#767676" }
-filerExecutable = { fg = "#098658" }
+filerDirectory = { fg = "blue" }
+filerSymlink = { fg = "darkBlue" }
+filerSymlinkDir = { fg = "purple" }
+filerHiddenFile = { fg = "mutedGrey" }
+filerExecutable = { fg = "numberGreen" }
 
 # Buffer manager specific
-bufferManagerActive = { fg = "#098658" }
-bufferManagerModified = { fg = "#895503" }
+bufferManagerActive = { fg = "numberGreen" }
+bufferManagerModified = { fg = "brown" }
 
 # Configuration mode specific
-configModeSection = { fg = "#0000ff", bg = "#ffffff" }
-configModeEditMode = { fg = "#000000", bg = "#add6ff" }
-configModePopup = { fg = "#000000", bg = "#f3f3f3" }
-configModePopupSelected = { fg = "#ffffff", bg = "#0060c0" }
+configModeSection = { fg = "blue", bg = "white" }
+configModeEditMode = { fg = "black", bg = "selection" }
+configModePopup = { fg = "black", bg = "panelBg" }
+configModePopupSelected = { fg = "white", bg = "listBlue" }
 
 # Diff viewer specific
-diffViewerHeader = { fg = "#000080" }
-diffViewerMeta = { fg = "#0451a5" }
+diffViewerHeader = { fg = "navy" }
+diffViewerMeta = { fg = "darkBlue" }
 
 # Other viewers
-recentFileMissing = { fg = "#767676" }
-debugViewerSectionHeader = { fg = "#0000ff" }
-referencesViewerHeader = { fg = "#0000ff" }
-documentSymbolViewerHeader = { fg = "#0000ff" }
-callHierarchyViewerHeader = { fg = "#0000ff" }
-helpViewerSectionHeader = { fg = "#0000ff" }
+recentFileMissing = { fg = "mutedGrey" }
+debugViewerSectionHeader = { fg = "blue" }
+referencesViewerHeader = { fg = "blue" }
+documentSymbolViewerHeader = { fg = "blue" }
+callHierarchyViewerHeader = { fg = "blue" }
+helpViewerSectionHeader = { fg = "blue" }
 
 # Indentation guide (editorIndentGuide.background1)
-indentationLine = { fg = "#d3d3d3" }
+indentationLine = { fg = "guideGrey" }
 
 # Undecodable bytes drawn as <xx> (VS Code "invalid" scope color)
-invalidByte = { fg = "#cd3131" }
+invalidByte = { fg = "invalidRed" }
 
 # Scroll bar (scrollbarSlider.background #64646466)
-scrollBarThumb = { fg = "#c1c1c1", bg = "#c1c1c1" }
-scrollBarTrack = { fg = "#f3f3f3" }
+scrollBarThumb = { fg = "thumbGrey", bg = "thumbGrey" }
+scrollBarTrack = { fg = "scrollTrack" }
 
 # LSP document highlight (editor.wordHighlight*)
-documentHighlightText = { fg = "termDefault", bg = "#d5d5d5" }
-documentHighlightRead = { fg = "termDefault", bg = "#d5d5d5" }
-documentHighlightWrite = { fg = "termDefault", bg = "#c2d8e6" }
+documentHighlightText = { fg = "termDefault", bg = "highlightBg" }
+documentHighlightRead = { fg = "termDefault", bg = "highlightBg" }
+documentHighlightWrite = { fg = "termDefault", bg = "highlightWriteBg" }
 
 # Temporary message area
-tempMessageBorder = { fg = "termDefault", bg = "#d4d4d4" }
+tempMessageBorder = { fg = "termDefault", bg = "lightGrey" }
