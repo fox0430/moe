@@ -115,13 +115,11 @@ suite "example/themes/*.toml":
 
     test name & ": Keeps its colors in the palette":
       let toml = parseFile(path)
-      if not toml.hasKey("Palette"):
-        skip()
-      else:
-        let outside = colorsOutsidePalette(toml)
-        if outside.len > 0:
-          echo "  Outside the palette: ", outside
-        check outside.len == 0
+      require toml.hasKey("Palette")
+      let outside = colorsOutsidePalette(toml)
+      if outside.len > 0:
+        echo "  Outside the palette: ", outside
+      check outside.len == 0
 
 proc previewHides(colors: ThemeColors): seq[EditorColorPairIndex] =
   ## Syntax entries whose fg is the picker preview's bg, so the preview of a
