@@ -83,7 +83,7 @@ proc enterCallHierarchyMode(
   ## the origin snapshot via `enterViewerMode`.
   let chState = newCallHierarchyViewerState(items, viewKind)
   let entered = e.enterViewerMode(
-    EditorMode.CallHierarchy,
+    mskCallHierarchy,
     ModeState(kind: mskCallHierarchy, callHierarchy: chState),
     chState.createCallHierarchyTextBuffer(),
     vpInPlace,

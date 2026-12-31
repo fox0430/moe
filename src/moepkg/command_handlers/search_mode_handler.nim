@@ -49,14 +49,12 @@ proc inNameListing(e: Editor): bool =
     (e.state.mode == EditorMode.BufferManager and kind == mskBufferManager)
 
 proc syncListSelection(e: Editor, line: int) =
-  ## Sync the Help viewer's, the Filer's or the Buffer manager's selectedIndex
+  ## Sync the Filer's or the Buffer manager's selectedIndex
   ## with the given line position. No-op in any other mode or if the variant
   ## payload is missing. A listing of names selects whole entries, so its
   ## cursor goes to the row's start.
   let window = e.activeWindow
-  if e.state.mode == EditorMode.Help and window.modeState.kind == mskHelp:
-    window.modeState.help.selectedIndex = line
-  elif e.inNameListing:
+  if e.inNameListing:
     if window.modeState.kind == mskFiler:
       window.modeState.filer.selectedIndex = line
     else:

@@ -1767,7 +1767,7 @@ suite "frontend-neutral pointer and scroll input":
 
   test "unsupported mode produces an unhandled outcome":
     let e = createTestEditorWithBuffer("0\n1\n2")
-    e.state.mode = EditorMode.Help
+    e.state.mode = EditorMode.LogViewer
 
     let outcome = e.handleScrollInput(initScrollInput(2, 10, 1))
 
@@ -2353,9 +2353,10 @@ suite "handleMouseEvent - Wheel Scroll":
       tabBufferId: rightBuffer.id,
       viewport: ViewPort(x: 40, y: 0, width: 40, height: 24, topLine: 0, leftCell: 0),
       cursor: BufferPosition(line: 0, column: 0),
-      mode: EditorMode.Help,
+      mode: EditorMode.LogViewer,
     )
-    rightWindow.modeState = ModeState(kind: mskHelp, help: newHelpViewerState())
+    rightWindow.modeState =
+      ModeState(kind: mskLogViewer, logViewer: newLogViewerState())
     e.windowManager.windows.add(rightWindow)
 
     let outcome = e.handleScrollInput(initScrollInput(5, 50, 3))
@@ -2364,6 +2365,22 @@ suite "handleMouseEvent - Wheel Scroll":
     check rightWindow.viewport.topLine == 3
     check rightWindow.viewport.detachedFromCursor
     check rightWindow.cursor.line == 0
+
+  test "WheelDown in the help takes the cursor along, and a key goes on from there":
+    let e = createTestEditorWithBuffer("")
+    discard e.processResult(HandlerResult(kind: hrEnterHelpViewer), e.activeBuffer)
+    let window = e.activeWindow
+    require window.modeState.kind == mskHelp
+    window.viewport = ViewPort(x: 0, y: 0, width: 200, height: 10)
+
+    let outcome = e.handleScrollInput(initScrollInput(5, 10, 30))
+
+    check outcome.appliedRows == 30
+    check not window.viewport.detachedFromCursor
+    check window.cursor.line == 30
+    check e.handleTextInput("j")
+    check window.cursor.line == 31
+    check window.viewport.topLine == 30
 
   test "WheelDown leaves the cursor behind with mouseScrollMovesCursor off":
     let e = createTestEditorWithBuffer(
@@ -4032,8 +4049,9 @@ suite "Vim's <...> in the right-hand side of :map, as Vim 9.2":
     e.state.input.line.cursor = 4
     check handleCommandModeEvent(e, makeEnterEvent())
     check e.activeWindow.modeState.kind == mskHelp
-    check e.keyRouter.registry.addRuntimeMappingExpanded(EditorMode.Help, "Q", "<Nop>") ==
-      ""
+    check e.keyRouter.registry.addRuntimeMappingExpanded(
+      EditorMode.Normal, "Q", "<Nop>", view = mskHelp
+    ) == ""
     e.state.input.search.last = SearchSpec(pattern: "a", direction: Forward)
     discard e.press("<Esc>Q<Esc>")
     check not e.state.input.search.hlsearchTempDisabled
@@ -8991,7 +9009,7 @@ suite ":wq, :x and ZZ close only their window":
     discard e.openFile(dir, "a.txt")
     let fileWin = e.activeWindow
     check e.processResult(HandlerResult(kind: hrEnterHelpViewer), e.activeBuffer())
-    require e.state.mode == EditorMode.Help
+    require e.activeWindow.modeState.kind == mskHelp
 
     check e.typeCommand("x")
 
@@ -9374,7 +9392,7 @@ suite ":q ends the session beside only the sidebar and split Help, as Vim's only
     require covered != hidden
     check covered.insertText(BufferPosition(line: 0, column: 0), "A:").isOk
     require e.enterViewerMode(
-      EditorMode.Help,
+      mskHelp,
       ModeState(kind: mskHelp, help: newHelpViewerState()),
       newTextBuffer("help"),
       vpInPlace,
@@ -9494,9 +9512,9 @@ suite ":q ends the session beside only the sidebar and split Help, as Vim's only
     e.focusWindow(e.windowManager.windows.find(fileWin))
     require not e.closeWindow()
     e.focusWindow(e.windowManager.windows.find(helpWin))
-    require e.state.mode == EditorMode.Help
+    require e.activeWindow.modeState.kind == mskHelp
     check e.processResult(HandlerResult(kind: hrVSplit), e.activeBuffer())
-    require e.state.mode == EditorMode.Help
+    require e.activeWindow.modeState.kind == mskHelp
     require e.windowManager.windows.len == 3
 
     check e.typeCommand("x")
@@ -9508,7 +9526,7 @@ suite ":q ends the session beside only the sidebar and split Help, as Vim's only
     let fileWin = e.activeWindow
     require e.vsplit().isOk
     require e.enterViewerMode(
-      EditorMode.Help,
+      mskHelp,
       ModeState(kind: mskHelp, help: newHelpViewerState()),
       newTextBuffer("help"),
       vpInPlace,
@@ -9551,7 +9569,7 @@ suite ":q ends the session beside only the sidebar and split Help, as Vim's only
     discard e.openFile(dir, "a.txt")
     check e.activeBuffer.insertText(BufferPosition(line: 0, column: 0), "A:").isOk
     require e.enterViewerMode(
-      EditorMode.Help,
+      mskHelp,
       ModeState(kind: mskHelp, help: newHelpViewerState()),
       newTextBuffer("help"),
       vpInPlace,
@@ -9576,7 +9594,7 @@ suite ":q ends the session beside only the sidebar and split Help, as Vim's only
     let covered = e.activeBuffer
     check covered.insertText(BufferPosition(line: 0, column: 0), "Y:").isOk
     require e.enterViewerMode(
-      EditorMode.Help,
+      mskHelp,
       ModeState(kind: mskHelp, help: newHelpViewerState()),
       newTextBuffer("help"),
       vpInPlace,
@@ -9601,7 +9619,7 @@ suite ":q ends the session beside only the sidebar and split Help, as Vim's only
     check edited.insertText(BufferPosition(line: 0, column: 0), "A:").isOk
     require e.vsplit().isOk
     require e.enterViewerMode(
-      EditorMode.LogViewer,
+      mskLogViewer,
       ModeState(kind: mskLogViewer, logViewer: newLogViewerState()),
       newTextBuffer("log"),
       vpInPlace,
@@ -9632,7 +9650,7 @@ suite ":q ends the session beside only the sidebar and split Help, as Vim's only
     e.focusWindow(e.windowManager.windows.find(fileWin))
     require e.activeBuffer == edited
     require e.enterViewerMode(
-      EditorMode.LogViewer,
+      mskLogViewer,
       ModeState(kind: mskLogViewer, logViewer: newLogViewerState()),
       newTextBuffer("log"),
       vpInPlace,
@@ -9661,7 +9679,7 @@ suite ":q ends the session beside only the sidebar and split Help, as Vim's only
     check edited.insertText(BufferPosition(line: 0, column: 0), "B:").isOk
     e.focusWindow(e.windowManager.windows.find(covering))
     require e.enterViewerMode(
-      EditorMode.LogViewer,
+      mskLogViewer,
       ModeState(kind: mskLogViewer, logViewer: newLogViewerState()),
       newTextBuffer("log"),
       vpInPlace,
@@ -9695,7 +9713,7 @@ suite ":q ends the session beside only the sidebar and split Help, as Vim's only
     let gone = e.activeBuffer
     require gone != edited
     require e.enterViewerMode(
-      EditorMode.LogViewer,
+      mskLogViewer,
       ModeState(kind: mskLogViewer, logViewer: newLogViewerState()),
       newTextBuffer("log"),
       vpInPlace,
@@ -9720,7 +9738,7 @@ suite ":q ends the session beside only the sidebar and split Help, as Vim's only
     require e.state.mode == EditorMode.Insert
     require edited.inTransaction
     require e.enterViewerMode(
-      EditorMode.Help,
+      mskHelp,
       ModeState(kind: mskHelp, help: newHelpViewerState()),
       newTextBuffer("help"),
       vpInPlace,
@@ -9745,7 +9763,7 @@ suite ":q ends the session beside only the sidebar and split Help, as Vim's only
     check e.handleKeyCombo(KeyCombo(isSpecial: false, char: "c", modifiers: {}))
 
     check e.windowManager.windows.len == 1
-    check e.state.mode == EditorMode.Help
+    check e.activeWindow.modeState.kind == mskHelp
 
 suite "Ctrl-C in Terminal mode":
   proc fakeTerminalState(): TerminalState =
@@ -9794,6 +9812,19 @@ suite "Ctrl-C in Terminal mode":
 
     check not e.state.hasOverlay
     check e.state.mode == EditorMode.Normal
+
+  test "the wheel takes the cursor of Terminal-Normal along":
+    let e = createTerminalEditor(tsmNormal)
+    let window = e.activeWindow
+    window.modeState.terminal.grid.processOutput("line\r\n".repeat(20))
+    window.modeState.terminal.refreshText()
+    window.viewport = ViewPort(x: 0, y: 0, width: 80, height: 5)
+
+    let outcome = e.handleScrollInput(initScrollInput(2, 10, 3))
+
+    check outcome.appliedRows == 3
+    check not window.viewport.detachedFromCursor
+    check window.cursor.line == 3
 
   proc createTerminalEditorWithPaste(subMode: TerminalSubMode = tsmNormal): Editor =
     result = createTerminalEditor(subMode)
@@ -10998,7 +11029,7 @@ suite "handlePointerInput - the tab line":
     let (e, _, b) = tabLineEditor()
     let win = e.activeWindow
     check e.enterViewerMode(
-      EditorMode.Help,
+      mskHelp,
       ModeState(kind: mskHelp, help: newHelpViewerState()),
       newTextBuffer("help"),
       vpInPlace,
@@ -11018,7 +11049,7 @@ suite "handlePointerInput - the tab line":
     let win = e.activeWindow
     let configState = newConfigModeState(e.config)
     check e.enterViewerMode(
-      EditorMode.Config,
+      mskConfig,
       ModeState(kind: mskConfig, config: configState),
       newTextBuffer(""),
       vpInPlace,

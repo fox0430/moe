@@ -515,24 +515,6 @@ suite "Overlay - special mode transitions":
     state.mode = state.previousMode
     check state.mode == EditorMode.Filer
 
-  test "Normal -> Command -> Help (simulated)":
-    ## Simulates: Normal mode, enter :help, then enter Help mode
-    let state = createTestState()
-    state.mode = EditorMode.Normal
-
-    # Enter command overlay
-    state.enterCommandOverlay()
-    check state.baseMode == EditorMode.Normal
-
-    # Simulate executing :help command
-    let baseModeBeforeOverlay = state.baseMode
-    state.exitOverlay(okCommand)
-    state.previousMode = baseModeBeforeOverlay
-    state.mode = EditorMode.Help
-
-    check state.mode == EditorMode.Help
-    check state.previousMode == EditorMode.Normal
-
   test "Normal -> Command -> BufferManager (simulated)":
     ## Simulates: Normal mode, enter :ls, then enter BufferManager mode
     let state = createTestState()
@@ -625,8 +607,7 @@ suite "Overlay - edge cases":
 
     # Test with different base modes
     for baseMode in [
-      EditorMode.Normal, EditorMode.Filer, EditorMode.LogViewer, EditorMode.Help,
-      EditorMode.Config,
+      EditorMode.Normal, EditorMode.Filer, EditorMode.LogViewer, EditorMode.Config
     ]:
       state.mode = baseMode
       state.overlay = none(OverlayKind)

@@ -156,7 +156,7 @@ proc syncSelectionCursor(window: EditorWindow) =
   ## Mirror a selection-list mode's selected index onto the window cursor so
   ## `renderWindow` highlights the right row. Modes that render a header at
   ## line 0 (BookmarkManager, BackupManager, ...) offset the index by 1; flat
-  ## lists (Filer, FileTree, Help, DiffViewer, Debug, BufferManager) map 1:1. A no-op for any
+  ## lists (Filer, FileTree, DiffViewer, Debug, BufferManager) map 1:1. A no-op for any
   ## other modeState kind (mskNone/Config/Terminal/...), so it is safe to call
   ## unconditionally before `renderWindow`.
   case window.modeState.kind
@@ -164,8 +164,6 @@ proc syncSelectionCursor(window: EditorWindow) =
     window.cursor.line = window.modeState.filer.selectedIndex
   of mskFileTree:
     window.cursor.line = window.modeState.fileTree.selectedIndex
-  of mskHelp:
-    window.cursor.line = window.modeState.help.selectedIndex
   of mskDiffViewer:
     window.cursor.line = window.modeState.diffViewer.selectedIndex
   of mskDebug:
@@ -329,10 +327,10 @@ proc advanceLayoutForFrame*(e: Editor, area: Rect) =
       e.state.cursorVisible = e.state.hasOverlay
     of EditorMode.Config:
       discard
-    of EditorMode.BufferManager, EditorMode.BookmarkManager, EditorMode.Help,
-        EditorMode.BackupManager, EditorMode.RecoveryManager, EditorMode.DiffViewer,
-        EditorMode.Debug, EditorMode.References, EditorMode.DocumentSymbol,
-        EditorMode.CallHierarchy, EditorMode.RecentFile, EditorMode.FileTree:
+    of EditorMode.BufferManager, EditorMode.BookmarkManager, EditorMode.BackupManager,
+        EditorMode.RecoveryManager, EditorMode.DiffViewer, EditorMode.Debug,
+        EditorMode.References, EditorMode.DocumentSymbol, EditorMode.CallHierarchy,
+        EditorMode.RecentFile, EditorMode.FileTree:
       # Show cursor when an overlay (command/search/rename) is active
       e.state.cursorVisible = e.state.hasOverlay
     of EditorMode.Terminal:
@@ -415,12 +413,12 @@ proc renderSplitView*(e: Editor, buffer: var Buffer) =
     let layout = e.computeWindowLayout(window, i, maxBottomY)
 
     # Render based on mode - some special modes support per-window rendering.
-    # Selection-list modes (Filer/Help/managers/viewers) share one path and
+    # Selection-list modes (Filer/managers/viewers) share one path and
     # render normally; their cursor was already synced from the selected index
     # in advanceLayoutForFrame. Config and Terminal-Input are the only modes
     # that need a dedicated render proc.
     case layout.renderMode
-    of EditorMode.Filer, EditorMode.FileTree, EditorMode.Help, EditorMode.BufferManager,
+    of EditorMode.Filer, EditorMode.FileTree, EditorMode.BufferManager,
         EditorMode.BookmarkManager, EditorMode.BackupManager,
         EditorMode.RecoveryManager, EditorMode.DiffViewer, EditorMode.Debug,
         EditorMode.References, EditorMode.DocumentSymbol, EditorMode.CallHierarchy,
@@ -462,7 +460,7 @@ proc renderSplitView*(e: Editor, buffer: var Buffer) =
         window.viewport.x,
         window.viewport.width,
         layout.isActiveWindow,
-        window.shownMode,
+        window.statusMode,
         window.cursor,
         e.config.statusLine,
         e.owesPreservedWork(statusBuffers.shown),

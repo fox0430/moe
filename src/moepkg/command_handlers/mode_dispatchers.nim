@@ -40,7 +40,7 @@ import
   ../[
     render_utils, types, buffer, modes, key_bindings, keybind_config, filer, filetree,
     diff_viewer, recent_file_mode, command_line, visual_selection, insert_record,
-    wanted_column, visual_block, fold_open, auto_pair, search_ops, cursor_util,
+    wanted_column, visual_block, fold_open, auto_pair, search_ops,
   ]
 
 when not defined(moe.embedded):
@@ -355,6 +355,10 @@ proc handleInsertMode*(
       repeatLeave: r.thenLeave,
     )
   of imrPassthrough:
+    if r.passthroughKind in LeavesTyping:
+      # A count does not type the record again, as in any switch of mode.
+      state.editState.typing.repeatsLeft = 0
+      state.statusMessage = manager.leaveInsert(editor).statusMessage
     return toHandlerResult(r.passthroughKind)
   of imrUnhandled:
     return HandlerResult(kind: hrUnhandled)
@@ -567,6 +571,8 @@ proc handleReplaceMode*(
       kind: hrHandled, modeTransition: r.modeTransition, statusMessage: ""
     )
   of rmrPassthrough:
+    if r.passthroughKind in LeavesTyping:
+      state.statusMessage = editor.leaveReplace().statusMessage
     return toHandlerResult(r.passthroughKind)
   of rmrUnhandled:
     return HandlerResult(kind: hrUnhandled)
@@ -923,68 +929,6 @@ proc handleCallHierarchyMode*(
   of chvrError:
     return HandlerResult(kind: hrError, errorMessage: r.errorMessage)
 
-proc handleHelpViewerMode*(
-    manager: HandlerManager,
-    helpState: HelpViewerState,
-    buffer: TextBuffer,
-    state: EditorState,
-    viewportHeight: int,
-    keyCombo: KeyCombo,
-): HandlerResult =
-  ## Handle Help Viewer mode input
-  let lineBefore = helpState.selectedIndex
-  let r = handleHelpViewerModeKey(helpState, viewportHeight, keyCombo)
-  if helpState.selectedIndex != lineBefore:
-    state.cursor.column = 0
-  case r.kind
-  of hvrHandled:
-    return HandlerResult(
-      kind: hrHandled, modeTransition: none(EditorMode), statusMessage: ""
-    )
-  of hvrEnterCommand:
-    # Enter command mode from help viewer
-    return HandlerResult(
-      kind: hrHandled, overlayTransition: some(okCommand), statusMessage: ""
-    )
-  of hvrEnterSearch:
-    # Enter search mode (forward) from help viewer.
-    # The prompt's line is reset by enterSearchOverlay on transition.
-    state.input.search.direction = Forward
-    return HandlerResult(
-      kind: hrHandled, overlayTransition: some(okSearch), statusMessage: ""
-    )
-  of hvrEnterSearchBackward:
-    # Enter search mode (backward) from help viewer
-    state.input.search.direction = Backward
-    return HandlerResult(
-      kind: hrHandled, overlayTransition: some(okSearch), statusMessage: ""
-    )
-  of hvrRepeatSearch:
-    # As in any buffer: the help text is one, and selectedIndex its cursor line.
-    let line = helpState.selectedIndex
-    var pos = BufferPosition(line: line, column: state.cursor.column)
-    pos.clampCursorToLastChar(buffer.getLine(line).charLen)
-    let found = state.jumpToLastSearch(buffer, pos, r.reverse, count = 1)
-    if found.isErr:
-      return HandlerResult(kind: hrError, errorMessage: state.statusMessage)
-    state.cursor = found.get
-    helpState.selectedIndex = found.get.line
-    return HandlerResult(
-      kind: hrHandled, modeTransition: none(EditorMode), statusMessage: ""
-    )
-  of hvrClearSearchHighlight:
-    # Double-Escape: clear search highlight in help viewer
-    state.hideSearchMatches()
-    return HandlerResult(
-      kind: hrHandled, modeTransition: none(EditorMode), statusMessage: ""
-    )
-  of hvrQuit:
-    return HandlerResult(kind: hrHelpViewerQuit)
-  of hvrUnhandled:
-    return HandlerResult(kind: hrUnhandled)
-  of hvrError:
-    return HandlerResult(kind: hrError, errorMessage: r.errorMessage)
-
 proc handleBufferManagerMode*(
     manager: HandlerManager,
     bmState: BufferManagerState,
@@ -1317,9 +1261,8 @@ proc dispatchSubStateMode*(
   ## 9 sub-state modes (FileTree, BookmarkManager, BackupManager,
   ## RecoveryManager, DiffViewer, Config, References, DocumentSymbol,
   ## CallHierarchy) share the same dispatch shape and use the
-  ## `dispatchSubState` template. Filer, BufferManager, LogViewer, Help and
-  ## Terminal have non-standard handler signatures and remain as explicit
-  ## branches.
+  ## `dispatchSubState` template. Filer, BufferManager, LogViewer and Terminal
+  ## have non-standard handler signatures and remain as explicit branches.
   let buffer = editor.activeBuffer
   let state = editor.state
   let viewport = editor.viewport
@@ -1351,14 +1294,6 @@ proc dispatchSubStateMode*(
     else:
       return
         HandlerResult(kind: hrError, errorMessage: "Log viewer state not initialized")
-  of EditorMode.Help:
-    if activeWindow.modeState.kind == mskHelp:
-      return manager.handleHelpViewerMode(
-        activeWindow.modeState.help, buffer, state, viewport.height, keyCombo
-      )
-    else:
-      return
-        HandlerResult(kind: hrError, errorMessage: "Help viewer state not initialized")
   of EditorMode.BufferManager:
     if activeWindow.modeState.kind == mskBufferManager:
       return manager.handleBufferManagerMode(

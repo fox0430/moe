@@ -37,13 +37,23 @@ import base, save_base
 const KeyMappingSectionName* = "KeyMapping"
 
 # Allowed [KeyMapping.<key>] section names. "All"/"VisualAll" are meta sections;
-# the rest are generated from EditorMode so a new mode is accepted automatically
-# and a rename/removal is a compile error instead of a silent load-time drift.
+# the rest are generated from EditorMode and the listings without a mode, so a
+# new one is accepted automatically and a rename/removal is a compile error
+# instead of a silent load-time drift.
 const ValidKeyMappingSections = block:
   var s = @["All", "VisualAll"]
   for m in EditorMode:
     s.add($m)
+  for view in NormalModeViews:
+    s.add view.viewName
   s
+
+proc viewOfSection(name: string): ModeStateKind =
+  ## The listing in `NormalModeViews` whose section is `name`, or `mskNone`.
+  for view in NormalModeViews:
+    if view.viewName == name:
+      return view
+  mskNone
 
 proc loadKeyMappingModeConfig*(
     table: TomlTableRef,
@@ -190,9 +200,13 @@ proc loadKeyMappingConfig*(
     of "VisualAll":
       loadKeyMappingModeConfig(sub, config.visualAll, vr, secName)
     else:
-      # All remaining section names match EditorMode members exactly.
-      let mode = parseEnum[EditorMode](key)
-      loadKeyMappingModeConfig(sub, config.perMode[mode], vr, secName)
+      let view = viewOfSection(key)
+      if view != mskNone:
+        loadKeyMappingModeConfig(sub, config.perView[view], vr, secName)
+      else:
+        # All remaining section names match EditorMode members exactly.
+        let mode = parseEnum[EditorMode](key)
+        loadKeyMappingModeConfig(sub, config.perMode[mode], vr, secName)
 
 proc getKeyMappingFilePath*(): string =
   ## Standard search locations for the optional dedicated keymap file. Returns
@@ -283,6 +297,8 @@ proc appendKeyMappingToml*(lines: var seq[string], cfg: KeyMappingConfig) =
   emitKeyMappingSection(lines, "VisualAll", cfg.visualAll)
   for mode in EditorMode:
     emitKeyMappingSection(lines, $mode, cfg.perMode[mode])
+  for view in NormalModeViews:
+    emitKeyMappingSection(lines, view.viewName, cfg.perView[view])
 
 proc loadKeyMappingFile*(config: var KeyMappingConfig, vr: var ValidationResult) =
   var reader = initSourceReader()

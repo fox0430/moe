@@ -34,6 +34,7 @@ import
 import handler_types, visual_handler, command_passthrough
 from insert_commands import stepToAppend
 from visual_commands import reselectVisual
+from ../help_viewer import nextSection, previousSection
 import ../types/editor_types
 export handler_types
 
@@ -229,8 +230,6 @@ proc handleModeSwitch*(
   of EditorMode.LogViewer:
     return
       NormalModeResult(kind: nmrHandled, modeTransition: some(EditorMode.LogViewer))
-  of EditorMode.Help:
-    return NormalModeResult(kind: nmrHandled, modeTransition: some(EditorMode.Help))
   of EditorMode.BufferManager:
     return
       NormalModeResult(kind: nmrHandled, modeTransition: some(EditorMode.BufferManager))
@@ -593,6 +592,31 @@ proc runCommand(
       # A jump, as Vim's `['`.
       recordJump(state)
       return handler.updateCursorToJumpPosition(buffer, state, jumpPos)
+    of "help.section.next", "help.section.prev":
+      let win = state.activeWindow
+      if win.modeState.kind != mskHelp:
+        return NormalModeResult(kind: nmrError, errorMessage: "Not in the help")
+      let
+        help = win.modeState.help
+        count = max(1, cmd.count)
+        line =
+          if cmd.commandId == "help.section.next":
+            help.nextSection(state.cursor.line, count)
+          else:
+            help.previousSection(state.cursor.line, count)
+      # Failing stops a register or mapping, as Vim's beep does.
+      if line == state.cursor.line:
+        let message =
+          if cmd.commandId == "help.section.next":
+            "No next section"
+          else:
+            "No previous section"
+        return NormalModeResult(kind: nmrError, errorMessage: message)
+      # A jump, as Vim's `}`.
+      recordJump(state)
+      return handler.updateCursorToJumpPosition(
+        buffer, state, JumpPosition(bufferId: win.shownBufferId, line: line, column: 0)
+      )
     of "bookmark.clear":
       buffer.clearBookmarks()
       return NormalModeResult(kind: nmrHandled)

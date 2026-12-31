@@ -76,6 +76,8 @@ type PassthroughKind* = enum
   ptQuickRun
   # viewer.quit
   ptViewerQuit
+  # help.open
+  ptEnterHelpViewer
   # editor.background
   ptBackground
   # lsp.* (ctCustom)
@@ -145,6 +147,9 @@ proc countError*(k: PassthroughKind): string =
 const KeepsTyping* = {ptTabPageNext, ptTabPagePrev, ptTabPageLastUsed}
   ## Run from Insert and Replace, which go on in the tab page gone to, as Vim's
   ## CTRL-PageDown there.
+
+const LeavesTyping* = {ptEnterHelpViewer}
+  ## Run from Insert and Replace, which are left first as by Escape.
 
 const KeepsVisual* = {
   ptLspSelectionRange, ptMaximizeWindowHeight, ptIncreaseWindowHeight,
@@ -228,6 +233,8 @@ proc lookupPassthrough*(commandId: string): Option[PassthroughKind] =
     some(ptQuickRun)
   of "viewer.quit":
     some(ptViewerQuit)
+  of "help.open":
+    some(ptEnterHelpViewer)
   of "editor.background":
     some(ptBackground)
   of "lsp.goto.definition":
@@ -265,6 +272,8 @@ proc toHandlerResult*(k: PassthroughKind, count = 0): HandlerResult =
   case k
   of ptTerminalQuit:
     HandlerResult(kind: hrTerminalQuit)
+  of ptEnterHelpViewer:
+    HandlerResult(kind: hrEnterHelpViewer)
   of ptNextWindow:
     HandlerResult(kind: hrNextWindow)
   of ptPrevWindow:

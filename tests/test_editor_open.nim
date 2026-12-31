@@ -85,7 +85,7 @@ suite "editor_open - jumpToFile":
     let bmState = newBufferManagerState()
     bmState.updateEntries(e.getBufferInfos(covered.id))
     check e.enterViewerMode(
-      EditorMode.BufferManager,
+      mskBufferManager,
       ModeState(kind: mskBufferManager, bufferManager: bmState),
       bmState.createBufferManagerTextBuffer(),
       vpInPlace,
@@ -111,7 +111,7 @@ suite "editor_open - jumpToFile":
     let bmState = newBufferManagerState()
     bmState.updateEntries(e.getBufferInfos(covered.id))
     check e.enterViewerMode(
-      EditorMode.BufferManager,
+      mskBufferManager,
       ModeState(kind: mskBufferManager, bufferManager: bmState),
       bmState.createBufferManagerTextBuffer(),
       vpVSplit,

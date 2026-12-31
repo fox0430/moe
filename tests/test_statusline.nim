@@ -32,6 +32,10 @@ import ../src/moepkg/syntax/tokenizer
 import ../src/moepkg/status_line {.all.}
 import ../src/moepkg/display_path {.all.}
 
+converter toStatusMode(mode: EditorMode): StatusMode =
+  ## A mode over no listing.
+  StatusMode(mode: mode)
+
 privateAccess(StatusItem)
 privateAccess(Ruler)
 
@@ -416,10 +420,17 @@ suite "StatusLine - buildFileDisplay":
     let config = createTestStatusLineConfig()
 
     let result = buildFileDisplay(
-      textBuffer, EditorMode.Help, config, owesPreservedWork = true
+      textBuffer, EditorMode.LogViewer, config, owesPreservedWork = true
     ).joined
 
     check PreservedWorkMark notin result
+
+  test "A listing in Normal mode shows no file, in Visual either":
+    let config = createTestStatusLineConfig()
+    for mode in [EditorMode.Normal, EditorMode.Visual]:
+      check buildFileDisplay(
+        createTestTextBuffer(), StatusMode(mode: mode, view: mskHelp), config
+      ).len == 0
 
   test "Display [No Name] for unnamed buffer":
     let textBuffer = createTestTextBuffer()
@@ -436,7 +447,7 @@ suite "StatusLine - buildFileDisplay":
     for mode in [EditorMode.Terminal, EditorMode.Normal, EditorMode.Visual]:
       check buildFileDisplay(textBuffer, mode, config).joined == " [Terminal: sh (1)]"
 
-    check buildFileDisplay(textBuffer, EditorMode.Help, config).len == 0
+    check buildFileDisplay(textBuffer, EditorMode.LogViewer, config).len == 0
 
     # In place of [No Name], which shows whatever these say
     config.filename = false
@@ -788,12 +799,12 @@ suite "StatusLine - parseSetupText":
       for name in ["{filename}", "{filePath}", "{fullPath}"]:
         check activeSetupText(state, textBuffer, name) == "[Terminal: sh (1)]"
 
-    state.mode = EditorMode.Help
+    state.mode = EditorMode.LogViewer
     check activeSetupText(state, textBuffer, "{fullPath}") == ""
 
   test "Names show nothing for a special mode's unnamed buffer":
     var state = createTestState()
-    state.mode = EditorMode.Help
+    state.mode = EditorMode.LogViewer
     let textBuffer = createTestTextBuffer("", false, "test")
 
     check activeSetupText(state, textBuffer, "{filename}{filePath}{fullPath}") == ""
@@ -1205,7 +1216,7 @@ suite "StatusLine - inactive window colors":
     themeColors = savedColors
 
   proc styleAt(
-      state: EditorState, x: int, isActiveWindow: bool, mode: EditorMode
+      state: EditorState, x: int, isActiveWindow: bool, mode: StatusMode
   ): Style =
     var displayBuffer = createTestBuffer()
     var config = createTestStatusLineConfig()
@@ -1236,6 +1247,16 @@ suite "StatusLine - inactive window colors":
       EditorColorPairIndex.statusLineFilerModeInactive
     checkColor state.styleAt(79, true, EditorMode.Normal),
       EditorColorPairIndex.statusLineNormalMode
+
+  test "A listing in Normal mode has its own color, and Visual's in Visual":
+    let state = createTestState()
+    checkColor state.styleAt(79, true, StatusMode(view: mskHelp)),
+      EditorColorPairIndex.statusLineHelpMode
+    checkColor state.styleAt(79, false, StatusMode(view: mskHelp)),
+      EditorColorPairIndex.statusLineHelpModeInactive
+    checkColor state.styleAt(
+      79, true, StatusMode(mode: EditorMode.Visual, view: mskHelp)
+    ), EditorColorPairIndex.statusLineVisualMode
 
   test "The mode label keeps the label color":
     checkColor createTestState().styleAt(1, false, EditorMode.Normal),

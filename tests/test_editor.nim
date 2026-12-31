@@ -725,7 +725,7 @@ suite "Editor - going to another buffer is a jump, as Vim's setpcmark":
       let bmState = newBufferManagerState()
       bmState.updateEntries(e.getBufferInfos(e.commandTab().id))
       discard e.enterViewerMode(
-        EditorMode.BufferManager,
+        mskBufferManager,
         ModeState(kind: mskBufferManager, bufferManager: bmState),
         bmState.createBufferManagerTextBuffer(),
         vpInPlace,
@@ -746,7 +746,7 @@ suite "Editor - going to another buffer is a jump, as Vim's setpcmark":
       let bmState = newBufferManagerState()
       bmState.updateEntries(e.getBufferInfos(bId))
       discard e.enterViewerMode(
-        EditorMode.BufferManager,
+        mskBufferManager,
         ModeState(kind: mskBufferManager, bufferManager: bmState),
         bmState.createBufferManagerTextBuffer(),
         vpInPlace,
@@ -767,7 +767,7 @@ suite "Editor - going to another buffer is a jump, as Vim's setpcmark":
       let bmState = newBufferManagerState()
       bmState.updateEntries(e.getBufferInfos(bId))
       check e.enterViewerMode(
-        EditorMode.BufferManager,
+        mskBufferManager,
         ModeState(kind: mskBufferManager, bufferManager: bmState),
         bmState.createBufferManagerTextBuffer(),
         vpInPlace,
@@ -789,7 +789,7 @@ suite "Editor - going to another buffer is a jump, as Vim's setpcmark":
       let bmState = newBufferManagerState()
       bmState.updateEntries(e.getBufferInfos(aId))
       check e.enterViewerMode(
-        EditorMode.BufferManager,
+        mskBufferManager,
         ModeState(kind: mskBufferManager, bufferManager: bmState),
         bmState.createBufferManagerTextBuffer(),
         vpVSplit,
@@ -810,7 +810,7 @@ suite "Editor - going to another buffer is a jump, as Vim's setpcmark":
       let bmState = newBufferManagerState()
       bmState.updateEntries(e.getBufferInfos(aId))
       check e.enterViewerMode(
-        EditorMode.BufferManager,
+        mskBufferManager,
         ModeState(kind: mskBufferManager, bufferManager: bmState),
         bmState.createBufferManagerTextBuffer(),
         vpInPlace,
@@ -828,7 +828,7 @@ suite "Editor - going to another buffer is a jump, as Vim's setpcmark":
       let bmState = newBufferManagerState()
       bmState.updateEntries(e.getBufferInfos(aId))
       check e.enterViewerMode(
-        EditorMode.BufferManager,
+        mskBufferManager,
         ModeState(kind: mskBufferManager, bufferManager: bmState),
         bmState.createBufferManagerTextBuffer(),
         vpInPlace,
@@ -851,7 +851,7 @@ suite "Editor - going to another buffer is a jump, as Vim's setpcmark":
       let bmState = newBufferManagerState()
       bmState.updateEntries(e.getBufferInfos(aId))
       check e.enterViewerMode(
-        EditorMode.BufferManager,
+        mskBufferManager,
         ModeState(kind: mskBufferManager, bufferManager: bmState),
         bmState.createBufferManagerTextBuffer(),
         vpInPlace,
@@ -880,7 +880,7 @@ suite "Editor - going to another buffer is a jump, as Vim's setpcmark":
       let bmState = newBufferManagerState()
       bmState.updateEntries(e.getBufferInfos(aId))
       check e.enterViewerMode(
-        EditorMode.BufferManager,
+        mskBufferManager,
         ModeState(kind: mskBufferManager, bufferManager: bmState),
         bmState.createBufferManagerTextBuffer(),
         vpInPlace,
@@ -908,7 +908,7 @@ suite "Editor - going to another buffer is a jump, as Vim's setpcmark":
       let bmState = newBufferManagerState()
       bmState.updateEntries(e.getBufferInfos(aId))
       check e.enterViewerMode(
-        EditorMode.BufferManager,
+        mskBufferManager,
         ModeState(kind: mskBufferManager, bufferManager: bmState),
         bmState.createBufferManagerTextBuffer(),
         vpInPlace,
@@ -931,7 +931,7 @@ suite "Editor - going to another buffer is a jump, as Vim's setpcmark":
       let bmState = newBufferManagerState()
       bmState.updateEntries(e.getBufferInfos(aId))
       check e.enterViewerMode(
-        EditorMode.BufferManager,
+        mskBufferManager,
         ModeState(kind: mskBufferManager, bufferManager: bmState),
         bmState.createBufferManagerTextBuffer(),
         vpInPlace,
@@ -941,7 +941,7 @@ suite "Editor - going to another buffer is a jump, as Vim's setpcmark":
       check e.lastJump.bufferId == listing
       let again = bmState.createBufferManagerTextBuffer()
       check e.enterViewerMode(
-        EditorMode.BufferManager,
+        mskBufferManager,
         ModeState(kind: mskBufferManager, bufferManager: bmState),
         again,
         vpInPlace,
@@ -958,7 +958,7 @@ suite "Editor - going to another buffer is a jump, as Vim's setpcmark":
       let bmState = newBufferManagerState()
       bmState.updateEntries(e.getBufferInfos(aId))
       check e.enterViewerMode(
-        EditorMode.BufferManager,
+        mskBufferManager,
         ModeState(kind: mskBufferManager, bufferManager: bmState),
         bmState.createBufferManagerTextBuffer(),
         vpInPlace,
@@ -990,7 +990,7 @@ suite "Editor - going to another buffer is a jump, as Vim's setpcmark":
       let bmState = newBufferManagerState()
       bmState.updateEntries(e.getBufferInfos(aId))
       check e.enterViewerMode(
-        EditorMode.BufferManager,
+        mskBufferManager,
         ModeState(kind: mskBufferManager, bufferManager: bmState),
         bmState.createBufferManagerTextBuffer(),
         vpInPlace,
@@ -1013,7 +1013,7 @@ suite "Editor - going to another buffer is a jump, as Vim's setpcmark":
       e.activeWindow.cursor = BufferPosition(line: 2, column: 0)
       let filer = newFilerState(getTempDir())
       check e.enterViewerMode(
-        EditorMode.Filer,
+        mskFiler,
         ModeState(kind: mskFiler, filer: filer),
         filer.createFilerTextBuffer(false),
         vpInPlace,
@@ -1039,7 +1039,7 @@ suite "Editor - going to another buffer is a jump, as Vim's setpcmark":
       let bmState = newBufferManagerState()
       bmState.updateEntries(e.getBufferInfos(aId))
       check e.enterViewerMode(
-        EditorMode.BufferManager,
+        mskBufferManager,
         ModeState(kind: mskBufferManager, bufferManager: bmState),
         bmState.createBufferManagerTextBuffer(),
         vpInPlace,
@@ -1060,7 +1060,7 @@ suite "Editor - going to another buffer is a jump, as Vim's setpcmark":
       let bmState = newBufferManagerState()
       bmState.updateEntries(e.getBufferInfos(bId))
       check e.enterViewerMode(
-        EditorMode.BufferManager,
+        mskBufferManager,
         ModeState(kind: mskBufferManager, bufferManager: bmState),
         bmState.createBufferManagerTextBuffer(),
         vpInPlace,
@@ -1118,7 +1118,7 @@ suite "Editor - going to another buffer is a jump, as Vim's setpcmark":
       let bmState = newBufferManagerState()
       bmState.updateEntries(e.getBufferInfos(aId))
       check e.enterViewerMode(
-        EditorMode.BufferManager,
+        mskBufferManager,
         ModeState(kind: mskBufferManager, bufferManager: bmState),
         bmState.createBufferManagerTextBuffer(),
         vpInPlace,
@@ -3383,7 +3383,7 @@ suite "Editor - BufferManager delete refuses a modified buffer":
     let bmState = newBufferManagerState()
     bmState.updateEntries(e.getBufferInfos(e.commandTab().id))
     discard e.enterViewerMode(
-      EditorMode.BufferManager,
+      mskBufferManager,
       ModeState(kind: mskBufferManager, bufferManager: bmState),
       bmState.createBufferManagerTextBuffer(),
       vpInPlace,
@@ -3564,7 +3564,7 @@ suite "Editor - :bdelete closes the windows showing the buffer, as Vim":
     let bmState = newBufferManagerState()
     bmState.updateEntries(e.getBufferInfos(e.commandTab().id))
     discard e.enterViewerMode(
-      EditorMode.BufferManager,
+      mskBufferManager,
       ModeState(kind: mskBufferManager, bufferManager: bmState),
       bmState.createBufferManagerTextBuffer(),
       vpInPlace,
@@ -5589,10 +5589,11 @@ suite ":s with `e` in a viewer":
     for command in [":%s/zzzz//ne", ":%s/the//n"]:
       let e = createTestEditor()
       discard e.processResult(HandlerResult(kind: hrEnterHelpViewer), e.activeBuffer)
-      require e.state.mode == EditorMode.Help
+      require e.activeWindow.modeState.kind == mskHelp
       discard e.executeCommandOverlay(command)
-      check e.state.mode == EditorMode.Help
-      check e.activeWindow.mode == EditorMode.Help
+      check e.activeWindow.modeState.kind == mskHelp
+      check e.state.mode == EditorMode.Normal
+      check e.activeWindow.mode == EditorMode.Normal
 
 suite "processResult - viewer split window teardown":
   ## hrHelpViewerQuit and its siblings share one teardown path; these cover it
@@ -5605,7 +5606,7 @@ suite "processResult - viewer split window teardown":
 
     discard e.processResult(HandlerResult(kind: hrEnterHelpViewer), e.activeBuffer)
     check e.windowManager.windows.len == 2
-    check e.state.mode == EditorMode.Help
+    check e.activeWindow.modeState.kind == mskHelp
     let helpBufId = e.activeWindow.buffer.id
 
     check e.processResult(HandlerResult(kind: hrHelpViewerQuit), e.activeBuffer) == true
@@ -5783,7 +5784,7 @@ suite "Editor - :bnext walks every buffer in the active window":
     let bmState = newBufferManagerState()
     bmState.updateEntries(e.getBufferInfos(e.commandTab().id))
     discard e.enterViewerMode(
-      EditorMode.BufferManager,
+      mskBufferManager,
       ModeState(kind: mskBufferManager, bufferManager: bmState),
       bmState.createBufferManagerTextBuffer(),
       vpInPlace,

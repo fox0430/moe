@@ -24,8 +24,11 @@
 import ../modes
 import ./registry
 
-const ViewBindings*: seq[tuple[view: ModeStateKind, key, cmd: string]] =
-  @[(mskHelp, "q", "viewer-quit")]
+const ViewBindings*: seq[tuple[view: ModeStateKind, key, cmd: string]] = @[
+  (mskHelp, "q", "viewer-quit"),
+  (mskHelp, "}", "help-section-next"),
+  (mskHelp, "{", "help-section-prev"),
+]
 
 proc bindViews*(registry: KeyBindingRegistry) =
   ## Apply the built-in keys of the listings.

@@ -103,7 +103,7 @@ proc handleFileTreeModeKey*(
 
   # Double-Escape clears the search highlight (single Escape just arms it).
   # The handler only reports the intent; the dispatcher performs the clear,
-  # mirroring the Config/Help handlers.
+  # mirroring the Config handler.
   if keyCombo.isSpecial and keyCombo.special == skEscape:
     if fileTreeState.lastKeyWasEscape:
       fileTreeState.lastKeyWasEscape = false

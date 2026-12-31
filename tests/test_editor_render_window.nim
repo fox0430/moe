@@ -3533,13 +3533,16 @@ suite "renderLineSegmentWithSelection - trailing space highlight":
     let tb = newTextBuffer("hello   ")
     var buf = newBuffer(80, 1)
     let ctx = RenderContext(
-      cursorLine: -1, cursorCol: -1, windowMode: EditorMode.Help, windowRightEdge: 80
+      cursorLine: -1,
+      cursorCol: -1,
+      windowMode: EditorMode.LogViewer,
+      windowRightEdge: 80,
     )
 
     e.renderLineSegmentWithSelection(tb, buf, "hello   ", 0, 0, 0, 0, ctx)
 
     let trailingStyle = trailingSpacesStyle()
-    # Trailing spaces should NOT have trailing space style in Help mode
+    # Trailing spaces should NOT have trailing space style in LogViewer mode
     check buf[5, 0].style != trailingStyle
     check buf[6, 0].style != trailingStyle
     check buf[7, 0].style != trailingStyle
@@ -3700,7 +3703,10 @@ suite "renderLineSegmentWithSelection - full-width space highlight":
     let tb = newTextBuffer(text)
     var buf = newBuffer(80, 1)
     let ctx = RenderContext(
-      cursorLine: -1, cursorCol: -1, windowMode: EditorMode.Help, windowRightEdge: 80
+      cursorLine: -1,
+      cursorCol: -1,
+      windowMode: EditorMode.LogViewer,
+      windowRightEdge: 80,
     )
 
     e.renderLineSegmentWithSelection(tb, buf, text, 0, 0, 0, 0, ctx)
@@ -3794,7 +3800,10 @@ suite "renderLineSegmentWithSelection - tab trailing space highlight":
     let tb = newTextBuffer(text)
     var buf = newBuffer(80, 1)
     let ctx = RenderContext(
-      cursorLine: -1, cursorCol: -1, windowMode: EditorMode.Help, windowRightEdge: 80
+      cursorLine: -1,
+      cursorCol: -1,
+      windowMode: EditorMode.LogViewer,
+      windowRightEdge: 80,
     )
 
     e.renderLineSegmentWithSelection(tb, buf, text, 0, 0, 0, 0, ctx)
@@ -4126,8 +4135,8 @@ suite "charOverridePatch":
     RenderContext(windowMode: EditorMode.Normal, windowRightEdge: 80)
 
   proc helpCtx(): RenderContext =
-    # Help mode is NOT a file edit mode; per-char overrides should suppress.
-    RenderContext(windowMode: EditorMode.Help, windowRightEdge: 80)
+    # LogViewer mode is NOT a file edit mode; per-char overrides should suppress.
+    RenderContext(windowMode: EditorMode.LogViewer, windowRightEdge: 80)
 
   test "a listing in Normal takes no per-char override":
     let e = createTestEditor()

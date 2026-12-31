@@ -278,7 +278,7 @@ suite "Tab pages: closing and going":
     let bmState = newBufferManagerState()
     bmState.updateEntries(e.getBufferInfos(e.activeBuffer.id))
     if e.enterViewerMode(
-      EditorMode.BufferManager,
+      mskBufferManager,
       ModeState(kind: mskBufferManager, bufferManager: bmState),
       bmState.createBufferManagerTextBuffer(),
       vpHSplit,
@@ -808,21 +808,21 @@ suite "Tab pages: going":
     let e = tenLines()
     e.ex("tabnew")
     e.ex("help")
-    check e.state.mode == EditorMode.Help
+    check e.activeWindow.modeState.kind == mskHelp
     let help = e.activeWindow
     check e.typeKeys("<C-w>gt")
     check e.at == "1/2"
     check e.state.mode == EditorMode.Normal
     check e.typeKeys("gt")
     check e.activeWindow == help
-    check e.state.mode == EditorMode.Help
+    check e.activeWindow.modeState.kind == mskHelp
     check e.typeKeys("<C-PageUp>")
     check e.at == "1/2"
     check e.typeKeys("gt<C-w>g<Esc>")
     check e.state.pendingInput.pendingCommand == PendingNone
 
   test "gt, gT and g<Tab> go from a viewer, as Vim":
-    for viewer in ["help", "log", "config", "filer", "ls", "recent", "filetree"]:
+    for viewer in ["log", "config", "filer", "ls", "recent", "filetree"]:
       checkpoint viewer
       let e = fourTabPages()
       e.ex("tabnext 3")
@@ -839,7 +839,7 @@ suite "Tab pages: going":
         check e.at == to
 
   test "A tab page key ends the g a viewer waits after":
-    for viewer in ["help", "log", "config"]:
+    for viewer in ["log", "config"]:
       for key in ["<C-PageDown>", "<C-w>g<Esc>"]:
         checkpoint viewer & " " & key
         let e = tenLines()
@@ -850,7 +850,7 @@ suite "Tab pages: going":
         check not e.activeWindow.waitsForG
 
   test "The key after g in a viewer is read without mappings, as in Normal":
-    for (viewer, mode) in {"help": EditorMode.Help, "filer": EditorMode.Filer}:
+    for (viewer, mode) in {"log": EditorMode.LogViewer, "filer": EditorMode.Filer}:
       for (key, to) in {"t": "3/4", "T": "1/4", "Tab": "3/4"}:
         checkpoint viewer & " " & key
         let e = fourTabPages()
@@ -867,7 +867,7 @@ suite "Tab pages: going":
         check e.at == to
 
   test "Leaving a viewer or a mouse press ends the g it waits after":
-    for viewer in ["help", "log", "filer"]:
+    for viewer in ["log", "filer"]:
       checkpoint viewer
       let e = tenLines()
       e.config.standard.mouse = true
@@ -889,7 +889,7 @@ suite "Tab pages: going":
       check not win.waitsForG
 
   test "A paste ends the g a viewer waits after":
-    for viewer in ["help", "log", "config", "filer"]:
+    for viewer in ["log", "config", "filer"]:
       checkpoint viewer
       let e = fourTabPages()
       e.ex("tabnext 2")

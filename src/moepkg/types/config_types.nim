@@ -1144,6 +1144,8 @@ type
     ## `perMode` is indexed by EditorMode; `all`/`visualAll` are meta sections
     ## expanded at apply time (all modes but Command / the three visual modes).
     perMode*: array[EditorMode, OrderedTable[string, KeyMappingEntry]]
+    perView*: array[ModeStateKind, OrderedTable[string, KeyMappingEntry]]
+      ## Of the listings shown in Normal mode (`NormalModeViews`).
     all*: OrderedTable[string, KeyMappingEntry]
     visualAll*: OrderedTable[string, KeyMappingEntry]
 

@@ -157,6 +157,8 @@ const ActionCommands: seq[tuple[name, desc, commandId: string]] = @[
   ("jump-forward", "Jump to next position in jump list", "jump.forward"),
   ("changelist-prev", "Jump to previous change position", "changelist.prev"),
   ("changelist-next", "Jump to next change position", "changelist.next"),
+  ("help-section-next", "Next section of the help", "help.section.next"),
+  ("help-section-prev", "Previous section of the help", "help.section.prev"),
   ("bookmark-toggle", "Toggle bookmark on current line", "bookmark.toggle"),
   ("bookmark-next", "Jump to next bookmark", "bookmark.next"),
   ("bookmark-prev", "Jump to previous bookmark", "bookmark.prev"),

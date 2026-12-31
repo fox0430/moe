@@ -44,7 +44,7 @@ suite "clearModeState":
         EditorMode.LogViewer,
         ModeState(kind: mskLogViewer, logViewer: newLogViewerState()),
       ),
-      (EditorMode.Help, ModeState(kind: mskHelp, help: newHelpViewerState())),
+      (EditorMode.Normal, ModeState(kind: mskHelp, help: newHelpViewerState())),
       (
         EditorMode.BufferManager,
         ModeState(kind: mskBufferManager, bufferManager: newBufferManagerState()),
@@ -86,12 +86,14 @@ suite "clearModeState":
     for (mode, state) in cases:
       let e = createTestEditor()
       let win = e.activeWindow
-      let listing = newTextBuffer($mode)
+      let listing = newTextBuffer($state.kind)
       win.enterMode(state, listing)
 
-      win.clearModeState(modeStateKind(mode))
+      if mode != EditorMode.Normal:
+        check modeStateKind(mode) == state.kind
+      win.clearModeState(state.kind)
 
-      checkpoint $mode
+      checkpoint $state.kind
       check win.buffer == listing
       check win.modeState.kind == mskNone
 
@@ -140,6 +142,12 @@ suite "clearModeState":
     check win.viewerEntry.isSome
 
 suite "ModeState variant invariants":
+  test "a listing with no mode of its own is in Normal mode":
+    for kind in ModeStateKind:
+      checkpoint $kind
+      check (kind.viewerMode == EditorMode.Normal) ==
+        (kind == mskNone or kind in NormalModeViews)
+
   test "modeStateKind maps every stateful mode":
     check modeStateKind(EditorMode.Normal) == mskNone
     check modeStateKind(EditorMode.Insert) == mskNone
@@ -147,7 +155,6 @@ suite "ModeState variant invariants":
     check modeStateKind(EditorMode.Filer) == mskFiler
     check modeStateKind(EditorMode.FileTree) == mskFileTree
     check modeStateKind(EditorMode.LogViewer) == mskLogViewer
-    check modeStateKind(EditorMode.Help) == mskHelp
     check modeStateKind(EditorMode.BufferManager) == mskBufferManager
     check modeStateKind(EditorMode.BookmarkManager) == mskBookmarkManager
     check modeStateKind(EditorMode.BackupManager) == mskBackupManager

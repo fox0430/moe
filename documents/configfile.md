@@ -666,7 +666,9 @@ The legacy mode name `quickrun` (the QuickRun mode no longer exists) is still ac
 
 `[KeyMapping.Visual]`, `[KeyMapping.VisualLine]`, and `[KeyMapping.VisualBlock]` apply to the specific visual mode and override `VisualAll`. A command mapping in `[KeyMapping.Visual]` also runs in VisualLine and VisualBlock for keys they have no binding of their own for, such as `v`, `V` and `C-v`; a key sequence mapping does not.
 
-Special mode sections (`Filer`, `LogViewer`, `Help`, `BufferManager`, `BackupManager`, `RecoveryManager`, `DiffViewer`, `Config`, `References`, `DocumentSymbol`, `CallHierarchy`, `RecentFile`, `Debug`, `Terminal`) apply mappings to the corresponding special mode and override `All`.
+Special mode sections (`Filer`, `LogViewer`, `BufferManager`, `BackupManager`, `RecoveryManager`, `DiffViewer`, `Config`, `References`, `DocumentSymbol`, `CallHierarchy`, `RecentFile`, `Debug`, `Terminal`) apply mappings to the corresponding special mode and override `All`.
+
+The help is shown in Normal mode, so the keys of `[KeyMapping.Normal]` and `[KeyMapping.All]` work there too. `[KeyMapping.Help]` applies to Normal mode in the help only, as Vim's `<buffer>` mappings do, and overrides both. The help's own keys, `q`, `{` and `}`, also override both; only `[KeyMapping.Help]` changes them.
 
 `[KeyMapping.Command]` applies to every line you type into, as Vim's `cmap` does: the `:` command line, the `/` and `?` search line, and the LSP rename prompt.
 
@@ -727,9 +729,6 @@ It only saves you from writing the key in every mapping. Like the mappings, it i
 [KeyMapping.LogViewer]
 "C-c" = "Escape"
 
-[KeyMapping.Help]
-"C-c" = "Escape"
-
 [KeyMapping.BufferManager]
 "C-c" = "Escape"
 
@@ -759,6 +758,10 @@ It only saves you from writing the key in every mapping. Like the mappings, it i
 
 [KeyMapping.Terminal]
 "C-c" = "Escape"
+
+# Normal mode in the help only
+[KeyMapping.Help]
+"C-c" = "viewer-quit"
 ```
 
 #### Inline table form (noremap, args, forced key sequences)
@@ -1008,6 +1011,13 @@ In a visual mode, `switch-to-visual`, `switch-to-visual-line` and `switch-to-vis
 | bookmark-next | Jump to next bookmark |
 | bookmark-prev | Jump to previous bookmark |
 | bookmark-clear | Clear all bookmarks in current buffer |
+
+##### Help
+
+| Command | Description |
+|:----|:----|
+| help-section-next | Next section of the help |
+| help-section-prev | Previous section of the help |
 
 ##### Folds
 

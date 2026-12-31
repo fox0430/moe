@@ -38,8 +38,10 @@ proc applySection(
     label: string,
     own, keyFile: OrderedTable[string, KeyMappingEntry],
     parser: CommandLineParser,
+    view = mskNone,
 ) =
-  ## Apply one [KeyMapping.<label>] section to `modes`: moerc.toml's `own`
+  ## Apply one [KeyMapping.<label>] section to `modes`, or to the listing `view`
+  ## in Normal mode: moerc.toml's `own`
   ## entries and then keybindings.toml's, which win over them. Of the names of
   ## one key, the last that applies is used, but a likely command typo does not
   ## take a key another entry of the same file maps, even in a mode that refuses
@@ -91,13 +93,17 @@ proc applySection(
           named.add (mode, i)
           continue
         let err = registry.addRuntimeMappingExpanded(
-          mode, m.lhs, m.e.rhs, m.e.noremap, m.e.args, m.e.rhsForm
+          mode, m.lhs, m.e.rhs, m.e.noremap, m.e.args, m.e.rhsForm, view = view
         )
         if err.len > 0:
           refused.add (mode, i, err)
           continue
         named.add (mode, i)
-        applied[(mode, i)] = registry.runtimeMappings[mode][^1]
+        applied[(mode, i)] =
+          if view != mskNone:
+            registry.viewMappings[view][^1]
+          else:
+            registry.runtimeMappings[mode][^1]
         used[(mode, m.keys)] = i
         if not typoPass:
           valid[m.keys] = max(i, valid.getOrDefault(m.keys, i))
@@ -182,6 +188,7 @@ proc applyKeyMappings*(
   ## entry never aborts startup. `parser`, with the configured aliases, tells
   ## what the `:` commands run.
   ##
+  ## A listing shown in Normal mode has a table of its own, ahead of Normal's.
   ## Precedence (later wins): "All" (every mode but Command) < "VisualAll"
   ## (the three visual modes) < per-mode mappings. The application order below
   ## preserves that override behaviour.
@@ -204,6 +211,16 @@ proc applyKeyMappings*(
   for mode in EditorMode:
     registry.applySection(
       vr, {mode}, $mode, km.perMode[mode], keyFile.perMode[mode], parser
+    )
+  for view in NormalModeViews:
+    registry.applySection(
+      vr,
+      {EditorMode.Normal},
+      view.viewName,
+      km.perView[view],
+      keyFile.perView[view],
+      parser,
+      view,
     )
 
 proc reapplyKeyMappings*(

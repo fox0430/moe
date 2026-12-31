@@ -40,7 +40,6 @@ type
     Command
     Filer
     LogViewer
-    Help
     BufferManager
     BookmarkManager
     BackupManager
@@ -77,6 +76,12 @@ type
     mskRecentFile
     mskTerminal
 
+  StatusMode* = object
+    ## What a status line names a window by: its mode, and the listing it shows
+    ## when that has no mode of its own.
+    mode*: EditorMode
+    view*: ModeStateKind
+
   ModeTransition* = object
     newMode*: Option[EditorMode]
     handled*: bool
@@ -86,6 +91,44 @@ type
     irNone # Nothing to resume
     irWaiting # Set by Ctrl-o; the command it waits for has not started
     irArmed # That command has started; Insert resumes once it is done
+
+const ListingKinds* =
+  {low(ModeStateKind) .. high(ModeStateKind)} - {mskNone, mskTerminal}
+  ## The states of a window that shows a listing rather than a buffer's text.
+
+proc modeStateKind*(mode: EditorMode): ModeStateKind =
+  ## Map an `EditorMode` to the `ModeStateKind` it expects on `EditorWindow`.
+  ## Modes that do not own per-window state (Normal/Insert/Visual/... and
+  ## the Command/Replace/Search overlay modes) return
+  ## `mskNone`.
+  case mode
+  of EditorMode.Filer: mskFiler
+  of EditorMode.FileTree: mskFileTree
+  of EditorMode.LogViewer: mskLogViewer
+  of EditorMode.BufferManager: mskBufferManager
+  of EditorMode.BookmarkManager: mskBookmarkManager
+  of EditorMode.BackupManager: mskBackupManager
+  of EditorMode.RecoveryManager: mskRecoveryManager
+  of EditorMode.DiffViewer: mskDiffViewer
+  of EditorMode.Debug: mskDebug
+  of EditorMode.Config: mskConfig
+  of EditorMode.References: mskReferences
+  of EditorMode.DocumentSymbol: mskDocumentSymbol
+  of EditorMode.CallHierarchy: mskCallHierarchy
+  of EditorMode.RecentFile: mskRecentFile
+  of EditorMode.Terminal: mskTerminal
+  else: mskNone
+
+const NormalModeViews* = block:
+  ## The listings shown in Normal mode, not in a mode of their own.
+  var views = ListingKinds
+  for mode in EditorMode:
+    views.excl mode.modeStateKind
+  views
+
+func viewName*(kind: ModeStateKind): string =
+  ## The name of a listing in the config and in `:jumps`: `Help`.
+  ($kind)["msk".len .. ^1]
 
 proc restsPastLineEnd*(mode: EditorMode): bool =
   ## Whether the cursor may rest one past the last character (on the line
@@ -106,7 +149,7 @@ proc maxCursorColumn*(lineCharLen: int, mode: EditorMode): int =
 
 proc isFileEditMode*(m: EditorMode): bool =
   ## Returns true if the mode is a file editing mode where syntax highlighting applies
-  ## Special modes (Filer, Help, Config, etc.) return false
+  ## Special modes (Filer, Config, etc.) return false
   m in {
     EditorMode.Normal, EditorMode.Insert, EditorMode.Visual, EditorMode.VisualBlock,
     EditorMode.VisualLine, EditorMode.Replace,
@@ -135,8 +178,6 @@ proc modeLabel*(m: EditorMode, resumesInsert: bool = false): string =
     "FILER"
   of EditorMode.LogViewer:
     "LOG"
-  of EditorMode.Help:
-    "HELP"
   of EditorMode.BufferManager:
     "BUFFERS"
   of EditorMode.BookmarkManager:
@@ -163,6 +204,26 @@ proc modeLabel*(m: EditorMode, resumesInsert: bool = false): string =
     "TERMINAL"
   of EditorMode.FileTree:
     "FILETREE"
+
+proc viewLabel*(kind: ModeStateKind): string =
+  ## The status line's name of a listing in `NormalModeViews`.
+  case kind
+  of mskHelp: "HELP"
+  else: ""
+
+static:
+  for view in NormalModeViews:
+    doAssert viewLabel(view).len > 0, "no status line name for " & $view
+
+func namesView*(m: StatusMode): bool =
+  ## Whether the listing stands for the mode. Visual mode in it is named as such.
+  m.view != mskNone and m.mode == EditorMode.Normal
+
+proc modeLabel*(m: StatusMode, resumesInsert = false): string =
+  if m.namesView:
+    viewLabel(m.view)
+  else:
+    modeLabel(m.mode, resumesInsert)
 
 proc isVisualAllMode*(mode: EditorMode): bool =
   ## Check if the mode is any visual mode variant

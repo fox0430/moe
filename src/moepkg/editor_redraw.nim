@@ -29,6 +29,7 @@ import picker/[preview, session]
 proc windowKey(window: EditorWindow): WindowFrameKey =
   let b = window.buffer
   result.mode = window.mode.ord
+  result.view = window.modeState.kind.ord
   result.cursor = (window.cursor.line, window.cursor.column)
   if window.viewport != nil:
     result.top =

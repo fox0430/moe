@@ -214,7 +214,7 @@ suite "Host result interception":
     check e.processResult(HandlerResult(kind: hrEnterHelpViewer), e.activeBuffer())
     require e.windowManager.windows.len == 2
     check e.processResult(HandlerResult(kind: hrNextWindow), e.activeBuffer())
-    require e.state.mode != EditorMode.Help
+    require e.activeWindow.modeState.kind != mskHelp
     e.hostResultFilter = proc(host: Editor, r: HandlerResult): bool =
       r.kind == hrQuit
 
@@ -317,7 +317,7 @@ suite "Host result interception":
       e.releaseExternalResources()
     discard e.processResult(HandlerResult(kind: hrEnterHelpViewer), e.activeBuffer())
     let win = e.activeWindow
-    require win.mode == EditorMode.Help
+    require win.modeState.kind == mskHelp
     e.hostResultFilter = proc(host: Editor, r: HandlerResult): bool =
       r.kind == hrHelpViewerQuit
 
@@ -327,7 +327,7 @@ suite "Host result interception":
     require request.isSome
     check request.get.kind == hrHelpViewerQuit
     check not e.state.isCommandOverlay
-    check win.mode == EditorMode.Help
+    check win.modeState.kind == mskHelp
     check win.modeState.kind == mskHelp
 
   test "command hooks can still handle custom commands before the result hook":

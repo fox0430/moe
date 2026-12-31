@@ -26,13 +26,10 @@
 
 import std/strutils
 
-import list_viewer_types
-export list_viewer_types
-
 type
   HelpLineKind* = enum
     hlkText ## Prose, or a blank line
-    hlkSection ## "# Heading", where `[` and `]` stop
+    hlkSection ## "# Heading", where `{` and `}` stop
     hlkSubsection ## "## Heading"
     hlkEntry ## "keys - description"
 
@@ -41,8 +38,8 @@ type
     text*: string
     keyFirst*, keyEnd*: int ## Byte range of the keys in an entry's `text`
 
-  HelpViewerState* = ref object of ListViewer[HelpLine]
-    lastKeyWasEscape*: bool # Waiting for second Escape to clear highlight
+  HelpViewerState* = ref object
+    items*: seq[HelpLine]
 
 func oneRow(text: string): string =
   ## `text`, which must not span rows: each help line is one buffer row.

@@ -732,7 +732,7 @@ proc enterFilerInActiveWindow*(e: Editor, path: string) =
     if file.parentDir == dir:
       filerState.selectEntry(file.extractFilename)
   let entered = e.enterViewerMode(
-    EditorMode.Filer,
+    mskFiler,
     ModeState(kind: mskFiler, filer: filerState),
     filerState.createFilerTextBuffer(e.config.filer.showIcons),
     vpInPlace,

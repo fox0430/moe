@@ -210,22 +210,21 @@ proc closeLiveViewer*(e: Editor, exit = veQuit) =
 
 proc enterViewerMode*(
     e: Editor,
-    mode: EditorMode,
+    kind: ModeStateKind,
     modeState: ModeState,
     buffer: TextBuffer,
     placement: ViewerPlacement,
 ): Result[void, string] =
-  ## Show `buffer` as `mode`'s listing over the active window's tab, snapshotting
+  ## Show `buffer` as the listing of `kind` over the active window's tab, snapshotting
   ## the displaced cursor. A split placement first opens a window on the same
   ## tab, as `:split` does, and covers that one. The listing is never registered
   ## as a buffer. Opening it is a jump, as `:e` in place and `:split file` in a
-  ## split. Re-entering the same mode (CallHierarchy incoming/outgoing) keeps
+  ## split. Re-entering the same viewer (CallHierarchy incoming/outgoing) keeps
   ## the original snapshot; a *different* in-place viewer is torn down first.
   ## From the FileTree sidebar, it goes to a main window (`leaveSidebar`).
   ## Fails only when no window can be made for it.
   var placement = placement
   let
-    kind = modeStateKind(mode)
     side = e.activeWindow
     previous = e.windowManager.previousWindow
   if ?e.leaveSidebar():
@@ -297,7 +296,7 @@ proc enterViewerMode*(
     win.setView(buffer)
   win.resetViewerViewport()
   win.modeState = modeState
-  e.setMode(mode)
+  e.setMode(kind.viewerMode)
   e.syncActiveWindow()
   ok()
 
@@ -358,7 +357,7 @@ proc splitViewer*(e: Editor, placement: ViewerPlacement): Result[void, string] =
   # The copy shows the listing, not a selection on it.
   win.leaveVisual()
   let
-    entryMode = win.viewerEntry.get.kind.viewerMode
+    kind = win.viewerEntry.get.kind
     mode = win.mode
     state = win.modeState.splitCopy
     cursor = win.cursor
@@ -367,7 +366,7 @@ proc splitViewer*(e: Editor, placement: ViewerPlacement): Result[void, string] =
     leftCell = win.viewport.leftCell
     # Its own, as its state is: each is redrawn from the state of its window.
     listing = win.buffer.copyListing
-  ?e.enterViewerMode(entryMode, state, listing, placement)
+  ?e.enterViewerMode(kind, state, listing, placement)
   let copy = e.activeWindow
   # With the jumps into the listing, as Vim's win_init copies the jump list.
   copy.jumps = win.jumps

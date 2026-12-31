@@ -115,10 +115,7 @@ proc processDebugResult*(e: Editor, r: HandlerResult): bool =
     debugState.items = debugLines
     let debugBuffer = debugState.createDebugTextBuffer()
     let enterResult = e.enterViewerMode(
-      EditorMode.Debug,
-      ModeState(kind: mskDebug, debug: debugState),
-      debugBuffer,
-      vpVSplit,
+      mskDebug, ModeState(kind: mskDebug, debug: debugState), debugBuffer, vpVSplit
     )
     if enterResult.isErr:
       e.state.failCommand("Failed to open debug: " & enterResult.error)

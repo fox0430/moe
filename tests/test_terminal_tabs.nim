@@ -557,7 +557,7 @@ proc coverWithViewer(e: Editor) =
   let bmState = newBufferManagerState()
   bmState.updateEntries(e.getBufferInfos(e.commandTab().id))
   discard e.enterViewerMode(
-    EditorMode.BufferManager,
+    mskBufferManager,
     ModeState(kind: mskBufferManager, bufferManager: bmState),
     bmState.createBufferManagerTextBuffer(),
     vpInPlace,
@@ -2375,7 +2375,7 @@ suite "Terminal tabs - the view is derived from the sub-mode":
     let termId = termBuf.id
     let bmState = newBufferManagerState()
     discard e.enterViewerMode(
-      EditorMode.BufferManager,
+      mskBufferManager,
       ModeState(kind: mskBufferManager, bufferManager: bmState),
       bmState.createBufferManagerTextBuffer(),
       vpInPlace,
@@ -2453,7 +2453,7 @@ suite "Terminal tabs - the view is derived from the sub-mode":
     let bmState = newBufferManagerState()
     bmState.updateEntries(e.getBufferInfos(e.commandTab().id))
     discard e.enterViewerMode(
-      EditorMode.BufferManager,
+      mskBufferManager,
       ModeState(kind: mskBufferManager, bufferManager: bmState),
       bmState.createBufferManagerTextBuffer(),
       vpInPlace,
@@ -2494,7 +2494,7 @@ suite "Terminal tabs - the view is derived from the sub-mode":
     let bmState = newBufferManagerState()
     bmState.updateEntries(e.getBufferInfos(e.commandTab().id))
     discard e.enterViewerMode(
-      EditorMode.BufferManager,
+      mskBufferManager,
       ModeState(kind: mskBufferManager, bufferManager: bmState),
       bmState.createBufferManagerTextBuffer(),
       vpInPlace,
@@ -2571,7 +2571,7 @@ suite "Terminal tabs - the window's mode follows its tab":
     let bmState = newBufferManagerState()
     bmState.updateEntries(e.getBufferInfos(e.commandTab().id))
     discard e.enterViewerMode(
-      EditorMode.BufferManager,
+      mskBufferManager,
       ModeState(kind: mskBufferManager, bufferManager: bmState),
       bmState.createBufferManagerTextBuffer(),
       vpInPlace,
@@ -2593,7 +2593,7 @@ suite "Terminal tabs - the window's mode follows its tab":
     let bmState = newBufferManagerState()
     bmState.updateEntries(e.getBufferInfos(e.commandTab().id))
     discard e.enterViewerMode(
-      EditorMode.BufferManager,
+      mskBufferManager,
       ModeState(kind: mskBufferManager, bufferManager: bmState),
       bmState.createBufferManagerTextBuffer(),
       vpInPlace,
@@ -2836,7 +2836,7 @@ suite "Terminal tabs - the window's mode follows its tab":
       e.closeTerminalBuffer(termBuf.id)
 
       check helpWin.viewerEntry.isSome
-      check helpWin.mode == EditorMode.Help
+      check helpWin.modeState.kind == mskHelp
       check helpWin.buffer == listing
       check helpWin.tabBufferId != termBuf.id
       check e.bufferById(helpWin.tabBufferId).isSome
@@ -2982,7 +2982,7 @@ suite "Terminal tabs - cursor belongs to the active window":
     let configWin = e.activeWindow
     require configWin != termWin
     require e.enterViewerMode(
-      EditorMode.Config,
+      mskConfig,
       ModeState(kind: mskConfig, config: newConfigModeState(e.config)),
       newTextBuffer(""),
       vpInPlace,
@@ -3292,7 +3292,7 @@ suite "Terminal tabs - display integration":
     let bmState = newBufferManagerState()
     bmState.updateEntries(e.getBufferInfos(e.commandTab().id))
     discard e.enterViewerMode(
-      EditorMode.BufferManager,
+      mskBufferManager,
       ModeState(kind: mskBufferManager, bufferManager: bmState),
       bmState.createBufferManagerTextBuffer(),
       vpInPlace,
@@ -3311,7 +3311,7 @@ suite "Terminal tabs - display integration":
     let bmState = newBufferManagerState()
     bmState.updateEntries(e.getBufferInfos(e.commandTab().id))
     discard e.enterViewerMode(
-      EditorMode.BufferManager,
+      mskBufferManager,
       ModeState(kind: mskBufferManager, bufferManager: bmState),
       bmState.createBufferManagerTextBuffer(),
       vpInPlace,
@@ -3332,7 +3332,7 @@ suite "Terminal tabs - display integration":
     let bmState = newBufferManagerState()
     bmState.updateEntries(e.getBufferInfos(e.commandTab().id))
     discard e.enterViewerMode(
-      EditorMode.BufferManager,
+      mskBufferManager,
       ModeState(kind: mskBufferManager, bufferManager: bmState),
       bmState.createBufferManagerTextBuffer(),
       vpInPlace,
@@ -3406,7 +3406,7 @@ suite "WindowView - what a window draws":
     let bmState = newBufferManagerState()
     bmState.updateEntries(e.getBufferInfos(e.commandTab().id))
     discard e.enterViewerMode(
-      EditorMode.BufferManager,
+      mskBufferManager,
       ModeState(kind: mskBufferManager, bufferManager: bmState),
       bmState.createBufferManagerTextBuffer(),
       vpInPlace,
@@ -3423,7 +3423,7 @@ suite "WindowView - what a window draws":
     let bmState = newBufferManagerState()
     bmState.updateEntries(e.getBufferInfos(e.commandTab().id))
     discard e.enterViewerMode(
-      EditorMode.BufferManager,
+      mskBufferManager,
       ModeState(kind: mskBufferManager, bufferManager: bmState),
       bmState.createBufferManagerTextBuffer(),
       vpVSplit,
@@ -3483,7 +3483,7 @@ suite "WindowView - what a window draws":
     let bmState = newBufferManagerState()
     bmState.updateEntries(e.getBufferInfos(e.commandTab().id))
     discard e.enterViewerMode(
-      EditorMode.BufferManager,
+      mskBufferManager,
       ModeState(kind: mskBufferManager, bufferManager: bmState),
       bmState.createBufferManagerTextBuffer(),
       vpVSplit,

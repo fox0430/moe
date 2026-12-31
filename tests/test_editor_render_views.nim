@@ -2738,21 +2738,6 @@ suite "advanceLayoutForFrame - viewer selection drives the window viewport":
     check e.windowManager.windows[0].viewport.topLine > 0
     check e.windowManager.windows[0].cursor.line == 35
 
-  test "Help selection below the viewport scrolls the window":
-    let e = createTestEditor()
-    var buffer = createTestBuffer()
-    e.setupViewer(40, EditorMode.Help)
-
-    let helpState = HelpViewerState(selectedIndex: 35)
-    for i in 0 ..< 40:
-      helpState.items.add(textLine("help" & $i))
-    e.windowManager.windows[0].modeState = ModeState(kind: mskHelp, help: helpState)
-
-    e.advanceLayoutForFrame(buffer)
-
-    check e.windowManager.windows[0].viewport.topLine > 0
-    check e.windowManager.windows[0].cursor.line == 35
-
   test "Debug selection below the viewport scrolls the window":
     let e = createTestEditor()
     var buffer = createTestBuffer()
@@ -2796,7 +2781,7 @@ suite "advanceLayoutForFrame - viewer selection drives the window viewport":
       for i in 0 ..< 30:
         lines.add "row" & $i & " " & "x".repeat(200)
       check e.enterViewerMode(
-        EditorMode.LogViewer,
+        mskLogViewer,
         ModeState(kind: mskLogViewer),
         newListingBuffer(lines.join("\n")),
         vpInPlace,
@@ -2834,7 +2819,7 @@ suite "renderSplitView - Buffer manager colors":
     state.updateEntries(e.getBufferInfos(active.id))
     state.selectedIndex = 0
     check e.enterViewerMode(
-      EditorMode.BufferManager,
+      mskBufferManager,
       ModeState(kind: mskBufferManager, bufferManager: state),
       state.createBufferManagerTextBuffer(),
       vpInPlace,
@@ -2868,7 +2853,7 @@ suite "renderSplitView - Buffer manager colors":
     state.updateEntries(e.getBufferInfos(active.id))
     state.selectedIndex = 0
     check e.enterViewerMode(
-      EditorMode.BufferManager,
+      mskBufferManager,
       ModeState(kind: mskBufferManager, bufferManager: state),
       state.createBufferManagerTextBuffer(),
       vpInPlace,
@@ -2891,7 +2876,7 @@ suite "renderSplitView - Buffer manager colors":
     let state = newBufferManagerState()
     state.updateEntries(e.getBufferInfos(e.tabBuffer(e.activeWindow).id))
     check e.enterViewerMode(
-      EditorMode.BufferManager,
+      mskBufferManager,
       ModeState(kind: mskBufferManager, bufferManager: state),
       state.createBufferManagerTextBuffer(),
       vpInPlace,
@@ -2943,7 +2928,7 @@ suite "renderSplitView - Filer marks":
   proc openFiler(e: Editor, entries: seq[FileEntry]) =
     let state = FilerState(currentPath: "/tmp", entries: entries)
     check e.enterViewerMode(
-      EditorMode.Filer,
+      mskFiler,
       ModeState(kind: mskFiler, filer: state),
       state.createFilerTextBuffer(false),
       vpInPlace,
@@ -3142,7 +3127,7 @@ suite "renderSplitView - an inactive Config window leaves the cursor alone":
     ## Open Config in a vertical split, then focus the window beside it.
     result.activeWin = e.activeWindow
     require e.enterViewerMode(
-      EditorMode.Config,
+      mskConfig,
       ModeState(kind: mskConfig, config: newConfigModeState(e.config)),
       newTextBuffer(""),
       vpVSplit,
@@ -3366,7 +3351,7 @@ suite "renderSplitView - Global tab line":
     let state = newBufferManagerState()
     state.updateEntries(e.getBufferInfos(e.tabBuffer(e.activeWindow).id))
     check e.enterViewerMode(
-      EditorMode.BufferManager,
+      mskBufferManager,
       ModeState(kind: mskBufferManager, bufferManager: state),
       state.createBufferManagerTextBuffer(),
       vpInPlace,

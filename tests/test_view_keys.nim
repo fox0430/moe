@@ -20,14 +20,18 @@
 ## The mappings of one listing shown in Normal mode, ahead of Normal's, as Vim's
 ## `<buffer>` ones.
 
-import std/[unittest, options, tables]
+import std/[unittest, options, sequtils, tables]
+
+import pkg/parsetoml
 
 import
   ../src/moepkg/[
-    buffer, config, config_loader, editor, editor_init, handler, key_bindings,
-    key_router, macro_recording, modes, pending_input, types,
+    buffer, config, config_loader, editor, editor_display, editor_init, editor_redraw,
+    handler, help_viewer, key_bindings, key_router, registers, status_line,
+    macro_recording, modes, pending_input, types,
   ]
 import ../src/moepkg/command_handlers/[handler_result, result_processor]
+import ../src/moepkg/config_loader/keymapping
 
 proc press(e: Editor, keys: string) =
   for key in parseKeyString(keys):
@@ -41,10 +45,9 @@ proc editorOnText(): Editor =
   result.cursor = BufferPosition(line: 0, column: 0)
 
 proc openHelp(e: Editor) =
-  ## The help listing in Normal mode.
   discard e.processResult(HandlerResult(kind: hrEnterHelpViewer), e.activeBuffer)
-  e.setMode(EditorMode.Normal)
   require e.activeWindow.showsListing
+  require e.state.mode == EditorMode.Normal
 
 proc showsHelp(e: Editor): bool =
   e.activeWindow.modeState.kind == mskHelp
@@ -266,3 +269,180 @@ suite "viewer-quit":
     e.map("l", "viewer-quit", mskHelp)
     e.press("l")
     check e.cursor.column == 1
+
+suite "The help in Normal mode":
+  setup:
+    let e = editorOnText()
+    e.openHelp()
+
+  test "} and { go by section, with a count, to the first column":
+    let
+      help = e.activeWindow.modeState.help
+      second = help.nextSection(0, 1)
+      third = help.nextSection(0, 2)
+    e.press("l l }")
+    check e.cursor == BufferPosition(line: second, column: 0)
+    e.press("}")
+    check e.cursor.line == third
+    e.press("2 {")
+    check e.cursor.line == 0
+    e.press("{")
+    check e.cursor.line == 0
+    e.press("G }")
+    check e.cursor.line == e.activeBuffer.len - 1
+
+  test "} and { with no section left fail and stop a register":
+    let last = e.activeWindow.modeState.help.nextSection(0, int.high)
+    e.state.pendingInput.macroState.registers['a'] = @["}", "j"]
+    e.state.pendingInput.macroState.registers['b'] = @["{", "j"]
+    e.press("{")
+    check e.state.statusMessage == "No previous section"
+    e.press("@ b")
+    check e.cursor.line == 0
+    e.cursor = BufferPosition(line: last, column: 0)
+    e.press("}")
+    check e.state.statusMessage == "No next section"
+    e.press("@ a")
+    check e.cursor.line == last
+
+  test "a section move is a jump":
+    e.press("j } C-o")
+    check e.cursor.line == 1
+    check e.showsHelp
+
+  test "in Visual mode and after an operator } is the paragraph's":
+    e.press("v }")
+    check e.state.mode == EditorMode.Visual
+    check e.cursor.line == 1
+    e.press("Escape g g y }")
+    check e.showsHelp
+    check e.cursor.line == 0
+
+  test "Normal's keys move, select and yank":
+    e.press("w")
+    check e.cursor.column > 0
+    e.press("G")
+    check e.cursor.line == e.activeBuffer.len - 1
+    e.press("g g V j y")
+    check e.showsHelp
+    check e.state.mode == EditorMode.Normal
+    check e.state.registers.getNoNamedRegister().getLines.len == 2
+
+  test "nothing changes the text":
+    let before = e.activeBuffer.contentVersion
+    for keys in ["d d", "x", "i", "R", "p", "u", "o", "J", "> >", "r x", "~", "."]:
+      checkpoint keys
+      e.press(keys)
+      check e.state.mode == EditorMode.Normal
+      check e.activeBuffer.contentVersion == before
+    check e.showsHelp
+
+  test "a search moves the cursor, and n goes on":
+    e.press("/")
+    for c in "mode":
+      discard e.handleKeyCombo(KeyCombo(isSpecial: false, char: $c))
+    e.press("Enter")
+    let first = e.cursor
+    check first.line > 0
+    e.press("n")
+    check e.cursor != first
+    check e.showsHelp
+    e.press("Escape")
+    check not e.state.input.search.hlsearchTempDisabled
+    e.press("Escape")
+    check e.state.input.search.hlsearchTempDisabled
+    check e.showsHelp
+
+  test "the status line names it HELP, and Visual mode in it VISUAL":
+    check e.statusModeLabel == "HELP"
+    e.press("v")
+    check e.statusModeLabel == "VISUAL"
+    e.press("Escape")
+    check e.statusModeLabel == "HELP"
+    check e.activeWindow.windowName == "[HELP]"
+
+  test "a frame of it is not that of a file in Normal mode":
+    let key = e.frameKey
+    e.press("q")
+    check e.frameKey.windows.len < key.windows.len
+    check key.windows.anyIt(it.view == mskHelp.ord)
+
+  test "the section commands fail outside it":
+    e.press("q")
+    e.map("x", "help-section-next")
+    e.press("x")
+    check e.state.statusMessage == "Not in the help"
+
+suite "[KeyMapping.Help]":
+  proc editorWith(toml: string): Editor =
+    var vr = newValidationResult()
+    let config = newEditorConfig()
+    config.clipboard.enable = false
+    loadKeyMappingConfig(parseString(toml).getTable(), config.keyMapping, vr)
+    doAssert not vr.hasErrors
+    result = newEditor(config, vr)
+    doAssert not vr.hasErrors
+    discard
+      result.activeBuffer.insertText(BufferPosition(line: 0, column: 0), "one two")
+    result.cursor = BufferPosition(line: 0, column: 0)
+
+  test "it maps keys in the help only, to its built-in ones too":
+    let e = editorWith(
+      "[Help]\n\"C-c\" = \"q\"\nx = \"help-section-next\"\nz = { keys = \"j\" }\n"
+    )
+    e.press("x")
+    check e.activeBuffer.getLine(0) == "ne two"
+    e.openHelp()
+    e.press("x")
+    check e.cursor.line == e.activeWindow.modeState.help.nextSection(0, 1)
+    let line = e.cursor.line
+    e.press("z")
+    check e.cursor.line == line + 1
+
+  test "a mapping of All does not hide a built-in key of it":
+    let e = editorWith("[All]\nq = { keys = \"j\" }\nx = { keys = \"j\" }\n")
+    e.openHelp()
+    e.press("x")
+    check e.cursor.line == 1
+    e.press("q")
+    check not e.showsHelp
+
+  test "a refused one is reported under its section":
+    var vr = newValidationResult()
+    let
+      config = newEditorConfig()
+      registry = newKeyBindingRegistry()
+    registry.setupDefaultBindings()
+    config.keyMapping.perView[mskHelp]["x"] =
+      KeyMappingEntry(rhs: "no-such-command", rhsForm: rfCommand, noremap: true)
+    registry.applyKeyMappings(config.keyMapping, vr)
+    check vr.errors.len == 1
+    check vr.errors[0].name == "Help.x"
+    check registry.viewMappings[mskHelp].len == 0
+
+  test "mode_switch help opens it, from the other modes too":
+    for mode in ["Normal", "Insert", "Replace", "Visual"]:
+      checkpoint mode
+      let e = editorWith("[" & mode & "]\n\"C-g\" = \"mode_switch help\"\n")
+      # It does not go through the `:help` name, which can be redefined.
+      e.commandLineParser.aliases.del "help"
+      let file = e.activeBuffer
+      if mode == "Insert":
+        e.press("3 i x")
+      elif mode == "Replace":
+        e.press("R x")
+      elif mode == "Visual":
+        e.press("v")
+      e.press("C-g")
+      check e.showsHelp
+      check e.state.mode == EditorMode.Normal
+      check not file.inTransaction
+      e.press("q")
+      check e.activeBuffer == file
+      check e.state.mode == EditorMode.Normal
+      check file.getLine(0) == (
+        case mode
+        of "Insert": "xone two"
+        of "Replace": "xne two"
+        else: "one two"
+      )

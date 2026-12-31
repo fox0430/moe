@@ -59,8 +59,7 @@ suite "viewer_mode - enterViewerMode (vpInPlace)":
       removeFile(path)
     let originalBuffer = e.activeBuffer
     let helpBuffer = newTextBuffer("help line 1\nhelp line 2")
-    let result =
-      e.enterViewerMode(EditorMode.Help, makeHelpModeState(), helpBuffer, vpInPlace)
+    let result = e.enterViewerMode(mskHelp, makeHelpModeState(), helpBuffer, vpInPlace)
     check result.isOk
     let entry = e.activeWindow.viewerEntry
     check entry.isSome
@@ -74,12 +73,10 @@ suite "viewer_mode - enterViewerMode (vpInPlace)":
       removeFile(path)
     e.activeWindow.cursor = BufferPosition(line: 1, column: 1)
     let helpBuffer = newTextBuffer("help line 1")
-    let result =
-      e.enterViewerMode(EditorMode.Help, makeHelpModeState(), helpBuffer, vpInPlace)
+    let result = e.enterViewerMode(mskHelp, makeHelpModeState(), helpBuffer, vpInPlace)
     check result.isOk
     let againBuffer = newTextBuffer("other")
-    let again =
-      e.enterViewerMode(EditorMode.Help, makeHelpModeState(), againBuffer, vpInPlace)
+    let again = e.enterViewerMode(mskHelp, makeHelpModeState(), againBuffer, vpInPlace)
     check again.isOk
     check e.activeWindow.viewerEntry.get.originCursor ==
       BufferPosition(line: 1, column: 1)
@@ -90,11 +87,10 @@ suite "viewer_mode - enterViewerMode (vpInPlace)":
     defer:
       removeFile(path)
     let helpBuffer = newTextBuffer("help line 1")
-    discard
-      e.enterViewerMode(EditorMode.Help, makeHelpModeState(), helpBuffer, vpInPlace)
+    discard e.enterViewerMode(mskHelp, makeHelpModeState(), helpBuffer, vpInPlace)
     let modeState = ModeState(kind: mskFiler, filer: FilerState())
     let result =
-      e.enterViewerMode(EditorMode.Filer, modeState, newTextBuffer("filer"), vpInPlace)
+      e.enterViewerMode(mskFiler, modeState, newTextBuffer("filer"), vpInPlace)
     check result.isOk
     check e.activeWindow.viewerEntry.get.kind == mskFiler
 
@@ -108,9 +104,8 @@ suite "viewer_mode - leaveViewerMode":
     e.activeWindow.viewport.topLine = 1
     e.activeWindow.viewport.leftCell = 3
     let helpBuffer = newTextBuffer("help line 1")
-    discard
-      e.enterViewerMode(EditorMode.Help, makeHelpModeState(), helpBuffer, vpInPlace)
-    check e.activeWindow.mode == EditorMode.Help
+    discard e.enterViewerMode(mskHelp, makeHelpModeState(), helpBuffer, vpInPlace)
+    check e.activeWindow.modeState.kind == mskHelp
     e.leaveViewerMode(mskHelp)
     check e.activeWindow.buffer == originalBuffer
     check e.activeWindow.cursor.line == 1
@@ -125,9 +120,8 @@ suite "viewer_mode - leaveViewerMode":
       removeFile(path)
     let fileBuf = e.activeBuffer
     e.activeWindow.cursor = BufferPosition(line: 1, column: 3)
-    discard e.enterViewerMode(
-      EditorMode.Help, makeHelpModeState(), newTextBuffer("help"), vpInPlace
-    )
+    discard
+      e.enterViewerMode(mskHelp, makeHelpModeState(), newTextBuffer("help"), vpInPlace)
     # The line stays, shorter: a line the edit took away would move the
     # position with the text instead.
     require fileBuf.replaceAllLines(["aaaa", "ab"]).isOk
@@ -152,7 +146,7 @@ suite "viewer_mode - leaveViewerMode":
       BufferPosition(line: 0, column: 1), BufferPosition(line: 1, column: 2)
     )
     discard e.enterViewerMode(
-      EditorMode.Help, makeHelpModeState(), newTextBuffer("help line 1"), vpInPlace
+      mskHelp, makeHelpModeState(), newTextBuffer("help line 1"), vpInPlace
     )
     check not e.state.visualSelection.active
 
@@ -167,9 +161,9 @@ suite "viewer_mode - leaveViewerMode":
     defer:
       removeFile(path)
     discard e.enterViewerMode(
-      EditorMode.Help, makeHelpModeState(), newTextBuffer("help line 1"), vpInPlace
+      mskHelp, makeHelpModeState(), newTextBuffer("help line 1"), vpInPlace
     )
-    e.state.previousMode = EditorMode.Help
+    e.state.previousMode = EditorMode.Normal
     e.state.mode = EditorMode.Visual
 
     e.leaveViewerMode(mskHelp)
@@ -184,8 +178,7 @@ suite "viewer_mode - enterViewerMode (vpVSplit)":
       removeFile(path)
     let windowCount = e.windowManager.windows.len
     let helpBuffer = newTextBuffer("help line 1")
-    let result =
-      e.enterViewerMode(EditorMode.Help, makeHelpModeState(), helpBuffer, vpVSplit)
+    let result = e.enterViewerMode(mskHelp, makeHelpModeState(), helpBuffer, vpVSplit)
     check result.isOk
     check e.windowManager.windows.len == windowCount + 1
     check e.activeWindow.buffer == helpBuffer
@@ -198,8 +191,7 @@ suite "viewer_mode - enterViewerMode (vpVSplit)":
       removeFile(path)
     let windowCount = e.windowManager.windows.len
     let helpBuffer = newTextBuffer("help line 1")
-    discard
-      e.enterViewerMode(EditorMode.Help, makeHelpModeState(), helpBuffer, vpVSplit)
+    discard e.enterViewerMode(mskHelp, makeHelpModeState(), helpBuffer, vpVSplit)
     check e.windowManager.windows.len == windowCount + 1
     e.leaveViewerMode(mskHelp)
     check e.windowManager.windows.len == windowCount
@@ -212,7 +204,7 @@ suite "viewer_mode - enterViewerMode (vpVSplit)":
     let fileBuffer = e.activeBuffer()
     let windowCount = e.windowManager.windows.len
     discard e.enterViewerMode(
-      EditorMode.Help, makeHelpModeState(), newTextBuffer("help line 1"), vpVSplit
+      mskHelp, makeHelpModeState(), newTextBuffer("help line 1"), vpVSplit
     )
 
     discard e.processResult(HandlerResult(kind: hrBufferDelete), e.activeBuffer)
@@ -228,7 +220,7 @@ suite "viewer_mode - enterViewerMode (vpVSplit)":
       removeFile(path)
     let fileBuffer = e.activeBuffer()
     discard e.enterViewerMode(
-      EditorMode.Help, makeHelpModeState(), newTextBuffer("help line 1"), vpVSplit
+      mskHelp, makeHelpModeState(), newTextBuffer("help line 1"), vpVSplit
     )
     let win = e.activeWindow
     e.windowManager.onlyWindow()
@@ -250,8 +242,7 @@ suite "viewer_mode - focusExistingViewerWindow":
     defer:
       removeFile(path)
     let helpBuffer = newTextBuffer("help line 1")
-    discard
-      e.enterViewerMode(EditorMode.Help, makeHelpModeState(), helpBuffer, vpVSplit)
+    discard e.enterViewerMode(mskHelp, makeHelpModeState(), helpBuffer, vpVSplit)
     let viewerIndex = e.windowManager.activeWindowIndex
     e.windowManager.activateWindow(0)
     check e.windowManager.activeWindowIndex == 0
@@ -279,8 +270,11 @@ suite "showsText":
   test "each listing's kind has the mode it opens in":
     for kind in ListingKinds:
       checkpoint $kind
-      check kind.viewerMode.modeStateKind == kind
-      check kind.viewerMode != EditorMode.Normal
+      if kind in NormalModeViews:
+        check kind.viewerMode == EditorMode.Normal
+      else:
+        check kind.viewerMode.modeStateKind == kind
+        check kind.viewerMode != EditorMode.Normal
 
 suite "viewer_mode - closeLiveViewer":
   test "is a no-op without a live viewer":
@@ -296,9 +290,8 @@ suite "viewer_mode - closeLiveViewer":
       removeFile(path)
     let originalBuffer = e.activeBuffer
     let helpBuffer = newTextBuffer("help line 1")
-    discard
-      e.enterViewerMode(EditorMode.Help, makeHelpModeState(), helpBuffer, vpInPlace)
-    check e.activeWindow.mode == EditorMode.Help
+    discard e.enterViewerMode(mskHelp, makeHelpModeState(), helpBuffer, vpInPlace)
+    check e.activeWindow.modeState.kind == mskHelp
     e.closeLiveViewer()
     check e.activeWindow.buffer == originalBuffer
     check e.activeWindow.mode == EditorMode.Normal
@@ -310,8 +303,7 @@ suite "viewer_mode - leaveViewerModeForJump":
       removeFile(path)
     e.activeWindow.cursor = BufferPosition(line: 2, column: 1)
     let helpBuffer = newTextBuffer("help line 1")
-    discard
-      e.enterViewerMode(EditorMode.Help, makeHelpModeState(), helpBuffer, vpInPlace)
+    discard e.enterViewerMode(mskHelp, makeHelpModeState(), helpBuffer, vpInPlace)
     e.activeWindow.cursor = BufferPosition(line: 0, column: 6)
     let entry = e.leaveViewerModeForJump(mskHelp)
     check entry.isSome
@@ -328,7 +320,7 @@ suite "viewer_mode - leaveViewerModeForJump":
       BufferPosition(line: 0, column: 0), BufferPosition(line: 0, column: 2)
     )
     discard e.enterViewerMode(
-      EditorMode.Help, makeHelpModeState(), newTextBuffer("help line 1"), vpInPlace
+      mskHelp, makeHelpModeState(), newTextBuffer("help line 1"), vpInPlace
     )
 
     discard e.leaveViewerModeForJump(mskHelp)
@@ -349,11 +341,11 @@ suite "viewer_mode - from the FileTree sidebar":
     let ftState = tree.modeState.fileTree
 
     check e.enterViewerMode(
-      EditorMode.Help, makeHelpModeState(), newTextBuffer("help"), vpInPlace
+      mskHelp, makeHelpModeState(), newTextBuffer("help"), vpInPlace
     ).isOk
 
     check e.activeWindow == fileWin
-    check fileWin.mode == EditorMode.Help
+    check fileWin.modeState.kind == mskHelp
     check tree.mode == EditorMode.FileTree
     check tree.viewerEntry.isNone
 
@@ -375,7 +367,7 @@ suite "viewer_mode - tab switch teardown":
       removeFile(path)
     let listing = newTextBuffer("backups")
     let entered = e.enterViewerMode(
-      EditorMode.BackupManager,
+      mskBackupManager,
       ModeState(kind: mskBackupManager, backupManager: newBackupManagerState()),
       listing,
       vpInPlace,
@@ -404,7 +396,7 @@ suite "viewer_mode - tab switch teardown":
     defer:
       removeFile(path)
     let entered = e.enterViewerMode(
-      EditorMode.BackupManager,
+      mskBackupManager,
       ModeState(kind: mskBackupManager, backupManager: newBackupManagerState()),
       newTextBuffer("backups"),
       vpInPlace,
@@ -428,7 +420,7 @@ suite "viewer_mode - tab switch teardown":
         win = e.activeWindow
         fileBuffer = win.buffer
       check e.enterViewerMode(
-        EditorMode.BackupManager,
+        mskBackupManager,
         ModeState(kind: mskBackupManager, backupManager: newBackupManagerState()),
         newTextBuffer("backups"),
         vpInPlace,
@@ -460,7 +452,7 @@ suite "viewer_mode - tab switch teardown":
     let e = createTestEditor()
     let win = e.activeWindow
     check e.enterViewerMode(
-      EditorMode.BackupManager,
+      mskBackupManager,
       ModeState(kind: mskBackupManager, backupManager: newBackupManagerState()),
       newTextBuffer("backups"),
       vpInPlace,
@@ -486,7 +478,7 @@ suite "viewer_mode - splitting from an in-place viewer":
       let fileBuffer = e.activeBuffer
       e.activeWindow.cursor = BufferPosition(line: 2, column: 1)
       discard e.enterViewerMode(
-        EditorMode.Help, makeHelpModeState(), newTextBuffer("help 1\nhelp 2"), vpInPlace
+        mskHelp, makeHelpModeState(), newTextBuffer("help 1\nhelp 2"), vpInPlace
       )
       e.activeWindow.cursor = BufferPosition(line: 1, column: 5)
 
@@ -511,7 +503,7 @@ suite "viewer_mode - the tab moved under the viewer":
     let win = e.activeWindow
     discard e.moveWindowToTab(win, second)
     require e.enterViewerMode(
-      EditorMode.Help, makeHelpModeState(), newTextBuffer("help"), vpInPlace
+      mskHelp, makeHelpModeState(), newTextBuffer("help"), vpInPlace
     ).isOk
 
     e.moveTabUnder(win, first)

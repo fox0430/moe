@@ -111,14 +111,13 @@ suite "Split viewer - covers a split of the active tab":
     let fileBuf = e.activeBuffer()
     let buffersBefore = e.buffers.len
     let (helpWin, listing) = e.openHelp()
-    helpWin.modeState.help.selectedIndex = 3
     helpWin.cursor = BufferPosition(line: 3, column: 0)
 
     e.run(HandlerResult(kind: hrVSplit))
 
     let dupWin = e.activeWindow
     require dupWin != helpWin
-    check dupWin.mode == EditorMode.Help
+    check dupWin.modeState.kind == mskHelp
     check dupWin.viewerEntry.get.kind == mskHelp
     check dupWin.tabBufferId == fileBuf.id
     # Its own copy, which redrawing the other leaves alone.
@@ -126,18 +125,17 @@ suite "Split viewer - covers a split of the active tab":
     check toSeq(dupWin.buffer.lines) == toSeq(listing.lines)
     check dupWin.cursor == BufferPosition(line: 3, column: 0)
     check e.buffers.len == buffersBefore
-    # Each window has its own selection.
+    # Each window has its own state and cursor.
     require dupWin.modeState.kind == mskHelp
     check dupWin.modeState.help != helpWin.modeState.help
-    check dupWin.modeState.help.selectedIndex == 3
-    dupWin.modeState.help.selectedIndex = 5
-    check helpWin.modeState.help.selectedIndex == 3
+    dupWin.cursor.line = 5
+    check helpWin.cursor.line == 3
 
     e.run(HandlerResult(kind: hrHelpViewerQuit))
 
     check dupWin notin e.windowManager.windows
     check helpWin in e.windowManager.windows
-    check helpWin.mode == EditorMode.Help
+    check helpWin.modeState.kind == mskHelp
 
   test "both copies of the debug viewer keep refreshing":
     let (e, path) = editorOnFile("moe_sv_debug_copies.txt")
@@ -183,9 +181,9 @@ suite "Split viewer - covers a split of the active tab":
 
     let dupWin = e.activeWindow
     require dupWin != helpWin
-    check dupWin.mode == EditorMode.Help
+    check dupWin.modeState.kind == mskHelp
     check dupWin.cursor == BufferPosition(line: 5, column: 0)
-    check helpWin.mode == EditorMode.Help
+    check helpWin.modeState.kind == mskHelp
 
   test ":split inside an in-place viewer opens it again in a split":
     let (e, path) = editorOnFile("moe_sv_split_inplace.txt")
@@ -227,7 +225,7 @@ suite "Split viewer - covers a split of the active tab":
     require fileWin != helpWin
     check fileWin.viewerEntry.isNone
     check e.tabBuffer(fileWin).fullPathString == other
-    check helpWin.mode == EditorMode.Help
+    check helpWin.modeState.kind == mskHelp
 
 suite "Split viewer - tab line":
   test "the viewer's window marks no tab current":
@@ -1050,7 +1048,7 @@ suite "Split viewer - a split made from a listing starts where the tab was":
 
     let dupWin = e.activeWindow
     require dupWin != helpWin
-    check dupWin.mode == EditorMode.Help
+    check dupWin.modeState.kind == mskHelp
     check dupWin.viewerEntry.get.placement == vpVSplit
     check dupWin.tabBufferId == helpWin.tabBufferId
     check e.bufferById(dupWin.tabBufferId).isSome
@@ -1172,7 +1170,7 @@ suite "Split viewer - with the FileTree sidebar":
 
     check e.windowManager.windows.len == 1
     check e.activeWindow == win
-    check win.mode == EditorMode.Help
+    check win.modeState.kind == mskHelp
     check win.fixedWidth.isNone
 
   test ":vsplit in a viewer opened from a lone sidebar splits it":
@@ -2190,26 +2188,26 @@ suite "Tab commands from the FileTree sidebar":
 suite ":bd in every viewer":
   # `:bd` goes through the quit: without it `deleteCurrentBuffer` still closes
   # the viewer, but none of the quit's own work runs.
-  for (entry, mode, quit) in [
-    (hrEnterFiler, EditorMode.Filer, hrFilerQuit),
-    (hrEnterHelpViewer, EditorMode.Help, hrHelpViewerQuit),
-    (hrEnterLogViewer, EditorMode.LogViewer, hrLogViewerQuit),
-    (hrEnterBufferManager, EditorMode.BufferManager, hrBufferManagerQuit),
-    (hrEnterBookmarkManager, EditorMode.BookmarkManager, hrBookmarkManagerQuit),
-    (hrEnterBackupManager, EditorMode.BackupManager, hrBackupManagerQuit),
-    (hrEnterRecoveryManager, EditorMode.RecoveryManager, hrRecoveryManagerQuit),
-    (hrRecentFile, EditorMode.RecentFile, hrRecentFileQuit),
-    (hrDebug, EditorMode.Debug, hrDebugViewerQuit),
-    (hrConfig, EditorMode.Config, hrConfigQuit),
+  for (entry, kind, quit) in [
+    (hrEnterFiler, mskFiler, hrFilerQuit),
+    (hrEnterHelpViewer, mskHelp, hrHelpViewerQuit),
+    (hrEnterLogViewer, mskLogViewer, hrLogViewerQuit),
+    (hrEnterBufferManager, mskBufferManager, hrBufferManagerQuit),
+    (hrEnterBookmarkManager, mskBookmarkManager, hrBookmarkManagerQuit),
+    (hrEnterBackupManager, mskBackupManager, hrBackupManagerQuit),
+    (hrEnterRecoveryManager, mskRecoveryManager, hrRecoveryManagerQuit),
+    (hrRecentFile, mskRecentFile, hrRecentFileQuit),
+    (hrDebug, mskDebug, hrDebugViewerQuit),
+    (hrConfig, mskConfig, hrConfigQuit),
   ]:
-    test "closes " & $mode & " and keeps the buffer it covers":
+    test "closes " & kind.viewName & " and keeps the buffer it covers":
       let (e, path) = editorOnFile("moe_bd_every_viewer.txt")
       defer:
         removeFile(path)
       let buffer = e.activeBuffer()
       let buffersBefore = e.buffers.len
       e.run(HandlerResult(kind: entry))
-      require e.activeWindow.modeState.kind == modeStateKind(mode)
+      require e.activeWindow.modeState.kind == kind
       check e.activeWindow.viewerQuit().get.kind == quit
 
       e.run(HandlerResult(kind: hrBufferDelete, forceBufferDelete: true))
@@ -2220,21 +2218,20 @@ suite ":bd in every viewer":
       check e.currentMode == EditorMode.Normal
       check e.buffers.len == buffersBefore
 
-  for (mode, quit) in [
-    (EditorMode.References, hrReferencesQuit),
-    (EditorMode.DocumentSymbol, hrDocumentSymbolQuit),
+  for (kind, quit) in [
+    (mskReferences, hrReferencesQuit), (mskDocumentSymbol, hrDocumentSymbolQuit)
   ]:
-    test "closes " & $mode & " and keeps the buffer it covers":
+    test "closes " & kind.viewName & " and keeps the buffer it covers":
       let (e, path) = editorOnFile("moe_bd_every_lsp_viewer.txt")
       defer:
         removeFile(path)
       let buffer = e.activeBuffer()
       let state =
-        if mode == EditorMode.References:
+        if kind == mskReferences:
           ModeState(kind: mskReferences)
         else:
           ModeState(kind: mskDocumentSymbol)
-      require e.enterViewerMode(mode, state, newTextBuffer("x"), vpInPlace).isOk
+      require e.enterViewerMode(kind, state, newTextBuffer("x"), vpInPlace).isOk
       check e.activeWindow.viewerQuit().get.kind == quit
 
       e.run(HandlerResult(kind: hrBufferDelete))

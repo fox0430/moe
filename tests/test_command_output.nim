@@ -79,10 +79,7 @@ proc editingConfigWindow(e: Editor): ConfigModeState =
   ## Focus a Config window with an edit in progress.
   result = newConfigModeState(e.config)
   require e.enterViewerMode(
-    EditorMode.Config,
-    ModeState(kind: mskConfig, config: result),
-    newTextBuffer(""),
-    vpVSplit,
+    mskConfig, ModeState(kind: mskConfig, config: result), newTextBuffer(""), vpVSplit
   ).isOk
   for i, item in result.items:
     if item.kind == cvkInt:

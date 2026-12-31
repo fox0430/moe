@@ -2265,7 +2265,7 @@ when not defined(moe.embedded):
       win.viewport.leftCell = 0
 
 proc shownMode*(win: EditorWindow): EditorMode =
-  ## The mode the status line names: Terminal-Normal is Terminal's to users.
+  ## The mode `win` is in to users: Terminal-Normal is Terminal's.
   when defined(moe.embedded):
     win.mode
   else:
@@ -2274,9 +2274,12 @@ proc shownMode*(win: EditorWindow): EditorMode =
     else:
       win.mode
 
-const ListingKinds* =
-  {low(ModeStateKind) .. high(ModeStateKind)} - {mskNone, mskTerminal}
-  ## The states of a window that shows a listing rather than a buffer's text.
+proc statusMode*(win: EditorWindow): StatusMode =
+  ## What the status line of `win` shows it by.
+  StatusMode(
+    mode: win.shownMode,
+    view: if win.modeState.kind in NormalModeViews: win.modeState.kind else: mskNone,
+  )
 
 proc showsListing*(win: EditorWindow): bool =
   ## Whether `win` shows a listing, whatever its mode.
@@ -2316,32 +2319,9 @@ proc jumpHere*(s: EditorState): JumpPosition =
   ## Where the active window stands, for a jump from it.
   s.activeWindow.jumpHere
 
-proc modeStateKind*(mode: EditorMode): ModeStateKind =
-  ## Map an `EditorMode` to the `ModeStateKind` it expects on `EditorWindow`.
-  ## Modes that do not own per-window state (Normal/Insert/Visual/... and
-  ## the Command/Replace/Search overlay modes) return
-  ## `mskNone`.
-  case mode
-  of EditorMode.Filer: mskFiler
-  of EditorMode.FileTree: mskFileTree
-  of EditorMode.LogViewer: mskLogViewer
-  of EditorMode.Help: mskHelp
-  of EditorMode.BufferManager: mskBufferManager
-  of EditorMode.BookmarkManager: mskBookmarkManager
-  of EditorMode.BackupManager: mskBackupManager
-  of EditorMode.RecoveryManager: mskRecoveryManager
-  of EditorMode.DiffViewer: mskDiffViewer
-  of EditorMode.Debug: mskDebug
-  of EditorMode.Config: mskConfig
-  of EditorMode.References: mskReferences
-  of EditorMode.DocumentSymbol: mskDocumentSymbol
-  of EditorMode.CallHierarchy: mskCallHierarchy
-  of EditorMode.RecentFile: mskRecentFile
-  of EditorMode.Terminal: mskTerminal
-  else: mskNone
-
 proc viewerMode*(kind: ModeStateKind): EditorMode =
-  ## The mode a window showing a listing of `kind` is in.
+  ## The mode a window showing a listing of `kind` starts in: Normal for one
+  ## without a mode of its own.
   for mode in EditorMode:
     if mode.modeStateKind == kind:
       return mode
