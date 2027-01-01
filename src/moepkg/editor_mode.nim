@@ -143,7 +143,7 @@ proc finalizeModeForFocusMove*(e: Editor, typesOn = true) =
       # The finalizer leaves the cursor alone; Insert/Replace parks it one left.
       e.activeWindow.adjustCursorAfterInsertExit()
 
-  e.state.leaveVisual()
+  e.activeWindow.dropSelection()
 
   e.state.pendingInput.cancelAll(e.keyRouter.registry)
 
@@ -157,6 +157,23 @@ proc finalizeModeForFocusMove*(e: Editor, typesOn = true) =
   e.state.previousMode = e.state.mode
   if e.state.mode.isFileEditMode:
     e.state.mode = EditorMode.Normal
+
+proc suspendTypingForSelection*(e: Editor) =
+  ## Leave the mode for a selection the mouse starts. Insert resumes after the
+  ## Visual command, as Vim's do_mouse puts a Ctrl-o in front of it. Replace
+  ## ends, as only Insert can resume, and so does what waits for another window.
+  if e.state.mode == EditorMode.Insert:
+    if not e.handlerManager.isNil:
+      e.handlerManager.insertHandler.closeInsertPopups()
+    let suspended = suspendInsert(e.activeBuffer, e.state)
+    if suspended.isOk:
+      # The selection places the cursor, not where Insert was left.
+      e.state.insertResumeLineEnd = none(int)
+      e.state.mode = EditorMode.Normal
+      if suspended.get.len > 0:
+        e.state.statusMessage = suspended.get
+  # Also a session that could not commit, which it reports.
+  e.finalizeModeForFocusMove(typesOn = false)
 
 proc takesTyping(win: EditorWindow): bool =
   ## Whether Insert or Replace can go on in `win`: it shows its own text, of a

@@ -352,6 +352,12 @@ A macro may run itself, as `@a` at the end of register `a`. It goes on until a k
 <details open>
   <summary>Visual Selection</summary>
 
+With the mouse on (`mouse = true` under `[Standard]` in the configuration file,
+or `:set mouse`), drag to select text. A double click selects a word, a triple
+click a line and a fourth click starts a block; dragging on extends the selection.
+A selection made in Insert mode goes back to Insert after the command on it.
+A macro recorded with a mouse selection stops there when played.
+
 <!-- AUTO-GEN:start VisualMode -->
 | Keys | Description |
 |:---|:---|

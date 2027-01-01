@@ -259,8 +259,8 @@ let Invariants = @[
     match: matchEndTyping,
     allow: @[
       # `parkTyping` and `finalizeModeForFocusMove` end it through `endTyping`;
-      # the latter parks too.
-      ("moepkg/editor_mode.nim", 3),
+      # the latter parks too. A mouse selection ends in it what it cannot suspend.
+      ("moepkg/editor_mode.nim", 4),
       # The focus leaves the window (`parkTyping`), and moves to another, in the
       # tab page, in another one, or in one opened for a new window or for the
       # active window itself (`finalizeModeForFocusMove`).
@@ -271,8 +271,6 @@ let Invariants = @[
       ("moepkg/viewer_mode.nim", 1),
       # The focus moves (`finalizeModeForFocusMove`): to a buffer's window,
       ("moepkg/editor_buffers.nim", 1),
-      # by a click or a drag,
-      ("moepkg/handler.nim", 1),
       # or by a window command, closing the tab page included.
       ("moepkg/command_handlers/window_ops.nim", 3),
     ],

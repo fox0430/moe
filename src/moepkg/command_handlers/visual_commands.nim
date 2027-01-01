@@ -158,14 +158,6 @@ proc selectionStart*(
   of vskChar:
     sel.getSelectionRange()[0]
 
-proc selectionTop*(
-    buffer: TextBuffer, sel: VisualSelection, tabStop: int
-): BufferPosition =
-  ## Where an operator over `sel` leaves the cursor: where it starts, but on the
-  ## line's last character at most, as in Normal mode.
-  result = buffer.selectionStart(sel, tabStop)
-  clampCursorToLastChar(result, buffer.getLine(result.line).charLen)
-
 proc openCommandLine*(buffer: TextBuffer, state: EditorState, after = "") =
   ## Open the command line. From Visual mode it starts as the range of the
   ## selected lines, as Vim's op_colon, with `after` behind it.
@@ -173,10 +165,10 @@ proc openCommandLine*(buffer: TextBuffer, state: EditorState, after = "") =
   if not sel.active:
     state.enterCommandOverlay()
     return
-  let top = buffer.selectionTop(sel, state.tabStop)
+  let top = buffer.selectionStart(sel, state.tabStop)
   # Leaving Visual saves the area `'<` and `'>` name, so the cursor moves after.
   state.leaveVisual()
-  state.cursor = top
+  state.placeAfterCommand(buffer, top)
   state.enterCommandOverlay("'<,'>" & after)
 
 proc visualFilter*(buffer: TextBuffer, state: EditorState) =
@@ -200,7 +192,7 @@ proc visualYank*(
       sel = sel.forVisop(vbKeep)
     state.registers.storeYanked(register, buffer.selectedRegister(sel, state.tabStop))
     state.lightYank(buffer, sel, register)
-    state.cursor = buffer.selectionTop(sel, state.tabStop)
+    state.placeAfterCommand(buffer, buffer.selectionStart(sel, state.tabStop))
     state.statusMessage = ""
     state.leaveVisual()
 
@@ -276,7 +268,6 @@ proc deleteBlockSelection(
   state.cursor = area.topLeft
   if first.textLen > 0:
     state.cursor.column = first.textCol + first.startSpaces
-  clampCursorToLastChar(state.cursor, buffer.getLine(area.firstLine).charLen)
   ok(())
 
 proc deleteLineSelection(
@@ -361,11 +352,7 @@ proc visualDelete*(
   if state.cursor.line >= buffer.len:
     state.cursor.line = max(0, buffer.len - 1)
   if buffer.len > 0:
-    let line = buffer.getLine(state.cursor.line)
-    if line.charLen > 0:
-      state.cursor.column = min(state.cursor.column, line.charLen - 1)
-    else:
-      state.cursor.column = 0
+    state.placeAfterCommand(buffer, state.cursor)
 
   state.statusMessage = ""
   state.leaveVisual()
@@ -462,8 +449,7 @@ proc applyVisualTextTransform(
           ),
       )
       # Vim leaves the cursor on the block's top left.
-      state.cursor = area.topLeft
-      clampCursorToLastChar(state.cursor, buffer.getLine(area.firstLine).charLen)
+      state.placeAfterCommand(buffer, area.topLeft)
     of vskLine:
       let
         startLine = min(sel.start.line, sel.current.line)
@@ -618,8 +604,7 @@ proc visualAddToNumbers*(
         if progressive:
           amount += delta
 
-    state.cursor = undoCursor(sel, area)
-    clampCursorToLastChar(state.cursor, buffer.getLine(state.cursor.line).charLen)
+    state.placeAfterCommand(buffer, undoCursor(sel, area))
   failedVisualEdit(state, txr)
 
   state.statusMessage = ""
@@ -779,6 +764,7 @@ proc visualChange*(
         # Typing starts where the block was, past the last character when the
         # block reached the line's end, as Vim's op_change.
         let lineBefore = buffer.getLine(startLine)
+        clampCursorToLastChar(state.cursor, lineBefore.charLen)
         if area.topLeft.column > state.cursor.column and lineBefore.len > 0:
           state.cursor.column.inc
         state.editState.visualBlockInsertContext = some(
@@ -932,6 +918,7 @@ proc visualPaste*(
     case sel.kind
     of vskBlock:
       checkPasteErr(deleteBlockSelection(buffer, state, cells, deleted))
+      clampCursorToLastChar(state.cursor, buffer.getLine(cells.firstLine).charLen)
       forward = state.cursor.column < cells.topLeft.column
       blockEnd = endLine
       if source.kind == rkLines and not before:
@@ -1060,8 +1047,7 @@ proc visualSurround*(buffer: TextBuffer, state: EditorState, ch: string) =
               openChar & taken & closeChar,
           ),
         )
-        state.cursor = area.topLeft
-        clampCursorToLastChar(state.cursor, buffer.getLine(area.firstLine).charLen)
+        state.placeAfterCommand(buffer, area.topLeft)
 
       if sel.kind != vskBlock:
         state.cursor = selStart

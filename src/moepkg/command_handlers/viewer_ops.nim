@@ -374,7 +374,7 @@ proc processViewerResult*(e: Editor, r: HandlerResult): bool =
     if shown.viewerEntry.isSome and shown.viewerEntry.get.kind == mskBufferManager and
         shown.modeState.kind == mskBufferManager:
       # Its rows follow the buffers (`syncBufferListings`): nothing to reopen.
-      e.state.leaveVisual()
+      e.activeWindow.dropSelection()
       return true
     let bmState = newBufferManagerState()
     bmState.updateEntries(e.getBufferInfos(e.commandTab().id))

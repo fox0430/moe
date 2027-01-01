@@ -99,8 +99,12 @@ suite "Mode message":
 
   test "a drag replaces a message that came after the press":
     let e = editorAfter("")
+    e.config.standard.mouse = true
+    e.state.showTabLine = false
+    let vp = e.activeWindow.viewport
+    require e.handlePointerInput(initPointerInput(vp.y, vp.x + 6))
     e.state.statusMessage = "hey"
-    e.enterPointerVisualMode(psgCharacter)
+    check e.handlePointerInput(initPointerInput(vp.y, vp.x + 9, action = paDrag))
     check e.commandLine == "-- VISUAL --"
 
   test "a prompt takes its place":

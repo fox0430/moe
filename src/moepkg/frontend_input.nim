@@ -23,8 +23,10 @@
 ## view coordinates before constructing these values. Positive
 ## `deltaPhysicalRows` scrolls toward later buffer lines; negative values scroll
 ## toward earlier lines. A primary-button drag creates a character selection;
-## double- and triple-click gestures select by word and line. Shift-primary
-## extends from the existing selection anchor or caret.
+## a double click selects by word, a triple by line, and a fourth click starts a
+## block. A fifth counts as a single one again, so a frontend can pass the
+## host's `clickCount` as it is. Shift-primary extends from the existing
+## selection anchor or caret.
 
 import key_bindings/registry
 export registry.KeyModifier

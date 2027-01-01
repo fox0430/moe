@@ -32,8 +32,8 @@ import
     editor, modes, buffer, logger, types, primitives, syntax_checker,
     command_completion, key_bindings, key_router, command_registry, command_line,
     editor_window_state, pending_input, macro_recording, insert_record, wanted_column,
-    search_ops, editor_open, prompt_line, editor_window_layout, config_sources,
-    hit_enter,
+    search_ops, editor_open, editor_mode, prompt_line, editor_window_layout,
+    config_sources, hit_enter,
   ]
 import
   backup_ops, config_ops, debug_ops, editor_ops, file_ops, handler_result,
@@ -640,6 +640,7 @@ proc settleInsertResume*(e: Editor) =
   # Vim resumes Insert silently in a buffer it cannot change, so the command's
   # message stays; Insert cannot hold such a buffer here.
   if state.mode != EditorMode.Normal or e.activeBuffer.readOnly:
+    state.giveUpInsertResume()
     return
   # Vim resumes past the end of the line if the cursor is on its last character
   # and either Ctrl-o left that line there (ins_at_eol) or the column vertical
@@ -813,6 +814,17 @@ proc playbackClick(e: Editor, row, cell: int): ReplayOutcome =
     e.state.pendingInput.cancelAll(e.keyRouter.registry)
   if result != roQuit:
     e.settleInsertResume()
+
+proc playbackSelection(e: Editor): ReplayOutcome =
+  ## Stop the playback in Normal mode. What comes next is typed by a user who
+  ## has not seen the selection, so Insert does not resume.
+  e.state.statusMessage = ""
+  if not e.state.hasOverlay:
+    e.suspendTypingForSelection()
+  e.state.giveUpInsertResume()
+  if e.state.statusMessage.len == 0:
+    e.state.statusMessage = "Cannot replay a mouse selection in a macro"
+  roAbort
 
 proc runExecLine(e: Editor, queued: QueuedKey): ReplayOutcome =
   ## Run `@:`'s line, with its repeats after it, unless the host takes it.
@@ -1333,6 +1345,8 @@ proc runQueued(
     e.playbackBreak()
   of qkClick:
     e.playbackClick(queued.row, queued.cell)
+  of qkSelection:
+    e.playbackSelection()
   of qkError:
     if queued.message.len > 0:
       e.state.statusMessage = queued.message

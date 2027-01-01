@@ -114,6 +114,15 @@ proc recordClick*(m: var MacroState, row, cell: int) =
   if m.recording.isSome and m.recording.get.keys.len > 0:
     m.recording.get.addOutsideRead(clickMark(row, cell))
 
+const SelectionMark* = "<InputSelection>"
+  ## Recorded where the mouse selected text. The playback stops there
+  ## in Normal mode: the keys after it would act on other text. No key, as `BreakMark`.
+
+proc recordSelection*(m: var MacroState) =
+  ## Also before the first recorded key, which acts on the selection.
+  if m.recording.isSome:
+    m.recording.get.addOutsideRead(SelectionMark)
+
 proc stopRecording*(m: var MacroState, afterCtrlO: bool) =
   ## Save the session into its register, without the keys the read of the
   ## key that stops it took, as Vim's get_recorded.

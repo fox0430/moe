@@ -60,6 +60,9 @@ type
       ## Where a register's recording had an input that is not a key, which
       ## ended the command before it.
     qkClick ## A click a register's recording ended a waiting operator with
+    qkSelection
+      ## Where a register's recording had the mouse select, which stops the
+      ## replays there
     qkError ## What a register cannot run, which stops the replays there
     qkRegister ## A register `@x` runs, which puts its inputs in front once read
     qkExecLine ## The `:` line `@:` runs
@@ -75,7 +78,7 @@ type
     case kind*: QueuedKind
     of qkKey:
       input*: KeyInput
-    of qkBreak:
+    of qkBreak, qkSelection:
       discard
     of qkClick:
       row*, cell*: int

@@ -954,6 +954,7 @@ type
     ## prevent a drag from applying an anchor to another window, in any tab
     ## page, or to a newly shown buffer.
     active*: bool
+    row*, column*: int ## The cell of the press or the last drag
     window*: EditorWindow
     bufferId*: BufferId
     anchorFirst*: BufferPosition
@@ -961,6 +962,19 @@ type
     granularity*: PointerSelectionGranularity
     extendMode*: bool
     selectionStarted*: bool
+
+  ClickedView* = object ## What the window under a press showed then
+    window*: EditorWindow ## nil off every window
+    topLine*, topWrapOffset*, leftCell*: int
+
+  PointerClicks* = object
+    ## The primary-button presses in a row on one cell, for a frontend whose
+    ## events do not count them.
+    row*, column*: int ## The cell of the last press
+    modifiers*: set[key_combo_types.KeyModifier] ## Held at the last press
+    view*: ClickedView
+    count*: Natural ## Zero once something else came between
+    at*: MonoTime ## When the last press came
 
   SnippetStop* = object ## A tabstop of an active snippet, in buffer coordinates
     num*: int # Tabstop number; 0 is the final stop
@@ -1262,6 +1276,7 @@ type
     editState*: EditState # Edit operation state (motions, repeat, etc.)
     pointerSelection*: PointerSelectionGesture
       ## Primary-button gesture currently owned by the editor.
+    pointerClicks*: PointerClicks
     yankHighlight*: Option[YankHighlight] ## See yank_highlight.nim
     snippetSession*: SnippetSession # Snippet tabstop cycling state (Insert mode)
     config*: EditorConfig ## Aliases `Editor.config`; never reassigned.
@@ -1823,14 +1838,25 @@ proc settleWantedColumn*(win: EditorWindow, ranIn: bool) =
   if edited or win.cursor != since.cursor or win.buffer != since.buffer:
     win.preferredColumn = -1
 
-proc setMode*(win: EditorWindow, m: EditorMode) =
+proc clampToLine(win: EditorWindow, pastEnd: bool) =
+  ## Keep the cursor on its line, at most right after the last character with
+  ## `pastEnd` and on it without.
+  if not win.buffer.isNil and win.cursor.line < win.buffer.len:
+    let lineLen = win.buffer.getLineLen(win.cursor.line)
+    if pastEnd:
+      win.cursor.column = min(win.cursor.column, lineLen)
+    else:
+      win.cursor.clampCursorToLastChar(lineLen)
+
+proc setMode*(win: EditorWindow, m: EditorMode, pastEnd = false) =
   ## Set the window's mode. Entering a Visual mode from outside starts the
   ## selection at the cursor, so no entry path can resume a stale anchor.
   ## Entering Insert or Replace and leaving Visual take the column vertical
   ## moves want from the cursor again, as Vim's edit() and Esc do, and start
   ## the typed text there. Leaving Visual saves the selection for `gv`, as Vim
   ## does, and for a mode other than Insert or Replace brings the cursor back
-  ## onto the line, off the end `$` left it at.
+  ## onto the line, off the end `$` left it at unless `pastEnd`. The focused
+  ## window's mode is set through the editor's, which knows whether it may stay.
   let leavingVisual = win.mode.isVisualAllMode and not m.isVisualAllMode
   let entersInsert =
     m in {EditorMode.Insert, EditorMode.Replace} and
@@ -1847,9 +1873,8 @@ proc setMode*(win: EditorWindow, m: EditorMode) =
   if leavingVisual or entersInsert:
     win.preferredColumn = -1
   win.mode = m
-  if leavingVisual and m notin {EditorMode.Insert, EditorMode.Replace} and
-      not win.buffer.isNil and win.cursor.line < win.buffer.len:
-    win.cursor.clampCursorToLastChar(win.buffer.getLineLen(win.cursor.line))
+  if leavingVisual and m notin {EditorMode.Insert, EditorMode.Replace}:
+    win.clampToLine(pastEnd)
 
 func modeAfterVisual(win: EditorWindow): EditorMode =
   ## The mode Visual was entered from. Never another Visual mode, which would
@@ -1861,8 +1886,9 @@ func modeAfterVisual(win: EditorWindow): EditorMode =
   else:
     win.previousMode
 
-proc leaveVisual*(win: EditorWindow) =
-  ## Return to the mode Visual was entered from, which ends the selection.
+proc dropSelection*(win: EditorWindow) =
+  ## End the selection of a window that is left or shows something else, with
+  ## its cursor on the line. A command ends it with `leaveVisual`.
   if win.mode.isVisualAllMode:
     win.setMode(win.modeAfterVisual)
 
@@ -1898,12 +1924,59 @@ proc redrawRows*(win: EditorWindow, fresh: TextBuffer): ListingRows =
     result.followTop(win.viewport.topLine, win.viewport.topWrapOffset)
   win.moveCursorKeepingWanted(win.placeNow(result, win.cursor))
 
+proc resumesInsert*(state: EditorState): bool =
+  ## True while Insert waits to resume after Ctrl-o.
+  state.insertResume != irNone
+
 proc `mode=`*(s: EditorState, m: EditorMode) =
-  ## Set current mode on the active window
-  s.activeWindow.setMode(m)
+  ## Set current mode on the active window. While Insert waits, a cursor past
+  ## the end stays there when Visual ends, where Insert then resumes.
+  s.activeWindow.setMode(m, pastEnd = s.resumesInsert)
+
+proc restsPastLineEnd*(state: EditorState): bool =
+  ## Whether the cursor may rest past the last character: where the mode lets
+  ## it, and while Insert waits to resume, as Vim's check_cursor_col.
+  state.mode.restsPastLineEnd or state.resumesInsert
+
+proc clampAfterCommand*(
+    state: EditorState, cursor: var BufferPosition, lineCharLen: int
+) =
+  ## Keep `cursor` on the line for the Normal mode a command ends in. While
+  ## Insert waits, it may rest past the end, where Insert then resumes.
+  if state.resumesInsert:
+    cursor.column = min(cursor.column, lineCharLen)
+  else:
+    cursor.clampCursorToLastChar(lineCharLen)
+
+proc placeAfterCommand*(
+    state: EditorState, buffer: TextBuffer, position: BufferPosition
+) =
+  ## Put the cursor where a command on `buffer` leaves it: `position`, kept on
+  ## the line by `clampAfterCommand`.
+  state.activeWindow.cursor = position
+  state.clampAfterCommand(state.activeWindow.cursor, buffer.getLineLen(position.line))
+
+proc settleLeftWindow*(state: EditorState, win: EditorWindow) =
+  ## `win` loses the focus, or something else covers its text. Insert does not
+  ## resume there, so a cursor waiting for it past the end goes back onto the
+  ## line.
+  win.dropSelection()
+  if state.resumesInsert and win.mode == EditorMode.Normal:
+    win.clampToLine(pastEnd = false)
 
 proc leaveVisual*(s: EditorState) =
-  s.activeWindow.leaveVisual()
+  ## End the selection as a command does: return to the mode Visual was entered
+  ## from. `settleLeftWindow` brings a cursor left past the end back if the
+  ## command moves to another window.
+  if s.mode.isVisualAllMode:
+    s.mode = s.activeWindow.modeAfterVisual
+
+proc giveUpInsertResume*(s: EditorState) =
+  ## Insert does not resume, so a cursor waiting for it past the end goes back
+  ## onto the line.
+  s.insertResume = irNone
+  if s.mode == EditorMode.Normal:
+    s.activeWindow.clampToLine(pastEnd = false)
 
 proc previousMode*(s: EditorState): EditorMode =
   ## Get previous mode from the active window
@@ -2056,10 +2129,6 @@ proc statusMessageLineCount*(state: EditorState): int =
 proc hasOverlay*(state: EditorState): bool =
   ## Check if an overlay is currently active
   state.overlay.isSome
-
-proc resumesInsert*(state: EditorState): bool =
-  ## True while Insert waits to resume after Ctrl-o.
-  state.insertResume != irNone
 
 proc endTypingWait*(state: EditorState) =
   ## A key or a paste runs as a command of the focused window, which shows

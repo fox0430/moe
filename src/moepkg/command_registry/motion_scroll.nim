@@ -25,7 +25,7 @@ import pkg/results
 
 import
   ../[
-    types, modes, motion, cursor_util, page_scroll, render_utils, visible_rows,
+    types, motion, cursor_util, page_scroll, render_utils, visible_rows,
     visual_selection, unicode_utils,
   ]
 import ../buffer/[core, fold]
@@ -80,11 +80,6 @@ proc scrollVisibleHeight(ctx: CommandContext): int =
 proc scrollRowLayout(ctx: CommandContext): RowLayout =
   ctx.motionController.rowLayout()
 
-proc restsPastLineEnd(ctx: CommandContext): bool =
-  ## As Vim's check_cursor_col, which also lets the cursor rest past the end
-  ## while Insert waits to resume after Ctrl-o (restart_edit).
-  ctx.state.mode.restsPastLineEnd or ctx.state.resumesInsert
-
 proc moveToCountLine(ctx: CommandContext) =
   ## With a count, move the cursor onto that line first, as Vim's nv_zet:
   ## the byte column stays where it can and vertical moves still aim for
@@ -99,7 +94,7 @@ proc moveToCountLine(ctx: CommandContext) =
   let byteOffset = ctx.buffer[ctx.cursor.line].charToBytePos(ctx.cursor.column)
   let to = BufferPosition(
     line: line,
-    column: ctx.buffer[line].charAtByteOffset(byteOffset, ctx.restsPastLineEnd),
+    column: ctx.buffer[line].charAtByteOffset(byteOffset, ctx.state.restsPastLineEnd),
   )
   ctx.state.activeWindow.moveCursorKeepingWanted(to)
 
@@ -116,7 +111,7 @@ proc scrollCursorLineTo(
     let lineLen = ctx.buffer[ctx.cursor.line].charLen
     ctx.cursor.column = min(
       ctx.cursor.column,
-      if ctx.restsPastLineEnd:
+      if ctx.state.restsPastLineEnd:
         lineLen
       else:
         max(0, lineLen - 1),

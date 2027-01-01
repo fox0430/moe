@@ -200,6 +200,18 @@ proc leaveInsertForCtrlO(state: EditorState, buffer: TextBuffer) =
     state.cursor.column = max(0, lineLen - 1)
   state.wanted = wanted
 
+proc suspendInsert*(buffer: TextBuffer, state: EditorState): Result[string, string] =
+  ## End the Insert session as Ctrl-o does, for one Normal command, and wait for
+  ## that to resume it (`settleInsertResume`). The caller takes the mode from
+  ## Insert. Nothing waits if the session cannot commit, so Insert does not
+  ## resume over the open transaction. The result is `finalizeInsertExit`'s.
+  let inChange = state.editState.typing.open
+  result = finalizeInsertExit(buffer, state, bieResume)
+  if result.isOk:
+    state.leaveInsertForCtrlO(buffer)
+    state.insertResume = irWaiting
+    state.insertResumeInChange = inChange
+
 proc leaveInsert*(
     manager: HandlerManager, editor: Editor, target = EditorMode.Normal
 ): HandlerResult =
@@ -309,18 +321,10 @@ proc handleInsertMode*(
               "",
         )
 
-      # Ctrl-o ends Insert for one Normal command, as Vim's does, and Insert
-      # resumes with a new session once it is done (settleInsertResume). A
-      # session that cannot commit leaves Insert as Escape does, cursor and
-      # all, without the wait, so Insert does not resume over the open
-      # transaction. The count is not typed again.
+      # A session that cannot commit leaves Insert as Escape does, cursor and
+      # all. The count is not typed again.
       if r.isCtrlOExit:
-        let inChange = state.editState.typing.open
-        let finalizeResult = finalizeInsertExit(buffer, state, bieResume)
-        if finalizeResult.isOk:
-          state.leaveInsertForCtrlO(buffer)
-          state.insertResume = irWaiting
-          state.insertResumeInChange = inChange
+        let finalizeResult = suspendInsert(buffer, state)
         return HandlerResult(
           kind: hrHandled,
           modeTransition: r.modeTransition,

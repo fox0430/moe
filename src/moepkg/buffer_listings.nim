@@ -71,7 +71,7 @@ proc redrawListing*(e: Editor, win: EditorWindow, fresh: TextBuffer) =
       # `gv` takes the selection up to its own end.
       let shown = win.cursor
       win.moveCursorKeepingWanted(win.placeNow(rows, selectionEnd))
-      win.leaveVisual()
+      win.dropSelection()
       if searching:
         win.cursor = shown
         win.cursor.clampCursorToLastChar(win.buffer.getLineLen(shown.line))

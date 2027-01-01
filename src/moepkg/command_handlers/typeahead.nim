@@ -130,7 +130,8 @@ proc isTyped(queued: QueuedKey): bool =
     queued.input.typed
   of qkPaste:
     true
-  of qkBreak, qkClick, qkError, qkRegister, qkExecLine, qkResumeInsert, qkRepeatInsert:
+  of qkBreak, qkClick, qkSelection, qkError, qkRegister, qkExecLine, qkResumeInsert,
+      qkRepeatInsert:
     false
 
 proc holdsMapped*(e: Editor): bool =
@@ -162,12 +163,19 @@ proc flushTypeahead*(e: Editor, flush: TypeaheadFlush) =
   let router = e.keyRouter
   router.held = 0
   router.mapExpandDepth = 0
-  var kept: seq[QueuedKey]
+  var
+    kept: seq[QueuedKey]
+    dropsResume = false
   while router.typeahead.len > 0:
     let queued = router.typeahead.popFirst()
     if flush == tfReplayed and queued.isTyped:
       kept.add queued
+    elif queued.kind == qkResumeInsert:
+      dropsResume = true
   router.putInTypeahead(kept)
+  if dropsResume and not e.state.resumesInsert:
+    # The cursor may still be past the end, where Insert would have resumed.
+    e.state.giveUpInsertResume()
   if flush == tfAll:
     discard e.endsHeldMapping()
 
@@ -208,6 +216,9 @@ proc registerInputs(keys: seq[string], depths: ReplayDepths): seq[QueuedKey] =
     if keyStr == BreakMark:
       result.add QueuedKey(kind: qkBreak, depths: depths)
       continue
+    if keyStr == SelectionMark:
+      result.add QueuedKey(kind: qkSelection, depths: depths)
+      return
     let click = parseClickMark(keyStr)
     if click.isSome:
       result.add QueuedKey(
