@@ -73,7 +73,7 @@ proc pollLspDocumentSymbols*(e: Editor) =
       let path = $activeBuffer.fullPath.get
       let symResult = parseDocumentSymbolsResponse(resultOpt.get)
       let viewerState = newDocumentSymbolViewerState(symResult, path)
-      let symbolCount = viewerState.itemCount()
+      let symbolCount = viewerState.items.len
 
       if symbolCount == 0:
         e.state.statusMessage = "No symbols found"

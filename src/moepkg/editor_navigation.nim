@@ -104,8 +104,7 @@ proc handleLspLocations*(
 ): bool =
   ## Handle LSP location results (shared by definition and references).
   ## `openWindow` makes the jump open a new vertical split window: directly
-  ## for a single location, or on item selection in the References viewer
-  ## when there are multiple.
+  ## for a single location, or from the list of them when there are multiple.
   ## Returns true if successful
   if locations.len == 0:
     e.state.statusMessage = "No " & title.toLowerAscii() & " found"
@@ -115,9 +114,9 @@ proc handleLspLocations*(
     # Single location - jump directly
     return e.jumpToLspLocation(locations[0], singularName, openWindow)
   else:
-    # Multiple locations - open References viewer mode. The URIs are
-    # server-sourced, so only well-formed local file URIs become jumpable
-    # items; anything else is dropped rather than opened on Enter.
+    # Multiple locations - list them. The URIs are server-sourced, so only
+    # well-formed local file URIs become jumpable items; anything else is
+    # dropped rather than opened on Enter.
     var items: seq[ReferenceItem] = @[]
     for loc in locations:
       let pathRes = lsp_service.validateLocalFileUri(loc.uri)
@@ -135,7 +134,6 @@ proc handleLspLocations*(
       e.state.statusMessage = "No local file locations found"
       return false
 
-    # Enter References mode
     let refState = newReferencesViewerState(items, title)
     refState.openWindowOnJump = openWindow
     let entered = e.enterViewerMode(
@@ -169,6 +167,11 @@ proc startLspLocationRequest(e: Editor, kind: LspLocationRequestKind): bool =
   ## Returns true if request was started successfully
   if not e.lsp.enabled:
     e.state.statusMessage = "LSP is not enabled"
+    return false
+
+  # A listing has no language, so the support check below would blame the server.
+  if e.activeWindow.showsListing:
+    e.state.statusMessage = "Not available in a listing"
     return false
 
   let kindName =

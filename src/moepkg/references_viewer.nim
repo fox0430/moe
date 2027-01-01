@@ -17,33 +17,34 @@
 #                                                                              #
 #[############################################################################]#
 
-## References viewer state management
-##
-## This module provides the data structures and operations for the references viewer mode.
-## Used to display and navigate LSP references, definitions, call hierarchy results.
-##
-## Selection/scroll navigation comes from the generic `ListViewer` base; only
-## the reference-specific construction and formatting live here.
+## The references: the locations an LSP request found, when there are several,
+## listed in Normal mode.
 
-import std/[strformat, strutils]
+import std/[options, sequtils, strformat, strutils]
 
-import buffer/core, list_viewer
+import buffer/core, unicode_utils
 import types/references_viewer_types
 
 export references_viewer_types
-export list_viewer
 
 proc newReferencesViewerState*(
     items: seq[ReferenceItem], title: string = "References"
 ): ReferencesViewerState =
-  ## Create a new references viewer state
-  ReferencesViewerState(items: items, selectedIndex: 0, title: title)
+  ReferencesViewerState(items: items, title: title)
+
+proc entryAt*(state: ReferencesViewerState, row: int): Option[ReferenceItem] =
+  if row in 0 ..< state.items.len:
+    some(state.items[row])
+  else:
+    none(ReferenceItem)
 
 proc formatLine*(item: ReferenceItem): string =
-  ## Format a reference item as a display line
-  fmt"{item.path} {item.line + 1} Line {item.column + 1} Col"
+  ## Format a location for display. The path is sanitized, as a line break in it
+  ## would take a second row.
+  fmt"{sanitizeForDisplay(item.path)} {item.line + 1} Line {item.column + 1} Col"
 
 proc createReferencesTextBuffer*(state: ReferencesViewerState): TextBuffer =
-  ## Create a TextBuffer from references for rendering via the normal view path
-  let header = "-- " & state.title.toUpperAscii() & " (" & $state.itemCount() & ") --"
-  state.toListTextBuffer(header, formatLine)
+  ## Create a TextBuffer from the locations, a row for each. It is named by what
+  ## they are.
+  result = newListingBuffer(state.items.map(formatLine).join("\n"))
+  result.displayName = some(state.title)

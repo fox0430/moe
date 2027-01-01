@@ -6144,8 +6144,8 @@ number = true
     check config.keyMapping.perView[mskBackupManager].len == 0
     check config.keyMapping.perView[mskDiffViewer].len == 0
     check config.keyMapping.perMode[Config].len == 0
-    check config.keyMapping.perMode[References].len == 0
-    check config.keyMapping.perMode[DocumentSymbol].len == 0
+    check config.keyMapping.perView[mskReferences].len == 0
+    check config.keyMapping.perView[mskDocumentSymbol].len == 0
     check config.keyMapping.perMode[CallHierarchy].len == 0
     check config.keyMapping.perView[mskRecentFile].len == 0
     check config.keyMapping.perMode[Debug].len == 0
@@ -6461,8 +6461,8 @@ number = true
     check config.keyMapping.perView[mskBackupManager].len == 1
     check config.keyMapping.perView[mskDiffViewer].len == 1
     check config.keyMapping.perMode[Config].len == 1
-    check config.keyMapping.perMode[References].len == 1
-    check config.keyMapping.perMode[DocumentSymbol].len == 1
+    check config.keyMapping.perView[mskReferences].len == 1
+    check config.keyMapping.perView[mskDocumentSymbol].len == 1
     check config.keyMapping.perMode[CallHierarchy].len == 1
     check config.keyMapping.perView[mskRecentFile].len == 1
     check config.keyMapping.perMode[Debug].len == 1
@@ -6481,8 +6481,8 @@ number = true
     check config.keyMapping.perView[mskBackupManager].len == 0
     check config.keyMapping.perView[mskDiffViewer].len == 0
     check config.keyMapping.perMode[Config].len == 0
-    check config.keyMapping.perMode[References].len == 0
-    check config.keyMapping.perMode[DocumentSymbol].len == 0
+    check config.keyMapping.perView[mskReferences].len == 0
+    check config.keyMapping.perView[mskDocumentSymbol].len == 0
     check config.keyMapping.perMode[CallHierarchy].len == 0
     check config.keyMapping.perView[mskRecentFile].len == 0
     check config.keyMapping.perMode[Debug].len == 0
@@ -6737,9 +6737,9 @@ suite "Config - saveConfigToToml with KeyMapping":
       KeyMappingEntry(rhs: "Escape", noremap: true)
     config.keyMapping.perMode[Config]["C-c"] =
       KeyMappingEntry(rhs: "Escape", noremap: true)
-    config.keyMapping.perMode[References]["C-c"] =
+    config.keyMapping.perView[mskReferences]["C-c"] =
       KeyMappingEntry(rhs: "Escape", noremap: true)
-    config.keyMapping.perMode[DocumentSymbol]["C-c"] =
+    config.keyMapping.perView[mskDocumentSymbol]["C-c"] =
       KeyMappingEntry(rhs: "Escape", noremap: true)
     config.keyMapping.perMode[CallHierarchy]["C-c"] =
       KeyMappingEntry(rhs: "Escape", noremap: true)
@@ -6765,8 +6765,8 @@ suite "Config - saveConfigToToml with KeyMapping":
     check loaded.keyMapping.perView[mskBackupManager].len == 1
     check loaded.keyMapping.perView[mskDiffViewer].len == 1
     check loaded.keyMapping.perMode[Config].len == 1
-    check loaded.keyMapping.perMode[References].len == 1
-    check loaded.keyMapping.perMode[DocumentSymbol].len == 1
+    check loaded.keyMapping.perView[mskReferences].len == 1
+    check loaded.keyMapping.perView[mskDocumentSymbol].len == 1
     check loaded.keyMapping.perMode[CallHierarchy].len == 1
     check loaded.keyMapping.perView[mskRecentFile].len == 1
     check loaded.keyMapping.perMode[Debug].len == 1

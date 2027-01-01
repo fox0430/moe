@@ -439,11 +439,11 @@ suite "HelpViewer - Mode sections (snapshot)":
     check state.texts.contains("s        - Toggle unified/side-by-side view")
     check state.texts.contains("q or Esc - Go back to the backup manager")
 
-  test "# References mode section is aligned to width 6":
+  test "# References section is aligned to the widest entry":
     let state = newHelpViewerState()
-    check state.texts.contains("# References mode")
-    check state.texts.contains("Enter  - Jump to the destination")
-    check state.texts.contains("Esc    - Quit References mode")
+    check state.texts.contains("# References")
+    check state.texts.contains("Enter    - Jump to the location under the cursor")
+    check state.texts.contains("q or Esc - Close the references")
 
   test "# Call hierarchy viewer mode section is aligned to width 6":
     let state = newHelpViewerState()

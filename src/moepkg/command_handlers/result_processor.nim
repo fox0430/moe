@@ -51,8 +51,7 @@ type LayerHook* = proc(e: Editor, keyCombo: KeyCombo): Option[ReplayOutcome] {.c
   ## not take the key; `some` = it took it, with its outcome. Wired from
   ## handler.nim to avoid an import cycle (the layers' handlers import here).
 
-const ModesNeedingContext =
-  {EditorMode.References, EditorMode.DocumentSymbol, EditorMode.CallHierarchy}
+const ModesNeedingContext = {EditorMode.CallHierarchy}
   ## Modes that need a payload (an LSP response); `mode_switch`
   ## to one of these is rejected rather than entered with no listing.
 

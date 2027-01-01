@@ -666,9 +666,9 @@ The legacy mode name `quickrun` (the QuickRun mode no longer exists) is still ac
 
 `[KeyMapping.Visual]`, `[KeyMapping.VisualLine]`, and `[KeyMapping.VisualBlock]` apply to the specific visual mode and override `VisualAll`. A command mapping in `[KeyMapping.Visual]` also runs in VisualLine and VisualBlock for keys they have no binding of their own for, such as `v`, `V` and `C-v`; a key sequence mapping does not.
 
-Special mode sections (`Filer`, `Config`, `References`, `DocumentSymbol`, `CallHierarchy`, `Debug`, `Terminal`) apply mappings to the corresponding special mode and override `All`.
+Special mode sections (`Filer`, `Config`, `CallHierarchy`, `Debug`, `Terminal`) apply mappings to the corresponding special mode and override `All`.
 
-The help, the log viewer, the buffer manager, the bookmark manager, the backup manager, its diff viewer, the recovery manager and the recent files are shown in Normal mode, so the keys of `[KeyMapping.Normal]` and `[KeyMapping.All]` work there too. `[KeyMapping.Help]`, `[KeyMapping.LogViewer]`, `[KeyMapping.BufferManager]`, `[KeyMapping.BookmarkManager]`, `[KeyMapping.BackupManager]`, `[KeyMapping.DiffViewer]`, `[KeyMapping.RecoveryManager]` and `[KeyMapping.RecentFile]` apply to Normal mode in that viewer only, as Vim's `<buffer>` mappings do, and override both. The viewers' own keys, `q`, `{` and `}` in the help, `q` and `r` in the log viewer, `q`, `Escape`, `Enter`, `o` and `D` in the buffer manager, `q`, `Escape`, `Enter` and `D` in the bookmark manager, `q`, `Enter`, `R`, `D` and `r` in the backup manager, `q`, `Escape`, `s` and `w` in the diff viewer, `q`, `R`, `x`, `D` and `r` in the recovery manager, and `q` and `Enter` in the recent files, also override both; only the viewer's own section changes them. A `noremap` key sequence, the default, reaches the viewer's own keys only from the viewer's own section: `"C-c" = "Escape"` in `[KeyMapping.All]` does not close the buffer manager, but in `[KeyMapping.BufferManager]` it does.
+The help, the log viewer, the buffer manager, the bookmark manager, the backup manager, its diff viewer, the recovery manager, the recent files, the references and the document symbols are shown in Normal mode, so the keys of `[KeyMapping.Normal]` and `[KeyMapping.All]` work there too. `[KeyMapping.Help]`, `[KeyMapping.LogViewer]`, `[KeyMapping.BufferManager]`, `[KeyMapping.BookmarkManager]`, `[KeyMapping.BackupManager]`, `[KeyMapping.DiffViewer]`, `[KeyMapping.RecoveryManager]`, `[KeyMapping.RecentFile]`, `[KeyMapping.References]` and `[KeyMapping.DocumentSymbol]` apply to Normal mode in that viewer only, as Vim's `<buffer>` mappings do, and override both. The viewers' own keys, `q`, `{` and `}` in the help, `q` and `r` in the log viewer, `q`, `Escape`, `Enter`, `o` and `D` in the buffer manager, `q`, `Escape`, `Enter` and `D` in the bookmark manager, `q`, `Enter`, `R`, `D` and `r` in the backup manager, `q`, `Escape`, `s` and `w` in the diff viewer, `q`, `R`, `x`, `D` and `r` in the recovery manager, `q` and `Enter` in the recent files, and `q`, `Escape` and `Enter` in the references and the document symbols, also override both; only the viewer's own section changes them. A `noremap` key sequence, the default, reaches the viewer's own keys only from the viewer's own section: `"C-c" = "Escape"` in `[KeyMapping.All]` does not close the buffer manager, but in `[KeyMapping.BufferManager]` it does.
 
 `[KeyMapping.Command]` applies to every line you type into, as Vim's `cmap` does: the `:` command line, the `/` and `?` search line, and the LSP rename prompt.
 
@@ -729,12 +729,6 @@ It only saves you from writing the key in every mapping. Like the mappings, it i
 [KeyMapping.Config]
 "C-c" = "Escape"
 
-[KeyMapping.References]
-"C-c" = "Escape"
-
-[KeyMapping.DocumentSymbol]
-"C-c" = "Escape"
-
 [KeyMapping.CallHierarchy]
 "C-c" = "Escape"
 
@@ -774,6 +768,14 @@ It only saves you from writing the key in every mapping. Like the mappings, it i
 
 # Normal mode in the recent files only
 [KeyMapping.RecentFile]
+"C-c" = "viewer-quit"
+
+# Normal mode in the references only
+[KeyMapping.References]
+"C-c" = "viewer-quit"
+
+# Normal mode in the document symbols only
+[KeyMapping.DocumentSymbol]
 "C-c" = "viewer-quit"
 ```
 
@@ -1071,6 +1073,13 @@ In a visual mode, `switch-to-visual`, `switch-to-visual-line` and `switch-to-vis
 | Command | Description |
 |:----|:----|
 | recent-file-select | Open the file under the cursor in the recent files |
+
+##### References and document symbols
+
+| Command | Description |
+|:----|:----|
+| references-select | Jump to the location under the cursor in the references |
+| document-symbols-select | Jump to the symbol under the cursor in the document symbols |
 
 ##### Log viewer
 
@@ -2683,12 +2692,12 @@ italic, and `declaration` and `definition` in bold. The others change nothing.
 | statusLineConfigMode | Status line in Configuration mode (active) |
 | statusLineConfigModeLabel | Status line mode label in Configuration mode |
 | statusLineConfigModeInactive | Status line in Configuration mode (inactive) |
-| statusLineReferencesMode | Status line in References mode (active) |
-| statusLineReferencesModeLabel | Status line mode label in References mode |
-| statusLineReferencesModeInactive | Status line in References mode (inactive) |
-| statusLineDocumentSymbolMode | Status line in Document symbol mode (active) |
-| statusLineDocumentSymbolModeLabel | Status line mode label in Document symbol mode |
-| statusLineDocumentSymbolModeInactive | Status line in Document symbol mode (inactive) |
+| statusLineReferencesMode | Status line in the references (active) |
+| statusLineReferencesModeLabel | Status line mode label in the references |
+| statusLineReferencesModeInactive | Status line in the references (inactive) |
+| statusLineDocumentSymbolMode | Status line in the document symbols (active) |
+| statusLineDocumentSymbolModeLabel | Status line mode label in the document symbols |
+| statusLineDocumentSymbolModeInactive | Status line in the document symbols (inactive) |
 | statusLineCallHierarchyMode | Status line in Call hierarchy mode (active) |
 | statusLineCallHierarchyModeLabel | Status line mode label in Call hierarchy mode |
 | statusLineCallHierarchyModeInactive | Status line in Call hierarchy mode (inactive) |
@@ -2876,8 +2885,8 @@ italic, and `declaration` and `definition` in bold. The others change nothing.
 | diffViewerFiller | Diff viewer: empty filler for side-by-side |
 | recentFileMissing | Recent files: missing file entry |
 | debugViewerSectionHeader | Debug viewer: section header |
-| referencesViewerHeader | References viewer: header |
-| documentSymbolViewerHeader | Document symbol viewer: header |
+| referencesViewerHeader | References viewer: header (unused) |
+| documentSymbolViewerHeader | Document symbol viewer: header (unused) |
 | callHierarchyViewerHeader | Call hierarchy viewer: header |
 | helpViewerSectionHeader | Help viewer: section header |
 | indentationLine | Indentation guide line |

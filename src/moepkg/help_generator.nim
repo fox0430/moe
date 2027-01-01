@@ -23,7 +23,7 @@
 ## `# Changing modes`, `# Normal mode`, `# Register`, `# Visual mode`,
 ## `# Replace mode`, `# Insert mode`, `# Backup manager`, `# Recovery manager`,
 ## `# Diff viewer`,
-## `# References mode`, `# Call hierarchy viewer mode`, `# Filer mode`,
+## `# References`, `# Call hierarchy viewer mode`, `# Filer mode`,
 ## and the two `# Terminal mode` sub-modes) are built from the
 ## corresponding `XxxCommands*` `HelpGroup` constants. The
 ## `# Command mode` subsection is built from `CommandLineCommandTable` +
@@ -469,15 +469,8 @@ const DiffModeCommands*: HelpGroup = HelpGroup(
 
 const ReferencesModeCommands*: HelpGroup = HelpGroup(
   entries: @[
-    HelpEntry(syntax: "j", description: "Go down"),
-    HelpEntry(syntax: "k", description: "Go up"),
-    HelpEntry(syntax: "Ctrl-j", description: "Go down"),
-    HelpEntry(syntax: "Ctrl-n", description: "Go down"),
-    HelpEntry(syntax: "Ctrl-p", description: "Go up"),
-    HelpEntry(syntax: "gg", description: "Go to the first line"),
-    HelpEntry(syntax: "G", description: "Go to the last line"),
-    HelpEntry(syntax: "Enter", description: "Jump to the destination"),
-    HelpEntry(syntax: "Esc", description: "Quit References mode"),
+    HelpEntry(syntax: "Enter", description: "Jump to the location under the cursor"),
+    HelpEntry(syntax: "q or Esc", description: "Close the references"),
   ]
 )
 
@@ -918,18 +911,8 @@ const BookmarkManagerModeCommands*: HelpGroup = HelpGroup(
 
 const DocumentSymbolModeCommands*: HelpGroup = HelpGroup(
   entries: @[
-    HelpEntry(syntax: "j or Down", description: "Go down"),
-    HelpEntry(syntax: "k or Up", description: "Go up"),
-    HelpEntry(syntax: "Ctrl-j", description: "Go down"),
-    HelpEntry(syntax: "Ctrl-n", description: "Go down"),
-    HelpEntry(syntax: "Ctrl-p", description: "Go up"),
-    HelpEntry(syntax: "gg", description: "Go to the first symbol"),
-    HelpEntry(syntax: "G", description: "Go to the last symbol"),
-    HelpEntry(syntax: "Ctrl-d", description: "Half page down"),
-    HelpEntry(syntax: "Ctrl-u", description: "Half page up"),
-    HelpEntry(syntax: "Enter", description: "Jump to the selected symbol"),
-    HelpEntry(syntax: ":", description: "Enter command mode"),
-    HelpEntry(syntax: "q or Esc", description: "Close Document Symbol viewer"),
+    HelpEntry(syntax: "Enter", description: "Jump to the symbol under the cursor"),
+    HelpEntry(syntax: "q or Esc", description: "Close the document symbols"),
   ]
 )
 
@@ -1237,8 +1220,10 @@ proc renderDiffModeSection*(): seq[HelpLine] {.compileTime.} =
   ) & textLine("") & renderGroup(DiffModeCommands)
 
 proc renderReferencesModeSection*(): seq[HelpLine] {.compileTime.} =
-  ## The "# References mode" section body.
-  renderGroup(ReferencesModeCommands)
+  ## The "# References" section body.
+  prose(
+    "The locations are listed in Normal mode, so its keys work there too, except for:"
+  ) & textLine("") & renderGroup(ReferencesModeCommands)
 
 proc renderCallHierarchyModeSection*(): seq[HelpLine] {.compileTime.} =
   ## The "# Call hierarchy viewer mode" section body.
@@ -1302,8 +1287,10 @@ proc renderBookmarkManagerModeSection*(): seq[HelpLine] {.compileTime.} =
   ) & textLine("") & renderGroup(BookmarkManagerModeCommands)
 
 proc renderDocumentSymbolModeSection*(): seq[HelpLine] {.compileTime.} =
-  ## The "# Document symbol viewer mode" section body.
-  renderGroup(DocumentSymbolModeCommands)
+  ## The "# Document symbols" section body.
+  prose(
+    "The symbols are listed in Normal mode, so its keys work there too, except for:"
+  ) & textLine("") & renderGroup(DocumentSymbolModeCommands)
 
 proc renderConfigModeSection*(): seq[HelpLine] {.compileTime.} =
   ## The "# Configuration mode" section body.

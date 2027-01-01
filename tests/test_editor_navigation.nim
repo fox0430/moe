@@ -194,7 +194,7 @@ suite "editor_navigation - handleLspLocations":
     check e.state.statusMessage.contains("non-file")
     check e.buffers.len == 1
 
-  test "Enters References mode when multiple locations":
+  test "Lists multiple locations":
     let e = createTestEditor()
     let testFile = getTempDir() / "moe_test_multi_loc.txt"
 
@@ -223,7 +223,7 @@ suite "editor_navigation - handleLspLocations":
     let result = e.handleLspLocations(locations, "References", "Reference")
 
     check result
-    check e.state.mode == EditorMode.References
+    check e.activeWindow.modeState.kind == mskReferences
     check e.state.statusMessage.contains("2 references found")
 
   test "Filters non-file URIs when building the References viewer":
@@ -264,7 +264,7 @@ suite "editor_navigation - handleLspLocations":
     # Only the two file URIs become items; the count message reflects the
     # filtered list, not the raw server response.
     check result
-    check e.state.mode == EditorMode.References
+    check e.activeWindow.modeState.kind == mskReferences
     check e.state.statusMessage.contains("2 references found")
 
   test "Rejects all-non-file locations":
@@ -899,7 +899,6 @@ suite "editor_navigation - openWindow option":
     check e.handleLspLocations(
       @[loc1, loc2], "Definitions", "Definition", openWindow = true
     )
-    check e.state.mode == EditorMode.References
     check e.activeWindow.modeState.kind == mskReferences
     check e.activeWindow.modeState.references.openWindowOnJump
 

@@ -64,11 +64,11 @@ suite "clearModeState":
         ModeState(kind: mskConfig, config: newConfigModeState(newEditorConfig())),
       ),
       (
-        EditorMode.References,
+        EditorMode.Normal,
         ModeState(kind: mskReferences, references: newReferencesViewerState(@[])),
       ),
       (
-        EditorMode.DocumentSymbol,
+        EditorMode.Normal,
         ModeState(kind: mskDocumentSymbol, documentSymbol: DocumentSymbolViewerState()),
       ),
       (
@@ -153,8 +153,6 @@ suite "ModeState variant invariants":
     check modeStateKind(EditorMode.FileTree) == mskFileTree
     check modeStateKind(EditorMode.Debug) == mskDebug
     check modeStateKind(EditorMode.Config) == mskConfig
-    check modeStateKind(EditorMode.References) == mskReferences
-    check modeStateKind(EditorMode.DocumentSymbol) == mskDocumentSymbol
     check modeStateKind(EditorMode.CallHierarchy) == mskCallHierarchy
     check modeStateKind(EditorMode.Terminal) == mskTerminal
 

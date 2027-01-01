@@ -99,5 +99,5 @@ suite "editor_documentsymbol - stale-guard":
 
     e.pollLspDocumentSymbols()
 
-    check e.state.mode != EditorMode.DocumentSymbol
+    check e.activeWindow.modeState.kind == mskNone
     check not e.state.lspCache.pending.hasKey(lrfDocumentSymbol)

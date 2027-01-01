@@ -19,14 +19,11 @@
 
 ## Lightweight type definitions for the document symbol viewer.
 ##
-## Split out from `documentsymbol_viewer` so modules that only need its State
-## type (notably `types` and its importers) do not transitively pull in
-## `picker/nav` via the full `documentsymbol_viewer` module. `lsp/protocol/enums`
-## is still required for `SymbolKind`.
+## Split out from `documentsymbol_viewer` so that `types`, which only needs the
+## State type, does not depend on the viewer module and risk an import cycle.
+## `lsp/protocol/enums` is still required for `SymbolKind`.
 
 import ../lsp/protocol/enums
-import list_viewer_types
-export list_viewer_types
 
 type
   SymbolItem* = object
@@ -37,6 +34,7 @@ type
     detail*: string # Optional detail (e.g., signature)
     depth*: int # Nesting depth for indentation
 
-  DocumentSymbolViewerState* = ref object of ListViewer[SymbolItem]
-    ## items/selectedIndex/waitingForG/title are inherited.
+  DocumentSymbolViewerState* = ref object
+    ## The listed symbols. The one chosen is the cursor's.
+    items*: seq[SymbolItem]
     filePath*: string # File path for the symbols

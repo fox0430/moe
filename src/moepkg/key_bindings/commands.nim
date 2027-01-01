@@ -227,6 +227,15 @@ const ActionCommands: seq[tuple[name, desc, commandId: string]] = @[
     "diff-viewer-toggle-word", "Toggle the word highlight in the diff viewer",
     "diff.viewer.toggle.word",
   ),
+  (
+    "references-select", "Jump to the location under the cursor in the references",
+    "references.select",
+  ),
+  (
+    "document-symbols-select",
+    "Jump to the symbol under the cursor in the document symbols",
+    "document.symbols.select",
+  ),
   ("bookmark-toggle", "Toggle bookmark on current line", "bookmark.toggle"),
   ("bookmark-next", "Jump to next bookmark", "bookmark.next"),
   ("bookmark-prev", "Jump to previous bookmark", "bookmark.prev"),

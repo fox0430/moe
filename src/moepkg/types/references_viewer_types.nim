@@ -19,12 +19,8 @@
 
 ## Lightweight type definitions for the references viewer.
 ##
-## Split out from `references_viewer` so modules that only need its State type
-## (notably `types` and its importers) do not transitively pull in `picker/nav`
-## via the full `references_viewer` module.
-
-import list_viewer_types
-export list_viewer_types
+## Split out from `references_viewer` so that `types`, which only needs the
+## State type, does not depend on the viewer module and risk an import cycle.
 
 type
   ReferenceItem* = object
@@ -33,8 +29,10 @@ type
     column*: int # Column number (0-indexed)
     text*: string # Optional context text
 
-  ReferencesViewerState* = ref object of ListViewer[ReferenceItem]
-    ## items/selectedIndex/waitingForG/title are inherited.
-    # When true, jumping to a selected item opens a new vertical split window
-    # instead of reusing the current one (goto features' openWindow option).
+  ReferencesViewerState* = ref object
+    ## The listed locations. The one chosen is the cursor's.
+    items*: seq[ReferenceItem]
+    title*: string ## What they are: "References", "Definitions", ...
     openWindowOnJump*: bool
+      ## Jump into a new vertical split window instead of the current one (goto
+      ## features' openWindow option).

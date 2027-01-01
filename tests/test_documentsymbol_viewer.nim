@@ -20,7 +20,7 @@
 import std/[unittest, options]
 
 import ../src/moepkg/lsp/protocol/types as lspTypes
-import ../src/moepkg/documentsymbol_viewer
+import ../src/moepkg/[buffer, documentsymbol_viewer]
 
 proc makeDocumentSymbol(
     name: string,
@@ -158,7 +158,6 @@ suite "DocumentSymbolViewer - newDocumentSymbolViewerState with hierarchical sym
     check state.items[0].line == 10
     check state.items[0].column == 0
     check state.items[0].depth == 0
-    check state.selectedIndex == 0
     check state.filePath == "/path/to/file.nim"
 
   test "Create state with nested symbols":
@@ -206,7 +205,6 @@ suite "DocumentSymbolViewer - newDocumentSymbolViewerState with hierarchical sym
     let state = newDocumentSymbolViewerState(result, "/path/to/file.nim")
 
     check state.items.len == 0
-    check state.selectedIndex == 0
 
   test "Create state with symbol that has detail":
     let symbols = @[
@@ -285,7 +283,7 @@ suite "DocumentSymbolViewer - formatLine":
 
     check line == "[c] MyClass :1"
 
-suite "DocumentSymbolViewer - getItem + formatLine":
+suite "DocumentSymbolViewer - entryAt + formatLine":
   test "Get formatted line at valid index":
     let symbols = @[
       makeDocumentSymbol("foo", skFunction, 0, 0),
@@ -294,4 +292,25 @@ suite "DocumentSymbolViewer - getItem + formatLine":
     let result = lspTypes.DocumentSymbolResult(isHierarchical: true, symbols: symbols)
     let state = newDocumentSymbolViewerState(result, "/path/to/file.nim")
 
-    check state.getItem(1).get.formatLine == "[f] bar :11"
+    check state.entryAt(1).get.formatLine == "[f] bar :11"
+
+suite "DocumentSymbolViewer - createDocumentSymbolTextBuffer":
+  test "a row for each symbol, whatever the server puts in its texts":
+    let symbols = @[
+      makeDocumentSymbol("a\nb", skFunction, 0, 0, detail = some("int\n  x")),
+      makeDocumentSymbol("c", skFunction, 3, 0),
+    ]
+    let result = lspTypes.DocumentSymbolResult(isHierarchical: true, symbols: symbols)
+    let buf = newDocumentSymbolViewerState(result, "/path/to/file.nim")
+      .createDocumentSymbolTextBuffer()
+
+    check buf.len == 2
+    check buf.getLine(0) == "[f] a b (int   x) :1"
+    check buf.getLine(1) == "[f] c :4"
+    check buf.displayName == some("/path/to/file.nim")
+    check buf.readOnly
+
+  test "entryAt has nothing past the rows":
+    let state = DocumentSymbolViewerState(items: @[SymbolItem(name: "a")])
+    check state.entryAt(-1).isNone
+    check state.entryAt(1).isNone

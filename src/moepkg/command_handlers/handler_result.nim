@@ -178,10 +178,10 @@ type
     hrSubstitute # Search and replace (:s)
     hrSubstituteNoMatch # A :s whose `e` flag lets it find nothing, silently
     hrDeleteLines # Delete lines (:d, :%d)
-    hrReferencesQuit # Close references viewer and return to previous mode
-    hrReferencesJumpTo # Jump to the selected reference
-    hrDocumentSymbolQuit # Close document symbol viewer and return to previous mode
-    hrDocumentSymbolJumpTo # Jump to the selected symbol
+    hrReferencesQuit # Close the references
+    hrReferencesJumpTo # Jump to a location listed in the references
+    hrDocumentSymbolQuit # Close the document symbols
+    hrDocumentSymbolJumpTo # Jump to a symbol listed in the document symbols
     hrCallHierarchyQuit # Close call hierarchy viewer and return to previous mode
     hrCallHierarchyJumpTo # Jump to the selected call hierarchy item
     hrCallHierarchyRequestIncoming # Request incoming calls for selected item

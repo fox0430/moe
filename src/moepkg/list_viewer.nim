@@ -17,8 +17,8 @@
 #                                                                              #
 #[############################################################################]#
 
-## Generic list-viewer core shared by the LSP viewers, managers and other
-## list-style modes. Selection/scroll navigation, the common vim-style key
+## Generic list-viewer core shared by the call hierarchy and the debug viewer.
+## Selection/scroll navigation, the common vim-style key
 ## block (gg/G/j/k/Ctrl-d/Ctrl-u/Enter/q/:/Esc) and the read-only render
 ## buffer are implemented once here over `ListViewer[T]`.
 

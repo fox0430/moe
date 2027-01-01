@@ -212,14 +212,14 @@ const DefaultColors*: ThemeColors = withPickerLinks(
     EditorColorPairIndex.statusLineConfigModeInactive:
       makeColorPair("#c0c5d0", "#3e4480"),
 
-    # Status line - References mode
+    # Status line - References
     EditorColorPairIndex.statusLineReferencesMode: makeColorPair("#ffffff", "#61afef"),
     EditorColorPairIndex.statusLineReferencesModeLabel:
       makeColorPair("#000000", "#ffffff"),
     EditorColorPairIndex.statusLineReferencesModeInactive:
       makeColorPair("#c0c5d0", "#3e4480"),
 
-    # Status line - Document symbol mode
+    # Status line - Document symbols
     EditorColorPairIndex.statusLineDocumentSymbolMode:
       makeColorPair("#ffffff", "#61afef"),
     EditorColorPairIndex.statusLineDocumentSymbolModeLabel:
@@ -635,14 +635,14 @@ const LightColors*: ThemeColors = withPickerLinks(
       EditorColorPairIndex.statusLineConfigModeInactive:
         makeColorPair("#000000", "#a8a854"),
 
-      # Status line - References mode
+      # Status line - References
       EditorColorPairIndex.statusLineReferencesMode: makeColorPair("#ffffff", "#8a8a8a"),
       EditorColorPairIndex.statusLineReferencesModeLabel:
         makeColorPair("#ffffff", "#0067c0"),
       EditorColorPairIndex.statusLineReferencesModeInactive:
         makeColorPair("#000000", "#a8a854"),
 
-      # Status line - Document symbol mode
+      # Status line - Document symbols
       EditorColorPairIndex.statusLineDocumentSymbolMode:
         makeColorPair("#ffffff", "#8a8a8a"),
       EditorColorPairIndex.statusLineDocumentSymbolModeLabel:

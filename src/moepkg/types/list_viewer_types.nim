@@ -19,13 +19,13 @@
 
 type
   ListViewer*[T] = ref object of RootObj
-    ## Shared core for every list-style mode (LSP viewers, managers, ...).
+    ## Shared core of the call hierarchy and the debug viewer.
     ## Owns the selection/list state. Concrete modes inherit from a
     ## `ListViewer[ItemT]` instantiation and add their own fields, so the
     ## generic navigation/key/render procs apply to them via subtyping while
     ## field names stay unchanged at every call site.
     ##
-    ## Scrolling is not tracked here: every list mode renders through the normal
+    ## Scrolling is not tracked here: both render through the normal
     ## window path with `cursor.line` mirrored from `selectedIndex`
     ## (see `editor_render_views.syncSelectionCursor`), so the window viewport is
     ## the single source of truth for the visible range.
