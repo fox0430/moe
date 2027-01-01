@@ -95,8 +95,6 @@ proc modeSwitchEntry(mode: EditorMode): Option[HandlerResult] =
   case mode
   of EditorMode.Filer:
     some(HandlerResult(kind: hrEnterFiler, enterFilerPath: none(string)))
-  of EditorMode.BookmarkManager:
-    some(HandlerResult(kind: hrEnterBookmarkManager))
   of EditorMode.BackupManager:
     some(HandlerResult(kind: hrEnterBackupManager))
   of EditorMode.RecoveryManager:

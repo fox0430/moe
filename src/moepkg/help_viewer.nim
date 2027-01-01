@@ -65,7 +65,7 @@ const UntrimmedHelpLines =
   heading("Call hierarchy viewer mode") & renderCallHierarchyModeSection() & blank() &
   heading("Filer mode") & renderFilerModeSection() & blank() & heading("FileTree mode") &
   renderFileTreeModeSection() & blank() & heading("Buffer manager") &
-  renderBufferManagerModeSection() & blank() & heading("Bookmark manager mode") &
+  renderBufferManagerModeSection() & blank() & heading("Bookmark manager") &
   renderBookmarkManagerModeSection() & blank() & heading("Document symbol viewer mode") &
   renderDocumentSymbolModeSection() & blank() & heading("Log viewer") &
   renderLogViewerModeSection() & blank() & heading("Recent file mode") &

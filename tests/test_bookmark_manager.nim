@@ -20,6 +20,8 @@
 ## Tests for bookmark_manager.nim
 
 import std/[unittest, options, strutils]
+import pkg/results
+
 import ../src/moepkg/bookmark_manager {.all.}
 import ../src/moepkg/buffer {.all.}
 
@@ -39,12 +41,15 @@ proc createTestBuffers(): seq[TextBuffer] =
 
   @[buf1, buf2, buf3]
 
+proc text(b: TextBuffer): seq[string] =
+  for line in b.lines:
+    result.add line
+
 suite "BookmarkManagerState - Constructor":
   test "newBookmarkManagerState creates empty state":
     let state = newBookmarkManagerState()
 
     check state.items.len == 0
-    check state.selectedIndex == 0
 
 suite "BookmarkManagerState - updateEntries":
   test "Update entries from buffers with bookmarks":
@@ -91,31 +96,6 @@ suite "BookmarkManagerState - updateEntries":
     check state.items.len == 1
     check state.items[0].filePath == "No Name"
 
-  test "Update clamps selectedIndex when entries shrink":
-    let state = newBookmarkManagerState()
-    let buffers = createTestBuffers()
-    state.updateEntries(buffers)
-    state.selectedIndex = 2
-
-    # Remove all bookmarks by using empty buffers
-    let emptyBuf = newTextBuffer("no bookmarks")
-    state.updateEntries(@[emptyBuf])
-
-    check state.items.len == 0
-    check state.selectedIndex == 0
-
-  test "Update preserves valid selectedIndex":
-    let state = newBookmarkManagerState()
-    let buffers = createTestBuffers()
-    state.updateEntries(buffers)
-    state.selectedIndex = 1
-
-    # Re-update with same buffers
-    state.updateEntries(buffers)
-
-    check state.items.len == 3
-    check state.selectedIndex == 1
-
   test "Text preview is truncated to 50 chars":
     let state = newBookmarkManagerState()
     let longLine = "a".repeat(60)
@@ -145,7 +125,6 @@ suite "BookmarkManagerState - updateEntries":
     state.updateEntries(@[])
 
     check state.items.len == 0
-    check state.selectedIndex == 0
 
 suite "BookmarkEntry - formatLine":
   test "Format entry with file path and line":
@@ -155,7 +134,7 @@ suite "BookmarkEntry - formatLine":
 
     let formatted = formatLine(entry)
 
-    check formatted == "  /path/file.nim:42  proc hello"
+    check formatted == "/path/file.nim:42  proc hello"
 
   test "Format entry with No Name":
     let entry = BookmarkEntry(
@@ -164,7 +143,7 @@ suite "BookmarkEntry - formatLine":
 
     let formatted = formatLine(entry)
 
-    check formatted == "  No Name:1  first line"
+    check formatted == "No Name:1  first line"
 
   test "Format entry with empty text":
     let entry =
@@ -172,7 +151,7 @@ suite "BookmarkEntry - formatLine":
 
     let formatted = formatLine(entry)
 
-    check formatted == "  /file.nim:6  "
+    check formatted == "/file.nim:6  "
 
 suite "BookmarkManagerState - createBookmarkManagerTextBuffer":
   test "Create text buffer with entries":
@@ -183,9 +162,7 @@ suite "BookmarkManagerState - createBookmarkManagerTextBuffer":
     let buf = state.createBookmarkManagerTextBuffer()
 
     check buf.readOnly == true
-    # Header + 3 entries = 4 lines
-    check buf.len == 4
-    check buf.getLine(0) == "-- Bookmark Manager --"
+    check buf.len == 3
 
   test "Create text buffer content matches formatLine":
     let state = newBookmarkManagerState()
@@ -197,9 +174,9 @@ suite "BookmarkManagerState - createBookmarkManagerTextBuffer":
 
     let textBuf = state.createBookmarkManagerTextBuffer()
 
-    check textBuf.len == 3
-    check textBuf.getLine(1) == formatLine(state.items[0])
-    check textBuf.getLine(2) == formatLine(state.items[1])
+    check textBuf.len == 2
+    check textBuf.getLine(0) == formatLine(state.items[0])
+    check textBuf.getLine(1) == formatLine(state.items[1])
 
   test "Create text buffer with no entries":
     let state = newBookmarkManagerState()
@@ -207,206 +184,21 @@ suite "BookmarkManagerState - createBookmarkManagerTextBuffer":
     let buf = state.createBookmarkManagerTextBuffer()
 
     check buf.readOnly == true
-    check buf.len == 2
-    check buf.getLine(0) == "-- Bookmark Manager --"
-    check buf.getLine(1) == "  No bookmarks"
+    check buf.text == @[""]
+    check state.entryAt(0).isNone
 
-suite "BookmarkManagerState - deleteSelectedBookmark":
-  test "Delete selected bookmark removes it from buffer":
+  test "A line break in a path takes no second row":
     let state = newBookmarkManagerState()
-    let buffers = createTestBuffers()
-    state.updateEntries(buffers)
-    state.selectedIndex = 0 # First bookmark: file1.nim line 1
-
-    check state.items.len == 3
-    check buffers[0].hasBookmark(1) == true
-
-    state.deleteSelectedBookmark(buffers)
-    state.updateEntries(buffers)
-
-    # Bookmark should be removed from buffer
-    check buffers[0].hasBookmark(1) == false
-    # Entries should be refreshed (now 2 entries)
-    check state.items.len == 2
-
-  test "Delete last remaining bookmark":
-    let state = newBookmarkManagerState()
-    var buf = newTextBuffer("only line")
-    buf.toggleBookmark(0)
-    let buffers = @[buf]
-    state.updateEntries(buffers)
-    state.selectedIndex = 0
-
-    state.deleteSelectedBookmark(buffers)
-    state.updateEntries(buffers)
-
-    check state.items.len == 0
-    check state.selectedIndex == 0
-    check buf.hasBookmark(0) == false
-
-  test "Delete with empty state does nothing":
-    let state = newBookmarkManagerState()
-    let buf = newTextBuffer("no bookmarks")
-    let buffers = @[buf]
-
-    state.deleteSelectedBookmark(buffers)
-    state.updateEntries(buffers)
-
-    check state.items.len == 0
-
-  test "Delete middle entry preserves correct remaining entries":
-    let state = newBookmarkManagerState()
-    var buf1 = newTextBuffer("a\nb\nc")
-    buf1.takeName("buf1.nim")
-    buf1.toggleBookmark(0) # entry 0
-    buf1.toggleBookmark(2) # entry 1
-
-    var buf2 = newTextBuffer("x\ny")
-    buf2.takeName("buf2.nim")
-    buf2.toggleBookmark(1) # entry 2
-
-    let buffers = @[buf1, buf2]
-    state.updateEntries(buffers)
-    check state.items.len == 3
-    state.selectedIndex = 1 # buf1 line 2
-
-    state.deleteSelectedBookmark(buffers)
-    state.updateEntries(buffers)
-
-    check state.items.len == 2
-    # Remaining: buf1 line 0, buf2 line 1
-    check state.items[0].bufferId == buf1.id
-    check state.items[0].line == 0
-    check state.items[1].bufferId == buf2.id
-    check state.items[1].line == 1
-
-  test "Delete consecutively removes bookmarks one by one":
-    let state = newBookmarkManagerState()
-    var buf = newTextBuffer("a\nb\nc")
+    let buf = newTextBuffer("hello\nworld")
+    buf.takeName("/dir/two\nrows.nim")
     buf.toggleBookmark(0)
     buf.toggleBookmark(1)
-    buf.toggleBookmark(2)
-    let buffers = @[buf]
-    state.updateEntries(buffers)
-    check state.items.len == 3
-
-    # Delete first
-    state.selectedIndex = 0
-    state.deleteSelectedBookmark(buffers)
-    state.updateEntries(buffers)
-    check state.items.len == 2
-
-    # Delete first again (was second)
-    state.selectedIndex = 0
-    state.deleteSelectedBookmark(buffers)
-    state.updateEntries(buffers)
-    check state.items.len == 1
-
-    # Delete last
-    state.selectedIndex = 0
-    state.deleteSelectedBookmark(buffers)
-    state.updateEntries(buffers)
-    check state.items.len == 0
-    check buf.bookmarks.len == 0
-
-  test "Delete resolves by BufferId, not seq position":
-    # Regression: bufferIndex-based lookup would mis-target after buffers shift.
-    let state = newBookmarkManagerState()
-    var buf1 = newTextBuffer("a\nb")
-    buf1.takeName("buf1.nim")
-    var buf2 = newTextBuffer("c\nd")
-    buf2.takeName("buf2.nim")
-    buf2.toggleBookmark(1)
-
-    state.updateEntries(@[buf1, buf2])
-    check state.items.len == 1
-    check state.items[0].bufferId == buf2.id
-
-    # buf1 drops out — buf2 is now at index 0 in the seq.
-    let shifted = @[buf2]
-    state.selectedIndex = 0
-    state.deleteSelectedBookmark(shifted)
-    state.updateEntries(shifted)
-
-    # Must delete from buf2 (matched by id), not buf2's old position 1.
-    check buf2.hasBookmark(1) == false
-    check state.items.len == 0
-
-  test "Delete is no-op when target buffer is gone":
-    let state = newBookmarkManagerState()
-    var buf = newTextBuffer("a\nb")
-    buf.toggleBookmark(0)
     state.updateEntries(@[buf])
-    check state.items.len == 1
 
-    # Target buffer no longer in the seq — delete must not touch anything.
-    let empty: seq[TextBuffer] = @[]
-    state.deleteSelectedBookmark(empty)
-    state.updateEntries(empty)
-    check buf.hasBookmark(0) == true
+    check state.createBookmarkManagerTextBuffer().text ==
+      @["/dir/two rows.nim:1  hello", "/dir/two rows.nim:2  world"]
 
-  test "Delete clamps selectedIndex":
-    let state = newBookmarkManagerState()
-    var buf = newTextBuffer("line 0\nline 1")
-    buf.toggleBookmark(0)
-    buf.toggleBookmark(1)
-    let buffers = @[buf]
-    state.updateEntries(buffers)
-    state.selectedIndex = 1 # Last entry
-
-    state.deleteSelectedBookmark(buffers)
-    state.updateEntries(buffers)
-
-    # After deleting line 1 bookmark, only line 0 bookmark remains
-    check state.items.len == 1
-    check state.selectedIndex == 0 # Clamped
-
-suite "BookmarkManagerState - Integration":
-  test "Full workflow: create, update, navigate, delete, select":
-    let state = newBookmarkManagerState()
-    let buffers = createTestBuffers()
-
-    # Initial state
-    check state.items.len == 0
-
-    # Update entries
-    state.updateEntries(buffers)
-    check state.items.len == 3
-    check state.selectedIndex == 0
-
-    # Navigate down
-    state.moveDown()
-    check state.selectedIndex == 1
-
-    # Get selected entry
-    let entry = state.getSelectedItem()
-    check entry.isSome
-    check entry.get.line == 3
-
-    # Delete the selected bookmark
-    state.deleteSelectedBookmark(buffers)
-    state.updateEntries(buffers)
-    check state.items.len == 2
-    # file1.nim line 1 + file2.nim line 0
-    check state.items[0].line == 1
-    check state.items[1].line == 0
-
-    # Navigate to end
-    state.moveDown()
-    check state.selectedIndex == 1
-
-    # Try to go past end
-    state.moveDown()
-    check state.selectedIndex == 1
-
-    # Navigate back to top
-    state.moveUp()
-    check state.selectedIndex == 0
-
-    # Try to go before start
-    state.moveUp()
-    check state.selectedIndex == 0
-
+suite "BookmarkManagerState - entries":
   test "Multiple buffers with bookmarks across all":
     let state = newBookmarkManagerState()
     var buf1 = newTextBuffer("a\nb\nc")
@@ -428,21 +220,22 @@ suite "BookmarkManagerState - Integration":
     check state.items[2].bufferId == buf2.id
     check state.items[2].line == 1
 
-suite "BookmarkManagerState - selection across rebuilds":
-  test "stays on its bookmark when an edit moves the lines":
+  test "a bookmark keeps its id while edits move its line":
     let state = newBookmarkManagerState()
     let buf = newTextBuffer("a\nb\nc\nd\ne\nf\ng")
-    buf.toggleBookmark(5)
+    buf.toggleBookmark(4)
     buf.toggleBookmark(6)
     state.updateEntries(@[buf])
-    state.selectedIndex = 0
+    let ids = state.ids
 
-    # A line deleted above both.
-    state.setEntries(
-      @[
-        BookmarkEntry(bufferId: buf.id, line: 4),
-        BookmarkEntry(bufferId: buf.id, line: 5),
-      ]
-    )
+    check buf.insertText(BufferPosition(line: 0, column: 0), "\n").isOk
+    state.updateEntries(@[buf])
+    check state.items.len == 2
+    check state.items[0].line == 5
+    check state.ids == ids
 
-    check state.selectedIndex == 0
+    buf.toggleBookmark(5)
+    state.updateEntries(@[buf])
+    check state.ids == ids[1 ..^ 1]
+    check state.entryAt(0).get.line == 7
+    check state.entryAt(1).isNone

@@ -6057,7 +6057,7 @@ suite "Config Validation - KeyMapping section":
     let (config, vr) = loadFromTomlString(toml)
     check vr.hasErrors
     check vr.errors.anyIt(it.kind == sikUnknownKey and it.name == "KeyMapping.QuickRun")
-    check config.keyMapping.perMode[BookmarkManager]["d"].rhs == "Escape"
+    check config.keyMapping.perView[mskBookmarkManager]["d"].rhs == "Escape"
     check config.keyMapping.perMode[FileTree]["r"].rhs == "Escape"
 
   test "All modes":

@@ -39,7 +39,6 @@ type
     Replace
     Command
     Filer
-    BookmarkManager
     BackupManager
     RecoveryManager
     DiffViewer
@@ -102,7 +101,6 @@ proc modeStateKind*(mode: EditorMode): ModeStateKind =
   case mode
   of EditorMode.Filer: mskFiler
   of EditorMode.FileTree: mskFileTree
-  of EditorMode.BookmarkManager: mskBookmarkManager
   of EditorMode.BackupManager: mskBackupManager
   of EditorMode.RecoveryManager: mskRecoveryManager
   of EditorMode.DiffViewer: mskDiffViewer
@@ -172,8 +170,6 @@ proc modeLabel*(m: EditorMode, resumesInsert: bool = false): string =
     "COMMAND"
   of EditorMode.Filer:
     "FILER"
-  of EditorMode.BookmarkManager:
-    "BOOKMARKS"
   of EditorMode.BackupManager:
     "BACKUPS"
   of EditorMode.RecoveryManager:
@@ -203,6 +199,7 @@ proc viewLabel*(kind: ModeStateKind): string =
   of mskHelp: "HELP"
   of mskLogViewer: "LOG"
   of mskBufferManager: "BUFFERS"
+  of mskBookmarkManager: "BOOKMARKS"
   else: ""
 
 static:

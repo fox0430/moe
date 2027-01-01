@@ -4738,7 +4738,7 @@ suite "Editor - list viewer quit restores origin cursor/viewport":
 
     discard
       e.processResult(HandlerResult(kind: hrEnterBookmarkManager), e.activeBuffer())
-    check win.mode == EditorMode.BookmarkManager
+    check win.mode == EditorMode.Normal
     check win.modeState.kind == mskBookmarkManager
     check win.cursor.line == 0
     check win.viewport.topLine == 0

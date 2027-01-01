@@ -155,7 +155,7 @@ proc adjustViewportForCursor(
 proc syncSelectionCursor(window: EditorWindow) =
   ## Mirror a selection-list mode's selected index onto the window cursor so
   ## `renderWindow` highlights the right row. Modes that render a header at
-  ## line 0 (BookmarkManager, BackupManager, ...) offset the index by 1; flat
+  ## line 0 (BackupManager, RecoveryManager, ...) offset the index by 1; flat
   ## lists (Filer, FileTree, DiffViewer, Debug) map 1:1. A no-op for any
   ## other modeState kind (mskNone/Config/Terminal/...), so it is safe to call
   ## unconditionally before `renderWindow`.
@@ -168,8 +168,6 @@ proc syncSelectionCursor(window: EditorWindow) =
     window.cursor.line = window.modeState.diffViewer.selectedIndex
   of mskDebug:
     window.cursor.line = window.modeState.debug.selectedIndex
-  of mskBookmarkManager:
-    window.cursor.line = window.modeState.bookmarkManager.selectedIndex + 1
   of mskBackupManager:
     window.cursor.line = window.modeState.backupManager.selectedIndex + 1
   of mskRecoveryManager:
@@ -325,10 +323,9 @@ proc advanceLayoutForFrame*(e: Editor, area: Rect) =
       e.state.cursorVisible = e.state.hasOverlay
     of EditorMode.Config:
       discard
-    of EditorMode.BookmarkManager, EditorMode.BackupManager, EditorMode.RecoveryManager,
-        EditorMode.DiffViewer, EditorMode.Debug, EditorMode.References,
-        EditorMode.DocumentSymbol, EditorMode.CallHierarchy, EditorMode.RecentFile,
-        EditorMode.FileTree:
+    of EditorMode.BackupManager, EditorMode.RecoveryManager, EditorMode.DiffViewer,
+        EditorMode.Debug, EditorMode.References, EditorMode.DocumentSymbol,
+        EditorMode.CallHierarchy, EditorMode.RecentFile, EditorMode.FileTree:
       # Show cursor when an overlay (command/search/rename) is active
       e.state.cursorVisible = e.state.hasOverlay
     of EditorMode.Terminal:
@@ -416,10 +413,10 @@ proc renderSplitView*(e: Editor, buffer: var Buffer) =
     # in advanceLayoutForFrame. Config and Terminal-Input are the only modes
     # that need a dedicated render proc.
     case layout.renderMode
-    of EditorMode.Filer, EditorMode.FileTree, EditorMode.BookmarkManager,
-        EditorMode.BackupManager, EditorMode.RecoveryManager, EditorMode.DiffViewer,
-        EditorMode.Debug, EditorMode.References, EditorMode.DocumentSymbol,
-        EditorMode.CallHierarchy, EditorMode.RecentFile:
+    of EditorMode.Filer, EditorMode.FileTree, EditorMode.BackupManager,
+        EditorMode.RecoveryManager, EditorMode.DiffViewer, EditorMode.Debug,
+        EditorMode.References, EditorMode.DocumentSymbol, EditorMode.CallHierarchy,
+        EditorMode.RecentFile:
       e.renderWindow(
         buffer, window, layout.lineNumOffset, layout.isBottomWindow,
         layout.isActiveWindow,

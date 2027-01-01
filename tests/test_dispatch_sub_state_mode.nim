@@ -119,12 +119,6 @@ suite "dispatchSubStateMode - missing sub-state returns hrError":
     check r.kind == hrError
     check r.errorMessage == "FileTree state not initialized"
 
-  test "BookmarkManager: bookmarkManagerState=none yields proper message":
-    let (manager, editor, keyCombo) = setupDispatchTest(EditorMode.BookmarkManager)
-    let r = manager.dispatchSubStateMode(editor, keyCombo)
-    check r.kind == hrError
-    check r.errorMessage == "Bookmark manager state not initialized"
-
   test "BackupManager: backupManagerState=none yields proper message":
     let (manager, editor, keyCombo) = setupDispatchTest(EditorMode.BackupManager)
     let r = manager.dispatchSubStateMode(editor, keyCombo)

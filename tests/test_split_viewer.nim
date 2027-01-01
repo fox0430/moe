@@ -561,12 +561,12 @@ suite "In-place viewer - :bd":
     require win.modeState.kind == mskBookmarkManager
     let state = win.modeState.bookmarkManager
     require state.items.len == 2
-    state.selectedIndex = 1
+    e.cursor = BufferPosition(line: 1, column: 0)
 
     e.run(HandlerResult(kind: hrBufferDelete, deleteBufferArg: $first.id.int))
 
     check state.items.len == 1
-    check state.items[state.selectedIndex].bufferId == second.id
+    check state.items[win.cursor.line].bufferId == second.id
     check not win.buffer.getTextString.contains("_a.txt")
 
   test ":bd of the last row leaves the cursor on the shorter listing":
@@ -619,11 +619,43 @@ suite "In-place viewer - :bd":
     let copy = e.activeWindow
     require copy != win
 
-    e.run(HandlerResult(kind: hrBookmarkManagerDelete))
+    e.run(
+      HandlerResult(
+        kind: hrBookmarkManagerDelete,
+        bookmarkDeleteBufferId: first.id,
+        bookmarkDeleteLine: 0,
+      )
+    )
 
     check copy.modeState.bookmarkManager.items.len == 1
     check win.modeState.bookmarkManager.items.len == 1
     check win.cursor.line < win.buffer.len
+
+  test "deleting a bookmark already gone, or of a closed buffer, adds none":
+    let (e, paths, first, second) = editorOnTwoFiles("moe_bd_bkm_stale")
+    defer:
+      for path in paths:
+        removeFile(path)
+    first.toggleBookmark(0)
+    e.run(HandlerResult(kind: hrEnterBookmarkManager))
+
+    proc delete(id: BufferId, line: int) =
+      e.run(
+        HandlerResult(
+          kind: hrBookmarkManagerDelete,
+          bookmarkDeleteBufferId: id,
+          bookmarkDeleteLine: line,
+        )
+      )
+
+    delete(first.id, 1)
+    check first.bookmarks == @[0]
+
+    let closedId = second.id
+    require e.closeBuffer(closedId).isOk
+    delete(closedId, 0)
+    check first.bookmarks == @[0]
+    check second.bookmarks.len == 0
 
   test "a buffer dropped or added without :bd reaches the listing on the next frame":
     let (e, paths, first, _) = editorOnTwoFiles("moe_bd_bm_frame")

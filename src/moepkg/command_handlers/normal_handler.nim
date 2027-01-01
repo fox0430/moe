@@ -36,6 +36,7 @@ from insert_commands import stepToAppend
 from visual_commands import reselectVisual
 from ../help_viewer import nextSection, previousSection
 from ../buffer_manager import entryAt
+from ../bookmark_manager import entryAt
 import ../types/editor_types
 export handler_types
 
@@ -158,6 +159,34 @@ proc actOnListedBuffer(
         HandlerResult(kind: hrBufferManagerDeleteBuffer, deleteBufferId: id),
   )
 
+proc actOnListedBookmark(
+    handler: NormalModeHandler, buffer: TextBuffer, state: EditorState, cmd: Command
+): NormalModeResult =
+  # A closed fold shows its first row.
+  let
+    row = buffer.foldStart(state.cursor.line)
+    entry = state.activeWindow.modeState.bookmarkManager.entryAt(row)
+  if entry.isNone:
+    return
+      NormalModeResult(kind: nmrError, errorMessage: "No bookmark under the cursor")
+  let bookmark = entry.get
+  NormalModeResult(
+    kind: nmrListingResult,
+    listingResult:
+      if cmd.commandId == "bookmark.manager.select":
+        HandlerResult(
+          kind: hrBookmarkManagerJump,
+          bookmarkJumpBufferId: bookmark.bufferId,
+          bookmarkJumpLine: bookmark.line,
+        )
+      else:
+        HandlerResult(
+          kind: hrBookmarkManagerDelete,
+          bookmarkDeleteBufferId: bookmark.bufferId,
+          bookmarkDeleteLine: bookmark.line,
+        ),
+  )
+
 type ListingCommand =
   tuple
     commandId: string
@@ -168,6 +197,8 @@ type ListingCommand =
       handler: NormalModeHandler, buffer: TextBuffer, state: EditorState, cmd: Command
     ): NormalModeResult {.nimcall.}
 
+const DeleteCountError = "A delete count is not supported"
+
 const ListingCommands: seq[ListingCommand] = @[
   ("help.section.next", mskHelp, "Not in the help", "", moveBySection),
   ("help.section.prev", mskHelp, "Not in the help", "", moveBySection),
@@ -177,9 +208,31 @@ const ListingCommands: seq[ListingCommand] = @[
   ),
   (
     "buffer.manager.delete", mskBufferManager, "Not in the buffer manager",
-    "A delete count is not supported", actOnListedBuffer,
+    DeleteCountError, actOnListedBuffer,
+  ),
+  (
+    "bookmark.manager.select", mskBookmarkManager, "Not in the bookmark manager",
+    "A select count is not supported", actOnListedBookmark,
+  ),
+  (
+    "bookmark.manager.delete", mskBookmarkManager, "Not in the bookmark manager",
+    DeleteCountError, actOnListedBookmark,
   ),
 ] ## The commands of one listing, which fail in a window without it.
+
+proc bookmarkKeyInManager(
+    handler: NormalModeHandler, buffer: TextBuffer, state: EditorState, cmd: Command
+): NormalModeResult =
+  ## The bookmark commands in the bookmark manager. Its own rows take none, so
+  ## the toggle is for the one listed.
+  if cmd.commandId != "bookmark.toggle":
+    NormalModeResult(
+      kind: nmrError, errorMessage: "Not available in the bookmark manager"
+    )
+  elif cmd.hasCount:
+    NormalModeResult(kind: nmrError, errorMessage: DeleteCountError)
+  else:
+    handler.actOnListedBookmark(buffer, state, cmd)
 
 proc newNormalModeHandler*(
     motionController: MotionController,
@@ -297,10 +350,6 @@ proc handleModeSwitch*(
     return NormalModeResult(kind: nmrHandled, modeTransition: some(EditorMode.Replace))
   of EditorMode.Filer:
     return NormalModeResult(kind: nmrHandled, modeTransition: some(EditorMode.Filer))
-  of EditorMode.BookmarkManager:
-    return NormalModeResult(
-      kind: nmrHandled, modeTransition: some(EditorMode.BookmarkManager)
-    )
   of EditorMode.BackupManager:
     return
       NormalModeResult(kind: nmrHandled, modeTransition: some(EditorMode.BackupManager))
@@ -608,6 +657,10 @@ proc runCommand(
         if cmd.hasCount and listing.counted.len > 0:
           return NormalModeResult(kind: nmrError, errorMessage: listing.counted)
         return listing.run(handler, buffer, state, cmd)
+    if state.activeWindow.modeState.kind == mskBookmarkManager and
+        cmd.commandId in
+        ["bookmark.toggle", "bookmark.next", "bookmark.prev", "bookmark.clear"]:
+      return handler.bookmarkKeyInManager(buffer, state, cmd)
     # Handle various actions based on command ID
     case cmd.commandId
     of "edit.repeat":

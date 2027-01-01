@@ -204,13 +204,13 @@ suite "Overlay - enterSearchOverlay":
 
     check state.input.search.hlsearchTempDisabled
 
-  test "Preserves BookmarkManager as base mode":
+  test "Preserves BackupManager as base mode":
     let state = createTestState()
-    state.mode = EditorMode.BookmarkManager
+    state.mode = EditorMode.BackupManager
     state.enterSearchOverlay(Forward)
 
-    check state.mode == EditorMode.BookmarkManager
-    check state.baseMode == EditorMode.BookmarkManager
+    check state.mode == EditorMode.BackupManager
+    check state.baseMode == EditorMode.BackupManager
     check state.isSearchOverlay == true
 
 suite "Overlay - enterRenameOverlay":
@@ -348,11 +348,11 @@ suite "Overlay - baseMode":
 
   test "Returns base mode when search overlay is active":
     let state = createTestState()
-    state.mode = EditorMode.BookmarkManager
+    state.mode = EditorMode.BackupManager
     state.enterSearchOverlay(Forward)
 
-    check state.mode == EditorMode.BookmarkManager
-    check state.baseMode == EditorMode.BookmarkManager
+    check state.mode == EditorMode.BackupManager
+    check state.baseMode == EditorMode.BackupManager
 
   test "Returns base mode when rename overlay is active":
     let state = createTestState()
@@ -411,20 +411,20 @@ suite "Overlay - mode transitions":
     check state.mode == EditorMode.Normal
     check state.hasOverlay == false
 
-  test "BookmarkManager -> Search -> BookmarkManager":
+  test "BackupManager -> Search -> BackupManager":
     let state = createTestState()
-    state.mode = EditorMode.BookmarkManager
+    state.mode = EditorMode.BackupManager
 
-    # Enter search overlay from BookmarkManager
+    # Enter search overlay from BackupManager
     state.enterSearchOverlay(Backward)
-    check state.mode == EditorMode.BookmarkManager
-    check state.baseMode == EditorMode.BookmarkManager
+    check state.mode == EditorMode.BackupManager
+    check state.baseMode == EditorMode.BackupManager
     check state.hasOverlay == true
     check state.isSearchOverlay == true
 
-    # Exit overlay - should return to BookmarkManager
+    # Exit overlay - should return to BackupManager
     state.exitOverlay(okSearch)
-    check state.mode == EditorMode.BookmarkManager
+    check state.mode == EditorMode.BackupManager
     check state.hasOverlay == false
 
   test "Normal -> Rename -> Normal":
@@ -515,8 +515,8 @@ suite "Overlay - special mode transitions":
     state.mode = state.previousMode
     check state.mode == EditorMode.Filer
 
-  test "Normal -> Command -> BookmarkManager (simulated)":
-    ## Simulates: Normal mode, enter :bookmarks, then enter BookmarkManager mode
+  test "Normal -> Command -> BackupManager (simulated)":
+    ## Simulates: Normal mode, enter :backup, then enter BackupManager mode
     let state = createTestState()
     state.mode = EditorMode.Normal
 
@@ -524,25 +524,25 @@ suite "Overlay - special mode transitions":
     let baseModeBeforeOverlay = state.baseMode
     state.exitOverlay(okCommand)
     state.previousMode = baseModeBeforeOverlay
-    state.mode = EditorMode.BookmarkManager
+    state.mode = EditorMode.BackupManager
 
-    check state.mode == EditorMode.BookmarkManager
+    check state.mode == EditorMode.BackupManager
     check state.previousMode == EditorMode.Normal
 
-  test "BookmarkManager -> Search -> BookmarkManager (simulated)":
-    ## Simulates: BookmarkManager mode, search with /, then cancel search
+  test "BackupManager -> Search -> BackupManager (simulated)":
+    ## Simulates: BackupManager mode, search with /, then cancel search
     let state = createTestState()
-    state.mode = EditorMode.BookmarkManager
+    state.mode = EditorMode.BackupManager
 
     # Enter search overlay
     state.enterSearchOverlay(Forward)
-    check state.mode == EditorMode.BookmarkManager
-    check state.baseMode == EditorMode.BookmarkManager
+    check state.mode == EditorMode.BackupManager
+    check state.baseMode == EditorMode.BackupManager
     check state.isSearchOverlay == true
 
-    # Cancel search (ESC) - should return to BookmarkManager
+    # Cancel search (ESC) - should return to BackupManager
     state.exitOverlay(okSearch)
-    check state.mode == EditorMode.BookmarkManager
+    check state.mode == EditorMode.BackupManager
     check state.hasOverlay == false
 
   test "Normal -> Command -> Normal (after :e command, simulated)":

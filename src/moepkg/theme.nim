@@ -162,7 +162,7 @@ const DefaultColors*: ThemeColors = withPickerLinks(
     EditorColorPairIndex.statusLineBufferManagerModeInactive:
       makeColorPair("#c0c5d0", "#3e4480"),
 
-    # Status line - Bookmark manager mode
+    # Status line - Bookmark manager
     EditorColorPairIndex.statusLineBookmarkManagerMode:
       makeColorPair("#ffffff", "#61afef"),
     EditorColorPairIndex.statusLineBookmarkManagerModeLabel:
@@ -584,7 +584,7 @@ const LightColors*: ThemeColors = withPickerLinks(
       EditorColorPairIndex.statusLineBufferManagerModeInactive:
         makeColorPair("#000000", "#a8a854"),
 
-      # Status line - Bookmark manager mode
+      # Status line - Bookmark manager
       EditorColorPairIndex.statusLineBookmarkManagerMode:
         makeColorPair("#ffffff", "#8a8a8a"),
       EditorColorPairIndex.statusLineBookmarkManagerModeLabel:

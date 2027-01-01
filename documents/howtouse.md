@@ -16,7 +16,7 @@
 - [Filer Mode](#filer-mode)
 - [FileTree Mode](#filetree-mode)
 - [Buffer Manager](#buffer-manager)
-- [Bookmark Manager Mode](#bookmark-manager-mode)
+- [Bookmark Manager](#bookmark-manager)
 - [Document Symbol Mode](#document-symbol-mode)
 - [Log Viewer](#log-viewer)
 - [Recent File Mode](#recent-file-mode)
@@ -724,8 +724,8 @@ comes back to where the window left, and `3 Ctrl-o` three jumps back.
 is a jump as well, in the new window for a split, so `Ctrl-o` in it goes back
 first to where the window stood. The jumps within a viewer go when you leave it
 or open it again over itself, and the Filer forgets them in another directory.
-`:ls` in the buffer manager leaves the list as it is, with its jumps and the
-cursor where they were.
+`:ls` in the buffer manager and `:bookmarks` in the bookmark manager leave the
+list as it is, with its jumps and the cursor where they were.
 A terminal's jumps are in the lines Terminal-Normal shows.
 
 When `:b name` or `:bd name` matches several buffers equally, it reports
@@ -753,29 +753,23 @@ counts, searches, Visual mode, yanking) work there too, except for:
 </details>
 
 
-## Bookmark manager mode
+## Bookmark manager
 
 <details open>
   <summary>Bookmark Manager</summary>
 
 Open the bookmark manager with `:bookmarks` command. Lists every bookmark
-across all open buffers.
+across all open buffers, as `path:line` and the start of the line.
+
+The list is a read-only buffer in Normal mode, so the Normal mode keys (motions,
+counts, searches, Visual mode, yanking) work there too, except for:
 
 <!-- AUTO-GEN:start BookmarkManagerMode -->
 | Keys | Description |
 |:---|:---|
-| <kbd>**j**</kbd> OR <kbd>**Down**</kbd> | Go down |
-| <kbd>**k**</kbd> OR <kbd>**Up**</kbd> | Go up |
-| <kbd>**Ctrl**</kbd> <kbd>**j**</kbd> | Go down |
-| <kbd>**Ctrl**</kbd> <kbd>**n**</kbd> | Go down |
-| <kbd>**Ctrl**</kbd> <kbd>**p**</kbd> | Go up |
-| <kbd>**g**</kbd> <kbd>**g**</kbd> | Go to the first bookmark |
-| <kbd>**G**</kbd> | Go to the last bookmark |
-| <kbd>**Ctrl**</kbd> <kbd>**d**</kbd> | Half page down |
-| <kbd>**Ctrl**</kbd> <kbd>**u**</kbd> | Half page up |
-| <kbd>**Enter**</kbd> | Jump to the selected bookmark |
-| <kbd>**D**</kbd> | Delete the selected bookmark |
-| <kbd>**:**</kbd> | Enter command mode |
+| <kbd>**Enter**</kbd> | Jump to the bookmark under the cursor |
+| <kbd>**D**</kbd> OR <kbd>**g**</kbd> <kbd>**m**</kbd> <kbd>**m**</kbd> | Delete the bookmark under the cursor |
+| <kbd>**g**</kbd> <kbd>**m**</kbd> <kbd>**n**</kbd> OR <kbd>**g**</kbd> <kbd>**m**</kbd> <kbd>**p**</kbd> OR <kbd>**g**</kbd> <kbd>**m**</kbd> <kbd>**c**</kbd> | Not available here |
 | <kbd>**q**</kbd> OR <kbd>**Esc**</kbd> | Close Bookmark Manager |
 <!-- AUTO-GEN:end BookmarkManagerMode -->
 
