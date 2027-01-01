@@ -103,7 +103,7 @@ type
     statusLineBookmarkManagerModeLabel
     statusLineBookmarkManagerModeInactive
 
-    # Status line - Backup manager mode
+    # Status line - Backup manager
     statusLineBackupManagerMode
     statusLineBackupManagerModeLabel
     statusLineBackupManagerModeInactive
@@ -113,7 +113,7 @@ type
     statusLineRecoveryManagerModeLabel
     statusLineRecoveryManagerModeInactive
 
-    # Status line - Diff viewer mode
+    # Status line - Diff viewer
     statusLineDiffViewerMode
     statusLineDiffViewerModeLabel
     statusLineDiffViewerModeInactive
@@ -496,11 +496,11 @@ const
     EditorColorPairIndex.statusLineBookmarkManagerModeInactive:
       "Status line in the bookmark manager (inactive)",
     EditorColorPairIndex.statusLineBackupManagerMode:
-      "Status line in Backup manager mode (active)",
+      "Status line in the backup manager (active)",
     EditorColorPairIndex.statusLineBackupManagerModeLabel:
-      "Status line mode label in Backup manager mode",
+      "Status line mode label in the backup manager",
     EditorColorPairIndex.statusLineBackupManagerModeInactive:
-      "Status line in Backup manager mode (inactive)",
+      "Status line in the backup manager (inactive)",
     EditorColorPairIndex.statusLineRecoveryManagerMode:
       "Status line in Recovery manager mode (active)",
     EditorColorPairIndex.statusLineRecoveryManagerModeLabel:
@@ -508,11 +508,11 @@ const
     EditorColorPairIndex.statusLineRecoveryManagerModeInactive:
       "Status line in Recovery manager mode (inactive)",
     EditorColorPairIndex.statusLineDiffViewerMode:
-      "Status line in Diff viewer mode (active)",
+      "Status line in the diff viewer (active)",
     EditorColorPairIndex.statusLineDiffViewerModeLabel:
-      "Status line mode label in Diff viewer mode",
+      "Status line mode label in the diff viewer",
     EditorColorPairIndex.statusLineDiffViewerModeInactive:
-      "Status line in Diff viewer mode (inactive)",
+      "Status line in the diff viewer (inactive)",
     EditorColorPairIndex.statusLineRecentFileMode:
       "Status line in Recent file mode (active)",
     EditorColorPairIndex.statusLineRecentFileModeLabel:

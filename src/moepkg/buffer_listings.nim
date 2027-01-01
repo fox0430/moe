@@ -17,8 +17,9 @@
 #                                                                              #
 #[############################################################################]#
 
-## The Buffer Manager and Bookmark Manager list what the buffers hold, so their
-## rows are kept derived from the buffers.
+## Drawing the listings shown in Normal mode again. The Buffer Manager and
+## Bookmark Manager list what the buffers hold, so their rows are kept derived
+## from the buffers.
 
 import std/options
 
@@ -29,6 +30,7 @@ import
   editor_window,
   buffer_manager,
   bookmark_manager,
+  diff_viewer,
   buffer,
   cursor_util,
   page_scroll
@@ -86,6 +88,47 @@ proc redrawListing*(e: Editor, win: EditorWindow, fresh: TextBuffer) =
     search.startPos = win.placeNow(rows, search.startPos)
     if search.startView.isSome:
       rows.followTop(search.startView.get.topLine, search.startView.get.topWrapOffset)
+
+proc showDiffView*(
+    e: Editor, win: EditorWindow, state: DiffViewerState, textWidth: int
+) =
+  ## Draw the diff again at `textWidth`. Unified and side-by-side list other
+  ## rows, so going from one to the other is another listing, with the cursor on
+  ## the same diff line and nothing else kept by row.
+  let
+    wasSideBySide = state.renderedSideBySide
+    view = state.refreshDiffTextBuffer(textWidth)
+  if state.renderedSideBySide == wasSideBySide:
+    e.redrawListing(win, view)
+    return
+
+  proc lineNow(line: int): int =
+    let to =
+      if state.renderedSideBySide:
+        state.sideRowForItem(line)
+      else:
+        state.itemForSideRow(line)
+    clamp(to, 0, view.len - 1)
+
+  if e.state.windowDisplay.scrollAnimation.window == win:
+    e.state.windowDisplay.scrollAnimation.finishPageScroll()
+  win.dropSelection()
+  win.switchListing(view)
+  win.cursor = BufferPosition(line: lineNow(win.cursor.line), column: 0)
+  if e.state.pointerSelection.window == win:
+    e.state.pointerSelection.reset()
+  if win != e.activeWindow:
+    return
+  e.state.pendingInput.cancelAll(e.keyRouter.registry)
+  if e.state.overlay == some(okSearch):
+    template search(): untyped =
+      e.state.input.search
+
+    search.startPos = BufferPosition(line: lineNow(search.startPos.line), column: 0)
+    if search.startView.isSome:
+      search.startView.get.topLine = lineNow(search.startView.get.topLine)
+      search.startView.get.topWrapOffset = 0
+  e.syncActiveWindow()
 
 proc syncBufferListings*(e: Editor) =
   ## Bring every listing up to the buffers, however they changed. Rows that still

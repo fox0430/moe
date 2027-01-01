@@ -20,13 +20,14 @@
 ## The mappings of one listing shown in Normal mode, ahead of Normal's, as Vim's
 ## `<buffer>` ones.
 
-import std/[algorithm, unittest, options, sequtils, strutils, tables]
+import
+  std/[algorithm, unittest, json, options, os, sequtils, strutils, tables, tempfiles]
 
 import pkg/[parsetoml, results]
 
 import
   ../src/moepkg/[
-    buffer, buffer_listings, config, config_loader, editor, editor_buffers,
+    buffer, buffer_listings, config, config_loader, diff_viewer, editor, editor_buffers,
     editor_display, editor_init, editor_redraw, handler, help_viewer, key_bindings,
     key_router, registers, status_line, macro_recording, message_log, modes,
     page_scroll, pending_input, types,
@@ -1056,6 +1057,267 @@ suite "The bookmark manager in Normal mode":
       check e.state.statusMessage == "Not in the bookmark manager"
     check first.bookmarks.len == 1
 
+suite "The backup manager in Normal mode":
+  setup:
+    let
+      dir = createTempDir("moe_view_keys_backup", "")
+      path = dir / "file.txt"
+      backups = dir / "backups" / "a"
+    writeFile(path, "one\nnow\nthree\n")
+    createDir(backups)
+    writeFile(backups / "backup.json", $(%*{"path": path}))
+    for day in 11 .. 14:
+      writeFile(
+        backups / ("2025-01-" & $day & "T10:30:45+00:00"),
+        "one\nday" & $day & "\nthree\n",
+      )
+    let e = editorOnText()
+    e.config.autoBackup.backupDir = some(dir / "backups")
+    require e.editFile(path).isOk
+    let file {.used.} = e.activeBuffer
+
+    proc open() {.used.} =
+      discard e.processResult(HandlerResult(kind: hrEnterBackupManager), e.activeBuffer)
+
+    proc left(): seq[string] {.used.} =
+      ## The days there are backups of, as listed.
+      for day in countdown(14, 11):
+        if fileExists(backups / ("2025-01-" & $day & "T10:30:45+00:00")):
+          result.add $day
+
+    proc dayAt(row: int): string {.used.} =
+      e.activeWindow.modeState.backupManager.items[row].filename[8 .. 9]
+
+    open()
+    let
+      win = e.activeWindow
+      listing = e.activeBuffer
+    require win.modeState.kind == mskBackupManager
+    require e.state.mode == EditorMode.Normal
+    require listing.len == 4
+    require dayAt(0) == "14"
+
+  teardown:
+    removeDir(dir)
+
+  test "Normal's keys move with a count, search, select and yank":
+    e.press("2 j $")
+    check e.cursor.line == 2
+    check e.cursor.column > 0
+    e.press("0 V k y")
+    check e.state.registers.getNoNamedRegister().getLines == @[listing[1], listing[2]]
+    for keys in ["d d", "x", "i", "p", "d D"]:
+      e.press(keys)
+      check e.state.mode == EditorMode.Normal
+    check listing.len == 4
+    check left() == @["14", "13", "12", "11"]
+
+  test "the status line names it BACKUPS with the file, and Visual mode in it VISUAL":
+    check e.statusModeLabel == "BACKUPS"
+    check listing.displayName.get.endsWith("file.txt")
+    check win.windowName == "[BACKUPS]"
+    e.press("v")
+    check e.statusModeLabel == "VISUAL"
+
+  test "Enter shows the diff, and q and Escape go back to the row":
+    for key in ["q", "Escape"]:
+      checkpoint key
+      e.press("g g 2 j l Enter")
+      require win.modeState.kind == mskDiffViewer
+      check e.state.mode == EditorMode.Normal
+      check e.statusModeLabel == "DIFF"
+      check e.activeBuffer.text.anyIt(it == "-day12")
+      check e.activeBuffer.text.anyIt(it == "+now")
+      check e.cursor.line == 0
+      e.press("G " & key)
+      require win.modeState.kind == mskBackupManager
+      check e.cursor == BufferPosition(line: 2, column: 1)
+
+  test "Ctrl-o from the diff goes to where the window left the file":
+    e.press("Enter G C-o")
+    check win.modeState.kind == mskDiffViewer
+    e.press("C-o")
+    check e.activeBuffer == file
+
+  test "D deletes the backup under the cursor, which stays on the row":
+    e.press("j D")
+    check left() == @["14", "12", "11"]
+    check e.activeBuffer == listing
+    check e.cursor.line == 1
+    e.press("G D")
+    check left() == @["14", "12"]
+    check e.cursor.line == 1
+    check e.state.statusMessage == "Backup deleted"
+    e.press("D D")
+    check left().len == 0
+    check e.state.statusMessage == "Backup deleted; no backup files left"
+    for key in ["D", "R", "Enter"]:
+      e.state.statusMessage = ""
+      e.press(key)
+      check e.state.statusMessage == "No backup under the cursor"
+    e.press("r")
+    check e.state.statusMessage.startsWith("No backup files found for ")
+    check e.state.statusMessage.endsWith("file.txt")
+    e.state.statusMessage = ""
+    open()
+    check e.activeWindow == win
+    check e.state.statusMessage.startsWith("No backup files found for ")
+    check e.state.statusMessage.endsWith("file.txt")
+
+  test "opened again, it reads the backups again and stays on its own file":
+    e.press("j")
+    writeFile(backups / "2025-01-15T10:30:45+00:00", "newer\n")
+    open()
+    check e.activeWindow == win
+    check e.activeBuffer == listing
+    check listing.len == 5
+    check e.cursor.line == 2
+    check dayAt(2) == "13"
+
+  test "a list opened before the first backup shows it when opened again":
+    e.press("q")
+    let other = dir / "other.txt"
+    writeFile(other, "now\n")
+    require e.editFile(other).isOk
+    open()
+    check e.state.statusMessage.endsWith("other.txt")
+    let empty = e.activeWindow
+    require empty.modeState.backupManager.items.len == 0
+    let made = dir / "backups" / "b"
+    createDir(made)
+    writeFile(made / "backup.json", $(%*{"path": other}))
+    writeFile(made / "2025-01-15T10:30:45+00:00", "before\n")
+    e.state.statusMessage = ""
+    open()
+    check e.activeWindow == empty
+    check e.state.statusMessage == ""
+    check empty.modeState.backupManager.items.len == 1
+    check e.activeBuffer.getLine(0).startsWith("2025-01-15")
+    # The diff over the list is left as it is.
+    e.press("Enter")
+    let diff = e.activeBuffer
+    open()
+    check e.activeBuffer == diff
+
+  test "r reads the backups again, and the cursor stays on its backup":
+    e.press("j V j")
+    e.press("Escape")
+    writeFile(backups / "2025-01-15T10:30:45+00:00", "newer\n")
+    e.press("r")
+    check listing.len == 5
+    check e.cursor.line == 3
+    check dayAt(3) == "12"
+
+  test "R restores the backup under the cursor":
+    e.press("j R")
+    check readFile(path) == "one\nday13\nthree\n"
+    check file.getLine(1) == "day13"
+    # The content it replaced is a backup of its own, above.
+    check listing.len == 5
+    check dayAt(e.cursor.line) == "13"
+
+  test "a count is refused where it would be taken for more backups":
+    for (key, message) in {
+      "Enter": "A select count is not supported",
+      "R": "A restore count is not supported",
+      "D": "A delete count is not supported",
+    }:
+      e.state.statusMessage = ""
+      e.press("2 " & key)
+      check e.state.statusMessage == message
+      check win.modeState.kind == mskBackupManager
+    check left().len == 4
+    check file.getLine(1) == "now"
+
+  test "on a closed fold the keys take the row shown for it":
+    e.press("g g j V j z f")
+    require listing.foldState.getCollapsedFoldAt(2).isSome
+    e.cursor = BufferPosition(line: 2, column: 0)
+    e.press("D")
+    check left() == @["14", "12", "11"]
+
+  test "in Visual mode the keys are Visual's own":
+    e.press("V D")
+    check left().len == 4
+    check win.modeState.kind == mskBackupManager
+
+  test "q closes it, and Escape does not":
+    e.press("Escape")
+    check win.modeState.kind == mskBackupManager
+    e.press("q")
+    check e.activeBuffer == file
+    check not e.windowManager.windows.anyIt(it == win)
+
+  test "s and w toggle the diff's view, the cursor on the same diff line":
+    win.viewport.width = 160
+    e.press("Enter")
+    let unified = e.activeBuffer
+    let row = unified.text.find("-day14")
+    require row > 0
+    e.cursor = BufferPosition(line: row, column: 2)
+    e.press("w")
+    check e.activeBuffer == unified
+    check e.cursor == BufferPosition(line: row, column: 2)
+    check e.state.statusMessage == "Diff: word highlight off"
+    e.press("V j s")
+    check e.state.mode == EditorMode.VisualLine
+    e.press("Escape k s")
+    check e.activeBuffer != unified
+    check e.state.statusMessage == "Diff: side-by-side"
+    check "day14" in e.activeBuffer.getLine(e.cursor.line)
+    check "now" in e.activeBuffer.getLine(e.cursor.line)
+    e.press("s")
+    check e.activeBuffer.getLine(e.cursor.line) == "-day14"
+    for key in ["s", "w"]:
+      e.state.statusMessage = ""
+      e.press("2 " & key)
+      check e.state.statusMessage == "A toggle count is not supported"
+
+  test "a selection in the diff stays at another width, and ends in the other view":
+    win.viewport.width = 160
+    e.press("Enter s")
+    let
+      state = win.modeState.diffViewer
+      sideBySide = e.activeBuffer
+    require state.renderedSideBySide
+    e.press("j V j")
+    let (anchor, line) = (win.visualAnchor.line, e.cursor.line)
+    e.showDiffView(win, state, 100)
+    check e.activeBuffer == sideBySide
+    check e.state.mode == EditorMode.VisualLine
+    check win.visualAnchor.line == anchor
+    check e.cursor.line == line
+    e.showDiffView(win, state, 20)
+    check e.activeBuffer != sideBySide
+    check e.state.mode == EditorMode.Normal
+    check e.cursor.line == state.itemForSideRow(line)
+
+  test "a search being typed in the diff goes back to its line in the other view":
+    win.viewport.width = 160
+    e.press("Enter s")
+    let state = win.modeState.diffViewer
+    e.press("G")
+    let start = e.cursor.line
+    e.press("/ o n e")
+    e.showDiffView(win, state, 20)
+    e.press("Escape")
+    check e.cursor.line == state.itemForSideRow(start)
+
+  test "their commands fail outside them":
+    e.press("q")
+    for (command, message) in {
+      "backup-manager-select": "Not in the backup manager",
+      "backup-manager-restore": "Not in the backup manager",
+      "backup-manager-delete": "Not in the backup manager",
+      "backup-manager-refresh": "Not in the backup manager",
+      "diff-viewer-toggle-view": "Not in the diff viewer",
+      "diff-viewer-toggle-word": "Not in the diff viewer",
+    }:
+      e.map("Q", command)
+      e.state.statusMessage = ""
+      e.press("Q")
+      check e.state.statusMessage == message
+
 suite "[KeyMapping.Help]":
   proc editorWith(toml: string): Editor =
     var vr = newValidationResult()
@@ -1170,7 +1432,7 @@ suite "[KeyMapping.Help]":
     for (mode, view) in product(
       @[
         @["Normal", "Insert", "Replace", "Visual"],
-        @["help", "logviewer", "buffermanager", "bookmarkmanager"],
+        @["help", "logviewer", "buffermanager", "bookmarkmanager", "backupmanager"],
       ]
     )
         .mapIt((it[0], it[1])):
@@ -1181,6 +1443,7 @@ suite "[KeyMapping.Help]":
       e.commandLineParser.aliases.del "log"
       e.commandLineParser.aliases.del "buffermanager"
       e.commandLineParser.aliases.del "bookmarks"
+      e.commandLineParser.aliases.del "backup"
       let file = e.activeBuffer
       if mode == "Insert":
         e.press("3 i x")

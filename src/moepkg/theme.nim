@@ -170,7 +170,7 @@ const DefaultColors*: ThemeColors = withPickerLinks(
     EditorColorPairIndex.statusLineBookmarkManagerModeInactive:
       makeColorPair("#c0c5d0", "#3e4480"),
 
-    # Status line - Backup manager mode
+    # Status line - Backup manager
     EditorColorPairIndex.statusLineBackupManagerMode:
       makeColorPair("#ffffff", "#61afef"),
     EditorColorPairIndex.statusLineBackupManagerModeLabel:
@@ -186,7 +186,7 @@ const DefaultColors*: ThemeColors = withPickerLinks(
     EditorColorPairIndex.statusLineRecoveryManagerModeInactive:
       makeColorPair("#c0c5d0", "#3e4480"),
 
-    # Status line - Diff viewer mode
+    # Status line - Diff viewer
     EditorColorPairIndex.statusLineDiffViewerMode: makeColorPair("#ffffff", "#61afef"),
     EditorColorPairIndex.statusLineDiffViewerModeLabel:
       makeColorPair("#000000", "#ffffff"),
@@ -592,7 +592,7 @@ const LightColors*: ThemeColors = withPickerLinks(
       EditorColorPairIndex.statusLineBookmarkManagerModeInactive:
         makeColorPair("#000000", "#a8a854"),
 
-      # Status line - Backup manager mode
+      # Status line - Backup manager
       EditorColorPairIndex.statusLineBackupManagerMode:
         makeColorPair("#ffffff", "#8a8a8a"),
       EditorColorPairIndex.statusLineBackupManagerModeLabel:
@@ -608,7 +608,7 @@ const LightColors*: ThemeColors = withPickerLinks(
       EditorColorPairIndex.statusLineRecoveryManagerModeInactive:
         makeColorPair("#000000", "#a8a854"),
 
-      # Status line - Diff viewer mode
+      # Status line - Diff viewer
       EditorColorPairIndex.statusLineDiffViewerMode: makeColorPair("#ffffff", "#8a8a8a"),
       EditorColorPairIndex.statusLineDiffViewerModeLabel:
         makeColorPair("#ffffff", "#0067c0"),

@@ -200,6 +200,7 @@ type
       diffReturn*: BackupManagerState
         ## The backup manager the diff was opened from, resumed on quit. Held
         ## here so tearing down the window's state drops it too.
+      diffReturnCursor*: BufferPosition ## The cursor in it
     of mskDebug: debug*: DebugViewerState
     of mskConfig: config*: ConfigModeState
     of mskReferences: references*: ReferencesViewerState

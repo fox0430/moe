@@ -47,11 +47,11 @@ suite "clearModeState":
         ModeState(kind: mskBufferManager, bufferManager: newBufferManagerState()),
       ),
       (
-        EditorMode.BackupManager,
+        EditorMode.Normal,
         ModeState(kind: mskBackupManager, backupManager: newBackupManagerState()),
       ),
       (
-        EditorMode.DiffViewer,
+        EditorMode.Normal,
         ModeState(
           kind: mskDiffViewer,
           diffViewer: newDiffViewerState(),
@@ -151,8 +151,6 @@ suite "ModeState variant invariants":
     check modeStateKind(EditorMode.Command) == mskNone
     check modeStateKind(EditorMode.Filer) == mskFiler
     check modeStateKind(EditorMode.FileTree) == mskFileTree
-    check modeStateKind(EditorMode.BackupManager) == mskBackupManager
-    check modeStateKind(EditorMode.DiffViewer) == mskDiffViewer
     check modeStateKind(EditorMode.Debug) == mskDebug
     check modeStateKind(EditorMode.Config) == mskConfig
     check modeStateKind(EditorMode.References) == mskReferences

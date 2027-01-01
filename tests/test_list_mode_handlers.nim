@@ -25,14 +25,13 @@ import std/unittest
 
 import
   ../src/moepkg/[
-    key_bindings, backup_manager, callhierarchy_viewer, diff_viewer,
-    documentsymbol_viewer, references_viewer, recent_file_mode, recovery_manager,
+    key_bindings, callhierarchy_viewer, documentsymbol_viewer, references_viewer,
+    recent_file_mode, recovery_manager,
   ]
 import
   ../src/moepkg/command_handlers/[
-    backup_manager_handler, callhierarchy_handler, diff_viewer_handler,
-    documentsymbol_handler, references_handler, recent_file_mode_handler,
-    recovery_manager_handler,
+    callhierarchy_handler, documentsymbol_handler, references_handler,
+    recent_file_mode_handler, recovery_manager_handler,
   ]
 
 const
@@ -70,13 +69,6 @@ template checkListNavWiring(newState, handle, handled: untyped) =
   check not state.waitingForG
 
 suite "list-style mode handlers pass keys to the shared list navigation":
-  test "Backup Manager":
-    checkListNavWiring(
-      newBackupManagerState(),
-      handleBackupManagerModeKey,
-      backup_manager_handler.bkmrHandled,
-    )
-
   test "Recovery Manager":
     checkListNavWiring(
       newRecoveryManagerState(), handleRecoveryManagerModeKey, rcmrHandled
@@ -86,9 +78,6 @@ suite "list-style mode handlers pass keys to the shared list navigation":
     checkListNavWiring(
       CallHierarchyViewerState(), handleCallHierarchyModeKey, chvrHandled
     )
-
-  test "Diff Viewer":
-    checkListNavWiring(newDiffViewerState(), handleDiffViewerModeKey, dvrHandled)
 
   test "Document Symbol":
     checkListNavWiring(

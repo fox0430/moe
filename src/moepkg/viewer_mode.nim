@@ -328,6 +328,7 @@ proc splitCopy(s: ModeState): ModeState =
       kind: mskDiffViewer,
       diffViewer: s.diffViewer.splitCopy,
       diffReturn: s.diffReturn.splitCopy,
+      diffReturnCursor: s.diffReturnCursor,
     )
   of mskDebug:
     ModeState(kind: mskDebug, debug: s.debug.splitCopy)
@@ -358,7 +359,6 @@ proc splitViewer*(e: Editor, placement: ViewerPlacement): Result[void, string] =
   win.dropSelection()
   let
     kind = win.viewerEntry.get.kind
-    mode = win.mode
     state = win.modeState.splitCopy
     cursor = win.cursor
     topLine = win.viewport.topLine
@@ -371,8 +371,6 @@ proc splitViewer*(e: Editor, placement: ViewerPlacement): Result[void, string] =
   # With the jumps into the listing, as Vim's win_init copies the jump list.
   copy.jumps = win.jumps
   copy.jumps.retargetJumps(win.viewerEntry.get.listing, listing.id)
-  # A DiffViewer over its backup manager: the window is in the diff.
-  e.setMode(mode)
   copy.cursor = cursor
   copy.viewport.restoreViewportTop(topLine, topWrapOffset)
   copy.viewport.leftCell = leftCell

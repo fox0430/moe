@@ -17,11 +17,11 @@
 #                                                                              #
 #[############################################################################]#
 
-import std/[unittest, os, json, times, posix]
+import std/[unittest, os, json, options, sequtils, times, posix]
 
 import pkg/results
 
-import ../src/moepkg/[backup_manager, path_key]
+import ../src/moepkg/[backup_manager, buffer, path_key]
 import ../src/moepkg/buffer/atomic_write
 
 let TestBackupDir = getTempDir() / "moe_test_backup_manager"
@@ -46,7 +46,6 @@ suite "backup_manager - newBackupManagerState":
   test "Create new state with default values":
     let state = newBackupManagerState()
     check state.items.len == 0
-    check state.selectedIndex == 0
     check state.sourceFilePath == ""
     check state.backupDir == ""
     check state.baseBackupDir == ""
@@ -162,23 +161,6 @@ suite "backup_manager - refresh":
   teardown:
     cleanupTestDir()
 
-  test "The selection stays on its backup, or on its row when that is gone":
-    let
-      sourcePath = "/home/user/refresh_selection.txt"
-      backupDir = createBackupSubDir("refresh_selection", sourcePath)
-    createTestBackupFile(backupDir, "2025-01-14T10:30:45+09:00")
-    createTestBackupFile(backupDir, "2025-01-15T10:30:45+09:00")
-    let state = initBackupManagerState(TestBackupDir, fullName(sourcePath))
-    state.selectedIndex = 1
-
-    createTestBackupFile(backupDir, "2025-01-16T10:30:45+09:00")
-    state.refresh()
-    check state.selectedIndex == 2
-    check state.items[2].filename == "2025-01-14T10:30:45+09:00"
-
-    check state.deleteBackup(2)
-    check state.selectedIndex == 1
-
   test "Refresh updates entries list":
     let
       sourcePath = "/home/user/refresh.txt"
@@ -194,7 +176,7 @@ suite "backup_manager - refresh":
     state.refresh()
     check state.items.len == 2
 
-  test "Refresh clamps selectedIndex when entries reduced":
+  test "Refresh drops an entry whose file is gone":
     let
       sourcePath = "/home/user/clamp.txt"
       backupDir = createBackupSubDir("clamp1", sourcePath)
@@ -202,17 +184,15 @@ suite "backup_manager - refresh":
     createTestBackupFile(backupDir, "2025-01-16T11:00:00+09:00")
 
     let state = initBackupManagerState(TestBackupDir, fullName(sourcePath))
-    state.selectedIndex = 1
     check state.items.len == 2
 
     # Remove one file
     removeFile(backupDir / "2025-01-16T11:00:00+09:00")
 
     state.refresh()
-    check state.items.len == 1
-    check state.selectedIndex == 0
+    check state.items.mapIt(it.filename) == @["2025-01-15T10:30:45+09:00"]
 
-  test "Refresh sets selectedIndex to 0 when no entries":
+  test "Refresh leaves no entries when every file is gone":
     let
       sourcePath = "/home/user/empty.txt"
       backupDir = createBackupSubDir("empty1", sourcePath)
@@ -226,7 +206,6 @@ suite "backup_manager - refresh":
 
     state.refresh()
     check state.items.len == 0
-    check state.selectedIndex == 0
 
 suite "backup_manager - formatTimestamp":
   test "Format timestamp correctly":
@@ -259,12 +238,12 @@ suite "backup_manager - deleteBackup":
     let state = initBackupManagerState(TestBackupDir, fullName(sourcePath))
     check state.items.len == 2
 
-    let success = state.deleteBackup(0)
+    let success = state.deleteBackup(state.items[0].fullPath)
     check success == true
     check state.items.len == 1
     check not fileExists(backupDir / "2025-01-16T11:00:00+09:00")
 
-  test "Delete backup returns false for invalid index":
+  test "Delete backup returns false for a file not listed":
     let
       sourcePath = "/home/user/invalid.txt"
       backupDir = createBackupSubDir("invalid1", sourcePath)
@@ -272,13 +251,14 @@ suite "backup_manager - deleteBackup":
 
     let state = initBackupManagerState(TestBackupDir, fullName(sourcePath))
 
-    check state.deleteBackup(-1) == false
-    check state.deleteBackup(5) == false
+    check state.deleteBackup("") == false
+    check state.deleteBackup(backupDir / "backup.json") == false
+    check fileExists(backupDir / "backup.json")
     check state.items.len == 1
 
   test "Delete backup returns false for empty entries":
     let state = newBackupManagerState()
-    check state.deleteBackup(0) == false
+    check state.deleteBackup("") == false
 
 suite "backup_manager - restoreBackup":
   setup:
@@ -297,11 +277,11 @@ suite "backup_manager - restoreBackup":
 
     let state = initBackupManagerState(TestBackupDir, fullName(sourcePath))
 
-    let success = state.restoreBackup(0)
+    let success = state.restoreBackup(state.items[0].fullPath)
     check success == true
     check readFile(sourcePath) == "backup content"
 
-  test "Restore backup returns false for invalid index":
+  test "Restore backup returns false for a file not listed":
     let
       sourcePath = TestBackupDir / "source2.txt"
       backupDir = createBackupSubDir("restore2", sourcePath)
@@ -310,8 +290,9 @@ suite "backup_manager - restoreBackup":
 
     let state = initBackupManagerState(TestBackupDir, fullName(sourcePath))
 
-    check state.restoreBackup(-1) == false
-    check state.restoreBackup(5) == false
+    check state.restoreBackup("") == false
+    check state.restoreBackup(backupDir / "backup.json") == false
+    check readFile(sourcePath) == "original"
 
   test "Restore backup returns false if backup file does not exist":
     let
@@ -325,11 +306,11 @@ suite "backup_manager - restoreBackup":
     # Delete the backup file after state initialization
     removeFile(backupDir / "2025-01-15T10:30:45+09:00")
 
-    check state.restoreBackup(0) == false
+    check state.restoreBackup(state.items[0].fullPath) == false
 
   test "Restore backup returns false for empty entries":
     let state = newBackupManagerState()
-    check state.restoreBackup(0) == false
+    check state.restoreBackup("") == false
 
 suite "backup_manager - initBackupManagerEntries (edge cases)":
   setup:
@@ -347,33 +328,33 @@ suite "backup_manager - initBackupManagerEntries (edge cases)":
     let entries = initBackupManagerEntries(backupDir)
     check entries.len == 1
 
-suite "backup_manager - refresh (edge cases)":
-  setup:
-    cleanupTestDir()
-    createDir(TestBackupDir)
+suite "backup_manager - createBackupManagerTextBuffer":
+  test "a row for each backup, kept by its path, and the file as the name":
+    let state = newBackupManagerState()
+    state.sourceFilePath = "/dir/file.txt"
+    for day in [16, 15]:
+      state.items.add BackupEntry(
+        filename: $day,
+        timestamp: dateTime(2025, mJan, day, 10, 30, 45, zone = utc()),
+        fullPath: "/backups/" & $day,
+      )
+    let listing = state.createBackupManagerTextBuffer()
+    check listing.len == 2
+    check listing.getLine(0) == "2025-01-16 10:30:45"
+    check listing.rowKeys == @["/backups/16", "/backups/15"]
+    check listing.displayName == some("/dir/file.txt")
+    check listing.copyListing.displayName == listing.displayName
+    check state.entryAt(1).get.fullPath == "/backups/15"
+    check state.entryAt(2).isNone
 
-  teardown:
-    cleanupTestDir()
-
-  test "Refresh keeps the selected backup when a newer one is added":
+  test "without backups, an empty row that is none":
     let
-      sourcePath = "/home/user/keep.txt"
-      backupDir = createBackupSubDir("keep1", sourcePath)
-    createTestBackupFile(backupDir, "2025-01-15T10:30:45+09:00")
-    createTestBackupFile(backupDir, "2025-01-16T11:00:00+09:00")
-    createTestBackupFile(backupDir, "2025-01-17T12:00:00+09:00")
-
-    let state = initBackupManagerState(TestBackupDir, fullName(sourcePath))
-    state.selectedIndex = 1
-    check state.items.len == 3
-
-    # A newer backup, listed above the selected one
-    createTestBackupFile(backupDir, "2025-01-18T12:00:00+09:00")
-
-    state.refresh()
-    check state.items.len == 4
-    check state.selectedIndex == 2
-    check state.items[2].filename == "2025-01-16T11:00:00+09:00"
+      state = newBackupManagerState()
+      listing = state.createBackupManagerTextBuffer()
+    check listing.len == 1
+    check listing.getLine(0) == ""
+    check listing.rowKeys == @[""]
+    check state.entryAt(0).isNone
 
 suite "backup_manager - deleteBackup (edge cases)":
   setup:
@@ -395,7 +376,7 @@ suite "backup_manager - deleteBackup (edge cases)":
     # Make directory read-only to prevent file deletion
     discard chmod(backupDir.cstring, 0o555)
 
-    let success = state.deleteBackup(0)
+    let success = state.deleteBackup(state.items[0].fullPath)
     # Restore permissions for cleanup
     discard chmod(backupDir.cstring, 0o755)
 
@@ -421,7 +402,7 @@ suite "backup_manager - restoreBackup (edge cases)":
     # Make source file read-only
     discard chmod(sourcePath.cstring, 0o444)
 
-    let success = state.restoreBackup(0)
+    let success = state.restoreBackup(state.items[0].fullPath)
     # Restore permissions for cleanup
     discard chmod(sourcePath.cstring, 0o644)
 
@@ -437,7 +418,7 @@ suite "backup_manager - restoreBackup (edge cases)":
     discard chmod(sourcePath.cstring, 0o640)
 
     let state = initBackupManagerState(TestBackupDir, fullName(sourcePath))
-    check state.restoreBackup(0) == true
+    check state.restoreBackup(state.items[0].fullPath) == true
     check readFile(sourcePath) == "backup content"
 
     var st: Stat
@@ -454,7 +435,7 @@ suite "backup_manager - restoreBackup (edge cases)":
     createTestBackupFile(backupDir, "2025-01-15T10:30:45+09:00", "backup content")
 
     let state = initBackupManagerState(TestBackupDir, fullName(sourcePath))
-    check state.restoreBackup(0) == true
+    check state.restoreBackup(state.items[0].fullPath) == true
     check symlinkExists(sourcePath)
     check readFile(realPath) == "backup content"
 
@@ -467,5 +448,5 @@ suite "backup_manager - restoreBackup (edge cases)":
 
     let state = initBackupManagerState(TestBackupDir, fullName(sourcePath))
     var restored: string
-    check state.restoreBackup(0, restored, wpCreateExclusive).isErr
+    check state.restoreBackup(state.items[0].fullPath, restored, wpCreateExclusive).isErr
     check readFile(sourcePath) == "appeared"

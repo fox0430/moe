@@ -653,7 +653,6 @@ suite "enew - additional cases":
       diffViewer: newDiffViewerState(),
       diffReturn: newBackupManagerState(),
     )
-    e.setMode(EditorMode.DiffViewer)
 
     let result = e.enew()
     check result.isOk

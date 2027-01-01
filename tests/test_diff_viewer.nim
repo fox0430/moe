@@ -39,7 +39,6 @@ suite "diff_viewer: newDiffViewerState":
     let state = newDiffViewerState()
 
     check state.items.len == 0
-    check state.selectedIndex == 0
     check state.sourceFilePath == ""
     check state.backupFilePath == ""
     check state.errorMessage == ""
@@ -260,7 +259,6 @@ suite "diff_viewer: initDiffViewerState - Integration tests":
     check state.backupFilePath == file2
     check state.items.len > 0
     check state.errorMessage == ""
-    check state.selectedIndex == 0
 
   test "Initialize state with identical files":
     let
@@ -472,7 +470,6 @@ suite "diff_viewer: DiffViewerState field access":
     let state = newDiffViewerState()
 
     state.items = @[DiffLine(text: "test", kind: dlkAdded)]
-    state.selectedIndex = 5
     state.sourceFilePath = "/path/to/source"
     state.backupFilePath = "/path/to/backup"
     state.errorMessage = "test error"
@@ -480,7 +477,6 @@ suite "diff_viewer: DiffViewerState field access":
     check state.items.len == 1
     check state.items[0].text == "test"
     check state.items[0].kind == dlkAdded
-    check state.selectedIndex == 5
     check state.sourceFilePath == "/path/to/source"
     check state.backupFilePath == "/path/to/backup"
     check state.errorMessage == "test error"
@@ -490,12 +486,10 @@ suite "diff_viewer: DiffViewerState field access":
     state.items.add(DiffLine(text: "line 1", kind: dlkNormal))
 
     proc modifyState(s: DiffViewerState) =
-      s.selectedIndex = 10
       s.items.add(DiffLine(text: "line 2", kind: dlkAdded))
 
     modifyState(state)
 
-    check state.selectedIndex == 10
     check state.items.len == 2
 
 suite "diff_viewer: createDiffTextBuffer":

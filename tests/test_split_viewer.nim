@@ -888,7 +888,7 @@ proc openBackupDiff(e: Editor): EditorWindow =
   result.modeState.backupManager.items.add(
     BackupEntry(filename: "backup", timestamp: now(), fullPath: backup)
   )
-  e.run(HandlerResult(kind: hrBackupManagerOpenDiff, diffBackupIndex: 0))
+  e.run(HandlerResult(kind: hrBackupManagerOpenDiff, diffBackupPath: backup))
   require result.modeState.kind == mskDiffViewer
 
 template checkNoModeState(win: EditorWindow) =
@@ -927,15 +927,15 @@ suite "Split viewer - with a DiffViewer over it":
 
     let dupWin = e.activeWindow
     require dupWin != win
-    check dupWin.mode == EditorMode.DiffViewer
+    check dupWin.mode == EditorMode.Normal
     check dupWin.viewerEntry.get.kind == mskBackupManager
     require dupWin.modeState.kind == mskDiffViewer
     check dupWin.modeState.diffReturn != bkState
 
     e.run(HandlerResult(kind: hrDiffViewerQuit))
 
-    check dupWin.mode == EditorMode.BackupManager
-    check win.mode == EditorMode.DiffViewer
+    check dupWin.modeState.kind == mskBackupManager
+    require win.modeState.kind == mskDiffViewer
     check win.modeState.diffReturn == bkState
 
   test "q after the diff, as the only window, returns to the covered tab":
@@ -964,7 +964,7 @@ suite "Split viewer - with a DiffViewer over it":
 
     e.run(HandlerResult(kind: hrBufferDelete))
 
-    check win.mode == EditorMode.BackupManager
+    check win.mode == EditorMode.Normal
     check win.modeState.kind == mskBackupManager
 
     e.run(HandlerResult(kind: hrBufferDelete))

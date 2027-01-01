@@ -39,9 +39,7 @@ type
     Replace
     Command
     Filer
-    BackupManager
     RecoveryManager
-    DiffViewer
     RecentFile
     Debug
     Config
@@ -101,9 +99,7 @@ proc modeStateKind*(mode: EditorMode): ModeStateKind =
   case mode
   of EditorMode.Filer: mskFiler
   of EditorMode.FileTree: mskFileTree
-  of EditorMode.BackupManager: mskBackupManager
   of EditorMode.RecoveryManager: mskRecoveryManager
-  of EditorMode.DiffViewer: mskDiffViewer
   of EditorMode.Debug: mskDebug
   of EditorMode.Config: mskConfig
   of EditorMode.References: mskReferences
@@ -170,12 +166,8 @@ proc modeLabel*(m: EditorMode, resumesInsert: bool = false): string =
     "COMMAND"
   of EditorMode.Filer:
     "FILER"
-  of EditorMode.BackupManager:
-    "BACKUPS"
   of EditorMode.RecoveryManager:
     "RECOVERY"
-  of EditorMode.DiffViewer:
-    "DIFF"
   of EditorMode.RecentFile:
     "RECENT"
   of EditorMode.Debug:
@@ -200,6 +192,8 @@ proc viewLabel*(kind: ModeStateKind): string =
   of mskLogViewer: "LOG"
   of mskBufferManager: "BUFFERS"
   of mskBookmarkManager: "BOOKMARKS"
+  of mskBackupManager: "BACKUPS"
+  of mskDiffViewer: "DIFF"
   else: ""
 
 static:

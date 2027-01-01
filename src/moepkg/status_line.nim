@@ -56,6 +56,8 @@ proc toStatusLineViewColorIndex(view: ModeStateKind): EditorColorPairIndex =
   of mskLogViewer: EditorColorPairIndex.statusLineLogViewerMode
   of mskBufferManager: EditorColorPairIndex.statusLineBufferManagerMode
   of mskBookmarkManager: EditorColorPairIndex.statusLineBookmarkManagerMode
+  of mskBackupManager: EditorColorPairIndex.statusLineBackupManagerMode
+  of mskDiffViewer: EditorColorPairIndex.statusLineDiffViewerMode
   else: EditorColorPairIndex.statusLineNormalMode
 
 static:
@@ -83,12 +85,8 @@ proc toStatusLineModeColorIndex(mode: StatusMode): EditorColorPairIndex =
     EditorColorPairIndex.statusLineExMode
   of EditorMode.Filer:
     EditorColorPairIndex.statusLineFilerMode
-  of EditorMode.BackupManager:
-    EditorColorPairIndex.statusLineBackupManagerMode
   of EditorMode.RecoveryManager:
     EditorColorPairIndex.statusLineRecoveryManagerMode
-  of EditorMode.DiffViewer:
-    EditorColorPairIndex.statusLineDiffViewerMode
   of EditorMode.RecentFile:
     EditorColorPairIndex.statusLineRecentFileMode
   of EditorMode.Debug:
@@ -206,12 +204,12 @@ func showsFile(m: StatusMode): bool =
 
 proc shownFileName(textBuffer: TextBuffer, mode: StatusMode, form: NameForm): string =
   ## The name of `textBuffer` in `mode`, for the file display and the
-  ## placeholders alike: a buffer's own name in Terminal and file-edit modes,
-  ## `[No Name]` without a file in file-edit modes, else its path in `form`,
-  ## a directory ending in a separator in the Filer.
+  ## placeholders alike: a buffer's own name in Terminal and file-edit modes, in
+  ## a listing too, `[No Name]` without a file in file-edit modes, else its path
+  ## in `form`, a directory ending in a separator in the Filer.
   if textBuffer.displayName.isSome:
     return
-      if mode.mode == EditorMode.Terminal or mode.showsFile:
+      if mode.mode == EditorMode.Terminal or mode.mode.isFileEditMode:
         sanitizeForDisplay(textBuffer.displayName.get)
       else:
         ""
@@ -232,10 +230,11 @@ proc shownFileName(textBuffer: TextBuffer, mode: StatusMode, form: NameForm): st
 
 proc windowName*(window: EditorWindow): string =
   ## What `:tabs` calls `window`: its buffer as the status line names it, else
-  ## the mode that stands for it there.
-  result = shownFileName(window.buffer, window.statusMode, nfName)
+  ## the listing or the mode that stands for it there.
+  let mode = window.statusMode
+  if mode.view == mskNone:
+    result = shownFileName(window.buffer, mode, nfName)
   if result.len == 0:
-    let mode = window.statusMode
     result =
       "[" & (if mode.view != mskNone: viewLabel(mode.view)
       else: modeLabel(mode)) & "]"

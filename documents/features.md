@@ -46,12 +46,19 @@ By default, the ```nim c filename``` command is executed.
 You can set workSpaceRoot and command to be executed in the configuration file.  
 A build waits for the one running, whatever it builds: two builds at once can overwrite each other's output. Saves during a build queue one more run of the same command, however many saves there were.
 
-## History mode (Backup file manager)
+## Backup manager
 
-History mode is experimental feature.
+`:backup` lists the backups of the file. The list is a read-only buffer in Normal mode, so the Normal mode keys work there too, except for:
 
-You can check, restore and delete backup files in this mode.  
-If you select backup file, you can check the difference from the current original file.  
+| Keys | Description |
+|---|---|
+| `Enter` | Show the diff with the backup under the cursor |
+| `R` | Restore the backup under the cursor |
+| `D` | Delete the backup under the cursor |
+| `r` | Reload the backups |
+| `q` | Close Backup Manager |
+
+The diff with the current file is in Normal mode too. `q` and `Escape` go back to the list.
 In the diff viewer, press `s` to toggle unified/side-by-side view and `w` to toggle word highlight. The default view follows `[DiffViewer]` in the configuration file.  
 Both views keep the normal text color and mark added/deleted lines and changed words with background colors. The side-by-side view additionally keeps the file's syntax highlighting, except on changed words, which are drawn in the normal text color while word highlight is on.  
 
@@ -217,7 +224,7 @@ The `:map` family expands the right-hand side recursively, like Vim's `:map` (a 
 
 The right-hand side can be a command name, a command with arguments (`<command> <args...>`), a key sequence, a mode switch (`mode_switch <mode>`), or an overlay switch (`overlay_switch command|search|rename`). For example, `:nmap C-e mode_switch insert` makes Ctrl-E enter Insert mode. The same forms are accepted in the `[KeyMapping]` config section. One difference: in the `:map` family, a right-hand side that starts with a Vim-style `:` command name (`w`, `x`, `bd`, ..., the [aliases](configfile.md#command-mode-command-aliases) except `saveall`) is a key sequence, as in Vim, so `:nnoremap Q w` moves by a word and `:nnoremap C-s :w<CR>` runs `:w`. In `[KeyMapping]` these names run the `:` command. moe's own command names such as `save` and `undo` are commands in both.
 
-Mappings are session-only and are not persisted across restarts. For persistent key mappings, use the `[KeyMapping]` section in `moerc.toml`, or the dedicated `keybindings.toml` file (same entry format, with the mode tables at the top level). When `moerc.toml` or `keybindings.toml` changes (`liveReloadOfConf` watches them for external changes), the key mappings are re-applied from the config — the configuration is authoritative, so removed entries take effect and any session-only `:nmap`/`:map` mappings are reset. A change to the theme file in use alone only rereads its colors. Use `[KeyMapping.All]` to apply mappings to all modes at once, `[KeyMapping.VisualAll]` for all visual modes, mode-specific sections like `[KeyMapping.Normal]`, `[KeyMapping.Visual]`, `[KeyMapping.VisualLine]`, `[KeyMapping.VisualBlock]` for individual modes, or special mode sections like `[KeyMapping.Filer]`, `[KeyMapping.BackupManager]`, `[KeyMapping.Terminal]`, etc. `[KeyMapping.Help]`, `[KeyMapping.LogViewer]`, `[KeyMapping.BufferManager]` and `[KeyMapping.BookmarkManager]` apply to Normal mode in that viewer only. See [configfile.md](configfile.md#keymapping-table) and [configfile.md](configfile.md#keybindingstoml-dedicated-keymap-file).
+Mappings are session-only and are not persisted across restarts. For persistent key mappings, use the `[KeyMapping]` section in `moerc.toml`, or the dedicated `keybindings.toml` file (same entry format, with the mode tables at the top level). When `moerc.toml` or `keybindings.toml` changes (`liveReloadOfConf` watches them for external changes), the key mappings are re-applied from the config — the configuration is authoritative, so removed entries take effect and any session-only `:nmap`/`:map` mappings are reset. A change to the theme file in use alone only rereads its colors. Use `[KeyMapping.All]` to apply mappings to all modes at once, `[KeyMapping.VisualAll]` for all visual modes, mode-specific sections like `[KeyMapping.Normal]`, `[KeyMapping.Visual]`, `[KeyMapping.VisualLine]`, `[KeyMapping.VisualBlock]` for individual modes, or special mode sections like `[KeyMapping.Filer]`, `[KeyMapping.RecoveryManager]`, `[KeyMapping.Terminal]`, etc. `[KeyMapping.Help]`, `[KeyMapping.LogViewer]`, `[KeyMapping.BufferManager]`, `[KeyMapping.BookmarkManager]`, `[KeyMapping.BackupManager]` and `[KeyMapping.DiffViewer]` apply to Normal mode in that viewer only. See [configfile.md](configfile.md#keymapping-table) and [configfile.md](configfile.md#keybindingstoml-dedicated-keymap-file).
 
 Key notation supports regular keys (`a`, `j`), modifier keys (`C-s`, `M-x`), special keys (`Escape`, `Enter`, `Tab`, `F1`-`F12`), and multi-key sequences in both space-separated (`j j`) and Vim-style concatenated (`jj`) notation. Vim's notation (`<leader>`, `<C-w>`, `<CR>`) works on both sides: a right-hand side with a `<...>` key in it is read as Vim reads it, a space included, so `:nnoremap <leader>w :w<CR>` and `:inoremap jk <Esc>` work as in Vim, and `<Nop>` maps a key to nothing.
 

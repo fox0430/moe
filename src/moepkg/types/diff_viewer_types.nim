@@ -23,10 +23,8 @@
 ## (notably `types` and its importers) do not transitively pull in `highlight`
 ## / `syntax/tokenizer` via the full `diff_viewer` module.
 
-import list_viewer_types
 import ../primitives
 import ../color
-export list_viewer_types
 
 type
   DiffLineKind* = enum
@@ -67,15 +65,14 @@ type
     newLineNo*: int ## New file line number, -1 when absent
     sourceIndex*: int
       ## Index in the unified `items` this row came from. Non-decreasing, so
-      ## the selection can be mapped between the two presentations.
+      ## the cursor can be mapped between the two presentations.
     leftWordRanges*: seq[ColumnRange] ## Changed word ranges (char cols) on left
     rightWordRanges*: seq[ColumnRange] ## Changed word ranges (char cols) on right
     leftSyntax*: seq[SideSyntaxSpan] ## Syntax colors of leftText (char cols)
     rightSyntax*: seq[SideSyntaxSpan] ## Syntax colors of rightText (char cols)
 
-  DiffViewerState* = ref object of ListViewer[DiffLine]
-    ## State for the diff viewer UI.
-    ## items (diff lines)/selectedIndex/waitingForG are inherited.
+  DiffViewerState* = ref object ## State for the diff viewer UI.
+    items*: seq[DiffLine]
     sourceFilePath*: string # Path of the source file (current version)
     backupFilePath*: string # Path of the backup file (old version)
     errorMessage*: string # Error message if diff failed

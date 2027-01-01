@@ -547,28 +547,6 @@ suite "NormalModeHandler - All Mode Switches":
     check result.modeTransition.isSome
     check result.modeTransition.get == EditorMode.Filer
 
-  test "Switch to BackupManager mode":
-    let buf = newTextBuffer()
-    let handler = createTestHandler(buf)
-    let state = createTestState()
-
-    let result = handler.handleModeSwitch(EditorMode.BackupManager, state, buf)
-
-    check result.kind == nmrHandled
-    check result.modeTransition.isSome
-    check result.modeTransition.get == EditorMode.BackupManager
-
-  test "Switch to DiffViewer mode":
-    let buf = newTextBuffer()
-    let handler = createTestHandler(buf)
-    let state = createTestState()
-
-    let result = handler.handleModeSwitch(EditorMode.DiffViewer, state, buf)
-
-    check result.kind == nmrHandled
-    check result.modeTransition.isSome
-    check result.modeTransition.get == EditorMode.DiffViewer
-
   test "Switch to RecentFile mode":
     let buf = newTextBuffer()
     let handler = createTestHandler(buf)

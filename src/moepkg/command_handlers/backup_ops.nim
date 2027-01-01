@@ -25,8 +25,8 @@ import pkg/results
 
 import
   ../[
-    backup, backup_manager, buffer, diff_viewer, editor, editor_window_layout, logger,
-    types,
+    backup, backup_manager, buffer, buffer_listings, diff_viewer, display_path, editor,
+    editor_window_layout, logger, types, unicode_utils,
   ]
 import ../buffer/atomic_write
 
@@ -107,23 +107,37 @@ proc restoreFailureMessage(error: string): string =
   else:
     error
 
+proc tellNoBackups*(e: Editor) =
+  ## The backup manager in the active window shows nothing when it is empty.
+  ## It names the file, as the list can be of another than `:backup` was typed in.
+  let win = e.activeWindow
+  if win.modeState.kind == mskBackupManager and
+      win.modeState.backupManager.items.len == 0:
+    let source = win.modeState.backupManager.sourceFilePath
+    e.state.statusMessage =
+      if source.len > 0:
+        "No backup files found for " & sanitizeForDisplay(homeReplace(source))
+      else:
+        "No backup files found"
+
+proc refreshBackups*(e: Editor) =
+  ## Read the backups of the backup manager in the active window again.
+  let win = e.activeWindow
+  if win.modeState.kind == mskBackupManager:
+    let bkState = win.modeState.backupManager
+    bkState.refresh()
+    e.redrawListing(win, bkState.createBackupManagerTextBuffer())
+    e.tellNoBackups()
+
 proc processBackupResult*(e: Editor, r: HandlerResult): bool =
   ## Handle hrBackupManager* kinds (refresh, restore, delete, diff).
   ## Returns true to continue.
   case r.kind
   of hrBackupManagerRefresh:
-    # Refresh backup list and regenerate TextBuffer
-    let activeWin = e.activeWindow
-    if activeWin.modeState.kind == mskBackupManager:
-      let bkState = activeWin.modeState.backupManager
-      bkState.refresh()
-      discard activeWin.redrawRows(bkState.createBackupManagerTextBuffer())
-      activeWin.cursor.line = min(bkState.selectedIndex + 1, activeWin.buffer.len - 1)
-      activeWin.cursor.column = 0
+    e.refreshBackups()
     return true
   of hrBackupManagerRestore:
-    # Restore the selected backup
-    let backupIndex = r.restoreBackupIndex
+    # Restore a backup
     let activeWin = e.activeWindow
     if activeWin.modeState.kind == mskBackupManager:
       let bkState = activeWin.modeState.backupManager
@@ -202,7 +216,9 @@ proc processBackupResult*(e: Editor, r: HandlerResult): bool =
         )
         return true
       let restored = bkState.restoreBackup(
-        backupIndex, restoredContent, writePremise(writeGateNow.expectAbsent, false)
+        r.restoreBackupPath,
+        restoredContent,
+        writePremise(writeGateNow.expectAbsent, false),
       )
       if restored.isOk:
         # Take the safety backup after the restore so its cleanup can't delete
@@ -298,9 +314,7 @@ proc processBackupResult*(e: Editor, r: HandlerResult): bool =
               )
         # Refresh the list so the new safety backup is visible.
         bkState.refresh()
-        discard activeWin.redrawRows(bkState.createBackupManagerTextBuffer())
-        activeWin.cursor.line = min(bkState.selectedIndex + 1, activeWin.buffer.len - 1)
-        activeWin.cursor.column = 0
+        e.redrawListing(activeWin, bkState.createBackupManagerTextBuffer())
       else:
         logError("restore", "Failed to restore " & sourcePath & ": " & restored.error)
         e.state.failCommand(
@@ -308,28 +322,27 @@ proc processBackupResult*(e: Editor, r: HandlerResult): bool =
         )
     return true
   of hrBackupManagerDelete:
-    # Delete the selected backup
-    let backupIndex = r.deleteBackupIndex
+    # Delete a backup
     let activeWin = e.activeWindow
     if activeWin.modeState.kind == mskBackupManager:
       let bkState = activeWin.modeState.backupManager
-      if bkState.deleteBackup(backupIndex):
-        e.state.statusMessage = "Backup deleted"
+      if bkState.deleteBackup(r.deleteBackupPath):
+        e.state.statusMessage =
+          if bkState.items.len > 0:
+            "Backup deleted"
+          else:
+            "Backup deleted; no backup files left"
         # Regenerate TextBuffer after deletion
-        discard activeWin.redrawRows(bkState.createBackupManagerTextBuffer())
-        activeWin.cursor.line = min(bkState.selectedIndex + 1, activeWin.buffer.len - 1)
-        activeWin.cursor.column = 0
+        e.redrawListing(activeWin, bkState.createBackupManagerTextBuffer())
       else:
         e.state.failCommand("Failed to delete backup")
     return true
   of hrBackupManagerOpenDiff:
-    # Open diff viewer for the selected backup
-    let backupIndex = r.diffBackupIndex
+    # Open the diff viewer for a backup
     let activeWin = e.activeWindow
     if activeWin.modeState.kind == mskBackupManager:
       let bkState = activeWin.modeState.backupManager
-      if backupIndex >= 0 and backupIndex < bkState.items.len:
-        let entry = bkState.items[backupIndex]
+      if bkState.lists(r.diffBackupPath):
         # The initial presentation follows [DiffViewer] config.
         let initialMode =
           if e.config.diffViewer.sideBySide: dvmSideBySide else: dvmUnified
@@ -342,21 +355,25 @@ proc processBackupResult*(e: Editor, r: HandlerResult): bool =
             nil
         let dvState = initDiffViewerState(
           bkState.sourceFilePath,
-          entry.fullPath,
+          r.diffBackupPath,
           initialMode,
           e.config.diffViewer.wordHighlight,
           e.state.tabStop(srcBuf),
         )
         # Size by the text area so the gutter cannot clip the right column.
         let textWidth = e.diffViewerTextWidth(activeWin, dvState)
+        let returnCursor = activeWin.cursor
         activeWin.switchListing(dvState.refreshDiffTextBuffer(textWidth))
         activeWin.cursor = BufferPosition(line: 0, column: 0)
         activeWin.viewport.resetViewportTop()
         activeWin.viewport.leftCell = 0
-        activeWin.modeState =
-          ModeState(kind: mskDiffViewer, diffViewer: dvState, diffReturn: bkState)
-        e.state.previousMode = e.state.mode
-        e.setMode(EditorMode.DiffViewer)
+        activeWin.modeState = ModeState(
+          kind: mskDiffViewer,
+          diffViewer: dvState,
+          diffReturn: bkState,
+          diffReturnCursor: returnCursor,
+        )
+        e.syncActiveWindow()
         if dvState.errorMessage.len > 0:
           e.state.failCommand("Diff error: " & dvState.errorMessage)
     return true

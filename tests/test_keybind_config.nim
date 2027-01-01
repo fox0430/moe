@@ -57,16 +57,14 @@ suite "KeybindConfig - parseModes":
       "logviewer": "log.open",
       "buffermanager": "buffer.manager.open",
       "bookmarkmanager": "bookmark.manager.open",
+      "backupmanager": "backup.manager.open",
     }:
       let (cmd, err) = buildModeSwitchCommand(name)
       check err == ""
       check cmd.get.commandId == commandId
 
-  test "parse backupmanager mode":
-    check parseModes("backupmanager") == @[EditorMode.BackupManager]
-
-  test "parse diffviewer mode":
-    check parseModes("diffviewer") == @[EditorMode.DiffViewer]
+  test "mode_switch to the diff viewer is refused, as it needs a backup":
+    check buildModeSwitchCommand("diffviewer").err == "invalid target mode: diffviewer"
 
   test "parse recentfile mode":
     check parseModes("recentfile") == @[EditorMode.RecentFile]
@@ -91,7 +89,7 @@ suite "KeybindConfig - parseModes":
 
   test "parse all meta mode":
     let modes = parseModes("all")
-    check modes.len == 18 # All except CommandLine
+    check modes.len == 16 # All except CommandLine
     check EditorMode.Command notin modes
     check EditorMode.Normal in modes
     check EditorMode.Insert in modes
@@ -109,7 +107,7 @@ suite "KeybindConfig - parseModes":
     check parseModes("NORMAL") == @[EditorMode.Normal]
     check parseModes("Normal") == @[EditorMode.Normal]
     check parseModes("INSERT") == @[EditorMode.Insert]
-    check parseModes("ALL").len == 18
+    check parseModes("ALL").len == 16
     check parseModes("VisualAll").len == 3
 
   test "parse unknown mode returns empty seq":

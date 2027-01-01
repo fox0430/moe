@@ -51,11 +51,9 @@ type LayerHook* = proc(e: Editor, keyCombo: KeyCombo): Option[ReplayOutcome] {.c
   ## not take the key; `some` = it took it, with its outcome. Wired from
   ## handler.nim to avoid an import cycle (the layers' handlers import here).
 
-const ModesNeedingContext = {
-  EditorMode.References, EditorMode.DocumentSymbol, EditorMode.CallHierarchy,
-  EditorMode.DiffViewer,
-}
-  ## Modes that need a payload (an LSP response, a file pair); `mode_switch`
+const ModesNeedingContext =
+  {EditorMode.References, EditorMode.DocumentSymbol, EditorMode.CallHierarchy}
+  ## Modes that need a payload (an LSP response); `mode_switch`
   ## to one of these is rejected rather than entered with no listing.
 
 var promptLayerHook*: LayerHook = nil
@@ -95,8 +93,6 @@ proc modeSwitchEntry(mode: EditorMode): Option[HandlerResult] =
   case mode
   of EditorMode.Filer:
     some(HandlerResult(kind: hrEnterFiler, enterFilerPath: none(string)))
-  of EditorMode.BackupManager:
-    some(HandlerResult(kind: hrEnterBackupManager))
   of EditorMode.RecoveryManager:
     some(HandlerResult(kind: hrEnterRecoveryManager))
   of EditorMode.RecentFile:

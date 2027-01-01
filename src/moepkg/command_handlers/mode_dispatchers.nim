@@ -39,8 +39,8 @@ when not defined(moe.embedded):
 import
   ../[
     render_utils, types, buffer, modes, key_bindings, keybind_config, filer, filetree,
-    diff_viewer, recent_file_mode, command_line, insert_record, wanted_column,
-    visual_block, fold_open, auto_pair, search_ops,
+    recent_file_mode, command_line, insert_record, wanted_column, visual_block,
+    fold_open, auto_pair, search_ops,
   ]
 
 when not defined(moe.embedded):
@@ -883,39 +883,6 @@ proc handleCallHierarchyMode*(
   of chvrError:
     return HandlerResult(kind: hrError, errorMessage: r.errorMessage)
 
-proc handleBackupManagerMode*(
-    manager: HandlerManager,
-    bkState: BackupManagerState,
-    state: EditorState,
-    viewportHeight: int,
-    keyCombo: KeyCombo,
-): HandlerResult =
-  ## Handle Backup Manager mode input
-  let r = handleBackupManagerModeKey(bkState, viewportHeight, keyCombo)
-  case r.kind
-  of bkmrHandled:
-    return HandlerResult(
-      kind: hrHandled, modeTransition: none(EditorMode), statusMessage: ""
-    )
-  of bkmrRestore:
-    return
-      HandlerResult(kind: hrBackupManagerRestore, restoreBackupIndex: r.restoreIndex)
-  of bkmrDelete:
-    return HandlerResult(kind: hrBackupManagerDelete, deleteBackupIndex: r.deleteIndex)
-  of bkmrOpenDiff:
-    return HandlerResult(kind: hrBackupManagerOpenDiff, diffBackupIndex: r.diffIndex)
-  of bkmrRefresh:
-    return HandlerResult(kind: hrBackupManagerRefresh)
-  of bkmrEnterCommand:
-    # Enter command mode from backup manager
-    return HandlerResult(
-      kind: hrHandled, overlayTransition: some(okCommand), statusMessage: ""
-    )
-  of bkmrUnhandled:
-    return HandlerResult(kind: hrUnhandled)
-  of bkmrError:
-    return HandlerResult(kind: hrError, errorMessage: r.errorMessage)
-
 proc handleRecoveryManagerMode*(
     manager: HandlerManager,
     rcState: RecoveryManagerState,
@@ -957,36 +924,6 @@ proc handleRecoveryManagerMode*(
     )
   of rcmrUnhandled:
     return HandlerResult(kind: hrUnhandled)
-
-proc handleDiffViewerMode*(
-    manager: HandlerManager,
-    diffState: DiffViewerState,
-    state: EditorState,
-    viewportHeight: int,
-    keyCombo: KeyCombo,
-): HandlerResult =
-  ## Handle Diff Viewer mode input
-  let r = handleDiffViewerModeKey(diffState, viewportHeight, keyCombo)
-  case r.kind
-  of dvrHandled:
-    return HandlerResult(
-      kind: hrHandled, modeTransition: none(EditorMode), statusMessage: ""
-    )
-  of dvrEnterCommand:
-    # Enter command mode from diff viewer
-    return HandlerResult(
-      kind: hrHandled, overlayTransition: some(okCommand), statusMessage: ""
-    )
-  of dvrQuit:
-    return HandlerResult(kind: hrDiffViewerQuit)
-  of dvrToggleView:
-    return HandlerResult(kind: hrDiffViewerToggleView)
-  of dvrToggleWord:
-    return HandlerResult(kind: hrDiffViewerToggleWord)
-  of dvrUnhandled:
-    return HandlerResult(kind: hrUnhandled)
-  of dvrError:
-    return HandlerResult(kind: hrError, errorMessage: r.errorMessage)
 
 proc handleConfigMode*(
     manager: HandlerManager,
@@ -1137,9 +1074,8 @@ proc dispatchSubStateMode*(
   ## object on `EditorWindow` (via the `modeState` variant). Called from the
   ## Editor-based handleKeyCombo for any mode it does not handle directly.
   ##
-  ## 8 sub-state modes (FileTree, BackupManager,
-  ## RecoveryManager, DiffViewer, Config, References, DocumentSymbol,
-  ## CallHierarchy) share the same dispatch shape and use the
+  ## 6 sub-state modes (FileTree, RecoveryManager, Config, References,
+  ## DocumentSymbol, CallHierarchy) share the same dispatch shape and use the
   ## `dispatchSubState` template. Filer and Terminal have non-standard
   ## handler signatures and remain as explicit branches.
   let buffer = editor.activeBuffer
@@ -1162,16 +1098,10 @@ proc dispatchSubStateMode*(
       return HandlerResult(kind: hrError, errorMessage: "Filer state not initialized")
   of EditorMode.FileTree:
     dispatchSubState(mskFileTree, fileTree, handleFileTreeMode, "FileTree")
-  of EditorMode.BackupManager:
-    dispatchSubState(
-      mskBackupManager, backupManager, handleBackupManagerMode, "Backup manager"
-    )
   of EditorMode.RecoveryManager:
     dispatchSubState(
       mskRecoveryManager, recoveryManager, handleRecoveryManagerMode, "Recovery manager"
     )
-  of EditorMode.DiffViewer:
-    dispatchSubState(mskDiffViewer, diffViewer, handleDiffViewerMode, "Diff viewer")
   of EditorMode.Config:
     dispatchSubState(mskConfig, config, handleConfigMode, "Config mode")
   of EditorMode.References:

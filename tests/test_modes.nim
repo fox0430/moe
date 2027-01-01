@@ -67,12 +67,6 @@ suite "Modes - modeLabel":
     check modeLabel(StatusMode(view: mskHelp), resumesInsert = true) == "HELP"
     check modeLabel(StatusMode(mode: EditorMode.Visual, view: mskHelp)) == "VISUAL"
 
-  test "BackupManager mode":
-    check modeLabel(EditorMode.BackupManager) == "BACKUPS"
-
-  test "DiffViewer mode":
-    check modeLabel(EditorMode.DiffViewer) == "DIFF"
-
   test "RecentFile mode":
     check modeLabel(EditorMode.RecentFile) == "RECENT"
 
@@ -121,12 +115,6 @@ suite "Modes - isFileEditMode":
 
   test "Filer is not file edit mode":
     check isFileEditMode(EditorMode.Filer) == false
-
-  test "BackupManager is not file edit mode":
-    check isFileEditMode(EditorMode.BackupManager) == false
-
-  test "DiffViewer is not file edit mode":
-    check isFileEditMode(EditorMode.DiffViewer) == false
 
   test "RecentFile is not file edit mode":
     check isFileEditMode(EditorMode.RecentFile) == false

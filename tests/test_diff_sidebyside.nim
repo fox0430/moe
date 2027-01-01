@@ -29,15 +29,10 @@ import
     setting_issue, types, editor_window_layout,
   ]
 import ../src/moepkg/diff_viewer {.all.}
-import ../src/moepkg/command_handlers/diff_viewer_handler
-import ../src/moepkg/key_bindings/registry
 import ../src/moepkg/editor_render_views
 import ../src/moepkg/command_handlers/[handler_result, result_processor]
 
 setThemeColors(DefaultColors)
-
-proc charKey(c: string): KeyCombo =
-  KeyCombo(isSpecial: false, char: c, modifiers: {})
 
 proc createTestBuffer(): Buffer =
   result = newBuffer(80, 24)
@@ -692,7 +687,7 @@ suite "side-by-side: highlight segments":
     check buf.highlight.getSegmentBg(row, divider).isNone
 
 suite "side-by-side: toggles":
-  test "toggleViewMode flips the requested mode and leaves the remap to refresh":
+  test "toggleViewMode flips the requested mode":
     var st = newDiffViewerState()
     st.items = @[
       DiffLine(text: "a", kind: dlkNormal),
@@ -701,37 +696,12 @@ suite "side-by-side: toggles":
     ]
     st.sideRows = @[SideBySideRow(kind: sbrContext, leftText: "a", rightText: "a")]
     st.renderedSideBySide = true
-    st.selectedIndex = 2
     st.toggleViewMode()
     check st.isSideBySide
-    check st.selectedIndex == 2
     st.toggleViewMode()
     check not st.isSideBySide
 
-  test "refresh clamps the selection to the generated presentation":
-    var st = newDiffViewerState()
-    st.items = @[
-      DiffLine(text: "@@ -1,2 +1,2 @@", kind: dlkHeader),
-      DiffLine(text: "-a", kind: dlkDeleted),
-      DiffLine(text: "+b", kind: dlkAdded),
-      DiffLine(text: "-c", kind: dlkDeleted),
-      DiffLine(text: "+d", kind: dlkAdded),
-    ]
-    st.rebuildSideRows()
-    check st.items.len == 5
-    check st.sideRows.len == 3
-    st.viewMode = dvmSideBySide
-    st.selectedIndex = 4
-    discard st.refreshDiffTextBuffer(160)
-    check st.renderedSideBySide
-    check st.selectedIndex == 2
-    # A narrow window keeps the unified buffer, so its lower rows stay
-    # reachable; the selection maps back to the item that side row 2 showed.
-    discard st.refreshDiffTextBuffer(10)
-    check not st.renderedSideBySide
-    check st.selectedIndex == 3
-
-  test "toggling keeps the selection on the same diff line":
+  test "a diff line has the same place in both presentations":
     var st = newDiffViewerState()
     st.items = @[DiffLine(text: "@@ -1,6 +1,6 @@", kind: dlkHeader)]
     for i in 0 .. 2:
@@ -742,18 +712,11 @@ suite "side-by-side: toggles":
     # Each -/+ pair collapses into one row, so the two index spaces differ.
     check st.items.len == 10
     check st.sideRows.len == 7
-
-    st.viewMode = dvmSideBySide
     # Unified row 7 is "-old2"; its side row shows the same content.
-    st.selectedIndex = 7
-    discard st.refreshDiffTextBuffer(160)
-    check st.renderedSideBySide
-    check st.sideRows[st.selectedIndex].leftText == "old2"
-    # Toggling back lands on the unified line the side row came from.
-    st.toggleViewMode()
-    discard st.refreshDiffTextBuffer(160)
-    check not st.renderedSideBySide
-    check st.items[st.selectedIndex].text == "-old2"
+    let row = st.sideRowForItem(7)
+    check st.sideRows[row].leftText == "old2"
+    check st.items[st.itemForSideRow(row)].text == "-old2"
+    check st.sideRowForItem(st.items.high) == st.sideRows.high
 
   test "a no-newline marker maps to the row before it":
     var st = newDiffViewerState()
@@ -798,51 +761,6 @@ suite "side-by-side: toggles":
     # tabStop = 4 is applied to both panels.
     check st.sideRows[changed].leftText == "    X"
     check st.sideRows[changed].rightText == "    Y"
-
-suite "side-by-side: handler keys":
-  test "s toggles view":
-    var st = newDiffViewerState()
-    st.items = @[DiffLine(text: "a", kind: dlkNormal)]
-    st.sideRows = @[SideBySideRow(kind: sbrContext, leftText: "a", rightText: "a")]
-    let r = handleDiffViewerModeKey(st, 24, charKey("s"))
-    check r.kind == dvrToggleView
-    check st.isSideBySide
-
-  test "w toggles word highlight":
-    var st = newDiffViewerState()
-    let r = handleDiffViewerModeKey(st, 24, charKey("w"))
-    check r.kind == dvrToggleWord
-    check not st.wordHighlight
-
-  test "navigation clamps to sideRows in side-by-side mode":
-    var st = newDiffViewerState()
-    # 10 unified items but only 2 side rows: j must not run past row 1.
-    for i in 0 ..< 10:
-      st.items.add(DiffLine(text: "line " & $i, kind: dlkNormal))
-    st.sideRows = @[
-      SideBySideRow(kind: sbrContext, leftText: "a", rightText: "a"),
-      SideBySideRow(kind: sbrContext, leftText: "b", rightText: "b"),
-    ]
-    st.viewMode = dvmSideBySide
-    st.renderedSideBySide = true
-    st.selectedIndex = 1
-    let r = handleDiffViewerModeKey(st, 24, charKey("j"))
-    check r.kind == dvrHandled
-    check st.selectedIndex == 1
-
-  test "navigation keeps unified rows reachable after a narrow fallback":
-    var st = newDiffViewerState()
-    # side-by-side was requested but the narrow buffer is unified: j must be
-    # free to reach every unified row, not just the side row count.
-    for i in 0 ..< 10:
-      st.items.add(DiffLine(text: "line " & $i, kind: dlkNormal))
-    st.sideRows = @[SideBySideRow(kind: sbrContext, leftText: "a", rightText: "a")]
-    st.viewMode = dvmSideBySide
-    st.renderedSideBySide = false
-    st.selectedIndex = 0
-    let r = handleDiffViewerModeKey(st, 24, charKey("j"))
-    check r.kind == dvrHandled
-    check st.selectedIndex == 1
 
 suite "side-by-side: tab expansion":
   test "Leading tab expands position-dependently":
@@ -918,8 +836,6 @@ suite "side-by-side: toggle routing and repaint":
     ## Install an open (already repainted) diff viewer in the active window.
     let win = e.activeWindow
     win.viewport.width = width
-    win.mode = EditorMode.DiffViewer
-    e.setMode(EditorMode.DiffViewer)
     let backupFile = getTempDir() / "moe_sbs_route_backup.txt"
     let sourceFile = getTempDir() / "moe_sbs_route_source.txt"
     writeFile(backupFile, "a\n\tX\nb\n")
@@ -941,13 +857,10 @@ suite "side-by-side: toggle routing and repaint":
     let win = e.activeWindow
     check not bufferHasSeparator(win.buffer)
 
-    let r = handleDiffViewerModeKey(st, 24, charKey("s"))
-    check r.kind == dvrToggleView
     discard
       e.processResult(HandlerResult(kind: hrDiffViewerToggleView), e.activeBuffer())
 
     check st.renderedSideBySide
-    check win.cursor.line == st.selectedIndex
     check bufferHasSeparator(win.buffer)
     check e.state.statusMessage == "Diff: side-by-side"
 
@@ -956,8 +869,6 @@ suite "side-by-side: toggle routing and repaint":
     let st = e.setupDiffViewer(40)
     let win = e.activeWindow
 
-    let r = handleDiffViewerModeKey(st, 24, charKey("s"))
-    check r.kind == dvrToggleView
     discard
       e.processResult(HandlerResult(kind: hrDiffViewerToggleView), e.activeBuffer())
 
@@ -973,8 +884,6 @@ suite "side-by-side: toggle routing and repaint":
     let win = e.activeWindow
     var buffer = createTestBuffer()
 
-    let r = handleDiffViewerModeKey(st, 24, charKey("s"))
-    check r.kind == dvrToggleView
     discard
       e.processResult(HandlerResult(kind: hrDiffViewerToggleView), e.activeBuffer())
     check st.renderedSideBySide
@@ -1011,7 +920,6 @@ suite "side-by-side: toggle routing and repaint":
     check win.shownBufferId == unified
     check win.jumps.list.anyIt(it.bufferId == unified)
 
-    discard handleDiffViewerModeKey(st, 24, charKey("s"))
     discard
       e.processResult(HandlerResult(kind: hrDiffViewerToggleView), e.activeBuffer())
     check st.renderedSideBySide
@@ -1032,8 +940,6 @@ suite "side-by-side: toggle routing and repaint":
     let e = createTestEditor()
     let st = e.setupDiffViewer(80)
 
-    let r = handleDiffViewerModeKey(st, 24, charKey("s"))
-    check r.kind == dvrToggleView
     discard
       e.processResult(HandlerResult(kind: hrDiffViewerToggleView), e.activeBuffer())
 
@@ -1152,15 +1058,12 @@ suite "side-by-side: toggle routing and repaint":
     check st.wordHighlight
     check hasWordBackground(win.buffer, EditorColorPairIndex.diffViewerAddedWord)
 
-    let r = handleDiffViewerModeKey(st, 24, charKey("w"))
-    check r.kind == dvrToggleWord
     discard
       e.processResult(HandlerResult(kind: hrDiffViewerToggleWord), e.activeBuffer())
     check not st.wordHighlight
     check e.state.statusMessage == "Diff: word highlight off"
     check not hasWordBackground(win.buffer, EditorColorPairIndex.diffViewerAddedWord)
 
-    discard handleDiffViewerModeKey(st, 24, charKey("w"))
     discard
       e.processResult(HandlerResult(kind: hrDiffViewerToggleWord), e.activeBuffer())
     check st.wordHighlight
@@ -1190,11 +1093,10 @@ suite "side-by-side: toggle routing and repaint":
       BackupEntry(filename: "backup", timestamp: ts, fullPath: backupFile)
     )
     win.modeState = ModeState(kind: mskBackupManager, backupManager: bkState)
-    win.mode = EditorMode.BackupManager
-    e.setMode(EditorMode.BackupManager)
 
     discard e.processResult(
-      HandlerResult(kind: hrBackupManagerOpenDiff, diffBackupIndex: 0), e.activeBuffer()
+      HandlerResult(kind: hrBackupManagerOpenDiff, diffBackupPath: backupFile),
+      e.activeBuffer(),
     )
 
     check win.modeState.kind == mskDiffViewer

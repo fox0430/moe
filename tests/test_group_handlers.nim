@@ -22,10 +22,9 @@
 {.push warning[UnusedImport]: off.}
 import
   ./[
-    test_backup_manager_handler, test_callhierarchy_handler, test_debug_handler,
-    test_diff_viewer_handler, test_documentsymbol_handler,
-    test_invalid_byte_containment, test_list_mode_handlers, test_mode_result_helpers,
-    test_operator_driver, test_recent_file_mode_handler, test_references_handler,
-    test_repeat_command,
+    test_backup_ops, test_callhierarchy_handler, test_debug_handler,
+    test_documentsymbol_handler, test_invalid_byte_containment, test_list_mode_handlers,
+    test_mode_result_helpers, test_operator_driver, test_recent_file_mode_handler,
+    test_references_handler, test_repeat_command,
   ]
 {.pop.}

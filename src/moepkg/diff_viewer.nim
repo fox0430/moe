@@ -26,13 +26,12 @@ import pkg/results
 
 import celina_backend as celina
 
-import buffer/core, color, highlight, list_viewer
+import buffer/core, color, highlight
 import syntax/tokenizer
 import types/diff_viewer_types
 import unicode_utils
 
 export diff_viewer_types
-export list_viewer
 
 const SideBySideSeparator* = " │ "
   ## Column separator for side-by-side rendering (display width 3).
@@ -71,7 +70,6 @@ const MaxSyntaxHighlightLines* = 5_000
 proc newDiffViewerState*(): DiffViewerState =
   DiffViewerState(
     items: @[],
-    selectedIndex: 0,
     sourceFilePath: "",
     backupFilePath: "",
     errorMessage: "",
@@ -651,8 +649,8 @@ proc itemForSideRow*(state: DiffViewerState, rowIndex: int): int =
   clamp(row.sourceIndex, 0, state.items.high)
 
 proc toggleViewMode*(state: DiffViewerState) =
-  ## Switch the requested presentation. The width fallback and the selection
-  ## remap happen in `refreshDiffTextBuffer`, which the caller runs after.
+  ## Switch the requested presentation. The width fallback happens in
+  ## `refreshDiffTextBuffer`, and `showDiffView` keeps the cursor on its line.
   state.viewMode = if state.viewMode == dvmUnified: dvmSideBySide else: dvmUnified
 
 proc toggleWordHighlight*(state: DiffViewerState) =
@@ -1138,6 +1136,9 @@ proc createSideBySideTextBuffer*(
     ),
     ownColors: true,
   )
+  # Another width cuts every row elsewhere, which leaves them the same rows.
+  for row in 0 ..< lines.len:
+    result.rowKeys.add $row
 
 proc needsWidthRebuild*(state: DiffViewerState, textWidth: int): bool =
   ## Whether rebuilding for `textWidth` would change the buffer. Unified does
@@ -1162,7 +1163,6 @@ proc refreshDiffTextBuffer*(state: DiffViewerState, textWidth: int = 160): TextB
   ## text area width (gutters excluded); falls back to unified when it is too
   ## narrow. Records the presentation actually generated so callers can report
   ## the effective mode instead of the requested one.
-  let wasSideBySide = state.renderedSideBySide
   if state.isSideBySide and textWidth >= SideBySideMinWidth:
     state.renderedSideBySide = true
     result = state.createSideBySideTextBuffer(textWidth)
@@ -1171,12 +1171,3 @@ proc refreshDiffTextBuffer*(state: DiffViewerState, textWidth: int = 160): TextB
     result = state.createDiffTextBuffer()
   state.renderedWidth = textWidth
   state.renderedColorsGeneration = drawnColorsGeneration()
-  if state.renderedSideBySide != wasSideBySide:
-    # The two presentations index different row sequences; keep the selection
-    # on the same diff line.
-    state.selectedIndex =
-      if state.renderedSideBySide:
-        state.sideRowForItem(state.selectedIndex)
-      else:
-        state.itemForSideRow(state.selectedIndex)
-  state.selectedIndex = clamp(state.selectedIndex, 0, max(0, result.len - 1))

@@ -177,6 +177,32 @@ const ActionCommands: seq[tuple[name, desc, commandId: string]] = @[
     "Delete the bookmark under the cursor in the bookmark manager",
     "bookmark.manager.delete",
   ),
+  (
+    "backup-manager-select",
+    "Show the diff with the backup under the cursor in the backup manager",
+    "backup.manager.select",
+  ),
+  (
+    "backup-manager-restore",
+    "Restore the backup under the cursor in the backup manager",
+    "backup.manager.restore",
+  ),
+  (
+    "backup-manager-delete", "Delete the backup under the cursor in the backup manager",
+    "backup.manager.delete",
+  ),
+  (
+    "backup-manager-refresh", "Read the backups again in the backup manager",
+    "backup.manager.refresh",
+  ),
+  (
+    "diff-viewer-toggle-view", "Toggle unified/side-by-side in the diff viewer",
+    "diff.viewer.toggle.view",
+  ),
+  (
+    "diff-viewer-toggle-word", "Toggle the word highlight in the diff viewer",
+    "diff.viewer.toggle.word",
+  ),
   ("bookmark-toggle", "Toggle bookmark on current line", "bookmark.toggle"),
   ("bookmark-next", "Jump to next bookmark", "bookmark.next"),
   ("bookmark-prev", "Jump to previous bookmark", "bookmark.prev"),
