@@ -20,7 +20,7 @@
 ## Bookmark Manager module
 ## Provides a UI for viewing and managing bookmarks across all open buffers
 
-import std/options
+import std/[options, sequtils]
 
 import buffer/core, list_viewer, unicode_utils
 import types/bookmark_manager_types
@@ -45,24 +45,54 @@ proc bookmarkEntries*(buffers: seq[TextBuffer]): seq[BookmarkEntry] =
         BookmarkEntry(bufferId: buf.id, filePath: filePath, line: bline, text: text)
       )
 
+func rowsOf(entries: seq[BookmarkEntry], id: BufferId): seq[int] =
+  for row, entry in entries:
+    if entry.bufferId == id:
+      result.add row
+
+func keptRows(old, now: seq[BookmarkEntry]): seq[int] =
+  ## The row in `old` of each bookmark in `now`, or -1 for a new one. Edits move
+  ## the lines, so while a buffer has as many as before they are the same ones.
+  ## Else those before the change kept their line, and those after it moved alike.
+  result = newSeqWith(now.len, -1)
+  var row = 0
+  while row < now.len:
+    let
+      id = now[row].bufferId
+      wasRows = old.rowsOf(id)
+      nowRows = now.rowsOf(id)
+      asMany = wasRows.len == nowRows.len
+      both = min(wasRows.len, nowRows.len)
+    var head = 0
+    while head < both and (asMany or old[wasRows[head]].line == now[nowRows[head]].line):
+      result[nowRows[head]] = wasRows[head]
+      inc head
+    if head < both:
+      let moved = now[nowRows[^1]].line - old[wasRows[^1]].line
+      for i in 1 .. both - head:
+        if now[nowRows[^i]].line - old[wasRows[^i]].line != moved:
+          break
+        result[nowRows[^i]] = wasRows[^i]
+    # The bookmarks of a buffer are listed together.
+    row = nowRows[^1] + 1
+
 proc setEntries*(state: BookmarkManagerState, entries: seq[BookmarkEntry]) =
-  ## Replace the entries. The selection stays on its bookmark, found as the nth
-  ## of its buffer since edits move lines; if that is gone, on its row.
-  let selected = state.getSelectedItem
-  var nth = 0
-  if selected.isSome:
-    for item in state.items[0 ..< state.selectedIndex]:
-      if item.bufferId == selected.get.bufferId:
-        inc nth
+  ## Replace the entries. The selection stays on its bookmark; if that is gone,
+  ## on its row.
+  let kept = keptRows(state.items, entries)
+  var ids = newSeq[int](entries.len)
+  for row, was in kept:
+    if was in 0 .. state.ids.high:
+      ids[row] = state.ids[was]
+    else:
+      inc state.lastId
+      ids[row] = state.lastId
   state.items = entries
-  state.keepSelection(
-    selected,
-    proc(a, b: BookmarkEntry): bool =
-      if a.bufferId != b.bufferId:
-        return false
-      dec nth
-      nth < 0,
-  )
+  state.ids = ids
+  let row = kept.find(state.selectedIndex)
+  if row >= 0:
+    state.selectedIndex = row
+  state.selectedIndex = clamp(state.selectedIndex, 0, max(0, entries.high))
 
 proc updateEntries*(state: BookmarkManagerState, buffers: seq[TextBuffer]) =
   ## Update the entries by scanning all buffers for bookmarks.
@@ -75,9 +105,11 @@ proc formatLine*(entry: BookmarkEntry): string =
 
 proc createBookmarkManagerTextBuffer*(state: BookmarkManagerState): TextBuffer =
   ## Create a TextBuffer from bookmark manager entries for rendering
-  state.toListTextBuffer(
+  result = state.toListTextBuffer(
     "-- Bookmark Manager --", formatLine, emptyPlaceholder = "  No bookmarks"
   )
+  if state.items.len > 0 and state.ids.len == state.items.len:
+    result.rowKeys = @[""] & state.ids.mapIt($it) # The header is no bookmark
 
 proc deleteSelectedBookmark*(state: BookmarkManagerState, buffers: seq[TextBuffer]) =
   ## Delete the currently selected bookmark; the listing follows the buffers.

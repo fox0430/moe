@@ -1412,24 +1412,6 @@ proc setView*(win: EditorWindow, buf: TextBuffer) {.inline.} =
   ## Swap what the window draws without moving it off its tab.
   win.viewBuffer = buf
 
-proc redrawListing*(win: EditorWindow, fresh: TextBuffer) =
-  ## Show the listing in `win` as it is now, built again as `fresh`: the same
-  ## buffer, so its marks and the jumps into it stay on their rows. The caller
-  ## places the cursor. For another listing, `switchListing`.
-  let listing = win.buffer
-  if not listing.isListing:
-    # Never over a buffer's text.
-    win.setView(fresh)
-    return
-  # Only `win` shows it, so only its jumps are in it.
-  listing.setRowsMovedHook(
-    proc(b: TextBuffer, move: RowMove) =
-      win.jumps.moveAcross(b.id, move),
-    nil,
-  )
-  listing.refreshListing(fresh)
-  listing.setRowsMovedHook(nil, nil)
-
 proc retireListing*(win, viewer: EditorWindow) =
   ## `viewer`'s listing is gone from `win` for good, being no buffer: the jumps
   ## into it in `win`'s list go, as Vim's on a wiped buffer. Where the viewer
@@ -1883,6 +1865,38 @@ proc leaveVisual*(win: EditorWindow) =
   ## Return to the mode Visual was entered from, which ends the selection.
   if win.mode.isVisualAllMode:
     win.setMode(win.modeAfterVisual)
+
+proc placeNow*(
+    win: EditorWindow, rows: ListingRows, pos: BufferPosition
+): BufferPosition =
+  ## Where `pos` in `win`'s listing is now, within the text of its row.
+  result.line = rows.rowNow(pos.line)
+  result.column =
+    min(pos.column, maxCursorColumn(win.buffer.getLineLen(result.line), win.mode))
+
+proc redrawRows*(win: EditorWindow, fresh: TextBuffer): ListingRows =
+  ## Show the listing in `win` as it is now, built again as `fresh`: the same
+  ## buffer, so its marks, the jumps into it, the cursor and the top line stay
+  ## on their rows. Returns where the rows went, for what the caller keeps by
+  ## row; a listing in Normal mode goes through `redrawListing`. For another
+  ## listing, `switchListing`.
+  let listing = win.buffer
+  if not listing.isListing:
+    # Never over a buffer's text.
+    win.setView(fresh)
+    return
+  # Only `win` shows it, so only its jumps are in it.
+  listing.setRowsMovedHook(
+    proc(b: TextBuffer, move: RowMove) =
+      win.jumps.moveAcross(b.id, move),
+    nil,
+  )
+  result = listing.refreshListing(fresh)
+  listing.setRowsMovedHook(nil, nil)
+
+  if not win.viewport.isNil:
+    result.followTop(win.viewport.topLine, win.viewport.topWrapOffset)
+  win.moveCursorKeepingWanted(win.placeNow(result, win.cursor))
 
 proc `mode=`*(s: EditorState, m: EditorMode) =
   ## Set current mode on the active window

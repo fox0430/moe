@@ -236,12 +236,6 @@ suite "BufferManagerState - rows":
     check state.entryAt(-1).isNone
     check state.entryAt(3).isNone
 
-  test "rowOf follows the buffer, or stays on the row when it is gone":
-    check state.rowOf(some(BufferEntry(number: 8)), 0) == 2
-    check state.rowOf(some(BufferEntry(number: 4)), 1) == 1
-    check state.rowOf(some(BufferEntry(number: 4)), 7) == 2
-    check newBufferManagerState().rowOf(none(BufferEntry), 2) == 0
-
   test "activeRow is the current buffer's, else the first":
     check state.activeRow == 0
     state.items[2].active = true

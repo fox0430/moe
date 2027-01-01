@@ -379,7 +379,7 @@ suite "FileTree handler":
 
     let result = state.handleFileTreeModeKey(20, makeKeyCombo("n"))
     check result.kind == ftrHandled
-    check state.searchMatchIndex >= 0
+    check state.selectedIndex in state.searchMatches
 
   test "N jumps to previous match":
     let tmpDir = createTestTree()
@@ -395,7 +395,7 @@ suite "FileTree handler":
 
     let result = state.handleFileTreeModeKey(20, makeKeyCombo("N"))
     check result.kind == ftrHandled
-    check state.searchMatchIndex >= 0
+    check state.selectedIndex in state.searchMatches
 
   test "Backspace during search removes last character":
     let tmpDir = createTestTree()

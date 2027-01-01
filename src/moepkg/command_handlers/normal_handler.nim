@@ -142,15 +142,6 @@ proc moveBySection(
 proc actOnListedBuffer(
     handler: NormalModeHandler, buffer: TextBuffer, state: EditorState, cmd: Command
 ): NormalModeResult =
-  if cmd.hasCount:
-    return NormalModeResult(
-      kind: nmrError,
-      errorMessage:
-        if cmd.commandId == "buffer.manager.select":
-          "A select count is not supported"
-        else:
-          "A delete count is not supported",
-    )
   # A closed fold shows its first row.
   let
     row = buffer.foldStart(state.cursor.line)
@@ -172,20 +163,21 @@ type ListingCommand =
     commandId: string
     view: ModeStateKind
     elsewhere: string ## The error in a window that does not show `view`
+    counted: string ## The error with a count; empty for a command that takes one
     run: proc(
       handler: NormalModeHandler, buffer: TextBuffer, state: EditorState, cmd: Command
     ): NormalModeResult {.nimcall.}
 
 const ListingCommands: seq[ListingCommand] = @[
-  ("help.section.next", mskHelp, "Not in the help", moveBySection),
-  ("help.section.prev", mskHelp, "Not in the help", moveBySection),
+  ("help.section.next", mskHelp, "Not in the help", "", moveBySection),
+  ("help.section.prev", mskHelp, "Not in the help", "", moveBySection),
   (
     "buffer.manager.select", mskBufferManager, "Not in the buffer manager",
-    actOnListedBuffer,
+    "A select count is not supported", actOnListedBuffer,
   ),
   (
     "buffer.manager.delete", mskBufferManager, "Not in the buffer manager",
-    actOnListedBuffer,
+    "A delete count is not supported", actOnListedBuffer,
   ),
 ] ## The commands of one listing, which fail in a window without it.
 
@@ -613,6 +605,8 @@ proc runCommand(
       if listing.commandId == cmd.commandId:
         if state.activeWindow.modeState.kind != listing.view:
           return NormalModeResult(kind: nmrError, errorMessage: listing.elsewhere)
+        if cmd.hasCount and listing.counted.len > 0:
+          return NormalModeResult(kind: nmrError, errorMessage: listing.counted)
         return listing.run(handler, buffer, state, cmd)
     # Handle various actions based on command ID
     case cmd.commandId

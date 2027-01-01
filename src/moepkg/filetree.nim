@@ -21,7 +21,7 @@
 ##
 ## This module provides tree-based file browsing with expandable directories.
 
-import std/[os, options, sets, strutils, tables, times, unicode]
+import std/[algorithm, os, options, sequtils, sets, strutils, tables, times, unicode]
 
 import celina_backend as celina
 
@@ -89,21 +89,11 @@ proc updateSearchMatches*(state: FileTreeState) =
   ## Update searchMatches based on searchText and current flatList.
   state.searchMatches = @[]
   if state.searchText.len == 0:
-    state.searchMatchIndex = -1
     return
   let query = state.searchText.foldCase
   for i, node in state.flatList:
     if query in node.name.foldCase:
       state.searchMatches.add(i)
-  # Restore searchMatchIndex to the match closest to current selection
-  state.searchMatchIndex = -1
-  if state.searchMatches.len > 0:
-    for j, matchIdx in state.searchMatches:
-      if matchIdx >= state.selectedIndex:
-        state.searchMatchIndex = j
-        break
-    if state.searchMatchIndex < 0:
-      state.searchMatchIndex = state.searchMatches.high
 
 proc buildFlatList*(state: FileTreeState) =
   ## Build flattened list of visible nodes from the tree, respecting expanded state.
@@ -132,16 +122,23 @@ proc buildFlatList*(state: FileTreeState) =
   if state.searchText.len > 0:
     state.updateSearchMatches()
 
+proc getSelectedPath*(state: FileTreeState): Option[string] =
+  if state.selectedIndex >= 0 and state.selectedIndex < state.flatList.len:
+    some(state.flatList[state.selectedIndex].path)
+  else:
+    none(string)
+
 proc refreshTree*(state: FileTreeState) =
-  ## Rescan the root directory and rebuild the flat list
+  ## Rescan the root directory and rebuild the flat list. The selection stays on
+  ## its node, or goes to the one in its place when that is gone.
+  let old = state.flatList.mapIt(it.path)
   state.childrenCache.clear()
   var err = ""
   state.rootNodes = scanDirectory(state.rootPath, 0, state.showHidden, err)
   if err.len > 0:
     state.lastError = err
   state.buildFlatList()
-  if state.selectedIndex >= state.flatList.len:
-    state.selectedIndex = max(0, state.flatList.len - 1)
+  state.selectedIndex = rowLeft(old, state.flatList.mapIt(it.path), state.selectedIndex)
   state.needsBufferRefresh = true
 
 proc newFileTreeState*(
@@ -229,33 +226,26 @@ proc moveToParent*(state: FileTreeState): bool =
   return false
 
 proc jumpToNextMatch*(state: FileTreeState) =
-  ## Jump to the next search match, wrapping around.
+  ## Jump to the first search match below the selection, wrapping around.
   if state.searchMatches.len == 0:
     return
-  if state.searchMatchIndex < 0:
-    state.searchMatchIndex = 0
-  else:
-    state.searchMatchIndex = (state.searchMatchIndex + 1) mod state.searchMatches.len
-  state.selectedIndex = state.searchMatches[state.searchMatchIndex]
+  let i = state.searchMatches.upperBound(state.selectedIndex)
+  state.selectedIndex = state.searchMatches[i mod state.searchMatches.len]
   state.needsBufferRefresh = true
 
 proc jumpToPrevMatch*(state: FileTreeState) =
-  ## Jump to the previous search match, wrapping around.
+  ## Jump to the last search match above the selection, wrapping around.
   if state.searchMatches.len == 0:
     return
-  if state.searchMatchIndex < 0:
-    state.searchMatchIndex = state.searchMatches.len - 1
-  else:
-    state.searchMatchIndex =
-      (state.searchMatchIndex - 1 + state.searchMatches.len) mod state.searchMatches.len
-  state.selectedIndex = state.searchMatches[state.searchMatchIndex]
+  let i = state.searchMatches.lowerBound(state.selectedIndex)
+  state.selectedIndex =
+    state.searchMatches[(if i > 0: i else: state.searchMatches.len) - 1]
   state.needsBufferRefresh = true
 
 proc jumpToFirstMatch*(state: FileTreeState) =
   ## Jump to the first search match.
   if state.searchMatches.len == 0:
     return
-  state.searchMatchIndex = 0
   state.selectedIndex = state.searchMatches[0]
   state.needsBufferRefresh = true
 
@@ -263,7 +253,6 @@ proc clearSearch*(state: FileTreeState) =
   ## Reset all search state.
   state.searchText = ""
   state.searchMatches = @[]
-  state.searchMatchIndex = -1
   state.needsBufferRefresh = true
 
 proc changeRoot*(state: FileTreeState) =
@@ -273,6 +262,7 @@ proc changeRoot*(state: FileTreeState) =
     if node.isDirectory:
       state.rootPath = node.path
       state.expandedDirs.clear()
+      state.flatList = @[] # Another list, shown from its top
       state.selectedIndex = 0
       state.refreshTree()
 
@@ -288,12 +278,6 @@ proc moveRootUp*(state: FileTreeState) =
 proc toggleHidden*(state: FileTreeState) =
   state.showHidden = not state.showHidden
   state.refreshTree()
-
-proc getSelectedPath*(state: FileTreeState): Option[string] =
-  if state.selectedIndex >= 0 and state.selectedIndex < state.flatList.len:
-    some(state.flatList[state.selectedIndex].path)
-  else:
-    none(string)
 
 proc getSelectedNode*(state: FileTreeState): Option[FileTreeNode] =
   if state.selectedIndex >= 0 and state.selectedIndex < state.flatList.len:

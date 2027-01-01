@@ -184,7 +184,7 @@ suite "copyListing":
     check copy.localIndent == b.localIndent
     check copy.bookmarks == @[1]
 
-suite "redrawListing":
+suite "redrawRows":
   test "never writes over a buffer's text":
     let e = createTestEditor()
     let tab = newTextBuffer("mine")
@@ -194,10 +194,186 @@ suite "redrawListing":
     win.setTab(tab)
     let fresh = newListingBuffer("rows")
 
-    win.redrawListing(fresh)
+    discard win.redrawRows(fresh)
 
     check tab.text == @["mine"]
     check win.buffer == fresh
+
+  proc showing(e: Editor, rows: string, keys: seq[string] = @[]): EditorWindow =
+    result = e.activeWindow
+    let listing = newListingBuffer(rows)
+    listing.rowKeys = keys
+    result.setView(listing)
+
+  proc keyed(rows: string, keys: seq[string]): TextBuffer =
+    result = newListingBuffer(rows)
+    result.rowKeys = keys
+
+  test "the cursor and the anchor follow their rows by key":
+    let e = createTestEditor()
+    let win = e.showing("a\nb\nc\nd", @["1", "2", "3", "4"])
+    win.cursor = BufferPosition(line: 1, column: 0)
+    win.setMode(EditorMode.Visual)
+    win.cursor = BufferPosition(line: 2, column: 0)
+
+    e.redrawListing(win, keyed("new\na\nb!\nc\nd", @["0", "1", "2", "3", "4"]))
+    check win.mode == EditorMode.Visual
+    check win.visualAnchor.line == 2
+    check win.cursor.line == 3
+
+    e.redrawListing(win, keyed("new\na\nx\nc\nd", @["0", "1", "9", "3", "4"]))
+    check win.mode == EditorMode.Normal
+    check win.cursor.line == 3
+
+  test "a cursor whose row is gone stays on the line, within the text":
+    let win = createTestEditor().showing("a\nb\nlong", @["1", "2", "3"])
+    win.cursor = BufferPosition(line: 1, column: 0)
+    discard win.redrawRows(keyed("a\nx\nlong", @["1", "9", "3"]))
+    check win.cursor.line == 1
+    win.cursor = BufferPosition(line: 2, column: 3)
+    discard win.redrawRows(keyed("a\nx", @["1", "9"]))
+    check win.cursor == BufferPosition(line: 1, column: 0)
+
+  test "a cursor whose row went with one above it goes to the row after":
+    let win = createTestEditor().showing("a\nb\nc\nd\ne", @["1", "2", "3", "4", "5"])
+    win.cursor = BufferPosition(line: 2, column: 0)
+    discard win.redrawRows(keyed("b\nd\ne", @["2", "4", "5"]))
+    check win.cursor.line == 1
+
+  test "a row put in another order takes the cursor along":
+    let win = createTestEditor().showing("a\nb\nc", @["1", "2", "3"])
+    discard win.redrawRows(keyed("b\nc\na", @["2", "3", "1"]))
+    check win.cursor.line == 2
+
+  test "the top line stays on its row":
+    let
+      win = createTestEditor().showing("a\nb\nc\nd\ne", @["1", "2", "3", "4", "5"])
+      vp = win.viewport
+    vp.topLine = 2
+    discard win.redrawRows(keyed("a\nc\nd\ne", @["1", "3", "4", "5"]))
+    check vp.topLine == 1
+    # The row after it takes the place of one that is gone.
+    discard win.redrawRows(keyed("a\nd\ne", @["1", "4", "5"]))
+    check vp.topLine == 1
+    discard win.redrawRows(keyed("a\nd\ne\nf", @["1", "4", "5", "6"]))
+    check vp.topLine == 1
+    discard win.redrawRows(keyed("a", @["1"]))
+    check vp.topLine == 0
+    # New rows above the first are shown.
+    discard win.redrawRows(keyed("0\na", @["0", "1"]))
+    check vp.topLine == 0
+
+  test "another text as a whole leaves the top line and the cursor on their lines":
+    let win = createTestEditor().showing((0 ..< 3000).mapIt("old " & $it).join("\n"))
+    win.viewport.topLine = 1000
+    win.cursor = BufferPosition(line: 1010, column: 0)
+    discard
+      win.redrawRows(newListingBuffer((0 ..< 2000).mapIt("new " & $it).join("\n")))
+    check win.viewport.topLine == 1000
+    check win.cursor.line == 1010
+
+  test "a row put in another order leaves the top line":
+    let keys = (0 ..< 200).mapIt($it)
+    # The row above the top one, or the top one itself, goes far up.
+    for (moved, top) in [(99, 100), (100, 101)]:
+      checkpoint $moved
+      let win = createTestEditor().showing(keys.join("\n"), keys)
+      win.viewport.topLine = 100
+      win.cursor = BufferPosition(line: 110, column: 0)
+      var now = keys
+      now.delete(moved)
+      now.insert($moved, 5)
+      discard win.redrawRows(keyed(now.join("\n"), now))
+      check win.viewport.topLine == top
+      check win.cursor.line == 110
+
+  test "gv takes the rows left of a selection that lost some":
+    let e = createTestEditor()
+    let win = e.showing("a\nb\nc\nd\ne", @["1", "2", "3", "4", "5"])
+    win.cursor = BufferPosition(line: 1, column: 0)
+    win.setMode(EditorMode.VisualLine)
+    win.cursor = BufferPosition(line: 3, column: 0)
+    e.redrawListing(win, keyed("b\nd\ne", @["2", "4", "5"]))
+    check win.mode == EditorMode.Normal
+    check win.buffer.lastVisual.get.start.line == 0
+    check win.buffer.lastVisual.get.cursor.line == 1
+
+  test "without keys they follow the text":
+    let e = createTestEditor()
+    let win = e.showing("a\nb\nc\nd")
+    win.cursor = BufferPosition(line: 2, column: 0)
+    win.setMode(EditorMode.VisualLine)
+    win.cursor = BufferPosition(line: 3, column: 0)
+
+    e.redrawListing(win, newListingBuffer("b\nc\nd\ne"))
+    check win.mode == EditorMode.VisualLine
+    check win.visualAnchor.line == 1
+    check win.cursor.line == 2
+
+    e.redrawListing(win, newListingBuffer("b\nd\ne"))
+    check win.mode == EditorMode.Normal
+    check win.cursor.line == 1
+
+  test "a selection ends when the text is another as a whole":
+    for grown in [false, true]:
+      checkpoint $grown
+      let e = createTestEditor()
+      let win = e.showing((0 ..< 3000).mapIt("old " & $it).join("\n"))
+      win.cursor = BufferPosition(line: 100, column: 0)
+      win.setMode(EditorMode.VisualLine)
+      win.cursor = BufferPosition(line: 110, column: 0)
+      let
+        len = if grown: 4000 else: 2000
+        fresh = newListingBuffer((0 ..< len).mapIt("new " & $it).join("\n"))
+      e.redrawListing(win, fresh)
+      check win.mode == EditorMode.Normal
+      check win.cursor.line == 110
+
+  test "a selection ends when its rows are put apart":
+    let e = createTestEditor()
+    let win = e.showing("a\nb\nc\nd", @["1", "2", "3", "4"])
+    win.setMode(EditorMode.VisualLine)
+    win.cursor = BufferPosition(line: 1, column: 0)
+    e.redrawListing(win, keyed("b\nc\nd\na", @["2", "3", "4", "1"]))
+    check win.mode == EditorMode.Normal
+    check win.cursor.line == 0
+
+  test "rows only added at the end move none":
+    let win = createTestEditor().showing("a\nb", @["1", "2"])
+    check not win.redrawRows(keyed("a!\nb\nc", @["1", "2", "3"])).movedAny
+    check win.redrawRows(keyed("a!\nc", @["1", "3"])).movedAny
+
+  test "the Bookmark Manager stays on its bookmarks as edits move their lines":
+    let e = createTestEditor()
+    let buf = newTextBuffer("\n".repeat(60))
+    e.addBuffer(buf)
+    for line in 10 .. 40:
+      buf.toggleBookmark(line)
+    e.run(HandlerResult(kind: hrEnterBookmarkManager))
+    let
+      win = e.activeWindow
+      state = win.modeState.bookmarkManager
+      listing = win.buffer
+    require listing.len == 32
+    win.viewport.topLine = 15
+    state.selectedIndex = 20
+    listing.namedMarks['a'] = at(25)
+
+    check buf.insertText(BufferPosition(line: 0, column: 0), "\n").isOk
+    require buf.bookmarks[0] == 11
+    e.syncBufferListings()
+    check win.buffer == listing
+    check win.viewport.topLine == 15
+    check state.selectedIndex == 20
+    check listing.namedMarks['a'] == at(25)
+
+    # One that goes takes the rows below it up.
+    buf.toggleBookmark(buf.bookmarks[4])
+    e.syncBufferListings()
+    check win.viewport.topLine == 14
+    check state.selectedIndex == 19
+    check win.cursor.line == 20
+    check listing.namedMarks['a'] == at(24)
 
   test "a buffer closed under the Buffer Manager moves the jumps below it up":
     let e = createTestEditor()

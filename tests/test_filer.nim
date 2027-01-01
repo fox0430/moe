@@ -211,6 +211,21 @@ suite "Filer - Hidden files":
         hasHidden = true
     check hasHidden == false
 
+  test "toggleHidden selects the entry in the place of a hidden one":
+    for name in [".a", ".b", "w1", "w2", "w3"]:
+      writeFile(testDir / name, "")
+    var state = newFilerState(testDir)
+    state.selectEntry(".b")
+    state.toggleHidden()
+    check state.getSelectedEntry().get.name == "visible.txt"
+
+  test "rowLeft":
+    check rowLeft(["a", "b", "c"], ["b", "c"], 0) == 0
+    check rowLeft(["a", "b", "c"], ["a", "b"], 2) == 1
+    check rowLeft(["a", "b", "c"], ["c", "a", "b"], 1) == 2
+    check rowLeft(["a"], [], 0) == 0
+    check rowLeft([], ["a"], 3) == 0
+
   test "toggleHidden can show again":
     let state = newFilerState(testDir)
     state.toggleHidden()

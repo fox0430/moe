@@ -125,7 +125,7 @@ proc countCalls(code: string, name: string): int =
 proc matchWindowViewReplace(code: string): int =
   ## Calls that replace what a window shows. `viewBuffer` has no setter, so
   ## these three are the only way in. `retabTo` moves the tab under a view that
-  ## stays put, and `redrawListing` keeps the view, so they abandon nothing.
+  ## stays put, and `redrawRows` keeps the view, so they abandon nothing.
   code.countCalls("setTab") + code.countCalls("setView") +
     code.countCalls("switchListing")
 
@@ -199,7 +199,7 @@ let Invariants = @[
       # The diff viewer in its other layout, and the FileTree on another root
       # (both read-only, no session).
       ("moepkg/editor_window_layout.nim", 2),
-      # `redrawListing` on a view that is no listing, which no viewer holds.
+      # `redrawRows` on a view that is no listing, which no viewer holds.
       ("moepkg/types.nim", 1),
     ],
   ),

@@ -20,7 +20,7 @@
 ## The Buffer Manager and Bookmark Manager list what the buffers hold, so their
 ## rows are kept derived from the buffers.
 
-import std/sequtils
+import std/options
 
 import
   types/editor_types,
@@ -29,7 +29,9 @@ import
   editor_window,
   buffer_manager,
   bookmark_manager,
-  buffer
+  buffer,
+  cursor_util,
+  page_scroll
 from pending_input import cancelAll
 
 export buffer_manager.BufferInfo
@@ -40,10 +42,55 @@ proc getBufferInfos*(e: Editor, activeTabId: BufferId): seq[BufferInfo] =
   for buf in e.buffers:
     result.add(buf.toBufferInfo(buf.id == activeTabId))
 
+proc redrawListing*(e: Editor, win: EditorWindow, fresh: TextBuffer) =
+  ## `redrawRows` for a listing shown in Normal mode, with what only Normal mode
+  ## keeps by row. A selection follows its rows, and ends unless they are left
+  ## together. A search being typed goes back to the row it began on, and a drag
+  ## and a command waiting for keys end when rows moved. A smooth scroll goes to
+  ## its end first, unless only the colors change.
+  template search(): untyped =
+    e.state.input.search
+
+  # It knows its top by the line, which the rows move.
+  if e.state.windowDisplay.scrollAnimation.window == win and
+      not win.buffer.sameRowsAs(fresh):
+    e.state.windowDisplay.scrollAnimation.finishPageScroll()
+
+  let
+    searching = win == e.activeWindow and e.state.overlay == some(okSearch)
+    # The cursor of a search being typed is on a match, not where a selection ends.
+    selectionEnd = if searching: search.startPos else: win.cursor
+    rows = win.redrawRows(fresh)
+  if win.mode.isVisualAllMode:
+    let together = rows.keepsTogether(
+      min(win.visualAnchor.line, selectionEnd.line),
+      max(win.visualAnchor.line, selectionEnd.line),
+    )
+    win.visualAnchor = win.placeNow(rows, win.visualAnchor)
+    if not together:
+      # `gv` takes the selection up to its own end.
+      let shown = win.cursor
+      win.moveCursorKeepingWanted(win.placeNow(rows, selectionEnd))
+      win.leaveVisual()
+      if searching:
+        win.cursor = shown
+        win.cursor.clampCursorToLastChar(win.buffer.getLineLen(shown.line))
+  if not rows.movedAny:
+    return
+  if e.state.pointerSelection.window == win:
+    e.state.pointerSelection.reset()
+  if win != e.activeWindow:
+    return
+  e.state.pendingInput.cancelAll(e.keyRouter.registry)
+  if searching:
+    search.startPos = win.placeNow(rows, search.startPos)
+    if search.startView.isSome:
+      rows.followTop(search.startView.get.topLine, search.startView.get.topWrapOffset)
+
 proc showListing(win: EditorWindow, view: TextBuffer, line: int) =
   ## Show `view` with the cursor on `line`, the selected row: the list may have
   ## shrunk under the old cursor.
-  win.redrawListing(view)
+  discard win.redrawRows(view)
   win.cursor = BufferPosition(line: line, column: 0)
 
 proc syncBufferListings*(e: Editor) =
@@ -58,24 +105,8 @@ proc syncBufferListings*(e: Editor) =
       let entries = initBufferManagerEntries(e.getBufferInfos(e.tabBuffer(win).id))
       if entries == state.items:
         continue
-      let chosen = state.entryAt(win.cursor.line)
-      let shown = state.items.mapIt(it.number)
-      if entries.mapIt(it.number)[0 ..< min(shown.len, entries.len)] != shown:
-        # Positions kept in the old rows do not follow them: a selection's
-        # anchor, a drag's, and the start of a command waiting for keys. Rows
-        # only added at the end move none.
-        win.leaveVisual()
-        if e.state.pointerSelection.window == win:
-          e.state.pointerSelection.reset()
-        if win == e.activeWindow:
-          e.state.pendingInput.cancelAll(e.keyRouter.registry)
       state.items = entries
-      win.redrawListing(state.createBufferManagerTextBuffer())
-      win.cursor.line = state.rowOf(chosen, win.cursor.line)
-      win.cursor.column = min(
-        win.cursor.column,
-        maxCursorColumn(win.buffer.getLineLen(win.cursor.line), win.mode),
-      )
+      e.redrawListing(win, state.createBufferManagerTextBuffer())
     of mskBookmarkManager:
       let state = win.modeState.bookmarkManager
       let entries = bookmarkEntries(e.buffers)
