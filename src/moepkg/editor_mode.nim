@@ -19,7 +19,7 @@
 
 ## Configuration-driven editor mode policy.
 
-import std/[monotimes, options, times]
+import std/[deques, monotimes, options, times]
 
 import pkg/results
 
@@ -27,17 +27,34 @@ import types/editor_types, buffer, logger, insert_record
 import command_handlers/mode_dispatchers
 import command_handlers/insert_commands
 from command_handlers/insert_handler import closeInsertPopups
+from key_router/types as router_types import QueuedKind
 from pending_input import cancelAll
 
 func forceInsertMode*(e: Editor): bool =
   not e.isNil and not e.config.isNil and e.config.standard.forceInsertMode
 
-func canForceInsertMode(e: Editor): bool =
-  e.forceInsertMode and e.state.overlay.isNone and not e.activeBuffer.readOnly
+proc awaitsInsertResume(e: Editor): bool =
+  ## Whether Insert or Replace waits to resume, also set aside in the typeahead
+  ## (`setInsertResumeAside`). Looked for from the back, as it is behind all
+  ## the keys of a macro.
+  if e.state.resumesInsert:
+    return true
+  for i in countdown(e.keyRouter.typeahead.len - 1, 0):
+    if e.keyRouter.typeahead[i].kind == qkResumeInsert:
+      return true
+  false
 
-func effectiveMode*(e: Editor, requestedMode: EditorMode): EditorMode =
+proc restsInInsert(e: Editor): bool =
+  ## Whether forced Insert takes Normal mode's place. Not while Insert or Replace
+  ## waits to resume: the command it waits for runs in Normal mode.
+  e.forceInsertMode and not e.awaitsInsertResume
+
+proc canForceInsertMode(e: Editor): bool =
+  e.restsInInsert and e.state.overlay.isNone and not e.activeBuffer.readOnly
+
+proc effectiveMode*(e: Editor, requestedMode: EditorMode): EditorMode =
   ## Resolve a requested mode through the configured editing policy.
-  if e.canForceInsertMode and requestedMode == EditorMode.Normal:
+  if requestedMode == EditorMode.Normal and e.canForceInsertMode:
     EditorMode.Insert
   else:
     requestedMode
@@ -159,16 +176,18 @@ proc finalizeModeForFocusMove*(e: Editor, typesOn = true) =
     e.state.mode = EditorMode.Normal
 
 proc suspendTypingForSelection*(e: Editor) =
-  ## Leave the mode for a selection the mouse starts. Insert resumes after the
-  ## Visual command, as Vim's do_mouse puts a Ctrl-o in front of it. Replace
-  ## ends, as only Insert can resume, and so does what waits for another window.
-  if e.state.mode == EditorMode.Insert:
+  ## Leave the mode for a selection the mouse starts. Insert or Replace resumes
+  ## after the Visual command, as Vim's do_mouse puts a Ctrl-o in front of it.
+  ## What waits for another window ends.
+  if e.state.mode in {EditorMode.Insert, EditorMode.Replace}:
     if not e.handlerManager.isNil:
       e.handlerManager.insertHandler.closeInsertPopups()
     let suspended = suspendInsert(e.activeBuffer, e.state)
     if suspended.isOk:
       # The selection places the cursor, not where Insert was left.
-      e.state.insertResumeLineEnd = none(int)
+      e.state.insertResume.lineEnd = none(int)
+      # The selection is the command it waits for.
+      e.state.insertResume.stage = irArmed
       e.state.mode = EditorMode.Normal
       if suspended.get.len > 0:
         e.state.statusMessage = suspended.get
@@ -187,7 +206,7 @@ proc typingToLand(e: Editor, win: EditorWindow): Option[ParkedTyping] =
   ## for Ctrl-W and Ctrl-U to stop at.
   if e.state.parkedTyping.isSome:
     e.state.parkedTyping
-  elif e.forceInsertMode and win.mode == EditorMode.Normal:
+  elif e.restsInInsert and win.mode == EditorMode.Normal:
     const nowhere = BufferPosition(line: -1, column: -1)
     some(
       ParkedTyping(
@@ -264,7 +283,7 @@ proc enforceModePolicy*(e: Editor) =
       e.setMode(EditorMode.Normal)
     return
 
-  if e.currentMode == EditorMode.Normal:
+  if e.currentMode == EditorMode.Normal and e.restsInInsert:
     e.setMode(EditorMode.Insert)
 
 proc commitForcedInsertBoundary*(e: Editor): Result[void, string] =

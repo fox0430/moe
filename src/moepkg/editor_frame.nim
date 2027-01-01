@@ -58,6 +58,10 @@ import picker/[render, layout, preview, preview_matches, files, grep]
 
 export editor_notify
 
+var settleModeHook*: proc(e: Editor) {.closure.} = nil
+  ## Goes on in the mode to rest in between inputs. Wired from handler.nim, which
+  ## settles it around each input.
+
 proc shutdown*(e: Editor) =
   ## Shutdown editor and clean up resources (including LSP servers)
   e.lsp.shutdown()
@@ -405,6 +409,10 @@ proc tick*(e: Editor) =
     return
   e.tickLsp()
   e.tickFileAndConfig()
+  # What ran since the last input, such as a reload, may have ended a selection:
+  # the frame shows the mode the next key meets.
+  if not settleModeHook.isNil:
+    settleModeHook(e)
   e.tickGitAndDebug()
   e.tickForcedInsertBoundary()
   e.tickAutoSave()

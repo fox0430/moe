@@ -184,33 +184,36 @@ proc finalizeInsertExit*(
 
   ok("")
 
-proc leaveInsertForCtrlO(state: EditorState, buffer: TextBuffer) =
+proc leaveInsertForCtrlO(state: EditorState, buffer: TextBuffer): Option[int] =
   ## Vim's Ctrl-o keeps for vertical motions the column the cursor showed on
   ## in Insert, a tab's first cell. Past the end of the line, it puts the
   ## cursor on the last character for the Normal command, and Insert goes back
-  ## past the end if it resumes there (ins_at_eol). Elsewhere the cursor stays
-  ## where it is.
+  ## past the end if it resumes on the line returned (ins_at_eol). Elsewhere the
+  ## cursor stays where it is.
   let
     wanted = state.aim
     lineLen = buffer.getLine(state.cursor.line).charLen
-  if state.cursor.column < lineLen:
-    state.insertResumeLineEnd = none(int)
-  else:
-    state.insertResumeLineEnd = some(state.cursor.line)
+  if state.cursor.column >= lineLen:
+    result = some(state.cursor.line)
     state.cursor.column = max(0, lineLen - 1)
   state.wanted = wanted
 
 proc suspendInsert*(buffer: TextBuffer, state: EditorState): Result[string, string] =
-  ## End the Insert session as Ctrl-o does, for one Normal command, and wait for
-  ## that to resume it (`settleInsertResume`). The caller takes the mode from
-  ## Insert. Nothing waits if the session cannot commit, so Insert does not
-  ## resume over the open transaction. The result is `finalizeInsertExit`'s.
+  ## End the Insert or Replace session as Ctrl-o does, for one Normal command,
+  ## and wait for that to resume the mode (`settleInsertResume`), which the
+  ## caller leaves. Nothing waits if the session cannot commit, so the mode does
+  ## not resume over the open transaction. The result is `finalizeInsertExit`'s.
   let inChange = state.editState.typing.open
   result = finalizeInsertExit(buffer, state, bieResume)
   if result.isOk:
-    state.leaveInsertForCtrlO(buffer)
-    state.insertResume = irWaiting
-    state.insertResumeInChange = inChange
+    state.insertResume = InsertResume(
+      stage: irWaiting,
+      mode: state.mode,
+      lineEnd: state.leaveInsertForCtrlO(buffer),
+      inChange: inChange,
+    )
+    # Backspace must not go back past the command to restore text there.
+    state.editState.replaceHistory = @[]
 
 proc leaveInsert*(
     manager: HandlerManager, editor: Editor, target = EditorMode.Normal

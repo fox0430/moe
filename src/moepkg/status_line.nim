@@ -350,9 +350,11 @@ const
   WidestModeText = block:
     var widest = ""
     for mode in EditorMode:
-      for resumesInsert in [false, true]:
-        if modeLabel(mode, resumesInsert).len > widest.len:
-          widest = modeLabel(mode, resumesInsert)
+      for resumes in [
+        none(EditorMode), some(EditorMode.Insert), some(EditorMode.Replace)
+      ]:
+        if modeLabel(mode, resumes).len > widest.len:
+          widest = modeLabel(mode, resumes)
     for view in NormalModeViews:
       if viewLabel(view).len > widest.len:
         widest = viewLabel(view)
@@ -367,11 +369,17 @@ proc windowModeText(
     state: EditorState, mode: StatusMode, isActiveWindow: bool
 ): string =
   ## The mode a window's status line names. Only the active window has an
-  ## overlay or a pending Insert.
+  ## overlay or an Insert or Replace to resume.
   if isActiveWindow and state.overlay.isSome:
     state.overlayModeLabel
   else:
-    modeLabel(mode, isActiveWindow and state.resumesInsert)
+    modeLabel(
+      mode,
+      if isActiveWindow:
+        state.resumedMode
+      else:
+        none(EditorMode),
+    )
 
 const MaxPlaceholderLen = "totalColumns".len
 

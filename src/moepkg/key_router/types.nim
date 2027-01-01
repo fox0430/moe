@@ -29,7 +29,8 @@
 
 import std/[options, deques]
 
-import ../[key_bindings, modes]
+import ../key_bindings
+from ../types import InsertResume
 from ../command_line/types import ExecLine
 
 # Re-export support libs only; deliberately *not* re-exporting `Command` or

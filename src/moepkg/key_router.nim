@@ -83,6 +83,13 @@ proc putInTypeahead*(
       kind: qkKey, input: keys[i], depths: depths, stuffed: stuffed
     )
 
+proc dropHeldKeys*(router: KeyRouter) =
+  ## Drop the keys held for a mapping, which then run nothing.
+  for _ in 0 ..< router.held:
+    discard router.typeahead.popFirst()
+  router.held = 0
+  router.mapExpandDepth = 0
+
 proc heldKeysLabel*(router: KeyRouter): string =
   ## The held keys, as Vim's showcmd shows them.
   for i in 0 ..< router.held:

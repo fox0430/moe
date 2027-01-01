@@ -81,12 +81,6 @@ type
     newMode*: Option[EditorMode]
     handled*: bool
 
-  InsertResume* = enum
-    ## Insert to resume after the Normal command Ctrl-o runs (Vim's restart_edit).
-    irNone # Nothing to resume
-    irWaiting # Set by Ctrl-o; the command it waits for has not started
-    irArmed # That command has started; Insert resumes once it is done
-
 const ListingKinds* =
   {low(ModeStateKind) .. high(ModeStateKind)} - {mskNone, mskTerminal}
   ## The states of a window that shows a listing rather than a buffer's text.
@@ -145,10 +139,22 @@ proc isFileEditMode*(m: EditorMode): bool =
     EditorMode.VisualLine, EditorMode.Replace,
   }
 
-proc modeLabel*(m: EditorMode, resumesInsert: bool = false): string =
-  ## `resumesInsert` marks the modes that return to Insert after Ctrl-o, as Vim
-  ## shows them.
-  let prefix = if resumesInsert: "(insert) " else: ""
+func resumeLabel*(resumes: Option[EditorMode]): string =
+  ## How Vim shows the Insert or Replace a command returns to.
+  if resumes.isNone:
+    ""
+  elif resumes.get == EditorMode.Replace:
+    "(replace)"
+  else:
+    "(insert)"
+
+proc modeLabel*(m: EditorMode, resumes = none(EditorMode)): string =
+  ## `resumes` marks the modes that return to Insert or Replace after a command.
+  let prefix =
+    if resumes.isSome:
+      resumes.resumeLabel & " "
+    else:
+      ""
   case m
   of EditorMode.Normal:
     prefix & "NORMAL"
@@ -204,11 +210,11 @@ func namesView*(m: StatusMode): bool =
   ## Whether the listing stands for the mode. Visual mode in it is named as such.
   m.view != mskNone and m.mode == EditorMode.Normal
 
-proc modeLabel*(m: StatusMode, resumesInsert = false): string =
+proc modeLabel*(m: StatusMode, resumes = none(EditorMode)): string =
   if m.namesView:
     viewLabel(m.view)
   else:
-    modeLabel(m.mode, resumesInsert)
+    modeLabel(m.mode, resumes)
 
 proc isVisualAllMode*(mode: EditorMode): bool =
   ## Check if the mode is any visual mode variant

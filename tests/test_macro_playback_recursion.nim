@@ -290,7 +290,7 @@ suite "playbackMacro - insert-normal (Ctrl-O) return-to-Insert":
     let manager = newTestManager()
     let buffer = newTextBuffer()
     let state = newTestState(EditorMode.Normal)
-    state.insertResume = irWaiting
+    state.insertResume = InsertResume(stage: irWaiting, mode: EditorMode.Insert)
     let viewport = newTestViewport()
     let editor =
       createTestEditor(buffer, state, viewport, manager.keyBindingRegistry, manager)
@@ -303,7 +303,7 @@ suite "playbackMacro - insert-normal (Ctrl-O) return-to-Insert":
     discard manager.runKeyCombo(editor, a)
 
     check state.mode == EditorMode.Insert
-    check state.insertResume == irNone
+    check state.insertResume.stage == irNone
 
   test "pending-operand macro key leaves insert-normal intact":
     # A macro whose only key parks the FSM in waiting-for-operand (`f`
@@ -313,7 +313,7 @@ suite "playbackMacro - insert-normal (Ctrl-O) return-to-Insert":
     let buffer = newTextBuffer()
     discard buffer.insertText(BufferPosition(line: 0, column: 0), "abcdef")
     let state = newTestState(EditorMode.Normal)
-    state.insertResume = irWaiting
+    state.insertResume = InsertResume(stage: irWaiting, mode: EditorMode.Insert)
     let viewport = newTestViewport()
     let editor =
       createTestEditor(buffer, state, viewport, manager.keyBindingRegistry, manager)
@@ -326,5 +326,5 @@ suite "playbackMacro - insert-normal (Ctrl-O) return-to-Insert":
     discard manager.runKeyCombo(editor, a)
 
     check state.mode == EditorMode.Normal
-    check state.insertResume != irNone
+    check state.insertResume.stage != irNone
     check manager.keyBindingRegistry.isWaitingForChar()

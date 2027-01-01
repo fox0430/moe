@@ -859,6 +859,22 @@ type
     insertStart*: InsertStart # Where the text typed before the wait starts
     window*: EditorWindow # Where it was typed; nil when nothing was
 
+  InsertResumeStage* = enum
+    irNone # Nothing to resume
+    irWaiting # Set by Ctrl-o; the command it waits for has not started
+    irArmed # That command has started; Insert resumes once it is done
+
+  InsertResume* = object
+    ## Insert or Replace to resume after the Normal command Ctrl-o runs, or the
+    ## Visual one on a mouse selection (Vim's restart_edit).
+    stage*: InsertResumeStage
+    mode*: EditorMode ## Insert or Replace, unless nothing resumes
+    lineEnd*: Option[int] ## Line Ctrl-o was typed past the end of (Vim's ins_at_eol)
+    inChange*: bool
+      ## Ctrl-o came while the Insert change was still being typed, so `.`
+      ## repeats the change before it
+    left*: EditorWindow ## The window the focus left during the wait, if any
+
   VisualOperator* = enum ## A Visual operator `.` acts with again
     voDelete
     voIndent
@@ -1322,16 +1338,13 @@ type
       ## only while it is open (the `:s` preview). Nil does nothing.
     picker*: PickerSession ## Set while the picker overlay is open
     lastPicker*: PickerSession ## The one `:picker resume` goes back to
-    # Set by Ctrl-o until Insert resumes or is given up (settleInsertResume)
+    # Set by Ctrl-o or a mouse selection until Insert or Replace resumes or is
+    # given up (settleInsertResume)
     insertResume*: InsertResume
     # A mapping typed in Visual mode keeps Insert from resuming while its
-    # replayed input is left (Vim's old_mapped_len)
+    # replayed input is left (Vim's old_mapped_len). It outlives a wait that a
+    # macro sets aside.
     insertResumeHeld*: bool
-    # Line Ctrl-o was typed past the end of (Vim's ins_at_eol)
-    insertResumeLineEnd*: Option[int]
-    # Ctrl-o came while the Insert change was still being typed, so `.`
-    # repeats the change before it
-    insertResumeInChange*: bool
     parkedTyping*: Option[ParkedTyping]
       ## Insert or Replace going on while the focused window cannot take it,
       ## as Vim's mode is the editor's: the next window that can goes on in
@@ -1934,8 +1947,15 @@ proc redrawRows*(win: EditorWindow, fresh: TextBuffer): ListingRows =
   win.moveCursorKeepingWanted(win.placeNow(result, win.cursor))
 
 proc resumesInsert*(state: EditorState): bool =
-  ## True while Insert waits to resume after Ctrl-o.
-  state.insertResume != irNone
+  ## True while Insert or Replace waits to resume after a command.
+  state.insertResume.stage != irNone
+
+proc resumedMode*(state: EditorState): Option[EditorMode] =
+  ## The Insert or Replace that waits to resume.
+  if state.resumesInsert:
+    some(state.insertResume.mode)
+  else:
+    none(EditorMode)
 
 proc `mode=`*(s: EditorState, m: EditorMode) =
   ## Set current mode on the active window. While Insert waits, a cursor past
@@ -1970,8 +1990,10 @@ proc settleLeftWindow*(state: EditorState, win: EditorWindow) =
   ## resume there, so a cursor waiting for it past the end goes back onto the
   ## line.
   win.dropSelection()
-  if state.resumesInsert and win.mode == EditorMode.Normal:
-    win.clampToLine(pastEnd = false)
+  if state.resumesInsert:
+    state.insertResume.left = win
+    if win.mode == EditorMode.Normal:
+      win.clampToLine(pastEnd = false)
 
 proc leaveVisual*(s: EditorState) =
   ## End the selection as a command does: return to the mode Visual was entered
@@ -1983,7 +2005,7 @@ proc leaveVisual*(s: EditorState) =
 proc giveUpInsertResume*(s: EditorState) =
   ## Insert does not resume, so a cursor waiting for it past the end goes back
   ## onto the line.
-  s.insertResume = irNone
+  s.insertResume = InsertResume()
   if s.mode == EditorMode.Normal:
     s.activeWindow.clampToLine(pastEnd = false)
 

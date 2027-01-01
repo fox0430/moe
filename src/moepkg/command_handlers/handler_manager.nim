@@ -188,7 +188,8 @@ proc applyNormalModeResult(
           )
         # Clear replace history when entering Replace mode
         state.editState.replaceHistory = @[]
-        state.startReplaceRecord()
+        if not r.resumes:
+          state.startReplaceRecord()
     return HandlerResult(
       kind: hrHandled,
       modeTransition: r.modeTransition,
@@ -351,10 +352,10 @@ proc handleKeyCombo*(
   return res
 
 proc runInsertCommand*(
-    manager: HandlerManager, e: Editor, append: bool
+    manager: HandlerManager, e: Editor, append: bool, mode = EditorMode.Insert
 ): HandlerResult =
-  ## The `i` command, or `a` if `append`, whatever keys they are bound to. Vim
-  ## resumes Insert after Ctrl-o by queueing `i` (unmapped), past the end of
-  ## the line if need be, which is `a` on its last character.
-  let r = manager.normalHandler.resumeInsert(e.activeBuffer, e.state, append)
+  ## The command that enters `mode`, `i` or `R`, whatever keys they are bound
+  ## to. Vim resumes the mode after Ctrl-o by queueing it (unmapped), past the
+  ## end of the line if need be (`append`), which is `a` on its last character.
+  let r = manager.normalHandler.resumeInsert(e.activeBuffer, e.state, append, mode)
   result = manager.applyNormalModeResult(e, r)

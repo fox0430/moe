@@ -65,6 +65,7 @@ type
         # The command entering Insert, for handler_manager to start its record;
         # none for Insert resumed after Ctrl-o.
       insertCount*: int
+      resumes*: bool # Insert or Replace goes on after Ctrl-o, so no record starts.
     of nmrUnhandled:
       discard
     of nmrError:
@@ -451,16 +452,20 @@ proc handleModeSwitch*(
     return NormalModeResult(kind: nmrHandled, modeTransition: none(EditorMode))
 
 proc resumeInsert*(
-    handler: NormalModeHandler, buffer: TextBuffer, state: EditorState, append: bool
+    handler: NormalModeHandler,
+    buffer: TextBuffer,
+    state: EditorState,
+    append: bool,
+    mode = EditorMode.Insert,
 ): NormalModeResult =
-  ## Insert again after Ctrl-o, at the cursor or after it (`a` on the last
-  ## character). Nothing is recorded until something is typed.
+  ## Insert or Replace again after Ctrl-o, at the cursor or after it (`a` on the
+  ## last character). Nothing is recorded until something is typed.
   if buffer.readOnly:
     state.statusMessage = "Buffer is read-only"
     return NormalModeResult(kind: nmrHandled, modeTransition: none(EditorMode))
   if append:
     buffer.stepToAppend(state)
-  NormalModeResult(kind: nmrHandled, modeTransition: some(EditorMode.Insert))
+  NormalModeResult(kind: nmrHandled, modeTransition: some(mode), resumes: true)
 
 # All text manipulation (delete, yank, change) is now handled by the
 # operator+motion system in command_registry.nim
@@ -498,7 +503,7 @@ proc repeatLastChange(
 ): NormalModeResult =
   ## `.`: an Insert-mode change runs the command that entered Insert again and
   ## types the record after it. Under Ctrl-o, `.` repeats the change before it.
-  let before = state.resumesInsert and state.insertResumeInChange
+  let before = state.insertResume.inChange
   if before:
     state.swapChangeBefore()
   let last = state.editState.lastEditCommand

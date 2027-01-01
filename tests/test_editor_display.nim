@@ -50,7 +50,7 @@ suite "Editor display status queries":
   test "statusModeLabel preserves the insert-normal label":
     let e = createTestEditor()
     e.setMode(EditorMode.Normal)
-    e.state.insertResume = irWaiting
+    e.state.insertResume = InsertResume(stage: irWaiting, mode: EditorMode.Insert)
 
     check e.statusModeLabel == "(insert) NORMAL"
 

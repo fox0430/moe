@@ -171,7 +171,7 @@ proc escapeVisual*(state: EditorState, registry: KeyBindingRegistry, ctrlC: bool
   if registry != nil:
     discard state.pendingInput.cancelAll(registry)
   if ctrlC:
-    state.insertResume = irNone
+    state.insertResume = InsertResume()
   state.leaveVisual()
 
 when not defined(moe.embedded):
