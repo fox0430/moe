@@ -39,7 +39,6 @@ type
     Replace
     Command
     Filer
-    RecoveryManager
     RecentFile
     Debug
     Config
@@ -93,7 +92,6 @@ proc modeStateKind*(mode: EditorMode): ModeStateKind =
   case mode
   of EditorMode.Filer: mskFiler
   of EditorMode.FileTree: mskFileTree
-  of EditorMode.RecoveryManager: mskRecoveryManager
   of EditorMode.Debug: mskDebug
   of EditorMode.Config: mskConfig
   of EditorMode.References: mskReferences
@@ -172,8 +170,6 @@ proc modeLabel*(m: EditorMode, resumes = none(EditorMode)): string =
     "COMMAND"
   of EditorMode.Filer:
     "FILER"
-  of EditorMode.RecoveryManager:
-    "RECOVERY"
   of EditorMode.RecentFile:
     "RECENT"
   of EditorMode.Debug:
@@ -199,6 +195,7 @@ proc viewLabel*(kind: ModeStateKind): string =
   of mskBufferManager: "BUFFERS"
   of mskBookmarkManager: "BOOKMARKS"
   of mskBackupManager: "BACKUPS"
+  of mskRecoveryManager: "RECOVERY"
   of mskDiffViewer: "DIFF"
   else: ""
 

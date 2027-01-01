@@ -21,7 +21,7 @@
 ##
 ## The simple key→description sections of `HelpLines` (`# Exiting`,
 ## `# Changing modes`, `# Normal mode`, `# Register`, `# Visual mode`,
-## `# Replace mode`, `# Insert mode`, `# Backup manager`, `# Recovery mode`,
+## `# Replace mode`, `# Insert mode`, `# Backup manager`, `# Recovery manager`,
 ## `# Diff viewer`,
 ## `# References mode`, `# Call hierarchy viewer mode`, `# Filer mode`,
 ## and the two `# Terminal mode` sub-modes) are built from the
@@ -448,17 +448,14 @@ const BackupModeCommands*: HelpGroup = HelpGroup(
 
 const RecoveryModeCommands*: HelpGroup = HelpGroup(
   entries: @[
-    HelpEntry(syntax: "j", description: "Go down"),
-    HelpEntry(syntax: "k", description: "Go up"),
-    HelpEntry(syntax: "Ctrl-j", description: "Go down"),
-    HelpEntry(syntax: "Ctrl-n", description: "Go down"),
-    HelpEntry(syntax: "Ctrl-p", description: "Go up"),
-    HelpEntry(syntax: "gg", description: "Go to the first line"),
-    HelpEntry(syntax: "G", description: "Go to the last line"),
-    HelpEntry(syntax: "R", description: "Restore the preserved copy"),
-    HelpEntry(syntax: "x", description: "Mark the preserved copy reviewed, or not"),
-    HelpEntry(syntax: "DD", description: "Discard the preserved copy"),
+    HelpEntry(syntax: "R", description: "Restore the preserved copy under the cursor"),
+    HelpEntry(
+      syntax: "x",
+      description: "Mark the preserved copy under the cursor reviewed, or not",
+    ),
+    HelpEntry(syntax: "DD", description: "Discard the preserved copy under the cursor"),
     HelpEntry(syntax: "r", description: "Reload the preserved copies"),
+    HelpEntry(syntax: "q", description: "Close Recovery Manager"),
   ]
 )
 
@@ -1237,8 +1234,10 @@ proc renderBackupModeSection*(): seq[HelpLine] {.compileTime.} =
   ) & textLine("") & renderGroup(BackupModeCommands)
 
 proc renderRecoveryModeSection*(): seq[HelpLine] {.compileTime.} =
-  ## The "# Recovery mode" section body.
-  renderGroup(RecoveryModeCommands)
+  ## The "# Recovery manager" section body.
+  prose(
+    "What a crash preserved is listed in Normal mode, so its keys work there too, except for:"
+  ) & textLine("") & renderGroup(RecoveryModeCommands)
 
 proc renderDiffModeSection*(): seq[HelpLine] {.compileTime.} =
   ## The "# Diff viewer" section body.

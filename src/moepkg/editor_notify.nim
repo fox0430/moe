@@ -24,12 +24,12 @@ import std/[options, strutils, sequtils]
 
 import
   types/editor_types,
+  editor_window_layout,
   logger,
   message_log,
   notification_popup,
   buffer,
   setting_issue,
-  render_utils,
   types/popup_size
 
 export MaxNotifiedLines
@@ -51,7 +51,7 @@ proc fitNotificationPopups*(e: Editor, screenWidth, screenHeight: int) =
     minWidth = min(maxWidth, c.popupMinWidth.toCells(width)),
     maxRows = c.popupMaxHeight.toCells(height),
     termHeight = height,
-    bottomReserve = e.state.bottomAreaHeight(width),
+    bottomReserve = e.bottomAreaHeight(width),
   )
 
 proc notifyPopup*(e: Editor, msg: string, level: NotificationLevel = nlInfo) =

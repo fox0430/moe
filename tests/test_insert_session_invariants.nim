@@ -191,12 +191,12 @@ let Invariants = @[
       ("moepkg/viewer_mode.nim", 2),
       # From the backup manager to a diff (read-only viewers).
       ("moepkg/command_handlers/backup_ops.nim", 1),
-      # The re-scope of an open recovery list, and the diff viewer's quit back
-      # to its backup manager (read-only viewers).
-      ("moepkg/command_handlers/viewer_ops.nim", 2),
+      # The diff viewer's quit back to its backup manager (read-only viewers).
+      ("moepkg/command_handlers/viewer_ops.nim", 1),
       # The Filer in another directory (read-only viewer).
       ("moepkg/command_handlers/file_ops.nim", 1),
-      # The diff viewer in its other layout (read-only, no session).
+      # The diff viewer in its other layout, and the re-scope of an open
+      # recovery list (read-only, no session).
       ("moepkg/buffer_listings.nim", 1),
       # The FileTree on another root (read-only, no session).
       ("moepkg/editor_window_layout.nim", 1),

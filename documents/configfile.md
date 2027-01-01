@@ -666,9 +666,9 @@ The legacy mode name `quickrun` (the QuickRun mode no longer exists) is still ac
 
 `[KeyMapping.Visual]`, `[KeyMapping.VisualLine]`, and `[KeyMapping.VisualBlock]` apply to the specific visual mode and override `VisualAll`. A command mapping in `[KeyMapping.Visual]` also runs in VisualLine and VisualBlock for keys they have no binding of their own for, such as `v`, `V` and `C-v`; a key sequence mapping does not.
 
-Special mode sections (`Filer`, `RecoveryManager`, `Config`, `References`, `DocumentSymbol`, `CallHierarchy`, `RecentFile`, `Debug`, `Terminal`) apply mappings to the corresponding special mode and override `All`.
+Special mode sections (`Filer`, `Config`, `References`, `DocumentSymbol`, `CallHierarchy`, `RecentFile`, `Debug`, `Terminal`) apply mappings to the corresponding special mode and override `All`.
 
-The help, the log viewer, the buffer manager, the bookmark manager, the backup manager and its diff viewer are shown in Normal mode, so the keys of `[KeyMapping.Normal]` and `[KeyMapping.All]` work there too. `[KeyMapping.Help]`, `[KeyMapping.LogViewer]`, `[KeyMapping.BufferManager]`, `[KeyMapping.BookmarkManager]`, `[KeyMapping.BackupManager]` and `[KeyMapping.DiffViewer]` apply to Normal mode in that viewer only, as Vim's `<buffer>` mappings do, and override both. The viewers' own keys, `q`, `{` and `}` in the help, `q` and `r` in the log viewer, `q`, `Escape`, `Enter`, `o` and `D` in the buffer manager, `q`, `Escape`, `Enter` and `D` in the bookmark manager, `q`, `Enter`, `R`, `D` and `r` in the backup manager, and `q`, `Escape`, `s` and `w` in the diff viewer, also override both; only the viewer's own section changes them. A `noremap` key sequence, the default, reaches the viewer's own keys only from the viewer's own section: `"C-c" = "Escape"` in `[KeyMapping.All]` does not close the buffer manager, but in `[KeyMapping.BufferManager]` it does.
+The help, the log viewer, the buffer manager, the bookmark manager, the backup manager, its diff viewer and the recovery manager are shown in Normal mode, so the keys of `[KeyMapping.Normal]` and `[KeyMapping.All]` work there too. `[KeyMapping.Help]`, `[KeyMapping.LogViewer]`, `[KeyMapping.BufferManager]`, `[KeyMapping.BookmarkManager]`, `[KeyMapping.BackupManager]`, `[KeyMapping.DiffViewer]` and `[KeyMapping.RecoveryManager]` apply to Normal mode in that viewer only, as Vim's `<buffer>` mappings do, and override both. The viewers' own keys, `q`, `{` and `}` in the help, `q` and `r` in the log viewer, `q`, `Escape`, `Enter`, `o` and `D` in the buffer manager, `q`, `Escape`, `Enter` and `D` in the bookmark manager, `q`, `Enter`, `R`, `D` and `r` in the backup manager, `q`, `Escape`, `s` and `w` in the diff viewer, and `q`, `R`, `x`, `D` and `r` in the recovery manager, also override both; only the viewer's own section changes them. A `noremap` key sequence, the default, reaches the viewer's own keys only from the viewer's own section: `"C-c" = "Escape"` in `[KeyMapping.All]` does not close the buffer manager, but in `[KeyMapping.BufferManager]` it does.
 
 `[KeyMapping.Command]` applies to every line you type into, as Vim's `cmap` does: the `:` command line, the `/` and `?` search line, and the LSP rename prompt.
 
@@ -769,6 +769,10 @@ It only saves you from writing the key in every mapping. Like the mappings, it i
 
 # Normal mode in the diff viewer only
 [KeyMapping.DiffViewer]
+"C-c" = "viewer-quit"
+
+# Normal mode in the recovery manager only
+[KeyMapping.RecoveryManager]
 "C-c" = "viewer-quit"
 ```
 
@@ -1051,6 +1055,15 @@ In a visual mode, `switch-to-visual`, `switch-to-visual-line` and `switch-to-vis
 | backup-manager-refresh | Read the backups again in the backup manager |
 | diff-viewer-toggle-view | Toggle unified/side-by-side in the diff viewer |
 | diff-viewer-toggle-word | Toggle the word highlight in the diff viewer |
+
+##### Recovery manager
+
+| Command | Description |
+|:----|:----|
+| recovery-manager-restore | Restore the preserved copy under the cursor in the recovery manager |
+| recovery-manager-toggle-reviewed | Mark the preserved copy under the cursor reviewed, or not, in the recovery manager |
+| recovery-manager-discard | Discard the preserved copy under the cursor in the recovery manager, once D answers the question it asks |
+| recovery-manager-refresh | Read the preserved copies again in the recovery manager |
 
 ##### Log viewer
 
@@ -2648,9 +2661,9 @@ italic, and `declaration` and `definition` in bold. The others change nothing.
 | statusLineBackupManagerMode | Status line in the backup manager (active) |
 | statusLineBackupManagerModeLabel | Status line mode label in the backup manager |
 | statusLineBackupManagerModeInactive | Status line in the backup manager (inactive) |
-| statusLineRecoveryManagerMode | Status line in Recovery manager mode (active) |
-| statusLineRecoveryManagerModeLabel | Status line mode label in Recovery manager mode |
-| statusLineRecoveryManagerModeInactive | Status line in Recovery manager mode (inactive) |
+| statusLineRecoveryManagerMode | Status line in the recovery manager (active) |
+| statusLineRecoveryManagerModeLabel | Status line mode label in the recovery manager |
+| statusLineRecoveryManagerModeInactive | Status line in the recovery manager (inactive) |
 | statusLineDiffViewerMode | Status line in the diff viewer (active) |
 | statusLineDiffViewerModeLabel | Status line mode label in the diff viewer |
 | statusLineDiffViewerModeInactive | Status line in the diff viewer (inactive) |

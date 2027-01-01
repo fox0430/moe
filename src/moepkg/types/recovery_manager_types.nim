@@ -25,9 +25,9 @@
 
 import std/[options, times]
 
-import list_viewer_types, recovery_index_types
+import recovery_index_types
 
-export list_viewer_types, recovery_index_types
+export recovery_index_types
 
 type
   RecoveryEntry* = object
@@ -45,12 +45,15 @@ type
     reviewed*: bool ## The user has dealt with it; no longer announced
     restored*: bool ## Restored into a buffer here that is not saved yet
 
-  RecoveryManagerState* = ref object of ListViewer[RecoveryEntry]
-    ## State for the recovery manager UI.
+  RecoveryManagerState* = ref object
+    ## The recovery manager's rows. The one chosen is the cursor's.
+    items*: seq[RecoveryEntry]
     sourceFilePath*: string
       ## The file the list is about. Empty lists every preserved copy.
     index*: RecoveryIndex ## What the list is read from
-    armedDiscardIndex*: Option[int]
-      ## The row a first `D` armed, waiting for a second one to confirm.
-      ## Discarding drops text that exists nowhere else, so one keypress is
-      ## not enough. Cleared by any other key and by the selection moving.
+    listing*: Listing
+      ## How much of the store `items` speak for. Taken with them: another list
+      ## may refresh the shared index since.
+    askedDiscard*: string
+      ## The copy the key waited for (`AnswerDiscard`) is to discard. Discarding
+      ## drops text that exists nowhere else, so one keypress is not enough.

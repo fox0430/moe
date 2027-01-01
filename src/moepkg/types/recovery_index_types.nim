@@ -101,6 +101,12 @@ type
     size*: int64
     print*: Option[ContentFingerprint] ## Read only once a size matched.
 
+  Listing* = enum
+    ## How much of the store the sessions of an index speak for.
+    lsWhole
+    lsPartial ## Some session could not be listed in full.
+    lsStale ## The base directory could not be read.
+
   RecoveryIndex* = ref object
     store*: RecoveryStore
     listed*: bool

@@ -108,7 +108,7 @@ type
     statusLineBackupManagerModeLabel
     statusLineBackupManagerModeInactive
 
-    # Status line - Recovery manager mode
+    # Status line - Recovery manager
     statusLineRecoveryManagerMode
     statusLineRecoveryManagerModeLabel
     statusLineRecoveryManagerModeInactive
@@ -502,11 +502,11 @@ const
     EditorColorPairIndex.statusLineBackupManagerModeInactive:
       "Status line in the backup manager (inactive)",
     EditorColorPairIndex.statusLineRecoveryManagerMode:
-      "Status line in Recovery manager mode (active)",
+      "Status line in the recovery manager (active)",
     EditorColorPairIndex.statusLineRecoveryManagerModeLabel:
-      "Status line mode label in Recovery manager mode",
+      "Status line mode label in the recovery manager",
     EditorColorPairIndex.statusLineRecoveryManagerModeInactive:
-      "Status line in Recovery manager mode (inactive)",
+      "Status line in the recovery manager (inactive)",
     EditorColorPairIndex.statusLineDiffViewerMode:
       "Status line in the diff viewer (active)",
     EditorColorPairIndex.statusLineDiffViewerModeLabel:

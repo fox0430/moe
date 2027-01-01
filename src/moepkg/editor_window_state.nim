@@ -87,8 +87,6 @@ template withKeySequence(modeState: ModeState, st, body: untyped) =
     withField(modeState.filer)
   of mskFileTree:
     withField(modeState.fileTree)
-  of mskRecoveryManager:
-    withField(modeState.recoveryManager)
   of mskConfig:
     withField(modeState.config)
   of mskReferences:
@@ -100,7 +98,7 @@ template withKeySequence(modeState: ModeState, st, body: untyped) =
   of mskRecentFile:
     withField(modeState.recentFile)
   of mskNone, mskHelp, mskLogViewer, mskBufferManager, mskBookmarkManager,
-      mskBackupManager, mskDiffViewer, mskDebug, mskTerminal:
+      mskBackupManager, mskRecoveryManager, mskDiffViewer, mskDebug, mskTerminal:
     discard
 
 proc waitsForG*(win: EditorWindow): bool =
@@ -109,10 +107,8 @@ proc waitsForG*(win: EditorWindow): bool =
     result = st.waitingForG
 
 proc clearKeySequence*(win: EditorWindow) =
-  ## Forget a half-typed `gg`, double Escape or `DD` of the viewer in `win`.
+  ## Forget a half-typed `gg` or double Escape of the viewer in `win`.
   win.modeState.withKeySequence(st):
     st.waitingForG = false
     when compiles(st.lastKeyWasEscape):
       st.lastKeyWasEscape = false
-    when compiles(st.armedDiscardIndex):
-      st.armedDiscardIndex = none(int)

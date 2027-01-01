@@ -886,48 +886,6 @@ proc handleCallHierarchyMode*(
   of chvrError:
     return HandlerResult(kind: hrError, errorMessage: r.errorMessage)
 
-proc handleRecoveryManagerMode*(
-    manager: HandlerManager,
-    rcState: RecoveryManagerState,
-    state: EditorState,
-    viewportHeight: int,
-    keyCombo: KeyCombo,
-): HandlerResult =
-  ## Handle Recovery Manager mode input
-  let r = handleRecoveryManagerModeKey(rcState, viewportHeight, keyCombo)
-  case r.kind
-  of rcmrHandled:
-    return HandlerResult(
-      kind: hrHandled, modeTransition: none(EditorMode), statusMessage: ""
-    )
-  of rcmrRestore:
-    return HandlerResult(
-      kind: hrRecoveryManagerRestore, restoreRecoveryIndex: r.restoreIndex
-    )
-  of rcmrToggleReviewed:
-    return HandlerResult(
-      kind: hrRecoveryManagerToggleReviewed, reviewRecoveryIndex: r.reviewIndex
-    )
-  of rcmrDiscard:
-    return HandlerResult(
-      kind: hrRecoveryManagerDiscard, discardRecoveryIndex: r.discardIndex
-    )
-  of rcmrArmDiscard:
-    return HandlerResult(
-      kind: hrHandled,
-      modeTransition: none(EditorMode),
-      statusMessage:
-        "Discard this preserved copy? It is unsaved work. Press D again to confirm",
-    )
-  of rcmrRefresh:
-    return HandlerResult(kind: hrRecoveryManagerRefresh)
-  of rcmrEnterCommand:
-    return HandlerResult(
-      kind: hrHandled, overlayTransition: some(okCommand), statusMessage: ""
-    )
-  of rcmrUnhandled:
-    return HandlerResult(kind: hrUnhandled)
-
 proc handleConfigMode*(
     manager: HandlerManager,
     configState: ConfigModeState,
@@ -1077,8 +1035,8 @@ proc dispatchSubStateMode*(
   ## object on `EditorWindow` (via the `modeState` variant). Called from the
   ## Editor-based handleKeyCombo for any mode it does not handle directly.
   ##
-  ## 6 sub-state modes (FileTree, RecoveryManager, Config, References,
-  ## DocumentSymbol, CallHierarchy) share the same dispatch shape and use the
+  ## 5 sub-state modes (FileTree, Config, References, DocumentSymbol,
+  ## CallHierarchy) share the same dispatch shape and use the
   ## `dispatchSubState` template. Filer and Terminal have non-standard
   ## handler signatures and remain as explicit branches.
   let buffer = editor.activeBuffer
@@ -1101,10 +1059,6 @@ proc dispatchSubStateMode*(
       return HandlerResult(kind: hrError, errorMessage: "Filer state not initialized")
   of EditorMode.FileTree:
     dispatchSubState(mskFileTree, fileTree, handleFileTreeMode, "FileTree")
-  of EditorMode.RecoveryManager:
-    dispatchSubState(
-      mskRecoveryManager, recoveryManager, handleRecoveryManagerMode, "Recovery manager"
-    )
   of EditorMode.Config:
     dispatchSubState(mskConfig, config, handleConfigMode, "Config mode")
   of EditorMode.References:

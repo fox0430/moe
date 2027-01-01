@@ -36,6 +36,7 @@ import
   visible_rows,
   status_line,
   macro_recording,
+  pending_input,
   tab_line,
   buffer/core,
   buffer_listings,
@@ -155,7 +156,7 @@ proc adjustViewportForCursor(
 proc syncSelectionCursor(window: EditorWindow) =
   ## Mirror a selection-list mode's selected index onto the window cursor so
   ## `renderWindow` highlights the right row. Modes that render a header at
-  ## line 0 (RecoveryManager, RecentFile, ...) offset the index by 1; flat
+  ## line 0 (RecentFile, References, ...) offset the index by 1; flat
   ## lists (Filer, FileTree, Debug) map 1:1. A no-op for any
   ## other modeState kind (mskNone/Config/Terminal/...), so it is safe to call
   ## unconditionally before `renderWindow`.
@@ -166,8 +167,6 @@ proc syncSelectionCursor(window: EditorWindow) =
     window.cursor.line = window.modeState.fileTree.selectedIndex
   of mskDebug:
     window.cursor.line = window.modeState.debug.selectedIndex
-  of mskRecoveryManager:
-    window.cursor.line = window.modeState.recoveryManager.selectedIndex + 1
   of mskReferences:
     window.cursor.line = window.modeState.references.selectedIndex + 1
   of mskDocumentSymbol:
@@ -233,7 +232,7 @@ proc syncFileTreeBuffer(e: Editor, window: EditorWindow) =
 
 proc commandAreaTopY(area: Rect, e: Editor): int =
   ## Top row of the command-line area, grown or not.
-  area.y + area.height - min(e.state.commandLineAreaHeight(area.width), area.height)
+  area.y + area.height - min(e.commandLineAreaHeight(area.width), area.height)
 
 proc advanceLayoutForFrame*(e: Editor, area: Rect) =
   ## Advance per-frame window-layout state so the draw pass can be a read-only
@@ -318,9 +317,8 @@ proc advanceLayoutForFrame*(e: Editor, area: Rect) =
       e.state.cursorVisible = e.state.hasOverlay
     of EditorMode.Config:
       discard
-    of EditorMode.RecoveryManager, EditorMode.Debug, EditorMode.References,
-        EditorMode.DocumentSymbol, EditorMode.CallHierarchy, EditorMode.RecentFile,
-        EditorMode.FileTree:
+    of EditorMode.Debug, EditorMode.References, EditorMode.DocumentSymbol,
+        EditorMode.CallHierarchy, EditorMode.RecentFile, EditorMode.FileTree:
       # Show cursor when an overlay (command/search/rename) is active
       e.state.cursorVisible = e.state.hasOverlay
     of EditorMode.Terminal:
@@ -385,7 +383,13 @@ proc statusBuffers*(e: Editor, window: EditorWindow): StatusBuffers =
     showsTab = e.isShowingTab(window, tab.id)
   # Only Terminal-Normal draws a copy of its tab; a text tab is drawn itself.
   assert not showsTab or window.buffer == tab or window.modeState.kind == mskTerminal
-  StatusBuffers(view: window.buffer, shown: if showsTab: tab else: window.buffer)
+  StatusBuffers(
+    view: window.buffer,
+    shown: if showsTab: tab else: window.buffer,
+    partial:
+      window.modeState.kind == mskRecoveryManager and
+      window.modeState.recoveryManager.listing != lsWhole,
+  )
 
 proc renderSplitView*(e: Editor, buffer: var Buffer) =
   ## Paint the split window view. Read-only: viewport scrolling, selection-list
@@ -408,9 +412,8 @@ proc renderSplitView*(e: Editor, buffer: var Buffer) =
     # in advanceLayoutForFrame. Config and Terminal-Input are the only modes
     # that need a dedicated render proc.
     case layout.renderMode
-    of EditorMode.Filer, EditorMode.FileTree, EditorMode.RecoveryManager,
-        EditorMode.Debug, EditorMode.References, EditorMode.DocumentSymbol,
-        EditorMode.CallHierarchy, EditorMode.RecentFile:
+    of EditorMode.Filer, EditorMode.FileTree, EditorMode.Debug, EditorMode.References,
+        EditorMode.DocumentSymbol, EditorMode.CallHierarchy, EditorMode.RecentFile:
       e.renderWindow(
         buffer, window, layout.lineNumOffset, layout.isBottomWindow,
         layout.isActiveWindow,
@@ -576,8 +579,12 @@ proc renderBottomLines*(e: Editor, buffer: var Buffer) =
     if pendingKeys.len > 0:
       buffer.renderPendingKeys(screenBottomY, pendingKeys)
   else:
-    let lineCount = e.state.statusMessageLineCount()
-    if lineCount == 1:
+    let
+      question = e.keyRouter.registry.question
+      lineCount = e.state.statusMessageLineCount()
+    if question.len > 0:
+      buffer.setString(buffer.area.x, screenBottomY, question, commandStyle())
+    elif lineCount == 1:
       buffer.setString(
         buffer.area.x,
         screenBottomY,
@@ -692,7 +699,7 @@ proc renderCodeLensPicker*(e: Editor, buffer: var Buffer) =
 
   let popupHeight = visibleCount + 2 # +2 for border
 
-  let bottomReserve = e.state.bottomAreaHeight(buffer.area.width)
+  let bottomReserve = e.bottomAreaHeight(buffer.area.width)
 
   let popupRect = placeBelowCursor(
     e.state.screenCursor.x,

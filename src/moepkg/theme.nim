@@ -178,7 +178,7 @@ const DefaultColors*: ThemeColors = withPickerLinks(
     EditorColorPairIndex.statusLineBackupManagerModeInactive:
       makeColorPair("#c0c5d0", "#3e4480"),
 
-    # Status line - Recovery manager mode
+    # Status line - Recovery manager
     EditorColorPairIndex.statusLineRecoveryManagerMode:
       makeColorPair("#ffffff", "#61afef"),
     EditorColorPairIndex.statusLineRecoveryManagerModeLabel:
@@ -600,7 +600,7 @@ const LightColors*: ThemeColors = withPickerLinks(
       EditorColorPairIndex.statusLineBackupManagerModeInactive:
         makeColorPair("#000000", "#a8a854"),
 
-      # Status line - Recovery manager mode
+      # Status line - Recovery manager
       EditorColorPairIndex.statusLineRecoveryManagerMode:
         makeColorPair("#ffffff", "#8a8a8a"),
       EditorColorPairIndex.statusLineRecoveryManagerModeLabel:

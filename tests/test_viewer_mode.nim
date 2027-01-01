@@ -26,7 +26,7 @@ import pkg/results
 import
   ../src/moepkg/[
     editor, config, config_loader, viewer_mode, help_viewer, editor_buffers,
-    window_manager, backup_manager, diff_viewer, recovery_manager,
+    window_manager, backup_manager, diff_viewer, recent_file_mode,
   ]
 import ../src/moepkg/[editor_window_tab, types/editor_types]
 import ../src/moepkg/command_handlers/[handler_result, result_processor]
@@ -395,9 +395,9 @@ suite "viewer_mode - tab switch teardown":
     defer:
       removeFile(path)
     let entered = e.enterViewerMode(
-      mskRecoveryManager,
-      ModeState(kind: mskRecoveryManager, recoveryManager: newRecoveryManagerState()),
-      newTextBuffer("recovery"),
+      mskRecentFile,
+      ModeState(kind: mskRecentFile, recentFile: newRecentFileModeState()),
+      newTextBuffer("recent"),
       vpInPlace,
     )
     check entered.isOk

@@ -204,13 +204,13 @@ suite "Overlay - enterSearchOverlay":
 
     check state.input.search.hlsearchTempDisabled
 
-  test "Preserves RecoveryManager as base mode":
+  test "Preserves RecentFile as base mode":
     let state = createTestState()
-    state.mode = EditorMode.RecoveryManager
+    state.mode = EditorMode.RecentFile
     state.enterSearchOverlay(Forward)
 
-    check state.mode == EditorMode.RecoveryManager
-    check state.baseMode == EditorMode.RecoveryManager
+    check state.mode == EditorMode.RecentFile
+    check state.baseMode == EditorMode.RecentFile
     check state.isSearchOverlay == true
 
 suite "Overlay - enterRenameOverlay":
@@ -348,11 +348,11 @@ suite "Overlay - baseMode":
 
   test "Returns base mode when search overlay is active":
     let state = createTestState()
-    state.mode = EditorMode.RecoveryManager
+    state.mode = EditorMode.RecentFile
     state.enterSearchOverlay(Forward)
 
-    check state.mode == EditorMode.RecoveryManager
-    check state.baseMode == EditorMode.RecoveryManager
+    check state.mode == EditorMode.RecentFile
+    check state.baseMode == EditorMode.RecentFile
 
   test "Returns base mode when rename overlay is active":
     let state = createTestState()
@@ -411,20 +411,20 @@ suite "Overlay - mode transitions":
     check state.mode == EditorMode.Normal
     check state.hasOverlay == false
 
-  test "RecoveryManager -> Search -> RecoveryManager":
+  test "RecentFile -> Search -> RecentFile":
     let state = createTestState()
-    state.mode = EditorMode.RecoveryManager
+    state.mode = EditorMode.RecentFile
 
-    # Enter search overlay from RecoveryManager
+    # Enter search overlay from RecentFile
     state.enterSearchOverlay(Backward)
-    check state.mode == EditorMode.RecoveryManager
-    check state.baseMode == EditorMode.RecoveryManager
+    check state.mode == EditorMode.RecentFile
+    check state.baseMode == EditorMode.RecentFile
     check state.hasOverlay == true
     check state.isSearchOverlay == true
 
-    # Exit overlay - should return to RecoveryManager
+    # Exit overlay - should return to RecentFile
     state.exitOverlay(okSearch)
-    check state.mode == EditorMode.RecoveryManager
+    check state.mode == EditorMode.RecentFile
     check state.hasOverlay == false
 
   test "Normal -> Rename -> Normal":
@@ -515,8 +515,8 @@ suite "Overlay - special mode transitions":
     state.mode = state.previousMode
     check state.mode == EditorMode.Filer
 
-  test "Normal -> Command -> RecoveryManager (simulated)":
-    ## Simulates: Normal mode, enter :recover, then enter RecoveryManager mode
+  test "Normal -> Command -> RecentFile (simulated)":
+    ## Simulates: Normal mode, enter :recent, then enter RecentFile mode
     let state = createTestState()
     state.mode = EditorMode.Normal
 
@@ -524,25 +524,25 @@ suite "Overlay - special mode transitions":
     let baseModeBeforeOverlay = state.baseMode
     state.exitOverlay(okCommand)
     state.previousMode = baseModeBeforeOverlay
-    state.mode = EditorMode.RecoveryManager
+    state.mode = EditorMode.RecentFile
 
-    check state.mode == EditorMode.RecoveryManager
+    check state.mode == EditorMode.RecentFile
     check state.previousMode == EditorMode.Normal
 
-  test "RecoveryManager -> Search -> RecoveryManager (simulated)":
-    ## Simulates: RecoveryManager mode, search with /, then cancel search
+  test "RecentFile -> Search -> RecentFile (simulated)":
+    ## Simulates: RecentFile mode, search with /, then cancel search
     let state = createTestState()
-    state.mode = EditorMode.RecoveryManager
+    state.mode = EditorMode.RecentFile
 
     # Enter search overlay
     state.enterSearchOverlay(Forward)
-    check state.mode == EditorMode.RecoveryManager
-    check state.baseMode == EditorMode.RecoveryManager
+    check state.mode == EditorMode.RecentFile
+    check state.baseMode == EditorMode.RecentFile
     check state.isSearchOverlay == true
 
-    # Cancel search (ESC) - should return to RecoveryManager
+    # Cancel search (ESC) - should return to RecentFile
     state.exitOverlay(okSearch)
-    check state.mode == EditorMode.RecoveryManager
+    check state.mode == EditorMode.RecentFile
     check state.hasOverlay == false
 
   test "Normal -> Command -> Normal (after :e command, simulated)":

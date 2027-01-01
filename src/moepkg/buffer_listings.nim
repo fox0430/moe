@@ -89,6 +89,22 @@ proc redrawListing*(e: Editor, win: EditorWindow, fresh: TextBuffer) =
     if search.startView.isSome:
       rows.followTop(search.startView.get.topLine, search.startView.get.topWrapOffset)
 
+proc showOtherListing*(
+    e: Editor, win: EditorWindow, view: TextBuffer, cursor: BufferPosition
+) =
+  ## Show `view` in place of the listing in `win`. Its rows are others, so
+  ## nothing but `cursor` is kept by row.
+  if e.state.windowDisplay.scrollAnimation.window == win:
+    e.state.windowDisplay.scrollAnimation.finishPageScroll()
+  win.dropSelection()
+  win.switchListing(view)
+  win.cursor = cursor
+  if e.state.pointerSelection.window == win:
+    e.state.pointerSelection.reset()
+  if win == e.activeWindow:
+    e.state.pendingInput.cancelAll(e.keyRouter.registry)
+    e.syncActiveWindow()
+
 proc showDiffView*(
     e: Editor, win: EditorWindow, state: DiffViewerState, textWidth: int
 ) =
@@ -110,17 +126,13 @@ proc showDiffView*(
         state.itemForSideRow(line)
     clamp(to, 0, view.len - 1)
 
+  # Both move the cursor.
   if e.state.windowDisplay.scrollAnimation.window == win:
     e.state.windowDisplay.scrollAnimation.finishPageScroll()
   win.dropSelection()
-  win.switchListing(view)
-  win.cursor = BufferPosition(line: lineNow(win.cursor.line), column: 0)
-  if e.state.pointerSelection.window == win:
-    e.state.pointerSelection.reset()
-  if win != e.activeWindow:
-    return
-  e.state.pendingInput.cancelAll(e.keyRouter.registry)
-  if e.state.overlay == some(okSearch):
+  let cursor = BufferPosition(line: lineNow(win.cursor.line), column: 0)
+  e.showOtherListing(win, view, cursor)
+  if win == e.activeWindow and e.state.overlay == some(okSearch):
     template search(): untyped =
       e.state.input.search
 
@@ -128,7 +140,6 @@ proc showDiffView*(
     if search.startView.isSome:
       search.startView.get.topLine = lineNow(search.startView.get.topLine)
       search.startView.get.topWrapOffset = 0
-  e.syncActiveWindow()
 
 proc syncBufferListings*(e: Editor) =
   ## Bring every listing up to the buffers, however they changed. Rows that still

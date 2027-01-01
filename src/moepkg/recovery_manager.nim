@@ -26,13 +26,12 @@
 ## Restoring puts the preserved text back into the buffer as one undoable
 ## edit, never onto the disk, so restoring the wrong copy costs one `u`.
 
-import std/[options, os, strutils, times, unicode]
+import std/[options, os, sequtils, strutils, times, unicode]
 
-import buffer/core, list_viewer, recovery_index, unicode_utils
+import buffer/core, display_path, recovery_index, unicode_utils
 import types/recovery_manager_types
 
 export recovery_manager_types
-export list_viewer
 
 proc toEntry(
     index: RecoveryIndex, c: PreservedCopy, buffers: openArray[TextBuffer]
@@ -62,8 +61,13 @@ proc collectEntries(
       for f in session.files:
         result.add index.toEntry(PreservedCopy(file: f, session: session), buffers)
 
+proc collect(state: RecoveryManagerState, buffers: openArray[TextBuffer]) =
+  ## Take the rows, and how much they speak for, from the index as it is.
+  state.items = collectEntries(state.index, state.sourceFilePath, buffers)
+  state.listing = state.index.listing
+
 proc newRecoveryManagerState*(): RecoveryManagerState =
-  RecoveryManagerState(items: @[], selectedIndex: 0, sourceFilePath: "")
+  RecoveryManagerState()
 
 proc initRecoveryManagerState*(
     index: RecoveryIndex, sourceFilePath: string, buffers: openArray[TextBuffer]
@@ -74,7 +78,7 @@ proc initRecoveryManagerState*(
   result = newRecoveryManagerState()
   result.index = index
   result.sourceFilePath = sourceFilePath
-  result.items = collectEntries(index, sourceFilePath, buffers)
+  result.collect(buffers)
 
 proc initRecoveryManagerState*(
     baseDir: string, sourceFilePath: string, buffers: openArray[TextBuffer]
@@ -83,16 +87,19 @@ proc initRecoveryManagerState*(
   initRecoveryManagerState(newRecoveryIndex(baseDir), sourceFilePath, buffers)
 
 proc refresh*(state: RecoveryManagerState, buffers: openArray[TextBuffer]) =
-  ## Re-read the preserved copies. The selection stays on its copy, or on its
-  ## row when that is gone.
-  let selected = state.getSelectedItem
+  ## Re-read the preserved copies.
   state.index.refresh()
-  state.items = collectEntries(state.index, state.sourceFilePath, buffers)
-  state.keepSelection(
-    selected,
-    proc(a, b: RecoveryEntry): bool =
-      a.copyPath == b.copyPath,
-  )
+  state.collect(buffers)
+
+proc entryAt*(state: RecoveryManagerState, row: int): Option[RecoveryEntry] =
+  if row in 0 ..< state.items.len:
+    some(state.items[row])
+  else:
+    none(RecoveryEntry)
+
+proc indexOf*(state: RecoveryManagerState, copyPath: string): int =
+  ## The row of the preserved copy `copyPath`, -1 when it is not listed.
+  state.items.mapIt(it.copyPath).find(copyPath)
 
 proc formatTimestamp*(t: Option[Time]): string =
   ## Local time: the user compares it against their memory of the crash.
@@ -150,16 +157,21 @@ proc formatLine*(entry: RecoveryEntry, withPath: bool): string =
   if note.len > 0:
     result.add "  (" & note & ")"
 
+const NoSuchCopy = "no such copy is listed"
+
 proc preservedContent*(
-    state: RecoveryManagerState, index: int, content: var string, reason: var string
+    state: RecoveryManagerState,
+    copyPath: string,
+    content: var string,
+    reason: var string,
 ): bool =
-  ## Read the preserved bytes of the selected copy. On failure, `reason` says
-  ## why, for the caller to show.
-  if index < 0 or index >= state.items.len:
-    reason = "no copy is selected"
+  ## Read the preserved bytes of `copyPath`, one of those listed. On failure,
+  ## `reason` says why, for the caller to show.
+  if state.indexOf(copyPath) < 0:
+    reason = NoSuchCopy
     return false
   try:
-    content = readFile(state.items[index].copyPath)
+    content = readFile(copyPath)
     true
   except CatchableError as e:
     reason = e.msg
@@ -167,14 +179,15 @@ proc preservedContent*(
 
 proc discardEntry*(
     state: RecoveryManagerState,
-    index: int,
+    copyPath: string,
     reason: var string,
     buffers: openArray[TextBuffer],
 ): bool =
-  ## Drop the selected copy and refresh the list. On failure, `reason` says
-  ## why, for the caller to show.
-  if index < 0 or index >= state.items.len:
-    reason = "no copy is selected"
+  ## Drop `copyPath`, one of those listed, and refresh the list. On failure,
+  ## `reason` says why, for the caller to show.
+  let index = state.indexOf(copyPath)
+  if index < 0:
+    reason = NoSuchCopy
     return false
   let entry = state.items[index]
   if not state.index.store.discardCopy(entry.copyPath, entry.sessionDir, reason):
@@ -183,12 +196,13 @@ proc discardEntry*(
   true
 
 proc toggleReviewed*(
-    state: RecoveryManagerState, index: int, reason: var string
+    state: RecoveryManagerState, copyPath: string, reason: var string
 ): bool =
-  ## Flip whether the selected copy counts as dealt with. Only that row
-  ## changes.
-  if index < 0 or index >= state.items.len:
-    reason = "no copy is selected"
+  ## Flip whether `copyPath`, one of those listed, counts as dealt with. Only
+  ## its row changes.
+  let index = state.indexOf(copyPath)
+  if index < 0:
+    reason = NoSuchCopy
     return false
   let entry = state.items[index]
   if not state.index.setReviewed(
@@ -198,23 +212,46 @@ proc toggleReviewed*(
   state.items[index].reviewed = not entry.reviewed
   true
 
+proc unreadableNotice*(state: RecoveryManagerState): string =
+  ## Why the list may be missing copies, empty when it is not.
+  if state.listing == lsWhole:
+    return ""
+  let dir = sanitizeForDisplay(state.index.store.baseDir)
+  case state.listing
+  of lsWhole:
+    ""
+  of lsPartial:
+    # Even for one file: nobody can say whose copies went unseen.
+    "Part of " & dir & " could not be read"
+  of lsStale:
+    "Could not read " & dir &
+      (if state.items.len > 0: "; showing what was last read" else: "")
+
+proc forListedFile*(state: RecoveryManagerState): string =
+  ## " for <file>" when the list is about one file, empty when about them all:
+  ## a list with nothing in it says nothing of the files it leaves out.
+  if state.sourceFilePath.len > 0:
+    " for " & sanitizeForDisplay(homeReplace(state.sourceFilePath))
+  else:
+    ""
+
 proc createRecoveryManagerTextBuffer*(state: RecoveryManagerState): TextBuffer =
-  ## Create a TextBuffer from the preserved copies.
+  ## Create a TextBuffer from the preserved copies, a row for each, or one
+  ## saying why there are none. It is named by the file they are of.
   let withPath = state.sourceFilePath.len == 0
-  var header =
+  let unreadable = state.unreadableNotice
+  if state.items.len == 0:
+    var row = "No preserved work found" & state.forListedFile
+    if unreadable.len > 0:
+      row.add ". " & unreadable
+    result = newListingBuffer(row)
+    result.rowKeys = @[""] # The row is no copy
+  else:
+    result = newListingBuffer(state.items.mapIt(it.formatLine(withPath)).join("\n"))
+    result.rowKeys = state.items.mapIt(it.copyPath)
+  result.displayName = some(
     if withPath:
-      "-- Recovery: all preserved work --"
+      "all preserved work"
     else:
-      "-- Recovery: " & sanitizeForDisplay(state.sourceFilePath) & " --"
-  if state.index != nil and not state.index.listed:
-    # An empty list here would read as nothing preserved.
-    header.add " could not read " & sanitizeForDisplay(state.index.store.baseDir) &
-      "; showing what was last read"
-  state.toListTextBuffer(
-    header,
-    proc(entry: RecoveryEntry): string =
-      entry.formatLine(withPath),
-    emptyPlaceholder = "No preserved work found",
-    keyOf = proc(entry: RecoveryEntry): string =
-      entry.copyPath,
+      homeReplace(state.sourceFilePath)
   )

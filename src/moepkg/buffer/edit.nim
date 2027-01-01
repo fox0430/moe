@@ -692,6 +692,10 @@ proc refreshListing*(b, fresh: TextBuffer): ListingRows {.discardable.} =
       b.followChange(change, AllFollowers - {efSemantic, efLineArrays})
       b.shiftLineArraysUnmarked(change)
   b.rowKeys = fresh.rowKeys
+  if b.displayName != fresh.displayName:
+    # Drawn on the status line, which no text change may tell of.
+    b.displayName = fresh.displayName
+    inc b.decorationVersion
   # The colors are the listing's own, not parsed from its text.
   if b.highlight.colorSegments != fresh.highlight.colorSegments:
     inc b.decorationVersion

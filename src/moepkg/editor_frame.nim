@@ -624,7 +624,7 @@ proc updateForFrame*(
     e.advancePreviewMatches(preview, frameStart + PickerSpareTime)
 
   # After the layout: the sizes follow the screen cursor.
-  let screen = initScreen(area.width, area.height, e.state.bottomAreaHeight(area.width))
+  let screen = initScreen(area.width, area.height, e.bottomAreaHeight(area.width))
   if e.state.mode == EditorMode.Insert:
     let handler = e.handlerManager.insertHandler
     if e.hostPopupMenus:
@@ -653,7 +653,7 @@ proc updateForFrame*(
       e.state.screenCursor.y,
       area.width,
       area.height,
-      e.state.bottomAreaHeight(area.width),
+      e.bottomAreaHeight(area.width),
       e.config.hoverLimits,
     )
 
@@ -709,7 +709,7 @@ proc renderOverlays(e: Editor, buffer: var Buffer) =
             max(0, trigger.cellX),
             caret.cellX,
           )
-      let bottomReserve = e.state.bottomAreaHeight(buffer.area.width)
+      let bottomReserve = e.bottomAreaHeight(buffer.area.width)
       let popupPos = calculateSignatureHelpPosition(
         anchorX, e.state.screenCursor.y, buffer.area.width, buffer.area.height,
         sigHelpMgr.display.signature.displayWidth, bottomReserve,
@@ -723,7 +723,7 @@ proc renderOverlays(e: Editor, buffer: var Buffer) =
   # Render hover popup (Normal mode)
   if e.state.lspCache.hoverPopup.isActive():
     let hoverMgr = e.state.lspCache.hoverPopup
-    let bottomReserve = e.state.bottomAreaHeight(buffer.area.width)
+    let bottomReserve = e.bottomAreaHeight(buffer.area.width)
     let popupPos = calculateHoverPopupPosition(
       e.state.screenCursor.x, e.state.screenCursor.y, buffer.area.width,
       buffer.area.height, hoverMgr, bottomReserve,
@@ -741,7 +741,7 @@ proc renderOverlays(e: Editor, buffer: var Buffer) =
   # Render notification popups: float above the (possibly grown)
   # command-line area and the status line
   if e.state.notificationPopup.hasActiveNotifications():
-    let bottomReserve = e.state.bottomAreaHeight(buffer.area.width)
+    let bottomReserve = e.bottomAreaHeight(buffer.area.width)
     let rects = e.state.notificationPopup.calculateNotificationPositions(
       buffer.area.width, buffer.area.height, bottomReserve
     )

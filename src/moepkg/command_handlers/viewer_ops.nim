@@ -32,7 +32,7 @@ import
   ]
 import ../[backup, backup_manager, diff_viewer, recovery_index, recovery_manager]
 
-import backup_ops, editor_ops, handler_result
+import backup_ops, editor_ops, handler_result, recovery_ops
 
 proc freshRecoveryIndex(e: Editor): RecoveryIndex =
   ## The editor's index, re-read: opening the list is where the user asks what
@@ -465,12 +465,13 @@ proc processViewerResult*(e: Editor, r: HandlerResult): bool =
         win.modeState = ModeState(kind: mskRecoveryManager, recoveryManager: openState)
         let view = openState.createRecoveryManagerTextBuffer()
         if scope == shown:
-          discard win.redrawRows(view)
+          e.redrawListing(win, view)
         else:
           # Another file's copies: another listing.
-          win.switchListing(view)
-        win.cursor.line = min(1, win.buffer.len - 1)
-        win.cursor.column = 0
+          e.showOtherListing(win, view, BufferPosition(line: 0, column: 0))
+          win.viewport.resetViewportTop()
+          win.viewport.leftCell = 0
+        e.tellRecoveryList()
       return true
     let rcState =
       initRecoveryManagerState(e.freshRecoveryIndex(), sourceFilePath, e.buffers)
@@ -482,6 +483,8 @@ proc processViewerResult*(e: Editor, r: HandlerResult): bool =
     )
     if enterResult.isErr:
       e.state.failCommand("Failed to open recovery manager: " & enterResult.error)
+    else:
+      e.tellRecoveryList()
     return true
   of hrEnterTerminal:
     # Capture previousMode before teardown.

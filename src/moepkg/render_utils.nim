@@ -915,8 +915,9 @@ proc wrappedInputRowCount*(text: string, cursorChar: int, width: int): int =
   wrappedInputGrid(text, cursorChar, width).totalRows
 
 proc commandLineAreaHeight*(state: EditorState, width: int): int =
-  ## Single source of truth for the dynamic command-line area height
-  ## (content rows, excluding the status line):
+  ## Height of the dynamic command-line area (content rows, excluding the
+  ## status line) while an overlay is open. Anything drawn without one takes
+  ## the `Editor` version, which also knows of the question a key answers:
   ## - command/search/rename overlay: wrapped rows of the input
   ## - otherwise: status message line count
   ## Capped at MaxStatusMessageLines, floor 1 (the bottom row always exists).
@@ -931,7 +932,8 @@ proc commandLineAreaHeight*(state: EditorState, width: int): int =
 
 proc bottomAreaHeight*(state: EditorState, width: int): int =
   ## Rows from the bottom of the screen a popup has to stay above: the
-  ## command-line area and the status line right above it.
+  ## command-line area and the status line right above it. For overlays, like
+  ## `commandLineAreaHeight`.
   state.commandLineAreaHeight(width) + (if state.showStatusLine: 1 else: 0)
 
 proc findTrailingSpaceStart*(text: string, lineEnd: int): int =
