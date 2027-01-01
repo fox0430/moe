@@ -124,6 +124,11 @@ type
     gtListMarker
     gtFrontmatter
 
+  JsNameRole* = enum ## What a `:` right after a name would make of it.
+    nrOther ## A variable with a type, a key and the like, or no name at all.
+    nrLabel
+    nrUnsure ## Nothing shows it.
+
   JsPrev* = enum
     ## The last JS/TS token that is not blank or a comment. It tells what a
     ## name or a `{` that follows means, also across lines.
@@ -137,7 +142,8 @@ type
     jpDot ## `.` or `?.`
     jpQuestion ## `?` of a ternary
     jpColon ## `:` of a ternary, an object literal's member or a type annotation
-    jpLabelColon ## `:` ending a `case` or `default` label
+    jpLabelColon ## `:` ending a `case`, `default` or statement label
+    jpUnsureColon ## The `:` after a name that nothing shows the role of
     jpComma
     jpSemicolon
     jpArrow
@@ -148,7 +154,7 @@ type
     jpCloseBracket
     jpOpenBrace
     jpCloseBrace
-    jpCloseAngle ## `>` or `>>`, closing TypeScript generics before a body
+    jpCloseAngle ## `>` or `>>`, closing generics, also Flow's, before a body
     jpTagStart ## `<` of a JSX opening tag, whose name comes next
     jpJsxBrace ## JSX right before the `{` of an expression container
 
@@ -183,30 +189,32 @@ type
     braces*: string
       ## Open brackets, innermost last. For `{`, what it holds: `b`
       ## statements, `o` object literal members, `y` type literal members,
-      ## `c` class, interface or enum members, `s` a switch body, `e` an
-      ## expression (a JSX container or a template `${`). Then `(`, `[`,
+      ## `c` class or interface members, `u` enum members, `s` a switch body, `e` an
+      ## expression (a JSX container or a template `${`), `i` what nothing
+      ## shows, read as statements. Then `(`, `[`,
       ## `N` for a `[` around the name of a member, `p` for a `(` known to
       ## hold the parameters of a function, `v` for one right after the `?` of
       ## a ternary, which may, `?` for a ternary waiting for its `:`, and `q`
       ## for one whose `:` may have been that of a return type after a `v`.
       ## JSX: `<` an opening tag, `>` the children of an element, `/` a closing
       ## tag, and `"` or `'` an attribute value going on to the next line.
-      ## TypeScript types: `T` a type with no bracket around it (after the `:`
-      ## of an annotation, the `=` of a type alias, `as` or `satisfies`), `H`
+      ## Types, of TypeScript and of Flow in JavaScript: `T` a type with no
+      ## bracket around it (after the `:` of an annotation, the `=` of a type alias, `as` or `satisfies`), `H`
       ## the head of a type alias up to its `=`, `X` a type after `extends`,
       ## which a `?` makes a conditional type, `Q` a conditional type waiting
       ## for its `:`, and the brackets of a type: `A` `<` after a name, `a` `<`
       ## where a value or a type starts (a type assertion or the type parameters
       ## of an arrow function or a function type), `P` `(` that may be the
       ## parameters of a function type, `G` `(` that only groups a type, and `K`
-      ## `[`. Heads, each ended by its `{`: `C` of a class, an interface or an
-      ## enum, `S` of a switch, `F` of a function up to its parameters, `R`
-      ## after them, where a return type or the body comes. `L` a `case`,
-      ## `default` or statement label waiting for its `:`.
+      ## `[`. Heads, each ended by its `{`: `C` of a class or an interface, `E`
+      ## of an enum, `S` of a switch, `F` of a function up to its parameters, `R`
+      ## after them, where a return type or the body comes. `L` a `case` or
+      ## `default` waiting for its `:`.
     prev*: JsPrev
     prevClosed*: char
       ## What the `)` or `>` closed when `prev` is `jpCloseParen` or
       ## `jpCloseAngle`; '\0' for a `>` that compares
+    prevRole*: JsNameRole
     commentDepth*: int
     docBlockDepth*: int
       ## Nesting depth of a `{...}` preprocessor block inside a doc comment

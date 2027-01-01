@@ -28,7 +28,7 @@
 ## statement takes for its body without braces (`if (x)⏎foo();`).
 
 import std/[options, strutils]
-import ../syntax/[tokenizer, dispatch, syntax_shelllike]
+import ../syntax/[tokenizer, dispatch, syntax_jslike, syntax_shelllike]
 import ../highlight
 import ../buffer/[core, highlight]
 import ../unicode_utils
@@ -108,7 +108,8 @@ const
   } ## Where a control statement may take one statement for its body, no braces.
   AsiLanguages* = {langJavaScript, langJsx, langTypeScript, langTsx}
     ## Where a line break may end a statement.
-  JsUnfinishedKinds = {'<', '>', '/', '"', '\'', 'A', 'a', 'C', 'S', 'F', 'R', '?', 'Q'}
+  JsUnfinishedKinds =
+    {'<', '>', '/', '"', '\'', 'A', 'a', 'C', 'E', 'S', 'F', 'R', '?', 'Q'}
     ## What `JsLikeState.braces` holds where more has to come: a JSX tag or
     ## element, a type's `< >`, a head waiting for its `{`, or a ternary or
     ## conditional type waiting for its `:`.
@@ -305,9 +306,14 @@ proc nimNeedsExtraIndent(line: string): bool =
 
 type
   LineToken* =
-    tuple[first, last: int, kind: TokenClass, continues, inside, endsType: bool]
+    tuple[
+      first, last: int,
+      kind: TokenClass,
+      continues, inside, endsType: bool,
+      holds: JsHolds,
+    ]
     ## A token's bytes on one line; `continues` when it runs past the line. For
-    ## `inside` and `endsType` see `LexedToken`.
+    ## `inside`, `endsType` and `holds` see `LexedToken`.
 
   TokenLine* = tuple[text: string, tokens: seq[LineToken], inString, inLong: bool]
     ## `inString` when it starts inside a string, `inLong` inside a long
@@ -330,10 +336,14 @@ type
     tail: seq[string] ## The last lines of `text` when they are not the buffer's.
     state: Option[TokenizerState] ## What the tokenizer starts from, past line 0.
 
-  LexedToken = tuple[first, last: int, kind, after: TokenClass, inside, endsType: bool]
+  LexedToken =
+    tuple[
+      first, last: int, kind, after: TokenClass, inside, endsType: bool, holds: JsHolds
+    ]
     ## A token's bytes in `Lexed.text`, and the tokenizer's state past it. In
     ## the JS family, `inside` when what is open there is a template or one of
-    ## `JsUnfinishedKinds`, and `endsType` for the `>` closing type arguments.
+    ## `JsUnfinishedKinds`, `endsType` for the `>` closing type arguments, and
+    ## `holds` what a `{` is around.
 
 proc readStart(
     buffer: TextBuffer, first, last: int
@@ -512,6 +522,7 @@ iterator tokens(buffer: TextBuffer, lexed: Lexed): LexedToken =
           g.state,
           isInside(g.state, g.lang.jslike),
           g.lang.jslike.endsType,
+          (if text[max(0, g.start)] == '{': g.lang.jslike.jsHolds else: jhNone),
         )
       if not isCut and cut < lexed.cuts.len and token.last == stop - 1:
         # Not at the end of input, where a lexer may drop what is open.
@@ -540,6 +551,7 @@ iterator tokens(buffer: TextBuffer, lexed: Lexed): LexedToken =
         entering.state,
         isInside(entering.state, entering.lang.jslike),
         entering.lang.jslike.endsType,
+        jhNone,
       )
       if held.isSome:
         var token = held.get
@@ -588,7 +600,7 @@ proc tokenLines(
     enter(read.first, read.state.get.state)
   let starts = read.starts
   var row = 0
-  for (a, b, kind, _, inside, endsType) in buffer.tokens(read):
+  for (a, b, kind, _, inside, endsType, holds) in buffer.tokens(read):
     while row + 1 < starts.len and starts[row + 1] <= a:
       inc row
     var r = row
@@ -607,6 +619,7 @@ proc tokenLines(
           b >= newline,
           inside,
           endsType,
+          holds,
         )
       if b >= newline and r + 1 < starts.len:
         enter(l + 1, kind)

@@ -858,6 +858,22 @@ suite "line indent: what a brace is around":
     for kind in ["[][]func()", "map[string][]func()", "[]map[string]func() error"]:
       checkTooDeep langGo, "x := " & kind & "{\n  a,\n  b,\n}", 2
 
+  test "a Go literal of functions that return functions":
+    for kind in [
+      "[]func() []func()", "map[string]func() []func() error",
+      "[]func() map[string]func()", "[]func() func() []func()",
+      "map[string]func() <-chan func()", "[]func(int) a.B[int]",
+    ]:
+      for head in ["x := ", "return ", "f(func() {}, "]:
+        checkTooDeep langGo, head & kind & "{\n  a,\n  b,\n}", 2
+    for head in [
+      "func f() func() []func(){", "func (t T) f() []func() []func(){",
+      "func f[T any](a T) []func(){", "x := []func(){a}, func() []func(){",
+      "x := a[i] * func() []func(){", "var x []func() = func() []T{",
+      "for _, f := range []func() []func(){a, b}{",
+    ]:
+      checkKept langGo, head & "\n  a, b := c(),\n    d()\n}"
+
   test "members under a head with the type of a function":
     for head in [
       "class A extends B<() => {}> {", "class A<T = () => {}> {",
@@ -967,9 +983,6 @@ suite "line indent: what a brace is around":
   test "a type or class named as an operator of types":
     for name in ["is", "unique", "keyof", "readonly"]:
       for head in [
-        "function f(a): " & name & " {",
-        "function f(a): B | " & name & " {",
-        "class A { f(a): " & name & " {",
         "namespace " & name & " {",
         "module " & name & " {",
         "declare module " & name & " {",
@@ -985,8 +998,23 @@ suite "line indent: what a brace is around":
         "class A implements B, " & name & " {",
       ]:
         checkKept langTypeScript, head & "\n  a() {}\n  *b() {}\n}"
-        if name == "is" or "," notin head: # After a `,` it may be an operator.
-          checkTooDeep langTypeScript, head & "\n  a() {}\n  *b() {}\n}", 2
+        checkTooDeep langTypeScript, head & "\n  a() {}\n  *b() {}\n}", 2
+
+  test "the body of a function that returns a type named is":
+    # `keyof {` and the like never start one, as TypeScript reads them.
+    for head in [
+      "function f(a): is {", "function f(a): B | is {", "class A { f(a): is {"
+    ]:
+      checkKept langTypeScript, head & "\n  const a = 1,\n    b = 2;\n  c();\n}"
+
+  test "the body of a function that returns a type named asserts or abstract":
+    for name in ["asserts", "abstract"]:
+      for head in [
+        "function f(a): " & name & " {",
+        "function f(a): B | " & name & " {",
+        "class A { f(a): " & name & " {",
+      ]:
+        checkKept langTypeScript, head & "\n  const a = 1,\n    b = 2;\n  c();\n}"
 
   test "a class or enum named as a word that declares or takes a value":
     for name in ["namespace", "module", "type", "of", "as", "satisfies"]:
@@ -1035,6 +1063,319 @@ suite "line indent: what a brace is around":
     checkTooDeep langTypeScript,
       "class A extends m(function() {}) {\n  a() {}\n  *b() {}\n}", 2
 
+  test "members under a head with an object type in its type parameters":
+    for head in [
+      "class A extends B<keyof {a: b}> {", "class A extends B<readonly {a: b}[]> {",
+      "class A extends B<(a) => a is {b: c}> {", "class A<T extends B<{a: b}>> {",
+      "class A<T extends keyof {a: b} = {}> extends B<C<{}>> implements D {",
+    ]:
+      checkTooDeep langTypeScript, head & "\n  a() {}\n  *b() {}\n}", 2
+
+  test "members of a class or interface named as a word that declares":
+    for head in [
+      "class A implements B, namespace {", "interface A extends B, module {",
+      "interface A extends type, of {",
+    ]:
+      checkTooDeep langTypeScript, head & "\n  a() {}\n  *b() {}\n}", 2
+
+  test "a type with no body to follow":
+    for head in ["type A = keyof {", "type A<T> = readonly {", "x = a as unique {"]:
+      checkTooDeep langTypeScript, head & "\n  c: 1,\n  d: 2,\n}", 2
+
+  test "the body after a type that a function returns":
+    for head in [
+      "function f(a): B<keyof {a: b}> {", "f = (a): T => {", "f = (a): (b) => c => {",
+      "x = {f(a): A extends B ? C : D {", "class A { f(a): (b: C) => D {",
+      "function f(a): B | is {", "): A.B[] | \"c\" {",
+    ]:
+      checkKept langTypeScript, head & "\n  const a = 1,\n    b = 2;\n  c();\n}"
+
+  test "a body in an expression after a type":
+    for head in [
+      "x = a as B || function() {", "x = a as B < c ? function() {",
+      "x = a ? (b) : (c) => {", "x = a?.b ?? function() {", "x = a?.b ? c : (d) => {",
+      "f<T extends B>(a) {", "let a: B = function() {", "type.b = function() {",
+      "module.exports = function() {", "x = a ? f(b) : c => {",
+    ]:
+      checkKept langTypeScript, head & "\n  const a = 1,\n    b = 2;\n  c();\n}"
+
+  test "the body of a method named as what a class extends":
+    for head in [
+      "class A { implements(b) {", "x = { extends(b) {", "extends(b) {",
+      "class A { extends(b): C {", "class A { implements<T>(b: T) {",
+    ]:
+      checkKept langTypeScript, head & "\n  const a = 1,\n    b = 2;\n  c();\n}"
+
+  test "the body of a function after a comparison with a cast value":
+    for head in [
+      "x = a as number < b ? () => {", "x = a as number < b || (c) => {",
+      "x = a as number < b && (c) => {", "x = a as number <= b ? () => {",
+      "x = a as number < b + c ? d : () => {", "x = d ?\n  f(b) : a < c ? () => {",
+    ]:
+      checkKept langTypeScript, head & "\n  const a = 1,\n    b = 2;\n  c();\n}"
+
+  test "members under a head with any type between its < and >":
+    for head in [
+      "class A<const T, in out U = {}> {", "class A<T extends B ? {} : C> {",
+      "class A extends B<C extends infer D ? D[] : -1, \"e\"> {",
+      "class A extends B<new () => C, typeof d.e> {", "class A<T = <U>(a: U) => {}> {",
+      "class A extends B<C | (D & {}), `e`> {",
+    ]:
+      checkTooDeep langTypeScript, head & "\n  a() {}\n  *b() {}\n}", 2
+
+  test "members of a class that extends any member of a value":
+    for head in [
+      "class A extends this.#b {", "class A extends this.#class {",
+      "class A extends B?.c {", "class A extends B?.(c) {", "class A extends B?.[c] {",
+      "class A extends B!.c {", "class A extends B! {",
+    ]:
+      checkTooDeep langTypeScript, head & "\n  a() {}\n  *b() {}\n}", 2
+
+  test "a block on the line below a return or a yield":
+    for word in ["return", "yield"]:
+      checkKept langJavaScript, word & "\n{\n  const a = 1,\n    b = 2;\n  c();\n}"
+
+  test "the body of an arrow function in a ternary over lines in a class field":
+    for lines in [
+      "? c\n    : () => {", "? c : d\n    ? e\n    : async (f) => {",
+      "?\n    c : (d) => {",
+    ]:
+      checkKept langTypeScript,
+        "class A {\n  cb = b\n    " & lines &
+          "\n      const e = 1,\n        f = 2;\n      g();\n    };\n}"
+    checkKept langTypeScript,
+      "class A {\n  cb = b ? [\n    c,\n  ] : (d) => {\n    const e = 1,\n" &
+        "      f = 2;\n    g();\n  };\n}"
+
+  test "an object type in the type of a class field":
+    for head in ["a: () => {", "[a: b]: () => {", "\"a\": B | {", "a?: () => {"]:
+      checkTooDeep langTypeScript,
+        "class A {\n  " & head & "\n    c: 1,\n    d: 2,\n  };\n}", 3
+
+  test "a ternary with a comma in type arguments":
+    for head in [
+      "let a = b ? f<C, D>(e).g : (h) => {", "let a = b ? new Map<C, D>().g : () => {",
+      "let a = b ? f<C<D, E>, F>(e).g : () => {",
+    ]:
+      checkKept langTypeScript, head & "\n  const c = 1,\n    d = 2;\n  i();\n}"
+    for head in ["x = b ? f<C, D>(e).g : {", "? A<B, C> : {"]:
+      checkTooDeep langTypeScript, head & "\n  c: 1,\n  d: 2,\n}", 2
+
+  test "a ternary after an arrow function with a return type":
+    for head in [
+      "const a = b ? (c): d => e : (f) => {", "const a = b ? (c): d => (e) : (f) => {",
+      "const a = b ? (c): D<E, F> => e : (f) => {",
+      "class A { a = b ? (c): d => e : () => {",
+    ]:
+      checkKept langTypeScript, head & "\n  const e = 1,\n    g = 2;\n  h();\n}"
+
+  test "an object type in the type predicate of a function type":
+    for head in ["f: (a: B) => a is {", "f: (a: B) => asserts a is {"]:
+      checkTooDeep langTypeScript,
+        "type A = {\n  " & head & "\n    c: 1,\n    d: 2,\n  }\n}", 3
+    checkKept langTypeScript, "asserts a is B {\n  const a = 1,\n    b = 2;\n  c();\n}"
+
+  test "an object type after a cast value that ends in a mark":
+    for head in [
+      "x = f<T> as {", "x = f<T> satisfies {", "x = i++ as {", "x = i-- as {"
+    ]:
+      checkTooDeep langTypeScript, head & "\n  a: 1,\n  b: 2,\n}", 2
+
+  test "an object type a value named as a word of types is cast to":
+    for head in ["x = type as {", "return type satisfies {", "x = of as {"]:
+      checkTooDeep langTypeScript, head & "\n  a: 1,\n  b: 2,\n}", 2
+
+  test "members of a class whose head has Flow's types":
+    for head in [
+      "class A extends B<C, ?D> {", "class A<+T> {", "class A<T: B> {",
+      "class A extends B<*, *> {",
+    ]:
+      checkTooDeep langJavaScript, head & "\n  a() {}\n  *b() {}\n}", 2
+
+  test "the names of an import or export of Flow's types":
+    for head in ["import type {", "export type {", "import typeof {"]:
+      checkTooDeep langJavaScript, head & "\n  A,\n  B,\n} from \"c\";", 2
+
+  test "members of a class with an object type of Flow in its head":
+    for head in [
+      "class A extends B<{a: b}> {", "class A extends B<{a?: ?b}, C<{}>> {",
+      "class A<T: {a: b} = {}> {", "class A extends B<{|a: b|}> {",
+      "class A extends B<?{a: b}> {", "class A extends B<{a: b}> implements C<*> {",
+    ]:
+      checkTooDeep langJavaScript, head & "\n  a() {}\n  *b() {}\n}", 2
+
+  test "an object type of Flow that a function returns":
+    for head in [
+      "function f(a): {", "function f<T>(a: T): ?{", "class A { f(a): {",
+      "class A { f(a): Promise<{", "x = {f(a): {",
+    ]:
+      checkTooDeep langJavaScript, head & "\n  b: c,\n  d: e,\n}", 2
+
+  test "the body after a type of Flow that a function returns":
+    for head in [
+      "class A { async f(): Promise<*> {", "class A { f(): Array<*> {",
+      "class A { f(): * {", "class A { f<T>(a: T): ?T {", "class A { f(): {a: b} {",
+      "class A { f(): {|a: b|} {", "class A { f(a): boolean %checks {",
+      "class A { f(): Map<*, ?B> {", "x = {f(): Promise<*> {",
+      "function f(a): {b: c} {", "function f(): Promise<*> {", "function f(): * {",
+      "class A { f(): B<C<*>> {", "class A { f(): (a: B) => C {",
+      "function f(): (a: {b: c}) => {d: e} {",
+      "class A { a: (b: {c: d}) => {e: f} = 1; f() {",
+    ]:
+      checkKept langJavaScript, head & "\n  const a = 1,\n    b = 2;\n  c();\n}"
+
+  test "the body after a type of Flow whose mark is next to another":
+    for head in [
+      "class A { f(): Promise<string|*> {", "class A { f(): B<C&*> {",
+      "class A { f(): B<?*> {", "class A { f(a): T extends ?B ? C : D {",
+    ]:
+      checkKept langJavaScript, head & "\n  const a = 1,\n    b = 2;\n  c();\n}"
+    checkTooDeep langJavaScript, "class A<T=*> {\n  a() {}\n  *b() {}\n}", 2
+
+  test "the body of an arrow function next to other marks":
+    for language in [langJavaScript, langTypeScript]:
+      for head in ["const f=$=>{", "f(\"\"+$class,()=>{"]:
+        checkKept language, head & "\n  const a = 1,\n    b = 2;\n  c();\n}"
+    for head in ["const f = (a): B<C>=> {", "const f = (a): B<C<D>>=> {"]:
+      checkKept langJavaScript, head & "\n  const a = 1,\n    b = 2;\n  c();\n}"
+
+  test "a labelled block with a comment or a line break before its :":
+    for language in [langJavaScript, langTypeScript]:
+      for before in ["", "f()\n", "if (a) ", "break\n"]:
+        for name in ["outer /* c */: {", "from /* c */ : {"]:
+          checkpoint before & name
+          checkKept language, before & name & "\n  const a = 1,\n    b = 2;\n  c();\n}"
+        checkKept language,
+          before & "outer\n  : {\n    const a = 1,\n      b = 2;\n    c();\n  }"
+
+  test "an object type of Flow in the type guard of a function":
+    for head in ["function f(a): a is {", "class A { f(a): a is {"]:
+      checkTooDeep langJavaScript, head & "\n  b: c,\n  d: e,\n}", 2
+    for head in ["function f(a): a is B {", "class A { f(is): is is B {"]:
+      checkKept langJavaScript, head & "\n  const a = 1,\n    b = 2;\n  c();\n}"
+
+  test "the body in a ternary with a comma in type arguments of Flow":
+    for head in [
+      "class A { f = a ? new Map<B, C>() : () => {",
+      "x = { f: a ? g<B, C>(d) : (e) => {",
+      "class A { f = a ? g<B<C, D>, E>(d) : () => {",
+    ]:
+      checkKept langJavaScript, head & "\n  const a = 1,\n    b = 2;\n  c();\n}"
+
+  test "the end of the type parameters of an alias over lines":
+    for name in ["A", "$A", "$", "猫"]:
+      for before in ["", "export "]:
+        checkKept langTypeScript,
+          before & "type " & name & "<\n  T,\n> = T;\n\nexport type B = T;"
+
+  test "the body in a ternary with a comparison":
+    for head in [
+      "class A { f = a ? b < c : () => {",
+      "class A { f = a ? g(b < c, d > (e)) : () => {",
+      "x = { f: a < b ? c < d : (e) => {",
+    ]:
+      checkKept langJavaScript, head & "\n  const a = 1,\n    b = 2;\n  c();\n}"
+
+  test "an object after a ternary whose ? is next to another mark":
+    for language in [langJavaScript, langTypeScript]:
+      for head in ["x = i++?b:{", "x = i--?b:{", "x = i++ ?b:{", "x = a ?.5 * b : {"]:
+        checkTooDeep language, head & "\n  c: 1,\n  d: 2,\n}", 2
+
+  test "the body in a ternary with a number that starts with a point":
+    for language in [langJavaScript, langTypeScript]:
+      checkKept language,
+        "let x = a ?.5 : () => {\n  const a = 1,\n    b = 2;\n  c();\n}"
+
+  test "a labelled block after a line with no semicolon":
+    for language in [langJavaScript, langTypeScript]:
+      for head in [
+        "x = 1\nouter: {", "f()\nouter: {", "x = [1]\nouter: {", "i++\nouter: {",
+        "if (a) b()\nelse outer: {", "do outer: {", "x = a ? b : c\nouter: {",
+      ]:
+        checkKept language, head & "\n  const a = 1,\n    b = 2;\n  c();\n}"
+
+  test "a labelled block named as a keyword or a global":
+    for language in [langJavaScript, langTypeScript]:
+      for name in [
+        "from", "async", "window", "Map", "static", "let", "as", "type", "number",
+        "interface", "module", "asserts",
+      ]:
+        for before in ["", "f()\n", "if (a) ", "for (const a of b) ", "break\n"]:
+          checkKept language,
+            before & name & ": {\n  const a = 1,\n    b = 2;\n  c();\n}"
+
+  test "a brace after a name and a : that nothing shows the role of":
+    for language in [langJavaScript, langTypeScript]:
+      checkKept language, "break\nouter: {\n  const a = 1,\n    b = 2;\n  c();\n}"
+      # Nor does it make a type of what comes after its `}`.
+      checkKept language,
+        "break\nouter: {\n  a();\n}\n{\n  const a = 1,\n    b = 2;\n  c();\n}"
+
+  test "the body of a namespace named as a cast after a line with no semicolon":
+    for word in ["namespace", "module", "declare module", "export module"]:
+      for name in ["as", "satisfies"]:
+        for before in ["foo()", "x = 1", "x = [1]", "foo();"]:
+          checkKept langTypeScript,
+            before & "\n" & word & " " & name &
+              " {\n  const a = 1,\n    b = 2;\n  c();\n}"
+    checkTooDeep langTypeScript, "x = module as {\n  a: 1,\n  b: 2,\n}", 2
+
+  test "an object after the of of a for":
+    for language in [langJavaScript, langTypeScript]:
+      for head in ["for (const a of {", "for (const [a] of {", "for (const {a} of {"]:
+        checkTooDeep language, head & "\n  b: 1,\n  [c.d]: e,\n}) {\n}", 2
+    for name in ["type", "module", "from", "number", "async"]:
+      checkTooDeep langTypeScript,
+        "for (const " & name & " of {\n  b: 1,\n  [c.d]: e,\n}) {\n}", 2
+
+    checkTooDeep langTypeScript, "for (x as A<B> of {\n  a: 1,\n  b: 2,\n}) {\n}", 2
+
+  test "members of a class that extends a call or an index with type arguments":
+    for head in ["class A extends b(C)<{d: e}> {", "class A extends b[0]<{d: e}, F> {"]:
+      checkTooDeep langTypeScript, head & "\n  a() {}\n  *b() {}\n}", 2
+
+  test "a contextual keyword as a name in the head of a declaration":
+    for name in [
+      "is", "as", "satisfies", "type", "from", "static", "asserts", "abstract",
+      "global", "module", "namespace", "object", "async", "of", "declare",
+    ]:
+      checkpoint name
+      checkTooDeep langTypeScript,
+        "function " & name & "<T extends {\n  a: 1,\n  b: 2,\n}>(x: T) {}", 2
+      for head in [
+        "class A extends " & name,
+        "class A implements " & name,
+        "class A implements B, " & name,
+        "interface A extends " & name,
+        "interface A extends B, " & name,
+        "class " & name,
+        "x = class extends " & name,
+      ]:
+        for args in ["", "<{ a: b }>"]:
+          if args.len > 0 and head.startsWith("class " & name):
+            continue # Type parameters, which hold no object type.
+          checkpoint head & args
+          checkTooDeep langTypeScript, head & args & " {\n  a() {}\n  *b() {}\n}", 2
+          checkKept langTypeScript,
+            head & args & " {\n  a() {\n    const x = 1,\n      y = 2;\n  }\n}"
+
+  test "a class with no name that implements a type":
+    checkTooDeep langTypeScript,
+      "x = class implements B<{ a: b }> {\n  a() {}\n  *b() {}\n}", 2
+
+  test "a comment between a word that declares and the name":
+    for comment in ["/* c */", "/* c */ /* d */"]:
+      checkTooDeep langTypeScript,
+        "interface " & comment & " A {\n  a: B,\n  c: D,\n}", 2
+      checkTooDeep langTypeScript, "type " & comment & " A = {\n  a: B,\n  c: D,\n}", 2
+      for word in ["namespace", "declare module"]:
+        checkKept langTypeScript,
+          word & " " & comment & " as {\n  const a = 1,\n    b = 2;\n  c();\n}"
+
+  test "the names of an import or export of types":
+    for head in ["import type {", "export type {"]:
+      checkTooDeep langTypeScript, head & "\n  A,\n  B,\n} from \"c\";", 2
+
   test "a line of many braces is read once":
     proc cost(language: SourceLanguage, item: string, items, rows: int): float =
       ## The least of some runs: other work on the machine only adds to it.
@@ -1052,8 +1393,10 @@ suite "line indent: what a brace is around":
       (langJava, "{1,2},"),
       (langCpp, "A{1},"),
       (langGo, "T{1},"),
+      (langGo, "[]func(){a},"),
       (langJavaScript, "{a:1},"),
       (langJavaScript, "a:{},"),
+      (langTypeScript, "a:<T>{},"),
     ]:
       # As many items on long lines, within 'synmaxcol', as on short ones. Over
       # ten times the cost when each brace reads the line again.

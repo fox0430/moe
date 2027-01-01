@@ -21,10 +21,10 @@
 ## `jsLikeNextToken` engine, so behavior common to them is asserted here once
 ## per public wrapper. The per-language files keep only mode-specific cases.
 
-import std/[sequtils, unittest]
+import std/[sequtils, strutils, unittest]
 
 import ../src/moepkg/syntax/[tokenizer, syntax_javascript, syntax_typescript]
-from ../src/moepkg/syntax/syntax_jslike {.all.} import keywordTypes
+from ../src/moepkg/syntax/syntax_jslike {.all.} import keywordTypes, jsHolds, JsHolds
 import ../src/moepkg/highlight
 import syntax_tokenizer_test_helper
 
@@ -452,3 +452,132 @@ suite "syntax_jslike - tag names":
     let toks = javascriptMode.tokens("x = <motion . div a={1} />;")
     check ("motion", gtTypeName) in toks
     check ("div", gtTypeName) in toks
+
+suite "syntax_jslike - names, labels and operators":
+  test "A private name is never a keyword":
+    for mode in jsLikeModes:
+      let toks = mode.tokens("class A { m() { return this.#class; } }")
+      check toks.countIt(it == ("class", gtKeyword)) == 1
+      check ("class", gtIdentifier) in toks
+
+  test "A number that starts with a point after the ? of a ternary":
+    for mode in jsLikeModes:
+      check ("?.", gtOperator) notin mode.tokens("x = a ?.5 : b;")
+      # Before a `;`, which would close the ternary anyway.
+      check mode.langStateAfter("x = a ?.5").jslike.braces == "?"
+      check mode.langStateAfter("x = a ?.5 : b").jslike.braces == ""
+
+  test "The ? of a ternary right after a ++ or a --":
+    for mode in jsLikeModes:
+      for mark in ["++", "--"]:
+        check mode.langStateAfter("x = i" & mark & "?b").jslike.braces == "?"
+        check mode.langStateAfter("x = i" & mark & "?b:c").jslike.braces == ""
+        check mode.langStateAfter("x = i" & mark & "??b").jslike.braces == ""
+
+  test "What a brace after a name and a : is around":
+    for mode in jsLikeModes:
+      for (src, holds) in [
+        ("x = 1\nouter: {", jhStatements),
+        ("if (a) {} else outer: {", jhStatements),
+        ("break\nouter: {", jhUnsure),
+        ("let a = {}, b: {", jhItems),
+        ("let a: {", jhItems),
+        ("x = a ? b : {", jhItems),
+        ("x = { a: {", jhItems),
+        ("class A {", jhMembers),
+      ]:
+        checkpoint mode.name & ": " & src
+        check mode.langStateAfter(src).jslike.jsHolds == holds
+
+  test "What a brace after a keyword or global as a name is around":
+    for mode in jsLikeModes:
+      for name in ["from", "async", "window", "Map", "static", "interface", "type"]:
+        for (src, holds) in [
+          (name & ": {", jhStatements),
+          ("if (a) " & name & ": {", jhStatements),
+          ("break\n" & name & ": {", jhUnsure),
+          ("let " & name & ": {", jhItems),
+          ("x = a ? " & name & " : {", jhItems),
+          ("x = { " & name & ": {", jhItems),
+        ]:
+          checkpoint mode.name & ": " & src
+          check mode.langStateAfter(src).jslike.jsHolds == holds
+
+  test "A block after a name and a : leaves no type open":
+    for mode in jsLikeModes:
+      check mode.langStateAfter("break\nouter: {\n  a();\n}").jslike.braces == ""
+    for mode in [javascriptMode, tsxMode]:
+      let toks = mode.tokens(
+        "function f() {\n  break\n  outer: {\n    a();\n  }\n  return <p>it's</p>;\n}"
+      )
+      check ("it's", gtNone) in toks
+
+  test "The object after the of of a for":
+    for mode in jsLikeModes:
+      check mode.langStateAfter("for (const a of {").jslike.jsHolds == jhItems
+      # Its color stays that of a name.
+      check mode.kindOf("for (const a of b) {}", "of") == gtIdentifier
+    for mode in [typescriptMode, tsxMode]:
+      check mode.langStateAfter("for (x as A<B> of {").jslike.jsHolds == jhItems
+
+  test "An arrow right after a name with a $ or a > of Flow":
+    for mode in jsLikeModes:
+      for src in ["f=$=>{", "f=async $=>{", "x=a||$=>{", "f=$a=>{", "f((a): B<C>=>{"]:
+        checkpoint mode.name & ": " & src
+        check mode.langStateAfter(src).jslike.jsHolds == jhStatements
+      check mode.langStateAfter("f(\"\"+$class,()=>{").jslike.jsHolds == jhStatements
+      check ("$class", gtKeyword) notin mode.tokens("x = 1+$class")
+    for src in ["f = (a): B<C>=> {", "f = (a): B<C<D>>=> {"]:
+      check javascriptMode.langStateAfter(src).jslike.jsHolds == jhStatements
+
+  test "Operators next to each other are tokens of their own":
+    for mode in jsLikeModes:
+      for (src, marks) in [
+        ("a=!b", @["=", "!"]),
+        ("a=-b", @["=", "-"]),
+        ("a+++b", @["++", "+"]),
+        ("a&&!b", @["&&", "!"]),
+        ("a>>>=b", @[">>>="]),
+        ("a>=-b", @[">=", "-"]),
+        ("a**=b", @["**="]),
+        ("a??=b", @["??="]),
+        ("a!==!b", @["!==", "!"]),
+        ("a<<=~b", @["<<=", "~"]),
+        ("a?-b:c", @["?", "-"]),
+        ("a?.b", @["?."]),
+        ("a|>b", @["|>"]),
+      ]:
+        checkpoint mode.name & ": " & src
+        check mode.tokens(src).filterIt(it[1] == gtOperator and it[0] != ":").mapIt(
+          it[0]
+        ) == marks
+
+  test "A regular expression after a pipeline operator":
+    for mode in jsLikeModes:
+      check mode.kindOf("x |> /\"/.test(%)", "/\"/") == gtRegularExpression
+
+  test "A variable named of after a > that compares is a value":
+    for mode in jsLikeModes:
+      let toks = mode.tokens("if (a > of / b + c / d) {}")
+      check toks.countIt(it == ("/", gtOperator)) == 2
+
+  test "A name before a : on the next line is that of a label or a variable":
+    for mode in jsLikeModes:
+      for (src, holds) in [
+        ("outer\n: {", jhStatements),
+        ("outer /* c */\n: {", jhStatements),
+        ("break\nouter\n: {", jhUnsure),
+        ("let a\n: {", jhItems),
+        ("x = a ? b\n: {", jhItems),
+      ]:
+        checkpoint mode.name & ": " & src
+        check mode.langStateAfter(src).jslike.jsHolds == holds
+
+  test "A private member named as a keyword is a value":
+    for mode in jsLikeModes:
+      for name in ["of", "type", "class", "static"]:
+        checkpoint mode.name & ": " & name
+        check ("/", gtOperator) in mode.tokens("x = f(this.#" & name & " / a, \"/\", {")
+        for src in ["x = f(this.# / a, \"/\", {", "x = f(this.# < b, () => {"]:
+          check mode.langStateAfter(src.replace("#", "#" & name)).jslike ==
+            mode.langStateAfter(src.replace("#", "#ok")).jslike
