@@ -52,11 +52,6 @@ proc staysInListing(e: Editor, kind: ModeStateKind): bool =
   if result:
     win.dropSelection()
 
-proc tellNoBookmarks(e: Editor) =
-  ## The bookmark manager shows nothing when it is empty.
-  if bookmarkEntries(e.buffers).len == 0:
-    e.state.statusMessage = "No bookmarks"
-
 proc viewerQuit*(win: EditorWindow): Option[HandlerResult] =
   ## What leaving the viewer in `win` takes, its `q`; none without a viewer.
   if win.viewerEntry.isNone and not win.isSidebar:
@@ -236,7 +231,6 @@ proc processViewerResult*(e: Editor, r: HandlerResult): bool =
     # Toggling one already gone would add it back.
     if owner.isSome and owner.get.hasBookmark(r.bookmarkDeleteLine):
       owner.get.toggleBookmark(r.bookmarkDeleteLine)
-    e.tellNoBookmarks()
     return true
   of hrBackupManagerQuit:
     e.leaveViewerMode(mskBackupManager)
@@ -410,7 +404,6 @@ proc processViewerResult*(e: Editor, r: HandlerResult): bool =
       e.state.failCommand("Failed to open bookmark manager: " & routed.error)
       return true
     if e.staysInListing(mskBookmarkManager):
-      e.tellNoBookmarks()
       return true
     let bkmState = newBookmarkManagerState()
     bkmState.updateEntries(e.buffers)
@@ -422,8 +415,6 @@ proc processViewerResult*(e: Editor, r: HandlerResult): bool =
     )
     if entered.isErr:
       e.state.failCommand("Failed to open bookmark manager: " & entered.error)
-    else:
-      e.tellNoBookmarks()
     return true
   of hrEnterBackupManager:
     if e.focusExistingViewerWindow(mskBackupManager):

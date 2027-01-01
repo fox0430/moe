@@ -105,10 +105,10 @@ proc formatLine*(entry: BookmarkEntry): string =
 
 proc createBookmarkManagerTextBuffer*(state: BookmarkManagerState): TextBuffer =
   ## Create a TextBuffer from bookmark manager entries for rendering via the
-  ## normal view path, a row for each.
-  result = newListingBuffer(state.items.map(formatLine).join("\n"))
-  result.rowKeys =
-    if state.items.len > 0:
-      state.ids.mapIt($it)
-    else:
-      @[""] # The empty row is no bookmark
+  ## normal view path, a row for each, or one saying there are none.
+  if state.items.len == 0:
+    result = newListingBuffer("No bookmarks")
+    result.rowKeys = @[""] # The row is no bookmark
+  else:
+    result = newListingBuffer(state.items.map(formatLine).join("\n"))
+    result.rowKeys = state.ids.mapIt($it)

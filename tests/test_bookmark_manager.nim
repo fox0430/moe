@@ -184,7 +184,7 @@ suite "BookmarkManagerState - createBookmarkManagerTextBuffer":
     let buf = state.createBookmarkManagerTextBuffer()
 
     check buf.readOnly == true
-    check buf.text == @[""]
+    check buf.text == @["No bookmarks"]
     check state.entryAt(0).isNone
 
   test "A line break in a path takes no second row":
