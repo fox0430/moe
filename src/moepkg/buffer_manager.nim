@@ -68,14 +68,6 @@ proc entryAt*(state: BufferManagerState, row: int): Option[BufferEntry] =
   else:
     none(BufferEntry)
 
-proc rowOf*(state: BufferManagerState, entry: Option[BufferEntry], row: int): int =
-  ## The row `entry`'s buffer is on now; if that is gone, `row` or the last one.
-  if entry.isSome:
-    for i, item in state.items:
-      if item.number == entry.get.number:
-        return i
-  clamp(row, 0, max(0, state.items.high))
-
 proc activeRow*(state: BufferManagerState): int =
   ## The current buffer's row, or the first.
   for i, entry in state.items:

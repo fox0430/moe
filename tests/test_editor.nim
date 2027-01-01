@@ -890,7 +890,8 @@ suite "Editor - going to another buffer is a jump, as Vim's setpcmark":
       e.addToJumpList(e.state.jumpHere)
       let view = e.activeWindow.buffer
       check view.len == 3
-      e.activeWindow.redrawListing(newListingBuffer(view[0] & "\n" & view[1] & "\nz"))
+      discard
+        e.activeWindow.redrawRows(newListingBuffer(view[0] & "\n" & view[1] & "\nz"))
       e.activeWindow.cursor = BufferPosition(line: 2, column: 0)
       check e.state.jumpList.walkBack(e.state.jumpHere) == jwMoved
       # The same listing: Ctrl-o moves the cursor in it.
@@ -965,7 +966,7 @@ suite "Editor - going to another buffer is a jump, as Vim's setpcmark":
       ).isOk
       let origin = e.activeWindow
       let listing = origin.shownBufferId
-      origin.redrawListing(bmState.createBufferManagerTextBuffer())
+      discard origin.redrawRows(bmState.createBufferManagerTextBuffer())
       check origin.buffer.id == listing
       origin.cursor = BufferPosition(line: 1, column: 0)
       e.addToJumpList(e.state.jumpHere)

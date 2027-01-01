@@ -29,7 +29,7 @@ import
     buffer, buffer_listings, config, config_loader, editor, editor_buffers,
     editor_display, editor_init, editor_redraw, handler, help_viewer, key_bindings,
     key_router, registers, status_line, macro_recording, message_log, modes,
-    pending_input, types,
+    page_scroll, pending_input, types,
   ]
 import ../src/moepkg/command_handlers/[handler_result, result_processor]
 import ../src/moepkg/config_loader/keymapping
@@ -578,6 +578,114 @@ suite "The buffer manager in Normal mode":
     check e.showsBuffers
     check e.state.mode == EditorMode.Normal
 
+  test "a selection follows its rows when others go":
+    e.press("g g 2 j V j")
+    check e.closeBuffer(buffers[1].id).isOk
+    e.syncBufferListings()
+    check e.state.mode == EditorMode.VisualLine
+    check e.activeWindow.visualAnchor.line == 1
+    check e.cursor.line == 2
+    e.press("y")
+    check e.state.registers.getNoNamedRegister().getLines ==
+      @[e.activeBuffer[1], e.activeBuffer[2]]
+
+  test "a selection that loses a row between its ends ends":
+    e.press("g g j V 2 j")
+    check e.closeBuffer(buffers[2].id).isOk
+    e.syncBufferListings()
+    check e.state.mode == EditorMode.Normal
+    check e.cursor.line == 2
+
+  test "a search being typed goes back to the row it began on":
+    for gone in [1, 3]:
+      checkpoint $gone
+      e.press("G /")
+      check e.closeBuffer(buffers[gone].id).isOk
+      e.syncBufferListings()
+      e.press("Escape")
+      check e.cursor.line == e.activeBuffer.len - 1
+
+  test "a search typed from Visual ends the selection only for its own rows":
+    proc typeSearch(e: Editor, pattern: string) =
+      e.press("/")
+      for c in pattern:
+        discard e.handleKeyCombo(KeyCombo(isSpecial: false, char: $c))
+
+    # The row that goes is between the selection and the match shown.
+    e.press("g g V j")
+    e.typeSearch("gamma")
+    require e.cursor.line == 3
+    check e.closeBuffer(buffers[2].id).isOk
+    e.syncBufferListings()
+    check e.state.mode == EditorMode.VisualLine
+    e.press("Escape")
+    check e.state.mode == EditorMode.VisualLine
+    check e.activeWindow.visualAnchor.line == 0
+    check e.cursor.line == 1
+    e.press("Escape")
+
+    # The row that goes is in the selection, but not up to the match shown.
+    e.addBuffer(newTextBuffer("last"))
+    e.syncBufferListings()
+    e.press("G V g g")
+    e.typeSearch("gamma")
+    require e.cursor.line == 2
+    check e.closeBuffer(buffers[1].id).isOk
+    e.syncBufferListings()
+    check e.state.mode == EditorMode.Normal
+    check e.cursor.line == 1
+    check e.activeBuffer.lastVisual.get.start.line == 2
+    check e.activeBuffer.lastVisual.get.cursor.line == 0
+    e.press("Escape")
+    check e.cursor.line == 0
+
+  test "a search typed from Visual goes back past the end of its row":
+    e.press("G v $")
+    let column = e.cursor.column
+    check column == e.activeBuffer.getLineLen(e.cursor.line)
+    e.press("/")
+    check e.closeBuffer(buffers[1].id).isOk
+    e.syncBufferListings()
+    e.press("Escape")
+    check e.state.mode == EditorMode.Visual
+    check e.cursor == BufferPosition(line: e.activeBuffer.len - 1, column: column)
+
+  test "rows that go end a smooth scroll where it was going":
+    for i in 0 ..< 60:
+      e.addBuffer(newTextBuffer("more" & $i))
+    e.syncBufferListings()
+    let viewport = e.activeWindow.viewport
+    e.press("g g C-d")
+    e.state.windowDisplay.scrollAnimation.finishPageScroll()
+    e.press("C-d")
+    require e.state.windowDisplay.scrollAnimation.active
+    let
+      top = e.state.windowDisplay.scrollAnimation.target.line
+      line = e.state.windowDisplay.scrollAnimation.cursor.line
+    require viewport.topLine > 0 and viewport.topLine < top
+    check e.closeBuffer(buffers[1].id).isOk
+    e.syncBufferListings()
+    check not e.state.windowDisplay.scrollAnimation.active
+    check not viewport.detachedFromCursor
+    check viewport.topLine == top - 1
+    check e.cursor.line == line - 1
+
+  test "a new mark lets a smooth scroll go on":
+    for i in 0 ..< 60:
+      e.addBuffer(newTextBuffer("more" & $i))
+    e.syncBufferListings()
+    let viewport = e.activeWindow.viewport
+    e.press("g g C-d")
+    require e.state.windowDisplay.scrollAnimation.active
+    let top = viewport.topLine
+    check buffers[1].insertText(BufferPosition(line: 0, column: 0), "x").isOk
+    e.syncBufferListings()
+    check e.state.windowDisplay.scrollAnimation.active
+    check viewport.topLine == top
+    check viewport.detachedFromCursor
+    e.state.windowDisplay.scrollAnimation.finishPageScroll()
+    check viewport.topLine > top
+
   test "rows that go end a command waiting for keys, and a new mark does not":
     for keys in ["y", "v i", "5"]:
       checkpoint keys
@@ -587,6 +695,7 @@ suite "The buffer manager in Normal mode":
       e.addBuffer(last)
       e.syncBufferListings()
       e.press("G " & keys)
+      let mode = e.state.mode
       require e.state.pendingInput.isActive(e.keyRouter.registry)
       check last.insertText(BufferPosition(line: 0, column: 0), "x").isOk
       e.syncBufferListings()
@@ -594,8 +703,11 @@ suite "The buffer manager in Normal mode":
       check e.closeBuffer(gone.id).isOk
       e.syncBufferListings()
       check not e.state.pendingInput.isActive(e.keyRouter.registry)
-      check e.state.mode == EditorMode.Normal
+      # The row selected is still there.
+      check e.state.mode == mode
       check e.cursor.line == e.activeBuffer.len - 1
+      if mode == EditorMode.Visual:
+        e.press("Escape")
       e.press("k")
       check e.cursor.line == e.activeBuffer.len - 2
 
@@ -622,8 +734,13 @@ suite "The buffer manager in Normal mode":
       check e.closeBuffer(gone.id).isOk
       e.syncBufferListings()
       check not e.handlePointerInput(initPointerInput(y, x, action = paDrag))
-      check e.state.mode == EditorMode.Normal
       check e.cursor.line == row - 1
+      if dragged:
+        # What it selected stays, on its row.
+        check e.state.mode == EditorMode.Visual
+        check e.activeWindow.visualAnchor.line == row - 1
+        e.press("Escape")
+      check e.state.mode == EditorMode.Normal
 
   test "a row added at the end leaves Visual mode and a command waiting for keys":
     e.press("j V j")

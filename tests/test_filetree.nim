@@ -68,6 +68,72 @@ suite "FileTreeState":
     check "README.md" in names
     check ".hidden" in names
 
+  test "toggleHidden keeps the selection on its node":
+    let tmpDir = createTestTree()
+    defer:
+      removeDir(tmpDir)
+
+    let state = newFileTreeState(tmpDir)
+    state.moveToLast()
+    let selected = state.getSelectedPath()
+    state.toggleHidden()
+    check state.getSelectedPath() == selected
+    state.toggleHidden()
+    check state.getSelectedPath() == selected
+
+  test "toggleHidden selects the node in the place of a hidden one":
+    let tmpDir = createTempDir("moe_test_", "_hidden")
+    defer:
+      removeDir(tmpDir)
+    for name in [".a", ".b", ".c", "foo1", "foo2", "foo3", "foo4"]:
+      writeFile(tmpDir / name, "")
+    let state = newFileTreeState(tmpDir)
+    state.selectedIndex = 1
+    state.toggleHidden()
+    check state.getSelectedPath().get.extractFilename == "foo1"
+
+  test "changeRoot starts at the top, whatever came since":
+    let tmpDir = createTestTree()
+    defer:
+      removeDir(tmpDir)
+    let state = newFileTreeState(tmpDir)
+    state.selectedIndex = state.flatList.mapIt(it.name).find("src")
+    state.expandSelected()
+    createDir(tmpDir / "src" / "aaa")
+    state.changeRoot()
+    check state.selectedIndex == 0
+
+  test "n and N go from the selection, wherever it was moved":
+    let tmpDir = createTempDir("moe_test_", "_matches")
+    defer:
+      removeDir(tmpDir)
+    for name in [".a", ".b", "foo1", "foo2", "foo3"]:
+      writeFile(tmpDir / name, "")
+
+    let state = newFileTreeState(tmpDir)
+    proc selected(): string =
+      state.getSelectedPath().get.extractFilename
+
+    state.searchText = "foo"
+    state.updateSearchMatches()
+    state.jumpToFirstMatch()
+    state.jumpToNextMatch()
+    check selected() == "foo2"
+    state.toggleHidden()
+    state.jumpToNextMatch()
+    check selected() == "foo3"
+    state.jumpToNextMatch()
+    check selected() == "foo1"
+    state.toggleHidden()
+    state.jumpToNextMatch()
+    check selected() == "foo2"
+    state.moveDown()
+    state.jumpToPrevMatch()
+    check selected() == "foo2"
+    state.moveToFirst()
+    state.jumpToPrevMatch()
+    check selected() == "foo3"
+
   test "toggleHidden hides hidden files":
     let tmpDir = createTestTree()
     defer:
@@ -659,13 +725,13 @@ suite "FileTreeState":
 
     # Start from first match
     state.jumpToFirstMatch()
-    check state.searchMatchIndex == 0
+    check state.selectedIndex == state.searchMatches[0]
 
     # Jump through remaining matches and wrap around
     for j in 0 ..< matchCount:
       state.jumpToNextMatch()
     # After matchCount jumps from index 0, should be back at index 0
-    check state.searchMatchIndex == 0
+    check state.selectedIndex == state.searchMatches[0]
 
   test "jumpToPrevMatch wraps around":
     let tmpDir = createTestTree()
@@ -679,7 +745,7 @@ suite "FileTreeState":
 
     # First prev jump should go to last match
     state.jumpToPrevMatch()
-    check state.searchMatchIndex == state.searchMatches.len - 1
+    check state.selectedIndex == state.searchMatches[^1]
 
   test "clearSearch resets search state":
     let tmpDir = createTestTree()
@@ -694,7 +760,6 @@ suite "FileTreeState":
     state.clearSearch()
     check state.searchText == ""
     check state.searchMatches.len == 0
-    check state.searchMatchIndex == -1
 
   test "buildFlatList re-runs search when searchText is set":
     let tmpDir = createTestTree()
@@ -743,7 +808,6 @@ suite "FileTreeState":
     state.searchText = "nonexistent_xyz"
     state.updateSearchMatches()
     check state.searchMatches.len == 0
-    check state.searchMatchIndex == -1
 
   test "jumpToNextMatch and jumpToPrevMatch with no matches does not crash":
     let tmpDir = createTestTree()
@@ -756,10 +820,11 @@ suite "FileTreeState":
     check state.searchMatches.len == 0
 
     # Should be no-ops, not crashes
+    let selected = state.selectedIndex
     state.jumpToNextMatch()
-    check state.searchMatchIndex == -1
+    check state.selectedIndex == selected
     state.jumpToPrevMatch()
-    check state.searchMatchIndex == -1
+    check state.selectedIndex == selected
 
   test "updateSearchMatches with empty searchText returns no matches":
     let tmpDir = createTestTree()
@@ -943,16 +1008,13 @@ suite "FileTreeState":
     # Jump to second match
     state.jumpToFirstMatch()
     state.jumpToNextMatch()
-    check state.searchMatchIndex == 1
-    let selectedBefore = state.selectedIndex
+    check state.selectedIndex == state.searchMatches[1]
+    let (matches, selected) = (state.searchMatches, state.selectedIndex)
 
-    # Simulate a rebuild (e.g. expand/collapse) — selectedIndex stays the same
+    # A rebuild that changes no row leaves both.
     state.updateSearchMatches()
-
-    # searchMatchIndex should point to a match at or after selectedIndex
-    check state.searchMatchIndex >= 0
-    if state.searchMatches.len > 0:
-      check state.searchMatches[state.searchMatchIndex] >= selectedBefore
+    check state.searchMatches == matches
+    check state.selectedIndex == selected
 
   test "createFileTreeTextBuffer skips search highlight on truncated lines":
     let tmpDir = createTempDir("moe_test_", "_trunchl")

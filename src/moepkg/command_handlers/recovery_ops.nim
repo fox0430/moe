@@ -43,7 +43,7 @@ import handler_result
 
 proc refreshRecoveryView(e: Editor, rcState: RecoveryManagerState) =
   let activeWin = e.activeWindow
-  activeWin.redrawListing(rcState.createRecoveryManagerTextBuffer())
+  discard activeWin.redrawRows(rcState.createRecoveryManagerTextBuffer())
   activeWin.cursor.line = min(rcState.selectedIndex + 1, activeWin.buffer.len - 1)
   activeWin.cursor.column = 0
 

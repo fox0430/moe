@@ -518,13 +518,90 @@ proc refreshRows*(b: TextBuffer, spans: openArray[LineEdit]): Result[(), string]
   b.shiftLineArraysUnmarked(change)
   ok(())
 
+type ListingRows* = object ## Where the rows of a listing went as it was drawn again.
+  rows: seq[tuple[now: int, gone: bool]] ## By old row.
+  inOrder: seq[tuple[now: int, gone: bool]]
+    ## `rows`, but with a row put in another order gone, as the diff has it.
+  newLen*: int
+
+func rowNow*(rows: ListingRows, row: int): int =
+  ## The row `row` is on now, or for one that is gone, the row in its place.
+  if rows.rows.len > 0:
+    result = rows.rows[clamp(row, 0, rows.rows.high)].now
+  result = clamp(result, 0, max(0, rows.newLen - 1))
+
+func movedAny*(rows: ListingRows): bool =
+  ## Whether a row went or moved. Rows added at the end move none.
+  for row, to in rows.rows:
+    if to.gone or to.now != row:
+      return true
+
+func followTop*(rows: ListingRows, top, wrapOffset: var int) =
+  ## Keep a view's top line on its row, or on the one in its place. Rows put
+  ## just above it come into view. A row put in another order does not take the
+  ## view along: the rows around it stay.
+  let old = top
+  if old notin 0 .. rows.inOrder.high:
+    top = rows.rowNow(old)
+    wrapOffset = 0
+    return
+  let to = rows.inOrder[old]
+  top = clamp(to.now, 0, max(0, rows.newLen - 1))
+  if old == 0:
+    top = 0
+  elif not rows.inOrder[old - 1].gone:
+    top = min(top, rows.inOrder[old - 1].now + 1)
+  if to.gone or top != to.now:
+    wrapOffset = 0
+
+func keepsTogether*(rows: ListingRows, first, last: int): bool =
+  ## Whether the rows `first` to `last` are all left, still one after the other.
+  for row in max(0, first) .. min(last, rows.rows.high):
+    if rows.rows[row].gone or
+        (row > first and rows.rows[row].now != rows.rows[row - 1].now + 1):
+      return false
+  true
+
+func listingRows(
+    hunks: openArray[LineEdit], oldLen, newLen: int, keepsRows: bool
+): ListingRows =
+  ## The rows across `hunks`. With `keepsRows`, rows given new text one for one
+  ## are the same rows.
+  result = ListingRows(newLen: newLen)
+  var shift = 0
+  template keepRowsTo(endRow: int) =
+    while result.rows.len < endRow:
+      result.rows.add (now: result.rows.len + shift, gone: false)
+
+  for hunk in hunks:
+    keepRowsTo(hunk.start)
+    for i in 0 ..< hunk.delete:
+      result.rows.add (
+        now: hunk.start + shift + min(i, hunk.insert.len),
+        gone: not keepsRows or i >= hunk.insert.len,
+      )
+    shift += hunk.insert.len - hunk.delete
+  keepRowsTo(oldLen)
+  result.inOrder = result.rows
+
+func findMoved(rows: var ListingRows, oldKeys, newKeys: openArray[string]) =
+  ## The diff takes a row put in another order as gone; its key finds it.
+  var rowOf: Table[string, int]
+  for row, key in newKeys:
+    if key.len > 0:
+      rowOf[key] = row
+  for row, to in rows.rows.mpairs:
+    if to.gone and oldKeys[row] in rowOf:
+      to = (now: rowOf.getOrDefault(oldKeys[row]), gone: false)
+
 proc keyedChanges(
-    b: TextBuffer, oldLines, newLines, newKeys: openArray[string]
+    b: TextBuffer, oldLines, newLines: openArray[string], hunks: seq[LineEdit]
 ): seq[BufferChange] =
   ## The changes that turn the listing `b` into `newLines`, its rows told apart
-  ## by key: first the rows that come and go, then new text on those that stay.
+  ## by key, which `hunks` are of: first the rows that come and go, then new text
+  ## on those that stay.
   var
-    spans = diffLines(b.rowKeys, newKeys).hunks
+    spans = hunks
     rewritten: seq[LineHunk]
     oldRow, newRow = 0
 
@@ -558,26 +635,32 @@ proc keyedChanges(
     )
 
 proc unkeyedChanges(
-    b: TextBuffer, oldLines, newLines: openArray[string]
+    b: TextBuffer, hunks: openArray[LineEdit], keepsRows: bool
 ): seq[BufferChange] =
   ## `keyedChanges` for rows only their text tells apart.
-  let diff = diffLines(oldLines, newLines)
-  if diff.hunks.len == 0:
+  if hunks.len == 0:
     return
-  # Rows given new text one for one are the same rows, however it differs.
-  let keepsRows = not diff.coarse or oldLines.len == newLines.len
   result.add BufferChange(
     kind: ckReplaceLines,
     # Never refused: the hunks are the text's own.
-    replaceLinesHunks: b.hunksOf(diff.hunks, pastReadOnly = true).valueOr(@[]),
+    replaceLinesHunks: b.hunksOf(hunks, pastReadOnly = true).valueOr(@[]),
     replaceLinesRows: (if keepsRows: rrKeep else: rrRewrite),
   )
 
-proc refreshListing*(b, fresh: TextBuffer) =
+proc sameRowsAs*(b, fresh: TextBuffer): bool =
+  ## Whether the listing `b` holds the rows and the text of `fresh` already.
+  if b.len != fresh.len or b.rowKeys != fresh.rowKeys:
+    return false
+  for i in 0 ..< b.len:
+    if b.getLine(i) != fresh.getLine(i):
+      return false
+  true
+
+proc refreshListing*(b, fresh: TextBuffer): ListingRows {.discardable.} =
   ## Make the listing `b` show what `fresh`, the same listing built again, does.
   ## Past read-only, with no undo and no change to save. What is kept by row
   ## follows the rows both hold, by `rowKeys` when both have them. Takes
-  ## `fresh`'s text, so drop `fresh` after.
+  ## `fresh`'s text, so drop `fresh` after. Returns where the rows went.
   var oldLines, newLines: seq[string]
   for line in b.lines:
     oldLines.add line
@@ -585,12 +668,22 @@ proc refreshListing*(b, fresh: TextBuffer) =
     newLines.add line
   let
     keyed = b.rowKeys.len == oldLines.len and fresh.rowKeys.len == newLines.len
+    diff =
+      if keyed:
+        diffLines(b.rowKeys, fresh.rowKeys)
+      else:
+        diffLines(oldLines, newLines)
+    # Rows given new text one for one are the same rows, however it differs.
+    keepsRows = not keyed and (not diff.coarse or oldLines.len == newLines.len)
     # Read before the text goes.
     changes =
       if keyed:
-        b.keyedChanges(oldLines, newLines, fresh.rowKeys)
+        b.keyedChanges(oldLines, newLines, diff.hunks)
       else:
-        b.unkeyedChanges(oldLines, newLines)
+        b.unkeyedChanges(diff.hunks, keepsRows)
+  result = listingRows(diff.hunks, oldLines.len, newLines.len, keepsRows)
+  if keyed:
+    result.findMoved(b.rowKeys, fresh.rowKeys)
   if changes.len > 0:
     # The text whole, not the hunks written: a PieceTable keeps all it is given.
     b.takeTextOf(fresh)

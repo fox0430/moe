@@ -386,7 +386,6 @@ suite "dispatchSubStateMode - FileTree search highlight clear":
     let fileTreeState = newFileTreeState(getTempDir())
     fileTreeState.searchText = "x"
     fileTreeState.searchMatches = @[0]
-    fileTreeState.searchMatchIndex = 0
     editor.activeWindow.modeState =
       ModeState(kind: mskFileTree, fileTree: fileTreeState)
 
@@ -400,4 +399,3 @@ suite "dispatchSubStateMode - FileTree search highlight clear":
     check r2.kind == hrHandled
     check fileTreeState.searchText == ""
     check fileTreeState.searchMatches.len == 0
-    check fileTreeState.searchMatchIndex == -1

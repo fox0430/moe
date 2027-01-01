@@ -26,9 +26,9 @@ import pkg/results
 
 import
   ../[
-    buffer, buffer_manager, bookmark_manager, cursor_util, editor, editor_callhierarchy,
-    editor_window_layout, editor_window_state, help_viewer, log_viewer, logger,
-    lsp_service, message_log, path_key, types, viewer_mode,
+    buffer, buffer_listings, buffer_manager, bookmark_manager, editor,
+    editor_callhierarchy, editor_window_layout, editor_window_state, help_viewer,
+    log_viewer, logger, lsp_service, message_log, path_key, types, viewer_mode,
   ]
 import ../[backup, backup_manager, diff_viewer, recovery_index, recovery_manager]
 
@@ -103,12 +103,7 @@ proc processViewerResult*(e: Editor, r: HandlerResult): bool =
           logLines.join("\n")
         else:
           ""
-      activeWin.redrawListing(newListingBuffer(logContent))
-      activeWin.cursor.line =
-        min(activeWin.cursor.line, max(0, activeWin.buffer.len - 1))
-      activeWin.cursor.clampCursorToLastChar(
-        activeWin.buffer.getLineLen(activeWin.cursor.line)
-      )
+      e.redrawListing(activeWin, newListingBuffer(logContent))
       e.updateViewportForCursor(activeWin.cursor)
       e.state.statusMessage = "Log refreshed"
     else:
@@ -453,7 +448,7 @@ proc processViewerResult*(e: Editor, r: HandlerResult): bool =
         win.modeState = ModeState(kind: mskRecoveryManager, recoveryManager: openState)
         let view = openState.createRecoveryManagerTextBuffer()
         if scope == shown:
-          win.redrawListing(view)
+          discard win.redrawRows(view)
         else:
           # Another file's copies: another listing.
           win.switchListing(view)

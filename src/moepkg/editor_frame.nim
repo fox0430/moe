@@ -201,7 +201,7 @@ proc maybeUpdateDebugBuffer*(e: Editor) =
     let savedTopLine = window.viewport.topLine
     let savedLeftCell = window.viewport.leftCell
 
-    window.redrawListing(debugState.createDebugTextBuffer())
+    discard window.redrawRows(debugState.createDebugTextBuffer())
 
     # Restore scroll position (clamped to valid range)
     window.viewport.resetViewportTop(min(savedTopLine, max(0, window.buffer.len - 1)))

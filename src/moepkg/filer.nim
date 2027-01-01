@@ -21,7 +21,7 @@
 ##
 ## This module provides the data structures and operations for the file explorer mode.
 
-import std/[os, options, times, strutils]
+import std/[os, options, sequtils, tables, times, strutils]
 
 import celina_backend as celina
 
@@ -82,6 +82,22 @@ proc selectEntry*(state: FilerState, name: string) =
       state.selectedIndex = i
       return
 
+func rowLeft*(old, now: openArray[string], row: int): int =
+  ## The row in `now` of the name on `row` in `old`. When that is gone, the row
+  ## in its place: of the first name after it that is left, else the last before.
+  result = clamp(row, 0, max(0, now.high))
+  if row notin 0 .. old.high:
+    return
+  var rowOf: Table[string, int]
+  for i, name in now:
+    rowOf[name] = i
+  for i in countup(row, old.high):
+    if old[i] in rowOf:
+      return rowOf.getOrDefault(old[i])
+  for i in countdown(row - 1, 0):
+    if old[i] in rowOf:
+      return rowOf.getOrDefault(old[i])
+
 proc getSelectedEntry*(state: FilerState): Option[FileEntry] =
   ## Get the currently selected entry
   if state.selectedIndex >= 0 and state.selectedIndex < state.entries.len:
@@ -120,13 +136,14 @@ proc moveToLast*(state: FilerState) =
   state.selectedIndex = max(0, state.entries.len - 1)
 
 proc toggleHidden*(state: FilerState) =
-  ## Toggle display of hidden files. The selection stays on its entry, or on
-  ## its row when that is hidden now.
-  let selected = state.getSelectedEntry()
+  ## Toggle display of hidden files. The selection stays on its entry, or goes
+  ## to the one in its place when that is hidden now.
+  let
+    old = state.entries.mapIt(it.name)
+    row = state.selectedIndex
   state.showHidden = not state.showHidden
   state.refresh()
-  if selected.isSome:
-    state.selectEntry(selected.get.name)
+  state.selectedIndex = rowLeft(old, state.entries.mapIt(it.name), row)
 
 proc enterDirectory*(state: FilerState, path: string): bool =
   ## Enter a directory, returns true if successful

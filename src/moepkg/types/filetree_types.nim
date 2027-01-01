@@ -55,5 +55,4 @@ type
     lastKeyWasEscape*: bool # Waiting for second Escape to clear search highlight
     isSearching*: bool # In search input mode
     searchText*: string # Current search text
-    searchMatches*: seq[int] # Indices in flatList that match
-    searchMatchIndex*: int # Current position in searchMatches (-1 = none)
+    searchMatches*: seq[int] # Indices in flatList that match, in order

@@ -202,7 +202,7 @@ proc showDiffView*(window: EditorWindow, state: DiffViewerState, textWidth: int)
   let wasSideBySide = state.renderedSideBySide
   let view = state.refreshDiffTextBuffer(textWidth)
   if state.renderedSideBySide == wasSideBySide:
-    window.redrawListing(view)
+    discard window.redrawRows(view)
   else:
     window.switchListing(view)
 
@@ -215,7 +215,7 @@ proc showFileTree*(e: Editor, window: EditorWindow) =
   if moved:
     window.switchListing(view)
   else:
-    window.redrawListing(view)
+    discard window.redrawRows(view)
   tree.needsBufferRefresh = false
 
 proc wrapWidth*(e: Editor, window: EditorWindow, lineNumOffset: int): int =

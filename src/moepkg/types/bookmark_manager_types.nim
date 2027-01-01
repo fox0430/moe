@@ -38,3 +38,5 @@ type
   BookmarkManagerState* = ref object of ListViewer[BookmarkEntry]
     ## State for the bookmark manager UI.
     ## items (bookmark entries)/selectedIndex/waitingForG are inherited.
+    ids*: seq[int] ## By item, the same for as long as its bookmark is listed
+    lastId*: int
