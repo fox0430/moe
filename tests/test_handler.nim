@@ -59,7 +59,6 @@ import ../src/moepkg/command_handlers/result_processor {.all.}
 import ../src/moepkg/command_handlers/[handler_result, misc_ops, editor_ops]
 from ../src/moepkg/help_viewer import newHelpViewerState
 from ../src/moepkg/log_viewer import newLogViewerState
-from ../src/moepkg/references_viewer import newReferencesViewerState
 from ../src/moepkg/buffer_manager import newBufferManagerState
 from ../src/moepkg/command_handlers/editor_ops import
   toggleFileTree, focusFileTreeWindow
@@ -2355,10 +2354,10 @@ suite "handleMouseEvent - Wheel Scroll":
       tabBufferId: rightBuffer.id,
       viewport: ViewPort(x: 40, y: 0, width: 40, height: 24, topLine: 0, leftCell: 0),
       cursor: BufferPosition(line: 0, column: 0),
-      mode: EditorMode.References,
+      mode: EditorMode.CallHierarchy,
     )
     rightWindow.modeState =
-      ModeState(kind: mskReferences, references: newReferencesViewerState(@[]))
+      ModeState(kind: mskCallHierarchy, callHierarchy: CallHierarchyViewerState())
     e.windowManager.windows.add(rightWindow)
 
     let outcome = e.handleScrollInput(initScrollInput(5, 50, 3))

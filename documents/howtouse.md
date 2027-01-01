@@ -11,13 +11,13 @@
 - [Insert Mode](#insert-mode)
 - [Backup Manager](#backup-manager)
 - [Recovery Manager](#recovery-manager)
-- [References Mode](#references-mode)
+- [References](#references)
 - [Call Hierarchy Mode](#call-hierarchy-mode)
 - [Filer Mode](#filer-mode)
 - [FileTree Mode](#filetree-mode)
 - [Buffer Manager](#buffer-manager)
 - [Bookmark Manager](#bookmark-manager)
-- [Document Symbol Mode](#document-symbol-mode)
+- [Document Symbols](#document-symbols)
 - [Log Viewer](#log-viewer)
 - [Recent Files](#recent-files)
 - [Debug Mode](#debug-mode)
@@ -547,23 +547,24 @@ for, such as a copy a newer version wrote, is kept until discarded. Copies with
 no open file behind them are counted once at startup.
 
 
-## References mode
+## References
 
 <details open>
-  <summary>References mode</summary>
+  <summary>References</summary>
+
+Lists the locations the LSP server found, when there are several: the references
+of <kbd>**g**</kbd> <kbd>**r**</kbd>, or the definitions, declarations, type
+definitions or implementations of a symbol with more than one. The status line
+says which.
+
+The list is a read-only buffer in Normal mode, so the Normal mode keys (motions,
+counts, searches, Visual mode, yanking) work there too, except for:
 
 <!-- AUTO-GEN:start ReferencesMode -->
 | Keys | Description |
 |:---|:---|
-| <kbd>**j**</kbd> | Go down |
-| <kbd>**k**</kbd> | Go up |
-| <kbd>**Ctrl**</kbd> <kbd>**j**</kbd> | Go down |
-| <kbd>**Ctrl**</kbd> <kbd>**n**</kbd> | Go down |
-| <kbd>**Ctrl**</kbd> <kbd>**p**</kbd> | Go up |
-| <kbd>**g**</kbd> <kbd>**g**</kbd> | Go to the first line |
-| <kbd>**G**</kbd> | Go to the last line |
-| <kbd>**Enter**</kbd> | Jump to the destination |
-| <kbd>**Esc**</kbd> | Quit References mode |
+| <kbd>**Enter**</kbd> | Jump to the location under the cursor |
+| <kbd>**q**</kbd> OR <kbd>**Esc**</kbd> | Close the references |
 <!-- AUTO-GEN:end ReferencesMode -->
 
 </details>
@@ -786,30 +787,23 @@ counts, searches, Visual mode, yanking) work there too, except for:
 </details>
 
 
-## Document symbol mode
+## Document symbols
 
 <details open>
-  <summary>Document Symbol Viewer</summary>
+  <summary>Document Symbols</summary>
 
-Open the document symbol viewer with <kbd>**Space**</kbd> <kbd>**o**</kbd> in
+Open the document symbols with <kbd>**Space**</kbd> <kbd>**o**</kbd> in
 Normal mode. Lists the symbols (functions, classes, variables, ...) reported
 by the active LSP server for the current buffer.
+
+The list is a read-only buffer in Normal mode, so the Normal mode keys (motions,
+counts, searches, Visual mode, yanking) work there too, except for:
 
 <!-- AUTO-GEN:start DocumentSymbolMode -->
 | Keys | Description |
 |:---|:---|
-| <kbd>**j**</kbd> OR <kbd>**Down**</kbd> | Go down |
-| <kbd>**k**</kbd> OR <kbd>**Up**</kbd> | Go up |
-| <kbd>**Ctrl**</kbd> <kbd>**j**</kbd> | Go down |
-| <kbd>**Ctrl**</kbd> <kbd>**n**</kbd> | Go down |
-| <kbd>**Ctrl**</kbd> <kbd>**p**</kbd> | Go up |
-| <kbd>**g**</kbd> <kbd>**g**</kbd> | Go to the first symbol |
-| <kbd>**G**</kbd> | Go to the last symbol |
-| <kbd>**Ctrl**</kbd> <kbd>**d**</kbd> | Half page down |
-| <kbd>**Ctrl**</kbd> <kbd>**u**</kbd> | Half page up |
-| <kbd>**Enter**</kbd> | Jump to the selected symbol |
-| <kbd>**:**</kbd> | Enter command mode |
-| <kbd>**q**</kbd> OR <kbd>**Esc**</kbd> | Close Document Symbol viewer |
+| <kbd>**Enter**</kbd> | Jump to the symbol under the cursor |
+| <kbd>**q**</kbd> OR <kbd>**Esc**</kbd> | Close the document symbols |
 <!-- AUTO-GEN:end DocumentSymbolMode -->
 
 </details>

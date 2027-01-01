@@ -37,7 +37,7 @@ import
   ../src/moepkg/[
     editor, config, config_loader, types, lsp_service, editor_navigation,
     editor_documentsymbol, editor_callhierarchy, editor_buffers, editor_window,
-    diff_viewer,
+    diff_viewer, viewer_mode, callhierarchy_viewer,
   ]
 import ../src/moepkg/command_handlers/[handler_result, result_processor]
 from ../src/moepkg/handler import handleKeyCombo
@@ -235,7 +235,7 @@ suite "Viewer round-trip - Filer":
       check viewerWin.modeState.kind == mskDebug
 
   test "returning to a live payload-only viewer through previousMode is allowed":
-    # Escape from Visual made inside References produces the same modeTransition
+    # Escape from Visual made inside CallHierarchy produces the same modeTransition
     # as a bare mode_switch. The window still holds the state, so it must flip
     # back, not error with "Cannot switch to X directly".
     let (e, path) = editorOnFile("moe_rt_payload_reentry.txt")
@@ -243,45 +243,46 @@ suite "Viewer round-trip - Filer":
       removeFile(path)
     let win = e.activeWindow
 
-    check e.handleLspLocations(
-      @[makeLocation(path, 1), makeLocation(path, 3)], "References", "Reference"
-    )
-    check win.mode == EditorMode.References
-    let refsBuf = win.buffer
+    let state = CallHierarchyViewerState()
+    require e.enterViewerMode(
+      mskCallHierarchy,
+      ModeState(kind: mskCallHierarchy, callHierarchy: state),
+      state.createCallHierarchyTextBuffer(),
+      vpInPlace,
+    ).isOk
+    check win.mode == EditorMode.CallHierarchy
+    let callsBuf = win.buffer
 
     discard e.processResult(
       HandlerResult(kind: hrHandled, modeTransition: some(EditorMode.Visual)),
       e.activeBuffer(),
     )
     check e.state.mode == EditorMode.Visual
-    check e.state.previousMode == EditorMode.References
+    check e.state.previousMode == EditorMode.CallHierarchy
 
     discard e.processResult(
-      HandlerResult(kind: hrHandled, modeTransition: some(EditorMode.References)),
+      HandlerResult(kind: hrHandled, modeTransition: some(EditorMode.CallHierarchy)),
       e.activeBuffer(),
     )
-    check e.state.mode == EditorMode.References
-    check win.modeState.kind == mskReferences
-    check win.buffer == refsBuf
+    check e.state.mode == EditorMode.CallHierarchy
+    check win.modeState.kind == mskCallHierarchy
+    check win.buffer == callsBuf
     check e.state.statusMessage == ""
 
   test "a mode_switch to a payload-only mode is rejected, not entered":
-    # References/DocumentSymbol/CallHierarchy have nothing to list without an
-    # LSP response. Entering them bare would leave
-    # the window mode-set with mskNone state.
+    # CallHierarchy has nothing to list without an LSP response. Entering it bare
+    # would leave the window mode-set with mskNone state.
     let (e, path) = editorOnFile("moe_rt_mode_switch_reject.txt")
     defer:
       removeFile(path)
     let win = e.activeWindow
 
-    for mode in [
-      EditorMode.References, EditorMode.DocumentSymbol, EditorMode.CallHierarchy
-    ]:
-      discard e.processResult(
-        HandlerResult(kind: hrHandled, modeTransition: some(mode)), e.activeBuffer()
-      )
-      check win.mode == EditorMode.Normal
-      check win.modeState.kind == mskNone
+    discard e.processResult(
+      HandlerResult(kind: hrHandled, modeTransition: some(EditorMode.CallHierarchy)),
+      e.activeBuffer(),
+    )
+    check win.mode == EditorMode.Normal
+    check win.modeState.kind == mskNone
 
   test "hrFilerOpenFile leaves the listing buffer behind":
     # Opening a file is an exit too. The origin cursor is deliberately not
@@ -413,7 +414,7 @@ suite "Viewer round-trip - References":
     check e.handleLspLocations(
       @[makeLocation(path, 1), makeLocation(path, 3)], "References", "Reference"
     )
-    check win.mode == EditorMode.References
+    check win.mode == EditorMode.Normal
     check win.modeState.kind == mskReferences
     check win.buffer != origBuf
     check win.cursor.line == 0
@@ -498,7 +499,7 @@ suite "Viewer round-trip - DocumentSymbol":
     e.injectLspResponse(reqId, documentSymbolsResponseJson(@["alpha", "beta"]))
     e.pollLspDocumentSymbols()
 
-    check win.mode == EditorMode.DocumentSymbol
+    check win.mode == EditorMode.Normal
     check win.modeState.kind == mskDocumentSymbol
     check win.buffer != origBuf
     check win.cursor.line == 0

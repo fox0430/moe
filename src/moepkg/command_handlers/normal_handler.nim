@@ -40,6 +40,8 @@ from ../bookmark_manager import entryAt
 from ../backup_manager import entryAt
 from ../recovery_manager import entryAt
 from ../recent_file_mode import entryAt
+from ../references_viewer import entryAt
+from ../documentsymbol_viewer import entryAt
 import ../types/editor_types
 export handler_types
 
@@ -287,6 +289,44 @@ proc openRecentFile(
       HandlerResult(kind: hrRecentFileOpenFile, recentFilePath: entry.get.path),
   )
 
+proc jumpToReference(
+    handler: NormalModeHandler, buffer: TextBuffer, state: EditorState, cmd: Command
+): NormalModeResult =
+  # A closed fold shows its first row.
+  let
+    row = buffer.foldStart(state.cursor.line)
+    item = state.activeWindow.modeState.references.entryAt(row)
+  if item.isNone:
+    return
+      NormalModeResult(kind: nmrError, errorMessage: "No location under the cursor")
+  NormalModeResult(
+    kind: nmrListingResult,
+    listingResult: HandlerResult(
+      kind: hrReferencesJumpTo,
+      jumpToPath: item.get.path,
+      jumpToLine: item.get.line,
+      jumpToColumn: item.get.column,
+    ),
+  )
+
+proc jumpToSymbol(
+    handler: NormalModeHandler, buffer: TextBuffer, state: EditorState, cmd: Command
+): NormalModeResult =
+  # A closed fold shows its first row.
+  let
+    row = buffer.foldStart(state.cursor.line)
+    item = state.activeWindow.modeState.documentSymbol.entryAt(row)
+  if item.isNone:
+    return NormalModeResult(kind: nmrError, errorMessage: "No symbol under the cursor")
+  NormalModeResult(
+    kind: nmrListingResult,
+    listingResult: HandlerResult(
+      kind: hrDocumentSymbolJumpTo,
+      symbolLine: item.get.line,
+      symbolColumn: item.get.column,
+    ),
+  )
+
 proc toggleDiffView(
     handler: NormalModeHandler, buffer: TextBuffer, state: EditorState, cmd: Command
 ): NormalModeResult =
@@ -375,6 +415,14 @@ const ListingCommands: seq[ListingCommand] = @[
   (
     "diff.viewer.toggle.word", mskDiffViewer, "Not in the diff viewer",
     ToggleCountError, toggleDiffView,
+  ),
+  (
+    "references.select", mskReferences, "Not in the references",
+    "A select count is not supported", jumpToReference,
+  ),
+  (
+    "document.symbols.select", mskDocumentSymbol, "Not in the document symbols",
+    "A select count is not supported", jumpToSymbol,
   ),
 ] ## The commands of one listing, which fail in a window without it.
 
@@ -512,13 +560,6 @@ proc handleModeSwitch*(
     return NormalModeResult(kind: nmrHandled, modeTransition: some(EditorMode.Debug))
   of EditorMode.Config:
     return NormalModeResult(kind: nmrHandled, modeTransition: some(EditorMode.Config))
-  of EditorMode.References:
-    return
-      NormalModeResult(kind: nmrHandled, modeTransition: some(EditorMode.References))
-  of EditorMode.DocumentSymbol:
-    return NormalModeResult(
-      kind: nmrHandled, modeTransition: some(EditorMode.DocumentSymbol)
-    )
   of EditorMode.CallHierarchy:
     return
       NormalModeResult(kind: nmrHandled, modeTransition: some(EditorMode.CallHierarchy))

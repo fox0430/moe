@@ -780,71 +780,6 @@ proc handleFileTreeMode*(
   of ftrError:
     return HandlerResult(kind: hrError, errorMessage: r.errorMessage)
 
-proc handleReferencesMode*(
-    manager: HandlerManager,
-    refState: ReferencesViewerState,
-    state: EditorState,
-    viewportHeight: int,
-    keyCombo: KeyCombo,
-): HandlerResult =
-  ## Handle References Viewer mode input
-  let r = handleReferencesModeKey(refState, viewportHeight, keyCombo)
-  case r.kind
-  of rvrHandled:
-    return HandlerResult(
-      kind: hrHandled, modeTransition: none(EditorMode), statusMessage: ""
-    )
-  of rvrEnterCommand:
-    # Enter command mode from references viewer
-    return HandlerResult(
-      kind: hrHandled, overlayTransition: some(okCommand), statusMessage: ""
-    )
-  of rvrJumpToReference:
-    return HandlerResult(
-      kind: hrReferencesJumpTo,
-      jumpToPath: r.targetItem.path,
-      jumpToLine: r.targetItem.line,
-      jumpToColumn: r.targetItem.column,
-    )
-  of rvrQuit:
-    return HandlerResult(kind: hrReferencesQuit)
-  of rvrUnhandled:
-    return HandlerResult(kind: hrUnhandled)
-  of rvrError:
-    return HandlerResult(kind: hrError, errorMessage: r.errorMessage)
-
-proc handleDocumentSymbolMode*(
-    manager: HandlerManager,
-    symState: DocumentSymbolViewerState,
-    state: EditorState,
-    viewportHeight: int,
-    keyCombo: KeyCombo,
-): HandlerResult =
-  ## Handle Document Symbol Viewer mode input
-  let r = handleDocumentSymbolModeKey(symState, viewportHeight, keyCombo)
-  case r.kind
-  of dsvrHandled:
-    return HandlerResult(
-      kind: hrHandled, modeTransition: none(EditorMode), statusMessage: ""
-    )
-  of dsvrEnterCommand:
-    # Enter command mode from document symbol viewer
-    return HandlerResult(
-      kind: hrHandled, overlayTransition: some(okCommand), statusMessage: ""
-    )
-  of dsvrQuit:
-    return HandlerResult(kind: hrDocumentSymbolQuit)
-  of dsvrJumpToSymbol:
-    return HandlerResult(
-      kind: hrDocumentSymbolJumpTo,
-      symbolLine: r.targetItem.line,
-      symbolColumn: r.targetItem.column,
-    )
-  of dsvrUnhandled:
-    return HandlerResult(kind: hrUnhandled)
-  of dsvrError:
-    return HandlerResult(kind: hrError, errorMessage: r.errorMessage)
-
 proc handleCallHierarchyMode*(
     manager: HandlerManager,
     chState: CallHierarchyViewerState,
@@ -1011,10 +946,9 @@ proc dispatchSubStateMode*(
   ## object on `EditorWindow` (via the `modeState` variant). Called from the
   ## Editor-based handleKeyCombo for any mode it does not handle directly.
   ##
-  ## 5 sub-state modes (FileTree, Config, References, DocumentSymbol,
-  ## CallHierarchy) share the same dispatch shape and use the
-  ## `dispatchSubState` template. Filer and Terminal have non-standard
-  ## handler signatures and remain as explicit branches.
+  ## 3 sub-state modes (FileTree, Config, CallHierarchy) share the same
+  ## dispatch shape and use the `dispatchSubState` template. Filer and Terminal
+  ## have non-standard handler signatures and remain as explicit branches.
   let buffer = editor.activeBuffer
   let state = editor.state
   let viewport = editor.viewport
@@ -1037,15 +971,6 @@ proc dispatchSubStateMode*(
     dispatchSubState(mskFileTree, fileTree, handleFileTreeMode, "FileTree")
   of EditorMode.Config:
     dispatchSubState(mskConfig, config, handleConfigMode, "Config mode")
-  of EditorMode.References:
-    dispatchSubState(
-      mskReferences, references, handleReferencesMode, "References viewer"
-    )
-  of EditorMode.DocumentSymbol:
-    dispatchSubState(
-      mskDocumentSymbol, documentSymbol, handleDocumentSymbolMode,
-      "Document symbol viewer",
-    )
   of EditorMode.CallHierarchy:
     dispatchSubState(
       mskCallHierarchy, callHierarchy, handleCallHierarchyMode, "Call hierarchy viewer"

@@ -216,7 +216,7 @@ This is experimental feature. Not tested.
 
 ### Find References
 
-`gr` command in Normal mode. Open References mode.
+`gr` command in Normal mode. Open the [references](howtouse.md#references).
 
 ![moe-references](https://github.com/fox0430/moe/assets/15966436/fe34a5f9-a68b-4300-ad82-7c8bd7150d01)
 

@@ -20,7 +20,7 @@
 ## Tests for dispatchSubStateMode in mode_dispatchers.nim.
 ##
 ## Covers:
-##   * isNone × 10 template-driven modes (template expansion symmetry)
+##   * isNone × 3 template-driven modes (template expansion symmetry)
 ##   * isNone × Terminal (explicit branch, distinct handler signature)
 ##   * isSome smoke for Filer (explicit branch, takes the buffer)
 ##   * Early-return branches (migrated modes + Command/Debug)
@@ -124,18 +124,6 @@ suite "dispatchSubStateMode - missing sub-state returns hrError":
     let r = manager.dispatchSubStateMode(editor, keyCombo)
     check r.kind == hrError
     check r.errorMessage == "Config mode state not initialized"
-
-  test "References: referencesViewerState=none yields proper message":
-    let (manager, editor, keyCombo) = setupDispatchTest(EditorMode.References)
-    let r = manager.dispatchSubStateMode(editor, keyCombo)
-    check r.kind == hrError
-    check r.errorMessage == "References viewer state not initialized"
-
-  test "DocumentSymbol: documentSymbolViewerState=none yields proper message":
-    let (manager, editor, keyCombo) = setupDispatchTest(EditorMode.DocumentSymbol)
-    let r = manager.dispatchSubStateMode(editor, keyCombo)
-    check r.kind == hrError
-    check r.errorMessage == "Document symbol viewer state not initialized"
 
   test "CallHierarchy: callHierarchyViewerState=none yields proper message":
     let (manager, editor, keyCombo) = setupDispatchTest(EditorMode.CallHierarchy)

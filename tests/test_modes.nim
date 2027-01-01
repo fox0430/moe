@@ -76,12 +76,6 @@ suite "Modes - modeLabel":
   test "Config mode":
     check modeLabel(EditorMode.Config) == "CONFIG"
 
-  test "References mode":
-    check modeLabel(EditorMode.References) == "REFERENCES"
-
-  test "DocumentSymbol mode":
-    check modeLabel(EditorMode.DocumentSymbol) == "SYMBOLS"
-
   test "CallHierarchy mode":
     check modeLabel(EditorMode.CallHierarchy) == "CALL HIERARCHY"
 
@@ -126,12 +120,6 @@ suite "Modes - isFileEditMode":
 
   test "Config is not file edit mode":
     check isFileEditMode(EditorMode.Config) == false
-
-  test "References is not file edit mode":
-    check isFileEditMode(EditorMode.References) == false
-
-  test "DocumentSymbol is not file edit mode":
-    check isFileEditMode(EditorMode.DocumentSymbol) == false
 
   test "CallHierarchy is not file edit mode":
     check isFileEditMode(EditorMode.CallHierarchy) == false

@@ -17,19 +17,16 @@
 #                                                                              #
 #[############################################################################]#
 
-## Document Symbol viewer state management
-##
-## This module provides the data structures and operations for the document symbol viewer mode.
-## Used to display and navigate LSP document symbols (functions, classes, variables, etc.)
+## The document symbols: the functions, classes, variables, etc. the language
+## server reports for a file, listed in Normal mode.
 
-import std/[strformat, strutils, options]
+import std/[options, sequtils, strformat, strutils]
 
-import buffer/core, list_viewer
+import buffer/core, display_path, unicode_utils
 import lsp/protocol/[types, enums]
 import types/documentsymbol_viewer_types
 
 export documentsymbol_viewer_types
-export list_viewer
 
 proc symbolKindToString*(kind: SymbolKind): string =
   ## Convert SymbolKind to a short display string
@@ -117,19 +114,29 @@ proc newDocumentSymbolViewerState*(
     else:
       flattenSymbolInformations(symbolResult.symbolInfos)
 
-  DocumentSymbolViewerState(items: items, selectedIndex: 0, filePath: filePath)
+  DocumentSymbolViewerState(items: items, filePath: filePath)
+
+proc entryAt*(state: DocumentSymbolViewerState, row: int): Option[SymbolItem] =
+  if row in 0 ..< state.items.len:
+    some(state.items[row])
+  else:
+    none(SymbolItem)
 
 proc formatLine*(item: SymbolItem): string =
-  ## Format a symbol item as a display line
+  ## Format a symbol for display. The server's texts are sanitized, as a line
+  ## break in one would take a second row.
   let indent = "  ".repeat(item.depth)
   let icon = symbolKindToIcon(item.kind)
   let lineNum = $(item.line + 1)
+  let name = sanitizeForDisplay(item.name)
   if item.detail.len > 0:
-    fmt"{indent}[{icon}] {item.name} ({item.detail}) :{lineNum}"
+    fmt"{indent}[{icon}] {name} ({sanitizeForDisplay(item.detail)}) :{lineNum}"
   else:
-    fmt"{indent}[{icon}] {item.name} :{lineNum}"
+    fmt"{indent}[{icon}] {name} :{lineNum}"
 
 proc createDocumentSymbolTextBuffer*(state: DocumentSymbolViewerState): TextBuffer =
-  ## Create a TextBuffer from document symbols for rendering via the normal view path
-  let header = "-- SYMBOLS (" & $state.itemCount() & ") --"
-  state.toListTextBuffer(header, formatLine)
+  ## Create a TextBuffer from the symbols, a row for each. It is named by the
+  ## file they are of.
+  result = newListingBuffer(state.items.map(formatLine).join("\n"))
+  if state.filePath.len > 0:
+    result.displayName = some(homeReplace(state.filePath))

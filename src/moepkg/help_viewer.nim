@@ -61,13 +61,13 @@ const UntrimmedHelpLines =
   ) & renderInsertModeSection() & blank() & heading("Backup manager") &
   renderBackupModeSection() & blank() & heading("Recovery manager") &
   renderRecoveryModeSection() & blank() & heading("Diff viewer") &
-  renderDiffModeSection() & blank() & heading("References mode") &
+  renderDiffModeSection() & blank() & heading("References") &
   renderReferencesModeSection() & blank() & heading("Call hierarchy viewer mode") &
   renderCallHierarchyModeSection() & blank() & heading("Filer mode") &
   renderFilerModeSection() & blank() & heading("FileTree mode") &
   renderFileTreeModeSection() & blank() & heading("Buffer manager") &
   renderBufferManagerModeSection() & blank() & heading("Bookmark manager") &
-  renderBookmarkManagerModeSection() & blank() & heading("Document symbol viewer mode") &
+  renderBookmarkManagerModeSection() & blank() & heading("Document symbols") &
   renderDocumentSymbolModeSection() & blank() & heading("Log viewer") &
   renderLogViewerModeSection() & blank() & heading("Recent files") &
   renderRecentFileModeSection() & blank() & heading("Configuration mode") &

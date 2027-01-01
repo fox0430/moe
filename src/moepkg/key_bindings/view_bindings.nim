@@ -55,6 +55,12 @@ const ViewBindings*: seq[tuple[view: ModeStateKind, key, cmd: string]] = @[
   (mskDiffViewer, "Escape", "viewer-quit"),
   (mskDiffViewer, "s", "diff-viewer-toggle-view"),
   (mskDiffViewer, "w", "diff-viewer-toggle-word"),
+  (mskReferences, "q", "viewer-quit"),
+  (mskReferences, "Escape", "viewer-quit"),
+  (mskReferences, "Enter", "references-select"),
+  (mskDocumentSymbol, "q", "viewer-quit"),
+  (mskDocumentSymbol, "Escape", "viewer-quit"),
+  (mskDocumentSymbol, "Enter", "document-symbols-select"),
 ]
 
 proc bindViews*(registry: KeyBindingRegistry) =

@@ -133,12 +133,12 @@ type
     statusLineConfigModeLabel
     statusLineConfigModeInactive
 
-    # Status line - References mode
+    # Status line - References
     statusLineReferencesMode
     statusLineReferencesModeLabel
     statusLineReferencesModeInactive
 
-    # Status line - Document symbol mode
+    # Status line - Document symbols
     statusLineDocumentSymbolMode
     statusLineDocumentSymbolModeLabel
     statusLineDocumentSymbolModeInactive
@@ -531,17 +531,17 @@ const
     EditorColorPairIndex.statusLineConfigModeInactive:
       "Status line in Configuration mode (inactive)",
     EditorColorPairIndex.statusLineReferencesMode:
-      "Status line in References mode (active)",
+      "Status line in the references (active)",
     EditorColorPairIndex.statusLineReferencesModeLabel:
-      "Status line mode label in References mode",
+      "Status line mode label in the references",
     EditorColorPairIndex.statusLineReferencesModeInactive:
-      "Status line in References mode (inactive)",
+      "Status line in the references (inactive)",
     EditorColorPairIndex.statusLineDocumentSymbolMode:
-      "Status line in Document symbol mode (active)",
+      "Status line in the document symbols (active)",
     EditorColorPairIndex.statusLineDocumentSymbolModeLabel:
-      "Status line mode label in Document symbol mode",
+      "Status line mode label in the document symbols",
     EditorColorPairIndex.statusLineDocumentSymbolModeInactive:
-      "Status line in Document symbol mode (inactive)",
+      "Status line in the document symbols (inactive)",
     EditorColorPairIndex.statusLineCallHierarchyMode:
       "Status line in Call hierarchy mode (active)",
     EditorColorPairIndex.statusLineCallHierarchyModeLabel:
@@ -755,8 +755,9 @@ const
     EditorColorPairIndex.diffViewerFiller: "Diff viewer: empty filler for side-by-side",
     EditorColorPairIndex.recentFileMissing: "Recent files: missing file entry",
     EditorColorPairIndex.debugViewerSectionHeader: "Debug viewer: section header",
-    EditorColorPairIndex.referencesViewerHeader: "References viewer: header",
-    EditorColorPairIndex.documentSymbolViewerHeader: "Document symbol viewer: header",
+    EditorColorPairIndex.referencesViewerHeader: "References viewer: header (unused)",
+    EditorColorPairIndex.documentSymbolViewerHeader:
+      "Document symbol viewer: header (unused)",
     EditorColorPairIndex.callHierarchyViewerHeader: "Call hierarchy viewer: header",
     EditorColorPairIndex.helpViewerSectionHeader: "Help viewer: section header",
     EditorColorPairIndex.indentationLine: "Indentation guide line",

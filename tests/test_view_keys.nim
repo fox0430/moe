@@ -30,13 +30,15 @@ import pkg/[parsetoml, results]
 
 import
   ../src/moepkg/[
-    buffer, buffer_listings, config, config_loader, diff_viewer, editor, editor_buffers,
-    editor_display, editor_init, editor_redraw, handler, help_viewer, key_bindings,
-    key_router, registers, status_line, macro_recording, message_log, modes,
-    page_scroll, pending_input, types,
+    buffer, buffer_listings, config, config_loader, diff_viewer, documentsymbol_viewer,
+    editor, editor_buffers, editor_display, editor_navigation, editor_init,
+    editor_redraw, handler, help_viewer, key_bindings, key_router, registers,
+    status_line, macro_recording, message_log, modes, page_scroll, pending_input, types,
+    viewer_mode,
   ]
 import ../src/moepkg/command_handlers/[handler_result, result_processor]
 import ../src/moepkg/config_loader/keymapping
+import ../src/moepkg/lsp/protocol/types as lspTypes
 from ../src/moepkg/command_handlers/editor_ops import
   toggleFileTree, focusFileTreeWindow
 from ../src/moepkg/editor_window_layout import gutterWidth
@@ -266,6 +268,15 @@ suite "Keys of a listing while recording":
     e.press("@ b")
     check not e.showsHelp
     check e.state.pendingInput.macroState.isRecording
+
+  test "the LSP goto keys say a listing has none, not that the server lacks it":
+    e.lsp.enabled = true
+    for keys in ["g d", "g r", "g y", "g i"]:
+      e.state.statusMessage = ""
+      e.press(keys)
+      checkpoint keys
+      check e.state.statusMessage == "Not available in a listing"
+      check e.showsHelp
 
 suite "viewer-quit":
   test "it fails in a window with no viewer":
@@ -1433,6 +1444,180 @@ suite "The backup manager in Normal mode":
       e.state.statusMessage = ""
       e.press("Q")
       check e.state.statusMessage == message
+
+suite "The references in Normal mode":
+  setup:
+    let
+      dir = createTempDir("moe_view_keys_refs", "")
+      path = dir / "code.txt"
+      other = dir / "other.txt"
+    writeFile(path, "zero\none\ntwo\nthree\n")
+    writeFile(other, "alpha\nbeta\n")
+    let e = editorOnText()
+    require e.editFile(path).isOk
+    e.cursor = BufferPosition(line: 3, column: 2)
+    let
+      file {.used.} = e.activeBuffer
+      windows {.used.} = e.windowManager.windows.len
+    var locations: seq[lspTypes.Location]
+    for (name, line) in [(path, 0), (path, 2), (other, 1)]:
+      let start = lspTypes.Position(line: line, character: 1)
+      locations.add lspTypes.Location(
+        uri: "file://" & name, range: lspTypes.Range(start: start, `end`: start)
+      )
+    require e.handleLspLocations(locations, "References", "Reference")
+    let
+      win = e.activeWindow
+      listing {.used.} = e.activeBuffer
+      rows {.used.} =
+        @[path & " 1 Line 2 Col", path & " 3 Line 2 Col", other & " 2 Line 2 Col"]
+    require win.modeState.kind == mskReferences
+    require e.state.mode == EditorMode.Normal
+    require listing.text == rows
+
+  teardown:
+    removeDir(dir)
+
+  test "Normal's keys move with a count, search, select and yank":
+    e.press("2 j $")
+    check e.cursor.line == 2
+    check e.cursor.column > 0
+    e.press("0 V k y")
+    check e.state.registers.getNoNamedRegister().getLines == rows[1 .. 2]
+    e.press("g g / o t h e r Enter")
+    check e.cursor.line == 2
+
+  test "nothing changes the text":
+    for keys in ["d d", "x", "i", "p"]:
+      e.press(keys)
+      check e.state.mode == EditorMode.Normal
+    check listing.text == rows
+
+  test "the status line names it REFERENCES, with what they are":
+    check e.statusModeLabel == "REFERENCES"
+    check listing.displayName == some("References")
+    e.press("v")
+    check e.statusModeLabel == "VISUAL"
+
+  test "Enter jumps to the location under the cursor, and Ctrl-o comes back":
+    e.press("2 j $ Enter")
+    check win.modeState.kind == mskNone
+    check e.activeBuffer.fullPathString == other
+    check e.cursor == BufferPosition(line: 1, column: 1)
+    e.press("C-o")
+    check e.activeBuffer == file
+    check e.cursor == BufferPosition(line: 3, column: 2)
+
+  test "Enter jumps into a new window for a list opened so":
+    win.modeState.references.openWindowOnJump = true
+    e.press("j Enter")
+    check e.windowManager.windows.len == windows + 1
+    check e.activeBuffer == file
+    check e.cursor.line == 2
+
+  test "Enter takes no count":
+    e.press("2 Enter")
+    check e.state.statusMessage == "A select count is not supported"
+    check e.activeBuffer == listing
+
+  test "on a closed fold Enter takes the row shown for it":
+    e.press("g g V j z f j k Enter")
+    check e.activeBuffer == file
+    check e.cursor.line == 0
+
+  test "q and Escape close it, to where the file was":
+    e.press("j q")
+    check e.activeBuffer == file
+    check e.cursor == BufferPosition(line: 3, column: 2)
+    require e.handleLspLocations(locations, "References", "Reference")
+    e.press("Escape")
+    check e.activeBuffer == file
+
+  test "the LSP keys leave it as it is":
+    for keys in ["g d", "g r", "K", "Space o"]:
+      checkpoint keys
+      e.press(keys)
+      check e.activeBuffer == listing
+      check e.state.lspCache.pending.len == 0
+
+  test "its command fails elsewhere":
+    e.press("q")
+    e.map("X", "references-select")
+    e.press("X")
+    check e.state.statusMessage == "Not in the references"
+
+suite "The document symbols in Normal mode":
+  setup:
+    let
+      dir = createTempDir("moe_view_keys_symbols", "")
+      path = dir / "code.txt"
+    writeFile(path, "zero\none\ntwo\nthree\n")
+    let e = editorOnText()
+    require e.editFile(path).isOk
+    e.cursor = BufferPosition(line: 3, column: 2)
+    let
+      file {.used.} = e.activeBuffer
+      state = DocumentSymbolViewerState(
+        items: @[
+          SymbolItem(name: "Outer", kind: skClass, line: 0),
+          SymbolItem(name: "inner", kind: skMethod, line: 2, column: 1, depth: 1),
+        ],
+        filePath: path,
+      )
+    require e.enterViewerMode(
+      mskDocumentSymbol,
+      ModeState(kind: mskDocumentSymbol, documentSymbol: state),
+      state.createDocumentSymbolTextBuffer(),
+      vpInPlace,
+    ).isOk
+    let listing {.used.} = e.activeBuffer
+    require e.state.mode == EditorMode.Normal
+    require listing.text == @["[c] Outer :1", "  [f] inner :3"]
+
+  teardown:
+    removeDir(dir)
+
+  test "Normal's keys move, search and yank":
+    e.press("/ i n n e r Enter y w")
+    check e.cursor == BufferPosition(line: 1, column: 6)
+    check e.state.registers.getNoNamedRegister().getLines == @["inner "]
+
+  test "the status line names it SYMBOLS, with the file":
+    check e.statusModeLabel == "SYMBOLS"
+    check listing.displayName.get.endsWith("code.txt")
+
+  test "Enter jumps to the symbol under the cursor, and Ctrl-o comes back":
+    e.press("j $ Enter")
+    check e.activeBuffer == file
+    check e.activeWindow.modeState.kind == mskNone
+    check e.cursor == BufferPosition(line: 2, column: 1)
+    e.press("C-o")
+    check e.cursor == BufferPosition(line: 3, column: 2)
+
+  test "Enter takes no count":
+    e.press("2 Enter")
+    check e.state.statusMessage == "A select count is not supported"
+    check e.activeBuffer == listing
+
+  test "q and Escape close it, to where the file was":
+    for key in ["q", "Escape"]:
+      checkpoint key
+      if e.activeBuffer == file:
+        require e.enterViewerMode(
+          mskDocumentSymbol,
+          ModeState(kind: mskDocumentSymbol, documentSymbol: state),
+          state.createDocumentSymbolTextBuffer(),
+          vpInPlace,
+        ).isOk
+      e.press("j " & key)
+      check e.activeBuffer == file
+      check e.cursor == BufferPosition(line: 3, column: 2)
+
+  test "its command fails elsewhere":
+    e.press("q")
+    e.map("X", "document-symbols-select")
+    e.press("X")
+    check e.state.statusMessage == "Not in the document symbols"
 
 suite "[KeyMapping.Help]":
   proc editorWith(toml: string): Editor =

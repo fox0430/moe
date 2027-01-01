@@ -61,10 +61,6 @@ proc parseModes(s: string): seq[EditorMode] =
     @[EditorMode.Debug]
   of "config":
     @[EditorMode.Config]
-  of "references":
-    @[EditorMode.References]
-  of "documentsymbol":
-    @[EditorMode.DocumentSymbol]
   of "callhierarchy":
     @[EditorMode.CallHierarchy]
   of "terminal":
