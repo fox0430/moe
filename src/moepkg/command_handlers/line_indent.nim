@@ -27,7 +27,7 @@
 import std/[algorithm, options, strutils]
 import ../syntax/tokenizer
 import ../buffer/core
-import smart_indent
+import brace_kind, smart_indent
 
 type
   IndentLeeway* = enum ## An indent the line may keep, other than the one it is given.
@@ -52,12 +52,6 @@ type
       below*: int
         ## A comment stays when it is level with this line of code under it, if
         ## that one stays too; -1 for none.
-
-  BraceKind = enum ## What a `{` is around.
-    bkStatements
-    bkItems ## Only where that is sure: a line after a `,` starts anew in it.
-    bkMembers ## Of a class or interface in the JS family.
-    bkUnknown ## The code before it does not say.
 
   OpenBracket = object
     ch: char
@@ -101,24 +95,7 @@ type
     lhDeclaration
     lhUnread ## It is too far above to be read.
 
-  CodeToken = object ## A word, a literal, or one character of a mark.
-    text: string
-    spaced: bool ## A blank is before it.
-    endsBody: bool ## The `}` of a body, which what it belongs to ends with.
-    hasFunc, hasBlockWord: bool
-      ## Whether it or a token before it is Go's `func`, or one of `GoBlockWords`.
-
-  LineCode = object ## The code of a line, as far as it is read.
-    open: seq[seq[CodeToken]]
-      ## By the brackets the line is in, from the one it starts in: each from
-      ## that bracket or the last `;` on, without what brackets closed since hold.
-    spaced, started: bool
-    above: seq[seq[CodeToken]] ## All that of the line of code above.
-
 const
-  WordStartChars = IdentStartChars + {'$', '\x80' .. '\xFF'}
-    ## With the bytes of `é` or `猫`.
-  WordChars = WordStartChars + Digits
   OffsideLanguages = {langNim, langPython, langYaml} ## Where the indent ends blocks.
   SemicolonLanguages =
     {langC, langCpp, langCsharp, langCss, langJava, langRust, langScss}
@@ -161,8 +138,6 @@ const
     "type", "let", "var", "const", "import", "from", "export", "include", "for",
     "while", "break", "continue", "defer", "return", "discard", "raise", "yield",
   ] ## What starts no value.
-  GoBlockWords =
-    ["func", "if", "else", "for", "switch", "select", "struct", "interface", "case"]
   LabelLanguages = BracelessLanguages + {langGo}
   GotoLanguages = {langC, langCpp, langGo}
   SplicedCommentLanguages = {langC, langCpp, langTcl}
@@ -179,28 +154,6 @@ const
   ] ## No `*`, `&` or `-`: those also start a statement.
   PrefixOperators = ["!", "~", "++", "--", "...", "@", "#"] ## Never between operands.
   PostfixOperators = ["!", "++", "--", "..."] ## The last for varargs and packs.
-  JsValueWords = [
-    "return", "default", "import", "export", "type", "const", "let", "var", "in", "of",
-    "typeof", "await", "yield", "throw", "as", "satisfies", "extends",
-  ] ## What a `{` right after is an object, a pattern or a type.
-  TsPrefixOperators = ["readonly", "keyof", "unique"]
-    ## Before a type. These and `is` may also name one.
-  TsNameWords =
-    ["class", "interface", "enum", "namespace", "module", "extends", "implements"]
-    ## What a name comes after.
-  TsNames =
-    @TsPrefixOperators &
-    @["is", "namespace", "module", "type", "of", "as", "satisfies"]
-      ## Keywords that may be a name too.
-  JsReservedWords = [
-    "let", "var", "const", "new", "typeof", "await", "yield", "return", "throw", "case",
-    "in", "instanceof", "void", "delete", "default", "else", "do",
-  ] ## What a name for a parameter is not, but one may come after.
-  LambdaWords = ["return", "co_return", "co_yield", "co_await", "throw", "case"]
-    ## What a `[` right after starts a C++ lambda.
-  AttributeWords = ["__attribute__", "__attribute", "__declspec", "alignas"]
-    ## Before a `(...)`.
-  JsBlockWords = ["else", "try", "catch", "finally", "do", "static"]
   JsModifiers = [
     "readonly", "static", "private", "public", "protected", "abstract", "async", "get",
     "set", "declare", "override", "accessor",
@@ -319,14 +272,6 @@ proc startsHeader(outline: Outline, at: TokenLine): bool =
     at.text.strip[word.len .. ^1].strip.startsWith('(')
   )
 
-proc endsArrayType(code: openArray[CodeToken], last: int): bool =
-  ## Whether the `]` at `last` is that of `int a[]` or an index, not of a C++
-  ## lambda's captures.
-  var i = last
-  while i >= 0 and code[i].text == "]":
-    dec i
-  i >= 0 and code[i].text[0] in WordChars + {'>', '"'} and code[i].text notin LambdaWords
-
 proc isKey(at: TokenLine): bool =
   ## Whether the line starts with what names a property or method.
   var i = at.codeHead
@@ -348,388 +293,14 @@ proc isKey(at: TokenLine): bool =
   let after = firstNonBlankAt(at.text, last)
   last > first and after >= 0 and at.text[after] in {':', '(', '?', '='}
 
-proc startLine(code: var LineCode) =
-  code.open = @[newSeq[CodeToken]()]
-  code.spaced = false
-  code.started = false
-
-proc add(code: var LineCode, text: string) =
-  var token = CodeToken(text: text, spaced: code.spaced)
-  let last = code.open[^1].high
-  if last >= 0:
-    token.hasFunc = code.open[^1][last].hasFunc
-    token.hasBlockWord = code.open[^1][last].hasBlockWord
-  code.open[^1].add token
-  code.spaced = false
-  code.started = true
-
-proc addWord(code: var LineCode, text: string) =
-  ## A word, or the rest of one: the lexer cuts it at a `$` or a letter
-  ## outside ASCII.
-  if not code.spaced and code.open[^1].len > 0 and
-      code.open[^1][^1].text[^1] in WordChars:
-    code.open[^1][^1].text.add text
-  else:
-    code.add text
-  # Again for a longer word: `func` may go on as `func猫`.
-  let
-    last = code.open[^1].high
-    word = code.open[^1][last].text
-  code.open[^1][last].hasFunc =
-    word == "func" or (last > 0 and code.open[^1][last - 1].hasFunc)
-  code.open[^1][last].hasBlockWord =
-    word in GoBlockWords or (last > 0 and code.open[^1][last - 1].hasBlockWord)
-
-proc addOpener(code: var LineCode, c: char) =
-  code.open.add newSeq[CodeToken]()
-  code.add $c
-
-proc addCloser(code: var LineCode, c: char, endsBody: bool) =
-  if code.open.len > 1:
-    code.open.setLen(code.open.high)
-  else:
-    # Opened on a line above.
-    code.open[0].setLen(0)
-  code.add $c
-  code.open[^1][^1].endsBody = endsBody
-
-proc addMark(code: var LineCode, c: char) =
-  ## One character of a mark, or a blank.
-  case c
-  of ' ', '\t':
-    code.spaced = true
-  of ';':
-    code.open[^1].setLen(0)
-    code.spaced = false
-    code.started = true
-  of WordChars:
-    code.addWord $c
-  else:
-    code.add $c
-
-proc opensList(
-    language: SourceLanguage, code: seq[seq[CodeToken]], outer: BraceKind
-): bool =
-  ## Whether a `{` after `code`, in a bracket around `outer`, holds items.
-  if language in {langLua, langRust}:
-    return true
-  # By index: `[^1]` would copy the whole list.
-  let
-    inner = code.high
-    last = code[inner].high
-  if last < 0:
-    return false
-  case code[inner][last].text[0]
-  of '{':
-    # A list in a list, or a block in a block.
-    return outer == bkItems
-  of '(':
-    return language != langC # GNU's `({ ... })`.
-  of '[', '=', ',':
-    return true
-  of ']':
-    return language notin {langCss, langScss} and code[inner].endsArrayType(last)
-  of '>':
-    if last > 0 and code[inner][last - 1].text in ["=", "-"]:
-      return false # The body of a lambda.
-  else:
-    discard
-  # Past the last of these words, a `)`, a `}`, `delegate` or a lambda's
-  # captures make it the body of a function or lambda.
-  var inBrace = false
-  for i in countdown(code.high, 0):
-    for k in countdown(code[i].high, 0):
-      case code[i][k].text
-      of ")", "}":
-        if k == 0 or code[i][k - 1].text notin AttributeWords:
-          return false
-      of "]":
-        if language == langCpp and not code[i].endsArrayType(k):
-          return false
-      of "delegate":
-        if language == langCsharp:
-          return false
-      of "new", "return":
-        return true
-      of "enum":
-        return not inBrace # Else the body of a Java value.
-      else:
-        discard
-    if i > 0 and (code[i].len == 0 or code[i][0].text[0] notin Openers):
-      return false # After a `;`.
-    if code[i].len > 0 and code[i][0].text == "{":
-      if i == inner and outer != bkItems:
-        return false # In a block, which what is around it says nothing of.
-      inBrace = true
-
-proc closesAngle(code: openArray[CodeToken], i: int): bool =
-  ## Whether a `>` is at `i`, but not that of a `=>`.
-  code[i].text == ">" and (i == 0 or code[i - 1].text != "=")
-
-proc angleEnd(code: openArray[CodeToken], first: int): int =
-  ## The `>` of the `<` at `first`; -1 for none.
-  var depth = 0
-  for i in first .. code.high:
-    if code[i].text == "<":
-      inc depth
-    elif code.closesAngle(i):
-      dec depth
-      if depth == 0:
-        return i
-  -1
-
-proc isMethodName(code: openArray[CodeToken], i: int): bool =
-  ## Whether the parameters of a method follow the word at `i`, as in
-  ## `class<T>(a: T) {`.
-  if i < code.high and code[i + 1].text == "<":
-    let last = code.angleEnd(i + 1)
-    last >= 0 and last < code.high and code[last + 1].text == ")"
-  else:
-    i < code.high and code[i + 1].text == ")"
-
-proc headStart(code: openArray[CodeToken]): int =
-  ## Where what a brace after `code` belongs to starts at the earliest: at the
-  ## `}` of the last body, but not that of a `=> {}` in a `<...>`, as in
-  ## `B<() => {}>`. A type has no other body in it: `a < 1 ? class {} : b > 2`
-  ## compares.
-  var
-    depth = 0 # Of the `>` without their `<` so far.
-    unsure = -1 # The last body in those, if they turn out to have none.
-  for i in countdown(code.high, 0):
-    if code[i].endsBody:
-      let isLambda = i > 1 and code[i - 1].text == ">" and code[i - 2].text == "="
-      if depth == 0 or not isLambda:
-        return max(i, unsure)
-      unsure = max(i, unsure)
-    elif code.closesAngle(i):
-      inc depth
-    elif code[i].text == "<" and depth > 0:
-      dec depth
-      if depth == 0:
-        unsure = -1
-  max(unsure, 0)
-
-proc isTsName(code: openArray[CodeToken], i: int): bool =
-  ## Whether the word at `i` is a name, as in `class type {`, not a keyword.
-  if i == 0 or code[i].text notin TsNames or code[i - 1].text notin TsNameWords:
-    return false
-  if code[i - 1].text == "extends":
-    # In a `<...>` a type comes after it: `A<T extends keyof B>`.
-    var depth = 0
-    for k in countdown(i - 2, 0):
-      if code.closesAngle(k):
-        inc depth
-      elif code[k].text == "<":
-        if depth == 0:
-          return false
-        dec depth
-  true
-
-proc jsWord(code: openArray[CodeToken], i: int): string =
-  ## The word at `i`, but not that of a property (`a.class`), a key, a method
-  ## named `class` or another name.
-  if (code[i].text == "class" and code.isMethodName(i)) or code.isTsName(i) or
-      (i > 0 and code[i - 1].text == ".") or
-      (i < code.high and code[i + 1].text == ":" and code[i].text[0] in WordStartChars):
-    ""
-  else:
-    code[i].text
-
-proc endsTypePredicate(code: openArray[CodeToken]): bool =
-  ## Whether the last word is the `is` of `a is {b: c}`, not a name.
-  let last = code.high
-  if last < 1 or code[last].text != "is":
-    return false
-  let before = code[last - 1].text
-  if before[0] notin WordStartChars or before == "is" or before in TsNameWords or
-      before in TsPrefixOperators or before in JsReservedWords:
-    return false
-  # A type starts there: not that of `a as is`.
-  last == 1 or code[last - 2].text in [":", "asserts"] or
-    (last > 2 and code[last - 2].text == ">" and code[last - 3].text == "=")
-
-proc jsBrace(code: openArray[CodeToken], outer: BraceKind, adjacent: bool): BraceKind =
-  ## What a `{` after `code` in a bracket around `outer` is around, `adjacent`
-  ## to that code or not.
-  if code.len == 0:
-    return bkStatements
-  let last = code[^1].text
-  case last[0]
-  of '(', '[', ',':
-    return bkItems
-  of '{':
-    # `a={{` in JSX, else a block in a block.
-    return if adjacent: bkItems else: bkStatements
-  of ')', '}':
-    # `class A extends b(C) {`, else a block, as in `extends function() {`.
-    var
-      inClass = false
-      isExtended = false
-    for i in code.headStart .. code.high:
-      case code.jsWord(i)
-      of "class":
-        inClass = true
-      of "extends":
-        isExtended = inClass
-      of "function":
-        inClass = false
-        isExtended = false
-      else:
-        discard
-    return if isExtended: bkMembers else: bkStatements
-  of ':':
-    if outer in {bkItems, bkMembers}:
-      return bkItems
-    if code.len == 2 and code[0].text[0] in WordChars + {'"'}:
-      # A key, or a label as `default:` is.
-      return outer
-    for i in 0 .. code.high:
-      case code.jsWord(i)
-      of "case":
-        return bkStatements
-      of "?", "const", "let", "var":
-        # A ternary, or the type of a name.
-        return bkItems
-      else:
-        discard
-    # The `} : {` or `: {` of a ternary over lines, or the type a function
-    # returns.
-    return if code.len == 1 or code[^2].text[0] in Closers: bkItems else: bkUnknown
-  of '>':
-    if code.len > 1 and code[^2].text == "=":
-      return bkStatements
-  of ']', '"':
-    discard
-  else:
-    if last[0] notin WordChars:
-      return bkItems
-    let word = code.jsWord(code.high)
-    if word in JsValueWords or (word.len > 0 and code.endsTypePredicate):
-      return bkItems
-    if word in JsBlockWords:
-      return bkStatements
-    if word in TsPrefixOperators:
-      return bkUnknown # An object type, or the body of what has that name.
-  # What a body before it belongs to has ended, but not a declaration or `? :`
-  # around that.
-  let head = code.headStart
-  # From the end: the nearest is the one the brace belongs to.
-  for i in countdown(code.high, head):
-    let word = code.jsWord(i)
-    if i == code.high or code[i + 1].text[0] in WordStartChars or
-        (word == "class" and code[i + 1].text == "<"):
-      case word
-      of "enum":
-        return bkItems
-      of "class", "interface":
-        return bkMembers
-      of "namespace", "function":
-        return bkStatements
-      else:
-        discard
-  for i in head .. code.high:
-    if code[i].text == ")":
-      # A function with the type it returns.
-      return bkStatements
-  bkUnknown
-
-proc endsFuncLiteral(code: openArray[CodeToken]): bool =
-  ## Whether a Go `{` right after `code` is that of a literal of functions, as
-  ## `[]func(){` is, not of a block after one.
-  var i = code.high
-  while i >= 0:
-    if code[i].text in [",", ":", "="] or (
-      code[i].text == "}" and (i == 0 or code[i - 1].text notin ["struct", "interface"])
-    ):
-      return false
-    if code[i].text == "func" and (i == 0 or code[i - 1].text != ")"):
-      # Not what another `func` returns.
-      break
-    dec i
-  dec i
-  var isList = false
-  while i >= 0:
-    if code[i].text in ["*", "chan", "map", "]"]:
-      isList = isList or code[i].text == "]"
-      dec i
-    elif i > 1 and code[i].text == "-" and code[i - 1].text == "<" and
-        "chan" in [code[i + 1].text, code[i - 2].text]:
-      # Not that of `a[b] <- func(){`.
-      i -= 2
-    else:
-      break
-  # After a `)` it is what an outer `func` returns, and the `{` that one's body.
-  # After another operand the `]` is that of an index, and a `*` multiplies.
-  isList and (
-    i < 0 or code[i].text in GoBlockWords or code[i].text in ["range", "return"] or
-    code[i].text[0] notin WordChars + {')', '}', '"'}
-  )
-
-proc goBrace(code: openArray[CodeToken], outer: BraceKind, adjacent: bool): BraceKind =
-  ## As `jsBrace`. gofmt puts a blank before the `{` of a block, and none before
-  ## that of a literal.
-  if code.len == 0:
-    return bkStatements
-  let last = code[^1].text
-  case last[0]
-  of '(', '[', ',', '=':
-    return bkItems
-  of '{', ':':
-    # In a literal, or a block in a block or under a `case`.
-    return if outer == bkItems: bkItems else: bkUnknown
-  else:
-    if adjacent and code.endsFuncLiteral:
-      return bkItems
-    if last == ")":
-      return bkStatements
-  if code[^1].hasFunc:
-    return bkStatements
-  let inHead = code[^1].hasBlockWord
-  if not adjacent:
-    return if inHead: bkStatements else: bkUnknown
-  if not inHead or last == "}":
-    return bkItems
-  # In the head of a block `T{` needs brackets around it, but `[]T{` does not.
-  var i = code.high
-  while i > 0 and not code[i].spaced and
-      (code[i].text[0] in WordChars or code[i].text in [".", "*"]):
-    dec i
-  if i < code.high and code[i].text == "]": bkItems else: bkStatements
-
-proc braceKind(outline: Outline, line: LineCode, i, column: int): BraceKind =
-  ## What the `{` at `column` of the `i`th line read is around, by the code
-  ## before it: for one that starts its line, that of the line above.
-  let
-    before =
-      if column > 0:
-        outline.lines[i].text[column - 1]
-      else:
-        ' '
-    outer =
-      if outline.open.len == 0:
-        bkStatements
-      elif outline.open[^1].ch == '{':
-        outline.open[^1].holds
-      else:
-        bkItems
-  template read(code: seq[seq[CodeToken]]): BraceKind =
-    if outline.language == langGo:
-      code[code.high].goBrace(outer, before notin {' ', '\t'})
-    elif outline.language in AsiLanguages:
-      code[code.high].jsBrace(outer, before == '{')
-    elif outline.language.opensList(code, outer):
-      bkItems
-    else:
-      bkStatements
-
-  if line.started:
-    line.open.read
-  elif line.above.len > 0:
-    line.above.read
-  elif outline.language in {langLua, langRust}:
-    bkItems
-  else:
+proc outerKind(outline: Outline): BraceKind =
+  ## What the innermost bracket open is around.
+  if outline.open.len == 0:
     bkStatements
+  elif outline.open[^1].ch == '{':
+    outline.open[^1].holds
+  else:
+    bkItems
 
 proc directiveWord(at: TokenLine): string =
   at.text.strip(chars = Whitespace + {'#'}).split(AllChars - IdentChars)[0]
@@ -762,6 +333,8 @@ proc outlineTo(buffer: TextBuffer, line: int): Outline =
     inside = false
     branches: seq[seq[OpenBracket]]
     code: LineCode
+  # The lexer of the JS family has what a `{` is around.
+  let readsCode = result.language notin AsiLanguages
   for i, at in lines:
     let head = at.codeHead
     let isCode = head >= 0 and at.ownsIndent and not result.isHeredocText(at)
@@ -803,26 +376,31 @@ proc outlineTo(buffer: TextBuffer, line: int): Outline =
       before = result.open
       ended = result.ended
       cut = at.cutAt
-    code.startLine
+    if readsCode:
+      code.startLine
     for j, t in at.tokens:
       if t.kind notin {gtWhitespace} + CommentTokens + StringTokens + LongTokens:
         result.starts[^1].solid = true
       if t.kind in CommentTokens:
-        code.spaced = true # It parts words as a blank does.
+        if readsCode:
+          code.addMark ' ' # It parts words as a blank does.
         continue
       if t.kind in StringTokens + LongTokens + {gtRegularExpression}:
-        # What a string or a regular expression says is no word of the code.
-        code.add "\""
+        if readsCode:
+          code.addString
         continue
       if at.text[t.first] in IdentChars:
-        code.addWord at.textOf(j)
+        if readsCode:
+          code.addWord at.textOf(j)
         continue
       for c in t.first .. t.last:
         let ch = at.text[c]
         if ch notin Openers + Closers:
-          code.addMark ch
+          if readsCode:
+            code.addMark ch
         elif t.kind notin BracketTokens:
-          code.add "\""
+          if readsCode:
+            code.addString
         elif ch in Openers:
           result.open.add OpenBracket(
             ch: ch,
@@ -831,17 +409,23 @@ proc outlineTo(buffer: TextBuffer, line: int): Outline =
             holds:
               if ch == '{' and c > t.first and at.text[c - 1] == '$':
                 bkUnknown # The `${` of a template.
+              elif ch == '{' and not readsCode:
+                t.holds.jsBraceKind
               elif ch == '{':
-                result.braceKind(code, i, c)
+                let charBefore =
+                  if c > 0:
+                    at.text[c - 1]
+                  else:
+                    ' '
+                code.braceKind(result.language, result.outerKind, charBefore)
               else:
                 bkStatements,
             inner: firstNonBlankAt(at.text, c + 1),
           )
-          code.addOpener ch
+          if readsCode:
+            code.addOpener ch
         else:
-          var
-            isOpen = false
-            endsBody = false
+          var isOpen = false
           for k in countdown(result.open.high, 0):
             if result.open[k].ch == (
               case ch
@@ -849,17 +433,15 @@ proc outlineTo(buffer: TextBuffer, line: int): Outline =
               of ']': '['
               else: '{'
             ):
-              endsBody =
-                ch == '}' and result.language in AsiLanguages and
-                result.open[k].holds in {bkStatements, bkMembers}
               result.open.setLen(k)
               isOpen = true
               break
           if not isOpen and first > 0:
             inc result.ended
-          code.addCloser(ch, endsBody)
-    if result.starts[^1].solid:
-      swap(code.above, code.open)
+          if readsCode:
+            code.addCloser(ch)
+    if readsCode and result.starts[^1].solid:
+      code.endLine
     if cut != '\0':
       # It most likely closes what it opens.
       result.open = before

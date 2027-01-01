@@ -20,6 +20,7 @@
 import std/[unittest, sequtils]
 
 import ../src/moepkg/syntax/[tokenizer, syntax_typescript]
+from ../src/moepkg/syntax/syntax_jslike import jsHolds, JsHolds
 import syntax_tokenizer_test_helper
 
 suite "syntax_typescript - typescriptKeywords constant":
@@ -1634,3 +1635,28 @@ suite "syntax_typescript - type arguments in a ternary and decorated members":
   test "A value in a class field starts no member":
     for value in ["this.#x < 3", "a instanceof B", "(a) in b", "a as B", "async a => a"]:
       checkElse "class A { f = " & value & " ? b : <p>it's</p>; };"
+
+  test "A namespace is a keyword also where it is a value":
+    for src in ["namespace A { }", "declare namespace A { }", "x = namespace as T;"]:
+      check typescriptMode.kindOf(src, "namespace") == gtKeyword
+    check typescriptMode.langStateAfter("x = namespace as T;").jslike.braces == ""
+
+  test "A comment before the name of an interface leaves its members keys":
+    for comment in ["", "/* c */ "]:
+      let src = "interface " & comment & "A { default: B; delete(a: T): U }"
+      checkpoint src
+      check typescriptMode.kindOf(src, "default") == gtKey
+      check typescriptMode.kindOf(src, "delete") == gtFunctionName
+
+  test "asserts and abstract go on a type only before a name or a new":
+    for (src, holds) in [
+      ("function f(): asserts {", jhStatements),
+      ("function f(): abstract {", jhStatements),
+      ("function f(a): asserts a is {", jhItems),
+      ("function f(a): asserts this is {", jhItems),
+      ("let a: abstract new () => {", jhItems),
+      ("function f(): keyof {", jhItems),
+      ("function f(): unique {", jhItems),
+    ]:
+      checkpoint src
+      check typescriptMode.langStateAfter(src).jslike.jsHolds == holds

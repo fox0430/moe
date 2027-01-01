@@ -4175,6 +4175,15 @@ suite "Highlight - line-length cap (synmaxcol)":
     check ended(gtNone) == code
     check ended(gtLongComment) == comment
 
+  test "a cut line keeps a declaration with a long comment before its name":
+    for (word, braces) in [("interface", "C"), ("type", "H")]:
+      for blanks in [10, 7000]:
+        checkpoint word & ": " & $blanks
+        let line = "f(1); ".repeat(340) & word & " /*" & " ".repeat(blanks) & "*/ A\n"
+        check stateAfterCutLine(
+          line, line, 1, TokenizerState(), SourceLanguage.langTypeScript
+        ).state.lang.jslike.braces == braces
+
   test "an HTML comment in a template goes on below a capped line":
     let
       lines = @["x = `", "<!-- a", "b " & "c".repeat(50), "d -->`", "let x = 1"]

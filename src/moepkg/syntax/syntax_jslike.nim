@@ -98,6 +98,13 @@ const
     "var", "void", "while", "with", "yield",
   ]
 
+type JsHolds* = enum ## What a `{` is around, for who asks more than colors.
+  jhNone ## The token is no `{`.
+  jhUnsure ## Nothing shows it, or it is an expression's.
+  jhStatements
+  jhItems
+  jhMembers
+
 proc jsLikeGetKeyword*(id: string, tsMode: bool): TokenClass =
   if binarySearch(jsBooleans, id) > -1:
     return gtBoolean
@@ -141,9 +148,10 @@ const
     "abstract", "accessor", "async", "declare", "get", "override", "private",
     "protected", "public", "readonly", "set", "static",
   ]
-  jsBraceKinds = {'b', 'o', 'y', 'c', 's', 'e'}
-  # Braces holding statements: a block and the body of a `switch`.
-  statementKinds = {'b', 's'}
+  jsBraceKinds = {'b', 'o', 'y', 'c', 'u', 's', 'e', 'i'}
+  # Braces holding statements: a block, the body of a `switch` and what
+  # nothing shows.
+  statementKinds = {'b', 's', 'i'}
   # Words that TypeScript's parser never takes as a name, so not as that of
   # a type alias. Names such as `number`, `async` and `type` are no reserved
   # words there.
@@ -153,11 +161,13 @@ const
     "function", "if", "import", "in", "instanceof", "new", "null", "return", "super",
     "switch", "this", "throw", "true", "try", "typeof", "var", "void", "while", "with",
   ]
-  # What an operator run goes on with: not `/`, which starts a regular
-  # expression in `!/a/` and `=/a/`, nor `:`, which ends a ternary in `i++: j`,
-  # nor `<`, which opens an element or a type in `=><p>` and only starts an
-  # operator.
-  jsRunChars = opChars - {'/', ':', '<'}
+  # Operators of more than one character, besides those that start with a `/`
+  # or a `.`. A longer one comes before one that it starts with.
+  jsOperators = [
+    ">>>=", "===", "!==", "**=", "<<=", ">>=", ">>>", "&&=", "||=", "??=", "=>", "==",
+    "!=", "<=", ">=", "<<", ">>", "**", "++", "--", "&&", "||", "??", "?.", "+=", "-=",
+    "*=", "%=", "&=", "|=", "^=", "|>",
+  ]
   # Keywords after which `/` starts a regular expression.
   jsRegExpKeywords = [
     "await", "case", "debugger", "default", "delete", "do", "else", "in", "instanceof",
@@ -172,11 +182,11 @@ const
   # All words that start a statement, also those with a head of their own.
   jsStatementStarts =
     @jsStatementKeywords & @["class", "enum", "interface", "switch", "type"]
-  # What `braces` holds inside a TypeScript type, where a `<` never opens a
-  # JSX element.
+  # What `braces` holds inside a type, also Flow's in JavaScript, where a `<`
+  # never opens a JSX element.
   typeKinds = {'T', 'H', 'X', 'Q', 'A', 'a', 'P', 'G', 'K', 'y'}
   # Heads of declarations and statements waiting for their `{`.
-  headKinds = {'C', 'S', 'F', 'R'}
+  headKinds = {'C', 'E', 'S', 'F', 'R'}
   # What a parameter of a function type can start with, as TypeScript's
   # isUnambiguouslyStartOfFunctionType sees it, besides a name.
   paramStartChars = {'.', ')', '{', '['}
@@ -201,11 +211,44 @@ const
   # Ternaries, and one whose `:` may have been that of a return type.
   ternaryKinds = {'?', 'q'}
   # Braces holding members.
-  memberKinds = {'o', 'y', 'c'}
+  memberKinds = {'o', 'y', 'c', 'u'}
   # Words that go on a value from the line before.
   valueGoesOnWords = ["as", "in", "instanceof", "satisfies"]
-  # A `<` of TypeScript types.
+  # A `<` of types, also Flow's in JavaScript.
   angleKinds = {'A', 'a'}
+
+func operatorLen(buf: cstring, pos: int): int =
+  ## The length of the operator at `pos`; 1 for a character that starts none.
+  result = 1
+  for op in jsOperators:
+    var i = 0
+    while i < op.len and buf[pos + i] == op[i]:
+      inc i
+    if i == op.len:
+      result = i
+      break
+  if result > 1:
+    if buf[pos] == '?' and buf[pos + 1] == '.' and buf[pos + 2] in {'0' .. '9'}:
+      # A ternary before a number, as in `a?.5:b`.
+      result = 1
+    elif buf[pos] == '>' and buf[pos + result - 1] == '=' and buf[pos + result] == '>':
+      # The end of a type before an arrow, as in Flow's `(a): B<C>=> d`.
+      dec result
+
+func canBeName(id: string): bool =
+  ## Whether `id`, also a keyword or a word with a color of its own, may name
+  ## something.
+  id.len > 0 and id[0] notin {'0' .. '9'} and binarySearch(reservedWords, id) < 0
+
+func jsHolds*(s: JsLikeState): JsHolds =
+  ## What the `{` that left `s` is around.
+  if s.prev != jpOpenBrace or s.braces.len == 0:
+    return jhNone
+  case s.braces[^1]
+  of 'b', 's': jhStatements
+  of 'o', 'y', 'u': jhItems
+  of 'c': jhMembers
+  else: jhUnsure
 
 proc top(s: JsLikeState): char =
   ## The innermost open bracket; statements at the top level.
@@ -214,12 +257,15 @@ proc top(s: JsLikeState): char =
   else:
     'b'
 
-proc setPrev(s: var JsLikeState, prev: JsPrev, word = "", closed = '\0') =
+proc setPrev(
+    s: var JsLikeState, prev: JsPrev, word = "", closed = '\0', role = nrOther
+) =
   ## Record the token just lexed. Every field is set, so that a line's state
   ## holds nothing of a token before.
   s.prev = prev
   s.prevWord = word
   s.prevClosed = closed
+  s.prevRole = role
 
 proc popWhile(s: var JsLikeState, kinds: set[char]) =
   while s.braces.len > 0 and s.braces[^1] in kinds:
@@ -229,7 +275,7 @@ proc closeBracket(s: var JsLikeState, kinds: set[char]): char {.discardable.} =
   ## Close the innermost bracket of `kinds`, with any ternary and (for a
   ## brace) any bracket left open inside it. Returns the bracket closed, or
   ## '\0'. A type or a `<` of one left open inside it ends too, and so do a
-  ## head and a label that never got their `{` or `:`.
+  ## head and a `case` that never got their `{` or `:`.
   if kinds * jsBraceKinds == {}:
     s.popWhile({'L'} + ternaryKinds + angleKinds + typeMarkers + headKinds - kinds)
   else:
@@ -242,7 +288,7 @@ proc closeBracket(s: var JsLikeState, kinds: set[char]): char {.discardable.} =
     s.braces.setLen(s.braces.len - 1)
 
 proc inLabelHead(s: JsLikeState): bool =
-  ## Between `case`, `default` or a statement label and its `:`.
+  ## Between `case` or `default` and its `:`.
   s.top == 'L'
 
 proc awaitsColon(s: JsLikeState): bool =
@@ -257,6 +303,29 @@ proc awaitsColon(s: JsLikeState): bool =
 proc atStatementStart(s: JsLikeState): bool =
   s.prev in {jpStart, jpSemicolon, jpCloseBrace, jpLabelColon} or
     (s.prev == jpOpenBrace and s.top in statementKinds)
+
+proc atLabel(s: JsLikeState, anew: bool): bool =
+  ## Whether a name before a `:` here is a label, also that of the statement
+  ## of an `if (a)` or an `else`. `anew`: a line with no `;` before it starts a
+  ## statement here.
+  s.top in statementKinds and (
+    anew or s.atStatementStart or s.prev == jpCloseParen or
+    (s.prev == jpKeyword and s.prevWord in ["do", "else"])
+  )
+
+proc declaresName(s: JsLikeState): bool =
+  ## Whether a name before a `:` here is a declared variable with a type.
+  s.prev == jpComma or
+    (s.prev == jpKeyword and s.prevWord in ["const", "let", "using", "var"])
+
+proc nameRole(s: JsLikeState, anew: bool): JsNameRole =
+  ## What a `:` after a name here would make of it. `anew` as for `atLabel`.
+  if s.top notin statementKinds or s.prev == jpDot or s.declaresName:
+    nrOther
+  elif s.atLabel(anew):
+    nrLabel
+  else:
+    nrUnsure
 
 proc atMemberStart(s: JsLikeState): bool =
   ## Whether a name here starts a member of an object, a class or a type
@@ -295,19 +364,82 @@ proc endsValue(s: JsLikeState): bool =
     true
   of jpKeyword:
     # A keyword that can be a name, as `type` in `type as T`.
-    binarySearch(reservedWords, s.prevWord) < 0 and
-      s.prevWord notin ["await", "let", "yield"]
+    s.prevWord.canBeName and
+      s.prevWord notin ["await", "let", "module", "namespace", "yield"]
   else:
     false
 
 proc inDeclarationHead(s: JsLikeState): bool =
   ## After the name in the head of a class, an interface or a function, or
-  ## after `function`, where a `<` opens type parameters or arguments.
-  s.top in {'C', 'F'} and
-    (s.prev == jpValue or (s.prev == jpKeyword and s.prevWord == "function"))
+  ## after a `function` or `class` with no name, where a `<` opens type
+  ## parameters or arguments. A class may extend a call or an index.
+  s.top in {'C', 'F'} and (
+    s.prev == jpValue or (s.prev == jpKeyword and s.prevWord in ["function", "class"]) or
+    (s.top == 'C' and s.prev in {jpCloseParen, jpCloseBracket})
+  )
 
-proc openBraceKind(s: var JsLikeState): char =
+proc atDeclaredName(s: JsLikeState, id: string): bool =
+  ## Whether the word `id` stands where the head of a declaration has its name
+  ## or that of a type it is based on.
+  let afterWord = if s.prev == jpKeyword: s.prevWord else: ""
+  case s.top
+  of 'F':
+    afterWord == "function"
+  of 'E':
+    afterWord == "enum"
+  of 'C':
+    # An `implements` starts its clause, as in `class implements B {`.
+    id != "implements" and (
+      s.prev == jpComma or afterWord in ["class", "interface", "extends", "implements"]
+    )
+  else:
+    false
+
+proc isName(s: JsLikeState, id, next: string, tsMode, isKey, casts, anew: bool): bool =
+  ## Whether the word `id`, which may be a keyword, names something here.
+  ## `next`: the word after it on the same line. `isKey`: a `:` that nothing
+  ## before it waits for comes next. `casts`: a value that an `as` or a
+  ## `satisfies` casts is before it. `anew`: a line with no `;` before it
+  ## starts a statement here.
+  if not id.canBeName:
+    return false
+  if isKey and s.top in statementKinds:
+    # A label or a variable with a type.
+    return true
+  if s.atDeclaredName(id):
+    return true
+  let startsType = s.top in typeKinds and not s.completesType
+  case id
+  of "is":
+    startsType
+  of "asserts":
+    startsType and next != "this" and not next.canBeName
+  of "abstract":
+    startsType and next != "new"
+  of "interface":
+    # TypeScript's parser takes a declaration's name only on the same line.
+    not next.canBeName
+  of "module", "namespace":
+    # A variable, as in `namespace as T`, or before a string, as in
+    # `declare module "a" {`.
+    not (
+      next.canBeName and (
+        s.atStatementStart or (anew and s.top in statementKinds) or
+        (s.prev == jpKeyword and s.prevWord in ["declare", "export"])
+      )
+    )
+  of "as", "satisfies":
+    # As in `as ? a : b`.
+    tsMode and s.top notin typeKinds and not casts
+  else:
+    false
+
+proc openBraceKind(s: var JsLikeState, startsLine: bool): char =
   ## What a `{` opens, from the token before it.
+  if s.prev == jpUnsureColon:
+    # A block has no type before it.
+    s.popWhile({'T'})
+    return 'i'
   if s.top in typeKinds:
     return 'y'
   if s.top in headKinds:
@@ -315,6 +447,7 @@ proc openBraceKind(s: var JsLikeState): char =
     result =
       case s.top
       of 'C': 'c'
+      of 'E': 'u'
       of 'S': 's'
       else: 'b'
     s.braces.setLen(s.braces.len - 1)
@@ -330,7 +463,12 @@ proc openBraceKind(s: var JsLikeState): char =
   of jpKeyword:
     # `return {` and `const {` open objects; `else {`, `static {` and a
     # TypeScript `): void {` open statements.
-    if binarySearch(jsExpressionKeywords, s.prevWord) > -1: 'o' else: 'b'
+    if startsLine and s.prevWord in ["return", "yield"]:
+      'b' # A line break ends these.
+    elif binarySearch(jsExpressionKeywords, s.prevWord) > -1:
+      'o'
+    else:
+      'b'
   of jpCloseAngle:
     # `<T>{` asserts the type of an object; `m(): A<T> {` is a body.
     if s.prevClosed == 'a': 'o' else: 'b'
@@ -342,10 +480,9 @@ proc noteMember(s: var JsLikeState, id: string) =
   ## with an empty `id`.
   s.setPrev(jpMember, if binarySearch(jsModifiers, id) > -1: id else: "")
 
-proc noteKeyword(s: var JsLikeState, id: string, tsMode, nameFollows, casts: bool) =
-  ## `nameFollows`: a name comes next on the same line, as one does after
-  ## the `type` of an alias. `casts`: a value that an `as` or a `satisfies`
-  ## casts is before it.
+proc noteKeyword(s: var JsLikeState, id: string, tsMode, nameFollows: bool) =
+  ## Record the keyword `id`, which names nothing here. `nameFollows`: a name
+  ## comes next on the same line, as one does after the `type` of an alias.
   if binarySearch(jsStatementKeywords, id) > -1:
     # A statement right in a head: the head never got its `{`.
     s.popWhile(headKinds)
@@ -360,13 +497,11 @@ proc noteKeyword(s: var JsLikeState, id: string, tsMode, nameFollows, casts: boo
   elif id == "extends" and s.top in typeKinds:
     s.braces.add 'X'
   elif tsMode and id in ["as", "satisfies"] and s.top notin typeKinds:
-    if not casts:
-      # A name, as in `as ? a : b`.
-      s.setPrev(jpValue)
-      return
     s.braces.add 'T'
-  elif id in ["class", "enum", "interface"]:
+  elif id in ["class", "interface"]:
     s.braces.add 'C'
+  elif id == "enum":
+    s.braces.add 'E'
   elif id == "function":
     s.braces.add 'F'
   elif id == "switch":
@@ -413,7 +548,11 @@ proc notePunctuation(
     # A `<` still open was none of a type, whose members a `;` ends in a `{`.
     s.popWhile(ternaryKinds + angleKinds + typeMarkers + headKinds)
   of ':':
-    next = jpColon
+    next =
+      case s.prevRole
+      of nrLabel: jpLabelColon
+      of nrUnsure: jpUnsureColon
+      of nrOther: jpColon
     var ends = false # The `:` is that of a ternary ended already
     if s.top == 'q':
       # As TypeScript takes it: a second `:` makes the one before that of a
@@ -422,7 +561,7 @@ proc notePunctuation(
       ends = s.top notin {'?', 'L'}
     let closedParams = if s.prev == jpCloseParen: s.prevClosed else: '\0'
     let returns = s.top == '?' and closedParams == 'p'
-    if ends:
+    if ends or next == jpLabelColon:
       discard
     elif s.top == '?' and closedParams == 'v':
       # Of the ternary, or of the return type of an arrow function.
@@ -433,10 +572,16 @@ proc notePunctuation(
     elif s.inLabelHead:
       s.braces.setLen(s.braces.len - 1)
       next = jpLabelColon
-    elif tsMode and (
-      returns or
-      s.top in statementKinds + parenKinds + squareKinds + {'y', 'c', 'P', 'K', 'R'} or
-      (s.top in {'o', 'e'} and s.prev == jpCloseParen)
+    elif (
+      tsMode and (
+        returns or
+        s.top in statementKinds + parenKinds + squareKinds + {'y', 'c', 'P', 'K', 'R'} or
+        (s.top in {'o', 'e'} and s.prev == jpCloseParen)
+      )
+    ) or (
+      # In JavaScript, only where nothing but Flow has a `:`.
+      not tsMode and
+      (s.top in {'y', 'c', 'P', 'K', 'R'} or (s.top == 'o' and s.prev == jpCloseParen))
     ):
       # A type annotation: of a variable, a member, a parameter, a return
       # value or a tuple label.
@@ -458,6 +603,11 @@ proc noteOperator(s: var JsLikeState, buf: cstring, start, len: int, tsMode: boo
   ):
     # Of a generator: its name or parameters still come.
     return
+  if not tsMode and len == 1 and buf[start] == '*' and s.top in typeKinds and
+      not s.completesType:
+    # Flow's type that stands for any.
+    s.setPrev(jpValue)
+    return
   var closesAngle = true
   for i in start ..< start + len:
     if buf[i] != '>':
@@ -474,6 +624,8 @@ proc noteOperator(s: var JsLikeState, buf: cstring, start, len: int, tsMode: boo
       {':', ',', ')'}
     else:
       {}
+  # Flow's `?C`, unless it is the `?` of a conditional type.
+  let isMaybe = not tsMode and s.top in typeKinds
   let isOptional =
     tsMode and len == 1 and buf[start] == '?' and (
       (s.top in typeKinds and s.top != 'X') or
@@ -500,12 +652,13 @@ proc noteOperator(s: var JsLikeState, buf: cstring, start, len: int, tsMode: boo
       jpArrow
     elif len == 2 and buf[start] == '?' and buf[start + 1] == '.':
       jpDot
-    elif len == 1 and buf[start] == '?' and s.top == 'X':
-      # A conditional type.
+    elif len == 1 and buf[start] == '?' and s.top == 'X' and (tsMode or s.completesType):
+      # A conditional type, not Flow's `extends ?B`.
       s.braces[^1] = 'Q'
       jpOperator
-    elif buf[start] == '?' and (len == 1 or buf[start + 1] != '?') and not isOptional:
-      # A ternary, also in a JavaScript run such as `?-`.
+    elif buf[start] == '?' and (len == 1 or buf[start + 1] != '?') and not isOptional and
+      not isMaybe:
+      # A ternary.
       s.braces.add '?'
       jpQuestion
     elif isOptional and s.prev == jpMember:
@@ -616,9 +769,9 @@ proc setCssTag(s: var JsLikeState, step: CssTagStep) =
     s.cssTagAngles = 0
 
 proc countCssTagAngles(g: var GeneralTokenizer) =
-  ## Follow the type arguments of a tag over the operator just lexed. The
-  ## lexer joins an angle bracket with the operator after it, as `<$` in
-  ## `<$P>` and `>|` in `<A<B>|C>`. The `>` of `=>` is none.
+  ## Follow the type arguments of a tag over the operator just lexed, which
+  ## may hold more than one angle bracket, as the `>>` of `<A<B>>`. The `>`
+  ## of `=>` is none.
   let s = addr g.lang.jslike
   for i in g.start ..< g.start + g.length:
     if g.buf[i] == '<':
@@ -808,6 +961,16 @@ func startsMemberAt(g: GeneralTokenizer, pos: int, anew, typeEnded: bool): bool 
         return false
   true
 
+func wordAfter(g: GeneralTokenizer, pos: int): string =
+  ## The word after `pos` on the same line, past blanks and comments; empty for
+  ## none.
+  var p = pos
+  g.skipTrivia(p)
+  while g.buf[p] in jsxNameStart + {'0' .. '9'}:
+    result.add g.buf[p]
+    inc p
+  noteLookahead(g.buf, pos, p)
+
 func opensTypeArgs(g: GeneralTokenizer, pos: int): bool =
   ## Whether the `<` at `pos`, after a value, opens type arguments: as in
   ## TypeScript's parser, by what is in them and after their `>`. When they go
@@ -882,26 +1045,25 @@ func opensTypeArgs(g: GeneralTokenizer, pos: int): bool =
 
 proc angleOpens(g: GeneralTokenizer, pos: int, tsMode, jsx, startsMember: bool): char =
   ## What the `<` at `pos` opens: `A` or `a` TypeScript type parameters or
-  ## arguments, `<` a JSX element, or '\0' for neither. A `<` after a value in
+  ## arguments, also Flow's in JavaScript, `<` a JSX element, or '\0' for neither. A `<` after a value in
   ## an expression is the last, except right in a ternary, which a `,` in type
   ## arguments read as a comparison would end.
   template s(): untyped =
     g.lang.jslike
 
-  if tsMode and s.top in typeKinds and not s.completesType:
+  if s.top in typeKinds and not s.completesType:
     # The type parameters that start a function type.
     return 'a'
-  if tsMode and (
-    s.top in typeKinds or s.inDeclarationHead or startsMember or s.prev == jpMember or
-    (s.prev == jpKeyword and s.prevWord == "new")
-  ):
+  if s.top in typeKinds or s.inDeclarationHead or s.prev == jpMember or
+      (tsMode and (startsMember or (s.prev == jpKeyword and s.prevWord == "new"))):
     # In a type, after the name of a class, an interface, a function or a
-    # method, a call signature, or a constructor type.
+    # method, a call signature, or a constructor type. In JavaScript they are
+    # Flow's: nothing is compared there.
     return 'A'
   # After `async`, the type parameters of an async arrow function.
   let afterAsync = tsMode and s.prev == jpKeyword and s.prevWord == "async"
   if not (s.startsValue or afterAsync):
-    return if tsMode and s.top in ternaryKinds and g.opensTypeArgs(pos): 'A' else: '\0'
+    return if s.top in ternaryKinds and g.opensTypeArgs(pos): 'A' else: '\0'
   if not jsx:
     # A type assertion or the type parameters of an arrow function.
     return if tsMode: 'a' else: '\0'
@@ -1406,8 +1568,11 @@ proc cssTemplateNextToken(g: var GeneralTokenizer, tsMode, jsx: bool) =
 proc jsLikeNextToken*(g: var GeneralTokenizer, tsMode, jsx: bool) =
   ## Shared JavaScript/TypeScript tokenizer. `tsMode` enables the
   ## TypeScript-only lexing rules: the TypeScript keyword set, generic `<T>`
-  ## disambiguation, optional-property `?:` keys, and the `?`, `!` and `@`
-  ## (decorator) operators. `jsx` lexes JSX elements where a value starts.
+  ## where a value or a member starts, optional-property `?:` keys, and the
+  ## `?`, `!` and `@` (decorator) operators. Types are tracked in JavaScript
+  ## too, as Flow has them, but only where nothing else has a `<` or a `:`: see
+  ## `angleOpens` and `notePunctuation`. `jsx` lexes JSX elements where a value
+  ## starts.
 
   const
     hexChars = {'0' .. '9', 'A' .. 'F', 'a' .. 'f'}
@@ -1629,13 +1794,7 @@ proc jsLikeNextToken*(g: var GeneralTokenizer, tsMode, jsx: bool) =
     else:
       # Less-than, or type arguments after a value in an expression
       g.kind = gtOperator
-      if tsMode:
-        inc(pos)
-        while g.buf[pos] in jsRunChars + {'<'} - {'>'}:
-          inc(pos)
-      else:
-        while g.buf[pos] in jsRunChars + {'<'}:
-          inc(pos)
+      inc(pos, operatorLen(g.buf, pos))
   of '/':
     inc(pos)
     if g.buf[pos] == '/':
@@ -1708,6 +1867,9 @@ proc jsLikeNextToken*(g: var GeneralTokenizer, tsMode, jsx: bool) =
     while g.buf[pos] in symChars:
       add(id, g.buf[pos])
       inc(pos)
+    if g.start > 0 and g.buf[g.start - 1] == '#':
+      # A private name, as `#class`: none of the words looked for below.
+      id = ""
 
     # Check if this identifier is a key (followed by `:`, or in TS `?:`). The
     # lookahead must stay on the current line: scanning past `\n` would make
@@ -1715,9 +1877,9 @@ proc jsLikeNextToken*(g: var GeneralTokenizer, tsMode, jsx: bool) =
     # re-highlight (resuming from per-line states) can never observe.
     var isKey = false
     var tempPos = pos
-    # Skip spaces/tabs after identifier (same line only)
-    while g.buf[tempPos] in {' ', '\t'}:
-      inc(tempPos)
+    # Skip blanks and comments after the identifier (same line only)
+    g.skipTrivia(tempPos)
+    noteLookahead(g.buf, pos, tempPos)
     # Check if next non-whitespace character is colon (or, in TS, `?:`)
     if g.buf[tempPos] == ':':
       isKey = true
@@ -1752,29 +1914,39 @@ proc jsLikeNextToken*(g: var GeneralTokenizer, tsMode, jsx: bool) =
       g.kind = gtFunctionName
     else:
       g.kind = gtIdentifier
-    if g.kind == gtKey and kwKind == gtIdentifier and s[].atStatementStart and
-        s[].top in statementKinds:
-      # A label: its `:` is followed by a statement, as a `case` label's is.
-      s.braces.add 'L'
+    let
+      next =
+        if g.kind == gtKeyword or id == "type":
+          g.wordAfter(pos)
+        else:
+          ""
+      # An `as` that starts a line casts nothing, as in TypeScript's parser.
+      casts = (typeEnded or s[].endsValue) and not g.startsLine(g.start)
+      isFreeKey = isKey and s.prev != jpDot and not s[].awaitsColon
+      isName = s[].isName(id, next, tsMode, isFreeKey, casts, anew)
+      role = s[].nameRole(anew)
     if startsMember:
       # Not a keyword, as in `{ delete<T>() {} }`.
       s[].noteMember(id)
-    elif g.kind == gtKeyword:
-      var nameFollows = false
-      if id == "type":
-        var p = tempPos
-        var name = ""
-        while g.buf[p] in symChars:
-          name.add g.buf[p]
-          inc(p)
-        nameFollows =
-          name.len > 0 and name[0] notin {'0' .. '9'} and
-          binarySearch(reservedWords, name) < 0
-      # An `as` that starts a line casts nothing, as in TypeScript's parser.
-      let casts = (typeEnded or s[].endsValue) and not g.startsLine(g.start)
-      s[].noteKeyword(id, tsMode, nameFollows, casts)
+    elif id == "type" and s.prev == jpKeyword and s.prevWord in ["export", "import"] and
+        not next.canBeName:
+      # `import type {`, also Flow's in JavaScript, where `type` is no keyword:
+      # what comes next is as after the `import`.
+      discard
+    elif g.kind == gtKeyword and not isName:
+      s[].noteKeyword(id, tsMode, next.canBeName)
+    elif id == "of" and s[].top in parenKinds and s[].endsValue and
+        not (s.prev == jpCloseAngle and s.prevClosed == '\0'):
+      # That of a `for`: no name comes right after a value, but one does after a
+      # `>` that compares.
+      s[].setPrev(jpKeyword, id)
+    elif id == "is" and s[].top in typeKinds and s[].completesType:
+      # That of Flow's type guard in JavaScript, where `is` is no keyword.
+      s[].setPrev(jpKeyword, id)
     else:
-      s[].setPrev(jpValue, if binarySearch(jsModifiers, id) > -1: id else: "")
+      s[].setPrev(
+        jpValue, if binarySearch(jsModifiers, id) > -1: id else: "", role = role
+      )
   of '0':
     inc(pos)
     case g.buf[pos]
@@ -1946,46 +2118,24 @@ proc jsLikeNextToken*(g: var GeneralTokenizer, tsMode, jsx: bool) =
     else:
       g.kind = gtPunctuation
   of '?':
-    if tsMode:
-      inc(pos)
-      if g.buf[pos] == '.':
-        # Optional chaining
-        inc(pos)
-        g.kind = gtOperator
-      elif g.buf[pos] == '?':
-        # Nullish coalescing
-        inc(pos)
-        g.kind = gtOperator
+    g.kind = gtOperator
+    # What comes after the `?` of a Flow type is a token of its own.
+    inc(
+      pos,
+      if not tsMode and g.lang.jslike.top in typeKinds:
+        1
       else:
-        # Ternary or optional property
-        g.kind = gtOperator
-    else:
-      # JavaScript: consume the maximal operator run (as the generic operator
-      # branch below would).
-      g.kind = gtOperator
-      while g.buf[pos] in jsRunChars:
-        inc(pos)
+        operatorLen(g.buf, pos),
+    )
   of '!':
-    if tsMode:
-      inc(pos)
-      if g.buf[pos] == '=':
-        inc(pos)
-        if g.buf[pos] == '=':
-          inc(pos)
-        g.kind = gtOperator
-      else:
-        # Non-null assertion or negation
-        g.kind = gtOperator
-    else:
-      g.kind = gtOperator
-      while g.buf[pos] in jsRunChars:
-        inc(pos)
+    g.kind = gtOperator
+    inc(pos, operatorLen(g.buf, pos))
   of '{':
     inc(pos)
     if g.lang.jslike.braceDepthStack.len > 0:
       inc(g.lang.jslike.braceDepthStack[^1])
     g.kind = gtPunctuation
-    g.lang.jslike.braces.add g.lang.jslike.openBraceKind
+    g.lang.jslike.braces.add g.lang.jslike.openBraceKind(g.startsLine(g.start))
     g.lang.jslike.setPrev(jpOpenBrace)
   of '}':
     inc(pos)
@@ -2024,8 +2174,7 @@ proc jsLikeNextToken*(g: var GeneralTokenizer, tsMode, jsx: bool) =
         g.kind = gtOperator
     else:
       g.kind = gtOperator
-      while g.buf[pos] in jsRunChars:
-        inc(pos)
+      inc(pos)
   of '\0':
     g.kind = gtEof
   of '>':
@@ -2037,13 +2186,16 @@ proc jsLikeNextToken*(g: var GeneralTokenizer, tsMode, jsx: bool) =
       g.lang.jslike.prevClosed = g.lang.jslike.closeBracket(angleKinds)
     else:
       g.lang.jslike.prevClosed = '\0'
-      while g.buf[pos] in jsRunChars:
-        inc(pos)
+      inc(pos, operatorLen(g.buf, pos))
   else:
     if g.buf[pos] in opChars:
       g.kind = gtOperator
-      while g.buf[pos] in jsRunChars:
-        inc(pos)
+      if g.lang.jslike.top in typeKinds:
+        # Each mark of a type is a token of its own, as in Flow's `A<B|*>`, but
+        # that of a function type.
+        inc(pos, if g.buf[pos] == '=' and g.buf[pos + 1] == '>': 2 else: 1)
+      else:
+        inc(pos, operatorLen(g.buf, pos))
     else:
       inc(pos)
       g.kind = gtNone
