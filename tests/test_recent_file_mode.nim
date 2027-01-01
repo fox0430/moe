@@ -17,34 +17,13 @@
 #                                                                              #
 #[############################################################################]#
 
-import std/[unittest, os, options]
+import std/[unittest, os, options, tempfiles]
 import pkg/results
-import ../src/moepkg/recent_file_mode
+import ../src/moepkg/[buffer, recent_file_mode]
 
 suite "RecentFileMode - State creation":
   test "newRecentFileModeState creates empty state":
-    let state = newRecentFileModeState()
-    check state.items.len == 0
-    check state.selectedIndex == 0
-
-  test "len returns 0 for empty state":
-    let state = newRecentFileModeState()
-    check state.len == 0
-
-  test "isEmpty returns true for empty state":
-    let state = newRecentFileModeState()
-    check state.isEmpty == true
-
-  test "isEmpty returns false when files exist":
-    let state = newRecentFileModeState()
-    state.items.add RecentFileEntry(path: "/file.txt")
-    check state.isEmpty == false
-
-  test "len returns correct count":
-    let state = newRecentFileModeState()
-    state.items.add RecentFileEntry(path: "/file1.txt")
-    state.items.add RecentFileEntry(path: "/file2.txt")
-    check state.len == 2
+    check newRecentFileModeState().items.len == 0
 
   test "getRecentUsedXbelPath returns correct path":
     let path = getRecentUsedXbelPath()
@@ -143,71 +122,41 @@ suite "RecentFileMode - XBEL parsing":
     check files.len == 1
     check files[0] == "/home/user/file.txt"
 
-suite "RecentFileMode - Selection":
-  test "getSelectedPath returns none for empty state":
+suite "RecentFileMode - Listing":
+  test "a row for each file, with a line break in a path taking no second one":
     let state = newRecentFileModeState()
-    check state.getSelectedPath.isNone
+    state.items = @[
+      RecentFileEntry(path: "/dir/two\nrows.txt"), RecentFileEntry(path: "/dir/b.txt")
+    ]
 
-  test "getSelectedPath returns selected file path":
+    let listing = state.createRecentFileTextBuffer()
+
+    check listing.readOnly
+    check listing.len == 2
+    check listing.getLine(0) == "/dir/two rows.txt"
+    check listing.getLine(1) == "/dir/b.txt"
+    check state.entryAt(0).get.path == "/dir/two\nrows.txt"
+    check state.entryAt(1).get.path == "/dir/b.txt"
+    check state.entryAt(2).isNone
+
+  test "the empty row of an empty list is no file":
     let state = newRecentFileModeState()
-    state.items.add RecentFileEntry(path: "/path/to/file1.txt")
-    state.items.add RecentFileEntry(path: "/path/to/file2.txt")
-    state.selectedIndex = 1
-
-    let selected = state.getSelectedPath
-    check selected.isSome
-    check selected.get == "/path/to/file2.txt"
-
-  test "getSelectedPath returns none for out of range index":
-    let state = newRecentFileModeState()
-    state.items.add RecentFileEntry(path: "/path/to/file.txt")
-    state.selectedIndex = 5
-
-    check state.getSelectedPath.isNone
-
-suite "RecentFileMode - File existence":
-  setup:
-    let testDir = getTempDir() / "moe_recentfile_exist_test"
-    createDir(testDir)
-
-  teardown:
-    removeDir(testDir)
-
-  test "selectedFileExists returns false for empty state":
-    let state = newRecentFileModeState()
-    check state.selectedFileExists == false
-
-  test "selectedFileExists returns true when file exists":
-    let testFile = testDir / "existing.txt"
-    writeFile(testFile, "test content")
-
-    let state = newRecentFileModeState()
-    state.items.add RecentFileEntry(path: testFile)
-
-    check state.selectedFileExists == true
-
-  test "selectedFileExists returns false when file does not exist":
-    let state = newRecentFileModeState()
-    state.items.add RecentFileEntry(path: testDir / "nonexistent.txt")
-
-    check state.selectedFileExists == false
+    check state.createRecentFileTextBuffer().len == 1
+    check state.entryAt(0).isNone
 
 suite "RecentFileMode - loadRecentFiles":
-  test "loadRecentFiles handles system xbel file":
-    let state = newRecentFileModeState()
-    let result = state.loadRecentFiles()
+  test "loadRecentFiles replaces the entries with the recorded ones":
+    let
+      home = createTempDir("moe_recentfile_home", "")
+      origHome = getEnv("HOME")
+      state = newRecentFileModeState()
+    putEnv("HOME", home)
+    defer:
+      putEnv("HOME", origHome)
+      removeDir(home)
+    createDir(home / ".local" / "share")
+    writeFile(getRecentUsedXbelPath(), """<bookmark href="file:///new/file.txt">""")
+    state.items = @[RecentFileEntry(path: "/old/file.txt")]
 
-    check result.isOk
-    check state.selectedIndex == 0
-
-  test "loadRecentFiles resets state on success":
-    let state = newRecentFileModeState()
-    state.items.add RecentFileEntry(path: "/old/file.txt")
-    state.selectedIndex = 5
-
-    let result = state.loadRecentFiles()
-
-    let xbelPath = getRecentUsedXbelPath()
-    if fileExists(xbelPath):
-      check result.isOk
-      check state.selectedIndex == 0
+    check state.loadRecentFiles().isOk
+    check state.items == @[RecentFileEntry(path: "/new/file.txt")]

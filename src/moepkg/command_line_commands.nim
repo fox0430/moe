@@ -1153,11 +1153,10 @@ const CommandLineCommandTable*: seq[CommandLineCommandSpec] = @[
   ),
   CommandLineCommandSpec(
     name: "recent",
-    completionDescription: "Open recent file selection mode (Only supported on Linux)",
+    completionDescription: "Open the recent files (Only supported on Linux)",
     helpEntries: @[
       HelpEntry(
-        syntax: "recent",
-        description: "Open recent file selection mode (Only supported on Linux)",
+        syntax: "recent", description: "Open the recent files (Only supported on Linux)"
       )
     ],
     action: some(claRecentFile),

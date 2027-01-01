@@ -39,7 +39,6 @@ type
     Replace
     Command
     Filer
-    RecentFile
     Debug
     Config
     References
@@ -97,7 +96,6 @@ proc modeStateKind*(mode: EditorMode): ModeStateKind =
   of EditorMode.References: mskReferences
   of EditorMode.DocumentSymbol: mskDocumentSymbol
   of EditorMode.CallHierarchy: mskCallHierarchy
-  of EditorMode.RecentFile: mskRecentFile
   of EditorMode.Terminal: mskTerminal
   else: mskNone
 
@@ -170,8 +168,6 @@ proc modeLabel*(m: EditorMode, resumes = none(EditorMode)): string =
     "COMMAND"
   of EditorMode.Filer:
     "FILER"
-  of EditorMode.RecentFile:
-    "RECENT"
   of EditorMode.Debug:
     "DEBUG"
   of EditorMode.Config:
@@ -196,6 +192,7 @@ proc viewLabel*(kind: ModeStateKind): string =
   of mskBookmarkManager: "BOOKMARKS"
   of mskBackupManager: "BACKUPS"
   of mskRecoveryManager: "RECOVERY"
+  of mskRecentFile: "RECENT"
   of mskDiffViewer: "DIFF"
   else: ""
 

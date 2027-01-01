@@ -118,7 +118,7 @@ type
     statusLineDiffViewerModeLabel
     statusLineDiffViewerModeInactive
 
-    # Status line - Recent file mode
+    # Status line - Recent files
     statusLineRecentFileMode
     statusLineRecentFileModeLabel
     statusLineRecentFileModeInactive
@@ -514,11 +514,11 @@ const
     EditorColorPairIndex.statusLineDiffViewerModeInactive:
       "Status line in the diff viewer (inactive)",
     EditorColorPairIndex.statusLineRecentFileMode:
-      "Status line in Recent file mode (active)",
+      "Status line in the recent files (active)",
     EditorColorPairIndex.statusLineRecentFileModeLabel:
-      "Status line mode label in Recent file mode",
+      "Status line mode label in the recent files",
     EditorColorPairIndex.statusLineRecentFileModeInactive:
-      "Status line in Recent file mode (inactive)",
+      "Status line in the recent files (inactive)",
     EditorColorPairIndex.statusLineDebugMode: "Status line in Debug mode (active)",
     EditorColorPairIndex.statusLineDebugModeLabel:
       "Status line mode label in Debug mode",
@@ -753,7 +753,7 @@ const
     EditorColorPairIndex.diffViewerAddedLineBg: "Diff viewer: added line background",
     EditorColorPairIndex.diffViewerDeletedLineBg: "Diff viewer: deleted line background",
     EditorColorPairIndex.diffViewerFiller: "Diff viewer: empty filler for side-by-side",
-    EditorColorPairIndex.recentFileMissing: "Recent file mode: missing file entry",
+    EditorColorPairIndex.recentFileMissing: "Recent files: missing file entry",
     EditorColorPairIndex.debugViewerSectionHeader: "Debug viewer: section header",
     EditorColorPairIndex.referencesViewerHeader: "References viewer: header",
     EditorColorPairIndex.documentSymbolViewerHeader: "Document symbol viewer: header",

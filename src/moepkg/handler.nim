@@ -55,7 +55,6 @@ import
   path_key,
   macro_recording,
   visible_rows,
-  viewer_mode,
   frontend_input,
   hover_popup,
   fold_open,
@@ -177,89 +176,6 @@ proc handleRenameModeKeyCombo(e: Editor, keyCombo: KeyCombo): bool =
     if e.state.editPrompt(e.activeBuffer, keyCombo, @[]) == leBeep:
       e.state.beep()
   true
-
-proc handleRecentFileModeKeyCombo(e: Editor, keyCombo: KeyCombo): bool =
-  ## Handle a KeyCombo in Recent File mode.
-  # Get viewport height for the recent file list
-  # Reserve: status line + 1 line for title
-  let viewportHeight =
-    max(0, e.viewport.height - e.steadyReservedLines(e.activeWindow) - 1)
-
-  let activeWin = e.activeWindow
-  if activeWin.modeState.kind != mskRecentFile:
-    return true
-
-  let r = e.handlerManager.handleRecentFileMode(
-    activeWin.modeState.recentFile, viewportHeight, keyCombo
-  )
-
-  case r.kind
-  of hrRecentFileQuit:
-    return e.processResult(r, e.activeBuffer())
-  of hrRecentFileOpenFile:
-    let filePath = r.recentFilePath
-    if not fileExists(filePath):
-      logError("handler", "File not found: " & filePath)
-      e.state.statusMessage = "File not found: " & filePath
-      return true
-    discard e.leaveViewerModeForJump(mskRecentFile)
-    # Open the file in the now-active window
-    let editResult = e.editFile(filePath)
-    if editResult.isErr:
-      logError("handler", "Failed to open file: " & editResult.error)
-      e.state.statusMessage = "Error: " & editResult.error
-    else:
-      e.state.statusMessage = "Opened: " & filePath
-    return true
-  of hrHandled, hrUnhandled:
-    discard # Fall through to overlay/mode transition handling
-  of hrError:
-    e.state.statusMessage = r.errorMessage
-  of hrQuit, hrCloseWindow, hrGotoLine, hrVSplit, hrHSplit, hrNew, hrVnew, hrEnew,
-      hrEdit, hrSetBoolOption, hrSetIntOption, hrSetFloatOption, hrSetChoiceOption,
-      hrToggleBoolOption, hrShowOption, hrClearSearchHighlight, hrSave, hrSaveAll,
-      hrSaveAndQuit, hrSaveAllAndQuit, hrBufferNext, hrBufferPrev, hrBufferFirst,
-      hrBufferLast, hrBuffer, hrJumpToBuffer, hrBufferDelete, hrStripWhitespace,
-      hrFilerOpenFile, hrFilerOpenFileVSplit, hrFilerOpenFileHSplit, hrFilerDeleteFile,
-      hrFilerShowInfo, hrFilerQuit, hrEnterFiler, hrLogViewerQuit, hrLogViewerRefresh,
-      hrEnterLogViewer, hrViewerQuit, hrHelpViewerQuit, hrEnterHelpViewer, hrQuickRun,
-      hrBufferManagerSelectBuffer, hrBufferManagerDeleteBuffer, hrBufferManagerQuit,
-      hrEnterBufferManager, hrBookmarkManagerJump, hrBookmarkManagerDelete,
-      hrBookmarkManagerQuit, hrEnterBookmarkManager, hrBackupManagerRestore,
-      hrBackupManagerDelete, hrBackupManagerOpenDiff, hrBackupManagerRefresh,
-      hrBackupManagerQuit, hrEnterBackupManager, hrRecoveryManagerRestore,
-      hrRecoveryManagerToggleReviewed, hrRecoveryManagerDiscard,
-      hrRecoveryManagerRefresh, hrRecoveryManagerQuit, hrEnterRecoveryManager,
-      hrDiffViewerQuit, hrDiffViewerToggleView, hrDiffViewerToggleWord, hrRecentFile,
-      hrNextWindow, hrPrevWindow, hrMoveWindowLeft, hrMoveWindowDown, hrMoveWindowUp,
-      hrMoveWindowRight, hrMaximizeWindowHeight, hrIncreaseWindowHeight,
-      hrDecreaseWindowHeight, hrIncreaseWindowWidth, hrDecreaseWindowWidth,
-      hrEqualizeWindows, hrSwapWindow, hrLspGotoDefinition, hrLspGotoDeclaration,
-      hrLspFindReferences, hrLspDocumentSymbol, hrLspCodeLensExecute,
-      hrLspCallHierarchyIncoming, hrLspCallHierarchyOutgoing, hrLspTypeDefinition,
-      hrLspImplementation, hrLspHover, hrLspRename, hrLspSelectionRange,
-      hrLspDocumentLink, hrShellCommand, hrFilter, hrBackground, hrJumpList, hrChanges,
-      hrRegisters, hrVersion, hrChangeDir, hrPrintWorkingDir, hrBuild, hrDebug,
-      hrDebugViewerQuit, hrConfig, hrConfigQuit, hrConfigSaveConfig, hrPutConfigFile,
-      hrTheme, hrLspLog, hrLspFormat, hrLspRestart, hrLspFold, hrLspExecuteCommand,
-      hrSubstitute, hrSubstituteNoMatch, hrDeleteLines, hrMan, hrReferencesQuit,
-      hrReferencesJumpTo, hrDocumentSymbolQuit, hrDocumentSymbolJumpTo,
-      hrCallHierarchyQuit, hrCallHierarchyJumpTo, hrCallHierarchyRequestIncoming,
-      hrCallHierarchyRequestOutgoing, hrEnterTerminal, hrSwitchTerminal, hrTerminalQuit,
-      hrExecCommand, hrOnlyWindow, hrTabNew, hrTabPage, hrEnterFileTree,
-      hrFileTreeOpenFile, hrFileTreeQuit, hrOpenUri, hrCquit, hrConflictNext,
-      hrConflictPrev, hrMapAdd, hrMapRemove, hrMapClear, hrMapList, hrPlaybackMacro,
-      hrRepeatInsert, hrUndo, hrRedo, hrJobs, hrPickerEnter, hrPickerOpen,
-      hrSetSyntaxLanguage:
-    discard # Not expected from RecentFile mode handler
-
-  # Route overlay/mode transitions through processResult so a viewer target
-  # gets its real entry replayed, not a bare setMode. Only hrHandled carries
-  # either transition.
-  if r.kind == hrHandled:
-    return e.processResult(r, e.activeBuffer())
-
-  return true
 
 proc handleDebugModeKeyCombo(e: Editor, keyCombo: KeyCombo): bool =
   ## Handle a KeyCombo in Debug mode.
@@ -1635,8 +1551,8 @@ proc dispatchPrompts(e: Editor, keyCombo: KeyCombo): Option[ReplayOutcome] =
 
 proc dispatchFrontLayers(e: Editor, keyCombo: KeyCombo): Option[ReplayOutcome] =
   ## The layers in front of the mode handlers, which run a key the mappings
-  ## have had: the overlays, Debug mode, a viewer's Ctrl-W and Recent File
-  ## mode. `none` falls through to the mode handlers.
+  ## have had: the overlays, Debug mode and a viewer's Ctrl-W. `none` falls
+  ## through to the mode handlers.
   # The command and search lines and a picker report how their Enter went
   # themselves.
   let line =
@@ -1660,9 +1576,6 @@ proc dispatchFrontLayers(e: Editor, keyCombo: KeyCombo): Option[ReplayOutcome] =
   if handled.isNone:
     # Ctrl-W window commands for special/viewer modes
     handled = e.handleSpecialModeWindowCommandKeyCombo(keyCombo)
-  if handled.isNone and e.state.mode == EditorMode.RecentFile:
-    # Handle Recent File mode input (after Ctrl-W window commands)
-    handled = some(e.handleRecentFileModeKeyCombo(keyCombo))
   if handled.isNone:
     return none(ReplayOutcome)
   if not handled.get:

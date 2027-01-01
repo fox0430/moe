@@ -39,6 +39,7 @@ from ../buffer_manager import entryAt
 from ../bookmark_manager import entryAt
 from ../backup_manager import entryAt
 from ../recovery_manager import entryAt
+from ../recent_file_mode import entryAt
 import ../types/editor_types
 export handler_types
 
@@ -271,6 +272,21 @@ proc refreshCopies(
     kind: nmrListingResult, listingResult: HandlerResult(kind: hrRecoveryManagerRefresh)
   )
 
+proc openRecentFile(
+    handler: NormalModeHandler, buffer: TextBuffer, state: EditorState, cmd: Command
+): NormalModeResult =
+  # A closed fold shows its first row.
+  let
+    row = buffer.foldStart(state.cursor.line)
+    entry = state.activeWindow.modeState.recentFile.entryAt(row)
+  if entry.isNone:
+    return NormalModeResult(kind: nmrError, errorMessage: "No file under the cursor")
+  NormalModeResult(
+    kind: nmrListingResult,
+    listingResult:
+      HandlerResult(kind: hrRecentFileOpenFile, recentFilePath: entry.get.path),
+  )
+
 proc toggleDiffView(
     handler: NormalModeHandler, buffer: TextBuffer, state: EditorState, cmd: Command
 ): NormalModeResult =
@@ -347,6 +363,10 @@ const ListingCommands: seq[ListingCommand] = @[
   (
     "recovery.manager.refresh", mskRecoveryManager, "Not in the recovery manager", "",
     refreshCopies,
+  ),
+  (
+    "recent.file.select", mskRecentFile, "Not in the recent files",
+    "A select count is not supported", openRecentFile,
   ),
   (
     "diff.viewer.toggle.view", mskDiffViewer, "Not in the diff viewer",
@@ -488,9 +508,6 @@ proc handleModeSwitch*(
     return NormalModeResult(kind: nmrHandled, modeTransition: some(EditorMode.Replace))
   of EditorMode.Filer:
     return NormalModeResult(kind: nmrHandled, modeTransition: some(EditorMode.Filer))
-  of EditorMode.RecentFile:
-    return
-      NormalModeResult(kind: nmrHandled, modeTransition: some(EditorMode.RecentFile))
   of EditorMode.Debug:
     return NormalModeResult(kind: nmrHandled, modeTransition: some(EditorMode.Debug))
   of EditorMode.Config:

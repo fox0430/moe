@@ -60,7 +60,7 @@ var promptLayerHook*: LayerHook = nil
   ## The LSP popups, which read a key before the mappings.
 var frontLayerHook*: LayerHook = nil
   ## The layers in front of the mode handlers that run a key as it is: the
-  ## command line, Search, Rename, Debug, a viewer's Ctrl-W and Recent File.
+  ## command line, Search, Rename, Debug and a viewer's Ctrl-W.
 var pasteHook*:
   proc(e: Editor, text: sink string, letsHeldGo: bool): ReplayOutcome {.closure.} = nil
   ## Runs a paste taken from the typeahead (see `QueuedKey.letsHeldGo`). Wired
@@ -93,8 +93,6 @@ proc modeSwitchEntry(mode: EditorMode): Option[HandlerResult] =
   case mode
   of EditorMode.Filer:
     some(HandlerResult(kind: hrEnterFiler, enterFilerPath: none(string)))
-  of EditorMode.RecentFile:
-    some(HandlerResult(kind: hrRecentFile))
   of EditorMode.Debug:
     some(HandlerResult(kind: hrDebug))
   of EditorMode.Config:
@@ -373,7 +371,7 @@ proc processResultWithHost(
       hrBufferManagerDeleteBuffer, hrBookmarkManagerQuit, hrBookmarkManagerJump,
       hrBookmarkManagerDelete, hrBackupManagerQuit, hrRecoveryManagerQuit,
       hrDiffViewerQuit, hrDiffViewerToggleView, hrDiffViewerToggleWord, hrFilerQuit,
-      hrRecentFileQuit, hrLspLog:
+      hrRecentFileOpenFile, hrRecentFileQuit, hrLspLog:
     return e.processViewerResult(r)
   of hrConfigQuit, hrConfigSaveConfig, hrPutConfigFile:
     return e.processConfigResult(r)
@@ -434,13 +432,6 @@ proc processResultWithHost(
     return e.processConflictJumpResult(r)
   of hrDebugViewerQuit:
     return e.processDebugResult(r)
-  of hrRecentFileOpenFile:
-    logWarn(
-      "result_processor",
-      "unreachable kind reached processResult: " & $r.kind &
-        " (handled by handler.handleRecentFileModeKeyCombo)",
-    )
-    discard # Handled by handler.handleRecentFileModeKeyCombo; unreachable here.
   of hrMapAdd, hrMapRemove, hrMapClear, hrMapList:
     logWarn(
       "result_processor",

@@ -101,17 +101,6 @@ proc makeMiddleClickEvent*(x, y: int): Event =
     ),
   )
 
-proc enterRecentFileWith*(e: Editor, paths: seq[string]) =
-  ## Enter Recent File mode in a split window with a fixed entry list.
-  check e.enterRecentFileMode().isOk
-  check e.activeWindow.modeState.kind == mskRecentFile
-  e.activeWindow.modeState.recentFile.items = @[]
-  for p in paths:
-    e.activeWindow.modeState.recentFile.items.add RecentFileEntry(path: p)
-  e.activeWindow.modeState.recentFile.selectedIndex = 0
-  e.state.mode = EditorMode.RecentFile
-  e.activeWindow.mode = EditorMode.RecentFile
-
 proc typeKeys*(e: Editor, keys: string): bool =
   ## False when any key ended the editor.
   for ch in keys:

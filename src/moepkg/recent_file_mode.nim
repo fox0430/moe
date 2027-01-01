@@ -17,24 +17,20 @@
 #                                                                              #
 #[############################################################################]#
 
-## Recent File Mode state management
-##
-## This module provides state management for the Recent File selection mode,
-## which displays recently used files from ~/.local/share/recently-used.xbel
+## The recent files: the ones ~/.local/share/recently-used.xbel records, listed
+## in Normal mode.
 
-import std/[os, options, uri, strutils]
+import std/[options, os, sequtils, strutils, uri]
 
 import pkg/results
 
-import buffer/core, list_viewer
+import buffer/core, unicode_utils
 import types/recent_file_mode_types
 
 export recent_file_mode_types
-export list_viewer
 
 proc newRecentFileModeState*(): RecentFileModeState =
-  ## Create a new RecentFileModeState
-  RecentFileModeState(items: @[], selectedIndex: 0)
+  RecentFileModeState()
 
 proc getRecentUsedXbelPath*(): string =
   ## Return the path to the recently-used.xbel file
@@ -52,8 +48,8 @@ proc getRecentUsedFiles*(xbelPath: string): Result[seq[string], string] =
   var xbelBuffer: string
   try:
     xbelBuffer = readFile(xbelPath)
-  except CatchableError:
-    return Result[seq[string], string].ok @[]
+  except CatchableError as e:
+    return Result[seq[string], string].err e.msg
 
   var files: seq[string]
   # Parse bookmark href attributes containing file:// URIs
@@ -86,37 +82,16 @@ proc loadRecentFiles*(state: RecentFileModeState): Result[void, string] =
   for path in filesResult.get:
     state.items.add RecentFileEntry(path: path)
 
-  state.selectedIndex = 0
-
   return Result[void, string].ok()
 
-proc len*(state: RecentFileModeState): int =
-  ## Get number of files
-  state.items.len
-
-proc isEmpty*(state: RecentFileModeState): bool =
-  ## Check if file list is empty
-  state.items.len == 0
-
-proc getSelectedPath*(state: RecentFileModeState): Option[string] =
-  ## Get the currently selected file path. (The selected entry itself is
-  ## available via the generic `getSelectedItem`.)
-  if state.isEmpty or state.selectedIndex >= state.items.len:
-    return none(string)
-  return some(state.items[state.selectedIndex].path)
-
-proc selectedFileExists*(state: RecentFileModeState): bool =
-  ## Check if the currently selected file exists on disk
-  let selected = state.getSelectedPath()
-  if selected.isNone:
-    return false
-  return fileExists(selected.get)
+proc entryAt*(state: RecentFileModeState, row: int): Option[RecentFileEntry] =
+  if row in 0 ..< state.items.len:
+    some(state.items[row])
+  else:
+    none(RecentFileEntry)
 
 proc createRecentFileTextBuffer*(state: RecentFileModeState): TextBuffer =
-  ## Create a TextBuffer from recent files for rendering via the normal view path
-  result = state.toListTextBuffer(
-    "-- Recent Files --",
-    proc(entry: RecentFileEntry): string =
-      entry.path,
-  )
+  ## Create a TextBuffer from the recent files, a row for each. The paths are
+  ## sanitized, as a line break in one would take a second row.
+  result = newListingBuffer(state.items.mapIt(sanitizeForDisplay(it.path)).join("\n"))
   result.isUtilityBuffer = true

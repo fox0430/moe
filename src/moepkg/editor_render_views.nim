@@ -156,7 +156,7 @@ proc adjustViewportForCursor(
 proc syncSelectionCursor(window: EditorWindow) =
   ## Mirror a selection-list mode's selected index onto the window cursor so
   ## `renderWindow` highlights the right row. Modes that render a header at
-  ## line 0 (RecentFile, References, ...) offset the index by 1; flat
+  ## line 0 (References, DocumentSymbol, ...) offset the index by 1; flat
   ## lists (Filer, FileTree, Debug) map 1:1. A no-op for any
   ## other modeState kind (mskNone/Config/Terminal/...), so it is safe to call
   ## unconditionally before `renderWindow`.
@@ -173,8 +173,6 @@ proc syncSelectionCursor(window: EditorWindow) =
     window.cursor.line = window.modeState.documentSymbol.selectedIndex + 1
   of mskCallHierarchy:
     window.cursor.line = window.modeState.callHierarchy.selectedIndex + 1
-  of mskRecentFile:
-    window.cursor.line = window.modeState.recentFile.selectedIndex + 1
   else:
     return
   window.cursor.column = 0
@@ -318,7 +316,7 @@ proc advanceLayoutForFrame*(e: Editor, area: Rect) =
     of EditorMode.Config:
       discard
     of EditorMode.Debug, EditorMode.References, EditorMode.DocumentSymbol,
-        EditorMode.CallHierarchy, EditorMode.RecentFile, EditorMode.FileTree:
+        EditorMode.CallHierarchy, EditorMode.FileTree:
       # Show cursor when an overlay (command/search/rename) is active
       e.state.cursorVisible = e.state.hasOverlay
     of EditorMode.Terminal:
@@ -413,7 +411,7 @@ proc renderSplitView*(e: Editor, buffer: var Buffer) =
     # that need a dedicated render proc.
     case layout.renderMode
     of EditorMode.Filer, EditorMode.FileTree, EditorMode.Debug, EditorMode.References,
-        EditorMode.DocumentSymbol, EditorMode.CallHierarchy, EditorMode.RecentFile:
+        EditorMode.DocumentSymbol, EditorMode.CallHierarchy:
       e.renderWindow(
         buffer, window, layout.lineNumOffset, layout.isBottomWindow,
         layout.isActiveWindow,

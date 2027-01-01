@@ -49,6 +49,8 @@ const ViewBindings*: seq[tuple[view: ModeStateKind, key, cmd: string]] = @[
   (mskRecoveryManager, "x", "recovery-manager-toggle-reviewed"),
   (mskRecoveryManager, "D", "recovery-manager-discard"),
   (mskRecoveryManager, "r", "recovery-manager-refresh"),
+  (mskRecentFile, "q", "viewer-quit"),
+  (mskRecentFile, "Enter", "recent-file-select"),
   (mskDiffViewer, "q", "viewer-quit"),
   (mskDiffViewer, "Escape", "viewer-quit"),
   (mskDiffViewer, "s", "diff-viewer-toggle-view"),

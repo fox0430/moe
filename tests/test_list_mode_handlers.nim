@@ -24,15 +24,11 @@
 import std/unittest
 
 import
-  ../src/moepkg/[
-    key_bindings, callhierarchy_viewer, documentsymbol_viewer, references_viewer,
-    recent_file_mode,
-  ]
+  ../src/moepkg/
+    [key_bindings, callhierarchy_viewer, documentsymbol_viewer, references_viewer]
 import
-  ../src/moepkg/command_handlers/[
-    callhierarchy_handler, documentsymbol_handler, references_handler,
-    recent_file_mode_handler,
-  ]
+  ../src/moepkg/command_handlers/
+    [callhierarchy_handler, documentsymbol_handler, references_handler]
 
 const
   ViewportHeight = 10
@@ -81,6 +77,3 @@ suite "list-style mode handlers pass keys to the shared list navigation":
 
   test "References":
     checkListNavWiring(ReferencesViewerState(), handleReferencesModeKey, rvrHandled)
-
-  test "Recent File":
-    checkListNavWiring(newRecentFileModeState(), handleRecentFileModeKey, rfmrHandled)

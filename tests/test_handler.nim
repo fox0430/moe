@@ -59,7 +59,7 @@ import ../src/moepkg/command_handlers/result_processor {.all.}
 import ../src/moepkg/command_handlers/[handler_result, misc_ops, editor_ops]
 from ../src/moepkg/help_viewer import newHelpViewerState
 from ../src/moepkg/log_viewer import newLogViewerState
-from ../src/moepkg/recent_file_mode import newRecentFileModeState
+from ../src/moepkg/references_viewer import newReferencesViewerState
 from ../src/moepkg/buffer_manager import newBufferManagerState
 from ../src/moepkg/command_handlers/editor_ops import
   toggleFileTree, focusFileTreeWindow
@@ -2355,10 +2355,10 @@ suite "handleMouseEvent - Wheel Scroll":
       tabBufferId: rightBuffer.id,
       viewport: ViewPort(x: 40, y: 0, width: 40, height: 24, topLine: 0, leftCell: 0),
       cursor: BufferPosition(line: 0, column: 0),
-      mode: EditorMode.RecentFile,
+      mode: EditorMode.References,
     )
     rightWindow.modeState =
-      ModeState(kind: mskRecentFile, recentFile: newRecentFileModeState())
+      ModeState(kind: mskReferences, references: newReferencesViewerState(@[]))
     e.windowManager.windows.add(rightWindow)
 
     let outcome = e.handleScrollInput(initScrollInput(5, 50, 3))
@@ -4021,7 +4021,9 @@ suite "handleCommandModeEvent - exitOverlay on self-managed branches":
       check e.state.mode == EditorMode.Normal
       check e.state.statusMessage == ":recent is not supported on macOS"
     else:
-      check e.state.mode == EditorMode.RecentFile
+      check e.state.mode == EditorMode.Normal
+      check e.activeWindow.modeState.kind == mskRecentFile
+      check e.state.statusMessage == "No recent files"
 
 suite "enterFilerInActiveWindow":
   test "Sets active window to Filer mode":
@@ -9080,69 +9082,6 @@ suite "handleMouseEvent - Cross-window jump finalizes stale state":
     check e.windowManager.activeWindowIndex == 0
     check bufA.inTransaction
     check e.state.mode == EditorMode.Insert
-
-suite "handleRecentFileModeKeyCombo - window cleanup":
-  let enterKey = KeyCombo(isSpecial: true, special: skEnter, fnNum: 0, modifiers: {})
-
-  test "PageDown in a window above another pages by the rows that window has":
-    # Under a single status line only the bottom window gives up a row.
-    let e = createTestEditorWithBuffer("hello")
-    e.state.multiStatusLine = false
-    var paths: seq[string]
-    for i in 0 ..< 100:
-      paths.add "file" & $i
-    require e.hsplit().isOk
-    e.enterRecentFileWith(paths)
-    let vp = e.activeWindow.viewport
-    require vp.y + vp.height < findMaxBottomY(e.windowManager.windows)
-
-    let pageDown =
-      KeyCombo(isSpecial: true, special: skPageDown, fnNum: 0, modifiers: {})
-    check e.handleRecentFileModeKeyCombo(pageDown) == true
-
-    # A title row above the list and one row of overlap.
-    check e.activeWindow.modeState.recentFile.selectedIndex == vp.height - 2
-
-  test "Enter opens the selected file and tears down the recent file window":
-    let e = createTestEditorWithBuffer("hello")
-    let winCount = e.windowManager.windows.len
-
-    let testFile = getTempDir() / "moe_recent_open_test.txt"
-    writeFile(testFile, "opened content")
-    defer:
-      removeFile(testFile)
-
-    e.enterRecentFileWith(@[testFile])
-    let recentBufId = e.activeWindow.buffer.id
-    check e.windowManager.windows.len == winCount + 1
-
-    check e.handleRecentFileModeKeyCombo(enterKey) == true
-
-    # The split window and its scratch buffer are gone.
-    check e.windowManager.windows.len == winCount
-    check e.bufferIndexById(recentBufId) < 0
-
-    check e.state.mode == EditorMode.Normal
-    check e.activeWindow.mode == EditorMode.Normal
-    check e.state.statusMessage == "Opened: " & testFile
-    check e.activeBuffer.fullPathString == testFile
-
-  test "Enter on a missing file keeps the recent file window open":
-    let e = createTestEditorWithBuffer("hello")
-    let winCount = e.windowManager.windows.len
-
-    let missing = getTempDir() / "moe_recent_missing_test.txt"
-    removeFile(missing)
-
-    e.enterRecentFileWith(@[missing])
-    let recentBufId = e.activeWindow.buffer.id
-
-    check e.handleRecentFileModeKeyCombo(enterKey) == true
-
-    check e.windowManager.windows.len == winCount + 1
-    check e.activeWindow.buffer.id == recentBufId
-    check e.state.mode == EditorMode.RecentFile
-    check e.state.statusMessage == "File not found: " & missing
 
 suite "processMiscResult - hrClearSearchHighlight":
   test ":noh hides the matches until the next search, leaving 'hlsearch' on":

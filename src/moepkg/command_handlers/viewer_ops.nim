@@ -30,7 +30,11 @@ import
     editor_callhierarchy, editor_window_layout, editor_window_state, help_viewer,
     log_viewer, logger, lsp_service, message_log, path_key, types, viewer_mode,
   ]
-import ../[backup, backup_manager, diff_viewer, recovery_index, recovery_manager]
+import
+  ../[
+    backup, backup_manager, diff_viewer, recent_file_mode, recovery_index,
+    recovery_manager, unicode_utils,
+  ]
 
 import backup_ops, editor_ops, handler_result, recovery_ops
 
@@ -242,6 +246,23 @@ proc processViewerResult*(e: Editor, r: HandlerResult): bool =
     e.leaveViewerMode(mskRecentFile)
     e.state.statusMessage = ""
     return true
+  of hrRecentFileOpenFile:
+    let
+      path = r.recentFilePath
+      shown = sanitizeForDisplay(path)
+    if not fileExists(path):
+      logError("handler", "File not found: " & path)
+      e.state.failCommand("File not found: " & shown)
+      return true
+    discard e.leaveViewerModeForJump(mskRecentFile)
+    # Into the window now active.
+    let opened = e.editFile(path)
+    if opened.isErr:
+      logError("handler", "Failed to open file: " & opened.error)
+      e.state.failCommand("Error: " & opened.error)
+    else:
+      e.state.statusMessage = "Opened: " & shown
+    return true
   of hrDiffViewerQuit:
     # Resume the backup manager the diff came from, on the row it was opened on.
     let activeWin = e.activeWindow
@@ -318,12 +339,21 @@ proc processViewerResult*(e: Editor, r: HandlerResult): bool =
   of hrRecentFile:
     if e.focusExistingViewerWindow(mskRecentFile):
       return true
-    let loadResult = e.enterRecentFileMode()
-    if loadResult.isErr:
-      logError("handler", "Failed to enter Recent File mode: " & loadResult.error)
-      e.state.failCommand("Error: " & loadResult.error)
+    let state = newRecentFileModeState()
+    var opened = state.loadRecentFiles()
+    if opened.isOk:
+      opened = e.enterViewerMode(
+        mskRecentFile,
+        ModeState(kind: mskRecentFile, recentFile: state),
+        state.createRecentFileTextBuffer(),
+        vpVSplit,
+      )
+    if opened.isErr:
+      logError("handler", "Failed to open the recent files: " & opened.error)
+      e.state.failCommand("Error: " & opened.error)
     else:
-      e.state.statusMessage = ""
+      # The list shows nothing when it is empty.
+      e.state.statusMessage = if state.items.len == 0: "No recent files" else: ""
     return true
   of hrEnterLogViewer:
     if e.focusExistingViewerWindow(mskLogViewer):

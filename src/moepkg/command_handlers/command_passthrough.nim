@@ -86,6 +86,7 @@ type PassthroughKind* = enum
   ptEnterBookmarkManager
   ptEnterBackupManager
   ptEnterRecoveryManager
+  ptEnterRecentFile
   # editor.background
   ptBackground
   # lsp.* (ctCustom)
@@ -176,6 +177,7 @@ const ViewOpeners*: seq[
     mskRecoveryManager, "recovery.manager.open", ptEnterRecoveryManager,
     hrEnterRecoveryManager,
   ),
+  (mskRecentFile, "recent.file.open", ptEnterRecentFile, hrRecentFile),
 ] ## What `mode_switch <listing>` runs for a listing shown in Normal mode.
 
 const LeavesTyping* = block:

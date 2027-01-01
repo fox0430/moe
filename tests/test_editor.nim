@@ -4807,10 +4807,9 @@ suite "Editor - Command mode command alias bridge end-to-end (#2597)":
 
 suite "Editor - unreachable kinds reaching processResult are loud":
   ## Kinds whose real processing happens before processResult (folded by
-  ## handleCommandMode, handled by handler.handleRecentFileModeKeyCombo, or
-  ## intercepted by processReplayedResult) must not silently no-op if a
+  ## handleCommandMode or intercepted by processReplayedResult) must not silently no-op if a
   ## routing bug ever lets them through: log a warning instead (S9-style).
-  test "hrMapAdd / hrRecentFileOpenFile / hrPlaybackMacro / hrExecCommand log a warning":
+  test "hrMapAdd / hrPlaybackMacro / hrExecCommand log a warning":
     let e = createTestEditor()
     let oldLogger = getGlobalLogger()
     let oldDir = getCurrentDir()
@@ -4837,7 +4836,6 @@ suite "Editor - unreachable kinds reaching processResult are loud":
         mapAddModes: @[EditorMode.Normal],
         mapAddNoremap: false,
       ),
-      HandlerResult(kind: hrRecentFileOpenFile, recentFilePath: "/tmp/nonexistent"),
       HandlerResult(
         kind: hrPlaybackMacro, playbackMacroKeys: @[], playbackMacroCount: 1
       ),
@@ -4849,9 +4847,6 @@ suite "Editor - unreachable kinds reaching processResult are loud":
       check e.processResult(r, e.activeBuffer())
     let logContent = readFile(logPath)
     check logContent.contains("unreachable kind reached processResult: hrMapAdd")
-    check logContent.contains(
-      "unreachable kind reached processResult: hrRecentFileOpenFile"
-    )
     check logContent.contains("unreachable kind reached processResult: hrPlaybackMacro")
     check logContent.contains("unreachable kind reached processResult: hrExecCommand")
 

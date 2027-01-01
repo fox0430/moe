@@ -23,7 +23,7 @@
 ##   * isNone × 10 template-driven modes (template expansion symmetry)
 ##   * isNone × Terminal (explicit branch, distinct handler signature)
 ##   * isSome smoke for Filer (explicit branch, takes the buffer)
-##   * Early-return branches (migrated modes + Command/RecentFile/Debug)
+##   * Early-return branches (migrated modes + Command/Debug)
 
 import std/[unittest, os, options]
 
@@ -297,8 +297,8 @@ suite "dispatchSubStateMode - early-return branches":
       let r = manager.dispatchSubStateMode(editor, keyCombo)
       check r.kind == hrUnhandled
 
-  test "Command/RecentFile/Debug return hrUnhandled":
-    for m in [EditorMode.Command, EditorMode.RecentFile, EditorMode.Debug]:
+  test "Command/Debug return hrUnhandled":
+    for m in [EditorMode.Command, EditorMode.Debug]:
       let (manager, editor, keyCombo) = setupDispatchTest(m)
       let r = manager.dispatchSubStateMode(editor, keyCombo)
       check r.kind == hrUnhandled

@@ -6147,7 +6147,7 @@ number = true
     check config.keyMapping.perMode[References].len == 0
     check config.keyMapping.perMode[DocumentSymbol].len == 0
     check config.keyMapping.perMode[CallHierarchy].len == 0
-    check config.keyMapping.perMode[RecentFile].len == 0
+    check config.keyMapping.perView[mskRecentFile].len == 0
     check config.keyMapping.perMode[Debug].len == 0
     check config.keyMapping.perMode[Terminal].len == 0
 
@@ -6464,7 +6464,7 @@ number = true
     check config.keyMapping.perMode[References].len == 1
     check config.keyMapping.perMode[DocumentSymbol].len == 1
     check config.keyMapping.perMode[CallHierarchy].len == 1
-    check config.keyMapping.perMode[RecentFile].len == 1
+    check config.keyMapping.perView[mskRecentFile].len == 1
     check config.keyMapping.perMode[Debug].len == 1
     check config.keyMapping.perMode[Terminal].len == 1
 
@@ -6484,7 +6484,7 @@ number = true
     check config.keyMapping.perMode[References].len == 0
     check config.keyMapping.perMode[DocumentSymbol].len == 0
     check config.keyMapping.perMode[CallHierarchy].len == 0
-    check config.keyMapping.perMode[RecentFile].len == 0
+    check config.keyMapping.perView[mskRecentFile].len == 0
     check config.keyMapping.perMode[Debug].len == 0
     check config.keyMapping.perMode[Terminal].len == 0
 
@@ -6743,7 +6743,7 @@ suite "Config - saveConfigToToml with KeyMapping":
       KeyMappingEntry(rhs: "Escape", noremap: true)
     config.keyMapping.perMode[CallHierarchy]["C-c"] =
       KeyMappingEntry(rhs: "Escape", noremap: true)
-    config.keyMapping.perMode[RecentFile]["C-c"] =
+    config.keyMapping.perView[mskRecentFile]["C-c"] =
       KeyMappingEntry(rhs: "Escape", noremap: true)
     config.keyMapping.perMode[Debug]["C-c"] =
       KeyMappingEntry(rhs: "Escape", noremap: true)
@@ -6768,7 +6768,7 @@ suite "Config - saveConfigToToml with KeyMapping":
     check loaded.keyMapping.perMode[References].len == 1
     check loaded.keyMapping.perMode[DocumentSymbol].len == 1
     check loaded.keyMapping.perMode[CallHierarchy].len == 1
-    check loaded.keyMapping.perMode[RecentFile].len == 1
+    check loaded.keyMapping.perView[mskRecentFile].len == 1
     check loaded.keyMapping.perMode[Debug].len == 1
     check loaded.keyMapping.perMode[Terminal].len == 1
 

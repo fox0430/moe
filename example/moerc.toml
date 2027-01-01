@@ -491,9 +491,6 @@ enable = false                         # Open fileTree sidebar on startup
 # [KeyMapping.CallHierarchy]
 # "C-c" = "Escape"
 #
-# [KeyMapping.RecentFile]
-# "C-c" = "Escape"
-#
 # [KeyMapping.Debug]
 # "C-c" = "Escape"
 #
@@ -501,9 +498,9 @@ enable = false                         # Open fileTree sidebar on startup
 # "C-c" = "Escape"
 #
 # The help, the log viewer, the buffer manager, the bookmark manager, the backup
-# manager, its diff viewer and the recovery manager are shown in Normal mode, so
-# the Normal mappings work there too. These sections apply to Normal mode in that
-# viewer only, and override them.
+# manager, its diff viewer, the recovery manager and the recent files are shown
+# in Normal mode, so the Normal mappings work there too. These sections apply to
+# Normal mode in that viewer only, and override them.
 #
 # [KeyMapping.Help]
 # "C-c" = "viewer-quit"
@@ -524,6 +521,9 @@ enable = false                         # Open fileTree sidebar on startup
 # "C-c" = "viewer-quit"
 #
 # [KeyMapping.RecoveryManager]
+# "C-c" = "viewer-quit"
+#
+# [KeyMapping.RecentFile]
 # "C-c" = "viewer-quit"
 
 # Log settings - controls file-based debug logging behavior
