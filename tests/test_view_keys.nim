@@ -955,16 +955,11 @@ suite "The bookmark manager in Normal mode":
     check listing.bookmarks.len == 0
 
   test "with the last one deleted, its keys fail and q closes it":
-    e.press("D D D")
-    check e.state.statusMessage != "No bookmarks"
-    e.press("D")
-    check e.state.statusMessage == "No bookmarks"
-    e.state.statusMessage = ""
+    e.press("D D D D")
     e.open()
-    check e.state.statusMessage == "No bookmarks"
     check first.bookmarks.len == 0
     check second.bookmarks.len == 0
-    check e.activeBuffer.text == @[""]
+    check e.activeBuffer.text == @["No bookmarks"]
     for key in ["D", "Enter"]:
       e.state.statusMessage = ""
       e.press(key)
@@ -974,11 +969,20 @@ suite "The bookmark manager in Normal mode":
     check e.activeBuffer == first
     e.open()
     check e.showsBookmarks
-    check e.state.statusMessage == "No bookmarks"
-    # A new one takes the empty row.
+    check e.activeBuffer.text == @["No bookmarks"]
+    # A new one takes that row.
     first.toggleBookmark(0)
     e.syncBufferListings()
     check e.activeBuffer.text == @["/dir/first.nim:1  one two"]
+
+  test "emptied from elsewhere, it says there are no bookmarks":
+    for buf in [first, second]:
+      let lines = buf.bookmarks
+      for line in lines:
+        buf.toggleBookmark(line)
+    e.syncBufferListings()
+    check e.activeBuffer.text == @["No bookmarks"]
+    check e.cursor == BufferPosition(line: 0, column: 0)
 
   test "on a closed fold the keys take the row shown for it":
     e.press("g g j V j z f")
