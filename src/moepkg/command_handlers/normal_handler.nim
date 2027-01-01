@@ -432,7 +432,7 @@ proc ctrlCInNormal*(state: EditorState, registry: KeyBindingRegistry) =
   ## ends neither tells how to quit.
   let cancelled = state.cancelPendingCommand(registry)
   if state.resumesInsert:
-    state.insertResume = irNone
+    state.giveUpInsertResume()
   elif not cancelled:
     state.statusMessage = "Type :qa and press <Enter> to exit"
 

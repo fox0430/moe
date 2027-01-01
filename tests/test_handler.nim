@@ -55,7 +55,7 @@ import ../src/moepkg/job_lanes
 import ../src/moepkg/[child_process, posix_wait]
 import ../src/moepkg/terminal_mode
 import ../src/moepkg/terminal/[pty, ansi_parser]
-import ../src/moepkg/command_handlers/result_processor
+import ../src/moepkg/command_handlers/result_processor {.all.}
 import ../src/moepkg/command_handlers/[handler_result, misc_ops, editor_ops]
 from ../src/moepkg/help_viewer import newHelpViewerState
 from ../src/moepkg/log_viewer import newLogViewerState
@@ -2010,11 +2010,11 @@ suite "frontend-neutral pointer and scroll input":
 
     check e.handlePointerInput(initPointerInput(1, 2, clickCount = 3))
     check e.state.mode == EditorMode.VisualLine
-    check e.state.visualSelection.start == BufferPosition(line: 1, column: 0)
-    check e.state.visualSelection.current == BufferPosition(line: 1, column: 0)
+    check e.state.visualSelection.start == BufferPosition(line: 1, column: 2)
+    check e.state.visualSelection.current == BufferPosition(line: 1, column: 2)
 
-    check e.handlePointerInput(initPointerInput(2, 2, action = paDrag))
-    check e.state.visualSelection.current == BufferPosition(line: 2, column: 0)
+    check e.handlePointerInput(initPointerInput(2, 1, action = paDrag))
+    check e.state.visualSelection.current == BufferPosition(line: 2, column: 1)
     check e.selectedText() == "one\ntwo\n"
 
   test "Shift-primary press extends from the existing caret":
@@ -2152,7 +2152,7 @@ suite "frontend-neutral pointer and scroll input":
 
     check e.handlePointerInput(initPointerInput(0, 2, action = paDrag))
     check e.windowManager.activeWindowIndex == 1
-    check e.state.visualSelection.current == BufferPosition(line: 0, column: 5)
+    check e.state.visualSelection.current == BufferPosition(line: 0, column: 0)
     check e.handlePointerInput(initPointerInput(0, 2, action = paRelease))
     check not e.state.pointerSelection.active
 
@@ -2592,6 +2592,669 @@ proc makeLeftClickEvent(x, y: int): Event =
       kind: MouseEventKind.Press, button: mouse_logic.MouseButton.Left, x: x, y: y
     ),
   )
+
+suite "handleEvent - selecting with the mouse":
+  proc mouseEvent(kind: celina_backend.MouseEventKind, x, y: int): Event =
+    Event(
+      kind: EventKind.Mouse,
+      mouse: MouseEvent(kind: kind, button: mouse_logic.MouseButton.Left, x: x, y: y),
+    )
+
+  proc createSelectEditor(text = "alpha beta\ngamma delta\nlast"): Editor =
+    result = createTestEditorWithBuffer(text)
+    result.config.standard.mouse = true
+    # The real clipboard stays out of it.
+    result.state.registers = initRegisters()
+    result.state.showTabLine = false
+    result.state.showLineNumbers = false
+    result.state.showSidebar = false
+
+  proc click(e: Editor, x, y: int) =
+    discard e.handleEvent(mouseEvent(MouseEventKind.Press, x, y))
+    discard e.handleEvent(mouseEvent(MouseEventKind.Release, x, y))
+
+  test "a drag selects and its release keeps the selection":
+    for mode in [EditorMode.Normal, EditorMode.Insert]:
+      let e = createSelectEditor()
+      if mode == EditorMode.Insert:
+        check e.handleKeyCombo(parseKeyCombo("i").get)
+      check e.handleEvent(mouseEvent(MouseEventKind.Press, 1, 0))
+      check e.state.mode == mode
+      check e.handleEvent(mouseEvent(MouseEventKind.Drag, 3, 1))
+      check e.handleEvent(mouseEvent(MouseEventKind.Release, 3, 1))
+
+      check e.state.mode == EditorMode.Visual
+      check e.state.visualSelection.start == BufferPosition(line: 0, column: 1)
+      check e.state.visualSelection.current == BufferPosition(line: 1, column: 3)
+      check not e.state.pointerSelection.active
+
+  test "a drag from or to the right of a line's end is as in Vim":
+    for (keys, x1, y1, x2, y2, text) in [
+      ("", 6, 0, 30, 0, "alpha gamma delta\nlast"),
+      ("", 30, 0, 2, 1, "alpha betma delta\nlast"),
+      ("i", 30, 0, 2, 1, "alpha betama delta\nlast"),
+      ("i", 30, 0, 2, 0, "algamma delta\nlast"),
+    ]:
+      checkpoint $(keys, x1, y1, x2, y2)
+      let e = createSelectEditor()
+      for key in keys:
+        check e.handleKeyCombo(parseKeyCombo($key).get)
+      check e.handleEvent(mouseEvent(MouseEventKind.Press, x1, y1))
+      check e.handleEvent(mouseEvent(MouseEventKind.Drag, x2, y2))
+      check e.handleEvent(mouseEvent(MouseEventKind.Release, x2, y2))
+      check e.handleKeyCombo(parseKeyCombo("d").get)
+      check e.activeBuffer.getTextString == text
+
+  test "a double click right of the end takes the last word only out of Insert":
+    for (mode, column) in [(EditorMode.Normal, 6), (EditorMode.Insert, 10)]:
+      checkpoint $mode
+      let e = createSelectEditor()
+      if mode == EditorMode.Insert:
+        check e.handleKeyCombo(parseKeyCombo("i").get)
+      e.click(30, 0)
+      e.click(30, 0)
+      check e.state.mode == EditorMode.Visual
+      check e.state.visualSelection.start == BufferPosition(line: 0, column: column)
+
+  test "a word drag past the end takes the line break":
+    let e = createSelectEditor()
+    e.click(1, 0)
+    check e.handleEvent(mouseEvent(MouseEventKind.Press, 1, 0))
+    check e.handleEvent(mouseEvent(MouseEventKind.Drag, 30, 0))
+    check e.handleKeyCombo(parseKeyCombo("d").get)
+    check e.activeBuffer.getTextString == "gamma delta\nlast"
+
+  test "a click past the end released there by a counting frontend selects nothing":
+    let e = createSelectEditor()
+    check e.handlePointerInput(initPointerInput(0, 30))
+    check e.handlePointerInput(initPointerInput(0, 30, action = paRelease))
+    check e.state.mode == EditorMode.Normal
+    check e.cursor == BufferPosition(line: 0, column: 9)
+    check e.handlePointerInput(initPointerInput(0, 30, clickCount = 2))
+    check e.handlePointerInput(initPointerInput(0, 30, action = paRelease))
+    check e.selectedText() == "beta"
+
+  test "a triple click leaves the cursor and the view for a fourth":
+    let e = createSelectEditor("word ".repeat(100))
+    e.config.standard.lineWrap = false
+    e.cursor = BufferPosition(line: 0, column: 210)
+    e.activeWindow.viewport.leftCell = 200
+    for i in 1 .. 3:
+      e.click(11, 0)
+    check e.state.mode == EditorMode.VisualLine
+    check e.cursor == BufferPosition(line: 0, column: 211)
+    e.updateViewportForCursor(e.cursor)
+    check e.activeWindow.viewport.leftCell == 200
+    e.click(11, 0)
+    check e.state.mode == EditorMode.VisualBlock
+
+  test "a Shift click past the end extends over the line break":
+    let e = createSelectEditor()
+    e.click(2, 0)
+    var press = mouseEvent(MouseEventKind.Press, 30, 0)
+    press.mouse.modifiers = {celina.KeyModifier.Shift}
+    check e.handleEvent(press)
+    check e.handleKeyCombo(parseKeyCombo("d").get)
+    check e.activeBuffer.getTextString == "algamma delta\nlast"
+
+  test "a click with other modifiers than the last is single":
+    let e = createSelectEditor()
+    e.click(7, 0)
+    var press = mouseEvent(MouseEventKind.Press, 7, 0)
+    press.mouse.modifiers = {celina.KeyModifier.Alt}
+    check e.handleEvent(press)
+    check e.state.mode == EditorMode.Normal
+    check e.state.pointerClicks.count == 1
+
+  test "a drag within the cell pressed selects nothing":
+    let e = createSelectEditor()
+    check e.handleEvent(mouseEvent(MouseEventKind.Press, 1, 0))
+    check e.handleEvent(mouseEvent(MouseEventKind.Drag, 1, 0))
+    check e.state.mode == EditorMode.Normal
+
+  test "a click selects nothing when the press scrolls the text or is past its end":
+    let e = createSelectEditor()
+    e.click(30, 0)
+    check e.state.mode == EditorMode.Normal
+    check e.handleEvent(mouseEvent(MouseEventKind.Press, 1, 1))
+    e.activeWindow.viewport.topLine = 1
+    check e.handleEvent(mouseEvent(MouseEventKind.Release, 1, 1))
+    check e.state.mode == EditorMode.Normal
+    check not e.state.pointerSelection.active
+
+  test "a drag selects nothing when the mouse is disabled":
+    let e = createSelectEditor()
+    e.config.standard.mouse = false
+    check e.handleEvent(mouseEvent(MouseEventKind.Press, 1, 0))
+    check e.handleEvent(mouseEvent(MouseEventKind.Drag, 3, 1))
+    check e.state.mode == EditorMode.Normal
+    check e.cursor == BufferPosition(line: 0, column: 0)
+
+  test "a double click selects the word and a triple click the line":
+    let e = createSelectEditor()
+    e.click(7, 0)
+    check e.state.mode == EditorMode.Normal
+    e.click(7, 0)
+    check e.state.mode == EditorMode.Visual
+    check e.state.visualSelection.start == BufferPosition(line: 0, column: 6)
+    check e.state.visualSelection.current == BufferPosition(line: 0, column: 9)
+    e.click(7, 0)
+    check e.state.mode == EditorMode.VisualLine
+
+  test "clicks far apart in time or place are single":
+    let e = createSelectEditor()
+    e.click(7, 0)
+    e.click(8, 0)
+    check e.state.mode == EditorMode.Normal
+    e.state.pointerClicks.at = getMonoTime() - initDuration(seconds = 1)
+    e.click(8, 0)
+    check e.state.mode == EditorMode.Normal
+
+  test "a click after the first one scrolled the text is single":
+    let e = createSelectEditor()
+    e.click(1, 0)
+    e.activeWindow.viewport.topLine = 1
+    e.click(1, 0)
+    check e.state.mode == EditorMode.Normal
+    e.activeWindow.viewport.leftCell = 1
+    e.click(1, 0)
+    check e.state.mode == EditorMode.Normal
+    e.click(1, 0)
+    check e.state.mode == EditorMode.Visual
+
+  test "a drag that moves the focus to a window with its own keys selects nothing":
+    for mode in [EditorMode.Terminal, EditorMode.FileTree]:
+      checkpoint $mode
+      let e = createSelectEditor()
+      check e.vsplit().isOk
+      let other = 1 - e.windowManager.activeWindowIndex
+      e.windowManager.windows[other].mode = mode
+      let x = e.windowManager.windows[other].viewport.x
+      for (mods, last) in [({}, 3), ({celina.KeyModifier.Shift}, 1)]:
+        e.focusWindow(1 - other)
+        var press = mouseEvent(MouseEventKind.Press, x + 1, 0)
+        press.mouse.modifiers = mods
+        discard e.handleEvent(press)
+        discard e.handleEvent(mouseEvent(MouseEventKind.Drag, x + last, 0))
+        discard e.handleEvent(mouseEvent(MouseEventKind.Release, x + last, 0))
+        check e.windowManager.activeWindowIndex == other
+        check e.state.mode == mode
+
+  test "a selection from an auto-indented line stays on the text Insert leaves":
+    for drags in [true, false]:
+      checkpoint $drags
+      let e = createSelectEditor("    alpha\nlast")
+      check e.handleKeyCombo(parseKeyCombo("o").get)
+      check e.activeBuffer.getLine(1) == "    "
+      if drags:
+        check e.handleEvent(mouseEvent(MouseEventKind.Press, 2, 1))
+        check e.handleEvent(mouseEvent(MouseEventKind.Drag, 1, 2))
+        check e.handleEvent(mouseEvent(MouseEventKind.Release, 1, 2))
+      else:
+        e.click(2, 1)
+        e.click(2, 1)
+      check e.state.mode == EditorMode.Visual
+      check e.activeBuffer.getLine(1) == ""
+      check e.state.visualSelection.start == BufferPosition(line: 1, column: 0)
+      if drags:
+        check e.handleKeyCombo(parseKeyCombo("d").get)
+        check e.activeBuffer.getTextString == "    alpha\nst"
+      else:
+        check e.cursor == BufferPosition(line: 1, column: 0)
+
+  test "a fifth click is a waiting operator's motion":
+    let e = createSelectEditor()
+    check e.handleKeyCombo(parseKeyCombo("d").get)
+    check e.handlePointerInput(initPointerInput(0, 6, clickCount = 5))
+    check e.activeBuffer.getTextString == "beta\ngamma delta\nlast"
+
+  proc press(e: Editor, keys: varargs[string]) =
+    for key in keys:
+      check e.handleKeyCombo(parseKeyCombo(key).get)
+
+  proc drag(e: Editor, x1, y1, x2, y2: int) =
+    discard e.handleEvent(mouseEvent(MouseEventKind.Press, x1, y1))
+    discard e.handleEvent(mouseEvent(MouseEventKind.Drag, x2, y2))
+    discard e.handleEvent(mouseEvent(MouseEventKind.Release, x2, y2))
+
+  test "Insert resumes after the command on a selection, where Vim resumes it":
+    for (x1, x2, key, line) in [
+      (2, 4, "y", "alXpha beta"),
+      (2, 4, "Escape", "alphXa beta"),
+      (6, 8, "d", "alpha Xa"),
+      (2, 30, "Escape", "alpha betaX"),
+      (30, 4, "Escape", "alphXa beta"),
+      (2, 9, "Escape", "alpha betXa"),
+      (6, 9, "d", "alpha X"),
+    ]:
+      checkpoint $(x1, x2, key)
+      let e = createSelectEditor()
+      e.press("i")
+      e.drag(x1, 0, x2, 0)
+      check e.state.mode == EditorMode.Visual
+      check e.state.resumesInsert
+      e.press(key)
+      check e.state.mode == EditorMode.Insert
+      check not e.state.resumesInsert
+      e.press("X")
+      check e.activeBuffer.getLine(0) == line
+
+  test "Insert resumes past the end after a mode_switch mapping too":
+    for (x2, line) in [(30, "alpha betaX"), (9, "alpha betXa")]:
+      checkpoint $x2
+      let e = createSelectEditor()
+      check e.keyRouter.registry.addRuntimeMappingExpanded(
+        EditorMode.Visual, "Q", "mode_switch normal"
+      ) == ""
+      e.press("i")
+      e.drag(2, 0, x2, 0)
+      e.press("Q")
+      check e.state.mode == EditorMode.Insert
+      e.press("X")
+      check e.activeBuffer.getLine(0) == line
+
+  test "Insert resumes after a double or a triple click":
+    for clicks in [2, 3]:
+      checkpoint $clicks
+      let e = createSelectEditor()
+      e.press("i")
+      for i in 1 .. clicks:
+        e.click(7, 0)
+      check e.state.mode.isVisualAllMode
+      e.press("Escape")
+      check e.state.mode == EditorMode.Insert
+
+  test "a click that drops a selection made in Insert types on there":
+    for (x, line) in [(3, "gamXma delta"), (40, "gamma deltaX")]:
+      checkpoint $x
+      let e = createSelectEditor()
+      e.press("i")
+      e.drag(2, 0, 4, 0)
+      e.click(x, 1)
+      check e.state.mode == EditorMode.Insert
+      e.press("X")
+      check e.activeBuffer.getLine(1) == line
+
+  test "a drag right of a line's end starts at its end while Insert waits":
+    for waits in [false, true]:
+      checkpoint $waits
+      let e = createSelectEditor()
+      e.press("i")
+      if waits:
+        e.drag(2, 0, 4, 0)
+      e.drag(30, 0, 2, 1)
+      check e.state.visualSelection.start == BufferPosition(line: 0, column: 10)
+      e.press("d", "X")
+      check e.activeBuffer.getTextString == "alpha betaXma delta\nlast"
+
+  test "a click on the last character resumes Insert before it":
+    let e = createSelectEditor()
+    e.press("i")
+    e.drag(2, 0, 30, 0)
+    e.click(9, 0)
+    e.press("X")
+    check e.activeBuffer.getLine(0) == "alpha betXa"
+
+  test "a click on the last character keeps the line end Ctrl-o was typed at":
+    # As Vim's ins_at_eol.
+    let e = createSelectEditor("abcd\nefgh")
+    e.press("A", "C-o", "v")
+    e.click(3, 0)
+    e.press("X")
+    check e.activeBuffer.getLine(0) == "abcdX"
+
+  test "Insert resumes where an operator on a drag past the end leaves the cursor":
+    # As Vim 9.2 after a drag of more than one event.
+    for (text, x1, y1, x2, y2, key, expected) in [
+      ("foo(x);\n}", 3, 0, 30, 0, "d", "foo;}"),
+      ("abcd\nefgh", 3, 0, 30, 0, "y", "abc;d\nefgh"),
+      ("abcd\nefgh", 30, 0, 3, 0, "~", "abc;D\nefgh"),
+      ("abcd\nefgh", 30, 0, 1, 1, "y", "abcd;\nefgh"),
+      ("abcd\nefgh", 30, 0, 1, 1, "~", "abcd;\nEFgh"),
+      ("abcd\nefgh", 30, 0, 1, 1, "d", "abcd;gh"),
+      ("abcd\n1fgh", 30, 0, 1, 1, "C-a", "abcd;\n2fgh"),
+      ("abcd\nefgh", 30, 0, 1, 1, "\" % d", "abcd;\nefgh"),
+      ("abcd\nefgh", 30, 0, 1, 1, ": C-u n o h Enter", "abcd;\nefgh"),
+    ]:
+      checkpoint $(x1, y1, x2, y2, key)
+      let e = createSelectEditor(text)
+      e.press("i")
+      e.drag(x1, y1, x2, y2)
+      e.press(key.split(' '))
+      e.press(";")
+      check e.activeBuffer.getTextString == expected
+
+  test "Insert resumes past the end after a Visual command Ctrl-o runs":
+    # As Vim 9.2.
+    for (keys, expected) in [
+      (@["v", "$", "Escape"], "abcdX\nefgh"),
+      (@["C-v", "$", "Escape"], "abcdX\nefgh"),
+      (@["v", "$", "h", "Escape"], "abcXd\nefgh"),
+      (@["v", "$", "o", "Escape"], "abXcd\nefgh"),
+      (@["C-v", "j", "l", "d"], "abX\nef"),
+    ]:
+      checkpoint $keys
+      let e = createSelectEditor("abcd\nefgh")
+      e.press("i", "Right", "Right", "C-o")
+      e.press(keys)
+      e.press("X")
+      check e.activeBuffer.getTextString == expected
+
+  test "Insert resumes past the end of a block's short top line":
+    # As Vim 9.2, but `S`, which it does not have.
+    for (keys, below) in [
+      (@["C-a"], "12345688"), (@["~"], "12345678"), (@["S", ")"], "1234(567)8")
+    ]:
+      checkpoint $keys
+      let e = createSelectEditor("ab12\n12345678")
+      e.press("j", "i", "Right", "Right", "Right", "Right", "Right", "Right")
+      e.press("C-o", "C-v", "k")
+      e.press(keys)
+      e.press(";")
+      check e.activeBuffer.getTextString == "ab12;\n" & below
+
+  test "Insert resumes past the end after an editor command on a selection":
+    # As Vim 9.2. The window left has no Insert to resume, so its cursor is back
+    # on the line.
+    let e = createSelectEditor("abcd\nefgh")
+    e.press("i")
+    e.drag(1, 0, 30, 0)
+    e.press("C-w", "v")
+    check e.windowManager.windows.len == 2
+    for win in e.windowManager.windows:
+      check win.cursor ==
+        BufferPosition(line: 0, column: if win == e.activeWindow: 4 else: 3)
+    e.press(";")
+    check e.activeBuffer.getTextString == "abcd;\nefgh"
+
+  test "a macro a Visual mapping runs starts where Insert waits":
+    # As Vim 9.2 with `xnoremap Q $<Esc>@a`.
+    for (keys, expected) in [
+      (@["x"], "abcd;"), (@["h"], "abc;d"), (@["i", "Z", "<Escape>"], "abcd;Z")
+    ]:
+      checkpoint $keys
+      let e = createSelectEditor("abcd")
+      e.state.pendingInput.macroState.registers['a'] = keys
+      check e.keyBindingRegistry.addRuntimeMappingExpanded(
+        EditorMode.Visual, "Q", "$<Esc>@a"
+      ).len == 0
+      e.press("i", "C-o", "v", "Q", ";")
+      check e.activeBuffer.getTextString == expected
+
+  test "a failed macro that drops the wait puts the cursor back onto the line":
+    let e = createSelectEditor("abcd")
+    e.state.pendingInput.macroState.registers['a'] = @["f", "9"]
+    check e.keyBindingRegistry.addRuntimeMappingExpanded(
+      EditorMode.Visual, "Q", "$<Esc>@a"
+    ).len == 0
+    e.press("i", "C-o", "v", "Q")
+    check e.state.mode == EditorMode.Normal
+    check not e.state.resumesInsert
+    check e.cursor == BufferPosition(line: 0, column: 3)
+
+  test "the cursor goes back onto the line when Insert does not resume":
+    for key in ["C-c", "click"]:
+      checkpoint key
+      let e = createSelectEditor("abcd\nefgh")
+      e.press("i", "Right", "C-o", "v", "$")
+      if key == "click":
+        # Insert cannot resume in a buffer that cannot change.
+        e.activeBuffer.readOnly = true
+        e.click(30, 0)
+      else:
+        e.press(key)
+      check e.state.mode == EditorMode.Normal
+      check not e.state.resumesInsert
+      check e.cursor == BufferPosition(line: 0, column: 3)
+
+  test "a selection made in Replace ends typing":
+    let e = createSelectEditor()
+    e.press("R")
+    e.drag(2, 0, 4, 0)
+    check e.state.mode == EditorMode.Visual
+    check not e.state.resumesInsert
+    e.press("Escape")
+    check e.state.mode == EditorMode.Normal
+
+  test "a selection ends a Visual-block insert with its copies, as Ctrl-o does":
+    let e = createSelectEditor()
+    e.press("C-v", "j", "I", "z")
+    e.drag(4, 0, 6, 0)
+    check e.activeBuffer.getTextString == "zalpha beta\nzgamma delta\nlast"
+    check e.state.visualSelection.start == BufferPosition(line: 0, column: 4)
+    check e.state.visualSelection.current == BufferPosition(line: 0, column: 6)
+
+  test "a drag within the cell pressed selects nothing for any frontend":
+    let e = createSelectEditor()
+    check e.handlePointerInput(initPointerInput(0, 1))
+    check e.handlePointerInput(initPointerInput(0, 1, action = paDrag))
+    check e.state.mode == EditorMode.Normal
+    check e.handlePointerInput(initPointerInput(0, 2, action = paDrag))
+    check e.state.mode == EditorMode.Visual
+    # Back on the cell pressed, the selection goes on.
+    check e.handlePointerInput(initPointerInput(0, 1, action = paDrag))
+    check e.state.visualSelection.current == BufferPosition(line: 0, column: 1)
+
+  test "starting a selection keeps what the press reported":
+    let e = createSelectEditor()
+    e.state.pointerSelection = PointerSelectionGesture(
+      active: true, window: e.activeWindow, bufferId: e.activeBuffer.id
+    )
+    e.state.statusMessage = "an error"
+    e.updatePointerSelection(BufferPosition(line: 0, column: 2))
+    check e.state.mode == EditorMode.Visual
+    check e.state.statusMessage == "an error"
+
+  test "a drag that starts a selection clears the message left":
+    let e = createSelectEditor()
+    check e.handleEvent(mouseEvent(MouseEventKind.Press, 1, 0))
+    e.state.statusMessage = "old"
+    check e.handleEvent(mouseEvent(MouseEventKind.Drag, 3, 0))
+    check e.state.statusMessage == ""
+
+  test "a macro stopped at a selection does not resume the Insert of its Ctrl-o":
+    let e = createSelectEditor()
+    e.press("q", "a", "i", "x", "C-o", "v")
+    e.drag(2, 0, 4, 0)
+    # Out of Visual, then out of the Insert that resumes
+    e.press("Escape", "Escape", "q")
+    check e.state.mode == EditorMode.Normal
+    e.press("@", "a")
+    check e.state.mode == EditorMode.Normal
+    check not e.state.resumesInsert
+    check e.state.statusMessage == "Cannot replay a mouse selection in a macro"
+
+  test "a macro stopped at a selection copies the Visual-block insert before it":
+    let e = createSelectEditor()
+    e.press("q", "a", "C-v", "j", "I", "z")
+    e.drag(4, 0, 6, 0)
+    e.press("Escape", "Escape", "q")
+    check e.activeBuffer.getTextString == "zalpha beta\nzgamma delta\nlast"
+    e.cursor = BufferPosition(line: 0, column: 0)
+    e.press("@", "a")
+    check e.state.mode == EditorMode.Normal
+    check not e.state.resumesInsert
+    check e.activeBuffer.getTextString == "zzalpha beta\nzzgamma delta\nlast"
+    check e.state.statusMessage == "Cannot replay a mouse selection in a macro"
+
+  test "a macro that typed before the mouse selected ends typing":
+    let e = createSelectEditor()
+    for key in ["q", "a", "i", "x"]:
+      check e.handleKeyCombo(parseKeyCombo(key).get)
+    e.click(7, 0)
+    e.click(7, 0)
+    for key in ["y", "Escape", "q", "@", "a"]:
+      check e.handleKeyCombo(parseKeyCombo(key).get)
+    check e.state.mode == EditorMode.Normal
+    check e.state.statusMessage == "Cannot replay a mouse selection in a macro"
+    check e.activeBuffer.getTextString.count('x') == 2
+
+  test "a key, the wheel or a drag between two clicks makes them single":
+    let e = createSelectEditor()
+    e.click(7, 0)
+    check e.handleKeyCombo(parseKeyCombo("l").get)
+    e.click(7, 0)
+    check e.state.mode == EditorMode.Normal
+    check e.handleEvent(makeWheelEvent(mouse_logic.MouseButton.WheelUp, 7, 0))
+    e.click(7, 0)
+    check e.state.mode == EditorMode.Normal
+
+    check e.handleEvent(mouseEvent(MouseEventKind.Press, 1, 0))
+    check e.handleEvent(mouseEvent(MouseEventKind.Drag, 3, 0))
+    check e.handleEvent(mouseEvent(MouseEventKind.Release, 3, 0))
+    e.click(3, 0)
+    check e.state.mode == EditorMode.Normal
+
+  test "a paste between two clicks makes them single":
+    let e = createSelectEditor()
+    check e.handleKeyCombo(parseKeyCombo("i").get)
+    e.click(7, 0)
+    check e.handlePaste("x")
+    e.click(7, 0)
+    check e.state.mode == EditorMode.Insert
+
+  test "the wheel or another button while the button is down selects nothing":
+    for button in [
+      mouse_logic.MouseButton.WheelDown, mouse_logic.MouseButton.Right,
+      mouse_logic.MouseButton.Middle,
+    ]:
+      checkpoint $button
+      let e = createTestEditorWithBuffer("some text here\n".repeat(60))
+      e.config.standard.mouse = true
+      e.config.clipboard.enable = false
+      e.activeWindow.viewport.height = 20
+      check e.handleEvent(mouseEvent(MouseEventKind.Press, 7, 5))
+      check e.handleEvent(makeWheelEvent(button, 7, 5))
+      check e.handleEvent(mouseEvent(MouseEventKind.Release, 7, 5))
+      check e.state.mode == EditorMode.Normal
+      check not e.state.pointerSelection.active
+
+  test "a fourth click starts a block and a fifth is a single one":
+    let e = createSelectEditor()
+    for i in 1 .. 4:
+      e.click(7, 0)
+    check e.state.mode == EditorMode.VisualBlock
+    check e.state.visualSelection.start == BufferPosition(line: 0, column: 7)
+    check e.state.visualSelection.current == BufferPosition(line: 0, column: 7)
+    e.click(7, 0)
+    check e.state.mode == EditorMode.Normal
+    check e.cursor == BufferPosition(line: 0, column: 7)
+
+  test "a drag out of the window goes on to its edge":
+    let e = createTestEditorWithBuffer("some text here\n".repeat(60))
+    e.config.standard.mouse = true
+    e.state.showTabLine = false
+    e.state.showLineNumbers = false
+    e.state.showSidebar = false
+    e.activeWindow.viewport.height = 20
+    let lastRow = e.textRows(e.activeWindow) - 1
+    check e.handleEvent(mouseEvent(MouseEventKind.Press, 2, 3))
+    check e.handleEvent(mouseEvent(MouseEventKind.Drag, 4, 10))
+    check e.handleEvent(mouseEvent(MouseEventKind.Drag, 4, 19))
+    check e.state.visualSelection.start == BufferPosition(line: 3, column: 2)
+    check e.state.visualSelection.current == BufferPosition(line: lastRow, column: 4)
+
+  test "a drag or a double click on the scrollbar selects nothing":
+    let e = createSelectEditor()
+    e.config.standard.scrollbar = true
+    let x = e.textRight(e.activeWindow)
+    check x < e.activeWindow.viewport.x + e.activeWindow.viewport.width
+    check e.handleEvent(mouseEvent(MouseEventKind.Press, x, 0))
+    check e.handleEvent(mouseEvent(MouseEventKind.Drag, x, 2))
+    check e.handleEvent(mouseEvent(MouseEventKind.Release, x, 2))
+    check e.state.mode == EditorMode.Normal
+    e.click(x, 0)
+    e.click(x, 0)
+    check e.state.mode == EditorMode.Normal
+
+  test "clicks the more-prompt takes are not counted":
+    let e = createSelectEditor()
+    e.showMessages(toSeq(1 .. 200).mapIt($it))
+    e.click(7, 0)
+    check e.state.ui.tempMessagesTop > 0
+    check e.state.pointerClicks.count == 0
+
+  test "a macro stops where the mouse selected":
+    let e = createSelectEditor()
+    for key in ["q", "a"]:
+      check e.handleKeyCombo(parseKeyCombo(key).get)
+    e.click(7, 0)
+    e.click(7, 0)
+    for key in ["d", "j", "q"]:
+      check e.handleKeyCombo(parseKeyCombo(key).get)
+    let text = e.activeBuffer.getTextString
+    check text == "alpha \ngamma delta\nlast"
+    for key in ["@", "a"]:
+      check e.handleKeyCombo(parseKeyCombo(key).get)
+    check e.activeBuffer.getTextString == text
+    check e.state.mode == EditorMode.Normal
+
+  test "a click past the end drops a selection to type on there in forced Insert":
+    let e = createSelectEditor()
+    e.config.standard.forceInsertMode = true
+    e.enforceModePolicy()
+    e.click(1, 0)
+    e.click(1, 0)
+    check e.state.mode == EditorMode.Visual
+    e.click(30, 0)
+    check e.state.mode == EditorMode.Insert
+    check e.handleKeyCombo(parseKeyCombo("x").get)
+    check e.activeBuffer.getLine(0) == "alpha betax"
+
+  test "Ctrl-C ends a drag and the clicks counted":
+    let e = createSelectEditor()
+    check e.handleEvent(mouseEvent(MouseEventKind.Press, 1, 0))
+    check e.handleEvent(mouseEvent(MouseEventKind.Drag, 3, 0))
+    check e.state.mode == EditorMode.Visual
+    check e.handleEvent(Event(kind: EventKind.Quit))
+    check e.state.mode == EditorMode.Normal
+    let cursor = e.cursor
+    check e.handleEvent(mouseEvent(MouseEventKind.Drag, 5, 1))
+    check e.handleEvent(mouseEvent(MouseEventKind.Release, 5, 1))
+    check e.state.mode == EditorMode.Normal
+    check e.cursor == cursor
+
+    e.click(7, 0)
+    check e.handleEvent(Event(kind: EventKind.Quit))
+    e.click(7, 0)
+    check e.state.mode == EditorMode.Normal
+
+  test "a drag ends with the selection it made":
+    let e = createSelectEditor()
+    check e.handleEvent(mouseEvent(MouseEventKind.Press, 1, 0))
+    check e.handleEvent(mouseEvent(MouseEventKind.Drag, 3, 0))
+    e.state.leaveVisual()
+    let cursor = e.cursor
+    check e.handleEvent(mouseEvent(MouseEventKind.Drag, 5, 1))
+    check e.cursor == cursor
+    check not e.state.pointerSelection.active
+
+  test "a key lets go of the window clicked":
+    let e = createSelectEditor()
+    e.click(1, 0)
+    check e.state.pointerClicks.view.window == e.activeWindow
+    check e.handleKeyCombo(parseKeyCombo("l").get)
+    check e.state.pointerClicks.view.window.isNil
+
+  test "only a press over a picker ends the keys it waits on":
+    let e = createSelectEditor()
+    e.state.overlay = some(okPicker)
+    e.state.picker = PickerSession(normal: true)
+    check e.handleEvent(mouseEvent(MouseEventKind.Press, 1, 0))
+    e.state.picker.pendingKeys = "g"
+    check e.handleEvent(mouseEvent(MouseEventKind.Drag, 2, 0))
+    check e.handleEvent(mouseEvent(MouseEventKind.Release, 3, 0))
+    check e.state.picker.pendingKeys == "g"
+    check e.handleEvent(mouseEvent(MouseEventKind.Press, 1, 0))
+    check e.state.picker.pendingKeys == ""
+
+  test "a playback stopped at a selection tells that the typing cannot commit":
+    let e = createSelectEditor()
+    check e.handleKeyCombo(parseKeyCombo("i").get)
+    e.activeBuffer.currentTransaction = none(BufferTransaction)
+    e.state.statusMessage = "earlier"
+    check e.playbackSelection() == roAbort
+    check e.state.statusMessage.contains("Failed to commit transaction")
 
 proc createFilerEditor(
     entryCount: int, topLine: int = 0, selectedIndex: int = 0
@@ -5563,6 +6226,7 @@ suite "handleKeyCombo - Insert resumes after the Ctrl-o command":
     ("X in a pair before text", "a()b", @["l", "l", "i", "C-o", "X"], "aZb"),
     ("X in a pair alone", "()", @["$", "i", "C-o", "X"], "Z"),
     ("X past the end", "abc", @["A", "C-o", "X"], "acZ"),
+    ("Visual d through the end", "abcd", @["l", "l", "i", "C-o", "v", "l", "d"], "abZ"),
   ]:
     test name & " resumes Insert where the text was deleted":
       let e = createEditorForCtrlO(content)

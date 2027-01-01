@@ -90,7 +90,7 @@ proc syncActiveWindow*(e: Editor, checkCursor = true) =
     e.parkTyping()
     # Visual lives only in the focused window, as in Vim: nothing would move
     # the anchor of a window left behind when another one edits its text.
-    left.leaveVisual()
+    e.state.settleLeftWindow(left)
     if left.modeState.kind == mskNone:
       left.keepAim(e.state.tabStop)
     e.endConfigEdit(left)

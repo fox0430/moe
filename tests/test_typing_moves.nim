@@ -778,7 +778,7 @@ suite "Typing goes on after a click in another window":
     e.click(e.activeWindow, cell = 10)
     check e.cursor == BufferPosition(line: 0, column: 2)
 
-  test "a drag in another window ends Insert, as one in the same window does":
+  test "a drag in another window suspends Insert, as one in the same window does":
     let dir = createTempDir("moe_typing_moves", "")
     defer:
       removeDir(dir)
@@ -800,7 +800,8 @@ suite "Typing goes on after a click in another window":
     check e.activeWindow == other
     check e.state.mode == EditorMode.Visual
     e.press("<Escape>")
-    check e.state.mode == EditorMode.Normal
+    check e.activeWindow == other
+    check e.state.mode == EditorMode.Insert
 
   test "a selection in a window that cannot take typing ends the typing waiting":
     for clicks in [1, 2]:

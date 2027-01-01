@@ -249,7 +249,11 @@ type
         "over `COLORTERM`, giving 8. `NO_COLOR` is ignored. " &
         "The default theme is then drawn in colors made for that many"
     .}: ColorMode
-    mouse* {.cfg, cfgDocDescription: "Enable mouse cursor movement".}: bool
+    mouse* {.
+      cfg,
+      cfgDocDescription:
+        "Enable the mouse: click to move the cursor, drag or double-click to select"
+    .}: bool
     mouseScrollMovesCursor* {.
       cfg,
       cfgDocDescription:

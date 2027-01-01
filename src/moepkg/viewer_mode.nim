@@ -236,7 +236,7 @@ proc enterViewerMode*(
     e.restoreSidebarFocus(side, previous)
     return err(room.error)
   # A viewer replaces what the window shows, so Visual ends as on `:b`.
-  e.state.leaveVisual()
+  e.state.settleLeftWindow(e.activeWindow)
   let originMode = e.state.mode
   var reentering = false
   if placement == vpInPlace:
@@ -355,7 +355,7 @@ proc splitViewer*(e: Editor, placement: ViewerPlacement): Result[void, string] =
   # A refused split keeps the selection.
   discard ?e.roomForSplit(placement)
   # The copy shows the listing, not a selection on it.
-  win.leaveVisual()
+  win.dropSelection()
   let
     kind = win.viewerEntry.get.kind
     mode = win.mode

@@ -2080,7 +2080,7 @@ suite "Integration - mode_switch into Visual":
         of "overlay":
           state.enterCommandOverlay()
         else:
-          state.activeWindow.leaveVisual()
+          state.leaveVisual()
 
         check state.activeWindow.mode == EditorMode.Normal
 

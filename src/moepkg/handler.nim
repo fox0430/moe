@@ -18,6 +18,7 @@
 #[############################################################################]#
 
 import std/[monotimes, options, os, strutils]
+from std/times import inMilliseconds
 when not defined(moe.embedded):
   import child_process
 
@@ -871,50 +872,49 @@ proc middleClickPaste(e: Editor, row, col: int) =
   # would otherwise keep the cursor off-screen after the insert.
   e.activeWindow.viewport.detachedFromCursor = false
 
+const PointerSelectModes = {
+  EditorMode.Normal, EditorMode.Insert, EditorMode.Visual, EditorMode.VisualLine,
+  EditorMode.VisualBlock, EditorMode.Replace,
+} ## The modes the mouse can select text in.
+
+func clickOfCycle(input: PointerInput): range[1 .. 4] =
+  ## A fifth click starts over as a single one, as in Vim.
+  (max(1, input.clickCount) - 1) mod 4 + 1
+
 func pointerGranularity(
     input: PointerInput, selection: VisualSelection
 ): PointerSelectionGranularity =
-  if input.clickCount >= 3:
-    psgLine
-  elif input.clickCount == 2:
+  case input.clickOfCycle
+  of 2:
     psgWord
-  elif kmShift in input.modifiers and selection.active:
-    case selection.kind
-    of vskChar: psgCharacter
-    of vskBlock: psgBlock
-    of vskLine: psgLine
+  of 3:
+    psgLine
+  of 4:
+    psgBlock
   else:
-    psgCharacter
+    if kmShift in input.modifiers and selection.active:
+      case selection.kind
+      of vskChar: psgCharacter
+      of vskBlock: psgBlock
+      of vskLine: psgLine
+    else:
+      psgCharacter
 
 proc pointerRange(
     buffer: TextBuffer,
     position: BufferPosition,
     granularity: PointerSelectionGranularity,
 ): tuple[first, last: BufferPosition] =
-  case granularity
-  of psgWord:
-    if position.line notin 0 ..< buffer.len:
-      return (position, position)
-    # `iw` from the character clicked, the last one past the line's end. On an
-    # empty last line it reaches back over the line break before.
-    let
-      last = max(0, buffer.lineCharsNoNl(position.line) - 1)
-      word = buffer.currentWord(
-        BufferPosition(line: position.line, column: min(position.column, last)),
-        1,
-        toWord,
-        tomInner,
-        EditorMode.Normal,
-      )
+  ## The word at `position`, or just the place itself: a line selection covers
+  ## its lines whole wherever its ends are, as in Vim.
+  result = (position, position)
+  # The line break is no word, as in Vim. On an empty last line `iw` would reach
+  # back over the one before.
+  if granularity == psgWord and position.line in 0 ..< buffer.len and
+      position.column < buffer.lineCharsNoNl(position.line):
+    let word = buffer.currentWord(position, 1, toWord, tomInner, EditorMode.Normal)
     if word.found and word.start <= word.cursor:
-      (word.start, word.cursor)
-    else:
-      (position, position)
-  of psgLine:
-    let lineStart = BufferPosition(line: position.line, column: 0)
-    (lineStart, lineStart)
-  of psgCharacter, psgBlock:
-    (position, position)
+      result = (word.start, word.cursor)
 
 func visualMode(granularity: PointerSelectionGranularity): EditorMode =
   case granularity
@@ -923,16 +923,31 @@ func visualMode(granularity: PointerSelectionGranularity): EditorMode =
   of psgCharacter, psgWord: EditorMode.Visual
 
 proc enterPointerVisualMode(e: Editor, granularity: PointerSelectionGranularity) =
-  # A drag keeps the message, which would cover the mode message.
-  e.state.statusMessage = ""
   if not e.state.mode.isVisualAllMode:
-    # Also what waits for another window: a selection ends typing.
-    e.finalizeModeForFocusMove(typesOn = false)
+    e.suspendTypingForSelection()
   # The press left what Insert waited for, which would take the next key.
   e.state.pendingInput.cancelAll(e.keyRouter.registry)
   e.setMode(granularity.visualMode)
 
+proc clampedToLine(buffer: TextBuffer, position: BufferPosition): BufferPosition =
+  BufferPosition(
+    line: position.line, column: min(position.column, buffer.getLineLen(position.line))
+  )
+
 proc updatePointerSelection(e: Editor, position: BufferPosition) =
+  var position = position
+  if not e.state.pointerSelection.selectionStarted:
+    e.enterPointerVisualMode(e.state.pointerSelection.granularity)
+    e.state.pendingInput.macroState.recordSelection()
+    # Leaving Insert may have taken an auto-indent off the line.
+    template gesture(): untyped =
+      e.state.pointerSelection
+
+    gesture.selectionStarted = true
+    gesture.anchorFirst = e.activeBuffer.clampedToLine(gesture.anchorFirst)
+    gesture.anchorLast = e.activeBuffer.clampedToLine(gesture.anchorLast)
+    position = e.activeBuffer.clampedToLine(position)
+
   let
     gesture = e.state.pointerSelection
     target = e.activeBuffer.pointerRange(position, gesture.granularity)
@@ -955,12 +970,6 @@ proc updatePointerSelection(e: Editor, position: BufferPosition) =
         focus = target.first
       elif target.first <= gesture.anchorLast:
         focus = gesture.anchorLast
-  elif gesture.granularity == psgLine:
-    focus = target.first
-
-  if not gesture.selectionStarted:
-    e.enterPointerVisualMode(gesture.granularity)
-    e.state.pointerSelection.selectionStarted = true
 
   e.state.selectVisualRange(anchor, focus)
   e.activeWindow.viewport.detachedFromCursor = false
@@ -977,47 +986,78 @@ proc operateUpToClick(e: Editor, hit: TextHit) =
   else:
     e.state.pendingInput.macroState.recordBreak()
 
+proc textRight(e: Editor, window: EditorWindow): int =
+  ## The column after the window's text, where its scrollbar starts.
+  window.viewport.x + e.gutterWidth(window) + e.textAreaWidth(window)
+
 proc operatorClickHit(e: Editor, input: PointerInput): Option[TextHit] =
   ## Where a waiting operator goes up to at this press. A press on the gutter
   ## is on its row's first cell; one on the scrollbar is on no text.
-  if kmShift in input.modifiers or input.clickCount > 1 or not e.operatorTakesClick:
+  if kmShift in input.modifiers or input.clickOfCycle > 1 or not e.operatorTakesClick:
     return none(TextHit)
   let vp = e.activeWindow.viewport
   if input.column < vp.x:
     return none(TextHit)
   let textX = vp.x + e.gutterWidth(e.activeWindow)
-  if input.column >= textX + e.textAreaWidth(e.activeWindow):
+  if input.column >= e.textRight(e.activeWindow):
     return none(TextHit)
   var onText = input
   onText.column = max(input.column, textX)
   e.pointerHitInWindow(onText, e.windowManager.activeWindowIndex)
 
+proc restingPosition(e: Editor, hit: TextHit, mode: EditorMode): BufferPosition =
+  ## Where the cursor goes for `hit` in `mode`: right of a line's end, as far as
+  ## the mode lets it rest, as in Vim.
+  result = hit.position
+  # The line may have lost an auto-indent since the hit.
+  let last = maxCursorColumn(e.activeBuffer.getLineLen(result.line), mode)
+  result.column =
+    if hit.pastEol:
+      last
+    else:
+      min(result.column, last)
+
 proc beginPointerSelection(e: Editor, input: PointerInput, hit: PointerTextHit) =
   e.focusWindow(hit.windowIndex)
-
-  # Leaving the other window may have taken an auto-indent off the line pressed.
-  var pressed = hit.text.position
-  pressed.column =
-    min(pressed.column, max(0, e.activeBuffer.getLineLen(pressed.line) - 1))
 
   let
     oldCursor = e.cursor
     oldSelection = e.activeWindow.visualSelection
-    extendSelection = kmShift in input.modifiers
-    granularity = input.pointerGranularity(oldSelection)
-    pressedRange = e.activeBuffer.pointerRange(pressed, granularity)
+    # A press on the scrollbar only moves the cursor, as does one that moves the
+    # focus to a window with keys of its own (a terminal, the file tree).
+    selects =
+      input.column < e.textRight(e.activeWindow) and e.state.mode in PointerSelectModes
+    extendSelection = kmShift in input.modifiers and selects
+    granularity =
+      if selects:
+        input.pointerGranularity(oldSelection)
+      else:
+        psgCharacter
 
   if not extendSelection:
     e.state.leaveVisual()
 
-  let anchor =
-    if extendSelection:
-      if oldSelection.active: oldSelection.start else: oldCursor
-    else:
-      pressedRange.first
+  let
+    # A dropped selection leaves Normal, which the policy may not rest in.
+    pressMode =
+      if extendSelection:
+        EditorMode.Visual
+      elif e.state.resumesInsert:
+        EditorMode.Insert
+      else:
+        e.effectiveMode(e.state.mode)
+    pressed = e.restingPosition(hit.text, pressMode)
+    pressedRange = e.activeBuffer.pointerRange(pressed, granularity)
+    anchor =
+      if extendSelection:
+        if oldSelection.active: oldSelection.start else: oldCursor
+      else:
+        pressedRange.first
 
   e.state.pointerSelection = PointerSelectionGesture(
-    active: true,
+    active: selects,
+    row: input.row,
+    column: input.column,
     window: e.activeWindow,
     bufferId: e.activeBuffer.id,
     anchorFirst: anchor,
@@ -1026,36 +1066,60 @@ proc beginPointerSelection(e: Editor, input: PointerInput, hit: PointerTextHit) 
     extendMode: extendSelection,
   )
 
-  if extendSelection or granularity in {psgWord, psgLine}:
+  if extendSelection or granularity != psgCharacter:
     e.updatePointerSelection(pressed)
   else:
-    if hit.text.pastEol:
-      # Insert and Replace type on after the last character, as in Vim.
-      pressed.column =
-        maxCursorColumn(e.activeBuffer.getLineLen(pressed.line), e.state.mode)
     e.cursor = pressed
     e.activeWindow.viewport.detachedFromCursor = false
+
+proc clampedToText(e: Editor, input: PointerInput, window: EditorWindow): PointerInput =
+  ## `input` on the nearest cell of the window's text area.
+  let vp = window.viewport
+  result = input
+  result.row = clamp(input.row, vp.y, vp.y + e.textRows(window) - 1)
+  let textX = vp.x + e.gutterWidth(window)
+  result.column = clamp(input.column, textX, max(textX, e.textRight(window) - 1))
 
 proc updatePointerGesture(e: Editor, input: PointerInput): bool =
   if not e.state.pointerSelection.active:
     return false
 
   let gesture = e.state.pointerSelection
-  # An overlay may have opened since the press without a key.
+  # An overlay may have opened since the press without a key, or something
+  # ended the selection.
   if e.state.hasOverlay or gesture.window != e.activeWindow or
-      e.activeBuffer.id != gesture.bufferId:
+      e.activeBuffer.id != gesture.bufferId or
+      (gesture.selectionStarted and not e.state.mode.isVisualAllMode):
     e.state.pointerSelection.reset()
     return false
 
-  let hit = e.pointerHitInWindow(input, e.windowManager.activeWindowIndex)
+  # An event on the cell of the last one, as a click's release, must not select
+  # or extend anything, even if the press scrolled other text under it.
+  if input.row == gesture.row and input.column == gesture.column:
+    return true
+  e.state.pointerSelection.row = input.row
+  e.state.pointerSelection.column = input.column
+
+  let hit = e.pointerHitInWindow(
+    e.clampedToText(input, e.activeWindow), e.windowManager.activeWindowIndex
+  )
   if hit.isSome:
-    let
-      position = hit.get.position
-      moved =
-        position != gesture.anchorFirst or gesture.anchorFirst != gesture.anchorLast
-    if gesture.selectionStarted or input.action == paDrag or moved:
-      e.updatePointerSelection(position)
+    if not gesture.selectionStarted:
+      # A drag keeps the message, which would cover the mode message.
+      e.state.statusMessage = ""
+    e.updatePointerSelection(e.restingPosition(hit.get, EditorMode.Visual))
   true
+
+func forgetCount(clicks: var PointerClicks) =
+  ## The next press counts as the first.
+  clicks.count = 0
+  clicks.view = ClickedView()
+
+proc endPointerGesture(e: Editor) =
+  ## End the drag going on and the clicks counted so far, for any key, paste or
+  ## other input that comes between.
+  e.state.pointerSelection.reset()
+  e.state.pointerClicks.forgetCount()
 
 proc handlePointerInputCore(e: Editor, input: PointerInput): bool =
   ## Apply a frontend-neutral pointer event expressed in rendered grid cells.
@@ -1064,11 +1128,13 @@ proc handlePointerInputCore(e: Editor, input: PointerInput): bool =
     return false
   let presses = input.button == pbPrimary and input.action == paPress
   if e.morePromptTakes(pages = presses):
+    e.state.pointerClicks.forgetCount()
     return presses
   if input.button != pbPrimary:
     return false
   if e.state.isPickerOverlay:
-    e.cancelPickerKeysAtMouse()
+    if presses:
+      e.cancelPickerKeysAtMouse()
     return false
 
   if input.action in {paDrag, paRelease}:
@@ -1098,10 +1164,7 @@ proc handlePointerInputCore(e: Editor, input: PointerInput): bool =
     return true
 
   # Handle pointer selection in text editing modes.
-  if e.state.mode in {
-    EditorMode.Normal, EditorMode.Insert, EditorMode.Visual, EditorMode.VisualLine,
-    EditorMode.VisualBlock, EditorMode.Replace,
-  }:
+  if e.state.mode in PointerSelectModes:
     let hit = e.pointerTextHit(input)
     if hit.isNone:
       return false
@@ -1186,7 +1249,6 @@ proc settleWindowForInput(e: Editor, isKeyInput: bool) =
   ## other input acts on what the window shows.
   if isKeyInput:
     e.state.windowDisplay.scrollAnimation.finishPageScroll()
-    e.state.pointerSelection.reset()
     if e.windowManager.windows.len > 0:
       e.activeWindow.viewport.detachedFromCursor = false
   else:
@@ -1202,6 +1264,7 @@ proc prepareForInput(e: Editor, isKeyInput: bool, keepMessage = false) =
 proc prepareForKeyCombo(e: Editor) =
   ## Per-input setup for frontend-neutral key handling.
   e.prepareForInput(true)
+  e.endPointerGesture()
 
 proc noteWaitAtPrompt(e: Editor) =
   ## The editor now waits for the user. A `:` line or a picker open then
@@ -1251,6 +1314,7 @@ proc handlePaste*(e: Editor, text: sink string): bool =
   ## Handle pasted text supplied by any frontend. False when the editor
   ## decided to quit.
   e.prepareForInput(false)
+  e.endPointerGesture()
   e.asInput:
     result = e.noteQuit(e.dispatchPaste(move text))
 
@@ -1290,6 +1354,51 @@ proc celinaMouseModifiers(
   if celina.KeyModifier.Shift in modifiers:
     result.incl(kmShift)
 
+const MultiClickMs = 500
+  ## The longest time between the presses of a double click, as Vim's 'mousetime'.
+
+proc clickedView(e: Editor, row, column: int): ClickedView =
+  let index = e.windowIndexAtCell(row, column)
+  if index >= 0:
+    let window = e.windowManager.windows[index]
+    result = ClickedView(
+      window: window,
+      topLine: window.viewport.topLine,
+      topWrapOffset: window.viewport.topWrapOffset,
+      leftCell: window.viewport.leftCell,
+    )
+
+proc countPress(
+    e: Editor, row, column: int, modifiers: set[key_bindings.KeyModifier]
+): Natural =
+  ## Count a primary-button press on this cell. A terminal does not. One after
+  ## the text scrolled is on other text, so it starts over, as in Vim. So does
+  ## one with other modifiers.
+  let
+    now = getMonoTime()
+    view = e.clickedView(row, column)
+  template clicks(): untyped =
+    e.state.pointerClicks
+
+  if clicks.count > 0 and clicks.row == row and clicks.column == column and
+      clicks.modifiers == modifiers and clicks.view == view and
+      (now - clicks.at).inMilliseconds < MultiClickMs:
+    inc clicks.count
+  else:
+    clicks.count = 1
+  clicks.row = row
+  clicks.column = column
+  clicks.modifiers = modifiers
+  clicks.view = view
+  clicks.at = now
+  clicks.count
+
+func noteMove(clicks: var PointerClicks, row, column: int) =
+  ## A drag or a release came on this cell. The next press starts over if it is
+  ## not the one pressed.
+  if clicks.row != row or clicks.column != column:
+    clicks.forgetCount()
+
 proc handleMouseEventCore(e: Editor, event: Event): bool =
   e.prepareForInput(
     false,
@@ -1300,11 +1409,28 @@ proc handleMouseEventCore(e: Editor, event: Event): bool =
     return false
 
   let mouse = event.mouse
+  let modifiers = celinaMouseModifiers(mouse.modifiers)
   if mouse.kind != celina.MouseEventKind.Press:
-    return false
+    if mouse.button != mouse_logic.MouseButton.Left:
+      return false
+    let action =
+      case mouse.kind
+      of celina.MouseEventKind.Drag:
+        paDrag
+      of celina.MouseEventKind.Release:
+        paRelease
+      else:
+        return false
+    e.state.pointerClicks.noteMove(mouse.y, mouse.x)
+    result = e.handlePointerInputCore(
+      initPointerInput(mouse.y, mouse.x, action = action, modifiers = modifiers)
+    )
+    e.enforceModePolicy()
+    return
 
   e.endReadAtMouse()
-  let modifiers = celinaMouseModifiers(mouse.modifiers)
+  if mouse.button != mouse_logic.MouseButton.Left:
+    e.state.pointerClicks.forgetCount()
   case mouse.button
   of mouse_logic.MouseButton.WheelUp:
     result =
@@ -1314,7 +1440,12 @@ proc handleMouseEventCore(e: Editor, event: Event): bool =
       e.handleScrollInputCore(initScrollInput(mouse.y, mouse.x, 3, modifiers)).handled
   of mouse_logic.MouseButton.Left:
     result = e.handlePointerInputCore(
-      initPointerInput(mouse.y, mouse.x, modifiers = modifiers)
+      initPointerInput(
+        mouse.y,
+        mouse.x,
+        clickCount = e.countPress(mouse.y, mouse.x, modifiers),
+        modifiers = modifiers,
+      )
     )
   else:
     result = false
@@ -1565,6 +1696,7 @@ proc beforeTypedKey(e: Editor, keyCombo: KeyCombo, interrupts: bool) =
   # Like input that is not a key, an interrupt leaves the window as it shows:
   # a smooth page scroll stops there.
   e.settleWindowForInput(isKeyInput = not interrupts)
+  e.endPointerGesture()
   e.state.armInsertResume()
 
   when not defined(moe.embedded):
@@ -1654,6 +1786,7 @@ proc dispatchEvent(e: Editor, event: Event): bool =
     if event.mouse.button == mouse_logic.MouseButton.Middle and
         event.mouse.kind == celina.MouseEventKind.Press:
       e.prepareForInput(false)
+      e.endPointerGesture()
       e.middleClickPaste(event.mouse.y, event.mouse.x)
       return true
     discard e.handleMouseEvent(event)

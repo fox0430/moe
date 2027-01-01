@@ -27,7 +27,7 @@ import pkg/results
 import
   ../[
     types, motion, modes, registers, logger, unicode_utils, visual_selection,
-    visual_block, fold_open, cursor_util,
+    visual_block, fold_open,
   ]
 import ../buffer/[core, edit, fold, undo]
 import
@@ -145,8 +145,7 @@ proc replaceChars*(
 proc settleAfterDeleteChar(ctx: CommandContext) =
   ## Keep the cursor on the line, except while Insert waits to resume: there it
   ## may rest past the end.
-  if not ctx.state.resumesInsert:
-    ctx.cursor.clampCursorToLastChar(ctx.buffer.getLine(ctx.cursor.line).charLen)
+  ctx.state.clampAfterCommand(ctx.cursor, ctx.buffer.getLine(ctx.cursor.line).charLen)
 
 proc handleDeleteChar*(
     registry: CommandRegistry, ctx: CommandContext, count: int = 1
@@ -983,7 +982,7 @@ proc registerEditCommands*(registry: CommandRegistry) =
       if ctx.state.mode.isVisualAllMode:
         ctx.state.leaveVisual()
       # Vim's nv_normal clears restart_edit: Ctrl-o does not bring Insert back.
-      ctx.state.insertResume = irNone
+      ctx.state.giveUpInsertResume()
       ok(()),
     0,
     0,

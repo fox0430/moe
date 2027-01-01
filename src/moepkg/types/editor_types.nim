@@ -484,7 +484,7 @@ proc `cursor=`*(e: Editor, pos: BufferPosition) {.inline.} =
 
 proc setMode*(e: Editor, mode: EditorMode) {.inline.} =
   ## Set the current mode in the active window
-  e.activeWindow.setMode(mode)
+  e.state.mode = mode
 
 proc startCommandPart(e: Editor) =
   e.commandRanIn = e.commandWindow

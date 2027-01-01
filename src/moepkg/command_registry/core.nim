@@ -30,7 +30,7 @@ import
   ]
 import ../buffer/[core, undo]
 from ../command_handlers/visual_commands import
-  VisopBlock, forVisop, keepsRegisters, selectionTop, takenBy
+  VisopBlock, forVisop, keepsRegisters, selectionStart, takenBy
 
 type
   ## Built-in command identifiers
@@ -358,10 +358,10 @@ proc refusesRegister*(ctx: CommandContext, operand: VisualSelection): bool =
     return
   ctx.state.beep()
   if ctx.state.mode.isVisualAllMode:
-    let top = ctx.buffer.selectionTop(operand, ctx.state.tabStop)
+    let top = ctx.buffer.selectionStart(operand, ctx.state.tabStop)
     # Leaving Visual saves the area `'<` and `'>` name, so the cursor moves after.
     ctx.state.leaveVisual()
-    ctx.cursor = top
+    ctx.state.placeAfterCommand(ctx.buffer, top)
   # Vim's operators drop curswant, refused or not.
   ctx.state.preferredColumn = -1
 
