@@ -19,9 +19,9 @@
 
 ## Entry/exit for the read-only listing modes (Filer, BufferManager,
 ## BookmarkManager, References, DocumentSymbol, CallHierarchy, Help, LogViewer,
-## BackupManager, Debug, Config, RecentFile). Entry records placement, the
-## covered mode and the displaced cursor/viewport in `EditorWindow.viewerEntry`;
-## exit replays it.
+## BackupManager, RecoveryManager, Debug, Config, RecentFile). Entry records
+## placement, the covered mode and the displaced cursor/viewport in
+## `EditorWindow.viewerEntry`; exit replays it.
 ##
 ## Not covered: Terminal (owned by `Editor.terminalStates`), FileTree (toggled
 ## sidebar) and DiffViewer (opened over the backup manager, which it holds in

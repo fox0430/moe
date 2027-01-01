@@ -27,6 +27,22 @@ import types, key_bindings
 
 const CtrlW = KeyCombo(isSpecial: false, char: "w", modifiers: {kmCtrl})
 
+const AnswerDiscard* = Command(
+  name: "recovery-manager-answer-discard",
+  description: "Answer whether to discard a preserved copy",
+  kind: ctOperatorPending,
+  operatorType: "recovery-discard",
+) ## The key `D` of the recovery manager waits for. Not bindable on its own.
+
+proc question*(registry: KeyBindingRegistry): string =
+  ## What the key waited for answers, or "". Read from the wait on every draw,
+  ## so it shows as long as the next key answers it and no longer.
+  let waiting = registry.operandCommand
+  if waiting.isSome and waiting.get.name == AnswerDiscard.name:
+    "D again discards this preserved copy, any other key cancels"
+  else:
+    ""
+
 proc isActive*(pi: PendingInputState, registry: KeyBindingRegistry): bool =
   ## True iff any pending-input FSM is active.
   pi.pendingOperator.isSome or pi.pendingTextObject.isSome or

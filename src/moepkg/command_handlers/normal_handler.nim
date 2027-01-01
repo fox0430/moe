@@ -38,6 +38,7 @@ from ../help_viewer import nextSection, previousSection
 from ../buffer_manager import entryAt
 from ../bookmark_manager import entryAt
 from ../backup_manager import entryAt
+from ../recovery_manager import entryAt
 import ../types/editor_types
 export handler_types
 
@@ -218,6 +219,58 @@ proc refreshBackups(
     kind: nmrListingResult, listingResult: HandlerResult(kind: hrBackupManagerRefresh)
   )
 
+proc actOnListedCopy(
+    handler: NormalModeHandler, buffer: TextBuffer, state: EditorState, cmd: Command
+): NormalModeResult =
+  # A closed fold shows its first row.
+  let
+    row = buffer.foldStart(state.cursor.line)
+    rcState = state.activeWindow.modeState.recoveryManager
+    entry = rcState.entryAt(row)
+  if entry.isNone:
+    return NormalModeResult(
+      kind: nmrError, errorMessage: "No preserved copy under the cursor"
+    )
+  let path = entry.get.copyPath
+  if cmd.commandId == "recovery.manager.discard":
+    # The next key answers, and none but an unmapped `D` discards.
+    rcState.askedDiscard = path
+    handler.keyBindingRegistry.awaitOperand(AnswerDiscard, cmd.typedKeys)
+    return NormalModeResult(kind: nmrHandled)
+  NormalModeResult(
+    kind: nmrListingResult,
+    listingResult:
+      case cmd.commandId
+      of "recovery.manager.restore":
+        HandlerResult(kind: hrRecoveryManagerRestore, restoreRecoveryPath: path)
+      else:
+        HandlerResult(kind: hrRecoveryManagerToggleReviewed, reviewRecoveryPath: path),
+  )
+
+proc answerDiscard(
+    buffer: TextBuffer, state: EditorState, answer: string
+): NormalModeResult =
+  ## The key after `D` in the recovery manager.
+  result = NormalModeResult(kind: nmrHandled)
+  let modeState = state.activeWindow.modeState
+  if answer != "D" or modeState.kind != mskRecoveryManager:
+    return
+  let entry = modeState.recoveryManager.entryAt(buffer.foldStart(state.cursor.line))
+  if entry.isSome and entry.get.copyPath == modeState.recoveryManager.askedDiscard:
+    result = NormalModeResult(
+      kind: nmrListingResult,
+      listingResult: HandlerResult(
+        kind: hrRecoveryManagerDiscard, discardRecoveryPath: entry.get.copyPath
+      ),
+    )
+
+proc refreshCopies(
+    handler: NormalModeHandler, buffer: TextBuffer, state: EditorState, cmd: Command
+): NormalModeResult =
+  NormalModeResult(
+    kind: nmrListingResult, listingResult: HandlerResult(kind: hrRecoveryManagerRefresh)
+  )
+
 proc toggleDiffView(
     handler: NormalModeHandler, buffer: TextBuffer, state: EditorState, cmd: Command
 ): NormalModeResult =
@@ -278,6 +331,22 @@ const ListingCommands: seq[ListingCommand] = @[
   (
     "backup.manager.refresh", mskBackupManager, "Not in the backup manager", "",
     refreshBackups,
+  ),
+  (
+    "recovery.manager.restore", mskRecoveryManager, "Not in the recovery manager",
+    "A restore count is not supported", actOnListedCopy,
+  ),
+  (
+    "recovery.manager.toggle.reviewed", mskRecoveryManager,
+    "Not in the recovery manager", ToggleCountError, actOnListedCopy,
+  ),
+  (
+    "recovery.manager.discard", mskRecoveryManager, "Not in the recovery manager",
+    "A discard count is not supported", actOnListedCopy,
+  ),
+  (
+    "recovery.manager.refresh", mskRecoveryManager, "Not in the recovery manager", "",
+    refreshCopies,
   ),
   (
     "diff.viewer.toggle.view", mskDiffViewer, "Not in the diff viewer",
@@ -419,10 +488,6 @@ proc handleModeSwitch*(
     return NormalModeResult(kind: nmrHandled, modeTransition: some(EditorMode.Replace))
   of EditorMode.Filer:
     return NormalModeResult(kind: nmrHandled, modeTransition: some(EditorMode.Filer))
-  of EditorMode.RecoveryManager:
-    return NormalModeResult(
-      kind: nmrHandled, modeTransition: some(EditorMode.RecoveryManager)
-    )
   of EditorMode.RecentFile:
     return
       NormalModeResult(kind: nmrHandled, modeTransition: some(EditorMode.RecentFile))
@@ -538,8 +603,10 @@ proc requestMacroPlayback(keys: seq[string], count: int = 1): NormalModeResult =
 proc cancelPendingCommand*(state: EditorState, registry: KeyBindingRegistry): bool =
   ## End the command being built (an operator, a count, a register), as
   ## Escape and Ctrl-C do in Normal mode. True when there was one.
+  # A message under a question has not been seen yet.
+  let asked = registry.question.len > 0
   result = state.pendingInput.cancelAll(registry)
-  if result:
+  if result and not asked:
     state.statusMessage = ""
 
 proc ctrlCInNormal*(state: EditorState, registry: KeyBindingRegistry) =
@@ -838,6 +905,8 @@ proc runCommand(
         return NormalModeResult(kind: nmrError, errorMessage: cmdResult.error)
   of ctOperatorPending:
     case cmd.operatorType
+    of AnswerDiscard.operatorType:
+      return answerDiscard(buffer, state, cmd.targetChar)
     of "macro-play":
       let registerOpt = cmd.targetChar.asciiChar
       if registerOpt.isNone:

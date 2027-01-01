@@ -46,6 +46,18 @@ proc at(line: int): Option[BufferPosition] =
   some(BufferPosition(line: line, column: 0))
 
 suite "refreshListing":
+  test "takes the name, which a draw then shows":
+    let
+      b = newListingBuffer("a")
+      fresh = newListingBuffer("a")
+      drawn = b.decorationVersion
+    fresh.displayName = some("name")
+
+    b.refreshListing(fresh)
+
+    check b.displayName == some("name")
+    check b.decorationVersion != drawn
+
   test "takes the text, with nothing to undo or save":
     let b = newListingBuffer("a\nb\nc")
     let id = b.id

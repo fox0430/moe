@@ -213,8 +213,7 @@ suite "Viewer round-trip - Filer":
     defer:
       removeFile(path)
 
-    discard
-      e.processResult(HandlerResult(kind: hrEnterRecoveryManager), e.activeBuffer())
+    discard e.processResult(HandlerResult(kind: hrRecentFile), e.activeBuffer())
     let viewerWin = e.activeWindow
     let windowsWithViewer = e.windowManager.windows.len
 
@@ -224,16 +223,16 @@ suite "Viewer round-trip - Filer":
         e.activeBuffer(),
       )
       check e.state.mode == EditorMode.Visual
-      check e.state.previousMode == EditorMode.RecoveryManager
+      check e.state.previousMode == EditorMode.RecentFile
 
       discard e.processResult(
-        HandlerResult(kind: hrHandled, modeTransition: some(EditorMode.RecoveryManager)),
+        HandlerResult(kind: hrHandled, modeTransition: some(EditorMode.RecentFile)),
         e.activeBuffer(),
       )
       check e.windowManager.windows.len == windowsWithViewer
       check e.activeWindow == viewerWin
-      check e.state.mode == EditorMode.RecoveryManager
-      check viewerWin.modeState.kind == mskRecoveryManager
+      check e.state.mode == EditorMode.RecentFile
+      check viewerWin.modeState.kind == mskRecentFile
 
   test "returning to a live payload-only viewer through previousMode is allowed":
     # Escape from Visual made inside References produces the same modeTransition

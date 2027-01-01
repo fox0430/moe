@@ -57,6 +57,7 @@ proc toStatusLineViewColorIndex(view: ModeStateKind): EditorColorPairIndex =
   of mskBufferManager: EditorColorPairIndex.statusLineBufferManagerMode
   of mskBookmarkManager: EditorColorPairIndex.statusLineBookmarkManagerMode
   of mskBackupManager: EditorColorPairIndex.statusLineBackupManagerMode
+  of mskRecoveryManager: EditorColorPairIndex.statusLineRecoveryManagerMode
   of mskDiffViewer: EditorColorPairIndex.statusLineDiffViewerMode
   else: EditorColorPairIndex.statusLineNormalMode
 
@@ -85,8 +86,6 @@ proc toStatusLineModeColorIndex(mode: StatusMode): EditorColorPairIndex =
     EditorColorPairIndex.statusLineExMode
   of EditorMode.Filer:
     EditorColorPairIndex.statusLineFilerMode
-  of EditorMode.RecoveryManager:
-    EditorColorPairIndex.statusLineRecoveryManagerMode
   of EditorMode.RecentFile:
     EditorColorPairIndex.statusLineRecentFileMode
   of EditorMode.Debug:
@@ -138,6 +137,10 @@ proc getOverlayLabelStyle(overlay: OverlayKind): Style =
 const PreservedWorkMark* = "[recover]"
   ## A crash preserved work for this file that nobody has dealt with yet.
 
+const PartialListMark* = "[partial]"
+  ## The listing may be missing rows. Short enough to stay whole beside the mode
+  ## label in half of 80 columns.
+
 type
   StatusRole = enum
     ## How a part left of the ruler gives way in a narrow status line, after
@@ -163,6 +166,7 @@ type
     shown*: TextBuffer
       ## What the window stands for: its name, path, marks, file type and git
       ## state
+    partial*: bool ## `shown` is a listing that may be missing rows
 
   StatusItem = object ## One part of a status line left of the ruler.
     text: string
@@ -247,6 +251,7 @@ proc buildFileDisplay(
     mode: StatusMode,
     config: StatusLineConfig,
     owesPreservedWork = false,
+    partial = false,
 ): seq[StatusItem] =
   ## The file display parts as config settings choose them: the file name,
   ## directory, and changed mark. Special modes (non-file-edit modes) show
@@ -266,6 +271,8 @@ proc buildFileDisplay(
     if name.len > 0:
       if owesPreservedWork:
         result.add part(" " & PreservedWorkMark, srMark)
+      if partial:
+        result.add part(" " & PartialListMark, srMark)
       result.add part(" " & name, srBufferName)
     return
 
@@ -782,7 +789,9 @@ proc drawStatusLine(
     # Vim shows it after the mode message
     left.add part(fmt" {recordingLabel} ", srLabel)
   left.add buildGitInfo(state.git, buffers.shown, mode, config, isActiveWindow)
-  left.add buildFileDisplay(buffers.shown, mode, config, owesPreservedWork)
+  left.add buildFileDisplay(
+    buffers.shown, mode, config, owesPreservedWork, buffers.partial
+  )
   if isActiveWindow:
     left.add state.buildSearchCount()
   if isActiveWindow and state.ui.lspProgressText.len > 0:

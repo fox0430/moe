@@ -29,23 +29,43 @@
 ## The copy was written the way a save writes, so it is read back the way a load
 ## reads, not as raw bytes.
 
-import std/times
+import std/[strutils, times]
 
 import pkg/results
 
 import
   ../[
-    buffer, editor, editor_buffers, highlight_config, message_log, types,
-    recovery_index, recovery_manager, unicode_utils, viewer_mode,
+    buffer, buffer_listings, editor, editor_buffers, highlight_config, message_log,
+    types, recovery_index, recovery_manager, unicode_utils, viewer_mode,
   ]
 
 import handler_result
 
 proc refreshRecoveryView(e: Editor, rcState: RecoveryManagerState) =
-  let activeWin = e.activeWindow
-  discard activeWin.redrawRows(rcState.createRecoveryManagerTextBuffer())
-  activeWin.cursor.line = min(rcState.selectedIndex + 1, activeWin.buffer.len - 1)
-  activeWin.cursor.column = 0
+  e.redrawListing(e.activeWindow, rcState.createRecoveryManagerTextBuffer())
+
+proc tellRecoveryList*(e: Editor) =
+  ## Say what the rows of the recovery manager in the active window do not: that
+  ## some copies could not be read, and, with no status line to name it, the
+  ## file they are of.
+  let win = e.activeWindow
+  if win.modeState.kind != mskRecoveryManager:
+    return
+  let rcState = win.modeState.recoveryManager
+  var parts: seq[string]
+  if not e.state.showStatusLine and rcState.items.len > 0:
+    # An empty list says it in its row.
+    parts.add(
+      if rcState.sourceFilePath.len > 0:
+        "Preserved work" & rcState.forListedFile
+      else:
+        "All preserved work"
+    )
+  let unreadable = rcState.unreadableNotice
+  if unreadable.len > 0:
+    parts.add unreadable
+  if parts.len > 0:
+    e.state.statusMessage = parts.join(". ")
 
 proc rereadAfterFailure(e: Editor, rcState: RecoveryManagerState) =
   ## A failed change may mean another editor changed the store first: show
@@ -122,10 +142,11 @@ proc processRecoveryResult*(e: Editor, r: HandlerResult): bool =
   of hrRecoveryManagerRefresh:
     rcState.refresh(e.buffers)
     e.refreshRecoveryView(rcState)
+    e.tellRecoveryList()
     return true
   of hrRecoveryManagerRestore:
-    let index = r.restoreRecoveryIndex
-    if index < 0 or index >= rcState.items.len:
+    let index = rcState.indexOf(r.restoreRecoveryPath)
+    if index < 0:
       return true
     let entry = rcState.items[index]
 
@@ -136,7 +157,7 @@ proc processRecoveryResult*(e: Editor, r: HandlerResult): bool =
     var
       content: string
       readReason: string
-    if not rcState.preservedContent(index, content, readReason):
+    if not rcState.preservedContent(entry.copyPath, content, readReason):
       # Carry the reason: this copy is the only record of the work.
       let message =
         if readReason.len > 0:
@@ -234,12 +255,12 @@ proc processRecoveryResult*(e: Editor, r: HandlerResult): bool =
       addMessageLog "The restored copy is still announced: " & markReason
     return true
   of hrRecoveryManagerToggleReviewed:
-    let index = r.reviewRecoveryIndex
-    if index < 0 or index >= rcState.items.len:
+    let index = rcState.indexOf(r.reviewRecoveryPath)
+    if index < 0:
       return true
     let reviewing = not rcState.items[index].reviewed
     var reason = ""
-    if rcState.toggleReviewed(index, reason):
+    if rcState.toggleReviewed(r.reviewRecoveryPath, reason):
       e.refreshRecoveryView(rcState)
       e.state.statusMessage =
         if reviewing:
@@ -258,8 +279,14 @@ proc processRecoveryResult*(e: Editor, r: HandlerResult): bool =
     return true
   of hrRecoveryManagerDiscard:
     var discardReason = ""
-    if rcState.discardEntry(r.discardRecoveryIndex, discardReason, e.buffers):
-      e.state.statusMessage = "Preserved copy discarded"
+    if rcState.discardEntry(r.discardRecoveryPath, discardReason, e.buffers):
+      e.state.statusMessage =
+        if rcState.unreadableNotice.len > 0:
+          "Preserved copy discarded. " & rcState.unreadableNotice
+        elif rcState.items.len == 0:
+          "Preserved copy discarded; no preserved work left" & rcState.forListedFile
+        else:
+          "Preserved copy discarded"
       e.refreshRecoveryView(rcState)
     else:
       # Carry the filesystem reason; the user cannot see it from here.

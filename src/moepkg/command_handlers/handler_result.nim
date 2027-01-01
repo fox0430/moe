@@ -114,8 +114,8 @@ type
     hrRecoveryManagerToggleReviewed # Mark a preserved copy dealt with, or not
     hrRecoveryManagerDiscard # Discard a preserved copy
     hrRecoveryManagerRefresh # Refresh the preserved-work list
-    hrRecoveryManagerQuit # Close recovery manager and return to previous mode
-    hrEnterRecoveryManager # Enter recovery manager mode
+    hrRecoveryManagerQuit # Close the recovery manager
+    hrEnterRecoveryManager # Open the recovery manager
     hrDiffViewerQuit # Go back from the diff viewer to the backup manager
     hrDiffViewerToggleView # Toggle unified/side-by-side in diff viewer
     hrDiffViewerToggleWord # Toggle word highlight in diff viewer
@@ -372,11 +372,11 @@ type
     of hrEnterBackupManager:
       discard
     of hrRecoveryManagerRestore:
-      restoreRecoveryIndex*: int
+      restoreRecoveryPath*: string
     of hrRecoveryManagerToggleReviewed:
-      reviewRecoveryIndex*: int
+      reviewRecoveryPath*: string
     of hrRecoveryManagerDiscard:
-      discardRecoveryIndex*: int
+      discardRecoveryPath*: string
     of hrRecoveryManagerRefresh:
       discard
     of hrRecoveryManagerQuit:

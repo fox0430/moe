@@ -93,8 +93,6 @@ proc modeSwitchEntry(mode: EditorMode): Option[HandlerResult] =
   case mode
   of EditorMode.Filer:
     some(HandlerResult(kind: hrEnterFiler, enterFilerPath: none(string)))
-  of EditorMode.RecoveryManager:
-    some(HandlerResult(kind: hrEnterRecoveryManager))
   of EditorMode.RecentFile:
     some(HandlerResult(kind: hrRecentFile))
   of EditorMode.Debug:

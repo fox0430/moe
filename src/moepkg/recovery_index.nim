@@ -43,11 +43,11 @@ export recovery_store
 proc refresh*(index: RecoveryIndex) =
   ## Re-read the store. Reads no copy. A base directory that cannot be read
   ## leaves the last listing in place: that work is still preserved.
-  let listing = index.store.listSessions()
-  index.listed = listing.listed
-  if not listing.listed:
+  let found = index.store.listSessions()
+  index.listed = found.listed
+  if not found.listed:
     return
-  index.sessions = listing.sessions
+  index.sessions = found.sessions
   index.originKeys.clear()
   for session in index.sessions:
     for f in session.files:
@@ -77,6 +77,15 @@ proc refresh*(index: RecoveryIndex) =
       gone.add copyPath
   for copyPath in gone:
     index.copyPrints.del copyPath
+
+proc listing*(index: RecoveryIndex): Listing =
+  ## Whether there may be copies `sessions` does not show.
+  if not index.listed:
+    return lsStale
+  for session in index.sessions:
+    if not session.listed:
+      return lsPartial
+  lsWhole
 
 proc newRecoveryIndex*(baseDir: string): RecoveryIndex =
   result = RecoveryIndex(store: newRecoveryStore(baseDir))

@@ -26,12 +26,12 @@ import std/unittest
 import
   ../src/moepkg/[
     key_bindings, callhierarchy_viewer, documentsymbol_viewer, references_viewer,
-    recent_file_mode, recovery_manager,
+    recent_file_mode,
   ]
 import
   ../src/moepkg/command_handlers/[
     callhierarchy_handler, documentsymbol_handler, references_handler,
-    recent_file_mode_handler, recovery_manager_handler,
+    recent_file_mode_handler,
   ]
 
 const
@@ -69,11 +69,6 @@ template checkListNavWiring(newState, handle, handled: untyped) =
   check not state.waitingForG
 
 suite "list-style mode handlers pass keys to the shared list navigation":
-  test "Recovery Manager":
-    checkListNavWiring(
-      newRecoveryManagerState(), handleRecoveryManagerModeKey, rcmrHandled
-    )
-
   test "Call Hierarchy":
     checkListNavWiring(
       CallHierarchyViewerState(), handleCallHierarchyModeKey, chvrHandled

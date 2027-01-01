@@ -46,18 +46,6 @@ proc getItem*[T](v: ListViewer[T], index: int): Option[T] =
 proc getSelectedItem*[T](v: ListViewer[T]): Option[T] =
   v.getItem(v.selectedIndex)
 
-proc keepSelection*[T](
-    v: ListViewer[T], selected: Option[T], same: proc(a, b: T): bool
-) =
-  ## After `items` is rebuilt: stay on the `selected` item, or on its row when
-  ## that item is gone.
-  if selected.isSome:
-    for i, item in v.items:
-      if same(item, selected.get):
-        v.selectedIndex = i
-        return
-  v.selectedIndex = clamp(v.selectedIndex, 0, max(0, v.items.high))
-
 proc moveUp*[T](v: ListViewer[T]) =
   pickerMoveUp(v.selectedIndex)
 
@@ -166,29 +154,12 @@ proc handleListNavKey*[T](
     return lvaUnhandled
 
 proc toListTextBuffer*[T](
-    v: ListViewer[T],
-    header: string,
-    formatItem: proc(item: T): string,
-    emptyPlaceholder = "",
-    keyOf: proc(item: T): string = nil,
+    v: ListViewer[T], header: string, formatItem: proc(item: T): string
 ): TextBuffer =
   ## Build a read-only TextBuffer: a header line followed by one formatted line
-  ## per item, rendered through the normal window path. When the list is empty
-  ## and `emptyPlaceholder` is non-empty, it is shown as the only body line.
-  ## `keyOf` names an item for `rowKeys`, whatever its line says.
+  ## per item, rendered through the normal window path.
   var content = header
-  if v.items.len == 0 and emptyPlaceholder.len > 0:
+  for item in v.items:
     content.add('\n')
-    content.add(emptyPlaceholder)
-  else:
-    for i in 0 ..< v.items.len:
-      content.add('\n')
-      content.add(formatItem(v.items[i]))
-  result = newListingBuffer(content)
-  if keyOf != nil:
-    # The header and the placeholder stand for no item.
-    result.rowKeys.add ""
-    for item in v.items:
-      result.rowKeys.add keyOf(item)
-    if v.items.len == 0 and emptyPlaceholder.len > 0:
-      result.rowKeys.add ""
+    content.add(formatItem(item))
+  newListingBuffer(content)

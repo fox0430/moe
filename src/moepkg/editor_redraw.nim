@@ -23,7 +23,7 @@
 
 import std/[options, hashes]
 
-import types/editor_types, buffer, lsp_service, hit_enter
+import types/editor_types, buffer, editor_display, lsp_service, hit_enter
 import picker/[preview, session]
 
 proc windowKey(window: EditorWindow): WindowFrameKey =
@@ -61,7 +61,7 @@ proc frameKey*(e: Editor): FrameKey =
   let s = e.state
   result.mode = (s.mode.ord, if s.overlay.isSome: s.overlay.get.ord else: -1)
   result.messages =
-    (s.statusMessage, s.input.line.text, s.ui.waitNotice, s.ui.lspProgressText)
+    (e.currentStatusMessage, s.input.line.text, s.ui.waitNotice, s.ui.lspProgressText)
   result.tempMessages = s.ui.tempMessages
   result.tempMessagesTop = s.ui.tempMessagesTop
   result.tempMessagePrompt = s.ui.tempMessagePrompt()

@@ -57,8 +57,6 @@ proc parseModes(s: string): seq[EditorMode] =
     # Backward compatibility: the QuickRun mode was removed, but existing
     # configs may still name it; treat it as Normal mode.
     @[EditorMode.Normal]
-  of "recoverymanager":
-    @[EditorMode.RecoveryManager]
   of "recentfile":
     @[EditorMode.RecentFile]
   of "debug":

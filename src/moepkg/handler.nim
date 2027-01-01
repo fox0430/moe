@@ -1241,7 +1241,8 @@ proc beginInput(e: Editor, keepMessage = false) =
 
   # Clear status message from previous event cycle:
   # messages persist for one render frame, then clear on next input)
-  if not keepMessage:
+  # One under a question has not been seen yet: it shows once that is answered.
+  if not keepMessage and e.keyRouter.registry.question.len == 0:
     e.state.statusMessage = ""
   e.enforceModePolicy()
 

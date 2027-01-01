@@ -76,7 +76,7 @@ proc noteRecoveryAtStartup*(e: Editor) =
     return
   let index = e.recovery.get
   let dir = sanitizeForDisplay(index.store.baseDir)
-  if not index.listed:
+  if index.listing == lsStale:
     # Nothing is known about what is in there, so nothing is claimed.
     e.appendStatus("Could not read the crash recovery directory " & dir)
     return
@@ -89,10 +89,7 @@ proc noteRecoveryAtStartup*(e: Editor) =
     elsewhere: seq[RecoveredFile]
     unnamed = 0
     unrecorded = 0
-    unreadable = false
   for session in index.sessions:
-    if not session.listed:
-      unreadable = true
     for f in session.files:
       if not index.owed(f, e.buffers):
         continue
@@ -124,8 +121,8 @@ proc noteRecoveryAtStartup*(e: Editor) =
     var notice =
       "A crash preserved unsaved work from " & joinParts(parts) &
       ". :recover! to review it"
-    if unreadable:
+    if index.listing == lsPartial:
       notice.add "; part of " & dir & " could not be read"
     e.appendStatus(notice)
-  elif unreadable:
+  elif index.listing == lsPartial:
     e.appendStatus("Part of the crash recovery directory could not be read: " & dir)

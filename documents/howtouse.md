@@ -10,7 +10,7 @@
 - [Replace Mode](#replace-mode)
 - [Insert Mode](#insert-mode)
 - [Backup Manager](#backup-manager)
-- [Recoverymanager Mode](#recoverymanager-mode)
+- [Recovery Manager](#recovery-manager)
 - [References Mode](#references-mode)
 - [Call Hierarchy Mode](#call-hierarchy-mode)
 - [Filer Mode](#filer-mode)
@@ -504,26 +504,31 @@ counts, searches, Visual mode, yanking) work there too, except for:
 </details>
 
 
-## Recoverymanager mode
+## Recovery manager
 
 <details open>
   <summary>Crash Recovery Manager</summary>
 
+Open the recovery manager with `:recover` command. Lists what a crash preserved
+of the file, or of every file with `:recover!` or in a buffer with no file; the
+status line shows which, and `[partial]` while some copies could not be read and
+may be missing from the list.
+
+The list is a read-only buffer in Normal mode, so the Normal mode keys (motions,
+counts, searches, Visual mode, yanking) work there too, except for:
+
 <!-- AUTO-GEN:start RecoveryManagerMode -->
 | Keys | Description |
 |:---|:---|
-| <kbd>**j**</kbd> | Go down |
-| <kbd>**k**</kbd> | Go up |
-| <kbd>**Ctrl**</kbd> <kbd>**j**</kbd> | Go down |
-| <kbd>**Ctrl**</kbd> <kbd>**n**</kbd> | Go down |
-| <kbd>**Ctrl**</kbd> <kbd>**p**</kbd> | Go up |
-| <kbd>**g**</kbd> <kbd>**g**</kbd> | Go to the first line |
-| <kbd>**G**</kbd> | Go to the last line |
-| <kbd>**R**</kbd> | Restore the preserved copy |
-| <kbd>**x**</kbd> | Mark the preserved copy reviewed, or not |
-| <kbd>**D**</kbd> <kbd>**D**</kbd> | Discard the preserved copy |
+| <kbd>**R**</kbd> | Restore the preserved copy under the cursor |
+| <kbd>**x**</kbd> | Mark the preserved copy under the cursor reviewed, or not |
+| <kbd>**D**</kbd> <kbd>**D**</kbd> | Discard the preserved copy under the cursor |
 | <kbd>**r**</kbd> | Reload the preserved copies |
+| <kbd>**q**</kbd> | Close Recovery Manager |
 <!-- AUTO-GEN:end RecoveryManagerMode -->
+
+The first `D` asks and the next key answers: another `D` discards the copy, and any
+other key only calls it off. Key mappings do not apply to the answer.
 
 </details>
 

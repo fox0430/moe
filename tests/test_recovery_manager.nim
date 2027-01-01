@@ -23,20 +23,25 @@ when defined(posix):
   from std/posix import getuid, mkfifo
 
 import pkg/results
+import pkg/celina/core/buffer as screen_buffer
 
 import
   ../src/moepkg/[
     editor, editor_window, editor_reload, buffer, config, config_loader, emergency,
-    message_log, recovery_format, recovery_index, recovery_manager, recovery_notice,
-    types, viewer_mode,
+    message_log, window_manager, recovery_format, recovery_index, recovery_manager,
+    recovery_notice, types, viewer_mode,
   ]
 import ../src/moepkg/path_key
 import ../src/moepkg/types/editor_types
-import ../src/moepkg/key_bindings
-import ../src/moepkg/handler
+import ../src/moepkg/[celina_backend, key_bindings]
+import
+  ../src/moepkg/[
+    editor_display, editor_render_views, editor_window_layout, handler, macro_recording,
+    status_line,
+  ]
 import
   ../src/moepkg/command_handlers/
-    [handler_result, recovery_manager_handler, recovery_ops, viewer_ops]
+    [handler_result, recovery_ops, result_processor, viewer_ops]
 import vim_like_test_helper
 
 let TestRecoveryDir = getTempDir() / "moe_test_recovery_manager"
@@ -74,6 +79,10 @@ proc enterRecovery(e: Editor, state: RecoveryManagerState) =
     state.createRecoveryManagerTextBuffer(),
     vpVSplit,
   ).isOk
+
+proc copyAt(e: Editor, row: int): string =
+  ## The preserved copy on `row` of the recovery manager in the active window.
+  e.activeWindow.modeState.recoveryManager.items[row].copyPath
 
 proc openModified(e: Editor, path, diskContent, edited: string) =
   ## Put `path` on disk, open it and leave the buffer holding `edited`.
@@ -191,7 +200,7 @@ suite "recovery manager - discarding":
 
     let state = initRecoveryManagerState(TestRecoveryDir, file, [])
     var reason = ""
-    check state.discardEntry(0, reason, [])
+    check state.discardEntry(state.items[0].copyPath, reason, [])
     check state.items.len == 0
     check not dirExists(sessionDir)
 
@@ -213,7 +222,7 @@ suite "recovery manager - discarding":
 
     let state = initRecoveryManagerState(TestRecoveryDir, fileA, [])
     var reason = ""
-    check state.discardEntry(0, reason, [])
+    check state.discardEntry(state.items[0].copyPath, reason, [])
     check dirExists(sessionDir)
     check initRecoveryManagerState(TestRecoveryDir, fileB, []).items.len == 1
 
@@ -235,7 +244,7 @@ suite "recovery manager - discarding":
 
       let state = initRecoveryManagerState(TestRecoveryDir, file, [])
       var reason = ""
-      check state.discardEntry(0, reason, [])
+      check state.discardEntry(state.items[0].copyPath, reason, [])
       check fileExists(victim)
 
   test "Marking a copy does not move a session with no recorded time":
@@ -288,7 +297,7 @@ suite "recovery manager - restoring":
     let state = initRecoveryManagerState(TestRecoveryDir, file, e.buffers)
     e.enterRecovery(state)
     check e.processRecoveryResult(
-      HandlerResult(kind: hrRecoveryManagerRestore, restoreRecoveryIndex: 0)
+      HandlerResult(kind: hrRecoveryManagerRestore, restoreRecoveryPath: e.copyAt(0))
     )
 
     check buf.getLine(0) == "work that was never saved"
@@ -311,7 +320,7 @@ suite "recovery manager - restoring":
     let state = initRecoveryManagerState(TestRecoveryDir, file, e.buffers)
     e.enterRecovery(state)
     check e.processRecoveryResult(
-      HandlerResult(kind: hrRecoveryManagerRestore, restoreRecoveryIndex: 0)
+      HandlerResult(kind: hrRecoveryManagerRestore, restoreRecoveryPath: e.copyAt(0))
     )
     check buf.getLine(0) == "preserved"
 
@@ -332,7 +341,9 @@ suite "recovery manager - restoring":
     let state = initRecoveryManagerState(TestRecoveryDir, "", other.buffers)
     other.enterRecovery(state)
     check other.processRecoveryResult(
-      HandlerResult(kind: hrRecoveryManagerRestore, restoreRecoveryIndex: 0)
+      HandlerResult(
+        kind: hrRecoveryManagerRestore, restoreRecoveryPath: other.copyAt(0)
+      )
     )
 
     let index = other.findBufferByPath(file)
@@ -357,7 +368,9 @@ suite "recovery manager - restoring":
     let other = createTestEditor()
     other.enterRecovery(initRecoveryManagerState(TestRecoveryDir, "", other.buffers))
     check other.processRecoveryResult(
-      HandlerResult(kind: hrRecoveryManagerRestore, restoreRecoveryIndex: 0)
+      HandlerResult(
+        kind: hrRecoveryManagerRestore, restoreRecoveryPath: other.copyAt(0)
+      )
     )
     check other.activeWindow.buffer.fullPathString == file
     check other.state.statusMessage.contains("Opened")
@@ -379,7 +392,9 @@ suite "recovery manager - restoring":
 
     other.enterRecovery(state)
     check other.processRecoveryResult(
-      HandlerResult(kind: hrRecoveryManagerRestore, restoreRecoveryIndex: 0)
+      HandlerResult(
+        kind: hrRecoveryManagerRestore, restoreRecoveryPath: other.copyAt(0)
+      )
     )
     check other.activeWindow.buffer.getLine(0) == "never named"
     check other.state.statusMessage.contains("new buffer")
@@ -398,10 +413,12 @@ suite "recovery manager - restoring":
     let state = initRecoveryManagerState(TestRecoveryDir, "", other.buffers)
     other.enterRecovery(state)
     check other.processRecoveryResult(
-      HandlerResult(kind: hrRecoveryManagerRestore, restoreRecoveryIndex: 0)
+      HandlerResult(
+        kind: hrRecoveryManagerRestore, restoreRecoveryPath: other.copyAt(0)
+      )
     )
 
-    check other.state.mode != EditorMode.RecoveryManager
+    check other.activeWindow.modeState.kind == mskNone
     let shown = other.activeWindow.buffer
     check shown.fullPathString == file
     check shown.getLine(0) == "preserved"
@@ -426,7 +443,9 @@ suite "recovery manager - restoring":
     other.enterRecovery(state)
     let before = other.buffers.len
     check other.processRecoveryResult(
-      HandlerResult(kind: hrRecoveryManagerRestore, restoreRecoveryIndex: 0)
+      HandlerResult(
+        kind: hrRecoveryManagerRestore, restoreRecoveryPath: other.copyAt(0)
+      )
     )
     check other.state.statusMessage.contains("Failed to restore")
     check other.buffers.len == before
@@ -450,7 +469,7 @@ suite "recovery manager - restoring":
     let state = initRecoveryManagerState(TestRecoveryDir, file, e.buffers)
     e.enterRecovery(state)
     check e.processRecoveryResult(
-      HandlerResult(kind: hrRecoveryManagerRestore, restoreRecoveryIndex: 0)
+      HandlerResult(kind: hrRecoveryManagerRestore, restoreRecoveryPath: e.copyAt(0))
     )
     check buf.len == 3
     check buf.getLine(0) == "alpha"
@@ -472,7 +491,7 @@ suite "recovery manager - restoring":
     let state = initRecoveryManagerState(TestRecoveryDir, file, e.buffers)
     e.enterRecovery(state)
     check e.processRecoveryResult(
-      HandlerResult(kind: hrRecoveryManagerRestore, restoreRecoveryIndex: 0)
+      HandlerResult(kind: hrRecoveryManagerRestore, restoreRecoveryPath: e.copyAt(0))
     )
     check buf.getLine(0) == "alpha"
 
@@ -493,7 +512,7 @@ suite "recovery manager - restoring":
     let state = initRecoveryManagerState(TestRecoveryDir, file, e.buffers)
     e.enterRecovery(state)
     check e.processRecoveryResult(
-      HandlerResult(kind: hrRecoveryManagerRestore, restoreRecoveryIndex: 0)
+      HandlerResult(kind: hrRecoveryManagerRestore, restoreRecoveryPath: e.copyAt(0))
     )
     check buf.len == 1
     check buf.getLine(0) == "alpha"
@@ -516,7 +535,9 @@ suite "recovery manager - restoring":
     let other = createTestEditor()
     other.enterRecovery(initRecoveryManagerState(TestRecoveryDir, "", other.buffers))
     check other.processRecoveryResult(
-      HandlerResult(kind: hrRecoveryManagerRestore, restoreRecoveryIndex: 0)
+      HandlerResult(
+        kind: hrRecoveryManagerRestore, restoreRecoveryPath: other.copyAt(0)
+      )
     )
     let restored = other.activeWindow.buffer
     check restored.fullPathString == file
@@ -545,7 +566,9 @@ suite "recovery manager - restoring":
     let existing = other.activeBuffer()
     other.enterRecovery(initRecoveryManagerState(TestRecoveryDir, "", other.buffers))
     check other.processRecoveryResult(
-      HandlerResult(kind: hrRecoveryManagerRestore, restoreRecoveryIndex: 0)
+      HandlerResult(
+        kind: hrRecoveryManagerRestore, restoreRecoveryPath: other.copyAt(0)
+      )
     )
     let restored = other.activeWindow.buffer
     # The restore went into the buffer that was already there.
@@ -575,7 +598,9 @@ suite "recovery manager - restoring":
     check existing.replaceAllLines(["my own unsaved work"]).isOk
     other.enterRecovery(initRecoveryManagerState(TestRecoveryDir, "", other.buffers))
     check other.processRecoveryResult(
-      HandlerResult(kind: hrRecoveryManagerRestore, restoreRecoveryIndex: 0)
+      HandlerResult(
+        kind: hrRecoveryManagerRestore, restoreRecoveryPath: other.copyAt(0)
+      )
     )
     check existing.getLine(0) == "alpha"
     check existing.lineEnding == LF
@@ -605,7 +630,9 @@ suite "recovery manager - restoring":
     other.enterRecovery(initRecoveryManagerState(TestRecoveryDir, "", other.buffers))
     let before = other.buffers.len
     check other.processRecoveryResult(
-      HandlerResult(kind: hrRecoveryManagerRestore, restoreRecoveryIndex: 0)
+      HandlerResult(
+        kind: hrRecoveryManagerRestore, restoreRecoveryPath: other.copyAt(0)
+      )
     )
     check other.state.statusMessage.contains("Failed to restore")
     check other.buffers.len == before
@@ -631,7 +658,7 @@ suite "recovery manager - restoring":
     let state = initRecoveryManagerState(TestRecoveryDir, file, e.buffers)
     e.enterRecovery(state)
     check e.processRecoveryResult(
-      HandlerResult(kind: hrRecoveryManagerRestore, restoreRecoveryIndex: 0)
+      HandlerResult(kind: hrRecoveryManagerRestore, restoreRecoveryPath: e.copyAt(0))
     )
     check buf.len == 1
     check sourceWindow.cursor.line == 0
@@ -1030,7 +1057,9 @@ suite "recovery manager - the mark a file carries":
 
     e.enterRecovery(initRecoveryManagerState(e.recovery.get, file, e.buffers))
     check e.processRecoveryResult(
-      HandlerResult(kind: hrRecoveryManagerToggleReviewed, reviewRecoveryIndex: 0)
+      HandlerResult(
+        kind: hrRecoveryManagerToggleReviewed, reviewRecoveryPath: e.copyAt(0)
+      )
     )
     check e.state.statusMessage.startsWith("Failed to mark")
     check not e.owesPreservedWork(buf)
@@ -1104,7 +1133,7 @@ suite "recovery manager - settling a restored copy":
   proc restoreInto(e: Editor, file: string) =
     e.enterRecovery(initRecoveryManagerState(e.recovery.get, file, e.buffers))
     check e.processRecoveryResult(
-      HandlerResult(kind: hrRecoveryManagerRestore, restoreRecoveryIndex: 0)
+      HandlerResult(kind: hrRecoveryManagerRestore, restoreRecoveryPath: e.copyAt(0))
     )
 
   test "Restoring takes the mark off while the buffer holds the work":
@@ -1378,7 +1407,9 @@ suite "recovery manager - settling a restored copy":
   proc restoreAt(e: Editor, file: string, index: int) =
     e.enterRecovery(initRecoveryManagerState(e.recovery.get, file, e.buffers))
     check e.processRecoveryResult(
-      HandlerResult(kind: hrRecoveryManagerRestore, restoreRecoveryIndex: index)
+      HandlerResult(
+        kind: hrRecoveryManagerRestore, restoreRecoveryPath: e.copyAt(index)
+      )
     )
 
   proc preserveTwice(file: string) =
@@ -1960,7 +1991,49 @@ suite "recovery manager - the startup count":
         state.refresh(e.buffers)
         check state.items.len == 1
         check e.owesPreservedWork(buf)
-        check state.createRecoveryManagerTextBuffer()[0].contains("could not read")
+        check state.unreadableNotice.startsWith("Could not read")
+        e.enterRecovery(state)
+        let logged = getMessageLog().len
+        for key in keysOf("r"):
+          check e.handleKeyCombo(key)
+        check e.state.statusMessage.startsWith("Could not read")
+        check getMessageLog().len == logged + 1
+        # Still told once another key takes the message.
+        for key in keysOf("j"):
+          check e.handleKeyCombo(key)
+        check e.state.statusMessage == ""
+        check e.statusBuffers(e.activeWindow).partial
+        # It comes and goes as the list is read again.
+        for readable in [true, false]:
+          setFilePermissions(
+            TestRecoveryDir,
+            if readable:
+              {fpUserRead, fpUserWrite, fpUserExec}
+            else:
+              {},
+          )
+          for key in keysOf("r"):
+            check e.handleKeyCombo(key)
+          check e.statusBuffers(e.activeWindow).partial != readable
+
+  test "An empty list that could not be read says so in its row":
+    when defined(posix):
+      if not permissionsAreEnforced():
+        skip()
+      else:
+        let e = createNoticeEditor()
+        createDir(TestRecoveryDir)
+        setFilePermissions(TestRecoveryDir, {})
+        defer:
+          setFilePermissions(TestRecoveryDir, {fpUserRead, fpUserWrite, fpUserExec})
+        let state = initRecoveryManagerState(e.recovery.get, "", e.buffers)
+        state.refresh(e.buffers)
+        check state.items.len == 0
+        let listing = state.createRecoveryManagerTextBuffer()
+        check listing.getLine(0).startsWith("No preserved work found. Could not read ")
+        # Nothing was ever read, and nothing is shown.
+        check not listing.getLine(0).contains("last read")
+        check listing.rowKeys == @[""]
 
   test "A session whose payload cannot be listed is reported as unread":
     when defined(posix):
@@ -1979,6 +2052,144 @@ suite "recovery manager - the startup count":
         let e = createNoticeEditor()
         e.noteRecoveryAtStartup()
         check e.state.statusMessage.contains("could not be read")
+
+  test "A list with an unread session never says no work is left":
+    when defined(posix):
+      if not permissionsAreEnforced():
+        skip()
+      else:
+        let file = getTempDir() / "moe_rcm_partly_unread.txt"
+        defer:
+          removeFile(file)
+        let crashed = createTestEditor()
+        crashed.openModified(file, "disk", "work that was never saved")
+        check crashed.preserveModified().len == 1
+
+        let payload = TestRecoveryDir / "20260920T000000_1" / PayloadDirName
+        createDir(payload)
+        writeFile(payload / "0000-planted.txt", "preserved")
+        setFilePermissions(payload, {})
+        defer:
+          setFilePermissions(payload, {fpUserRead, fpUserWrite, fpUserExec})
+
+        let e = createNoticeEditor()
+        # For one file too: the unread session may hold a copy of it.
+        let state = initRecoveryManagerState(e.recovery.get, file, e.buffers)
+        check state.items.len == 1
+        e.enterRecovery(state)
+        check e.statusBuffers(e.activeWindow).partial
+
+        for key in keysOf("DD"):
+          check e.handleKeyCombo(key)
+        check state.items.len == 0
+        check e.state.statusMessage.startsWith("Preserved copy discarded. Part of ")
+        check not e.state.statusMessage.contains("no preserved work left")
+        check e.activeBuffer.getLine(0).startsWith("No preserved work found for ")
+        check e.activeBuffer.getLine(0).contains(". Part of ")
+        check e.statusBuffers(e.activeWindow).partial
+
+        # Readable again: its copy is of no known file, so none is listed here.
+        setFilePermissions(payload, {fpUserRead, fpUserWrite, fpUserExec})
+        for key in keysOf("r"):
+          check e.handleKeyCombo(key)
+        check e.activeBuffer.getLine(0).startsWith("No preserved work found")
+        check not e.activeBuffer.getLine(0).contains("could not be read")
+        check not e.statusBuffers(e.activeWindow).partial
+
+  test "A list stays marked until it is read again itself":
+    when defined(posix):
+      if not permissionsAreEnforced():
+        skip()
+      else:
+        let file = getTempDir() / "moe_rcm_partial_split.txt"
+        defer:
+          removeFile(file)
+        let crashed = createTestEditor()
+        crashed.openModified(file, "disk", "work that was never saved")
+        check crashed.preserveModified().len == 1
+
+        let payload = TestRecoveryDir / "20260920T000000_1" / PayloadDirName
+        createDir(payload)
+        writeFile(payload / "0000-planted.txt", "preserved")
+        setFilePermissions(payload, {})
+        defer:
+          setFilePermissions(payload, {fpUserRead, fpUserWrite, fpUserExec})
+
+        let e = createNoticeEditor()
+        let state = initRecoveryManagerState(e.recovery.get, "", e.buffers)
+        check state.items.len == 1
+        e.enterRecovery(state)
+
+        # Whole in half of 80 columns, though the name is cut.
+        var screen = newBuffer(39, 1)
+        e.state.renderWindowStatusLine(
+          e.statusBuffers(e.activeWindow),
+          screen,
+          0,
+          0,
+          39,
+          true,
+          e.activeWindow.statusMode,
+          e.activeWindow.cursor,
+          e.config.statusLine,
+        )
+        var line = ""
+        for x in 0 ..< 39:
+          line.add screen[x, 0].symbol
+        checkpoint line
+        check PartialListMark in line
+
+        # Another list refreshes the index they share.
+        setFilePermissions(payload, {fpUserRead, fpUserWrite, fpUserExec})
+        let other = initRecoveryManagerState(e.recovery.get, "", e.buffers)
+        other.refresh(e.buffers)
+        check other.items.len == 2
+        check other.unreadableNotice == ""
+        for key in keysOf("x"):
+          check e.handleKeyCombo(key)
+        check state.items.len == 1
+        check state.items[0].reviewed
+        check e.statusBuffers(e.activeWindow).partial
+        check state.unreadableNotice.startsWith("Part of ")
+        for key in keysOf("r"):
+          check e.handleKeyCombo(key)
+        check state.items.len == 2
+        check not e.statusBuffers(e.activeWindow).partial
+
+  test "Without a status line, a message says which file the rows are of":
+    let file = getTempDir() / "moe_rcm_no_status_line.txt"
+    defer:
+      removeFile(file)
+    let crashed = createTestEditor()
+    crashed.openModified(file, "disk", "work that was never saved")
+    check crashed.preserveModified().len == 1
+
+    for shown in [true, false]:
+      for all in [false, true]:
+        checkpoint $shown & " " & $all
+        let e = createNoticeEditor()
+        discard e.loadFile(file)
+        e.state.showStatusLine = shown
+        let expected =
+          if shown:
+            ""
+          elif all:
+            "All preserved work"
+          else:
+            "Preserved work for "
+        e.state.statusMessage = ""
+        check e.processViewerResult(
+          HandlerResult(kind: hrEnterRecoveryManager, allRecovery: all)
+        )
+        check e.state.statusMessage.startsWith(expected)
+        check (e.state.statusMessage.len == 0) == shown
+        if not shown and not all:
+          check e.state.statusMessage.endsWith("moe_rcm_no_status_line.txt")
+        # Said again when the list is read again.
+        let told = e.state.statusMessage
+        for key in keysOf("r"):
+          check e.handleKeyCombo(key)
+        check e.state.statusMessage == told
 
 suite "recovery manager - what a session recorded":
   setup:
@@ -2045,7 +2256,7 @@ suite "recovery manager - metadata a row must not trust":
     let state = initRecoveryManagerState(TestRecoveryDir, "", [])
     require state.items.len == 1
     check not state.items[0].formatLine(withPath = true).contains("\n")
-    check state.createRecoveryManagerTextBuffer().len == 2
+    check state.createRecoveryManagerTextBuffer().len == 1
 
 suite "recovery manager - widening the list":
   setup:
@@ -2122,7 +2333,7 @@ suite "recovery manager - widening the list":
     check widened.sourceFilePath.len == 0
     check widened.items.len == 2
     # The rows the window shows are the widened ones, not the list it replaced.
-    check e.activeWindow.buffer.len == widened.items.len + 1
+    check e.activeWindow.buffer.len == widened.items.len
     # Another listing: a row of the old one is no row of this one.
     check not e.state.jumpList.list.anyIt(it.bufferId == listing)
 
@@ -2166,40 +2377,444 @@ suite "recovery manager - discarding asks first":
   teardown:
     cleanupTestDir()
 
-  proc listWithOneCopy(): RecoveryManagerState =
-    let e = createTestEditor()
-    let file = getTempDir() / "moe_rcm_arm.txt"
-    e.openModified(file, "disk", "edited")
-    discard e.preserveModified()
-    removeFile(file)
-    initRecoveryManagerState(TestRecoveryDir, file, [])
+  proc listOf(copies: int): Editor =
+    ## An editor in the list of `copies` preserved copies.
+    let payload = TestRecoveryDir / "20260920T000000_7" / PayloadDirName
+    createDir(payload)
+    for i in 0 ..< copies:
+      writeFile(payload / ("000" & $i & "-half.txt"), "half written " & $i)
+    result = createNoticeEditor()
+    result.enterRecovery(
+      initRecoveryManagerState(result.recovery.get, "", result.buffers)
+    )
+    require result.activeWindow.modeState.recoveryManager.items.len == copies
+
+  proc press(e: Editor, keys: string) =
+    for key in keysOf(keys):
+      discard e.handleKeyCombo(key)
+
+  proc listed(e: Editor): int =
+    e.activeWindow.modeState.recoveryManager.items.len
+
+  template map(e: Editor, lhs, command: string, list = mskNone) =
+    check e.keyRouter.registry.addRuntimeMapping(
+      EditorMode.Normal, lhs, command, view = list
+    ).len == 0
 
   test "The first D asks and the second one discards":
-    let state = listWithOneCopy()
-    check state.items.len == 1
+    let
+      e = listOf(2)
+      copies = [e.copyAt(0), e.copyAt(1)]
+    e.press("jD")
+    check e.currentStatusMessage.startsWith("D again discards")
+    check fileExists(copies[1])
 
-    let asked = state.handleRecoveryManagerModeKey(10, toKeyCombo('D'))
-    check asked.kind == rcmrArmDiscard
-    check fileExists(state.items[0].copyPath)
+    e.press("D")
+    check e.state.statusMessage == "Preserved copy discarded"
+    check not fileExists(copies[1])
+    check fileExists(copies[0])
+    # A third one is the first for the copy now under the cursor.
+    e.press("D")
+    check fileExists(copies[0])
+    e.press("D")
+    check not fileExists(copies[0])
+    check e.state.statusMessage == "Preserved copy discarded; no preserved work left"
+    check e.activeBuffer.getLine(0) == "No preserved work found"
 
-    let done = state.handleRecoveryManagerModeKey(10, toKeyCombo('D'))
-    check done.kind == rcmrDiscard
-    check done.discardIndex == 0
+  test "Discarding the last copy of one file does not speak for the others":
+    let
+      file = getTempDir() / "moe_rcm_last_of_file.txt"
+      other = getTempDir() / "moe_rcm_last_of_file_other.txt"
+    defer:
+      removeFile(file)
+      removeFile(other)
+    for path in [file, other]:
+      let crashed = createTestEditor()
+      crashed.openModified(path, "disk", "work")
+      check crashed.preserveModified().len == 1
+
+    let e = createNoticeEditor()
+    e.enterRecovery(initRecoveryManagerState(e.recovery.get, file, e.buffers))
+    check e.listed == 1
+    e.press("DD")
+    check e.listed == 0
+    check e.state.statusMessage.startsWith(
+      "Preserved copy discarded; no preserved work left for "
+    )
+    check e.state.statusMessage.endsWith("moe_rcm_last_of_file.txt")
+    check e.activeBuffer.getLine(0).startsWith("No preserved work found for ")
+    check initRecoveryManagerState(e.recovery.get, "", e.buffers).items.len == 1
 
   test "Anything in between takes the question back":
-    let state = listWithOneCopy()
-    check state.handleRecoveryManagerModeKey(10, toKeyCombo('D')).kind == rcmrArmDiscard
-    check state.handleRecoveryManagerModeKey(10, toKeyCombo('r')).kind == rcmrRefresh
-    # The D after that asks again rather than discarding.
-    check state.handleRecoveryManagerModeKey(10, toKeyCombo('D')).kind == rcmrArmDiscard
+    for keys in ["r", "jk", "x", "<Esc>", ":noh<Enter>", "/half<Esc>", "v<Esc>"]:
+      checkpoint keys
+      cleanupTestDir()
+      let e = listOf(2)
+      e.press("D" & keys & "D")
+      check e.listed == 2
+      # That one asked again.
+      e.press("D")
+      check e.listed == 1
 
-  test "Enter does not restore; R asks for it":
-    # Enter is the key for looking at a row, and a restore replaces the whole
-    # buffer it lands in.
-    let state = listWithOneCopy()
-    let enter = KeyCombo(isSpecial: true, special: skEnter, fnNum: 0, modifiers: {})
-    check state.handleRecoveryManagerModeKey(10, enter).kind == rcmrHandled
-    check state.handleRecoveryManagerModeKey(10, toKeyCombo('R')).kind == rcmrRestore
+  test "Nor does a D on another copy confirm":
+    let e = listOf(2)
+    e.press("D")
+    # The list changes under the cursor, with no input.
+    let first = e.copyAt(0)
+    e.activeWindow.cursor.line = 1
+    e.press("D")
+    check e.listed == 2
+    check fileExists(first)
+
+  test "A mouse wheel or a paste in between takes it back":
+    let e = listOf(2)
+    e.config.standard.mouse = true
+    e.press("D")
+    discard e.handleScrollInput(initScrollInput(0, 0, 1))
+    e.activeWindow.cursor.line = 0
+    e.press("D")
+    check e.listed == 2
+    discard e.handlePaste("text")
+    e.press("D")
+    check e.listed == 2
+
+  test "D typed as text, or from a mapping to both, discards":
+    let e = listOf(2)
+    for _ in 0 .. 1:
+      discard e.handleTextInput("D")
+    check e.listed == 1
+    e.map("M", "DD", mskRecoveryManager)
+    e.press("M")
+    check e.listed == 0
+
+  test "Only D itself answers, whatever is mapped":
+    let e = listOf(3)
+    e.map("K", "D", mskRecoveryManager)
+    e.map("T", "recovery-manager-discard")
+    e.map("<Space>d", "recovery-manager-discard")
+    for asking in ["K", "T", "<Space>d"]:
+      checkpoint asking
+      let listed = e.listed
+      e.press(asking & asking)
+      check e.listed == listed
+      e.press("<Esc>" & asking & "D")
+      check e.listed == listed - 1
+
+  test "A mapping of D itself does not take the answer":
+    let e = listOf(2)
+    e.map("K", "recovery-manager-discard")
+    e.map("D", "jk")
+    e.press("KD")
+    check e.listed == 1
+
+  test "The key that calls it off does nothing else":
+    let e = listOf(2)
+    e.press("Dj")
+    check e.activeWindow.cursor.line == 0
+    e.press("Dq")
+    check e.activeWindow.modeState.kind == mskRecoveryManager
+    check e.state.statusMessage == ""
+
+  test "An input after a D held for a mapping takes it back":
+    for scrolls in [true, false]:
+      cleanupTestDir()
+      let e = listOf(2)
+      e.config.standard.mouse = true
+      e.map("Dx", "jk")
+      e.press("D")
+      if scrolls:
+        discard e.handleScrollInput(initScrollInput(0, 0, 1))
+      else:
+        discard e.handlePointerInput(
+          PointerInput(action: paPress, button: pbPrimary, row: 1, column: 0)
+        )
+      e.activeWindow.cursor.line = 0
+      # Escape lets go of the D held again, which asks anew.
+      e.press("D<Esc>")
+      check e.listed == 2
+
+  test "A key that does nothing in between takes it back":
+    for (lhs, keys) in {"s": "s", "<Space>": "<Space>", "<Space>w": "<Space>w"}:
+      checkpoint lhs
+      cleanupTestDir()
+      let e = listOf(2)
+      e.map(lhs, "<Nop>")
+      e.press("D" & keys & "D")
+      check e.listed == 2
+      e.press("D")
+      check e.listed == 1
+
+  test "A key held for a mapping that does not come takes it back":
+    let e = listOf(2)
+    e.map("<F2>w", "jk")
+    e.press("D<F2>D")
+    check e.listed == 2
+    e.press("D")
+    check e.listed == 1
+
+  test "An input that does nothing leaves the question on":
+    let
+      e = listOf(2)
+      unknown = Event(kind: EventKind.Key, key: KeyEvent(code: KeyCode.Insert))
+    require unknown.eventToKeyCombo.isNone
+    e.config.standard.mouse = false
+    e.press("D")
+    let question = e.currentStatusMessage
+    check e.handleEvent(unknown)
+    check e.currentStatusMessage == question
+    discard e.handleScrollInput(initScrollInput(0, 0, 1))
+    check e.currentStatusMessage == question
+    e.press("D")
+    check e.listed == 1
+
+  test "The question is drawn over any message, and only while asked":
+    const Question = "D again discards this preserved copy, any other key cancels"
+    let e = listOf(2)
+
+    proc bottomLine(width = 80): string =
+      var screen = newBuffer(width, 24)
+      e.renderBottomLines(screen)
+      for x in 0 ..< width:
+        result.add screen[x, 23].symbol
+
+    e.press("D")
+    check bottomLine().startsWith(Question)
+    # Whole in a narrow terminal too: no pending keys over its end.
+    check bottomLine(Question.len) == Question
+    e.state.statusMessage = "from the background"
+    check bottomLine().startsWith(Question)
+    # A message of more rows takes none while the question covers it.
+    e.state.statusMessage = "one\ntwo\nthree"
+    check bottomLine().startsWith(Question)
+    check e.commandLineAreaHeight(80) == 1
+    e.press("<Esc>")
+    check not bottomLine().startsWith("D again")
+    e.state.statusMessage = "one\ntwo\nthree"
+    check e.commandLineAreaHeight(80) == 3
+
+  test "A message that came under the question shows once it is called off":
+    let e = listOf(2)
+    for key in ["j", "<Esc>", "<C-c>"]:
+      checkpoint key
+      e.press("D")
+      e.state.statusMessage = "from the background"
+      check e.currentStatusMessage.startsWith("D again discards")
+      e.press(key)
+      check e.currentStatusMessage == "from the background"
+      # Seen now, so the next key clears it as any other.
+      e.press("j")
+      check e.currentStatusMessage == ""
+    check e.listed == 2
+
+  test "An embedding host gets the question without the pending keys":
+    let e = listOf(2)
+    e.press("D")
+    check e.frontendStatus.message.startsWith("D again discards")
+    check e.frontendStatus.pendingKeys == ""
+    e.press("<Esc>2")
+    check e.frontendStatus.message == ""
+    check e.frontendStatus.pendingKeys == "2"
+
+  test "The question goes with the wait for its answer":
+    let e = listOf(2)
+    e.config.standard.mouse = true
+    for input in ["key", "wheel", "paste", "held"]:
+      checkpoint input
+      if input == "held":
+        e.map("Dx", "jk")
+      e.press("D")
+      if input != "held":
+        check e.currentStatusMessage.startsWith("D again discards")
+      case input
+      of "key":
+        e.press("j")
+      of "paste":
+        discard e.handlePaste("text")
+      else:
+        discard e.handleScrollInput(initScrollInput(0, 0, 1))
+      check e.currentStatusMessage == ""
+    check e.listed == 2
+
+  test "A replay discards no copy the recording kept":
+    for paste in [true, false]:
+      cleanupTestDir()
+      let e = listOf(2)
+      e.config.standard.mouse = true
+      # As with `qa` before the list opened: `q` closes it.
+      e.state.pendingInput.macroState.startRecording('a')
+      e.press("D")
+      if paste:
+        discard e.handlePaste("text")
+      else:
+        discard e.handleScrollInput(initScrollInput(0, 0, 1))
+      e.press("D<Esc>")
+      e.state.pendingInput.macroState.stopRecording(afterCtrlO = false)
+      check e.listed == 2
+      e.press("@a")
+      check e.listed == 2
+
+  test "A command begun and dropped in between takes it back":
+    for keys in [
+      "g<Esc>", "<Space><Esc>", "gz", "f<Esc>", "<C-w><Esc>", "\"a", "d<Esc>"
+    ]:
+      checkpoint keys
+      cleanupTestDir()
+      let e = listOf(2)
+      e.press("D" & keys & "D")
+      check e.listed == 2
+
+  test "A mapping to a command line in between takes it back":
+    let e = listOf(1)
+    e.map("K", ":noh<CR>")
+    e.press("DKD")
+    check e.listed == 1
+
+  test "A count is refused, and asks nothing":
+    let e = listOf(2)
+    for (key, message) in {
+      "D": "A discard count is not supported",
+      "R": "A restore count is not supported",
+      "x": "A toggle count is not supported",
+    }:
+      e.press("2" & key)
+      check e.state.statusMessage == message
+    e.press("2DD")
+    check e.listed == 2
+    check not e.activeWindow.modeState.recoveryManager.items[0].reviewed
+
+suite "recovery manager - in Normal mode":
+  setup:
+    cleanupTestDir()
+    let payload = TestRecoveryDir / "20260920T000000_7" / PayloadDirName
+    createDir(payload)
+    for name in ["0000-one.txt", "0001-two.txt", "0002-three.txt"]:
+      writeFile(payload / name, name)
+    let e = createNoticeEditor()
+
+    proc press(keys: string) {.used.} =
+      for key in keysOf(keys):
+        discard e.handleKeyCombo(key)
+
+    proc recover() {.used.} =
+      discard e.processResult(
+        HandlerResult(kind: hrEnterRecoveryManager, allRecovery: true), e.activeBuffer
+      )
+
+    recover()
+    let
+      win = e.activeWindow
+      listing {.used.} = e.activeBuffer
+    require win.modeState.kind == mskRecoveryManager
+
+  teardown:
+    cleanupTestDir()
+
+  test "the rows are the copies, and the status line names the list":
+    check e.state.mode == EditorMode.Normal
+    check listing.len == 3
+    check listing.rowKeys == win.modeState.recoveryManager.items.mapIt(it.copyPath)
+    check listing.displayName == some("all preserved work")
+    check e.statusModeLabel == "RECOVERY"
+    check win.windowName == "[RECOVERY]"
+
+  test "Normal's keys move, search and select":
+    press("2j")
+    check e.cursor.line == 2
+    press("k$")
+    check e.cursor.column > 0
+    press("gg/0002-three<Enter>")
+    check e.cursor.line == listing.rowKeys.find(payload / "0002-three.txt")
+    press("ggV")
+    check e.state.mode == EditorMode.VisualLine
+    press("<Esc>ggp")
+    check listing.len == 3
+    press("gg<Enter>")
+    check e.cursor.line == 1
+    check win.modeState.kind == mskRecoveryManager
+
+  test "x marks the copy under the cursor, which the cursor stays on":
+    press("j")
+    let path = e.copyAt(1)
+    press("x")
+    let state = win.modeState.recoveryManager
+    check state.items[state.indexOf(path)].reviewed
+    check listing.getLine(e.cursor.line).endsWith("(reviewed)")
+    check e.copyAt(e.cursor.line) == path
+    check e.activeBuffer == listing
+
+  test "R restores the copy under the cursor into a buffer":
+    press("j")
+    let text = readFile(e.copyAt(1))
+    press("R")
+    check e.activeWindow.modeState.kind == mskNone
+    check e.activeBuffer.getLine(0) == text
+
+  test "modified letters are not the keys of the list":
+    for keys in ["<M-D><M-D>", "<M-R>", "<M-x>"]:
+      press(keys)
+      check win.modeState.kind == mskRecoveryManager
+      check win.modeState.recoveryManager.items.len == 3
+      check not win.modeState.recoveryManager.items.anyIt(it.reviewed)
+
+  test "on a closed fold the keys take the row shown for it":
+    press("jVjzf")
+    require listing.foldState.getCollapsedFoldAt(2).isSome
+    let path = e.copyAt(1)
+    e.cursor = BufferPosition(line: 2, column: 0)
+    press("DD")
+    check not fileExists(path)
+    check win.modeState.recoveryManager.items.len == 2
+
+  test "q closes it, and Escape does not":
+    press("<Esc>")
+    check win.modeState.kind == mskRecoveryManager
+    press("q")
+    check win notin e.windowManager.windows
+
+  test "opened again, it reads the copies again and the cursor stays on its copy":
+    press("j")
+    let path = e.copyAt(1)
+    removeFile(e.copyAt(0))
+    discard e.processResult(HandlerResult(kind: hrEnterRecoveryManager), e.activeBuffer)
+    check e.activeWindow == win
+    check e.activeBuffer == listing
+    check listing.len == 2
+    check e.copyAt(e.cursor.line) == path
+
+  test "about another file it is another listing, and says there is none":
+    let file = getTempDir() / "moe_rcm_rescope.txt"
+    writeFile(file, "text")
+    defer:
+      removeFile(file)
+    press("q")
+    check e.editFile(file).isOk
+    recover()
+    let all = e.activeBuffer
+    press("2jV")
+    for i, w in e.windowManager.windows:
+      if w.viewerEntry.isNone:
+        e.windowManager.activateWindow(i)
+        e.syncActiveWindow()
+        break
+    discard e.processResult(HandlerResult(kind: hrEnterRecoveryManager), e.activeBuffer)
+    check e.activeWindow.modeState.recoveryManager.sourceFilePath == file
+    check e.activeBuffer != all
+    check e.state.mode == EditorMode.Normal
+    check e.cursor == BufferPosition(line: 0, column: 0)
+    check e.activeBuffer.len == 1
+    check e.activeBuffer.getLine(0).startsWith("No preserved work found for ")
+    for key in ["R", "x", "D"]:
+      press(key)
+      check e.state.statusMessage == "No preserved copy under the cursor"
+
+  test "their commands fail outside it":
+    press("q")
+    for command in ["restore", "toggle-reviewed", "discard", "refresh"]:
+      check e.keyRouter.registry.addRuntimeMapping(
+        EditorMode.Normal, "Q", "recovery-manager-" & command
+      ).len == 0
+      press("Q")
+      check e.state.statusMessage == "Not in the recovery manager"
 
 suite "recovery manager - setting a copy aside":
   setup:
@@ -2210,25 +2825,10 @@ suite "recovery manager - setting a copy aside":
 
   proc toggle(e: Editor) =
     check e.processRecoveryResult(
-      HandlerResult(kind: hrRecoveryManagerToggleReviewed, reviewRecoveryIndex: 0)
+      HandlerResult(
+        kind: hrRecoveryManagerToggleReviewed, reviewRecoveryPath: e.copyAt(0)
+      )
     )
-
-  test "x asks to toggle the selected copy":
-    let e = createTestEditor()
-    let file = getTempDir() / "moe_rcm_x_key.txt"
-    defer:
-      removeFile(file)
-    e.openModified(file, "disk", "edited")
-    discard e.preserveModified()
-
-    let state = initRecoveryManagerState(TestRecoveryDir, file, [])
-    let r = state.handleRecoveryManagerModeKey(10, toKeyCombo('x'))
-    check r.kind == rcmrToggleReviewed
-    check r.reviewIndex == 0
-
-  test "x on an empty list does nothing":
-    let state = initRecoveryManagerState(TestRecoveryDir, "", [])
-    check state.handleRecoveryManagerModeKey(10, toKeyCombo('x')).kind == rcmrHandled
 
   test "A copy set aside loses its mark but stays listed":
     let file = getTempDir() / "moe_rcm_set_aside.txt"
@@ -2289,7 +2889,7 @@ suite "recovery manager - setting a copy aside":
     let e = createNoticeEditor()
     e.enterRecovery(initRecoveryManagerState(e.recovery.get, file, e.buffers))
     check e.processRecoveryResult(
-      HandlerResult(kind: hrRecoveryManagerRestore, restoreRecoveryIndex: 0)
+      HandlerResult(kind: hrRecoveryManagerRestore, restoreRecoveryPath: e.copyAt(0))
     )
     let buf = e.activeBuffer
     e.enterRecovery(initRecoveryManagerState(e.recovery.get, file, e.buffers))
@@ -2338,7 +2938,9 @@ suite "recovery manager - setting a copy aside":
         writeFile(file, readFile(saved[0]))
         e.enterRecovery(initRecoveryManagerState(e.recovery.get, file, e.buffers))
         check e.processRecoveryResult(
-          HandlerResult(kind: hrRecoveryManagerRestore, restoreRecoveryIndex: 0)
+          HandlerResult(
+            kind: hrRecoveryManagerRestore, restoreRecoveryPath: e.copyAt(0)
+          )
         )
         check e.state.statusMessage.contains("Opened")
         # The file has it; only the mark is missing.
@@ -2383,18 +2985,6 @@ suite "recovery manager - setting a copy aside":
         check not e.activeWindow.modeState.recoveryManager.items[0].reviewed
 
 suite "recovery manager - keys":
-  test "modified R, x, D and r fall through instead of acting":
-    let state = newRecoveryManagerState()
-    let refresh =
-      handleRecoveryManagerModeKey(state, 24, KeyCombo(isSpecial: false, char: "r"))
-    check refresh.kind == rcmrRefresh
-    for m in [{kmAlt}, {kmCtrl, kmAlt}]:
-      for ch in ["R", "x", "D", "r"]:
-        let r = handleRecoveryManagerModeKey(
-          state, 24, KeyCombo(isSpecial: false, char: ch, modifiers: m)
-        )
-        check r.kind == rcmrUnhandled
-
   test "A window or tab page key takes the question of D back":
     for keys in ["<C-PageDown>", "<C-PageUp>", "<C-w><Esc>", "<C-w>g<Esc>"]:
       checkpoint keys

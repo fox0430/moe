@@ -1436,7 +1436,10 @@ suite "[KeyMapping.Help]":
     for (mode, view) in product(
       @[
         @["Normal", "Insert", "Replace", "Visual"],
-        @["help", "logviewer", "buffermanager", "bookmarkmanager", "backupmanager"],
+        @[
+          "help", "logviewer", "buffermanager", "bookmarkmanager", "backupmanager",
+          "recoverymanager",
+        ],
       ]
     )
         .mapIt((it[0], it[1])):
@@ -1448,6 +1451,7 @@ suite "[KeyMapping.Help]":
       e.commandLineParser.aliases.del "buffermanager"
       e.commandLineParser.aliases.del "bookmarks"
       e.commandLineParser.aliases.del "backup"
+      e.commandLineParser.aliases.del "recover"
       let file = e.activeBuffer
       if mode == "Insert":
         e.press("3 i x")

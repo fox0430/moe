@@ -24,7 +24,7 @@
 import std/options
 
 import types/editor_types, render_utils, buffer/core, visible_rows
-import diff_viewer, filetree, types/diff_viewer_types
+import diff_viewer, filetree, types/diff_viewer_types, pending_input, key_router
 
 proc windowStatus*(e: Editor): WindowStatus =
   ## Which windows draw a status line.
@@ -76,13 +76,26 @@ proc updateViewportReservedLines*(e: Editor) =
         e.steadyReservedLines(true)
   e.state.windowDisplay.viewportReservedLines = reservedLines
 
+proc commandLineAreaHeight*(e: Editor, width: int): int =
+  ## Rows of the command-line area as drawn: the question the next key answers
+  ## takes one, whatever message it covers.
+  if not e.state.hasOverlay and e.keyRouter.registry.question.len > 0:
+    CommandRowHeight
+  else:
+    e.state.commandLineAreaHeight(width)
+
+proc bottomAreaHeight*(e: Editor, width: int): int =
+  ## Rows from the bottom of the screen a popup has to stay above: the
+  ## command-line area and the status line right above it.
+  e.commandLineAreaHeight(width) + (if e.state.showStatusLine: 1 else: 0)
+
 proc calculateReservedLines*(e: Editor, isBottomWindow: bool = true): int =
   ## Rows of the viewport without text: `steadyReservedLines` plus, for a bottom
   ## window, what a grown command-line area (wrapped overlay input, multi-line
   ## status messages) overlaps.
   result = e.steadyReservedLines(isBottomWindow)
   if isBottomWindow:
-    result += e.state.commandLineAreaHeight(e.screenSize.width) - CommandRowHeight
+    result += e.commandLineAreaHeight(e.screenSize.width) - CommandRowHeight
 
 proc terminalContentRows*(e: Editor, window: EditorWindow, isBottomWindow: bool): int =
   ## Rows available for a terminal grid in a window. Shared by renderTerminal

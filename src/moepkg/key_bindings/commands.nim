@@ -196,6 +196,26 @@ const ActionCommands: seq[tuple[name, desc, commandId: string]] = @[
     "backup.manager.refresh",
   ),
   (
+    "recovery-manager-restore",
+    "Restore the preserved copy under the cursor in the recovery manager",
+    "recovery.manager.restore",
+  ),
+  (
+    "recovery-manager-toggle-reviewed",
+    "Mark the preserved copy under the cursor reviewed, or not, in the recovery manager",
+    "recovery.manager.toggle.reviewed",
+  ),
+  (
+    "recovery-manager-discard",
+    "Discard the preserved copy under the cursor in the recovery manager, once D answers the question it asks",
+    "recovery.manager.discard",
+  ),
+  (
+    "recovery-manager-refresh",
+    "Read the preserved copies again in the recovery manager",
+    "recovery.manager.refresh",
+  ),
+  (
     "diff-viewer-toggle-view", "Toggle unified/side-by-side in the diff viewer",
     "diff.viewer.toggle.view",
   ),

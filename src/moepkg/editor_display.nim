@@ -73,17 +73,21 @@ proc modeMessage*(e: Editor): string =
     ""
 
 proc currentStatusMessage*(e: Editor): string =
-  ## Return the current transient status message.
-  e.state.statusMessage
+  ## Return the question the next key answers, else the current transient
+  ## status message.
+  result = e.keyRouter.registry.question
+  if result.len == 0:
+    result = e.state.statusMessage
 
 proc pendingKeys*(e: Editor): string =
   ## The keys typed for a command or a mapping not complete yet, as Vim's
   ## showcmd shows them. Keys typed at a prompt or to a terminal job are not,
   ## nor the first key of a sequence a viewer reads itself (`gg` in the filer),
-  ## but those a picker's Normal mode waits on are.
+  ## but those a picker's Normal mode waits on are. Empty while a question is up:
+  ## it already tells what the keys wait for.
   if e.state.isPickerOverlay and e.state.picker.normal:
     return e.state.picker.pendingKeys & e.keyRouter.heldKeysLabel
-  if e.state.hasOverlay:
+  if e.state.hasOverlay or e.keyRouter.registry.question.len > 0:
     return ""
   e.state.pendingInput.typedKeys(e.keyRouter.registry) & e.keyRouter.heldKeysLabel
 
