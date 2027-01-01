@@ -324,8 +324,21 @@ suite "A long replay looks for a typed Ctrl-C where it is":
 
       check looks.looks == at
       check e.state.mode == EditorMode.Normal
-      check e.state.insertResume == irNone
+      check e.state.insertResume.stage == irNone
       check not e.state.pendingInput.isActive(e.keyRouter.registry)
+
+  test "a Ctrl-C in an operand wait after Ctrl-o leaves the cursor in place":
+    # The fifth look falls right after the `f`.
+    let (e, looks) = createLookingEditor("c".repeat(80), 5)
+    e.cursor = BufferPosition(line: 0, column: 20)
+    e.state.pendingInput.macroState.registers['a'] =
+      @["i", "<C-o>", "f"] & newSeqWith(20, "c")
+
+    e.press("@", "a")
+
+    check looks.looks == 5
+    check e.state.mode == EditorMode.Normal
+    check e.cursor == BufferPosition(line: 0, column: 20)
 
   test "a Ctrl-C in the middle of an Insert mapping's keys leaves Insert":
     for at in 2 .. 7:

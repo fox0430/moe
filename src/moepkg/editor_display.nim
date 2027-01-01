@@ -51,7 +51,7 @@ proc statusModeLabel*(e: Editor): string =
   if e.state.overlay.isSome:
     e.state.overlayModeLabel
   else:
-    modeLabel(e.activeWindow.statusMode, e.state.resumesInsert)
+    modeLabel(e.activeWindow.statusMode, e.state.resumedMode)
 
 proc modeMessage*(e: Editor): string =
   ## Vim's showmode message (`-- INSERT --`), empty in the modes it does not
@@ -63,9 +63,12 @@ proc modeMessage*(e: Editor): string =
   case mode
   of EditorMode.Insert, EditorMode.Replace, EditorMode.Visual, EditorMode.VisualLine,
       EditorMode.VisualBlock, EditorMode.Terminal:
-    "-- " & modeLabel(mode, e.state.resumesInsert) & " --"
+    "-- " & modeLabel(mode, e.state.resumedMode) & " --"
   of EditorMode.Normal:
-    if e.state.resumesInsert: "-- (insert) --" else: ""
+    if e.state.resumesInsert:
+      "-- " & e.state.resumedMode.resumeLabel & " --"
+    else:
+      ""
   else:
     ""
 

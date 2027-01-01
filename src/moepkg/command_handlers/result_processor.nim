@@ -610,40 +610,55 @@ proc armInsertResume*(state: EditorState) =
   ## it, but not one it sets itself (Vim's CA_COMMAND_BUSY). A Normal command
   ## that starts with no wait ends the hold of a Visual mapping, as Vim's
   ## normal_cmd clears old_mapped_len when restart_edit is 0.
-  if state.insertResume == irWaiting:
-    state.insertResume = irArmed
-  elif state.insertResume == irNone and
+  if state.insertResume.stage == irWaiting:
+    state.insertResume.stage = irArmed
+  elif not state.resumesInsert and
       (state.mode == EditorMode.Normal or state.mode.isVisualAllMode):
     state.insertResumeHeld = false
 
-proc settleInsertResume*(e: Editor) =
+proc settleInsertResume*(e: Editor, commandEnds = true) =
   ## Vim checks restart_edit at the end of each Normal command; this runs at
   ## the end of each input, typed or replayed. A command is done once it
   ## returns: one that sends an LSP request does not wait for the response,
   ## so no later key runs as a Normal command. Once the command Ctrl-o waits
-  ## for is done, Insert resumes from Normal mode, Visual mode keeps waiting,
-  ## and any other mode ends the wait. Nothing resumes once the editor has
-  ## decided to quit.
+  ## for is done, Insert or Replace resumes from Normal mode, Visual mode keeps
+  ## waiting, and any other mode ends the wait. Nothing resumes once the editor
+  ## has decided to quit. Without `commandEnds`, between inputs, a window that
+  ## took the focus on its own and cannot take typing leaves the mode waiting for
+  ## one that can (`parkedTyping`), as it does when it takes the focus from
+  ## Insert or Replace.
   let state = e.state
-  if state.insertResume == irNone:
+  if not state.resumesInsert:
     return
   # Vim's edit() clears restart_edit, so Insert or Replace entered anyhow, in
   # a held mapping or a macro too, ends the wait.
   if state.mode in {EditorMode.Insert, EditorMode.Replace}:
-    state.insertResume = irNone
+    state.insertResume = InsertResume()
     return
   # The CodeLens picker the command opens takes keys, so the command goes on
   # until it closes.
-  if state.insertResume != irArmed or state.insertResumeHeld or state.quitDecided or
+  if state.insertResume.stage != irArmed or state.insertResumeHeld or state.quitDecided or
       state.hasOverlay or hasPendingBuiltinInput(e) or e.keyRouter.isHoldingKeys or
       state.mode.isVisualAllMode or state.lspCache.codeLensPicker.isActive:
     return
-  state.insertResume = irNone
   # Vim resumes Insert silently in a buffer it cannot change, so the command's
   # message stays; Insert cannot hold such a buffer here.
   if state.mode != EditorMode.Normal or e.activeBuffer.readOnly:
+    if not commandEnds:
+      let
+        resume = state.insertResume
+        window = if resume.left.isNil: state.activeWindow else: resume.left
+      state.parkedTyping = some(
+        ParkedTyping(
+          mode: resume.mode,
+          insertStart: InsertStart(at: window.cursor, stop: window.cursor),
+          window: window,
+        )
+      )
     state.giveUpInsertResume()
     return
+  let resume = state.insertResume
+  state.insertResume = InsertResume()
   # Vim resumes past the end of the line if the cursor is on its last character
   # and either Ctrl-o left that line there (ins_at_eol) or the column vertical
   # moves want is right of it, as Insert shows it: a tab on its first cell. It
@@ -654,16 +669,18 @@ proc settleInsertResume*(e: Editor) =
     lastColumn = line.charLen - 1
     append =
       state.cursor.column == lastColumn and (
-        state.insertResumeLineEnd == some(state.cursor.line) or
+        resume.lineEnd == some(state.cursor.line) or
         wanted.cell >
         line.cursorCell(state.cursor.column, state.tabStop, onTabEnd = false)
       )
     message = state.statusMessage
     resumedAt = state.cursor
-  discard e.processResult(e.handlerManager.runInsertCommand(e, append), e.activeBuffer)
+  discard e.processResult(
+    e.handlerManager.runInsertCommand(e, append, resume.mode), e.activeBuffer
+  )
   # Vim notes where typing starts before stepping past the end of the line, and
   # takes the resume for a cursor move (arrow_used).
-  if state.mode == EditorMode.Insert:
+  if state.mode == resume.mode:
     state.resumeTyping(resumedAt)
   state.wanted = wanted
   # The command's message stays, as in Vim, over the syntax check's.
@@ -819,7 +836,7 @@ proc playbackClick(e: Editor, row, cell: int): ReplayOutcome =
 
 proc playbackSelection(e: Editor): ReplayOutcome =
   ## Stop the playback in Normal mode. What comes next is typed by a user who
-  ## has not seen the selection, so Insert does not resume.
+  ## has not seen the selection, so Insert or Replace does not resume.
   e.state.statusMessage = ""
   if not e.state.hasOverlay:
     e.suspendTypingForSelection()
@@ -1000,8 +1017,8 @@ proc replayRuntimeKeySequence(
   ## in the typeahead when its keys were read (mapped_len == 0).
   let state = editor.state
   let holds =
-    state.insertResume != irNone and state.mode.isVisualAllMode and
-    lhsKeys.allIt(it.typed) and editor.holdsOnlyTyped
+    state.resumesInsert and state.mode.isVisualAllMode and lhsKeys.allIt(it.typed) and
+    editor.holdsOnlyTyped
   # Recorded as they are read, whatever comes of them, as in Vim. The next read
   # goes on with this one.
   state.pendingInput.macroState.fetchTypedKeys(lhsKeys.recorded, expands = true)
@@ -1011,9 +1028,10 @@ proc replayRuntimeKeySequence(
   if mapping.targetKeys.len == 0:
     # `<Nop>` sends the handler no key.
     editor.forgetEscape()
-    if state.insertResume == irArmed:
-      # It runs no command either, so Ctrl-o still waits for one, as in Vim.
-      state.insertResume = irWaiting
+    if state.insertResume.stage == irArmed and state.mode == EditorMode.Normal:
+      # It runs no command either, so Ctrl-o still waits for one, as in Vim. In
+      # Visual mode that one has started.
+      state.insertResume.stage = irWaiting
 
 proc runRuntimeCommand(
     editor: Editor, mapping: RuntimeKeyMapping, lhsKeys: seq[KeyInput]
@@ -1387,6 +1405,8 @@ proc drainTypeahead(
     proc(): ReplayOutcome =
       let router = e.keyRouter
       let expanded = router.mapExpandDepth
+      # An error before this input may have dropped the wait to resume Insert.
+      e.enforceModePolicy()
       result =
         if router.typeahead.peekFirst.kind == qkKey:
           let endsNow = ends or (letsHeldGo and router.isHoldingKeys)

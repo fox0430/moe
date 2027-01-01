@@ -39,6 +39,7 @@ import
   editorconfig_helper,
   git_cache,
   git_conflict,
+  key_router,
   logger,
   pending_input,
   buffer
@@ -65,7 +66,9 @@ proc invalidatePositionStateForBuffer*(e: Editor, buf: TextBuffer) =
   ## external-change watcher and a backup restore all reach it. Decorations
   ## living on the buffer (undo, folds, bookmarks, diagnostics) are reset by
   ## `loadFile`; position-keyed state outside it belongs here.
-  let isActive = buf == e.activeBuffer()
+  let
+    isActive = buf == e.activeBuffer()
+    endsSelection = isActive and e.state.mode.isVisualAllMode
 
   # The preview's swap describes the replaced text; taking it back would write
   # into the new one. Put the cursor and view back where the preview began.
@@ -128,6 +131,15 @@ proc invalidatePositionStateForBuffer*(e: Editor, buf: TextBuffer) =
     # An operator waiting for its motion anchors at the position it was typed
     # on, and would build a range from text that is gone.
     e.state.pendingInput.cancelOperatorPending()
+
+  if endsSelection:
+    # Keys typed for a command on the selection must not run without it.
+    e.state.pendingInput.cancelAll(e.keyRouter.registry)
+    # Those held under a prompt are the prompt's.
+    if e.keyRouter.isHoldingKeys and not e.state.hasOverlay:
+      e.keyRouter.dropHeldKeys()
+      # Nothing is left of a mapping that kept Insert from resuming.
+      e.state.insertResumeHeld = false
 
   # The gesture anchors into the buffer it started on, whichever is active now.
   if e.state.pointerSelection.active and e.state.pointerSelection.bufferId == buf.id:

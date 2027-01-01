@@ -27,7 +27,8 @@ import visual_test_helper
 import
   ../src/moepkg/[
     editor, config, config_loader, editor_reload, editor_file, editor_window,
-    editor_buffers, editor_substitute, window_manager, modes,
+    editor_buffers, editor_substitute, window_manager, modes, handler, frontend_input,
+    key_bindings, keybind_config, editor_display, editor_frame,
   ]
 import ../src/moepkg/types/editor_types
 import ../src/moepkg/buffer
@@ -1330,3 +1331,83 @@ suite "editor_reload - state a reload cannot be run under":
 
     check e.state.jumpList.list[0].line == 0
     check e.state.jumpList.list[0].column < buf.getLine(0).len
+
+suite "editor_reload - a selection Insert or Replace waits on":
+  proc reloadUnderSelection(
+      path: string, start: EditorMode, keys: openArray[string], forced = false
+  ): Editor =
+    ## Select from `start`, with the mouse if `keys` do not, run `keys` and let
+    ## another program change the file, which ends the selection.
+    writeFile(path, "alpha beta\n")
+    let config = newEditorConfig()
+    config.clipboard.enable = false
+    config.standard.mouse = true
+    config.standard.forceInsertMode = forced
+    config.tabLine.enable = false
+    result = newEditor(config)
+    doAssert result.loadFile(path).isOk
+    result.state.showTabLine = false
+    result.state.showLineNumbers = false
+    result.state.showSidebar = false
+    result.activeWindow.viewport =
+      ViewPort(x: 0, y: 0, width: 80, height: 24, topLine: 0, leftCell: 0)
+    doAssert result.keyBindingRegistry.addRuntimeMappingExpanded(
+      EditorMode.Visual, "Q", "<Nop>"
+    ).len == 0
+    doAssert result.keyBindingRegistry.addRuntimeMappingExpanded(
+      EditorMode.Visual, "d9", "<Nop>"
+    ).len == 0
+    result.setMode(start)
+    if "v" notin keys:
+      doAssert result.handlePointerInput(initPointerInput(0, 2))
+      doAssert result.handlePointerInput(initPointerInput(0, 4, action = paDrag))
+      doAssert result.handlePointerInput(initPointerInput(0, 4, action = paRelease))
+    for key in keys:
+      doAssert result.handleKeyCombo(parseKeyCombo(key).get)
+    doAssert result.state.mode == EditorMode.Visual
+
+    sleep(50)
+    writeFile(path, "gamma delta\nnew\nlines\n")
+    result.state.timing.lastFileModCheck = pastMonoTime(5000)
+    result.maybeReloadExternallyModifiedFile()
+    doAssert result.activeBuffer.getLine(0) == "gamma delta"
+    doAssert result.state.mode == EditorMode.Normal
+
+  test "the next key is typed in the mode resumed, not run in Normal mode":
+    let path = getTempDir() / "moe_test_reload_selection_resume.txt"
+    defer:
+      removeFile(path)
+    for forced in [false, true]:
+      for (start, line) in [
+        (EditorMode.Insert, "gammxa delta"), (EditorMode.Replace, "gammx delta")
+      ]:
+        # A count, a register, a built-in prefix and a key held for a mapping.
+        for keys in [newSeq[string](), @["Q"], @["3"], @["\""], @["g"], @["d"]]:
+          checkpoint $(forced, start, keys)
+          let e = reloadUnderSelection(path, start, keys, forced)
+          check e.handleKeyCombo(parseKeyCombo("x").get)
+          check e.state.mode == start
+          check not e.state.resumesInsert
+          check e.activeBuffer.getLine(0) == line
+
+  test "the next key is typed after a selection Ctrl-o started":
+    let path = getTempDir() / "moe_test_reload_ctrl_o_resume.txt"
+    defer:
+      removeFile(path)
+    let e = reloadUnderSelection(path, EditorMode.Insert, ["C-o", "v"])
+    check e.handleKeyCombo(parseKeyCombo("x").get)
+    check e.state.mode == EditorMode.Insert
+    check e.activeBuffer.getLine(0) == "xgamma delta"
+
+  test "the frame after the reload shows the mode the next key is typed in":
+    let path = getTempDir() / "moe_test_reload_selection_label.txt"
+    defer:
+      removeFile(path)
+    for (start, label) in [
+      (EditorMode.Insert, "INSERT"), (EditorMode.Replace, "REPLACE")
+    ]:
+      checkpoint $start
+      let e = reloadUnderSelection(path, start, [])
+      e.tick()
+      check e.state.mode == start
+      check e.statusModeLabel == label

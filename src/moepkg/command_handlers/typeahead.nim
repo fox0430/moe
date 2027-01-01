@@ -27,7 +27,7 @@ import std/[options, deques, monotimes, times, sequtils]
 
 import
   ../[
-    editor, modes, types, key_bindings, key_router, macro_recording, hit_enter,
+    editor, types, key_bindings, key_router, macro_recording, hit_enter,
     quick_run_utils, lsp_integration,
   ]
 
@@ -116,11 +116,11 @@ proc setInsertResumeAside*(e: Editor) =
   ## Set the Insert Ctrl-o waits for aside, behind what goes in front of the
   ## typeahead after it, as Vim's put_reedit_in_typebuf, so none of that
   ## resumes it.
-  if e.state.insertResume != irNone:
+  if e.state.resumesInsert:
     e.keyRouter.typeahead.addFirst QueuedKey(
       kind: qkResumeInsert, resume: e.state.insertResume
     )
-    e.state.insertResume = irNone
+    e.state.insertResume = InsertResume()
 
 proc isTyped(queued: QueuedKey): bool =
   ## Typed input, which is all an error leaves in the typeahead, as Vim's

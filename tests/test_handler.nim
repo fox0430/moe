@@ -51,7 +51,7 @@ from ../src/moepkg/command_completion import
   isActive, getSelectedCommand, CompletionMode
 from ../src/moepkg/syntax/tokenizer import SourceLanguage
 import ../src/moepkg/editor_build_jobs {.all.}
-import ../src/moepkg/job_lanes
+import ../src/moepkg/[job_lanes, editor_command_output, editor_frame]
 import ../src/moepkg/[child_process, posix_wait]
 import ../src/moepkg/terminal_mode
 import ../src/moepkg/terminal/[pty, ansi_parser]
@@ -2118,7 +2118,7 @@ suite "frontend-neutral pointer and scroll input":
 
     check e.handlePointerInput(initPointerInput(0, 1))
     check e.state.mode == EditorMode.Insert
-    check e.state.insertResume == irNone
+    check e.state.insertResume.stage == irNone
     check e.activeBuffer.inTransaction
     check e.handlePointerInput(initPointerInput(0, 4, action = paDrag))
 
@@ -3007,14 +3007,274 @@ suite "handleEvent - selecting with the mouse":
       check not e.state.resumesInsert
       check e.cursor == BufferPosition(line: 0, column: 3)
 
-  test "a selection made in Replace ends typing":
+  test "Replace resumes after the command on a selection, where Vim resumes it":
+    # As Vim 9.2 after a drag of more than one event.
+    for (x1, x2, key, line) in [
+      (2, 4, "y", "alXYa beta"),
+      (2, 4, "Escape", "alphXYbeta"),
+      (6, 8, "d", "alpha XY"),
+      (2, 30, "Escape", "alpha betaXY"),
+      (30, 4, "Escape", "alphXYbeta"),
+      (2, 9, "Escape", "alpha betXY"),
+      (6, 9, "d", "alpha XY"),
+    ]:
+      checkpoint $(x1, x2, key)
+      let e = createSelectEditor()
+      e.press("R")
+      e.drag(x1, 0, x2, 0)
+      check e.state.mode == EditorMode.Visual
+      check e.statusModeLabel == "(replace) VISUAL"
+      e.press(key)
+      check e.state.mode == EditorMode.Replace
+      check not e.state.resumesInsert
+      e.press("X", "Y")
+      check e.activeBuffer.getLine(0) == line
+
+  test "a click that drops a selection made in Replace types over on there":
+    for (x, line) in [(3, "gamXa delta"), (10, "gamma deltX"), (40, "gamma deltaX")]:
+      checkpoint $x
+      let e = createSelectEditor()
+      e.press("R")
+      e.drag(2, 0, 4, 0)
+      e.click(x, 1)
+      check e.state.mode == EditorMode.Replace
+      e.press("X")
+      check e.activeBuffer.getLine(1) == line
+
+  test "Backspace in the Replace resumed gives back only what it typed":
     let e = createSelectEditor()
-    e.press("R")
+    e.press("R", "Z")
     e.drag(2, 0, 4, 0)
-    check e.state.mode == EditorMode.Visual
+    e.press("Escape", "X", "Y", "Backspace", "Backspace", "Backspace")
+    check e.activeBuffer.getLine(0) == "Zlpha beta"
+
+  test "Backspace in Replace entered from the selection restores nothing before it":
+    let e = createSelectEditor()
+    check e.keyBindingRegistry.addRuntimeMappingExpanded(
+      EditorMode.Visual, "Q", "mode_switch replace"
+    ).len == 0
+    e.press("R", "X", "Y")
+    e.drag(6, 0, 8, 0)
+    e.press("Q")
+    check e.state.mode == EditorMode.Replace
+    e.press("Backspace")
+    check e.activeBuffer.getLine(0) == "XYpha beta"
+    check e.cursor == BufferPosition(line: 0, column: 7)
+
+  test "Replace resumes over forced Insert":
+    for (keys, line) in [
+      (@["Escape", "X"], "alphX beta"),
+      (@["y", "X"], "alXha beta"),
+      (@["C-w", "v", "X"], "alphX beta"),
+    ]:
+      checkpoint $keys
+      let e = createSelectEditor()
+      e.config.standard.forceInsertMode = true
+      e.setMode(EditorMode.Replace)
+      e.drag(2, 0, 4, 0)
+      check e.statusModeLabel == "(replace) VISUAL"
+      e.press(keys)
+      check e.state.mode == EditorMode.Replace
+      check e.activeBuffer.getLine(0) == line
+
+  test "a mapping on a selection runs in Normal mode under forced Insert":
+    for (start, rhs, line) in [
+      (EditorMode.Insert, "<Esc>x", "alphZ beta"),
+      (EditorMode.Insert, "<Esc>@a", "alphZ beta"),
+      (EditorMode.Replace, "<Esc>x", "alphZbeta"),
+      (EditorMode.Replace, "<Esc>@a", "alphZbeta"),
+    ]:
+      checkpoint $(start, rhs)
+      let e = createSelectEditor()
+      e.config.standard.forceInsertMode = true
+      e.state.pendingInput.macroState.registers['a'] = @["x"]
+      check e.keyBindingRegistry.addRuntimeMappingExpanded(EditorMode.Visual, "Q", rhs).len ==
+        0
+      e.setMode(start)
+      e.drag(2, 0, 4, 0)
+      e.press("Q")
+      check e.state.mode == start
+      e.press("Z")
+      check e.activeBuffer.getLine(0) == line
+
+  test "forced Insert goes on after a mapping on a selection ends in <Nop>":
+    for (forced, start, rhs, line) in [
+      (true, EditorMode.Insert, "<Esc>Z", "alphxa beta"),
+      (true, EditorMode.Replace, "<Esc>Z", "alphx beta"),
+      (true, EditorMode.Insert, "<Esc>Zx", "alphx beta"),
+      (true, EditorMode.Replace, "<Esc>Zx", "alphxbeta"),
+      # Vim waits for the next command.
+      (false, EditorMode.Insert, "<Esc>Z", "alph beta"),
+      (false, EditorMode.Replace, "<Esc>Z", "alph beta"),
+    ]:
+      checkpoint $(forced, start, rhs)
+      let e = createSelectEditor()
+      for mapping in ["vmap Q " & rhs, "nmap Z <Nop>"]:
+        e.press(":")
+        for c in mapping:
+          e.press(
+            if c == ' ':
+              "Space"
+            else:
+              $c
+          )
+        e.press("Enter")
+        check e.state.statusMessage.startsWith("Mapped")
+      e.config.standard.forceInsertMode = forced
+      e.setMode(start)
+      e.drag(2, 0, 4, 0)
+      e.press("Q", "x")
+      check e.activeBuffer.getLine(0) == line
+      check e.state.mode == start
+
+  test "forced Insert goes on after a failed macro drops the wait":
+    for start in [EditorMode.Insert, EditorMode.Replace]:
+      checkpoint $start
+      let e = createSelectEditor()
+      e.config.standard.forceInsertMode = true
+      e.state.pendingInput.macroState.registers['a'] = @["f", "9"]
+      check e.keyBindingRegistry.addRuntimeMappingExpanded(
+        EditorMode.Visual, "Q", "<Esc>@a"
+      ).len == 0
+      e.setMode(start)
+      e.drag(2, 0, 4, 0)
+      e.press("Q")
+      check e.state.mode == EditorMode.Insert
+      check not e.state.resumesInsert
+      check e.activeBuffer.getLine(0) == "alpha beta"
+
+  test "forced Insert goes on after Ctrl-C on a selection made in Replace":
+    let e = createSelectEditor()
+    e.config.standard.forceInsertMode = true
+    e.setMode(EditorMode.Replace)
+    e.drag(2, 0, 4, 0)
+    e.press("C-c", "X")
+    check e.state.mode == EditorMode.Insert
+    check e.activeBuffer.getLine(0).len == "alpha beta".len + 1
+
+  test "a selection splits what Replace types into two changes":
+    let e = createSelectEditor()
+    e.press("R", "Z")
+    e.drag(2, 0, 4, 0)
+    e.press("Escape", "X", "Escape", "u")
+    check e.activeBuffer.getLine(0) == "Zlpha beta"
+    e.press("u")
+    check e.activeBuffer.getLine(0) == "alpha beta"
+
+  test "Replace resumed with nothing typed keeps the last inserted text":
+    let e = createSelectEditor()
+    e.press("R", "Z")
+    e.drag(2, 0, 4, 0)
+    e.press("Escape", "Escape", "0", "i", "C-a")
+    check e.activeBuffer.getLine(0) == "ZZlpha beta"
+
+  test "Replace does not resume after Ctrl-C or a change on the selection":
+    for (keys, line) in [
+      (@["C-c", "x"], "alph beta"), (@["c", "f", "o", "o", "Escape", "x"], "alfo beta")
+    ]:
+      checkpoint $keys
+      let e = createSelectEditor()
+      e.press("R")
+      e.drag(2, 0, 4, 0)
+      e.press(keys)
+      check e.state.mode == EditorMode.Normal
+      check e.activeBuffer.getLine(0) == line
+
+  test "Replace resumes after a macro or a command line on the selection":
+    # As Vim 9.2 with `xnoremap Q <Esc>@a`.
+    for (keys, line) in [
+      (@["Q", "X", "Y"], "alphXYeta"),
+      (@[":", "C-u", "n", "o", "h", "Enter", "X"], "alXha beta"),
+    ]:
+      checkpoint $keys
+      let e = createSelectEditor()
+      e.state.pendingInput.macroState.registers['a'] = @["x"]
+      check e.keyBindingRegistry.addRuntimeMappingExpanded(
+        EditorMode.Visual, "Q", "<Esc>@a"
+      ).len == 0
+      e.press("R")
+      e.drag(2, 0, 4, 0)
+      e.press(keys)
+      check e.state.mode == EditorMode.Replace
+      check e.activeBuffer.getLine(0) == line
+
+  test "a click back from output that took the focus goes on typing, as with no selection":
+    for forced in [false, true]:
+      for (start, line) in [
+        (EditorMode.Insert, "alphXa beta"), (EditorMode.Replace, "alphX beta")
+      ]:
+        # Where the drag ends; 2 is where it starts, so nothing is selected.
+        for dragsTo in [2, 4, 30]:
+          for between in ["", "tick", "wheel", "release", "drag"]:
+            checkpoint $(forced, start, dragsTo, between)
+            let e = createSelectEditor()
+            e.config.standard.forceInsertMode = forced
+            e.setMode(start)
+            let file = e.activeWindow
+            check e.handleEvent(mouseEvent(MouseEventKind.Press, 2, 0))
+            discard e.handleEvent(mouseEvent(MouseEventKind.Drag, dragsTo, 0))
+            if between notin ["release", "drag"]:
+              discard e.handleEvent(mouseEvent(MouseEventKind.Release, dragsTo, 0))
+            check e.showCommandOutput(@["out", "more", "lines"], keepFocus = false)
+            check e.activeBuffer.readOnly
+            case between
+            of "tick":
+              e.tick()
+            of "wheel":
+              check e.handleEvent(
+                makeWheelEvent(
+                  mouse_logic.MouseButton.WheelDown, 1, e.activeWindow.viewport.y
+                )
+              )
+            of "drag":
+              discard e.handleEvent(mouseEvent(MouseEventKind.Drag, 5, 0))
+              discard e.handleEvent(mouseEvent(MouseEventKind.Release, 5, 0))
+            of "release":
+              discard e.handleEvent(mouseEvent(MouseEventKind.Release, dragsTo, 0))
+            else:
+              discard
+            check not file.mode.isVisualAllMode
+            e.click(4, file.viewport.y)
+            check e.activeWindow == file
+            check e.state.mode == start
+            check not e.state.resumesInsert
+            check e.state.parkedTyping.isNone
+            e.press("X")
+            check e.activeBuffer.getLine(0) == line
+
+  test "output that takes the focus from a selection leaves typing waiting for a window":
+    let e = createSelectEditor()
+    let file = e.activeWindow
+    e.press("R")
+    e.drag(2, 0, 30, 0)
+    check e.showCommandOutput(@["out"], keepFocus = false)
+    e.tick()
     check not e.state.resumesInsert
-    e.press("Escape")
-    check e.state.mode == EditorMode.Normal
+    require e.state.parkedTyping.isSome
+    check e.state.parkedTyping.get.mode == EditorMode.Replace
+    check e.state.parkedTyping.get.window == file
+
+  test "a key in the output that took the focus ends typing, as with no selection":
+    for start in ["i", "R"]:
+      for dragsTo in [2, 4, 30]:
+        for keys in [@["l"], @["C-w", "p"]]:
+          checkpoint $(start, dragsTo, keys)
+          let e = createSelectEditor()
+          e.press(start)
+          e.drag(2, 0, dragsTo, 0)
+          check e.showCommandOutput(@["out"], keepFocus = false)
+          e.press(keys)
+          check e.state.mode == EditorMode.Normal
+          check not e.state.resumesInsert
+          check e.state.parkedTyping.isNone
+
+  test "Replace resumes in the window a command on the selection splits off":
+    let e = createSelectEditor("abcd\nefgh")
+    e.press("R")
+    e.drag(1, 0, 30, 0)
+    e.press("C-w", "v", "X")
+    check e.state.mode == EditorMode.Replace
+    check e.activeBuffer.getTextString == "abcdX\nefgh"
 
   test "a selection ends a Visual-block insert with its copies, as Ctrl-o does":
     let e = createSelectEditor()
@@ -6179,7 +6439,7 @@ suite "handleKeyCombo - Insert resumes after the Ctrl-o command":
       e.press(keys)
 
       check e.state.mode == EditorMode.Insert
-      check e.state.insertResume == irNone
+      check e.state.insertResume.stage == irNone
       check not e.state.hasOverlay
       check not e.state.pendingInput.isActive(e.keyRouter.registry)
       check e.activeBuffer.inTransaction
@@ -6206,7 +6466,7 @@ suite "handleKeyCombo - Insert resumes after the Ctrl-o command":
       e.press(keys)
 
       check e.state.mode == EditorMode.Normal
-      check e.state.insertResume != irNone
+      check e.state.insertResume.stage != irNone
       check not e.activeBuffer.inTransaction
 
   for (name, content, keys, typed) in [
@@ -6246,7 +6506,7 @@ suite "handleKeyCombo - Insert resumes after the Ctrl-o command":
 
     check e.activeBuffer.getLine(0) == "abc def"
     check e.state.mode == EditorMode.Insert
-    check e.state.insertResume == irNone
+    check e.state.insertResume.stage == irNone
 
   test "a backward search resumes Insert at the match":
     let e = createEditorForCtrlO("abc def")
@@ -6275,7 +6535,7 @@ suite "handleKeyCombo - Insert resumes after the Ctrl-o command":
     e.press("@", "a")
 
     check e.state.mode == EditorMode.Insert
-    check e.state.insertResume == irNone
+    check e.state.insertResume.stage == irNone
 
     e.press("x")
     check e.activeBuffer.getLine(0) == "xabc"
@@ -6289,7 +6549,7 @@ suite "handleKeyCombo - Insert resumes after the Ctrl-o command":
     e.press("i", "C-o", "@", "a")
 
     check e.state.mode == EditorMode.Normal
-    check e.state.insertResume == irNone
+    check e.state.insertResume.stage == irNone
 
     e.press("~")
     check e.activeBuffer.getLine(0) == "Abcdef"
@@ -6301,7 +6561,7 @@ suite "handleKeyCombo - Insert resumes after the Ctrl-o command":
     e.press("i", "C-o", "@", ":")
 
     check e.state.mode == EditorMode.Insert
-    check e.state.insertResume == irNone
+    check e.state.insertResume.stage == irNone
 
   test "a held mapping key is not typed into the resumed Insert":
     # Escape reaches the router, which plays the held Space as a Normal key
@@ -6328,7 +6588,7 @@ suite "handleKeyCombo - Insert resumes after the Ctrl-o command":
     e.press("l", "i", "C-o", "l", "Esc")
 
     check e.state.mode == EditorMode.Normal
-    check e.state.insertResume == irNone
+    check e.state.insertResume.stage == irNone
     check not e.activeBuffer.inTransaction
     check e.cursor == BufferPosition(line: 0, column: 1)
 
@@ -6345,7 +6605,7 @@ suite "handleKeyCombo - Insert resumes after the Ctrl-o command":
 
     check e.activeBuffer.getLine(0) == "Zabc"
     check e.state.mode == EditorMode.Normal
-    check e.state.insertResume == irNone
+    check e.state.insertResume.stage == irNone
     check not e.state.pendingInput.isActive(e.keyRouter.registry)
 
   test "Escape in a mapping resumes Insert as when typed":
@@ -6358,7 +6618,7 @@ suite "handleKeyCombo - Insert resumes after the Ctrl-o command":
 
     check e.activeBuffer.getLine(0) == "Zabc"
     check e.state.mode == EditorMode.Insert
-    check e.state.insertResume == irNone
+    check e.state.insertResume.stage == irNone
     check not e.state.pendingInput.isActive(e.keyRouter.registry)
 
   test "the keys of a mapping after its first command are typed, as in Vim":
@@ -6379,7 +6639,7 @@ suite "handleKeyCombo - Insert resumes after the Ctrl-o command":
     e.press("i", "C-o", "Q")
 
     check e.state.mode == EditorMode.Normal
-    check e.state.insertResume != irNone
+    check e.state.insertResume.stage != irNone
 
     e.press("x", "Y")
     check e.activeBuffer.getLine(0) == "axYc"
@@ -6393,7 +6653,7 @@ suite "handleKeyCombo - Insert resumes after the Ctrl-o command":
 
     check e.activeBuffer.getLine(0) == "cabdef"
     check e.state.mode == EditorMode.Insert
-    check e.state.insertResume == irNone
+    check e.state.insertResume.stage == irNone
 
   test "Insert resumes once the keys of a Visual mapping let go are read, as in Vim":
     # Vim 9.2 with `xnoremap Q dp` and `xnoremap QQ y`: in `i<C-o>vlQlZ` the
@@ -6479,7 +6739,7 @@ suite "handleKeyCombo - Insert resumes after the Ctrl-o command":
     e.press("i", "C-o", "v", "l", "X")
 
     check e.state.mode == EditorMode.Normal
-    check e.state.insertResume != irNone
+    check e.state.insertResume.stage != irNone
 
     e.press("l", "Z")
     check e.activeBuffer.getLine(0) == "cZdef"
@@ -6493,7 +6753,7 @@ suite "handleKeyCombo - Insert resumes after the Ctrl-o command":
     e.press("l", "i", "C-o", "v", "l", "X")
 
     check e.state.mode == EditorMode.Normal
-    check e.state.insertResume == irNone
+    check e.state.insertResume.stage == irNone
 
     e.press("x")
     check e.activeBuffer.getLine(0) == "afodef"
@@ -6538,7 +6798,7 @@ suite "handleKeyCombo - Insert resumes after the Ctrl-o command":
 
     check not e.state.hasOverlay
     check e.state.mode == EditorMode.Insert
-    check e.state.insertResume == irNone
+    check e.state.insertResume.stage == irNone
 
   test "a macro runs whole before Insert resumes, as in Vim":
     # Vim 9.2 with @q = xx: `i<C-o>@qZ` deletes two characters.
@@ -6570,12 +6830,12 @@ suite "handleKeyCombo - Insert resumes after the Ctrl-o command":
     e.press("i", "C-o", "@", "q")
     check not e.keyRouter.isHoldingKeys
     check e.state.mode == EditorMode.Insert
-    check e.state.insertResume == irNone
+    check e.state.insertResume.stage == irNone
 
     e.press("k", "Z")
     check e.activeBuffer.getLine(0) == "foojkZabc"
     check e.state.mode == EditorMode.Insert
-    check e.state.insertResume == irNone
+    check e.state.insertResume.stage == irNone
 
   test "Ctrl-o in a macro resumes Insert within it, as in Vim":
     # Vim 9.2 with @q = ax<C-o>xY: Y is typed once the x has deleted.
@@ -6608,7 +6868,7 @@ suite "handleKeyCombo - Insert resumes after the Ctrl-o command":
     check e.handlePaste("XY")
 
     check e.state.mode == EditorMode.Insert
-    check e.state.insertResume == irNone
+    check e.state.insertResume.stage == irNone
 
   test "Ctrl-o leaves Insert without the wait if the session cannot commit":
     let e = createEditorForCtrlO("abc")
@@ -6619,7 +6879,7 @@ suite "handleKeyCombo - Insert resumes after the Ctrl-o command":
     e.press("C-o")
 
     check e.state.mode == EditorMode.Normal
-    check e.state.insertResume == irNone
+    check e.state.insertResume.stage == irNone
     check e.state.statusMessage.contains("Failed to commit transaction")
 
   test "Ctrl-o that cannot commit past the end of the line leaves the cursor as Escape does":
@@ -6629,7 +6889,7 @@ suite "handleKeyCombo - Insert resumes after the Ctrl-o command":
     e.activeBuffer.currentTransaction = none(BufferTransaction)
     e.press("C-o")
 
-    check e.state.insertResume == irNone
+    check e.state.insertResume.stage == irNone
     check e.cursor.column == 2
 
   test "a command that sends an LSP request is done once it returns":
@@ -6644,7 +6904,7 @@ suite "handleKeyCombo - Insert resumes after the Ctrl-o command":
 
     check e.activeBuffer.getLine(0) == "abc xdef"
     check e.state.mode == EditorMode.Insert
-    check e.state.insertResume == irNone
+    check e.state.insertResume.stage == irNone
 
   test "keys after Ctrl-o gL go to the CodeLens picker until it closes":
     # The picker answers the command, so Insert resumes once it is gone.
@@ -6702,7 +6962,7 @@ suite "handleKeyCombo - Insert resumes after the Ctrl-o command":
     check e.handleTextInput("")
 
     check e.state.mode == EditorMode.Normal
-    check e.state.insertResume != irNone
+    check e.state.insertResume.stage != irNone
 
     e.press("x")
     check e.activeBuffer.getLine(0) == "bc"
@@ -6797,7 +7057,7 @@ suite "handleKeyCombo - Insert resumes after the Ctrl-o command":
     e.press("Esc")
 
     check e.state.mode == EditorMode.Normal
-    check e.state.insertResume == irNone
+    check e.state.insertResume.stage == irNone
     check e.cursor == BufferPosition(line: 0, column: 2)
 
   test "a read-only buffer keeps the message of the command, as in Vim":
@@ -6810,7 +7070,7 @@ suite "handleKeyCombo - Insert resumes after the Ctrl-o command":
     e.press("'", "z")
 
     check e.state.mode == EditorMode.Normal
-    check e.state.insertResume == irNone
+    check e.state.insertResume.stage == irNone
     check e.state.statusMessage.contains("Mark not set")
 
   test "a snippet ends at Ctrl-o, as the Insert session does":
@@ -6842,7 +7102,7 @@ suite "handleKeyCombo - Insert resumes after the Ctrl-o command":
       e.press(keys)
 
       check e.state.mode == mode
-      check e.state.insertResume == irNone
+      check e.state.insertResume.stage == irNone
       check e.activeBuffer.inTransaction
 
   test "Visual mode entered after Ctrl-o resumes Insert when it ends, as in Vim":
@@ -6850,11 +7110,11 @@ suite "handleKeyCombo - Insert resumes after the Ctrl-o command":
 
     e.press("i", "C-o", "v")
     check e.state.mode == EditorMode.Visual
-    check e.state.insertResume != irNone
+    check e.state.insertResume.stage != irNone
 
     e.press("e", "d")
     check e.state.mode == EditorMode.Insert
-    check e.state.insertResume == irNone
+    check e.state.insertResume.stage == irNone
 
     e.press("x")
     check e.activeBuffer.getLine(0) == "x def"
@@ -6865,7 +7125,7 @@ suite "handleKeyCombo - Insert resumes after the Ctrl-o command":
     e.press("i", "C-o", "V", "Esc")
 
     check e.state.mode == EditorMode.Insert
-    check e.state.insertResume == irNone
+    check e.state.insertResume.stage == irNone
 
   test "Insert resumes in a closed fold and typing opens it, as in Vim":
     let e = createEditorForCtrlO("aaaa\nbbbb\ncccc\ndddd")
@@ -6888,7 +7148,7 @@ suite "handleKeyCombo - Insert resumes after the Ctrl-o command":
     discard e.handleEvent(quitEvent)
 
     check e.state.mode == EditorMode.Insert
-    check e.state.insertResume == irNone
+    check e.state.insertResume.stage == irNone
     check not e.state.isCommandOverlay
 
   test "Ctrl-C in a search resumes Insert":
@@ -6898,7 +7158,7 @@ suite "handleKeyCombo - Insert resumes after the Ctrl-o command":
     discard e.handleEvent(quitEvent)
 
     check e.state.mode == EditorMode.Insert
-    check e.state.insertResume == irNone
+    check e.state.insertResume.stage == irNone
     check not e.state.isSearchOverlay
 
   test "Ctrl-C stays in Normal mode, as in Vim":
@@ -6908,7 +7168,7 @@ suite "handleKeyCombo - Insert resumes after the Ctrl-o command":
     discard e.handleEvent(quitEvent)
 
     check e.state.mode == EditorMode.Normal
-    check e.state.insertResume == irNone
+    check e.state.insertResume.stage == irNone
     check not e.activeBuffer.inTransaction
     check e.cursor == BufferPosition(line: 0, column: 2)
     check "qa" notin e.state.statusMessage
@@ -6932,7 +7192,7 @@ suite "handleKeyCombo - Insert resumes after the Ctrl-o command":
     discard e.handleEvent(quitEvent)
 
     check e.state.mode == EditorMode.Normal
-    check e.state.insertResume == irNone
+    check e.state.insertResume.stage == irNone
 
 suite "handleKeyCombo - Ctrl-o ends the Insert session":
   proc createEditorForCtrlO(content: string): Editor =
@@ -7511,7 +7771,7 @@ suite "forced Insert mode":
 
     check e.handleKeyCombo(ctrlOKey)
     check e.state.mode == EditorMode.Insert
-    check e.state.insertResume == irNone
+    check e.state.insertResume.stage == irNone
     check e.state.isCommandOverlay
     check e.state.input.line.text == ""
     check e.activeBuffer.inTransaction
@@ -7551,7 +7811,7 @@ suite "forced Insert mode":
 
     check $e.activeBuffer.getLine(0) == ""
     check e.state.mode == EditorMode.Insert
-    check e.state.insertResume == irNone
+    check e.state.insertResume.stage == irNone
     check e.activeBuffer.inTransaction
 
     check e.handleKeyCombo(ctrlOKey)
@@ -7559,7 +7819,7 @@ suite "forced Insert mode":
 
     check $e.activeBuffer.getLine(0) == "abc"
     check e.state.mode == EditorMode.Insert
-    check e.state.insertResume == irNone
+    check e.state.insertResume.stage == irNone
     check e.activeBuffer.inTransaction
 
   test "Ctrl-C does not replay a counted Insert command":
@@ -8796,7 +9056,7 @@ suite "handleMouseEvent - Cross-window jump finalizes stale state":
 
     check e.windowManager.activeWindowIndex == 1
     check e.state.mode == EditorMode.Insert
-    check e.state.insertResume == irNone
+    check e.state.insertResume.stage == irNone
     check not bufA.inTransaction
     check buf2.inTransaction
 
@@ -10615,7 +10875,7 @@ suite "gn - the match becomes the selection":
     check e.handleKeyCombo(charKey("n"))
 
     check e.state.mode == EditorMode.Visual
-    check e.state.insertResume != irNone
+    check e.state.insertResume.stage != irNone
     check not e.activeBuffer.inTransaction
     check e.state.visualSelection.start == BufferPosition(line: 0, column: 4)
     check e.state.visualSelection.current == BufferPosition(line: 0, column: 8)
@@ -10624,7 +10884,7 @@ suite "gn - the match becomes the selection":
 
     check e.activeBuffer.getLine(0) == "say "
     check e.state.mode == EditorMode.Insert
-    check e.state.insertResume == irNone
+    check e.state.insertResume.stage == irNone
 
 suite "handleInterrupt - Visual":
   test "Ctrl-C leaves Visual like Esc, back to the mode it was entered from":

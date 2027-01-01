@@ -961,7 +961,7 @@ suite "StatusLine - buildRuler":
     for mode in [EditorMode.Normal, EditorMode.VisualBlock]:
       state.mode = mode
       check activeRuler(state, textBuffer, mode, config).fieldWidth ==
-        "1201/1200 (insert) VISUAL BLOCK".len
+        "1201/1200 (replace) VISUAL BLOCK".len
 
   test "A cursor line past the view's end widens the field to fit it":
     var state = createTestState()
@@ -985,7 +985,7 @@ suite "StatusLine - buildRuler":
     for mode in [EditorMode.Normal, EditorMode.VisualBlock]:
       state.mode = mode
       check activeRuler(state, textBuffer, mode, config).fieldWidth ==
-        "(insert) VISUAL BLOCK".len
+        "(replace) VISUAL BLOCK".len
 
   test "The field fits git counts up to WidestNumber":
     var state = createTestState()
@@ -1378,7 +1378,7 @@ suite "StatusLine - renderWindowStatusLine":
     state.multiStatusLine = true
     state.cursor.line = 3999
     state.overlay = some(okCommand)
-    state.insertResume = irWaiting
+    state.insertResume = InsertResume(stage: irWaiting, mode: EditorMode.Insert)
 
     var displayBuffer = createTestBuffer()
     let textBuffer = createMultiLineBuffer(10, "/a/file.nim")
@@ -1407,7 +1407,7 @@ suite "StatusLine - renderWindowStatusLine":
     var state = createTestState()
     state.showStatusLine = true
     state.multiStatusLine = true
-    state.insertResume = irWaiting
+    state.insertResume = InsertResume(stage: irWaiting, mode: EditorMode.Insert)
 
     var displayBuffer = createTestBuffer()
     let textBuffer = createTestTextBuffer("/path/file.nim", false, "test content")

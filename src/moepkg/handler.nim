@@ -65,6 +65,7 @@ import
   editor_lsp_rename,
   editor_file_jobs,
   editor_command_output,
+  editor_frame,
   job_lanes,
   highlight,
   visual_selection,
@@ -351,7 +352,7 @@ proc startNonKeyInput(e: Editor, ended: bool): bool =
   ## Ctrl-o's.
   e.activeWindow.forgetFilerEscape()
   e.state.pendingInput.macroState.endRead()
-  result = ended or e.state.insertResume == irWaiting
+  result = ended or e.state.insertResume.stage == irWaiting
   e.state.armInsertResume()
 
 proc beginNonKeyInput(e: Editor): tuple[stop, ended: bool] =
@@ -793,6 +794,8 @@ proc middleClickPaste(e: Editor, row, col: int) =
 
   if not overlayHasKeys:
     e.focusWindow(windowIndex)
+    # The move ended a selection that Insert or Replace waited on.
+    e.settleInsertResume()
 
   case sink
   of psOverlay:
@@ -1289,15 +1292,31 @@ proc noteQuit(e: Editor, goesOn: bool): bool =
     e.beginQuit()
   goesOn
 
+proc settleMode(e: Editor, commandEnds: bool) =
+  ## Go on in the mode to rest in between inputs: the Insert or Replace whose
+  ## command is done (`settleInsertResume`), or forced Insert. Forced Insert
+  ## waits for no typed command, so there one that ran none, such as `<Nop>`, is
+  ## done too.
+  if e.forceInsertMode and e.state.insertResume.stage == irWaiting:
+    e.state.armInsertResume()
+  e.settleInsertResume(commandEnds)
+  e.enforceModePolicy()
+
+settleModeHook = proc(e: Editor) =
+  e.settleMode(commandEnds = false)
+
 template asInput(e: Editor, body: untyped) =
   ## Run a public input entry as one command (`asCommand`). Whichever way the
   ## input went (a mode, an overlay, the pointer, a mapping timeout), Insert
   ## then resumes if it ended the command Ctrl-o waits for, with the column
   ## vertical moves want as the command leaves it. Only the inputs that are
   ## commands start one (armInsertResume), so the others leave the wait alone.
+  ## What ran since the last input, such as a reload, may have ended the command
+  ## too, so Insert also resumes before the input if no frame came between.
+  e.settleMode(commandEnds = false)
   e.asCommand:
     body
-  e.settleInsertResume()
+  e.settleMode(commandEnds = true)
   e.noteWaitAtPrompt()
   e.followThemePreview()
 
@@ -1334,7 +1353,6 @@ proc handlePointerInput*(e: Editor, input: PointerInput): bool =
     if input.action == paPress:
       e.endReadAtMouse()
     result = e.handlePointerInputCore(input)
-  e.enforceModePolicy()
 
 proc handleScrollInput*(e: Editor, input: ScrollInput): ScrollOutcome =
   ## Handle a vertical scroll expressed as a signed number of physical lines
@@ -1426,7 +1444,6 @@ proc handleMouseEventCore(e: Editor, event: Event): bool =
     result = e.handlePointerInputCore(
       initPointerInput(mouse.y, mouse.x, action = action, modifiers = modifiers)
     )
-    e.enforceModePolicy()
     return
 
   e.endReadAtMouse()
@@ -1450,7 +1467,6 @@ proc handleMouseEventCore(e: Editor, event: Event): bool =
     )
   else:
     result = false
-  e.enforceModePolicy()
 
 proc handleMouseEvent*(e: Editor, event: Event): bool =
   ## Compatibility adapter from Celina mouse events to Moe input values.
@@ -2118,7 +2134,7 @@ proc keyMappingTimeoutMs*(e: Editor): int =
   ## `handleKeyMappingTimeout`. Zero for no timeout.
   # An unbound key ends the command being built or the one Ctrl-o waits for,
   # and doubles an operator (`gUU`).
-  var alwaysRuns = e.hasPendingBuiltinInput or e.state.insertResume != irNone
+  var alwaysRuns = e.hasPendingBuiltinInput or e.state.resumesInsert
   when not defined(moe.embedded):
     # Visual's `A` goes back to the job with no binding.
     alwaysRuns =

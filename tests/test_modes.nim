@@ -17,7 +17,7 @@
 #                                                                              #
 #[############################################################################]#
 
-import std/unittest
+import std/[options, unittest]
 
 import ../src/moepkg/modes
 
@@ -48,13 +48,15 @@ suite "Modes - modeLabel":
     check modeLabel(EditorMode.VisualLine) == "VISUAL LINE"
 
   test "modes that return to Insert after Ctrl-o are marked, as Vim shows them":
-    check modeLabel(EditorMode.Normal, resumesInsert = true) == "(insert) NORMAL"
-    check modeLabel(EditorMode.Visual, resumesInsert = true) == "(insert) VISUAL"
-    check modeLabel(EditorMode.VisualLine, resumesInsert = true) ==
+    check modeLabel(EditorMode.Normal, resumes = some(EditorMode.Insert)) ==
+      "(insert) NORMAL"
+    check modeLabel(EditorMode.Visual, resumes = some(EditorMode.Insert)) ==
+      "(insert) VISUAL"
+    check modeLabel(EditorMode.VisualLine, resumes = some(EditorMode.Insert)) ==
       "(insert) VISUAL LINE"
-    check modeLabel(EditorMode.VisualBlock, resumesInsert = true) ==
+    check modeLabel(EditorMode.VisualBlock, resumes = some(EditorMode.Insert)) ==
       "(insert) VISUAL BLOCK"
-    check modeLabel(EditorMode.Insert, resumesInsert = true) == "INSERT"
+    check modeLabel(EditorMode.Insert, resumes = some(EditorMode.Insert)) == "INSERT"
 
   test "Replace mode":
     check modeLabel(EditorMode.Replace) == "REPLACE"
@@ -64,7 +66,8 @@ suite "Modes - modeLabel":
 
   test "a listing in Normal mode is named by the listing, but not in Visual":
     check modeLabel(StatusMode(view: mskHelp)) == "HELP"
-    check modeLabel(StatusMode(view: mskHelp), resumesInsert = true) == "HELP"
+    check modeLabel(StatusMode(view: mskHelp), resumes = some(EditorMode.Insert)) ==
+      "HELP"
     check modeLabel(StatusMode(mode: EditorMode.Visual, view: mskHelp)) == "VISUAL"
 
   test "RecentFile mode":
@@ -85,14 +88,19 @@ suite "Modes - modeLabel":
   test "CallHierarchy mode":
     check modeLabel(EditorMode.CallHierarchy) == "CALL HIERARCHY"
 
-  test "Normal mode with resumesInsert":
-    check modeLabel(EditorMode.Normal, true) == "(insert) NORMAL"
+  test "Normal mode with Insert to resume":
+    check modeLabel(EditorMode.Normal, some(EditorMode.Insert)) == "(insert) NORMAL"
 
-  test "Normal mode with resumesInsert=false":
-    check modeLabel(EditorMode.Normal, false) == "NORMAL"
+  test "Visual modes with Replace to resume":
+    check modeLabel(EditorMode.Normal, some(EditorMode.Replace)) == "(replace) NORMAL"
+    check modeLabel(EditorMode.VisualBlock, some(EditorMode.Replace)) ==
+      "(replace) VISUAL BLOCK"
 
-  test "Insert mode ignores resumesInsert":
-    check modeLabel(EditorMode.Insert, true) == "INSERT"
+  test "Normal mode with nothing to resume":
+    check modeLabel(EditorMode.Normal, none(EditorMode)) == "NORMAL"
+
+  test "Insert mode ignores what resumes":
+    check modeLabel(EditorMode.Insert, some(EditorMode.Insert)) == "INSERT"
 
 suite "Modes - isFileEditMode":
   test "Normal is file edit mode":

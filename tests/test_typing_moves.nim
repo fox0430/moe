@@ -978,6 +978,44 @@ when defined(posix):
       e.press("<Escape>u")
       check b.lineOf(0) == "abcdef"
 
+    test "in the window clicked after a selection made in Replace":
+      let fakeDir = installFakeClipboardTool("PQ")
+      defer:
+        removeFakeClipboardTool(fakeDir)
+      let dir = createTempDir("moe_typing_moves", "")
+      defer:
+        removeDir(dir)
+      for forced in [false, true]:
+        checkpoint $forced
+        let e = newTestEditor()
+        e.config.clipboard.enable = true
+        e.config.clipboard.tool = cbtXclip
+        discard e.openFile(dir, "a" & $forced & ".txt", "foo bar\n")
+        require e.vsplit(some(dir / "b" & $forced & ".txt")).isOk
+        let b = e.activeBuffer
+        e.press("iabcdef<Escape>0")
+        e.click(e.otherWindow)
+        let target = e.otherWindow
+
+        e.press("R")
+        e.config.standard.forceInsertMode = forced
+        for (column, action) in [(1, paPress), (4, paDrag), (4, paRelease)]:
+          let at = e.pointerAt(e.activeWindow, 0, column)
+          check e.handlePointerInput(initPointerInput(at.y, at.x, action = action))
+        check e.state.mode == EditorMode.Visual
+        let at = e.pointerAt(target, 0, 0)
+        discard e.handleEvent(middleClickAt(at.y, at.x))
+
+        check e.activeWindow == target
+        check e.state.mode == EditorMode.Replace
+        check not e.state.resumesInsert
+        e.press("Z")
+        check b.lineOf(0) == "PQZdef"
+        # Forced Insert would type the `u`.
+        e.config.standard.forceInsertMode = false
+        e.press("<Escape>u")
+        check b.lineOf(0) == "abcdef"
+
     test "in the same window, and a line break splits the line":
       let fakeDir = installFakeClipboardTool("P\nQ")
       defer:
