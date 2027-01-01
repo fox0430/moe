@@ -244,11 +244,12 @@ proc handleRecentFileModeKeyCombo(e: Editor, keyCombo: KeyCombo): bool =
       hrSubstitute, hrSubstituteNoMatch, hrDeleteLines, hrMan, hrReferencesQuit,
       hrReferencesJumpTo, hrDocumentSymbolQuit, hrDocumentSymbolJumpTo,
       hrCallHierarchyQuit, hrCallHierarchyJumpTo, hrCallHierarchyRequestIncoming,
-      hrCallHierarchyRequestOutgoing, hrEnterTerminal, hrTerminalQuit, hrExecCommand,
-      hrOnlyWindow, hrTabNew, hrTabPage, hrEnterFileTree, hrFileTreeOpenFile,
-      hrFileTreeQuit, hrOpenUri, hrCquit, hrConflictNext, hrConflictPrev, hrMapAdd,
-      hrMapRemove, hrMapClear, hrMapList, hrPlaybackMacro, hrRepeatInsert, hrUndo,
-      hrRedo, hrJobs, hrPickerEnter, hrPickerOpen, hrSetSyntaxLanguage:
+      hrCallHierarchyRequestOutgoing, hrEnterTerminal, hrSwitchTerminal, hrTerminalQuit,
+      hrExecCommand, hrOnlyWindow, hrTabNew, hrTabPage, hrEnterFileTree,
+      hrFileTreeOpenFile, hrFileTreeQuit, hrOpenUri, hrCquit, hrConflictNext,
+      hrConflictPrev, hrMapAdd, hrMapRemove, hrMapClear, hrMapList, hrPlaybackMacro,
+      hrRepeatInsert, hrUndo, hrRedo, hrJobs, hrPickerEnter, hrPickerOpen,
+      hrSetSyntaxLanguage:
     discard # Not expected from RecentFile mode handler
 
   # Route overlay/mode transitions through processResult so a viewer target

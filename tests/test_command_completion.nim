@@ -447,6 +447,15 @@ suite "CommandCompletion - filterAndSortEntries":
     # Shorter exact prefix matches should have higher scores
     check entries[0].matchScore >= entries[1].matchScore
 
+  test ":terminal comes before :terms until the name says otherwise":
+    let mgr = newCommandCompletionManager()
+    mgr.allCommands = collectCommands(newBuiltinCommandLineParser())
+    for prefix in ["te", "ter", "term", "TERM"]:
+      let entries = mgr.filterAndSortEntries(prefix)
+      check entries[0].command == "terminal"
+      check entries.anyIt(it.command == "terms")
+    check mgr.filterAndSortEntries("terms")[0].command == "terms"
+
   test "No match returns empty":
     let mgr = newCommandCompletionManager()
     mgr.allCommands = @[

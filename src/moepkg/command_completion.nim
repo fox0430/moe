@@ -83,6 +83,14 @@ const DirectoryCommands*: seq[string] = block:
       s.add(spec.name)
   s
 
+const CompletesAfter*: Table[string, string] = block:
+  ## The commands that come after another, by name.
+  var t: Table[string, string]
+  for spec in CommandLineCommandTable:
+    if spec.completesAfter.len > 0:
+      t[spec.name] = spec.completesAfter
+  t
+
 const FilePathActions*: set[CommandLineAction] = block:
   ## The actions of the `FilePathCommands`, which a user alias or an
   ## abbreviation may name as well.
@@ -424,7 +432,7 @@ proc collectSyntaxLanguages*(prefix: string): seq[CommandCompletionEntry] =
 
 proc collectPickerSources*(prefix: string): seq[CommandCompletionEntry] =
   ## The sources `:picker` takes, and `resume`, that `prefix` begins.
-  for source in PickerSourceKind:
+  for source in OfferedPickerSources:
     if ($source).startsWith(prefix):
       result.add CommandCompletionEntry(
         command: $source, description: PickerSourceDescriptions[source]
@@ -510,7 +518,10 @@ proc filterAndSortEntries*(
 
   # Filter and score
   for entry in mgr.allCommands:
-    let score = matchScore(prefix, entry.command)
+    var score = matchScore(prefix, entry.command)
+    let first = CompletesAfter.getOrDefault(entry.command)
+    if first.len > 0 and first.startsWith(prefix.toLowerAscii):
+      score = min(score, matchScore(prefix, first) - 1)
     if score > 0:
       var newEntry = entry
       newEntry.matchScore = score

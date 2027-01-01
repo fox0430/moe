@@ -24,11 +24,19 @@
 
 import std/[options, strutils]
 
+when not defined(moe.embedded):
+  import std/[algorithm, sequtils, tables]
+
 import pkg/results
 
 import ../types/[buffer_manager_types, editor_types]
-import ../[types, buffer, editor_persist, unicode_utils, display_path]
+import ../[types, buffer, editor_persist, unicode_utils, display_path, viewer_mode]
 import files, grep
+from ../editor_window import sidebarTarget
+from ../editor_window_state import isSidebar
+
+when not defined(moe.embedded):
+  import ../editor_buffers
 
 type
   PickerListingKind* = enum
@@ -62,21 +70,40 @@ proc item(prefix, name: string, target: PickerTarget): PickerEntry =
   let key = name.forDisplay
   PickerEntry(key: key, display: prefix & key, keyAt: prefix.charLen, target: target)
 
-proc bufferItems(e: Editor, current: BufferId): PickerContents =
-  ## The buffers, as `:ls` lists them: the number, `%` for the window's own and
+proc bufferItems(buffers: seq[TextBuffer], current: BufferId): PickerContents =
+  ## `buffers`, as `:ls` lists them: the number, `%` for the window's own and
   ## `+` for a modified one, and the name.
   result.title = "Buffers"
   result.previews = true
   var width = 0
-  for b in e.buffers:
+  for b in buffers:
     width = max(width, ($b.id.int).len)
-  for b in e.buffers:
+  for b in buffers:
     let prefix =
       align($b.id.int, width) & " " & (if b.id == current: CurrentBufferMark else: " ") &
       (if b.isModified: "+" else: " ") & " "
     result.items.add item(
       prefix, b.canonicalLabel, PickerTarget(kind: ptkBuffer, buffer: b.id)
     )
+
+proc terminalItems(e: Editor, current: BufferId): Result[PickerContents, string] =
+  ## The Terminal sessions, the last shown first but for the window's own, so
+  ## that Enter goes to another.
+  when defined(moe.embedded):
+    err(TerminalUnavailable)
+  else:
+    proc rank(b: TextBuffer): int =
+      if b.id == current:
+        -1
+      else:
+        e.bufferUse.shown.getOrDefault(b.id)
+
+    let terminals = e.buffers.filterIt(e.isTerminalBuffer(it.id)).sortedByIt(-it.rank)
+    var contents = bufferItems(terminals, current)
+    contents.title = "Terminals"
+    if terminals.len == 0:
+      contents.message = "No terminals"
+    ok(contents)
 
 proc fileStillThere*(path: string): bool =
   ## Whether `path` is still a regular file, as telescope's oldfiles checks.
@@ -113,9 +140,9 @@ proc oldfileItems(e: Editor): PickerContents =
 proc sourceItems(): PickerContents =
   result.title = "Pickers"
   var width = 0
-  for source in PickerSourceKind:
+  for source in OfferedPickerSources:
     width = max(width, ($source).len)
-  for source in PickerSourceKind:
+  for source in OfferedPickerSources:
     var it =
       item("", $source, PickerTarget(kind: ptkExCommand, command: "picker " & $source))
     it.display = alignLeft($source, width) & "  " & PickerSourceDescriptions[source]
@@ -175,6 +202,14 @@ proc pickerScope(e: Editor): PickerScope =
     ignore: e.config.picker.ignore,
   )
 
+proc currentTab(e: Editor): BufferId =
+  ## The tab marked as the window's own. A lone sidebar serves no window, so
+  ## it has none.
+  if e.activeWindow.isSidebar and e.sidebarTarget() < 0:
+    BufferId(0)
+  else:
+    e.commandTab().id
+
 proc collectPickerItems*(e: Editor, spec: PickerSpec): Result[PickerContents, string] =
   ## What `spec`'s source lists for the active window, or why it lists
   ## nothing to pick from.
@@ -190,7 +225,9 @@ proc collectPickerItems*(e: Editor, spec: PickerSpec): Result[PickerContents, st
       )
     )
   of psBuffers:
-    ok(e.bufferItems(e.tabBuffer(e.activeWindow).id))
+    ok(bufferItems(e.buffers, e.currentTab))
+  of psTerms:
+    e.terminalItems(e.currentTab)
   of psOldfiles:
     ok(e.oldfileItems())
   of psGrepString:

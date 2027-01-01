@@ -24,16 +24,29 @@
 
 import std/[monotimes, options, os, strutils, times]
 
+when not defined(moe.embedded):
+  import std/tables
+
 import pkg/results
 
 import ../types/editor_types
-import ../[types, buffer, encoding, buffer_load_config, unicode_utils, wanted_column]
+import
+  ../[
+    types, buffer, editor_buffers, encoding, buffer_load_config, unicode_utils,
+    wanted_column,
+  ]
 import session, layout, preview_matches
+
+when not defined(moe.embedded):
+  import ../terminal_mode
 
 const
   PreviewMaxBytes* = 1024 * 1024 ## The start of a larger file is read
   PreviewSettle* = initDuration(milliseconds = 50)
-    ## How long the selection rests on a file before it is read
+    ## How long the selection rests on a file or a terminal before it is read
+  PreviewTerminalInterval* = initDuration(milliseconds = 200)
+    ## How long between two readings of a terminal that prints: each goes over
+    ## its scrollback
   PreviewMatchWait = initDuration(milliseconds = 4)
     ## How long a frame waits for the matches it asked for: those of an
     ## ordinary screen come in it, so it is not drawn without them first
@@ -201,7 +214,10 @@ proc subjectOf(e: Editor, target: PickerTarget): PreviewSubject =
   ## comes, not on every frame.
   case target.kind
   of ptkBuffer:
-    PreviewSubject(kind: pvBuffer, buffer: target.buffer)
+    if e.isTerminalBuffer(target.buffer):
+      PreviewSubject(kind: pvTerminal, session: target.buffer)
+    else:
+      PreviewSubject(kind: pvBuffer, buffer: target.buffer)
   of ptkFile:
     e.subjectOfFile(target.path, isLocation = false)
   of ptkLocation:
@@ -224,6 +240,8 @@ proc previewSubject*(e: Editor, now: MonoTime): PreviewSubject =
   if item != s.preview.item:
     s.preview.item = item
     s.preview.since = now
+    when not defined(moe.embedded):
+      s.preview.terminal = TerminalText()
     s.preview.subject =
       if item.isSome:
         e.subjectOf(s.targetOf(item.get))
@@ -249,10 +267,55 @@ proc previewedBuffer*(state: EditorState): Option[BufferId] =
   else:
     none(BufferId)
 
+when not defined(moe.embedded):
+  proc shownTerminal(e: Editor, id: BufferId): TerminalText =
+    ## What the preview shows of the Terminal session `id`: in Terminal-Normal
+    ## the text its windows browse, else the preview's own reading of it.
+    let session = e.terminalStates.getOrDefault(id)
+    if not session.isNil and session.inTerminalNormal:
+      session.text
+    else:
+      e.state.picker.preview.terminal
+
+proc readTerminal(e: Editor, id: BufferId, now: MonoTime) =
+  ## Bring the preview's text of the Terminal session `id` up to its screen.
+  ## One in Terminal-Normal is not read (`shownTerminal`).
+  when not defined(moe.embedded):
+    let session = e.terminalStates.getOrDefault(id)
+    if session.isNil or session.inTerminalNormal:
+      return
+    template preview(): untyped =
+      e.state.picker.preview
+
+    if preview.terminal.buffer.isNil:
+      preview.terminal.buffer = newTextBuffer(detached = true)
+      preview.terminal.buffer.isUtilityBuffer = true
+    preview.terminal.refresh(session.grid)
+    preview.terminalReadAt = now
+    e.state.redraw.request(rrPicker)
+
+proc advanceTerminalPreview(e: Editor, id: BufferId, now: MonoTime) =
+  ## Read the Terminal session `id` once the selection rested on it, then as it
+  ## prints.
+  when not defined(moe.embedded):
+    let session = e.terminalStates.getOrDefault(id)
+    if session.isNil:
+      return
+    let
+      preview = addr e.state.picker.preview
+      due =
+        if preview.terminal.buffer.isNil:
+          now - preview.since >= PreviewSettle
+        else:
+          preview.terminal.changes != session.grid.changes and
+            now - preview.terminalReadAt >= PreviewTerminalInterval
+    if due:
+      e.readTerminal(id, now)
+
 proc advancePickerPreview*(e: Editor, now: MonoTime, onScreen: bool) =
-  ## Read the selected item's file once the selection rested on it for
-  ## `PreviewSettle`, so items gone over at a key's repeat are not read, and
-  ## highlight it a frame's budget at a time: the editor's sweep goes over its
+  ## Read the selected item's file or terminal once the selection rested on it
+  ## for `PreviewSettle`, so items gone over at a key's repeat are not read, and
+  ## highlight a file a frame's budget at a time: the editor's sweep goes over its
   ## own buffers only. Nothing is read while the screen has no room for the
   ## preview (`onScreen` false).
   if not e.state.showsPickerPreview:
@@ -263,11 +326,15 @@ proc advancePickerPreview*(e: Editor, now: MonoTime, onScreen: bool) =
       e.state.picker.preview.subject = PreviewSubject(kind: pvNone)
       e.state.picker.preview.reads.setLen(0)
       e.state.picker.preview.scrollItem = none(int)
+      when not defined(moe.embedded):
+        e.state.picker.preview.terminal = TerminalText()
     return
   if not onScreen:
     return
   let s = e.state.picker
   let subject = e.previewSubject(now)
+  if subject.kind == pvTerminal:
+    e.advanceTerminalPreview(subject.session, now)
   if subject.kind != pvFile:
     return
   template reads(): untyped =
@@ -305,6 +372,12 @@ proc shownBuffer(
       result.message = "Buffer no longer available"
     else:
       result.buffer = b.get
+  of pvTerminal:
+    when not defined(moe.embedded):
+      if subject.session in e.terminalStates:
+        result.buffer = e.shownTerminal(subject.session).buffer
+      else:
+        result.message = "Buffer no longer available"
   of pvFile:
     let i = e.state.picker.preview.reads.findRead(subject.path)
     if i >= 0:
@@ -335,42 +408,66 @@ proc previewStart(
   ## The top line of `item`'s preview of `lineCount` lines before a scroll:
   ## its hit's line in the middle of `height` rows, as telescope's grep
   ## previewer does with `zz`, or the last rows for a hit past the lines read;
-  ## else the first line.
+  ## else a terminal's last rows, or the first line.
   let line = s.hitLine(item)
   if line.isNone:
-    0
+    if s.preview.subject.kind == pvTerminal:
+      max(0, lineCount - height)
+    else:
+      0
   elif line.get >= lineCount:
     max(0, lineCount - height)
   else:
     max(0, line.get - height div 2)
 
-proc previewTop(
-    s: PickerSession, item: Option[int], height: int, lineCount = int.high
-): int =
+proc rowsDropped(e: Editor): int =
+  ## How many rows were ever cut from the top of the previewed terminal's text;
+  ## 0 for anything else.
+  when not defined(moe.embedded):
+    let subject = e.state.picker.preview.subject
+    if subject.kind == pvTerminal:
+      return e.shownTerminal(subject.session).dropped
+
+proc previewTop(e: Editor, item: Option[int], height: int, lineCount = int.high): int =
   ## The top line of `item`'s preview of `lineCount` lines: where a scroll
-  ## left it, else where it starts; short of the last line.
-  let top =
-    if s.preview.scrollItem == item:
-      s.preview.scrollTop
-    else:
-      s.previewStart(item, height, lineCount)
-  clamp(top, 0, max(0, lineCount - 1))
+  ## left it, else where it starts; short of the last line, or no further than
+  ## a terminal's last rows, whose text a cleared screen makes shorter.
+  let s = e.state.picker
+  let
+    top =
+      if s.preview.scrollItem == item:
+        s.preview.scrollTop - (e.rowsDropped - s.preview.scrollDropped)
+      else:
+        s.previewStart(item, height, lineCount)
+    rows = if s.preview.subject.kind == pvTerminal: height else: 1
+  clamp(top, 0, max(0, lineCount - rows))
 
 proc scrollPickerPreview*(e: Editor, lines: int, now: MonoTime, height: int) =
   ## Scroll the selected item's preview of `height` rows `lines` down, up when
   ## negative, as Vim's CTRL-E and CTRL-Y: no further than the last line at
-  ## the top. A file still to be read has no last line yet.
+  ## the top. A file still to be read has no last line yet; a terminal is read
+  ## now, to scroll from its last rows, and goes no further than those.
   if not e.state.showsPickerPreview:
     return
   let s = e.state.picker
-  let shown = e.shownBuffer(e.previewSubject(now))
+  let subject = e.previewSubject(now)
+  when not defined(moe.embedded):
+    if subject.kind == pvTerminal and s.preview.terminal.buffer.isNil:
+      e.readTerminal(subject.session, now)
+  let shown = e.shownBuffer(subject)
   let item = s.preview.item
   if item.isNone:
     return
   let lineCount = if shown.buffer != nil: shown.buffer.len else: int.high
   s.preview.scrollTop =
-    clamp(s.previewTop(item, height, lineCount) + lines, 0, max(0, lineCount - 1))
-  s.preview.scrollItem = item
+    clamp(e.previewTop(item, height, lineCount) + lines, 0, max(0, lineCount - 1))
+  s.preview.scrollDropped = e.rowsDropped
+  s.preview.scrollItem =
+    if subject.kind == pvTerminal and s.preview.scrollTop >= lineCount - height:
+      # Back at its last rows, which it follows.
+      none(int)
+    else:
+      item
 
 proc pickerPreviewView*(e: Editor, height: int): PickerPreviewView =
   ## What the preview of `height` rows shows of the selected item, as the
@@ -405,10 +502,22 @@ proc pickerPreviewView*(e: Editor, height: int): PickerPreviewView =
   if not s.run.isNil and s.run.kind == prkSearch and s.run.spec.pattern.len > 0:
     result.search = some(s.run.spec.matchPart)
   if shown.buffer != nil:
-    result.topLine = s.previewTop(item, height, shown.buffer.len)
+    result.topLine = e.previewTop(item, height, shown.buffer.len)
     if hit.isSome and hit.get < shown.buffer.len:
       result.markLine = hit
       result.markColumn = at.get.column
+
+proc followPreviewEnd*(e: Editor, height: int) =
+  ## Let a scrolled terminal whose text shrank to its last rows, in a preview
+  ## of `height` rows, follow them again.
+  if not e.state.showsPickerPreview or height <= 0:
+    return
+  let s = e.state.picker
+  if s.preview.scrollItem.isNone or s.preview.subject.kind != pvTerminal:
+    return
+  let view = e.pickerPreviewView(height)
+  if view.buffer != nil and view.topLine >= view.buffer.len - height:
+    s.preview.scrollItem = none(int)
 
 proc previewLeftCell*(view: PickerPreviewView, width, height, tabStop: int): int =
   ## The cell of the lines the rows of `view`, `width` cells of text, start at:

@@ -80,6 +80,20 @@ suite "Host result interception":
     check e.windowManager.windows.len == 2
     check e.takeHostResultRequest().isNone
 
+  test ":tgterm without a terminal asks the host to open one":
+    let e = testEditor()
+    defer:
+      e.releaseExternalResources()
+    e.hostResultFilter = proc(host: Editor, r: HandlerResult): bool =
+      r.kind == hrEnterTerminal
+    check e.executeCommandOverlay(":tgterm") != roQuit
+    let request = e.takeHostResultRequest()
+    require request.isSome
+    check request.get.kind == hrEnterTerminal
+    check request.get.enterTerminalCommand == ""
+    check not e.hasTerminal
+    check e.activeWindow.mode == EditorMode.Normal
+
   test "window keys and new-buffer keys reach the result hook":
     let e = testEditor()
     defer:

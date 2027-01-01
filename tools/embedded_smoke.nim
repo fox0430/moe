@@ -19,10 +19,14 @@
 
 ## Compile and runtime smoke test for Moe's embedding surface.
 
+import std/options
+
 import pkg/results
 
-import ../src/moepkg/[clipboard_backend, frontend, types]
+import ../src/moepkg/[clipboard_backend, command_completion, frontend, types]
 import ../src/moepkg/command_handlers/editor_ops
+import ../src/moepkg/editor_buffers
+import ../src/moepkg/picker/[catalog, sources]
 
 when defined(windows):
   import ../src/moepkg/uri_utils
@@ -63,4 +67,19 @@ when defined(windows):
 
 editor.enterTerminalInActiveWindow("")
 doAssert editor.state.statusMessage == "Terminal mode is unavailable in embedded builds"
+doAssert editor.toggleTerminal().error ==
+  "Terminal mode is unavailable in embedded builds"
+for step in [1, -1]:
+  doAssert editor.cycleTerminals(step).error ==
+    "Terminal mode is unavailable in embedded builds"
+doAssert editor.collectPickerItems(PickerSpec(source: some(psTerms))).error ==
+  "Terminal mode is unavailable in embedded builds"
+# Neither listed nor completed, as it cannot open.
+for item in editor.collectPickerItems(PickerSpec()).get.items:
+  doAssert item.target.command != "picker terms"
+doAssert collectPickerSources("terms").len == 0
+doAssert collectPickerSources("buffers").len == 1
+# A host tells the terminal switches apart by the frontend's names.
+doAssert HandlerResult(kind: hrSwitchTerminal, terminalSwitch: tsNext).terminalSwitch ==
+  TerminalSwitch.tsNext
 editor.releaseExternalResources()

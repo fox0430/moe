@@ -871,7 +871,7 @@ suite "editor_reload - maybeUpdateConflicts":
       grid: newTerminalGrid(80, 24),
       exitCode: none(int),
       inTerminalNormal: true,
-      text: b,
+      text: TerminalText(buffer: b),
     )
     check b.refreshRows(
       [LineEdit(start: 0, delete: 1, insert: @["<<<<<<< a", "=======", ">>>>>>> b"])]

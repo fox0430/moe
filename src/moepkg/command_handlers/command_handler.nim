@@ -31,6 +31,7 @@ import pkg/results
 import ../[modes, command_line, command_config, command_registry, path_key]
 import ../buffer/[core, edit, search, undo, span_edit]
 import ../setting_options
+import ../picker/catalog
 from ../syntax/tokenizer import SourceLanguage, getSourceLanguage
 import handler_types, handler_result, ex_range
 export setting_options, handler_types
@@ -855,6 +856,14 @@ proc handleCommandModeInput*(
     HandlerResult(
       kind: hrEnterTerminal, enterTerminalCommand: cmdResult.terminalCommand
     )
+  of claTerminalToggle:
+    HandlerResult(kind: hrSwitchTerminal, terminalSwitch: tsToggle)
+  of claTerminals:
+    HandlerResult(kind: hrPickerEnter, pickerSpec: PickerSpec(source: some(psTerms)))
+  of claTerminalNext:
+    HandlerResult(kind: hrSwitchTerminal, terminalSwitch: tsNext)
+  of claTerminalPrev:
+    HandlerResult(kind: hrSwitchTerminal, terminalSwitch: tsPrev)
   of claSubstitute:
     executeSubstitute(
       buffer, cmdResult.pattern, cmdResult.replacement, cmdResult.substituteFlags,

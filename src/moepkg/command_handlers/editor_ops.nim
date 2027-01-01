@@ -883,7 +883,7 @@ when not defined(moe.embedded):
 
     e.addBuffer(result)
     e.terminalStates[result.id] = termState
-    termState.text = result
+    termState.text.buffer = result
 
     # Shared tab transition drops viewer bookkeeping and derives Terminal mode.
     if e.moveWindowToTab(activeWin, result) == tabMoved and reuse:
@@ -892,7 +892,7 @@ when not defined(moe.embedded):
 
 proc enterTerminalInActiveWindow*(e: Editor, command: string) =
   when defined(moe.embedded):
-    e.state.failCommand("Terminal mode is unavailable in embedded builds")
+    e.state.failCommand(TerminalUnavailable)
   else:
     ## Open a new Terminal session as a tab in the active window.
     let switchable = e.activeWindow.checkTabSwitch()

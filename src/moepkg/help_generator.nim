@@ -982,7 +982,8 @@ const PickerIntro* =
   "fuzzy matching ranks it: `files` the files under the working directory, as rg\n" &
   "lists them (ignore files honored, hidden files passed over; closing the picker\n" &
   "stops the listing, so a resume has the files found by then), `buffers` the\n" &
-  "buffers, `oldfiles` the files edited before that are still there, `grep_string`\n" &
+  "buffers, `terms` the terminals, the last shown first but the window's own last,\n" &
+  "`oldfiles` the files edited before that are still there, `grep_string`\n" &
   "the lines of those files holding the word under the cursor, or with `visual` the\n" &
   "last Visual text on one line, as it is ('ignorecase' alone decides the case), by\n" &
   "file and line. In Visual mode, map it, as `\"Space g\" = \"picker grep_string\n" &
@@ -997,6 +998,8 @@ const PickerIntro* =
   "error leaves the earlier hits listed and says why. Beside the list, or under it\n" &
   "in a narrow picker, the selected item's file shows: its buffer as it is, or the\n" &
   "start of the file once the selection rests on it, a hit's line in the middle.\n" &
+  "A terminal shows its last rows and follows its output, but one in\n" &
+  "Terminal-Normal stays as it is browsed.\n" &
   "For `grep_string` and `live_grep` it lights the matches of the search listed, in\n" &
   "place of those of 'hlsearch', and for no source the uses of the word under the\n" &
   "cursor. Hits are of the files as saved, so in a buffer that differs from its\n" &
@@ -1380,7 +1383,8 @@ proc renderCommandModeTail*(): seq[HelpLine] {.compileTime.} =
     helpEntriesFor("config"),
     helpEntriesFor("debug"),
     helpEntriesFor("jump"),
-    helpEntriesFor("terminal"),
+    helpEntriesFor("terminal") & helpEntriesFor("tgterm") & helpEntriesFor("terms") &
+      helpEntriesFor("termnext") & helpEntriesFor("termprevious"),
     helpEntriesFor("changes"),
     helpEntriesFor("registers"),
     helpEntriesFor("bookmarks"),

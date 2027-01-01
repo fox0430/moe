@@ -187,6 +187,7 @@ type
     hrCallHierarchyRequestIncoming # Request incoming calls for selected item
     hrCallHierarchyRequestOutgoing # Request outgoing calls for selected item
     hrEnterTerminal # Enter terminal mode
+    hrSwitchTerminal # Go to another terminal, or back from one
     hrTerminalQuit # Close terminal and return to previous mode
     hrExecCommand # Execute a Command mode command directly (@:)
     hrOnlyWindow # Close all other windows (:only)
@@ -206,6 +207,11 @@ type
     hrMapList # List runtime key mappings
     hrPickerEnter # Open a picker (:picker)
     hrPickerOpen # Open what a picker's item names, the picker closed
+
+  TerminalSwitch* = enum ## What `hrSwitchTerminal` does.
+    tsToggle ## `:tgterm`
+    tsNext ## `:termnext`
+    tsPrev ## `:termprevious`
 
   TabPageOp* = enum ## What `hrTabPage` does.
     tpGo ## `gt`: the next, or the one the count numbers
@@ -296,6 +302,8 @@ type
       forceSaveAllAndQuitAfter*: bool
     of hrBufferNext, hrBufferPrev, hrBufferFirst, hrBufferLast:
       discard
+    of hrSwitchTerminal:
+      terminalSwitch*: TerminalSwitch
     of hrBuffer:
       bufferArg*: string # Buffer number or name
     of hrJumpToBuffer:
@@ -641,7 +649,7 @@ proc group*(k: HandlerResultKind): HandlerResultGroup =
       hrFileTreeQuit, hrOpenUri, hrPlaybackMacro, hrRepeatInsert, hrMapAdd, hrMapRemove,
       hrMapClear, hrMapList, hrUndo, hrRedo, hrJumpList, hrChanges, hrRegisters, hrJobs,
       hrPickerEnter, hrPickerOpen, hrSetSyntaxLanguage, hrTheme, hrPutConfigFile,
-      hrLspRestart, hrBuild, hrLspFold:
+      hrLspRestart, hrBuild, hrLspFold, hrSwitchTerminal:
     hrgExitAndResync
 
 proc group*(r: HandlerResult): HandlerResultGroup =

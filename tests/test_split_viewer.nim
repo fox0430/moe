@@ -1769,6 +1769,33 @@ suite "Tab commands from the FileTree sidebar":
       check e.buffers.len == buffersBefore
       e.checkUntouched(tree, width)
 
+  for switch in TerminalSwitch:
+    when defined(moe.embedded):
+      # With no terminal it opens one, which embedded builds refuse first.
+      if switch == tsToggle:
+        continue
+    test $switch & " is refused on the sidebar with E1513":
+      let name = "moe_sidebar_terminal_" & $switch
+      let (e, _, _) = twoFiles(name)
+      defer:
+        cleanup(name)
+      let fileWin = e.activeWindow
+      let tabBefore = fileWin.tabBufferId
+      let buffersBefore = e.buffers.len
+      let tree = e.openFileTree()
+      let width = tree.viewport.width
+
+      let beeps = e.state.beepCount
+      e.run(HandlerResult(kind: hrSwitchTerminal, terminalSwitch: switch))
+
+      check e.state.statusMessage == "E1513: Cannot switch buffer in the file tree"
+      # As a Vim error, the refusal ends the mapping that ran it.
+      check e.state.beepCount == beeps + 1
+      check e.activeWindow == tree
+      check fileWin.tabBufferId == tabBefore
+      check e.buffers.len == buffersBefore
+      e.checkUntouched(tree, width)
+
   for force in [false, true]:
     test (if force: ":bd!" else: ":bd") & " closes the tree and deletes no buffer":
       let name = "moe_sidebar_tab_bd" & (if force: "_force" else: "")

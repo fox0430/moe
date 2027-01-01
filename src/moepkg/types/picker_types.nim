@@ -25,6 +25,8 @@ import std/[bitops, math, monotimes, options, os, strutils]
 import ../buffer/core
 import ../[page_seq, primitives]
 import ../picker/[catalog, matcher, picker_run]
+when not defined(moe.embedded):
+  import terminal_mode_types
 
 export catalog, matcher, picker_run, page_seq
 
@@ -174,6 +176,7 @@ type
   PreviewSubjectKind* = enum
     pvNone ## Nothing to show
     pvBuffer ## A buffer of the editor, shown as it is
+    pvTerminal ## A Terminal session, its last rows first
     pvFile ## A file no buffer holds, read for the preview
 
   PreviewSubject* = object
@@ -186,6 +189,8 @@ type
       differs*: bool
         ## A hit's buffer no longer holds the file as searched: edited, or the
         ## file changed on disk
+    of pvTerminal:
+      session*: BufferId
     of pvFile:
       path*: string
 
@@ -234,9 +239,18 @@ type
     item*: Option[int] ## The item `subject` is for
     subject*: PreviewSubject
     since*: MonoTime ## When the selection came to `item`
+    when not defined(moe.embedded):
+      terminal*: TerminalText
+        ## The terminal `item` names, read into a buffer the editor does not
+        ## hold: the session's own keeps what was set on its rows. Its buffer is
+        ## nil before the first reading
+    terminalReadAt*: MonoTime ## When `terminal` was last read
     scrollTop*: int
       ## The top line a scroll left, kept as it is: neither the file's length
       ## nor the preview's height moves it
+    scrollDropped*: int
+      ## A terminal's `dropped` when `scrollTop` was left: the rows cut
+      ## from the top of its text since move the line up
     scrollItem*: Option[int]
       ## The item `scrollTop` is for; another starts where it starts, as the
       ## selection moving to it scrolled nothing

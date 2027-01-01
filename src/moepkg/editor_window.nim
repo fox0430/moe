@@ -284,6 +284,7 @@ proc startSplitWindow(e: Editor, newWindow, origin: EditorWindow, fresh: bool) =
   newWindow.jumps = origin.jumps
   newWindow.retireListing(origin)
   newWindow.alternateBufferId = e.alternateFor(origin, newWindow.tabBufferId)
+  e.inheritLeftTabs(newWindow, origin)
   let anotherTab = newWindow.tabBufferId != origin.tabBufferId
   if anotherTab:
     e.placeInTab(newWindow, e.tabBuffer(newWindow))

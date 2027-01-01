@@ -117,7 +117,6 @@ suite "minimumTerminalAreaDimensions":
       grid: newTerminalGrid(80, 24),
       exitCode: none(int),
       waitingForCtrlN: false,
-      needsBufferRefresh: false,
     )
 
   proc terminalModeState(): ModeState =

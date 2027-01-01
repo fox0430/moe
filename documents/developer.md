@@ -168,7 +168,7 @@ such as `:ve` with `action == claUnknown` and the real action in
 `abbreviatedAction`, so that a host can define the name itself.
 
 The `moepkg/frontend` facade exports `HostResultFilter`, `HandlerResult`,
-`HandlerResultKind`, and `takeHostResultRequest`. A host-owned quit result leaves
+`HandlerResultKind`, `TerminalSwitch`, `PickerSourceKind`, and `takeHostResultRequest`. A host-owned quit result leaves
 the command overlay and keeps the engine running so the frontend can manage its
 own lifecycle.
 
@@ -182,6 +182,14 @@ earlier requests during the same call.
 
 A host that owns `hrTheme` also receives `:theme` without a name, which asks to
 show the current theme: `hrThemeName` is then empty.
+
+A host that owns `hrEnterTerminal` to open terminals of its own should own
+`hrSwitchTerminal` too, whose `terminalSwitch` says what `:tgterm`, `:termnext`
+or `:termprevious` asks for. Moe knows only its own terminals: with none,
+a declined `:tgterm` asks for a new one through `hrEnterTerminal` every time.
+`:terms` arrives as `hrPickerEnter` with `some(psTerms)` as `pickerSpec.source`,
+so such a host should take that too, and decline the other sources to leave them
+to Moe's picker.
 
 For Git status in embedding frontends, see
 [Git updates in embedding frontends](embedding-git.md).

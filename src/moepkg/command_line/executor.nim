@@ -75,7 +75,8 @@ proc argumentError*(cmd: ParsedCommand): string =
     "Only / is supported as the :s delimiter"
   elif action in {
     claDeleteLines, claRegisters, claTabNext, claTabPrevious, claTabFirst, claTabLast,
-    claTabMove, claTabs, claTheme,
+    claTabMove, claTabs, claTheme, claTerminalToggle, claTerminals, claTerminalNext,
+    claTerminalPrev,
   } and "force" in cmd.flags:
     "E477: No ! allowed"
   elif action == claDeleteLines and cmd.args.len > 0:
@@ -84,7 +85,10 @@ proc argumentError*(cmd: ParsedCommand): string =
   elif action == claClose and cmd.args.len == 1 and cmd.args[0].allCharsInSet(Digits):
     # Vim's window number, which must not close the active window instead.
     WindowNumberUnsupported
-  elif action in {claClose, claTabFirst, claTabLast, claTabs} and cmd.args.len > 0:
+  elif action in {
+    claClose, claTabFirst, claTabLast, claTabs, claTerminalToggle, claTerminals,
+    claTerminalNext, claTerminalPrev,
+  } and cmd.args.len > 0:
     "E488: Trailing characters: " & cmd.args.join(" ")
   elif action in FileNameActions and cmd.args.len > 1:
     "Only one file name allowed"
@@ -293,7 +297,8 @@ proc execute*(parser: CommandLineParser, cmd: ParsedCommand): CommandLineResult 
     )
   of claTabNext, claTabPrevious, claTabClose, claTabOnly, claTabMove:
     return CommandLineResult(kind: action, tabPageArg: cmd.args.join(" "))
-  of claTabFirst, claTabLast, claTabs:
+  of claTabFirst, claTabLast, claTabs, claTerminalToggle, claTerminals, claTerminalNext,
+      claTerminalPrev:
     return CommandLineResult(kind: action)
   of claBufferNext:
     return CommandLineResult(kind: claBufferNext)

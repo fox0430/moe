@@ -464,10 +464,9 @@ suite "A long replay looks for a typed Ctrl-C where it is":
         grid: newTerminalGrid(80, 24),
         exitCode: none(int),
         waitingForCtrlN: false,
-        needsBufferRefresh: false,
       )
       e.terminalStates[e.activeWindow.buffer.id] = term
-      term.text = e.activeWindow.buffer
+      term.text.buffer = e.activeWindow.buffer
       e.activeWindow.modeState = ModeState(kind: mskTerminal, terminal: term)
       e.activeWindow.mode = EditorMode.Terminal
       check e.keyBindingRegistry.addRuntimeMapping(

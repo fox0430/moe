@@ -110,6 +110,10 @@ type
     claLspCallHierarchyIncoming # :lspcallhierarchyincoming (LSP incoming calls)
     claLspCallHierarchyOutgoing # :lspcallhierarchyoutgoing (LSP outgoing calls)
     claTerminal # :terminal (open terminal emulator)
+    claTerminalToggle # :tgterm (go to the last shown terminal, or back from one)
+    claTerminals # :terms (pick a terminal)
+    claTerminalNext # :termnext (next terminal)
+    claTerminalPrev # :termprevious (previous terminal)
     claMap # :map {lhs} {rhs} (all modes)
     claNmap # :nmap {lhs} {rhs} (normal mode)
     claImap # :imap {lhs} {rhs} (insert mode)
@@ -244,6 +248,8 @@ type
     of claTabFirst, claTabLast, claTabs:
       discard
     of claBufferNext, claBufferPrev, claBufferFirst, claBufferLast:
+      discard
+    of claTerminalToggle, claTerminals, claTerminalNext, claTerminalPrev:
       discard
     of claBufferDelete:
       forceBufferDelete*: bool # true for :bd!
@@ -418,7 +424,8 @@ const NoArgumentActions* = {
   claBuild, claDebug, claConfig, claPutConfigFile, claLspLog, claLspFormat,
   claLspRestart, claLspFold, claLspCallHierarchyIncoming, claLspCallHierarchyOutgoing,
   claMapclear, claNmapclear, claImapclear, claVmapclear, claRmapclear, claCmapclear,
-  claOnlyWindow, claEditConfigFile, claCquit, claRestart,
+  claOnlyWindow, claEditConfigFile, claCquit, claRestart, claTerminalToggle,
+  claTerminals, claTerminalNext, claTerminalPrev,
 }
 
 static:

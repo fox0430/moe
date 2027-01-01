@@ -257,8 +257,10 @@ suite "Editor - multi-file startup alternate buffer":
       for win in e.windowManager.windows:
         if win == first:
           check win.alternateBufferId == BufferId(0)
+          check win.leftTabs.len == 0
         else:
           check win.alternateBufferId == first.tabBufferId
+          check win.leftTabs == @[first.tabBufferId]
 
 suite "Editor - multi-file startup (no auto-split)":
   test "Each extra file becomes its own buffer":

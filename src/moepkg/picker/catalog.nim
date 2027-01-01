@@ -29,6 +29,7 @@ type
     ## The sources `:picker` takes, by the name it takes them by.
     psFiles = "files"
     psBuffers = "buffers"
+    psTerms = "terms"
     psOldfiles = "oldfiles"
     psGrepString = "grep_string"
     psLiveGrep = "live_grep"
@@ -43,10 +44,17 @@ const
   PickerSourceDescriptions*: array[PickerSourceKind, string] = [
     psFiles: "Files under the working directory",
     psBuffers: "Buffers, as :ls lists them",
+    psTerms: "Terminals, the last shown first but the window's own last",
     psOldfiles: "Files edited before, the last one first",
     psGrepString: "Lines holding the word under the cursor, or the last Visual text",
     psLiveGrep: "Lines matching the regex typed, searched again as it changes",
   ]
+  OfferedPickerSources* =
+    when defined(moe.embedded):
+      {PickerSourceKind.low .. PickerSourceKind.high} - {psTerms}
+    else:
+      {PickerSourceKind.low .. PickerSourceKind.high}
+    ## The sources listed and completed: those this build can open
   PickerVisual* = "visual" ## grep_string's argument for the last Visual text
   PickerVisualDescription* = "The last Visual text, not the word under the cursor"
   PickerResume* = "resume"

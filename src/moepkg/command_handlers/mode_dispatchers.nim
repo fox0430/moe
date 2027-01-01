@@ -1119,9 +1119,7 @@ proc dispatchSubStateMode*(
     )
   of EditorMode.Terminal:
     when defined(moe.embedded):
-      return HandlerResult(
-        kind: hrError, errorMessage: "Terminal mode is unavailable in embedded builds"
-      )
+      return HandlerResult(kind: hrError, errorMessage: TerminalUnavailable)
     else:
       if activeWindow.modeState.kind == mskTerminal:
         return
