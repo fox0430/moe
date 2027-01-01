@@ -54,11 +54,14 @@
 import
   config, editor, editor_frame, editor_display, editor_buffers, frontend_input, handler
 import command_handlers/handler_result
+from picker/catalog import PickerSourceKind
 from types/editor_types import
   BlockingWait, Breakcheck, HostResultFilter, hostResultRequestCount,
   takeHostResultRequest
 
-export handler_result.HandlerResult, handler_result.HandlerResultKind
+export
+  handler_result.HandlerResult, handler_result.HandlerResultKind,
+  handler_result.TerminalSwitch, catalog.PickerSourceKind
 export
   BlockingWait, Breakcheck, HostResultFilter, hostResultRequestCount,
   takeHostResultRequest

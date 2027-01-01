@@ -192,6 +192,18 @@ proc processWindowResult*(e: Editor, r: HandlerResult, activeBuffer: TextBuffer)
     if refused:
       e.state.beep()
     return true
+  of hrSwitchTerminal:
+    let switched =
+      case r.terminalSwitch
+      of tsToggle:
+        e.toggleTerminal()
+      of tsNext:
+        e.cycleTerminals(1)
+      of tsPrev:
+        e.cycleTerminals(-1)
+    if switched.isErr:
+      e.state.failCommand(switched.error)
+    return true
   of hrBuffer:
     if not e.switchToBuffer(r.bufferArg):
       # As a Vim error, the refusal ends the mapping that ran it.
@@ -255,7 +267,7 @@ proc processWindowResult*(e: Editor, r: HandlerResult, activeBuffer: TextBuffer)
     return true
   of hrTerminalQuit:
     when defined(moe.embedded):
-      e.state.failCommand("Terminal mode is unavailable in embedded builds")
+      e.state.failCommand(TerminalUnavailable)
     else:
       # Close the session as :bd does: its windows close, and one that has to stay
       # shows another buffer and leaves Terminal mode.

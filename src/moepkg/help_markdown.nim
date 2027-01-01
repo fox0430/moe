@@ -69,8 +69,9 @@ const
     "build", "jobs", "lspfold", "lspformat", "log", "lsplog", "lsprestart",
     "lspcallhierarchyincoming", "lspcallhierarchyoutgoing", "help", "putconfigfile",
     "moerc", "quickrun", "recent", "backup", "recover", "config", "debug", "filer",
-    "filetree", "picker", "cd", "pwd", "jump", "terminal", "changes", "registers",
-    "display", "bookmarks", "version", "conflictnext", "conflictprev",
+    "filetree", "picker", "cd", "pwd", "jump", "terminal", "tgterm", "terms",
+    "termnext", "termprevious", "changes", "registers", "display", "bookmarks",
+    "version", "conflictnext", "conflictprev",
   ]
 
   RuntimeKeyMapNames = @[

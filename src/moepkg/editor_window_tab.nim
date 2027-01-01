@@ -226,6 +226,14 @@ proc cursorInTab(
       return some(BufferPosition(line: win.modeState.terminal.jobLine))
   some(win.cursor)
 
+proc viewInTab(win: EditorWindow, covered: Option[ViewerEntry]): ViewState =
+  ## What `win` shows of its tab, where `cursorInTab` finds it standing there.
+  if covered.isSome:
+    let entry = covered.get
+    (entry.originTopLine, entry.originTopWrapOffset, entry.originLeftCell)
+  else:
+    win.viewport.viewState
+
 proc leaveTabLine(e: Editor, win: EditorWindow, covered: Option[ViewerEntry]) =
   ## Remember where `win` stands in its tab. A deleted tab has no line left to
   ## come back to.
@@ -237,7 +245,15 @@ proc leaveTabLine(e: Editor, win: EditorWindow, covered: Option[ViewerEntry]) =
   let tab = win.tabBufferId
   e.state.tabLines.keepItIf(not (it.window == win and it.bufferId == tab))
   e.state.tabLines.insert(
-    TabLine(window: win, bufferId: tab, line: spot.get.line, column: spot.get.column), 0
+    TabLine(
+      window: win,
+      bufferId: tab,
+      line: spot.get.line,
+      column: spot.get.column,
+      view: some(win.viewInTab(covered)),
+      detached: covered.isNone and win.viewport.detachedFromCursor,
+    ),
+    0,
   )
 
 proc lastCursorIn*(e: Editor, buf: TextBuffer): Option[BufferPosition] =
@@ -257,6 +273,27 @@ proc keptInside*(position: BufferPosition, buf: TextBuffer): BufferPosition =
   result.line = clamp(position.line, 0, max(0, buf.len - 1))
   if result.line < buf.len:
     result.column = clamp(position.column, 0, max(0, buf.getLineLen(result.line) - 1))
+
+proc isTerminalBuffer*(e: Editor, id: BufferId): bool =
+  ## Whether `id` names a live Terminal session rather than editable text.
+  ## Its buffer is empty or holds the text last refreshed for Terminal-Normal,
+  ## so the session table is the only record.
+  when defined(moe.embedded):
+    false
+  else:
+    id in e.terminalStates
+
+proc lastLeftIn*(e: Editor, win: EditorWindow, terminal: bool): Option[BufferId] =
+  ## The tab `win` left last among the Terminal sessions or among the others.
+  for id in win.leftTabs:
+    if e.bufferIndexById(id) >= 0 and e.isTerminalBuffer(id) == terminal:
+      return some(id)
+
+proc inheritLeftTabs*(e: Editor, win, origin: EditorWindow) =
+  ## Start `win`, split off `origin`, with the files `origin` shows and left.
+  win.leftTabs = (@[origin.tabBufferId] & origin.leftTabs).deduplicate().filterIt(
+      e.bufferIndexById(it) >= 0 and not e.isTerminalBuffer(it)
+    )
 
 proc tabLineFor(e: Editor, win: EditorWindow, buf: TextBuffer): Option[TabLine] =
   ## Where `win` left `buf`, else where any window last did (Vim's find_wininfo).
@@ -341,11 +378,7 @@ proc releaseTabLines*(e: Editor, win: EditorWindow) =
       kept.add spot
   e.state.tabLines = kept
 
-proc centerCursorLine*(e: Editor, win: EditorWindow) =
-  ## Put the line `win` came back to in the middle of the window, as Vim's
-  ## enter_buffer does. A window at the top of its tab stays there.
-  if win.cursor.line == 0:
-    return
+proc scrollToCursor(e: Editor, win: EditorWindow, centered: bool) =
   initRowLayout(
     win.buffer,
     win.wrapCountCache,
@@ -359,8 +392,35 @@ proc centerCursorLine*(e: Editor, win: EditorWindow) =
       win.cursor.column,
       e.textRows(win),
       win.cursorOnTabEnd,
-      centered = true,
+      centered = centered,
     )
+
+proc centerCursorLine*(e: Editor, win: EditorWindow) =
+  ## Put the line `win` came back to in the middle of the window, as Vim's
+  ## enter_buffer does. A window at the top of its tab stays there.
+  if win.cursor.line == 0:
+    return
+  e.scrollToCursor(win, centered = true)
+
+proc restoreLeftView*(e: Editor, win: EditorWindow) =
+  ## Put `win`, just back on its tab, on the column and the view it left there
+  ## too, which `moveWindowToTab` does not. Nothing to do on a tab it never left.
+  let buf = win.buffer
+  for spot in e.state.tabLines:
+    if spot.window != win or spot.bufferId != buf.id:
+      continue
+    # A reload may have left the text shorter.
+    if spot.line >= buf.len or spot.view.isNone or spot.view.get.topLine >= buf.len:
+      return
+    let last = maxCursorColumn(buf.getLineLen(spot.line), win.mode)
+    win.cursor =
+      BufferPosition(line: spot.line, column: clamp(spot.column, 0, max(0, last)))
+    win.viewport.restoreViewState(spot.view.get)
+    if spot.detached:
+      win.viewport.detachedFromCursor = true
+    else:
+      e.scrollToCursor(win, centered = false)
+    return
 
 proc alternateFor*(e: Editor, win: EditorWindow, tab: BufferId): BufferId =
   ## The alternate buffer once `win`, or a window split off it, shows `tab`. A
@@ -371,6 +431,15 @@ proc alternateFor*(e: Editor, win: EditorWindow, tab: BufferId): BufferId =
     BufferId(0)
   else:
     win.alternateBufferId
+
+proc noteTabLeft(e: Editor, win: EditorWindow, next: BufferId) =
+  ## Remember the tab `win` leaves for `next`.
+  win.alternateBufferId = e.alternateFor(win, next)
+  let left = win.tabBufferId
+  if left != next:
+    win.leftTabs.keepItIf(it != left and e.bufferIndexById(it) >= 0)
+    if e.bufferIndexById(left) >= 0:
+      win.leftTabs.insert(left, 0)
 
 proc endConfigEdit*(e: Editor, win: EditorWindow) =
   ## End the keys the Config view of `win` was taking as the window leaves it,
@@ -416,7 +485,7 @@ proc moveWindowToTab*(e: Editor, win: EditorWindow, buf: TextBuffer): TabMove =
   if wasSpecialMode:
     win.dropModeState()
 
-  win.alternateBufferId = e.alternateFor(win, buf.id)
+  e.noteTabLeft(win, buf.id)
   win.setTab(buf)
   e.placeInTab(win, buf)
 
@@ -441,7 +510,7 @@ proc moveTabUnder*(e: Editor, win: EditorWindow, buf: TextBuffer) =
   ## and resumes onto `buf` when it ends; any other window takes the shared
   ## transition.
   if win.viewerEntry.isSome:
-    win.alternateBufferId = e.alternateFor(win, buf.id)
+    e.noteTabLeft(win, buf.id)
     win.retabTo(buf)
   else:
     discard e.moveWindowToTab(win, buf)

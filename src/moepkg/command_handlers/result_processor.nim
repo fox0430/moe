@@ -356,6 +356,14 @@ proc processResultWithHost(
     return e.processFileResult(r, activeBuffer)
   of hrTabPage:
     return e.processTabPageResult(r)
+  of hrSwitchTerminal:
+    if r.terminalSwitch == tsToggle and not e.hasTerminal:
+      return e.processResultWithHost(
+        HandlerResult(kind: hrEnterTerminal, enterTerminalCommand: ""),
+        activeBuffer,
+        hostHandled,
+      )
+    return e.processWindowResult(r, activeBuffer)
   of hrFilerShowInfo:
     # Show file information in status line
     e.state.statusMessage = r.filerFileInfo

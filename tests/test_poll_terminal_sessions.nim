@@ -50,7 +50,6 @@ proc exitedTerminalState(): TerminalState =
     grid: newTerminalGrid(80, 24),
     exitCode: some(0),
     waitingForCtrlN: false,
-    needsBufferRefresh: false,
   )
 
 proc registerExitedTerminalInWindow(
@@ -63,7 +62,7 @@ proc registerExitedTerminalInWindow(
   result.displayName = some("[Terminal: " & command & "]")
   e.addBuffer(result)
   e.terminalStates[result.id] = exitedTerminalState()
-  e.terminalStates[result.id].text = result
+  e.terminalStates[result.id].text.buffer = result
   window.setTab(result)
   window.modeState = ModeState(kind: mskTerminal, terminal: e.terminalStates[result.id])
   window.mode = EditorMode.Terminal
@@ -91,7 +90,6 @@ proc idleTerminalState(): TerminalState =
     grid: newTerminalGrid(80, 24),
     exitCode: none(int),
     waitingForCtrlN: false,
-    needsBufferRefresh: false,
   )
 
 proc registerIdleTerminalInWindow(
@@ -102,7 +100,7 @@ proc registerIdleTerminalInWindow(
   result.displayName = some("[Terminal: " & command & "]")
   e.addBuffer(result)
   e.terminalStates[result.id] = idleTerminalState()
-  e.terminalStates[result.id].text = result
+  e.terminalStates[result.id].text.buffer = result
   window.setTab(result)
   window.modeState = ModeState(kind: mskTerminal, terminal: e.terminalStates[result.id])
   window.mode = EditorMode.Terminal
@@ -348,7 +346,6 @@ suite "pollTerminalSessions - a backgrounded session keeps running":
       grid: newTerminalGrid(80, 24),
       exitCode: none(int),
       waitingForCtrlN: false,
-      needsBufferRefresh: false,
     )
 
   test "a session on a background tab is still drained":
@@ -441,7 +438,6 @@ suite "pollTerminalSessions - a backgrounded session keeps running":
       grid: newTerminalGrid(80, 24),
       exitCode: none(int),
       waitingForCtrlN: false,
-      needsBufferRefresh: false,
     )
     e.terminalStates[termBuf.id] = session
     w.setTab(termBuf)

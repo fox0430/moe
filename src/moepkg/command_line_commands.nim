@@ -86,6 +86,10 @@ type
       ## When `true`, that completion lists directories only, as for `:cd`.
       ## Implies `takesFilePath`. Derived as
       ## `command_completion.DirectoryCommands`.
+    completesAfter*: string
+      ## The command this one comes after in the completion of what both begin
+      ## with, though its shorter name would put it first. Derived as
+      ## `command_completion.CompletesAfter`.
     keymapBaseDescription*: string
       ## When non-empty, this spec is a keymap RHS target. The description
       ## shown to users is built as
@@ -1285,6 +1289,52 @@ const CommandLineCommandTable*: seq[CommandLineCommandSpec] = @[
     isCanonicalLong: true,
     rangeUse: ruUnsupported,
     keymapBaseDescription: "Open terminal emulator (default shell)",
+  ),
+  CommandLineCommandSpec(
+    name: "tgterm",
+    completionDescription: "Go to the last shown terminal, or back from one",
+    helpEntries: @[
+      HelpEntry(
+        syntax: "tgterm", description: "Go to the last shown terminal, or back from one"
+      )
+    ],
+    action: some(claTerminalToggle),
+    isCanonicalLong: true,
+    keymapBaseDescription: "Go to the last shown terminal, or back from one",
+  ),
+  CommandLineCommandSpec(
+    name: "terms",
+    completionDescription: "Pick a terminal, as picker terms",
+    helpEntries:
+      @[HelpEntry(syntax: "terms", description: "Pick a terminal, as `picker terms`")],
+    action: some(claTerminals),
+    isCanonicalLong: true,
+    completesAfter: "terminal",
+    keymapBaseDescription: "Pick a terminal",
+  ),
+  CommandLineCommandSpec(
+    name: "termnext",
+    completionDescription: "Show the next terminal in this window",
+    helpEntries: @[
+      HelpEntry(
+        syntax: "termnext", description: "Show the next terminal in this window"
+      )
+    ],
+    action: some(claTerminalNext),
+    isCanonicalLong: true,
+    keymapBaseDescription: "Show the next terminal in this window",
+  ),
+  CommandLineCommandSpec(
+    name: "termprevious",
+    completionDescription: "Show the previous terminal in this window",
+    helpEntries: @[
+      HelpEntry(
+        syntax: "termprevious", description: "Show the previous terminal in this window"
+      )
+    ],
+    action: some(claTerminalPrev),
+    isCanonicalLong: true,
+    keymapBaseDescription: "Show the previous terminal in this window",
   ),
   CommandLineCommandSpec(
     name: "bg",

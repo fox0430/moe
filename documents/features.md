@@ -348,6 +348,19 @@ moe has a built-in terminal emulator. You can run a shell or any command inside 
 
 - `:terminal` - Open an interactive shell (default shell)
 - `:terminal command` - Run a specific command (e.g. `:terminal ls -la`)
+- `:tgterm` - Show the terminal this window showed last, else the one last shown in any window, or a new shell when there is none. From a terminal, go back to what the window showed before its terminals, or to a new empty buffer when only terminals are open; the cursor and the scroll position come back as they were left. A window that showed no file of its own, such as a split a terminal was opened in at once, goes to the file it was split from, else to the one last shown in any window
+- `:terms` (or `:picker terms`) - Pick from the terminals, the last shown first but the window's own last
+- `:termnext`, `:termprevious` - Show the next or the previous terminal, by buffer number
+
+Since a terminal takes the keys typed in it, map `tgterm` in both modes to switch back and forth with one key:
+
+```toml
+[KeyMapping.Normal]
+"C-t" = "tgterm"
+
+[KeyMapping.Terminal]
+"C-t" = "tgterm"
+```
 
 Terminal mode has two sub-modes:
 

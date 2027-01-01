@@ -1213,6 +1213,10 @@ modified-buffer guard for `:bdelete` / `:quit` apply automatically. The runtime
 | tabclose | Close the tab page |
 | tabonly | Close all other tab pages |
 | terminal | Open terminal emulator (default shell) |
+| tgterm | Go to the last shown terminal, or back from one |
+| terms | Pick a terminal |
+| termnext | Show the next terminal in this window |
+| termprevious | Show the previous terminal in this window |
 | w | Save current buffer |
 | wa / saveall | Save all buffers |
 | wq | Save and close the window |
@@ -1700,6 +1704,10 @@ Available command names:
 | man | Show manual |
 | theme | Show or change theme |
 | terminal | Open terminal |
+| tgterm | Go to the last shown terminal, or back from one |
+| terms | Pick a terminal |
+| termnext | Show next terminal in this window |
+| termprevious | Show previous terminal in this window |
 | close | Close current window |
 | only | Close all other windows |
 | lsplog | LSP log viewer |

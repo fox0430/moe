@@ -5528,7 +5528,7 @@ suite "A paste ends the command being built":
         exitCode: none(int),
         inTerminalNormal: true,
       )
-    term.text = win.buffer
+    term.text.buffer = win.buffer
     term.refreshText()
     e.terminalStates[win.buffer.id] = term
     win.modeState = ModeState(kind: mskTerminal, terminal: term)
@@ -10463,15 +10463,14 @@ suite "Ctrl-C in Terminal mode":
       grid: newTerminalGrid(80, 24),
       exitCode: none(int),
       waitingForCtrlN: false,
-      needsBufferRefresh: false,
     )
 
   proc createTerminalEditor(subMode: TerminalSubMode): Editor =
     result = createTestEditorWithBuffer("")
     let termState = fakeTerminalState()
     result.terminalStates[result.activeWindow.buffer.id] = termState
-    termState.text = result.activeWindow.buffer
-    termState.text.isUtilityBuffer = true
+    termState.text.buffer = result.activeWindow.buffer
+    termState.text.buffer.isUtilityBuffer = true
     result.activeWindow.modeState = ModeState(kind: mskTerminal, terminal: termState)
     if subMode == tsmNormal:
       termState.refreshText()
@@ -10736,7 +10735,6 @@ suite "middleClickPaste - the click picks the target":
       grid: newTerminalGrid(80, 24),
       exitCode: none(int),
       waitingForCtrlN: false,
-      needsBufferRefresh: false,
     )
 
   proc editorWithTerminalAndSplit(): tuple[e: Editor, term: TerminalState] =
@@ -10944,7 +10942,6 @@ suite "middleClickPaste - the click picks the target":
         grid: newTerminalGrid(80, 24),
         exitCode: none(int),
         waitingForCtrlN: false,
-        needsBufferRefresh: false,
       )
       e.terminalStates[win.buffer.id] = term
       win.modeState = ModeState(kind: mskTerminal, terminal: term)

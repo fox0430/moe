@@ -21,7 +21,7 @@
 ## switching (:b/:bnext/:bprev/...), deletion, terminal teardown, and file
 ## opening into buffers (:e and friends).
 
-import std/[strutils, strformat, options, os, monotimes]
+import std/[strutils, strformat, options, os, monotimes, sequtils]
 
 when not defined(moe.embedded):
   import std/tables
@@ -56,6 +56,7 @@ when not defined(moe.embedded):
   import terminal_mode
 
 export buffer_listings
+export editor_window_tab.isTerminalBuffer
 
 type
   ColumnUnit* = enum
@@ -378,16 +379,12 @@ proc landOnBuffer(e: Editor, id: BufferId) =
   e.markLeaving(id)
   discard e.activateBufferInWindow(buf)
 
-proc cycleBuffers(e: Editor, step: int) =
-  ## Show the buffer `step` (1 or -1) numbers on from the active window's, in
-  ## the active window, wrapping around (Vim's `:bnext`/`:bprevious`). With one
-  ## buffer it stays, as Vim does.
-  if e.refuseTabSwitch():
-    return
-  let ids = e.listedBufferIds()
+proc cycleThrough(e: Editor, ids: seq[BufferId], start: BufferId, step: int) =
+  ## Show the one of `ids`, in ascending order, `step` (1 or -1) on from
+  ## `start`, which need not be among them, wrapping around.
   if ids.len == 0:
     return
-  let current = e.activeWindow.tabBufferId.int
+  let current = start.int
   var target = -1
   if step > 0:
     for i, id in ids:
@@ -404,6 +401,14 @@ proc cycleBuffers(e: Editor, step: int) =
     if target < 0:
       target = ids.high
   e.landOnBuffer(ids[target])
+
+proc cycleBuffers(e: Editor, step: int) =
+  ## Show the buffer `step` (1 or -1) numbers on from the active window's, in
+  ## the active window, wrapping around (Vim's `:bnext`/`:bprevious`). With one
+  ## buffer it stays, as Vim does.
+  if e.refuseTabSwitch():
+    return
+  e.cycleThrough(e.listedBufferIds(), e.activeWindow.tabBufferId, step)
 
 proc landOnEndBuffer(e: Editor, last: bool) =
   ## Show the buffer with the lowest or highest number (Vim's `:bfirst` /
@@ -579,14 +584,117 @@ proc deleteBufferById*(e: Editor, id: BufferId): Result[(), string] =
   e.dropBuffer(id)
   ok(())
 
-proc isTerminalBuffer*(e: Editor, id: BufferId): bool =
-  ## Whether `id` names a live Terminal session rather than editable text.
-  ## Its buffer is an empty placeholder, so the session table is the only
-  ## record.
+proc hasTerminal*(e: Editor): bool =
+  for buf in e.buffers:
+    if e.isTerminalBuffer(buf.id):
+      return true
+
+when not defined(moe.embedded):
+  proc leaveViewerForTerminal(e: Editor): Result[Option[BufferId], string] =
+    ## End the viewer over the active window, as picking a terminal does, so one
+    ## in a split of its own gives the window back. The buffer it was over is
+    ## focused where a window shows it, but for a file a terminal focused by the
+    ## close stays. Returns the terminal to go on from: the one the active window
+    ## now shows, else the one the viewer was over, which no window may show any
+    ## more. Without a viewer it only returns the window's own.
+    let covered = e.activeWindow.tabBufferId
+    while e.activeWindow.viewerEntry.isSome:
+      e.leaveLiveViewerForJump()
+      # Closing the split may focus the sidebar.
+      discard ?e.leaveSidebar()
+      # Or a window the viewer was not opened from, even one in another viewer,
+      # which ends too only when no window is out of a viewer.
+      let shown = e.activeWindow.tabBufferId
+      if e.isShowingTab(e.activeWindow, shown) and (
+        shown == covered or
+        (e.isTerminalBuffer(shown) and not e.isTerminalBuffer(covered))
+      ):
+        break
+      for i, win in e.windowManager.windows:
+        if e.isShowingTab(win, covered):
+          e.focusWindow(i)
+          break
+      if e.activeWindow.viewerEntry.isSome:
+        for i, win in e.windowManager.windows:
+          if not win.isSidebar and e.isShowingTab(win, win.tabBufferId):
+            e.focusWindow(i)
+            break
+    for id in [e.activeWindow.tabBufferId, covered]:
+      if e.isTerminalBuffer(id):
+        return ok(some(id))
+    ok(none(BufferId))
+
+  proc lastShown(e: Editor, terminal: bool): Option[BufferId] =
+    ## The buffer a window started showing last, among the Terminal sessions or
+    ## among the others. Command output, which may open on its own, only when
+    ## nothing else is left.
+    var last = -1
+    for buf in e.buffers:
+      if buf.id == e.state.commandOutputBufferId:
+        if result.isNone and not terminal:
+          result = some(buf.id)
+        continue
+      let used = e.bufferUse.shown.getOrDefault(buf.id)
+      if e.isTerminalBuffer(buf.id) == terminal and used > last:
+        last = used
+        result = some(buf.id)
+
+  proc lastShownIn(e: Editor, win: EditorWindow, terminal: bool): Option[BufferId] =
+    ## What `win` left last among the Terminal sessions or among the others, else
+    ## what any window showed last. Not the alternate: `:split file` makes it a
+    ## file `win` never showed.
+    result = e.lastLeftIn(win, terminal)
+    if result.isNone:
+      result = e.lastShown(terminal)
+
+proc cycleTerminals*(e: Editor, step: int): Result[void, string] =
+  ## `cycleBuffers` through the Terminal sessions only.
+  ?e.activeWindow.checkTabSwitch()
   when defined(moe.embedded):
-    false
+    err(TerminalUnavailable)
   else:
-    id in e.terminalStates
+    let ids = e.listedBufferIds().filterIt(e.isTerminalBuffer(it))
+    if ids.len == 0:
+      return err("No terminals")
+    let start = ?e.leaveViewerForTerminal()
+    e.cycleThrough(ids, start.get(e.activeWindow.tabBufferId), step)
+    ok()
+
+proc enew*(e: Editor): Result[(), string]
+
+proc toggleTerminal*(e: Editor): Result[void, string] =
+  ## Show the terminal the active window left last, else the one shown last
+  ## anywhere, or from a terminal what the window showed before: a new empty
+  ## buffer when only terminals are left, as after one took the place of the
+  ## `[No Name]` moe starts with. From a viewer, go to the terminal it was over,
+  ## but stay on one the window it gives back shows. Unlike `:b`, going back
+  ## restores the column and the view too.
+  ?e.activeWindow.checkTabSwitch()
+  when defined(moe.embedded):
+    err(TerminalUnavailable)
+  else:
+    if e.activeWindow.viewerEntry.isSome:
+      if not e.hasTerminal:
+        return err("No terminals")
+      let terminal = ?e.leaveViewerForTerminal()
+      if terminal.isSome:
+        e.landOnBuffer(terminal.get)
+        return ok()
+
+    let
+      leaving = e.isTerminalBuffer(e.activeWindow.tabBufferId)
+      target = e.lastShownIn(e.activeWindow, terminal = not leaving)
+    if target.isNone:
+      if not leaving:
+        return err("No terminals")
+      e.state.statusMessage = ""
+      discard ?e.enew()
+      return ok()
+    e.landOnBuffer(target.get)
+    if leaving:
+      e.restoreLeftView(e.activeWindow)
+      e.setActiveWindowScreenCursor(e.activeWindow)
+    ok()
 
 proc isJobRunning*(e: Editor, id: BufferId): bool =
   ## Whether `id` names a Terminal session whose job has not ended.
@@ -706,10 +814,14 @@ proc openFileInBackground*(e: Editor, path: string): Result[TextBuffer, string] 
   ## user's behalf.
   e.loadOrCreateBuffer(path, roInternal)
 
-proc moveAlternates*(editor: Editor, stale: BufferId, buf: TextBuffer) =
-  ## Let a window whose alternate was `stale`, a buffer `buf` replaced, go to
-  ## `buf` with `:b #`.
+proc moveLeftTabs*(editor: Editor, stale: BufferId, buf: TextBuffer) =
+  ## Let a window that left `stale`, a buffer `buf` replaced, go to `buf` with
+  ## `:b #` and `:tgterm`.
   for window in editor.allWindows:
+    # A terminal is not the file that was there.
+    if stale in window.leftTabs and not editor.isTerminalBuffer(buf.id):
+      window.leftTabs =
+        window.leftTabs.mapIt(if it == stale: buf.id else: it).deduplicate()
     if window.alternateBufferId == stale and window.tabBufferId != buf.id:
       window.alternateBufferId = buf.id
 
@@ -747,7 +859,7 @@ proc replaceEmptyTab*(
   for window in e.allWindows:
     window.jumps.retargetJumps(oldTab.id, buffer.id)
   discard e.deleteBufferById(oldTab.id)
-  e.moveAlternates(oldTab.id, buffer)
+  e.moveLeftTabs(oldTab.id, buffer)
   # The empty buffer was never a file to go back to.
   win.alternateBufferId =
     if alternate != buffer.id and e.bufferById(alternate).isSome:
@@ -959,11 +1071,12 @@ proc openAdditionalStartupFiles*(
   # As Vim's edit_buffers, every window comes from the first file, not from the
   # window before it as `:split file` would.
   for win in opened:
-    win.alternateBufferId =
-      if win.tabBufferId == first.tabBufferId:
-        BufferId(0)
-      else:
-        first.tabBufferId
+    if win.tabBufferId == first.tabBufferId:
+      win.alternateBufferId = BufferId(0)
+      win.leftTabs = @[]
+    else:
+      win.alternateBufferId = first.tabBufferId
+      win.leftTabs = @[first.tabBufferId]
   # Each split shrank the windows before it, so centre them at their final size.
   if e.windowManager.windows.len > 1:
     for win in e.windowManager.windows:

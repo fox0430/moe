@@ -92,7 +92,6 @@ proc newTerminalState*(
     grid: newTerminalGrid(cols, rows),
     exitCode: none(int),
     waitingForCtrlN: false,
-    needsBufferRefresh: false,
   )
 
   ok(state)
@@ -205,7 +204,6 @@ proc pollOutput*(state: TerminalState): bool =
       flushBlocked = not state.flushPendingResponses(writeBudget)
 
   if updated:
-    state.needsBufferRefresh = true
     return true
 
   # Check if process exited (use checkExitStatus which reaps and stores in one call)
@@ -220,7 +218,6 @@ proc pollOutput*(state: TerminalState): bool =
 
       state.flushPendingResponses(writeBudget)
       state.exitCode = code
-      state.needsBufferRefresh = true
       return true
 
   false
@@ -390,30 +387,29 @@ proc addRowSegments(segments: var seq[ColorSegment], row: TerminalRow, line: int
     )
     column += run.chars.int
 
-proc refreshText*(state: TerminalState) =
-  ## Bring the session's tab up to its scrollback and screen for Terminal-Normal,
-  ## in the colors they were drawn, as Neovim's refresh_terminal: the rows cut
-  ## from the scrollback since the last refresh go from the top, moving what
-  ## sits on rows with them, and the rows that were the screen are replaced
-  ## where they stand. No undo, and no change to save.
+proc refresh*(shown: var TerminalText, grid: TerminalGrid) =
+  ## Bring `shown` up to the scrollback and screen of `grid`, in the colors they
+  ## were drawn, as Neovim's refresh_terminal: the rows cut from the scrollback
+  ## since the last refresh go from the top, moving what sits on rows with them,
+  ## and the rows that were the screen are replaced where they stand. No undo,
+  ## and no change to save.
   let
-    text = state.text
-    grid = state.grid
-    dropped = grid.scrollbackDropped - state.shownDropped
+    text = shown.buffer
+    dropped = grid.scrollbackDropped - shown.dropped
     # The rows cut since, as far as the text holds them: its scrollback, then
     # rows that were its screen. All in the one span, so that what the edit
     # moves goes as far as what `dropRowsAbove` moves.
     cut = min(dropped, text.len)
     # Of the scrollback the text holds, the rows still at the head of the
     # grid's.
-    kept = max(0, state.shownScrollback - dropped)
+    kept = max(0, shown.scrollback - dropped)
 
   var
     lines: seq[string]
     segments: seq[ColorSegment]
   if not text.highlight.isNil:
     for segment in text.highlight.colorSegments:
-      if segment.firstRow >= cut and segment.firstRow < state.shownScrollback:
+      if segment.firstRow >= cut and segment.firstRow < shown.scrollback:
         var moved = segment
         moved.firstRow -= cut
         moved.lastRow -= cut
@@ -432,7 +428,7 @@ proc refreshText*(state: TerminalState) =
   var spans: seq[LineEdit]
   if cut > 0:
     spans.add LineEdit(start: 0, delete: cut)
-  let rest = max(cut, state.shownScrollback)
+  let rest = max(cut, shown.scrollback)
   spans.add LineEdit(start: rest, delete: max(0, text.len - rest), insert: lines)
   # Before anything moves: a refused refresh leaves the text and what is kept
   # by row as they were, for the next one to retry.
@@ -447,8 +443,13 @@ proc refreshText*(state: TerminalState) =
   text.highlightNeedsUpdate = false
   text.highlight =
     Highlight(colorSegments: segments, literalColors: true, ownColors: true)
-  state.shownDropped = grid.scrollbackDropped
-  state.shownScrollback = grid.scrollbackBuffer.len
+  shown.dropped = grid.scrollbackDropped
+  shown.scrollback = grid.scrollbackBuffer.len
+  shown.changes = grid.changes
+
+proc refreshText*(state: TerminalState) =
+  ## Bring the session's tab up to its scrollback and screen for Terminal-Normal.
+  state.text.refresh(state.grid)
 
 proc resize*(state: TerminalState, cols, rows: int) =
   ## Resize the terminal grid and notify the PTY.

@@ -47,6 +47,8 @@ export
   command_config_types, key_router_types, config_types, buffer_core,
   window_manager_types, lsp_integration_types
 
+const TerminalUnavailable* = "Terminal mode is unavailable in embedded builds"
+
 type
   ScreenSize* = object
     width*, height*: int

@@ -611,10 +611,9 @@ proc updateForFrame*(
     let listHeight = e.state.pickerScreenLayout(area.width, area.height).list.height
     if e.state.picker.lightRows(listHeight, getMonoTime() + PickerBudget):
       e.state.redraw.request(rrPicker)
-    e.advancePreviewMatches(
-      e.state.pickerScreenLayout(area.width, area.height).preview,
-      frameStart + PickerSpareTime,
-    )
+    let preview = e.state.pickerScreenLayout(area.width, area.height).preview
+    e.followPreviewEnd(preview.height)
+    e.advancePreviewMatches(preview, frameStart + PickerSpareTime)
 
   # After the layout: the sizes follow the screen cursor.
   let screen = initScreen(area.width, area.height, e.state.bottomAreaHeight(area.width))

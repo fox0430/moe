@@ -21,7 +21,11 @@
 ## closeTerminalBuffer keep `e.terminalStates`, the buffer list, and the
 ## active window's mode in sync as Terminal buffers come and go.
 
-import std/[unittest, options, os, posix, sequtils, strutils, tables, tempfiles]
+import
+  std/[
+    monotimes, unittest, options, os, posix, sequtils, strutils, tables, tempfiles,
+    times,
+  ]
 
 import pkg/results
 import pkg/celina
@@ -30,14 +34,16 @@ import
   ../src/moepkg/[
     editor, config, types, modes, terminal_mode, editor_window, editor_window_tab,
     handler, key_bindings, viewer_mode, buffer_manager, window_manager,
-    editor_render_views, render_utils, filetree, highlight, editor_window_layout,
-    unicode_utils, frontend_input, config_mode, job_lanes,
+    editor_render_views, editor_command_output, render_utils, filetree, highlight,
+    editor_window_layout, unicode_utils, frontend_input, config_mode, job_lanes,
   ]
 import ../src/moepkg/terminal/[pty, ansi_parser]
 import ../src/moepkg/tab_line {.all.}
+import ../src/moepkg/picker/[catalog, preview, sources]
 import config_test_helper
+from ../src/moepkg/editor_window_state import isSidebar
 from ../src/moepkg/config_sources import configFilePath
-import ../src/moepkg/buffer/[core, edit]
+import ../src/moepkg/buffer/[core, edit, fold]
 import
   ../src/moepkg/command_handlers/
     [editor_ops, handler_result, result_processor, visual_handler]
@@ -62,7 +68,6 @@ proc fakeTerminalState(): TerminalState =
     grid: newTerminalGrid(80, 24),
     exitCode: none(int),
     waitingForCtrlN: false,
-    needsBufferRefresh: false,
   )
 
 proc safeOpenFakeTerminalState(): TerminalState =
@@ -83,7 +88,6 @@ proc safeOpenFakeTerminalState(): TerminalState =
     grid: newTerminalGrid(80, 24),
     exitCode: none(int),
     waitingForCtrlN: false,
-    needsBufferRefresh: false,
   )
 
 proc registerFakeTerminal(
@@ -111,7 +115,7 @@ proc enterNormal(e: Editor): TextBuffer =
   ## text the windows end up showing.
   discard e.handleKeyCombo(KeyCombo(isSpecial: false, char: "\\", modifiers: {kmCtrl}))
   discard e.handleKeyCombo(KeyCombo(isSpecial: false, char: "n", modifiers: {kmCtrl}))
-  e.activeWindow.modeState.terminal.text
+  e.activeWindow.modeState.terminal.text.buffer
 
 proc charKey(c: string): KeyCombo =
   KeyCombo(isSpecial: false, char: c, modifiers: {})
@@ -270,6 +274,923 @@ suite "Terminal tabs - :bnext reaches every session":
     e.runCommand("bnext")
     check win.tabBufferId == term.id
     check win.isBrowsingTerminal
+
+suite "Terminal tabs - :tgterm":
+  test "it goes to the terminal shown last, and back":
+    let e = createTestEditor()
+    let file = e.activeBuffer
+    let first = e.registerFakeTerminal()
+    let second = e.registerFakeTerminal()
+    discard e.switchToBuffer($first.id.int)
+    discard e.switchToBuffer($file.id.int)
+
+    e.runCommand("tgterm")
+    e.checkOnSession(e.activeWindow, first)
+
+    discard e.enterNormal()
+    e.runCommand("tgterm")
+    check e.activeWindow.tabBufferId == file.id
+    check e.activeWindow.mode == EditorMode.Normal
+    check second.id in e.terminalStates
+
+  test "it goes back past another terminal":
+    let e = createTestEditor()
+    let file = e.activeBuffer
+    discard e.registerFakeTerminal()
+    discard e.registerFakeTerminal()
+    check e.isTerminalBuffer(e.activeWindow.alternateBufferId)
+
+    discard e.enterNormal()
+    e.runCommand("tgterm")
+    check e.activeWindow.tabBufferId == file.id
+
+  test "it goes back to what the window showed, not another window":
+    let e = createTestEditor()
+    let file = e.activeBuffer
+    require e.vsplit().isOk
+    let win = e.activeWindow
+    discard e.registerFakeTerminal()
+    discard e.registerFakeTerminal()
+    e.switchToNextWindow()
+    let other = newTextBuffer("other")
+    e.addBuffer(other)
+    discard e.switchToBuffer($other.id.int)
+    e.focusWindow(win)
+
+    discard e.enterNormal()
+    e.runCommand("tgterm")
+    check win.tabBufferId == file.id
+
+  test "it goes back to the terminal the window left, not a later one elsewhere":
+    let e = createTestEditor()
+    let file = e.activeBuffer
+    require e.vsplit().isOk
+    let win = e.activeWindow
+    let own = e.registerFakeTerminal()
+    e.switchToNextWindow()
+    discard e.registerFakeTerminal()
+    e.focusWindow(win)
+
+    discard e.enterNormal()
+    e.runCommand("tgterm")
+    check win.tabBufferId == file.id
+    e.runCommand("tgterm")
+    e.checkOnSession(win, own)
+
+  test "a window that showed no terminal goes to the one shown last":
+    let e = createTestEditor()
+    require e.vsplit().isOk
+    let win = e.activeWindow
+    e.switchToNextWindow()
+    discard e.registerFakeTerminal()
+    let last = e.registerFakeTerminal()
+    e.focusWindow(win)
+
+    e.runCommand("tgterm")
+    e.checkOnSession(win, last)
+
+  test "it does not go back to a file split off the terminal":
+    let e = createTestEditor()
+    let file = e.activeBuffer
+    discard e.registerFakeTerminal()
+    let win = e.activeWindow
+    discard e.enterNormal()
+    e.runCommand("vsplit moe_tgterm_split.txt")
+    require e.activeWindow != win
+    let split = e.activeWindow.tabBufferId
+    require win.alternateBufferId == split
+    e.focusWindow(win)
+
+    e.runCommand("tgterm")
+    check win.tabBufferId == file.id
+
+  test "a terminal left in Terminal-Normal is browsed again":
+    let e = createTestEditor()
+    let term = e.registerFakeTerminal()
+    discard e.enterNormal()
+    e.runCommand("tgterm")
+    e.runCommand("tgterm")
+    e.checkOnSession(e.activeWindow, term)
+    check e.activeWindow.isBrowsingTerminal
+
+  test "from a viewer over a terminal it goes to that terminal":
+    let e = createTestEditor()
+    let term = e.registerFakeTerminal()
+    discard e.enterNormal()
+    e.runCommand("ls")
+    require e.activeWindow.viewerEntry.isSome
+    let win = e.activeWindow
+    # Another window shows a terminal later.
+    require e.vsplit().isOk
+    discard e.registerFakeTerminal()
+    e.focusWindow(win)
+    require e.toggleTerminal().isOk
+    check e.activeWindow.viewerEntry.isNone
+    e.checkOnSession(e.activeWindow, term)
+
+  test "from a viewer in a split it closes the split":
+    for overTerminal in [true, false]:
+      let e = createTestEditor()
+      let file = e.activeBuffer
+      let term = e.registerFakeTerminal()
+      if not overTerminal:
+        discard e.switchToBuffer($file.id.int)
+      let win = e.activeWindow
+      discard e.processResult(HandlerResult(kind: hrEnterHelpViewer), e.activeBuffer)
+      require e.windowManager.windows.len == 2
+      require e.activeWindow.viewerEntry.isSome
+      require e.toggleTerminal().isOk
+      check e.windowManager.windows == @[win]
+      e.checkOnSession(win, term)
+
+  test "from a viewer in a split it stays on the terminal of the window focused":
+    let e = createTestEditor()
+    let origin = e.activeWindow
+    discard e.processResult(HandlerResult(kind: hrEnterHelpViewer), e.activeBuffer)
+    let viewer = e.activeWindow
+    require viewer.viewerEntry.isSome
+    e.focusWindow(origin)
+    require e.hsplit().isOk
+    # Closing the viewer focuses the upper window, not the origin.
+    let upper = e.activeWindow
+    discard e.registerFakeTerminal()
+    let shown = e.registerFakeTerminal()
+    e.focusWindow(viewer)
+    require e.toggleTerminal().isOk
+    check viewer notin e.windowManager.windows
+    check e.activeWindow == upper
+    e.checkOnSession(upper, shown)
+
+  test "from a viewer in a split it goes to the window showing the terminal":
+    let e = createTestEditor()
+    let file = e.activeBuffer
+    let term = e.registerFakeTerminal()
+    let origin = e.activeWindow
+    discard e.processResult(HandlerResult(kind: hrEnterHelpViewer), e.activeBuffer)
+    let viewer = e.activeWindow
+    require viewer.viewerEntry.isSome
+    e.focusWindow(origin)
+    require e.hsplit().isOk
+    let upper = e.activeWindow
+    require e.tryActivateBuffer(file.id).isOk
+    e.focusWindow(viewer)
+    require e.toggleTerminal().isOk
+    check viewer notin e.windowManager.windows
+    check upper.tabBufferId == file.id
+    check e.activeWindow == origin
+    e.checkOnSession(origin, term)
+
+  proc addFile(e: Editor, text: string): TextBuffer =
+    result = newTextBuffer(text)
+    e.addBuffer(result)
+
+  proc showLaterElsewhere(e: Editor, win, other: EditorWindow): TextBuffer =
+    ## A file shown in `other` after all else, the focus then back on `win`.
+    result = e.addFile("later")
+    e.focusWindow(other)
+    discard e.switchToBuffer($result.id.int)
+    e.focusWindow(win)
+
+  proc longFile(e: Editor): TextBuffer =
+    result = e.addFile("0123456789\n".repeat(200))
+    discard e.switchToBuffer($result.id.int)
+    e.activeWindow.viewport.height = 24
+
+  test "it goes back to the column and the view it left":
+    let e = createTestEditor()
+    let
+      file = e.longFile()
+      win = e.activeWindow
+    e.cursor = BufferPosition(line: 120, column: 7)
+    win.viewport.resetViewportTop(118)
+    discard e.registerFakeTerminal()
+
+    for _ in 0 .. 1:
+      require e.toggleTerminal().isOk
+      check win.tabBufferId == file.id
+      check win.cursor == BufferPosition(line: 120, column: 7)
+      check win.viewport.topLine == 118
+      require e.toggleTerminal().isOk
+
+    # `:b` still comes back as Vim's 'startofline' has it.
+    discard e.switchToBuffer($file.id.int)
+    check win.cursor == BufferPosition(line: 120, column: 0)
+
+  test "it goes back to a view scrolled away from the cursor":
+    let e = createTestEditor()
+    let
+      file = e.longFile()
+      win = e.activeWindow
+    # The first frame fits the window to the screen, which scrolls it.
+    var screen = newBuffer(120, 40)
+    e.render(screen)
+    e.cursor = BufferPosition(line: 10, column: 7)
+    win.viewport.resetViewportTop(150)
+    win.viewport.detachedFromCursor = true
+    discard e.registerFakeTerminal()
+
+    require e.toggleTerminal().isOk
+    e.render(screen)
+    check win.tabBufferId == file.id
+    check win.cursor == BufferPosition(line: 10, column: 7)
+    check win.viewport.topLine == 150
+
+  test "the view it goes back to moves with lines added above":
+    let e = createTestEditor()
+    let
+      file = e.longFile()
+      win = e.activeWindow
+    e.cursor = BufferPosition(line: 120, column: 7)
+    win.viewport.resetViewportTop(118)
+    discard e.registerFakeTerminal()
+    discard file.insertText(BufferPosition(line: 0, column: 0), "a\nb\n")
+
+    require e.toggleTerminal().isOk
+    check win.cursor == BufferPosition(line: 122, column: 7)
+    check win.viewport.topLine == 120
+
+  test "it goes back inside a file that got shorter":
+    let e = createTestEditor()
+    let
+      file = e.longFile()
+      win = e.activeWindow
+    e.cursor = BufferPosition(line: 120, column: 7)
+    win.viewport.resetViewportTop(118)
+    discard e.registerFakeTerminal()
+    discard file.deleteRange(
+      BufferPosition(line: 120, column: 3), BufferPosition(line: 120, column: 9)
+    )
+
+    require e.toggleTerminal().isOk
+    check win.cursor.line == 120
+    check win.cursor.column < file.getLineLen(120)
+
+  test "a new window with two terminals goes back to the file it was split from":
+    let e = createTestEditor()
+    let
+      file = e.activeBuffer
+      origin = e.activeWindow
+    e.runCommand("new")
+    let win = e.activeWindow
+    require win != origin
+    discard e.registerFakeTerminal()
+    discard e.registerFakeTerminal()
+    discard e.showLaterElsewhere(win, origin)
+
+    require e.toggleTerminal().isOk
+    check win.tabBufferId == file.id
+
+  test "a split of a window on its second terminal goes back to its file":
+    let e = createTestEditor()
+    let
+      file = e.activeBuffer
+      origin = e.activeWindow
+    discard e.registerFakeTerminal()
+    discard e.registerFakeTerminal()
+    require e.vsplit().isOk
+    let win = e.activeWindow
+    discard e.showLaterElsewhere(win, origin)
+
+    require e.toggleTerminal().isOk
+    check win.tabBufferId == file.id
+
+  test "it goes back to the file that replaced the empty buffer it left":
+    for inSplit in [true, false]:
+      let e = createFreshEditor()
+      var other = e.activeWindow
+      require e.vsplit().isOk
+      var win = e.activeWindow
+      if not inSplit:
+        swap(win, other)
+        e.focusWindow(win)
+      discard e.registerFakeTerminal()
+      discard e.registerFakeTerminal()
+      e.focusWindow(other)
+      e.runCommand("e moe_tgterm_a.txt")
+      let first = other.tabBufferId
+      e.runCommand("e moe_tgterm_b.txt")
+      require other.tabBufferId != first
+      e.focusWindow(win)
+
+      require e.toggleTerminal().isOk
+      check win.tabBufferId == first
+
+  test "it goes back to the command output that replaced the one it left":
+    let e = createTestEditor()
+    let other = e.activeWindow
+    require e.showCommandOutput(@["one"], keepFocus = false)
+    let win = e.activeWindow
+    require win != other
+    discard e.registerFakeTerminal()
+    discard e.registerFakeTerminal()
+    e.focusWindow(other)
+    require e.showCommandOutput(@["two"], keepFocus = true)
+    e.focusWindow(win)
+
+    require e.toggleTerminal().isOk
+    check win.tabBufferId == e.state.commandOutputBufferId
+
+  test "a split off a terminal goes to the terminal shown last":
+    let e = createTestEditor()
+    let origin = e.activeWindow
+    discard e.registerFakeTerminal()
+    discard e.enterNormal()
+    e.runCommand("vsplit moe_tgterm_split.txt")
+    let win = e.activeWindow
+    require win != origin
+    e.focusWindow(origin)
+    let last = e.registerFakeTerminal()
+    e.focusWindow(win)
+
+    e.runCommand("tgterm")
+    e.checkOnSession(win, last)
+
+  test "it goes back past a deleted file to the one before":
+    let e = createTestEditor()
+    let
+      file = e.activeBuffer
+      win = e.activeWindow
+      gone = e.addFile("gone")
+    discard e.switchToBuffer($gone.id.int)
+    discard e.registerFakeTerminal()
+    require e.vsplit().isOk
+    let split = e.activeWindow
+    discard e.showLaterElsewhere(win, split)
+    require e.closeBuffer(gone.id).isOk
+
+    require e.toggleTerminal().isOk
+    check win.tabBufferId == file.id
+
+  test "it goes to a file shown elsewhere, not to later command output":
+    let e = createFreshEditor()
+    discard e.registerFakeTerminal()
+    let win = e.activeWindow
+    require e.vsplit().isOk
+    let file = e.addFile("file")
+    discard e.switchToBuffer($file.id.int)
+    require e.showCommandOutput(@["built"], keepFocus = true)
+    e.focusWindow(win)
+
+    require e.toggleTerminal().isOk
+    check win.tabBufferId == file.id
+
+  test "it goes to command output when no file is left":
+    let e = createFreshEditor()
+    discard e.registerFakeTerminal()
+    let win = e.activeWindow
+    require e.showCommandOutput(@["built"], keepFocus = true)
+    e.focusWindow(win)
+
+    require e.toggleTerminal().isOk
+    check win.tabBufferId == e.state.commandOutputBufferId
+
+  test "from a viewer in a split over a file it goes to the window of the file":
+    let e = createTestEditor()
+    let origin = e.activeWindow
+    let term = e.registerFakeTerminal()
+    require e.toggleTerminal().isOk
+    discard e.processResult(HandlerResult(kind: hrEnterHelpViewer), e.activeBuffer)
+    let viewer = e.activeWindow
+    e.focusWindow(origin)
+    require e.hsplit().isOk
+    # Closing the viewer focuses the upper window, not the origin.
+    let
+      upper = e.activeWindow
+      other = e.addFile("other")
+    discard e.switchToBuffer($other.id.int)
+    e.focusWindow(viewer)
+
+    require e.toggleTerminal().isOk
+    check viewer notin e.windowManager.windows
+    check upper.tabBufferId == other.id
+    check e.activeWindow == origin
+    e.checkOnSession(origin, term)
+
+  test "from a viewer in a split another viewer is not turned into a terminal":
+    for command in ["tgterm", "termnext", "termprevious"]:
+      let e = createTestEditor()
+      let origin = e.activeWindow
+      let term = e.registerFakeTerminal()
+      require e.toggleTerminal().isOk
+      discard e.processResult(HandlerResult(kind: hrEnterHelpViewer), e.activeBuffer)
+      let help = e.activeWindow
+      discard
+        e.processResult(HandlerResult(kind: hrEnterRecoveryManager), e.activeBuffer)
+      let recovery = e.activeWindow
+      require help != recovery
+      require help.viewerEntry.isSome and recovery.viewerEntry.isSome
+
+      e.runCommand(command)
+      check recovery notin e.windowManager.windows
+      # The other listing is not over, or it closed with its split.
+      check help notin e.windowManager.windows or help.viewerEntry.isSome
+      check e.activeWindow == origin
+      e.checkOnSession(origin, term)
+
+  test "from a viewer in a split a plain window is taken before another viewer":
+    for command in ["tgterm", "termnext", "termprevious"]:
+      let e = createTestEditor()
+      let origin = e.activeWindow
+      let term = e.registerFakeTerminal()
+      require e.toggleTerminal().isOk
+      discard e.processResult(HandlerResult(kind: hrEnterHelpViewer), e.activeBuffer)
+      let help = e.activeWindow
+      discard
+        e.processResult(HandlerResult(kind: hrEnterRecoveryManager), e.activeBuffer)
+      let recovery = e.activeWindow
+      # No window shows the file both viewers are over any more.
+      e.focusWindow(origin)
+      discard e.switchToBuffer($e.addFile("other").id.int)
+      e.focusWindow(recovery)
+      require help.viewerEntry.isSome and recovery.viewerEntry.isSome
+
+      e.runCommand(command)
+      check recovery notin e.windowManager.windows
+      check help in e.windowManager.windows and help.viewerEntry.isSome
+      check e.activeWindow == origin
+      e.checkOnSession(origin, term)
+
+  test "without a terminal it opens one":
+    let e = createTestEditor()
+    defer:
+      e.cleanupAllTerminals()
+    e.runCommand("tgterm")
+    check e.terminalStates.len == 1
+    check e.activeWindow.mode == EditorMode.Terminal
+
+  test "with nothing to go back to it shows an empty buffer, and toggles on":
+    let e = createFreshEditor()
+    let term = e.registerFakeTerminal()
+    require e.buffers.len == 1
+    for mode in [EditorMode.Normal, EditorMode.Terminal]:
+      require e.keyBindingRegistry.addRuntimeMapping(mode, "C-t", "tgterm") == ""
+    let key = KeyCombo(isSpecial: false, char: "t", modifiers: {kmCtrl})
+
+    let beeps = e.state.beepCount
+    discard e.handleKeyCombo(key)
+    let empty = e.activeBuffer
+    check empty.id != term.id
+    check empty.fullPath.isNone
+    check e.state.mode == EditorMode.Normal
+    for _ in 0 ..< 2:
+      discard e.handleKeyCombo(key)
+      e.checkOnSession(e.activeWindow, term)
+      discard e.handleKeyCombo(key)
+      check e.activeWindow.tabBufferId == empty.id
+    # The same empty buffer each time.
+    check e.buffers.len == 2
+    check e.state.beepCount == beeps
+
+  test "a key mapped to it in Normal and Terminal toggles":
+    let e = createTestEditor()
+    let file = e.activeBuffer
+    let term = e.registerFakeTerminal()
+    for mode in [EditorMode.Normal, EditorMode.Terminal]:
+      require e.keyBindingRegistry.addRuntimeMapping(mode, "C-t", "tgterm") == ""
+    let key = KeyCombo(isSpecial: false, char: "t", modifiers: {kmCtrl})
+
+    discard e.handleKeyCombo(key)
+    check e.activeWindow.tabBufferId == file.id
+    check e.state.mode == EditorMode.Normal
+    discard e.handleKeyCombo(key)
+    e.checkOnSession(e.activeWindow, term)
+
+suite "Terminal tabs - :termnext and :termprevious":
+  test "they go through the terminals only, wrapping around":
+    let e = createTestEditor()
+    let file = e.activeBuffer
+    let first = e.registerFakeTerminal()
+    let other = newTextBuffer("other")
+    e.addBuffer(other)
+    let second = e.registerFakeTerminal()
+    discard e.switchToBuffer($file.id.int)
+
+    for expected in [first, second, first]:
+      require e.cycleTerminals(1).isOk
+      e.checkOnSession(e.activeWindow, expected)
+    for expected in [second, first]:
+      require e.cycleTerminals(-1).isOk
+      e.checkOnSession(e.activeWindow, expected)
+
+    discard e.switchToBuffer($other.id.int)
+    e.runCommand("termnext")
+    e.checkOnSession(e.activeWindow, second)
+    discard e.switchToBuffer($other.id.int)
+    e.runCommand("termprevious")
+    e.checkOnSession(e.activeWindow, first)
+
+  test "without a terminal they fail":
+    let e = createTestEditor()
+    for command in ["termnext", "termprevious"]:
+      let beeps = e.state.beepCount
+      e.runCommand(command)
+      check e.state.statusMessage == "No terminals"
+      check e.state.beepCount == beeps + 1
+
+  test "they take no argument and no !":
+    let e = createTestEditor()
+    discard e.registerFakeTerminal()
+    discard e.enterNormal()
+    for command in ["tgterm", "terms", "termnext", "termprevious"]:
+      e.runCommand(command & " x")
+      check e.state.statusMessage == "E488: Trailing characters: x"
+      e.runCommand(command & "!")
+      check e.state.statusMessage == "E477: No ! allowed"
+
+  test "from a viewer in a split they close the split, or fail and leave it":
+    let e = createTestEditor()
+    let win = e.activeWindow
+    discard e.processResult(HandlerResult(kind: hrEnterHelpViewer), e.activeBuffer)
+    require e.windowManager.windows.len == 2
+    check e.cycleTerminals(1).isErr
+    check e.windowManager.windows.len == 2
+    check e.activeWindow.viewerEntry.isSome
+
+    e.focusWindow(win)
+    let first = e.registerFakeTerminal()
+    let second = e.registerFakeTerminal()
+    e.focusWindow(e.windowManager.windows.filterIt(it != win)[0])
+    require e.activeWindow.viewerEntry.isSome
+    require e.cycleTerminals(1).isOk
+    check e.windowManager.windows == @[win]
+    e.checkOnSession(win, first)
+    check second.id != first.id
+
+  test "from a viewer in a split they go on from the terminal it was over":
+    # Closing the viewer focuses the upper window, not the origin.
+    for upperOnTerminal in [false, true]:
+      for step in [1, -1]:
+        let e = createTestEditor()
+        let file = e.activeBuffer
+        let first = e.registerFakeTerminal()
+        let second = e.registerFakeTerminal()
+        let third = e.registerFakeTerminal()
+        discard e.switchToBuffer($second.id.int)
+        let origin = e.activeWindow
+        discard e.processResult(HandlerResult(kind: hrEnterHelpViewer), e.activeBuffer)
+        let viewer = e.activeWindow
+        require viewer.viewerEntry.isSome
+        e.focusWindow(origin)
+        require e.hsplit().isOk
+        let upper = e.activeWindow
+        let above = if upperOnTerminal: third else: file
+        require e.tryActivateBuffer(above.id).isOk
+        e.focusWindow(viewer)
+        require e.cycleTerminals(step).isOk
+        check viewer notin e.windowManager.windows
+        check upper.tabBufferId == above.id
+        check e.activeWindow == origin
+        e.checkOnSession(origin, if step > 0: third else: first)
+
+  test "from a viewer in a split they go on from a terminal no window shows":
+    for step in [1, -1]:
+      let e = createTestEditor()
+      let file = e.activeBuffer
+      let first = e.registerFakeTerminal()
+      let second = e.registerFakeTerminal()
+      let third = e.registerFakeTerminal()
+      discard e.switchToBuffer($second.id.int)
+      let origin = e.activeWindow
+      discard e.processResult(HandlerResult(kind: hrEnterHelpViewer), e.activeBuffer)
+      let viewer = e.activeWindow
+      require viewer != origin
+      e.focusWindow(origin)
+      discard e.switchToBuffer($file.id.int)
+      e.focusWindow(viewer)
+      require e.cycleTerminals(step).isOk
+      check e.windowManager.windows == @[origin]
+      e.checkOnSession(origin, if step > 0: third else: first)
+
+suite "Terminal tabs - :terms":
+  test "it lists the terminals only, the last shown first and the current last":
+    let e = createTestEditor()
+    let file = e.activeBuffer
+    let first = e.registerFakeTerminal()
+    let second = e.registerFakeTerminal()
+    let third = e.registerFakeTerminal()
+    discard e.switchToBuffer($first.id.int)
+
+    proc listed(): seq[BufferId] =
+      let spec = PickerSpec(source: some(psTerms))
+      e.collectPickerItems(spec).get.items.mapIt(it.target.buffer)
+
+    check listed() == @[third.id, second.id, first.id]
+    discard e.switchToBuffer($file.id.int)
+    check listed() == @[first.id, third.id, second.id]
+
+  test "Enter goes to the selected terminal, as with :picker terms":
+    for command in ["terms", "picker terms"]:
+      let e = createTestEditor()
+      let file = e.activeBuffer
+      let term = e.registerFakeTerminal()
+      discard e.switchToBuffer($file.id.int)
+      e.runCommand(command)
+      require e.state.isPickerOverlay
+      check e.state.picker.title == "Terminals"
+      discard e.handleKeyCombo(KeyCombo(isSpecial: true, special: skEnter))
+      e.checkOnSession(e.activeWindow, term)
+
+  test "a key mapped to it opens it over a running job":
+    let e = createTestEditor()
+    discard e.registerFakeTerminal()
+    require e.keyBindingRegistry.addRuntimeMapping(EditorMode.Terminal, "C-t", "terms") ==
+      ""
+    discard e.handleKeyCombo(KeyCombo(isSpecial: false, char: "t", modifiers: {kmCtrl}))
+    check e.state.isPickerOverlay
+
+  test "without a terminal it says so":
+    let e = createTestEditor()
+    e.runCommand("terms")
+    require e.state.isPickerOverlay
+    check e.state.picker.message == "No terminals"
+
+  proc screenText(e: Editor): string =
+    ## A frame drawn, as text.
+    var screen = newBuffer(120, 40)
+    e.render(screen)
+    for y in 0 ..< 40:
+      for x in 0 ..< 120:
+        result.add screen[x, y].symbol
+      result.add "\n"
+
+  proc rest(e: Editor) =
+    ## The selection stays where a frame found it for `PreviewSettle`.
+    discard e.screenText
+    e.advancePickerPreview(getMonoTime() + PreviewSettle, onScreen = true)
+
+  test "the preview shows a terminal never browsed as it is now":
+    let e = createTestEditor()
+    let file = e.activeBuffer
+    let term = e.registerFakeTerminal()
+    let grid = e.terminalStates[term.id].grid
+    grid.processOutput("first output\r\n")
+    discard e.switchToBuffer($file.id.int)
+    e.runCommand("terms")
+    check "first output" notin e.screenText
+    e.rest()
+    check "first output" in e.screenText
+
+    discard e.handleKeyCombo(KeyCombo(isSpecial: true, special: skEscape))
+    if e.state.isPickerOverlay:
+      discard e.handleKeyCombo(KeyCombo(isSpecial: true, special: skEscape))
+    require not e.state.isPickerOverlay
+    grid.processOutput("second output\r\n")
+    e.runCommand("terms")
+    e.rest()
+    check "second output" in e.screenText
+
+  test "the preview follows a terminal that prints":
+    let e = createTestEditor()
+    let file = e.activeBuffer
+    let term = e.registerFakeTerminal()
+    let session = e.terminalStates[term.id]
+    discard e.switchToBuffer($file.id.int)
+    e.runCommand("terms")
+    discard e.screenText
+    let read = getMonoTime() + PreviewSettle
+    e.advancePickerPreview(read, onScreen = true)
+
+    # As pollOutput does.
+    session.grid.processOutput("later output\r\n")
+    e.advancePickerPreview(read + initDuration(milliseconds = 1), onScreen = true)
+    template shown(): TextBuffer =
+      e.pickerPreviewView(10).buffer
+
+    check "later output" notin shown.getLine(0)
+    e.advancePickerPreview(read + PreviewTerminalInterval, onScreen = true)
+    check "later output" in shown.getLine(0)
+    # Nothing printed since: nothing is read again.
+    let version = shown.contentVersion
+    e.advancePickerPreview(read + PreviewTerminalInterval * 3, onScreen = true)
+    check shown.contentVersion == version
+    # The session's own text is for Terminal-Normal to refresh.
+    check term.len == 1
+    check term.getLine(0) == ""
+
+  test "the preview starts at the terminal's last rows":
+    let e = createTestEditor()
+    let file = e.activeBuffer
+    let term = e.registerFakeTerminal()
+    for i in 0 ..< 200:
+      e.terminalStates[term.id].grid.processOutput("row " & $i & ".\r\n")
+    discard e.switchToBuffer($file.id.int)
+    e.runCommand("terms")
+    e.rest()
+    let text = e.screenText
+    check "row 199." in text
+    check "row 0." notin text
+
+  test "the preview leaves a terminal in Terminal-Normal as it is browsed":
+    let e = createTestEditor()
+    let file = e.activeBuffer
+    let term = e.registerFakeTerminal()
+    let grid = e.terminalStates[term.id].grid
+    grid.processOutput("browsed\r\n")
+    discard e.enterNormal()
+    discard e.switchToBuffer($file.id.int)
+    grid.processOutput("later\r\n")
+    e.runCommand("terms")
+    e.rest()
+    let text = e.screenText
+    check "browsed" in text
+    check "later" notin text
+
+  test "a preview scrolled before the terminal is read starts from its last rows":
+    let e = createTestEditor()
+    let file = e.activeBuffer
+    let term = e.registerFakeTerminal()
+    for i in 0 ..< 200:
+      e.terminalStates[term.id].grid.processOutput("row " & $i & ".\r\n")
+    discard e.switchToBuffer($file.id.int)
+    e.runCommand("terms")
+    discard e.screenText
+    e.scrollPickerPreview(-3, getMonoTime(), 10)
+    let view = e.pickerPreviewView(10)
+    check view.topLine == view.buffer.len - 13
+    check "row 0." notin e.screenText
+
+  test "a scrolled preview stays on its rows as the scrollback is cut":
+    let e = createTestEditor()
+    let file = e.activeBuffer
+    let term = e.registerFakeTerminal()
+    let session = e.terminalStates[term.id]
+    session.grid.maxScrollback = 100
+    for i in 0 ..< 200:
+      session.grid.processOutput("row " & $i & ".\r\n")
+    discard e.switchToBuffer($file.id.int)
+    e.runCommand("terms")
+    e.rest()
+    e.scrollPickerPreview(-30, getMonoTime(), 10)
+    proc topRow(): string =
+      let view = e.pickerPreviewView(10)
+      view.buffer.getLine(view.topLine)
+
+    let top = topRow()
+    require top.startsWith("row ")
+
+    proc print(count: int, at: MonoTime) =
+      for i in 0 ..< count:
+        session.grid.processOutput("later " & $i & "\r\n")
+      e.advancePickerPreview(at, onScreen = true)
+
+    let later = getMonoTime() + PreviewSettle + PreviewTerminalInterval
+    print(5, later)
+    check topRow() == top
+    # Scrolling on goes from there.
+    e.scrollPickerPreview(1, later, 10)
+    e.scrollPickerPreview(-1, later, 10)
+    print(5, later + PreviewTerminalInterval)
+    check topRow() == top
+    # Its rows cut, the first ones left show.
+    print(300, later + PreviewTerminalInterval * 2)
+    check e.pickerPreviewView(10).topLine == 0
+
+  test "the preview of a shorter screen keeps the marks past it":
+    let e = createTestEditor()
+    let file = e.activeBuffer
+    let term = e.registerFakeTerminal()
+    let grid = e.terminalStates[term.id].grid
+    grid.processOutput("one\r\ntwo\r\nthree")
+    discard e.enterNormal()
+    e.activeWindow.cursor = BufferPosition(line: 2, column: 0)
+    discard e.handleKeyCombo(charKey("m"))
+    discard e.handleKeyCombo(charKey("z"))
+    let mark = term.namedMarks['z']
+    require mark == some(BufferPosition(line: 2, column: 0))
+    discard e.handleKeyCombo(charKey("i"))
+    discard e.switchToBuffer($file.id.int)
+
+    grid.processOutput("\x1b[?1049h\x1b[Hx")
+    e.runCommand("terms")
+    e.rest()
+    require e.pickerPreviewView(10).buffer.len == 1
+    check term.namedMarks['z'] == mark
+    grid.processOutput("\x1b[?1049l")
+    e.terminalStates[term.id].refreshText()
+    check term.getLine(2) == "three"
+    check term.namedMarks['z'] == mark
+
+  test "the preview of a shorter screen keeps the bookmarks and folds past it":
+    let e = createTestEditor()
+    let file = e.activeBuffer
+    let term = e.registerFakeTerminal()
+    let grid = e.terminalStates[term.id].grid
+    grid.processOutput("one\r\ntwo\r\nthree\r\nfour")
+    discard e.enterNormal()
+    term.toggleBookmark(3)
+    require term.foldState.addFold(1, 2, collapsed = true)
+    let folds = term.foldState.folds
+    discard e.handleKeyCombo(charKey("i"))
+    discard e.switchToBuffer($file.id.int)
+
+    grid.processOutput("\x1b[?1049h\x1b[Hx")
+    e.runCommand("terms")
+    e.rest()
+    require e.pickerPreviewView(10).buffer.len == 1
+    check term.bookmarks == @[3]
+    check term.foldState.folds == folds
+
+  test "a preview scrolled back to the end follows the terminal again":
+    let e = createTestEditor()
+    let file = e.activeBuffer
+    let term = e.registerFakeTerminal()
+    let session = e.terminalStates[term.id]
+    for i in 0 ..< 200:
+      session.grid.processOutput("row " & $i & ".\r\n")
+    discard e.switchToBuffer($file.id.int)
+    e.runCommand("terms")
+    e.rest()
+    let later = getMonoTime() + PreviewSettle + PreviewTerminalInterval
+    e.scrollPickerPreview(-3, later, 10)
+    e.scrollPickerPreview(3, later, 10)
+    session.grid.processOutput("later 1\r\nlater 2\r\n")
+    e.advancePickerPreview(later, onScreen = true)
+    let view = e.pickerPreviewView(10)
+    check view.topLine == view.buffer.len - 10
+    check view.buffer.getLine(view.buffer.len - 1) == "later 2"
+
+  test "a scrolled preview follows the terminal again once its text shrank":
+    let e = createTestEditor()
+    let file = e.activeBuffer
+    let term = e.registerFakeTerminal()
+    let session = e.terminalStates[term.id]
+    for i in 0 ..< 30:
+      session.grid.processOutput("row " & $i & ".\r\n")
+    discard e.switchToBuffer($file.id.int)
+    e.runCommand("terms")
+    e.rest()
+    let later = getMonoTime() + PreviewSettle + PreviewTerminalInterval
+    e.scrollPickerPreview(-5, later, 10)
+    let before = e.pickerPreviewView(10).buffer.len
+    session.grid.processOutput("\e[2J\e[H$ ")
+    e.advancePickerPreview(later, onScreen = true)
+    e.followPreviewEnd(10)
+    var view = e.pickerPreviewView(10)
+    require view.buffer.len < before
+    check view.topLine == max(0, view.buffer.len - 10)
+    for i in 0 ..< 40:
+      session.grid.processOutput("later " & $i & "\r\n")
+    e.advancePickerPreview(later + PreviewTerminalInterval, onScreen = true)
+    view = e.pickerPreviewView(10)
+    check view.topLine == view.buffer.len - 10
+
+  test "asking for a taller view keeps the scroll of a preview":
+    let e = createTestEditor()
+    let file = e.activeBuffer
+    let term = e.registerFakeTerminal()
+    for i in 0 ..< 200:
+      e.terminalStates[term.id].grid.processOutput("row " & $i & ".\r\n")
+    discard e.switchToBuffer($file.id.int)
+    e.runCommand("terms")
+    e.rest()
+    e.scrollPickerPreview(-5, getMonoTime(), 10)
+    let top = e.pickerPreviewView(10).topLine
+    discard e.pickerPreviewView(50)
+    check e.pickerPreviewView(10).topLine == top
+
+  test "closing the picker drops the terminal read, and a resume reads it again":
+    let e = createTestEditor()
+    let file = e.activeBuffer
+    let term = e.registerFakeTerminal()
+    e.terminalStates[term.id].grid.processOutput("output\r\n")
+    discard e.switchToBuffer($file.id.int)
+    e.runCommand("terms")
+    e.rest()
+    require not e.state.picker.preview.terminal.buffer.isNil
+    e.state.exitOverlay(okPicker)
+    check e.state.lastPicker.preview.terminal.buffer.isNil
+    e.runCommand("picker resume")
+    require e.state.isPickerOverlay
+    e.rest()
+    check "output" in e.screenText
+
+  test "from the FileTree sidebar the terminal of the window it serves is last":
+    let e = createTestEditor()
+    let first = e.registerFakeTerminal()
+    let second = e.registerFakeTerminal()
+    e.runCommand("b " & $second.id.int)
+    e.toggleFileTree(some(getTempDir()), e.activeBuffer)
+    require e.focusFileTreeWindow()
+    let items = e.collectPickerItems(PickerSpec(source: some(psTerms))).get.items
+    check items.mapIt(it.target.buffer) == @[first.id, second.id]
+    check "%" in items[1].display
+
+  test "from a lone FileTree sidebar no terminal is the current one":
+    let e = createTestEditor()
+    let win = e.activeWindow
+    let first = e.registerFakeTerminal()
+    let second = e.registerFakeTerminal()
+    e.toggleFileTree(some(getTempDir()), e.activeBuffer)
+    e.focusWindow(win)
+    require not e.closeWindow()
+    require e.windowManager.windows.len == 1
+    require e.activeWindow.isSidebar
+    let items = e.collectPickerItems(PickerSpec(source: some(psTerms))).get.items
+    check items.mapIt(it.target.buffer) == @[second.id, first.id]
+    check items.allIt("%" notin it.display)
+    let buffers = e.collectPickerItems(PickerSpec(source: some(psBuffers))).get.items
+    check buffers.len == e.buffers.len
+    check buffers.allIt("%" notin it.display)
 
 suite "Terminal tabs - jumps":
   let ctrlO = KeyCombo(isSpecial: false, char: "o", modifiers: {kmCtrl})

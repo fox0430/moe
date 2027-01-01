@@ -375,11 +375,11 @@ suite "pollOutput sets exitCode on process exit (regression)":
 
 proc refreshedText(ts: TerminalState): TextBuffer =
   ## The session's text as Ctrl-\ Ctrl-N refreshes it, on a tab of its own.
-  if ts.text == nil:
-    ts.text = newTextBuffer("")
-    ts.text.readOnly = true
+  if ts.text.buffer == nil:
+    ts.text.buffer = newTextBuffer("")
+    ts.text.buffer.readOnly = true
   ts.refreshText()
-  ts.text
+  ts.text.buffer
 
 suite "refreshText fills the session's text from a live session (regression)":
   ## `refreshText` (on Ctrl-\ Ctrl-N) brings the session's read-only tab up to
@@ -469,7 +469,6 @@ suite "pollOutput drains multi-chunk bursts in one tick (regression)":
       grid: newTerminalGrid(80, 24),
       exitCode: none(int),
       waitingForCtrlN: false,
-      needsBufferRefresh: false,
     )
     defer:
       ts.cleanup()
@@ -512,7 +511,7 @@ suite "A held Ctrl-backslash and the keys that never reach the terminal handler"
     buf.displayName = some("[Terminal: sleep]")
     result.addBuffer(buf)
     result.terminalStates[buf.id] = ts
-    ts.text = buf
+    ts.text.buffer = buf
     result.activeWindow.setTab(buf)
     result.activeWindow.modeState = ModeState(kind: mskTerminal, terminal: ts)
     result.activeWindow.mode = EditorMode.Terminal

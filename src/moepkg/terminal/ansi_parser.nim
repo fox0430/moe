@@ -92,6 +92,7 @@ type
     scrollbackDropped*: int
       ## How many rows have fallen off the top of the scrollback, ever: a row's
       ## place in the session is this plus its index. Neovim's sb_deleted.
+    changes*: int ## Goes up as output or a resize changes the grid
     # Current SGR state
     currentFg*: TerminalColor
     currentBg*: TerminalColor
@@ -281,6 +282,7 @@ proc resizeCells(
 
 proc resize*(grid: TerminalGrid, cols, rows: int) =
   ## Resize the grid, preserving content where possible.
+  inc grid.changes
   let
     oldRows = grid.rows
     oldCols = grid.cols
@@ -1036,6 +1038,7 @@ proc processCsi(grid: TerminalGrid, buf: string) =
 proc processOutput*(grid: TerminalGrid, data: string) =
   ## Process raw PTY output through the ANSI parser state machine.
   ## Updates the grid cells, cursor position, and colors.
+  inc grid.changes
   var actualData = data
   if grid.utf8Buffer.len > 0:
     actualData = grid.utf8Buffer & data

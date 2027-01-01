@@ -1105,6 +1105,10 @@ a `!`, each of them writes the settings in use without looking at the file.
 | `jump` | Open Jump list viewer |
 | `terminal` | Open terminal emulator (default shell) |
 | `terminal command` | Run command in terminal emulator |
+| `tgterm` | Go to the last shown terminal, or back from one |
+| `terms` | Pick a terminal, as `picker terms` |
+| `termnext` | Show the next terminal in this window |
+| `termprevious` | Show the previous terminal in this window |
 | `changes` | Show Change list |
 | `registers [{names}]` | Show the registers |
 | `display [{names}]` | Show the registers |
@@ -1175,7 +1179,8 @@ prompt has no history yet.
 fuzzy matching ranks it: `files` the files under the working directory, as rg
 lists them (ignore files honored, hidden files passed over; closing the picker
 stops the listing, so a resume has the files found by then), `buffers` the
-buffers, `oldfiles` the files edited before that are still there, `grep_string`
+buffers, `terms` the terminals, the last shown first but the window's own last,
+`oldfiles` the files edited before that are still there, `grep_string`
 the lines of those files holding the word under the cursor, or with `visual` the
 last Visual text on one line, as it is ('ignorecase' alone decides the case), by
 file and line. In Visual mode, map it, as `"Space g" = "picker grep_string
@@ -1190,6 +1195,8 @@ regex typed come, Enter beeps rather than open an earlier regex's hit. One in
 error leaves the earlier hits listed and says why. Beside the list, or under it
 in a narrow picker, the selected item's file shows: its buffer as it is, or the
 start of the file once the selection rests on it, a hit's line in the middle.
+A terminal shows its last rows and follows its output, but one in
+Terminal-Normal stays as it is browsed.
 For `grep_string` and `live_grep` it lights the matches of the search listed, in
 place of those of 'hlsearch', and for no source the uses of the word under the
 cursor. Hits are of the files as saved, so in a buffer that differs from its

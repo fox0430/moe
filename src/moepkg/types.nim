@@ -254,6 +254,10 @@ type
       # split opened from it, as Vim's w_alt_fnum: what `:b #` goes to. A split
       # starts from the alternate or the tab of the window split. Unassigned when
       # there is none; may name a deleted buffer.
+    leftTabs*: seq[BufferId]
+      # The tabs the window left, the last one first: what `:tgterm` goes by. A
+      # split starts with its origin's, terminals aside. May name deleted
+      # buffers.
     jumps*: JumpListState
       # The window's own Ctrl-o / Ctrl-i list, as Vim's w_jumplist: a split
       # starts with a copy of its origin's.
@@ -1238,12 +1242,14 @@ type
     ## Where a window last stood in a buffer (Vim's wininfo). A closed window's
     ## entry has no `window`, nor does one `saved` by the last session. A
     ## returning window takes only the line; the column is for the next session,
-    ## and comes back from a saved entry.
+    ## and comes back from a saved entry. `:tgterm` takes the column and `view`.
     window*: EditorWindow
     bufferId*: BufferId
       ## The text the line is in: a buffer, or a session's Terminal-Normal copy.
     line*: int
     column*: int
+    view*: Option[ViewState] # What `window` showed of the text
+    detached*: bool # `view` was scrolled away from the cursor
     saved*: bool
 
   CursorMarksKey* = object
@@ -1411,17 +1417,19 @@ proc moveAcross*(lines: var seq[TabLine], bufferId: BufferId, move: RowMove) =
   for spot in lines.mitems:
     if spot.bufferId == bufferId:
       spot.line = spot.line.moved(move)
+      if spot.view.isSome:
+        moveTopAcross(spot.view.get.topLine, spot.view.get.topWrapOffset, move)
 
 proc setTab*(win: EditorWindow, buf: TextBuffer) {.inline.} =
   ## Move the window to another tab: view and identity change together. The
-  ## caller updates `alternateBufferId` first.
+  ## caller records the tab left first (`noteTabLeft`).
   win.viewBuffer = buf
   win.tabBufferId = buf.id
 
 proc retabTo*(win: EditorWindow, buf: TextBuffer) {.inline.} =
   ## Move the tab while a mode holds a view up, for a tab deleted underneath
-  ## one. The mode restores `buf` when it exits. The caller updates
-  ## `alternateBufferId` first.
+  ## one. The mode restores `buf` when it exits. The caller records the tab left
+  ## first (`noteTabLeft`).
   win.tabBufferId = buf.id
 
 proc setView*(win: EditorWindow, buf: TextBuffer) {.inline.} =
@@ -2211,8 +2219,10 @@ proc exitOverlay*(state: EditorState, kind: OverlayKind) =
       state.picker.query = state.input.line.text
       # A resume takes the window it is run in, so the closed one can go.
       state.picker.origin = nil
-      # Nor are the files read for the preview kept: a resume reads again.
+      # Nor is what was read for the preview kept: a resume reads again.
       state.picker.preview.reads = @[]
+      when not defined(moe.embedded):
+        state.picker.preview.terminal = TerminalText()
       state.picker.stopListing()
       dropPreviewMatches()
       # The items and lists are the session's alone from here on.
@@ -2385,7 +2395,7 @@ when not defined(moe.embedded):
     ## the last line: the last line of the text the next refresh makes, counted
     ## before it takes away the rows cut from the top since the last one, so
     ## that it moves the line onto its row.
-    session.grid.scrollbackDropped - session.shownDropped +
+    session.grid.scrollbackDropped - session.text.dropped +
       max(0, session.grid.snapshotLen - 1)
 
 proc jumpHere*(win: EditorWindow): JumpPosition =

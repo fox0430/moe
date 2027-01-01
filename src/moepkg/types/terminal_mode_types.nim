@@ -36,6 +36,18 @@ type
     tsmInput # All keystrokes forwarded to PTY (default)
     tsmNormal # Vim-like scrollback navigation
 
+  TerminalText* = object
+    ## A session's scrollback and screen as text, as they were when it was last
+    ## refreshed.
+    buffer*: TextBuffer
+    dropped*: int
+      ## The grid's `scrollbackDropped` then: the rows dropped since are still
+      ## in `buffer`, at its top.
+    scrollback*: int
+      ## How many rows of `buffer` were scrollback then. Those stay as they
+      ## were; the screen rows below them are replaced.
+    changes*: int ## The grid's `changes` then
+
   TerminalState* = ref object
     pty*: PtyHandle
     grid*: TerminalGrid
@@ -44,17 +56,10 @@ type
     heldQuitKind*: WriteChunkKind
       ## Whether the held Ctrl-\ was typed or replayed. Its budget and what an
       ## interrupt may drop follow the key that held it, not the key after it.
-    needsBufferRefresh*: bool
-    text*: TextBuffer
+    text*: TerminalText
       ## The session's tab, which holds its scrollback and screen as Vim's
-      ## terminal buffer does. Refreshed on entering Terminal-Normal; while the
-      ## job runs it keeps the last refresh.
-    shownDropped*: int
-      ## The grid's `scrollbackDropped` at the last refresh: the rows dropped
-      ## since are still in `text`, at its top.
-    shownScrollback*: int
-      ## How many rows of `text` were scrollback at the last refresh. Those stay
-      ## as they were; the screen rows below them are replaced.
+      ## terminal buffer does. Refreshed on entering Terminal-Normal only; else
+      ## it keeps the last refresh.
     inTerminalNormal*: bool
       ## Terminal-Normal: every window on the session browses `text` and keys
       ## no longer go to the job. Vim's per-buffer tl_normal_mode.

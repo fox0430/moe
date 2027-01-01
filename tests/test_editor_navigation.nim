@@ -397,7 +397,6 @@ suite "editor_navigation - switchToBufferByIndex, as the jumps switch":
         grid: newTerminalGrid(80, 24),
         exitCode: none(int),
         waitingForCtrlN: false,
-        needsBufferRefresh: false,
       )
       e.terminalStates[termBuf.id] = term
       discard e.moveWindowToTab(e.activeWindow, termBuf)

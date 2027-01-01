@@ -87,7 +87,7 @@ proc showCommandOutput*(
       # Covered windows only move their tab, so leaving the viewer shows the new
       # output rather than the deleted one.
       editor.redirectWindowsFromBuffer(stale, outputBuffer)
-      editor.moveAlternates(stale.id, outputBuffer)
+      editor.moveLeftTabs(stale.id, outputBuffer)
       editor.state.commandOutputBufferId = outputBuffer.id
     else:
       # The window is gone but its buffer is still listed; drop it, or every
@@ -106,7 +106,7 @@ proc showCommandOutput*(
     editor.notify("Failed to open output window: " & splitResult.error, nlError)
     return false
   if replaced.isSome:
-    editor.moveAlternates(replaced.get, outputBuffer)
+    editor.moveLeftTabs(replaced.get, outputBuffer)
   editor.state.commandOutputBufferId = outputBuffer.id
   editor.enforceModePolicy()
   true
