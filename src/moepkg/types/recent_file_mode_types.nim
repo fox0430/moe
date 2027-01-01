@@ -17,19 +17,14 @@
 #                                                                              #
 #[############################################################################]#
 
-## Lightweight type definitions for Recent File mode.
+## Lightweight type definitions for the recent files.
 ##
 ## Split out from `recent_file_mode` so modules that only need its State type
-## (notably `types` and its importers) do not transitively pull in `picker/nav`
-## via the full `recent_file_mode` module.
-
-import list_viewer_types
-export list_viewer_types
+## (notably `types` and its importers) do not pull in the full module.
 
 type
   RecentFileEntry* = object
     path*: string
 
-  RecentFileModeState* = ref object of ListViewer[RecentFileEntry]
-    ## items (recent file entries)/selectedIndex/waitingForG are
-    ## inherited from ListViewer.
+  RecentFileModeState* = ref object ## The listed files. The one chosen is the cursor's.
+    items*: seq[RecentFileEntry]

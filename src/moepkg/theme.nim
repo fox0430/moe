@@ -193,7 +193,7 @@ const DefaultColors*: ThemeColors = withPickerLinks(
     EditorColorPairIndex.statusLineDiffViewerModeInactive:
       makeColorPair("#c0c5d0", "#3e4480"),
 
-    # Status line - Recent file mode
+    # Status line - Recent files
     EditorColorPairIndex.statusLineRecentFileMode: makeColorPair("#ffffff", "#61afef"),
     EditorColorPairIndex.statusLineRecentFileModeLabel:
       makeColorPair("#000000", "#ffffff"),
@@ -615,7 +615,7 @@ const LightColors*: ThemeColors = withPickerLinks(
       EditorColorPairIndex.statusLineDiffViewerModeInactive:
         makeColorPair("#000000", "#a8a854"),
 
-      # Status line - Recent file mode
+      # Status line - Recent files
       EditorColorPairIndex.statusLineRecentFileMode: makeColorPair("#ffffff", "#8a8a8a"),
       EditorColorPairIndex.statusLineRecentFileModeLabel:
         makeColorPair("#ffffff", "#0067c0"),

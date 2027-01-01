@@ -1119,17 +1119,8 @@ const PickerNormalCommands*: HelpGroup = HelpGroup(
 
 const RecentFileModeCommands*: HelpGroup = HelpGroup(
   entries: @[
-    HelpEntry(syntax: "j or Down", description: "Move selection down"),
-    HelpEntry(syntax: "k or Up", description: "Move selection up"),
-    HelpEntry(syntax: "Ctrl-j", description: "Move selection down"),
-    HelpEntry(syntax: "Ctrl-n", description: "Move selection down"),
-    HelpEntry(syntax: "Ctrl-p", description: "Move selection up"),
-    HelpEntry(syntax: "gg", description: "Move to the first file"),
-    HelpEntry(syntax: "G", description: "Move to the last file"),
-    HelpEntry(syntax: "Ctrl-d", description: "Half page down"),
-    HelpEntry(syntax: "Ctrl-u", description: "Half page up"),
-    HelpEntry(syntax: "Enter", description: "Open the selected file"),
-    HelpEntry(syntax: ":", description: "Enter command mode"),
+    HelpEntry(syntax: "Enter", description: "Open the file under the cursor"),
+    HelpEntry(syntax: "q", description: "Close the recent files"),
   ]
 )
 
@@ -1324,8 +1315,10 @@ proc renderLogViewerModeSection*(): seq[HelpLine] {.compileTime.} =
     textLine("") & renderGroup(LogViewerModeCommands)
 
 proc renderRecentFileModeSection*(): seq[HelpLine] {.compileTime.} =
-  ## The "# Recent file mode" section body.
-  renderGroup(RecentFileModeCommands)
+  ## The "# Recent files" section body.
+  prose(
+    "The recent files are listed in Normal mode, so its keys work there too, except for:"
+  ) & textLine("") & renderGroup(RecentFileModeCommands)
 
 proc renderDebugModeSection*(): seq[HelpLine] {.compileTime.} =
   ## The "# Debug mode" section body.

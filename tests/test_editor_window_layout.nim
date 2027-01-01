@@ -353,7 +353,7 @@ suite "calculateSidebarWidth":
     let e = createTestEditor()
     e.state.showSidebar = true
     let win = e.activeWindow
-    win.mode = EditorMode.RecentFile
+    win.mode = EditorMode.Debug
     let width = e.calculateSidebarWidth(win)
     check width == 0
 
@@ -399,7 +399,7 @@ suite "calculateScrollbarWidth":
     e.state.scrollbar = true
     e.state.scrollbarWidth = 1
     let win = e.activeWindow
-    win.mode = EditorMode.RecentFile
+    win.mode = EditorMode.Debug
     let width = e.calculateScrollbarWidth(win)
     check width == 0
 

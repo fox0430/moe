@@ -39,8 +39,8 @@ when not defined(moe.embedded):
 import
   ../[
     render_utils, types, buffer, modes, key_bindings, keybind_config, filer, filetree,
-    recent_file_mode, command_line, insert_record, wanted_column, visual_block,
-    fold_open, auto_pair, search_ops,
+    command_line, insert_record, wanted_column, visual_block, fold_open, auto_pair,
+    search_ops,
   ]
 
 when not defined(moe.embedded):
@@ -947,30 +947,6 @@ proc handleConfigMode*(
   of cmrError:
     return HandlerResult(kind: hrError, errorMessage: r.errorMessage)
 
-proc handleRecentFileMode*(
-    manager: HandlerManager,
-    state: RecentFileModeState,
-    viewportHeight: int,
-    keyCombo: KeyCombo,
-): HandlerResult =
-  ## Handle Recent File mode input
-  let r = handleRecentFileModeKey(state, viewportHeight, keyCombo)
-  case r.kind
-  of rfmrHandled:
-    return HandlerResult(
-      kind: hrHandled, modeTransition: r.modeTransition, statusMessage: ""
-    )
-  of rfmrOpenFile:
-    return HandlerResult(kind: hrRecentFileOpenFile, recentFilePath: r.filePath)
-  of rfmrEnterCommand:
-    return HandlerResult(
-      kind: hrHandled, overlayTransition: some(okCommand), statusMessage: ""
-    )
-  of rfmrUnhandled:
-    return HandlerResult(kind: hrUnhandled)
-  of rfmrError:
-    return HandlerResult(kind: hrError, errorMessage: r.errorMessage)
-
 when not defined(moe.embedded):
   proc handleTerminalMode*(
       manager: HandlerManager,
@@ -1084,8 +1060,7 @@ proc dispatchSubStateMode*(
       else:
         return
           HandlerResult(kind: hrError, errorMessage: "Terminal state not initialized")
-  of EditorMode.Command, EditorMode.RecentFile, EditorMode.Debug:
+  of EditorMode.Command, EditorMode.Debug:
     # Command: handled via overlay in handler.nim.
-    # RecentFile: requires its own state, handled at a higher level.
     # Debug: handled at a higher level in handler.nim.
     return HandlerResult(kind: hrUnhandled)

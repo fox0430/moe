@@ -216,6 +216,10 @@ const ActionCommands: seq[tuple[name, desc, commandId: string]] = @[
     "recovery.manager.refresh",
   ),
   (
+    "recent-file-select", "Open the file under the cursor in the recent files",
+    "recent.file.select",
+  ),
+  (
     "diff-viewer-toggle-view", "Toggle unified/side-by-side in the diff viewer",
     "diff.viewer.toggle.view",
   ),

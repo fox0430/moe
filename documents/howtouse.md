@@ -19,7 +19,7 @@
 - [Bookmark Manager](#bookmark-manager)
 - [Document Symbol Mode](#document-symbol-mode)
 - [Log Viewer](#log-viewer)
-- [Recent File Mode](#recent-file-mode)
+- [Recent Files](#recent-files)
 - [Debug Mode](#debug-mode)
 - [Terminal Mode](#terminal-mode)
 - [Configuration Mode](#configuration-mode)
@@ -835,28 +835,22 @@ for:
 </details>
 
 
-## Recent file mode
+## Recent files
 
 <details open>
-  <summary>Recent File Selector</summary>
+  <summary>Recent Files</summary>
 
-Open the recent file selector with `:recent` (Linux only). Lists the files
-recorded by the desktop `recently-used.xbel` database.
+Open the recent files with `:recent` (Linux only). Lists the files recorded by
+the desktop `recently-used.xbel` database.
+
+The list is a read-only buffer in Normal mode, so the Normal mode keys (motions,
+counts, searches, Visual mode, yanking) work there too, except for:
 
 <!-- AUTO-GEN:start RecentFileMode -->
 | Keys | Description |
 |:---|:---|
-| <kbd>**j**</kbd> OR <kbd>**Down**</kbd> | Move selection down |
-| <kbd>**k**</kbd> OR <kbd>**Up**</kbd> | Move selection up |
-| <kbd>**Ctrl**</kbd> <kbd>**j**</kbd> | Move selection down |
-| <kbd>**Ctrl**</kbd> <kbd>**n**</kbd> | Move selection down |
-| <kbd>**Ctrl**</kbd> <kbd>**p**</kbd> | Move selection up |
-| <kbd>**g**</kbd> <kbd>**g**</kbd> | Move to the first file |
-| <kbd>**G**</kbd> | Move to the last file |
-| <kbd>**Ctrl**</kbd> <kbd>**d**</kbd> | Half page down |
-| <kbd>**Ctrl**</kbd> <kbd>**u**</kbd> | Half page up |
-| <kbd>**Enter**</kbd> | Open the selected file |
-| <kbd>**:**</kbd> | Enter command mode |
+| <kbd>**Enter**</kbd> | Open the file under the cursor |
+| <kbd>**q**</kbd> | Close the recent files |
 <!-- AUTO-GEN:end RecentFileMode -->
 
 </details>
@@ -1088,7 +1082,7 @@ a `!`, each of them writes the settings in use without looking at the file.
 | `putconfigfile!` | Write the settings to the configuration file, dropping what changed in it outside |
 | `moerc` | Open the configuration file (moerc.toml) for editing |
 | `quickrun` | Quick run |
-| `recent` | Open recent file selection mode (Only supported on Linux) |
+| `recent` | Open the recent files (Only supported on Linux) |
 | `backup` | Open backup file manager |
 | `recover` | Open crash recovery manager |
 | `recover!` | List every preserved copy, not only the current file's |

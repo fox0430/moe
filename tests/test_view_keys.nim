@@ -23,6 +23,9 @@
 import
   std/[algorithm, unittest, json, options, os, sequtils, strutils, tables, tempfiles]
 
+when defined(posix):
+  from std/posix import getuid
+
 import pkg/[parsetoml, results]
 
 import
@@ -1061,6 +1064,115 @@ suite "The bookmark manager in Normal mode":
       check e.state.statusMessage == "Not in the bookmark manager"
     check first.bookmarks.len == 1
 
+suite "The recent files in Normal mode":
+  setup:
+    let
+      home = createTempDir("moe_view_keys_recent", "")
+      origHome = getEnv("HOME")
+    var paths: seq[string]
+    for name in ["alpha", "beta", "gone", "gamma"]:
+      paths.add home / name & ".txt"
+      if name != "gone":
+        writeFile(paths[^1], name & "\n")
+    createDir(home / ".local" / "share")
+    writeFile(
+      home / ".local" / "share" / "recently-used.xbel",
+      paths.mapIt("<bookmark href=\"file://" & it & "\">").join("\n"),
+    )
+    let
+      e = editorOnText()
+      file {.used.} = e.activeBuffer
+      windows {.used.} = e.windowManager.windows.len
+    putEnv("HOME", home)
+    discard e.processResult(HandlerResult(kind: hrRecentFile), e.activeBuffer)
+    let
+      win = e.activeWindow
+      listing {.used.} = e.activeBuffer
+    require win.modeState.kind == mskRecentFile
+    require e.state.mode == EditorMode.Normal
+    require listing.text == paths
+
+  teardown:
+    putEnv("HOME", origHome)
+    removeDir(home)
+
+  test "Normal's keys move with a count, search, select and yank":
+    e.press("2 j $")
+    check e.cursor.line == 2
+    check e.cursor.column > 0
+    e.press("0 V k y")
+    check e.state.registers.getNoNamedRegister().getLines == paths[1 .. 2]
+    e.press("g g / g a m m a Enter")
+    check e.cursor.line == 3
+    for keys in ["d d", "x", "i", "p"]:
+      e.press(keys)
+      check e.state.mode == EditorMode.Normal
+    check listing.text == paths
+
+  test "the status line names it RECENT":
+    check e.statusModeLabel == "RECENT"
+    check win.windowName == "[RECENT]"
+
+  test "Enter opens the file under the cursor in place of the list":
+    e.press("j $ Enter")
+    check e.windowManager.windows.len == windows
+    check e.activeWindow.modeState.kind == mskNone
+    check e.activeBuffer.fullPathString == paths[1]
+    check e.state.mode == EditorMode.Normal
+    check e.state.statusMessage == "Opened: " & paths[1]
+    e.press("C-o")
+    check e.activeBuffer == file
+
+  test "Enter on a missing file fails and keeps the list":
+    e.press("2 j Enter")
+    check e.state.statusMessage == "File not found: " & paths[2]
+    check e.windowManager.windows.len == windows + 1
+    check e.activeBuffer == listing
+
+  test "Enter takes no count":
+    e.press("2 Enter")
+    check e.state.statusMessage == "A select count is not supported"
+    check e.activeBuffer == listing
+
+  test "on a closed fold Enter opens the row shown for it":
+    e.press("g g V j z f j k Enter")
+    check e.activeBuffer.fullPathString == paths[0]
+
+  test "q closes it, and Escape does not":
+    e.press("Escape")
+    check e.activeBuffer == listing
+    e.press("q")
+    check e.activeBuffer == file
+    check e.windowManager.windows.len == windows
+
+  test "its command fails elsewhere":
+    e.press("q")
+    check e.keyRouter.registry.addRuntimeMapping(
+      EditorMode.Normal, "K", "recent-file-select"
+    ).len == 0
+    e.press("K")
+    check e.state.statusMessage == "Not in the recent files"
+
+  test "with no files it says so, and Enter fails":
+    e.press("q")
+    removeFile(home / ".local" / "share" / "recently-used.xbel")
+    discard e.processResult(HandlerResult(kind: hrRecentFile), e.activeBuffer)
+    check e.state.statusMessage == "No recent files"
+    e.press("Enter")
+    check e.state.statusMessage == "No file under the cursor"
+    check e.activeWindow.modeState.kind == mskRecentFile
+
+  test "with files that cannot be read it fails, and opens no list":
+    when defined(posix):
+      if getuid() != 0: # Root reads it anyway.
+        e.press("q")
+        let recorded = home / ".local" / "share" / "recently-used.xbel"
+        setFilePermissions(recorded, {})
+        discard e.processResult(HandlerResult(kind: hrRecentFile), e.activeBuffer)
+        check e.state.statusMessage.startsWith("Error: ")
+        check recorded in e.state.statusMessage
+        check e.activeBuffer == file
+
 suite "The backup manager in Normal mode":
   setup:
     let
@@ -1438,7 +1550,7 @@ suite "[KeyMapping.Help]":
         @["Normal", "Insert", "Replace", "Visual"],
         @[
           "help", "logviewer", "buffermanager", "bookmarkmanager", "backupmanager",
-          "recoverymanager",
+          "recoverymanager", "recentfile",
         ],
       ]
     )
@@ -1452,6 +1564,7 @@ suite "[KeyMapping.Help]":
       e.commandLineParser.aliases.del "bookmarks"
       e.commandLineParser.aliases.del "backup"
       e.commandLineParser.aliases.del "recover"
+      e.commandLineParser.aliases.del "recent"
       let file = e.activeBuffer
       if mode == "Insert":
         e.press("3 i x")

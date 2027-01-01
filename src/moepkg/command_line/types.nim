@@ -84,7 +84,7 @@ type
     claBufferManager # :buffers, :ls (open buffer manager)
     claBackupManager # :backup (open backup manager)
     claRecoveryManager # :recover (open crash recovery manager)
-    claRecentFile # :recent (open recent file selection mode)
+    claRecentFile # :recent (open the recent files)
     claClearSearchHighlight # :nohlsearch (clear search highlighting)
     claShellCommand # :! (execute shell command)
     claFilter # :{range}! (filter lines through a command)

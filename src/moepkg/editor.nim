@@ -44,7 +44,6 @@ import
   editor_buffers,
   editor_window_tab,
   editor_mode,
-  viewer_mode,
   editor_reload,
   editor_hooks,
   editor_command_output,
@@ -55,9 +54,9 @@ import
 
 import
   render_utils, git_conflict, logger, config_loader, search_utils, hover_popup,
-  notification_popup, command_completion, recent_file_mode, registers, persist,
-  command_line, command_config, key_router, config, window_manager, lsp_integration,
-  recovery_notice, config_sources, path_key
+  notification_popup, command_completion, registers, persist, command_line,
+  command_config, key_router, config, window_manager, lsp_integration, recovery_notice,
+  config_sources, path_key
 
 import command_line_commands
 import command_handlers/handler_manager
@@ -370,16 +369,3 @@ proc newEditor*(): Editor =
   # Load TOML configuration
   let loaded = loadConfigSources()
   result = newEditor(loaded.config, loaded.vr, loaded.sources)
-
-proc enterRecentFileMode*(e: Editor): Result[void, string] =
-  ## Enter Recent File mode in a vertical split window
-  let state = newRecentFileModeState()
-  let loadResult = state.loadRecentFiles()
-  if loadResult.isErr:
-    return err(loadResult.error)
-  e.enterViewerMode(
-    mskRecentFile,
-    ModeState(kind: mskRecentFile, recentFile: state),
-    state.createRecentFileTextBuffer(),
-    vpVSplit,
-  )

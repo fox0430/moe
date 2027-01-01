@@ -62,9 +62,10 @@ C-c = "mode_switch normal"
 C-c = "Escape"
 
 # The help, the log viewer, the buffer manager, the bookmark manager, the backup
-# manager, its diff viewer and the recovery manager are shown in Normal mode, so
-# the [Normal] mappings work there too. [Help], [LogViewer], [BufferManager],
-# [BookmarkManager], [BackupManager], [DiffViewer] and [RecoveryManager] apply to
-# Normal mode in that viewer only, and override them:
+# manager, its diff viewer, the recovery manager and the recent files are shown
+# in Normal mode, so the [Normal] mappings work there too. [Help], [LogViewer],
+# [BufferManager], [BookmarkManager], [BackupManager], [DiffViewer],
+# [RecoveryManager] and [RecentFile] apply to Normal mode in that viewer only, and
+# override them:
 # [Help]
 # C-c = "viewer-quit"

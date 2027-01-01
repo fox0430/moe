@@ -119,9 +119,9 @@ type
     hrDiffViewerQuit # Go back from the diff viewer to the backup manager
     hrDiffViewerToggleView # Toggle unified/side-by-side in diff viewer
     hrDiffViewerToggleWord # Toggle word highlight in diff viewer
-    hrRecentFile # Enter recent file selection mode
-    hrRecentFileOpenFile # Open file from recent file mode
-    hrRecentFileQuit # Quit recent file mode
+    hrRecentFile # Open the recent files
+    hrRecentFileOpenFile # Open a file from the recent files
+    hrRecentFileQuit # Close the recent files
     hrNextWindow # Move to next window
     hrPrevWindow # Move to previous window
     hrMoveWindowLeft # Move to the window on the left

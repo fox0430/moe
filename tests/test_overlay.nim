@@ -204,13 +204,13 @@ suite "Overlay - enterSearchOverlay":
 
     check state.input.search.hlsearchTempDisabled
 
-  test "Preserves RecentFile as base mode":
+  test "Preserves Debug as base mode":
     let state = createTestState()
-    state.mode = EditorMode.RecentFile
+    state.mode = EditorMode.Debug
     state.enterSearchOverlay(Forward)
 
-    check state.mode == EditorMode.RecentFile
-    check state.baseMode == EditorMode.RecentFile
+    check state.mode == EditorMode.Debug
+    check state.baseMode == EditorMode.Debug
     check state.isSearchOverlay == true
 
 suite "Overlay - enterRenameOverlay":
@@ -348,11 +348,11 @@ suite "Overlay - baseMode":
 
   test "Returns base mode when search overlay is active":
     let state = createTestState()
-    state.mode = EditorMode.RecentFile
+    state.mode = EditorMode.Debug
     state.enterSearchOverlay(Forward)
 
-    check state.mode == EditorMode.RecentFile
-    check state.baseMode == EditorMode.RecentFile
+    check state.mode == EditorMode.Debug
+    check state.baseMode == EditorMode.Debug
 
   test "Returns base mode when rename overlay is active":
     let state = createTestState()
@@ -411,20 +411,20 @@ suite "Overlay - mode transitions":
     check state.mode == EditorMode.Normal
     check state.hasOverlay == false
 
-  test "RecentFile -> Search -> RecentFile":
+  test "Debug -> Search -> Debug":
     let state = createTestState()
-    state.mode = EditorMode.RecentFile
+    state.mode = EditorMode.Debug
 
-    # Enter search overlay from RecentFile
+    # Enter search overlay from Debug
     state.enterSearchOverlay(Backward)
-    check state.mode == EditorMode.RecentFile
-    check state.baseMode == EditorMode.RecentFile
+    check state.mode == EditorMode.Debug
+    check state.baseMode == EditorMode.Debug
     check state.hasOverlay == true
     check state.isSearchOverlay == true
 
-    # Exit overlay - should return to RecentFile
+    # Exit overlay - should return to Debug
     state.exitOverlay(okSearch)
-    check state.mode == EditorMode.RecentFile
+    check state.mode == EditorMode.Debug
     check state.hasOverlay == false
 
   test "Normal -> Rename -> Normal":
@@ -515,8 +515,8 @@ suite "Overlay - special mode transitions":
     state.mode = state.previousMode
     check state.mode == EditorMode.Filer
 
-  test "Normal -> Command -> RecentFile (simulated)":
-    ## Simulates: Normal mode, enter :recent, then enter RecentFile mode
+  test "Normal -> Command -> Debug (simulated)":
+    ## Simulates: Normal mode, enter :debug, then enter Debug mode
     let state = createTestState()
     state.mode = EditorMode.Normal
 
@@ -524,25 +524,25 @@ suite "Overlay - special mode transitions":
     let baseModeBeforeOverlay = state.baseMode
     state.exitOverlay(okCommand)
     state.previousMode = baseModeBeforeOverlay
-    state.mode = EditorMode.RecentFile
+    state.mode = EditorMode.Debug
 
-    check state.mode == EditorMode.RecentFile
+    check state.mode == EditorMode.Debug
     check state.previousMode == EditorMode.Normal
 
-  test "RecentFile -> Search -> RecentFile (simulated)":
-    ## Simulates: RecentFile mode, search with /, then cancel search
+  test "Debug -> Search -> Debug (simulated)":
+    ## Simulates: Debug mode, search with /, then cancel search
     let state = createTestState()
-    state.mode = EditorMode.RecentFile
+    state.mode = EditorMode.Debug
 
     # Enter search overlay
     state.enterSearchOverlay(Forward)
-    check state.mode == EditorMode.RecentFile
-    check state.baseMode == EditorMode.RecentFile
+    check state.mode == EditorMode.Debug
+    check state.baseMode == EditorMode.Debug
     check state.isSearchOverlay == true
 
-    # Cancel search (ESC) - should return to RecentFile
+    # Cancel search (ESC) - should return to Debug
     state.exitOverlay(okSearch)
-    check state.mode == EditorMode.RecentFile
+    check state.mode == EditorMode.Debug
     check state.hasOverlay == false
 
   test "Normal -> Command -> Normal (after :e command, simulated)":
