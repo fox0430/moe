@@ -165,20 +165,14 @@ In the sidebar, bookmark markers take priority over git/session change indicator
 
 ### Bookmark Manager
 
-`:bookmarks` opens an interactive Bookmark Manager mode that lists all bookmarks across all open buffers.
+`:bookmarks` lists all bookmarks across all open buffers. The list is a read-only buffer in Normal mode, so the Normal mode keys work there too, except for:
 
 | Keys | Description |
 |---|---|
-| `j` / `Down` | Move selection down |
-| `k` / `Up` | Move selection up |
-| `Enter` | Jump to selected bookmark |
-| `D` | Delete selected bookmark |
-| `gg` | Move to first entry |
-| `G` | Move to last entry |
-| `Ctrl+d` | Half page down |
-| `Ctrl+u` | Half page up |
+| `Enter` | Jump to the bookmark under the cursor |
+| `D` / `g m m` | Delete the bookmark under the cursor |
+| `g m n` / `g m p` / `g m c` | Not available here |
 | `q` / `Escape` | Close Bookmark Manager |
-| `:` | Enter command mode |
 
 ## FileTree
 
@@ -223,7 +217,7 @@ The `:map` family expands the right-hand side recursively, like Vim's `:map` (a 
 
 The right-hand side can be a command name, a command with arguments (`<command> <args...>`), a key sequence, a mode switch (`mode_switch <mode>`), or an overlay switch (`overlay_switch command|search|rename`). For example, `:nmap C-e mode_switch insert` makes Ctrl-E enter Insert mode. The same forms are accepted in the `[KeyMapping]` config section. One difference: in the `:map` family, a right-hand side that starts with a Vim-style `:` command name (`w`, `x`, `bd`, ..., the [aliases](configfile.md#command-mode-command-aliases) except `saveall`) is a key sequence, as in Vim, so `:nnoremap Q w` moves by a word and `:nnoremap C-s :w<CR>` runs `:w`. In `[KeyMapping]` these names run the `:` command. moe's own command names such as `save` and `undo` are commands in both.
 
-Mappings are session-only and are not persisted across restarts. For persistent key mappings, use the `[KeyMapping]` section in `moerc.toml`, or the dedicated `keybindings.toml` file (same entry format, with the mode tables at the top level). When `moerc.toml` or `keybindings.toml` changes (`liveReloadOfConf` watches them for external changes), the key mappings are re-applied from the config — the configuration is authoritative, so removed entries take effect and any session-only `:nmap`/`:map` mappings are reset. A change to the theme file in use alone only rereads its colors. Use `[KeyMapping.All]` to apply mappings to all modes at once, `[KeyMapping.VisualAll]` for all visual modes, mode-specific sections like `[KeyMapping.Normal]`, `[KeyMapping.Visual]`, `[KeyMapping.VisualLine]`, `[KeyMapping.VisualBlock]` for individual modes, or special mode sections like `[KeyMapping.Filer]`, `[KeyMapping.BackupManager]`, `[KeyMapping.Terminal]`, etc. `[KeyMapping.Help]`, `[KeyMapping.LogViewer]` and `[KeyMapping.BufferManager]` apply to Normal mode in that viewer only. See [configfile.md](configfile.md#keymapping-table) and [configfile.md](configfile.md#keybindingstoml-dedicated-keymap-file).
+Mappings are session-only and are not persisted across restarts. For persistent key mappings, use the `[KeyMapping]` section in `moerc.toml`, or the dedicated `keybindings.toml` file (same entry format, with the mode tables at the top level). When `moerc.toml` or `keybindings.toml` changes (`liveReloadOfConf` watches them for external changes), the key mappings are re-applied from the config — the configuration is authoritative, so removed entries take effect and any session-only `:nmap`/`:map` mappings are reset. A change to the theme file in use alone only rereads its colors. Use `[KeyMapping.All]` to apply mappings to all modes at once, `[KeyMapping.VisualAll]` for all visual modes, mode-specific sections like `[KeyMapping.Normal]`, `[KeyMapping.Visual]`, `[KeyMapping.VisualLine]`, `[KeyMapping.VisualBlock]` for individual modes, or special mode sections like `[KeyMapping.Filer]`, `[KeyMapping.BackupManager]`, `[KeyMapping.Terminal]`, etc. `[KeyMapping.Help]`, `[KeyMapping.LogViewer]`, `[KeyMapping.BufferManager]` and `[KeyMapping.BookmarkManager]` apply to Normal mode in that viewer only. See [configfile.md](configfile.md#keymapping-table) and [configfile.md](configfile.md#keybindingstoml-dedicated-keymap-file).
 
 Key notation supports regular keys (`a`, `j`), modifier keys (`C-s`, `M-x`), special keys (`Escape`, `Enter`, `Tab`, `F1`-`F12`), and multi-key sequences in both space-separated (`j j`) and Vim-style concatenated (`jj`) notation. Vim's notation (`<leader>`, `<C-w>`, `<CR>`) works on both sides: a right-hand side with a `<...>` key in it is read as Vim reads it, a space included, so `:nnoremap <leader>w :w<CR>` and `:inoremap jk <Esc>` work as in Vim, and `<Nop>` maps a key to nothing.
 

@@ -668,7 +668,7 @@ The legacy mode name `quickrun` (the QuickRun mode no longer exists) is still ac
 
 Special mode sections (`Filer`, `BackupManager`, `RecoveryManager`, `DiffViewer`, `Config`, `References`, `DocumentSymbol`, `CallHierarchy`, `RecentFile`, `Debug`, `Terminal`) apply mappings to the corresponding special mode and override `All`.
 
-The help, the log viewer and the buffer manager are shown in Normal mode, so the keys of `[KeyMapping.Normal]` and `[KeyMapping.All]` work there too. `[KeyMapping.Help]`, `[KeyMapping.LogViewer]` and `[KeyMapping.BufferManager]` apply to Normal mode in that viewer only, as Vim's `<buffer>` mappings do, and override both. The viewers' own keys, `q`, `{` and `}` in the help, `q` and `r` in the log viewer, and `q`, `Escape`, `Enter`, `o` and `D` in the buffer manager, also override both; only the viewer's own section changes them. A `noremap` key sequence, the default, reaches the viewer's own keys only from the viewer's own section: `"C-c" = "Escape"` in `[KeyMapping.All]` does not close the buffer manager, but in `[KeyMapping.BufferManager]` it does.
+The help, the log viewer, the buffer manager and the bookmark manager are shown in Normal mode, so the keys of `[KeyMapping.Normal]` and `[KeyMapping.All]` work there too. `[KeyMapping.Help]`, `[KeyMapping.LogViewer]`, `[KeyMapping.BufferManager]` and `[KeyMapping.BookmarkManager]` apply to Normal mode in that viewer only, as Vim's `<buffer>` mappings do, and override both. The viewers' own keys, `q`, `{` and `}` in the help, `q` and `r` in the log viewer, `q`, `Escape`, `Enter`, `o` and `D` in the buffer manager, and `q`, `Escape`, `Enter` and `D` in the bookmark manager, also override both; only the viewer's own section changes them. A `noremap` key sequence, the default, reaches the viewer's own keys only from the viewer's own section: `"C-c" = "Escape"` in `[KeyMapping.All]` does not close the buffer manager, but in `[KeyMapping.BufferManager]` it does.
 
 `[KeyMapping.Command]` applies to every line you type into, as Vim's `cmap` does: the `:` command line, the `/` and `?` search line, and the LSP rename prompt.
 
@@ -763,6 +763,10 @@ It only saves you from writing the key in every mapping. Like the mappings, it i
 
 # Normal mode in the buffer manager only
 [KeyMapping.BufferManager]
+"C-c" = "viewer-quit"
+
+# Normal mode in the bookmark manager only
+[KeyMapping.BookmarkManager]
 "C-c" = "viewer-quit"
 ```
 
@@ -1027,6 +1031,13 @@ In a visual mode, `switch-to-visual`, `switch-to-visual-line` and `switch-to-vis
 |:----|:----|
 | buffer-manager-select | Open the buffer under the cursor in the buffer manager |
 | buffer-manager-delete | Delete the buffer under the cursor in the buffer manager |
+
+##### Bookmark manager
+
+| Command | Description |
+|:----|:----|
+| bookmark-manager-select | Jump to the bookmark under the cursor in the bookmark manager |
+| bookmark-manager-delete | Delete the bookmark under the cursor in the bookmark manager |
 
 ##### Log viewer
 
@@ -2610,9 +2621,9 @@ italic, and `declaration` and `definition` in bold. The others change nothing.
 | statusLineBufferManagerMode | Status line in the buffer manager (active) |
 | statusLineBufferManagerModeLabel | Status line mode label in the buffer manager |
 | statusLineBufferManagerModeInactive | Status line in the buffer manager (inactive) |
-| statusLineBookmarkManagerMode | Status line in Bookmark manager mode (active) |
-| statusLineBookmarkManagerModeLabel | Status line mode label in Bookmark manager mode |
-| statusLineBookmarkManagerModeInactive | Status line in Bookmark manager mode (inactive) |
+| statusLineBookmarkManagerMode | Status line in the bookmark manager (active) |
+| statusLineBookmarkManagerModeLabel | Status line mode label in the bookmark manager |
+| statusLineBookmarkManagerModeInactive | Status line in the bookmark manager (inactive) |
 | statusLineBackupManagerMode | Status line in Backup manager mode (active) |
 | statusLineBackupManagerModeLabel | Status line mode label in Backup manager mode |
 | statusLineBackupManagerModeInactive | Status line in Backup manager mode (inactive) |

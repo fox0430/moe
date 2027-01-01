@@ -25,14 +25,14 @@ import std/unittest
 
 import
   ../src/moepkg/[
-    key_bindings, backup_manager, bookmark_manager, callhierarchy_viewer, diff_viewer,
+    key_bindings, backup_manager, callhierarchy_viewer, diff_viewer,
     documentsymbol_viewer, references_viewer, recent_file_mode, recovery_manager,
   ]
 import
   ../src/moepkg/command_handlers/[
-    backup_manager_handler, bookmark_manager_handler, callhierarchy_handler,
-    diff_viewer_handler, documentsymbol_handler, references_handler,
-    recent_file_mode_handler, recovery_manager_handler,
+    backup_manager_handler, callhierarchy_handler, diff_viewer_handler,
+    documentsymbol_handler, references_handler, recent_file_mode_handler,
+    recovery_manager_handler,
   ]
 
 const
@@ -75,13 +75,6 @@ suite "list-style mode handlers pass keys to the shared list navigation":
       newBackupManagerState(),
       handleBackupManagerModeKey,
       backup_manager_handler.bkmrHandled,
-    )
-
-  test "Bookmark Manager":
-    checkListNavWiring(
-      newBookmarkManagerState(),
-      handleBookmarkManagerModeKey,
-      bookmark_manager_handler.bkmrHandled,
     )
 
   test "Recovery Manager":

@@ -20,16 +20,15 @@
 ## Bookmark Manager module
 ## Provides a UI for viewing and managing bookmarks across all open buffers
 
-import std/[options, sequtils]
+import std/[options, sequtils, strutils]
 
-import buffer/core, list_viewer, unicode_utils
+import buffer/core, unicode_utils
 import types/bookmark_manager_types
 
 export bookmark_manager_types
-export list_viewer
 
 proc newBookmarkManagerState*(): BookmarkManagerState =
-  BookmarkManagerState(items: @[], selectedIndex: 0)
+  BookmarkManagerState()
 
 proc bookmarkEntries*(buffers: seq[TextBuffer]): seq[BookmarkEntry] =
   ## One entry for each bookmark in `buffers`.
@@ -77,8 +76,7 @@ func keptRows(old, now: seq[BookmarkEntry]): seq[int] =
     row = nowRows[^1] + 1
 
 proc setEntries*(state: BookmarkManagerState, entries: seq[BookmarkEntry]) =
-  ## Replace the entries. The selection stays on its bookmark; if that is gone,
-  ## on its row.
+  ## Replace the entries. A bookmark still listed keeps its id.
   let kept = keptRows(state.items, entries)
   var ids = newSeq[int](entries.len)
   for row, was in kept:
@@ -89,37 +87,28 @@ proc setEntries*(state: BookmarkManagerState, entries: seq[BookmarkEntry]) =
       ids[row] = state.lastId
   state.items = entries
   state.ids = ids
-  let row = kept.find(state.selectedIndex)
-  if row >= 0:
-    state.selectedIndex = row
-  state.selectedIndex = clamp(state.selectedIndex, 0, max(0, entries.high))
 
 proc updateEntries*(state: BookmarkManagerState, buffers: seq[TextBuffer]) =
   ## Update the entries by scanning all buffers for bookmarks.
   state.setEntries(bookmarkEntries(buffers))
 
+proc entryAt*(state: BookmarkManagerState, row: int): Option[BookmarkEntry] =
+  if row in 0 ..< state.items.len:
+    some(state.items[row])
+  else:
+    none(BookmarkEntry)
+
 proc formatLine*(entry: BookmarkEntry): string =
-  ## Format a bookmark entry for display
-  let lineNum = $(entry.line + 1)
-  result = "  " & entry.filePath & ":" & lineNum & "  " & entry.text
+  ## Format a bookmark entry for display. The path is sanitized, as a line break
+  ## in it would take a second row.
+  sanitizeForDisplay(entry.filePath) & ":" & $(entry.line + 1) & "  " & entry.text
 
 proc createBookmarkManagerTextBuffer*(state: BookmarkManagerState): TextBuffer =
-  ## Create a TextBuffer from bookmark manager entries for rendering
-  result = state.toListTextBuffer(
-    "-- Bookmark Manager --", formatLine, emptyPlaceholder = "  No bookmarks"
-  )
-  if state.items.len > 0 and state.ids.len == state.items.len:
-    result.rowKeys = @[""] & state.ids.mapIt($it) # The header is no bookmark
-
-proc deleteSelectedBookmark*(state: BookmarkManagerState, buffers: seq[TextBuffer]) =
-  ## Delete the currently selected bookmark; the listing follows the buffers.
-  ## Resolves the buffer by BufferId to survive re-indexing of `buffers`.
-  let entry = state.getSelectedItem()
-  if entry.isSome:
-    let e = entry.get
-    for buf in buffers:
-      if buf.id == e.bufferId:
-        # hasBookmark guard: a stale entry would otherwise re-add via toggle.
-        if buf.hasBookmark(e.line):
-          buf.toggleBookmark(e.line)
-        break
+  ## Create a TextBuffer from bookmark manager entries for rendering via the
+  ## normal view path, a row for each.
+  result = newListingBuffer(state.items.map(formatLine).join("\n"))
+  result.rowKeys =
+    if state.items.len > 0:
+      state.ids.mapIt($it)
+    else:
+      @[""] # The empty row is no bookmark

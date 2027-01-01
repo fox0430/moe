@@ -55,6 +55,7 @@ proc toStatusLineViewColorIndex(view: ModeStateKind): EditorColorPairIndex =
   of mskHelp: EditorColorPairIndex.statusLineHelpMode
   of mskLogViewer: EditorColorPairIndex.statusLineLogViewerMode
   of mskBufferManager: EditorColorPairIndex.statusLineBufferManagerMode
+  of mskBookmarkManager: EditorColorPairIndex.statusLineBookmarkManagerMode
   else: EditorColorPairIndex.statusLineNormalMode
 
 static:
@@ -82,8 +83,6 @@ proc toStatusLineModeColorIndex(mode: StatusMode): EditorColorPairIndex =
     EditorColorPairIndex.statusLineExMode
   of EditorMode.Filer:
     EditorColorPairIndex.statusLineFilerMode
-  of EditorMode.BookmarkManager:
-    EditorColorPairIndex.statusLineBookmarkManagerMode
   of EditorMode.BackupManager:
     EditorColorPairIndex.statusLineBackupManagerMode
   of EditorMode.RecoveryManager:

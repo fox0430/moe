@@ -87,12 +87,6 @@ proc redrawListing*(e: Editor, win: EditorWindow, fresh: TextBuffer) =
     if search.startView.isSome:
       rows.followTop(search.startView.get.topLine, search.startView.get.topWrapOffset)
 
-proc showListing(win: EditorWindow, view: TextBuffer, line: int) =
-  ## Show `view` with the cursor on `line`, the selected row: the list may have
-  ## shrunk under the old cursor.
-  discard win.redrawRows(view)
-  win.cursor = BufferPosition(line: line, column: 0)
-
 proc syncBufferListings*(e: Editor) =
   ## Bring every listing up to the buffers, however they changed. Rows that still
   ## match keep their view, and the scroll with it. Runs after each result, so
@@ -113,10 +107,7 @@ proc syncBufferListings*(e: Editor) =
       if entries == state.items:
         continue
       state.setEntries(entries)
-      win.showListing(
-        state.createBookmarkManagerTextBuffer(),
-        state.selectedIndex + 1, # below the header
-      )
+      e.redrawListing(win, state.createBookmarkManagerTextBuffer())
     else:
       continue
     rebind = rebind or win == e.activeWindow

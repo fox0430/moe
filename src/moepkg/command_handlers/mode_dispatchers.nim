@@ -883,41 +883,6 @@ proc handleCallHierarchyMode*(
   of chvrError:
     return HandlerResult(kind: hrError, errorMessage: r.errorMessage)
 
-proc handleBookmarkManagerMode*(
-    manager: HandlerManager,
-    bmState: BookmarkManagerState,
-    state: EditorState,
-    viewportHeight: int,
-    keyCombo: KeyCombo,
-): HandlerResult =
-  ## Handle Bookmark Manager mode input
-  let r = handleBookmarkManagerModeKey(bmState, viewportHeight, keyCombo)
-  case r.kind
-  of bkmrHandled:
-    return HandlerResult(
-      kind: hrHandled, modeTransition: none(EditorMode), statusMessage: ""
-    )
-  of bkmrJumpToBookmark:
-    return HandlerResult(
-      kind: hrBookmarkManagerJump,
-      bookmarkJumpBufferId: r.jumpBufferId,
-      bookmarkJumpLine: r.jumpLine,
-    )
-  of bkmrDeleteBookmark:
-    return HandlerResult(
-      kind: hrBookmarkManagerDelete, bookmarkDeleteEntryIndex: r.deleteEntryIndex
-    )
-  of bkmrEnterCommand:
-    return HandlerResult(
-      kind: hrHandled, overlayTransition: some(okCommand), statusMessage: ""
-    )
-  of bkmrQuit:
-    return HandlerResult(kind: hrBookmarkManagerQuit)
-  of bkmrUnhandled:
-    return HandlerResult(kind: hrUnhandled)
-  of bkmrError:
-    return HandlerResult(kind: hrError, errorMessage: r.errorMessage)
-
 proc handleBackupManagerMode*(
     manager: HandlerManager,
     bkState: BackupManagerState,
@@ -1172,7 +1137,7 @@ proc dispatchSubStateMode*(
   ## object on `EditorWindow` (via the `modeState` variant). Called from the
   ## Editor-based handleKeyCombo for any mode it does not handle directly.
   ##
-  ## 9 sub-state modes (FileTree, BookmarkManager, BackupManager,
+  ## 8 sub-state modes (FileTree, BackupManager,
   ## RecoveryManager, DiffViewer, Config, References, DocumentSymbol,
   ## CallHierarchy) share the same dispatch shape and use the
   ## `dispatchSubState` template. Filer and Terminal have non-standard
@@ -1197,10 +1162,6 @@ proc dispatchSubStateMode*(
       return HandlerResult(kind: hrError, errorMessage: "Filer state not initialized")
   of EditorMode.FileTree:
     dispatchSubState(mskFileTree, fileTree, handleFileTreeMode, "FileTree")
-  of EditorMode.BookmarkManager:
-    dispatchSubState(
-      mskBookmarkManager, bookmarkManager, handleBookmarkManagerMode, "Bookmark manager"
-    )
   of EditorMode.BackupManager:
     dispatchSubState(
       mskBackupManager, backupManager, handleBackupManagerMode, "Backup manager"

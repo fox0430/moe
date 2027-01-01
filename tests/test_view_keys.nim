@@ -59,6 +59,13 @@ proc showsHelp(e: Editor): bool =
 proc showsBuffers(e: Editor): bool =
   e.activeWindow.modeState.kind == mskBufferManager
 
+proc text(b: TextBuffer): seq[string] =
+  for line in b.lines:
+    result.add line
+
+proc showsBookmarks(e: Editor): bool =
+  e.activeWindow.modeState.kind == mskBookmarkManager
+
 proc showsLog(e: Editor): bool =
   e.activeWindow.modeState.kind == mskLogViewer
 
@@ -870,6 +877,185 @@ suite "The buffer manager in Normal mode":
     check e.buffers.len == 4
     check first.getLine(0) == "one two"
 
+suite "The bookmark manager in Normal mode":
+  setup:
+    let e = editorOnText()
+    let first = e.activeBuffer
+    first.takeName("/dir/first.nim")
+    let second = newTextBuffer("alpha\nbeta\ngamma\ndelta")
+    second.takeName("/dir/second.nim")
+    e.addBuffer(second)
+    first.toggleBookmark(0)
+    for line in 1 .. 3:
+      second.toggleBookmark(line)
+    discard e.processResult(HandlerResult(kind: hrEnterBookmarkManager), first)
+    require e.showsBookmarks
+    require e.state.mode == EditorMode.Normal
+    require e.activeBuffer.text ==
+      @[
+        "/dir/first.nim:1  one two", "/dir/second.nim:2  beta",
+        "/dir/second.nim:3  gamma", "/dir/second.nim:4  delta",
+      ]
+
+  proc open(e: Editor) =
+    discard e.processResult(HandlerResult(kind: hrEnterBookmarkManager), e.activeBuffer)
+
+  test "Normal's keys move with a count, search, select and yank":
+    e.press("2 j $")
+    check e.cursor.line == 2
+    check e.cursor.column > 0
+    e.press("0 V k y")
+    check e.state.registers.getNoNamedRegister().getLines ==
+      @[e.activeBuffer[1], e.activeBuffer[2]]
+    e.press("g g / d e l t a Enter")
+    check e.cursor == BufferPosition(line: 3, column: e.activeBuffer[3].find("delta"))
+    check e.showsBookmarks
+
+  test "nothing changes the text":
+    let before = e.activeBuffer.contentVersion
+    for keys in ["d d", "x", "i", "R", "p", "u", "d D"]:
+      checkpoint keys
+      e.press(keys)
+      check e.state.mode == EditorMode.Normal
+      check e.activeBuffer.contentVersion == before
+    check second.bookmarks == @[1, 2, 3]
+
+  test "Enter jumps to the bookmark under the cursor, and Ctrl-o comes back":
+    e.press("2 j w Enter")
+    check not e.showsBookmarks
+    check e.activeBuffer == second
+    check e.cursor == BufferPosition(line: 2, column: 0)
+    e.press("C-o")
+    check e.activeBuffer == first
+
+  test "D deletes the bookmark under the cursor, which stays on the row":
+    let listing = e.activeBuffer
+    e.press("j D")
+    check second.bookmarks == @[2, 3]
+    check e.activeBuffer == listing
+    check e.cursor.line == 1
+    e.press("G D")
+    check second.bookmarks == @[2]
+    check e.cursor.line == 1
+    check first.bookmarks == @[0]
+
+  test "g m m deletes the bookmark under the cursor, and the other bookmark keys fail":
+    let listing = e.activeBuffer
+    e.press("j g m m")
+    check second.bookmarks == @[2, 3]
+    for keys in ["g m n", "g m p", "g m c"]:
+      checkpoint keys
+      e.state.statusMessage = ""
+      e.press(keys)
+      check e.state.statusMessage == "Not available in the bookmark manager"
+      check e.cursor.line == 1
+    check first.bookmarks == @[0]
+    check second.bookmarks == @[2, 3]
+    check listing.bookmarks.len == 0
+
+  test "with the last one deleted, its keys fail and q closes it":
+    e.press("D D D")
+    check e.state.statusMessage != "No bookmarks"
+    e.press("D")
+    check e.state.statusMessage == "No bookmarks"
+    e.state.statusMessage = ""
+    e.open()
+    check e.state.statusMessage == "No bookmarks"
+    check first.bookmarks.len == 0
+    check second.bookmarks.len == 0
+    check e.activeBuffer.text == @[""]
+    for key in ["D", "Enter"]:
+      e.state.statusMessage = ""
+      e.press(key)
+      check e.state.statusMessage == "No bookmark under the cursor"
+    check e.showsBookmarks
+    e.press("q")
+    check e.activeBuffer == first
+    e.open()
+    check e.showsBookmarks
+    check e.state.statusMessage == "No bookmarks"
+    # A new one takes the empty row.
+    first.toggleBookmark(0)
+    e.syncBufferListings()
+    check e.activeBuffer.text == @["/dir/first.nim:1  one two"]
+
+  test "on a closed fold the keys take the row shown for it":
+    e.press("g g j V j z f")
+    require e.activeBuffer.foldState.getCollapsedFoldAt(2).isSome
+    e.cursor = BufferPosition(line: 2, column: 0)
+    e.press("D")
+    check second.bookmarks == @[2, 3]
+
+  test "in Visual mode the keys are Visual's own":
+    e.press("v Enter D")
+    check e.showsBookmarks
+    check second.bookmarks.len == 3
+    check first.bookmarks.len == 1
+
+  test "a selection follows its bookmarks as edits move their lines":
+    e.press("j V j")
+    check second.insertText(BufferPosition(line: 0, column: 0), "\n").isOk
+    e.syncBufferListings()
+    check e.state.mode == EditorMode.VisualLine
+    first.toggleBookmark(0)
+    e.syncBufferListings()
+    check e.state.mode == EditorMode.VisualLine
+    check e.activeWindow.visualAnchor.line == 0
+    check e.cursor.line == 1
+
+  test "Enter, D and g m m refuse a count":
+    for (key, message) in {
+      "Enter": "A select count is not supported",
+      "D": "A delete count is not supported",
+      "g m m": "A delete count is not supported",
+    }:
+      e.state.statusMessage = ""
+      e.press("2 " & key)
+      check e.state.statusMessage == message
+      check e.showsBookmarks
+    check first.bookmarks.len == 1
+    check second.bookmarks.len == 3
+
+  test "q and Escape close it, to the file":
+    for key in ["q", "Escape"]:
+      checkpoint key
+      e.press("j " & key)
+      check not e.showsBookmarks
+      check e.activeBuffer == first
+      check e.state.mode == EditorMode.Normal
+      e.open()
+
+  test "opened again, from the FileTree sidebar too, it stays as it is":
+    let
+      win = e.activeWindow
+      listing = e.activeBuffer
+    e.press("2 j")
+    e.open()
+    check e.activeBuffer == listing
+    check e.cursor.line == 2
+    e.toggleFileTree(none(string), e.activeBuffer)
+    require e.focusFileTreeWindow()
+    require e.activeWindow != win
+    e.open()
+    check e.activeWindow == win
+    check e.activeBuffer == listing
+    check e.cursor.line == 2
+
+  test "the status line names it BOOKMARKS, and Visual mode in it VISUAL":
+    check e.statusModeLabel == "BOOKMARKS"
+    e.press("v")
+    check e.statusModeLabel == "VISUAL"
+
+  test "its commands fail outside it":
+    e.press("q")
+    e.map("x", "bookmark-manager-delete")
+    e.map("X", "bookmark-manager-select")
+    for key in ["x", "X"]:
+      e.state.statusMessage = ""
+      e.press(key)
+      check e.state.statusMessage == "Not in the bookmark manager"
+    check first.bookmarks.len == 1
+
 suite "[KeyMapping.Help]":
   proc editorWith(toml: string): Editor =
     var vr = newValidationResult()
@@ -940,6 +1126,19 @@ suite "[KeyMapping.Help]":
     e.press("C-c")
     check not e.showsBuffers
 
+  test "keys mapped in the bookmark manager reach its own":
+    let e = editorWith(
+      "[BookmarkManager]\n\"C-c\" = \"Escape\"\nx = \"bookmark-manager-delete\"\n"
+    )
+    let file = e.activeBuffer
+    file.toggleBookmark(0)
+    discard e.processResult(HandlerResult(kind: hrEnterBookmarkManager), file)
+    require e.showsBookmarks
+    e.press("x")
+    check file.bookmarks.len == 0
+    e.press("C-c")
+    check not e.showsBookmarks
+
   test "mode_switch logviewer goes to the log already shown":
     let e = editorWith("[Normal]\n\"C-g\" = \"mode_switch logviewer\"\n")
     e.press("C-g")
@@ -971,7 +1170,7 @@ suite "[KeyMapping.Help]":
     for (mode, view) in product(
       @[
         @["Normal", "Insert", "Replace", "Visual"],
-        @["help", "logviewer", "buffermanager"],
+        @["help", "logviewer", "buffermanager", "bookmarkmanager"],
       ]
     )
         .mapIt((it[0], it[1])):
@@ -981,6 +1180,7 @@ suite "[KeyMapping.Help]":
       e.commandLineParser.aliases.del "help"
       e.commandLineParser.aliases.del "log"
       e.commandLineParser.aliases.del "buffermanager"
+      e.commandLineParser.aliases.del "bookmarks"
       let file = e.activeBuffer
       if mode == "Insert":
         e.press("3 i x")

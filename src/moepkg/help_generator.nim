@@ -922,18 +922,9 @@ const BufferManagerModeCommands*: HelpGroup = HelpGroup(
 
 const BookmarkManagerModeCommands*: HelpGroup = HelpGroup(
   entries: @[
-    HelpEntry(syntax: "j or Down", description: "Go down"),
-    HelpEntry(syntax: "k or Up", description: "Go up"),
-    HelpEntry(syntax: "Ctrl-j", description: "Go down"),
-    HelpEntry(syntax: "Ctrl-n", description: "Go down"),
-    HelpEntry(syntax: "Ctrl-p", description: "Go up"),
-    HelpEntry(syntax: "gg", description: "Go to the first bookmark"),
-    HelpEntry(syntax: "G", description: "Go to the last bookmark"),
-    HelpEntry(syntax: "Ctrl-d", description: "Half page down"),
-    HelpEntry(syntax: "Ctrl-u", description: "Half page up"),
-    HelpEntry(syntax: "Enter", description: "Jump to the selected bookmark"),
-    HelpEntry(syntax: "D", description: "Delete the selected bookmark"),
-    HelpEntry(syntax: ":", description: "Enter command mode"),
+    HelpEntry(syntax: "Enter", description: "Jump to the bookmark under the cursor"),
+    HelpEntry(syntax: "D or gmm", description: "Delete the bookmark under the cursor"),
+    HelpEntry(syntax: "gmn or gmp or gmc", description: "Not available here"),
     HelpEntry(syntax: "q or Esc", description: "Close Bookmark Manager"),
   ]
 )
@@ -1318,8 +1309,10 @@ proc renderBufferManagerModeSection*(): seq[HelpLine] {.compileTime.} =
   ) & textLine("") & renderGroup(BufferManagerModeCommands)
 
 proc renderBookmarkManagerModeSection*(): seq[HelpLine] {.compileTime.} =
-  ## The "# Bookmark manager mode" section body.
-  renderGroup(BookmarkManagerModeCommands)
+  ## The "# Bookmark manager" section body.
+  prose(
+    "The bookmarks are listed in Normal mode, so its keys work there too, except for:"
+  ) & textLine("") & renderGroup(BookmarkManagerModeCommands)
 
 proc renderDocumentSymbolModeSection*(): seq[HelpLine] {.compileTime.} =
   ## The "# Document symbol viewer mode" section body.

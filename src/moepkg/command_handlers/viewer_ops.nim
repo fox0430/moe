@@ -42,6 +42,21 @@ proc freshRecoveryIndex(e: Editor): RecoveryIndex =
   result = e.recovery.get
   result.refresh()
 
+proc staysInListing(e: Editor, kind: ModeStateKind): bool =
+  ## Whether the active window shows the listing `kind` already, which opening it
+  ## again leaves as it is: its rows follow the buffers (`syncBufferListings`).
+  let win = e.activeWindow
+  result =
+    win.viewerEntry.isSome and win.viewerEntry.get.kind == kind and
+    win.modeState.kind == kind
+  if result:
+    win.dropSelection()
+
+proc tellNoBookmarks(e: Editor) =
+  ## The bookmark manager shows nothing when it is empty.
+  if bookmarkEntries(e.buffers).len == 0:
+    e.state.statusMessage = "No bookmarks"
+
 proc viewerQuit*(win: EditorWindow): Option[HandlerResult] =
   ## What leaving the viewer in `win` takes, its `q`; none without a viewer.
   if win.viewerEntry.isNone and not win.isSidebar:
@@ -216,11 +231,12 @@ proc processViewerResult*(e: Editor, r: HandlerResult): bool =
     e.activeWindow.viewport.resetViewportTop(max(0, e.activeWindow.cursor.line - 5))
     return true
   of hrBookmarkManagerDelete:
-    # Delete the bookmark and refresh
-    let activeWin = e.activeWindow
-    if activeWin.modeState.kind == mskBookmarkManager:
-      let bmState = activeWin.modeState.bookmarkManager
-      bmState.deleteSelectedBookmark(e.buffers)
+    # The listings follow the buffers (`syncBufferListings`).
+    let owner = e.bufferById(r.bookmarkDeleteBufferId)
+    # Toggling one already gone would add it back.
+    if owner.isSome and owner.get.hasBookmark(r.bookmarkDeleteLine):
+      owner.get.toggleBookmark(r.bookmarkDeleteLine)
+    e.tellNoBookmarks()
     return true
   of hrBackupManagerQuit:
     e.leaveViewerMode(mskBackupManager)
@@ -370,11 +386,7 @@ proc processViewerResult*(e: Editor, r: HandlerResult): bool =
     if routed.isErr:
       e.state.failCommand("Failed to open buffer manager: " & routed.error)
       return true
-    let shown = e.activeWindow
-    if shown.viewerEntry.isSome and shown.viewerEntry.get.kind == mskBufferManager and
-        shown.modeState.kind == mskBufferManager:
-      # Its rows follow the buffers (`syncBufferListings`): nothing to reopen.
-      e.activeWindow.dropSelection()
+    if e.staysInListing(mskBufferManager):
       return true
     let bmState = newBufferManagerState()
     bmState.updateEntries(e.getBufferInfos(e.commandTab().id))
@@ -391,6 +403,13 @@ proc processViewerResult*(e: Editor, r: HandlerResult): bool =
       e.updateViewportForCursor(e.cursor)
     return true
   of hrEnterBookmarkManager:
+    let routed = e.leaveSidebar()
+    if routed.isErr:
+      e.state.failCommand("Failed to open bookmark manager: " & routed.error)
+      return true
+    if e.staysInListing(mskBookmarkManager):
+      e.tellNoBookmarks()
+      return true
     let bkmState = newBookmarkManagerState()
     bkmState.updateEntries(e.buffers)
     let entered = e.enterViewerMode(
@@ -401,6 +420,8 @@ proc processViewerResult*(e: Editor, r: HandlerResult): bool =
     )
     if entered.isErr:
       e.state.failCommand("Failed to open bookmark manager: " & entered.error)
+    else:
+      e.tellNoBookmarks()
     return true
   of hrEnterBackupManager:
     if e.focusExistingViewerWindow(mskBackupManager):

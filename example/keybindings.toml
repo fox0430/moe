@@ -62,8 +62,9 @@ C-c = "mode_switch normal"
 [Filer]
 C-c = "Escape"
 
-# The help, the log viewer and the buffer manager are shown in Normal mode, so
-# the [Normal] mappings work there too. [Help], [LogViewer] and [BufferManager]
-# apply to Normal mode in that viewer only, and override them:
+# The help, the log viewer, the buffer manager and the bookmark manager are shown
+# in Normal mode, so the [Normal] mappings work there too. [Help], [LogViewer],
+# [BufferManager] and [BookmarkManager] apply to Normal mode in that viewer only,
+# and override them:
 # [Help]
 # C-c = "viewer-quit"

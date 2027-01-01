@@ -151,7 +151,6 @@ suite "ModeState variant invariants":
     check modeStateKind(EditorMode.Command) == mskNone
     check modeStateKind(EditorMode.Filer) == mskFiler
     check modeStateKind(EditorMode.FileTree) == mskFileTree
-    check modeStateKind(EditorMode.BookmarkManager) == mskBookmarkManager
     check modeStateKind(EditorMode.BackupManager) == mskBackupManager
     check modeStateKind(EditorMode.DiffViewer) == mskDiffViewer
     check modeStateKind(EditorMode.Debug) == mskDebug

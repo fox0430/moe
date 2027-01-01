@@ -20,12 +20,10 @@
 ## Lightweight type definitions for the bookmark manager.
 ##
 ## Split out from `bookmark_manager` so modules that only need its State type
-## (notably `types` and its importers) do not transitively pull in `picker/nav`
-## via the full `bookmark_manager` module.
+## (notably `types` and its importers) do not pull in the full `bookmark_manager`
+## module.
 
 import ../buffer/core
-import list_viewer_types
-export list_viewer_types
 export core.BufferId
 
 type
@@ -35,8 +33,8 @@ type
     line*: int # Line number (0-based)
     text*: string # Line text preview (truncated to 50 chars)
 
-  BookmarkManagerState* = ref object of ListViewer[BookmarkEntry]
-    ## State for the bookmark manager UI.
-    ## items (bookmark entries)/selectedIndex/waitingForG are inherited.
+  BookmarkManagerState* = ref object
+    ## The bookmark manager's rows. The one chosen is the cursor's.
+    items*: seq[BookmarkEntry]
     ids*: seq[int] ## By item, the same for as long as its bookmark is listed
     lastId*: int

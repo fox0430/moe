@@ -167,6 +167,16 @@ const ActionCommands: seq[tuple[name, desc, commandId: string]] = @[
     "buffer-manager-delete", "Delete the buffer under the cursor in the buffer manager",
     "buffer.manager.delete",
   ),
+  (
+    "bookmark-manager-select",
+    "Jump to the bookmark under the cursor in the bookmark manager",
+    "bookmark.manager.select",
+  ),
+  (
+    "bookmark-manager-delete",
+    "Delete the bookmark under the cursor in the bookmark manager",
+    "bookmark.manager.delete",
+  ),
   ("bookmark-toggle", "Toggle bookmark on current line", "bookmark.toggle"),
   ("bookmark-next", "Jump to next bookmark", "bookmark.next"),
   ("bookmark-prev", "Jump to previous bookmark", "bookmark.prev"),

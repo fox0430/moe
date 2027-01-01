@@ -100,10 +100,10 @@ type
     hrBufferManagerDeleteBuffer # Delete a buffer
     hrBufferManagerQuit # Close buffer manager and return to previous mode
     hrEnterBufferManager # Open the buffer manager
-    hrBookmarkManagerJump # Jump to selected bookmark
-    hrBookmarkManagerDelete # Delete selected bookmark
+    hrBookmarkManagerJump # Jump to a bookmark
+    hrBookmarkManagerDelete # Delete a bookmark
     hrBookmarkManagerQuit # Close bookmark manager and return to previous mode
-    hrEnterBookmarkManager # Enter bookmark manager mode
+    hrEnterBookmarkManager # Open the bookmark manager
     hrBackupManagerRestore # Restore a backup file
     hrBackupManagerDelete # Delete a backup file
     hrBackupManagerOpenDiff # Open diff viewer for a backup
@@ -345,7 +345,8 @@ type
       bookmarkJumpBufferId*: BufferId
       bookmarkJumpLine*: int
     of hrBookmarkManagerDelete:
-      bookmarkDeleteEntryIndex*: int
+      bookmarkDeleteBufferId*: BufferId
+      bookmarkDeleteLine*: int
     of hrBookmarkManagerQuit:
       discard
     of hrEnterBookmarkManager:

@@ -98,7 +98,7 @@ type
     statusLineBufferManagerModeLabel
     statusLineBufferManagerModeInactive
 
-    # Status line - Bookmark manager mode
+    # Status line - Bookmark manager
     statusLineBookmarkManagerMode
     statusLineBookmarkManagerModeLabel
     statusLineBookmarkManagerModeInactive
@@ -490,11 +490,11 @@ const
     EditorColorPairIndex.statusLineBufferManagerModeInactive:
       "Status line in the buffer manager (inactive)",
     EditorColorPairIndex.statusLineBookmarkManagerMode:
-      "Status line in Bookmark manager mode (active)",
+      "Status line in the bookmark manager (active)",
     EditorColorPairIndex.statusLineBookmarkManagerModeLabel:
-      "Status line mode label in Bookmark manager mode",
+      "Status line mode label in the bookmark manager",
     EditorColorPairIndex.statusLineBookmarkManagerModeInactive:
-      "Status line in Bookmark manager mode (inactive)",
+      "Status line in the bookmark manager (inactive)",
     EditorColorPairIndex.statusLineBackupManagerMode:
       "Status line in Backup manager mode (active)",
     EditorColorPairIndex.statusLineBackupManagerModeLabel:

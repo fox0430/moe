@@ -352,11 +352,10 @@ suite "redrawRows":
     e.run(HandlerResult(kind: hrEnterBookmarkManager))
     let
       win = e.activeWindow
-      state = win.modeState.bookmarkManager
       listing = win.buffer
-    require listing.len == 32
+    require listing.len == 31
     win.viewport.topLine = 15
-    state.selectedIndex = 20
+    win.cursor = BufferPosition(line: 20, column: 0)
     listing.namedMarks['a'] = at(25)
 
     check buf.insertText(BufferPosition(line: 0, column: 0), "\n").isOk
@@ -364,15 +363,14 @@ suite "redrawRows":
     e.syncBufferListings()
     check win.buffer == listing
     check win.viewport.topLine == 15
-    check state.selectedIndex == 20
+    check win.cursor.line == 20
     check listing.namedMarks['a'] == at(25)
 
     # One that goes takes the rows below it up.
     buf.toggleBookmark(buf.bookmarks[4])
     e.syncBufferListings()
     check win.viewport.topLine == 14
-    check state.selectedIndex == 19
-    check win.cursor.line == 20
+    check win.cursor.line == 19
     check listing.namedMarks['a'] == at(24)
 
   test "a buffer closed under the Buffer Manager moves the jumps below it up":

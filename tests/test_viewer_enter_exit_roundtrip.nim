@@ -188,25 +188,22 @@ suite "Viewer round-trip - Filer":
     let origBuf = win.buffer
     e.placeOrigin(line = 5, column = 2, topLine = 4, leftCell = 3)
 
-    for (mode, stateKind, quitResult) in [
-      (EditorMode.Filer, mskFiler, hrFilerQuit),
-      (EditorMode.BookmarkManager, mskBookmarkManager, hrBookmarkManagerQuit),
-    ]:
-      discard e.processResult(
-        HandlerResult(kind: hrHandled, modeTransition: some(mode)), e.activeBuffer()
-      )
-      check win.mode == mode
-      check win.modeState.kind == stateKind
-      check win.buffer != origBuf
-      check win.viewerEntry.get.returnTab == origBuf.id
+    discard e.processResult(
+      HandlerResult(kind: hrHandled, modeTransition: some(EditorMode.Filer)),
+      e.activeBuffer(),
+    )
+    check win.mode == EditorMode.Filer
+    check win.modeState.kind == mskFiler
+    check win.buffer != origBuf
+    check win.viewerEntry.get.returnTab == origBuf.id
 
-      discard e.processResult(HandlerResult(kind: quitResult), e.activeBuffer())
-      check win.mode == EditorMode.Normal
-      check win.modeState.kind == mskNone
-      check win.buffer == origBuf
-      check win.viewerEntry.isNone
-      check win.cursor.line == 5
-      check win.viewport.leftCell == 3
+    discard e.processResult(HandlerResult(kind: hrFilerQuit), e.activeBuffer())
+    check win.mode == EditorMode.Normal
+    check win.modeState.kind == mskNone
+    check win.buffer == origBuf
+    check win.viewerEntry.isNone
+    check win.cursor.line == 5
+    check win.viewport.leftCell == 3
 
   test "returning to a live viewer through previousMode does not re-enter it":
     # `v` inside a viewer sets previousMode to it, and Escape transitions back.
@@ -216,8 +213,7 @@ suite "Viewer round-trip - Filer":
     defer:
       removeFile(path)
 
-    discard
-      e.processResult(HandlerResult(kind: hrEnterBookmarkManager), e.activeBuffer())
+    discard e.processResult(HandlerResult(kind: hrEnterBackupManager), e.activeBuffer())
     let viewerWin = e.activeWindow
     let windowsWithViewer = e.windowManager.windows.len
 
@@ -227,16 +223,16 @@ suite "Viewer round-trip - Filer":
         e.activeBuffer(),
       )
       check e.state.mode == EditorMode.Visual
-      check e.state.previousMode == EditorMode.BookmarkManager
+      check e.state.previousMode == EditorMode.BackupManager
 
       discard e.processResult(
-        HandlerResult(kind: hrHandled, modeTransition: some(EditorMode.BookmarkManager)),
+        HandlerResult(kind: hrHandled, modeTransition: some(EditorMode.BackupManager)),
         e.activeBuffer(),
       )
       check e.windowManager.windows.len == windowsWithViewer
       check e.activeWindow == viewerWin
-      check e.state.mode == EditorMode.BookmarkManager
-      check viewerWin.modeState.kind == mskBookmarkManager
+      check e.state.mode == EditorMode.BackupManager
+      check viewerWin.modeState.kind == mskBackupManager
 
   test "returning to a live payload-only viewer through previousMode is allowed":
     # Escape from Visual made inside References produces the same modeTransition
@@ -359,7 +355,7 @@ suite "Viewer round-trip - BookmarkManager":
 
     discard
       e.processResult(HandlerResult(kind: hrEnterBookmarkManager), e.activeBuffer())
-    check win.mode == EditorMode.BookmarkManager
+    check win.mode == EditorMode.Normal
     check win.modeState.kind == mskBookmarkManager
     check win.buffer != origBuf
     check win.cursor.line == 0
