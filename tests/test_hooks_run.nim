@@ -1224,7 +1224,10 @@ suite "Hooks - reading a file back":
 
     check editor.processViewerResult(HandlerResult(kind: hrEnterBackupManager))
     check editor.processBackupResult(
-      HandlerResult(kind: hrBackupManagerRestore, restoreBackupIndex: 0)
+      HandlerResult(
+        kind: hrBackupManagerRestore,
+        restoreBackupPath: editor.activeWindow.modeState.backupManager.items[0].fullPath,
+      )
     )
 
     check readFile(path) == "restored\n"

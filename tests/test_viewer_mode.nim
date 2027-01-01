@@ -26,7 +26,7 @@ import pkg/results
 import
   ../src/moepkg/[
     editor, config, config_loader, viewer_mode, help_viewer, editor_buffers,
-    window_manager, backup_manager, diff_viewer,
+    window_manager, backup_manager, diff_viewer, recovery_manager,
   ]
 import ../src/moepkg/[editor_window_tab, types/editor_types]
 import ../src/moepkg/command_handlers/[handler_result, result_processor]
@@ -380,7 +380,6 @@ suite "viewer_mode - tab switch teardown":
       diffViewer: newDiffViewerState(),
       diffReturn: e.activeWindow.modeState.backupManager,
     )
-    e.setMode(EditorMode.DiffViewer)
 
     e.switchToBufferByIndex(0)
 
@@ -396,9 +395,9 @@ suite "viewer_mode - tab switch teardown":
     defer:
       removeFile(path)
     let entered = e.enterViewerMode(
-      mskBackupManager,
-      ModeState(kind: mskBackupManager, backupManager: newBackupManagerState()),
-      newTextBuffer("backups"),
+      mskRecoveryManager,
+      ModeState(kind: mskRecoveryManager, recoveryManager: newRecoveryManagerState()),
+      newTextBuffer("recovery"),
       vpInPlace,
     )
     check entered.isOk
@@ -411,42 +410,39 @@ suite "viewer_mode - tab switch teardown":
     check e.activeWindow.mode == EditorMode.Normal
 
   test "a diff left for a picker's item takes the backup manager's entry along":
-    for mode in [EditorMode.DiffViewer, EditorMode.Normal]:
-      checkpoint $mode
-      let (e, path) = editorOnFile("moe_viewer_picker_diff.txt")
-      defer:
-        removeFile(path)
-      let
-        win = e.activeWindow
-        fileBuffer = win.buffer
-      check e.enterViewerMode(
-        mskBackupManager,
-        ModeState(kind: mskBackupManager, backupManager: newBackupManagerState()),
-        newTextBuffer("backups"),
-        vpInPlace,
-      ).isOk
-      win.modeState = ModeState(
-        kind: mskDiffViewer,
-        diffViewer: newDiffViewerState(),
-        diffReturn: win.modeState.backupManager,
-      )
-      e.setMode(mode)
+    let (e, path) = editorOnFile("moe_viewer_picker_diff.txt")
+    defer:
+      removeFile(path)
+    let
+      win = e.activeWindow
+      fileBuffer = win.buffer
+    check e.enterViewerMode(
+      mskBackupManager,
+      ModeState(kind: mskBackupManager, backupManager: newBackupManagerState()),
+      newTextBuffer("backups"),
+      vpInPlace,
+    ).isOk
+    win.modeState = ModeState(
+      kind: mskDiffViewer,
+      diffViewer: newDiffViewerState(),
+      diffReturn: win.modeState.backupManager,
+    )
 
-      discard e.processResult(
-        HandlerResult(
-          kind: hrPickerOpen,
-          pickerTarget: PickerTarget(kind: ptkFile, path: path),
-          pickerPlacement: vpVSplit,
-          pickerOrigin: win,
-        ),
-        e.activeBuffer,
-      )
+    discard e.processResult(
+      HandlerResult(
+        kind: hrPickerOpen,
+        pickerTarget: PickerTarget(kind: ptkFile, path: path),
+        pickerPlacement: vpVSplit,
+        pickerOrigin: win,
+      ),
+      e.activeBuffer,
+    )
 
-      check e.windowManager.windows.len == 2
-      check win.viewerEntry.isNone
-      check win.modeState.kind == mskNone
-      check win.mode == EditorMode.Normal
-      check win.buffer == fileBuffer
+    check e.windowManager.windows.len == 2
+    check win.viewerEntry.isNone
+    check win.modeState.kind == mskNone
+    check win.mode == EditorMode.Normal
+    check win.buffer == fileBuffer
 
   test "leaving another viewer's kind leaves the diff alone":
     let e = createTestEditor()

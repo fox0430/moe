@@ -196,16 +196,6 @@ proc diffViewerTextWidth*(
       return sideBySideWidth
   e.textAreaWidthForRows(window, max(1, state.items.len))
 
-proc showDiffView*(window: EditorWindow, state: DiffViewerState, textWidth: int) =
-  ## Draw the diff again at `textWidth`. Unified and side-by-side list other
-  ## rows, so going from one to the other is another listing.
-  let wasSideBySide = state.renderedSideBySide
-  let view = state.refreshDiffTextBuffer(textWidth)
-  if state.renderedSideBySide == wasSideBySide:
-    discard window.redrawRows(view)
-  else:
-    window.switchListing(view)
-
 proc showFileTree*(e: Editor, window: EditorWindow) =
   ## Draw the tree in `window` again. Another root is another listing.
   let

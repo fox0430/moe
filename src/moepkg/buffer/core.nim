@@ -2099,6 +2099,7 @@ proc copyListing*(b: TextBuffer): TextBuffer =
   result.rowKeys = b.rowKeys
   result.ffname = b.ffname
   result.sfname = b.sfname
+  result.displayName = b.displayName
   result.language = b.language
   result.syntaxOverride = b.syntaxOverride
   if not b.highlight.isNil:

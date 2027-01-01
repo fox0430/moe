@@ -109,14 +109,14 @@ type
     hrBackupManagerOpenDiff # Open diff viewer for a backup
     hrBackupManagerRefresh # Refresh backup list
     hrBackupManagerQuit # Close backup manager and return to previous mode
-    hrEnterBackupManager # Enter backup manager mode
+    hrEnterBackupManager # Open the backup manager
     hrRecoveryManagerRestore # Restore preserved work into the buffer
     hrRecoveryManagerToggleReviewed # Mark a preserved copy dealt with, or not
     hrRecoveryManagerDiscard # Discard a preserved copy
     hrRecoveryManagerRefresh # Refresh the preserved-work list
     hrRecoveryManagerQuit # Close recovery manager and return to previous mode
     hrEnterRecoveryManager # Enter recovery manager mode
-    hrDiffViewerQuit # Close diff viewer and return to previous mode
+    hrDiffViewerQuit # Go back from the diff viewer to the backup manager
     hrDiffViewerToggleView # Toggle unified/side-by-side in diff viewer
     hrDiffViewerToggleWord # Toggle word highlight in diff viewer
     hrRecentFile # Enter recent file selection mode
@@ -352,11 +352,11 @@ type
     of hrEnterBookmarkManager:
       discard
     of hrBackupManagerRestore:
-      restoreBackupIndex*: int
+      restoreBackupPath*: string
     of hrBackupManagerDelete:
-      deleteBackupIndex*: int
+      deleteBackupPath*: string
     of hrBackupManagerOpenDiff:
-      diffBackupIndex*: int
+      diffBackupPath*: string
     of hrBackupManagerRefresh:
       discard
     of hrBackupManagerQuit:

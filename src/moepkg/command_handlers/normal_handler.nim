@@ -37,6 +37,7 @@ from visual_commands import reselectVisual
 from ../help_viewer import nextSection, previousSection
 from ../buffer_manager import entryAt
 from ../bookmark_manager import entryAt
+from ../backup_manager import entryAt
 import ../types/editor_types
 export handler_types
 
@@ -187,6 +188,47 @@ proc actOnListedBookmark(
         ),
   )
 
+proc actOnListedBackup(
+    handler: NormalModeHandler, buffer: TextBuffer, state: EditorState, cmd: Command
+): NormalModeResult =
+  # A closed fold shows its first row.
+  let
+    row = buffer.foldStart(state.cursor.line)
+    entry = state.activeWindow.modeState.backupManager.entryAt(row)
+  if entry.isNone:
+    return NormalModeResult(kind: nmrError, errorMessage: "No backup under the cursor")
+  let path = entry.get.fullPath
+  NormalModeResult(
+    kind: nmrListingResult,
+    listingResult:
+      case cmd.commandId
+      of "backup.manager.select":
+        HandlerResult(kind: hrBackupManagerOpenDiff, diffBackupPath: path)
+      of "backup.manager.restore":
+        HandlerResult(kind: hrBackupManagerRestore, restoreBackupPath: path)
+      else:
+        HandlerResult(kind: hrBackupManagerDelete, deleteBackupPath: path),
+  )
+
+proc refreshBackups(
+    handler: NormalModeHandler, buffer: TextBuffer, state: EditorState, cmd: Command
+): NormalModeResult =
+  NormalModeResult(
+    kind: nmrListingResult, listingResult: HandlerResult(kind: hrBackupManagerRefresh)
+  )
+
+proc toggleDiffView(
+    handler: NormalModeHandler, buffer: TextBuffer, state: EditorState, cmd: Command
+): NormalModeResult =
+  NormalModeResult(
+    kind: nmrListingResult,
+    listingResult:
+      if cmd.commandId == "diff.viewer.toggle.view":
+        HandlerResult(kind: hrDiffViewerToggleView)
+      else:
+        HandlerResult(kind: hrDiffViewerToggleWord),
+  )
+
 type ListingCommand =
   tuple
     commandId: string
@@ -197,7 +239,9 @@ type ListingCommand =
       handler: NormalModeHandler, buffer: TextBuffer, state: EditorState, cmd: Command
     ): NormalModeResult {.nimcall.}
 
-const DeleteCountError = "A delete count is not supported"
+const
+  DeleteCountError = "A delete count is not supported"
+  ToggleCountError = "A toggle count is not supported"
 
 const ListingCommands: seq[ListingCommand] = @[
   ("help.section.next", mskHelp, "Not in the help", "", moveBySection),
@@ -217,6 +261,30 @@ const ListingCommands: seq[ListingCommand] = @[
   (
     "bookmark.manager.delete", mskBookmarkManager, "Not in the bookmark manager",
     DeleteCountError, actOnListedBookmark,
+  ),
+  (
+    "backup.manager.select", mskBackupManager, "Not in the backup manager",
+    "A select count is not supported", actOnListedBackup,
+  ),
+  (
+    "backup.manager.restore", mskBackupManager, "Not in the backup manager",
+    "A restore count is not supported", actOnListedBackup,
+  ),
+  (
+    "backup.manager.delete", mskBackupManager, "Not in the backup manager",
+    DeleteCountError, actOnListedBackup,
+  ),
+  (
+    "backup.manager.refresh", mskBackupManager, "Not in the backup manager", "",
+    refreshBackups,
+  ),
+  (
+    "diff.viewer.toggle.view", mskDiffViewer, "Not in the diff viewer",
+    ToggleCountError, toggleDiffView,
+  ),
+  (
+    "diff.viewer.toggle.word", mskDiffViewer, "Not in the diff viewer",
+    ToggleCountError, toggleDiffView,
   ),
 ] ## The commands of one listing, which fail in a window without it.
 
@@ -350,16 +418,10 @@ proc handleModeSwitch*(
     return NormalModeResult(kind: nmrHandled, modeTransition: some(EditorMode.Replace))
   of EditorMode.Filer:
     return NormalModeResult(kind: nmrHandled, modeTransition: some(EditorMode.Filer))
-  of EditorMode.BackupManager:
-    return
-      NormalModeResult(kind: nmrHandled, modeTransition: some(EditorMode.BackupManager))
   of EditorMode.RecoveryManager:
     return NormalModeResult(
       kind: nmrHandled, modeTransition: some(EditorMode.RecoveryManager)
     )
-  of EditorMode.DiffViewer:
-    return
-      NormalModeResult(kind: nmrHandled, modeTransition: some(EditorMode.DiffViewer))
   of EditorMode.RecentFile:
     return
       NormalModeResult(kind: nmrHandled, modeTransition: some(EditorMode.RecentFile))

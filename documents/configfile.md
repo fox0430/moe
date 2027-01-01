@@ -666,9 +666,9 @@ The legacy mode name `quickrun` (the QuickRun mode no longer exists) is still ac
 
 `[KeyMapping.Visual]`, `[KeyMapping.VisualLine]`, and `[KeyMapping.VisualBlock]` apply to the specific visual mode and override `VisualAll`. A command mapping in `[KeyMapping.Visual]` also runs in VisualLine and VisualBlock for keys they have no binding of their own for, such as `v`, `V` and `C-v`; a key sequence mapping does not.
 
-Special mode sections (`Filer`, `BackupManager`, `RecoveryManager`, `DiffViewer`, `Config`, `References`, `DocumentSymbol`, `CallHierarchy`, `RecentFile`, `Debug`, `Terminal`) apply mappings to the corresponding special mode and override `All`.
+Special mode sections (`Filer`, `RecoveryManager`, `Config`, `References`, `DocumentSymbol`, `CallHierarchy`, `RecentFile`, `Debug`, `Terminal`) apply mappings to the corresponding special mode and override `All`.
 
-The help, the log viewer, the buffer manager and the bookmark manager are shown in Normal mode, so the keys of `[KeyMapping.Normal]` and `[KeyMapping.All]` work there too. `[KeyMapping.Help]`, `[KeyMapping.LogViewer]`, `[KeyMapping.BufferManager]` and `[KeyMapping.BookmarkManager]` apply to Normal mode in that viewer only, as Vim's `<buffer>` mappings do, and override both. The viewers' own keys, `q`, `{` and `}` in the help, `q` and `r` in the log viewer, `q`, `Escape`, `Enter`, `o` and `D` in the buffer manager, and `q`, `Escape`, `Enter` and `D` in the bookmark manager, also override both; only the viewer's own section changes them. A `noremap` key sequence, the default, reaches the viewer's own keys only from the viewer's own section: `"C-c" = "Escape"` in `[KeyMapping.All]` does not close the buffer manager, but in `[KeyMapping.BufferManager]` it does.
+The help, the log viewer, the buffer manager, the bookmark manager, the backup manager and its diff viewer are shown in Normal mode, so the keys of `[KeyMapping.Normal]` and `[KeyMapping.All]` work there too. `[KeyMapping.Help]`, `[KeyMapping.LogViewer]`, `[KeyMapping.BufferManager]`, `[KeyMapping.BookmarkManager]`, `[KeyMapping.BackupManager]` and `[KeyMapping.DiffViewer]` apply to Normal mode in that viewer only, as Vim's `<buffer>` mappings do, and override both. The viewers' own keys, `q`, `{` and `}` in the help, `q` and `r` in the log viewer, `q`, `Escape`, `Enter`, `o` and `D` in the buffer manager, `q`, `Escape`, `Enter` and `D` in the bookmark manager, `q`, `Enter`, `R`, `D` and `r` in the backup manager, and `q`, `Escape`, `s` and `w` in the diff viewer, also override both; only the viewer's own section changes them. A `noremap` key sequence, the default, reaches the viewer's own keys only from the viewer's own section: `"C-c" = "Escape"` in `[KeyMapping.All]` does not close the buffer manager, but in `[KeyMapping.BufferManager]` it does.
 
 `[KeyMapping.Command]` applies to every line you type into, as Vim's `cmap` does: the `:` command line, the `/` and `?` search line, and the LSP rename prompt.
 
@@ -726,12 +726,6 @@ It only saves you from writing the key in every mapping. Like the mappings, it i
 [KeyMapping.Filer]
 "C-c" = "Escape"
 
-[KeyMapping.BackupManager]
-"C-c" = "Escape"
-
-[KeyMapping.DiffViewer]
-"C-c" = "Escape"
-
 [KeyMapping.Config]
 "C-c" = "Escape"
 
@@ -767,6 +761,14 @@ It only saves you from writing the key in every mapping. Like the mappings, it i
 
 # Normal mode in the bookmark manager only
 [KeyMapping.BookmarkManager]
+"C-c" = "viewer-quit"
+
+# Normal mode in the backup manager only
+[KeyMapping.BackupManager]
+"C-c" = "viewer-quit"
+
+# Normal mode in the diff viewer only
+[KeyMapping.DiffViewer]
 "C-c" = "viewer-quit"
 ```
 
@@ -1038,6 +1040,17 @@ In a visual mode, `switch-to-visual`, `switch-to-visual-line` and `switch-to-vis
 |:----|:----|
 | bookmark-manager-select | Jump to the bookmark under the cursor in the bookmark manager |
 | bookmark-manager-delete | Delete the bookmark under the cursor in the bookmark manager |
+
+##### Backup manager and diff viewer
+
+| Command | Description |
+|:----|:----|
+| backup-manager-select | Show the diff with the backup under the cursor in the backup manager |
+| backup-manager-restore | Restore the backup under the cursor in the backup manager |
+| backup-manager-delete | Delete the backup under the cursor in the backup manager |
+| backup-manager-refresh | Read the backups again in the backup manager |
+| diff-viewer-toggle-view | Toggle unified/side-by-side in the diff viewer |
+| diff-viewer-toggle-word | Toggle the word highlight in the diff viewer |
 
 ##### Log viewer
 
@@ -2624,15 +2637,15 @@ italic, and `declaration` and `definition` in bold. The others change nothing.
 | statusLineBookmarkManagerMode | Status line in the bookmark manager (active) |
 | statusLineBookmarkManagerModeLabel | Status line mode label in the bookmark manager |
 | statusLineBookmarkManagerModeInactive | Status line in the bookmark manager (inactive) |
-| statusLineBackupManagerMode | Status line in Backup manager mode (active) |
-| statusLineBackupManagerModeLabel | Status line mode label in Backup manager mode |
-| statusLineBackupManagerModeInactive | Status line in Backup manager mode (inactive) |
+| statusLineBackupManagerMode | Status line in the backup manager (active) |
+| statusLineBackupManagerModeLabel | Status line mode label in the backup manager |
+| statusLineBackupManagerModeInactive | Status line in the backup manager (inactive) |
 | statusLineRecoveryManagerMode | Status line in Recovery manager mode (active) |
 | statusLineRecoveryManagerModeLabel | Status line mode label in Recovery manager mode |
 | statusLineRecoveryManagerModeInactive | Status line in Recovery manager mode (inactive) |
-| statusLineDiffViewerMode | Status line in Diff viewer mode (active) |
-| statusLineDiffViewerModeLabel | Status line mode label in Diff viewer mode |
-| statusLineDiffViewerModeInactive | Status line in Diff viewer mode (inactive) |
+| statusLineDiffViewerMode | Status line in the diff viewer (active) |
+| statusLineDiffViewerModeLabel | Status line mode label in the diff viewer |
+| statusLineDiffViewerModeInactive | Status line in the diff viewer (inactive) |
 | statusLineRecentFileMode | Status line in Recent file mode (active) |
 | statusLineRecentFileModeLabel | Status line mode label in Recent file mode |
 | statusLineRecentFileModeInactive | Status line in Recent file mode (inactive) |

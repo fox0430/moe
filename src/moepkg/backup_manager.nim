@@ -20,23 +20,20 @@
 ## Backup Manager module
 ## Provides a UI for viewing and managing backup files
 
-import std/[options, os, times, algorithm]
+import std/[options, os, times, algorithm, sequtils, strutils]
 
 import pkg/results
 
-import backup, buffer/core, list_viewer
+import backup, buffer/core, display_path
 import buffer/atomic_write
 import types/backup_manager_types
 
 export backup_manager_types
-export list_viewer
 
 const BackupDateFormat = "yyyy-MM-dd'T'HH:mm:sszzz"
 
 proc newBackupManagerState*(): BackupManagerState =
-  BackupManagerState(
-    items: @[], selectedIndex: 0, sourceFilePath: "", backupDir: "", baseBackupDir: ""
-  )
+  BackupManagerState()
 
 proc parseBackupTimestamp(filename: string): Option[DateTime] =
   ## Parse a backup filename into a DateTime
@@ -106,9 +103,7 @@ proc initBackupManagerState*(
   result.items = initBackupManagerEntries(dirs)
 
 proc refresh*(state: BackupManagerState) =
-  ## Refresh the backup entries list. The selection stays on its backup, or on
-  ## its row when that is gone.
-  let selected = state.getSelectedItem
+  ## Read the backups there are again.
   let dirs = backupDirsOf(state.baseBackupDir, state.source)
   state.backupDir =
     if dirs.len > 0:
@@ -116,11 +111,16 @@ proc refresh*(state: BackupManagerState) =
     else:
       ""
   state.items = initBackupManagerEntries(dirs)
-  state.keepSelection(
-    selected,
-    proc(a, b: BackupEntry): bool =
-      a.fullPath == b.fullPath,
-  )
+
+proc entryAt*(state: BackupManagerState, row: int): Option[BackupEntry] =
+  if row in 0 ..< state.items.len:
+    some(state.items[row])
+  else:
+    none(BackupEntry)
+
+proc lists*(state: BackupManagerState, path: string): bool =
+  ## Whether the backup file `path` is one of those listed.
+  state.items.anyIt(it.fullPath == path)
 
 proc formatTimestamp*(dt: DateTime): string =
   ## Format a DateTime for display
@@ -130,15 +130,14 @@ proc formatLine*(entry: BackupEntry): string =
   ## Format a backup entry for display
   formatTimestamp(entry.timestamp)
 
-proc deleteBackup*(state: BackupManagerState, index: int): bool =
-  ## Delete a backup file
+proc deleteBackup*(state: BackupManagerState, path: string): bool =
+  ## Delete the backup file `path`, one of those listed.
   ## Returns true on success
-  if index < 0 or index >= state.items.len:
+  if not state.lists(path):
     return false
 
-  let entry = state.items[index]
   try:
-    removeFile(entry.fullPath)
+    removeFile(path)
     state.refresh()
     return true
   except OSError:
@@ -146,16 +145,16 @@ proc deleteBackup*(state: BackupManagerState, index: int): bool =
 
 proc restoreBackup*(
     state: BackupManagerState,
-    index: int,
+    path: string,
     restoredContent: var string,
     premise = wpOverwrite,
 ): Result[void, string] =
-  ## Restore a backup file to its source atomically.
-  if index < 0 or index >= state.items.len:
+  ## Restore the backup file `path`, one of those listed, to its source
+  ## atomically.
+  if not state.lists(path):
     return err("no such backup")
 
-  let entry = state.items[index]
-  if not fileExists(entry.fullPath):
+  if not fileExists(path):
     return err("the backup file is gone")
 
   # rename() bypasses the read-only bit; check explicitly.
@@ -168,7 +167,7 @@ proc restoreBackup*(
 
   var content: string
   try:
-    content = readFile(entry.fullPath)
+    content = readFile(path)
   except CatchableError as e:
     return err("cannot read the backup: " & e.msg)
 
@@ -178,16 +177,18 @@ proc restoreBackup*(
     return err(written.error)
   ok()
 
-proc restoreBackup*(state: BackupManagerState, index: int): bool =
+proc restoreBackup*(state: BackupManagerState, path: string): bool =
   var restoredContent: string
-  state.restoreBackup(index, restoredContent).isOk
+  state.restoreBackup(path, restoredContent).isOk
 
 proc createBackupManagerTextBuffer*(state: BackupManagerState): TextBuffer =
-  ## Create a TextBuffer from backup entries for rendering via the normal view path
-  state.toListTextBuffer(
-    "-- Backup Manager: " & state.sourceFilePath & " --",
-    formatLine,
-    emptyPlaceholder = "No backup files found",
-    keyOf = proc(entry: BackupEntry): string =
-      entry.fullPath,
-  )
+  ## Create a TextBuffer from backup entries for rendering via the normal view
+  ## path, a row for each. It is named by the file they are of.
+  result = newListingBuffer(state.items.map(formatLine).join("\n"))
+  result.rowKeys =
+    if state.items.len > 0:
+      state.items.mapIt(it.fullPath)
+    else:
+      @[""] # The empty row is no backup
+  if state.sourceFilePath.len > 0:
+    result.displayName = some(homeReplace(state.sourceFilePath))

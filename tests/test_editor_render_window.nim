@@ -3565,7 +3565,7 @@ suite "renderLineSegmentWithSelection - trailing space highlight":
     let trailingStyle = trailingSpacesStyle()
     check buf[5, 0].style != trailingStyle
 
-  test "DiffViewer mode does not highlight trailing spaces":
+  test "a listing does not highlight trailing spaces":
     let config = newEditorConfig()
     config.theme.kind = tkDefault
     let vr = newValidationResult()
@@ -3580,7 +3580,8 @@ suite "renderLineSegmentWithSelection - trailing space highlight":
     let ctx = RenderContext(
       cursorLine: -1,
       cursorCol: -1,
-      windowMode: EditorMode.DiffViewer,
+      windowMode: EditorMode.Normal,
+      listing: true,
       windowRightEdge: 80,
     )
 
@@ -4097,7 +4098,7 @@ suite "Diff viewer colors":
       pos = BufferPosition(line: 0, column: 2),
       cursorLine = 5,
       cursorCol = 0,
-      windowMode = EditorMode.DiffViewer,
+      windowMode = EditorMode.Normal,
     )
 
     check style.bg == getThemeStyle(EditorColorPairIndex.diffViewerAddedLineBg).bg

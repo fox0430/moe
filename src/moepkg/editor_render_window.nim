@@ -338,10 +338,9 @@ proc newLineStyleContext*(
 
 proc hasIndentGuides(e: Editor, textBuffer: TextBuffer, ctx: RenderContext): bool =
   ## Whether guides are on and the leading whitespace drawn is code indentation.
-  ## Not in listings and command output, nor in the diff viewer: +/- markers and
-  ## synthetic side-by-side rows make the leading-whitespace analysis misfire.
-  e.showIndentationLines and ctx.windowMode != EditorMode.DiffViewer and not ctx.listing and
-  (
+  ## Not in listings and command output: the +/- markers and side-by-side rows of
+  ## the diff viewer, say, make the leading-whitespace analysis misfire.
+  e.showIndentationLines and not ctx.listing and (
     textBuffer == nil or
     not (textBuffer.isUtilityBuffer or textBuffer.id == e.state.commandOutputBufferId)
   )

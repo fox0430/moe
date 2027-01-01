@@ -119,18 +119,6 @@ suite "dispatchSubStateMode - missing sub-state returns hrError":
     check r.kind == hrError
     check r.errorMessage == "FileTree state not initialized"
 
-  test "BackupManager: backupManagerState=none yields proper message":
-    let (manager, editor, keyCombo) = setupDispatchTest(EditorMode.BackupManager)
-    let r = manager.dispatchSubStateMode(editor, keyCombo)
-    check r.kind == hrError
-    check r.errorMessage == "Backup manager state not initialized"
-
-  test "DiffViewer: diffViewerState=none yields proper message":
-    let (manager, editor, keyCombo) = setupDispatchTest(EditorMode.DiffViewer)
-    let r = manager.dispatchSubStateMode(editor, keyCombo)
-    check r.kind == hrError
-    check r.errorMessage == "Diff viewer state not initialized"
-
   test "Config: configModeState=none yields proper message":
     let (manager, editor, keyCombo) = setupDispatchTest(EditorMode.Config)
     let r = manager.dispatchSubStateMode(editor, keyCombo)

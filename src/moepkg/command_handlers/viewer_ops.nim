@@ -32,7 +32,7 @@ import
   ]
 import ../[backup, backup_manager, diff_viewer, recovery_index, recovery_manager]
 
-import editor_ops, handler_result
+import backup_ops, editor_ops, handler_result
 
 proc freshRecoveryIndex(e: Editor): RecoveryIndex =
   ## The editor's index, re-read: opening the list is where the user asks what
@@ -249,31 +249,33 @@ proc processViewerResult*(e: Editor, r: HandlerResult): bool =
     e.state.statusMessage = ""
     return true
   of hrDiffViewerQuit:
-    # Resume the backup manager the diff came from; syncSelectionCursor
-    # re-places the cursor on the next render.
+    # Resume the backup manager the diff came from, on the row it was opened on.
     let activeWin = e.activeWindow
     if activeWin.modeState.kind != mskDiffViewer:
       return true
-    let bkState = activeWin.modeState.diffReturn
+    let
+      bkState = activeWin.modeState.diffReturn
+      cursor = activeWin.modeState.diffReturnCursor
     activeWin.modeState = ModeState(kind: mskBackupManager, backupManager: bkState)
     activeWin.switchListing(bkState.createBackupManagerTextBuffer())
-    e.setMode(EditorMode.BackupManager)
     # Reset to the top so a stale off-screen viewport can't survive the swap.
-    activeWin.cursor = BufferPosition(line: 0, column: 0)
+    activeWin.cursor = cursor
     activeWin.viewport.resetViewportTop()
     activeWin.viewport.leftCell = 0
+    e.syncActiveWindow()
     return true
   of hrDiffViewerToggleView, hrDiffViewerToggleWord:
-    # The state was already toggled in handleDiffViewerModeKey; only repaint.
     let activeWin = e.activeWindow
     if activeWin.modeState.kind == mskDiffViewer:
       let dvState = activeWin.modeState.diffViewer
+      if r.kind == hrDiffViewerToggleView:
+        dvState.toggleViewMode()
+      else:
+        dvState.toggleWordHighlight()
       # Size by the text area (gutters excluded) so the right column is not
-      # clipped. refreshDiffTextBuffer clamps the selection to the rows it
-      # produced, covering the narrow-window fallback to unified.
+      # clipped.
       let textWidth = e.diffViewerTextWidth(activeWin, dvState)
-      activeWin.showDiffView(dvState, textWidth)
-      activeWin.cursor = BufferPosition(line: dvState.selectedIndex, column: 0)
+      e.showDiffView(activeWin, dvState, textWidth)
       if r.kind == hrDiffViewerToggleView:
         if dvState.renderedSideBySide:
           e.state.statusMessage = "Diff: side-by-side"
@@ -425,6 +427,7 @@ proc processViewerResult*(e: Editor, r: HandlerResult): bool =
     return true
   of hrEnterBackupManager:
     if e.focusExistingViewerWindow(mskBackupManager):
+      e.refreshBackups()
       return true
     let baseBackupDir = e.config.autoBackup.getBaseBackupDir()
     # The tab, not the view: typed inside a viewer, it is about the file below.
@@ -438,6 +441,8 @@ proc processViewerResult*(e: Editor, r: HandlerResult): bool =
     )
     if enterResult.isErr:
       e.state.failCommand("Failed to open backup manager: " & enterResult.error)
+    else:
+      e.tellNoBackups()
     return true
   of hrEnterRecoveryManager:
     # An unnamed buffer has no file to ask about, so the list widens to every

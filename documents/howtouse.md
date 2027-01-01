@@ -9,7 +9,7 @@
 - [Visual Mode](#visual-mode)
 - [Replace Mode](#replace-mode)
 - [Insert Mode](#insert-mode)
-- [Backupmanager Mode](#backupmanager-mode)
+- [Backup Manager](#backup-manager)
 - [Recoverymanager Mode](#recoverymanager-mode)
 - [References Mode](#references-mode)
 - [Call Hierarchy Mode](#call-hierarchy-mode)
@@ -475,26 +475,30 @@ A macro recorded with a mouse selection stops there when played.
 </details>
 
 
-## Backupmanager mode
+## Backup manager
 
 <details open>
-  <summary>Backup File Manager</summary>
+  <summary>Backup Manager</summary>
+
+Open the backup manager with `:backup` command. Lists the backups of the file,
+the newest first; the status line shows which file it is.
+
+The list is a read-only buffer in Normal mode, so the Normal mode keys (motions,
+counts, searches, Visual mode, yanking) work there too, except for:
 
 <!-- AUTO-GEN:start BackupManagerMode -->
 | Keys | Description |
 |:---|:---|
-| <kbd>**j**</kbd> | Go down |
-| <kbd>**k**</kbd> | Go up |
-| <kbd>**Ctrl**</kbd> <kbd>**j**</kbd> | Go down |
-| <kbd>**Ctrl**</kbd> <kbd>**n**</kbd> | Go down |
-| <kbd>**Ctrl**</kbd> <kbd>**p**</kbd> | Go up |
-| <kbd>**g**</kbd> <kbd>**g**</kbd> | Go to the first line |
-| <kbd>**G**</kbd> | Go to the last line |
-| <kbd>**Enter**</kbd> | Open diff |
-| <kbd>**R**</kbd> | Restore backup file |
-| <kbd>**D**</kbd> | Delete backup file |
-| <kbd>**r**</kbd> | Reload backup files |
+| <kbd>**Enter**</kbd> | Show the diff with the backup under the cursor |
+| <kbd>**R**</kbd> | Restore the backup under the cursor |
+| <kbd>**D**</kbd> | Delete the backup under the cursor |
+| <kbd>**r**</kbd> | Reload the backups |
+| <kbd>**q**</kbd> | Close Backup Manager |
 <!-- AUTO-GEN:end BackupManagerMode -->
+
+`Enter` shows the diff in the same window. It is in Normal mode too, except for
+`s` (toggle unified/side-by-side view), `w` (toggle word highlight), and `q` and
+`Esc`, which go back to the list.
 
 </details>
 

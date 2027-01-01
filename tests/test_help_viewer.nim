@@ -427,19 +427,17 @@ suite "HelpViewer - Mode sections (snapshot)":
     )
     check state.texts.contains("Esc                  - Go to Normal mode")
 
-  test "# Backup mode section is aligned to width 6":
+  test "# Backup manager section is aligned to the widest entry":
     let state = newHelpViewerState()
-    check state.texts.contains("# Backup mode")
-    check state.texts.contains("j      - Go down")
-    check state.texts.contains("Enter  - Open diff")
-    check state.texts.contains("R      - Restore backup file")
+    check state.texts.contains("# Backup manager")
+    check state.texts.contains("Enter - Show the diff with the backup under the cursor")
+    check state.texts.contains("R     - Restore the backup under the cursor")
 
-  test "# Diff mode section is aligned to width 6":
+  test "# Diff viewer section is aligned to the widest entry":
     let state = newHelpViewerState()
-    check state.texts.contains("# Diff mode")
-    check state.texts.contains("j      - Go down")
-    check state.texts.contains("gg     - Go to the first line")
-    check state.texts.contains("G      - Go to the last line")
+    check state.texts.contains("# Diff viewer")
+    check state.texts.contains("s        - Toggle unified/side-by-side view")
+    check state.texts.contains("q or Esc - Go back to the backup manager")
 
   test "# References mode section is aligned to width 6":
     let state = newHelpViewerState()

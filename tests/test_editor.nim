@@ -4089,11 +4089,6 @@ suite "Editor - :bd with a buffer argument":
     check e.state.statusMessage == "E86: Buffer " & unknown & " does not exist"
 
 suite "Editor - BackupManager <-> DiffViewer round-trip":
-  # Regression: opening a diff from the backup manager overwrote the window's
-  # modeState with the DiffViewer variant, and quitting the diff reset it to
-  # mskNone instead of restoring the BackupManagerState. The dispatcher then
-  # rejected every key in "BackupManager" mode ("state not initialized"),
-  # leaving the manager inoperable. Suspending/resuming the mode fixes this.
   test "quitting the diff restores an operable backup manager":
     let e = createTestEditor()
     let sourceFile = getTempDir() / "moe_test_bk_diff_src.txt"
@@ -4106,19 +4101,17 @@ suite "Editor - BackupManager <-> DiffViewer round-trip":
 
     let bkState = BackupManagerState(
       items: @[BackupEntry(filename: "bak", timestamp: now(), fullPath: backupFile)],
-      selectedIndex: 0,
       sourceFilePath: sourceFile,
     )
     let win = e.activeWindow
-    win.mode = EditorMode.BackupManager
-    e.setMode(EditorMode.BackupManager)
     win.modeState = ModeState(kind: mskBackupManager, backupManager: bkState)
 
     # Open the diff for the selected backup.
     discard e.processResult(
-      HandlerResult(kind: hrBackupManagerOpenDiff, diffBackupIndex: 0), e.activeBuffer()
+      HandlerResult(kind: hrBackupManagerOpenDiff, diffBackupPath: backupFile),
+      e.activeBuffer(),
     )
-    check win.mode == EditorMode.DiffViewer
+    check win.mode == EditorMode.Normal
     check win.modeState.kind == mskDiffViewer
 
     # Simulate scrolling deep into a long diff: the cursor/viewport sit far past
@@ -4129,14 +4122,10 @@ suite "Editor - BackupManager <-> DiffViewer round-trip":
     win.viewport.leftCell = 5
     let diffView = win.buffer
 
-    # Quit the diff: must land back on the *same* backup manager state. The
-    # selectedIndex carried by that state is what places the cursor at render
-    # time (syncSelectionCursor), so restoring the exact bkState ref is the
-    # meaningful guarantee here; the post-quit `cursor` is a pre-render reset
-    # the user never observes. processResult also drops the diff's stale scroll
-    # position by resetting the viewport to the top.
+    # Quit the diff: must land back on the *same* backup manager state, without
+    # the diff's stale scroll position.
     discard e.processResult(HandlerResult(kind: hrDiffViewerQuit), e.activeBuffer())
-    check win.mode == EditorMode.BackupManager
+    check win.mode == EditorMode.Normal
     check win.modeState.kind == mskBackupManager
     check win.modeState.backupManager == bkState
     check win.buffer != diffView
@@ -4169,7 +4158,6 @@ suite "Editor - BackupManager restore failure":
     let win = e.activeWindow
     let bkState = BackupManagerState(
       items: @[BackupEntry(filename: "backup", timestamp: now(), fullPath: backupFile)],
-      selectedIndex: 0,
       sourceFilePath: sourceFile,
     )
 
@@ -4188,12 +4176,10 @@ suite "Editor - BackupManager restore failure":
       skip()
     else:
       win.setTab(newTextBuffer("backup list"))
-      win.mode = EditorMode.BackupManager
-      e.setMode(EditorMode.BackupManager)
       win.modeState = ModeState(kind: mskBackupManager, backupManager: bkState)
 
       let result = e.processResult(
-        HandlerResult(kind: hrBackupManagerRestore, restoreBackupIndex: 0),
+        HandlerResult(kind: hrBackupManagerRestore, restoreBackupPath: backupFile),
         e.activeBuffer(),
       )
 
@@ -4228,7 +4214,6 @@ suite "Editor - BackupManager restore failure":
     let win = e.activeWindow
     let bkState = BackupManagerState(
       items: @[BackupEntry(filename: "backup", timestamp: now(), fullPath: backupFile)],
-      selectedIndex: 0,
       sourceFilePath: sourceFile,
     )
 
@@ -4243,12 +4228,10 @@ suite "Editor - BackupManager restore failure":
       skip()
     else:
       win.setTab(newTextBuffer("backup list"))
-      win.mode = EditorMode.BackupManager
-      e.setMode(EditorMode.BackupManager)
       win.modeState = ModeState(kind: mskBackupManager, backupManager: bkState)
 
       let result = e.processResult(
-        HandlerResult(kind: hrBackupManagerRestore, restoreBackupIndex: 0),
+        HandlerResult(kind: hrBackupManagerRestore, restoreBackupPath: backupFile),
         e.activeBuffer(),
       )
 
@@ -4284,17 +4267,14 @@ suite "Editor - BackupManager restore failure":
     let win = e.activeWindow
     let bkState = BackupManagerState(
       items: @[BackupEntry(filename: "backup", timestamp: now(), fullPath: backupFile)],
-      selectedIndex: 0,
       sourceFilePath: sourceFile,
     )
 
     win.setTab(newTextBuffer("backup list"))
-    win.mode = EditorMode.BackupManager
-    e.setMode(EditorMode.BackupManager)
     win.modeState = ModeState(kind: mskBackupManager, backupManager: bkState)
 
     let result = e.processResult(
-      HandlerResult(kind: hrBackupManagerRestore, restoreBackupIndex: 0),
+      HandlerResult(kind: hrBackupManagerRestore, restoreBackupPath: backupFile),
       e.activeBuffer(),
     )
 
@@ -4328,17 +4308,14 @@ suite "Editor - BackupManager restore failure":
     let win = e.activeWindow
     let bkState = BackupManagerState(
       items: @[BackupEntry(filename: "backup", timestamp: now(), fullPath: backupFile)],
-      selectedIndex: 0,
       sourceFilePath: sourceFile,
     )
 
     win.setTab(newTextBuffer("backup list"))
-    win.mode = EditorMode.BackupManager
-    e.setMode(EditorMode.BackupManager)
     win.modeState = ModeState(kind: mskBackupManager, backupManager: bkState)
 
     let result = e.processResult(
-      HandlerResult(kind: hrBackupManagerRestore, restoreBackupIndex: 0),
+      HandlerResult(kind: hrBackupManagerRestore, restoreBackupPath: backupFile),
       e.activeBuffer(),
     )
 
@@ -4368,19 +4345,16 @@ suite "Editor - BackupManager restore failure":
 
     let win = e.activeWindow
     win.setTab(newTextBuffer("backup list"))
-    win.mode = EditorMode.BackupManager
-    e.setMode(EditorMode.BackupManager)
     win.modeState = ModeState(
       kind: mskBackupManager,
       backupManager: BackupManagerState(
         items:
           @[BackupEntry(filename: "backup", timestamp: now(), fullPath: backupFile)],
-        selectedIndex: 0,
         sourceFilePath: sourceFile,
       ),
     )
     check e.processResult(
-      HandlerResult(kind: hrBackupManagerRestore, restoreBackupIndex: 0),
+      HandlerResult(kind: hrBackupManagerRestore, restoreBackupPath: backupFile),
       e.activeBuffer(),
     )
     check not fileExists(sourceFile)
@@ -4421,17 +4395,14 @@ suite "Editor - BackupManager restore failure":
     let win = e.activeWindow
     let bkState = BackupManagerState(
       items: @[BackupEntry(filename: "backup", timestamp: now(), fullPath: backupFile)],
-      selectedIndex: 0,
       sourceFilePath: sourceFile,
     )
 
     win.setTab(newTextBuffer("backup list"))
-    win.mode = EditorMode.BackupManager
-    e.setMode(EditorMode.BackupManager)
     win.modeState = ModeState(kind: mskBackupManager, backupManager: bkState)
 
     let result = e.processResult(
-      HandlerResult(kind: hrBackupManagerRestore, restoreBackupIndex: 0),
+      HandlerResult(kind: hrBackupManagerRestore, restoreBackupPath: backupFile),
       e.activeBuffer(),
     )
 
@@ -4475,16 +4446,13 @@ suite "Editor - BackupManager restore failure":
     let win = e.activeWindow
     let bkState = BackupManagerState(
       items: @[BackupEntry(filename: "backup", timestamp: now(), fullPath: backupFile)],
-      selectedIndex: 0,
       sourceFilePath: sourceFile,
     )
     win.setView(newTextBuffer("backup list"))
-    win.mode = EditorMode.BackupManager
-    e.setMode(EditorMode.BackupManager)
     win.modeState = ModeState(kind: mskBackupManager, backupManager: bkState)
 
     let result = e.processResult(
-      HandlerResult(kind: hrBackupManagerRestore, restoreBackupIndex: 0),
+      HandlerResult(kind: hrBackupManagerRestore, restoreBackupPath: backupFile),
       e.activeBuffer(),
     )
 
@@ -4512,19 +4480,16 @@ suite "Editor - BackupManager restore failure":
 
     let win = e.activeWindow
     win.setTab(newTextBuffer("backup list"))
-    win.mode = EditorMode.BackupManager
-    e.setMode(EditorMode.BackupManager)
     win.modeState = ModeState(
       kind: mskBackupManager,
       backupManager: BackupManagerState(
         items:
           @[BackupEntry(filename: "backup", timestamp: now(), fullPath: backupFile)],
-        selectedIndex: 0,
         sourceFilePath: sourceFile,
       ),
     )
     check e.processResult(
-      HandlerResult(kind: hrBackupManagerRestore, restoreBackupIndex: 0),
+      HandlerResult(kind: hrBackupManagerRestore, restoreBackupPath: backupFile),
       e.activeBuffer(),
     )
     check e.state.statusMessage.contains("could not be kept")
@@ -4556,16 +4521,13 @@ suite "Editor - BackupManager restore failure":
     let win = e.activeWindow
     let bkState = BackupManagerState(
       items: @[BackupEntry(filename: "backup", timestamp: now(), fullPath: backupFile)],
-      selectedIndex: 0,
       sourceFilePath: sourceFile,
     )
     win.setView(newTextBuffer("backup list"))
-    win.mode = EditorMode.BackupManager
-    e.setMode(EditorMode.BackupManager)
     win.modeState = ModeState(kind: mskBackupManager, backupManager: bkState)
 
     let result = e.processResult(
-      HandlerResult(kind: hrBackupManagerRestore, restoreBackupIndex: 0),
+      HandlerResult(kind: hrBackupManagerRestore, restoreBackupPath: backupFile),
       e.activeBuffer(),
     )
 
@@ -4598,16 +4560,13 @@ suite "Editor - BackupManager restore failure":
     let win = e.activeWindow
     let bkState = BackupManagerState(
       items: @[BackupEntry(filename: "backup", timestamp: now(), fullPath: backupFile)],
-      selectedIndex: 0,
       sourceFilePath: sourceFile,
     )
     win.setView(newTextBuffer("backup list"))
-    win.mode = EditorMode.BackupManager
-    e.setMode(EditorMode.BackupManager)
     win.modeState = ModeState(kind: mskBackupManager, backupManager: bkState)
 
     let result = e.processResult(
-      HandlerResult(kind: hrBackupManagerRestore, restoreBackupIndex: 0),
+      HandlerResult(kind: hrBackupManagerRestore, restoreBackupPath: backupFile),
       e.activeBuffer(),
     )
 

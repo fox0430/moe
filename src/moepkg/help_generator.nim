@@ -21,8 +21,8 @@
 ##
 ## The simple key→description sections of `HelpLines` (`# Exiting`,
 ## `# Changing modes`, `# Normal mode`, `# Register`, `# Visual mode`,
-## `# Replace mode`, `# Insert mode`, `# Backup mode`, `# Recovery mode`,
-## `# Diff mode`,
+## `# Replace mode`, `# Insert mode`, `# Backup manager`, `# Recovery mode`,
+## `# Diff viewer`,
 ## `# References mode`, `# Call hierarchy viewer mode`, `# Filer mode`,
 ## and the two `# Terminal mode` sub-modes) are built from the
 ## corresponding `XxxCommands*` `HelpGroup` constants. The
@@ -436,17 +436,13 @@ const NormalModeCommands*: HelpGroup = HelpGroup(
 
 const BackupModeCommands*: HelpGroup = HelpGroup(
   entries: @[
-    HelpEntry(syntax: "j", description: "Go down"),
-    HelpEntry(syntax: "k", description: "Go up"),
-    HelpEntry(syntax: "Ctrl-j", description: "Go down"),
-    HelpEntry(syntax: "Ctrl-n", description: "Go down"),
-    HelpEntry(syntax: "Ctrl-p", description: "Go up"),
-    HelpEntry(syntax: "gg", description: "Go to the first line"),
-    HelpEntry(syntax: "G", description: "Go to the last line"),
-    HelpEntry(syntax: "Enter", description: "Open diff"),
-    HelpEntry(syntax: "R", description: "Restore backup file"),
-    HelpEntry(syntax: "D", description: "Delete backup file"),
-    HelpEntry(syntax: "r", description: "Reload backup files"),
+    HelpEntry(
+      syntax: "Enter", description: "Show the diff with the backup under the cursor"
+    ),
+    HelpEntry(syntax: "R", description: "Restore the backup under the cursor"),
+    HelpEntry(syntax: "D", description: "Delete the backup under the cursor"),
+    HelpEntry(syntax: "r", description: "Reload the backups"),
+    HelpEntry(syntax: "q", description: "Close Backup Manager"),
   ]
 )
 
@@ -468,15 +464,9 @@ const RecoveryModeCommands*: HelpGroup = HelpGroup(
 
 const DiffModeCommands*: HelpGroup = HelpGroup(
   entries: @[
-    HelpEntry(syntax: "j", description: "Go down"),
-    HelpEntry(syntax: "k", description: "Go up"),
-    HelpEntry(syntax: "Ctrl-j", description: "Go down"),
-    HelpEntry(syntax: "Ctrl-n", description: "Go down"),
-    HelpEntry(syntax: "Ctrl-p", description: "Go up"),
-    HelpEntry(syntax: "gg", description: "Go to the first line"),
-    HelpEntry(syntax: "G", description: "Go to the last line"),
     HelpEntry(syntax: "s", description: "Toggle unified/side-by-side view"),
     HelpEntry(syntax: "w", description: "Toggle word highlight"),
+    HelpEntry(syntax: "q or Esc", description: "Go back to the backup manager"),
   ]
 )
 
@@ -1238,16 +1228,20 @@ proc renderNormalModeSection*(): seq[HelpLine] {.compileTime.} =
   renderGroup(NormalModeCommands)
 
 proc renderBackupModeSection*(): seq[HelpLine] {.compileTime.} =
-  ## The "# Backup mode" section body.
-  renderGroup(BackupModeCommands)
+  ## The "# Backup manager" section body.
+  prose(
+    "The backups are listed in Normal mode, so its keys work there too, except for:"
+  ) & textLine("") & renderGroup(BackupModeCommands)
 
 proc renderRecoveryModeSection*(): seq[HelpLine] {.compileTime.} =
   ## The "# Recovery mode" section body.
   renderGroup(RecoveryModeCommands)
 
 proc renderDiffModeSection*(): seq[HelpLine] {.compileTime.} =
-  ## The "# Diff mode" section body.
-  renderGroup(DiffModeCommands)
+  ## The "# Diff viewer" section body.
+  prose(
+    "The diff with a backup is shown in Normal mode, so its keys work there too, except for:"
+  ) & textLine("") & renderGroup(DiffModeCommands)
 
 proc renderReferencesModeSection*(): seq[HelpLine] {.compileTime.} =
   ## The "# References mode" section body.

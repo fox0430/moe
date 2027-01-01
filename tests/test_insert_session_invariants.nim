@@ -196,9 +196,10 @@ let Invariants = @[
       ("moepkg/command_handlers/viewer_ops.nim", 2),
       # The Filer in another directory (read-only viewer).
       ("moepkg/command_handlers/file_ops.nim", 1),
-      # The diff viewer in its other layout, and the FileTree on another root
-      # (both read-only, no session).
-      ("moepkg/editor_window_layout.nim", 2),
+      # The diff viewer in its other layout (read-only, no session).
+      ("moepkg/buffer_listings.nim", 1),
+      # The FileTree on another root (read-only, no session).
+      ("moepkg/editor_window_layout.nim", 1),
       # `redrawRows` on a view that is no listing, which no viewer holds.
       ("moepkg/types.nim", 1),
     ],

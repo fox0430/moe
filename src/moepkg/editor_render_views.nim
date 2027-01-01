@@ -155,8 +155,8 @@ proc adjustViewportForCursor(
 proc syncSelectionCursor(window: EditorWindow) =
   ## Mirror a selection-list mode's selected index onto the window cursor so
   ## `renderWindow` highlights the right row. Modes that render a header at
-  ## line 0 (BackupManager, RecoveryManager, ...) offset the index by 1; flat
-  ## lists (Filer, FileTree, DiffViewer, Debug) map 1:1. A no-op for any
+  ## line 0 (RecoveryManager, RecentFile, ...) offset the index by 1; flat
+  ## lists (Filer, FileTree, Debug) map 1:1. A no-op for any
   ## other modeState kind (mskNone/Config/Terminal/...), so it is safe to call
   ## unconditionally before `renderWindow`.
   case window.modeState.kind
@@ -164,12 +164,8 @@ proc syncSelectionCursor(window: EditorWindow) =
     window.cursor.line = window.modeState.filer.selectedIndex
   of mskFileTree:
     window.cursor.line = window.modeState.fileTree.selectedIndex
-  of mskDiffViewer:
-    window.cursor.line = window.modeState.diffViewer.selectedIndex
   of mskDebug:
     window.cursor.line = window.modeState.debug.selectedIndex
-  of mskBackupManager:
-    window.cursor.line = window.modeState.backupManager.selectedIndex + 1
   of mskRecoveryManager:
     window.cursor.line = window.modeState.recoveryManager.selectedIndex + 1
   of mskReferences:
@@ -223,7 +219,7 @@ proc syncDiffViewerBuffer(e: Editor, window: EditorWindow) =
   let dvState = window.modeState.diffViewer
   let textWidth = e.diffViewerTextWidth(window, dvState)
   if dvState.needsRebuild(textWidth):
-    window.showDiffView(dvState, textWidth)
+    e.showDiffView(window, dvState, textWidth)
   else:
     dvState.renderedWidth = textWidth
 
@@ -264,9 +260,8 @@ proc advanceLayoutForFrame*(e: Editor, area: Rect) =
       e.syncFileTreeBuffer(window)
     let layout = e.computeWindowLayout(window, i, maxBottomY)
     # Mirror a selection-list mode's selected index onto the cursor *before* the
-    # viewport pass so the viewport tracks the selection on the same frame
-    # (e.g. resuming a long backup list after closing a diff). No-op for modes
-    # whose modeState isn't a selection list.
+    # viewport pass so the viewport tracks the selection on the same frame.
+    # No-op for modes whose modeState isn't a selection list.
     window.syncSelectionCursor()
     if window.modeState.kind == mskConfig:
       # Config has no TextBuffer; scroll the shared viewport directly.
@@ -323,9 +318,9 @@ proc advanceLayoutForFrame*(e: Editor, area: Rect) =
       e.state.cursorVisible = e.state.hasOverlay
     of EditorMode.Config:
       discard
-    of EditorMode.BackupManager, EditorMode.RecoveryManager, EditorMode.DiffViewer,
-        EditorMode.Debug, EditorMode.References, EditorMode.DocumentSymbol,
-        EditorMode.CallHierarchy, EditorMode.RecentFile, EditorMode.FileTree:
+    of EditorMode.RecoveryManager, EditorMode.Debug, EditorMode.References,
+        EditorMode.DocumentSymbol, EditorMode.CallHierarchy, EditorMode.RecentFile,
+        EditorMode.FileTree:
       # Show cursor when an overlay (command/search/rename) is active
       e.state.cursorVisible = e.state.hasOverlay
     of EditorMode.Terminal:
@@ -413,10 +408,9 @@ proc renderSplitView*(e: Editor, buffer: var Buffer) =
     # in advanceLayoutForFrame. Config and Terminal-Input are the only modes
     # that need a dedicated render proc.
     case layout.renderMode
-    of EditorMode.Filer, EditorMode.FileTree, EditorMode.BackupManager,
-        EditorMode.RecoveryManager, EditorMode.DiffViewer, EditorMode.Debug,
-        EditorMode.References, EditorMode.DocumentSymbol, EditorMode.CallHierarchy,
-        EditorMode.RecentFile:
+    of EditorMode.Filer, EditorMode.FileTree, EditorMode.RecoveryManager,
+        EditorMode.Debug, EditorMode.References, EditorMode.DocumentSymbol,
+        EditorMode.CallHierarchy, EditorMode.RecentFile:
       e.renderWindow(
         buffer, window, layout.lineNumOffset, layout.isBottomWindow,
         layout.isActiveWindow,

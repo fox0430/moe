@@ -213,7 +213,8 @@ suite "Viewer round-trip - Filer":
     defer:
       removeFile(path)
 
-    discard e.processResult(HandlerResult(kind: hrEnterBackupManager), e.activeBuffer())
+    discard
+      e.processResult(HandlerResult(kind: hrEnterRecoveryManager), e.activeBuffer())
     let viewerWin = e.activeWindow
     let windowsWithViewer = e.windowManager.windows.len
 
@@ -223,16 +224,16 @@ suite "Viewer round-trip - Filer":
         e.activeBuffer(),
       )
       check e.state.mode == EditorMode.Visual
-      check e.state.previousMode == EditorMode.BackupManager
+      check e.state.previousMode == EditorMode.RecoveryManager
 
       discard e.processResult(
-        HandlerResult(kind: hrHandled, modeTransition: some(EditorMode.BackupManager)),
+        HandlerResult(kind: hrHandled, modeTransition: some(EditorMode.RecoveryManager)),
         e.activeBuffer(),
       )
       check e.windowManager.windows.len == windowsWithViewer
       check e.activeWindow == viewerWin
-      check e.state.mode == EditorMode.BackupManager
-      check viewerWin.modeState.kind == mskBackupManager
+      check e.state.mode == EditorMode.RecoveryManager
+      check viewerWin.modeState.kind == mskRecoveryManager
 
   test "returning to a live payload-only viewer through previousMode is allowed":
     # Escape from Visual made inside References produces the same modeTransition
@@ -266,8 +267,8 @@ suite "Viewer round-trip - Filer":
     check e.state.statusMessage == ""
 
   test "a mode_switch to a payload-only mode is rejected, not entered":
-    # References/DocumentSymbol/CallHierarchy/DiffViewer have nothing to list
-    # without an LSP response or a file pair. Entering them bare would leave
+    # References/DocumentSymbol/CallHierarchy have nothing to list without an
+    # LSP response. Entering them bare would leave
     # the window mode-set with mskNone state.
     let (e, path) = editorOnFile("moe_rt_mode_switch_reject.txt")
     defer:
@@ -275,8 +276,7 @@ suite "Viewer round-trip - Filer":
     let win = e.activeWindow
 
     for mode in [
-      EditorMode.References, EditorMode.DocumentSymbol, EditorMode.CallHierarchy,
-      EditorMode.DiffViewer,
+      EditorMode.References, EditorMode.DocumentSymbol, EditorMode.CallHierarchy
     ]:
       discard e.processResult(
         HandlerResult(kind: hrHandled, modeTransition: some(mode)), e.activeBuffer()
@@ -764,8 +764,8 @@ suite "Viewer round-trip - split-window viewers":
 
     discard e.processResult(HandlerResult(kind: hrEnterBackupManager), e.activeBuffer())
     check e.windowManager.windows.len == windowsBefore + 1
-    check e.state.mode == EditorMode.BackupManager
-    check e.activeWindow.mode == EditorMode.BackupManager
+    check e.state.mode == EditorMode.Normal
+    check e.activeWindow.mode == EditorMode.Normal
     check e.activeWindow.modeState.kind == mskBackupManager
     let scratchId = e.activeWindow.buffer.id
 
@@ -1090,10 +1090,9 @@ suite "Viewer round-trip - teardown records":
       diffViewer: initDiffViewerState(path, path),
       diffReturn: viewerWin.modeState.backupManager,
     )
-    e.setMode(EditorMode.DiffViewer)
 
     discard e.processResult(HandlerResult(kind: hrDiffViewerQuit), e.activeBuffer())
-    check e.activeWindow.mode == EditorMode.BackupManager
+    check viewerWin.modeState.kind == mskBackupManager
     check viewerWin.viewerEntry.isSome
 
     discard e.processResult(HandlerResult(kind: hrBackupManagerQuit), e.activeBuffer())

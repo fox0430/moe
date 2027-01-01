@@ -20,14 +20,12 @@
 ## Lightweight type definitions for the backup manager.
 ##
 ## Split out from `backup_manager` so modules that only need its State type
-## (notably `types` and its importers) do not transitively pull in `backup` /
-## `picker/nav` via the full `backup_manager` module.
+## (notably `types` and its importers) do not transitively pull in `backup` via
+## the full `backup_manager` module.
 
 import std/[options, times]
 
-import list_viewer_types, ../path_key
-
-export list_viewer_types
+import ../path_key
 
 type
   BackupEntry* = object ## Represents a backup file entry in the backup manager list
@@ -35,9 +33,9 @@ type
     timestamp*: DateTime # Parsed timestamp
     fullPath*: string # Full path to the backup file
 
-  BackupManagerState* = ref object of ListViewer[BackupEntry]
-    ## State for the backup manager UI.
-    ## items (backup entries)/selectedIndex/waitingForG are inherited.
+  BackupManagerState* = ref object
+    ## The backup manager's rows. The one chosen is the cursor's.
+    items*: seq[BackupEntry]
     sourceFilePath*: string # Path of the source file being backed up
     source*: Option[FullName] ## Which file that is: the backup lookup key.
     backupDir*: string # Directory containing backup files
