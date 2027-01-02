@@ -367,7 +367,7 @@ suite "The Filer in Normal mode":
       check e.activeBuffer.fullPathString == dir / "beta.nim"
       check e.state.mode == EditorMode.Normal
 
-  test "Enter, l and g f list the directory under the cursor from its top":
+  test "Enter, l and g f list the directory under the cursor, and go back up to it":
     for keys in ["Enter", "l", "g f"]:
       checkpoint keys
       e.press("g g j " & keys)
@@ -375,7 +375,25 @@ suite "The Filer in Normal mode":
       check e.cursor == BufferPosition(line: 0, column: 0)
       e.press(keys)
       check e.activeBuffer.text[3] == "alpha.txt"
-      check e.cursor == BufferPosition(line: 0, column: 0)
+      check e.cursor == BufferPosition(line: 1, column: 0)
+
+  test "going up scrolls to the directory left":
+    for i in 10 .. 99:
+      createDir(dir / "d" & $i)
+    e.press(". . / d 9 0 Enter Enter")
+    check e.activeBuffer.text == @["../"]
+    e.press("Enter")
+    check e.activeBuffer.getLine(e.cursor.line) == "d90/"
+    check e.cursor.line in
+      win.viewport.topLine ..< win.viewport.topLine + win.viewport.height
+
+  test "going up from a hidden directory not listed starts at the top":
+    createDir(dir / ".git")
+    e.press(". . / g i t Enter Enter")
+    check win.modeState.filer.currentPath == dir / ".git"
+    e.press(". Enter")
+    check win.modeState.filer.currentPath == dir
+    check e.cursor == BufferPosition(line: 0, column: 0)
 
   test "a directory gone since fails and keeps the listing":
     removeDir(dir / "sub")

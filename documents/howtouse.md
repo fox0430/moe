@@ -598,8 +598,8 @@ counts, searches, Visual mode, yanking) work there too, except for:
   <summary>File Manager</summary>
 
 The filer opens on the current file's entry when the file is in the listed
-directory. Close it with `:bd`, which goes back to the file; `:q` closes the
-window.
+directory. Going up to the parent directory puts the cursor on the directory
+left. Close it with `:bd`, which goes back to the file; `:q` closes the window.
 
 The filer is a read-only buffer in Normal mode, so the Normal mode keys
 (motions, counts, searches, Visual mode, yanking, the mouse) work there too,
