@@ -51,10 +51,6 @@ type LayerHook* = proc(e: Editor, keyCombo: KeyCombo): Option[ReplayOutcome] {.c
   ## not take the key; `some` = it took it, with its outcome. Wired from
   ## handler.nim to avoid an import cycle (the layers' handlers import here).
 
-const ModesNeedingContext = {EditorMode.CallHierarchy}
-  ## Modes that need a payload (an LSP response); `mode_switch`
-  ## to one of these is rejected rather than entered with no listing.
-
 var promptLayerHook*: LayerHook = nil
   ## The LSP popups, which read a key before the mappings.
 var frontLayerHook*: LayerHook = nil
@@ -518,10 +514,6 @@ proc processResultEpilogue(
     let alreadyLive =
       e.activeWindow.viewerEntry.isSome and
       e.activeWindow.viewerEntry.get.kind == modeStateKind(newMode)
-
-    if not alreadyLive and newMode in ModesNeedingContext:
-      e.state.failCommand("Cannot switch to " & $newMode & " mode directly")
-      return true
 
     # Switching between Visual kinds keeps where Visual was entered from.
     if not (oldMode.isVisualAllMode and newMode.isVisualAllMode):
@@ -1701,9 +1693,7 @@ proc executeCommandOverlay*(
     e.setMode(e.state.mode)
   of hrgHandledGeneric:
     let t = r.getModeTransition()
-    # `ModesNeedingContext` targets were refused by processResult; re-applying
-    # the transition here would put the window in that mode with no state.
-    if t.isSome and t.get notin ModesNeedingContext:
+    if t.isSome:
       e.setMode(t.get)
     else:
       e.setMode(e.state.mode)

@@ -2354,10 +2354,9 @@ suite "handleMouseEvent - Wheel Scroll":
       tabBufferId: rightBuffer.id,
       viewport: ViewPort(x: 40, y: 0, width: 40, height: 24, topLine: 0, leftCell: 0),
       cursor: BufferPosition(line: 0, column: 0),
-      mode: EditorMode.CallHierarchy,
+      mode: EditorMode.Debug,
     )
-    rightWindow.modeState =
-      ModeState(kind: mskCallHierarchy, callHierarchy: CallHierarchyViewerState())
+    rightWindow.modeState = ModeState(kind: mskDebug, debug: DebugViewerState())
     e.windowManager.windows.add(rightWindow)
 
     let outcome = e.handleScrollInput(initScrollInput(5, 50, 3))

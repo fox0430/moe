@@ -61,8 +61,6 @@ proc parseModes(s: string): seq[EditorMode] =
     @[EditorMode.Debug]
   of "config":
     @[EditorMode.Config]
-  of "callhierarchy":
-    @[EditorMode.CallHierarchy]
   of "terminal":
     @[EditorMode.Terminal]
   of "filetree":

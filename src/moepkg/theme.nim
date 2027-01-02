@@ -227,7 +227,7 @@ const DefaultColors*: ThemeColors = withPickerLinks(
     EditorColorPairIndex.statusLineDocumentSymbolModeInactive:
       makeColorPair("#c0c5d0", "#3e4480"),
 
-    # Status line - Call hierarchy mode
+    # Status line - Call hierarchy
     EditorColorPairIndex.statusLineCallHierarchyMode:
       makeColorPair("#ffffff", "#61afef"),
     EditorColorPairIndex.statusLineCallHierarchyModeLabel:
@@ -650,7 +650,7 @@ const LightColors*: ThemeColors = withPickerLinks(
       EditorColorPairIndex.statusLineDocumentSymbolModeInactive:
         makeColorPair("#000000", "#a8a854"),
 
-      # Status line - Call hierarchy mode
+      # Status line - Call hierarchy
       EditorColorPairIndex.statusLineCallHierarchyMode:
         makeColorPair("#ffffff", "#8a8a8a"),
       EditorColorPairIndex.statusLineCallHierarchyModeLabel:

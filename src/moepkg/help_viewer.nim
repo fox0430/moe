@@ -62,7 +62,7 @@ const UntrimmedHelpLines =
   renderBackupModeSection() & blank() & heading("Recovery manager") &
   renderRecoveryModeSection() & blank() & heading("Diff viewer") &
   renderDiffModeSection() & blank() & heading("References") &
-  renderReferencesModeSection() & blank() & heading("Call hierarchy viewer mode") &
+  renderReferencesModeSection() & blank() & heading("Call hierarchy") &
   renderCallHierarchyModeSection() & blank() & heading("Filer mode") &
   renderFilerModeSection() & blank() & heading("FileTree mode") &
   renderFileTreeModeSection() & blank() & heading("Buffer manager") &

@@ -72,7 +72,7 @@ suite "clearModeState":
         ModeState(kind: mskDocumentSymbol, documentSymbol: DocumentSymbolViewerState()),
       ),
       (
-        EditorMode.CallHierarchy,
+        EditorMode.Normal,
         ModeState(kind: mskCallHierarchy, callHierarchy: CallHierarchyViewerState()),
       ),
       (
@@ -153,7 +153,6 @@ suite "ModeState variant invariants":
     check modeStateKind(EditorMode.FileTree) == mskFileTree
     check modeStateKind(EditorMode.Debug) == mskDebug
     check modeStateKind(EditorMode.Config) == mskConfig
-    check modeStateKind(EditorMode.CallHierarchy) == mskCallHierarchy
     check modeStateKind(EditorMode.Terminal) == mskTerminal
 
   test "clearModeState leaves unrelated variant payload untouched":

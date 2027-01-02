@@ -445,12 +445,12 @@ suite "HelpViewer - Mode sections (snapshot)":
     check state.texts.contains("Enter    - Jump to the location under the cursor")
     check state.texts.contains("q or Esc - Close the references")
 
-  test "# Call hierarchy viewer mode section is aligned to width 6":
+  test "# Call hierarchy section is aligned to the widest entry":
     let state = newHelpViewerState()
-    check state.texts.contains("# Call hierarchy viewer mode")
-    check state.texts.contains("Enter  - Jump to the destination")
-    check state.texts.contains("i      - Incoming call")
-    check state.texts.contains("o      - Outgoing call")
+    check state.texts.contains("# Call hierarchy")
+    check state.texts.contains("Enter    - Jump to the function under the cursor")
+    check state.texts.contains("i        - List its callers")
+    check state.texts.contains("o        - List what it calls")
 
   test "# Filer mode section is aligned to width 6":
     let state = newHelpViewerState()

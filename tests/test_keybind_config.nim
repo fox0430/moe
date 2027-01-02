@@ -69,7 +69,7 @@ suite "KeybindConfig - parseModes":
     check buildModeSwitchCommand("diffviewer").err == "invalid target mode: diffviewer"
 
   test "mode_switch to a listing of an LSP answer is refused":
-    for name in ["references", "documentsymbol"]:
+    for name in ["references", "documentsymbol", "callhierarchy"]:
       check buildModeSwitchCommand(name).err == "invalid target mode: " & name
 
   test "parse debug mode":
@@ -78,15 +78,12 @@ suite "KeybindConfig - parseModes":
   test "parse config mode":
     check parseModes("config") == @[EditorMode.Config]
 
-  test "parse callhierarchy mode":
-    check parseModes("callhierarchy") == @[EditorMode.CallHierarchy]
-
   test "parse terminal mode":
     check parseModes("terminal") == @[EditorMode.Terminal]
 
   test "parse all meta mode":
     let modes = parseModes("all")
-    check modes.len == 12 # All except CommandLine
+    check modes.len == 11 # All except CommandLine
     check EditorMode.Command notin modes
     check EditorMode.Normal in modes
     check EditorMode.Insert in modes
@@ -104,7 +101,7 @@ suite "KeybindConfig - parseModes":
     check parseModes("NORMAL") == @[EditorMode.Normal]
     check parseModes("Normal") == @[EditorMode.Normal]
     check parseModes("INSERT") == @[EditorMode.Insert]
-    check parseModes("ALL").len == 12
+    check parseModes("ALL").len == 11
     check parseModes("VisualAll").len == 3
 
   test "parse unknown mode returns empty seq":

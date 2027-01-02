@@ -61,6 +61,11 @@ const ViewBindings*: seq[tuple[view: ModeStateKind, key, cmd: string]] = @[
   (mskDocumentSymbol, "q", "viewer-quit"),
   (mskDocumentSymbol, "Escape", "viewer-quit"),
   (mskDocumentSymbol, "Enter", "document-symbols-select"),
+  (mskCallHierarchy, "q", "viewer-quit"),
+  (mskCallHierarchy, "Escape", "viewer-quit"),
+  (mskCallHierarchy, "Enter", "call-hierarchy-select"),
+  (mskCallHierarchy, "i", "call-hierarchy-incoming"),
+  (mskCallHierarchy, "o", "call-hierarchy-outgoing"),
 ]
 
 proc bindViews*(registry: KeyBindingRegistry) =

@@ -222,7 +222,7 @@ This is experimental feature. Not tested.
 
 ### Call Hierarchy
 
-`gh` command in Noemal mode. Open Call Hierarchy viewer
+`gh` command in Normal mode. Open the [call hierarchy](howtouse.md#call-hierarchy).
 
 ![moe-call](https://github.com/fox0430/moe/assets/15966436/0c2bbf9d-f068-4e8c-bdf6-1cf4c3f02a9d)
 

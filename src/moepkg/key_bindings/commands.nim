@@ -236,6 +236,21 @@ const ActionCommands: seq[tuple[name, desc, commandId: string]] = @[
     "Jump to the symbol under the cursor in the document symbols",
     "document.symbols.select",
   ),
+  (
+    "call-hierarchy-select",
+    "Jump to the function under the cursor in the call hierarchy",
+    "call.hierarchy.select",
+  ),
+  (
+    "call-hierarchy-incoming",
+    "List the callers of the function under the cursor in the call hierarchy",
+    "call.hierarchy.incoming",
+  ),
+  (
+    "call-hierarchy-outgoing",
+    "List what the function under the cursor calls in the call hierarchy",
+    "call.hierarchy.outgoing",
+  ),
   ("bookmark-toggle", "Toggle bookmark on current line", "bookmark.toggle"),
   ("bookmark-next", "Jump to next bookmark", "bookmark.next"),
   ("bookmark-prev", "Jump to previous bookmark", "bookmark.prev"),

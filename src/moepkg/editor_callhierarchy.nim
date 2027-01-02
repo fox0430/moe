@@ -19,14 +19,19 @@
 
 ## LSP Call Hierarchy: three-stage cascade
 ## (prepare → incoming/outgoing) plus per-item incoming/outgoing requests
-## driven from CallHierarchy mode.
+## driven from the call hierarchy.
 
 import std/[json, options, tables]
 
 import pkg/results
 
 import
-  types/editor_types, viewer_mode, editor_lsp, lsp_integration, callhierarchy_viewer
+  types/editor_types,
+  buffer_listings,
+  viewer_mode,
+  editor_lsp,
+  lsp_integration,
+  callhierarchy_viewer
 import lsp/protocol/types as lspTypes
 
 const CallHierarchyFeatures = {
@@ -76,21 +81,28 @@ proc startCallHierarchyRequest(e: Editor, kind: CallHierarchyRequestKind): bool 
     return false
   return true
 
-proc enterCallHierarchyMode(
+proc showCallHierarchy(
     e: Editor, items: seq[lspTypes.CallHierarchyItem], viewKind: CallHierarchyViewKind
 ) =
-  ## Enter or refresh CallHierarchy mode. Re-entry (Incoming ↔ Outgoing) keeps
-  ## the origin snapshot via `enterViewerMode`.
-  let chState = newCallHierarchyViewerState(items, viewKind)
-  let entered = e.enterViewerMode(
-    mskCallHierarchy,
-    ModeState(kind: mskCallHierarchy, callHierarchy: chState),
-    chState.createCallHierarchyTextBuffer(),
-    vpInPlace,
-  )
-  if entered.isErr:
-    e.state.statusMessage = "Failed to open call hierarchy: " & entered.error
-    return
+  ## List `items`, in place of the calls the window lists already (Incoming ↔
+  ## Outgoing): closing it still goes to where the first was opened from.
+  let
+    chState = newCallHierarchyViewerState(items, viewKind)
+    modeState = ModeState(kind: mskCallHierarchy, callHierarchy: chState)
+    view = chState.createCallHierarchyTextBuffer()
+    win = e.activeWindow
+  if win.viewerEntry.isSome and win.modeState.kind == mskCallHierarchy:
+    win.modeState = modeState
+    # The answer comes at any time: it ends a selection or a command begun on
+    # the rows that go.
+    e.showOtherListing(win, view, BufferPosition())
+    win.viewport.resetViewportTop()
+    win.viewport.leftCell = 0
+  else:
+    let entered = e.enterViewerMode(mskCallHierarchy, modeState, view, vpInPlace)
+    if entered.isErr:
+      e.state.statusMessage = "Failed to open call hierarchy: " & entered.error
+      return
 
   let
     direction = if viewKind == chvkIncoming: "incoming" else: "outgoing"
@@ -136,7 +148,7 @@ proc handlePrepareResponse(
 proc handleCallsResponse(
     e: Editor, ctx: LspRequestContext, resultOpt: Option[JsonNode]
 ) =
-  ## Incoming/outgoing completed: convert items and enter CallHierarchy mode.
+  ## Incoming/outgoing completed: convert items and list them.
   let feature = ctx.feature
   # A request from a viewer answers that viewer. However it ended, the answer
   # would land on whatever the window shows now.
@@ -185,7 +197,7 @@ proc handleCallsResponse(
     for call in calls:
       items.add(call.to)
 
-  e.enterCallHierarchyMode(items, viewKind)
+  e.showCallHierarchy(items, viewKind)
 
 proc pollLspCallHierarchy*(e: Editor) =
   ## Poll for pending call hierarchy request response
@@ -226,7 +238,7 @@ proc requestCallHierarchyIncomingForItem*(
     e: Editor, item: lspTypes.CallHierarchyItem
 ): bool =
   ## Request incoming calls for a specific CallHierarchyItem (async)
-  ## Used from CallHierarchy mode when user presses 'i'
+  ## Used from the call hierarchy when user presses 'i'
   ## Returns true if request was started
   if not e.lsp.enabled:
     e.state.statusMessage = "LSP is not enabled"
@@ -244,7 +256,7 @@ proc requestCallHierarchyOutgoingForItem*(
     e: Editor, item: lspTypes.CallHierarchyItem
 ): bool =
   ## Request outgoing calls for a specific CallHierarchyItem (async)
-  ## Used from CallHierarchy mode when user presses 'o'
+  ## Used from the call hierarchy when user presses 'o'
   ## Returns true if request was started
   if not e.lsp.enabled:
     e.state.statusMessage = "LSP is not enabled"

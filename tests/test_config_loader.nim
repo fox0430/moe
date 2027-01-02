@@ -6146,7 +6146,7 @@ number = true
     check config.keyMapping.perMode[Config].len == 0
     check config.keyMapping.perView[mskReferences].len == 0
     check config.keyMapping.perView[mskDocumentSymbol].len == 0
-    check config.keyMapping.perMode[CallHierarchy].len == 0
+    check config.keyMapping.perView[mskCallHierarchy].len == 0
     check config.keyMapping.perView[mskRecentFile].len == 0
     check config.keyMapping.perMode[Debug].len == 0
     check config.keyMapping.perMode[Terminal].len == 0
@@ -6463,7 +6463,7 @@ number = true
     check config.keyMapping.perMode[Config].len == 1
     check config.keyMapping.perView[mskReferences].len == 1
     check config.keyMapping.perView[mskDocumentSymbol].len == 1
-    check config.keyMapping.perMode[CallHierarchy].len == 1
+    check config.keyMapping.perView[mskCallHierarchy].len == 1
     check config.keyMapping.perView[mskRecentFile].len == 1
     check config.keyMapping.perMode[Debug].len == 1
     check config.keyMapping.perMode[Terminal].len == 1
@@ -6483,7 +6483,7 @@ number = true
     check config.keyMapping.perMode[Config].len == 0
     check config.keyMapping.perView[mskReferences].len == 0
     check config.keyMapping.perView[mskDocumentSymbol].len == 0
-    check config.keyMapping.perMode[CallHierarchy].len == 0
+    check config.keyMapping.perView[mskCallHierarchy].len == 0
     check config.keyMapping.perView[mskRecentFile].len == 0
     check config.keyMapping.perMode[Debug].len == 0
     check config.keyMapping.perMode[Terminal].len == 0
@@ -6741,7 +6741,7 @@ suite "Config - saveConfigToToml with KeyMapping":
       KeyMappingEntry(rhs: "Escape", noremap: true)
     config.keyMapping.perView[mskDocumentSymbol]["C-c"] =
       KeyMappingEntry(rhs: "Escape", noremap: true)
-    config.keyMapping.perMode[CallHierarchy]["C-c"] =
+    config.keyMapping.perView[mskCallHierarchy]["C-c"] =
       KeyMappingEntry(rhs: "Escape", noremap: true)
     config.keyMapping.perView[mskRecentFile]["C-c"] =
       KeyMappingEntry(rhs: "Escape", noremap: true)
@@ -6767,7 +6767,7 @@ suite "Config - saveConfigToToml with KeyMapping":
     check loaded.keyMapping.perMode[Config].len == 1
     check loaded.keyMapping.perView[mskReferences].len == 1
     check loaded.keyMapping.perView[mskDocumentSymbol].len == 1
-    check loaded.keyMapping.perMode[CallHierarchy].len == 1
+    check loaded.keyMapping.perView[mskCallHierarchy].len == 1
     check loaded.keyMapping.perView[mskRecentFile].len == 1
     check loaded.keyMapping.perMode[Debug].len == 1
     check loaded.keyMapping.perMode[Terminal].len == 1

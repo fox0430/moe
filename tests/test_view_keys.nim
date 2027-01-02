@@ -30,14 +30,15 @@ import pkg/[parsetoml, results]
 
 import
   ../src/moepkg/[
-    buffer, buffer_listings, config, config_loader, diff_viewer, documentsymbol_viewer,
-    editor, editor_buffers, editor_display, editor_navigation, editor_init,
-    editor_redraw, handler, help_viewer, key_bindings, key_router, registers,
-    status_line, macro_recording, message_log, modes, page_scroll, pending_input, types,
-    viewer_mode,
+    buffer, buffer_listings, callhierarchy_viewer, config, config_loader, diff_viewer,
+    documentsymbol_viewer, editor, editor_buffers, editor_display, editor_navigation,
+    editor_init, editor_redraw, handler, help_viewer, key_bindings, key_router,
+    registers, status_line, macro_recording, message_log, modes, page_scroll,
+    pending_input, types, viewer_mode,
   ]
 import ../src/moepkg/command_handlers/[handler_result, result_processor]
 import ../src/moepkg/config_loader/keymapping
+import ../src/moepkg/editor_callhierarchy {.all.}
 import ../src/moepkg/lsp/protocol/types as lspTypes
 from ../src/moepkg/command_handlers/editor_ops import
   toggleFileTree, focusFileTreeWindow
@@ -1618,6 +1619,112 @@ suite "The document symbols in Normal mode":
     e.map("X", "document-symbols-select")
     e.press("X")
     check e.state.statusMessage == "Not in the document symbols"
+
+suite "The call hierarchy in Normal mode":
+  setup:
+    let
+      dir = createTempDir("moe_view_keys_calls", "")
+      path = dir / "code.txt"
+    writeFile(path, "zero\none\ntwo\nthree\n")
+    let e = editorOnText()
+    require e.editFile(path).isOk
+    e.cursor = BufferPosition(line: 3, column: 2)
+    let file {.used.} = e.activeBuffer
+    var items: seq[lspTypes.CallHierarchyItem]
+    for (name, line) in [("first", 0), ("second", 2)]:
+      let start = lspTypes.Position(line: line, character: 1)
+      items.add lspTypes.CallHierarchyItem(
+        name: name,
+        kind: skFunction,
+        uri: "file://" & path,
+        selectionRange: lspTypes.Range(start: start, `end`: start),
+      )
+    e.showCallHierarchy(items, chvkIncoming)
+    let
+      win = e.activeWindow
+      listing {.used.} = e.activeBuffer
+      rows {.used.} = @["first (" & path & ":1:2)", "second (" & path & ":3:2)"]
+    require win.modeState.kind == mskCallHierarchy
+    require e.state.mode == EditorMode.Normal
+    require listing.text == rows
+
+  teardown:
+    removeDir(dir)
+
+  test "Normal's keys move, search, select and yank":
+    e.press("/ s e c o n d Enter V k y")
+    check e.state.registers.getNoNamedRegister().getLines == rows
+
+  test "nothing changes the text":
+    for keys in ["d d", "x", "a", "p"]:
+      e.press(keys)
+      check e.state.mode == EditorMode.Normal
+    check listing.text == rows
+
+  test "the status line names it CALL HIERARCHY, with which calls they are":
+    check e.statusModeLabel == "CALL HIERARCHY"
+    check listing.displayName == some("Incoming Calls")
+
+  test "Enter jumps to the function under the cursor, and Ctrl-o comes back":
+    e.press("j $ Enter")
+    check win.modeState.kind == mskNone
+    check e.activeBuffer == file
+    check e.cursor == BufferPosition(line: 2, column: 1)
+    e.press("C-o")
+    check e.cursor == BufferPosition(line: 3, column: 2)
+
+  test "i and o ask about the function under the cursor":
+    # With no server they say so, and the list stays.
+    for key in ["i", "o"]:
+      e.state.statusMessage = ""
+      e.press("j " & key)
+      check e.state.statusMessage.len > 0
+      check e.state.statusMessage != "Buffer is read-only"
+      check e.activeBuffer == listing
+      check e.state.mode == EditorMode.Normal
+
+  test "Enter, i and o take no count":
+    for (key, error) in {
+      "Enter": "A select count is not supported",
+      "i": "An incoming calls count is not supported",
+      "o": "An outgoing calls count is not supported",
+    }:
+      e.press("2 " & key)
+      check e.state.statusMessage == error
+      check e.activeBuffer == listing
+
+  test "the other calls come from the top, and end what was begun on the rows":
+    for keys in ["y", "v", "v i", "5"]:
+      checkpoint keys
+      e.showCallHierarchy(items, chvkIncoming)
+      e.press("j $ " & keys)
+      e.showCallHierarchy(items[1 .. 1], chvkOutgoing)
+      check not e.state.pendingInput.isActive(e.keyRouter.registry)
+      check e.state.mode == EditorMode.Normal
+      check e.cursor == BufferPosition()
+      check e.activeBuffer.text == rows[1 .. 1]
+      check e.activeBuffer.displayName == some("Outgoing Calls")
+    e.press("q")
+    check e.activeBuffer == file
+    check e.cursor == BufferPosition(line: 3, column: 2)
+
+  test "q and Escape close it, to where the file was":
+    for key in ["q", "Escape"]:
+      checkpoint key
+      if e.activeBuffer == file:
+        e.showCallHierarchy(items, chvkIncoming)
+      e.press("j " & key)
+      check e.activeBuffer == file
+      check e.cursor == BufferPosition(line: 3, column: 2)
+
+  test "its commands fail elsewhere":
+    e.press("q")
+    for command in [
+      "call-hierarchy-select", "call-hierarchy-incoming", "call-hierarchy-outgoing"
+    ]:
+      e.map("X", command)
+      e.press("X")
+      check e.state.statusMessage == "Not in the call hierarchy"
 
 suite "[KeyMapping.Help]":
   proc editorWith(toml: string): Editor =

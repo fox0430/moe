@@ -47,7 +47,6 @@ suite "CallHierarchyViewer - newCallHierarchyViewerState":
     let state = newCallHierarchyViewerState(items, chvkPrepare)
 
     check state.items.len == 1
-    check state.selectedIndex == 0
     check state.viewKind == chvkPrepare
     check state.title == "Call Hierarchy"
 
@@ -70,7 +69,6 @@ suite "CallHierarchyViewer - newCallHierarchyViewerState":
     let state = newCallHierarchyViewerState(items, chvkPrepare)
 
     check state.items.len == 0
-    check state.selectedIndex == 0
 
 suite "CallHierarchyViewer - formatLine":
   test "Format line without detail":
@@ -137,10 +135,10 @@ suite "CallHierarchyViewer - createCallHierarchyTextBuffer CJK":
         body.add('\n')
       body.add(tb.getLine(i))
     let bodyLines = body.splitLines()
-    check bodyLines.len == 2
-    check bodyLines[1] == "foo (" & tmpPath & ":1:3)"
+    check bodyLines.len == 1
+    check bodyLines[0] == "foo (" & tmpPath & ":1:3)"
 
-suite "CallHierarchyViewer - getItem + formatLine":
+suite "CallHierarchyViewer - entryAt + formatLine":
   test "Get formatted line at valid index":
     let items = @[
       makeCallHierarchyItem("foo", "file:///test.nim", 0, 0),
@@ -148,4 +146,21 @@ suite "CallHierarchyViewer - getItem + formatLine":
     ]
     let state = newCallHierarchyViewerState(items, chvkPrepare)
 
-    check state.getItem(1).get.formatLine == "bar (/test.nim:11:6)"
+    check state.entryAt(1).get.formatLine == "bar (/test.nim:11:6)"
+
+suite "CallHierarchyViewer - createCallHierarchyTextBuffer":
+  test "a row for each function, whatever the server puts in its texts":
+    let buf = newCallHierarchyViewerState(
+        @[
+          makeCallHierarchyItem("a\nb", "untitled:x", 0, 0, some("int\nx")),
+          makeCallHierarchyItem("c", "untitled:y", 1, 0),
+        ],
+        chvkIncoming,
+      )
+      .createCallHierarchyTextBuffer()
+
+    check buf.len == 2
+    check buf.getLine(0) == "a b int x (untitled:x:1:1)"
+    check buf.getLine(1) == "c (untitled:y:2:1)"
+    check buf.displayName == some("Incoming Calls")
+    check buf.readOnly

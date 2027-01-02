@@ -182,8 +182,8 @@ type
     hrReferencesJumpTo # Jump to a location listed in the references
     hrDocumentSymbolQuit # Close the document symbols
     hrDocumentSymbolJumpTo # Jump to a symbol listed in the document symbols
-    hrCallHierarchyQuit # Close call hierarchy viewer and return to previous mode
-    hrCallHierarchyJumpTo # Jump to the selected call hierarchy item
+    hrCallHierarchyQuit # Close the call hierarchy
+    hrCallHierarchyJumpTo # Jump to a function listed in the call hierarchy
     hrCallHierarchyRequestIncoming # Request incoming calls for selected item
     hrCallHierarchyRequestOutgoing # Request outgoing calls for selected item
     hrEnterTerminal # Enter terminal mode

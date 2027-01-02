@@ -22,8 +22,7 @@
 {.push warning[UnusedImport]: off.}
 import
   ./[
-    test_backup_ops, test_callhierarchy_handler, test_debug_handler,
-    test_invalid_byte_containment, test_list_mode_handlers, test_mode_result_helpers,
-    test_operator_driver, test_repeat_command,
+    test_backup_ops, test_debug_handler, test_invalid_byte_containment,
+    test_mode_result_helpers, test_operator_driver, test_repeat_command,
   ]
 {.pop.}

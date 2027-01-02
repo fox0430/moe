@@ -45,7 +45,6 @@ import
 
 when not defined(moe.embedded):
   import ../terminal_mode
-import ../lsp/protocol/types as lspTypes
 import ../types/editor_types
 # The per-mode key handlers this module forwards to come from handler_modules
 # (the shared re-export surface). See handler_modules.nim for why the list is
@@ -780,47 +779,6 @@ proc handleFileTreeMode*(
   of ftrError:
     return HandlerResult(kind: hrError, errorMessage: r.errorMessage)
 
-proc handleCallHierarchyMode*(
-    manager: HandlerManager,
-    chState: CallHierarchyViewerState,
-    state: EditorState,
-    viewportHeight: int,
-    keyCombo: KeyCombo,
-): HandlerResult =
-  ## Handle Call Hierarchy Viewer mode input
-  let r = handleCallHierarchyModeKey(chState, viewportHeight, keyCombo)
-  case r.kind
-  of chvrHandled:
-    return HandlerResult(
-      kind: hrHandled, modeTransition: none(EditorMode), statusMessage: ""
-    )
-  of chvrEnterCommand:
-    # Enter command mode from call hierarchy viewer
-    return HandlerResult(
-      kind: hrHandled, overlayTransition: some(okCommand), statusMessage: ""
-    )
-  of chvrQuit:
-    return HandlerResult(kind: hrCallHierarchyQuit)
-  of chvrJumpToItem:
-    return HandlerResult(
-      kind: hrCallHierarchyJumpTo,
-      callHierarchyJumpUri: r.targetItem.uri,
-      callHierarchyJumpLine: r.targetItem.selectionRange.start.line,
-      callHierarchyJumpColumn: r.targetItem.selectionRange.start.character,
-    )
-  of chvrRequestIncoming:
-    return HandlerResult(
-      kind: hrCallHierarchyRequestIncoming, callHierarchyIncomingItem: r.targetItem
-    )
-  of chvrRequestOutgoing:
-    return HandlerResult(
-      kind: hrCallHierarchyRequestOutgoing, callHierarchyOutgoingItem: r.targetItem
-    )
-  of chvrUnhandled:
-    return HandlerResult(kind: hrUnhandled)
-  of chvrError:
-    return HandlerResult(kind: hrError, errorMessage: r.errorMessage)
-
 proc handleConfigMode*(
     manager: HandlerManager,
     configState: ConfigModeState,
@@ -946,9 +904,9 @@ proc dispatchSubStateMode*(
   ## object on `EditorWindow` (via the `modeState` variant). Called from the
   ## Editor-based handleKeyCombo for any mode it does not handle directly.
   ##
-  ## 3 sub-state modes (FileTree, Config, CallHierarchy) share the same
-  ## dispatch shape and use the `dispatchSubState` template. Filer and Terminal
-  ## have non-standard handler signatures and remain as explicit branches.
+  ## 2 sub-state modes (FileTree, Config) share the same dispatch shape and use
+  ## the `dispatchSubState` template. Filer and Terminal have non-standard
+  ## handler signatures and remain as explicit branches.
   let buffer = editor.activeBuffer
   let state = editor.state
   let viewport = editor.viewport
@@ -971,10 +929,6 @@ proc dispatchSubStateMode*(
     dispatchSubState(mskFileTree, fileTree, handleFileTreeMode, "FileTree")
   of EditorMode.Config:
     dispatchSubState(mskConfig, config, handleConfigMode, "Config mode")
-  of EditorMode.CallHierarchy:
-    dispatchSubState(
-      mskCallHierarchy, callHierarchy, handleCallHierarchyMode, "Call hierarchy viewer"
-    )
   of EditorMode.Terminal:
     when defined(moe.embedded):
       return HandlerResult(kind: hrError, errorMessage: TerminalUnavailable)

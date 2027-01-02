@@ -12,7 +12,7 @@
 - [Backup Manager](#backup-manager)
 - [Recovery Manager](#recovery-manager)
 - [References](#references)
-- [Call Hierarchy Mode](#call-hierarchy-mode)
+- [Call Hierarchy](#call-hierarchy)
 - [Filer Mode](#filer-mode)
 - [FileTree Mode](#filetree-mode)
 - [Buffer Manager](#buffer-manager)
@@ -276,7 +276,7 @@ Text piped into moe, as in `ls | moe`, opens in a buffer without a name once the
 | <kbd>**g**</kbd> <kbd>**y**</kbd> | Goto Type Definition (LSP) |
 | <kbd>**g**</kbd> <kbd>**i**</kbd> | Goto Implementation (LSP) |
 | <kbd>**g**</kbd> <kbd>**r**</kbd> | References (LSP) |
-| <kbd>**g**</kbd> <kbd>**h**</kbd> | Open Call hierarchy viewer (LSP) |
+| <kbd>**g**</kbd> <kbd>**h**</kbd> | Open the call hierarchy (LSP) |
 | <kbd>**g**</kbd> <kbd>**H**</kbd> | Outgoing call hierarchy (LSP) |
 | <kbd>**g**</kbd> <kbd>**l**</kbd> | Document Link (LSP) |
 | <kbd>**g**</kbd> <kbd>**f**</kbd> | Open URI/file under cursor |
@@ -569,24 +569,25 @@ counts, searches, Visual mode, yanking) work there too, except for:
 
 </details>
 
-## Call Hierarchy mode
+## Call Hierarchy
 
 <details open>
   <summary>Call Hierarchy</summary>
 
+Lists the callers of the function under the cursor with <kbd>**g**</kbd>
+<kbd>**h**</kbd>, or what it calls with <kbd>**g**</kbd> <kbd>**H**</kbd>. The
+status line says which.
+
+The list is a read-only buffer in Normal mode, so the Normal mode keys (motions,
+counts, searches, Visual mode, yanking) work there too, except for:
+
 <!-- AUTO-GEN:start CallHierarchyMode -->
 | Keys | Description |
 |:---|:---|
-| <kbd>**j**</kbd> | Go down |
-| <kbd>**k**</kbd> | Go up |
-| <kbd>**Ctrl**</kbd> <kbd>**j**</kbd> | Go down |
-| <kbd>**Ctrl**</kbd> <kbd>**n**</kbd> | Go down |
-| <kbd>**Ctrl**</kbd> <kbd>**p**</kbd> | Go up |
-| <kbd>**g**</kbd> <kbd>**g**</kbd> | Go to the first line |
-| <kbd>**G**</kbd> | Go to the last line |
-| <kbd>**Enter**</kbd> | Jump to the destination |
-| <kbd>**i**</kbd> | Incoming call |
-| <kbd>**o**</kbd> | Outgoing call |
+| <kbd>**Enter**</kbd> | Jump to the function under the cursor |
+| <kbd>**i**</kbd> | List its callers |
+| <kbd>**o**</kbd> | List what it calls |
+| <kbd>**q**</kbd> OR <kbd>**Esc**</kbd> | Close the call hierarchy |
 <!-- AUTO-GEN:end CallHierarchyMode -->
 
 </details>

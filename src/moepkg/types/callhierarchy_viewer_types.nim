@@ -20,14 +20,10 @@
 ## Lightweight type definitions for the call hierarchy viewer.
 ##
 ## Split out from `callhierarchy_viewer` so modules that only need its State
-## type (notably `types` and its importers) do not transitively pull in
-## `picker/nav` via the full `callhierarchy_viewer` module. `lsp/protocol/types`
-## is still required for `CallHierarchyItem`.
+## type (notably `types` and its importers) do not pull in the full module.
+## `lsp/protocol/types` is still required for `CallHierarchyItem`.
 
 import ../lsp/protocol/types as lspTypes
-import list_viewer_types
-
-export list_viewer_types
 
 type
   CallHierarchyViewKind* = enum
@@ -35,6 +31,8 @@ type
     chvkIncoming ## Incoming calls view
     chvkOutgoing ## Outgoing calls view
 
-  CallHierarchyViewerState* = ref object of ListViewer[lspTypes.CallHierarchyItem]
-    ## items/selectedIndex/waitingForG/title are inherited.
+  CallHierarchyViewerState* = ref object
+    ## The listed functions. The one chosen is the cursor's.
+    items*: seq[lspTypes.CallHierarchyItem]
+    title*: string ## What they are: "Incoming Calls", ...
     viewKind*: CallHierarchyViewKind ## Type of view (prepare/incoming/outgoing)
