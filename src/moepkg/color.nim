@@ -143,7 +143,7 @@ type
     statusLineDocumentSymbolModeLabel
     statusLineDocumentSymbolModeInactive
 
-    # Status line - Call hierarchy mode
+    # Status line - Call hierarchy
     statusLineCallHierarchyMode
     statusLineCallHierarchyModeLabel
     statusLineCallHierarchyModeInactive
@@ -543,11 +543,11 @@ const
     EditorColorPairIndex.statusLineDocumentSymbolModeInactive:
       "Status line in the document symbols (inactive)",
     EditorColorPairIndex.statusLineCallHierarchyMode:
-      "Status line in Call hierarchy mode (active)",
+      "Status line in the call hierarchy (active)",
     EditorColorPairIndex.statusLineCallHierarchyModeLabel:
-      "Status line mode label in Call hierarchy mode",
+      "Status line mode label in the call hierarchy",
     EditorColorPairIndex.statusLineCallHierarchyModeInactive:
-      "Status line in Call hierarchy mode (inactive)",
+      "Status line in the call hierarchy (inactive)",
     EditorColorPairIndex.statusLineTerminalMode: "Status line in Terminal mode (active)",
     EditorColorPairIndex.statusLineTerminalModeLabel:
       "Status line mode label in Terminal mode",
@@ -758,7 +758,8 @@ const
     EditorColorPairIndex.referencesViewerHeader: "References viewer: header (unused)",
     EditorColorPairIndex.documentSymbolViewerHeader:
       "Document symbol viewer: header (unused)",
-    EditorColorPairIndex.callHierarchyViewerHeader: "Call hierarchy viewer: header",
+    EditorColorPairIndex.callHierarchyViewerHeader:
+      "Call hierarchy viewer: header (unused)",
     EditorColorPairIndex.helpViewerSectionHeader: "Help viewer: section header",
     EditorColorPairIndex.indentationLine: "Indentation guide line",
     EditorColorPairIndex.invalidByte: "Byte that does not decode, shown as <e3>",

@@ -76,9 +76,6 @@ suite "Modes - modeLabel":
   test "Config mode":
     check modeLabel(EditorMode.Config) == "CONFIG"
 
-  test "CallHierarchy mode":
-    check modeLabel(EditorMode.CallHierarchy) == "CALL HIERARCHY"
-
   test "Normal mode with Insert to resume":
     check modeLabel(EditorMode.Normal, some(EditorMode.Insert)) == "(insert) NORMAL"
 
@@ -120,9 +117,6 @@ suite "Modes - isFileEditMode":
 
   test "Config is not file edit mode":
     check isFileEditMode(EditorMode.Config) == false
-
-  test "CallHierarchy is not file edit mode":
-    check isFileEditMode(EditorMode.CallHierarchy) == false
 
 suite "Modes - OverlayKind enumeration":
   test "All overlay kinds are defined":

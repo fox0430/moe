@@ -42,6 +42,7 @@ from ../recovery_manager import entryAt
 from ../recent_file_mode import entryAt
 from ../references_viewer import entryAt
 from ../documentsymbol_viewer import entryAt
+from ../callhierarchy_viewer import entryAt
 import ../types/editor_types
 export handler_types
 
@@ -327,6 +328,37 @@ proc jumpToSymbol(
     ),
   )
 
+proc actOnListedCall(
+    handler: NormalModeHandler, buffer: TextBuffer, state: EditorState, cmd: Command
+): NormalModeResult =
+  # A closed fold shows its first row.
+  let
+    row = buffer.foldStart(state.cursor.line)
+    entry = state.activeWindow.modeState.callHierarchy.entryAt(row)
+  if entry.isNone:
+    return NormalModeResult(kind: nmrError, errorMessage: "No call under the cursor")
+  let item = entry.get
+  NormalModeResult(
+    kind: nmrListingResult,
+    listingResult:
+      case cmd.commandId
+      of "call.hierarchy.select":
+        HandlerResult(
+          kind: hrCallHierarchyJumpTo,
+          callHierarchyJumpUri: item.uri,
+          callHierarchyJumpLine: item.selectionRange.start.line,
+          callHierarchyJumpColumn: item.selectionRange.start.character,
+        )
+      of "call.hierarchy.incoming":
+        HandlerResult(
+          kind: hrCallHierarchyRequestIncoming, callHierarchyIncomingItem: item
+        )
+      else:
+        HandlerResult(
+          kind: hrCallHierarchyRequestOutgoing, callHierarchyOutgoingItem: item
+        ),
+  )
+
 proc toggleDiffView(
     handler: NormalModeHandler, buffer: TextBuffer, state: EditorState, cmd: Command
 ): NormalModeResult =
@@ -423,6 +455,18 @@ const ListingCommands: seq[ListingCommand] = @[
   (
     "document.symbols.select", mskDocumentSymbol, "Not in the document symbols",
     "A select count is not supported", jumpToSymbol,
+  ),
+  (
+    "call.hierarchy.select", mskCallHierarchy, "Not in the call hierarchy",
+    "A select count is not supported", actOnListedCall,
+  ),
+  (
+    "call.hierarchy.incoming", mskCallHierarchy, "Not in the call hierarchy",
+    "An incoming calls count is not supported", actOnListedCall,
+  ),
+  (
+    "call.hierarchy.outgoing", mskCallHierarchy, "Not in the call hierarchy",
+    "An outgoing calls count is not supported", actOnListedCall,
   ),
 ] ## The commands of one listing, which fail in a window without it.
 
@@ -560,9 +604,6 @@ proc handleModeSwitch*(
     return NormalModeResult(kind: nmrHandled, modeTransition: some(EditorMode.Debug))
   of EditorMode.Config:
     return NormalModeResult(kind: nmrHandled, modeTransition: some(EditorMode.Config))
-  of EditorMode.CallHierarchy:
-    return
-      NormalModeResult(kind: nmrHandled, modeTransition: some(EditorMode.CallHierarchy))
   of EditorMode.Terminal:
     return NormalModeResult(kind: nmrHandled, modeTransition: some(EditorMode.Terminal))
   of EditorMode.FileTree:

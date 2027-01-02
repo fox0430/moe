@@ -155,11 +155,9 @@ proc adjustViewportForCursor(
 
 proc syncSelectionCursor(window: EditorWindow) =
   ## Mirror a selection-list mode's selected index onto the window cursor so
-  ## `renderWindow` highlights the right row. Modes that render a header at
-  ## line 0 (CallHierarchy) offset the index by 1; flat lists (Filer,
-  ## FileTree, Debug) map 1:1. A no-op for any other modeState kind
-  ## (mskNone/Config/Terminal/...), so it is safe to call unconditionally
-  ## before `renderWindow`.
+  ## `renderWindow` highlights the right row. The lists (Filer, FileTree, Debug)
+  ## map 1:1. A no-op for any other modeState kind (mskNone/Config/Terminal/...),
+  ## so it is safe to call unconditionally before `renderWindow`.
   case window.modeState.kind
   of mskFiler:
     window.cursor.line = window.modeState.filer.selectedIndex
@@ -167,8 +165,6 @@ proc syncSelectionCursor(window: EditorWindow) =
     window.cursor.line = window.modeState.fileTree.selectedIndex
   of mskDebug:
     window.cursor.line = window.modeState.debug.selectedIndex
-  of mskCallHierarchy:
-    window.cursor.line = window.modeState.callHierarchy.selectedIndex + 1
   else:
     return
   window.cursor.column = 0
@@ -311,7 +307,7 @@ proc advanceLayoutForFrame*(e: Editor, area: Rect) =
       e.state.cursorVisible = e.state.hasOverlay
     of EditorMode.Config:
       discard
-    of EditorMode.Debug, EditorMode.CallHierarchy, EditorMode.FileTree:
+    of EditorMode.Debug, EditorMode.FileTree:
       # Show cursor when an overlay (command/search/rename) is active
       e.state.cursorVisible = e.state.hasOverlay
     of EditorMode.Terminal:
@@ -405,7 +401,7 @@ proc renderSplitView*(e: Editor, buffer: var Buffer) =
     # in advanceLayoutForFrame. Config and Terminal-Input are the only modes
     # that need a dedicated render proc.
     case layout.renderMode
-    of EditorMode.Filer, EditorMode.FileTree, EditorMode.Debug, EditorMode.CallHierarchy:
+    of EditorMode.Filer, EditorMode.FileTree, EditorMode.Debug:
       e.renderWindow(
         buffer, window, layout.lineNumOffset, layout.isBottomWindow,
         layout.isActiveWindow,

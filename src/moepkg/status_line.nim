@@ -62,6 +62,7 @@ proc toStatusLineViewColorIndex(view: ModeStateKind): EditorColorPairIndex =
   of mskDiffViewer: EditorColorPairIndex.statusLineDiffViewerMode
   of mskReferences: EditorColorPairIndex.statusLineReferencesMode
   of mskDocumentSymbol: EditorColorPairIndex.statusLineDocumentSymbolMode
+  of mskCallHierarchy: EditorColorPairIndex.statusLineCallHierarchyMode
   else: EditorColorPairIndex.statusLineNormalMode
 
 static:
@@ -93,8 +94,6 @@ proc toStatusLineModeColorIndex(mode: StatusMode): EditorColorPairIndex =
     EditorColorPairIndex.statusLineDebugMode
   of EditorMode.Config:
     EditorColorPairIndex.statusLineConfigMode
-  of EditorMode.CallHierarchy:
-    EditorColorPairIndex.statusLineCallHierarchyMode
   of EditorMode.Terminal:
     EditorColorPairIndex.statusLineTerminalMode
   of EditorMode.FileTree:

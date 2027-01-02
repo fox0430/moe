@@ -90,7 +90,7 @@ proc injectPending(e: Editor, feature: LspRequestFeature, requestId: int) =
   )
 
 suite "editor_callhierarchy - pollLspCallHierarchy":
-  test "Incoming-calls response enters CallHierarchy mode":
+  test "Incoming-calls response lists the calls":
     # Final-stage cascade: a chrkIncomingCalls response is parsed and shown in
     # the viewer. No worker is needed here (this stage starts no new request).
     let e = createTestEditor()
@@ -102,7 +102,6 @@ suite "editor_callhierarchy - pollLspCallHierarchy":
 
     e.pollLspCallHierarchy()
 
-    check e.state.mode == EditorMode.CallHierarchy
     check e.activeWindow.modeState.kind == mskCallHierarchy
     check e.activeWindow.modeState.callHierarchy.viewKind == chvkIncoming
     check e.activeWindow.modeState.callHierarchy.items.len == 1
@@ -111,7 +110,7 @@ suite "editor_callhierarchy - pollLspCallHierarchy":
     # Pending state is cleared after the cascade completes.
     check not e.state.lspCache.pending.hasKey(lrfCallHierarchyIncoming)
 
-  test "Outgoing-calls response enters CallHierarchy mode":
+  test "Outgoing-calls response lists the calls":
     let e = createTestEditor()
     e.lsp.enabled = true
     let reqId = 4343
@@ -124,12 +123,12 @@ suite "editor_callhierarchy - pollLspCallHierarchy":
 
     e.pollLspCallHierarchy()
 
-    check e.state.mode == EditorMode.CallHierarchy
+    check e.activeWindow.modeState.kind == mskCallHierarchy
     check e.activeWindow.modeState.callHierarchy.viewKind == chvkOutgoing
     check e.activeWindow.modeState.callHierarchy.items.len == 2
     check e.state.statusMessage == "2 outgoing calls found"
 
-  test "Empty incoming-calls response stays out of CallHierarchy mode":
+  test "Empty incoming-calls response opens no list":
     let e = createTestEditor()
     e.lsp.enabled = true
     let startMode = e.state.mode
@@ -156,12 +155,12 @@ suite "editor_callhierarchy - pollLspCallHierarchy":
 
     check e.state.statusMessage == "No callable symbol at cursor"
     check not e.state.lspCache.pending.hasKey(lrfCallHierarchyPrepareIncoming)
-    check e.state.mode != EditorMode.CallHierarchy
+    check e.activeWindow.modeState.kind == mskNone
 
 suite "editor_callhierarchy - overlay guard":
   test "Response arriving while a Command overlay is active is dropped":
     # An overlay keeps the base mode, so validModes cannot catch it; entering
-    # CallHierarchy mode here would tear down the overlay's prompt.
+    # the list here would tear down the overlay's prompt.
     let e = createTestEditor()
     e.lsp.enabled = true
     e.state.enterCommandOverlay()
@@ -174,18 +173,17 @@ suite "editor_callhierarchy - overlay guard":
     e.pollLspCallHierarchy()
 
     check e.state.mode == startMode
-    check e.state.mode != EditorMode.CallHierarchy
+    check e.activeWindow.modeState.kind == mskNone
     check not e.state.lspCache.pending.hasKey(lrfCallHierarchyIncoming)
 
-suite "editor_callhierarchy - enterCallHierarchyMode":
+suite "editor_callhierarchy - showCallHierarchy":
   test "Fresh entry records the covered tab and previousMode":
     let e = createTestEditor()
     let startMode = e.state.mode
     let items = @[makeCallHierarchyItem("foo", "file:///test.nim", 0, 0)]
 
-    e.enterCallHierarchyMode(items, chvkIncoming)
+    e.showCallHierarchy(items, chvkIncoming)
 
-    check e.state.mode == EditorMode.CallHierarchy
     check e.activeWindow.modeState.kind == mskCallHierarchy
     check e.activeWindow.modeState.callHierarchy.viewKind == chvkIncoming
     check e.state.previousMode == startMode
@@ -197,9 +195,9 @@ suite "editor_callhierarchy - enterCallHierarchyMode":
     let startMode = e.state.mode
     let items = @[makeCallHierarchyItem("foo", "file:///test.nim", 0, 0)]
 
-    e.enterCallHierarchyMode(items, chvkIncoming)
+    e.showCallHierarchy(items, chvkIncoming)
 
-    e.enterCallHierarchyMode(items, chvkOutgoing)
+    e.showCallHierarchy(items, chvkOutgoing)
 
     # What the viewer covered must NOT be re-taken on the second entry: that
     # would record the first listing's mode and lose the real one.
@@ -281,7 +279,7 @@ suite "editor_callhierarchy - mode-hijack guard":
     let e = createTestEditor()
     e.lsp.enabled = true
     let seedItems = @[makeCallHierarchyItem("seed", "file:///seed.nim", 0, 0)]
-    e.enterCallHierarchyMode(seedItems, chvkOutgoing)
+    e.showCallHierarchy(seedItems, chvkOutgoing)
     let reqId = 8383
     e.injectPending(lrfCallHierarchyIncoming, reqId)
     # As pressing `i` in the viewer stores it.
@@ -301,7 +299,7 @@ suite "editor_callhierarchy - mode-hijack guard":
     let e = createTestEditor()
     e.lsp.enabled = true
     let seedItems = @[makeCallHierarchyItem("seed", "file:///seed.nim", 0, 0)]
-    e.enterCallHierarchyMode(seedItems, chvkOutgoing)
+    e.showCallHierarchy(seedItems, chvkOutgoing)
     let origin = e.activeWindow
     require e.splitViewer(vpVSplit).isOk
     let reqId = 8484
@@ -325,7 +323,7 @@ suite "editor_callhierarchy - mode-hijack guard":
     let other = newTextBuffer("other")
     e.addBuffer(other)
     let seedItems = @[makeCallHierarchyItem("seed", "file:///seed.nim", 0, 0)]
-    e.enterCallHierarchyMode(seedItems, chvkOutgoing)
+    e.showCallHierarchy(seedItems, chvkOutgoing)
     let reqId = 8888
     e.injectPending(lrfCallHierarchyIncoming, reqId)
     e.state.lspCache.pending[lrfCallHierarchyIncoming].isItemDriven = true
@@ -347,7 +345,7 @@ suite "editor_callhierarchy - mode-hijack guard":
     let e = createTestEditor()
     e.lsp.enabled = true
     let seedItems = @[makeCallHierarchyItem("seed", "file:///seed.nim", 0, 0)]
-    e.enterCallHierarchyMode(seedItems, chvkOutgoing)
+    e.showCallHierarchy(seedItems, chvkOutgoing)
     let viewer = e.activeWindow
     require e.splitViewer(vpVSplit).isOk
     let reqId = 8686
@@ -365,7 +363,7 @@ suite "editor_callhierarchy - mode-hijack guard":
     let e = createTestEditor()
     e.lsp.enabled = true
     let seedItems = @[makeCallHierarchyItem("seed", "file:///seed.nim", 0, 0)]
-    e.enterCallHierarchyMode(seedItems, chvkOutgoing)
+    e.showCallHierarchy(seedItems, chvkOutgoing)
     let reqId = 8688
     e.injectPending(lrfCallHierarchyIncoming, reqId)
     e.state.lspCache.pending[lrfCallHierarchyIncoming].isItemDriven = true
@@ -393,8 +391,8 @@ suite "editor_callhierarchy - mode-hijack guard":
     let e = createTestEditor()
     e.lsp.enabled = true
     let seedItems = @[makeCallHierarchyItem("seed", "file:///seed.nim", 0, 0)]
-    e.enterCallHierarchyMode(seedItems, chvkOutgoing)
-    check e.state.mode == EditorMode.CallHierarchy
+    e.showCallHierarchy(seedItems, chvkOutgoing)
+    check e.activeWindow.modeState.kind == mskCallHierarchy
 
     let reqId = 8282
     let buf = e.activeBuffer
@@ -416,7 +414,7 @@ suite "editor_callhierarchy - mode-hijack guard":
 
     e.pollLspCallHierarchy()
 
-    check e.state.mode == EditorMode.CallHierarchy
+    check e.activeWindow.modeState.kind == mskCallHierarchy
     check e.activeWindow.modeState.callHierarchy.viewKind == chvkIncoming
 
 suite "editor_callhierarchy - buffer/version guard":
@@ -435,7 +433,7 @@ suite "editor_callhierarchy - buffer/version guard":
 
     e.pollLspCallHierarchy()
 
-    check e.state.mode != EditorMode.CallHierarchy
+    check e.activeWindow.modeState.kind == mskNone
     check not e.state.lspCache.pending.hasKey(lrfCallHierarchyIncoming)
 
   test "Item-driven response (isItemDriven=true) bypasses the buffer/version guard":
@@ -468,5 +466,5 @@ suite "editor_callhierarchy - buffer/version guard":
 
     # The response is applied despite the contentVersion drift because the
     # item-driven path bypasses classifyResponse.
-    check e.state.mode == EditorMode.CallHierarchy
+    check e.activeWindow.modeState.kind == mskCallHierarchy
     check e.activeWindow.modeState.callHierarchy.viewKind == chvkIncoming

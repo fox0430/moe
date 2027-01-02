@@ -23,7 +23,7 @@
 ## `# Changing modes`, `# Normal mode`, `# Register`, `# Visual mode`,
 ## `# Replace mode`, `# Insert mode`, `# Backup manager`, `# Recovery manager`,
 ## `# Diff viewer`,
-## `# References`, `# Call hierarchy viewer mode`, `# Filer mode`,
+## `# References`, `# Call hierarchy`, `# Filer mode`,
 ## and the two `# Terminal mode` sub-modes) are built from the
 ## corresponding `XxxCommands*` `HelpGroup` constants. The
 ## `# Command mode` subsection is built from `CommandLineCommandTable` +
@@ -398,7 +398,7 @@ const NormalModeCommands*: HelpGroup = HelpGroup(
     HelpEntry(syntax: "gy", description: "Goto Type Definition (LSP)"),
     HelpEntry(syntax: "gi", description: "Goto Implementation (LSP)"),
     HelpEntry(syntax: "gr", description: "References (LSP)"),
-    HelpEntry(syntax: "gh", description: "Open Call hierarchy viewer (LSP)"),
+    HelpEntry(syntax: "gh", description: "Open the call hierarchy (LSP)"),
     HelpEntry(syntax: "gH", description: "Outgoing call hierarchy (LSP)"),
     HelpEntry(syntax: "gl", description: "Document Link (LSP)"),
     HelpEntry(syntax: "gf", description: "Open URI/file under cursor"),
@@ -476,16 +476,10 @@ const ReferencesModeCommands*: HelpGroup = HelpGroup(
 
 const CallHierarchyModeCommands*: HelpGroup = HelpGroup(
   entries: @[
-    HelpEntry(syntax: "j", description: "Go down"),
-    HelpEntry(syntax: "k", description: "Go up"),
-    HelpEntry(syntax: "Ctrl-j", description: "Go down"),
-    HelpEntry(syntax: "Ctrl-n", description: "Go down"),
-    HelpEntry(syntax: "Ctrl-p", description: "Go up"),
-    HelpEntry(syntax: "gg", description: "Go to the first line"),
-    HelpEntry(syntax: "G", description: "Go to the last line"),
-    HelpEntry(syntax: "Enter", description: "Jump to the destination"),
-    HelpEntry(syntax: "i", description: "Incoming call"),
-    HelpEntry(syntax: "o", description: "Outgoing call"),
+    HelpEntry(syntax: "Enter", description: "Jump to the function under the cursor"),
+    HelpEntry(syntax: "i", description: "List its callers"),
+    HelpEntry(syntax: "o", description: "List what it calls"),
+    HelpEntry(syntax: "q or Esc", description: "Close the call hierarchy"),
   ]
 )
 
@@ -1226,8 +1220,10 @@ proc renderReferencesModeSection*(): seq[HelpLine] {.compileTime.} =
   ) & textLine("") & renderGroup(ReferencesModeCommands)
 
 proc renderCallHierarchyModeSection*(): seq[HelpLine] {.compileTime.} =
-  ## The "# Call hierarchy viewer mode" section body.
-  renderGroup(CallHierarchyModeCommands)
+  ## The "# Call hierarchy" section body.
+  prose(
+    "The functions are listed in Normal mode, so its keys work there too, except for:"
+  ) & textLine("") & renderGroup(CallHierarchyModeCommands)
 
 proc renderRegisterSection*(): seq[HelpLine] {.compileTime.} =
   ## The "# Register" section body.

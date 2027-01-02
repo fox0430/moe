@@ -580,17 +580,6 @@ suite "NormalModeHandler - All Mode Switches":
     check result.overlayTransition.isNone
       # Rename is entered through LSP, not mode switch
 
-  test "Switch to CallHierarchy mode":
-    let buf = newTextBuffer()
-    let handler = createTestHandler(buf)
-    let state = createTestState()
-
-    let result = handler.handleModeSwitch(EditorMode.CallHierarchy, state, buf)
-
-    check result.kind == nmrHandled
-    check result.modeTransition.isSome
-    check result.modeTransition.get == EditorMode.CallHierarchy
-
 suite "NormalModeHandler - Motion Commands":
   test "Execute left motion":
     let buf = newTextBuffer()

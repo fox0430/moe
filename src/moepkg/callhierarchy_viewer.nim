@@ -17,19 +17,16 @@
 #                                                                              #
 #[############################################################################]#
 
-## Call Hierarchy viewer state management
-##
-## This module provides the data structures and operations for the call hierarchy viewer mode.
-## Used to display and navigate LSP call hierarchy results (incoming/outgoing calls).
+## The call hierarchy: the callers of a function or what it calls, as the
+## language server reports them, listed in Normal mode.
 
 import std/[strformat, options, os, strutils, tables]
 
-import buffer/core, list_viewer, lsp_service, unicode_utils
+import buffer/core, lsp_service, unicode_utils
 import lsp/protocol/types as lspTypes
 import types/callhierarchy_viewer_types
 
 export callhierarchy_viewer_types
-export list_viewer
 
 proc newCallHierarchyViewerState*(
     items: seq[lspTypes.CallHierarchyItem], viewKind: CallHierarchyViewKind
@@ -40,9 +37,15 @@ proc newCallHierarchyViewerState*(
     of chvkPrepare: "Call Hierarchy"
     of chvkIncoming: "Incoming Calls"
     of chvkOutgoing: "Outgoing Calls"
-  CallHierarchyViewerState(
-    items: items, selectedIndex: 0, viewKind: viewKind, title: title
-  )
+  CallHierarchyViewerState(items: items, viewKind: viewKind, title: title)
+
+proc entryAt*(
+    state: CallHierarchyViewerState, row: int
+): Option[lspTypes.CallHierarchyItem] =
+  if row in 0 ..< state.items.len:
+    some(state.items[row])
+  else:
+    none(lspTypes.CallHierarchyItem)
 
 proc uriToPath(uri: string): string =
   ## Convert file:// URI to path
@@ -52,6 +55,8 @@ proc formatLine*(item: lspTypes.CallHierarchyItem, lineText: string = ""): strin
   ## Format a call hierarchy item as a display line. `lineText` is the raw
   ## text of the target line, used to translate the LSP UTF-16 character
   ## offset into a rune-index column; pass "" to fall back to the raw offset.
+  ## The server's texts are sanitized, as a line break in one would take a
+  ## second row.
   let path = uriToPath(item.uri)
   let detail =
     if item.detail.isSome:
@@ -64,11 +69,11 @@ proc formatLine*(item: lspTypes.CallHierarchyItem, lineText: string = ""): strin
       utf16ToCharIndex(lineText, item.selectionRange.start.character) + 1
     else:
       item.selectionRange.start.character + 1
-  fmt"{item.name}{detail} ({path}:{line}:{col})"
+  sanitizeForDisplay(item.name & detail & " (" & path) & fmt":{line}:{col})"
 
 proc createCallHierarchyTextBuffer*(state: CallHierarchyViewerState): TextBuffer =
-  ## Create a TextBuffer from call hierarchy items for rendering via the normal view path
-  let header = "-- " & state.title & " (" & $state.itemCount() & ") --"
+  ## Create a TextBuffer from the functions, a row for each. It is named by what
+  ## they are.
   var fileCache = initTable[string, seq[string]]()
   proc formatItem(item: lspTypes.CallHierarchyItem): string =
     var lineText = ""
@@ -88,4 +93,8 @@ proc createCallHierarchyTextBuffer*(state: CallHierarchyViewerState): TextBuffer
         lineText = lines[lineIdx]
     formatLine(item, lineText)
 
-  state.toListTextBuffer(header, formatItem)
+  var rows: seq[string]
+  for item in state.items:
+    rows.add formatItem(item)
+  result = newListingBuffer(rows.join("\n"))
+  result.displayName = some(state.title)

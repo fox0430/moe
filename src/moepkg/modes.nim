@@ -41,7 +41,6 @@ type
     Filer
     Debug
     Config
-    CallHierarchy
     Terminal
     FileTree
 
@@ -91,7 +90,6 @@ proc modeStateKind*(mode: EditorMode): ModeStateKind =
   of EditorMode.FileTree: mskFileTree
   of EditorMode.Debug: mskDebug
   of EditorMode.Config: mskConfig
-  of EditorMode.CallHierarchy: mskCallHierarchy
   of EditorMode.Terminal: mskTerminal
   else: mskNone
 
@@ -168,8 +166,6 @@ proc modeLabel*(m: EditorMode, resumes = none(EditorMode)): string =
     "DEBUG"
   of EditorMode.Config:
     "CONFIG"
-  of EditorMode.CallHierarchy:
-    "CALL HIERARCHY"
   of EditorMode.Terminal:
     "TERMINAL"
   of EditorMode.FileTree:
@@ -188,6 +184,7 @@ proc viewLabel*(kind: ModeStateKind): string =
   of mskDiffViewer: "DIFF"
   of mskReferences: "REFERENCES"
   of mskDocumentSymbol: "SYMBOLS"
+  of mskCallHierarchy: "CALL HIERARCHY"
   else: ""
 
 static:
