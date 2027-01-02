@@ -75,8 +75,8 @@ proc clearModeState*(win: EditorWindow, kind: ModeStateKind) =
     discard win.takeViewerEntry()
 
 template withKeySequence(modeState: ModeState, st, body: untyped) =
-  ## Run `body` with `st` as the viewer state that holds a half-typed `gg`, if
-  ## the window has one.
+  ## Run `body` with `st` as the state that holds a half-typed `gg`, if the
+  ## window has one: only the FileTree and Config read their keys themselves.
   template withField(field: untyped) =
     block:
       let st {.inject.} = field
@@ -87,19 +87,17 @@ template withKeySequence(modeState: ModeState, st, body: untyped) =
     withField(modeState.fileTree)
   of mskConfig:
     withField(modeState.config)
-  of mskNone, mskFiler, mskHelp, mskLogViewer, mskBufferManager, mskBookmarkManager,
-      mskBackupManager, mskRecoveryManager, mskRecentFile, mskDiffViewer, mskReferences,
-      mskDocumentSymbol, mskCallHierarchy, mskDebug, mskTerminal:
+  else:
     discard
 
 proc waitsForG*(win: EditorWindow): bool =
-  ## Whether the viewer in `win` has read the `g` of a `gg`.
+  ## Whether the FileTree or Config in `win` has read the `g` of a `gg`.
   win.modeState.withKeySequence(st):
     result = st.waitingForG
 
 proc clearKeySequence*(win: EditorWindow) =
-  ## Forget a half-typed `gg` or double Escape of the viewer in `win`.
+  ## Forget a half-typed `gg` or double Escape of the FileTree or Config in
+  ## `win`.
   win.modeState.withKeySequence(st):
     st.waitingForG = false
-    when compiles(st.lastKeyWasEscape):
-      st.lastKeyWasEscape = false
+    st.lastKeyWasEscape = false

@@ -55,7 +55,7 @@ var promptLayerHook*: LayerHook = nil
   ## The LSP popups, which read a key before the mappings.
 var frontLayerHook*: LayerHook = nil
   ## The layers in front of the mode handlers that run a key as it is: the
-  ## command line, Search, Rename and a viewer's Ctrl-W.
+  ## command line, Search, Rename and a special mode's Ctrl-W.
 var pasteHook*:
   proc(e: Editor, text: sink string, letsHeldGo: bool): ReplayOutcome {.closure.} = nil
   ## Runs a paste taken from the typeahead (see `QueuedKey.letsHeldGo`). Wired

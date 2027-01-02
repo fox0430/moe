@@ -19,7 +19,8 @@
 
 ## Help viewer state management
 ##
-## This module provides the data structures and operations for the help viewer mode.
+## This module provides the data structures and operations for the help, a
+## listing shown in Normal mode.
 
 import std/[strutils, sequtils]
 

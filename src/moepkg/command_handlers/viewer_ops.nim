@@ -56,6 +56,16 @@ proc staysInListing(e: Editor, kind: ModeStateKind): bool =
   if result:
     win.dropSelection()
 
+proc goToListing(e: Editor, kind: ModeStateKind, name: string): bool =
+  ## Go from the sidebar to the window the listing `kind`, `name` to the user,
+  ## opens in. True when there is nothing to open: that window shows it already,
+  ## or there is none, which is reported.
+  let routed = e.leaveSidebar()
+  if routed.isErr:
+    e.state.failCommand("Failed to open " & name & ": " & routed.error)
+    return true
+  e.staysInListing(kind)
+
 proc viewerQuit*(win: EditorWindow): Option[HandlerResult] =
   ## What leaving the viewer in `win` takes, its `q`; none without a viewer.
   if win.viewerEntry.isNone and not win.isSidebar:
@@ -413,12 +423,7 @@ proc processViewerResult*(e: Editor, r: HandlerResult): bool =
       e.state.failCommand("Failed to open help: " & enterResult.error)
     return true
   of hrEnterBufferManager:
-    # First, so the list shown in the window it goes to is left as it is too.
-    let routed = e.leaveSidebar()
-    if routed.isErr:
-      e.state.failCommand("Failed to open buffer manager: " & routed.error)
-      return true
-    if e.staysInListing(mskBufferManager):
+    if e.goToListing(mskBufferManager, "buffer manager"):
       return true
     let bmState = newBufferManagerState()
     bmState.updateEntries(e.getBufferInfos(e.commandTab().id))
@@ -435,11 +440,7 @@ proc processViewerResult*(e: Editor, r: HandlerResult): bool =
       e.updateViewportForCursor(e.cursor)
     return true
   of hrEnterBookmarkManager:
-    let routed = e.leaveSidebar()
-    if routed.isErr:
-      e.state.failCommand("Failed to open bookmark manager: " & routed.error)
-      return true
-    if e.staysInListing(mskBookmarkManager):
+    if e.goToListing(mskBookmarkManager, "bookmark manager"):
       return true
     let bkmState = newBookmarkManagerState()
     bkmState.updateEntries(e.buffers)
