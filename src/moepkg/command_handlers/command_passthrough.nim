@@ -80,6 +80,7 @@ type PassthroughKind* = enum
   # log.refresh
   ptLogRefresh
   # ViewOpeners
+  ptShowFiler
   ptEnterHelpViewer
   ptEnterLogViewer
   ptEnterBufferManager
@@ -166,6 +167,7 @@ const ViewOpeners*: seq[
     opens: HandlerResultKind,
   ]
 ] = @[
+  (mskFiler, "filer.show", ptShowFiler, hrShowFiler),
   (mskHelp, "help.open", ptEnterHelpViewer, hrEnterHelpViewer),
   (mskLogViewer, "log.open", ptEnterLogViewer, hrEnterLogViewer),
   (mskBufferManager, "buffer.manager.open", ptEnterBufferManager, hrEnterBufferManager),

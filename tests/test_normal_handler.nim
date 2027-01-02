@@ -536,17 +536,6 @@ suite "NormalModeHandler - Special Results":
     check result.passthroughKind == ptEnterFiler
 
 suite "NormalModeHandler - All Mode Switches":
-  test "Switch to Filer mode":
-    let buf = newTextBuffer()
-    let handler = createTestHandler(buf)
-    let state = createTestState()
-
-    let result = handler.handleModeSwitch(EditorMode.Filer, state, buf)
-
-    check result.kind == nmrHandled
-    check result.modeTransition.isSome
-    check result.modeTransition.get == EditorMode.Filer
-
   test "Switch to Config mode":
     let buf = newTextBuffer()
     let handler = createTestHandler(buf)

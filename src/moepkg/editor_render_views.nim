@@ -154,18 +154,11 @@ proc adjustViewportForCursor(
       )
 
 proc syncSelectionCursor(window: EditorWindow) =
-  ## Mirror a selection-list mode's selected index onto the window cursor so
-  ## `renderWindow` highlights the right row. The lists (Filer, FileTree)
-  ## map 1:1. A no-op for any other modeState kind (mskNone/Config/Terminal/...),
-  ## so it is safe to call unconditionally before `renderWindow`.
-  case window.modeState.kind
-  of mskFiler:
-    window.cursor.line = window.modeState.filer.selectedIndex
-  of mskFileTree:
-    window.cursor.line = window.modeState.fileTree.selectedIndex
-  else:
-    return
-  window.cursor.column = 0
+  ## Mirror the FileTree's selected index onto the window cursor so
+  ## `renderWindow` highlights the right row. A no-op for any other window.
+  if window.modeState.kind == mskFileTree:
+    window.cursor =
+      BufferPosition(line: window.modeState.fileTree.selectedIndex, column: 0)
 
 proc computeWindowLayout(
     e: Editor, window: EditorWindow, i, maxBottomY: int
@@ -301,8 +294,6 @@ proc advanceLayoutForFrame*(e: Editor, area: Rect) =
     # Set cursor visibility based on mode. Terminal sets cursorVisible from the
     # grid below; Config in its render function (the draw-side exception).
     case e.activeWindow.mode
-    of EditorMode.Filer:
-      e.state.cursorVisible = e.state.hasOverlay
     of EditorMode.Config:
       discard
     of EditorMode.FileTree:
@@ -394,12 +385,11 @@ proc renderSplitView*(e: Editor, buffer: var Buffer) =
     let layout = e.computeWindowLayout(window, i, maxBottomY)
 
     # Render based on mode - some special modes support per-window rendering.
-    # Selection-list modes (Filer/managers/viewers) share one path and
-    # render normally; their cursor was already synced from the selected index
+    # The FileTree renders normally; its cursor was already synced from the selected index
     # in advanceLayoutForFrame. Config and Terminal-Input are the only modes
     # that need a dedicated render proc.
     case layout.renderMode
-    of EditorMode.Filer, EditorMode.FileTree:
+    of EditorMode.FileTree:
       e.renderWindow(
         buffer, window, layout.lineNumOffset, layout.isBottomWindow,
         layout.isActiveWindow,

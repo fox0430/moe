@@ -160,6 +160,27 @@ const ActionCommands: seq[tuple[name, desc, commandId: string]] = @[
   ("help-section-next", "Next section of the help", "help.section.next"),
   ("help-section-prev", "Previous section of the help", "help.section.prev"),
   (
+    "filer-select", "Open the file or directory under the cursor in the filer",
+    "filer.select",
+  ),
+  (
+    "filer-vsplit", "Open the file under the cursor in the filer in a vertical split",
+    "filer.vsplit",
+  ),
+  (
+    "filer-hsplit", "Open the file under the cursor in the filer in a horizontal split",
+    "filer.hsplit",
+  ),
+  ("filer-info", "Show details of the file under the cursor in the filer", "filer.info"),
+  (
+    "filer-toggle-hidden", "Show or hide the hidden files in the filer",
+    "filer.toggle.hidden",
+  ),
+  (
+    "filer-delete", "Delete the file or directory under the cursor in the filer",
+    "filer.delete",
+  ),
+  (
     "buffer-manager-select", "Open the buffer under the cursor in the buffer manager",
     "buffer.manager.select",
   ),

@@ -966,9 +966,9 @@ suite "HandlerManager - executeCommandDirect":
     var mapped: seq[Command]
     for rhs in ["mode_switch insert", "overlay_switch command"]:
       check manager.keyBindingRegistry.addRuntimeMappingExpanded(
-        EditorMode.Filer, "x", rhs
+        EditorMode.Config, "x", rhs
       ) == ""
-      mapped.add manager.keyBindingRegistry.runtimeMappings[EditorMode.Filer][^1].command
+      mapped.add manager.keyBindingRegistry.runtimeMappings[EditorMode.Config][^1].command
     check executeCommandDirect(mapped[0]).get.modeTransition == some(EditorMode.Insert)
     check executeCommandDirect(mapped[1]).get.overlayTransition == some(okCommand)
 

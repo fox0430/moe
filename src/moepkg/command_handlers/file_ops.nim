@@ -26,8 +26,8 @@ import pkg/results
 
 import
   ../[
-    buffer, editor, editor_window_state, filetree, filer, logger, path_key,
-    quick_run_utils, types, uri_utils, viewer_mode,
+    buffer, buffer_listings, editor, editor_window_state, filetree, filer, logger,
+    path_key, quick_run_utils, types, unicode_utils, uri_utils, viewer_mode,
   ]
 
 import editor_ops, handler_result
@@ -127,19 +127,12 @@ proc openFileFromSidebar(e: Editor, path: string) =
     side.modeState.fileTree.revealPath(path)
   e.state.statusMessage = "Opened: " & path
 
-proc refreshFilerBuffer*(e: Editor, win: EditorWindow) =
-  ## Rebuild the Filer's rows when its entries changed, so they match the
-  ## entries `n` and `N` search and the cursor indexes. Another directory is
-  ## another listing.
-  if win.modeState.kind == mskFiler and win.modeState.filer.needsBufferRefresh:
-    let filer = win.modeState.filer
-    let moved = filer.drawnPath != filer.currentPath
-    let view = filer.createFilerTextBuffer(e.config.filer.showIcons)
-    if moved:
-      win.switchListing(view)
-    else:
-      discard win.redrawRows(view)
-    filer.needsBufferRefresh = false
+proc redrawFiler(e: Editor, win: EditorWindow) =
+  ## Draw the entries of the Filer in `win` again, the same directory's.
+  e.redrawListing(
+    win, win.modeState.filer.createFilerTextBuffer(e.config.filer.showIcons)
+  )
+  e.updateViewportForCursor(win.cursor)
 
 proc processFileResult*(e: Editor, r: HandlerResult, activeBuffer: TextBuffer): bool =
   ## Handle file / buffer open and split kinds. Returns true to continue.
@@ -153,7 +146,7 @@ proc processFileResult*(e: Editor, r: HandlerResult, activeBuffer: TextBuffer): 
     else:
       if e.config.notification.screenNotifications and
           e.config.notification.filerScreenNotify:
-        e.notify("Opened: " & r.filerFilePath)
+        e.notify("Opened: " & r.filerFilePath.forDisplay)
       if e.config.notification.logNotifications and e.config.notification.filerLogNotify:
         logInfo("filer", "Opened file: " & r.filerFilePath)
     return true
@@ -171,7 +164,7 @@ proc processFileResult*(e: Editor, r: HandlerResult, activeBuffer: TextBuffer): 
       e.setMode(EditorMode.Normal)
       if e.config.notification.screenNotifications and
           e.config.notification.filerScreenNotify:
-        e.notify("Opened in vsplit: " & r.filerFilePath)
+        e.notify("Opened in vsplit: " & r.filerFilePath.forDisplay)
       if e.config.notification.logNotifications and e.config.notification.filerLogNotify:
         logInfo("filer", "Opened file in vsplit: " & r.filerFilePath)
     return true
@@ -189,31 +182,52 @@ proc processFileResult*(e: Editor, r: HandlerResult, activeBuffer: TextBuffer): 
       e.setMode(EditorMode.Normal)
       if e.config.notification.screenNotifications and
           e.config.notification.filerScreenNotify:
-        e.notify("Opened in hsplit: " & r.filerFilePath)
+        e.notify("Opened in hsplit: " & r.filerFilePath.forDisplay)
       if e.config.notification.logNotifications and e.config.notification.filerLogNotify:
         logInfo("filer", "Opened file in hsplit: " & r.filerFilePath)
     return true
   of hrFileTreeOpenFile:
     e.openFileFromSidebar(r.fileTreeFilePath)
     return true
+  of hrFilerOpenDirectory:
+    let win = e.activeWindow
+    if win.modeState.kind != mskFiler:
+      return true
+    let filer = win.modeState.filer
+    if not filer.enterDirectory(r.filerDirPath):
+      e.state.failCommand("Not a directory: " & r.filerDirPath.forDisplay)
+      return true
+    # Another directory is another listing. Unlike netrw's buffer per directory,
+    # the one left is gone, and so are its jumps.
+    e.showOtherListing(
+      win,
+      filer.createFilerTextBuffer(e.config.filer.showIcons),
+      BufferPosition(line: 0, column: 0),
+    )
+    win.viewport.resetViewportTop()
+    win.viewport.leftCell = 0
+    return true
+  of hrFilerToggleHidden:
+    let win = e.activeWindow
+    if win.modeState.kind == mskFiler:
+      win.modeState.filer.toggleHidden()
+      e.redrawFiler(win)
+    return true
   of hrFilerDeleteFile:
     # Delete file/directory from filer
-    let activeWin = e.activeWindow
-    if activeWin.modeState.kind == mskFiler:
-      let deleteResult = activeWin.modeState.filer.deleteSelected()
-      if deleteResult.success:
-        # File/directory deleted successfully
-        if e.config.notification.screenNotifications and
-            e.config.notification.filerScreenNotify:
-          e.notify("Deleted: " & deleteResult.path)
-        if e.config.notification.logNotifications and
-            e.config.notification.filerLogNotify:
-          logInfo("filer", "Deleted: " & deleteResult.path)
-      else:
-        # Deletion failed
-        e.state.failCommand("Delete failed: " & deleteResult.error)
-        logError("filer", "Delete failed: " & deleteResult.error)
-      e.refreshFilerBuffer(activeWin)
+    let win = e.activeWindow
+    if win.modeState.kind == mskFiler:
+      let deleted = win.modeState.filer.deleteEntry(r.filerDeletePath)
+      if deleted.isErr:
+        e.state.failCommand("Delete failed: " & deleted.error.forDisplay)
+        logError("filer", "Delete failed: " & deleted.error)
+        return true
+      e.redrawFiler(win)
+      if e.config.notification.screenNotifications and
+          e.config.notification.filerScreenNotify:
+        e.notify("Deleted: " & r.filerDeletePath.forDisplay)
+      if e.config.notification.logNotifications and e.config.notification.filerLogNotify:
+        logInfo("filer", "Deleted: " & r.filerDeletePath)
     return true
   of hrOpenUri:
     let uri = r.openUri

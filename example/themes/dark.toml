@@ -282,7 +282,7 @@ viewerHeader = { fg = "gold", bg = "bg" }
 viewerSelectedLine = { fg = "black", bg = "white" }
 viewerEmptyMessage = { fg = "midGrey", bg = "bg" }
 
-# Filer mode specific
+# Filer specific
 filerDirectory = { fg = "blue" }
 filerSymlink = { fg = "aqua" }
 filerSymlinkDir = { fg = "violet" }

@@ -155,12 +155,11 @@ suite "Viewer round-trip - Filer":
     e.placeOrigin(line = 5, column = 2, topLine = 4, leftCell = 3)
 
     discard e.processResult(HandlerResult(kind: hrEnterFiler), e.activeBuffer())
-    check win.mode == EditorMode.Filer
+    check win.mode == EditorMode.Normal
     check win.modeState.kind == mskFiler
     check win.buffer != origBuf
-    check win.cursor.line == 0
+    check win.buffer.getLine(win.cursor.line) == path.extractFilename
     check win.cursor.column == 0
-    check win.viewport.topLine == 0
     check win.viewport.leftCell == 0
 
     # Operate inside the filer.
@@ -177,33 +176,34 @@ suite "Viewer round-trip - Filer":
     check win.viewport.leftCell == 3
 
   test "a bare modeTransition enters the viewer through its real entry":
-    # `mode_switch` keybindings (`:nmap <key> mode_switch filer`) reach the
+    # `mode_switch` keybindings (`:nmap <key> mode_switch config`) reach the
     # modeTransition block with nothing but a target mode. It must build the
     # listing and mode state, or the window lands in a mode its dispatcher
     # cannot serve and no key — not even `:` — gets through.
     let (e, path) = editorOnFile("moe_rt_mode_switch_entry.txt")
     defer:
       removeFile(path)
-    let win = e.activeWindow
-    let origBuf = win.buffer
+    let
+      origin = e.activeWindow
+      origBuf = origin.buffer
     e.placeOrigin(line = 5, column = 2, topLine = 4, leftCell = 3)
 
     discard e.processResult(
-      HandlerResult(kind: hrHandled, modeTransition: some(EditorMode.Filer)),
+      HandlerResult(kind: hrHandled, modeTransition: some(EditorMode.Config)),
       e.activeBuffer(),
     )
-    check win.mode == EditorMode.Filer
-    check win.modeState.kind == mskFiler
+    let win = e.activeWindow
+    check win != origin
+    check win.mode == EditorMode.Config
+    check win.modeState.kind == mskConfig
     check win.buffer != origBuf
-    check win.viewerEntry.get.returnTab == origBuf.id
+    check origin.mode == EditorMode.Normal
 
-    discard e.processResult(HandlerResult(kind: hrFilerQuit), e.activeBuffer())
-    check win.mode == EditorMode.Normal
-    check win.modeState.kind == mskNone
-    check win.buffer == origBuf
-    check win.viewerEntry.isNone
-    check win.cursor.line == 5
-    check win.viewport.leftCell == 3
+    discard e.processResult(HandlerResult(kind: hrConfigQuit), e.activeBuffer())
+    check e.activeWindow == origin
+    check origin.buffer == origBuf
+    check origin.cursor.line == 5
+    check origin.viewport.leftCell == 3
 
   test "returning to a live viewer through previousMode does not re-enter it":
     # `v` inside a viewer sets previousMode to it, and Escape transitions back.
@@ -930,13 +930,13 @@ suite "Viewer round-trip - nested entry":
 
     discard e.processResult(HandlerResult(kind: hrEnterHelpViewer), e.activeBuffer())
     check e.activeWindow != originWin
-    check originWin.mode == EditorMode.Filer
+    check originWin.mode == EditorMode.Normal
     check originWin.modeState.kind == mskFiler
     check originWin.buffer == filerBuf
 
     discard e.processResult(HandlerResult(kind: hrHelpViewerQuit), e.activeBuffer())
     check e.activeWindow == originWin
-    check e.state.mode == EditorMode.Filer
+    check e.state.mode == EditorMode.Normal
     check e.activeWindow.modeState.kind == mskFiler
 
   test "a viewer entered in place restores the wrap sub-line it displaced":
@@ -986,8 +986,8 @@ suite "Viewer round-trip - nested entry":
     discard e.processResult(HandlerResult(kind: hrEnterFiler), e.activeBuffer())
     check e.windowManager.windows.len == 1
     check e.activeWindow == originWin
-    check e.state.mode == EditorMode.Filer
-    check originWin.mode == EditorMode.Filer
+    check e.activeWindow.modeState.kind == mskFiler
+    check originWin.mode == EditorMode.Normal
     check originWin.modeState.kind == mskFiler
     # Resolved from the file under the split, not from the help listing.
     check originWin.modeState.filer.currentPath == parentDir(path)
@@ -1117,10 +1117,7 @@ suite "Viewer round-trip - tab identity":
     discard e.processResult(HandlerResult(kind: hrEnterFiler), e.activeBuffer())
     let firstListing = win.buffer
 
-    # What `processResult` does after a filer state change (enterDirectory,
-    # toggleHidden): rebuild the listing into the window.
-    win.modeState.filer.needsBufferRefresh = true
-    discard e.processResult(HandlerResult(kind: hrHandled), e.activeBuffer())
+    discard e.processResult(HandlerResult(kind: hrFilerToggleHidden), e.activeBuffer())
 
     check win.buffer == firstListing
     check win.tabBufferId == origBuf.id

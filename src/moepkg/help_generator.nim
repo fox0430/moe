@@ -23,7 +23,7 @@
 ## `# Changing modes`, `# Normal mode`, `# Register`, `# Visual mode`,
 ## `# Replace mode`, `# Insert mode`, `# Backup manager`, `# Recovery manager`,
 ## `# Diff viewer`,
-## `# References`, `# Call hierarchy`, `# Filer mode`,
+## `# References`, `# Call hierarchy`, `# Filer`,
 ## and the two `# Terminal mode` sub-modes) are built from the
 ## corresponding `XxxCommands*` `HelpGroup` constants. The
 ## `# Command mode` subsection is built from `CommandLineCommandTable` +
@@ -836,24 +836,13 @@ const TerminalNormalCommands*: HelpGroup = HelpGroup(
 
 const FilerModeCommands*: HelpGroup = HelpGroup(
   entries: @[
-    HelpEntry(syntax: "j", description: "Go down"),
-    HelpEntry(syntax: "k", description: "Go up"),
-    HelpEntry(syntax: "Ctrl-j", description: "Go down"),
-    HelpEntry(syntax: "Ctrl-n", description: "Go down"),
-    HelpEntry(syntax: "Ctrl-p", description: "Go up"),
-    HelpEntry(syntax: "gg", description: "Go to the first line"),
-    HelpEntry(syntax: "G", description: "Go to the last line"),
-    HelpEntry(syntax: "l", description: "Enter directory or open file"),
+    HelpEntry(syntax: "Enter or l", description: "Enter directory or open file"),
+    HelpEntry(syntax: "gf", description: "Enter directory or open file"),
     HelpEntry(syntax: "i", description: "Detail Information"),
     HelpEntry(syntax: ".", description: "Toggle hidden files"),
-    HelpEntry(syntax: "D", description: "Delete file"),
-    HelpEntry(syntax: "v", description: "Split window and open file or directory"),
+    HelpEntry(syntax: "D", description: "Delete file or directory"),
+    HelpEntry(syntax: "v", description: "Split window vertically and open file"),
     HelpEntry(syntax: "h", description: "Split window horizontally and open file"),
-    HelpEntry(syntax: "/", description: "Search forward"),
-    HelpEntry(syntax: "?", description: "Search backward"),
-    HelpEntry(syntax: "n", description: "Repeat the last search"),
-    HelpEntry(syntax: "N", description: "Repeat the last search the other way"),
-    HelpEntry(syntax: "Esc", description: "Clear search highlight (press twice)"),
   ]
 )
 
@@ -1253,8 +1242,9 @@ proc renderTerminalNormalSection*(): seq[HelpLine] {.compileTime.} =
   renderGroup(TerminalNormalCommands)
 
 proc renderFilerModeSection*(): seq[HelpLine] {.compileTime.} =
-  ## The "# Filer mode" section body.
-  renderGroup(FilerModeCommands)
+  ## The "# Filer" section body.
+  prose("A directory is listed in Normal mode, so its keys work there too, except for:") &
+    textLine("") & renderGroup(FilerModeCommands)
 
 proc renderFileTreeModeSection*(): seq[HelpLine] {.compileTime.} =
   ## The "# FileTree mode" section body.

@@ -84,10 +84,13 @@ type
     hrFilerOpenFile # Open file from filer
     hrFilerOpenFileVSplit # Open file from filer in vertical split
     hrFilerOpenFileHSplit # Open file from filer in horizontal split
+    hrFilerOpenDirectory # List another directory in the filer
+    hrFilerToggleHidden # Show or hide the hidden files in the filer
     hrFilerDeleteFile # Delete file/directory from filer
     hrFilerShowInfo # Show file information
     hrFilerQuit # Close filer and return to previous mode
-    hrEnterFiler # Enter filer mode with optional path
+    hrEnterFiler # Open the filer with optional path
+    hrShowFiler # Open the filer unless the window shows it already
     hrLogViewerQuit # Close log viewer window
     hrLogViewerRefresh # Refresh log viewer content
     hrEnterLogViewer # Open the log viewer
@@ -317,13 +320,17 @@ type
       strippedLineCount*: int
     of hrFilerOpenFile, hrFilerOpenFileVSplit, hrFilerOpenFileHSplit:
       filerFilePath*: string
+    of hrFilerOpenDirectory:
+      filerDirPath*: string
+    of hrFilerToggleHidden:
+      discard
     of hrFilerDeleteFile:
       filerDeletePath*: string
     of hrFilerShowInfo:
       filerFileInfo*: string
     of hrFilerQuit:
       discard
-    of hrEnterFiler:
+    of hrEnterFiler, hrShowFiler:
       enterFilerPath*: Option[string]
     of hrLogViewerQuit:
       discard
@@ -615,9 +622,9 @@ proc group*(k: HandlerResultKind): HandlerResultGroup =
       hrLspFormat, hrLspExecuteCommand, hrLspCallHierarchyIncoming,
       hrLspCallHierarchyOutgoing:
     hrgExitToNormal
-  of hrEnterFiler, hrEnterTerminal, hrEnterLogViewer, hrLspLog, hrEnterHelpViewer,
-      hrEnterBufferManager, hrEnterBackupManager, hrEnterRecoveryManager, hrRecentFile,
-      hrDebug, hrEnterBookmarkManager, hrConfig:
+  of hrEnterFiler, hrShowFiler, hrEnterTerminal, hrEnterLogViewer, hrLspLog,
+      hrEnterHelpViewer, hrEnterBufferManager, hrEnterBackupManager,
+      hrEnterRecoveryManager, hrRecentFile, hrDebug, hrEnterBookmarkManager, hrConfig:
     hrgExitToNewMode
   of hrCloseWindow, hrGotoLine, hrVSplit, hrHSplit, hrEnew, hrNew, hrVnew, hrEdit,
       hrSetBoolOption, hrSetIntOption, hrSetFloatOption, hrSetChoiceOption,
@@ -626,10 +633,11 @@ proc group*(k: HandlerResultKind): HandlerResultGroup =
       hrSaveAndQuit, hrSaveAllAndQuit, hrBufferNext, hrBufferPrev, hrBufferFirst,
       hrBufferLast, hrBuffer, hrBufferDelete, hrStripWhitespace, hrOnlyWindow, hrTabNew,
       hrTabPage, hrEnterFileTree, hrJumpToBuffer, hrFilerOpenFile,
-      hrFilerOpenFileVSplit, hrFilerOpenFileHSplit, hrFilerDeleteFile, hrFilerShowInfo,
-      hrFilerQuit, hrLogViewerRefresh, hrHelpViewerQuit, hrReferencesQuit,
-      hrReferencesJumpTo, hrDocumentSymbolQuit, hrDocumentSymbolJumpTo,
-      hrCallHierarchyQuit, hrCallHierarchyJumpTo, hrCallHierarchyRequestIncoming,
+      hrFilerOpenFileVSplit, hrFilerOpenFileHSplit, hrFilerOpenDirectory,
+      hrFilerToggleHidden, hrFilerDeleteFile, hrFilerShowInfo, hrFilerQuit,
+      hrLogViewerRefresh, hrHelpViewerQuit, hrReferencesQuit, hrReferencesJumpTo,
+      hrDocumentSymbolQuit, hrDocumentSymbolJumpTo, hrCallHierarchyQuit,
+      hrCallHierarchyJumpTo, hrCallHierarchyRequestIncoming,
       hrCallHierarchyRequestOutgoing, hrBufferManagerSelectBuffer,
       hrBufferManagerDeleteBuffer, hrBufferManagerQuit, hrBookmarkManagerJump,
       hrBookmarkManagerDelete, hrBookmarkManagerQuit, hrBackupManagerRestore,

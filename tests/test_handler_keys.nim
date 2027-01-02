@@ -28,7 +28,7 @@ import ../src/moepkg/celina_backend
 import visual_test_helper, clipboard_test_helper, isolation_test_helper
 import
   ../src/moepkg/[
-    buffer, types, modes, registers, editor, config, filer, key_bindings, render_utils,
+    buffer, types, modes, registers, editor, config, key_bindings, render_utils,
     frontend_input, key_router, macro_recording, wanted_column, config_mode, viewer_mode,
   ]
 import ../src/moepkg/handler {.all.}
@@ -1536,60 +1536,58 @@ suite "handleKeyCombo - which keys a mapping takes, as in Vim":
   test "a leading command mapping that cannot run here lets its key go unmapped":
     # As when it matches at once: a motion cannot run in a viewer.
     let e = createEditorForMappings("")
-    e.state.mode = EditorMode.Filer
-    var filerState =
-      FilerState(currentPath: "/tmp", entries: @[], selectedIndex: 0, showHidden: false)
+    e.state.mode = EditorMode.FileTree
+    let tree = FileTreeState(rootPath: "/tmp")
     for i in 0 ..< 3:
-      filerState.entries.add(FileEntry(name: "file" & $i, kind: fekFile))
-    e.windowManager.windows[0].modeState = ModeState(kind: mskFiler, filer: filerState)
-    e.map(EditorMode.Filer, "j", "move-down")
-    e.map(EditorMode.Filer, "j k", "window-prev")
+      tree.flatList.add(FileTreeNode(name: "file" & $i, path: "/tmp/file" & $i))
+    e.windowManager.windows[0].modeState = ModeState(kind: mskFileTree, fileTree: tree)
+    e.map(EditorMode.FileTree, "j", "move-down")
+    e.map(EditorMode.FileTree, "j k", "window-prev")
 
     e.press("j", "j")
 
-    check e.activeWindow.modeState.filer.selectedIndex == 1
+    check e.activeWindow.modeState.fileTree.selectedIndex == 1
 
-  proc enterFiler(e: Editor) =
-    e.state.mode = EditorMode.Filer
-    var filerState =
-      FilerState(currentPath: "/tmp", entries: @[], selectedIndex: 0, showHidden: false)
+  proc enterFileTree(e: Editor) =
+    e.state.mode = EditorMode.FileTree
+    let tree = FileTreeState(rootPath: "/tmp")
     for i in 0 ..< 3:
-      filerState.entries.add(FileEntry(name: "file" & $i, kind: fekFile))
-    e.windowManager.windows[0].modeState = ModeState(kind: mskFiler, filer: filerState)
+      tree.flatList.add(FileTreeNode(name: "file" & $i, path: "/tmp/file" & $i))
+    e.windowManager.windows[0].modeState = ModeState(kind: mskFileTree, fileTree: tree)
 
   test "the keys of a command mapping that cannot run here go on unmapped":
     # As when held keys are let go, the key after the first can start the
     # mapping again. The first was lost before.
     let e = createEditorForMappings("")
-    e.enterFiler()
-    e.map(EditorMode.Filer, "j j", "move-down")
+    e.enterFileTree()
+    e.map(EditorMode.FileTree, "j j", "move-down")
 
     e.press("j", "j")
 
-    check e.activeWindow.modeState.filer.selectedIndex == 1
+    check e.activeWindow.modeState.fileTree.selectedIndex == 1
     check e.keyRouter.isHoldingKeys
 
     check e.handleKeyMappingTimeout()
 
-    check e.activeWindow.modeState.filer.selectedIndex == 2
+    check e.activeWindow.modeState.fileTree.selectedIndex == 2
 
   test "the timeout lets the keys of a command mapping that cannot run go":
     let e = createEditorForMappings("")
-    e.enterFiler()
-    e.map(EditorMode.Filer, "j", "move-down")
-    e.map(EditorMode.Filer, "j k", "window-prev")
+    e.enterFileTree()
+    e.map(EditorMode.FileTree, "j", "move-down")
+    e.map(EditorMode.FileTree, "j k", "window-prev")
 
     e.press("j")
     check e.handleKeyMappingTimeout()
 
     check not e.keyRouter.isHoldingKeys
-    check e.activeWindow.modeState.filer.selectedIndex == 1
+    check e.activeWindow.modeState.fileTree.selectedIndex == 1
 
   test "the keys of a command mapping that cannot run stay in the recording":
     let e = createEditorForMappings("")
     e.press("q", "a")
-    e.enterFiler()
-    e.map(EditorMode.Filer, "j j", "move-down")
+    e.enterFileTree()
+    e.map(EditorMode.FileTree, "j j", "move-down")
 
     e.press("j", "j")
     check e.handleKeyMappingTimeout()
@@ -2706,18 +2704,17 @@ suite "handleKeyCombo - the mappings come before the layers that run a key":
 
   test "a viewer's mapping can start with Ctrl-W":
     let e = createEditorForLayers("")
-    e.state.mode = EditorMode.Filer
-    var filerState =
-      FilerState(currentPath: "/tmp", entries: @[], selectedIndex: 0, showHidden: false)
+    e.state.mode = EditorMode.FileTree
+    let tree = FileTreeState(rootPath: "/tmp")
     for i in 0 ..< 3:
-      filerState.entries.add(FileEntry(name: "file" & $i, kind: fekFile))
-    e.windowManager.windows[0].modeState = ModeState(kind: mskFiler, filer: filerState)
-    e.map(EditorMode.Filer, "C-w x", "j")
+      tree.flatList.add(FileTreeNode(name: "file" & $i, path: "/tmp/file" & $i))
+    e.windowManager.windows[0].modeState = ModeState(kind: mskFileTree, fileTree: tree)
+    e.map(EditorMode.FileTree, "C-w x", "j")
 
     e.press("C-w", "x")
 
     check e.state.pendingInput.pendingCommand == PendingNone
-    check e.activeWindow.modeState.filer.selectedIndex == 1
+    check e.activeWindow.modeState.fileTree.selectedIndex == 1
 
   test "a key held for a mapping is let go before a prompt reads the next":
     # The held key meets the temporary messages first, as Vim's hit-enter

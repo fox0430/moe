@@ -131,7 +131,7 @@ const DefaultColors*: ThemeColors = withPickerLinks(
     EditorColorPairIndex.statusLineReplaceModeInactive:
       makeColorPair("#c0c5d0", "#3e4480"),
 
-    # Status line - Filer mode
+    # Status line - Filer
     EditorColorPairIndex.statusLineFilerMode: makeColorPair("#ffffff", "#61afef"),
     EditorColorPairIndex.statusLineFilerModeLabel: makeColorPair("#000000", "#ffffff"),
     EditorColorPairIndex.statusLineFilerModeInactive:
@@ -364,7 +364,7 @@ const DefaultColors*: ThemeColors = withPickerLinks(
     EditorColorPairIndex.inlayHint: makeColorPairDefaultBg("#636d83"),
     EditorColorPairIndex.codeLens: makeColorPairDefaultBg("#636d83"),
 
-    # Filer mode
+    # Filer
     EditorColorPairIndex.currentFile: makeColorPair("#000000", "#61afef"),
     EditorColorPairIndex.file: makeColorPairDefaultBg("#dadada"),
 
@@ -458,7 +458,7 @@ const DefaultColors*: ThemeColors = withPickerLinks(
     EditorColorPairIndex.viewerSelectedLine: makeColorPair("#000000", "#ffffff"),
     EditorColorPairIndex.viewerEmptyMessage: makeColorPair("#8a8a8a", "#000000"),
 
-    # Filer mode specific
+    # Filer specific
     EditorColorPairIndex.filerDirectory: makeColorPairDefaultBg("#61afef"),
     EditorColorPairIndex.filerSymlink: makeColorPairDefaultBg("#00ffff"),
     EditorColorPairIndex.filerSymlinkDir: makeColorPairDefaultBg("#875fd7"),
@@ -552,7 +552,7 @@ const LightColors*: ThemeColors = withPickerLinks(
       EditorColorPairIndex.statusLineReplaceModeInactive:
         makeColorPair("#000000", "#a8a854"),
 
-      # Status line - Filer mode
+      # Status line - Filer
       EditorColorPairIndex.statusLineFilerMode: makeColorPair("#ffffff", "#8a8a8a"),
       EditorColorPairIndex.statusLineFilerModeLabel: makeColorPair("#ffffff", "#0067c0"),
       EditorColorPairIndex.statusLineFilerModeInactive:
@@ -788,7 +788,7 @@ const LightColors*: ThemeColors = withPickerLinks(
       EditorColorPairIndex.inlayHint: makeColorPair("#808080", "#ffffff"),
       EditorColorPairIndex.codeLens: makeColorPair("#808080", "#ffffff"),
 
-      # Filer mode
+      # Filer
       EditorColorPairIndex.currentFile: makeColorPair("#000000", "#09aefa"),
       EditorColorPairIndex.file: makeColorPair("#000000", "#ffffff"),
 
@@ -893,7 +893,7 @@ const LightColors*: ThemeColors = withPickerLinks(
       EditorColorPairIndex.viewerSelectedLine: makeColorPair("#ffffff", "#0067c0"),
       EditorColorPairIndex.viewerEmptyMessage: makeColorPair("#808080", "#ffffff"),
 
-      # Filer mode specific
+      # Filer specific
       EditorColorPairIndex.filerDirectory: makeColorPair("#0040ff", "#ffffff"),
       EditorColorPairIndex.filerSymlink: makeColorPair("#008080", "#ffffff"),
       EditorColorPairIndex.filerSymlinkDir: makeColorPair("#800080", "#ffffff"),

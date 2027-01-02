@@ -86,8 +86,6 @@ proc modeSwitchEntry(mode: EditorMode): Option[HandlerResult] =
   ## Entry result for `mode_switch`-able modes that build a listing on entry;
   ## flipping `EditorWindow.mode` alone leaves a dispatcher with no state.
   case mode
-  of EditorMode.Filer:
-    some(HandlerResult(kind: hrEnterFiler, enterFilerPath: none(string)))
   of EditorMode.Config:
     some(HandlerResult(kind: hrConfig))
   of EditorMode.Terminal:
@@ -340,8 +338,8 @@ proc processResultWithHost(
       hrFileTreeQuit:
     return e.processWindowResult(r, activeBuffer)
   of hrFilerOpenFile, hrFilerOpenFileVSplit, hrFilerOpenFileHSplit, hrFileTreeOpenFile,
-      hrFilerDeleteFile, hrOpenUri, hrQuickRun, hrVSplit, hrHSplit, hrNew, hrVnew,
-      hrTabNew, hrEdit, hrEnew:
+      hrFilerOpenDirectory, hrFilerToggleHidden, hrFilerDeleteFile, hrOpenUri,
+      hrQuickRun, hrVSplit, hrHSplit, hrNew, hrVnew, hrTabNew, hrEdit, hrEnew:
     return e.processFileResult(r, activeBuffer)
   of hrTabPage:
     return e.processTabPageResult(r)
@@ -384,9 +382,9 @@ proc processResultWithHost(
     discard # Fall through to post-processing
   of hrError:
     e.state.statusMessage = r.errorMessage
-  of hrEnterFiler, hrEnterFileTree, hrRecentFile, hrEnterLogViewer, hrEnterHelpViewer,
-      hrEnterBufferManager, hrEnterBookmarkManager, hrEnterBackupManager,
-      hrEnterRecoveryManager, hrEnterTerminal:
+  of hrEnterFiler, hrShowFiler, hrEnterFileTree, hrRecentFile, hrEnterLogViewer,
+      hrEnterHelpViewer, hrEnterBufferManager, hrEnterBookmarkManager,
+      hrEnterBackupManager, hrEnterRecoveryManager, hrEnterTerminal:
     return e.processViewerResult(r)
   of hrSave:
     e.processSaveResult(r, activeBuffer)
@@ -557,10 +555,6 @@ proc processResultEpilogue(
             "handler",
             "Cursor adjusted: " & $oldColumn & " → " & $e.activeWindow.cursor.column,
           )
-
-  # Filer buffer regeneration after state changes (e.g. enterDirectory, toggleHidden)
-  if e.state.mode == EditorMode.Filer:
-    e.refreshFilerBuffer(e.activeWindow)
 
   # FileTree buffer regeneration after state changes (check all windows since
   # the file tree sidebar may not be the active window)
@@ -963,19 +957,12 @@ proc replayMappingKeys(editor: Editor, mapping: RuntimeKeyMapping): ReplayOutcom
       0
   editor.putReplayInTypeahead(targetKeys, remapFrom, mapping.ofView)
 
-proc forgetFilerEscape*(win: EditorWindow) =
-  ## Input the Filer handler never sees comes between two Escapes.
-  if win.modeState.kind == mskFiler:
-    win.modeState.filer.lastKeyWasEscape = false
-
-proc forgetEscape(editor: Editor) =
-  ## A key no handler gets comes between two Escapes, which then do not hide the
-  ## search matches.
+proc forgetEscape*(editor: Editor) =
+  ## Input no mode handler gets comes between two Escapes, which then do not
+  ## hide the search matches.
   editor.state.lastKeyWasEscape = false
   let win = editor.activeWindow
   case win.modeState.kind
-  of mskFiler:
-    win.modeState.filer.lastKeyWasEscape = false
   of mskFileTree:
     win.modeState.fileTree.lastKeyWasEscape = false
   of mskConfig:
@@ -1017,7 +1004,6 @@ proc runRuntimeCommand(
   ## Run the command an `rmkCommand` mapping holds, with the arguments it gives,
   ## once its left-hand side `lhsKeys` is read. `none` when it holds none that
   ## can run here, which runs nothing and puts the keys back unread.
-  editor.activeWindow.forgetFilerEscape()
   let recorded = lhsKeys.recorded
   editor.state.pendingInput.macroState.fetchTypedKeys(recorded)
   let cmdResult = executeCommandDirect(mapping.command)
@@ -1185,14 +1171,13 @@ proc answerHitEnter(e: Editor, key: KeyInput): bool =
 proc runAsItself(manager: HandlerManager, e: Editor, key: KeyInput): ReplayOutcome =
   ## Run `key` with no mapping applied: a layer in front of the mode handlers
   ## takes it if one is up, else the mode handler.
-  let window = e.activeWindow
   let front =
     if frontLayerHook.isNil:
       none(ReplayOutcome)
     else:
       frontLayerHook(e, key.combo)
   if front.isSome:
-    window.forgetFilerEscape()
+    e.forgetEscape()
     return front.get
   # A Ctrl-C found while busy is no mapping's, and those to commands are in the
   # effective tables. One typed while waiting meets them.
@@ -1217,7 +1202,7 @@ proc promptReadsHead(e: Editor, left: var int): Option[ReplayOutcome] =
   if e.answerHitEnter(key):
     # Vim reads it with the recording off, and the read it came up in, after a
     # mapping to <Nop>, goes on, as at the more-prompt.
-    e.activeWindow.forgetFilerEscape()
+    e.forgetEscape()
     return some(roContinue)
   if not promptLayerHook.isNil:
     let recorded = [key].recorded
@@ -1487,7 +1472,7 @@ proc answerMorePrompt*(
   ## takes it, as in Vim 9.2.
   manager.withTypeahead(e):
     if e.answerTypedKey(key.combo):
-      e.activeWindow.forgetFilerEscape()
+      e.forgetEscape()
     else:
       var putBack = key
       putBack.remap = false

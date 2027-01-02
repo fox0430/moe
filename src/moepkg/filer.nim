@@ -19,9 +19,12 @@
 
 ## File explorer (filer) state management
 ##
-## This module provides the data structures and operations for the file explorer mode.
+## This module provides the data structures and operations for the file explorer, a
+## listing shown in Normal mode.
 
-import std/[os, options, sequtils, tables, times, strutils]
+import std/[os, options, tables, times, strutils]
+
+import pkg/results
 
 import celina_backend as celina
 
@@ -34,10 +37,6 @@ export filer_types
 proc isDirectory*(entry: FileEntry): bool =
   ## Check if entry is effectively a directory (including symlinks to directories)
   isDirectoryLike(entry.kind, entry.targetKind)
-
-proc isFile*(entry: FileEntry): bool =
-  ## Check if entry is effectively a file (including symlinks to files)
-  entry.kind == fekFile or (entry.kind == fekSymlink and entry.targetKind == fekFile)
 
 proc refresh*(state: FilerState) =
   ## Refresh the file list from the current directory
@@ -61,26 +60,17 @@ proc refresh*(state: FilerState) =
     scanDirectory(state.currentPath, state.showHidden, skipOnStatError = true)
   )
 
-  # Ensure selectedIndex is valid
-  if state.selectedIndex >= state.entries.len:
-    state.selectedIndex = max(0, state.entries.len - 1)
-
-  state.needsBufferRefresh = true
-
 proc newFilerState*(path: string): FilerState =
   ## Create a new FilerState for the given directory
   let normalizedPath = normalizedPath(absoluteName(expandTilde(path)))
-  result = FilerState(
-    currentPath: normalizedPath, entries: @[], selectedIndex: 0, showHidden: true
-  )
+  result = FilerState(currentPath: normalizedPath, showHidden: true)
   result.refresh()
 
-proc selectEntry*(state: FilerState, name: string) =
-  ## Select the entry called `name`; the selection stays if there is none.
+proc rowOf*(state: FilerState, name: string): int =
+  ## The row of the entry called `name`, the first one if there is none.
   for i, entry in state.entries:
     if entry.name == name:
-      state.selectedIndex = i
-      return
+      return i
 
 func rowLeft*(old, now: openArray[string], row: int): int =
   ## The row in `now` of the name on `row` in `old`. When that is gone, the row
@@ -98,128 +88,52 @@ func rowLeft*(old, now: openArray[string], row: int): int =
     if old[i] in rowOf:
       return rowOf.getOrDefault(old[i])
 
-proc getSelectedEntry*(state: FilerState): Option[FileEntry] =
-  ## Get the currently selected entry
-  if state.selectedIndex >= 0 and state.selectedIndex < state.entries.len:
-    some(state.entries[state.selectedIndex])
+proc entryAt*(state: FilerState, row: int): Option[FileEntry] =
+  ## The entry on `row` of the listing.
+  if row in 0 .. state.entries.high:
+    some(state.entries[row])
   else:
     none(FileEntry)
 
-proc getSelectedPath*(state: FilerState): Option[string] =
-  ## Get the full path of the currently selected entry
-  let entry = state.getSelectedEntry()
-  if entry.isSome:
-    let e = entry.get
-    if e.name == "..":
-      some(parentDir(state.currentPath))
-    else:
-      some(state.currentPath / e.name)
+proc pathOf*(state: FilerState, entry: FileEntry): string =
+  ## The full path of `entry`.
+  if entry.name == "..":
+    parentDir(state.currentPath)
   else:
-    none(string)
-
-proc moveUp*(state: FilerState) =
-  ## Move selection up
-  if state.selectedIndex > 0:
-    dec state.selectedIndex
-
-proc moveDown*(state: FilerState) =
-  ## Move selection down
-  if state.selectedIndex < state.entries.len - 1:
-    inc state.selectedIndex
-
-proc moveToFirst*(state: FilerState) =
-  ## Move selection to the first entry
-  state.selectedIndex = 0
-
-proc moveToLast*(state: FilerState) =
-  ## Move selection to the last entry
-  state.selectedIndex = max(0, state.entries.len - 1)
+    state.currentPath / entry.name
 
 proc toggleHidden*(state: FilerState) =
-  ## Toggle display of hidden files. The selection stays on its entry, or goes
-  ## to the one in its place when that is hidden now.
-  let
-    old = state.entries.mapIt(it.name)
-    row = state.selectedIndex
+  ## Toggle display of hidden files.
   state.showHidden = not state.showHidden
   state.refresh()
-  state.selectedIndex = rowLeft(old, state.entries.mapIt(it.name), row)
 
 proc enterDirectory*(state: FilerState, path: string): bool =
   ## Enter a directory, returns true if successful
   let normalizedPath = normalizedPath(absoluteName(path))
   if dirExists(normalizedPath):
     state.currentPath = normalizedPath
-    state.selectedIndex = 0
     state.refresh()
     true
   else:
     false
 
-proc goToParent*(state: FilerState): bool =
-  ## Go to parent directory, returns true if successful
-  if state.currentPath == "/":
-    return false
-  let parent = parentDir(state.currentPath)
-  if parent.len > 0 and parent != state.currentPath:
-    let oldDir = extractFilename(state.currentPath)
-    state.currentPath = parent
-    state.selectedIndex = 0
+proc deleteEntry*(state: FilerState, path: string): Result[void, string] =
+  ## Delete the listed file or directory at `path`.
+  for entry in state.entries:
+    if entry.name == ".." or state.pathOf(entry) != path:
+      continue
+    try:
+      if entry.kind == fekDirectory:
+        # Remove directory recursively
+        removeDir(path)
+      else:
+        # Remove file (or symlink)
+        removeFile(path)
+    except OSError as ex:
+      return err(ex.msg)
     state.refresh()
-
-    # Try to select the directory we came from
-    for i, entry in state.entries:
-      if entry.name == oldDir:
-        state.selectedIndex = i
-        break
-
-    true
-  else:
-    false
-
-proc halfPageDown*(state: FilerState, viewportHeight: int, reservedLines: int = 1) =
-  ## Move half a page down
-  let availableHeight = max(1, viewportHeight - reservedLines)
-  let halfPage = max(1, availableHeight div 2)
-  state.selectedIndex = min(state.entries.len - 1, state.selectedIndex + halfPage)
-
-proc halfPageUp*(state: FilerState, viewportHeight: int, reservedLines: int = 1) =
-  ## Move half a page up
-  let availableHeight = max(1, viewportHeight - reservedLines)
-  let halfPage = max(1, availableHeight div 2)
-  state.selectedIndex = max(0, state.selectedIndex - halfPage)
-
-proc deleteSelected*(
-    state: FilerState
-): tuple[success: bool, path: string, error: string] =
-  ## Delete the currently selected file or directory
-  ## Returns success status, the deleted path, and error message if failed
-  let entry = state.getSelectedEntry()
-  if entry.isNone:
-    return (false, "", "No file selected")
-
-  let e = entry.get
-
-  # Don't allow deleting ".."
-  if e.name == "..":
-    return (false, "", "Cannot delete parent directory reference")
-
-  let path = state.currentPath / e.name
-
-  try:
-    if e.kind == fekDirectory:
-      # Remove directory recursively
-      removeDir(path)
-    else:
-      # Remove file (or symlink)
-      removeFile(path)
-
-    # Refresh the file list after deletion
-    state.refresh()
-
-    return (true, path, "")
-  except OSError as ex:
-    return (false, path, ex.msg)
+    return ok()
+  err("No longer listed")
 
 proc formatFileSize(size: int64): string =
   ## Format file size in human-readable format
@@ -232,19 +146,13 @@ proc formatFileSize(size: int64): string =
   else:
     return $(size div (1024 * 1024 * 1024)) & " GB"
 
-proc getSelectedInfo*(state: FilerState): string =
-  ## Get detailed information about the currently selected file/directory
-  ## Returns a formatted string with name, type, size, and modification time
-  let entry = state.getSelectedEntry()
-  if entry.isNone:
-    return "No file selected"
-
-  let e = entry.get
-
+proc entryInfo*(e: FileEntry): string =
+  ## Detailed information about a file or directory: its name, type, size and
+  ## modification time.
   if e.name == "..":
     return "Parent directory"
 
-  var info = e.name
+  var info = sanitizeForDisplay(e.name)
 
   # File type
   case e.kind
@@ -334,8 +242,8 @@ proc createFilerTextBuffer*(state: FilerState, showIcons: bool): TextBuffer =
   ## Create a TextBuffer from filer entries for rendering via the normal view path.
   ## Each row holds only the entry's name, so a search matches names; the icon
   ## or kind marker goes to `state.marks`, drawn left of the text.
+  ## Names are sanitized, as a line break in one would take a second row.
   ## Sets custom highlight ColorSegments for entry-type coloring.
-  state.drawnPath = state.currentPath
   var content = ""
   var lines: seq[string]
 
@@ -352,11 +260,9 @@ proc createFilerTextBuffer*(state: FilerState, showIcons: bool): TextBuffer =
         of fekFile: "  "
     state.marks.add alignLeftDisplay(" " & icon, state.markWidth)
 
-    let line =
-      if entry.isDirectory:
-        entry.name & "/"
-      else:
-        entry.name
+    var line = sanitizeForDisplay(entry.name)
+    if entry.isDirectory:
+      line.add '/'
 
     lines.add(line)
     if i > 0:

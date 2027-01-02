@@ -452,13 +452,11 @@ suite "HelpViewer - Mode sections (snapshot)":
     check state.texts.contains("i        - List its callers")
     check state.texts.contains("o        - List what it calls")
 
-  test "# Filer mode section is aligned to width 6":
+  test "# Filer section is aligned to its widest key":
     let state = newHelpViewerState()
-    check state.texts.contains("# Filer mode")
-    check state.texts.contains("j      - Go down")
-    check state.texts.contains("D      - Delete file")
-    check state.texts.contains("v      - Split window and open file or directory")
-    check state.texts.contains("Esc    - Clear search highlight (press twice)")
+    check state.texts.contains("# Filer")
+    check state.texts.contains("Enter or l - Enter directory or open file")
+    check state.texts.contains("D          - Delete file or directory")
 
   test "# Register section uses the kbd-group syntax + description form":
     # The widest entry is `" any cl or " any s` (19 chars), which sets the

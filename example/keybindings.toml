@@ -56,16 +56,16 @@ jj = "Escape"
 [VisualAll]
 C-c = "mode_switch normal"
 
-# Special / viewer modes (Filer, Config, Terminal, FileTree, …) use the
-# same format. Example: in the file manager, make Ctrl-c behave like Escape.
-[Filer]
+# Special modes (Config, Terminal, FileTree) use the same format. Example: in
+# the configuration mode, make Ctrl-c behave like Escape.
+[Config]
 C-c = "Escape"
 
-# The help, the log viewer, the buffer manager, the bookmark manager, the backup
-# manager, its diff viewer, the recovery manager, the recent files, the
-# references, the document symbols, the call hierarchy and the debug viewer are
-# shown in Normal mode, so the [Normal] mappings work there too.
-# [Help], [LogViewer], [BufferManager], [BookmarkManager], [BackupManager],
+# The filer, the help, the log viewer, the buffer manager, the bookmark manager,
+# the backup manager, its diff viewer, the recovery manager, the recent files,
+# the references, the document symbols, the call hierarchy and the debug viewer
+# are shown in Normal mode, so the [Normal] mappings work there too.
+# [Filer], [Help], [LogViewer], [BufferManager], [BookmarkManager], [BackupManager],
 # [DiffViewer], [RecoveryManager], [RecentFile], [References], [DocumentSymbol],
 # [CallHierarchy] and [Debug] apply to Normal mode in that viewer only, and
 # override them:

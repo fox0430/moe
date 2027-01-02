@@ -1734,11 +1734,8 @@ proc renderWindow*(
 
   # The cursor's column on its row, where the screen cursor is placed, or -1,
   # which no cell's column matches, when it is scrolled off the left.
-  # The Filer's cursor is a whole row.
   let cursorDisplayCol =
-    if window.modeState.kind == mskFiler:
-      -1
-    elif window.cursor.line < lineCount:
+    if window.cursor.line < lineCount:
       let cellX = rl.cursorCell(
         window.cursor.line, window.cursor.column, window.viewport.leftCell,
         window.cursorOnTabEnd,

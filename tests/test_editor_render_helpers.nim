@@ -119,7 +119,7 @@ suite "isVisualAllMode - Comprehensive":
     check isVisualAllMode(EditorMode.Normal) == false
     check isVisualAllMode(EditorMode.Insert) == false
     check isVisualAllMode(EditorMode.Replace) == false
-    check isVisualAllMode(EditorMode.Filer) == false
+    check isVisualAllMode(EditorMode.Config) == false
     check isVisualAllMode(EditorMode.Config) == false
 
 suite "isPositionInDocumentHighlight - Detailed":

@@ -61,9 +61,6 @@ suite "Modes - modeLabel":
   test "Replace mode":
     check modeLabel(EditorMode.Replace) == "REPLACE"
 
-  test "Filer mode":
-    check modeLabel(EditorMode.Filer) == "FILER"
-
   test "a listing in Normal mode is named by the listing, but not in Visual":
     check modeLabel(StatusMode(view: mskHelp)) == "HELP"
     check modeLabel(StatusMode(view: mskHelp), resumes = some(EditorMode.Insert)) ==
@@ -105,9 +102,6 @@ suite "Modes - isFileEditMode":
 
   test "Replace is file edit mode":
     check isFileEditMode(EditorMode.Replace) == true
-
-  test "Filer is not file edit mode":
-    check isFileEditMode(EditorMode.Filer) == false
 
   test "Config is not file edit mode":
     check isFileEditMode(EditorMode.Config) == false

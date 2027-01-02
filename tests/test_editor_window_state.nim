@@ -39,7 +39,6 @@ proc enterMode(win: EditorWindow, modeState: ModeState, view: TextBuffer) =
 suite "clearModeState":
   test "clears every listing mode's state and leaves the view alone":
     let cases = @[
-      (EditorMode.Filer, ModeState(kind: mskFiler, filer: FilerState())),
       (EditorMode.Normal, ModeState(kind: mskLogViewer, logViewer: newLogViewerState())),
       (EditorMode.Normal, ModeState(kind: mskHelp, help: newHelpViewerState())),
       (
@@ -149,7 +148,6 @@ suite "ModeState variant invariants":
     check modeStateKind(EditorMode.Normal) == mskNone
     check modeStateKind(EditorMode.Insert) == mskNone
     check modeStateKind(EditorMode.Command) == mskNone
-    check modeStateKind(EditorMode.Filer) == mskFiler
     check modeStateKind(EditorMode.FileTree) == mskFileTree
     check modeStateKind(EditorMode.Config) == mskConfig
     check modeStateKind(EditorMode.Terminal) == mskTerminal

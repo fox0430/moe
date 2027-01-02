@@ -107,14 +107,14 @@ proc createTestStatusLineConfig(): StatusLineConfig =
   )
 
 proc activeSetupText(
-    state: EditorState, buffers: StatusBuffers, setupText: string
+    state: EditorState, buffers: StatusBuffers, setupText: string, view = mskNone
 ): string =
   ## `setupText` with the active window's values.
   expandSetupText(
     state.git,
     buffers,
     state.cursor,
-    state.mode,
+    StatusMode(mode: state.mode, view: view),
     state.windowModeText(state.mode, true),
     setupText,
     rulerFacts(state.git, buffers, state.cursor),
@@ -203,7 +203,7 @@ suite "StatusLine - search count":
       textBuffer = createTestTextBuffer("", false, "foo")
     check state.countShown(textBuffer, EditorMode.Insert) == ""
     check state.countShown(textBuffer, EditorMode.Replace) == ""
-    check state.countShown(textBuffer, EditorMode.Filer) == ""
+    check state.countShown(textBuffer, EditorMode.Config) == ""
     state.config.statusLine.searchCount = false
     check state.countShown(textBuffer) == ""
 
@@ -420,7 +420,7 @@ suite "StatusLine - buildFileDisplay":
     let config = createTestStatusLineConfig()
 
     let result = buildFileDisplay(
-      textBuffer, EditorMode.Filer, config, owesPreservedWork = true
+      textBuffer, StatusMode(view: mskFiler), config, owesPreservedWork = true
     ).joined
 
     check PreservedWorkMark notin result
@@ -447,7 +447,7 @@ suite "StatusLine - buildFileDisplay":
     for mode in [EditorMode.Terminal, EditorMode.Normal, EditorMode.Visual]:
       check buildFileDisplay(textBuffer, mode, config).joined == " [Terminal: sh (1)]"
 
-    check buildFileDisplay(textBuffer, EditorMode.Filer, config).len == 0
+    check buildFileDisplay(textBuffer, StatusMode(view: mskFiler), config).len == 0
 
     # In place of [No Name], which shows whatever these say
     config.filename = false
@@ -524,21 +524,22 @@ suite "StatusLine - buildFileDisplay":
 
     check result == " file.nim"
 
-  test "Display absolute directory path with trailing slash in Filer mode":
+  test "Display absolute directory path with trailing slash in the filer":
     # Use an existing directory so dirExists returns true
     let absPath = getCurrentDir()
     let textBuffer = createTestTextBuffer(absPath)
     let config = createTestStatusLineConfig()
 
     withHomes([]):
-      let result = buildFileDisplay(textBuffer, EditorMode.Filer, config).joined
+      let result =
+        buildFileDisplay(textBuffer, StatusMode(view: mskFiler), config).joined
       check result == " " & absPath & "/"
 
-  test "Display empty string in Filer mode with no path":
+  test "Display empty string in the filer with no path":
     let textBuffer = createTestTextBuffer()
     let config = createTestStatusLineConfig()
 
-    let result = buildFileDisplay(textBuffer, EditorMode.Filer, config).joined
+    let result = buildFileDisplay(textBuffer, StatusMode(view: mskFiler), config).joined
 
     check result == ""
 
@@ -799,12 +800,12 @@ suite "StatusLine - parseSetupText":
       for name in ["{filename}", "{filePath}", "{fullPath}"]:
         check activeSetupText(state, textBuffer, name) == "[Terminal: sh (1)]"
 
-    state.mode = EditorMode.Filer
+    state.mode = EditorMode.Config
     check activeSetupText(state, textBuffer, "{fullPath}") == ""
 
   test "Names show nothing for a special mode's unnamed buffer":
     var state = createTestState()
-    state.mode = EditorMode.Filer
+    state.mode = EditorMode.Config
     let textBuffer = createTestTextBuffer("", false, "test")
 
     check activeSetupText(state, textBuffer, "{filename}{filePath}{fullPath}") == ""
@@ -1243,7 +1244,7 @@ suite "StatusLine - inactive window colors":
     let state = createTestState()
     checkColor state.styleAt(79, false, EditorMode.Normal),
       EditorColorPairIndex.statusLineNormalModeInactive
-    checkColor state.styleAt(79, false, EditorMode.Filer),
+    checkColor state.styleAt(79, false, StatusMode(view: mskFiler)),
       EditorColorPairIndex.statusLineFilerModeInactive
     checkColor state.styleAt(79, true, EditorMode.Normal),
       EditorColorPairIndex.statusLineNormalMode
@@ -1805,7 +1806,7 @@ suite "StatusLine - the home as ~":
     withHomes([home]):
       let tb = createTestTextBuffer("/")
       let cfg = createTestStatusLineConfig()
-      check buildFileDisplay(tb, EditorMode.Filer, cfg).joined == " /"
+      check buildFileDisplay(tb, StatusMode(view: mskFiler), cfg).joined == " /"
 
   test "Filer shows the directory as browsed, not where a symlink leads":
     withHomes([home]):
@@ -1813,7 +1814,8 @@ suite "StatusLine - the home as ~":
       createSymlink(home / "real", home / "proj")
       let tb = createTestTextBuffer(home / "proj" / "src")
       let cfg = createTestStatusLineConfig()
-      check buildFileDisplay(tb, EditorMode.Filer, cfg).joined == " ~/proj/src/"
+      check buildFileDisplay(tb, StatusMode(view: mskFiler), cfg).joined ==
+        " ~/proj/src/"
 
   test "Filer shows the full path with fullPath":
     withHomes([home]):
@@ -1821,16 +1823,17 @@ suite "StatusLine - the home as ~":
       let tb = createTestTextBuffer(home / "proj" / "src")
       tb.shortenName(home / "proj")
       var cfg = createTestStatusLineConfig()
-      check buildFileDisplay(tb, EditorMode.Filer, cfg).joined == " src/"
+      check buildFileDisplay(tb, StatusMode(view: mskFiler), cfg).joined == " src/"
       cfg.fullPath = true
-      check buildFileDisplay(tb, EditorMode.Filer, cfg).joined == " ~/proj/src/"
+      check buildFileDisplay(tb, StatusMode(view: mskFiler), cfg).joined ==
+        " ~/proj/src/"
 
   test "Filer adds no second separator to a stored trailing one":
     withHomes([home]):
       createDir(home / "a")
       let tb = createTestTextBuffer(home / "a" & DirSep)
       let cfg = createTestStatusLineConfig()
-      check buildFileDisplay(tb, EditorMode.Filer, cfg).joined == " ~/a/"
+      check buildFileDisplay(tb, StatusMode(view: mskFiler), cfg).joined == " ~/a/"
 
   test "The home itself with the directory shown":
     withHomes([home]):
@@ -1843,7 +1846,7 @@ suite "StatusLine - the home as ~":
     withHomes([home]):
       let tb = createTestTextBuffer(home)
       let cfg = createTestStatusLineConfig()
-      check buildFileDisplay(tb, EditorMode.Filer, cfg).joined == " ~/"
+      check buildFileDisplay(tb, StatusMode(view: mskFiler), cfg).joined == " ~/"
 
   test "A cut keeps the last component of a replaced path":
     withHomes([home]):
@@ -1889,13 +1892,13 @@ suite "StatusLine - the home as ~":
     withHomes([home]):
       createDir(home / "proj")
       var state = createTestState()
-      state.mode = EditorMode.Filer
+      state.activeWindow.modeState = ModeState(kind: mskFiler, filer: FilerState())
       let tb = createTestTextBuffer(home / "proj")
-      check activeSetupText(state, tb, "{fullPath}") == "~/proj/"
-      check activeSetupText(state, tb, "{filename}") == "proj/"
+      check activeSetupText(state, tb, "{fullPath}", mskFiler) == "~/proj/"
+      check activeSetupText(state, tb, "{filename}", mskFiler) == "proj/"
       var config = createTestStatusLineConfig()
       config.fullPath = true
-      check buildFileDisplay(tb, state.mode, config).joined == " ~/proj/"
+      check buildFileDisplay(tb, StatusMode(view: mskFiler), config).joined == " ~/proj/"
 
   test "setupText placeholders for the home itself":
     withHomes([home]):
@@ -2049,10 +2052,10 @@ suite "StatusLine - renderStatusLine additional modes":
     let line = getBufferLine(displayBuffer, 23)
     check "REPLACE" in line
 
-  test "Renders with filer mode":
+  test "Renders with the filer":
     var state = createTestState()
     state.showStatusLine = true
-    state.mode = EditorMode.Filer
+    state.activeWindow.modeState = ModeState(kind: mskFiler, filer: FilerState())
 
     var displayBuffer = createTestBuffer()
     let absPath = getCurrentDir() / "src"
@@ -2269,10 +2272,10 @@ suite "StatusLine - sanitize control characters":
     check "🎉 " in res
     check displayWidth(res) == displayWidth(sanitizeForDisplay(res))
 
-  test "buildFileDisplay Filer mode sanitizes directory path":
+  test "buildFileDisplay sanitizes the directory path of the filer":
     let tb = createTestTextBuffer("/tmp/\x00bad\x1Bdir")
     let cfg = createTestStatusLineConfig()
-    let res = buildFileDisplay(tb, EditorMode.Filer, cfg).joined
+    let res = buildFileDisplay(tb, StatusMode(view: mskFiler), cfg).joined
     check not hasControl(res)
     check "bad dir" in res
 
@@ -2280,7 +2283,7 @@ suite "StatusLine - sanitize control characters":
     # sanitized display differs but dirExists uses raw path - verify no crash and sanitized
     let tb = createTestTextBuffer(getCurrentDir() & "/\x00test")
     let cfg = createTestStatusLineConfig()
-    let res = buildFileDisplay(tb, EditorMode.Filer, cfg).joined
+    let res = buildFileDisplay(tb, StatusMode(view: mskFiler), cfg).joined
     check not hasControl(res)
 
   test "parseSetupText sanitizes filePath placeholder":

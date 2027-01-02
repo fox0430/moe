@@ -2706,22 +2706,6 @@ suite "advanceLayoutForFrame - viewer selection drives the window viewport":
     e.state.mode = mode
     win.viewport.topLine = 0
 
-  test "Filer selection below the viewport scrolls the window":
-    let e = createTestEditor()
-    var buffer = createTestBuffer()
-    e.setupViewer(40, EditorMode.Filer)
-
-    var filerState = FilerState(currentPath: "/tmp", showHidden: false)
-    for i in 0 ..< 40:
-      filerState.entries.add(FileEntry(name: "file" & $i, kind: fekFile))
-    filerState.selectedIndex = 35
-    e.windowManager.windows[0].modeState = ModeState(kind: mskFiler, filer: filerState)
-
-    e.advanceLayoutForFrame(buffer)
-
-    check e.windowManager.windows[0].viewport.topLine > 0
-    check e.windowManager.windows[0].cursor.line == 35
-
   test "FileTree selection below the viewport scrolls the window":
     let e = createTestEditor()
     var buffer = createTestBuffer()
@@ -2741,17 +2725,17 @@ suite "advanceLayoutForFrame - viewer selection drives the window viewport":
   test "Scrolling back to the top follows the selection up":
     let e = createTestEditor()
     var buffer = createTestBuffer()
-    e.setupViewer(40, EditorMode.Filer)
+    e.setupViewer(40, EditorMode.FileTree)
 
-    var filerState = FilerState(currentPath: "/tmp", showHidden: false)
+    let treeState = FileTreeState(rootPath: "/tmp", selectedIndex: 35)
     for i in 0 ..< 40:
-      filerState.entries.add(FileEntry(name: "file" & $i, kind: fekFile))
-    filerState.selectedIndex = 35
-    e.windowManager.windows[0].modeState = ModeState(kind: mskFiler, filer: filerState)
+      treeState.flatList.add(FileTreeNode(name: "node" & $i, path: "/tmp/node" & $i))
+    e.windowManager.windows[0].modeState =
+      ModeState(kind: mskFileTree, fileTree: treeState)
     e.advanceLayoutForFrame(buffer)
     check e.windowManager.windows[0].viewport.topLine > 0
 
-    filerState.selectedIndex = 0
+    treeState.selectedIndex = 0
     e.advanceLayoutForFrame(buffer)
 
     check e.windowManager.windows[0].viewport.topLine == 0
@@ -2982,21 +2966,18 @@ suite "renderSplitView - Filer marks":
     check markerRow >= 0
     check buffer[3, markerRow].style == buffer[3, fileRow].style
 
-  test "The cursor column does not stripe the names":
+  test "The cursor column crosses the names as in the other listings":
     let e = createTestEditor()
     var buffer = createTestBuffer()
     e.openFiler(@[file("a.nim"), file("b.nim")])
 
-    e.showCursorColumn = false
-    e.layoutAndRender(buffer)
-    let
-      y = buffer.rowOf("   b.nim")
-      plain = buffer[3, y].style
-    check y >= 0
     e.showCursorColumn = true
     e.layoutAndRender(buffer)
 
-    check buffer[3, y].style == plain
+    let y = buffer.rowOf("   b.nim")
+    require y >= 0
+    check buffer[3, y].style.bg == cursorColumnHighlightStyle().bg
+    check buffer[4, y].style.bg != cursorColumnHighlightStyle().bg
 
 suite "advanceLayoutForFrame - Config view follows the config":
   proc setupConfig(e: Editor, section, name: string): ConfigModeState =
@@ -3173,14 +3154,13 @@ suite "renderSplitView - an inactive Config window leaves the cursor alone":
     check e.state.screenCursor == placed
     check e.state.cursorVisible
 
-  test "a Config window being edited does not show a Filer's hidden cursor":
+  test "a Config window being edited does not show a FileTree's hidden cursor":
     let e = createTestEditor()
     let (configWin, activeWin) = e.openConfigBeside()
     configWin.startEditing()
-    activeWin.mode = EditorMode.Filer
-    activeWin.modeState = ModeState(
-      kind: mskFiler, filer: FilerState(currentPath: "/tmp", showHidden: false)
-    )
+    activeWin.mode = EditorMode.FileTree
+    activeWin.modeState =
+      ModeState(kind: mskFileTree, fileTree: FileTreeState(rootPath: "/tmp"))
 
     var buffer = createTestBuffer()
     e.layoutAndRender(buffer)

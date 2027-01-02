@@ -38,9 +38,8 @@ when not defined(moe.embedded):
 
 import
   ../[
-    render_utils, types, buffer, modes, key_bindings, keybind_config, filer, filetree,
+    render_utils, types, buffer, modes, key_bindings, keybind_config, filetree,
     command_line, insert_record, wanted_column, visual_block, fold_open, auto_pair,
-    search_ops,
   ]
 
 when not defined(moe.embedded):
@@ -647,94 +646,6 @@ proc replaceWithText*(manager: HandlerManager, editor: Editor, text: string): st
       break
   state.openFoldsOfEdits(buffer)
 
-proc listSearchAnchor(buffer: TextBuffer, line: int, backward: bool): BufferPosition =
-  ## Where /, ?, n and N in the Filer, a listing of names, search
-  ## from: the selected row's end (its start, going back), so the selected
-  ## entry is passed over.
-  let column =
-    if backward:
-      0
-    else:
-      max(0, buffer.getLine(line).charLen - 1)
-  BufferPosition(line: line, column: column)
-
-proc enterListSearch(
-    state: EditorState, buffer: TextBuffer, selected: int, backward: bool
-): HandlerResult =
-  ## Open the search prompt over a listing of names from its selected row.
-  state.cursor = BufferPosition(line: selected, column: 0)
-  state.enterSearchOverlay(if backward: Backward else: Forward)
-  state.input.search.startPos = buffer.listSearchAnchor(selected, backward)
-  HandlerResult(kind: hrHandled, overlayTransition: some(okSearch), statusMessage: "")
-
-proc repeatListSearch(
-    state: EditorState, buffer: TextBuffer, selected: var int, reverse: bool
-): HandlerResult =
-  ## n, or N when `reverse`, over a listing of names: select the row found.
-  let
-    backward = repeatDirection(state.input.search.last.direction, reverse) == Backward
-    anchor = buffer.listSearchAnchor(selected, backward)
-    found = state.searchLast(buffer, anchor, reverse, count = 1)
-  if found.isErr:
-    return HandlerResult(kind: hrError, errorMessage: state.statusMessage)
-  state.cursor = BufferPosition(line: found.get.line, column: 0)
-  selected = found.get.line
-  HandlerResult(kind: hrHandled, modeTransition: none(EditorMode), statusMessage: "")
-
-proc handleFilerMode*(
-    manager: HandlerManager,
-    filerState: FilerState,
-    buffer: TextBuffer,
-    state: EditorState,
-    viewportHeight: int,
-    keyCombo: KeyCombo,
-): HandlerResult =
-  ## Handle Filer mode input
-  let r = handleFilerModeKey(
-    filerState, viewportHeight, keyCombo, state.motionReservedLines()
-  )
-  case r.kind
-  of frHandled:
-    return HandlerResult(
-      kind: hrHandled, modeTransition: none(EditorMode), statusMessage: ""
-    )
-  of frOpenFile:
-    return HandlerResult(kind: hrFilerOpenFile, filerFilePath: r.filePath)
-  of frOpenFileVSplit:
-    return HandlerResult(kind: hrFilerOpenFileVSplit, filerFilePath: r.filePath)
-  of frOpenFileHSplit:
-    return HandlerResult(kind: hrFilerOpenFileHSplit, filerFilePath: r.filePath)
-  of frOpenDirectory:
-    # Directory navigation is handled within the filer state
-    discard filerState.enterDirectory(r.dirPath)
-    return HandlerResult(
-      kind: hrHandled, modeTransition: none(EditorMode), statusMessage: ""
-    )
-  of frEnterCommand:
-    # Enter command mode from filer
-    return HandlerResult(
-      kind: hrHandled, overlayTransition: some(okCommand), statusMessage: ""
-    )
-  of frDeleteFile:
-    return HandlerResult(kind: hrFilerDeleteFile, filerDeletePath: r.deletePath)
-  of frShowInfo:
-    return HandlerResult(kind: hrFilerShowInfo, filerFileInfo: r.fileInfo)
-  of frEnterSearch, frEnterSearchBackward:
-    return state.enterListSearch(
-      buffer, filerState.selectedIndex, r.kind == frEnterSearchBackward
-    )
-  of frRepeatSearch:
-    return state.repeatListSearch(buffer, filerState.selectedIndex, r.reverse)
-  of frClearSearchHighlight:
-    state.hideSearchMatches()
-    return HandlerResult(
-      kind: hrHandled, modeTransition: none(EditorMode), statusMessage: ""
-    )
-  of frUnhandled:
-    return HandlerResult(kind: hrUnhandled)
-  of frError:
-    return HandlerResult(kind: hrError, errorMessage: r.errorMessage)
-
 proc handleFileTreeMode*(
     manager: HandlerManager,
     fileTreeState: FileTreeState,
@@ -905,9 +816,8 @@ proc dispatchSubStateMode*(
   ## Editor-based handleKeyCombo for any mode it does not handle directly.
   ##
   ## 2 sub-state modes (FileTree, Config) share the same dispatch shape and use
-  ## the `dispatchSubState` template. Filer and Terminal have non-standard
-  ## handler signatures and remain as explicit branches.
-  let buffer = editor.activeBuffer
+  ## the `dispatchSubState` template. Terminal has a non-standard handler
+  ## signature and remains an explicit branch.
   let state = editor.state
   let viewport = editor.viewport
   let activeWindow = editor.activeWindow
@@ -918,13 +828,6 @@ proc dispatchSubStateMode*(
     # Migrated modes are handled by the Editor-based handleKeyCombo and
     # never reach this dispatcher.
     return HandlerResult(kind: hrUnhandled)
-  of EditorMode.Filer:
-    if activeWindow.modeState.kind == mskFiler:
-      return manager.handleFilerMode(
-        activeWindow.modeState.filer, buffer, state, viewport.height, keyCombo
-      )
-    else:
-      return HandlerResult(kind: hrError, errorMessage: "Filer state not initialized")
   of EditorMode.FileTree:
     dispatchSubState(mskFileTree, fileTree, handleFileTreeMode, "FileTree")
   of EditorMode.Config:

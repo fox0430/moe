@@ -170,7 +170,7 @@ proc executeEdit*(
     force: bool,
 ): HandlerResult =
   ## Execute edit command (:e/:e! with optional filename).
-  ## Opens a directory in Filer mode; reloads the current buffer when no
+  ## Opens a directory in the Filer; reloads the current buffer when no
   ## filename is given.
   if filename.isSome:
     let expanded = expandTilde(filename.get)

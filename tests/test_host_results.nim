@@ -4,7 +4,8 @@ import pkg/results
 
 import ../src/moepkg/frontend
 import
-  ../src/moepkg/[buffer, config_sources, editor, key_bindings, keybind_config, types]
+  ../src/moepkg/
+    [buffer, config_sources, editor, filer, key_bindings, keybind_config, types]
 import ../src/moepkg/command_handlers/result_processor
 from vim_like_test_helper import keysOf
 import config_test_helper
@@ -190,16 +191,13 @@ suite "Host result interception":
         HandlerResult(kind: hrEnterFiler, enterFilerPath: some(root)), e.activeBuffer()
       )
       let listing = e.activeBuffer()
-      let state = e.activeWindow.modeState.filer
-      for index, entry in state.entries:
-        if entry.name == "chosen.txt":
-          state.selectedIndex = index
+      e.activeWindow.cursor.line = e.activeWindow.modeState.filer.rowOf("chosen.txt")
       require e.key(notation)
       let request = e.takeHostResultRequest()
       require request.isSome
       check request.get.kind == expected
       check request.get.filerFilePath == path
-      check e.activeWindow.mode == EditorMode.Filer
+      check e.activeWindow.mode == EditorMode.Normal
       check e.activeBuffer() == listing
       check e.windowManager.windows.len == 1
 

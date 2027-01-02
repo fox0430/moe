@@ -22,10 +22,9 @@
 ## Covers:
 ##   * isNone × 2 template-driven modes (template expansion symmetry)
 ##   * isNone × Terminal (explicit branch, distinct handler signature)
-##   * isSome smoke for Filer (explicit branch, takes the buffer)
 ##   * Early-return branches (migrated modes + Command)
 
-import std/[unittest, os, options]
+import std/[unittest, os]
 
 import
   ../src/moepkg/[
@@ -35,7 +34,7 @@ import
 import
   ../src/moepkg/command_handlers/[
     handler_manager, mode_dispatchers, command_handler, visual_handler, insert_handler,
-    filetree_handler, file_ops,
+    filetree_handler,
   ]
 import ../src/moepkg/types/editor_types except Command
 import editor_test_helper
@@ -107,12 +106,6 @@ proc setupDispatchTest(mode: EditorMode): (HandlerManager, Editor, KeyCombo) =
   (manager, editor, keyCombo)
 
 suite "dispatchSubStateMode - missing sub-state returns hrError":
-  test "Filer: filerState=none yields 'Filer state not initialized'":
-    let (manager, editor, keyCombo) = setupDispatchTest(EditorMode.Filer)
-    let r = manager.dispatchSubStateMode(editor, keyCombo)
-    check r.kind == hrError
-    check r.errorMessage == "Filer state not initialized"
-
   test "FileTree: fileTreeState=none yields 'FileTree state not initialized'":
     let (manager, editor, keyCombo) = setupDispatchTest(EditorMode.FileTree)
     let r = manager.dispatchSubStateMode(editor, keyCombo)
@@ -136,12 +129,12 @@ suite "dispatchSubStateMode - wrong-kind variant returns hrError":
   # never expect in production, but worth pinning), the dispatcher must
   # treat it as "state not initialized" rather than dereferencing the
   # wrong variant payload.
-  test "Filer mode with Help variant payload yields Filer hrError":
-    let (manager, editor, keyCombo) = setupDispatchTest(EditorMode.Filer)
+  test "FileTree mode with Help variant payload yields FileTree hrError":
+    let (manager, editor, keyCombo) = setupDispatchTest(EditorMode.FileTree)
     editor.activeWindow.modeState = ModeState(kind: mskHelp, help: newHelpViewerState())
     let r = manager.dispatchSubStateMode(editor, keyCombo)
     check r.kind == hrError
-    check r.errorMessage == "Filer state not initialized"
+    check r.errorMessage == "FileTree state not initialized"
 
   test "Terminal mode with Filer variant payload yields Terminal hrError":
     let (manager, editor, keyCombo) = setupDispatchTest(EditorMode.Terminal)
@@ -150,124 +143,6 @@ suite "dispatchSubStateMode - wrong-kind variant returns hrError":
     let r = manager.dispatchSubStateMode(editor, keyCombo)
     check r.kind == hrError
     check r.errorMessage == "Terminal state not initialized"
-
-suite "dispatchSubStateMode - happy path smoke (Filer)":
-  test "Filer: filerState=some forwards to handleFilerMode":
-    let (manager, editor, keyCombo) = setupDispatchTest(EditorMode.Filer)
-    # newFilerState requires an existing directory; use the OS temp dir.
-    let fs = newFilerState(getTempDir())
-    editor.activeWindow.modeState = ModeState(kind: mskFiler, filer: fs)
-    let r = manager.dispatchSubStateMode(editor, keyCombo)
-    # 'a' is not a registered filer key — handler returns hrUnhandled, but
-    # importantly we did NOT hit the hrError branch.
-    check r.kind != hrError
-
-proc setupFilerSearchTest(dir: string): (HandlerManager, Editor, FilerState) =
-  ## An editor showing a filer on `dir`: "../" then a.nim, b.txt, c.nim.
-  createDir(dir)
-  for name in ["a.nim", "b.txt", "c.nim"]:
-    writeFile(dir / name, "")
-  let manager = createTestManager()
-  let fs = newFilerState(dir)
-  let state = createTestState()
-  state.activeWindow.mode = EditorMode.Filer
-  let editor = createTestEditor(
-    fs.createFilerTextBuffer(false),
-    state,
-    createTestViewport(),
-    manager.keyBindingRegistry,
-  )
-  editor.activeWindow.modeState = ModeState(kind: mskFiler, filer: fs)
-  (manager, editor, fs)
-
-suite "dispatchSubStateMode - Filer search":
-  setup:
-    let dir = getTempDir() / "moe_filer_dispatch_search_test"
-    let (manager, editor, fs) = setupFilerSearchTest(dir)
-
-  teardown:
-    removeDir(dir)
-
-  test "/ and ? open the search prompt the way they go":
-    let r = manager.dispatchSubStateMode(editor, toKeyCombo('/'))
-    check r.overlayTransition == some(okSearch)
-    check editor.state.input.search.direction == Forward
-    let back = manager.dispatchSubStateMode(editor, toKeyCombo('?'))
-    check back.overlayTransition == some(okSearch)
-    check editor.state.input.search.direction == Backward
-    check fs.selectedIndex == 0
-
-  test "n selects the next entry that matches, past the selected one":
-    editor.state.input.search.last = SearchSpec(pattern: "nim", direction: Forward)
-    fs.selectedIndex = 1
-    check manager.dispatchSubStateMode(editor, toKeyCombo('n')).kind == hrHandled
-    check fs.selectedIndex == 3
-    discard manager.dispatchSubStateMode(editor, toKeyCombo('n'))
-    check fs.selectedIndex == 1
-
-  test "N goes the other way":
-    editor.state.input.search.last = SearchSpec(pattern: "nim", direction: Forward)
-    fs.selectedIndex = 3
-    discard manager.dispatchSubStateMode(editor, toKeyCombo('N'))
-    check fs.selectedIndex == 1
-
-  test "n after ? goes backward":
-    editor.state.input.search.last = SearchSpec(pattern: "nim", direction: Backward)
-    fs.selectedIndex = 3
-    discard manager.dispatchSubStateMode(editor, toKeyCombo('n'))
-    check fs.selectedIndex == 1
-
-  test "Escape twice hides the search highlight":
-    editor.state.input.search.last = SearchSpec(pattern: "nim", direction: Forward)
-    discard manager.dispatchSubStateMode(editor, toKeyCombo('n'))
-    check not editor.state.input.search.hlsearchTempDisabled
-    let esc = toSpecialKeyCombo(skEscape)
-    discard manager.dispatchSubStateMode(editor, esc)
-    check not editor.state.input.search.hlsearchTempDisabled
-    discard manager.dispatchSubStateMode(editor, esc)
-    check editor.state.input.search.hlsearchTempDisabled
-    check fs.selectedIndex == 1
-
-  test "/ searches from the selected row's end, the cursor staying at its start":
-    fs.selectedIndex = 2
-    editor.state.cursor = BufferPosition(line: 0, column: 3)
-    discard manager.dispatchSubStateMode(editor, toKeyCombo('/'))
-    check editor.state.input.search.startPos ==
-      BufferPosition(line: 2, column: editor.activeBuffer.getLine(2).charLen - 1)
-    check editor.state.cursor == BufferPosition(line: 2, column: 0)
-
-  test "? searches from the selected row's start":
-    fs.selectedIndex = 2
-    editor.state.cursor = BufferPosition(line: 0, column: 3)
-    discard manager.dispatchSubStateMode(editor, toKeyCombo('?'))
-    check editor.state.input.search.startPos == BufferPosition(line: 2, column: 0)
-    check editor.state.cursor == BufferPosition(line: 2, column: 0)
-
-  test "n records no jump":
-    editor.state.input.search.last = SearchSpec(pattern: "nim", direction: Forward)
-    let before = editor.state.jumpList.list.len
-    discard manager.dispatchSubStateMode(editor, toKeyCombo('n'))
-    check fs.selectedIndex == 1
-    check editor.state.jumpList.list.len == before
-
-  test "n after D searches the entries left, not the deleted one's row":
-    editor.config = newEditorConfig()
-    editor.state.config = editor.config
-    editor.state.input.search.last = SearchSpec(pattern: "nim", direction: Forward)
-    fs.selectedIndex = 2
-    let r = manager.dispatchSubStateMode(editor, toKeyCombo('D'))
-    check r.kind == hrFilerDeleteFile
-    check editor.processFileResult(r, editor.activeBuffer)
-    check fs.entries.len == 3
-    check editor.activeBuffer.len == 3
-    discard manager.dispatchSubStateMode(editor, toKeyCombo('n'))
-    check fs.selectedIndex == 1
-
-  test "n without a previous search is an error":
-    fs.selectedIndex = 2
-    let r = manager.dispatchSubStateMode(editor, toKeyCombo('n'))
-    check r.kind == hrError
-    check fs.selectedIndex == 2
 
 suite "dispatchSubStateMode - early-return branches":
   test "Migrated modes return hrUnhandled (Normal/Insert/Visual/Replace)":

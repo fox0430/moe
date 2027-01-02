@@ -293,10 +293,10 @@ suite "viewer-quit":
 
   test "it closes a viewer that is a mode of its own":
     let e = editorOnText()
-    check e.keyRouter.registry.addRuntimeMapping(EditorMode.Filer, "x", "viewer-quit") ==
+    check e.keyRouter.registry.addRuntimeMapping(EditorMode.Config, "x", "viewer-quit") ==
       ""
-    discard e.processResult(HandlerResult(kind: hrEnterFiler), e.activeBuffer)
-    require e.state.mode == EditorMode.Filer
+    discard e.processResult(HandlerResult(kind: hrConfig), e.activeBuffer)
+    require e.state.mode == EditorMode.Config
     e.press("x")
     check e.state.mode == EditorMode.Normal
     check not e.activeWindow.showsListing
@@ -306,6 +306,336 @@ suite "viewer-quit":
     e.map("l", "viewer-quit", mskHelp)
     e.press("l")
     check e.cursor.column == 1
+
+suite "The Filer in Normal mode":
+  setup:
+    let
+      dir = createTempDir("moe_view_keys_filer", "")
+      e = editorOnText()
+      file {.used.} = e.activeBuffer
+    createDir(dir / "sub")
+    writeFile(dir / "sub" / "inner.txt", "inner")
+    for name in [".hidden", "alpha.txt", "beta.nim", "gamma.txt"]:
+      writeFile(dir / name, name)
+    discard e.processResult(
+      HandlerResult(kind: hrEnterFiler, enterFilerPath: some(dir)), e.activeBuffer
+    )
+    let
+      win = e.activeWindow
+      listing {.used.} = e.activeBuffer
+    require win.modeState.kind == mskFiler
+    require e.state.mode == EditorMode.Normal
+    require listing.text ==
+      @["../", "sub/", ".hidden", "alpha.txt", "beta.nim", "gamma.txt"]
+
+  teardown:
+    removeDir(dir)
+
+  test "Normal's keys move with a count, search, select and yank":
+    e.press("3 j $")
+    check e.cursor == BufferPosition(line: 3, column: 8)
+    e.press("0 V j y")
+    check e.state.registers.getNoNamedRegister().getLines == @["alpha.txt", "beta.nim"]
+    e.press("g g / t x t Enter")
+    check e.cursor == BufferPosition(line: 3, column: 6)
+    e.press("n")
+    check e.cursor.line == 5
+    e.press("N")
+    check e.cursor.line == 3
+    e.press("C-o")
+    check e.cursor.line == 5
+    for keys in ["d d", "x", "p", "a"]:
+      e.press(keys)
+      check e.state.mode == EditorMode.Normal
+    check listing.len == 6
+
+  test "the status line names it FILER and the directory":
+    check e.statusModeLabel == "FILER"
+    check win.windowName.endsWith(dir.extractFilename & "/")
+    e.press("V")
+    check e.statusModeLabel == "VISUAL LINE"
+    check win.windowName.endsWith(dir.extractFilename & "/")
+
+  test "Enter, l and g f open the file under the cursor":
+    for keys in ["Enter", "l", "g f"]:
+      checkpoint keys
+      discard e.processResult(
+        HandlerResult(kind: hrEnterFiler, enterFilerPath: some(dir)), e.activeBuffer
+      )
+      e.press("g g 4 j " & keys)
+      check e.activeWindow.modeState.kind == mskNone
+      check e.activeBuffer.fullPathString == dir / "beta.nim"
+      check e.state.mode == EditorMode.Normal
+
+  test "Enter, l and g f list the directory under the cursor from its top":
+    for keys in ["Enter", "l", "g f"]:
+      checkpoint keys
+      e.press("g g j " & keys)
+      check e.activeBuffer.text == @["../", "inner.txt"]
+      check e.cursor == BufferPosition(line: 0, column: 0)
+      e.press(keys)
+      check e.activeBuffer.text[3] == "alpha.txt"
+      check e.cursor == BufferPosition(line: 0, column: 0)
+
+  test "a directory gone since fails and keeps the listing":
+    removeDir(dir / "sub")
+    e.press("j Enter")
+    check e.state.statusMessage == "Not a directory: " & dir / "sub"
+    check e.activeBuffer == listing
+
+  test "v and h open the file in a split, and refuse a directory":
+    for keys in ["v", "h"]:
+      checkpoint keys
+      e.press("g g j " & keys)
+      check e.state.statusMessage == "Only a file opens in a split"
+      check e.activeBuffer == listing
+    e.press("2 j v")
+    check e.windowManager.windows.len == 2
+    check e.activeBuffer.fullPathString == dir / "alpha.txt"
+
+  test ". hides the hidden files, the cursor staying on its entry":
+    e.press("4 j $ .")
+    check listing.text == @["../", "sub/", "alpha.txt", "beta.nim", "gamma.txt"]
+    check e.cursor == BufferPosition(line: 3, column: 7)
+    e.press(".")
+    check listing.len == 6
+    check e.cursor.line == 4
+    e.press("g g 2 j .")
+    # The entry after the one hidden.
+    check listing.getLine(e.cursor.line) == "alpha.txt"
+
+  test "D deletes the entry under the cursor, and never the parent":
+    e.press("D")
+    check e.state.statusMessage == "Cannot delete the parent directory"
+    check dirExists(dir)
+    e.press("3 j D")
+    check not fileExists(dir / "alpha.txt")
+    check listing.text == @["../", "sub/", ".hidden", "beta.nim", "gamma.txt"]
+    check listing.getLine(e.cursor.line) == "beta.nim"
+    # The rows still stand for their own files.
+    e.press("j Enter")
+    check e.activeBuffer.fullPathString == dir / "gamma.txt"
+
+  test "D on a file gone since fails":
+    removeFile(dir / "alpha.txt")
+    e.press("3 j")
+    createDir(dir / "alpha.txt")
+    e.press("D")
+    check e.state.statusMessage.startsWith("Delete failed: ")
+    check dirExists(dir / "alpha.txt")
+
+  test "messages show a name with a line break on one line":
+    e.config.notification.popupNotifications = false
+    writeFile(dir / "a\nb", "")
+    e.press(". .")
+    let row = listing.text.find("a b")
+    check row > 0
+    e.press("g g " & $row & " j D")
+    check not fileExists(dir / "a\nb")
+    check e.state.statusMessage == "Deleted: " & dir / "a b"
+
+  test "D on a selection deletes nothing":
+    e.press("3 j V j D")
+    check fileExists(dir / "alpha.txt")
+    check fileExists(dir / "beta.nim")
+
+  test "an operator takes its own motion, not the listing's key":
+    e.press("3 j y l")
+    check e.state.registers.getNoNamedRegister().getLines == @["a"]
+    check e.activeBuffer == listing
+
+  test "i shows the details of the entry":
+    e.press("3 j i")
+    check e.state.statusMessage.startsWith("alpha.txt [File] 9 B")
+    check e.state.mode == EditorMode.Normal
+
+  test "its keys take no count":
+    for (keys, message) in {
+      "2 Enter": "A select count is not supported",
+      "2 v": "A split count is not supported",
+      "2 h": "A split count is not supported",
+      "2 i": "An information count is not supported",
+      "2 .": "A toggle count is not supported",
+      "2 D": "A delete count is not supported",
+      "2 g f": "A select count is not supported",
+    }:
+      checkpoint keys
+      e.press("g g 3 j " & keys)
+      check e.state.statusMessage == message
+      check e.activeBuffer == listing
+      check listing.len == 6
+
+  test "on a closed fold its keys act on the row shown for it":
+    e.press("3 j V j z f j k Enter")
+    check e.activeBuffer.fullPathString == dir / "alpha.txt"
+
+  test "with the cursor scrolled out of view its keys only go back to it":
+    for i in 0 ..< 60:
+      writeFile(dir / "many" & align($i, 2, '0'), "")
+    discard e.processResult(
+      HandlerResult(kind: hrEnterFiler, enterFilerPath: some(dir)), e.activeBuffer
+    )
+    e.config.standard.mouse = true
+    e.config.standard.mouseScrollMovesCursor = false
+    let many = e.activeBuffer
+    win.viewport.width = 80
+    win.viewport.height = 10
+    e.press("g g j")
+    for keys in ["D", "Enter", "l", "v", "h", "i", "g f"]:
+      checkpoint keys
+      e.state.statusMessage = ""
+      discard e.handleScrollInput(initScrollInput(1, 10, 20))
+      require win.viewport.topLine == 20
+      require e.cursor.line == 1
+      e.press(keys)
+      check e.state.statusMessage == "The cursor was out of view"
+      check e.activeBuffer == many
+      check dirExists(dir / "sub")
+      check e.cursor.line == 1
+      check win.viewport.topLine <= 1
+    # In view again, and after a move that brings it there.
+    e.press("D")
+    check not dirExists(dir / "sub")
+    discard e.handleScrollInput(initScrollInput(1, 10, 20))
+    e.press("j D")
+    check not fileExists(dir / "alpha.txt")
+    # The keys of no row run from anywhere.
+    discard e.handleScrollInput(initScrollInput(1, 10, 20))
+    e.press(".")
+    check not many.text.contains(".hidden")
+
+  test "its keys run on a name the wheel left only partly in view":
+    for i in 0 ..< 60:
+      writeFile(dir / "many" & align($i, 2, '0'), "")
+    let name = "many30" & repeat('x', 60)
+    writeFile(dir / name, "")
+    discard e.processResult(
+      HandlerResult(kind: hrEnterFiler, enterFilerPath: some(dir)), e.activeBuffer
+    )
+    e.config.standard.mouse = true
+    e.config.standard.mouseScrollMovesCursor = false
+    e.state.lineWrap = true
+    win.viewport.width = 50
+    win.viewport.height = 10
+    let line =
+      toSeq(0 ..< e.activeBuffer.len).filterIt(name in e.activeBuffer.getLine(it))[0]
+    # Line by line, so that the name ends up at the bottom.
+    e.press("g g" & " j".repeat(line))
+    require e.cursor == BufferPosition(line: line, column: 0)
+    let top = win.viewport.topLine
+    require top > 0
+    discard e.handleScrollInput(initScrollInput(1, 10, -1))
+    require win.viewport.topLine == top - 1
+    e.press("Enter")
+    check e.state.statusMessage != "The cursor was out of view"
+    check e.activeBuffer.fullPathString == dir / name
+
+  test "a split after the wheel left the cursor out of view keeps its keys from acting":
+    for i in 0 ..< 60:
+      writeFile(dir / "many" & align($i, 2, '0'), "")
+    discard e.processResult(
+      HandlerResult(kind: hrEnterFiler, enterFilerPath: some(dir)), e.activeBuffer
+    )
+    e.config.standard.mouse = true
+    e.config.standard.mouseScrollMovesCursor = false
+    win.viewport.width = 80
+    win.viewport.height = 20
+    e.press("g g j")
+    discard e.handleScrollInput(initScrollInput(1, 10, 30))
+    require win.viewport.topLine == 30
+    e.press("C-w s D")
+    require e.windowManager.windows.len == 2
+    check e.state.statusMessage == "The cursor was out of view"
+    check dirExists(dir / "sub")
+
+  test "its keys run in a window a split just made smaller":
+    for i in 0 ..< 60:
+      writeFile(dir / "many" & align($i, 2, '0'), "")
+    discard e.processResult(
+      HandlerResult(kind: hrEnterFiler, enterFilerPath: some(dir)), e.activeBuffer
+    )
+    win.viewport.width = 80
+    win.viewport.height = 20
+    e.press("g g 1 6 j")
+    require win.viewport.topLine == 0
+    let name = e.activeBuffer.getLine(16)
+    e.press("C-w s")
+    require e.windowManager.windows.len == 2
+    e.press("Enter")
+    check e.state.statusMessage != "The cursor was out of view"
+    check e.activeBuffer.fullPathString == dir / name
+
+  test ":bd closes it and goes back to the file":
+    e.press(": b d Enter")
+    check e.activeWindow.modeState.kind == mskNone
+    check e.activeBuffer != listing
+    check e.windowManager.windows.len == 1
+
+  test "q and Escape do not close it, and viewer-quit does":
+    e.press("Escape")
+    check e.activeBuffer == listing
+    e.press("q a q")
+    check e.activeBuffer == listing
+    e.map("x", "viewer-quit", mskFiler)
+    e.press("x")
+    check e.activeBuffer == file
+
+  test "its commands fail elsewhere":
+    e.map("x", "viewer-quit", mskFiler)
+    e.press("x")
+    for command in [
+      "filer-select", "filer-vsplit", "filer-hsplit", "filer-info",
+      "filer-toggle-hidden", "filer-delete",
+    ]:
+      checkpoint command
+      e.state.statusMessage = ""
+      e.map("K", command)
+      e.press("K")
+      check e.state.statusMessage == "Not in the filer"
+
+  test "a split copy lists and deletes on its own":
+    check e.splitViewer(vpVSplit).isOk
+    let copy = e.activeWindow
+    e.press("j Enter")
+    check copy.buffer.text == @["../", "inner.txt"]
+    check win.buffer == listing
+    check listing.len == 6
+
+  test "mode_switch filer opens it from Normal and from Insert":
+    e.map("x", "viewer-quit", mskFiler)
+    e.press("x")
+    check e.keyRouter.registry.addRuntimeMappingExpanded(
+      EditorMode.Normal, "K", "mode_switch filer"
+    ) == ""
+    e.press("K")
+    check e.activeWindow.modeState.kind == mskFiler
+    e.press("x")
+    check e.keyRouter.registry.addRuntimeMappingExpanded(
+      EditorMode.Insert, "K", "mode_switch filer"
+    ) == ""
+    e.press("i K")
+    check e.activeWindow.modeState.kind == mskFiler
+    check e.state.mode == EditorMode.Normal
+
+  test "mode_switch filer leaves the filer already shown as it is":
+    for mode in [EditorMode.Normal, EditorMode.VisualLine]:
+      check e.keyRouter.registry.addRuntimeMappingExpanded(
+        mode, "K", "mode_switch filer"
+      ) == ""
+    e.press("j Enter")
+    let inner = e.activeBuffer
+    require inner.text == @["../", "inner.txt"]
+    for keys in ["K", "V K"]:
+      checkpoint keys
+      e.press("g g j " & keys)
+      check e.activeBuffer == inner
+      check e.cursor.line == 1
+      check e.state.mode == EditorMode.Normal
+    # The command opens it anew.
+    e.map("K", "filer-open")
+    e.press("K")
+    check e.activeWindow.modeState.kind == mskFiler
+    check e.activeBuffer != inner
 
 suite "The help in Normal mode":
   setup:

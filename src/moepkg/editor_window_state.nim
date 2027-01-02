@@ -83,13 +83,11 @@ template withKeySequence(modeState: ModeState, st, body: untyped) =
       body
 
   case modeState.kind
-  of mskFiler:
-    withField(modeState.filer)
   of mskFileTree:
     withField(modeState.fileTree)
   of mskConfig:
     withField(modeState.config)
-  of mskNone, mskHelp, mskLogViewer, mskBufferManager, mskBookmarkManager,
+  of mskNone, mskFiler, mskHelp, mskLogViewer, mskBufferManager, mskBookmarkManager,
       mskBackupManager, mskRecoveryManager, mskRecentFile, mskDiffViewer, mskReferences,
       mskDocumentSymbol, mskCallHierarchy, mskDebug, mskTerminal:
     discard

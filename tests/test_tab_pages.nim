@@ -535,7 +535,7 @@ suite "Tab pages: opening":
     check e.activeBuffer.getLine(1) == "two"
     e.ex("tabe " & dir)
     check e.at == "3/3"
-    check e.state.mode == EditorMode.Filer
+    check e.activeWindow.modeState.kind == mskFiler
 
   test "The file already shown opens at the cursor":
     let e = tenLines()
@@ -839,7 +839,7 @@ suite "Tab pages: going":
         check e.at == to
 
   test "A tab page key ends the g a viewer waits after":
-    for viewer in ["filer", "config"]:
+    for viewer in ["config"]:
       for key in ["<C-PageDown>", "<C-w>g<Esc>"]:
         checkpoint viewer & " " & key
         let e = tenLines()
@@ -850,14 +850,16 @@ suite "Tab pages: going":
         check not e.activeWindow.waitsForG
 
   test "The key after g in a viewer is read without mappings, as in Normal":
-    for (viewer, mode) in {"log": EditorMode.Normal, "filer": EditorMode.Filer}:
+    for viewer in ["log", "filer"]:
       for (key, to) in {"t": "3/4", "T": "1/4", "Tab": "3/4"}:
         checkpoint viewer & " " & key
         let e = fourTabPages()
         e.ex("tabnext 3")
         e.ex("tabnext 2")
         e.ex(viewer)
-        check e.keyBindingRegistry.addRuntimeMapping(mode, key, "j", asKeys = true) == ""
+        check e.keyBindingRegistry.addRuntimeMapping(
+          EditorMode.Normal, key, "j", asKeys = true
+        ) == ""
         check e.typeKeys(
           if key == "Tab":
             "g<Tab>"
@@ -867,7 +869,7 @@ suite "Tab pages: going":
         check e.at == to
 
   test "Leaving a viewer or a mouse press ends the g it waits after":
-    for viewer in ["filer"]:
+    for viewer in ["config"]:
       checkpoint viewer
       let e = tenLines()
       e.config.standard.mouse = true
@@ -889,7 +891,7 @@ suite "Tab pages: going":
       check not win.waitsForG
 
   test "A paste ends the g a viewer waits after":
-    for viewer in ["config", "filer"]:
+    for viewer in ["config"]:
       checkpoint viewer
       let e = fourTabPages()
       e.ex("tabnext 2")
@@ -1186,7 +1188,7 @@ suite "Tab pages: the numbers in the tab line":
     let e = tenLines()
     e.withTabLine()
     e.ex("tabnew")
-    e.ex("filer")
+    e.ex("config")
     let win = e.activeWindow
     check e.typeKeys("g")
     check win.waitsForG

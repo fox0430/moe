@@ -2604,7 +2604,7 @@ suite "rmkCommand mapping - findBinding integration":
     check cmdResult.isSome
     check cmdResult.get.name == "window-prev"
 
-  test "C-j rmkCommand mapping found by getAllRuntimeMappings for Filer mode":
+  test "C-j rmkCommand mapping found by getAllRuntimeMappings for Config mode":
     var registry = newKeyBindingRegistry()
     let cmd = Command(
       name: "window-prev",
@@ -2615,15 +2615,15 @@ suite "rmkCommand mapping - findBinding integration":
     )
     registry.registerCommand(cmd)
 
-    let err = registry.addRuntimeMapping(EditorMode.Filer, "C-j", "window-prev")
+    let err = registry.addRuntimeMapping(EditorMode.Config, "C-j", "window-prev")
     check err == ""
 
     # getRuntimeKeySeqMappings should NOT include rmkCommand
-    let seqMappings = registry.getRuntimeKeySeqMappings(EditorMode.Filer)
+    let seqMappings = registry.getRuntimeKeySeqMappings(EditorMode.Config)
     check seqMappings.len == 0
 
     # getAllRuntimeMappings SHOULD include rmkCommand
-    let allMappings = registry.getAllRuntimeMappings(EditorMode.Filer)
+    let allMappings = registry.getAllRuntimeMappings(EditorMode.Config)
     check allMappings.len == 1
     check allMappings[0].kind == rmkCommand
     check allMappings[0].command.name == "window-prev"

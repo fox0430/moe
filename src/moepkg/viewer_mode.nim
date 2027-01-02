@@ -362,6 +362,7 @@ proc splitViewer*(e: Editor, placement: ViewerPlacement): Result[void, string] =
     topLine = win.viewport.topLine
     topWrapOffset = win.viewport.topWrapOffset
     leftCell = win.viewport.leftCell
+    cursorLeftBehind = win.viewport.cursorLeftBehind
     # Its own, as its state is: each is redrawn from the state of its window.
     listing = win.buffer.copyListing
   ?e.enterViewerMode(kind, state, listing, placement)
@@ -372,6 +373,7 @@ proc splitViewer*(e: Editor, placement: ViewerPlacement): Result[void, string] =
   copy.cursor = cursor
   copy.viewport.restoreViewportTop(topLine, topWrapOffset)
   copy.viewport.leftCell = leftCell
+  copy.viewport.cursorLeftBehind = cursorLeftBehind
   e.syncActiveWindow()
   ok()
 

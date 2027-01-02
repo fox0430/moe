@@ -34,6 +34,9 @@ import
 import handler_types, handler_result, visual_handler, command_passthrough
 from insert_commands import stepToAppend
 from visual_commands import reselectVisual
+from ../render_utils import motionReservedLines
+from ../visible_rows import showsPosition
+from ../filer import entryAt, entryInfo, isDirectory, pathOf
 from ../help_viewer import nextSection, previousSection
 from ../buffer_manager import entryAt
 from ../bookmark_manager import entryAt
@@ -371,12 +374,61 @@ proc toggleDiffView(
         HandlerResult(kind: hrDiffViewerToggleWord),
   )
 
+proc actOnListedFile(
+    handler: NormalModeHandler, buffer: TextBuffer, state: EditorState, cmd: Command
+): NormalModeResult =
+  proc failed(message: string): NormalModeResult =
+    NormalModeResult(kind: nmrError, errorMessage: message)
+
+  # A closed fold shows its first row.
+  let
+    row = buffer.foldStart(state.cursor.line)
+    filer = state.activeWindow.modeState.filer
+    listed = filer.entryAt(row)
+  if listed.isNone:
+    return failed("No file under the cursor")
+  let
+    entry = listed.get
+    path = filer.pathOf(entry)
+  var r: HandlerResult
+  case cmd.commandId
+  of "filer.vsplit", "filer.hsplit":
+    if entry.isDirectory:
+      return failed("Only a file opens in a split")
+    r =
+      if cmd.commandId == "filer.vsplit":
+        HandlerResult(kind: hrFilerOpenFileVSplit, filerFilePath: path)
+      else:
+        HandlerResult(kind: hrFilerOpenFileHSplit, filerFilePath: path)
+  of "filer.delete":
+    if entry.name == "..":
+      return failed("Cannot delete the parent directory")
+    r = HandlerResult(kind: hrFilerDeleteFile, filerDeletePath: path)
+  of "filer.info":
+    r = HandlerResult(kind: hrFilerShowInfo, filerFileInfo: entry.entryInfo)
+  else:
+    # `filer.select`
+    r =
+      if entry.isDirectory:
+        HandlerResult(kind: hrFilerOpenDirectory, filerDirPath: path)
+      else:
+        HandlerResult(kind: hrFilerOpenFile, filerFilePath: path)
+  NormalModeResult(kind: nmrListingResult, listingResult: r)
+
+proc toggleHiddenFiles(
+    handler: NormalModeHandler, buffer: TextBuffer, state: EditorState, cmd: Command
+): NormalModeResult =
+  NormalModeResult(
+    kind: nmrListingResult, listingResult: HandlerResult(kind: hrFilerToggleHidden)
+  )
+
 type ListingCommand =
   tuple
     commandId: string
     view: ModeStateKind
     elsewhere: string ## The error in a window that does not show `view`
     counted: string ## The error with a count; empty for a command that takes one
+    onRow: bool ## It acts on the row under the cursor
     run: proc(
       handler: NormalModeHandler, buffer: TextBuffer, state: EditorState, cmd: Command
     ): NormalModeResult {.nimcall.}
@@ -386,89 +438,158 @@ const
   ToggleCountError = "A toggle count is not supported"
 
 const ListingCommands: seq[ListingCommand] = @[
-  ("help.section.next", mskHelp, "Not in the help", "", moveBySection),
-  ("help.section.prev", mskHelp, "Not in the help", "", moveBySection),
+  (
+    "filer.select", mskFiler, "Not in the filer", "A select count is not supported",
+    true, actOnListedFile,
+  ),
+  (
+    "filer.vsplit", mskFiler, "Not in the filer", "A split count is not supported",
+    true, actOnListedFile,
+  ),
+  (
+    "filer.hsplit", mskFiler, "Not in the filer", "A split count is not supported",
+    true, actOnListedFile,
+  ),
+  (
+    "filer.info", mskFiler, "Not in the filer", "An information count is not supported",
+    true, actOnListedFile,
+  ),
+  (
+    "filer.delete", mskFiler, "Not in the filer", DeleteCountError, true,
+    actOnListedFile,
+  ),
+  (
+    "filer.toggle.hidden", mskFiler, "Not in the filer", ToggleCountError, false,
+    toggleHiddenFiles,
+  ),
+  ("help.section.next", mskHelp, "Not in the help", "", false, moveBySection),
+  ("help.section.prev", mskHelp, "Not in the help", "", false, moveBySection),
   (
     "buffer.manager.select", mskBufferManager, "Not in the buffer manager",
-    "A select count is not supported", actOnListedBuffer,
+    "A select count is not supported", true, actOnListedBuffer,
   ),
   (
     "buffer.manager.delete", mskBufferManager, "Not in the buffer manager",
-    DeleteCountError, actOnListedBuffer,
+    DeleteCountError, true, actOnListedBuffer,
   ),
   (
     "bookmark.manager.select", mskBookmarkManager, "Not in the bookmark manager",
-    "A select count is not supported", actOnListedBookmark,
+    "A select count is not supported", true, actOnListedBookmark,
   ),
   (
     "bookmark.manager.delete", mskBookmarkManager, "Not in the bookmark manager",
-    DeleteCountError, actOnListedBookmark,
+    DeleteCountError, true, actOnListedBookmark,
   ),
   (
     "backup.manager.select", mskBackupManager, "Not in the backup manager",
-    "A select count is not supported", actOnListedBackup,
+    "A select count is not supported", true, actOnListedBackup,
   ),
   (
     "backup.manager.restore", mskBackupManager, "Not in the backup manager",
-    "A restore count is not supported", actOnListedBackup,
+    "A restore count is not supported", true, actOnListedBackup,
   ),
   (
     "backup.manager.delete", mskBackupManager, "Not in the backup manager",
-    DeleteCountError, actOnListedBackup,
+    DeleteCountError, true, actOnListedBackup,
   ),
   (
-    "backup.manager.refresh", mskBackupManager, "Not in the backup manager", "",
+    "backup.manager.refresh", mskBackupManager, "Not in the backup manager", "", false,
     refreshBackups,
   ),
   (
     "recovery.manager.restore", mskRecoveryManager, "Not in the recovery manager",
-    "A restore count is not supported", actOnListedCopy,
+    "A restore count is not supported", true, actOnListedCopy,
   ),
   (
     "recovery.manager.toggle.reviewed", mskRecoveryManager,
-    "Not in the recovery manager", ToggleCountError, actOnListedCopy,
+    "Not in the recovery manager", ToggleCountError, true, actOnListedCopy,
   ),
   (
     "recovery.manager.discard", mskRecoveryManager, "Not in the recovery manager",
-    "A discard count is not supported", actOnListedCopy,
+    "A discard count is not supported", true, actOnListedCopy,
   ),
   (
     "recovery.manager.refresh", mskRecoveryManager, "Not in the recovery manager", "",
-    refreshCopies,
+    false, refreshCopies,
   ),
   (
     "recent.file.select", mskRecentFile, "Not in the recent files",
-    "A select count is not supported", openRecentFile,
+    "A select count is not supported", true, openRecentFile,
   ),
   (
     "diff.viewer.toggle.view", mskDiffViewer, "Not in the diff viewer",
-    ToggleCountError, toggleDiffView,
+    ToggleCountError, false, toggleDiffView,
   ),
   (
     "diff.viewer.toggle.word", mskDiffViewer, "Not in the diff viewer",
-    ToggleCountError, toggleDiffView,
+    ToggleCountError, false, toggleDiffView,
   ),
   (
     "references.select", mskReferences, "Not in the references",
-    "A select count is not supported", jumpToReference,
+    "A select count is not supported", true, jumpToReference,
   ),
   (
     "document.symbols.select", mskDocumentSymbol, "Not in the document symbols",
-    "A select count is not supported", jumpToSymbol,
+    "A select count is not supported", true, jumpToSymbol,
   ),
   (
     "call.hierarchy.select", mskCallHierarchy, "Not in the call hierarchy",
-    "A select count is not supported", actOnListedCall,
+    "A select count is not supported", true, actOnListedCall,
   ),
   (
     "call.hierarchy.incoming", mskCallHierarchy, "Not in the call hierarchy",
-    "An incoming calls count is not supported", actOnListedCall,
+    "An incoming calls count is not supported", true, actOnListedCall,
   ),
   (
     "call.hierarchy.outgoing", mskCallHierarchy, "Not in the call hierarchy",
-    "An outgoing calls count is not supported", actOnListedCall,
+    "An outgoing calls count is not supported", true, actOnListedCall,
   ),
 ] ## The commands of one listing, which fail in a window without it.
+
+proc bringsCursorBack(
+    handler: NormalModeHandler, buffer: TextBuffer, state: EditorState
+): bool =
+  ## Scroll to the cursor. Whether the wheel had left its row out of view: a
+  ## window that only got smaller since the last frame scrolls too, and so does
+  ## one that shows only the first rows of the cursor's line.
+  let
+    viewport = state.activeWindow.viewport
+    height = max(1, viewport.height - state.motionReservedLines())
+  result =
+    viewport.cursorLeftBehind and
+    not handler.motionController.rowLayout.showsPosition(viewport, height, state.cursor)
+  handler.motionController.viewportManager.updateViewport(state, buffer, state.cursor)
+
+proc runListingCommand(
+    handler: NormalModeHandler, buffer: TextBuffer, state: EditorState, cmd: Command
+): Option[NormalModeResult] =
+  ## Run `cmd` if it is one of `ListingCommands`.
+  proc failed(message: string): Option[NormalModeResult] =
+    some(NormalModeResult(kind: nmrError, errorMessage: message))
+
+  for listing in ListingCommands:
+    if listing.commandId != cmd.commandId:
+      continue
+    if state.activeWindow.modeState.kind != listing.view:
+      return failed(listing.elsewhere)
+    if cmd.hasCount and listing.counted.len > 0:
+      return failed(listing.counted)
+    # Nobody sees which entry it would act on, or delete.
+    if listing.onRow and handler.bringsCursorBack(buffer, state):
+      return failed("The cursor was out of view")
+    return some(listing.run(handler, buffer, state, cmd))
+
+proc runAs(
+    handler: NormalModeHandler,
+    buffer: TextBuffer,
+    state: EditorState,
+    cmd: Command,
+    commandId: string,
+): NormalModeResult =
+  ## Run the listing command `commandId` for `cmd`, a key of Normal mode.
+  var command = cmd
+  command.commandId = commandId
+  handler.runListingCommand(buffer, state, command).get
 
 proc bookmarkKeyInManager(
     handler: NormalModeHandler, buffer: TextBuffer, state: EditorState, cmd: Command
@@ -479,10 +600,8 @@ proc bookmarkKeyInManager(
     NormalModeResult(
       kind: nmrError, errorMessage: "Not available in the bookmark manager"
     )
-  elif cmd.hasCount:
-    NormalModeResult(kind: nmrError, errorMessage: DeleteCountError)
   else:
-    handler.actOnListedBookmark(buffer, state, cmd)
+    handler.runAs(buffer, state, cmd, "bookmark.manager.delete")
 
 proc newNormalModeHandler*(
     motionController: MotionController,
@@ -598,8 +717,6 @@ proc handleModeSwitch*(
       state.statusMessage = "Buffer is read-only"
       return NormalModeResult(kind: nmrHandled, modeTransition: none(EditorMode))
     return NormalModeResult(kind: nmrHandled, modeTransition: some(EditorMode.Replace))
-  of EditorMode.Filer:
-    return NormalModeResult(kind: nmrHandled, modeTransition: some(EditorMode.Filer))
   of EditorMode.Config:
     return NormalModeResult(kind: nmrHandled, modeTransition: some(EditorMode.Config))
   of EditorMode.Terminal:
@@ -881,13 +998,9 @@ proc runCommand(
       if cmd.hasCount and ptAction.get.countError.len > 0:
         return NormalModeResult(kind: nmrError, errorMessage: ptAction.get.countError)
       return fromPassthrough(ptAction.get, if cmd.hasCount: cmd.count else: 0)
-    for listing in ListingCommands:
-      if listing.commandId == cmd.commandId:
-        if state.activeWindow.modeState.kind != listing.view:
-          return NormalModeResult(kind: nmrError, errorMessage: listing.elsewhere)
-        if cmd.hasCount and listing.counted.len > 0:
-          return NormalModeResult(kind: nmrError, errorMessage: listing.counted)
-        return listing.run(handler, buffer, state, cmd)
+    let listed = handler.runListingCommand(buffer, state, cmd)
+    if listed.isSome:
+      return listed.get
     if state.activeWindow.modeState.kind == mskBookmarkManager and
         cmd.commandId in
         ["bookmark.toggle", "bookmark.next", "bookmark.prev", "bookmark.clear"]:
@@ -1063,6 +1176,9 @@ proc runCommand(
     if ptCustom.isSome:
       return fromPassthrough(ptCustom.get)
     if cmd.commandId == "editor.open.uri":
+      if state.activeWindow.modeState.kind == mskFiler:
+        # The rows hold bare names, which are no paths from anywhere else.
+        return handler.runAs(buffer, state, cmd, "filer.select")
       let line = buffer.getLine(state.cursor.line)
       let uriOpt = extractUriAtPosition(line, state.cursor.column)
       if uriOpt.isSome:

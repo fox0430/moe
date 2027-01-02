@@ -82,7 +82,7 @@ proc currentStatusMessage*(e: Editor): string =
 proc pendingKeys*(e: Editor): string =
   ## The keys typed for a command or a mapping not complete yet, as Vim's
   ## showcmd shows them. Keys typed at a prompt or to a terminal job are not,
-  ## nor the first key of a sequence a viewer reads itself (`gg` in the filer),
+  ## nor the first key of a sequence a viewer reads itself (`gg` in the file tree),
   ## but those a picker's Normal mode waits on are. Empty while a question is up:
   ## it already tells what the keys wait for.
   if e.state.isPickerOverlay and e.state.picker.normal:

@@ -666,9 +666,9 @@ The legacy mode name `quickrun` (the QuickRun mode no longer exists) is still ac
 
 `[KeyMapping.Visual]`, `[KeyMapping.VisualLine]`, and `[KeyMapping.VisualBlock]` apply to the specific visual mode and override `VisualAll`. A command mapping in `[KeyMapping.Visual]` also runs in VisualLine and VisualBlock for keys they have no binding of their own for, such as `v`, `V` and `C-v`; a key sequence mapping does not.
 
-Special mode sections (`Filer`, `Config`, `Terminal`) apply mappings to the corresponding special mode and override `All`.
+Special mode sections (`Config`, `Terminal`, `FileTree`) apply mappings to the corresponding special mode and override `All`.
 
-The help, the log viewer, the buffer manager, the bookmark manager, the backup manager, its diff viewer, the recovery manager, the recent files, the references, the document symbols, the call hierarchy and the debug viewer are shown in Normal mode, so the keys of `[KeyMapping.Normal]` and `[KeyMapping.All]` work there too. `[KeyMapping.Help]`, `[KeyMapping.LogViewer]`, `[KeyMapping.BufferManager]`, `[KeyMapping.BookmarkManager]`, `[KeyMapping.BackupManager]`, `[KeyMapping.DiffViewer]`, `[KeyMapping.RecoveryManager]`, `[KeyMapping.RecentFile]`, `[KeyMapping.References]`, `[KeyMapping.DocumentSymbol]`, `[KeyMapping.CallHierarchy]` and `[KeyMapping.Debug]` apply to Normal mode in that viewer only, as Vim's `<buffer>` mappings do, and override both. The viewers' own keys, `q`, `{` and `}` in the help, `q` and `r` in the log viewer, `q`, `Escape`, `Enter`, `o` and `D` in the buffer manager, `q`, `Escape`, `Enter` and `D` in the bookmark manager, `q`, `Enter`, `R`, `D` and `r` in the backup manager, `q`, `Escape`, `s` and `w` in the diff viewer, `q`, `R`, `x`, `D` and `r` in the recovery manager, `q` and `Enter` in the recent files, `q`, `Escape` and `Enter` in the references and the document symbols, `q`, `Escape`, `Enter`, `i` and `o` in the call hierarchy, and `q` in the debug viewer, also override both; only the viewer's own section changes them. A `noremap` key sequence, the default, reaches the viewer's own keys only from the viewer's own section: `"C-c" = "Escape"` in `[KeyMapping.All]` does not close the buffer manager, but in `[KeyMapping.BufferManager]` it does.
+The filer, the help, the log viewer, the buffer manager, the bookmark manager, the backup manager, its diff viewer, the recovery manager, the recent files, the references, the document symbols, the call hierarchy and the debug viewer are shown in Normal mode, so the keys of `[KeyMapping.Normal]` and `[KeyMapping.All]` work there too. `[KeyMapping.Filer]`, `[KeyMapping.Help]`, `[KeyMapping.LogViewer]`, `[KeyMapping.BufferManager]`, `[KeyMapping.BookmarkManager]`, `[KeyMapping.BackupManager]`, `[KeyMapping.DiffViewer]`, `[KeyMapping.RecoveryManager]`, `[KeyMapping.RecentFile]`, `[KeyMapping.References]`, `[KeyMapping.DocumentSymbol]`, `[KeyMapping.CallHierarchy]` and `[KeyMapping.Debug]` apply to Normal mode in that viewer only, as Vim's `<buffer>` mappings do, and override both. The viewers' own keys, `Enter`, `l`, `v`, `h`, `i`, `.` and `D` in the filer, `q`, `{` and `}` in the help, `q` and `r` in the log viewer, `q`, `Escape`, `Enter`, `o` and `D` in the buffer manager, `q`, `Escape`, `Enter` and `D` in the bookmark manager, `q`, `Enter`, `R`, `D` and `r` in the backup manager, `q`, `Escape`, `s` and `w` in the diff viewer, `q`, `R`, `x`, `D` and `r` in the recovery manager, `q` and `Enter` in the recent files, `q`, `Escape` and `Enter` in the references and the document symbols, `q`, `Escape`, `Enter`, `i` and `o` in the call hierarchy, and `q` in the debug viewer, also override both; only the viewer's own section changes them. A `noremap` key sequence, the default, reaches the viewer's own keys only from the viewer's own section: `"C-c" = "Escape"` in `[KeyMapping.All]` does not close the buffer manager, but in `[KeyMapping.BufferManager]` it does.
 
 `[KeyMapping.Command]` applies to every line you type into, as Vim's `cmap` does: the `:` command line, the `/` and `?` search line, and the LSP rename prompt.
 
@@ -723,14 +723,15 @@ It only saves you from writing the key in every mapping. Like the mappings, it i
 "C-a" = "Home"
 
 # Special modes
-[KeyMapping.Filer]
-"C-c" = "Escape"
-
 [KeyMapping.Config]
 "C-c" = "Escape"
 
 [KeyMapping.Terminal]
 "C-c" = "Escape"
+
+# Normal mode in the filer only
+[KeyMapping.Filer]
+"C-c" = "viewer-quit"
 
 # Normal mode in the help only
 [KeyMapping.Help]
@@ -1036,6 +1037,17 @@ In a visual mode, `switch-to-visual`, `switch-to-visual-line` and `switch-to-vis
 | help-section-next | Next section of the help |
 | help-section-prev | Previous section of the help |
 
+##### Filer
+
+| Command | Description |
+|:----|:----|
+| filer-select | Open the file or directory under the cursor in the filer |
+| filer-vsplit | Open the file under the cursor in the filer in a vertical split |
+| filer-hsplit | Open the file under the cursor in the filer in a horizontal split |
+| filer-info | Show details of the file under the cursor in the filer |
+| filer-toggle-hidden | Show or hide the hidden files in the filer |
+| filer-delete | Delete the file or directory under the cursor in the filer |
+
 ##### Buffer manager
 
 | Command | Description |
@@ -1287,10 +1299,12 @@ Two names of one key are the same key here too: `C-i` and `Tab`, `C-m` and `Ente
 1. Built-in default bindings
 2. `All` (every mode except Command)
 3. `VisualAll` (Visual, VisualLine, VisualBlock)
-4. Mode-specific sections (`Normal`, `Visual`, `Filer`, …)
+4. Mode-specific sections (`Normal`, `Visual`, `Config`, …)
 5. Runtime `:nmap`/`:imap`/`:cmap` commands (session-only)
 
 A mode-specific mapping therefore always overrides an `All` mapping for the same key **regardless of which file each came from** — the file of origin only matters when two entries target the *same* section (Stage 1). For example, `moerc.toml`'s `[KeyMapping.All] "x" = "commandA"` together with `keybindings.toml`'s `[Normal] "x" = "commandB"` resolve to **`commandB`** in Normal mode, because the per-mode section (step 4) overrides `All` (step 2).
+
+In a viewer shown in Normal mode, such as the filer, the viewer's own built-in keys override all of the above, and the viewer's own section (`Filer`, `Help`, …) overrides those keys in turn.
 
 When the configuration is reloaded (`moerc.toml` and `keybindings.toml` are watched for changes), this configured layer is rebuilt from scratch: removed entries take effect, and session-only `:nmap`/`:map` mappings are reset. A change to only the theme file or the Matter grammars rereads just those and keeps them. A change to only `keybindings.toml` re-applies just the key mappings: other settings changed in the session stay.
 
@@ -2661,9 +2675,9 @@ italic, and `declaration` and `definition` in bold. The others change nothing.
 | statusLineReplaceMode | Status line in Replace mode (active) |
 | statusLineReplaceModeLabel | Status line mode label in Replace mode |
 | statusLineReplaceModeInactive | Status line in Replace mode (inactive) |
-| statusLineFilerMode | Status line in Filer mode (active) |
-| statusLineFilerModeLabel | Status line mode label in Filer mode |
-| statusLineFilerModeInactive | Status line in Filer mode (inactive) |
+| statusLineFilerMode | Status line in the filer (active) |
+| statusLineFilerModeLabel | Status line mode label in the filer |
+| statusLineFilerModeInactive | Status line in the filer (inactive) |
 | statusLineExMode | Status line in Command mode (active) |
 | statusLineExModeLabel | Status line mode label in Command mode |
 | statusLineExModeInactive | Status line in Command mode (inactive) |

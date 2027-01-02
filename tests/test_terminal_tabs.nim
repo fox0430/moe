@@ -3587,7 +3587,7 @@ suite "Terminal tabs - the window's mode follows its tab":
     try:
       discard e.enterNormal()
       e.runCommand("e .")
-      require e.state.mode == EditorMode.Filer
+      require e.activeWindow.modeState.kind == mskFiler
 
       let r = HandlerResult(kind: hrFilerOpenFileVSplit, filerFilePath: path)
       discard e.processResult(r, e.activeBuffer)
@@ -3640,7 +3640,7 @@ suite "Terminal tabs - the window's mode follows its tab":
     let termBuf = registerFakeTerminal(e, "bash")
     discard e.enterNormal()
     e.runCommand("e .")
-    require e.state.mode == EditorMode.Filer
+    require e.activeWindow.modeState.kind == mskFiler
     e.closeTerminalBuffer(termBuf.id)
     require e.activeWindow.tabBufferId == textBuf.id
 

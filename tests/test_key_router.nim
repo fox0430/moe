@@ -464,26 +464,26 @@ proc registerRmkCommand(
   discard reg.addRuntimeMapping(mode, lhs, rhs)
 
 suite "KeyRouter - rmkCommand routing":
-  test "feedKey single-key rmkCommand fires immediately in Filer mode":
+  test "feedKey single-key rmkCommand fires immediately in Config mode":
     let router = newRouter()
     router.registry.registerRmkCommand(
-      EditorMode.Filer, "C-j", "window-prev", "window.prev"
+      EditorMode.Config, "C-j", "window-prev", "window.prev"
     )
 
-    let r = router.feedKey(EditorMode.Filer, toKeyCombo('j', ctrl = true))
+    let r = router.feedKey(EditorMode.Config, toKeyCombo('j', ctrl = true))
     check r.kind == rrRunMapping and r.mapping.kind == rmkCommand
     check r.mapping.command.name == "window-prev"
 
   test "feedKey multi-key rmkCommand waits then fires on exact match":
     let router = newRouter()
     router.registry.registerRmkCommand(
-      EditorMode.Filer, "g d", "go-to-definition", "lsp.goto-definition"
+      EditorMode.Config, "g d", "go-to-definition", "lsp.goto-definition"
     )
 
-    let waiting = router.feedKey(EditorMode.Filer, toKeyCombo('g'))
+    let waiting = router.feedKey(EditorMode.Config, toKeyCombo('g'))
     check waiting.kind == rrWaiting
 
-    let fired = router.feedKey(EditorMode.Filer, toKeyCombo('d'))
+    let fired = router.feedKey(EditorMode.Config, toKeyCombo('d'))
     check fired.kind == rrRunMapping and fired.mapping.kind == rmkCommand
     check fired.mapping.command.name == "go-to-definition"
 
@@ -491,15 +491,15 @@ suite "KeyRouter - rmkCommand routing":
     let router = newRouter()
     # Two mappings: "g" alone is a prefix of "g d"; flushing at "g" matches it.
     router.registry.registerRmkCommand(
-      EditorMode.Filer, "g", "go-back", "navigate.back"
+      EditorMode.Config, "g", "go-back", "navigate.back"
     )
     router.registry.registerRmkCommand(
-      EditorMode.Filer, "g d", "go-to-definition", "lsp.goto-definition"
+      EditorMode.Config, "g d", "go-to-definition", "lsp.goto-definition"
     )
-    let waiting = router.feedKey(EditorMode.Filer, toKeyCombo('g'))
+    let waiting = router.feedKey(EditorMode.Config, toKeyCombo('g'))
     check waiting.kind == rrWaiting
 
-    let r = router.flushTimeout(EditorMode.Filer)
+    let r = router.flushTimeout(EditorMode.Config)
     check r.kind == rrRunMapping and r.mapping.kind == rmkCommand
     check r.mapping.command.name == "go-back"
 

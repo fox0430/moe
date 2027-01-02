@@ -47,8 +47,8 @@ proc freshRecoveryIndex(e: Editor): RecoveryIndex =
   result.refresh()
 
 proc staysInListing(e: Editor, kind: ModeStateKind): bool =
-  ## Whether the active window shows the listing `kind` already, which opening it
-  ## again leaves as it is: its rows follow the buffers (`syncBufferListings`).
+  ## Whether the active window shows the listing `kind` already, to be left as it
+  ## is. Any selection in it ends.
   let win = e.activeWindow
   result =
     win.viewerEntry.isSome and win.viewerEntry.get.kind == kind and
@@ -308,7 +308,7 @@ proc processViewerResult*(e: Editor, r: HandlerResult): bool =
           else:
             "Diff: word highlight off"
     return true
-  of hrEnterFiler:
+  of hrEnterFiler, hrShowFiler:
     proc startPath(tab: TextBuffer): string =
       if r.enterFilerPath.isSome:
         r.enterFilerPath.get
@@ -317,6 +317,9 @@ proc processViewerResult*(e: Editor, r: HandlerResult): bool =
       else:
         currentDir()
 
+    # Left as it is, it needs no directory.
+    if r.kind == hrShowFiler and e.staysInListing(mskFiler):
+      return true
     # Refused before the focus moves or a viewer closes.
     if not e.checkDirKnown(startPath(e.commandTab())):
       return true
@@ -324,6 +327,9 @@ proc processViewerResult*(e: Editor, r: HandlerResult): bool =
     let routed = e.leaveSidebar()
     if routed.isErr:
       e.state.failCommand("Failed to open filer: " & routed.error)
+      return true
+    # The window the sidebar gave the focus to may show it too.
+    if r.kind == hrShowFiler and e.staysInListing(mskFiler):
       return true
     # Tear down the viewer so startPath resolves from the underlying file.
     e.closeLiveViewer(veMakeWay)

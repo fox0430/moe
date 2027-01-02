@@ -718,6 +718,7 @@ proc enterFilerInActiveWindow*(e: Editor, path: string) =
   if not e.checkDirKnown(path):
     return
   let filerState = newFilerState(path)
+  var row = 0
   let current = e.commandTab().fullPath
   if current.isSome:
     let file = $current.get
@@ -727,7 +728,7 @@ proc enterFilerInActiveWindow*(e: Editor, path: string) =
       except OSError:
         filerState.currentPath
     if file.parentDir == dir:
-      filerState.selectEntry(file.extractFilename)
+      row = filerState.rowOf(file.extractFilename)
   let entered = e.enterViewerMode(
     mskFiler,
     ModeState(kind: mskFiler, filer: filerState),
@@ -736,6 +737,9 @@ proc enterFilerInActiveWindow*(e: Editor, path: string) =
   )
   if entered.isErr:
     e.state.failCommand("Failed to open filer: " & entered.error)
+    return
+  e.cursor = BufferPosition(line: row, column: 0)
+  e.updateViewportForCursor(e.cursor)
 
 proc focusFileTreeWindow*(e: Editor): bool =
   ## Focus the fileTree sidebar, or return false if none is open. Unlike

@@ -243,7 +243,7 @@ proc startNonKeyInput(e: Editor, ended: bool): bool =
   ## held for a mapping ran: Insert may resume after it. True if it ended a
   ## wait for keys, which a recording must show: the held keys (`ended`), or
   ## Ctrl-o's.
-  e.activeWindow.forgetFilerEscape()
+  e.forgetEscape()
   e.state.pendingInput.macroState.endRead()
   result = ended or e.state.insertResume.stage == irWaiting
   e.state.armInsertResume()
@@ -482,6 +482,7 @@ proc scrollTextViewport(e: Editor, window: EditorWindow, deltaPhysicalRows: int)
     else:
       # The cursor stays, off-screen if need be, until a key moves it.
       window.viewport.detachedFromCursor = true
+      window.viewport.cursorLeftBehind = true
 
 proc cancelKeysAtMouse(e: Editor, ended: bool) =
   ## Cancel the keys of an unfinished command at a mouse input, as Vim does.
@@ -520,22 +521,6 @@ proc handleScrollInputCore(e: Editor, input: ScrollInput): ScrollOutcome =
   if begun.stop:
     return
   e.cancelKeysAtMouse(begun.ended)
-
-  # Handle Filer mode scroll.
-  if e.state.mode == EditorMode.Filer and e.activeWindow.modeState.kind == mskFiler:
-    let window = e.activeWindow
-    let filerState = e.activeWindow.modeState.filer
-    let previousIndex = filerState.selectedIndex
-    let previousTopLine = window.viewport.topLine
-    if filerState.entries.len > 0:
-      filerState.selectedIndex = clamp(
-        filerState.selectedIndex + input.deltaPhysicalRows, 0, filerState.entries.high
-      )
-    result.handled = true
-    result.region = e.scrollRegion(window)
-    result.appliedRows = filerState.selectedIndex - previousIndex
-    result.viewportPhysicalRowsMoved = window.viewport.topLine - previousTopLine
-    return
 
   # Handle text editing modes.
   if e.state.mode in {
@@ -1067,29 +1052,6 @@ proc handlePointerInputCore(e: Editor, input: PointerInput): bool =
       return false
     e.beginPointerSelection(input, hit.get)
     return true
-
-  # Handle mouse click in Filer mode
-  if e.state.mode == EditorMode.Filer and e.activeWindow.modeState.kind == mskFiler:
-    let filerState = e.activeWindow.modeState.filer
-    let
-      vp = e.activeWindow.viewport
-      # Same reserve the renderer uses, so the hit test maps to the drawn row.
-      reservedLines = e.steadyReservedLines(e.activeWindow)
-      screenY = input.row - vp.y
-
-    # Ignore clicks above the window or on its status line
-    if screenY >= 0 and screenY < vp.height - reservedLines:
-      let
-        layout = e.rowLayoutFor(
-          e.activeWindow.buffer,
-          vp.width,
-          e.viewportOffsetFor(e.activeWindow),
-          e.activeWindow.wrapCountCache,
-        )
-        row = layout.rowAt(vp.topLine, vp.topWrapOffset, screenY)
-      if row.isSome and row.get.line < filerState.entries.len:
-        filerState.selectedIndex = row.get.line
-        return true
 
   return false
 
