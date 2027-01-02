@@ -193,19 +193,28 @@ proc processFileResult*(e: Editor, r: HandlerResult, activeBuffer: TextBuffer): 
     let win = e.activeWindow
     if win.modeState.kind != mskFiler:
       return true
-    let filer = win.modeState.filer
+    let
+      filer = win.modeState.filer
+      left = filer.currentPath
     if not filer.enterDirectory(r.filerDirPath):
       e.state.failCommand("Not a directory: " & r.filerDirPath.forDisplay)
       return true
     # Another directory is another listing. Unlike netrw's buffer per directory,
     # the one left is gone, and so are its jumps.
+    # Going up starts on the directory left.
+    let row =
+      if filer.currentPath == left.parentDir:
+        filer.rowOf(left.extractFilename)
+      else:
+        0
     e.showOtherListing(
       win,
       filer.createFilerTextBuffer(e.config.filer.showIcons),
-      BufferPosition(line: 0, column: 0),
+      BufferPosition(line: row, column: 0),
     )
     win.viewport.resetViewportTop()
     win.viewport.leftCell = 0
+    e.updateViewportForCursor(win.cursor)
     return true
   of hrFilerToggleHidden:
     let win = e.activeWindow
