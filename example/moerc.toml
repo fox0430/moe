@@ -482,17 +482,14 @@ enable = false                         # Open fileTree sidebar on startup
 # [KeyMapping.Config]
 # "C-c" = "Escape"
 #
-# [KeyMapping.Debug]
-# "C-c" = "Escape"
-#
 # [KeyMapping.Terminal]
 # "C-c" = "Escape"
 #
 # The help, the log viewer, the buffer manager, the bookmark manager, the backup
 # manager, its diff viewer, the recovery manager, the recent files, the
-# references, the document symbols and the call hierarchy are shown in Normal
-# mode, so the Normal mappings work there too. These sections apply to Normal
-# mode in that viewer only, and override them.
+# references, the document symbols, the call hierarchy and the debug viewer are
+# shown in Normal mode, so the Normal mappings work there too. These sections
+# apply to Normal mode in that viewer only, and override them.
 #
 # [KeyMapping.Help]
 # "C-c" = "viewer-quit"
@@ -526,6 +523,9 @@ enable = false                         # Open fileTree sidebar on startup
 #
 # [KeyMapping.CallHierarchy]
 # "C-c" = "viewer-quit"
+#
+# [KeyMapping.Debug]
+# "C-c" = "viewer-quit"
 
 # Log settings - controls file-based debug logging behavior
 # Debug logging is enabled via -d/--debug command line flag
@@ -534,7 +534,7 @@ enable = false                         # Open fileTree sidebar on startup
 [Log]
 clearOnStart = false                   # Clear existing log file when starting with debug mode
 
-# Debug mode settings - controls what sections are shown in :debug view
+# Debug viewer settings - controls what sections are shown in :debug view
 # Use :debug command to open the debug viewer (vertical split, auto-refreshes every 500ms)
 
 [Debug.WindowNode]

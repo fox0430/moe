@@ -1101,18 +1101,8 @@ const RecentFileModeCommands*: HelpGroup = HelpGroup(
   ]
 )
 
-const DebugModeCommands*: HelpGroup = HelpGroup(
-  entries: @[
-    HelpEntry(syntax: "j or Down", description: "Scroll down"),
-    HelpEntry(syntax: "k or Up", description: "Scroll up"),
-    HelpEntry(syntax: "g or Home", description: "Go to top"),
-    HelpEntry(syntax: "G or End", description: "Go to bottom"),
-    HelpEntry(syntax: "Ctrl-d or Page Down", description: "Page down"),
-    HelpEntry(syntax: "Ctrl-u or Page Up", description: "Page up"),
-    HelpEntry(syntax: "q", description: "Close the debug viewer"),
-    HelpEntry(syntax: ":", description: "Enter command mode"),
-  ]
-)
+const DebugModeCommands*: HelpGroup =
+  HelpGroup(entries: @[HelpEntry(syntax: "q", description: "Close the debug viewer")])
 
 const ExitingHelpNames = @[
   "w", "q", "wq", "x", "q!", "qa", "qa!", "wqa", "wqa!", "w!", "wq!", "x!", "cq",
@@ -1304,8 +1294,10 @@ proc renderRecentFileModeSection*(): seq[HelpLine] {.compileTime.} =
   ) & textLine("") & renderGroup(RecentFileModeCommands)
 
 proc renderDebugModeSection*(): seq[HelpLine] {.compileTime.} =
-  ## The "# Debug mode" section body.
-  renderGroup(DebugModeCommands)
+  ## The "# Debug viewer" section body.
+  prose(
+    "The editor's state is listed in Normal mode, so its keys work there too, except for:"
+  ) & textLine("") & renderGroup(DebugModeCommands)
 
 proc renderCommandModeHead*(): seq[HelpLine] {.compileTime.} =
   ## "# Command mode" groups that appear *before* the `set` options block.

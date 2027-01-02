@@ -155,7 +155,7 @@ proc adjustViewportForCursor(
 
 proc syncSelectionCursor(window: EditorWindow) =
   ## Mirror a selection-list mode's selected index onto the window cursor so
-  ## `renderWindow` highlights the right row. The lists (Filer, FileTree, Debug)
+  ## `renderWindow` highlights the right row. The lists (Filer, FileTree)
   ## map 1:1. A no-op for any other modeState kind (mskNone/Config/Terminal/...),
   ## so it is safe to call unconditionally before `renderWindow`.
   case window.modeState.kind
@@ -163,8 +163,6 @@ proc syncSelectionCursor(window: EditorWindow) =
     window.cursor.line = window.modeState.filer.selectedIndex
   of mskFileTree:
     window.cursor.line = window.modeState.fileTree.selectedIndex
-  of mskDebug:
-    window.cursor.line = window.modeState.debug.selectedIndex
   else:
     return
   window.cursor.column = 0
@@ -307,7 +305,7 @@ proc advanceLayoutForFrame*(e: Editor, area: Rect) =
       e.state.cursorVisible = e.state.hasOverlay
     of EditorMode.Config:
       discard
-    of EditorMode.Debug, EditorMode.FileTree:
+    of EditorMode.FileTree:
       # Show cursor when an overlay (command/search/rename) is active
       e.state.cursorVisible = e.state.hasOverlay
     of EditorMode.Terminal:
@@ -401,7 +399,7 @@ proc renderSplitView*(e: Editor, buffer: var Buffer) =
     # in advanceLayoutForFrame. Config and Terminal-Input are the only modes
     # that need a dedicated render proc.
     case layout.renderMode
-    of EditorMode.Filer, EditorMode.FileTree, EditorMode.Debug:
+    of EditorMode.Filer, EditorMode.FileTree:
       e.renderWindow(
         buffer, window, layout.lineNumOffset, layout.isBottomWindow,
         layout.isActiveWindow,

@@ -42,11 +42,10 @@
 ## documented on its own.
 ##
 ## Scope: only registry/const-driven modes are testable here — Normal, Visual,
-## VisualBlock, VisualLine, Insert, Replace. The viewer modes (Backup, Diff,
-## References, CallHierarchy, Filer, Terminal) dispatch through ad-hoc `case`
-## statements (`list_viewer.nim` `handleListNavKey` plus per-handler blocks in
-## `command_handlers/*_handler.nim`) with no enumerable key table, so their
-## help coverage can only be reviewed by hand and is out of scope for this test.
+## VisualBlock, VisualLine, Insert, Replace. The special modes (Filer, FileTree,
+## Config, Terminal) dispatch through ad-hoc `case` statements in
+## `command_handlers/*_handler.nim` with no enumerable key table, so their help
+## coverage can only be reviewed by hand and is out of scope for this test.
 
 import std/[os, options, sets, strutils, unittest]
 

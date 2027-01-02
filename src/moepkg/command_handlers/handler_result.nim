@@ -160,7 +160,7 @@ type
     hrConflictNext # Jump to next git conflict block (:conflictnext)
     hrConflictPrev # Jump to previous git conflict block (:conflictprev)
     hrBuild # Build current buffer (:build)
-    hrDebug # Open debug mode (:debug)
+    hrDebug # Open the debug viewer (:debug)
     hrDebugViewerQuit # Close debug viewer
     hrConfig # Open configuration mode (:conf)
     hrConfigQuit # Close config mode and return to previous mode

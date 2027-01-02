@@ -23,12 +23,6 @@ import ../src/moepkg/modes
 import ../src/moepkg/buffer/core
 import ../src/moepkg/debug_viewer {.all.}
 
-suite "debug_viewer - DebugViewerState initialization":
-  test "newDebugViewerState creates empty state":
-    let state = newDebugViewerState()
-    check state.items.len == 0
-    check state.selectedIndex == 0
-
 suite "debug_viewer - Format helpers":
   test "formatBool true":
     check formatBool(true) == "true"
@@ -309,13 +303,14 @@ suite "debug_viewer - generateBufferInfo":
       check '\x1b' notin line
 
 suite "debug_viewer - createDebugTextBuffer":
-  test "creates buffer from debug lines":
-    let state = newDebugViewerState()
-    state.items = @["line 1", "line 2", "line 3"]
-    let buf = createDebugTextBuffer(state)
-    check buf.readOnly == true
+  test "lists the lines, read-only":
+    let buf = createDebugTextBuffer(["line 1", "line 2", "line 3"])
+    check buf.readOnly
+    check buf.len == 3
+    check buf.getLine(1) == "line 2"
 
-  test "creates buffer from empty lines":
-    let state = newDebugViewerState()
-    let buf = createDebugTextBuffer(state)
-    check buf.readOnly == true
+  test "no lines make one empty row":
+    let buf = createDebugTextBuffer([])
+    check buf.readOnly
+    check buf.len == 1
+    check buf.getLine(0) == ""

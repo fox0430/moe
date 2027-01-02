@@ -204,13 +204,13 @@ suite "Overlay - enterSearchOverlay":
 
     check state.input.search.hlsearchTempDisabled
 
-  test "Preserves Debug as base mode":
+  test "Preserves Config as base mode":
     let state = createTestState()
-    state.mode = EditorMode.Debug
+    state.mode = EditorMode.Config
     state.enterSearchOverlay(Forward)
 
-    check state.mode == EditorMode.Debug
-    check state.baseMode == EditorMode.Debug
+    check state.mode == EditorMode.Config
+    check state.baseMode == EditorMode.Config
     check state.isSearchOverlay == true
 
 suite "Overlay - enterRenameOverlay":
@@ -348,11 +348,11 @@ suite "Overlay - baseMode":
 
   test "Returns base mode when search overlay is active":
     let state = createTestState()
-    state.mode = EditorMode.Debug
+    state.mode = EditorMode.Config
     state.enterSearchOverlay(Forward)
 
-    check state.mode == EditorMode.Debug
-    check state.baseMode == EditorMode.Debug
+    check state.mode == EditorMode.Config
+    check state.baseMode == EditorMode.Config
 
   test "Returns base mode when rename overlay is active":
     let state = createTestState()
@@ -411,20 +411,20 @@ suite "Overlay - mode transitions":
     check state.mode == EditorMode.Normal
     check state.hasOverlay == false
 
-  test "Debug -> Search -> Debug":
+  test "Config -> Search -> Config":
     let state = createTestState()
-    state.mode = EditorMode.Debug
+    state.mode = EditorMode.Config
 
-    # Enter search overlay from Debug
+    # Enter search overlay from Config
     state.enterSearchOverlay(Backward)
-    check state.mode == EditorMode.Debug
-    check state.baseMode == EditorMode.Debug
+    check state.mode == EditorMode.Config
+    check state.baseMode == EditorMode.Config
     check state.hasOverlay == true
     check state.isSearchOverlay == true
 
-    # Exit overlay - should return to Debug
+    # Exit overlay - should return to Config
     state.exitOverlay(okSearch)
-    check state.mode == EditorMode.Debug
+    check state.mode == EditorMode.Config
     check state.hasOverlay == false
 
   test "Normal -> Rename -> Normal":
@@ -515,8 +515,8 @@ suite "Overlay - special mode transitions":
     state.mode = state.previousMode
     check state.mode == EditorMode.Filer
 
-  test "Normal -> Command -> Debug (simulated)":
-    ## Simulates: Normal mode, enter :debug, then enter Debug mode
+  test "Normal -> Command -> Config (simulated)":
+    ## Simulates: Normal mode, enter :config, then enter Config mode
     let state = createTestState()
     state.mode = EditorMode.Normal
 
@@ -524,25 +524,25 @@ suite "Overlay - special mode transitions":
     let baseModeBeforeOverlay = state.baseMode
     state.exitOverlay(okCommand)
     state.previousMode = baseModeBeforeOverlay
-    state.mode = EditorMode.Debug
+    state.mode = EditorMode.Config
 
-    check state.mode == EditorMode.Debug
+    check state.mode == EditorMode.Config
     check state.previousMode == EditorMode.Normal
 
-  test "Debug -> Search -> Debug (simulated)":
-    ## Simulates: Debug mode, search with /, then cancel search
+  test "Config -> Search -> Config (simulated)":
+    ## Simulates: Config mode, search with /, then cancel search
     let state = createTestState()
-    state.mode = EditorMode.Debug
+    state.mode = EditorMode.Config
 
     # Enter search overlay
     state.enterSearchOverlay(Forward)
-    check state.mode == EditorMode.Debug
-    check state.baseMode == EditorMode.Debug
+    check state.mode == EditorMode.Config
+    check state.baseMode == EditorMode.Config
     check state.isSearchOverlay == true
 
-    # Cancel search (ESC) - should return to Debug
+    # Cancel search (ESC) - should return to Config
     state.exitOverlay(okSearch)
-    check state.mode == EditorMode.Debug
+    check state.mode == EditorMode.Config
     check state.hasOverlay == false
 
   test "Normal -> Command -> Normal (after :e command, simulated)":
@@ -606,9 +606,7 @@ suite "Overlay - edge cases":
     let state = createTestState()
 
     # Test with different base modes
-    for baseMode in [
-      EditorMode.Normal, EditorMode.Filer, EditorMode.Debug, EditorMode.Config
-    ]:
+    for baseMode in [EditorMode.Normal, EditorMode.Filer, EditorMode.Config]:
       state.mode = baseMode
       state.overlay = none(OverlayKind)
 

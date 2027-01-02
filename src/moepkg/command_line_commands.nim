@@ -1191,8 +1191,8 @@ const CommandLineCommandTable*: seq[CommandLineCommandSpec] = @[
   ),
   CommandLineCommandSpec(
     name: "debug",
-    completionDescription: "Open debug mode",
-    helpEntries: @[HelpEntry(syntax: "debug", description: "Open debug mode")],
+    completionDescription: "Open the debug viewer",
+    helpEntries: @[HelpEntry(syntax: "debug", description: "Open the debug viewer")],
     action: some(claDebug),
     isCanonicalLong: true,
   ),

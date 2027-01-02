@@ -18,13 +18,11 @@
 #[############################################################################]#
 
 ## Debug-viewer side effects for hrDebug, split out of result_processor.nim so
-## the debug info generation lives next to debug_viewer.nim.
-
-import std/[monotimes, tables]
+## opening and closing the debug viewer live in one place.
 
 import pkg/results
 
-import ../[debug_viewer, editor, types, viewer_mode, visual_selection, macro_recording]
+import ../[debug_viewer, editor, types, viewer_mode]
 
 import handler_result
 
@@ -34,94 +32,19 @@ proc processDebugResult*(e: Editor, r: HandlerResult): bool =
   of hrDebug:
     if e.focusExistingViewerWindow(mskDebug):
       return true
-    var debugLines: seq[string] = @[]
-    let debugConfig = e.config.debug
-    e.addWindowsInfo(debugLines)
-    for buf in e.buffers:
-      generateBufferInfo(
-        debugLines,
-        buf.id,
-        (if buf.fullPath.isSome: some($buf.fullPath.get)
-        else: none(string)),
-        buf.displayName,
-        buf.isModified,
-        buf.readOnly,
-        $buf.language,
-        $buf.encoding,
-        buf.len,
-        buf.changeSeq,
-        debugConfig.bufferStatus.enable,
-      )
-    generateEditorStateInfo(
-      debugLines, e.state.mode, e.state.previousMode, e.activeWindow.cursor.line,
-      e.activeWindow.cursor.column, e.state.commandLine, e.state.statusMessage,
-      debugConfig.editorView.enable,
-    )
-    generateSearchInfo(
-      debugLines,
-      e.state.searchLine,
-      e.state.input.search.last.pattern,
-      $e.state.input.search.last.direction,
-      e.state.input.search.history.len,
-      e.state.input.search.ignorecase,
-      e.state.input.search.smartcase,
-      e.state.input.search.incsearch,
-      e.state.input.search.hlsearch,
-      e.state.input.search.hlsearchTempDisabled,
-      debugConfig.search.enable,
-    )
-    generateDisplayInfo(
-      debugLines,
-      e.showStatusLine,
-      e.multiStatusLine,
-      e.showLineNumbers,
-      e.showCursorLine,
-      e.showSyntax,
-      e.showIndentationLines,
-      e.showSidebar,
-      e.scrollbarWidth,
-      e.showModifiedLines,
-      e.lineWrap,
-      e.state.tabStop(e.tabBuffer(e.activeWindow)),
-      debugConfig.editorView.enable,
-    )
-    generateMacroInfo(
-      debugLines, e.state.pendingInput.macroState.recordingRegister,
-      e.state.pendingInput.macroState.registers.len,
-      e.state.pendingInput.macroState.playbackDepth,
-      e.state.pendingInput.macroState.executingDepth, debugConfig.macroState.enable,
-    )
-    let sel = e.activeWindow.visualSelection
-    generateVisualInfo(
-      debugLines,
-      sel.active,
-      $sel.kind,
-      sel.start.line,
-      sel.start.column,
-      sel.current.line,
-      sel.current.column,
-      debugConfig.visual.enable,
-    )
-    generateJumpListInfo(
-      debugLines, e.state.jumpList.list.len, e.state.jumpList.index,
-      debugConfig.jumpList.enable,
-    )
-    generateLspInfo(
-      debugLines, e.state.lspCache.codeLensCache.itemsByLine.len,
-      e.state.lspCache.locations.isSome, e.state.lspCache.codeLensCache.isValid,
-      debugConfig.lsp.enable,
-    )
-    let debugState = newDebugViewerState()
-    debugState.items = debugLines
-    let debugBuffer = debugState.createDebugTextBuffer()
     let enterResult = e.enterViewerMode(
-      mskDebug, ModeState(kind: mskDebug, debug: debugState), debugBuffer, vpVSplit
+      mskDebug,
+      ModeState(kind: mskDebug),
+      e.debugInfo().createDebugTextBuffer(),
+      vpVSplit,
     )
     if enterResult.isErr:
       e.state.failCommand("Failed to open debug: " & enterResult.error)
     else:
       e.state.statusMessage = "Debug info (auto-refresh)"
-      e.state.timing.lastDebugUpdate = getMonoTime()
+      # Listed before the viewer had the focus, so the next key or tick lists
+      # it again, with the viewer's own window.
+      e.state.timing.debugListedInFocus = false
       if e.state.timing.debugUpdateInterval == 0:
         e.state.timing.debugUpdateInterval = 500
     return true

@@ -200,7 +200,7 @@ const DefaultColors*: ThemeColors = withPickerLinks(
     EditorColorPairIndex.statusLineRecentFileModeInactive:
       makeColorPair("#c0c5d0", "#3e4480"),
 
-    # Status line - Debug mode
+    # Status line - Debug viewer
     EditorColorPairIndex.statusLineDebugMode: makeColorPair("#ffffff", "#61afef"),
     EditorColorPairIndex.statusLineDebugModeLabel: makeColorPair("#000000", "#ffffff"),
     EditorColorPairIndex.statusLineDebugModeInactive:
@@ -622,7 +622,7 @@ const LightColors*: ThemeColors = withPickerLinks(
       EditorColorPairIndex.statusLineRecentFileModeInactive:
         makeColorPair("#000000", "#a8a854"),
 
-      # Status line - Debug mode
+      # Status line - Debug viewer
       EditorColorPairIndex.statusLineDebugMode: makeColorPair("#ffffff", "#8a8a8a"),
       EditorColorPairIndex.statusLineDebugModeLabel: makeColorPair("#ffffff", "#0067c0"),
       EditorColorPairIndex.statusLineDebugModeInactive:

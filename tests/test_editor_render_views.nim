@@ -2738,21 +2738,6 @@ suite "advanceLayoutForFrame - viewer selection drives the window viewport":
     check e.windowManager.windows[0].viewport.topLine > 0
     check e.windowManager.windows[0].cursor.line == 35
 
-  test "Debug selection below the viewport scrolls the window":
-    let e = createTestEditor()
-    var buffer = createTestBuffer()
-    e.setupViewer(40, EditorMode.Debug)
-
-    let debugState = DebugViewerState(selectedIndex: 35)
-    for i in 0 ..< 40:
-      debugState.items.add("debug" & $i)
-    e.windowManager.windows[0].modeState = ModeState(kind: mskDebug, debug: debugState)
-
-    e.advanceLayoutForFrame(buffer)
-
-    check e.windowManager.windows[0].viewport.topLine > 0
-    check e.windowManager.windows[0].cursor.line == 35
-
   test "Scrolling back to the top follows the selection up":
     let e = createTestEditor()
     var buffer = createTestBuffer()

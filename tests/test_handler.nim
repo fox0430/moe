@@ -2354,9 +2354,9 @@ suite "handleMouseEvent - Wheel Scroll":
       tabBufferId: rightBuffer.id,
       viewport: ViewPort(x: 40, y: 0, width: 40, height: 24, topLine: 0, leftCell: 0),
       cursor: BufferPosition(line: 0, column: 0),
-      mode: EditorMode.Debug,
+      mode: EditorMode.Filer,
     )
-    rightWindow.modeState = ModeState(kind: mskDebug, debug: DebugViewerState())
+    rightWindow.modeState = ModeState(kind: mskFiler, filer: FilerState())
     e.windowManager.windows.add(rightWindow)
 
     let outcome = e.handleScrollInput(initScrollInput(5, 50, 3))
@@ -5255,8 +5255,9 @@ suite "A mapping to a : command runs it with the mapping's arguments":
     for key in keys:
       check e.handleKeyCombo(parseKeyCombo(key).get)
 
-  proc map(e: Editor, mode: EditorMode, lhs, rhs: string) =
-    check e.keyBindingRegistry.addRuntimeMappingExpanded(mode, lhs, rhs).len == 0
+  proc map(e: Editor, mode: EditorMode, lhs, rhs: string, view = mskNone) =
+    check e.keyBindingRegistry.addRuntimeMappingExpanded(mode, lhs, rhs, view = view).len ==
+      0
 
   test "From Normal":
     let (e, path) = createEditorForMapped("moe_test_mapped_w_normal.txt")
@@ -5363,9 +5364,9 @@ suite "A mapping to a : command runs it with the mapping's arguments":
     defer:
       removeFile(path)
     check e.executeCommandOverlay(":debug") == roContinue
-    require e.activeWindow.mode == EditorMode.Debug
+    require e.activeWindow.modeState.kind == mskDebug
     let shown = e.activeBuffer.getLine(0)
-    e.map(EditorMode.Debug, "Space w", "w " & path)
+    e.map(EditorMode.Normal, "Space w", "w " & path, mskDebug)
 
     e.press("Space", "w")
     check readFile(path).startsWith(shown)
@@ -5398,21 +5399,21 @@ suite "A mapping to a : command runs it with the mapping's arguments":
   test "terminal runs its arguments, whichever mode has the key (#3539)":
     # `{ command = "terminal", args = ["python3"] }`. The host takes the
     # terminal, so no PTY starts.
-    for (mode, lhs, keys) in [
-      (EditorMode.Normal, "Space t", @["Space", "t"]),
-      (EditorMode.Visual, "Space t", @["v", "Space", "t"]),
-      (EditorMode.Insert, "C-s", @["i", "C-s"]),
-      (EditorMode.Replace, "C-s", @["R", "C-s"]),
-      (EditorMode.Debug, "Space t", @["Space", "t"]),
+    for (mode, view, lhs, keys) in [
+      (EditorMode.Normal, mskNone, "Space t", @["Space", "t"]),
+      (EditorMode.Visual, mskNone, "Space t", @["v", "Space", "t"]),
+      (EditorMode.Insert, mskNone, "C-s", @["i", "C-s"]),
+      (EditorMode.Replace, mskNone, "C-s", @["R", "C-s"]),
+      (EditorMode.Normal, mskDebug, "Space t", @["Space", "t"]),
     ]:
       let (e, _) = createEditorForMapped("moe_test_mapped_terminal.txt")
-      if mode == EditorMode.Debug:
+      if view == mskDebug:
         check e.executeCommandOverlay(":debug") == roContinue
-        require e.activeWindow.mode == EditorMode.Debug
+        require e.activeWindow.modeState.kind == mskDebug
       e.hostResultFilter = proc(host: Editor, r: HandlerResult): bool =
         r.kind == hrEnterTerminal
       check e.keyBindingRegistry.addRuntimeMappingExpanded(
-        mode, lhs, "terminal", args = @["python3"]
+        mode, lhs, "terminal", args = @["python3"], view = view
       ).len == 0
 
       e.press(keys)
@@ -5434,8 +5435,8 @@ suite "A mapping to a : command runs it with the mapping's arguments":
   test "A viewer runs a mapping's own overlay switch too":
     let (e, _) = createEditorForMapped("moe_test_mapped_overlay_viewer.txt")
     check e.executeCommandOverlay(":debug") == roContinue
-    require e.activeWindow.mode == EditorMode.Debug
-    e.map(EditorMode.Debug, "Space c", "overlay_switch command")
+    require e.activeWindow.modeState.kind == mskDebug
+    e.map(EditorMode.Normal, "Space c", "overlay_switch command", mskDebug)
 
     e.press("Space", "c")
     check e.state.overlay == some(okCommand)

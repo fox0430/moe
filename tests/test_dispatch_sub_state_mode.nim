@@ -23,7 +23,7 @@
 ##   * isNone × 2 template-driven modes (template expansion symmetry)
 ##   * isNone × Terminal (explicit branch, distinct handler signature)
 ##   * isSome smoke for Filer (explicit branch, takes the buffer)
-##   * Early-return branches (migrated modes + Command/Debug)
+##   * Early-return branches (migrated modes + Command)
 
 import std/[unittest, os, options]
 
@@ -279,11 +279,10 @@ suite "dispatchSubStateMode - early-return branches":
       let r = manager.dispatchSubStateMode(editor, keyCombo)
       check r.kind == hrUnhandled
 
-  test "Command/Debug return hrUnhandled":
-    for m in [EditorMode.Command, EditorMode.Debug]:
-      let (manager, editor, keyCombo) = setupDispatchTest(m)
-      let r = manager.dispatchSubStateMode(editor, keyCombo)
-      check r.kind == hrUnhandled
+  test "Command returns hrUnhandled":
+    let (manager, editor, keyCombo) = setupDispatchTest(EditorMode.Command)
+    let r = manager.dispatchSubStateMode(editor, keyCombo)
+    check r.kind == hrUnhandled
 
 suite "dispatchSubStateMode - Config search highlight clear":
   test "Config double-Escape disables the global hlsearch gate":

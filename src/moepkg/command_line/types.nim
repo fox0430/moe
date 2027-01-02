@@ -97,7 +97,7 @@ type
     claConflictNext # :conflictnext (jump to next git conflict block)
     claConflictPrev # :conflictprev (jump to previous git conflict block)
     claBuild # :build (build current buffer)
-    claDebug # :debug (open debug mode)
+    claDebug # :debug (open the debug viewer)
     claConfig # :config (open configuration mode)
     claPutConfigFile # :putconfigfile (write the settings to the config file)
     claMan # :man (show manual page)

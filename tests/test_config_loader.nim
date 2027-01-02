@@ -6148,7 +6148,7 @@ number = true
     check config.keyMapping.perView[mskDocumentSymbol].len == 0
     check config.keyMapping.perView[mskCallHierarchy].len == 0
     check config.keyMapping.perView[mskRecentFile].len == 0
-    check config.keyMapping.perMode[Debug].len == 0
+    check config.keyMapping.perView[mskDebug].len == 0
     check config.keyMapping.perMode[Terminal].len == 0
 
   test "Unknown mode name reports error":
@@ -6465,7 +6465,7 @@ number = true
     check config.keyMapping.perView[mskDocumentSymbol].len == 1
     check config.keyMapping.perView[mskCallHierarchy].len == 1
     check config.keyMapping.perView[mskRecentFile].len == 1
-    check config.keyMapping.perMode[Debug].len == 1
+    check config.keyMapping.perView[mskDebug].len == 1
     check config.keyMapping.perMode[Terminal].len == 1
 
   test "Empty special mode KeyMapping section":
@@ -6485,7 +6485,7 @@ number = true
     check config.keyMapping.perView[mskDocumentSymbol].len == 0
     check config.keyMapping.perView[mskCallHierarchy].len == 0
     check config.keyMapping.perView[mskRecentFile].len == 0
-    check config.keyMapping.perMode[Debug].len == 0
+    check config.keyMapping.perView[mskDebug].len == 0
     check config.keyMapping.perMode[Terminal].len == 0
 
   test "Bare unknown RHS is accepted in special modes":
@@ -6745,7 +6745,7 @@ suite "Config - saveConfigToToml with KeyMapping":
       KeyMappingEntry(rhs: "Escape", noremap: true)
     config.keyMapping.perView[mskRecentFile]["C-c"] =
       KeyMappingEntry(rhs: "Escape", noremap: true)
-    config.keyMapping.perMode[Debug]["C-c"] =
+    config.keyMapping.perView[mskDebug]["C-c"] =
       KeyMappingEntry(rhs: "Escape", noremap: true)
     config.keyMapping.perMode[Terminal]["C-c"] =
       KeyMappingEntry(rhs: "Escape", noremap: true)
@@ -6769,7 +6769,7 @@ suite "Config - saveConfigToToml with KeyMapping":
     check loaded.keyMapping.perView[mskDocumentSymbol].len == 1
     check loaded.keyMapping.perView[mskCallHierarchy].len == 1
     check loaded.keyMapping.perView[mskRecentFile].len == 1
-    check loaded.keyMapping.perMode[Debug].len == 1
+    check loaded.keyMapping.perView[mskDebug].len == 1
     check loaded.keyMapping.perMode[Terminal].len == 1
 
   test "Inline entry round-trip (keys = + noremap=false)":

@@ -17,21 +17,15 @@
 #                                                                              #
 #[############################################################################]#
 
-## Debug mode viewer for displaying internal editor state
+## Debug viewer for displaying internal editor state
 
 import std/[strutils, options, times]
 
-import modes, buffer/core, list_viewer, unicode_utils
+import modes, buffer/core, unicode_utils
 
 proc formatDisplayOption(opt: Option[string]): string =
   ## Stringify an optional value for the debug listing; "none" when absent.
   if opt.isSome: opt.get else: "none"
-
-import types/debug_viewer_types
-export debug_viewer_types, list_viewer
-
-proc newDebugViewerState*(): DebugViewerState =
-  DebugViewerState(items: @[], selectedIndex: 0)
 
 proc formatBool(b: bool): string =
   if b: "true" else: "false"
@@ -432,11 +426,6 @@ proc generateLspInfo*(
   lines.addField("hasLocations", formatBool(hasLocations))
   lines.addField("cacheValid", formatBool(isValid))
 
-proc createDebugTextBuffer*(state: DebugViewerState): TextBuffer =
-  ## Create a TextBuffer from debug lines for rendering via the normal view path
-  var content = ""
-  for i, line in state.items:
-    if i > 0:
-      content.add('\n')
-    content.add(line)
-  result = newListingBuffer(content)
+proc createDebugTextBuffer*(lines: openArray[string]): TextBuffer =
+  ## The listing of the debug `lines`, one a row.
+  newListingBuffer(lines.join("\n"))

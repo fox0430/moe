@@ -177,29 +177,6 @@ proc handleRenameModeKeyCombo(e: Editor, keyCombo: KeyCombo): bool =
       e.state.beep()
   true
 
-proc handleDebugModeKeyCombo(e: Editor, keyCombo: KeyCombo): bool =
-  ## Handle a KeyCombo in Debug mode.
-  # Get viewport height for the debug viewer
-  # Reserve: status line + 1 line for title
-  let viewportHeight =
-    max(0, e.viewport.height - e.steadyReservedLines(e.activeWindow) - 1)
-
-  let activeWin = e.activeWindow
-  if activeWin.modeState.kind != mskDebug:
-    e.state.statusMessage = "Debug viewer state not initialized"
-    return true
-
-  let r = handleDebugModeKey(activeWin.modeState.debug, viewportHeight, keyCombo)
-
-  case r.kind
-  of dvrQuit:
-    return e.processResult(HandlerResult(kind: hrDebugViewerQuit), e.activeBuffer())
-  of dvrEnterCommand:
-    e.state.enterCommandOverlay()
-    return true
-  of dvrHandled, dvrUnhandled, dvrError:
-    return true
-
 when not defined(moe.embedded):
   proc pasteIntoTerminal(e: Editor, text: string): Result[void, string] =
     ## Send a paste to the child process. The caller reports the error, since
@@ -1391,12 +1368,10 @@ proc handleMouseEvent*(e: Editor, event: Event): bool =
     result = e.handleMouseEventCore(event)
 
 proc handleOverlayKeyCombo(e: Editor, keyCombo: KeyCombo): Option[bool] =
-  ## Dispatch the Rename overlay and Debug mode. Returns some(result) if
-  ## handled, none otherwise.
+  ## Dispatch the Rename overlay. Returns some(result) if handled, none
+  ## otherwise.
   if e.state.isRenameOverlay:
     return some(e.handleRenameModeKeyCombo(keyCombo))
-  if e.state.mode == EditorMode.Debug:
-    return some(e.handleDebugModeKeyCombo(keyCombo))
   return none(bool)
 
 proc handlePopupKeyCombo(e: Editor, keyCombo: KeyCombo): Option[bool] =
@@ -1551,8 +1526,8 @@ proc dispatchPrompts(e: Editor, keyCombo: KeyCombo): Option[ReplayOutcome] =
 
 proc dispatchFrontLayers(e: Editor, keyCombo: KeyCombo): Option[ReplayOutcome] =
   ## The layers in front of the mode handlers, which run a key the mappings
-  ## have had: the overlays, Debug mode and a viewer's Ctrl-W. `none` falls
-  ## through to the mode handlers.
+  ## have had: the overlays and a viewer's Ctrl-W. `none` falls through to
+  ## the mode handlers.
   # The command and search lines and a picker report how their Enter went
   # themselves.
   let line =
@@ -1569,7 +1544,7 @@ proc dispatchFrontLayers(e: Editor, keyCombo: KeyCombo): Option[ReplayOutcome] =
     return line
 
   let queued = e.hostResultRequestCount
-  # Handle the Rename overlay + Debug mode
+  # Handle the Rename overlay
   var handled = e.handleOverlayKeyCombo(keyCombo)
   if handled.isSome:
     e.enforceModePolicy()

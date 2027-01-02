@@ -143,11 +143,11 @@ suite "Split viewer - covers a split of the active tab":
       removeFile(path)
     e.run(HandlerResult(kind: hrDebug))
     let debugWin = e.activeWindow
-    require debugWin.mode == EditorMode.Debug
+    require debugWin.modeState.kind == mskDebug
     e.run(HandlerResult(kind: hrVSplit))
     let dupWin = e.activeWindow
     require dupWin != debugWin
-    require dupWin.mode == EditorMode.Debug
+    require dupWin.modeState.kind == mskDebug
 
     let (before, dupBefore) =
       (debugWin.buffer.contentVersion, dupWin.buffer.contentVersion)

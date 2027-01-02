@@ -70,9 +70,6 @@ suite "Modes - modeLabel":
       "HELP"
     check modeLabel(StatusMode(mode: EditorMode.Visual, view: mskHelp)) == "VISUAL"
 
-  test "Debug mode":
-    check modeLabel(EditorMode.Debug) == "DEBUG"
-
   test "Config mode":
     check modeLabel(EditorMode.Config) == "CONFIG"
 
@@ -111,9 +108,6 @@ suite "Modes - isFileEditMode":
 
   test "Filer is not file edit mode":
     check isFileEditMode(EditorMode.Filer) == false
-
-  test "Debug is not file edit mode":
-    check isFileEditMode(EditorMode.Debug) == false
 
   test "Config is not file edit mode":
     check isFileEditMode(EditorMode.Config) == false
