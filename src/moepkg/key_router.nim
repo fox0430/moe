@@ -122,11 +122,11 @@ proc mappingsFor(
   ## Pick the appropriate mapping table for `mode`. File-edit modes and the
   ## Command overlay only consider key-sequence mappings (rmkCommand bindings
   ## are reached through the normal `findBinding` path in those modes);
-  ## special modes also expose rmkCommand mappings so users can `nmap` editor
-  ## commands while a viewer is focused. The mappings of the listing `view`
-  ## come first, commands included, so they win over the mode's for the same
-  ## keys, as Vim's `<buffer>` ones. The mode's command mappings that go on from
-  ## one of them are added too, or the shorter one would always run first.
+  ## special modes (FileTree, Config, Terminal) also include the commands their
+  ## `[KeyMapping]` sections map. The mappings of the listing `view` come
+  ## first, commands included, so they win over the mode's for the same keys,
+  ## as Vim's `<buffer>` ones. The mode's command mappings that go on from one
+  ## of them are added too, or the shorter one would always run first.
   let
     ofView = router.registry.viewMappings[view] & router.registry.viewDefaults[view]
     keySeqOnly = mode.isFileEditMode or mode == EditorMode.Command

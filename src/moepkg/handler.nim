@@ -278,20 +278,20 @@ proc waitsForTarget(e: Editor): bool =
     e.state.pendingInput.waitsForOperand(e.keyRouter.registry)
 
 proc endViewerKeys(e: Editor): bool =
-  ## Forget the half-typed keys of the active viewer. True if it waited after
-  ## a `g`.
+  ## Forget the half-typed keys of the active FileTree or Config. True if it
+  ## waited after a `g`.
   result = e.activeWindow.waitsForG
   e.activeWindow.clearKeySequence()
 
 proc endCommandForPaste(e: Editor, ended: bool): bool =
   ## A paste, bracketed or by a middle click, started (`ended` as
   ## `startNonKeyInput` gives it), ends the command being built (an operator,
-  ## a count, a register) or the `g` of a viewer, or under an overlay, the wait
-  ## of the prompt's Ctrl-R or Ctrl-V or of a picker's `d`, `c` or `g`. True if
-  ## nothing is to be pasted: the command waited for a motion or an operand,
-  ## which the paste then takes the place of, as Vim's clearopbeep. Insert and
-  ## Replace have only the first keys of a mapping to a command, which are
-  ## typed already.
+  ## a count, a register) or the `g` of the FileTree or Config, or under an
+  ## overlay, the wait of the prompt's Ctrl-R or Ctrl-V or of a picker's `d`,
+  ## `c` or `g`. True if nothing is to be pasted: the command waited for a
+  ## motion or an operand, which the paste then takes the place of, as Vim's
+  ## clearopbeep. Insert and Replace have only the first keys of a mapping to a
+  ## command, which are typed already.
   var cancelled = false
   if e.state.hasOverlay:
     result = e.state.cancelPickerPending()
@@ -1436,12 +1436,10 @@ proc handlePopupKeyCombo(e: Editor, keyCombo: KeyCombo): Option[bool] =
 proc handleSpecialModeWindowCommandKeyCombo(
     e: Editor, keyCombo: KeyCombo
 ): Option[bool] =
-  ## Ctrl-W window commands and the tab page keys for special/viewer modes
-  ## (those outside the file-edit mode set). Returns some(result) if handled, none otherwise.
-  if e.state.mode in {
-    EditorMode.Normal, EditorMode.Insert, EditorMode.Visual, EditorMode.VisualBlock,
-    EditorMode.VisualLine, EditorMode.Replace,
-  }:
+  ## Ctrl-W window commands and the tab page keys for the special modes, which
+  ## have no key bindings: Config, FileTree and Terminal. Returns some(result)
+  ## if handled, none otherwise.
+  if e.state.mode.isFileEditMode:
     return none(bool)
 
   # Cancel window command mode on Escape
@@ -1451,13 +1449,13 @@ proc handleSpecialModeWindowCommandKeyCombo(
     return some(true)
 
   let window = e.activeWindow
-  # `gt` and the like: the viewer has read the `g`.
+  # `gt` and the like: the FileTree or Config has read the `g`.
   let tabPageResult =
     if window.waitsForG:
       windowGKeyToHandlerResult(keyCombo)
     else:
       none(HandlerResult)
-  # These keys never reach the viewer's handler, which clears the sequence.
+  # These keys never reach the mode's handler, which clears the sequence.
   if tabPageResult.isSome:
     window.clearKeySequence()
     return some(e.processResult(tabPageResult.get, e.activeBuffer()))
@@ -1488,7 +1486,7 @@ proc dispatchPrompts(e: Editor, keyCombo: KeyCombo): Option[ReplayOutcome] =
 
 proc dispatchFrontLayers(e: Editor, keyCombo: KeyCombo): Option[ReplayOutcome] =
   ## The layers in front of the mode handlers, which run a key the mappings
-  ## have had: the overlays and a viewer's Ctrl-W. `none` falls through to
+  ## have had: the overlays and a special mode's Ctrl-W. `none` falls through to
   ## the mode handlers.
   # The command and search lines and a picker report how their Enter went
   # themselves.
@@ -1511,7 +1509,7 @@ proc dispatchFrontLayers(e: Editor, keyCombo: KeyCombo): Option[ReplayOutcome] =
   if handled.isSome:
     e.enforceModePolicy()
   if handled.isNone:
-    # Ctrl-W window commands for special/viewer modes
+    # Ctrl-W window commands for the special modes
     handled = e.handleSpecialModeWindowCommandKeyCombo(keyCombo)
   if handled.isNone:
     return none(ReplayOutcome)

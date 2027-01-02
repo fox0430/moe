@@ -153,13 +153,6 @@ proc adjustViewportForCursor(
         viewport, cursor.line, cursor.column, visibleHeight, onTabEnd
       )
 
-proc syncSelectionCursor(window: EditorWindow) =
-  ## Mirror the FileTree's selected index onto the window cursor so
-  ## `renderWindow` highlights the right row. A no-op for any other window.
-  if window.modeState.kind == mskFileTree:
-    window.cursor =
-      BufferPosition(line: window.modeState.fileTree.selectedIndex, column: 0)
-
 proc computeWindowLayout(
     e: Editor, window: EditorWindow, i, maxBottomY: int
 ): WindowLayout =
@@ -203,13 +196,15 @@ proc syncDiffViewerBuffer(e: Editor, window: EditorWindow) =
   else:
     dvState.renderedWidth = textWidth
 
-proc syncFileTreeBuffer(e: Editor, window: EditorWindow) =
+proc syncFileTreeWindow(e: Editor, window: EditorWindow) =
   ## Cut names at the window's current width, so a tree widened by `:only` or a
-  ## resize uses the room it has.
+  ## resize uses the room it has, and put the cursor on the selected row, which
+  ## the viewport pass follows.
   let ftState = window.modeState.fileTree
   if ftState.width != window.viewport.width:
     ftState.width = window.viewport.width
     e.showFileTree(window)
+  window.cursor = BufferPosition(line: ftState.selectedIndex, column: 0)
 
 proc commandAreaTopY(area: Rect, e: Editor): int =
   ## Top row of the command-line area, grown or not.
@@ -217,7 +212,7 @@ proc commandAreaTopY(area: Rect, e: Editor): int =
 
 proc advanceLayoutForFrame*(e: Editor, area: Rect) =
   ## Advance per-frame window-layout state so the draw pass can be a read-only
-  ## projection: fit the windows to the screen, sync selection-list cursors,
+  ## projection: fit the windows to the screen, sync the FileTree cursor,
   ## adjust each viewport to follow its cursor, and set the screen cursor and
   ## visibility. Config positions its own cursor inline with its specialized
   ## draw (see renderConfig), so it is skipped here.
@@ -237,12 +232,8 @@ proc advanceLayoutForFrame*(e: Editor, area: Rect) =
     if window.modeState.kind == mskDiffViewer:
       e.syncDiffViewerBuffer(window)
     elif window.modeState.kind == mskFileTree:
-      e.syncFileTreeBuffer(window)
+      e.syncFileTreeWindow(window)
     let layout = e.computeWindowLayout(window, i, maxBottomY)
-    # Mirror a selection-list mode's selected index onto the cursor *before* the
-    # viewport pass so the viewport tracks the selection on the same frame.
-    # No-op for modes whose modeState isn't a selection list.
-    window.syncSelectionCursor()
     if window.modeState.kind == mskConfig:
       # Config has no TextBuffer; scroll the shared viewport directly.
       # Refresh rows for live values; a dropped edit is left to the key path.
@@ -370,7 +361,7 @@ proc statusBuffers*(e: Editor, window: EditorWindow): StatusBuffers =
   )
 
 proc renderSplitView*(e: Editor, buffer: var Buffer) =
-  ## Paint the split window view. Read-only: viewport scrolling, selection-list
+  ## Paint the split window view. Read-only: viewport scrolling, FileTree
   ## cursor sync, and screen cursor/visibility are advanced beforehand in
   ## `advanceLayoutForFrame`; this proc only draws.
 
