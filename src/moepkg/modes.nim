@@ -38,7 +38,6 @@ type
     VisualLine
     Replace
     Command
-    Filer
     Config
     Terminal
     FileTree
@@ -85,7 +84,6 @@ proc modeStateKind*(mode: EditorMode): ModeStateKind =
   ## the Command/Replace/Search overlay modes) return
   ## `mskNone`.
   case mode
-  of EditorMode.Filer: mskFiler
   of EditorMode.FileTree: mskFileTree
   of EditorMode.Config: mskConfig
   of EditorMode.Terminal: mskTerminal
@@ -121,7 +119,7 @@ proc maxCursorColumn*(lineCharLen: int, mode: EditorMode): int =
 
 proc isFileEditMode*(m: EditorMode): bool =
   ## Returns true if the mode is a file editing mode where syntax highlighting applies
-  ## Special modes (Filer, Config, etc.) return false
+  ## Special modes (Config, FileTree, etc.) return false
   m in {
     EditorMode.Normal, EditorMode.Insert, EditorMode.Visual, EditorMode.VisualBlock,
     EditorMode.VisualLine, EditorMode.Replace,
@@ -158,8 +156,6 @@ proc modeLabel*(m: EditorMode, resumes = none(EditorMode)): string =
     "REPLACE"
   of EditorMode.Command:
     "COMMAND"
-  of EditorMode.Filer:
-    "FILER"
   of EditorMode.Config:
     "CONFIG"
   of EditorMode.Terminal:
@@ -170,6 +166,7 @@ proc modeLabel*(m: EditorMode, resumes = none(EditorMode)): string =
 proc viewLabel*(kind: ModeStateKind): string =
   ## The status line's name of a listing in `NormalModeViews`.
   case kind
+  of mskFiler: "FILER"
   of mskHelp: "HELP"
   of mskLogViewer: "LOG"
   of mskBufferManager: "BUFFERS"

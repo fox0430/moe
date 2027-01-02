@@ -245,7 +245,7 @@ viewerHeader = { fg = "lightBlue", bg = "bg" }
 viewerSelectedLine = { fg = "bg", bg = "teal" }
 viewerEmptyMessage = { fg = "comment", bg = "bg" }
 
-# Filer mode specific
+# Filer specific
 filerDirectory = { fg = "cyan" }
 filerSymlink = { fg = "purple" }
 filerSymlinkDir = { fg = "purple" }

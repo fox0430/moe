@@ -51,8 +51,6 @@ proc parseModes(s: string): seq[EditorMode] =
     @[EditorMode.Replace]
   of "command":
     @[EditorMode.Command]
-  of "filer":
-    @[EditorMode.Filer]
   of "quickrun":
     # Backward compatibility: the QuickRun mode was removed, but existing
     # configs may still name it; treat it as Normal mode.

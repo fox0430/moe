@@ -450,7 +450,7 @@ suite "In-place viewer - :bd":
     check e.state.statusMessage.contains("E36")
     check e.windowManager.windows.len == 1
     check e.activeWindow == win
-    check win.mode == EditorMode.Filer
+    check win.mode == EditorMode.Normal
     check win.modeState.kind == mskFiler
 
   test "keeps every buffer":
@@ -1448,7 +1448,7 @@ suite "Split from the FileTree sidebar":
     ## `win` is a new window browsing `dir` in the Filer over `tab`.
     check win != tree
     check win.fixedWidth.isNone
-    check win.mode == EditorMode.Filer
+    check win.mode == EditorMode.Normal
     check win.modeState.kind == mskFiler
     check win.modeState.filer.currentPath == dir
     check win.tabBufferId == tab.id

@@ -18,7 +18,7 @@ This project's goals are easily customizable, high productivity, user friendly, 
 
 - UTF-8 and other encodings support (Incomplete)
 
-- Vim like mode (Normal, Insert, Visual, Replace, Command, Filer, etc...)
+- Vim like mode (Normal, Insert, Visual, Replace, Command, Terminal, etc...)
 
 - Vim like keybinds
 

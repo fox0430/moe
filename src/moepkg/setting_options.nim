@@ -227,7 +227,7 @@ const SetOptionTable*: seq[SetOptionSpec] = @[
   SetOptionSpec(
     longName: "icon",
     shortName: "icons",
-    description: "Show/hide icons in filer mode",
+    description: "Show/hide icons in the filer",
     kind: sokBool,
     boolOption: bsoShowIcons,
   ),

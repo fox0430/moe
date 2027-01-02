@@ -193,8 +193,6 @@ let Invariants = @[
       ("moepkg/command_handlers/backup_ops.nim", 1),
       # The diff viewer's quit back to its backup manager (read-only viewers).
       ("moepkg/command_handlers/viewer_ops.nim", 1),
-      # The Filer in another directory (read-only viewer).
-      ("moepkg/command_handlers/file_ops.nim", 1),
       # The diff viewer in its other layout, and the re-scope of an open
       # recovery list (read-only, no session).
       ("moepkg/buffer_listings.nim", 1),

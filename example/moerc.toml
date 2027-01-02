@@ -473,11 +473,8 @@ enable = false                         # Open fileTree sidebar on startup
 # [KeyMapping.Command]
 # "C-a" = "Home"
 #
-# Special mode key mappings (Filer, Config, etc.)
+# Special mode key mappings (Config, Terminal, etc.)
 # These work the same way as editing mode mappings.
-#
-# [KeyMapping.Filer]
-# "C-c" = "Escape"
 #
 # [KeyMapping.Config]
 # "C-c" = "Escape"
@@ -485,11 +482,14 @@ enable = false                         # Open fileTree sidebar on startup
 # [KeyMapping.Terminal]
 # "C-c" = "Escape"
 #
-# The help, the log viewer, the buffer manager, the bookmark manager, the backup
-# manager, its diff viewer, the recovery manager, the recent files, the
-# references, the document symbols, the call hierarchy and the debug viewer are
-# shown in Normal mode, so the Normal mappings work there too. These sections
+# The filer, the help, the log viewer, the buffer manager, the bookmark manager,
+# the backup manager, its diff viewer, the recovery manager, the recent files,
+# the references, the document symbols, the call hierarchy and the debug viewer
+# are shown in Normal mode, so the Normal mappings work there too. These sections
 # apply to Normal mode in that viewer only, and override them.
+#
+# [KeyMapping.Filer]
+# "C-c" = "viewer-quit"
 #
 # [KeyMapping.Help]
 # "C-c" = "viewer-quit"

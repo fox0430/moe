@@ -395,15 +395,15 @@ suite "saveActiveWindowState":
 
   test "preserves base mode during overlay":
     let e = createTestEditor()
-    # Set mode to Filer (state.mode and activeWindow.mode are the same via forwarding)
-    e.state.mode = EditorMode.Filer
-    # Enter command overlay (hasOverlay becomes true, base mode stays Filer)
+    # Set mode to Config (state.mode and activeWindow.mode are the same via forwarding)
+    e.state.mode = EditorMode.Config
+    # Enter command overlay (hasOverlay becomes true, base mode stays Config)
     e.state.enterCommandOverlay()
 
     e.saveActiveWindowState()
 
-    # Base mode (Filer) should be preserved in the window
-    check e.activeWindow.mode == EditorMode.Filer
+    # Base mode (Config) should be preserved in the window
+    check e.activeWindow.mode == EditorMode.Config
 
 suite "syncActiveWindow":
   test "syncs buffer to executor":
@@ -628,7 +628,7 @@ suite "enew - additional cases":
     e.activeWindow.setView(listing)
     e.activeWindow.modeState =
       ModeState(kind: mskFiler, filer: newFilerState(getTempDir()))
-    e.setMode(EditorMode.Filer)
+    e.setMode(EditorMode.Config)
 
     let result = e.enew()
     check result.isOk
@@ -1118,14 +1118,14 @@ suite "Visual and the focus":
   test "it returns to the mode Visual was entered from":
     let e = createTestEditor()
     let origin = e.activeWindow
-    e.state.previousMode = EditorMode.Filer
+    e.state.previousMode = EditorMode.Config
     e.state.mode = EditorMode.Visual
     let next = newTextBuffer("next")
     e.addBuffer(next)
     discard e.vsplitWithBuffer(next)
 
     require e.activeWindow != origin
-    check origin.mode == EditorMode.Filer
+    check origin.mode == EditorMode.Config
 
   test "going back to the window does not resume the selection":
     let e = createTestEditor()
@@ -1550,7 +1550,7 @@ suite "Other windows on the buffer follow its text":
     e.focusWindow(1 - first)
     other.place(7, 9, 2)
     discard e.processResult(HandlerResult(kind: hrEnterFiler), e.activeBuffer)
-    check other.mode == EditorMode.Filer
+    check other.mode == EditorMode.Normal
     e.focusWindow(first)
     e.typeKeys("3G2dd")
     e.focusWindow(1 - first)
@@ -1614,7 +1614,7 @@ suite "Other windows on the buffer follow its text":
     let first = e.windowManager.activeWindowIndex
     e.focusWindow(1 - first)
     discard e.processResult(HandlerResult(kind: hrEnterFiler), e.activeBuffer)
-    check other.mode == EditorMode.Filer
+    check other.mode == EditorMode.Normal
     other.preferredColumn = -1
     e.focusWindow(first)
     check other.preferredColumn == -1

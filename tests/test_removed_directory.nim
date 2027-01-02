@@ -25,7 +25,7 @@ import std/[unittest, options, os, tempfiles]
 import pkg/results
 
 import ../src/moepkg/[editor, types, buffer, config, config_loader, modes, path_key]
-import ../src/moepkg/[git_cache, handler, logger, lsp_service]
+import ../src/moepkg/[git_cache, handler, keybind_config, logger, lsp_service]
 import ../src/moepkg/command_handlers/[editor_ops]
 import vim_like_test_helper
 
@@ -92,8 +92,22 @@ suite "Current directory removed":
       require e.loadFile(file).isOk
       inRemovedDir:
         e.typeKeys(":" & command & " " & root & "<Enter>")
-        check e.state.mode == EditorMode.Filer
+        check e.activeWindow.modeState.kind == mskFiler
         check e.activeWindow.modeState.filer.currentPath == root
+
+  test "mode_switch filer leaves the filer already shown as it is":
+    let e = newTestEditor()
+    e.typeKeys(":filer " & root & "<Enter>")
+    require e.activeWindow.modeState.kind == mskFiler
+    let listing = e.activeBuffer
+    check e.keyRouter.registry.addRuntimeMappingExpanded(
+      EditorMode.Normal, "K", "mode_switch filer"
+    ) == ""
+    e.state.statusMessage = ""
+    inRemovedDir:
+      e.typeKeys("K")
+      check e.state.statusMessage == ""
+      check e.activeBuffer == listing
 
   test "a file tree opens on the directory of the file":
     let e = newTestEditor()

@@ -726,6 +726,7 @@ proc followCursor(
   w.scrollTallTopLine(line, w.rl.cursorCell(line, column).wrapSeg)
   w.store(viewport)
   w.rl.scrollLeftCellToCursor(viewport, line, column, onTabEnd)
+  viewport.cursorLeftBehind = false
 
 proc scrollViewportToCursor*(
     rl: RowLayout,

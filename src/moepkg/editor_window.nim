@@ -54,7 +54,7 @@ proc saveActiveWindowState*(e: Editor) =
   ## Note: cursor and mode are already stored directly in EditorWindow (single source of truth)
   ## Viewport is shared by reference, so no field copying is needed
   ## For overlay modes (Command, Search, Rename), save the base mode instead
-  ## This preserves the "real" mode (Filer, Normal, etc.) when splitting from command line
+  ## This preserves the "real" mode (Normal, Config, etc.) when splitting from command line
   if e.windowManager.windows.len > 0 and
       e.windowManager.activeWindowIndex < e.windowManager.windows.len:
     # For overlay modes, save the base mode to the window

@@ -25,6 +25,13 @@ import ../modes
 import ./registry
 
 const ViewBindings*: seq[tuple[view: ModeStateKind, key, cmd: string]] = @[
+  (mskFiler, "Enter", "filer-select"),
+  (mskFiler, "l", "filer-select"),
+  (mskFiler, "v", "filer-vsplit"),
+  (mskFiler, "h", "filer-hsplit"),
+  (mskFiler, "i", "filer-info"),
+  (mskFiler, ".", "filer-toggle-hidden"),
+  (mskFiler, "D", "filer-delete"),
   (mskHelp, "q", "viewer-quit"),
   (mskHelp, "}", "help-section-next"),
   (mskHelp, "{", "help-section-prev"),

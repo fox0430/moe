@@ -42,16 +42,8 @@ type
 
   FilerState* = ref object
     currentPath*: string # Current directory path
-    drawnPath*: string
-      ## The directory the rows were last built for: another one is another
-      ## listing. Unlike netrw's buffer per directory, the one left is gone,
-      ## and so are its jumps.
-    entries*: seq[FileEntry] # File/directory entries
-    selectedIndex*: int # Currently selected entry index
+    entries*: seq[FileEntry] # File/directory entries, one per row of the listing
     showHidden*: bool # Whether to show hidden files
-    needsBufferRefresh*: bool # Flag to trigger buffer regeneration after state changes
-    waitingForG*: bool # Waiting for second 'g' for 'gg' command
-    lastKeyWasEscape*: bool # Waiting for second Escape to clear highlight
     marks*: seq[string]
       ## What each buffer row shows left of its name (icon or kind marker),
       ## padded to `markWidth` cells. Built with the buffer, so they match its rows.

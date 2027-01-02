@@ -18,7 +18,7 @@
 #[############################################################################]#
 
 import std/[unittest, os, times, options, strutils, unicode]
-import pkg/celina
+import pkg/[celina, results]
 
 import ../src/moepkg/filer {.all.}
 import ../src/moepkg/[buffer, highlight, color, unicode_utils]
@@ -35,7 +35,6 @@ suite "Filer - FileEntry":
       targetKind: fekDirectory,
     )
     check entry.isDirectory == true
-    check entry.isFile == false
 
   test "isDirectory returns true for symlink to directory":
     let entry = FileEntry(
@@ -48,9 +47,8 @@ suite "Filer - FileEntry":
       targetKind: fekDirectory,
     )
     check entry.isDirectory == true
-    check entry.isFile == false
 
-  test "isFile returns true for file":
+  test "isDirectory returns false for file":
     let entry = FileEntry(
       name: "testfile.txt",
       kind: fekFile,
@@ -60,10 +58,9 @@ suite "Filer - FileEntry":
       isExecutable: false,
       targetKind: fekFile,
     )
-    check entry.isFile == true
     check entry.isDirectory == false
 
-  test "isFile returns true for symlink to file":
+  test "isDirectory returns false for symlink to file":
     let entry = FileEntry(
       name: "linkfile",
       kind: fekSymlink,
@@ -73,7 +70,6 @@ suite "Filer - FileEntry":
       isExecutable: false,
       targetKind: fekFile,
     )
-    check entry.isFile == true
     check entry.isDirectory == false
 
 suite "Filer - FilerState creation":
@@ -87,7 +83,6 @@ suite "Filer - FilerState creation":
   test "newFilerState creates state with correct path":
     let state = newFilerState(testDir)
     check state.currentPath == absolutePath(testDir)
-    check state.selectedIndex == 0
     check state.showHidden == true
 
 suite "Filer - Directory navigation":
@@ -113,70 +108,11 @@ suite "Filer - Directory navigation":
     let subdir = testDir / "subdir1"
     check state.enterDirectory(subdir) == true
     check state.currentPath == absolutePath(subdir)
-    check state.selectedIndex == 0
 
   test "enterDirectory returns false for non-existent directory":
     let state = newFilerState(testDir)
     check state.enterDirectory("/nonexistent/path") == false
     check state.currentPath == absolutePath(testDir)
-
-  test "goToParent moves to parent directory":
-    let state = newFilerState(testDir / "subdir1")
-    check state.goToParent() == true
-    check state.currentPath == absolutePath(testDir)
-
-  test "goToParent selects the directory we came from":
-    let state = newFilerState(testDir / "subdir1")
-    discard state.goToParent()
-    let selected = state.getSelectedEntry()
-    check selected.isSome
-    check selected.get.name == "subdir1"
-
-suite "Filer - Selection movement":
-  setup:
-    let testDir = getTempDir() / "moe_filer_test"
-    createDir(testDir)
-    writeFile(testDir / "a.txt", "")
-    writeFile(testDir / "b.txt", "")
-    writeFile(testDir / "c.txt", "")
-
-  teardown:
-    removeDir(testDir)
-
-  test "moveDown increases selectedIndex":
-    let state = newFilerState(testDir)
-    check state.selectedIndex == 0
-    state.moveDown()
-    check state.selectedIndex == 1
-
-  test "moveDown stops at last entry":
-    let state = newFilerState(testDir)
-    # Move beyond the list
-    for i in 0 .. 10:
-      state.moveDown()
-    check state.selectedIndex == state.entries.len - 1
-
-  test "moveUp decreases selectedIndex":
-    let state = newFilerState(testDir)
-    state.selectedIndex = 2
-    state.moveUp()
-    check state.selectedIndex == 1
-
-  test "moveUp stops at first entry":
-    let state = newFilerState(testDir)
-    state.moveUp()
-    check state.selectedIndex == 0
-
-  test "moveToFirst moves to first entry":
-    let state = newFilerState(testDir)
-    state.selectedIndex = 3
-    state.moveToFirst()
-    check state.selectedIndex == 0
-
-  test "moveToLast moves to last entry":
-    let state = newFilerState(testDir)
-    state.moveToLast()
-    check state.selectedIndex == state.entries.len - 1
 
 suite "Filer - Hidden files":
   setup:
@@ -211,14 +147,6 @@ suite "Filer - Hidden files":
         hasHidden = true
     check hasHidden == false
 
-  test "toggleHidden selects the entry in the place of a hidden one":
-    for name in [".a", ".b", "w1", "w2", "w3"]:
-      writeFile(testDir / name, "")
-    var state = newFilerState(testDir)
-    state.selectEntry(".b")
-    state.toggleHidden()
-    check state.getSelectedEntry().get.name == "visible.txt"
-
   test "rowLeft":
     check rowLeft(["a", "b", "c"], ["b", "c"], 0) == 0
     check rowLeft(["a", "b", "c"], ["a", "b"], 2) == 1
@@ -233,7 +161,7 @@ suite "Filer - Hidden files":
     check state.showHidden == true
     check state.entries.len == 3
 
-suite "Filer - Selection queries":
+suite "Filer - Entry queries":
   setup:
     let testDir = getTempDir() / "moe_filer_test"
     createDir(testDir)
@@ -242,54 +170,21 @@ suite "Filer - Selection queries":
   teardown:
     removeDir(testDir)
 
-  test "getSelectedEntry returns current entry":
+  test "entryAt returns the entry of a row, none past the last":
     let state = newFilerState(testDir)
-    state.selectedIndex = 1 # Select test.txt
-    let entry = state.getSelectedEntry()
-    check entry.isSome
-    check entry.get.name == "test.txt"
+    check state.entryAt(1).get.name == "test.txt"
+    check state.entryAt(2).isNone
+    check state.entryAt(-1).isNone
 
-  test "getSelectedEntry returns none for invalid index":
+  test "rowOf finds an entry by name, else the first row":
     let state = newFilerState(testDir)
-    state.selectedIndex = 100
-    let entry = state.getSelectedEntry()
-    check entry.isNone
+    check state.rowOf("test.txt") == 1
+    check state.rowOf("missing") == 0
 
-  test "getSelectedPath returns full path":
+  test "pathOf returns the full path, the parent's for ..":
     let state = newFilerState(testDir)
-    state.selectedIndex = 1
-    let path = state.getSelectedPath()
-    check path.isSome
-    check path.get == absolutePath(testDir) / "test.txt"
-
-  test "getSelectedPath returns parent for ..":
-    let state = newFilerState(testDir)
-    state.selectedIndex = 0 # Select ".."
-    let path = state.getSelectedPath()
-    check path.isSome
-    check path.get == parentDir(absolutePath(testDir))
-
-suite "Filer - Viewport":
-  setup:
-    let testDir = getTempDir() / "moe_filer_test"
-    createDir(testDir)
-    for i in 0 ..< 20:
-      writeFile(testDir / ("file" & $i & ".txt"), "")
-
-  teardown:
-    removeDir(testDir)
-
-  test "halfPageDown moves selection":
-    let state = newFilerState(testDir)
-    state.selectedIndex = 0
-    state.halfPageDown(20, 3)
-    check state.selectedIndex > 0
-
-  test "halfPageUp moves selection":
-    let state = newFilerState(testDir)
-    state.selectedIndex = 15
-    state.halfPageUp(20, 3)
-    check state.selectedIndex < 15
+    check state.pathOf(state.entries[1]) == absolutePath(testDir) / "test.txt"
+    check state.pathOf(state.entries[0]) == parentDir(absolutePath(testDir))
 
 suite "Filer - File deletion":
   setup:
@@ -298,43 +193,24 @@ suite "Filer - File deletion":
     writeFile(testDir / "deleteme.txt", "content")
     createDir(testDir / "deletedir")
     writeFile(testDir / "deletedir" / "inner.txt", "inner")
+    let state = newFilerState(testDir)
 
   teardown:
     removeDir(testDir)
 
-  test "deleteSelected deletes file":
-    let state = newFilerState(testDir)
-    # Find deleteme.txt
-    for i, entry in state.entries:
-      if entry.name == "deleteme.txt":
-        state.selectedIndex = i
-        break
-    let (success, path, error) = state.deleteSelected()
-    check success == true
-    check path.endsWith("deleteme.txt")
-    check error == ""
-    check fileExists(testDir / "deleteme.txt") == false
+  test "deleteEntry deletes a file":
+    check state.deleteEntry(testDir / "deleteme.txt").isOk
+    check not fileExists(testDir / "deleteme.txt")
+    check state.entries.len == 2
 
-  test "deleteSelected deletes directory recursively":
-    let state = newFilerState(testDir)
-    # Find deletedir
-    for i, entry in state.entries:
-      if entry.name == "deletedir":
-        state.selectedIndex = i
-        break
-    let (success, path, error) = state.deleteSelected()
-    check success == true
-    check path.endsWith("deletedir")
-    check error == ""
-    check dirExists(testDir / "deletedir") == false
+  test "deleteEntry deletes a directory recursively":
+    check state.deleteEntry(testDir / "deletedir").isOk
+    check not dirExists(testDir / "deletedir")
 
-  test "deleteSelected cannot delete ..":
-    let state = newFilerState(testDir)
-    state.selectedIndex = 0 # ".."
-    let (success, path, error) = state.deleteSelected()
-    check success == false
-    check path == ""
-    check error == "Cannot delete parent directory reference"
+  test "deleteEntry refuses what is not listed, the parent included":
+    check state.deleteEntry(testDir.parentDir).isErr
+    check state.deleteEntry(testDir / "missing").isErr
+    check dirExists(testDir)
 
 suite "Filer - File info":
   setup:
@@ -346,30 +222,21 @@ suite "Filer - File info":
   teardown:
     removeDir(testDir)
 
-  test "getSelectedInfo returns info for file":
+  test "entryInfo returns info for file":
     let state = newFilerState(testDir)
-    for i, entry in state.entries:
-      if entry.name == "info.txt":
-        state.selectedIndex = i
-        break
-    let info = state.getSelectedInfo()
+    let info = state.entries[state.rowOf("info.txt")].entryInfo
     check info.contains("info.txt")
     check info.contains("[File]")
 
-  test "getSelectedInfo returns info for directory":
+  test "entryInfo returns info for directory":
     let state = newFilerState(testDir)
-    for i, entry in state.entries:
-      if entry.name == "infodir":
-        state.selectedIndex = i
-        break
-    let info = state.getSelectedInfo()
+    let info = state.entries[state.rowOf("infodir")].entryInfo
     check info.contains("infodir")
     check info.contains("[Dir]")
 
-  test "getSelectedInfo returns parent directory for ..":
+  test "entryInfo returns parent directory for ..":
     let state = newFilerState(testDir)
-    state.selectedIndex = 0
-    let info = state.getSelectedInfo()
+    let info = state.entries[0].entryInfo
     check info == "Parent directory"
 
 suite "Filer - Sorting":
@@ -419,11 +286,6 @@ suite "Filer - Root directory":
     for entry in state.entries:
       check entry.name != ".."
 
-  test "goToParent returns false at root":
-    let state = newFilerState("/")
-    check state.goToParent() == false
-    check state.currentPath == "/"
-
 suite "Filer - Empty directory":
   setup:
     let testDir = getTempDir() / "moe_filer_test_empty"
@@ -436,12 +298,6 @@ suite "Filer - Empty directory":
     let state = newFilerState(testDir)
     check state.entries.len == 1
     check state.entries[0].name == ".."
-
-  test "moveToLast in empty directory selects parent":
-    let state = newFilerState(testDir)
-    state.moveToLast()
-    check state.selectedIndex == 0
-    check state.entries[state.selectedIndex].name == ".."
 
 suite "Filer - Symlinks":
   setup:
@@ -463,7 +319,6 @@ suite "Filer - Symlinks":
         found = true
         check entry.kind == fekSymlink
         check entry.targetKind == fekFile
-        check entry.isFile == true
         check entry.isDirectory == false
     check found == true
 
@@ -476,38 +331,23 @@ suite "Filer - Symlinks":
         check entry.kind == fekSymlink
         check entry.targetKind == fekDirectory
         check entry.isDirectory == true
-        check entry.isFile == false
     check found == true
 
-  test "getSelectedInfo shows symlink to file":
+  test "entryInfo shows symlink to file":
     let state = newFilerState(testDir)
-    for i, entry in state.entries:
-      if entry.name == "linktofile":
-        state.selectedIndex = i
-        break
-    let info = state.getSelectedInfo()
+    let info = state.entries[state.rowOf("linktofile")].entryInfo
     check info.contains("linktofile")
     check info.contains("[Symlink->File]")
 
-  test "getSelectedInfo shows symlink to directory":
+  test "entryInfo shows symlink to directory":
     let state = newFilerState(testDir)
-    for i, entry in state.entries:
-      if entry.name == "linktodir":
-        state.selectedIndex = i
-        break
-    let info = state.getSelectedInfo()
+    let info = state.entries[state.rowOf("linktodir")].entryInfo
     check info.contains("linktodir")
     check info.contains("[Symlink->Dir]")
 
-  test "deleteSelected deletes symlink":
+  test "deleteEntry deletes a symlink":
     let state = newFilerState(testDir)
-    for i, entry in state.entries:
-      if entry.name == "linktofile":
-        state.selectedIndex = i
-        break
-    let (success, _, error) = state.deleteSelected()
-    check success == true
-    check error == ""
+    check state.deleteEntry(testDir / "linktofile").isOk
     check symlinkExists(testDir / "linktofile") == false
     # Original file should still exist
     check fileExists(testDir / "realfile.txt") == true
@@ -537,65 +377,10 @@ suite "Filer - Executable files":
     check foundExec == true
     check foundNormal == true
 
-  test "getSelectedInfo shows executable flag":
+  test "entryInfo shows executable flag":
     let state = newFilerState(testDir)
-    for i, entry in state.entries:
-      if entry.name == "script.sh":
-        state.selectedIndex = i
-        break
-    let info = state.getSelectedInfo()
+    let info = state.entries[state.rowOf("script.sh")].entryInfo
     check info.contains("[x]")
-
-suite "Filer - Selection edge cases":
-  setup:
-    let testDir = getTempDir() / "moe_filer_test_edge"
-    createDir(testDir)
-    writeFile(testDir / "file.txt", "content")
-
-  teardown:
-    removeDir(testDir)
-
-  test "deleteSelected returns error when no selection":
-    let state = newFilerState(testDir)
-    state.selectedIndex = 100 # Invalid index
-    let (success, path, error) = state.deleteSelected()
-    check success == false
-    check path == ""
-    check error == "No file selected"
-
-  test "getSelectedInfo returns message when no selection":
-    let state = newFilerState(testDir)
-    state.selectedIndex = 100 # Invalid index
-    let info = state.getSelectedInfo()
-    check info == "No file selected"
-
-  test "getSelectedPath returns none when no selection":
-    let state = newFilerState(testDir)
-    state.selectedIndex = 100
-    let path = state.getSelectedPath()
-    check path.isNone
-
-suite "Filer - Viewport edge cases":
-  setup:
-    let testDir = getTempDir() / "moe_filer_test_viewport"
-    createDir(testDir)
-    for i in 0 ..< 5:
-      writeFile(testDir / ("file" & $i & ".txt"), "")
-
-  teardown:
-    removeDir(testDir)
-
-  test "halfPageDown stops at last entry":
-    let state = newFilerState(testDir)
-    state.selectedIndex = state.entries.len - 2
-    state.halfPageDown(20, 3)
-    check state.selectedIndex == state.entries.len - 1
-
-  test "halfPageUp stops at first entry":
-    let state = newFilerState(testDir)
-    state.selectedIndex = 1
-    state.halfPageUp(20, 3)
-    check state.selectedIndex == 0
 
 suite "Filer - File size formatting":
   setup:
@@ -608,21 +393,13 @@ suite "Filer - File size formatting":
   test "small file shows bytes":
     writeFile(testDir / "small.txt", "x".repeat(500))
     let state = newFilerState(testDir)
-    for i, entry in state.entries:
-      if entry.name == "small.txt":
-        state.selectedIndex = i
-        break
-    let info = state.getSelectedInfo()
+    let info = state.entries[state.rowOf("small.txt")].entryInfo
     check info.contains(" B")
 
   test "kilobyte file shows KB":
     writeFile(testDir / "medium.txt", "x".repeat(2048))
     let state = newFilerState(testDir)
-    for i, entry in state.entries:
-      if entry.name == "medium.txt":
-        state.selectedIndex = i
-        break
-    let info = state.getSelectedInfo()
+    let info = state.entries[state.rowOf("medium.txt")].entryInfo
     check info.contains(" KB")
 
 suite "Filer - Trailing slash normalization":
@@ -662,20 +439,6 @@ suite "Filer - Refresh behavior":
     state.refresh()
 
     check state.entries.len == 3
-
-  test "refresh adjusts selectedIndex when it becomes invalid":
-    let state = newFilerState(testDir)
-    writeFile(testDir / "temp1.txt", "")
-    writeFile(testDir / "temp2.txt", "")
-    state.refresh()
-    state.selectedIndex = state.entries.len - 1
-
-    # Delete files to make selectedIndex invalid
-    removeFile(testDir / "temp1.txt")
-    removeFile(testDir / "temp2.txt")
-    state.refresh()
-
-    check state.selectedIndex < state.entries.len
 
 suite "Filer - pathToIcon":
   test "Directory icon":
@@ -760,9 +523,7 @@ suite "Filer - createFilerTextBuffer":
         targetKind: fekFile,
       ),
     ]
-    let state = FilerState(
-      currentPath: "/tmp", entries: entries, selectedIndex: 0, showHidden: false
-    )
+    let state = FilerState(currentPath: "/tmp", entries: entries, showHidden: false)
     let buf = state.createFilerTextBuffer(false)
     check buf.len == entries.len
 
@@ -778,9 +539,7 @@ suite "Filer - createFilerTextBuffer":
         targetKind: fekFile,
       )
     ]
-    let state = FilerState(
-      currentPath: "/tmp", entries: entries, selectedIndex: 0, showHidden: false
-    )
+    let state = FilerState(currentPath: "/tmp", entries: entries, showHidden: false)
     let buf = state.createFilerTextBuffer(true)
     check buf.getLine(0) == "main.nim"
     check state.marks == @[" 👑 "]
@@ -798,9 +557,7 @@ suite "Filer - createFilerTextBuffer":
         targetKind: fekDirectory,
       )
     ]
-    let state = FilerState(
-      currentPath: "/tmp", entries: entries, selectedIndex: 0, showHidden: false
-    )
+    let state = FilerState(currentPath: "/tmp", entries: entries, showHidden: false)
     let buf = state.createFilerTextBuffer(false)
     check buf.getLine(0) == "mydir/"
     check state.marks == @[" ▸ "]
@@ -835,8 +592,7 @@ suite "Filer - createFilerTextBuffer":
     check state.marks == @[" λ  "]
 
   test "Buffer is read-only and utility":
-    let state =
-      FilerState(currentPath: "/tmp", entries: @[], selectedIndex: 0, showHidden: false)
+    let state = FilerState(currentPath: "/tmp", entries: @[], showHidden: false)
     let buf = state.createFilerTextBuffer(false)
     check buf.readOnly == true
     check buf.isUtilityBuffer == true
@@ -862,38 +618,35 @@ suite "Filer - createFilerTextBuffer":
         targetKind: fekFile,
       ),
     ]
-    let state = FilerState(
-      currentPath: "/tmp", entries: entries, selectedIndex: 0, showHidden: false
-    )
+    let state = FilerState(currentPath: "/tmp", entries: entries, showHidden: false)
     let buf = state.createFilerTextBuffer(false)
     check not buf.highlight.isNil
     # 1 per entry
     check buf.highlight.colorSegments.len == entries.len
 
-  test "needsBufferRefresh is set after refresh":
-    let state = FilerState(
-      currentPath: "/tmp",
-      entries: @[],
-      selectedIndex: 0,
-      showHidden: false,
-      needsBufferRefresh: false,
-    )
-    state.refresh()
-    check state.needsBufferRefresh == true
-
   test "filePath is set to currentPath":
-    let state = FilerState(
-      currentPath: "/home/user", entries: @[], selectedIndex: 0, showHidden: false
-    )
+    let state = FilerState(currentPath: "/home/user", entries: @[], showHidden: false)
     let buf = state.createFilerTextBuffer(false)
     check buf.fullPath.isSome
     check $buf.fullPath.get == "/home/user"
 
   test "highlightNeedsUpdate is false":
-    let state =
-      FilerState(currentPath: "/tmp", entries: @[], selectedIndex: 0, showHidden: false)
+    let state = FilerState(currentPath: "/tmp", entries: @[], showHidden: false)
     let buf = state.createFilerTextBuffer(false)
     check buf.highlightNeedsUpdate == false
+
+  test "A line break in a name takes no second row":
+    let state = FilerState(
+      currentPath: "/tmp",
+      entries: @[
+        FileEntry(name: "a\nb", kind: fekFile, modified: getTime(), targetKind: fekFile),
+        FileEntry(name: "c", kind: fekFile, modified: getTime(), targetKind: fekFile),
+      ],
+    )
+    let buf = state.createFilerTextBuffer(false)
+    check buf.len == 2
+    check buf.getLine(0) == "a b"
+    check buf.getLine(1) == "c"
 
   test "Directory entry line ends with slash":
     let entries = @[
@@ -907,9 +660,7 @@ suite "Filer - createFilerTextBuffer":
         targetKind: fekDirectory,
       )
     ]
-    let state = FilerState(
-      currentPath: "/tmp", entries: entries, selectedIndex: 0, showHidden: false
-    )
+    let state = FilerState(currentPath: "/tmp", entries: entries, showHidden: false)
     let buf = state.createFilerTextBuffer(false)
     check buf.getLine(0).endsWith("mydir/")
 
@@ -925,9 +676,7 @@ suite "Filer - createFilerTextBuffer":
         targetKind: fekFile,
       )
     ]
-    let state = FilerState(
-      currentPath: "/tmp", entries: entries, selectedIndex: 0, showHidden: false
-    )
+    let state = FilerState(currentPath: "/tmp", entries: entries, showHidden: false)
     let buf = state.createFilerTextBuffer(false)
     check buf.getLine(0).endsWith("file.txt")
     check not buf.getLine(0).endsWith("/")
@@ -944,9 +693,7 @@ suite "Filer - createFilerTextBuffer":
         targetKind: fekFile,
       )
     ]
-    let state = FilerState(
-      currentPath: "/tmp", entries: entries, selectedIndex: 0, showHidden: false
-    )
+    let state = FilerState(currentPath: "/tmp", entries: entries, showHidden: false)
     let buf = state.createFilerTextBuffer(false)
     check buf.getLine(0) == "link"
     check state.marks == @[" @ "]
@@ -963,9 +710,7 @@ suite "Filer - createFilerTextBuffer":
         targetKind: fekDirectory,
       )
     ]
-    let state = FilerState(
-      currentPath: "/tmp", entries: entries, selectedIndex: 0, showHidden: false
-    )
+    let state = FilerState(currentPath: "/tmp", entries: entries, showHidden: false)
     let buf = state.createFilerTextBuffer(false)
     check buf.highlight.colorSegments[0].color == EditorColorPairIndex.filerDirectory
 
@@ -1007,9 +752,7 @@ suite "Filer - createFilerTextBuffer":
         targetKind: fekFile,
       )
     ]
-    let state = FilerState(
-      currentPath: "/tmp", entries: entries, selectedIndex: 0, showHidden: false
-    )
+    let state = FilerState(currentPath: "/tmp", entries: entries, showHidden: false)
     let buf = state.createFilerTextBuffer(false)
     check buf.highlight.colorSegments[0].color == EditorColorPairIndex.filerSymlink
 
@@ -1025,9 +768,7 @@ suite "Filer - createFilerTextBuffer":
         targetKind: fekDirectory,
       )
     ]
-    let state = FilerState(
-      currentPath: "/tmp", entries: entries, selectedIndex: 0, showHidden: false
-    )
+    let state = FilerState(currentPath: "/tmp", entries: entries, showHidden: false)
     let buf = state.createFilerTextBuffer(false)
     check buf.highlight.colorSegments[0].color == EditorColorPairIndex.filerSymlinkDir
 
@@ -1043,9 +784,7 @@ suite "Filer - createFilerTextBuffer":
         targetKind: fekFile,
       )
     ]
-    let state = FilerState(
-      currentPath: "/tmp", entries: entries, selectedIndex: 0, showHidden: true
-    )
+    let state = FilerState(currentPath: "/tmp", entries: entries, showHidden: true)
     let buf = state.createFilerTextBuffer(false)
     check buf.highlight.colorSegments[0].color == EditorColorPairIndex.filerHiddenFile
 
@@ -1061,9 +800,7 @@ suite "Filer - createFilerTextBuffer":
         targetKind: fekFile,
       )
     ]
-    let state = FilerState(
-      currentPath: "/tmp", entries: entries, selectedIndex: 0, showHidden: false
-    )
+    let state = FilerState(currentPath: "/tmp", entries: entries, showHidden: false)
     let buf = state.createFilerTextBuffer(false)
     check buf.highlight.colorSegments[0].color == EditorColorPairIndex.filerExecutable
 
@@ -1079,9 +816,7 @@ suite "Filer - createFilerTextBuffer":
         targetKind: fekFile,
       )
     ]
-    let state = FilerState(
-      currentPath: "/tmp", entries: entries, selectedIndex: 0, showHidden: false
-    )
+    let state = FilerState(currentPath: "/tmp", entries: entries, showHidden: false)
     let buf = state.createFilerTextBuffer(false)
     check buf.highlight.colorSegments[0].color == EditorColorPairIndex.file
     check buf.highlight.cursorLineColor == some(EditorColorPairIndex.currentFile)
@@ -1098,9 +833,7 @@ suite "Filer - createFilerTextBuffer":
         targetKind: fekDirectory,
       )
     ]
-    let state = FilerState(
-      currentPath: "/tmp", entries: entries, selectedIndex: 0, showHidden: false
-    )
+    let state = FilerState(currentPath: "/tmp", entries: entries, showHidden: false)
     discard state.createFilerTextBuffer(true)
     check state.marks[0].contains("📁")
 
@@ -1116,9 +849,7 @@ suite "Filer - createFilerTextBuffer":
         targetKind: fekDirectory,
       )
     ]
-    let state = FilerState(
-      currentPath: "/tmp", entries: entries, selectedIndex: 0, showHidden: false
-    )
+    let state = FilerState(currentPath: "/tmp", entries: entries, showHidden: false)
     let buf = state.createFilerTextBuffer(false)
     check buf.getLine(0).endsWith("linkdir/")
 
@@ -1135,9 +866,7 @@ suite "Filer - createFilerTextBuffer highlight width unicode":
         targetKind: fekFile,
       )
     ]
-    let state = FilerState(
-      currentPath: "/tmp", entries: entries, selectedIndex: 0, showHidden: false
-    )
+    let state = FilerState(currentPath: "/tmp", entries: entries, showHidden: false)
     let buf = state.createFilerTextBuffer(false)
     let line = buf.getLine(0)
     check line.toRunes.len < line.len
@@ -1155,9 +884,7 @@ suite "Filer - createFilerTextBuffer highlight width unicode":
         targetKind: fekDirectory,
       )
     ]
-    let state = FilerState(
-      currentPath: "/tmp", entries: entries, selectedIndex: 0, showHidden: false
-    )
+    let state = FilerState(currentPath: "/tmp", entries: entries, showHidden: false)
     let buf = state.createFilerTextBuffer(true)
     check buf.getLine(0) == "mydir/"
     check buf.highlight.colorSegments[0].lastColumn == 5
@@ -1192,9 +919,7 @@ suite "Filer - createFilerTextBuffer highlight width unicode":
         targetKind: fekDirectory,
       ),
     ]
-    let state = FilerState(
-      currentPath: "/tmp", entries: entries, selectedIndex: 0, showHidden: false
-    )
+    let state = FilerState(currentPath: "/tmp", entries: entries, showHidden: false)
     let buf = state.createFilerTextBuffer(true)
     check buf.highlight.colorSegments.len == entries.len
     for i in 0 ..< entries.len:
@@ -1215,9 +940,7 @@ suite "Filer - createFilerTextBuffer highlight width unicode":
         targetKind: fekFile,
       )
     ]
-    let state = FilerState(
-      currentPath: "/tmp", entries: entries, selectedIndex: 0, showHidden: false
-    )
+    let state = FilerState(currentPath: "/tmp", entries: entries, showHidden: false)
     let buf = state.createFilerTextBuffer(false)
     let line = buf.getLine(0)
     # Without icons and ascii-only, byte and rune lengths coincide except for marker
@@ -1345,42 +1068,3 @@ suite "Filer - pathToIcon additional":
       targetKind: fekFile,
     )
     check pathToIcon(entry) == "⚙ "
-
-suite "Filer - needsBufferRefresh flag":
-  setup:
-    let testDir = getTempDir() / "moe_test_refresh_flag"
-    createDir(testDir)
-    writeFile(testDir / "a.txt", "")
-    createDir(testDir / "subdir")
-
-  teardown:
-    removeDir(testDir)
-
-  test "enterDirectory sets needsBufferRefresh":
-    let state = newFilerState(testDir)
-    state.needsBufferRefresh = false
-    discard state.enterDirectory(testDir / "subdir")
-    check state.needsBufferRefresh == true
-
-  test "goToParent sets needsBufferRefresh":
-    let state = newFilerState(testDir / "subdir")
-    state.needsBufferRefresh = false
-    discard state.goToParent()
-    check state.needsBufferRefresh == true
-
-  test "toggleHidden sets needsBufferRefresh":
-    let state = newFilerState(testDir)
-    state.needsBufferRefresh = false
-    state.toggleHidden()
-    check state.needsBufferRefresh == true
-
-  test "deleteSelected sets needsBufferRefresh":
-    let state = newFilerState(testDir)
-    # Select a.txt (skip ".." at index 0)
-    for i, e in state.entries:
-      if e.name == "a.txt":
-        state.selectedIndex = i
-        break
-    state.needsBufferRefresh = false
-    discard state.deleteSelected()
-    check state.needsBufferRefresh == true

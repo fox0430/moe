@@ -42,10 +42,11 @@
 ## documented on its own.
 ##
 ## Scope: only registry/const-driven modes are testable here — Normal, Visual,
-## VisualBlock, VisualLine, Insert, Replace. The special modes (Filer, FileTree,
-## Config, Terminal) dispatch through ad-hoc `case` statements in
-## `command_handlers/*_handler.nim` with no enumerable key table, so their help
-## coverage can only be reviewed by hand and is out of scope for this test.
+## VisualBlock, VisualLine, Insert, Replace, and the filer, whose keys are in
+## `view_bindings.nim`. The special modes (FileTree, Config, Terminal) dispatch
+## through ad-hoc `case` statements in `command_handlers/*_handler.nim` with no
+## enumerable key table, so their help coverage can only be reviewed by hand and
+## is out of scope for this test.
 
 import std/[os, options, sets, strutils, unittest]
 
@@ -55,6 +56,8 @@ import ../src/moepkg/key_bindings/normal_bindings {.all.}
 import ../src/moepkg/key_bindings/commands {.all.}
 import ../src/moepkg/key_bindings/visual_bindings {.all.}
 import ../src/moepkg/key_bindings/insert_bindings {.all.}
+import ../src/moepkg/key_bindings/view_bindings
+from ../src/moepkg/modes import ModeStateKind
 import ../src/moepkg/command_handlers/picker_handler {.all.}
 
 const FeaturesDocPath = currentSourcePath.parentDir.parentDir / "documents/features.md"
@@ -271,6 +274,17 @@ suite "help / keybinding consistency":
     let allowCmds = toHashSet(["switch-to-normal"]) # C-c alias; Esc documented
     let missing = findUndocumented(InsertReplaceBindings, help, allowCmds = allowCmds)
     report("Insert/Replace", missing)
+    check missing.len == 0
+
+  test "The filer's keys are documented":
+    let help = helpTokenSeqs(FilerModeCommands)
+    var bindings: seq[tuple[key, cmd: string]]
+    for (view, key, cmd) in ViewBindings:
+      if view == mskFiler:
+        bindings.add (key, cmd)
+    check bindings.len > 0
+    let missing = findUndocumented(bindings, help)
+    report("Filer", missing)
     check missing.len == 0
 
   test "Picker keys are documented":

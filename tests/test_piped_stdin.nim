@@ -411,7 +411,7 @@ suite "startup_files - openStartupFiles":
 
   test "A directory opens the filer, the piped text behind it":
     check e.open([dir], some("one\n")).isOk
-    check e.state.mode == EditorMode.Filer
+    check e.activeWindow.modeState.kind == mskFiler
     check e.buffers.anyIt(it.getLine(0) == "one")
 
   test "A first file that cannot be read gives way to the piped text":

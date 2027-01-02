@@ -97,6 +97,10 @@ type
     detachedFromCursor*: bool
       ## True while pointer scrolling controls the viewport independently of
       ## the logical cursor. Cursor or programmatic viewport movement clears it.
+    cursorLeftBehind*: bool
+      ## Pointer scrolling left the cursor where it was, maybe out of view.
+      ## Unlike `detachedFromCursor`, which a key clears before it runs, this
+      ## stays until the viewport is scrolled to the cursor.
     leftCell*: int
       ## Cells of every line scrolled off the left, counted from the line
       ## start (Vim's w_leftcol). 0 with line wrap.
@@ -2262,7 +2266,7 @@ proc leaveOverlay(state: EditorState) =
 proc enterCommandOverlay*(state: EditorState, text = "") =
   ## Enter command mode overlay, on a line that starts as `text`, which does
   ## not count as typed.
-  ## The base mode (Normal, Filer, etc.) is preserved; Visual ends first, as
+  ## The base mode (Normal, Config, etc.) is preserved; Visual ends first, as
   ## in Vim.
   state.leaveVisual()
   state.leaveOverlay()
@@ -2296,7 +2300,7 @@ proc enterSearchOverlay*(
     state: EditorState, direction: SearchDirection, count = 1, countGiven = false
 ) =
   ## Enter search mode overlay, for the `count`-th match (`3/foo`)
-  ## The base mode (Normal, Filer, etc.) is preserved
+  ## The base mode (Normal, Config, etc.) is preserved
   # The prompt takes the message line, as Vim's command line does. Cleared
   # first, so an error closing the command line leaves shows.
   state.statusMessage = ""

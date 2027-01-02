@@ -39,10 +39,8 @@ from ../src/moepkg/vscode_theme {.all.} import VsCodeFlavor, vsCodeSettingsFileP
 import config_test_helper
 import visual_test_helper
 import
-  ../src/moepkg/command_handlers/[
-    command_mode_handler, editor_ops, file_ops, handler_result, result_processor,
-    window_ops,
-  ]
+  ../src/moepkg/command_handlers/
+    [command_mode_handler, editor_ops, handler_result, result_processor, window_ops]
 import ../src/moepkg/command_line/[parser, substitute_parser]
 
 proc createTestEditor(): Editor =
@@ -1022,13 +1020,13 @@ suite "Editor - going to another buffer is a jump, as Vim's setpcmark":
       let listing = e.activeWindow.shownBufferId
       e.addToJumpList(e.state.jumpHere)
       # The same directory again (hidden files shown, say) is a redraw.
-      filer.needsBufferRefresh = true
-      e.refreshFilerBuffer(e.activeWindow)
+      discard e.processResult(HandlerResult(kind: hrFilerToggleHidden), e.activeBuffer)
       check e.activeWindow.shownBufferId == listing
       check e.lastJump.bufferId == listing
-      filer.currentPath = getTempDir().parentDir
-      filer.needsBufferRefresh = true
-      e.refreshFilerBuffer(e.activeWindow)
+      discard e.processResult(
+        HandlerResult(kind: hrFilerOpenDirectory, filerDirPath: getTempDir().parentDir),
+        e.activeBuffer,
+      )
       check e.activeWindow.shownBufferId != listing
       check e.lastJump == JumpPosition(bufferId: aId, line: 2)
 
@@ -4597,10 +4595,9 @@ suite "Editor - list viewer quit restores origin cursor/viewport":
     win.viewport.leftCell = 3
 
     discard e.processResult(HandlerResult(kind: hrEnterFiler), e.activeBuffer())
-    check win.mode == EditorMode.Filer
+    check win.mode == EditorMode.Normal
     check win.modeState.kind == mskFiler
-    check win.cursor.line == 0
-    check win.viewport.topLine == 0
+    check win.buffer.getLine(win.cursor.line) == f.extractFilename
 
     # Simulate navigation inside the filer.
     win.cursor.line = 3
@@ -5801,7 +5798,7 @@ suite "Editor - listings start on the current file":
 
     discard e.processResult(HandlerResult(kind: hrEnterFiler), e.activeBuffer())
 
-    let selected = e.activeWindow.modeState.filer.getSelectedEntry()
+    let selected = e.activeWindow.modeState.filer.entryAt(e.cursor.line)
     check selected.isSome
     check selected.get.name == "b.txt"
 
@@ -5820,7 +5817,7 @@ suite "Editor - listings start on the current file":
 
     discard e.processResult(HandlerResult(kind: hrEnterFiler), e.activeBuffer())
 
-    let selected = e.activeWindow.modeState.filer.getSelectedEntry()
+    let selected = e.activeWindow.modeState.filer.entryAt(e.cursor.line)
     check selected.isSome
     check selected.get.name == "b.txt"
 
@@ -5838,7 +5835,7 @@ suite "Editor - listings start on the current file":
       e.activeBuffer(),
     )
 
-    check e.activeWindow.modeState.filer.selectedIndex == 0
+    check e.cursor.line == 0
 
   test "The buffer manager starts on the current buffer":
     let e = createTestEditor()

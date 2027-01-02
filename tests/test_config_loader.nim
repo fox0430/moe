@@ -6137,7 +6137,7 @@ number = true
     check config.keyMapping.perMode[VisualBlock].len == 0
     check config.keyMapping.perMode[Replace].len == 0
     check config.keyMapping.perMode[Command].len == 0
-    check config.keyMapping.perMode[Filer].len == 0
+    check config.keyMapping.perView[mskFiler].len == 0
     check config.keyMapping.perView[mskLogViewer].len == 0
     check config.keyMapping.perView[mskHelp].len == 0
     check config.keyMapping.perView[mskBufferManager].len == 0
@@ -6408,8 +6408,8 @@ number = true
 """
     let (config, vr) = loadFromTomlString(toml)
     check not vr.hasErrors
-    check config.keyMapping.perMode[Filer].len == 1
-    check config.keyMapping.perMode[Filer]["C-s"].rhs == "Escape"
+    check config.keyMapping.perView[mskFiler].len == 1
+    check config.keyMapping.perView[mskFiler]["C-s"].rhs == "Escape"
 
   test "Multiple special mode key mappings":
     let toml = """
@@ -6454,7 +6454,7 @@ number = true
 """
     let (config, vr) = loadFromTomlString(toml)
     check not vr.hasErrors
-    check config.keyMapping.perMode[Filer].len == 1
+    check config.keyMapping.perView[mskFiler].len == 1
     check config.keyMapping.perView[mskLogViewer].len == 1
     check config.keyMapping.perView[mskHelp].len == 1
     check config.keyMapping.perView[mskBufferManager].len == 1
@@ -6474,7 +6474,7 @@ number = true
 """
     let (config, vr) = loadFromTomlString(toml)
     check not vr.hasErrors
-    check config.keyMapping.perMode[Filer].len == 0
+    check config.keyMapping.perView[mskFiler].len == 0
     check config.keyMapping.perView[mskLogViewer].len == 0
     check config.keyMapping.perView[mskHelp].len == 0
     check config.keyMapping.perView[mskBufferManager].len == 0
@@ -6495,7 +6495,7 @@ number = true
 """
     let (config, vr) = loadFromTomlString(toml)
     check not vr.hasErrors
-    check config.keyMapping.perMode[Filer]["C-s"].rhs == "not-a-command"
+    check config.keyMapping.perView[mskFiler]["C-s"].rhs == "not-a-command"
 
   test "Valid command name RHS in special mode":
     let toml = """
@@ -6504,7 +6504,7 @@ number = true
 """
     let (config, vr) = loadFromTomlString(toml)
     check not vr.hasErrors
-    check config.keyMapping.perMode[Filer]["C-s"].rhs == "save"
+    check config.keyMapping.perView[mskFiler]["C-s"].rhs == "save"
 
   test "Valid key sequence RHS in special mode":
     let toml = """
@@ -6525,7 +6525,7 @@ number = true
 """
     let (config, vr) = loadFromTomlString(toml)
     check not vr.hasErrors
-    check config.keyMapping.perMode[Filer].len == 1
+    check config.keyMapping.perView[mskFiler].len == 1
     check config.keyMapping.perMode[Normal].len == 1
     check config.keyMapping.perMode[Insert].len == 0
     check config.keyMapping.perMode[Visual].len == 0
@@ -6723,7 +6723,7 @@ suite "Config - saveConfigToToml with KeyMapping":
     var config = newEditorConfig()
     config.theme.kind = tkDefault
     config.theme.path = ""
-    config.keyMapping.perMode[Filer]["C-s"] =
+    config.keyMapping.perView[mskFiler]["C-s"] =
       KeyMappingEntry(rhs: "Escape", noremap: true)
     config.keyMapping.perView[mskLogViewer]["C-c"] =
       KeyMappingEntry(rhs: "Escape", noremap: true)
@@ -6757,8 +6757,8 @@ suite "Config - saveConfigToToml with KeyMapping":
     check loadResult.isOk
     let (loaded, vr) = loadResult.get
     check not vr.hasErrors
-    check loaded.keyMapping.perMode[Filer].len == 1
-    check loaded.keyMapping.perMode[Filer]["C-s"].rhs == "Escape"
+    check loaded.keyMapping.perView[mskFiler].len == 1
+    check loaded.keyMapping.perView[mskFiler]["C-s"].rhs == "Escape"
     check loaded.keyMapping.perView[mskLogViewer].len == 1
     check loaded.keyMapping.perView[mskHelp].len == 1
     check loaded.keyMapping.perView[mskBufferManager].len == 1

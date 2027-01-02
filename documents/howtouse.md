@@ -13,7 +13,7 @@
 - [Recovery Manager](#recovery-manager)
 - [References](#references)
 - [Call Hierarchy](#call-hierarchy)
-- [Filer Mode](#filer-mode)
+- [Filer](#filer)
 - [FileTree Mode](#filetree-mode)
 - [Buffer Manager](#buffer-manager)
 - [Bookmark Manager](#bookmark-manager)
@@ -592,35 +592,29 @@ counts, searches, Visual mode, yanking) work there too, except for:
 
 </details>
 
-## Filer mode
+## Filer
 
 <details open>
   <summary>File Manager</summary>
 
 The filer opens on the current file's entry when the file is in the listed
-directory.
+directory. Close it with `:bd`, which goes back to the file; `:q` closes the
+window.
+
+The filer is a read-only buffer in Normal mode, so the Normal mode keys
+(motions, counts, searches, Visual mode, yanking, the mouse) work there too,
+except for:
 
 <!-- AUTO-GEN:start FilerMode -->
 | Keys | Description |
 |:---|:---|
-| <kbd>**j**</kbd> | Go down |
-| <kbd>**k**</kbd> | Go up |
-| <kbd>**Ctrl**</kbd> <kbd>**j**</kbd> | Go down |
-| <kbd>**Ctrl**</kbd> <kbd>**n**</kbd> | Go down |
-| <kbd>**Ctrl**</kbd> <kbd>**p**</kbd> | Go up |
-| <kbd>**g**</kbd> <kbd>**g**</kbd> | Go to the first line |
-| <kbd>**G**</kbd> | Go to the last line |
-| <kbd>**l**</kbd> | Enter directory or open file |
+| <kbd>**Enter**</kbd> OR <kbd>**l**</kbd> | Enter directory or open file |
+| <kbd>**g**</kbd> <kbd>**f**</kbd> | Enter directory or open file |
 | <kbd>**i**</kbd> | Detail Information |
 | <kbd>**.**</kbd> | Toggle hidden files |
-| <kbd>**D**</kbd> | Delete file |
-| <kbd>**v**</kbd> | Split window and open file or directory |
+| <kbd>**D**</kbd> | Delete file or directory |
+| <kbd>**v**</kbd> | Split window vertically and open file |
 | <kbd>**h**</kbd> | Split window horizontally and open file |
-| <kbd>**/**</kbd> | Search forward |
-| <kbd>**?**</kbd> | Search backward |
-| <kbd>**n**</kbd> | Repeat the last search |
-| <kbd>**N**</kbd> | Repeat the last search the other way |
-| <kbd>**Esc**</kbd> | Clear search highlight (press twice) |
 <!-- AUTO-GEN:end FilerMode -->
 
 </details>
@@ -1031,7 +1025,7 @@ a `!`, each of them writes the settings in use without looking at the file.
 | `set clipboard` or `set noclipboard` | Enable/disable system clipboard (alias: `cb`, `nocb`) |
 | `set smoothscroll` or `set nosmoothscroll` | Enable/disable smooth scroll (alias: `sms`, `nosms`) |
 | `set livereload` or `set nolivereload` | Enable/disable live reload of config (alias: `lr`, `nolr`) |
-| `set icon` or `set noicon` | Show/hide icons in filer mode (alias: `icons`, `noicons`) |
+| `set icon` or `set noicon` | Show/hide icons in the filer (alias: `icons`, `noicons`) |
 | `set highlightcurrentline` or `set nohighlightcurrentline` | Highlight the current line, except in Visual mode (alias: `hcl`, `nohcl`) |
 | `set highlightcurrentword` or `set nohighlightcurrentword` | Highlight other uses of the current word (alias: `hcw`, `nohcw`) |
 | `set highlightfullspace` or `set nohighlightfullspace` | Highlight full width space (alias: `hfs`, `nohfs`) |

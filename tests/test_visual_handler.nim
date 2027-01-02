@@ -742,13 +742,13 @@ suite "VisualModeHandler - Escape returns to previousMode":
     check state.mode == EditorMode.Normal
     check not state.visualSelection.active
 
-  test "Escape from Visual returns to Filer when previousMode is Filer":
+  test "Escape from Visual returns to Config when previousMode is Config":
     let buf = newTextBuffer()
     discard buf.insertText(BufferPosition(line: 0, column: 0), "log line 1\nlog line 2")
     let handler = createTestHandler(buf)
     let state = createTestState()
     state.mode = EditorMode.Visual
-    state.previousMode = EditorMode.Filer
+    state.previousMode = EditorMode.Config
     state.selectVisual(
       BufferPosition(line: 0, column: 0), BufferPosition(line: 0, column: 4)
     )
@@ -759,8 +759,8 @@ suite "VisualModeHandler - Escape returns to previousMode":
 
     check r.kind == vmrHandled
     check r.modeTransition.isSome
-    check r.modeTransition.get == EditorMode.Filer
-    check state.mode == EditorMode.Filer
+    check r.modeTransition.get == EditorMode.Config
+    check state.mode == EditorMode.Config
     check not state.visualSelection.active
 
   test "C-c from Visual returns to previousMode":
@@ -769,7 +769,7 @@ suite "VisualModeHandler - Escape returns to previousMode":
     let handler = createTestHandler(buf)
     let state = createTestState()
     state.mode = EditorMode.Visual
-    state.previousMode = EditorMode.Filer
+    state.previousMode = EditorMode.Config
     state.selectVisual(
       BufferPosition(line: 0, column: 0), BufferPosition(line: 0, column: 4)
     )
@@ -780,8 +780,8 @@ suite "VisualModeHandler - Escape returns to previousMode":
 
     check r.kind == vmrHandled
     check r.modeTransition.isSome
-    check r.modeTransition.get == EditorMode.Filer
-    check state.mode == EditorMode.Filer
+    check r.modeTransition.get == EditorMode.Config
+    check state.mode == EditorMode.Config
     check not state.visualSelection.active
 
 suite "VisualModeHandler - Ctrl-L":

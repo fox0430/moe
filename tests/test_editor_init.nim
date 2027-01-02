@@ -46,7 +46,7 @@ suite "editor_init: applyKeyMappings":
     check registry.runtimeMappings[Normal].len == 1
     check registry.runtimeMappings[Normal][0].kind == rmkKeySequence
     check registry.runtimeMappings[Insert].len == 1
-    check registry.runtimeMappings[Filer].len == 1
+    check registry.runtimeMappings[Config].len == 1
     # ... but explicitly skipped for Command.
     check registry.runtimeMappings[EditorMode.Command].len == 0
 

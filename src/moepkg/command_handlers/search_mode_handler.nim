@@ -42,17 +42,6 @@ import command_mode_handler, result_processor
 ## - Escape typed, Ctrl-C: Cancel search, restore cursor if incsearch, return to
 ##   previous mode
 
-proc inFiler(e: Editor): bool =
-  e.state.mode == EditorMode.Filer and e.activeWindow.modeState.kind == mskFiler
-
-proc syncListSelection(e: Editor, line: int) =
-  ## Sync the Filer's selectedIndex with the given line position. No-op in any
-  ## other mode or if the variant payload is missing. The Filer selects whole
-  ## entries, so its cursor goes to the row's start.
-  if e.inFiler:
-    e.activeWindow.modeState.filer.selectedIndex = line
-    e.cursor = BufferPosition(line: line, column: 0)
-
 proc activeConfigState(e: Editor): ConfigModeState =
   ## Returns the active window's ConfigModeState, or nil when not in Config mode.
   ## Config mode renders an item list rather than a text buffer, so its search
@@ -75,7 +64,6 @@ proc showFromSearchStart(e: Editor, pos: BufferPosition) =
 
 proc backToSearchStart(e: Editor) =
   e.cursor = e.state.input.search.startPos
-  e.syncListSelection(e.state.input.search.startPos.line)
   e.showFromSearchStart(e.cursor)
 
 proc searchFromStart(e: Editor, spec: SearchSpec): bool =
@@ -86,7 +74,6 @@ proc searchFromStart(e: Editor, spec: SearchSpec): bool =
   )
   if found.isSome:
     e.cursor = found.get
-    e.syncListSelection(e.cursor.line)
     e.state.openCursorFolds()
     if e.state.input.search.incsearch:
       e.showFromSearchStart(e.cursor)
@@ -143,7 +130,7 @@ proc goToSearch(e: Editor, spec: SearchSpec, isRepeat: bool): bool =
     # Vim records a jump for a search that found something, even one that
     # wrapped back to the anchor.
     result = e.searchFromStart(spec)
-    if result and not e.inFiler:
+    if result:
       recordJump(e.state, e.state.input.search.startPos)
 
 proc finalizeSearch(e: Editor): bool =
@@ -170,7 +157,7 @@ proc finalizeSearch(e: Editor): bool =
       result = e.goToSearch(spec.get, isRepeat = typed.len == 0)
 
   # Exit overlay and return to base mode
-  # The base mode (Normal, Filer, etc.) is preserved
+  # The base mode (Normal, Config, etc.) is preserved
   e.state.exitOverlay(okSearch)
   e.setMode(e.state.mode) # Sync window mode
 
@@ -248,7 +235,6 @@ proc performIncrementalSearch(e: Editor) =
     e.cursor = pos
     e.state.input.line.wordAt =
       some(BufferPosition(line: match.line, column: match.cols.endCol))
-    e.syncListSelection(pos.line)
 
     e.showFromSearchStart(e.cursor)
   else:

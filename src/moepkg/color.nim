@@ -73,7 +73,7 @@ type
     statusLineReplaceModeLabel
     statusLineReplaceModeInactive
 
-    # Status line - Filer mode
+    # Status line - Filer
     statusLineFilerMode
     statusLineFilerModeLabel
     statusLineFilerModeInactive
@@ -274,7 +274,7 @@ type
     inlayHint
     codeLens
 
-    # Filer mode
+    # Filer
     currentFile
     file
 
@@ -366,7 +366,7 @@ type
     viewerSelectedLine
     viewerEmptyMessage
 
-    # Filer mode specific
+    # Filer specific
     filerDirectory
     filerSymlink
     filerSymlinkDir
@@ -464,11 +464,10 @@ const
       "Status line mode label in Replace mode",
     EditorColorPairIndex.statusLineReplaceModeInactive:
       "Status line in Replace mode (inactive)",
-    EditorColorPairIndex.statusLineFilerMode: "Status line in Filer mode (active)",
-    EditorColorPairIndex.statusLineFilerModeLabel:
-      "Status line mode label in Filer mode",
+    EditorColorPairIndex.statusLineFilerMode: "Status line in the filer (active)",
+    EditorColorPairIndex.statusLineFilerModeLabel: "Status line mode label in the filer",
     EditorColorPairIndex.statusLineFilerModeInactive:
-      "Status line in Filer mode (inactive)",
+      "Status line in the filer (inactive)",
     EditorColorPairIndex.statusLineExMode: "Status line in Command mode (active)",
     EditorColorPairIndex.statusLineExModeLabel: "Status line mode label in Command mode",
     EditorColorPairIndex.statusLineExModeInactive:

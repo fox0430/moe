@@ -1768,7 +1768,7 @@ suite "frontend-neutral pointer and scroll input":
 
   test "unsupported mode produces an unhandled outcome":
     let e = createTestEditorWithBuffer("0\n1\n2")
-    e.state.mode = EditorMode.Filer
+    e.state.mode = EditorMode.FileTree
 
     let outcome = e.handleScrollInput(initScrollInput(2, 10, 1))
 
@@ -1792,22 +1792,6 @@ suite "frontend-neutral pointer and scroll input":
     check e.viewport.topLine == 0
     check e.viewport.topWrapOffset == 1
     check e.cursor.line == 0
-
-  test "Filer outcome reports selection movement before layout":
-    let e = createTestEditorWithBuffer("")
-    e.state.mode = EditorMode.Filer
-    var filerState =
-      FilerState(currentPath: "/tmp", entries: @[], selectedIndex: 0, showHidden: false)
-    for i in 0 ..< 10:
-      filerState.entries.add(FileEntry(name: "file" & $i, kind: fekFile))
-    e.windowManager.windows[0].modeState = ModeState(kind: mskFiler, filer: filerState)
-
-    let outcome = e.handleScrollInput(initScrollInput(0, 0, 3))
-
-    check outcome.handled
-    check outcome.appliedRows == 3
-    check outcome.viewportPhysicalRowsMoved == 0
-    check e.activeWindow.modeState.filer.selectedIndex == 3
 
   test "outcome region follows the split window under the pointer":
     let e = createTestEditorWithBuffer("left0\nleft1\nleft2\nleft3")
@@ -2354,9 +2338,9 @@ suite "handleMouseEvent - Wheel Scroll":
       tabBufferId: rightBuffer.id,
       viewport: ViewPort(x: 40, y: 0, width: 40, height: 24, topLine: 0, leftCell: 0),
       cursor: BufferPosition(line: 0, column: 0),
-      mode: EditorMode.Filer,
+      mode: EditorMode.FileTree,
     )
-    rightWindow.modeState = ModeState(kind: mskFiler, filer: FilerState())
+    rightWindow.modeState = ModeState(kind: mskFileTree, fileTree: FileTreeState())
     e.windowManager.windows.add(rightWindow)
 
     let outcome = e.handleScrollInput(initScrollInput(5, 50, 3))
@@ -2516,72 +2500,6 @@ suite "handleMouseEvent - Wheel Scroll Multi-Window":
     check e.windowManager.windows[1].cursor.line == 3
     check e.windowManager.windows[1].viewport.topLine == 3
     check e.windowManager.windows[0].cursor.line == 0
-
-suite "handleMouseEvent - Wheel Scroll Filer Mode":
-  test "WheelDown scrolls filer selection down":
-    let e = createTestEditorWithBuffer("")
-    e.state.mode = EditorMode.Filer
-
-    var filerState =
-      FilerState(currentPath: "/tmp", entries: @[], selectedIndex: 0, showHidden: false)
-    # Add dummy entries
-    for i in 0 ..< 20:
-      filerState.entries.add(FileEntry(name: "file" & $i, kind: fekFile))
-    e.windowManager.windows[0].modeState = ModeState(kind: mskFiler, filer: filerState)
-
-    let event = makeWheelEvent(mouse_logic.MouseButton.WheelDown, 10, 5)
-    let handled = e.handleMouseEvent(event)
-
-    check handled == true
-    check e.windowManager.windows[0].modeState.filer.selectedIndex == 3
-
-  test "WheelUp scrolls filer selection up":
-    let e = createTestEditorWithBuffer("")
-    e.state.mode = EditorMode.Filer
-
-    var filerState =
-      FilerState(currentPath: "/tmp", entries: @[], selectedIndex: 5, showHidden: false)
-    for i in 0 ..< 20:
-      filerState.entries.add(FileEntry(name: "file" & $i, kind: fekFile))
-    e.windowManager.windows[0].modeState = ModeState(kind: mskFiler, filer: filerState)
-
-    let event = makeWheelEvent(mouse_logic.MouseButton.WheelUp, 10, 5)
-    let handled = e.handleMouseEvent(event)
-
-    check handled == true
-    check e.windowManager.windows[0].modeState.filer.selectedIndex == 2
-
-  test "WheelUp clamps filer selection to 0":
-    let e = createTestEditorWithBuffer("")
-    e.state.mode = EditorMode.Filer
-
-    var filerState =
-      FilerState(currentPath: "/tmp", entries: @[], selectedIndex: 1, showHidden: false)
-    for i in 0 ..< 10:
-      filerState.entries.add(FileEntry(name: "file" & $i, kind: fekFile))
-    e.windowManager.windows[0].modeState = ModeState(kind: mskFiler, filer: filerState)
-
-    let event = makeWheelEvent(mouse_logic.MouseButton.WheelUp, 10, 5)
-    let handled = e.handleMouseEvent(event)
-
-    check handled == true
-    check e.windowManager.windows[0].modeState.filer.selectedIndex == 0
-
-  test "WheelDown clamps filer selection to last entry":
-    let e = createTestEditorWithBuffer("")
-    e.state.mode = EditorMode.Filer
-
-    var filerState =
-      FilerState(currentPath: "/tmp", entries: @[], selectedIndex: 8, showHidden: false)
-    for i in 0 ..< 10:
-      filerState.entries.add(FileEntry(name: "file" & $i, kind: fekFile))
-    e.windowManager.windows[0].modeState = ModeState(kind: mskFiler, filer: filerState)
-
-    let event = makeWheelEvent(mouse_logic.MouseButton.WheelDown, 10, 5)
-    let handled = e.handleMouseEvent(event)
-
-    check handled == true
-    check e.windowManager.windows[0].modeState.filer.selectedIndex == 9
 
 proc makeLeftClickEvent(x, y: int): Event =
   Event(
@@ -3517,115 +3435,82 @@ suite "handleEvent - selecting with the mouse":
 proc createFilerEditor(
     entryCount: int, topLine: int = 0, selectedIndex: int = 0
 ): Editor =
-  ## Create a minimal editor in Filer mode with dummy entries
+  ## Create a minimal editor showing a Filer with dummy entries
   result = createTestEditorWithBuffer("")
-  result.state.mode = EditorMode.Filer
-  var filerState = FilerState(
-    currentPath: "/tmp", entries: @[], selectedIndex: selectedIndex, showHidden: false
-  )
+  let filerState = FilerState(currentPath: "/tmp", showHidden: false)
   for i in 0 ..< entryCount:
     filerState.entries.add(FileEntry(name: "file" & $i, kind: fekFile))
-  result.windowManager.windows[0].modeState =
-    ModeState(kind: mskFiler, filer: filerState)
-  result.windowManager.windows[0].viewport.topLine = topLine
+  let win = result.activeWindow
+  win.modeState = ModeState(kind: mskFiler, filer: filerState)
+  win.setView(filerState.createFilerTextBuffer(false))
+  win.viewport.topLine = topLine
+  win.cursor.line = selectedIndex
+  result.syncActiveWindow()
 
-suite "handleMouseEvent - Left Click Filer Mode":
-  proc listedFiler(entryCount: int, topLine = 0, selectedIndex = 0): Editor =
-    ## With the listing drawn, as a click goes by its rows.
-    result = createFilerEditor(entryCount, topLine, selectedIndex)
-    let win = result.activeWindow
-    win.setView(win.modeState.filer.createFilerTextBuffer(false))
-    win.viewport.topLine = topLine
+suite "Double Escape in the Filer":
+  proc litFiler(): Editor =
+    ## With the search matches shown, and one Escape typed.
+    result = createFilerEditor(20)
+    result.state.input.search.hlsearchTempDisabled = false
+    discard result.handleKeyCombo(parseKeyCombo("Esc").get)
+    doAssert result.state.lastKeyWasEscape
 
-  test "Click selects correct entry (no tab line)":
-    let e = listedFiler(20)
+  template checkStartsOver(e: Editor) =
+    # A template, as a check that fails in a proc leaves the test [OK].
+    check not e.state.lastKeyWasEscape
+    check e.handleKeyCombo(parseKeyCombo("Esc").get)
+    check not e.state.input.search.hlsearchTempDisabled
+    check e.handleKeyCombo(parseKeyCombo("Esc").get)
+    check e.state.input.search.hlsearchTempDisabled
+
+  test "a Ctrl-w command between the Escapes starts over":
+    let e = litFiler()
+    check e.handleKeyCombo(parseKeyCombo("C-w").get)
+    check e.handleKeyCombo(parseKeyCombo("Esc").get)
+    e.checkStartsOver()
+
+  test "a mouse wheel between the Escapes starts over":
+    let e = litFiler()
+    discard e.handleMouseEvent(makeWheelEvent(mouse_logic.MouseButton.WheelDown, 10, 5))
+    e.checkStartsOver()
+
+  test "a click between the Escapes starts over":
+    let e = litFiler()
+    discard e.handleMouseEvent(makeLeftClickEvent(5, 2))
+    e.checkStartsOver()
+
+  test "a mouse wheel after a held Escape starts over":
+    let e = createFilerEditor(20)
+    e.state.input.search.hlsearchTempDisabled = false
+    check e.keyRouter.registry.addRuntimeMapping(
+      EditorMode.Normal, "Esc x", "j", noremap = true
+    ) == ""
+    discard e.handleKeyCombo(parseKeyCombo("Esc").get)
+    check e.keyRouter.isHoldingKeys
+    discard e.handleMouseEvent(makeWheelEvent(mouse_logic.MouseButton.WheelDown, 10, 5))
+    check not e.keyRouter.isHoldingKeys
+    check not e.state.lastKeyWasEscape
+
+  test "a key that only dismisses a hit-enter prompt starts over":
+    let e = litFiler()
+    e.showMessages(@["one", "two"])
+    discard e.handleKeyCombo(KeyCombo(isSpecial: false, char: " "))
+    check e.state.ui.tempMessages.len == 0
+    e.checkStartsOver()
+
+suite "The mouse in the Filer":
+  test "a click goes to the entry, right of its mark":
+    let e = createFilerEditor(20, topLine = 5)
     e.state.showTabLine = false
-    e.state.showStatusLine = true
-
-    # Click on y=3 → should select entry 3 (topLine=0, no tab offset)
-    let handled = e.handleMouseEvent(makeLeftClickEvent(5, 3))
-
-    check handled == true
-    check e.windowManager.windows[0].modeState.filer.selectedIndex == 3
-
-  test "Click selects correct entry below the tab line":
-    let e = listedFiler(20)
-    e.moveBelowTabLine()
-    e.state.showStatusLine = true
-
-    # Click on y=3, the window's third row → entry 2
-    let handled = e.handleMouseEvent(makeLeftClickEvent(5, 3))
-
-    check handled == true
-    check e.windowManager.windows[0].modeState.filer.selectedIndex == 2
-
-  test "Click selects correct entry with topLine offset":
-    let e = listedFiler(20, topLine = 5)
-    e.state.showTabLine = false
-    e.state.showStatusLine = true
-
-    # Click on y=2, topLine=5 → entry 5 + 2 = 7
-    let handled = e.handleMouseEvent(makeLeftClickEvent(5, 2))
-
-    check handled == true
-    check e.windowManager.windows[0].modeState.filer.selectedIndex == 7
-
-  test "Click on a wrapped name's second row selects that entry":
-    let e = listedFiler(20)
-    e.state.showTabLine = false
-    e.state.showStatusLine = true
-    e.setLineWrap(true)
-    let win = e.activeWindow
-    win.setView(newTextBuffer("x".repeat(win.viewport.width + 10) & "\nshort\nlast"))
-
-    check e.handleMouseEvent(makeLeftClickEvent(5, 1))
-    check win.modeState.filer.selectedIndex == 0
     check e.handleMouseEvent(makeLeftClickEvent(5, 2))
-    check win.modeState.filer.selectedIndex == 1
+    check e.cursor == BufferPosition(line: 7, column: 2)
 
-  test "Click selects correct entry with both tab line and topLine":
-    let e = listedFiler(20, topLine = 5)
-    e.moveBelowTabLine()
-    e.state.showStatusLine = true
-
-    # Click on y=4, the window's fourth row, topLine=5 → entry 8
-    let handled = e.handleMouseEvent(makeLeftClickEvent(5, 4))
-
-    check handled == true
-    check e.windowManager.windows[0].modeState.filer.selectedIndex == 8
-
-  test "Click on tab line area is ignored":
-    let e = listedFiler(20)
-    e.moveBelowTabLine()
-    e.state.showStatusLine = true
-
-    # Past the tabs on the tab line, above the window: no entry.
-    let handled = e.handleMouseEvent(makeLeftClickEvent(70, 0))
-
-    check handled == false
-    check e.windowManager.windows[0].modeState.filer.selectedIndex == 0
-
-  test "Click on status line area is ignored":
-    # viewport height=24, statusLine+cmdLine=2 reserved lines
-    # valid filer area: y in [0..21] (without tab line)
-    let e = listedFiler(20)
+  test "the wheel scrolls the listing":
+    let e = createFilerEditor(60)
     e.state.showTabLine = false
-    e.state.showStatusLine = true
-
-    # Click on y=23 (last row, command line area) → adjustedY=23 >= 24-2=22 → ignored
-    let handled = e.handleMouseEvent(makeLeftClickEvent(5, 23))
-
-    check handled == false
-
-  test "Click beyond entry count is ignored":
-    let e = listedFiler(3)
-    e.state.showTabLine = false
-    e.state.showStatusLine = true
-
-    # Click on y=5, but only 3 entries → clickedIndex=5 >= 3 → ignored
-    let handled = e.handleMouseEvent(makeLeftClickEvent(5, 5))
-
-    check handled == false
+    check e.handleMouseEvent(makeWheelEvent(mouse_logic.MouseButton.WheelDown, 10, 5))
+    check e.viewport.topLine == 3
+    check e.cursor.line == 3
 
 proc createSplitEditor(multiStatusLine: bool = true): Editor =
   ## Two windows stacked vertically, above the command row, exactly as
@@ -4024,13 +3909,12 @@ suite "handleCommandModeEvent - exitOverlay on self-managed branches":
       check e.state.statusMessage == "No recent files"
 
 suite "enterFilerInActiveWindow":
-  test "Sets active window to Filer mode":
+  test "Shows the directory in the active window, in Normal mode":
     let e = createTestEditorWithBuffer("hello")
     e.enterFilerInActiveWindow("/tmp")
 
-    check e.state.mode == EditorMode.Filer
-    check e.activeWindow.mode == EditorMode.Filer
     check e.activeWindow.modeState.kind == mskFiler
+    check e.activeWindow.mode == EditorMode.Normal
     check e.activeWindow.cursor == BufferPosition(line: 0, column: 0)
     check e.activeWindow.viewport.topLine == 0
     check e.activeWindow.viewport.leftCell == 0
@@ -4050,9 +3934,8 @@ suite "enterFilerInActiveWindow":
     check e.windowManager.windows.len == originalWinCount + 1
 
     e.enterFilerInActiveWindow("/tmp")
-    check e.state.mode == EditorMode.Filer
-    check e.activeWindow.mode == EditorMode.Filer
     check e.activeWindow.modeState.kind == mskFiler
+    check e.activeWindow.mode == EditorMode.Normal
 
   test "Starts on the current file in a directory reached through a symlink":
     let real = expandFilename(getTempDir()) / "moe_test_filer_real"
@@ -4070,7 +3953,7 @@ suite "enterFilerInActiveWindow":
 
     e.enterFilerInActiveWindow(link)
 
-    check e.activeWindow.modeState.filer.getSelectedEntry.get.name == "b.txt"
+    check e.activeWindow.modeState.filer.entryAt(e.cursor.line).get.name == "b.txt"
 
 suite "handleCommandModeEvent - :putconfigfile":
   test "Overlay exited and config written":
@@ -4359,7 +4242,7 @@ suite "handleCommandModeEvent - all command mode commands execute":
 
   # --- Mode transitions ---
 
-  test ":filer enters filer mode":
+  test ":filer opens the filer":
     let e = createTestEditorWithBuffer("hello")
     e.state.enterCommandOverlay()
     e.state.input.line.text = "filer"
@@ -4974,8 +4857,9 @@ suite "Vim's <...> in the right-hand side of :map, as Vim 9.2":
   test "a <Nop> key between two Escapes in the Filer keeps them apart":
     let e = createFilerEditor(3)
     for (lhs, rhs) in [("Q", "<Nop>"), ("W", "<Esc>")]:
-      check e.keyRouter.registry.addRuntimeMappingExpanded(EditorMode.Filer, lhs, rhs) ==
-        ""
+      check e.keyRouter.registry.addRuntimeMappingExpanded(
+        EditorMode.Normal, lhs, rhs, view = mskFiler
+      ) == ""
     e.state.input.search.last = SearchSpec(pattern: "a", direction: Forward)
     discard e.press("<Esc>Q<Esc>")
     check not e.state.input.search.hlsearchTempDisabled
@@ -9370,12 +9254,12 @@ suite "Ctrl-w window commands in special modes":
     defer:
       removeFile(path)
     check e.processResult(HandlerResult(kind: hrEnterFiler), e.activeBuffer())
-    check e.state.mode == EditorMode.Filer
+    check e.activeWindow.modeState.kind == mskFiler
     check e.windowManager.windows.len == 1
 
     e.sendWindowCommand("c")
 
-    check e.state.mode == EditorMode.Filer
+    check e.activeWindow.modeState.kind == mskFiler
     check e.state.statusMessage == "E444: Cannot close last window"
 
   test "Ctrl-w c refused on the last window drops the rest of the mapping":
@@ -10859,7 +10743,7 @@ suite "handleInterrupt - Visual":
     e.state.selectVisual(
       BufferPosition(line: 0, column: 0), BufferPosition(line: 0, column: 4)
     )
-    e.state.previousMode = EditorMode.Filer
+    e.state.previousMode = EditorMode.Config
 
     discard e.processResult(
       HandlerResult(kind: hrHandled, modeTransition: some(EditorMode.VisualLine)),
@@ -10870,7 +10754,7 @@ suite "handleInterrupt - Visual":
 
     check e.handleInterrupt()
 
-    check e.state.mode == EditorMode.Filer
+    check e.state.mode == EditorMode.Config
 
   test "Ctrl-C clears a pending Visual operand":
     let e = createTestEditorWithBuffer("hello world")
@@ -11288,19 +11172,18 @@ suite "Version command":
 
   test ":version keeps the viewer it was typed from":
     let e = createFilerEditor(2)
-    e.activeWindow.mode = EditorMode.Filer
 
     check e.executeCommandOverlay(":version") == roContinue
 
-    check e.currentMode == EditorMode.Filer
     check e.activeWindow.modeState.kind == mskFiler
+    check e.state.mode == EditorMode.Normal
     check e.state.ui.tempMessages.join("\n") == generateVersionInfoMessage()
 
     check e.handleKeyCombo(parseKeyCombo("j").get)
 
     check e.state.ui.tempMessages.len == 0
-    check e.currentMode == EditorMode.Filer
-    check e.activeWindow.modeState.filer.selectedIndex == 1
+    check e.activeWindow.modeState.kind == mskFiler
+    check e.cursor.line == 1
 
 suite "Changes command":
   proc changeRow(marker: string, n, line, col: int, text: string): string =
@@ -11401,7 +11284,6 @@ suite "Changes command":
 
   test ":changes in a viewer leaves out the viewer's cursor":
     let e = createFilerEditor(8, selectedIndex = 5)
-    e.activeWindow.mode = EditorMode.Filer
     e.activeWindow.cursor = BufferPosition(line: 5, column: 0)
     e.activeBuffer.changeList = @[BufferPosition(line: 0, column: 0)]
     e.activeBuffer.changeListPos = 1
@@ -11409,35 +11291,33 @@ suite "Changes command":
     check e.executeCommandOverlay(":changes") == roContinue
 
     check e.state.ui.tempMessages ==
-      @["change  line  col  text", changeRow(" ", 1, 1, 1, ""), ">"]
+      @["change  line  col  text", changeRow(" ", 1, 1, 1, "file0"), ">"]
 
 suite "List commands in a viewer":
   for cmd in [":changes", ":jump"]:
     test cmd & " keeps the viewer it was typed from":
       let e = createFilerEditor(2)
-      e.activeWindow.mode = EditorMode.Filer
       e.state.jumpList =
         initJumpList(@[JumpPosition(bufferId: e.activeBuffer.id, line: 0, column: 0)])
       e.activeBuffer.changeList = @[BufferPosition(line: 0, column: 0)]
 
       check e.executeCommandOverlay(cmd) == roContinue
 
-      check e.currentMode == EditorMode.Filer
+      check e.activeWindow.modeState.kind == mskFiler
       check e.state.ui.tempMessages.len > 0
 
       check e.handleKeyCombo(parseKeyCombo("j").get)
 
       check e.state.ui.tempMessages.len == 0
-      check e.currentMode == EditorMode.Filer
-      check e.activeWindow.modeState.filer.selectedIndex == 1
+      check e.activeWindow.modeState.kind == mskFiler
+      check e.cursor.line == 1
 
   test ":jobs keeps the viewer it was typed from":
     let e = createFilerEditor(2)
-    e.activeWindow.mode = EditorMode.Filer
 
     check e.executeCommandOverlay(":jobs") == roContinue
 
-    check e.currentMode == EditorMode.Filer
+    check e.activeWindow.modeState.kind == mskFiler
     check e.state.statusMessage == "No external commands are running"
 
 suite "One-shot commands in a viewer":
@@ -11446,25 +11326,25 @@ suite "One-shot commands in a viewer":
     (":lsprestart", "LSP is not enabled", roContinue),
     (":putconfigfile", "Config written: ", roContinue),
     (":theme nonexistent", "Theme not found: nonexistent", roAbort),
-    (":build", "Build error: File not saved", roAbort),
+    (":build", "Build error: Failed to exec build commands: Unknown", roContinue),
     (":lspfold", "LSP not enabled", roContinue),
   ]:
     test cmd & " keeps the viewer it was typed from":
       withTempHome(tmpDir):
         let e = createFilerEditor(2)
-        e.activeWindow.mode = EditorMode.Filer
         e.config.theme.kind = tkDefault
         e.config.theme.path = ""
+        e.config.notification.popupNotifications = false
 
         check e.executeCommandOverlay(cmd) == outcome
 
         check e.state.statusMessage.startsWith(message)
-        check e.currentMode == EditorMode.Filer
+        check e.activeWindow.modeState.kind == mskFiler
 
         check e.handleKeyCombo(parseKeyCombo("j").get)
 
-        check e.currentMode == EditorMode.Filer
-        check e.activeWindow.modeState.filer.selectedIndex == 1
+        check e.activeWindow.modeState.kind == mskFiler
+        check e.cursor.line == 1
 
   for (cmd, message) in [
     (":conflictnext", "No next git conflict"),
@@ -11472,22 +11352,21 @@ suite "One-shot commands in a viewer":
     (":lspformat", "LSP not enabled"),
     (":lspcallhierarchyincoming", "LSP is not enabled"),
     (":lspcallhierarchyoutgoing", "LSP is not enabled"),
-    (":quickrun", "QuickRun error: Unknown language"),
+    (":quickrun", "QuickRun error: "),
   ]:
     test cmd & " that does nothing keeps the viewer it was typed from":
       withTempHome(tmpDir):
         let e = createFilerEditor(2)
-        e.activeWindow.mode = EditorMode.Filer
 
         discard e.executeCommandOverlay(cmd)
 
         check e.state.statusMessage.startsWith(message)
-        check e.currentMode == EditorMode.Filer
+        check e.activeWindow.modeState.kind == mskFiler
 
         check e.handleKeyCombo(parseKeyCombo("j").get)
 
-        check e.currentMode == EditorMode.Filer
-        check e.activeWindow.modeState.filer.selectedIndex == 1
+        check e.activeWindow.modeState.kind == mskFiler
+        check e.cursor.line == 1
 
 suite "Change directory command":
   var startDir: string
@@ -11807,50 +11686,6 @@ suite "A middle-click paste below a fold's last line":
         e.press("Esc", "G", "$", ".")
         check e.activeBuffer.len == 6 + 2 * text.count('\n')
         check e.foldRanges == want
-
-suite "Filer double Escape":
-  proc filerEditor(): (Editor, FilerState) =
-    let e = createTestEditorWithBuffer("")
-    e.state.mode = EditorMode.Filer
-    let fs = FilerState(currentPath: "/tmp", selectedIndex: 0)
-    for i in 0 ..< 20:
-      fs.entries.add(FileEntry(name: "file" & $i, kind: fekFile))
-    e.activeWindow.modeState = ModeState(kind: mskFiler, filer: fs)
-    (e, fs)
-
-  test "a Ctrl-w command between the Escapes starts over":
-    let (e, fs) = filerEditor()
-    check e.handleKeyCombo(parseKeyCombo("Esc").get)
-    check fs.lastKeyWasEscape
-    check e.handleKeyCombo(parseKeyCombo("C-w").get)
-    check e.handleKeyCombo(parseKeyCombo("Esc").get)
-    check not fs.lastKeyWasEscape
-
-  test "a mouse wheel between the Escapes starts over":
-    let (e, fs) = filerEditor()
-    check e.handleKeyCombo(parseKeyCombo("Esc").get)
-    discard e.handleMouseEvent(makeWheelEvent(mouse_logic.MouseButton.WheelDown, 10, 5))
-    check not fs.lastKeyWasEscape
-
-  test "a mouse wheel after a held Escape starts over":
-    let (e, fs) = filerEditor()
-    check e.keyRouter.registry.addRuntimeMapping(
-      EditorMode.Filer, "Esc x", "j", noremap = true
-    ) == ""
-    discard e.handleKeyCombo(parseKeyCombo("Esc").get)
-    check e.keyRouter.isHoldingKeys
-    discard e.handleMouseEvent(makeWheelEvent(mouse_logic.MouseButton.WheelDown, 10, 5))
-    check not e.keyRouter.isHoldingKeys
-    check not fs.lastKeyWasEscape
-
-  test "a key that only dismisses a hit-enter prompt starts over":
-    let (e, fs) = filerEditor()
-    check e.handleKeyCombo(parseKeyCombo("Esc").get)
-    check fs.lastKeyWasEscape
-    e.showMessages(@["one", "two"])
-    discard e.handleKeyCombo(KeyCombo(isSpecial: false, char: " "))
-    check e.state.ui.tempMessages.len == 0
-    check not fs.lastKeyWasEscape
 
 suite "handlePointerInput - the tab line":
   proc tabLineEditor(): (Editor, TextBuffer, TextBuffer) =

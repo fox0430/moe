@@ -417,8 +417,7 @@ suite "redrawRows":
     require e.splitViewer(vpVSplit).isOk
     let copy = e.activeWindow
 
-    copy.modeState.filer.toggleHidden()
-    e.run(HandlerResult(kind: hrHandled))
+    e.run(HandlerResult(kind: hrFilerToggleHidden))
 
     check copy.buffer.text == @["../", "shown"]
     check win.buffer.text == @["../", ".hidden", "shown"]
@@ -435,15 +434,14 @@ suite "redrawRows":
     e.run(HandlerResult(kind: hrEnterFiler, enterFilerPath: some(dir)))
     let win = e.activeWindow
     let listing = win.buffer
-    win.modeState.filer.selectEntry("shown")
+    e.cursor = BufferPosition(line: win.modeState.filer.rowOf("shown"), column: 2)
 
-    win.modeState.filer.toggleHidden()
-    e.run(HandlerResult(kind: hrHandled))
+    e.run(HandlerResult(kind: hrFilerToggleHidden))
     check win.buffer == listing
-    check win.modeState.filer.getSelectedEntry.get.name == "shown"
+    check win.buffer.getLine(win.cursor.line) == "shown"
+    check win.cursor.column == 2
 
-    check win.modeState.filer.enterDirectory(dir / "sub")
-    e.run(HandlerResult(kind: hrHandled))
+    e.run(HandlerResult(kind: hrFilerOpenDirectory, filerDirPath: dir / "sub"))
     check win.buffer != listing
     check win.viewerEntry.get.listing == win.buffer.id
 

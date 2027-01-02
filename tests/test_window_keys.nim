@@ -324,10 +324,10 @@ suite "C-w window keys in a viewer":
     check e.typeKeys("<C-w>v")
     require e.windowCount == 2
     e.enterFilerInActiveWindow(getCurrentDir())
-    require e.activeWindow.mode == EditorMode.Filer
+    require e.activeWindow.mode == EditorMode.Normal
     check e.typeKeys("<C-w>o")
     check e.windowCount == 1
-    check e.activeWindow.mode == EditorMode.Filer
+    check e.activeWindow.mode == EditorMode.Normal
 
   test "<C-w>q in the filer closes its window":
     let e = newEditor()

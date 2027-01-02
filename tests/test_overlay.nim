@@ -18,7 +18,7 @@
 #[############################################################################]#
 
 ## Tests for overlay state management (Command, Search, Rename modes)
-## Overlay modes sit on top of base modes (Normal, Filer, etc.) without
+## Overlay modes sit on top of base modes (Normal, FileTree, etc.) without
 ## changing the underlying mode.
 
 import std/[unittest, options, tables]
@@ -152,13 +152,13 @@ suite "Overlay - enterCommandOverlay":
     check state.input.line.text == ""
     check state.input.line.cursor == 0
 
-  test "Preserves Filer as base mode":
+  test "Preserves FileTree as base mode":
     let state = createTestState()
-    state.mode = EditorMode.Filer
+    state.mode = EditorMode.FileTree
     state.enterCommandOverlay()
 
-    check state.mode == EditorMode.Filer
-    check state.baseMode == EditorMode.Filer
+    check state.mode == EditorMode.FileTree
+    check state.baseMode == EditorMode.FileTree
     check state.isCommandOverlay == true
 
 suite "Overlay - enterSearchOverlay":
@@ -259,17 +259,17 @@ suite "Overlay - exitOverlay":
 
   test "Clears overlay from search overlay":
     let state = createTestState()
-    state.mode = EditorMode.Filer
+    state.mode = EditorMode.FileTree
     state.enterSearchOverlay(Forward)
 
-    check state.mode == EditorMode.Filer
+    check state.mode == EditorMode.FileTree
     check state.hasOverlay == true
     check state.isSearchOverlay == true
 
     state.exitOverlay(okSearch)
 
     check state.hasOverlay == false
-    check state.mode == EditorMode.Filer
+    check state.mode == EditorMode.FileTree
 
   test "Clears overlay from rename overlay":
     let state = createTestState()
@@ -332,19 +332,19 @@ suite "Overlay - baseMode":
     state.mode = EditorMode.Normal
     check state.baseMode == EditorMode.Normal
 
-    state.mode = EditorMode.Filer
-    check state.baseMode == EditorMode.Filer
+    state.mode = EditorMode.FileTree
+    check state.baseMode == EditorMode.FileTree
 
     state.mode = EditorMode.Insert
     check state.baseMode == EditorMode.Insert
 
   test "Returns base mode when command overlay is active":
     let state = createTestState()
-    state.mode = EditorMode.Filer
+    state.mode = EditorMode.FileTree
     state.enterCommandOverlay()
 
-    check state.mode == EditorMode.Filer
-    check state.baseMode == EditorMode.Filer
+    check state.mode == EditorMode.FileTree
+    check state.baseMode == EditorMode.FileTree
 
   test "Returns base mode when search overlay is active":
     let state = createTestState()
@@ -379,20 +379,20 @@ suite "Overlay - mode transitions":
     check state.mode == EditorMode.Normal
     check state.hasOverlay == false
 
-  test "Filer -> Command -> Filer":
+  test "FileTree -> Command -> FileTree":
     let state = createTestState()
-    state.mode = EditorMode.Filer
+    state.mode = EditorMode.FileTree
 
-    # Enter command overlay from Filer
+    # Enter command overlay from FileTree
     state.enterCommandOverlay()
-    check state.mode == EditorMode.Filer
-    check state.baseMode == EditorMode.Filer
+    check state.mode == EditorMode.FileTree
+    check state.baseMode == EditorMode.FileTree
     check state.hasOverlay == true
     check state.isCommandOverlay == true
 
-    # Exit overlay - should return to Filer
+    # Exit overlay - should return to FileTree
     state.exitOverlay(okCommand)
-    check state.mode == EditorMode.Filer
+    check state.mode == EditorMode.FileTree
     check state.hasOverlay == false
 
   test "Normal -> Search -> Normal":
@@ -490,15 +490,15 @@ suite "Overlay - special mode transitions":
     state.mode = state.previousMode
     check state.mode == EditorMode.Normal
 
-  test "Filer -> Command -> Config -> Filer (simulated)":
-    ## Simulates: Filer mode, enter :conf, then exit Config back to Filer
+  test "FileTree -> Command -> Config -> FileTree (simulated)":
+    ## Simulates: FileTree mode, enter :conf, then exit Config back to FileTree
     let state = createTestState()
-    state.mode = EditorMode.Filer
+    state.mode = EditorMode.FileTree
 
-    # Enter command overlay from Filer
+    # Enter command overlay from FileTree
     state.enterCommandOverlay()
-    check state.mode == EditorMode.Filer
-    check state.baseMode == EditorMode.Filer
+    check state.mode == EditorMode.FileTree
+    check state.baseMode == EditorMode.FileTree
     check state.isCommandOverlay == true
 
     # Simulate executing :conf command
@@ -508,12 +508,12 @@ suite "Overlay - special mode transitions":
     state.mode = EditorMode.Config
 
     check state.mode == EditorMode.Config
-    check state.previousMode == EditorMode.Filer
+    check state.previousMode == EditorMode.FileTree
     check state.hasOverlay == false
 
-    # Exit Config mode - should return to Filer (not Normal!)
+    # Exit Config mode - should return to FileTree (not Normal!)
     state.mode = state.previousMode
-    check state.mode == EditorMode.Filer
+    check state.mode == EditorMode.FileTree
 
   test "Normal -> Command -> Config (simulated)":
     ## Simulates: Normal mode, enter :config, then enter Config mode
@@ -588,25 +588,25 @@ suite "Overlay - edge cases":
     # Start in Normal
     state.mode = EditorMode.Normal
 
-    # Change to Filer (without overlay)
+    # Change to FileTree (without overlay)
     state.previousMode = state.mode
-    state.mode = EditorMode.Filer
+    state.mode = EditorMode.FileTree
 
-    # Enter command overlay from Filer
+    # Enter command overlay from FileTree
     state.enterCommandOverlay()
-    check state.baseMode == EditorMode.Filer
-    check state.mode == EditorMode.Filer
+    check state.baseMode == EditorMode.FileTree
+    check state.mode == EditorMode.FileTree
     check state.isCommandOverlay == true
 
     # Exit overlay
     state.exitOverlay(okCommand)
-    check state.mode == EditorMode.Filer
+    check state.mode == EditorMode.FileTree
 
   test "baseMode returns correct mode for all overlay types":
     let state = createTestState()
 
     # Test with different base modes
-    for baseMode in [EditorMode.Normal, EditorMode.Filer, EditorMode.Config]:
+    for baseMode in [EditorMode.Normal, EditorMode.FileTree, EditorMode.Config]:
       state.mode = baseMode
       state.overlay = none(OverlayKind)
 
@@ -648,14 +648,14 @@ suite "Overlay - edge cases":
     ## Overlay is stored in EditorState, not in EditorWindow
     ## This test verifies the overlay accessors work correctly
     let state = createTestState()
-    state.mode = EditorMode.Filer
+    state.mode = EditorMode.FileTree
 
     state.enterCommandOverlay()
 
-    # EditorState.mode stays at Filer (base mode)
-    check state.mode == EditorMode.Filer
-    # baseMode should also be Filer
-    check state.baseMode == EditorMode.Filer
+    # EditorState.mode stays at FileTree (base mode)
+    check state.mode == EditorMode.FileTree
+    # baseMode should also be FileTree
+    check state.baseMode == EditorMode.FileTree
     # Overlay is active
     check state.isCommandOverlay == true
     # And overlay should be active

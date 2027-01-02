@@ -32,9 +32,9 @@ const
     hrLspCallHierarchyOutgoing,
   }
   ExitToNewModeKinds = {
-    hrEnterFiler, hrEnterTerminal, hrEnterLogViewer, hrLspLog, hrEnterHelpViewer,
-    hrEnterBufferManager, hrEnterBackupManager, hrEnterRecoveryManager, hrRecentFile,
-    hrDebug, hrEnterBookmarkManager, hrConfig,
+    hrEnterFiler, hrShowFiler, hrEnterTerminal, hrEnterLogViewer, hrLspLog,
+    hrEnterHelpViewer, hrEnterBufferManager, hrEnterBackupManager,
+    hrEnterRecoveryManager, hrRecentFile, hrDebug, hrEnterBookmarkManager, hrConfig,
   }
   NonResyncKinds =
     AppExitKinds + HandledGenericKinds + ExitToNormalKinds + ExitToNewModeKinds

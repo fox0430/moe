@@ -52,6 +52,7 @@ static:
 proc toStatusLineViewColorIndex(view: ModeStateKind): EditorColorPairIndex =
   ## `toStatusLineModeColorIndex` for a listing in `NormalModeViews`.
   case view
+  of mskFiler: EditorColorPairIndex.statusLineFilerMode
   of mskHelp: EditorColorPairIndex.statusLineHelpMode
   of mskLogViewer: EditorColorPairIndex.statusLineLogViewerMode
   of mskBufferManager: EditorColorPairIndex.statusLineBufferManagerMode
@@ -89,8 +90,6 @@ proc toStatusLineModeColorIndex(mode: StatusMode): EditorColorPairIndex =
     EditorColorPairIndex.statusLineReplaceMode
   of EditorMode.Command:
     EditorColorPairIndex.statusLineExMode
-  of EditorMode.Filer:
-    EditorColorPairIndex.statusLineFilerMode
   of EditorMode.Config:
     EditorColorPairIndex.statusLineConfigMode
   of EditorMode.Terminal:
@@ -223,7 +222,7 @@ proc shownFileName(textBuffer: TextBuffer, mode: StatusMode, form: NameForm): st
       shownPath(rawPath)
     of nfFull:
       shownPath(textBuffer.fullPathString)
-  if mode.mode == EditorMode.Filer and dirExists(textBuffer.fullPathString) and
+  if mode.view == mskFiler and dirExists(textBuffer.fullPathString) and
       not result.endsWith(DirSep):
     result.add DirSep
 
@@ -231,7 +230,7 @@ proc windowName*(window: EditorWindow): string =
   ## What `:tabs` calls `window`: its buffer as the status line names it, else
   ## the listing or the mode that stands for it there.
   let mode = window.statusMode
-  if mode.view == mskNone:
+  if mode.view in {mskNone, mskFiler}:
     result = shownFileName(window.buffer, mode, nfName)
   if result.len == 0:
     result =
@@ -253,8 +252,8 @@ proc buildFileDisplay(
   ## none, since the mode label stands for them. A buffer with a display name
   ## shows that instead, as in the tab line.
 
-  # Filer mode: show directory path
-  if mode.mode == EditorMode.Filer:
+  # The Filer shows the directory it lists.
+  if mode.view == mskFiler:
     if textBuffer.fullPath.isSome:
       let form = if config.fullPath: nfFull else: nfName
       result.add part(" " & shownFileName(textBuffer, mode, form), srName)
