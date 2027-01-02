@@ -666,9 +666,9 @@ The legacy mode name `quickrun` (the QuickRun mode no longer exists) is still ac
 
 `[KeyMapping.Visual]`, `[KeyMapping.VisualLine]`, and `[KeyMapping.VisualBlock]` apply to the specific visual mode and override `VisualAll`. A command mapping in `[KeyMapping.Visual]` also runs in VisualLine and VisualBlock for keys they have no binding of their own for, such as `v`, `V` and `C-v`; a key sequence mapping does not.
 
-Special mode sections (`Filer`, `Config`, `Debug`, `Terminal`) apply mappings to the corresponding special mode and override `All`.
+Special mode sections (`Filer`, `Config`, `Terminal`) apply mappings to the corresponding special mode and override `All`.
 
-The help, the log viewer, the buffer manager, the bookmark manager, the backup manager, its diff viewer, the recovery manager, the recent files, the references, the document symbols and the call hierarchy are shown in Normal mode, so the keys of `[KeyMapping.Normal]` and `[KeyMapping.All]` work there too. `[KeyMapping.Help]`, `[KeyMapping.LogViewer]`, `[KeyMapping.BufferManager]`, `[KeyMapping.BookmarkManager]`, `[KeyMapping.BackupManager]`, `[KeyMapping.DiffViewer]`, `[KeyMapping.RecoveryManager]`, `[KeyMapping.RecentFile]`, `[KeyMapping.References]`, `[KeyMapping.DocumentSymbol]` and `[KeyMapping.CallHierarchy]` apply to Normal mode in that viewer only, as Vim's `<buffer>` mappings do, and override both. The viewers' own keys, `q`, `{` and `}` in the help, `q` and `r` in the log viewer, `q`, `Escape`, `Enter`, `o` and `D` in the buffer manager, `q`, `Escape`, `Enter` and `D` in the bookmark manager, `q`, `Enter`, `R`, `D` and `r` in the backup manager, `q`, `Escape`, `s` and `w` in the diff viewer, `q`, `R`, `x`, `D` and `r` in the recovery manager, `q` and `Enter` in the recent files, `q`, `Escape` and `Enter` in the references and the document symbols, and `q`, `Escape`, `Enter`, `i` and `o` in the call hierarchy, also override both; only the viewer's own section changes them. A `noremap` key sequence, the default, reaches the viewer's own keys only from the viewer's own section: `"C-c" = "Escape"` in `[KeyMapping.All]` does not close the buffer manager, but in `[KeyMapping.BufferManager]` it does.
+The help, the log viewer, the buffer manager, the bookmark manager, the backup manager, its diff viewer, the recovery manager, the recent files, the references, the document symbols, the call hierarchy and the debug viewer are shown in Normal mode, so the keys of `[KeyMapping.Normal]` and `[KeyMapping.All]` work there too. `[KeyMapping.Help]`, `[KeyMapping.LogViewer]`, `[KeyMapping.BufferManager]`, `[KeyMapping.BookmarkManager]`, `[KeyMapping.BackupManager]`, `[KeyMapping.DiffViewer]`, `[KeyMapping.RecoveryManager]`, `[KeyMapping.RecentFile]`, `[KeyMapping.References]`, `[KeyMapping.DocumentSymbol]`, `[KeyMapping.CallHierarchy]` and `[KeyMapping.Debug]` apply to Normal mode in that viewer only, as Vim's `<buffer>` mappings do, and override both. The viewers' own keys, `q`, `{` and `}` in the help, `q` and `r` in the log viewer, `q`, `Escape`, `Enter`, `o` and `D` in the buffer manager, `q`, `Escape`, `Enter` and `D` in the bookmark manager, `q`, `Enter`, `R`, `D` and `r` in the backup manager, `q`, `Escape`, `s` and `w` in the diff viewer, `q`, `R`, `x`, `D` and `r` in the recovery manager, `q` and `Enter` in the recent files, `q`, `Escape` and `Enter` in the references and the document symbols, `q`, `Escape`, `Enter`, `i` and `o` in the call hierarchy, and `q` in the debug viewer, also override both; only the viewer's own section changes them. A `noremap` key sequence, the default, reaches the viewer's own keys only from the viewer's own section: `"C-c" = "Escape"` in `[KeyMapping.All]` does not close the buffer manager, but in `[KeyMapping.BufferManager]` it does.
 
 `[KeyMapping.Command]` applies to every line you type into, as Vim's `cmap` does: the `:` command line, the `/` and `?` search line, and the LSP rename prompt.
 
@@ -729,9 +729,6 @@ It only saves you from writing the key in every mapping. Like the mappings, it i
 [KeyMapping.Config]
 "C-c" = "Escape"
 
-[KeyMapping.Debug]
-"C-c" = "Escape"
-
 [KeyMapping.Terminal]
 "C-c" = "Escape"
 
@@ -777,6 +774,10 @@ It only saves you from writing the key in every mapping. Like the mappings, it i
 
 # Normal mode in the call hierarchy only
 [KeyMapping.CallHierarchy]
+"C-c" = "viewer-quit"
+
+# Normal mode in the debug viewer only
+[KeyMapping.Debug]
 "C-c" = "viewer-quit"
 ```
 
@@ -1731,7 +1732,7 @@ Available command names:
 | changes | Show change list |
 | bookmarks | Show bookmarks |
 | build | Build |
-| debug | Debug mode |
+| debug | Open the debug viewer |
 | config | Configuration mode |
 | putconfigfile | Write the settings to the config file |
 | man | Show manual |
@@ -2690,9 +2691,9 @@ italic, and `declaration` and `definition` in bold. The others change nothing.
 | statusLineRecentFileMode | Status line in the recent files (active) |
 | statusLineRecentFileModeLabel | Status line mode label in the recent files |
 | statusLineRecentFileModeInactive | Status line in the recent files (inactive) |
-| statusLineDebugMode | Status line in Debug mode (active) |
-| statusLineDebugModeLabel | Status line mode label in Debug mode |
-| statusLineDebugModeInactive | Status line in Debug mode (inactive) |
+| statusLineDebugMode | Status line in the debug viewer (active) |
+| statusLineDebugModeLabel | Status line mode label in the debug viewer |
+| statusLineDebugModeInactive | Status line in the debug viewer (inactive) |
 | statusLineConfigMode | Status line in Configuration mode (active) |
 | statusLineConfigModeLabel | Status line mode label in Configuration mode |
 | statusLineConfigModeInactive | Status line in Configuration mode (inactive) |

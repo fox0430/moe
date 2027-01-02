@@ -547,17 +547,6 @@ suite "NormalModeHandler - All Mode Switches":
     check result.modeTransition.isSome
     check result.modeTransition.get == EditorMode.Filer
 
-  test "Switch to Debug mode":
-    let buf = newTextBuffer()
-    let handler = createTestHandler(buf)
-    let state = createTestState()
-
-    let result = handler.handleModeSwitch(EditorMode.Debug, state, buf)
-
-    check result.kind == nmrHandled
-    check result.modeTransition.isSome
-    check result.modeTransition.get == EditorMode.Debug
-
   test "Switch to Config mode":
     let buf = newTextBuffer()
     let handler = createTestHandler(buf)

@@ -600,8 +600,6 @@ proc handleModeSwitch*(
     return NormalModeResult(kind: nmrHandled, modeTransition: some(EditorMode.Replace))
   of EditorMode.Filer:
     return NormalModeResult(kind: nmrHandled, modeTransition: some(EditorMode.Filer))
-  of EditorMode.Debug:
-    return NormalModeResult(kind: nmrHandled, modeTransition: some(EditorMode.Debug))
   of EditorMode.Config:
     return NormalModeResult(kind: nmrHandled, modeTransition: some(EditorMode.Config))
   of EditorMode.Terminal:

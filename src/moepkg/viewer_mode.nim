@@ -330,8 +330,6 @@ proc splitCopy(s: ModeState): ModeState =
       diffReturn: s.diffReturn.splitCopy,
       diffReturnCursor: s.diffReturnCursor,
     )
-  of mskDebug:
-    ModeState(kind: mskDebug, debug: s.debug.splitCopy)
   of mskConfig:
     ModeState(kind: mskConfig, config: s.config.splitCopy)
   of mskReferences:
@@ -342,8 +340,8 @@ proc splitCopy(s: ModeState): ModeState =
     ModeState(kind: mskCallHierarchy, callHierarchy: s.callHierarchy.splitCopy)
   of mskRecentFile:
     ModeState(kind: mskRecentFile, recentFile: s.recentFile.splitCopy)
-  of mskNone, mskFileTree, mskTerminal:
-    # Not a viewer's state.
+  of mskNone, mskFileTree, mskDebug, mskTerminal:
+    # Not a viewer's state, or nothing of its own.
     s
 
 proc splitViewer*(e: Editor, placement: ViewerPlacement): Result[void, string] =

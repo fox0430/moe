@@ -270,6 +270,8 @@ Same mechanism as `:log` but scoped to LSP traffic. Populate it with `addLspMess
 
 Opens a vertical split with a live (~500 ms refresh) dump of internal editor state: active window node, buffer status, search state, macro state, visual selection, jump list, and LSP state.
 
+While the viewer has the focus, `statusMessage` and `lastText` show `-`; go to another window to see them. The refreshes wait while a command waits for its keys, a search is typed, the mouse drags, a smooth scroll runs or a yank is lit.
+
 Which sections are shown is controlled by the `[Debug.*]` tables in `moerc.toml`. See `example/moerc.toml` for the full list of toggles (`Debug.WindowNode`, `Debug.EditorView`, `Debug.BufferStatus`, `Debug.Search`, `Debug.MacroState`, `Debug.Visual`, `Debug.JumpList`, `Debug.Lsp`).
 
 ## Adding a syntax language

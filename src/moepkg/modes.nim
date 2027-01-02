@@ -39,7 +39,6 @@ type
     Replace
     Command
     Filer
-    Debug
     Config
     Terminal
     FileTree
@@ -88,7 +87,6 @@ proc modeStateKind*(mode: EditorMode): ModeStateKind =
   case mode
   of EditorMode.Filer: mskFiler
   of EditorMode.FileTree: mskFileTree
-  of EditorMode.Debug: mskDebug
   of EditorMode.Config: mskConfig
   of EditorMode.Terminal: mskTerminal
   else: mskNone
@@ -162,8 +160,6 @@ proc modeLabel*(m: EditorMode, resumes = none(EditorMode)): string =
     "COMMAND"
   of EditorMode.Filer:
     "FILER"
-  of EditorMode.Debug:
-    "DEBUG"
   of EditorMode.Config:
     "CONFIG"
   of EditorMode.Terminal:
@@ -185,6 +181,7 @@ proc viewLabel*(kind: ModeStateKind): string =
   of mskReferences: "REFERENCES"
   of mskDocumentSymbol: "SYMBOLS"
   of mskCallHierarchy: "CALL HIERARCHY"
+  of mskDebug: "DEBUG"
   else: ""
 
 static:

@@ -29,6 +29,7 @@ import celina_backend as celina
 
 import
   types/editor_types,
+  buffer_listings,
   yank_highlight,
   editor_reload,
   editor_config_reload,
@@ -47,6 +48,7 @@ import
   visual_selection
 
 from command_handlers/insert_handler import runAutoTrigger
+from pending_input import isActive
 
 import
   config, git_cache, render_utils, logger, message_log, debug_viewer, completion,
@@ -87,33 +89,23 @@ proc addWindowsInfo*(e: Editor, lines: var seq[string]) =
         e.config.debug.windowNode.enable,
       )
 
-proc maybeUpdateDebugBuffer*(e: Editor) =
-  ## Refresh every Debug viewer's listing periodically (auto-refresh). A
-  ## window is one by its state, so a `:split` copy refreshes too.
-  var debugWindows: seq[EditorWindow]
-  for window in e.windowManager.windows:
-    if window.modeState.kind == mskDebug:
-      debugWindows.add window
-  if debugWindows.len == 0:
-    return
+proc inDebugViewer(e: Editor): bool =
+  e.activeWindow.modeState.kind == mskDebug
 
-  # Check if enough time has passed since last update
-  let now = getMonoTime()
-  let elapsed = now - e.state.timing.lastDebugUpdate
-  let threshold = initDuration(milliseconds = e.state.timing.debugUpdateInterval)
-
-  if elapsed < threshold:
-    return
-
-  # Generate fresh debug info based on config settings
-  var debugLines: seq[string] = @[]
+proc debugInfo*(e: Editor): seq[string] =
+  ## The lines the Debug viewer lists now, of the sections the config enables.
   let debugConfig = e.config.debug
 
-  e.addWindowsInfo(debugLines)
+  proc unlessInViewer(value: string): string =
+    ## A search in the viewer would find its own pattern in `value`. The row
+    ## stays, so that none move as the viewer gets and loses the focus.
+    if e.inDebugViewer: "-" else: value
+
+  e.addWindowsInfo(result)
 
   for buf in e.buffers:
     generateBufferInfo(
-      debugLines,
+      result,
       buf.id,
       (if buf.fullPath.isSome: some($buf.fullPath.get)
       else: none(string)),
@@ -128,15 +120,15 @@ proc maybeUpdateDebugBuffer*(e: Editor) =
     )
 
   generateEditorStateInfo(
-    debugLines, e.state.mode, e.state.previousMode, e.activeWindow.cursor.line,
-    e.cursor.column, e.state.commandLine, e.state.statusMessage,
+    result, e.state.mode, e.state.previousMode, e.activeWindow.cursor.line,
+    e.cursor.column, e.state.commandLine, e.state.statusMessage.unlessInViewer,
     debugConfig.editorView.enable,
   )
 
   generateSearchInfo(
-    debugLines,
+    result,
     e.state.searchLine,
-    e.state.input.search.last.pattern,
+    e.state.input.search.last.pattern.unlessInViewer,
     $e.state.input.search.last.direction,
     e.state.input.search.history.len,
     e.state.input.search.ignorecase,
@@ -148,7 +140,7 @@ proc maybeUpdateDebugBuffer*(e: Editor) =
   )
 
   generateDisplayInfo(
-    debugLines,
+    result,
     e.showStatusLine,
     e.multiStatusLine,
     e.showLineNumbers,
@@ -164,7 +156,7 @@ proc maybeUpdateDebugBuffer*(e: Editor) =
   )
 
   generateMacroInfo(
-    debugLines, e.state.pendingInput.macroState.recordingRegister,
+    result, e.state.pendingInput.macroState.recordingRegister,
     e.state.pendingInput.macroState.registers.len,
     e.state.pendingInput.macroState.playbackDepth,
     e.state.pendingInput.macroState.executingDepth, debugConfig.macroState.enable,
@@ -172,7 +164,7 @@ proc maybeUpdateDebugBuffer*(e: Editor) =
 
   let sel = e.activeWindow.visualSelection
   generateVisualInfo(
-    debugLines,
+    result,
     sel.active,
     $sel.kind,
     sel.start.line,
@@ -183,34 +175,63 @@ proc maybeUpdateDebugBuffer*(e: Editor) =
   )
 
   generateJumpListInfo(
-    debugLines, e.state.jumpList.list.len, e.state.jumpList.index,
+    result, e.state.jumpList.list.len, e.state.jumpList.index,
     debugConfig.jumpList.enable,
   )
 
   generateLspInfo(
-    debugLines, e.state.lspCache.codeLensCache.itemsByLine.len,
+    result, e.state.lspCache.codeLensCache.itemsByLine.len,
     e.state.lspCache.locations.isSome, e.state.lspCache.codeLensCache.isValid,
     debugConfig.lsp.enable,
   )
 
+proc midInput(e: Editor, win: EditorWindow): bool =
+  ## `win` is in a smooth scroll, a mouse drag, a command waiting for keys or a
+  ## search being typed, or shows a yank lit, which new rows would end or lead
+  ## astray.
+  if e.state.windowDisplay.scrollAnimation.active and
+      e.state.windowDisplay.scrollAnimation.window == win:
+    return true
+  if e.state.pointerSelection.active and e.state.pointerSelection.window == win:
+    return true
+  if e.state.yankShownIn(win).isSome:
+    return true
+  win == e.activeWindow and (
+    e.state.overlay == some(okSearch) or
+    e.state.pendingInput.isActive(e.keyRouter.registry)
+  )
+
+proc maybeUpdateDebugBuffer*(e: Editor) =
+  ## Refresh every Debug viewer's listing periodically (auto-refresh). A
+  ## window is one by its state, so a `:split` copy refreshes too. One in
+  ## the middle of an input waits for its end. The focus coming to one or
+  ## leaving it makes them due, as `debugInfo` goes by it.
+  var debugWindows: seq[EditorWindow]
+  for window in e.windowManager.windows:
+    if window.modeState.kind == mskDebug and not e.midInput(window):
+      debugWindows.add window
+  if debugWindows.len == 0:
+    return
+
+  # Check if enough time has passed since last update
+  let now = getMonoTime()
+  let elapsed = now - e.state.timing.lastDebugUpdate
+  let threshold = initDuration(milliseconds = e.state.timing.debugUpdateInterval)
+
+  if elapsed < threshold and e.state.timing.debugListedInFocus == e.inDebugViewer:
+    return
+
+  let lines = e.debugInfo()
   for window in debugWindows:
-    let debugState = window.modeState.debug
-    debugState.items = debugLines
-    # Reclamp the selection after the item set shrinks so syncSelectionCursor
-    # does not push cursor.line past the new buffer's last row.
-    debugState.selectedIndex =
-      clamp(debugState.selectedIndex, 0, max(0, debugLines.high))
-
-    # Preserve scroll position
-    let savedTopLine = window.viewport.topLine
-    let savedLeftCell = window.viewport.leftCell
-
-    discard window.redrawRows(debugState.createDebugTextBuffer())
-
-    # Restore scroll position (clamped to valid range)
-    window.viewport.resetViewportTop(min(savedTopLine, max(0, window.buffer.len - 1)))
-    window.viewport.leftCell = savedLeftCell
+    e.redrawListing(window, lines.createDebugTextBuffer())
   e.state.timing.lastDebugUpdate = now
+  e.state.timing.debugListedInFocus = e.inDebugViewer
+
+proc listDebugInFocus*(e: Editor) =
+  ## Refresh a Debug viewer that got the focus since its last refresh, before a
+  ## key runs in it.
+  if e.inDebugViewer and not e.state.timing.debugListedInFocus:
+    e.maybeUpdateDebugBuffer()
 
 proc maybeCleanupTimedOutLspRequests(e: Editor) =
   ## Sweep timed-out LSP requests whose consumer stopped polling (e.g. a
@@ -420,21 +441,16 @@ proc tick*(e: Editor) =
   e.tickNotifications()
   e.tickPicker()
 
-proc activeIsDebugViewer(e: Editor): bool =
-  ## The active window shows the debug viewer, which gets no highlight.
-  e.activeWindow.modeState.kind == mskDebug
-
 proc updateCursorMarks(e: Editor) =
   ## Find the paren matching the one under the cursor (or just before it in
   ## Insert and Replace) and the word under it,
   ## unless their inputs are those of the last answer.
   let
     buffer = e.activeBuffer()
-    isDebugBuffer = e.activeIsDebugViewer()
     # Nothing on a line hidden in a closed fold shows.
     cursorShown = buffer.foldState.getCollapsedFoldAt(e.cursor.line).isNone
-    wantParen = e.config.highlight.pairOfParen and not isDebugBuffer and cursorShown
-    wantWord = e.config.highlight.currentWord and not isDebugBuffer and cursorShown
+    wantParen = e.config.highlight.pairOfParen and cursorShown
+    wantWord = e.config.highlight.currentWord and cursorShown
     parenLooksBefore = e.state.mode in {EditorMode.Insert, EditorMode.Replace}
     marksKey = CursorMarksKey(
       bufferId: buffer.id,
@@ -504,13 +520,12 @@ proc updateForFrame*(
     )
     e.state.redraw.request(rrScroll)
 
-  # Update highlight state (skip for the debug viewer)
-  let isDebugBuffer = e.activeIsDebugViewer()
-
   # Update syntax highlight before rendering (so semantic tokens can be applied
   # on top). The debug buffer is skipped below; the sweep after it still runs.
   let activeBuffer = e.activeBuffer()
-  if not isDebugBuffer:
+  # Its listing has no syntax, and its refreshes would drop the inlay hints of the
+  # file beside it.
+  if e.activeWindow.modeState.kind != mskDebug:
     # Captured before `updateHighlight` clears it.
     let hadEdit = activeBuffer.highlightNeedsUpdate
     # Budgeted parse per frame: an edit that changes the state of every row

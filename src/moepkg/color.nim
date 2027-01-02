@@ -123,7 +123,7 @@ type
     statusLineRecentFileModeLabel
     statusLineRecentFileModeInactive
 
-    # Status line - Debug mode
+    # Status line - Debug viewer
     statusLineDebugMode
     statusLineDebugModeLabel
     statusLineDebugModeInactive
@@ -519,11 +519,11 @@ const
       "Status line mode label in the recent files",
     EditorColorPairIndex.statusLineRecentFileModeInactive:
       "Status line in the recent files (inactive)",
-    EditorColorPairIndex.statusLineDebugMode: "Status line in Debug mode (active)",
+    EditorColorPairIndex.statusLineDebugMode: "Status line in the debug viewer (active)",
     EditorColorPairIndex.statusLineDebugModeLabel:
-      "Status line mode label in Debug mode",
+      "Status line mode label in the debug viewer",
     EditorColorPairIndex.statusLineDebugModeInactive:
-      "Status line in Debug mode (inactive)",
+      "Status line in the debug viewer (inactive)",
     EditorColorPairIndex.statusLineConfigMode:
       "Status line in Configuration mode (active)",
     EditorColorPairIndex.statusLineConfigModeLabel:

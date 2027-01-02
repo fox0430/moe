@@ -213,7 +213,7 @@ suite "Viewer round-trip - Filer":
     defer:
       removeFile(path)
 
-    discard e.processResult(HandlerResult(kind: hrDebug), e.activeBuffer())
+    discard e.processResult(HandlerResult(kind: hrConfig), e.activeBuffer())
     let viewerWin = e.activeWindow
     let windowsWithViewer = e.windowManager.windows.len
 
@@ -223,16 +223,16 @@ suite "Viewer round-trip - Filer":
         e.activeBuffer(),
       )
       check e.state.mode == EditorMode.Visual
-      check e.state.previousMode == EditorMode.Debug
+      check e.state.previousMode == EditorMode.Config
 
       discard e.processResult(
-        HandlerResult(kind: hrHandled, modeTransition: some(EditorMode.Debug)),
+        HandlerResult(kind: hrHandled, modeTransition: some(EditorMode.Config)),
         e.activeBuffer(),
       )
       check e.windowManager.windows.len == windowsWithViewer
       check e.activeWindow == viewerWin
-      check e.state.mode == EditorMode.Debug
-      check viewerWin.modeState.kind == mskDebug
+      check e.state.mode == EditorMode.Config
+      check viewerWin.modeState.kind == mskConfig
 
   test "hrFilerOpenFile leaves the listing buffer behind":
     # Opening a file is an exit too. The origin cursor is deliberately not
@@ -796,8 +796,6 @@ suite "Viewer round-trip - split-window viewers":
       check e.bufferById(scratchId).isNone
 
   test "hrDebug opens the debug split and registers its auto-refresh buffer":
-    # Debug has no live quit result (hrDebugViewerQuit only reaches
-    # processResult defensively), so only the entry half is pinned.
     let (e, path) = editorOnFile("moe_rt_debug.txt")
     defer:
       removeFile(path)
@@ -805,7 +803,7 @@ suite "Viewer round-trip - split-window viewers":
 
     discard e.processResult(HandlerResult(kind: hrDebug), e.activeBuffer())
     check e.windowManager.windows.len == windowsBefore + 1
-    check e.state.mode == EditorMode.Debug
+    check e.state.mode == EditorMode.Normal
     check e.activeWindow.modeState.kind == mskDebug
     check e.state.timing.debugUpdateInterval > 0
 

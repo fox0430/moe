@@ -63,10 +63,11 @@ C-c = "Escape"
 
 # The help, the log viewer, the buffer manager, the bookmark manager, the backup
 # manager, its diff viewer, the recovery manager, the recent files, the
-# references, the document symbols and the call hierarchy are shown in Normal
-# mode, so the [Normal] mappings work there too.
+# references, the document symbols, the call hierarchy and the debug viewer are
+# shown in Normal mode, so the [Normal] mappings work there too.
 # [Help], [LogViewer], [BufferManager], [BookmarkManager], [BackupManager],
-# [DiffViewer], [RecoveryManager], [RecentFile], [References], [DocumentSymbol]
-# and [CallHierarchy] apply to Normal mode in that viewer only, and override them:
+# [DiffViewer], [RecoveryManager], [RecentFile], [References], [DocumentSymbol],
+# [CallHierarchy] and [Debug] apply to Normal mode in that viewer only, and
+# override them:
 # [Help]
 # C-c = "viewer-quit"

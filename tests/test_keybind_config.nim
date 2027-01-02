@@ -60,6 +60,7 @@ suite "KeybindConfig - parseModes":
       "backupmanager": "backup.manager.open",
       "recoverymanager": "recovery.manager.open",
       "recentfile": "recent.file.open",
+      "debug": "debug.open",
     }:
       let (cmd, err) = buildModeSwitchCommand(name)
       check err == ""
@@ -72,9 +73,6 @@ suite "KeybindConfig - parseModes":
     for name in ["references", "documentsymbol", "callhierarchy"]:
       check buildModeSwitchCommand(name).err == "invalid target mode: " & name
 
-  test "parse debug mode":
-    check parseModes("debug") == @[EditorMode.Debug]
-
   test "parse config mode":
     check parseModes("config") == @[EditorMode.Config]
 
@@ -83,7 +81,7 @@ suite "KeybindConfig - parseModes":
 
   test "parse all meta mode":
     let modes = parseModes("all")
-    check modes.len == 11 # All except CommandLine
+    check modes.len == 10 # All except CommandLine
     check EditorMode.Command notin modes
     check EditorMode.Normal in modes
     check EditorMode.Insert in modes
@@ -101,7 +99,7 @@ suite "KeybindConfig - parseModes":
     check parseModes("NORMAL") == @[EditorMode.Normal]
     check parseModes("Normal") == @[EditorMode.Normal]
     check parseModes("INSERT") == @[EditorMode.Insert]
-    check parseModes("ALL").len == 11
+    check parseModes("ALL").len == 10
     check parseModes("VisualAll").len == 3
 
   test "parse unknown mode returns empty seq":

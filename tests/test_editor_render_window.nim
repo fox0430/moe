@@ -3706,7 +3706,7 @@ suite "renderLineSegmentWithSelection - full-width space highlight":
     let fwStyle = fullWidthSpaceStyle()
     check buf[2, 0].style != fwStyle
 
-  test "Debug mode does not highlight full-width space":
+  test "Config mode does not highlight full-width space":
     let config = newEditorConfig()
     config.theme.kind = tkDefault
     let vr = newValidationResult()
@@ -3720,7 +3720,7 @@ suite "renderLineSegmentWithSelection - full-width space highlight":
     let tb = newTextBuffer(text)
     var buf = newBuffer(80, 1)
     let ctx = RenderContext(
-      cursorLine: -1, cursorCol: -1, windowMode: EditorMode.Debug, windowRightEdge: 80
+      cursorLine: -1, cursorCol: -1, windowMode: EditorMode.Config, windowRightEdge: 80
     )
 
     e.renderLineSegmentWithSelection(tb, buf, text, 0, 0, 0, 0, ctx)

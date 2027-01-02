@@ -37,12 +37,12 @@
 import
   handler_types, handler_result, normal_handler, insert_handler, insert_commands,
   command_handler, visual_handler, replace_handler, filer_handler, filetree_handler,
-  debug_handler, config_handler
+  config_handler
 
 export
   handler_types, handler_result, normal_handler, insert_handler, insert_commands,
   command_handler, visual_handler, replace_handler, filer_handler, filetree_handler,
-  debug_handler, config_handler
+  config_handler
 
 when not defined(moe.embedded):
   import terminal_handler

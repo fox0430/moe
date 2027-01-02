@@ -23,7 +23,7 @@ import
   ../src/moepkg/[
     editor, editor_window_state, config, config_mode, types, modes, help_viewer,
     diff_viewer, buffer_manager, backup_manager, references_viewer, recent_file_mode,
-    debug_viewer, log_viewer,
+    log_viewer,
   ]
 import ../src/moepkg/buffer/core
 
@@ -58,7 +58,7 @@ suite "clearModeState":
           diffReturn: newBackupManagerState(),
         ),
       ),
-      (EditorMode.Debug, ModeState(kind: mskDebug, debug: newDebugViewerState())),
+      (EditorMode.Normal, ModeState(kind: mskDebug)),
       (
         EditorMode.Config,
         ModeState(kind: mskConfig, config: newConfigModeState(newEditorConfig())),
@@ -151,7 +151,6 @@ suite "ModeState variant invariants":
     check modeStateKind(EditorMode.Command) == mskNone
     check modeStateKind(EditorMode.Filer) == mskFiler
     check modeStateKind(EditorMode.FileTree) == mskFileTree
-    check modeStateKind(EditorMode.Debug) == mskDebug
     check modeStateKind(EditorMode.Config) == mskConfig
     check modeStateKind(EditorMode.Terminal) == mskTerminal
 

@@ -939,7 +939,6 @@ proc dispatchSubStateMode*(
       else:
         return
           HandlerResult(kind: hrError, errorMessage: "Terminal state not initialized")
-  of EditorMode.Command, EditorMode.Debug:
-    # Command: handled via overlay in handler.nim.
-    # Debug: handled at a higher level in handler.nim.
+  of EditorMode.Command:
+    # Handled via overlay in handler.nim.
     return HandlerResult(kind: hrUnhandled)

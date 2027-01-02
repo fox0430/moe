@@ -20,7 +20,7 @@
 - [Document Symbols](#document-symbols)
 - [Log Viewer](#log-viewer)
 - [Recent Files](#recent-files)
-- [Debug Mode](#debug-mode)
+- [Debug Viewer](#debug-viewer)
 - [Terminal Mode](#terminal-mode)
 - [Configuration Mode](#configuration-mode)
 - [Command Mode](#command-mode)
@@ -851,25 +851,27 @@ counts, searches, Visual mode, yanking) work there too, except for:
 </details>
 
 
-## Debug mode
+## Debug viewer
 
 <details open>
   <summary>Debug Viewer</summary>
 
 Open the debug viewer with `:debug`. Shows internal editor state for
-troubleshooting; the viewer is read-only.
+troubleshooting, and refreshes it every 500 ms.
+
+While the viewer has the focus, `statusMessage` and `lastText` (the last search
+pattern) show `-`, so that a search in it does not find its own pattern. Go to
+another window (`Ctrl-w w`) to see them. The refreshes wait while a command
+waits for its keys, a search is typed, the mouse drags, a smooth scroll runs or
+a yank is lit.
+
+The viewer is a read-only buffer in Normal mode, so the Normal mode keys
+(motions, counts, searches, Visual mode, yanking) work there too, except for:
 
 <!-- AUTO-GEN:start DebugMode -->
 | Keys | Description |
 |:---|:---|
-| <kbd>**j**</kbd> OR <kbd>**Down**</kbd> | Scroll down |
-| <kbd>**k**</kbd> OR <kbd>**Up**</kbd> | Scroll up |
-| <kbd>**g**</kbd> OR <kbd>**Home**</kbd> | Go to top |
-| <kbd>**G**</kbd> OR <kbd>**End**</kbd> | Go to bottom |
-| <kbd>**Ctrl**</kbd> <kbd>**d**</kbd> OR <kbd>**Page Down**</kbd> | Page down |
-| <kbd>**Ctrl**</kbd> <kbd>**u**</kbd> OR <kbd>**Page Up**</kbd> | Page up |
 | <kbd>**q**</kbd> | Close the debug viewer |
-| <kbd>**:**</kbd> | Enter command mode |
 <!-- AUTO-GEN:end DebugMode -->
 
 </details>
@@ -1082,7 +1084,7 @@ a `!`, each of them writes the settings in use without looking at the file.
 | `recover` | Open crash recovery manager |
 | `recover!` | List every preserved copy, not only the current file's |
 | `config` | Open configuration mode |
-| `debug` | Open debug mode |
+| `debug` | Open the debug viewer |
 | `filer` | Open file explorer |
 | `filer path` | Open file explorer at specified path (a file opens its parent directory) |
 | `filetree` | Toggle FileTree sidebar |

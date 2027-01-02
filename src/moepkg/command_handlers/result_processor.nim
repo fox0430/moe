@@ -55,7 +55,7 @@ var promptLayerHook*: LayerHook = nil
   ## The LSP popups, which read a key before the mappings.
 var frontLayerHook*: LayerHook = nil
   ## The layers in front of the mode handlers that run a key as it is: the
-  ## command line, Search, Rename, Debug and a viewer's Ctrl-W.
+  ## command line, Search, Rename and a viewer's Ctrl-W.
 var pasteHook*:
   proc(e: Editor, text: sink string, letsHeldGo: bool): ReplayOutcome {.closure.} = nil
   ## Runs a paste taken from the typeahead (see `QueuedKey.letsHeldGo`). Wired
@@ -88,8 +88,6 @@ proc modeSwitchEntry(mode: EditorMode): Option[HandlerResult] =
   case mode
   of EditorMode.Filer:
     some(HandlerResult(kind: hrEnterFiler, enterFilerPath: none(string)))
-  of EditorMode.Debug:
-    some(HandlerResult(kind: hrDebug))
   of EditorMode.Config:
     some(HandlerResult(kind: hrConfig))
   of EditorMode.Terminal:
@@ -1237,6 +1235,7 @@ proc runHeadKey(
   ## the router, then the layers and the mode handler that run it as it is.
   ## Keys the router holds meet the prompt once they are let go. `left` is how
   ## long the typeahead is once the keys that run are off it.
+  e.listDebugInFocus()
   let router = e.keyRouter
   let held = router.isHoldingKeys
   let headInput = router.typeahead.peekFirst.input

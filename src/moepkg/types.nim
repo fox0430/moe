@@ -38,7 +38,6 @@ import
   types/backup_manager_types,
   types/recovery_manager_types,
   types/diff_viewer_types,
-  types/debug_viewer_types,
   types/config_mode_types,
   types/references_viewer_types,
   types/documentsymbol_viewer_types,
@@ -71,7 +70,7 @@ export
   buffer.LineMarkerKind, registers_types, command_completion_types, filer_types,
   filetree_types, log_viewer_types, help_viewer_types, buffer_manager_types,
   bookmark_manager_types, backup_manager_types, recovery_manager_types,
-  diff_viewer_types, debug_viewer_types, config_mode_types, references_viewer_types,
+  diff_viewer_types, config_mode_types, references_viewer_types,
   documentsymbol_viewer_types, callhierarchy_viewer_types, hover_popup_types,
   notification_popup_types, primitives, syntax_checker_types, recent_file_mode_types,
   key_combo_types, picker_types, redraw_types, config.BracketSplitMode, jump_list
@@ -201,7 +200,7 @@ type
         ## The backup manager the diff was opened from, resumed on quit. Held
         ## here so tearing down the window's state drops it too.
       diffReturnCursor*: BufferPosition ## The cursor in it
-    of mskDebug: debug*: DebugViewerState
+    of mskDebug: discard
     of mskConfig: config*: ConfigModeState
     of mskReferences: references*: ReferencesViewerState
     of mskDocumentSymbol: documentSymbol*: DocumentSymbolViewerState
@@ -622,6 +621,7 @@ type
     configCheckInterval*: int64
       # Minimum milliseconds between config mod checks (default: 2000)
     lastDebugUpdate*: MonoTime # Timestamp of last debug buffer update
+    debugListedInFocus*: bool # Whether a debug viewer had the focus at that update
     debugUpdateInterval*: int64
       # Minimum milliseconds between debug buffer updates (default: 500)
     lastLspCleanup*: MonoTime # Timestamp of last LSP timed-out request cleanup

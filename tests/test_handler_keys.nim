@@ -33,7 +33,7 @@ import
   ]
 import ../src/moepkg/handler {.all.}
 import ../src/moepkg/terminal_mode
-import ../src/moepkg/command_handlers/[handler_result, result_processor]
+import ../src/moepkg/command_handlers/result_processor
 import ../src/moepkg/hit_enter
 
 import handler_test_helper
@@ -2703,16 +2703,6 @@ suite "handleKeyCombo - the mappings come before the layers that run a key":
 
     check e.state.isRenameOverlay
     check e.state.input.line.text == "abcxy"
-
-  test "the Debug mode's mappings apply":
-    let e = createEditorForLayers("")
-    discard e.processResult(HandlerResult(kind: hrDebug), e.activeBuffer)
-    require e.state.mode == EditorMode.Debug
-    e.map(EditorMode.Debug, "x", "j")
-
-    e.press("x")
-
-    check e.activeWindow.modeState.debug.selectedIndex == 1
 
   test "a viewer's mapping can start with Ctrl-W":
     let e = createEditorForLayers("")

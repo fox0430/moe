@@ -25,10 +25,10 @@ import std/[strutils, sequtils]
 
 import celina_backend as celina
 
-import buffer/core, color, help_generator, highlight, list_viewer, unicode_utils
+import buffer/core, color, help_generator, highlight, unicode_utils
 
 import types/help_viewer_types
-export help_viewer_types, list_viewer
+export help_viewer_types
 
 func keyTable(
     pairs: openArray[(string, string)], width: int, indent = 0
@@ -71,9 +71,9 @@ const UntrimmedHelpLines =
   renderDocumentSymbolModeSection() & blank() & heading("Log viewer") &
   renderLogViewerModeSection() & blank() & heading("Recent files") &
   renderRecentFileModeSection() & blank() & heading("Configuration mode") &
-  renderConfigModeSection() & blank() & heading("Debug mode") & renderDebugModeSection() &
-  blank() & heading("Command mode") & renderCommandModeHead() & blank() &
-  renderSetOptionsSection() & renderCommandModeTail() & blank() &
+  renderConfigModeSection() & blank() & heading("Debug viewer") &
+  renderDebugModeSection() & blank() & heading("Command mode") & renderCommandModeHead() &
+  blank() & renderSetOptionsSection() & renderCommandModeTail() & blank() &
   subheading("Editing the command line") & renderCommandLineEditingSection() & blank() &
   subheading("Picker") & renderPickerSection() & blank() &
   subheading("Runtime Key Mapping") &

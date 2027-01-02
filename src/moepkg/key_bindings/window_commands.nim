@@ -71,8 +71,8 @@ const TabPageCommands*: seq[tuple[key, name, desc, commandId: string]] = @[
 const TabPageKeys*: seq[tuple[key, name: string]] = @[
   ("C-PageDown", "tab-page-next"), ("C-PageUp", "tab-page-prev")
 ]
-  ## The keys that go to another tab page from every mode but a Terminal job
-  ## and the Debug viewer, which read them themselves.
+  ## The keys that go to another tab page from every mode but a Terminal job,
+  ## which reads them itself.
 
 const WindowSecondKeyAlternates*: seq[tuple[key: string, alternates: seq[string]]] = @[
   ("w", @["C-w"]),

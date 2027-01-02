@@ -21,20 +21,24 @@
 ## `<buffer>` ones.
 
 import
-  std/[algorithm, unittest, json, options, os, sequtils, strutils, tables, tempfiles]
+  std/[
+    algorithm, unittest, json, monotimes, options, os, sequtils, strutils, tables,
+    tempfiles,
+  ]
 
 when defined(posix):
   from std/posix import getuid
 
 import pkg/[parsetoml, results]
+from pkg/celina import rect
 
 import
   ../src/moepkg/[
-    buffer, buffer_listings, callhierarchy_viewer, config, config_loader, diff_viewer,
-    documentsymbol_viewer, editor, editor_buffers, editor_display, editor_navigation,
-    editor_init, editor_redraw, handler, help_viewer, key_bindings, key_router,
-    registers, status_line, macro_recording, message_log, modes, page_scroll,
-    pending_input, types, viewer_mode,
+    buffer, buffer_listings, callhierarchy_viewer, config, config_loader, debug_viewer,
+    diff_viewer, documentsymbol_viewer, editor, editor_buffers, editor_display,
+    editor_frame, editor_navigation, editor_init, editor_redraw, handler, help_viewer,
+    key_bindings, key_router, keybind_config, registers, status_line, macro_recording,
+    message_log, modes, page_scroll, pending_input, types, viewer_mode, yank_highlight,
   ]
 import ../src/moepkg/command_handlers/[handler_result, result_processor]
 import ../src/moepkg/config_loader/keymapping
@@ -1725,6 +1729,254 @@ suite "The call hierarchy in Normal mode":
       e.map("X", command)
       e.press("X")
       check e.state.statusMessage == "Not in the call hierarchy"
+
+suite "The debug viewer in Normal mode":
+  setup:
+    let
+      e = editorOnText()
+      file {.used.} = e.activeBuffer
+      fileWin {.used.} = e.activeWindow
+    discard e.processResult(HandlerResult(kind: hrDebug), e.activeBuffer)
+    let
+      win = e.activeWindow
+      listing {.used.} = e.activeBuffer
+    require win != fileWin
+    require win.modeState.kind == mskDebug
+    require e.state.mode == EditorMode.Normal
+
+    proc rowOf(name: string): int {.used.} =
+      ## The first row that starts with `name`.
+      result = -1
+      for row in 0 ..< listing.len:
+        if listing.getLine(row).strip().startsWith(name):
+          return row
+
+    proc refresh() {.used.} =
+      e.state.timing.lastDebugUpdate = default(MonoTime)
+      e.maybeUpdateDebugBuffer()
+
+    # The tick after it opens.
+    e.maybeUpdateDebugBuffer()
+
+  test "the tick after it opens lists its own window":
+    let lines = listing.len
+    refresh()
+    check listing.len == lines
+
+  test "Normal's keys move, search, select and yank":
+    e.press("/ J u m p L i s t Enter")
+    check e.cursor.line == rowOf("-- JumpList")
+    e.press("V j y")
+    let yanked = e.state.registers.getNoNamedRegister().getLines
+    check yanked.len == 2
+    check yanked[0] == "-- JumpList --"
+    e.press("g g")
+    check e.cursor.line == 0
+    e.press("3 j")
+    check e.cursor.line == 3
+
+  test "nothing changes the text":
+    let before = listing.text
+    for keys in ["d d", "x", "i", "R", "p", "u", "o", "J"]:
+      checkpoint keys
+      e.press(keys)
+      check e.state.mode == EditorMode.Normal
+      check listing.text == before
+
+  test "the status line names it DEBUG, and Visual mode in it VISUAL":
+    check e.statusModeLabel == "DEBUG"
+    e.press("v")
+    check e.statusModeLabel == "VISUAL"
+
+  test "Ctrl-W goes to another window":
+    e.press("C-w w")
+    check e.activeWindow == fileWin
+
+  test "a refresh keeps the buffer, and the cursor and a selection on their rows":
+    let row = rowOf("-- JumpList")
+    e.cursor = BufferPosition(line: row, column: 3)
+    e.press("m a V j")
+    let top = win.viewport.topLine
+    e.state.input.search.ignorecase = not e.state.input.search.ignorecase
+    refresh()
+    check e.activeBuffer == listing
+    check e.state.mode == EditorMode.VisualLine
+    check win.visualAnchor.line == row
+    check e.cursor.line == row + 1
+    check win.viewport.topLine == top
+    e.press("Escape g g ` a")
+    check e.cursor == BufferPosition(line: row, column: 3)
+
+  test "the cursor follows its row when rows come above it":
+    let row = rowOf("-- JumpList")
+    e.cursor = BufferPosition(line: row, column: 0)
+    let lines = listing.len
+    e.buffers.add newTextBuffer("more")
+    refresh()
+    check listing.len > lines
+    check e.cursor.line > row
+    check listing.getLine(e.cursor.line) == "-- JumpList --"
+
+  test "a redraw with the same rows leaves a command waiting for its keys":
+    e.press("3 j g")
+    let row = rowOf("ignorecase")
+    let before = listing.getLine(row)
+    e.state.input.search.ignorecase = not e.state.input.search.ignorecase
+    # A refresh would wait for the command.
+    e.redrawListing(win, e.debugInfo().createDebugTextBuffer())
+    check listing.getLine(row) != before
+    e.press("g")
+    check e.cursor.line == 0
+
+  test "a refresh waits for a command to get its keys":
+    e.press("g g C-w")
+    e.buffers.add newTextBuffer("more")
+    let lines = listing.len
+    refresh()
+    check listing.len == lines
+    e.press("w")
+    check e.activeWindow == fileWin
+    e.maybeUpdateDebugBuffer()
+    check listing.len > lines
+
+  test "a command waiting for keys in one copy leaves the other refreshing":
+    e.press("C-w v")
+    let copy = e.activeWindow
+    require copy != win
+    require copy.modeState.kind == mskDebug
+    refresh()
+    e.press("3")
+    e.buffers.add newTextBuffer("more")
+    let
+      lines = copy.buffer.len
+      otherLines = win.buffer.len
+    refresh()
+    check copy.buffer.len == lines
+    check win.buffer.len > otherLines
+    e.press("j")
+    refresh()
+    check copy.buffer.len == win.buffer.len
+
+  test "a refresh waits for a mouse drag to end":
+    e.config.standard.mouse = true
+    discard e.updateForFrame(rect(0, 0, 80, 24))
+    let
+      row = win.viewport.y + 1
+      column = win.viewport.x + e.gutterWidth(win) + 1
+    check e.handlePointerInput(initPointerInput(row, column))
+    check e.handlePointerInput(initPointerInput(row + 1, column, action = paDrag))
+    require e.state.mode == EditorMode.Visual
+    e.buffers.add newTextBuffer("more")
+    let lines = listing.len
+    refresh()
+    check listing.len == lines
+    let line = e.cursor.line
+    check e.handlePointerInput(initPointerInput(row + 3, column, action = paDrag))
+    check e.cursor.line == line + 2
+    check e.handlePointerInput(initPointerInput(row + 3, column, action = paRelease))
+    refresh()
+    check listing.len > lines
+
+  test "a refresh waits for a smooth scroll to end":
+    win.viewport.height = 10
+    e.press("g g C-d")
+    require e.state.windowDisplay.scrollAnimation.active
+    e.buffers.add newTextBuffer("more")
+    let lines = listing.len
+    refresh()
+    check e.state.windowDisplay.scrollAnimation.active
+    check listing.len == lines
+    e.state.windowDisplay.scrollAnimation.finishPageScroll()
+    e.maybeUpdateDebugBuffer()
+    check listing.len > lines
+
+  test "a search does not find its own pattern":
+    e.press("g g / J u m p L i s t")
+    refresh()
+    e.press("Enter")
+    check listing.getLine(e.cursor.line) == "-- JumpList --"
+    refresh()
+    e.press("n")
+    check listing.getLine(e.cursor.line) == "-- JumpList --"
+
+  test "a search right after the viewer gets the focus does not find the pattern":
+    for keys in ["C-w w n", "C-w w / t w o Enter"]:
+      checkpoint keys
+      e.press("C-w w / t w o Enter")
+      require e.activeWindow == fileWin
+      refresh()
+      require listing.getLine(rowOf("lastText")).endsWith(": two")
+      win.cursor = BufferPosition(line: 0, column: 0)
+      # No tick comes between the keys.
+      e.press(keys)
+      require e.activeWindow == win
+      check listing.getLine(rowOf("lastText")).endsWith(": -")
+      check e.cursor.line == 0
+
+  test "a search right after the viewer opens again does not find the pattern":
+    e.press("q / t w o Enter")
+    discard e.processResult(HandlerResult(kind: hrDebug), e.activeBuffer)
+    require e.activeWindow.modeState.kind == mskDebug
+    e.press("n")
+    check e.cursor.line == 0
+
+  test "a refresh waits for a lit yank to go out":
+    e.config.highlight.yank = true
+    e.press("g g y y")
+    require e.state.yankShownIn(win).isSome
+    e.buffers.add newTextBuffer("more")
+    let lines = listing.len
+    refresh()
+    check listing.len == lines
+    check e.state.yankShownIn(win).isSome
+    e.noteDrawn()
+    e.state.tickYankHighlight()
+    e.state.tickYankHighlight(e.state.yankHighlight.get.until.get)
+    refresh()
+    check listing.len > lines
+
+  test "the last pattern and the message show while another window is active":
+    e.press("C-w w / t w o Enter")
+    require e.activeWindow == fileWin
+    e.state.statusMessage = "a message"
+    refresh()
+    let lines = listing.len
+    check listing.getLine(rowOf("lastText")).endsWith(": two")
+    check listing.getLine(rowOf("statusMessage")).endsWith(": a message")
+    e.press("C-w w")
+    require e.activeWindow == win
+    e.state.statusMessage = "a message"
+    refresh()
+    check listing.len == lines
+    check listing.getLine(rowOf("lastText")).endsWith(": -")
+    check listing.getLine(rowOf("statusMessage")).endsWith(": -")
+
+  test "the word under the cursor is marked":
+    e.config.highlight.currentWord = true
+    e.cursor = BufferPosition(line: rowOf("-- JumpList"), column: 3)
+    discard e.updateForFrame(rect(0, 0, 80, 24))
+    check e.state.currentWord == "JumpList"
+
+  test "only q closes it, to the file":
+    e.press("Escape")
+    check e.activeWindow == win
+    e.press("q")
+    check e.activeWindow == fileWin
+    check e.activeBuffer == file
+    check win notin e.windowManager.windows
+
+  test "mode_switch debug opens it, from Insert too":
+    e.press("q")
+    for (mode, keys) in {EditorMode.Normal: "X", EditorMode.Insert: "i X"}:
+      checkpoint keys
+      check e.keyRouter.registry.addRuntimeMappingExpanded(
+        mode, "X", "mode_switch debug"
+      ) == ""
+      e.press(keys)
+      check e.activeWindow.modeState.kind == mskDebug
+      check e.state.mode == EditorMode.Normal
+      e.press("q")
+      check e.activeWindow == fileWin
 
 suite "[KeyMapping.Help]":
   proc editorWith(toml: string): Editor =
